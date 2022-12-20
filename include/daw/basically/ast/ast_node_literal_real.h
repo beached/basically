@@ -1,0 +1,24 @@
+// Copyright (c) Darrell Wright
+//
+// Distributed under the Boost Software License, Version 1.0. (See accompanying
+// file LICENSE or copy at http://www.boost.org/LICENSE_1_0.txt)
+//
+// Official repository: https://github.com/beached/basically
+//
+
+#pragma once
+
+#include "ast_node_literal.h"
+
+#include <daw/daw_unique_ptr.h>
+
+namespace daw::basically::ast {
+	struct ASTNodeLiteralReal : ASTNodeLiteral {
+		double value;
+
+		explicit constexpr ASTNodeLiteralReal( double v ) noexcept
+		  : value( v ) {}
+	};
+
+	using ASTNodeLiteralRealPtr = daw::unique_ptr<ASTNodeLiteralReal>;
+} // namespace daw::basically::ast
