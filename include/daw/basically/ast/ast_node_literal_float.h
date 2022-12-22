@@ -13,12 +13,12 @@
 #include <daw/daw_unique_ptr.h>
 
 namespace daw::basically::ast {
-	struct ASTNodeLiteralReal : ASTNodeLiteral {
+	struct ASTNodeLiteralFloat : ASTNodeLiteral {
 		double value;
 
-		explicit constexpr ASTNodeLiteralReal( double v ) noexcept
+		explicit constexpr ASTNodeLiteralFloat( double v ) noexcept
 		  : value( v ) {}
 	};
 
-	using ASTNodeLiteralRealPtr = daw::unique_ptr<ASTNodeLiteralReal>;
+	using ASTNodeLiteralRealPtr = daw::unique_ptr<ASTNodeLiteralFloat>;
 } // namespace daw::basically::ast

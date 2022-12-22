@@ -22,7 +22,7 @@ namespace daw::basically::ast {
 		std::string const m_token;
 		int const m_precedence;
 
-		explicit inline ASTNodeOperator( daw::string_view token, int precedence )
+		explicit constexpr ASTNodeOperator( daw::string_view token, int precedence )
 		  : m_token( token )
 		  , m_precedence( precedence ) {}
 	};

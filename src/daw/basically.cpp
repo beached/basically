@@ -82,8 +82,7 @@ namespace daw::basically {
 	};
 } // namespace daw::basically
 
-int main( int, char** argv ) {
-	auto n = daw::basically::parser::parse( argv[0] ) ;
-	auto *v = n->generate_code();
-	(void)v;
+int main( int, char **argv ) {
+	auto n = daw::basically::parser::parse( argv[0] );
+	(void)n;
 }

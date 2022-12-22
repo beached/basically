@@ -9,7 +9,6 @@
 #pragma once
 
 #include "ast_node_literal_bool.h"
+#include "ast_node_literal_float.h"
 #include "ast_node_literal_integer.h"
-#include "ast_node_literal_real.h"
 #include "ast_node_literal_string.h"
-

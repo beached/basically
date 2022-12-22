@@ -10,10 +10,10 @@
 
 #include "../ast.h"
 
-#include <deque>
+#include <daw/vector.h>
 
 namespace daw::basically::parser {
 	struct parser_state {
-		std::deque<ast::ASTNodeOperatorPtr> operators;
+		daw::vector<ast::ASTNodeOperatorPtr> operators;
 	};
 } // namespace daw::basically::parser

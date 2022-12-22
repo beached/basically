@@ -16,11 +16,45 @@
 
 namespace daw::basically::ast {
 	struct ASTNodeLiteralInteger : ASTNodeLiteral {
-		std::int64_t value;
 
-		explicit constexpr ASTNodeLiteralInteger( std::int64_t v ) noexcept
-		  : value( v ) {}
+		explicit ASTNodeLiteralInteger( ) = default;
 	};
 
 	using ASTNodeLiteralIntegerPtr = daw::unique_ptr<ASTNodeLiteralInteger>;
+
+	struct ASTNodeLiteralInt1 : ASTNodeLiteralInteger {
+		std::int8_t value;
+
+		explicit constexpr ASTNodeLiteralInt1( std::int8_t v ) noexcept
+		  : value( v ) {
+			if( value != 0 or value != -1 ) {
+				std::terminate( );
+			}
+		}
+	};
+
+	struct ASTNodeLiteralUInt1 : ASTNodeLiteralInteger {
+		std::int8_t value;
+
+		explicit constexpr ASTNodeLiteralUInt1( std::int8_t v ) noexcept
+		  : value( v ) {
+			if( value != 0 or value != 1 ) {
+				std::terminate( );
+			}
+		}
+	};
+
+	struct ASTNodeLiteralInt8 : ASTNodeLiteralInteger {
+		std::int8_t value;
+
+		explicit constexpr ASTNodeLiteralInt8( std::int8_t v ) noexcept
+		  : value( v ) {}
+	};
+
+	struct ASTNodeLiteralUInt8 : ASTNodeLiteralInteger {
+		std::int8_t value;
+
+		explicit constexpr ASTNodeLiteralUInt8( std::uint8_t v ) noexcept
+		  : value( v ) {}
+	};
 } // namespace daw::basically::ast

@@ -12,17 +12,17 @@
 
 #include <daw/daw_string_view.h>
 #include <daw/daw_unique_ptr.h>
+#include <daw/vector.h>
 
 #include <utility>
-#include <vector>
 
 namespace daw::basically::ast {
 	struct ASTNodeBlock {
-		std::vector<ASTNodePtr> body{ };
+		daw::vector<ASTNodePtr> body{ };
 
 		explicit ASTNodeBlock( ) = default;
 
-		inline void append( ASTNodePtr node ) {
+		constexpr void append( ASTNodePtr node ) {
 			body.push_back( std::move( node ) );
 		}
 	};

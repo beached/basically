@@ -22,7 +22,7 @@ namespace daw::basically::ast {
 		ASTNodeExpressionChild left;
 		ASTNodeExpressionChild right;
 
-		inline ASTNodeExpressionBinary( ASTNodeOperatorPtr o,
+		constexpr ASTNodeExpressionBinary( ASTNodeOperatorPtr o,
 		                                ASTNodeExpressionChild l,
 		                                ASTNodeExpressionChild r ) noexcept
 		  : op( std::move( o ) )

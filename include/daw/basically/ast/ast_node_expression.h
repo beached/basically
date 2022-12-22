@@ -9,6 +9,7 @@
 #pragma once
 
 #include "ast_node.h"
+#include "ast_node_error.h"
 #include "ast_node_literal.h"
 
 #include <daw/daw_unique_ptr.h>

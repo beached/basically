@@ -19,7 +19,7 @@ namespace daw::basically::ast {
 
 		ASTNodeExpressionChild right;
 
-		inline ASTNodeExpressionUnary( ASTNodeExpressionChild r ) noexcept
+		constexpr ASTNodeExpressionUnary( ASTNodeExpressionChild r ) noexcept
 		  : right( std::move( r ) ) {}
 	};
 

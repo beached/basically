@@ -10,12 +10,12 @@ set( CMAKE_CXX_STANDARD 20 CACHE STRING "The C++ standard whose features are req
 
 add_subdirectory( extern )
 
-set( Boost_NO_WARN_NEW_VERSIONS ON )
+#set( Boost_NO_WARN_NEW_VERSIONS ON )
 
-find_package( Boost COMPONENTS system REQUIRED )
-#find_package( fmt CONFIG REQUIRED )
-find_package( llvm CONFIG REQUIRED )
-
+#find_package( Boost COMPONENTS system container REQUIRED )
+find_package( fmt CONFIG REQUIRED )
+find_package( LLVM CONFIG REQUIRED )
+find_package( ctre CONFIG REQUIRED )
 
 list( APPEND CMAKE_MODULE_PATH "${LLVM_CMAKE_DIR}" )
 include( HandleLLVMOptions )
@@ -25,19 +25,17 @@ include_directories( "${CMAKE_SOURCE_DIR}/include" )
 
 set( SOURCE_FILES
      src/daw/basically.cpp
-     src/daw/basically/parser.cpp )
+     src/daw/basically/parser.cpp
+     )
 
 add_executable( ${PROJECT_NAME} ${SOURCE_FILES} )
 target_compile_features( ${PROJECT_NAME} INTERFACE cxx_std_20 )
 target_include_directories( ${PROJECT_NAME} PRIVATE ${LLVM_INCLUDE_DIRS} )
 llvm_map_components_to_libnames( llvm_libs Support Core IRReader )
 target_link_libraries( ${PROJECT_NAME} PRIVATE
-                       Boost::headers
-                       Boost::system
+                       ctre::ctre
                        daw::daw-header-libraries
-                       daw::daw-sqlite-helper
-                       daw::libtemp_file
                        daw::daw-header-libraries
-                       #                      fmt::fmt
+                       fmt::fmt
                        ${llvm_libs}
                        )
