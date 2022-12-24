@@ -20,7 +20,7 @@ namespace daw::basically::ast {
 		  : identifier( ident )
 		  , rhs( std::move( rhs_expression ) ) {}
 
-		inline llvm::Value *generate_code( ) override {
+		inline llvm::Value *generate_code( ) const override {
 			std::terminate( );
 		}
 	};

@@ -10,7 +10,6 @@
 
 #include "ast_node.h"
 
-#include <daw/daw_string_view.h>
 #include <daw/daw_unique_ptr.h>
 #include <daw/vector.h>
 
@@ -26,4 +25,6 @@ namespace daw::basically::ast {
 			body.push_back( std::move( node ) );
 		}
 	};
+
+	using ASTNodeBlockPtr = daw::unique_ptr<ASTNodeBlock>;
 } // namespace daw::basically::ast

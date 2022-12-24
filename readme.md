@@ -63,7 +63,9 @@ e.g `LET x = UInt32(5)`
 * `SWITCH(variable)`...{`CASE value:`...BLOCK}...{`DEFAULT:`...BLOCK}...`ENDSWITCH`
   * Switches with bodies will never fallthrough.  Empty switches fallthrough to the next
 ### Functions
-* `FUNCTION name({ident AS Type}...) {AS ReturnType}` ... `ENDFUNCTION`
+* `FUNCTION name({ident = <expression|Type(...)>}...) {AS ReturnType}` ... `ENDFUNCTION`
+*  
+*  If the return type is omitted, all return statements in the body must return the same type
 
 ### Operators
 * Basically supports infix/prefix functions 

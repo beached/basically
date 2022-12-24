@@ -18,7 +18,7 @@ namespace daw::basically::ast {
 		explicit ASTNode( ) = default;
 		constexpr virtual ~ASTNode( ) = default;
 
-		virtual llvm::Value *generate_code( ) = 0;
+		virtual llvm::Value *generate_code( ) const = 0;
 
 		ASTNode( ASTNode const & ) = delete;
 		ASTNode( ASTNode && ) = delete;
