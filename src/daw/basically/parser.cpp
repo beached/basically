@@ -80,6 +80,7 @@ namespace daw::basically::parser {
 
 		DAW_BASICALLY_MAKE_MATCH( ALIAS );
 		DAW_BASICALLY_MAKE_MATCH( AS );
+		DAW_BASICALLY_MAKE_MATCH( CATCH );
 		DAW_BASICALLY_MAKE_MATCH( CLASS );
 		DAW_BASICALLY_MAKE_MATCH( FOR );
 		DAW_BASICALLY_MAKE_MATCH( FOREACH );
@@ -87,22 +88,35 @@ namespace daw::basically::parser {
 		DAW_BASICALLY_MAKE_MATCH( IF );
 		DAW_BASICALLY_MAKE_MATCH( LET );
 		DAW_BASICALLY_MAKE_MATCH( OPERATOR );
+		DAW_BASICALLY_MAKE_MATCH( UNTIL );
+		DAW_BASICALLY_MAKE_MATCH( WHILE );
+		DAW_BASICALLY_MAKE_MATCH_END( DO );
 		DAW_BASICALLY_MAKE_MATCH_END( ENDCLASS );
 		DAW_BASICALLY_MAKE_MATCH_END( ENDFUNCTION );
 		DAW_BASICALLY_MAKE_MATCH_END( ENDIF );
 		DAW_BASICALLY_MAKE_MATCH_END( ENDOPERATOR );
+		DAW_BASICALLY_MAKE_MATCH_END( FINALLY );
+		DAW_BASICALLY_MAKE_MATCH_END( LOOP );
 		DAW_BASICALLY_MAKE_MATCH_END( NEXT );
+		DAW_BASICALLY_MAKE_MATCH_END( TRY );
 
 #undef DAW_BASICALLY_MAKE_MATCH
 #undef DAW_BASICALLY_MAKE_MATCH_END
 
 		enum class LexTypes {
+			Alias,
+			As,
 			Catch,
 			CharRange,
 			Comma,
 			Do,
+			Dot,
+			EndClass,
+			EndFunction,
 			EndIf,
-			EndOfStatement,
+			EndOfFile,
+			EndOfLine,
+			EndOperator,
 			Equal,
 			Finally,
 			For,
@@ -177,7 +191,7 @@ namespace daw::basically::parser {
 				result.emplace_back(
 				  LexTypes::CharRange,
 				  cur_line.pop_front_until( any_of<' ', '\n', '\t', '(', ')', '[', ']',
-				                                   '\\', '"', '{', '}'> ) );
+				                                   '\\', '"', '{', '}', '.'> ) );
 			};
 			while( not cur_line.empty( ) ) {
 				switch( to_upper( cur_line[0] ) ) {
@@ -216,6 +230,9 @@ namespace daw::basically::parser {
 				case '"':
 					result.emplace_back( LexTypes::String, skip_string( cur_line ) );
 					break;
+				case '.':
+					result.emplace_back( LexTypes::Dot, cur_line.pop_front( 1 ) );
+					break;
 				case '0':
 				case '1':
 				case '2':
@@ -230,24 +247,95 @@ namespace daw::basically::parser {
 				case '-':
 					result.emplace_back( LexTypes::Number, skip_number( cur_line ) );
 					break;
+				case 'A':
+					if( match_ALIAS( cur_line ) ) {
+						result.emplace_back( LexTypes::Alias, cur_line.pop_front( 5 ) );
+					} else if( match_AS( cur_line ) ) {
+						result.emplace_back( LexTypes::As, cur_line.pop_front( 2 ) );
+					} else {
+						default_case( );
+					}
+					break;
+				case 'C':
+					if( match_CATCH( cur_line ) ) {
+						result.emplace_back( LexTypes::Catch, cur_line.pop_front( 5 ) );
+					} else {
+						default_case( );
+					}
+				case 'D':
+					if( match_DO( cur_line ) ) {
+						result.emplace_back( LexTypes::Do, cur_line.pop_front( 2 ) );
+					}
+				case 'E':
+					if( match_ENDFUNCTION( cur_line ) ) {
+						result.emplace_back( LexTypes::EndFunction,
+						                     cur_line.pop_front( 11 ) );
+						daw_fail_if( not cur_line.empty( ) );
+					} else if( match_ENDCLASS( cur_line ) ) {
+						result.emplace_back( LexTypes::EndClass, cur_line.pop_front( 7 ) );
+						daw_fail_if( not cur_line.empty( ) );
+					} else if( match_ENDIF( cur_line ) ) {
+						result.emplace_back( LexTypes::EndIf, cur_line.pop_front( 5 ) );
+						daw_fail_if( not cur_line.empty( ) );
+					} else if( match_ENDOPERATOR( cur_line ) ) {
+						result.emplace_back( LexTypes::EndOperator,
+						                     cur_line.pop_front( 11 ) );
+						daw_fail_if( not cur_line.empty( ) );
+					} else {
+						default_case( );
+					}
+					break;
 				case 'F':
 					if( match_FOR( cur_line ) ) {
-						auto let_expr = cur_line.pop_front( 3 ).trim_prefix( );
-						cur_line = daw::string_view{ };
-						result.emplace_back( LexTypes::For, let_expr );
+						result.emplace_back( LexTypes::For, cur_line.pop_front( 3 ) );
 					} else if( match_FOREACH( cur_line ) ) {
-						auto let_expr = cur_line.pop_front( 7 ).trim_prefix( );
-						cur_line = daw::string_view{ };
-						result.emplace_back( LexTypes::ForEach, let_expr );
+						result.emplace_back( LexTypes::ForEach, cur_line.pop_front( 7 ) );
+					} else if( match_FINALLY( cur_line ) ) {
+						result.emplace_back( LexTypes::Finally, cur_line.pop_front( 7 ) );
+					} else {
+						default_case( );
+					}
+					break;
+				case 'I':
+					if( match_IF( cur_line ) ) {
+						result.emplace_back( LexTypes::If, cur_line.pop_front( 2 ) );
 					} else {
 						default_case( );
 					}
 					break;
 				case 'L':
 					if( match_LET( cur_line ) ) {
-						auto let_expr = cur_line.pop_front( 3 ).trim_prefix( );
-						cur_line = daw::string_view{ };
-						result.emplace_back( LexTypes::Let, let_expr );
+						result.emplace_back( LexTypes::Let, cur_line.pop_front( 3 ) );
+					} else if( match_LOOP( cur_line ) ) {
+						result.emplace_back( LexTypes::Loop, cur_line.pop_front( 4 ) );
+					} else {
+						default_case( );
+					}
+					break;
+				case 'N':
+					if( match_NEXT( cur_line ) ) {
+						result.emplace_back( LexTypes::Next, cur_line.pop_front( 4 ) );
+					} else {
+						default_case( );
+					}
+					break;
+				case 'T':
+					if( match_TRY( cur_line ) ) {
+						result.emplace_back( LexTypes::Try, cur_line.pop_front( 3 ) );
+					} else {
+						default_case( );
+					}
+					break;
+				case 'U':
+					if( match_UNTIL( cur_line ) ) {
+						result.emplace_back( LexTypes::Until, cur_line.pop_front( 5 ) );
+					} else {
+						default_case( );
+					}
+					break;
+				case 'W':
+					if( match_WHILE( cur_line ) ) {
+						result.emplace_back( LexTypes::While, cur_line.pop_front( 5 ) );
 					} else {
 						default_case( );
 					}
@@ -256,6 +344,7 @@ namespace daw::basically::parser {
 					default_case( );
 					break;
 				}
+				cur_line.remove_prefix_while( match_ws );
 			}
 			return result;
 		}
@@ -264,8 +353,9 @@ namespace daw::basically::parser {
 			auto result = daw::vector<LexValue>( );
 			while( not source.empty( ) ) {
 				result = lex_line( source, daw::move( result ) );
-				result.emplace_back( LexTypes::EndOfStatement, daw::string_view{ } );
+				result.emplace_back( LexTypes::EndOfLine, daw::string_view{ } );
 			}
+			result.emplace_back( LexTypes::EndOfFile, daw::string_view{ } );
 			return result;
 		}
 
@@ -322,7 +412,7 @@ namespace daw::basically::parser {
 			daw_fail_if( cur_part.type != LexTypes::RightBracket );
 			lex_parts.remove_prefix( );
 			daw_fail_if( lex_parts.empty( ) );
-			if( match_ascii_nc( "AS", lex_parts[0].part ) ) {
+			if( lex_parts[0].type == LexTypes::As ) {
 				lex_parts.remove_prefix( );
 				daw_fail_if( lex_parts.empty( ) );
 				daw_fail_if( lex_parts[0].type != LexTypes::CharRange );
@@ -330,35 +420,55 @@ namespace daw::basically::parser {
 				lex_parts.remove_prefix( );
 			}
 			daw_fail_if( lex_parts.empty( ) );
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfStatement );
+			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine );
 			daw_fail_if( lex_parts.empty( ) );
-			while( lex_parts[0].type == LexTypes::CharRange ) ) {
-					switch( lex_parts[0].part[0] ) {
-					case 'L':
-						break;
-					default:
-						break;
-					}
-					switch( cur_line )
-						if( match_LET( cur_line ) ) {}
-
-					cur_line = get_line( source );
+			while( lex_parts[0].type != LexTypes::EndFunction and
+			       lex_parts[0].type != LexTypes::EndOfFile ) {
+				switch( lex_parts[0].type ) {
+				case LexTypes::CharRange:
+					// Expression
+					break;
+				case LexTypes::Do:
+					break;
+				case LexTypes::For:
+					break;
+				case LexTypes::ForEach:
+					break;
+				case LexTypes::If:
+					break;
+				case LexTypes::Let:
+					break;
+				case LexTypes::Loop:
+					break;
+				case LexTypes::Next:
+					break;
+				case LexTypes::Try:
+					break;
+				case LexTypes::Until:
+					break;
+				case LexTypes::While:
+					break;
+				default:
+					break;
 				}
+			}
+			daw_fail_if( lex_parts[0].type != LexTypes::EndFunction );
+			lex_parts.pop_front( );
 			return func;
 		}
 
-		constexpr ast::ASTNodePtr parse_alias( daw::string_view &source,
-		                                       parser_state &state ) {
+		constexpr ast::ASTNodePtr
+		parse_alias( daw::contiguous_view<LexValue> &lex_parts,
+		             parser_state &state ) {
 			return { };
 		}
 
-		constexpr ast::ASTNodeClassPtr parse_class( daw::string_view &source,
-		                                            parser_state &state ) {
-			auto name = get_line( source );
-			if( name.empty( ) ) {
-				// TODO: Error
-				std::terminate( );
-			}
+		constexpr ast::ASTNodeClassPtr
+		parse_class( daw::contiguous_view<LexValue> &lex_parts,
+		             parser_state &state ) {
+			daw_fail_if( lex_parts.empty( ) );
+			daw_fail_if( lex_parts[0].type != LexTypes::CharRange );
+			auto name = lex_parts.pop_front( ).part;
 			// Classes are variables followed by functions
 			auto cur_line = get_line( source );
 
