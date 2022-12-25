@@ -10,4 +10,5 @@
 
 #include "basically/ast.h"
 #include "basically/parser.h"
+#include "basically/lexer.h"
 

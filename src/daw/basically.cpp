@@ -8,11 +8,14 @@
 
 #include "daw/basically.h"
 
+#include <daw/daw_contiguous_view.h>
 #include <daw/daw_string_view.h>
 
 using namespace daw::string_view_literals;
 
 int main( int, char **argv ) {
-	auto n = daw::basically::parser::parse( argv[0] );
+	auto const lex_parts_data = daw::basically::lexer::lexer( argv[0] );
+	auto lex_parts = daw::contiguous_view( lex_parts_data );
+	auto n = daw::basically::parser::parse( lex_parts );
 	(void)n;
 }

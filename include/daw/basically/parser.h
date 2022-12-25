@@ -9,10 +9,10 @@
 #pragma once
 
 #include "ast/ast_node_block.h"
+#include "lexer.h"
 
 #include <daw/daw_string_view.h>
-#include <daw/vector.h>
 
 namespace daw::basically::parser {
-	ast::ASTNodeBlock parse( daw::string_view source );
+	ast::ASTNodeBlock parse( lexer_range source );
 }
