@@ -57,11 +57,17 @@ namespace daw::basically::lexer {
 			return true;
 		}
 
-#define DAW_BASICALLY_MAKE_MATCH( keyword )                     \
-	constexpr bool match_##keyword( daw::string_view sv ) {       \
-		return ctre::starts_with<R"regex("#keyword#"[ |\t]+)regex", \
-		                         ctre::case_insensitive>( sv );     \
+#define DAW_BASICALLY_MAKE_MATCH( keyword )                           \
+	constexpr bool match_##keyword( daw::string_view sv ) {             \
+		constexpr daw::string_view kw = "" #keyword;                      \
+		if( sv.size( ) < kw.size( ) + 1 ) {                               \
+			return false;                                                   \
+		}                                                                 \
+		bool const m0 = match_ascii_nc( kw, sv.substr( 0, kw.size( ) ) ); \
+		bool const m1 = sv[kw.size( )] == ' ' or sv[kw.size( )] == '\t';  \
+		return m0 and m1;                                                 \
 	}
+
 #define DAW_BASICALLY_MAKE_MATCH_END( keyword )           \
 	constexpr bool match_##keyword( daw::string_view sv ) { \
 		return match_ascii_nc( "" #keyword, sv );             \
@@ -146,7 +152,8 @@ namespace daw::basically::lexer {
 				result.emplace_back( LexTypes::CharRange,
 				                     cur_line.pop_front_until(
 				                       any_of<' ', '\n', '\t', '(', ')', '[', ']', '\\',
-				                              '"', '{', '}', '.', '=', '\'', '#'> ) );
+				                              '"', '{', '}', '.', '=', '\'', '#'>,
+				                       nodiscard ) );
 			};
 			while( not cur_line.empty( ) ) {
 				switch( to_upper( cur_line[0] ) ) {
@@ -228,16 +235,20 @@ namespace daw::basically::lexer {
 					if( match_ENDFUNCTION( cur_line ) ) {
 						result.emplace_back( LexTypes::EndFunction,
 						                     cur_line.pop_front( 11 ) );
+						cur_line.trim_prefix( );
 						daw_fail_if( not cur_line.empty( ) );
 					} else if( match_ENDCLASS( cur_line ) ) {
 						result.emplace_back( LexTypes::EndClass, cur_line.pop_front( 7 ) );
+						cur_line.trim_prefix( );
 						daw_fail_if( not cur_line.empty( ) );
 					} else if( match_ENDIF( cur_line ) ) {
 						result.emplace_back( LexTypes::EndIf, cur_line.pop_front( 5 ) );
+						cur_line.trim_prefix( );
 						daw_fail_if( not cur_line.empty( ) );
 					} else if( match_ENDOPERATOR( cur_line ) ) {
 						result.emplace_back( LexTypes::EndOperator,
 						                     cur_line.pop_front( 11 ) );
+						cur_line.trim_prefix( );
 						daw_fail_if( not cur_line.empty( ) );
 					} else {
 						default_case( );
@@ -288,11 +299,10 @@ namespace daw::basically::lexer {
 					break;
 				case '#':
 				case '\'':
-					cur_line = daw::string_view{ };
-					break;
+					return result;
 				case 'R':
 					if( match_REM( cur_line ) ) {
-						cur_line = daw::string_view{ };
+						return result;
 					} else if( match_RETURN( cur_line ) ) {
 						result.emplace_back( LexTypes::Return, cur_line.pop_front( 6 ) );
 					} else {
@@ -335,6 +345,7 @@ namespace daw::basically::lexer {
 				}
 				cur_line.remove_prefix_while( match_ws );
 			}
+			result.emplace_back( LexTypes::EndOfLine, daw::string_view{ } );
 			return result;
 		}
 
@@ -344,7 +355,6 @@ namespace daw::basically::lexer {
 		auto result = daw::vector<LexValue>( );
 		while( not source.empty( ) ) {
 			result = lex_line( source, daw::move( result ) );
-			result.emplace_back( LexTypes::EndOfLine, daw::string_view{ } );
 		}
 		result.emplace_back( LexTypes::EndOfFile, daw::string_view{ } );
 		return result;

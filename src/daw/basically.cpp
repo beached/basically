@@ -21,10 +21,14 @@ ALIAS x = y
 FUNCTION foo() AS Int64
 	RETURN 42
 ENDFUNCTION
+
+FUNCTION main( )
+	RETURN foo( )
+ENDFUNCTION
 )basic";
 
-int main( int, char **argv ) {
-	auto const lex_parts_data = daw::basically::lexer::lexer( argv[0] );
+int main( ) {
+	auto const lex_parts_data = daw::basically::lexer::lexer( test_basic );
 	auto lex_parts = daw::contiguous_view( lex_parts_data );
 	auto n = daw::basically::parser::parse( lex_parts );
 	(void)n;

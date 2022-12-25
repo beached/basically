@@ -10,9 +10,15 @@
 
 #include <exception>
 
-#define daw_fail_if( Condition ) \
-	do {                           \
-		if( not( Condition ) ) {     \
-			std::terminate( );         \
-		}                            \
+namespace daw::basically::impl {
+	[[noreturn, gnu::noinline]] inline void do_error( ) {
+		std::terminate( );
+	}
+} // namespace daw::basically::impl
+
+#define daw_fail_if( Condition )          \
+	do {                                    \
+		if( !!( Condition ) ) {              \
+			::daw::basically::impl::do_error( ); \
+		}                                     \
 	} while( false )
