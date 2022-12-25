@@ -18,130 +18,200 @@
 #include <daw/daw_unique_ptr.h>
 
 namespace daw::basically::parser {
-	constexpr ast::ASTNodeExpressionPtr
-	parse_expression( lexer_range & /*lex_parts*/, parser_state & /*state*/ ) {
-		return { };
-	}
-
-	constexpr ast::ASTNodeLetPtr parse_let_statement( lexer_range &lex_parts,
-	                                                  parser_state &state ) {
-		daw_fail_if( lex_parts[0].type != LexTypes::CharRange );
-		auto ident = lex_parts.pop_front( ).part;
-		return daw::make_unique<ast::ASTNodeLet>(
-		  ident, parse_expression( lex_parts, state ) );
-	}
-
-	constexpr ast::ASTNodePtr parse_operator( lexer_range & /*lex_parts*/,
-	                                          parser_state & /*state*/ ) {
-
-		return { };
-	}
-
-	constexpr ast::ASTNodeFunctionPtr parse_function( lexer_range &lex_parts,
-	                                                  parser_state &state ) {
-		daw_fail_if( lex_parts[0].type != LexTypes::CharRange );
-		auto name = lex_parts.pop_front( ).part;
-		daw_fail_if( lex_parts.pop_front( ).type != LexTypes::LeftBracket );
-		auto func = daw::make_unique<ast::ASTNodeFunction>( name );
-		// Parse Params, name = expression,
-		while( lex_parts[0].type == LexTypes::CharRange ) {
-			auto ident = lex_parts.pop_front( ).part;
-			daw_fail_if( lex_parts[0].type != LexTypes::Equal );
-			func->append_param( ident, parse_expression( lex_parts, state ) );
+	namespace {
+		constexpr ast::ASTNodeExpressionPtr
+		parse_expression( lexer_range &lex_parts, parser_state &state ) {
+			return { };
 		}
-		daw_fail_if( lex_parts.pop_front( ).type != LexTypes::RightBracket );
-		if( lex_parts[0].type == LexTypes::As ) {
-			lex_parts.remove_prefix( );
-			daw_fail_if( lex_parts.empty( ) );
+
+		constexpr ast::ASTNodeLetPtr parse_let_statement( lexer_range &lex_parts,
+		                                                  parser_state &state ) {
 			daw_fail_if( lex_parts[0].type != LexTypes::CharRange );
-			func->set_result_type( lex_parts[0].part );
+			auto ident = lex_parts.pop_front( ).part;
+			return daw::make_unique<ast::ASTNodeLet>(
+			  ident, parse_expression( lex_parts, state ) );
+		}
+
+		constexpr ast::ASTNodeFunctionPtr parse_operator( lexer_range &lex_parts,
+		                                                  parser_state &state ) {
+			daw_fail_if( lex_parts[0].type != LexTypes::CharRange );
+			auto name = lex_parts.pop_front( ).part;
+			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::LeftBracket );
+			auto func = daw::make_unique<ast::ASTNodeFunction>( name );
+			// For prefix operators, they are only unary
+			// For infix operators, they are only binary
+			// Parse Params, name = expression,
+			int param_count = 0;
+			while( lex_parts[0].type == LexTypes::CharRange ) {
+				auto ident = lex_parts.pop_front( ).part;
+				daw_fail_if( lex_parts[0].type != LexTypes::Equal );
+				func->append_param( ident, parse_expression( lex_parts, state ) );
+				++param_count;
+			}
+			daw_fail_if( param_count < 1 or param_count > 2 );
+			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::RightBracket );
+			if( lex_parts[0].type == LexTypes::As ) {
+				lex_parts.remove_prefix( );
+				daw_fail_if( lex_parts.empty( ) );
+				daw_fail_if( lex_parts[0].type != LexTypes::CharRange );
+				func->set_result_type( lex_parts[0].part );
+				lex_parts.remove_prefix( );
+			}
+			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine );
+			while( lex_parts[0].type != LexTypes::EndFunction and
+			       lex_parts[0].type != LexTypes::EndOfFile ) {
+				switch( lex_parts[0].type ) {
+				case LexTypes::CharRange:
+					// Expression
+					break;
+				case LexTypes::Do:
+					break;
+				case LexTypes::For:
+					break;
+				case LexTypes::ForEach:
+					break;
+				case LexTypes::If:
+					break;
+				case LexTypes::Let:
+					break;
+				case LexTypes::Loop:
+					break;
+				case LexTypes::Next:
+					break;
+				case LexTypes::Return:
+					break;
+				case LexTypes::Try:
+					break;
+				case LexTypes::Until:
+					break;
+				case LexTypes::While:
+					break;
+				default:
+					break;
+				}
+			}
+			daw_fail_if( lex_parts[0].type != LexTypes::EndOperator );
 			lex_parts.remove_prefix( );
+			return func;
 		}
-		daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine );
-		while( lex_parts[0].type != LexTypes::EndFunction and
-		       lex_parts[0].type != LexTypes::EndOfFile ) {
-			switch( lex_parts[0].type ) {
-			case LexTypes::CharRange:
-				// Expression
-				break;
-			case LexTypes::Do:
-				break;
-			case LexTypes::For:
-				break;
-			case LexTypes::ForEach:
-				break;
-			case LexTypes::If:
-				break;
-			case LexTypes::Let:
-				break;
-			case LexTypes::Loop:
-				break;
-			case LexTypes::Next:
-				break;
-			case LexTypes::Try:
-				break;
-			case LexTypes::Until:
-				break;
-			case LexTypes::While:
-				break;
-			default:
-				break;
+
+		constexpr ast::ASTNodeFunctionPtr parse_function( lexer_range &lex_parts,
+		                                                  parser_state &state ) {
+			daw_fail_if( lex_parts[0].type != LexTypes::CharRange );
+			auto name = lex_parts.pop_front( ).part;
+			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::LeftBracket );
+			auto func = daw::make_unique<ast::ASTNodeFunction>( name );
+			// Parse Params, name = expression,
+			while( lex_parts[0].type == LexTypes::CharRange ) {
+				auto ident = lex_parts.pop_front( ).part;
+				daw_fail_if( lex_parts[0].type != LexTypes::Equal );
+				func->append_param( ident, parse_expression( lex_parts, state ) );
 			}
-		}
-		daw_fail_if( lex_parts[0].type != LexTypes::EndFunction );
-		lex_parts.remove_prefix( );
-		return func;
-	}
-
-	constexpr ast::ASTNodePtr parse_alias( lexer_range & /*lex_parts*/,
-	                                       parser_state & /*state*/ ) {
-		return { };
-	}
-
-	constexpr ast::ASTNodeClassPtr parse_class( lexer_range &lex_parts,
-	                                            parser_state &state ) {
-		daw_fail_if( lex_parts[0].type != LexTypes::CharRange );
-		auto name = lex_parts.pop_front( ).part;
-		daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine );
-
-		auto result = daw::make_unique<ast::ASTNodeClass>( name );
-		auto functions = daw::vector<ast::ASTNodePtr>( );
-
-		while( lex_parts[0].type != LexTypes::EndClass ) {
-			switch( lex_parts[0].type ) {
-			case LexTypes::Let:
+			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::RightBracket );
+			if( lex_parts[0].type == LexTypes::As ) {
 				lex_parts.remove_prefix( );
-				result->append_variable( parse_let_statement( lex_parts, state ) );
-				break;
-			case LexTypes::Function:
+				daw_fail_if( lex_parts.empty( ) );
+				daw_fail_if( lex_parts[0].type != LexTypes::CharRange );
+				func->set_result_type( lex_parts[0].part );
 				lex_parts.remove_prefix( );
-				result->append_function( parse_function( lex_parts, state ) );
-				break;
-			default:
-				// Error, only Let and Functions are allowed in classes
-				std::terminate( );
 			}
+			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine );
+			while( lex_parts[0].type != LexTypes::EndFunction and
+			       lex_parts[0].type != LexTypes::EndOfFile ) {
+				switch( lex_parts[0].type ) {
+				case LexTypes::CharRange:
+					// Expression
+					break;
+				case LexTypes::Do:
+					break;
+				case LexTypes::For:
+					break;
+				case LexTypes::ForEach:
+					break;
+				case LexTypes::If:
+					break;
+				case LexTypes::Let:
+					break;
+				case LexTypes::Loop:
+					break;
+				case LexTypes::Next:
+					break;
+				case LexTypes::Return:
+					break;
+				case LexTypes::Try:
+					break;
+				case LexTypes::Until:
+					break;
+				case LexTypes::While:
+					break;
+				default:
+					break;
+				}
+			}
+			daw_fail_if( lex_parts[0].type != LexTypes::EndFunction );
+			lex_parts.remove_prefix( );
+			return func;
 		}
-		daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndClass );
-		return result;
-	}
 
+		constexpr ast::ASTNodePtr parse_alias_statement( lexer_range &lex_parts,
+		                                                 parser_state &state ) {
+			// ALIAS name = type
+			daw_fail_if( lex_parts[0].type != LexTypes::CharRange );
+			auto name = lex_parts.pop_front( ).part;
+			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::Equal );
+			daw_fail_if( lex_parts[0].type != LexTypes::CharRange );
+			auto aliased_to = lex_parts.pop_front( ).part;
+			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine );
+			// TODO
+			(void)name;
+			(void)aliased_to;
+			return { };
+		}
+
+		constexpr ast::ASTNodeClassPtr parse_class( lexer_range &lex_parts,
+		                                            parser_state &state ) {
+			daw_fail_if( lex_parts[0].type != LexTypes::CharRange );
+			auto name = lex_parts.pop_front( ).part;
+			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine );
+
+			auto result = daw::make_unique<ast::ASTNodeClass>( name );
+			auto functions = daw::vector<ast::ASTNodePtr>( );
+
+			while( lex_parts[0].type != LexTypes::EndClass ) {
+				switch( lex_parts[0].type ) {
+				case LexTypes::Let:
+					lex_parts.remove_prefix( );
+					result->append_variable( parse_let_statement( lex_parts, state ) );
+					break;
+				case LexTypes::Function:
+					lex_parts.remove_prefix( );
+					result->append_function( parse_function( lex_parts, state ) );
+					break;
+				default:
+					// Error, only Let and Functions are allowed in classes
+					std::terminate( );
+				}
+			}
+			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndClass );
+			return result;
+		}
+	} // namespace
 	ast::ASTNodeBlock parse( lexer_range lex_parts ) {
 		auto state = parser::parser_state( );
 		auto result = ast::ASTNodeBlock( );
 		while( lex_parts[0].type != LexTypes::EndOfFile ) {
 			switch( lex_parts.pop_front( ).type ) {
 			case LexTypes::Alias:
-				result.append( parse_alias( lex_parts, state ) );
+				result.append( parse_alias_statement( lex_parts, state ) );
+				break;
+			case LexTypes::Let:
+				result.append( parse_let_statement( lex_parts, state ) );
 				break;
 			case LexTypes::Class:
 				result.append( parse_class( lex_parts, state ) );
 				break;
 			case LexTypes::Function:
 				result.append( parse_function( lex_parts, state ) );
-				break;
-			case LexTypes::Let:
-				result.append( parse_let_statement( lex_parts, state ) );
 				break;
 			case LexTypes::Operator:
 				result.append( parse_operator( lex_parts, state ) );

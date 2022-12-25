@@ -23,5 +23,5 @@ namespace daw::basically::ast {
 	using ASTNodeExpressionPtr = daw::unique_ptr<ASTNodeExpression>;
 
 	using ASTNodeExpressionChild =
-	  std::variant<ASTNodeErrorPtr, ASTNodeExpressionPtr, ASTNodeLiteralPtr>;
+	  std::variant<ASTNodeExpressionPtr, ASTNodeLiteralPtr>;
 } // namespace daw::basically::ast

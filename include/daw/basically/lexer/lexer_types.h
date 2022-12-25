@@ -13,6 +13,7 @@
 
 namespace daw::basically {
 	enum class LexTypes {
+		Unknown,
 		Alias,
 		As,
 		Catch,
@@ -41,18 +42,22 @@ namespace daw::basically {
 		Next,
 		Number,
 		Operator,
+		Return,
 		RightBracket,
 		RightCurlyBracket,
 		RightSquareBracket,
 		String,
+		Then,
 		Try,
 		Until,
 		While,
 	};
 
 	struct LexValue {
-		LexTypes type;
-		daw::string_view part;
+		LexTypes type{ };
+		daw::string_view part{ };
+
+		LexValue( ) = default;
 
 		constexpr LexValue( LexTypes t, daw::string_view p ) noexcept
 		  : type( t )

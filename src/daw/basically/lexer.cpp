@@ -80,6 +80,7 @@ namespace daw::basically::lexer {
 		DAW_BASICALLY_MAKE_MATCH( UNTIL );
 		DAW_BASICALLY_MAKE_MATCH( WHILE );
 		DAW_BASICALLY_MAKE_MATCH( REM );
+		DAW_BASICALLY_MAKE_MATCH( RETURN );
 		DAW_BASICALLY_MAKE_MATCH_END( DO );
 		DAW_BASICALLY_MAKE_MATCH_END( ENDCLASS );
 		DAW_BASICALLY_MAKE_MATCH_END( ENDFUNCTION );
@@ -88,6 +89,7 @@ namespace daw::basically::lexer {
 		DAW_BASICALLY_MAKE_MATCH_END( FINALLY );
 		DAW_BASICALLY_MAKE_MATCH_END( LOOP );
 		DAW_BASICALLY_MAKE_MATCH_END( NEXT );
+		DAW_BASICALLY_MAKE_MATCH_END( THEN );
 		DAW_BASICALLY_MAKE_MATCH_END( TRY );
 
 #undef DAW_BASICALLY_MAKE_MATCH
@@ -141,10 +143,10 @@ namespace daw::basically::lexer {
 			}
 
 			auto const default_case = [&] {
-				result.emplace_back(
-				  LexTypes::CharRange,
-				  cur_line.pop_front_until( any_of<' ', '\n', '\t', '(', ')', '[', ']',
-				                                   '\\', '"', '{', '}', '.'> ) );
+				result.emplace_back( LexTypes::CharRange,
+				                     cur_line.pop_front_until(
+				                       any_of<' ', '\n', '\t', '(', ')', '[', ']', '\\',
+				                              '"', '{', '}', '.', '=', '\'', '#'> ) );
 			};
 			while( not cur_line.empty( ) ) {
 				switch( to_upper( cur_line[0] ) ) {
@@ -170,9 +172,6 @@ namespace daw::basically::lexer {
 				case '}':
 					result.emplace_back( LexTypes::RightCurlyBracket,
 					                     cur_line.pop_front( 1 ) );
-					break;
-				case '\\':
-					cur_line.remove_prefix( );
 					break;
 				case '=':
 					result.emplace_back( LexTypes::Equal, cur_line.pop_front( 1 ) );
@@ -294,6 +293,8 @@ namespace daw::basically::lexer {
 				case 'R':
 					if( match_REM( cur_line ) ) {
 						cur_line = daw::string_view{ };
+					} else if( match_RETURN( cur_line ) ) {
+						result.emplace_back( LexTypes::Return, cur_line.pop_front( 6 ) );
 					} else {
 						default_case( );
 					}
@@ -301,6 +302,8 @@ namespace daw::basically::lexer {
 				case 'T':
 					if( match_TRY( cur_line ) ) {
 						result.emplace_back( LexTypes::Try, cur_line.pop_front( 3 ) );
+					} else if( match_THEN( cur_line ) ) {
+						result.emplace_back( LexTypes::Then, cur_line.pop_front( 4 ) );
 					} else {
 						default_case( );
 					}
@@ -319,6 +322,13 @@ namespace daw::basically::lexer {
 						default_case( );
 					}
 					break;
+				case '/':
+				case ':':
+				case ';':
+				case '\\':
+				case '`':
+					// Unusable
+					std::terminate( );
 				default:
 					default_case( );
 					break;

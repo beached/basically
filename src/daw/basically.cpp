@@ -13,6 +13,16 @@
 
 using namespace daw::string_view_literals;
 
+constexpr daw::string_view test_basic = R"basic(
+' This is a commment
+# This is also a comment
+REM comment again
+ALIAS x = y
+FUNCTION foo() AS Int64
+	RETURN 42
+ENDFUNCTION
+)basic";
+
 int main( int, char **argv ) {
 	auto const lex_parts_data = daw::basically::lexer::lexer( argv[0] );
 	auto lex_parts = daw::contiguous_view( lex_parts_data );
