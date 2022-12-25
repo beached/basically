@@ -15,18 +15,11 @@
 #include "daw/basically/lexer/lexer_types.h"
 #include "daw/basically/parser/parser_state.h"
 
-#include <daw/daw_contiguous_view.h>
-#include <daw/daw_string_view.h>
 #include <daw/daw_unique_ptr.h>
 
 namespace daw::basically::parser {
-	constexpr ast::ASTNodeExpressionPtr parse_expression( lexer_range &lex_parts,
-	                                                      parser_state &state ) {
-		return { };
-	}
-
-	constexpr ast::ASTNodeExpressionPtr parse_expression( daw::string_view source,
-	                                                      parser_state &state ) {
+	constexpr ast::ASTNodeExpressionPtr
+	parse_expression( lexer_range & /*lex_parts*/, parser_state & /*state*/ ) {
 		return { };
 	}
 
@@ -38,8 +31,8 @@ namespace daw::basically::parser {
 		  ident, parse_expression( lex_parts, state ) );
 	}
 
-	constexpr ast::ASTNodePtr parse_operator( lexer_range &lex_parts,
-	                                          parser_state &state ) {
+	constexpr ast::ASTNodePtr parse_operator( lexer_range & /*lex_parts*/,
+	                                          parser_state & /*state*/ ) {
 
 		return { };
 	}
@@ -100,8 +93,8 @@ namespace daw::basically::parser {
 		return func;
 	}
 
-	constexpr ast::ASTNodePtr parse_alias( lexer_range &lex_parts,
-	                                       parser_state &state ) {
+	constexpr ast::ASTNodePtr parse_alias( lexer_range & /*lex_parts*/,
+	                                       parser_state & /*state*/ ) {
 		return { };
 	}
 
@@ -156,7 +149,6 @@ namespace daw::basically::parser {
 			default:
 				// Syntax Error
 				std::terminate( );
-				break;
 			}
 		}
 		return result;
