@@ -14,8 +14,6 @@
 #include <daw/daw_string_view.h>
 #include <daw/vector.h>
 
-#include <ctre.hpp>
-
 namespace daw::basically::lexer {
 	namespace {
 		inline constexpr auto match_ws = any_of<' ', '\t'>;

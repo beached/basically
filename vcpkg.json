@@ -3,7 +3,6 @@
   "name": "basically",
   "version": "0.1.0",
   "dependencies": [
-    "ctre",
     "fmt",
     "llvm",
     "sqlite3"

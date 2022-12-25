@@ -15,7 +15,6 @@ add_subdirectory( extern )
 #find_package( Boost COMPONENTS system container REQUIRED )
 find_package( fmt CONFIG REQUIRED )
 find_package( LLVM CONFIG REQUIRED )
-find_package( ctre CONFIG REQUIRED )
 
 list( APPEND CMAKE_MODULE_PATH "${LLVM_CMAKE_DIR}" )
 include( HandleLLVMOptions )
@@ -34,7 +33,6 @@ target_compile_features( ${PROJECT_NAME} INTERFACE cxx_std_20 )
 target_include_directories( ${PROJECT_NAME} PRIVATE ${LLVM_INCLUDE_DIRS} )
 llvm_map_components_to_libnames( llvm_libs Support Core IRReader )
 target_link_libraries( ${PROJECT_NAME} PRIVATE
-                       ctre::ctre
                        daw::daw-header-libraries
                        daw::daw-header-libraries
                        fmt::fmt
