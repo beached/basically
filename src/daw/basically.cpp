@@ -26,20 +26,19 @@ FUNCTION main( )
 ENDFUNCTION
 )basic";
 
-template<std::size_t...Is>
-constexpr std::array<daw::basically::LexValue, sizeof...(Is)> lexer( daw::string_view source, std::index_sequence<Is...> ) {
-	using iter_t = daw::basically::lexer::lex_iter;
-	auto first = iter_t( source );
-	auto const f = [&]( auto const & ) {
-		return *first++;
-	};
-	return { f( Is )... };
-}
+#define AS_ARRAY( f, l )                                 \
+	[&]<std::size_t... Is>( std::index_sequence<Is...> ) { \
+		auto first = f;                                      \
+		return std::array{ ( [&]( auto ) {                   \
+			return *first++;                                   \
+		}( Is ) )... };                                      \
+	}( std::make_index_sequence<static_cast<std::size_t>(  \
+	     std::distance( f, l ) )>{ } )
 
 int main( ) {
-	static constexpr auto sz = std::distance( daw::basically::lexer::lex_iter( test_basic ), daw::basically::lexer::lex_iter( ) );
-	static constexpr auto lex_parts_data = lexer( test_basic, std::make_index_sequence<sz>{} );
-	static constexpr auto lex_parts = daw::contiguous_view( lex_parts_data );
+	static constexpr auto lex_parts =
+	  AS_ARRAY( daw::basically::lexer::lex_iter( test_basic ),
+	            daw::basically::lexer::lex_iter{ } );
 	auto n = daw::basically::parser::parse( lex_parts );
 	(void)n;
 }
