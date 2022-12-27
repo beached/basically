@@ -10,13 +10,41 @@
 #include "daw/basically/errors.h"
 #include "daw/basically/lexer/lexer_types.h"
 
+#include <daw/daw_attributes.h>
 #include <daw/daw_contiguous_view.h>
 #include <daw/daw_string_view.h>
 #include <daw/vector.h>
 
 namespace daw::basically::lexer {
 	namespace {
+		constexpr bool is_char_control( char c ) {
+			if( c < ' ' ) {
+				if( c == '\t' or c == '\n' or c == '\r' ) {
+					return false;
+				}
+				return true;
+			}
+			return static_cast<unsigned char>( c ) == 127U;
+		}
+
+		constexpr bool is_char_symbol( char c ) {
+			if( c > ' ' and c < '0' ) {
+				return true;
+			}
+			if( c > '9' and c < 'A' ) {
+				return true;
+			}
+			if( c > 'Z' and c < 'a' ) {
+				return true;
+			}
+			if( c > 'z' and static_cast<unsigned char>( c ) < 127U ) {
+				return true;
+			}
+			return false;
+		}
+
 		inline constexpr auto match_ws = any_of<' ', '\t'>;
+
 		inline constexpr auto match_not_ws = not_fn( match_ws );
 
 		constexpr void skip_ws( daw::string_view &source ) {
@@ -55,49 +83,52 @@ namespace daw::basically::lexer {
 			return true;
 		}
 
-#define DAW_BASICALLY_MAKE_MATCH( keyword )                           \
-	constexpr bool match_##keyword( daw::string_view sv ) {             \
-		constexpr daw::string_view kw = "" #keyword;                      \
-		if( sv.size( ) < kw.size( ) + 1 ) {                               \
-			return false;                                                   \
-		}                                                                 \
-		bool const m0 = match_ascii_nc( kw, sv.substr( 0, kw.size( ) ) ); \
-		bool const m1 = sv[kw.size( )] == ' ' or sv[kw.size( )] == '\t';  \
-		return m0 and m1;                                                 \
-	}
+		template<std::size_t N>
+		struct static_string {
+			char const value[N];
 
-#define DAW_BASICALLY_MAKE_MATCH_END( keyword )           \
-	constexpr bool match_##keyword( daw::string_view sv ) { \
-		return match_ascii_nc( "" #keyword, sv );             \
-	}
+			template<std::size_t... Is>
+			DAW_ATTRIB_INLINE consteval static_string( char const *s,
+			                                           std::index_sequence<Is...> )
+			  : value{ s[Is]... } {}
 
-		DAW_BASICALLY_MAKE_MATCH( ALIAS );
-		DAW_BASICALLY_MAKE_MATCH( AS );
-		DAW_BASICALLY_MAKE_MATCH( CATCH );
-		DAW_BASICALLY_MAKE_MATCH( CLASS );
-		DAW_BASICALLY_MAKE_MATCH( FOR );
-		DAW_BASICALLY_MAKE_MATCH( FOREACH );
-		DAW_BASICALLY_MAKE_MATCH( FUNCTION );
-		DAW_BASICALLY_MAKE_MATCH( IF );
-		DAW_BASICALLY_MAKE_MATCH( LET );
-		DAW_BASICALLY_MAKE_MATCH( OPERATOR );
-		DAW_BASICALLY_MAKE_MATCH( UNTIL );
-		DAW_BASICALLY_MAKE_MATCH( WHILE );
-		DAW_BASICALLY_MAKE_MATCH( REM );
-		DAW_BASICALLY_MAKE_MATCH( RETURN );
-		DAW_BASICALLY_MAKE_MATCH_END( DO );
-		DAW_BASICALLY_MAKE_MATCH_END( ENDCLASS );
-		DAW_BASICALLY_MAKE_MATCH_END( ENDFUNCTION );
-		DAW_BASICALLY_MAKE_MATCH_END( ENDIF );
-		DAW_BASICALLY_MAKE_MATCH_END( ENDOPERATOR );
-		DAW_BASICALLY_MAKE_MATCH_END( FINALLY );
-		DAW_BASICALLY_MAKE_MATCH_END( LOOP );
-		DAW_BASICALLY_MAKE_MATCH_END( NEXT );
-		DAW_BASICALLY_MAKE_MATCH_END( THEN );
-		DAW_BASICALLY_MAKE_MATCH_END( TRY );
+			DAW_ATTRIB_INLINE consteval static_string( char const ( &s )[N] )
+			  : static_string( s, std::make_index_sequence<N>{ } ) {}
 
-#undef DAW_BASICALLY_MAKE_MATCH
-#undef DAW_BASICALLY_MAKE_MATCH_END
+			DAW_ATTRIB_INLINE consteval static std::size_t size( ) noexcept {
+				return N - 1;
+			}
+
+			DAW_ATTRIB_INLINE constexpr char const *data( ) const noexcept {
+				return value;
+			}
+
+			DAW_ATTRIB_INLINE constexpr operator daw::string_view( ) const {
+				return daw::string_view( data( ), size( ) );
+			}
+		};
+		template<std::size_t N>
+		static_string( char const ( & )[N] ) -> static_string<N>;
+
+		enum class IsTerm : bool { No, Yes };
+
+		template<static_string needle, IsTerm wss = IsTerm::No>
+		constexpr bool peek( daw::string_view haystack ) noexcept {
+			bool const m0 =
+			  match_ascii_nc( needle, haystack.substr( 0, needle.size( ) ) );
+			if constexpr( wss == IsTerm::Yes ) {
+				// Terminating statements don't always have ws succeeding them and may
+				// be the end of input
+				if( m0 and haystack.size( ) == needle.size( ) ) {
+					return true;
+				}
+			}
+			if( haystack.size( ) < needle.size( ) + 1 ) {
+				return false;
+			}
+			bool const m1 = match_ws( haystack[needle.size( )] );
+			return m0 and m1;
+		}
 
 		constexpr daw::string_view skip_string( daw::string_view &source ) {
 			assert( not source.empty( ) );
@@ -133,11 +164,6 @@ namespace daw::basically::lexer {
 			return daw::string_view( first, std::data( source ) );
 		}
 
-		constexpr bool has_more( daw::vector<LexValue> const &lex_parts ) {
-			assert( not lex_parts.empty( ) );
-			return lex_parts[0].type == LexTypes::EndOfFile;
-		}
-
 		daw::vector<LexValue>
 		lex_line( daw::string_view &source,
 		          daw::vector<LexValue> result = daw::vector<LexValue>{ } ) {
@@ -147,13 +173,18 @@ namespace daw::basically::lexer {
 			}
 
 			auto const default_case = [&] {
-				result.emplace_back( LexTypes::CharRange,
-				                     cur_line.pop_front_until(
-				                       any_of<' ', '\n', '\t', '(', ')', '[', ']', '\\',
-				                              '"', '{', '}', '.', '=', '\'', '#'>,
-				                       nodiscard ) );
+				constexpr auto is_stop_char = []( char c ) {
+					daw_fail_if( is_char_control( c ) );
+					if( is_char_symbol( c ) ) {
+						return true;
+					}
+					return any_of<' ', '\t', '\n'>( c );
+				};
+				result.emplace_back( LexTypes::CharRange, cur_line.pop_front_until(
+				                                            is_stop_char, nodiscard ) );
 			};
 			while( not cur_line.empty( ) ) {
+				daw_fail_if( is_char_control( cur_line.front( ) ) );
 				switch( to_upper( cur_line[0] ) ) {
 				case '(':
 					result.emplace_back( LexTypes::LeftBracket, cur_line.pop_front( 1 ) );
@@ -205,91 +236,92 @@ namespace daw::basically::lexer {
 					result.emplace_back( LexTypes::Number, skip_number( cur_line ) );
 					break;
 				case 'A':
-					if( match_ALIAS( cur_line ) ) {
+					if( peek<"ALIAS">( cur_line ) ) {
 						result.emplace_back( LexTypes::Alias, cur_line.pop_front( 5 ) );
-					} else if( match_AS( cur_line ) ) {
+					} else if( peek<"AS">( cur_line ) ) {
 						result.emplace_back( LexTypes::As, cur_line.pop_front( 2 ) );
 					} else {
 						default_case( );
 					}
 					break;
 				case 'C':
-					if( match_CATCH( cur_line ) ) {
+					if( peek<"CATCH">( cur_line ) ) {
 						result.emplace_back( LexTypes::Catch, cur_line.pop_front( 5 ) );
-					} else if( match_CLASS( cur_line ) ) {
+					} else if( peek<"CLASS">( cur_line ) ) {
 						result.emplace_back( LexTypes::Class, cur_line.pop_front( 5 ) );
 					} else {
 						default_case( );
 					}
 					break;
 				case 'D':
-					if( match_DO( cur_line ) ) {
+					if( peek<"DO", IsTerm::Yes>( cur_line ) ) {
 						result.emplace_back( LexTypes::Do, cur_line.pop_front( 2 ) );
 					} else {
 						default_case( );
 					}
 					break;
 				case 'E':
-					if( match_ENDFUNCTION( cur_line ) ) {
+					if( peek<"ENDFUNCTION", IsTerm::Yes>( cur_line ) ) {
 						result.emplace_back( LexTypes::EndFunction,
 						                     cur_line.pop_front( 11 ) );
 						cur_line.trim_prefix( );
 						daw_fail_if( not cur_line.empty( ) );
-					} else if( match_ENDCLASS( cur_line ) ) {
+					} else if( peek<"ENDCLASS", IsTerm::Yes>( cur_line ) ) {
 						result.emplace_back( LexTypes::EndClass, cur_line.pop_front( 7 ) );
 						cur_line.trim_prefix( );
 						daw_fail_if( not cur_line.empty( ) );
-					} else if( match_ENDIF( cur_line ) ) {
+					} else if( peek<"ENDIF", IsTerm::Yes>( cur_line ) ) {
 						result.emplace_back( LexTypes::EndIf, cur_line.pop_front( 5 ) );
 						cur_line.trim_prefix( );
 						daw_fail_if( not cur_line.empty( ) );
-					} else if( match_ENDOPERATOR( cur_line ) ) {
+					} else if( peek<"ENDOPERATOR", IsTerm::Yes>( cur_line ) ) {
 						result.emplace_back( LexTypes::EndOperator,
 						                     cur_line.pop_front( 11 ) );
 						cur_line.trim_prefix( );
 						daw_fail_if( not cur_line.empty( ) );
+					} else if( peek<"ENDTRY", IsTerm::Yes>( cur_line ) ) {
+						result.emplace_back( LexTypes::EndTry, cur_line.pop_front( 6 ) );
+						cur_line.trim_prefix( );
 					} else {
 						default_case( );
 					}
 					break;
 				case 'F':
-					if( match_FOR( cur_line ) ) {
+					if( peek<"FOR">( cur_line ) ) {
 						result.emplace_back( LexTypes::For, cur_line.pop_front( 3 ) );
-					} else if( match_FOREACH( cur_line ) ) {
+					} else if( peek<"FOREACH">( cur_line ) ) {
 						result.emplace_back( LexTypes::ForEach, cur_line.pop_front( 7 ) );
-					} else if( match_FINALLY( cur_line ) ) {
+					} else if( peek<"FINALLY", IsTerm::Yes>( cur_line ) ) {
 						result.emplace_back( LexTypes::Finally, cur_line.pop_front( 7 ) );
-					} else if( match_FUNCTION( cur_line ) ) {
+					} else if( peek<"FUNCTION">( cur_line ) ) {
 						result.emplace_back( LexTypes::Function, cur_line.pop_front( 8 ) );
 					} else {
 						default_case( );
 					}
 					break;
 				case 'I':
-					if( match_IF( cur_line ) ) {
+					if( peek<"IF">( cur_line ) ) {
 						result.emplace_back( LexTypes::If, cur_line.pop_front( 2 ) );
 					} else {
 						default_case( );
 					}
 					break;
 				case 'L':
-					if( match_LET( cur_line ) ) {
+					if( peek<"LET">( cur_line ) ) {
 						result.emplace_back( LexTypes::Let, cur_line.pop_front( 3 ) );
-					} else if( match_LOOP( cur_line ) ) {
-						result.emplace_back( LexTypes::Loop, cur_line.pop_front( 4 ) );
 					} else {
 						default_case( );
 					}
 					break;
 				case 'N':
-					if( match_NEXT( cur_line ) ) {
+					if( peek<"NEXT", IsTerm::Yes>( cur_line ) ) {
 						result.emplace_back( LexTypes::Next, cur_line.pop_front( 4 ) );
 					} else {
 						default_case( );
 					}
 					break;
 				case 'O':
-					if( match_OPERATOR( cur_line ) ) {
+					if( peek<"OPERATOR">( cur_line ) ) {
 						result.emplace_back( LexTypes::Operator, cur_line.pop_front( 8 ) );
 					} else {
 						default_case( );
@@ -299,49 +331,37 @@ namespace daw::basically::lexer {
 				case '\'':
 					return result;
 				case 'R':
-					if( match_REM( cur_line ) ) {
+					if( peek<"REM">( cur_line ) ) {
 						return result;
-					} else if( match_RETURN( cur_line ) ) {
+					} else if( peek<"RETURN">( cur_line ) ) {
 						result.emplace_back( LexTypes::Return, cur_line.pop_front( 6 ) );
 					} else {
 						default_case( );
 					}
 					break;
 				case 'T':
-					if( match_TRY( cur_line ) ) {
+					if( peek<"TRY", IsTerm::Yes>( cur_line ) ) {
 						result.emplace_back( LexTypes::Try, cur_line.pop_front( 3 ) );
-					} else if( match_THEN( cur_line ) ) {
+					} else if( peek<"THEN", IsTerm::Yes>( cur_line ) ) {
 						result.emplace_back( LexTypes::Then, cur_line.pop_front( 4 ) );
 					} else {
 						default_case( );
 					}
 					break;
-				case 'U':
-					if( match_UNTIL( cur_line ) ) {
-						result.emplace_back( LexTypes::Until, cur_line.pop_front( 5 ) );
-					} else {
-						default_case( );
-					}
-					break;
 				case 'W':
-					if( match_WHILE( cur_line ) ) {
+					if( peek<"WHILE">( cur_line ) ) {
 						result.emplace_back( LexTypes::While, cur_line.pop_front( 5 ) );
 					} else {
 						default_case( );
 					}
 					break;
-				case '/':
-				case ':':
-				case ';':
-				case '\\':
-				case '`':
-					// Unusable
-					std::terminate( );
 				default:
+					daw_fail_if( is_char_control( cur_line.front( ) ) );
 					default_case( );
 					break;
 				}
-				cur_line.remove_prefix_while( match_ws );
+				cur_line.trim_prefix( );
+				//				cur_line.remove_prefix_while( match_ws );
 			}
 			result.emplace_back( LexTypes::EndOfLine, daw::string_view{ } );
 			return result;

@@ -28,6 +28,7 @@ namespace daw::basically {
 		EndOfFile,
 		EndOfLine,
 		EndOperator,
+		EndTry,
 		Equal,
 		Finally,
 		For,
@@ -38,7 +39,6 @@ namespace daw::basically {
 		LeftCurlyBracket,
 		LeftSquareBracket,
 		Let,
-		Loop,
 		Next,
 		Number,
 		Operator,
@@ -49,7 +49,6 @@ namespace daw::basically {
 		String,
 		Then,
 		Try,
-		Until,
 		While,
 	};
 
@@ -65,4 +64,5 @@ namespace daw::basically {
 	};
 
 	using lexer_range = daw::contiguous_view<LexValue const>;
+
 } // namespace daw::basically

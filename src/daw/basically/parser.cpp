@@ -32,6 +32,50 @@ namespace daw::basically::parser {
 			  ident, parse_expression( lex_parts, state ) );
 		}
 
+		template<LexTypes... EndOfBlock>
+		[[nodiscard]] constexpr ast::ASTNodeBlockPtr
+		parse_block( lexer_range &lex_parts, parser_state &state ) {
+			auto block = daw::make_unique<ast::ASTNodeBlock>( );
+			while( ( ( lex_parts[0].type != EndOfBlock ) and ... ) and
+			       lex_parts[0].type != LexTypes::EndOfFile ) {
+				switch( lex_parts[0].type ) {
+				case LexTypes::CharRange:
+					// Expression
+					break;
+				case LexTypes::Do:
+					// Do...While expression
+					break;
+				case LexTypes::For:
+					// For name {AS Type} = init_value TO last_value_inclusive {STEP
+					// count_by = 1} ... NEXT
+					break;
+				case LexTypes::ForEach:
+					// ForEach item_name IN list_of_things ... NEXT
+					break;
+				case LexTypes::If:
+					// If expression THEN ... {ELSEIF expression THEN}... {ELSE}...ENDIF
+					break;
+				case LexTypes::Let:
+					lex_parts.remove_prefix( );
+					block->append( parse_let_statement( lex_parts, state ) );
+					break;
+				case LexTypes::Return:
+					// Return expression
+					break;
+				case LexTypes::Try:
+					// Try ... {CATCH|CATCH name}...FINALLY...ENDTRY
+					break;
+				case LexTypes::While:
+					// While expression ... WEND
+					break;
+				default:
+					std::terminate( );
+					break;
+				}
+			}
+			return block;
+		}
+
 		constexpr ast::ASTNodeFunctionPtr parse_operator( lexer_range &lex_parts,
 		                                                  parser_state &state ) {
 			daw_fail_if( lex_parts[0].type != LexTypes::CharRange );
@@ -58,38 +102,8 @@ namespace daw::basically::parser {
 				lex_parts.remove_prefix( );
 			}
 			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine );
-			while( lex_parts[0].type != LexTypes::EndFunction and
-			       lex_parts[0].type != LexTypes::EndOfFile ) {
-				switch( lex_parts[0].type ) {
-				case LexTypes::CharRange:
-					// Expression
-					break;
-				case LexTypes::Do:
-					break;
-				case LexTypes::For:
-					break;
-				case LexTypes::ForEach:
-					break;
-				case LexTypes::If:
-					break;
-				case LexTypes::Let:
-					break;
-				case LexTypes::Loop:
-					break;
-				case LexTypes::Next:
-					break;
-				case LexTypes::Return:
-					break;
-				case LexTypes::Try:
-					break;
-				case LexTypes::Until:
-					break;
-				case LexTypes::While:
-					break;
-				default:
-					break;
-				}
-			}
+			auto block = parse_block<LexTypes::EndOperator>( lex_parts, state );
+
 			daw_fail_if( lex_parts[0].type != LexTypes::EndOperator );
 			lex_parts.remove_prefix( );
 			return func;
@@ -116,38 +130,7 @@ namespace daw::basically::parser {
 				lex_parts.remove_prefix( );
 			}
 			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine );
-			while( lex_parts[0].type != LexTypes::EndFunction and
-			       lex_parts[0].type != LexTypes::EndOfFile ) {
-				switch( lex_parts[0].type ) {
-				case LexTypes::CharRange:
-					// Expression
-					break;
-				case LexTypes::Do:
-					break;
-				case LexTypes::For:
-					break;
-				case LexTypes::ForEach:
-					break;
-				case LexTypes::If:
-					break;
-				case LexTypes::Let:
-					break;
-				case LexTypes::Loop:
-					break;
-				case LexTypes::Next:
-					break;
-				case LexTypes::Return:
-					break;
-				case LexTypes::Try:
-					break;
-				case LexTypes::Until:
-					break;
-				case LexTypes::While:
-					break;
-				default:
-					break;
-				}
-			}
+			auto block = parse_block<LexTypes::EndFunction>( lex_parts, state );
 			daw_fail_if( lex_parts[0].type != LexTypes::EndFunction );
 			lex_parts.remove_prefix( );
 			return func;
