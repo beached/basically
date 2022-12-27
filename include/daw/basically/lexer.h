@@ -17,7 +17,7 @@ namespace daw::basically::lexer {
 #if defined( DAW_BASICALLY_CX_IMPL )
 	constexpr
 #endif
-	  daw::vector<LexValue>
+	  std::vector<LexValue>
 	  lexer( daw::string_view source );
 } // namespace daw::basically::lexer
 

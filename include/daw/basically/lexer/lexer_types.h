@@ -61,6 +61,8 @@ namespace daw::basically {
 		constexpr LexValue( LexTypes t, daw::string_view p ) noexcept
 		  : type( t )
 		  , part( p ) {}
+
+		auto operator<=>( LexValue const & ) const = default;
 	};
 
 	using lexer_range = daw::contiguous_view<LexValue const>;

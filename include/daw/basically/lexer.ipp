@@ -15,6 +15,8 @@
 #include <daw/daw_string_view.h>
 #include <daw/vector.h>
 
+#include <iterator>
+
 namespace daw::basically::lexer {
 	namespace {
 		constexpr bool is_char_control( char c ) {
@@ -52,6 +54,9 @@ namespace daw::basically::lexer {
 		}
 
 		constexpr daw::string_view get_line( daw::string_view &source ) {
+			if( source.empty( ) ) {
+				return daw::string_view{ };
+			}
 			source.trim_prefix( ); // skip all leading whitespace blank lines
 			auto cur_line = source.pop_front_until( '\n' ).trim_suffix( );
 			// If the line ends in a \ character we are continuing the line to the
@@ -163,6 +168,246 @@ namespace daw::basically::lexer {
 			                                   '8', '9', 'e', '+', '-', '.', '_'> );
 			return daw::string_view( first, std::data( source ) );
 		}
+
+		constexpr LexValue get_next_token( daw::string_view &cur_line ) {
+			constexpr auto end_of_line_val =
+			  LexValue{ LexTypes::EndOfLine, daw::string_view{} };
+			if( cur_line.empty( ) ) {
+				return end_of_line_val;
+			}
+			auto const default_case = [&] {
+				constexpr auto is_stop_char = []( char c ) {
+					daw_fail_if( is_char_control( c ) );
+					if( is_char_symbol( c ) ) {
+						return true;
+					}
+					return any_of<' ', '\t', '\n'>( c );
+				};
+				return LexValue{ LexTypes::CharRange,
+				                 cur_line.pop_front_until( is_stop_char, nodiscard ) };
+			};
+			daw_fail_if( is_char_control( cur_line.front( ) ) );
+			if( cur_line.empty( ) ) {
+				return end_of_line_val;
+			}
+			switch( to_upper( cur_line[0] ) ) {
+			case '#':
+			case '\'':
+				cur_line = daw::string_view{ };
+				return end_of_line_val;
+			case '(':
+				return LexValue( LexTypes::LeftBracket, cur_line.pop_front( 1 ) );
+			case ')':
+				return LexValue( LexTypes::RightBracket, cur_line.pop_front( 1 ) );
+			case '[':
+				return LexValue( LexTypes::LeftSquareBracket, cur_line.pop_front( 1 ) );
+			case ']':
+				return LexValue( LexTypes::RightSquareBracket,
+				                 cur_line.pop_front( 1 ) );
+			case '{':
+				return LexValue( LexTypes::LeftCurlyBracket, cur_line.pop_front( 1 ) );
+			case '}':
+				return LexValue( LexTypes::RightCurlyBracket, cur_line.pop_front( 1 ) );
+			case '=':
+				return LexValue( LexTypes::Equal, cur_line.pop_front( 1 ) );
+			case ',':
+				return LexValue( LexTypes::Comma, cur_line.pop_front( 1 ) );
+			case '"':
+				return LexValue( LexTypes::String, skip_string( cur_line ) );
+			case '.':
+				return LexValue( LexTypes::Dot, cur_line.pop_front( 1 ) );
+			case '0':
+			case '1':
+			case '2':
+			case '3':
+			case '4':
+			case '5':
+			case '6':
+			case '7':
+			case '8':
+			case '9':
+			case '+':
+			case '-':
+				return LexValue( LexTypes::Number, skip_number( cur_line ) );
+			case 'A':
+				if( peek<"ALIAS">( cur_line ) ) {
+					return LexValue( LexTypes::Alias, cur_line.pop_front( 5 ) );
+				} else if( peek<"AS">( cur_line ) ) {
+					return LexValue( LexTypes::As, cur_line.pop_front( 2 ) );
+				}
+				return default_case( );
+			case 'C':
+				if( peek<"CATCH">( cur_line ) ) {
+					return LexValue( LexTypes::Catch, cur_line.pop_front( 5 ) );
+				} else if( peek<"CLASS">( cur_line ) ) {
+					return LexValue( LexTypes::Class, cur_line.pop_front( 5 ) );
+				}
+				return default_case( );
+			case 'D':
+				if( peek<"DO", IsTerm::Yes>( cur_line ) ) {
+					return LexValue( LexTypes::Do, cur_line.pop_front( 2 ) );
+				}
+				return default_case( );
+			case 'E':
+				if( peek<"ENDFUNCTION", IsTerm::Yes>( cur_line ) ) {
+					auto result =
+					  LexValue( LexTypes::EndFunction, cur_line.pop_front( 11 ) );
+					cur_line.trim_prefix( );
+					daw_fail_if( not cur_line.empty( ) );
+					return result;
+				} else if( peek<"ENDCLASS", IsTerm::Yes>( cur_line ) ) {
+					auto result = LexValue( LexTypes::EndClass, cur_line.pop_front( 7 ) );
+					cur_line.trim_prefix( );
+					daw_fail_if( not cur_line.empty( ) );
+					return result;
+				} else if( peek<"ENDIF", IsTerm::Yes>( cur_line ) ) {
+					auto result = LexValue( LexTypes::EndIf, cur_line.pop_front( 5 ) );
+					cur_line.trim_prefix( );
+					daw_fail_if( not cur_line.empty( ) );
+					return result;
+				} else if( peek<"ENDOPERATOR", IsTerm::Yes>( cur_line ) ) {
+					auto result =
+					  LexValue( LexTypes::EndOperator, cur_line.pop_front( 11 ) );
+					cur_line.trim_prefix( );
+					daw_fail_if( not cur_line.empty( ) );
+					return result;
+				} else if( peek<"ENDTRY", IsTerm::Yes>( cur_line ) ) {
+					auto result = LexValue( LexTypes::EndTry, cur_line.pop_front( 6 ) );
+					cur_line.trim_prefix( );
+					return result;
+				}
+				return default_case( );
+			case 'F':
+				if( peek<"FOR">( cur_line ) ) {
+					return LexValue( LexTypes::For, cur_line.pop_front( 3 ) );
+				} else if( peek<"FOREACH">( cur_line ) ) {
+					return LexValue( LexTypes::ForEach, cur_line.pop_front( 7 ) );
+				} else if( peek<"FINALLY", IsTerm::Yes>( cur_line ) ) {
+					return LexValue( LexTypes::Finally, cur_line.pop_front( 7 ) );
+				} else if( peek<"FUNCTION">( cur_line ) ) {
+					return LexValue( LexTypes::Function, cur_line.pop_front( 8 ) );
+				}
+				return default_case( );
+			case 'I':
+				if( peek<"IF">( cur_line ) ) {
+					return LexValue( LexTypes::If, cur_line.pop_front( 2 ) );
+				}
+				return default_case( );
+			case 'L':
+				if( peek<"LET">( cur_line ) ) {
+					return LexValue( LexTypes::Let, cur_line.pop_front( 3 ) );
+				}
+				return default_case( );
+			case 'N':
+				if( peek<"NEXT", IsTerm::Yes>( cur_line ) ) {
+					return LexValue( LexTypes::Next, cur_line.pop_front( 4 ) );
+				}
+				return default_case( );
+			case 'O':
+				if( peek<"OPERATOR">( cur_line ) ) {
+					return LexValue( LexTypes::Operator, cur_line.pop_front( 8 ) );
+				}
+				return default_case( );
+			case 'R':
+				if( peek<"REM">( cur_line ) ) {
+					cur_line = daw::string_view{ };
+					return end_of_line_val;
+				} else if( peek<"RETURN">( cur_line ) ) {
+					return LexValue( LexTypes::Return, cur_line.pop_front( 6 ) );
+				}
+				return default_case( );
+			case 'T':
+				if( peek<"TRY", IsTerm::Yes>( cur_line ) ) {
+					return LexValue( LexTypes::Try, cur_line.pop_front( 3 ) );
+				} else if( peek<"THEN", IsTerm::Yes>( cur_line ) ) {
+					return LexValue( LexTypes::Then, cur_line.pop_front( 4 ) );
+				}
+				return default_case( );
+			case 'W':
+				if( peek<"WHILE">( cur_line ) ) {
+					return LexValue( LexTypes::While, cur_line.pop_front( 5 ) );
+				}
+				return default_case( );
+			default:
+				daw_fail_if( is_char_control( cur_line.front( ) ) );
+				return default_case( );
+			}
+			return end_of_line_val;
+		}
+
+		struct lex_iter {
+			using value_type = LexValue;
+			using reference = value_type &;
+			using const_reference = value_type const &;
+			using pointer = value_type *;
+			using const_pointer = value_type const *;
+			using difference_type = std::ptrdiff_t;
+			using iterator_category = std::input_iterator_tag;
+
+		private:
+			daw::string_view m_source = { };
+			daw::string_view m_current_line{ };
+			value_type m_current_value{ LexTypes::Unknown, daw::string_view{} };
+
+		public:
+			lex_iter( ) = default;
+
+			constexpr lex_iter( daw::string_view source )
+			  : m_source( source ) {
+				operator++( );
+			}
+
+			constexpr const_reference operator*( ) const {
+				return m_current_value;
+			}
+
+			constexpr pointer operator->( ) {
+				return &m_current_value;
+			}
+
+			constexpr const_pointer operator->( ) const {
+				return &m_current_value;
+			}
+
+			constexpr lex_iter &operator++( ) {
+				m_current_line.trim_prefix( );
+				if( m_source.empty( ) and
+				    m_current_value.type == LexTypes::EndOfFile ) {
+					m_current_value.type = LexTypes::Unknown;
+					m_source = daw::string_view{ };
+					m_current_line = daw::string_view{ };
+					return *this;
+				}
+				if( m_current_line.empty( ) ) {
+					m_current_line = get_line( m_source );
+					while( not m_source.empty( ) and m_current_line.empty( ) ) {
+						m_current_line = get_line( m_source );
+					}
+					if( m_current_line.empty( ) ) {
+						m_current_value.type = LexTypes::EndOfFile;
+						m_current_value.part = daw::string_view{ };
+						return *this;
+					}
+				}
+				m_current_value = get_next_token( m_current_line );
+				return *this;
+			}
+
+			constexpr void operator++( int ) {
+				operator++( );
+			}
+
+			constexpr bool operator==( lex_iter const &rhs ) const {
+				return m_current_line.data( ) == rhs.m_current_line.data( ) and
+				       m_current_value == rhs.m_current_value;
+			}
+
+			constexpr bool operator!=( lex_iter const &rhs ) const {
+				return m_current_line.data( ) != rhs.m_current_line.data( ) or
+				       m_current_value != rhs.m_current_value;
+			}
+		};
+		static_assert( std::input_iterator<lex_iter> );
 
 		constexpr void lex_line( daw::string_view &source, auto &result ) {
 			auto cur_line = get_line( source );
@@ -368,13 +613,17 @@ namespace daw::basically::lexer {
 #if defined( DAW_BASICALLY_CX_IMPL )
 	constexpr
 #endif
-	  daw::vector<LexValue>
+	  std::vector<LexValue>
 	  lexer( daw::string_view source ) {
-		auto result = daw::vector<LexValue>( );
-		while( not source.empty( ) ) {
-			lex_line( source, result );
-		}
-		result.emplace_back( LexTypes::EndOfFile, daw::string_view{ } );
-		return result;
+		auto first = lex_iter( source );
+		auto last = lex_iter( );
+		return std::vector<LexValue>( first, last );
+		/*
+	auto result = daw::vector<LexValue>( );
+	while( not source.empty( ) ) {
+		lex_line( source, result );
+	}
+	result.emplace_back( LexTypes::EndOfFile, daw::string_view{ } );
+	return result;*/
 	}
 } // namespace daw::basically::lexer
