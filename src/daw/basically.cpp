@@ -6,9 +6,10 @@
 // Official repository: https://github.com/beached/basically
 //
 
-#include "daw/basically.h"
+#define DAW_BASICALLY_CX_IMPL true
 
-#include <daw/daw_contiguous_view.h>
+#include "daw/basically.ipp"
+
 #include <daw/daw_string_view.h>
 
 using namespace daw::string_view_literals;
@@ -28,7 +29,7 @@ ENDFUNCTION
 )basic";
 
 int main( ) {
-	auto const lex_parts_data = daw::basically::lexer::lexer( test_basic );
+	constexpr auto const lex_parts_data = daw::basically::lexer::lexer( test_basic );
 	auto lex_parts = daw::contiguous_view( lex_parts_data );
 	auto n = daw::basically::parser::parse( lex_parts );
 	(void)n;
