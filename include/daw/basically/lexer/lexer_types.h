@@ -62,7 +62,8 @@ namespace daw::basically {
 		  : type( t )
 		  , part( p ) {}
 
-		auto operator<=>( LexValue const & ) const = default;
+		bool operator==( LexValue const & ) const = default;
+		bool operator!=( LexValue const & ) const = default;
 	};
 
 	using lexer_range = daw::contiguous_view<LexValue const>;

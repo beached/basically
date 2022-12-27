@@ -6,8 +6,6 @@
 // Official repository: https://github.com/beached/basically
 //
 
-#define DAW_BASICALLY_CX_IMPL true
-
 #include "daw/basically.ipp"
 
 #include <daw/daw_string_view.h>
@@ -28,9 +26,20 @@ FUNCTION main( )
 ENDFUNCTION
 )basic";
 
+template<std::size_t...Is>
+constexpr std::array<daw::basically::LexValue, sizeof...(Is)> lexer( daw::string_view source, std::index_sequence<Is...> ) {
+	using iter_t = daw::basically::lexer::lex_iter;
+	auto first = iter_t( source );
+	auto const f = [&]( auto const & ) {
+		return *first++;
+	};
+	return { f( Is )... };
+}
+
 int main( ) {
-	constexpr auto const lex_parts_data = daw::basically::lexer::lexer( test_basic );
-	auto lex_parts = daw::contiguous_view( lex_parts_data );
+	static constexpr auto sz = std::distance( daw::basically::lexer::lex_iter( test_basic ), daw::basically::lexer::lex_iter( ) );
+	static constexpr auto lex_parts_data = lexer( test_basic, std::make_index_sequence<sz>{} );
+	static constexpr auto lex_parts = daw::contiguous_view( lex_parts_data );
 	auto n = daw::basically::parser::parse( lex_parts );
 	(void)n;
 }

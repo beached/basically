@@ -27,7 +27,7 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeLiteralInt1( std::int8_t v ) noexcept
 		  : value( v ) {
-			if( value != 0 or value != -1 ) {
+			if( value != 0 and value != -1 ) {
 				std::terminate( );
 			}
 		}
@@ -38,7 +38,7 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeLiteralUInt1( std::int8_t v ) noexcept
 		  : value( v ) {
-			if( value != 0 or value != 1 ) {
+			if( value != 0 and value != 1 ) {
 				std::terminate( );
 			}
 		}

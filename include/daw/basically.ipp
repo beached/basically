@@ -11,8 +11,6 @@
 #define DAW_BASICALLY_CX_IMPL
 
 #include "basically/ast.h"
-#include "basically/lexer.h"
-#include "basically/parser.h"
 
 #include "basically/lexer.ipp"
 #include "basically/parser.ipp"

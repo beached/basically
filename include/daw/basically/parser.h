@@ -14,9 +14,8 @@
 #include <daw/daw_string_view.h>
 
 namespace daw::basically::parser {
-#if defined( DAW_BASICALLY_CX_IMPL )
-	constexpr
-#endif
+#if not defined( DAW_BASICALLY_CX_IMPL )
 	  ast::ASTNodeBlock
 	  parse( lexer_range source );
+#endif
 } // namespace daw::basically::parser

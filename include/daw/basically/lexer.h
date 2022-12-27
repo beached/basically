@@ -14,10 +14,9 @@
 #include <daw/vector.h>
 
 namespace daw::basically::lexer {
-#if defined( DAW_BASICALLY_CX_IMPL )
-	constexpr
-#endif
-	  std::vector<LexValue>
+#if not defined( DAW_BASICALLY_CX_IMPL )
+	  daw::vector<LexValue>
 	  lexer( daw::string_view source );
+#endif
 } // namespace daw::basically::lexer
 

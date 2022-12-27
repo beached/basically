@@ -378,23 +378,37 @@ namespace daw::basically::lexer {
 					m_current_line = daw::string_view{ };
 					return *this;
 				}
-				if( m_current_line.empty( ) ) {
-					m_current_line = get_line( m_source );
-					while( not m_source.empty( ) and m_current_line.empty( ) ) {
-						m_current_line = get_line( m_source );
-					}
+				while( not m_source.empty() ) {
 					if( m_current_line.empty( ) ) {
-						m_current_value.type = LexTypes::EndOfFile;
-						m_current_value.part = daw::string_view{ };
-						return *this;
+						m_current_value.type = LexTypes::Unknown;
+						m_current_line = get_line( m_source );
+						while( not m_source.empty( ) and m_current_line.empty( ) ) {
+							m_current_line = get_line( m_source );
+						}
+						if( m_current_line.empty( ) ) {
+							m_current_value.type = LexTypes::EndOfFile;
+							m_current_value.part = daw::string_view{ };
+							return *this;
+						}
 					}
+					LexValue tmp = get_next_token( m_current_line );
+					if( m_current_value.type == LexTypes::Unknown and tmp.type == LexTypes::EndOfLine ) {
+						continue;
+					}
+					m_current_value = tmp;
+					return *this;
 				}
-				m_current_value = get_next_token( m_current_line );
+				m_current_value.type = LexTypes::EndOfFile;
+				m_current_value.part = daw::string_view {};
+				m_source = daw::string_view {};
+				m_current_line = daw::string_view {};
 				return *this;
 			}
 
-			constexpr void operator++( int ) {
+			constexpr lex_iter operator++( int ) {
+				auto result = *this;
 				operator++( );
+				return result;
 			}
 
 			constexpr bool operator==( lex_iter const &rhs ) const {
@@ -613,17 +627,10 @@ namespace daw::basically::lexer {
 #if defined( DAW_BASICALLY_CX_IMPL )
 	constexpr
 #endif
-	  std::vector<LexValue>
+	  daw::vector<LexValue>
 	  lexer( daw::string_view source ) {
 		auto first = lex_iter( source );
 		auto last = lex_iter( );
-		return std::vector<LexValue>( first, last );
-		/*
-	auto result = daw::vector<LexValue>( );
-	while( not source.empty( ) ) {
-		lex_line( source, result );
-	}
-	result.emplace_back( LexTypes::EndOfFile, daw::string_view{ } );
-	return result;*/
+		return daw::vector<LexValue>( first, last );
 	}
 } // namespace daw::basically::lexer
