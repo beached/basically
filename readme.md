@@ -92,28 +92,23 @@ LET s = p1 CONCAT " " CONCAT p2
 
 The precedence is fixed in the order specified in the following order 
 
-| Operators           | Description                     |
-|---------------------|---------------------------------|
-|                     |                                 |
-| ^                   | Exponent                        | 
-| + -                 | Unary Identity and negation     |
-| User                | User unary prefix operators     |
-| * /                 | Multiplication and fp division  |
-| DIV                 | Integer Division                |
-| MOD                 | Modular arithmetic              |
-| + -                 | Binary addition and subtraction |
-| User                | User binary infix operators     |
-| << >>               | Bit shift                       |
-| =, <>, <, <=, >, >= | Comparison                      |
-| NOT !               | Logical and Bitwise Negation    |
-| AND &               | Logical and Bitwise and         |
-| OR `\|`             | Logical and Bitwise or          |
-|                     |                                 |
-|                     |                                 |
-|                     |                                 |
-|                     |                                 |
-|                     |                                 |
-|                     |                                 |
+| Operators           | Description                      |
+|---------------------|----------------------------------|
+|                     |                                  |
+| **                  | Exponent                         | 
+| + -                 | Unary Identity and negation      |
+| User                | User unary prefix operators      |
+| * /                 | Multiplication and fp division   |
+| DIV                 | Integer Division                 |
+| MOD                 | Modular arithmetic               |
+| + -                 | Binary addition and subtraction  |
+| User                | User binary infix operators      |
+| << >>               | Bit shift                        |
+| =, <>, <, <=, >, >= | Comparison                       |
+| NOT !               | Logical and Bitwise Negation     |
+| AND &               | Logical and Bitwise and          |
+| OR \|               | Logical and Bitwise or           |
+| XOR ^               | Logical and Bitwise exclusive or |
 
 
 ### Paramaters
