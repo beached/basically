@@ -21,7 +21,27 @@ namespace daw::basically::parser {
 	namespace {
 		constexpr ast::ASTNodeExpressionPtr
 		parse_expression( lexer_range &lex_parts, parser_state &state ) {
-			return { };
+			if( lex_parts.empty( ) or lex_parts[0].type == LexTypes::EndOfFile ) {
+				return { };
+			}
+			auto result = ast::ASTNodeExpressionPtr{ };
+			switch( lex_parts[0].type ) {
+			case LexTypes::CharRange:
+
+				break;
+			case LexTypes::String:
+				// String Literal
+				break;
+			case LexTypes::Number:
+				// Number literal
+				break;
+			case LexTypes::LeftCurlyBracket:
+				// Array creation
+				break;
+			default:
+				std::terminate( );
+			}
+			return result;
 		}
 
 		constexpr ast::ASTNodeLetPtr parse_let_statement( lexer_range &lex_parts,
@@ -70,7 +90,6 @@ namespace daw::basically::parser {
 					break;
 				default:
 					std::terminate( );
-					break;
 				}
 			}
 			return block;
@@ -179,11 +198,10 @@ namespace daw::basically::parser {
 			return result;
 		}
 	} // namespace
-#if defined( DAW_BASICALLY_CX_IMPL )
-	constexpr
-#endif
-	  ast::ASTNodeBlock
-	  parse( lexer_range lex_parts ) {
+
+	/// \brief Parse the lexed range
+	/// \p lex_parts A contiguous collection of LexValues
+	constexpr ast::ASTNodeBlock parse( lexer_range lex_parts ) {
 		auto state = parser::parser_state( );
 		auto result = ast::ASTNodeBlock( );
 		while( lex_parts[0].type != LexTypes::EndOfFile ) {

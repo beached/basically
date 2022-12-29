@@ -90,6 +90,32 @@ LET p2 = "World"
 LET s = p1 CONCAT " " CONCAT p2
 ```
 
+The precedence is fixed in the order specified in the following order 
+
+| Operators           | Description                     |
+|---------------------|---------------------------------|
+|                     |                                 |
+| ^                   | Exponent                        | 
+| + -                 | Unary Identity and negation     |
+| User                | User unary prefix operators     |
+| * /                 | Multiplication and fp division  |
+| DIV                 | Integer Division                |
+| MOD                 | Modular arithmetic              |
+| + -                 | Binary addition and subtraction |
+| User                | User binary infix operators     |
+| << >>               | Bit shift                       |
+| =, <>, <, <=, >, >= | Comparison                      |
+| NOT !               | Logical and Bitwise Negation    |
+| AND &               | Logical and Bitwise and         |
+| OR `\|`             | Logical and Bitwise or          |
+|                     |                                 |
+|                     |                                 |
+|                     |                                 |
+|                     |                                 |
+|                     |                                 |
+|                     |                                 |
+
+
 ### Paramaters
 * Parameters to functions and operators copied if written by default and do not mutate the original argument.  If mutation of the passed param is needed, one can say `MUTABLE`
 * If the parameter is untyped, it will act like a generic that matches the type passed to it.  The validity of the syntax depends on the type passed and the operations it requires.

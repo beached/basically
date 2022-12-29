@@ -35,10 +35,23 @@ ENDFUNCTION
 	}( std::make_index_sequence<static_cast<std::size_t>(  \
 	     std::distance( f, l ) )>{ } )
 
+#define AS_ARRAY2( ... )                                    \
+	[&]<std::size_t... Is>( std::index_sequence<Is...> ) {    \
+		auto DAW_AS_ARRAY_C = ( __VA_ARGS__ );        \
+		auto DAW_AS_ARRAY_FIRST = std::begin( DAW_AS_ARRAY_C ); \
+		return std::array{ [&]( auto ) {                        \
+			return *DAW_AS_ARRAY_FIRST++;                         \
+		}( Is )... };                                           \
+	}( std::make_index_sequence<static_cast<std::size_t>(     \
+	     std::size( __VA_ARGS__ ) )>{ } )
+
 int main( ) {
+	/*
 	static constexpr auto lex_parts =
 	  AS_ARRAY( daw::basically::lexer::lex_iter( test_basic ),
-	            daw::basically::lexer::lex_iter{ } );
+	            daw::basically::lexer::lex_iter{ } );*/
+	auto lex_parts = daw::vector( daw::basically::lexer::lex_iter( test_basic ),
+	                              daw::basically::lexer::lex_iter{ } );
 	auto n = daw::basically::parser::parse( lex_parts );
 	(void)n;
 }

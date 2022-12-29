@@ -68,4 +68,25 @@ namespace daw::basically {
 
 	using lexer_range = daw::contiguous_view<LexValue const>;
 
+	namespace lexer {
+		constexpr bool is_symbol_char( char c ) noexcept {
+			if( c > ' ' and c < '0' ) {
+				return true;
+			}
+			if( c > '9' and c < 'A' ) {
+				return true;
+			}
+			if( c > 'Z' and c < 'a' ) {
+				return true;
+			}
+			if( c > 'z' and static_cast<unsigned char>( c ) < 127U ) {
+				return true;
+			}
+			return false;
+		}
+
+		constexpr bool is_bracket( char c ) noexcept {
+			return any_of<'(',')','[',']','{','}'>( c );
+		}
+	} // namespace lexer
 } // namespace daw::basically

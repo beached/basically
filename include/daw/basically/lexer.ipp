@@ -29,22 +29,6 @@ namespace daw::basically::lexer {
 			return static_cast<unsigned char>( c ) == 127U;
 		}
 
-		constexpr bool is_char_symbol( char c ) {
-			if( c > ' ' and c < '0' ) {
-				return true;
-			}
-			if( c > '9' and c < 'A' ) {
-				return true;
-			}
-			if( c > 'Z' and c < 'a' ) {
-				return true;
-			}
-			if( c > 'z' and static_cast<unsigned char>( c ) < 127U ) {
-				return true;
-			}
-			return false;
-		}
-
 		inline constexpr auto match_ws = any_of<' ', '\t'>;
 
 		inline constexpr auto match_not_ws = not_fn( match_ws );
@@ -173,7 +157,7 @@ namespace daw::basically::lexer {
 			constexpr auto default_case = []( auto &src ) {
 				constexpr auto is_stop_char = []( char c ) {
 					daw_fail_if( is_char_control( c ) );
-					if( is_char_symbol( c ) ) {
+					if( is_symbol_char( c ) ) {
 						return true;
 					}
 					return any_of<' ', '\t', '\n', '\\'>( c );
@@ -190,8 +174,11 @@ namespace daw::basically::lexer {
 				case '\'':
 					source.remove_prefix_until( '\n' );
 					break;
-				case '\n':
-					return LexValue{ LexTypes::EndOfLine, source.pop_front( 1 ) };
+				case '\n': {
+					auto nl = source.pop_front( 1 );
+					source.trim_prefix( );
+					return LexValue{ LexTypes::EndOfLine, nl };
+				}
 				case '(':
 					return LexValue( LexTypes::LeftBracket, source.pop_front( 1 ) );
 				case ')':
@@ -352,7 +339,7 @@ namespace daw::basically::lexer {
 
 			constexpr lex_iter( daw::string_view source )
 			  : m_source( source ) {
-				m_source.trim_prefix();
+				m_source.trim_prefix( );
 				operator++( );
 			}
 
