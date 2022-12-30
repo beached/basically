@@ -70,7 +70,7 @@ e.g `LET x = UInt32(5)`
 ### Operators
 * Basically supports infix/prefix functions 
 * Either a prefix unary op or a binary infix op
-* `OPERATOR name( ident {AS Type}{, ident AS Type} ) {AS ReturnType}` ... `ENDOPERATOR`
+* `OPERATOR name( ident {AS Type}{, ident AS Type} ) {PRECEDENCE N} {AS ReturnType}` ... `ENDOPERATOR`
 * The precedence is that of addition or subtraction
 * Operators are always global
 
@@ -92,23 +92,22 @@ LET s = p1 CONCAT " " CONCAT p2
 
 The precedence is fixed in the order specified in the following order 
 
-| Operators           | Description                      |
-|---------------------|----------------------------------|
-|                     |                                  |
-| **                  | Exponent                         | 
-| + -                 | Unary Identity and negation      |
-| User                | User unary prefix operators      |
-| * /                 | Multiplication and fp division   |
-| DIV                 | Integer Division                 |
-| MOD                 | Modular arithmetic               |
-| + -                 | Binary addition and subtraction  |
-| User                | User binary infix operators      |
-| << >>               | Bit shift                        |
-| =, <>, <, <=, >, >= | Comparison                       |
-| NOT !               | Logical and Bitwise Negation     |
-| AND &               | Logical and Bitwise and          |
-| OR \|               | Logical and Bitwise or           |
-| XOR ^               | Logical and Bitwise exclusive or |
+| Operators               | Description                           |
+|-------------------------|---------------------------------------|
+|                         |                                       |
+| **                      | 1  - Exponent                         | 
+| + -                     | 2  - Unary Identity and negation      |
+| User                    | 3  - User unary prefix operators      |
+| * /                     | 4  - Multiplication and division      |
+| %                       | 5  - Modular arithmetic               |
+| + -                     | 6  - Binary addition and subtraction  |
+| User                    | 7  - User binary infix operators      |
+| << >>                   | 8  - Bit shift                        |
+| =, <>, <, <=, >, >=     | 9  - Comparison                       |
+| NOT !                   | 10 - Logical and Bitwise Negation     |
+| AND &                   | 11 - Logical and Bitwise and          |
+| OR \|                   | 12 - Logical and Bitwise or           |
+| XOR ^                   | 13 - Logical and Bitwise exclusive or |
 
 
 ### Paramaters

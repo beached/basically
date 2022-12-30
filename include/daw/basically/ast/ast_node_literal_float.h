@@ -18,6 +18,10 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeLiteralFloat( double v ) noexcept
 		  : value( v ) {}
+
+		inline llvm::Value *generate_code( ) const override {
+			std::terminate( );
+		}
 	};
 
 	using ASTNodeLiteralRealPtr = daw::unique_ptr<ASTNodeLiteralFloat>;

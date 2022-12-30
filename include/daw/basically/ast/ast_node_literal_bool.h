@@ -18,6 +18,10 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeLiteralBoolean( bool v ) noexcept
 		  : value( v ) {}
+
+		inline llvm::Value *generate_code( ) const override {
+			std::terminate( );
+		}
 	};
 
 	using ASTNodeLiteralBooleanPtr = daw::unique_ptr<ASTNodeLiteralBoolean>;

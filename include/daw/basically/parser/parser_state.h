@@ -12,8 +12,55 @@
 
 #include <daw/vector.h>
 
+#include <algorithm>
+
 namespace daw::basically::parser {
+	enum class operator_type { Prefix, Infix };
+	struct operator_reg_item {
+		std::string name;
+		operator_type type;
+		unsigned precedence;
+
+		constexpr operator_reg_item( daw::string_view op_name,
+		                             operator_type op_type, unsigned op_precedence )
+		  : name( static_cast<std::string>( op_name ) )
+		  , type( op_type )
+		  , precedence( op_precedence ) {}
+
+		constexpr bool operator==( operator_reg_item const & ) const = default;
+		constexpr bool operator!=( operator_reg_item const & ) const = default;
+
+		constexpr bool operator<( operator_reg_item const &rhs ) const noexcept {
+			return precedence < rhs.precedence;
+		}
+	};
 	struct parser_state {
-		daw::vector<ast::ASTNodeOperatorPtr> operators;
+		daw::vector<operator_reg_item> operators{ };
+
+		parser_state( ) = default;
+
+		constexpr void op_register( daw::string_view name, operator_type op_type,
+		                            unsigned precedence ) {
+			auto const pos =
+			  std::find_if( std::begin( operators ), std::end( operators ),
+			                [name]( auto const &rhs ) {
+				                return name == rhs.name;
+			                } );
+			if( pos != std::end( operators ) ) {
+				std::terminate( );
+			}
+			operators.emplace_back( static_cast<std::string>( name ), op_type,
+			                        precedence );
+			std::sort( std::begin( operators ), std::end( operators ) );
+		}
+
+		constexpr bool op_exists( daw::string_view name ) const {
+			auto const pos =
+			  std::find_if( std::begin( operators ), std::end( operators ),
+			                [name]( auto const &rhs ) {
+				                return name == rhs.name;
+			                } );
+			return pos != std::end( operators );
+		}
 	};
 } // namespace daw::basically::parser

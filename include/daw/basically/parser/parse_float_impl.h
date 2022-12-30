@@ -1,0 +1,330 @@
+// Copyright (c) Darrell Wright
+//
+// Distributed under the Boost Software License, Version 1.0. (See accompanying
+// file LICENSE or copy at http://www.boost.org/LICENSE_1_0.txt)
+//
+// Official repository: https://github.com/beached/basically
+//
+
+#pragma once
+
+#include "daw_fp_fallback.h"
+
+#include <daw/daw_cxmath.h>
+#include <daw/daw_likely.h>
+#include <daw/daw_restrict.h>
+#include <daw/daw_string_view.h>
+#include <daw/daw_utility.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <type_traits>
+
+namespace daw::basically::parser::details {
+	DAW_ATTRIB_INLINE constexpr unsigned parse_digit( char c ) {
+		return static_cast<unsigned>( static_cast<unsigned char>( c ) ) -
+		       static_cast<unsigned>( static_cast<unsigned char>( '0' ) );
+	}
+
+	template<typename Unsigned>
+	constexpr void parse_digits_until_last( char const *DAW_RESTRICT first,
+	                                        char const *const DAW_RESTRICT last,
+	                                        Unsigned &DAW_RESTRICT v ) {
+		Unsigned value = v;
+		while( DAW_LIKELY( first < last ) ) {
+			value *= 10U;
+			value += parse_digit( *first );
+			++first;
+		}
+		v = value;
+	}
+
+	template<typename Unsigned>
+	[[nodiscard]] constexpr char const *
+	parse_digits_while_number( char const *DAW_RESTRICT first,
+	                           char const *const DAW_RESTRICT last,
+	                           Unsigned &DAW_RESTRICT v ) {
+
+		// silencing gcc9 unused warning.  last is used inside if constexpr
+		// blocks
+		(void)last;
+
+		Unsigned value = v;
+		if( first < last ) {
+			unsigned dig = parse_digit( *first );
+			while( dig < 10U ) {
+				++first;
+				value *= 10U;
+				value += dig;
+				if( DAW_UNLIKELY( first == last ) ) {
+					break;
+				}
+				dig = parse_digit( *first );
+			}
+		}
+		v = value;
+		return first;
+	}
+
+	[[nodiscard]] constexpr char const *skip_digits( char const *first,
+	                                                 char const *const last ) {
+		(void)last; // only used inside if constexpr and gcc9 warns
+		unsigned dig = parse_digit( *first );
+		while( dig < 10 ) {
+			++first;
+			if( DAW_UNLIKELY( first >= last ) ) {
+				break;
+			}
+			dig = parse_digit( *first );
+		}
+		return first;
+	}
+
+	template<typename Signed, typename Unsigned>
+	constexpr Signed to_signed( Unsigned &&u, Signed sign ) {
+		using unsigned_t = daw::remove_cvref_t<Unsigned>;
+		if constexpr( sizeof( Signed ) >= sizeof( intmax_t ) and
+		              daw::is_system_integral_v<unsigned_t> and
+		              daw::is_system_integral_v<Signed> and
+		              sizeof( Signed ) == sizeof( unsigned_t ) ) {
+			if( DAW_UNLIKELY( u == ( static_cast<unsigned_t>(
+			                           ( daw::numeric_limits<Signed>::max )( ) ) +
+			                         1 ) ) ) {
+				// the bits of static_cast<unsigned_t>( limits<Signed>::max( ) ) + 1
+				// are the same as limits<Signed>::min( ).  We can just cast
+				return static_cast<Signed>( u );
+			}
+			return static_cast<Signed>( sign * static_cast<Signed>( u ) );
+		} else {
+			return static_cast<Signed>( sign * static_cast<Signed>( u ) );
+		}
+	}
+
+	inline constexpr double dpow10_tbl[] = {
+	  1e0,   1e1,   1e2,   1e3,   1e4,   1e5,   1e6,   1e7,   1e8,   1e9,   1e10,
+	  1e11,  1e12,  1e13,  1e14,  1e15,  1e16,  1e17,  1e18,  1e19,  1e20,  1e21,
+	  1e22,  1e23,  1e24,  1e25,  1e26,  1e27,  1e28,  1e29,  1e30,  1e31,  1e32,
+	  1e33,  1e34,  1e35,  1e36,  1e37,  1e38,  1e39,  1e40,  1e41,  1e42,  1e43,
+	  1e44,  1e45,  1e46,  1e47,  1e48,  1e49,  1e50,  1e51,  1e52,  1e53,  1e54,
+	  1e55,  1e56,  1e57,  1e58,  1e59,  1e60,  1e61,  1e62,  1e63,  1e64,  1e65,
+	  1e66,  1e67,  1e68,  1e69,  1e70,  1e71,  1e72,  1e73,  1e74,  1e75,  1e76,
+	  1e77,  1e78,  1e79,  1e80,  1e81,  1e82,  1e83,  1e84,  1e85,  1e86,  1e87,
+	  1e88,  1e89,  1e90,  1e91,  1e92,  1e93,  1e94,  1e95,  1e96,  1e97,  1e98,
+	  1e99,  1e100, 1e101, 1e102, 1e103, 1e104, 1e105, 1e106, 1e107, 1e108, 1e109,
+	  1e110, 1e111, 1e112, 1e113, 1e114, 1e115, 1e116, 1e117, 1e118, 1e119, 1e120,
+	  1e121, 1e122, 1e123, 1e124, 1e125, 1e126, 1e127, 1e128, 1e129, 1e130, 1e131,
+	  1e132, 1e133, 1e134, 1e135, 1e136, 1e137, 1e138, 1e139, 1e140, 1e141, 1e142,
+	  1e143, 1e144, 1e145, 1e146, 1e147, 1e148, 1e149, 1e150, 1e151, 1e152, 1e153,
+	  1e154, 1e155, 1e156, 1e157, 1e158, 1e159, 1e160, 1e161, 1e162, 1e163, 1e164,
+	  1e165, 1e166, 1e167, 1e168, 1e169, 1e170, 1e171, 1e172, 1e173, 1e174, 1e175,
+	  1e176, 1e177, 1e178, 1e179, 1e180, 1e181, 1e182, 1e183, 1e184, 1e185, 1e186,
+	  1e187, 1e188, 1e189, 1e190, 1e191, 1e192, 1e193, 1e194, 1e195, 1e196, 1e197,
+	  1e198, 1e199, 1e200, 1e201, 1e202, 1e203, 1e204, 1e205, 1e206, 1e207, 1e208,
+	  1e209, 1e210, 1e211, 1e212, 1e213, 1e214, 1e215, 1e216, 1e217, 1e218, 1e219,
+	  1e220, 1e221, 1e222, 1e223, 1e224, 1e225, 1e226, 1e227, 1e228, 1e229, 1e230,
+	  1e231, 1e232, 1e233, 1e234, 1e235, 1e236, 1e237, 1e238, 1e239, 1e240, 1e241,
+	  1e242, 1e243, 1e244, 1e245, 1e246, 1e247, 1e248, 1e249, 1e250, 1e251, 1e252,
+	  1e253, 1e254, 1e255, 1e256, 1e257, 1e258, 1e259, 1e260, 1e261, 1e262, 1e263,
+	  1e264, 1e265, 1e266, 1e267, 1e268, 1e269, 1e270, 1e271, 1e272, 1e273, 1e274,
+	  1e275, 1e276, 1e277, 1e278, 1e279, 1e280, 1e281, 1e282, 1e283, 1e284, 1e285,
+	  1e286, 1e287, 1e288, 1e289, 1e290, 1e291, 1e292, 1e293, 1e294, 1e295, 1e296,
+	  1e297, 1e298, 1e299, 1e300, 1e301, 1e302, 1e303, 1e304, 1e305, 1e306, 1e307,
+	  1e308 };
+
+	inline constexpr int max_dbl_exp =
+	  std::numeric_limits<double>::max_exponent10;
+
+	template<typename Result>
+	inline constexpr int max_exp =
+	  std::is_same_v<Result, float>
+	    ? ( std::min )( max_dbl_exp, std::numeric_limits<float>::max_exponent10 )
+	    : max_dbl_exp;
+
+	template<typename Unsigned>
+	DAW_ATTRIB_FLATINLINE static inline constexpr double power10( double result,
+	                                                              Unsigned p ) {
+		// We only have a double table, of which float is a subset.  Long double
+		// will be calculated in terms of that
+
+		constexpr auto max_v = static_cast<double>( dpow10_tbl[max_exp<double>] );
+
+		if( DAW_UNLIKELY( p > max_exp<double> ) ) {
+			if constexpr( std::is_floating_point_v<double> ) {
+				if( DAW_UNLIKELY( p > daw::numeric_limits<double>::max_exponent ) ) {
+					return std::numeric_limits<double>::infinity( );
+				}
+			}
+			double exp2 = max_v;
+			p -= max_exp<double>;
+
+			for( ; p > max_exp<double>; p -= max_exp<double> ) {
+				exp2 *= max_v;
+			}
+			return static_cast<double>( result ) *
+			       ( exp2 * static_cast<double>(
+			                  dpow10_tbl[static_cast<std::size_t>( p )] ) );
+		} else if( DAW_UNLIKELY( p < -max_exp<double> ) ) {
+			if constexpr( std::is_floating_point_v<double> ) {
+				if( DAW_UNLIKELY( p < daw::numeric_limits<double>::min_exponent ) ) {
+					return double{ 0 };
+				}
+			}
+			double exp2 = max_v;
+			p += max_exp<double>;
+
+			for( ; p < -max_exp<double>; p += max_exp<double> ) {
+				result /= max_v;
+			}
+			return ( static_cast<double>( result ) /
+			         static_cast<double>(
+			           dpow10_tbl[static_cast<std::size_t>( -p )] ) ) /
+			       exp2;
+		}
+		if( p < 0 ) {
+			return static_cast<double>( result ) /
+			       static_cast<double>( dpow10_tbl[static_cast<std::size_t>( -p )] );
+		}
+		return static_cast<double>( result ) *
+		       static_cast<double>( dpow10_tbl[static_cast<std::size_t>( p )] );
+	}
+
+	[[nodiscard]] constexpr double parse_float( daw::string_view number_str ) {
+		// [-]WHOLE[.FRACTION][(e|E)[+|-]EXPONENT]
+		char const *const orig_first = std::data( number_str );
+		char const *const orig_last = daw::data_end( number_str );
+
+		using max_storage_digits = daw::constant<static_cast<std::int64_t>(
+		  daw::numeric_limits<std::uint64_t>::digits10 )>;
+		using max_exponent = daw::constant<static_cast<std::int64_t>(
+		  daw::numeric_limits<double>::max_digits10 + 1 )>;
+		using unsigned_t =
+		  std::conditional_t<max_storage_digits::value >= max_exponent::value,
+		                     std::uint64_t, double>;
+		using signed_t =
+		  std::conditional_t<max_storage_digits::value >= max_exponent::value,
+		                     std::int64_t, double>;
+
+		char const *first = number_str.data( );
+		char const *const whole_last =
+		  number_str.data( ) +
+		  ( std::min )( daw::data_end( number_str ) - number_str.data( ),
+		                static_cast<std::ptrdiff_t>( max_exponent::value ) );
+
+		unsigned_t significant_digits = 0;
+		char const *last_char =
+		  parse_digits_while_number( first, whole_last, significant_digits );
+		std::ptrdiff_t sig_digit_count = last_char - number_str.data( );
+		bool use_strtod =
+		  DAW_UNLIKELY( sig_digit_count > max_storage_digits::value );
+		signed_t exponent_p1 = [&] {
+			if( DAW_UNLIKELY( last_char >= whole_last ) ) {
+				use_strtod = true;
+				// We have sig digits we cannot parse because there isn't enough
+				// room in a std::uint64_t
+				char const *ptr = skip_digits( last_char, daw::data_end( number_str ) );
+				auto const diff = ptr - last_char;
+
+				last_char = ptr;
+				if( significant_digits == 0 ) {
+					return signed_t{ 0 };
+				}
+				return static_cast<signed_t>( diff );
+			}
+			return signed_t{ 0 };
+		}( );
+
+		first = last_char;
+		if( DAW_LIKELY( first < daw::data_end( number_str ) ) and *first == '.' ) {
+			++first;
+			if( exponent_p1 != 0 ) {
+				if( first < daw::data_end( number_str ) ) {
+					first = skip_digits( first, daw::data_end( number_str ) );
+				}
+			} else {
+				char const *fract_last =
+				  first + ( std::min )(
+				            daw::data_end( number_str ) - first,
+				            static_cast<std::ptrdiff_t>(
+				              max_exponent::value - ( first - number_str.data( ) ) ) );
+
+				last_char =
+				  parse_digits_while_number( first, fract_last, significant_digits );
+				sig_digit_count += last_char - first;
+				exponent_p1 -= static_cast<signed_t>( last_char - first );
+				first = last_char;
+				if( ( first >= fract_last ) &
+				    ( first < daw::data_end( number_str ) ) ) {
+					auto new_first = skip_digits( first, daw::data_end( number_str ) );
+					use_strtod |= new_first > first;
+					first = new_first;
+				}
+			}
+		}
+
+		signed_t const exponent_p2 = [&] {
+			if( first < daw::data_end( number_str ) and
+			    ( ( *first | 0x20 ) == 'e' ) ) {
+				++first;
+				signed_t const exp_sign = [&] {
+					daw_basically_assert( first < daw::data_end( number_str ) );
+					switch( *first ) {
+					case '+':
+						++first;
+						daw_basically_assert( ( first < daw::data_end( number_str ) ) and
+						                      ( parse_digit( *first ) < 10U ) );
+						return signed_t{ 1 };
+					case '-':
+						++first;
+						daw_basically_assert( first < daw::data_end( number_str ) and
+						                      parse_digit( *first ) < 10U );
+						return signed_t{ -1 };
+					default:
+						daw_basically_assert( parse_digit( *first ) < 10U );
+						return signed_t{ 1 };
+					}
+				}( );
+				daw_basically_assert( first < daw::data_end( number_str ) );
+				unsigned_t exp_tmp = 0;
+				last_char = parse_digits_while_number(
+				  first, daw::data_end( number_str ), exp_tmp );
+				first = last_char;
+				return to_signed( exp_tmp, exp_sign );
+			}
+			return signed_t{ 0 };
+		}( );
+		signed_t const exponent = [&] {
+			if( bool matching_signs = ( exponent_p1 < 0 ) == ( exponent_p2 < 0 );
+			    not matching_signs ) {
+
+				return exponent_p1 + exponent_p2;
+			}
+			auto const s = exponent_p1 < 0 ? signed_t{ -1 } : signed_t{ 1 };
+			if( s < 0 ) {
+				if( DAW_UNLIKELY( ( daw::numeric_limits<signed_t>::min( ) -
+				                    exponent_p1 ) > exponent_p2 ) ) {
+					// We don't have inf, but we can just saturate it to min as it
+					// will be 0 anyways for the other result
+					return daw::numeric_limits<signed_t>::min( );
+				}
+				return exponent_p1 + exponent_p2;
+			}
+			auto r = static_cast<unsigned_t>( exponent_p1 ) +
+			         static_cast<unsigned_t>( exponent_p2 );
+			if( DAW_UNLIKELY( r > static_cast<unsigned_t>(
+			                        daw::numeric_limits<signed_t>::max( ) ) ) ) {
+				return daw::numeric_limits<signed_t>::max( );
+			}
+			return static_cast<signed_t>( r );
+		}( );
+		number_str = daw::string_view( first, daw::data_end( number_str ) );
+
+		use_strtod |= DAW_UNLIKELY( exponent > 22 );
+		use_strtod |= DAW_UNLIKELY( exponent < -22 );
+		use_strtod |= DAW_UNLIKELY( significant_digits > 9007199254740992ULL );
+		if( DAW_UNLIKELY( use_strtod ) ) {
+			return details::parse_with_strtod( orig_first, orig_last );
+		}
+		return power10( static_cast<double>( significant_digits ), exponent );
+	}
+} // namespace daw::basically::parser::details

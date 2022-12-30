@@ -31,7 +31,12 @@ namespace daw::basically::ast {
 				std::terminate( );
 			}
 		}
+
+		inline llvm::Value *generate_code( ) const override {
+			std::terminate( );
+		}
 	};
+	using ASTNodeLiteralInt1Ptr = daw::unique_ptr<ASTNodeLiteralInt1>;
 
 	struct ASTNodeLiteralUInt1 : ASTNodeLiteralInteger {
 		std::int8_t value;
@@ -42,6 +47,10 @@ namespace daw::basically::ast {
 				std::terminate( );
 			}
 		}
+
+		inline llvm::Value *generate_code( ) const override {
+			std::terminate( );
+		}
 	};
 
 	struct ASTNodeLiteralInt8 : ASTNodeLiteralInteger {
@@ -49,12 +58,118 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeLiteralInt8( std::int8_t v ) noexcept
 		  : value( v ) {}
+
+		inline llvm::Value *generate_code( ) const override {
+			std::terminate( );
+		}
 	};
+	using ASTNodeLiteralInt8Ptr = daw::unique_ptr<ASTNodeLiteralInt8>;
 
 	struct ASTNodeLiteralUInt8 : ASTNodeLiteralInteger {
 		std::int8_t value;
 
 		explicit constexpr ASTNodeLiteralUInt8( std::uint8_t v ) noexcept
 		  : value( v ) {}
+
+		inline llvm::Value *generate_code( ) const override {
+			std::terminate( );
+		}
 	};
+	using ASTNodeLiteralUInt8Ptr = daw::unique_ptr<ASTNodeLiteralUInt8>;
+
+	struct ASTNodeLiteralInt16 : ASTNodeLiteralInteger {
+		std::int16_t value;
+
+		explicit constexpr ASTNodeLiteralInt16( std::int16_t v ) noexcept
+		  : value( v ) {}
+
+		inline llvm::Value *generate_code( ) const override {
+			std::terminate( );
+		}
+	};
+	using ASTNodeLiteralInt16Ptr = daw::unique_ptr<ASTNodeLiteralInt16>;
+
+	struct ASTNodeLiteralUInt16 : ASTNodeLiteralInteger {
+		std::int16_t value;
+
+		explicit constexpr ASTNodeLiteralUInt16( std::uint16_t v ) noexcept
+		  : value( v ) {}
+
+		inline llvm::Value *generate_code( ) const override {
+			std::terminate( );
+		}
+	};
+	using ASTNodeLiteralUInt16Ptr = daw::unique_ptr<ASTNodeLiteralUInt16>;
+
+	struct ASTNodeLiteralInt32 : ASTNodeLiteralInteger {
+		std::int32_t value;
+
+		explicit constexpr ASTNodeLiteralInt32( std::int32_t v ) noexcept
+		  : value( v ) {}
+
+		inline llvm::Value *generate_code( ) const override {
+			std::terminate( );
+		}
+	};
+	using ASTNodeLiteralInt32Ptr = daw::unique_ptr<ASTNodeLiteralInt32>;
+
+	struct ASTNodeLiteralUInt32 : ASTNodeLiteralInteger {
+		std::int32_t value;
+
+		explicit constexpr ASTNodeLiteralUInt32( std::uint32_t v ) noexcept
+		  : value( v ) {}
+
+		inline llvm::Value *generate_code( ) const override {
+			std::terminate( );
+		}
+	};
+	using ASTNodeLiteralUInt32Ptr = daw::unique_ptr<ASTNodeLiteralUInt32>;
+
+	struct ASTNodeLiteralInt64 : ASTNodeLiteralInteger {
+		std::int64_t value;
+
+		explicit constexpr ASTNodeLiteralInt64( std::int64_t v ) noexcept
+		  : value( v ) {}
+
+		inline llvm::Value *generate_code( ) const override {
+			std::terminate( );
+		}
+	};
+	using ASTNodeLiteralInt64Ptr = daw::unique_ptr<ASTNodeLiteralInt64>;
+
+	struct ASTNodeLiteralUInt64 : ASTNodeLiteralInteger {
+		std::int64_t value;
+
+		explicit constexpr ASTNodeLiteralUInt64( std::uint64_t v ) noexcept
+		  : value( v ) {}
+
+		inline llvm::Value *generate_code( ) const override {
+			std::terminate( );
+		}
+	};
+	using ASTNodeLiteralUInt64Ptr = daw::unique_ptr<ASTNodeLiteralUInt64>;
+
+	struct ASTNodeLiteralInt128 : ASTNodeLiteralInteger {
+		daw::int128_t value;
+
+		explicit constexpr ASTNodeLiteralInt128( daw::int128_t v ) noexcept
+		  : value( v ) {}
+
+		inline llvm::Value *generate_code( ) const override {
+			std::terminate( );
+		}
+	};
+	using ASTNodeLiteralInt128Ptr = daw::unique_ptr<ASTNodeLiteralInt128>;
+
+	struct ASTNodeLiteralUInt128 : ASTNodeLiteralInteger {
+		daw::int128_t value;
+
+		explicit constexpr ASTNodeLiteralUInt128( daw::uint128_t v ) noexcept
+		  : value( v ) {}
+
+		inline llvm::Value *generate_code( ) const override {
+			std::terminate( );
+		}
+	};
+	using ASTNodeLiteralUInt128Ptr = daw::unique_ptr<ASTNodeLiteralUInt128>;
 } // namespace daw::basically::ast

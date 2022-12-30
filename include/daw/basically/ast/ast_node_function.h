@@ -29,7 +29,6 @@ namespace daw::basically::ast {
 		std::string name;
 		daw::vector<ASTNodeFunctionParam> params{ };
 		std::string result_type{ };
-		ASTNodeBlockPtr body{ };
 
 		constexpr ASTNodeFunction( daw::string_view func_name )
 		  : name( func_name ) {}
@@ -43,11 +42,29 @@ namespace daw::basically::ast {
 		constexpr void set_result_type( daw::string_view rtype ) {
 			result_type = static_cast<std::string>( rtype );
 		}
+	};
+	using ASTNodeFunctionPtr = daw::unique_ptr<ASTNodeFunction>;
+
+	struct ASTNodeFunctionBuiltin : ASTNodeFunction {
+		constexpr ASTNodeFunctionBuiltin( daw::string_view func_name )
+		  : ASTNodeFunction( func_name ) {}
 
 		inline llvm::Value *generate_code( ) const override {
 			std::terminate( );
 		}
 	};
+	using ASTNodeFunctionBuiltinPtr = daw::unique_ptr<ASTNodeFunctionBuiltin>;
 
-	using ASTNodeFunctionPtr = daw::unique_ptr<ASTNodeFunction>;
+	struct ASTNodeFunctionUser : ASTNodeFunction {
+		ASTNodeBlockPtr body{ };
+
+		constexpr ASTNodeFunctionUser( daw::string_view func_name )
+		  : ASTNodeFunction( func_name ) {}
+
+		inline llvm::Value *generate_code( ) const override {
+			std::terminate( );
+		}
+	};
+	using ASTNodeFunctionUserPtr = daw::unique_ptr<ASTNodeFunctionUser>;
+
 } // namespace daw::basically::ast

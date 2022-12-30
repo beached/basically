@@ -19,6 +19,10 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeLiteralString( daw::string_view v ) noexcept
 		  : value( v ) {}
+
+		inline llvm::Value *generate_code( ) const override {
+			std::terminate( );
+		}
 	};
 
 	using ASTNodeLiteralStringPtr = daw::unique_ptr<ASTNodeLiteralString>;

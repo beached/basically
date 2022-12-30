@@ -30,24 +30,30 @@ namespace daw::basically {
 		EndOperator,
 		EndTry,
 		Equal,
+		False,
 		Finally,
 		For,
 		ForEach,
 		Function,
 		If,
+		Inf,
+		Integer,
 		LeftBracket,
 		LeftCurlyBracket,
 		LeftSquareBracket,
 		Let,
+		NaN,
 		Next,
 		Number,
 		Operator,
+		OperatorPrecedence,
 		Return,
 		RightBracket,
 		RightCurlyBracket,
 		RightSquareBracket,
 		String,
 		Then,
+		True,
 		Try,
 		While,
 	};
@@ -86,7 +92,7 @@ namespace daw::basically {
 		}
 
 		constexpr bool is_bracket( char c ) noexcept {
-			return any_of<'(',')','[',']','{','}'>( c );
+			return any_of<'(', ')', '[', ']', '{', '}'>( c );
 		}
 	} // namespace lexer
 } // namespace daw::basically

@@ -102,7 +102,7 @@ namespace daw::basically::lexer {
 		enum class IsTerm : bool { No, Yes };
 
 		template<static_string needle, IsTerm wss = IsTerm::No>
-		constexpr bool peek( daw::string_view haystack ) noexcept {
+		constexpr bool peek_statement( daw::string_view haystack ) noexcept {
 			bool const m0 =
 			  match_ascii_nc( needle, haystack.substr( 0, needle.size( ) ) );
 			if constexpr( wss == IsTerm::Yes ) {
@@ -117,6 +117,40 @@ namespace daw::basically::lexer {
 			}
 			bool const m1 = match_ws( haystack[needle.size( )] );
 			return m0 and m1;
+		}
+
+		constexpr auto is_stop_char = []( char c ) {
+			daw_fail_if( is_char_control( c ) );
+			if( is_symbol_char( c ) ) {
+				return true;
+			}
+			return any_of<' ', '\t', '\n', '\\'>( c );
+		};
+
+		enum class AllowBracket { None, OpenAndWS, CloseAndWS };
+
+		template<static_string needle,
+		         AllowBracket allow_bracket = AllowBracket::None>
+		constexpr bool peek( daw::string_view haystack ) noexcept {
+			auto const ident = haystack.pop_front_until( is_stop_char, nodiscard );
+			if( ident.size( ) != needle.size( ) ) {
+				return false;
+			}
+			bool const m0 = match_ascii_nc( needle, ident );
+			if constexpr( allow_bracket == AllowBracket::None ) {
+				bool const m1 = not haystack.empty( ) and not is_bracket( haystack[0] );
+				return m0 and m1;
+			} else if( allow_bracket == AllowBracket::OpenAndWS ) {
+				bool const m1 = not haystack.empty( ) and [c = haystack[0]] {
+					return c == '(' or c == ' ' or c == '\t';
+				}( );
+				return m0 and m1;
+			} else {
+				bool const m1 = not haystack.empty( ) and [c = haystack[0]] {
+					return c == ')' or c == ' ' or c == '\t';
+				}( );
+				return m0 and m1;
+			}
 		}
 
 		constexpr daw::string_view skip_string( daw::string_view &source ) {
@@ -145,23 +179,23 @@ namespace daw::basically::lexer {
 			std::terminate( );
 		}
 
-		constexpr daw::string_view skip_number( daw::string_view &source ) {
+		constexpr LexValue skip_number( daw::string_view &source ) {
 			assert( not source.empty( ) );
 			char const *first = std::data( source.pop_front( 1 ) );
+			source.remove_prefix_while(
+			  any_of<'0', '1', '2', '3', '4', '5', '6', '7', '8', '9'> );
+			if( source.empty( ) or ( source[0] != 'e' and source[0] != '.' ) ) {
+				return LexValue( LexTypes::Integer,
+				                 daw::string_view( first, std::data( source ) ) );
+			}
 			source.remove_prefix_while( any_of<'0', '1', '2', '3', '4', '5', '6', '7',
-			                                   '8', '9', 'e', '+', '-', '.', '_'> );
-			return daw::string_view( first, std::data( source ) );
+			                                   '8', '9', 'e', '.', '+', '-'> );
+			return LexValue( LexTypes::Number,
+			                 daw::string_view( first, std::data( source ) ) );
 		}
 
 		constexpr LexValue get_next_token( daw::string_view &source ) {
 			constexpr auto default_case = []( auto &src ) {
-				constexpr auto is_stop_char = []( char c ) {
-					daw_fail_if( is_char_control( c ) );
-					if( is_symbol_char( c ) ) {
-						return true;
-					}
-					return any_of<' ', '\t', '\n', '\\'>( c );
-				};
 				auto result = LexValue{
 				  LexTypes::CharRange, src.pop_front_until( is_stop_char, nodiscard ) };
 				return result;
@@ -169,8 +203,6 @@ namespace daw::basically::lexer {
 
 			while( not source.empty( ) ) {
 				switch( to_upper( source[0] ) ) {
-				case '\\':
-				case '#':
 				case '\'':
 					source.remove_prefix_until( '\n' );
 					break;
@@ -210,105 +242,117 @@ namespace daw::basically::lexer {
 				case '7':
 				case '8':
 				case '9':
-				case '+':
-				case '-':
-					return LexValue( LexTypes::Number, skip_number( source ) );
+					return skip_number( source );
 				case 'A':
-					if( peek<"ALIAS">( source ) ) {
+					if( peek_statement<"ALIAS">( source ) ) {
 						return LexValue( LexTypes::Alias, source.pop_front( 5 ) );
-					} else if( peek<"AS">( source ) ) {
+					} else if( peek_statement<"AS">( source ) ) {
 						return LexValue( LexTypes::As, source.pop_front( 2 ) );
 					}
 					return default_case( source );
 				case 'C':
-					if( peek<"CATCH">( source ) ) {
+					if( peek_statement<"CATCH", IsTerm::Yes>( source ) ) {
 						return LexValue( LexTypes::Catch, source.pop_front( 5 ) );
-					} else if( peek<"CLASS">( source ) ) {
+					} else if( peek_statement<"CLASS">( source ) ) {
 						return LexValue( LexTypes::Class, source.pop_front( 5 ) );
 					}
 					return default_case( source );
 				case 'D':
-					if( peek<"DO", IsTerm::Yes>( source ) ) {
+					if( peek_statement<"DO", IsTerm::Yes>( source ) ) {
 						return LexValue( LexTypes::Do, source.pop_front( 2 ) );
 					}
 					return default_case( source );
 				case 'E':
-					if( peek<"ENDFUNCTION", IsTerm::Yes>( source ) ) {
+					if( peek_statement<"ENDFUNCTION", IsTerm::Yes>( source ) ) {
 						auto result =
 						  LexValue( LexTypes::EndFunction, source.pop_front( 11 ) );
 						source.trim_prefix( );
 						daw_fail_if( not source.empty( ) );
 						return result;
-					} else if( peek<"ENDCLASS", IsTerm::Yes>( source ) ) {
+					} else if( peek_statement<"ENDCLASS", IsTerm::Yes>( source ) ) {
 						auto result = LexValue( LexTypes::EndClass, source.pop_front( 7 ) );
 						source.trim_prefix( );
 						daw_fail_if( not source.empty( ) );
 						return result;
-					} else if( peek<"ENDIF", IsTerm::Yes>( source ) ) {
+					} else if( peek_statement<"ENDIF", IsTerm::Yes>( source ) ) {
 						auto result = LexValue( LexTypes::EndIf, source.pop_front( 5 ) );
 						source.trim_prefix( );
 						daw_fail_if( not source.empty( ) );
 						return result;
-					} else if( peek<"ENDOPERATOR", IsTerm::Yes>( source ) ) {
+					} else if( peek_statement<"ENDOPERATOR", IsTerm::Yes>( source ) ) {
 						auto result =
 						  LexValue( LexTypes::EndOperator, source.pop_front( 11 ) );
 						source.trim_prefix( );
 						daw_fail_if( not source.empty( ) );
 						return result;
-					} else if( peek<"ENDTRY", IsTerm::Yes>( source ) ) {
+					} else if( peek_statement<"ENDTRY", IsTerm::Yes>( source ) ) {
 						auto result = LexValue( LexTypes::EndTry, source.pop_front( 6 ) );
 						source.trim_prefix( );
 						return result;
 					}
 					return default_case( source );
 				case 'F':
-					if( peek<"FOR">( source ) ) {
+					if( peek_statement<"FOR">( source ) ) {
 						return LexValue( LexTypes::For, source.pop_front( 3 ) );
-					} else if( peek<"FOREACH">( source ) ) {
+					} else if( peek_statement<"FOREACH">( source ) ) {
 						return LexValue( LexTypes::ForEach, source.pop_front( 7 ) );
-					} else if( peek<"FINALLY", IsTerm::Yes>( source ) ) {
+					} else if( peek_statement<"FINALLY", IsTerm::Yes>( source ) ) {
 						return LexValue( LexTypes::Finally, source.pop_front( 7 ) );
-					} else if( peek<"FUNCTION">( source ) ) {
+					} else if( peek_statement<"FUNCTION">( source ) ) {
 						return LexValue( LexTypes::Function, source.pop_front( 8 ) );
+					} else if( peek_statement<"FALSE">( source ) ) {
+						return LexValue( LexTypes::False, source.pop_front( 5 ) );
 					}
 					return default_case( source );
 				case 'I':
-					if( peek<"IF">( source ) ) {
+					if( peek_statement<"IF">( source ) ) {
 						return LexValue( LexTypes::If, source.pop_front( 2 ) );
+					} else if( peek<"INF", AllowBracket::CloseAndWS>( source ) ) {
+						return LexValue( LexTypes::Inf, source.pop_front( 3 ) );
 					}
 					return default_case( source );
 				case 'L':
-					if( peek<"LET">( source ) ) {
+					if( peek_statement<"LET">( source ) ) {
 						return LexValue( LexTypes::Let, source.pop_front( 3 ) );
 					}
 					return default_case( source );
 				case 'N':
-					if( peek<"NEXT", IsTerm::Yes>( source ) ) {
+					if( peek_statement<"NEXT", IsTerm::Yes>( source ) ) {
 						return LexValue( LexTypes::Next, source.pop_front( 4 ) );
+					} else if( peek<"NAN", AllowBracket::CloseAndWS>( source ) ) {
+						return LexValue( LexTypes::NaN, source.pop_front( 3 ) );
 					}
 					return default_case( source );
 				case 'O':
-					if( peek<"OPERATOR">( source ) ) {
+					if( peek_statement<"OPERATOR">( source ) ) {
 						return LexValue( LexTypes::Operator, source.pop_front( 8 ) );
 					}
 					return default_case( source );
+				case 'P':
+					if( peek_statement<"PRECEDENCE">( source ) ) {
+						return LexValue( LexTypes::OperatorPrecedence,
+						                 source.pop_front( 10 ) );
+					}
+					return default_case( source );
 				case 'R':
-					if( peek<"REM">( source ) ) {
+					if( peek_statement<"REM">( source ) ) {
 						source.remove_prefix_until( '\n' );
 						break;
-					} else if( peek<"RETURN">( source ) ) {
+					} else if( peek_statement<"RETURN">( source ) ) {
 						return LexValue( LexTypes::Return, source.pop_front( 6 ) );
 					}
 					return default_case( source );
 				case 'T':
-					if( peek<"TRY", IsTerm::Yes>( source ) ) {
+					if( peek_statement<"TRY", IsTerm::Yes>( source ) ) {
 						return LexValue( LexTypes::Try, source.pop_front( 3 ) );
-					} else if( peek<"THEN", IsTerm::Yes>( source ) ) {
+					} else if( peek_statement<"THEN", IsTerm::Yes>( source ) ) {
 						return LexValue( LexTypes::Then, source.pop_front( 4 ) );
+					} else if( peek<"TRUE", AllowBracket::CloseAndWS>( source ) ) {
+						return LexValue( LexTypes::True, source.pop_front( 4 ) );
 					}
 					return default_case( source );
 				case 'W':
-					if( peek<"WHILE">( source ) ) {
+					if( peek_statement<"WHILE">( source ) ) {
 						return LexValue( LexTypes::While, source.pop_front( 5 ) );
 					}
 					return default_case( source );

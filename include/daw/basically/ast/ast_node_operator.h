@@ -9,7 +9,7 @@
 #pragma once
 
 #include "ast_node.h"
-#include "ast_node_block.h"
+#include "ast_node_function.h"
 
 #include <daw/daw_string_view.h>
 #include <daw/daw_unique_ptr.h>
@@ -18,13 +18,17 @@
 
 namespace daw::basically::ast {
 	struct ASTNodeOperator : ASTNode {
-		ASTNodeBlock m_block{};
-		std::string const m_token;
-		int const m_precedence;
+		ASTNodeFunctionPtr m_func;
+		unsigned const m_precedence;
 
-		explicit constexpr ASTNodeOperator( daw::string_view token, int precedence )
-		  : m_token( token )
+		explicit constexpr ASTNodeOperator( ASTNodeFunctionPtr func,
+		                                    unsigned precedence )
+		  : m_func( std::move( func ) )
 		  , m_precedence( precedence ) {}
+
+		inline llvm::Value *generate_code( ) const override {
+			std::terminate( );
+		}
 	};
 
 	using ASTNodeOperatorPtr = daw::unique_ptr<ASTNodeOperator>;
