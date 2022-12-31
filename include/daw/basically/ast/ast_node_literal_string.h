@@ -20,7 +20,7 @@ namespace daw::basically::ast {
 		explicit constexpr ASTNodeLiteralString( daw::string_view v ) noexcept
 		  : value( v ) {}
 
-		inline llvm::Value *generate_code( ) const override {
+		[[nodiscard]] inline llvm::Value *generate_code( ) const override {
 			std::terminate( );
 		}
 	};

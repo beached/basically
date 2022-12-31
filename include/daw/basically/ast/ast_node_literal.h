@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "ast_node.h"
+#include "ast_node_expression.h"
 
 #include <daw/daw_unique_ptr.h>
 
 namespace daw::basically::ast {
-	struct ASTNodeLiteral : ASTNode {
-		explicit constexpr ASTNodeLiteral( ) = default;
+	struct ASTNodeLiteral : ASTNodeExpression {
+		explicit ASTNodeLiteral( ) = default;
 	};
 
 	using ASTNodeLiteralPtr = daw::unique_ptr<ASTNodeLiteral>;

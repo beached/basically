@@ -17,9 +17,9 @@
 namespace daw::basically::ast {
 	struct ASTNodeExpressionUnary : ASTNodeExpression {
 
-		ASTNodeExpressionChild right;
+		ASTNodeExpressionPtr right;
 
-		constexpr ASTNodeExpressionUnary( ASTNodeExpressionChild r ) noexcept
+		explicit constexpr ASTNodeExpressionUnary( ASTNodeExpressionPtr r ) noexcept
 		  : right( std::move( r ) ) {}
 	};
 

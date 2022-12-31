@@ -8,20 +8,19 @@
 
 #pragma once
 
-#include "ast_node.h"
+#include "ast_node_expression.h"
 
 #include <daw/daw_string_view.h>
 
 namespace daw::basically::ast {
-	struct ASTNodeNamedValue : ASTNode {
+	struct ASTNodeNamedValue : ASTNodeExpression {
 		daw::string_view identifier_name;
 
-		constexpr ASTNodeNamedValue( daw::string_view name ) noexcept : identifier_name( name ) {}
+		explicit constexpr ASTNodeNamedValue( daw::string_view name ) noexcept
+		  : identifier_name( name ) {}
 
-		inline llvm::Value *generate_code( ) const override {
+		[[nodiscard]] inline llvm::Value *generate_code( ) const override {
 			std::terminate( );
 		}
 	};
-}
-
-
+} // namespace daw::basically::ast

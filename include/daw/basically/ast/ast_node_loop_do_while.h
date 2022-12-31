@@ -1,0 +1,30 @@
+// Copyright (c) Darrell Wright
+//
+// Distributed under the Boost Software License, Version 1.0. (See accompanying
+// file LICENSE or copy at http://www.boost.org/LICENSE_1_0.txt)
+//
+// Official repository: https://github.com/beached/basically
+//
+
+#pragma once
+
+#include "ast_node_block.h"
+#include "ast_node_expression.h"
+#include "ast_node_loop.h"
+
+#include <exception>
+
+namespace daw::basically::ast {
+	struct ASTNodeLoopDoWhile : ASTNodeLoop {
+		ASTNodeBlockPtr loop_body{ };
+		ASTNodeExpressionPtr exit_condition{ };
+
+		explicit ASTNodeLoopDoWhile( ) = default;
+
+		[[nodiscard]] inline llvm::Value *generate_code( ) const override {
+			std::terminate( );
+		}
+	};
+
+	using ASTNodeLoopDoWhilePtr = daw::unique_ptr<ASTNodeLoopDoWhile>;
+} // namespace daw::basically::ast

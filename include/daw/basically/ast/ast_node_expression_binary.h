@@ -19,12 +19,12 @@ namespace daw::basically::ast {
 	struct ASTNodeExpressionBinary : ASTNodeExpression {
 
 		ASTNodeOperatorPtr op;
-		ASTNodeExpressionChild left;
-		ASTNodeExpressionChild right;
+		ASTNodeExpressionPtr left;
+		ASTNodeExpressionPtr right;
 
 		constexpr ASTNodeExpressionBinary( ASTNodeOperatorPtr o,
-		                                ASTNodeExpressionChild l,
-		                                ASTNodeExpressionChild r ) noexcept
+		                                   ASTNodeExpressionPtr l,
+		                                   ASTNodeExpressionPtr r ) noexcept
 		  : op( std::move( o ) )
 		  , left( std::move( l ) )
 		  , right( std::move( r ) ) {}

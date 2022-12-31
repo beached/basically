@@ -13,6 +13,7 @@
 #include <daw/vector.h>
 
 #include <algorithm>
+#include <optional>
 
 namespace daw::basically::parser {
 	enum class operator_type { Prefix, Infix };
@@ -54,13 +55,17 @@ namespace daw::basically::parser {
 			std::sort( std::begin( operators ), std::end( operators ) );
 		}
 
-		constexpr bool op_exists( daw::string_view name ) const {
+		[[nodiscard]] constexpr std::optional<operator_reg_item>
+		find_op( daw::string_view name ) const {
 			auto const pos =
 			  std::find_if( std::begin( operators ), std::end( operators ),
 			                [name]( auto const &rhs ) {
 				                return name == rhs.name;
 			                } );
-			return pos != std::end( operators );
+			if( pos == std::end( operators ) ) {
+				return { };
+			}
+			return *pos;
 		}
 	};
 } // namespace daw::basically::parser

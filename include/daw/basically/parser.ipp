@@ -9,7 +9,13 @@
 #include "daw/basically/ast.h"
 #include "daw/basically/ast/ast_node_block.h"
 #include "daw/basically/ast/ast_node_class.h"
+#include "daw/basically/ast/ast_node_expression_binary.h"
+#include "daw/basically/ast/ast_node_expression_unary.h"
 #include "daw/basically/ast/ast_node_function.h"
+#include "daw/basically/ast/ast_node_function_call.h"
+#include "daw/basically/ast/ast_node_loop_do_while.h"
+#include "daw/basically/ast/ast_node_named_value.h"
+#include "daw/basically/ast/ast_node_operator.h"
 #include "daw/basically/errors.h"
 #include "daw/basically/lexer/lexer_types.h"
 #include "daw/basically/parser.h"
@@ -21,85 +27,145 @@
 
 namespace daw::basically::parser {
 	namespace {
+		template<LexTypes... LastItems>
+		constexpr ast::ASTNodeExpressionPtr
+		parse_expression( lexer_range &lex_parts, parser_state &state );
+
+		constexpr ast::ASTNodeFunctionCallPtr
+		parse_function_call( lexer_range &lex_parts, parser_state &state );
+
+		constexpr ast::ASTNodeExpressionPtr parse_next_expression(
+		  lexer_range &lex_parts, parser_state &state,
+		  std::vector<ast::ASTNodeExpressionPtr> &expr_stack ) {
+			switch( lex_parts[0].type ) {
+			case LexTypes::Identifier:
+				if( lex_parts[1].type == LexTypes::LeftBracket ) {
+					return parse_function_call( lex_parts, state );
+				} else if( auto op = state.find_op( lex_parts[0].part ); op ) {
+					// TODO: precedence
+					switch( op->type ) {
+					case operator_type::Prefix: {
+						auto fc = daw::make_unique<ast::ASTNodeFunctionCall>( op->name );
+						lex_parts.remove_prefix( );
+						fc->add_param(
+						  parse_next_expression( lex_parts, state, expr_stack ) );
+						return fc;
+					}
+					case operator_type::Infix: {
+						auto fc = daw::make_unique<ast::ASTNodeFunctionCall>( op->name );
+						daw_fail_if( expr_stack.empty( ) );
+						fc->add_param( std::move( expr_stack.back( ) ) );
+						expr_stack.pop_back( );
+						fc->add_param(
+						  parse_next_expression( lex_parts, state, expr_stack ) );
+						return fc;
+					}
+					}
+				} else {
+					return daw::make_unique<ast::ASTNodeNamedValue>(
+					  lex_parts.pop_front( ).part );
+				}
+				break;
+			case LexTypes::String:
+				return daw::make_unique<ast::ASTNodeLiteralString>(
+				  lex_parts.pop_front( ).part );
+			case LexTypes::Integer: {
+				// Integer Literal
+				// Fits into uint64 for parsing
+				constexpr daw::string_view max_uint64_str = "18446744073709551615";
+				auto const num_str = lex_parts.pop_front( ).part;
+				if( num_str.size( ) < max_uint64_str.size( ) or
+				    ( num_str.size( ) == max_uint64_str.size( ) and
+				      num_str <= max_uint64_str ) ) {
+					auto const u =
+					  daw::parser::parse_unsigned_int<std::uint64_t>( num_str );
+					if( u <= 4294967295 ) {
+						return daw::make_unique<ast::ASTNodeLiteralUInt8>(
+						  static_cast<std::uint32_t>( u ) );
+					}
+					return daw::make_unique<ast::ASTNodeLiteralUInt8>( u );
+				}
+				auto const u =
+				  daw::parser::parse_unsigned_int<daw::uint128_t>( num_str );
+				return daw::make_unique<ast::ASTNodeLiteralUInt128>( u );
+			}
+			case LexTypes::Number:
+				return daw::make_unique<ast::ASTNodeLiteralFloat>(
+				  details::parse_float( lex_parts.pop_front( ).part ) );
+			case LexTypes::NaN:
+				lex_parts.remove_prefix( );
+				return daw::make_unique<ast::ASTNodeLiteralFloat>(
+				  std::numeric_limits<double>::quiet_NaN( ) );
+			case LexTypes::Inf:
+				lex_parts.remove_prefix( );
+				return daw::make_unique<ast::ASTNodeLiteralFloat>(
+				  std::numeric_limits<double>::infinity( ) );
+			case LexTypes::True:
+				lex_parts.remove_prefix( );
+				return daw::make_unique<ast::ASTNodeLiteralBoolean>( true );
+			case LexTypes::False:
+				lex_parts.remove_prefix( );
+				return daw::make_unique<ast::ASTNodeLiteralBoolean>( false );
+			case LexTypes::LeftCurlyBracket:
+				// TODO: Array creation
+				std::terminate( );
+			default:
+				std::terminate( );
+			}
+			std::terminate( );
+		}
+
+		constexpr ast::ASTNodeFunctionCallPtr
+		parse_function_call( lexer_range &lex_parts, parser_state &state ) {
+
+			auto name = lex_parts.pop_front( ).part;
+			auto result = daw::make_unique<ast::ASTNodeFunctionCall>( name );
+			lex_parts.remove_prefix( ); // (
+			while( lex_parts[0].type != LexTypes::RightBracket ) {
+				result->add_param(
+				  parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts,
+				                                                             state ) );
+				if( lex_parts[0].type == LexTypes::Comma ) {
+					lex_parts.remove_prefix( );
+				}
+			}
+			return result;
+		}
+
+		template<LexTypes... LastItems>
 		constexpr ast::ASTNodeExpressionPtr
 		parse_expression( lexer_range &lex_parts, parser_state &state ) {
 			auto result = ast::ASTNodeExpressionPtr{ };
-			auto expr_stack = std::vector<ast::ASTNodePtr>( );
-			while( lex_parts[0].type != LexTypes::EndOfLine ) {
-				switch( lex_parts[0].type ) {
-				case LexTypes::CharRange:
-					break;
-				case LexTypes::String:
-					// String Literal
-					expr_stack.push_back( daw::make_unique<ast::ASTNodeLiteralString>(
-					  lex_parts.pop_front( ).part ) );
-					break;
-				case LexTypes::Integer: {
-					// Integer Literal
-					// Fits into uint64 for parsing
-					constexpr daw::string_view max_uint64_str = "18446744073709551615";
-					auto const num_str = lex_parts.pop_front( ).part;
-					if( num_str.size( ) < max_uint64_str.size( ) or
-					    ( num_str.size( ) == max_uint64_str.size( ) and
-					      num_str <= max_uint64_str ) ) {
-						auto const u =
-						  daw::parser::parse_unsigned_int<std::uint64_t>( num_str );
-						if( u <= 4294967295 ) {
-							expr_stack.push_back( daw::make_unique<ast::ASTNodeLiteralUInt8>(
-							  static_cast<std::uint32_t>( u ) ) );
-							break;
-						}
-						expr_stack.push_back(
-						  daw::make_unique<ast::ASTNodeLiteralUInt8>( u ) );
-						break;
-					}
-					auto const u =
-					  daw::parser::parse_unsigned_int<daw::uint128_t>( num_str );
-					expr_stack.push_back(
-					  daw::make_unique<ast::ASTNodeLiteralUInt128>( u ) );
-					break;
-				}
-				case LexTypes::Number:
-					expr_stack.push_back( daw::make_unique<ast::ASTNodeLiteralFloat>(
-					  details::parse_float( lex_parts.pop_front( ).part ) ) );
-					// Number literal
-					break;
-				case LexTypes::NaN:
-					lex_parts.remove_prefix( );
-					expr_stack.push_back( daw::make_unique<ast::ASTNodeLiteralFloat>(
-					  std::numeric_limits<double>::quiet_NaN( ) ) );
-					break;
-				case LexTypes::Inf:
-					lex_parts.remove_prefix( );
-					expr_stack.push_back( daw::make_unique<ast::ASTNodeLiteralFloat>(
-					  std::numeric_limits<double>::infinity( ) ) );
-					break;
-				case LexTypes::True:
-					lex_parts.remove_prefix( );
-					expr_stack.push_back(
-					  daw::make_unique<ast::ASTNodeLiteralBoolean>( true ) );
-					break;
-				case LexTypes::False:
-					lex_parts.remove_prefix( );
-					expr_stack.push_back(
-					  daw::make_unique<ast::ASTNodeLiteralBoolean>( false ) );
-					break;
-				case LexTypes::LeftCurlyBracket:
-					// Array creation
-					break;
-				default:
-					std::terminate( );
-				}
+			auto expr_stack = std::vector<ast::ASTNodeExpressionPtr>( );
+			while( ( ( lex_parts[0].type != LastItems ) and ... ) ) {
+				expr_stack.emplace_back(
+				  parse_next_expression( lex_parts, state, expr_stack ) );
 			}
 			return result;
 		}
 
 		constexpr ast::ASTNodeLetPtr parse_let_statement( lexer_range &lex_parts,
 		                                                  parser_state &state ) {
-			daw_fail_if( lex_parts[0].type != LexTypes::CharRange );
+			daw_fail_if( lex_parts[0].type != LexTypes::Identifier );
 			auto ident = lex_parts.pop_front( ).part;
 			return daw::make_unique<ast::ASTNodeLet>(
 			  ident, parse_expression( lex_parts, state ) );
+		}
+
+		template<LexTypes... EndOfBlock>
+		[[nodiscard]] constexpr ast::ASTNodeBlockPtr
+		parse_block( lexer_range &lex_parts, parser_state &state );
+
+		[[nodiscard]] constexpr ast::ASTNodeLoopDoWhilePtr
+		parse_do_while( lexer_range &lex_parts, parser_state &state ) {
+			auto dw_loop = daw::make_unique<ast::ASTNodeLoopDoWhile>( );
+			dw_loop->loop_body = parse_block<LexTypes::While>( lex_parts, state );
+			daw_fail_if( lex_parts[0].type != LexTypes::While );
+			lex_parts.remove_prefix( );
+			daw_fail_if( lex_parts[0].type == LexTypes::EndOfLine );
+			dw_loop->exit_condition =
+			  parse_expression<LexTypes::EndOfLine>( lex_parts, state );
+			return dw_loop;
 		}
 
 		template<LexTypes... EndOfBlock>
@@ -109,12 +175,15 @@ namespace daw::basically::parser {
 			while( ( ( lex_parts[0].type != EndOfBlock ) and ... ) and
 			       lex_parts[0].type != LexTypes::EndOfFile ) {
 				switch( lex_parts[0].type ) {
-				case LexTypes::CharRange:
-					// Expression
+				case LexTypes::Identifier:
+					block->append(
+					  parse_expression<LexTypes::EndOfLine>( lex_parts, state ) );
 					break;
-				case LexTypes::Do:
-					// Do...While expression
+				case LexTypes::Do: {
+					lex_parts.remove_prefix( );
+					block->append( parse_do_while( lex_parts, state ) );
 					break;
+				}
 				case LexTypes::For:
 					// For name {AS Type} = init_value TO last_value_inclusive {STEP
 					// count_by = 1} ... NEXT
@@ -147,7 +216,7 @@ namespace daw::basically::parser {
 
 		constexpr ast::ASTNodeOperatorPtr parse_operator( lexer_range &lex_parts,
 		                                                  parser_state &state ) {
-			daw_fail_if( lex_parts[0].type != LexTypes::CharRange );
+			daw_fail_if( lex_parts[0].type != LexTypes::Identifier );
 			auto name = lex_parts.pop_front( ).part;
 			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::LeftBracket );
 			auto func = daw::make_unique<ast::ASTNodeFunctionUser>( name );
@@ -155,7 +224,7 @@ namespace daw::basically::parser {
 			// For infix operators, they are only binary
 			// Parse Params, name = expression,
 			int param_count = 0;
-			while( lex_parts[0].type == LexTypes::CharRange ) {
+			while( lex_parts[0].type == LexTypes::Identifier ) {
 				auto ident = lex_parts.pop_front( ).part;
 				daw_fail_if( lex_parts[0].type != LexTypes::Equal );
 				func->append_param( ident, parse_expression( lex_parts, state ) );
@@ -179,7 +248,7 @@ namespace daw::basically::parser {
 			}( );
 			if( lex_parts[0].type == LexTypes::As ) {
 				lex_parts.remove_prefix( );
-				daw_fail_if( lex_parts[0].type != LexTypes::CharRange );
+				daw_fail_if( lex_parts[0].type != LexTypes::Identifier );
 				func->set_result_type( lex_parts[0].part );
 				lex_parts.remove_prefix( );
 			}
@@ -195,12 +264,12 @@ namespace daw::basically::parser {
 
 		constexpr ast::ASTNodeFunctionPtr parse_function( lexer_range &lex_parts,
 		                                                  parser_state &state ) {
-			daw_fail_if( lex_parts[0].type != LexTypes::CharRange );
+			daw_fail_if( lex_parts[0].type != LexTypes::Identifier );
 			auto name = lex_parts.pop_front( ).part;
 			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::LeftBracket );
 			auto func = daw::make_unique<ast::ASTNodeFunctionUser>( name );
 			// Parse Params, name = expression,
-			while( lex_parts[0].type == LexTypes::CharRange ) {
+			while( lex_parts[0].type == LexTypes::Identifier ) {
 				auto ident = lex_parts.pop_front( ).part;
 				daw_fail_if( lex_parts[0].type != LexTypes::Equal );
 				func->append_param( ident, parse_expression( lex_parts, state ) );
@@ -209,7 +278,7 @@ namespace daw::basically::parser {
 			if( lex_parts[0].type == LexTypes::As ) {
 				lex_parts.remove_prefix( );
 				daw_fail_if( lex_parts.empty( ) );
-				daw_fail_if( lex_parts[0].type != LexTypes::CharRange );
+				daw_fail_if( lex_parts[0].type != LexTypes::Identifier );
 				func->set_result_type( lex_parts[0].part );
 				lex_parts.remove_prefix( );
 			}
@@ -223,10 +292,10 @@ namespace daw::basically::parser {
 		constexpr ast::ASTNodePtr parse_alias_statement( lexer_range &lex_parts,
 		                                                 parser_state &state ) {
 			// ALIAS name = type
-			daw_fail_if( lex_parts[0].type != LexTypes::CharRange );
+			daw_fail_if( lex_parts[0].type != LexTypes::Identifier );
 			auto name = lex_parts.pop_front( ).part;
 			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::Equal );
-			daw_fail_if( lex_parts[0].type != LexTypes::CharRange );
+			daw_fail_if( lex_parts[0].type != LexTypes::Identifier );
 			auto aliased_to = lex_parts.pop_front( ).part;
 			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine );
 			// TODO
@@ -237,7 +306,7 @@ namespace daw::basically::parser {
 
 		constexpr ast::ASTNodeClassPtr parse_class( lexer_range &lex_parts,
 		                                            parser_state &state ) {
-			daw_fail_if( lex_parts[0].type != LexTypes::CharRange );
+			daw_fail_if( lex_parts[0].type != LexTypes::Identifier );
 			auto name = lex_parts.pop_front( ).part;
 			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine );
 

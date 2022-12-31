@@ -197,7 +197,7 @@ namespace daw::basically::lexer {
 		constexpr LexValue get_next_token( daw::string_view &source ) {
 			constexpr auto default_case = []( auto &src ) {
 				auto result = LexValue{
-				  LexTypes::CharRange, src.pop_front_until( is_stop_char, nodiscard ) };
+				  LexTypes::Identifier, src.pop_front_until( is_stop_char, nodiscard ) };
 				return result;
 			};
 

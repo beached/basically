@@ -10,7 +10,6 @@
 
 #include "ast_node.h"
 #include "ast_node_error.h"
-#include "ast_node_literal.h"
 
 #include <daw/daw_unique_ptr.h>
 
@@ -21,7 +20,4 @@ namespace daw::basically::ast {
 		explicit ASTNodeExpression( ) = default;
 	};
 	using ASTNodeExpressionPtr = daw::unique_ptr<ASTNodeExpression>;
-
-	using ASTNodeExpressionChild =
-	  std::variant<ASTNodeExpressionPtr, ASTNodeLiteralPtr>;
 } // namespace daw::basically::ast
