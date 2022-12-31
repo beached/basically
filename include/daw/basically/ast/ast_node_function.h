@@ -50,7 +50,7 @@ namespace daw::basically::ast {
 		  : ASTNodeFunction( func_name ) {}
 
 		inline llvm::Value *generate_code( ) const override {
-			std::terminate( );
+			not_implemented( );
 		}
 	};
 	using ASTNodeFunctionBuiltinPtr = daw::unique_ptr<ASTNodeFunctionBuiltin>;
@@ -61,8 +61,8 @@ namespace daw::basically::ast {
 		constexpr ASTNodeFunctionUser( daw::string_view func_name )
 		  : ASTNodeFunction( func_name ) {}
 
-		inline llvm::Value *generate_code( ) const override {
-			std::terminate( );
+		[[nodiscard]] inline llvm::Value *generate_code( ) const override {
+			not_implemented( );
 		}
 	};
 	using ASTNodeFunctionUserPtr = daw::unique_ptr<ASTNodeFunctionUser>;

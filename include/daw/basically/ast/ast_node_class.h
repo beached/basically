@@ -34,8 +34,8 @@ namespace daw::basically::ast {
 			functions.push_back( std::move( node ) );
 		}
 
-		inline llvm::Value *generate_code( ) const override {
-			std::terminate( );
+		[[nodiscard]] inline llvm::Value *generate_code( ) const override {
+			not_implemented( );
 		}
 	};
 

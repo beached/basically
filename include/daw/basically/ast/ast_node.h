@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "../errors.h"
+
 #include <daw/daw_unique_ptr.h>
 
 #include <llvm/IR/Value.h>
@@ -18,7 +20,7 @@ namespace daw::basically::ast {
 		explicit ASTNode( ) = default;
 		constexpr virtual ~ASTNode( ) = default;
 
-		virtual llvm::Value *generate_code( ) const = 0;
+		[[nodiscard]] virtual llvm::Value *generate_code( ) const = 0;
 
 		ASTNode( ASTNode const & ) = delete;
 		ASTNode( ASTNode && ) = delete;

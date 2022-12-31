@@ -21,7 +21,7 @@ namespace daw::basically::ast {
 		  : value( v ) {}
 
 		[[nodiscard]] inline llvm::Value *generate_code( ) const override {
-			std::terminate( );
+			not_implemented( );
 		}
 	};
 

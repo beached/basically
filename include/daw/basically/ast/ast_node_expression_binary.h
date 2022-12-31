@@ -9,25 +9,29 @@
 #pragma once
 
 #include "ast_node_expression.h"
-#include "ast_node_operator.h"
+#include "ast_node_function_call.h"
 
+#include <daw/daw_string_view.h>
 #include <daw/daw_unique_ptr.h>
 
 #include <utility>
 
 namespace daw::basically::ast {
 	struct ASTNodeExpressionBinary : ASTNodeExpression {
-
-		ASTNodeOperatorPtr op;
+		daw::string_view name;
 		ASTNodeExpressionPtr left;
 		ASTNodeExpressionPtr right;
 
-		constexpr ASTNodeExpressionBinary( ASTNodeOperatorPtr o,
+		constexpr ASTNodeExpressionBinary( daw::string_view op_name,
 		                                   ASTNodeExpressionPtr l,
 		                                   ASTNodeExpressionPtr r ) noexcept
-		  : op( std::move( o ) )
+		  : name( op_name )
 		  , left( std::move( l ) )
 		  , right( std::move( r ) ) {}
+
+		[[nodiscard]] inline llvm::Value *generate_code( ) const override {
+			not_implemented();
+		}
 	};
 
 	using ASTNodeExpressionBinaryPtr = daw::unique_ptr<ASTNodeExpressionBinary>;

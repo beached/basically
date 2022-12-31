@@ -25,8 +25,8 @@ namespace daw::basically::ast {
 		explicit constexpr ASTNodeFunctionCall( daw::string_view func_name )
 		  : identifier( func_name ) {}
 
-		inline llvm::Value *generate_code( ) const override {
-			std::terminate( );
+		[[nodiscard]] inline llvm::Value *generate_code( ) const override {
+			not_implemented( );
 		}
 
 		constexpr void add_param( ASTNodeExpressionPtr param ) {

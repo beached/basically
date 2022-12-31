@@ -24,6 +24,10 @@ namespace daw::basically::ast {
 		constexpr void append( ASTNodePtr node ) {
 			body.push_back( std::move( node ) );
 		}
+
+		[[nodiscard]] inline llvm::Value *generate_code( ) const {
+			not_implemented( );
+		}
 	};
 
 	using ASTNodeBlockPtr = daw::unique_ptr<ASTNodeBlock>;

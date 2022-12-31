@@ -9,18 +9,26 @@
 #pragma once
 
 #include "ast_node_expression.h"
+#include "ast_node_function_call.h"
 
+#include <daw/daw_string_view.h>
 #include <daw/daw_unique_ptr.h>
 
 #include <utility>
 
 namespace daw::basically::ast {
 	struct ASTNodeExpressionUnary : ASTNodeExpression {
-
+		daw::string_view name;
 		ASTNodeExpressionPtr right;
 
-		explicit constexpr ASTNodeExpressionUnary( ASTNodeExpressionPtr r ) noexcept
-		  : right( std::move( r ) ) {}
+		explicit constexpr ASTNodeExpressionUnary( daw::string_view op_name,
+		                                           ASTNodeExpressionPtr r ) noexcept
+		  : name( op_name )
+		  , right( std::move( r ) ) {}
+
+		[[nodiscard]] inline llvm::Value *generate_code( ) const override {
+			not_implemented( );
+		}
 	};
 
 	using ASTNodeExpressionUnaryPtr = daw::unique_ptr<ASTNodeExpressionUnary>;

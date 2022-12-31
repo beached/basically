@@ -120,7 +120,7 @@ namespace daw::basically::lexer {
 		}
 
 		constexpr auto is_stop_char = []( char c ) {
-			daw_fail_if( is_char_control( c ) );
+			daw_fail_if( is_char_control( c ), "Unexpected control character" );
 			if( is_symbol_char( c ) ) {
 				return true;
 			}
@@ -176,7 +176,7 @@ namespace daw::basically::lexer {
 				source.remove_prefix( );
 			}
 			// Unclosed string
-			std::terminate( );
+			impl::do_error( "Unclosed string literal" );
 		}
 
 		constexpr LexValue skip_number( daw::string_view &source ) {
@@ -196,8 +196,9 @@ namespace daw::basically::lexer {
 
 		constexpr LexValue get_next_token( daw::string_view &source ) {
 			constexpr auto default_case = []( auto &src ) {
-				auto result = LexValue{
-				  LexTypes::Identifier, src.pop_front_until( is_stop_char, nodiscard ) };
+				auto result =
+				  LexValue{ LexTypes::Identifier,
+				            src.pop_front_until( is_stop_char, nodiscard ) };
 				return result;
 			};
 
@@ -267,23 +268,23 @@ namespace daw::basically::lexer {
 						auto result =
 						  LexValue( LexTypes::EndFunction, source.pop_front( 11 ) );
 						source.trim_prefix( );
-						daw_fail_if( not source.empty( ) );
+						daw_fail_if( not source.empty( ), "Unexpected end of data" );
 						return result;
 					} else if( peek_statement<"ENDCLASS", IsTerm::Yes>( source ) ) {
 						auto result = LexValue( LexTypes::EndClass, source.pop_front( 7 ) );
 						source.trim_prefix( );
-						daw_fail_if( not source.empty( ) );
+						daw_fail_if( not source.empty( ), "Expected end" );
 						return result;
 					} else if( peek_statement<"ENDIF", IsTerm::Yes>( source ) ) {
 						auto result = LexValue( LexTypes::EndIf, source.pop_front( 5 ) );
 						source.trim_prefix( );
-						daw_fail_if( not source.empty( ) );
+						daw_fail_if( not source.empty( ), "Expected end" );
 						return result;
 					} else if( peek_statement<"ENDOPERATOR", IsTerm::Yes>( source ) ) {
 						auto result =
 						  LexValue( LexTypes::EndOperator, source.pop_front( 11 ) );
 						source.trim_prefix( );
-						daw_fail_if( not source.empty( ) );
+						daw_fail_if( not source.empty( ), "Expected end" );
 						return result;
 					} else if( peek_statement<"ENDTRY", IsTerm::Yes>( source ) ) {
 						auto result = LexValue( LexTypes::EndTry, source.pop_front( 6 ) );
@@ -357,7 +358,8 @@ namespace daw::basically::lexer {
 					}
 					return default_case( source );
 				default:
-					daw_fail_if( is_char_control( source.front( ) ) );
+					daw_fail_if( is_char_control( source.front( ) ),
+					             "Unexpected control character" );
 					return default_case( source );
 				}
 				source.remove_prefix_while( match_ws );

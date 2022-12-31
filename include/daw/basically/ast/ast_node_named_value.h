@@ -20,7 +20,7 @@ namespace daw::basically::ast {
 		  : identifier_name( name ) {}
 
 		[[nodiscard]] inline llvm::Value *generate_code( ) const override {
-			std::terminate( );
+			not_implemented( );
 		}
 	};
 } // namespace daw::basically::ast

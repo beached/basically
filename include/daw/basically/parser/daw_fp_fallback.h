@@ -20,9 +20,10 @@ namespace daw::basically::parser::details {
 		(void)last;
 		char **end = nullptr;
 		auto result = strtod( first, end );
-		daw_fail_if( result == HUGE_VAL );
-		daw_fail_if( end == nullptr );
-		daw_fail_if( *end == first );
+		daw_fail_if( result == HUGE_VAL,
+		             "Error parsing floating point literal, too big" );
+		daw_fail_if( end == nullptr, "Invalid floating point literal" );
+		daw_fail_if( *end == first, "Invalid floating point literal" );
 		return result;
 	}
 } // namespace daw::basically::parser::details

@@ -26,8 +26,8 @@ namespace daw::basically::ast {
 		  : m_func( std::move( func ) )
 		  , m_precedence( precedence ) {}
 
-		inline llvm::Value *generate_code( ) const override {
-			std::terminate( );
+		[[nodiscard]] inline llvm::Value *generate_code( ) const override {
+			not_implemented( );
 		}
 	};
 

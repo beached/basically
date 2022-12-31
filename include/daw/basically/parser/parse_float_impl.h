@@ -267,24 +267,29 @@ namespace daw::basically::parser::details {
 			    ( ( *first | 0x20 ) == 'e' ) ) {
 				++first;
 				signed_t const exp_sign = [&] {
-					daw_basically_assert( first < daw::data_end( number_str ) );
+					daw_basically_assert( first < daw::data_end( number_str ),
+					                      "Expected more data" );
 					switch( *first ) {
 					case '+':
 						++first;
 						daw_basically_assert( ( first < daw::data_end( number_str ) ) and
-						                      ( parse_digit( *first ) < 10U ) );
+						                        ( parse_digit( *first ) < 10U ),
+						                      "Expected digit" );
 						return signed_t{ 1 };
 					case '-':
 						++first;
 						daw_basically_assert( first < daw::data_end( number_str ) and
-						                      parse_digit( *first ) < 10U );
+						                        parse_digit( *first ) < 10U,
+						                      "Expected digit" );
 						return signed_t{ -1 };
 					default:
-						daw_basically_assert( parse_digit( *first ) < 10U );
+						daw_basically_assert( parse_digit( *first ) < 10U,
+						                      "Expected digit" );
 						return signed_t{ 1 };
 					}
 				}( );
-				daw_basically_assert( first < daw::data_end( number_str ) );
+				daw_basically_assert( first < daw::data_end( number_str ),
+				                      "Expected more data" );
 				unsigned_t exp_tmp = 0;
 				last_char = parse_digits_while_number(
 				  first, daw::data_end( number_str ), exp_tmp );

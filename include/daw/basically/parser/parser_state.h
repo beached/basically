@@ -47,9 +47,8 @@ namespace daw::basically::parser {
 			                [name]( auto const &rhs ) {
 				                return name == rhs.name;
 			                } );
-			if( pos != std::end( operators ) ) {
-				std::terminate( );
-			}
+			daw_fail_if( pos != std::end( operators ),
+			             "Attempt to register more than one op with same sequence" );
 			operators.emplace_back( static_cast<std::string>( name ), op_type,
 			                        precedence );
 			std::sort( std::begin( operators ), std::end( operators ) );

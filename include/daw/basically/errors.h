@@ -9,29 +9,35 @@
 #pragma once
 
 #include <daw/daw_assume.h>
+#include <daw/daw_string_view.h>
 
 #include <exception>
+#include <iostream>
 
 namespace daw::basically::impl {
-	[[noreturn, gnu::noinline]] inline void do_error( ) {
+	[[noreturn, gnu::noinline]] inline void
+	do_error( daw::string_view error_message ) {
+		std::cerr << "Error: " << static_cast<std::string>( error_message ) << '\n';
 		std::terminate( );
 	}
 } // namespace daw::basically::impl
 
-#define daw_fail_if( ... )                                           \
-	do {                                                               \
-		auto const DAW_FAIL_IF_COND_ = static_cast<bool>( __VA_ARGS__ ); \
-		if( DAW_FAIL_IF_COND_ ) {                                        \
-			::daw::basically::impl::do_error( );                           \
-		}                                                                \
-		DAW_ASSUME( not( __VA_ARGS__ ) );                                \
+#define daw_fail_if( Condition, Message )                          \
+	do {                                                             \
+		auto const DAW_FAIL_IF_COND_ = static_cast<bool>( Condition ); \
+		if( DAW_FAIL_IF_COND_ ) {                                      \
+			::daw::basically::impl::do_error( Message );                 \
+		}                                                              \
+		DAW_ASSUME( not( Condition ) );                                \
 	} while( false )
 
-#define daw_basically_assert( ... )                                  \
-	do {                                                               \
-		auto const DAW_FAIL_IF_COND_ = static_cast<bool>( __VA_ARGS__ ); \
-		if( not DAW_FAIL_IF_COND_ ) {                                    \
-			::daw::basically::impl::do_error( );                           \
-		}                                                                \
-		DAW_ASSUME( __VA_ARGS__ );                                       \
+#define daw_basically_assert( Condition, Message )                 \
+	do {                                                             \
+		auto const DAW_FAIL_IF_COND_ = static_cast<bool>( Condition ); \
+		if( not DAW_FAIL_IF_COND_ ) {                                  \
+			::daw::basically::impl::do_error( Message );                 \
+		}                                                              \
 	} while( false )
+
+#define not_implemented( ) \
+	::daw::basically::impl::do_error( "Not implemented" )

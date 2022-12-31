@@ -15,6 +15,10 @@
 namespace daw::basically::ast {
 	struct ASTNodeError : ASTNode {
 		ASTNodeError( ) = default;
+
+		[[nodiscard]] inline llvm::Value *generate_code( ) const override {
+			not_implemented( );
+		}
 	};
 
 	using ASTNodeErrorPtr = daw::unique_ptr<ASTNodeError>;

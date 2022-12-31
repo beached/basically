@@ -22,7 +22,7 @@ namespace daw::basically::ast {
 		explicit ASTNodeLoopDoWhile( ) = default;
 
 		[[nodiscard]] inline llvm::Value *generate_code( ) const override {
-			std::terminate( );
+			not_implemented( );
 		}
 	};
 

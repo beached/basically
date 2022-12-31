@@ -19,8 +19,8 @@ namespace daw::basically::ast {
 		explicit constexpr ASTNodeLiteralBoolean( bool v ) noexcept
 		  : value( v ) {}
 
-		inline llvm::Value *generate_code( ) const override {
-			std::terminate( );
+		[[nodiscard]] inline llvm::Value *generate_code( ) const override {
+			not_implemented( );
 		}
 	};
 
