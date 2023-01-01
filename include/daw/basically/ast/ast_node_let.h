@@ -20,8 +20,10 @@ namespace daw::basically::ast {
 		  : identifier( ident )
 		  , rhs( std::move( rhs_expression ) ) {}
 
-		[[nodiscard]] inline llvm::Value *generate_code( ) const override {
-			not_implemented( );
+		[[nodiscard]] constexpr std::string to_json( ) const override {
+			return fmt::format(
+			  R"({{"type":"let statement","identifier":{},"rhs":{}}})",
+			  static_cast<std::string_view>( identifier ), ast::to_json( rhs ) );
 		}
 	};
 

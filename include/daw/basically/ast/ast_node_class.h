@@ -34,8 +34,11 @@ namespace daw::basically::ast {
 			functions.push_back( std::move( node ) );
 		}
 
-		[[nodiscard]] inline llvm::Value *generate_code( ) const override {
-			not_implemented( );
+		[[nodiscard]] constexpr std::string to_json( ) const override {
+			return fmt::format(
+			  R"({{"type":"class","name":"{}","variables":{},"functions":{}}})",
+			  static_cast<std::string_view>( name ), ast::to_json( variables ),
+			  ast::to_json( functions ) );
 		}
 	};
 

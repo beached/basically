@@ -21,8 +21,10 @@ namespace daw::basically::ast {
 
 		explicit ASTNodeLoopWhileWend( ) = default;
 
-		[[nodiscard]] inline llvm::Value *generate_code( ) const override {
-			not_implemented( );
+		[[nodiscard]] constexpr std::string to_json( ) const override {
+			return fmt::format(
+			  R"({{"type":"Loop WhileWent","continue condition":{},"body":{}}})",
+			  ast::to_json( continue_condition ), ast::to_json( loop_body ) );
 		}
 	};
 

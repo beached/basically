@@ -20,8 +20,9 @@ namespace daw::basically::ast {
 		explicit constexpr ASTNodeLiteralString( daw::string_view v ) noexcept
 		  : value( v ) {}
 
-		[[nodiscard]] inline llvm::Value *generate_code( ) const override {
-			not_implemented( );
+		[[nodiscard]] constexpr std::string to_json( ) const override {
+			return fmt::format( R"({{"type":"String literal","value":"{}"}})",
+			                    static_cast<std::string_view>( value ) );
 		}
 	};
 

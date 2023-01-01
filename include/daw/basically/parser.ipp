@@ -301,6 +301,7 @@ namespace daw::basically::parser {
 			             "Expected end of operator" );
 			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
 			             "Expected end of operator" );
+			func->body = std::move( block );
 			state.op_register( name, param_type, precedence );
 			return daw::make_unique<ast::ASTNodeOperator>( std::move( func ),
 			                                               precedence );
@@ -317,8 +318,19 @@ namespace daw::basically::parser {
 			// Parse Params, name = expression,
 			while( lex_parts[0].type == LexTypes::Identifier ) {
 				auto ident = lex_parts.pop_front( ).part;
-				daw_fail_if( lex_parts[0].type != LexTypes::Equal, "Expected = token" );
-				func->append_param( ident, parse_expression( lex_parts, state ) );
+				if( lex_parts[0].type == LexTypes::Equal ) {
+					daw_fail_if( lex_parts.pop_front( ).type != LexTypes::Equal,
+					             "Expected = token" );
+					func->append_param( ident, parse_expression( lex_parts, state ) );
+				} else {
+					daw_fail_if( ( not any_of<LexTypes::RightBracket, LexTypes::Comma>(
+					               lex_parts[0].type ) ),
+					             "Unexpected token" );
+					if( lex_parts[0].type == LexTypes::Comma ) {
+						lex_parts.remove_prefix( );
+					}
+					func->append_param( ident, nullptr );
+				}
 			}
 			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::RightBracket,
 			             "Expected ) token" );
@@ -336,6 +348,7 @@ namespace daw::basically::parser {
 			             "Expected end of function" );
 			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
 			             "Expected end of function" );
+			func->body = std::move( block );
 			return func;
 		}
 
@@ -423,27 +436,27 @@ namespace daw::basically::parser {
 #if defined( DAW_BASICALLY_CX_IMPL )
 	constexpr
 #endif
-	  ast::ASTNodeBlock
+	  ast::ASTNodeBlockPtr
 	  parse( lexer_range lex_parts ) {
 		auto state = parser::parser_state( );
 		register_builtin_operators( state );
-		auto result = ast::ASTNodeBlock( );
+		auto result = daw::make_unique<ast::ASTNodeBlock>( );
 		while( lex_parts[0].type != LexTypes::EndOfFile ) {
 			switch( lex_parts.pop_front( ).type ) {
 			case LexTypes::Alias:
-				result.append( parse_alias_statement( lex_parts, state ) );
+				result->append( parse_alias_statement( lex_parts, state ) );
 				break;
 			case LexTypes::Let:
-				result.append( parse_let_statement( lex_parts, state ) );
+				result->append( parse_let_statement( lex_parts, state ) );
 				break;
 			case LexTypes::Class:
-				result.append( parse_class( lex_parts, state ) );
+				result->append( parse_class( lex_parts, state ) );
 				break;
 			case LexTypes::Function:
-				result.append( parse_function( lex_parts, state ) );
+				result->append( parse_function( lex_parts, state ) );
 				break;
 			case LexTypes::Operator:
-				result.append( parse_operator( lex_parts, state ) );
+				result->append( parse_operator( lex_parts, state ) );
 				break;
 			default:
 				// Syntax Error

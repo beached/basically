@@ -26,8 +26,10 @@ namespace daw::basically::ast {
 		  : name( op_name )
 		  , right( std::move( r ) ) {}
 
-		[[nodiscard]] inline llvm::Value *generate_code( ) const override {
-			not_implemented( );
+		[[nodiscard]] constexpr std::string to_json( ) const override {
+			return fmt::format(
+			  R"({{"type":"unary expression","name":"{}","right":{}}})",
+			  static_cast<std::string_view>( name ), right->to_json( ) );
 		}
 	};
 

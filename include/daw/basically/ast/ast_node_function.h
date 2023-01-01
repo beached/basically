@@ -23,6 +23,11 @@ namespace daw::basically::ast {
 	struct ASTNodeFunctionParam {
 		std::string name{ };
 		ASTNodeExpressionPtr type_value{ };
+
+		[[nodiscard]] constexpr std::string to_json( ) const {
+			return fmt::format( R"({{"name":"{}","value":{}}})", name,
+			                    ast::to_json( type_value ) );
+		}
 	};
 
 	struct ASTNodeFunction : ASTNode {
@@ -30,7 +35,7 @@ namespace daw::basically::ast {
 		daw::vector<ASTNodeFunctionParam> params{ };
 		std::string result_type{ };
 
-		constexpr ASTNodeFunction( daw::string_view func_name )
+		explicit constexpr ASTNodeFunction( daw::string_view func_name )
 		  : name( func_name ) {}
 
 		constexpr void append_param( daw::string_view param_name,
@@ -42,15 +47,24 @@ namespace daw::basically::ast {
 		constexpr void set_result_type( daw::string_view rtype ) {
 			result_type = static_cast<std::string>( rtype );
 		}
+
+		[[nodiscard]] constexpr std::string to_json( ) const override {
+			return fmt::format(
+			  R"({{"type":"function","name":"{}","params":{},"result type":"{}"}})",
+			  static_cast<std::string_view>( name ), ast::to_json( params ),
+			  result_type );
+		}
 	};
 	using ASTNodeFunctionPtr = daw::unique_ptr<ASTNodeFunction>;
 
 	struct ASTNodeFunctionBuiltin : ASTNodeFunction {
-		constexpr ASTNodeFunctionBuiltin( daw::string_view func_name )
+		explicit constexpr ASTNodeFunctionBuiltin( daw::string_view func_name )
 		  : ASTNodeFunction( func_name ) {}
 
-		inline llvm::Value *generate_code( ) const override {
-			not_implemented( );
+		[[nodiscard]] constexpr std::string to_json( ) const override {
+			return fmt::format(
+			  R"({{"type":"builtin function","name":"{}","func":{}}})",
+			  static_cast<std::string_view>( name ), ASTNodeFunction::to_json( ) );
 		}
 	};
 	using ASTNodeFunctionBuiltinPtr = daw::unique_ptr<ASTNodeFunctionBuiltin>;
@@ -58,11 +72,14 @@ namespace daw::basically::ast {
 	struct ASTNodeFunctionUser : ASTNodeFunction {
 		ASTNodeBlockPtr body{ };
 
-		constexpr ASTNodeFunctionUser( daw::string_view func_name )
+		explicit constexpr ASTNodeFunctionUser( daw::string_view func_name )
 		  : ASTNodeFunction( func_name ) {}
 
-		[[nodiscard]] inline llvm::Value *generate_code( ) const override {
-			not_implemented( );
+		[[nodiscard]] constexpr std::string to_json( ) const override {
+			return fmt::format(
+			  R"({{"type":"user function","name":"{}","body":{},"func":{}}})",
+			  static_cast<std::string_view>( name ), ast::to_json( body ),
+			  ASTNodeFunction::to_json( ) );
 		}
 	};
 	using ASTNodeFunctionUserPtr = daw::unique_ptr<ASTNodeFunctionUser>;

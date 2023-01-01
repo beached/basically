@@ -309,7 +309,7 @@ namespace daw::basically::parser::details {
 				if( DAW_UNLIKELY( ( daw::numeric_limits<signed_t>::min( ) -
 				                    exponent_p1 ) > exponent_p2 ) ) {
 					// We don't have inf, but we can just saturate it to min as it
-					// will be 0 anyways for the other result
+					// will be 0 anyways for the other expression
 					return daw::numeric_limits<signed_t>::min( );
 				}
 				return exponent_p1 + exponent_p2;

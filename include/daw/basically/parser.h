@@ -15,7 +15,6 @@
 
 namespace daw::basically::parser {
 #if not defined( DAW_BASICALLY_CX_IMPL )
-	  ast::ASTNodeBlock
-	  parse( lexer_range source );
+	ast::ASTNodeBlockPtr parse( lexer_range source );
 #endif
 } // namespace daw::basically::parser

@@ -26,8 +26,10 @@ namespace daw::basically::ast {
 		  : m_func( std::move( func ) )
 		  , m_precedence( precedence ) {}
 
-		[[nodiscard]] inline llvm::Value *generate_code( ) const override {
-			not_implemented( );
+		[[nodiscard]] constexpr std::string to_json( ) const override {
+			return fmt::format(
+			  R"({{"type":"Operator","precedence":{},"function":{}}})", m_precedence,
+			  ast::to_json( m_func ) );
 		}
 	};
 

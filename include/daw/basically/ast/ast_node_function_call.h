@@ -25,12 +25,14 @@ namespace daw::basically::ast {
 		explicit constexpr ASTNodeFunctionCall( daw::string_view func_name )
 		  : identifier( func_name ) {}
 
-		[[nodiscard]] inline llvm::Value *generate_code( ) const override {
-			not_implemented( );
-		}
-
 		constexpr void add_param( ASTNodeExpressionPtr param ) {
 			params.emplace_back( std::move( param ) );
+		}
+
+		[[nodiscard]] constexpr std::string to_json( ) const override {
+			return fmt::format( R"({{"type":"function call","identifier":{},"params":{}}})",
+			                    static_cast<std::string_view>( identifier ),
+			                    ast::to_json( params ) );
 		}
 	};
 

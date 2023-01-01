@@ -15,13 +15,14 @@
 
 namespace daw::basically::ast {
 	struct ASTNodeStatementReturn : ASTNode {
-		ASTNodeExpressionPtr result;
+		ASTNodeExpressionPtr expression;
 
 		explicit ASTNodeStatementReturn( ASTNodeExpressionPtr return_result )
-		  : result( std::move( return_result ) ) {}
+		  : expression( std::move( return_result ) ) {}
 
-		[[nodiscard]] inline llvm::Value *generate_code( ) const override {
-			not_implemented( );
+		[[nodiscard]] constexpr std::string to_json( ) const override {
+			return fmt::format( R"({{"type":"return","expression":{}}})",
+			                    ast::to_json( expression ) );
 		}
 	};
 	using ASTNodeStatementReturnPtr = daw::unique_ptr<ASTNodeStatementReturn>;

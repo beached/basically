@@ -16,8 +16,8 @@ constexpr daw::string_view test_basic = R"basic(
 ' This is a comment
 REM comment again
 ALIAS x = y
-FUNCTION foo() AS Int64
-	RETURN 42
+FUNCTION foo( i, x ) AS Int64
+	RETURN i*x*42
 ENDFUNCTION
 
 FUNCTION main( )
@@ -36,7 +36,7 @@ ENDFUNCTION
 
 #define AS_ARRAY2( ... )                                    \
 	[&]<std::size_t... Is>( std::index_sequence<Is...> ) {    \
-		auto DAW_AS_ARRAY_C = ( __VA_ARGS__ );        \
+		auto DAW_AS_ARRAY_C = ( __VA_ARGS__ );                  \
 		auto DAW_AS_ARRAY_FIRST = std::begin( DAW_AS_ARRAY_C ); \
 		return std::array{ [&]( auto ) {                        \
 			return *DAW_AS_ARRAY_FIRST++;                         \
@@ -48,10 +48,13 @@ int main( ) {
 	/*
 	static constexpr auto lex_parts =
 	  AS_ARRAY( daw::basically::lexer::lex_iter( test_basic ),
-	            daw::basically::lexer::lex_iter{ } );*/
+	            daw::basically::lexer::lex_iter{ } );
+	*/
 	auto lex_parts = daw::vector( daw::basically::lexer::lex_iter( test_basic ),
 	                              daw::basically::lexer::lex_iter{ } );
+
 	auto n = daw::basically::parser::parse( lex_parts );
 	(void)n;
+	std::cout << n->to_json() << '\n';
 	std::cout << "Done\n";
 }

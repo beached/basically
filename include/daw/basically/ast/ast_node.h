@@ -12,15 +12,23 @@
 
 #include <daw/daw_unique_ptr.h>
 
+#include <fmt/format.h>
+#include <iterator>
 #include <llvm/IR/Value.h>
 #include <memory>
+#include <string>
+#include <string_view>
 
 namespace daw::basically::ast {
 	struct ASTNode {
 		explicit ASTNode( ) = default;
 		constexpr virtual ~ASTNode( ) = default;
 
-		[[nodiscard]] virtual llvm::Value *generate_code( ) const = 0;
+		[[nodiscard]] virtual llvm::Value *generate_code( ) const {
+			not_implemented( );
+		};
+
+		[[nodiscard]] virtual constexpr std::string to_json( ) const = 0;
 
 		ASTNode( ASTNode const & ) = delete;
 		ASTNode( ASTNode && ) = delete;
@@ -29,4 +37,37 @@ namespace daw::basically::ast {
 	};
 
 	using ASTNodePtr = daw::unique_ptr<ASTNode>;
+
+	template<std::derived_from<ASTNode> T>
+	constexpr std::string to_json( daw::unique_ptr<T> const &p ) {
+		if( p ) {
+			return p->to_json( );
+		}
+		return "null";
+	}
+
+	template<typename T>
+	requires( requires( T const &v ) { v.to_json( ); } ) constexpr std::string
+	  to_json( T const &n ) {
+		return n.to_json( );
+	}
+
+	template<typename Container>
+	requires( requires( Container const &c ) {
+		std::begin( c );
+		std::end( c );
+	} ) constexpr std::string to_json( Container const &c ) {
+		std::string s = "[";
+		bool first = true;
+		for( auto const &elem : c ) {
+			if( not first ) {
+				s += ',';
+			} else {
+				first = false;
+			}
+			s += to_json( elem );
+		}
+		s += ']';
+		return s;
+	}
 } // namespace daw::basically::ast

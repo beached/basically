@@ -132,7 +132,7 @@ END FUNCTION
 e.g
 `my_obj.x = 5`
 * To refer to current class members use `ME` 
-* Code needed to cleanup after the class goes into a parameterless function that is named after the class name prefixed with a `~`.  Exceptions that leave the destructor result in program termination 
+* Code needed to cleanup after the class goes into a parameterless function that is named after the class name prefixed with a `~`.  Exceptions that leave the destructor expression in program termination 
 
 Class example
 

@@ -19,8 +19,8 @@ namespace daw::basically::ast {
 		explicit constexpr ASTNodeLiteralFloat( double v ) noexcept
 		  : value( v ) {}
 
-		[[nodiscard]] inline llvm::Value *generate_code( ) const override {
-			not_implemented( );
+		[[nodiscard]] constexpr std::string to_json( ) const override {
+			return fmt::format( R"({{"type":"float literal","value":{}}})", value );
 		}
 	};
 

@@ -16,7 +16,7 @@
 #include <utility>
 
 namespace daw::basically::ast {
-	struct ASTNodeBlock {
+	struct ASTNodeBlock : ASTNode {
 		daw::vector<ASTNodePtr> body{ };
 
 		explicit ASTNodeBlock( ) = default;
@@ -25,8 +25,9 @@ namespace daw::basically::ast {
 			body.push_back( std::move( node ) );
 		}
 
-		[[nodiscard]] inline llvm::Value *generate_code( ) const {
-			not_implemented( );
+		[[nodiscard]] constexpr std::string to_json( ) const override {
+			return fmt::format( R"({{"type":"block","body":{}}})",
+			                    ast::to_json( body ) );
 		}
 	};
 
