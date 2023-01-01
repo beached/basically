@@ -16,6 +16,7 @@
 #include "daw/basically/ast/ast_node_loops.h"
 #include "daw/basically/ast/ast_node_named_value.h"
 #include "daw/basically/ast/ast_node_operator.h"
+#include "daw/basically/ast/ast_node_statement_return.h"
 #include "daw/basically/errors.h"
 #include "daw/basically/lexer/lexer_types.h"
 #include "daw/basically/parser.h"
@@ -121,7 +122,8 @@ namespace daw::basically::parser {
 			auto name = lex_parts.pop_front( ).part;
 			auto result = daw::make_unique<ast::ASTNodeFunctionCall>( name );
 			lex_parts.remove_prefix( ); // (
-			while( lex_parts[0].type != LexTypes::RightBracket ) {
+			while( not any_of<LexTypes::RightBracket, LexTypes::EndOfLine,
+			                  LexTypes::EndOfFile>( lex_parts[0].type ) ) {
 				result->add_param(
 				  parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts,
 				                                                             state ) );
@@ -129,6 +131,8 @@ namespace daw::basically::parser {
 					lex_parts.remove_prefix( );
 				}
 			}
+			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::RightBracket,
+			             "Missing right bracket" );
 			return result;
 		}
 
@@ -161,10 +165,9 @@ namespace daw::basically::parser {
 		parse_loop_do_while( lexer_range &lex_parts, parser_state &state ) {
 			auto dw_loop = daw::make_unique<ast::ASTNodeLoopDoWhile>( );
 			dw_loop->loop_body = parse_block<LexTypes::While>( lex_parts, state );
-			daw_fail_if( lex_parts[0].type != LexTypes::While,
+			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::While,
 			             "Expected WHILE statement" );
-			lex_parts.remove_prefix( );
-			daw_fail_if( lex_parts[0].type == LexTypes::EndOfLine,
+			daw_fail_if( lex_parts.pop_front( ).type == LexTypes::EndOfLine,
 			             "Expected end of line" );
 			dw_loop->exit_condition =
 			  parse_expression<LexTypes::EndOfLine>( lex_parts, state );
@@ -216,16 +219,22 @@ namespace daw::basically::parser {
 					break;
 				case LexTypes::If:
 					// If expression THEN ... {ELSEIF expression THEN}... {ELSE}...ENDIF
+					not_implemented( );
 					break;
 				case LexTypes::Let:
 					lex_parts.remove_prefix( );
 					block->append( parse_let_statement( lex_parts, state ) );
 					break;
 				case LexTypes::Return:
-					// Return expression
+					lex_parts.remove_prefix( );
+					block->append( daw::make_unique<ast::ASTNodeStatementReturn>(
+					  parse_expression<LexTypes::EndOfLine>( lex_parts, state ) ) );
+					daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
+					             "Expected end of line" );
 					break;
 				case LexTypes::Try:
 					// Try ... {CATCH|CATCH name}...FINALLY...ENDTRY
+					not_implemented( );
 					break;
 				case LexTypes::While:
 					// While expression ... WEND
@@ -288,9 +297,10 @@ namespace daw::basically::parser {
 			             "Expected end of line" );
 			auto block = parse_block<LexTypes::EndOperator>( lex_parts, state );
 
-			daw_fail_if( lex_parts[0].type != LexTypes::EndOperator,
+			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOperator,
 			             "Expected end of operator" );
-			lex_parts.remove_prefix( );
+			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
+			             "Expected end of operator" );
 			state.op_register( name, param_type, precedence );
 			return daw::make_unique<ast::ASTNodeOperator>( std::move( func ),
 			                                               precedence );
@@ -322,23 +332,25 @@ namespace daw::basically::parser {
 			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
 			             "Expected end of line" );
 			auto block = parse_block<LexTypes::EndFunction>( lex_parts, state );
-			daw_fail_if( lex_parts[0].type != LexTypes::EndFunction,
+			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndFunction,
 			             "Expected end of function" );
-			lex_parts.remove_prefix( );
+			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
+			             "Expected end of function" );
 			return func;
 		}
 
 		constexpr ast::ASTNodePtr parse_alias_statement( lexer_range &lex_parts,
 		                                                 parser_state &state ) {
 			// ALIAS name = type
+			daw_fail_if( lex_parts.size( ) < 4, "Insufficient tokens" );
 			daw_fail_if( lex_parts[0].type != LexTypes::Identifier,
 			             "Expected identifier" );
-			auto name = lex_parts.pop_front( ).part;
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::Equal,
-			             "Expected = token" );
-			daw_fail_if( lex_parts[0].type != LexTypes::Identifier,
+			daw_fail_if( lex_parts[1].type != LexTypes::Equal, "Expected = token" );
+			daw_fail_if( lex_parts[2].type != LexTypes::Identifier,
 			             "Expected identifier" );
-			auto aliased_to = lex_parts.pop_front( ).part;
+			auto name = lex_parts[0].part;
+			auto aliased_to = lex_parts[2].part;
+			lex_parts.remove_prefix( 3 );
 			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
 			             "Expected end of line" );
 			// TODO

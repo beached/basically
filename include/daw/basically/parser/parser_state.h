@@ -44,8 +44,8 @@ namespace daw::basically::parser {
 		                            unsigned precedence ) {
 			auto const pos =
 			  std::find_if( std::begin( operators ), std::end( operators ),
-			                [name]( auto const &rhs ) {
-				                return name == rhs.name;
+			                [name, op_type]( auto const &rhs ) {
+				                return name == rhs.name and op_type == rhs.type;
 			                } );
 			daw_fail_if( pos != std::end( operators ),
 			             "Attempt to register more than one op with same sequence" );

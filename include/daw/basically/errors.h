@@ -28,7 +28,6 @@ namespace daw::basically::impl {
 		if( DAW_FAIL_IF_COND_ ) {                                      \
 			::daw::basically::impl::do_error( Message );                 \
 		}                                                              \
-		DAW_ASSUME( not( Condition ) );                                \
 	} while( false )
 
 #define daw_basically_assert( Condition, Message )                 \

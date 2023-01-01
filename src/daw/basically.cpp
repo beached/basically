@@ -13,8 +13,7 @@
 using namespace daw::string_view_literals;
 
 constexpr daw::string_view test_basic = R"basic(
-' This is a commment
-# This is also a comment
+' This is a comment
 REM comment again
 ALIAS x = y
 FUNCTION foo() AS Int64
@@ -54,4 +53,5 @@ int main( ) {
 	                              daw::basically::lexer::lex_iter{ } );
 	auto n = daw::basically::parser::parse( lex_parts );
 	(void)n;
+	std::cout << "Done\n";
 }

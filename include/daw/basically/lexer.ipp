@@ -115,7 +115,8 @@ namespace daw::basically::lexer {
 			if( haystack.size( ) < needle.size( ) + 1 ) {
 				return false;
 			}
-			bool const m1 = match_ws( haystack[needle.size( )] );
+			bool const m1 = match_ws( haystack[needle.size( )] ) or
+			                haystack[needle.size( )] == '\n';
 			return m0 and m1;
 		}
 
@@ -267,28 +268,28 @@ namespace daw::basically::lexer {
 					if( peek_statement<"ENDFUNCTION", IsTerm::Yes>( source ) ) {
 						auto result =
 						  LexValue( LexTypes::EndFunction, source.pop_front( 11 ) );
-						source.trim_prefix( );
-						daw_fail_if( not source.empty( ), "Unexpected end of data" );
+						source.remove_prefix_while( match_ws );
+						daw_fail_if( source.empty( ), "Unexpected end of data" );
 						return result;
 					} else if( peek_statement<"ENDCLASS", IsTerm::Yes>( source ) ) {
 						auto result = LexValue( LexTypes::EndClass, source.pop_front( 7 ) );
-						source.trim_prefix( );
+						source.remove_prefix_while( match_ws );
 						daw_fail_if( not source.empty( ), "Expected end" );
 						return result;
 					} else if( peek_statement<"ENDIF", IsTerm::Yes>( source ) ) {
 						auto result = LexValue( LexTypes::EndIf, source.pop_front( 5 ) );
-						source.trim_prefix( );
+						source.remove_prefix_while( match_ws );
 						daw_fail_if( not source.empty( ), "Expected end" );
 						return result;
 					} else if( peek_statement<"ENDOPERATOR", IsTerm::Yes>( source ) ) {
 						auto result =
 						  LexValue( LexTypes::EndOperator, source.pop_front( 11 ) );
-						source.trim_prefix( );
+						source.remove_prefix_while( match_ws );
 						daw_fail_if( not source.empty( ), "Expected end" );
 						return result;
 					} else if( peek_statement<"ENDTRY", IsTerm::Yes>( source ) ) {
 						auto result = LexValue( LexTypes::EndTry, source.pop_front( 6 ) );
-						source.trim_prefix( );
+						source.remove_prefix_while( match_ws );
 						return result;
 					}
 					return default_case( source );
@@ -360,6 +361,10 @@ namespace daw::basically::lexer {
 				default:
 					daw_fail_if( is_char_control( source.front( ) ),
 					             "Unexpected control character" );
+					if( is_symbol_char( source.front( ) ) ) {
+						return LexValue( LexTypes::Identifier,
+						                 source.pop_front_while( is_symbol_char ) );
+					}
 					return default_case( source );
 				}
 				source.remove_prefix_while( match_ws );
