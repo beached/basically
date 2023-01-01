@@ -63,14 +63,14 @@ e.g `LET x = UInt32(5)`
 * `SWITCH(variable)`...{`CASE value:`...BLOCK}...{`DEFAULT:`...BLOCK}...`ENDSWITCH`
   * Switches with bodies will never fallthrough.  Empty switches fallthrough to the next
 ### Functions
-* `FUNCTION name({ident = <expression|Type(...)>}...) {AS ReturnType}` ... `ENDFUNCTION`
+* `FUNCTION identifier({ident = <expression|Type(...)>}...) {AS ReturnType}` ... `ENDFUNCTION`
 *  
 *  If the return type is omitted, all return statements in the body must return the same type
 
 ### Operators
 * Basically supports infix/prefix functions 
 * Either a prefix unary op or a binary infix op
-* `OPERATOR name( ident {AS Type}{, ident AS Type} ) {PRECEDENCE N} {AS ReturnType}` ... `ENDOPERATOR`
+* `OPERATOR identifier( ident {AS Type}{, ident AS Type} ) {PRECEDENCE N} {AS ReturnType}` ... `ENDOPERATOR`
 * The precedence is that of addition or subtraction
 * Operators are always global
 
@@ -125,14 +125,14 @@ END FUNCTION
 
 ### Classes
 * Classes can contain `FUNCTIONS` and variables
-* `CLASS name`...{Variables}...{BODY}...`ENDCLASS`
+* `CLASS identifier`...{Variables}...{BODY}...`ENDCLASS`
 * Class member variables are always typed
-* Class functions with the same name as the type are constructors
+* Class functions with the same identifier as the type are constructors
 * To refer to an objects member variables/functions use the dot notation
 e.g
 `my_obj.x = 5`
 * To refer to current class members use `ME` 
-* Code needed to cleanup after the class goes into a parameterless function that is named after the class name prefixed with a `~`.  Exceptions that leave the destructor expression in program termination 
+* Code needed to cleanup after the class goes into a parameterless function that is named after the class identifier prefixed with a `~`.  Exceptions that leave the destructor expression in program termination 
 
 Class example
 

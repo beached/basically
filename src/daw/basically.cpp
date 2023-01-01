@@ -17,7 +17,7 @@ constexpr daw::string_view test_basic = R"basic(
 REM comment again
 ALIAS x = y
 FUNCTION foo( i, x ) AS Int64
-	RETURN i*x*42
+	RETURN i+x+42
 ENDFUNCTION
 
 FUNCTION main( )
@@ -55,6 +55,7 @@ int main( ) {
 
 	auto n = daw::basically::parser::parse( lex_parts );
 	(void)n;
-	std::cout << n->to_json() << '\n';
+	auto ast = n->to_json();
+	std::cout << ast << '\n';
 	std::cout << "Done\n";
 }

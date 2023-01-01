@@ -31,6 +31,10 @@ namespace daw::basically::ast {
 			  R"({{"type":"Operator","precedence":{},"function":{}}})", m_precedence,
 			  ast::to_json( m_func ) );
 		}
+
+		[[nodiscard]] constexpr unsigned precedence( ) const noexcept override {
+			return m_precedence;
+		}
 	};
 
 	using ASTNodeOperatorPtr = daw::unique_ptr<ASTNodeOperator>;

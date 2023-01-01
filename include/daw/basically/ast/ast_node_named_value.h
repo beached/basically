@@ -20,7 +20,7 @@ namespace daw::basically::ast {
 		  : identifier_name( name ) {}
 
 		[[nodiscard]] constexpr std::string to_json( ) const override {
-			return fmt::format( R"({{"type":"Named Value","identifier":{}}})",
+			return fmt::format( R"({{"type":"Named Value","identifier":"{}"}})",
 			                    static_cast<std::string_view>( identifier_name ) );
 		}
 	};

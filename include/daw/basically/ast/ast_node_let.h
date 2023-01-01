@@ -22,7 +22,7 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] constexpr std::string to_json( ) const override {
 			return fmt::format(
-			  R"({{"type":"let statement","identifier":{},"rhs":{}}})",
+			  R"({{"type":"let statement","identifier":"{}","rhs":{}}})",
 			  static_cast<std::string_view>( identifier ), ast::to_json( rhs ) );
 		}
 	};

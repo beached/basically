@@ -10,6 +10,7 @@
 
 #include "ast_node_literal.h"
 
+#include <daw/daw_cxmath.h>
 #include <daw/daw_unique_ptr.h>
 
 #include <cstdint>

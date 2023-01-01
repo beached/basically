@@ -55,16 +55,13 @@ namespace daw::basically::parser {
 		}
 
 		[[nodiscard]] constexpr std::optional<operator_reg_item>
-		find_op( daw::string_view name ) const {
-			auto const pos =
-			  std::find_if( std::begin( operators ), std::end( operators ),
-			                [name]( auto const &rhs ) {
-				                return name == rhs.name;
-			                } );
-			if( pos == std::end( operators ) ) {
-				return { };
+		find_op( daw::string_view name, operator_type op_type ) const {
+			for( auto const &op : operators ) {
+				if( name == op.name and op.type == op_type ) {
+					return op;
+				}
 			}
-			return *pos;
+			return { };
 		}
 	};
 } // namespace daw::basically::parser

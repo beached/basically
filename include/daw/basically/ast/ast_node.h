@@ -14,6 +14,7 @@
 
 #include <fmt/format.h>
 #include <iterator>
+#include <limits>
 #include <llvm/IR/Value.h>
 #include <memory>
 #include <string>
@@ -29,6 +30,10 @@ namespace daw::basically::ast {
 		};
 
 		[[nodiscard]] virtual constexpr std::string to_json( ) const = 0;
+
+		[[nodiscard]] virtual constexpr unsigned precedence( ) const noexcept {
+			return std::numeric_limits<unsigned>::max( );
+		}
 
 		ASTNode( ASTNode const & ) = delete;
 		ASTNode( ASTNode && ) = delete;

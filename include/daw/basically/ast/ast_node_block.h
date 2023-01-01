@@ -22,6 +22,7 @@ namespace daw::basically::ast {
 		explicit ASTNodeBlock( ) = default;
 
 		constexpr void append( ASTNodePtr node ) {
+			daw_fail_if( not node, "WTF" );
 			body.push_back( std::move( node ) );
 		}
 

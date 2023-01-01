@@ -26,7 +26,7 @@ namespace daw::basically::ast {
 			return fmt::format(
 			  R"({{"type":"Loop ForEach","variable init":{},"variable source":{},"body":{}}})",
 			  ast::to_json( variable_init ), ast::to_json( variable_source ),
-			  ast::to_json( loop_body ) );
+			  ast::to_json( loop_body->body ) );
 		}
 	};
 

@@ -361,6 +361,10 @@ namespace daw::basically::lexer {
 				default:
 					daw_fail_if( is_char_control( source.front( ) ),
 					             "Unexpected control character" );
+					if( source.front() <= ' ' ) {
+						source.remove_prefix_while( []( char c ) { return c <= ' '; } );
+						break;
+					}
 					if( is_symbol_char( source.front( ) ) ) {
 						return LexValue( LexTypes::Identifier,
 						                 source.pop_front_while( is_symbol_char ) );

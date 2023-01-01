@@ -24,7 +24,7 @@ namespace daw::basically::ast {
 		[[nodiscard]] constexpr std::string to_json( ) const override {
 			return fmt::format(
 			  R"({{"type":"Loop DoWhile","exit condition":{},"body":{}}})",
-			  ast::to_json( exit_condition ), ast::to_json( loop_body ) );
+			  ast::to_json( exit_condition ), ast::to_json( loop_body->body ) );
 		}
 	};
 

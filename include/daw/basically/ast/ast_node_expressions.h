@@ -8,6 +8,5 @@
 
 #pragma once
 
-#include "ast_node_expression_binary.h"
-#include "ast_node_expression_unary.h"
+#include "ast_node_expression.h"
 
