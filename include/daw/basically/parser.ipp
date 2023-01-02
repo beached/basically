@@ -502,6 +502,7 @@ namespace daw::basically::parser {
 				result->append( parse_operator( lex_parts, state ) );
 				break;
 			case LexTypes::StartOfFile:
+			case LexTypes::EndOfLine:
 				break;
 			default:
 				// Syntax Error

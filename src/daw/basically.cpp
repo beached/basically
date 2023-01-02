@@ -6,7 +6,7 @@
 // Official repository: https://github.com/beached/basically
 //
 
-#include "daw/basically.ipp"
+#include "daw/basically.h"
 #include "daw/basically/compile.h"
 
 #include <daw/daw_string_view.h>
@@ -46,11 +46,6 @@ ENDFUNCTION
 	     std::size( __VA_ARGS__ ) )>{ } )
 
 int main( ) {
-	/*
-	static constexpr auto lex_parts =
-	  AS_ARRAY( daw::basically::lexer::lex_iter( test_basic ),
-	            daw::basically::lexer::lex_iter{ } );
-	*/
 	auto lex_parts = daw::vector( daw::basically::lexer::lex_iter( test_basic ),
 	                              daw::basically::lexer::lex_iter{ } );
 

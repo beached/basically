@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "lexer/lex_iter.h"
 #include "lexer/lexer_types.h"
 
 #include <daw/daw_string_view.h>
@@ -15,8 +16,6 @@
 
 namespace daw::basically::lexer {
 #if not defined( DAW_BASICALLY_CX_IMPL )
-	  daw::vector<LexValue>
-	  lexer( daw::string_view source );
+	daw::vector<LexValue> lexer( daw::string_view source );
 #endif
 } // namespace daw::basically::lexer
-
