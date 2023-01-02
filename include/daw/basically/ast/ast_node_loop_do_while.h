@@ -21,11 +21,14 @@ namespace daw::basically::ast {
 
 		explicit ASTNodeLoopDoWhile( ) = default;
 
-		[[nodiscard]] constexpr std::string to_json( ) const override {
+		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format(
 			  R"({{"type":"Loop DoWhile","exit condition":{},"body":{}}})",
 			  ast::to_json( exit_condition ), ast::to_json( loop_body->body ) );
 		}
+
+		[[nodiscard]] llvm::Value *
+		generate_code( compile::compiler_state &state ) const override;
 	};
 
 	using ASTNodeLoopDoWhilePtr = daw::unique_ptr<ASTNodeLoopDoWhile>;

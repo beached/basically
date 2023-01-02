@@ -20,16 +20,21 @@
 #include <string>
 #include <string_view>
 
+namespace daw::basically::compile {
+	struct compiler_state;
+}
+
 namespace daw::basically::ast {
 	struct ASTNode {
 		explicit ASTNode( ) = default;
 		constexpr virtual ~ASTNode( ) = default;
 
-		[[nodiscard]] virtual llvm::Value *generate_code( ) const {
+		[[nodiscard]] virtual llvm::Value *
+		generate_code( compile::compiler_state &state ) const {
 			not_implemented( );
 		};
 
-		[[nodiscard]] virtual constexpr std::string to_json( ) const = 0;
+		[[nodiscard]] virtual std::string to_json( ) const = 0;
 
 		[[nodiscard]] virtual constexpr unsigned precedence( ) const noexcept {
 			return std::numeric_limits<unsigned>::max( );

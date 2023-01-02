@@ -7,6 +7,7 @@
 //
 
 #include "daw/basically.ipp"
+#include "daw/basically/compile.h"
 
 #include <daw/daw_string_view.h>
 
@@ -15,9 +16,9 @@ using namespace daw::string_view_literals;
 constexpr daw::string_view test_basic = R"basic(
 ' This is a comment
 REM comment again
-ALIAS x = y
+
 FUNCTION foo( i, x ) AS Int64
-	RETURN i+x+42
+	RETURN i+x*-42
 ENDFUNCTION
 
 FUNCTION main( )
@@ -53,9 +54,8 @@ int main( ) {
 	auto lex_parts = daw::vector( daw::basically::lexer::lex_iter( test_basic ),
 	                              daw::basically::lexer::lex_iter{ } );
 
-	auto n = daw::basically::parser::parse( lex_parts );
-	(void)n;
-	auto ast = n->to_json();
-	std::cout << ast << '\n';
+	auto ast = daw::basically::parser::parse( lex_parts );
+	auto ast_json = ast->to_json( );
+	std::cout << ast_json << '\n';
 	std::cout << "Done\n";
 }

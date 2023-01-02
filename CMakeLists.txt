@@ -24,8 +24,9 @@ include_directories( "${CMAKE_SOURCE_DIR}/include" )
 
 set( SOURCE_FILES
      src/daw/basically.cpp
-     src/daw/basically/parser.cpp
+     src/daw/basically/generate_code.cpp
      src/daw/basically/lexer.cpp
+     src/daw/basically/parser.cpp
      )
 
 add_executable( ${PROJECT_NAME} ${SOURCE_FILES} )

@@ -9,7 +9,6 @@
 #pragma once
 
 #include "ast_node.h"
-#include "ast_node_error.h"
 
 #include <daw/daw_unique_ptr.h>
 
@@ -64,7 +63,7 @@ namespace daw::basically::ast {
 			return ASTNodeExpressionType::Operator;
 		}
 
-		[[nodiscard]] constexpr std::string to_json( ) const override {
+		[[nodiscard]] inline std::string to_json( ) const override {
 			if( left ) {
 				return fmt::format(
 				  R"({{"type":"binary expression","identifier":"{}","precedence":{},"left":{},"right":{}}})",
@@ -76,6 +75,9 @@ namespace daw::basically::ast {
 			  static_cast<std::string_view>( identifier ), op_precedence,
 			  right->to_json( ) );
 		}
+
+		[[nodiscard]] llvm::Value *
+		generate_code( compile::compiler_state &state ) const override;
 	};
 	using ASTNodeExpressionOpPtr = daw::unique_ptr<ASTNodeExpressionOp>;
 } // namespace daw::basically::ast

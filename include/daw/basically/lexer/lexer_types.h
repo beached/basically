@@ -51,6 +51,7 @@ namespace daw::basically {
 		RightBracket,
 		RightCurlyBracket,
 		RightSquareBracket,
+		StartOfFile,
 		String,
 		Then,
 		True,
@@ -72,7 +73,7 @@ namespace daw::basically {
 		bool operator!=( LexValue const & ) const = default;
 	};
 
-	using lexer_range = daw::contiguous_view<LexValue const>;
+	using lexer_range = daw::contiguous_view<LexValue>;
 
 	namespace lexer {
 		constexpr bool is_symbol_char( char c ) noexcept {

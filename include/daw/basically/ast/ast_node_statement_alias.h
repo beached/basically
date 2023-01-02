@@ -25,11 +25,14 @@ namespace daw::basically::ast {
 			daw_fail_if( aliased_to.empty( ), "Invalid identifier" );
 		}
 
-		[[nodiscard]] constexpr std::string to_json( ) const override {
+		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format(
 			  R"({{"type":"alias","identifier":"{}","aliased_to":"{}"}})", identifier,
 			  aliased_to );
 		}
+
+		[[nodiscard]] llvm::Value *
+		generate_code( compile::compiler_state &state ) const override;
 	};
 	using ASTNodeStatementAliasPtr = daw::unique_ptr<ASTNodeStatementAlias>;
 } // namespace daw::basically::ast

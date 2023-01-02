@@ -24,7 +24,7 @@ namespace daw::basically::ast {
 		std::string name{ };
 		ASTNodeExpressionPtr type_value{ };
 
-		[[nodiscard]] constexpr std::string to_json( ) const {
+		[[nodiscard]] inline std::string to_json( ) const {
 			return fmt::format( R"({{"identifier":"{}","value":{}}})", name,
 			                    ast::to_json( type_value ) );
 		}
@@ -54,12 +54,15 @@ namespace daw::basically::ast {
 		explicit constexpr ASTNodeFunctionBuiltin( daw::string_view func_name )
 		  : ASTNodeFunction( func_name ) {}
 
-		[[nodiscard]] constexpr std::string to_json( ) const override {
+		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format(
 			  R"({{"type":"builtin function","identifier":"{}","params":{},"result type":"{}"}})",
 			  static_cast<std::string_view>( name ), ast::to_json( params ),
 			  result_type );
 		}
+
+		[[nodiscard]] llvm::Value *
+		generate_code( compile::compiler_state &state ) const override;
 	};
 	using ASTNodeFunctionBuiltinPtr = daw::unique_ptr<ASTNodeFunctionBuiltin>;
 
@@ -69,12 +72,15 @@ namespace daw::basically::ast {
 		explicit constexpr ASTNodeFunctionUser( daw::string_view func_name )
 		  : ASTNodeFunction( func_name ) {}
 
-		[[nodiscard]] constexpr std::string to_json( ) const override {
+		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format(
 			  R"({{"type":"user function","identifier":"{}","params":{},"result type":"{}","body":{}}})",
 			  static_cast<std::string_view>( name ), ast::to_json( params ),
 			  result_type, ast::to_json( body->body ) );
 		}
+
+		[[nodiscard]] llvm::Value *
+		generate_code( compile::compiler_state &state ) const override;
 	};
 	using ASTNodeFunctionUserPtr = daw::unique_ptr<ASTNodeFunctionUser>;
 

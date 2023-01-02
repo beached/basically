@@ -6,6 +6,7 @@
 // Official repository: https://github.com/beached/basically
 //
 
+#include "daw/basically/defines.h"
 #include "daw/basically/errors.h"
 #include "daw/basically/lexer.h"
 #include "daw/basically/lexer/lexer_types.h"
@@ -295,45 +296,44 @@ namespace daw::basically::lexer {
 					return default_case( source );
 				case 'F':
 					if( peek_statement<"FOR">( source ) ) {
-						return LexValue( LexTypes::For, source.pop_front( 3 ) );
+						return { LexTypes::For, source.pop_front( 3 ) };
 					} else if( peek_statement<"FOREACH">( source ) ) {
-						return LexValue( LexTypes::ForEach, source.pop_front( 7 ) );
+						return { LexTypes::ForEach, source.pop_front( 7 ) };
 					} else if( peek_statement<"FINALLY", IsTerm::Yes>( source ) ) {
-						return LexValue( LexTypes::Finally, source.pop_front( 7 ) );
+						return { LexTypes::Finally, source.pop_front( 7 ) };
 					} else if( peek_statement<"FUNCTION">( source ) ) {
-						return LexValue( LexTypes::Function, source.pop_front( 8 ) );
+						return { LexTypes::Function, source.pop_front( 8 ) };
 					} else if( peek_statement<"FALSE">( source ) ) {
-						return LexValue( LexTypes::False, source.pop_front( 5 ) );
+						return { LexTypes::False, source.pop_front( 5 ) };
 					}
 					return default_case( source );
 				case 'I':
 					if( peek_statement<"IF">( source ) ) {
-						return LexValue( LexTypes::If, source.pop_front( 2 ) );
+						return { LexTypes::If, source.pop_front( 2 ) };
 					} else if( peek<"INF", AllowBracket::CloseAndWS>( source ) ) {
-						return LexValue( LexTypes::Inf, source.pop_front( 3 ) );
+						return { LexTypes::Inf, source.pop_front( 3 ) };
 					}
 					return default_case( source );
 				case 'L':
 					if( peek_statement<"LET">( source ) ) {
-						return LexValue( LexTypes::Let, source.pop_front( 3 ) );
+						return { LexTypes::Let, source.pop_front( 3 ) };
 					}
 					return default_case( source );
 				case 'N':
 					if( peek_statement<"NEXT", IsTerm::Yes>( source ) ) {
-						return LexValue( LexTypes::Next, source.pop_front( 4 ) );
+						return { LexTypes::Next, source.pop_front( 4 ) };
 					} else if( peek<"NAN", AllowBracket::CloseAndWS>( source ) ) {
-						return LexValue( LexTypes::NaN, source.pop_front( 3 ) );
+						return { LexTypes::NaN, source.pop_front( 3 ) };
 					}
 					return default_case( source );
 				case 'O':
 					if( peek_statement<"OPERATOR">( source ) ) {
-						return LexValue( LexTypes::Operator, source.pop_front( 8 ) );
+						return { LexTypes::Operator, source.pop_front( 8 ) };
 					}
 					return default_case( source );
 				case 'P':
 					if( peek_statement<"PRECEDENCE">( source ) ) {
-						return LexValue( LexTypes::OperatorPrecedence,
-						                 source.pop_front( 10 ) );
+						return { LexTypes::OperatorPrecedence, source.pop_front( 10 ) };
 					}
 					return default_case( source );
 				case 'R':
@@ -341,39 +341,41 @@ namespace daw::basically::lexer {
 						source.remove_prefix_until( '\n' );
 						break;
 					} else if( peek_statement<"RETURN">( source ) ) {
-						return LexValue( LexTypes::Return, source.pop_front( 6 ) );
+						return { LexTypes::Return, source.pop_front( 6 ) };
 					}
 					return default_case( source );
 				case 'T':
 					if( peek_statement<"TRY", IsTerm::Yes>( source ) ) {
-						return LexValue( LexTypes::Try, source.pop_front( 3 ) );
+						return { LexTypes::Try, source.pop_front( 3 ) };
 					} else if( peek_statement<"THEN", IsTerm::Yes>( source ) ) {
-						return LexValue( LexTypes::Then, source.pop_front( 4 ) );
+						return { LexTypes::Then, source.pop_front( 4 ) };
 					} else if( peek<"TRUE", AllowBracket::CloseAndWS>( source ) ) {
-						return LexValue( LexTypes::True, source.pop_front( 4 ) );
+						return { LexTypes::True, source.pop_front( 4 ) };
 					}
 					return default_case( source );
 				case 'W':
 					if( peek_statement<"WHILE">( source ) ) {
-						return LexValue( LexTypes::While, source.pop_front( 5 ) );
+						return { LexTypes::While, source.pop_front( 5 ) };
 					}
 					return default_case( source );
 				default:
 					daw_fail_if( is_char_control( source.front( ) ),
 					             "Unexpected control character" );
-					if( source.front() <= ' ' ) {
-						source.remove_prefix_while( []( char c ) { return c <= ' '; } );
+					if( source.front( ) <= ' ' ) {
+						source.remove_prefix_while( []( char c ) {
+							return c <= ' ';
+						} );
 						break;
 					}
 					if( is_symbol_char( source.front( ) ) ) {
-						return LexValue( LexTypes::Identifier,
-						                 source.pop_front_while( is_symbol_char ) );
+						return { LexTypes::Identifier,
+						         source.pop_front_while( is_symbol_char ) };
 					}
 					return default_case( source );
 				}
 				source.remove_prefix_while( match_ws );
 			}
-			return LexValue{ LexTypes::EndOfFile, source };
+			return { LexTypes::EndOfFile, source };
 		}
 
 		struct lex_iter {
@@ -390,15 +392,15 @@ namespace daw::basically::lexer {
 			value_type m_current_value{ LexTypes::Unknown, daw::string_view{} };
 
 		public:
-			lex_iter( ) = default;
+			explicit lex_iter( ) = default;
 
-			constexpr lex_iter( daw::string_view source )
+			explicit constexpr lex_iter( daw::string_view source )
 			  : m_source( source ) {
 				m_source.trim_prefix( );
-				operator++( );
+				m_current_value = value_type{ LexTypes::StartOfFile, m_source };
 			}
 
-			constexpr const_reference operator*( ) const {
+			[[nodiscard]] constexpr const_reference operator*( ) const {
 				return m_current_value;
 			}
 
@@ -424,28 +426,26 @@ namespace daw::basically::lexer {
 				return *this;
 			}
 
-			constexpr lex_iter operator++( int ) {
+			[[nodiscard]] constexpr lex_iter operator++( int ) {
 				auto result = *this;
 				this->operator++( );
 				return result;
 			}
 
-			constexpr bool operator==( lex_iter const &rhs ) const {
+			[[nodiscard]] constexpr bool operator==( lex_iter const &rhs ) const {
 				return m_source.data( ) == rhs.m_source.data( ) and
 				       m_current_value == rhs.m_current_value;
 			}
 
-			constexpr bool operator!=( lex_iter const &rhs ) const {
+			[[nodiscard]] constexpr bool operator!=( lex_iter const &rhs ) const {
 				return m_source.data( ) != rhs.m_source.data( ) or
 				       m_current_value != rhs.m_current_value;
 			}
 		};
 	} // namespace
-#if defined( DAW_BASICALLY_CX_IMPL )
-	constexpr
-#endif
-	  daw::vector<LexValue>
-	  lexer( daw::string_view source ) {
+
+	DAW_IMPL_CX
+	daw::vector<LexValue> lexer( daw::string_view source ) {
 		auto first = lex_iter( source );
 		auto last = lex_iter( );
 		return daw::vector<LexValue>( first, last );

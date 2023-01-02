@@ -26,7 +26,7 @@ namespace daw::basically::ast {
 		  : m_func( std::move( func ) )
 		  , m_precedence( precedence ) {}
 
-		[[nodiscard]] constexpr std::string to_json( ) const override {
+		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format(
 			  R"({{"type":"Operator","precedence":{},"function":{}}})", m_precedence,
 			  ast::to_json( m_func ) );
@@ -35,6 +35,9 @@ namespace daw::basically::ast {
 		[[nodiscard]] constexpr unsigned precedence( ) const noexcept override {
 			return m_precedence;
 		}
+
+		[[nodiscard]] llvm::Value *
+		generate_code( compile::compiler_state &state ) const override;
 	};
 
 	using ASTNodeOperatorPtr = daw::unique_ptr<ASTNodeOperator>;

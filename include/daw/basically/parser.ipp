@@ -17,6 +17,7 @@
 #include "daw/basically/ast/ast_node_operator.h"
 #include "daw/basically/ast/ast_node_statement_alias.h"
 #include "daw/basically/ast/ast_node_statement_return.h"
+#include "daw/basically/defines.h"
 #include "daw/basically/errors.h"
 #include "daw/basically/lexer/lexer_types.h"
 #include "daw/basically/parser.h"
@@ -35,107 +36,131 @@ namespace daw::basically::parser {
 		constexpr ast::ASTNodeFunctionCallPtr
 		parse_function_call( lexer_range &lex_parts, parser_state &state );
 
-		constexpr ast::ASTNodeExpressionPtr parse_next_expression(
-		  lexer_range &lex_parts, parser_state &state,
-		  std::vector<ast::ASTNodeExpressionPtr> &expr_stack ) {
-			switch( lex_parts[0].type ) {
-			case LexTypes::Identifier:
-				if( lex_parts[1].type == LexTypes::LeftBracket ) {
-					return parse_function_call( lex_parts, state );
-				} else if( auto op =
-				             [&] {
-					             if( expr_stack.empty( ) ) {
-						             // TODO fix associativity
-						             // Must be a prefix
-						             return state.find_op( lex_parts[0].part,
-						                                   operator_type::Prefix );
-					             }
-					             return state.find_op( lex_parts[0].part,
-					                                   operator_type::Infix );
-				             }( );
-				           op ) {
+		constexpr ast::ASTNodeExpressionPtr
+		parse_next_expression( lexer_range &lex_parts, parser_state &state,
+		                       std::vector<ast::ASTNodeExpressionPtr> &expr_stack,
+		                       bool is_rhs ) {
+			bool do_again = true;
+			while( do_again ) {
+				do_again = false;
+				switch( lex_parts[0].type ) {
+				case LexTypes::Identifier:
+					if( lex_parts[1].type == LexTypes::LeftBracket ) {
+						return parse_function_call( lex_parts, state );
+					} else if( auto op = state.find_op( lex_parts[0].part,
+					                                    expr_stack.empty( ) or is_rhs
+					                                      ? operator_type::Prefix
+					                                      : operator_type::Infix );
+					           op ) {
 
-					if( op->type == operator_type::Prefix ) {
+						if( op->type == operator_type::Prefix ) {
+							lex_parts.remove_prefix( );
+							return daw::make_unique<ast::ASTNodeExpressionOp>(
+							  op->name, op->precedence,
+							  parse_next_expression( lex_parts, state, expr_stack, true ) );
+						}
+						daw_fail_if( expr_stack.empty( ),
+						             "Infix operator without preceding expression" );
 						lex_parts.remove_prefix( );
-						return daw::make_unique<ast::ASTNodeExpressionOp>(
-						  op->name, op->precedence,
-						  parse_next_expression( lex_parts, state, expr_stack ) );
-					}
-					daw_fail_if( expr_stack.empty( ),
-					             "Infix operator without preceding expression" );
-					lex_parts.remove_prefix( );
-					if( expr_stack.back( )->expression_type( ) ==
-					    ast::ASTNodeExpressionType::Value ) {
-						auto lhs = std::move( expr_stack.back( ) );
-						expr_stack.pop_back( );
-						return daw::make_unique<ast::ASTNodeExpressionOp>(
-						  op->name, op->precedence, std::move( lhs ),
-						  parse_next_expression( lex_parts, state, expr_stack ) );
-					}
-					if( expr_stack.back( )->precedence( ) >= op->precedence ) {
-						auto tmp = ast::ASTNodeExpressionOpPtr(
+						if( expr_stack.back( )->expression_type( ) ==
+						    ast::ASTNodeExpressionType::Value ) {
+							auto lhs = std::move( expr_stack.back( ) );
+							expr_stack.pop_back( );
+							return daw::make_unique<ast::ASTNodeExpressionOp>(
+							  op->name, op->precedence, std::move( lhs ),
+							  parse_next_expression( lex_parts, state, expr_stack, true ) );
+						}
+						if( expr_stack.back( )->precedence( ) >= op->precedence ) {
+							auto tmp = ast::ASTNodeExpressionOpPtr(
+							  static_cast<ast::ASTNodeExpressionOp *>(
+							    expr_stack.back( ).release( ) ) );
+							expr_stack.pop_back( );
+							tmp->right = daw::make_unique<ast::ASTNodeExpressionOp>(
+							  op->name, op->precedence, std::move( tmp->right ),
+							  parse_next_expression( lex_parts, state, expr_stack, true ) );
+							return tmp;
+						}
+						auto lhs = ast::ASTNodeExpressionOpPtr(
 						  static_cast<ast::ASTNodeExpressionOp *>(
 						    expr_stack.back( ).release( ) ) );
 						expr_stack.pop_back( );
-						tmp->right = daw::make_unique<ast::ASTNodeExpressionOp>(
-						  op->name, op->precedence, std::move( tmp->right ),
-						  parse_next_expression( lex_parts, state, expr_stack ) );
-						return tmp;
+						return daw::make_unique<ast::ASTNodeExpressionOp>(
+						  op->name, op->precedence, std::move( lhs ),
+						  parse_next_expression( lex_parts, state, expr_stack, true ) );
 					}
-					auto lhs = ast::ASTNodeExpressionOpPtr(
-					  static_cast<ast::ASTNodeExpressionOp *>(
-					    expr_stack.back( ).release( ) ) );
-					expr_stack.pop_back( );
-					return daw::make_unique<ast::ASTNodeExpressionOp>(
-					  op->name, op->precedence, std::move( lhs ),
-					  parse_next_expression( lex_parts, state, expr_stack ) );
-				}
-				return daw::make_unique<ast::ASTNodeNamedValue>(
-				  lex_parts.pop_front( ).part );
-			case LexTypes::String:
-				return daw::make_unique<ast::ASTNodeLiteralString>(
-				  lex_parts.pop_front( ).part );
-			case LexTypes::Integer: {
-				// Integer Literal
-				// Fits into uint64 for parsing
-				constexpr daw::string_view max_uint64_str = "18446744073709551615";
-				auto const num_str = lex_parts.pop_front( ).part;
-				if( num_str.size( ) < max_uint64_str.size( ) or
-				    ( num_str.size( ) == max_uint64_str.size( ) and
-				      num_str <= max_uint64_str ) ) {
+					{
+						auto p = lex_parts[0].part;
+						auto const is_all_symbol = [&]( daw::string_view haystack ) {
+							auto pos = haystack.find_first_not_of_if( lexer::is_symbol_char );
+							return pos == daw::string_view::npos;
+						}( p );
+						if( not is_all_symbol ) {
+							// it's either all symbol or none
+							return daw::make_unique<ast::ASTNodeNamedValue>(
+							  lex_parts.pop_front( ).part );
+						}
+						bool found = false;
+						while( not p.empty( ) ) {
+							p.remove_suffix( );
+							if( state.find_op( p ) ) {
+								auto const sz = lex_parts[0].part.size( ) - p.size( );
+								lex_parts.add_prefix( );
+								lex_parts[0] = LexValue{ LexTypes::Identifier, p };
+								lex_parts[1].part.remove_prefix( sz );
+								found = true;
+								do_again = true;
+								break;
+							}
+						}
+						daw_fail_if( not found, "Unknown operator" );
+						daw_fail_if( not do_again, "Unknown operator" );
+						break;
+					}
+				case LexTypes::String:
+					return daw::make_unique<ast::ASTNodeLiteralString>(
+					  lex_parts.pop_front( ).part );
+				case LexTypes::Integer: {
+					// Integer Literal
+					// Fits into uint64 for parsing
+					constexpr daw::string_view max_uint64_str = "18446744073709551615";
+					auto const num_str = lex_parts.pop_front( ).part;
+					if( num_str.size( ) < max_uint64_str.size( ) or
+					    ( num_str.size( ) == max_uint64_str.size( ) and
+					      num_str <= max_uint64_str ) ) {
+						auto const u =
+						  daw::parser::parse_unsigned_int<std::uint64_t>( num_str );
+						if( u <= 4294967295 ) {
+							return daw::make_unique<ast::ASTNodeLiteralUInt8>(
+							  static_cast<std::uint32_t>( u ) );
+						}
+						return daw::make_unique<ast::ASTNodeLiteralUInt8>( u );
+					}
 					auto const u =
-					  daw::parser::parse_unsigned_int<std::uint64_t>( num_str );
-					if( u <= 4294967295 ) {
-						return daw::make_unique<ast::ASTNodeLiteralUInt8>(
-						  static_cast<std::uint32_t>( u ) );
-					}
-					return daw::make_unique<ast::ASTNodeLiteralUInt8>( u );
+					  daw::parser::parse_unsigned_int<daw::uint128_t>( num_str );
+					return daw::make_unique<ast::ASTNodeLiteralUInt128>( u );
 				}
-				auto const u =
-				  daw::parser::parse_unsigned_int<daw::uint128_t>( num_str );
-				return daw::make_unique<ast::ASTNodeLiteralUInt128>( u );
-			}
-			case LexTypes::Number:
-				return daw::make_unique<ast::ASTNodeLiteralFloat>(
-				  details::parse_float( lex_parts.pop_front( ).part ) );
-			case LexTypes::NaN:
-				lex_parts.remove_prefix( );
-				return daw::make_unique<ast::ASTNodeLiteralFloat>(
-				  std::numeric_limits<double>::quiet_NaN( ) );
-			case LexTypes::Inf:
-				lex_parts.remove_prefix( );
-				return daw::make_unique<ast::ASTNodeLiteralFloat>(
-				  std::numeric_limits<double>::infinity( ) );
-			case LexTypes::True:
-				lex_parts.remove_prefix( );
-				return daw::make_unique<ast::ASTNodeLiteralBoolean>( true );
-			case LexTypes::False:
-				lex_parts.remove_prefix( );
-				return daw::make_unique<ast::ASTNodeLiteralBoolean>( false );
-			case LexTypes::LeftCurlyBracket:
-				not_implemented( );
-			default:
-				impl::do_error( "Unexpected token" );
+				case LexTypes::Number:
+					return daw::make_unique<ast::ASTNodeLiteralFloat>(
+					  details::parse_float( lex_parts.pop_front( ).part ) );
+				case LexTypes::NaN:
+					lex_parts.remove_prefix( );
+					return daw::make_unique<ast::ASTNodeLiteralFloat>(
+					  std::numeric_limits<double>::quiet_NaN( ) );
+				case LexTypes::Inf:
+					lex_parts.remove_prefix( );
+					return daw::make_unique<ast::ASTNodeLiteralFloat>(
+					  std::numeric_limits<double>::infinity( ) );
+				case LexTypes::True:
+					lex_parts.remove_prefix( );
+					return daw::make_unique<ast::ASTNodeLiteralBoolean>( true );
+				case LexTypes::False:
+					lex_parts.remove_prefix( );
+					return daw::make_unique<ast::ASTNodeLiteralBoolean>( false );
+				case LexTypes::LeftCurlyBracket:
+					not_implemented( );
+				default:
+					impl::do_error( "Unexpected token" );
+				}
 			}
 			impl::do_error( "How did I get here" );
 		}
@@ -166,7 +191,7 @@ namespace daw::basically::parser {
 			auto expr_stack = std::vector<ast::ASTNodeExpressionPtr>( );
 			while( ( ( lex_parts[0].type != LastItems ) and ... ) ) {
 				expr_stack.emplace_back(
-				  parse_next_expression( lex_parts, state, expr_stack ) );
+				  parse_next_expression( lex_parts, state, expr_stack, false ) );
 			}
 			daw_fail_if( expr_stack.size( ) != 1, "Unexpected expression stack" );
 			return std::move( expr_stack.back( ) );
@@ -452,13 +477,10 @@ namespace daw::basically::parser {
 		}
 	} // namespace
 
-/// \brief Parse the lexed range
-/// \p lex_parts A contiguous collection of LexValues
-#if defined( DAW_BASICALLY_CX_IMPL )
-	constexpr
-#endif
-	  ast::ASTNodeBlockPtr
-	  parse( lexer_range lex_parts ) {
+	/// \brief Parse the lexed range
+	/// \p lex_parts A contiguous collection of LexValues
+	DAW_IMPL_CX
+	ast::ASTNodeBlockPtr parse( lexer_range lex_parts ) {
 		auto state = parser::parser_state( );
 		register_builtin_operators( state );
 		auto result = daw::make_unique<ast::ASTNodeBlock>( );
@@ -478,6 +500,8 @@ namespace daw::basically::parser {
 				break;
 			case LexTypes::Operator:
 				result->append( parse_operator( lex_parts, state ) );
+				break;
+			case LexTypes::StartOfFile:
 				break;
 			default:
 				// Syntax Error

@@ -29,11 +29,14 @@ namespace daw::basically::ast {
 			params.emplace_back( std::move( param ) );
 		}
 
-		[[nodiscard]] constexpr std::string to_json( ) const override {
-			return fmt::format( R"({{"type":"function call","identifier":"{}","params":{}}})",
-			                    static_cast<std::string_view>( identifier ),
-			                    ast::to_json( params ) );
+		[[nodiscard]] inline std::string to_json( ) const override {
+			return fmt::format(
+			  R"({{"type":"function call","identifier":"{}","params":{}}})",
+			  static_cast<std::string_view>( identifier ), ast::to_json( params ) );
 		}
+
+		[[nodiscard]] llvm::Value *
+		generate_code( compile::compiler_state &state ) const override;
 	};
 
 	using ASTNodeFunctionCallPtr = daw::unique_ptr<ASTNodeFunctionCall>;

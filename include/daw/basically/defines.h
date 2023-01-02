@@ -8,8 +8,9 @@
 
 #pragma once
 
-namespace daw::basically::ast {
-
-}
-
+#if defined( DAW_BASICALLY_CX_IMPL )
+#define DAW_IMPL_CX constexpr
+#else
+#define DAW_IMPL_CX
+#endif
 

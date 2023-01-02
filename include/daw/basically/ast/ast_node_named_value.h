@@ -19,9 +19,12 @@ namespace daw::basically::ast {
 		explicit constexpr ASTNodeNamedValue( daw::string_view name ) noexcept
 		  : identifier_name( name ) {}
 
-		[[nodiscard]] constexpr std::string to_json( ) const override {
+		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format( R"({{"type":"Named Value","identifier":"{}"}})",
 			                    static_cast<std::string_view>( identifier_name ) );
 		}
+
+		[[nodiscard]] llvm::Value *
+		generate_code( compile::compiler_state &state ) const override;
 	};
 } // namespace daw::basically::ast

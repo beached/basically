@@ -6,20 +6,12 @@
 // Official repository: https://github.com/beached/basically
 //
 
-#pragma once
-
-#include "ast_node.h"
-
-#include <daw/daw_unique_ptr.h>
+#include "daw/basically/ast/ast_node_let.h"
+#include "daw/basically/compile/compiler_state.h"
 
 namespace daw::basically::ast {
-	struct ASTNodeError : ASTNode {
-		ASTNodeError( ) = default;
-
-		[[nodiscard]] inline llvm::Value *generate_code( ) const override {
-			not_implemented( );
-		}
-	};
-
-	using ASTNodeErrorPtr = daw::unique_ptr<ASTNodeError>;
+	[[nodiscard]] llvm::Value *
+	ast::ASTNodeLet::generate_code( compile::compiler_state &state ) const {
+		not_implemented( );
+	}
 } // namespace daw::basically::ast

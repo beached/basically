@@ -26,10 +26,13 @@ namespace daw::basically::ast {
 			body.push_back( std::move( node ) );
 		}
 
-		[[nodiscard]] constexpr std::string to_json( ) const override {
+		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format( R"({{"type":"block","body":{}}})",
 			                    ast::to_json( body ) );
 		}
+
+		[[nodiscard]] llvm::Value *
+		generate_code( compile::compiler_state &state ) const override;
 	};
 
 	using ASTNodeBlockPtr = daw::unique_ptr<ASTNodeBlock>;

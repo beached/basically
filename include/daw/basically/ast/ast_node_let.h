@@ -20,11 +20,14 @@ namespace daw::basically::ast {
 		  : identifier( ident )
 		  , rhs( std::move( rhs_expression ) ) {}
 
-		[[nodiscard]] constexpr std::string to_json( ) const override {
+		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format(
 			  R"({{"type":"let statement","identifier":"{}","rhs":{}}})",
 			  static_cast<std::string_view>( identifier ), ast::to_json( rhs ) );
 		}
+
+		[[nodiscard]] llvm::Value *
+		generate_code( compile::compiler_state &state ) const override;
 	};
 
 	using ASTNodeLetPtr = daw::unique_ptr<ASTNodeLet>;

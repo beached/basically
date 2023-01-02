@@ -34,12 +34,15 @@ namespace daw::basically::ast {
 			functions.push_back( std::move( node ) );
 		}
 
-		[[nodiscard]] constexpr std::string to_json( ) const override {
+		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format(
 			  R"({{"type":"class","identifier":"{}","variables":{},"functions":{}}})",
 			  static_cast<std::string_view>( name ), ast::to_json( variables ),
 			  ast::to_json( functions ) );
 		}
+
+		[[nodiscard]] llvm::Value *
+		generate_code( compile::compiler_state &state ) const override;
 	};
 
 	using ASTNodeClassPtr = daw::unique_ptr<ASTNodeClass>;

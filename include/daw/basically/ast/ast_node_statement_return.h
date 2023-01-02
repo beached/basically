@@ -20,10 +20,13 @@ namespace daw::basically::ast {
 		explicit ASTNodeStatementReturn( ASTNodeExpressionPtr return_result )
 		  : expression( std::move( return_result ) ) {}
 
-		[[nodiscard]] constexpr std::string to_json( ) const override {
+		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format( R"({{"type":"return","expression":{}}})",
 			                    ast::to_json( expression ) );
 		}
+
+		[[nodiscard]] llvm::Value *
+		generate_code( compile::compiler_state &state ) const override;
 	};
 	using ASTNodeStatementReturnPtr = daw::unique_ptr<ASTNodeStatementReturn>;
 } // namespace daw::basically::ast
