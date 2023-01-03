@@ -33,7 +33,7 @@ set( SOURCE_FILES
      src/daw/basically/generate_code/expression_value_float.cpp
      src/daw/basically/generate_code/expression_value_integer.cpp
      src/daw/basically/generate_code/expression_value_string.cpp
-     src/daw/basically/generate_code/named_value.cpp
+     src/daw/basically/generate_code/identifier.cpp
      src/daw/basically/generate_code/statement_alias.cpp
      src/daw/basically/generate_code/statement_class.cpp
      src/daw/basically/generate_code/statement_function_builtin.cpp
