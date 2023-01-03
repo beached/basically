@@ -8,7 +8,8 @@
 
 #pragma once
 
+#include "ast/ast_node.h"
+#include "ast/ast_node_identifier.h"
+#include "ast/ast_node_block.h"
 #include "ast/ast_node_expressions.h"
-#include "ast/ast_node_let.h"
-#include "ast/ast_node_values.h"
-#include "ast/ast_node_operator.h"
+#include "ast/ast_node_statements.h"

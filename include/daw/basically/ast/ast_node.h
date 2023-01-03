@@ -21,7 +21,7 @@
 #include <string_view>
 
 namespace daw::basically::compile {
-	struct compiler_state;
+	struct generate_code_state;
 }
 
 namespace daw::basically::ast {
@@ -30,7 +30,7 @@ namespace daw::basically::ast {
 		constexpr virtual ~ASTNode( ) = default;
 
 		[[nodiscard]] virtual llvm::Value *
-		generate_code( compile::compiler_state &state ) const {
+		generate_code( compile::generate_code_state &state ) const {
 			not_implemented( );
 		};
 

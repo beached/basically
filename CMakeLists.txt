@@ -27,24 +27,24 @@ set( SOURCE_FILES
      src/daw/basically.cpp
      src/daw/basically/generate_code.cpp
      src/daw/basically/generate_code/block.cpp
-     src/daw/basically/generate_code/class.cpp
-     src/daw/basically/generate_code/expression_named_value.cpp
-     src/daw/basically/generate_code/expression_op.cpp
-     src/daw/basically/generate_code/function_builtin.cpp
-     src/daw/basically/generate_code/function_call.cpp
-     src/daw/basically/generate_code/function_user.cpp
-     src/daw/basically/generate_code/operator.cpp
+     src/daw/basically/generate_code/expression_function_call.cpp
+     src/daw/basically/generate_code/expression_operator_call.cpp
+     src/daw/basically/generate_code/expression_value_bool.cpp
+     src/daw/basically/generate_code/expression_value_float.cpp
+     src/daw/basically/generate_code/expression_value_integer.cpp
+     src/daw/basically/generate_code/expression_value_string.cpp
+     src/daw/basically/generate_code/named_value.cpp
      src/daw/basically/generate_code/statement_alias.cpp
+     src/daw/basically/generate_code/statement_class.cpp
+     src/daw/basically/generate_code/statement_function_builtin.cpp
+     src/daw/basically/generate_code/statement_function_user.cpp
      src/daw/basically/generate_code/statement_let.cpp
      src/daw/basically/generate_code/statement_loop_do_while.cpp
      src/daw/basically/generate_code/statement_loop_for.cpp
      src/daw/basically/generate_code/statement_loop_for_each.cpp
      src/daw/basically/generate_code/statement_loop_while_wend.cpp
+     src/daw/basically/generate_code/statement_operator.cpp
      src/daw/basically/generate_code/statement_return.cpp
-     src/daw/basically/generate_code/value_bool.cpp
-     src/daw/basically/generate_code/value_float.cpp
-     src/daw/basically/generate_code/value_integer.cpp
-     src/daw/basically/generate_code/value_string.cpp
      src/daw/basically/lexer.cpp
      src/daw/basically/parser.cpp
      )

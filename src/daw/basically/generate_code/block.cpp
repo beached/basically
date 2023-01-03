@@ -7,11 +7,11 @@
 //
 
 #include "daw/basically/ast/ast_node_block.h"
-#include "daw/basically/compile/compiler_state.h"
+#include "daw/basically/compile/generate_code_state.h"
 
 namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *
-	ast::ASTNodeBlock::generate_code( compile::compiler_state &state ) const {
+	ast::ASTNodeBlock::generate_code( compile::generate_code_state &state ) const {
 		for( auto const &line : body ) {
 			daw_fail_if( not line, "Unexpected null" );
 			line->generate_code( state );

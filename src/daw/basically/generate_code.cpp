@@ -8,7 +8,7 @@
 
 #include "daw/basically/ast.h"
 #include "daw/basically/compile.h"
-#include "daw/basically/compile/compiler_state.h"
+#include "daw/basically/compile/generate_code_state.h"
 
 #include <iostream>
 #include <string_view>
@@ -19,7 +19,7 @@ namespace daw::basically::compile {
 		return nullptr;
 	}
 	void compile( ast::ASTNode const &ast ) {
-		auto state = compiler_state( );
+		auto state = generate_code_state( );
 		auto code = ast.generate_code( state );
 		(void)code;
 	}

@@ -26,7 +26,7 @@ namespace daw::basically::ast {
 		}
 
 		[[nodiscard]] llvm::Value *
-		generate_code( compile::compiler_state &state ) const override;
+		generate_code( compile::generate_code_state &state ) const override;
 	};
 	using ASTNodeStatementReturnPtr = daw::unique_ptr<ASTNodeStatementReturn>;
 } // namespace daw::basically::ast
