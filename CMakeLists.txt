@@ -8,6 +8,7 @@ project( basically
 
 set( CMAKE_CXX_STANDARD 20 CACHE STRING "The C++ standard whose features are requested." )
 
+include( cmake/test_compiler_options.cmake )
 add_subdirectory( extern )
 
 #set( Boost_NO_WARN_NEW_VERSIONS ON )
@@ -32,10 +33,6 @@ set( SOURCE_FILES
      src/daw/basically/generate_code/function_builtin.cpp
      src/daw/basically/generate_code/function_call.cpp
      src/daw/basically/generate_code/function_user.cpp
-     src/daw/basically/generate_code/literal_bool.cpp
-     src/daw/basically/generate_code/literal_float.cpp
-     src/daw/basically/generate_code/literal_integer.cpp
-     src/daw/basically/generate_code/literal_string.cpp
      src/daw/basically/generate_code/operator.cpp
      src/daw/basically/generate_code/statement_alias.cpp
      src/daw/basically/generate_code/statement_let.cpp
@@ -44,6 +41,10 @@ set( SOURCE_FILES
      src/daw/basically/generate_code/statement_loop_for_each.cpp
      src/daw/basically/generate_code/statement_loop_while_wend.cpp
      src/daw/basically/generate_code/statement_return.cpp
+     src/daw/basically/generate_code/value_bool.cpp
+     src/daw/basically/generate_code/value_float.cpp
+     src/daw/basically/generate_code/value_integer.cpp
+     src/daw/basically/generate_code/value_string.cpp
      src/daw/basically/lexer.cpp
      src/daw/basically/parser.cpp
      )

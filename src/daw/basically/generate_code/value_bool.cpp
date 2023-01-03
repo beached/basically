@@ -6,12 +6,16 @@
 // Official repository: https://github.com/beached/basically
 //
 
-#include "daw/basically/ast/ast_node_literal_float.h"
+#include "daw/basically/ast/ast_node_value_bool.h"
 #include "daw/basically/compile/compiler_state.h"
 
 namespace daw::basically::ast {
-	[[nodiscard]] llvm::Value *ast::ASTNodeLiteralFloat::generate_code(
+	[[nodiscard]] llvm::Value *ast::ASTNodeValueBoolean::generate_code(
 	  compile::compiler_state &state ) const {
-		return llvm::ConstantFP::get( state.ctx, llvm::APFloat( value ) );
+		if( is_constant == IsConstant::Yes ) {
+			return llvm::ConstantInt::get( state.ctx,
+			                               llvm::APInt( 1, value, false ) );
+		}
+		not_implemented( );
 	}
 } // namespace daw::basically::ast

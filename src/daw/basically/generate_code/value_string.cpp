@@ -6,11 +6,11 @@
 // Official repository: https://github.com/beached/basically
 //
 
-#include "daw/basically/ast/ast_node_literal_string.h"
+#include "daw/basically/ast/ast_node_value_string.h"
 #include "daw/basically/compile/compiler_state.h"
 
 namespace daw::basically::ast {
-	[[nodiscard]] llvm::Value *ast::ASTNodeLiteralString::generate_code(
+	[[nodiscard]] llvm::Value *ast::ASTNodeValueString::generate_code(
 	  compile::compiler_state &state ) const {
 		not_implemented();
 	}

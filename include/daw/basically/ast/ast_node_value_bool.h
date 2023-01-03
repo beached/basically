@@ -8,24 +8,31 @@
 
 #pragma once
 
-#include "ast_node_literal.h"
+#include "ast_node_value.h"
 
 #include <daw/daw_unique_ptr.h>
 
 namespace daw::basically::ast {
-	struct ASTNodeLiteralBoolean : ASTNodeLiteral {
+	struct ASTNodeValueBoolean : ASTNodeValue {
 		bool value;
+		IsConstant is_constant = IsConstant::No;
 
-		explicit constexpr ASTNodeLiteralBoolean( bool v ) noexcept
+		explicit constexpr ASTNodeValueBoolean( bool v ) noexcept
 		  : value( v ) {}
 
+		explicit constexpr ASTNodeValueBoolean( bool v, IsConstant constant ) noexcept
+		  : value( v )
+		  , is_constant( constant ) {}
+
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format( R"({{"type":"Bool literal","value":{}}})", value );
+			return fmt::format(
+			  R"({{"type":"Bool value","is_constant":{},"value":{}}})",
+			  static_cast<bool>( is_constant ), value );
 		}
 
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::compiler_state &state ) const override;
 	};
 
-	using ASTNodeLiteralBooleanPtr = daw::unique_ptr<ASTNodeLiteralBoolean>;
+	using ASTNodeValueBooleanPtr = daw::unique_ptr<ASTNodeValueBoolean>;
 } // namespace daw::basically::ast

@@ -6,12 +6,17 @@
 // Official repository: https://github.com/beached/basically
 //
 
-#include "daw/basically/ast/ast_node_literal_bool.h"
-#include "daw/basically/compile/compiler_state.h"
+#pragma once
+
+#include "ast_node_expression.h"
+
+#include <daw/daw_unique_ptr.h>
 
 namespace daw::basically::ast {
-	[[nodiscard]] llvm::Value *ast::ASTNodeLiteralBoolean::generate_code(
-	  compile::compiler_state &state ) const {
-		return llvm::ConstantInt::get( state.ctx, llvm::APInt( 1, value, false ) );
-	}
+	enum class IsConstant : bool { No = false, Yes = true };
+	struct ASTNodeValue : ASTNodeExpression {
+		explicit ASTNodeValue( ) = default;
+	};
+
+	using ASTNodeValuePtr = daw::unique_ptr<ASTNodeValue>;
 } // namespace daw::basically::ast

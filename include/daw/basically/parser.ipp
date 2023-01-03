@@ -117,8 +117,8 @@ namespace daw::basically::parser {
 						break;
 					}
 				case LexTypes::String:
-					return daw::make_unique<ast::ASTNodeLiteralString>(
-					  lex_parts.pop_front( ).part );
+					return daw::make_unique<ast::ASTNodeValueString>(
+					  lex_parts.pop_front( ).part, ast::IsConstant::Yes );
 				case LexTypes::Integer: {
 					// Integer Literal
 					// Fits into uint64 for parsing
@@ -130,32 +130,37 @@ namespace daw::basically::parser {
 						auto const u =
 						  daw::parser::parse_unsigned_int<std::uint64_t>( num_str );
 						if( u <= 4294967295 ) {
-							return daw::make_unique<ast::ASTNodeLiteralUInt8>(
-							  static_cast<std::uint32_t>( u ) );
+							return daw::make_unique<ast::ASTNodeValueUInt32>(
+							  static_cast<std::uint32_t>( u ), ast::IsConstant::Yes );
 						}
-						return daw::make_unique<ast::ASTNodeLiteralUInt8>( u );
+						return daw::make_unique<ast::ASTNodeValueUInt64>(
+						  u, ast::IsConstant::Yes );
 					}
 					auto const u =
 					  daw::parser::parse_unsigned_int<daw::uint128_t>( num_str );
-					return daw::make_unique<ast::ASTNodeLiteralUInt128>( u );
+					return daw::make_unique<ast::ASTNodeValueUInt128>(
+					  u, ast::IsConstant::Yes );
 				}
 				case LexTypes::Number:
-					return daw::make_unique<ast::ASTNodeLiteralFloat>(
-					  details::parse_float( lex_parts.pop_front( ).part ) );
+					return daw::make_unique<ast::ASTNodeValueFloat>(
+					  details::parse_float( lex_parts.pop_front( ).part ),
+					  ast::IsConstant::Yes );
 				case LexTypes::NaN:
 					lex_parts.remove_prefix( );
-					return daw::make_unique<ast::ASTNodeLiteralFloat>(
-					  std::numeric_limits<double>::quiet_NaN( ) );
+					return daw::make_unique<ast::ASTNodeValueFloat>(
+					  std::numeric_limits<double>::quiet_NaN( ), ast::IsConstant::Yes );
 				case LexTypes::Inf:
 					lex_parts.remove_prefix( );
-					return daw::make_unique<ast::ASTNodeLiteralFloat>(
-					  std::numeric_limits<double>::infinity( ) );
+					return daw::make_unique<ast::ASTNodeValueFloat>(
+					  std::numeric_limits<double>::infinity( ), ast::IsConstant::Yes );
 				case LexTypes::True:
 					lex_parts.remove_prefix( );
-					return daw::make_unique<ast::ASTNodeLiteralBoolean>( true );
+					return daw::make_unique<ast::ASTNodeValueBoolean>(
+					  true, ast::IsConstant::Yes );
 				case LexTypes::False:
 					lex_parts.remove_prefix( );
-					return daw::make_unique<ast::ASTNodeLiteralBoolean>( false );
+					return daw::make_unique<ast::ASTNodeValueBoolean>(
+					  false, ast::IsConstant::Yes );
 				case LexTypes::LeftCurlyBracket:
 					not_implemented( );
 				default:

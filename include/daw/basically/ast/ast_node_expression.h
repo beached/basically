@@ -35,20 +35,20 @@ namespace daw::basically::ast {
 		ASTNodeExpressionPtr right;
 
 		constexpr explicit ASTNodeExpressionOp( daw::string_view op_identifier,
-		                                        unsigned op_precedence,
+		                                        unsigned preced,
 		                                        ASTNodeExpressionPtr rhs )
 		  : identifier( op_identifier )
-		  , op_precedence( op_precedence )
+		  , op_precedence( preced )
 		  , right( std::move( rhs ) ) {
 			daw_fail_if( identifier.size( ) == 1 and identifier[0] <= ' ', "WTF" );
 		}
 
 		constexpr explicit ASTNodeExpressionOp( daw::string_view op_identifier,
-		                                        unsigned op_precedence,
+		                                        unsigned preced,
 		                                        ASTNodeExpressionPtr lhs,
 		                                        ASTNodeExpressionPtr rhs )
 		  : identifier( op_identifier )
-		  , op_precedence( op_precedence )
+		  , op_precedence( preced )
 		  , left( std::move( lhs ) )
 		  , right( std::move( rhs ) ) {
 			daw_fail_if( identifier.size( ) == 1 and identifier[0] <= ' ', "WTF" );

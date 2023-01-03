@@ -7,11 +7,78 @@
 //
 
 #include "daw/basically/ast/ast_node_expression.h"
+#include "daw/basically/ast/ast_node_value_integer.h"
 #include "daw/basically/compile/compiler_state.h"
 
 namespace daw::basically::ast {
+	namespace {
+		llvm::Value *mul( ast::ASTNodeValueInteger const &lhs,
+		                  ast::ASTNodeValueInteger const &rhs,
+		                  compile::compiler_state &state ) {
+			daw_fail_if( lhs.is_signed( ) != rhs.is_signed( ),
+			             "Must explicitly convert the signedness" );
+			daw_fail_if( lhs.size( ) != rhs.size( ),
+			             "Must explicitly convert so sizes match" );
+
+			auto *lval = lhs.generate_code( state );
+			auto *rval = rhs.generate_code( state );
+			return state.builder.CreateMul( lval, rval, "multmp" );
+		}
+
+		llvm::Value *add( ast::ASTNodeValueInteger const &lhs,
+		                  ast::ASTNodeValueInteger const &rhs,
+		                  compile::compiler_state &state ) {
+			daw_fail_if( lhs.is_signed( ) != rhs.is_signed( ),
+			             "Must explicitly convert the signedness" );
+			daw_fail_if( lhs.size( ) != rhs.size( ),
+			             "Must explicitly convert so sizes match" );
+
+			auto *lval = lhs.generate_code( state );
+			auto *rval = rhs.generate_code( state );
+			return state.builder.CreateAdd( lval, rval, "addtmp" );
+		}
+
+		llvm::Value *neg( ast::ASTNodeValueInteger const &rhs,
+		                  compile::compiler_state &state ) {
+			auto *val = rhs.generate_code( state );
+			return state.builder.CreateNeg( val, "negtmp" );
+		}
+	} // namespace
+
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionOp::generate_code(
 	  compile::compiler_state &state ) const {
+		daw_fail_if( identifier.empty( ), "Invalid identifier name" );
+		daw_fail_if( not right, "Invalid operator" );
+		auto rptr = dynamic_cast<ast::ASTNodeValueInteger const *>( right.get( ) );
+		if( not rptr ) {
+			not_implemented( );
+		}
+		if( left ) {
+			auto lptr = dynamic_cast<ast::ASTNodeValueInteger const *>( left.get( ) );
+			if( not lptr ) {
+				not_implemented( );
+			}
+			// binary infix
+			if( identifier.size( ) > 1 ) {
+				not_implemented( );
+			}
+			switch( identifier[0] ) {
+			case '+':
+				return add( *lptr, *rptr, state );
+			case '*':
+				return mul( *lptr, *rptr, state );
+			default:
+				not_implemented( );
+				break;
+			}
+		}
+		if( identifier.size( ) > 1 ) {
+			not_implemented( );
+		}
+		if( identifier[0] == '-' ) {
+			return neg( *rptr, state );
+		}
+		// unary prefix
 		not_implemented( );
 	}
 } // namespace daw::basically::ast

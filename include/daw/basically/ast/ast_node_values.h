@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "ast_node_literal_bool.h"
-#include "ast_node_literal_float.h"
-#include "ast_node_literal_integer.h"
-#include "ast_node_literal_string.h"
+#include "ast_node_value_bool.h"
+#include "ast_node_value_float.h"
+#include "ast_node_value_integer.h"
+#include "ast_node_value_string.h"
