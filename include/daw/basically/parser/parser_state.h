@@ -8,57 +8,78 @@
 
 #pragma once
 
-#include "../ast.h"
+#include "daw/basically/ast.h"
+#include "operator_type.h"
 
+#include <daw/daw_not_null.h>
+#include <daw/daw_string_view.h>
 #include <daw/vector.h>
 
 #include <algorithm>
+#include <cassert>
 #include <optional>
+#include <tuple>
 
 namespace daw::basically::parser {
-	enum class operator_type { Prefix, Infix };
+	struct function_definition_item {
+		daw::string_view name;
+		daw::string_view class_name;
+		daw::not_null<ast::ASTNodeStatementFunction const *> node;
+	};
+
+	struct function_call_item {
+		daw::string_view name;
+		daw::string_view class_name;
+		daw::not_null<ast::ASTNodeExpressionFunctionCall const *> node;
+	};
+
 	struct operator_reg_item {
-		std::string name;
-		operator_type type;
 		unsigned precedence;
+		daw::string_view name;
+		operator_type type;
 
 		constexpr operator_reg_item( daw::string_view op_name,
 		                             operator_type op_type, unsigned op_precedence )
-		  : name( static_cast<std::string>( op_name ) )
-		  , type( op_type )
-		  , precedence( op_precedence ) {}
+		  : precedence( op_precedence )
+		  , name( op_name )
+		  , type( op_type ) {}
 
-		constexpr bool operator==( operator_reg_item const & ) const = default;
-		constexpr bool operator!=( operator_reg_item const & ) const = default;
+		constexpr auto operator<=>( operator_reg_item const & ) const = default;
+	};
 
-		constexpr bool operator<( operator_reg_item const &rhs ) const noexcept {
-			return precedence < rhs.precedence;
+	struct operator_item {
+		operator_reg_item reg_item;
+		ast::ASTNodeStatementOperatorPtr op{ };
+
+		explicit constexpr operator_item( operator_reg_item item ) noexcept
+		  : reg_item( item ) {}
+		explicit constexpr operator_item(
+		  operator_reg_item item, ast::ASTNodeStatementOperatorPtr op_ptr ) noexcept
+		  : reg_item( item )
+		  , op( std::move( op_ptr ) ) {
+			assert( op and "Unexpected null" );
+		}
+
+		constexpr auto operator<=>( operator_item const &rhs ) const {
+			// clang-format off
+			return reg_item <=> rhs.reg_item;
+			// clang-format on
 		}
 	};
+
 	struct parser_state {
-		daw::vector<operator_reg_item> operators{ };
+		daw::vector<operator_item> operators{ };
+		daw::vector<function_call_item> function_calls{ };
+		daw::vector<function_definition_item> function_definitions{ };
+		daw::string_view current_class{ };
 
 		parser_state( ) = default;
-
-		constexpr void op_register( daw::string_view name, operator_type op_type,
-		                            unsigned precedence ) {
-			auto const pos =
-			  std::find_if( std::begin( operators ), std::end( operators ),
-			                [name, op_type]( auto const &rhs ) {
-				                return name == rhs.name and op_type == rhs.type;
-			                } );
-			daw_fail_if( pos != std::end( operators ),
-			             "Attempt to register more than one op with same sequence" );
-			operators.emplace_back( static_cast<std::string>( name ), op_type,
-			                        precedence );
-			std::sort( std::begin( operators ), std::end( operators ) );
-		}
 
 		[[nodiscard]] constexpr std::optional<operator_reg_item>
 		find_op( daw::string_view name, operator_type op_type ) const {
 			for( auto const &op : operators ) {
-				if( name == op.name and op.type == op_type ) {
-					return op;
+				if( name == op.reg_item.name and op.reg_item.type == op_type ) {
+					return op.reg_item;
 				}
 			}
 			return { };
@@ -67,11 +88,65 @@ namespace daw::basically::parser {
 		[[nodiscard]] constexpr std::optional<operator_reg_item>
 		find_op( daw::string_view name ) const {
 			for( auto const &op : operators ) {
-				if( name == op.name ) {
-					return op;
+				if( name == op.reg_item.name ) {
+					return op.reg_item;
 				}
 			}
 			return { };
+		}
+
+		constexpr void sort_operators( ) {
+			std::sort( std::data( operators ), daw::data_end( operators ) );
+		}
+
+		constexpr void register_operator_def( daw::string_view name,
+		                                      operator_type op_type,
+		                                      unsigned precedence ) {
+
+			daw_fail_if( find_op( name, op_type ),
+			             "Attempt to register more than one op with same sequence" );
+			operators.emplace_back( operator_reg_item{ name, op_type, precedence } );
+			sort_operators( );
+		}
+
+		constexpr void
+		register_operator_def( ast::ASTNodeStatementOperatorPtr op ) {
+			auto name = op->m_func->name;
+			auto op_type = op->m_func->params.size( ) == 1 ? operator_type::Prefix
+			                                               : operator_type::Infix;
+			auto precedence = op->precedence( );
+			if( not DAW_IS_CONSTANT_EVALUATED( ) ) {
+				std::cout << "json\n" << op->to_json( ) << "\n\n";
+			}
+			daw_fail_if( find_op( name, op_type ),
+			             "Attempt to register more than one op with same sequence" );
+			operators.emplace_back( operator_reg_item{ name, op_type, precedence },
+			                        std::move( op ) );
+			sort_operators( );
+		}
+
+		constexpr void
+		register_function_call( ast::ASTNodeExpressionFunctionCall const &fc ) {
+			function_calls.emplace_back( function_call_item{
+			  .name = static_cast<daw::string_view>( fc.identifier ),
+			  .class_name = static_cast<daw::string_view>( current_class ),
+			  .node = &fc } );
+		}
+
+		constexpr void register_function_definition(
+		  ast::ASTNodeStatementFunctionUser const &fdef ) {
+			function_definitions.emplace_back( function_definition_item{
+			  .name = fdef.name, .class_name = current_class, .node = &fdef } );
+		}
+
+		constexpr void enter_class( daw::string_view name ) {
+			assert( current_class.empty( ) );
+			current_class = name;
+		}
+
+		constexpr void exit_class( daw::string_view name ) {
+			assert( current_class == name );
+			current_class = daw::string_view{ };
 		}
 	};
 } // namespace daw::basically::parser

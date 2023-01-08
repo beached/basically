@@ -19,11 +19,18 @@
 
 namespace daw::basically::ast {
 	struct ASTNodeExpressionFunctionCall : ASTNodeExpression {
-		daw::string_view identifier;
+		std::string identifier;
 		daw::vector<ASTNodeExpressionPtr> params{ };
 
-		explicit constexpr ASTNodeExpressionFunctionCall( daw::string_view func_name )
+		explicit constexpr ASTNodeExpressionFunctionCall(
+		  daw::string_view func_name )
 		  : identifier( func_name ) {}
+
+		explicit constexpr ASTNodeExpressionFunctionCall(
+		  daw::string_view func_name,
+		  daw::vector<ASTNodeExpressionPtr> func_params )
+		  : identifier( func_name )
+		  , params( std::move( func_params ) ) {}
 
 		constexpr void add_param( ASTNodeExpressionPtr param ) {
 			params.emplace_back( std::move( param ) );
@@ -32,12 +39,13 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format(
 			  R"({{"type":"function call","identifier":"{}","params":{}}})",
-			  static_cast<std::string_view>( identifier ), ast::to_json( params ) );
+			  identifier, ast::to_json( params ) );
 		}
 
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;
 	};
 
-	using ASTNodeExpressionFunctionCallPtr = daw::unique_ptr<ASTNodeExpressionFunctionCall>;
+	using ASTNodeExpressionFunctionCallPtr =
+	  daw::unique_ptr<ASTNodeExpressionFunctionCall>;
 } // namespace daw::basically::ast

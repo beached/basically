@@ -108,6 +108,7 @@ The precedence is fixed in the order specified in the following order
 | AND &                   | 11 - Logical and Bitwise and          |
 | OR \|                   | 12 - Logical and Bitwise or           |
 | XOR ^                   | 13 - Logical and Bitwise exclusive or |
+| =                       | MAX - Assignment                      | 
 
 
 ### Paramaters

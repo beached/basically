@@ -8,7 +8,8 @@
 
 #pragma once
 
-#include "../errors.h"
+#include "daw/basically/defines.h"
+#include "daw/basically/errors.h"
 
 #include <daw/daw_unique_ptr.h>
 
@@ -32,13 +33,14 @@ namespace daw::basically::ast {
 		[[nodiscard]] virtual llvm::Value *
 		generate_code( compile::generate_code_state &state ) const {
 			not_implemented( );
-		};
+		}
 
 		[[nodiscard]] virtual std::string to_json( ) const = 0;
 
+		/*
 		[[nodiscard]] virtual constexpr unsigned precedence( ) const noexcept {
 			return std::numeric_limits<unsigned>::max( );
-		}
+		}*/
 
 		ASTNode( ASTNode const & ) = delete;
 		ASTNode( ASTNode && ) = delete;

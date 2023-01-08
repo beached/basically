@@ -18,32 +18,14 @@ constexpr daw::string_view test_basic = R"basic(
 REM comment again
 
 FUNCTION foo( i, x ) AS Int64
-	RETURN i+x*-42
+	LET e = i**-x
+	RETURN e+i+x*-42
 ENDFUNCTION
 
 FUNCTION main( )
-	RETURN foo( )
+	RETURN foo( ) * 2
 ENDFUNCTION
 )basic";
-
-#define AS_ARRAY( f, l )                                 \
-	[&]<std::size_t... Is>( std::index_sequence<Is...> ) { \
-		auto first = f;                                      \
-		return std::array{ ( [&]( auto ) {                   \
-			return *first++;                                   \
-		}( Is ) )... };                                      \
-	}( std::make_index_sequence<static_cast<std::size_t>(  \
-	     std::distance( f, l ) )>{ } )
-
-#define AS_ARRAY2( ... )                                    \
-	[&]<std::size_t... Is>( std::index_sequence<Is...> ) {    \
-		auto DAW_AS_ARRAY_C = ( __VA_ARGS__ );                  \
-		auto DAW_AS_ARRAY_FIRST = std::begin( DAW_AS_ARRAY_C ); \
-		return std::array{ [&]( auto ) {                        \
-			return *DAW_AS_ARRAY_FIRST++;                         \
-		}( Is )... };                                           \
-	}( std::make_index_sequence<static_cast<std::size_t>(     \
-	     std::size( __VA_ARGS__ ) )>{ } )
 
 int main( ) {
 	auto lex_parts = daw::vector( daw::basically::lexer::lex_iter( test_basic ),

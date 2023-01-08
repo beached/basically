@@ -10,5 +10,7 @@
 
 #include "ast_node_expression.h"
 #include "ast_node_expression_function_call.h"
+#include "ast_node_expression_operator_builtins.h"
 #include "ast_node_expression_operator_call.h"
+#include "ast_node_expression_typeid.h"
 #include "ast_node_expression_values.h"

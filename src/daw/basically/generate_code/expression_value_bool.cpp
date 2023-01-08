@@ -12,7 +12,7 @@
 namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionValueBoolean::generate_code(
 	  compile::generate_code_state &state ) const {
-		if( is_constant == IsConstant::Yes ) {
+		if( is_constant( ) == IsConstant::Yes ) {
 			return llvm::ConstantInt::get( state.ctx,
 			                               llvm::APInt( 1, value, false ) );
 		}

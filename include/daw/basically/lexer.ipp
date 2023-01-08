@@ -10,6 +10,7 @@
 #include "daw/basically/errors.h"
 #include "daw/basically/lexer.h"
 #include "daw/basically/lexer/lexer_types.h"
+#include "daw/basically/utility/daw_static_string.h"
 
 #include <daw/daw_attributes.h>
 #include <daw/daw_contiguous_view.h>
@@ -46,7 +47,8 @@ namespace daw::basically::lexer {
 			// next
 			while( cur_line.ends_with( '\\' ) ) {
 				auto tmp = source.pop_front_until( '\n' ).trim_suffix( );
-				cur_line.resize( daw::data_end( tmp ) - std::data( cur_line ) );
+				cur_line.resize( static_cast<std::size_t>( daw::data_end( tmp ) -
+				                                           std::data( cur_line ) ) );
 			}
 			return cur_line;
 		}
@@ -71,36 +73,9 @@ namespace daw::basically::lexer {
 			return true;
 		}
 
-		template<std::size_t N>
-		struct static_string {
-			char const value[N];
-
-			template<std::size_t... Is>
-			DAW_ATTRIB_INLINE consteval static_string( char const *s,
-			                                           std::index_sequence<Is...> )
-			  : value{ s[Is]... } {}
-
-			DAW_ATTRIB_INLINE consteval static_string( char const ( &s )[N] )
-			  : static_string( s, std::make_index_sequence<N>{ } ) {}
-
-			DAW_ATTRIB_INLINE consteval static std::size_t size( ) noexcept {
-				return N - 1;
-			}
-
-			DAW_ATTRIB_INLINE constexpr char const *data( ) const noexcept {
-				return value;
-			}
-
-			DAW_ATTRIB_INLINE constexpr operator daw::string_view( ) const {
-				return daw::string_view( data( ), size( ) );
-			}
-		};
-		template<std::size_t N>
-		static_string( char const ( & )[N] ) -> static_string<N>;
-
 		enum class IsTerm : bool { No, Yes };
 
-		template<static_string needle, IsTerm wss = IsTerm::No>
+		template<utility::static_string needle, IsTerm wss = IsTerm::No>
 		constexpr bool peek_statement( daw::string_view haystack ) noexcept {
 			bool const m0 =
 			  match_ascii_nc( needle, haystack.substr( 0, needle.size( ) ) );
@@ -129,7 +104,7 @@ namespace daw::basically::lexer {
 
 		enum class AllowBracket { None, OpenAndWS, CloseAndWS };
 
-		template<static_string needle,
+		template<utility::static_string needle,
 		         AllowBracket allow_bracket = AllowBracket::None>
 		constexpr bool peek( daw::string_view haystack ) noexcept {
 			auto const ident = haystack.pop_front_until( is_stop_char, nodiscard );
@@ -263,31 +238,37 @@ namespace daw::basically::lexer {
 				}
 				return default_case( source );
 			case 'E':
-				if( peek_statement<"ENDFUNCTION", IsTerm::Yes>( source ) ) {
+				if( peek_statement<"ELSE", IsTerm::Yes>( source ) ) {
+					auto result = LexValue( LexTypes::Else, source.pop_front( 4 ) );
+					source.remove_prefix_while( match_ws );
+					return result;
+				} else if( peek_statement<"ELSEIF">( source ) ) {
+					auto result = LexValue( LexTypes::ElseIf, source.pop_front( 6 ) );
+					source.remove_prefix_while( match_ws );
+					return result;
+				} else if( peek_statement<"ENDFUNCTION", IsTerm::Yes>( source ) ) {
 					auto result =
 					  LexValue( LexTypes::EndFunction, source.pop_front( 11 ) );
 					source.remove_prefix_while( match_ws );
-					daw_fail_if( source.empty( ), "Unexpected end of data" );
 					return result;
 				} else if( peek_statement<"ENDCLASS", IsTerm::Yes>( source ) ) {
 					auto result = LexValue( LexTypes::EndClass, source.pop_front( 7 ) );
 					source.remove_prefix_while( match_ws );
-					daw_fail_if( not source.empty( ), "Expected end" );
 					return result;
 				} else if( peek_statement<"ENDIF", IsTerm::Yes>( source ) ) {
 					auto result = LexValue( LexTypes::EndIf, source.pop_front( 5 ) );
 					source.remove_prefix_while( match_ws );
-					daw_fail_if( not source.empty( ), "Expected end" );
+					daw_fail_if( source.empty( ), "Unexpected end of data" );
 					return result;
 				} else if( peek_statement<"ENDOPERATOR", IsTerm::Yes>( source ) ) {
 					auto result =
 					  LexValue( LexTypes::EndOperator, source.pop_front( 11 ) );
 					source.remove_prefix_while( match_ws );
-					daw_fail_if( not source.empty( ), "Expected end" );
 					return result;
 				} else if( peek_statement<"ENDTRY", IsTerm::Yes>( source ) ) {
 					auto result = LexValue( LexTypes::EndTry, source.pop_front( 6 ) );
 					source.remove_prefix_while( match_ws );
+					daw_fail_if( source.empty( ), "Unexpected end of data" );
 					return result;
 				}
 				return default_case( source );
@@ -346,13 +327,17 @@ namespace daw::basically::lexer {
 					return { LexTypes::Try, source.pop_front( 3 ) };
 				} else if( peek_statement<"THEN", IsTerm::Yes>( source ) ) {
 					return { LexTypes::Then, source.pop_front( 4 ) };
-				} else if( peek<"TRUE", AllowBracket::CloseAndWS>( source ) ) {
+				} else if( peek_statement<"TRUE">( source ) ) {
 					return { LexTypes::True, source.pop_front( 4 ) };
+				} else if( peek<"TYPEOF", AllowBracket::OpenAndWS>( source ) ) {
+					return { LexTypes::TypeOf, source.pop_front( 6 ) };
 				}
 				return default_case( source );
 			case 'W':
 				if( peek_statement<"WHILE">( source ) ) {
 					return { LexTypes::While, source.pop_front( 5 ) };
+				} else if( peek_statement<"WEND", IsTerm::Yes>( source ) ) {
+					return { LexTypes::WEnd, source.pop_front( 4 ) };
 				}
 				return default_case( source );
 			default:
@@ -366,7 +351,7 @@ namespace daw::basically::lexer {
 				}
 				if( is_symbol_char( source.front( ) ) ) {
 					return { LexTypes::Identifier,
-					         source.pop_front_while( is_symbol_char ) };
+					         source.pop_front_while( is_symbol_not_bracket ) };
 				}
 				return default_case( source );
 			}

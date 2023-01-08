@@ -21,6 +21,8 @@ namespace daw::basically {
 		Comma,
 		Do,
 		Dot,
+		Else,
+		ElseIf,
 		EndClass,
 		EndFunction,
 		EndIf,
@@ -56,6 +58,8 @@ namespace daw::basically {
 		Then,
 		True,
 		Try,
+		TypeOf,
+		WEnd,
 		While,
 	};
 
@@ -94,6 +98,10 @@ namespace daw::basically {
 
 		constexpr bool is_bracket( char c ) noexcept {
 			return any_of<'(', ')', '[', ']', '{', '}'>( c );
+		}
+
+		constexpr bool is_symbol_not_bracket( char c ) noexcept {
+			return is_symbol_char( c ) and not is_bracket( c );
 		}
 	} // namespace lexer
 } // namespace daw::basically

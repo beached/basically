@@ -27,6 +27,7 @@ set( SOURCE_FILES
      src/daw/basically.cpp
      src/daw/basically/generate_code.cpp
      src/daw/basically/generate_code/block.cpp
+     src/daw/basically/generate_code/expression_assignment.cpp
      src/daw/basically/generate_code/expression_function_call.cpp
      src/daw/basically/generate_code/expression_operator_call.cpp
      src/daw/basically/generate_code/expression_value_bool.cpp
@@ -38,6 +39,7 @@ set( SOURCE_FILES
      src/daw/basically/generate_code/statement_class.cpp
      src/daw/basically/generate_code/statement_function_builtin.cpp
      src/daw/basically/generate_code/statement_function_user.cpp
+     src/daw/basically/generate_code/statement_if_else_endif.cpp
      src/daw/basically/generate_code/statement_let.cpp
      src/daw/basically/generate_code/statement_loop_do_while.cpp
      src/daw/basically/generate_code/statement_loop_for.cpp
@@ -54,7 +56,6 @@ target_compile_features( ${PROJECT_NAME} INTERFACE cxx_std_20 )
 target_include_directories( ${PROJECT_NAME} PRIVATE ${LLVM_INCLUDE_DIRS} )
 llvm_map_components_to_libnames( llvm_libs Support Core IRReader )
 target_link_libraries( ${PROJECT_NAME} PRIVATE
-                       daw::daw-header-libraries
                        daw::daw-header-libraries
                        fmt::fmt
                        ${llvm_libs}

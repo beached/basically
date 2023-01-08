@@ -21,6 +21,7 @@
 #include <limits>
 #include <type_traits>
 
+DAW_UNSAFE_BUFFER_FUNC_START
 namespace daw::basically::parser::details {
 	DAW_ATTRIB_INLINE constexpr unsigned parse_digit( char c ) {
 		return static_cast<unsigned>( static_cast<unsigned char>( c ) ) -
@@ -52,6 +53,7 @@ namespace daw::basically::parser::details {
 
 		Unsigned value = v;
 		if( first < last ) {
+
 			unsigned dig = parse_digit( *first );
 			while( dig < 10U ) {
 				++first;
@@ -70,6 +72,7 @@ namespace daw::basically::parser::details {
 	[[nodiscard]] constexpr char const *skip_digits( char const *first,
 	                                                 char const *const last ) {
 		(void)last; // only used inside if constexpr and gcc9 warns
+
 		unsigned dig = parse_digit( *first );
 		while( dig < 10 ) {
 			++first;
@@ -288,6 +291,7 @@ namespace daw::basically::parser::details {
 						return signed_t{ 1 };
 					}
 				}( );
+
 				daw_basically_assert( first < daw::data_end( number_str ),
 				                      "Expected more data" );
 				unsigned_t exp_tmp = 0;
@@ -333,3 +337,4 @@ namespace daw::basically::parser::details {
 		return power10( static_cast<double>( significant_digits ), exponent );
 	}
 } // namespace daw::basically::parser::details
+DAW_UNSAFE_BUFFER_FUNC_STOP

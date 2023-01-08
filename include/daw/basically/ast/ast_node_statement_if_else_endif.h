@@ -1,0 +1,52 @@
+// Copyright (c) Darrell Wright
+//
+// Distributed under the Boost Software License, Version 1.0. (See accompanying
+// file LICENSE or copy at http://www.boost.org/LICENSE_1_0.txt)
+//
+// Official repository: https://github.com/beached/basically
+//
+
+#pragma once
+
+#include "ast_node.h"
+#include "ast_node_block.h"
+#include "ast_node_expression.h"
+
+#include <daw/daw_unique_ptr.h>
+
+namespace daw::basically::ast {
+	struct ASTNodeStatementIfElseEndIf : ASTNode {
+		ASTNodeExpressionPtr condition;
+		ASTNodeBlockPtr true_block;
+		ASTNodeBlockPtr false_block{ };
+
+		explicit constexpr ASTNodeStatementIfElseEndIf(
+		  ASTNodeExpressionPtr if_cond, ASTNodeBlockPtr if_true ) noexcept
+		  : condition( std::move( if_cond ) )
+		  , true_block( std::move( if_true ) ) {}
+
+		explicit constexpr ASTNodeStatementIfElseEndIf(
+		  ASTNodeExpressionPtr if_cond, ASTNodeBlockPtr if_true,
+		  ASTNodeBlockPtr if_false ) noexcept
+		  : condition( std::move( if_cond ) )
+		  , true_block( std::move( if_true ) )
+		  , false_block( std::move( if_false ) ) {}
+
+		[[nodiscard]] inline std::string to_json( ) const override {
+			if( false_block ) {
+				return fmt::format(
+				  R"({{"type":"if statement","condition":{},"if_true":{},"else":{}}})",
+				  condition->to_json( ), true_block->to_json( ),
+				  false_block->to_json( ) );
+			}
+			return fmt::format(
+			  R"({{"type":"if statement","condition":{},"if_true":{}}})",
+			  condition->to_json( ), true_block->to_json( ) );
+		}
+
+		[[nodiscard]] llvm::Value *
+		generate_code( compile::generate_code_state &state ) const override;
+	};
+	using ASTNodeStatementIfElseEndIfPtr =
+	  daw::unique_ptr<ASTNodeStatementIfElseEndIf>;
+} // namespace daw::basically::ast

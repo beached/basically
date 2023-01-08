@@ -11,6 +11,7 @@
 #include "ast_node_expression.h"
 
 #include <daw/daw_string_view.h>
+#include <daw/daw_unique_ptr.h>
 
 namespace daw::basically::ast {
 	struct ASTNodeIdentifier : ASTNodeExpression {
@@ -20,11 +21,12 @@ namespace daw::basically::ast {
 		  : identifier_name( name ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format( R"({{"type":"Named Value","identifier":"{}"}})",
-			                    static_cast<std::string_view>( identifier_name ) );
+			return fmt::format( R"({{"type":"Identifier","name":"{}"}})",
+			                    identifier_name );
 		}
 
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;
 	};
+	using ASTNodeIdentifierPtr = daw::unique_ptr<ASTNodeIdentifier>;
 } // namespace daw::basically::ast

@@ -25,6 +25,9 @@ namespace daw::basically::ast {
 		expression_type( ) const noexcept {
 			return ASTNodeExpressionType::Value;
 		}
+		[[nodiscard]] virtual constexpr unsigned precedence( ) const noexcept {
+			return std::numeric_limits<unsigned>::max( );
+		}
 	};
 	using ASTNodeExpressionPtr = daw::unique_ptr<ASTNodeExpression>;
 } // namespace daw::basically::ast

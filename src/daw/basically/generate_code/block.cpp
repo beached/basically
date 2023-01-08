@@ -14,7 +14,7 @@ namespace daw::basically::ast {
 	ast::ASTNodeBlock::generate_code( compile::generate_code_state &state ) const {
 		for( auto const &line : body ) {
 			daw_fail_if( not line, "Unexpected null" );
-			line->generate_code( state );
+			(void)line->generate_code( state );
 		}
 		not_implemented( );
 	}

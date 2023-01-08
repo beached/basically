@@ -16,14 +16,17 @@
 
 namespace daw::basically::ast {
 	struct ASTNodeStatementLoopWhileWend : ASTNodeStatementLoop {
-		ASTNodeBlockPtr loop_body{ };
 		ASTNodeExpressionPtr continue_condition{ };
+		ASTNodeBlockPtr loop_body{ };
 
-		explicit ASTNodeStatementLoopWhileWend( ) = default;
+		explicit constexpr ASTNodeStatementLoopWhileWend(
+		  ASTNodeExpressionPtr loop_condition, ASTNodeBlockPtr body ) noexcept
+		  : continue_condition( std::move( loop_condition ) )
+		  , loop_body( std::move( body ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format(
-			  R"({{"type":"Loop WhileWent","continue condition":{},"body":{}}})",
+			  R"({{"type":"Loop WhileWend","continue condition":{},"body":{}}})",
 			  ast::to_json( continue_condition ), ast::to_json( loop_body->body ) );
 		}
 
@@ -31,5 +34,6 @@ namespace daw::basically::ast {
 		generate_code( compile::generate_code_state &state ) const override;
 	};
 
-	using ASTNodeStatementLoopWhileWendPtr = daw::unique_ptr<ASTNodeStatementLoopWhileWend>;
+	using ASTNodeStatementLoopWhileWendPtr =
+	  daw::unique_ptr<ASTNodeStatementLoopWhileWend>;
 } // namespace daw::basically::ast

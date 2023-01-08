@@ -20,31 +20,37 @@
 
 namespace daw::basically::ast {
 	struct ASTNodeStatementFunctionParam {
-		std::string name{ };
+		daw::string_view name{ };
 		ASTNodeExpressionPtr type_value{ };
 
+		explicit constexpr ASTNodeStatementFunctionParam(
+		  daw::string_view param_name, ASTNodeExpressionPtr expr ) noexcept
+		  : name( param_name )
+		  , type_value( std::move( expr ) ) {}
+
 		[[nodiscard]] inline std::string to_json( ) const {
-			return fmt::format( R"({{"identifier":"{}","value":{}}})", name,
+			return fmt::format( R"({{"identifier":"{}","value":{}}})",
+			                    name,
 			                    ast::to_json( type_value ) );
 		}
 	};
 
 	struct ASTNodeStatementFunction : ASTNode {
-		std::string name;
+		daw::string_view name;
 		daw::vector<ASTNodeStatementFunctionParam> params{ };
-		std::string result_type{ };
+		daw::string_view result_type{ };
 
 		explicit constexpr ASTNodeStatementFunction( daw::string_view func_name )
 		  : name( func_name ) {}
 
 		constexpr void append_param( daw::string_view param_name,
 		                             ASTNodeExpressionPtr type_value ) {
-			params.push_back( ASTNodeStatementFunctionParam{
-			  static_cast<std::string>( param_name ), std::move( type_value ) } );
+			params.emplace_back(
+			  ASTNodeStatementFunctionParam( param_name, std::move( type_value ) ) );
 		}
 
 		constexpr void set_result_type( daw::string_view rtype ) {
-			result_type = static_cast<std::string>( rtype );
+			result_type = rtype;
 		}
 	};
 	using ASTNodeStatementFunctionPtr = daw::unique_ptr<ASTNodeStatementFunction>;

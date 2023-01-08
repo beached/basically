@@ -22,19 +22,20 @@ namespace daw::basically::ast {
 	struct ASTNodeStatementFunctionUser : ASTNodeStatementFunction {
 		ASTNodeBlockPtr body{ };
 
-		explicit constexpr ASTNodeStatementFunctionUser( daw::string_view func_name )
+		explicit constexpr ASTNodeStatementFunctionUser(
+		  daw::string_view func_name )
 		  : ASTNodeStatementFunction( func_name ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format(
 			  R"({{"type":"user function","identifier":"{}","params":{},"result type":"{}","body":{}}})",
-			  static_cast<std::string_view>( name ), ast::to_json( params ),
-			  result_type, ast::to_json( body->body ) );
+			  name, ast::to_json( params ), result_type, ast::to_json( body->body ) );
 		}
 
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;
 	};
-	using ASTNodeStatementFunctionUserPtr = daw::unique_ptr<ASTNodeStatementFunctionUser>;
+	using ASTNodeStatementFunctionUserPtr =
+	  daw::unique_ptr<ASTNodeStatementFunctionUser>;
 
 } // namespace daw::basically::ast

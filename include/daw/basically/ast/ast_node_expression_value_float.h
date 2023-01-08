@@ -15,25 +15,34 @@
 namespace daw::basically::ast {
 	struct ASTNodeExpressionValueFloat : ASTNodeExpressionValue {
 		double value;
-		IsConstant is_constant = IsConstant::No;
+		IsConstant m_is_constant = IsConstant::No;
+
+		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
+			return m_is_constant;
+		}
+
+		[[nodiscard]] constexpr ValueType value_type( ) const noexcept override {
+			return ValueType::FloatingPoint;
+		}
 
 		explicit constexpr ASTNodeExpressionValueFloat( double v ) noexcept
 		  : value( v ) {}
 
-		explicit constexpr ASTNodeExpressionValueFloat( double v,
-		                                      IsConstant constant ) noexcept
+		explicit constexpr ASTNodeExpressionValueFloat(
+		  double v, IsConstant constant ) noexcept
 		  : value( v )
-		  , is_constant( constant ) {}
+		  , m_is_constant( constant ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format(
 			  R"({{"type":"float value","is_constant":{},"value":{}}})",
-			  static_cast<bool>( is_constant ), value );
+			  static_cast<bool>( m_is_constant ), value );
 		}
 
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;
 	};
 
-	using ASTNodeExpressionValueRealPtr = daw::unique_ptr<ASTNodeExpressionValueFloat>;
+	using ASTNodeExpressionValueRealPtr =
+	  daw::unique_ptr<ASTNodeExpressionValueFloat>;
 } // namespace daw::basically::ast

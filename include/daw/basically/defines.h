@@ -8,9 +8,28 @@
 
 #pragma once
 
+#include <fmt/format.h>
+
+#include <daw/daw_string_view.h>
+
+#include <string_view>
+
 #if defined( DAW_BASICALLY_CX_IMPL )
 #define DAW_IMPL_CX constexpr
 #else
 #define DAW_IMPL_CX
 #endif
 
+template<>
+struct fmt::formatter<daw::string_view> {
+	template<typename ParseContext>
+	constexpr auto parse( ParseContext &ctx ) {
+		return ctx.begin( );
+	}
+
+	template<typename FormatContext>
+	constexpr auto format( daw::string_view sv, FormatContext &ctx ) {
+		return fmt::format_to( ctx.out( ), "{}",
+		                       static_cast<std::string_view>( sv ) );
+	}
+};

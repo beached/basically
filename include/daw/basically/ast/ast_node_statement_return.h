@@ -17,7 +17,8 @@ namespace daw::basically::ast {
 	struct ASTNodeStatementReturn : ASTNode {
 		ASTNodeExpressionPtr expression;
 
-		explicit ASTNodeStatementReturn( ASTNodeExpressionPtr return_result )
+		explicit constexpr ASTNodeStatementReturn(
+		  ASTNodeExpressionPtr return_result )
 		  : expression( std::move( return_result ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {

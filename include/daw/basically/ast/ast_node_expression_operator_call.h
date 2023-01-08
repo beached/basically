@@ -15,14 +15,14 @@
 #include <variant>
 
 namespace daw::basically::ast {
-	struct ASTNodeExpressionOperatorCall : ASTNodeExpression {
-		std::string identifier;
+	struct ASTNodeExpressionOperatorCall :ASTNodeExpression {
+		daw::string_view identifier;
 		unsigned op_precedence;
 		ASTNodeExpressionPtr left{ };
 		ASTNodeExpressionPtr right;
 
-		constexpr explicit ASTNodeExpressionOperatorCall( daw::string_view op_identifier,
-		                                        unsigned preced,
+		constexpr explicit ASTNodeExpressionOperatorCall(
+		  daw::string_view op_identifier, unsigned preced,
 		  ASTNodeExpressionPtr rhs )
 		  : identifier( op_identifier )
 		  , op_precedence( preced )
@@ -30,8 +30,8 @@ namespace daw::basically::ast {
 			daw_fail_if( identifier.size( ) == 1 and identifier[0] <= ' ', "WTF" );
 		}
 
-		constexpr explicit ASTNodeExpressionOperatorCall( daw::string_view op_identifier,
-		                                        unsigned preced, ASTNodeExpressionPtr lhs,
+		constexpr explicit ASTNodeExpressionOperatorCall(
+		  daw::string_view op_identifier, unsigned preced, ASTNodeExpressionPtr lhs,
 		  ASTNodeExpressionPtr rhs )
 		  : identifier( op_identifier )
 		  , op_precedence( preced )
@@ -53,17 +53,16 @@ namespace daw::basically::ast {
 			if( left ) {
 				return fmt::format(
 				  R"({{"type":"binary expression","identifier":"{}","precedence":{},"left":{},"right":{}}})",
-				  static_cast<std::string_view>( identifier ), op_precedence,
-				  left->to_json( ), right->to_json( ) );
+				  identifier, op_precedence, left->to_json( ), right->to_json( ) );
 			}
 			return fmt::format(
 			  R"({{"type":"unary expression","identifier":"{}","precedence":{},"right":{}}})",
-			  static_cast<std::string_view>( identifier ), op_precedence,
-			  right->to_json( ) );
+			  identifier, op_precedence, right->to_json( ) );
 		}
 
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;
 	};
-	using ASTNodeExpressionOperatorCallPtr = daw::unique_ptr<ASTNodeExpressionOperatorCall>;
+	using ASTNodeExpressionOperatorCallPtr =
+	  daw::unique_ptr<ASTNodeExpressionOperatorCall>;
 } // namespace daw::basically::ast

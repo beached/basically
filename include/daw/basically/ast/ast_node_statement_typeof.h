@@ -1,0 +1,31 @@
+// Copyright (c) Darrell Wright
+//
+// Distributed under the Boost Software License, Version 1.0. (See accompanying
+// file LICENSE or copy at http://www.boost.org/LICENSE_1_0.txt)
+//
+// Official repository: https://github.com/beached/basically
+//
+
+#pragma once
+
+#include "ast_node_expression_typeid.h"
+
+namespace daw::basically::ast {
+	struct ASTNodeStatementTypeOf : ASTNodeExpressionTypeId {
+		ASTNodeExpressionPtr expression;
+
+		explicit constexpr ASTNodeStatementTypeOf(
+		  ASTNodeExpressionPtr expr ) noexcept
+		  : expression( std::move( expr ) ) {}
+
+		[[nodiscard]] /*constexpr*/ daw::string_view type_identifier( ) const noexcept override {
+			not_implemented( );
+		}
+
+		[[nodiscard]] inline std::string to_json( ) const override {
+			return fmt::format( R"({{"type":"typeof","expression":{}}})",
+			                    expression->to_json( ) );
+		}
+	};
+	using ASTNodeStatementTypeOfPtr = daw::unique_ptr<ASTNodeStatementTypeOf>;
+} // namespace daw::basically::ast

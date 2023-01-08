@@ -12,7 +12,7 @@
 namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionValueFloat::generate_code(
 	  compile::generate_code_state &state ) const {
-		if( is_constant == IsConstant::Yes ) {
+		if( is_constant( ) == IsConstant::Yes ) {
 			return llvm::ConstantFP::get( state.ctx, llvm::APFloat( value ) );
 		}
 		not_implemented( );

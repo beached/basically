@@ -14,8 +14,24 @@
 
 namespace daw::basically::ast {
 	enum class IsConstant : bool { No = false, Yes = true };
+	enum class ValueType {
+		/// The function/operator/expression definition is dependent on the
+		/// parameters
+		Dependent,
+		Class,
+		Integer,
+		FloatingPoint,
+		String,
+		Bool
+	};
+
 	struct ASTNodeExpressionValue : ASTNodeExpression {
 		explicit ASTNodeExpressionValue( ) = default;
+
+		[[nodiscard]] constexpr virtual IsConstant
+		is_constant( ) const noexcept = 0;
+
+		[[nodiscard]] constexpr virtual ValueType value_type( ) const noexcept = 0;
 	};
 
 	using ASTNodeExpressionValuePtr = daw::unique_ptr<ASTNodeExpressionValue>;

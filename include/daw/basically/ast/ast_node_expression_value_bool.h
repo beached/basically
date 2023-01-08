@@ -15,24 +15,34 @@
 namespace daw::basically::ast {
 	struct ASTNodeExpressionValueBoolean : ASTNodeExpressionValue {
 		bool value;
-		IsConstant is_constant = IsConstant::No;
+		IsConstant m_is_constant = IsConstant::No;
+
+		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
+			return m_is_constant;
+		}
+
+		[[nodiscard]] constexpr ValueType value_type( ) const noexcept override {
+			return ValueType::Bool;
+		}
 
 		explicit constexpr ASTNodeExpressionValueBoolean( bool v ) noexcept
 		  : value( v ) {}
 
-		explicit constexpr ASTNodeExpressionValueBoolean( bool v, IsConstant constant ) noexcept
+		explicit constexpr ASTNodeExpressionValueBoolean(
+		  bool v, IsConstant constant ) noexcept
 		  : value( v )
-		  , is_constant( constant ) {}
+		  , m_is_constant( constant ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format(
 			  R"({{"type":"Bool value","is_constant":{},"value":{}}})",
-			  static_cast<bool>( is_constant ), value );
+			  static_cast<bool>( m_is_constant ), value );
 		}
 
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;
 	};
 
-	using ASTNodeExpressionValueBooleanPtr = daw::unique_ptr<ASTNodeExpressionValueBoolean>;
+	using ASTNodeExpressionValueBooleanPtr =
+	  daw::unique_ptr<ASTNodeExpressionValueBoolean>;
 } // namespace daw::basically::ast

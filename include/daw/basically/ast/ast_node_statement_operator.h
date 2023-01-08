@@ -21,8 +21,8 @@ namespace daw::basically::ast {
 		ASTNodeStatementFunctionPtr m_func;
 		unsigned const m_precedence;
 
-		explicit constexpr ASTNodeStatementOperator( ASTNodeStatementFunctionPtr func,
-		                                    unsigned precedence )
+		explicit constexpr ASTNodeStatementOperator(
+		  ASTNodeStatementFunctionPtr func, unsigned precedence )
 		  : m_func( std::move( func ) )
 		  , m_precedence( precedence ) {}
 
@@ -32,7 +32,7 @@ namespace daw::basically::ast {
 			  ast::to_json( m_func ) );
 		}
 
-		[[nodiscard]] constexpr unsigned precedence( ) const noexcept override {
+		[[nodiscard]] constexpr unsigned precedence( ) const noexcept {
 			return m_precedence;
 		}
 
