@@ -41,7 +41,7 @@ OPERATOR **( base, exponent ) PRECEDENCE 1
 	ENDIF
 	LET y = Arithmetic(1)
 	LET p = exponent
-	WHILE TRUE
+	LOOP
 		IF (N & 1) = 0 THEN
 			y = p * y
 		ENDIF
@@ -50,7 +50,7 @@ OPERATOR **( base, exponent ) PRECEDENCE 1
 			RETURN y
 		ENDIF
 		p = p * p
-	WEND
+	ENDLOOP
 ENDOPERATOR
 	)BASIC";
 

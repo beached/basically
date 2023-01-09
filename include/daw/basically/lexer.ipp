@@ -225,6 +225,13 @@ namespace daw::basically::lexer {
 					return LexValue( LexTypes::As, source.pop_front( 2 ) );
 				}
 				return default_case( source );
+			case 'B':
+				if( peek_statement<"BREAK">( source ) ) {
+					auto result = LexValue( LexTypes::Break, source.pop_front( 5 ) );
+					source.remove_prefix_while( match_ws );
+					return result;
+				}
+				return default_case( source );
 			case 'C':
 				if( peek_statement<"CATCH", IsTerm::Yes>( source ) ) {
 					return LexValue( LexTypes::Catch, source.pop_front( 5 ) );
@@ -259,6 +266,10 @@ namespace daw::basically::lexer {
 					auto result = LexValue( LexTypes::EndIf, source.pop_front( 5 ) );
 					source.remove_prefix_while( match_ws );
 					daw_fail_if( source.empty( ), "Unexpected end of data" );
+					return result;
+				} else if( peek_statement<"ENDLOOP">( source ) ) {
+					auto result = LexValue( LexTypes::EndLoop, source.pop_front( 7 ) );
+					source.remove_prefix_while( match_ws );
 					return result;
 				} else if( peek_statement<"ENDOPERATOR", IsTerm::Yes>( source ) ) {
 					auto result =
@@ -295,6 +306,8 @@ namespace daw::basically::lexer {
 			case 'L':
 				if( peek_statement<"LET">( source ) ) {
 					return { LexTypes::Let, source.pop_front( 3 ) };
+				} else if( peek_statement<"LOOP">( source ) ) {
+					return { LexTypes::Loop, source.pop_front( 4 ) };
 				}
 				return default_case( source );
 			case 'N':
@@ -322,8 +335,15 @@ namespace daw::basically::lexer {
 					return { LexTypes::Return, source.pop_front( 6 ) };
 				}
 				return default_case( source );
+			case 'S':
+				if( peek<"STEP">( source ) ) {
+					return { LexTypes::Step, source.pop_front( 4 ) };
+				}
+				return default_case( source );
 			case 'T':
-				if( peek_statement<"TRY", IsTerm::Yes>( source ) ) {
+				if( peek<"TO">( source ) ) {
+					return { LexTypes::To, source.pop_front( 2 ) };
+				} else if( peek_statement<"TRY", IsTerm::Yes>( source ) ) {
 					return { LexTypes::Try, source.pop_front( 3 ) };
 				} else if( peek_statement<"THEN", IsTerm::Yes>( source ) ) {
 					return { LexTypes::Then, source.pop_front( 4 ) };
