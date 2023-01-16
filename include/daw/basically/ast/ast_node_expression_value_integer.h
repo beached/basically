@@ -19,6 +19,9 @@ namespace daw::basically::ast {
 	struct ASTNodeExpressionValueInteger : ASTNodeExpressionValue {
 
 		explicit ASTNodeExpressionValueInteger( ) = default;
+		explicit constexpr ASTNodeExpressionValueInteger(
+		  IsConstant constant ) noexcept
+		  : ASTNodeExpressionValue( constant ) {}
 
 		[[nodiscard]] constexpr virtual unsigned size( ) const noexcept = 0;
 		[[nodiscard]] constexpr virtual bool is_signed( ) const noexcept = 0;
@@ -33,11 +36,6 @@ namespace daw::basically::ast {
 
 	struct ASTNodeExpressionValueInt1 : ASTNodeExpressionValueInteger {
 		std::int8_t value;
-		IsConstant m_is_constant = IsConstant::No;
-
-		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
-			return m_is_constant;
-		}
 
 		explicit constexpr ASTNodeExpressionValueInt1( std::int8_t v ) noexcept
 		  : value( v ) {
@@ -48,8 +46,8 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeExpressionValueInt1(
 		  std::int8_t v, IsConstant constant ) noexcept
-		  : value( v )
-		  , m_is_constant( constant ) {
+		  : ASTNodeExpressionValueInteger( constant )
+		  , value( v ) {
 			if( value != 0 and value != -1 ) {
 				impl::do_error( "Int1 values can only be 0 or -1" );
 			}
@@ -77,11 +75,6 @@ namespace daw::basically::ast {
 
 	struct ASTNodeExpressionValueUInt1 : ASTNodeExpressionValueInteger {
 		std::uint8_t value;
-		IsConstant m_is_constant = IsConstant::No;
-
-		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
-			return m_is_constant;
-		}
 
 		explicit constexpr ASTNodeExpressionValueUInt1( std::uint8_t v ) noexcept
 		  : value( v ) {
@@ -92,8 +85,8 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeExpressionValueUInt1(
 		  std::uint8_t v, IsConstant constant ) noexcept
-		  : value( v )
-		  , m_is_constant( constant ) {
+		  : ASTNodeExpressionValueInteger( constant )
+		  , value( v ) {
 			if( value > 1 ) {
 				impl::do_error( "UInt1 values can only be 0 or 1" );
 			}
@@ -121,19 +114,14 @@ namespace daw::basically::ast {
 
 	struct ASTNodeExpressionValueInt8 : ASTNodeExpressionValueInteger {
 		std::int8_t value;
-		IsConstant m_is_constant = IsConstant::No;
-
-		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
-			return m_is_constant;
-		}
 
 		explicit constexpr ASTNodeExpressionValueInt8( std::int8_t v ) noexcept
 		  : value( v ) {}
 
 		explicit constexpr ASTNodeExpressionValueInt8(
 		  std::int8_t v, IsConstant constant ) noexcept
-		  : value( v )
-		  , m_is_constant( constant ) {}
+		  : ASTNodeExpressionValueInteger( constant )
+		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format(
@@ -157,19 +145,14 @@ namespace daw::basically::ast {
 
 	struct ASTNodeExpressionValueUInt8 : ASTNodeExpressionValueInteger {
 		std::uint8_t value;
-		IsConstant m_is_constant = IsConstant::No;
-
-		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
-			return m_is_constant;
-		}
 
 		explicit constexpr ASTNodeExpressionValueUInt8( std::uint8_t v ) noexcept
 		  : value( v ) {}
 
 		explicit constexpr ASTNodeExpressionValueUInt8(
 		  std::uint8_t v, IsConstant constant ) noexcept
-		  : value( v )
-		  , m_is_constant( constant ) {}
+		  : ASTNodeExpressionValueInteger( constant )
+		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format(
@@ -193,19 +176,14 @@ namespace daw::basically::ast {
 
 	struct ASTNodeExpressionValueInt16 : ASTNodeExpressionValueInteger {
 		std::int16_t value;
-		IsConstant m_is_constant = IsConstant::No;
-
-		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
-			return m_is_constant;
-		}
 
 		explicit constexpr ASTNodeExpressionValueInt16( std::int16_t v ) noexcept
 		  : value( v ) {}
 
 		explicit constexpr ASTNodeExpressionValueInt16(
 		  std::int16_t v, IsConstant constant ) noexcept
-		  : value( v )
-		  , m_is_constant( constant ) {}
+		  : ASTNodeExpressionValueInteger( constant )
+		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format(
@@ -229,19 +207,14 @@ namespace daw::basically::ast {
 
 	struct ASTNodeExpressionValueUInt16 : ASTNodeExpressionValueInteger {
 		std::uint16_t value;
-		IsConstant m_is_constant = IsConstant::No;
-
-		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
-			return m_is_constant;
-		}
 
 		explicit constexpr ASTNodeExpressionValueUInt16( std::uint16_t v ) noexcept
 		  : value( v ) {}
 
 		explicit constexpr ASTNodeExpressionValueUInt16(
 		  std::uint16_t v, IsConstant constant ) noexcept
-		  : value( v )
-		  , m_is_constant( constant ) {}
+		  : ASTNodeExpressionValueInteger( constant )
+		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format(
@@ -265,19 +238,14 @@ namespace daw::basically::ast {
 
 	struct ASTNodeExpressionValueInt32 : ASTNodeExpressionValueInteger {
 		std::int32_t value;
-		IsConstant m_is_constant = IsConstant::No;
-
-		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
-			return m_is_constant;
-		}
 
 		explicit constexpr ASTNodeExpressionValueInt32( std::int32_t v ) noexcept
 		  : value( v ) {}
 
 		explicit constexpr ASTNodeExpressionValueInt32(
 		  std::int32_t v, IsConstant constant ) noexcept
-		  : value( v )
-		  , m_is_constant( constant ) {}
+		  : ASTNodeExpressionValueInteger( constant )
+		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format(
@@ -301,19 +269,14 @@ namespace daw::basically::ast {
 
 	struct ASTNodeExpressionValueUInt32 : ASTNodeExpressionValueInteger {
 		std::uint32_t value;
-		IsConstant m_is_constant = IsConstant::No;
-
-		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
-			return m_is_constant;
-		}
 
 		explicit constexpr ASTNodeExpressionValueUInt32( std::uint32_t v ) noexcept
 		  : value( v ) {}
 
 		explicit constexpr ASTNodeExpressionValueUInt32(
 		  std::uint32_t v, IsConstant constant ) noexcept
-		  : value( v )
-		  , m_is_constant( constant ) {}
+		  : ASTNodeExpressionValueInteger( constant )
+		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format(
@@ -338,19 +301,14 @@ namespace daw::basically::ast {
 
 	struct ASTNodeExpressionValueInt64 : ASTNodeExpressionValueInteger {
 		std::int64_t value;
-		IsConstant m_is_constant = IsConstant::No;
-
-		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
-			return m_is_constant;
-		}
 
 		explicit constexpr ASTNodeExpressionValueInt64( std::int64_t v ) noexcept
 		  : value( v ) {}
 
 		explicit constexpr ASTNodeExpressionValueInt64(
 		  std::int64_t v, IsConstant constant ) noexcept
-		  : value( v )
-		  , m_is_constant( constant ) {}
+		  : ASTNodeExpressionValueInteger( constant )
+		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format(
@@ -375,19 +333,14 @@ namespace daw::basically::ast {
 
 	struct ASTNodeExpressionValueUInt64 : ASTNodeExpressionValueInteger {
 		std::uint64_t value;
-		IsConstant m_is_constant = IsConstant::No;
-
-		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
-			return m_is_constant;
-		}
 
 		explicit constexpr ASTNodeExpressionValueUInt64( std::uint64_t v ) noexcept
 		  : value( v ) {}
 
 		explicit constexpr ASTNodeExpressionValueUInt64(
 		  std::uint64_t v, IsConstant constant ) noexcept
-		  : value( v )
-		  , m_is_constant( constant ) {}
+		  : ASTNodeExpressionValueInteger( constant )
+		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format(
@@ -412,19 +365,14 @@ namespace daw::basically::ast {
 
 	struct ASTNodeExpressionValueInt128 : ASTNodeExpressionValueInteger {
 		daw::int128_t value;
-		IsConstant m_is_constant = IsConstant::No;
-
-		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
-			return m_is_constant;
-		}
 
 		explicit constexpr ASTNodeExpressionValueInt128( daw::int128_t v ) noexcept
 		  : value( v ) {}
 
 		explicit constexpr ASTNodeExpressionValueInt128(
 		  daw::int128_t v, IsConstant constant ) noexcept
-		  : value( v )
-		  , m_is_constant( constant ) {}
+		  : ASTNodeExpressionValueInteger( constant )
+		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format(
@@ -449,11 +397,6 @@ namespace daw::basically::ast {
 
 	struct ASTNodeExpressionValueUInt128 : ASTNodeExpressionValueInteger {
 		daw::uint128_t value;
-		IsConstant m_is_constant = IsConstant::No;
-
-		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
-			return m_is_constant;
-		}
 
 		explicit constexpr ASTNodeExpressionValueUInt128(
 		  daw::uint128_t v ) noexcept
@@ -461,8 +404,8 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeExpressionValueUInt128(
 		  daw::uint128_t v, IsConstant constant ) noexcept
-		  : value( v )
-		  , m_is_constant( constant ) {}
+		  : ASTNodeExpressionValueInteger( constant )
+		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format(

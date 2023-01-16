@@ -53,7 +53,7 @@ e.g `LET x = UInt32(5)`
 `Let y = Float64()`
 
 ### Loops
-* `FOR counter {AS Type} = start TO last {STEP ByHowMuch}`...`NEXT`
+* `FOR counter = start_expr TO last_expr {STEP by_how_much_expr}`...`NEXT`
 * `FOREACH element IN group`...`NEXT`
 * `WHILE condition`...`WEND`
 * `REPEAT`...`UNTIL condition`
@@ -76,7 +76,7 @@ e.g `LET x = UInt32(5)`
 
 Operator Example
 
-```
+```basic
 OPERATOR CONCAT( Lhs AS String, Rhs AS String ) AS String
   RETURN Lhs.Append( Rhs )
 END OPERATOR
@@ -84,7 +84,7 @@ END OPERATOR
 
 Then to use it
 
-```
+```basic
 LET p1 = "Hello"
 LET p2 = "World"
 LET s = p1 CONCAT " " CONCAT p2
@@ -137,7 +137,7 @@ e.g
 
 Class example
 
-```
+```basic
 CLASS Point
   ' Variables 
   LET x = Float64()
@@ -168,7 +168,7 @@ Here is a class with 2 members `x` and `y`. The constructor is generic and tries
 * Errors that escape the global main, terminate the program
 * All errors have the same type, that of `ErrorType`
 
-```
+```basic
 CLASS ErrorType
     LET code = Int32(-1)
     LET message = String()

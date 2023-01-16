@@ -15,7 +15,7 @@
 #include <variant>
 
 namespace daw::basically::ast {
-	struct ASTNodeExpressionOperatorCall :ASTNodeExpression {
+	struct ASTNodeExpressionOperatorCall : ASTNodeExpression {
 		daw::string_view identifier;
 		unsigned op_precedence;
 		ASTNodeExpressionPtr left{ };
@@ -58,6 +58,13 @@ namespace daw::basically::ast {
 			return fmt::format(
 			  R"({{"type":"unary expression","identifier":"{}","precedence":{},"right":{}}})",
 			  identifier, op_precedence, right->to_json( ) );
+		}
+
+		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
+			if( left ) {
+				return left->is_constant( ) and right->is_constant( );
+			}
+			return right->is_constant( );
 		}
 
 		[[nodiscard]] llvm::Value *

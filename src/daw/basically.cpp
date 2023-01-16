@@ -23,7 +23,15 @@ FUNCTION foo( i, x ) AS Int64
 ENDFUNCTION
 
 FUNCTION main( )
-	RETURN foo( ) * 2
+	Let x = 2
+	WHILE x > 0
+		x = x - 1
+	WEND
+	Let result = x
+	FOR n = 0 to 9
+		result = foo( ) * result
+	NEXT
+	RETURN result + x * foo( ) * 2
 ENDFUNCTION
 )basic";
 

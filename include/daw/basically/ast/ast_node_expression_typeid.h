@@ -20,6 +20,10 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] virtual constexpr daw::string_view
 		type_identifier( ) const noexcept = 0;
+
+		constexpr IsConstant is_constant( ) const noexcept override {
+			return IsConstant::Yes;
+		}
 	};
 	using ASTNodeExpressionTypeIdPtr = daw::unique_ptr<ASTNodeExpressionTypeId>;
 
@@ -35,8 +39,7 @@ namespace daw::basically::ast {
 		}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format( R"({{"type":"type name","name":"{}"}})",
-			                    identifier );
+			return fmt::format( R"({{"type":"type name","name":"{}"}})", identifier );
 		}
 	};
 	using ASTNodeExpressionTypeNamePtr =

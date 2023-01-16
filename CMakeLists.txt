@@ -28,6 +28,7 @@ set( SOURCE_FILES
      src/daw/basically/generate_code.cpp
      src/daw/basically/generate_code/block.cpp
      src/daw/basically/generate_code/expression_assignment.cpp
+     src/daw/basically/generate_code/expression_bracketed.cpp
      src/daw/basically/generate_code/expression_function_call.cpp
      src/daw/basically/generate_code/expression_operator_call.cpp
      src/daw/basically/generate_code/expression_value_bool.cpp
@@ -42,11 +43,9 @@ set( SOURCE_FILES
      src/daw/basically/generate_code/statement_function_user.cpp
      src/daw/basically/generate_code/statement_if_else_endif.cpp
      src/daw/basically/generate_code/statement_let.cpp
-     src/daw/basically/generate_code/statement_loop_do_while.cpp
      src/daw/basically/generate_code/statement_loop_for.cpp
      src/daw/basically/generate_code/statement_loop_for_each.cpp
      src/daw/basically/generate_code/statement_loop_loop_loopend.cpp
-     src/daw/basically/generate_code/statement_loop_while_wend.cpp
      src/daw/basically/generate_code/statement_operator.cpp
      src/daw/basically/generate_code/statement_return.cpp
      src/daw/basically/lexer.cpp

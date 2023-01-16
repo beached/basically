@@ -25,6 +25,10 @@ namespace daw::basically::ast {
 			                    identifier_name );
 		}
 
+		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
+			return IsConstant::Yes;
+		}
+
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;
 	};

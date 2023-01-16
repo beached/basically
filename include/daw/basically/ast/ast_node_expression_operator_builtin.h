@@ -36,9 +36,21 @@ namespace daw::basically::ast {
 		}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
+			if( left ) {
+				return fmt::format(
+				  R"({{"type":"binary expression","identifier":"{}","precedence":{},"left":{},"right":{}}})",
+				  identifier, precedence( ), left->to_json( ), right->to_json( ) );
+			}
 			return fmt::format(
-			  R"({{"type":"binary expression","identifier":"{}","precedence":{},"left":{},"right":{}}})",
-			  identifier, precedence( ), left->to_json( ), right->to_json( ) );
+			  R"({{"type":"unary expression","identifier":"{}","precedence":{},"right":{}}})",
+			  identifier, precedence( ), right->to_json( ) );
+		}
+
+		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
+			if( left ) {
+				return left->is_constant( ) and right->is_constant( );
+			}
+			return right->is_constant( );
 		}
 	};
 	using ASTNodeExpressionOperatorBuiltinPtr =

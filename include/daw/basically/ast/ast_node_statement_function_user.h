@@ -29,7 +29,7 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format(
 			  R"({{"type":"user function","identifier":"{}","params":{},"result type":"{}","body":{}}})",
-			  name, ast::to_json( params ), result_type, ast::to_json( body->body ) );
+			  name, ast::to_json( params ), ast::to_json( result_type ), ast::to_json( body->body ) );
 		}
 
 		[[nodiscard]] llvm::Value *

@@ -42,6 +42,14 @@ namespace daw::basically::ast {
 			  identifier, ast::to_json( params ) );
 		}
 
+		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
+			auto result = IsConstant::Yes;
+			for( auto const &p : params ) {
+				result = result and p->is_constant( );
+			}
+			return result;
+		}
+
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;
 	};

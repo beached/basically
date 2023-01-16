@@ -9,6 +9,7 @@
 #pragma once
 
 #include "ast_node_expression.h"
+#include "ast_node_identifier.h"
 
 #include <daw/daw_string_view.h>
 #include <daw/daw_unique_ptr.h>
@@ -17,18 +18,18 @@
 
 namespace daw::basically::ast {
 	struct ASTNodeStatementLet : ASTNode {
-		daw::string_view identifier;
+		ASTNodeIdentifierPtr identifier;
 		ASTNodeExpressionPtr rhs;
 
 		explicit constexpr ASTNodeStatementLet(
-		  daw::string_view ident, ASTNodeExpressionPtr rhs_expression )
-		  : identifier( ident )
+		  ASTNodeIdentifierPtr ident, ASTNodeExpressionPtr rhs_expression )
+		  : identifier( std::move( ident ) )
 		  , rhs( std::move( rhs_expression ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format(
-			  R"({{"type":"let statement","identifier":"{}","rhs":{}}})",
-			  identifier, ast::to_json( rhs ) );
+			  R"({{"type":"let statement","identifier":{},"rhs":{}}})",
+			  identifier->to_json( ), ast::to_json( rhs ) );
 		}
 
 		[[nodiscard]] llvm::Value *

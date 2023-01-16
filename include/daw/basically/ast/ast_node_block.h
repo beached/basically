@@ -26,6 +26,13 @@ namespace daw::basically::ast {
 			body.push_back( std::move( node ) );
 		}
 
+		constexpr void merge_after( daw::unique_ptr<ASTNodeBlock> other_body ) {
+			daw_fail_if( not other_body, "WTF" );
+			for( auto &&item : other_body->body ) {
+				body.push_back( std::move( item ) );
+			}
+		}
+
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format( R"({{"type":"block","body":{}}})",
 			                    ast::to_json( body ) );

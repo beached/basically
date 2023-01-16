@@ -13,7 +13,6 @@
 #include <daw/daw_unique_ptr.h>
 
 namespace daw::basically::ast {
-	enum class IsConstant : bool { No = false, Yes = true };
 	enum class ValueType {
 		/// The function/operator/expression definition is dependent on the
 		/// parameters
@@ -26,10 +25,16 @@ namespace daw::basically::ast {
 	};
 
 	struct ASTNodeExpressionValue : ASTNodeExpression {
+		IsConstant m_is_constant = IsConstant::No;
+
 		explicit ASTNodeExpressionValue( ) = default;
 
-		[[nodiscard]] constexpr virtual IsConstant
-		is_constant( ) const noexcept = 0;
+		explicit constexpr ASTNodeExpressionValue( IsConstant constant ) noexcept
+		  : m_is_constant( constant ) {}
+
+		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
+			return m_is_constant;
+		}
 
 		[[nodiscard]] constexpr virtual ValueType value_type( ) const noexcept = 0;
 	};

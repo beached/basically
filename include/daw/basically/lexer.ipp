@@ -55,7 +55,8 @@ namespace daw::basically::lexer {
 
 		constexpr char to_upper( char c ) {
 			if( c >= 'a' and c <= 'z' ) {
-				return c + ( 'a' - 'A' );
+				char result = c - ( 'a' - 'A' );
+				return result;
 			}
 			return c;
 		}

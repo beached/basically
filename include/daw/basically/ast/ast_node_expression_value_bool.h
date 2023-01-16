@@ -15,11 +15,6 @@
 namespace daw::basically::ast {
 	struct ASTNodeExpressionValueBoolean : ASTNodeExpressionValue {
 		bool value;
-		IsConstant m_is_constant = IsConstant::No;
-
-		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
-			return m_is_constant;
-		}
 
 		[[nodiscard]] constexpr ValueType value_type( ) const noexcept override {
 			return ValueType::Bool;
@@ -30,8 +25,8 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeExpressionValueBoolean(
 		  bool v, IsConstant constant ) noexcept
-		  : value( v )
-		  , m_is_constant( constant ) {}
+		  : ASTNodeExpressionValue( constant )
+		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format(

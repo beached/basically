@@ -17,6 +17,15 @@
 namespace daw::basically::ast {
 
 	enum class ASTNodeExpressionType { Value, Operator };
+	enum class IsConstant : bool { No = false, Yes = true };
+	constexpr IsConstant operator and( IsConstant const &l,
+	                                   IsConstant const &r ) noexcept {
+		return IsConstant{ static_cast<bool>( l ) and static_cast<bool>( r ) };
+	}
+
+	constexpr IsConstant operator not( IsConstant const &l ) noexcept {
+		return IsConstant{ not static_cast<bool>( l ) };
+	}
 
 	struct ASTNodeExpression : ASTNode {
 		explicit ASTNodeExpression( ) = default;
@@ -25,9 +34,37 @@ namespace daw::basically::ast {
 		expression_type( ) const noexcept {
 			return ASTNodeExpressionType::Value;
 		}
+
 		[[nodiscard]] virtual constexpr unsigned precedence( ) const noexcept {
 			return std::numeric_limits<unsigned>::max( );
 		}
+
+		[[nodiscard]] virtual constexpr IsConstant
+		is_constant( ) const noexcept = 0;
 	};
 	using ASTNodeExpressionPtr = daw::unique_ptr<ASTNodeExpression>;
+
+	struct ASTNodeExpressionBracketed : ASTNodeExpression {
+		ASTNodeExpressionPtr expression;
+
+		explicit constexpr ASTNodeExpressionBracketed( ASTNodeExpressionPtr expr )
+		  : expression( std::move( expr ) ) {}
+
+		[[nodiscard]] inline std::string to_json( ) const override {
+			return fmt::format(
+			  R"({{"type":"Bracketed expression","expression":{}}})",
+			  expression->to_json( ) );
+		}
+
+		[[nodiscard]] llvm::Value *
+		generate_code( compile::generate_code_state &state ) const override;
+
+		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
+			if( not expression ) {
+				return IsConstant::Yes;
+			}
+			return expression->is_constant( );
+		}
+	};
+
 } // namespace daw::basically::ast
