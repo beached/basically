@@ -19,11 +19,12 @@
 
 namespace daw::basically::ast {
 	struct ASTNodeStatementClass : ASTNode {
-		daw::string_view name;
+		std::string name;
 		daw::vector<ASTNodeStatementLetPtr> variables{ };
 		daw::vector<ASTNodeStatementFunctionPtr> functions{ };
 
-		explicit constexpr ASTNodeStatementClass( daw::string_view class_name ) noexcept
+		explicit constexpr ASTNodeStatementClass(
+		  daw::string_view class_name ) noexcept
 		  : name( class_name ) {}
 
 		constexpr void append_variable( ASTNodeStatementLetPtr node ) {
@@ -37,8 +38,7 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format(
 			  R"({{"type":"class","identifier":"{}","variables":{},"functions":{}}})",
-			  name, ast::to_json( variables ),
-			  ast::to_json( functions ) );
+			  name, ast::to_json( variables ), ast::to_json( functions ) );
 		}
 
 		[[nodiscard]] llvm::Value *

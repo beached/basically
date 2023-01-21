@@ -28,7 +28,7 @@ namespace daw::basically::ast {
 	using ASTNodeExpressionTypeIdPtr = daw::unique_ptr<ASTNodeExpressionTypeId>;
 
 	struct ASTNodeExpressionTypeName : ASTNodeExpressionTypeId {
-		daw::string_view identifier;
+		std::string identifier;
 
 		explicit constexpr ASTNodeExpressionTypeName( daw::string_view ident )
 		  : identifier( ident ) {}

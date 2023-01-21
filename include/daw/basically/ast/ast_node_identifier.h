@@ -13,9 +13,11 @@
 #include <daw/daw_string_view.h>
 #include <daw/daw_unique_ptr.h>
 
+#include <string>
+
 namespace daw::basically::ast {
 	struct ASTNodeIdentifier : ASTNodeExpression {
-		daw::string_view identifier_name;
+		std::string identifier_name;
 
 		explicit constexpr ASTNodeIdentifier( daw::string_view name ) noexcept
 		  : identifier_name( name ) {}

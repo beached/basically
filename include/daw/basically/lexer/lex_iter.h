@@ -33,7 +33,7 @@ namespace daw::basically::lexer {
 
 	private:
 		daw::string_view m_source = { };
-		value_type m_current_value{ LexTypes::Unknown, daw::string_view{} };
+		value_type m_current_value = { };
 
 	public:
 		explicit lex_iter( ) = default;

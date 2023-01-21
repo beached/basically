@@ -10,30 +10,39 @@
 
 #include "daw/basically/utility/daw_static_string.h"
 
+#include <daw/daw_always_false.h>
 #include <daw/daw_string_view.h>
 
 namespace daw::basically::builtins {
 	namespace {
-		template<utility::static_string /*OpName*/>
-		inline constexpr daw::Empty basic_operator_sv = { };
+		template<typename T>
+		struct unexpected_builtin_op {
+			static_assert( always_false_v<T>, "Unexpected builtin_op_name" );
+		};
+		template<utility::static_string OpName>
+		inline constexpr auto basic_operator_sv =
+		  unexpected_builtin_op<decltype( OpName )>{ };
 
 		template<>
-		inline constexpr daw::string_view basic_operator_sv<"+rhs"> = R"BASIC(
+		inline constexpr daw::string_view
+		  basic_operator_sv<utility::static_string{ "+rhs" }> = R"BASIC(
 OPERATOR +( value ) PRECEDENCE 2
 	RETURN value
 ENDOPERATOR
 	)BASIC";
 
 		template<>
-		inline constexpr daw::string_view basic_operator_sv<"-rhs"> = R"BASIC(
+		inline constexpr daw::string_view
+		  basic_operator_sv<utility::static_string{ "-rhs" }> = R"BASIC(
 OPERATOR -( value ) PRECEDENCE 2
 	RETURN 0 - value
 ENDOPERATOR
 	)BASIC";
 
 		template<>
-		inline constexpr daw::string_view basic_operator_sv<"lhs**rhs"> =
-		  R"BASIC(
+		inline constexpr daw::string_view
+		  basic_operator_sv<utility::static_string{ "lhs**rhs" }> =
+		    R"BASIC(
 OPERATOR **( base, exponent ) PRECEDENCE 1
 	ALIAS Arithmetic = TYPEOF( base )
 	IF base < 0 THEN
@@ -55,8 +64,9 @@ ENDOPERATOR
 	)BASIC";
 
 		template<>
-		inline constexpr daw::string_view basic_operator_sv<"lhs<=>rhs"> =
-		  R"BASIC(
+		inline constexpr daw::string_view
+		  basic_operator_sv<utility::static_string{ "lhs<=>rhs" }> =
+		    R"BASIC(
 OPERATOR <=>( lhs, rhs ) PRECEDENCE 7 AS Int32
 	IF lhs < rhs THEN
 		RETURN -1
@@ -68,8 +78,9 @@ ENDOPERATOR
 )BASIC";
 
 		template<>
-		inline constexpr daw::string_view basic_operator_sv<"lhs cmp rhs"> =
-		  R"BASIC(
+		inline constexpr daw::string_view
+		  basic_operator_sv<utility::static_string{ "lhs cmp rhs" }> =
+		    R"BASIC(
 OPERATOR cmp( lhs, rhs ) PRECEDENCE 7 AS Int32
 	RETURN lhs <=> rhs
 ENDOPERATOR

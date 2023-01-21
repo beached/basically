@@ -28,7 +28,7 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format(
 			  R"({{"type":"alias","identifier":{},"aliased_to":{}}})",
-			  identifier->to_json( ), aliased_to->to_json( ) );
+			  ast::to_json( identifier ), ast::to_json( aliased_to ) );
 		}
 
 		[[nodiscard]] llvm::Value *

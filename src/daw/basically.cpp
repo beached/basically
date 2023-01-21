@@ -28,9 +28,14 @@ FUNCTION main( )
 		x = x - 1
 	WEND
 	Let result = x
-	FOR n = 0 to 9
+	REM FOR n = 0 to 9
+	REM	result = foo( ) * result
+	REM NEXT
+  Let n = 0
+  WHILE n < 9
 		result = foo( ) * result
-	NEXT
+		n = n + 1
+	WEND
 	RETURN result + x * foo( ) * 2
 ENDFUNCTION
 )basic";
@@ -40,7 +45,7 @@ int main( ) {
 	                              daw::basically::lexer::lex_iter{ } );
 
 	auto ast = daw::basically::parser::parse( lex_parts );
-	auto ast_json = ast->to_json( );
+	auto ast_json = daw::basically::ast::to_json( ast );
 	std::cout << ast_json << '\n';
 	std::cout << "Done\n";
 }

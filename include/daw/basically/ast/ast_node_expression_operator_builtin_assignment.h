@@ -27,7 +27,7 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format(
 			  R"({{"type":"assignment","identifier":{},"expression":{}}})",
-			  left->to_json( ), right->to_json( ) );
+			  ast::to_json( left ), ast::to_json( right ) );
 		}
 
 		[[nodiscard]] llvm::Value *

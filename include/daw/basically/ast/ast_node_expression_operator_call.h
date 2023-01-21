@@ -53,11 +53,11 @@ namespace daw::basically::ast {
 			if( left ) {
 				return fmt::format(
 				  R"({{"type":"binary expression","identifier":"{}","precedence":{},"left":{},"right":{}}})",
-				  identifier, op_precedence, left->to_json( ), right->to_json( ) );
+				  identifier, op_precedence, ast::to_json( left ), ast::to_json( right ) );
 			}
 			return fmt::format(
 			  R"({{"type":"unary expression","identifier":"{}","precedence":{},"right":{}}})",
-			  identifier, op_precedence, right->to_json( ) );
+			  identifier, op_precedence, ast::to_json( right ) );
 		}
 
 		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {

@@ -19,11 +19,13 @@ namespace daw::basically::utility {
 	struct static_string {
 		char const value[N];
 
+	private:
 		template<std::size_t... Is>
 		DAW_ATTRIB_INLINE consteval static_string( char const *s,
 		                                           std::index_sequence<Is...> )
 		  : value{ s[Is]... } {}
 
+	public:
 		DAW_ATTRIB_INLINE consteval static_string( char const ( &s )[N] )
 		  : static_string( s, std::make_index_sequence<N>{ } ) {}
 
@@ -35,9 +37,11 @@ namespace daw::basically::utility {
 			return value;
 		}
 
-		DAW_ATTRIB_INLINE constexpr operator daw::string_view( ) const {
+		DAW_ATTRIB_INLINE explicit constexpr operator daw::string_view( ) const {
 			return daw::string_view( data( ), size( ) );
 		}
+
+		constexpr auto operator<=>( static_string const & ) const = default;
 	};
 	template<std::size_t N>
 	static_string( char const ( & )[N] ) -> static_string<N>;

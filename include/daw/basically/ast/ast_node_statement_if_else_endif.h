@@ -36,12 +36,12 @@ namespace daw::basically::ast {
 			if( false_block ) {
 				return fmt::format(
 				  R"({{"type":"if statement","condition":{},"if_true":{},"else":{}}})",
-				  condition->to_json( ), true_block->to_json( ),
-				  false_block->to_json( ) );
+				  ast::to_json( condition ), ast::to_json( true_block ),
+				  ast::to_json( false_block ) );
 			}
 			return fmt::format(
 			  R"({{"type":"if statement","condition":{},"if_true":{}}})",
-			  condition->to_json( ), true_block->to_json( ) );
+			  ast::to_json( condition ), ast::to_json( true_block ) );
 		}
 
 		[[nodiscard]] llvm::Value *

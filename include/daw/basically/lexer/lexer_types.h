@@ -69,14 +69,14 @@ namespace daw::basically {
 	};
 
 	struct LexValue {
-		LexTypes type{ };
-		daw::string_view part{ };
+		LexTypes type = LexTypes::Unknown;
+		std::string part = { };
 
 		LexValue( ) = default;
 
 		constexpr LexValue( LexTypes t, daw::string_view p ) noexcept
 		  : type( t )
-		  , part( p ) {}
+		  , part( p.data( ), p.size( ) ) {}
 
 		bool operator==( LexValue const & ) const = default;
 		bool operator!=( LexValue const & ) const = default;

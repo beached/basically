@@ -24,7 +24,7 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format( R"({{"type":"typeof","expression":{}}})",
-			                    expression->to_json( ) );
+			                    ast::to_json( expression ) );
 		}
 	};
 	using ASTNodeStatementTypeOfPtr = daw::unique_ptr<ASTNodeStatementTypeOf>;

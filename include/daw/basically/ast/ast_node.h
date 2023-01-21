@@ -39,7 +39,7 @@ namespace daw::basically::ast {
 
 		/*
 		[[nodiscard]] virtual constexpr unsigned precedence( ) const noexcept {
-			return std::numeric_limits<unsigned>::max( );
+		  return std::numeric_limits<unsigned>::max( );
 		}*/
 
 		ASTNode( ASTNode const & ) = delete;
@@ -77,7 +77,7 @@ namespace daw::basically::ast {
 			} else {
 				first = false;
 			}
-			s += to_json( elem );
+			s += ast::to_json( elem );
 		}
 		s += ']';
 		return s;

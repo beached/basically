@@ -53,7 +53,7 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return fmt::format(
 			  R"({{"type":"Bracketed expression","expression":{}}})",
-			  expression->to_json( ) );
+			  ast::to_json( expression ) );
 		}
 
 		[[nodiscard]] llvm::Value *

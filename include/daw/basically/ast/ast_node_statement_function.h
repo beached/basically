@@ -20,8 +20,8 @@
 #include <string>
 
 namespace daw::basically::ast {
-	struct ASTNodeStatementFunctionParam {
-		daw::string_view name{ };
+	struct ASTNodeStatementFunctionParam : ASTNode {
+		std::string name{ };
 		ASTNodeExpressionTypeNamePtr type{ };
 		ASTNodeExpressionPtr type_value{ };
 
@@ -29,17 +29,22 @@ namespace daw::basically::ast {
 		  daw::string_view param_name ) noexcept
 		  : name( param_name ) {}
 
-		[[nodiscard]] inline std::string to_json( ) const {
-			return fmt::format( R"({{"identifier":"{}","value":{}}})", name,
-			                    ast::to_json( type_value ) );
+		explicit constexpr ASTNodeStatementFunctionParam(
+		  daw::string_view param_name, ASTNodeExpressionPtr type_expr ) noexcept
+		  : name( param_name )
+		  , type_value( std::move( type_expr ) ) {}
+
+		[[nodiscard]] inline std::string to_json( ) const override {
+			return fmt::format( R"({{"identifier":"{}","type":{},"value":{}}})", name,
+			                    ast::to_json( type ), ast::to_json( type_value ) );
 		}
 	};
 	using ASTNodeStatementFunctionParamPtr =
 	  daw::unique_ptr<ASTNodeStatementFunctionParam>;
 
 	struct ASTNodeStatementFunction : ASTNode {
-		daw::string_view name;
-		daw::vector<ASTNodeStatementFunctionParam> params{ };
+		std::string name;
+		daw::vector<ASTNodeStatementFunctionParamPtr> params{ };
 		ASTNodeExpressionTypeNamePtr result_type{ };
 
 		explicit constexpr ASTNodeStatementFunction( daw::string_view func_name )

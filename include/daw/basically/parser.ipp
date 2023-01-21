@@ -117,7 +117,8 @@ namespace daw::basically::parser {
 						  parse_next_expression( lex_parts, state, expr_stack, true ) );
 					}
 					{
-						auto p = lex_parts[0].part;
+						auto pstr = lex_parts[0].part;
+						auto p = daw::string_view( pstr );
 						auto const is_all_symbol = [&]( daw::string_view haystack ) {
 							auto pos = haystack.find_first_not_of_if( lexer::is_symbol_char );
 							return pos == daw::string_view::npos;
@@ -133,7 +134,7 @@ namespace daw::basically::parser {
 							if( state.find_op( p ) ) {
 								lex_parts.add_prefix( );
 								lex_parts[0] = LexValue{ LexTypes::Identifier, p };
-								lex_parts[1].part.remove_prefix( p.size( ) );
+								lex_parts[1].part = lex_parts[1].part.substr( p.size( ) );
 								found = true;
 								do_again = true;
 								break;
@@ -150,7 +151,8 @@ namespace daw::basically::parser {
 					// Integer Literal
 					// Fits into uint64 for parsing
 					constexpr daw::string_view max_uint64_str = "18446744073709551615";
-					auto const num_str = lex_parts.pop_front( ).part;
+					auto const num_s = lex_parts.pop_front( ).part;
+					auto const num_str = daw::string_view( num_s );
 					if( num_str.size( ) < max_uint64_str.size( ) or
 					    ( num_str.size( ) == max_uint64_str.size( ) and
 					      num_str <= max_uint64_str ) ) {
@@ -502,77 +504,81 @@ namespace daw::basically::parser {
 
 		[[nodiscard]] constexpr ast::ASTNodeBlockPtr
 		parse_statement_loop_for( lexer_range &lex_parts, parser_state &state ) {
-			// `FOR counter = start_expr TO last_expr {STEP
-			// by_how_much_expr}`...`NEXT`
-			daw_fail_if( lex_parts[0].type != LexTypes::Identifier,
-			             "Expected identifier" );
-			auto counter_param_name = lex_parts.pop_front( ).part;
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::Equal,
-			             "Missing assignment = in FOR loop counter" );
-			auto counter_param = daw::make_unique<ast::ASTNodeStatementLet>(
-			  daw::make_unique<ast::ASTNodeIdentifier>( counter_param_name ),
-			  parse_expression<LexTypes::To>( lex_parts, state ) );
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::To,
-			             "Missing assignment TO in FOR loop" );
-
-			auto last_expr = parse_expression<LexTypes::Step, LexTypes::EndOfLine>(
-			  lex_parts, state );
-			// Build exit condition
-			auto step_expr = [&]( ) -> ast::ASTNodeExpressionPtr {
-				if( lex_parts[0].type == LexTypes::Step ) {
-					auto result =
-					  parse_expression<LexTypes::EndOfLine>( lex_parts, state );
-					daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
-					             "Expected end of line at end of FOR statement" );
-					return result;
-				}
-				daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
-				             "Expected end of line at end of FOR statement" );
-				return daw::make_unique<ast::ASTNodeExpressionValueInt32>(
-				  1, ast::IsConstant::Yes );
-			}( );
-
-            if( step_expr->is_constant( ) ) {
-
-            }
-			auto loop_body = parse_block<LexTypes::Next>( lex_parts, state, true );
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::Next,
-			             "Expected NEXT statement after FOR loop block" );
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
-			             "Expected end of line after NEXT statement" );
-			// New block
-			// Create a let expression for counter
-			// Start Loop
-			// Add condition as If counter >= counter_end THEN \n Break \n ENDIF
-			// Add Loop Body
-			// Add Step expression as counter_name = counter_name + (step_expr)
-			// End of Block
-			auto for_block = daw::make_unique<ast::ASTNodeBlock>( );
-			for_block->append( std::move( counter_param ) );
-			auto loop_block = daw::make_unique<ast::ASTNodeBlock>( );
-			{
-				auto precedence = state.find_op( ">=" )->precedence;
-				auto if_cond = daw::make_unique<ast::ASTNodeExpressionOperatorCall>(
-				  ">=", precedence,
-				  daw::make_unique<ast::ASTNodeIdentifier>( counter_param_name ),
-				  std::move( last_expr ) );
-				auto if_true_block = daw::make_unique<ast::ASTNodeBlock>( );
-				if_true_block->append(
-				  daw::make_unique<ast::ASTNodeStatementBreak>( ) );
-				auto if_check = daw::make_unique<ast::ASTNodeStatementIfElseEndIf>(
-				  std::move( if_cond ), std::move( if_true_block ) );
-				loop_block->append( std::move( if_check ) );
-			}
-			loop_block->merge_after( std::move( loop_body ) );
-			{
-				auto op = [&] {
-					if( step_expr->va
-				}( );
-				auto precedence = state.find_op( "+" )->precedence;
-				auto assign_expr =
-				  daw::make_unique<ast::ASTNodeExpressionOperatorBuiltinAssignment>( );
-			}
+			return { };
 		}
+		/*
+		// `FOR counter = start_expr TO last_expr {STEP
+		// by_how_much_expr}`...`NEXT`
+		daw_fail_if( lex_parts[0].type != LexTypes::Identifier,
+		             "Expected identifier" );
+		auto counter_param_name = lex_parts.pop_front( ).part;
+		daw_fail_if( lex_parts.pop_front( ).type != LexTypes::Equal,
+		             "Missing assignment = in FOR loop counter" );
+		auto counter_param = daw::make_unique<ast::ASTNodeStatementLet>(
+		  daw::make_unique<ast::ASTNodeIdentifier>( counter_param_name ),
+		  parse_expression<LexTypes::To>( lex_parts, state ) );
+		daw_fail_if( lex_parts.pop_front( ).type != LexTypes::To,
+		             "Missing assignment TO in FOR loop" );
+
+		auto last_expr = parse_expression<LexTypes::Step, LexTypes::EndOfLine>(
+		  lex_parts, state );
+		// Build exit condition
+		auto step_expr = [&]( ) -> ast::ASTNodeExpressionPtr {
+		  if( lex_parts[0].type == LexTypes::Step ) {
+		    auto result =
+		      parse_expression<LexTypes::EndOfLine>( lex_parts, state );
+		    daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
+		                 "Expected end of line at end of FOR statement" );
+		    return result;
+		  }
+		  daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
+		               "Expected end of line at end of FOR statement" );
+		  return daw::make_unique<ast::ASTNodeExpressionValueInt32>(
+		    1, ast::IsConstant::Yes );
+		}( );
+
+		      if( step_expr->is_constant( ) ) {
+
+		      }
+		auto loop_body = parse_block<LexTypes::Next>( lex_parts, state, true );
+		daw_fail_if( lex_parts.pop_front( ).type != LexTypes::Next,
+		             "Expected NEXT statement after FOR loop block" );
+		daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
+		             "Expected end of line after NEXT statement" );
+		// New block
+		// Create a let expression for counter
+		// Start Loop
+		// Add condition as If counter >= counter_end THEN \n Break \n ENDIF
+		// Add Loop Body
+		// Add Step expression as counter_name = counter_name + (step_expr)
+		// End of Block
+		auto for_block = daw::make_unique<ast::ASTNodeBlock>( );
+		for_block->append( std::move( counter_param ) );
+		auto loop_block = daw::make_unique<ast::ASTNodeBlock>( );
+		{
+		  auto precedence = state.find_op( ">=" )->precedence;
+		  auto if_cond = daw::make_unique<ast::ASTNodeExpressionOperatorCall>(
+		    ">=", precedence,
+		    daw::make_unique<ast::ASTNodeIdentifier>( counter_param_name ),
+		    std::move( last_expr ) );
+		  auto if_true_block = daw::make_unique<ast::ASTNodeBlock>( );
+		  if_true_block->append(
+		    daw::make_unique<ast::ASTNodeStatementBreak>( ) );
+		  auto if_check = daw::make_unique<ast::ASTNodeStatementIfElseEndIf>(
+		    std::move( if_cond ), std::move( if_true_block ) );
+		  loop_block->append( std::move( if_check ) );
+		}
+		loop_block->merge_after( std::move( loop_body ) );
+		{
+		  auto op = [&] {
+		    if( step_expr->va
+		  }( );
+		  auto precedence = state.find_op( "+" )->precedence;
+		  auto assign_expr =
+		    daw::make_unique<ast::ASTNodeExpressionOperatorBuiltinAssignment>( );
+		}
+	}
+	*/
 
 		[[nodiscard]] /*constexpr*/ ast::ASTNodeStatementLoopForEachPtr
 		parse_statement_loop_for_each( lexer_range &lex_parts,
@@ -661,8 +667,9 @@ namespace daw::basically::parser {
 				if( lex_parts[0].type == LexTypes::Equal ) {
 					daw_fail_if( lex_parts.pop_front( ).type != LexTypes::Equal,
 					             "Expected = token" );
-					func->append_param(
+					auto param = daw::make_unique<ast::ASTNodeStatementFunctionParam>(
 					  ident, parse_expression<LexTypes::EndOfLine>( lex_parts, state ) );
+					func->params.push_back( std::move( param ) );
 				} else {
 					daw_fail_if( ( not any_of<LexTypes::RightBracket, LexTypes::Comma>(
 					               lex_parts[0].type ) ),
@@ -670,7 +677,9 @@ namespace daw::basically::parser {
 					if( lex_parts[0].type == LexTypes::Comma ) {
 						lex_parts.remove_prefix( );
 					}
-					func->append_param( ident, nullptr );
+					func->params.push_back(
+					  daw::make_unique<ast::ASTNodeStatementFunctionParam>( ident,
+					                                                        nullptr ) );
 				}
 				++param_count;
 			}
@@ -686,9 +695,8 @@ namespace daw::basically::parser {
 					lex_parts.remove_prefix( );
 					daw_fail_if( lex_parts[0].type != LexTypes::Integer,
 					             "Expected number" );
-					auto u =
-					  daw::parser::parse_unsigned_int<unsigned>( lex_parts[0].part );
-					lex_parts.remove_prefix( );
+					auto u = daw::parser::parse_unsigned_int<unsigned>(
+					  daw::string_view( lex_parts.pop_front( ).part ) );
 					return u;
 				} else {
 					return param_type == operator_type::Prefix ? 3U : 7U;
@@ -833,16 +841,21 @@ namespace daw::basically::parser {
 			state.register_operator_def( "|", operator_type::Infix, 8 );
 			state.register_operator_def( "XOR", operator_type::Infix, 8 );
 			state.register_operator_def( "^", operator_type::Infix, 8 );
-			state.register_operator_def( parse_builtin<LexTypes::Operator>(
-			  builtins::basic_operator_sv<"+rhs">, state ) );
-			state.register_operator_def( parse_builtin<LexTypes::Operator>(
-			  builtins::basic_operator_sv<"-rhs">, state ) );
-			state.register_operator_def( parse_builtin<LexTypes::Operator>(
-			  builtins::basic_operator_sv<"lhs**rhs">, state ) );
-			state.register_operator_def( parse_builtin<LexTypes::Operator>(
-			  builtins::basic_operator_sv<"lhs<=>rhs">, state ) );
-			state.register_operator_def( parse_builtin<LexTypes::Operator>(
-			  builtins::basic_operator_sv<"lhs cmp rhs">, state ) );
+			daw::string_view cur_op = builtins::basic_operator_sv<"+rhs">;
+			state.register_operator_def(
+			  parse_builtin<LexTypes::Operator>( cur_op, state ) );
+			cur_op = builtins::basic_operator_sv<"-rhs">;
+			state.register_operator_def(
+			  parse_builtin<LexTypes::Operator>( cur_op, state ) );
+			cur_op = builtins::basic_operator_sv<"lhs**rhs">;
+			state.register_operator_def(
+			  parse_builtin<LexTypes::Operator>( cur_op, state ) );
+			cur_op = builtins::basic_operator_sv<"lhs<=>rhs">;
+			state.register_operator_def(
+			  parse_builtin<LexTypes::Operator>( cur_op, state ) );
+			cur_op = builtins::basic_operator_sv<"lhs cmp rhs">;
+			state.register_operator_def(
+			  parse_builtin<LexTypes::Operator>( cur_op, state ) );
 		}
 	} // namespace
 

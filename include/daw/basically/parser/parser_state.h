@@ -22,20 +22,20 @@
 
 namespace daw::basically::parser {
 	struct function_definition_item {
-		daw::string_view name;
-		daw::string_view class_name;
+		std::string name;
+		std::string class_name;
 		daw::not_null<ast::ASTNodeStatementFunction const *> node;
 	};
 
 	struct function_call_item {
-		daw::string_view name;
-		daw::string_view class_name;
+		std::string name;
+		std::string class_name;
 		daw::not_null<ast::ASTNodeExpressionFunctionCall const *> node;
 	};
 
 	struct operator_reg_item {
 		unsigned precedence;
-		daw::string_view name;
+		std::string name;
 		operator_type type;
 
 		constexpr operator_reg_item( daw::string_view op_name,
@@ -71,7 +71,7 @@ namespace daw::basically::parser {
 		daw::vector<operator_item> operators{ };
 		daw::vector<function_call_item> function_calls{ };
 		daw::vector<function_definition_item> function_definitions{ };
-		daw::string_view current_class{ };
+		std::string current_class{ };
 
 		parser_state( ) = default;
 
@@ -116,7 +116,7 @@ namespace daw::basically::parser {
 			                                               : operator_type::Infix;
 			auto precedence = op->precedence( );
 			if( not DAW_IS_CONSTANT_EVALUATED( ) ) {
-				std::cout << "json\n" << op->to_json( ) << "\n\n";
+				std::cout << "json\n" << ast::to_json( op ) << "\n\n";
 			}
 			daw_fail_if( find_op( name, op_type ),
 			             "Attempt to register more than one op with same sequence" );
@@ -128,9 +128,7 @@ namespace daw::basically::parser {
 		constexpr void
 		register_function_call( ast::ASTNodeExpressionFunctionCall const &fc ) {
 			function_calls.emplace_back( function_call_item{
-			  .name = static_cast<daw::string_view>( fc.identifier ),
-			  .class_name = static_cast<daw::string_view>( current_class ),
-			  .node = &fc } );
+			  .name = fc.identifier, .class_name = current_class, .node = &fc } );
 		}
 
 		constexpr void register_function_definition(
@@ -141,12 +139,12 @@ namespace daw::basically::parser {
 
 		constexpr void enter_class( daw::string_view name ) {
 			assert( current_class.empty( ) );
-			current_class = name;
+			current_class = static_cast<std::string>( name );
 		}
 
 		constexpr void exit_class( daw::string_view name ) {
 			assert( current_class == name );
-			current_class = daw::string_view{ };
+			current_class = { };
 		}
 	};
 } // namespace daw::basically::parser

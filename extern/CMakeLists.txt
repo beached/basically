@@ -11,10 +11,10 @@ include( FetchContent )
 set( DAW_ENABLE_TESTING OFF )
 
 FetchContent_Declare(
-        daw_header_libraries
-        GIT_REPOSITORY https://github.com/beached/header_libraries.git
-        GIT_TAG master
+        daw_read_write
+        GIT_REPOSITORY https://github.com/beached/daw_read_write.git
+        GIT_TAG release
 )
 
-FetchContent_MakeAvailable( daw_header_libraries )
+FetchContent_MakeAvailable( daw_read_write )
 
