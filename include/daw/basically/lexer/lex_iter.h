@@ -19,7 +19,7 @@
 #include <iterator>
 
 namespace daw::basically::lexer {
-	DAW_IMPL_CX LexValue get_next_token( daw::string_view &source );
+	[[nodiscard]] DAW_IMPL_CX LexValue get_next_token( daw::string_view &source );
 	inline constexpr auto match_ws = any_of<' ', '\t'>;
 
 	struct lex_iter {
@@ -33,15 +33,17 @@ namespace daw::basically::lexer {
 
 	private:
 		daw::string_view m_source = { };
-		value_type m_current_value = { };
+		LexValue m_current_value = { LexTypes::Unknown, daw::string_view{ } };
 
 	public:
 		explicit lex_iter( ) = default;
 
 		explicit constexpr lex_iter( daw::string_view source )
-		  : m_source( source ) {
-			m_source.trim_prefix( );
-			m_current_value = value_type{ LexTypes::StartOfFile, m_source };
+		  : m_source( source.trim_prefix( ) )
+		  , m_current_value{ LexTypes::StartOfFile, m_source } {}
+
+		constexpr void trim_spaces( ) {
+			m_source.remove_prefix_while( match_ws );
 		}
 
 		[[nodiscard]] constexpr const_reference operator*( ) const {
@@ -59,7 +61,7 @@ namespace daw::basically::lexer {
 		constexpr lex_iter &operator++( ) {
 			assert( not( m_current_value.type == LexTypes::Unknown and
 			             m_source.data( ) == nullptr ) );
-			m_source.remove_prefix_while( match_ws );
+			trim_spaces( );
 			if( m_source.empty( ) and m_current_value.type == LexTypes::EndOfFile ) {
 				m_current_value.type = LexTypes::Unknown;
 				m_source = daw::string_view{ };
@@ -69,7 +71,7 @@ namespace daw::basically::lexer {
 			return *this;
 		}
 
-		[[nodiscard]] constexpr lex_iter operator++( int ) {
+		[[nodiscard]] constexpr lex_iter operator++( int ) & {
 			auto result = *this;
 			this->operator++( );
 			return result;

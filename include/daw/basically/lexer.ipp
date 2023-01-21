@@ -171,7 +171,8 @@ namespace daw::basically::lexer {
 		}
 	} // namespace
 
-	DAW_IMPL_CX LexValue get_next_token( daw::string_view &source ) {
+	[[nodiscard]] DAW_IMPL_CX LexValue
+	get_next_token( daw::string_view &source ) {
 		constexpr auto default_case = []( auto &src ) {
 			auto result = LexValue{ LexTypes::Identifier,
 			                        src.pop_front_until( is_stop_char, nodiscard ) };
