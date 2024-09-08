@@ -39,8 +39,11 @@ namespace daw::basically::ast {
 		}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format( R"({{"type":"type name","name":"{}"}})", identifier );
+			return std::format( R"({{"type":"type name","name":"{}"}})", identifier );
 		}
+
+		[[nodiscard]] llvm::Type *
+		get_llvm_type( compile::generate_code_state &state ) const;
 	};
 	using ASTNodeExpressionTypeNamePtr =
 	  daw::unique_ptr<ASTNodeExpressionTypeName>;

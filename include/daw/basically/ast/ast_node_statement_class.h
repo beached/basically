@@ -36,7 +36,7 @@ namespace daw::basically::ast {
 		}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format(
+			return std::format(
 			  R"({{"type":"class","identifier":"{}","variables":{},"functions":{}}})",
 			  name, ast::to_json( variables ), ast::to_json( functions ) );
 		}

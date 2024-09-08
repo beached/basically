@@ -54,7 +54,7 @@ namespace daw::basically::ast {
 		}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format(
+			return std::format(
 			  R"({{"type":"Int1 value","is_constant":{},"value":{}}})",
 			  static_cast<bool>( m_is_constant ), value );
 		}
@@ -93,7 +93,7 @@ namespace daw::basically::ast {
 		}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format(
+			return std::format(
 			  R"({{"type":"UInt1 value","is_constant":{},"value":{}}})",
 			  static_cast<bool>( m_is_constant ), value );
 		}
@@ -124,7 +124,7 @@ namespace daw::basically::ast {
 		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format(
+			return std::format(
 			  R"({{"type":"Int8 value","is_constant":{},"value":{}}})",
 			  static_cast<bool>( m_is_constant ), value );
 		}
@@ -155,7 +155,7 @@ namespace daw::basically::ast {
 		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format(
+			return std::format(
 			  R"({{"type":"UInt8 value","is_constant":{},"value":{}}})",
 			  static_cast<bool>( m_is_constant ), value );
 		}
@@ -186,7 +186,7 @@ namespace daw::basically::ast {
 		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format(
+			return std::format(
 			  R"({{"type":"Int16 value","is_constant":{},"value":{}}})",
 			  static_cast<bool>( m_is_constant ), value );
 		}
@@ -217,7 +217,7 @@ namespace daw::basically::ast {
 		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format(
+			return std::format(
 			  R"({{"type":"UInt16 value","is_constant":{},"value":{}}})",
 			  static_cast<bool>( m_is_constant ), value );
 		}
@@ -248,7 +248,7 @@ namespace daw::basically::ast {
 		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format(
+			return std::format(
 			  R"({{"type":"Int32 value","is_constant":{},"value":{}}})",
 			  static_cast<bool>( m_is_constant ), value );
 		}
@@ -279,7 +279,7 @@ namespace daw::basically::ast {
 		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format(
+			return std::format(
 			  R"({{"type":"UInt32 value","is_constant":{},"value":{}}})",
 			  static_cast<bool>( m_is_constant ), value );
 		}
@@ -311,7 +311,7 @@ namespace daw::basically::ast {
 		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format(
+			return std::format(
 			  R"({{"type":"Int64 value","is_constant":{},"value":{}}})",
 			  static_cast<bool>( m_is_constant ), value );
 		}
@@ -343,7 +343,7 @@ namespace daw::basically::ast {
 		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format(
+			return std::format(
 			  R"({{"type":"UInt64 value","is_constant":{},"value":{}}})",
 			  static_cast<bool>( m_is_constant ), value );
 		}
@@ -375,7 +375,7 @@ namespace daw::basically::ast {
 		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format(
+			return std::format(
 			  R"({{"type":"Int128 value","is_constant":{},"value":{}}})",
 			  static_cast<bool>( m_is_constant ), value );
 		}
@@ -408,7 +408,7 @@ namespace daw::basically::ast {
 		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format(
+			return std::format(
 			  R"({{"type":"UInt128 value","is_constant":{},"value":{}}})",
 			  static_cast<bool>( m_is_constant ), value );
 		}

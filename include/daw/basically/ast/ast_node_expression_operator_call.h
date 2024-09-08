@@ -16,7 +16,7 @@
 
 namespace daw::basically::ast {
 	struct ASTNodeExpressionOperatorCall : ASTNodeExpression {
-		daw::string_view identifier;
+		std::string identifier;
 		unsigned op_precedence;
 		ASTNodeExpressionPtr left{ };
 		ASTNodeExpressionPtr right;
@@ -51,11 +51,12 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			if( left ) {
-				return fmt::format(
+				return std::format(
 				  R"({{"type":"binary expression","identifier":"{}","precedence":{},"left":{},"right":{}}})",
-				  identifier, op_precedence, ast::to_json( left ), ast::to_json( right ) );
+				  identifier, op_precedence, ast::to_json( left ),
+				  ast::to_json( right ) );
 			}
-			return fmt::format(
+			return std::format(
 			  R"({{"type":"unary expression","identifier":"{}","precedence":{},"right":{}}})",
 			  identifier, op_precedence, ast::to_json( right ) );
 		}

@@ -11,10 +11,11 @@
 #include "ast_node_expression.h"
 #include "ast_node_identifier.h"
 
+#include <daw/daw_formatters.h>
 #include <daw/daw_string_view.h>
 #include <daw/daw_unique_ptr.h>
 
-#include <fmt/format.h>
+#include <format>
 
 namespace daw::basically::ast {
 	struct ASTNodeStatementLet : ASTNode {
@@ -27,7 +28,7 @@ namespace daw::basically::ast {
 		  , rhs( std::move( rhs_expression ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format(
+			return std::format(
 			  R"({{"type":"let statement","identifier":{},"rhs":{}}})",
 			  ast::to_json( identifier ), ast::to_json( rhs ) );
 		}

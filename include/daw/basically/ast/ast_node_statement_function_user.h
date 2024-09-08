@@ -27,8 +27,8 @@ namespace daw::basically::ast {
 		  : ASTNodeStatementFunction( func_name ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format(
-			  R"({{"type":"user function","identifier":"{}","params":{},"result type":"{}","body":{}}})",
+			return std::format(
+			  R"({{"type":"user function","identifier":"{}","params":{},"result type":{},"body":{}}})",
 			  name, ast::to_json( params ), ast::to_json( result_type ), ast::to_json( body->body ) );
 		}
 

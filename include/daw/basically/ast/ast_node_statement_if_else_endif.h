@@ -34,12 +34,12 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			if( false_block ) {
-				return fmt::format(
+				return std::format(
 				  R"({{"type":"if statement","condition":{},"if_true":{},"else":{}}})",
 				  ast::to_json( condition ), ast::to_json( true_block ),
 				  ast::to_json( false_block ) );
 			}
-			return fmt::format(
+			return std::format(
 			  R"({{"type":"if statement","condition":{},"if_true":{}}})",
 			  ast::to_json( condition ), ast::to_json( true_block ) );
 		}

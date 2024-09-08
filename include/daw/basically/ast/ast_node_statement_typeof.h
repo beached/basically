@@ -23,7 +23,7 @@ namespace daw::basically::ast {
 		}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format( R"({{"type":"typeof","expression":{}}})",
+			return std::format( R"({{"type":"typeof","expression":{}}})",
 			                    ast::to_json( expression ) );
 		}
 	};

@@ -29,7 +29,7 @@ namespace daw::basically::ast {
 		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format(
+			return std::format(
 			  R"({{"type":"Bool value","is_constant":{},"value":{}}})",
 			  static_cast<bool>( m_is_constant ), value );
 		}

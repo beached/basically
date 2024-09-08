@@ -35,10 +35,11 @@ namespace daw::basically::ast {
 		  , type_value( std::move( type_expr ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format( R"({{"identifier":"{}","type":{},"value":{}}})", name,
+			return std::format( R"({{"identifier":"{}","type":{},"value":{}}})", name,
 			                    ast::to_json( type ), ast::to_json( type_value ) );
 		}
 	};
+
 	using ASTNodeStatementFunctionParamPtr =
 	  daw::unique_ptr<ASTNodeStatementFunctionParam>;
 

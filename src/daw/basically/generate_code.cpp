@@ -18,9 +18,11 @@ namespace daw::basically::compile {
 		std::cerr << static_cast<std::string_view>( sv ) << '\n';
 		return nullptr;
 	}
-	void compile( ast::ASTNode const &ast ) {
+
+	void compile( ast::ASTNodeBlockPtr const &ast ) {
+		daw_fail_if( not ast, "Precondition failure, null AST" );
 		auto state = generate_code_state( );
-		auto code = ast.generate_code( state );
+		auto code = ast->generate_code( state );
 		(void)code;
 	}
 } // namespace daw::basically::compile

@@ -11,9 +11,10 @@
 #include "daw/basically/defines.h"
 #include "daw/basically/errors.h"
 
+#include <daw/daw_formatters.h>
 #include <daw/daw_unique_ptr.h>
 
-#include <fmt/format.h>
+#include <format>
 #include <iterator>
 #include <limits>
 #include <llvm/IR/Value.h>

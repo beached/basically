@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <daw/daw_unique_ptr.h>
+
 #include <llvm/ADT/APFloat.h>
 #include <llvm/ADT/STLExtras.h>
 #include <llvm/IR/BasicBlock.h>
@@ -26,7 +28,8 @@ namespace daw::basically::compile {
 	struct generate_code_state {
 		llvm::LLVMContext ctx{ };
 		llvm::IRBuilder<> builder{ ctx };
-		std::unique_ptr<llvm::Module> module{ };
+		daw::unique_ptr<llvm::Module> module =
+		  daw::make_unique<llvm::Module>( "basically", ctx );
 		std::map<std::string, llvm::Value *> named_values{ };
 
 		explicit generate_code_state( ) = default;

@@ -10,7 +10,10 @@
 
 #include "ast_node_expression_value.h"
 
+#include <daw/daw_formatters.h>
 #include <daw/daw_unique_ptr.h>
+
+#include <format>
 
 namespace daw::basically::ast {
 	struct ASTNodeExpressionValueFloat : ASTNodeExpressionValue {
@@ -29,7 +32,7 @@ namespace daw::basically::ast {
 		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format(
+			return std::format(
 			  R"({{"type":"float value","is_constant":{},"value":{}}})",
 			  static_cast<bool>( m_is_constant ), value );
 		}

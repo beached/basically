@@ -9,6 +9,7 @@
 #pragma once
 
 #include <daw/daw_contiguous_view.h>
+#include <daw/daw_iter_view.h>
 #include <daw/daw_string_view.h>
 
 namespace daw::basically {
@@ -16,6 +17,7 @@ namespace daw::basically {
 		Unknown,
 		Alias,
 		As,
+		Block,
 		Break,
 		Catch,
 		Class,
@@ -24,6 +26,7 @@ namespace daw::basically {
 		Dot,
 		Else,
 		ElseIf,
+		EndBlock,
 		EndClass,
 		EndFunction,
 		EndIf,
@@ -72,9 +75,9 @@ namespace daw::basically {
 		LexTypes type = LexTypes::Unknown;
 		std::string part = { };
 
-		LexValue( ) = default;
+		explicit LexValue( ) = default;
 
-		constexpr LexValue( LexTypes t, daw::string_view p ) noexcept
+		explicit constexpr LexValue( LexTypes t, daw::string_view p ) noexcept
 		  : type( t )
 		  , part( p.data( ), p.size( ) ) {}
 

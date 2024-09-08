@@ -23,7 +23,7 @@ namespace daw::basically::ast {
 		explicit ASTNodeStatementLoopForEach( ) = default;
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format(
+			return std::format(
 			  R"({{"type":"Loop ForEach","variable init":{},"variable source":{},"body":{}}})",
 			  ast::to_json( variable_init ), ast::to_json( variable_source ),
 			  ast::to_json( loop_body->body ) );

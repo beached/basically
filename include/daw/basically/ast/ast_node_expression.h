@@ -51,7 +51,7 @@ namespace daw::basically::ast {
 		  : expression( std::move( expr ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format(
+			return std::format(
 			  R"({{"type":"Bracketed expression","expression":{}}})",
 			  ast::to_json( expression ) );
 		}

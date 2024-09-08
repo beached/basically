@@ -11,7 +11,7 @@
 #include "ast.h"
 
 namespace daw::basically::compile {
-	void compile( ast::ASTNode const & ast );
+	void compile( ast::ASTNodeBlockPtr const & ast );
 }
 
 

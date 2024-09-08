@@ -15,9 +15,12 @@
 #include <iostream>
 
 namespace daw::basically::impl {
-	[[noreturn, gnu::noinline]] inline void
+	[[noreturn]] DAW_ATTRIB_NOINLINE inline void
 	do_error( daw::string_view error_message ) {
-		std::cerr << "Error: " << static_cast<std::string>( error_message ) << '\n';
+		std::cerr << "Error: ";
+		std::cerr.write( error_message.data( ),
+		                 static_cast<std::streamsize>( error_message.size( ) ) );
+		std::cerr << '\n';
 		std::terminate( );
 	}
 } // namespace daw::basically::impl
@@ -38,5 +41,4 @@ namespace daw::basically::impl {
 		}                                                              \
 	} while( false )
 
-#define not_implemented( ) \
-	::daw::basically::impl::do_error( "Not implemented" )
+#define not_implemented( ) ::daw::basically::impl::do_error( "Not implemented" )

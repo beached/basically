@@ -115,9 +115,11 @@ namespace daw::basically::parser {
 			auto op_type = op->m_func->params.size( ) == 1 ? operator_type::Prefix
 			                                               : operator_type::Infix;
 			auto precedence = op->precedence( );
+#if defined( DAW_SHOW_OPERATOR_REGISTRATION )
 			if( not DAW_IS_CONSTANT_EVALUATED( ) ) {
 				std::cout << "json\n" << ast::to_json( op ) << "\n\n";
 			}
+#endif
 			daw_fail_if( find_op( name, op_type ),
 			             "Attempt to register more than one op with same sequence" );
 			operators.emplace_back( operator_reg_item{ name, op_type, precedence },

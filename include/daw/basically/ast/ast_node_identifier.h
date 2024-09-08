@@ -23,7 +23,7 @@ namespace daw::basically::ast {
 		  : identifier_name( name ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format( R"({{"type":"Identifier","name":"{}"}})",
+			return std::format( R"({{"type":"Identifier","name":"{}"}})",
 			                    identifier_name );
 		}
 

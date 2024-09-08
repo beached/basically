@@ -26,7 +26,7 @@ namespace daw::basically::ast {
 		  , aliased_to( std::move( rhs ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format(
+			return std::format(
 			  R"({{"type":"alias","identifier":{},"aliased_to":{}}})",
 			  ast::to_json( identifier ), ast::to_json( aliased_to ) );
 		}

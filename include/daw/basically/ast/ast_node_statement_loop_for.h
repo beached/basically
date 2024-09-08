@@ -32,7 +32,7 @@ namespace daw::basically::ast {
 		  , loop_body( std::move( body ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format(
+			return std::format(
 			  R"({{"type":"Loop For","variable init":{},"variable end":{},"step change":{},"body":{}}})",
 			  ast::to_json( counter_var ), ast::to_json( counter_end ),
 			  ast::to_json( counter_step ), ast::to_json( loop_body->body ) );

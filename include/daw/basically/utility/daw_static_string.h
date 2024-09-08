@@ -9,6 +9,7 @@
 #pragma once
 
 #include <daw/daw_attributes.h>
+#include <daw/daw_consteval.h>
 #include <daw/daw_string_view.h>
 
 #include <cstddef>
@@ -21,15 +22,15 @@ namespace daw::basically::utility {
 
 	private:
 		template<std::size_t... Is>
-		DAW_ATTRIB_INLINE consteval static_string( char const *s,
-		                                           std::index_sequence<Is...> )
+		DAW_ATTRIB_INLINE DAW_CONSTEVAL static_string( char const *s,
+		                                               std::index_sequence<Is...> )
 		  : value{ s[Is]... } {}
 
 	public:
-		DAW_ATTRIB_INLINE consteval static_string( char const ( &s )[N] )
+		DAW_ATTRIB_INLINE DAW_CONSTEVAL static_string( char const ( &s )[N] )
 		  : static_string( s, std::make_index_sequence<N>{ } ) {}
 
-		DAW_ATTRIB_INLINE consteval static std::size_t size( ) noexcept {
+		DAW_ATTRIB_INLINE DAW_CONSTEVAL static std::size_t size( ) noexcept {
 			return N - 1;
 		}
 

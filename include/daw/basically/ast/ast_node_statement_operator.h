@@ -27,7 +27,7 @@ namespace daw::basically::ast {
 		  , m_precedence( precedence ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format(
+			return std::format(
 			  R"({{"type":"Operator","precedence":{},"function":{}}})", m_precedence,
 			  ast::to_json( m_func ) );
 		}

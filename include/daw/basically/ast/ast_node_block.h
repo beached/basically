@@ -34,7 +34,7 @@ namespace daw::basically::ast {
 		}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return fmt::format( R"({{"type":"block","body":{}}})",
+			return std::format( R"({{"type":"block","body":{}}})",
 			                    ast::to_json( body ) );
 		}
 

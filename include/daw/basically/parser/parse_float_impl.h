@@ -10,6 +10,7 @@
 
 #include "daw_fp_fallback.h"
 
+#include <daw/daw_constant.h>
 #include <daw/daw_cxmath.h>
 #include <daw/daw_likely.h>
 #include <daw/daw_restrict.h>

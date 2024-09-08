@@ -11,7 +11,10 @@
 #include "ast_node_expression.h"
 #include "daw/basically/parser/operator_type.h"
 
+#include <daw/daw_formatters.h>
 #include <daw/daw_is_constant_evaluated.h>
+
+#include <format>
 
 namespace daw::basically::ast {
 	struct ASTNodeExpressionOperatorBuiltin : ASTNodeExpression {
@@ -37,11 +40,12 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			if( left ) {
-				return fmt::format(
+				return std::format(
 				  R"({{"type":"binary expression","identifier":"{}","precedence":{},"left":{},"right":{}}})",
-				  identifier, precedence( ), ast::to_json( left ), ast::to_json( right ) );
+				  identifier, precedence( ), ast::to_json( left ),
+				  ast::to_json( right ) );
 			}
-			return fmt::format(
+			return std::format(
 			  R"({{"type":"unary expression","identifier":"{}","precedence":{},"right":{}}})",
 			  identifier, precedence( ), ast::to_json( right ) );
 		}

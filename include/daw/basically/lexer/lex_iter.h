@@ -24,16 +24,15 @@ namespace daw::basically::lexer {
 
 	struct lex_iter {
 		using value_type = LexValue;
-		using reference = value_type &;
-		using const_reference = value_type const &;
-		using pointer = value_type *;
-		using const_pointer = value_type const *;
+		using reference = value_type;
+		using const_reference = value_type;
 		using difference_type = std::ptrdiff_t;
-		using iterator_category = std::input_iterator_tag;
+		using iterator_category = std::forward_iterator_tag;
 
 	private:
 		daw::string_view m_source = { };
-		LexValue m_current_value = { LexTypes::Unknown, daw::string_view{ } };
+		LexValue m_current_value =
+		  LexValue{ LexTypes::Unknown, daw::string_view{} };
 
 	public:
 		explicit lex_iter( ) = default;
@@ -48,14 +47,6 @@ namespace daw::basically::lexer {
 
 		[[nodiscard]] constexpr const_reference operator*( ) const {
 			return m_current_value;
-		}
-
-		constexpr pointer operator->( ) {
-			return &m_current_value;
-		}
-
-		constexpr const_pointer operator->( ) const {
-			return &m_current_value;
 		}
 
 		constexpr lex_iter &operator++( ) {
@@ -82,9 +73,7 @@ namespace daw::basically::lexer {
 			       m_current_value == rhs.m_current_value;
 		}
 
-		[[nodiscard]] constexpr bool operator!=( lex_iter const &rhs ) const {
-			return m_source.data( ) != rhs.m_source.data( ) or
-			       m_current_value != rhs.m_current_value;
-		}
+		[[nodiscard]] constexpr bool
+		operator!=( lex_iter const &rhs ) const = default;
 	};
 } // namespace daw::basically::lexer
