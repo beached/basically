@@ -1,9 +1,51 @@
+include( CheckCXXCompilerFlag )
 
 option( DAW_JSON_USE_SANITIZERS "Enable address and undefined sanitizers" OFF )
 option( DAW_WERROR "Enable WError for test builds" OFF )
-option( DAW_JSON_COVERAGE "Enable code coverage(gcc/clang)" OFF )
 
-option( DAW_ALLOW_SIMD "Enable SIMD processing" ON )
+function( disable_warning_if_supported warning )
+	string( MAKE_C_IDENTIFIER "${warning}" warning_id )
+
+	check_cxx_compiler_flag(
+			"${warning}"
+			"HAVE_${warning_id}"
+			)
+
+	if( HAVE_${warning_id} )
+		string( REGEX REPLACE "^-W" "-Wno-" disabled_warning "${warning}" )
+		add_compile_options( "${disabled_warning}" )
+	endif()
+endfunction()
+
+disable_warning_if_supported( "-Wbitwise-instead-of-logical" )
+disable_warning_if_supported( "-Wc++20-attribute-extensions" )
+disable_warning_if_supported( "-Wc++20-compat" )
+disable_warning_if_supported( "-Wc++20-extensions" )
+disable_warning_if_supported( "-Wc++26-extensions" )
+disable_warning_if_supported( "-Wc++2b-extensions" )
+disable_warning_if_supported( "-Wc++2c-extensions" )
+disable_warning_if_supported( "-Wc++98-compat" )
+disable_warning_if_supported( "-Wc++98-compat-pedantic" )
+disable_warning_if_supported( "-Wc23-extensions" )
+disable_warning_if_supported( "-Wcovered-switch-default" )
+disable_warning_if_supported( "-Wdocumentation" )
+disable_warning_if_supported( "-Wexit-time-destructors" )
+disable_warning_if_supported( "-Wfloat-equal" )
+disable_warning_if_supported( "-Wgcc-compat" )
+disable_warning_if_supported( "-Wglobal-constructors" )
+disable_warning_if_supported( "-Wmismatched-tags" )
+disable_warning_if_supported( "-Wmissing-noreturn" )
+disable_warning_if_supported( "-Wmissing-prototypes" )
+disable_warning_if_supported( "-Wnewline-eof" )
+disable_warning_if_supported( "-Wnrvo" )
+disable_warning_if_supported( "-Wnullability-extension" )
+disable_warning_if_supported( "-Wpadded" )
+disable_warning_if_supported( "-Wpoison-system-directories" )
+disable_warning_if_supported( "-Wredundant-parens" )
+disable_warning_if_supported( "-Wswitch-default" )
+disable_warning_if_supported( "-Wunsafe-buffer-usage" )
+disable_warning_if_supported( "-Wunused-template" )
+disable_warning_if_supported( "-Wweak-vtables" )
 
 if( ${CMAKE_CXX_COMPILER_ID} STREQUAL "Clang" AND MSVC )
 	########################
@@ -16,16 +58,6 @@ if( ${CMAKE_CXX_COMPILER_ID} STREQUAL "Clang" AND MSVC )
 		set( CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -DDEBUG /permissive- /EHsc -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE" )
 	else()
 		set( CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -DDEBUG /permissive- /EHsc -D_LIBCPP_ENABLE_ASSERTIONS=1" )
-	endif()
-	if( CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 19.1 )
-		add_compile_options(
-				-Wno-c++2c-extensions
-				)
-	endif()
-	if( CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 19.1.5 )
-		add_compile_options(
-				-Wno-c++26-extensions
-				)
 	endif()
 	set( CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} /O2 -DNDEBUG /permissive- /EHsc" )
 	set( CMAKE_CXX_FLAGS_RELWITHDEBINFO "${CMAKE_CXX_FLAGS_RELWITHDEBINFO} /O2 -DNDEBUG /permissive- /EHsc" )
@@ -52,54 +84,9 @@ elseif( ${CMAKE_CXX_COMPILER_ID} STREQUAL "Clang" OR ${CMAKE_CXX_COMPILER_ID} ST
 			-Weverything
 			-ftemplate-backtrace-limit=0
 			-Wincompatible-pointer-types-discards-qualifiers
-			-Wno-c++2b-extensions
-			-Wno-c++98-compat
-			-Wno-c++98-compat-pedantic
-			-Wno-covered-switch-default
-			-Wno-documentation
-			-Wno-exit-time-destructors
-			-Wno-float-equal
-			-Wno-global-constructors
-			-Wno-missing-prototypes
-			# This is for when specializing things like tuple_size and each implementer gets to choose struct/class
-			-Wno-mismatched-tags
-			-Wno-newline-eof
-			-Wno-nullability-extension
-			-Wno-padded
-			-Wno-redundant-parens
-			-Wno-switch-default
-			-Wno-unused-template
-			-Wno-weak-vtables
-			-Wno-gcc-compat
 			)
+
 	if( ${CMAKE_CXX_COMPILER_ID} STREQUAL "AppleClang" )
-		# Apple Clang
-		if( CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 14 )
-			add_compile_options(
-					-Wno-c++20-extensions
-					-Wno-bitwise-instead-of-logical
-					)
-		endif()
-		if( CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 15 )
-			add_compile_options(
-					-Wno-c++20-attribute-extensions
-					-Wno-c++2b-extensions
-					-Wno-c++20-compat
-					-Wno-missing-noreturn
-					)
-		endif()
-		if( CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 17 )
-			add_compile_options(
-					-Wno-c++26-extensions
-					-Wno-c++2c-extensions
-					)
-		endif()
-		if( CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 21 )
-			add_compile_options(
-					-Wno-nrvo
-					)
-		endif()
-		add_compile_options( -Wno-poison-system-directories )
 		if( DAW_WERROR )
 			add_compile_options( -Werror -pedantic-errors )
 			# Cannot add trapv for testing, it breaks 128bit processing on clang/libc++
@@ -110,41 +97,6 @@ elseif( ${CMAKE_CXX_COMPILER_ID} STREQUAL "Clang" OR ${CMAKE_CXX_COMPILER_ID} ST
 			endif()
 		endif()
 	else()
-		# Not Apple Clang Clang
-		if( CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 10 )
-			add_compile_options(
-					-Wno-c++20-extensions
-					-Wno-poison-system-directories
-					)
-		endif()
-		if( CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 14 )
-			add_compile_options(
-					-Wno-c++20-attribute-extensions
-					-Wno-c++20-compat
-					-Wno-bitwise-instead-of-logical
-					)
-		endif()
-		if( CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 16 )
-			add_compile_options(
-					-Wno-c++2b-extensions
-					-Wno-unsafe-buffer-usage
-					)
-		endif()
-		if( CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 17 )
-			add_compile_options(
-					-Wno-missing-noreturn
-					)
-		endif()
-		if( CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 19 )
-			add_compile_options(
-					-Wno-c++26-extensions
-					)
-		endif()
-		if( CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 20 )
-			add_compile_options(
-					-Wno-nrvo
-					)
-		endif()
 		if( DAW_WERROR )
 			if( CMAKE_CXX_COMPILER_VERSION VERSION_LESS 13 )
 				add_compile_options( -Werror -pedantic-errors )
@@ -225,11 +177,9 @@ elseif( ${CMAKE_CXX_COMPILER_ID} STREQUAL "GNU" )
 				-ffold-simple-inlines
 				)
 	endif()
-	#-Wno-deprecated-declarations
 	if( DAW_WERROR )
 		add_compile_options( -Werror -pedantic-errors -ftrapv )
 	endif()
-	#-Wdisabled-optimization)
 	if( CMAKE_SYSTEM_PROCESSOR MATCHES "(x86)|(X86)|(amd64)|(AMD64)" )
 		if( CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 9.0.0 )
 			if( LINUX )
@@ -245,33 +195,16 @@ elseif( ${CMAKE_CXX_COMPILER_ID} STREQUAL "GNU" )
 
 	if( DAW_JSON_USE_SANITIZERS )
 		message( STATUS "Using sanitizers" )
-		#UBSAN makes constexpr code paths not constexpr	on gcc
-		#set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -fsanitize=undefined")
-		#set( CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -fsanitize=address" )
-		#set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -fsanitize=undefined")
-		#set( CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -fsanitize=address" )
-		#set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "${CMAKE_CXX_FLAGS_RELWITHDEBINFO} -fsanitize=undefined")
-		#set( CMAKE_CXX_FLAGS_RELWITHDEBINFO "${CMAKE_CXX_FLAGS_RELWITHDEBINFO} -fsanitize=address" )
-
 		set( CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -g -DDEBUG" )
 		set( CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -g -DNDEBUG" )
 		set( CMAKE_CXX_FLAGS_RELWITHDEBINFO "${CMAKE_CXX_FLAGS_RELWITHDEBINFO} -O3 -g -DNDEBUG" )
 		add_compile_options( -fsanitize=undefined,address -fno-sanitize=null,returns-nonnull-attribute,nonnull-attribute )
 		add_link_options( -fsanitize=undefined,address )
 	else()
-		# Prior to gcc-12, it tries to concept check an input iterator as a bidirectional and requires
-		# *it-- = *it to be a valid expression
-		if( CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 12.0.0 )
-			set( CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -g -DDEBUG -D_GLIBCXX_ASSERTIONS -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer" )
-			set( CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -g -DNDEBUG -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer -Wnull-dereference" )
-			set( CMAKE_CXX_FLAGS_RELWITHDEBINFO "${CMAKE_CXX_FLAGS_RELWITHDEBINFO} -O3 -g -DNDEBUG -Wnull-dereference" )
-		else()
 			set( CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -g -DDEBUG -D_GLIBCXX_ASSERTIONS" )
 			set( CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -g -DNDEBUG" )
 			set( CMAKE_CXX_FLAGS_RELWITHDEBINFO "${CMAKE_CXX_FLAGS_RELWITHDEBINFO} -O3 -g -DNDEBUG" )
-		endif()
 	endif()
-
 elseif( MSVC )
 	message( STATUS "MSVC detected" )
 	add_definitions( -DNOMINMAX -DD_WIN32_WINNT=0x0601 -D_SILENCE_CXX20_CISO646_REMOVED_WARNING )
@@ -280,7 +213,7 @@ elseif( MSVC )
 	add_compile_options( "/wd4146" )
 	add_compile_options( "/w14296" )
 	add_compile_options( "/w14296" )
-	add_compile_options("/wd5240")
+	add_compile_options( "/wd5240" )
 	add_compile_options( "/Zc:preprocessor" )
 	# Ensure that string pooling is enabled. Otherwise it breaks constexpr string literals.
 	# This affects debug modes by default, but optionally Release

@@ -26,6 +26,8 @@
   * Has values `TRUE` or `FALSE` and defaults to `FALSE`
 * `String`
   * Has a default value of `""` or empty
+  * There is a single string type.  A read-only `String` parameter already acts as a view, and substrings passed to read-only parameters behave as if copied, so the compiler may pass a view instead
+  * Open questions: the encoding (UTF-8 is the likely choice), whether `Char` is a byte or a Unicode code point, and what `s[i]` indexes
 * `Char` The element type of `String`
 * `Byte` an 8bit type that has no operations other than can be converted to other 8bit types, such as `Int8`/`UInt8`
 
@@ -99,15 +101,19 @@ Whole array
 | `Sort()` | 1-D only.  Sorts in place, ascending.  The element type must support `<` |
 
 ## Statements
-* `LET` is used to create a variable and optionally assign a value to it
-*  `LET ident = <{value}|{Type(...)}>`
-*  Either a value must be assigned or the Type must be specified.  
-*  If the type is a class type, that class type must have a default constructor if no value is specified
-it can have a type via AS
-e.g `LET x = UInt32(5)`
-`Let y = 5`
-`LET p = Point(1,2)`
-`Let y = Float64()`
+* `LET` is used to create a variable
+* `LET ident = <value|Type(...)>` creates a variable from a value or a constructor call
+* `LET ident AS Type` creates a default constructed variable of `Type`.  It is the same as `LET ident = Type()`, so `Type` must have a default constructor
+
+```basic
+LET x = UInt32(5)
+LET y = 5
+LET p = Point(1,2)
+LET f = Float64()
+LET g AS Float64          ' same as LET g = Float64()
+LET a AS Int32[]          ' empty array of Int32
+PRIVATE LET n AS Int64    ' a private class member
+```
 
 ### Loops
 * `FOR counter = start_expr TO last_expr {STEP by_how_much_expr}`...`NEXT`
@@ -195,6 +201,8 @@ END FUNCTION
 e.g
 `my_obj.x = 5`
 * To refer to current class members use `ME` 
+* Members are `PUBLIC` by default.  `PRIVATE` before a member variable or function makes it accessible only to the class's own functions.  `PUBLIC` can be stated explicitly.  The modifier applies only to the declaration it precedes
+  e.g. `PRIVATE LET x = Int32()`, `PUBLIC FUNCTION Size() AS Int64`
 * Code needed to cleanup after the class goes into a parameterless function that is named after the class identifier prefixed with a `~`.  Exceptions that leave the destructor expression in program termination 
 
 Class example
@@ -224,11 +232,23 @@ ENDCLASS
 Here is a class with 2 members `x` and `y`. The constructor is generic and tries to convert the parameters to `Float64`
 
 ### Errors
-* Errors are communicated via exceptions that are thrown via `THROW {ErrorType(...)}`.
-* The error is caught via `TRY`...BLOCK...`CATCH{( error_variable )}`...`FINALLY`...BLOCK...`ENDTRY` and can optionally ignore the `ErrorType`
-* The error propagates up the stack until it reaches the global `Main` function
-* Errors that escape the global main, terminate the program
-* All errors have the same type, that of `ErrorType`
+* Errors are communicated via exceptions that are thrown via `THROW value`.  Any type can be thrown
+* The error is caught via `TRY`...BLOCK...`CATCH{( error_variable {AS Type} )}`...`FINALLY`...BLOCK...`ENDTRY`
+  * There can be multiple `CATCH` clauses; the first whose type matches the thrown value handles it
+  * A `CATCH` without a type, or with `AS Any`, catches anything.  The error variable then has the type `Any`, which can be inspected via reflection.  `Any` can only be used as the type of a `CATCH` error variable
+  * Throwing an `Any`, e.g. `THROW e`, is the same as throwing the original value with its original type
+* `THROW` with no value inside a `CATCH` rethrows the caught value
+* The error propagates up the stack until it is caught.  Destructors are run as it leaves each scope
+* Errors that escape `Main` terminate the program
+* A thrown value is an ordinary value.  Like other objects, it is constructed at the highest point in the stack needed to ensure its lifetime, i.e. in the frame that catches it, taking rethrows into account.  Throwing a `MUTABLE` parameter throws a copy
+* Bugs and precondition violations, such as an out of range index, `Pop()` on an empty array, or running out of memory, are not exceptions.  They terminate the program
+
+#### Implementation
+* The compiler sees the whole program, so the set of types that can be thrown is known.  The code generator treats a thrown value as a single type: a tagged union of the thrown types
+* Errors are returned through the normal return path, not by unwinding the stack.  After a call that can throw, the caller checks for an error and handles or propagates it
+* The compiler works out the types each function can throw.  Calls to functions that cannot throw have no error check
+
+`ErrorType` is a standard library class for simple errors.  It is not special to the language.
 
 ```basic
 CLASS ErrorType
@@ -239,20 +259,26 @@ CLASS ErrorType
     FUNCTION ErrorType()
     ENDFUNCTION
     
-    FUNCTION ErrorType( String message, Int64 code )
+    FUNCTION ErrorType( message AS String, code AS Int32 )
       ME.code = code
       ME.message = message
     ENDFUNCTION
     
-    FUNCTION ErrorType( String message )
+    FUNCTION ErrorType( message AS String )
       ME.message = message
     ENDFUNCTION
     
-    FUNCTION ErrorType( Int64 code )
+    FUNCTION ErrorType( code AS Int32 )
       ME.code = code
     ENDFUNCTION
 ENDCLASS
 ```
+
+### Static Reflection
+* Reflection is done at compile time and has no runtime cost.  There is no explicit compile time code; the compiler works out what can be evaluated at compile time
+* When an `IF` condition depends only on type information, the branch not taken is discarded and is not type checked.  This allows generic code to use members that only some types have
+* Reflection queries use keyword style, like `TYPEOF`, e.g. `TYPENAME( e )`, `HASMEMBER( e, Message )`, `MEMBERS( T )`
+* The full set of reflection queries is TBD
 
 ### Identifier aliases
 One can create an alias of any identifier via the `ALIAS` keyword
@@ -280,3 +306,78 @@ FUNCTION Main( args AS String[] ) AS Int32
   RETURN 0
 ENDFUNCTION
 ```
+
+## Core and Standard Library
+* As much of the language as possible is written in Basically.  The compiler provides a small core, and everything else is defined in the prelude, `lib/prelude.bas`, which is parsed before user code
+* The core is: the primitive types and their operations, `LOOP`/`BREAK`/`IF`/`RETURN`/`TRY`/`THROW` and calls, object lifetime and destructors, raw memory, termination on bugs, and reflection.  Other control flow is lowered to the core
+* The compiler sees the whole program, so code in the prelude is inlined and optimized like any other code
+
+### UNSAFE
+* A function marked `UNSAFE` may use unsafe operations: raw memory, foreign (`LIB`) calls, and values of unsafe types such as `Handle`
+* An `UNSAFE` function guarantees that its parameters cannot be wrong without an error.  Whatever arguments it is given, it either works correctly, throws, or terminates the program as a precondition violation.  It is therefore safe to call from any code
+* Unsafe operations can only be used inside `UNSAFE` functions.  A function with a parameter or result of an unsafe type can only be called from an `UNSAFE` function, as its arguments cannot be checked
+* `UNSAFE` is available to any code, not just the prelude, so that uses not yet thought of are possible.  It marks the places where the lifetime guarantees are the programmer's responsibility
+* A class that holds a value of an unsafe type, such as a `Handle`, must keep it from safe code by making that member `PRIVATE`
+
+### Intrinsics
+* Primitive operations are bound in the prelude via `DECLARE FUNCTION name INTRINSIC "intrinsic_name" ( parameters ) {AS Type}`.  `INTRINSIC` says where the body comes from, like `LIB`; it is not a restriction
+* Intrinsics with no preconditions, such as arithmetic and conversions, can be called from any code.  Intrinsics that can break the lifetime guarantees, such as raw memory, are unsafe operations
+* The compiler rejects unknown intrinsic names and signatures that do not match.  Intrinsic names are tied to the compiler and are not stable; user code should use the prelude's wrappers
+
+```basic
+DECLARE FUNCTION AddInt32 INTRINSIC "add" ( a AS Int32, b AS Int32 ) AS Int32
+```
+
+### Indexing
+* Classes support indexing with a get/set pair of operators instead of returning a reference
+
+```basic
+OPERATOR []( index AS Int64 ) AS ElementType            ' get
+OPERATOR []=( index AS Int64, value AS ElementType )    ' set
+```
+
+* Reading `a[i]` calls the get.  Assigning to `a[i]` calls the set.  Changing `a[i]` in place, e.g. `a[i].Append( x )`, behaves as a get, a change and a set; the compiler may avoid the copy
+* `FOREACH` elements act like `group[N]`, so they use the same get and set
+
+## Foreign Function Interface (Proposal)
+* Only the C calling convention is supported.  C++ is reached via `extern "C"` wrappers
+* Foreign functions are declared with `DECLARE FUNCTION name LIB "library" {ALIAS "c_name"} ( parameters ) {AS Type}`
+* Foreign code is opaque, so a declaration states what the compiler would otherwise work out:
+  * Numeric types and `Boolean` are passed by value
+  * `String`, arrays and classes are passed as a read-only pointer
+  * `MUTABLE` passes a pointer the foreign code may write through
+  * Foreign code must not keep a pointer after the call returns.  The compiler cannot check this
+* Foreign functions never throw into Basically.  Error codes are turned into `THROW` by a wrapper written in Basically.  A C++ exception or crash crossing back is a bug and terminates the program
+* Calling a foreign function is an unsafe operation, so it can only be done inside an `UNSAFE` function (see [UNSAFE](#unsafe))
+* `Handle` is an unsafe, opaque pointer type for foreign objects, such as `sqlite3*` or `FILE*`.  It can only be stored, passed, and compared to null.  Wrap it in a class whose `UNSAFE` methods and destructor use and release it
+* Arrays are passed as a pointer to the first element; the length is passed as a separate parameter
+* Classes passed to foreign code get C struct layout.  The compiler sees the whole program, so only those classes are affected
+
+### Strings
+On the Basically side the value is always a `String`.  The declaration describes the C side and the compiler converts:
+
+| C side | Behaviour |
+|--------|-----------|
+| `CString` parameter | A temporary null-terminated UTF-8 copy is passed, or a direct pointer when that is equivalent |
+| `CString` return | Copied into a `String` immediately, so borrowed returns, such as `sqlite3_errmsg`, are safe |
+| `CString FREE function` return | Copied into a `String`, then `function` is called to free the C copy |
+| `CString LENGTH param` | Pointer and length; the compiler fills in the length parameter |
+| `MUTABLE CAPACITY param` | A buffer the C code writes into; the compiler sizes it and trims the result back into the `String` |
+| `WString` | Converted to and from `wchar_t` strings (UTF-16 on Windows, UTF-32 elsewhere) |
+
+```basic
+DECLARE FUNCTION sqlite3_open LIB "sqlite3" ( filename AS CString, db AS Handle MUTABLE ) AS Int32
+DECLARE FUNCTION sqlite3_errmsg LIB "sqlite3" ( db AS Handle ) AS CString
+DECLARE FUNCTION sqlite3_expanded_sql LIB "sqlite3" ( stmt AS Handle ) AS CString FREE sqlite3_free
+DECLARE FUNCTION GetWindowTextW LIB "user32" ( hwnd AS Handle, buf AS WString MUTABLE CAPACITY maxCount, maxCount AS Int32 ) AS Int32
+```
+
+### Reflection and FFI
+* C headers could be read directly via clang to generate `DECLARE`s and matching classes
+* Converting between classes and C structs can be generated from the class members
+* Reflection queries work on imported types the same as on Basically classes
+
+### Open Questions
+* Callbacks need function values, which the language does not have yet
+* Whether Basically functions can be exported to C, which needs explicit parameter rules
+* Whether `LIB` means a shared library loaded at runtime, linked at build time, or both

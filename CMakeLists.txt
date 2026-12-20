@@ -58,6 +58,8 @@ set( SOURCE_FILES
 
 add_executable( ${PROJECT_NAME} ${SOURCE_FILES} )
 target_compile_features( ${PROJECT_NAME} PRIVATE cxx_std_26 )
+# lib/ holds Basically source, such as the prelude, that is #embed'ed into the compiler
+target_compile_options( ${PROJECT_NAME} PRIVATE "--embed-dir=${CMAKE_SOURCE_DIR}/lib" )
 target_include_directories( ${PROJECT_NAME} SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS} )
 llvm_map_components_to_libnames( llvm_libs Support Core IRReader )
 target_link_libraries( ${PROJECT_NAME} PRIVATE

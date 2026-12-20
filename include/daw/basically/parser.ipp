@@ -963,24 +963,22 @@ namespace daw::basically::parser {
 			state.exit_class( name );
 			return result;
 		}
-		template<LexTypes LexType>
-		constexpr auto parse_builtin( daw::string_view source,
+		constexpr void parse_prelude( daw::string_view source,
 		                              parser_state &state ) {
 			auto lex_parts_data =
 			  daw::vector( daw::basically::lexer::lex_iter( source ),
 				             daw::basically::lexer::lex_iter{ } );
 			auto lex_parts = lexer_range( lex_parts_data );
 			lex_parts.remove_prefix( ); // Strip start of file
-			if constexpr( LexType == LexTypes::Operator ) {
-				daw_fail_if( lex_parts.pop_front( ).type != LexTypes::Operator,
-				             "Expected Operator type" );
-				auto result = parse_statement_operator( lex_parts, state, true );
-				daw_fail_if( lex_parts.front( ).type != LexTypes::EndOfFile,
-				             "Expected end of file" );
-				return result;
-			} else {
-				static_assert( LexType == LexTypes::Operator );
-				not_implemented( );
+			while( lex_parts.front( ).type != LexTypes::EndOfFile ) {
+				auto const type = lex_parts.pop_front( ).type;
+				if( type == LexTypes::EndOfLine ) {
+					continue;
+				}
+				daw_fail_if( type != LexTypes::Operator,
+				             "Only OPERATOR definitions are supported in the prelude" );
+				state.register_operator_def(
+				  parse_statement_operator( lex_parts, state, true ) );
 			}
 		}
 
@@ -1006,21 +1004,7 @@ namespace daw::basically::parser {
 			state.register_operator_def( "|", operator_type::Infix, 8 );
 			state.register_operator_def( "XOR", operator_type::Infix, 8 );
 			state.register_operator_def( "^", operator_type::Infix, 8 );
-			daw::string_view cur_op = builtins::basic_operator_sv<"+rhs">;
-			state.register_operator_def(
-			  parse_builtin<LexTypes::Operator>( cur_op, state ) );
-			cur_op = builtins::basic_operator_sv<"-rhs">;
-			state.register_operator_def(
-			  parse_builtin<LexTypes::Operator>( cur_op, state ) );
-			cur_op = builtins::basic_operator_sv<"lhs**rhs">;
-			state.register_operator_def(
-			  parse_builtin<LexTypes::Operator>( cur_op, state ) );
-			cur_op = builtins::basic_operator_sv<"lhs<=>rhs">;
-			state.register_operator_def(
-			  parse_builtin<LexTypes::Operator>( cur_op, state ) );
-			cur_op = builtins::basic_operator_sv<"lhs cmp rhs">;
-			state.register_operator_def(
-			  parse_builtin<LexTypes::Operator>( cur_op, state ) );
+			parse_prelude( builtins::prelude_sv, state );
 		}
 	} // namespace
 
