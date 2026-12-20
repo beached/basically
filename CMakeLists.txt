@@ -1,4 +1,4 @@
-cmake_minimum_required( VERSION 3.16 )
+cmake_minimum_required( VERSION 4.4 )
 project( basically
 				 VERSION "0.1.0"
 				 DESCRIPTION "Basic Language Compiler"
@@ -6,19 +6,24 @@ project( basically
 				 LANGUAGES C CXX
 				 )
 
-set( CMAKE_CXX_STANDARD 20 CACHE STRING "The C++ standard whose features are requested." )
-
 include( cmake/test_compiler_options.cmake )
 add_subdirectory( extern )
 
-#set( Boost_NO_WARN_NEW_VERSIONS ON )
-
-#find_package( Boost COMPONENTS system container REQUIRED )
 find_package( LLVM CONFIG REQUIRED )
 
 list( APPEND CMAKE_MODULE_PATH "${LLVM_CMAKE_DIR}" )
+# LLVM's HandleLLVMOptions relies on the pre-CMake-4.4 macro backslash
+# handling (CMP0219 OLD). Scope that to the include so the rest of the project
+# keeps the NEW behaviour.
+cmake_policy( PUSH )
+if( POLICY CMP0219 )
+	cmake_policy( SET CMP0219 OLD )
+endif()
 include( HandleLLVMOptions )
-add_definitions( ${LLVM_DEFINITIONS} )
+cmake_policy( POP )
+# LLVM_DEFINITIONS is a single space-separated string, not a CMake list
+separate_arguments( LLVM_DEFINITIONS_LIST NATIVE_COMMAND "${LLVM_DEFINITIONS}" )
+add_definitions( ${LLVM_DEFINITIONS_LIST} )
 
 include_directories( "${CMAKE_SOURCE_DIR}/include" )
 
@@ -52,9 +57,8 @@ set( SOURCE_FILES
 		 )
 
 add_executable( ${PROJECT_NAME} ${SOURCE_FILES} )
-target_compile_features( ${PROJECT_NAME} INTERFACE cxx_std_20 )
-target_compile_definitions( ${PROJECT_NAME} PRIVATE DAW_NO_CONSTEVAL=1 )
-target_include_directories( ${PROJECT_NAME} PRIVATE ${LLVM_INCLUDE_DIRS} )
+target_compile_features( ${PROJECT_NAME} PRIVATE cxx_std_26 )
+target_include_directories( ${PROJECT_NAME} SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS} )
 llvm_map_components_to_libnames( llvm_libs Support Core IRReader )
 target_link_libraries( ${PROJECT_NAME} PRIVATE
 											 daw::daw-header-libraries

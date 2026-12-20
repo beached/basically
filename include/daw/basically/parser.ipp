@@ -84,7 +84,8 @@ namespace daw::basically::parser {
 						if( op->type == operator_type::Prefix ) {
 							lex_parts.remove_prefix( );
 							return daw::make_unique<ast::ASTNodeExpressionOperatorCall>(
-							  op->name, op->precedence,
+							  op->name,
+							  op->precedence,
 							  parse_next_expression( lex_parts, state, expr_stack, true ) );
 						}
 						daw_fail_if( expr_stack.empty( ),
@@ -95,7 +96,9 @@ namespace daw::basically::parser {
 							auto lhs = std::move( expr_stack.back( ) );
 							expr_stack.pop_back( );
 							return daw::make_unique<ast::ASTNodeExpressionOperatorCall>(
-							  op->name, op->precedence, std::move( lhs ),
+							  op->name,
+							  op->precedence,
+							  std::move( lhs ),
 							  parse_next_expression( lex_parts, state, expr_stack, true ) );
 						}
 						if( expr_stack.back( )->precedence( ) >= op->precedence ) {
@@ -104,7 +107,9 @@ namespace daw::basically::parser {
 							    expr_stack.back( ).release( ) ) );
 							expr_stack.pop_back( );
 							tmp->right = daw::make_unique<ast::ASTNodeExpressionOperatorCall>(
-							  op->name, op->precedence, std::move( tmp->right ),
+							  op->name,
+							  op->precedence,
+							  std::move( tmp->right ),
 							  parse_next_expression( lex_parts, state, expr_stack, true ) );
 							return tmp;
 						}
@@ -113,7 +118,9 @@ namespace daw::basically::parser {
 						    expr_stack.back( ).release( ) ) );
 						expr_stack.pop_back( );
 						return daw::make_unique<ast::ASTNodeExpressionOperatorCall>(
-						  op->name, op->precedence, std::move( lhs ),
+						  op->name,
+						  op->precedence,
+						  std::move( lhs ),
 						  parse_next_expression( lex_parts, state, expr_stack, true ) );
 					}
 					{
@@ -192,6 +199,50 @@ namespace daw::basically::parser {
 					  false, ast::IsConstant::Yes );
 				case LexTypes::LeftCurlyBracket:
 					not_implemented( );
+				case LexTypes::Unknown:
+				case LexTypes::Alias:
+				case LexTypes::As:
+				case LexTypes::Block:
+				case LexTypes::Break:
+				case LexTypes::Catch:
+				case LexTypes::Class:
+				case LexTypes::Comma:
+				case LexTypes::Do:
+				case LexTypes::Dot:
+				case LexTypes::Else:
+				case LexTypes::ElseIf:
+				case LexTypes::EndBlock:
+				case LexTypes::EndClass:
+				case LexTypes::EndFunction:
+				case LexTypes::EndIf:
+				case LexTypes::EndLoop:
+				case LexTypes::EndOfFile:
+				case LexTypes::EndOfLine:
+				case LexTypes::EndOperator:
+				case LexTypes::EndTry:
+				case LexTypes::Finally:
+				case LexTypes::For:
+				case LexTypes::ForEach:
+				case LexTypes::Function:
+				case LexTypes::If:
+				case LexTypes::LeftSquareBracket:
+				case LexTypes::Let:
+				case LexTypes::Loop:
+				case LexTypes::Next:
+				case LexTypes::Operator:
+				case LexTypes::OperatorPrecedence:
+				case LexTypes::Return:
+				case LexTypes::RightBracket:
+				case LexTypes::RightCurlyBracket:
+				case LexTypes::RightSquareBracket:
+				case LexTypes::StartOfFile:
+				case LexTypes::Step:
+				case LexTypes::Then:
+				case LexTypes::To:
+				case LexTypes::Try:
+				case LexTypes::TypeOf:
+				case LexTypes::WEnd:
+				case LexTypes::While:
 				default:
 					impl::do_error( "Unexpected token" );
 				}
@@ -242,7 +293,7 @@ namespace daw::basically::parser {
 				lex_parts.remove_prefix( );
 				result->type_value =
 				  parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts,
-				                                                             state );
+					                                                           state );
 				daw_fail_if( not( any_of<LexTypes::Comma, LexTypes::RightBracket>(
 				               lex_parts[0].type ) ),
 				             "Expected comma or right bracket after parameter" );
@@ -251,6 +302,57 @@ namespace daw::basically::parser {
 			case LexTypes::Comma:
 			case LexTypes::RightBracket:
 				break;
+			case LexTypes::Unknown:
+			case LexTypes::Alias:
+			case LexTypes::Block:
+			case LexTypes::Break:
+			case LexTypes::Catch:
+			case LexTypes::Class:
+			case LexTypes::Do:
+			case LexTypes::Dot:
+			case LexTypes::Else:
+			case LexTypes::ElseIf:
+			case LexTypes::EndBlock:
+			case LexTypes::EndClass:
+			case LexTypes::EndFunction:
+			case LexTypes::EndIf:
+			case LexTypes::EndLoop:
+			case LexTypes::EndOfFile:
+			case LexTypes::EndOfLine:
+			case LexTypes::EndOperator:
+			case LexTypes::EndTry:
+			case LexTypes::False:
+			case LexTypes::Finally:
+			case LexTypes::For:
+			case LexTypes::ForEach:
+			case LexTypes::Function:
+			case LexTypes::Identifier:
+			case LexTypes::If:
+			case LexTypes::Inf:
+			case LexTypes::Integer:
+			case LexTypes::LeftBracket:
+			case LexTypes::LeftCurlyBracket:
+			case LexTypes::LeftSquareBracket:
+			case LexTypes::Let:
+			case LexTypes::Loop:
+			case LexTypes::NaN:
+			case LexTypes::Next:
+			case LexTypes::Number:
+			case LexTypes::Operator:
+			case LexTypes::OperatorPrecedence:
+			case LexTypes::Return:
+			case LexTypes::RightCurlyBracket:
+			case LexTypes::RightSquareBracket:
+			case LexTypes::StartOfFile:
+			case LexTypes::Step:
+			case LexTypes::String:
+			case LexTypes::Then:
+			case LexTypes::To:
+			case LexTypes::True:
+			case LexTypes::Try:
+			case LexTypes::TypeOf:
+			case LexTypes::WEnd:
+			case LexTypes::While:
 			default:
 				impl::do_error( "Expected AS or = or end or next parameter" );
 			}
@@ -265,11 +367,12 @@ namespace daw::basically::parser {
 			auto result =
 			  daw::make_unique<ast::ASTNodeExpressionFunctionCall>( name );
 			lex_parts.remove_prefix( ); // (
-			while( not any_of<LexTypes::RightBracket, LexTypes::EndOfLine,
+			while( not any_of<LexTypes::RightBracket,
+			                  LexTypes::EndOfLine,
 			                  LexTypes::EndOfFile>( lex_parts[0].type ) ) {
 				result->add_param(
 				  parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts,
-				                                                             state ) );
+					                                                           state ) );
 				if( lex_parts[0].type == LexTypes::Comma ) {
 					lex_parts.remove_prefix( );
 				}
@@ -456,6 +559,49 @@ namespace daw::basically::parser {
 					block->append( parse_statement_loop_while_wend( lex_parts, state ) );
 					break;
 					// *****************************************
+				case LexTypes::Unknown:
+				case LexTypes::As:
+				case LexTypes::Block:
+				case LexTypes::Catch:
+				case LexTypes::Class:
+				case LexTypes::Comma:
+				case LexTypes::Dot:
+				case LexTypes::Else:
+				case LexTypes::ElseIf:
+				case LexTypes::EndBlock:
+				case LexTypes::EndClass:
+				case LexTypes::EndFunction:
+				case LexTypes::EndIf:
+				case LexTypes::EndLoop:
+				case LexTypes::EndOfFile:
+				case LexTypes::EndOfLine:
+				case LexTypes::EndOperator:
+				case LexTypes::EndTry:
+				case LexTypes::Equal:
+				case LexTypes::False:
+				case LexTypes::Finally:
+				case LexTypes::Function:
+				case LexTypes::Inf:
+				case LexTypes::Integer:
+				case LexTypes::LeftBracket:
+				case LexTypes::LeftCurlyBracket:
+				case LexTypes::LeftSquareBracket:
+				case LexTypes::NaN:
+				case LexTypes::Next:
+				case LexTypes::Number:
+				case LexTypes::Operator:
+				case LexTypes::OperatorPrecedence:
+				case LexTypes::RightBracket:
+				case LexTypes::RightCurlyBracket:
+				case LexTypes::RightSquareBracket:
+				case LexTypes::StartOfFile:
+				case LexTypes::Step:
+				case LexTypes::String:
+				case LexTypes::Then:
+				case LexTypes::To:
+				case LexTypes::True:
+				case LexTypes::TypeOf:
+				case LexTypes::WEnd:
 				default:
 					impl::do_error( "Unexpected token" );
 				}
@@ -486,8 +632,8 @@ namespace daw::basically::parser {
 			  negate_expression( std::move( exit_condition ), state ),
 			  std::move( cond_body ) );
 			loop_body->append( std::move( if_state ) );
-			loop_body = parse_block<LexTypes::WEnd>( lex_parts, state, true,
-			                                         std::move( loop_body ) );
+			loop_body = parse_block<LexTypes::WEnd>(
+			  lex_parts, state, true, std::move( loop_body ) );
 			return daw::make_unique<ast::ASTNodeStatementLoopLoopEndLoop>(
 			  std::move( loop_body ) );
 		}
@@ -539,9 +685,10 @@ namespace daw::basically::parser {
 			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
 			             "Expected end of line after NEXT statement" );
 
-			return new ast::ASTNodeStatementLoopFor(
-			  std::move( counter_param ), std::move( last_expr ),
-			  std::move( step_expr ), std::move( loop_body ) );
+			return new ast::ASTNodeStatementLoopFor( std::move( counter_param ),
+			                                         std::move( last_expr ),
+			                                         std::move( step_expr ),
+			                                         std::move( loop_body ) );
 		}
 
 		[[nodiscard]] /*constexpr*/ ast::ASTNodeStatementLoopForEachPtr
@@ -564,8 +711,8 @@ namespace daw::basically::parser {
 			loop_body->append( std::move( if_state ) );
 			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
 			             "Expected end of line after WHILE condition" );
-			loop_body = parse_block<LexTypes::WEnd>( lex_parts, state, true,
-			                                         std::move( loop_body ) );
+			loop_body = parse_block<LexTypes::WEnd>(
+			  lex_parts, state, true, std::move( loop_body ) );
 			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::WEnd,
 			             "Expected WHILE loop to end with WEND statement" );
 			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
@@ -608,7 +755,8 @@ namespace daw::basically::parser {
 			}( );
 
 			return daw::make_unique<ast::ASTNodeStatementIfElseEndIf>(
-			  std::move( condition ), std::move( block_true ),
+			  std::move( condition ),
+			  std::move( block_true ),
 			  std::move( block_false ) );
 		}
 
@@ -643,7 +791,7 @@ namespace daw::basically::parser {
 					}
 					func->params.push_back(
 					  daw::make_unique<ast::ASTNodeStatementFunctionParam>( ident,
-					                                                        nullptr ) );
+						                                                      nullptr ) );
 				}
 				++param_count;
 			}
@@ -751,6 +899,59 @@ namespace daw::basically::parser {
 					result->append_function(
 					  parse_statement_function( lex_parts, state ) );
 					break;
+				case LexTypes::Unknown:
+				case LexTypes::Alias:
+				case LexTypes::As:
+				case LexTypes::Block:
+				case LexTypes::Break:
+				case LexTypes::Catch:
+				case LexTypes::Class:
+				case LexTypes::Comma:
+				case LexTypes::Do:
+				case LexTypes::Dot:
+				case LexTypes::Else:
+				case LexTypes::ElseIf:
+				case LexTypes::EndBlock:
+				case LexTypes::EndClass:
+				case LexTypes::EndFunction:
+				case LexTypes::EndIf:
+				case LexTypes::EndLoop:
+				case LexTypes::EndOfFile:
+				case LexTypes::EndOfLine:
+				case LexTypes::EndOperator:
+				case LexTypes::EndTry:
+				case LexTypes::Equal:
+				case LexTypes::False:
+				case LexTypes::Finally:
+				case LexTypes::For:
+				case LexTypes::ForEach:
+				case LexTypes::Identifier:
+				case LexTypes::If:
+				case LexTypes::Inf:
+				case LexTypes::Integer:
+				case LexTypes::LeftBracket:
+				case LexTypes::LeftCurlyBracket:
+				case LexTypes::LeftSquareBracket:
+				case LexTypes::Loop:
+				case LexTypes::NaN:
+				case LexTypes::Next:
+				case LexTypes::Number:
+				case LexTypes::Operator:
+				case LexTypes::OperatorPrecedence:
+				case LexTypes::Return:
+				case LexTypes::RightBracket:
+				case LexTypes::RightCurlyBracket:
+				case LexTypes::RightSquareBracket:
+				case LexTypes::StartOfFile:
+				case LexTypes::Step:
+				case LexTypes::String:
+				case LexTypes::Then:
+				case LexTypes::To:
+				case LexTypes::True:
+				case LexTypes::Try:
+				case LexTypes::TypeOf:
+				case LexTypes::WEnd:
+				case LexTypes::While:
 				default:
 					// Error, only Let and Functions are allowed in classes
 					impl::do_error( "Only LET and FUNCTION's are allowed in CLASSes" );
@@ -767,7 +968,7 @@ namespace daw::basically::parser {
 		                              parser_state &state ) {
 			auto lex_parts_data =
 			  daw::vector( daw::basically::lexer::lex_iter( source ),
-			               daw::basically::lexer::lex_iter{ } );
+				             daw::basically::lexer::lex_iter{ } );
 			auto lex_parts = lexer_range( lex_parts_data );
 			lex_parts.remove_prefix( ); // Strip start of file
 			if constexpr( LexType == LexTypes::Operator ) {
@@ -850,6 +1051,54 @@ namespace daw::basically::parser {
 			case LexTypes::StartOfFile:
 			case LexTypes::EndOfLine:
 				break;
+			case LexTypes::Unknown:
+			case LexTypes::As:
+			case LexTypes::Block:
+			case LexTypes::Break:
+			case LexTypes::Catch:
+			case LexTypes::Comma:
+			case LexTypes::Do:
+			case LexTypes::Dot:
+			case LexTypes::Else:
+			case LexTypes::ElseIf:
+			case LexTypes::EndBlock:
+			case LexTypes::EndClass:
+			case LexTypes::EndFunction:
+			case LexTypes::EndIf:
+			case LexTypes::EndLoop:
+			case LexTypes::EndOfFile:
+			case LexTypes::EndOperator:
+			case LexTypes::EndTry:
+			case LexTypes::Equal:
+			case LexTypes::False:
+			case LexTypes::Finally:
+			case LexTypes::For:
+			case LexTypes::ForEach:
+			case LexTypes::Identifier:
+			case LexTypes::If:
+			case LexTypes::Inf:
+			case LexTypes::Integer:
+			case LexTypes::LeftBracket:
+			case LexTypes::LeftCurlyBracket:
+			case LexTypes::LeftSquareBracket:
+			case LexTypes::Loop:
+			case LexTypes::NaN:
+			case LexTypes::Next:
+			case LexTypes::Number:
+			case LexTypes::OperatorPrecedence:
+			case LexTypes::Return:
+			case LexTypes::RightBracket:
+			case LexTypes::RightCurlyBracket:
+			case LexTypes::RightSquareBracket:
+			case LexTypes::Step:
+			case LexTypes::String:
+			case LexTypes::Then:
+			case LexTypes::To:
+			case LexTypes::True:
+			case LexTypes::Try:
+			case LexTypes::TypeOf:
+			case LexTypes::WEnd:
+			case LexTypes::While:
 			default:
 				// Syntax Error
 				impl::do_error( "Unsupported token" );
