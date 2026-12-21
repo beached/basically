@@ -10,8 +10,8 @@
 
 #include "ast_node.h"
 #include "ast_node_statement_function.h"
-#include "ast_node_statement_let.h"
 #include "ast_node_statement_operator.h"
+#include "ast_node_statement_var.h"
 
 #include <daw/daw_unique_ptr.h>
 #include <daw/vector.h>
@@ -21,7 +21,7 @@
 namespace daw::basically::ast {
 	struct ASTNodeStatementClass : ASTNode {
 		std::string name;
-		daw::vector<ASTNodeStatementLetPtr> variables{ };
+		daw::vector<ASTNodeStatementVarPtr> variables{ };
 		daw::vector<ASTNodeStatementFunctionPtr> functions{ };
 		/// The [] and []= index operators
 		daw::vector<ASTNodeStatementOperatorPtr> operators{ };
@@ -30,7 +30,7 @@ namespace daw::basically::ast {
 		  daw::string_view class_name ) noexcept
 		  : name( class_name ) {}
 
-		constexpr void append_variable( ASTNodeStatementLetPtr node ) {
+		constexpr void append_variable( ASTNodeStatementVarPtr node ) {
 			variables.push_back( std::move( node ) );
 		}
 

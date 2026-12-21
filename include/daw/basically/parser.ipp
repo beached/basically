@@ -763,16 +763,16 @@ namespace daw::basically::parser {
 		}
 
 		/// VAR ident = expression, or VAR ident AS Type.  VAR has been consumed
-		[[nodiscard]] constexpr ast::ASTNodeStatementLetPtr
+		[[nodiscard]] constexpr ast::ASTNodeStatementVarPtr
 		parse_statement_var( lexer_range &lex_parts, parser_state &state ) {
 			auto ident = daw::make_unique<ast::ASTNodeIdentifier>(
 			  expect_identifier( lex_parts, "Expected identifier after VAR" ) );
 			if( accept( lex_parts, LexTypes::As ) ) {
-				return daw::make_unique<ast::ASTNodeStatementLet>(
+				return daw::make_unique<ast::ASTNodeStatementVar>(
 				  std::move( ident ), parse_type( lex_parts ) );
 			}
 			expect( lex_parts, LexTypes::Equal, "Expected = or AS in VAR statement" );
-			return daw::make_unique<ast::ASTNodeStatementLet>(
+			return daw::make_unique<ast::ASTNodeStatementVar>(
 			  std::move( ident ),
 			  parse_expression<LexTypes::EndOfLine, LexTypes::EndOfFile>( lex_parts,
 			                                                              state ) );

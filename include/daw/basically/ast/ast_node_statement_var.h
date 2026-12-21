@@ -21,18 +21,18 @@
 
 namespace daw::basically::ast {
 	/// VAR ident = expression, or VAR ident AS Type
-	struct ASTNodeStatementLet : ASTNode {
+	struct ASTNodeStatementVar : ASTNode {
 		ASTNodeIdentifierPtr identifier;
 		ASTNodeExpressionPtr rhs{ };
 		ASTNodeExpressionTypeNamePtr type{ };
 		Access access = Access::Default;
 
-		explicit constexpr ASTNodeStatementLet(
+		explicit constexpr ASTNodeStatementVar(
 		  ASTNodeIdentifierPtr ident, ASTNodeExpressionPtr rhs_expression )
 		  : identifier( std::move( ident ) )
 		  , rhs( std::move( rhs_expression ) ) {}
 
-		explicit constexpr ASTNodeStatementLet( ASTNodeIdentifierPtr ident,
+		explicit constexpr ASTNodeStatementVar( ASTNodeIdentifierPtr ident,
 		                                        ASTNodeExpressionTypeNamePtr t )
 		  : identifier( std::move( ident ) )
 		  , type( std::move( t ) ) {}
@@ -48,5 +48,5 @@ namespace daw::basically::ast {
 		generate_code( compile::generate_code_state &state ) const override;
 	};
 
-	using ASTNodeStatementLetPtr = daw::unique_ptr<ASTNodeStatementLet>;
+	using ASTNodeStatementVarPtr = daw::unique_ptr<ASTNodeStatementVar>;
 } // namespace daw::basically::ast
