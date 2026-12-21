@@ -48,8 +48,20 @@ namespace daw::basically::ast {
 			                    identifier, rank );
 		}
 
-		[[nodiscard]] llvm::Type *
-		get_llvm_type( compile::generate_code_state &state ) const;
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			return daw::make_unique<ASTNodeExpressionTypeName>( identifier, rank );
+		}
+
+		/// The name as written in source, e.g. Int32[,]
+		[[nodiscard]] std::string display_name( ) const {
+			auto result = identifier;
+			if( rank > 0 ) {
+				result += '[';
+				result.append( rank - 1, ',' );
+				result += ']';
+			}
+			return result;
+		}
 	};
 	using ASTNodeExpressionTypeNamePtr =
 	  daw::unique_ptr<ASTNodeExpressionTypeName>;

@@ -33,6 +33,11 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;
+
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			return daw::make_unique<ASTNodeStatementAlias>( clone_node( identifier ),
+			                                                clone_node( aliased_to ) );
+		}
 	};
 	using ASTNodeStatementAliasPtr = daw::unique_ptr<ASTNodeStatementAlias>;
 } // namespace daw::basically::ast

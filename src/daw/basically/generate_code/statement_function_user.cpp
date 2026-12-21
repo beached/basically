@@ -9,49 +9,49 @@
 #include "daw/basically/ast/ast_node_statement_function_user.h"
 #include "daw/basically/compile/generate_code_state.h"
 
-namespace daw::basically::ast {
-	llvm::Type *ASTNodeExpressionTypeName::get_llvm_type(
-	  compile::generate_code_state &state ) const {
-		if( identifier == "Int8" ) {
-			return llvm::Type::getInt8Ty( state.ctx );
-		}
-		if( identifier == "Int16" ) {
-			return llvm::Type::getInt16Ty( state.ctx );
-		}
-		if( identifier == "Int32" ) {
-			return llvm::Type::getInt32Ty( state.ctx );
-		}
-		if( identifier == "Int64" ) {
-			return llvm::Type::getInt64Ty( state.ctx );
-		}
-		not_implemented( );
-	}
+#include <llvm/IR/CFG.h>
 
+namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *ast::ASTNodeStatementFunctionUser::generate_code(
 	  compile::generate_code_state &state ) const {
-		auto param_types = daw::vector<llvm::Type *>( );
-		for( auto const &param : params ) {
-			param_types.push_back( param->type->get_llvm_type( state ) );
+		// Generic functions have no code of their own; their typed instances do
+		daw_fail_if( is_generic( ), "Unexpected generic function" );
+		auto *func = state.functions.at( this );
+		auto &b = state.builder;
+		auto *entry = llvm::BasicBlock::Create( state.ctx, "entry", func );
+		b.SetInsertPoint( entry );
+		state.current_function = this;
+
+		// Parameters are stored in locals, so that a function can change its
+		// copy.  String and array parameters are passed as read-only pointers
+		for( std::size_t n = 0; n < params.size( ); ++n ) {
+			auto const &param = *params[n];
+			auto *arg = func->getArg( static_cast<unsigned>( n ) );
+			arg->setName( param.name );
+			if( check::is_aggregate( param.checked_type ) ) {
+				state.storage[&param] = arg;
+				continue;
+			}
+			auto *slot =
+			  state.create_local( state.llvm_type( param.checked_type ), param.name );
+			b.CreateStore( arg, slot );
+			state.storage[&param] = slot;
 		}
-		auto *fn_ty = llvm::FunctionType::get(
-		  result_type->get_llvm_type( state ),
-		  { param_types.data( ), param_types.size( ) }, false );
-		auto *func = llvm::Function::Create( fn_ty, llvm::Function::ExternalLinkage,
-		                                     name, state.module.get( ) );
-		auto *block = llvm::BasicBlock::Create( state.ctx, "entry", func );
-		auto builder = llvm::IRBuilder<>( block );
-		auto args = std::vector<llvm::Argument *>( );
-		{
-			auto fargs_start = func->arg_begin( );
-			auto fargs_end = func->arg_end( );
-			auto param_start = params.begin( );
-			while( fargs_start != fargs_end ) {
-				fargs_start->setName( param_start->get( )->name );
-				args.push_back( fargs_start );
-				++fargs_start;
-				++param_start;
+
+		(void)body->generate_code( state );
+
+		if( not state.block_terminated( ) ) {
+			auto *last = b.GetInsertBlock( );
+			if( not checked_result_type ) {
+				b.CreateRetVoid( );
+			} else if( last != entry and llvm::pred_empty( last ) ) {
+				b.CreateUnreachable( );
+			} else {
+				impl::do_error( "FUNCTION " + name +
+				                " can reach its end without a RETURN" );
 			}
 		}
-		not_implemented( );
+		state.current_function = nullptr;
+		return nullptr;
 	}
 } // namespace daw::basically::ast

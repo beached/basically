@@ -44,6 +44,12 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;
+
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			auto result = daw::make_unique<ASTNodeExpressionValueString>( value );
+			result->m_is_constant = m_is_constant;
+			return result;
+		}
 	};
 
 	using ASTNodeExpressionValueStringPtr =

@@ -18,9 +18,14 @@
 #include <utility>
 
 namespace daw::basically::ast {
+	struct ASTNodeStatementFunctionUser;
+
 	struct ASTNodeExpressionFunctionCall : ASTNodeExpression {
 		std::string identifier;
 		daw::vector<ASTNodeExpressionPtr> params{ };
+		/// The function this calls, set by the checking pass.  Null when the name
+		/// is a type, which makes this a construction of checked_type
+		ASTNodeStatementFunctionUser const *target = nullptr;
 
 		explicit constexpr ASTNodeExpressionFunctionCall(
 		  daw::string_view func_name )
@@ -52,6 +57,14 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;
+
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			auto result = daw::make_unique<ASTNodeExpressionFunctionCall>( identifier );
+			for( auto const &p : params ) {
+				result->add_param( clone_node( p ) );
+			}
+			return result;
+		}
 	};
 
 	using ASTNodeExpressionFunctionCallPtr =

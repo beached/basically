@@ -12,10 +12,7 @@
 namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionValueBoolean::generate_code(
 	  compile::generate_code_state &state ) const {
-		if( is_constant( ) == IsConstant::Yes ) {
-			return llvm::ConstantInt::get( state.ctx,
-			                               llvm::APInt( 1, value, false ) );
-		}
-		not_implemented( );
+		return llvm::ConstantInt::get( llvm::Type::getInt1Ty( state.ctx ),
+		                               value ? 1U : 0U );
 	}
 } // namespace daw::basically::ast

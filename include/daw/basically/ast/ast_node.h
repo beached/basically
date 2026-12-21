@@ -38,6 +38,11 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] virtual std::string to_json( ) const = 0;
 
+		/// A copy of the node and its children, as the parser made them.  Used to
+		/// make a typed copy of a generic function.  Nodes that cannot appear in a
+		/// generic function do not implement it
+		[[nodiscard]] virtual daw::unique_ptr<ASTNode> clone( ) const;
+
 		/*
 		[[nodiscard]] virtual constexpr unsigned precedence( ) const noexcept {
 		  return std::numeric_limits<unsigned>::max( );
@@ -50,6 +55,36 @@ namespace daw::basically::ast {
 	};
 
 	using ASTNodePtr = daw::unique_ptr<ASTNode>;
+
+	/// The node's kind, the "type" of its JSON, for error messages
+	[[nodiscard]] inline std::string node_kind( ASTNode const &node ) {
+		auto const json = node.to_json( );
+		constexpr std::string_view key = R"("type":")";
+		auto const first = json.find( key );
+		if( first == std::string::npos ) {
+			return "node";
+		}
+		auto const start = first + key.size( );
+		return json.substr( start, json.find( '"', start ) - start );
+	}
+
+	inline daw::unique_ptr<ASTNode> ASTNode::clone( ) const {
+		impl::do_error( "A generic function cannot yet contain a " +
+		                node_kind( *this ) );
+	}
+
+	/// Clone a possibly null node, keeping its static type
+	template<std::derived_from<ASTNode> T>
+	[[nodiscard]] daw::unique_ptr<T> clone_node( daw::unique_ptr<T> const &p ) {
+		if( not p ) {
+			return nullptr;
+		}
+		auto copy = p->clone( );
+		auto *typed = dynamic_cast<T *>( copy.get( ) );
+		daw_fail_if( not typed, "Clone produced a different kind of node" );
+		(void)copy.release( );
+		return daw::unique_ptr<T>( typed );
+	}
 
 	template<std::derived_from<ASTNode> T>
 	constexpr std::string to_json( daw::unique_ptr<T> const &p ) {

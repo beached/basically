@@ -12,9 +12,7 @@
 namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionValueFloat::generate_code(
 	  compile::generate_code_state &state ) const {
-		if( is_constant( ) == IsConstant::Yes ) {
-			return llvm::ConstantFP::get( state.ctx, llvm::APFloat( value ) );
-		}
-		not_implemented( );
+		// The literal is a Float64 unless its context made it a Float32
+		return llvm::ConstantFP::get( state.llvm_type( checked_type ), value );
 	}
 } // namespace daw::basically::ast

@@ -7,11 +7,24 @@
 //
 
 #include "daw/basically/ast/ast_node_expression_function_call.h"
+#include "daw/basically/ast/ast_node_statement_function_user.h"
 #include "daw/basically/compile/generate_code_state.h"
 
 namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionFunctionCall::generate_code(
 	  compile::generate_code_state &state ) const {
-		not_implemented( );
+		if( target ) {
+			auto args = std::vector<ASTNodeExpression const *>( );
+			for( auto const &p : params ) {
+				args.push_back( p.get( ) );
+			}
+			return state.call( *target, args );
+		}
+		// The name is a type: Type() is its default value, and Type( value )
+		// converts value implicitly
+		if( params.empty( ) ) {
+			return state.default_value( checked_type );
+		}
+		return state.generate_as( *params[0], checked_type );
 	}
 } // namespace daw::basically::ast

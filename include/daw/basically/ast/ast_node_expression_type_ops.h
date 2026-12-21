@@ -38,6 +38,14 @@ namespace daw::basically::ast {
 		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
 			return expression->is_constant( );
 		}
+
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			return daw::make_unique<ASTNodeExpressionConvert>( clone_node( expression ),
+			                                                   clone_node( type ) );
+		}
+
+		[[nodiscard]] llvm::Value *
+		generate_code( compile::generate_code_state &state ) const override;
 	};
 	using ASTNodeExpressionConvertPtr = daw::unique_ptr<ASTNodeExpressionConvert>;
 

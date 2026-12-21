@@ -18,6 +18,9 @@
 namespace daw::basically::ast {
 	struct ASTNodeIdentifier : ASTNodeExpression {
 		std::string identifier_name;
+		/// What the name refers to, set by the checking pass: a VAR, a function
+		/// parameter or a CONST
+		ASTNode const *declaration = nullptr;
 
 		explicit constexpr ASTNodeIdentifier( daw::string_view name ) noexcept
 		  : identifier_name( name ) {}
@@ -33,6 +36,10 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;
+
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			return daw::make_unique<ASTNodeIdentifier>( identifier_name );
+		}
 	};
 	using ASTNodeIdentifierPtr = daw::unique_ptr<ASTNodeIdentifier>;
 } // namespace daw::basically::ast

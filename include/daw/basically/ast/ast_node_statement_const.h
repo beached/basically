@@ -32,6 +32,10 @@ namespace daw::basically::ast {
 			return std::format( R"({{"type":"const","name":"{}","value":{}}})", name,
 			                    ast::to_json( value ) );
 		}
+
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			return daw::make_unique<ASTNodeStatementConst>( name, clone_node( value ) );
+		}
 	};
 	using ASTNodeStatementConstPtr = daw::unique_ptr<ASTNodeStatementConst>;
 } // namespace daw::basically::ast

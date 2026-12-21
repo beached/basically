@@ -11,7 +11,8 @@
 
 namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *ast::ASTNodeStatementAlias::generate_code(
-	  compile::generate_code_state &state ) const {
-		not_implemented( );
+	  compile::generate_code_state & ) const {
+		// An ALIAS is resolved by the checking pass and has no code
+		return nullptr;
 	}
 } // namespace daw::basically::ast

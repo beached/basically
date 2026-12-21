@@ -23,6 +23,10 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;
+
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			return daw::make_unique<ASTNodeStatementBreak>( );
+		}
 	};
 	using ASTNodeStatementBreakPtr = daw::unique_ptr<ASTNodeStatementBreak>;
 } // namespace daw::basically::ast

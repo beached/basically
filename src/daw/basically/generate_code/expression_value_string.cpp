@@ -12,6 +12,7 @@
 namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionValueString::generate_code(
 	  compile::generate_code_state &state ) const {
-		not_implemented();
+		// The checking pass rejects String values until strings are implemented
+		not_implemented( );
 	}
-}
+} // namespace daw::basically::ast

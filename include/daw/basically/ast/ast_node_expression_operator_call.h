@@ -15,11 +15,16 @@
 #include <variant>
 
 namespace daw::basically::ast {
+	struct ASTNodeStatementFunctionUser;
+
 	struct ASTNodeExpressionOperatorCall : ASTNodeExpression {
 		std::string identifier;
 		unsigned op_precedence;
 		ASTNodeExpressionPtr left{ };
 		ASTNodeExpressionPtr right;
+		/// The OPERATOR definition this calls, set by the checking pass.  Null for
+		/// an operator built into the compiler
+		ASTNodeStatementFunctionUser const *target = nullptr;
 
 		constexpr explicit ASTNodeExpressionOperatorCall(
 		  daw::string_view op_identifier, unsigned preced,
@@ -70,6 +75,15 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;
+
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			if( left ) {
+				return daw::make_unique<ASTNodeExpressionOperatorCall>(
+				  identifier, op_precedence, clone_node( left ), clone_node( right ) );
+			}
+			return daw::make_unique<ASTNodeExpressionOperatorCall>(
+			  identifier, op_precedence, clone_node( right ) );
+		}
 	};
 	using ASTNodeExpressionOperatorCallPtr =
 	  daw::unique_ptr<ASTNodeExpressionOperatorCall>;

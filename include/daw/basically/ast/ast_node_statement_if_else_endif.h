@@ -46,6 +46,12 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;
+
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			return daw::make_unique<ASTNodeStatementIfElseEndIf>(
+			  clone_node( condition ), clone_node( true_block ),
+			  clone_node( false_block ) );
+		}
 	};
 	using ASTNodeStatementIfElseEndIfPtr =
 	  daw::unique_ptr<ASTNodeStatementIfElseEndIf>;

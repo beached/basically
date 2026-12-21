@@ -6,19 +6,40 @@
 // Official repository: https://github.com/beached/basically
 //
 
-#include "daw/basically/ast/ast_node_expression_value_bool.h"
 #include "daw/basically/ast/ast_node_statement_if_else_endif.h"
 #include "daw/basically/compile/generate_code_state.h"
+
+#include <llvm/IR/CFG.h>
 
 namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *ast::ASTNodeStatementIfElseEndIf::generate_code(
 	  compile::generate_code_state &state ) const {
+		auto &b = state.builder;
+		auto *f = b.GetInsertBlock( )->getParent( );
 		auto *cond = condition->generate_code( state );
-		auto true_value_ast =
-		  ast::ASTNodeExpressionValueBoolean( true, ast::IsConstant::Yes );
-		auto *true_value = true_value_ast.generate_code( state );
-		daw_fail_if( not cond, "Unexpected nullptr" );
-		cond = state.builder.CreateICmpEQ( cond, true_value );
-		not_implemented( );
+		auto *then_block = llvm::BasicBlock::Create( state.ctx, "if.then", f );
+		auto *else_block =
+		  false_block ? llvm::BasicBlock::Create( state.ctx, "if.else", f ) : nullptr;
+		auto *merge = llvm::BasicBlock::Create( state.ctx, "if.end", f );
+		b.CreateCondBr( cond, then_block, else_block ? else_block : merge );
+
+		b.SetInsertPoint( then_block );
+		(void)true_block->generate_code( state );
+		if( not state.block_terminated( ) ) {
+			b.CreateBr( merge );
+		}
+		if( else_block ) {
+			b.SetInsertPoint( else_block );
+			(void)false_block->generate_code( state );
+			if( not state.block_terminated( ) ) {
+				b.CreateBr( merge );
+			}
+		}
+		b.SetInsertPoint( merge );
+		if( llvm::pred_empty( merge ) ) {
+			// Every branch left with BREAK, CONTINUE or RETURN
+			b.CreateUnreachable( );
+		}
+		return nullptr;
 	}
 } // namespace daw::basically::ast

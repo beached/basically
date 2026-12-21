@@ -35,6 +35,18 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;
+
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			auto result = daw::make_unique<ASTNodeStatementFunctionUser>( name );
+			for( auto const &param : params ) {
+				result->params.push_back( clone_node( param ) );
+			}
+			result->result_type = clone_node( result_type );
+			result->access = access;
+			result->is_unsafe = is_unsafe;
+			result->body = clone_node( body );
+			return result;
+		}
 	};
 	using ASTNodeStatementFunctionUserPtr =
 	  daw::unique_ptr<ASTNodeStatementFunctionUser>;

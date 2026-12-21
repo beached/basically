@@ -29,10 +29,12 @@ include_directories( "${CMAKE_SOURCE_DIR}/include" )
 
 set( SOURCE_FILES
 		 src/daw/basically.cpp
+		 src/daw/basically/check.cpp
 		 src/daw/basically/generate_code.cpp
 		 src/daw/basically/generate_code/block.cpp
 		 src/daw/basically/generate_code/expression_assignment.cpp
 		 src/daw/basically/generate_code/expression_bracketed.cpp
+		 src/daw/basically/generate_code/expression_convert.cpp
 		 src/daw/basically/generate_code/expression_function_call.cpp
 		 src/daw/basically/generate_code/expression_operator_call.cpp
 		 src/daw/basically/generate_code/expression_value_bool.cpp
@@ -43,6 +45,7 @@ set( SOURCE_FILES
 		 src/daw/basically/generate_code/statement_alias.cpp
 		 src/daw/basically/generate_code/statement_break.cpp
 		 src/daw/basically/generate_code/statement_class.cpp
+		 src/daw/basically/generate_code/statement_continue.cpp
 		 src/daw/basically/generate_code/statement_function_builtin.cpp
 		 src/daw/basically/generate_code/statement_function_user.cpp
 		 src/daw/basically/generate_code/statement_if_else_endif.cpp
@@ -66,3 +69,19 @@ target_link_libraries( ${PROJECT_NAME} PRIVATE
 											 ${llvm_libs}
 											 )
 
+
+# Each program in tests/programs is compiled and run with lli.  Its first line
+# says what to expect, see tests/run_program.cmake
+enable_testing( )
+find_program( LLI_EXECUTABLE lli HINTS "${LLVM_TOOLS_BINARY_DIR}" REQUIRED )
+file( GLOB PROGRAM_TESTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/tests/programs/*.bas" )
+foreach( test_source ${PROGRAM_TESTS} )
+	get_filename_component( test_name "${test_source}" NAME_WE )
+	add_test( NAME program.${test_name}
+	          COMMAND "${CMAKE_COMMAND}"
+	                  "-DCOMPILER=$<TARGET_FILE:${PROJECT_NAME}>"
+	                  "-DLLI=${LLI_EXECUTABLE}"
+	                  "-DSOURCE=${test_source}"
+	                  "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests"
+	                  -P "${CMAKE_SOURCE_DIR}/tests/run_program.cmake" )
+endforeach( )

@@ -865,61 +865,158 @@ namespace daw::basically::parser {
 			  op->name, op->precedence, std::move( lhs ), std::move( rhs ) );
 		}
 
-		/// FOR counter = start TO last {STEP step} ... NEXT.  FOR has been
-		/// consumed.  It becomes a WHILE loop in its own scope
-		///   VAR counter = start
-		///   LOOP
-		///     IF NOT (counter < last) THEN BREAK
-		///     ...
-		///   STEP BLOCK, also run by CONTINUE
-		///     counter = counter + (step)
-		///   ENDLOOP
+		/// A call to a function by name, such as one defined in the prelude
+		[[nodiscard]] constexpr ast::ASTNodeExpressionPtr
+		make_call( daw::string_view name,
+		           daw::vector<ast::ASTNodeExpressionPtr> args,
+		           parser_state &state ) {
+			auto result = daw::make_unique<ast::ASTNodeExpressionFunctionCall>(
+			  name, std::move( args ) );
+			state.register_function_call( *result );
+			return result;
+		}
+
+		/// FOR counter = first TO {CONST} last {STEP {CONST} step} ... NEXT.  FOR
+		/// has been consumed.  last is exclusive in both directions.  It becomes,
+		/// in its own scope,
+		///   VAR counter = first
+		///   IF WithinBoundary( counter, last, step ) THEN
+		///     LOOP
+		///       ...
+		///     STEP BLOCK, also run by CONTINUE
+		///       VAR $step = step
+		///       IF CrossesBoundary( counter, last, $step ) THEN BREAK
+		///       counter = counter + $step
+		///     ENDLOOP
+		///   ENDIF
+		/// so last and step are evaluated once per iteration and the counter never
+		/// steps past last.  WithinBoundary and CrossesBoundary are in the prelude.
+		/// CONST evaluates last or step once, before the loop, into $last or
+		/// $step, which the loop then uses.
+		/// Every use of last and step is written $Counter( ... ), where $Counter is
+		/// an ALIAS of the counter's type.  That converts them implicitly to it, and
+		/// gives a literal the counter's type
 		[[nodiscard]] constexpr ast::ASTNodePtr
 		parse_statement_loop_for( lexer_range &lex_parts, parser_state &state ) {
+			constexpr daw::string_view last_var = "$last";
+			constexpr daw::string_view step_var = "$step";
+			constexpr daw::string_view counter_type = "$Counter";
+			auto ident = []( daw::string_view name ) -> ast::ASTNodeExpressionPtr {
+				return daw::make_unique<ast::ASTNodeIdentifier>( name );
+			};
+
 			auto counter_name =
 			  expect_identifier( lex_parts, "Expected counter name after FOR" );
 			expect( lex_parts, LexTypes::Equal, "Expected = after FOR loop counter" );
-			auto start_expr = parse_expression<LexTypes::To>( lex_parts, state );
+			auto first_expr = parse_expression<LexTypes::To>( lex_parts, state );
 			expect( lex_parts, LexTypes::To, "Expected TO in FOR loop" );
+			bool const last_is_const = accept( lex_parts, LexTypes::Const );
+			// Without CONST, last and step are each used twice.  The second use is
+			// parsed again from the same tokens, up to and including the token that
+			// ends them
+			auto const last_first = lex_parts.data( );
 			auto last_expr =
 			  parse_expression<LexTypes::Step, LexTypes::EndOfLine>( lex_parts, state );
+			auto const last_end = lex_parts.data( ) + 1;
+			bool step_is_const = false;
+			LexValue *step_first = nullptr;
+			LexValue *step_end = nullptr;
 			auto step_expr = [&]( ) -> ast::ASTNodeExpressionPtr {
 				if( accept( lex_parts, LexTypes::Step ) ) {
-					return parse_expression<LexTypes::EndOfLine>( lex_parts, state );
+					step_is_const = accept( lex_parts, LexTypes::Const );
+					step_first = lex_parts.data( );
+					auto result = parse_expression<LexTypes::EndOfLine>( lex_parts, state );
+					step_end = lex_parts.data( ) + 1;
+					return result;
 				}
+				// The default step of 1 never changes
+				step_is_const = true;
 				return make_unsigned_literal( 1U );
 			}( );
 			expect( lex_parts, LexTypes::EndOfLine,
 			        "Expected end of line at end of FOR statement" );
 
-			auto counter = [&] {
-				return daw::make_unique<ast::ASTNodeIdentifier>( counter_name );
+			auto scope = daw::make_unique<ast::ASTNodeBlock>( );
+			auto counter = [&] { return ident( counter_name ); };
+			auto args = []( auto... exprs ) {
+				auto result = daw::vector<ast::ASTNodeExpressionPtr>( );
+				( result.push_back( std::move( exprs ) ), ... );
+				return result;
 			};
 
-			auto loop_body = daw::make_unique<ast::ASTNodeBlock>( );
-			loop_body->append( make_break_if( negate_expression(
-			  make_infix( "<", counter( ), std::move( last_expr ), state ),
-			  state ) ) );
-			loop_body =
-			  parse_loop_body<LexTypes::Next>( lex_parts, state, std::move( loop_body ) );
+			scope->append( daw::make_unique<ast::ASTNodeStatementVar>(
+			  daw::make_unique<ast::ASTNodeIdentifier>( counter_name ),
+			  std::move( first_expr ) ) );
+			scope->append( daw::make_unique<ast::ASTNodeStatementAlias>(
+			  daw::make_unique<ast::ASTNodeExpressionTypeName>( counter_type ),
+			  daw::make_unique<ast::ASTNodeStatementTypeOf>( counter( ) ) ) );
+			auto as_counter = [&]( ast::ASTNodeExpressionPtr expr ) {
+				auto result =
+				  daw::make_unique<ast::ASTNodeExpressionFunctionCall>( counter_type );
+				result->add_param( std::move( expr ) );
+				return ast::ASTNodeExpressionPtr( std::move( result ) );
+			};
+			if( last_is_const ) {
+				scope->append( daw::make_unique<ast::ASTNodeStatementVar>(
+				  daw::make_unique<ast::ASTNodeIdentifier>( last_var ),
+				  as_counter( std::move( last_expr ) ) ) );
+			}
+			if( step_is_const ) {
+				scope->append( daw::make_unique<ast::ASTNodeStatementVar>(
+				  daw::make_unique<ast::ASTNodeIdentifier>( step_var ),
+				  as_counter( std::move( step_expr ) ) ) );
+			}
+
+			// The use before the loop, then the use in the step block
+			auto last_before = [&]( ) -> ast::ASTNodeExpressionPtr {
+				if( last_is_const ) {
+					return ident( last_var );
+				}
+				auto r = lexer_range( last_first, last_end );
+				return as_counter(
+				  parse_expression<LexTypes::Step, LexTypes::EndOfLine>( r, state ) );
+			};
+			auto last_in_step = [&]( ) -> ast::ASTNodeExpressionPtr {
+				if( last_is_const ) {
+					return ident( last_var );
+				}
+				return as_counter( std::move( last_expr ) );
+			};
+			auto step_before = [&]( ) -> ast::ASTNodeExpressionPtr {
+				if( step_is_const ) {
+					return ident( step_var );
+				}
+				auto r = lexer_range( step_first, step_end );
+				return as_counter( parse_expression<LexTypes::EndOfLine>( r, state ) );
+			};
+
+			auto loop_body = parse_loop_body<LexTypes::Next>( lex_parts, state );
 			expect( lex_parts, LexTypes::Next, "Expected NEXT at end of FOR loop" );
 			expect_end_of_statement( lex_parts );
-			// counter = counter + (step), in the loop's step block so that CONTINUE
-			// runs it
+
 			auto step_body = daw::make_unique<ast::ASTNodeBlock>( );
+			if( not step_is_const ) {
+				step_body->append( daw::make_unique<ast::ASTNodeStatementVar>(
+				  daw::make_unique<ast::ASTNodeIdentifier>( step_var ),
+				  as_counter( std::move( step_expr ) ) ) );
+			}
+			step_body->append( make_break_if(
+			  make_call( "CrossesBoundary",
+			             args( counter( ), last_in_step( ), ident( step_var ) ),
+			             state ) ) );
 			step_body->append(
 			  daw::make_unique<ast::ASTNodeExpressionOperatorBuiltinAssignment>(
 			    counter( ),
-			    make_infix( "+", counter( ),
-			                daw::make_unique<ast::ASTNodeExpressionBracketed>(
-			                  std::move( step_expr ) ),
-			                state ) ) );
+			    make_infix( "+", counter( ), ident( step_var ), state ) ) );
 
-			auto scope = daw::make_unique<ast::ASTNodeBlock>( );
-			scope->append( daw::make_unique<ast::ASTNodeStatementVar>(
-			  counter( ), std::move( start_expr ) ) );
-			scope->append( daw::make_unique<ast::ASTNodeStatementLoopLoopEndLoop>(
+			auto loop_block = daw::make_unique<ast::ASTNodeBlock>( );
+			loop_block->append( daw::make_unique<ast::ASTNodeStatementLoopLoopEndLoop>(
 			  std::move( loop_body ), std::move( step_body ) ) );
+
+			scope->append( daw::make_unique<ast::ASTNodeStatementIfElseEndIf>(
+			  make_call( "WithinBoundary",
+			             args( counter( ), last_before( ), step_before( ) ), state ),
+			  std::move( loop_block ) ) );
 			return scope;
 		}
 
@@ -1541,10 +1638,12 @@ namespace daw::basically::parser {
 				auto op =
 				  parse_statement_operator( lex_parts, state, is_prelude, is_unsafe, false );
 				if( is_prelude ) {
-					state.register_operator_def( std::move( op ) );
-				} else {
-					result.append( std::move( op ) );
+					// Prelude operators are registered here, user operators by
+					// parse_statement_operator.  Both are kept, so that their
+					// definitions can be checked and compiled
+					state.register_operator_def( *op );
 				}
+				result.append( std::move( op ) );
 			};
 			while( lex_parts[0].type != LexTypes::EndOfFile ) {
 				switch( lex_parts.pop_front( ).type ) {

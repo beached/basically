@@ -26,6 +26,10 @@ namespace daw::basically::ast {
 			return std::format( R"({{"type":"typeof","expression":{}}})",
 			                    ast::to_json( expression ) );
 		}
+
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			return daw::make_unique<ASTNodeStatementTypeOf>( clone_node( expression ) );
+		}
 	};
 	using ASTNodeStatementTypeOfPtr = daw::unique_ptr<ASTNodeStatementTypeOf>;
 } // namespace daw::basically::ast

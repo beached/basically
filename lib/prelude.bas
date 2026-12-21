@@ -10,22 +10,24 @@ OPERATOR -( value ) PRECEDENCE 2
 	RETURN 0 - value
 ENDOPERATOR
 
+' Integer exponentiation by squaring.  A negative exponent gives 0
 OPERATOR **( base, exponent ) PRECEDENCE 1
 	ALIAS Arithmetic = TYPEOF( base )
-	IF base < 0 THEN
+	IF exponent < 0 THEN
 		RETURN Arithmetic()
 	ENDIF
-	VAR y = Arithmetic(1)
-	VAR p = exponent
+	VAR result = Arithmetic( 1 )
+	VAR power = base
+	VAR remaining = exponent
 	LOOP
-		IF (N & 1) = 0 THEN
-			y = p * y
+		IF ( remaining & 1 ) = 1 THEN
+			result = result * power
 		ENDIF
-		base = base >> 1
-		IF base = 0 THEN
-			RETURN y
+		remaining = remaining >> 1
+		IF remaining = 0 THEN
+			RETURN result
 		ENDIF
-		p = p * p
+		power = power * power
 	ENDLOOP
 ENDOPERATOR
 
@@ -41,3 +43,25 @@ ENDOPERATOR
 OPERATOR cmp( lhs, rhs ) PRECEDENCE 9 AS Int32
 	RETURN lhs <=> rhs
 ENDOPERATOR
+
+' FOR loop support.  FOR i = first TO bound STEP increment runs while i has
+' not reached bound, which is exclusive in both directions.  A negative
+' increment counts down.  An increment of 0 is a precondition violation
+FUNCTION WithinBoundary( counter, bound, increment ) AS Boolean
+	IF increment < 0 THEN
+		RETURN bound < counter
+	ENDIF
+	RETURN counter < bound
+ENDFUNCTION
+
+' TRUE when the next step would reach or pass bound:
+'   counter < bound <= counter + increment counting up, or
+'   counter + increment <= bound < counter counting down.
+' It is computed from the distance to bound, so the counter is never stepped
+' past bound and cannot overflow
+FUNCTION CrossesBoundary( counter, bound, increment ) AS Boolean
+	IF increment < 0 THEN
+		RETURN increment <= bound - counter
+	ENDIF
+	RETURN bound - counter <= increment
+ENDFUNCTION

@@ -8,10 +8,13 @@
 
 #pragma once
 
-#include "ast.h"
+#include "check.h"
+
+#include <string>
 
 namespace daw::basically::compile {
-	void compile( ast::ASTNodeBlockPtr const & ast );
-}
-
-
+	/// Generates LLVM IR for a checked program and returns it as text.  When the
+	/// program has a Main, a C main is added that builds its String[] from the
+	/// command line
+	[[nodiscard]] std::string compile( check::program const &prog );
+} // namespace daw::basically::compile

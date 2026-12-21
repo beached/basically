@@ -12,6 +12,12 @@
 namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *
 	ast::ASTNodeStatementVar::generate_code( compile::generate_code_state &state ) const {
-		not_implemented( );
+		auto *value = rhs ? state.generate_as( *rhs, checked_type )
+		                  : state.default_value( checked_type );
+		auto *slot = state.create_local( state.llvm_type( checked_type ),
+		                                 identifier->identifier_name );
+		state.builder.CreateStore( value, slot );
+		state.storage[this] = slot;
+		return nullptr;
 	}
 } // namespace daw::basically::ast

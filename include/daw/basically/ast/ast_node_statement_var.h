@@ -26,6 +26,8 @@ namespace daw::basically::ast {
 		ASTNodeExpressionPtr rhs{ };
 		ASTNodeExpressionTypeNamePtr type{ };
 		Access access = Access::Default;
+		/// The variable's type, set by the checking pass
+		ASTNodeExpressionTypeName const *checked_type = nullptr;
 
 		explicit constexpr ASTNodeStatementVar(
 		  ASTNodeIdentifierPtr ident, ASTNodeExpressionPtr rhs_expression )
@@ -46,6 +48,14 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;
+
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			auto result = daw::make_unique<ASTNodeStatementVar>(
+			  clone_node( identifier ), clone_node( rhs ) );
+			result->type = clone_node( type );
+			result->access = access;
+			return result;
+		}
 	};
 
 	using ASTNodeStatementVarPtr = daw::unique_ptr<ASTNodeStatementVar>;

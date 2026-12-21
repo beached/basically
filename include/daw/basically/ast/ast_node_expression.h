@@ -15,6 +15,7 @@
 #include <variant>
 
 namespace daw::basically::ast {
+	struct ASTNodeExpressionTypeName;
 
 	enum class ASTNodeExpressionType { Value, Operator };
 	enum class IsConstant : bool { No = false, Yes = true };
@@ -28,6 +29,10 @@ namespace daw::basically::ast {
 	}
 
 	struct ASTNodeExpression : ASTNode {
+		/// The type of the expression, set by the checking pass.  Types are
+		/// interned, so two expressions have the same type when these are equal
+		ASTNodeExpressionTypeName const *checked_type = nullptr;
+
 		explicit ASTNodeExpression( ) = default;
 
 		[[nodiscard]] virtual constexpr ASTNodeExpressionType
@@ -58,6 +63,11 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;
+
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			return daw::make_unique<ASTNodeExpressionBracketed>(
+			  clone_node( expression ) );
+		}
 
 		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
 			if( not expression ) {

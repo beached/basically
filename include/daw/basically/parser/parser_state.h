@@ -119,25 +119,18 @@ namespace daw::basically::parser {
 			sort_operators( );
 		}
 
+		/// Registers a prelude operator from its definition
 		constexpr void
-		register_operator_def( ast::ASTNodeStatementOperatorPtr op ) {
-			auto name = op->m_func->name;
-			auto op_type = op->m_func->params.size( ) == 1 ? operator_type::Prefix
-			                                               : operator_type::Infix;
-			auto precedence = op->precedence( );
+		register_operator_def( ast::ASTNodeStatementOperator const &op ) {
+			auto const op_type = op.m_func->params.size( ) == 1
+			                       ? operator_type::Prefix
+			                       : operator_type::Infix;
 #if defined( DAW_SHOW_OPERATOR_REGISTRATION )
 			if( not DAW_IS_CONSTANT_EVALUATED( ) ) {
-				std::cout << "json\n" << ast::to_json( op ) << "\n\n";
+				std::cout << "json\n" << op.to_json( ) << "\n\n";
 			}
 #endif
-			if( auto existing = find_op( name, op_type ); existing ) {
-				daw_fail_if( existing->precedence != precedence,
-				             "An operator must have the same precedence everywhere it "
-				             "is defined" );
-			}
-			operators.emplace_back( operator_reg_item{ name, op_type, precedence },
-			                        std::move( op ) );
-			sort_operators( );
+			register_operator_def( op.m_func->name, op_type, op.precedence( ) );
 		}
 
 		constexpr void

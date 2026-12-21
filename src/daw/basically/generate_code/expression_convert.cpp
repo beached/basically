@@ -1,0 +1,86 @@
+// Copyright (c) Darrell Wright
+//
+// Distributed under the Boost Software License, Version 1.0. (See accompanying
+// file LICENSE or copy at http://www.boost.org/LICENSE_1_0.txt)
+//
+// Official repository: https://github.com/beached/basically
+//
+
+#include "daw/basically/ast/ast_node_expression_type_ops.h"
+#include "daw/basically/compile/generate_code_state.h"
+
+#include <cmath>
+
+namespace daw::basically::ast {
+	namespace {
+		/// Terminates the program unless an integer fits in the target type.  The
+		/// comparison is made one bit wider than both types, where every value of
+		/// either fits
+		void check_integer_range( compile::generate_code_state &state, llvm::Value *v,
+		                          check::type_info from, check::type_info to ) {
+			auto &b = state.builder;
+			bool const from_signed = from.kind == check::TypeKind::SignedInteger;
+			bool const to_signed = to.kind == check::TypeKind::SignedInteger;
+			auto const wide_bits = ( from.bits > to.bits ? from.bits : to.bits ) + 1U;
+			auto *wide_type = llvm::Type::getIntNTy( state.ctx, wide_bits );
+			auto *wide = b.CreateIntCast( v, wide_type, from_signed );
+			auto min = to_signed ? llvm::APInt::getSignedMinValue( to.bits )
+			                     : llvm::APInt::getMinValue( to.bits );
+			auto max = to_signed ? llvm::APInt::getSignedMaxValue( to.bits )
+			                     : llvm::APInt::getMaxValue( to.bits );
+			min = to_signed ? min.sext( wide_bits ) : min.zext( wide_bits );
+			max = to_signed ? max.sext( wide_bits ) : max.zext( wide_bits );
+			auto *too_small =
+			  b.CreateICmpSLT( wide, llvm::ConstantInt::get( wide_type, min ) );
+			auto *too_big = b.CreateICmpSGT( wide, llvm::ConstantInt::get( wide_type, max ) );
+			state.trap_if( b.CreateOr( too_small, too_big ), "as.range" );
+		}
+
+		/// Terminates the program unless a floating point value, truncated, fits in
+		/// the integer type.  NaN never fits
+		void check_float_range( compile::generate_code_state &state, llvm::Value *v,
+		                        check::type_info to ) {
+			auto &b = state.builder;
+			auto *type = v->getType( );
+			bool const to_signed = to.kind == check::TypeKind::SignedInteger;
+			// Powers of two are exact in floating point, or infinite when too big
+			auto const limit = std::ldexp( 1.0, static_cast<int>( to_signed ? to.bits - 1U
+			                                                                 : to.bits ) );
+			auto *low = to_signed ? b.CreateFCmpOGE( v, llvm::ConstantFP::get( type, -limit ) )
+			                      : b.CreateFCmpOGT( v, llvm::ConstantFP::get( type, -1.0 ) );
+			auto *high = b.CreateFCmpOLT( v, llvm::ConstantFP::get( type, limit ) );
+			state.trap_if( b.CreateNot( b.CreateAnd( low, high ) ), "as.range" );
+		}
+	} // namespace
+
+	/// expression AS Type, between numeric types.  A value that does not fit is a
+	/// precondition violation
+	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionConvert::generate_code(
+	  compile::generate_code_state &state ) const {
+		auto &b = state.builder;
+		auto const from_type = expression->checked_type;
+		auto *v = expression->generate_code( state );
+		if( check::implicitly_convertible( from_type, checked_type ) ) {
+			return state.widen( v, from_type, checked_type );
+		}
+		auto const from = check::get_type_info( from_type );
+		auto const to = check::get_type_info( checked_type );
+		auto *to_llvm = state.llvm_type( checked_type );
+		bool const from_float = from.kind == check::TypeKind::Float;
+		bool const to_float = to.kind == check::TypeKind::Float;
+		bool const from_signed = from.kind == check::TypeKind::SignedInteger;
+		bool const to_signed = to.kind == check::TypeKind::SignedInteger;
+		if( from_float and to_float ) {
+			return b.CreateFPTrunc( v, to_llvm );
+		}
+		if( from_float ) {
+			check_float_range( state, v, to );
+			return to_signed ? b.CreateFPToSI( v, to_llvm ) : b.CreateFPToUI( v, to_llvm );
+		}
+		if( to_float ) {
+			return from_signed ? b.CreateSIToFP( v, to_llvm ) : b.CreateUIToFP( v, to_llvm );
+		}
+		check_integer_range( state, v, from, to );
+		return b.CreateIntCast( v, to_llvm, from_signed );
+	}
+} // namespace daw::basically::ast

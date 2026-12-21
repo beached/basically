@@ -23,6 +23,7 @@
 * The only implicit conversions are widening ones that keep the signedness: e.g. `Int8` to `Int32`, `UInt16` to `UInt64`, and `Float32` to `Float64`
 * There are no implicit sign changes and no implicit conversions between integers and floating point.  These need `AS`
 * `AS` checks the conversion: a value that does not fit the target type is a precondition violation and terminates the program
+* `AS` is the only way to request a conversion.  The conversions between numeric types are built in; any other type must opt in to each conversion it supports, similar to a C++ `operator Type` (the mechanism is not yet decided, see [Open Questions](#open-questions))
 
 #### Arithmetic
 * When two integers of different sizes are combined, the result has the type of the larger.  Combining signed with unsigned is a compile error
@@ -35,17 +36,22 @@
   * Only a `Boolean` can be used as a condition, e.g. in `IF` or `WHILE`
 * `String`
   * Has a default value of `""` or empty
-  * Strings are Unicode, stored as UTF-8, and modelled after Swift's strings
+  * Strings are text, not bytes.  They are Unicode and stored as UTF-8
   * There is a single string type.  A read-only `String` parameter already acts as a view, and substrings passed to read-only parameters behave as if copied, so the compiler may pass a view instead
-  * `s[i]` is the `i`th Unicode code point, a `Char`.  The underlying bytes are available via a method
+  * The elements of a `String` are `Char`s, user-perceived characters.  `s[i]` is the `i`th `Char` and `s.Size()` is the number of `Char`s, e.g. `"é"` has a `Size()` of 1 whether it is stored as one code point or as `e` followed by a combining accent
+  * `s.CodePoints()` and `s.Bytes()` give the string's code points and its UTF-8 bytes
+  * Equality compares text: canonically equivalent strings are equal, such as the two forms of `"é"` above.  Ordering compares the strings' normalized code points and is not locale aware
+  * Character boundaries and equivalence follow the Unicode version the compiler was built with
+  * `s[i]` and `Size()` do not rescan the string each time.  A string records when it is all ASCII without `"\r\n"`, in which case each byte is a `Char`; otherwise it caches its `Char` count once counted, and on the first indexed access builds an index of the byte offset of every 64th `Char`.  Changing a string discards these.  `FOREACH c IN s` takes constant time per `Char`
   * Foreign strings are converted to and from `String` at the FFI boundary (see [Strings](#strings))
-* `Char` A Unicode code point, the element type of `String`
+* `Char` A user-perceived character, a Unicode extended grapheme cluster, the element type of `String`.  It can hold more than one code point
+* `CodePoint` A Unicode scalar value, the element type of `s.CodePoints()`
 * `Byte` an 8bit type that has no operations other than can be converted to other 8bit types, such as `Int8`/`UInt8`
 
 ### Literals
 * Integers can be written in decimal, hexadecimal `&H1F`, or binary `&B1010`.  `_` can be used as a digit separator, e.g. `1_000_000`
 * String literals use C style escapes, e.g. `"Line\n"`
-* There are no character literals; use `Char( "a" )`
+* There are no character literals; use `Char( "a" )` or `CodePoint( "a" )`.  The string must hold exactly one `Char` or code point
 
 ### Arrays
 * Arrays are contiguous ranges of elements.  Square brackets are used for everything to do with arrays, parentheses are only for calls and construction.
@@ -57,7 +63,7 @@
 * Array literals can be specified via braced lists `{...}`
   * The elements must all have the same type after any implicit widening.  Integer literals are `Int64` unless the type is given
   * The type can be specified via `AS` with the array type
-* If the array size changes, or the array is too large, its elements will be on the heap
+* Arrays behave like `std::vector`.  Where the elements are stored cannot be observed: an array whose size is known at compile time and never changes is stored inline, in its stack frame or containing object, unless it is too large; one whose contents are also constant is stored in read-only data; any other array stores its elements on the heap
 
 ```basic
 VAR a = Int32[10]              ' 10 elements, each 0
@@ -138,10 +144,15 @@ PRIVATE VAR n AS Int64    ' a private class member
 * Constants can be declared at the top level of a program; they never change, so they are not global variables
 
 ### Loops
-* `FOR counter = start_expr TO last_expr {STEP by_how_much_expr}`...`NEXT`
-  * `last_expr` and `by_how_much_expr` are evaluated before every iteration
-  * `TO` is exclusive: the loop runs while `counter < last_expr`.  A negative `STEP` counts down.  A `STEP` of 0 is a precondition violation
-  * The counter is declared by the loop, has the type of `start_expr`, and is not visible after `NEXT`
+* `FOR counter = start_expr TO {CONST} last_expr {STEP {CONST} step_expr}`...`NEXT`
+  * Like a C++ `for` loop: `VAR counter = start_expr`, then the loop body runs until the counter reaches `last_expr`, and each iteration ends with `counter = counter + (step_expr)`.  `STEP` defaults to 1
+  * The counter has the type of `start_expr`.  `last_expr` and `step_expr` must be that type or implicitly convertible to it, so an unsigned counter can only count up
+  * `last_expr` is exclusive in both directions: a positive `STEP` stops before reaching it counting up, a negative `STEP` stops before reaching it counting down
+  * The counter is never stepped past `last_expr`, so it cannot overflow.  The loop ends when the next step would reach or pass it, `counter < last_expr <= counter + step_expr` counting up.  The checks are the prelude's `WithinBoundary` and `CrossesBoundary`
+  * `last_expr` and `step_expr` are evaluated once per iteration.  A `STEP` of 0 is a precondition violation
+  * `CONST` before `last_expr` or `step_expr` evaluates it once, before the loop, and the loop uses that value throughout, e.g. `FOR i = 0 TO CONST s.Size()`.  Changing what it was computed from inside the loop does not change it.  The default `STEP` of 1 never changes
+  * The counter is declared by the loop and is not visible after `NEXT`
+  * `CONTINUE` still updates the counter by `STEP` before the next iteration
 * `FOREACH element IN group`...`NEXT`
   * When `group` is an array it must be one dimensional; multidimensional arrays are looped over by index with `FOR` and `Size( dim )`
   * `element` acts like `group[N]`, where `N` is the index of the current element: reading it reads that element, and assigning to it, or calling methods on it that change it, changes that element in `group`
@@ -158,6 +169,7 @@ PRIVATE VAR n AS Int64    ' a private class member
   * `expression` can be of any type that supports `=`, including `String`
   * A `CASE` can list several values, `CASE 1, 2, 3`, or a range, `CASE 1 TO 5`
   * There is no fallthrough.  An empty `CASE` is a compile error; list the values together instead
+  * When every `CASE` value is a constant integer, `SWITCH` compiles to a jump table; otherwise it is lowered to an `IF`...`ELSEIF` chain
 
 ### Functions
 * `FUNCTION identifier( {parameter{, parameter...}} ) {AS ReturnType}` ... `ENDFUNCTION`
@@ -240,6 +252,7 @@ e.g
   e.g. `PRIVATE VAR x = Int32()`, `PUBLIC FUNCTION Size() AS Int64`
 * Code needed to cleanup after the class goes into a parameterless function that is named after the class identifier prefixed with a `~`.  An exception that escapes a destructor terminates the program
 * There is no inheritance and there are no static members
+* The order of member variables in memory is not their declaration order.  By default they are sorted from largest to smallest, to minimize padding.  A way to request the declared order is planned.  Classes passed to foreign code always get C struct layout (see [Foreign Function Interface](#foreign-function-interface))
 * Default equality and conversion to `String` are written once, in the prelude, using reflection
 
 Class example
@@ -350,6 +363,7 @@ One can create an alias of any identifier via the `ALIAS` keyword
 
 ## Program Entry
 * `Main` is the entry point of the program.
+* A program has exactly one `Main`; more than one is a compile error.  Source without a `Main` is compiled as a library: its serialized AST, holding everything needed to compile it later as a single unit with the program that uses it
 * There are no global variables.  The top level of a program contains only declarations: `CLASS`, `FUNCTION`, `OPERATOR`, `ALIAS`, `CONST` and `DECLARE`.
 * `Main` takes an array of `String` holding the command line parameters and returns an `Int32` that is the program's exit code.  Both are required
 
@@ -440,6 +454,6 @@ DECLARE FUNCTION GetWindowTextW LIB "user32" ( hwnd AS Handle, buf AS WString MU
 * **Identifiers and case.**  Whether identifiers are case insensitive, how case is compared for Unicode identifiers, and which characters are allowed
 * **Stack traces.**  How the compiler's knowledge of the whole program is used to produce them
 * **Narrowing by bits.**  Functions that narrow an integer by keeping its least or most significant bits, as opposed to the checked `AS`
-* **String indexing.**  `s[i]` by code point needs a way to avoid scanning the string on every access, and whether a `Char` is a code point or, as in Swift, a grapheme cluster
+* **User conversions.**  How a type opts in to `AS` conversions to and from other types
 * **Generic classes.**  `Optional` and `Box`, like arrays, need generic classes in the prelude, so their syntax is needed now
 * **Not yet designed.**  Modules and imports, enums, and function values

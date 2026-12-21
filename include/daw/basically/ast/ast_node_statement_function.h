@@ -27,6 +27,8 @@ namespace daw::basically::ast {
 		ASTNodeExpressionTypeNamePtr type{ };
 		bool is_mutable = false;
 		ASTNodeExpressionPtr default_value{ };
+		/// The parameter's type, set by the checking pass
+		ASTNodeExpressionTypeName const *checked_type = nullptr;
 
 		explicit constexpr ASTNodeStatementFunctionParam(
 		  daw::string_view param_name ) noexcept
@@ -36,6 +38,14 @@ namespace daw::basically::ast {
 			return std::format(
 			  R"({{"identifier":"{}","type":{},"mutable":{},"default":{}}})", name,
 			  ast::to_json( type ), is_mutable, ast::to_json( default_value ) );
+		}
+
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			auto result = daw::make_unique<ASTNodeStatementFunctionParam>( name );
+			result->type = clone_node( type );
+			result->is_mutable = is_mutable;
+			result->default_value = clone_node( default_value );
+			return result;
 		}
 	};
 
@@ -48,6 +58,20 @@ namespace daw::basically::ast {
 		ASTNodeExpressionTypeNamePtr result_type{ };
 		Access access = Access::Default;
 		bool is_unsafe = false;
+		/// The result type, set by the checking pass.  Null when there is no
+		/// result
+		ASTNodeExpressionTypeName const *checked_result_type = nullptr;
+
+		/// A function with an untyped parameter is generic.  Only its typed
+		/// copies are checked and have code generated
+		[[nodiscard]] constexpr bool is_generic( ) const noexcept {
+			for( auto const &param : params ) {
+				if( not param->type ) {
+					return true;
+				}
+			}
+			return false;
+		}
 
 		explicit constexpr ASTNodeStatementFunction( daw::string_view func_name )
 		  : name( func_name ) {}

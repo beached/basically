@@ -10,108 +10,78 @@
 #include "daw/basically/compile/generate_code_state.h"
 
 namespace daw::basically::ast {
+	namespace {
+		/// An integer literal has the type its context gave it, which the checking
+		/// pass recorded
+		[[nodiscard]] llvm::Value *
+		integer_constant( compile::generate_code_state &state,
+		                  ASTNodeExpressionValueInteger const &literal ) {
+			auto const raw = literal.raw_value( );
+			std::uint64_t const words[] = { static_cast<std::uint64_t>( raw ),
+			                                static_cast<std::uint64_t>( raw >> 64U ) };
+			auto *type = state.llvm_type( literal.checked_type );
+			return llvm::ConstantInt::get(
+			  type, llvm::APInt( 128, words ).trunc( type->getIntegerBitWidth( ) ) );
+		}
+	} // namespace
+
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionValueUInt1::generate_code(
 	  compile::generate_code_state &state ) const {
-		if( is_constant( ) == IsConstant::No ) {
-			not_implemented( );
-		}
-		return llvm::ConstantInt::get( state.ctx, llvm::APInt( 1, value, false ) );
+		return integer_constant( state, *this );
 	}
 
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionValueInt1::generate_code(
 	  compile::generate_code_state &state ) const {
-		if( is_constant( ) == IsConstant::No ) {
-			not_implemented( );
-		}
-		return llvm::ConstantInt::get(
-		  state.ctx, llvm::APInt( 1, static_cast<std::uint8_t>( value ), true ) );
+		return integer_constant( state, *this );
 	}
 
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionValueUInt8::generate_code(
 	  compile::generate_code_state &state ) const {
-		if( is_constant( ) == IsConstant::No ) {
-			not_implemented( );
-		}
-		return llvm::ConstantInt::get( state.ctx, llvm::APInt( 8, value, false ) );
+		return integer_constant( state, *this );
 	}
 
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionValueInt8::generate_code(
 	  compile::generate_code_state &state ) const {
-		if( is_constant( ) == IsConstant::No ) {
-			not_implemented( );
-		}
-		return llvm::ConstantInt::get(
-		  state.ctx, llvm::APInt( 8, static_cast<std::uint8_t>( value ), true ) );
+		return integer_constant( state, *this );
 	}
 
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionValueUInt16::generate_code(
 	  compile::generate_code_state &state ) const {
-		if( is_constant( ) == IsConstant::No ) {
-			not_implemented( );
-		}
-		return llvm::ConstantInt::get( state.ctx, llvm::APInt( 16, value, false ) );
+		return integer_constant( state, *this );
 	}
 
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionValueInt16::generate_code(
 	  compile::generate_code_state &state ) const {
-		if( is_constant( ) == IsConstant::No ) {
-			not_implemented( );
-		}
-		return llvm::ConstantInt::get(
-		  state.ctx, llvm::APInt( 16, static_cast<std::uint16_t>( value ), true ) );
+		return integer_constant( state, *this );
 	}
 
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionValueUInt32::generate_code(
 	  compile::generate_code_state &state ) const {
-		if( is_constant( ) == IsConstant::No ) {
-			not_implemented( );
-		}
-		return llvm::ConstantInt::get( state.ctx, llvm::APInt( 32, value, false ) );
+		return integer_constant( state, *this );
 	}
 
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionValueInt32::generate_code(
 	  compile::generate_code_state &state ) const {
-		if( is_constant( ) == IsConstant::No ) {
-			not_implemented( );
-		}
-		return llvm::ConstantInt::get(
-		  state.ctx, llvm::APInt( 32, static_cast<std::uint32_t>( value ), true ) );
+		return integer_constant( state, *this );
 	}
 
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionValueUInt64::generate_code(
 	  compile::generate_code_state &state ) const {
-		if( is_constant( ) == IsConstant::No ) {
-			not_implemented( );
-		}
-		return llvm::ConstantInt::get( state.ctx, llvm::APInt( 64, value, false ) );
+		return integer_constant( state, *this );
 	}
 
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionValueInt64::generate_code(
 	  compile::generate_code_state &state ) const {
-		if( is_constant( ) == IsConstant::No ) {
-			not_implemented( );
-		}
-		return llvm::ConstantInt::get(
-		  state.ctx, llvm::APInt( 64, static_cast<std::uint64_t>( value ), true ) );
+		return integer_constant( state, *this );
 	}
 
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionValueUInt128::generate_code(
 	  compile::generate_code_state &state ) const {
-		auto val = llvm::ArrayRef<std::uint64_t>(
-		  reinterpret_cast<std::uint64_t *>( value ), 2 );
-		if( is_constant( ) == IsConstant::No ) {
-			not_implemented( );
-		}
-		return llvm::ConstantInt::get( state.ctx, llvm::APInt( 128, val ) );
+		return integer_constant( state, *this );
 	}
 
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionValueInt128::generate_code(
 	  compile::generate_code_state &state ) const {
-		auto val = llvm::ArrayRef<std::uint64_t>(
-		  reinterpret_cast<std::uint64_t *>( value ), 2 );
-		if( is_constant( ) == IsConstant::No ) {
-			not_implemented( );
-		}
-		return llvm::ConstantInt::get( state.ctx, llvm::APInt( 128, val ) );
+		return integer_constant( state, *this );
 	}
 } // namespace daw::basically::ast
