@@ -1,0 +1,86 @@
+// Copyright (c) Darrell Wright
+//
+// Distributed under the Boost Software License, Version 1.0. (See accompanying
+// file LICENSE or copy at http://www.boost.org/LICENSE_1_0.txt)
+//
+// Official repository: https://github.com/beached/basically
+//
+
+#pragma once
+
+#include "ast_node.h"
+#include "ast_node_expression.h"
+#include "ast_node_expression_typeid.h"
+
+#include <daw/daw_string_view.h>
+#include <daw/daw_unique_ptr.h>
+#include <daw/vector.h>
+
+#include <format>
+#include <string>
+
+namespace daw::basically::ast {
+	/// expression AS Type, a checked conversion
+	struct ASTNodeExpressionConvert : ASTNodeExpression {
+		ASTNodeExpressionPtr expression;
+		ASTNodeExpressionTypeNamePtr type;
+
+		explicit constexpr ASTNodeExpressionConvert(
+		  ASTNodeExpressionPtr expr, ASTNodeExpressionTypeNamePtr to_type )
+		  : expression( std::move( expr ) )
+		  , type( std::move( to_type ) ) {}
+
+		[[nodiscard]] inline std::string to_json( ) const override {
+			return std::format( R"({{"type":"convert","expression":{},"to":{}}})",
+			                    ast::to_json( expression ), ast::to_json( type ) );
+		}
+
+		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
+			return expression->is_constant( );
+		}
+	};
+	using ASTNodeExpressionConvertPtr = daw::unique_ptr<ASTNodeExpressionConvert>;
+
+	/// expression IS Type
+	struct ASTNodeExpressionIsType : ASTNodeExpression {
+		ASTNodeExpressionPtr expression;
+		ASTNodeExpressionTypeNamePtr type;
+
+		explicit constexpr ASTNodeExpressionIsType(
+		  ASTNodeExpressionPtr expr, ASTNodeExpressionTypeNamePtr test_type )
+		  : expression( std::move( expr ) )
+		  , type( std::move( test_type ) ) {}
+
+		[[nodiscard]] inline std::string to_json( ) const override {
+			return std::format( R"({{"type":"is","expression":{},"is":{}}})",
+			                    ast::to_json( expression ), ast::to_json( type ) );
+		}
+
+		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
+			return IsConstant::Yes;
+		}
+	};
+	using ASTNodeExpressionIsTypePtr = daw::unique_ptr<ASTNodeExpressionIsType>;
+
+	/// A compile time reflection query, e.g. TYPENAME( x ) or HASMEMBER( x, name )
+	struct ASTNodeExpressionReflection : ASTNodeExpression {
+		std::string query;
+		daw::vector<ASTNodeExpressionPtr> params;
+
+		explicit constexpr ASTNodeExpressionReflection(
+		  daw::string_view query_name, daw::vector<ASTNodeExpressionPtr> args )
+		  : query( query_name )
+		  , params( std::move( args ) ) {}
+
+		[[nodiscard]] inline std::string to_json( ) const override {
+			return std::format( R"({{"type":"reflection","query":"{}","params":{}}})",
+			                    query, ast::to_json( params ) );
+		}
+
+		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
+			return IsConstant::Yes;
+		}
+	};
+	using ASTNodeExpressionReflectionPtr =
+	  daw::unique_ptr<ASTNodeExpressionReflection>;
+} // namespace daw::basically::ast

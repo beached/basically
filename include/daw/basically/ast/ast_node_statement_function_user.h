@@ -28,8 +28,9 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
-			  R"({{"type":"user function","identifier":"{}","params":{},"result type":{},"body":{}}})",
-			  name, ast::to_json( params ), ast::to_json( result_type ), ast::to_json( body->body ) );
+			  R"({{"type":"user function","identifier":"{}","access":"{}","unsafe":{},"params":{},"result type":{},"body":{}}})",
+			  name, to_string( access ), is_unsafe, ast::to_json( params ),
+			  ast::to_json( result_type ), ast::to_json( body->body ) );
 		}
 
 		[[nodiscard]] llvm::Value *

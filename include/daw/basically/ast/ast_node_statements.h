@@ -20,3 +20,8 @@
 #include "ast_node_statement_operator.h"
 #include "ast_node_statement_return.h"
 #include "ast_node_statement_typeof.h"
+#include "ast_node_statement_const.h"
+#include "ast_node_statement_continue.h"
+#include "ast_node_statement_declare.h"
+#include "ast_node_statement_switch.h"
+#include "ast_node_statement_try.h"

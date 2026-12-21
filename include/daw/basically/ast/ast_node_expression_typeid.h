@@ -29,9 +29,14 @@ namespace daw::basically::ast {
 
 	struct ASTNodeExpressionTypeName : ASTNodeExpressionTypeId {
 		std::string identifier;
+		/// The number of array dimensions: 0 for a single value, 1 for Type[],
+		/// 2 for Type[,]
+		unsigned rank = 0;
 
-		explicit constexpr ASTNodeExpressionTypeName( daw::string_view ident )
-		  : identifier( ident ) {}
+		explicit constexpr ASTNodeExpressionTypeName( daw::string_view ident,
+		                                              unsigned array_rank = 0 )
+		  : identifier( ident )
+		  , rank( array_rank ) {}
 
 		[[nodiscard]] constexpr daw::string_view
 		type_identifier( ) const noexcept override {
@@ -39,7 +44,8 @@ namespace daw::basically::ast {
 		}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return std::format( R"({{"type":"type name","name":"{}"}})", identifier );
+			return std::format( R"({{"type":"type name","name":"{}","rank":{}}})",
+			                    identifier, rank );
 		}
 
 		[[nodiscard]] llvm::Type *

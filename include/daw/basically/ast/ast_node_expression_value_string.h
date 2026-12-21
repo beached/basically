@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <string>
+
 #include "ast_node_expression_value.h"
 
 #include <daw/daw_format_string_view.h>
@@ -18,7 +20,8 @@
 
 namespace daw::basically::ast {
 	struct ASTNodeExpressionValueString : ASTNodeExpressionValue {
-		daw::string_view value;
+		/// The literal's text, without its quotes and with its escapes as written
+		std::string value;
 
 		[[nodiscard]] constexpr ValueType value_type( ) const noexcept override {
 			return ValueType::String;

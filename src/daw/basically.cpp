@@ -19,20 +19,20 @@ constexpr daw::string_view test_basic = R"basic(
 REM comment again
 
 FUNCTION foo( i AS Int32, x AS Int32 ) AS Int64
-	LET e = i**-x
+	VAR e = i**-x
 	RETURN e+i+x*-42
 ENDFUNCTION
 
 FUNCTION main( )
-	Let x = 2
+	VAR x = 2
 	WHILE x > 0
 		x = x - 1
 	WEND
-	Let result = x
+	VAR result = x
 	FOR n = 0 to 9
 		result = foo( ) * result
 	NEXT
-  Let n = 0
+  VAR n = 0
   WHILE n < 9
 		result = foo( ) * result
 		n = n + 1

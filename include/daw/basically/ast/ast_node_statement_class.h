@@ -11,6 +11,7 @@
 #include "ast_node.h"
 #include "ast_node_statement_function.h"
 #include "ast_node_statement_let.h"
+#include "ast_node_statement_operator.h"
 
 #include <daw/daw_unique_ptr.h>
 #include <daw/vector.h>
@@ -22,6 +23,8 @@ namespace daw::basically::ast {
 		std::string name;
 		daw::vector<ASTNodeStatementLetPtr> variables{ };
 		daw::vector<ASTNodeStatementFunctionPtr> functions{ };
+		/// The [] and []= index operators
+		daw::vector<ASTNodeStatementOperatorPtr> operators{ };
 
 		explicit constexpr ASTNodeStatementClass(
 		  daw::string_view class_name ) noexcept
@@ -35,10 +38,15 @@ namespace daw::basically::ast {
 			functions.push_back( std::move( node ) );
 		}
 
+		constexpr void append_operator( ASTNodeStatementOperatorPtr node ) {
+			operators.push_back( std::move( node ) );
+		}
+
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
-			  R"({{"type":"class","identifier":"{}","variables":{},"functions":{}}})",
-			  name, ast::to_json( variables ), ast::to_json( functions ) );
+			  R"({{"type":"class","identifier":"{}","variables":{},"functions":{},"operators":{}}})",
+			  name, ast::to_json( variables ), ast::to_json( functions ),
+			  ast::to_json( operators ) );
 		}
 
 		[[nodiscard]] llvm::Value *

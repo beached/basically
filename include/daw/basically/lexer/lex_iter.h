@@ -19,7 +19,10 @@
 #include <iterator>
 
 namespace daw::basically::lexer {
-	[[nodiscard]] DAW_IMPL_CX LexValue get_next_token( daw::string_view &source );
+	/// Get the next token from source.  previous is the type of the token
+	/// before it, as a word directly after a . is always a member name
+	[[nodiscard]] DAW_IMPL_CX LexValue get_next_token( daw::string_view &source,
+	                                                 LexTypes previous );
 	inline constexpr auto match_ws = any_of<' ', '\t'>;
 
 	struct lex_iter {
@@ -58,7 +61,7 @@ namespace daw::basically::lexer {
 				m_source = daw::string_view{ };
 				return *this;
 			}
-			m_current_value = get_next_token( m_source );
+			m_current_value = get_next_token( m_source, m_current_value.type );
 			return *this;
 		}
 

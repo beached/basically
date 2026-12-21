@@ -1,0 +1,72 @@
+// Copyright (c) Darrell Wright
+//
+// Distributed under the Boost Software License, Version 1.0. (See accompanying
+// file LICENSE or copy at http://www.boost.org/LICENSE_1_0.txt)
+//
+// Official repository: https://github.com/beached/basically
+//
+
+#pragma once
+
+#include "ast_node.h"
+#include "ast_node_expression_typeid.h"
+
+#include <daw/daw_string_view.h>
+#include <daw/daw_unique_ptr.h>
+#include <daw/vector.h>
+
+#include <format>
+#include <string>
+
+namespace daw::basically::ast {
+	/// A parameter of a DECLAREd function:
+	/// ident AS Type {MUTABLE} {LENGTH ident} {CAPACITY ident}
+	struct ASTNodeDeclareParam : ASTNode {
+		std::string name;
+		ASTNodeExpressionTypeNamePtr type{ };
+		bool is_mutable = false;
+		std::string length_param{ };
+		std::string capacity_param{ };
+
+		explicit constexpr ASTNodeDeclareParam( daw::string_view param_name )
+		  : name( param_name ) {}
+
+		[[nodiscard]] inline std::string to_json( ) const override {
+			return std::format(
+			  R"({{"identifier":"{}","type":{},"mutable":{},"length":"{}","capacity":"{}"}})",
+			  name, ast::to_json( type ), is_mutable, length_param, capacity_param );
+		}
+	};
+	using ASTNodeDeclareParamPtr = daw::unique_ptr<ASTNodeDeclareParam>;
+
+	enum class DeclareSource { Lib, Intrinsic };
+
+	/// DECLARE FUNCTION name LIB "library" {ALIAS "c_name"} ( params ) {AS Type {FREE function}}
+	/// DECLARE FUNCTION name INTRINSIC "intrinsic" ( params ) {AS Type}
+	struct ASTNodeStatementDeclare : ASTNode {
+		std::string name;
+		DeclareSource source;
+		/// The library for LIB, the intrinsic's name for INTRINSIC
+		std::string source_name;
+		std::string c_name{ };
+		daw::vector<ASTNodeDeclareParamPtr> params{ };
+		ASTNodeExpressionTypeNamePtr result_type{ };
+		std::string free_function{ };
+
+		explicit constexpr ASTNodeStatementDeclare( daw::string_view func_name,
+		                                            DeclareSource src,
+		                                            daw::string_view src_name )
+		  : name( func_name )
+		  , source( src )
+		  , source_name( src_name ) {}
+
+		[[nodiscard]] inline std::string to_json( ) const override {
+			return std::format(
+			  R"({{"type":"declare","identifier":"{}","source":"{}","source name":"{}","c name":"{}","params":{},"result type":{},"free":"{}"}})",
+			  name, source == DeclareSource::Lib ? "lib" : "intrinsic", source_name,
+			  c_name, ast::to_json( params ), ast::to_json( result_type ),
+			  free_function );
+		}
+	};
+	using ASTNodeStatementDeclarePtr = daw::unique_ptr<ASTNodeStatementDeclare>;
+} // namespace daw::basically::ast

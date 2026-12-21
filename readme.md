@@ -8,7 +8,6 @@
 ## Fundamental types:
 
 ### Numeric Types
-* `Int1` `UInt1`
 * `Int8` `UInt8`
 * `Int16` `UInt16`
 * `Int32` `UInt32`
@@ -16,20 +15,37 @@
 * `Int128` `UInt128` 
 * `Float32` `Float64`
 
-* The default integral type is the smallest needed to represent the numeric literal unless specified and generally signed unless it is out of range of the largest type
-* All integrals will implicitly convert to a larger size when passed to a function or op but must be explicitly narrowed via AS
+* An integer literal is an `Int64` unless the context gives it another type, e.g. `UInt64(18446744073709551615)`.  A literal that does not fit its type is a compile error
+* A floating point literal is a `Float64` unless the context gives it another type
 * All numeric types default to 0 in their representation
-* The default floating point type is Float64 unless specified
+
+#### Conversions
+* The only implicit conversions are widening ones that keep the signedness: e.g. `Int8` to `Int32`, `UInt16` to `UInt64`, and `Float32` to `Float64`
+* There are no implicit sign changes and no implicit conversions between integers and floating point.  These need `AS`
+* `AS` checks the conversion: a value that does not fit the target type is a precondition violation and terminates the program
+
+#### Arithmetic
+* When two integers of different sizes are combined, the result has the type of the larger.  Combining signed with unsigned is a compile error
+* Integer `/` truncates toward zero and `%` is the remainder.  Division by zero is a precondition violation
+* Integer overflow wraps, modulo 2<sup>N</sup> (tentative, see [Open Questions](#open-questions)).  Whether an operation overflowed is available, so that checked, saturating and wrapping operations can be written in Basically
 
 ### Other Types
 * `Boolean`
   * Has values `TRUE` or `FALSE` and defaults to `FALSE`
+  * Only a `Boolean` can be used as a condition, e.g. in `IF` or `WHILE`
 * `String`
   * Has a default value of `""` or empty
+  * Strings are Unicode, stored as UTF-8, and modelled after Swift's strings
   * There is a single string type.  A read-only `String` parameter already acts as a view, and substrings passed to read-only parameters behave as if copied, so the compiler may pass a view instead
-  * Open questions: the encoding (UTF-8 is the likely choice), whether `Char` is a byte or a Unicode code point, and what `s[i]` indexes
-* `Char` The element type of `String`
+  * `s[i]` is the `i`th Unicode code point, a `Char`.  The underlying bytes are available via a method
+  * Foreign strings are converted to and from `String` at the FFI boundary (see [Strings](#strings))
+* `Char` A Unicode code point, the element type of `String`
 * `Byte` an 8bit type that has no operations other than can be converted to other 8bit types, such as `Int8`/`UInt8`
+
+### Literals
+* Integers can be written in decimal, hexadecimal `&H1F`, or binary `&B1010`.  `_` can be used as a digit separator, e.g. `1_000_000`
+* String literals use C style escapes, e.g. `"Line\n"`
+* There are no character literals; use `Char( "a" )`
 
 ### Arrays
 * Arrays are contiguous ranges of elements.  Square brackets are used for everything to do with arrays, parentheses are only for calls and construction.
@@ -39,18 +55,18 @@
   * `Type[0]` is an empty array
 * Elements are accessed by index via `array[index{, index...}]`.  Indices start at 0
 * Array literals can be specified via braced lists `{...}`
-  * The types must all be the same or numeric.  If numeric, they will be of the type of the smallest integer type that fits them all, or an error if none satisfies that.
+  * The elements must all have the same type after any implicit widening.  Integer literals are `Int64` unless the type is given
   * The type can be specified via `AS` with the array type
 * If the array size changes, or the array is too large, its elements will be on the heap
 
 ```basic
-LET a = Int32[10]              ' 10 elements, each 0
-LET b = Int32[10](7)           ' 10 elements, each 7
-LET c = Int32[0]               ' empty array
-LET d = {1,2,3,4}              ' 4 elements of the smallest type that fits them all
-LET e = {1,2,3,4} AS Int32[]   ' 4 Int32 elements
-LET x = b[3]                   ' 4th element
-LET m = Float64[3,4]           ' 3x4 elements, each 0.0
+VAR a = Int32[10]              ' 10 elements, each 0
+VAR b = Int32[10](7)           ' 10 elements, each 7
+VAR c = Int32[0]               ' empty array
+VAR d = {1,2,3,4}              ' 4 Int64 elements
+VAR e = {1,2,3,4} AS Int32[]   ' 4 Int32 elements
+VAR x = b[3]                   ' 4th element
+VAR m = Float64[3,4]           ' 3x4 elements, each 0.0
 m[2,3] = 1.5
 b.Append( 8 )                  ' b now has 11 elements
 a.Resize( 20 )                 ' a keeps its 10 elements and gains 10 more
@@ -59,7 +75,7 @@ a.Resize( 20 )                 ' a keeps its 10 elements and gains 10 more
 #### Array Methods
 * Methods never return references into the array.  Reading `array[i]` gives a copy; elements are changed by assigning to `array[i]`
 * Sizes and indices are `Int64`
-* An out of range index, `Pop()` on an empty array, or the wrong number of counts to `Resize` throws an `ErrorType`
+* An out of range index, `Pop()` on an empty array, or the wrong number of counts to `Resize` is a precondition violation and terminates the program
 * Methods that change the array, when called on a non-`MUTABLE` parameter, change a copy (see [Value and Lifetime Model](#value-and-lifetime-model))
 
 Size and shape, for any array
@@ -101,92 +117,111 @@ Whole array
 | `Sort()` | 1-D only.  Sorts in place, ascending.  The element type must support `<` |
 
 ## Statements
-* `LET` is used to create a variable
-* `LET ident = <value|Type(...)>` creates a variable from a value or a constructor call
-* `LET ident AS Type` creates a default constructed variable of `Type`.  It is the same as `LET ident = Type()`, so `Type` must have a default constructor
+* `VAR` is used to create a variable
+* `LET` is reserved.  Using it is an error that suggests `VAR`
+* `VAR ident = <value|Type(...)>` creates a variable from a value or a constructor call
+* `VAR ident AS Type` creates a default constructed variable of `Type`.  It is the same as `VAR ident = Type()`, so `Type` must have a default constructor
+* Assignment, `target = expression`, is a statement.  Inside an expression `=` is always comparison, so `a = b = c` assigns the `Boolean` result of `b = c` to `a`
 
 ```basic
-LET x = UInt32(5)
-LET y = 5
-LET p = Point(1,2)
-LET f = Float64()
-LET g AS Float64          ' same as LET g = Float64()
-LET a AS Int32[]          ' empty array of Int32
-PRIVATE LET n AS Int64    ' a private class member
+VAR x = UInt32(5)
+VAR y = 5
+VAR p = Point(1,2)
+VAR f = Float64()
+VAR g AS Float64          ' same as VAR g = Float64()
+VAR a AS Int32[]          ' empty array of Int32
+PRIVATE VAR n AS Int64    ' a private class member
 ```
+
+### Constants
+* `CONST name = expression` declares a constant.  The expression must be known at compile time
+* Constants can be declared at the top level of a program; they never change, so they are not global variables
 
 ### Loops
 * `FOR counter = start_expr TO last_expr {STEP by_how_much_expr}`...`NEXT`
+  * `last_expr` and `by_how_much_expr` are evaluated before every iteration
+  * `TO` is inclusive.  A negative `STEP` counts down.  A `STEP` of 0 is a precondition violation
+  * The counter is declared by the loop, has the type of `start_expr`, and is not visible after `NEXT`
 * `FOREACH element IN group`...`NEXT`
   * When `group` is an array it must be one dimensional; multidimensional arrays are looped over by index with `FOR` and `Size( dim )`
   * `element` acts like `group[N]`, where `N` is the index of the current element: reading it reads that element, and assigning to it, or calling methods on it that change it, changes that element in `group`
-  * `element` only exists for the loop body; `LET y = element` copies
+  * `element` only exists for the loop body; `VAR y = element` copies
   * The loop behaves as if it were an indexed loop whose condition is `N < group.Size()`, with `group.Size()` evaluated before every iteration.  Changing the size of `group` in the loop body is allowed: appended elements are visited, and removing an element at or before `N` means the element that moves into position `N` is skipped
 * `WHILE condition`...`WEND`
 * `REPEAT`...`UNTIL condition`
+* `LOOP`...`ENDLOOP` loops until a `BREAK`, `RETURN` or `THROW`
+* `BREAK` leaves the innermost loop.  `CONTINUE` starts its next iteration
 
 ### Flow Control
 * `IF...THEN...{ELSEIF...THEN}...{ELSE}`...`ENDIF`
-* `SWITCH(variable)`...{`CASE value:`...BLOCK}...{`DEFAULT:`...BLOCK}...`ENDSWITCH`
-  * Switches with bodies will never fallthrough.  Empty switches fallthrough to the next
+* `SWITCH expression`...{`CASE values`...BLOCK}...{`DEFAULT`...BLOCK}...`ENDSWITCH`
+  * `expression` can be of any type that supports `=`, including `String`
+  * A `CASE` can list several values, `CASE 1, 2, 3`, or a range, `CASE 1 TO 5`
+  * There is no fallthrough.  An empty `CASE` is a compile error; list the values together instead
+
 ### Functions
-* `FUNCTION identifier({ident = <expression|Type(...)>}...) {AS ReturnType}` ... `ENDFUNCTION`
-*  
-*  If the return type is omitted, all return statements in the body must return the same type
+* `FUNCTION identifier( {parameter{, parameter...}} ) {AS ReturnType}` ... `ENDFUNCTION`
+* If the return type is omitted, all return statements in the body must return the same type
 
 ### Operators
 * Basically supports infix/prefix functions 
 * Either a prefix unary op or a binary infix op
-* `OPERATOR identifier( ident {AS Type}{, ident AS Type} ) {PRECEDENCE N} {AS ReturnType}` ... `ENDOPERATOR`
-* The precedence is that of addition or subtraction
+* `OPERATOR identifier( parameter{, parameter} ) {PRECEDENCE N} {AS ReturnType}` ... `ENDOPERATOR`
+* `PRECEDENCE N` places a user operator at any level of the table below.  Without it, a binary operator has the precedence of binary `+` and `-`, and a prefix operator that of unary `+` and `-`
+* Operators group left to right, except `**`, which groups right to left
+* Classes can define the builtin operators, e.g. `+` for a `Point`
 * Operators are always global
 
 Operator Example
 
 ```basic
-OPERATOR CONCAT( Lhs AS String, Rhs AS String ) AS String
-  RETURN Lhs.Append( Rhs )
-END OPERATOR
+OPERATOR CONCAT( lhs AS String, rhs AS String ) AS String
+  VAR result = lhs
+  result.Append( rhs )
+  RETURN result
+ENDOPERATOR
 ```
 
 Then to use it
 
 ```basic
-LET p1 = "Hello"
-LET p2 = "World"
-LET s = p1 CONCAT " " CONCAT p2
+VAR p1 = "Hello"
+VAR p2 = "World"
+VAR s = p1 CONCAT " " CONCAT p2
 ```
 
-The precedence is fixed in the order specified in the following order 
+The precedence, from tightest to loosest
 
 | Operators               | Description                           |
 |-------------------------|---------------------------------------|
-|                         |                                       |
-| **                      | 1  - Exponent                         | 
-| + -                     | 2  - Unary Identity and negation      |
-| User                    | 3  - User unary prefix operators      |
-| * /                     | 4  - Multiplication and division      |
-| %                       | 5  - Modular arithmetic               |
-| + -                     | 6  - Binary addition and subtraction  |
-| User                    | 7  - User binary infix operators      |
-| << >>                   | 8  - Bit shift                        |
-| =, <>, <, <=, >, >=     | 9  - Comparison                       |
-| NOT !                   | 10 - Logical and Bitwise Negation     |
-| AND &                   | 11 - Logical and Bitwise and          |
-| OR \|                   | 12 - Logical and Bitwise or           |
-| XOR ^                   | 13 - Logical and Bitwise exclusive or |
-| =                       | MAX - Assignment                      | 
+| `**`                    | 1  - Exponent                         |
+| `+` `-` `!`             | 2  - Unary identity, negation, and bitwise not |
+| `*` `/` `%`             | 3  - Multiplication, division and remainder |
+| `+` `-`                 | 4  - Binary addition and subtraction  |
+| `<<` `>>`               | 5  - Bit shift                        |
+| `&`                     | 6  - Bitwise and                      |
+| `^`                     | 7  - Bitwise exclusive or             |
+| `\|`                    | 8  - Bitwise or                       |
+| `=` `<>` `<` `<=` `>` `>=` `<=>` | 9  - Comparison              |
+| `NOT`                   | 10 - Logical not                      |
+| `AND` `AND_NSS`         | 11 - Logical and                      |
+| `XOR`                   | 12 - Logical exclusive or             |
+| `OR` `OR_NSS`           | 13 - Logical or                       |
 
+* The symbols `!` `&` `^` `|` are bitwise only.  The keywords `NOT` `AND` `XOR` `OR` are logical only and take `Boolean` operands
+* `AND` and `OR` short circuit.  `AND_NSS` and `OR_NSS` always evaluate both operands
+* `AS` binds tighter than any operator, like a cast: `a * b AS Float64` converts only `b`.  `IS` has the precedence of the comparisons
 
 ### Parameters
+* A parameter is written `ident {AS Type} {MUTABLE} {= default_value}`
 * Parameters to functions and operators behave as if they were copies and never mutate the original argument (see [Value and Lifetime Model](#value-and-lifetime-model))
 * If mutation of the passed argument is needed, mark the parameter `MUTABLE`; it is then a mutable reference to the argument
 * If the parameter is untyped, it will act like a generic that matches the type passed to it.  The validity of the syntax depends on the type passed and the operations it requires.
 
-```
-FUNCTION foo( value AS String MUTABLE )
+```basic
+FUNCTION foo( value AS String MUTABLE, count AS Int64 = 1 )
     ' ...
-END FUNCTION
+ENDFUNCTION
 ```
 
 ### Comments
@@ -200,18 +235,20 @@ END FUNCTION
 * To refer to an objects member variables/functions use the dot notation
 e.g
 `my_obj.x = 5`
-* To refer to current class members use `ME` 
+* To refer to current class members use `ME`.  `ME` follows the parameter rules: a function that does not change any members sees `ME` as read-only
 * Members are `PUBLIC` by default.  `PRIVATE` before a member variable or function makes it accessible only to the class's own functions.  `PUBLIC` can be stated explicitly.  The modifier applies only to the declaration it precedes
-  e.g. `PRIVATE LET x = Int32()`, `PUBLIC FUNCTION Size() AS Int64`
-* Code needed to cleanup after the class goes into a parameterless function that is named after the class identifier prefixed with a `~`.  Exceptions that leave the destructor expression in program termination 
+  e.g. `PRIVATE VAR x = Int32()`, `PUBLIC FUNCTION Size() AS Int64`
+* Code needed to cleanup after the class goes into a parameterless function that is named after the class identifier prefixed with a `~`.  An exception that escapes a destructor terminates the program
+* There is no inheritance and there are no static members
+* Default equality and conversion to `String` are written once, in the prelude, using reflection
 
 Class example
 
 ```basic
 CLASS Point
   ' Variables 
-  LET x = Float64()
-  LET y = 0.0
+  VAR x = Float64()
+  VAR y = 0.0
   
   ' Class body
   FUNCTION Point()
@@ -239,9 +276,9 @@ Here is a class with 2 members `x` and `y`. The constructor is generic and tries
   * Throwing an `Any`, e.g. `THROW e`, is the same as throwing the original value with its original type
 * `THROW` with no value inside a `CATCH` rethrows the caught value
 * The error propagates up the stack until it is caught.  Destructors are run as it leaves each scope
-* Errors that escape `Main` terminate the program
+* An error that escapes `Main` prints the name of its type, and the result of its `Message()` function if it has one, to standard error.  The program exits with code 1
 * A thrown value is an ordinary value.  Like other objects, it is constructed at the highest point in the stack needed to ensure its lifetime, i.e. in the frame that catches it, taking rethrows into account.  Throwing a `MUTABLE` parameter throws a copy
-* Bugs and precondition violations, such as an out of range index, `Pop()` on an empty array, or running out of memory, are not exceptions.  They terminate the program
+* Bugs and precondition violations, such as an out of range index, `Pop()` on an empty array, or running out of memory, are not exceptions.  They print a stack trace and terminate the program without running destructors
 
 #### Implementation
 * The compiler sees the whole program, so the set of types that can be thrown is known.  The code generator treats a thrown value as a single type: a tagged union of the thrown types
@@ -252,9 +289,8 @@ Here is a class with 2 members `x` and `y`. The constructor is generic and tries
 
 ```basic
 CLASS ErrorType
-    LET code = Int32(-1)
-    LET message = String()
-    LET stack_trace = StackTrace() AS String
+    VAR code = Int32(-1)
+    VAR message = String()
     
     FUNCTION ErrorType()
     ENDFUNCTION
@@ -271,14 +307,29 @@ CLASS ErrorType
     FUNCTION ErrorType( code AS Int32 )
       ME.code = code
     ENDFUNCTION
+
+    FUNCTION Message() AS String
+      RETURN ME.message
+    ENDFUNCTION
 ENDCLASS
 ```
 
 ### Static Reflection
 * Reflection is done at compile time and has no runtime cost.  There is no explicit compile time code; the compiler works out what can be evaluated at compile time
 * When an `IF` condition depends only on type information, the branch not taken is discarded and is not type checked.  This allows generic code to use members that only some types have
-* Reflection queries use keyword style, like `TYPEOF`, e.g. `TYPENAME( e )`, `HASMEMBER( e, Message )`, `MEMBERS( T )`
-* The full set of reflection queries is TBD
+* Reflection queries use keyword style, like `TYPEOF`
+
+| Query | Description |
+|-------|-------------|
+| `TYPEOF( x )` | The type of `x` |
+| `TYPENAME( x )` | The name of the type of `x`, as a `String` |
+| `HASMEMBER( x, name )` | `TRUE` if the type of `x` has a member variable or function called `name` |
+| `MEMBERS( T )` | The member variables of `T`, for use in `FOREACH` |
+| `ELEMENTTYPE( T )` | The element type of an array type |
+| `RANK( T )` | The number of dimensions of an array type |
+| `x IS T` | `TRUE` if `x` is of type `T`.  Inside the `IF` branch, `x` has type `T` |
+
+* Reflection sees classes, their member variables and their member functions.  `PRIVATE` members are only visible to reflection inside the class itself
 
 ### Identifier aliases
 One can create an alias of any identifier via the `ALIAS` keyword
@@ -286,7 +337,7 @@ One can create an alias of any identifier via the `ALIAS` keyword
 
 
 ## Value and Lifetime Model
-* Every object is a value.  `LET` copies.
+* Every object is a value.  `VAR` copies.
 * The only real references are `MUTABLE` parameters.  They exist only for the duration of the call and cannot be stored or returned.
 * Everything else behaves *as if* it were copied.  The compiler is free to avoid a copy when the difference cannot be observed:
   * A non-`MUTABLE` parameter may be passed as a read-only reference.  It is copied when the function mutates it, or when the same object is also passed as a `MUTABLE` argument of the same call, e.g. `f( x, x )`.
@@ -294,12 +345,13 @@ One can create an alias of any identifier via the `ALIAS` keyword
   * Returned values are built directly in the caller's storage.  Returning a reference returns a copy.
 * An object's lifetime and location is that of the highest stack frame that uses it, so there is never a use outside of its lifetime.  Variable sized contents, such as those of `String` or a resized array, live on the heap and are owned by that object.
 * Destructors run deterministically when an object's lifetime ends, in reverse order of declaration.  Moved-from objects are not destroyed.
-* The compiler always sees the whole program.  Libraries are distributed as a binary form of their code (details TBD).
+* Recursive data, such as lists and trees, uses the prelude's `Box`, which owns one value on the heap and copies it when copied.  A value that may be absent uses the prelude's `Optional`
+* The compiler always sees the whole program.  Libraries are distributed as their serialized AST, using the existing JSON serialization.
 
 ## Program Entry
 * `Main` is the entry point of the program.
-* There are no global variables.  The top level of a program contains only declarations: `CLASS`, `FUNCTION`, `OPERATOR` and `ALIAS`.
-* `Main` takes an array of `String` holding the command line parameters and returns an `Int32` that is the program's exit code.
+* There are no global variables.  The top level of a program contains only declarations: `CLASS`, `FUNCTION`, `OPERATOR`, `ALIAS`, `CONST` and `DECLARE`.
+* `Main` takes an array of `String` holding the command line parameters and returns an `Int32` that is the program's exit code.  Both are required
 
 ```basic
 FUNCTION Main( args AS String[] ) AS Int32
@@ -311,6 +363,7 @@ ENDFUNCTION
 * As much of the language as possible is written in Basically.  The compiler provides a small core, and everything else is defined in the prelude, `lib/prelude.bas`, which is parsed before user code
 * The core is: the primitive types and their operations, `LOOP`/`BREAK`/`IF`/`RETURN`/`TRY`/`THROW` and calls, object lifetime and destructors, raw memory, termination on bugs, and reflection.  Other control flow is lowered to the core
 * The compiler sees the whole program, so code in the prelude is inlined and optimized like any other code
+* Input and output, such as printing and files, are written in Basically in the prelude, using FFI
 
 ### UNSAFE
 * A function marked `UNSAFE` may use unsafe operations: raw memory, foreign (`LIB`) calls, and values of unsafe types such as `Handle`
@@ -329,7 +382,7 @@ DECLARE FUNCTION AddInt32 INTRINSIC "add" ( a AS Int32, b AS Int32 ) AS Int32
 ```
 
 ### Indexing
-* Classes support indexing with a get/set pair of operators instead of returning a reference
+* Classes support indexing with a get/set pair of operators instead of returning a reference.  These are the only operators declared inside a class
 
 ```basic
 OPERATOR []( index AS Int64 ) AS ElementType            ' get
@@ -339,9 +392,9 @@ OPERATOR []=( index AS Int64, value AS ElementType )    ' set
 * Reading `a[i]` calls the get.  Assigning to `a[i]` calls the set.  Changing `a[i]` in place, e.g. `a[i].Append( x )`, behaves as a get, a change and a set; the compiler may avoid the copy
 * `FOREACH` elements act like `group[N]`, so they use the same get and set
 
-## Foreign Function Interface (Proposal)
+## Foreign Function Interface
 * Only the C calling convention is supported.  C++ is reached via `extern "C"` wrappers
-* Foreign functions are declared with `DECLARE FUNCTION name LIB "library" {ALIAS "c_name"} ( parameters ) {AS Type}`
+* Foreign functions are declared with `DECLARE FUNCTION name LIB "library" {ALIAS "c_name"} ( parameters ) {AS Type}`.  The library is linked at build time
 * Foreign code is opaque, so a declaration states what the compiler would otherwise work out:
   * Numeric types and `Boolean` are passed by value
   * `String`, arrays and classes are passed as a read-only pointer
@@ -377,7 +430,16 @@ DECLARE FUNCTION GetWindowTextW LIB "user32" ( hwnd AS Handle, buf AS WString MU
 * Converting between classes and C structs can be generated from the class members
 * Reflection queries work on imported types the same as on Basically classes
 
-### Open Questions
-* Callbacks need function values, which the language does not have yet
-* Whether Basically functions can be exported to C, which needs explicit parameter rules
-* Whether `LIB` means a shared library loaded at runtime, linked at build time, or both
+### Later
+* Callbacks, once the language has function values
+* Exporting Basically functions to C, which will need explicit parameter rules
+* Loading shared libraries at runtime
+
+## Open Questions
+* **Overflow.**  Wrapping modulo 2<sup>N</sup> is the current direction.  How overflow is exposed is undecided, as is the behaviour of `Int64.Min / -1` and of shifts by at least the width of the type
+* **Identifiers and case.**  Whether identifiers are case insensitive, how case is compared for Unicode identifiers, and which characters are allowed
+* **Stack traces.**  How the compiler's knowledge of the whole program is used to produce them
+* **Narrowing by bits.**  Functions that narrow an integer by keeping its least or most significant bits, as opposed to the checked `AS`
+* **String indexing.**  `s[i]` by code point needs a way to avoid scanning the string on every access, and whether a `Char` is a code point or, as in Swift, a grapheme cluster
+* **Generic classes.**  `Optional` and `Box`, like arrays, need generic classes in the prelude, so their syntax is needed now
+* **Not yet designed.**  Modules and imports, enums, and function values

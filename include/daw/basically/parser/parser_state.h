@@ -72,6 +72,11 @@ namespace daw::basically::parser {
 		daw::vector<function_call_item> function_calls{ };
 		daw::vector<function_definition_item> function_definitions{ };
 		std::string current_class{ };
+		/// How many loops enclose the current statement, for BREAK and CONTINUE
+		unsigned loop_depth = 0;
+		/// How many CATCH blocks enclose the current statement, for THROW
+		/// without a value
+		unsigned catch_depth = 0;
 
 		parser_state( ) = default;
 
@@ -99,12 +104,17 @@ namespace daw::basically::parser {
 			std::sort( std::data( operators ), daw::data_end( operators ) );
 		}
 
+		/// Registers an operator.  An operator can be defined more than once, for
+		/// different types, but always with the same precedence
 		constexpr void register_operator_def( daw::string_view name,
 		                                      operator_type op_type,
 		                                      unsigned precedence ) {
-
-			daw_fail_if( find_op( name, op_type ),
-			             "Attempt to register more than one op with same sequence" );
+			if( auto existing = find_op( name, op_type ); existing ) {
+				daw_fail_if( existing->precedence != precedence,
+				             "An operator must have the same precedence everywhere it "
+				             "is defined" );
+				return;
+			}
 			operators.emplace_back( operator_reg_item{ name, op_type, precedence } );
 			sort_operators( );
 		}
@@ -120,8 +130,11 @@ namespace daw::basically::parser {
 				std::cout << "json\n" << ast::to_json( op ) << "\n\n";
 			}
 #endif
-			daw_fail_if( find_op( name, op_type ),
-			             "Attempt to register more than one op with same sequence" );
+			if( auto existing = find_op( name, op_type ); existing ) {
+				daw_fail_if( existing->precedence != precedence,
+				             "An operator must have the same precedence everywhere it "
+				             "is defined" );
+			}
 			operators.emplace_back( operator_reg_item{ name, op_type, precedence },
 			                        std::move( op ) );
 			sort_operators( );

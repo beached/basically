@@ -18,7 +18,7 @@ namespace daw::basically::ast {
 	  : ASTNodeExpressionOperatorBuiltin {
 
 		explicit constexpr ASTNodeExpressionOperatorBuiltinAssignment(
-		  ASTNodeIdentifierPtr lhs, ASTNodeExpressionPtr rhs )
+		  ASTNodeExpressionPtr lhs, ASTNodeExpressionPtr rhs )
 		  : ASTNodeExpressionOperatorBuiltin( "=", parser::operator_type::Infix,
 		                                      std::numeric_limits<unsigned>::max( ),
 		                                      std::move( lhs ), std::move( rhs ) ) {
@@ -26,7 +26,7 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
-			  R"({{"type":"assignment","identifier":{},"expression":{}}})",
+			  R"({{"type":"assignment","target":{},"expression":{}}})",
 			  ast::to_json( left ), ast::to_json( right ) );
 		}
 

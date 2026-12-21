@@ -12,6 +12,9 @@
 #include <daw/daw_iter_view.h>
 #include <daw/daw_string_view.h>
 
+#include <string>
+#include <utility>
+
 namespace daw::basically {
 	enum class LexTypes {
 		Unknown,
@@ -19,13 +22,18 @@ namespace daw::basically {
 		As,
 		Block,
 		Break,
+		Case,
 		Catch,
 		Class,
 		Comma,
-		Do,
+		Const,
+		Continue,
+		Declare,
+		Default,
 		Dot,
 		Else,
 		ElseIf,
+		ElementType,
 		EndBlock,
 		EndClass,
 		EndFunction,
@@ -34,6 +42,7 @@ namespace daw::basically {
 		EndOfFile,
 		EndOfLine,
 		EndOperator,
+		EndSwitch,
 		EndTry,
 		Equal,
 		False,
@@ -41,20 +50,31 @@ namespace daw::basically {
 		For,
 		ForEach,
 		Function,
+		HasMember,
 		Identifier,
 		If,
+		In,
 		Inf,
 		Integer,
+		Intrinsic,
+		Is,
 		LeftBracket,
 		LeftCurlyBracket,
 		LeftSquareBracket,
 		Let,
+		Lib,
 		Loop,
+		Members,
+		Mutable,
 		NaN,
 		Next,
 		Number,
 		Operator,
 		OperatorPrecedence,
+		Private,
+		Public,
+		Rank,
+		Repeat,
 		Return,
 		RightBracket,
 		RightCurlyBracket,
@@ -62,11 +82,17 @@ namespace daw::basically {
 		StartOfFile,
 		Step,
 		String,
+		Switch,
 		Then,
+		Throw,
 		To,
 		True,
 		Try,
+		TypeName,
 		TypeOf,
+		Unsafe,
+		Until,
+		Var,
 		WEnd,
 		While,
 	};
@@ -81,6 +107,10 @@ namespace daw::basically {
 		  : type( t )
 		  , part( p.data( ), p.size( ) ) {}
 
+		explicit constexpr LexValue( LexTypes t, std::string p ) noexcept
+		  : type( t )
+		  , part( std::move( p ) ) {}
+
 		bool operator==( LexValue const & ) const = default;
 		bool operator!=( LexValue const & ) const = default;
 	};
@@ -88,6 +118,18 @@ namespace daw::basically {
 	using lexer_range = daw::contiguous_view<LexValue>;
 
 	namespace lexer {
+		/// Characters that can start an identifier or keyword.  Bytes of 0x80 and
+		/// above are the parts of UTF-8 encoded characters
+		constexpr bool is_identifier_start( char c ) noexcept {
+			return ( c >= 'A' and c <= 'Z' ) or ( c >= 'a' and c <= 'z' ) or
+			       c == '_' or static_cast<unsigned char>( c ) >= 0x80U;
+		}
+
+		constexpr bool is_identifier_char( char c ) noexcept {
+			return is_identifier_start( c ) or ( c >= '0' and c <= '9' );
+		}
+
+		/// Characters that make up operators, such as + or <=
 		constexpr bool is_symbol_char( char c ) noexcept {
 			if( c > ' ' and c < '0' ) {
 				return true;
@@ -96,7 +138,7 @@ namespace daw::basically {
 				return true;
 			}
 			if( c > 'Z' and c < 'a' ) {
-				return true;
+				return c != '_';
 			}
 			if( c > 'z' and static_cast<unsigned char>( c ) < 127U ) {
 				return true;
@@ -108,8 +150,12 @@ namespace daw::basically {
 			return any_of<'(', ')', '[', ']', '{', '}'>( c );
 		}
 
-		constexpr bool is_symbol_not_bracket( char c ) noexcept {
-			return is_symbol_char( c ) and not is_bracket( c );
+		/// Symbol characters that can be part of an operator.  Brackets,
+		/// separators, quotes and line continuations are always tokens of their
+		/// own
+		constexpr bool is_operator_char( char c ) noexcept {
+			return is_symbol_char( c ) and not is_bracket( c ) and
+			       not any_of<',', '.', '"', '\'', '\\', '~'>( c );
 		}
 	} // namespace lexer
 } // namespace daw::basically

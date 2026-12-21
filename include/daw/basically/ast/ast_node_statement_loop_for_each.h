@@ -12,21 +12,29 @@
 #include "ast_node_expression.h"
 #include "ast_node_statement_loop.h"
 
+#include <daw/daw_string_view.h>
+
 #include <exception>
+#include <string>
 
 namespace daw::basically::ast {
+	/// FOREACH element IN group ... NEXT
 	struct ASTNodeStatementLoopForEach : ASTNodeStatementLoop {
-		ASTNodeBlockPtr loop_body{ };
-		ASTNodeExpressionPtr variable_init{ };
-		ASTNodeExpressionPtr variable_source{ };
+		std::string element;
+		ASTNodeExpressionPtr group;
+		ASTNodeBlockPtr loop_body;
 
-		explicit ASTNodeStatementLoopForEach( ) = default;
+		explicit constexpr ASTNodeStatementLoopForEach(
+		  daw::string_view element_name, ASTNodeExpressionPtr group_expr,
+		  ASTNodeBlockPtr body )
+		  : element( element_name )
+		  , group( std::move( group_expr ) )
+		  , loop_body( std::move( body ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
-			  R"({{"type":"Loop ForEach","variable init":{},"variable source":{},"body":{}}})",
-			  ast::to_json( variable_init ), ast::to_json( variable_source ),
-			  ast::to_json( loop_body->body ) );
+			  R"({{"type":"Loop ForEach","element":"{}","group":{},"body":{}}})",
+			  element, ast::to_json( group ), ast::to_json( loop_body->body ) );
 		}
 
 		[[nodiscard]] llvm::Value *

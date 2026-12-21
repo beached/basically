@@ -18,297 +18,297 @@
 #include <daw/daw_parser_helper_sv.h>
 #include <daw/daw_unique_ptr.h>
 
+#include <limits>
+#include <optional>
+#include <string>
+
 namespace daw::basically::parser {
 	namespace {
-		template<LexTypes... LastItems>
-		constexpr ast::ASTNodeExpressionPtr
+		// ****************************************************************
+		// Precedence.  Lower numbers bind tighter; see the table in readme.md
+		// ****************************************************************
+		inline constexpr unsigned prefix_precedence = 2;
+		inline constexpr unsigned default_infix_precedence = 4;
+		inline constexpr unsigned comparison_precedence = 9;
+		inline constexpr unsigned max_precedence =
+		  std::numeric_limits<unsigned>::max( );
+
+		[[nodiscard]] constexpr bool is_right_associative( daw::string_view name ) {
+			return name == "**";
+		}
+
+		// ****************************************************************
+		// Token helpers
+		// ****************************************************************
+		constexpr char to_upper_ascii( char c ) {
+			if( c >= 'a' and c <= 'z' ) {
+				return static_cast<char>( c - ( 'a' - 'A' ) );
+			}
+			return c;
+		}
+
+		[[nodiscard]] constexpr std::string to_upper_ascii( daw::string_view s ) {
+			auto result = std::string( s.data( ), s.size( ) );
+			for( auto &c : result ) {
+				c = to_upper_ascii( c );
+			}
+			return result;
+		}
+
+		/// An identifier token matching a contextual keyword, such as LENGTH in a
+		/// DECLARE, ignoring case
+		[[nodiscard]] constexpr bool is_word( LexValue const &v,
+		                                      daw::string_view upper_word ) {
+			return v.type == LexTypes::Identifier and
+			       to_upper_ascii( v.part ) == upper_word;
+		}
+
+		[[nodiscard]] constexpr bool accept( lexer_range &lex_parts, LexTypes t ) {
+			if( lex_parts[0].type == t ) {
+				lex_parts.remove_prefix( );
+				return true;
+			}
+			return false;
+		}
+
+		constexpr void expect( lexer_range &lex_parts, LexTypes t,
+		                       char const *message ) {
+			daw_fail_if( lex_parts.pop_front( ).type != t, message );
+		}
+
+		/// A statement ends at the end of a line, or at the end of the file
+		constexpr void expect_end_of_statement( lexer_range &lex_parts ) {
+			if( lex_parts[0].type == LexTypes::EndOfFile ) {
+				return;
+			}
+			expect( lex_parts, LexTypes::EndOfLine, "Expected end of line" );
+		}
+
+		[[nodiscard]] constexpr std::string
+		expect_identifier( lexer_range &lex_parts, char const *message ) {
+			daw_fail_if( lex_parts[0].type != LexTypes::Identifier, message );
+			return lex_parts.pop_front( ).part;
+		}
+
+		/// The contents of a string literal token, without its quotes
+		[[nodiscard]] constexpr std::string expect_string( lexer_range &lex_parts,
+		                                                   char const *message ) {
+			daw_fail_if( lex_parts[0].type != LexTypes::String, message );
+			auto s = lex_parts.pop_front( ).part;
+			return s.substr( 1, s.size( ) - 2 );
+		}
+
+		[[nodiscard]] constexpr bool is_all_symbols( daw::string_view s ) {
+			if( s.empty( ) ) {
+				return false;
+			}
+			for( char c : s ) {
+				if( not lexer::is_operator_char( c ) ) {
+					return false;
+				}
+			}
+			return true;
+		}
+
+		/// The logical operators are keywords, so they are case insensitive
+		[[nodiscard]] constexpr std::string
+		canonical_operator_name( daw::string_view name ) {
+			auto upper = to_upper_ascii( name );
+			if( upper == "AND" or upper == "OR" or upper == "XOR" or upper == "NOT" or
+			    upper == "AND_NSS" or upper == "OR_NSS" ) {
+				return upper;
+			}
+			return std::string( name.data( ), name.size( ) );
+		}
+
+		/// Splits the front token in two after its first `length` characters.
+		/// The slot before the front token has already been consumed and is
+		/// reused
+		constexpr void split_front_token( lexer_range &lex_parts,
+		                                  std::size_t length ) {
+			auto whole = lex_parts[0].part;
+			lex_parts.add_prefix( );
+			lex_parts[0] = LexValue( LexTypes::Identifier,
+			                         daw::string_view( whole ).substr( 0, length ) );
+			lex_parts[1].part = whole.substr( length );
+		}
+
+		/// The operator at the front of lex_parts, for a prefix or infix
+		/// position.  A run of symbols that is several operators, e.g. **- in
+		/// x**-y, is split
+		[[nodiscard]] constexpr std::optional<operator_reg_item>
+		peek_operator( lexer_range &lex_parts, parser_state const &state,
+		               operator_type type ) {
+			auto const &tok = lex_parts[0];
+			if( tok.type == LexTypes::Equal ) {
+				// = in an expression is always comparison
+				if( type == operator_type::Infix ) {
+					return state.find_op( "=", operator_type::Infix );
+				}
+				return { };
+			}
+			if( tok.type != LexTypes::Identifier ) {
+				return { };
+			}
+			if( auto op = state.find_op( canonical_operator_name( tok.part ), type );
+			    op ) {
+				return op;
+			}
+			auto p = daw::string_view( tok.part );
+			if( not is_all_symbols( p ) ) {
+				return { };
+			}
+			while( p.size( ) > 1 ) {
+				p.remove_suffix( );
+				if( auto op = state.find_op( p, type ); op ) {
+					split_front_token( lex_parts, p.size( ) );
+					return op;
+				}
+			}
+			return { };
+		}
+
+		// ****************************************************************
+		// Types
+		// ****************************************************************
+
+		/// Type, Type[] or Type[,]
+		[[nodiscard]] constexpr ast::ASTNodeExpressionTypeNamePtr
+		parse_type( lexer_range &lex_parts ) {
+			auto name = expect_identifier( lex_parts, "Expected a type name" );
+			unsigned rank = 0;
+			if( lex_parts[0].type == LexTypes::LeftSquareBracket and
+			    ( lex_parts[1].type == LexTypes::RightSquareBracket or
+			      lex_parts[1].type == LexTypes::Comma ) ) {
+				lex_parts.remove_prefix( );
+				rank = 1;
+				while( accept( lex_parts, LexTypes::Comma ) ) {
+					++rank;
+				}
+				expect( lex_parts, LexTypes::RightSquareBracket,
+				        "Expected ] at end of array type" );
+			}
+			return daw::make_unique<ast::ASTNodeExpressionTypeName>( name, rank );
+		}
+
+		// ****************************************************************
+		// Expressions
+		// ****************************************************************
+		template<LexTypes... Stops>
+		[[nodiscard]] constexpr ast::ASTNodeExpressionPtr
 		parse_expression( lexer_range &lex_parts, parser_state &state );
 
-		template<LexTypes... LastItems>
-		constexpr ast::ASTNodeStatementFunctionParamPtr
-		parse_statement_function_parameter( lexer_range &lex_parts,
-		                                    parser_state &state );
+		[[nodiscard]] constexpr ast::ASTNodeExpressionPtr
+		parse_unary( lexer_range &lex_parts, parser_state &state );
 
-		constexpr ast::ASTNodeExpressionFunctionCallPtr
-		parse_expression_function_call( lexer_range &lex_parts,
-		                                parser_state &state );
-
-		constexpr ast::ASTNodeExpressionPtr
-		parse_next_expression( lexer_range &lex_parts, parser_state &state,
-		                       std::vector<ast::ASTNodeExpressionPtr> &expr_stack,
-		                       bool is_rhs ) {
-			bool do_again = true;
-			while( do_again ) {
-#if defined( DEBUG ) or not defined( NDEBUG )
-				auto cur_part = lex_parts[0];
-				(void)cur_part;
-#endif
-				do_again = false;
-				switch( lex_parts[0].type ) {
-				case LexTypes::LeftBracket: {
-					// Bracketed expression
-					lex_parts.remove_prefix( );
-					auto result =
-					  parse_expression<LexTypes::RightBracket>( lex_parts, state );
-					daw_fail_if( lex_parts.pop_front( ).type != LexTypes::RightBracket,
-					             "Expected closing bracket" );
-					return daw::make_unique<ast::ASTNodeExpressionBracketed>(
-					  std::move( result ) );
-				}
-				case LexTypes::Equal:
-				case LexTypes::Identifier:
-					if( lex_parts[1].type == LexTypes::LeftBracket ) {
-						return parse_expression_function_call( lex_parts, state );
-					} else if( lex_parts[1].type == LexTypes::Equal and
-					           lex_parts[0].type == LexTypes::Identifier and
-					           std::prev( lex_parts.begin( ) )->type ==
-					             LexTypes::EndOfLine ) {
-						// We know prev is valid as we always start with StartOfFile
-						// Assignment
-						auto identifier = daw::make_unique<ast::ASTNodeIdentifier>(
-						  lex_parts.pop_front( ).part );
-						lex_parts.remove_prefix( ); // = equal
-						auto expr =
-						  parse_expression<LexTypes::EndOfLine>( lex_parts, state );
-						daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
-						             "Expected end of line at end of assignment" );
-						return daw::make_unique<
-						  ast::ASTNodeExpressionOperatorBuiltinAssignment>(
-						  std::move( identifier ), std::move( expr ) );
-					} else if( auto op = state.find_op( lex_parts[0].part,
-					                                    expr_stack.empty( ) or is_rhs
-					                                      ? operator_type::Prefix
-					                                      : operator_type::Infix );
-					           op ) {
-
-						if( op->type == operator_type::Prefix ) {
-							lex_parts.remove_prefix( );
-							return daw::make_unique<ast::ASTNodeExpressionOperatorCall>(
-							  op->name,
-							  op->precedence,
-							  parse_next_expression( lex_parts, state, expr_stack, true ) );
-						}
-						daw_fail_if( expr_stack.empty( ),
-						             "Infix operator without preceding expression" );
-						lex_parts.remove_prefix( );
-						if( expr_stack.back( )->expression_type( ) ==
-						    ast::ASTNodeExpressionType::Value ) {
-							auto lhs = std::move( expr_stack.back( ) );
-							expr_stack.pop_back( );
-							return daw::make_unique<ast::ASTNodeExpressionOperatorCall>(
-							  op->name,
-							  op->precedence,
-							  std::move( lhs ),
-							  parse_next_expression( lex_parts, state, expr_stack, true ) );
-						}
-						if( expr_stack.back( )->precedence( ) >= op->precedence ) {
-							auto tmp = ast::ASTNodeExpressionOperatorCallPtr(
-							  static_cast<ast::ASTNodeExpressionOperatorCall *>(
-							    expr_stack.back( ).release( ) ) );
-							expr_stack.pop_back( );
-							tmp->right = daw::make_unique<ast::ASTNodeExpressionOperatorCall>(
-							  op->name,
-							  op->precedence,
-							  std::move( tmp->right ),
-							  parse_next_expression( lex_parts, state, expr_stack, true ) );
-							return tmp;
-						}
-						auto lhs = ast::ASTNodeExpressionOperatorCallPtr(
-						  static_cast<ast::ASTNodeExpressionOperatorCall *>(
-						    expr_stack.back( ).release( ) ) );
-						expr_stack.pop_back( );
-						return daw::make_unique<ast::ASTNodeExpressionOperatorCall>(
-						  op->name,
-						  op->precedence,
-						  std::move( lhs ),
-						  parse_next_expression( lex_parts, state, expr_stack, true ) );
+		/// Parse a &H hexadecimal or &B binary integer literal
+		[[nodiscard]] constexpr daw::uint128_t
+		parse_prefixed_integer( daw::string_view num_str ) {
+			daw_fail_if( num_str.size( ) < 3, "Invalid integer literal" );
+			bool const is_hex = num_str[1] == 'H';
+			unsigned const bits_per_digit = is_hex ? 4U : 1U;
+			num_str.remove_prefix( 2 );
+			auto const first_significant = num_str.find_first_not_of( '0' );
+			daw_fail_if( first_significant != daw::string_view::npos and
+			               ( num_str.size( ) - first_significant ) * bits_per_digit >
+			                 128U,
+			             "Integer literal is too large" );
+			auto result = daw::uint128_t{ 0 };
+			for( char const c : num_str ) {
+				unsigned const digit = [&] {
+					if( c >= '0' and c <= '9' ) {
+						return static_cast<unsigned>( c - '0' );
 					}
-					{
-						auto pstr = lex_parts[0].part;
-						auto p = daw::string_view( pstr );
-						auto const is_all_symbol = [&]( daw::string_view haystack ) {
-							auto pos = haystack.find_first_not_of_if( lexer::is_symbol_char );
-							return pos == daw::string_view::npos;
-						}( p );
-						if( not is_all_symbol ) {
-							// it's either all symbol or none
-							return daw::make_unique<ast::ASTNodeIdentifier>(
-							  lex_parts.pop_front( ).part );
-						}
-						bool found = false;
-						while( not p.empty( ) ) {
-							p.remove_suffix( );
-							if( state.find_op( p ) ) {
-								lex_parts.add_prefix( );
-								lex_parts[0] = LexValue{ LexTypes::Identifier, p };
-								lex_parts[1].part = lex_parts[1].part.substr( p.size( ) );
-								found = true;
-								do_again = true;
-								break;
-							}
-						}
-						daw_fail_if( not found, "Unknown operator" );
-						daw_fail_if( not do_again, "Unknown operator" );
-						break;
+					if( c >= 'A' and c <= 'F' ) {
+						return static_cast<unsigned>( c - 'A' ) + 10U;
 					}
-				case LexTypes::String:
-					return daw::make_unique<ast::ASTNodeExpressionValueString>(
-					  lex_parts.pop_front( ).part, ast::IsConstant::Yes );
-				case LexTypes::Integer: {
-					// Integer Literal
-					// Fits into uint64 for parsing
-					constexpr daw::string_view max_uint64_str = "18446744073709551615";
-					auto const num_s = lex_parts.pop_front( ).part;
-					auto const num_str = daw::string_view( num_s );
-					if( num_str.size( ) < max_uint64_str.size( ) or
-					    ( num_str.size( ) == max_uint64_str.size( ) and
-					      num_str <= max_uint64_str ) ) {
-						auto const u =
-						  daw::parser::parse_unsigned_int<std::uint64_t>( num_str );
-						if( u <= 4294967295 ) {
-							return daw::make_unique<ast::ASTNodeExpressionValueUInt32>(
-							  static_cast<std::uint32_t>( u ), ast::IsConstant::Yes );
-						}
-						return daw::make_unique<ast::ASTNodeExpressionValueUInt64>(
-						  u, ast::IsConstant::Yes );
-					}
-					auto const u =
-					  daw::parser::parse_unsigned_int<daw::uint128_t>( num_str );
-					return daw::make_unique<ast::ASTNodeExpressionValueUInt128>(
-					  u, ast::IsConstant::Yes );
-				}
-				case LexTypes::Number:
-					return daw::make_unique<ast::ASTNodeExpressionValueFloat>(
-					  details::parse_float( lex_parts.pop_front( ).part ),
-					  ast::IsConstant::Yes );
-				case LexTypes::NaN:
-					lex_parts.remove_prefix( );
-					return daw::make_unique<ast::ASTNodeExpressionValueFloat>(
-					  std::numeric_limits<double>::quiet_NaN( ), ast::IsConstant::Yes );
-				case LexTypes::Inf:
-					lex_parts.remove_prefix( );
-					return daw::make_unique<ast::ASTNodeExpressionValueFloat>(
-					  std::numeric_limits<double>::infinity( ), ast::IsConstant::Yes );
-				case LexTypes::True:
-					lex_parts.remove_prefix( );
-					return daw::make_unique<ast::ASTNodeExpressionValueBoolean>(
-					  true, ast::IsConstant::Yes );
-				case LexTypes::False:
-					lex_parts.remove_prefix( );
-					return daw::make_unique<ast::ASTNodeExpressionValueBoolean>(
-					  false, ast::IsConstant::Yes );
-				case LexTypes::LeftCurlyBracket:
-					not_implemented( );
-				case LexTypes::Unknown:
-				case LexTypes::Alias:
-				case LexTypes::As:
-				case LexTypes::Block:
-				case LexTypes::Break:
-				case LexTypes::Catch:
-				case LexTypes::Class:
-				case LexTypes::Comma:
-				case LexTypes::Do:
-				case LexTypes::Dot:
-				case LexTypes::Else:
-				case LexTypes::ElseIf:
-				case LexTypes::EndBlock:
-				case LexTypes::EndClass:
-				case LexTypes::EndFunction:
-				case LexTypes::EndIf:
-				case LexTypes::EndLoop:
-				case LexTypes::EndOfFile:
-				case LexTypes::EndOfLine:
-				case LexTypes::EndOperator:
-				case LexTypes::EndTry:
-				case LexTypes::Finally:
-				case LexTypes::For:
-				case LexTypes::ForEach:
-				case LexTypes::Function:
-				case LexTypes::If:
-				case LexTypes::LeftSquareBracket:
-				case LexTypes::Let:
-				case LexTypes::Loop:
-				case LexTypes::Next:
-				case LexTypes::Operator:
-				case LexTypes::OperatorPrecedence:
-				case LexTypes::Return:
-				case LexTypes::RightBracket:
-				case LexTypes::RightCurlyBracket:
-				case LexTypes::RightSquareBracket:
-				case LexTypes::StartOfFile:
-				case LexTypes::Step:
-				case LexTypes::Then:
-				case LexTypes::To:
-				case LexTypes::Try:
-				case LexTypes::TypeOf:
-				case LexTypes::WEnd:
-				case LexTypes::While:
-				default:
-					impl::do_error( "Unexpected token" );
-				}
+					return static_cast<unsigned>( c - 'a' ) + 10U;
+				}( );
+				result = ( result << bits_per_digit ) | digit;
 			}
-			impl::do_error( "How did I get here" );
+			return result;
 		}
 
-		template<LexTypes... LastItems>
-		constexpr ast::ASTNodeExpressionPtr
-		parse_expression( lexer_range &lex_parts, parser_state &state ) {
-			static_assert( sizeof...( LastItems ) > 0,
-			               "Must specify stop condition" );
-			auto expr_stack = std::vector<ast::ASTNodeExpressionPtr>( );
-			while( ( ( lex_parts[0].type != LastItems ) and ... ) ) {
-#if defined( DEBUG ) or not defined( NDEBUG )
-				auto cur_part = lex_parts[0];
-				(void)cur_part;
-#endif
-				expr_stack.emplace_back(
-				  parse_next_expression( lex_parts, state, expr_stack, false ) );
+		[[nodiscard]] constexpr ast::ASTNodeExpressionPtr
+		make_unsigned_literal( daw::uint128_t u ) {
+			if( u <= 4294967295U ) {
+				return daw::make_unique<ast::ASTNodeExpressionValueUInt32>(
+				  static_cast<std::uint32_t>( u ), ast::IsConstant::Yes );
 			}
-			daw_fail_if( expr_stack.size( ) != 1, "Unexpected expression stack" );
-			return std::move( expr_stack.back( ) );
+			if( u <= daw::uint128_t{ 18446744073709551615ULL } ) {
+				return daw::make_unique<ast::ASTNodeExpressionValueUInt64>(
+				  static_cast<std::uint64_t>( u ), ast::IsConstant::Yes );
+			}
+			return daw::make_unique<ast::ASTNodeExpressionValueUInt128>(
+			  u, ast::IsConstant::Yes );
 		}
 
-		constexpr ast::ASTNodeStatementFunctionParamPtr
-		parse_statement_function_parameter( lexer_range &lex_parts,
-		                                    parser_state &state ) {
-			daw_fail_if( lex_parts[0].type != LexTypes::Identifier,
-			             "Missing identifier" );
-			auto result = daw::make_unique<ast::ASTNodeStatementFunctionParam>(
-			  lex_parts.pop_front( ).part );
-			switch( lex_parts[0].type ) {
-			case LexTypes::As: {
-				// As does not imply defaulted values
-				lex_parts.remove_prefix( );
-				// Non-casting As is like  = Type()
-				daw_fail_if( lex_parts[0].type != LexTypes::Identifier,
-				             "Expected type name after AS in param" );
-				result->type = daw::make_unique<ast::ASTNodeExpressionTypeName>(
-				  lex_parts.pop_front( ).part );
-				daw_fail_if( not( any_of<LexTypes::Comma, LexTypes::RightBracket>(
-				               lex_parts[0].type ) ),
-				             "Expected comma or right bracket after parameter" );
-				break;
+		[[nodiscard]] constexpr ast::ASTNodeExpressionPtr
+		parse_integer_literal( daw::string_view num_str ) {
+			if( num_str.starts_with( '&' ) ) {
+				// &H1F or &B1010.  The lexer has removed digit separators
+				return make_unsigned_literal( parse_prefixed_integer( num_str ) );
 			}
-			case LexTypes::Equal: {
-				lex_parts.remove_prefix( );
-				result->type_value =
+			constexpr daw::string_view max_uint64_str = "18446744073709551615";
+			if( num_str.size( ) < max_uint64_str.size( ) or
+			    ( num_str.size( ) == max_uint64_str.size( ) and
+			      num_str <= max_uint64_str ) ) {
+				return make_unsigned_literal(
+				  daw::parser::parse_unsigned_int<std::uint64_t>( num_str ) );
+			}
+			return make_unsigned_literal(
+			  daw::parser::parse_unsigned_int<daw::uint128_t>( num_str ) );
+		}
+
+		/// ( {expression{, expression...}} ).  The ( is at the front
+		[[nodiscard]] constexpr daw::vector<ast::ASTNodeExpressionPtr>
+		parse_call_arguments( lexer_range &lex_parts, parser_state &state ) {
+			expect( lex_parts, LexTypes::LeftBracket, "Expected (" );
+			auto args = daw::vector<ast::ASTNodeExpressionPtr>( );
+			if( accept( lex_parts, LexTypes::RightBracket ) ) {
+				return args;
+			}
+			while( true ) {
+				args.push_back(
 				  parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts,
-					                                                           state );
-				daw_fail_if( not( any_of<LexTypes::Comma, LexTypes::RightBracket>(
-				               lex_parts[0].type ) ),
-				             "Expected comma or right bracket after parameter" );
-				break;
+				                                                             state ) );
+				if( accept( lex_parts, LexTypes::Comma ) ) {
+					continue;
+				}
+				expect( lex_parts, LexTypes::RightBracket,
+				        "Expected ) at end of arguments" );
+				return args;
 			}
-			case LexTypes::Comma:
-			case LexTypes::RightBracket:
-				break;
+		}
+
+		[[nodiscard]] constexpr daw::string_view
+		reflection_query_name( LexTypes t ) {
+			switch( t ) {
+			case LexTypes::TypeOf:
+				return "TYPEOF";
+			case LexTypes::TypeName:
+				return "TYPENAME";
+			case LexTypes::HasMember:
+				return "HASMEMBER";
+			case LexTypes::Members:
+				return "MEMBERS";
+			case LexTypes::ElementType:
+				return "ELEMENTTYPE";
+			case LexTypes::Rank:
+				return "RANK";
 			case LexTypes::Unknown:
 			case LexTypes::Alias:
+			case LexTypes::As:
 			case LexTypes::Block:
 			case LexTypes::Break:
+			case LexTypes::Case:
 			case LexTypes::Catch:
 			case LexTypes::Class:
-			case LexTypes::Do:
+			case LexTypes::Comma:
+			case LexTypes::Const:
+			case LexTypes::Continue:
+			case LexTypes::Declare:
+			case LexTypes::Default:
 			case LexTypes::Dot:
 			case LexTypes::Else:
 			case LexTypes::ElseIf:
@@ -320,7 +320,9 @@ namespace daw::basically::parser {
 			case LexTypes::EndOfFile:
 			case LexTypes::EndOfLine:
 			case LexTypes::EndOperator:
+			case LexTypes::EndSwitch:
 			case LexTypes::EndTry:
+			case LexTypes::Equal:
 			case LexTypes::False:
 			case LexTypes::Finally:
 			case LexTypes::For:
@@ -328,19 +330,885 @@ namespace daw::basically::parser {
 			case LexTypes::Function:
 			case LexTypes::Identifier:
 			case LexTypes::If:
+			case LexTypes::In:
 			case LexTypes::Inf:
 			case LexTypes::Integer:
+			case LexTypes::Intrinsic:
+			case LexTypes::Is:
 			case LexTypes::LeftBracket:
 			case LexTypes::LeftCurlyBracket:
 			case LexTypes::LeftSquareBracket:
 			case LexTypes::Let:
+			case LexTypes::Var:
+			case LexTypes::Lib:
 			case LexTypes::Loop:
+			case LexTypes::Mutable:
 			case LexTypes::NaN:
 			case LexTypes::Next:
 			case LexTypes::Number:
 			case LexTypes::Operator:
 			case LexTypes::OperatorPrecedence:
+			case LexTypes::Private:
+			case LexTypes::Public:
+			case LexTypes::Repeat:
 			case LexTypes::Return:
+			case LexTypes::RightBracket:
+			case LexTypes::RightCurlyBracket:
+			case LexTypes::RightSquareBracket:
+			case LexTypes::StartOfFile:
+			case LexTypes::Step:
+			case LexTypes::String:
+			case LexTypes::Switch:
+			case LexTypes::Then:
+			case LexTypes::Throw:
+			case LexTypes::To:
+			case LexTypes::True:
+			case LexTypes::Try:
+			case LexTypes::Unsafe:
+			case LexTypes::Until:
+			case LexTypes::WEnd:
+			case LexTypes::While:
+			default:
+				return { };
+			}
+		}
+
+		[[nodiscard]] constexpr ast::ASTNodeExpressionPtr
+		parse_primary( lexer_range &lex_parts, parser_state &state ) {
+			switch( lex_parts[0].type ) {
+			case LexTypes::LeftBracket: {
+				lex_parts.remove_prefix( );
+				auto result =
+				  parse_expression<LexTypes::RightBracket>( lex_parts, state );
+				expect( lex_parts, LexTypes::RightBracket, "Expected closing bracket" );
+				return daw::make_unique<ast::ASTNodeExpressionBracketed>(
+				  std::move( result ) );
+			}
+			case LexTypes::String:
+				return daw::make_unique<ast::ASTNodeExpressionValueString>(
+				  expect_string( lex_parts, "Expected string" ), ast::IsConstant::Yes );
+			case LexTypes::Integer:
+				return parse_integer_literal( lex_parts.pop_front( ).part );
+			case LexTypes::Number:
+				return daw::make_unique<ast::ASTNodeExpressionValueFloat>(
+				  details::parse_float( lex_parts.pop_front( ).part ),
+				  ast::IsConstant::Yes );
+			case LexTypes::NaN:
+				lex_parts.remove_prefix( );
+				return daw::make_unique<ast::ASTNodeExpressionValueFloat>(
+				  std::numeric_limits<double>::quiet_NaN( ), ast::IsConstant::Yes );
+			case LexTypes::Inf:
+				lex_parts.remove_prefix( );
+				return daw::make_unique<ast::ASTNodeExpressionValueFloat>(
+				  std::numeric_limits<double>::infinity( ), ast::IsConstant::Yes );
+			case LexTypes::True:
+				lex_parts.remove_prefix( );
+				return daw::make_unique<ast::ASTNodeExpressionValueBoolean>(
+				  true, ast::IsConstant::Yes );
+			case LexTypes::False:
+				lex_parts.remove_prefix( );
+				return daw::make_unique<ast::ASTNodeExpressionValueBoolean>(
+				  false, ast::IsConstant::Yes );
+			case LexTypes::LeftCurlyBracket: {
+				// Array literal {a, b, c}
+				lex_parts.remove_prefix( );
+				auto elements = daw::vector<ast::ASTNodeExpressionPtr>( );
+				if( not accept( lex_parts, LexTypes::RightCurlyBracket ) ) {
+					while( true ) {
+						elements.push_back(
+						  parse_expression<LexTypes::Comma, LexTypes::RightCurlyBracket>(
+						    lex_parts, state ) );
+						if( accept( lex_parts, LexTypes::Comma ) ) {
+							continue;
+						}
+						expect( lex_parts, LexTypes::RightCurlyBracket,
+						        "Expected } at end of array literal" );
+						break;
+					}
+				}
+				return daw::make_unique<ast::ASTNodeExpressionArrayLiteral>(
+				  std::move( elements ) );
+			}
+			case LexTypes::TypeOf:
+			case LexTypes::TypeName:
+			case LexTypes::HasMember:
+			case LexTypes::Members:
+			case LexTypes::ElementType:
+			case LexTypes::Rank: {
+				auto const query = reflection_query_name( lex_parts.pop_front( ).type );
+				return daw::make_unique<ast::ASTNodeExpressionReflection>(
+				  query, parse_call_arguments( lex_parts, state ) );
+			}
+			case LexTypes::Identifier: {
+				auto name = lex_parts.pop_front( ).part;
+				if( lex_parts[0].type == LexTypes::LeftBracket ) {
+					auto result = daw::make_unique<ast::ASTNodeExpressionFunctionCall>(
+					  name, parse_call_arguments( lex_parts, state ) );
+					state.register_function_call( *result );
+					return result;
+				}
+				return daw::make_unique<ast::ASTNodeIdentifier>( name );
+			}
+			case LexTypes::Unknown:
+			case LexTypes::Alias:
+			case LexTypes::As:
+			case LexTypes::Block:
+			case LexTypes::Break:
+			case LexTypes::Case:
+			case LexTypes::Catch:
+			case LexTypes::Class:
+			case LexTypes::Comma:
+			case LexTypes::Const:
+			case LexTypes::Continue:
+			case LexTypes::Declare:
+			case LexTypes::Default:
+			case LexTypes::Dot:
+			case LexTypes::Else:
+			case LexTypes::ElseIf:
+			case LexTypes::EndBlock:
+			case LexTypes::EndClass:
+			case LexTypes::EndFunction:
+			case LexTypes::EndIf:
+			case LexTypes::EndLoop:
+			case LexTypes::EndOfFile:
+			case LexTypes::EndOfLine:
+			case LexTypes::EndOperator:
+			case LexTypes::EndSwitch:
+			case LexTypes::EndTry:
+			case LexTypes::Equal:
+			case LexTypes::Finally:
+			case LexTypes::For:
+			case LexTypes::ForEach:
+			case LexTypes::Function:
+			case LexTypes::If:
+			case LexTypes::In:
+			case LexTypes::Intrinsic:
+			case LexTypes::Is:
+			case LexTypes::LeftSquareBracket:
+			case LexTypes::Let:
+			case LexTypes::Var:
+			case LexTypes::Lib:
+			case LexTypes::Loop:
+			case LexTypes::Mutable:
+			case LexTypes::Next:
+			case LexTypes::Operator:
+			case LexTypes::OperatorPrecedence:
+			case LexTypes::Private:
+			case LexTypes::Public:
+			case LexTypes::Repeat:
+			case LexTypes::Return:
+			case LexTypes::RightBracket:
+			case LexTypes::RightCurlyBracket:
+			case LexTypes::RightSquareBracket:
+			case LexTypes::StartOfFile:
+			case LexTypes::Step:
+			case LexTypes::Switch:
+			case LexTypes::Then:
+			case LexTypes::Throw:
+			case LexTypes::To:
+			case LexTypes::Try:
+			case LexTypes::Unsafe:
+			case LexTypes::Until:
+			case LexTypes::WEnd:
+			case LexTypes::While:
+			default:
+				impl::do_error( "Unexpected token in expression" );
+			}
+		}
+
+		/// Indexing, calls, member access and AS conversions that follow an
+		/// expression
+		[[nodiscard]] constexpr ast::ASTNodeExpressionPtr
+		parse_postfix( lexer_range &lex_parts, parser_state &state,
+		               ast::ASTNodeExpressionPtr expr ) {
+			while( true ) {
+				switch( lex_parts[0].type ) {
+				case LexTypes::LeftSquareBracket: {
+					lex_parts.remove_prefix( );
+					auto indices = daw::vector<ast::ASTNodeExpressionPtr>( );
+					while( true ) {
+						indices.push_back(
+						  parse_expression<LexTypes::Comma, LexTypes::RightSquareBracket>(
+						    lex_parts, state ) );
+						if( accept( lex_parts, LexTypes::Comma ) ) {
+							continue;
+						}
+						expect( lex_parts, LexTypes::RightSquareBracket,
+						        "Expected ] at end of index" );
+						break;
+					}
+					expr = daw::make_unique<ast::ASTNodeExpressionIndex>(
+					  std::move( expr ), std::move( indices ) );
+					break;
+				}
+				case LexTypes::LeftBracket:
+					expr = daw::make_unique<ast::ASTNodeExpressionCall>(
+					  std::move( expr ), parse_call_arguments( lex_parts, state ) );
+					break;
+				case LexTypes::Dot: {
+					lex_parts.remove_prefix( );
+					auto member =
+					  expect_identifier( lex_parts, "Expected a member name after ." );
+					if( lex_parts[0].type == LexTypes::LeftBracket ) {
+						expr = daw::make_unique<ast::ASTNodeExpressionMethodCall>(
+						  std::move( expr ), member, parse_call_arguments( lex_parts, state ) );
+					} else {
+						expr = daw::make_unique<ast::ASTNodeExpressionMemberAccess>(
+						  std::move( expr ), member );
+					}
+					break;
+				}
+				case LexTypes::As:
+					// AS binds tighter than any operator, like a cast
+					lex_parts.remove_prefix( );
+					expr = daw::make_unique<ast::ASTNodeExpressionConvert>(
+					  std::move( expr ), parse_type( lex_parts ) );
+					break;
+				case LexTypes::Unknown:
+				case LexTypes::Alias:
+				case LexTypes::Block:
+				case LexTypes::Break:
+				case LexTypes::Case:
+				case LexTypes::Catch:
+				case LexTypes::Class:
+				case LexTypes::Comma:
+				case LexTypes::Const:
+				case LexTypes::Continue:
+				case LexTypes::Declare:
+				case LexTypes::Default:
+				case LexTypes::Else:
+				case LexTypes::ElseIf:
+				case LexTypes::ElementType:
+				case LexTypes::EndBlock:
+				case LexTypes::EndClass:
+				case LexTypes::EndFunction:
+				case LexTypes::EndIf:
+				case LexTypes::EndLoop:
+				case LexTypes::EndOfFile:
+				case LexTypes::EndOfLine:
+				case LexTypes::EndOperator:
+				case LexTypes::EndSwitch:
+				case LexTypes::EndTry:
+				case LexTypes::Equal:
+				case LexTypes::False:
+				case LexTypes::Finally:
+				case LexTypes::For:
+				case LexTypes::ForEach:
+				case LexTypes::Function:
+				case LexTypes::HasMember:
+				case LexTypes::Identifier:
+				case LexTypes::If:
+				case LexTypes::In:
+				case LexTypes::Inf:
+				case LexTypes::Integer:
+				case LexTypes::Intrinsic:
+				case LexTypes::Is:
+				case LexTypes::LeftCurlyBracket:
+				case LexTypes::Let:
+				case LexTypes::Var:
+				case LexTypes::Lib:
+				case LexTypes::Loop:
+				case LexTypes::Members:
+				case LexTypes::Mutable:
+				case LexTypes::NaN:
+				case LexTypes::Next:
+				case LexTypes::Number:
+				case LexTypes::Operator:
+				case LexTypes::OperatorPrecedence:
+				case LexTypes::Private:
+				case LexTypes::Public:
+				case LexTypes::Rank:
+				case LexTypes::Repeat:
+				case LexTypes::Return:
+				case LexTypes::RightBracket:
+				case LexTypes::RightCurlyBracket:
+				case LexTypes::RightSquareBracket:
+				case LexTypes::StartOfFile:
+				case LexTypes::Step:
+				case LexTypes::String:
+				case LexTypes::Switch:
+				case LexTypes::Then:
+				case LexTypes::Throw:
+				case LexTypes::To:
+				case LexTypes::True:
+				case LexTypes::Try:
+				case LexTypes::TypeName:
+				case LexTypes::TypeOf:
+				case LexTypes::Unsafe:
+				case LexTypes::Until:
+				case LexTypes::WEnd:
+				case LexTypes::While:
+				default:
+					return expr;
+				}
+			}
+		}
+
+		[[nodiscard]] constexpr ast::ASTNodeExpressionPtr
+		parse_binary_rest( lexer_range &lex_parts, parser_state &state,
+		                   ast::ASTNodeExpressionPtr lhs, unsigned limit );
+
+		[[nodiscard]] constexpr ast::ASTNodeExpressionPtr
+		parse_binary( lexer_range &lex_parts, parser_state &state,
+		              unsigned limit ) {
+			return parse_binary_rest( lex_parts, state,
+			                          parse_unary( lex_parts, state ), limit );
+		}
+
+		[[nodiscard]] constexpr ast::ASTNodeExpressionPtr
+		parse_unary( lexer_range &lex_parts, parser_state &state ) {
+			if( auto op = peek_operator( lex_parts, state, operator_type::Prefix );
+			    op ) {
+				lex_parts.remove_prefix( );
+				auto operand = parse_binary( lex_parts, state, op->precedence );
+				return daw::make_unique<ast::ASTNodeExpressionOperatorCall>(
+				  op->name, op->precedence, std::move( operand ) );
+			}
+			return parse_postfix( lex_parts, state,
+			                      parse_primary( lex_parts, state ) );
+		}
+
+		/// Precedence climbing: consume infix operators that bind at least as
+		/// tightly as limit
+		[[nodiscard]] constexpr ast::ASTNodeExpressionPtr
+		parse_binary_rest( lexer_range &lex_parts, parser_state &state,
+		                   ast::ASTNodeExpressionPtr lhs, unsigned limit ) {
+			while( true ) {
+				if( lex_parts[0].type == LexTypes::Is ) {
+					if( comparison_precedence > limit ) {
+						return lhs;
+					}
+					lex_parts.remove_prefix( );
+					lhs = daw::make_unique<ast::ASTNodeExpressionIsType>(
+					  std::move( lhs ), parse_type( lex_parts ) );
+					continue;
+				}
+				auto op = peek_operator( lex_parts, state, operator_type::Infix );
+				if( not op or op->precedence > limit ) {
+					return lhs;
+				}
+				lex_parts.remove_prefix( );
+				unsigned const rhs_limit = is_right_associative( op->name )
+				                             ? op->precedence
+				                             : op->precedence - 1;
+				auto rhs = parse_binary( lex_parts, state, rhs_limit );
+				lhs = daw::make_unique<ast::ASTNodeExpressionOperatorCall>(
+				  op->name, op->precedence, std::move( lhs ), std::move( rhs ) );
+			}
+		}
+
+		template<LexTypes... Stops>
+		[[nodiscard]] constexpr ast::ASTNodeExpressionPtr
+		parse_expression( lexer_range &lex_parts, parser_state &state ) {
+			static_assert( sizeof...( Stops ) > 0, "Must specify stop condition" );
+			auto result = parse_binary( lex_parts, state, max_precedence );
+			daw_fail_if( ( ( lex_parts[0].type != Stops ) and ... ),
+			             "Unexpected token after expression" );
+			return result;
+		}
+
+		/// The places that can be assigned to
+		[[nodiscard]] constexpr bool
+		is_assignable( ast::ASTNodeExpression const *expr ) {
+			return dynamic_cast<ast::ASTNodeIdentifier const *>( expr ) or
+			       dynamic_cast<ast::ASTNodeExpressionIndex const *>( expr ) or
+			       dynamic_cast<ast::ASTNodeExpressionMemberAccess const *>( expr );
+		}
+
+		[[nodiscard]] constexpr ast::ASTNodeExpressionPtr
+		negate_expression( ast::ASTNodeExpressionPtr expr, parser_state &state ) {
+			auto op = state.find_op( "NOT", operator_type::Prefix );
+			daw_fail_if( not op, "NOT is not defined" );
+			return daw::make_unique<ast::ASTNodeExpressionOperatorCall>(
+			  op->name, op->precedence,
+			  daw::make_unique<ast::ASTNodeExpressionBracketed>( std::move( expr ) ) );
+		}
+
+		// ****************************************************************
+		// Statements
+		// ****************************************************************
+		[[nodiscard]] constexpr ast::ASTNodePtr
+		parse_statement( lexer_range &lex_parts, parser_state &state );
+
+		template<LexTypes... EndOfBlock>
+		[[nodiscard]] constexpr ast::ASTNodeBlockPtr
+		parse_block( lexer_range &lex_parts, parser_state &state,
+		             ast::ASTNodeBlockPtr block = { } ) {
+			static_assert( sizeof...( EndOfBlock ) > 0,
+			               "Must specify at least one end of block tokens" );
+			if( not block ) {
+				block = daw::make_unique<ast::ASTNodeBlock>( );
+			}
+			while( ( ( lex_parts[0].type != EndOfBlock ) and ... ) ) {
+				daw_fail_if( lex_parts[0].type == LexTypes::EndOfFile,
+				             "Unexpected end of file in a block" );
+				if( accept( lex_parts, LexTypes::EndOfLine ) ) {
+					continue;
+				}
+				block->append( parse_statement( lex_parts, state ) );
+			}
+			return block;
+		}
+
+		/// Parses a loop body, tracking that BREAK and CONTINUE are allowed
+		template<LexTypes... EndOfBlock>
+		[[nodiscard]] constexpr ast::ASTNodeBlockPtr
+		parse_loop_body( lexer_range &lex_parts, parser_state &state,
+		                 ast::ASTNodeBlockPtr block = { } ) {
+			++state.loop_depth;
+			auto result =
+			  parse_block<EndOfBlock...>( lex_parts, state, std::move( block ) );
+			--state.loop_depth;
+			return result;
+		}
+
+		/// VAR ident = expression, or VAR ident AS Type.  VAR has been consumed
+		[[nodiscard]] constexpr ast::ASTNodeStatementLetPtr
+		parse_statement_var( lexer_range &lex_parts, parser_state &state ) {
+			auto ident = daw::make_unique<ast::ASTNodeIdentifier>(
+			  expect_identifier( lex_parts, "Expected identifier after VAR" ) );
+			if( accept( lex_parts, LexTypes::As ) ) {
+				return daw::make_unique<ast::ASTNodeStatementLet>(
+				  std::move( ident ), parse_type( lex_parts ) );
+			}
+			expect( lex_parts, LexTypes::Equal, "Expected = or AS in VAR statement" );
+			return daw::make_unique<ast::ASTNodeStatementLet>(
+			  std::move( ident ),
+			  parse_expression<LexTypes::EndOfLine, LexTypes::EndOfFile>( lex_parts,
+			                                                              state ) );
+		}
+
+		/// CONST ident = expression.  CONST has been consumed
+		[[nodiscard]] constexpr ast::ASTNodeStatementConstPtr
+		parse_statement_const( lexer_range &lex_parts, parser_state &state ) {
+			auto name = expect_identifier( lex_parts, "Expected identifier after CONST" );
+			expect( lex_parts, LexTypes::Equal, "Expected = in CONST statement" );
+			auto value = parse_expression<LexTypes::EndOfLine, LexTypes::EndOfFile>(
+			  lex_parts, state );
+			expect_end_of_statement( lex_parts );
+			return daw::make_unique<ast::ASTNodeStatementConst>( name,
+			                                                     std::move( value ) );
+		}
+
+		/// ALIAS identifier = Type, or ALIAS identifier = TYPEOF( expression ).
+		/// ALIAS has been consumed
+		[[nodiscard]] constexpr ast::ASTNodePtr
+		parse_statement_alias( lexer_range &lex_parts, parser_state &state ) {
+			auto name = daw::make_unique<ast::ASTNodeExpressionTypeName>(
+			  expect_identifier( lex_parts, "Expected identifier after ALIAS" ) );
+			expect( lex_parts, LexTypes::Equal, "Expected = in ALIAS statement" );
+			auto aliased_to = [&]( ) -> ast::ASTNodeExpressionTypeIdPtr {
+				if( accept( lex_parts, LexTypes::TypeOf ) ) {
+					expect( lex_parts, LexTypes::LeftBracket, "Expected ( after TYPEOF" );
+					auto result =
+					  parse_expression<LexTypes::RightBracket>( lex_parts, state );
+					expect( lex_parts, LexTypes::RightBracket,
+					        "Expected ) at end of TYPEOF" );
+					return daw::make_unique<ast::ASTNodeStatementTypeOf>(
+					  std::move( result ) );
+				}
+				return parse_type( lex_parts );
+			}( );
+			expect_end_of_statement( lex_parts );
+			return daw::make_unique<ast::ASTNodeStatementAlias>(
+			  std::move( name ), std::move( aliased_to ) );
+		}
+
+		/// IF expression THEN ... {ELSEIF expression THEN ...} {ELSE ...} ENDIF.
+		/// IF or ELSEIF has been consumed
+		[[nodiscard]] constexpr ast::ASTNodePtr
+		parse_statement_if( lexer_range &lex_parts, parser_state &state ) {
+			auto condition = parse_expression<LexTypes::Then>( lex_parts, state );
+			expect( lex_parts, LexTypes::Then, "Expected THEN in IF statement" );
+			expect( lex_parts, LexTypes::EndOfLine, "Expected end of line after THEN" );
+			auto block_true =
+			  parse_block<LexTypes::Else, LexTypes::ElseIf, LexTypes::EndIf>(
+			    lex_parts, state );
+			if( accept( lex_parts, LexTypes::EndIf ) ) {
+				expect_end_of_statement( lex_parts );
+				return daw::make_unique<ast::ASTNodeStatementIfElseEndIf>(
+				  std::move( condition ), std::move( block_true ) );
+			}
+			auto block_false = daw::make_unique<ast::ASTNodeBlock>( );
+			if( accept( lex_parts, LexTypes::ElseIf ) ) {
+				// The nested IF consumes the ENDIF
+				block_false->append( parse_statement_if( lex_parts, state ) );
+			} else {
+				expect( lex_parts, LexTypes::Else, "Expected ELSE" );
+				expect( lex_parts, LexTypes::EndOfLine, "Expected end of line after ELSE" );
+				block_false = parse_block<LexTypes::EndIf>( lex_parts, state );
+				expect( lex_parts, LexTypes::EndIf, "Expected ENDIF" );
+				expect_end_of_statement( lex_parts );
+			}
+			return daw::make_unique<ast::ASTNodeStatementIfElseEndIf>(
+			  std::move( condition ), std::move( block_true ),
+			  std::move( block_false ) );
+		}
+
+		/// FOR counter = start TO last {STEP step} ... NEXT.  FOR has been
+		/// consumed
+		[[nodiscard]] constexpr ast::ASTNodePtr
+		parse_statement_loop_for( lexer_range &lex_parts, parser_state &state ) {
+			auto counter_name =
+			  expect_identifier( lex_parts, "Expected counter name after FOR" );
+			expect( lex_parts, LexTypes::Equal, "Expected = after FOR loop counter" );
+			auto counter_init =
+			  daw::make_unique<ast::ASTNodeExpressionOperatorBuiltinAssignment>(
+			    daw::make_unique<ast::ASTNodeIdentifier>( counter_name ),
+			    parse_expression<LexTypes::To>( lex_parts, state ) );
+			expect( lex_parts, LexTypes::To, "Expected TO in FOR loop" );
+			auto last_expr =
+			  parse_expression<LexTypes::Step, LexTypes::EndOfLine>( lex_parts, state );
+			auto step_expr = [&]( ) -> ast::ASTNodeExpressionPtr {
+				if( accept( lex_parts, LexTypes::Step ) ) {
+					return parse_expression<LexTypes::EndOfLine>( lex_parts, state );
+				}
+				return daw::make_unique<ast::ASTNodeExpressionValueInt32>(
+				  1, ast::IsConstant::Yes );
+			}( );
+			expect( lex_parts, LexTypes::EndOfLine,
+			        "Expected end of line at end of FOR statement" );
+			auto loop_body = parse_loop_body<LexTypes::Next>( lex_parts, state );
+			expect( lex_parts, LexTypes::Next, "Expected NEXT at end of FOR loop" );
+			expect_end_of_statement( lex_parts );
+			return daw::make_unique<ast::ASTNodeStatementLoopFor>(
+			  std::move( counter_init ), std::move( last_expr ),
+			  std::move( step_expr ), std::move( loop_body ) );
+		}
+
+		/// FOREACH element IN group ... NEXT.  FOREACH has been consumed
+		[[nodiscard]] constexpr ast::ASTNodePtr
+		parse_statement_loop_for_each( lexer_range &lex_parts,
+		                               parser_state &state ) {
+			auto element =
+			  expect_identifier( lex_parts, "Expected element name after FOREACH" );
+			expect( lex_parts, LexTypes::In, "Expected IN in FOREACH loop" );
+			auto group = parse_expression<LexTypes::EndOfLine>( lex_parts, state );
+			expect( lex_parts, LexTypes::EndOfLine,
+			        "Expected end of line at end of FOREACH statement" );
+			auto loop_body = parse_loop_body<LexTypes::Next>( lex_parts, state );
+			expect( lex_parts, LexTypes::Next, "Expected NEXT at end of FOREACH loop" );
+			expect_end_of_statement( lex_parts );
+			return daw::make_unique<ast::ASTNodeStatementLoopForEach>(
+			  element, std::move( group ), std::move( loop_body ) );
+		}
+
+		/// A block followed by IF condition THEN BREAK, for loops that test at the
+		/// start or end
+		[[nodiscard]] constexpr ast::ASTNodePtr
+		make_break_if( ast::ASTNodeExpressionPtr condition ) {
+			auto cond_body = daw::make_unique<ast::ASTNodeBlock>( );
+			cond_body->append( daw::make_unique<ast::ASTNodeStatementBreak>( ) );
+			return daw::make_unique<ast::ASTNodeStatementIfElseEndIf>(
+			  std::move( condition ), std::move( cond_body ) );
+		}
+
+		/// WHILE condition ... WEND becomes LOOP IF NOT condition THEN BREAK ...
+		/// ENDLOOP.  WHILE has been consumed
+		[[nodiscard]] constexpr ast::ASTNodePtr
+		parse_statement_loop_while_wend( lexer_range &lex_parts,
+		                                 parser_state &state ) {
+			auto condition = parse_expression<LexTypes::EndOfLine>( lex_parts, state );
+			expect( lex_parts, LexTypes::EndOfLine,
+			        "Expected end of line after WHILE condition" );
+			auto loop_body = daw::make_unique<ast::ASTNodeBlock>( );
+			loop_body->append(
+			  make_break_if( negate_expression( std::move( condition ), state ) ) );
+			loop_body =
+			  parse_loop_body<LexTypes::WEnd>( lex_parts, state, std::move( loop_body ) );
+			expect( lex_parts, LexTypes::WEnd, "Expected WEND at end of WHILE loop" );
+			expect_end_of_statement( lex_parts );
+			return daw::make_unique<ast::ASTNodeStatementLoopLoopEndLoop>(
+			  std::move( loop_body ) );
+		}
+
+		/// REPEAT ... UNTIL condition becomes LOOP ... IF condition THEN BREAK
+		/// ENDLOOP.  REPEAT has been consumed
+		[[nodiscard]] constexpr ast::ASTNodePtr
+		parse_statement_loop_repeat_until( lexer_range &lex_parts,
+		                                   parser_state &state ) {
+			expect( lex_parts, LexTypes::EndOfLine,
+			        "Unexpected text after REPEAT statement" );
+			auto loop_body = parse_loop_body<LexTypes::Until>( lex_parts, state );
+			expect( lex_parts, LexTypes::Until, "Expected UNTIL at end of REPEAT loop" );
+			auto exit_condition = parse_expression<LexTypes::EndOfLine, LexTypes::EndOfFile>(
+			  lex_parts, state );
+			expect_end_of_statement( lex_parts );
+			loop_body->append( make_break_if( std::move( exit_condition ) ) );
+			return daw::make_unique<ast::ASTNodeStatementLoopLoopEndLoop>(
+			  std::move( loop_body ) );
+		}
+
+		/// LOOP ... ENDLOOP.  LOOP has been consumed
+		[[nodiscard]] constexpr ast::ASTNodePtr
+		parse_statement_loop( lexer_range &lex_parts, parser_state &state ) {
+			expect( lex_parts, LexTypes::EndOfLine,
+			        "Unexpected text after LOOP statement" );
+			auto loop_body = parse_loop_body<LexTypes::EndLoop>( lex_parts, state );
+			expect( lex_parts, LexTypes::EndLoop, "Expected ENDLOOP at end of LOOP" );
+			expect_end_of_statement( lex_parts );
+			return daw::make_unique<ast::ASTNodeStatementLoopLoopEndLoop>(
+			  std::move( loop_body ) );
+		}
+
+		/// SWITCH expression ... ENDSWITCH.  SWITCH has been consumed
+		[[nodiscard]] constexpr ast::ASTNodePtr
+		parse_statement_switch( lexer_range &lex_parts, parser_state &state ) {
+			auto result = daw::make_unique<ast::ASTNodeStatementSwitch>(
+			  parse_expression<LexTypes::EndOfLine>( lex_parts, state ) );
+			expect( lex_parts, LexTypes::EndOfLine,
+			        "Expected end of line after SWITCH expression" );
+			while( not accept( lex_parts, LexTypes::EndSwitch ) ) {
+				if( accept( lex_parts, LexTypes::EndOfLine ) ) {
+					continue;
+				}
+				if( accept( lex_parts, LexTypes::Case ) ) {
+					auto values = daw::vector<ast::ASTNodeSwitchCaseValuePtr>( );
+					while( true ) {
+						auto first =
+						  parse_expression<LexTypes::Comma, LexTypes::To, LexTypes::EndOfLine>(
+						    lex_parts, state );
+						if( accept( lex_parts, LexTypes::To ) ) {
+							values.push_back( daw::make_unique<ast::ASTNodeSwitchCaseValue>(
+							  std::move( first ),
+							  parse_expression<LexTypes::Comma, LexTypes::EndOfLine>( lex_parts,
+							                                                          state ) ) );
+						} else {
+							values.push_back( daw::make_unique<ast::ASTNodeSwitchCaseValue>(
+							  std::move( first ) ) );
+						}
+						if( not accept( lex_parts, LexTypes::Comma ) ) {
+							break;
+						}
+					}
+					expect( lex_parts, LexTypes::EndOfLine,
+					        "Expected end of line after CASE values" );
+					auto body =
+					  parse_block<LexTypes::Case, LexTypes::Default, LexTypes::EndSwitch>(
+					    lex_parts, state );
+					daw_fail_if( body->body.empty( ),
+					             "An empty CASE is not allowed.  There is no fallthrough; "
+					             "list the values together in one CASE" );
+					result->cases.push_back( daw::make_unique<ast::ASTNodeSwitchCase>(
+					  std::move( values ), std::move( body ) ) );
+					continue;
+				}
+				if( accept( lex_parts, LexTypes::Default ) ) {
+					daw_fail_if( static_cast<bool>( result->default_body ),
+					             "A SWITCH can only have one DEFAULT" );
+					expect( lex_parts, LexTypes::EndOfLine,
+					        "Expected end of line after DEFAULT" );
+					result->default_body =
+					  parse_block<LexTypes::Case, LexTypes::Default, LexTypes::EndSwitch>(
+					    lex_parts, state );
+					continue;
+				}
+				impl::do_error( "Expected CASE, DEFAULT or ENDSWITCH" );
+			}
+			expect_end_of_statement( lex_parts );
+			return result;
+		}
+
+		/// TRY ... CATCH ... FINALLY ... ENDTRY.  TRY has been consumed
+		[[nodiscard]] constexpr ast::ASTNodePtr
+		parse_statement_try( lexer_range &lex_parts, parser_state &state ) {
+			expect( lex_parts, LexTypes::EndOfLine, "Expected end of line after TRY" );
+			auto result = daw::make_unique<ast::ASTNodeStatementTry>(
+			  parse_block<LexTypes::Catch, LexTypes::Finally, LexTypes::EndTry>(
+			    lex_parts, state ) );
+			while( accept( lex_parts, LexTypes::Catch ) ) {
+				auto c = daw::make_unique<ast::ASTNodeCatch>( );
+				if( accept( lex_parts, LexTypes::LeftBracket ) ) {
+					c->variable =
+					  expect_identifier( lex_parts, "Expected error variable in CATCH" );
+					if( accept( lex_parts, LexTypes::As ) ) {
+						c->type = parse_type( lex_parts );
+					}
+					expect( lex_parts, LexTypes::RightBracket, "Expected ) in CATCH" );
+				}
+				expect( lex_parts, LexTypes::EndOfLine, "Expected end of line after CATCH" );
+				++state.catch_depth;
+				c->body = parse_block<LexTypes::Catch, LexTypes::Finally, LexTypes::EndTry>(
+				  lex_parts, state );
+				--state.catch_depth;
+				result->catches.push_back( std::move( c ) );
+			}
+			if( accept( lex_parts, LexTypes::Finally ) ) {
+				expect( lex_parts, LexTypes::EndOfLine,
+				        "Expected end of line after FINALLY" );
+				result->finally_body = parse_block<LexTypes::EndTry>( lex_parts, state );
+			}
+			daw_fail_if( result->catches.empty( ) and not result->finally_body,
+			             "A TRY needs a CATCH or a FINALLY" );
+			expect( lex_parts, LexTypes::EndTry, "Expected ENDTRY" );
+			expect_end_of_statement( lex_parts );
+			return result;
+		}
+
+		/// THROW value, or THROW alone inside a CATCH.  THROW has been consumed
+		[[nodiscard]] constexpr ast::ASTNodePtr
+		parse_statement_throw( lexer_range &lex_parts, parser_state &state ) {
+			if( lex_parts[0].type == LexTypes::EndOfLine or
+			    lex_parts[0].type == LexTypes::EndOfFile ) {
+				daw_fail_if( state.catch_depth == 0,
+				             "THROW without a value is only allowed inside a CATCH" );
+				expect_end_of_statement( lex_parts );
+				return daw::make_unique<ast::ASTNodeStatementThrow>( nullptr );
+			}
+			auto value = parse_expression<LexTypes::EndOfLine, LexTypes::EndOfFile>(
+			  lex_parts, state );
+			expect_end_of_statement( lex_parts );
+			return daw::make_unique<ast::ASTNodeStatementThrow>( std::move( value ) );
+		}
+
+		/// RETURN {expression}.  RETURN has been consumed
+		[[nodiscard]] constexpr ast::ASTNodePtr
+		parse_statement_return( lexer_range &lex_parts, parser_state &state ) {
+			if( lex_parts[0].type == LexTypes::EndOfLine or
+			    lex_parts[0].type == LexTypes::EndOfFile ) {
+				expect_end_of_statement( lex_parts );
+				return daw::make_unique<ast::ASTNodeStatementReturn>( nullptr );
+			}
+			auto value = parse_expression<LexTypes::EndOfLine, LexTypes::EndOfFile>(
+			  lex_parts, state );
+			expect_end_of_statement( lex_parts );
+			return daw::make_unique<ast::ASTNodeStatementReturn>( std::move( value ) );
+		}
+
+		/// An assignment, target = expression, or an expression such as a call
+		[[nodiscard]] constexpr ast::ASTNodePtr
+		parse_statement_expression( lexer_range &lex_parts, parser_state &state ) {
+			auto lhs = parse_unary( lex_parts, state );
+			if( accept( lex_parts, LexTypes::Equal ) ) {
+				daw_fail_if( not is_assignable( lhs.get( ) ),
+				             "Only a variable, an element or a member can be assigned to" );
+				auto rhs = parse_expression<LexTypes::EndOfLine, LexTypes::EndOfFile>(
+				  lex_parts, state );
+				expect_end_of_statement( lex_parts );
+				return daw::make_unique<ast::ASTNodeExpressionOperatorBuiltinAssignment>(
+				  std::move( lhs ), std::move( rhs ) );
+			}
+			auto expr =
+			  parse_binary_rest( lex_parts, state, std::move( lhs ), max_precedence );
+			daw_fail_if( lex_parts[0].type != LexTypes::EndOfLine and
+			               lex_parts[0].type != LexTypes::EndOfFile,
+			             "Unexpected token after expression" );
+			expect_end_of_statement( lex_parts );
+			return expr;
+		}
+
+		[[nodiscard]] constexpr ast::ASTNodePtr
+		parse_statement( lexer_range &lex_parts, parser_state &state ) {
+			switch( lex_parts[0].type ) {
+			case LexTypes::Alias:
+				lex_parts.remove_prefix( );
+				return parse_statement_alias( lex_parts, state );
+			case LexTypes::Break:
+				lex_parts.remove_prefix( );
+				daw_fail_if( state.loop_depth == 0, "BREAK found outside a loop" );
+				expect_end_of_statement( lex_parts );
+				return daw::make_unique<ast::ASTNodeStatementBreak>( );
+			case LexTypes::Continue:
+				lex_parts.remove_prefix( );
+				daw_fail_if( state.loop_depth == 0, "CONTINUE found outside a loop" );
+				expect_end_of_statement( lex_parts );
+				return daw::make_unique<ast::ASTNodeStatementContinue>( );
+			case LexTypes::Const:
+				lex_parts.remove_prefix( );
+				return parse_statement_const( lex_parts, state );
+			case LexTypes::For:
+				lex_parts.remove_prefix( );
+				return parse_statement_loop_for( lex_parts, state );
+			case LexTypes::ForEach:
+				lex_parts.remove_prefix( );
+				return parse_statement_loop_for_each( lex_parts, state );
+			case LexTypes::If:
+				lex_parts.remove_prefix( );
+				return parse_statement_if( lex_parts, state );
+			case LexTypes::Var: {
+				lex_parts.remove_prefix( );
+				auto result = parse_statement_var( lex_parts, state );
+				expect_end_of_statement( lex_parts );
+				return result;
+			}
+			case LexTypes::Let:
+				impl::do_error( "LET is reserved.  Use VAR to declare a variable" );
+			case LexTypes::Loop:
+				lex_parts.remove_prefix( );
+				return parse_statement_loop( lex_parts, state );
+			case LexTypes::Repeat:
+				lex_parts.remove_prefix( );
+				return parse_statement_loop_repeat_until( lex_parts, state );
+			case LexTypes::Return:
+				lex_parts.remove_prefix( );
+				return parse_statement_return( lex_parts, state );
+			case LexTypes::Switch:
+				lex_parts.remove_prefix( );
+				return parse_statement_switch( lex_parts, state );
+			case LexTypes::Throw:
+				lex_parts.remove_prefix( );
+				return parse_statement_throw( lex_parts, state );
+			case LexTypes::Try:
+				lex_parts.remove_prefix( );
+				return parse_statement_try( lex_parts, state );
+			case LexTypes::While:
+				lex_parts.remove_prefix( );
+				return parse_statement_loop_while_wend( lex_parts, state );
+			case LexTypes::Class:
+			case LexTypes::Declare:
+			case LexTypes::Function:
+			case LexTypes::Operator:
+			case LexTypes::Private:
+			case LexTypes::Public:
+			case LexTypes::Unsafe:
+				impl::do_error(
+				  "Declarations are only allowed at the top level, or in a CLASS" );
+			case LexTypes::Else:
+			case LexTypes::ElseIf:
+			case LexTypes::EndClass:
+			case LexTypes::EndFunction:
+			case LexTypes::EndIf:
+			case LexTypes::EndLoop:
+			case LexTypes::EndOperator:
+			case LexTypes::EndSwitch:
+			case LexTypes::EndTry:
+			case LexTypes::Next:
+			case LexTypes::Until:
+			case LexTypes::WEnd:
+			case LexTypes::Case:
+			case LexTypes::Catch:
+			case LexTypes::Default:
+			case LexTypes::Finally:
+				impl::do_error( "Block ending found without a matching start" );
+			case LexTypes::Unknown:
+			case LexTypes::As:
+			case LexTypes::Block:
+			case LexTypes::Comma:
+			case LexTypes::Dot:
+			case LexTypes::ElementType:
+			case LexTypes::EndBlock:
+			case LexTypes::EndOfFile:
+			case LexTypes::EndOfLine:
+			case LexTypes::Equal:
+			case LexTypes::False:
+			case LexTypes::HasMember:
+			case LexTypes::Identifier:
+			case LexTypes::In:
+			case LexTypes::Inf:
+			case LexTypes::Integer:
+			case LexTypes::Intrinsic:
+			case LexTypes::Is:
+			case LexTypes::LeftBracket:
+			case LexTypes::LeftCurlyBracket:
+			case LexTypes::LeftSquareBracket:
+			case LexTypes::Lib:
+			case LexTypes::Members:
+			case LexTypes::Mutable:
+			case LexTypes::NaN:
+			case LexTypes::Number:
+			case LexTypes::OperatorPrecedence:
+			case LexTypes::Rank:
+			case LexTypes::RightBracket:
 			case LexTypes::RightCurlyBracket:
 			case LexTypes::RightSquareBracket:
 			case LexTypes::StartOfFile:
@@ -349,662 +1217,450 @@ namespace daw::basically::parser {
 			case LexTypes::Then:
 			case LexTypes::To:
 			case LexTypes::True:
-			case LexTypes::Try:
+			case LexTypes::TypeName:
 			case LexTypes::TypeOf:
-			case LexTypes::WEnd:
-			case LexTypes::While:
 			default:
-				impl::do_error( "Expected AS or = or end or next parameter" );
+				return parse_statement_expression( lex_parts, state );
 			}
-			return result;
 		}
 
-		constexpr ast::ASTNodeExpressionFunctionCallPtr
-		parse_expression_function_call( lexer_range &lex_parts,
-		                                parser_state &state ) {
+		// ****************************************************************
+		// Declarations
+		// ****************************************************************
 
-			auto name = lex_parts.pop_front( ).part;
-			auto result =
-			  daw::make_unique<ast::ASTNodeExpressionFunctionCall>( name );
-			lex_parts.remove_prefix( ); // (
-			while( not any_of<LexTypes::RightBracket,
-			                  LexTypes::EndOfLine,
-			                  LexTypes::EndOfFile>( lex_parts[0].type ) ) {
-				result->add_param(
-				  parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts,
-					                                                           state ) );
-				if( lex_parts[0].type == LexTypes::Comma ) {
-					lex_parts.remove_prefix( );
-				}
+		/// ( {ident {AS Type} {MUTABLE} {= default}{, ...}} )
+		[[nodiscard]] constexpr daw::vector<ast::ASTNodeStatementFunctionParamPtr>
+		parse_parameters( lexer_range &lex_parts, parser_state &state ) {
+			expect( lex_parts, LexTypes::LeftBracket, "Expected ( before parameters" );
+			auto params = daw::vector<ast::ASTNodeStatementFunctionParamPtr>( );
+			if( accept( lex_parts, LexTypes::RightBracket ) ) {
+				return params;
 			}
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::RightBracket,
-			             "Missing right bracket" );
-			assert( result );
-			state.register_function_call( *result );
-			return result;
-		}
-
-		constexpr ast::ASTNodeStatementLetPtr
-		parse_statement_let( lexer_range &lex_parts, parser_state &state ) {
-			daw_fail_if( lex_parts[0].type != LexTypes::Identifier,
-			             "Expected identifier" );
-			auto ident =
-			  daw::make_unique<ast::ASTNodeIdentifier>( lex_parts.pop_front( ).part );
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::Equal,
-			             "Missing assignment = in LET statement" );
-			return daw::make_unique<ast::ASTNodeStatementLet>(
-			  std::move( ident ),
-			  parse_expression<LexTypes::EndOfLine>( lex_parts, state ) );
-		}
-
-		constexpr ast::ASTNodePtr parse_statement_alias( lexer_range &lex_parts,
-		                                                 parser_state &state ) {
-			// ALIAS identifier = type
-			daw_fail_if( lex_parts[0].type != LexTypes::Identifier,
-			             "Expected identifier" );
-
-			auto name = daw::make_unique<ast::ASTNodeExpressionTypeName>(
-			  lex_parts.pop_front( ).part );
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::Equal,
-			             "Expected = in ALIAS statement" );
-			auto aliased_to = [&]( ) -> ast::ASTNodeExpressionTypeIdPtr {
-				if( lex_parts[0].type == LexTypes::Identifier ) {
-					auto result = daw::make_unique<ast::ASTNodeExpressionTypeName>(
-					  lex_parts.pop_front( ).part );
-					return result;
+			while( true ) {
+				auto param = daw::make_unique<ast::ASTNodeStatementFunctionParam>(
+				  expect_identifier( lex_parts, "Expected parameter name" ) );
+				if( accept( lex_parts, LexTypes::As ) ) {
+					param->type = parse_type( lex_parts );
 				}
-				daw_fail_if( lex_parts.pop_front( ).type != LexTypes::TypeOf,
-				             "Expected identifier or typeof" );
-				daw_fail_if( lex_parts.pop_front( ).type != LexTypes::LeftBracket,
-				             "Expected a (" );
-				auto result =
-				  parse_expression<LexTypes::RightBracket>( lex_parts, state );
-				daw_fail_if( lex_parts.pop_front( ).type != LexTypes::RightBracket,
-				             "Expected ) at end of TYPEOF statement" );
-				return daw::make_unique<ast::ASTNodeStatementTypeOf>(
-				  std::move( result ) );
-			}( );
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
-			             "Expected end of line" );
-			return daw::make_unique<ast::ASTNodeStatementAlias>(
-			  std::move( name ), std::move( aliased_to ) );
+				param->is_mutable = accept( lex_parts, LexTypes::Mutable );
+				if( accept( lex_parts, LexTypes::Equal ) ) {
+					param->default_value =
+					  parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts,
+					                                                             state );
+				}
+				params.push_back( std::move( param ) );
+				if( accept( lex_parts, LexTypes::Comma ) ) {
+					continue;
+				}
+				expect( lex_parts, LexTypes::RightBracket,
+				        "Expected , or ) after parameter" );
+				return params;
+			}
 		}
 
-		constexpr ast::ASTNodePtr parse_statement_if( lexer_range &lex_parts,
-		                                              parser_state &state );
-
-		[[nodiscard]] constexpr ast::ASTNodeStatementLoopLoopEndLoopPtr
-		parse_statement_loop_do_while( lexer_range &lex_parts,
-		                               parser_state &state );
-
-		[[nodiscard]] constexpr ast::ASTNodeStatementLoopLoopEndLoopPtr
-		parse_statement_loop( lexer_range &lex_parts, parser_state &state );
-
-		[[nodiscard]] constexpr ast::ASTNodeStatementLoopForPtr
-		parse_statement_loop_for( lexer_range &lex_parts, parser_state &state );
-
-		[[nodiscard]] /*constexpr*/ ast::ASTNodeStatementLoopForEachPtr
-		parse_statement_loop_for_each( lexer_range &lex_parts,
-		                               parser_state &state );
-
-		[[nodiscard]] constexpr ast::ASTNodeStatementLoopLoopEndLoopPtr
-		parse_statement_loop_while_wend( lexer_range &lex_parts,
-		                                 parser_state &state );
-
-		template<LexTypes... EndOfBlock>
+		/// Parses a function or operator body with no enclosing loops or CATCHes
+		template<LexTypes EndOfBody>
 		[[nodiscard]] constexpr ast::ASTNodeBlockPtr
-		parse_block( lexer_range &lex_parts, parser_state &state,
-		             bool in_loop = false, ast::ASTNodeBlockPtr block = { } ) {
-			static_assert( sizeof...( EndOfBlock ) > 0,
-			               "Must specify at least one end of block tokens" );
-			if( not block ) {
-				block = daw::make_unique<ast::ASTNodeBlock>( );
+		parse_body( lexer_range &lex_parts, parser_state &state ) {
+			auto const loop_depth = state.loop_depth;
+			auto const catch_depth = state.catch_depth;
+			state.loop_depth = 0;
+			state.catch_depth = 0;
+			auto result = parse_block<EndOfBody>( lex_parts, state );
+			state.loop_depth = loop_depth;
+			state.catch_depth = catch_depth;
+			return result;
+		}
+
+		/// name( params ) {AS Type} ... ENDFUNCTION.  FUNCTION has been consumed
+		[[nodiscard]] constexpr ast::ASTNodeStatementFunctionUserPtr
+		parse_statement_function( lexer_range &lex_parts, parser_state &state,
+		                          ast::Access access, bool is_unsafe ) {
+			auto func = daw::make_unique<ast::ASTNodeStatementFunctionUser>(
+			  expect_identifier( lex_parts, "Expected function name" ) );
+			func->access = access;
+			func->is_unsafe = is_unsafe;
+			func->params = parse_parameters( lex_parts, state );
+			if( accept( lex_parts, LexTypes::As ) ) {
+				func->set_result_type( parse_type( lex_parts ) );
 			}
-			while( ( ( lex_parts[0].type != EndOfBlock ) and ... ) and
-			       lex_parts[0].type != LexTypes::EndOfFile ) {
+			expect( lex_parts, LexTypes::EndOfLine,
+			        "Expected end of line after FUNCTION declaration" );
+			func->body = parse_body<LexTypes::EndFunction>( lex_parts, state );
+			expect( lex_parts, LexTypes::EndFunction, "Expected ENDFUNCTION" );
+			expect_end_of_statement( lex_parts );
+			state.register_function_definition( *func );
+			return func;
+		}
 
-#if defined( DEBUG ) or not defined( NDEBUG )
-				auto cur_part = lex_parts[0];
-				(void)cur_part;
-#endif
-				switch( lex_parts[0].type ) {
-					// *****************************************
-				case LexTypes::Alias:
-					// *****************************************
-					lex_parts.remove_prefix( );
-					block->append( parse_statement_alias( lex_parts, state ) );
-					break;
-				case LexTypes::Break:
-					daw_fail_if( not in_loop, "Break statement found outside a loop" );
-					lex_parts.remove_prefix( );
-					block->append( daw::make_unique<ast::ASTNodeStatementBreak>( ) );
-					daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
-					             "Expected end of line at end of assignment" );
-					break;
-				case LexTypes::Identifier:
-					if( std::prev( lex_parts.begin( ) )->type == LexTypes::EndOfLine and
-					    lex_parts[1].type == LexTypes::Equal ) {
-						// We know prev is valid as we always start with StartOfFile
-						// Assignment
-						auto identifier = daw::make_unique<ast::ASTNodeIdentifier>(
-						  lex_parts.pop_front( ).part );
-						lex_parts.remove_prefix( ); // = equal
-						auto expr =
-						  parse_expression<LexTypes::EndOfLine>( lex_parts, state );
-						daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
-						             "Expected end of line at end of assignment" );
-						block->append(
-						  daw::make_unique<ast::ASTNodeExpressionOperatorBuiltinAssignment>(
-						    std::move( identifier ), std::move( expr ) ) );
-						break;
-					}
-					block->append( parse_expression<LexTypes::EndOfLine, EndOfBlock...>(
-					  lex_parts, state ) );
-					break;
-					// *****************************************
-				case LexTypes::Do: {
-					// DO ... WHILE expression
-					lex_parts.remove_prefix( );
-					block->append( parse_statement_loop_do_while( lex_parts, state ) );
-					break;
+		/// The name of an operator being declared: a symbol such as + or <=>, a
+		/// word such as CONCAT, or [] and []=
+		[[nodiscard]] constexpr std::string
+		parse_operator_name( lexer_range &lex_parts ) {
+			if( accept( lex_parts, LexTypes::LeftSquareBracket ) ) {
+				expect( lex_parts, LexTypes::RightSquareBracket,
+				        "Expected ] in index operator name" );
+				if( accept( lex_parts, LexTypes::Equal ) ) {
+					return "[]=";
 				}
-					// *****************************************
-				case LexTypes::For:
-					// For identifier {AS Type} = init_value TO last_value_inclusive
-					// {STEP count_by = 1} ... NEXT
-					lex_parts.remove_prefix( );
-					block->append( parse_statement_loop_for( lex_parts, state ) );
-					break;
-					// *****************************************
-				case LexTypes::ForEach:
-					// ForEach item_name IN list_of_things ... NEXT
-					lex_parts.remove_prefix( );
-					block->append( parse_statement_loop_for_each( lex_parts, state ) );
-					break;
-					// *****************************************
-				case LexTypes::If:
-					// If expression THEN ... {ELSEIF expression THEN}... {ELSE}...ENDIF
-					lex_parts.remove_prefix( );
-					block->append( parse_statement_if( lex_parts, state ) );
-					break;
-					// *****************************************
-				case LexTypes::Let:
-					lex_parts.remove_prefix( );
-					block->append( parse_statement_let( lex_parts, state ) );
-					daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
-					             "Expected end of line" );
-					break;
-					// *****************************************
-				case LexTypes::Loop:
-					lex_parts.remove_prefix( );
-					daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
-					             "Unexpected text after LOOP statement" );
-					block->append( parse_statement_loop( lex_parts, state ) );
-					break;
-				case LexTypes::Return:
-					lex_parts.remove_prefix( );
-					block->append( daw::make_unique<ast::ASTNodeStatementReturn>(
-					  parse_expression<LexTypes::EndOfLine>( lex_parts, state ) ) );
-					daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
-					             "Expected end of line" );
-					break;
-					// *****************************************
-				case LexTypes::Try:
-					// Try ... {CATCH|CATCH identifier}...FINALLY...ENDTRY
-					not_implemented( );
-					// *****************************************
-				case LexTypes::While:
-					// While expression ... WEND
-					lex_parts.remove_prefix( );
-					block->append( parse_statement_loop_while_wend( lex_parts, state ) );
-					break;
-					// *****************************************
-				case LexTypes::Unknown:
-				case LexTypes::As:
-				case LexTypes::Block:
-				case LexTypes::Catch:
-				case LexTypes::Class:
-				case LexTypes::Comma:
-				case LexTypes::Dot:
-				case LexTypes::Else:
-				case LexTypes::ElseIf:
-				case LexTypes::EndBlock:
-				case LexTypes::EndClass:
-				case LexTypes::EndFunction:
-				case LexTypes::EndIf:
-				case LexTypes::EndLoop:
-				case LexTypes::EndOfFile:
-				case LexTypes::EndOfLine:
-				case LexTypes::EndOperator:
-				case LexTypes::EndTry:
-				case LexTypes::Equal:
-				case LexTypes::False:
-				case LexTypes::Finally:
-				case LexTypes::Function:
-				case LexTypes::Inf:
-				case LexTypes::Integer:
-				case LexTypes::LeftBracket:
-				case LexTypes::LeftCurlyBracket:
-				case LexTypes::LeftSquareBracket:
-				case LexTypes::NaN:
-				case LexTypes::Next:
-				case LexTypes::Number:
-				case LexTypes::Operator:
-				case LexTypes::OperatorPrecedence:
-				case LexTypes::RightBracket:
-				case LexTypes::RightCurlyBracket:
-				case LexTypes::RightSquareBracket:
-				case LexTypes::StartOfFile:
-				case LexTypes::Step:
-				case LexTypes::String:
-				case LexTypes::Then:
-				case LexTypes::To:
-				case LexTypes::True:
-				case LexTypes::TypeOf:
-				case LexTypes::WEnd:
-				default:
-					impl::do_error( "Unexpected token" );
-				}
+				return "[]";
 			}
-			return block;
-		}
-
-		[[nodiscard]] constexpr ast::ASTNodeExpressionPtr
-		negate_expression( ast::ASTNodeExpressionPtr expr,
-		                   parser_state & /*state*/ ) {
-			return expr;
-		}
-
-		[[nodiscard]] constexpr ast::ASTNodeStatementLoopLoopEndLoopPtr
-		parse_statement_loop_do_while( lexer_range &lex_parts,
-		                               parser_state &state ) {
-			auto loop_body = parse_block<LexTypes::While>( lex_parts, state );
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::While,
-			             "Expected WHILE statement" );
-			auto exit_condition =
-			  parse_expression<LexTypes::EndOfLine>( lex_parts, state );
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
-			             "Expected end of line after WHILE condition" );
-
-			auto cond_body = daw::make_unique<ast::ASTNodeBlock>( );
-			cond_body->append( daw::make_unique<ast::ASTNodeStatementBreak>( ) );
-			auto if_state = daw::make_unique<ast::ASTNodeStatementIfElseEndIf>(
-			  negate_expression( std::move( exit_condition ), state ),
-			  std::move( cond_body ) );
-			loop_body->append( std::move( if_state ) );
-			loop_body = parse_block<LexTypes::WEnd>(
-			  lex_parts, state, true, std::move( loop_body ) );
-			return daw::make_unique<ast::ASTNodeStatementLoopLoopEndLoop>(
-			  std::move( loop_body ) );
-		}
-
-		[[nodiscard]] constexpr ast::ASTNodeStatementLoopLoopEndLoopPtr
-		parse_statement_loop( lexer_range &lex_parts, parser_state &state ) {
-			auto loop_body = parse_block<LexTypes::EndLoop>( lex_parts, state, true );
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndLoop,
-			             "Expected NEXT statement after FOR loop block" );
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
-			             "Expected end of line" );
-			return daw::make_unique<ast::ASTNodeStatementLoopLoopEndLoop>(
-			  std::move( loop_body ) );
-		}
-
-		[[nodiscard]] constexpr ast::ASTNodeStatementLoopForPtr
-		parse_statement_loop_for( lexer_range &lex_parts, parser_state &state ) {
-			daw_fail_if( lex_parts[0].type != LexTypes::Identifier,
-			             "Expected identifier" );
-
-			auto counter_param_name = lex_parts.pop_front( ).part;
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::Equal,
-			             "Missing assignment = in FOR loop counter" );
-			auto counter_param =
-			  daw::make_unique<ast::ASTNodeExpressionOperatorBuiltinAssignment>(
-			    new ast::ASTNodeIdentifier( counter_param_name ),
-			    parse_expression<LexTypes::To>( lex_parts, state ) );
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::To,
-			             "Missing assignment TO in FOR loop" );
-			auto last_expr = parse_expression<LexTypes::Step, LexTypes::EndOfLine>(
-			  lex_parts, state );
-			// Build exit condition
-			auto step_expr = [&]( ) -> ast::ASTNodeExpressionPtr {
-				if( lex_parts[0].type == LexTypes::Step ) {
-					auto result =
-					  parse_expression<LexTypes::EndOfLine>( lex_parts, state );
-					daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
-					             "Expected end of line at end of FOR statement" );
-					return result;
-				}
-				daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
-				             "Expected end of line at end of FOR statement" );
-				return daw::make_unique<ast::ASTNodeExpressionValueInt32>(
-				  1, ast::IsConstant::Yes );
-			}( );
-			auto loop_body = parse_block<LexTypes::Next>( lex_parts, state, true );
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::Next,
-			             "Expected NEXT statement after FOR loop block" );
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
-			             "Expected end of line after NEXT statement" );
-
-			return new ast::ASTNodeStatementLoopFor( std::move( counter_param ),
-			                                         std::move( last_expr ),
-			                                         std::move( step_expr ),
-			                                         std::move( loop_body ) );
-		}
-
-		[[nodiscard]] /*constexpr*/ ast::ASTNodeStatementLoopForEachPtr
-		parse_statement_loop_for_each( lexer_range & /*lex_parts*/,
-		                               parser_state & /*state*/ ) {
-			//`FOREACH element IN group`...`NEXT`
-			not_implemented( );
-		}
-
-		[[nodiscard]] constexpr ast::ASTNodeStatementLoopLoopEndLoopPtr
-		parse_statement_loop_while_wend( lexer_range &lex_parts,
-		                                 parser_state &state ) {
-			auto condition = negate_expression(
-			  parse_expression<LexTypes::EndOfLine>( lex_parts, state ), state );
-			auto cond_body = daw::make_unique<ast::ASTNodeBlock>( );
-			cond_body->append( daw::make_unique<ast::ASTNodeStatementBreak>( ) );
-			auto if_state = daw::make_unique<ast::ASTNodeStatementIfElseEndIf>(
-			  std::move( condition ), std::move( cond_body ) );
-			auto loop_body = daw::make_unique<ast::ASTNodeBlock>( );
-			loop_body->append( std::move( if_state ) );
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
-			             "Expected end of line after WHILE condition" );
-			loop_body = parse_block<LexTypes::WEnd>(
-			  lex_parts, state, true, std::move( loop_body ) );
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::WEnd,
-			             "Expected WHILE loop to end with WEND statement" );
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
-			             "Expected end of line after WHILE condition" );
-			return daw::make_unique<ast::ASTNodeStatementLoopLoopEndLoop>(
-			  std::move( loop_body ) );
-		}
-
-		constexpr ast::ASTNodePtr parse_statement_if( lexer_range &lex_parts,
-		                                              parser_state &state ) {
-			// IF expression THEN...{ELSE}...ENDIF
-			auto condition = parse_expression<LexTypes::Then>( lex_parts, state );
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::Then,
-			             "Expected THEN in IF statement" );
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
-			             "Expected end of line" );
-			auto block_true =
-			  parse_block<LexTypes::Else, LexTypes::ElseIf, LexTypes::EndIf>(
-			    lex_parts, state );
-			if( lex_parts[0].type == LexTypes::EndIf ) {
-				lex_parts.remove_prefix( );
-				daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
-				             "Expected end of line" );
-				return daw::make_unique<ast::ASTNodeStatementIfElseEndIf>(
-				  std::move( condition ), std::move( block_true ) );
+			if( accept( lex_parts, LexTypes::Equal ) ) {
+				return "=";
 			}
-			auto block_false = [&]( ) -> ast::ASTNodeBlockPtr {
-				if( lex_parts[0].type == LexTypes::ElseIf ) {
-					lex_parts.remove_prefix( );
-					auto elseif_block = daw::make_unique<ast::ASTNodeBlock>( );
-					elseif_block->append( parse_statement_if( lex_parts, state ) );
-					return elseif_block;
-				}
-				auto result = parse_block<LexTypes::EndIf>( lex_parts, state );
-				daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndIf,
-				             "Expected ENDIF" );
-				daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
-				             "Expected end of line" );
-				return result;
-			}( );
-
-			return daw::make_unique<ast::ASTNodeStatementIfElseEndIf>(
-			  std::move( condition ),
-			  std::move( block_true ),
-			  std::move( block_false ) );
+			return canonical_operator_name(
+			  expect_identifier( lex_parts, "Expected operator name" ) );
 		}
 
-		constexpr ast::ASTNodeStatementOperatorPtr
+		/// name( params ) {PRECEDENCE N} {AS Type} ... ENDOPERATOR.  OPERATOR has
+		/// been consumed.  Builtin operators are registered by the caller, with
+		/// their definition
+		[[nodiscard]] constexpr ast::ASTNodeStatementOperatorPtr
 		parse_statement_operator( lexer_range &lex_parts, parser_state &state,
-		                          bool is_builtin ) {
-			daw_fail_if( lex_parts[0].type != LexTypes::Identifier,
-			             "Expected identifier" );
-			auto name = lex_parts.pop_front( ).part;
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::LeftBracket,
-			             "Expected ( token" );
+		                          bool is_builtin, bool is_unsafe, bool in_class ) {
+			auto name = parse_operator_name( lex_parts );
 			auto func = daw::make_unique<ast::ASTNodeStatementFunctionUser>( name );
-			// For prefix operators, they are only unary
-			// For infix operators, they are only binary
-			// Parse Params, identifier = expression,
-			int param_count = 0;
-			while( lex_parts[0].type == LexTypes::Identifier ) {
-
-				auto ident = lex_parts.pop_front( ).part;
-				if( lex_parts[0].type == LexTypes::Equal ) {
-					daw_fail_if( lex_parts.pop_front( ).type != LexTypes::Equal,
-					             "Expected = token" );
-					auto param = daw::make_unique<ast::ASTNodeStatementFunctionParam>(
-					  ident, parse_expression<LexTypes::EndOfLine>( lex_parts, state ) );
-					func->params.push_back( std::move( param ) );
-				} else {
-					daw_fail_if( ( not any_of<LexTypes::RightBracket, LexTypes::Comma>(
-					               lex_parts[0].type ) ),
-					             "Unexpected token" );
-					if( lex_parts[0].type == LexTypes::Comma ) {
-						lex_parts.remove_prefix( );
-					}
-					func->params.push_back(
-					  daw::make_unique<ast::ASTNodeStatementFunctionParam>( ident,
-						                                                      nullptr ) );
-				}
-				++param_count;
+			func->is_unsafe = is_unsafe;
+			func->params = parse_parameters( lex_parts, state );
+			auto const param_count = func->params.size( );
+			bool const is_index = name == "[]" or name == "[]=";
+			if( is_index ) {
+				daw_fail_if( not in_class,
+				             "The index operators [] and []= are declared in a CLASS" );
+				daw_fail_if( name == "[]" and param_count < 1,
+				             "The [] operator needs at least one index parameter" );
+				daw_fail_if( name == "[]=" and param_count < 2,
+				             "The []= operator needs index parameters and a value" );
+			} else {
+				daw_fail_if( in_class, "Only the index operators [] and []= are "
+				                       "declared in a CLASS; other operators are "
+				                       "declared at the top level" );
+				daw_fail_if( param_count < 1 or param_count > 2,
+				             "Operators are either prefix unary or infix binary.  "
+				             "Incorrect number of parameters" );
 			}
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::RightBracket,
-			             "Expected ) token" );
-			daw_fail_if( param_count < 1 or param_count > 2,
-			             "Operators are either prefix unary or infix binary.  "
-			             "Incorrect number of parameters" );
-			auto param_type =
+			auto const op_type =
 			  param_count == 1 ? operator_type::Prefix : operator_type::Infix;
 			unsigned const precedence = [&] {
-				if( lex_parts[0].type == LexTypes::OperatorPrecedence ) {
-					lex_parts.remove_prefix( );
+				if( accept( lex_parts, LexTypes::OperatorPrecedence ) ) {
+					daw_fail_if( is_index, "Index operators do not have a precedence" );
 					daw_fail_if( lex_parts[0].type != LexTypes::Integer,
-					             "Expected number" );
-					auto u = daw::parser::parse_unsigned_int<unsigned>(
+					             "Expected a number after PRECEDENCE" );
+					return daw::parser::parse_unsigned_int<unsigned>(
 					  daw::string_view( lex_parts.pop_front( ).part ) );
-					return u;
-				} else {
-					return param_type == operator_type::Prefix ? 3U : 7U;
 				}
+				if( is_index ) {
+					return max_precedence;
+				}
+				if( auto existing = state.find_op( name, op_type ); existing ) {
+					// Another definition of an existing operator keeps its precedence
+					return existing->precedence;
+				}
+				return op_type == operator_type::Prefix ? prefix_precedence
+				                                        : default_infix_precedence;
 			}( );
-			if( lex_parts[0].type == LexTypes::As ) {
-				lex_parts.remove_prefix( );
-				daw_fail_if( lex_parts[0].type != LexTypes::Identifier,
-				             "Expected identifier" );
-				func->set_result_type( lex_parts[0].part );
-				lex_parts.remove_prefix( );
+			if( accept( lex_parts, LexTypes::As ) ) {
+				func->set_result_type( parse_type( lex_parts ) );
 			}
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
-			             "Expected end of line" );
-			auto block = parse_block<LexTypes::EndOperator>( lex_parts, state );
-
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOperator,
-			             "Expected end of operator" );
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
-			             "Expected end of operator" );
-			func->body = std::move( block );
-			if( not is_builtin ) {
-				state.register_operator_def( name, param_type, precedence );
+			expect( lex_parts, LexTypes::EndOfLine,
+			        "Expected end of line after OPERATOR declaration" );
+			func->body = parse_body<LexTypes::EndOperator>( lex_parts, state );
+			expect( lex_parts, LexTypes::EndOperator, "Expected ENDOPERATOR" );
+			expect_end_of_statement( lex_parts );
+			if( not is_builtin and not is_index ) {
+				state.register_operator_def( name, op_type, precedence );
 			}
 			return daw::make_unique<ast::ASTNodeStatementOperator>( std::move( func ),
 			                                                        precedence );
 		}
 
-		constexpr ast::ASTNodeStatementFunctionPtr
-		parse_statement_function( lexer_range &lex_parts, parser_state &state ) {
-			daw_fail_if( lex_parts[0].type != LexTypes::Identifier,
-			             "Expected identifier" );
-			auto name = lex_parts.pop_front( ).part;
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::LeftBracket,
-			             "Expected ( token" );
-			auto func = daw::make_unique<ast::ASTNodeStatementFunctionUser>( name );
-			// Parse Params, identifier = expression,
-			while( lex_parts[0].type == LexTypes::Identifier ) {
-				auto param = parse_statement_function_parameter( lex_parts, state );
-				daw_fail_if( not( any_of<LexTypes::Comma, LexTypes::RightBracket>(
-				               lex_parts[0].type ) ),
-				             "Expected comma or right bracket after parameter" );
-				if( lex_parts[0].type == LexTypes::Comma ) {
-					lex_parts.remove_prefix( );
+		/// CLASS name ... ENDCLASS.  CLASS has been consumed
+		[[nodiscard]] constexpr ast::ASTNodeStatementClassPtr
+		parse_statement_class( lexer_range &lex_parts, parser_state &state ) {
+			auto name = expect_identifier( lex_parts, "Expected class name" );
+			state.enter_class( name );
+			expect( lex_parts, LexTypes::EndOfLine, "Expected end of line after CLASS" );
+			auto result = daw::make_unique<ast::ASTNodeStatementClass>( name );
+			while( not accept( lex_parts, LexTypes::EndClass ) ) {
+				if( accept( lex_parts, LexTypes::EndOfLine ) ) {
+					continue;
 				}
-				func->params.emplace_back( std::move( param ) );
+				daw_fail_if( lex_parts[0].type == LexTypes::EndOfFile,
+				             "Expected ENDCLASS" );
+				auto access = ast::Access::Default;
+				if( accept( lex_parts, LexTypes::Private ) ) {
+					access = ast::Access::Private;
+				} else if( accept( lex_parts, LexTypes::Public ) ) {
+					access = ast::Access::Public;
+				}
+				bool const is_unsafe = accept( lex_parts, LexTypes::Unsafe );
+				daw_fail_if( lex_parts[0].type == LexTypes::Let,
+				             "LET is reserved.  Use VAR to declare a variable" );
+				if( accept( lex_parts, LexTypes::Var ) ) {
+					daw_fail_if( is_unsafe, "UNSAFE only applies to functions" );
+					auto var = parse_statement_var( lex_parts, state );
+					var->access = access;
+					expect_end_of_statement( lex_parts );
+					result->append_variable( std::move( var ) );
+				} else if( accept( lex_parts, LexTypes::Function ) ) {
+					auto func =
+					  parse_statement_function( lex_parts, state, access, is_unsafe );
+					if( func->name.starts_with( '~' ) ) {
+						daw_fail_if( daw::string_view( func->name ).substr( 1 ) != name,
+						             "A destructor must be named after its class" );
+						daw_fail_if( not func->params.empty( ),
+						             "A destructor has no parameters" );
+					}
+					result->append_function( std::move( func ) );
+				} else if( accept( lex_parts, LexTypes::Operator ) ) {
+					auto op =
+					  parse_statement_operator( lex_parts, state, false, is_unsafe, true );
+					op->m_func->access = access;
+					result->append_operator( std::move( op ) );
+				} else {
+					impl::do_error(
+					  "Only VAR, FUNCTION and OPERATOR are allowed in a CLASS" );
+				}
 			}
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::RightBracket,
-			             "Expected ) token" );
-			if( lex_parts[0].type == LexTypes::As ) {
-				lex_parts.remove_prefix( );
-				daw_fail_if( lex_parts[0].type != LexTypes::Identifier,
-				             "Expected identifier" );
-				func->set_result_type( lex_parts.pop_front( ).part );
-			}
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
-			             "Expected end of line" );
-			auto block = parse_block<LexTypes::EndFunction>( lex_parts, state );
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndFunction,
-			             "Expected end of function" );
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
-			             "Expected end of function" );
-			func->body = std::move( block );
-			state.register_function_definition( *func );
-			return func;
+			expect_end_of_statement( lex_parts );
+			state.exit_class( name );
+			return result;
 		}
 
-		constexpr ast::ASTNodeStatementClassPtr
-		parse_statement_class( lexer_range &lex_parts, parser_state &state ) {
-			daw_fail_if( lex_parts[0].type != LexTypes::Identifier,
-			             "Expected identifier" );
-			auto name = lex_parts.pop_front( ).part;
-			state.enter_class( name );
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndOfLine,
-			             "Expected end of line" );
-
-			auto result = daw::make_unique<ast::ASTNodeStatementClass>( name );
-			auto functions = daw::vector<ast::ASTNodePtr>( );
-
-			while( lex_parts[0].type != LexTypes::EndClass ) {
-				switch( lex_parts[0].type ) {
-				case LexTypes::Let:
+		/// DECLARE FUNCTION ...  DECLARE has been consumed
+		[[nodiscard]] constexpr ast::ASTNodeStatementDeclarePtr
+		parse_statement_declare( lexer_range &lex_parts ) {
+			expect( lex_parts, LexTypes::Function, "Expected FUNCTION after DECLARE" );
+			auto name = expect_identifier( lex_parts, "Expected function name" );
+			auto result = [&] {
+				if( accept( lex_parts, LexTypes::Lib ) ) {
+					auto decl = daw::make_unique<ast::ASTNodeStatementDeclare>(
+					  name, ast::DeclareSource::Lib,
+					  expect_string( lex_parts, "Expected library name after LIB" ) );
+					if( accept( lex_parts, LexTypes::Alias ) ) {
+						decl->c_name =
+						  expect_string( lex_parts, "Expected C function name after ALIAS" );
+					}
+					return decl;
+				}
+				expect( lex_parts, LexTypes::Intrinsic,
+				        "Expected LIB or INTRINSIC in DECLARE" );
+				return daw::make_unique<ast::ASTNodeStatementDeclare>(
+				  name, ast::DeclareSource::Intrinsic,
+				  expect_string( lex_parts, "Expected intrinsic name after INTRINSIC" ) );
+			}( );
+			expect( lex_parts, LexTypes::LeftBracket, "Expected ( before parameters" );
+			if( not accept( lex_parts, LexTypes::RightBracket ) ) {
+				while( true ) {
+					auto param = daw::make_unique<ast::ASTNodeDeclareParam>(
+					  expect_identifier( lex_parts, "Expected parameter name" ) );
+					expect( lex_parts, LexTypes::As,
+					        "A parameter of a DECLAREd function needs a type" );
+					param->type = parse_type( lex_parts );
+					while( true ) {
+						if( accept( lex_parts, LexTypes::Mutable ) ) {
+							param->is_mutable = true;
+						} else if( is_word( lex_parts[0], "LENGTH" ) ) {
+							lex_parts.remove_prefix( );
+							param->length_param = expect_identifier(
+							  lex_parts, "Expected parameter name after LENGTH" );
+						} else if( is_word( lex_parts[0], "CAPACITY" ) ) {
+							lex_parts.remove_prefix( );
+							param->capacity_param = expect_identifier(
+							  lex_parts, "Expected parameter name after CAPACITY" );
+						} else {
+							break;
+						}
+					}
+					result->params.push_back( std::move( param ) );
+					if( accept( lex_parts, LexTypes::Comma ) ) {
+						continue;
+					}
+					expect( lex_parts, LexTypes::RightBracket,
+					        "Expected , or ) after parameter" );
+					break;
+				}
+			}
+			if( accept( lex_parts, LexTypes::As ) ) {
+				result->result_type = parse_type( lex_parts );
+				if( is_word( lex_parts[0], "FREE" ) ) {
+					daw_fail_if( result->source != ast::DeclareSource::Lib,
+					             "FREE only applies to LIB functions" );
 					lex_parts.remove_prefix( );
-					result->append_variable( parse_statement_let( lex_parts, state ) );
+					result->free_function =
+					  expect_identifier( lex_parts, "Expected function name after FREE" );
+				}
+			}
+			expect_end_of_statement( lex_parts );
+			return result;
+		}
+
+		/// The declarations at the top level of a program, or of the prelude.
+		/// Operators in the prelude are registered with their definitions
+		constexpr void parse_top_level( lexer_range &lex_parts, parser_state &state,
+		                                ast::ASTNodeBlock &result,
+		                                bool is_prelude ) {
+			auto add_operator = [&]( bool is_unsafe ) {
+				auto op =
+				  parse_statement_operator( lex_parts, state, is_prelude, is_unsafe, false );
+				if( is_prelude ) {
+					state.register_operator_def( std::move( op ) );
+				} else {
+					result.append( std::move( op ) );
+				}
+			};
+			while( lex_parts[0].type != LexTypes::EndOfFile ) {
+				switch( lex_parts.pop_front( ).type ) {
+				case LexTypes::StartOfFile:
+				case LexTypes::EndOfLine:
+					break;
+				case LexTypes::Alias:
+					result.append( parse_statement_alias( lex_parts, state ) );
+					break;
+				case LexTypes::Class:
+					result.append( parse_statement_class( lex_parts, state ) );
+					break;
+				case LexTypes::Const:
+					result.append( parse_statement_const( lex_parts, state ) );
+					break;
+				case LexTypes::Declare:
+					result.append( parse_statement_declare( lex_parts ) );
 					break;
 				case LexTypes::Function:
-					lex_parts.remove_prefix( );
-					result->append_function(
-					  parse_statement_function( lex_parts, state ) );
+					result.append( parse_statement_function( lex_parts, state,
+					                                         ast::Access::Default, false ) );
 					break;
+				case LexTypes::Operator:
+					add_operator( false );
+					break;
+				case LexTypes::Unsafe:
+					if( accept( lex_parts, LexTypes::Function ) ) {
+						result.append( parse_statement_function( lex_parts, state,
+						                                         ast::Access::Default, true ) );
+					} else {
+						expect( lex_parts, LexTypes::Operator,
+						        "UNSAFE must be followed by FUNCTION or OPERATOR" );
+						add_operator( true );
+					}
+					break;
+				case LexTypes::Var:
+					impl::do_error(
+					  "There are no global variables; VAR is not allowed at the top "
+					  "level.  Use CONST for constants" );
+				case LexTypes::Let:
+					impl::do_error( "LET is reserved.  Use VAR to declare a variable" );
+				case LexTypes::Private:
+				case LexTypes::Public:
+					impl::do_error( "PRIVATE and PUBLIC only apply to class members" );
 				case LexTypes::Unknown:
-				case LexTypes::Alias:
 				case LexTypes::As:
 				case LexTypes::Block:
 				case LexTypes::Break:
+				case LexTypes::Case:
 				case LexTypes::Catch:
-				case LexTypes::Class:
 				case LexTypes::Comma:
-				case LexTypes::Do:
+				case LexTypes::Continue:
+				case LexTypes::Default:
 				case LexTypes::Dot:
 				case LexTypes::Else:
 				case LexTypes::ElseIf:
+				case LexTypes::ElementType:
 				case LexTypes::EndBlock:
 				case LexTypes::EndClass:
 				case LexTypes::EndFunction:
 				case LexTypes::EndIf:
 				case LexTypes::EndLoop:
 				case LexTypes::EndOfFile:
-				case LexTypes::EndOfLine:
 				case LexTypes::EndOperator:
+				case LexTypes::EndSwitch:
 				case LexTypes::EndTry:
 				case LexTypes::Equal:
 				case LexTypes::False:
 				case LexTypes::Finally:
 				case LexTypes::For:
 				case LexTypes::ForEach:
+				case LexTypes::HasMember:
 				case LexTypes::Identifier:
 				case LexTypes::If:
+				case LexTypes::In:
 				case LexTypes::Inf:
 				case LexTypes::Integer:
+				case LexTypes::Intrinsic:
+				case LexTypes::Is:
 				case LexTypes::LeftBracket:
 				case LexTypes::LeftCurlyBracket:
 				case LexTypes::LeftSquareBracket:
+				case LexTypes::Lib:
 				case LexTypes::Loop:
+				case LexTypes::Members:
+				case LexTypes::Mutable:
 				case LexTypes::NaN:
 				case LexTypes::Next:
 				case LexTypes::Number:
-				case LexTypes::Operator:
 				case LexTypes::OperatorPrecedence:
+				case LexTypes::Rank:
+				case LexTypes::Repeat:
 				case LexTypes::Return:
 				case LexTypes::RightBracket:
 				case LexTypes::RightCurlyBracket:
 				case LexTypes::RightSquareBracket:
-				case LexTypes::StartOfFile:
 				case LexTypes::Step:
 				case LexTypes::String:
+				case LexTypes::Switch:
 				case LexTypes::Then:
+				case LexTypes::Throw:
 				case LexTypes::To:
 				case LexTypes::True:
 				case LexTypes::Try:
+				case LexTypes::TypeName:
 				case LexTypes::TypeOf:
+				case LexTypes::Until:
 				case LexTypes::WEnd:
 				case LexTypes::While:
 				default:
-					// Error, only Let and Functions are allowed in classes
-					impl::do_error( "Only LET and FUNCTION's are allowed in CLASSes" );
+					impl::do_error( "Only CLASS, FUNCTION, OPERATOR, ALIAS, CONST and "
+					                "DECLARE are allowed at the top level" );
 				}
 			}
-			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::EndClass,
-			             "Expected ENDCLASS" );
-
-			state.exit_class( name );
-			return result;
 		}
-		constexpr void parse_prelude( daw::string_view source,
-		                              parser_state &state ) {
+
+		constexpr void parse_prelude( daw::string_view source, parser_state &state,
+		                              ast::ASTNodeBlock &result ) {
 			auto lex_parts_data =
 			  daw::vector( daw::basically::lexer::lex_iter( source ),
-				             daw::basically::lexer::lex_iter{ } );
+			               daw::basically::lexer::lex_iter{ } );
 			auto lex_parts = lexer_range( lex_parts_data );
-			lex_parts.remove_prefix( ); // Strip start of file
-			while( lex_parts.front( ).type != LexTypes::EndOfFile ) {
-				auto const type = lex_parts.pop_front( ).type;
-				if( type == LexTypes::EndOfLine ) {
-					continue;
-				}
-				daw_fail_if( type != LexTypes::Operator,
-				             "Only OPERATOR definitions are supported in the prelude" );
-				state.register_operator_def(
-				  parse_statement_operator( lex_parts, state, true ) );
-			}
+			parse_top_level( lex_parts, state, result, true );
 		}
 
-		constexpr void register_builtin_operators( parser_state &state ) {
-			state.register_operator_def( "*", operator_type::Infix, 4 );
-			state.register_operator_def( "/", operator_type::Infix, 4 );
-			state.register_operator_def( "%", operator_type::Infix, 4 );
-			state.register_operator_def( "+", operator_type::Infix, 5 );
-			state.register_operator_def( "-", operator_type::Infix, 5 );
-			state.register_operator_def( "<<", operator_type::Infix, 6 );
-			state.register_operator_def( ">>", operator_type::Infix, 6 );
-			state.register_operator_def( "=", operator_type::Infix, 7 );
-			state.register_operator_def( "<>", operator_type::Infix, 7 );
-			state.register_operator_def( "<", operator_type::Infix, 7 );
-			state.register_operator_def( "<=", operator_type::Infix, 7 );
-			state.register_operator_def( ">", operator_type::Infix, 7 );
-			state.register_operator_def( ">=", operator_type::Infix, 7 );
-			state.register_operator_def( "NOT", operator_type::Infix, 8 );
-			state.register_operator_def( "!", operator_type::Infix, 8 );
-			state.register_operator_def( "AND", operator_type::Infix, 8 );
-			state.register_operator_def( "&", operator_type::Infix, 8 );
-			state.register_operator_def( "OR", operator_type::Infix, 8 );
+		/// The operators provided by the compiler.  The rest are defined in the
+		/// prelude
+		constexpr void register_builtin_operators( parser_state &state,
+		                                           ast::ASTNodeBlock &result ) {
+			state.register_operator_def( "!", operator_type::Prefix, 2 );
+			state.register_operator_def( "*", operator_type::Infix, 3 );
+			state.register_operator_def( "/", operator_type::Infix, 3 );
+			state.register_operator_def( "%", operator_type::Infix, 3 );
+			state.register_operator_def( "+", operator_type::Infix, 4 );
+			state.register_operator_def( "-", operator_type::Infix, 4 );
+			state.register_operator_def( "<<", operator_type::Infix, 5 );
+			state.register_operator_def( ">>", operator_type::Infix, 5 );
+			state.register_operator_def( "&", operator_type::Infix, 6 );
+			state.register_operator_def( "^", operator_type::Infix, 7 );
 			state.register_operator_def( "|", operator_type::Infix, 8 );
-			state.register_operator_def( "XOR", operator_type::Infix, 8 );
-			state.register_operator_def( "^", operator_type::Infix, 8 );
-			parse_prelude( builtins::prelude_sv, state );
+			state.register_operator_def( "=", operator_type::Infix, 9 );
+			state.register_operator_def( "<>", operator_type::Infix, 9 );
+			state.register_operator_def( "<", operator_type::Infix, 9 );
+			state.register_operator_def( "<=", operator_type::Infix, 9 );
+			state.register_operator_def( ">", operator_type::Infix, 9 );
+			state.register_operator_def( ">=", operator_type::Infix, 9 );
+			state.register_operator_def( "NOT", operator_type::Prefix, 10 );
+			state.register_operator_def( "AND", operator_type::Infix, 11 );
+			state.register_operator_def( "AND_NSS", operator_type::Infix, 11 );
+			state.register_operator_def( "XOR", operator_type::Infix, 12 );
+			state.register_operator_def( "OR", operator_type::Infix, 13 );
+			state.register_operator_def( "OR_NSS", operator_type::Infix, 13 );
+			parse_prelude( builtins::prelude_sv, state, result );
 		}
 	} // namespace
 
@@ -1013,81 +1669,9 @@ namespace daw::basically::parser {
 	DAW_IMPL_CX
 	ast::ASTNodeBlockPtr parse( lexer_range lex_parts ) {
 		auto state = parser::parser_state( );
-		register_builtin_operators( state );
 		auto result = daw::make_unique<ast::ASTNodeBlock>( );
-		while( lex_parts[0].type != LexTypes::EndOfFile ) {
-			switch( lex_parts.pop_front( ).type ) {
-			case LexTypes::Alias:
-				result->append( parse_statement_alias( lex_parts, state ) );
-				break;
-			case LexTypes::Let:
-				result->append( parse_statement_let( lex_parts, state ) );
-				break;
-			case LexTypes::Class:
-				result->append( parse_statement_class( lex_parts, state ) );
-				break;
-			case LexTypes::Function:
-				result->append( parse_statement_function( lex_parts, state ) );
-				break;
-			case LexTypes::Operator:
-				result->append( parse_statement_operator( lex_parts, state, false ) );
-				break;
-			case LexTypes::StartOfFile:
-			case LexTypes::EndOfLine:
-				break;
-			case LexTypes::Unknown:
-			case LexTypes::As:
-			case LexTypes::Block:
-			case LexTypes::Break:
-			case LexTypes::Catch:
-			case LexTypes::Comma:
-			case LexTypes::Do:
-			case LexTypes::Dot:
-			case LexTypes::Else:
-			case LexTypes::ElseIf:
-			case LexTypes::EndBlock:
-			case LexTypes::EndClass:
-			case LexTypes::EndFunction:
-			case LexTypes::EndIf:
-			case LexTypes::EndLoop:
-			case LexTypes::EndOfFile:
-			case LexTypes::EndOperator:
-			case LexTypes::EndTry:
-			case LexTypes::Equal:
-			case LexTypes::False:
-			case LexTypes::Finally:
-			case LexTypes::For:
-			case LexTypes::ForEach:
-			case LexTypes::Identifier:
-			case LexTypes::If:
-			case LexTypes::Inf:
-			case LexTypes::Integer:
-			case LexTypes::LeftBracket:
-			case LexTypes::LeftCurlyBracket:
-			case LexTypes::LeftSquareBracket:
-			case LexTypes::Loop:
-			case LexTypes::NaN:
-			case LexTypes::Next:
-			case LexTypes::Number:
-			case LexTypes::OperatorPrecedence:
-			case LexTypes::Return:
-			case LexTypes::RightBracket:
-			case LexTypes::RightCurlyBracket:
-			case LexTypes::RightSquareBracket:
-			case LexTypes::Step:
-			case LexTypes::String:
-			case LexTypes::Then:
-			case LexTypes::To:
-			case LexTypes::True:
-			case LexTypes::Try:
-			case LexTypes::TypeOf:
-			case LexTypes::WEnd:
-			case LexTypes::While:
-			default:
-				// Syntax Error
-				impl::do_error( "Unsupported token" );
-			}
-		}
+		register_builtin_operators( state, *result );
+		parse_top_level( lex_parts, state, *result, false );
 		return result;
 	}
 } // namespace daw::basically::parser

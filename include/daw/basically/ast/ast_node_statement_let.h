@@ -8,7 +8,9 @@
 
 #pragma once
 
+#include "ast_node_access.h"
 #include "ast_node_expression.h"
+#include "ast_node_expression_typeid.h"
 #include "ast_node_identifier.h"
 
 #include <daw/daw_formatters.h>
@@ -18,19 +20,28 @@
 #include <format>
 
 namespace daw::basically::ast {
+	/// VAR ident = expression, or VAR ident AS Type
 	struct ASTNodeStatementLet : ASTNode {
 		ASTNodeIdentifierPtr identifier;
-		ASTNodeExpressionPtr rhs;
+		ASTNodeExpressionPtr rhs{ };
+		ASTNodeExpressionTypeNamePtr type{ };
+		Access access = Access::Default;
 
 		explicit constexpr ASTNodeStatementLet(
 		  ASTNodeIdentifierPtr ident, ASTNodeExpressionPtr rhs_expression )
 		  : identifier( std::move( ident ) )
 		  , rhs( std::move( rhs_expression ) ) {}
 
+		explicit constexpr ASTNodeStatementLet( ASTNodeIdentifierPtr ident,
+		                                        ASTNodeExpressionTypeNamePtr t )
+		  : identifier( std::move( ident ) )
+		  , type( std::move( t ) ) {}
+
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
-			  R"({{"type":"let statement","identifier":{},"rhs":{}}})",
-			  ast::to_json( identifier ), ast::to_json( rhs ) );
+			  R"({{"type":"var statement","identifier":{},"access":"{}","as":{},"rhs":{}}})",
+			  ast::to_json( identifier ), to_string( access ), ast::to_json( type ),
+			  ast::to_json( rhs ) );
 		}
 
 		[[nodiscard]] llvm::Value *

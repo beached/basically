@@ -15,8 +15,8 @@ OPERATOR **( base, exponent ) PRECEDENCE 1
 	IF base < 0 THEN
 		RETURN Arithmetic()
 	ENDIF
-	LET y = Arithmetic(1)
-	LET p = exponent
+	VAR y = Arithmetic(1)
+	VAR p = exponent
 	LOOP
 		IF (N & 1) = 0 THEN
 			y = p * y
@@ -29,7 +29,7 @@ OPERATOR **( base, exponent ) PRECEDENCE 1
 	ENDLOOP
 ENDOPERATOR
 
-OPERATOR <=>( lhs, rhs ) PRECEDENCE 7 AS Int32
+OPERATOR <=>( lhs, rhs ) PRECEDENCE 9 AS Int32
 	IF lhs < rhs THEN
 		RETURN -1
 	ELSEIF rhs < rhs THEN
@@ -38,6 +38,6 @@ OPERATOR <=>( lhs, rhs ) PRECEDENCE 7 AS Int32
 	RETURN 0
 ENDOPERATOR
 
-OPERATOR cmp( lhs, rhs ) PRECEDENCE 7 AS Int32
+OPERATOR cmp( lhs, rhs ) PRECEDENCE 9 AS Int32
 	RETURN lhs <=> rhs
 ENDOPERATOR

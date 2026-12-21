@@ -9,6 +9,7 @@
 #pragma once
 
 #include "ast_node.h"
+#include "ast_node_access.h"
 #include "ast_node_block.h"
 #include "ast_node_expression.h"
 #include "ast_node_expression_typeid.h"
@@ -20,23 +21,21 @@
 #include <string>
 
 namespace daw::basically::ast {
+	/// ident {AS Type} {MUTABLE} {= default_value}
 	struct ASTNodeStatementFunctionParam : ASTNode {
 		std::string name{ };
 		ASTNodeExpressionTypeNamePtr type{ };
-		ASTNodeExpressionPtr type_value{ };
+		bool is_mutable = false;
+		ASTNodeExpressionPtr default_value{ };
 
 		explicit constexpr ASTNodeStatementFunctionParam(
 		  daw::string_view param_name ) noexcept
 		  : name( param_name ) {}
 
-		explicit constexpr ASTNodeStatementFunctionParam(
-		  daw::string_view param_name, ASTNodeExpressionPtr type_expr ) noexcept
-		  : name( param_name )
-		  , type_value( std::move( type_expr ) ) {}
-
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return std::format( R"({{"identifier":"{}","type":{},"value":{}}})", name,
-			                    ast::to_json( type ), ast::to_json( type_value ) );
+			return std::format(
+			  R"({{"identifier":"{}","type":{},"mutable":{},"default":{}}})", name,
+			  ast::to_json( type ), is_mutable, ast::to_json( default_value ) );
 		}
 	};
 
@@ -47,12 +46,18 @@ namespace daw::basically::ast {
 		std::string name;
 		daw::vector<ASTNodeStatementFunctionParamPtr> params{ };
 		ASTNodeExpressionTypeNamePtr result_type{ };
+		Access access = Access::Default;
+		bool is_unsafe = false;
 
 		explicit constexpr ASTNodeStatementFunction( daw::string_view func_name )
 		  : name( func_name ) {}
 
 		constexpr void set_result_type( daw::string_view rtype ) {
 			result_type = daw::make_unique<ASTNodeExpressionTypeName>( rtype );
+		}
+
+		constexpr void set_result_type( ASTNodeExpressionTypeNamePtr rtype ) {
+			result_type = std::move( rtype );
 		}
 	};
 	using ASTNodeStatementFunctionPtr = daw::unique_ptr<ASTNodeStatementFunction>;
