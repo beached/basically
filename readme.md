@@ -74,6 +74,7 @@ VAR f = c AS Fahrenheit
   * `String( units AS Char8[] )` makes a string from UTF-8 units.  Units that are not valid UTF-8 are a precondition violation
   * Input, such as from a file or the network, is `Byte[]`.  `DecodeUtf8( bytes AS Byte[] ) AS String` makes a string from it, and throws when it is not valid UTF-8
   * A string literal is a `String` whose units are in read-only data.  It borrows them: copying it copies no units, and the first change copies them to the heap
+  * The whole `String` of a literal is a constant.  One that is all ASCII is used in place when it is only read, so passing it to a function builds nothing at run time.  Others are copied first, without their units, as a `String` remembers where its `Char`s are
   * The Unicode rules, for graphemes, normalization and UTF-8, come from [utf8proc](https://github.com/JuliaStrings/utf8proc), which compiled programs that use them are linked with
 * `Char` A user-perceived character, a Unicode extended grapheme cluster, the element type of `String`.  It can hold more than one code point.  It is a class in the prelude.  It is made from a `String` or a `CodePoint`, converts to a `String` with `AS`, compares like a `String`, and has `CodePoints()` and `CodeUnits()`
 * `CodePoint` A Unicode scalar value, the element type of `s.CodePoints()`
@@ -100,6 +101,7 @@ VAR f = c AS Fahrenheit
   * Heap memory comes from the C library's `malloc`, `realloc` and `free`.  Running out of memory is a precondition violation
   * Copying an array copies each element, the same way a class copies each member variable, and runs no user code.  Destroying an array destroys each element, in reverse order, then frees the storage
   * An array whose elements are in read-only data, such as the bytes of a string literal, borrows them.  Copying it copies no elements, and the first change copies them to the heap
+* The unit after the last one of a `Char8[]` is always 0, so that it can be passed to foreign code as a string.  The 0 is not an element: `Size()` does not count it, and it cannot be indexed
 * Arrays behave like `std::vector`.  Where the elements are stored cannot be observed: an array whose size is known at compile time and never changes is stored inline, in its stack frame or containing object, unless it is too large; one whose contents are also constant is stored in read-only data; any other array stores its elements on the heap
 
 ```basic
@@ -434,7 +436,7 @@ ENDFUNCTION
 * The core is: the primitive types and their operations, `LOOP`/`BREAK`/`IF`/`RETURN`/`TRY`/`THROW` and calls, object lifetime and destructors, arrays and the heap memory they own, termination on bugs, and reflection.  `String` is written in the prelude on top of arrays.  Other control flow is lowered to the core
 * The compiler sees the whole program, so code in the prelude is inlined and optimized like any other code
 * Input and output, such as printing and files, are written in Basically in the prelude, using FFI
-  * `Print( text AS String )` writes `text` and a new line to standard output
+  * `Print( text AS String )` writes `text` and a new line to standard output.  It does not keep them in a buffer, so they are not lost if the program ends abruptly
 
 ### UNSAFE
 * A function marked `UNSAFE` may use unsafe operations: raw memory, foreign (`LIB`) calls, and values of unsafe types such as `Handle`
@@ -480,7 +482,7 @@ OPERATOR []=( index AS Int64, value AS ElementType )    ' set
 * Foreign functions never throw into Basically.  Error codes are turned into `THROW` by a wrapper written in Basically.  A C++ exception or crash crossing back is a bug and terminates the program
 * Calling a foreign function is an unsafe operation, so it can only be done inside an `UNSAFE` function (see [UNSAFE](#unsafe))
 * `Handle` is an unsafe, opaque pointer type for foreign objects, such as `sqlite3*` or `FILE*`.  It can only be stored, passed, and compared to null.  Wrap it in a class whose `UNSAFE` methods and destructor use and release it
-* Arrays are passed as a pointer to the first element; the length is passed as a separate parameter
+* Arrays are passed as a pointer to the first element; the length is passed as a separate parameter.  After a call with a `MUTABLE` `Char8[]`, the 0 that follows its units is put back, as foreign code may have written over it
 * Classes passed to foreign code get C struct layout.  The compiler sees the whole program, so only those classes are affected
 
 ### Strings
@@ -488,7 +490,7 @@ On the Basically side the value is always a `String`.  The declaration describes
 
 | C side | Behaviour |
 |--------|-----------|
-| `CString` parameter | A temporary null-terminated UTF-8 copy is passed, or a direct pointer when that is equivalent.  Text that holds a U+0000 would end early in C, so it is a precondition violation |
+| `CString` parameter | A pointer to the `String`'s own UTF-8 units is passed, which are always followed by a 0.  Nothing is copied.  Text that holds a U+0000 would end early in C, so it is a precondition violation |
 | `CString` return | Copied into a `String` immediately, so borrowed returns, such as `sqlite3_errmsg`, are safe |
 | `CString FREE function` return | Copied into a `String`, then `function` is called to free the C copy |
 | `CString LENGTH param` | Pointer and length; the compiler fills in the length parameter |

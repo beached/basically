@@ -37,7 +37,7 @@ namespace daw::basically::ast {
 		for( auto const &p : params ) {
 			args.push_back( p.get( ) );
 		}
-		return state.call( *target, args, state.address_of( *object ), nullptr,
+		return state.call( *target, args, state.object_address( *object, target->mutates_me ), nullptr,
 		                   state.root_of( *object ) );
 	}
 } // namespace daw::basically::ast

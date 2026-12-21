@@ -113,6 +113,8 @@ namespace daw::basically::compile {
 		std::map<check::TypePtr, llvm::Function *> destroy_functions{ };
 		/// For each array type, the function that makes room for a number of
 		/// elements, and the one that changes the number of elements
+		/// The String of each literal, by its units
+		std::map<std::string, llvm::GlobalVariable *> string_literals{ };
 		/// The library each C function that is called comes from
 		std::map<std::string, std::string> foreign_libraries{ };
 		std::map<check::TypePtr, llvm::Function *> reserve_functions{ };
@@ -177,15 +179,28 @@ namespace daw::basically::compile {
 		[[nodiscard]] llvm::Value *allocate_elements( check::TypePtr t, llvm::Value *count );
 		/// Frees the elements' storage of an array whose capacity is capacity.
 		/// A capacity of 0 means the array owns no storage
+		/// Whether arrays of type t have a 0 after their last element: a Char8[]
+		[[nodiscard]] bool is_terminated( check::TypePtr t ) const;
+		/// After the size or storage of an array is changed: puts the 0 after its
+		/// last element, when it is one that has it
+		void terminate( check::TypePtr t, llvm::Value *array );
+		/// The elements of a Char8[] for C, which are never null
+		[[nodiscard]] llvm::Value *terminated_data( llvm::Value *array );
 		/// Whether arrays of type t can borrow their elements from read-only data,
 		/// as those of string literals do.  Such an array has a capacity of 0
 		[[nodiscard]] bool can_borrow( check::TypePtr t ) const;
 		/// Before the elements of an array are changed: copies the elements to
 		/// the heap when the array borrows them
 		void own_elements( check::TypePtr t, llvm::Value *array );
-		/// Builds the String of a literal, which borrows its units
-		void build_string_literal( ast::ASTNodeExpressionValueString const &literal,
-		                           llvm::Value *dest );
+		/// The String of a literal, as a constant that borrows its units.  It can
+		/// be used in place when it is all ASCII.  Otherwise reading it changes
+		/// its CACHE VARs, so it has to be copied first
+		[[nodiscard]] llvm::GlobalVariable *
+		string_literal( ast::ASTNodeExpressionValueString const &literal );
+		/// The address of the object a member function runs on.  is_changed is
+		/// whether the function changes it, which a literal has to be copied for
+		[[nodiscard]] llvm::Value *object_address( ast::ASTNodeExpression const &e,
+		                                           bool is_changed );
 		void free_elements( llvm::Value *data, llvm::Value *capacity );
 		/// Stores an array's fields
 		void store_array( llvm::Value *array, llvm::Value *data, llvm::Value *size,

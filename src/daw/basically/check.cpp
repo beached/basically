@@ -712,7 +712,7 @@ namespace daw::basically::check {
 					                    "Boolean" );
 					return;
 				}
-				// The utf8proc functions, for the prelude
+				// The utf8proc functions and output, for the prelude
 				auto const signature = [&]( std::vector<std::string_view> const &params,
 				                            std::string_view result ) {
 					auto matches = f.params.size( ) == params.size( );
@@ -745,6 +745,9 @@ namespace daw::basically::check {
 				}
 				if( name == "utf8proc_grapheme_break_stateful" ) {
 					return signature( { "CodePoint", "CodePoint", "Int32 MUTABLE" }, "Boolean" );
+				}
+				if( name == "write_line" ) {
+					return signature( { "Int32", "Char8[]", "Int64" }, "Int64" );
 				}
 				if( name == "utf8proc_NFC" ) {
 					return signature( { "Char8[]" }, "Char8[]" );
@@ -2574,25 +2577,20 @@ namespace daw::basically::check {
 			/// The parts of the prelude's text support that the compiler calls
 			void find_string_functions( ) {
 				auto const units = prog.types.get( "Char8", 1 );
-				for( auto const *f : class_of( prog.string_type )->constructors ) {
-					if( f->params.size( ) == 2 and f->params[0]->checked_type == units and
-					    f->params[1]->checked_type == prog.types.get( "Boolean" ) ) {
-						prog.string_from_literal = f;
-					}
-				}
 				for( auto const &c : callables ) {
 					if( not c.is_operator and c.name == "__DecodeLossy" ) {
 						prog.string_from_argument = c.function;
 					}
-					if( not c.is_operator and c.name == "__CStringUnits" ) {
-						prog.c_string_units = c.function;
-					}
 				}
-				fail_if( not prog.c_string_units,
-				         "The prelude needs FUNCTION __CStringUnits( text AS String ) AS Char8[]" );
-				fail_if( not prog.string_from_argument or not prog.string_from_literal,
-				         "The prelude needs FUNCTION __DecodeLossy( units AS Char8[] ) AS String "
-				         "and the constructor String( units AS Char8[], isAscii AS Boolean )" );
+				prog.string_units = find_member( *class_of( prog.string_type ), "units" );
+				prog.string_ascii = find_member( *class_of( prog.string_type ), "ascii" );
+				fail_if( not prog.string_units or prog.string_units->checked_type != units or
+				           not prog.string_ascii or
+				           prog.string_ascii->checked_type != prog.types.get( "Boolean" ),
+				         "The prelude's String needs the members units, a Char8[], and ascii, a "
+				         "Boolean" );
+				fail_if( not prog.string_from_argument,
+				         "The prelude needs FUNCTION __DecodeLossy( units AS Char8[] ) AS String" );
 			}
 
 			void run( ASTNodeBlock &root ) {

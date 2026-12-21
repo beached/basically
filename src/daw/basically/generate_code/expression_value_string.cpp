@@ -12,6 +12,9 @@
 namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionValueString::generate_code(
 	  compile::generate_code_state &state ) const {
+		if( is_ascii ) {
+			return state.string_literal( *this );
+		}
 		return state.object_temporary( *this );
 	}
 } // namespace daw::basically::ast

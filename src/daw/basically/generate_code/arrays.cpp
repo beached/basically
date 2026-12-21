@@ -17,7 +17,11 @@
 // Arrays are { elements, size, capacity }, like std::vector.  The elements are
 // on the heap, from the C library's malloc.  A capacity of 0 means the array
 // owns no storage: it is empty, or borrows its elements from read-only data, as
-// those of string literals do.  An empty array is all zero
+// those of string literals do.  An empty array is all zero.
+//
+// A Char8[] always has a 0 after its last element, so that it can be passed to C
+// as a string.  Neither its size nor its capacity counts the 0, and one without
+// elements may have no storage, and so no 0
 
 namespace daw::basically::compile {
 	namespace {
@@ -81,6 +85,7 @@ namespace daw::basically::compile {
 		                                         { count, element_size } );
 		trap_if( builder.CreateExtractValue( product, 1 ), "alloc.size" );
 		auto *bytes = builder.CreateExtractValue( product, 0, "bytes" );
+		bool const has_terminator = is_terminated( t );
 		// No storage for no elements, so that a capacity of 0 owns nothing
 		auto *f = builder.GetInsertBlock( )->getParent( );
 		auto *before = builder.GetInsertBlock( );
@@ -89,7 +94,10 @@ namespace daw::basically::compile {
 		builder.CreateCondBr( builder.CreateICmpEQ( bytes, llvm::ConstantInt::get( i64, 0 ) ),
 		                      done, allocate );
 		builder.SetInsertPoint( allocate );
-		auto *data = builder.CreateCall( malloc_function( *this ), { bytes }, "data" );
+		auto *data = builder.CreateCall(
+		  malloc_function( *this ),
+		  { has_terminator ? builder.CreateAdd( bytes, llvm::ConstantInt::get( i64, 1 ) ) : bytes },
+		  "data" );
 		trap_if( builder.CreateICmpEQ( data, llvm::ConstantPointerNull::get( ptr ) ),
 		         "alloc.failed" );
 		auto *allocated = builder.GetInsertBlock( );
@@ -101,8 +109,37 @@ namespace daw::basically::compile {
 		return result;
 	}
 
-	bool generate_code_state::can_borrow( check::TypePtr t ) const {
+	bool generate_code_state::is_terminated( check::TypePtr t ) const {
 		return check::get_type_info( element_of( t ) ).kind == check::TypeKind::Char8;
+	}
+
+	bool generate_code_state::can_borrow( check::TypePtr t ) const {
+		return is_terminated( t );
+	}
+
+	void generate_code_state::terminate( check::TypePtr t, llvm::Value *array ) {
+		if( not is_terminated( t ) ) {
+			return;
+		}
+		// Borrowed elements are already followed by a 0, and cannot be changed
+		auto *i64 = llvm::Type::getInt64Ty( ctx );
+		auto *f = builder.GetInsertBlock( )->getParent( );
+		auto *owned = llvm::BasicBlock::Create( ctx, "terminate", f );
+		auto *done = llvm::BasicBlock::Create( ctx, "terminated", f );
+		auto *capacity = builder.CreateLoad( i64, array_field( array, Capacity ) );
+		builder.CreateCondBr( builder.CreateICmpNE( capacity, llvm::ConstantInt::get( i64, 0 ) ),
+		                      owned, done );
+		builder.SetInsertPoint( owned );
+		builder.CreateStore( builder.getInt8( 0 ),
+		                     element_at( t, array_data( array ), array_size( array ) ) );
+		builder.CreateBr( done );
+		builder.SetInsertPoint( done );
+	}
+
+	llvm::Value *generate_code_state::terminated_data( llvm::Value *array ) {
+		auto *data = array_data( array );
+		return builder.CreateSelect( builder.CreateIsNull( data ),
+		                             builder.CreateGlobalString( "", "empty" ), data );
 	}
 
 	void generate_code_state::own_elements( check::TypePtr t, llvm::Value *array ) {
@@ -113,17 +150,50 @@ namespace daw::basically::compile {
 		}
 	}
 
-	void generate_code_state::build_string_literal(
-	  ast::ASTNodeExpressionValueString const &literal, llvm::Value *dest ) {
+	llvm::GlobalVariable *generate_code_state::string_literal(
+	  ast::ASTNodeExpressionValueString const &literal ) {
+		auto &global = string_literals[literal.units];
+		if( global ) {
+			return global;
+		}
 		auto *i64 = llvm::Type::getInt64Ty( ctx );
-		// A terminating 0 is added, for foreign functions
+		// This adds the terminating 0
 		auto *data = builder.CreateGlobalString( literal.units, "literal" );
-		auto *units = create_local( array_type( ), "units" );
-		store_array( units, data, llvm::ConstantInt::get( i64, literal.units.size( ) ),
-		             llvm::ConstantInt::get( i64, 0 ) );
-		builder.CreateCall( init_functions.at( prog->string_type ), { dest } );
-		(void)call_with( *prog->string_from_literal,
-		                 { units, builder.getInt1( literal.is_ascii ) }, dest, nullptr );
+		auto *st = class_type( prog->string_type );
+		auto fields = std::vector<llvm::Constant *>( st->getNumElements( ) );
+		for( auto const *m : class_info( prog->string_type ).members ) {
+			auto const t = m->checked_type;
+			llvm::Value *value = nullptr;
+			if( m == prog->string_units ) {
+				value = llvm::ConstantStruct::get(
+				  array_type( ), { data, llvm::ConstantInt::get( i64, literal.units.size( ) ),
+				                   llvm::ConstantInt::get( i64, 0 ) } );
+			} else if( m == prog->string_ascii ) {
+				value = builder.getInt1( literal.is_ascii );
+			} else {
+				value = m->rhs ? generate_as( *m->rhs, t ) : default_value( t );
+			}
+			auto *constant = llvm::dyn_cast<llvm::Constant>( value );
+			daw_fail_if( not constant,
+			             "The members of the prelude's String need constant initializers" );
+			fields[member_index.at( m )] = constant;
+		}
+		global = new llvm::GlobalVariable( *module, st, true, llvm::GlobalValue::PrivateLinkage,
+		                                   llvm::ConstantStruct::get( st, fields ), "string" );
+		global->setUnnamedAddr( llvm::GlobalValue::UnnamedAddr::Global );
+		return global;
+	}
+
+	llvm::Value *generate_code_state::object_address( ast::ASTNodeExpression const &e,
+	                                                  bool is_changed ) {
+		auto const *inner = &e;
+		while( auto const *b = dynamic_cast<ast::ASTNodeExpressionBracketed const *>( inner ) ) {
+			inner = b->expression.get( );
+		}
+		if( is_changed and dynamic_cast<ast::ASTNodeExpressionValueString const *>( inner ) ) {
+			return object_temporary( *inner );
+		}
+		return address_of( e );
 	}
 
 	void generate_code_state::free_elements( llvm::Value *data, llvm::Value *capacity ) {
@@ -232,6 +302,7 @@ namespace daw::basically::compile {
 				                      builder.CreateMul( size, element_size ) );
 			}
 			store_array( dest, data, size, size );
+			terminate( t, dest );
 			builder.CreateRetVoid( );
 		}
 
@@ -274,6 +345,7 @@ namespace daw::basically::compile {
 			free_elements( old_data, capacity );
 			builder.CreateStore( data, array_field( array, Data ) );
 			builder.CreateStore( new_capacity, array_field( array, Capacity ) );
+			terminate( t, array );
 			builder.CreateBr( done );
 			builder.SetInsertPoint( done );
 			builder.CreateRetVoid( );
@@ -293,6 +365,7 @@ namespace daw::basically::compile {
 			auto *done = llvm::BasicBlock::Create( ctx, "done", f );
 			builder.CreateCondBr( builder.CreateICmpSLT( count, size ), shrink, grow );
 			builder.SetInsertPoint( shrink );
+			own_elements( t, array );
 			if( needs_destroy( element ) ) {
 				auto *data = array_data( array );
 				for_range( count, size, true, [&]( llvm::Value *i ) {
@@ -314,6 +387,7 @@ namespace daw::basically::compile {
 			builder.CreateBr( done );
 			builder.SetInsertPoint( done );
 			builder.CreateStore( count, array_field( array, Size ) );
+			terminate( t, array );
 			builder.CreateRetVoid( );
 		}
 	}
@@ -360,6 +434,7 @@ namespace daw::basically::compile {
 			}
 		} );
 		store_array( dest, data, count, count );
+		terminate( t, dest );
 	}
 
 	void generate_code_state::build_array_literal(
@@ -379,6 +454,7 @@ namespace daw::basically::compile {
 			}
 		}
 		store_array( dest, data, count, count );
+		terminate( t, dest );
 	}
 
 	llvm::Value *generate_code_state::array_method( ast::ASTNodeExpressionMethodCall const &m,
@@ -396,6 +472,7 @@ namespace daw::basically::compile {
 		};
 		auto set_size = [&]( llvm::Value *size ) {
 			builder.CreateStore( size, array_field( array, Size ) );
+			terminate( t, array );
 		};
 		auto reserve = [&]( llvm::Value *count ) {
 			builder.CreateCall( reserve_functions.at( t ), { array, count } );
@@ -486,11 +563,12 @@ namespace daw::basically::compile {
 		case ast::ArrayMethod::Pop: {
 			auto *size = array_size( array );
 			trap_if( builder.CreateICmpEQ( size, zero ), "pop.empty" );
+			own_elements( t, array );
 			auto *last = builder.CreateSub( size, one );
-			set_size( last );
 			// The last element is moved out, so it is not destroyed
 			auto *p = element_at( t, array_data( array ), last );
 			auto *value = builder.CreateLoad( element_type, p );
+			set_size( last );
 			if( check::is_object( element ) ) {
 				daw_fail_if( not dest, "Expected storage for the popped element" );
 				builder.CreateStore( value, dest );
@@ -555,6 +633,7 @@ namespace daw::basically::compile {
 			auto *data = allocate_elements( t, count );
 			copy_elements( data, element_at( t, array_data( array ), start ), count );
 			store_array( dest, data, count, count );
+			terminate( t, dest );
 			return dest;
 		}
 		case ast::ArrayMethod::None:

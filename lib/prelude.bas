@@ -204,7 +204,12 @@ CLASS Char
 	ENDOPERATOR
 ENDCLASS
 
-' Text, stored as valid UTF-8.  Its elements are Chars
+' Text, stored as valid UTF-8.  Its elements are Chars.
+'
+' The compiler makes the Strings of literals itself, as constants: units and
+' ascii are the literal's, and the other members have their initializers' values.
+' Those that are all ASCII are in read-only memory, so while ascii is TRUE no
+' function that only reads a String can change its CACHE VARs
 CLASS String
 	PRIVATE VAR units AS Char8[]
 	' When TRUE the units are all ASCII, without "\r\n", so each is a Char.  It
@@ -239,12 +244,6 @@ CLASS String
 			offset = offset + length
 		WEND
 		ME.units = units
-	ENDFUNCTION
-
-	' For string literals, which the compiler has checked
-	PRIVATE FUNCTION String( units AS Char8[], isAscii AS Boolean )
-		ME.units = units
-		ascii = isAscii
 	ENDFUNCTION
 
 	' The number of Chars
@@ -390,6 +389,20 @@ CLASS String
 		RETURN __utf8proc_NFC( units )
 	ENDFUNCTION
 
+	' Writes the text and a new line to a file, without copying it
+	FUNCTION __WriteLine( file AS Int32 )
+		VAR offset = 0
+		' The new line is one more unit
+		WHILE offset <= units.Size( )
+			VAR written = __WriteUnits( file, units, offset )
+			IF written < 1 THEN
+				' TODO THROW, once it is supported
+				RETURN
+			ENDIF
+			offset = offset + written
+		WEND
+	ENDFUNCTION
+
 	FUNCTION __Compare( other AS String ) AS Int32
 		IF ascii AND other.ascii THEN
 			RETURN __CompareUnits( units, other.units )
@@ -466,31 +479,17 @@ OPERATOR >=( lhs AS Char, rhs AS Char ) PRECEDENCE 10 AS Boolean
 	RETURN lhs.__Compare( rhs ) >= 0
 ENDOPERATOR
 
-' The units of a CString, with the 0 that ends it.  Text that holds a U+0000
-' would end early in C, so it is a precondition violation
-FUNCTION __CStringUnits( text AS String ) AS Char8[]
-	VAR units = text.CodeUnits( )
-	VAR zero = 0 AS Char8
-	FOREACH unit IN units
-		IF unit = zero THEN
-			PreconditionViolation( )
-		ENDIF
-	NEXT
-	units.Append( zero )
-	RETURN units
-ENDFUNCTION
-
 ' ----------------------------------------------------------------------------
 ' Input and output
 ' ----------------------------------------------------------------------------
 
-DECLARE FUNCTION __putchar LIB "c" ALIAS "putchar" ( character AS Int32 ) AS Int32
+' Writes the units from offset on, and then a new line, to a file, which is 1 for
+' standard output.  Gives how many units it wrote, which can be only some of
+' them, such as to a pipe, or a negative number when it failed
+DECLARE FUNCTION __WriteUnits INTRINSIC "write_line" ( file AS Int32, units AS Char8[], offset AS Int64 ) AS Int64
 
-' Writes text and a new line to standard output.  Text can hold a U+0000, so it
-' is not passed as a CString
-UNSAFE FUNCTION Print( text AS String )
-	FOREACH unit IN text.CodeUnits( )
-		__putchar( unit AS Int32 )
-	NEXT
-	__putchar( 10 )
+' Writes text and a new line to standard output.  It is written directly, not
+' kept in a buffer, so it is not lost if the program ends abruptly
+FUNCTION Print( text AS String )
+	text.__WriteLine( 1 )
 ENDFUNCTION

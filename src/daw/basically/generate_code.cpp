@@ -392,7 +392,8 @@ namespace daw::basically::compile {
 				(void)array_method( *m, dest );
 				return;
 			}
-			(void)call( *m->target, arguments( m->params ), address_of( *m->object ), dest,
+			(void)call( *m->target, arguments( m->params ),
+			            object_address( *m->object, m->target->mutates_me ), dest,
 			            root_of( *m->object ) );
 			return;
 		}
@@ -412,7 +413,8 @@ namespace daw::basically::compile {
 			return;
 		}
 		if( auto const *s = dynamic_cast<ast::ASTNodeExpressionValueString const *>( &e ); s ) {
-			build_string_literal( *s, dest );
+			// Copying its bytes makes another String that borrows the units
+			builder.CreateStore( string_literal( *s )->getInitializer( ), dest );
 			return;
 		}
 		if( auto const *a = dynamic_cast<ast::ASTNodeExpressionArrayLiteral const *>( &e ); a ) {
@@ -705,6 +707,7 @@ namespace daw::basically::compile {
 				b.CreateMemCpy( copy, llvm::MaybeAlign( ), c_str, llvm::MaybeAlign( ),
 				                b.CreateMul( length, llvm::ConstantExpr::getSizeOf( i8 ) ) );
 				state.store_array( units, copy, length, length );
+				state.terminate( units_t, units );
 				auto *element = state.element_at( strings_t, data, i );
 				(void)state.call_with( *state.prog->string_from_argument, { units }, nullptr, element );
 				state.destroy_object( units_t, units );
@@ -748,14 +751,22 @@ namespace daw::basically::compile {
 			for( auto *f : unused ) {
 				f->eraseFromParent( );
 			}
-			auto globals = std::vector<llvm::GlobalVariable *>( );
-			for( auto &g : module.globals( ) ) {
-				if( g.use_empty( ) ) {
-					globals.push_back( &g );
+			// A String constant uses the constant with its units, so repeat until
+			// nothing more is unused
+			while( true ) {
+				auto globals = std::vector<llvm::GlobalVariable *>( );
+				for( auto &g : module.globals( ) ) {
+					g.removeDeadConstantUsers( );
+					if( g.use_empty( ) ) {
+						globals.push_back( &g );
+					}
 				}
-			}
-			for( auto *g : globals ) {
-				g->eraseFromParent( );
+				if( globals.empty( ) ) {
+					break;
+				}
+				for( auto *g : globals ) {
+					g->eraseFromParent( );
+				}
 			}
 		}
 	} // namespace

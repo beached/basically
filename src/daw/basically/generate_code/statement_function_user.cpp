@@ -88,8 +88,8 @@ namespace daw::basically::ast {
 				state.store_array( result, llvm::ConstantPointerNull::get( ptr ), zero, zero );
 				b.CreateRetVoid( );
 				b.SetInsertPoint( map );
-				// utf8proc_map allocates the result with malloc, as arrays do.  It
-				// adds a terminating 0, so its capacity is one more than its size
+				// utf8proc_map allocates the result with malloc and adds a
+				// terminating 0, as arrays do
 				auto *mapped = state.create_local( ptr, "mapped" );
 				auto map_function = state.module->getOrInsertFunction(
 				  "utf8proc_map", llvm::FunctionType::get( i64, { ptr, i64, ptr, i32 }, false ) );
@@ -99,8 +99,7 @@ namespace daw::basically::ast {
 				  b.CreateCall( map_function, { state.array_data( units ), size, mapped,
 				                                llvm::ConstantInt::get( i32, stable | compose ) } );
 				state.trap_if( b.CreateICmpSLT( count, zero ), "utf8.invalid" );
-				state.store_array( result, b.CreateLoad( ptr, mapped ), count,
-				                   b.CreateAdd( count, llvm::ConstantInt::get( i64, 1 ) ) );
+				state.store_array( result, b.CreateLoad( ptr, mapped ), count, count );
 				b.CreateRetVoid( );
 				return true;
 			}
@@ -116,10 +115,46 @@ namespace daw::basically::ast {
 				  "utf8proc_encode_char", llvm::FunctionType::get( i64, { i32, ptr }, false ) );
 				auto *count = b.CreateCall( encode, { value( 0 ), end } );
 				b.CreateStore( b.CreateAdd( size, count ), state.array_field( units, 1 ) );
+				state.terminate( f.params[1]->checked_type, units );
 				b.CreateRetVoid( );
 				return true;
 			}
 			return false;
+		}
+
+		/// Writes the units of a Char8[] from offset on, and a new line, with one
+		/// call of writev, so that they do not have to be put together first
+		void generate_write_line( compile::generate_code_state &state,
+		                          ASTNodeStatementFunction const &f ) {
+			auto &b = state.builder;
+			auto &ctx = state.ctx;
+			auto *i32 = llvm::Type::getInt32Ty( ctx );
+			auto *i64 = llvm::Type::getInt64Ty( ctx );
+			auto *ptr = llvm::PointerType::getUnqual( ctx );
+			auto *file = b.CreateLoad( i32, state.storage.at( f.params[0].get( ) ) );
+			auto *units = state.storage.at( f.params[1].get( ) );
+			auto *offset = b.CreateLoad( i64, state.storage.at( f.params[2].get( ) ) );
+			auto *size = state.array_size( units );
+			// An offset of size leaves just the new line
+			state.trap_if( b.CreateICmpUGT( offset, size ), "write.offset" );
+			auto *part = llvm::StructType::get( ctx, { ptr, i64 } );
+			auto *parts_type = llvm::ArrayType::get( part, 2 );
+			auto *parts = state.create_local( parts_type, "parts" );
+			auto store_part = [&]( unsigned n, llvm::Value *data, llvm::Value *count ) {
+				auto *p = b.CreateConstInBoundsGEP2_32( parts_type, parts, 0, n );
+				b.CreateStore( data, b.CreateStructGEP( part, p, 0 ) );
+				b.CreateStore( count, b.CreateStructGEP( part, p, 1 ) );
+			};
+			store_part( 0,
+			            b.CreateGEP( llvm::Type::getInt8Ty( ctx ), state.terminated_data( units ),
+			                         offset ),
+			            b.CreateSub( size, offset ) );
+			store_part( 1, b.CreateGlobalString( "\n", "newline" ),
+			            llvm::ConstantInt::get( i64, 1 ) );
+			auto writev = state.module->getOrInsertFunction(
+			  "writev", llvm::FunctionType::get( i64, { i32, ptr, i32 }, false ) );
+			b.CreateRet(
+			  b.CreateCall( writev, { file, parts, llvm::ConstantInt::get( i32, 2 ) } ) );
 		}
 
 		/// The body of a DECLAREd INTRINSIC.  The checking pass has checked its
@@ -130,6 +165,10 @@ namespace daw::basically::ast {
 			auto &b = state.builder;
 			std::string_view const name = f.intrinsic;
 			if( generate_utf8proc( state, f, name ) ) {
+				return;
+			}
+			if( name == "write_line" ) {
+				generate_write_line( state, f );
 				return;
 			}
 			if( name == "trap" ) {
@@ -174,15 +213,23 @@ namespace daw::basically::ast {
 				auto *place = state.storage.at( p.get( ) );
 				auto extension = llvm::Attribute::None;
 				if( p->is_c_string ) {
-					auto *units =
-					  state.call_with( *state.prog->c_string_units, { place }, nullptr, nullptr );
-					values.push_back( state.array_data( units ) );
+					// The String's own units.  A U+0000 in them would end the text early
+					auto *units = state.member_address( place, state.prog->string_units );
+					auto *text = state.terminated_data( units );
+					auto *i64 = llvm::Type::getInt64Ty( state.ctx );
+					auto strlen_fn = state.module->getOrInsertFunction(
+					  "strlen", llvm::FunctionType::get( i64, { text->getType( ) }, false ) );
+					state.trap_if( b.CreateICmpNE( b.CreateCall( strlen_fn, { text } ),
+					                               state.array_size( units ) ),
+					               "cstring.zero" );
+					values.push_back( text );
 				} else if( check::is_array( t ) ) {
 					// A pointer to the first element
 					if( p->is_mutable ) {
 						state.own_elements( t, place );
 					}
-					values.push_back( state.array_data( place ) );
+					values.push_back( state.is_terminated( t ) ? state.terminated_data( place )
+					                                           : state.array_data( place ) );
 				} else if( p->is_mutable ) {
 					values.push_back( place );
 				} else {
@@ -208,8 +255,12 @@ namespace daw::basically::ast {
 			    not check::is_float( result_t ) ) {
 				result->addRetAttr( extend( result_t ) );
 			}
-			// The temporary copies for CStrings
-			state.flush_temporaries( 0 );
+			for( auto const &p : f.params ) {
+				if( p->is_mutable and check::is_array( p->checked_type ) ) {
+					// C could have written over the terminating 0
+					state.terminate( p->checked_type, state.storage.at( p.get( ) ) );
+				}
+			}
 			if( result_t ) {
 				b.CreateRet( result );
 			} else {

@@ -68,14 +68,13 @@ namespace daw::basically::check {
 		/// a call of OPERATOR []=.  An array that borrows its elements first
 		/// makes them its own
 		std::set<ast::ASTNode const *> changed_elements{ };
-		/// The prelude's String, the function that makes one from the units of a
-		/// command line parameter, and the constructor that literals use, which
-		/// trusts its units and is told if they are all ASCII
+		/// The prelude's String, and the function that makes one from the units of
+		/// a command line parameter
 		TypePtr string_type = nullptr;
 		ast::ASTNodeStatementFunctionUser const *string_from_argument = nullptr;
-		ast::ASTNodeStatementFunctionUser const *string_from_literal = nullptr;
-		/// The prelude's function that makes the 0 terminated units of a CString
-		ast::ASTNodeStatementFunctionUser const *c_string_units = nullptr;
+		/// The members of String that hold its units, and whether each is a Char
+		ast::ASTNodeStatementVar const *string_units = nullptr;
+		ast::ASTNodeStatementVar const *string_ascii = nullptr;
 		/// The entry point.  Null when the source has no Main and is a library
 		ast::ASTNodeStatementFunctionUser const *main = nullptr;
 	};
