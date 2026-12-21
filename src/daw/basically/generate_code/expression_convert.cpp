@@ -54,8 +54,8 @@ namespace daw::basically::ast {
 		}
 	} // namespace
 
-	/// expression AS Type, between numeric types.  A value that does not fit is a
-	/// precondition violation
+	/// expression AS Type, for the conversions that are built in.  A value that
+	/// does not fit is a precondition violation
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionConvert::generate_code(
 	  compile::generate_code_state &state ) const {
 		if( check::is_object( checked_type ) ) {
@@ -73,9 +73,31 @@ namespace daw::basically::ast {
 		if( check::implicitly_convertible( from_type, checked_type ) ) {
 			return state.widen( v, from_type, checked_type );
 		}
-		auto const from = check::get_type_info( from_type );
-		auto const to = check::get_type_info( checked_type );
+		auto from = check::get_type_info( from_type );
+		auto to = check::get_type_info( checked_type );
 		auto *to_llvm = state.llvm_type( checked_type );
+		if( from.kind == check::TypeKind::Byte or to.kind == check::TypeKind::Byte ) {
+			// Byte and the other 8 bit types have the same bits
+			return v;
+		}
+		// A text unit converts as the unsigned integer of its width.  A CodePoint
+		// is also a Unicode scalar value: at most 0x10FFFF, and not a surrogate
+		bool const to_code_point = to.kind == check::TypeKind::CodePoint;
+		for( auto *info : { &from, &to } ) {
+			if( info->kind == check::TypeKind::Char8 or info->kind == check::TypeKind::CodePoint ) {
+				info->kind = check::TypeKind::UnsignedInteger;
+			}
+		}
+		if( to_code_point ) {
+			check_integer_range( state, v, from, to );
+			auto *cp = b.CreateIntCast( v, to_llvm, from.kind == check::TypeKind::SignedInteger );
+			auto *too_big = b.CreateICmpUGT( cp, llvm::ConstantInt::get( to_llvm, 0x10FFFFU ) );
+			auto *surrogate = b.CreateICmpULT(
+			  b.CreateSub( cp, llvm::ConstantInt::get( to_llvm, 0xD800U ) ),
+			  llvm::ConstantInt::get( to_llvm, 0x800U ) );
+			state.trap_if( b.CreateOr( too_big, surrogate ), "as.codepoint" );
+			return cp;
+		}
 		bool const from_float = from.kind == check::TypeKind::Float;
 		bool const to_float = to.kind == check::TypeKind::Float;
 		bool const from_signed = from.kind == check::TypeKind::SignedInteger;

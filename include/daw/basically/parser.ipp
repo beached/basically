@@ -348,6 +348,7 @@ namespace daw::basically::parser {
 			case LexTypes::Number:
 			case LexTypes::Operator:
 			case LexTypes::OperatorPrecedence:
+			case LexTypes::Cache:
 			case LexTypes::Private:
 			case LexTypes::Public:
 			case LexTypes::Repeat:
@@ -493,6 +494,7 @@ namespace daw::basically::parser {
 			case LexTypes::Next:
 			case LexTypes::Operator:
 			case LexTypes::OperatorPrecedence:
+			case LexTypes::Cache:
 			case LexTypes::Private:
 			case LexTypes::Public:
 			case LexTypes::Repeat:
@@ -615,6 +617,7 @@ namespace daw::basically::parser {
 				case LexTypes::Number:
 				case LexTypes::Operator:
 				case LexTypes::OperatorPrecedence:
+				case LexTypes::Cache:
 				case LexTypes::Private:
 				case LexTypes::Public:
 				case LexTypes::Rank:
@@ -1292,6 +1295,7 @@ namespace daw::basically::parser {
 			case LexTypes::Declare:
 			case LexTypes::Function:
 			case LexTypes::Operator:
+			case LexTypes::Cache:
 			case LexTypes::Private:
 			case LexTypes::Public:
 			case LexTypes::Unsafe:
@@ -1548,13 +1552,19 @@ namespace daw::basically::parser {
 				} else if( accept( lex_parts, LexTypes::Public ) ) {
 					access = ast::Access::Public;
 				}
+				bool const is_cache = accept( lex_parts, LexTypes::Cache );
 				bool const is_unsafe = accept( lex_parts, LexTypes::Unsafe );
 				daw_fail_if( lex_parts[0].type == LexTypes::Let,
 				             "LET is reserved.  Use VAR to declare a variable" );
+				daw_fail_if( is_cache and lex_parts[0].type != LexTypes::Var,
+				             "CACHE only applies to member variables: PRIVATE CACHE VAR" );
 				if( accept( lex_parts, LexTypes::Var ) ) {
 					daw_fail_if( is_unsafe, "UNSAFE only applies to functions" );
+					daw_fail_if( is_cache and access != ast::Access::Private,
+					             "A CACHE VAR must be PRIVATE: PRIVATE CACHE VAR" );
 					auto var = parse_statement_var( lex_parts, state );
 					var->access = access;
+					var->is_cache = is_cache;
 					expect_end_of_statement( lex_parts );
 					result->append_variable( std::move( var ) );
 				} else if( accept( lex_parts, LexTypes::Function ) ) {
@@ -1711,6 +1721,8 @@ namespace daw::basically::parser {
 					  "level.  Use CONST for constants" );
 				case LexTypes::Let:
 					impl::do_error( "LET is reserved.  Use VAR to declare a variable" );
+				case LexTypes::Cache:
+					impl::do_error( "CACHE only applies to class members" );
 				case LexTypes::Private:
 				case LexTypes::Public:
 					impl::do_error( "PRIVATE and PUBLIC only apply to class members" );
@@ -1829,7 +1841,16 @@ namespace daw::basically::parser {
 	/// \brief Parse the lexed range
 	/// \p lex_parts A contiguous collection of LexValues
 	DAW_IMPL_CX
-	ast::ASTNodeBlockPtr parse( lexer_range lex_parts ) {
+	ast::ASTNodeBlockPtr parse( lexer_range lex_parts, bool allow_reserved ) {
+		if( not allow_reserved ) {
+			// Names starting with __ are the prelude's, such as its utf8proc
+			// intrinsics
+			for( auto const &part : lex_parts ) {
+				daw_fail_if( part.type == LexTypes::Identifier and part.part.starts_with( "__" ),
+				             "Names starting with __ are reserved for the prelude: " +
+				               part.part );
+			}
+		}
 		auto state = parser::parser_state( );
 		auto result = daw::make_unique<ast::ASTNodeBlock>( );
 		register_builtin_operators( state, *result );

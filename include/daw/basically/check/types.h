@@ -28,6 +28,7 @@ namespace daw::basically::check {
 		Float,
 		String,
 		Byte,
+		Char8,
 		CodePoint,
 		Array,
 		Class
@@ -35,7 +36,7 @@ namespace daw::basically::check {
 
 	struct type_info {
 		TypeKind kind;
-		/// Width in bits of a numeric, Byte or CodePoint type, otherwise 0
+		/// Width in bits of a numeric, Byte, Char8 or CodePoint type, otherwise 0
 		unsigned bits = 0;
 	};
 
@@ -62,6 +63,7 @@ namespace daw::basically::check {
 		  { "Float64", { TypeKind::Float, 64 } },
 		  { "String", { TypeKind::String, 0 } },
 		  { "Byte", { TypeKind::Byte, 8 } },
+		  { "Char8", { TypeKind::Char8, 8 } },
 		  { "CodePoint", { TypeKind::CodePoint, 32 } } };
 		for( auto const &e : entries ) {
 			if( e.name == name ) {
@@ -96,6 +98,7 @@ namespace daw::basically::check {
 		case TypeKind::Float:
 		case TypeKind::String:
 		case TypeKind::Byte:
+		case TypeKind::Char8:
 		case TypeKind::CodePoint:
 		case TypeKind::Array:
 		case TypeKind::Class:
@@ -120,6 +123,52 @@ namespace daw::basically::check {
 		return get_type_info( t ).kind == TypeKind::Boolean;
 	}
 
+	/// The text units: Char8, a UTF-8 code unit, and CodePoint, a Unicode
+	/// scalar value.  They compare, but have no arithmetic
+	[[nodiscard]] inline bool is_text_unit( TypePtr t ) {
+		switch( get_type_info( t ).kind ) {
+		case TypeKind::Char8:
+		case TypeKind::CodePoint:
+			return true;
+		case TypeKind::Boolean:
+		case TypeKind::SignedInteger:
+		case TypeKind::UnsignedInteger:
+		case TypeKind::Float:
+		case TypeKind::String:
+		case TypeKind::Byte:
+		case TypeKind::Array:
+		case TypeKind::Class:
+			return false;
+		}
+		return false;
+	}
+
+	/// The conversions AS makes without a declaration: between numeric types,
+	/// between a text unit and an integer, and between Byte and the other 8 bit
+	/// types.  Each is checked: a value that does not fit is a precondition
+	/// violation
+	[[nodiscard]] inline bool builtin_conversion( TypePtr from, TypePtr to ) {
+		if( from == to ) {
+			return true;
+		}
+		if( is_numeric( from ) and is_numeric( to ) ) {
+			return true;
+		}
+		if( ( is_text_unit( from ) and is_integer( to ) ) or
+		    ( is_integer( from ) and is_text_unit( to ) ) ) {
+			return true;
+		}
+		auto const f = get_type_info( from );
+		auto const t = get_type_info( to );
+		auto const byte_partner = []( type_info i ) {
+			return i.bits == 8 and ( i.kind == TypeKind::SignedInteger or
+			                         i.kind == TypeKind::UnsignedInteger or
+			                         i.kind == TypeKind::Char8 );
+		};
+		return ( f.kind == TypeKind::Byte and byte_partner( t ) ) or
+		       ( t.kind == TypeKind::Byte and byte_partner( f ) );
+	}
+
 	/// Types whose values are held in memory and passed by pointer
 	[[nodiscard]] inline bool is_aggregate( TypePtr t ) {
 		switch( get_type_info( t ).kind ) {
@@ -131,6 +180,7 @@ namespace daw::basically::check {
 		case TypeKind::UnsignedInteger:
 		case TypeKind::Float:
 		case TypeKind::Byte:
+		case TypeKind::Char8:
 		case TypeKind::CodePoint:
 		case TypeKind::Class:
 			return false;
@@ -184,6 +234,7 @@ namespace daw::basically::check {
 		case TypeKind::Boolean:
 		case TypeKind::String:
 		case TypeKind::Byte:
+		case TypeKind::Char8:
 		case TypeKind::CodePoint:
 		case TypeKind::Array:
 		case TypeKind::Class:

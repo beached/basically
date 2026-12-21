@@ -74,6 +74,7 @@ namespace daw::basically::lexer {
 		  { "ALIAS", LexTypes::Alias },
 		  { "AS", LexTypes::As },
 		  { "BREAK", LexTypes::Break },
+		  { "CACHE", LexTypes::Cache },
 		  { "CASE", LexTypes::Case },
 		  { "CATCH", LexTypes::Catch },
 		  { "CLASS", LexTypes::Class },

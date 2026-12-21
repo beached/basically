@@ -47,6 +47,23 @@ ENDOPERATOR
 ' Terminates the program: a bug or a precondition violation, not an error
 DECLARE FUNCTION PreconditionViolation INTRINSIC "trap" ( )
 
+' Unicode, from utf8proc.  Names starting with __ can only be used in the
+' prelude.  An offset outside units is a precondition violation, and so are
+' units that are not valid UTF-8 where they are expected to be.
+'
+' Reads the code point that starts at offset into cp, and gives the number of
+' units it has.  Units that are not valid UTF-8 give a negative number and
+' leave cp unchanged
+DECLARE FUNCTION __utf8proc_iterate INTRINSIC "utf8proc_iterate" ( units AS Char8[], offset AS Int64, cp AS CodePoint MUTABLE ) AS Int64
+' Whether a grapheme ends between two code points.  state, initially 0, carries
+' what is needed from one call to the next along a string
+DECLARE FUNCTION __utf8proc_grapheme_break_stateful INTRINSIC "utf8proc_grapheme_break_stateful" ( first AS CodePoint, second AS CodePoint, state AS Int32 MUTABLE ) AS Boolean
+' The units in normalization form C, with canonically equivalent text written
+' the same way
+DECLARE FUNCTION __utf8proc_NFC INTRINSIC "utf8proc_NFC" ( units AS Char8[] ) AS Char8[]
+' Appends the UTF-8 units of cp
+DECLARE FUNCTION __utf8proc_encode_char INTRINSIC "utf8proc_encode_char" ( cp AS CodePoint, units AS Char8[] MUTABLE )
+
 ' Whether an integer operation would overflow.  The operations themselves wrap
 DECLARE FUNCTION AddOverflows INTRINSIC "add_overflows" ( lhs, rhs ) AS Boolean
 DECLARE FUNCTION SubOverflows INTRINSIC "sub_overflows" ( lhs, rhs ) AS Boolean

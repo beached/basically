@@ -26,6 +26,9 @@ namespace daw::basically::ast {
 		ASTNodeExpressionPtr rhs{ };
 		ASTNodeExpressionTypeNamePtr type{ };
 		Access access = Access::Default;
+		/// A CACHE VAR member: a function that does not otherwise change its
+		/// object may change it, as it only remembers what can be worked out again
+		bool is_cache = false;
 		/// The variable's type, set by the checking pass
 		ASTNodeExpressionTypeName const *checked_type = nullptr;
 
@@ -41,8 +44,8 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
-			  R"({{"type":"var statement","identifier":{},"access":"{}","as":{},"rhs":{}}})",
-			  ast::to_json( identifier ), to_string( access ), ast::to_json( type ),
+			  R"({{"type":"var statement","identifier":{},"access":"{}","cache":{},"as":{},"rhs":{}}})",
+			  ast::to_json( identifier ), to_string( access ), is_cache, ast::to_json( type ),
 			  ast::to_json( rhs ) );
 		}
 
@@ -54,6 +57,7 @@ namespace daw::basically::ast {
 			  clone_node( identifier ), clone_node( rhs ) );
 			result->type = clone_node( type );
 			result->access = access;
+			result->is_cache = is_cache;
 			return result;
 		}
 	};

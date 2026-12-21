@@ -64,16 +64,21 @@ VAR f = c AS Fahrenheit
   * Strings are text, not bytes.  They are Unicode and stored as UTF-8
   * There is a single string type.  A read-only `String` parameter already acts as a view, and substrings passed to read-only parameters behave as if copied, so the compiler may pass a view instead
   * The elements of a `String` are `Char`s, user-perceived characters.  `s[i]` is the `i`th `Char` and `s.Size()` is the number of `Char`s, e.g. `"é"` has a `Size()` of 1 whether it is stored as one code point or as `e` followed by a combining accent
-  * `s.CodePoints()` and `s.Bytes()` give the string's code points and its UTF-8 bytes
+  * `s.CodePoints()` and `s.CodeUnits()` give the string's code points and its UTF-8 code units, as `CodePoint[]` and `Char8[]`
   * Equality compares text: canonically equivalent strings are equal, such as the two forms of `"é"` above.  Ordering compares the strings' normalized code points and is not locale aware
   * Character boundaries and equivalence follow the Unicode version the compiler was built with
   * `s[i]` and `Size()` do not rescan the string each time.  A string records when it is all ASCII without `"\r\n"`, in which case each byte is a `Char`; otherwise it caches its `Char` count once counted, and on the first indexed access builds an index of the byte offset of every 64th `Char`.  Changing a string discards these.  `FOREACH c IN s` takes constant time per `Char`
   * Foreign strings are converted to and from `String` at the FFI boundary (see [Strings](#strings))
-  * `String` is a class in the prelude, not a compiler built-in.  It stores its UTF-8 in a built-in array of bytes (see [Arrays](#arrays)) along with the cached information above, so copying, moving and destroying a `String` is that of its members
-  * A string literal is a `String` whose bytes are in read-only data.  It borrows them: copying it copies no bytes, and the first change copies them to the heap
+  * `String` is a class in the prelude, not a compiler built-in.  It stores its UTF-8 in a `Char8[]` (see [Arrays](#arrays)) along with the cached information above, held in `CACHE VAR` members (see [Classes](#classes)), so copying, moving and destroying a `String` is that of its members
+  * `String( units AS Char8[] )` makes a string from UTF-8 units.  Units that are not valid UTF-8 are a precondition violation
+  * Input, such as from a file or the network, is `Byte[]`.  `DecodeUtf8( bytes AS Byte[] ) AS String` makes a string from it, and throws when it is not valid UTF-8
+  * A string literal is a `String` whose units are in read-only data.  It borrows them: copying it copies no units, and the first change copies them to the heap
+  * The Unicode rules, for graphemes, normalization and UTF-8, come from [utf8proc](https://github.com/JuliaStrings/utf8proc), which compiled programs that use them are linked with
 * `Char` A user-perceived character, a Unicode extended grapheme cluster, the element type of `String`.  It can hold more than one code point
 * `CodePoint` A Unicode scalar value, the element type of `s.CodePoints()`
-* `Byte` an 8bit type that has no operations other than can be converted to other 8bit types, such as `Int8`/`UInt8`
+* `Char8` A UTF-8 code unit, the element type of `s.CodeUnits()`.  A code unit is part of the encoding of a character, not a character
+* `Char8` and `CodePoint` are text, not numbers.  They compare with their own type, `=`, `<>`, `<`, `<=`, `>` and `>=`, in code unit or code point order, and have no arithmetic.  `AS` converts them to and from integers, checked like the numeric conversions; a `CodePoint` must also be a Unicode scalar value, at most `&H10FFFF` and not a surrogate
+* `Byte` an 8bit type that has no operations other than can be converted to other 8bit types, such as `Int8`/`UInt8`/`Char8`.  It is data that is not known to be text
 
 ### Literals
 * Integers can be written in decimal, hexadecimal `&H1F`, or binary `&B1010`.  `_` can be used as a digit separator, e.g. `1_000_000`
@@ -295,6 +300,7 @@ e.g
 * Inside a class's functions, a member's name on its own is that member of `ME`, unless a variable or parameter has the same name.  A member function's name on its own calls it on `ME`
 * Members are `PUBLIC` by default.  `PRIVATE` before a member variable or function makes it accessible only to the class's own functions.  `PUBLIC` can be stated explicitly.  The modifier applies only to the declaration it precedes
   e.g. `PRIVATE VAR x = Int32()`, `PUBLIC FUNCTION Size() AS Int64`
+* `PRIVATE CACHE VAR` declares a cache: a member that remembers what can be worked out again from the others, such as a count.  Changing a cache does not change its object, so a function that only changes caches can be called on a read-only object, and a read-only parameter it is called on is not copied.  A cache must be `PRIVATE`.  It is copied with its object, and is left out of default equality and conversion to `String`
 * Code needed to cleanup after the class goes into a parameterless function that is named after the class identifier prefixed with a `~`.  An exception that escapes a destructor terminates the program
 * There is no inheritance and there are no static members
 * A class cannot contain itself, directly or through other classes.  An array of it is allowed, e.g. `VAR children AS Node[]` in `CLASS Node`, as the array's elements are on the heap.  Recursive data uses arrays
@@ -439,6 +445,7 @@ ENDFUNCTION
 * An untyped parameter of an intrinsic is generic, as in a `FUNCTION`
 * Intrinsics with no preconditions, such as arithmetic and conversions, can be called from any code.  Intrinsics that can break the lifetime guarantees, such as raw memory, are unsafe operations
 * The compiler rejects unknown intrinsic names and signatures that do not match.  Intrinsic names are tied to the compiler and are not stable; user code should use the prelude's wrappers
+* Names starting with `__` are reserved for the prelude, and user code cannot use them.  The prelude's Unicode support uses them for utf8proc's functions, e.g. `__utf8proc_iterate`, so that `String` can be written before FFI exists, as FFI itself needs strings.  They take and give arrays and are bounds checked, so they are safe
 
 ```basic
 DECLARE FUNCTION AddInt32 INTRINSIC "add" ( a AS Int32, b AS Int32 ) AS Int32

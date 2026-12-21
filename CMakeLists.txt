@@ -85,7 +85,10 @@ foreach( test_source ${PROGRAM_TESTS} )
 	          COMMAND "${CMAKE_COMMAND}"
 	                  "-DCOMPILER=$<TARGET_FILE:${PROJECT_NAME}>"
 	                  "-DLLI=${LLI_EXECUTABLE}"
+	                  "-DUTF8PROC=$<TARGET_FILE:basically_utf8proc>"
 	                  "-DSOURCE=${test_source}"
 	                  "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests"
 	                  -P "${CMAKE_SOURCE_DIR}/tests/run_program.cmake" )
 endforeach( )
+# The tests' programs need utf8proc built before they run
+add_dependencies( ${PROJECT_NAME} basically_utf8proc )

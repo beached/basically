@@ -22,6 +22,7 @@ namespace daw::basically {
 		As,
 		Block,
 		Break,
+		Cache,
 		Case,
 		Catch,
 		Class,

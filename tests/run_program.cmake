@@ -3,18 +3,27 @@
 #   ' EXPECT: trap              compiles, and running it stops at a precondition
 #                               violation
 #   ' EXPECT: error <text>      does not compile, with <text> in the error
-# An optional second line, ' WARNING: <text>, expects a warning containing
-# <text>.  Without it, compiling must give no warning
-# Arguments: COMPILER, LLI, SOURCE, WORK_DIR
-file( STRINGS "${SOURCE}" header_lines LIMIT_COUNT 2 )
+# Optional lines after it:
+#   ' WARNING: <text>           expects a warning containing <text>.  Without
+#                               it, compiling must give no warning
+#   ' FLAGS: <flags>            passes <flags> to the compiler, such as
+#                               --allow-reserved to test the prelude's intrinsics
+# Arguments: COMPILER, LLI, UTF8PROC, SOURCE, WORK_DIR
+file( STRINGS "${SOURCE}" header_lines LIMIT_COUNT 3 )
 list( GET header_lines 0 first_line )
 set( expect_warning "" )
+set( compile_flags "" )
 list( LENGTH header_lines header_count )
-if( header_count GREATER 1 )
-	list( GET header_lines 1 second_line )
-	if( second_line MATCHES "^' WARNING: (.*)$" )
-		set( expect_warning "${CMAKE_MATCH_1}" )
-	endif()
+math( EXPR last_header "${header_count} - 1" )
+if( last_header GREATER 0 )
+	foreach( n RANGE 1 ${last_header} )
+		list( GET header_lines ${n} line )
+		if( line MATCHES "^' WARNING: (.*)$" )
+			set( expect_warning "${CMAKE_MATCH_1}" )
+		elseif( line MATCHES "^' FLAGS: (.*)$" )
+			separate_arguments( compile_flags UNIX_COMMAND "${CMAKE_MATCH_1}" )
+		endif()
+	endforeach()
 endif()
 if( NOT first_line MATCHES "^' EXPECT: (exit|trap|error) ?(.*)$" )
 	message( FATAL_ERROR "${SOURCE} does not start with an EXPECT line" )
@@ -25,7 +34,7 @@ set( expect_arg "${CMAKE_MATCH_2}" )
 get_filename_component( name "${SOURCE}" NAME_WE )
 file( MAKE_DIRECTORY "${WORK_DIR}" )
 set( ir "${WORK_DIR}/${name}.ll" )
-execute_process( COMMAND "${COMPILER}" "${SOURCE}"
+execute_process( COMMAND "${COMPILER}" ${compile_flags} "${SOURCE}"
                  OUTPUT_FILE "${ir}"
                  ERROR_VARIABLE compile_errors
                  RESULT_VARIABLE compile_result )
@@ -57,7 +66,8 @@ else()
 endif()
 # A trap kills lli with a signal.  Without this, lli spends seconds
 # symbolizing a stack trace of itself
-execute_process( COMMAND env LLVM_DISABLE_SYMBOLIZATION=1 "${LLI}" "${ir}"
+# Programs that use Unicode call utf8proc
+execute_process( COMMAND env LLVM_DISABLE_SYMBOLIZATION=1 "${LLI}" "--dlopen=${UTF8PROC}" "${ir}"
                  RESULT_VARIABLE run_result
                  OUTPUT_QUIET ERROR_QUIET )
 if( expect STREQUAL "trap" )

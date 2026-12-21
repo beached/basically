@@ -20,20 +20,25 @@
 
 namespace {
 	int usage( ) {
-		std::cerr << "Usage: basically [--ast] source.bas\n"
+		std::cerr << "Usage: basically [--ast] [--allow-reserved] source.bas\n"
 		             "  Prints the LLVM IR for the program, or with --ast its "
-		             "syntax tree as JSON\n";
+		             "syntax tree as JSON\n"
+		             "  --allow-reserved lets the program use the names starting "
+		             "with __ that the prelude uses, to test them\n";
 		return 2;
 	}
 } // namespace
 
 int main( int argc, char **argv ) {
 	bool show_ast = false;
+	bool allow_reserved = false;
 	char const *path = nullptr;
 	for( int n = 1; n < argc; ++n ) {
 		auto const arg = std::string_view( argv[n] );
 		if( arg == "--ast" ) {
 			show_ast = true;
+		} else if( arg == "--allow-reserved" ) {
+			allow_reserved = true;
 		} else if( path == nullptr and not arg.starts_with( "-" ) ) {
 			path = argv[n];
 		} else {
@@ -55,7 +60,7 @@ int main( int argc, char **argv ) {
 	auto lex_parts = daw::vector(
 	  daw::basically::lexer::lex_iter( daw::string_view( source ) ),
 	  daw::basically::lexer::lex_iter{ } );
-	auto ast = daw::basically::parser::parse( lex_parts );
+	auto ast = daw::basically::parser::parse( lex_parts, allow_reserved );
 	if( show_ast ) {
 		std::cout << daw::basically::ast::to_json( ast ) << '\n';
 		return 0;

@@ -16,6 +16,111 @@
 
 namespace daw::basically::ast {
 	namespace {
+		/// The units of a Char8[] from offset on, after checking that offset is
+		/// one of its elements
+		[[nodiscard]] llvm::Value *units_from( compile::generate_code_state &state,
+		                                       llvm::Value *units, llvm::Value *offset ) {
+			auto &b = state.builder;
+			state.trap_if( b.CreateICmpUGE( offset, state.array_size( units ) ), "utf8.offset" );
+			return b.CreateGEP( llvm::Type::getInt8Ty( state.ctx ), state.array_data( units ),
+			                    offset );
+		}
+
+		/// The utf8proc functions, for the prelude's Unicode support.  Their
+		/// arguments are the units of a Char8[], and their results are stored
+		/// the way Basically stores them
+		[[nodiscard]] bool generate_utf8proc( compile::generate_code_state &state,
+		                                      ASTNodeStatementFunction const &f,
+		                                      std::string_view name ) {
+			auto &b = state.builder;
+			auto &ctx = state.ctx;
+			auto *i1 = llvm::Type::getInt1Ty( ctx );
+			auto *i32 = llvm::Type::getInt32Ty( ctx );
+			auto *i64 = llvm::Type::getInt64Ty( ctx );
+			auto *ptr = llvm::PointerType::getUnqual( ctx );
+			// A parameter's storage: the argument for one passed by pointer or
+			// MUTABLE, otherwise the local holding its value
+			auto place = [&]( std::size_t n ) { return state.storage.at( f.params[n].get( ) ); };
+			auto value = [&]( std::size_t n ) {
+				return b.CreateLoad( state.llvm_type( f.params[n]->checked_type ), place( n ) );
+			};
+			if( name == "utf8proc_iterate" ) {
+				auto *units = place( 0 );
+				auto *offset = value( 1 );
+				auto *from = units_from( state, units, offset );
+				auto *remaining = b.CreateSub( state.array_size( units ), offset );
+				auto *decoded = state.create_local( i32, "decoded" );
+				auto iterate = state.module->getOrInsertFunction(
+				  "utf8proc_iterate", llvm::FunctionType::get( i64, { ptr, i64, ptr }, false ) );
+				auto *count = b.CreateCall( iterate, { from, remaining, decoded } );
+				// The code point is only stored when the units are valid
+				auto *valid = b.CreateICmpSGT( count, llvm::ConstantInt::get( i64, 0 ) );
+				b.CreateStore( b.CreateSelect( valid, b.CreateLoad( i32, decoded ),
+				                               b.CreateLoad( i32, place( 2 ) ) ),
+				               place( 2 ) );
+				b.CreateRet( count );
+				return true;
+			}
+			if( name == "utf8proc_grapheme_break_stateful" ) {
+				auto *type = llvm::FunctionType::get( i1, { i32, i32, ptr }, false );
+				auto grapheme_break =
+				  state.module->getOrInsertFunction( "utf8proc_grapheme_break_stateful", type );
+				if( auto *callee = llvm::dyn_cast<llvm::Function>( grapheme_break.getCallee( ) ) ) {
+					// A C bool is returned zero extended
+					callee->addRetAttr( llvm::Attribute::ZExt );
+				}
+				auto *call = b.CreateCall( grapheme_break, { value( 0 ), value( 1 ), place( 2 ) } );
+				call->addRetAttr( llvm::Attribute::ZExt );
+				b.CreateRet( call );
+				return true;
+			}
+			if( name == "utf8proc_NFC" ) {
+				auto *units = place( 0 );
+				auto *result = state.current_sret;
+				auto *size = state.array_size( units );
+				auto *func = b.GetInsertBlock( )->getParent( );
+				auto *empty = llvm::BasicBlock::Create( ctx, "nfc.empty", func );
+				auto *map = llvm::BasicBlock::Create( ctx, "nfc.map", func );
+				b.CreateCondBr( b.CreateICmpEQ( size, llvm::ConstantInt::get( i64, 0 ) ), empty, map );
+				b.SetInsertPoint( empty );
+				auto *zero = llvm::ConstantInt::get( i64, 0 );
+				state.store_array( result, llvm::ConstantPointerNull::get( ptr ), zero, zero );
+				b.CreateRetVoid( );
+				b.SetInsertPoint( map );
+				// utf8proc_map allocates the result with malloc, as arrays do.  It
+				// adds a terminating 0, so its capacity is one more than its size
+				auto *mapped = state.create_local( ptr, "mapped" );
+				auto map_function = state.module->getOrInsertFunction(
+				  "utf8proc_map", llvm::FunctionType::get( i64, { ptr, i64, ptr, i32 }, false ) );
+				constexpr unsigned stable = 1U << 1U;
+				constexpr unsigned compose = 1U << 3U;
+				auto *count =
+				  b.CreateCall( map_function, { state.array_data( units ), size, mapped,
+				                                llvm::ConstantInt::get( i32, stable | compose ) } );
+				state.trap_if( b.CreateICmpSLT( count, zero ), "utf8.invalid" );
+				state.store_array( result, b.CreateLoad( ptr, mapped ), count,
+				                   b.CreateAdd( count, llvm::ConstantInt::get( i64, 1 ) ) );
+				b.CreateRetVoid( );
+				return true;
+			}
+			if( name == "utf8proc_encode_char" ) {
+				// A code point has at most 4 units
+				auto *units = place( 1 );
+				auto *size = state.array_size( units );
+				b.CreateCall( state.reserve_functions.at( f.params[1]->checked_type ),
+				              { units, b.CreateAdd( size, llvm::ConstantInt::get( i64, 4 ) ) } );
+				auto *end =
+				  b.CreateGEP( llvm::Type::getInt8Ty( ctx ), state.array_data( units ), size );
+				auto encode = state.module->getOrInsertFunction(
+				  "utf8proc_encode_char", llvm::FunctionType::get( i64, { i32, ptr }, false ) );
+				auto *count = b.CreateCall( encode, { value( 0 ), end } );
+				b.CreateStore( b.CreateAdd( size, count ), state.array_field( units, 1 ) );
+				b.CreateRetVoid( );
+				return true;
+			}
+			return false;
+		}
+
 		/// The body of a DECLAREd INTRINSIC.  The checking pass has checked its
 		/// signature
 		void generate_intrinsic( compile::generate_code_state &state,
@@ -23,6 +128,9 @@ namespace daw::basically::ast {
 		                         llvm::Function &func ) {
 			auto &b = state.builder;
 			std::string_view const name = f.intrinsic;
+			if( generate_utf8proc( state, f, name ) ) {
+				return;
+			}
 			if( name == "trap" ) {
 				// A precondition violation terminates the program
 				func.addFnAttr( llvm::Attribute::NoReturn );

@@ -1,0 +1,8 @@
+' EXPECT: error A CACHE VAR must be PRIVATE: PRIVATE CACHE VAR
+CLASS Numbers
+	CACHE VAR total = Int64( 0 )
+ENDCLASS
+
+FUNCTION Main( args AS String[] ) AS Int32
+	RETURN 0
+ENDFUNCTION

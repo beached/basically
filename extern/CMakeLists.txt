@@ -18,3 +18,20 @@ FetchContent_Declare(
 
 FetchContent_MakeAvailable( header_libraries )
 
+# utf8proc gives the prelude Unicode's rules: graphemes, normalization and
+# UTF-8.  Compiled programs call it, the compiler does not.  It is built as a
+# shared library so that lli can load it when running the tests.  Its own
+# CMakeLists.txt is not used; SOURCE_SUBDIR names a folder it does not have
+FetchContent_Declare(
+        utf8proc
+        GIT_REPOSITORY https://github.com/JuliaStrings/utf8proc.git
+        GIT_TAG v2.12.0
+        SOURCE_SUBDIR not-used
+)
+FetchContent_MakeAvailable( utf8proc )
+add_library( basically_utf8proc SHARED "${utf8proc_SOURCE_DIR}/utf8proc.c" )
+set_target_properties( basically_utf8proc PROPERTIES OUTPUT_NAME utf8proc C_VISIBILITY_PRESET hidden )
+target_compile_definitions( basically_utf8proc PRIVATE UTF8PROC_EXPORTS )
+# It is third party C, so the project's C++ warning options do not apply
+set_property( TARGET basically_utf8proc PROPERTY COMPILE_OPTIONS "" )
+target_include_directories( basically_utf8proc PUBLIC "${utf8proc_SOURCE_DIR}" )

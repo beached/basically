@@ -660,6 +660,46 @@ namespace daw::basically::check {
 					                    "Boolean" );
 					return;
 				}
+				// The utf8proc functions, for the prelude
+				auto const signature = [&]( std::vector<std::string_view> const &params,
+				                            std::string_view result ) {
+					auto matches = f.params.size( ) == params.size( );
+					for( std::size_t n = 0; matches and n < params.size( ); ++n ) {
+						auto const &p = *f.params[n];
+						auto const mutable_param = params[n].ends_with( " MUTABLE" );
+						auto type = params[n].substr( 0, params[n].find( ' ' ) );
+						auto const rank = type.ends_with( "[]" ) ? 1U : 0U;
+						type = type.substr( 0, type.size( ) - 2U * rank );
+						matches = p.checked_type == prog.types.get( type, rank ) and
+						          p.is_mutable == mutable_param;
+					}
+					auto const want = result.empty( ) ? nullptr
+					                  : result.ends_with( "[]" )
+					                    ? prog.types.get( result.substr( 0, result.size( ) - 2 ), 1 )
+					                    : prog.types.get( result );
+					auto text = std::string( "( " );
+					for( std::size_t n = 0; n < params.size( ); ++n ) {
+						text += ( n ? ", " : "" ) + std::string( params[n] );
+					}
+					text += " )";
+					if( not result.empty( ) ) {
+						text += " AS " + std::string( result );
+					}
+					fail_if( not matches or f.checked_result_type != want,
+					         std::format( "{} has the signature {}", describe, text ) );
+				};
+				if( name == "utf8proc_iterate" ) {
+					return signature( { "Char8[]", "Int64", "CodePoint MUTABLE" }, "Int64" );
+				}
+				if( name == "utf8proc_grapheme_break_stateful" ) {
+					return signature( { "CodePoint", "CodePoint", "Int32 MUTABLE" }, "Boolean" );
+				}
+				if( name == "utf8proc_NFC" ) {
+					return signature( { "Char8[]" }, "Char8[]" );
+				}
+				if( name == "utf8proc_encode_char" ) {
+					return signature( { "CodePoint", "Char8[] MUTABLE" }, "" );
+				}
 				fail( std::format( "Unknown {}", describe ) );
 			}
 
@@ -945,6 +985,17 @@ namespace daw::basically::check {
 						  *op.left, *op.right, ( arithmetic or bitwise ) ? hint : nullptr );
 						fail_if( not l or not r,
 						         std::format( "The operands of {} need values", name ) );
+						if( is_text_unit( l ) or is_text_unit( r ) ) {
+							// Char8 and CodePoint compare with their own type, and have no
+							// arithmetic
+							auto const describe =
+							  std::format( "{} {} {}", type_name( l ), name, type_name( r ) );
+							fail_if( not comparison,
+							         std::format( "{} has no arithmetic: {}.  Convert it with AS",
+							                      type_name( is_text_unit( l ) ? l : r ), describe ) );
+							fail_if( l != r, std::format( "Cannot compare {}.  Convert with AS", describe ) );
+							return boolean;
+						}
 						bool const builtin_types = ( is_numeric( l ) or is_boolean( l ) ) and
 						                           ( is_numeric( r ) or is_boolean( r ) );
 						if( builtin_types ) {
@@ -1643,7 +1694,7 @@ namespace daw::basically::check {
 					fail_if( not from, "AS needs a value to convert" );
 					// The conversions between numeric types are built in, and a value
 					// converts to its own type
-					if( from == to or ( is_numeric( from ) and is_numeric( to ) ) ) {
+					if( builtin_conversion( from, to ) ) {
 						return to;
 					}
 					return check_conversion( *p, from, to );
@@ -2102,6 +2153,11 @@ namespace daw::basically::check {
 				}
 				if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( e ); id ) {
 					if( prog.member_of.contains( id->declaration ) ) {
+						// Changing a CACHE VAR does not change its object
+						if( auto const *v = dynamic_cast<ASTNodeStatementVar const *>( id->declaration );
+						    v and v->is_cache ) {
+							return nullptr;
+						}
 						return &self;
 					}
 					// Changing a FOREACH element changes the group
@@ -2113,6 +2169,9 @@ namespace daw::basically::check {
 					return id->declaration;
 				}
 				if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( e ); m ) {
+					if( m->declaration and m->declaration->is_cache ) {
+						return nullptr;
+					}
 					return changed_root( m->object.get( ), self );
 				}
 				if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( e );

@@ -47,6 +47,7 @@ namespace daw::basically::compile {
 		case check::TypeKind::SignedInteger:
 		case check::TypeKind::UnsignedInteger:
 		case check::TypeKind::Byte:
+		case check::TypeKind::Char8:
 		case check::TypeKind::CodePoint:
 			return llvm::Type::getIntNTy( ctx, info.bits );
 		case check::TypeKind::Float:
@@ -87,6 +88,7 @@ namespace daw::basically::compile {
 		case check::TypeKind::Boolean:
 		case check::TypeKind::String:
 		case check::TypeKind::Byte:
+		case check::TypeKind::Char8:
 		case check::TypeKind::CodePoint:
 		case check::TypeKind::Array:
 		case check::TypeKind::Class:
@@ -478,6 +480,7 @@ namespace daw::basically::compile {
 		case check::TypeKind::Float:
 		case check::TypeKind::String:
 		case check::TypeKind::Byte:
+		case check::TypeKind::Char8:
 		case check::TypeKind::CodePoint:
 			return false;
 		}
