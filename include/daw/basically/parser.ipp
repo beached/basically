@@ -845,17 +845,41 @@ namespace daw::basically::parser {
 			  std::move( block_false ) );
 		}
 
+		/// A block followed by IF condition THEN BREAK, for loops that test at the
+		/// start or end
+		[[nodiscard]] constexpr ast::ASTNodePtr
+		make_break_if( ast::ASTNodeExpressionPtr condition ) {
+			auto cond_body = daw::make_unique<ast::ASTNodeBlock>( );
+			cond_body->append( daw::make_unique<ast::ASTNodeStatementBreak>( ) );
+			return daw::make_unique<ast::ASTNodeStatementIfElseEndIf>(
+			  std::move( condition ), std::move( cond_body ) );
+		}
+
+		/// An infix operator call, lhs op rhs, using the registered operator
+		[[nodiscard]] constexpr ast::ASTNodeExpressionPtr
+		make_infix( daw::string_view name, ast::ASTNodeExpressionPtr lhs,
+		            ast::ASTNodeExpressionPtr rhs, parser_state &state ) {
+			auto op = state.find_op( name, operator_type::Infix );
+			daw_fail_if( not op, "Required infix operator is not defined" );
+			return daw::make_unique<ast::ASTNodeExpressionOperatorCall>(
+			  op->name, op->precedence, std::move( lhs ), std::move( rhs ) );
+		}
+
 		/// FOR counter = start TO last {STEP step} ... NEXT.  FOR has been
-		/// consumed
+		/// consumed.  It becomes a WHILE loop in its own scope
+		///   VAR counter = start
+		///   LOOP
+		///     IF NOT (counter < last) THEN BREAK
+		///     ...
+		///   STEP BLOCK, also run by CONTINUE
+		///     counter = counter + (step)
+		///   ENDLOOP
 		[[nodiscard]] constexpr ast::ASTNodePtr
 		parse_statement_loop_for( lexer_range &lex_parts, parser_state &state ) {
 			auto counter_name =
 			  expect_identifier( lex_parts, "Expected counter name after FOR" );
 			expect( lex_parts, LexTypes::Equal, "Expected = after FOR loop counter" );
-			auto counter_init =
-			  daw::make_unique<ast::ASTNodeExpressionOperatorBuiltinAssignment>(
-			    daw::make_unique<ast::ASTNodeIdentifier>( counter_name ),
-			    parse_expression<LexTypes::To>( lex_parts, state ) );
+			auto start_expr = parse_expression<LexTypes::To>( lex_parts, state );
 			expect( lex_parts, LexTypes::To, "Expected TO in FOR loop" );
 			auto last_expr =
 			  parse_expression<LexTypes::Step, LexTypes::EndOfLine>( lex_parts, state );
@@ -863,17 +887,40 @@ namespace daw::basically::parser {
 				if( accept( lex_parts, LexTypes::Step ) ) {
 					return parse_expression<LexTypes::EndOfLine>( lex_parts, state );
 				}
-				return daw::make_unique<ast::ASTNodeExpressionValueInt32>(
-				  1, ast::IsConstant::Yes );
+				return make_unsigned_literal( 1U );
 			}( );
 			expect( lex_parts, LexTypes::EndOfLine,
 			        "Expected end of line at end of FOR statement" );
-			auto loop_body = parse_loop_body<LexTypes::Next>( lex_parts, state );
+
+			auto counter = [&] {
+				return daw::make_unique<ast::ASTNodeIdentifier>( counter_name );
+			};
+
+			auto loop_body = daw::make_unique<ast::ASTNodeBlock>( );
+			loop_body->append( make_break_if( negate_expression(
+			  make_infix( "<", counter( ), std::move( last_expr ), state ),
+			  state ) ) );
+			loop_body =
+			  parse_loop_body<LexTypes::Next>( lex_parts, state, std::move( loop_body ) );
 			expect( lex_parts, LexTypes::Next, "Expected NEXT at end of FOR loop" );
 			expect_end_of_statement( lex_parts );
-			return daw::make_unique<ast::ASTNodeStatementLoopFor>(
-			  std::move( counter_init ), std::move( last_expr ),
-			  std::move( step_expr ), std::move( loop_body ) );
+			// counter = counter + (step), in the loop's step block so that CONTINUE
+			// runs it
+			auto step_body = daw::make_unique<ast::ASTNodeBlock>( );
+			step_body->append(
+			  daw::make_unique<ast::ASTNodeExpressionOperatorBuiltinAssignment>(
+			    counter( ),
+			    make_infix( "+", counter( ),
+			                daw::make_unique<ast::ASTNodeExpressionBracketed>(
+			                  std::move( step_expr ) ),
+			                state ) ) );
+
+			auto scope = daw::make_unique<ast::ASTNodeBlock>( );
+			scope->append( daw::make_unique<ast::ASTNodeStatementVar>(
+			  counter( ), std::move( start_expr ) ) );
+			scope->append( daw::make_unique<ast::ASTNodeStatementLoopLoopEndLoop>(
+			  std::move( loop_body ), std::move( step_body ) ) );
+			return scope;
 		}
 
 		/// FOREACH element IN group ... NEXT.  FOREACH has been consumed
@@ -891,16 +938,6 @@ namespace daw::basically::parser {
 			expect_end_of_statement( lex_parts );
 			return daw::make_unique<ast::ASTNodeStatementLoopForEach>(
 			  element, std::move( group ), std::move( loop_body ) );
-		}
-
-		/// A block followed by IF condition THEN BREAK, for loops that test at the
-		/// start or end
-		[[nodiscard]] constexpr ast::ASTNodePtr
-		make_break_if( ast::ASTNodeExpressionPtr condition ) {
-			auto cond_body = daw::make_unique<ast::ASTNodeBlock>( );
-			cond_body->append( daw::make_unique<ast::ASTNodeStatementBreak>( ) );
-			return daw::make_unique<ast::ASTNodeStatementIfElseEndIf>(
-			  std::move( condition ), std::move( cond_body ) );
 		}
 
 		/// WHILE condition ... WEND becomes LOOP IF NOT condition THEN BREAK ...

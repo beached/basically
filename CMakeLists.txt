@@ -46,7 +46,6 @@ set( SOURCE_FILES
 		 src/daw/basically/generate_code/statement_function_builtin.cpp
 		 src/daw/basically/generate_code/statement_function_user.cpp
 		 src/daw/basically/generate_code/statement_if_else_endif.cpp
-		 src/daw/basically/generate_code/statement_loop_for.cpp
 		 src/daw/basically/generate_code/statement_loop_for_each.cpp
 		 src/daw/basically/generate_code/statement_loop_loop_loopend.cpp
 		 src/daw/basically/generate_code/statement_operator.cpp

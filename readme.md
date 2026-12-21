@@ -140,7 +140,7 @@ PRIVATE VAR n AS Int64    ' a private class member
 ### Loops
 * `FOR counter = start_expr TO last_expr {STEP by_how_much_expr}`...`NEXT`
   * `last_expr` and `by_how_much_expr` are evaluated before every iteration
-  * `TO` is inclusive.  A negative `STEP` counts down.  A `STEP` of 0 is a precondition violation
+  * `TO` is exclusive: the loop runs while `counter < last_expr`.  A negative `STEP` counts down.  A `STEP` of 0 is a precondition violation
   * The counter is declared by the loop, has the type of `start_expr`, and is not visible after `NEXT`
 * `FOREACH element IN group`...`NEXT`
   * When `group` is an array it must be one dimensional; multidimensional arrays are looped over by index with `FOR` and `Size( dim )`
