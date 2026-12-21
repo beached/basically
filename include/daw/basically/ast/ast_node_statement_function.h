@@ -26,6 +26,9 @@ namespace daw::basically::ast {
 		std::string name{ };
 		ASTNodeExpressionTypeNamePtr type{ };
 		bool is_mutable = false;
+		/// A CString of a LIB function: a String that is passed to C as a pointer
+		/// to 0 terminated units
+		bool is_c_string = false;
 		ASTNodeExpressionPtr default_value{ };
 		/// The parameter's type, set by the checking pass
 		ASTNodeExpressionTypeName const *checked_type = nullptr;
@@ -48,6 +51,7 @@ namespace daw::basically::ast {
 			auto result = daw::make_unique<ASTNodeStatementFunctionParam>( name );
 			result->type = clone_node( type );
 			result->is_mutable = is_mutable;
+			result->is_c_string = is_c_string;
 			result->default_value = clone_node( default_value );
 			return result;
 		}
@@ -64,6 +68,10 @@ namespace daw::basically::ast {
 		bool is_unsafe = false;
 		/// For a DECLAREd INTRINSIC, the intrinsic that is its body
 		std::string intrinsic{ };
+		/// For a DECLAREd LIB function, the C function it calls and the library
+		/// that has it
+		std::string foreign_name{ };
+		std::string foreign_library{ };
 		/// The result type, set by the checking pass.  Null when there is no
 		/// result
 		ASTNodeExpressionTypeName const *checked_result_type = nullptr;

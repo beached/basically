@@ -22,6 +22,10 @@ namespace daw::basically::ast {
 	struct ASTNodeExpressionValueString : ASTNodeExpressionValue {
 		/// The literal's text, without its quotes and with its escapes as written
 		std::string value;
+		/// Its UTF-8 units, with the escapes replaced, and whether they are all
+		/// ASCII without "\r\n".  Set by the checking pass
+		std::string units{ };
+		bool is_ascii = false;
 
 		[[nodiscard]] constexpr ValueType value_type( ) const noexcept override {
 			return ValueType::String;

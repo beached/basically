@@ -22,7 +22,8 @@ namespace daw::basically::ast {
 				args.push_back( p.get( ) );
 			}
 			// A member function called by name runs on ME
-			return state.call( *target, args, target->owner ? state.current_me : nullptr );
+			return state.call( *target, args, target->owner ? state.current_me : nullptr, nullptr,
+			                   state.current_function );
 		}
 		// The name is a type: Type() is its default value, and Type( value )
 		// converts value implicitly

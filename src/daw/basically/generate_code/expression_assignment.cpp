@@ -28,7 +28,8 @@ namespace daw::basically::ast {
 				args.push_back( i.get( ) );
 			}
 			args.push_back( right.get( ) );
-			return state.call( *ix->setter, args, state.address_of( *ix->target ) );
+			return state.call( *ix->setter, args, state.address_of( *ix->target ), nullptr,
+			                   state.root_of( *ix->target ) );
 		}
 		if( check::is_object( t ) ) {
 			// The new value is built first, so p = p works, then the old one is

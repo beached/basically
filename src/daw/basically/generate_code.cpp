@@ -15,20 +15,10 @@
 #include <llvm/Support/raw_ostream.h>
 
 #include <algorithm>
+#include <set>
 #include <string>
 
 namespace daw::basically::compile {
-	llvm::StructType *generate_code_state::string_type( ) {
-		if( auto *t = llvm::StructType::getTypeByName( ctx, "String" ); t ) {
-			return t;
-		}
-		// UTF-8 bytes, size in bytes, capacity, and the metadata word that holds
-		// the ASCII flag, the cached Char count and the index of Char offsets
-		auto *ptr = llvm::PointerType::getUnqual( ctx );
-		auto *i64 = llvm::Type::getInt64Ty( ctx );
-		return llvm::StructType::create( ctx, { ptr, i64, i64, i64 }, "String" );
-	}
-
 	llvm::StructType *generate_code_state::array_type( ) {
 		if( auto *t = llvm::StructType::getTypeByName( ctx, "Array" ); t ) {
 			return t;
@@ -53,8 +43,6 @@ namespace daw::basically::compile {
 		case check::TypeKind::Float:
 			return info.bits == 32 ? llvm::Type::getFloatTy( ctx )
 			                       : llvm::Type::getDoubleTy( ctx );
-		case check::TypeKind::String:
-			return string_type( );
 		case check::TypeKind::Array:
 			return array_type( );
 		case check::TypeKind::Class:
@@ -86,7 +74,6 @@ namespace daw::basically::compile {
 		case check::TypeKind::Float:
 			return builder.CreateFPExt( v, llvm_type( to ) );
 		case check::TypeKind::Boolean:
-		case check::TypeKind::String:
 		case check::TypeKind::Byte:
 		case check::TypeKind::Char8:
 		case check::TypeKind::CodePoint:
@@ -137,11 +124,17 @@ namespace daw::basically::compile {
 		}
 	} // namespace
 
+	ast::ASTNode const *
+	generate_code_state::root_of( ast::ASTNodeExpression const &e ) const {
+		auto const *root = root_variable( e );
+		return root and prog->member_of.contains( root ) ? current_function : root;
+	}
+
 	llvm::Value *generate_code_state::call(
 	  ast::ASTNodeStatementFunctionUser const &f,
 	  std::vector<ast::ASTNodeExpression const *> const &args, llvm::Value *me,
-	  llvm::Value *sret ) {
-		return call_with( f, argument_values( f, args ), me, sret );
+	  llvm::Value *sret, ast::ASTNode const *me_root ) {
+		return call_with( f, argument_values( f, args, me_root ), me, sret );
 	}
 
 	llvm::Value *generate_code_state::call_with( ast::ASTNodeStatementFunctionUser const &f,
@@ -173,7 +166,8 @@ namespace daw::basically::compile {
 
 	std::vector<llvm::Value *> generate_code_state::argument_values(
 	  ast::ASTNodeStatementFunctionUser const &f,
-	  std::vector<ast::ASTNodeExpression const *> const &args ) {
+	  std::vector<ast::ASTNodeExpression const *> const &args,
+	  ast::ASTNode const *me_root ) {
 		auto values = std::vector<llvm::Value *>( );
 		auto argument = [&]( std::size_t n ) -> ast::ASTNodeExpression const & {
 			// A left out argument is the parameter's default value
@@ -189,12 +183,13 @@ namespace daw::basically::compile {
 			}
 			if( check::is_object( param.checked_type ) ) {
 				// Passed as a read-only pointer, unless the same object is also a
-				// MUTABLE argument, which could change it during the call
-				auto const *root = root_variable( arg );
-				bool aliased = false;
+				// MUTABLE argument, or is the object of a member function that
+				// changes it, which could change it during the call
+				auto const *root = root_of( arg );
+				bool aliased = root and f.mutates_me and root == me_root;
 				for( std::size_t m = 0; m < f.params.size( ) and root; ++m ) {
 					aliased = aliased or ( f.params[m]->is_mutable and
-					                       root_variable( argument( m ) ) == root );
+					                       root_of( argument( m ) ) == root );
 				}
 				if( aliased ) {
 					auto *copy = create_local( llvm_type( param.checked_type ), "copy" );
@@ -323,6 +318,9 @@ namespace daw::basically::compile {
 					                      { widen( index, int64_type( ),
 					                               getter->params[0]->checked_type ) } );
 				}
+				if( prog->changed_elements.contains( id ) ) {
+					own_elements( fe.loop->group->checked_type, group );
+				}
 				return checked_element( fe.loop->group->checked_type, group, index );
 			}
 			return storage.at( id->declaration );
@@ -346,8 +344,11 @@ namespace daw::basically::compile {
 		if( auto const *ix = dynamic_cast<ast::ASTNodeExpressionIndex const *>( &e );
 		    ix and not ix->created_element ) {
 			auto *array = address_of( *ix->target );
-			return checked_element( ix->target->checked_type, array,
-			                        generate_as( *ix->indices[0], int64_type( ) ) );
+			auto *index = generate_as( *ix->indices[0], int64_type( ) );
+			if( prog->changed_elements.contains( ix ) ) {
+				own_elements( ix->target->checked_type, array );
+			}
+			return checked_element( ix->target->checked_type, array, index );
 		}
 		daw_fail_if( not check::is_object( e.checked_type ), "Expected an assignable value" );
 		// A class or array value that is not a variable, such as a call's result
@@ -383,7 +384,7 @@ namespace daw::basically::compile {
 				return;
 			}
 			(void)call( *c->target, arguments( c->params ),
-			            c->target->owner ? current_me : nullptr, dest );
+			            c->target->owner ? current_me : nullptr, dest, current_function );
 			return;
 		}
 		if( auto const *m = dynamic_cast<ast::ASTNodeExpressionMethodCall const *>( &e ); m ) {
@@ -391,7 +392,8 @@ namespace daw::basically::compile {
 				(void)array_method( *m, dest );
 				return;
 			}
-			(void)call( *m->target, arguments( m->params ), address_of( *m->object ), dest );
+			(void)call( *m->target, arguments( m->params ), address_of( *m->object ), dest,
+			            root_of( *m->object ) );
 			return;
 		}
 		if( auto const *ix = dynamic_cast<ast::ASTNodeExpressionIndex const *>( &e );
@@ -407,6 +409,10 @@ namespace daw::basically::compile {
 		if( auto const *c = dynamic_cast<ast::ASTNodeExpressionCall const *>( &e ); c ) {
 			build_array( dynamic_cast<ast::ASTNodeExpressionIndex const &>( *c->callee ), c,
 			             dest );
+			return;
+		}
+		if( auto const *s = dynamic_cast<ast::ASTNodeExpressionValueString const *>( &e ); s ) {
+			build_string_literal( *s, dest );
 			return;
 		}
 		if( auto const *a = dynamic_cast<ast::ASTNodeExpressionArrayLiteral const *>( &e ); a ) {
@@ -478,7 +484,6 @@ namespace daw::basically::compile {
 		case check::TypeKind::SignedInteger:
 		case check::TypeKind::UnsignedInteger:
 		case check::TypeKind::Float:
-		case check::TypeKind::String:
 		case check::TypeKind::Byte:
 		case check::TypeKind::Char8:
 		case check::TypeKind::CodePoint:
@@ -573,11 +578,9 @@ namespace daw::basically::compile {
 				destroy_functions[t] = declare( name + ".$destroy", 1 );
 			}
 		}
-		// Arrays of String wait for strings: only Main's arguments are one, and
-		// they are never copied or destroyed
 		auto array_types = std::vector<check::TypePtr>( );
 		for( auto const &t : prog->types.types ) {
-			if( t->rank == 1 and not check::involves_string( t.get( ) ) ) {
+			if( t->rank == 1 ) {
 				array_types.push_back( t.get( ) );
 			}
 		}
@@ -667,14 +670,13 @@ namespace daw::basically::compile {
 		                      ast::ASTNodeStatementFunctionUser const &main ) {
 			auto &ctx = state.ctx;
 			auto &b = state.builder;
+			auto *i8 = llvm::Type::getInt8Ty( ctx );
 			auto *i32 = llvm::Type::getInt32Ty( ctx );
 			auto *i64 = llvm::Type::getInt64Ty( ctx );
 			auto *ptr = llvm::PointerType::getUnqual( ctx );
-			auto *string_t = state.string_type( );
-			auto malloc_fn = state.module->getOrInsertFunction(
-			  "malloc", llvm::FunctionType::get( ptr, { i64 }, false ) );
-			auto strlen_fn = state.module->getOrInsertFunction(
-			  "strlen", llvm::FunctionType::get( i64, { ptr }, false ) );
+			auto const strings_t = state.prog->types.find( "String", 1 );
+			auto const units_t = state.prog->types.find( "Char8", 1 );
+			auto *main_function = state.functions.at( &main );
 
 			auto *fn = llvm::Function::Create(
 			  llvm::FunctionType::get( i32, { i32, ptr }, false ),
@@ -683,45 +685,78 @@ namespace daw::basically::compile {
 			auto *argv = fn->getArg( 1 );
 			argc->setName( "argc" );
 			argv->setName( "argv" );
-			auto *entry = llvm::BasicBlock::Create( ctx, "entry", fn );
-			auto *loop = llvm::BasicBlock::Create( ctx, "args", fn );
-			auto *body = llvm::BasicBlock::Create( ctx, "args.body", fn );
-			auto *done = llvm::BasicBlock::Create( ctx, "args.done", fn );
-
-			b.SetInsertPoint( entry );
+			b.SetInsertPoint( llvm::BasicBlock::Create( ctx, "entry", fn ) );
+			auto *args = state.create_local( state.array_type( ), "args" );
+			if( main_function->getArg( 0 )->use_empty( ) ) {
+				// Main does not look at them, so there is no need to make them
+				state.construct_default( strings_t, args );
+				b.CreateRet( b.CreateCall( main_function, { args } ) );
+				return;
+			}
+			auto strlen_fn = state.module->getOrInsertFunction(
+			  "strlen", llvm::FunctionType::get( i64, { ptr }, false ) );
 			auto *count = b.CreateSExt( argc, i64, "count" );
-			auto *bytes =
-			  b.CreateMul( count, llvm::ConstantExpr::getSizeOf( string_t ), "bytes" );
-			auto *data = b.CreateCall( malloc_fn, { bytes }, "data" );
-			auto *index = b.CreateAlloca( i64, nullptr, "index" );
-			b.CreateStore( llvm::ConstantInt::get( i64, 0 ), index );
-			b.CreateBr( loop );
+			auto *data = state.allocate_elements( strings_t, count );
+			auto *units = state.create_local( state.array_type( ), "units" );
+			state.for_range( llvm::ConstantInt::get( i64, 0 ), count, false, [&]( llvm::Value *i ) {
+				auto *c_str = b.CreateLoad( ptr, b.CreateGEP( ptr, argv, { i } ), "c_str" );
+				auto *length = b.CreateCall( strlen_fn, { c_str }, "length" );
+				auto *copy = state.allocate_elements( units_t, length );
+				b.CreateMemCpy( copy, llvm::MaybeAlign( ), c_str, llvm::MaybeAlign( ),
+				                b.CreateMul( length, llvm::ConstantExpr::getSizeOf( i8 ) ) );
+				state.store_array( units, copy, length, length );
+				auto *element = state.element_at( strings_t, data, i );
+				(void)state.call_with( *state.prog->string_from_argument, { units }, nullptr, element );
+				state.destroy_object( units_t, units );
+			} );
+			state.store_array( args, data, count, count );
+			auto *result = b.CreateCall( main_function, { args } );
+			state.destroy_object( strings_t, args );
+			b.CreateRet( result );
+		}
 
-			b.SetInsertPoint( loop );
-			auto *i = b.CreateLoad( i64, index, "i" );
-			b.CreateCondBr( b.CreateICmpSLT( i, count ), body, done );
-
-			b.SetInsertPoint( body );
-			auto *c_str = b.CreateLoad( ptr, b.CreateGEP( ptr, argv, { i } ), "c_str" );
-			auto *len = b.CreateCall( strlen_fn, { c_str }, "len" );
-			auto *buf = b.CreateCall( malloc_fn, { len }, "buf" );
-			b.CreateMemCpy( buf, llvm::MaybeAlign( 1 ), c_str, llvm::MaybeAlign( 1 ), len );
-			auto *elem = b.CreateGEP( string_t, data, { i }, "elem" );
-			b.CreateStore( buf, b.CreateStructGEP( string_t, elem, 0 ) );
-			b.CreateStore( len, b.CreateStructGEP( string_t, elem, 1 ) );
-			b.CreateStore( len, b.CreateStructGEP( string_t, elem, 2 ) );
-			b.CreateStore( llvm::ConstantInt::get( i64, 0 ),
-			               b.CreateStructGEP( string_t, elem, 3 ) );
-			b.CreateStore( b.CreateAdd( i, llvm::ConstantInt::get( i64, 1 ) ), index );
-			b.CreateBr( loop );
-
-			b.SetInsertPoint( done );
-			auto *array_t = state.array_type( );
-			auto *args = b.CreateAlloca( array_t, nullptr, "args" );
-			b.CreateStore( data, b.CreateStructGEP( array_t, args, 0 ) );
-			b.CreateStore( count, b.CreateStructGEP( array_t, args, 1 ) );
-			b.CreateStore( count, b.CreateStructGEP( array_t, args, 2 ) );
-			b.CreateRet( b.CreateCall( state.functions.at( &main ), { args } ) );
+		/// Removes the functions that main never reaches, such as the parts of the
+		/// prelude the program does not use.  What they use, such as utf8proc, is
+		/// then not needed to run it
+		void remove_unused_functions( llvm::Module &module ) {
+			auto used = std::set<llvm::Function *>( );
+			auto pending = std::vector<llvm::Function *>{ module.getFunction( "main" ) };
+			while( not pending.empty( ) ) {
+				auto *f = pending.back( );
+				pending.pop_back( );
+				if( not used.insert( f ).second ) {
+					continue;
+				}
+				for( auto &block : *f ) {
+					for( auto &instruction : block ) {
+						for( auto &operand : instruction.operands( ) ) {
+							if( auto *callee = llvm::dyn_cast<llvm::Function>( operand.get( ) ); callee ) {
+								pending.push_back( callee );
+							}
+						}
+					}
+				}
+			}
+			auto unused = std::vector<llvm::Function *>( );
+			for( auto &f : module ) {
+				if( not used.contains( &f ) ) {
+					// They can call each other, so all bodies go first
+					f.dropAllReferences( );
+					unused.push_back( &f );
+				}
+			}
+			for( auto *f : unused ) {
+				f->eraseFromParent( );
+			}
+			auto globals = std::vector<llvm::GlobalVariable *>( );
+			for( auto &g : module.globals( ) ) {
+				if( g.use_empty( ) ) {
+					globals.push_back( &g );
+				}
+			}
+			for( auto *g : globals ) {
+				g->eraseFromParent( );
+			}
 		}
 	} // namespace
 
@@ -761,6 +796,18 @@ namespace daw::basically::compile {
 		}
 		if( prog.main ) {
 			generate_c_main( state, *prog.main );
+			remove_unused_functions( *state.module );
+		}
+		// The libraries that are needed, for the linker
+		auto libraries = std::set<std::string>( );
+		for( auto const &[name, library] : state.foreign_libraries ) {
+			if( state.module->getFunction( name ) ) {
+				libraries.insert( library );
+			}
+		}
+		for( auto const &library : libraries ) {
+			state.module->getOrInsertNamedMetadata( "llvm.dependent-libraries" )
+			  ->addOperand( llvm::MDNode::get( state.ctx, llvm::MDString::get( state.ctx, library ) ) );
 		}
 		auto result = std::string( );
 		auto os = llvm::raw_string_ostream( result );

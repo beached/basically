@@ -67,14 +67,15 @@ VAR f = c AS Fahrenheit
   * `s.CodePoints()` and `s.CodeUnits()` give the string's code points and its UTF-8 code units, as `CodePoint[]` and `Char8[]`
   * Equality compares text: canonically equivalent strings are equal, such as the two forms of `"é"` above.  Ordering compares the strings' normalized code points and is not locale aware
   * Character boundaries and equivalence follow the Unicode version the compiler was built with
-  * `s[i]` and `Size()` do not rescan the string each time.  A string records when it is all ASCII without `"\r\n"`, in which case each byte is a `Char`; otherwise it caches its `Char` count once counted, and on the first indexed access builds an index of the byte offset of every 64th `Char`.  Changing a string discards these.  `FOREACH c IN s` takes constant time per `Char`
+  * `s[i]` and `Size()` do not rescan the string each time.  A string records when it is all ASCII without `"\r\n"`, in which case each unit is a `Char`; otherwise the first use of `Size()` or `s[i]` goes through it once, and caches its `Char` count and the offset of every 64th `Char`.  It also remembers where the last `Char` used ends, so using them in order does not search for them.  Changing a string discards these.  `FOREACH c IN s` takes constant time per `Char`
+  * `s[i] = c` replaces a `Char`, `s.Append( x )` adds a `String` or a `Char`, and `+` joins a `String` with either
   * Foreign strings are converted to and from `String` at the FFI boundary (see [Strings](#strings))
   * `String` is a class in the prelude, not a compiler built-in.  It stores its UTF-8 in a `Char8[]` (see [Arrays](#arrays)) along with the cached information above, held in `CACHE VAR` members (see [Classes](#classes)), so copying, moving and destroying a `String` is that of its members
   * `String( units AS Char8[] )` makes a string from UTF-8 units.  Units that are not valid UTF-8 are a precondition violation
   * Input, such as from a file or the network, is `Byte[]`.  `DecodeUtf8( bytes AS Byte[] ) AS String` makes a string from it, and throws when it is not valid UTF-8
   * A string literal is a `String` whose units are in read-only data.  It borrows them: copying it copies no units, and the first change copies them to the heap
   * The Unicode rules, for graphemes, normalization and UTF-8, come from [utf8proc](https://github.com/JuliaStrings/utf8proc), which compiled programs that use them are linked with
-* `Char` A user-perceived character, a Unicode extended grapheme cluster, the element type of `String`.  It can hold more than one code point
+* `Char` A user-perceived character, a Unicode extended grapheme cluster, the element type of `String`.  It can hold more than one code point.  It is a class in the prelude.  It is made from a `String` or a `CodePoint`, converts to a `String` with `AS`, compares like a `String`, and has `CodePoints()` and `CodeUnits()`
 * `CodePoint` A Unicode scalar value, the element type of `s.CodePoints()`
 * `Char8` A UTF-8 code unit, the element type of `s.CodeUnits()`.  A code unit is part of the encoding of a character, not a character
 * `Char8` and `CodePoint` are text, not numbers.  They compare with their own type, `=`, `<>`, `<`, `<=`, `>` and `>=`, in code unit or code point order, and have no arithmetic.  `AS` converts them to and from integers, checked like the numeric conversions; a `CodePoint` must also be a Unicode scalar value, at most `&H10FFFF` and not a surrogate
@@ -82,7 +83,7 @@ VAR f = c AS Fahrenheit
 
 ### Literals
 * Integers can be written in decimal, hexadecimal `&H1F`, or binary `&B1010`.  `_` can be used as a digit separator, e.g. `1_000_000`
-* String literals use C style escapes, e.g. `"Line\n"`
+* String literals use C style escapes, e.g. `"Line\n"`: `\a` `\b` `\f` `\n` `\r` `\t` `\v` `\\` `\"` `\'` `\?`, a UTF-8 code unit as `\xHH` or up to three octal digits, and a code point as `\uHHHH` or `\UHHHHHHHH`.  Any other escape, or a literal that is not valid UTF-8, is a compile error
 * There are no character literals; use `Char( "a" )` or `CodePoint( "a" )`.  The string must hold exactly one `Char` or code point
 
 ### Arrays
@@ -407,7 +408,7 @@ One can create an alias of any identifier via the `ALIAS` keyword
 * Every object is a value.  `VAR` copies.
 * The only real references are `MUTABLE` parameters.  They exist only for the duration of the call and cannot be stored or returned.
 * Everything else behaves *as if* it were copied.  The compiler is free to avoid a copy when the difference cannot be observed:
-  * A non-`MUTABLE` parameter may be passed as a read-only reference.  It is copied when the function mutates it, or when the same object is also passed as a `MUTABLE` argument of the same call, e.g. `f( x, x )`.
+  * A non-`MUTABLE` parameter may be passed as a read-only reference.  It is copied when the function mutates it, or when the same object is also passed as a `MUTABLE` argument of the same call, e.g. `f( x, x )`, or is the object of a member function that changes it, e.g. `s.Append( s )`.
   * A value that is not used after being copied may be moved instead.
   * Returned values are built directly in the caller's storage.  Returning a reference returns a copy.
 * An object's lifetime and location is that of the highest stack frame that uses it, so there is never a use outside of its lifetime.  Variable sized contents, such as those of `String` or a resized array, live on the heap and are owned by that object.
@@ -420,6 +421,7 @@ One can create an alias of any identifier via the `ALIAS` keyword
 * A program has exactly one `Main`; more than one is a compile error.  Source without a `Main` is compiled as a library: its serialized AST, holding everything needed to compile it later as a single unit with the program that uses it
 * There are no global variables.  The top level of a program contains only declarations: `CLASS`, `FUNCTION`, `OPERATOR`, `ALIAS`, `CONST` and `DECLARE`.
 * `Main` takes an array of `String` holding the command line parameters and returns an `Int32` that is the program's exit code.  Both are required
+* A command line parameter may not be valid UTF-8, such as the name of a file.  Each byte that is not part of valid UTF-8 becomes U+FFFD, the replacement character.  A way to get the original bytes is planned
 
 ```basic
 FUNCTION Main( args AS String[] ) AS Int32
@@ -432,6 +434,7 @@ ENDFUNCTION
 * The core is: the primitive types and their operations, `LOOP`/`BREAK`/`IF`/`RETURN`/`TRY`/`THROW` and calls, object lifetime and destructors, arrays and the heap memory they own, termination on bugs, and reflection.  `String` is written in the prelude on top of arrays.  Other control flow is lowered to the core
 * The compiler sees the whole program, so code in the prelude is inlined and optimized like any other code
 * Input and output, such as printing and files, are written in Basically in the prelude, using FFI
+  * `Print( text AS String )` writes `text` and a new line to standard output
 
 ### UNSAFE
 * A function marked `UNSAFE` may use unsafe operations: raw memory, foreign (`LIB`) calls, and values of unsafe types such as `Handle`
@@ -470,8 +473,8 @@ OPERATOR []=( index AS Int64, value AS ElementType )    ' set
 * Only the C calling convention is supported.  C++ is reached via `extern "C"` wrappers
 * Foreign functions are declared with `DECLARE FUNCTION name LIB "library" {ALIAS "c_name"} ( parameters ) {AS Type}`.  The library is linked at build time
 * Foreign code is opaque, so a declaration states what the compiler would otherwise work out:
-  * Numeric types and `Boolean` are passed by value
-  * `String`, arrays and classes are passed as a read-only pointer
+  * Numeric types up to 64 bits, `Boolean`, `Char8` and `Byte` are passed by value.  A `CodePoint` cannot be passed or returned, as foreign code could give a number that is not one; use `UInt32`
+  * Arrays and classes are passed as a read-only pointer.  Text is passed as a `CString` (see [Strings](#strings))
   * `MUTABLE` passes a pointer the foreign code may write through
   * Foreign code must not keep a pointer after the call returns.  The compiler cannot check this
 * Foreign functions never throw into Basically.  Error codes are turned into `THROW` by a wrapper written in Basically.  A C++ exception or crash crossing back is a bug and terminates the program
@@ -485,7 +488,7 @@ On the Basically side the value is always a `String`.  The declaration describes
 
 | C side | Behaviour |
 |--------|-----------|
-| `CString` parameter | A temporary null-terminated UTF-8 copy is passed, or a direct pointer when that is equivalent |
+| `CString` parameter | A temporary null-terminated UTF-8 copy is passed, or a direct pointer when that is equivalent.  Text that holds a U+0000 would end early in C, so it is a precondition violation |
 | `CString` return | Copied into a `String` immediately, so borrowed returns, such as `sqlite3_errmsg`, are safe |
 | `CString FREE function` return | Copied into a `String`, then `function` is called to free the C copy |
 | `CString LENGTH param` | Pointer and length; the compiler fills in the length parameter |
@@ -498,6 +501,17 @@ DECLARE FUNCTION sqlite3_errmsg LIB "sqlite3" ( db AS Handle ) AS CString
 DECLARE FUNCTION sqlite3_expanded_sql LIB "sqlite3" ( stmt AS Handle ) AS CString FREE sqlite3_free
 DECLARE FUNCTION GetWindowTextW LIB "user32" ( hwnd AS Handle, buf AS WString MUTABLE CAPACITY maxCount, maxCount AS Int32 ) AS Int32
 ```
+
+```basic
+DECLARE FUNCTION puts LIB "c" ( text AS CString ) AS Int32
+
+UNSAFE FUNCTION PutLine( text AS String )
+  puts( text )
+ENDFUNCTION
+```
+
+* Not implemented yet: `CString` results, `FREE`, `LENGTH`, `CAPACITY`, `WString`, `Handle`, and passing classes
+* The compiler's output names the libraries a program uses, in LLVM's `llvm.dependent-libraries`, which `lld` links by itself.  Other linkers need them on the command line
 
 ### Reflection and FFI
 * C headers could be read directly via clang to generate `DECLARE`s and matching classes

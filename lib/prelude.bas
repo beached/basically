@@ -97,3 +97,400 @@ FUNCTION CrossesBoundary( counter, bound, increment ) AS Boolean
 	ENDIF
 	RETURN bound - counter <= increment
 ENDFUNCTION
+
+' ----------------------------------------------------------------------------
+' Text
+' ----------------------------------------------------------------------------
+
+' Three way comparison of UTF-8 units, which orders text by code point
+FUNCTION __CompareUnits( lhs AS Char8[], rhs AS Char8[] ) AS Int32
+	VAR n = 0
+	WHILE n < lhs.Size( ) AND n < rhs.Size( )
+		IF lhs[n] < rhs[n] THEN
+			RETURN -1
+		ELSEIF rhs[n] < lhs[n] THEN
+			RETURN 1
+		ENDIF
+		n = n + 1
+	WEND
+	RETURN lhs.Size( ) <=> rhs.Size( )
+ENDFUNCTION
+
+' The text of a command line parameter.  Each unit that is not part of valid
+' UTF-8 becomes U+FFFD, the replacement character
+FUNCTION __DecodeLossy( units AS Char8[] ) AS String
+	VAR result AS Char8[]
+	VAR offset = 0
+	WHILE offset < units.Size( )
+		VAR value AS CodePoint
+		VAR length = __utf8proc_iterate( units, offset, value )
+		IF length < 1 THEN
+			value = &HFFFD AS CodePoint
+			length = 1
+		ENDIF
+		__utf8proc_encode_char( value, result )
+		offset = offset + length
+	WEND
+	RETURN String( result )
+ENDFUNCTION
+
+' CodePoint( "a" ).  The string must hold exactly one code point
+FUNCTION __CodePointOf( text AS String ) AS CodePoint
+	VAR points = text.CodePoints( )
+	IF points.Size( ) <> 1 THEN
+		PreconditionViolation( )
+	ENDIF
+	RETURN points[0]
+ENDFUNCTION
+
+' A user-perceived character, a Unicode extended grapheme cluster.  Most are a
+' single code point, for which rest is empty and owns no storage
+CLASS Char
+	PRIVATE VAR first AS CodePoint
+	PRIVATE VAR rest AS CodePoint[]
+
+	FUNCTION Char( )
+	ENDFUNCTION
+
+	FUNCTION Char( value AS CodePoint )
+		first = value
+	ENDFUNCTION
+
+	' The string must hold exactly one Char
+	FUNCTION Char( text AS String )
+		IF text.Size( ) <> 1 THEN
+			PreconditionViolation( )
+		ENDIF
+		VAR points = text.CodePoints( )
+		first = points[0]
+		points.Remove( 0 )
+		rest = points
+	ENDFUNCTION
+
+	' For String, which makes sure that the code points are one Char
+	FUNCTION __Append( value AS CodePoint )
+		rest.Append( value )
+	ENDFUNCTION
+
+	FUNCTION CodePoints( ) AS CodePoint[]
+		VAR result = { first }
+		result.AppendAll( rest )
+		RETURN result
+	ENDFUNCTION
+
+	FUNCTION CodeUnits( ) AS Char8[]
+		VAR result AS Char8[]
+		__utf8proc_encode_char( first, result )
+		FOREACH value IN rest
+			__utf8proc_encode_char( value, result )
+		NEXT
+		RETURN result
+	ENDFUNCTION
+
+	FUNCTION __Compare( other AS Char ) AS Int32
+		VAR ascii = 128 AS CodePoint
+		IF rest.IsEmpty( ) AND other.rest.IsEmpty( ) THEN
+			IF first = other.first THEN
+				RETURN 0
+			ELSEIF first < ascii AND other.first < ascii THEN
+				RETURN first <=> other.first
+			ENDIF
+		ENDIF
+		RETURN __CompareUnits( __utf8proc_NFC( CodeUnits( ) ), __utf8proc_NFC( other.CodeUnits( ) ) )
+	ENDFUNCTION
+
+	OPERATOR AS String
+		RETURN String( CodeUnits( ) )
+	ENDOPERATOR
+ENDCLASS
+
+' Text, stored as valid UTF-8.  Its elements are Chars
+CLASS String
+	PRIVATE VAR units AS Char8[]
+	' When TRUE the units are all ASCII, without "\r\n", so each is a Char.  It
+	' can be FALSE for such a string, which is then only slower
+	PRIVATE VAR ascii = TRUE
+	' The rest is only used when ascii is FALSE.  count is the number of Chars,
+	' or -1 when it and starts are not known.  starts has the offset of every
+	' 64th Char.  The cursor is a Char and its offset: that after the last one
+	' used, so that going through the Chars in order does not search for them
+	PRIVATE CACHE VAR count = -1
+	PRIVATE CACHE VAR starts AS Int64[]
+	PRIVATE CACHE VAR cursor = 0
+	PRIVATE CACHE VAR cursorOffset = 0
+
+	FUNCTION String( )
+	ENDFUNCTION
+
+	' Units that are not valid UTF-8 are a precondition violation
+	FUNCTION String( units AS Char8[] )
+		VAR offset = 0
+		VAR previous AS CodePoint
+		WHILE offset < units.Size( )
+			VAR value AS CodePoint
+			VAR length = __utf8proc_iterate( units, offset, value )
+			IF length < 1 THEN
+				PreconditionViolation( )
+			ENDIF
+			IF length > 1 OR ( previous = 13 AS CodePoint AND value = 10 AS CodePoint ) THEN
+				ascii = FALSE
+			ENDIF
+			previous = value
+			offset = offset + length
+		WEND
+		ME.units = units
+	ENDFUNCTION
+
+	' For string literals, which the compiler has checked
+	PRIVATE FUNCTION String( units AS Char8[], isAscii AS Boolean )
+		ME.units = units
+		ascii = isAscii
+	ENDFUNCTION
+
+	' The number of Chars
+	FUNCTION Size( ) AS Int64
+		IF ascii THEN
+			RETURN units.Size( )
+		ENDIF
+		FindChars( )
+		RETURN count
+	ENDFUNCTION
+
+	FUNCTION CodeUnits( ) AS Char8[]
+		RETURN units
+	ENDFUNCTION
+
+	FUNCTION CodePoints( ) AS CodePoint[]
+		VAR result AS CodePoint[]
+		VAR offset = 0
+		WHILE offset < units.Size( )
+			VAR value AS CodePoint
+			offset = offset + __utf8proc_iterate( units, offset, value )
+			result.Append( value )
+		WEND
+		RETURN result
+	ENDFUNCTION
+
+	FUNCTION Append( other AS String )
+		IF NOT other.ascii THEN
+			ascii = FALSE
+		ELSEIF units.Size( ) > 0 AND other.units.Size( ) > 0 THEN
+			' "\r\n" is one Char
+			IF units[units.Size( ) - 1] = 13 AS Char8 AND other.units[0] = 10 AS Char8 THEN
+				ascii = FALSE
+			ENDIF
+		ENDIF
+		units.AppendAll( other.units )
+		count = -1
+	ENDFUNCTION
+
+	FUNCTION Append( value AS Char )
+		Append( value AS String )
+	ENDFUNCTION
+
+	OPERATOR []( index AS Int64 ) AS Char
+		IF ascii THEN
+			RETURN Char( ( units[index] AS UInt32 ) AS CodePoint )
+		ENDIF
+		VAR offset = StartOf( index )
+		VAR stop = StopOf( offset )
+		cursor = index + 1
+		cursorOffset = stop
+		VAR value AS CodePoint
+		offset = offset + __utf8proc_iterate( units, offset, value )
+		VAR result = Char( value )
+		WHILE offset < stop
+			offset = offset + __utf8proc_iterate( units, offset, value )
+			result.__Append( value )
+		WEND
+		RETURN result
+	ENDOPERATOR
+
+	OPERATOR []=( index AS Int64, value AS Char )
+		VAR start = StartOf( index )
+		VAR stop = StopOf( start )
+		VAR replacement = value.CodeUnits( )
+		VAR last = units.Slice( stop, units.Size( ) - stop )
+		units.Resize( start )
+		units.AppendAll( replacement )
+		units.AppendAll( last )
+		' A new "\r" or "\n" could be part of "\r\n"
+		IF replacement.Size( ) > 1 OR replacement[0] >= 128 AS Char8 OR replacement[0] = 13 AS Char8 OR replacement[0] = 10 AS Char8 THEN
+			ascii = FALSE
+		ENDIF
+		count = -1
+	ENDOPERATOR
+
+	' Finds count and starts, when they are not known
+	PRIVATE FUNCTION FindChars( )
+		IF count >= 0 THEN
+			RETURN
+		ENDIF
+		VAR found = 0
+		VAR offset = 0
+		starts.Clear( )
+		WHILE offset < units.Size( )
+			IF found % 64 = 0 THEN
+				starts.Append( offset )
+			ENDIF
+			offset = StopOf( offset )
+			found = found + 1
+		WEND
+		count = found
+		cursor = 0
+		cursorOffset = 0
+	ENDFUNCTION
+
+	' The offset of a Char's first unit
+	PRIVATE FUNCTION StartOf( index AS Int64 ) AS Int64
+		IF index < 0 OR index >= Size( ) THEN
+			PreconditionViolation( )
+		ENDIF
+		IF ascii THEN
+			RETURN index
+		ENDIF
+		VAR at = index - index % 64
+		VAR offset = starts[index / 64]
+		IF cursor > at AND cursor <= index THEN
+			at = cursor
+			offset = cursorOffset
+		ENDIF
+		WHILE at < index
+			offset = StopOf( offset )
+			at = at + 1
+		WEND
+		RETURN offset
+	ENDFUNCTION
+
+	' The offset after the Char that starts at offset
+	PRIVATE FUNCTION StopOf( offset AS Int64 ) AS Int64
+		IF ascii THEN
+			RETURN offset + 1
+		ENDIF
+		VAR state = 0 AS Int32
+		VAR previous AS CodePoint
+		VAR stop = offset + __utf8proc_iterate( units, offset, previous )
+		WHILE stop < units.Size( )
+			VAR value AS CodePoint
+			VAR length = __utf8proc_iterate( units, stop, value )
+			IF __utf8proc_grapheme_break_stateful( previous, value, state ) THEN
+				BREAK
+			ENDIF
+			previous = value
+			stop = stop + length
+		WEND
+		RETURN stop
+	ENDFUNCTION
+
+	' The units with canonically equivalent text written the same way
+	PRIVATE FUNCTION Normalized( ) AS Char8[]
+		IF ascii THEN
+			RETURN units
+		ENDIF
+		RETURN __utf8proc_NFC( units )
+	ENDFUNCTION
+
+	FUNCTION __Compare( other AS String ) AS Int32
+		IF ascii AND other.ascii THEN
+			RETURN __CompareUnits( units, other.units )
+		ENDIF
+		RETURN __CompareUnits( Normalized( ), other.Normalized( ) )
+	ENDFUNCTION
+ENDCLASS
+
+OPERATOR +( lhs AS String, rhs AS String ) PRECEDENCE 4 AS String
+	VAR result = lhs
+	result.Append( rhs )
+	RETURN result
+ENDOPERATOR
+
+OPERATOR +( lhs AS String, rhs AS Char ) PRECEDENCE 4 AS String
+	VAR result = lhs
+	result.Append( rhs )
+	RETURN result
+ENDOPERATOR
+
+OPERATOR <=>( lhs AS String, rhs AS String ) PRECEDENCE 9 AS Int32
+	RETURN lhs.__Compare( rhs )
+ENDOPERATOR
+
+OPERATOR =( lhs AS String, rhs AS String ) PRECEDENCE 10 AS Boolean
+	RETURN lhs.__Compare( rhs ) = 0
+ENDOPERATOR
+
+OPERATOR <>( lhs AS String, rhs AS String ) PRECEDENCE 10 AS Boolean
+	RETURN lhs.__Compare( rhs ) <> 0
+ENDOPERATOR
+
+OPERATOR <( lhs AS String, rhs AS String ) PRECEDENCE 10 AS Boolean
+	RETURN lhs.__Compare( rhs ) < 0
+ENDOPERATOR
+
+OPERATOR <=( lhs AS String, rhs AS String ) PRECEDENCE 10 AS Boolean
+	RETURN lhs.__Compare( rhs ) <= 0
+ENDOPERATOR
+
+OPERATOR >( lhs AS String, rhs AS String ) PRECEDENCE 10 AS Boolean
+	RETURN lhs.__Compare( rhs ) > 0
+ENDOPERATOR
+
+OPERATOR >=( lhs AS String, rhs AS String ) PRECEDENCE 10 AS Boolean
+	RETURN lhs.__Compare( rhs ) >= 0
+ENDOPERATOR
+
+OPERATOR <=>( lhs AS Char, rhs AS Char ) PRECEDENCE 9 AS Int32
+	RETURN lhs.__Compare( rhs )
+ENDOPERATOR
+
+OPERATOR =( lhs AS Char, rhs AS Char ) PRECEDENCE 10 AS Boolean
+	RETURN lhs.__Compare( rhs ) = 0
+ENDOPERATOR
+
+OPERATOR <>( lhs AS Char, rhs AS Char ) PRECEDENCE 10 AS Boolean
+	RETURN lhs.__Compare( rhs ) <> 0
+ENDOPERATOR
+
+OPERATOR <( lhs AS Char, rhs AS Char ) PRECEDENCE 10 AS Boolean
+	RETURN lhs.__Compare( rhs ) < 0
+ENDOPERATOR
+
+OPERATOR <=( lhs AS Char, rhs AS Char ) PRECEDENCE 10 AS Boolean
+	RETURN lhs.__Compare( rhs ) <= 0
+ENDOPERATOR
+
+OPERATOR >( lhs AS Char, rhs AS Char ) PRECEDENCE 10 AS Boolean
+	RETURN lhs.__Compare( rhs ) > 0
+ENDOPERATOR
+
+OPERATOR >=( lhs AS Char, rhs AS Char ) PRECEDENCE 10 AS Boolean
+	RETURN lhs.__Compare( rhs ) >= 0
+ENDOPERATOR
+
+' The units of a CString, with the 0 that ends it.  Text that holds a U+0000
+' would end early in C, so it is a precondition violation
+FUNCTION __CStringUnits( text AS String ) AS Char8[]
+	VAR units = text.CodeUnits( )
+	VAR zero = 0 AS Char8
+	FOREACH unit IN units
+		IF unit = zero THEN
+			PreconditionViolation( )
+		ENDIF
+	NEXT
+	units.Append( zero )
+	RETURN units
+ENDFUNCTION
+
+' ----------------------------------------------------------------------------
+' Input and output
+' ----------------------------------------------------------------------------
+
+DECLARE FUNCTION __putchar LIB "c" ALIAS "putchar" ( character AS Int32 ) AS Int32
+
+' Writes text and a new line to standard output.  Text can hold a U+0000, so it
+' is not passed as a CString
+UNSAFE FUNCTION Print( text AS String )
+	FOREACH unit IN text.CodeUnits( )
+		__putchar( unit AS Int32 )
+	NEXT
+	__putchar( 10 )
+ENDFUNCTION

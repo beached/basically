@@ -7,6 +7,7 @@
 //
 
 #include "daw/basically/ast/ast_node_statement_function_user.h"
+#include "daw/basically/check.h"
 #include "daw/basically/compile/generate_code_state.h"
 
 #include <llvm/IR/CFG.h>
@@ -152,6 +153,69 @@ namespace daw::basically::ast {
 			  id, { func.getArg( 0 )->getType( ) }, { func.getArg( 0 ), func.getArg( 1 ) } );
 			b.CreateRet( b.CreateExtractValue( result, 1 ) );
 		}
+
+		/// The body of a DECLAREd LIB function: a call of the C function with the
+		/// parameters converted to what C expects
+		void generate_foreign( compile::generate_code_state &state,
+		                       ASTNodeStatementFunctionUser const &f ) {
+			auto &b = state.builder;
+			// C passes integers narrower than an int extended to one
+			auto extend = [&]( check::TypePtr t ) {
+				auto const info = check::get_type_info( t );
+				return info.bits >= 32U ? llvm::Attribute::None
+				       : info.kind == check::TypeKind::SignedInteger ? llvm::Attribute::SExt
+				                                                     : llvm::Attribute::ZExt;
+			};
+			auto types = std::vector<llvm::Type *>( );
+			auto values = std::vector<llvm::Value *>( );
+			auto extensions = std::vector<llvm::Attribute::AttrKind>( );
+			for( auto const &p : f.params ) {
+				auto const t = p->checked_type;
+				auto *place = state.storage.at( p.get( ) );
+				auto extension = llvm::Attribute::None;
+				if( p->is_c_string ) {
+					auto *units =
+					  state.call_with( *state.prog->c_string_units, { place }, nullptr, nullptr );
+					values.push_back( state.array_data( units ) );
+				} else if( check::is_array( t ) ) {
+					// A pointer to the first element
+					if( p->is_mutable ) {
+						state.own_elements( t, place );
+					}
+					values.push_back( state.array_data( place ) );
+				} else if( p->is_mutable ) {
+					values.push_back( place );
+				} else {
+					values.push_back( b.CreateLoad( state.llvm_type( t ), place ) );
+					extension = extend( t );
+				}
+				types.push_back( values.back( )->getType( ) );
+				extensions.push_back( extension );
+			}
+			auto const result_t = f.checked_result_type;
+			auto *result_type =
+			  result_t ? state.llvm_type( result_t ) : llvm::Type::getVoidTy( state.ctx );
+			auto callee = state.module->getOrInsertFunction(
+			  f.foreign_name, llvm::FunctionType::get( result_type, types, false ) );
+			state.foreign_libraries[f.foreign_name] = f.foreign_library;
+			auto *result = b.CreateCall( callee, values );
+			for( std::size_t n = 0; n < extensions.size( ); ++n ) {
+				if( extensions[n] != llvm::Attribute::None ) {
+					result->addParamAttr( static_cast<unsigned>( n ), extensions[n] );
+				}
+			}
+			if( result_t and extend( result_t ) != llvm::Attribute::None and
+			    not check::is_float( result_t ) ) {
+				result->addRetAttr( extend( result_t ) );
+			}
+			// The temporary copies for CStrings
+			state.flush_temporaries( 0 );
+			if( result_t ) {
+				b.CreateRet( result );
+			} else {
+				b.CreateRetVoid( );
+			}
+		}
 	} // namespace
 
 	[[nodiscard]] llvm::Value *ast::ASTNodeStatementFunctionUser::generate_code(
@@ -210,6 +274,12 @@ namespace daw::basically::ast {
 
 		if( not intrinsic.empty( ) ) {
 			generate_intrinsic( state, *this, *func );
+			state.current_function = nullptr;
+			return nullptr;
+		}
+
+		if( not foreign_name.empty( ) ) {
+			generate_foreign( state, *this );
 			state.current_function = nullptr;
 			return nullptr;
 		}

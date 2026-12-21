@@ -19,14 +19,13 @@
 namespace daw::basically::check {
 	using TypePtr = ast::ASTNodeExpressionTypeName const *;
 
-	/// What the compiler knows about a type.  Char and the reflection types
-	/// come later
+	/// What the compiler knows about a type.  String and Char are classes in the
+	/// prelude.  The reflection types come later
 	enum class TypeKind {
 		Boolean,
 		SignedInteger,
 		UnsignedInteger,
 		Float,
-		String,
 		Byte,
 		Char8,
 		CodePoint,
@@ -61,7 +60,6 @@ namespace daw::basically::check {
 		  { "UInt128", { TypeKind::UnsignedInteger, 128 } },
 		  { "Float32", { TypeKind::Float, 32 } },
 		  { "Float64", { TypeKind::Float, 64 } },
-		  { "String", { TypeKind::String, 0 } },
 		  { "Byte", { TypeKind::Byte, 8 } },
 		  { "Char8", { TypeKind::Char8, 8 } },
 		  { "CodePoint", { TypeKind::CodePoint, 32 } } };
@@ -96,7 +94,6 @@ namespace daw::basically::check {
 			return true;
 		case TypeKind::Boolean:
 		case TypeKind::Float:
-		case TypeKind::String:
 		case TypeKind::Byte:
 		case TypeKind::Char8:
 		case TypeKind::CodePoint:
@@ -134,7 +131,6 @@ namespace daw::basically::check {
 		case TypeKind::SignedInteger:
 		case TypeKind::UnsignedInteger:
 		case TypeKind::Float:
-		case TypeKind::String:
 		case TypeKind::Byte:
 		case TypeKind::Array:
 		case TypeKind::Class:
@@ -172,7 +168,6 @@ namespace daw::basically::check {
 	/// Types whose values are held in memory and passed by pointer
 	[[nodiscard]] inline bool is_aggregate( TypePtr t ) {
 		switch( get_type_info( t ).kind ) {
-		case TypeKind::String:
 		case TypeKind::Array:
 			return true;
 		case TypeKind::Boolean:
@@ -203,14 +198,8 @@ namespace daw::basically::check {
 		return is_class( t ) or is_array( t );
 	}
 
-	/// String, or an array of String.  Strings are not implemented yet, so
-	/// these can only be used without copying their elements
-	[[nodiscard]] inline bool involves_string( TypePtr t ) {
-		return t->class_decl == nullptr and t->identifier == "String";
-	}
-
-	/// Types whose values are passed as a pointer to the value: String, arrays
-	/// and classes
+	/// Types whose values are passed as a pointer to the value: arrays and
+	/// classes
 	[[nodiscard]] inline bool passed_by_pointer( TypePtr t ) {
 		return is_aggregate( t ) or is_class( t );
 	}
@@ -232,7 +221,6 @@ namespace daw::basically::check {
 		case TypeKind::Float:
 			return f.bits <= t.bits;
 		case TypeKind::Boolean:
-		case TypeKind::String:
 		case TypeKind::Byte:
 		case TypeKind::Char8:
 		case TypeKind::CodePoint:

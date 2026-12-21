@@ -13,6 +13,7 @@
 #include <format>
 #include <map>
 #include <optional>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -106,6 +107,58 @@ namespace daw::basically::check {
 				return true;
 			}
 			return value < ( daw::uint128_t{ 1 } << value_bits );
+		}
+
+		/// Appends the UTF-8 units of a Unicode scalar value
+		void append_utf8( std::string &s, std::uint32_t cp ) {
+			auto unit = [&]( std::uint32_t u ) { s += static_cast<char>( u ); };
+			if( cp < 0x80U ) {
+				unit( cp );
+			} else if( cp < 0x800U ) {
+				unit( 0xC0U | ( cp >> 6U ) );
+				unit( 0x80U | ( cp & 0x3FU ) );
+			} else if( cp < 0x10000U ) {
+				unit( 0xE0U | ( cp >> 12U ) );
+				unit( 0x80U | ( ( cp >> 6U ) & 0x3FU ) );
+				unit( 0x80U | ( cp & 0x3FU ) );
+			} else {
+				unit( 0xF0U | ( cp >> 18U ) );
+				unit( 0x80U | ( ( cp >> 12U ) & 0x3FU ) );
+				unit( 0x80U | ( ( cp >> 6U ) & 0x3FU ) );
+				unit( 0x80U | ( cp & 0x3FU ) );
+			}
+		}
+
+		/// Whether s is well formed: no stray or missing continuation units, no
+		/// longer encodings than needed, and only Unicode scalar values
+		[[nodiscard]] bool is_valid_utf8( std::string_view s ) {
+			for( std::size_t n = 0; n < s.size( ); ) {
+				auto const lead = static_cast<unsigned char>( s[n] );
+				std::size_t const length = lead < 0x80U                     ? 1U
+				                           : lead >= 0xC2U and lead <= 0xDFU ? 2U
+				                           : lead >= 0xE0U and lead <= 0xEFU ? 3U
+				                           : lead >= 0xF0U and lead <= 0xF4U ? 4U
+				                                                             : 0U;
+				if( length == 0 or s.size( ) - n < length ) {
+					return false;
+				}
+				for( std::size_t m = 1; m < length; ++m ) {
+					auto const u = static_cast<unsigned char>( s[n + m] );
+					// The first continuation unit rules out long encodings,
+					// surrogates and values that are too large
+					auto const low = m == 1 and lead == 0xE0U   ? 0xA0U
+					                 : m == 1 and lead == 0xF0U ? 0x90U
+					                                            : 0x80U;
+					auto const high = m == 1 and lead == 0xEDU   ? 0x9FU
+					                  : m == 1 and lead == 0xF4U ? 0x8FU
+					                                             : 0xBFU;
+					if( u < low or u > high ) {
+						return false;
+					}
+				}
+				n += length;
+			}
+			return true;
 		}
 
 		struct checker {
@@ -247,7 +300,6 @@ namespace daw::basically::check {
 						}
 					}
 					fail_if( not t, what + " needs a type or a value" );
-					fail_if( involves_string( t ), what + ": String members are not supported yet" );
 					// An array's elements are on the heap, so an array of a class,
 					// even this one, does not contain it
 					if( auto *mc = class_of( t ); mc ) {
@@ -703,7 +755,49 @@ namespace daw::basically::check {
 				fail( std::format( "Unknown {}", describe ) );
 			}
 
+			/// The types that are the same in C, and that any value C gives is valid
+			/// for.  A CodePoint is not, as not every number is one
+			[[nodiscard]] static bool is_foreign_value( TypePtr t ) {
+				auto const info = get_type_info( t );
+				switch( info.kind ) {
+				case TypeKind::Boolean:
+				case TypeKind::Float:
+				case TypeKind::Byte:
+				case TypeKind::Char8:
+					return true;
+				case TypeKind::SignedInteger:
+				case TypeKind::UnsignedInteger:
+					return info.bits <= 64U;
+				case TypeKind::CodePoint:
+				case TypeKind::Array:
+				case TypeKind::Class:
+					return false;
+				}
+				return false;
+			}
+
+			void check_foreign( ASTNodeStatementFunctionUser const &f ) {
+				for( auto const &p : f.params ) {
+					auto const t = p->checked_type;
+					fail_if( not p->is_c_string and
+					           not is_foreign_value( is_array( t ) ? prog.types.element_of( t ) : t ),
+					         std::format( "DECLARE FUNCTION {}: the parameter {} is a {}, which cannot "
+					                      "be passed to a LIB function{}",
+					                      f.name, p->name, type_name( t ),
+					                      t == prog.string_type ? ".  Use CString" : "" ) );
+				}
+				fail_if( f.checked_result_type and not is_foreign_value( f.checked_result_type ),
+				         std::format( "DECLARE FUNCTION {}: a LIB function cannot give a {}", f.name,
+				                      type_name( f.checked_result_type ) ) );
+			}
+
 			void check_function( ASTNodeStatementFunctionUser &f ) {
+				if( not f.foreign_name.empty( ) ) {
+					check_foreign( f );
+					states[&f] = CheckState::Done;
+					prog.functions.push_back( &f );
+					return;
+				}
 				if( not f.intrinsic.empty( ) ) {
 					check_intrinsic( f );
 					states[&f] = CheckState::Done;
@@ -716,12 +810,8 @@ namespace daw::basically::check {
 				auto *saved = std::exchange( ctx, &context );
 				ctx->scopes.emplace_back( );
 				for( auto const &param : f.params ) {
-					fail_if( involves_string( param->checked_type ) and &f != prog.main,
-					         "String parameters are not supported yet" );
 					declare( param->name, param.get( ) );
 				}
-				fail_if( f.checked_result_type and involves_string( f.checked_result_type ),
-				         "String results are not supported yet" );
 				check_stmt( *f.body );
 				ctx = saved;
 				states[&f] = CheckState::Done;
@@ -889,6 +979,11 @@ namespace daw::basically::check {
 						                      n + 1, name, m + 1 ) );
 					}
 				}
+				fail_if( not chosen->foreign_name.empty( ) and
+				           not( ctx and ctx->function->is_unsafe ),
+				         std::format( "{} is a LIB function.  Calling it is an unsafe operation, "
+				                      "so it can only be done in an UNSAFE FUNCTION",
+				                      name ) );
 				if( chosen->is_generic( ) ) {
 					return instantiate( *chosen, arg_types );
 				}
@@ -1080,11 +1175,15 @@ namespace daw::basically::check {
 						return check_construct( call, *ci );
 					}
 					// A type name: construction, Type() or Type( value )
-					fail_if( is_aggregate( t ), std::format( "Constructing a {} is not "
-					                                         "supported yet",
-					                                         type_name( t ) ) );
 					fail_if( call.params.size( ) > 1,
 					         std::format( "{}() takes at most one argument", type_name( t ) ) );
+					if( call.params.size( ) == 1 and t == prog.types.get( "CodePoint" ) and
+					    check_expr( *call.params[0], t ) == prog.string_type ) {
+						// CodePoint( "a" ): the only code point of a string
+						call.target =
+						  resolve_call( "__CodePointOf", false, { call.params[0].get( ) }, nullptr );
+						return t;
+					}
 					if( call.params.size( ) == 1 ) {
 						require_convertible( check_expr( *call.params[0], t ), t,
 						                     std::format( "{}()", type_name( t ) ) );
@@ -1214,7 +1313,6 @@ namespace daw::basically::check {
 						         "array" );
 						fail_if( ix.indices.size( ) != 1,
 						         "Multidimensional arrays are not supported yet" );
-						fail_if( involves_string( element ), "String values are not supported yet" );
 						check_int64( *ix.indices[0], "The number of elements" );
 						if( auto *ci = class_of( element ); ci and not with_args ) {
 							ensure_members_for_construction( *ci );
@@ -1233,7 +1331,6 @@ namespace daw::basically::check {
 					auto element = ix.getter->checked_result_type;
 					fail_if( not element, std::format( "OPERATOR [] of CLASS {} needs a result",
 					                                   ci->decl->name ) );
-					fail_if( involves_string( element ), "String values are not supported yet" );
 					ix.setter = find_setter( *ci, *ix.getter );
 					return element;
 				}
@@ -1245,7 +1342,6 @@ namespace daw::basically::check {
 				         std::format( "A {} takes {} index", type_name( t ), t->rank ) );
 				check_int64( *ix.indices[0], "An index" );
 				auto element = prog.types.element_of( t );
-				fail_if( involves_string( element ), "String values are not supported yet" );
 				return element;
 			}
 
@@ -1310,7 +1406,6 @@ namespace daw::basically::check {
 				}
 				fail_if( is_array( common ),
 				         "Arrays of arrays are not supported; use a multidimensional array" );
-				fail_if( involves_string( common ), "String values are not supported yet" );
 				return prog.types.get( common->identifier, 1 );
 			}
 
@@ -1513,7 +1608,6 @@ namespace daw::basically::check {
 				case ArrayMethod::Reverse:
 				case ArrayMethod::Slice:
 					// These copy, make or destroy elements
-					fail_if( involves_string( element ), "String values are not supported yet" );
 					break;
 				}
 				switch( info->method ) {
@@ -1565,6 +1659,79 @@ namespace daw::basically::check {
 				impl::do_error( "Unexpected array method" );
 			}
 
+			/// The UTF-8 units of a string literal, with its escapes replaced
+			[[nodiscard]] std::string literal_units( std::string_view text ) const {
+				auto result = std::string( );
+				auto digits = [&]( std::size_t &n, unsigned base, std::size_t max ) {
+					std::uint32_t value = 0;
+					std::size_t count = 0;
+					for( ; count < max and n < text.size( ); ++count, ++n ) {
+						auto const c = text[n];
+						auto const d = c >= '0' and c <= '9'   ? static_cast<unsigned>( c - '0' )
+						               : c >= 'a' and c <= 'f' ? static_cast<unsigned>( c - 'a' ) + 10U
+						               : c >= 'A' and c <= 'F' ? static_cast<unsigned>( c - 'A' ) + 10U
+						                                       : base;
+						if( d >= base ) {
+							break;
+						}
+						value = value * base + d;
+					}
+					fail_if( count == 0, "A string literal has \\x, \\u or \\U without digits" );
+					return std::pair{ value, count };
+				};
+				for( std::size_t n = 0; n < text.size( ); ) {
+					char const c = text[n++];
+					if( c != '\\' ) {
+						result += c;
+						continue;
+					}
+					// The lexer makes sure something follows a backslash
+					char const escape = text[n++];
+					switch( escape ) {
+					case 'a': result += '\a'; break;
+					case 'b': result += '\b'; break;
+					case 'f': result += '\f'; break;
+					case 'n': result += '\n'; break;
+					case 'r': result += '\r'; break;
+					case 't': result += '\t'; break;
+					case 'v': result += '\v'; break;
+					case '\\':
+					case '"':
+					case '\'':
+					case '?': result += escape; break;
+					case 'x':
+						// A unit
+						result += static_cast<char>( digits( n, 16U, 2U ).first );
+						break;
+					case 'u':
+					case 'U': {
+						// A code point
+						unsigned const want = escape == 'u' ? 4U : 8U;
+						auto const [cp, count] = digits( n, 16U, want );
+						fail_if( count != want,
+						         std::format( "\\{} in a string literal needs {} digits", escape, want ) );
+						fail_if( cp > 0x10FFFFU or ( cp >= 0xD800U and cp <= 0xDFFFU ),
+						         std::format( "\\{}{} is not a Unicode scalar value", escape,
+						                      text.substr( n - count, count ) ) );
+						append_utf8( result, cp );
+						break;
+					}
+					default: {
+						fail_if( escape < '0' or escape > '7',
+						         std::format( "Unknown escape \\{} in a string literal", escape ) );
+						// Up to 3 octal digits, a unit
+						--n;
+						auto const value = digits( n, 8U, 3U ).first;
+						fail_if( value > 0xFFU, "An octal escape in a string literal is too large" );
+						result += static_cast<char>( value );
+						break;
+					}
+					}
+				}
+				fail_if( not is_valid_utf8( result ), "A string literal is not valid UTF-8" );
+				return result;
+			}
+
 			TypePtr check_expr_impl( ASTNodeExpression &e, TypePtr hint ) {
 				if( auto *p = dynamic_cast<ASTNodeExpressionBracketed *>( &e ); p ) {
 					return check_expr( *p->expression, hint );
@@ -1581,8 +1748,13 @@ namespace daw::basically::check {
 				if( dynamic_cast<ASTNodeExpressionValueBoolean *>( &e ) ) {
 					return prog.types.get( "Boolean" );
 				}
-				if( dynamic_cast<ASTNodeExpressionValueString *>( &e ) ) {
-					fail( "String values are not supported yet" );
+				if( auto *p = dynamic_cast<ASTNodeExpressionValueString *>( &e ); p ) {
+					p->units = literal_units( p->value );
+					p->is_ascii = p->units.find( "\r\n" ) == std::string::npos;
+					for( char c : p->units ) {
+						p->is_ascii = p->is_ascii and static_cast<unsigned char>( c ) < 0x80U;
+					}
+					return prog.string_type;
 				}
 				if( auto *p = dynamic_cast<ASTNodeIdentifier *>( &e ); p ) {
 					auto const &name = p->identifier_name;
@@ -1620,7 +1792,6 @@ namespace daw::basically::check {
 					fail_if( not root, "Only a variable, or a member of one, can be assigned to" );
 					fail_if( dynamic_cast<ASTNodeStatementConst const *>( root ),
 					         "A CONST cannot be assigned to" );
-					fail_if( involves_string( t ), "Assigning a String is not supported yet" );
 					require_convertible( check_expr( *p->right, t ), t, "The assignment" );
 					return t;
 				}
@@ -1734,7 +1905,6 @@ namespace daw::basically::check {
 				if( not f.checked_result_type ) {
 					auto t = check_expr( *r.expression, nullptr );
 					fail_if( not t, "RETURN needs a value" );
-					fail_if( involves_string( t ), "String results are not supported yet" );
 					f.checked_result_type = t;
 					return;
 				}
@@ -1968,7 +2138,6 @@ namespace daw::basically::check {
 					}
 				}
 				fail_if( not t, std::format( "VAR {} needs a type or a value", name ) );
-				fail_if( involves_string( t ), "String variables are not supported yet" );
 				if( auto *ci = class_of( t ); ci ) {
 					ensure_members( *ci );
 					fail_if( not v.rhs and not ci->has_default_constructor,
@@ -2049,7 +2218,6 @@ namespace daw::basically::check {
 						                       "multidimensional array with FOR and Size( dim )" );
 						p->element_type = prog.types.element_of( t );
 					}
-					fail_if( involves_string( p->element_type ), "String values are not supported yet" );
 					// A group reached through an element of a class is a copy, so the
 					// loop keeps it
 					auto const *root = lvalue_root( *p->group );
@@ -2121,19 +2289,59 @@ namespace daw::basically::check {
 				prog.main = &m;
 			}
 
-			/// A DECLAREd INTRINSIC as a function with no body, so that calls,
+			/// Only some of what a LIB declaration can say is supported so far
+			void check_lib_declaration( ASTNodeStatementDeclare const &d ) const {
+				auto unsupported = [&]( bool condition, std::string_view what ) {
+					fail_if( condition, std::format( "DECLARE FUNCTION {}: {} not supported yet",
+					                                 d.name, what ) );
+				};
+				auto is_named = []( auto const &type, std::string_view name ) {
+					return type and type->identifier == name;
+				};
+				unsupported( is_named( d.result_type, "CString" ), "CString results are" );
+				unsupported( not d.free_function.empty( ), "FREE is" );
+				auto check_type = [&]( auto const &type ) {
+					unsupported( is_named( type, "Handle" ), "Handle is" );
+					unsupported( is_named( type, "WString" ), "WString is" );
+				};
+				check_type( d.result_type );
+				for( auto const &p : d.params ) {
+					check_type( p->type );
+					unsupported( is_named( p->type, "CString" ) and p->is_mutable,
+					             "MUTABLE CString parameters are" );
+					unsupported( is_named( p->type, "CString" ) and p->type->rank > 0,
+					             "arrays of CString are" );
+					unsupported( not p->length_param.empty( ), "LENGTH is" );
+					unsupported( not p->capacity_param.empty( ), "CAPACITY is" );
+				}
+			}
+
+			/// A DECLAREd function as a function with no body, so that calls,
 			/// generic instances and code generation treat it like any other
 			[[nodiscard]] ASTNodeStatementFunctionUser *
-			make_intrinsic( ASTNodeStatementDeclare const &d ) {
+			make_declared( ASTNodeStatementDeclare const &d ) {
+				bool const is_lib = d.source == DeclareSource::Lib;
+				if( is_lib ) {
+					check_lib_declaration( d );
+				}
 				auto f = daw::make_unique<ASTNodeStatementFunctionUser>( d.name );
 				for( auto const &p : d.params ) {
 					auto param = daw::make_unique<ASTNodeStatementFunctionParam>( p->name );
 					param->type = clone_node( p->type );
 					param->is_mutable = p->is_mutable;
+					if( is_lib and param->type->identifier == "CString" ) {
+						param->type = daw::make_unique<ASTNodeExpressionTypeName>( "String", 0U );
+						param->is_c_string = true;
+					}
 					f->params.push_back( std::move( param ) );
 				}
 				f->result_type = clone_node( d.result_type );
-				f->intrinsic = d.source_name;
+				if( is_lib ) {
+					f->foreign_name = d.c_name.empty( ) ? d.name : d.c_name;
+					f->foreign_library = d.source_name;
+				} else {
+					f->intrinsic = d.source_name;
+				}
 				f->body = daw::make_unique<ASTNodeBlock>( );
 				auto *result = f.get( );
 				prog.intrinsics.push_back( std::move( f ) );
@@ -2363,6 +2571,30 @@ namespace daw::basically::check {
 				}
 			}
 
+			/// The parts of the prelude's text support that the compiler calls
+			void find_string_functions( ) {
+				auto const units = prog.types.get( "Char8", 1 );
+				for( auto const *f : class_of( prog.string_type )->constructors ) {
+					if( f->params.size( ) == 2 and f->params[0]->checked_type == units and
+					    f->params[1]->checked_type == prog.types.get( "Boolean" ) ) {
+						prog.string_from_literal = f;
+					}
+				}
+				for( auto const &c : callables ) {
+					if( not c.is_operator and c.name == "__DecodeLossy" ) {
+						prog.string_from_argument = c.function;
+					}
+					if( not c.is_operator and c.name == "__CStringUnits" ) {
+						prog.c_string_units = c.function;
+					}
+				}
+				fail_if( not prog.c_string_units,
+				         "The prelude needs FUNCTION __CStringUnits( text AS String ) AS Char8[]" );
+				fail_if( not prog.string_from_argument or not prog.string_from_literal,
+				         "The prelude needs FUNCTION __DecodeLossy( units AS Char8[] ) AS String "
+				         "and the constructor String( units AS Char8[], isAscii AS Boolean )" );
+			}
+
 			void run( ASTNodeBlock &root ) {
 				// Class types first, as everything else can use them
 				for( auto &item : root.body ) {
@@ -2373,6 +2605,8 @@ namespace daw::basically::check {
 				for( auto &[t, ci] : prog.classes ) {
 					collect_class( ci );
 				}
+				prog.string_type = find_type( "String", 0 );
+				fail_if( not prog.string_type, "The prelude has no CLASS String" );
 				// Top level ALIASes next, as signatures can use them
 				for( auto &item : root.body ) {
 					if( auto *a = dynamic_cast<ASTNodeStatementAlias *>( item.get( ) ); a ) {
@@ -2389,10 +2623,7 @@ namespace daw::basically::check {
 						fail_if( not op_fn, "Unexpected operator definition" );
 						callables.push_back( callable{ op_fn->name, true, op_fn } );
 					} else if( auto *d = dynamic_cast<ASTNodeStatementDeclare *>( node ); d ) {
-						fail_if( d->source != DeclareSource::Intrinsic,
-						         std::format( "DECLARE FUNCTION {} LIB is not supported yet",
-						                      d->name ) );
-						callables.push_back( callable{ d->name, false, make_intrinsic( *d ) } );
+						callables.push_back( callable{ d->name, false, make_declared( *d ) } );
 					} else if( dynamic_cast<ASTNodeStatementAlias *>( node ) or
 					           dynamic_cast<ASTNodeStatementConst *>( node ) or
 					           dynamic_cast<ASTNodeStatementClass *>( node ) ) {
@@ -2423,6 +2654,7 @@ namespace daw::basically::check {
 				for( auto &[t, ci] : prog.classes ) {
 					ensure_members( ci );
 				}
+				find_string_functions( );
 				check_main( );
 				// callables grows as instances are made, so index rather than iterate
 				for( std::size_t n = 0; n < callables.size( ); ++n ) {
@@ -2517,6 +2749,8 @@ namespace daw::basically::check {
 						check_access( ix->setter->access, ci,
 						              std::format( "OPERATOR []= of {}", ci.decl->name ) );
 						prog.changed_elements.insert( ix );
+					} else if( not ix->getter and not ix->assigned ) {
+						prog.changed_elements.insert( ix );
 					}
 					mark_changed_place( *ix->target );
 					return;
@@ -2534,8 +2768,8 @@ namespace daw::basically::check {
 						                      fe->element, ci.decl->name, type_name( fe->element_type ) ) );
 						check_access( fe->setter->access, ci,
 						              std::format( "OPERATOR []= of {}", ci.decl->name ) );
-						prog.changed_elements.insert( id );
 					}
+					prog.changed_elements.insert( id );
 					if( fe->group_is_variable ) {
 						mark_changed_place( *fe->group );
 					}

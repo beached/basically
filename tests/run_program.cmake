@@ -8,6 +8,8 @@
 #                               it, compiling must give no warning
 #   ' FLAGS: <flags>            passes <flags> to the compiler, such as
 #                               --allow-reserved to test the prelude's intrinsics
+#   ' OUTPUT: <text>            a line the program prints.  All of them together
+#                               must be all it prints
 # Arguments: COMPILER, LLI, UTF8PROC, SOURCE, WORK_DIR
 file( STRINGS "${SOURCE}" header_lines LIMIT_COUNT 3 )
 list( GET header_lines 0 first_line )
@@ -69,7 +71,19 @@ endif()
 # Programs that use Unicode call utf8proc
 execute_process( COMMAND env LLVM_DISABLE_SYMBOLIZATION=1 "${LLI}" "--dlopen=${UTF8PROC}" "${ir}"
                  RESULT_VARIABLE run_result
-                 OUTPUT_QUIET ERROR_QUIET )
+                 OUTPUT_VARIABLE run_output
+                 ERROR_QUIET )
+file( STRINGS "${SOURCE}" output_lines REGEX "^' OUTPUT: " ENCODING UTF-8 )
+if( output_lines )
+	set( expect_output "" )
+	foreach( line IN LISTS output_lines )
+		string( REGEX REPLACE "^' OUTPUT: " "" line "${line}" )
+		string( APPEND expect_output "${line}\n" )
+	endforeach()
+	if( NOT run_output STREQUAL expect_output )
+		message( FATAL_ERROR "Expected the output:\n${expect_output}\ngot:\n${run_output}" )
+	endif()
+endif()
 if( expect STREQUAL "trap" )
 	if( run_result MATCHES "^[0-9]+$" )
 		message( FATAL_ERROR "Expected a precondition violation, but it exited with ${run_result}" )

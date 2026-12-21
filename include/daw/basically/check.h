@@ -50,7 +50,8 @@ namespace daw::basically::check {
 		/// Typed copies of generic functions and operators, one per set of
 		/// argument types they are used with
 		daw::vector<ast::ASTNodeStatementFunctionUserPtr> instances{ };
-		/// A function for each DECLAREd INTRINSIC, whose body is the intrinsic
+		/// A function for each DECLAREd function, whose body is the intrinsic or
+		/// the call of the C function
 		daw::vector<ast::ASTNodeStatementFunctionUserPtr> intrinsics{ };
 		/// Every function to generate code for: the non-generic functions and
 		/// operators, and the instances
@@ -62,10 +63,19 @@ namespace daw::basically::check {
 		/// The member variables of every class, so that a declaration can be
 		/// recognized as one
 		std::map<ast::ASTNode const *, class_info const *> member_of{ };
-		/// The elements of classes that are changed in place, which is a call of
-		/// OPERATOR [], the change, then a call of OPERATOR []=: indexes, and
-		/// uses of FOREACH elements
+		/// The elements that are changed in place: indexes, and uses of FOREACH
+		/// elements.  For a class that is a call of OPERATOR [], the change, then
+		/// a call of OPERATOR []=.  An array that borrows its elements first
+		/// makes them its own
 		std::set<ast::ASTNode const *> changed_elements{ };
+		/// The prelude's String, the function that makes one from the units of a
+		/// command line parameter, and the constructor that literals use, which
+		/// trusts its units and is told if they are all ASCII
+		TypePtr string_type = nullptr;
+		ast::ASTNodeStatementFunctionUser const *string_from_argument = nullptr;
+		ast::ASTNodeStatementFunctionUser const *string_from_literal = nullptr;
+		/// The prelude's function that makes the 0 terminated units of a CString
+		ast::ASTNodeStatementFunctionUser const *c_string_units = nullptr;
 		/// The entry point.  Null when the source has no Main and is a library
 		ast::ASTNodeStatementFunctionUser const *main = nullptr;
 	};

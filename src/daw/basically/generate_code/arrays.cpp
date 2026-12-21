@@ -16,7 +16,8 @@
 
 // Arrays are { elements, size, capacity }, like std::vector.  The elements are
 // on the heap, from the C library's malloc.  A capacity of 0 means the array
-// owns no storage, so an empty array is all zero
+// owns no storage: it is empty, or borrows its elements from read-only data, as
+// those of string literals do.  An empty array is all zero
 
 namespace daw::basically::compile {
 	namespace {
@@ -98,6 +99,31 @@ namespace daw::basically::compile {
 		result->addIncoming( llvm::ConstantPointerNull::get( ptr ), before );
 		result->addIncoming( data, allocated );
 		return result;
+	}
+
+	bool generate_code_state::can_borrow( check::TypePtr t ) const {
+		return check::get_type_info( element_of( t ) ).kind == check::TypeKind::Char8;
+	}
+
+	void generate_code_state::own_elements( check::TypePtr t, llvm::Value *array ) {
+		if( can_borrow( t ) ) {
+			// The capacity of a borrowing array is less than its size, so this
+			// copies its elements, and does nothing for other arrays
+			builder.CreateCall( reserve_functions.at( t ), { array, array_size( array ) } );
+		}
+	}
+
+	void generate_code_state::build_string_literal(
+	  ast::ASTNodeExpressionValueString const &literal, llvm::Value *dest ) {
+		auto *i64 = llvm::Type::getInt64Ty( ctx );
+		// A terminating 0 is added, for foreign functions
+		auto *data = builder.CreateGlobalString( literal.units, "literal" );
+		auto *units = create_local( array_type( ), "units" );
+		store_array( units, data, llvm::ConstantInt::get( i64, literal.units.size( ) ),
+		             llvm::ConstantInt::get( i64, 0 ) );
+		builder.CreateCall( init_functions.at( prog->string_type ), { dest } );
+		(void)call_with( *prog->string_from_literal,
+		                 { units, builder.getInt1( literal.is_ascii ) }, dest, nullptr );
 	}
 
 	void generate_code_state::free_elements( llvm::Value *data, llvm::Value *capacity ) {
@@ -183,6 +209,18 @@ namespace daw::basically::compile {
 			auto *dest = f->getArg( 0 );
 			auto *src = f->getArg( 1 );
 			auto *size = array_size( src );
+			if( can_borrow( t ) ) {
+				// A copy of an array that borrows its elements borrows them too
+				auto *borrow = llvm::BasicBlock::Create( ctx, "borrow", f );
+				auto *copy = llvm::BasicBlock::Create( ctx, "copy", f );
+				builder.CreateCondBr(
+				  builder.CreateICmpEQ( builder.CreateLoad( i64, array_field( src, Capacity ) ), zero ),
+				  borrow, copy );
+				builder.SetInsertPoint( borrow );
+				store_array( dest, array_data( src ), size, zero );
+				builder.CreateRetVoid( );
+				builder.SetInsertPoint( copy );
+			}
 			auto *data = allocate_elements( t, size );
 			auto *from = array_data( src );
 			if( check::is_object( element ) ) {
@@ -430,6 +468,7 @@ namespace daw::basically::compile {
 			trap_if( builder.CreateICmpUGT( index, size ), "remove.range" );
 			trap_if( builder.CreateICmpUGT( count, builder.CreateSub( size, index ) ),
 			         "remove.range" );
+			own_elements( t, array );
 			auto *data = array_data( array );
 			auto *end = builder.CreateAdd( index, count );
 			if( needs_destroy( element ) ) {
@@ -473,6 +512,7 @@ namespace daw::basically::compile {
 		}
 		case ast::ArrayMethod::Fill: {
 			auto *value = prepare_element( element, *m.params[0] );
+			own_elements( t, array );
 			auto *data = array_data( array );
 			for_range( zero, array_size( array ), false, [&]( llvm::Value *i ) {
 				auto *p = element_at( t, data, i );
@@ -489,6 +529,7 @@ namespace daw::basically::compile {
 			return nullptr;
 		}
 		case ast::ArrayMethod::Reverse: {
+			own_elements( t, array );
 			auto *size = array_size( array );
 			auto *data = array_data( array );
 			auto *last = builder.CreateSub( size, one );

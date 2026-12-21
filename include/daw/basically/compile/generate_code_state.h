@@ -36,6 +36,7 @@ namespace daw::basically::ast {
 	struct ASTNodeExpressionCall;
 	struct ASTNodeExpressionIndex;
 	struct ASTNodeExpressionMethodCall;
+	struct ASTNodeExpressionValueString;
 	struct ASTNodeStatementFunctionUser;
 	struct ASTNodeStatementLoopForEach;
 	struct ASTNodeStatementVar;
@@ -112,6 +113,8 @@ namespace daw::basically::compile {
 		std::map<check::TypePtr, llvm::Function *> destroy_functions{ };
 		/// For each array type, the function that makes room for a number of
 		/// elements, and the one that changes the number of elements
+		/// The library each C function that is called comes from
+		std::map<std::string, std::string> foreign_libraries{ };
 		std::map<check::TypePtr, llvm::Function *> reserve_functions{ };
 		std::map<check::TypePtr, llvm::Function *> resize_functions{ };
 		/// The FOREACH loops being generated, by loop
@@ -174,6 +177,15 @@ namespace daw::basically::compile {
 		[[nodiscard]] llvm::Value *allocate_elements( check::TypePtr t, llvm::Value *count );
 		/// Frees the elements' storage of an array whose capacity is capacity.
 		/// A capacity of 0 means the array owns no storage
+		/// Whether arrays of type t can borrow their elements from read-only data,
+		/// as those of string literals do.  Such an array has a capacity of 0
+		[[nodiscard]] bool can_borrow( check::TypePtr t ) const;
+		/// Before the elements of an array are changed: copies the elements to
+		/// the heap when the array borrows them
+		void own_elements( check::TypePtr t, llvm::Value *array );
+		/// Builds the String of a literal, which borrows its units
+		void build_string_literal( ast::ASTNodeExpressionValueString const &literal,
+		                           llvm::Value *dest );
 		void free_elements( llvm::Value *data, llvm::Value *capacity );
 		/// Stores an array's fields
 		void store_array( llvm::Value *array, llvm::Value *data, llvm::Value *size,
@@ -210,23 +222,29 @@ namespace daw::basically::compile {
 
 		/// The LLVM type of a value of type t
 		[[nodiscard]] llvm::Type *llvm_type( check::TypePtr t );
-		/// The LLVM type t is passed as: a pointer for String, arrays and classes
+		/// The LLVM type t is passed as: a pointer for arrays and classes
 		[[nodiscard]] llvm::Type *llvm_param_type( check::TypePtr t );
-		[[nodiscard]] llvm::StructType *string_type( );
 		[[nodiscard]] llvm::StructType *array_type( );
 
 		/// Calls a function with arguments converted to its parameter types.  A
 		/// member function runs on me.  A class result is built in sret, or in a
-		/// temporary when sret is null, and its address is the result
+		/// temporary when sret is null, and its address is the result.  me_root is
+		/// the variable me is in, from root_of: when f changes ME, an argument
+		/// that is the same object is passed as a copy
 		[[nodiscard]] llvm::Value *
 		call( ast::ASTNodeStatementFunctionUser const &f,
 		      std::vector<ast::ASTNodeExpression const *> const &args,
-		      llvm::Value *me = nullptr, llvm::Value *sret = nullptr );
+		      llvm::Value *me = nullptr, llvm::Value *sret = nullptr,
+		      ast::ASTNode const *me_root = nullptr );
+		/// The variable an assignable expression refers to, or null.  For a
+		/// member's name in a member function, and ME, it is the function
+		[[nodiscard]] ast::ASTNode const *root_of( ast::ASTNodeExpression const &e ) const;
 		/// Evaluates the arguments of a call of f, converted to its parameter
 		/// types, so that it can be called with them more than once
 		[[nodiscard]] std::vector<llvm::Value *>
 		argument_values( ast::ASTNodeStatementFunctionUser const &f,
-		                 std::vector<ast::ASTNodeExpression const *> const &args );
+		                 std::vector<ast::ASTNodeExpression const *> const &args,
+		                 ast::ASTNode const *me_root = nullptr );
 		/// Calls f with arguments from argument_values, as call does
 		[[nodiscard]] llvm::Value *call_with( ast::ASTNodeStatementFunctionUser const &f,
 		                                      std::vector<llvm::Value *> const &arguments,

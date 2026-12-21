@@ -1,0 +1,4 @@
+FUNCTION Main( args AS String[] ) AS Int32
+	Print( "Hello, World!" )
+	RETURN 0
+ENDFUNCTION

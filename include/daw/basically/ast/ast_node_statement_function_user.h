@@ -45,6 +45,8 @@ namespace daw::basically::ast {
 			result->access = access;
 			result->is_unsafe = is_unsafe;
 			result->intrinsic = intrinsic;
+			result->foreign_name = foreign_name;
+			result->foreign_library = foreign_library;
 			result->owner = owner;
 			result->is_constructor = is_constructor;
 			result->is_destructor = is_destructor;
