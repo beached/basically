@@ -62,7 +62,8 @@ namespace daw::basically::ast {
 			auto const &param = *params[n];
 			auto *arg = func->getArg( static_cast<unsigned>( n ) );
 			arg->setName( param.name );
-			if( check::is_aggregate( param.checked_type ) ) {
+			if( param.is_mutable or check::is_aggregate( param.checked_type ) ) {
+				// The argument's storage is used directly
 				state.storage[&param] = arg;
 				continue;
 			}

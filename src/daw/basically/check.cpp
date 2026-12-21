@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <format>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -251,7 +252,15 @@ namespace daw::basically::check {
 			void prepare_signature( ASTNodeStatementFunctionUser &f ) {
 				auto *saved = std::exchange( ctx, nullptr );
 				for( auto &param : f.params ) {
+					if( not param->type ) {
+						// A generic parameter gets its type in each instance
+						continue;
+					}
 					param->checked_type = resolve_type( *param->type );
+					fail_if( param->is_mutable and param->default_value,
+					         std::format( "The MUTABLE parameter {} of {} cannot have a "
+					                      "default value",
+					                      param->name, f.name ) );
 					if( param->default_value ) {
 						require_convertible(
 						  check_expr( *param->default_value, param->checked_type ),
@@ -259,7 +268,7 @@ namespace daw::basically::check {
 						  std::format( "The default value of {} in {}", param->name, f.name ) );
 					}
 				}
-				if( f.result_type ) {
+				if( f.result_type and not f.is_generic( ) ) {
 					f.checked_result_type = resolve_type( *f.result_type );
 				}
 				ctx = saved;
@@ -440,7 +449,22 @@ namespace daw::basically::check {
 				}
 				for( std::size_t n = 0; n < args.size( ); ++n ) {
 					auto const &param = chosen->params[n];
-					if( param->type ) {
+					if( param->is_mutable ) {
+						// The parameter refers to the argument, so the argument has to be
+						// a variable of exactly the parameter's type
+						auto const *id = dynamic_cast<ASTNodeIdentifier const *>( args[n] );
+						fail_if( not id or
+						           dynamic_cast<ASTNodeStatementConst const *>( id->declaration ),
+						         std::format( "Argument {} of {} is passed to the MUTABLE "
+						                      "parameter {}, so it must be a variable",
+						                      n + 1, name, param->name ) );
+						fail_if( param->type and arg_types[n] != param->checked_type,
+						         std::format( "Argument {} of {} is passed to the MUTABLE "
+						                      "parameter {}, so it must be a {}, not a {}",
+						                      n + 1, name, param->name,
+						                      type_name( param->checked_type ),
+						                      type_name( arg_types[n] ) ) );
+					} else if( param->type ) {
 						require_convertible(
 						  arg_types[n], param->checked_type,
 						  std::format( "Argument {} of {}", n + 1, name ) );
@@ -506,10 +530,30 @@ namespace daw::basically::check {
 				if( op.left ) {
 					if( is_one_of( name, { "AND", "OR", "XOR", "AND_NSS", "OR_NSS" } ) ) {
 						auto l = check_expr( *op.left, boolean );
+						auto const left_known = known_from_types( *op.left );
+						bool const is_and = name == "AND" or name == "AND_NSS";
+						bool const is_or = name == "OR" or name == "OR_NSS";
+						if( left_known and ( ( name == "AND" and not *left_known ) or
+						                     ( name == "OR" and *left_known ) ) ) {
+							// Short circuiting never reaches the right operand, so it is
+							// not checked: x IS Float64 AND x < 0.5 is valid for any x
+							op.static_value = *left_known;
+							return boolean;
+						}
 						auto r = check_expr( *op.right, boolean );
 						fail_if( l != boolean or r != boolean,
 						         std::format( "{} needs Boolean operands, not {} and {}", name,
 						                      type_name( l ), type_name( r ) ) );
+						auto const right_known = known_from_types( *op.right );
+						if( is_and and ( left_known == false or right_known == false ) ) {
+							op.static_value = false;
+						} else if( is_or and ( left_known == true or right_known == true ) ) {
+							op.static_value = true;
+						} else if( left_known and right_known ) {
+							op.static_value = is_and  ? ( *left_known and *right_known )
+							                  : is_or ? ( *left_known or *right_known )
+							                          : ( *left_known != *right_known );
+						}
 						return boolean;
 					}
 					bool const arithmetic = is_one_of( name, { "+", "-", "*", "/", "%" } );
@@ -563,6 +607,9 @@ namespace daw::basically::check {
 					auto r = check_expr( *op.right, boolean );
 					fail_if( r != boolean,
 					         std::format( "NOT needs a Boolean operand, not {}", type_name( r ) ) );
+					if( auto const k = known_from_types( *op.right ); k ) {
+						op.static_value = not *k;
+					}
 					return boolean;
 				}
 				if( name == "-" or name == "+" ) {
@@ -755,46 +802,118 @@ namespace daw::basically::check {
 				return false;
 			}
 
-			/// Whether a checked condition depends only on types: IS, and NOT, AND,
-			/// OR and XOR of such conditions
-			[[nodiscard]] static bool is_type_only( ASTNodeExpression const &e ) {
-				if( dynamic_cast<ASTNodeExpressionIsType const *>( &e ) ) {
-					return true;
-				}
-				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
-					return is_type_only( *b->expression );
-				}
-				auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e );
-				if( not op or op->target ) {
-					return false;
-				}
-				if( not op->left ) {
-					return op->identifier == "NOT" and is_type_only( *op->right );
-				}
-				return is_one_of( op->identifier, { "AND", "OR", "XOR", "AND_NSS", "OR_NSS" } ) and
-				       is_type_only( *op->left ) and is_type_only( *op->right );
-			}
-
-			[[nodiscard]] static bool type_only_value( ASTNodeExpression const &e ) {
+			/// The value of a checked Boolean expression when it is known from types
+			/// alone: IS, and NOT, AND, OR and XOR whose value IS decides
+			[[nodiscard]] static std::optional<bool>
+			known_from_types( ASTNodeExpression const &e ) {
 				if( auto const *is = dynamic_cast<ASTNodeExpressionIsType const *>( &e ); is ) {
 					return is->result;
 				}
 				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
-					return type_only_value( *b->expression );
+					return known_from_types( *b->expression );
 				}
-				auto const &op = dynamic_cast<ASTNodeExpressionOperatorCall const &>( e );
-				if( not op.left ) {
-					return not type_only_value( *op.right );
+				if( auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e );
+				    op ) {
+					return op->static_value;
 				}
-				auto const l = type_only_value( *op.left );
-				auto const r = type_only_value( *op.right );
-				if( op.identifier == "XOR" ) {
-					return l != r;
+				return std::nullopt;
+			}
+
+			/// The value of a checked Boolean expression when it is a constant: TRUE
+			/// and FALSE, values known from types, and NOT, AND, OR and XOR of them
+			[[nodiscard]] static std::optional<bool>
+			constant_condition( ASTNodeExpression const &e ) {
+				if( auto const *v = dynamic_cast<ASTNodeExpressionValueBoolean const *>( &e );
+				    v ) {
+					return v->value;
 				}
-				if( op.identifier == "AND" or op.identifier == "AND_NSS" ) {
-					return l and r;
+				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
+					return constant_condition( *b->expression );
 				}
-				return l or r;
+				if( auto const k = known_from_types( e ); k ) {
+					return k;
+				}
+				auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e );
+				if( not op or op->target ) {
+					return std::nullopt;
+				}
+				if( not op->left ) {
+					if( op->identifier != "NOT" ) {
+						return std::nullopt;
+					}
+					auto const r = constant_condition( *op->right );
+					return r ? std::optional<bool>( not *r ) : std::nullopt;
+				}
+				auto const l = constant_condition( *op->left );
+				auto const r = constant_condition( *op->right );
+				auto const &name = op->identifier;
+				if( name == "AND" or name == "AND_NSS" ) {
+					if( l == false or r == false ) {
+						return false;
+					}
+					return l and r ? std::optional<bool>( true ) : std::nullopt;
+				}
+				if( name == "OR" or name == "OR_NSS" ) {
+					if( l == true or r == true ) {
+						return true;
+					}
+					return l and r ? std::optional<bool>( false ) : std::nullopt;
+				}
+				if( name == "XOR" and l and r ) {
+					return *l != *r;
+				}
+				return std::nullopt;
+			}
+
+			/// Whether a BREAK in n can leave the loop n is in.  BREAKs in nested
+			/// loops leave those loops, and a branch whose condition is a constant
+			/// is only counted when it can run
+			[[nodiscard]] static bool can_break( ASTNode const &n ) {
+				if( dynamic_cast<ASTNodeStatementBreak const *>( &n ) ) {
+					return true;
+				}
+				if( auto const *b = dynamic_cast<ASTNodeBlock const *>( &n ); b ) {
+					for( auto const &item : b->body ) {
+						if( can_break( *item ) ) {
+							return true;
+						}
+					}
+					return false;
+				}
+				if( auto const *i = dynamic_cast<ASTNodeStatementIfElseEndIf const *>( &n ); i ) {
+					auto const c = constant_condition( *i->condition );
+					return ( c != false and can_break( *i->true_block ) ) or
+					       ( c != true and i->false_block and can_break( *i->false_block ) );
+				}
+				if( auto const *sw = dynamic_cast<ASTNodeStatementSwitch const *>( &n ); sw ) {
+					for( auto const &c : sw->cases ) {
+						if( can_break( *c->body ) ) {
+							return true;
+						}
+					}
+					return sw->default_body and can_break( *sw->default_body );
+				}
+				return false;
+			}
+
+			/// Whether a LOOP can be left by a BREAK.  RETURN leaves the function,
+			/// so it does not make the code after the loop reachable
+			[[nodiscard]] static bool loop_can_end( ASTNodeStatementLoopLoopEndLoop const &l ) {
+				return can_break( *l.loop_body ) or can_break( *l.step_body );
+			}
+
+			void warn( std::string message ) {
+				if( ctx ) {
+					message = std::format( "In {} {}: {}",
+					                       is_operator( *ctx->function ) ? "OPERATOR" : "FUNCTION",
+					                       ctx->function->name, message );
+				}
+				for( auto const &w : prog.warnings ) {
+					if( w == message ) {
+						return;
+					}
+				}
+				prog.warnings.push_back( std::move( message ) );
 			}
 
 			void check_switch( ASTNodeStatementSwitch &sw ) {
@@ -851,6 +970,13 @@ namespace daw::basically::check {
 							fail( std::format( "This {} comes after a {} and can never run",
 							                   node_kind( *item ), node_kind( *previous ) ) );
 						}
+						if( auto const *l =
+						      dynamic_cast<ASTNodeStatementLoopLoopEndLoop const *>( previous );
+						    l and not loop_can_end( *l ) ) {
+							warn( std::format( "This {} comes after a loop that never ends and "
+							                   "can never run",
+							                   node_kind( *item ) ) );
+						}
 						check_stmt( *item );
 						previous = item.get( );
 					}
@@ -867,10 +993,10 @@ namespace daw::basically::check {
 					fail_if( c != boolean, std::format( "An IF condition must be a Boolean, "
 					                                    "not {}",
 					                                    type_name( c ) ) );
-					if( is_type_only( *p->condition ) ) {
+					if( auto const k = known_from_types( *p->condition ); k ) {
 						// The branch not taken is discarded without being checked, so
 						// generic code can use operations only some types have
-						p->static_condition = type_only_value( *p->condition );
+						p->static_condition = k;
 						if( *p->static_condition ) {
 							check_stmt( *p->true_block );
 						} else if( p->false_block ) {
@@ -996,9 +1122,9 @@ namespace daw::basically::check {
 					}
 				}
 				for( auto const &c : callables ) {
-					if( not c.function->is_generic( ) ) {
-						prepare_signature( *c.function );
-					}
+					// A generic function's typed parameters are resolved too, so calls
+					// can check their arguments against them
+					prepare_signature( *c.function );
 				}
 				for( auto &item : root.body ) {
 					if( auto *c = dynamic_cast<ASTNodeStatementConst *>( item.get( ) ); c ) {

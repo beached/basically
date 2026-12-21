@@ -6,12 +6,14 @@
 // Official repository: https://github.com/beached/basically
 //
 
+#include "daw/basically/ast/ast_node_statement_function_user.h"
 #include "daw/basically/ast/ast_node_statement_switch.h"
 #include "daw/basically/compile/generate_code_state.h"
 
 #include <llvm/ADT/StringExtras.h>
 #include <llvm/IR/CFG.h>
 
+#include <string>
 #include <vector>
 
 namespace daw::basically::ast {
@@ -29,20 +31,44 @@ namespace daw::basically::ast {
 			return c;
 		}
 
+		/// A constant CASE range whose first value is larger than its last matches
+		/// nothing, so it is an error
+		void check_case_range( compile::generate_code_state &state, llvm::Value *first,
+		                       llvm::Value *last, check::TypePtr t ) {
+			bool reversed = false;
+			auto *ci_first = llvm::dyn_cast<llvm::ConstantInt>( first );
+			auto *ci_last = llvm::dyn_cast<llvm::ConstantInt>( last );
+			if( ci_first and ci_last ) {
+				reversed = check::is_signed_integer( t )
+				             ? ci_last->getValue( ).slt( ci_first->getValue( ) )
+				             : ci_last->getValue( ).ult( ci_first->getValue( ) );
+			}
+			auto *cf_first = llvm::dyn_cast<llvm::ConstantFP>( first );
+			auto *cf_last = llvm::dyn_cast<llvm::ConstantFP>( last );
+			if( cf_first and cf_last ) {
+				reversed = cf_last->getValueAPF( ) < cf_first->getValueAPF( );
+			}
+			daw_fail_if( reversed,
+			             std::string( "In " ) +
+			               ( state.current_function ? state.current_function->name
+			                                        : std::string( "?" ) ) +
+			               ": a CASE range's first value is larger than its last, so it "
+			               "matches nothing" );
+		}
+
 		[[nodiscard]] bool ranges_fit_jump_table( compile::generate_code_state &state,
 		                                          ASTNodeStatementSwitch const &sw,
 		                                          check::TypePtr t ) {
-			bool const is_signed = check::is_signed_integer( t );
 			for( auto const &c : sw.cases ) {
 				for( auto const &v : c->values ) {
 					if( not v->last ) {
 						continue;
 					}
-					auto const first = constant_case( state, *v->first, t )->getValue( );
-					auto const last = constant_case( state, *v->last, t )->getValue( );
-					if( is_signed ? last.slt( first ) : last.ult( first ) ) {
-						continue;
-					}
+					auto *first_value = constant_case( state, *v->first, t );
+					auto *last_value = constant_case( state, *v->last, t );
+					check_case_range( state, first_value, last_value, t );
+					auto const first = first_value->getValue( );
+					auto const last = last_value->getValue( );
 					auto const span = ( last - first ).getActiveBits( ) > 63
 					                    ? max_jump_table_range + 1
 					                    : ( last - first ).getZExtValue( );
@@ -110,6 +136,7 @@ namespace daw::basically::ast {
 				                : b.CreateICmpEQ( value, first );
 			}
 			auto *last = state.generate_as( *v.last, t );
+			check_case_range( state, first, last, t );
 			auto *low = is_float    ? b.CreateFCmpOGE( value, first )
 			            : is_signed ? b.CreateICmpSGE( value, first )
 			                        : b.CreateICmpUGE( value, first );

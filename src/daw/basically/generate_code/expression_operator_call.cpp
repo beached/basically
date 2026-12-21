@@ -10,6 +10,7 @@
 #include "daw/basically/ast/ast_node_expression_operator_call.h"
 #include "daw/basically/ast/ast_node_statement_function_user.h"
 #include "daw/basically/ast/ast_node_expression_value_integer.h"
+#include "daw/basically/ast/ast_node_expression_type_ops.h"
 #include "daw/basically/compile/generate_code_state.h"
 
 #include <daw/daw_concepts.h>
@@ -162,6 +163,18 @@ namespace daw::basically::ast {
 
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionOperatorCall::generate_code(
 	  compile::generate_code_state &state ) const {
+		if( static_value ) {
+			// Known from types.  An operand that is not known still runs for its
+			// side effects; one that was never reached was not checked
+			for( auto const *operand : { left.get( ), right.get( ) } ) {
+				if( operand and operand->checked_type and
+				    not ( dynamic_cast<ASTNodeExpressionIsType const *>( operand ) ) ) {
+					(void)operand->generate_code( state );
+				}
+			}
+			return llvm::ConstantInt::get( llvm::Type::getInt1Ty( state.ctx ),
+			                               *static_value ? 1U : 0U );
+		}
 		if( target ) {
 			// An OPERATOR defined in Basically, in the prelude or the program
 			auto args = std::vector<ASTNodeExpression const *>( );

@@ -3,8 +3,19 @@
 #   ' EXPECT: trap              compiles, and running it stops at a precondition
 #                               violation
 #   ' EXPECT: error <text>      does not compile, with <text> in the error
+# An optional second line, ' WARNING: <text>, expects a warning containing
+# <text>.  Without it, compiling must give no warning
 # Arguments: COMPILER, LLI, SOURCE, WORK_DIR
-file( STRINGS "${SOURCE}" first_line LIMIT_COUNT 1 )
+file( STRINGS "${SOURCE}" header_lines LIMIT_COUNT 2 )
+list( GET header_lines 0 first_line )
+set( expect_warning "" )
+list( LENGTH header_lines header_count )
+if( header_count GREATER 1 )
+	list( GET header_lines 1 second_line )
+	if( second_line MATCHES "^' WARNING: (.*)$" )
+		set( expect_warning "${CMAKE_MATCH_1}" )
+	endif()
+endif()
 if( NOT first_line MATCHES "^' EXPECT: (exit|trap|error) ?(.*)$" )
 	message( FATAL_ERROR "${SOURCE} does not start with an EXPECT line" )
 endif()
@@ -32,6 +43,17 @@ endif()
 
 if( NOT compile_result EQUAL 0 )
 	message( FATAL_ERROR "Compiling failed:\n${compile_errors}" )
+endif()
+if( expect_warning STREQUAL "" )
+	string( FIND "${compile_errors}" "Warning:" found )
+	if( NOT found EQUAL -1 )
+		message( FATAL_ERROR "Expected no warning, got:\n${compile_errors}" )
+	endif()
+else()
+	string( FIND "${compile_errors}" "${expect_warning}" found )
+	if( found EQUAL -1 )
+		message( FATAL_ERROR "Expected a warning containing '${expect_warning}', got:\n${compile_errors}" )
+	endif()
 endif()
 execute_process( COMMAND "${LLI}" "${ir}"
                  RESULT_VARIABLE run_result

@@ -109,6 +109,12 @@ namespace daw::basically::compile {
 			auto const &param = *f.params[n];
 			// A left out argument is the parameter's default value
 			auto const &arg = n < args.size( ) ? *args[n] : *param.default_value;
+			if( param.is_mutable ) {
+				// The checking pass made sure the argument is a variable
+				auto const &id = dynamic_cast<ast::ASTNodeIdentifier const &>( arg );
+				values.push_back( storage.at( id.declaration ) );
+				continue;
+			}
 			values.push_back( generate_as( arg, param.checked_type ) );
 		}
 		return builder.CreateCall( functions.at( &f ), values );
@@ -227,7 +233,9 @@ namespace daw::basically::compile {
 		for( auto const *f : prog.functions ) {
 			auto param_types = std::vector<llvm::Type *>( );
 			for( auto const &p : f->params ) {
-				param_types.push_back( state.llvm_param_type( p->checked_type ) );
+				// A MUTABLE parameter is a pointer to the argument
+				param_types.push_back( p->is_mutable ? llvm::PointerType::getUnqual( state.ctx )
+				                                     : state.llvm_param_type( p->checked_type ) );
 			}
 			auto *result = f->checked_result_type
 			                 ? state.llvm_type( f->checked_result_type )

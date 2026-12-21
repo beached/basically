@@ -12,6 +12,7 @@
 
 #include <daw/daw_unique_ptr.h>
 
+#include <optional>
 #include <variant>
 
 namespace daw::basically::ast {
@@ -25,6 +26,10 @@ namespace daw::basically::ast {
 		/// The OPERATOR definition this calls, set by the checking pass.  Null for
 		/// an operator built into the compiler
 		ASTNodeStatementFunctionUser const *target = nullptr;
+		/// For NOT, AND, OR and XOR, the value when the checking pass can work it
+		/// out from types alone, as in x IS Int32 AND y > 0 where x is not an
+		/// Int32.  An operand that is not reached is not checked
+		std::optional<bool> static_value{ };
 
 		constexpr explicit ASTNodeExpressionOperatorCall(
 		  daw::string_view op_identifier, unsigned preced,

@@ -61,6 +61,9 @@ int main( int argc, char **argv ) {
 		return 0;
 	}
 	auto program = daw::basically::check::check_program( *ast );
+	for( auto const &warning : program->warnings ) {
+		std::cerr << "Warning: " << warning << '\n';
+	}
 	if( not program->main ) {
 		std::cerr << "Note: there is no Main, so this is a library.  Library output "
 		             "is not implemented yet; the IR of its functions is printed\n";

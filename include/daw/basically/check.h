@@ -27,6 +27,8 @@ namespace daw::basically::check {
 		/// Every function to generate code for: the non-generic functions and
 		/// operators, and the instances
 		daw::vector<ast::ASTNodeStatementFunctionUser const *> functions{ };
+		/// Warnings found while checking, each once
+		daw::vector<std::string> warnings{ };
 		/// The entry point.  Null when the source has no Main and is a library
 		ast::ASTNodeStatementFunctionUser const *main = nullptr;
 	};

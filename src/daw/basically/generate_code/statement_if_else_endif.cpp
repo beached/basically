@@ -15,7 +15,9 @@ namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *ast::ASTNodeStatementIfElseEndIf::generate_code(
 	  compile::generate_code_state &state ) const {
 		if( static_condition ) {
-			// The condition depends only on types: only the branch taken has code
+			// The condition is known from types: only the branch taken has code.  The
+			// parts of the condition that are not known still run
+			(void)condition->generate_code( state );
 			if( *static_condition ) {
 				(void)true_block->generate_code( state );
 			} else if( false_block ) {

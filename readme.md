@@ -168,6 +168,8 @@ PRIVATE VAR n AS Int64    ' a private class member
 * `SWITCH expression`...{`CASE values`...BLOCK}...{`DEFAULT`...BLOCK}...`ENDSWITCH`
   * `expression` can be of any type that supports `=`, including `String`
   * A `CASE` can list several values, `CASE 1, 2, 3`, or a range, `CASE 1 TO 5`
+  * A range includes both ends.  A constant range whose first value is larger than its last, such as `CASE 5 TO 1`, matches nothing and is a compile error
+  * A constant value listed in more than one `CASE` is a compile error
   * There is no fallthrough.  An empty `CASE` is a compile error; list the values together instead
   * When every `CASE` value is a constant integer, `SWITCH` compiles to a jump table; otherwise it is lowered to an `IF`...`ELSEIF` chain
 
@@ -331,7 +333,9 @@ ENDCLASS
 
 ### Static Reflection
 * Reflection is done at compile time and has no runtime cost.  There is no explicit compile time code; the compiler works out what can be evaluated at compile time
-* When an `IF` condition depends only on type information, the branch not taken is discarded and is not type checked.  This allows generic code to use members that only some types have
+* When type information alone decides an `IF` condition, the branch not taken is discarded and is not type checked.  This allows generic code to use members that only some types have.  The condition can mix `IS` with run time tests: in a generic function called with an integer `x`, `x IS Float64 AND x < 0.5` is `FALSE` without checking `x < 0.5`
+  * The short circuiting `AND` and `OR` do not check an operand they never reach.  `AND_NSS` and `OR_NSS` evaluate both operands, so both are checked
+  * The parts of a condition that type information does not decide still run: in `Count( ) AND x IS Float64`, `Count( )` is called
 * Reflection queries use keyword style, like `TYPEOF`
 
 | Query | Description |
