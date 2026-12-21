@@ -483,6 +483,10 @@ namespace daw::basically::check {
 								return l;
 							}
 							auto common = common_type( l, r );
+							fail_if( not common and ( is_boolean( l ) or is_boolean( r ) ),
+							         std::format( "Cannot combine {}.  A Boolean only combines "
+							                      "with another Boolean",
+							                      describe ) );
 							fail_if( not common,
 							         std::format( "Cannot combine {}.  There are no implicit "
 							                      "sign changes or conversions between "

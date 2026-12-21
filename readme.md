@@ -214,15 +214,17 @@ The precedence, from tightest to loosest
 | `&`                     | 6  - Bitwise and                      |
 | `^`                     | 7  - Bitwise exclusive or             |
 | `\|`                    | 8  - Bitwise or                       |
-| `=` `<>` `<` `<=` `>` `>=` `<=>` | 9  - Comparison              |
-| `NOT`                   | 10 - Logical not                      |
-| `AND` `AND_NSS`         | 11 - Logical and                      |
-| `XOR`                   | 12 - Logical exclusive or             |
-| `OR` `OR_NSS`           | 13 - Logical or                       |
+| `<=>` `cmp`             | 9  - Three way comparison             |
+| `=` `<>` `<` `<=` `>` `>=` | 10 - Comparison                    |
+| `NOT`                   | 11 - Logical not                      |
+| `AND` `AND_NSS`         | 12 - Logical and                      |
+| `XOR`                   | 13 - Logical exclusive or             |
+| `OR` `OR_NSS`           | 14 - Logical or                       |
 
 * The symbols `!` `&` `^` `|` are bitwise only.  The keywords `NOT` `AND` `XOR` `OR` are logical only and take `Boolean` operands
 * `AND` and `OR` short circuit.  `AND_NSS` and `OR_NSS` always evaluate both operands
 * `AS` binds tighter than any operator, like a cast: `a * b AS Float64` converts only `b`.  `IS` has the precedence of the comparisons
+* `<=>` and `cmp` bind tighter than the comparisons, so `a <=> b < 0` and `0 > a <=> b` both compare the result of `<=>`
 
 ### Parameters
 * A parameter is written `ident {AS Type} {MUTABLE} {= default_value}`

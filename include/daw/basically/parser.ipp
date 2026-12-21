@@ -29,7 +29,7 @@ namespace daw::basically::parser {
 		// ****************************************************************
 		inline constexpr unsigned prefix_precedence = 2;
 		inline constexpr unsigned default_infix_precedence = 4;
-		inline constexpr unsigned comparison_precedence = 9;
+		inline constexpr unsigned comparison_precedence = 10;
 		inline constexpr unsigned max_precedence =
 		  std::numeric_limits<unsigned>::max( );
 
@@ -1784,18 +1784,18 @@ namespace daw::basically::parser {
 			state.register_operator_def( "&", operator_type::Infix, 6 );
 			state.register_operator_def( "^", operator_type::Infix, 7 );
 			state.register_operator_def( "|", operator_type::Infix, 8 );
-			state.register_operator_def( "=", operator_type::Infix, 9 );
-			state.register_operator_def( "<>", operator_type::Infix, 9 );
-			state.register_operator_def( "<", operator_type::Infix, 9 );
-			state.register_operator_def( "<=", operator_type::Infix, 9 );
-			state.register_operator_def( ">", operator_type::Infix, 9 );
-			state.register_operator_def( ">=", operator_type::Infix, 9 );
-			state.register_operator_def( "NOT", operator_type::Prefix, 10 );
-			state.register_operator_def( "AND", operator_type::Infix, 11 );
-			state.register_operator_def( "AND_NSS", operator_type::Infix, 11 );
-			state.register_operator_def( "XOR", operator_type::Infix, 12 );
-			state.register_operator_def( "OR", operator_type::Infix, 13 );
-			state.register_operator_def( "OR_NSS", operator_type::Infix, 13 );
+			state.register_operator_def( "=", operator_type::Infix, 10 );
+			state.register_operator_def( "<>", operator_type::Infix, 10 );
+			state.register_operator_def( "<", operator_type::Infix, 10 );
+			state.register_operator_def( "<=", operator_type::Infix, 10 );
+			state.register_operator_def( ">", operator_type::Infix, 10 );
+			state.register_operator_def( ">=", operator_type::Infix, 10 );
+			state.register_operator_def( "NOT", operator_type::Prefix, 11 );
+			state.register_operator_def( "AND", operator_type::Infix, 12 );
+			state.register_operator_def( "AND_NSS", operator_type::Infix, 12 );
+			state.register_operator_def( "XOR", operator_type::Infix, 13 );
+			state.register_operator_def( "OR", operator_type::Infix, 14 );
+			state.register_operator_def( "OR_NSS", operator_type::Infix, 14 );
 			parse_prelude( builtins::prelude_sv, state, result );
 		}
 	} // namespace

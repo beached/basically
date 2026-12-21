@@ -34,7 +34,7 @@ ENDOPERATOR
 OPERATOR <=>( lhs, rhs ) PRECEDENCE 9 AS Int32
 	IF lhs < rhs THEN
 		RETURN -1
-	ELSEIF rhs < rhs THEN
+	ELSEIF rhs < lhs THEN
 		RETURN 1
 	ENDIF
 	RETURN 0
