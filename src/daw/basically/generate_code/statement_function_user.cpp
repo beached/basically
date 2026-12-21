@@ -59,7 +59,7 @@ namespace daw::basically::ast {
 		unsigned next_arg = 0;
 		state.current_sret = nullptr;
 		state.current_me = nullptr;
-		if( checked_result_type and check::is_class( checked_result_type ) ) {
+		if( checked_result_type and check::is_object( checked_result_type ) ) {
 			state.current_sret = func->getArg( next_arg++ );
 			state.current_sret->setName( "result" );
 		}
@@ -80,10 +80,10 @@ namespace daw::basically::ast {
 			auto const &param = *params[n];
 			auto *arg = func->getArg( next_arg++ );
 			arg->setName( param.name );
-			if( check::is_class( param.checked_type ) and not param.is_mutable and
+			if( check::is_object( param.checked_type ) and not param.is_mutable and
 			    param.needs_copy ) {
 				auto *copy =
-				  state.create_local( state.class_type( param.checked_type ), param.name );
+				  state.create_local( state.llvm_type( param.checked_type ), param.name );
 				state.copy_object( param.checked_type, copy, arg );
 				state.add_cleanup( copy, param.checked_type, &param );
 				state.storage[&param] = copy;

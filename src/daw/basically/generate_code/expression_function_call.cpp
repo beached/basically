@@ -13,8 +13,8 @@
 namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionFunctionCall::generate_code(
 	  compile::generate_code_state &state ) const {
-		if( constructs or ( checked_type and check::is_class( checked_type ) ) ) {
-			return state.class_temporary( *this );
+		if( constructs or ( checked_type and check::is_object( checked_type ) ) ) {
+			return state.object_temporary( *this );
 		}
 		if( target ) {
 			auto args = std::vector<ASTNodeExpression const *>( );

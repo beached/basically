@@ -21,12 +21,34 @@
 namespace daw::basically::ast {
 	struct ASTNodeStatementVar;
 	struct ASTNodeStatementFunctionUser;
+	struct ASTNodeExpressionTypeName;
+
+	namespace postfix_impl {
+		template<typename Container>
+		[[nodiscard]] daw::vector<ASTNodeExpressionPtr> clone_all( Container const &c ) {
+			auto result = daw::vector<ASTNodeExpressionPtr>( );
+			for( auto const &e : c ) {
+				result.push_back( clone_node( e ) );
+			}
+			return result;
+		}
+	} // namespace postfix_impl
 
 	/// expression[index{, index...}].  Also creates arrays, e.g. Int32[10];
 	/// which one it is is decided by name resolution
 	struct ASTNodeExpressionIndex : ASTNodeExpression {
 		ASTNodeExpressionPtr target;
 		daw::vector<ASTNodeExpressionPtr> indices;
+		/// Set by the checking pass when this creates an array, e.g. Int32[10]:
+		/// the element type.  Null when it indexes an array
+		ASTNodeExpressionTypeName const *created_element = nullptr;
+		/// For an element of a class, its OPERATOR [] and OPERATOR []=, set by the
+		/// checking pass.  setter is null when the class has none that matches
+		ASTNodeStatementFunctionUser const *getter = nullptr;
+		ASTNodeStatementFunctionUser const *setter = nullptr;
+		/// The element of a class is the target of an assignment, which calls
+		/// only OPERATOR []=
+		bool assigned = false;
 
 		explicit constexpr ASTNodeExpressionIndex(
 		  ASTNodeExpressionPtr target_expr,
@@ -38,6 +60,14 @@ namespace daw::basically::ast {
 			return std::format( R"({{"type":"index","target":{},"indices":{}}})",
 			                    ast::to_json( target ), ast::to_json( indices ) );
 		}
+
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			return daw::make_unique<ASTNodeExpressionIndex>( clone_node( target ),
+			                                                 postfix_impl::clone_all( indices ) );
+		}
+
+		[[nodiscard]] llvm::Value *
+		generate_code( compile::generate_code_state &state ) const override;
 
 		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
 			return IsConstant::No;
@@ -78,6 +108,25 @@ namespace daw::basically::ast {
 	using ASTNodeExpressionMemberAccessPtr =
 	  daw::unique_ptr<ASTNodeExpressionMemberAccess>;
 
+	/// The methods built into arrays
+	enum class ArrayMethod {
+		None,
+		Size,
+		IsEmpty,
+		Rank,
+		Append,
+		AppendAll,
+		Insert,
+		Remove,
+		Pop,
+		Resize,
+		Clear,
+		Reserve,
+		Fill,
+		Reverse,
+		Slice
+	};
+
 	/// object.method( params )
 	struct ASTNodeExpressionMethodCall : ASTNodeExpression {
 		ASTNodeExpressionPtr object;
@@ -85,6 +134,8 @@ namespace daw::basically::ast {
 		daw::vector<ASTNodeExpressionPtr> params;
 		/// The member function this calls, set by the checking pass
 		ASTNodeStatementFunctionUser const *target = nullptr;
+		/// For a method of an array, which one, set by the checking pass
+		ArrayMethod array_method = ArrayMethod::None;
 
 		explicit constexpr ASTNodeExpressionMethodCall(
 		  ASTNodeExpressionPtr obj, daw::string_view method_name,
@@ -100,12 +151,8 @@ namespace daw::basically::ast {
 		}
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			auto args = daw::vector<ASTNodeExpressionPtr>( );
-			for( auto const &p : params ) {
-				args.push_back( clone_node( p ) );
-			}
-			return daw::make_unique<ASTNodeExpressionMethodCall>( clone_node( object ),
-			                                                      method, std::move( args ) );
+			return daw::make_unique<ASTNodeExpressionMethodCall>(
+			  clone_node( object ), method, postfix_impl::clone_all( params ) );
 		}
 
 		[[nodiscard]] llvm::Value *
@@ -122,6 +169,12 @@ namespace daw::basically::ast {
 	struct ASTNodeExpressionCall : ASTNodeExpression {
 		ASTNodeExpressionPtr callee;
 		daw::vector<ASTNodeExpressionPtr> params;
+		/// For an array of a class, the constructor each element is made with,
+		/// set by the checking pass.  Null with copies for the implicit copy, or
+		/// for the implicit constructor of a class that declares none
+		ASTNodeStatementFunctionUser const *constructor = nullptr;
+		/// Each element is a copy of the one argument
+		bool copies = false;
 
 		explicit constexpr ASTNodeExpressionCall(
 		  ASTNodeExpressionPtr callee_expr, daw::vector<ASTNodeExpressionPtr> args )
@@ -132,6 +185,14 @@ namespace daw::basically::ast {
 			return std::format( R"({{"type":"call","callee":{},"params":{}}})",
 			                    ast::to_json( callee ), ast::to_json( params ) );
 		}
+
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			return daw::make_unique<ASTNodeExpressionCall>( clone_node( callee ),
+			                                                postfix_impl::clone_all( params ) );
+		}
+
+		[[nodiscard]] llvm::Value *
+		generate_code( compile::generate_code_state &state ) const override;
 
 		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
 			return IsConstant::No;
@@ -151,6 +212,14 @@ namespace daw::basically::ast {
 			return std::format( R"({{"type":"array literal","elements":{}}})",
 			                    ast::to_json( elements ) );
 		}
+
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			return daw::make_unique<ASTNodeExpressionArrayLiteral>(
+			  postfix_impl::clone_all( elements ) );
+		}
+
+		[[nodiscard]] llvm::Value *
+		generate_code( compile::generate_code_state &state ) const override;
 
 		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
 			auto result = IsConstant::Yes;

@@ -7,6 +7,7 @@
 //
 
 #include "daw/basically/ast/ast_node_expression_type_ops.h"
+#include "daw/basically/ast/ast_node_statement_function_user.h"
 #include "daw/basically/compile/generate_code_state.h"
 
 #include <cmath>
@@ -57,6 +58,15 @@ namespace daw::basically::ast {
 	/// precondition violation
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionConvert::generate_code(
 	  compile::generate_code_state &state ) const {
+		if( check::is_object( checked_type ) ) {
+			// An OPERATOR AS, {...} AS Type[], or an object converted to its own
+			// type
+			return state.object_temporary( *this );
+		}
+		if( target ) {
+			// The value's OPERATOR AS Type
+			return state.call( *target, { }, state.address_of( *expression ) );
+		}
 		auto &b = state.builder;
 		auto const from_type = expression->checked_type;
 		auto *v = expression->generate_code( state );

@@ -1,0 +1,559 @@
+// Copyright (c) Darrell Wright
+//
+// Distributed under the Boost Software License, Version 1.0. (See accompanying
+// file LICENSE or copy at http://www.boost.org/LICENSE_1_0.txt)
+//
+// Official repository: https://github.com/beached/basically
+//
+
+#include "daw/basically/ast.h"
+#include "daw/basically/check.h"
+#include "daw/basically/compile/generate_code_state.h"
+
+#include <llvm/IR/Intrinsics.h>
+
+#include <vector>
+
+// Arrays are { elements, size, capacity }, like std::vector.  The elements are
+// on the heap, from the C library's malloc.  A capacity of 0 means the array
+// owns no storage, so an empty array is all zero
+
+namespace daw::basically::compile {
+	namespace {
+		enum ArrayField : unsigned { Data = 0, Size = 1, Capacity = 2 };
+
+		[[nodiscard]] llvm::FunctionCallee malloc_function( generate_code_state &state ) {
+			auto *ptr = llvm::PointerType::getUnqual( state.ctx );
+			return state.module->getOrInsertFunction(
+			  "malloc",
+			  llvm::FunctionType::get( ptr, { llvm::Type::getInt64Ty( state.ctx ) }, false ) );
+		}
+
+		[[nodiscard]] llvm::FunctionCallee free_function( generate_code_state &state ) {
+			auto *ptr = llvm::PointerType::getUnqual( state.ctx );
+			return state.module->getOrInsertFunction(
+			  "free", llvm::FunctionType::get( llvm::Type::getVoidTy( state.ctx ), { ptr }, false ) );
+		}
+	} // namespace
+
+	check::TypePtr generate_code_state::element_of( check::TypePtr array ) const {
+		return prog->types.element_of( array );
+	}
+
+	check::TypePtr generate_code_state::int64_type( ) const {
+		return prog->types.find( "Int64" );
+	}
+
+	llvm::Value *generate_code_state::array_field( llvm::Value *array, unsigned field ) {
+		return builder.CreateStructGEP( array_type( ), array, field );
+	}
+
+	llvm::Value *generate_code_state::array_size( llvm::Value *array ) {
+		return builder.CreateLoad( llvm::Type::getInt64Ty( ctx ), array_field( array, Size ),
+		                           "size" );
+	}
+
+	llvm::Value *generate_code_state::array_data( llvm::Value *array ) {
+		return builder.CreateLoad( llvm::PointerType::getUnqual( ctx ),
+		                           array_field( array, Data ), "data" );
+	}
+
+	llvm::Value *generate_code_state::element_at( check::TypePtr t, llvm::Value *data,
+	                                              llvm::Value *index ) {
+		return builder.CreateGEP( llvm_type( element_of( t ) ), data, { index }, "element" );
+	}
+
+	llvm::Value *generate_code_state::checked_element( check::TypePtr t,
+	                                                   llvm::Value *array,
+	                                                   llvm::Value *index ) {
+		// Compared unsigned, so a negative index is out of range too
+		trap_if( builder.CreateICmpUGE( index, array_size( array ) ), "index.range" );
+		return element_at( t, array_data( array ), index );
+	}
+
+	llvm::Value *generate_code_state::allocate_elements( check::TypePtr t,
+	                                                     llvm::Value *count ) {
+		auto *i64 = llvm::Type::getInt64Ty( ctx );
+		auto *ptr = llvm::PointerType::getUnqual( ctx );
+		auto *element_size = llvm::ConstantExpr::getSizeOf( llvm_type( element_of( t ) ) );
+		auto *product = builder.CreateIntrinsic( llvm::Intrinsic::umul_with_overflow, { i64 },
+		                                         { count, element_size } );
+		trap_if( builder.CreateExtractValue( product, 1 ), "alloc.size" );
+		auto *bytes = builder.CreateExtractValue( product, 0, "bytes" );
+		// No storage for no elements, so that a capacity of 0 owns nothing
+		auto *f = builder.GetInsertBlock( )->getParent( );
+		auto *before = builder.GetInsertBlock( );
+		auto *allocate = llvm::BasicBlock::Create( ctx, "alloc", f );
+		auto *done = llvm::BasicBlock::Create( ctx, "alloc.done", f );
+		builder.CreateCondBr( builder.CreateICmpEQ( bytes, llvm::ConstantInt::get( i64, 0 ) ),
+		                      done, allocate );
+		builder.SetInsertPoint( allocate );
+		auto *data = builder.CreateCall( malloc_function( *this ), { bytes }, "data" );
+		trap_if( builder.CreateICmpEQ( data, llvm::ConstantPointerNull::get( ptr ) ),
+		         "alloc.failed" );
+		auto *allocated = builder.GetInsertBlock( );
+		builder.CreateBr( done );
+		builder.SetInsertPoint( done );
+		auto *result = builder.CreatePHI( ptr, 2, "storage" );
+		result->addIncoming( llvm::ConstantPointerNull::get( ptr ), before );
+		result->addIncoming( data, allocated );
+		return result;
+	}
+
+	void generate_code_state::free_elements( llvm::Value *data, llvm::Value *capacity ) {
+		auto *ptr = llvm::PointerType::getUnqual( ctx );
+		auto *owned = builder.CreateICmpNE( capacity, llvm::ConstantInt::get( capacity->getType( ), 0 ) );
+		builder.CreateCall( free_function( *this ),
+		                    { builder.CreateSelect( owned, data, llvm::ConstantPointerNull::get( ptr ) ) } );
+	}
+
+	void generate_code_state::store_array( llvm::Value *array, llvm::Value *data,
+	                                       llvm::Value *size, llvm::Value *capacity ) {
+		builder.CreateStore( data, array_field( array, Data ) );
+		builder.CreateStore( size, array_field( array, Size ) );
+		builder.CreateStore( capacity, array_field( array, Capacity ) );
+	}
+
+	void generate_code_state::for_range( llvm::Value *begin, llvm::Value *end, bool reverse,
+	                                     std::function<void( llvm::Value * )> const &body ) {
+		auto *i64 = llvm::Type::getInt64Ty( ctx );
+		auto *f = builder.GetInsertBlock( )->getParent( );
+		auto *slot = create_local( i64, "i" );
+		builder.CreateStore( reverse ? end : begin, slot );
+		auto *cond = llvm::BasicBlock::Create( ctx, "range", f );
+		auto *loop = llvm::BasicBlock::Create( ctx, "range.body", f );
+		auto *done = llvm::BasicBlock::Create( ctx, "range.done", f );
+		builder.CreateBr( cond );
+		builder.SetInsertPoint( cond );
+		auto *i = builder.CreateLoad( i64, slot, "i" );
+		builder.CreateCondBr( reverse ? builder.CreateICmpSGT( i, begin )
+		                              : builder.CreateICmpSLT( i, end ),
+		                      loop, done );
+		builder.SetInsertPoint( loop );
+		auto *one = llvm::ConstantInt::get( i64, 1 );
+		if( reverse ) {
+			auto *previous = builder.CreateSub( i, one );
+			builder.CreateStore( previous, slot );
+			body( previous );
+		} else {
+			body( i );
+			builder.CreateStore( builder.CreateAdd( i, one ), slot );
+		}
+		builder.CreateBr( cond );
+		builder.SetInsertPoint( done );
+	}
+
+	llvm::Value *generate_code_state::prepare_element( check::TypePtr element,
+	                                                   ast::ASTNodeExpression const &e ) {
+		if( check::is_object( element ) ) {
+			auto *slot = create_local( llvm_type( element ), "element" );
+			generate_into( e, slot );
+			return slot;
+		}
+		return generate_as( e, element );
+	}
+
+	void generate_code_state::place_element( check::TypePtr element, llvm::Value *value,
+	                                         llvm::Value *dest ) {
+		if( check::is_object( element ) ) {
+			// Moving an object copies its bytes
+			value = builder.CreateLoad( llvm_type( element ), value );
+		}
+		builder.CreateStore( value, dest );
+	}
+
+	void generate_code_state::define_array_functions( check::TypePtr t ) {
+		auto *i64 = llvm::Type::getInt64Ty( ctx );
+		auto const element = element_of( t );
+		auto *element_size = llvm::ConstantExpr::getSizeOf( llvm_type( element ) );
+		auto *zero = llvm::ConstantInt::get( i64, 0 );
+		auto begin = [&]( llvm::Function *f ) {
+			builder.SetInsertPoint( llvm::BasicBlock::Create( ctx, "entry", f ) );
+			current_function = nullptr;
+			current_me = nullptr;
+			scopes.clear( );
+			temporaries.clear( );
+			push_scope( );
+		};
+
+		// A copy copies each element
+		{
+			auto *f = copy_functions.at( t );
+			begin( f );
+			auto *dest = f->getArg( 0 );
+			auto *src = f->getArg( 1 );
+			auto *size = array_size( src );
+			auto *data = allocate_elements( t, size );
+			auto *from = array_data( src );
+			if( check::is_object( element ) ) {
+				for_range( zero, size, false, [&]( llvm::Value *i ) {
+					copy_object( element, element_at( t, data, i ), element_at( t, from, i ) );
+				} );
+			} else {
+				builder.CreateMemCpy( data, llvm::MaybeAlign( ), from, llvm::MaybeAlign( ),
+				                      builder.CreateMul( size, element_size ) );
+			}
+			store_array( dest, data, size, size );
+			builder.CreateRetVoid( );
+		}
+
+		// Destroying destroys each element, in reverse order, then frees the
+		// storage
+		{
+			auto *f = destroy_functions.at( t );
+			begin( f );
+			auto *array = f->getArg( 0 );
+			if( needs_destroy( element ) ) {
+				auto *data = array_data( array );
+				for_range( zero, array_size( array ), true, [&]( llvm::Value *i ) {
+					destroy_object( element, element_at( t, data, i ) );
+				} );
+			}
+			free_elements( array_data( array ),
+			               builder.CreateLoad( i64, array_field( array, Capacity ) ) );
+			builder.CreateRetVoid( );
+		}
+
+		// Reserve makes room for at least count elements.  Growing at least
+		// doubles the capacity, and moves the elements, which copies their bytes
+		{
+			auto *f = reserve_functions.at( t );
+			begin( f );
+			auto *array = f->getArg( 0 );
+			auto *count = f->getArg( 1 );
+			auto *capacity = builder.CreateLoad( i64, array_field( array, Capacity ), "capacity" );
+			auto *grow = llvm::BasicBlock::Create( ctx, "grow", f );
+			auto *done = llvm::BasicBlock::Create( ctx, "done", f );
+			builder.CreateCondBr( builder.CreateICmpSLE( count, capacity ), done, grow );
+			builder.SetInsertPoint( grow );
+			auto *doubled = builder.CreateShl( capacity, 1 );
+			auto *new_capacity = builder.CreateSelect( builder.CreateICmpSGT( doubled, count ),
+			                                           doubled, count, "new.capacity" );
+			auto *data = allocate_elements( t, new_capacity );
+			auto *old_data = array_data( array );
+			builder.CreateMemCpy( data, llvm::MaybeAlign( ), old_data, llvm::MaybeAlign( ),
+			                      builder.CreateMul( array_size( array ), element_size ) );
+			free_elements( old_data, capacity );
+			builder.CreateStore( data, array_field( array, Data ) );
+			builder.CreateStore( new_capacity, array_field( array, Capacity ) );
+			builder.CreateBr( done );
+			builder.SetInsertPoint( done );
+			builder.CreateRetVoid( );
+		}
+
+		// Resize destroys the elements past count, or adds default constructed
+		// ones up to it
+		{
+			auto *f = resize_functions.at( t );
+			begin( f );
+			auto *array = f->getArg( 0 );
+			auto *count = f->getArg( 1 );
+			trap_if( builder.CreateICmpSLT( count, zero ), "resize.negative" );
+			auto *size = array_size( array );
+			auto *shrink = llvm::BasicBlock::Create( ctx, "shrink", f );
+			auto *grow = llvm::BasicBlock::Create( ctx, "grow", f );
+			auto *done = llvm::BasicBlock::Create( ctx, "done", f );
+			builder.CreateCondBr( builder.CreateICmpSLT( count, size ), shrink, grow );
+			builder.SetInsertPoint( shrink );
+			if( needs_destroy( element ) ) {
+				auto *data = array_data( array );
+				for_range( count, size, true, [&]( llvm::Value *i ) {
+					destroy_object( element, element_at( t, data, i ) );
+				} );
+			}
+			builder.CreateBr( done );
+			builder.SetInsertPoint( grow );
+			builder.CreateCall( reserve_functions.at( t ), { array, count } );
+			auto *data = array_data( array );
+			for_range( size, count, false, [&]( llvm::Value *i ) {
+				auto *p = element_at( t, data, i );
+				if( check::is_object( element ) ) {
+					construct_default( element, p );
+				} else {
+					builder.CreateStore( default_value( element ), p );
+				}
+			} );
+			builder.CreateBr( done );
+			builder.SetInsertPoint( done );
+			builder.CreateStore( count, array_field( array, Size ) );
+			builder.CreateRetVoid( );
+		}
+	}
+
+	void generate_code_state::build_array( ast::ASTNodeExpressionIndex const &create,
+	                                       ast::ASTNodeExpressionCall const *call,
+	                                       llvm::Value *dest ) {
+		auto *i64 = llvm::Type::getInt64Ty( ctx );
+		auto const t = create.checked_type;
+		auto const element = create.created_element;
+		auto *count = generate_as( *create.indices[0], int64_type( ) );
+		trap_if( builder.CreateICmpSLT( count, llvm::ConstantInt::get( i64, 0 ) ),
+		         "array.count" );
+		// The arguments are evaluated once, and every element is made with them
+		llvm::Value *value = nullptr;
+		llvm::Value *copy_from = nullptr;
+		auto constructor_args = std::vector<llvm::Value *>( );
+		if( call and call->copies ) {
+			copy_from = address_of( *call->params[0] );
+		} else if( call and call->constructor ) {
+			auto args = std::vector<ast::ASTNodeExpression const *>( );
+			for( auto const &p : call->params ) {
+				args.push_back( p.get( ) );
+			}
+			constructor_args = argument_values( *call->constructor, args );
+		} else if( not check::is_object( element ) ) {
+			value = call and not call->params.empty( )
+			          ? generate_as( *call->params[0], element )
+			          : default_value( element );
+		}
+		auto *data = allocate_elements( t, count );
+		for_range( llvm::ConstantInt::get( i64, 0 ), count, false, [&]( llvm::Value *i ) {
+			auto *p = element_at( t, data, i );
+			if( value ) {
+				builder.CreateStore( value, p );
+			} else if( copy_from ) {
+				copy_object( element, p, copy_from );
+			} else if( call and call->constructor ) {
+				// Member initializers run first, then the constructor
+				builder.CreateCall( init_functions.at( element ), { p } );
+				(void)call_with( *call->constructor, constructor_args, p, nullptr );
+			} else {
+				construct_default( element, p );
+			}
+		} );
+		store_array( dest, data, count, count );
+	}
+
+	void generate_code_state::build_array_literal(
+	  ast::ASTNodeExpressionArrayLiteral const &literal, llvm::Value *dest ) {
+		auto *i64 = llvm::Type::getInt64Ty( ctx );
+		auto const t = literal.checked_type;
+		auto const element = element_of( t );
+		auto *count = llvm::ConstantInt::get( i64, literal.elements.size( ) );
+		auto *data = allocate_elements( t, count );
+		for( std::size_t n = 0; n < literal.elements.size( ); ++n ) {
+			auto *p = element_at( t, data, llvm::ConstantInt::get( i64, n ) );
+			auto const &e = *literal.elements[n];
+			if( check::is_object( element ) ) {
+				generate_into( e, p );
+			} else {
+				builder.CreateStore( generate_as( e, element ), p );
+			}
+		}
+		store_array( dest, data, count, count );
+	}
+
+	llvm::Value *generate_code_state::array_method( ast::ASTNodeExpressionMethodCall const &m,
+	                                                llvm::Value *dest ) {
+		auto *i64 = llvm::Type::getInt64Ty( ctx );
+		auto *zero = llvm::ConstantInt::get( i64, 0 );
+		auto *one = llvm::ConstantInt::get( i64, 1 );
+		auto const t = m.object->checked_type;
+		auto const element = element_of( t );
+		auto *element_type = llvm_type( element );
+		auto *element_size = llvm::ConstantExpr::getSizeOf( element_type );
+		auto *array = address_of( *m.object );
+		auto int_arg = [&]( std::size_t n ) {
+			return generate_as( *m.params[n], int64_type( ) );
+		};
+		auto set_size = [&]( llvm::Value *size ) {
+			builder.CreateStore( size, array_field( array, Size ) );
+		};
+		auto reserve = [&]( llvm::Value *count ) {
+			builder.CreateCall( reserve_functions.at( t ), { array, count } );
+		};
+		/// Copies count elements from src to uninitialized storage at dst
+		auto copy_elements = [&]( llvm::Value *dst, llvm::Value *src, llvm::Value *count ) {
+			if( check::is_object( element ) ) {
+				for_range( zero, count, false, [&]( llvm::Value *i ) {
+					copy_object( element, element_at( t, dst, i ), element_at( t, src, i ) );
+				} );
+			} else {
+				builder.CreateMemCpy( dst, llvm::MaybeAlign( ), src, llvm::MaybeAlign( ),
+				                      builder.CreateMul( count, element_size ) );
+			}
+		};
+		switch( m.array_method ) {
+		case ast::ArrayMethod::Size: {
+			if( not m.params.empty( ) ) {
+				// A one dimensional array has only dimension 0
+				trap_if( builder.CreateICmpNE( int_arg( 0 ), zero ), "size.dimension" );
+			}
+			return array_size( array );
+		}
+		case ast::ArrayMethod::IsEmpty:
+			return builder.CreateICmpEQ( array_size( array ), zero );
+		case ast::ArrayMethod::Rank:
+			return one;
+		case ast::ArrayMethod::Append: {
+			// The value is made before the storage can move, so a.Append( a[0] )
+			// works
+			auto *value = prepare_element( element, *m.params[0] );
+			auto *size = array_size( array );
+			reserve( builder.CreateAdd( size, one ) );
+			place_element( element, value, element_at( t, array_data( array ), size ) );
+			set_size( builder.CreateAdd( size, one ) );
+			return nullptr;
+		}
+		case ast::ArrayMethod::AppendAll: {
+			auto *values = address_of( *m.params[0] );
+			auto *size = array_size( array );
+			auto *count = array_size( values );
+			reserve( builder.CreateAdd( size, count ) );
+			// Read after reserving, as values can be this array
+			auto *data = array_data( array );
+			copy_elements( element_at( t, data, size ), array_data( values ), count );
+			set_size( builder.CreateAdd( size, count ) );
+			return nullptr;
+		}
+		case ast::ArrayMethod::Insert: {
+			auto *index = int_arg( 0 );
+			auto *value = prepare_element( element, *m.params[1] );
+			auto *size = array_size( array );
+			trap_if( builder.CreateICmpUGT( index, size ), "insert.range" );
+			reserve( builder.CreateAdd( size, one ) );
+			auto *data = array_data( array );
+			auto *at = element_at( t, data, index );
+			builder.CreateMemMove( element_at( t, data, builder.CreateAdd( index, one ) ),
+			                       llvm::MaybeAlign( ), at, llvm::MaybeAlign( ),
+			                       builder.CreateMul( builder.CreateSub( size, index ),
+			                                          element_size ) );
+			place_element( element, value, at );
+			set_size( builder.CreateAdd( size, one ) );
+			return nullptr;
+		}
+		case ast::ArrayMethod::Remove: {
+			auto *index = int_arg( 0 );
+			auto *count = m.params.size( ) == 2 ? int_arg( 1 ) : one;
+			auto *size = array_size( array );
+			// Unsigned, so negative values are out of range too
+			trap_if( builder.CreateICmpUGT( index, size ), "remove.range" );
+			trap_if( builder.CreateICmpUGT( count, builder.CreateSub( size, index ) ),
+			         "remove.range" );
+			auto *data = array_data( array );
+			auto *end = builder.CreateAdd( index, count );
+			if( needs_destroy( element ) ) {
+				for_range( index, end, true, [&]( llvm::Value *i ) {
+					destroy_object( element, element_at( t, data, i ) );
+				} );
+			}
+			builder.CreateMemMove( element_at( t, data, index ), llvm::MaybeAlign( ),
+			                       element_at( t, data, end ), llvm::MaybeAlign( ),
+			                       builder.CreateMul( builder.CreateSub( size, end ),
+			                                          element_size ) );
+			set_size( builder.CreateSub( size, count ) );
+			return nullptr;
+		}
+		case ast::ArrayMethod::Pop: {
+			auto *size = array_size( array );
+			trap_if( builder.CreateICmpEQ( size, zero ), "pop.empty" );
+			auto *last = builder.CreateSub( size, one );
+			set_size( last );
+			// The last element is moved out, so it is not destroyed
+			auto *p = element_at( t, array_data( array ), last );
+			auto *value = builder.CreateLoad( element_type, p );
+			if( check::is_object( element ) ) {
+				daw_fail_if( not dest, "Expected storage for the popped element" );
+				builder.CreateStore( value, dest );
+				return dest;
+			}
+			return value;
+		}
+		case ast::ArrayMethod::Resize:
+			builder.CreateCall( resize_functions.at( t ), { array, int_arg( 0 ) } );
+			return nullptr;
+		case ast::ArrayMethod::Clear:
+			builder.CreateCall( resize_functions.at( t ), { array, zero } );
+			return nullptr;
+		case ast::ArrayMethod::Reserve: {
+			auto *count = int_arg( 0 );
+			trap_if( builder.CreateICmpSLT( count, zero ), "reserve.negative" );
+			reserve( count );
+			return nullptr;
+		}
+		case ast::ArrayMethod::Fill: {
+			auto *value = prepare_element( element, *m.params[0] );
+			auto *data = array_data( array );
+			for_range( zero, array_size( array ), false, [&]( llvm::Value *i ) {
+				auto *p = element_at( t, data, i );
+				if( check::is_object( element ) ) {
+					destroy_object( element, p );
+					copy_object( element, p, value );
+				} else {
+					builder.CreateStore( value, p );
+				}
+			} );
+			if( check::is_object( element ) ) {
+				destroy_object( element, value );
+			}
+			return nullptr;
+		}
+		case ast::ArrayMethod::Reverse: {
+			auto *size = array_size( array );
+			auto *data = array_data( array );
+			auto *last = builder.CreateSub( size, one );
+			// Swapping moves the elements, which copies their bytes
+			for_range( zero, builder.CreateLShr( size, one ), false, [&]( llvm::Value *i ) {
+				auto *a = element_at( t, data, i );
+				auto *b = element_at( t, data, builder.CreateSub( last, i ) );
+				auto *va = builder.CreateLoad( element_type, a );
+				auto *vb = builder.CreateLoad( element_type, b );
+				builder.CreateStore( vb, a );
+				builder.CreateStore( va, b );
+			} );
+			return nullptr;
+		}
+		case ast::ArrayMethod::Slice: {
+			daw_fail_if( not dest, "Expected storage for the slice" );
+			auto *start = int_arg( 0 );
+			auto *count = int_arg( 1 );
+			auto *size = array_size( array );
+			trap_if( builder.CreateICmpUGT( start, size ), "slice.range" );
+			trap_if( builder.CreateICmpUGT( count, builder.CreateSub( size, start ) ),
+			         "slice.range" );
+			auto *data = allocate_elements( t, count );
+			copy_elements( data, element_at( t, array_data( array ), start ), count );
+			store_array( dest, data, count, count );
+			return dest;
+		}
+		case ast::ArrayMethod::None:
+			break;
+		}
+		impl::do_error( "Unexpected array method" );
+	}
+} // namespace daw::basically::compile
+
+namespace daw::basically::ast {
+	/// Type[count] makes an array.  array[index] is an element: its address for
+	/// a class, otherwise its value
+	[[nodiscard]] llvm::Value *
+	ast::ASTNodeExpressionIndex::generate_code( compile::generate_code_state &state ) const {
+		if( created_element or ( getter and check::is_object( checked_type ) ) ) {
+			return state.object_temporary( *this );
+		}
+		if( getter ) {
+			// An element of a class: its OPERATOR []
+			auto args = std::vector<ASTNodeExpression const *>( );
+			for( auto const &i : indices ) {
+				args.push_back( i.get( ) );
+			}
+			return state.call( *getter, args, state.address_of( *target ) );
+		}
+		auto *address = state.address_of( *this );
+		if( check::passed_by_pointer( checked_type ) ) {
+			return address;
+		}
+		return state.builder.CreateLoad( state.llvm_type( checked_type ), address );
+	}
+
+	/// Type[count]( args )
+	[[nodiscard]] llvm::Value *
+	ast::ASTNodeExpressionCall::generate_code( compile::generate_code_state &state ) const {
+		return state.object_temporary( *this );
+	}
+
+	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionArrayLiteral::generate_code(
+	  compile::generate_code_state &state ) const {
+		return state.object_temporary( *this );
+	}
+} // namespace daw::basically::ast

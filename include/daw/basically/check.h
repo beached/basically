@@ -15,6 +15,7 @@
 #include <daw/vector.h>
 
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,11 @@ namespace daw::basically::check {
 		std::vector<ast::ASTNodeStatementVar *> members{ };
 		std::vector<ast::ASTNodeStatementFunctionUser *> constructors{ };
 		std::vector<ast::ASTNodeStatementFunctionUser *> methods{ };
+		/// OPERATOR AS Type, each converting to a different type
+		std::vector<ast::ASTNodeStatementFunctionUser *> conversions{ };
+		/// OPERATOR [] and OPERATOR []=
+		std::vector<ast::ASTNodeStatementFunctionUser *> getters{ };
+		std::vector<ast::ASTNodeStatementFunctionUser *> setters{ };
 		ast::ASTNodeStatementFunctionUser *destructor = nullptr;
 		/// The constructor that runs when no arguments are given.  Null with
 		/// has_default_constructor for the implicit one of a class that declares
@@ -56,6 +62,10 @@ namespace daw::basically::check {
 		/// The member variables of every class, so that a declaration can be
 		/// recognized as one
 		std::map<ast::ASTNode const *, class_info const *> member_of{ };
+		/// The elements of classes that are changed in place, which is a call of
+		/// OPERATOR [], the change, then a call of OPERATOR []=: indexes, and
+		/// uses of FOREACH elements
+		std::set<ast::ASTNode const *> changed_elements{ };
 		/// The entry point.  Null when the source has no Main and is a library
 		ast::ASTNodeStatementFunctionUser const *main = nullptr;
 	};

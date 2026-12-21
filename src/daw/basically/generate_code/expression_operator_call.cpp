@@ -178,8 +178,8 @@ namespace daw::basically::ast {
 			return llvm::ConstantInt::get( llvm::Type::getInt1Ty( state.ctx ),
 			                               *static_value ? 1U : 0U );
 		}
-		if( target and check::is_class( checked_type ) ) {
-			return state.class_temporary( *this );
+		if( target and check::is_object( checked_type ) ) {
+			return state.object_temporary( *this );
 		}
 		if( target ) {
 			// An OPERATOR defined in Basically, in the prelude or the program

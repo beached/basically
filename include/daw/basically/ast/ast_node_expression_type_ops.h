@@ -20,10 +20,17 @@
 #include <string>
 
 namespace daw::basically::ast {
+	struct ASTNodeStatementFunctionUser;
+
 	/// expression AS Type, a checked conversion
 	struct ASTNodeExpressionConvert : ASTNodeExpression {
 		ASTNodeExpressionPtr expression;
 		ASTNodeExpressionTypeNamePtr type;
+		/// For a conversion that is not built in, set by the checking pass: the
+		/// value's OPERATOR AS Type, or else the constructor of Type that takes
+		/// the value
+		ASTNodeStatementFunctionUser const *target = nullptr;
+		ASTNodeStatementFunctionUser const *constructor = nullptr;
 
 		explicit constexpr ASTNodeExpressionConvert(
 		  ASTNodeExpressionPtr expr, ASTNodeExpressionTypeNamePtr to_type )

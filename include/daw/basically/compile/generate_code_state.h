@@ -24,6 +24,7 @@
 #include <llvm/IR/Module.h>
 #include <llvm/IR/Type.h>
 #include <llvm/IR/Verifier.h>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -31,7 +32,12 @@
 namespace daw::basically::ast {
 	struct ASTNode;
 	struct ASTNodeExpression;
+	struct ASTNodeExpressionArrayLiteral;
+	struct ASTNodeExpressionCall;
+	struct ASTNodeExpressionIndex;
+	struct ASTNodeExpressionMethodCall;
 	struct ASTNodeStatementFunctionUser;
+	struct ASTNodeStatementLoopForEach;
 	struct ASTNodeStatementVar;
 } // namespace daw::basically::ast
 
@@ -50,12 +56,29 @@ namespace daw::basically::compile {
 		std::size_t scope_depth;
 	};
 
-	/// An object to destroy when its scope or full expression ends
+	/// An object to destroy when its scope or full expression ends.  For a
+	/// temporary element of a class that is changed in place, instead a write
+	/// back: a call of the class's OPERATOR []= with the element
 	struct cleanup {
 		llvm::Value *object;
 		check::TypePtr type;
 		/// The VAR or parameter it is, or null for a temporary
 		ast::ASTNode const *decl;
+		/// For a write back, the OPERATOR []=, the object it changes and the
+		/// index arguments
+		ast::ASTNodeStatementFunctionUser const *setter = nullptr;
+		llvm::Value *me = nullptr;
+		std::vector<llvm::Value *> indices{ };
+	};
+
+	/// The running state of a FOREACH loop, for finding its element
+	struct foreach_state {
+		ast::ASTNodeStatementLoopForEach const *loop;
+		/// The group when it is a value the loop keeps.  Null when the group is
+		/// a variable, whose address is worked out at each use
+		llvm::Value *group;
+		/// The index of the current element, an Int64
+		llvm::Value *index;
 	};
 
 	struct generate_code_state {
@@ -87,6 +110,12 @@ namespace daw::basically::compile {
 		std::map<check::TypePtr, llvm::Function *> init_functions{ };
 		std::map<check::TypePtr, llvm::Function *> copy_functions{ };
 		std::map<check::TypePtr, llvm::Function *> destroy_functions{ };
+		/// For each array type, the function that makes room for a number of
+		/// elements, and the one that changes the number of elements
+		std::map<check::TypePtr, llvm::Function *> reserve_functions{ };
+		std::map<check::TypePtr, llvm::Function *> resize_functions{ };
+		/// The FOREACH loops being generated, by loop
+		std::map<ast::ASTNode const *, foreach_state> foreach_loops{ };
 
 		explicit generate_code_state( ) = default;
 
@@ -100,17 +129,74 @@ namespace daw::basically::compile {
 		/// The address of an assignable expression, or of a class value, which
 		/// for one that is not a variable is a temporary
 		[[nodiscard]] llvm::Value *address_of( ast::ASTNodeExpression const &e );
+		/// An element of a class, read with getter into a temporary that lives
+		/// until the end of the full expression.  With setter, the temporary is
+		/// written back with it then, after any change to it
+		[[nodiscard]] llvm::Value *
+		class_element( ast::ASTNodeStatementFunctionUser const &getter,
+		               ast::ASTNodeStatementFunctionUser const *setter, llvm::Value *me,
+		               std::vector<llvm::Value *> const &indices );
 		/// Builds the class value of e in dest, which holds no object yet
 		void generate_into( ast::ASTNodeExpression const &e, llvm::Value *dest );
-		/// A class value in a temporary, destroyed at the end of the full
-		/// expression
-		[[nodiscard]] llvm::Value *class_temporary( ast::ASTNodeExpression const &e );
+		/// A class or array value in a temporary, destroyed at the end of the
+		/// full expression
+		[[nodiscard]] llvm::Value *object_temporary( ast::ASTNodeExpression const &e );
 		void construct_default( check::TypePtr t, llvm::Value *dest );
 		void copy_object( check::TypePtr t, llvm::Value *dest, llvm::Value *src );
 		void destroy_object( check::TypePtr t, llvm::Value *object );
+		/// Whether destroying an object of type t runs any code
+		[[nodiscard]] bool needs_destroy( check::TypePtr t ) const;
 		/// Declares and defines the functions that initialize, copy and destroy
-		/// objects of each class
-		void generate_class_functions( );
+		/// the objects of each class and array type
+		void generate_object_functions( );
+
+		// Arrays
+		[[nodiscard]] check::TypePtr element_of( check::TypePtr array ) const;
+		/// The type of sizes and indices
+		[[nodiscard]] check::TypePtr int64_type( ) const;
+		/// Defines the copy, destroy, reserve and resize functions of an array
+		/// type, which have been declared
+		void define_array_functions( check::TypePtr t );
+		/// The address of the size, capacity or elements field of an array
+		[[nodiscard]] llvm::Value *array_field( llvm::Value *array, unsigned field );
+		[[nodiscard]] llvm::Value *array_size( llvm::Value *array );
+		[[nodiscard]] llvm::Value *array_data( llvm::Value *array );
+		/// The address of element index of an array of type t, which must be in
+		/// range
+		[[nodiscard]] llvm::Value *element_at( check::TypePtr t, llvm::Value *data,
+		                                       llvm::Value *index );
+		/// The address of element index of the array at array, terminating the
+		/// program when it is out of range
+		[[nodiscard]] llvm::Value *checked_element( check::TypePtr t, llvm::Value *array,
+		                                            llvm::Value *index );
+		/// Heap storage for count elements of array type t.  Running out of
+		/// memory terminates the program
+		[[nodiscard]] llvm::Value *allocate_elements( check::TypePtr t, llvm::Value *count );
+		/// Frees the elements' storage of an array whose capacity is capacity.
+		/// A capacity of 0 means the array owns no storage
+		void free_elements( llvm::Value *data, llvm::Value *capacity );
+		/// Stores an array's fields
+		void store_array( llvm::Value *array, llvm::Value *data, llvm::Value *size,
+		                  llvm::Value *capacity );
+		/// Runs body for each index from begin up to end, or from end - 1 down to
+		/// begin when reverse is set
+		void for_range( llvm::Value *begin, llvm::Value *end, bool reverse,
+		                std::function<void( llvm::Value * )> const &body );
+		/// The value of e ready to be moved into an element of type element: a
+		/// scalar's value, or for an object a temporary holding it
+		[[nodiscard]] llvm::Value *prepare_element( check::TypePtr element,
+		                                            ast::ASTNodeExpression const &e );
+		/// Moves a value from prepare_element into uninitialized storage
+		void place_element( check::TypePtr element, llvm::Value *value, llvm::Value *dest );
+		/// Builds an array created by Type[count], or by Type[count]( args ) when
+		/// call is not null, in dest
+		void build_array( ast::ASTNodeExpressionIndex const &create,
+		                  ast::ASTNodeExpressionCall const *call, llvm::Value *dest );
+		void build_array_literal( ast::ASTNodeExpressionArrayLiteral const &literal,
+		                          llvm::Value *dest );
+		/// A method of an array.  A result that is an object is built in dest
+		llvm::Value *array_method( ast::ASTNodeExpressionMethodCall const &m,
+		                           llvm::Value *dest );
 
 		void push_scope( );
 		void pop_scope( );
@@ -136,6 +222,15 @@ namespace daw::basically::compile {
 		call( ast::ASTNodeStatementFunctionUser const &f,
 		      std::vector<ast::ASTNodeExpression const *> const &args,
 		      llvm::Value *me = nullptr, llvm::Value *sret = nullptr );
+		/// Evaluates the arguments of a call of f, converted to its parameter
+		/// types, so that it can be called with them more than once
+		[[nodiscard]] std::vector<llvm::Value *>
+		argument_values( ast::ASTNodeStatementFunctionUser const &f,
+		                 std::vector<ast::ASTNodeExpression const *> const &args );
+		/// Calls f with arguments from argument_values, as call does
+		[[nodiscard]] llvm::Value *call_with( ast::ASTNodeStatementFunctionUser const &f,
+		                                      std::vector<llvm::Value *> const &arguments,
+		                                      llvm::Value *me, llvm::Value *sret );
 
 		/// Generates an expression and converts it implicitly to type to
 		[[nodiscard]] llvm::Value *generate_as( ast::ASTNodeExpression const &e,

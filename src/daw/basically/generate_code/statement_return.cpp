@@ -20,7 +20,7 @@ namespace daw::basically::ast {
 			return nullptr;
 		}
 		auto const t = state.current_function->checked_result_type;
-		if( check::is_class( t ) ) {
+		if( check::is_object( t ) ) {
 			auto const *e = expression.get( );
 			while( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( e ) ) {
 				e = b->expression.get( );
@@ -31,7 +31,7 @@ namespace daw::basically::ast {
 			if( local and not state.prog->member_of.contains( local ) ) {
 				// A local is not used after it is returned, so it is moved, not
 				// copied, and not destroyed
-				auto *st = state.class_type( t );
+				auto *st = state.llvm_type( t );
 				state.builder.CreateStore(
 				  state.builder.CreateLoad( st, state.storage.at( local ) ),
 				  state.current_sret );

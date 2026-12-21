@@ -23,7 +23,32 @@
 * The only implicit conversions are widening ones that keep the signedness: e.g. `Int8` to `Int32`, `UInt16` to `UInt64`, and `Float32` to `Float64`
 * There are no implicit sign changes and no implicit conversions between integers and floating point.  These need `AS`
 * `AS` checks the conversion: a value that does not fit the target type is a precondition violation and terminates the program
-* `AS` is the only way to request a conversion.  The conversions between numeric types are built in; any other type must opt in to each conversion it supports, similar to a C++ `operator Type` (the mechanism is not yet decided, see [Open Questions](#open-questions))
+* `AS` is the only way to request a conversion.  The conversions between numeric types are built in, and a value converts to its own type.  A class declares the others:
+  * `OPERATOR AS Type`, a member of the class, converts `ME` to `Type`.  It takes no parameters and cannot change `ME`.  A class has at most one for each type
+  * A constructor of a class that takes one argument converts that argument to the class.  `98.6 AS Celsius` is `Celsius( 98.6 )`
+* `x AS Type` calls `x`'s `OPERATOR AS Type`, or else the constructor of `Type` that takes `x`.  When both exist the conversion is declared twice, which is a compile error.  A constructor whose parameter is untyped is used only when no other conversion exists, so a class's own conversion takes the place of a generic one
+* A conversion between two types that are not classes of the program, such as a `Boolean` to an `Int64`, is a function
+* Conversions are never implicit and never chained: `a AS B AS C` converts twice, as written
+* Like the built in conversions, a conversion only fails when it is given a value it cannot convert, which is a precondition violation.  A conversion that can fail for other reasons, such as parsing a number from a `String`, is a function that throws, e.g. `ParseInt64( s )`
+
+```basic
+CLASS Celsius
+  PRIVATE VAR degrees = 0.0
+
+  FUNCTION Celsius( d AS Float64 )         ' Float64 AS Celsius
+    degrees = d
+  ENDFUNCTION
+
+  OPERATOR AS Fahrenheit                   ' Celsius AS Fahrenheit
+    VAR f AS Fahrenheit
+    f.degrees = degrees * 9.0 / 5.0 + 32.0
+    RETURN f
+  ENDOPERATOR
+ENDCLASS
+
+VAR c = 98.6 AS Celsius
+VAR f = c AS Fahrenheit
+```
 
 #### Arithmetic
 * When two integers of different sizes are combined, the result has the type of the larger.  Combining signed with unsigned is a compile error
@@ -44,6 +69,8 @@
   * Character boundaries and equivalence follow the Unicode version the compiler was built with
   * `s[i]` and `Size()` do not rescan the string each time.  A string records when it is all ASCII without `"\r\n"`, in which case each byte is a `Char`; otherwise it caches its `Char` count once counted, and on the first indexed access builds an index of the byte offset of every 64th `Char`.  Changing a string discards these.  `FOREACH c IN s` takes constant time per `Char`
   * Foreign strings are converted to and from `String` at the FFI boundary (see [Strings](#strings))
+  * `String` is a class in the prelude, not a compiler built-in.  It stores its UTF-8 in a built-in array of bytes (see [Arrays](#arrays)) along with the cached information above, so copying, moving and destroying a `String` is that of its members
+  * A string literal is a `String` whose bytes are in read-only data.  It borrows them: copying it copies no bytes, and the first change copies them to the heap
 * `Char` A user-perceived character, a Unicode extended grapheme cluster, the element type of `String`.  It can hold more than one code point
 * `CodePoint` A Unicode scalar value, the element type of `s.CodePoints()`
 * `Byte` an 8bit type that has no operations other than can be converted to other 8bit types, such as `Int8`/`UInt8`
@@ -57,12 +84,16 @@
 * Arrays are contiguous ranges of elements.  Square brackets are used for everything to do with arrays, parentheses are only for calls and construction.
 * The type of an array of `Type` is written `Type[]`, e.g. `args AS String[]`.  A multidimensional array type is written with commas, e.g. `Int32[,]`
 * An array is created with `Type[Count{, Count...}]{(...)}`, where each `Count` is the number of elements in that dimension, e.g. `Int32[3,4]`
-  * Each element is default constructed unless constructor arguments are given, in which case every element is constructed with them
+  * Each element is default constructed unless constructor arguments are given, in which case every element is constructed with them.  The arguments are evaluated once
   * `Type[0]` is an empty array
 * Elements are accessed by index via `array[index{, index...}]`.  Indices start at 0
 * Array literals can be specified via braced lists `{...}`
   * The elements must all have the same type after any implicit widening.  Integer literals are `Int64` unless the type is given
   * The type can be specified via `AS` with the array type
+* `Type[]` is built into the language.  It is the only type that owns memory on the heap; `String` and other types that need variable sized storage are built on arrays
+  * Heap memory comes from the C library's `malloc`, `realloc` and `free`.  Running out of memory is a precondition violation
+  * Copying an array copies each element, the same way a class copies each member variable, and runs no user code.  Destroying an array destroys each element, in reverse order, then frees the storage
+  * An array whose elements are in read-only data, such as the bytes of a string literal, borrows them.  Copying it copies no elements, and the first change copies them to the heap
 * Arrays behave like `std::vector`.  Where the elements are stored cannot be observed: an array whose size is known at compile time and never changes is stored inline, in its stack frame or containing object, unless it is too large; one whose contents are also constant is stored in read-only data; any other array stores its elements on the heap
 
 ```basic
@@ -81,7 +112,7 @@ a.Resize( 20 )                 ' a keeps its 10 elements and gains 10 more
 #### Array Methods
 * Methods never return references into the array.  Reading `array[i]` gives a copy; elements are changed by assigning to `array[i]`
 * Sizes and indices are `Int64`
-* An out of range index, `Pop()` on an empty array, or the wrong number of counts to `Resize` is a precondition violation and terminates the program
+* An out of range index or dimension, `Pop()` on an empty array, or the wrong number of counts to `Resize` is a precondition violation and terminates the program
 * Methods that change the array, when called on a non-`MUTABLE` parameter, change a copy (see [Value and Lifetime Model](#value-and-lifetime-model))
 
 Size and shape, for any array
@@ -154,10 +185,13 @@ PRIVATE VAR n AS Int64    ' a private class member
   * The counter is declared by the loop and is not visible after `NEXT`
   * `CONTINUE` still updates the counter by `STEP` before the next iteration
 * `FOREACH element IN group`...`NEXT`
+  * `group` is an array, or a class with `FUNCTION Size( ) AS Int64` and `OPERATOR []( index AS Int64 )` (see [Indexing](#indexing))
   * When `group` is an array it must be one dimensional; multidimensional arrays are looped over by index with `FOR` and `Size( dim )`
+  * When `group` is a class, changing `element` needs its matching `OPERATOR []=`.  Without one, `element` is read-only and changing it is a compile error
   * `element` acts like `group[N]`, where `N` is the index of the current element: reading it reads that element, and assigning to it, or calling methods on it that change it, changes that element in `group`
   * `element` only exists for the loop body; `VAR y = element` copies
   * The loop behaves as if it were an indexed loop whose condition is `N < group.Size()`, with `group.Size()` evaluated before every iteration.  Changing the size of `group` in the loop body is allowed: appended elements are visited, and removing an element at or before `N` means the element that moves into position `N` is skipped
+  * A `group` that is not a variable, or a member or element of one, such as a function's result, is evaluated once and kept until the loop ends.  So is a `group` reached through an element of a class, as that element is a copy
 * `WHILE condition`...`WEND`
 * `REPEAT`...`UNTIL condition`
 * `LOOP`...`ENDLOOP` loops until a `BREAK`, `RETURN` or `THROW`
@@ -184,7 +218,7 @@ PRIVATE VAR n AS Int64    ' a private class member
 * `PRECEDENCE N` places a user operator at any level of the table below.  Without it, a binary operator has the precedence of binary `+` and `-`, and a prefix operator that of unary `+` and `-`
 * Operators group left to right, except `**`, which groups right to left
 * Classes can define the builtin operators, e.g. `+` for a `Point`
-* Operators are always global
+* Operators are always global, except the index operators `[]` and `[]=` (see [Indexing](#indexing)) and `OPERATOR AS Type` (see [Conversions](#conversions)), which are declared in a class
 
 Operator Example
 
@@ -232,6 +266,7 @@ The precedence, from tightest to loosest
 * A parameter is written `ident {AS Type} {MUTABLE} {= default_value}`
 * Parameters to functions and operators behave as if they were copies and never mutate the original argument (see [Value and Lifetime Model](#value-and-lifetime-model))
 * If mutation of the passed argument is needed, mark the parameter `MUTABLE`; it is then a mutable reference to the argument
+* An element of an array cannot be passed to a `MUTABLE` parameter when the same call passes the array itself to another `MUTABLE` parameter, as changing the array's size would move the element.  This is a compile error
 * If the parameter is untyped, it will act like a generic that matches the type passed to it.  The validity of the syntax depends on the type passed and the operations it requires.
 
 ```basic
@@ -262,9 +297,9 @@ e.g
   e.g. `PRIVATE VAR x = Int32()`, `PUBLIC FUNCTION Size() AS Int64`
 * Code needed to cleanup after the class goes into a parameterless function that is named after the class identifier prefixed with a `~`.  An exception that escapes a destructor terminates the program
 * There is no inheritance and there are no static members
-* A class cannot contain itself, directly or through other classes; use `Box` for recursive data
+* A class cannot contain itself, directly or through other classes.  An array of it is allowed, e.g. `VAR children AS Node[]` in `CLASS Node`, as the array's elements are on the heap.  Recursive data uses arrays
 * The order of member variables in memory is not their declaration order.  By default they are sorted from largest to smallest, to minimize padding.  A way to request the declared order is planned.  Classes passed to foreign code always get C struct layout (see [Foreign Function Interface](#foreign-function-interface))
-* Default equality and conversion to `String` are written once, in the prelude, using reflection
+* Default equality and conversion to `String` are written once, in the prelude, using reflection.  The conversion is a constructor of `String` with an untyped parameter, so a class's own `OPERATOR AS String` takes its place
 
 Class example
 
@@ -371,7 +406,7 @@ One can create an alias of any identifier via the `ALIAS` keyword
   * Returned values are built directly in the caller's storage.  Returning a reference returns a copy.
 * An object's lifetime and location is that of the highest stack frame that uses it, so there is never a use outside of its lifetime.  Variable sized contents, such as those of `String` or a resized array, live on the heap and are owned by that object.
 * Destructors run deterministically when an object's lifetime ends, in reverse order of declaration.  Moved-from objects are not destroyed.
-* Recursive data, such as lists and trees, uses the prelude's `Box`, which owns one value on the heap and copies it when copied.  A value that may be absent uses the prelude's `Optional`
+* Recursive data uses arrays, such as a tree node's children.  A single value on the heap is an array of one element, e.g. `Node[1]`, so there is no separate box type.  A value that may be absent uses the prelude's `Optional`
 * The compiler always sees the whole program.  Libraries are distributed as their serialized AST, using the existing JSON serialization.
 
 ## Program Entry
@@ -388,7 +423,7 @@ ENDFUNCTION
 
 ## Core and Standard Library
 * As much of the language as possible is written in Basically.  The compiler provides a small core, and everything else is defined in the prelude, `lib/prelude.bas`, which is parsed before user code
-* The core is: the primitive types and their operations, `LOOP`/`BREAK`/`IF`/`RETURN`/`TRY`/`THROW` and calls, object lifetime and destructors, raw memory, termination on bugs, and reflection.  Other control flow is lowered to the core
+* The core is: the primitive types and their operations, `LOOP`/`BREAK`/`IF`/`RETURN`/`TRY`/`THROW` and calls, object lifetime and destructors, arrays and the heap memory they own, termination on bugs, and reflection.  `String` is written in the prelude on top of arrays.  Other control flow is lowered to the core
 * The compiler sees the whole program, so code in the prelude is inlined and optimized like any other code
 * Input and output, such as printing and files, are written in Basically in the prelude, using FFI
 
@@ -410,14 +445,18 @@ DECLARE FUNCTION AddInt32 INTRINSIC "add" ( a AS Int32, b AS Int32 ) AS Int32
 ```
 
 ### Indexing
-* Classes support indexing with a get/set pair of operators instead of returning a reference.  These are the only operators declared inside a class
+* Classes support indexing with a get/set pair of operators instead of returning a reference.  These and `OPERATOR AS Type` are the only operators declared inside a class
 
 ```basic
 OPERATOR []( index AS Int64 ) AS ElementType            ' get
 OPERATOR []=( index AS Int64, value AS ElementType )    ' set
 ```
 
-* Reading `a[i]` calls the get.  Assigning to `a[i]` calls the set.  Changing `a[i]` in place, e.g. `a[i].Append( x )`, behaves as a get, a change and a set; the compiler may avoid the copy
+* The indices can be of any type and there can be more than one, e.g. `OPERATOR []( row AS Int64, column AS Int64 )` for `grid[1, 2]`.  Both operators can be overloaded.  Their parameters cannot be `MUTABLE`, and the set has no result
+* Reading `a[i]` calls the get.  Assigning to `a[i]` calls only the set
+* Changing `a[i]` in place, e.g. `a[i].x = 5`, `a[i].Append( x )` or passing `a[i]` to a `MUTABLE` parameter, calls the get, changes the copy it gives, then calls the set with it at the end of the statement.  The set is the one taking the get's index types and a value of its element type; changing an element of a class that has none is a compile error.  The compiler may avoid the copy
+* An element of an element, e.g. `lines[0][1].Move( 1 )`, is written back innermost first
+* A class with only the get has read-only elements, such as a range whose elements are computed
 * `FOREACH` elements act like `group[N]`, so they use the same get and set
 
 ## Foreign Function Interface
@@ -468,6 +507,6 @@ DECLARE FUNCTION GetWindowTextW LIB "user32" ( hwnd AS Handle, buf AS WString MU
 * **Identifiers and case.**  Whether identifiers are case insensitive, how case is compared for Unicode identifiers, and which characters are allowed
 * **Stack traces.**  How the compiler's knowledge of the whole program is used to produce them
 * **Narrowing by bits.**  Functions that narrow an integer by keeping its least or most significant bits, as opposed to the checked `AS`
-* **User conversions.**  How a type opts in to `AS` conversions to and from other types
-* **Generic classes.**  `Optional` and `Box`, like arrays, need generic classes in the prelude, so their syntax is needed now
+* **Generic classes.**  `Optional` needs generic classes in the prelude, so their syntax is needed now.  Arrays are built in and do not need them
+* **Non-copyable types.**  Copying a class that holds a `Handle` copies the handle, so both copies would release it.  Such a class needs to be non-copyable, or to have an `UNSAFE` way to copy what the handle refers to.  Either is needed before FFI wrappers can own resources
 * **Not yet designed.**  Modules and imports, enums, and function values

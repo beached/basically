@@ -7,6 +7,7 @@
 //
 
 #include "daw/basically/ast/ast_node_expression_operator_builtin_assignment.h"
+#include "daw/basically/ast/ast_node_expression_postfix.h"
 #include "daw/basically/ast/ast_node_identifier.h"
 #include "daw/basically/compile/generate_code_state.h"
 
@@ -15,14 +16,28 @@ namespace daw::basically::ast {
 	ast::ASTNodeExpressionOperatorBuiltinAssignment::generate_code(
 	  compile::generate_code_state &state ) const {
 		auto const t = left->checked_type;
-		if( check::is_class( t ) ) {
+		auto const *place = left.get( );
+		while( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( place ) ) {
+			place = b->expression.get( );
+		}
+		if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( place );
+		    ix and ix->assigned ) {
+			// An element of a class: its OPERATOR []=
+			auto args = std::vector<ASTNodeExpression const *>( );
+			for( auto const &i : ix->indices ) {
+				args.push_back( i.get( ) );
+			}
+			args.push_back( right.get( ) );
+			return state.call( *ix->setter, args, state.address_of( *ix->target ) );
+		}
+		if( check::is_object( t ) ) {
 			// The new value is built first, so p = p works, then the old one is
 			// destroyed and the new one moved in
-			auto *value = state.create_local( state.class_type( t ), "assigned" );
+			auto *value = state.create_local( state.llvm_type( t ), "assigned" );
 			state.generate_into( *right, value );
 			auto *target = state.address_of( *left );
 			state.destroy_object( t, target );
-			auto *st = state.class_type( t );
+			auto *st = state.llvm_type( t );
 			state.builder.CreateStore( state.builder.CreateLoad( st, value ), target );
 			return target;
 		}

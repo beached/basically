@@ -111,7 +111,17 @@ namespace daw::basically::compile {
 		/// object passed both as a MUTABLE argument and a read-only one
 		[[nodiscard]] ast::ASTNode const *root_variable( ast::ASTNodeExpression const &e ) {
 			if( auto const *id = dynamic_cast<ast::ASTNodeIdentifier const *>( &e ); id ) {
+				// A FOREACH element is an element of its group
+				if( auto const *fe =
+				      dynamic_cast<ast::ASTNodeStatementLoopForEach const *>( id->declaration );
+				    fe and fe->group_is_variable ) {
+					return root_variable( *fe->group );
+				}
 				return id->declaration;
+			}
+			if( auto const *ix = dynamic_cast<ast::ASTNodeExpressionIndex const *>( &e );
+			    ix and not ix->created_element ) {
+				return root_variable( *ix->target );
 			}
 			if( auto const *m = dynamic_cast<ast::ASTNodeExpressionMemberAccess const *>( &e );
 			    m ) {
@@ -129,19 +139,40 @@ namespace daw::basically::compile {
 	  ast::ASTNodeStatementFunctionUser const &f,
 	  std::vector<ast::ASTNodeExpression const *> const &args, llvm::Value *me,
 	  llvm::Value *sret ) {
+		return call_with( f, argument_values( f, args ), me, sret );
+	}
+
+	llvm::Value *generate_code_state::call_with( ast::ASTNodeStatementFunctionUser const &f,
+	                                             std::vector<llvm::Value *> const &arguments,
+	                                             llvm::Value *me, llvm::Value *sret ) {
 		auto values = std::vector<llvm::Value *>( );
-		bool const class_result =
-		  f.checked_result_type and check::is_class( f.checked_result_type );
+		bool const object_result =
+		  f.checked_result_type and check::is_object( f.checked_result_type );
 		llvm::Value *result_slot = nullptr;
-		if( class_result ) {
+		if( object_result ) {
 			result_slot =
-			  sret ? sret : create_local( class_type( f.checked_result_type ), "result" );
+			  sret ? sret : create_local( llvm_type( f.checked_result_type ), "result" );
 			values.push_back( result_slot );
 		}
 		if( f.owner ) {
 			daw_fail_if( not me, "A member function needs an object" );
 			values.push_back( me );
 		}
+		values.insert( values.end( ), arguments.begin( ), arguments.end( ) );
+		auto *result = builder.CreateCall( functions.at( &f ), values );
+		if( not object_result ) {
+			return result;
+		}
+		if( not sret ) {
+			temporaries.push_back( { result_slot, f.checked_result_type, nullptr } );
+		}
+		return result_slot;
+	}
+
+	std::vector<llvm::Value *> generate_code_state::argument_values(
+	  ast::ASTNodeStatementFunctionUser const &f,
+	  std::vector<ast::ASTNodeExpression const *> const &args ) {
+		auto values = std::vector<llvm::Value *>( );
 		auto argument = [&]( std::size_t n ) -> ast::ASTNodeExpression const & {
 			// A left out argument is the parameter's default value
 			return n < args.size( ) ? *args[n] : *f.params[n]->default_value;
@@ -154,7 +185,7 @@ namespace daw::basically::compile {
 				values.push_back( address_of( arg ) );
 				continue;
 			}
-			if( check::is_class( param.checked_type ) ) {
+			if( check::is_object( param.checked_type ) ) {
 				// Passed as a read-only pointer, unless the same object is also a
 				// MUTABLE argument, which could change it during the call
 				auto const *root = root_variable( arg );
@@ -164,7 +195,7 @@ namespace daw::basically::compile {
 					                       root_variable( argument( m ) ) == root );
 				}
 				if( aliased ) {
-					auto *copy = create_local( class_type( param.checked_type ), "copy" );
+					auto *copy = create_local( llvm_type( param.checked_type ), "copy" );
 					copy_object( param.checked_type, copy, address_of( arg ) );
 					temporaries.push_back( { copy, param.checked_type, nullptr } );
 					values.push_back( copy );
@@ -175,14 +206,7 @@ namespace daw::basically::compile {
 			}
 			values.push_back( generate_as( arg, param.checked_type ) );
 		}
-		auto *result = builder.CreateCall( functions.at( &f ), values );
-		if( not class_result ) {
-			return result;
-		}
-		if( not sret ) {
-			temporaries.push_back( { result_slot, f.checked_result_type, nullptr } );
-		}
-		return result_slot;
+		return values;
 	}
 
 	llvm::AllocaInst *generate_code_state::create_local( llvm::Type *t,
@@ -213,7 +237,12 @@ namespace daw::basically::compile {
 
 	std::string generate_code_state::mangled_name(
 	  ast::ASTNodeStatementFunctionUser const &f ) {
-		auto result = ( f.owner ? f.owner->name + "." : std::string( ) ) + f.name + "(";
+		auto result = ( f.owner ? f.owner->name + "." : std::string( ) ) + f.name;
+		if( f.name == "AS" ) {
+			// Conversions differ only by the type they convert to
+			result += ' ' + f.checked_result_type->display_name( );
+		}
+		result += '(';
 		bool first = true;
 		for( auto const &p : f.params ) {
 			if( not first ) {
@@ -281,14 +310,45 @@ namespace daw::basically::compile {
 				// A member's name in a member function is ME.name
 				return member_address( current_me, id->declaration );
 			}
+			if( auto it = foreach_loops.find( id->declaration ); it != foreach_loops.end( ) ) {
+				// A FOREACH element is the group's element at the loop's index
+				auto const &fe = it->second;
+				auto *group = fe.group ? fe.group : address_of( *fe.loop->group );
+				auto *index = builder.CreateLoad( llvm::Type::getInt64Ty( ctx ), fe.index );
+				if( auto const *getter = fe.loop->getter; getter ) {
+					auto const changed = prog->changed_elements.contains( id );
+					return class_element( *getter, changed ? fe.loop->setter : nullptr, group,
+					                      { widen( index, int64_type( ),
+					                               getter->params[0]->checked_type ) } );
+				}
+				return checked_element( fe.loop->group->checked_type, group, index );
+			}
 			return storage.at( id->declaration );
 		}
 		if( auto const *m = dynamic_cast<ast::ASTNodeExpressionMemberAccess const *>( &e );
 		    m ) {
 			return member_address( address_of( *m->object ), m->declaration );
 		}
-		daw_fail_if( not check::is_class( e.checked_type ), "Expected an assignable value" );
-		// A class value that is not a variable, such as a call's result
+		if( auto const *ix = dynamic_cast<ast::ASTNodeExpressionIndex const *>( &e );
+		    ix and ix->getter ) {
+			// An element of a class is a temporary copy, written back when changed
+			auto *object = address_of( *ix->target );
+			auto indices = std::vector<ast::ASTNodeExpression const *>( );
+			for( auto const &i : ix->indices ) {
+				indices.push_back( i.get( ) );
+			}
+			auto const changed = prog->changed_elements.contains( ix );
+			return class_element( *ix->getter, changed ? ix->setter : nullptr, object,
+			                      argument_values( *ix->getter, indices ) );
+		}
+		if( auto const *ix = dynamic_cast<ast::ASTNodeExpressionIndex const *>( &e );
+		    ix and not ix->created_element ) {
+			auto *array = address_of( *ix->target );
+			return checked_element( ix->target->checked_type, array,
+			                        generate_as( *ix->indices[0], int64_type( ) ) );
+		}
+		daw_fail_if( not check::is_object( e.checked_type ), "Expected an assignable value" );
+		// A class or array value that is not a variable, such as a call's result
 		return e.generate_code( *this );
 	}
 
@@ -325,7 +385,46 @@ namespace daw::basically::compile {
 			return;
 		}
 		if( auto const *m = dynamic_cast<ast::ASTNodeExpressionMethodCall const *>( &e ); m ) {
+			if( m->array_method != ast::ArrayMethod::None ) {
+				(void)array_method( *m, dest );
+				return;
+			}
 			(void)call( *m->target, arguments( m->params ), address_of( *m->object ), dest );
+			return;
+		}
+		if( auto const *ix = dynamic_cast<ast::ASTNodeExpressionIndex const *>( &e );
+		    ix and ix->created_element ) {
+			build_array( *ix, nullptr, dest );
+			return;
+		}
+		if( auto const *ix = dynamic_cast<ast::ASTNodeExpressionIndex const *>( &e );
+		    ix and ix->getter ) {
+			(void)call( *ix->getter, arguments( ix->indices ), address_of( *ix->target ), dest );
+			return;
+		}
+		if( auto const *c = dynamic_cast<ast::ASTNodeExpressionCall const *>( &e ); c ) {
+			build_array( dynamic_cast<ast::ASTNodeExpressionIndex const &>( *c->callee ), c,
+			             dest );
+			return;
+		}
+		if( auto const *a = dynamic_cast<ast::ASTNodeExpressionArrayLiteral const *>( &e ); a ) {
+			build_array_literal( *a, dest );
+			return;
+		}
+		if( auto const *cv = dynamic_cast<ast::ASTNodeExpressionConvert const *>( &e ); cv ) {
+			if( cv->target ) {
+				// The value's OPERATOR AS Type
+				(void)call( *cv->target, { }, address_of( *cv->expression ), dest );
+				return;
+			}
+			if( cv->constructor ) {
+				// A constructor of Type that takes the value
+				builder.CreateCall( init_functions.at( t ), { dest } );
+				(void)call( *cv->constructor, { cv->expression.get( ) }, dest );
+				return;
+			}
+			// {...} AS Type[], or a value converted to its own type
+			generate_into( *cv->expression, dest );
 			return;
 		}
 		if( auto const *op = dynamic_cast<ast::ASTNodeExpressionOperatorCall const *>( &e );
@@ -338,18 +437,23 @@ namespace daw::basically::compile {
 			(void)call( *op->target, args, nullptr, dest );
 			return;
 		}
-		// A variable, a member or ME: a copy
+		// A variable, a member, an element or ME: a copy
 		copy_object( t, dest, address_of( e ) );
 	}
 
-	llvm::Value *generate_code_state::class_temporary( ast::ASTNodeExpression const &e ) {
-		auto *slot = create_local( class_type( e.checked_type ), "temporary" );
+	llvm::Value *generate_code_state::object_temporary( ast::ASTNodeExpression const &e ) {
+		auto *slot = create_local( llvm_type( e.checked_type ), "temporary" );
 		generate_into( e, slot );
 		temporaries.push_back( { slot, e.checked_type, nullptr } );
 		return slot;
 	}
 
 	void generate_code_state::construct_default( check::TypePtr t, llvm::Value *dest ) {
+		if( check::is_array( t ) ) {
+			// An empty array owns no storage
+			builder.CreateStore( llvm::Constant::getNullValue( array_type( ) ), dest );
+			return;
+		}
 		auto const &ci = class_info( t );
 		builder.CreateCall( init_functions.at( t ), { dest } );
 		if( ci.default_constructor ) {
@@ -360,6 +464,24 @@ namespace daw::basically::compile {
 	void generate_code_state::copy_object( check::TypePtr t, llvm::Value *dest,
 	                                       llvm::Value *src ) {
 		builder.CreateCall( copy_functions.at( t ), { dest, src } );
+	}
+
+	bool generate_code_state::needs_destroy( check::TypePtr t ) const {
+		switch( check::get_type_info( t ).kind ) {
+		case check::TypeKind::Array:
+			return true;
+		case check::TypeKind::Class:
+			return class_info( t ).needs_destroy;
+		case check::TypeKind::Boolean:
+		case check::TypeKind::SignedInteger:
+		case check::TypeKind::UnsignedInteger:
+		case check::TypeKind::Float:
+		case check::TypeKind::String:
+		case check::TypeKind::Byte:
+		case check::TypeKind::CodePoint:
+			return false;
+		}
+		return false;
 	}
 
 	void generate_code_state::destroy_object( check::TypePtr t, llvm::Value *object ) {
@@ -389,21 +511,50 @@ namespace daw::basically::compile {
 
 	void generate_code_state::add_cleanup( llvm::Value *object, check::TypePtr t,
 	                                       ast::ASTNode const *decl ) {
-		if( class_info( t ).needs_destroy ) {
+		if( needs_destroy( t ) ) {
 			scopes.back( ).push_back( { object, t, decl } );
 		}
 	}
 
 	void generate_code_state::flush_temporaries( std::size_t mark ) {
 		if( not block_terminated( ) ) {
+			// Most recent first: an element is written back before the object it
+			// is an element of, and before its temporary is destroyed
 			for( auto n = temporaries.size( ); n > mark; --n ) {
-				destroy_object( temporaries[n - 1].type, temporaries[n - 1].object );
+				auto const &c = temporaries[n - 1];
+				if( c.setter ) {
+					auto values = c.indices;
+					values.push_back( check::passed_by_pointer( c.type )
+					                    ? c.object
+					                    : builder.CreateLoad( llvm_type( c.type ), c.object ) );
+					(void)call_with( *c.setter, values, c.me, nullptr );
+				} else {
+					destroy_object( c.type, c.object );
+				}
 			}
 		}
 		temporaries.resize( mark );
 	}
 
-	void generate_code_state::generate_class_functions( ) {
+	llvm::Value *generate_code_state::class_element(
+	  ast::ASTNodeStatementFunctionUser const &getter,
+	  ast::ASTNodeStatementFunctionUser const *setter, llvm::Value *me,
+	  std::vector<llvm::Value *> const &indices ) {
+		auto const t = getter.checked_result_type;
+		auto *slot = create_local( llvm_type( t ), "element" );
+		if( check::is_object( t ) ) {
+			(void)call_with( getter, indices, me, slot );
+			temporaries.push_back( { slot, t, nullptr } );
+		} else {
+			builder.CreateStore( call_with( getter, indices, me, nullptr ), slot );
+		}
+		if( setter ) {
+			temporaries.push_back( { slot, t, nullptr, setter, me, indices } );
+		}
+		return slot;
+	}
+
+	void generate_code_state::generate_object_functions( ) {
 		auto *ptr = llvm::PointerType::getUnqual( ctx );
 		auto *void_t = llvm::Type::getVoidTy( ctx );
 		auto declare = [&]( std::string const &name, unsigned params ) {
@@ -419,6 +570,25 @@ namespace daw::basically::compile {
 				destroy_functions[t] = declare( name + ".$destroy", 1 );
 			}
 		}
+		// Arrays of String wait for strings: only Main's arguments are one, and
+		// they are never copied or destroyed
+		auto array_types = std::vector<check::TypePtr>( );
+		for( auto const &t : prog->types.types ) {
+			if( t->rank == 1 and not check::involves_string( t.get( ) ) ) {
+				array_types.push_back( t.get( ) );
+			}
+		}
+		for( auto const t : array_types ) {
+			auto const name = t->display_name( );
+			copy_functions[t] = declare( name + ".$copy", 2 );
+			destroy_functions[t] = declare( name + ".$destroy", 1 );
+			reserve_functions[t] = llvm::Function::Create(
+			  llvm::FunctionType::get( void_t, { ptr, llvm::Type::getInt64Ty( ctx ) }, false ),
+			  llvm::Function::InternalLinkage, name + ".$reserve", module.get( ) );
+			resize_functions[t] = llvm::Function::Create(
+			  llvm::FunctionType::get( void_t, { ptr, llvm::Type::getInt64Ty( ctx ) }, false ),
+			  llvm::Function::InternalLinkage, name + ".$resize", module.get( ) );
+		}
 		auto begin = [&]( llvm::Function *f ) {
 			builder.SetInsertPoint( llvm::BasicBlock::Create( ctx, "entry", f ) );
 			current_function = nullptr;
@@ -433,7 +603,7 @@ namespace daw::basically::compile {
 			for( auto const *m : ci.members ) {
 				auto *field = member_address( init->getArg( 0 ), m );
 				auto const mt = m->checked_type;
-				if( check::is_class( mt ) ) {
+				if( check::is_object( mt ) ) {
 					if( m->rhs ) {
 						generate_into( *m->rhs, field );
 					} else {
@@ -456,7 +626,7 @@ namespace daw::basically::compile {
 				auto const mt = m->checked_type;
 				auto *to = member_address( dest, m );
 				auto *from = member_address( src, m );
-				if( check::is_class( mt ) ) {
+				if( check::is_object( mt ) ) {
 					copy_object( mt, to, from );
 				} else {
 					builder.CreateStore( builder.CreateLoad( llvm_type( mt ), from ), to );
@@ -475,11 +645,14 @@ namespace daw::basically::compile {
 				builder.CreateCall( functions.at( ci.destructor ), { object } );
 			}
 			for( auto it = ci.members.rbegin( ); it != ci.members.rend( ); ++it ) {
-				if( check::is_class( ( *it )->checked_type ) ) {
+				if( check::is_object( ( *it )->checked_type ) ) {
 					destroy_object( ( *it )->checked_type, member_address( object, *it ) );
 				}
 			}
 			builder.CreateRetVoid( );
+		}
+		for( auto const t : array_types ) {
+			define_array_functions( t );
 		}
 		scopes.clear( );
 	}
@@ -557,10 +730,10 @@ namespace daw::basically::compile {
 		for( auto const *f : prog.functions ) {
 			auto *ptr = llvm::PointerType::getUnqual( state.ctx );
 			auto param_types = std::vector<llvm::Type *>( );
-			bool const class_result =
-			  f->checked_result_type and check::is_class( f->checked_result_type );
-			if( class_result ) {
-				// A class result is built in storage the caller passes
+			bool const object_result =
+			  f->checked_result_type and check::is_object( f->checked_result_type );
+			if( object_result ) {
+				// A class or array result is built in storage the caller passes
 				param_types.push_back( ptr );
 			}
 			if( f->owner ) {
@@ -571,7 +744,7 @@ namespace daw::basically::compile {
 				param_types.push_back( p->is_mutable ? llvm::PointerType::getUnqual( state.ctx )
 				                                     : state.llvm_param_type( p->checked_type ) );
 			}
-			auto *result = f->checked_result_type and not class_result
+			auto *result = f->checked_result_type and not object_result
 			                 ? state.llvm_type( f->checked_result_type )
 			                 : llvm::Type::getVoidTy( state.ctx );
 			state.functions[f] = llvm::Function::Create(
@@ -579,7 +752,7 @@ namespace daw::basically::compile {
 			  llvm::Function::InternalLinkage, generate_code_state::mangled_name( *f ),
 			  state.module.get( ) );
 		}
-		state.generate_class_functions( );
+		state.generate_object_functions( );
 		for( auto const *f : prog.functions ) {
 			(void)f->generate_code( state );
 		}

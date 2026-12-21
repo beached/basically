@@ -1,4 +1,4 @@
-' EXPECT: error CLASS Node contains itself.  Use Box for recursive data
+' EXPECT: error CLASS Node contains itself.  Use an array for recursive data
 CLASS Node
 	VAR child AS Node
 ENDCLASS

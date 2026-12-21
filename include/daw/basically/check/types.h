@@ -142,6 +142,23 @@ namespace daw::basically::check {
 		return get_type_info( t ).kind == TypeKind::Class;
 	}
 
+	[[nodiscard]] inline bool is_array( TypePtr t ) {
+		return get_type_info( t ).kind == TypeKind::Array;
+	}
+
+	/// Types whose values are objects in memory, made, copied and destroyed by
+	/// functions the compiler generates: classes and arrays.  They are built in
+	/// place, passed by pointer and returned in storage the caller passes
+	[[nodiscard]] inline bool is_object( TypePtr t ) {
+		return is_class( t ) or is_array( t );
+	}
+
+	/// String, or an array of String.  Strings are not implemented yet, so
+	/// these can only be used without copying their elements
+	[[nodiscard]] inline bool involves_string( TypePtr t ) {
+		return t->class_decl == nullptr and t->identifier == "String";
+	}
+
 	/// Types whose values are passed as a pointer to the value: String, arrays
 	/// and classes
 	[[nodiscard]] inline bool passed_by_pointer( TypePtr t ) {
@@ -194,6 +211,10 @@ namespace daw::basically::check {
 		daw::vector<ast::ASTNodeExpressionTypeNamePtr> types{ };
 
 		[[nodiscard]] TypePtr get( daw::string_view name, unsigned rank = 0 ) {
+			if( rank > 0 ) {
+				// The element type is interned too, so element_of can find it
+				(void)get( name, 0 );
+			}
 			for( auto const &t : types ) {
 				if( t->identifier == name and t->rank == rank ) {
 					return t.get( );
@@ -202,6 +223,27 @@ namespace daw::basically::check {
 			types.push_back(
 			  daw::make_unique<ast::ASTNodeExpressionTypeName>( name, rank ) );
 			return types.back( ).get( );
+		}
+
+		/// A type that has been interned
+		[[nodiscard]] TypePtr find( daw::string_view name, unsigned rank = 0 ) const {
+			for( auto const &t : types ) {
+				if( t->identifier == name and t->rank == rank ) {
+					return t.get( );
+				}
+			}
+			impl::do_error( "Unknown type " + static_cast<std::string>( name ) );
+		}
+
+		/// The element type of an array type
+		[[nodiscard]] TypePtr element_of( TypePtr array ) const {
+			daw_fail_if( array->rank == 0, "Expected an array type" );
+			for( auto const &t : types ) {
+				if( t->rank == 0 and t->identifier == array->identifier ) {
+					return t.get( );
+				}
+			}
+			impl::do_error( "Unknown element type " + array->identifier );
 		}
 
 		/// Interns the type of a class

@@ -18,11 +18,26 @@
 #include <string>
 
 namespace daw::basically::ast {
+	struct ASTNodeExpressionTypeName;
+	struct ASTNodeStatementFunctionUser;
+
 	/// FOREACH element IN group ... NEXT
 	struct ASTNodeStatementLoopForEach : ASTNodeStatementLoop {
 		std::string element;
 		ASTNodeExpressionPtr group;
 		ASTNodeBlockPtr loop_body;
+		/// Whether the group is a variable, or a member or element of one, that
+		/// the loop refers to.  Otherwise it is a value, such as a call's result,
+		/// that the loop keeps until it ends.  Set by the checking pass
+		bool group_is_variable = false;
+		/// The type of element, set by the checking pass
+		ASTNodeExpressionTypeName const *element_type = nullptr;
+		/// For a group that is a class: its Size(), and the OPERATOR [] and
+		/// OPERATOR []= that taking an Int64 give and change its elements.
+		/// setter is null when it has none, and the element is then read-only
+		ASTNodeStatementFunctionUser const *size_function = nullptr;
+		ASTNodeStatementFunctionUser const *getter = nullptr;
+		ASTNodeStatementFunctionUser const *setter = nullptr;
 
 		explicit constexpr ASTNodeStatementLoopForEach(
 		  daw::string_view element_name, ASTNodeExpressionPtr group_expr,
@@ -39,6 +54,11 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;
+
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			return daw::make_unique<ASTNodeStatementLoopForEach>(
+			  element, clone_node( group ), clone_node( loop_body ) );
+		}
 	};
 
 	using ASTNodeStatementLoopForEachPtr = daw::unique_ptr<ASTNodeStatementLoopForEach>;

@@ -220,14 +220,16 @@ namespace daw::basically::check {
 			}
 
 			/// Works out the types of a class's member variables, checking their
-			/// initializers.  A class cannot contain itself
+			/// initializers.  A class cannot contain itself.  An array of it is not
+			/// containing it, as the elements are on the heap
 			void ensure_members( class_info &ci ) {
 				auto &st = member_states[&ci];
 				if( st == CheckState::Done ) {
 					return;
 				}
 				fail_if( st == CheckState::InProgress,
-				         std::format( "CLASS {} contains itself.  Use Box for recursive data",
+				         std::format( "CLASS {} contains itself.  Use an array for recursive "
+				                      "data",
 				                      ci.decl->name ) );
 				st = CheckState::InProgress;
 				auto *saved = std::exchange( ctx, nullptr );
@@ -245,8 +247,9 @@ namespace daw::basically::check {
 						}
 					}
 					fail_if( not t, what + " needs a type or a value" );
-					fail_if( is_aggregate( t ), what + ": String and array members are not "
-					                                   "supported yet" );
+					fail_if( involves_string( t ), what + ": String members are not supported yet" );
+					// An array's elements are on the heap, so an array of a class,
+					// even this one, does not contain it
 					if( auto *mc = class_of( t ); mc ) {
 						ensure_members( *mc );
 						fail_if( not m->rhs and not mc->has_default_constructor,
@@ -258,6 +261,15 @@ namespace daw::basically::check {
 				}
 				ctx = saved;
 				st = CheckState::Done;
+			}
+
+			/// Before a class is constructed.  Constructing only needs its
+			/// constructors, so a member initializer can make the class it is in,
+			/// e.g. VAR children = Node[0] in CLASS Node
+			void ensure_members_for_construction( class_info &ci ) {
+				if( member_states[&ci] != CheckState::InProgress ) {
+					ensure_members( ci );
+				}
 			}
 
 			/// Registers a class's type, so that it can be used before its members
@@ -275,9 +287,16 @@ namespace daw::basically::check {
 			/// destructor and member functions
 			void collect_class( class_info &ci ) {
 				auto const &c = *ci.decl;
-				fail_if( not c.operators.empty( ),
-				         std::format( "CLASS {}: operators in a CLASS are not supported yet",
-				                      c.name ) );
+				for( auto const &op : c.operators ) {
+					auto *f = dynamic_cast<ASTNodeStatementFunctionUser *>( op->m_func.get( ) );
+					fail_if( not f, "Unexpected operator definition" );
+					f->owner = &c;
+					if( f->name == "AS" ) {
+						ci.conversions.push_back( f );
+					} else {
+						( f->name == "[]" ? ci.getters : ci.setters ).push_back( f );
+					}
+				}
 				for( auto const &v : c.variables ) {
 					auto const &name = v->identifier->identifier_name;
 					fail_if( find_member( ci, name ) != nullptr,
@@ -344,7 +363,11 @@ namespace daw::basically::check {
 					return true;
 				}
 				for( auto const *m : ci.members ) {
-					if( auto *mc = class_of( m->checked_type ); mc and compute_needs_destroy( *mc ) ) {
+					if( is_array( m->checked_type ) ) {
+						// An array frees its elements' storage
+						ci.needs_destroy = true;
+					} else if( auto *mc = class_of( m->checked_type );
+					           mc and compute_needs_destroy( *mc ) ) {
 						ci.needs_destroy = true;
 					}
 				}
@@ -355,33 +378,79 @@ namespace daw::basically::check {
 			/// parameter, ME, or a member of one of them.  Null otherwise
 			[[nodiscard]] static ASTNode const *lvalue_root( ASTNodeExpression const &e ) {
 				if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &e ); id ) {
+					// A FOREACH element is an element of the group
+					if( auto const *fe = dynamic_cast<ASTNodeStatementLoopForEach const *>(
+					      id->declaration );
+					    fe and fe->group_is_variable ) {
+						return lvalue_root( *fe->group );
+					}
 					return id->declaration;
 				}
 				if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( &e );
 				    m ) {
 					return lvalue_root( *m->object );
 				}
+				if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( &e );
+				    ix and not ix->created_element ) {
+					return lvalue_root( *ix->target );
+				}
+				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
+					return lvalue_root( *b->expression );
+				}
 				return nullptr;
+			}
+
+			/// Whether an assignable expression is an element of an array, or a
+			/// member of one, whose storage moves when the array changes size
+			[[nodiscard]] static bool through_index( ASTNodeExpression const &e ) {
+				if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &e ); id ) {
+					// The element of a class is a copy that is written back, so only
+					// array elements refer into storage
+					auto const *fe = dynamic_cast<ASTNodeStatementLoopForEach const *>( id->declaration );
+					return fe and not fe->getter;
+				}
+				if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( &e );
+				    m ) {
+					return through_index( *m->object );
+				}
+				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
+					return through_index( *b->expression );
+				}
+				if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( &e ); ix ) {
+					return not ix->created_element and not ix->getter and not ix->assigned;
+				}
+				return false;
 			}
 
 			TypePtr check_construct( ASTNodeExpressionFunctionCall &call, class_info &ci ) {
 				call.constructs = true;
-				ensure_members( ci );
 				auto args = std::vector<ASTNodeExpression *>( );
 				for( auto &p : call.params ) {
 					args.push_back( p.get( ) );
 				}
+				(void)resolve_constructor( ci, args, call.target );
+				return ci.type;
+			}
+
+			/// The constructor that makes a ci from args, in target.  Returns
+			/// whether it is the implicit copy, for which target is null.  target is
+			/// also null for the implicit constructor of a class that declares none
+			bool resolve_constructor( class_info &ci,
+			                          std::vector<ASTNodeExpression *> const &args,
+			                          ASTNodeStatementFunctionUser const *&target ) {
+				ensure_members_for_construction( ci );
+				target = nullptr;
 				if( args.size( ) == 1 and not is_untyped_literal( *args[0] ) and
 				    check_expr( *args[0], nullptr ) == ci.type ) {
 					// The implicit copy
-					return ci.type;
+					return true;
 				}
 				if( ci.constructors.empty( ) ) {
 					fail_if( not args.empty( ),
 					         std::format( "CLASS {} declares no constructors, so it is made with "
 					                      "no arguments",
 					                      ci.decl->name ) );
-					return ci.type;
+					return false;
 				}
 				auto candidates = std::vector<ASTNodeStatementFunctionUser *>( );
 				for( auto *f : ci.constructors ) {
@@ -392,10 +461,10 @@ namespace daw::basically::check {
 				fail_if( candidates.empty( ),
 				         std::format( "CLASS {} has no constructor taking {} argument{}",
 				                      ci.decl->name, args.size( ), args.size( ) == 1 ? "" : "s" ) );
-				call.target = resolve_among( ci.decl->name, "constructor", candidates, args, nullptr );
-				check_access( call.target->access, ci,
+				target = resolve_among( ci.decl->name, "constructor", candidates, args, nullptr );
+				check_access( target->access, ci,
 				              std::format( "This constructor of {}", ci.decl->name ) );
-				return ci.type;
+				return false;
 			}
 
 			/// A call of a member function, on an object or on ME
@@ -492,6 +561,7 @@ namespace daw::basically::check {
 				auto result = find_type( name->identifier, name->rank );
 				fail_if( not result, std::format( "Unknown type {}",
 				                                  name->display_name( ) ) );
+				fail_if( result->rank > 1, "Multidimensional arrays are not supported yet" );
 				return result;
 			}
 
@@ -508,6 +578,10 @@ namespace daw::basically::check {
 				if( auto const *c = dynamic_cast<ASTNodeStatementConst const *>( decl );
 				    c ) {
 					return c->value->checked_type;
+				}
+				if( auto const *fe = dynamic_cast<ASTNodeStatementLoopForEach const *>( decl );
+				    fe ) {
+					return fe->element_type;
 				}
 				return nullptr;
 			}
@@ -602,10 +676,12 @@ namespace daw::basically::check {
 				auto *saved = std::exchange( ctx, &context );
 				ctx->scopes.emplace_back( );
 				for( auto const &param : f.params ) {
-					fail_if( is_aggregate( param->checked_type ) and &f != prog.main,
-					         "String and array parameters are not supported yet" );
+					fail_if( involves_string( param->checked_type ) and &f != prog.main,
+					         "String parameters are not supported yet" );
 					declare( param->name, param.get( ) );
 				}
+				fail_if( f.checked_result_type and involves_string( f.checked_result_type ),
+				         "String results are not supported yet" );
 				check_stmt( *f.body );
 				ctx = saved;
 				states[&f] = CheckState::Done;
@@ -755,6 +831,22 @@ namespace daw::basically::check {
 						require_convertible(
 						  arg_types[n], param->checked_type,
 						  std::format( "Argument {} of {}", n + 1, name ) );
+					}
+				}
+				for( std::size_t n = 0; n < args.size( ); ++n ) {
+					if( not chosen->params[n]->is_mutable or not through_index( *args[n] ) ) {
+						continue;
+					}
+					// A MUTABLE element refers into its array's storage, which moves
+					// when the array changes size
+					auto const *root = lvalue_root( *args[n] );
+					for( std::size_t m = 0; m < args.size( ); ++m ) {
+						fail_if( m != n and chosen->params[m]->is_mutable and
+						           lvalue_root( *args[m] ) == root and not through_index( *args[m] ),
+						         std::format( "Argument {} of {} is an element of an array that "
+						                      "argument {} also passes to a MUTABLE parameter, "
+						                      "which could change the array's size",
+						                      n + 1, name, m + 1 ) );
 					}
 				}
 				if( chosen->is_generic( ) ) {
@@ -962,6 +1054,466 @@ namespace daw::basically::check {
 				return call.target->checked_result_type;
 			}
 
+			// ************************************************************
+			// Arrays
+			// ************************************************************
+			/// An index, count or size: an Int64
+			void check_int64( ASTNodeExpression &e, std::string_view what ) {
+				auto const int64 = prog.types.get( "Int64" );
+				require_convertible( check_expr( e, int64 ), int64, what );
+			}
+
+			/// Whether a name refers to a variable, parameter, CONST or member, which
+			/// hides a type of the same name
+			[[nodiscard]] bool names_a_value( std::string const &name ) {
+				if( find_local( name ) or globals.find_name( name ) ) {
+					return true;
+				}
+				auto *ci = current_class( );
+				return ci and find_member( *ci, name ) != nullptr;
+			}
+
+			/// The OPERATOR [] of a class that obj[indices] calls
+			[[nodiscard]] ASTNodeStatementFunctionUser *resolve_getter( class_info &ci,
+			                                                            ASTNodeExpressionIndex &ix ) {
+				auto args = std::vector<ASTNodeExpression *>( );
+				for( auto &i : ix.indices ) {
+					args.push_back( i.get( ) );
+				}
+				auto candidates = std::vector<ASTNodeStatementFunctionUser *>( );
+				for( auto *f : ci.getters ) {
+					if( accepts_count( *f, args.size( ) ) ) {
+						candidates.push_back( f );
+					}
+				}
+				fail_if( candidates.empty( ),
+				         std::format( "CLASS {} has no OPERATOR [] taking {} index{}", ci.decl->name,
+				                      args.size( ), args.size( ) == 1 ? "" : "es" ) );
+				auto *target =
+				  resolve_among( ci.decl->name + ".[]", "OPERATOR", candidates, args, nullptr );
+				check_access( target->access, ci,
+				              std::format( "OPERATOR [] of {}", ci.decl->name ) );
+				return target;
+			}
+
+			/// The OPERATOR []= that writes back what getter gives: the one that
+			/// takes the same index types and a value of the element type.  Null
+			/// when there is none
+			[[nodiscard]] ASTNodeStatementFunctionUser const *
+			find_setter( class_info &ci, ASTNodeStatementFunctionUser const &getter ) {
+				auto types = std::vector<TypePtr>( );
+				for( auto const &param : getter.params ) {
+					types.push_back( param->checked_type );
+				}
+				types.push_back( getter.checked_result_type );
+				for( auto *f : ci.setters ) {
+					if( f->params.size( ) != types.size( ) ) {
+						continue;
+					}
+					bool matches = true;
+					for( std::size_t n = 0; n < types.size( ) and matches; ++n ) {
+						matches = not f->params[n]->type or f->params[n]->checked_type == types[n];
+					}
+					if( not matches ) {
+						continue;
+					}
+					if( f->is_generic( ) ) {
+						return instantiate( *f, types );
+					}
+					ensure_checked( *f );
+					return f;
+				}
+				return nullptr;
+			}
+
+			/// Whether an expression goes through an element of a class, which is a
+			/// copy made by its OPERATOR []
+			[[nodiscard]] static bool through_class_element( ASTNodeExpression const &e ) {
+				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
+					return through_class_element( *b->expression );
+				}
+				if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( &e );
+				    m ) {
+					return through_class_element( *m->object );
+				}
+				if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( &e );
+				    ix and not ix->created_element ) {
+					return ix->getter or through_class_element( *ix->target );
+				}
+				if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &e ); id ) {
+					if( auto const *fe =
+					      dynamic_cast<ASTNodeStatementLoopForEach const *>( id->declaration );
+					    fe ) {
+						return fe->getter or
+						       ( fe->group_is_variable and through_class_element( *fe->group ) );
+					}
+				}
+				return false;
+			}
+
+			/// Type[count] creates an array, otherwise array[index] is an element.
+			/// with_args is set when the creation is followed by constructor
+			/// arguments, Type[count]( args )
+			TypePtr check_index( ASTNodeExpressionIndex &ix, bool with_args ) {
+				if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( ix.target.get( ) );
+				    id and not names_a_value( id->identifier_name ) ) {
+					if( auto element = find_type( id->identifier_name, 0 ); element ) {
+						fail_if( element->rank > 0,
+						         "Arrays of arrays are not supported; use a multidimensional "
+						         "array" );
+						fail_if( ix.indices.size( ) != 1,
+						         "Multidimensional arrays are not supported yet" );
+						fail_if( involves_string( element ), "String values are not supported yet" );
+						check_int64( *ix.indices[0], "The number of elements" );
+						if( auto *ci = class_of( element ); ci and not with_args ) {
+							ensure_members_for_construction( *ci );
+							fail_if( not ci->has_default_constructor,
+							         std::format( "{}[] needs constructor arguments, as CLASS {} has "
+							                      "no constructor that takes no arguments",
+							                      ci->decl->name, ci->decl->name ) );
+						}
+						ix.created_element = element;
+						return prog.types.get( element->identifier, 1 );
+					}
+				}
+				auto t = check_expr( *ix.target, nullptr );
+				if( auto *ci = t ? class_of( t ) : nullptr; ci ) {
+					ix.getter = resolve_getter( *ci, ix );
+					auto element = ix.getter->checked_result_type;
+					fail_if( not element, std::format( "OPERATOR [] of CLASS {} needs a result",
+					                                   ci->decl->name ) );
+					fail_if( involves_string( element ), "String values are not supported yet" );
+					ix.setter = find_setter( *ci, *ix.getter );
+					return element;
+				}
+				fail_if( not t or not is_array( t ),
+				         std::format( "A {} cannot be indexed, as it is not an array and has no "
+				                      "OPERATOR []",
+				                      type_name( t ) ) );
+				fail_if( ix.indices.size( ) != t->rank,
+				         std::format( "A {} takes {} index", type_name( t ), t->rank ) );
+				check_int64( *ix.indices[0], "An index" );
+				auto element = prog.types.element_of( t );
+				fail_if( involves_string( element ), "String values are not supported yet" );
+				return element;
+			}
+
+			/// Type[count]( args ): each element is made with args
+			TypePtr check_array_call( ASTNodeExpressionCall &c ) {
+				auto *ix = dynamic_cast<ASTNodeExpressionIndex *>( c.callee.get( ) );
+				fail_if( not ix, "Only a FUNCTION, a type or an array creation can be called" );
+				auto t = check_index( *ix, true );
+				ix->checked_type = t;
+				fail_if( not ix->created_element, "An array element cannot be called" );
+				auto element = ix->created_element;
+				auto args = std::vector<ASTNodeExpression *>( );
+				for( auto &p : c.params ) {
+					args.push_back( p.get( ) );
+				}
+				if( auto *ci = class_of( element ); ci ) {
+					c.copies = resolve_constructor( *ci, args, c.constructor );
+					return t;
+				}
+				fail_if( args.size( ) > 1,
+				         std::format( "{}() takes at most one argument", type_name( element ) ) );
+				if( args.size( ) == 1 ) {
+					require_convertible( check_expr( *args[0], element ), element,
+					                     std::format( "{}()", type_name( element ) ) );
+				}
+				return t;
+			}
+
+			/// {element, element...}: the elements must have one type after
+			/// widening.  A hint of an array type gives the element type
+			TypePtr check_array_literal( ASTNodeExpressionArrayLiteral &a, TypePtr hint ) {
+				TypePtr const element_hint =
+				  hint and is_array( hint ) ? prog.types.element_of( hint ) : nullptr;
+				fail_if( a.elements.empty( ) and not element_hint,
+				         "An empty array literal needs a type, e.g. {} AS Int32[]" );
+				TypePtr common = element_hint;
+				bool first = element_hint == nullptr;
+				auto merge = [&]( TypePtr t ) {
+					fail_if( not t, "An element of an array literal has no value" );
+					if( first ) {
+						common = t;
+						first = false;
+						return;
+					}
+					auto c = common_type( common, t );
+					fail_if( not c,
+					         std::format( "The elements of an array literal must have one type "
+					                      "after widening, not {} and {}",
+					                      type_name( common ), type_name( t ) ) );
+					common = c;
+				};
+				// Elements that are not literals decide the type literals take
+				for( auto &e : a.elements ) {
+					if( not is_untyped_literal( *e ) ) {
+						merge( check_expr( *e, element_hint ) );
+					}
+				}
+				for( auto &e : a.elements ) {
+					if( is_untyped_literal( *e ) ) {
+						merge( check_expr( *e, first ? nullptr : common ) );
+					}
+				}
+				fail_if( is_array( common ),
+				         "Arrays of arrays are not supported; use a multidimensional array" );
+				fail_if( involves_string( common ), "String values are not supported yet" );
+				return prog.types.get( common->identifier, 1 );
+			}
+
+			/// obj[indices] = value for a class calls its OPERATOR []=.  Null when
+			/// the target is not an element of a class
+			TypePtr check_element_assignment( ASTNodeExpressionOperatorBuiltinAssignment &a ) {
+				auto *left = a.left.get( );
+				while( auto *b = dynamic_cast<ASTNodeExpressionBracketed *>( left ) ) {
+					left = b->expression.get( );
+				}
+				auto *ix = dynamic_cast<ASTNodeExpressionIndex *>( left );
+				if( not ix ) {
+					return nullptr;
+				}
+				if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( ix->target.get( ) );
+				    id and not names_a_value( id->identifier_name ) and
+				    find_type( id->identifier_name, 0 ) ) {
+					// Type[count], which is not assignable
+					return nullptr;
+				}
+				auto t = check_expr( *ix->target, nullptr );
+				auto *ci = t ? class_of( t ) : nullptr;
+				if( not ci ) {
+					return nullptr;
+				}
+				auto args = std::vector<ASTNodeExpression *>( );
+				for( auto &i : ix->indices ) {
+					args.push_back( i.get( ) );
+				}
+				args.push_back( a.right.get( ) );
+				auto candidates = std::vector<ASTNodeStatementFunctionUser *>( );
+				for( auto *f : ci->setters ) {
+					if( accepts_count( *f, args.size( ) ) ) {
+						candidates.push_back( f );
+					}
+				}
+				fail_if( candidates.empty( ),
+				         std::format( "CLASS {} has no OPERATOR []= taking {} index{} and a value, "
+				                      "so its elements cannot be assigned",
+				                      ci->decl->name, ix->indices.size( ),
+				                      ix->indices.size( ) == 1 ? "" : "es" ) );
+				auto *setter =
+				  resolve_among( ci->decl->name + ".[]=", "OPERATOR", candidates, args, nullptr );
+				check_access( setter->access, *ci, std::format( "OPERATOR []= of {}", ci->decl->name ) );
+				auto const *root = lvalue_root( *ix->target );
+				fail_if( not root, "Only a variable, or a member or element of one, can be "
+				                   "assigned to" );
+				ix->setter = setter;
+				ix->assigned = true;
+				auto element = setter->params.back( )->checked_type;
+				for( auto *l = a.left.get( ); l; ) {
+					l->checked_type = element;
+					auto *b = dynamic_cast<ASTNodeExpressionBracketed *>( l );
+					l = b ? b->expression.get( ) : nullptr;
+				}
+				return element;
+			}
+
+			/// Whether a constructor can be called with one argument of type from,
+			/// for AS.  generic is set when its parameter has no type
+			[[nodiscard]] static bool converts_from( ASTNodeStatementFunctionUser const &f,
+			                                         TypePtr from, bool literal, bool generic ) {
+				if( not accepts_count( f, 1 ) or f.params[0]->is_mutable ) {
+					return false;
+				}
+				auto const &param = *f.params[0];
+				if( not param.type ) {
+					return generic;
+				}
+				return not generic and ( implicitly_convertible( from, param.checked_type ) or
+				                         ( literal and is_numeric( param.checked_type ) ) );
+			}
+
+			/// value AS Type, for a conversion that is not built in: the value's
+			/// OPERATOR AS Type, or else a constructor of Type that takes the
+			/// value.  A constructor with an untyped parameter is used only when
+			/// nothing else converts
+			TypePtr check_conversion( ASTNodeExpressionConvert &c, TypePtr from, TypePtr to ) {
+				auto const describe =
+				  std::format( "conversion from {} to {}", type_name( from ), type_name( to ) );
+				if( auto *source = class_of( from ); source ) {
+					for( auto *f : source->conversions ) {
+						if( f->checked_result_type == to ) {
+							check_access( f->access, *source,
+							              std::format( "OPERATOR AS {} of {}", type_name( to ),
+							                           source->decl->name ) );
+							c.target = f;
+						}
+					}
+				}
+				auto *target = class_of( to );
+				bool const literal = is_untyped_literal( *c.expression );
+				auto typed = std::vector<ASTNodeStatementFunctionUser *>( );
+				auto generic = std::vector<ASTNodeStatementFunctionUser *>( );
+				if( target ) {
+					for( auto *f : target->constructors ) {
+						if( converts_from( *f, from, literal, false ) ) {
+							typed.push_back( f );
+						} else if( converts_from( *f, from, literal, true ) ) {
+							generic.push_back( f );
+						}
+					}
+				}
+				fail_if( c.target and not typed.empty( ),
+				         std::format( "For the {}, CLASS {} has OPERATOR AS {} and CLASS {} has a "
+				                      "constructor taking a {}.  Declare it once",
+				                      describe, type_name( from ), type_name( to ), type_name( to ),
+				                      type_name( from ) ) );
+				if( c.target ) {
+					return to;
+				}
+				auto const &candidates = typed.empty( ) ? generic : typed;
+				if( candidates.empty( ) ) {
+					auto how = std::vector<std::string>( );
+					if( class_of( from ) ) {
+						how.push_back(
+						  std::format( "OPERATOR AS {} in CLASS {}", type_name( to ), type_name( from ) ) );
+					}
+					if( target ) {
+						how.push_back( std::format( "a constructor {}( value AS {} )", type_name( to ),
+						                            type_name( from ) ) );
+					}
+					fail_if( how.empty( ), std::format( "There is no {}.  Write a FUNCTION for it",
+					                                    describe ) );
+					fail( std::format( "There is no {}.  Declare {}", describe,
+					                   how.size( ) == 1 ? how[0] : how[0] + ", or " + how[1] ) );
+				}
+				ensure_members_for_construction( *target );
+				c.constructor = resolve_among( target->decl->name, "constructor", candidates,
+				                               { c.expression.get( ) }, nullptr );
+				check_access( c.constructor->access, *target,
+				              std::format( "This constructor of {}", target->decl->name ) );
+				return to;
+			}
+
+			struct array_method_info {
+				std::string_view name;
+				ArrayMethod method;
+				std::size_t min_args;
+				std::size_t max_args;
+			};
+
+			static constexpr array_method_info array_methods[] = {
+			  { "Size", ArrayMethod::Size, 0, 1 },
+			  { "IsEmpty", ArrayMethod::IsEmpty, 0, 0 },
+			  { "Rank", ArrayMethod::Rank, 0, 0 },
+			  { "Append", ArrayMethod::Append, 1, 1 },
+			  { "AppendAll", ArrayMethod::AppendAll, 1, 1 },
+			  { "Insert", ArrayMethod::Insert, 2, 2 },
+			  { "Remove", ArrayMethod::Remove, 1, 2 },
+			  { "Pop", ArrayMethod::Pop, 0, 0 },
+			  { "Resize", ArrayMethod::Resize, 1, 1 },
+			  { "Clear", ArrayMethod::Clear, 0, 0 },
+			  { "Reserve", ArrayMethod::Reserve, 1, 1 },
+			  { "Fill", ArrayMethod::Fill, 1, 1 },
+			  { "Reverse", ArrayMethod::Reverse, 0, 0 },
+			  { "Slice", ArrayMethod::Slice, 2, 2 } };
+
+			TypePtr check_array_method( ASTNodeExpressionMethodCall &m, TypePtr t ) {
+				array_method_info const *info = nullptr;
+				for( auto const &am : array_methods ) {
+					if( am.name == m.method ) {
+						info = &am;
+					}
+				}
+				fail_if( not info, std::format( "Arrays have no method {}", m.method ) );
+				auto const n = m.params.size( );
+				fail_if( n < info->min_args or n > info->max_args,
+				         std::format( "{}() of an array does not take {} argument{}", m.method, n,
+				                      n == 1 ? "" : "s" ) );
+				m.array_method = info->method;
+				auto const element = prog.types.element_of( t );
+				auto what = [&]( std::string_view arg ) {
+					return std::format( "The {} of {}()", arg, m.method );
+				};
+				auto check_element = [&]( ASTNodeExpression &e ) {
+					require_convertible( check_expr( e, element ), element, what( "value" ) );
+				};
+				switch( info->method ) {
+				case ArrayMethod::Size:
+					if( n == 1 ) {
+						check_int64( *m.params[0], what( "dimension" ) );
+					}
+					return prog.types.get( "Int64" );
+				case ArrayMethod::IsEmpty:
+					return prog.types.get( "Boolean" );
+				case ArrayMethod::Rank:
+					return prog.types.get( "Int64" );
+				case ArrayMethod::None:
+					break;
+				case ArrayMethod::Append:
+				case ArrayMethod::AppendAll:
+				case ArrayMethod::Insert:
+				case ArrayMethod::Remove:
+				case ArrayMethod::Pop:
+				case ArrayMethod::Resize:
+				case ArrayMethod::Clear:
+				case ArrayMethod::Reserve:
+				case ArrayMethod::Fill:
+				case ArrayMethod::Reverse:
+				case ArrayMethod::Slice:
+					// These copy, make or destroy elements
+					fail_if( involves_string( element ), "String values are not supported yet" );
+					break;
+				}
+				switch( info->method ) {
+				case ArrayMethod::Append:
+				case ArrayMethod::Fill:
+					check_element( *m.params[0] );
+					return nullptr;
+				case ArrayMethod::AppendAll:
+					require_convertible( check_expr( *m.params[0], t ), t, what( "values" ) );
+					return nullptr;
+				case ArrayMethod::Insert:
+					check_int64( *m.params[0], what( "index" ) );
+					check_element( *m.params[1] );
+					return nullptr;
+				case ArrayMethod::Remove:
+					check_int64( *m.params[0], what( "index" ) );
+					if( n == 2 ) {
+						check_int64( *m.params[1], what( "count" ) );
+					}
+					return nullptr;
+				case ArrayMethod::Pop:
+					return element;
+				case ArrayMethod::Resize:
+					if( auto *ci = class_of( element ); ci ) {
+						ensure_members_for_construction( *ci );
+						fail_if( not ci->has_default_constructor,
+						         std::format( "Resize() adds default constructed elements, and CLASS "
+						                      "{} has no constructor that takes no arguments",
+						                      ci->decl->name ) );
+					}
+					check_int64( *m.params[0], what( "count" ) );
+					return nullptr;
+				case ArrayMethod::Reserve:
+					check_int64( *m.params[0], what( "count" ) );
+					return nullptr;
+				case ArrayMethod::Clear:
+				case ArrayMethod::Reverse:
+					return nullptr;
+				case ArrayMethod::Slice:
+					check_int64( *m.params[0], what( "start" ) );
+					check_int64( *m.params[1], what( "count" ) );
+					return t;
+				case ArrayMethod::None:
+				case ArrayMethod::Size:
+				case ArrayMethod::IsEmpty:
+				case ArrayMethod::Rank:
+					break;
+				}
+				impl::do_error( "Unexpected array method" );
+			}
+
 			TypePtr check_expr_impl( ASTNodeExpression &e, TypePtr hint ) {
 				if( auto *p = dynamic_cast<ASTNodeExpressionBracketed *>( &e ); p ) {
 					return check_expr( *p->expression, hint );
@@ -1009,13 +1561,15 @@ namespace daw::basically::check {
 				}
 				if( auto *p = dynamic_cast<ASTNodeExpressionOperatorBuiltinAssignment *>( &e );
 				    p ) {
+					if( auto t = check_element_assignment( *p ); t ) {
+						return t;
+					}
 					auto t = check_expr( *p->left, nullptr );
 					auto const *root = lvalue_root( *p->left );
 					fail_if( not root, "Only a variable, or a member of one, can be assigned to" );
 					fail_if( dynamic_cast<ASTNodeStatementConst const *>( root ),
 					         "A CONST cannot be assigned to" );
-					fail_if( is_aggregate( t ), "Assigning a String or array is not supported "
-					                            "yet" );
+					fail_if( involves_string( t ), "Assigning a String is not supported yet" );
 					require_convertible( check_expr( *p->right, t ), t, "The assignment" );
 					return t;
 				}
@@ -1040,6 +1594,9 @@ namespace daw::basically::check {
 				}
 				if( auto *p = dynamic_cast<ASTNodeExpressionMethodCall *>( &e ); p ) {
 					auto t = check_expr( *p->object, nullptr );
+					if( t and is_array( t ) ) {
+						return check_array_method( *p, t );
+					}
 					auto *ci = t ? class_of( t ) : nullptr;
 					fail_if( not ci, std::format( "Member functions of {} are not supported yet",
 					                              type_name( t ) ) );
@@ -1062,14 +1619,34 @@ namespace daw::basically::check {
 					p->result = t == resolve_type( *p->type );
 					return prog.types.get( "Boolean" );
 				}
+				if( auto *p = dynamic_cast<ASTNodeExpressionIndex *>( &e ); p ) {
+					return check_index( *p, false );
+				}
+				if( auto *p = dynamic_cast<ASTNodeExpressionCall *>( &e ); p ) {
+					return check_array_call( *p );
+				}
+				if( auto *p = dynamic_cast<ASTNodeExpressionArrayLiteral *>( &e ); p ) {
+					return check_array_literal( *p, hint );
+				}
 				if( auto *p = dynamic_cast<ASTNodeExpressionConvert *>( &e ); p ) {
-					auto from = check_expr( *p->expression, nullptr );
 					auto to = resolve_type( *p->type );
-					fail_if( not from or not is_numeric( from ) or not is_numeric( to ),
-					         std::format( "AS is only built in between numeric types, not {} "
-					                      "to {}",
-					                      type_name( from ), type_name( to ) ) );
-					return to;
+					auto const *inner = p->expression.get( );
+					while( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( inner ) ) {
+						inner = b->expression.get( );
+					}
+					if( is_array( to ) and dynamic_cast<ASTNodeExpressionArrayLiteral const *>( inner ) ) {
+						// {...} AS Type[] gives an array literal its type
+						require_convertible( check_expr( *p->expression, to ), to, "The array literal" );
+						return to;
+					}
+					auto from = check_expr( *p->expression, nullptr );
+					fail_if( not from, "AS needs a value to convert" );
+					// The conversions between numeric types are built in, and a value
+					// converts to its own type
+					if( from == to or ( is_numeric( from ) and is_numeric( to ) ) ) {
+						return to;
+					}
+					return check_conversion( *p, from, to );
 				}
 				fail( std::format( "A {} is not supported yet", node_kind( e ) ) );
 			}
@@ -1106,6 +1683,7 @@ namespace daw::basically::check {
 				if( not f.checked_result_type ) {
 					auto t = check_expr( *r.expression, nullptr );
 					fail_if( not t, "RETURN needs a value" );
+					fail_if( involves_string( t ), "String results are not supported yet" );
 					f.checked_result_type = t;
 					return;
 				}
@@ -1286,6 +1864,46 @@ namespace daw::basically::check {
 				sw.constant_cases = all_constant;
 			}
 
+			/// FOREACH over a class: its Size( ) AS Int64 and OPERATOR []( index AS
+			/// Int64 ).  Changing the element needs the matching OPERATOR []=
+			void check_foreach_class( ASTNodeStatementLoopForEach &fe, class_info &ci ) {
+				auto const &name = ci.decl->name;
+				auto const int64 = prog.types.get( "Int64" );
+				auto const needs = std::format( "FOREACH over CLASS {} needs FUNCTION Size( ) AS "
+				                                "Int64 and OPERATOR []( index AS Int64 )",
+				                                name );
+				fail_if( not has_method( ci, "Size" ), needs );
+				fe.size_function = resolve_method( ci, "Size", { } );
+				fail_if( fe.size_function->checked_result_type != int64, needs );
+				ASTNodeStatementFunctionUser *getter = nullptr;
+				for( auto *f : ci.getters ) {
+					if( f->params.size( ) != 1 ) {
+						continue;
+					}
+					auto const &param = *f->params[0];
+					if( param.type and param.checked_type == int64 ) {
+						getter = f;
+						break;
+					}
+					if( not getter and
+					    ( not param.type or implicitly_convertible( int64, param.checked_type ) ) ) {
+						getter = f;
+					}
+				}
+				fail_if( not getter, needs );
+				check_access( getter->access, ci, std::format( "OPERATOR [] of {}", name ) );
+				if( getter->is_generic( ) ) {
+					getter = instantiate( *getter, { int64 } );
+				} else {
+					ensure_checked( *getter );
+				}
+				fail_if( not getter->checked_result_type,
+				         std::format( "OPERATOR [] of CLASS {} needs a result", name ) );
+				fe.getter = getter;
+				fe.element_type = getter->checked_result_type;
+				fe.setter = find_setter( ci, *getter );
+			}
+
 			void check_var( ASTNodeStatementVar &v ) {
 				auto const &name = v.identifier->identifier_name;
 				TypePtr t = v.type ? resolve_type( *v.type ) : nullptr;
@@ -1299,8 +1917,7 @@ namespace daw::basically::check {
 					}
 				}
 				fail_if( not t, std::format( "VAR {} needs a type or a value", name ) );
-				fail_if( is_aggregate( t ), "String and array variables are not supported "
-				                            "yet" );
+				fail_if( involves_string( t ), "String variables are not supported yet" );
 				if( auto *ci = class_of( t ); ci ) {
 					ensure_members( *ci );
 					fail_if( not v.rhs and not ci->has_default_constructor,
@@ -1366,6 +1983,33 @@ namespace daw::basically::check {
 				if( auto *p = dynamic_cast<ASTNodeStatementLoopLoopEndLoop *>( &n ); p ) {
 					check_stmt( *p->loop_body );
 					check_stmt( *p->step_body );
+					return;
+				}
+				if( auto *p = dynamic_cast<ASTNodeStatementLoopForEach *>( &n ); p ) {
+					auto t = check_expr( *p->group, nullptr );
+					if( auto *ci = t ? class_of( t ) : nullptr; ci ) {
+						check_foreach_class( *p, *ci );
+					} else {
+						fail_if( not t or not is_array( t ),
+						         std::format( "FOREACH needs an array, or a CLASS with FUNCTION Size( ) "
+						                      "AS Int64 and OPERATOR []( index AS Int64 ), not a {}",
+						                      type_name( t ) ) );
+						fail_if( t->rank != 1, "FOREACH needs a one dimensional array; loop over a "
+						                       "multidimensional array with FOR and Size( dim )" );
+						p->element_type = prog.types.element_of( t );
+					}
+					fail_if( involves_string( p->element_type ), "String values are not supported yet" );
+					// A group reached through an element of a class is a copy, so the
+					// loop keeps it
+					auto const *root = lvalue_root( *p->group );
+					p->group_is_variable = root and
+					                       not dynamic_cast<ASTNodeStatementConst const *>( root ) and
+					                       not through_class_element( *p->group );
+					// The element only exists for the loop body
+					ctx->scopes.emplace_back( );
+					declare( p->element, p );
+					check_stmt( *p->loop_body );
+					ctx->scopes.pop_back( );
 					return;
 				}
 				if( dynamic_cast<ASTNodeStatementBreak *>( &n ) or
@@ -1460,10 +2104,20 @@ namespace daw::basically::check {
 					if( prog.member_of.contains( id->declaration ) ) {
 						return &self;
 					}
+					// Changing a FOREACH element changes the group
+					if( auto const *fe = dynamic_cast<ASTNodeStatementLoopForEach const *>(
+					      id->declaration );
+					    fe and fe->group_is_variable ) {
+						return changed_root( fe->group.get( ), self );
+					}
 					return id->declaration;
 				}
 				if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( e ); m ) {
 					return changed_root( m->object.get( ), self );
+				}
+				if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( e );
+				    ix and not ix->created_element ) {
+					return changed_root( ix->target.get( ), self );
 				}
 				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( e ); b ) {
 					return changed_root( b->expression.get( ), self );
@@ -1568,8 +2222,9 @@ namespace daw::basically::check {
 					       passes_mutable( c->target, c->params, root, self );
 				}
 				if( auto const *c = dynamic_cast<ASTNodeExpressionMethodCall const *>( n ); c ) {
-					return ( c->target and c->target->mutates_me and
-					         changed_root( c->object.get( ), self ) == root ) or
+					bool const changes_object =
+					  ( c->target and c->target->mutates_me ) or changes_array( c->array_method );
+					return ( changes_object and changed_root( c->object.get( ), self ) == root ) or
 					       changes( c->object.get( ), root, self ) or any( c->params ) or
 					       passes_mutable( c->target, c->params, root, self );
 				}
@@ -1581,6 +2236,44 @@ namespace daw::basically::check {
 				}
 				if( auto const *c = dynamic_cast<ASTNodeExpressionConvert const *>( n ); c ) {
 					return changes( c->expression.get( ), root, self );
+				}
+				if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( n ); ix ) {
+					return changes( ix->target.get( ), root, self ) or any( ix->indices );
+				}
+				if( auto const *c = dynamic_cast<ASTNodeExpressionCall const *>( n ); c ) {
+					return changes( c->callee.get( ), root, self ) or any( c->params ) or
+					       passes_mutable( c->constructor, c->params, root, self );
+				}
+				if( auto const *a = dynamic_cast<ASTNodeExpressionArrayLiteral const *>( n ); a ) {
+					return any( a->elements );
+				}
+				if( auto const *fe = dynamic_cast<ASTNodeStatementLoopForEach const *>( n ); fe ) {
+					return changes( fe->group.get( ), root, self ) or
+					       changes( fe->loop_body.get( ), root, self );
+				}
+				return false;
+			}
+
+			/// Whether an array method changes the array
+			[[nodiscard]] static bool changes_array( ArrayMethod m ) {
+				switch( m ) {
+				case ArrayMethod::Append:
+				case ArrayMethod::AppendAll:
+				case ArrayMethod::Insert:
+				case ArrayMethod::Remove:
+				case ArrayMethod::Pop:
+				case ArrayMethod::Resize:
+				case ArrayMethod::Clear:
+				case ArrayMethod::Reserve:
+				case ArrayMethod::Fill:
+				case ArrayMethod::Reverse:
+					return true;
+				case ArrayMethod::None:
+				case ArrayMethod::Size:
+				case ArrayMethod::IsEmpty:
+				case ArrayMethod::Rank:
+				case ArrayMethod::Slice:
+					return false;
 				}
 				return false;
 			}
@@ -1604,7 +2297,7 @@ namespace daw::basically::check {
 				for( auto const *cf : prog.functions ) {
 					auto &f = const_cast<ASTNodeStatementFunctionUser &>( *cf );
 					for( auto &param : f.params ) {
-						param->needs_copy = is_class( param->checked_type ) and
+						param->needs_copy = is_object( param->checked_type ) and
 						                    not param->is_mutable and
 						                    changes( f.body.get( ), param.get( ), f );
 					}
@@ -1660,6 +2353,8 @@ namespace daw::basically::check {
 						prepare_signature( *f );
 					}
 					classify_constructors( ci );
+					check_index_operators( ci );
+					check_conversion_operators( ci );
 				}
 				for( auto &item : root.body ) {
 					if( auto *c = dynamic_cast<ASTNodeStatementConst *>( item.get( ) ); c ) {
@@ -1686,12 +2381,227 @@ namespace daw::basically::check {
 					(void)compute_needs_destroy( ci );
 				}
 				analyse_changes( );
+				for( auto const &[t, ci] : prog.classes ) {
+					for( auto const *f : ci.conversions ) {
+						fail_if( f->mutates_me,
+						         std::format( "CLASS {}: OPERATOR AS {} cannot change ME", ci.decl->name,
+						                      type_name( f->checked_result_type ) ) );
+					}
+				}
+				mark_all_changed_elements( );
+			}
+
+			/// OPERATOR [] gives an element and OPERATOR []= changes one.  Neither
+			/// can change its arguments
+			void check_index_operators( class_info const &ci ) {
+				auto const &name = ci.decl->name;
+				for( auto const *f : ci.getters ) {
+					for( auto const &param : f->params ) {
+						fail_if( param->is_mutable,
+						         std::format( "CLASS {}: the parameters of OPERATOR [] cannot be "
+						                      "MUTABLE",
+						                      name ) );
+					}
+				}
+				for( auto const *f : ci.setters ) {
+					fail_if( static_cast<bool>( f->result_type ),
+					         std::format( "CLASS {}: OPERATOR []= has no result", name ) );
+					for( auto const &param : f->params ) {
+						fail_if( param->is_mutable,
+						         std::format( "CLASS {}: the parameters of OPERATOR []= cannot be "
+						                      "MUTABLE",
+						                      name ) );
+					}
+				}
+			}
+
+			/// Each OPERATOR AS Type of a class converts to a different type, which
+			/// is not the class itself
+			void check_conversion_operators( class_info const &ci ) {
+				auto const &name = ci.decl->name;
+				for( std::size_t n = 0; n < ci.conversions.size( ); ++n ) {
+					auto const to = ci.conversions[n]->checked_result_type;
+					fail_if( to == ci.type,
+					         std::format( "CLASS {}: OPERATOR AS {} is not needed, as a value "
+					                      "converts to its own type",
+					                      name, name ) );
+					for( std::size_t m = 0; m < n; ++m ) {
+						fail_if( ci.conversions[m]->checked_result_type == to,
+						         std::format( "CLASS {} has more than one OPERATOR AS {}", name,
+						                      type_name( to ) ) );
+					}
+				}
+			}
+
+			// ************************************************************
+			// Elements of classes that are changed
+			// ************************************************************
+			/// Marks the elements of classes that changing e changes: each is read
+			/// with OPERATOR [], changed, and written back with OPERATOR []=
+			void mark_changed_place( ASTNodeExpression const &e ) {
+				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
+					mark_changed_place( *b->expression );
+					return;
+				}
+				if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( &e ); m ) {
+					mark_changed_place( *m->object );
+					return;
+				}
+				if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( &e );
+				    ix and not ix->created_element ) {
+					if( ix->getter and not ix->assigned ) {
+						auto const &ci = class_of( ix->target->checked_type->class_decl );
+						fail_if( not ix->setter,
+						         std::format( "An element of CLASS {} is changed, but it has no "
+						                      "OPERATOR []= taking the same indices and a {}",
+						                      ci.decl->name, type_name( ix->checked_type ) ) );
+						check_access( ix->setter->access, ci,
+						              std::format( "OPERATOR []= of {}", ci.decl->name ) );
+						prog.changed_elements.insert( ix );
+					}
+					mark_changed_place( *ix->target );
+					return;
+				}
+				if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &e ); id ) {
+					auto const *fe = dynamic_cast<ASTNodeStatementLoopForEach const *>( id->declaration );
+					if( not fe ) {
+						return;
+					}
+					if( fe->getter ) {
+						auto const &ci = class_of( fe->group->checked_type->class_decl );
+						fail_if( not fe->setter,
+						         std::format( "The FOREACH element {} is read-only, as CLASS {} has no "
+						                      "OPERATOR []=( index AS Int64, value AS {} )",
+						                      fe->element, ci.decl->name, type_name( fe->element_type ) ) );
+						check_access( fe->setter->access, ci,
+						              std::format( "OPERATOR []= of {}", ci.decl->name ) );
+						prog.changed_elements.insert( id );
+					}
+					if( fe->group_is_variable ) {
+						mark_changed_place( *fe->group );
+					}
+				}
+			}
+
+			template<typename Args>
+			void mark_mutable_arguments( ASTNodeStatementFunctionUser const *target,
+			                             Args const &args ) {
+				if( not target ) {
+					return;
+				}
+				for( std::size_t n = 0; n < args.size( ) and n < target->params.size( ); ++n ) {
+					if( target->params[n]->is_mutable ) {
+						mark_changed_place( *args[n] );
+					}
+				}
+			}
+
+			/// Finds the places changed in n: assignments, MUTABLE arguments, and
+			/// objects of member functions that change them
+			void mark_changed_elements( ASTNode const *n ) {
+				if( not n ) {
+					return;
+				}
+				auto all = [&]( auto const &nodes ) {
+					for( auto const &item : nodes ) {
+						mark_changed_elements( item.get( ) );
+					}
+				};
+				if( auto const *b = dynamic_cast<ASTNodeBlock const *>( n ); b ) {
+					all( b->body );
+				} else if( auto const *v = dynamic_cast<ASTNodeStatementVar const *>( n ); v ) {
+					mark_changed_elements( v->rhs.get( ) );
+				} else if( auto const *i = dynamic_cast<ASTNodeStatementIfElseEndIf const *>( n ); i ) {
+					mark_changed_elements( i->condition.get( ) );
+					if( i->static_condition ) {
+						mark_changed_elements( *i->static_condition ? i->true_block.get( )
+						                                            : i->false_block.get( ) );
+					} else {
+						mark_changed_elements( i->true_block.get( ) );
+						mark_changed_elements( i->false_block.get( ) );
+					}
+				} else if( auto const *l = dynamic_cast<ASTNodeStatementLoopLoopEndLoop const *>( n ); l ) {
+					mark_changed_elements( l->loop_body.get( ) );
+					mark_changed_elements( l->step_body.get( ) );
+				} else if( auto const *sw = dynamic_cast<ASTNodeStatementSwitch const *>( n ); sw ) {
+					mark_changed_elements( sw->expression.get( ) );
+					for( auto const &c : sw->cases ) {
+						for( auto const &v2 : c->values ) {
+							mark_changed_elements( v2->first.get( ) );
+							mark_changed_elements( v2->last.get( ) );
+						}
+						mark_changed_elements( c->body.get( ) );
+					}
+					mark_changed_elements( sw->default_body.get( ) );
+				} else if( auto const *r = dynamic_cast<ASTNodeStatementReturn const *>( n ); r ) {
+					mark_changed_elements( r->expression.get( ) );
+				} else if( auto const *fe = dynamic_cast<ASTNodeStatementLoopForEach const *>( n ); fe ) {
+					mark_changed_elements( fe->group.get( ) );
+					mark_changed_elements( fe->loop_body.get( ) );
+				} else if( auto const *a =
+				             dynamic_cast<ASTNodeExpressionOperatorBuiltinAssignment const *>( n );
+				           a ) {
+					mark_changed_place( *a->left );
+					mark_changed_elements( a->left.get( ) );
+					mark_changed_elements( a->right.get( ) );
+				} else if( auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( n ); op ) {
+					auto args = std::vector<ASTNodeExpression const *>( );
+					if( op->left ) {
+						args.push_back( op->left.get( ) );
+					}
+					args.push_back( op->right.get( ) );
+					mark_changed_elements( op->left.get( ) );
+					mark_changed_elements( op->right.get( ) );
+					mark_mutable_arguments( op->target, args );
+				} else if( auto const *c = dynamic_cast<ASTNodeExpressionFunctionCall const *>( n ); c ) {
+					all( c->params );
+					mark_mutable_arguments( c->target, c->params );
+				} else if( auto const *mc = dynamic_cast<ASTNodeExpressionMethodCall const *>( n ); mc ) {
+					mark_changed_elements( mc->object.get( ) );
+					all( mc->params );
+					if( ( mc->target and mc->target->mutates_me ) or changes_array( mc->array_method ) ) {
+						mark_changed_place( *mc->object );
+					}
+					mark_mutable_arguments( mc->target, mc->params );
+				} else if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( n ); m ) {
+					mark_changed_elements( m->object.get( ) );
+				} else if( auto const *br = dynamic_cast<ASTNodeExpressionBracketed const *>( n ); br ) {
+					mark_changed_elements( br->expression.get( ) );
+				} else if( auto const *cv = dynamic_cast<ASTNodeExpressionConvert const *>( n ); cv ) {
+					mark_changed_elements( cv->expression.get( ) );
+				} else if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( n ); ix ) {
+					mark_changed_elements( ix->target.get( ) );
+					all( ix->indices );
+				} else if( auto const *ac = dynamic_cast<ASTNodeExpressionCall const *>( n ); ac ) {
+					all( ac->params );
+					mark_mutable_arguments( ac->constructor, ac->params );
+				} else if( auto const *al = dynamic_cast<ASTNodeExpressionArrayLiteral const *>( n ); al ) {
+					all( al->elements );
+				}
+			}
+
+			void mark_all_changed_elements( ) {
+				for( auto const *cf : prog.functions ) {
+					auto &f = const_cast<ASTNodeStatementFunctionUser &>( *cf );
+					auto context = function_context{ &f, false };
+					ctx = &context;
+					mark_changed_elements( f.body.get( ) );
+					ctx = nullptr;
+				}
+				for( auto const &[t, ci] : prog.classes ) {
+					for( auto const *m : ci.members ) {
+						mark_changed_elements( m->rhs.get( ) );
+					}
+				}
 			}
 
 			[[nodiscard]] static std::vector<ASTNodeStatementFunctionUser *>
 			class_functions( class_info const &ci ) {
 				auto result = ci.constructors;
 				result.insert( result.end( ), ci.methods.begin( ), ci.methods.end( ) );
+				result.insert( result.end( ), ci.conversions.begin( ), ci.conversions.end( ) );
+				result.insert( result.end( ), ci.getters.begin( ), ci.getters.end( ) );
+				result.insert( result.end( ), ci.setters.begin( ), ci.setters.end( ) );
 				if( ci.destructor ) {
 					result.push_back( ci.destructor );
 				}

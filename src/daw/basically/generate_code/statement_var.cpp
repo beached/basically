@@ -12,9 +12,9 @@
 namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *
 	ast::ASTNodeStatementVar::generate_code( compile::generate_code_state &state ) const {
-		if( check::is_class( checked_type ) ) {
+		if( check::is_object( checked_type ) ) {
 			// Built in place: no temporary is copied
-			auto *object = state.create_local( state.class_type( checked_type ),
+			auto *object = state.create_local( state.llvm_type( checked_type ),
 			                                   identifier->identifier_name );
 			if( rhs ) {
 				state.generate_into( *rhs, object );

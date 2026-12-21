@@ -1442,6 +1442,10 @@ namespace daw::basically::parser {
 			if( accept( lex_parts, LexTypes::Equal ) ) {
 				return "=";
 			}
+			if( accept( lex_parts, LexTypes::As ) ) {
+				// A conversion, OPERATOR AS Type
+				return "AS";
+			}
 			return canonical_operator_name(
 			  expect_identifier( lex_parts, "Expected operator name" ) );
 		}
@@ -1455,6 +1459,23 @@ namespace daw::basically::parser {
 			auto name = parse_operator_name( lex_parts );
 			auto func = daw::make_unique<ast::ASTNodeStatementFunctionUser>( name );
 			func->is_unsafe = is_unsafe;
+			if( name == "AS" ) {
+				// OPERATOR AS Type ... ENDOPERATOR converts ME to Type
+				daw_fail_if( not in_class,
+				             "OPERATOR AS is declared in a CLASS, and converts it to another "
+				             "type.  Conversions to a CLASS are its constructors" );
+				daw_fail_if( lex_parts[0].type == LexTypes::LeftBracket,
+				             "OPERATOR AS takes no parameters: OPERATOR AS Type converts ME to "
+				             "Type.  Conversions to a CLASS are its constructors" );
+				func->set_result_type( parse_type( lex_parts ) );
+				expect( lex_parts, LexTypes::EndOfLine,
+				        "Expected end of line after OPERATOR AS Type" );
+				func->body = parse_body<LexTypes::EndOperator>( lex_parts, state );
+				expect( lex_parts, LexTypes::EndOperator, "Expected ENDOPERATOR" );
+				expect_end_of_statement( lex_parts );
+				return daw::make_unique<ast::ASTNodeStatementOperator>( std::move( func ),
+				                                                        max_precedence );
+			}
 			func->params = parse_parameters( lex_parts, state );
 			auto const param_count = func->params.size( );
 			bool const is_index = name == "[]" or name == "[]=";
@@ -1466,8 +1487,8 @@ namespace daw::basically::parser {
 				daw_fail_if( name == "[]=" and param_count < 2,
 				             "The []= operator needs index parameters and a value" );
 			} else {
-				daw_fail_if( in_class, "Only the index operators [] and []= are "
-				                       "declared in a CLASS; other operators are "
+				daw_fail_if( in_class, "Only the index operators [] and []=, and OPERATOR AS, "
+				                       "are declared in a CLASS; other operators are "
 				                       "declared at the top level" );
 				daw_fail_if( param_count < 1 or param_count > 2,
 				             "Operators are either prefix unary or infix binary.  "
