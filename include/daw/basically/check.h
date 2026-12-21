@@ -22,6 +22,8 @@ namespace daw::basically::check {
 		/// Typed copies of generic functions and operators, one per set of
 		/// argument types they are used with
 		daw::vector<ast::ASTNodeStatementFunctionUserPtr> instances{ };
+		/// A function for each DECLAREd INTRINSIC, whose body is the intrinsic
+		daw::vector<ast::ASTNodeStatementFunctionUserPtr> intrinsics{ };
 		/// Every function to generate code for: the non-generic functions and
 		/// operators, and the instances
 		daw::vector<ast::ASTNodeStatementFunctionUser const *> functions{ };

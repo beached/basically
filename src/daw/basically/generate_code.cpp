@@ -105,8 +105,11 @@ namespace daw::basically::compile {
 	  ast::ASTNodeStatementFunctionUser const &f,
 	  std::vector<ast::ASTNodeExpression const *> const &args ) {
 		auto values = std::vector<llvm::Value *>( );
-		for( std::size_t n = 0; n < args.size( ); ++n ) {
-			values.push_back( generate_as( *args[n], f.params[n]->checked_type ) );
+		for( std::size_t n = 0; n < f.params.size( ); ++n ) {
+			auto const &param = *f.params[n];
+			// A left out argument is the parameter's default value
+			auto const &arg = n < args.size( ) ? *args[n] : *param.default_value;
+			values.push_back( generate_as( arg, param.checked_type ) );
 		}
 		return builder.CreateCall( functions.at( &f ), values );
 	}

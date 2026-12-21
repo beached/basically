@@ -28,7 +28,7 @@
 #### Arithmetic
 * When two integers of different sizes are combined, the result has the type of the larger.  Combining signed with unsigned is a compile error
 * Integer `/` truncates toward zero and `%` is the remainder.  Division by zero is a precondition violation
-* Integer overflow wraps, modulo 2<sup>N</sup> (tentative, see [Open Questions](#open-questions)).  Whether an operation overflowed is available, so that checked, saturating and wrapping operations can be written in Basically
+* Integer overflow wraps, modulo 2<sup>N</sup> (tentative, see [Open Questions](#open-questions)).  Whether an operation would overflow is available from the prelude's `AddOverflows`, `SubOverflows` and `MulOverflows`, so that checked, saturating and wrapping operations can be written in Basically
 
 ### Other Types
 * `Boolean`
@@ -390,6 +390,7 @@ ENDFUNCTION
 
 ### Intrinsics
 * Primitive operations are bound in the prelude via `DECLARE FUNCTION name INTRINSIC "intrinsic_name" ( parameters ) {AS Type}`.  `INTRINSIC` says where the body comes from, like `LIB`; it is not a restriction
+* An untyped parameter of an intrinsic is generic, as in a `FUNCTION`
 * Intrinsics with no preconditions, such as arithmetic and conversions, can be called from any code.  Intrinsics that can break the lifetime guarantees, such as raw memory, are unsafe operations
 * The compiler rejects unknown intrinsic names and signatures that do not match.  Intrinsic names are tied to the compiler and are not stable; user code should use the prelude's wrappers
 
@@ -452,7 +453,7 @@ DECLARE FUNCTION GetWindowTextW LIB "user32" ( hwnd AS Handle, buf AS WString MU
 * Loading shared libraries at runtime
 
 ## Open Questions
-* **Overflow.**  Wrapping modulo 2<sup>N</sup> is the current direction.  How overflow is exposed is undecided, as is the behaviour of `Int64.Min / -1` and of shifts by at least the width of the type
+* **Overflow.**  Wrapping modulo 2<sup>N</sup> is the current direction.  `Int64.Min / -1` and shifts by at least the width of the type are currently precondition violations
 * **Identifiers and case.**  Whether identifiers are case insensitive, how case is compared for Unicode identifiers, and which characters are allowed
 * **Stack traces.**  How the compiler's knowledge of the whole program is used to produce them
 * **Narrowing by bits.**  Functions that narrow an integer by keeping its least or most significant bits, as opposed to the checked `AS`

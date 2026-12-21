@@ -174,9 +174,18 @@ namespace daw::basically::ast {
 		auto &b = state.builder;
 		std::string_view const name = identifier;
 		if( not left ) {
+			auto *value = right->generate_code( state );
+			if( name == "+" ) {
+				return value;
+			}
+			if( name == "-" ) {
+				// Integer negation wraps, so the minimum value negates to itself
+				return check::is_float( checked_type ) ? b.CreateFNeg( value )
+				                                       : b.CreateNeg( value );
+			}
 			// NOT is logical and ! is bitwise; both invert every bit
 			daw_fail_if( name != "NOT" and name != "!", "Unexpected prefix operator" );
-			return b.CreateNot( right->generate_code( state ) );
+			return b.CreateNot( value );
 		}
 		if( name == "AND" or name == "OR" ) {
 			return short_circuit( state, name == "AND", *left, *right );

@@ -10,8 +10,42 @@
 #include "daw/basically/compile/generate_code_state.h"
 
 #include <llvm/IR/CFG.h>
+#include <llvm/IR/Intrinsics.h>
+
+#include <string_view>
 
 namespace daw::basically::ast {
+	namespace {
+		/// The body of a DECLAREd INTRINSIC.  The checking pass has checked its
+		/// signature
+		void generate_intrinsic( compile::generate_code_state &state,
+		                         ASTNodeStatementFunction const &f,
+		                         llvm::Function &func ) {
+			auto &b = state.builder;
+			std::string_view const name = f.intrinsic;
+			if( name == "trap" ) {
+				// A precondition violation terminates the program
+				func.addFnAttr( llvm::Attribute::NoReturn );
+				b.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+				b.CreateUnreachable( );
+				return;
+			}
+			bool const is_signed = check::is_signed_integer( f.params[0]->checked_type );
+			auto const id =
+			  name == "add_overflows"
+			    ? ( is_signed ? llvm::Intrinsic::sadd_with_overflow
+			                  : llvm::Intrinsic::uadd_with_overflow )
+			  : name == "sub_overflows"
+			    ? ( is_signed ? llvm::Intrinsic::ssub_with_overflow
+			                  : llvm::Intrinsic::usub_with_overflow )
+			    : ( is_signed ? llvm::Intrinsic::smul_with_overflow
+			                  : llvm::Intrinsic::umul_with_overflow );
+			auto *result = b.CreateIntrinsic(
+			  id, { func.getArg( 0 )->getType( ) }, { func.getArg( 0 ), func.getArg( 1 ) } );
+			b.CreateRet( b.CreateExtractValue( result, 1 ) );
+		}
+	} // namespace
+
 	[[nodiscard]] llvm::Value *ast::ASTNodeStatementFunctionUser::generate_code(
 	  compile::generate_code_state &state ) const {
 		// Generic functions have no code of their own; their typed instances do
@@ -36,6 +70,12 @@ namespace daw::basically::ast {
 			  state.create_local( state.llvm_type( param.checked_type ), param.name );
 			b.CreateStore( arg, slot );
 			state.storage[&param] = slot;
+		}
+
+		if( not intrinsic.empty( ) ) {
+			generate_intrinsic( state, *this, *func );
+			state.current_function = nullptr;
+			return nullptr;
 		}
 
 		(void)body->generate_code( state );

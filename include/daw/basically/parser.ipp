@@ -1588,9 +1588,14 @@ namespace daw::basically::parser {
 				while( true ) {
 					auto param = daw::make_unique<ast::ASTNodeDeclareParam>(
 					  expect_identifier( lex_parts, "Expected parameter name" ) );
-					expect( lex_parts, LexTypes::As,
-					        "A parameter of a DECLAREd function needs a type" );
-					param->type = parse_type( lex_parts );
+					// An INTRINSIC's untyped parameter is generic, as in a FUNCTION.  A
+					// LIB function's parameters need types
+					if( accept( lex_parts, LexTypes::As ) ) {
+						param->type = parse_type( lex_parts );
+					} else {
+						daw_fail_if( result->source != ast::DeclareSource::Intrinsic,
+						             "A parameter of a DECLAREd LIB function needs a type" );
+					}
 					while( true ) {
 						if( accept( lex_parts, LexTypes::Mutable ) ) {
 							param->is_mutable = true;

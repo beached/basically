@@ -15,7 +15,10 @@ namespace daw::basically::ast {
 		for( auto const &line : body ) {
 			daw_fail_if( not line, "Unexpected null" );
 			if( state.block_terminated( ) ) {
-				// After a BREAK, CONTINUE or RETURN the rest of the block cannot run
+				// The rest of the block cannot run.  The checking pass rejects code
+				// directly after BREAK, CONTINUE and RETURN; this is code after a LOOP
+				// that is never left, or in an instance after a branch that depends
+				// only on types
 				break;
 			}
 			(void)line->generate_code( state );

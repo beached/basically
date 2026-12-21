@@ -252,10 +252,12 @@ namespace daw::basically::check {
 				auto *saved = std::exchange( ctx, nullptr );
 				for( auto &param : f.params ) {
 					param->checked_type = resolve_type( *param->type );
-					fail_if( static_cast<bool>( param->default_value ),
-					         std::format( "Default parameter values are not "
-					                      "supported yet, in {}",
-					                      f.name ) );
+					if( param->default_value ) {
+						require_convertible(
+						  check_expr( *param->default_value, param->checked_type ),
+						  param->checked_type,
+						  std::format( "The default value of {} in {}", param->name, f.name ) );
+					}
 				}
 				if( f.result_type ) {
 					f.checked_result_type = resolve_type( *f.result_type );
@@ -280,7 +282,34 @@ namespace daw::basically::check {
 				}
 			}
 
+			/// The intrinsics the compiler provides, and their signatures
+			void check_intrinsic( ASTNodeStatementFunctionUser &f ) {
+				auto const &name = f.intrinsic;
+				auto const describe = std::format( "INTRINSIC \"{}\" of {}", name, f.name );
+				if( name == "trap" ) {
+					fail_if( not f.params.empty( ) or f.checked_result_type,
+					         describe + " takes no parameters and has no result" );
+					return;
+				}
+				if( is_one_of( name, { "add_overflows", "sub_overflows", "mul_overflows" } ) ) {
+					fail_if( f.params.size( ) != 2 or
+					           f.params[0]->checked_type != f.params[1]->checked_type or
+					           not is_integer( f.params[0]->checked_type ) or
+					           f.checked_result_type != prog.types.get( "Boolean" ),
+					         describe + " takes two integers of the same type and gives a "
+					                    "Boolean" );
+					return;
+				}
+				fail( std::format( "Unknown {}", describe ) );
+			}
+
 			void check_function( ASTNodeStatementFunctionUser &f ) {
+				if( not f.intrinsic.empty( ) ) {
+					check_intrinsic( f );
+					states[&f] = CheckState::Done;
+					prog.functions.push_back( &f );
+					return;
+				}
 				states[&f] = CheckState::InProgress;
 				auto context = function_context{ &f, not f.result_type };
 				auto *saved = std::exchange( ctx, &context );
@@ -339,7 +368,7 @@ namespace daw::basically::check {
 				auto candidates = std::vector<ASTNodeStatementFunctionUser *>( );
 				for( auto const &c : callables ) {
 					if( c.name == name and c.is_operator == want_operator and
-					    c.function->params.size( ) == args.size( ) and
+					    accepts_count( *c.function, args.size( ) ) and
 					    not is_instance( *c.function ) ) {
 						candidates.push_back( c.function );
 					}
@@ -403,6 +432,12 @@ namespace daw::basically::check {
 					fail_if( ambiguous, std::format( "The call of {} is ambiguous", name ) );
 					check_args_for( *chosen );
 				}
+				for( std::size_t n = args.size( ); n < chosen->params.size( ); ++n ) {
+					fail_if( not chosen->params[n]->type,
+					         std::format( "The parameter {} of {} has a default value, so it "
+					                      "needs a type",
+					                      chosen->params[n]->name, name ) );
+				}
 				for( std::size_t n = 0; n < args.size( ); ++n ) {
 					auto const &param = chosen->params[n];
 					if( param->type ) {
@@ -416,6 +451,21 @@ namespace daw::basically::check {
 				}
 				ensure_checked( *chosen );
 				return chosen;
+			}
+
+			/// Whether a call with count arguments can call f: parameters with
+			/// default values can be left out from the end
+			[[nodiscard]] static bool
+			accepts_count( ASTNodeStatementFunctionUser const &f, std::size_t count ) {
+				if( count > f.params.size( ) ) {
+					return false;
+				}
+				for( std::size_t n = count; n < f.params.size( ); ++n ) {
+					if( not f.params[n]->default_value ) {
+						return false;
+					}
+				}
+				return true;
 			}
 
 			[[nodiscard]] bool
@@ -515,6 +565,28 @@ namespace daw::basically::check {
 					         std::format( "NOT needs a Boolean operand, not {}", type_name( r ) ) );
 					return boolean;
 				}
+				if( name == "-" or name == "+" ) {
+					// A minus applied to a literal is a negative literal, so that
+					// the minimum value of a signed type can be written
+					if( auto const *literal =
+					      dynamic_cast<ASTNodeExpressionValueInteger const *>( op.right.get( ) );
+					    literal and name == "-" ) {
+						auto t = hint and is_integer( hint ) ? hint : prog.types.get( "Int64" );
+						auto const info = get_type_info( t );
+						auto const magnitude = literal->raw_value( );
+						fail_if( info.kind == TypeKind::UnsignedInteger and magnitude != 0,
+						         std::format( "A negative literal cannot be a {}", type_name( t ) ) );
+						fail_if( info.kind == TypeKind::SignedInteger and info.bits < 128 and
+						           magnitude > ( daw::uint128_t{ 1 } << ( info.bits - 1U ) ),
+						         std::format( "The literal does not fit in {}", type_name( t ) ) );
+						op.right->checked_type = t;
+						return t;
+					}
+					auto r = check_expr( *op.right, hint );
+					if( r and is_numeric( r ) ) {
+						return r;
+					}
+				}
 				if( name == "!" ) {
 					auto r = check_expr( *op.right, hint );
 					fail_if( not r or not is_integer( r ),
@@ -593,6 +665,12 @@ namespace daw::basically::check {
 				if( auto *p = dynamic_cast<ASTNodeExpressionFunctionCall *>( &e ); p ) {
 					return check_call( *p, hint );
 				}
+				if( auto *p = dynamic_cast<ASTNodeExpressionIsType *>( &e ); p ) {
+					auto t = check_expr( *p->expression, nullptr );
+					fail_if( not t, "IS needs an expression with a value" );
+					p->result = t == resolve_type( *p->type );
+					return prog.types.get( "Boolean" );
+				}
 				if( auto *p = dynamic_cast<ASTNodeExpressionConvert *>( &e ); p ) {
 					auto from = check_expr( *p->expression, nullptr );
 					auto to = resolve_type( *p->type );
@@ -645,6 +723,104 @@ namespace daw::basically::check {
 				                      type_name( f.checked_result_type ), type_name( t ) ) );
 			}
 
+			/// Whether an expression is an integer the compiler can work out: literals,
+			/// CONSTs, and +, -, *, &, |, ^ and conversions of them
+			[[nodiscard]] static bool is_constant_integer( ASTNodeExpression const &e ) {
+				if( e.checked_type == nullptr or not is_integer( e.checked_type ) ) {
+					return false;
+				}
+				if( dynamic_cast<ASTNodeExpressionValueInteger const *>( &e ) ) {
+					return true;
+				}
+				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
+					return is_constant_integer( *b->expression );
+				}
+				if( auto const *i = dynamic_cast<ASTNodeIdentifier const *>( &e ); i ) {
+					auto const *c = dynamic_cast<ASTNodeStatementConst const *>( i->declaration );
+					return c and is_constant_integer( *c->value );
+				}
+				if( auto const *call = dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e );
+				    call and not call->target ) {
+					return call->params.empty( ) or is_constant_integer( *call->params[0] );
+				}
+				if( auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e );
+				    op and not op->target ) {
+					if( not op->left ) {
+						return is_one_of( op->identifier, { "-", "+", "!" } ) and
+						       is_constant_integer( *op->right );
+					}
+					return is_one_of( op->identifier, { "+", "-", "*", "&", "|", "^" } ) and
+					       is_constant_integer( *op->left ) and is_constant_integer( *op->right );
+				}
+				return false;
+			}
+
+			/// Whether a checked condition depends only on types: IS, and NOT, AND,
+			/// OR and XOR of such conditions
+			[[nodiscard]] static bool is_type_only( ASTNodeExpression const &e ) {
+				if( dynamic_cast<ASTNodeExpressionIsType const *>( &e ) ) {
+					return true;
+				}
+				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
+					return is_type_only( *b->expression );
+				}
+				auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e );
+				if( not op or op->target ) {
+					return false;
+				}
+				if( not op->left ) {
+					return op->identifier == "NOT" and is_type_only( *op->right );
+				}
+				return is_one_of( op->identifier, { "AND", "OR", "XOR", "AND_NSS", "OR_NSS" } ) and
+				       is_type_only( *op->left ) and is_type_only( *op->right );
+			}
+
+			[[nodiscard]] static bool type_only_value( ASTNodeExpression const &e ) {
+				if( auto const *is = dynamic_cast<ASTNodeExpressionIsType const *>( &e ); is ) {
+					return is->result;
+				}
+				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
+					return type_only_value( *b->expression );
+				}
+				auto const &op = dynamic_cast<ASTNodeExpressionOperatorCall const &>( e );
+				if( not op.left ) {
+					return not type_only_value( *op.right );
+				}
+				auto const l = type_only_value( *op.left );
+				auto const r = type_only_value( *op.right );
+				if( op.identifier == "XOR" ) {
+					return l != r;
+				}
+				if( op.identifier == "AND" or op.identifier == "AND_NSS" ) {
+					return l and r;
+				}
+				return l or r;
+			}
+
+			void check_switch( ASTNodeStatementSwitch &sw ) {
+				auto t = check_expr( *sw.expression, nullptr );
+				fail_if( not t, "SWITCH needs a value" );
+				fail_if( not is_numeric( t ) and not is_boolean( t ),
+				         std::format( "SWITCH on a {} is not supported yet", type_name( t ) ) );
+				bool all_constant = is_integer( t );
+				for( auto &c : sw.cases ) {
+					for( auto &v : c->values ) {
+						require_convertible( check_expr( *v->first, t ), t, "A CASE value" );
+						all_constant = all_constant and is_constant_integer( *v->first );
+						if( v->last ) {
+							fail_if( not is_numeric( t ), "A CASE range needs numbers" );
+							require_convertible( check_expr( *v->last, t ), t, "A CASE value" );
+							all_constant = all_constant and is_constant_integer( *v->last );
+						}
+					}
+					check_stmt( *c->body );
+				}
+				if( sw.default_body ) {
+					check_stmt( *sw.default_body );
+				}
+				sw.constant_cases = all_constant;
+			}
+
 			void check_var( ASTNodeStatementVar &v ) {
 				auto const &name = v.identifier->identifier_name;
 				TypePtr t = v.type ? resolve_type( *v.type ) : nullptr;
@@ -667,8 +843,16 @@ namespace daw::basically::check {
 			void check_stmt( ASTNode &n ) {
 				if( auto *p = dynamic_cast<ASTNodeBlock *>( &n ); p ) {
 					ctx->scopes.emplace_back( );
+					ASTNode const *previous = nullptr;
 					for( auto &item : p->body ) {
+						if( previous and ( dynamic_cast<ASTNodeStatementReturn const *>( previous ) or
+						                   dynamic_cast<ASTNodeStatementBreak const *>( previous ) or
+						                   dynamic_cast<ASTNodeStatementContinue const *>( previous ) ) ) {
+							fail( std::format( "This {} comes after a {} and can never run",
+							                   node_kind( *item ), node_kind( *previous ) ) );
+						}
 						check_stmt( *item );
+						previous = item.get( );
 					}
 					ctx->scopes.pop_back( );
 					return;
@@ -683,6 +867,17 @@ namespace daw::basically::check {
 					fail_if( c != boolean, std::format( "An IF condition must be a Boolean, "
 					                                    "not {}",
 					                                    type_name( c ) ) );
+					if( is_type_only( *p->condition ) ) {
+						// The branch not taken is discarded without being checked, so
+						// generic code can use operations only some types have
+						p->static_condition = type_only_value( *p->condition );
+						if( *p->static_condition ) {
+							check_stmt( *p->true_block );
+						} else if( p->false_block ) {
+							check_stmt( *p->false_block );
+						}
+						return;
+					}
 					check_stmt( *p->true_block );
 					if( p->false_block ) {
 						check_stmt( *p->false_block );
@@ -700,6 +895,10 @@ namespace daw::basically::check {
 				}
 				if( auto *p = dynamic_cast<ASTNodeStatementReturn *>( &n ); p ) {
 					check_return( *p );
+					return;
+				}
+				if( auto *p = dynamic_cast<ASTNodeStatementSwitch *>( &n ); p ) {
+					check_switch( *p );
 					return;
 				}
 				if( auto *p = dynamic_cast<ASTNodeStatementAlias *>( &n ); p ) {
@@ -748,6 +947,25 @@ namespace daw::basically::check {
 				prog.main = &m;
 			}
 
+			/// A DECLAREd INTRINSIC as a function with no body, so that calls,
+			/// generic instances and code generation treat it like any other
+			[[nodiscard]] ASTNodeStatementFunctionUser *
+			make_intrinsic( ASTNodeStatementDeclare const &d ) {
+				auto f = daw::make_unique<ASTNodeStatementFunctionUser>( d.name );
+				for( auto const &p : d.params ) {
+					auto param = daw::make_unique<ASTNodeStatementFunctionParam>( p->name );
+					param->type = clone_node( p->type );
+					param->is_mutable = p->is_mutable;
+					f->params.push_back( std::move( param ) );
+				}
+				f->result_type = clone_node( d.result_type );
+				f->intrinsic = d.source_name;
+				f->body = daw::make_unique<ASTNodeBlock>( );
+				auto *result = f.get( );
+				prog.intrinsics.push_back( std::move( f ) );
+				return result;
+			}
+
 			void run( ASTNodeBlock &root ) {
 				// Top level ALIASes first, as signatures can use them
 				for( auto &item : root.body ) {
@@ -764,6 +982,11 @@ namespace daw::basically::check {
 						  dynamic_cast<ASTNodeStatementFunctionUser *>( o->m_func.get( ) );
 						fail_if( not op_fn, "Unexpected operator definition" );
 						callables.push_back( callable{ op_fn->name, true, op_fn } );
+					} else if( auto *d = dynamic_cast<ASTNodeStatementDeclare *>( node ); d ) {
+						fail_if( d->source != DeclareSource::Intrinsic,
+						         std::format( "DECLARE FUNCTION {} LIB is not supported yet",
+						                      d->name ) );
+						callables.push_back( callable{ d->name, false, make_intrinsic( *d ) } );
 					} else if( dynamic_cast<ASTNodeStatementAlias *>( node ) or
 					           dynamic_cast<ASTNodeStatementConst *>( node ) ) {
 						continue;

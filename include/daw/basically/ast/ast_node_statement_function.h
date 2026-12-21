@@ -58,6 +58,8 @@ namespace daw::basically::ast {
 		ASTNodeExpressionTypeNamePtr result_type{ };
 		Access access = Access::Default;
 		bool is_unsafe = false;
+		/// For a DECLAREd INTRINSIC, the intrinsic that is its body
+		std::string intrinsic{ };
 		/// The result type, set by the checking pass.  Null when there is no
 		/// result
 		ASTNodeExpressionTypeName const *checked_result_type = nullptr;

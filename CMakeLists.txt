@@ -36,6 +36,7 @@ set( SOURCE_FILES
 		 src/daw/basically/generate_code/expression_bracketed.cpp
 		 src/daw/basically/generate_code/expression_convert.cpp
 		 src/daw/basically/generate_code/expression_function_call.cpp
+		 src/daw/basically/generate_code/expression_is_type.cpp
 		 src/daw/basically/generate_code/expression_operator_call.cpp
 		 src/daw/basically/generate_code/expression_value_bool.cpp
 		 src/daw/basically/generate_code/expression_value_float.cpp
@@ -53,6 +54,7 @@ set( SOURCE_FILES
 		 src/daw/basically/generate_code/statement_loop_loop_loopend.cpp
 		 src/daw/basically/generate_code/statement_operator.cpp
 		 src/daw/basically/generate_code/statement_return.cpp
+		 src/daw/basically/generate_code/statement_switch.cpp
 		 src/daw/basically/generate_code/statement_var.cpp
 		 src/daw/basically/lexer.cpp
 		 src/daw/basically/parser.cpp

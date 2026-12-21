@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include "ast_node.h"
 #include "ast_node_block.h"
 #include "ast_node_expression.h"
@@ -19,6 +21,9 @@ namespace daw::basically::ast {
 		ASTNodeExpressionPtr condition;
 		ASTNodeBlockPtr true_block;
 		ASTNodeBlockPtr false_block{ };
+		/// Set by the checking pass when the condition depends only on types, such
+		/// as x IS Int32.  Only the branch taken is checked and has code
+		std::optional<bool> static_condition{ };
 
 		explicit constexpr ASTNodeStatementIfElseEndIf(
 		  ASTNodeExpressionPtr if_cond, ASTNodeBlockPtr if_true ) noexcept

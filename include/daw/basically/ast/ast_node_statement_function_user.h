@@ -44,6 +44,7 @@ namespace daw::basically::ast {
 			result->result_type = clone_node( result_type );
 			result->access = access;
 			result->is_unsafe = is_unsafe;
+			result->intrinsic = intrinsic;
 			result->body = clone_node( body );
 			return result;
 		}

@@ -14,6 +14,15 @@
 namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *ast::ASTNodeStatementIfElseEndIf::generate_code(
 	  compile::generate_code_state &state ) const {
+		if( static_condition ) {
+			// The condition depends only on types: only the branch taken has code
+			if( *static_condition ) {
+				(void)true_block->generate_code( state );
+			} else if( false_block ) {
+				(void)false_block->generate_code( state );
+			}
+			return nullptr;
+		}
 		auto &b = state.builder;
 		auto *f = b.GetInsertBlock( )->getParent( );
 		auto *cond = condition->generate_code( state );

@@ -53,6 +53,9 @@ namespace daw::basically::ast {
 	struct ASTNodeExpressionIsType : ASTNodeExpression {
 		ASTNodeExpressionPtr expression;
 		ASTNodeExpressionTypeNamePtr type;
+		/// Whether the expression has the type, worked out by the checking pass.
+		/// Types are known at compile time, so IS is a constant
+		bool result = false;
 
 		explicit constexpr ASTNodeExpressionIsType(
 		  ASTNodeExpressionPtr expr, ASTNodeExpressionTypeNamePtr test_type )
@@ -67,6 +70,14 @@ namespace daw::basically::ast {
 		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
 			return IsConstant::Yes;
 		}
+
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			return daw::make_unique<ASTNodeExpressionIsType>( clone_node( expression ),
+			                                                  clone_node( type ) );
+		}
+
+		[[nodiscard]] llvm::Value *
+		generate_code( compile::generate_code_state &state ) const override;
 	};
 	using ASTNodeExpressionIsTypePtr = daw::unique_ptr<ASTNodeExpressionIsType>;
 
