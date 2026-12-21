@@ -45,6 +45,9 @@ namespace daw::basically::ast {
 			result->access = access;
 			result->is_unsafe = is_unsafe;
 			result->intrinsic = intrinsic;
+			result->owner = owner;
+			result->is_constructor = is_constructor;
+			result->is_destructor = is_destructor;
 			result->body = clone_node( body );
 			return result;
 		}

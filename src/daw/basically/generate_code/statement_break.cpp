@@ -13,6 +13,7 @@ namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *ast::ASTNodeStatementBreak::generate_code(
 	  compile::generate_code_state &state ) const {
 		daw_fail_if( state.loops.empty( ), "BREAK outside of a loop" );
+		state.emit_cleanups( state.loops.back( ).scope_depth );
 		state.builder.CreateBr( state.loops.back( ).break_to );
 		return nullptr;
 	}

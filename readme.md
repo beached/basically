@@ -248,14 +248,21 @@ ENDFUNCTION
 * `CLASS identifier`...{Variables}...{BODY}...`ENDCLASS`
 * Class member variables are always typed
 * Class functions with the same identifier as the type are constructors
+  * `Point( 1, 2 )` makes a `Point`.  The member variables' initializers run first, in declaration order, then the constructor
+  * A class that declares no constructors gets an implicit one that takes no arguments.  A class that declares any has only those
+  * `VAR p AS Point`, and a member variable with no initializer, use the constructor that takes no arguments; it is an error when there is none
+  * Copying always copies each member variable, and runs no other code.  A constructor cannot take just its own class, so `Point( p )` is always a copy.  Moving an object copies its bytes and runs no code
+  * Assigning to an object builds the new value first, then destroys the old one and moves the new one in, so `p = p` is safe
 * To refer to an objects member variables/functions use the dot notation
 e.g
 `my_obj.x = 5`
 * To refer to current class members use `ME`.  `ME` follows the parameter rules: a function that does not change any members sees `ME` as read-only
+* Inside a class's functions, a member's name on its own is that member of `ME`, unless a variable or parameter has the same name.  A member function's name on its own calls it on `ME`
 * Members are `PUBLIC` by default.  `PRIVATE` before a member variable or function makes it accessible only to the class's own functions.  `PUBLIC` can be stated explicitly.  The modifier applies only to the declaration it precedes
   e.g. `PRIVATE VAR x = Int32()`, `PUBLIC FUNCTION Size() AS Int64`
 * Code needed to cleanup after the class goes into a parameterless function that is named after the class identifier prefixed with a `~`.  An exception that escapes a destructor terminates the program
 * There is no inheritance and there are no static members
+* A class cannot contain itself, directly or through other classes; use `Box` for recursive data
 * The order of member variables in memory is not their declaration order.  By default they are sorted from largest to smallest, to minimize padding.  A way to request the declared order is planned.  Classes passed to foreign code always get C struct layout (see [Foreign Function Interface](#foreign-function-interface))
 * Default equality and conversion to `String` are written once, in the prelude, using reflection
 

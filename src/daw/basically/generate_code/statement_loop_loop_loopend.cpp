@@ -24,7 +24,7 @@ namespace daw::basically::ast {
 		auto *end = llvm::BasicBlock::Create( state.ctx, "loop.end", f );
 		b.CreateBr( body );
 
-		state.loops.push_back( compile::loop_targets{ end, step } );
+		state.loops.push_back( compile::loop_targets{ end, step, state.scopes.size( ) } );
 		b.SetInsertPoint( body );
 		(void)loop_body->generate_code( state );
 		if( not state.block_terminated( ) ) {

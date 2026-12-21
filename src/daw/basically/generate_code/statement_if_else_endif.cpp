@@ -17,7 +17,9 @@ namespace daw::basically::ast {
 		if( static_condition ) {
 			// The condition is known from types: only the branch taken has code.  The
 			// parts of the condition that are not known still run
+			auto const mark = state.temporaries.size( );
 			(void)condition->generate_code( state );
+			state.flush_temporaries( mark );
 			if( *static_condition ) {
 				(void)true_block->generate_code( state );
 			} else if( false_block ) {
@@ -27,7 +29,9 @@ namespace daw::basically::ast {
 		}
 		auto &b = state.builder;
 		auto *f = b.GetInsertBlock( )->getParent( );
+		auto const mark = state.temporaries.size( );
 		auto *cond = condition->generate_code( state );
+		state.flush_temporaries( mark );
 		auto *then_block = llvm::BasicBlock::Create( state.ctx, "if.then", f );
 		auto *else_block =
 		  false_block ? llvm::BasicBlock::Create( state.ctx, "if.else", f ) : nullptr;

@@ -26,6 +26,10 @@ namespace daw::basically::ast {
 		/// The function this calls, set by the checking pass.  Null when the name
 		/// is a type, which makes this a construction of checked_type
 		ASTNodeStatementFunctionUser const *target = nullptr;
+		/// Set by the checking pass when the name is a class, so the call
+		/// constructs one.  target is then the constructor, or null for the
+		/// implicit default constructor or, with one argument, the implicit copy
+		bool constructs = false;
 
 		explicit constexpr ASTNodeExpressionFunctionCall(
 		  daw::string_view func_name )

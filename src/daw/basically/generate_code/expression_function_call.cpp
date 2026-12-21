@@ -13,12 +13,16 @@
 namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionFunctionCall::generate_code(
 	  compile::generate_code_state &state ) const {
+		if( constructs or ( checked_type and check::is_class( checked_type ) ) ) {
+			return state.class_temporary( *this );
+		}
 		if( target ) {
 			auto args = std::vector<ASTNodeExpression const *>( );
 			for( auto const &p : params ) {
 				args.push_back( p.get( ) );
 			}
-			return state.call( *target, args );
+			// A member function called by name runs on ME
+			return state.call( *target, args, target->owner ? state.current_me : nullptr );
 		}
 		// The name is a type: Type() is its default value, and Type( value )
 		// converts value implicitly

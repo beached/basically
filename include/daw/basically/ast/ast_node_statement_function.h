@@ -29,6 +29,10 @@ namespace daw::basically::ast {
 		ASTNodeExpressionPtr default_value{ };
 		/// The parameter's type, set by the checking pass
 		ASTNodeExpressionTypeName const *checked_type = nullptr;
+		/// A class parameter is passed as a read-only pointer to the argument.
+		/// Set by the checking pass when the function changes the parameter, so
+		/// it needs its own copy
+		bool needs_copy = false;
 
 		explicit constexpr ASTNodeStatementFunctionParam(
 		  daw::string_view param_name ) noexcept
@@ -63,6 +67,14 @@ namespace daw::basically::ast {
 		/// The result type, set by the checking pass.  Null when there is no
 		/// result
 		ASTNodeExpressionTypeName const *checked_result_type = nullptr;
+		/// For a member function, constructor or destructor, its class.  Set by
+		/// the checking pass
+		ASTNodeStatementClass const *owner = nullptr;
+		bool is_constructor = false;
+		bool is_destructor = false;
+		/// Whether a member function changes ME, worked out by the checking pass.
+		/// One that does not sees ME as read-only
+		bool mutates_me = false;
 
 		/// A function with an untyped parameter is generic.  Only its typed
 		/// copies are checked and have code generated

@@ -17,8 +17,8 @@ namespace daw::basically::ast {
 		    c ) {
 			return state.generate_as( *c->value, checked_type );
 		}
-		auto *slot = state.storage.at( declaration );
-		if( check::is_aggregate( checked_type ) ) {
+		auto *slot = state.address_of( *this );
+		if( check::passed_by_pointer( checked_type ) ) {
 			return slot;
 		}
 		return state.builder.CreateLoad( state.llvm_type( checked_type ), slot,

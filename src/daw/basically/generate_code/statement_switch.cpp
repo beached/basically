@@ -177,7 +177,9 @@ namespace daw::basically::ast {
 	  compile::generate_code_state &state ) const {
 		auto &b = state.builder;
 		auto *f = b.GetInsertBlock( )->getParent( );
+		auto const mark = state.temporaries.size( );
 		auto *value = expression->generate_code( state );
+		state.flush_temporaries( mark );
 		auto *end = llvm::BasicBlock::Create( state.ctx, "switch.end" );
 		auto *otherwise = end;
 		auto *default_block = default_body

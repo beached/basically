@@ -14,6 +14,8 @@
 #include <daw/daw_unique_ptr.h>
 
 namespace daw::basically::ast {
+	struct ASTNodeStatementClass;
+
 	struct ASTNodeExpressionTypeId : ASTNodeExpression {
 
 		explicit constexpr ASTNodeExpressionTypeId( ) = default;
@@ -32,6 +34,8 @@ namespace daw::basically::ast {
 		/// The number of array dimensions: 0 for a single value, 1 for Type[],
 		/// 2 for Type[,]
 		unsigned rank = 0;
+		/// For the checking pass's interned type of a class, the class
+		ASTNodeStatementClass const *class_decl = nullptr;
 
 		explicit constexpr ASTNodeExpressionTypeName( daw::string_view ident,
 		                                              unsigned array_rank = 0 )

@@ -14,10 +14,20 @@ namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *
 	ast::ASTNodeExpressionOperatorBuiltinAssignment::generate_code(
 	  compile::generate_code_state &state ) const {
-		auto const *target = dynamic_cast<ASTNodeIdentifier const *>( left.get( ) );
-		daw_fail_if( not target, "Only variables can be assigned to" );
-		auto *value = state.generate_as( *right, target->checked_type );
-		state.builder.CreateStore( value, state.storage.at( target->declaration ) );
+		auto const t = left->checked_type;
+		if( check::is_class( t ) ) {
+			// The new value is built first, so p = p works, then the old one is
+			// destroyed and the new one moved in
+			auto *value = state.create_local( state.class_type( t ), "assigned" );
+			state.generate_into( *right, value );
+			auto *target = state.address_of( *left );
+			state.destroy_object( t, target );
+			auto *st = state.class_type( t );
+			state.builder.CreateStore( state.builder.CreateLoad( st, value ), target );
+			return target;
+		}
+		auto *value = state.generate_as( *right, t );
+		state.builder.CreateStore( value, state.address_of( *left ) );
 		return value;
 	}
 } // namespace daw::basically::ast

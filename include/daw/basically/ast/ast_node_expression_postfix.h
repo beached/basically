@@ -19,6 +19,9 @@
 #include <string>
 
 namespace daw::basically::ast {
+	struct ASTNodeStatementVar;
+	struct ASTNodeStatementFunctionUser;
+
 	/// expression[index{, index...}].  Also creates arrays, e.g. Int32[10];
 	/// which one it is is decided by name resolution
 	struct ASTNodeExpressionIndex : ASTNodeExpression {
@@ -46,6 +49,8 @@ namespace daw::basically::ast {
 	struct ASTNodeExpressionMemberAccess : ASTNodeExpression {
 		ASTNodeExpressionPtr object;
 		std::string member;
+		/// The member variable, set by the checking pass
+		ASTNodeStatementVar const *declaration = nullptr;
 
 		explicit constexpr ASTNodeExpressionMemberAccess(
 		  ASTNodeExpressionPtr obj, daw::string_view member_name )
@@ -57,6 +62,14 @@ namespace daw::basically::ast {
 			  R"({{"type":"member access","object":{},"member":"{}"}})",
 			  ast::to_json( object ), member );
 		}
+
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			return daw::make_unique<ASTNodeExpressionMemberAccess>( clone_node( object ),
+			                                                        member );
+		}
+
+		[[nodiscard]] llvm::Value *
+		generate_code( compile::generate_code_state &state ) const override;
 
 		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
 			return IsConstant::No;
@@ -70,6 +83,8 @@ namespace daw::basically::ast {
 		ASTNodeExpressionPtr object;
 		std::string method;
 		daw::vector<ASTNodeExpressionPtr> params;
+		/// The member function this calls, set by the checking pass
+		ASTNodeStatementFunctionUser const *target = nullptr;
 
 		explicit constexpr ASTNodeExpressionMethodCall(
 		  ASTNodeExpressionPtr obj, daw::string_view method_name,
@@ -83,6 +98,18 @@ namespace daw::basically::ast {
 			  R"({{"type":"method call","object":{},"method":"{}","params":{}}})",
 			  ast::to_json( object ), method, ast::to_json( params ) );
 		}
+
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			auto args = daw::vector<ASTNodeExpressionPtr>( );
+			for( auto const &p : params ) {
+				args.push_back( clone_node( p ) );
+			}
+			return daw::make_unique<ASTNodeExpressionMethodCall>( clone_node( object ),
+			                                                      method, std::move( args ) );
+		}
+
+		[[nodiscard]] llvm::Value *
+		generate_code( compile::generate_code_state &state ) const override;
 
 		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
 			return IsConstant::No;

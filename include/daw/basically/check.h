@@ -14,7 +14,29 @@
 #include <daw/daw_unique_ptr.h>
 #include <daw/vector.h>
 
+#include <map>
+#include <string>
+#include <vector>
+
 namespace daw::basically::check {
+	/// What the checking pass knows about a class
+	struct class_info {
+		ast::ASTNodeStatementClass const *decl = nullptr;
+		TypePtr type = nullptr;
+		/// The member variables, in declaration order
+		std::vector<ast::ASTNodeStatementVar *> members{ };
+		std::vector<ast::ASTNodeStatementFunctionUser *> constructors{ };
+		std::vector<ast::ASTNodeStatementFunctionUser *> methods{ };
+		ast::ASTNodeStatementFunctionUser *destructor = nullptr;
+		/// The constructor that runs when no arguments are given.  Null with
+		/// has_default_constructor for the implicit one of a class that declares
+		/// no constructors
+		ast::ASTNodeStatementFunctionUser const *default_constructor = nullptr;
+		bool has_default_constructor = false;
+		/// Whether destroying it runs any code: it or a member has a destructor
+		bool needs_destroy = false;
+	};
+
 	/// The result of checking a program: the types, the typed copies of generic
 	/// functions, and what to generate code for
 	struct program {
@@ -29,6 +51,11 @@ namespace daw::basically::check {
 		daw::vector<ast::ASTNodeStatementFunctionUser const *> functions{ };
 		/// Warnings found while checking, each once
 		daw::vector<std::string> warnings{ };
+		/// Every class, by its type
+		std::map<TypePtr, class_info> classes{ };
+		/// The member variables of every class, so that a declaration can be
+		/// recognized as one
+		std::map<ast::ASTNode const *, class_info const *> member_of{ };
 		/// The entry point.  Null when the source has no Main and is a library
 		ast::ASTNodeStatementFunctionUser const *main = nullptr;
 	};

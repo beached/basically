@@ -37,6 +37,7 @@ set( SOURCE_FILES
 		 src/daw/basically/generate_code/expression_convert.cpp
 		 src/daw/basically/generate_code/expression_function_call.cpp
 		 src/daw/basically/generate_code/expression_is_type.cpp
+		 src/daw/basically/generate_code/expression_member.cpp
 		 src/daw/basically/generate_code/expression_operator_call.cpp
 		 src/daw/basically/generate_code/expression_value_bool.cpp
 		 src/daw/basically/generate_code/expression_value_float.cpp

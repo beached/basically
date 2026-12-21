@@ -55,7 +55,9 @@ else()
 		message( FATAL_ERROR "Expected a warning containing '${expect_warning}', got:\n${compile_errors}" )
 	endif()
 endif()
-execute_process( COMMAND "${LLI}" "${ir}"
+# A trap kills lli with a signal.  Without this, lli spends seconds
+# symbolizing a stack trace of itself
+execute_process( COMMAND env LLVM_DISABLE_SYMBOLIZATION=1 "${LLI}" "${ir}"
                  RESULT_VARIABLE run_result
                  OUTPUT_QUIET ERROR_QUIET )
 if( expect STREQUAL "trap" )

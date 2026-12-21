@@ -12,6 +12,7 @@
 namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *
 	ast::ASTNodeBlock::generate_code( compile::generate_code_state &state ) const {
+		state.push_scope( );
 		for( auto const &line : body ) {
 			daw_fail_if( not line, "Unexpected null" );
 			if( state.block_terminated( ) ) {
@@ -21,8 +22,16 @@ namespace daw::basically::ast {
 				// only on types
 				break;
 			}
+			// Temporaries live until the end of their statement
+			auto const mark = state.temporaries.size( );
 			(void)line->generate_code( state );
+			state.flush_temporaries( mark );
 		}
+		if( not state.block_terminated( ) ) {
+			// The block's objects, in reverse order of declaration
+			state.emit_cleanups( state.scopes.size( ) - 1 );
+		}
+		state.pop_scope( );
 		return nullptr;
 	}
 } // namespace daw::basically::ast

@@ -126,7 +126,7 @@ namespace daw::basically::check {
 					                             is_operator( *ctx->function )
 					                               ? "OPERATOR"
 					                               : "FUNCTION",
-					                             ctx->function->name, message ) );
+					                             function_label( *ctx->function ), message ) );
 				}
 				impl::do_error( message );
 			}
@@ -151,6 +151,277 @@ namespace daw::basically::check {
 				return t ? t->display_name( ) : std::string( "no value" );
 			}
 
+			/// A function's name for messages: Class.Name for a member function
+			[[nodiscard]] static std::string
+			function_label( ASTNodeStatementFunctionUser const &f ) {
+				return f.owner ? f.owner->name + "." + f.name : f.name;
+			}
+
+			// ************************************************************
+			// Classes
+			// ************************************************************
+			std::map<class_info const *, CheckState> member_states{ };
+
+			[[nodiscard]] class_info *class_of( TypePtr t ) {
+				if( auto it = prog.classes.find( t ); it != prog.classes.end( ) ) {
+					return &it->second;
+				}
+				return nullptr;
+			}
+
+			[[nodiscard]] class_info &class_of( ASTNodeStatementClass const *decl ) {
+				for( auto &[t, ci] : prog.classes ) {
+					if( ci.decl == decl ) {
+						return ci;
+					}
+				}
+				impl::do_error( "Unexpected class" );
+			}
+
+			/// The class whose member function is being checked, if any
+			[[nodiscard]] class_info *current_class( ) {
+				if( not ctx or not ctx->function->owner ) {
+					return nullptr;
+				}
+				return &class_of( ctx->function->owner );
+			}
+
+			[[nodiscard]] static bool is_me( std::string_view name ) {
+				return name.size( ) == 2 and ( name[0] == 'M' or name[0] == 'm' ) and
+				       ( name[1] == 'E' or name[1] == 'e' );
+			}
+
+			[[nodiscard]] static ASTNodeStatementVar *find_member( class_info const &ci,
+			                                                       std::string_view name ) {
+				for( auto *m : ci.members ) {
+					if( m->identifier->identifier_name == name ) {
+						return m;
+					}
+				}
+				return nullptr;
+			}
+
+			[[nodiscard]] static bool has_method( class_info const &ci,
+			                                      std::string_view name ) {
+				for( auto const *f : ci.methods ) {
+					if( f->name == name ) {
+						return true;
+					}
+				}
+				return false;
+			}
+
+			/// PRIVATE members are only accessible to the class's own functions
+			void check_access( Access access, class_info const &ci,
+			                   std::string const &what ) {
+				fail_if( access == Access::Private and
+				           not( ctx and ctx->function->owner == ci.decl ),
+				         std::format( "{} is PRIVATE to CLASS {}", what, ci.decl->name ) );
+			}
+
+			/// Works out the types of a class's member variables, checking their
+			/// initializers.  A class cannot contain itself
+			void ensure_members( class_info &ci ) {
+				auto &st = member_states[&ci];
+				if( st == CheckState::Done ) {
+					return;
+				}
+				fail_if( st == CheckState::InProgress,
+				         std::format( "CLASS {} contains itself.  Use Box for recursive data",
+				                      ci.decl->name ) );
+				st = CheckState::InProgress;
+				auto *saved = std::exchange( ctx, nullptr );
+				for( auto *m : ci.members ) {
+					auto const what = std::format( "In CLASS {}: the member variable {}",
+					                               ci.decl->name, m->identifier->identifier_name );
+					TypePtr t = m->type ? resolve_type( *m->type ) : nullptr;
+					if( m->rhs ) {
+						auto r = check_expr( *m->rhs, t );
+						if( t ) {
+							require_convertible( r, t, what );
+						} else {
+							fail_if( not r, what + " needs a value" );
+							t = r;
+						}
+					}
+					fail_if( not t, what + " needs a type or a value" );
+					fail_if( is_aggregate( t ), what + ": String and array members are not "
+					                                   "supported yet" );
+					if( auto *mc = class_of( t ); mc ) {
+						ensure_members( *mc );
+						fail_if( not m->rhs and not mc->has_default_constructor,
+						         std::format( "{} needs a value, as CLASS {} has no constructor "
+						                      "that takes no arguments",
+						                      what, mc->decl->name ) );
+					}
+					m->checked_type = t;
+				}
+				ctx = saved;
+				st = CheckState::Done;
+			}
+
+			/// Registers a class's type, so that it can be used before its members
+			/// are checked
+			void register_class( ASTNodeStatementClass &c ) {
+				fail_if( find_type( c.name, 0 ) != nullptr,
+				         std::format( "CLASS {}: {} is already a type", c.name, c.name ) );
+				auto t = prog.types.get_class( c, c.name );
+				auto &ci = prog.classes[t];
+				ci.decl = &c;
+				ci.type = t;
+			}
+
+			/// Sorts a class's members and functions into constructors, the
+			/// destructor and member functions
+			void collect_class( class_info &ci ) {
+				auto const &c = *ci.decl;
+				fail_if( not c.operators.empty( ),
+				         std::format( "CLASS {}: operators in a CLASS are not supported yet",
+				                      c.name ) );
+				for( auto const &v : c.variables ) {
+					auto const &name = v->identifier->identifier_name;
+					fail_if( find_member( ci, name ) != nullptr,
+					         std::format( "CLASS {}: {} is declared twice", c.name, name ) );
+					fail_if( is_me( name ), std::format( "CLASS {}: ME cannot be a member name",
+					                                     c.name ) );
+					ci.members.push_back( v.get( ) );
+					prog.member_of[v.get( )] = &ci;
+				}
+				for( auto const &fn : c.functions ) {
+					auto *f = dynamic_cast<ASTNodeStatementFunctionUser *>( fn.get( ) );
+					fail_if( not f, "Unexpected member function" );
+					f->owner = &c;
+					if( f->name == c.name ) {
+						f->is_constructor = true;
+						fail_if( static_cast<bool>( f->result_type ),
+						         std::format( "CLASS {}: a constructor has no result type", c.name ) );
+						ci.constructors.push_back( f );
+					} else if( f->name.starts_with( '~' ) ) {
+						f->is_destructor = true;
+						fail_if( ci.destructor != nullptr,
+						         std::format( "CLASS {} has more than one destructor", c.name ) );
+						fail_if( static_cast<bool>( f->result_type ),
+						         std::format( "CLASS {}: a destructor has no result type", c.name ) );
+						ci.destructor = f;
+					} else {
+						fail_if( find_member( ci, f->name ) != nullptr,
+						         std::format( "CLASS {}: {} is both a member variable and a "
+						                      "member function",
+						                      c.name, f->name ) );
+						ci.methods.push_back( f );
+					}
+				}
+			}
+
+			/// After the signatures are known: the copy and default constructors
+			void classify_constructors( class_info &ci ) {
+				if( ci.constructors.empty( ) ) {
+					ci.has_default_constructor = true;
+					return;
+				}
+				for( auto *f : ci.constructors ) {
+					// Copying is always memberwise, so a constructor cannot take the
+					// place of the copy
+					fail_if( f->params.size( ) == 1 and f->params[0]->type and
+					           f->params[0]->checked_type == ci.type,
+					         std::format( "CLASS {}: a constructor cannot take just a {}.  "
+					                      "Copying always copies each member variable",
+					                      ci.decl->name, ci.decl->name ) );
+					if( accepts_count( *f, 0 ) ) {
+						fail_if( ci.has_default_constructor,
+						         std::format( "CLASS {} has more than one constructor that "
+						                      "takes no arguments",
+						                      ci.decl->name ) );
+						ci.has_default_constructor = true;
+						ci.default_constructor = f;
+					}
+				}
+			}
+
+			[[nodiscard]] bool compute_needs_destroy( class_info &ci ) {
+				if( ci.destructor ) {
+					ci.needs_destroy = true;
+					return true;
+				}
+				for( auto const *m : ci.members ) {
+					if( auto *mc = class_of( m->checked_type ); mc and compute_needs_destroy( *mc ) ) {
+						ci.needs_destroy = true;
+					}
+				}
+				return ci.needs_destroy;
+			}
+
+			/// The variable an assignable expression refers to: a variable, a
+			/// parameter, ME, or a member of one of them.  Null otherwise
+			[[nodiscard]] static ASTNode const *lvalue_root( ASTNodeExpression const &e ) {
+				if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &e ); id ) {
+					return id->declaration;
+				}
+				if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( &e );
+				    m ) {
+					return lvalue_root( *m->object );
+				}
+				return nullptr;
+			}
+
+			TypePtr check_construct( ASTNodeExpressionFunctionCall &call, class_info &ci ) {
+				call.constructs = true;
+				ensure_members( ci );
+				auto args = std::vector<ASTNodeExpression *>( );
+				for( auto &p : call.params ) {
+					args.push_back( p.get( ) );
+				}
+				if( args.size( ) == 1 and not is_untyped_literal( *args[0] ) and
+				    check_expr( *args[0], nullptr ) == ci.type ) {
+					// The implicit copy
+					return ci.type;
+				}
+				if( ci.constructors.empty( ) ) {
+					fail_if( not args.empty( ),
+					         std::format( "CLASS {} declares no constructors, so it is made with "
+					                      "no arguments",
+					                      ci.decl->name ) );
+					return ci.type;
+				}
+				auto candidates = std::vector<ASTNodeStatementFunctionUser *>( );
+				for( auto *f : ci.constructors ) {
+					if( accepts_count( *f, args.size( ) ) ) {
+						candidates.push_back( f );
+					}
+				}
+				fail_if( candidates.empty( ),
+				         std::format( "CLASS {} has no constructor taking {} argument{}",
+				                      ci.decl->name, args.size( ), args.size( ) == 1 ? "" : "s" ) );
+				call.target = resolve_among( ci.decl->name, "constructor", candidates, args, nullptr );
+				check_access( call.target->access, ci,
+				              std::format( "This constructor of {}", ci.decl->name ) );
+				return ci.type;
+			}
+
+			/// A call of a member function, on an object or on ME
+			[[nodiscard]] ASTNodeStatementFunctionUser *
+			resolve_method( class_info &ci, std::string const &name,
+			                std::vector<ASTNodeExpression *> const &args ) {
+				auto candidates = std::vector<ASTNodeStatementFunctionUser *>( );
+				for( auto *f : ci.methods ) {
+					if( f->name == name and accepts_count( *f, args.size( ) ) ) {
+						candidates.push_back( f );
+					}
+				}
+				fail_if( find_member( ci, name ) != nullptr,
+				         std::format( "{} is a member variable of CLASS {}, not a function", name,
+				                      ci.decl->name ) );
+				fail_if( candidates.empty( ),
+				         std::format( "There is no FUNCTION {}.{} taking {} argument{}",
+				                      ci.decl->name, name, args.size( ),
+				                      args.size( ) == 1 ? "" : "s" ) );
+				auto *target = resolve_among( ci.decl->name + "." + name, "FUNCTION",
+				                              candidates, args, nullptr );
+				check_access( target->access, ci,
+				              std::format( "FUNCTION {}.{}", ci.decl->name, name ) );
+				return target;
+			}
+
 			// ************************************************************
 			// Names and types
 			// ************************************************************
@@ -161,7 +432,8 @@ namespace daw::basically::check {
 				s.names.emplace_back( name, decl );
 			}
 
-			[[nodiscard]] ASTNode const *find_name( std::string_view name ) const {
+			/// A variable or parameter of the current function
+			[[nodiscard]] ASTNode const *find_local( std::string_view name ) const {
 				if( ctx ) {
 					for( auto it = ctx->scopes.rbegin( ); it != ctx->scopes.rend( );
 					     ++it ) {
@@ -170,7 +442,7 @@ namespace daw::basically::check {
 						}
 					}
 				}
-				return globals.find_name( name );
+				return nullptr;
 			}
 
 			[[nodiscard]] TypePtr find_alias( std::string_view name ) const {
@@ -199,6 +471,11 @@ namespace daw::basically::check {
 				auto info = type_info{ TypeKind::Boolean, 0 };
 				if( builtin_type_info( name, info ) ) {
 					return prog.types.get( name, rank );
+				}
+				for( auto const &[t, ci] : prog.classes ) {
+					if( t->identifier == name ) {
+						return rank == 0 ? t : prog.types.get( name, rank );
+					}
 				}
 				return nullptr;
 			}
@@ -320,7 +597,8 @@ namespace daw::basically::check {
 					return;
 				}
 				states[&f] = CheckState::InProgress;
-				auto context = function_context{ &f, not f.result_type };
+				auto context = function_context{
+				  &f, not f.result_type and not f.is_constructor and not f.is_destructor };
 				auto *saved = std::exchange( ctx, &context );
 				ctx->scopes.emplace_back( );
 				for( auto const &param : f.params ) {
@@ -382,10 +660,21 @@ namespace daw::basically::check {
 						candidates.push_back( c.function );
 					}
 				}
+				auto const kind = want_operator ? "OPERATOR" : "FUNCTION";
 				fail_if( candidates.empty( ),
-				         std::format( "There is no {} {} taking {} argument{}",
-				                      want_operator ? "OPERATOR" : "FUNCTION", name,
+				         std::format( "There is no {} {} taking {} argument{}", kind, name,
 				                      args.size( ), args.size( ) == 1 ? "" : "s" ) );
+				return resolve_among( name, kind, candidates, args, literal_hint );
+			}
+
+			/// Chooses among candidates that accept the number of arguments: the
+			/// best match of the argument types.  A generic candidate is
+			/// instantiated for the argument types
+			[[nodiscard]] ASTNodeStatementFunctionUser *
+			resolve_among( std::string const &name, std::string_view kind,
+			               std::vector<ASTNodeStatementFunctionUser *> const &candidates,
+			               std::vector<ASTNodeExpression *> const &args,
+			               TypePtr literal_hint ) {
 				auto arg_types = std::vector<TypePtr>( args.size( ) );
 				auto check_args_for = [&]( ASTNodeStatementFunctionUser const &f ) {
 					for( std::size_t n = 0; n < args.size( ); ++n ) {
@@ -436,8 +725,7 @@ namespace daw::basically::check {
 						}
 					}
 					fail_if( best_score < 0,
-					         std::format( "No {} matches the arguments of {}",
-					                      want_operator ? "OPERATOR" : "FUNCTION", name ) );
+					         std::format( "No {} matches the arguments of {}", kind, name ) );
 					fail_if( ambiguous, std::format( "The call of {} is ambiguous", name ) );
 					check_args_for( *chosen );
 				}
@@ -452,9 +740,8 @@ namespace daw::basically::check {
 					if( param->is_mutable ) {
 						// The parameter refers to the argument, so the argument has to be
 						// a variable of exactly the parameter's type
-						auto const *id = dynamic_cast<ASTNodeIdentifier const *>( args[n] );
-						fail_if( not id or
-						           dynamic_cast<ASTNodeStatementConst const *>( id->declaration ),
+						auto const *root = lvalue_root( *args[n] );
+						fail_if( not root or dynamic_cast<ASTNodeStatementConst const *>( root ),
 						         std::format( "Argument {} of {} is passed to the MUTABLE "
 						                      "parameter {}, so it must be a variable",
 						                      n + 1, name, param->name ) );
@@ -646,6 +933,9 @@ namespace daw::basically::check {
 
 			TypePtr check_call( ASTNodeExpressionFunctionCall &call, TypePtr hint ) {
 				if( auto t = find_type( call.identifier, 0 ); t ) {
+					if( auto *ci = class_of( t ); ci ) {
+						return check_construct( call, *ci );
+					}
 					// A type name: construction, Type() or Type( value )
 					fail_if( is_aggregate( t ), std::format( "Constructing a {} is not "
 					                                         "supported yet",
@@ -663,6 +953,11 @@ namespace daw::basically::check {
 					args.push_back( p.get( ) );
 				}
 				(void)hint;
+				// Inside a member function, a member function's name calls it on ME
+				if( auto *ci = current_class( ); ci and has_method( *ci, call.identifier ) ) {
+					call.target = resolve_method( *ci, call.identifier, args );
+					return call.target->checked_result_type;
+				}
 				call.target = resolve_call( call.identifier, false, args, nullptr );
 				return call.target->checked_result_type;
 			}
@@ -687,24 +982,73 @@ namespace daw::basically::check {
 					fail( "String values are not supported yet" );
 				}
 				if( auto *p = dynamic_cast<ASTNodeIdentifier *>( &e ); p ) {
-					auto const *decl = find_name( p->identifier_name );
-					fail_if( not decl, std::format( "{} is not declared", p->identifier_name ) );
+					auto const &name = p->identifier_name;
+					if( is_me( name ) ) {
+						auto *ci = current_class( );
+						fail_if( not ci, "ME can only be used in the functions of a CLASS" );
+						// ME's declaration is the member function it is in
+						p->declaration = ctx->function;
+						return ci->type;
+					}
+					if( auto const *decl = find_local( name ); decl ) {
+						p->declaration = decl;
+						return decl_type( decl );
+					}
+					// Inside a member function, a member's name is ME.name
+					if( auto *ci = current_class( ); ci ) {
+						if( auto *m = find_member( *ci, name ); m ) {
+							ensure_members( *ci );
+							p->declaration = m;
+							return m->checked_type;
+						}
+					}
+					auto const *decl = globals.find_name( name );
+					fail_if( not decl, std::format( "{} is not declared", name ) );
 					p->declaration = decl;
 					return decl_type( decl );
 				}
 				if( auto *p = dynamic_cast<ASTNodeExpressionOperatorBuiltinAssignment *>( &e );
 				    p ) {
-					auto *target = dynamic_cast<ASTNodeIdentifier *>( p->left.get( ) );
-					fail_if( not target, "Only variables can be assigned to yet" );
-					auto t = check_expr( *target, nullptr );
-					fail_if( dynamic_cast<ASTNodeStatementConst const *>( target->declaration ),
-					         std::format( "{} is a CONST and cannot be assigned to",
-					                      target->identifier_name ) );
+					auto t = check_expr( *p->left, nullptr );
+					auto const *root = lvalue_root( *p->left );
+					fail_if( not root, "Only a variable, or a member of one, can be assigned to" );
+					fail_if( dynamic_cast<ASTNodeStatementConst const *>( root ),
+					         "A CONST cannot be assigned to" );
 					fail_if( is_aggregate( t ), "Assigning a String or array is not supported "
 					                            "yet" );
-					require_convertible( check_expr( *p->right, t ), t,
-					                     std::format( "Assignment to {}", target->identifier_name ) );
+					require_convertible( check_expr( *p->right, t ), t, "The assignment" );
 					return t;
+				}
+				if( auto *p = dynamic_cast<ASTNodeExpressionMemberAccess *>( &e ); p ) {
+					auto t = check_expr( *p->object, nullptr );
+					auto *ci = t ? class_of( t ) : nullptr;
+					fail_if( not ci, std::format( "A {} has no member variables, so .{} is not "
+					                              "valid",
+					                              type_name( t ), p->member ) );
+					ensure_members( *ci );
+					auto *m = find_member( *ci, p->member );
+					fail_if( not m and has_method( *ci, p->member ),
+					         std::format( "{} is a member function of CLASS {}; call it with ( )",
+					                      p->member, ci->decl->name ) );
+					fail_if( not m, std::format( "CLASS {} has no member {}", ci->decl->name,
+					                             p->member ) );
+					check_access( m->access, *ci,
+					              std::format( "The member variable {}.{}", ci->decl->name,
+					                           p->member ) );
+					p->declaration = m;
+					return m->checked_type;
+				}
+				if( auto *p = dynamic_cast<ASTNodeExpressionMethodCall *>( &e ); p ) {
+					auto t = check_expr( *p->object, nullptr );
+					auto *ci = t ? class_of( t ) : nullptr;
+					fail_if( not ci, std::format( "Member functions of {} are not supported yet",
+					                              type_name( t ) ) );
+					auto args = std::vector<ASTNodeExpression *>( );
+					for( auto &a : p->params ) {
+						args.push_back( a.get( ) );
+					}
+					p->target = resolve_method( *ci, p->method, args );
+					return p->target->checked_result_type;
 				}
 				if( auto *p = dynamic_cast<ASTNodeExpressionOperatorCall *>( &e ); p ) {
 					return check_operator( *p, hint );
@@ -742,6 +1086,8 @@ namespace daw::basically::check {
 			void check_return( ASTNodeStatementReturn &r ) {
 				fail_if( not ctx, "RETURN outside of a function" );
 				auto &f = *ctx->function;
+				fail_if( r.expression and ( f.is_constructor or f.is_destructor ),
+				         "A constructor or destructor cannot RETURN a value" );
 				if( not r.expression ) {
 					fail_if( static_cast<bool>( f.result_type ),
 					         std::format( "RETURN needs a {} value", type_name( f.checked_result_type ) ) );
@@ -906,7 +1252,7 @@ namespace daw::basically::check {
 				if( ctx ) {
 					message = std::format( "In {} {}: {}",
 					                       is_operator( *ctx->function ) ? "OPERATOR" : "FUNCTION",
-					                       ctx->function->name, message );
+					                       function_label( *ctx->function ), message );
 				}
 				for( auto const &w : prog.warnings ) {
 					if( w == message ) {
@@ -955,6 +1301,13 @@ namespace daw::basically::check {
 				fail_if( not t, std::format( "VAR {} needs a type or a value", name ) );
 				fail_if( is_aggregate( t ), "String and array variables are not supported "
 				                            "yet" );
+				if( auto *ci = class_of( t ); ci ) {
+					ensure_members( *ci );
+					fail_if( not v.rhs and not ci->has_default_constructor,
+					         std::format( "VAR {} needs a value, as CLASS {} has no constructor "
+					                      "that takes no arguments",
+					                      name, ci->decl->name ) );
+				}
 				v.checked_type = t;
 				declare( name, &v );
 			}
@@ -1036,8 +1389,8 @@ namespace daw::basically::check {
 				if( auto *p = dynamic_cast<ASTNodeStatementConst *>( &n ); p ) {
 					auto t = check_expr( *p->value, nullptr );
 					fail_if( not t, std::format( "CONST {} needs a value", p->name ) );
-					fail_if( is_aggregate( t ), "String and array constants are not "
-					                            "supported yet" );
+					fail_if( is_aggregate( t ) or is_class( t ),
+					         "String, array and class constants are not supported yet" );
 					declare( p->name, p );
 					return;
 				}
@@ -1092,8 +1445,183 @@ namespace daw::basically::check {
 				return result;
 			}
 
+			// ************************************************************
+			// What functions change
+			// ************************************************************
+			/// The variable an expression refers to, for working out what a
+			/// function changes.  A member's name inside a member function is ME,
+			/// which is the function itself
+			[[nodiscard]] ASTNode const *changed_root( ASTNodeExpression const *e,
+			                                         ASTNodeStatementFunctionUser const &self ) const {
+				if( not e ) {
+					return nullptr;
+				}
+				if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( e ); id ) {
+					if( prog.member_of.contains( id->declaration ) ) {
+						return &self;
+					}
+					return id->declaration;
+				}
+				if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( e ); m ) {
+					return changed_root( m->object.get( ), self );
+				}
+				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( e ); b ) {
+					return changed_root( b->expression.get( ), self );
+				}
+				return nullptr;
+			}
+
+			template<typename Args>
+			[[nodiscard]] bool passes_mutable( ASTNodeStatementFunctionUser const *target,
+			                                   Args const &args, ASTNode const *root,
+			                                   ASTNodeStatementFunctionUser const &self ) const {
+				if( not target ) {
+					return false;
+				}
+				for( std::size_t n = 0; n < args.size( ) and n < target->params.size( ); ++n ) {
+					if( target->params[n]->is_mutable and
+					    changed_root( &*args[n], self ) == root ) {
+						return true;
+					}
+				}
+				return false;
+			}
+
+			/// Whether n can change root: by assigning to it or a member of it,
+			/// passing it as a MUTABLE argument, or calling a member function on it
+			/// that changes ME
+			[[nodiscard]] bool changes( ASTNode const *n, ASTNode const *root,
+			                            ASTNodeStatementFunctionUser const &self ) const {
+				if( not n ) {
+					return false;
+				}
+				auto any = [&]( auto const &nodes ) {
+					for( auto const &item : nodes ) {
+						if( changes( item.get( ), root, self ) ) {
+							return true;
+						}
+					}
+					return false;
+				};
+				if( auto const *b = dynamic_cast<ASTNodeBlock const *>( n ); b ) {
+					return any( b->body );
+				}
+				if( auto const *v = dynamic_cast<ASTNodeStatementVar const *>( n ); v ) {
+					return changes( v->rhs.get( ), root, self );
+				}
+				if( auto const *i = dynamic_cast<ASTNodeStatementIfElseEndIf const *>( n ); i ) {
+					if( i->static_condition ) {
+						return changes( *i->static_condition ? i->true_block.get( )
+						                                     : i->false_block.get( ),
+						                root, self );
+					}
+					return changes( i->condition.get( ), root, self ) or
+					       changes( i->true_block.get( ), root, self ) or
+					       changes( i->false_block.get( ), root, self );
+				}
+				if( auto const *l = dynamic_cast<ASTNodeStatementLoopLoopEndLoop const *>( n ); l ) {
+					return changes( l->loop_body.get( ), root, self ) or
+					       changes( l->step_body.get( ), root, self );
+				}
+				if( auto const *sw = dynamic_cast<ASTNodeStatementSwitch const *>( n ); sw ) {
+					if( changes( sw->expression.get( ), root, self ) or
+					    changes( sw->default_body.get( ), root, self ) ) {
+						return true;
+					}
+					for( auto const &c : sw->cases ) {
+						if( changes( c->body.get( ), root, self ) ) {
+							return true;
+						}
+						for( auto const &v : c->values ) {
+							if( changes( v->first.get( ), root, self ) or
+							    changes( v->last.get( ), root, self ) ) {
+								return true;
+							}
+						}
+					}
+					return false;
+				}
+				if( auto const *r = dynamic_cast<ASTNodeStatementReturn const *>( n ); r ) {
+					return changes( r->expression.get( ), root, self );
+				}
+				if( auto const *a =
+				      dynamic_cast<ASTNodeExpressionOperatorBuiltinAssignment const *>( n );
+				    a ) {
+					return changed_root( a->left.get( ), self ) == root or
+					       changes( a->right.get( ), root, self );
+				}
+				if( auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( n ); op ) {
+					auto args = std::vector<ASTNodeExpression const *>( );
+					if( op->left ) {
+						args.push_back( op->left.get( ) );
+					}
+					args.push_back( op->right.get( ) );
+					return changes( op->left.get( ), root, self ) or
+					       changes( op->right.get( ), root, self ) or
+					       passes_mutable( op->target, args, root, self );
+				}
+				if( auto const *c = dynamic_cast<ASTNodeExpressionFunctionCall const *>( n ); c ) {
+					// A member function called by name runs on ME
+					bool const on_me = c->target and c->target->owner and not c->constructs and
+					                   c->target->mutates_me and root == &self;
+					return on_me or any( c->params ) or
+					       passes_mutable( c->target, c->params, root, self );
+				}
+				if( auto const *c = dynamic_cast<ASTNodeExpressionMethodCall const *>( n ); c ) {
+					return ( c->target and c->target->mutates_me and
+					         changed_root( c->object.get( ), self ) == root ) or
+					       changes( c->object.get( ), root, self ) or any( c->params ) or
+					       passes_mutable( c->target, c->params, root, self );
+				}
+				if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( n ); m ) {
+					return changes( m->object.get( ), root, self );
+				}
+				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( n ); b ) {
+					return changes( b->expression.get( ), root, self );
+				}
+				if( auto const *c = dynamic_cast<ASTNodeExpressionConvert const *>( n ); c ) {
+					return changes( c->expression.get( ), root, self );
+				}
+				return false;
+			}
+
+			/// Works out which member functions change ME, and which class
+			/// parameters a function changes and so needs its own copy of
+			void analyse_changes( ) {
+				bool changed = true;
+				while( changed ) {
+					// A member function that calls one that changes ME changes it too,
+					// so repeat until nothing more is found
+					changed = false;
+					for( auto const *cf : prog.functions ) {
+						auto &f = const_cast<ASTNodeStatementFunctionUser &>( *cf );
+						if( f.owner and not f.mutates_me and changes( f.body.get( ), &f, f ) ) {
+							f.mutates_me = true;
+							changed = true;
+						}
+					}
+				}
+				for( auto const *cf : prog.functions ) {
+					auto &f = const_cast<ASTNodeStatementFunctionUser &>( *cf );
+					for( auto &param : f.params ) {
+						param->needs_copy = is_class( param->checked_type ) and
+						                    not param->is_mutable and
+						                    changes( f.body.get( ), param.get( ), f );
+					}
+				}
+			}
+
 			void run( ASTNodeBlock &root ) {
-				// Top level ALIASes first, as signatures can use them
+				// Class types first, as everything else can use them
+				for( auto &item : root.body ) {
+					if( auto *c = dynamic_cast<ASTNodeStatementClass *>( item.get( ) ); c ) {
+						register_class( *c );
+					}
+				}
+				for( auto &[t, ci] : prog.classes ) {
+					collect_class( ci );
+				}
+				// Top level ALIASes next, as signatures can use them
 				for( auto &item : root.body ) {
 					if( auto *a = dynamic_cast<ASTNodeStatementAlias *>( item.get( ) ); a ) {
 						check_stmt( *a );
@@ -1114,7 +1642,8 @@ namespace daw::basically::check {
 						                      d->name ) );
 						callables.push_back( callable{ d->name, false, make_intrinsic( *d ) } );
 					} else if( dynamic_cast<ASTNodeStatementAlias *>( node ) or
-					           dynamic_cast<ASTNodeStatementConst *>( node ) ) {
+					           dynamic_cast<ASTNodeStatementConst *>( node ) or
+					           dynamic_cast<ASTNodeStatementClass *>( node ) ) {
 						continue;
 					} else {
 						fail( std::format( "A top level {} is not supported yet",
@@ -1126,10 +1655,19 @@ namespace daw::basically::check {
 					// can check their arguments against them
 					prepare_signature( *c.function );
 				}
+				for( auto &[t, ci] : prog.classes ) {
+					for( auto *f : class_functions( ci ) ) {
+						prepare_signature( *f );
+					}
+					classify_constructors( ci );
+				}
 				for( auto &item : root.body ) {
 					if( auto *c = dynamic_cast<ASTNodeStatementConst *>( item.get( ) ); c ) {
 						check_stmt( *c );
 					}
+				}
+				for( auto &[t, ci] : prog.classes ) {
+					ensure_members( ci );
 				}
 				check_main( );
 				// callables grows as instances are made, so index rather than iterate
@@ -1139,6 +1677,25 @@ namespace daw::basically::check {
 						ensure_checked( *f );
 					}
 				}
+				for( auto &[t, ci] : prog.classes ) {
+					for( auto *f : class_functions( ci ) ) {
+						if( not f->is_generic( ) ) {
+							ensure_checked( *f );
+						}
+					}
+					(void)compute_needs_destroy( ci );
+				}
+				analyse_changes( );
+			}
+
+			[[nodiscard]] static std::vector<ASTNodeStatementFunctionUser *>
+			class_functions( class_info const &ci ) {
+				auto result = ci.constructors;
+				result.insert( result.end( ), ci.methods.begin( ), ci.methods.end( ) );
+				if( ci.destructor ) {
+					result.push_back( ci.destructor );
+				}
+				return result;
 			}
 		};
 	} // namespace

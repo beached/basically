@@ -72,7 +72,10 @@ namespace daw::basically::ast {
 				b.CreateCondBr( lhs, merge, rhs_block );
 			}
 			b.SetInsertPoint( rhs_block );
+			// Temporaries of the right operand only exist when it runs
+			auto const mark = state.temporaries.size( );
 			auto *rhs = right.generate_code( state );
+			state.flush_temporaries( mark );
 			auto *rhs_end = b.GetInsertBlock( );
 			b.CreateBr( merge );
 			b.SetInsertPoint( merge );
@@ -174,6 +177,9 @@ namespace daw::basically::ast {
 			}
 			return llvm::ConstantInt::get( llvm::Type::getInt1Ty( state.ctx ),
 			                               *static_value ? 1U : 0U );
+		}
+		if( target and check::is_class( checked_type ) ) {
+			return state.class_temporary( *this );
 		}
 		if( target ) {
 			// An OPERATOR defined in Basically, in the prelude or the program

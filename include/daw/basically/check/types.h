@@ -19,8 +19,8 @@
 namespace daw::basically::check {
 	using TypePtr = ast::ASTNodeExpressionTypeName const *;
 
-	/// What the compiler knows about a type.  Classes, Char and the reflection
-	/// types come later
+	/// What the compiler knows about a type.  Char and the reflection types
+	/// come later
 	enum class TypeKind {
 		Boolean,
 		SignedInteger,
@@ -29,7 +29,8 @@ namespace daw::basically::check {
 		String,
 		Byte,
 		CodePoint,
-		Array
+		Array,
+		Class
 	};
 
 	struct type_info {
@@ -77,6 +78,9 @@ namespace daw::basically::check {
 		if( t->rank > 0 ) {
 			return { TypeKind::Array, 0 };
 		}
+		if( t->class_decl ) {
+			return { TypeKind::Class, 0 };
+		}
 		auto result = type_info{ TypeKind::Boolean, 0 };
 		daw_fail_if( not builtin_type_info( t->identifier, result ),
 		             "Unknown type " + t->identifier );
@@ -94,6 +98,7 @@ namespace daw::basically::check {
 		case TypeKind::Byte:
 		case TypeKind::CodePoint:
 		case TypeKind::Array:
+		case TypeKind::Class:
 			return false;
 		}
 		return false;
@@ -127,9 +132,20 @@ namespace daw::basically::check {
 		case TypeKind::Float:
 		case TypeKind::Byte:
 		case TypeKind::CodePoint:
+		case TypeKind::Class:
 			return false;
 		}
 		return false;
+	}
+
+	[[nodiscard]] inline bool is_class( TypePtr t ) {
+		return get_type_info( t ).kind == TypeKind::Class;
+	}
+
+	/// Types whose values are passed as a pointer to the value: String, arrays
+	/// and classes
+	[[nodiscard]] inline bool passed_by_pointer( TypePtr t ) {
+		return is_aggregate( t ) or is_class( t );
 	}
 
 	/// The implicit conversions: the identity, and widening that keeps the
@@ -153,6 +169,8 @@ namespace daw::basically::check {
 		case TypeKind::Byte:
 		case TypeKind::CodePoint:
 		case TypeKind::Array:
+		case TypeKind::Class:
+			// Different classes do not convert; the same class is the identity
 			return false;
 		}
 		return false;
@@ -183,6 +201,14 @@ namespace daw::basically::check {
 			}
 			types.push_back(
 			  daw::make_unique<ast::ASTNodeExpressionTypeName>( name, rank ) );
+			return types.back( ).get( );
+		}
+
+		/// Interns the type of a class
+		[[nodiscard]] TypePtr get_class( ast::ASTNodeStatementClass const &decl,
+		                                 daw::string_view name ) {
+			types.push_back( daw::make_unique<ast::ASTNodeExpressionTypeName>( name ) );
+			types.back( )->class_decl = &decl;
 			return types.back( ).get( );
 		}
 	};

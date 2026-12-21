@@ -56,13 +56,40 @@ namespace daw::basically::ast {
 		b.SetInsertPoint( entry );
 		state.current_function = this;
 
+		unsigned next_arg = 0;
+		state.current_sret = nullptr;
+		state.current_me = nullptr;
+		if( checked_result_type and check::is_class( checked_result_type ) ) {
+			state.current_sret = func->getArg( next_arg++ );
+			state.current_sret->setName( "result" );
+		}
+		if( owner ) {
+			// ME's declaration is the function itself
+			state.current_me = func->getArg( next_arg++ );
+			state.current_me->setName( "ME" );
+			state.storage[this] = state.current_me;
+		}
+		state.scopes.clear( );
+		state.temporaries.clear( );
+		state.push_scope( );
+
 		// Parameters are stored in locals, so that a function can change its
-		// copy.  String and array parameters are passed as read-only pointers
+		// copy.  String, array and class parameters are passed as read-only
+		// pointers; a class parameter the function changes gets its own copy
 		for( std::size_t n = 0; n < params.size( ); ++n ) {
 			auto const &param = *params[n];
-			auto *arg = func->getArg( static_cast<unsigned>( n ) );
+			auto *arg = func->getArg( next_arg++ );
 			arg->setName( param.name );
-			if( param.is_mutable or check::is_aggregate( param.checked_type ) ) {
+			if( check::is_class( param.checked_type ) and not param.is_mutable and
+			    param.needs_copy ) {
+				auto *copy =
+				  state.create_local( state.class_type( param.checked_type ), param.name );
+				state.copy_object( param.checked_type, copy, arg );
+				state.add_cleanup( copy, param.checked_type, &param );
+				state.storage[&param] = copy;
+				continue;
+			}
+			if( param.is_mutable or check::passed_by_pointer( param.checked_type ) ) {
 				// The argument's storage is used directly
 				state.storage[&param] = arg;
 				continue;
@@ -84,6 +111,7 @@ namespace daw::basically::ast {
 		if( not state.block_terminated( ) ) {
 			auto *last = b.GetInsertBlock( );
 			if( not checked_result_type ) {
+				state.emit_cleanups( 0 );
 				b.CreateRetVoid( );
 			} else if( last != entry and llvm::pred_empty( last ) ) {
 				b.CreateUnreachable( );
@@ -92,7 +120,10 @@ namespace daw::basically::ast {
 				                " can reach its end without a RETURN" );
 			}
 		}
+		state.scopes.clear( );
 		state.current_function = nullptr;
+		state.current_me = nullptr;
+		state.current_sret = nullptr;
 		return nullptr;
 	}
 } // namespace daw::basically::ast
