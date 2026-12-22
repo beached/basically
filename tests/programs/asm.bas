@@ -31,16 +31,17 @@ endfunction
 
 ' The time stamp counter, in two named registers
 unsafe function Ticks( ) as UInt64
-	var low = 0 as UInt32
-	var high = 0 as UInt32
 	if std.target.arch = "x86_64" then
+	    var low = 0 as UInt32
+	    var high = 0 as UInt32
 		asm "rdtsc" outputs( low = "={eax}", high = "={edx}" )
+	    return ( high as UInt64 << 32 ) | low as UInt64
 	elseif std.target.arch = "aarch64" then
 		var ticks = 0 as UInt64
 		asm "mrs $0, cntvct_el0" outputs( ticks = "=r" )
 		return ticks
 	endif
-	return ( high as UInt64 << 32 ) | low as UInt64
+	return 0
 endfunction
 
 ' A Boolean and a Handle as operands

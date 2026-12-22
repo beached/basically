@@ -237,4 +237,33 @@ namespace daw::basically::ast {
 	};
 	using ASTNodeExpressionArrayLiteralPtr =
 	  daw::unique_ptr<ASTNodeExpressionArrayLiteral>;
+
+	/// An object a CONST worked out while compiling has: the value of each of
+	/// its class's member variables, in order.  It is made without running a
+	/// constructor, as the values are those the object had
+	struct ASTNodeExpressionConstantObject : ASTNodeExpression {
+		/// The class's name, as its type is found by
+		std::string class_name;
+		daw::vector<ASTNodeExpressionPtr> values;
+
+		explicit ASTNodeExpressionConstantObject( std::string name, daw::vector<ASTNodeExpressionPtr> member_values )
+		  : class_name( std::move( name ) )
+		  , values( std::move( member_values ) ) {}
+
+		[[nodiscard]] inline std::string to_json( ) const override {
+			return std::format( R"({{"type":"constant object","class":"{}","values":{}}})", class_name,
+			                    ast::to_json( values ) );
+		}
+
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			return daw::make_unique<ASTNodeExpressionConstantObject>( class_name, postfix_impl::clone_all( values ) );
+		}
+
+		[[nodiscard]] llvm::Value *
+		generate_code( compile::generate_code_state &state ) const override;
+
+		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
+			return IsConstant::Yes;
+		}
+	};
 } // namespace daw::basically::ast

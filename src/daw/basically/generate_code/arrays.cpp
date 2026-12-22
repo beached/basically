@@ -1024,4 +1024,9 @@ namespace daw::basically::ast {
 	  compile::generate_code_state &state ) const {
 		return state.object_temporary( *this );
 	}
+
+	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionConstantObject::generate_code(
+	  compile::generate_code_state &state ) const {
+		return state.object_temporary( *this );
+	}
 } // namespace daw::basically::ast

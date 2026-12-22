@@ -65,6 +65,7 @@ set( SOURCE_FILES
 		 src/daw/basically/generate_code/statement_try.cpp
 		 src/daw/basically/generate_code/statement_var.cpp
 		 src/daw/basically/emit.cpp
+		 src/daw/basically/evaluate.cpp
 		 src/daw/basically/lexer.cpp
 		 src/daw/basically/parser.cpp
 		 )
@@ -74,7 +75,7 @@ target_compile_features( ${PROJECT_NAME} PRIVATE cxx_std_26 )
 # lib/ holds Basically source, such as the prelude, that is #embed'ed into the compiler
 target_compile_options( ${PROJECT_NAME} PRIVATE "--embed-dir=${CMAKE_SOURCE_DIR}/lib" )
 target_include_directories( ${PROJECT_NAME} SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS} )
-llvm_map_components_to_libnames( llvm_libs Support Core IRReader Passes Target MC Object ObjCopy
+llvm_map_components_to_libnames( llvm_libs Support Core IRReader Passes Target MC Object ObjCopy OrcJIT
                                   AllTargetsCodeGens AllTargetsAsmParsers AllTargetsDescs
                                   AllTargetsInfos )
 # Where the libraries every program can use are, so that a program links and

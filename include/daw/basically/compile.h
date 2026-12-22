@@ -28,6 +28,12 @@ namespace daw::basically::compile {
 		/// that a large fixed array is a compile error, not a crash.  0 is no
 		/// limit
 		std::uint64_t stack_limit = 65536;
+		/// For compile-time evaluation: the expressions whose values are worked
+		/// out.  The IR is for the compiler's own machine, has no C main, and has
+		/// a function for each, basically_ctfe_entry_0 and so on, that passes its
+		/// value to the handlers in evaluate.h.  What cannot run while compiling
+		/// calls one that says why
+		std::vector<ast::ASTNodeExpression const *> evaluate{ };
 	};
 
 	/// Generates LLVM IR for a checked program and returns it as text.  When the

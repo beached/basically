@@ -215,7 +215,7 @@ Whole array
 
 #### Fixed Arrays
 * `Type[const size{, size...}]` is an array whose size is part of its type, like C's `int v[4]` or C++'s `std::array`.  Its elements are held in place: in its stack frame, or inside the object that has it.  It has no heap storage
-  * Each size is a constant the compiler works out: an integer literal, a `const` (including a class's), or `+`, `-` and `*` of them.  It must be at least 1
+  * Each size is a constant the compiler works out: an integer literal, a `const` (including a class's, and one worked out by running code), or `+`, `-`, `*`, `/` and `%` of them.  It must be at least 1
   * `Int32[const 4]` and `Int32[]` are different types, and so are `Int32[const 4]` and `Int32[const 5]`
 * `var a as Int32[const 4]` makes one with each element default constructed, so a class element needs a constructor that takes no arguments.  An array literal with one element for each makes one: `var b = { 1, 2, 3, 4 } as Int32[const 4]`, or a literal where a fixed array is expected, such as a `return` or an argument.  With several sizes, the elements are listed with the last index changing fastest
 * `a[i, j]` takes one index for each size.  A constant index out of range is a compile error; one worked out when the program runs is checked then, as for any array
@@ -272,15 +272,59 @@ private var n as Int64    ' a private class member
 ```
 
 ### Constants
-* `const name = expression` declares a constant.  The expression must be known at compile time
+* `const name = expression` declares a constant.  The expression must be known at compile time: a literal, another constant, or anything the compiler can work out by running it while compiling (see [Compile-Time Evaluation](#compile-time-evaluation))
 * Constants can be declared at the top level of a program, in a namespace, in a function, or in a class; they never change, so they are not global variables
 * A class's constant is `Class.name`, e.g. `geo.Point.origin_name`.  The class's functions, constants and member variable values use it by its name alone.  A `private const` can only be used by the class's own functions.  It does not belong to each object, so `p.origin_name` is an error
-* A constant is a number, a `Boolean`, or a `String`.  A `String` constant is built from literals, other `String` constants and `+`, and the compiler works out its text, e.g. `const title = app.name + " 1.0"`.  Class constants are not supported yet
+* A constant is a number, a `Boolean`, a `Char8`, a `Byte`, a `CodePoint`, a `String`, an array, or an object of a class.  A `String` constant built from literals, other `String` constants and `+` is worked out without running anything, e.g. `const title = app.name + " 1.0"`
 * An array constant, `const primes = { 2, 3, 5, 7 }`, is a fixed array (see [Fixed Arrays](#fixed-arrays)): its size never changes, so it is part of its type, `Int64[const 4]`.  `{...} as Int32[]` or `as Int32[const 4]` gives the element type
   * Its elements are numbers, `Boolean`s, `Char8`s or `Byte`s, as literals or constants.  They are stored once, in read-only data, and reading them, `foreach` and passing them to a read-only parameter copy nothing
   * It cannot be changed: assigning an element, a `foreach` that changes its element, `Fill`, `Reverse` and passing it as `mutable` are errors.  `var copy = primes` is a fixed array that can be changed, and `primes as Int64[]` an array whose size can change
   * An element at a constant index, and `Size()`, are constants, so `if primes[0] = 2 then` is decided when compiling, and `Int32[const primes[2]]` is a fixed array of 5
 * `std.target.arch` and `std.target.os` are the target's CPU and operating system, such as `"x86_64"`, `"aarch64"` or `"riscv64"`, and `"linux"`, `"macos"` or `"windows"`
+
+### Compile-Time Evaluation
+A constant whose value is not a literal is worked out while compiling, by running the code it calls.  Any function can run, recursive or not, with the same rules as when the program runs:
+```basic
+function Fib( n as Int64 ) as Int64
+	if n < 2 then
+		return n
+	endif
+	return Fib( n - 1 ) + Fib( n - 2 )
+endfunction
+
+const fib = Fib( 30 )            ' 832040, with no call left when the program runs
+
+class Board
+	var cells as Int64[const fib % 7]   ' a fixed array of 6
+endclass
+```
+* A constant can use other constants and call functions, but not variables or parameters
+* Its value can be a number, `Boolean`, `Char8`, `Byte`, `CodePoint`, `String`, an array of them, or an object of a class made of them, including its `private` members.  A `Handle`, an `Any`, a vector, a lambda, and a class with a destructor or copy constructor cannot be a constant
+  * An array of numbers, `Boolean`s, `Char8`s or `Byte`s is a fixed array in read-only data, as an array literal constant is.  An array of `String`s or objects is made where it is used
+  * An object is made from the values its members had, without running a constructor.  Each use is its own copy
+* It works out like a literal: an `if` on it is decided when compiling, and it can be a fixed array's size
+* What cannot be done while compiling is a compile error that says what and where: writing to standard output or a file, reading, a `lib` function, a system call, `asm`, and an error nothing catches.  Only the functions of the runtime library that work out values, such as those that format floats, can run
+* A precondition violation while compiling is a compile error, with its check and line, e.g. `it reached a precondition violation (index.range) in Pick at line 5`
+* `std.CompileError( message )` makes its message a compile error when it runs while compiling.  When the program runs it is a precondition violation
+* Working out one constant can take at most 10 seconds; `--const-eval-limit=seconds` changes that
+* How: the program checked so far is compiled for the compiler's own machine, and run with LLVM's JIT in a separate process, so a crash or an endless loop cannot stop the compiler.  Constants that nothing needs while checking are worked out together, at the end of checking, in one run
+
+`name as Type const` is a parameter that is a constant when the caller has one.  A call whose argument for it is a constant, or can be worked out while compiling, calls a version of the function made for that value, where the parameter is a `const`.  Other calls share the function itself.  `std.refl.can_evaluate( name )` tells which version this is, and the branch an `if` on it does not take is not checked:
+```basic
+function Scale( factor as Int64 const, value as Int64 ) as Int64
+	if std.refl.can_evaluate( factor ) then
+		const doubled = factor * 2     ' worked out while compiling
+		return value * doubled
+	endif
+	return value * factor * 2
+endfunction
+
+Scale( 5, x )        ' the version for 5
+Scale( n, x )        ' the shared version, for a variable n
+```
+* `const` parameters must have a type, and cannot be `mutable` or a pack.  Member functions cannot have them yet
+* `std.refl.evaluate( expression )` works out an expression's value while compiling, where it is used; it is an error when it cannot be.  `std.refl.can_evaluate( expression )` is `TRUE` when it can: it uses no variables, and does nothing that cannot be done while compiling.  A precondition violation or `std.CompileError` in it is still a compile error
+* This is how `std.Format`, `std.io.Print` and `std.io.PrintLn` check a constant format: the prelude parses it while compiling, checks it against the arguments' types, and the program uses the parsed format without parsing it again
 
 ### Loops
 * `for counter = start_expr to {const} last_expr {step {const} step_expr}`...`next`
@@ -590,6 +634,8 @@ endclass
 | `std.refl.rank( T )` | The number of dimensions of an array type, as an `Int64` constant |
 | `std.refl.isclass( T )` | A `Boolean` constant: `true` if `T` is a class |
 | `std.refl.valid( expression )` | A `Boolean` constant: `true` if the expression checks, including the generic functions it calls, for these types.  It is not evaluated |
+| `std.refl.evaluate( expression )` | The expression's value, worked out while compiling (see [Compile-Time Evaluation](#compile-time-evaluation)) |
+| `std.refl.can_evaluate( expression )` | A `Boolean` constant: `true` if the expression's value can be worked out while compiling |
 | `x is T` | `true` if `x` is of type `T`.  When `x` is an `Any`, inside the `if` branch `x` has type `T` |
 
 * `foreach m in std.refl.members( T )` copies its body for each member when compiling, as a `foreach` over a pack does.  In each copy, `m.name` is the member's name, `std.refl.typeof( m )` its type and `std.refl.typename( m )` its type's name.  `break` and `continue` work as in any loop.  `std.refl.member_functions` gives only `.name`
@@ -704,6 +750,7 @@ endfunction
 | `-march=cpu`, `-mcpu=cpu` | The CPU, such as `znver4`.  `native` is the machine the compiler runs on, with all of its features.  It is the default without `--target`, when LLVM knows the CPU, as it does for x86 and most AArch64.  `generic` makes code that runs on any CPU of the target, for programs that are run elsewhere |
 | `-mattr=features` | Target features, such as `+avx2,-sse4.1` |
 | `--stack-limit=bytes` | The most bytes one variable or temporary can have on the stack; more is a compile error.  The default is 65536, and 0 is no limit |
+| `--const-eval-limit=seconds` | The longest working out one constant while compiling can take; more is a compile error.  The default is 10 |
 | `--linker=program` | Links with `program` instead of `cc` |
 | `-L dir` | Also searches `dir` for `lib` libraries |
 | `--ast` | Prints the syntax tree as JSON |
@@ -743,6 +790,7 @@ endfunction
   * The type is `x`, `X`, `o` or `b` for an integer in hexadecimal, upper case hexadecimal, octal or binary, which `#` begins with `0x`, `0X`, `0o` or `0b`.  A negative integer is a `-` and its magnitude.  `e` is a float in scientific notation, e.g. `1.234e+03`
   * Without a precision or type, a float is the shortest text that reads back as it, as its `as String` is
   * A spec that does not apply to the value, such as `{:.2}` of an integer or `{:x}` of text, is a precondition violation
+* When the format is one the compiler can work out, a literal or a `String` constant, `std.Format`, `std.io.Print` and `std.io.PrintLn` check it when compiling: each of the mistakes above is a compile error that says which `{}` and argument it is.  The format is a `const` parameter, so the prelude parses and checks it with [compile-time evaluation](#compile-time-evaluation), and the program uses the parsed format.  A format made when the program runs is parsed and checked then
 * The text of a value is:
   * its `as String`, when it has one: numbers, `Boolean`, `String`, vectors, and a class with `operator as String`, which lets a class choose its own text
   * for an array, its elements' texts, e.g. `{1, 2, 3}`

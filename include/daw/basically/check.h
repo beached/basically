@@ -77,6 +77,9 @@ namespace daw::basically::check {
 	/// The result of checking a program: the types, the typed copies of generic
 	/// functions, and what to generate code for
 	struct program {
+		/// While working out a CONST during checking: the classes whose members
+		/// are still being checked, which code generation leaves out
+		std::set<TypePtr> incomplete{ };
 		type_registry types{ };
 		/// Typed copies of generic functions and operators, one per set of
 		/// argument types they are used with
@@ -141,6 +144,17 @@ namespace daw::basically::check {
 	/// copies of the generic functions that are used, and checks the rules for
 	/// Main.  The results are recorded in the AST nodes
 	/// What checking needs to know about the target
+	/// What working out an expression while compiling gives: the value, coded
+	/// as compile::evaluate describes, or why it could not be worked out
+	struct evaluation {
+		bool ok = false;
+		std::string data{ };
+		std::string error{ };
+		/// When it is not ok: whether it is because it does what cannot be done
+		/// while compiling, such as printing, rather than failing
+		bool cannot = false;
+	};
+
 	struct check_options {
 		/// The values of std.target.arch and std.target.os, such as "x86_64" and
 		/// "linux"
@@ -150,6 +164,11 @@ namespace daw::basically::check {
 		/// std.target.Has.  Empty when the feature is not one the target has at
 		/// all
 		std::function<std::optional<bool>( std::string const & )> has_feature{ };
+		/// Works out the values of checked expressions, in order, for CONSTs
+		/// whose values are not literals.  The results stop at the first that is
+		/// not ok.  Without it, such a CONST is an error
+		std::function<std::vector<evaluation>( program const &, std::vector<ast::ASTNode const *> const & )>
+		  evaluate{ };
 	};
 
 	[[nodiscard]] daw::unique_ptr<program> check_program( ast::ASTNodeBlock &root,

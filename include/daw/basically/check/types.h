@@ -437,7 +437,7 @@ namespace daw::basically::check {
 					return t.get( );
 				}
 			}
-			auto result = daw::make_unique<ast::ASTNodeExpressionTypeName>( name, 0 );
+			auto result = daw::make_unique<ast::ASTNodeExpressionTypeName>( name, 0U );
 			result->extents = extents;
 			types.push_back( std::move( result ) );
 			return types.back( ).get( );

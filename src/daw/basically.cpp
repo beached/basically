@@ -10,13 +10,16 @@
 #include "daw/basically/check.h"
 #include "daw/basically/compile.h"
 #include "daw/basically/compile/emit.h"
+#include "daw/basically/compile/evaluate.h"
 #include "daw/basically/builtins.ipp"
 #include "daw/basically/errors.h"
 #include "basically_library_dirs.h"
 
 #include <daw/daw_string_view.h>
 
+#include <algorithm>
 #include <charconv>
+#include <chrono>
 
 #include <fstream>
 #include <iostream>
@@ -55,6 +58,10 @@ namespace {
 		     "  --stack-limit=bytes the most bytes one variable can have on the stack;\n"
 		     "                      more is a compile error.  The default is 65536,\n"
 		     "                      and 0 is no limit\n"
+		     "  --const-eval-limit=seconds\n"
+		     "                      the longest working out one CONST while compiling\n"
+		     "                      can take; more is a compile error.  The default\n"
+		     "                      is 10\n"
 		     "Linking:\n"
 		     "  --linker=program    links with program; the default is cc\n"
 		     "  -L dir              also searches dir for LIB libraries\n"
@@ -145,6 +152,7 @@ int main( int argc, char **argv ) {
 	bool ir = false;
 	auto options = daw::basically::compile::emit_options( );
 	auto compile_options = daw::basically::compile::compile_options( );
+	auto const_eval_limit = std::chrono::seconds( 10 );
 	char const *path = nullptr;
 	auto value = []( std::string_view arg, std::string_view prefix ) {
 		return std::string( arg.substr( prefix.size( ) ) );
@@ -197,6 +205,15 @@ int main( int argc, char **argv ) {
 				return 2;
 			}
 			compile_options.stack_limit = limit;
+		} else if( arg.starts_with( "--const-eval-limit=" ) ) {
+			auto const text = value( arg, "--const-eval-limit=" );
+			auto limit = std::int64_t{ 0 };
+			auto const [end, ec] = std::from_chars( text.data( ), text.data( ) + text.size( ), limit );
+			if( ec != std::errc( ) or end != text.data( ) + text.size( ) or limit <= 0 ) {
+				std::cerr << "basically: error: --const-eval-limit needs a number of seconds, not " << text << '\n';
+				return 2;
+			}
+			const_eval_limit = std::chrono::seconds( limit );
 		} else if( arg.starts_with( "--linker=" ) ) {
 			options.linker = value( arg, "--linker=" );
 		} else if( arg == "-L" and n + 1 < argc ) {
@@ -245,6 +262,19 @@ int main( int argc, char **argv ) {
 		daw::basically::compile::target_names( compile_options.triple, check_options.target_arch,
 		                                       check_options.target_os );
 		check_options.has_feature = daw::basically::compile::feature_test( options );
+		check_options.evaluate = [&]( daw::basically::check::program const &prog,
+		                              std::vector<daw::basically::ast::ASTNode const *> const &expressions ) {
+			auto dirs = std::vector<std::string>( );
+			auto const all = std::string_view( BASICALLY_LIBRARY_DIRS );
+			for( std::size_t start = 0; start <= all.size( ); ) {
+				auto const end = std::min( all.find( ';', start ), all.size( ) );
+				if( end > start ) {
+					dirs.emplace_back( all.substr( start, end - start ) );
+				}
+				start = end + 1;
+			}
+			return daw::basically::compile::evaluate( prog, expressions, dirs, const_eval_limit );
+		};
 		auto program = daw::basically::check::check_program( *ast, check_options );
 		for( auto const &warning : program->warnings ) {
 			report( "warning", warning.message, warning.where, path, source );

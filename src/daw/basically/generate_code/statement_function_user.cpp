@@ -367,6 +367,32 @@ namespace daw::basically::ast {
 		                         llvm::Function &func ) {
 			auto &b = state.builder;
 			std::string_view const name = f.intrinsic;
+			if( state.evaluating and ( name == "write_line" or name == "write_units" or name == "syscall" or
+			                           name == "asm" or name == "array_address" ) ) {
+				state.forbidden( name == "syscall" ? std::string( "it makes a system call" )
+				                 : name == "asm"   ? std::string( "it runs assembly" )
+				                 : name == "array_address"
+				                   ? std::string( "it takes the address of an array" )
+				                   : std::string( "it writes to standard output or error" ) );
+				b.CreateUnreachable( );
+				return;
+			}
+			if( name == "compile_error" ) {
+				// While compiling, the message is a compile error.  When the program
+				// runs, a precondition violation
+				if( state.evaluating ) {
+					auto *units = state.member_address( state.storage.at( f.params[0].get( ) ), state.prog->string_units );
+					auto handler = state.module->getOrInsertFunction(
+					  "basically_ctfe_error",
+					  llvm::FunctionType::get( b.getVoidTy( ), { b.getPtrTy( ), b.getInt64Ty( ) }, false ) );
+					b.CreateCall( handler, { state.array_data( state.text_type( ), units ),
+					                         state.array_size( state.text_type( ), units ) } );
+				} else {
+					b.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+				}
+				b.CreateUnreachable( );
+				return;
+			}
 			if( generate_utf8proc( state, f, name ) ) {
 				return;
 			}
@@ -579,6 +605,15 @@ namespace daw::basically::ast {
 		void generate_foreign( compile::generate_code_state &state,
 		                       ASTNodeStatementFunctionUser const &f ) {
 			auto &b = state.builder;
+			// Only the runtime library's functions, which only work out values,
+			// can run while compiling
+			if( state.evaluating and f.foreign_library != "basically_runtime" ) {
+				state.stop_evaluation(
+				  std::format( "it calls the LIB function {} from \"{}\"", f.foreign_name, f.foreign_library ), true,
+				  true );
+				b.CreateUnreachable( );
+				return;
+			}
 			// C passes integers narrower than an int extended to one
 			auto extend = [&]( check::TypePtr t ) {
 				auto const info = check::get_type_info( t );

@@ -28,6 +28,12 @@ declare function CopyFromHandle intrinsic "copy_from_handle" ( source as Handle,
 declare function __HandleAddress intrinsic "handle_address" ( h as Handle ) as Int64
 declare function __AddressHandle intrinsic "address_handle" ( address as Int64 ) as Handle
 
+namespace std
+	' While compiling, as in working out a CONST, message is a compile error.
+	' When the program runs, a precondition violation
+	declare function CompileError intrinsic "compile_error" ( message as String )
+endnamespace
+
 namespace std.refl
 	' Reflection queries, which the compiler answers: typeof, typename,
 	' hasmember, members, member_functions, member, elementtype and rank
@@ -809,6 +815,14 @@ namespace std
 		var width = -1
 		var precision = -1
 		var kind = 0 as Char8
+		' The {} as written, for errors
+		var text = ""
+	endclass
+
+	' A format split into the text between its {}s and what each {} says
+	class __ParsedFormat
+		var pieces as String[]
+		var specs as std.__FormatSpec[]
 	endclass
 
 	' A unit of units, or 0 past the end
@@ -839,9 +853,9 @@ namespace std
 	endfunction
 
 	' Splits format into the text between its {}s, of which there is one more
-	' than {}s, and what each {} says.  {{ and }} are { and }.  A { that does not
-	' end, a spec that is not one, or a } on its own is a precondition violation
-	function __ParseFormat( format as String, pieces as String[] mutable, specs as std.__FormatSpec[] mutable )
+	' than {}s, and what each {} says.  {{ and }} are { and }.  Gives why it is
+	' not a format, such as a { that does not end, or "" when it is one
+	function __ParseFormat( format as String, pieces as String[] mutable, specs as std.__FormatSpec[] mutable ) as String
 		var units = format.CodeUnits( )
 		var piece as Char8[]
 		var next_index = 0
@@ -850,7 +864,7 @@ namespace std
 			var unit = units[at]
 			if unit = 125 as Char8 then
 				if std.__UnitAt( units, at + 1 ) <> 125 as Char8 then
-					PreconditionViolation( )
+					return "a } on its own is written }}"
 				endif
 				piece.Append( unit )
 				at = at + 2
@@ -866,6 +880,7 @@ namespace std
 				at = at + 2
 				continue
 			endif
+			var start = at
 			at = at + 1
 			var spec = std.__FormatSpec( )
 			spec.index = std.__FormatNumber( units, at )
@@ -914,7 +929,7 @@ namespace std
 					at = at + 1
 					spec.precision = std.__FormatNumber( units, at )
 					if spec.precision < 0 then
-						PreconditionViolation( )
+						return "a . in a spec is followed by the precision"
 					endif
 				endif
 				var kind = std.__UnitAt( units, at )
@@ -923,15 +938,24 @@ namespace std
 					at = at + 1
 				endif
 			endif
-			if std.__UnitAt( units, at ) <> 125 as Char8 then
-				PreconditionViolation( )
+			if at >= units.Size( ) then
+				return "a { does not end with }"
+			endif
+			if units[at] <> 125 as Char8 then
+				return "the spec of the {} at unit " + ( start + 1 ) as String + " is not one.  Specs are [[fill]align][+][#][0][width][.precision][type], and {{ is a {"
 			endif
 			at = at + 1
+			var shown as Char8[]
+			for n = start to at
+				shown.Append( units[n] )
+			next
+			spec.text = String( shown )
 			pieces.Append( String( piece ) )
 			piece = Char8[0]
 			specs.Append( spec )
 		wend
 		pieces.Append( String( piece ) )
+		return ""
 	endfunction
 
 	' text padded to the spec's width with its fill.  Numbers go to the right
@@ -1105,31 +1129,120 @@ namespace std
 		return std.__Pad( text, spec, false )
 	endfunction
 
-	' format with each {} replaced by the text of the next of args, and each
-	' {n} by the text of args[n], laid out as its spec says, e.g. {:>8.2}
-	function Format( format as String, ...args ) as String
-		var pieces as String[]
-		var specs as std.__FormatSpec[]
-		std.__ParseFormat( format, pieces, specs )
-		var texts = String[specs.Size( )]
+	' The text of a parsed format, with each {} replaced by its argument's
+	function __Assemble( known as std.__ParsedFormat, ...args ) as String
+		var texts = String[known.specs.Size( )]
 		var k = 0
 		foreach a in args
-			for n = 0 to specs.Size( )
-				if specs[n].index = k then
-					texts[n] = std.__Formatted( a, specs[n] )
+			for n = 0 to known.specs.Size( )
+				if known.specs[n].index = k then
+					texts[n] = std.__Formatted( a, known.specs[n] )
 				endif
 			next
 			k = k + 1
 		next
-		var result = pieces[0]
-		for n = 0 to specs.Size( )
-			if specs[n].index >= args.Size( ) then
+		var result = known.pieces[0]
+		for n = 0 to known.specs.Size( )
+			if known.specs[n].index >= args.Size( ) then
 				PreconditionViolation( )
 			endif
 			result.Append( texts[n] )
-			result.Append( pieces[n + 1] )
+			result.Append( known.pieces[n + 1] )
 		next
 		return result
+	endfunction
+
+	' Whether a type, by its name, is an integer or a float
+	function __IsIntegerName( name as String ) as Boolean
+		return name = "Int8" or name = "Int16" or name = "Int32" or name = "Int64" or name = "Int128" or name = "UInt8" or name = "UInt16" or name = "UInt32" or name = "UInt64" or name = "UInt128"
+	endfunction
+
+	function __IsFloatName( name as String ) as Boolean
+		return name = "Float32" or name = "Float64"
+	endfunction
+
+	' Parses format, and checks it against its arguments' types, which kinds
+	' lists, each followed by ;.  Each mistake is a compile error that names
+	' the function called, as this runs while compiling
+	function __CheckFormat( name as String, format as String, kinds as String ) as std.__ParsedFormat
+		var known as std.__ParsedFormat
+		var problem = std.__ParseFormat( format, known.pieces, known.specs )
+		var start = "The format \"" + format + "\" of " + name + ": "
+		if problem <> "" then
+			std.CompileError( start + problem )
+		endif
+		var types as String[]
+		var type_units as Char8[]
+		foreach unit in kinds.CodeUnits( )
+			if unit = 59 as Char8 then
+				types.Append( String( type_units ) )
+				type_units = Char8[0]
+			else
+				type_units.Append( unit )
+			endif
+		next
+		foreach spec in known.specs
+			if spec.index >= types.Size( ) then
+				var count = "are only " + types.Size( ) as String + " arguments"
+				if types.Size( ) = 1 then
+					count = "is only 1 argument"
+				endif
+				std.CompileError( start + spec.text + " is argument " + spec.index as String + ", but there " + count )
+			endif
+			var type_name = types[spec.index]
+			var integer = std.__IsIntegerName( type_name )
+			var floating = std.__IsFloatName( type_name )
+			var described = start + spec.text + " is for argument " + spec.index as String + ", whose type is " + type_name + ", but "
+			if not integer and not floating and ( spec.plus or spec.alternate or spec.zero or spec.kind <> 0 as Char8 ) then
+				std.CompileError( described + "+, #, 0 and a type are for numbers" )
+			endif
+			if integer and ( spec.precision >= 0 or spec.kind = 101 as Char8 ) then
+				std.CompileError( described + "an integer has no precision or e" )
+			endif
+			if floating and spec.kind <> 0 as Char8 and spec.kind <> 101 as Char8 then
+				std.CompileError( described + "x, X, o and b are for integers" )
+			endif
+		next
+		return known
+	endfunction
+
+	' A format known while compiling, parsed and checked then.  The type name
+	' of each argument is added to kinds, then all are checked at once
+	function __KnownFormat( name as String const, format as String const, kinds as String const, first, ...rest ) as std.__ParsedFormat
+		if std.refl.can_evaluate( kinds ) then
+			const more = kinds + std.refl.typename( first ) + ";"
+			return std.__KnownFormat( name, format, more, ...rest )
+		endif
+		return std.__ParsedFormat( )
+	endfunction
+
+	function __KnownFormat( name as String const, format as String const, kinds as String const ) as std.__ParsedFormat
+		if std.refl.can_evaluate( kinds ) then
+			const known = std.__CheckFormat( name, format, kinds )
+			return known
+		endif
+		return std.__ParsedFormat( )
+	endfunction
+
+	' Format, for the function name called.  A format known while compiling is
+	' parsed and checked then; any other when the program runs, where a mistake
+	' is a precondition violation
+	function __Format( name as String const, format as String const, ...args ) as String
+		if std.refl.can_evaluate( format ) then
+			var known = std.__KnownFormat( name, format, "", ...args )
+			return std.__Assemble( known, ...args )
+		endif
+		var parsed as std.__ParsedFormat
+		if std.__ParseFormat( format, parsed.pieces, parsed.specs ) <> "" then
+			PreconditionViolation( )
+		endif
+		return std.__Assemble( parsed, ...args )
+	endfunction
+
+	' format with each {} replaced by the text of the next of args, and each
+	' {n} by the text of args[n], laid out as its spec says, e.g. {:>8.2}
+	function Format( format as String const, ...args ) as String
+		return std.__Format( "std.Format", format, ...args )
 	endfunction
 endnamespace
 
@@ -1142,8 +1255,8 @@ namespace std.io
 	endfunction
 
 	' Writes std.Format( format, ... ) to standard output
-	function Print( format as String, first, ...rest )
-		std.Format( format, first, ...rest ).__Write( 1 )
+	function Print( format as String const, first, ...rest )
+		std.__Format( "std.io.Print", format, first, ...rest ).__Write( 1 )
 	endfunction
 
 	' The same, followed by a new line
@@ -1151,8 +1264,8 @@ namespace std.io
 		std.__Text( value ).__WriteLine( 1 )
 	endfunction
 
-	function PrintLn( format as String, first, ...rest )
-		std.Format( format, first, ...rest ).__WriteLine( 1 )
+	function PrintLn( format as String const, first, ...rest )
+		std.__Format( "std.io.PrintLn", format, first, ...rest ).__WriteLine( 1 )
 	endfunction
 
 	' A new line

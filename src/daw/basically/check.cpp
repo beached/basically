@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <format>
 #include <algorithm>
+#include <cstring>
 #include <map>
 #include <optional>
 #include <set>
@@ -841,7 +842,7 @@ namespace daw::basically::check {
 						auto const size = constant_extent( *e );
 						fail_if( not size,
 						         "The size of a fixed array must be a constant the compiler can work out: "
-						         "an integer literal, a CONST, or +, - and * of them" );
+						         "an integer literal, a CONST, or +, -, *, / and % of them" );
 						fail_if( *size < 1, std::format( "The size of a fixed array must be at least 1, not {}",
 						                                 static_cast<long long>( *size ) ) );
 						extents.push_back( static_cast<std::int64_t>( *size ) );
@@ -856,8 +857,8 @@ namespace daw::basically::check {
 				return prog.types.get_fixed( element->identifier, extents );
 			}
 
-			/// The value of a fixed array's size: an integer constant, or +, - and *
-			/// of them
+			/// The value of a fixed array's size: an integer constant, or +, -, *, /
+			/// and % of them
 			[[nodiscard]] static std::optional<__int128> constant_extent( ASTNodeExpression const &e ) {
 				auto const limit = __int128{ 1 } << 62;
 				if( auto const c = constant_value( e ); c ) {
@@ -871,7 +872,7 @@ namespace daw::basically::check {
 				}
 				if( auto const *i = dynamic_cast<ASTNodeIdentifier const *>( &e ); i ) {
 					if( auto const *c = dynamic_cast<ASTNodeStatementConst const *>( i->declaration ); c ) {
-						return constant_extent( *c->value );
+						return constant_extent( value_of( c ) );
 					}
 					return std::nullopt;
 				}
@@ -891,6 +892,8 @@ namespace daw::basically::check {
 					result = *l - *r;
 				} else if( op->identifier == "*" ) {
 					result = *l * *r;
+				} else if( ( op->identifier == "/" or op->identifier == "%" ) and *r != 0 ) {
+					result = op->identifier == "/" ? *l / *r : *l % *r;
 				} else {
 					return std::nullopt;
 				}
@@ -985,11 +988,19 @@ namespace daw::basically::check {
 				auto const *const saved_any_allowed = any_allowed;
 				auto const saved_owner = const_owner;
 				auto *const saved_expansion = ast::current_expansion;
+				auto const saved_pending = pending_constants.size( );
 				try {
 					(void)check_expr( e, nullptr );
+					// The CONSTs of what was checked are part of whether it is valid
+					auto made = std::vector<pending_constant>( pending_constants.begin( ) +
+					                                             static_cast<std::ptrdiff_t>( saved_pending ),
+					                                           pending_constants.end( ) );
+					pending_constants.resize( saved_pending );
+					evaluate_pending( made );
 					return true;
 				} catch( impl::compile_error const & ) {
 				}
+				pending_constants.resize( std::min( pending_constants.size( ), saved_pending ) );
 				ctx = saved_ctx;
 				if( ctx ) {
 					ctx->scopes.resize( saved_scopes );
@@ -1068,7 +1079,29 @@ namespace daw::basically::check {
 					fail( "std.refl.member( value, m ) needs m to be the variable of a FOREACH over "
 					      "std.refl.members" );
 				}
-				if( q == "valid" ) {
+				if( q == "evaluate" ) {
+					// The value, worked out now
+					auto const t = check_expr( *r.params[0], nullptr );
+					fail_if( not t, "std.refl.evaluate needs an expression with a value" );
+					if( plain_constant( *r.params[0] ) or ( t == prog.string_type and constant_text( *r.params[0] ) ) ) {
+						r.value = clone_node( r.params[0] );
+					} else {
+						r.value = std::move( *evaluate_value( *r.params[0], t, "std.refl.evaluate's expression", false ) );
+					}
+					r.value->line = r.line;
+					r.value->file = r.file;
+					return check_expr( *r.value, t );
+				}
+				if( q == "can_evaluate" ) {
+					// Whether the value can be worked out now: it uses no variables, and
+					// does nothing that cannot be done while compiling
+					auto const t = check_expr( *r.params[0], nullptr );
+					fail_if( not t, "std.refl.can_evaluate needs an expression with a value" );
+					bool const can = plain_constant( *r.params[0] ) or
+					                 ( t == prog.string_type and constant_text( *r.params[0] ) ) or
+					                 evaluate_value( *r.params[0], t, "std.refl.can_evaluate's expression", true );
+					r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( can );
+				} else if( q == "valid" ) {
 					r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( checks( *r.params[0] ) );
 				} else if( q == "name" ) {
 					// m.name in a FOREACH over std.refl.members
@@ -1163,6 +1196,10 @@ namespace daw::basically::check {
 				}
 				if( auto const *c = dynamic_cast<ASTNodeStatementConst const *>( decl );
 				    c ) {
+					if( c->value->checked_type and is_array( c->value->checked_type ) ) {
+						// Worked out now, as its type is a fixed array of its size
+						(void)value_of( c );
+					}
 					return c->value->checked_type;
 				}
 				if( auto const *c = dynamic_cast<ASTNodeCatch const *>( decl ); c ) {
@@ -1491,6 +1528,9 @@ namespace daw::basically::check {
 				}
 				if( name == "write_line" or name == "write_units" ) {
 					return signature( { "Int32", "Char8[]", "Int64" }, "Int64" );
+				}
+				if( name == "compile_error" ) {
+					return signature( { "String" }, "" );
 				}
 				if( name == "utf8proc_NFC" ) {
 					return signature( { "Char8[]" }, "Char8[]" );
@@ -2398,7 +2438,8 @@ namespace daw::basically::check {
 						return check_expr( *call.object_call, hint );
 					}
 				}
-				call.target = resolve_call( call.identifier, false, args, nullptr );
+				auto *target = resolve_call( call.identifier, false, args, nullptr );
+				call.target = specialize( *target, args );
 				return call.target->checked_result_type;
 			}
 
@@ -2739,8 +2780,8 @@ namespace daw::basically::check {
 				auto const t = find_type( decl.name, 0 );
 				auto &ci = prog.classes.at( t );
 				collect_class( ci );
-				for( auto *f : class_functions( ci ) ) {
-					prepare_signature( *f );
+				for( auto *member : class_functions( ci ) ) {
+					prepare_signature( *member );
 				}
 				classify_constructors( ci );
 				ensure_members( ci );
@@ -3040,6 +3081,607 @@ namespace daw::basically::check {
 				return t;
 			}
 
+			// ************************************************************
+			// Compile-time evaluation
+			// ************************************************************
+			/// Whether a CONST's value is a constant already, so it is not worked out
+			/// while compiling: a literal, a CONST of one, or AS of one
+			[[nodiscard]] bool plain_constant( ASTNodeExpression const &e ) const {
+				if( is_untyped_literal( e ) or dynamic_cast<ASTNodeExpressionValue const *>( &e ) or
+				    constant_value( e ) or constant_condition( e ) ) {
+					return true;
+				}
+				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
+					return plain_constant( *b->expression );
+				}
+				if( auto const *cv = dynamic_cast<ASTNodeExpressionConvert const *>( &e ); cv ) {
+					return plain_constant( *cv->expression );
+				}
+				if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( &e ); r and r->value ) {
+					return plain_constant( *r->value );
+				}
+				if( auto const *i = dynamic_cast<ASTNodeIdentifier const *>( &e ); i ) {
+					auto const *c = dynamic_cast<ASTNodeStatementConst const *>( i->declaration );
+					return c and plain_constant( value_of( c ) );
+				}
+				return false;
+			}
+
+			/// Whether a value is an array literal whose elements are constants
+			[[nodiscard]] static bool constant_array_literal( ASTNodeExpression const &e ) {
+				auto const *literal = &e;
+				while( true ) {
+					if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( literal ); b ) {
+						literal = b->expression.get( );
+					} else if( auto const *cv = dynamic_cast<ASTNodeExpressionConvert const *>( literal ); cv ) {
+						literal = cv->expression.get( );
+					} else {
+						break;
+					}
+				}
+				auto const *a = dynamic_cast<ASTNodeExpressionArrayLiteral const *>( literal );
+				return a and std::all_of( a->elements.begin( ), a->elements.end( ),
+				                          [&]( auto const &element ) { return constant_element( *element ); } );
+			}
+
+			/// What code generation needs of the program so far, so that what has
+			/// been checked can run: every class complete, and the analyses of the
+			/// functions checked.  They run again, on the whole program, at the end
+			void prepare_evaluation( ) {
+				// Nothing to do when no function or class has been checked since
+				auto const state = preparation_state( );
+				if( state == prepared_for ) {
+					return;
+				}
+				auto *saved = std::exchange( ctx, nullptr );
+				// A class whose members are being checked cannot be part of it
+				prog.incomplete.clear( );
+				for( auto &[t, ci] : prog.classes ) {
+					if( member_states[&ci] == CheckState::InProgress ) {
+						prog.incomplete.insert( t );
+					}
+				}
+				auto complete = [&]( TypePtr t ) {
+					return not prog.incomplete.contains( t );
+				};
+				for( auto &[t, ci] : prog.classes ) {
+					if( complete( t ) ) {
+						ensure_members( ci );
+					}
+				}
+				find_string_functions( );
+				for( auto &[t, ci] : prog.classes ) {
+					for( auto *f : class_functions( ci ) ) {
+						if( complete( t ) and not f->is_generic( ) ) {
+							ensure_checked( *f );
+						}
+					}
+				}
+				for( auto &[t, ci] : prog.classes ) {
+					if( complete( t ) ) {
+						(void)compute_needs_destroy( ci );
+					}
+				}
+				for( auto &[t, ci] : prog.classes ) {
+					if( complete( t ) ) {
+						(void)compute_copyable( ci );
+					}
+				}
+				analyse_throws( );
+				analyse_changes( );
+				restrict_lambda_copies( );
+				analyse_moves( );
+				mark_all_changed_elements( );
+				ctx = saved;
+				prepared_for = preparation_state( );
+			}
+
+			/// What prepare_evaluation depends on: how many functions are checked,
+			/// and how many classes have their members
+			[[nodiscard]] std::pair<std::size_t, std::size_t> preparation_state( ) const {
+				auto complete = std::size_t{ 0 };
+				for( auto const &[ci, st] : member_states ) {
+					complete += st == CheckState::Done ? 1U : 0U;
+				}
+				return { prog.functions.size( ), complete };
+			}
+			std::pair<std::size_t, std::size_t> prepared_for{ };
+
+			/// What makes a CONST's value its constant, once worked out: a String's
+			/// literal, or an array's read-only data
+			void finish_constant( ASTNodeStatementConst *p, TypePtr t, bool evaluated ) {
+				// A String constant is a literal, which is made where it is used.  One
+				// built from others becomes the literal of its text
+				if( t == prog.string_type and
+				    not dynamic_cast<ASTNodeExpressionValueString const *>( p->value.get( ) ) ) {
+					fail_if( not constant_text( *p->value ),
+					         std::format( "CONST {} needs text the compiler can work out: literals, other "
+					                      "String CONSTs, and + of them",
+					                      p->name ) );
+					auto text = daw::make_unique<ASTNodeExpressionValueString>( *constant_text( *p->value ) );
+					text->escaped = false;
+					text->line = p->line;
+					text->file = p->file;
+					(void)check_expr( *text, nullptr );
+					p->value = std::move( text );
+				}
+				if( evaluated and ( is_array( t ) or is_fixed_array( t ) ) and
+				    not plain_element( prog.types.element_of( t ) ) ) {
+					// Strings or objects, which are not read-only data: the array is
+					// made where it is used
+					fail_if( is_fixed_array( t ),
+					         std::format( "CONST {} cannot be a fixed array of {} yet", p->name,
+					                      type_name( prog.types.element_of( t ) ) ) );
+				} else if( is_array( t ) or is_fixed_array( t ) ) {
+					t = check_constant_array( *p, t );
+				}
+				fail_if( ( is_aggregate( t ) or is_class( t ) ) and not is_fixed_array( t ) and not evaluated and
+				           not dynamic_cast<ASTNodeExpressionValueString const *>( p->value.get( ) ),
+				         "Class constants are not supported yet" );
+			}
+
+			/// Whether CONSTs to work out wait, as the classes are not complete
+			bool defer_evaluation = false;
+
+			/// A CONST to work out: when its value is needed, or with the others at
+			/// the end.  The function it is in, and where, are for its errors
+			struct pending_constant {
+				ASTNodeStatementConst *c;
+				TypePtr t;
+				ASTNodeStatementFunctionUser const *function;
+				impl::source_location where;
+			};
+			std::vector<pending_constant> pending_constants{ };
+			/// The checker running, for value_of
+			inline static checker *active = nullptr;
+
+			/// A CONST's value, worked out first if it is waiting to be
+			[[nodiscard]] static ASTNodeExpression const &value_of( ASTNodeStatementConst const *c ) {
+				if( active ) {
+					active->force( *c );
+				}
+				return *c->value;
+			}
+
+			void force( ASTNodeStatementConst const &c ) {
+				if( defer_evaluation ) {
+					return;
+				}
+				auto it = std::find_if( pending_constants.begin( ), pending_constants.end( ),
+				                        [&]( pending_constant const &p ) { return p.c == &c; } );
+				if( it == pending_constants.end( ) ) {
+					return;
+				}
+				auto const p = *it;
+				pending_constants.erase( it );
+				evaluate_pending( { p } );
+			}
+
+			/// Works out CONSTs, all at once, and makes their values literals
+			void evaluate_pending( std::vector<pending_constant> const &constants ) {
+				if( constants.empty( ) ) {
+					return;
+				}
+				prepare_evaluation( );
+				auto expressions = std::vector<ASTNode const *>( );
+				for( auto const &p : constants ) {
+					expressions.push_back( p.c->value.get( ) );
+				}
+				auto const results = options->evaluate( prog, expressions );
+				prog.incomplete.clear( );
+				for( std::size_t n = 0; n < constants.size( ); ++n ) {
+					auto const &p = constants[n];
+					// In the CONST's function, at the CONST
+					auto *const saved_ctx = ctx;
+					auto saved_context = function_context{ };
+					if( p.function and ( not ctx or ctx->function != p.function ) ) {
+						saved_context.function = const_cast<ASTNodeStatementFunctionUser *>( p.function );
+						ctx = &saved_context;
+					}
+					auto const here = impl::location_scope( p.where.line, p.where.prelude );
+					daw_fail_if( n >= results.size( ), "Unexpected missing evaluation" );
+					auto const what = std::format( "CONST {}", p.c->name );
+					auto value = decode_evaluation( results[n], *p.c->value, p.t, what, false );
+					p.c->value = std::move( *value );
+					(void)check_expr( *p.c->value, p.t );
+					finish_constant( p.c, p.c->value->checked_type, true );
+					ctx = saved_ctx;
+				}
+			}
+
+			/// The variable a checked expression uses, if any: what has no value
+			/// while compiling.  Constants and functions do
+			[[nodiscard]] std::string variable_used( ASTNodeExpression const &e ) {
+				auto names = ast::name_collector( );
+				{
+					auto *saved = std::exchange( ast::collecting_names, &names );
+					(void)e.clone( );
+					ast::collecting_names = saved;
+				}
+				for( auto const &name : names.used ) {
+					auto const *decl = names.declared.contains( name ) ? nullptr : find_local( name );
+					if( decl and not dynamic_cast<ASTNodeStatementConst const *>( decl ) ) {
+						return name;
+					}
+				}
+				return { };
+			}
+
+			/// Works out the value of a checked expression of type t while
+			/// compiling, as a literal.  what names it in errors.  When it uses a
+			/// variable, or does what cannot be done while compiling, it is an error,
+			/// or with may_not, empty.  A failure, such as a precondition violation,
+			/// is always an error
+			[[nodiscard]] std::optional<ASTNodeExpressionPtr> evaluate_value( ASTNodeExpression const &e, TypePtr t,
+			                                                                  std::string const &what, bool may_not ) {
+				if( not evaluable( e, t, what, may_not ) ) {
+					return std::nullopt;
+				}
+				prepare_evaluation( );
+				auto const results = options->evaluate( prog, { &e } );
+				prog.incomplete.clear( );
+				daw_fail_if( results.empty( ), "Unexpected missing evaluation" );
+				return decode_evaluation( results.front( ), e, t, what, may_not );
+			}
+
+			/// Whether an expression can be worked out while compiling as far as
+			/// can be told without running it.  When not, it is an error, or with
+			/// may_not, false
+			[[nodiscard]] bool evaluable( ASTNodeExpression const &e, TypePtr t, std::string const &what, bool may_not ) {
+				if( auto const name = variable_used( e ); not name.empty( ) ) {
+					fail_if( not may_not, std::format( "{} is worked out while compiling, so it cannot use {}, which is a "
+					                                   "variable.  It can use constants and call functions",
+					                                   what, name ) );
+					return false;
+				}
+				if( auto const why = not_constant_type( t ); not why.empty( ) ) {
+					fail_if( not may_not, std::format( "{} cannot be worked out while compiling, as its value is a {}: {}",
+					                                   what, type_name( t ), why ) );
+					return false;
+				}
+				fail_if( not options or not options->evaluate,
+				         std::format( "{} cannot be worked out while compiling here", what ) );
+				return true;
+			}
+
+			/// The literal of what an evaluation gives, or why not as for
+			/// evaluate_value
+			[[nodiscard]] std::optional<ASTNodeExpressionPtr> decode_evaluation( evaluation const &result,
+			                                                                     ASTNodeExpression const &e, TypePtr t,
+			                                                                     std::string const &what, bool may_not ) {
+				if( not result.ok and result.error.starts_with( '\x01' ) ) {
+					// std.CompileError's message is the error
+					compile_error( result.error.substr( 1 ) );
+				}
+				if( not result.ok and result.cannot and may_not ) {
+					return std::nullopt;
+				}
+				fail_if( not result.ok,
+				         std::format( "{} cannot be worked out while compiling: {}", what, result.error ) );
+				auto at = std::size_t{ 0 };
+				auto value = decode_constant( result.data, at, t, e );
+				fail_if( at != result.data.size( ), "Unexpected end of an evaluation" );
+				return value;
+			}
+
+			/// std.CompileError's message, as an error.  In a function made for a
+			/// CONST parameter's value, it is at the call that made it, and in turn
+			/// at the program's own call when that is in the prelude
+			[[noreturn]] void compile_error( std::string const &message ) {
+				auto const *f = ctx ? ctx->function : nullptr;
+				auto where = impl::error_location;
+				while( f ) {
+					auto it = specialized_at.find( f );
+					if( it == specialized_at.end( ) ) {
+						break;
+					}
+					where = it->second.first;
+					f = it->second.second;
+					if( not where.prelude ) {
+						break;
+					}
+				}
+				impl::error_location = where;
+				// In the function of the call it is reported at
+				auto context = function_context{ };
+				context.function = const_cast<ASTNodeStatementFunctionUser *>( f );
+				ctx = f ? &context : nullptr;
+				fail( message );
+			}
+
+			// ************************************************************
+			// CONST parameters
+			// ************************************************************
+			/// For a function made for CONST parameters' values: the call that made
+			/// it, and the function that call is in
+			std::map<ASTNodeStatementFunctionUser const *,
+			         std::pair<impl::source_location, ASTNodeStatementFunctionUser const *>>
+			  specialized_at{ };
+			std::map<std::string, ASTNodeStatementFunctionUser *> specializations{ };
+
+			/// A literal of a constant argument, which can be a CONST's value in
+			/// another function, or empty when the argument is not a constant
+			[[nodiscard]] std::optional<ASTNodeExpressionPtr> constant_argument( ASTNodeExpression const &e, TypePtr t ) {
+				auto locate = [&]( auto node ) {
+					node->line = e.line;
+					node->file = e.file;
+					return ASTNodeExpressionPtr( std::move( node ) );
+				};
+				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
+					return constant_argument( *b->expression, t );
+				}
+				if( t == prog.string_type ) {
+					if( auto const text = constant_text( e ); text ) {
+						auto literal = daw::make_unique<ASTNodeExpressionValueString>( *text );
+						literal->escaped = false;
+						return locate( std::move( literal ) );
+					}
+				}
+				auto const kind = get_type_info( t ).kind;
+				if( kind == TypeKind::Boolean ) {
+					if( auto const c = constant_condition( e ); c ) {
+						return locate( daw::make_unique<ASTNodeExpressionValueBoolean>( *c ) );
+					}
+				}
+				auto const number = kind == TypeKind::SignedInteger or kind == TypeKind::UnsignedInteger ? constant_value( e )
+				                                                                                        : std::nullopt;
+				if( auto const *v = number ? std::get_if<__int128>( &*number ) : nullptr;
+				    v and literal_fits( static_cast<daw::uint128_t>( *v ), t ) ) {
+					// The literal, AS the parameter's type
+					auto literal = *v < 0 ? integer_literal( static_cast<std::int64_t>( *v ), e )
+					                      : locate( daw::make_unique<ASTNodeExpressionValueUInt64>( static_cast<std::uint64_t>( *v ) ) );
+					return locate( daw::make_unique<ASTNodeExpressionConvert>(
+					  std::move( literal ), daw::make_unique<ASTNodeExpressionTypeName>( t->identifier, 0U ) ) );
+				}
+				if( auto const *f = dynamic_cast<ASTNodeExpressionValueFloat const *>( &e ); f and is_float( t ) ) {
+					return locate( daw::make_unique<ASTNodeExpressionConvert>(
+					  locate( daw::make_unique<ASTNodeExpressionValueFloat>( f->value ) ),
+					  daw::make_unique<ASTNodeExpressionTypeName>( t->identifier, 0U ) ) );
+				}
+				// A CONST worked out while compiling, or of a literal: its value
+				if( auto const *i = dynamic_cast<ASTNodeIdentifier const *>( &e ); i ) {
+					if( auto const *c = dynamic_cast<ASTNodeStatementConst const *>( i->declaration ); c ) {
+						auto const *value = &value_of( c );
+						if( dynamic_cast<ASTNodeExpressionConstantObject const *>( value ) or
+						    dynamic_cast<ASTNodeExpressionArrayLiteral const *>( value ) or
+						    dynamic_cast<ASTNodeExpressionValueFloat const *>( value ) ) {
+							if( c->value->checked_type == t ) {
+								return clone_node( c->value );
+							}
+							return std::nullopt;
+						}
+						return constant_argument( *c->value, t );
+					}
+				}
+				// Anything else that uses no variables is worked out, when it can be
+				if( dynamic_cast<ASTNodeIdentifier const *>( &e ) or not variable_used( e ).empty( ) or
+				    not not_constant_type( t ).empty( ) ) {
+					return std::nullopt;
+				}
+				return evaluate_value( e, t, "The argument", true );
+			}
+
+			/// A call of a function with CONST parameters, whose arguments for them
+			/// are constants, calls a version made for those values, where the
+			/// parameters are CONSTs.  The function itself is for other calls
+			[[nodiscard]] ASTNodeStatementFunctionUser *specialize( ASTNodeStatementFunctionUser &f,
+			                                                        std::vector<ASTNodeExpression *> const &args ) {
+				auto values = std::vector<std::pair<std::size_t, ASTNodeExpressionPtr>>( );
+				auto key = std::format( "{}", static_cast<void *>( &f ) );
+				for( std::size_t n = 0; n < f.params.size( ) and n < args.size( ); ++n ) {
+					auto const &p = *f.params[n];
+					if( not p.is_const ) {
+						continue;
+					}
+					auto value = constant_argument( *args[n], resolve_type( *p.type ) );
+					if( not value ) {
+						continue;
+					}
+					key += std::format( "|{}={}", n, ( *value )->to_json( ) );
+					values.emplace_back( n, std::move( *value ) );
+				}
+				if( values.empty( ) ) {
+					return &f;
+				}
+				if( auto it = specializations.find( key ); it != specializations.end( ) ) {
+					return it->second;
+				}
+				fail_if( f.owner != nullptr, "CONST parameters of member functions are not supported yet" );
+				auto cloned = f.clone( );
+				auto *typed = dynamic_cast<ASTNodeStatementFunctionUser *>( cloned.get( ) );
+				daw_fail_if( not typed, "Unexpected function clone" );
+				(void)cloned.release( );
+				auto copy = daw::unique_ptr<ASTNodeStatementFunctionUser>( typed );
+				copy->line = f.line;
+				copy->file = f.file;
+				// Each parameter with a value becomes a CONST of it.  The parameter
+				// stays, unused, so that calls are unchanged
+				auto consts = daw::vector<ASTNodePtr>( );
+				for( auto &[n, value] : values ) {
+					auto &p = *copy->params[n];
+					auto c = daw::make_unique<ASTNodeStatementConst>( p.name, std::move( value ) );
+					c->line = copy->line;
+					c->file = copy->file;
+					consts.push_back( std::move( c ) );
+					p.name = "$const." + p.name;
+					p.is_used = true;
+				}
+				for( auto &statement : copy->body->body ) {
+					consts.push_back( std::move( statement ) );
+				}
+				copy->body->body = std::move( consts );
+				auto *result = copy.get( );
+				specialized_at[result] = { impl::error_location, ctx ? ctx->function : nullptr };
+				callables.push_back( callable{ f.name, is_operator( f ), result } );
+				prog.instances.push_back( std::move( copy ) );
+				specializations[key] = result;
+				prepare_signature( *result );
+				ensure_checked( *result );
+				return result;
+			}
+
+			/// Why a value of a type cannot be a CONST worked out while compiling, or
+			/// empty when it can: numbers, Booleans, Char8s, Bytes, CodePoints,
+			/// Strings, arrays of them, and classes of them that need no code to
+			/// copy or destroy
+			[[nodiscard]] std::string not_constant_type( TypePtr t ) {
+				switch( get_type_info( t ).kind ) {
+				case TypeKind::SignedInteger:
+				case TypeKind::UnsignedInteger:
+				case TypeKind::Boolean:
+				case TypeKind::Char8:
+				case TypeKind::Byte:
+				case TypeKind::CodePoint:
+				case TypeKind::Float:
+					return { };
+				case TypeKind::Array:
+				case TypeKind::FixedArray:
+					if( is_fixed_array( t ) and t->extents.size( ) > 1 ) {
+						return "multidimensional arrays are not supported yet";
+					}
+					return not_constant_type( prog.types.element_of( t ) );
+				case TypeKind::Class: {
+					if( t == prog.string_type ) {
+						return { };
+					}
+					auto &ci = prog.classes.at( t );
+					if( ci.is_lambda ) {
+						return "a lambda cannot be a constant";
+					}
+					if( ci.destructor or ci.copy_constructor ) {
+						return std::format( "CLASS {} has a destructor or copy constructor", type_name( t ) );
+					}
+					for( auto const *m : ci.members ) {
+						if( auto why = not_constant_type( m->checked_type ); not why.empty( ) ) {
+							return why;
+						}
+					}
+					return { };
+				}
+				case TypeKind::Handle:
+					return "a Handle cannot be a constant";
+				case TypeKind::Any:
+					return "Any cannot be a constant";
+				case TypeKind::Vector:
+					return "vectors cannot be constants yet";
+				}
+				return "it cannot be a constant";
+			}
+
+			/// An integer literal of a value.  A negative one is - applied to its
+			/// magnitude, as the program writes it
+			[[nodiscard]] static ASTNodeExpressionPtr integer_literal( std::int64_t v, ASTNode const &where ) {
+				auto const magnitude = v < 0 ? 0ULL - static_cast<std::uint64_t>( v ) : static_cast<std::uint64_t>( v );
+				auto literal = ASTNodeExpressionPtr( daw::make_unique<ASTNodeExpressionValueUInt64>( magnitude ) );
+				literal->line = where.line;
+				literal->file = where.file;
+				if( v >= 0 ) {
+					return literal;
+				}
+				auto negative = ASTNodeExpressionPtr( daw::make_unique<ASTNodeExpressionOperatorCall>( "-", 0U, std::move( literal ) ) );
+				negative->line = where.line;
+				negative->file = where.file;
+				return negative;
+			}
+
+			/// A literal of a value an evaluation gives: a token, then its bytes.
+			/// i and u are 64 bit integers, f a double, t a length and that many
+			/// units, and [ a count and that many values
+			[[nodiscard]] ASTNodeExpressionPtr decode_constant( std::string const &data, std::size_t &at, TypePtr t,
+			                                                    ASTNode const &where ) {
+				auto read = [&]( auto &into ) {
+					fail_if( at + sizeof( into ) > data.size( ), "Unexpected end of an evaluation" );
+					std::memcpy( &into, data.data( ) + at, sizeof( into ) );
+					at += sizeof( into );
+				};
+				auto token = [&]( char expected ) {
+					fail_if( at >= data.size( ) or data[at] != expected, "Unexpected value from an evaluation" );
+					++at;
+				};
+				auto locate = [&]( auto node ) {
+					node->line = where.line;
+					node->file = where.file;
+					return node;
+				};
+				auto const info = get_type_info( t );
+				switch( info.kind ) {
+				case TypeKind::SignedInteger: {
+					token( 'i' );
+					auto v = std::int64_t{ };
+					read( v );
+					return integer_literal( v, where );
+				}
+				case TypeKind::UnsignedInteger:
+				case TypeKind::Boolean:
+				case TypeKind::Char8:
+				case TypeKind::Byte:
+				case TypeKind::CodePoint: {
+					token( 'u' );
+					auto v = std::uint64_t{ };
+					read( v );
+					if( info.kind == TypeKind::UnsignedInteger ) {
+						return locate( daw::make_unique<ASTNodeExpressionValueUInt64>( v ) );
+					}
+					if( info.kind == TypeKind::Boolean ) {
+						return locate( daw::make_unique<ASTNodeExpressionValueBoolean>( v != 0 ) );
+					}
+					// v AS UInt8 AS Byte, and v AS Char8 or CodePoint
+					auto literal = locate( daw::make_unique<ASTNodeExpressionValueUInt64>( v ) );
+					auto via = info.kind == TypeKind::Byte
+					             ? ASTNodeExpressionPtr( locate( daw::make_unique<ASTNodeExpressionConvert>(
+					                 std::move( literal ), daw::make_unique<ASTNodeExpressionTypeName>( "UInt8", 0U ) ) ) )
+					             : ASTNodeExpressionPtr( std::move( literal ) );
+					return locate( daw::make_unique<ASTNodeExpressionConvert>(
+					  std::move( via ), daw::make_unique<ASTNodeExpressionTypeName>( t->identifier, 0U ) ) );
+				}
+				case TypeKind::Float: {
+					token( 'f' );
+					auto v = double{ };
+					read( v );
+					return locate( daw::make_unique<ASTNodeExpressionValueFloat>( v ) );
+				}
+				case TypeKind::Array:
+				case TypeKind::FixedArray: {
+					fail_if( is_fixed_array( t ) and t->extents.size( ) > 1,
+					         "A CONST worked out while compiling cannot be a multidimensional array yet" );
+					token( '[' );
+					auto count = std::uint64_t{ };
+					read( count );
+					auto const element = prog.types.element_of( t );
+					auto elements = daw::vector<ASTNodeExpressionPtr>( );
+					for( std::uint64_t n = 0; n < count; ++n ) {
+						elements.push_back( decode_constant( data, at, element, where ) );
+					}
+					return locate( daw::make_unique<ASTNodeExpressionArrayLiteral>( std::move( elements ) ) );
+				}
+				case TypeKind::Class:
+					if( t != prog.string_type ) {
+						token( 'o' );
+						auto values = daw::vector<ASTNodeExpressionPtr>( );
+						for( auto const *m : prog.classes.at( t ).members ) {
+							values.push_back( decode_constant( data, at, m->checked_type, where ) );
+						}
+						return locate( daw::make_unique<ASTNodeExpressionConstantObject>( t->identifier, std::move( values ) ) );
+					}
+					{
+						token( 't' );
+						auto size = std::uint64_t{ };
+						read( size );
+						fail_if( at + size > data.size( ), "Unexpected end of an evaluation" );
+						auto text = locate( daw::make_unique<ASTNodeExpressionValueString>(
+						  daw::string_view( data.data( ) + at, static_cast<std::size_t>( size ) ) ) );
+						text->escaped = false;
+						at += static_cast<std::size_t>( size );
+						return text;
+					}
+				case TypeKind::Handle:
+				case TypeKind::Any:
+				case TypeKind::Vector:
+					break;
+				}
+				fail( std::format( "A CONST worked out while compiling cannot be a {} yet", type_name( t ) ) );
+			}
+
 			/// CONST name = {...}: a fixed array, Type[const n], whose elements are
 			/// constants.  {...} AS Type[] gives the element type
 			TypePtr check_constant_array( ASTNodeStatementConst &c, TypePtr t ) {
@@ -3058,9 +3700,7 @@ namespace daw::basically::check {
 				auto *a = dynamic_cast<ASTNodeExpressionArrayLiteral *>( literal );
 				fail_if( not a, std::format( "CONST {} needs an array literal, such as {{ 1, 2, 3 }}", c.name ) );
 				auto const element = prog.types.element_of( t );
-				auto const kind = get_type_info( element ).kind;
-				bool const plain = is_numeric( element ) or kind == TypeKind::Boolean or
-				                   kind == TypeKind::Char8 or kind == TypeKind::Byte;
+				bool const plain = plain_element( element );
 				fail_if( not plain or not std::all_of( a->elements.begin( ), a->elements.end( ),
 				                                       [&]( auto const &e ) { return constant_element( *e ); } ),
 				         std::format( "CONST {} needs elements the compiler can work out: numbers, Booleans, "
@@ -3084,6 +3724,14 @@ namespace daw::basically::check {
 				return fixed;
 			}
 
+			/// Whether an array CONST of the type can be read-only data: numbers,
+			/// Booleans, Char8s and Bytes
+			[[nodiscard]] static bool plain_element( TypePtr element ) {
+				auto const kind = get_type_info( element ).kind;
+				return is_numeric( element ) or kind == TypeKind::Boolean or kind == TypeKind::Char8 or
+				       kind == TypeKind::Byte;
+			}
+
 			/// Whether an array literal's element is a constant: a literal, or a
 			/// CONST of one
 			[[nodiscard]] static bool constant_element( ASTNodeExpression const &e ) {
@@ -3095,7 +3743,7 @@ namespace daw::basically::check {
 				}
 				if( auto const *i = dynamic_cast<ASTNodeIdentifier const *>( &e ); i ) {
 					auto const *c = dynamic_cast<ASTNodeStatementConst const *>( i->declaration );
-					return c and constant_element( *c->value );
+					return c and constant_element( value_of( c ) );
 				}
 				return false;
 			}
@@ -3684,6 +4332,16 @@ namespace daw::basically::check {
 				if( auto *p = dynamic_cast<ASTNodeExpressionArrayLiteral *>( &e ); p ) {
 					return check_array_literal( *p, hint );
 				}
+				if( auto *p = dynamic_cast<ASTNodeExpressionConstantObject *>( &e ); p ) {
+					// Only made by compile-time evaluation, with a value for each member
+					auto const t = find_type( p->class_name, 0 );
+					auto const &ci = prog.classes.at( t );
+					daw_fail_if( ci.members.size( ) != p->values.size( ), "Unexpected constant object" );
+					for( std::size_t n = 0; n < ci.members.size( ); ++n ) {
+						(void)check_expr( *p->values[n], ci.members[n]->checked_type );
+					}
+					return t;
+				}
 				if( auto *p = dynamic_cast<ASTNodeExpressionConvert *>( &e ); p ) {
 					auto to = resolve_type( *p->type );
 					auto const *inner = p->expression.get( );
@@ -3795,7 +4453,7 @@ namespace daw::basically::check {
 				}
 				if( auto const *i = dynamic_cast<ASTNodeIdentifier const *>( &e ); i ) {
 					auto const *c = dynamic_cast<ASTNodeStatementConst const *>( i->declaration );
-					return c and is_constant_integer( *c->value );
+					return c and is_constant_integer( value_of( c ) );
 				}
 				if( auto const *call = dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e );
 				    call and not call->target ) {
@@ -3866,6 +4524,9 @@ namespace daw::basically::check {
 			[[nodiscard]] static ASTNodeExpressionArrayLiteral const *constant_array( ASTNodeExpression const &e ) {
 				auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &e );
 				auto const *c = id ? dynamic_cast<ASTNodeStatementConst const *>( id->declaration ) : nullptr;
+				if( c ) {
+					(void)value_of( c );
+				}
 				if( not c or not c->value->checked_type or not is_fixed_array( c->value->checked_type ) ) {
 					return nullptr;
 				}
@@ -3917,7 +4578,7 @@ namespace daw::basically::check {
 				}
 				if( auto const *i = dynamic_cast<ASTNodeIdentifier const *>( &e ); i ) {
 					if( auto const *c = dynamic_cast<ASTNodeStatementConst const *>( i->declaration ); c ) {
-						return constant_value( *c->value );
+						return constant_value( value_of( c ) );
 					}
 					return std::nullopt;
 				}
@@ -3995,7 +4656,7 @@ namespace daw::basically::check {
 				}
 				if( auto const *i = dynamic_cast<ASTNodeIdentifier const *>( &e ); i ) {
 					auto const *c = dynamic_cast<ASTNodeStatementConst const *>( i->declaration );
-					return c ? constant_text( *c->value ) : std::nullopt;
+					return c ? constant_text( value_of( c ) ) : std::nullopt;
 				}
 				auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e );
 				if( op and op->identifier == "+" and op->left and op->right and
@@ -4020,7 +4681,7 @@ namespace daw::basically::check {
 				}
 				if( auto const *i = dynamic_cast<ASTNodeIdentifier const *>( &e ); i ) {
 					auto const *c = dynamic_cast<ASTNodeStatementConst const *>( i->declaration );
-					return c ? constant_condition( *c->value ) : std::nullopt;
+					return c ? constant_condition( value_of( c ) ) : std::nullopt;
 				}
 				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
 					return constant_condition( *b->expression );
@@ -4638,27 +5299,23 @@ namespace daw::basically::check {
 					auto t = check_expr( *p->value, nullptr );
 					const_owner = std::move( saved_owner );
 					fail_if( not t, std::format( "CONST {} needs a value", p->name ) );
-					// A String constant is a literal, which is made where it is used.  One
-					// built from others becomes the literal of its text
-					if( t == prog.string_type and
-					    not dynamic_cast<ASTNodeExpressionValueString const *>( p->value.get( ) ) ) {
-						fail_if( not constant_text( *p->value ),
-						         std::format( "CONST {} needs text the compiler can work out: literals, other "
-						                      "String CONSTs, and + of them",
-						                      p->name ) );
-						auto text = daw::make_unique<ASTNodeExpressionValueString>( *constant_text( *p->value ) );
-						text->escaped = false;
-						text->line = p->line;
-						text->file = p->file;
-						(void)check_expr( *text, nullptr );
-						p->value = std::move( text );
+					// A value that is not already a constant is worked out now
+					bool const constant = t == prog.string_type            ? constant_text( *p->value ).has_value( )
+					                      : is_array( t ) or is_fixed_array( t ) ? constant_array_literal( *p->value )
+					                                                             : plain_constant( *p->value );
+					if( not constant and options and options->evaluate ) {
+						// Worked out when its value is needed, or with the others at the
+						// end.  What stops it is an error now
+						(void)evaluable( *p->value, t, std::format( "CONST {}", p->name ), false );
+						pending_constants.push_back(
+						  pending_constant{ p, t, ctx ? ctx->function : nullptr, impl::error_location } );
+						if( is_array( t ) ) {
+							// Its type is a fixed array of its size, which its uses need
+							force( *p );
+						}
+					} else {
+						finish_constant( p, t, false );
 					}
-					if( is_array( t ) or is_fixed_array( t ) ) {
-						t = check_constant_array( *p, t );
-					}
-					fail_if( ( is_aggregate( t ) or is_class( t ) ) and not is_fixed_array( t ) and
-					           not dynamic_cast<ASTNodeExpressionValueString const *>( p->value.get( ) ),
-					         "Class constants are not supported yet" );
 					declare( p->name, p );
 					return;
 				}
@@ -5017,6 +5674,10 @@ namespace daw::basically::check {
 					return changes( c->callee.get( ), root, self ) or any( c->params ) or
 					       passes_mutable( c->constructor, c->params, root, self );
 				}
+				if( dynamic_cast<ASTNodeExpressionConstantObject const *>( n ) ) {
+					// Only literals, which change, move and throw nothing
+					return false;
+				}
 				if( auto const *a = dynamic_cast<ASTNodeExpressionArrayLiteral const *>( n ); a ) {
 					return any( a->elements );
 				}
@@ -5278,6 +5939,10 @@ namespace daw::basically::check {
 					// Type[count]( args ) uses the arguments for every element
 					find_uses( c->callee.get( ), false, moving, uses, defined );
 					each( c->params, none );
+					return;
+				}
+				if( dynamic_cast<ASTNodeExpressionConstantObject const *>( n ) ) {
+					// Only literals, which change, move and throw nothing
 					return;
 				}
 				if( auto const *a = dynamic_cast<ASTNodeExpressionArrayLiteral const *>( n ); a ) {
@@ -5729,6 +6394,10 @@ namespace daw::basically::check {
 					}
 					return;
 				}
+				if( dynamic_cast<ASTNodeExpressionConstantObject const *>( n ) ) {
+					// Only literals, which change, move and throw nothing
+					return;
+				}
 				if( auto const *a = dynamic_cast<ASTNodeExpressionArrayLiteral const *>( n ); a ) {
 					each( a->elements );
 					return;
@@ -5903,6 +6572,16 @@ namespace daw::basically::check {
 			}
 
 			void run( ASTNodeBlock &root ) {
+				struct activate {
+					explicit activate( checker *c ) {
+						active = c;
+					}
+					activate( activate const & ) = delete;
+					activate &operator=( activate const & ) = delete;
+					~activate( ) {
+						active = nullptr;
+					}
+				} const activated( this );
 				// Class types first, as everything else can use them
 				for( auto &item : root.body ) {
 					if( auto *c = dynamic_cast<ASTNodeStatementClass *>( item.get( ) ); c ) {
@@ -5956,11 +6635,15 @@ namespace daw::basically::check {
 					check_index_operators( ci );
 					check_conversion_operators( ci );
 				}
+				// The CONSTs worked out while compiling wait until the classes are
+				// complete, as running code needs them
+				defer_evaluation = true;
 				for( auto &item : root.body ) {
 					if( auto *c = dynamic_cast<ASTNodeStatementConst *>( item.get( ) ); c ) {
 						check_stmt( *c );
 					}
 				}
+				defer_evaluation = false;
 				for( auto &[t, ci] : prog.classes ) {
 					ensure_members( ci );
 				}
@@ -5981,6 +6664,8 @@ namespace daw::basically::check {
 					}
 					(void)compute_needs_destroy( ci );
 				}
+				// The CONSTs whose values nothing needed while checking, all at once
+				evaluate_pending( std::exchange( pending_constants, { } ) );
 				for( auto &[t, ci] : prog.classes ) {
 					(void)compute_copyable( ci );
 				}
@@ -6216,6 +6901,7 @@ namespace daw::basically::check {
 				} else if( auto const *al = dynamic_cast<ASTNodeExpressionArrayLiteral const *>( n ); al ) {
 					all( al->elements );
 				}
+				// A constant object holds only literals
 			}
 
 			void mark_all_changed_elements( ) {

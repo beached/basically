@@ -154,6 +154,28 @@ namespace daw::basically::compile {
 		check::program const *prog = nullptr;
 		/// The most bytes a local can have; see compile_options
 		std::uint64_t stack_limit = 65536;
+		/// Whether the IR is for compile-time evaluation; see compile_options
+		bool evaluating = false;
+		/// For compile-time evaluation: calls the handler that ends it, saying
+		/// that what is reached cannot run while compiling
+		/// cannot is false for what fails, such as a precondition violation,
+		/// rather than what cannot run while compiling
+		void forbidden( std::string const &why, bool cannot = true );
+		/// For compile-time evaluation: calls the handler that ends it with a
+		/// reason
+		void stop_evaluation( std::string const &why, bool reached, bool cannot );
+		/// For compile-time evaluation: the name of the last of the program's
+		/// functions entered
+		llvm::GlobalVariable *evaluation_caller( );
+		/// For compile-time evaluation: where the code being generated is, for a
+		/// reason, such as " in Squares at line 3"
+		[[nodiscard]] std::string evaluation_place( ) const;
+		/// For compile-time evaluation: the function that passes the value of an
+		/// expression out
+		void generate_evaluation( ast::ASTNodeExpression const &e, std::size_t index );
+		/// For compile-time evaluation: makes each of the program's functions
+		/// record that it is the last entered, for the reasons errors give
+		void instrument_evaluation( );
 		/// In a member function, constructor or destructor, the pointer to self
 		llvm::Value *current_me = nullptr;
 		/// In a function whose result is a class, where to build the result

@@ -324,6 +324,14 @@ namespace daw::basically::compile {
 		if( throws ) {
 			values.push_back( current_error_slot( ) );
 		}
+		if( evaluating and not functions.contains( &f ) ) {
+			// A function that is still being checked, as it has the CONST
+			forbidden( std::format( "it uses {}, which is still being checked", f.name ) );
+			auto *t = f.checked_result_type and not check::is_object( f.checked_result_type )
+			            ? llvm_type( f.checked_result_type )
+			            : nullptr;
+			return t ? llvm::PoisonValue::get( t ) : nullptr;
+		}
 		auto *result = builder.CreateCall( functions.at( &f ), values );
 		if( throws ) {
 			check_error( );
@@ -464,7 +472,12 @@ namespace daw::basically::compile {
 		auto *cont = llvm::BasicBlock::Create( ctx, n + ".ok", f );
 		builder.CreateCondBr( condition, trap, cont );
 		builder.SetInsertPoint( trap );
-		builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+		if( evaluating ) {
+			// Says which check, and where
+			forbidden( std::format( "it reached a precondition violation ({})", n ), false );
+		} else {
+			builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+		}
 		builder.CreateUnreachable( );
 		builder.SetInsertPoint( cont );
 	}
@@ -726,6 +739,20 @@ namespace daw::basically::compile {
 		}
 		if( auto const *a = dynamic_cast<ast::ASTNodeExpressionArrayLiteral const *>( &e ); a ) {
 			build_array_literal( *a, dest );
+			return;
+		}
+		if( auto const *o = dynamic_cast<ast::ASTNodeExpressionConstantObject const *>( &e ); o ) {
+			// Each member's value, in place
+			auto const &ci = prog->classes.at( t );
+			for( std::size_t n = 0; n < ci.members.size( ); ++n ) {
+				auto const &value = *o->values[n];
+				auto *at = member_address( dest, ci.members[n] );
+				if( check::is_object( value.checked_type ) ) {
+					generate_into( value, at );
+				} else {
+					builder.CreateStore( value.generate_code( *this ), at );
+				}
+			}
 			return;
 		}
 		if( auto const *cv = dynamic_cast<ast::ASTNodeExpressionConvert const *>( &e ); cv ) {
@@ -1214,12 +1241,22 @@ namespace daw::basically::compile {
 	void generate_code_state::generate_object_functions( ) {
 		auto *ptr = llvm::PointerType::getUnqual( ctx );
 		auto *void_t = llvm::Type::getVoidTy( ctx );
+		// A class still being checked, and arrays of one, are left out
+		auto skipped = [&]( check::TypePtr t ) {
+			while( check::is_array( t ) or check::is_fixed_array( t ) ) {
+				t = element_of( t );
+			}
+			return prog->incomplete.contains( t );
+		};
 		auto declare = [&]( std::string const &name, unsigned params ) {
 			return llvm::Function::Create(
 			  llvm::FunctionType::get( void_t, std::vector<llvm::Type *>( params, ptr ), false ),
 			  llvm::Function::InternalLinkage, name, module.get( ) );
 		};
 		for( auto const &[t, ci] : prog->classes ) {
+			if( skipped( t ) ) {
+				continue;
+			}
 			auto const &name = ci.decl->name;
 			init_functions[t] = declare( name + ".$init", 1 );
 			copy_functions[t] = declare( name + ".$copy", 2 );
@@ -1230,6 +1267,9 @@ namespace daw::basically::compile {
 		auto array_types = std::vector<check::TypePtr>( );
 		auto fixed_types = std::vector<check::TypePtr>( );
 		for( auto const &t : prog->types.types ) {
+			if( skipped( t.get( ) ) ) {
+				continue;
+			}
 			if( t->rank == 1 ) {
 				array_types.push_back( t.get( ) );
 			} else if( check::is_fixed_array( t.get( ) ) ) {
@@ -1269,6 +1309,9 @@ namespace daw::basically::compile {
 			push_scope( );
 		};
 		for( auto const &[t, ci] : prog->classes ) {
+			if( skipped( t ) ) {
+				continue;
+			}
 			if( ci.is_lambda and not ci.captures.empty( ) ) {
 				// Only the lambda expression makes one
 				begin( init_functions.at( t ) );
@@ -1511,9 +1554,12 @@ namespace daw::basically::compile {
 		/// Removes the functions that main never reaches, such as the parts of the
 		/// prelude the program does not use.  What they use, such as utf8proc, is
 		/// then not needed to run it
-		void remove_unused_functions( llvm::Module &module ) {
+		void remove_unused_functions( llvm::Module &module, std::vector<std::string> const &roots = { "main" } ) {
 			auto used = std::set<llvm::Function *>( );
-			auto pending = std::vector<llvm::Function *>{ module.getFunction( "main" ) };
+			auto pending = std::vector<llvm::Function *>( );
+			for( auto const &root : roots ) {
+				pending.push_back( module.getFunction( root ) );
+			}
 			while( not pending.empty( ) ) {
 				auto *f = pending.back( );
 				pending.pop_back( );
@@ -1561,10 +1607,184 @@ namespace daw::basically::compile {
 		}
 	} // namespace
 
+	std::string generate_code_state::evaluation_place( ) const {
+		auto const *f = current_function;
+		if( f and f->file == ast::SourceFile::Prelude ) {
+			// The prelude's hidden functions mean nothing to the program
+			auto const hidden = f->name.starts_with( "__" ) or f->name.find( ".__" ) != std::string::npos;
+			return hidden ? std::string( ) : std::format( " in {}", f->name );
+		}
+		auto const line = impl::error_location.line;
+		if( f and line != 0 ) {
+			return std::format( " in {} at line {}", f->name, line );
+		}
+		return line != 0 ? std::format( " at line {}", line ) : std::string( );
+	}
+
+	llvm::GlobalVariable *generate_code_state::evaluation_caller( ) {
+		auto *ptr = builder.getPtrTy( );
+		if( auto *g = module->getGlobalVariable( "basically.ctfe.caller", true ); g ) {
+			return g;
+		}
+		return new llvm::GlobalVariable( *module, ptr, false, llvm::GlobalValue::InternalLinkage,
+		                                 llvm::ConstantPointerNull::get( ptr ), "basically.ctfe.caller" );
+	}
+
+	void generate_code_state::stop_evaluation( std::string const &why, bool reached, bool cannot ) {
+		auto *ptr = builder.getPtrTy( );
+		auto handler = module->getOrInsertFunction(
+		  "basically_ctfe_stop",
+		  llvm::FunctionType::get( builder.getVoidTy( ), { ptr, ptr, builder.getInt1Ty( ) }, false ) );
+		// Where it is reached from, when it is not in one of the program's
+		// functions: the last of those entered
+		auto *caller = reached ? static_cast<llvm::Value *>( builder.CreateLoad( ptr, evaluation_caller( ) ) )
+		                       : llvm::ConstantPointerNull::get( ptr );
+		builder.CreateCall( handler, { builder.CreateGlobalString( why, "why" ), caller, builder.getInt1( cannot ) } );
+		// The handler does not return.  What follows is unreachable, but is left
+		// to finish its block
+	}
+
+	void generate_code_state::forbidden( std::string const &why, bool cannot ) {
+		bool const in_program = current_function and current_function->file == ast::SourceFile::Program and
+		                        current_function->intrinsic.empty( );
+		stop_evaluation( why + ( in_program ? evaluation_place( ) : std::string( ) ), not in_program, cannot );
+	}
+
+	void generate_code_state::generate_evaluation( ast::ASTNodeExpression const &e, std::size_t index ) {
+		auto *ptr = builder.getPtrTy( );
+		auto *i64 = builder.getInt64Ty( );
+		auto *void_t = builder.getVoidTy( );
+		auto *entry = llvm::Function::Create( llvm::FunctionType::get( void_t, { }, false ),
+		                                      llvm::Function::ExternalLinkage,
+		                                      std::format( "basically_ctfe_entry_{}", index ), module.get( ) );
+		builder.SetInsertPoint( llvm::BasicBlock::Create( ctx, "entry", entry ) );
+		current_function = nullptr;
+		current_me = nullptr;
+		error_slot = nullptr;
+		try_targets.clear( );
+		scopes.clear( );
+		push_scope( );
+		// An error that is not caught ends the evaluation
+		auto *uncaught = llvm::BasicBlock::Create( ctx, "uncaught", entry );
+		try_targets.push_back( { scopes.size( ), uncaught } );
+		auto const t = e.checked_type;
+		auto *place = create_local( llvm_type( t ), "value" );
+		if( check::is_object( t ) ) {
+			generate_into( e, place );
+		} else {
+			builder.CreateStore( e.generate_code( *this ), place );
+		}
+		flush_temporaries( 0 );
+		auto handler = [&]( std::string const &name, std::vector<llvm::Type *> params ) {
+			return module->getOrInsertFunction( name, llvm::FunctionType::get( void_t, params, false ) );
+		};
+		auto give_int = handler( "basically_ctfe_int", { i64, builder.getInt1Ty( ) } );
+		auto give_float = handler( "basically_ctfe_float", { builder.getDoubleTy( ) } );
+		auto give_text = handler( "basically_ctfe_text", { ptr, i64 } );
+		auto begin = handler( "basically_ctfe_begin", { i64 } );
+		// Passes the value at place out, by its type
+		auto give = [&]( auto &self, check::TypePtr type, llvm::Value *at ) -> void {
+			auto const info = check::get_type_info( type );
+			auto elements = [&]( check::TypePtr element, llvm::Value *data, llvm::Value *count ) {
+				builder.CreateCall( begin, { count } );
+				auto *f = builder.GetInsertBlock( )->getParent( );
+				auto *position = create_local( i64, "n" );
+				builder.CreateStore( builder.getInt64( 0 ), position );
+				auto *test = llvm::BasicBlock::Create( ctx, "element.test", f );
+				auto *body = llvm::BasicBlock::Create( ctx, "element", f );
+				auto *done = llvm::BasicBlock::Create( ctx, "elements.done", f );
+				builder.CreateBr( test );
+				builder.SetInsertPoint( test );
+				auto *n = builder.CreateLoad( i64, position );
+				builder.CreateCondBr( builder.CreateICmpSLT( n, count ), body, done );
+				builder.SetInsertPoint( body );
+				self( self, element, builder.CreateGEP( llvm_type( element ), data, n ) );
+				builder.CreateStore( builder.CreateAdd( n, builder.getInt64( 1 ) ), position );
+				builder.CreateBr( test );
+				builder.SetInsertPoint( done );
+			};
+			switch( info.kind ) {
+			case check::TypeKind::SignedInteger:
+				builder.CreateCall( give_int, { builder.CreateSExt( builder.CreateLoad( llvm_type( type ), at ), i64 ),
+				                                builder.getInt1( true ) } );
+				return;
+			case check::TypeKind::UnsignedInteger:
+			case check::TypeKind::Boolean:
+			case check::TypeKind::Byte:
+			case check::TypeKind::Char8:
+			case check::TypeKind::CodePoint:
+				builder.CreateCall( give_int, { builder.CreateZExt( builder.CreateLoad( llvm_type( type ), at ), i64 ),
+				                                builder.getInt1( false ) } );
+				return;
+			case check::TypeKind::Float:
+				builder.CreateCall( give_float,
+				                    { builder.CreateFPExt( builder.CreateLoad( llvm_type( type ), at ), builder.getDoubleTy( ) ) } );
+				return;
+			case check::TypeKind::Array:
+				elements( element_of( type ), array_data( type, at ), array_size( type, at ) );
+				return;
+			case check::TypeKind::FixedArray: {
+				auto count = std::int64_t{ 1 };
+				for( auto const extent : type->extents ) {
+					count *= static_cast<std::int64_t>( extent );
+				}
+				elements( element_of( type ), at, builder.getInt64( static_cast<std::uint64_t>( count ) ) );
+				return;
+			}
+			case check::TypeKind::Class:
+				if( type == prog->string_type ) {
+					auto *units = member_address( at, prog->string_units );
+					builder.CreateCall( give_text, { array_data( text_type( ), units ), array_size( text_type( ), units ) } );
+					return;
+				}
+				// Each member, in order
+				builder.CreateCall( handler( "basically_ctfe_object", { } ), { } );
+				for( auto const *m : prog->classes.at( type ).members ) {
+					self( self, m->checked_type, member_address( at, m ) );
+				}
+				return;
+			case check::TypeKind::Handle:
+			case check::TypeKind::Any:
+			case check::TypeKind::Vector:
+				forbidden( std::format( "its value is a {}, which cannot be a constant", type->display_name( ) ) );
+				return;
+			}
+		};
+		give( give, t, place );
+		builder.CreateRetVoid( );
+		builder.SetInsertPoint( uncaught );
+		stop_evaluation( "it throws an error that nothing catches", false, false );
+		builder.CreateUnreachable( );
+		(void)ptr;
+	}
+
+	void generate_code_state::instrument_evaluation( ) {
+		auto *ptr = builder.getPtrTy( );
+		// Each of the program's functions says it is the last entered, and puts
+		// back the one before when it returns
+		for( auto const &[f, fn] : functions ) {
+			if( f->file != ast::SourceFile::Program or fn->isDeclaration( ) or not f->foreign_name.empty( ) or
+			    not f->intrinsic.empty( ) ) {
+				continue;
+			}
+			auto *g = evaluation_caller( );
+			auto &first = fn->getEntryBlock( );
+			auto entry_builder = llvm::IRBuilder<>( &first, first.getFirstInsertionPt( ) );
+			auto *before = entry_builder.CreateLoad( ptr, g, "caller" );
+			entry_builder.CreateStore( entry_builder.CreateGlobalString( f->name, "name" ), g );
+			for( auto &block : *fn ) {
+				if( auto *ret = llvm::dyn_cast<llvm::ReturnInst>( block.getTerminator( ) ); ret ) {
+					llvm::IRBuilder<>( ret ).CreateStore( before, g );
+				}
+			}
+		}
+	}
+
 	std::string compile( check::program const &prog, compile_options const &options ) {
 		auto state = generate_code_state( );
 		state.prog = &prog;
 		state.stack_limit = options.stack_limit;
+		state.evaluating = not options.evaluate.empty( );
 		if( not options.triple.empty( ) ) {
 			state.module->setTargetTriple( llvm::Triple( options.triple ) );
 		}
@@ -1663,7 +1883,15 @@ namespace daw::basically::compile {
 				}
 			}
 		}
-		if( prog.main ) {
+		if( state.evaluating ) {
+			auto roots = std::vector<std::string>( );
+			for( std::size_t n = 0; n < options.evaluate.size( ); ++n ) {
+				state.generate_evaluation( *options.evaluate[n], n );
+				roots.push_back( std::format( "basically_ctfe_entry_{}", n ) );
+			}
+			state.instrument_evaluation( );
+			remove_unused_functions( *state.module, roots );
+		} else if( prog.main ) {
 			generate_c_main( state, *prog.main );
 			remove_unused_functions( *state.module );
 			for( auto const &[fn, why] : state.unsupported ) {

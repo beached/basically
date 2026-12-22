@@ -251,13 +251,13 @@ namespace daw::basically::parser {
 			  { "typeof", 1, false },      { "typename", 1, false },        { "hasmember", 2, false },
 			  { "members", 1, true },      { "member_functions", 1, true }, { "member", 2, false },
 			  { "elementtype", 1, true },  { "rank", 1, true },              { "valid", 1, false },
-			  { "isclass", 1, true } };
+			  { "isclass", 1, true },      { "evaluate", 1, false },         { "can_evaluate", 1, false } };
 			auto const *q = std::find_if( std::begin( queries ), std::end( queries ),
 			                              [&]( known const &k ) { return k.name == query; } );
 			daw_fail_if( q == std::end( queries ),
 			             std::format( "std.refl.{} is not a reflection query.  They are typeof, "
 			                          "typename, hasmember, members, member_functions, member, "
-			                          "elementtype, rank, isclass and valid",
+			                          "elementtype, rank, isclass, valid, evaluate and can_evaluate",
 			                          query ) );
 			auto args = daw::vector<ast::ASTNodeExpressionPtr>( );
 			if( q->takes_type ) {
@@ -1738,6 +1738,9 @@ namespace daw::basically::parser {
 					param->type = parse_type( lex_parts, state );
 				}
 				param->is_mutable = accept( lex_parts, LexTypes::Mutable );
+				param->is_const = accept( lex_parts, LexTypes::Const );
+				daw_fail_if( param->is_const and ( param->is_mutable or is_pack or not param->type ),
+				             "The CONST parameter " + param->name + " needs a type, and cannot be MUTABLE or a pack" );
 				if( accept( lex_parts, LexTypes::Equal ) ) {
 					param->default_value =
 					  parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts,

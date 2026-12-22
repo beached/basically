@@ -55,6 +55,9 @@ namespace daw::basically::ast {
 		ASTNodeStatementFunctionParam const *capacity = nullptr;
 		/// For a LIB function: a LAYOUT C class that C takes by value
 		bool by_value = false;
+		/// name AS Type CONST: a constant when the caller has one.  The function
+		/// is then made for that value, with name a CONST
+		bool is_const = false;
 		/// For a LIB function: CFUNCTION( params ) {AS Type}, a C function
 		/// pointer.  The parameter is untyped, so the function is made for each
 		/// callable given.  callback is a function with the signature and no body
@@ -80,6 +83,7 @@ namespace daw::basically::ast {
 			result->is_c_string = is_c_string;
 			result->capacity = capacity;
 			result->by_value = by_value;
+			result->is_const = is_const;
 			result->callback = callback ? callback->clone( ) : nullptr;
 			result->is_pack = is_pack;
 			result->default_value = clone_node( default_value );
