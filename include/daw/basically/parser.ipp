@@ -1783,6 +1783,21 @@ namespace daw::basically::parser {
 		// Declarations
 		// ****************************************************************
 
+		/// ( of T{, U...} ) in a declaration: the names of its types.  Empty when
+		/// it is not next
+		[[nodiscard]] constexpr std::vector<std::string> parse_type_names( lexer_range &lex_parts ) {
+			auto result = std::vector<std::string>( );
+			if( not starts_type_arguments( lex_parts ) ) {
+				return result;
+			}
+			lex_parts.remove_prefix( 2 );
+			do {
+				result.emplace_back( expect_identifier( lex_parts, "Expected a name for a type after of" ) );
+			} while( accept( lex_parts, LexTypes::Comma ) );
+			expect( lex_parts, LexTypes::RightBracket, "Expected , or ) after a type's name in ( of ... )" );
+			return result;
+		}
+
 		/// ( {ident {AS Type} {MUTABLE} {= default}{, ...}} )
 		[[nodiscard]] constexpr daw::vector<ast::ASTNodeStatementFunctionParamPtr>
 		parse_parameters( lexer_range &lex_parts, parser_state &state ) {
@@ -1930,6 +1945,7 @@ namespace daw::basically::parser {
 			locate( func, line, state );
 			func->access = access;
 			func->is_unsafe = is_unsafe;
+			func->type_params = parse_type_names( lex_parts );
 			func->params = parse_parameters( lex_parts, state );
 			for( auto &param : func->params ) {
 				locate( param, line, state );
@@ -2005,6 +2021,7 @@ namespace daw::basically::parser {
 				return daw::make_unique<ast::ASTNodeStatementOperator>( std::move( func ),
 				                                                        max_precedence );
 			}
+			func->type_params = parse_type_names( lex_parts );
 			func->params = parse_parameters( lex_parts, state );
 			for( auto &param : func->params ) {
 				locate( param, line, state );
@@ -2073,16 +2090,10 @@ namespace daw::basically::parser {
 		parse_statement_class( lexer_range &lex_parts, parser_state &state ) {
 			auto name = expect_identifier( lex_parts, "Expected class name" );
 			state.enter_class( name );
-			auto type_params = std::vector<std::string>( );
-			if( accept( lex_parts, LexTypes::LeftBracket ) ) {
-				daw_fail_if( not is_word( lex_parts[0], "OF" ),
-				             "Expected of after ( in a CLASS declaration, e.g. CLASS " + std::string( name ) + "( of T )" );
-				lex_parts.remove_prefix( );
-				do {
-					type_params.emplace_back( expect_identifier( lex_parts, "Expected a name for a type after of" ) );
-				} while( accept( lex_parts, LexTypes::Comma ) );
-				expect( lex_parts, LexTypes::RightBracket, "Expected , or ) after a type's name in a CLASS declaration" );
-			}
+			auto type_params = parse_type_names( lex_parts );
+			daw_fail_if( type_params.empty( ) and lex_parts[0].type == LexTypes::LeftBracket,
+			             "Expected of and a name for a type after ( in a CLASS declaration, e.g. CLASS " +
+			               std::string( name ) + "( of T )" );
 			auto layout = ast::ClassLayout::Compiler;
 			if( is_word( lex_parts[0], "LAYOUT" ) ) {
 				lex_parts.remove_prefix( );

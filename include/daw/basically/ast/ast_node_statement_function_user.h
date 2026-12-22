@@ -57,6 +57,7 @@ namespace daw::basically::ast {
 			result->owner = owner;
 			result->is_constructor = is_constructor;
 			result->is_destructor = is_destructor;
+			result->type_params = type_params;
 			result->type_bindings = type_bindings;
 			result->where = clone_node( where );
 			result->body = clone_node( body );

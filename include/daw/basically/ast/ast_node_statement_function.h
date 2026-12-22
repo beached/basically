@@ -24,6 +24,17 @@
 #include <vector>
 
 namespace daw::basically::ast {
+	/// How a parameter of a FUNCTION Name( of T ) copy made for types got its
+	/// type, which decides between functions that match a call
+	enum class Deduced : unsigned char {
+		/// Its type does not use the function's types
+		No,
+		/// Its type is one of them: value as T
+		Whole,
+		/// They are part of its type: values as T[]
+		Part
+	};
+
 	/// ident {AS Type} {MUTABLE} {= default_value}
 	struct ASTNodeStatementFunctionParam : ASTNode {
 		std::string name{ };
@@ -62,6 +73,8 @@ namespace daw::basically::ast {
 		/// name AS Type CONST: the argument is a type.  The function is made for
 		/// each one, with name standing for it, and without this parameter
 		bool is_type = false;
+		/// Set by the checking pass
+		Deduced deduced = Deduced::No;
 		/// For a LIB function: CFUNCTION( params ) {AS Type}, a C function
 		/// pointer.  The parameter is untyped, so the function is made for each
 		/// callable given.  callback is a function with the signature and no body
@@ -89,6 +102,7 @@ namespace daw::basically::ast {
 			result->by_value = by_value;
 			result->is_const = is_const;
 			result->is_type = is_type;
+			result->deduced = deduced;
 			result->callback = callback ? callback->clone( ) : nullptr;
 			result->is_pack = is_pack;
 			result->default_value = clone_node( default_value );
@@ -148,13 +162,19 @@ namespace daw::basically::ast {
 		/// WHERE expression: what has to be TRUE of a call's types for the
 		/// function to be one it can choose, or null
 		ASTNodeExpressionPtr where{ };
-		/// The types that names stand for in a copy made for Type CONST
-		/// arguments, in its signature and its body.  Set by the checking pass
+		/// The names of the types that are worked out from a call's arguments:
+		/// FUNCTION Name( of T, U )( ... )
+		std::vector<std::string> type_params{ };
+		/// The types that names stand for in a copy made for types, in its
+		/// signature and its body.  Set by the checking pass
 		std::vector<std::pair<std::string, ASTNodeExpressionTypeName const *>> type_bindings{ };
 
-		/// Whether it has a Type CONST parameter.  Only its copies made for
-		/// types are checked
+		/// Whether it has a Type CONST parameter, or types worked out from the
+		/// arguments.  Only its copies made for types are checked
 		[[nodiscard]] constexpr bool takes_types( ) const noexcept {
+			if( not type_params.empty( ) ) {
+				return true;
+			}
 			for( auto const &param : params ) {
 				if( param->is_type ) {
 					return true;
@@ -166,6 +186,9 @@ namespace daw::basically::ast {
 		/// A function with an untyped parameter is generic.  Only its typed
 		/// copies are checked and have code generated
 		[[nodiscard]] constexpr bool is_generic( ) const noexcept {
+			if( not type_params.empty( ) ) {
+				return true;
+			}
 			for( auto const &param : params ) {
 				if( not param->type or param->is_pack or param->is_type ) {
 					return true;

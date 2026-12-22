@@ -393,6 +393,22 @@ alias Words = Stack( of String )
 * `T` cannot be an array where the class uses `T[]`, as there are no arrays of arrays yet
 * `of` is only a keyword there, so it can also be a name
 
+#### Types Worked Out From Arguments
+`function Name( of T, U )( ... )` has types that each call's arguments decide:
+```basic
+function Total( of T )( values as Stack( of T ) ) as T
+function Has( of T )( values as T[], wanted as T ) as Boolean
+function MakePair( of A, B )( a as A, b as B ) as Pair( of A, B )
+
+Total( numbers )           ' T is Int64
+MakePair( "a", 2 )         ' Pair( of String, Int64 )
+```
+* Each type is found by matching the parameters' types with the arguments', so every one has to be used in a parameter's type.  A type that cannot be, such as one only the result uses, is a [type parameter](#type-parameters) that the call gives: `T as Type const`.  A function can have both
+* The types are never written in the call
+* Arguments that use the same type have to agree: `Int32` and `Int64` variables for two `T`s are a compile error.  A number's literal takes the type the other arguments give, and `1` and `2.5` alone do not agree, as in `1 + 2.5`
+* Functions, member functions, constructors, `operator ()` and operators other than `[]`, `[]=` and `as` can have them, e.g. `operator =( of T )( a as Stack( of T ), b as Stack( of T ) ) as Boolean`.  They can have a `where`
+* When several functions match, a parameter declared with the argument's own type is the best match, then one it converts to, then `T[]` or `Stack( of T )`, then `T`, then an untyped parameter
+
 ### Loops
 * `for counter = start_expr to {const} last_expr {step {const} step_expr}`...`next`
   * Like a C++ `for` loop: `var counter = start_expr`, then the loop body runs until the counter reaches `last_expr`, and each iteration ends with `counter = counter + (step_expr)`.  `step` defaults to 1

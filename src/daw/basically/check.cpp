@@ -808,16 +808,7 @@ namespace daw::basically::check {
 				fail_if( generic_classes.contains( c.name ) or find_type( c.name, 0 ) != nullptr,
 				         std::format( "CLASS {}: {} is already a type", c.name, c.name ) );
 				if( not c.type_params.empty( ) ) {
-					for( std::size_t n = 0; n < c.type_params.size( ); ++n ) {
-						auto const &p = c.type_params[n];
-						auto info = type_info{ TypeKind::Boolean, 0 };
-						fail_if( p == "Type" or builtin_type_info( p, info ),
-						         std::format( "CLASS {}: {} is a type, so it cannot be the name of a type parameter",
-						                      c.name, p ) );
-						fail_if( std::find( c.type_params.begin( ), c.type_params.begin( ) + static_cast<std::ptrdiff_t>( n ),
-						                    p ) != c.type_params.begin( ) + static_cast<std::ptrdiff_t>( n ),
-						         std::format( "CLASS {} has two types called {}", c.name, p ) );
-					}
+					check_type_names( std::format( "CLASS {}", c.name ), c.type_params );
 					generic_classes.emplace( c.name, &c );
 					return;
 				}
@@ -1093,14 +1084,16 @@ namespace daw::basically::check {
 					return false;
 				}
 				auto candidates = std::vector<ASTNodeStatementFunctionUser *>( );
+				auto not_deduced = std::string( );
 				for( auto *f : ci.constructors ) {
-					if( auto *c = candidate( *f, args.size( ), type_args ); c ) {
+					if( auto *c = candidate( *f, args, type_args, not_deduced ); c ) {
 						candidates.push_back( c );
 					}
 				}
 				auto const count = args.size( ) + type_args.size( );
 				if( candidates.empty( ) ) {
 					explain_type_arguments( ci.decl->name, ci.constructors, count, type_args );
+					fail_if( not not_deduced.empty( ), not_deduced );
 				}
 				fail_if( candidates.empty( ),
 				         std::format( "CLASS {} has no constructor taking {} argument{}",
@@ -1119,12 +1112,13 @@ namespace daw::basically::check {
 			                daw::vector<ast::TypeArgument> const &type_args = daw::vector<ast::TypeArgument>( ) ) {
 				auto candidates = std::vector<ASTNodeStatementFunctionUser *>( );
 				auto named = std::vector<ASTNodeStatementFunctionUser *>( );
+				auto not_deduced = std::string( );
 				for( auto *f : ci.methods ) {
 					if( f->name != name ) {
 						continue;
 					}
 					named.push_back( f );
-					if( auto *c = candidate( *f, args.size( ), type_args ); c ) {
+					if( auto *c = candidate( *f, args, type_args, not_deduced ); c ) {
 						candidates.push_back( c );
 					}
 				}
@@ -1134,6 +1128,7 @@ namespace daw::basically::check {
 				                      ci.decl->name ) );
 				if( candidates.empty( ) ) {
 					explain_type_arguments( ci.decl->name + "." + name, named, count, type_args );
+					fail_if( not not_deduced.empty( ), not_deduced );
 				}
 				fail_if( candidates.empty( ),
 				         std::format( "There is no FUNCTION {}.{} taking {} argument{}",
@@ -1240,8 +1235,8 @@ namespace daw::basically::check {
 				}
 				if( not name->type_args.empty( ) ) {
 					fail_if( name->rank > 1, "Multidimensional arrays are not supported yet" );
-					auto const t = generic_type( *name );
-					return name->rank == 0 ? t : prog.types.get( t->identifier, name->rank );
+					auto const made = generic_type( *name );
+					return name->rank == 0 ? made : prog.types.get( made->identifier, name->rank );
 				}
 				if( auto *r = dynamic_cast<ASTNodeExpressionReflection *>( name->computed.get( ) ); r ) {
 					return computed_type( *r, name->rank );
@@ -1765,6 +1760,31 @@ namespace daw::basically::check {
 			// ************************************************************
 			// Functions
 			// ************************************************************
+			/// The names given to types in a declaration
+			void check_type_names( std::string const &what, std::vector<std::string> const &names ) const {
+				for( std::size_t n = 0; n < names.size( ); ++n ) {
+					auto info = type_info{ TypeKind::Boolean, 0 };
+					fail_if( names[n] == "Type" or builtin_type_info( names[n], info ),
+					         std::format( "{}: {} is a type, so it cannot be the name of a type parameter", what, names[n] ) );
+					auto const before = names.begin( ) + static_cast<std::ptrdiff_t>( n );
+					fail_if( std::find( names.begin( ), before, names[n] ) != before,
+					         std::format( "{} has two types called {}", what, names[n] ) );
+				}
+			}
+
+			/// Whether a type, as written, uses a name that can be worked out from
+			/// a type that matches it
+			[[nodiscard]] static bool mentions( ASTNodeExpressionTypeName const &type, std::string const &name ) {
+				if( type.computed ) {
+					return false;
+				}
+				if( type.type_args.empty( ) ) {
+					return type.identifier == name;
+				}
+				return std::any_of( type.type_args.begin( ), type.type_args.end( ),
+				                    [&]( auto const &a ) { return mentions( *a, name ); } );
+			}
+
 			/// Resolves a non-generic function's parameter types and declared
 			/// result type
 			void prepare_signature( ASTNodeStatementFunctionUser &f ) {
@@ -1773,19 +1793,40 @@ namespace daw::basically::check {
 				if( f.takes_types( ) ) {
 					// Its other types can depend on them, so only its copies made for
 					// types have a signature
-					bool const callable_op = f.owner and f.name == "()";
-					fail_if( ( f.owner ? not callable_op and is_one_of( f.name, { "[]", "[]=", "AS" } ) : is_operator( f ) ),
-					         std::format( "OPERATOR {} cannot have a Type parameter", f.name ) );
+					auto names = f.type_params;
+					bool const index_op = f.owner and is_one_of( f.name, { "[]", "[]=", "AS" } );
+					fail_if( index_op and not names.empty( ),
+					         std::format( "OPERATOR {} cannot have types of its own, ( of {} )", f.name, names.empty( ) ? "" : names[0] ) );
 					for( auto const &p : f.params ) {
-						for( auto const &[name, t] : f.type_bindings ) {
-							fail_if( p->is_type and p->name == name,
-							         std::format( "{} is already the name of one of the CLASS's types", name ) );
+						if( p->is_type ) {
+							fail_if( index_op or ( not f.owner and is_operator( f ) ),
+							         std::format( "OPERATOR {} cannot have a Type parameter", f.name ) );
+							names.push_back( p->name );
 						}
+					}
+					check_type_names( std::format( "FUNCTION {}", f.name ), names );
+					for( auto const &n : names ) {
+						for( auto const &[name, t] : f.type_bindings ) {
+							fail_if( n == name, std::format( "{} is already the name of one of the CLASS's types", name ) );
+						}
+					}
+					fail_if( f.is_destructor, "A destructor has no types of its own" );
+					for( auto const &n : f.type_params ) {
+						fail_if( not std::any_of( f.params.begin( ), f.params.end( ),
+						                          [&]( auto const &p ) { return p->type and mentions( *p->type, n ); } ),
+						         std::format( "The type {0} of FUNCTION {1} cannot be worked out from a call's arguments, as "
+						                      "no parameter's type uses it.  To give it in the call, make it a parameter: {0} as "
+						                      "Type const",
+						                      n, f.name ) );
 					}
 					fail_if( not f.intrinsic.empty( ) or not f.foreign_name.empty( ),
 					         std::format( "DECLARE FUNCTION {} cannot have a Type parameter", f.name ) );
 					return;
 				}
+				// The result's type can need what a WHERE asks for, as Sorted( of T )
+				// can, so it is not worked out for a function that is not called
+				bool const has_result = f.result_type and not f.is_generic( );
+				bool const wait = has_result and f.where and not f.type_bindings.empty( );
 				auto *saved = std::exchange( ctx, nullptr );
 				auto const *saved_bindings = std::exchange( outer_bindings, &f.type_bindings );
 				auto const *saved_class = std::exchange( outer_class, f.owner );
@@ -1806,7 +1847,7 @@ namespace daw::basically::check {
 						  std::format( "The default value of {} in {}", param->name, f.name ) );
 					}
 				}
-				if( f.result_type and not f.is_generic( ) ) {
+				if( has_result and ( not wait or unmet_where( f, { } ).empty( ) ) ) {
 					f.checked_result_type = resolve_type( *f.result_type );
 				}
 				outer_bindings = saved_bindings;
@@ -2467,11 +2508,153 @@ namespace daw::basically::check {
 				return nullptr;
 			}
 
-			/// What a call with count values and the types can call f as: f itself,
-			/// its copy made for the types, or null when it does not accept them
+			/// Works out the types of a FUNCTION Name( of T, ... ) from a call's
+			/// arguments, by matching the types of its parameters with theirs
+			struct deduction {
+				checker &self;
+				ASTNodeStatementFunctionUser const &f;
+				std::vector<TypePtr> types;
+				/// Why there are none
+				std::string why{ };
+
+				[[nodiscard]] std::optional<std::size_t> index_of( std::string const &name ) const {
+					auto const it = std::find( f.type_params.begin( ), f.type_params.end( ), name );
+					return it == f.type_params.end( )
+					         ? std::nullopt
+					         : std::optional( static_cast<std::size_t>( it - f.type_params.begin( ) ) );
+				}
+
+				/// Whether a type uses one of the names that is not known yet
+				[[nodiscard]] bool is_open( ASTNodeExpressionTypeName const &pattern ) const {
+					for( std::size_t n = 0; n < types.size( ); ++n ) {
+						if( not types[n] and mentions( pattern, f.type_params[n] ) ) {
+							return true;
+						}
+					}
+					return false;
+				}
+
+				/// Whether pattern is just one of the names
+				[[nodiscard]] std::optional<std::size_t> whole( ASTNodeExpressionTypeName const &pattern ) const {
+					if( pattern.computed or pattern.rank > 0 or not pattern.extents.empty( ) or
+					    not pattern.extent_exprs.empty( ) or not pattern.type_args.empty( ) ) {
+						return std::nullopt;
+					}
+					return index_of( pattern.identifier );
+				}
+
+				[[nodiscard]] bool match( ASTNodeExpressionTypeName const &pattern, TypePtr t ) {
+					if( std::none_of( f.type_params.begin( ), f.type_params.end( ),
+					                  [&]( auto const &name ) { return mentions( pattern, name ); } ) ) {
+						// Whether the argument converts to it is checked later
+						return true;
+					}
+					auto const sizes = std::max( pattern.extents.size( ), pattern.extent_exprs.size( ) );
+					if( sizes > 0 ) {
+						if( not is_fixed_array( t ) or t->extents.size( ) != sizes ) {
+							return false;
+						}
+						t = self.prog.types.element_of( t );
+					} else if( pattern.rank > 0 ) {
+						if( not is_array( t ) and not( is_fixed_array( t ) and t->extents.size( ) == 1 ) ) {
+							return false;
+						}
+						t = self.prog.types.element_of( t );
+					}
+					if( pattern.type_args.empty( ) ) {
+						auto const n = *index_of( pattern.identifier );
+						if( types[n] and types[n] != t ) {
+							why = std::format( "{} would be both {} and {}", f.type_params[n], type_name( types[n] ),
+							                   type_name( t ) );
+							return false;
+						}
+						types[n] = t;
+						return true;
+					}
+					auto const *ci = self.class_of( t );
+					if( not ci or not ci->decl->generic or ci->decl->generic->name != pattern.identifier or
+					    ci->decl->type_bindings.size( ) != pattern.type_args.size( ) ) {
+						return false;
+					}
+					for( std::size_t n = 0; n < pattern.type_args.size( ); ++n ) {
+						if( not match( *pattern.type_args[n], ci->decl->type_bindings[n].second ) ) {
+							return false;
+						}
+					}
+					return true;
+				}
+
+				[[nodiscard]] bool from( std::vector<ASTNodeExpression *> const &args ) {
+					auto params = std::vector<ASTNodeStatementFunctionParam const *>( );
+					for( auto const &p : f.params ) {
+						if( not p->is_type ) {
+							params.push_back( p.get( ) );
+						}
+					}
+					auto pattern_of = [&]( std::size_t n ) -> ASTNodeExpressionTypeName const * {
+						return params[std::min( n, params.size( ) - 1U )]->type.get( );
+					};
+					// A literal takes its type from the other arguments when it can, so
+					// they are first, then array literals, then numbers
+					auto stage_of = []( ASTNodeExpression const &e ) {
+						return is_untyped_literal( e )                                              ? 2
+						       : dynamic_cast<ASTNodeExpressionArrayLiteral const *>( &e ) != nullptr ? 1
+						                                                                              : 0;
+					};
+					auto numbers = std::vector<TypePtr>( types.size( ) );
+					for( int stage = 0; stage < 3; ++stage ) {
+						for( std::size_t n = 0; n < args.size( ); ++n ) {
+							auto const *pattern = pattern_of( n );
+							if( stage_of( *args[n] ) != stage or not pattern or ( stage > 0 and not is_open( *pattern ) ) or
+							    std::none_of( f.type_params.begin( ), f.type_params.end( ),
+							                  [&]( auto const &name ) { return mentions( *pattern, name ); } ) ) {
+								continue;
+							}
+							auto const t = self.check_expr( *args[n], nullptr );
+							if( not t ) {
+								why = std::format( "Argument {} of {} has no value", n + 1, f.name );
+								return false;
+							}
+							if( auto const name = whole( *pattern ); stage == 2 and name ) {
+								// Several numbers have one type after widening
+								auto &known = numbers[*name];
+								auto const common = known ? common_type( known, t ) : t;
+								if( not common ) {
+									why = std::format( "Argument {} of {} is {}, which does not match {}: {} would be both {} and {}",
+									                   n + 1, f.name, type_name( t ), pattern->display_name( ), f.type_params[*name],
+									                   type_name( known ), type_name( t ) );
+									return false;
+								}
+								known = common;
+								continue;
+							}
+							why.clear( );
+							if( not match( *pattern, t ) ) {
+								why = std::format( "Argument {} of {} is {}, which does not match {}{}{}", n + 1, f.name,
+								                   type_name( t ), pattern->display_name( ), why.empty( ) ? "" : ": ", why );
+								return false;
+							}
+						}
+					}
+					for( std::size_t n = 0; n < types.size( ); ++n ) {
+						types[n] = types[n] ? types[n] : numbers[n];
+						if( not types[n] ) {
+							why = std::format( "The type {} of {} cannot be worked out from these arguments", f.type_params[n],
+							                   f.name );
+							return false;
+						}
+					}
+					return true;
+				}
+			};
+
+			/// What a call with the values and the types can call f as: f itself,
+			/// its copy made for the types, or null when it does not accept them.
+			/// why is set when it is because f's types cannot be worked out
 			[[nodiscard]] ASTNodeStatementFunctionUser *
-			candidate( ASTNodeStatementFunctionUser &f, std::size_t count,
-			           daw::vector<ast::TypeArgument> const &type_args ) {
+			candidate( ASTNodeStatementFunctionUser &f, std::vector<ASTNodeExpression *> const &args,
+			           daw::vector<ast::TypeArgument> const &type_args, std::string &why ) {
+				auto const count = args.size( );
 				if( not f.takes_types( ) ) {
 					return type_args.empty( ) and accepts_count( f, count ) ? &f : nullptr;
 				}
@@ -2481,7 +2664,7 @@ namespace daw::basically::check {
 						return nullptr;
 					}
 				}
-				if( total > f.params.size( ) and not f.params.back( )->is_pack ) {
+				if( total > f.params.size( ) and ( f.params.empty( ) or not f.params.back( )->is_pack ) ) {
 					return nullptr;
 				}
 				for( auto const &a : type_args ) {
@@ -2489,17 +2672,34 @@ namespace daw::basically::check {
 						return nullptr;
 					}
 				}
-				auto *bound = bind_types( f, type_args );
+				for( auto n = total; n < f.params.size( ); ++n ) {
+					if( not f.params[n]->default_value and not f.params[n]->is_pack ) {
+						return nullptr;
+					}
+				}
+				auto deduced = deduction{ *this, f, std::vector<TypePtr>( f.type_params.size( ) ) };
+				if( not f.type_params.empty( ) and not deduced.from( args ) ) {
+					if( why.empty( ) ) {
+						why = std::move( deduced.why );
+					}
+					return nullptr;
+				}
+				auto *bound = bind_types( f, type_args, deduced.types );
 				return accepts_count( *bound, count ) ? bound : nullptr;
 			}
 
 			/// A copy of a function made for its Type CONST arguments, without
-			/// those parameters.  Their names stand for the types in it
+			/// those parameters, and for the types worked out for its ( of ... ).
+			/// Their names stand for the types in it
 			[[nodiscard]] ASTNodeStatementFunctionUser *
-			bind_types( ASTNodeStatementFunctionUser &f, daw::vector<ast::TypeArgument> const &type_args ) {
+			bind_types( ASTNodeStatementFunctionUser &f, daw::vector<ast::TypeArgument> const &type_args,
+			            std::vector<TypePtr> const &deduced ) {
 				auto key = std::format( "{}", static_cast<void *>( &f ) );
 				for( auto const &a : type_args ) {
 					key += std::format( "|{}", static_cast<void const *>( a.checked ) );
+				}
+				for( auto const t : deduced ) {
+					key += std::format( "|{}", static_cast<void const *>( t ) );
 				}
 				if( auto it = bound_types.find( key ); it != bound_types.end( ) ) {
 					return it->second;
@@ -2511,25 +2711,39 @@ namespace daw::basically::check {
 				auto copy = daw::unique_ptr<ASTNodeStatementFunctionUser>( typed );
 				copy->line = f.line;
 				copy->file = f.file;
-				auto params = daw::vector<ast::ASTNodeStatementFunctionParamPtr>( );
-				for( std::size_t n = 0; n < copy->params.size( ); ++n ) {
-					auto &p = copy->params[n];
-					if( not p->is_type ) {
-						params.push_back( std::move( p ) );
-						continue;
-					}
-					auto const t = type_at( type_args, n );
-					copy->type_bindings.emplace_back( p->name, t );
+				auto bind = [&]( std::string const &name, TypePtr t ) {
+					copy->type_bindings.emplace_back( name, t );
 					// As for an untyped parameter, only code that can use a Handle can
 					// make one for it
 					copy->is_unsafe = copy->is_unsafe or is_handle( t ) or
 					                  ( is_array( t ) and is_handle( prog.types.element_of( t ) ) );
+				};
+				for( std::size_t n = 0; n < deduced.size( ); ++n ) {
+					bind( f.type_params[n], deduced[n] );
+				}
+				copy->type_params.clear( );
+				auto params = daw::vector<ast::ASTNodeStatementFunctionParamPtr>( );
+				for( std::size_t n = 0; n < copy->params.size( ); ++n ) {
+					auto &p = copy->params[n];
+					if( p->is_type ) {
+						bind( p->name, type_at( type_args, n ) );
+						continue;
+					}
+					for( auto const &name : f.type_params ) {
+						if( p->type and mentions( *p->type, name ) ) {
+							bool const whole = p->type->identifier == name and p->type->rank == 0 and
+							                   p->type->extents.empty( ) and p->type->extent_exprs.empty( );
+							p->deduced = whole ? ast::Deduced::Whole : ast::Deduced::Part;
+						}
+					}
+					params.push_back( std::move( p ) );
 				}
 				copy->params = std::move( params );
 				auto *result = copy.get( );
 				prog.instances.push_back( std::move( copy ) );
-				prepare_signature( *result );
+				// Before its signature, as its WHERE can ask about itself
 				bound_types[key] = result;
+				prepare_signature( *result );
 				return result;
 			}
 
@@ -2855,6 +3069,7 @@ namespace daw::basically::check {
 					auto param =
 					  daw::make_unique<ASTNodeStatementFunctionParam>( ast::pack_element( pack.name, n ) );
 					param->type = clone_node( pack.type );
+					param->deduced = pack.deduced;
 					copy->params.push_back( std::move( param ) );
 				}
 				auto *result = copy.get( );
@@ -2954,6 +3169,7 @@ namespace daw::basically::check {
 				auto const name = want_operator ? called : function_alias( called );
 				auto candidates = std::vector<ASTNodeStatementFunctionUser *>( );
 				auto named = std::vector<ASTNodeStatementFunctionUser *>( );
+				auto not_deduced = std::string( );
 				// Making a copy for types can add to callables, so they are found first
 				for( auto const &c : callables ) {
 					if( c.name == name and c.is_operator == want_operator and
@@ -2964,7 +3180,7 @@ namespace daw::basically::check {
 					}
 				}
 				for( auto *f : named ) {
-					if( auto *c = candidate( *f, args.size( ), type_args ); c ) {
+					if( auto *c = candidate( *f, args, type_args, not_deduced ); c ) {
 						candidates.push_back( c );
 					}
 				}
@@ -2972,11 +3188,22 @@ namespace daw::basically::check {
 				auto const count = args.size( ) + type_args.size( );
 				if( candidates.empty( ) ) {
 					explain_type_arguments( name, named, count, type_args );
+					fail_if( not not_deduced.empty( ), not_deduced );
 				}
 				fail_if( candidates.empty( ),
 				         std::format( "There is no {} {} taking {} argument{}", kind, name, count,
 				                      count == 1 ? "" : "s" ) );
 				return resolve_among( name, kind, candidates, args, literal_hint );
+			}
+
+			/// Whether an argument is a number's literal that can have type to: a
+			/// whole number is any integer, and one with a point any float
+			[[nodiscard]] bool literal_can_be( ASTNodeExpression const &e, TypePtr literal, TypePtr to ) {
+				if( not is_untyped_literal( e ) or not literal or not to ) {
+					return false;
+				}
+				auto const lane = lane_type( to );
+				return is_integer( literal ) ? is_integer( lane ) : is_float( literal ) and is_float( lane );
 			}
 
 			/// Chooses among candidates that accept the number of arguments: the
@@ -3032,14 +3259,28 @@ namespace daw::basically::check {
 							if( not param->type ) {
 								continue;
 							}
+							// A parameter whose type was worked out from the argument is a
+							// worse match than one declared with the type, but better than
+							// an untyped one.  T[] is better than T
+							auto const at_most = [&] {
+								switch( param->deduced ) {
+								case ast::Deduced::No:
+									return 6;
+								case ast::Deduced::Part:
+									return 2;
+								case ast::Deduced::Whole:
+									return 1;
+								}
+								return 6;
+							}( );
 							if( param->checked_type == arg_types[n] ) {
-								score += 2;
+								score += at_most;
 							} else if( ( not param->is_mutable and
 							             views_as( arg_types[n], param->checked_type ) ) or
 							           implicitly_convertible( arg_types[n],
 							                                   param->checked_type ) or
-							           is_untyped_literal( *args[n] ) ) {
-								score += 1;
+							           literal_can_be( *args[n], arg_types[n], param->checked_type ) ) {
+								score += std::min( at_most, 3 );
 							} else {
 								score = -1;
 							}
@@ -3341,6 +3582,12 @@ namespace daw::basically::check {
 				}
 				if( call.constructed ) {
 					// A generic class for types, which then has the whole as its name
+					fail_if( not generic_classes.contains( call.constructed->identifier ) and
+					           ( is_function_name( function_alias( call.constructed->identifier ) ) or
+					             ( current_class( ) and has_method( *current_class( ), call.constructed->identifier ) ) ),
+					         std::format( "The types of FUNCTION {} are worked out from its arguments, so they are not given: "
+					                      "{}( ... )",
+					                      call.constructed->identifier, call.constructed->identifier ) );
 					call.identifier = resolve_type( *call.constructed )->identifier;
 				}
 				if( names_a_value( call.identifier ) ) {
@@ -4916,7 +5163,13 @@ namespace daw::basically::check {
 				auto generic = std::vector<ASTNodeStatementFunctionUser *>( );
 				if( target ) {
 					for( auto *f : target->constructors ) {
-						if( converts_from( *f, from, literal, false ) ) {
+						if( not f->type_params.empty( ) ) {
+							auto why = std::string( );
+							auto *bound = candidate( *f, { c.expression.get( ) }, daw::vector<ast::TypeArgument>( ), why );
+							if( bound and not bound->params[0]->is_mutable ) {
+								generic.push_back( bound );
+							}
+						} else if( converts_from( *f, from, literal, false ) ) {
 							typed.push_back( f );
 						} else if( converts_from( *f, from, literal, true ) ) {
 							generic.push_back( f );
