@@ -635,6 +635,12 @@ endfunction
 
 * Linking adds a library for each `lib` a program uses, and utf8proc and the runtime library when it needs them.  The executable finds those two where the compiler was built.  Installing them is not designed yet
 * Source without a `Main` is a library, which cannot be linked yet, so it needs `-c`, `-S` or `--emit-llvm`
+* An error says where it is, as `file:line:column`, followed by the line of source.  The column is known for errors in the syntax, and marked with `^`; other errors give the line of the statement.  The compiler stops at the first error and exits with 1.  Warnings are written the same way, and compiling goes on
+  ```
+  hello.bas:2:13: error: Unexpected token in expression
+   2 | 	var x = 1 +
+     | 	           ^
+  ```
 * `-g` adds debug information, so that the program can be run in a debugger such as gdb or lldb, stopping on lines of its source and of the prelude, and showing the calls that led there and the values of variables and parameters
   * Debuggers know no Basically, so values are shown, and written in expressions, as C structs: `p.x` is a member and `name.units` is a `String`'s units.  An array is its `elements`, `size` and `capacity`, so `values.elements[0]@values.size` shows all of its elements
   * A member function is shown as `Class::Function`, and `self` is the object

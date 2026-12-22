@@ -901,6 +901,7 @@ namespace daw::basically::ast {
 	  compile::generate_code_state &state ) const {
 		// Generic functions have no code of their own; their typed instances do
 		daw_fail_if( is_generic( ), "Unexpected generic function" );
+		auto const here = impl::location_scope( line, file == ast::SourceFile::Prelude );
 		auto *func = state.functions.at( this );
 		auto &b = state.builder;
 		auto *entry = llvm::BasicBlock::Create( state.ctx, "entry", func );

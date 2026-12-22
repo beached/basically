@@ -96,6 +96,11 @@ namespace daw::basically::parser {
 		/// Whether the program can use the prelude's reserved names and
 		/// intrinsics, to test them
 		bool allow_reserved = false;
+		/// The blocks being parsed, innermost last: the words that end each and
+		/// the line it starts on, for errors about a block that is not ended
+		std::vector<std::pair<std::string, std::uint32_t>> open_blocks{ };
+		/// The line of the statement being parsed, where a block it has starts
+		std::uint32_t statement_line = 0;
 
 		parser_state( ) = default;
 

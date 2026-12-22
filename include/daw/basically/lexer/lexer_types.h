@@ -106,6 +106,8 @@ namespace daw::basically {
 		std::string part = { };
 		/// The line it starts on, counting from 1.  Not part of its value
 		std::uint32_t line = 0;
+		/// The column it starts at, counting bytes from 1
+		std::uint32_t column = 0;
 
 		explicit LexValue( ) = default;
 

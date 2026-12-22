@@ -39,16 +39,19 @@ namespace daw::basically::lexer {
 		  LexValue{ LexTypes::Unknown, daw::string_view{} };
 		/// How far lines have been counted, and how many there were before it
 		char const *m_counted = nullptr;
+		char const *m_line_start = nullptr;
 		std::uint32_t m_line = 1;
 
 	public:
 		explicit lex_iter( ) = default;
 
 		explicit constexpr lex_iter( daw::string_view source )
-		  : m_counted( source.data( ) ) {
+		  : m_counted( source.data( ) )
+		  , m_line_start( source.data( ) ) {
 			m_source = source.trim_prefix( );
 			m_current_value = LexValue{ LexTypes::StartOfFile, m_source };
 			m_current_value.line = 1;
+			m_current_value.column = 1;
 		}
 
 		constexpr void trim_spaces( ) {
@@ -69,11 +72,21 @@ namespace daw::basically::lexer {
 				return *this;
 			}
 			char const *start = m_source.data( );
-			m_current_value = get_next_token( start, m_source, m_current_value.type );
 			for( ; m_counted != nullptr and m_counted < start; ++m_counted ) {
-				m_line += *m_counted == '\n' ? 1U : 0U;
+				if( *m_counted == '\n' ) {
+					++m_line;
+					m_line_start = m_counted + 1;
+				}
 			}
+			auto const column =
+			  m_line_start ? static_cast<std::uint32_t>( start - m_line_start ) + 1U : 0U;
+			if !consteval {
+				// An error in the token is here
+				impl::error_location = impl::source_location{ m_line, column, false };
+			}
+			m_current_value = get_next_token( start, m_source, m_current_value.type );
 			m_current_value.line = m_line;
+			m_current_value.column = column;
 			return *this;
 		}
 

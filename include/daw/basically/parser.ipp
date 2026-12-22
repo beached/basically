@@ -888,6 +888,42 @@ namespace daw::basically::parser {
 			}
 		}
 
+		/// The words that end blocks, for errors
+		[[nodiscard]] constexpr std::string_view block_word( LexTypes t ) {
+			struct entry {
+				LexTypes type;
+				std::string_view word;
+			};
+			constexpr entry words[] = {
+			  { LexTypes::Else, "else" },       { LexTypes::ElseIf, "elseif" },
+			  { LexTypes::EndClass, "endclass" }, { LexTypes::EndFunction, "endfunction" },
+			  { LexTypes::EndIf, "endif" },     { LexTypes::EndLoop, "endloop" },
+			  { LexTypes::EndOperator, "endoperator" }, { LexTypes::EndSwitch, "endswitch" },
+			  { LexTypes::EndTry, "endtry" },   { LexTypes::EndNamespace, "endnamespace" },
+			  { LexTypes::Next, "next" },       { LexTypes::Until, "until" },
+			  { LexTypes::WEnd, "wend" },       { LexTypes::Case, "case" },
+			  { LexTypes::Catch, "catch" },     { LexTypes::Default, "default" },
+			  { LexTypes::Finally, "finally" } };
+			for( auto const &w : words ) {
+				if( w.type == t ) {
+					return w.word;
+				}
+			}
+			return "the end of the block";
+		}
+
+		/// The words that end a block, as text: "endif, else or elseif"
+		template<LexTypes... EndOfBlock>
+		[[nodiscard]] std::string block_ends( ) {
+			auto words = std::vector<std::string_view>{ block_word( EndOfBlock )... };
+			auto text = std::string( );
+			for( std::size_t n = 0; n < words.size( ); ++n ) {
+				text += n == 0 ? "" : n + 1 == words.size( ) ? " or " : ", ";
+				text += words[n];
+			}
+			return text;
+		}
+
 		template<LexTypes... EndOfBlock>
 		[[nodiscard]] constexpr ast::ASTNodeBlockPtr
 		parse_block( lexer_range &lex_parts, parser_state &state,
@@ -897,17 +933,28 @@ namespace daw::basically::parser {
 			if( not block ) {
 				block = daw::make_unique<ast::ASTNodeBlock>( );
 			}
+			state.open_blocks.emplace_back( block_ends<EndOfBlock...>( ),
+			                                state.statement_line ? state.statement_line : lex_parts[0].line );
 			while( ( ( lex_parts[0].type != EndOfBlock ) and ... ) ) {
-				daw_fail_if( lex_parts[0].type == LexTypes::EndOfFile,
-				             "Unexpected end of file in a block" );
+				if( lex_parts[0].type == LexTypes::EndOfFile ) {
+					// The mistake is where the block starts
+					auto const &[ends, start] = state.open_blocks.back( );
+					auto error = impl::compile_error(
+					  std::format( "This block is not ended: the file ends before its {}", ends ),
+					  impl::source_location{ start, 0, state.file == ast::SourceFile::Prelude } );
+					error.located = true;
+					throw error;
+				}
 				if( accept( lex_parts, LexTypes::EndOfLine ) ) {
 					continue;
 				}
 				auto const line = lex_parts[0].line;
+				state.statement_line = line;
 				auto statement = parse_statement( lex_parts, state );
 				locate( statement, line, state );
 				block->append( std::move( statement ) );
 			}
+			state.open_blocks.pop_back( );
 			return block;
 		}
 
@@ -1622,7 +1669,14 @@ namespace daw::basically::parser {
 			case LexTypes::Catch:
 			case LexTypes::Default:
 			case LexTypes::Finally:
-				impl::do_error( "Block ending found without a matching start" );
+				if( not state.open_blocks.empty( ) ) {
+					impl::do_error( std::format( "{} does not end the block that starts on line {}, which "
+					                             "needs {} first",
+					                             block_word( lex_parts[0].type ),
+					                             state.open_blocks.back( ).second,
+					                             state.open_blocks.back( ).first ) );
+				}
+				impl::do_error( std::format( "{} has no block to end", block_word( lex_parts[0].type ) ) );
 			case LexTypes::Unknown:
 			case LexTypes::As:
 			case LexTypes::Block:
@@ -1894,7 +1948,8 @@ namespace daw::basically::parser {
 					continue;
 				}
 				daw_fail_if( lex_parts[0].type == LexTypes::EndOfFile,
-				             "Expected ENDCLASS" );
+				             "This CLASS is not ended: the file ends before its endclass" );
+				state.statement_line = lex_parts[0].line;
 				auto access = ast::Access::Default;
 				if( accept( lex_parts, LexTypes::Private ) ) {
 					access = ast::Access::Private;
@@ -2153,6 +2208,7 @@ namespace daw::basically::parser {
 			};
 			while( lex_parts[0].type != LexTypes::EndOfFile ) {
 				line = lex_parts[0].line;
+				state.statement_line = line;
 				switch( lex_parts.pop_front( ).type ) {
 				case LexTypes::StartOfFile:
 				case LexTypes::EndOfLine:
@@ -2285,6 +2341,23 @@ namespace daw::basically::parser {
 			daw_fail_if( in_namespace, "Expected ENDNAMESPACE" );
 		}
 
+		/// An error while parsing is at the token parsing stopped at
+		template<typename F>
+		constexpr void at_token( lexer_range const &lex_parts, bool prelude, F &&parse_them ) {
+			try {
+				parse_them( );
+			} catch( impl::compile_error &e ) {
+				if( not e.located ) {
+					if( not lex_parts.empty( ) ) {
+						e.where = impl::source_location{ lex_parts[0].line, lex_parts[0].column, prelude };
+					}
+					e.where.prelude = prelude;
+					e.located = true;
+				}
+				throw;
+			}
+		}
+
 		constexpr void parse_prelude( daw::string_view source, parser_state &state,
 		                              ast::ASTNodeBlock &result ) {
 			auto lex_parts_data =
@@ -2293,7 +2366,7 @@ namespace daw::basically::parser {
 			auto lex_parts = lexer_range( lex_parts_data );
 			collect_namespaces( lex_parts, state );
 			state.file = ast::SourceFile::Prelude;
-			parse_top_level( lex_parts, state, result, true );
+			at_token( lex_parts, true, [&] { parse_top_level( lex_parts, state, result, true ); } );
 			state.file = ast::SourceFile::Program;
 		}
 
@@ -2336,6 +2409,7 @@ namespace daw::basically::parser {
 			// Names starting with __ are the prelude's, such as its utf8proc
 			// intrinsics
 			for( auto const &part : lex_parts ) {
+				impl::error_location = impl::source_location{ part.line, part.column, false };
 				daw_fail_if( part.type == LexTypes::Identifier and part.part.starts_with( "__" ),
 				             "Names starting with __ are reserved for the prelude: " +
 				               part.part );
@@ -2345,8 +2419,10 @@ namespace daw::basically::parser {
 		state.allow_reserved = allow_reserved;
 		auto result = daw::make_unique<ast::ASTNodeBlock>( );
 		register_builtin_operators( state, *result );
-		collect_namespaces( lex_parts, state );
-		parse_top_level( lex_parts, state, *result, false );
+		at_token( lex_parts, false, [&] {
+			collect_namespaces( lex_parts, state );
+			parse_top_level( lex_parts, state, *result, false );
+		} );
 		for( auto &node : state.generated ) {
 			result->append( std::move( node ) );
 		}

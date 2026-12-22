@@ -10,6 +10,7 @@
 
 #include "daw/basically/ast.h"
 #include "daw/basically/check/types.h"
+#include "daw/basically/errors.h"
 
 #include <daw/daw_unique_ptr.h>
 #include <daw/vector.h>
@@ -54,6 +55,12 @@ namespace daw::basically::check {
 
 	/// The result of checking a program: the types, the typed copies of generic
 	/// functions, and what to generate code for
+	/// Something that compiles but is likely a mistake, and where it is
+	struct warning {
+		std::string message;
+		impl::source_location where;
+	};
+
 	struct program {
 		type_registry types{ };
 		/// Typed copies of generic functions and operators, one per set of
@@ -66,7 +73,7 @@ namespace daw::basically::check {
 		/// operators, and the instances
 		daw::vector<ast::ASTNodeStatementFunctionUser const *> functions{ };
 		/// Warnings found while checking, each once
-		daw::vector<std::string> warnings{ };
+		daw::vector<warning> warnings{ };
 		/// Every class, by its type
 		std::map<TypePtr, class_info> classes{ };
 		/// The member variables of every class, so that a declaration can be

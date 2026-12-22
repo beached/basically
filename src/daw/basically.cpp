@@ -10,6 +10,9 @@
 #include "daw/basically/check.h"
 #include "daw/basically/compile.h"
 #include "daw/basically/compile/emit.h"
+#include "daw/basically/builtins.ipp"
+#include "daw/basically/errors.h"
+#include "basically_library_dirs.h"
 
 #include <daw/daw_string_view.h>
 
@@ -82,6 +85,51 @@ namespace {
 	}
 } // namespace
 
+namespace {
+	/// Writes an error or warning as compilers do: where it is, what it is, and
+	/// the line of source with a mark under the column when it is known
+	void report( std::string_view kind, std::string const &message,
+	             daw::basically::impl::source_location const &where, char const *path,
+	             std::string_view source ) {
+		auto const file = where.prelude ? std::string_view( BASICALLY_PRELUDE_PATH ) : std::string_view( path );
+		auto const text = where.prelude ? std::string_view( daw::basically::builtins::prelude_sv.data( ),
+		                                                    daw::basically::builtins::prelude_sv.size( ) )
+		                                : source;
+		if( where.line == 0 ) {
+			std::cerr << file << ": " << kind << ": " << message << '\n';
+			return;
+		}
+		std::cerr << file << ':' << where.line;
+		if( where.column != 0 ) {
+			std::cerr << ':' << where.column;
+		}
+		std::cerr << ": " << kind << ": " << message << '\n';
+		// The line itself
+		auto start = std::size_t{ 0 };
+		for( auto n = std::uint32_t{ 1 }; n < where.line and start != std::string_view::npos; ++n ) {
+			start = text.find( '\n', start );
+			start = start == std::string_view::npos ? start : start + 1;
+		}
+		if( start == std::string_view::npos or start >= text.size( ) ) {
+			return;
+		}
+		auto line = text.substr( start, text.find( '\n', start ) - start );
+		if( line.ends_with( '\r' ) ) {
+			line.remove_suffix( 1 );
+		}
+		auto const number = std::to_string( where.line );
+		std::cerr << ' ' << number << " | " << line << '\n';
+		if( where.column != 0 and where.column <= line.size( ) + 1 ) {
+			// Tabs are kept, so that the mark lines up however they are shown
+			auto mark = std::string( );
+			for( auto c : line.substr( 0, where.column - 1 ) ) {
+				mark += c == '\t' ? '\t' : ' ';
+			}
+			std::cerr << ' ' << std::string( number.size( ), ' ' ) << " | " << mark << "^\n";
+		}
+	}
+} // namespace
+
 int main( int argc, char **argv ) {
 	using daw::basically::compile::OptimizeLevel;
 	using daw::basically::compile::OutputKind;
@@ -144,7 +192,7 @@ int main( int argc, char **argv ) {
 		} else if( path == nullptr and not arg.starts_with( "-" ) ) {
 			path = argv[n];
 		} else {
-			std::cerr << "Error: unknown option " << arg << '\n';
+			std::cerr << "basically: error: unknown option " << arg << '\n';
 			return usage( );
 		}
 	}
@@ -159,41 +207,46 @@ int main( int argc, char **argv ) {
 	}
 	auto file = std::ifstream( path );
 	if( not file ) {
-		std::cerr << "Error: cannot open " << path << '\n';
+		std::cerr << "basically: error: cannot open " << path << '\n';
 		return 1;
 	}
 	auto buffer = std::stringstream( );
 	buffer << file.rdbuf( );
 	auto const source = buffer.str( );
 
-	auto lex_parts = daw::vector(
-	  daw::basically::lexer::lex_iter( daw::string_view( source ) ),
-	  daw::basically::lexer::lex_iter{ } );
-	auto ast = daw::basically::parser::parse( lex_parts, allow_reserved );
-	if( show_ast ) {
-		std::cout << daw::basically::ast::to_json( ast ) << '\n';
-		return 0;
-	}
-	if( not daw::basically::compile::target_layout( options, compile_options.triple,
-	                                                compile_options.data_layout ) ) {
-		return 1;
-	}
-	auto check_options = daw::basically::check::check_options( );
-	daw::basically::compile::target_names( compile_options.triple, check_options.target_arch,
-	                                       check_options.target_os );
-	check_options.has_feature = daw::basically::compile::feature_test( options );
-	auto program = daw::basically::check::check_program( *ast, check_options );
-	for( auto const &warning : program->warnings ) {
-		std::cerr << "Warning: " << warning << '\n';
-	}
-	if( not program->main and options.kind == OutputKind::Executable ) {
-		std::cerr << "Error: there is no Main, so this is a library.  Use -c, -S or "
-		             "--emit-llvm\n";
-		return 1;
-	}
-	compile_options.source_path = path;
-	if( not daw::basically::compile::emit(
-	      daw::basically::compile::compile( *program, compile_options ), options ) ) {
+	try {
+		auto lex_parts = daw::vector(
+		  daw::basically::lexer::lex_iter( daw::string_view( source ) ),
+		  daw::basically::lexer::lex_iter{ } );
+		auto ast = daw::basically::parser::parse( lex_parts, allow_reserved );
+		if( show_ast ) {
+			std::cout << daw::basically::ast::to_json( ast ) << '\n';
+			return 0;
+		}
+		if( not daw::basically::compile::target_layout( options, compile_options.triple,
+		                                                compile_options.data_layout ) ) {
+			return 1;
+		}
+		auto check_options = daw::basically::check::check_options( );
+		daw::basically::compile::target_names( compile_options.triple, check_options.target_arch,
+		                                       check_options.target_os );
+		check_options.has_feature = daw::basically::compile::feature_test( options );
+		auto program = daw::basically::check::check_program( *ast, check_options );
+		for( auto const &warning : program->warnings ) {
+			report( "warning", warning.message, warning.where, path, source );
+		}
+		if( not program->main and options.kind == OutputKind::Executable ) {
+			std::cerr << path << ": error: there is no Main, so this is a library.  Use -c, -S or "
+			             "--emit-llvm\n";
+			return 1;
+		}
+		compile_options.source_path = path;
+		if( not daw::basically::compile::emit(
+		      daw::basically::compile::compile( *program, compile_options ), options ) ) {
+			return 1;
+		}
+	} catch( daw::basically::impl::compile_error const &e ) {
+		report( "error", e.message, e.where, path, source );
 		return 1;
 	}
 }

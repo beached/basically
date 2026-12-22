@@ -168,6 +168,36 @@ if( result EQUAL 0 OR NOT errors MATCHES "is for x86 CPUs, not aarch64" )
 	message( FATAL_ERROR "An unguarded x86 intrinsic compiled for AArch64:\n${errors}" )
 endif()
 
+# Errors say where they are, show the line, and mark the column when it is
+# known.  The compiler exits with 1
+function( expect_error name source expected )
+	file( WRITE "${WORK_DIR}/${name}" "${source}" )
+	execute_process( COMMAND "${COMPILER}" -o ${name}.out ${name}
+	                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+	if( NOT result EQUAL 1 )
+		message( FATAL_ERROR "${name} exited with ${result}, not 1:\n${errors}" )
+	endif()
+	if( errors MATCHES "terminate called" )
+		message( FATAL_ERROR "${name} crashed:\n${errors}" )
+	endif()
+	string( FIND "${errors}" "${expected}" found )
+	if( found EQUAL -1 )
+		message( FATAL_ERROR "${name} did not report:\n${expected}\nIt reported:\n${errors}" )
+	endif()
+endfunction()
+expect_error( undeclared.bas
+              "function Main( args as String[] ) as Int32\n\tvar total = 0\n\treturn count\nendfunction\n"
+              "undeclared.bas:3: error: In FUNCTION Main: count is not declared\n 3 | \treturn count\n" )
+expect_error( parse_error.bas
+              "function Main( args as String[] ) as Int32\n\tvar x = 1 +\n\treturn 0\nendfunction\n"
+              "parse_error.bas:2:13: error: Unexpected token in expression\n 2 | \tvar x = 1 +\n   | \t           ^\n" )
+expect_error( unended.bas
+              "function Main( args as String[] ) as Int32\n\tif TRUE then\n\t\treturn 0\nendfunction\n"
+              "unended.bas:4:1: error: endfunction does not end the block that starts on line 2, which needs else, elseif or endif first" )
+expect_error( open_block.bas
+              "function Main( args as String[] ) as Int32\n\tloop\n\t\treturn 0\n"
+              "open_block.bas:2: error: This block is not ended: the file ends before its endloop\n 2 | \tloop\n" )
+
 # -o - writes to standard output
 compile( --emit-llvm -o - )
 string( FIND "${compile_output}" "target triple" found )

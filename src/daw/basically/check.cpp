@@ -787,6 +787,7 @@ namespace daw::basically::check {
 			/// Resolves a non-generic function's parameter types and declared
 			/// result type
 			void prepare_signature( ASTNodeStatementFunctionUser &f ) {
+				auto const here = impl::location_scope( f.line, f.file == ast::SourceFile::Prelude );
 				auto *saved = std::exchange( ctx, nullptr );
 				for( auto &param : f.params ) {
 					if( not param->type ) {
@@ -1250,6 +1251,7 @@ namespace daw::basically::check {
 			}
 
 			void check_function( ASTNodeStatementFunctionUser &f ) {
+				auto const here = impl::location_scope( f.line, f.file == ast::SourceFile::Prelude );
 				if( not f.foreign_name.empty( ) ) {
 					check_foreign( f );
 					states[&f] = CheckState::Done;
@@ -2939,11 +2941,11 @@ namespace daw::basically::check {
 					                       function_label( *ctx->function ), message );
 				}
 				for( auto const &w : prog.warnings ) {
-					if( w == message ) {
+					if( w.message == message ) {
 						return;
 					}
 				}
-				prog.warnings.push_back( std::move( message ) );
+				prog.warnings.push_back( warning{ std::move( message ), impl::error_location } );
 			}
 
 			/// A CASE value in a SWITCH on types
@@ -3289,10 +3291,12 @@ namespace daw::basically::check {
 			}
 
 			void check_stmt( ASTNode &n ) {
+				auto const here = impl::location_scope( n.line, n.file == ast::SourceFile::Prelude );
 				if( auto *p = dynamic_cast<ASTNodeBlock *>( &n ); p ) {
 					ctx->scopes.emplace_back( );
 					ASTNode const *previous = nullptr;
 					for( auto &item : p->body ) {
+						auto const at_item = impl::location_scope( item->line, item->file == ast::SourceFile::Prelude );
 						if( previous and ( dynamic_cast<ASTNodeStatementReturn const *>( previous ) or
 						                   dynamic_cast<ASTNodeStatementBreak const *>( previous ) or
 						                   dynamic_cast<ASTNodeStatementContinue const *>( previous ) ) ) {

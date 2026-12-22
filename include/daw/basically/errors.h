@@ -11,18 +11,64 @@
 #include <daw/daw_assume.h>
 #include <daw/daw_string_view.h>
 
+#include <cstdint>
 #include <exception>
 #include <iostream>
+#include <string>
 
 namespace daw::basically::impl {
+	/// Where in the source an error is: a line and column counting from 1, or 0
+	/// when not known, and whether it is in the prelude or the program
+	struct source_location {
+		std::uint32_t line = 0;
+		std::uint32_t column = 0;
+		bool prelude = false;
+	};
+
+	/// What the compiler is working on.  Each pass keeps it up to date, so that
+	/// an error says where it is
+	inline thread_local source_location error_location{ };
+
+	/// A program that does not compile: what is wrong, and where
+	struct compile_error : std::exception {
+		std::string message;
+		source_location where;
+		/// Whether where was set by the part of the compiler that knows it best,
+		/// e.g. the parser's token
+		bool located = false;
+
+		compile_error( std::string m, source_location w )
+		  : message( std::move( m ) )
+		  , where( w ) {}
+
+		[[nodiscard]] char const *what( ) const noexcept override {
+			return message.c_str( );
+		}
+	};
+
 	[[noreturn]] DAW_ATTRIB_NOINLINE inline void
 	do_error( daw::string_view error_message ) {
-		std::cerr << "Error: ";
-		std::cerr.write( error_message.data( ),
-		                 static_cast<std::streamsize>( error_message.size( ) ) );
-		std::cerr << '\n';
-		std::terminate( );
+		throw compile_error( std::string( error_message.data( ), error_message.size( ) ),
+		                     error_location );
 	}
+
+	/// Records what is being worked on, and puts back what was before when it
+	/// ends
+	class location_scope {
+		source_location saved = error_location;
+
+	public:
+		explicit location_scope( std::uint32_t line, bool prelude ) {
+			if( line != 0 ) {
+				error_location = source_location{ line, 0, prelude };
+			}
+		}
+		location_scope( location_scope const & ) = delete;
+		location_scope &operator=( location_scope const & ) = delete;
+		~location_scope( ) {
+			error_location = saved;
+		}
+	};
 } // namespace daw::basically::impl
 
 #define daw_fail_if( Condition, Message )                          \
