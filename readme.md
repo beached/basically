@@ -322,9 +322,9 @@ endfunction
 Scale( 5, x )        ' the version for 5
 Scale( n, x )        ' the shared version, for a variable n
 ```
-* `const` parameters must have a type, and cannot be `mutable` or a pack.  Member functions cannot have them yet
+* `const` parameters must have a type, and cannot be `mutable` or a pack.  Member functions, constructors and `operator ()` can have them too.  Other operators always use the shared version
 * `std.refl.evaluate( expression )` works out an expression's value while compiling, where it is used; it is an error when it cannot be.  `std.refl.can_evaluate( expression )` is `TRUE` when it can: it uses no variables, and does nothing that cannot be done while compiling.  A precondition violation or `std.CompileError` in it is still a compile error
-* This is how `std.Format`, `std.io.Print` and `std.io.PrintLn` check a constant format: the prelude parses it while compiling, checks it against the arguments' types, and the program uses the parsed format without parsing it again
+* This is how `std.Format`, `std.io.Print` and `std.io.PrintLn`, and a `File`'s `Print` and `PrintLn`, check a constant format: the prelude parses it while compiling, checks it against the arguments' types, and the program uses the parsed format without parsing it again
 
 ### Loops
 * `for counter = start_expr to {const} last_expr {step {const} step_expr}`...`next`
@@ -861,7 +861,7 @@ Files are written in the prelude on C's `FILE *`, in the namespace `std.io`, e.g
 | `f.ReadBytes( count )` | Up to `count` more bytes, fewer at the end |
 | `f.Write( text )`, `f.WriteLine( text )`, `f.WriteBytes( bytes )` | Write to the file |
 | `f.Print( value )`, `f.PrintLn( value )`, `f.PrintLn( )` | Write the text of any value, as `std.io.Print` and `std.io.PrintLn` do, but to the file |
-| `f.Print( format, ... )`, `f.PrintLn( format, ... )` | Write `std.Format( format, ... )` (see [Formatting](#formatting)).  The format is checked when the program runs, not when compiling, as member functions cannot have `const` parameters yet |
+| `f.Print( format, ... )`, `f.PrintLn( format, ... )` | Write `std.Format( format, ... )` (see [Formatting](#formatting)).  A format known when compiling is checked then |
 | `f.Flush( )`, `f.Close( )`, `f.IsOpen( )` | Write what is buffered now; close it before it ends |
 | `ReadText( path )`, `ReadBytes( path )` | The whole of a file |
 | `WriteText( path, text )`, `WriteBytes( path, bytes )`, `AppendText( path, text )` | Replace or add to the whole of a file |

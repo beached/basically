@@ -1661,10 +1661,9 @@ namespace std.io
 			Write( std.__Text( value ) )
 		endfunction
 
-		' Writes std.Format( format, ... ).  Member functions cannot have CONST
-		' parameters yet, so the format is checked when the program runs
-		function Print( format as String, first, ...rest )
-			Write( std.Format( format, first, ...rest ) )
+		' Writes std.Format( format, ... )
+		function Print( format as String const, first, ...rest )
+			Write( std.__Format( "std.io.File.Print", format, first, ...rest ) )
 		endfunction
 
 		' The same, followed by a new line
@@ -1672,8 +1671,8 @@ namespace std.io
 			WriteLine( std.__Text( value ) )
 		endfunction
 
-		function PrintLn( format as String, first, ...rest )
-			WriteLine( std.Format( format, first, ...rest ) )
+		function PrintLn( format as String const, first, ...rest )
+			WriteLine( std.__Format( "std.io.File.PrintLn", format, first, ...rest ) )
 		endfunction
 
 		' A new line

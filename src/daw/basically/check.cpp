@@ -705,9 +705,10 @@ namespace daw::basically::check {
 				fail_if( candidates.empty( ),
 				         std::format( "CLASS {} has no constructor taking {} argument{}",
 				                      ci.decl->name, args.size( ), args.size( ) == 1 ? "" : "s" ) );
-				target = resolve_among( ci.decl->name, "constructor", candidates, args, nullptr );
-				check_access( target->access, ci,
+				auto *constructor = resolve_among( ci.decl->name, "constructor", candidates, args, nullptr );
+				check_access( constructor->access, ci,
 				              std::format( "This constructor of {}", ci.decl->name ) );
+				target = specialize( *constructor, args );
 				return false;
 			}
 
@@ -732,7 +733,7 @@ namespace daw::basically::check {
 				                              candidates, args, nullptr );
 				check_access( target->access, ci,
 				              std::format( "FUNCTION {}.{}", ci.decl->name, name ) );
-				return target;
+				return specialize( *target, args );
 			}
 
 			// ************************************************************
@@ -3488,7 +3489,6 @@ namespace daw::basically::check {
 				if( auto it = specializations.find( key ); it != specializations.end( ) ) {
 					return it->second;
 				}
-				fail_if( f.owner != nullptr, "CONST parameters of member functions are not supported yet" );
 				auto cloned = f.clone( );
 				auto *typed = dynamic_cast<ASTNodeStatementFunctionUser *>( cloned.get( ) );
 				daw_fail_if( not typed, "Unexpected function clone" );
@@ -3514,7 +3514,10 @@ namespace daw::basically::check {
 				copy->body->body = std::move( consts );
 				auto *result = copy.get( );
 				specialized_at[result] = { impl::error_location, ctx ? ctx->function : nullptr };
-				callables.push_back( callable{ f.name, is_operator( f ), result } );
+				// A member function is only found through its class
+				if( not f.owner ) {
+					callables.push_back( callable{ f.name, is_operator( f ), result } );
+				}
 				prog.instances.push_back( std::move( copy ) );
 				specializations[key] = result;
 				prepare_signature( *result );
