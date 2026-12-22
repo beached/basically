@@ -1,4 +1,4 @@
-// Tasks: a pool of threads that runs the callables given to std.task.Run.
+// Tasks: a pool of threads that runs the callables given to std.task.run.
 //
 // A task is one block of memory.  This file owns its header, and the compiler
 // what follows: the callable, and the result or error it gives.  entry, which

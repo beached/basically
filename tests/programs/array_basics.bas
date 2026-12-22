@@ -2,7 +2,7 @@
 ' Creating arrays, literals, and reading and writing elements
 function Main( args as String[] ) as Int32
 	var a = Int32[3]
-	if a.Size( ) <> 3 or a[0] <> 0 or a[2] <> 0 then
+	if a.size( ) <> 3 or a[0] <> 0 or a[2] <> 0 then
 		return 1
 	endif
 	a[1] = 5
@@ -11,16 +11,16 @@ function Main( args as String[] ) as Int32
 		return 2
 	endif
 	var b = Int32[4]( 7 )
-	if b.Size( ) <> 4 or b[0] <> 7 or b[3] <> 7 then
+	if b.size( ) <> 4 or b[0] <> 7 or b[3] <> 7 then
 		return 3
 	endif
 	var c = Int64[0]
 	var d as Float64[]
-	if not c.IsEmpty( ) or not d.IsEmpty( ) or c.Rank( ) <> 1 then
+	if not c.is_empty( ) or not d.is_empty( ) or c.rank( ) <> 1 then
 		return 4
 	endif
 	var e = {1, 2, 3, 4}
-	if not( e is Int64[] ) or e.Size( ) <> 4 or e[3] <> 4 then
+	if not( e is Int64[] ) or e.size( ) <> 4 or e[3] <> 4 then
 		return 5
 	endif
 	var f = {1, 2} as Int32[]
@@ -38,12 +38,12 @@ function Main( args as String[] ) as Int32
 		return 8
 	endif
 	var flags = Boolean[2]( true )
-	if not flags[1] or flags.Size( 0 ) <> 2 then
+	if not flags[1] or flags.size( 0 ) <> 2 then
 		return 9
 	endif
 	var n = 3
 	var sized = Int64[n * 2]
-	if sized.Size( ) <> 6 then
+	if sized.size( ) <> 6 then
 		return 10
 	endif
 	return 0

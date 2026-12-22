@@ -233,7 +233,7 @@ namespace daw::basically::ast {
 				return daw::make_unique<ASTNodeIdentifier>( x->element );
 			}
 			if( identifier_name == x->pack ) {
-				impl::do_error( std::format( "The pack {} can only be used by FOREACH, Size( ) and "
+				impl::do_error( std::format( "The pack {} can only be used by FOREACH, size( ) and "
 				                             "passing it on as ...{}",
 				                             x->pack, x->pack ) );
 			}
@@ -242,8 +242,11 @@ namespace daw::basically::ast {
 	}
 
 	daw::unique_ptr<ASTNode> ASTNodeExpressionMethodCall::clone( ) const {
-		if( auto const *x = current_expansion; x and method == "Size" and params.empty( ) ) {
-			// The pack's Size( ) is the number of its arguments
+		if( object_call ) {
+			return object_call->clone( );
+		}
+		if( auto const *x = current_expansion; x and method == "size" and params.empty( ) ) {
+			// The pack's size( ) is the number of its arguments
 			if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( object.get( ) );
 			    id and id->identifier_name == x->pack ) {
 				return daw::make_unique<ASTNodeExpressionValueInt64>(

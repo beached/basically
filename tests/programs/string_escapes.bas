@@ -1,11 +1,11 @@
 ' EXPECT: exit 0
 ' The escapes of string literals
 function Units( s as String, expected as Int32[] ) as Boolean
-	var units = s.CodeUnits( )
-	if units.Size( ) <> expected.Size( ) then
+	var units = s.code_units( )
+	if units.size( ) <> expected.size( ) then
 		return false
 	endif
-	for n = 0 to units.Size( )
+	for n = 0 to units.size( )
 		if units[n] as Int32 <> expected[n] then
 			return false
 		endif

@@ -53,8 +53,8 @@ endfunction
 
 function Changed( values as Int64[] ) as Int64
 	values[0] = 100
-	values.Append( 1 )
-	return values[0] + values.Size( )
+	values.append( 1 )
+	return values[0] + values.size( )
 endfunction
 
 function Word( units as Char8[] ) as Char8[]
@@ -101,35 +101,35 @@ function Basics( )
 	var a as Int64[const 4]
 	a[0] = 5
 	a[3] = 7
-	std.io.PrintLn( a[0] as String + " " + a[1] as String + " " + a[3] as String + " " + a.Size( ) as String )
+	std.io.println( a[0] as String + " " + a[1] as String + " " + a[3] as String + " " + a.size( ) as String )
 	var b = a
 	b[1] = 9
-	std.io.PrintLn( Total( a ) as String + " " + Total( b ) as String + " " + Total( Squares( ) ) as String )
+	std.io.println( Total( a ) as String + " " + Total( b ) as String + " " + Total( Squares( ) ) as String )
 	var g = Grid( )
 	g.cells[1, 2] = 42
 	g.names[1] = "second"
 	var h = g
 	h.names[0] = "first"
-	std.io.PrintLn( g.cells[1, 2] as String + " " + g.names[1] + " [" + g.names[0] + "] " + h.names[0] )
-	std.io.PrintLn( g.cells.Size( ) as String + " " + g.cells.Size( 0 ) as String + " " + g.cells.Size( 1 ) as String + " " + g.cells.Rank( ) as String )
+	std.io.println( g.cells[1, 2] as String + " " + g.names[1] + " [" + g.names[0] + "] " + h.names[0] )
+	std.io.println( g.cells.size( ) as String + " " + g.cells.size( 0 ) as String + " " + g.cells.size( 1 ) as String + " " + g.cells.rank( ) as String )
 	var lit = { 1, 2, 3, 4, 5, 6 } as Int32[const 2, 3]
 	var text = ""
 	foreach v in lit
 		text = text + v as String
 	next
-	std.io.PrintLn( text + " " + lit[1, 0] as String )
+	std.io.println( text + " " + lit[1, 0] as String )
 	var words as String[const 3]
-	words.Fill( "x" )
+	words.fill( "x" )
 	words[2] = "y"
 	foreach w in words
 		w = w + "!"
 	next
-	std.io.PrintLn( words[0] + words[1] + words[2] )
+	std.io.println( words[0] + words[1] + words[2] )
 	var s = Squares( )
-	s.Reverse( )
-	var part = s.Slice( 1, 2 )
-	part.Append( 100 )
-	std.io.PrintLn( s[0] as String + " " + part.Size( ) as String + " " + Total( part ) as String + " " + std.refl.typename( s ) + " " + std.refl.rank( Int32[const 2, 3] ) as String )
+	s.reverse( )
+	var part = s.slice( 1, 2 )
+	part.append( 100 )
+	std.io.println( s[0] as String + " " + part.size( ) as String + " " + Total( part ) as String + " " + std.refl.typename( s ) + " " + std.refl.rank( Int32[const 2, 3] ) as String )
 endfunction
 
 function Passing( )
@@ -139,46 +139,46 @@ function Passing( )
 	parts[2] = "c"
 	var kept = Keep( parts )
 	parts[0] = "changed"
-	std.io.PrintLn( Join( parts ) + " " + Join( kept ) )
+	std.io.println( Join( parts ) + " " + Join( kept ) )
 	var n as Int64[const 2]
 	n[0] = 1
-	std.io.PrintLn( Changed( n ) as String + " " + n[0] as String )
+	std.io.println( Changed( n ) as String + " " + n[0] as String )
 	var units = { 104 as Char8, 105 as Char8 } as Char8[const 2]
 	var w = Word( units )
 	units[0] = 120 as Char8
-	std.io.PrintLn( String( w ) + " " + w.Size( ) as String )
+	std.io.println( String( w ) + " " + w.size( ) as String )
 	var m as Int64[const 2]
 	m[0] = 7
-	std.io.PrintLn( Twice( m, m ) as String + " " + m[0] as String )
+	std.io.println( Twice( m, m ) as String + " " + m[0] as String )
 endfunction
 
 function Reflecting( )
 	var b = Board( )
 	b.cells[1, 1] = 9
-	std.io.PrintLn( Describe( b ) )
+	std.io.println( Describe( b ) )
 	var f = { 3, 8, 2 } as Int64[const 3]
 	alias Element = refl.elementtype( refl.typeof( f ) )
 	var e as Element
-	std.io.PrintLn( Largest( f ) as String + " " + refl.typename( f ) + " " + refl.typename( e ) + " " + refl.rank( refl.typeof( b.cells ) ) as String + " " + refl.valid( f.Append( 1 ) ) as String + " " + refl.valid( f.Fill( 1 ) ) as String )
+	std.io.println( Largest( f ) as String + " " + refl.typename( f ) + " " + refl.typename( e ) + " " + refl.rank( refl.typeof( b.cells ) ) as String + " " + refl.valid( f.append( 1 ) ) as String + " " + refl.valid( f.fill( 1 ) ) as String )
 endfunction
 
 function Converting( )
 	var a as Int32[const 3]
 	a[1] = 2
 	var b = a as Int32[]
-	b.Append( 4 )
+	b.append( 4 )
 	a[0] = 9
-	std.io.PrintLn( b.Size( ) as String + " " + b[0] as String + " " + b[1] as String + " " + b[3] as String )
+	std.io.println( b.size( ) as String + " " + b[0] as String + " " + b[1] as String + " " + b[3] as String )
 endfunction
 
 function Moving( )
 	var names as String[const 2]
 	names[0] = "kept"
-	var taken = Take( names )
+	var taken = take( names )
 	var swapped as String[const 2]
 	swapped[1] = "other"
-	Swap( taken, swapped )
-	std.io.PrintLn( "[" + names[0] + "] " + swapped[0] + " " + taken[1] )
+	swap( taken, swapped )
+	std.io.println( "[" + names[0] + "] " + swapped[0] + " " + taken[1] )
 endfunction
 
 function Main( args as String[] ) as Int32

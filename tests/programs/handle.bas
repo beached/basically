@@ -23,27 +23,27 @@ class TempFile
 	private var file as Handle
 	unsafe function TempFile( )
 		file = tmpfile( )
-		if IsNull( file ) then
-			PreconditionViolation( )
+		if is_null( file ) then
+			precondition_violation( )
 		endif
 	endfunction
 	unsafe function ~TempFile( )
-		if not IsNull( file ) then
+		if not is_null( file ) then
 			fclose( file )
-			std.io.PrintLn( "closed" )
+			std.io.println( "closed" )
 		endif
 	endfunction
-	unsafe function Write( text as String )
+	unsafe function write( text as String )
 		fputs( text, file )
 	endfunction
 	unsafe function Position( ) as Int64
 		return ftell( file )
 	endfunction
 	' Takes the Handle, leaving a null one for the destructor
-	unsafe function Close( )
-		var h = Take( file )
+	unsafe function close( )
+		var h = take( file )
 		fclose( h )
-		std.io.PrintLn( "closed early" )
+		std.io.println( "closed early" )
 	endfunction
 endclass
 
@@ -58,7 +58,7 @@ class Copyable
 	endfunction
 	unsafe function ~Copyable( )
 		fclose( file )
-		std.io.PrintLn( "closed" )
+		std.io.println( "closed" )
 	endfunction
 	unsafe function Position( ) as Int64
 		return ftell( file )
@@ -67,13 +67,13 @@ endclass
 
 ' Read-only: no copy
 function Report( prefix as String, f as TempFile )
-	std.io.PrintLn( prefix + "at " + f.Position( ) as String )
+	std.io.println( prefix + "at " + f.Position( ) as String )
 endfunction
 
 ' Built where the caller wants it
 function Make( text as String ) as TempFile
 	var f = TempFile( )
-	f.Write( text )
+	f.write( text )
 	return f
 endfunction
 
@@ -85,22 +85,22 @@ endfunction
 
 function Main( args as String[] ) as Int32
 	var a = TempFile( )
-	a.Write( "hello" )
+	a.write( "hello" )
 	Report( "", a )
 	var b = a
 	Report( "moved ", b )
 	Scoped( )
 	var all as TempFile[]
-	all.Append( Make( "xy" ) )
+	all.append( Make( "xy" ) )
 	var later = Make( "abcd" )
-	all.Append( later )
+	all.append( later )
 	foreach f in all
 		Report( "in array ", f )
 	next
-	all[0].Close( )
+	all[0].close( )
 	var one = Copyable( )
 	var two = one
-	std.io.PrintLn( "copy at " + two.Position( ) as String )
-	std.io.PrintLn( "original at " + one.Position( ) as String )
+	std.io.println( "copy at " + two.Position( ) as String )
+	std.io.println( "original at " + one.Position( ) as String )
 	return 0
 endfunction

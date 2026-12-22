@@ -15,7 +15,7 @@ class Res
 		id = n
 	endfunction
 	function ~Res( )
-		std.io.PrintLn( "free " + id as String )
+		std.io.println( "free " + id as String )
 	endfunction
 endclass
 class Own( of T )
@@ -24,10 +24,10 @@ class Own( of T )
 		Hello( )
 	endfunction
 	private function Hello( )
-		std.io.PrintLn( "own " + std.refl.typename( T ) )
+		std.io.println( "own " + std.refl.typename( T ) )
 	endfunction
 	function ~Own( )
-		std.io.PrintLn( "gone " + std.refl.typename( T ) )
+		std.io.println( "gone " + std.refl.typename( T ) )
 	endfunction
 	function Copy( ) as T
 		return items[0]
@@ -39,8 +39,8 @@ class Two
 endclass
 unsafe function Main( args as String[] ) as Int32
 	var o as Own( of Res )
-	o.items.Append( Res( 1 ) )
-	std.io.PrintLn( std.refl.copyable( Own( of Res ) ) as String )
+	o.items.append( Res( 1 ) )
+	std.io.println( std.refl.copyable( Own( of Res ) ) as String )
 	var t as Two
 	return 0
 endfunction

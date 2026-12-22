@@ -8,6 +8,6 @@ function Apply( f, value )
 endfunction
 
 function Main( args as String[] ) as Int32
-	std.io.PrintLn( Apply( Square, "text" ) )
+	std.io.println( Apply( Square, "text" ) )
 	return 0
 endfunction

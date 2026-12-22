@@ -2,10 +2,10 @@
 ' OUTPUT: before
 ' OUTPUT: destroyed
 ' An error that escapes Main ends the program with exit code 1, after the
-' destructors run.  It prints the error's type and Message( ) to standard error
+' destructors run.  It prints the error's type and message( ) to standard error
 class Tracked
 	function ~Tracked( )
-		std.io.PrintLn( "destroyed" )
+		std.io.println( "destroyed" )
 	endfunction
 endclass
 
@@ -15,8 +15,8 @@ endfunction
 
 function Main( args as String[] ) as Int32
 	var t as Tracked
-	std.io.PrintLn( "before" )
+	std.io.println( "before" )
 	Fail( )
-	std.io.PrintLn( "never" )
+	std.io.println( "never" )
 	return 0
 endfunction

@@ -17,7 +17,7 @@ endfunction
 
 unsafe function Check( ) as Int32
 	var text = "caf"
-	text.Append( "é" )
+	text.append( "é" )
 	if CLength( text ) <> 5 or CLength( "" ) <> 0 or text <> "café" then
 		return 2
 	endif
@@ -29,7 +29,7 @@ unsafe function Check( ) as Int32
 		return 4
 	endif
 	' The units of a literal are read-only, so C is given a copy to change
-	var original = "abcd".CodeUnits( )
+	var original = "abcd".code_units( )
 	var units = original
 	FillUnits( units, 120, 3 )
 	if String( units ) <> "xxxd" or String( original ) <> "abcd" then

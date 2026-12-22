@@ -54,7 +54,7 @@ var f = c as Fahrenheit
 #### Arithmetic
 * When two integers of different sizes are combined, the result has the type of the larger.  Combining signed with unsigned is a compile error
 * Integer `/` truncates toward zero and `%` is the remainder.  Division by zero is a precondition violation
-* Integer overflow wraps, modulo 2<sup>N</sup> (tentative, see [Open Questions](#open-questions)).  Whether an operation would overflow is available from the prelude's `AddOverflows`, `SubOverflows` and `MulOverflows`, so that checked, saturating and wrapping operations can be written in Basically
+* Integer overflow wraps, modulo 2<sup>N</sup> (tentative, see [Open Questions](#open-questions)).  Whether an operation would overflow is available from the prelude's `add_overflows`, `sub_overflows` and `mul_overflows`, so that checked, saturating and wrapping operations can be written in Basically
 
 ### Other Types
 * `Boolean`
@@ -64,12 +64,12 @@ var f = c as Fahrenheit
   * Has a default value of `""` or empty
   * Strings are text, not bytes.  They are Unicode and stored as UTF-8
   * There is a single string type.  A read-only `String` parameter already acts as a view, and substrings passed to read-only parameters behave as if copied, so the compiler may pass a view instead
-  * The elements of a `String` are `Char`s, user-perceived characters.  `s[i]` is the `i`th `Char` and `s.Size()` is the number of `Char`s, e.g. `"é"` has a `Size()` of 1 whether it is stored as one code point or as `e` followed by a combining accent
-  * `s.CodePoints()` and `s.CodeUnits()` give the string's code points and its UTF-8 code units, as `CodePoint[]` and `Char8[]`
+  * The elements of a `String` are `Char`s, user-perceived characters.  `s[i]` is the `i`th `Char` and `s.size()` is the number of `Char`s, e.g. `"é"` has a `size()` of 1 whether it is stored as one code point or as `e` followed by a combining accent
+  * `s.code_points()` and `s.code_units()` give the string's code points and its UTF-8 code units, as `CodePoint[]` and `Char8[]`
   * Equality compares text: canonically equivalent strings are equal, such as the two forms of `"é"` above.  Ordering compares the strings' normalized code points and is not locale aware
   * Character boundaries and equivalence follow the Unicode version the compiler was built with
-  * `s[i]` and `Size()` do not rescan the string each time.  A string records when it is all ASCII without `"\r\n"`, in which case each unit is a `Char`; otherwise the first use of `Size()` or `s[i]` goes through it once, and caches its `Char` count and the offset of every 64th `Char`.  It also remembers where the last `Char` used ends, so using them in order does not search for them.  Changing a string discards these.  `foreach c in s` takes constant time per `Char`
-  * `s[i] = c` replaces a `Char`, `s.Append( x )` adds a `String` or a `Char`, and `+` joins a `String` with either
+  * `s[i]` and `size()` do not rescan the string each time.  A string records when it is all ASCII without `"\r\n"`, in which case each unit is a `Char`; otherwise the first use of `size()` or `s[i]` goes through it once, and caches its `Char` count and the offset of every 64th `Char`.  It also remembers where the last `Char` used ends, so using them in order does not search for them.  Changing a string discards these.  `foreach c in s` takes constant time per `Char`
+  * `s[i] = c` replaces a `Char`, `s.append( x )` adds a `String` or a `Char`, and `+` joins a `String` with either
   * Foreign strings are converted to and from `String` at the FFI boundary (see [Strings](#strings))
   * `String` is a class in the prelude, not a compiler built-in.  It stores its UTF-8 in a `Char8[]` (see [Arrays](#arrays)) along with the cached information above, held in `cache var` members (see [Classes](#classes)), so copying, moving and destroying a `String` is that of its members
   * `String( units as Char8[] )` makes a string from UTF-8 units.  Units that are not valid UTF-8 are a precondition violation
@@ -82,9 +82,9 @@ var f = c as Fahrenheit
   * A string literal is a `String` whose units are in read-only data.  It borrows them: copying it copies no units, and the first change copies them to the heap
   * The whole `String` of a literal is a constant.  One that is all ASCII is used in place when it is only read, so passing it to a function builds nothing at run time.  Others are copied first, without their units, as a `String` remembers where its `Char`s are
   * The Unicode rules, for graphemes, normalization and UTF-8, come from [utf8proc](https://github.com/JuliaStrings/utf8proc), which compiled programs that use them are linked with
-* `Char` A user-perceived character, a Unicode extended grapheme cluster, the element type of `String`.  It can hold more than one code point.  It is a class in the prelude.  It is made from a `String` or a `CodePoint`, converts to a `String` with `as`, compares like a `String`, and has `CodePoints()` and `CodeUnits()`
-* `CodePoint` A Unicode scalar value, the element type of `s.CodePoints()`
-* `Char8` A UTF-8 code unit, the element type of `s.CodeUnits()`.  A code unit is part of the encoding of a character, not a character
+* `Char` A user-perceived character, a Unicode extended grapheme cluster, the element type of `String`.  It can hold more than one code point.  It is a class in the prelude.  It is made from a `String` or a `CodePoint`, converts to a `String` with `as`, compares like a `String`, and has `code_points()` and `code_units()`
+* `CodePoint` A Unicode scalar value, the element type of `s.code_points()`
+* `Char8` A UTF-8 code unit, the element type of `s.code_units()`.  A code unit is part of the encoding of a character, not a character
 * `Char8` and `CodePoint` are text, not numbers.  They compare with their own type, `=`, `<>`, `<`, `<=`, `>` and `>=`, in code unit or code point order, and have no arithmetic.  `as` converts them to and from integers, checked like the numeric conversions; a `CodePoint` must also be a Unicode scalar value, at most `&H10FFFF` and not a surrogate
 * `Byte` an 8bit type that has no operations other than can be converted to other 8bit types, such as `Int8`/`UInt8`/`Char8`.  It is data that is not known to be text
 
@@ -95,30 +95,30 @@ SIMD vectors are built in: several lanes of one number type, worked on together.
 * A mask, the result of comparing vectors, has `Boolean` lanes, e.g. `simd.Booleanx4`
 * Vectors are values, like numbers: they are copied, have no lifetime of their own, and can be members, array elements and `mutable` parameters.  `var v as simd.Float32x4` is all zeros
 * `simd.Float32x4( 1.0, 2.0, 3.0, 4.0 )` gives each lane, and `simd.Float32x4( 0.5 )` gives every lane the same value
-* `simd.Float32x4( values, index )` loads `values[index]` to `values[index + 3]` from a `Float32[]`, and `std.simd.Store( v, values, index )` writes the lanes back.  The whole range is checked once: an element that does not exist is a precondition violation
+* `simd.Float32x4( values, index )` loads `values[index]` to `values[index + 3]` from a `Float32[]`, and `std.simd.store( v, values, index )` writes the lanes back.  The whole range is checked once: an element that does not exist is a precondition violation
 * `v[lane]` reads a lane and `v[lane] = x` writes one.  A lane that does not exist is a compile error when the lane is a constant, and a precondition violation otherwise.  A mask's lanes can only be read
 * Operators work lane by lane: `+`, `-`, `*`, `/`, `%`, negation, comparisons, which give a mask, and for integer lanes `&`, `|`, `^`, `!`, `<<` and `>>`.  They follow the rules for numbers: integers wrap, and a division by zero or a shift that is too large in any lane is a precondition violation
 * A number combines with every lane, e.g. `v * 2.0`, when its type widens to the lanes' type.  Vectors combine only with their own type: `simd.Float32x4 + simd.Float64x4` is an error, and `as simd.Float64x4` converts
-* Masks combine lane by lane with `and`, `or`, `xor` and `not`, which always evaluate both operands, and compare with `=` and `<>`.  A mask is not a `Boolean`, so `if a < b then` is an error; `std.simd.Any( a < b )` and `std.simd.All( a < b )` test its lanes
+* Masks combine lane by lane with `and`, `or`, `xor` and `not`, which always evaluate both operands, and compare with `=` and `<>`.  A mask is not a `Boolean`, so `if a < b then` is an error; `std.simd.any( a < b )` and `std.simd.all( a < b )` test its lanes
 * `as` converts each lane between vectors with the same number of lanes, checked like the number conversions, e.g. `simd.Float32x4( 2.5 ) as simd.Int32x4`.  `v as String` gives its lanes in brackets, e.g. `(1.0, 2.0, 3.0, 4.0)`
 
 The functions for them are in two namespaces:
 
 | Function | Description |
 |---|---|
-| `std.simd.Lanes( v )` | The number of lanes, as an `Int64` |
-| `std.simd.Sum( v )`, `Product( v )` | The lanes added or multiplied.  Floating point lanes are combined in whatever order is fastest for the target, so the result can differ slightly between targets; combine lanes yourself for a fixed order |
-| `std.simd.Smallest( v )`, `Largest( v )` | The smallest or largest lane.  For floating point, NaN when any lane is NaN |
-| `std.simd.Select( mask, a, b )` | Each lane of `a` where the mask is `true`, otherwise of `b`.  With a `Boolean` and two numbers, one of them |
-| `std.simd.Any( mask )`, `All( mask )` | Whether any lane, or every lane, is `true` |
-| `std.simd.Shuffle( v, lanes... )`, `Shuffle( a, b, lanes... )` | A vector of the numbered lanes, which are constants: `a`'s lanes are numbered first, then `b`'s.  There can be more or fewer lanes than `v` has, e.g. `Shuffle( v, 3, 2, 1, 0 )` reverses a `simd.Float32x4`, and `Shuffle( v, 0, 1 )` is a `simd.Float32x2` of its first half |
-| `std.simd.Store( v, values mutable, index )` | Writes the lanes to `values[index]` on |
-| `std.math.Min( a, b )`, `Max( a, b )` | The smaller or larger, of numbers or of each lane.  For floating point, NaN when either is NaN, on every target |
-| `std.math.Abs( x )` | The magnitude, of signed integers and floating point.  The minimum value of an integer type stays itself |
-| `std.math.Sqrt`, `Floor`, `Ceil`, `Round` | The square root, and rounding to a whole number down, up, or to the nearest with halves away from zero.  Floating point only |
-| `std.math.MultiplyAdd( a, b, c )` | `a * b + c`, rounded once |
+| `std.simd.lanes( v )` | The number of lanes, as an `Int64` |
+| `std.simd.sum( v )`, `product( v )` | The lanes added or multiplied.  Floating point lanes are combined in whatever order is fastest for the target, so the result can differ slightly between targets; combine lanes yourself for a fixed order |
+| `std.simd.smallest( v )`, `largest( v )` | The smallest or largest lane.  For floating point, NaN when any lane is NaN |
+| `std.simd.select( mask, a, b )` | Each lane of `a` where the mask is `true`, otherwise of `b`.  With a `Boolean` and two numbers, one of them |
+| `std.simd.any( mask )`, `all( mask )` | Whether any lane, or every lane, is `true` |
+| `std.simd.shuffle( v, lanes... )`, `shuffle( a, b, lanes... )` | A vector of the numbered lanes, which are constants: `a`'s lanes are numbered first, then `b`'s.  There can be more or fewer lanes than `v` has, e.g. `shuffle( v, 3, 2, 1, 0 )` reverses a `simd.Float32x4`, and `shuffle( v, 0, 1 )` is a `simd.Float32x2` of its first half |
+| `std.simd.store( v, values mutable, index )` | Writes the lanes to `values[index]` on |
+| `std.math.min( a, b )`, `max( a, b )` | The smaller or larger, of numbers or of each lane.  For floating point, NaN when either is NaN, on every target |
+| `std.math.abs( x )` | The magnitude, of signed integers and floating point.  The minimum value of an integer type stays itself |
+| `std.math.sqrt`, `floor`, `ceil`, `round` | The square root, and rounding to a whole number down, up, or to the nearest with halves away from zero.  Floating point only |
+| `std.math.multiply_add( a, b, c )` | `a * b + c`, rounded once |
 
-The `std.math` functions take numbers as well as vectors, e.g. `std.math.Sqrt( 2.0 )`.  Their arguments must have the same type, so `std.math.Min( x, 3 )` with an `Int32` `x` needs `3 as Int32`.  Passing vectors to C is not implemented yet
+The `std.math` functions take numbers as well as vectors, e.g. `std.math.sqrt( 2.0 )`.  Their arguments must have the same type, so `std.math.min( x, 3 )` with an `Int32` `x` needs `3 as Int32`.  Passing vectors to C is not implemented yet
 
 ```basic
 alias simd = std.simd
@@ -126,9 +126,9 @@ alias simd = std.simd
 function Main( args as String[] ) as Int32
 	var prices = { 1.0, 2.5, 4.0, 8.0 } as Float32[]
 	var v = simd.Float32x4( prices, 0 )
-	var discounted = simd.Select( v > 3.0, v * 0.5, v )
-	std.io.PrintLn( discounted as String )                ' (1.0, 2.5, 2.0, 4.0)
-	std.io.PrintLn( simd.Sum( discounted ) as String )    ' 9.5
+	var discounted = simd.select( v > 3.0, v * 0.5, v )
+	std.io.println( discounted as String )                ' (1.0, 2.5, 2.0, 4.0)
+	std.io.println( simd.sum( discounted ) as String )    ' 9.5
 	return 0
 endfunction
 ```
@@ -153,7 +153,7 @@ endfunction
   * Copying an array copies each element, the same way a class copies each member variable, and runs no user code.  Destroying an array destroys each element, in reverse order, then frees the storage
   * An array literal whose elements are all constants, such as `{ 1, 2, 3 }` or `{ TRUE, FALSE }`, has them in read-only data, as a string literal does
   * An array whose elements are in read-only data, such as the bytes of a string literal, borrows them.  Copying it copies no elements, and the first change copies them to the heap
-* The unit after the last one of a `Char8[]` is always 0, so that it can be passed to foreign code as a string.  The 0 is not an element: `Size()` does not count it, and it cannot be indexed
+* The unit after the last one of a `Char8[]` is always 0, so that it can be passed to foreign code as a string.  The 0 is not an element: `size()` does not count it, and it cannot be indexed
 * Arrays behave like `std::vector`: their elements are on the heap, or in read-only data for a literal of constants.  A fixed array (see [Fixed Arrays](#fixed-arrays)) keeps its elements in place instead
 
 ```basic
@@ -165,22 +165,22 @@ var e = {1,2,3,4} as Int32[]   ' 4 Int32 elements
 var x = b[3]                   ' 4th element
 var m = Float64[3,4]           ' 3x4 elements, each 0.0
 m[2,3] = 1.5
-b.Append( 8 )                  ' b now has 11 elements
-a.Resize( 20 )                 ' a keeps its 10 elements and gains 10 more
+b.append( 8 )                  ' b now has 11 elements
+a.resize( 20 )                 ' a keeps its 10 elements and gains 10 more
 ```
 
 #### Multidimensional Arrays
 * `Type[,]` has two dimensions, `Type[,,]` three, and so on.  Its elements are together in memory, with the last index changing fastest, and `a[i, j]` takes one index for each dimension.  Each is checked against the size of its dimension
 * A literal has a level of braces for each dimension and needs its type: `{ { 1, 2 }, { 3, 4 } } as Int64[,]`.  Every row has the same number of elements.  Without the type it is an array of arrays
-* `Resize` takes a count for each dimension.  Elements keep their indices, those outside the new sizes are destroyed, and new ones are default constructed.  It always makes new storage
-* `Size()` is the number of all elements and `Size( dim )` that of one dimension.  `foreach` visits every element, with the last index changing fastest
+* `resize` takes a count for each dimension.  Elements keep their indices, those outside the new sizes are destroyed, and new ones are default constructed.  It always makes new storage
+* `size()` is the number of all elements and `size( dim )` that of one dimension.  `foreach` visits every element, with the last index changing fastest
 * A `const` of a literal is a fixed array, such as `Int64[const 2, 2]`.  One worked out by running code cannot be a multidimensional array yet
 * A foreign function gets a pointer to the first element, and cannot give a multidimensional array
 
 ```basic
 function Identity( n as Int64 ) as Float64[,]
 	var m = Float64[n, n]
-	for i = 0 to m.Size( 0 )
+	for i = 0 to m.size( 0 )
 		m[i, i] = 1.0
 	next
 	return m
@@ -189,64 +189,75 @@ endfunction
 
 #### Arrays of Arrays
 * The elements of an array can be arrays: `Int32[][]` is an array of `Int32[]`.  Each row has its own size, unlike in a multidimensional array.  There can be any number of levels
-* `a[i]` is a row and `a[i][j]` an element of it.  A row is changed in place, e.g. `a[i][j] = 1` or `a[i].Append( 2 )`
+* `a[i]` is a row and `a[i][j]` an element of it.  A row is changed in place, e.g. `a[i][j] = 1` or `a[i].append( 2 )`
 * `Int32[][3]` makes 3 empty rows, and `Int32[][3]( row )` makes 3 copies of `row`
 * In a literal, an empty row has the type of the others: `{ { 1, 2 }, { }, { 3 } }` is an `Int64[][]`
 * Types are read from left to right: `Int32[const 3][]` is an array of fixed arrays, and `Int32[][const 3]` a fixed array of 3 arrays.  A fixed array of fixed arrays is an error, as `Int32[const 3, 4]` is the same
 
 ```basic
 var rows as Int64[][]
-rows.Append( { 1, 2 } )
-rows.Append( { } )
-rows[1].Append( 3 )
+rows.append( { 1, 2 } )
+rows.append( { } )
+rows[1].append( 3 )
 foreach row in rows
-	std.io.PrintLn( row.Size( ) as String )     ' 2, then 1
+	std.io.println( row.size( ) as String )     ' 2, then 1
 next
 ```
 
 #### Array Methods
 * Methods never return references into the array.  Reading `array[i]` gives a copy; elements are changed by assigning to `array[i]`
 * Sizes and indices are `Int64`
-* An out of range index or dimension, `Pop()` on an empty array, or a negative count is a precondition violation and terminates the program.  The wrong number of indices, or of counts to `Resize`, is a compile error
+* An out of range index or dimension, `pop()` on an empty array, or a negative count is a precondition violation and terminates the program.  The wrong number of indices, or of counts to `resize`, is a compile error
 * Methods that change the array, when called on a non-`mutable` parameter, change a copy (see [Value and Lifetime Model](#value-and-lifetime-model))
 
 Size and shape, for any array
 
 | Method | Description |
 |--------|-------------|
-| `Size()` | Total number of elements |
-| `Size( dim )` | Number of elements in dimension `dim`, counted from 0 |
+| `size()` | Total number of elements |
+| `size( dim )` | Number of elements in dimension `dim`, counted from 0 |
 | `rank()` | Number of dimensions |
-| `IsEmpty()` | `true` if there are no elements |
+| `is_empty()` | `true` if there are no elements |
 
 Changing the size
 
 | Method | Description |
 |--------|-------------|
-| `Resize( count {, count...} )` | Takes exactly `rank()` counts.  Elements keep their index positions; new elements are default constructed |
-| `Clear()` | Removes all elements |
-| `Append( value )` | 1-D only.  Adds `value` to the end |
-| `AppendAll( values )` | 1-D only.  Adds each element of the array `values` to the end |
-| `Insert( index, value )` | 1-D only.  Inserts `value` before `index` |
-| `Remove( index {, count} )` | 1-D only.  Removes `count` elements, default 1, starting at `index` |
-| `Pop()` | 1-D only.  Removes the last element and returns it |
-| `Reserve( count )` | 1-D only.  Makes room for `count` elements without changing the size |
+| `resize( count {, count...} )` | Takes exactly `rank()` counts.  Elements keep their index positions; new elements are default constructed |
+| `clear()` | Removes all elements |
+| `append( value )` | 1-D only.  Adds `value` to the end |
+| `append_all( values )` | 1-D only.  Adds each element of the array `values` to the end |
+| `insert( index, value )` | 1-D only.  Inserts `value` before `index` |
+| `remove( index {, count} )` | 1-D only.  Removes `count` elements, default 1, starting at `index` |
+| `pop()` | 1-D only.  Removes the last element and returns it |
+| `reserve( count )` | 1-D only.  Makes room for `count` elements without changing the size |
 
-Searching, the element type must support `=`
+Searching, for one dimension.  The element type must support `=`
 
 | Method | Description |
 |--------|-------------|
-| `Find( value {, start} )` | Index of the first element equal to `value` at or after `start`, default 0, or -1 |
-| `Contains( value )` | `true` if any element equals `value` |
+| `find( value {, start} )` | The index of the first element equal to `value` at or after `start`, default 0, as an `Optional( of Int64 )`, which is empty when there is none |
+| `find( test {, start} )` | The same for the first element that `test( element )` is `true` for |
+| `contains( value )`, `contains( test )` | `true` if any element equals `value`, or `test( element )` is `true` for one.  For any number of dimensions |
+
+* `value` is converted to the element type first, if that widens it.  A NaN equals nothing, so it is never found
+* With a `test`, the elements do not need an `=`
 
 Whole array
 
 | Method | Description |
 |--------|-------------|
-| `Fill( value )` | Sets every element to `value` |
-| `Slice( start, count )` | 1-D only.  A new array copied from `count` elements starting at `start` |
-| `Reverse()` | 1-D only.  Reverses the elements in place |
-| `Sort()` | 1-D only.  Sorts in place, ascending.  The element type must support `<` |
+| `fill( value )` | Sets every element to `value` |
+| `slice( start, count )` | 1-D only.  A new array copied from `count` elements starting at `start` |
+| `reverse()` | 1-D only.  Reverses the elements in place |
+| `sort()`, `sort( before )` | 1-D only.  Sorts in place.  Elements that are equal stay in the order they were |
+| `unstable_sort()`, `unstable_sort( before )` | 1-D only.  The same, but equal elements can change places.  It uses no extra memory |
+
+* `sort()` sorts ascending by the element type's `<`, with every NaN last.  `before( a, b )` gives whether `a` comes before `b`, e.g. `names.sort( function( a, b ) a.size( ) < b.size( ) )`
+* Elements are moved, never copied, so those that can only be moved can be sorted.
+* When `before` throws, `sort` leaves the array as it was.  `unstable_sort` leaves every element in it, in some order
+* When `before` is not an order, such as `a <= b`, the order of the result is unspecified.  Every element is still there once
+* They work on fixed arrays too
 
 #### Fixed Arrays
 * `Type[const size{, size...}]` is an array whose size is part of its type, like C's `int v[4]` or C++'s `std::array`.  Its elements are held in place: in its stack frame, or inside the object that has it.  It has no heap storage
@@ -256,7 +267,7 @@ Whole array
 * `a[i, j]` takes one index for each size.  A constant index out of range is a compile error; one worked out when the program runs is checked then, as for any array
 * `foreach` visits every element, with the last index changing fastest
 * Copying copies each element, and moving one moves each element.  A class that has a fixed array of itself would contain itself, which is an error
-* The methods are those that do not change the size: `Size()`, the total number of elements, `Size( dim )`, `Rank()`, `IsEmpty()`, `Fill( value )`, and for one dimension `Reverse()` and `Slice( start, count )`, which gives a `Type[]`.  The others are a compile error that suggests `Type[]`
+* The methods are those that do not change the size: `size()`, the total number of elements, `size( dim )`, `rank()`, `is_empty()`, `fill( value )`, and for one dimension `reverse()` `slice( start, count )`, which gives a `Type[]`, `find`, `sort` and `unstable_sort`, and `contains` for any number.  The others are a compile error that suggests `Type[]`
 * A fixed array can be given to a read-only `Type[]` parameter, or `Type[,]` when it has two sizes, and so on.  The function sees its elements without a copy, unless it changes its parameter, which then has its own copy.  A `mutable` parameter has to be the fixed array's own type, as a `Type[]` could change size.  `a as Int32[]` copies the elements into an array whose size can change
 * A fixed array uses stack space for all of its elements.  One variable or temporary of more than 65536 bytes is a compile error, so that a large array does not crash the program; `--stack-limit=bytes` changes the limit.  A large array belongs in a `Type[]`
 * `std.refl.typename` gives `Int32[const 2, 3]`, `std.refl.rank` the number of sizes, and `std.refl.elementtype` the element type
@@ -284,7 +295,7 @@ function Main( args as String[] ) as Int32
 	for i = 0 to 4
 		squares[i] = i * i
 	next
-	std.io.PrintLn( Total( squares ) as String + " " + g.cells.Size( ) as String )    ' 14 6
+	std.io.println( Total( squares ) as String + " " + g.cells.size( ) as String )    ' 14 6
 	return g.cells[1, 2] as Int32
 endfunction
 ```
@@ -313,8 +324,8 @@ private var n as Int64    ' a private class member
 * A constant is a number, a `Boolean`, a `Char8`, a `Byte`, a `CodePoint`, a `String`, an array, or an object of a class.  A `String` constant built from literals, other `String` constants and `+` is worked out without running anything, e.g. `const title = app.name + " 1.0"`
 * An array constant, `const primes = { 2, 3, 5, 7 }`, is a fixed array (see [Fixed Arrays](#fixed-arrays)): its size never changes, so it is part of its type, `Int64[const 4]`.  `{...} as Int32[]` or `as Int32[const 4]` gives the element type
   * Its elements are numbers, `Boolean`s, `Char8`s or `Byte`s, as literals or constants.  They are stored once, in read-only data, and reading them, `foreach` and passing them to a read-only parameter copy nothing
-  * It cannot be changed: assigning an element, a `foreach` that changes its element, `Fill`, `Reverse` and passing it as `mutable` are errors.  `var copy = primes` is a fixed array that can be changed, and `primes as Int64[]` an array whose size can change
-  * An element at a constant index, and `Size()`, are constants, so `if primes[0] = 2 then` is decided when compiling, and `Int32[const primes[2]]` is a fixed array of 5
+  * It cannot be changed: assigning an element, a `foreach` that changes its element, `fill`, `reverse` and passing it as `mutable` are errors.  `var copy = primes` is a fixed array that can be changed, and `primes as Int64[]` an array whose size can change
+  * An element at a constant index, and `size()`, are constants, so `if primes[0] = 2 then` is decided when compiling, and `Int32[const primes[2]]` is a fixed array of 5
 * `std.target.arch` and `std.target.os` are the target's CPU and operating system, such as `"x86_64"`, `"aarch64"` or `"riscv64"`, and `"linux"`, `"macos"` or `"windows"`
 
 ### Compile-Time Evaluation
@@ -340,7 +351,7 @@ endclass
 * It works out like a literal: an `if` on it is decided when compiling, and it can be a fixed array's size
 * What cannot be done while compiling is a compile error that says what and where: writing to standard output or a file, reading, a `lib` function, a system call, `asm`, and an error nothing catches.  Only the functions of the runtime library that work out values, such as those that format floats, can run
 * A precondition violation while compiling is a compile error, with its check and line, e.g. `it reached a precondition violation (index.range) in Pick at line 5`
-* `std.CompileError( message )` makes its message a compile error when it runs while compiling.  When the program runs it is a precondition violation
+* `std.compile_error( message )` makes its message a compile error when it runs while compiling.  When the program runs it is a precondition violation
 * Working out one constant can take at most 10 seconds; `--const-eval-limit=seconds` changes that
 * How: the program checked so far is compiled for the compiler's own machine, and run with LLVM's JIT in a separate process, so a crash or an endless loop cannot stop the compiler.  Constants that nothing needs while checking are worked out together, at the end of checking, in one run
 
@@ -358,15 +369,15 @@ Scale( 5, x )        ' the version for 5
 Scale( n, x )        ' the shared version, for a variable n
 ```
 * `const` parameters must have a type, and cannot be `mutable` or a pack.  Member functions, constructors and `operator ()` can have them too.  Other operators always use the shared version
-* `std.refl.evaluate( expression )` works out an expression's value while compiling, where it is used; it is an error when it cannot be.  `std.refl.can_evaluate( expression )` is `TRUE` when it can: it uses no variables, and does nothing that cannot be done while compiling.  A precondition violation or `std.CompileError` in it is still a compile error
-* This is how `std.Format`, `std.io.Print` and `std.io.PrintLn`, and a `File`'s `Print` and `PrintLn`, check a constant format: the prelude parses it while compiling, checks it against the arguments' types, and the program uses the parsed format without parsing it again
+* `std.refl.evaluate( expression )` works out an expression's value while compiling, where it is used; it is an error when it cannot be.  `std.refl.can_evaluate( expression )` is `TRUE` when it can: it uses no variables, and does nothing that cannot be done while compiling.  A precondition violation or `std.compile_error` in it is still a compile error
+* This is how `std.format`, `std.io.print` and `std.io.println`, and a `File`'s `print` and `println`, check a constant format: the prelude parses it while compiling, checks it against the arguments' types, and the program uses the parsed format without parsing it again
 
 #### Type Parameters
 `T as Type const` is a parameter that is a type.  The function is made for each type it is called with, and `T` stands for that type in the later parameters, the result and the body, as an `alias` does:
 ```basic
 function Read( T as Type const, text as String ) as T
 	var value as T
-	if not std.numeric.FromChars( text, value ).Ok( ) then
+	if not std.numeric.from_chars( text, value ).ok( ) then
 		throw ErrorType( "Not a " + std.refl.typename( T ), 1 )
 	endif
 	return value
@@ -407,10 +418,10 @@ function Describe( value ) as String where IsOrdered( std.refl.typeof( value ) )
 class Stack( of T )
 	private var items as T[]
 	function Push( value as T )
-		items.Append( value )
+		items.append( value )
 	endfunction
-	function Pop( ) as T
-		return items.Pop( )
+	function pop( ) as T
+		return items.pop( )
 	endfunction
 endclass
 
@@ -450,16 +461,16 @@ MakePair( "a", 2 )         ' Pair( of String, Int64 )
   * `last_expr` is exclusive in both directions: a positive `step` stops before reaching it counting up, a negative `step` stops before reaching it counting down
   * The counter is never stepped past `last_expr`, so it cannot overflow.  The loop ends when the next step would reach or pass it, `counter < last_expr <= counter + step_expr` counting up.  The checks are the prelude's `__WithinBoundary` and `__CrossesBoundary`
   * `last_expr` and `step_expr` are evaluated once per iteration.  A `step` of 0 is a precondition violation
-  * `const` before `last_expr` or `step_expr` evaluates it once, before the loop, and the loop uses that value throughout, e.g. `for i = 0 to const s.Size()`.  Changing what it was computed from inside the loop does not change it.  The default `step` of 1 never changes
+  * `const` before `last_expr` or `step_expr` evaluates it once, before the loop, and the loop uses that value throughout, e.g. `for i = 0 to const s.size()`.  Changing what it was computed from inside the loop does not change it.  The default `step` of 1 never changes
   * The counter is declared by the loop and is not visible after `next`
   * `continue` still updates the counter by `step` before the next iteration
 * `foreach element in group`...`next`
-  * `group` is an array, or a class with `function Size( ) as Int64` and `operator []( index as Int64 )` (see [Indexing](#indexing))
+  * `group` is an array, or a class with `function size( ) as Int64` and `operator []( index as Int64 )` (see [Indexing](#indexing))
   * When `group` is a multidimensional array, every element is visited, with the last index changing fastest
   * When `group` is a class, changing `element` needs its matching `operator []=`.  Without one, `element` is read-only and changing it is a compile error
   * `element` acts like `group[N]`, where `N` is the index of the current element: reading it reads that element, and assigning to it, or calling methods on it that change it, changes that element in `group`
   * `element` only exists for the loop body; `var y = element` copies
-  * The loop behaves as if it were an indexed loop whose condition is `N < group.Size()`, with `group.Size()` evaluated before every iteration.  Changing the size of `group` in the loop body is allowed: appended elements are visited, and removing an element at or before `N` means the element that moves into position `N` is skipped
+  * The loop behaves as if it were an indexed loop whose condition is `N < group.size()`, with `group.size()` evaluated before every iteration.  Changing the size of `group` in the loop body is allowed: appended elements are visited, and removing an element at or before `N` means the element that moves into position `N` is skipped
   * A `group` that is not a variable, or a member or element of one, such as a function's result, is evaluated once and kept until the loop ends.  So is a `group` reached through an element of a class, as that element is a copy
 * `while condition`...`wend`
 * `repeat`...`until condition`
@@ -473,10 +484,10 @@ MakePair( "a", 2 )         ' Pair( of String, Int64 )
 ```basic
 unsafe function ProcessId( ) as Int64
   if std.target.os = "linux" and std.target.arch = "x86_64" then
-    return std.sys.Syscall( 39 )
+    return std.sys.syscall( 39 )
   elseif std.target.os = "linux" then
     ' AArch64 and RISC-V share Linux's generic numbers
-    return std.sys.Syscall( 172 )
+    return std.sys.syscall( 172 )
   endif
   return -1
 endfunction
@@ -500,9 +511,9 @@ catch( e as Int16 )
 catch( e )
   switch e
   case ErrorType
-    std.io.PrintError( e.Message( ) )
+    std.io.print_error( e.message( ) )
   case String, Int64
-    std.io.PrintError( "Unexpected text or number" )
+    std.io.print_error( "Unexpected text or number" )
   default
     throw e
   endswitch
@@ -521,6 +532,8 @@ endfunction
 ```
 
 ### Functions
+* The library's functions and methods have lowercase names, with `_` between words, e.g. `std.io.read_text`.  Types, such as `Int64`, `Optional` and `std.io.File`, start with a capital, and so does `Main`
+* A program's functions and constants can have the same names as the library's.  The program's own function is chosen when both match a call as well, and the library's own code never uses the program's.  It does use the program's operators, e.g. `<` to sort
 * `function identifier( {parameter{, parameter...}} ) {as ReturnType}` ... `endfunction`
 * If the return type is omitted, all return statements in the body must return the same type
 
@@ -538,7 +551,7 @@ Operator Example
 ```basic
 operator CONCAT( lhs as String, rhs as String ) as String
   var result = lhs
-  result.Append( rhs )
+  result.append( rhs )
   return result
 endoperator
 ```
@@ -592,7 +605,7 @@ endfunction
 * `...name` as the last parameter is a pack: the rest of a call's arguments, which can be none
 * As for an untyped parameter, the function is made for each call's arguments.  `...name` takes arguments of any types, and is made for each combination of them.  `...name as Type` takes arguments of that type, widening them as a `Type` parameter does, and is made for each number of them
 * `foreach value in name` runs its body for each argument in order, with `value` having that argument's type.  The body is copied for each argument when compiling, so each copy can use what its argument's type has, e.g. with `switch typeof( value )`
-* `name.Size( )` is the number of arguments
+* `name.size( )` is the number of arguments
 * `...name` as an argument passes the pack on: its arguments become the call's, each with its own type
 * A numeric literal in a pack that is only passed on or counted stays a literal, so the function that finally takes it gives it its type, as if it were written in that call: `1` passed on to an `Int32` parameter is an `Int32`, and `300` passed on to a `UInt8` one does not fit.  The function is made for each such literal's value.  When a `foreach` uses the pack, its arguments are values with their own types, so `1` is an `Int64` there
 * `break` and `continue` work in a `foreach` over a pack as in any loop: `continue` goes on to the next argument and `break` skips the rest
@@ -618,8 +631,8 @@ endfunction
 
 function Main( args as String[] ) as Int32
   var small = 2 as Int8
-  std.io.PrintLn( Sum( 1, small, 3 ) as String )   ' 6
-  std.io.PrintLn( Describe( 1, "two", 3.5 ) )      ' 1 two 3.5
+  std.io.println( Sum( 1, small, 3 ) as String )   ' 6
+  std.io.println( Describe( 1, "two", 3.5 ) )      ' 1 two 3.5
   return 0
 endfunction
 ```
@@ -636,7 +649,7 @@ endfunction
   * A class that declares no constructors gets an implicit one that takes no arguments.  A class that declares any has only those
   * `var p as Point`, and a member variable with no initializer, use the constructor that takes no arguments; it is an error when there is none
   * Copying always copies each member variable, and runs no other code, so `Point( p )` is always a copy.  Moving an object copies its bytes and runs no code
-  * A class that holds a `Handle`, or a member or array of a class that cannot be copied, can only be moved (see [Value and Lifetime Model](#value-and-lifetime-model)).  A copy that is not a move is a compile error that says why the value is not moved, e.g. it is used again later, or it is a member.  Read-only and `mutable` parameters, `foreach` over an array of them, `Pop` and `Take` need no copy
+  * A class that holds a `Handle`, or a member or array of a class that cannot be copied, can only be moved (see [Value and Lifetime Model](#value-and-lifetime-model)).  A copy that is not a move is a compile error that says why the value is not moved, e.g. it is used again later, or it is a member.  Read-only and `mutable` parameters, `foreach` over an array of them, `pop` and `take` need no copy
   * Such a class can allow copies with a copy constructor, an `unsafe` constructor that takes just the class, e.g. `unsafe function File( other as File )`.  It copies what the `Handle` refers to, or is how a class whose `Handle` is not its own says it can be copied.  Only such a class has one
   * Assigning to an object builds the new value first, then destroys the old one and moves the new one in, so `p = p` is safe
 * To refer to an objects member variables/functions use the dot notation
@@ -645,7 +658,7 @@ e.g
 * To refer to current class members use `self`.  `self` follows the parameter rules: a function that does not change any members sees `self` as read-only
 * Inside a class's functions, a member's name on its own is that member of `self`, unless a variable or parameter has the same name.  A member function's name on its own calls it on `self`
 * Members are `public` by default.  `private` before a member variable or function makes it accessible only to the class's own functions.  `public` can be stated explicitly.  The modifier applies only to the declaration it precedes
-  e.g. `private var x = Int32()`, `public function Size() as Int64`
+  e.g. `private var x = Int32()`, `public function size() as Int64`
 * `private cache var` declares a cache: a member that remembers what can be worked out again from the others, such as a count.  Changing a cache does not change its object, so a function that only changes caches can be called on a read-only object, and a read-only parameter it is called on is not copied.  A cache must be `private`.  It is copied with its object, and is left out of default equality and conversion to `String`
 * Code needed to cleanup after the class goes into a parameterless function that is named after the class identifier prefixed with a `~`.  An exception that escapes a destructor terminates the program
 * There is no inheritance and there are no static members
@@ -689,12 +702,12 @@ Here is a class with 2 members `x` and `y`. The constructor is generic and tries
   * Throwing an `Any`, e.g. `throw e`, is the same as throwing the original value with its original type
 * `throw` with no value inside a `catch` rethrows the caught value
 * The error propagates up the stack until it is caught.  Destructors are run as it leaves each scope
-* An error that escapes `Main` prints the name of its type, and the result of its `Message()` function if it has one, to standard error, e.g. `Error: ErrorType: Cannot open notes.txt: No such file or directory`.  The program exits with code 1, after the destructors have run
+* An error that escapes `Main` prints the name of its type, and the result of its `message()` function if it has one, to standard error, e.g. `Error: ErrorType: Cannot open notes.txt: No such file or directory`.  The program exits with code 1, after the destructors have run
 * A `finally` runs however its `try` is left: at its end, by an error, or by `return`, `break` or `continue`.  The objects of the `try` are destroyed before it runs.  It cannot itself throw, `return`, or `break` or `continue` out of it, as it also runs while an error leaves
 * What runs while an error leaves, or what the compiler calls on its own, cannot throw: destructors and copy constructors.  An error in them must be caught inside them.  So far the same goes for default constructors and the values of member variables, which arrays and classes use to make objects
 * A constructor that throws has not made its object: its destructor does not run, but its member variables are destroyed
 * A thrown value is an ordinary value.  Like other objects, it is constructed at the highest point in the stack needed to ensure its lifetime, i.e. in the frame that catches it, taking rethrows into account.  Throwing a `mutable` parameter throws a copy
-* Bugs and precondition violations, such as an out of range index, `Pop()` on an empty array, or running out of memory, are not exceptions.  They print a stack trace and terminate the program without running destructors
+* Bugs and precondition violations, such as an out of range index, `pop()` on an empty array, or running out of memory, are not exceptions.  They print a stack trace and terminate the program without running destructors
 
 #### Implementation
 * The compiler sees the whole program, so the set of types that can be thrown is known.  The code generator treats a thrown value as a single type: a tagged union of the thrown types
@@ -707,26 +720,26 @@ Here is a class with 2 members `x` and `y`. The constructor is generic and tries
 ```basic
 class ErrorType
     var code = Int32(-1)
-    var message = String()
+    private var text = String()
     
     function ErrorType()
     endfunction
     
     function ErrorType( message as String, code as Int32 )
       self.code = code
-      self.message = message
+      text = message
     endfunction
     
     function ErrorType( message as String )
-      self.message = message
+      text = message
     endfunction
     
     function ErrorType( code as Int32 )
       self.code = code
     endfunction
 
-    function Message() as String
-      return self.message
+    function message() as String
+      return text
     endfunction
 endclass
 ```
@@ -784,7 +797,7 @@ endfunction
 
 ### Identifier aliases
 One can create an alias of a type, a function or a namespace via the `alias` keyword
-* `alias new_name = old_name`, e.g. `alias File = std.io.File`, `alias ReadText = std.io.ReadText` or `alias io = std.io`
+* `alias new_name = old_name`, e.g. `alias File = std.io.File`, `alias read_text = std.io.read_text` or `alias io = std.io`
 * An alias of a type or a function lasts to the end of the block it is in, or is global at the top level.  An alias of a namespace can only be at the top level, and lasts to the end of the source
 
 ### Namespaces
@@ -822,14 +835,14 @@ endfunction
 * Every object is a value.  `var` copies.
 * The only real references are `mutable` parameters.  They exist only for the duration of the call and cannot be stored or returned.
 * Everything else behaves *as if* it were copied.  The compiler is free to avoid a copy when the difference cannot be observed:
-  * A non-`mutable` parameter may be passed as a read-only reference.  It is copied when the same object is also passed as a `mutable` argument of the same call, e.g. `f( x, x )`, or is the object of a member function that changes it, e.g. `s.Append( s )`.
+  * A non-`mutable` parameter may be passed as a read-only reference.  It is copied when the same object is also passed as a `mutable` argument of the same call, e.g. `f( x, x )`, or is the object of a member function that changes it, e.g. `s.append( s )`.
   * A function owns a parameter that it changes, or moves on (see below).  The caller gives it its own object: a variable that is moved, a value built for it, such as the result of `f( MakeList( ) )`, or else a copy.  Copies are made once every argument has been evaluated.  The function destroys the object
   * Returned values are built directly in the caller's storage.  Returning a reference returns a copy.
 * Moves.  A copy of a variable whose value is not used again is a move.  Moving an object copies its bytes, but not what it owns on the heap, and the moved-from variable is not destroyed.  The rules are part of the language, so that which copies are moves can be relied on:
-  * The places that copy are `var b = a`, `b = a`, `return a`, an argument for a parameter the function owns, `Append`, `Insert`, and the elements of an array literal
+  * The places that copy are `var b = a`, `b = a`, `return a`, an argument for a parameter the function owns, `append`, `insert`, and the elements of an array literal
   * Only a function's local variables, and the parameters it owns, are moved.  Members, elements, `foreach` elements and parameters the function does not own are copied
   * A copy is a move when, on every path from it, the variable is given a new value, or its scope ends, before it is read again.  Giving a moved-from variable a new value makes it usable again
-  * A variable used more than once in the same statement, e.g. `f( a, a )` or `a.Append( a )`, is copied
+  * A variable used more than once in the same statement, e.g. `f( a, a )` or `a.append( a )`, is copied
   * In a loop, a variable from outside the loop is copied, unless the next time round gives it a new value before reading it, or the path leaves the loop straight after, e.g. with `break` or `return`
   * When a variable is moved on some paths and not others, a flag records whether it still holds its object.  Its destructor runs only then
 * Moves usually move nothing, as objects are placed where they end up:
@@ -895,13 +908,13 @@ endfunction
 * The compiler sees the whole program, so code in the prelude is inlined and optimized like any other code
 * Input and output, such as printing and files, are written in Basically in the prelude, using FFI
 * What is easier to get from C++ than to write in Basically, such as converting floats to and from text with `std::to_chars` and `std::from_chars`, is in a small runtime library, `basically_runtime`.  The prelude calls it with `lib`, so only programs that use it need it
-  * `Take( value mutable )` moves a value out of a variable, member or element, leaving the default value of its type, e.g. an empty array or a null `Handle`.  `Swap( a mutable, b mutable )` exchanges two values.  Both move, so they work for classes that cannot be copied
-  * `std.io.Print( value )` writes the text of a value to standard output as it is, and `std.io.PrintLn( value )` follows it with a new line.  `std.io.PrintLn( )` writes just a new line.  They do not keep anything in a buffer, so nothing is lost if the program ends abruptly
-  * With more than one argument, the first is a format: `std.io.Print( format, ... )` writes `std.Format( format, ... )`, and `std.io.PrintLn` the same with a new line (see [Formatting](#formatting)).  With one argument nothing is formatted, so printing text that has `{` in it prints it as it is
-  * `std.io.PrintError( text as String )` writes `text` and a new line to standard error.  `std.io.ReadLine( )` gives the next line of standard input; it reads one unit at a time, so it never takes more than the line
+  * `take( value mutable )` moves a value out of a variable, member or element, leaving the default value of its type, e.g. an empty array or a null `Handle`.  `swap( a mutable, b mutable )` exchanges two values.  Both move, so they work for classes that cannot be copied
+  * `std.io.print( value )` writes the text of a value to standard output as it is, and `std.io.println( value )` follows it with a new line.  `std.io.println( )` writes just a new line.  They do not keep anything in a buffer, so nothing is lost if the program ends abruptly
+  * With more than one argument, the first is a format: `std.io.print( format, ... )` writes `std.format( format, ... )`, and `std.io.println` the same with a new line (see [Formatting](#formatting)).  With one argument nothing is formatted, so printing text that has `{` in it prints it as it is
+  * `std.io.print_error( text as String )` writes `text` and a new line to standard error.  `std.io.read_line( )` gives the next line of standard input; it reads one unit at a time, so it never takes more than the line
 
 ### Formatting
-* `std.Format( format as String, ...args ) as String` gives `format` with each `{}` replaced by the text of the next argument, and each `{n}` by the text of argument `n`, counting from 0.  `{{` and `}}` are `{` and `}`.  Arguments do not all need to be used
+* `std.format( format as String, ...args ) as String` gives `format` with each `{}` replaced by the text of the next argument, and each `{n}` by the text of argument `n`, counting from 0.  `{{` and `}}` are `{` and `}`.  Arguments do not all need to be used
 * A `{` that does not end with `}`, an index past the last argument, a spec that is not one, or a `}` on its own is a precondition violation
 * A spec after a `:` lays the text out, as in C++, Rust and Python: `{index:[[fill]align][+][#][0][width][.precision][type]}`, e.g. `{:>8}`, `{:*^10}`, `{:08.3}` or `{1:#x}`
   * `width` is the least number of `Char`s, filled with `fill`, a space unless one is given.  `<`, `>` and `^` put the text on the left, right or in the middle.  Numbers go to the right unless the spec says otherwise, and anything else to the left
@@ -910,11 +923,11 @@ endfunction
   * The type is `x`, `X`, `o` or `b` for an integer in hexadecimal, upper case hexadecimal, octal or binary, which `#` begins with `0x`, `0X`, `0o` or `0b`.  A negative integer is a `-` and its magnitude.  `e` is a float in scientific notation, e.g. `1.234e+03`
   * Without a precision or type, a float is the shortest text that reads back as it, as its `as String` is
   * A spec that does not apply to the value, such as `{:.2}` of an integer or `{:x}` of text, is a precondition violation
-* When the format is one the compiler can work out, a literal or a `String` constant, `std.Format`, `std.io.Print` and `std.io.PrintLn` check it when compiling: each of the mistakes above is a compile error that says which `{}` and argument it is.  The format is a `const` parameter, so the prelude parses and checks it with [compile-time evaluation](#compile-time-evaluation), and the program uses the parsed format.  A format made when the program runs is parsed and checked then
+* When the format is one the compiler can work out, a literal or a `String` constant, `std.format`, `std.io.print` and `std.io.println` check it when compiling: each of the mistakes above is a compile error that says which `{}` and argument it is.  The format is a `const` parameter, so the prelude parses and checks it with [compile-time evaluation](#compile-time-evaluation), and the program uses the parsed format.  A format made when the program runs is parsed and checked then
 * The text of a value is:
   * its `as String`, when it has one: numbers, `Boolean`, `String`, vectors, and a class with `operator as String`, which lets a class choose its own text
   * for an array, its elements' texts, e.g. `{1, 2, 3}`
-  * for a container, a class with `Size( )` and an `operator []` that takes an index, its elements' texts the same way
+  * for a container, a class with `size( )` and an `operator []` that takes an index, its elements' texts the same way
   * for any other class, its public member variables' texts, by reflection, e.g. `Point { x = 1, y = 2.5 }`.  Members that are classes or arrays are shown the same way
   * otherwise its type's name, e.g. `<Handle>`
 
@@ -932,14 +945,14 @@ class Money
 endclass
 
 function Main( args as String[] ) as Int32
-	std.io.PrintLn( "{} + {} = {}", 1, 2, 3 )                 ' 1 + 2 = 3
-	std.io.PrintLn( "{1} before {0}", "a", "b" )              ' b before a
-	std.io.PrintLn( "{} costs {}", Point( ), Money( ) )       ' Point { x = 1, y = 2.5 } costs $12.34
-	std.io.PrintLn( "[{:>6}] [{:*^7}] [{:08.3}]", 42, "mid", -3.14159 )   ' [    42] [**mid**] [-003.142]
-	std.io.PrintLn( "{:#x} {:b} {:.2e}", 255, 5, 1234.5 )     ' 0xff 101 1.23e+03
-	var text = std.Format( "{{{}}}", { 1, 2 } )               ' {{1, 2}}
-	std.io.Print( text )
-	std.io.PrintLn( )
+	std.io.println( "{} + {} = {}", 1, 2, 3 )                 ' 1 + 2 = 3
+	std.io.println( "{1} before {0}", "a", "b" )              ' b before a
+	std.io.println( "{} costs {}", Point( ), Money( ) )       ' Point { x = 1, y = 2.5 } costs $12.34
+	std.io.println( "[{:>6}] [{:*^7}] [{:08.3}]", 42, "mid", -3.14159 )   ' [    42] [**mid**] [-003.142]
+	std.io.println( "{:#x} {:b} {:.2e}", 255, 5, 1234.5 )     ' 0xff 101 1.23e+03
+	var text = std.format( "{{{}}}", { 1, 2 } )               ' {{1, 2}}
+	std.io.print( text )
+	std.io.println( )
 	return 0
 endfunction
 ```
@@ -948,29 +961,29 @@ endfunction
 `Optional( of T )` holds a `T`, or nothing.  It is in the prelude, and an ordinary [generic class](#generic-classes) to a program:
 ```basic
 function Find( values as String[], wanted as String ) as Optional( of Int64 )
-	for i = 0 to values.Size( )
+	for i = 0 to values.size( )
 		if values[i] = wanted then
-			return std.Some( i )
+			return std.some( i )
 		endif
 	next
 	return Optional( of Int64 )( )
 endfunction
 
 var where_is = Find( names, "Ann" )
-if where_is.HasValue( ) then
-	std.io.PrintLn( "{}", where_is.Value( ) )
+if where_is.has_value( ) then
+	std.io.println( "{}", where_is.value( ) )
 endif
 ```
 
 | Function | Description |
 |----------|-------------|
 | `Optional( of T )( )` | Nothing, which is also what a `var` of the type starts as |
-| `Optional( of T )( value )`, `std.Some( value )` | One that has the value.  `std.Some` works the type out |
-| `o.HasValue( )` | Whether there is a value |
-| `o.Value( )` | A copy of the value.  With none, it is a precondition violation |
-| `o.ValueOr( fallback )` | A copy of the value, or `fallback` when there is none |
-| `o.Take( )` | Moves the value out and leaves nothing.  With none, it is a precondition violation.  It works for objects that cannot be copied |
-| `o.Clear( )` | Destroys the value, if any, and leaves nothing |
+| `Optional( of T )( value )`, `std.some( value )` | One that has the value.  `std.some` works the type out |
+| `o.has_value( )` | Whether there is a value |
+| `o.value( )` | A copy of the value.  With none, it is a precondition violation |
+| `o.value_or( fallback )` | A copy of the value, or `fallback` when there is none |
+| `o.take( )` | Moves the value out and leaves nothing.  With none, it is a precondition violation.  It works for objects that cannot be copied |
+| `o.clear( )` | Destroys the value, if any, and leaves nothing |
 | `a = b`, `a <> b` | Two are equal when both have equal values, or neither has one.  For types that have `=` |
 | `o as String` | The value's text, or `nothing` |
 
@@ -978,21 +991,21 @@ endif
 * It can be copied when `T` can, and can be a `const` when `T` can
 
 ### Tasks
-A task is work that another thread does.  `std.task.Run( work )` starts one and gives a `Task( of T )`, where `T` is what `work` gives.  `std.task.Wait( task )` gives the result
+A task is work that another thread does.  `std.task.run( work )` starts one and gives a `Task( of T )`, where `T` is what `work` gives.  `std.task.wait( task )` gives the result
 
 ```basic
 function Length( path as String ) as Int64
-	return std.io.ReadText( path ).Size( )
+	return std.io.read_text( path ).size( )
 endfunction
 
 function Main( args as String[] ) as Int32
 	var lengths as Task( of Int64 )[]
-	for i = 1 to args.Size( )
+	for i = 1 to args.size( )
 		var path = args[i]
-		lengths.Append( std.task.Run( function( ) Length( path ) ) )
+		lengths.append( std.task.run( function( ) Length( path ) ) )
 	next
-	while lengths.Size( ) > 0
-		std.io.PrintLn( std.task.Wait( lengths.Pop( ) ) as String )
+	while lengths.size( ) > 0
+		std.io.println( std.task.wait( lengths.pop( ) ) as String )
 	wend
 	return 0
 endfunction
@@ -1000,12 +1013,12 @@ endfunction
 
 * Tasks share nothing.  `work` is a callable with no parameters, and it has its own copies of the variables it captures, or they are moved into it (see [Lambdas](#lambdas)).  Changing a variable in a task does not change it anywhere else; what a task makes is its result.  So there are no data races, and no locks
 * What goes in and out of a task must be sendable, which `std.refl.sendable( T )` tells.  That goes for the errors it can throw too.  Anything else is a compile error
-* An error that leaves `work` is thrown by `std.task.Wait`.  As the compiler does not follow which task is waited for, `std.task.Wait` of a `Task( of T )` can throw what any task with a `T` result can
-* A `Task` can only be moved, and `std.task.Wait` takes it, so waiting for one twice is a compile error
+* An error that leaves `work` is thrown by `std.task.wait`.  As the compiler does not follow which task is waited for, `std.task.wait` of a `Task( of T )` can throw what any task with a `T` result can
+* A `Task` can only be moved, and `std.task.wait` takes it, so waiting for one twice is a compile error
 * A `Task` that is destroyed without being waited for is not wanted: if it has not started it never does, and otherwise it is cancelled and waited for.  Its result or error is destroyed.  So no work outlives the scope that started it, also when an error leaves
-* `std.task.Detach( task )` lets it run on its own instead.  Its result or error is not kept, and it ends when the program does, finished or not
+* `std.task.detach( task )` lets it run on its own instead.  Its result or error is not kept, and it ends when the program does, finished or not
 * When `work` has no result, the task is a `Task( of std.task.Done )`
-* There are as many threads as the computer can run at once, made when they are needed.  `std.task.Wait` runs a task that no thread has started yet itself, so tasks can start and wait for others, to any depth, without running out of threads
+* There are as many threads as the computer can run at once, made when they are needed.  `std.task.wait` runs a task that no thread has started yet itself, so tasks can start and wait for others, to any depth, without running out of threads
 * A constant cannot use a task
 
 #### Sendable Classes
@@ -1032,18 +1045,18 @@ Work that can be stopped early takes a `std.task.Token`.  It is cancelled when t
 function Count( token as std.task.Token ) as Int64
 	var n = 0
 	while n < 1000000000
-		token.Check( )     ' throws a std.task.CancelledError when it is cancelled
+		token.check( )     ' throws a std.task.CancelledError when it is cancelled
 		n = n + 1
 	wend
 	return n
 endfunction
 
 function Main( args as String[] ) as Int32
-	var count = std.task.Timeout( std.task.Run( Count ), std.time.Milliseconds( 50 ) )
+	var count = std.task.timeout( std.task.run( Count ), std.time.milliseconds( 50 ) )
 	try
-		std.io.PrintLn( std.task.Wait( count ) as String )
+		std.io.println( std.task.wait( count ) as String )
 	catch( e as std.task.TimeoutError )
-		std.io.PrintLn( e.Message( ) )
+		std.io.println( e.message( ) )
 	endtry
 	return 0
 endfunction
@@ -1051,87 +1064,87 @@ endfunction
 
 | Function | What it does |
 |----------|--------------|
-| `std.task.Cancel( task )` | Cancels the task's token.  The task can still be waited for, which gives its result, or the `CancelledError` when the work threw it |
-| `std.task.WaitFor( task, time )` | Waits for at most `time`, and gives a `Boolean`: whether the task is done.  The task goes on either way |
-| `std.task.Timeout( task, time )` | A `Task` with the same result, but waiting for it throws a `std.task.TimeoutError` if the task is not done `time` after this call |
-| `std.task.Run( work, token )` | The task's own token is then a child of `token` |
-| `token.Check( )`, `token.IsCancelled( )` | Throws a `CancelledError`, or gives `true`, when it is cancelled |
-| `token.Sleep( time )` | Sleeps, but throws a `CancelledError` as soon as it is cancelled |
-| `token.Cancel( )` | Cancels it and its children |
-| `token.Child( )`, `token.Child( time )` | A new token that is cancelled when `token` is.  With a `time`, it is also cancelled after that |
+| `std.task.cancel( task )` | Cancels the task's token.  The task can still be waited for, which gives its result, or the `CancelledError` when the work threw it |
+| `std.task.wait_for( task, time )` | Waits for at most `time`, and gives a `Boolean`: whether the task is done.  The task goes on either way |
+| `std.task.timeout( task, time )` | A `Task` with the same result, but waiting for it throws a `std.task.TimeoutError` if the task is not done `time` after this call |
+| `std.task.run( work, token )` | The task's own token is then a child of `token` |
+| `token.check( )`, `token.is_cancelled( )` | Throws a `CancelledError`, or gives `true`, when it is cancelled |
+| `token.sleep( time )` | Sleeps, but throws a `CancelledError` as soon as it is cancelled |
+| `token.cancel( )` | Cancels it and its children |
+| `token.child( )`, `token.child( time )` | A new token that is cancelled when `token` is.  With a `time`, it is also cancelled after that |
 
-* Nothing stops work that does not look at its token, such as a C function that waits.  Destroying its `Task` waits until it ends.  A `Timeout` gives up on time, and leaves the work to end on its own as if it was detached
-* A token is explicit: a task that starts others passes on its token, `std.task.Run( work, token )`, to have them cancelled with it.  Destroying their `Task`s, as when an error leaves, cancels them too
+* Nothing stops work that does not look at its token, such as a C function that waits.  Destroying its `Task` waits until it ends.  A `timeout` gives up on time, and leaves the work to end on its own as if it was detached
+* A token is explicit: a task that starts others passes on its token, `std.task.run( work, token )`, to have them cancelled with it.  Destroying their `Task`s, as when an error leaves, cancels them too
 * `std.task.Token( )` makes a token of one's own, e.g. to cancel several tasks at once.  Copies are the same token, and it can be sent to other threads
-* A time is a `std.time.Duration`, from `std.time.Seconds( 1.5 )` or `std.time.Milliseconds( 20 )`.  `std.time.Sleep( time )` waits that long
+* A time is a `std.time.Duration`, from `std.time.seconds( 1.5 )` or `std.time.milliseconds( 20 )`.  `std.time.sleep( time )` waits that long
 
 #### Combining Tasks
-Each of these takes tasks and gives a new `Task`, so they can be put together in any way, also with `std.task.Timeout`:
+Each of these takes tasks and gives a new `Task`, so they can be put together in any way, also with `std.task.timeout`:
 
 ```basic
 function Main( args as String[] ) as Int32
 	var pages as Task( of String )[]
-	for i = 1 to args.Size( )
+	for i = 1 to args.size( )
 		var path = args[i]
-		var text = std.task.Run( function( ) std.io.ReadText( path ) )
-		pages.Append( std.task.Recover( text, ErrorType, function( e ) "(" + e.Message( ) + ")" ) )
+		var text = std.task.run( function( ) std.io.read_text( path ) )
+		pages.append( std.task.recover( text, ErrorType, function( e ) "(" + e.message( ) + ")" ) )
 	next
-	var total = std.task.AndThen( std.task.All( pages ), function( texts )
+	var total = std.task.and_then( std.task.all( pages ), function( texts )
 		var size = 0
 		foreach text in texts
-			size = size + text.Size( )
+			size = size + text.size( )
 		next
 		return size
 	endfunction )
-	std.io.PrintLn( std.task.Wait( total ) as String )
+	std.io.println( std.task.wait( total ) as String )
 	return 0
 endfunction
 ```
 
 | Function | The new task |
 |----------|--------------|
-| `std.task.AndThen( task, work )` | Calls `work` with the result when `task` is done, and gives what `work` gives.  When `task` throws, `work` is not called and the error is the new task's.  `work` can take a token as a second parameter |
-| `std.task.Recover( task, E, work )` | The result of `task`, but when it throws an `E`, what `work` gives for the error, which must be the same type.  `work` can take a token as a second parameter |
-| `std.task.Recover( task, work )` | The same for any error, and `work` takes nothing |
-| `std.task.All( tasks )` | The results of an array of tasks, as an array in the same order.  When one throws, the others are cancelled and waited for, and the error is the new task's |
-| `std.task.Race( tasks )` | The result, or the error, of the first that is done.  The others are cancelled, and end on their own |
+| `std.task.and_then( task, work )` | Calls `work` with the result when `task` is done, and gives what `work` gives.  When `task` throws, `work` is not called and the error is the new task's.  `work` can take a token as a second parameter |
+| `std.task.recover( task, E, work )` | The result of `task`, but when it throws an `E`, what `work` gives for the error, which must be the same type.  `work` can take a token as a second parameter |
+| `std.task.recover( task, work )` | The same for any error, and `work` takes nothing |
+| `std.task.all( tasks )` | The results of an array of tasks, as an array in the same order.  When one throws, the others are cancelled and waited for, and the error is the new task's |
+| `std.task.race( tasks )` | The result, or the error, of the first that is done.  The others are cancelled, and end on their own |
 
-* They take the tasks they are given.  Cancelling or dropping the new task cancels those, and `work`.  `std.task.Recover( task, work )` does not call `work` when it is the new task that was cancelled
-* `work` starts as soon as the task before it is done, whether or not anything waits.  `All` and `Race` cancel the other tasks when something waits for the new task, or for one that comes after it
+* They take the tasks they are given.  Cancelling or dropping the new task cancels those, and `work`.  `std.task.recover( task, work )` does not call `work` when it is the new task that was cancelled
+* `work` starts as soon as the task before it is done, whether or not anything waits.  `all` and `race` cancel the other tasks when something waits for the new task, or for one that comes after it
 * As many tasks run at once as there are threads, and others have their turn when one is done, waits, or sleeps.  A task that is busy until it is cancelled keeps its thread until then
 
 #### Working on an Array
-`std.task.ParallelMap( values, work )` calls `work` with each element, using every thread, and gives an array of the results in the same order.  It returns when all are done:
+`std.task.parallel_map( values, work )` calls `work` with each element, using every thread, and gives an array of the results in the same order.  It returns when all are done:
 
 ```basic
 function Length( path as String ) as Int64
-	return std.io.ReadText( path ).Size( )
+	return std.io.read_text( path ).size( )
 endfunction
 
 function Main( args as String[] ) as Int32
-	foreach length in std.task.ParallelMap( args.Slice( 1, args.Size( ) - 1 ), Length )
-		std.io.PrintLn( length as String )
+	foreach length in std.task.parallel_map( args.slice( 1, args.size( ) - 1 ), Length )
+		std.io.println( length as String )
 	next
 	return 0
 endfunction
 ```
 
 * The array is split into parts, about four for each thread, and a task calls `work` for the elements of a part in order
-* `work` can take a token as a second parameter.  The first error cancels the parts that are not done and is thrown when they have ended.  `std.task.ParallelMap( values, work, token )` is also cancelled when `token` is, and then throws a `CancelledError`.  A part looks at its token before each element
+* `work` can take a token as a second parameter.  The first error cancels the parts that are not done and is thrown when they have ended.  `std.task.parallel_map( values, work, token )` is also cancelled when `token` is, and then throws a `CancelledError`.  A part looks at its token before each element
 * Each task has its own copy of `work` and the variables it captures, so they must be copyable, and a large one is copied for each part.  What `work` changes in them is lost
 * Elements that own memory are moved to `work` when `values` is not used again, so they need not be copyable
 * For little work on each element, such as adding 1, a loop can be faster, as the array is copied to the tasks and the results back
 
 ### Numbers from Text
-`std.numeric.FromChars( text, value mutable, start = 0 ) as std.numeric.ParseResult` reads the number that starts at `start`, as C++'s `std::from_chars` does.  The type of `value`, any integer or floating point type, is the type of number that is read
+`std.numeric.from_chars( text, value mutable, start = 0 ) as std.numeric.ParseResult` reads the number that starts at `start`, as C++'s `std::from_chars` does.  The type of `value`, any integer or floating point type, is the type of number that is read
 
 * `text` is one of:
   * a `String`, where `start` and the result's `count` are in `Char`s.  A digit with a combining accent is a `Char` that is not a digit, so it ends the number
   * a `Char8[]`, UTF-8 units
   * a `Byte[]`, read as ASCII text, so that a number in a file or from the network does not have to be made a `String` first
 * It reads the longest text that is a number, in decimal, with a `-` when it is negative.  A `+` or a space before the number is not part of it, and neither is a `-` for an unsigned type.  Floats can have an exponent, and be `inf` or `nan`.  The locale is never used
-* The result's `count` is how many elements the number has, so `start + count` is where the text goes on.  Compare it with the text's `Size( )` to only accept a whole text
-* The result's `status` is `ParseResult.parsed`, `ParseResult.not_a_number`, where `count` is 0, or `ParseResult.out_of_range`, for a number that does not fit the type.  `Ok( )` is whether it is `parsed`.  Otherwise `value` is not changed.  Nothing is thrown, as text that is not a number is often expected
+* The result's `count` is how many elements the number has, so `start + count` is where the text goes on.  Compare it with the text's `size( )` to only accept a whole text
+* The result's `status` is `ParseResult.parsed`, `ParseResult.not_a_number`, where `count` is 0, or `ParseResult.out_of_range`, for a number that does not fit the type.  `ok( )` is whether it is `parsed`.  Otherwise `value` is not changed.  Nothing is thrown, as text that is not a number is often expected
 * A `start` that is negative or past the end is a precondition violation.  At the end there is no number
 
 ```basic
@@ -1139,42 +1152,42 @@ function Main( args as String[] ) as Int32
 	var width = 0
 	var height = 0.0
 	var text = "640x2.5"
-	var first = std.numeric.FromChars( text, width )
-	var second = std.numeric.FromChars( text, height, first.count + 1 )
-	if first.Ok( ) and second.Ok( ) then
-		std.io.PrintLn( "{} {}", width, height )     ' 640 2.5
+	var first = std.numeric.from_chars( text, width )
+	var second = std.numeric.from_chars( text, height, first.count + 1 )
+	if first.ok( ) and second.ok( ) then
+		std.io.println( "{} {}", width, height )     ' 640 2.5
 	endif
 	return 0
 endfunction
 ```
 
 ### Files
-Files are written in the prelude on C's `FILE *`, in the namespace `std.io`, e.g. `std.io.ReadText( path )`, or `io.ReadText( path )` after `alias io = std.io`.  A file is a `std.io.File` object, which closes it when it ends.  It holds a `Handle`, so it can be moved, e.g. returned or passed `mutable`, but not copied
+Files are written in the prelude on C's `FILE *`, in the namespace `std.io`, e.g. `std.io.read_text( path )`, or `io.read_text( path )` after `alias io = std.io`.  A file is a `std.io.File` object, which closes it when it ends.  It holds a `Handle`, so it can be moved, e.g. returned or passed `mutable`, but not copied
 
 | Function | Description |
 |----------|-------------|
-| `OpenRead( path )`, `OpenWrite( path )`, `OpenAppend( path )` | Open a file to read from its start, to write it from empty, or to write at its end.  Writing makes the file if there is none |
-| `f.ReadLine( )` | The next line, without its `"\n"` or `"\r\n"`.  It is empty at the end, so `f.AtEnd( )` tells the end from an empty line |
-| `f.ReadText( )`, `f.ReadBytes( )` | The rest of the file |
-| `f.ReadBytes( count )` | Up to `count` more bytes, fewer at the end |
-| `f.Write( text )`, `f.WriteLine( text )`, `f.WriteBytes( bytes )` | Write to the file |
-| `f.Print( value )`, `f.PrintLn( value )`, `f.PrintLn( )` | Write the text of any value, as `std.io.Print` and `std.io.PrintLn` do, but to the file |
-| `f.Print( format, ... )`, `f.PrintLn( format, ... )` | Write `std.Format( format, ... )` (see [Formatting](#formatting)).  A format known when compiling is checked then |
-| `f.Flush( )`, `f.Close( )`, `f.IsOpen( )` | Write what is buffered now; close it before it ends |
-| `ReadText( path )`, `ReadBytes( path )` | The whole of a file |
-| `WriteText( path, text )`, `WriteBytes( path, bytes )`, `AppendText( path, text )` | Replace or add to the whole of a file |
-| `FileExists( path )`, `DeleteFile( path )` | |
+| `open_read( path )`, `open_write( path )`, `open_append( path )` | Open a file to read from its start, to write it from empty, or to write at its end.  Writing makes the file if there is none |
+| `f.read_line( )` | The next line, without its `"\n"` or `"\r\n"`.  It is empty at the end, so `f.at_end( )` tells the end from an empty line |
+| `f.read_text( )`, `f.read_bytes( )` | The rest of the file |
+| `f.read_bytes( count )` | Up to `count` more bytes, fewer at the end |
+| `f.write( text )`, `f.write_line( text )`, `f.write_bytes( bytes )` | Write to the file |
+| `f.print( value )`, `f.println( value )`, `f.println( )` | Write the text of any value, as `std.io.print` and `std.io.println` do, but to the file |
+| `f.print( format, ... )`, `f.println( format, ... )` | Write `std.format( format, ... )` (see [Formatting](#formatting)).  A format known when compiling is checked then |
+| `f.flush( )`, `f.close( )`, `f.is_open( )` | Write what is buffered now; close it before it ends |
+| `read_text( path )`, `read_bytes( path )` | The whole of a file |
+| `write_text( path, text )`, `write_bytes( path, bytes )`, `append_text( path, text )` | Replace or add to the whole of a file |
+| `file_exists( path )`, `delete_file( path )` | |
 
 * Text is read as UTF-8.  Units that are not valid UTF-8 become U+FFFD, the replacement character.  Bytes are read and written exactly as they are, so use them when that matters
-* Files are opened in binary mode, so no line endings are changed.  `ReadLine` accepts both `"\n"` and `"\r\n"`; `WriteLine` writes `"\n"`
-* A failure, such as a file that does not exist or a full disk, throws an `ErrorType`.  Its code is C's `errno` and its message says what failed and why, e.g. `Cannot open notes.txt: No such file or directory`.  Closing that fails in a `File`'s destructor stops the program, as a destructor cannot throw; call `Close( )` to catch it
+* Files are opened in binary mode, so no line endings are changed.  `read_line` accepts both `"\n"` and `"\r\n"`; `write_line` writes `"\n"`
+* A failure, such as a file that does not exist or a full disk, throws an `ErrorType`.  Its code is C's `errno` and its message says what failed and why, e.g. `Cannot open notes.txt: No such file or directory`.  Closing that fails in a `File`'s destructor stops the program, as a destructor cannot throw; call `close( )` to catch it
 
 ```basic
 function Main( args as String[] ) as Int32
-  std.io.WriteText( "notes.txt", "first\nsecond\n" )
-  var f = std.io.OpenRead( "notes.txt" )
-  while not f.AtEnd( )
-    std.io.PrintLn( f.ReadLine( ) )
+  std.io.write_text( "notes.txt", "first\nsecond\n" )
+  var f = std.io.open_read( "notes.txt" )
+  while not f.at_end( )
+    std.io.println( f.read_line( ) )
   wend
   return 0
 endfunction
@@ -1204,7 +1217,7 @@ A program can declare LLVM's intrinsics, whose names start with `llvm.`: target 
 * An overloaded intrinsic, which exists for many types, takes its types from the declaration: `llvm.ctpop` with a `UInt64` is `llvm.ctpop.i64`.  The name can also be written with LLVM's suffix, which must then match
 * The call is made where it is used, not through a function, as some arguments must be constants that LLVM uses when compiling, such as the flag of `llvm.ctlz`.  An argument that is not a constant there is a compile error
 * An intrinsic of another CPU, such as an x86 one when compiling for AArch64, is a compile error unless the code calling it is not compiled, e.g. a branch of an `if` on a constant that is not taken
-* `std.target.Has( "avx2" )` is a constant: whether the CPU being compiled for has a feature, which by default is this machine's CPU (see [Compiling](#compiling)).  The name is LLVM's, as for `-mattr`.  A feature of another target's CPUs, such as `"neon"` when compiling for x86, is `false`, and a name no CPU has is a compile error.  An instruction the CPU being compiled for does not have cannot be compiled, and LLVM's reason is the error
+* `std.target.has( "avx2" )` is a constant: whether the CPU being compiled for has a feature, which by default is this machine's CPU (see [Compiling](#compiling)).  The name is LLVM's, as for `-mattr`.  A feature of another target's CPUs, such as `"neon"` when compiling for x86, is `false`, and a name no CPU has is a compile error.  An instruction the CPU being compiled for does not have cannot be compiled, and LLVM's reason is the error
 
 ```basic
 alias simd = std.simd
@@ -1217,15 +1230,15 @@ unsafe function Bits( value as UInt64 ) as UInt64
 endfunction
 
 unsafe function Reversed( values as simd.Int32x8 ) as simd.Int32x8
-	if std.target.Has( "avx2" ) then
+	if std.target.has( "avx2" ) then
 		return Permute( values, simd.Int32x8( 7, 6, 5, 4, 3, 2, 1, 0 ) )
 	endif
-	return simd.Shuffle( values, 7, 6, 5, 4, 3, 2, 1, 0 )
+	return simd.shuffle( values, 7, 6, 5, 4, 3, 2, 1, 0 )
 endfunction
 
 function Main( args as String[] ) as Int32
-	std.io.PrintLn( Bits( &HFF ) as String )                                            ' 8
-	std.io.PrintLn( Reversed( simd.Int32x8( 0, 1, 2, 3, 4, 5, 6, 7 ) ) as String )    ' (7, 6, 5, 4, 3, 2, 1, 0)
+	std.io.println( Bits( &HFF ) as String )                                            ' 8
+	std.io.println( Reversed( simd.Int32x8( 0, 1, 2, 3, 4, 5, 6, 7 ) ) as String )    ' (7, 6, 5, 4, 3, 2, 1, 0)
 	return 0
 endfunction
 ```
@@ -1240,7 +1253,7 @@ operator []=( index as Int64, value as Element )        ' set
 
 * The indices can be of any type and there can be more than one, e.g. `operator []( row as Int64, column as Int64 )` for `grid[1, 2]`.  Both operators can be overloaded.  Their parameters cannot be `mutable`, and the set has no result
 * Reading `a[i]` calls the get.  Assigning to `a[i]` calls only the set
-* Changing `a[i]` in place, e.g. `a[i].x = 5`, `a[i].Append( x )` or passing `a[i]` to a `mutable` parameter, calls the get, changes the copy it gives, then calls the set with it at the end of the statement.  The set is the one taking the get's index types and a value of its element type; changing an element of a class that has none is a compile error.  The compiler may avoid the copy
+* Changing `a[i]` in place, e.g. `a[i].x = 5`, `a[i].append( x )` or passing `a[i]` to a `mutable` parameter, calls the get, changes the copy it gives, then calls the set with it at the end of the statement.  The set is the one taking the get's index types and a value of its element type; changing an element of a class that has none is a compile error.  The compiler may avoid the copy
 * An element of an element, e.g. `lines[0][1].Move( 1 )`, is written back innermost first
 * A class with only the get has read-only elements, such as a range whose elements are computed
 * `foreach` elements act like `group[N]`, so they use the same get and set
@@ -1295,9 +1308,9 @@ endfunction
 
 function Main( args as String[] ) as Int32
 	var add2 = Adder( 2 )
-	std.io.PrintLn( add2( 40 ) as String )                         ' 42
-	std.io.PrintLn( CountIf( { 1, 5, 9 }, Below( 6 ) ) as String )  ' 2
-	std.io.PrintLn( Apply( Square, 3 ) as String )                 ' 9
+	std.io.println( add2( 40 ) as String )                         ' 42
+	std.io.println( CountIf( { 1, 5, 9 }, Below( 6 ) ) as String )  ' 2
+	std.io.println( Apply( Square, 3 ) as String )                 ' 9
 	return 0
 endfunction
 ```
@@ -1307,13 +1320,14 @@ endfunction
 * When the line ends after the parameters, or after `as Type`, the lambda's body is the lines up to `endfunction`
 * A lambda is an object of a class of its own, whose `operator ()` is its function (see [Callable Objects](#callable-objects)).  Untyped parameters make it generic, and packs work.  `unsafe function( … )` is an unsafe lambda.  Its type's name is `lambda at line N`
 * A lambda captures the variables of the function it is in that its body names: local variables, parameters, `foreach` elements, `self` and `self`'s members.  It refers to them, so while that function runs, the lambda and the function use the same variable: a change made by either is seen by both
+* A local `const` the body names is not captured, as its value is known when compiling
 * A copy of a lambda has its own copy of each variable, made when it is copied.  A lambda that leaves the function, whether returned or kept by a function it was given to, always has its own variables, so no lambda refers to a function that has ended
 * A lambda that is returned, kept in a `var`, or given to a function that keeps it, takes a class or array variable with it when that is a local variable or parameter that nothing else uses from there on.  The variable is moved into the lambda, as it would be into another variable, and is destroyed with it.  That is how a lambda can have an object that cannot be copied, such as a `File`:
 
 ```basic
 function Logger( path as String )
-	var log = std.io.OpenWrite( path )
-	return function( text as String ) log.WriteLine( text )     ' the file is now the lambda's
+	var log = std.io.open_write( path )
+	return function( text as String ) log.write_line( text )     ' the file is now the lambda's
 endfunction
 ```
 
@@ -1341,14 +1355,14 @@ endfunction
 function Main( args as String[] ) as Int32
 	var total = 0
 	Each( { 1, 2, 3 }, function( v ) total = total + v )
-	std.io.PrintLn( total as String )                       ' 6
+	std.io.println( total as String )                       ' 6
 	var limit = 3
 	var below = function( v ) v < limit
 	limit = 10
-	std.io.PrintLn( below( 5 ) as String )                  ' TRUE: it sees limit change
+	std.io.println( below( 5 ) as String )                  ' TRUE: it sees limit change
 	var counter = MakeCounter( )
 	counter( )
-	std.io.PrintLn( counter( ) as String )                  ' 2
+	std.io.println( counter( ) as String )                  ' 2
 	return 0
 endfunction
 ```
@@ -1365,7 +1379,7 @@ endfunction
 * Foreign code must not throw or unwind into Basically code, e.g. with a C++ exception or `longjmp`.  Basically errors do not unwind, so every function is `nounwind`, and a foreign exception that reaches Basically code stops the program, as `noexcept` does in C++.  Functions keep unwind tables, for debuggers, profilers and stack traces
 * Foreign functions never throw into Basically.  Error codes are turned into `throw` by a wrapper written in Basically.  A C++ exception or crash crossing back is a bug and terminates the program
 * Calling a foreign function is an unsafe operation, so it can only be done inside an `unsafe` function (see [unsafe](#unsafe))
-* `Handle` is an unsafe, opaque pointer type for foreign objects, such as `sqlite3*` or `FILE*`: a `void*` in C.  It can only be stored, passed, and tested with `IsNull( h )`.  A `var` of it starts as null.  A `mutable Handle` parameter is a `void**`, for C functions that give a handle through a parameter
+* `Handle` is an unsafe, opaque pointer type for foreign objects, such as `sqlite3*` or `FILE*`: a `void*` in C.  It can only be stored, passed, and tested with `is_null( h )`.  A `var` of it starts as null.  A `mutable Handle` parameter is a `void**`, for C functions that give a handle through a parameter
   * Using a `Handle` in any way outside an `unsafe` function is a compile error
   * Wrap it in a `private` member of a class whose `unsafe` methods and destructor use and release it.  The class can then only be moved, so the handle is released once
 * Arrays are passed as a pointer to the first element; the length is passed as a separate parameter.  A fixed array is passed as a pointer to its first element too, and C cannot give one as a result.  `values as Int32[] length count` names the parameter that has it, which the compiler then fills in, so callers do not pass it.  It must be an integer that the number of elements fits in.  After a call with a `mutable` `Char8[]`, the 0 that follows its units is put back, as foreign code may have written over it
@@ -1410,14 +1424,14 @@ declare function qsort lib "c" ( values as Int32[] mutable, count as UInt64, siz
 
 unsafe function At( h as Handle ) as Int32
 	var value = Int32[1]
-	CopyFromHandle( h, 1, value )
+	copy_from_handle( h, 1, value )
 	return value[0]
 endfunction
 
 unsafe function Main( args as String[] ) as Int32
 	var values = { 5, 3, 8, 1, 2 } as Int32[]
-	qsort( values, values.Size( ) as UInt64, 4, function( a, b ) At( a ) - At( b ) )
-	std.io.PrintLn( values[0] as String + " " + values[4] as String )     ' 1 8
+	qsort( values, values.size( ) as UInt64, 4, function( a, b ) At( a ) - At( b ) )
+	std.io.println( values[0] as String + " " + values[4] as String )     ' 1 8
 	return 0
 endfunction
 ```
@@ -1429,14 +1443,14 @@ A C pointer is never kept as a pointer on the Basically side.  What it points to
 |--------|-------------|
 | `int *out`, C writes one value | `out as Int32 mutable` |
 | `const int *values, size_t count` | `values as Int32[] length count, count as UInt64`, and callers pass only `values` |
-| `int *buffer`, C fills it | `buffer as Int32[] mutable`, sized first, e.g. with `Resize` |
+| `int *buffer`, C fills it | `buffer as Int32[] mutable`, sized first, e.g. with `resize` |
 | `int *` returned, with a count | `as Int32[] length count {free function}` |
 | `struct timeval *`, C fills it | `time as TimeVal mutable`, with a `layout c` class |
-| Anything else, e.g. a pointer in a struct | `as Handle`, then `CopyFromHandle` in an `unsafe` function |
+| Anything else, e.g. a pointer in a struct | `as Handle`, then `copy_from_handle` in an `unsafe` function |
 
 * An array result names the integer parameter that has its number of elements after the call, usually a `mutable` one that C sets.  The elements are copied into a new array.  With `free function`, the C pointer is then given to `function`, a `lib` function that takes one `Handle`, unless it is null.  A negative count, or a null pointer with elements, is a precondition violation
-* The elements of an array result, and of `CopyFromHandle`, can be numbers, `Boolean`, `Char8`, `Byte`, `Handle` or `layout c` classes.  Classes copied from C memory are made without running a constructor
-* `CopyFromHandle( source as Handle, count as Int64, into as T[] mutable )` replaces the elements of `into` with `count` elements copied from `source`.  Nothing checks that `source` has that many, which is why it takes a `Handle`
+* The elements of an array result, and of `copy_from_handle`, can be numbers, `Boolean`, `Char8`, `Byte`, `Handle` or `layout c` classes.  Classes copied from C memory are made without running a constructor
+* `copy_from_handle( source as Handle, count as Int64, into as T[] mutable )` replaces the elements of `into` with `count` elements copied from `source`.  Nothing checks that `source` has that many, which is why it takes a `Handle`
 
 ```basic
 declare function get_values lib "x" ( count as UInt64 mutable ) as Int32[] length count free free
@@ -1476,15 +1490,15 @@ endfunction
 * The compiler links an executable with the libraries a program uses (see [Compiling](#compiling)).  Its IR and object files also name them, in LLVM's `llvm.dependent-libraries`, which `lld` links by itself.  Other linkers need them on the command line
 
 ### System Calls
-* `std.sys.Syscall( number, a1, …, a6 )` calls the operating system directly, without C.  The arguments a system call does not take can be left out.  It gives what the system call gives: on Linux, a negative errno for an error
+* `std.sys.syscall( number, a1, …, a6 )` calls the operating system directly, without C.  The arguments a system call does not take can be left out.  It gives what the system call gives: on Linux, a negative errno for an error
 * System call numbers differ by operating system and CPU.  Linux on x86-64, AArch64 and RISC-V 64 has it.  On other targets a program that uses it does not compile; one that does not is unaffected
-* Calling it is an unsafe operation, as is `std.sys.Address( values )`, which gives the address of an array's elements as an `Int64`, for a system call to read or write.  The array owns its elements first, so that they can be written to.  The address is valid until the array changes size or ends
-* `std.sys.Address( h )` gives the address a `Handle` holds, and `std.sys.ToHandle( address )` a `Handle` holding an address, such as memory from `mmap`
+* Calling it is an unsafe operation, as is `std.sys.address( values )`, which gives the address of an array's elements as an `Int64`, for a system call to read or write.  The array owns its elements first, so that they can be written to.  The address is valid until the array changes size or ends
+* `std.sys.address( h )` gives the address a `Handle` holds, and `std.sys.to_handle( address )` a `Handle` holding an address, such as memory from `mmap`
 ```basic
 unsafe function Main( args as String[] ) as Int32
-  var text = "Hello from the kernel\n".CodeUnits( )
+  var text = "Hello from the kernel\n".code_units( )
   ' write( 1, text, size ), which is system call 1 on x86-64 Linux
-  std.sys.Syscall( 1, 1, std.sys.Address( text ), text.Size( ) )
+  std.sys.syscall( 1, 1, std.sys.address( text ), text.size( ) )
   return 0
 endfunction
 ```

@@ -12,16 +12,16 @@ class Node
 	endfunction
 	function ~Node( )
 		if armed then
-			PreconditionViolation( )
+			precondition_violation( )
 		endif
 	endfunction
 	function Add( child as Node )
-		children.Append( child )
+		children.append( child )
 	endfunction
-	function Sum( ) as Int64
+	function sum( ) as Int64
 		var total = value
 		foreach c in children
-			total = total + c.Sum( )
+			total = total + c.sum( )
 		next
 		return total
 	endfunction
@@ -42,14 +42,14 @@ function Main( args as String[] ) as Int32
 	var root = Node( 1 )
 	root.Add( mid )
 	root.Add( Node( 4 ) )
-	if root.Sum( ) <> 13 or root.Count( ) <> 5 then
+	if root.sum( ) <> 13 or root.Count( ) <> 5 then
 		return 1
 	endif
 	' A copy shares nothing with the original
 	var copy = root
 	copy.children[0].children[1].value = 100
-	copy.children.Append( copy )
-	if root.Sum( ) <> 13 or copy.Sum( ) <> 220 or copy.Count( ) <> 10 then
+	copy.children.append( copy )
+	if root.sum( ) <> 13 or copy.sum( ) <> 220 or copy.Count( ) <> 10 then
 		return 2
 	endif
 	' An armed node deep in a tree that is disarmed before the tree dies

@@ -6,6 +6,6 @@ endclass
 function Main( args as String[] ) as Int32
 	var a as Res[][]
 	var b = a
-	a.Clear( )
+	a.clear( )
 	return 0
 endfunction

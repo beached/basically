@@ -11,20 +11,20 @@ declare function free lib "c" ( memory as Handle )
 
 unsafe function Results( ) as Int32
 	var units = strndup( "hello", 3 )
-	if String( units ) <> "hel" or units.Size( ) <> 3 then
+	if String( units ) <> "hel" or units.size( ) <> 3 then
 		return 1
 	endif
 	' It ends in a 0, as every Char8[] does
-	units.Append( 33 as Char8 )
+	units.append( 33 as Char8 )
 	if String( units ) <> "hel!" then
 		return 2
 	endif
 	var zeros = calloc( 4, 4 )
-	if zeros.Size( ) <> 4 or zeros[3] <> 0 then
+	if zeros.size( ) <> 4 or zeros[3] <> 0 then
 		return 3
 	endif
 	var none = calloc( 0, 4 )
-	if none.Size( ) <> 0 then
+	if none.size( ) <> 0 then
 		return 4
 	endif
 	return 0
@@ -34,21 +34,21 @@ unsafe function Copies( ) as Int32
 	var memory = CAllocate( 4, 4 )
 	memset( memory, 1, 16 )
 	var ints as Int32[]
-	CopyFromHandle( memory, 4, ints )
+	copy_from_handle( memory, 4, ints )
 	free( memory )
-	if ints.Size( ) <> 4 or ints[0] <> 16843009 or ints[3] <> 16843009 then
+	if ints.size( ) <> 4 or ints[0] <> 16843009 or ints[3] <> 16843009 then
 		return 5
 	endif
 	var text = strdup( "café" )
 	var units = { 120 as Char8 }
-	CopyFromHandle( text, strlen( text ) as Int64, units )
+	copy_from_handle( text, strlen( text ) as Int64, units )
 	free( text )
 	if String( units ) <> "café" then
 		return 6
 	endif
 	var empty as Handle
-	CopyFromHandle( empty, 0, units )
-	if units.Size( ) <> 0 then
+	copy_from_handle( empty, 0, units )
+	if units.size( ) <> 0 then
 		return 7
 	endif
 	return 0

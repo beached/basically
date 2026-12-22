@@ -10,32 +10,32 @@ function Same( units as Char8[], text as String ) as Boolean
 endfunction
 
 function Main( args as String[] ) as Int32
-	var original = "abcd".CodeUnits( )
+	var original = "abcd".code_units( )
 	var x = 120 as Char8
 	var a = original
 	a[1] = x
 	var b = original
 	Set( b[0] )
 	var c = original
-	c.Remove( 1 )
+	c.remove( 1 )
 	var d = original
-	d.Fill( x )
+	d.fill( x )
 	var e = original
-	e.Reverse( )
+	e.reverse( )
 	var f = original
 	foreach unit in f
 		unit = x
 	next
 	var g = original
-	var last = g.Pop( )
-	g.Append( x )
+	var last = g.pop( )
+	g.append( x )
 	var h = original
-	h.Resize( 2 )
+	h.resize( 2 )
 	h[1] = x
 	var i = original
-	i.Insert( 0, x )
+	i.insert( 0, x )
 	var j = original
-	j.AppendAll( j )
+	j.append_all( j )
 	if not ( Same( a, "axcd" ) and Same( b, "xbcd" ) and Same( c, "acd" ) and Same( d, "xxxx" ) and Same( e, "dcba" ) ) then
 		return 1
 	endif

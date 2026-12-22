@@ -22,11 +22,11 @@ namespace daw::basically::ast {
 			return state.object_temporary( *this );
 		}
 		if( constant_result ) {
-			// std.target.Has, known when compiling
+			// std.target.has, known when compiling
 			return state.builder.getInt1( *constant_result );
 		}
 		if( not lane_order.empty( ) ) {
-			// std.simd.Shuffle
+			// std.simd.shuffle
 			auto *first = params[0]->generate_code( state );
 			auto *second = shuffles_two ? params[1]->generate_code( state )
 			                            : llvm::PoisonValue::get( first->getType( ) );

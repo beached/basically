@@ -11,7 +11,7 @@ endclass
 
 class Shelf
 	var stored as Numbers
-	function Size( ) as Int64
+	function size( ) as Int64
 		return 1
 	endfunction
 	operator []( index as Int64 ) as Numbers

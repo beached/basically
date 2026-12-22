@@ -26,18 +26,18 @@ unsafe function Bits( value as UInt64 ) as UInt64
 	return PopCount( value )
 endfunction
 
-' std.target.Has is a constant, so only the branch for the CPU being compiled
+' std.target.has is a constant, so only the branch for the CPU being compiled
 ' for is generated, and the others can use another CPU's intrinsics
 unsafe function Reversed( values as simd.Int32x8 ) as simd.Int32x8
-	if std.target.Has( "avx2" ) then
+	if std.target.has( "avx2" ) then
 		return Permute( values, simd.Int32x8( 7, 6, 5, 4, 3, 2, 1, 0 ) )
 	endif
-	if std.target.Has( "neon" ) then
-		var low = simd.Shuffle( values, 3, 2, 1, 0 )
-		var high = simd.Shuffle( values, 7, 6, 5, 4 )
-		return simd.Shuffle( high, low, 0, 1, 2, 3, 4, 5, 6, 7 )
+	if std.target.has( "neon" ) then
+		var low = simd.shuffle( values, 3, 2, 1, 0 )
+		var high = simd.shuffle( values, 7, 6, 5, 4 )
+		return simd.shuffle( high, low, 0, 1, 2, 3, 4, 5, 6, 7 )
 	endif
-	return simd.Shuffle( values, 7, 6, 5, 4, 3, 2, 1, 0 )
+	return simd.shuffle( values, 7, 6, 5, 4, 3, 2, 1, 0 )
 endfunction
 
 unsafe function Counts( ) as String
@@ -53,10 +53,10 @@ unsafe function More( ) as String
 endfunction
 
 function Main( args as String[] ) as Int32
-	std.io.PrintLn( Bits( &HFF00FF ) as String )
-	std.io.PrintLn( Counts( ) )
-	std.io.PrintLn( Others( ) )
-	std.io.PrintLn( More( ) )
-	std.io.PrintLn( Reversed( simd.Int32x8( 0, 1, 2, 3, 4, 5, 6, 7 ) ) as String )
+	std.io.println( Bits( &HFF00FF ) as String )
+	std.io.println( Counts( ) )
+	std.io.println( Others( ) )
+	std.io.println( More( ) )
+	std.io.println( Reversed( simd.Int32x8( 0, 1, 2, 3, 4, 5, 6, 7 ) ) as String )
 	return 0
 endfunction

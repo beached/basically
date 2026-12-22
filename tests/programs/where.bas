@@ -96,7 +96,7 @@ endfunction
 ' Not decided by types alone, so it is run
 function HasLongName( T as Type const ) as Boolean
 	var name = refl.typename( T )
-	return name.Size( ) > 5
+	return name.size( ) > 5
 endfunction
 
 function Length( T as Type const ) as String where HasLongName( T )
@@ -117,22 +117,22 @@ function Host( ) as String where std.target.os <> "nowhere"
 endfunction
 
 function Main( args as String[] ) as Int32
-	std.io.PrintLn( Largest( Int32, 3, 7 ) as String + " " + Largest( String, "a", "b" ) )
+	std.io.println( Largest( Int32, 3, 7 ) as String + " " + Largest( String, "a", "b" ) )
 	var p as Point
 	var s as Slot
-	std.io.PrintLn( Describe( 3 ) + ", " + Describe( p ) + ", " + Describe( s ) )
-	std.io.PrintLn( Kind( UInt8 ) + ", " + Kind( Point ) + ", " + Kind( Int64 ) )
+	std.io.println( Describe( 3 ) + ", " + Describe( p ) + ", " + Describe( s ) )
+	std.io.println( Kind( UInt8 ) + ", " + Kind( Point ) + ", " + Kind( Int64 ) )
 	var b = Box( 1 )
-	std.io.PrintLn( refl.valid( b.Only( 1 ) ) as String + " " + refl.valid( b.Only( p ) ) as String + " " + refl.valid( Largest( Point, p, p ) ) as String )
-	std.io.PrintLn( refl.copyable( Point[] ) as String + " " + refl.copyable( Slot ) as String + " " + refl.copyable( Handle ) as String + " " + refl.copyable( Slot[const 2] ) as String )
-	std.io.PrintLn( Join( 1, 2, 3 ) + ", " + Join( 1, "a" ) )
+	std.io.println( refl.valid( b.Only( 1 ) ) as String + " " + refl.valid( b.Only( p ) ) as String + " " + refl.valid( Largest( Point, p, p ) ) as String )
+	std.io.println( refl.copyable( Point[] ) as String + " " + refl.copyable( Slot ) as String + " " + refl.copyable( Handle ) as String + " " + refl.copyable( Slot[const 2] ) as String )
+	std.io.println( Join( 1, 2, 3 ) + ", " + Join( 1, "a" ) )
 	var q as Point
 	q.x = 2.5
-	std.io.PrintLn( p + q )
-	std.io.PrintLn( Length( Float64 ) + ", " + Length( Int8 ) )
+	std.io.println( p + q )
+	std.io.println( Length( Float64 ) + ", " + Length( Int8 ) )
 	' WHERE is only a keyword at the end of a declaration
 	var where = 4
-	std.io.PrintLn( Host( ) + ", " + where as String + " where" )
-	std.io.PrintLn( b.text + ", " + Box( "x" ).text )
+	std.io.println( Host( ) + ", " + where as String + " where" )
+	std.io.println( b.text + ", " + Box( "x" ).text )
 	return 0
 endfunction

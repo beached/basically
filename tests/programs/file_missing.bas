@@ -4,11 +4,11 @@
 ' A file that cannot be opened throws an ErrorType with C's reason and errno
 function Main( args as String[] ) as Int32
 	try
-		var text = std.io.ReadText( "this file does not exist.txt" )
-		std.io.PrintLn( "never" )
+		var text = std.io.read_text( "this file does not exist.txt" )
+		std.io.println( "never" )
 	catch( e as ErrorType )
-		std.io.PrintLn( e.Message( ) + " (" + e.code as String + ")" )
+		std.io.println( e.message( ) + " (" + e.code as String + ")" )
 	endtry
-	std.io.PrintLn( "still running" )
+	std.io.println( "still running" )
 	return 0
 endfunction

@@ -10,13 +10,13 @@ class TempFile
 	unsafe function ~TempFile( )
 		fclose( file )
 	endfunction
-	unsafe function IsOpen( ) as Boolean
-		return not IsNull( file )
+	unsafe function is_open( ) as Boolean
+		return not is_null( file )
 	endfunction
 endclass
 
 function Main( args as String[] ) as Int32
 	var all as TempFile[]
 	var copy = all
-	return all.Size( ) as Int32
+	return all.size( ) as Int32
 endfunction

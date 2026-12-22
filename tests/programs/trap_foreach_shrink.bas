@@ -4,7 +4,7 @@
 function Main( args as String[] ) as Int32
 	var a = {1, 2, 3}
 	foreach x in a
-		a.Clear( )
+		a.clear( )
 		x = 5
 	next
 	return 0

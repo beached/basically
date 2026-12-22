@@ -27,6 +27,9 @@ namespace daw::basically::ast {
 	/// object.method( args ): the method runs on the object
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionMethodCall::generate_code(
 	  compile::generate_code_state &state ) const {
+		if( object_call ) {
+			return object_call->generate_code( state );
+		}
 		if( checked_type and check::is_object( checked_type ) ) {
 			return state.object_temporary( *this );
 		}

@@ -1216,6 +1216,20 @@ namespace daw::basically::check {
 				return nullptr;
 			}
 
+			/// Whether the prelude's code is being checked.  It does not see the
+			/// functions and CONSTs of the program, whose names can be the same as
+			/// those the prelude uses.  It does see its operators, such as the < of
+			/// what is sorted
+			[[nodiscard]] static bool in_prelude( ) {
+				return impl::error_location.prelude;
+			}
+
+			/// A top level CONST
+			[[nodiscard]] ASTNode const *find_global( std::string_view name ) const {
+				auto const *result = globals.find_name( name );
+				return result and in_prelude( ) and result->file != ast::SourceFile::Prelude ? nullptr : result;
+			}
+
 			[[nodiscard]] TypePtr find_alias( std::string_view name ) const {
 				if( ctx ) {
 					for( auto it = ctx->scopes.rbegin( ); it != ctx->scopes.rend( );
@@ -1449,6 +1463,9 @@ namespace daw::basically::check {
 			/// Whether a type has a member variable or member function, or an
 			/// array a method, of that name that can be used here
 			[[nodiscard]] bool has_reflected_member( TypePtr t, std::string_view name ) {
+				if( is_array( t ) and is_prelude_array_method( name ) ) {
+					return t->rank == 1 or name == "contains";
+				}
 				if( is_array( t ) ) {
 					return std::any_of( std::begin( array_methods ), std::end( array_methods ), [&]( auto const &m ) {
 						return m.name == name and ( t->rank == 1 or not one_dimensional( m.method ) );
@@ -2558,6 +2575,9 @@ namespace daw::basically::check {
 					for( auto const &c : lc->captures ) {
 						declare( c.decl->name, c.decl.get( ) );
 					}
+					for( auto const *constant : lc->constants ) {
+						declare( constant->name, constant );
+					}
 				}
 				for( auto const &param : f.params ) {
 					declare( param->name, param.get( ) );
@@ -3269,7 +3289,7 @@ namespace daw::basically::check {
 						}
 					}
 				}
-				if( auto const *target = find( globals ); target ) {
+				if( auto const *target = in_prelude( ) ? nullptr : find( globals ); target ) {
 					return *target;
 				}
 				return name;
@@ -3295,6 +3315,9 @@ namespace daw::basically::check {
 				auto not_deduced = std::string( );
 				// Making a copy for types can add to callables, so they are found first
 				for( auto const &c : callables ) {
+					if( not want_operator and in_prelude( ) and c.function->file != ast::SourceFile::Prelude ) {
+						continue;
+					}
 					if( c.name == name and c.is_operator == want_operator and
 					    ( c.function->takes_types( ) or not type_args.empty( ) or
 					      accepts_count( *c.function, args.size( ) ) ) and
@@ -3416,6 +3439,14 @@ namespace daw::basically::check {
 						if( auto why = unmet_where( *c, arg_types ); not why.empty( ) ) {
 							if( unmet.empty( ) ) {
 								unmet = std::format( ".  One {} {}", kind, why );
+							}
+							continue;
+						}
+						if( kind == "FUNCTION" and chosen and score == best_score and c->file != chosen->file ) {
+							// The program's own function is chosen over one of the prelude's
+							if( c->file == ast::SourceFile::Program ) {
+								chosen = c;
+								ambiguous = false;
 							}
 							continue;
 						}
@@ -3760,14 +3791,14 @@ namespace daw::basically::check {
 					}
 					return t;
 				}
-				if( function_alias( call.identifier ) == "std.simd.Shuffle" ) {
+				if( function_alias( call.identifier ) == "std.simd.shuffle" ) {
 					return check_shuffle( call );
 				}
-				if( function_alias( call.identifier ) == "std.target.Has" ) {
+				if( function_alias( call.identifier ) == "std.target.has" ) {
 					auto const *feature = call.params.size( ) == 1
 					                        ? dynamic_cast<ASTNodeExpressionValueString *>( call.params[0].get( ) )
 					                        : nullptr;
-					fail_if( not feature, "std.target.Has needs a feature's name, as a string literal" );
+					fail_if( not feature, "std.target.has needs a feature's name, as a string literal" );
 					(void)check_expr( *call.params[0], nullptr );
 					auto const has = options and options->has_feature ? options->has_feature( feature->value )
 					                                                  : std::optional<bool>( );
@@ -3864,19 +3895,19 @@ namespace daw::basically::check {
 				return t;
 			}
 
-			/// std.simd.Shuffle( v, lanes... ) or Shuffle( a, b, lanes... ): a vector of
+			/// std.simd.shuffle( v, lanes... ) or shuffle( a, b, lanes... ): a vector of
 			/// the given lanes, which are constants
 			TypePtr check_shuffle( ASTNodeExpressionFunctionCall &call ) {
 				fail_if( call.params.size( ) < 2,
-				         "std.simd.Shuffle needs a vector, or two of the same type, and the lanes to take" );
+				         "std.simd.shuffle needs a vector, or two of the same type, and the lanes to take" );
 				auto const first = check_expr( *call.params[0], nullptr );
 				fail_if( not first or not is_vector( first ),
-				         std::format( "std.simd.Shuffle needs a vector, not a {}", type_name( first ) ) );
+				         std::format( "std.simd.shuffle needs a vector, not a {}", type_name( first ) ) );
 				auto const lanes = get_type_info( first ).lanes;
 				auto start = std::size_t{ 1 };
 				if( auto const second = check_expr( *call.params[1], nullptr ); second and is_vector( second ) ) {
 					fail_if( second != first,
-					         std::format( "std.simd.Shuffle takes two vectors of the same type, not {} and {}",
+					         std::format( "std.simd.shuffle takes two vectors of the same type, not {} and {}",
 					                      type_name( first ), type_name( second ) ) );
 					call.shuffles_two = true;
 					start = 2;
@@ -3884,13 +3915,13 @@ namespace daw::basically::check {
 				auto const available = call.shuffles_two ? lanes * 2U : lanes;
 				call.lane_order.clear( );
 				for( auto n = start; n < call.params.size( ); ++n ) {
-					check_int64( *call.params[n], "A lane of std.simd.Shuffle" );
+					check_int64( *call.params[n], "A lane of std.simd.shuffle" );
 					auto const k = constant_value( *call.params[n] );
 					fail_if( not k or not std::holds_alternative<__int128>( *k ),
-					         "The lanes of std.simd.Shuffle must be constants" );
+					         "The lanes of std.simd.shuffle must be constants" );
 					auto const lane = std::get<__int128>( *k );
 					fail_if( lane < 0 or lane >= static_cast<__int128>( available ),
-					         std::format( "Lane {} is out of range: std.simd.Shuffle of {} {} has lanes 0 to {}",
+					         std::format( "Lane {} is out of range: std.simd.shuffle of {} {} has lanes 0 to {}",
 					                      static_cast<long long>( lane ), call.shuffles_two ? "two" : "a",
 					                      type_name( first ), available - 1U ) );
 					call.lane_order.push_back( static_cast<int>( lane ) );
@@ -3899,7 +3930,7 @@ namespace daw::basically::check {
 				  std::format( "{}{}x{}", vector_namespace, vector_element_name( first ), call.lane_order.size( ) );
 				auto info = type_info{ TypeKind::Boolean, 0 };
 				fail_if( call.lane_order.empty( ) or not builtin_type_info( name, info ),
-				         std::format( "std.simd.Shuffle gives a vector, so it takes a power of two lanes, at "
+				         std::format( "std.simd.shuffle gives a vector, so it takes a power of two lanes, at "
 				                      "least 2 and at most 512 bits; {} lanes of {} is not one",
 				                      call.lane_order.size( ), vector_element_name( first ) ) );
 				return prog.types.get( name );
@@ -4020,9 +4051,14 @@ namespace daw::basically::check {
 					names.used = std::move( used );
 				}
 				auto captures = std::vector<lambda_capture>( );
+				auto constants = std::vector<ASTNodeStatementConst const *>( );
 				auto seen = std::set<std::string>( );
 				for( auto const &name : names.used ) {
 					if( not ctx or names.declared.contains( name ) or not seen.insert( name ).second ) {
+						continue;
+					}
+					if( auto const *constant = dynamic_cast<ASTNodeStatementConst const *>( find_local( name ) ); constant ) {
+						constants.push_back( constant );
 						continue;
 					}
 					auto *ci = current_class( );
@@ -4069,6 +4105,7 @@ namespace daw::basically::check {
 				auto &ci = prog.classes.at( t );
 				ci.is_lambda = true;
 				ci.captures = std::move( captures );
+				ci.constants = std::move( constants );
 				collect_class( ci );
 				for( auto *f : class_functions( ci ) ) {
 					prepare_signature( *f );
@@ -4169,7 +4206,8 @@ namespace daw::basically::check {
 			/// Whether a FUNCTION, or a DECLAREd one, has the name
 			[[nodiscard]] bool is_function_name( std::string_view name ) const {
 				return std::any_of( callables.begin( ), callables.end( ), [&]( callable const &c ) {
-					return not c.is_operator and c.name == name;
+					return not c.is_operator and c.name == name and
+					       ( not in_prelude( ) or c.function->file == ast::SourceFile::Prelude );
 				} );
 			}
 
@@ -4187,7 +4225,7 @@ namespace daw::basically::check {
 			}
 
 			[[nodiscard]] bool names_a_value( std::string const &name ) {
-				if( find_local( name ) or globals.find_name( name ) ) {
+				if( find_local( name ) or find_global( name ) ) {
 					return true;
 				}
 				auto *ci = current_class( );
@@ -4795,7 +4833,7 @@ namespace daw::basically::check {
 			                                                                     ASTNodeExpression const &e, TypePtr t,
 			                                                                     std::string const &what, bool may_not ) {
 				if( not result.ok and result.error.starts_with( '\x01' ) ) {
-					// std.CompileError's message is the error
+					// std.compile_error's message is the error
 					compile_error( result.error.substr( 1 ) );
 				}
 				if( not result.ok and result.cannot and may_not ) {
@@ -4809,7 +4847,7 @@ namespace daw::basically::check {
 				return value;
 			}
 
-			/// std.CompileError's message, as an error.  In a function made for a
+			/// std.compile_error's message, as an error.  In a function made for a
 			/// CONST parameter's value, it is at the call that made it, and in turn
 			/// at the program's own call when that is in the prelude
 			[[noreturn]] void compile_error( std::string const &message ) {
@@ -5413,20 +5451,20 @@ namespace daw::basically::check {
 			};
 
 			static constexpr array_method_info array_methods[] = {
-			  { "Size", ArrayMethod::Size, 0, 1 },
-			  { "IsEmpty", ArrayMethod::IsEmpty, 0, 0 },
-			  { "Rank", ArrayMethod::Rank, 0, 0 },
-			  { "Append", ArrayMethod::Append, 1, 1 },
-			  { "AppendAll", ArrayMethod::AppendAll, 1, 1 },
-			  { "Insert", ArrayMethod::Insert, 2, 2 },
-			  { "Remove", ArrayMethod::Remove, 1, 2 },
-			  { "Pop", ArrayMethod::Pop, 0, 0 },
-			  { "Resize", ArrayMethod::Resize, 1, std::numeric_limits<std::size_t>::max( ) },
-			  { "Clear", ArrayMethod::Clear, 0, 0 },
-			  { "Reserve", ArrayMethod::Reserve, 1, 1 },
-			  { "Fill", ArrayMethod::Fill, 1, 1 },
-			  { "Reverse", ArrayMethod::Reverse, 0, 0 },
-			  { "Slice", ArrayMethod::Slice, 2, 2 } };
+			  { "size", ArrayMethod::Size, 0, 1 },
+			  { "is_empty", ArrayMethod::IsEmpty, 0, 0 },
+			  { "rank", ArrayMethod::Rank, 0, 0 },
+			  { "append", ArrayMethod::Append, 1, 1 },
+			  { "append_all", ArrayMethod::AppendAll, 1, 1 },
+			  { "insert", ArrayMethod::Insert, 2, 2 },
+			  { "remove", ArrayMethod::Remove, 1, 2 },
+			  { "pop", ArrayMethod::Pop, 0, 0 },
+			  { "resize", ArrayMethod::Resize, 1, std::numeric_limits<std::size_t>::max( ) },
+			  { "clear", ArrayMethod::Clear, 0, 0 },
+			  { "reserve", ArrayMethod::Reserve, 1, 1 },
+			  { "fill", ArrayMethod::Fill, 1, 1 },
+			  { "reverse", ArrayMethod::Reverse, 0, 0 },
+			  { "slice", ArrayMethod::Slice, 2, 2 } };
 
 			/// Whether only one dimensional arrays have the method
 			[[nodiscard]] static bool one_dimensional( ArrayMethod m ) {
@@ -5460,7 +5498,7 @@ namespace daw::basically::check {
 					if( m.params.size( ) == 1 ) {
 						if( auto const k = constant_extent( *m.params[0] ); k ) {
 							fail_if( *k < 0 or *k >= static_cast<__int128>( dims ),
-							         std::format( "Size( {} ) is out of range: a {} has dimensions 0 to {}",
+							         std::format( "size( {} ) is out of range: a {} has dimensions 0 to {}",
 							                      static_cast<long long>( *k ), type_name( t ), dims - 1 ) );
 						}
 					}
@@ -5490,7 +5528,99 @@ namespace daw::basically::check {
 				}
 			}
 
+			/// The methods of arrays that are functions of the prelude, which are
+			/// called with the array and the arguments
+			static constexpr std::string_view prelude_array_methods[] = { "find", "contains", "sort",
+			                                                              "unstable_sort" };
+
+			[[nodiscard]] static bool is_prelude_array_method( std::string_view name ) {
+				return std::find( std::begin( prelude_array_methods ), std::end( prelude_array_methods ), name ) !=
+				       std::end( prelude_array_methods );
+			}
+
+			/// What a predicate of the prelude says about types
+			[[nodiscard]] bool prelude_predicate( std::string_view name, std::initializer_list<TypePtr> types ) {
+				auto args = daw::vector<ASTNodeExpressionPtr>( );
+				for( auto const t : types ) {
+					args.push_back( daw::make_unique<ASTNodeExpressionTypeName>( t->display_name( ) ) );
+				}
+				auto call = ASTNodeExpressionFunctionCall( name, std::move( args ) );
+				(void)check_expr( call, nullptr );
+				daw_fail_if( not call.constant_result, "Expected a predicate about types" );
+				return *call.constant_result;
+			}
+
+			TypePtr check_prelude_array_method( ASTNodeExpressionMethodCall &m, TypePtr t ) {
+				bool const searches = m.method == "find" or m.method == "contains";
+				auto const n = m.params.size( );
+				fail_if( n < ( searches ? 1U : 0U ) or n > ( m.method == "find" ? 2U : 1U ),
+				         std::format( "{}() of an array does not take {} argument{}", m.method, n, n == 1 ? "" : "s" ) );
+				fail_if( m.method != "contains" and std::max<std::size_t>( t->rank, t->extents.size( ) ) != 1,
+				         std::format( "{}( ) needs a one dimensional array, not a {}", m.method, type_name( t ) ) );
+				auto const element = prog.types.element_of( t );
+				auto name = "__array_" + m.method;
+				if( searches ) {
+					// A value to look for, or a function that tests an element
+					auto const given = check_expr( *m.params[0], element );
+					auto const *ci = given and given != element ? class_of( given ) : nullptr;
+					if( ci and has_call_operator( *ci ) ) {
+						name += "_if";
+						fail_if( not prelude_predicate( "__tests", { given, element } ),
+						         std::format( "The function given to {}( ) has to take a {} and give a Boolean", m.method,
+						                      type_name( element ) ) );
+					} else {
+						fail_if( not prelude_predicate( "__has_equals", { element } ),
+						         std::format( "{0}( ) needs an OPERATOR = for {1}, or a function that takes a {1} and gives "
+						                      "a Boolean",
+						                      m.method, type_name( element ) ) );
+						require_convertible( given, element, std::format( "The value of {}()", m.method ) );
+						if( given != element or is_untyped_literal( *m.params[0] ) ) {
+							auto const line = m.params[0]->line;
+							auto const file = m.params[0]->file;
+							m.params[0] = daw::make_unique<ASTNodeExpressionConvert>(
+							  std::move( m.params[0] ), daw::make_unique<ASTNodeExpressionTypeName>( element->display_name( ) ) );
+							m.params[0]->line = line;
+							m.params[0]->file = file;
+						}
+					}
+				} else {
+					if( auto const *constant = constant_root( *m.object ); constant ) {
+						fail( std::format( "{}( ) changes the array, and a CONST cannot be changed; change a copy, such "
+						                   "as VAR copy = {}",
+						                   m.method, constant->name ) );
+					}
+					if( n == 0 ) {
+						fail_if( not prelude_predicate( "__has_less", { element } ),
+						         std::format( "{0}( ) needs an OPERATOR < for {1}, or a function that takes two of them and "
+						                      "gives whether the first comes before the second",
+						                      m.method, type_name( element ) ) );
+					} else {
+						name += "_by";
+						auto const given = check_expr( *m.params[0], nullptr );
+						auto const *ci = given ? class_of( given ) : nullptr;
+						fail_if( not ci or not has_call_operator( *ci ) or
+						           not prelude_predicate( "__orders", { given, element } ),
+						         std::format( "{}( ) needs a function that takes two {} values and gives a Boolean: whether "
+						                      "the first comes before the second",
+						                      m.method, type_name( element ) ) );
+					}
+				}
+				auto args = daw::vector<ASTNodeExpressionPtr>( );
+				args.push_back( std::move( m.object ) );
+				for( auto &p : m.params ) {
+					args.push_back( std::move( p ) );
+				}
+				m.params = daw::vector<ASTNodeExpressionPtr>( );
+				m.object_call = daw::make_unique<ASTNodeExpressionFunctionCall>( name, std::move( args ) );
+				m.object_call->line = m.line;
+				m.object_call->file = m.file;
+				return check_expr( *m.object_call, nullptr );
+			}
+
 			TypePtr check_array_method( ASTNodeExpressionMethodCall &m, TypePtr t ) {
+				if( is_prelude_array_method( m.method ) ) {
+					return check_prelude_array_method( m, t );
+				}
 				array_method_info const *info = nullptr;
 				for( auto const &am : array_methods ) {
 					if( am.name == m.method ) {
@@ -5516,7 +5646,7 @@ namespace daw::basically::check {
 				fail_if( is_array( t ) and t->rank > 1 and one_dimensional( info->method ),
 				         std::format( "{}( ) needs a one dimensional array, not a {}", m.method, type_name( t ) ) );
 				fail_if( is_array( t ) and info->method == ArrayMethod::Resize and n != t->rank,
-				         std::format( "Resize( ) of a {} takes {} count{}, not {}", type_name( t ), t->rank,
+				         std::format( "resize( ) of a {} takes {} count{}, not {}", type_name( t ), t->rank,
 				                      t->rank == 1 ? "" : "s, one for each dimension", n ) );
 				auto const element = prog.types.element_of( t );
 				auto what = [&]( std::string_view arg ) {
@@ -5575,7 +5705,7 @@ namespace daw::basically::check {
 					if( auto *ci = class_of( prog.types.in_place( element ) ); ci ) {
 						ensure_members_for_construction( *ci );
 						fail_if( not ci->has_default_constructor,
-						         std::format( "Resize() adds default constructed elements, and CLASS "
+						         std::format( "resize() adds default constructed elements, and CLASS "
 						                      "{} has no constructor that takes no arguments",
 						                      ci->decl->name ) );
 						ensure_lifetime( *ci, true );
@@ -5745,10 +5875,10 @@ namespace daw::basically::check {
 					}
 					// In a class, or a CONST or member variable of one, its CONSTs by name
 					auto const owner = current_class( ) ? constants_of( *current_class( )->decl ) : const_owner;
-					auto const *decl = globals.find_name( name );
+					auto const *decl = find_global( name );
 					if( not owner.empty( ) ) {
 						if( auto const *c = dynamic_cast<ASTNodeStatementConst const *>(
-						      globals.find_name( owner + "." + name ) );
+						      find_global( owner + "." + name ) );
 						    c ) {
 							decl = c;
 						}
@@ -5788,7 +5918,7 @@ namespace daw::basically::check {
 				}
 				if( auto *p = dynamic_cast<ASTNodeExpressionMemberAccess *>( &e ); p ) {
 					if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( p->object.get( ) );
-					    id and not find_local( id->identifier_name ) and not globals.find_name( id->identifier_name ) and
+					    id and not find_local( id->identifier_name ) and not find_global( id->identifier_name ) and
 					    not( current_class( ) and find_member( *current_class( ), id->identifier_name ) ) ) {
 						// Class.name, for a CONST the class does not have
 						auto const t = find_type( id->identifier_name, 0 );
@@ -5805,7 +5935,7 @@ namespace daw::basically::check {
 					fail_if( not m and has_method( *ci, p->member ),
 					         std::format( "{} is a member function of CLASS {}; call it with ( )",
 					                      p->member, ci->decl->name ) );
-					fail_if( not m and globals.find_name( constants_of( *ci->decl ) + "." + p->member ),
+					fail_if( not m and find_global( constants_of( *ci->decl ) + "." + p->member ),
 					         std::format( "{0} is a CONST of CLASS {1}, not of each object; use {1}.{0}",
 					                      p->member, constants_of( *ci->decl ) ) );
 					fail_if( not m, std::format( "CLASS {} has no member {}", ci->decl->name,
@@ -5817,6 +5947,9 @@ namespace daw::basically::check {
 					return m->checked_type;
 				}
 				if( auto *p = dynamic_cast<ASTNodeExpressionMethodCall *>( &e ); p ) {
+					if( p->object_call ) {
+						return check_expr( *p->object_call, hint );
+					}
 					auto t = check_expr( *p->object, nullptr );
 					if( t and ( is_array( t ) or is_fixed_array( t ) ) ) {
 						return check_array_method( *p, t );
@@ -6323,7 +6456,7 @@ namespace daw::basically::check {
 					return constant_condition( *r->value );
 				}
 				if( auto const *call = dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e ); call ) {
-					// std.target.Has
+					// std.target.has
 					return call->constant_result;
 				}
 				if( auto const k = known_from_types( e ); k ) {
@@ -6581,16 +6714,16 @@ namespace daw::basically::check {
 				sw.on_type = true;
 			}
 
-			/// FOREACH over a class: its Size( ) AS Int64 and OPERATOR []( index AS
+			/// FOREACH over a class: its size( ) AS Int64 and OPERATOR []( index AS
 			/// Int64 ).  Changing the element needs the matching OPERATOR []=
 			void check_foreach_class( ASTNodeStatementLoopForEach &fe, class_info &ci ) {
 				auto const &name = ci.decl->name;
 				auto const int64 = prog.types.get( "Int64" );
-				auto const needs = std::format( "FOREACH over CLASS {} needs FUNCTION Size( ) AS "
+				auto const needs = std::format( "FOREACH over CLASS {} needs FUNCTION size( ) AS "
 				                                "Int64 and OPERATOR []( index AS Int64 )",
 				                                name );
-				fail_if( not has_method( ci, "Size" ), needs );
-				fe.size_function = resolve_method( ci, "Size", { } );
+				fail_if( not has_method( ci, "size" ), needs );
+				fe.size_function = resolve_method( ci, "size", { } );
 				fail_if( fe.size_function->checked_result_type != int64, needs );
 				ASTNodeStatementFunctionUser *getter = nullptr;
 				for( auto *f : ci.getters ) {
@@ -6811,7 +6944,7 @@ namespace daw::basically::check {
 					fail_if( c != boolean, std::format( "An IF condition must be a Boolean, "
 					                                    "not {}{}",
 					                                    type_name( c ),
-					                                    is_mask( c ) ? ".  std.simd.Any and std.simd.All "
+					                                    is_mask( c ) ? ".  std.simd.any and std.simd.all "
 					                                                   "test a mask's lanes"
 					                                                 : "" ) );
 					auto const *test = p->condition.get( );
@@ -6870,7 +7003,7 @@ namespace daw::basically::check {
 						p->element_type = prog.types.element_of( t );
 					} else {
 						fail_if( not t or not is_array( t ),
-						         std::format( "FOREACH needs an array, or a CLASS with FUNCTION Size( ) "
+						         std::format( "FOREACH needs an array, or a CLASS with FUNCTION size( ) "
 						                      "AS Int64 and OPERATOR []( index AS Int64 ), not a {}",
 						                      type_name( t ) ) );
 						// Every element, with the last index changing fastest
@@ -7276,6 +7409,9 @@ namespace daw::basically::check {
 				if( auto const *c = dynamic_cast<ASTNodeExpressionFunctionCall const *>( n ); c and c->object_call ) {
 					return changes( c->object_call.get( ), root, self );
 				}
+				if( auto const *c = dynamic_cast<ASTNodeExpressionMethodCall const *>( n ); c and c->object_call ) {
+					return changes( c->object_call.get( ), root, self );
+				}
 				if( auto const *c = dynamic_cast<ASTNodeExpressionCall const *>( n ); c and c->object_call ) {
 					return changes( c->object_call.get( ), root, self );
 				}
@@ -7515,6 +7651,10 @@ namespace daw::basically::check {
 					return;
 				}
 				if( auto const *c = dynamic_cast<ASTNodeExpressionFunctionCall const *>( n ); c and c->object_call ) {
+					find_uses( c->object_call.get( ), copies, moving, uses, defined );
+					return;
+				}
+				if( auto const *c = dynamic_cast<ASTNodeExpressionMethodCall const *>( n ); c and c->object_call ) {
 					find_uses( c->object_call.get( ), copies, moving, uses, defined );
 					return;
 				}
@@ -7995,6 +8135,10 @@ namespace daw::basically::check {
 					return;
 				}
 				if( auto const *c = dynamic_cast<ASTNodeExpressionFunctionCall const *>( n ); c and c->object_call ) {
+					throws_of( c->object_call.get( ), out, walk );
+					return;
+				}
+				if( auto const *c = dynamic_cast<ASTNodeExpressionMethodCall const *>( n ); c and c->object_call ) {
 					throws_of( c->object_call.get( ), out, walk );
 					return;
 				}
@@ -8580,6 +8724,8 @@ namespace daw::basically::check {
 					mark_mutable_arguments( op->target, args );
 				} else if( auto const *fc = dynamic_cast<ASTNodeExpressionFunctionCall const *>( n ); fc and fc->object_call ) {
 					mark_changed_elements( fc->object_call.get( ) );
+				} else if( auto const *am = dynamic_cast<ASTNodeExpressionMethodCall const *>( n ); am and am->object_call ) {
+					mark_changed_elements( am->object_call.get( ) );
 				} else if( auto const *oc = dynamic_cast<ASTNodeExpressionCall const *>( n ); oc and oc->object_call ) {
 					mark_changed_elements( oc->object_call.get( ) );
 				} else if( auto const *c = dynamic_cast<ASTNodeExpressionFunctionCall const *>( n ); c ) {

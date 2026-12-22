@@ -353,7 +353,7 @@ namespace daw::basically::lexer {
 				}
 				auto const word = source.pop_front_while( is_identifier_char );
 				if( previous == LexTypes::Dot ) {
-					// Member names, such as a.Rank(), are never keywords
+					// Member names, such as a.rank(), are never keywords
 					return LexValue( LexTypes::Identifier, word );
 				}
 				return LexValue( find_keyword( word ), word );

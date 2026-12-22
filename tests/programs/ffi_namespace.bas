@@ -21,8 +21,8 @@ unsafe function Now( ) as Int64
 endfunction
 
 unsafe function Main( args as String[] ) as Int32
-	std.io.PrintLn( clib.abs( -5 ) as String )
-	std.io.PrintLn( clib.Absolute( -7 ) as String )
+	std.io.println( clib.abs( -5 ) as String )
+	std.io.println( clib.Absolute( -7 ) as String )
 	if Now( ) < 1000000 then
 		return 1
 	endif

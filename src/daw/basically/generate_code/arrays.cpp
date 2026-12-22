@@ -1006,7 +1006,7 @@ namespace daw::basically::compile {
 			         ? llvm::ConstantInt::get( i64, static_cast<std::uint64_t>( t->extents.size( ) ) )
 			         : llvm::ConstantInt::get( i64, t->rank );
 		case ast::ArrayMethod::Append: {
-			// The value is made before the storage can move, so a.Append( a[0] )
+			// The value is made before the storage can move, so a.append( a[0] )
 			// works
 			auto *value = prepare_element( element, *m.params[0] );
 			auto *size = array_size( t, array );

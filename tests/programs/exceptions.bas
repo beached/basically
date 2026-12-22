@@ -37,7 +37,7 @@ class Tracked
 		name = n
 	endfunction
 	function ~Tracked( )
-		std.io.PrintLn( "  end " + name )
+		std.io.println( "  end " + name )
 	endfunction
 endclass
 
@@ -47,7 +47,7 @@ class Fails
 		throw reason
 	endfunction
 	function ~Fails( )
-		std.io.PrintLn( "  never: the object was never made" )
+		std.io.println( "  never: the object was never made" )
 	endfunction
 endclass
 
@@ -84,11 +84,11 @@ endfunction
 function Catching( key as String )
 	try
 		Lookup( key )
-		std.io.PrintLn( "  found " + key )
+		std.io.println( "  found " + key )
 	catch( e as NotFound )
-		std.io.PrintLn( "  not found " + e.key )
+		std.io.println( "  not found " + e.key )
 	catch( e as ErrorType )
-		std.io.PrintLn( "  error " + e.Message( ) )
+		std.io.println( "  error " + e.message( ) )
 	endtry
 endfunction
 
@@ -96,7 +96,7 @@ function RethrowAll( ) as Int64
 	try
 		Lookup( "missing" )
 	catch
-		std.io.PrintLn( "  passing it on" )
+		std.io.println( "  passing it on" )
 		throw
 	endtry
 	return 0
@@ -107,79 +107,79 @@ function FinallyOnReturn( ) as Int64
 		var t = Tracked( "returning" )
 		return 5
 	finally
-		std.io.PrintLn( "  finally after return" )
+		std.io.println( "  finally after return" )
 	endtry
 endfunction
 
 function Main( args as String[] ) as Int32
-	std.io.PrintLn( "by type:" )
+	std.io.println( "by type:" )
 	Catching( "here" )
 	Catching( "missing" )
 	Catching( "bad" )
 
-	std.io.PrintLn( "rethrow:" )
+	std.io.println( "rethrow:" )
 	try
 		RethrowAll( )
 	catch( e as NotFound )
-		std.io.PrintLn( "  outer caught " + e.key )
+		std.io.println( "  outer caught " + e.key )
 	endtry
 
-	std.io.PrintLn( "finally:" )
-	std.io.PrintLn( "  got " + FinallyOnReturn( ) as String )
+	std.io.println( "finally:" )
+	std.io.println( "  got " + FinallyOnReturn( ) as String )
 	for n = 0 to 3
 		try
 			if n = 1 then
 				break
 			endif
 		finally
-			std.io.PrintLn( "  finally in loop " + n as String )
+			std.io.println( "  finally in loop " + n as String )
 		endtry
 	next
 	try
 		try
 			Lookup( "bad" )
 		finally
-			std.io.PrintLn( "  inner finally while leaving" )
+			std.io.println( "  inner finally while leaving" )
 		endtry
 	catch( e as ErrorType )
-		std.io.PrintLn( "  caught after finally" )
+		std.io.println( "  caught after finally" )
 	endtry
 
-	std.io.PrintLn( "constructor:" )
+	std.io.println( "constructor:" )
 	try
 		var f = Fails( "constructor failed" )
 	catch( e as String )
-		std.io.PrintLn( "  " + e )
+		std.io.println( "  " + e )
 	endtry
 
-	std.io.PrintLn( "arguments:" )
+	std.io.println( "arguments:" )
 	try
 		Keep( Tracked( "argument" ), Lookup( "missing" ) )
 	catch( e as NotFound )
-		std.io.PrintLn( "  caught" )
+		std.io.println( "  caught" )
 	endtry
 
-	std.io.PrintLn( "result:" )
+	std.io.println( "result:" )
 	try
 		var r = Built( true )
 	catch( e as Int64 )
-		std.io.PrintLn( "  no result" )
+		std.io.println( "  no result" )
 	endtry
 	var r = Built( false )
 
-	std.io.PrintLn( "in catch:" )
+	std.io.println( "in catch:" )
 	try
 		try
 			throw 1.5
 		catch( e as Float64 )
-			std.io.PrintLn( "  first" )
+			std.io.println( "  first" )
 			throw "second"
 		finally
-			std.io.PrintLn( "  finally" )
+			std.io.println( "  finally" )
 		endtry
 	catch( e as String )
-		std.io.PrintLn( "  " + e )
+		std.io.println( "  " + e )
 	endtry
-	std.io.PrintLn( "done" )
+	std.io.println( "done" )
 	return 0
 endfunction

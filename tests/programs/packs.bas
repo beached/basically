@@ -29,7 +29,7 @@ endfunction
 function Describe( ...args ) as String
 	var text = ""
 	foreach value in args
-		if text.Size( ) > 0 then
+		if text.size( ) > 0 then
 			text = text + " "
 		endif
 		text = text + value as String
@@ -51,11 +51,11 @@ function Labelled( names as String[], ...args ) as String
 endfunction
 
 function Count( ...args ) as Int64
-	return args.Size( )
+	return args.size( )
 endfunction
 
 function Listed( ...args ) as String
-	return args.Size( ) as String + ": " + Describe( "a", "b", "c" )
+	return args.size( ) as String + ": " + Describe( "a", "b", "c" )
 endfunction
 
 ' The pack's arguments widen to its type
@@ -81,7 +81,7 @@ function Pairs( ...args ) as String
 	var total = 0
 	for round = 0 to 3
 		foreach value in args
-			total = total + value as String.Size( )
+			total = total + value as String.size( )
 		next
 		if round = 2 then
 			break
@@ -110,7 +110,7 @@ function PassOn( ...args ) as String
 endfunction
 
 function Outer( ...args ) as String
-	return args.Size( ) as String + ": " + PassOn( ...args )
+	return args.size( ) as String + ": " + PassOn( ...args )
 endfunction
 
 ' BREAK and CONTINUE directly in a FOREACH over a pack
@@ -134,7 +134,7 @@ class Log
 
 	function Log( ...parts )
 		foreach part in parts
-			lines.Append( part as String )
+			lines.append( part as String )
 		next
 	endfunction
 
@@ -143,11 +143,11 @@ class Log
 		foreach part in parts
 			line = line + " " + part as String
 		next
-		lines.Append( line )
+		lines.append( line )
 	endfunction
 
 	function Count( ...parts ) as Int64
-		return lines.Size( ) + parts.Size( )
+		return lines.size( ) + parts.size( )
 	endfunction
 
 	function Forward( ...parts )
@@ -156,23 +156,23 @@ class Log
 endclass
 
 function Main( args as String[] ) as Int32
-	std.io.PrintLn( Sum( 1, 2, 3 ) as String + " " + Sum( ) as String + " " + Count( 1, "x", 2.5 ) as String )
-	std.io.PrintLn( Labelled( { "x", "y", "z", "w" }, 1, "two", 3.5, true ) )
-	std.io.PrintLn( "[" + Describe( ) + "] " + Count( ) as String )
-	std.io.PrintLn( Listed( 1, 2, 3 ) )
-	std.io.PrintLn( Small( ) as String )
-	std.io.PrintLn( Pairs( "1", "a" ) + "" )
-	std.io.PrintLn( Pass( 1 as Int32, "Hello", 1.1 ) )
-	std.io.PrintLn( PassOn( 1, "Hello", 1.5, 200 ) )
-	std.io.PrintLn( Outer( -7, "chain", 2.25, 255 ) )
-	std.io.PrintLn( UntilStop( 1, "skip", 2.5, "stop", 3 ) )
+	std.io.println( Sum( 1, 2, 3 ) as String + " " + Sum( ) as String + " " + Count( 1, "x", 2.5 ) as String )
+	std.io.println( Labelled( { "x", "y", "z", "w" }, 1, "two", 3.5, true ) )
+	std.io.println( "[" + Describe( ) + "] " + Count( ) as String )
+	std.io.println( Listed( 1, 2, 3 ) )
+	std.io.println( Small( ) as String )
+	std.io.println( Pairs( "1", "a" ) + "" )
+	std.io.println( Pass( 1 as Int32, "Hello", 1.1 ) )
+	std.io.println( PassOn( 1, "Hello", 1.5, 200 ) )
+	std.io.println( Outer( -7, "chain", 2.25, 255 ) )
+	std.io.println( UntilStop( 1, "skip", 2.5, "stop", 3 ) )
 	var log = Log( "start", 1 )
 	log.Add( "a", 2, 3.5 )
 	log.Add( "b" )
 	log.Forward( true, "x" )
 	foreach line in log.lines
-		std.io.PrintLn( line )
+		std.io.println( line )
 	next
-	std.io.PrintLn( log.Count( 1, 2 ) as String )
+	std.io.println( log.Count( 1, 2 ) as String )
 	return 0
 endfunction

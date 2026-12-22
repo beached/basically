@@ -8,7 +8,7 @@ class Shared
 	endfunction
 endclass
 function Main( args as String[] ) as Int32
-	var t = std.task.Run( function( ) as Shared
+	var t = std.task.run( function( ) as Shared
 		return Shared( )
 	endfunction )
 	return 0

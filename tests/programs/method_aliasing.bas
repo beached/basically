@@ -3,19 +3,19 @@
 class Pair
 	var a = Int64( 1 )
 	var b = Int64( 0 )
-	function Take( other as Pair )
+	function take( other as Pair )
 		a = 5
 		b = other.a
 	endfunction
 	function TakeMe( )
 		a = 1
-		Take( self )
+		take( self )
 	endfunction
 endclass
 
 function Main( args as String[] ) as Int32
 	var p as Pair
-	p.Take( p )
+	p.take( p )
 	if p.a <> 5 or p.b <> 1 then
 		return 1
 	endif

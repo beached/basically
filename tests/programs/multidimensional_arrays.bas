@@ -68,8 +68,8 @@ endclass
 const table = { { 1, 2, 3 }, { 4, 5, 6 } } as Int32[,]
 function Sum( m as Int64[,] ) as Int64
 	var total = 0
-	for i = 0 to m.Size( 0 )
-		for j = 0 to m.Size( 1 )
+	for i = 0 to m.size( 0 )
+		for j = 0 to m.size( 1 )
 			total = total + m[i, j] * ( i * 10 + j )
 		next
 	next
@@ -80,7 +80,7 @@ function Trace( of T )( m as T[,] ) as T
 endfunction
 function Bump( m as Int64[,] mutable )
 	m[1, 0] = 100
-	m.Resize( 3, 3 )
+	m.resize( 3, 3 )
 endfunction
 function Identity( n as Int64 ) as Float64[,]
 	var m = Float64[n, n]
@@ -91,9 +91,9 @@ function Identity( n as Int64 ) as Float64[,]
 endfunction
 function Show( m as Int64[,] )
 	foreach v in m
-		std.io.Print( v as String + " " )
+		std.io.print( v as String + " " )
 	next
-	std.io.PrintLn( "(" + m.Size( 0 ) as String + "x" + m.Size( 1 ) as String + ")" )
+	std.io.println( "(" + m.size( 0 ) as String + "x" + m.size( 1 ) as String + ")" )
 endfunction
 function Random( seed as Int64 mutable, limit as Int64 ) as Int64
 	seed = ( seed * 1103515245 + 12345 ) % 2147483648
@@ -102,7 +102,7 @@ endfunction
 function Main( args as String[] ) as Int32
 	var m = { { 1, 2 }, { 3, 4 } } as Int64[,]
 	Show( m )
-	std.io.PrintLn( Sum( m ) as String + " " + Trace( m ) as String + " " + m.Rank( ) as String + " " + m.Size( ) as String )
+	std.io.println( Sum( m ) as String + " " + Trace( m ) as String + " " + m.rank( ) as String + " " + m.size( ) as String )
 	var copy = m
 	Bump( copy )
 	Show( copy )
@@ -113,63 +113,63 @@ function Main( args as String[] ) as Int32
 	foreach v in m
 		v = v * 2
 	next
-	Swap( m[0, 0], m[1, 1] )
+	swap( m[0, 0], m[1, 1] )
 	Show( m )
-	m.Resize( m.Size( 1 ) - 1, m.Size( 0 ) + 1 )
+	m.resize( m.size( 1 ) - 1, m.size( 0 ) + 1 )
 	Show( m )
-	m.Fill( 7 )
+	m.fill( 7 )
 	Show( m )
-	m.Clear( )
+	m.clear( )
 	Show( m )
 	Show( Int64[5, 0] )
 	Show( { } )
 	Show( { { }, { } } )
-	std.io.PrintLn( m.IsEmpty( ) as String )
+	std.io.println( m.is_empty( ) as String )
 	' Three dimensions
 	var c = Float64[2, 3, 4]( 0.5 )
 	c[1, 2, 3] = 8.0
-	c.Resize( 3, 3, 5 )
-	std.io.PrintLn( c[1, 2, 3] as String + " " + c[0, 0, 3] as String + " " + c[0, 0, 4] as String + " " + c[2, 0, 0] as String + " " + c.Size( 2 ) as String )
+	c.resize( 3, 3, 5 )
+	std.io.println( c[1, 2, 3] as String + " " + c[0, 0, 3] as String + " " + c[0, 0, 4] as String + " " + c[2, 0, 0] as String + " " + c.size( 2 ) as String )
 	var cube = { { { 1 }, { 2 } }, { { 3 }, { 4 } }, { { 5 }, { 6 } } } as Int64[,,]
-	std.io.PrintLn( cube[2, 0, 0] as String + " " + cube.Size( 0 ) as String + cube.Size( 1 ) as String + cube.Size( 2 ) as String )
+	std.io.println( cube[2, 0, 0] as String + " " + cube.size( 0 ) as String + cube.size( 1 ) as String + cube.size( 2 ) as String )
 	' Constants and fixed arrays
-	std.io.PrintLn( table[1, 2] as String + " " + table.Size( 1 ) as String + " " + std.refl.typename( std.refl.typeof( table ) ) )
+	std.io.println( table[1, 2] as String + " " + table.size( 1 ) as String + " " + std.refl.typename( std.refl.typeof( table ) ) )
 	var wide = table as Int32[,]
-	wide.Resize( 2, 4 )
-	std.io.PrintLn( wide[1, 2] as String + wide[1, 3] as String )
+	wide.resize( 2, 4 )
+	std.io.println( wide[1, 2] as String + wide[1, 3] as String )
 	var fixed = { 1, 2, 3, 4 } as Int64[const 2, 2]
 	Show( fixed )
-	std.io.PrintLn( Trace( fixed ) as String )
+	std.io.println( Trace( fixed ) as String )
 	' In classes, arrays and generics
 	var b = Board( 3, 2 )
 	b.cells[2, 1] = 9
 	var other = b
 	other.cells[2, 1] = 4
-	std.io.PrintLn( b.cells[2, 1] as String + other.cells[2, 1] as String )
+	std.io.println( b.cells[2, 1] as String + other.cells[2, 1] as String )
 	var x = Matrix( of String )( 2, 2 )
 	x[1, 1] = "corner"
-	std.io.PrintLn( x[1, 1] + "|" + x[0, 1] + "|" )
+	std.io.println( x[1, 1] + "|" + x[0, 1] + "|" )
 	var list as Int64[,][]
-	list.Append( Int64[1, 2] )
-	list.Append( Int64[3, 4] )
+	list.append( Int64[1, 2] )
+	list.append( Int64[3, 4] )
 	list[1][2, 3] = 5
-	std.io.PrintLn( list[1][2, 3] as String + " " + std.refl.typename( std.refl.typeof( list ) ) )
+	std.io.println( list[1][2, 3] as String + " " + std.refl.typename( std.refl.typeof( list ) ) )
 	var rows = Int64[][2, 2]
-	rows[1, 0].Append( 3 )
-	std.io.PrintLn( rows[1, 0].Size( ) as String + rows[0, 1].Size( ) as String )
-	std.io.PrintLn( Identity( 3 )[2, 2] as String )
-	var work = std.task.Run( function( ) Identity( 4 ) )
-	std.io.PrintLn( std.task.Wait( work ).Size( ) as String )
+	rows[1, 0].append( 3 )
+	std.io.println( rows[1, 0].size( ) as String + rows[0, 1].size( ) as String )
+	std.io.println( Identity( 3 )[2, 2] as String )
+	var work = std.task.run( function( ) Identity( 4 ) )
+	std.io.println( std.task.wait( work ).size( ) as String )
 	var letters = { { 97 as Char8, 98 as Char8 } } as Char8[,]
-	letters.Resize( 2, 2 )
-	std.io.PrintLn( ( letters[0, 1] = ( 98 as Char8 ) ) as String )
+	letters.resize( 2, 2 )
+	std.io.println( ( letters[0, 1] = ( 98 as Char8 ) ) as String )
 	' What can only be moved
 	var r1 = Res( 1 )
 	var r2 = Res( 2 )
 	var res = { { r1, r2 } } as Res[,]
-	res.Resize( 2, 3 )
+	res.resize( 2, 3 )
 	var moved = res
-	std.io.PrintLn( moved[0, 1].id as String + moved[1, 1].id as String )
+	std.io.println( moved[0, 1].id as String + moved[1, 1].id as String )
 	' Random sizes, against what each element should be
 	var seed = 42
 	var wrong = 0
@@ -188,8 +188,8 @@ function Main( args as String[] ) as Int32
 				next
 			next
 		next
-		a.Resize( n0, n1, n2 )
-		if a.Size( ) <> n0 * n1 * n2 then
+		a.resize( n0, n1, n2 )
+		if a.size( ) <> n0 * n1 * n2 then
 			wrong = wrong + 1
 		endif
 		for i = 0 to n0
@@ -208,6 +208,6 @@ function Main( args as String[] ) as Int32
 			next
 		next
 	next
-	std.io.PrintLn( "wrong " + wrong as String )
+	std.io.println( "wrong " + wrong as String )
 	return 0
 endfunction

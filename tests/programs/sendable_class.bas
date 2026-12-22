@@ -17,6 +17,6 @@ class Holder( of T ) unsafe sendable
 	endfunction
 endclass
 function Main( args as String[] ) as Int32
-	std.io.PrintLn( std.refl.sendable( Holder( of Int64 ) ) as String + std.refl.sendable( Holder( of Raw ) ) as String )
+	std.io.println( std.refl.sendable( Holder( of Int64 ) ) as String + std.refl.sendable( Holder( of Raw ) ) as String )
 	return 0
 endfunction

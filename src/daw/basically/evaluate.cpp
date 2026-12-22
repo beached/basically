@@ -87,7 +87,7 @@ namespace daw::basically::compile {
 		}
 
 		extern "C" void basically_ctfe_error( char const *units, std::int64_t size ) {
-			// std.CompileError: its message is the error
+			// std.compile_error: its message is the error
 			write_all( "C" + std::string( units, static_cast<std::size_t>( size ) ) );
 			::_exit( 1 );
 		}
@@ -255,7 +255,7 @@ namespace daw::basically::compile {
 			why.error = std::format( "it did not finish within {} second{}, the limit --const-eval-limit sets",
 			                         limit.count( ), limit.count( ) == 1 ? "" : "s" );
 		} else if( not output.empty( ) and output[0] == 'C' ) {
-			// std.CompileError's message, as it is
+			// std.compile_error's message, as it is
 			why.error = "\x01" + output.substr( 1 );
 		} else if( not output.empty( ) and output[0] == 'N' ) {
 			why.error = output.substr( 1 );

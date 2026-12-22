@@ -3,7 +3,7 @@
 function Buffer( size as Int64 const ) as Int64
 	if std.refl.can_evaluate( size ) then
 		var values as Int64[const size]
-		return values.Size( )
+		return values.size( )
 	endif
 	return 0
 endfunction

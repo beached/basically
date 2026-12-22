@@ -1,5 +1,5 @@
 ' EXPECT: exit 0
-' FOREACH over a CLASS with Size( ) and OPERATOR [].  The element is
+' FOREACH over a CLASS with size( ) and OPERATOR [].  The element is
 ' read-only unless the class has the matching OPERATOR []=
 class Counter
 	var n = Int64( 0 )
@@ -11,10 +11,10 @@ endclass
 class Counters
 	private var items as Counter[]
 	function Counters( count as Int64 )
-		items.Resize( count )
+		items.resize( count )
 	endfunction
-	function Size( ) as Int64
-		return items.Size( )
+	function size( ) as Int64
+		return items.size( )
 	endfunction
 	operator []( index as Int64 ) as Counter
 		return items[index]
@@ -32,7 +32,7 @@ class Range
 		first = f
 		count = c
 	endfunction
-	function Size( ) as Int64
+	function size( ) as Int64
 		return count
 	endfunction
 	operator []( index as Int64 ) as Int64

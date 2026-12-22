@@ -6,6 +6,6 @@ class Res
 endclass
 function Main( args as String[] ) as Int32
 	var r = Res( )
-	std.task.ParallelMap( { 1, 2 }, function( i ) r.n + i )
+	std.task.parallel_map( { 1, 2 }, function( i ) r.n + i )
 	return 0
 endfunction

@@ -12,7 +12,7 @@
 
 namespace daw::basically::ast {
 	/// The element acts like group[N], where N counts up from 0 while it is less
-	/// than group.Size(), which is read before every iteration.  A group that is
+	/// than group.size(), which is read before every iteration.  A group that is
 	/// not a variable is kept until the loop ends
 	[[nodiscard]] llvm::Value *ast::ASTNodeStatementLoopForEach::generate_code(
 	  compile::generate_code_state &state ) const {
@@ -41,7 +41,7 @@ namespace daw::basically::ast {
 		b.SetInsertPoint( cond );
 		auto *object = kept ? kept : state.address_of( *group );
 		auto *n = b.CreateLoad( i64, index, "n" );
-		// A class's Size( )
+		// A class's size( )
 		auto *size = size_function ? state.call( *size_function, { }, object )
 		                           : state.array_size( group->checked_type, object );
 		b.CreateCondBr( b.CreateICmpSLT( n, size ), body, end );

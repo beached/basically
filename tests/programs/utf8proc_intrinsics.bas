@@ -4,7 +4,7 @@
 function Units( values as Int32[] ) as Char8[]
 	var result as Char8[]
 	foreach v in values
-		result.Append( v as Char8 )
+		result.append( v as Char8 )
 	next
 	return result
 endfunction
@@ -15,7 +15,7 @@ function Graphemes( units as Char8[] ) as Int64
 	var offset = 0
 	var state = 0 as Int32
 	var previous as CodePoint
-	while offset < units.Size( )
+	while offset < units.size( )
 		var cp as CodePoint
 		offset = offset + __utf8proc_iterate( units, offset, cp )
 		if count = 0 or __utf8proc_grapheme_break_stateful( previous, cp, state ) then
@@ -44,10 +44,10 @@ function Main( args as String[] ) as Int32
 	endif
 	' Normalizing composes it
 	var normalized = __utf8proc_NFC( decomposed )
-	if normalized.Size( ) <> 2 or normalized[0] <> composed[0] or normalized[1] <> composed[1] then
+	if normalized.size( ) <> 2 or normalized[0] <> composed[0] or normalized[1] <> composed[1] then
 		return 4
 	endif
-	if __utf8proc_NFC( Char8[0] ).Size( ) <> 0 then
+	if __utf8proc_NFC( Char8[0] ).size( ) <> 0 then
 		return 5
 	endif
 	' A flag is two regional indicators, one grapheme; two flags are two
@@ -55,7 +55,7 @@ function Main( args as String[] ) as Int32
 	foreach v in { &H1F1E8, &H1F1E6, &H1F1FA, &H1F1F8 }
 		__utf8proc_encode_char( v as CodePoint, flags )
 	next
-	if flags.Size( ) <> 16 or Graphemes( flags ) <> 2 then
+	if flags.size( ) <> 16 or Graphemes( flags ) <> 2 then
 		return 6
 	endif
 	' "\r\n" is one grapheme

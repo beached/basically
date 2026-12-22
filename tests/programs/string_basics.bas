@@ -10,24 +10,24 @@ function Greeting( name as String ) as String
 endfunction
 
 function Shout( text as String mutable )
-	text.Append( "!" )
+	text.append( "!" )
 endfunction
 
 ' Changes its own copy
 function Longer( text as String ) as Int64
-	text.Append( text )
-	return text.Size( )
+	text.append( text )
+	return text.size( )
 endfunction
 
 function Main( args as String[] ) as Int32
 	var empty as String
-	if empty.Size( ) <> 0 or empty <> "" then
+	if empty.size( ) <> 0 or empty <> "" then
 		return 1
 	endif
 	var a = "abc"
 	var b = a
-	b.Append( "def" )
-	if a <> "abc" or b <> "abcdef" or a.Size( ) <> 3 or b.Size( ) <> 6 then
+	b.append( "def" )
+	if a <> "abc" or b <> "abcdef" or a.size( ) <> 3 or b.size( ) <> 6 then
 		return 2
 	endif
 	b[1] = Char( "X" )
@@ -38,10 +38,10 @@ function Main( args as String[] ) as Int32
 		return 4
 	endif
 	Shout( a )
-	if a <> "abc!" or Longer( a ) <> 8 or a.Size( ) <> 4 then
+	if a <> "abc!" or Longer( a ) <> 8 or a.size( ) <> 4 then
 		return 5
 	endif
-	a.Append( a )
+	a.append( a )
 	if a <> "abc!abc!" then
 		return 6
 	endif
@@ -61,11 +61,11 @@ function Main( args as String[] ) as Int32
 	var p as Person
 	p.nick = p.name + "2"
 	var names = { "x", p.name, p.nick }
-	names.Append( "y" )
+	names.append( "y" )
 	var all = ""
 	foreach name in names
-		name.Append( ";" )
-		all.Append( name )
+		name.append( ";" )
+		all.append( name )
 	next
 	if all <> "x;nobody;nobody2;y;" or names[0] <> "x;" or p.name <> "nobody" then
 		return 9

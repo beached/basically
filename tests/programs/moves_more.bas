@@ -28,13 +28,13 @@ class Tracked
 		name = n
 	endfunction
 	function ~Tracked( )
-		std.io.PrintLn( "~" + name )
+		std.io.println( "~" + name )
 	endfunction
 endclass
 
 function Take( t as Tracked )
 	var kept = t
-	std.io.PrintLn( "took " + kept.name )
+	std.io.println( "took " + kept.name )
 endfunction
 
 ' Holds one Tracked, set with []=, which keeps the value it is given
@@ -53,7 +53,7 @@ function Reuse( )
 	var a = Tracked( "a" )
 	Take( a )
 	a = Tracked( "again" )
-	std.io.PrintLn( a.name )
+	std.io.println( a.name )
 endfunction
 
 ' x = x is not a move
@@ -68,7 +68,7 @@ function Switched( n as Int64 )
 	case 1
 		Take( a )
 	case 2
-		std.io.PrintLn( a.name )
+		std.io.println( a.name )
 	endswitch
 endfunction
 
@@ -81,9 +81,9 @@ function Continued( ) as Int64
 		if i = 2 then
 			continue
 		endif
-		list.Insert( 0, b )
+		list.insert( 0, b )
 	next
-	return list.Size( )
+	return list.size( )
 endfunction
 
 ' Moved into a variable that already holds an object

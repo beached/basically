@@ -71,7 +71,7 @@ declare function sum_floats3 lib "basically_test_abi" ( value as Floats3 byvalue
 unsafe function Main( args as String[] ) as Int32
 	var d = div( 7, 2 )
 	var l = ldiv( -7, 2 )
-	std.io.PrintLn( d.quotient as String + " " + d.remainder as String + " " + l.quotient as String + " " + l.remainder as String )
+	std.io.println( d.quotient as String + " " + d.remainder as String + " " + l.quotient as String + " " + l.remainder as String )
 	var z as Complex
 	z.real = 3.0
 	z.imaginary = 4.0
@@ -79,7 +79,7 @@ unsafe function Main( args as String[] ) as Int32
 	w.real = 1.0
 	w.imaginary = 2.0
 	var c = conj( w )
-	std.io.PrintLn( cabs( z ) as String + " " + c.real as String + " " + c.imaginary as String )
+	std.io.println( cabs( z ) as String + " " + c.real as String + " " + c.imaginary as String )
 	var z32 as Complex32
 	z32.real = 3.0
 	z32.imaginary = 4.0
@@ -87,14 +87,14 @@ unsafe function Main( args as String[] ) as Int32
 	w32.real = 1.0
 	w32.imaginary = 2.0
 	var c32 = conjf( w32 )
-	std.io.PrintLn( cabsf( z32 ) as String + " " + c32.real as String + " " + c32.imaginary as String )
+	std.io.println( cabsf( z32 ) as String + " " + c32.real as String + " " + c32.imaginary as String )
 	var big = make_big( 7 )
-	std.io.PrintLn( big.a as String + " " + big.b as String + " " + big.c as String + " " + big.d as String + " " + sum_big( big ) as String )
+	std.io.println( big.a as String + " " + big.b as String + " " + big.c as String + " " + big.d as String + " " + sum_big( big ) as String )
 	var mixed = make_mixed( 4 )
-	std.io.PrintLn( mixed.i as String + " " + mixed.f as String + " " + mixed.d as String + " " + sum_mixed( mixed ) as String )
+	std.io.println( mixed.i as String + " " + mixed.f as String + " " + mixed.d as String + " " + sum_mixed( mixed ) as String )
 	var small = make_small3( 250 )
-	std.io.PrintLn( small.a as String + " " + small.b as String + " " + small.c as String + " " + sum_small3( small ) as String )
+	std.io.println( small.a as String + " " + small.b as String + " " + small.c as String + " " + sum_small3( small ) as String )
 	var floats = make_floats3( 1.5 )
-	std.io.PrintLn( floats.a as String + " " + floats.b as String + " " + floats.c as String + " " + sum_floats3( floats, 2 ) as String )
+	std.io.println( floats.a as String + " " + floats.b as String + " " + floats.c as String + " " + sum_floats3( floats, 2 ) as String )
 	return 0
 endfunction

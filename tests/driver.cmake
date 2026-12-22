@@ -74,9 +74,9 @@ expect_in( empty.ll "@\"Keep(Noisy)\"(ptr noalias %n)" )
 # With -g, -S puts each source line before its instructions as a comment.
 # Without -g there are no lines to show
 compile( -S -g -o source.s )
-expect_in( source.s "# hello_world.bas:4: std.io.PrintLn( \"Hello, World!\" )" )
+expect_in( source.s "# hello_world.bas:4: std.io.println( \"Hello, World!\" )" )
 compile( -S -g --target=aarch64-linux-gnu -o source_arm.s )
-expect_in( source_arm.s "// hello_world.bas:4: std.io.PrintLn( \"Hello, World!\" )" )
+expect_in( source_arm.s "// hello_world.bas:4: std.io.println( \"Hello, World!\" )" )
 compile( -S -o plain.s )
 file( READ "${WORK_DIR}/plain.s" plain )
 string( FIND "${plain}" "hello_world.bas:" found )
@@ -110,7 +110,7 @@ endforeach()
 
 # An IF on a constant generates only the branch taken, so a system call
 # guarded by the operating system compiles for one without them
-file( WRITE "${WORK_DIR}/guarded.bas" "unsafe function Main( args as String[] ) as Int32\n\tif std.target.os = \"linux\" then\n\t\treturn std.sys.Syscall( 39 ) as Int32\n\tendif\n\treturn 0\nendfunction\n" )
+file( WRITE "${WORK_DIR}/guarded.bas" "unsafe function Main( args as String[] ) as Int32\n\tif std.target.os = \"linux\" then\n\t\treturn std.sys.syscall( 39 ) as Int32\n\tendif\n\treturn 0\nendfunction\n" )
 execute_process( COMMAND "${COMPILER}" -c --target=x86_64-apple-macos -o guarded.o guarded.bas
                  WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
 if( NOT result EQUAL 0 )
@@ -119,7 +119,7 @@ endif()
 execute_process( COMMAND "${COMPILER}" -c --target=x86_64-apple-macos -o unguarded.o
                          "${programs}/syscall.bas"
                  WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
-if( result EQUAL 0 OR NOT errors MATCHES "std.sys.Syscall is not supported for x86_64-apple-macos" )
+if( result EQUAL 0 OR NOT errors MATCHES "std.sys.syscall is not supported for x86_64-apple-macos" )
 	message( FATAL_ERROR "A system call compiled for macOS:\n${errors}" )
 endif()
 
@@ -161,7 +161,7 @@ if( NOT result EQUAL 0 )
 endif()
 
 # LLVM intrinsics for another CPU are only compiled when they are used, so
-# std.target.Has can choose them.  An unguarded one is an error for another
+# std.target.has can choose them.  An unguarded one is an error for another
 # target, even in a library
 foreach( flags "-c;--target=aarch64-linux-gnu;-O0" "-march=generic;-O0" )
 	execute_process( COMMAND "${COMPILER}" ${flags} -o intrinsics_out "${programs}/llvm_intrinsics.bas"

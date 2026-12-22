@@ -17,13 +17,13 @@ const title = app.name + " 1.0"
 
 function Main( args as String[] ) as Int32
 	const local = "inner"
-	std.io.PrintLn( local + "!" )
-	std.io.PrintLn( joined )
-	std.io.PrintLn( mixed )
+	std.io.println( local + "!" )
+	std.io.println( joined )
+	std.io.println( mixed )
 	const both = prefix + "x"
 	if both = "abx" then
-		std.io.PrintLn( "folded" )
+		std.io.println( "folded" )
 	endif
-	std.io.PrintLn( title )
+	std.io.println( title )
 	return 0
 endfunction

@@ -25,7 +25,7 @@ endfunction
 function Twice( text as String, count as Int64 ) as String
 	var result = ""
 	for i = 0 to count
-		result.Append( text )
+		result.append( text )
 	next
 	return result
 endfunction
@@ -33,7 +33,7 @@ endfunction
 function Squares( ) as Int64[]
 	var r as Int64[]
 	for i = 0 to 4
-		r.Append( i * i )
+		r.append( i * i )
 	next
 	return r
 endfunction
@@ -66,14 +66,14 @@ function MakePoint( x as Int64, name as String ) as Point
 	p.x = x
 	p.y = x as Float64 / 2.0
 	p.name = name
-	p.tags.Append( name + "!" )
+	p.tags.append( name + "!" )
 	return p
 endfunction
 
 function MakeShape( ) as Shape
 	var s as Shape
 	for i = 0 to 3
-		s.corners.Append( MakePoint( i, "c" + i as String ) )
+		s.corners.append( MakePoint( i, "c" + i as String ) )
 	next
 	s.origin = MakePoint( 9, "o" )
 	return s
@@ -137,40 +137,40 @@ function Square( n as Int64 ) as Int64
 endfunction
 
 function Noisy( ) as Int64
-	std.io.Print( "x" )
+	std.io.print( "x" )
 	return 1
 endfunction
 
 function Main( args as String[] ) as Int32
 	const local = Fib( 10 ) * 2
-	std.io.PrintLn( "{} {} {} {}", fib, line, big, local )
+	std.io.println( "{} {} {} {}", fib, line, big, local )
 	if big then
-		std.io.PrintLn( "decided" )
+		std.io.println( "decided" )
 	endif
-	std.io.PrintLn( "{} {} {}", squares, squares.Size( ), std.refl.typename( squares ) )
-	std.io.PrintLn( p )
-	std.io.PrintLn( "{} {} {}", shape.corners.Size( ), shape.origin.name, shape.Secret( ) )
+	std.io.println( "{} {} {}", squares, squares.size( ), std.refl.typename( squares ) )
+	std.io.println( p )
+	std.io.println( "{} {} {}", shape.corners.size( ), shape.origin.name, shape.Secret( ) )
 	var copy = shape
 	copy.corners[0].name = "changed"
-	std.io.PrintLn( "{} {}", copy.corners[0].name, shape.corners[0].name )
+	std.io.println( "{} {}", copy.corners[0].name, shape.corners[0].name )
 	var g as Grid
 	var local_cells as Int64[const five]
-	std.io.PrintLn( "{} {}", g.cells.Size( ), local_cells.Size( ) )
+	std.io.println( "{} {}", g.cells.size( ), local_cells.size( ) )
 	const negative = Negative( )
 	const small = Small( )
 	const letter = Letter( )
 	const half = Half( )
 	const code = 65 + 0 * negative
-	std.io.PrintLn( "{} {} {} {} {} {}", negative, small, code, letter as UInt8, half, half - 3.0 as Float32 )
+	std.io.println( "{} {} {} {} {} {}", negative, small, code, letter as UInt8, half, half - 3.0 as Float32 )
 	var three = 3
-	std.io.PrintLn( "{} {}", Scale( 5, 2 ), Scale( three, 2 ) )
-	std.io.PrintLn( Describe( "lit" ) )
+	std.io.println( "{} {}", Scale( 5, 2 ), Scale( three, 2 ) )
+	std.io.println( Describe( "lit" ) )
 	var s = "var"
-	std.io.PrintLn( Describe( s ) )
+	std.io.println( Describe( s ) )
 	const n = 4
-	std.io.PrintLn( Describe( "n is " + n as String ) )
-	std.io.PrintLn( "{} {} {} {}", std.refl.evaluate( Square( 12 ) ), std.refl.can_evaluate( Square( 2 ) ), std.refl.can_evaluate( Square( three ) ), std.refl.can_evaluate( Noisy( ) ) )
+	std.io.println( Describe( "n is " + n as String ) )
+	std.io.println( "{} {} {} {}", std.refl.evaluate( Square( 12 ) ), std.refl.can_evaluate( Square( 2 ) ), std.refl.can_evaluate( Square( three ) ), std.refl.can_evaluate( Noisy( ) ) )
 	const caught = Caught( )
-	std.io.PrintLn( "{} {}", caught, std.refl.can_evaluate( caught ) )
+	std.io.println( "{} {}", caught, std.refl.can_evaluate( caught ) )
 	return 0
 endfunction

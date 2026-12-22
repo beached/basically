@@ -8,7 +8,7 @@ class Numbers
 	private cache var known = false
 	var computed = Int64( 0 )
 	function Add( n as Int64 )
-		items.Append( n )
+		items.append( n )
 		known = false
 	endfunction
 	' Changes only caches, so it does not change the object
@@ -31,7 +31,7 @@ endclass
 ' Its elements are read-only, as it has no OPERATOR []=
 class Shelf
 	var stored as Numbers
-	function Size( ) as Int64
+	function size( ) as Int64
 		return 1
 	endfunction
 	operator []( index as Int64 ) as Numbers

@@ -11,6 +11,6 @@ function Bad( ) as Int64
 	throw Shared( )
 endfunction
 function Main( args as String[] ) as Int32
-	var t = std.task.Run( Bad )
+	var t = std.task.run( Bad )
 	return 0
 endfunction

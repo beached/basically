@@ -15,9 +15,9 @@ class Bag( of T )
 	private var items as T[]
 	private cache var hits = 0
 	function Add( v as T )
-		items.Append( v )
+		items.append( v )
 	endfunction
-	function Sum( ) as T
+	function sum( ) as T
 		var total = T( )
 		foreach i in items
 			total = total + i
@@ -54,7 +54,7 @@ class Two( of T )
 	var t as Tree( of T )
 endclass
 function HasSum( T as Type const ) as Boolean
-	return std.refl.valid( Bag( of T )( ).Sum( ) )
+	return std.refl.valid( Bag( of T )( ).sum( ) )
 endfunction
 function Best( T as Type const ) as String where HasSum( T )
 	return "sum"
@@ -62,26 +62,26 @@ endfunction
 function Best( T as Type const ) as String
 	return "none"
 endfunction
-const Table = Bag( of Int32 )( ).Sum( )
+const Table = Bag( of Int32 )( ).sum( )
 function Main( args as String[] ) as Int32
-	std.io.PrintLn( Best( Int32 ) + Best( Leaf ) + Best( Int32 ) + Best( Leaf ) )
-	std.io.PrintLn( std.refl.valid( Bad( of Int32 )( ) ) as String + std.refl.valid( BadDtor( of Int32 )( ) ) as String )
-	std.io.PrintLn( std.refl.valid( Bad( of Int32 )( ) ) as String )
+	std.io.println( Best( Int32 ) + Best( Leaf ) + Best( Int32 ) + Best( Leaf ) )
+	std.io.println( std.refl.valid( Bad( of Int32 )( ) ) as String + std.refl.valid( BadDtor( of Int32 )( ) ) as String )
+	std.io.println( std.refl.valid( Bad( of Int32 )( ) ) as String )
 	var b as Bag( of Leaf )
 	b.Add( Leaf( ) )
-	std.io.PrintLn( b( 0 ).x as String )
+	std.io.println( b( 0 ).x as String )
 	var s as Safe( of Int32 )
 	try
-		std.io.PrintLn( s.Get( 1 ) as String )
-		std.io.PrintLn( s.Get( 2 ) as String )
+		std.io.println( s.Get( 1 ) as String )
+		std.io.println( s.Get( 2 ) as String )
 	catch( e as String )
-		std.io.PrintLn( e )
+		std.io.println( e )
 	endtry
 	var t as Tree( of String )
-	t.kids.Append( Tree( of String )( ) )
+	t.kids.append( Tree( of String )( ) )
 	var u = t
-	std.io.PrintLn( u.kids.Size( ) as String + std.refl.typename( Bag( of Bag( of Int32 ) ) ) )
+	std.io.println( u.kids.size( ) as String + std.refl.typename( Bag( of Bag( of Int32 ) ) ) )
 	const k = Safe( of Int32 )( ).Get( 0 )
-	std.io.PrintLn( k as String + Table as String )
+	std.io.println( k as String + Table as String )
 	return 0
 endfunction

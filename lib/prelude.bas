@@ -17,13 +17,13 @@ declare function __Negate intrinsic "negate" ( value mutable )
 
 ' Whether a Handle is null.  A Handle is unsafe, so only UNSAFE functions can
 ' call it
-declare function IsNull intrinsic "is_null" ( h as Handle ) as Boolean
+declare function is_null intrinsic "is_null" ( h as Handle ) as Boolean
 
 ' Replaces the elements of into with count elements copied from the C memory
 ' at source, such as an int * a C function gives as a Handle.  The caller must
 ' make sure that source has count of them, which is why it takes a Handle.  A
 ' negative count, or a null source with elements, is a precondition violation
-declare function CopyFromHandle intrinsic "copy_from_handle" ( source as Handle, count as Int64, into mutable )
+declare function copy_from_handle intrinsic "copy_from_handle" ( source as Handle, count as Int64, into mutable )
 
 declare function __HandleAddress intrinsic "handle_address" ( h as Handle ) as Int64
 declare function __AddressHandle intrinsic "address_handle" ( address as Int64 ) as Handle
@@ -31,7 +31,7 @@ declare function __AddressHandle intrinsic "address_handle" ( address as Int64 )
 namespace std
 	' While compiling, as in working out a CONST, message is a compile error.
 	' When the program runs, a precondition violation
-	declare function CompileError intrinsic "compile_error" ( message as String )
+	declare function compile_error intrinsic "compile_error" ( message as String )
 endnamespace
 
 namespace std.refl
@@ -49,7 +49,7 @@ namespace std.target
 
 	' Whether the CPU being compiled for has a feature, such as "avx2" or
 	' "neon".  It is a constant, so IF chooses code for the CPU when compiling
-	declare function Has intrinsic "target_has" ( feature as String ) as Boolean
+	declare function has intrinsic "target_has" ( feature as String ) as Boolean
 endnamespace
 
 namespace std.sys
@@ -59,22 +59,22 @@ namespace std.sys
 	' Linux, a negative errno for an error.  It is an unsafe operation.  Linux
 	' on x86-64, AArch64 and RISC-V has it; on other targets a program that
 	' uses it does not compile
-	declare function Syscall intrinsic "syscall" ( number as Int64, a1 as Int64 = 0, a2 as Int64 = 0, a3 as Int64 = 0, a4 as Int64 = 0, a5 as Int64 = 0, a6 as Int64 = 0 ) as Int64
+	declare function syscall intrinsic "syscall" ( number as Int64, a1 as Int64 = 0, a2 as Int64 = 0, a3 as Int64 = 0, a4 as Int64 = 0, a5 as Int64 = 0, a6 as Int64 = 0 ) as Int64
 
 	' The address of the elements of an array of numbers, Booleans, Char8s,
 	' Bytes, Handles or LAYOUT C classes, for a system call to read or write.
 	' The array owns its elements first, so that they can be written to.  The
 	' address is valid until the array changes size or ends.  It is an unsafe
 	' operation
-	declare function Address intrinsic "array_address" ( values mutable ) as Int64
+	declare function address intrinsic "array_address" ( values mutable ) as Int64
 
 	' The address a Handle holds
-	unsafe function Address( h as Handle ) as Int64
+	unsafe function address( h as Handle ) as Int64
 		return __HandleAddress( h )
 	endfunction
 
 	' A Handle holding an address, such as one a system call gives
-	unsafe function ToHandle( address as Int64 ) as Handle
+	unsafe function to_handle( address as Int64 ) as Handle
 		return __AddressHandle( address )
 	endfunction
 endnamespace
@@ -82,60 +82,60 @@ endnamespace
 namespace std.math
 	' The smaller and the larger of two numbers, or of each lane of two vectors.
 	' For floating point, the result is NaN when either value is NaN
-	declare function Min intrinsic "min" ( a, b )
-	declare function Max intrinsic "max" ( a, b )
+	declare function min intrinsic "min" ( a, b )
+	declare function max intrinsic "max" ( a, b )
 
 	' The magnitude of a signed number or each lane.  The minimum value of an
 	' integer type stays itself, as negating it wraps
-	declare function Abs intrinsic "abs" ( value )
+	declare function abs intrinsic "abs" ( value )
 
 	' The square root, and rounding to a whole number: down, up, and to the
 	' nearest with halves away from zero.  Floating point numbers and vectors of
 	' them
-	declare function Sqrt intrinsic "sqrt" ( value )
-	declare function Floor intrinsic "floor" ( value )
-	declare function Ceil intrinsic "ceil" ( value )
-	declare function Round intrinsic "round" ( value )
+	declare function sqrt intrinsic "sqrt" ( value )
+	declare function floor intrinsic "floor" ( value )
+	declare function ceil intrinsic "ceil" ( value )
+	declare function round intrinsic "round" ( value )
 
 	' a * b + c, rounded once
-	declare function MultiplyAdd intrinsic "multiply_add" ( a, b, c )
+	declare function multiply_add intrinsic "multiply_add" ( a, b, c )
 endnamespace
 
 namespace std.simd
 	' How many lanes a vector has
-	declare function Lanes intrinsic "lanes" ( values )
+	declare function lanes intrinsic "lanes" ( values )
 
 	' The lanes of a vector combined: added, multiplied, the smallest and the
 	' largest.  Floating point lanes are added and multiplied in whatever order
 	' is fastest for the target; to fix the order, combine the lanes yourself
-	declare function Sum intrinsic "reduce_add" ( values )
-	declare function Product intrinsic "reduce_mul" ( values )
-	declare function Smallest intrinsic "reduce_min" ( values )
-	declare function Largest intrinsic "reduce_max" ( values )
+	declare function sum intrinsic "reduce_add" ( values )
+	declare function product intrinsic "reduce_mul" ( values )
+	declare function smallest intrinsic "reduce_min" ( values )
+	declare function largest intrinsic "reduce_max" ( values )
 
 	' For each lane, the lane of when_true where the mask is TRUE, otherwise of
 	' when_false.  With a Boolean, one of two values
-	declare function Select intrinsic "select" ( choice, when_true, when_false )
+	declare function select intrinsic "select" ( choice, when_true, when_false )
 
 	' A vector of lanes taken from v, or from a then b, as numbered: a's lanes
 	' first, then b's.  The lanes are constants, and there can be more or fewer
-	' than v has, e.g. Shuffle( v, 3, 2, 1, 0 ) reverses a Float32x4 and
-	' Shuffle( a, b, 0, 4 ) gives a Float32x2 of the first lane of each
-	declare function Shuffle intrinsic "shuffle" ( values )
+	' than v has, e.g. shuffle( v, 3, 2, 1, 0 ) reverses a Float32x4 and
+	' shuffle( a, b, 0, 4 ) gives a Float32x2 of the first lane of each
+	declare function shuffle intrinsic "shuffle" ( values )
 
 	' Whether any lane, or every lane, of a mask is TRUE
-	declare function Any intrinsic "any" ( choice )
-	declare function All intrinsic "all" ( choice )
+	declare function any intrinsic "any" ( choice )
+	declare function all intrinsic "all" ( choice )
 
 	' Writes the lanes of a vector to values[index] on.  The elements must
-	' exist: index to index + Lanes( value ) - 1 must be valid indices
-	declare function Store intrinsic "store" ( value, values mutable, index as Int64 )
+	' exist: index to index + lanes( value ) - 1 must be valid indices
+	declare function store intrinsic "store" ( value, values mutable, index as Int64 )
 endnamespace
 
 ' The text of a vector, its lanes in brackets: (1.0, 2.0)
 function __VectorText( values ) as String
 	var text = "("
-	for lane = 0 to std.simd.Lanes( values )
+	for lane = 0 to std.simd.lanes( values )
 		if lane > 0 then
 			text = text + ", "
 		endif
@@ -146,15 +146,15 @@ endfunction
 
 ' Exchanges two values, moving them, so it works for objects that cannot be
 ' copied
-declare function Swap intrinsic "swap" ( a mutable, b mutable )
+declare function swap intrinsic "swap" ( a mutable, b mutable )
 
 ' Moves the value out of value, which is left with the default value of its
 ' type, e.g. a null Handle or an empty array.  It moves out of what is never
 ' moved, such as a member variable or an element
-function Take( value mutable )
+function take( value mutable )
 	alias Kind = std.refl.typeof( value )
 	var result as Kind
-	Swap( result, value )
+	swap( result, value )
 	return result
 endfunction
 
@@ -193,7 +193,7 @@ operator cmp( lhs, rhs ) precedence 9 as Int32
 endoperator
 
 ' Terminates the program: a bug or a precondition violation, not an error
-declare function PreconditionViolation intrinsic "trap" ( )
+declare function precondition_violation intrinsic "trap" ( )
 
 ' Unicode, from utf8proc.  Names starting with __ can only be used in the
 ' prelude.  An offset outside units is a precondition violation, and so are
@@ -213,16 +213,16 @@ declare function __utf8proc_NFC intrinsic "utf8proc_NFC" ( units as Char8[] ) as
 declare function __utf8proc_encode_char intrinsic "utf8proc_encode_char" ( cp as CodePoint, units as Char8[] mutable )
 
 ' Whether an integer operation would overflow.  The operations themselves wrap
-declare function AddOverflows intrinsic "add_overflows" ( lhs, rhs ) as Boolean
-declare function SubOverflows intrinsic "sub_overflows" ( lhs, rhs ) as Boolean
-declare function MulOverflows intrinsic "mul_overflows" ( lhs, rhs ) as Boolean
+declare function add_overflows intrinsic "add_overflows" ( lhs, rhs ) as Boolean
+declare function sub_overflows intrinsic "sub_overflows" ( lhs, rhs ) as Boolean
+declare function mul_overflows intrinsic "mul_overflows" ( lhs, rhs ) as Boolean
 
 ' FOR loop support.  FOR i = first TO bound STEP increment runs while i has
 ' not reached bound, which is exclusive in both directions.  A negative
 ' increment counts down.  An increment of 0 is a precondition violation
 function __WithinBoundary( counter, bound, increment ) as Boolean
 	if increment = 0 then
-		PreconditionViolation( )
+		precondition_violation( )
 	endif
 	if increment < 0 then
 		return bound < counter
@@ -237,7 +237,7 @@ endfunction
 ' past bound and cannot overflow.  When the distance itself overflows, it is
 ' larger than any step
 function __CrossesBoundary( counter, bound, increment ) as Boolean
-	if SubOverflows( bound, counter ) then
+	if sub_overflows( bound, counter ) then
 		return false
 	endif
 	if increment < 0 then
@@ -253,7 +253,7 @@ endfunction
 ' Three way comparison of UTF-8 units, which orders text by code point
 function __CompareUnits( lhs as Char8[], rhs as Char8[] ) as Int32
 	var n = 0
-	while n < lhs.Size( ) and n < rhs.Size( )
+	while n < lhs.size( ) and n < rhs.size( )
 		if lhs[n] < rhs[n] then
 			return -1
 		elseif rhs[n] < lhs[n] then
@@ -261,7 +261,7 @@ function __CompareUnits( lhs as Char8[], rhs as Char8[] ) as Int32
 		endif
 		n = n + 1
 	wend
-	return lhs.Size( ) <=> rhs.Size( )
+	return lhs.size( ) <=> rhs.size( )
 endfunction
 
 ' The text of a command line parameter.  Each unit that is not part of valid
@@ -269,7 +269,7 @@ endfunction
 ' is, so a parameter's String borrows its units from C until it is changed
 function __DecodeLossy( units as Char8[] ) as String
 	var offset = 0
-	while offset < units.Size( )
+	while offset < units.size( )
 		var value as CodePoint
 		var length = __utf8proc_iterate( units, offset, value )
 		if length < 1 then
@@ -282,9 +282,9 @@ endfunction
 
 function __ReplaceInvalid( units as Char8[] ) as String
 	var result as Char8[]
-	result.Reserve( units.Size( ) )
+	result.reserve( units.size( ) )
 	var offset = 0
-	while offset < units.Size( )
+	while offset < units.size( )
 		var value as CodePoint
 		var length = __utf8proc_iterate( units, offset, value )
 		if length < 1 then
@@ -299,9 +299,9 @@ endfunction
 
 ' CodePoint( "a" ).  The string must hold exactly one code point
 function __CodePointOf( text as String ) as CodePoint
-	var points = text.CodePoints( )
-	if points.Size( ) <> 1 then
-		PreconditionViolation( )
+	var points = text.code_points( )
+	if points.size( ) <> 1 then
+		precondition_violation( )
 	endif
 	return points[0]
 endfunction
@@ -321,27 +321,27 @@ class Char
 
 	' The string must hold exactly one Char
 	function Char( text as String )
-		if text.Size( ) <> 1 then
-			PreconditionViolation( )
+		if text.size( ) <> 1 then
+			precondition_violation( )
 		endif
-		var points = text.CodePoints( )
+		var points = text.code_points( )
 		first = points[0]
-		points.Remove( 0 )
+		points.remove( 0 )
 		rest = points
 	endfunction
 
 	' For String, which makes sure that the code points are one Char
 	function __Append( value as CodePoint )
-		rest.Append( value )
+		rest.append( value )
 	endfunction
 
-	function CodePoints( ) as CodePoint[]
+	function code_points( ) as CodePoint[]
 		var result = { first }
-		result.AppendAll( rest )
+		result.append_all( rest )
 		return result
 	endfunction
 
-	function CodeUnits( ) as Char8[]
+	function code_units( ) as Char8[]
 		var result as Char8[]
 		__utf8proc_encode_char( first, result )
 		foreach value in rest
@@ -352,18 +352,18 @@ class Char
 
 	function __Compare( other as Char ) as Int32
 		var ascii = 128 as CodePoint
-		if rest.IsEmpty( ) and other.rest.IsEmpty( ) then
+		if rest.is_empty( ) and other.rest.is_empty( ) then
 			if first = other.first then
 				return 0
 			elseif first < ascii and other.first < ascii then
 				return first <=> other.first
 			endif
 		endif
-		return __CompareUnits( __utf8proc_NFC( CodeUnits( ) ), __utf8proc_NFC( other.CodeUnits( ) ) )
+		return __CompareUnits( __utf8proc_NFC( code_units( ) ), __utf8proc_NFC( other.code_units( ) ) )
 	endfunction
 
 	operator as String
-		return String( CodeUnits( ) )
+		return String( code_units( ) )
 	endoperator
 endclass
 
@@ -387,13 +387,13 @@ function __DecimalUnits( magnitude as UInt64, negative as Boolean ) as Char8[]
 	wend
 	var units as Char8[]
 	if negative then
-		units.Resize( digits + 1 )
+		units.resize( digits + 1 )
 		units[0] = 45 as Char8
 	else
-		units.Resize( digits )
+		units.resize( digits )
 	endif
 	' The digits come out last first
-	var at = units.Size( ) - 1
+	var at = units.size( ) - 1
 	rest = magnitude
 	repeat
 		units[at] = ( rest % 10 + 48 ) as Char8
@@ -406,15 +406,15 @@ endfunction
 ' The units of a float, with .0 added to a whole number so that it still reads
 ' as a float.  0 units is a precondition violation
 function __FloatUnits( units as Char8[], count as Int64 ) as Char8[]
-	units.Resize( count )
+	units.resize( count )
 	foreach unit in units
 		' ., e, and the n of inf and nan
 		if unit = 46 as Char8 or unit = 101 as Char8 or unit = 110 as Char8 then
 			return units
 		endif
 	next
-	units.Append( 46 as Char8 )
-	units.Append( 48 as Char8 )
+	units.append( 46 as Char8 )
+	units.append( 48 as Char8 )
 	return units
 endfunction
 
@@ -470,9 +470,9 @@ class String
 	' TRUE or FALSE
 	function String( value as Boolean )
 		if value then
-			units = "TRUE".CodeUnits( )
+			units = "TRUE".code_units( )
 		else
-			units = "FALSE".CodeUnits( )
+			units = "FALSE".code_units( )
 		endif
 	endfunction
 
@@ -480,11 +480,11 @@ class String
 	function String( units as Char8[] )
 		var offset = 0
 		var previous as CodePoint
-		while offset < units.Size( )
+		while offset < units.size( )
 			var value as CodePoint
 			var length = __utf8proc_iterate( units, offset, value )
 			if length < 1 then
-				PreconditionViolation( )
+				precondition_violation( )
 			endif
 			if length > 1 or ( previous = 13 as CodePoint and value = 10 as CodePoint ) then
 				ascii = false
@@ -496,73 +496,73 @@ class String
 	endfunction
 
 	' The number of Chars
-	function Size( ) as Int64
+	function size( ) as Int64
 		if ascii then
-			return units.Size( )
+			return units.size( )
 		endif
-		FindChars( )
+		find_chars( )
 		return count
 	endfunction
 
-	function CodeUnits( ) as Char8[]
+	function code_units( ) as Char8[]
 		return units
 	endfunction
 
-	' std.numeric.FromChars for a String, where start and the count are in Chars
+	' std.numeric.from_chars for a String, where start and the count are in Chars
 	function __FromChars( value mutable, start as Int64 ) as std.numeric.ParseResult
 		if ascii then
 			return std.numeric.__FromUnits( units, value, start )
 		endif
-		if start < 0 or start > Size( ) then
-			PreconditionViolation( )
+		if start < 0 or start > size( ) then
+			precondition_violation( )
 		endif
 		' Each Char of a number is one unit.  A Char with more, such as a digit
 		' with an accent, ends it
 		var number as Char8[]
-		for n = start to Size( )
-			var unit = self[n].CodeUnits( )
-			if unit.Size( ) <> 1 or not std.numeric.__InNumber( unit[0] ) then
+		for n = start to size( )
+			var unit = self[n].code_units( )
+			if unit.size( ) <> 1 or not std.numeric.__InNumber( unit[0] ) then
 				break
 			endif
-			number.Append( unit[0] )
+			number.append( unit[0] )
 		next
 		return std.numeric.__FromUnits( number, value, 0 )
 	endfunction
 
-	function CodePoints( ) as CodePoint[]
+	function code_points( ) as CodePoint[]
 		var result as CodePoint[]
 		var offset = 0
-		while offset < units.Size( )
+		while offset < units.size( )
 			var value as CodePoint
 			offset = offset + __utf8proc_iterate( units, offset, value )
-			result.Append( value )
+			result.append( value )
 		wend
 		return result
 	endfunction
 
-	function Append( other as String )
+	function append( other as String )
 		if not other.ascii then
 			ascii = false
-		elseif units.Size( ) > 0 and other.units.Size( ) > 0 then
+		elseif units.size( ) > 0 and other.units.size( ) > 0 then
 			' "\r\n" is one Char
-			if units[units.Size( ) - 1] = 13 as Char8 and other.units[0] = 10 as Char8 then
+			if units[units.size( ) - 1] = 13 as Char8 and other.units[0] = 10 as Char8 then
 				ascii = false
 			endif
 		endif
-		units.AppendAll( other.units )
+		units.append_all( other.units )
 		count = -1
 	endfunction
 
-	function Append( value as Char )
-		Append( value as String )
+	function append( value as Char )
+		append( value as String )
 	endfunction
 
 	operator []( index as Int64 ) as Char
 		if ascii then
 			return Char( ( units[index] as UInt32 ) as CodePoint )
 		endif
-		var offset = StartOf( index )
-		var stop = StopOf( offset )
+		var offset = start_of( index )
+		var stop = stop_of( offset )
 		cursor = index + 1
 		cursorOffset = stop
 		var value as CodePoint
@@ -576,33 +576,33 @@ class String
 	endoperator
 
 	operator []=( index as Int64, value as Char )
-		var start = StartOf( index )
-		var stop = StopOf( start )
-		var replacement = value.CodeUnits( )
-		var last = units.Slice( stop, units.Size( ) - stop )
-		units.Resize( start )
-		units.AppendAll( replacement )
-		units.AppendAll( last )
+		var start = start_of( index )
+		var stop = stop_of( start )
+		var replacement = value.code_units( )
+		var last = units.slice( stop, units.size( ) - stop )
+		units.resize( start )
+		units.append_all( replacement )
+		units.append_all( last )
 		' A new "\r" or "\n" could be part of "\r\n"
-		if replacement.Size( ) > 1 or replacement[0] >= 128 as Char8 or replacement[0] = 13 as Char8 or replacement[0] = 10 as Char8 then
+		if replacement.size( ) > 1 or replacement[0] >= 128 as Char8 or replacement[0] = 13 as Char8 or replacement[0] = 10 as Char8 then
 			ascii = false
 		endif
 		count = -1
 	endoperator
 
 	' Finds count and starts, when they are not known
-	private function FindChars( )
+	private function find_chars( )
 		if count >= 0 then
 			return
 		endif
 		var found = 0
 		var offset = 0
-		starts.Clear( )
-		while offset < units.Size( )
+		starts.clear( )
+		while offset < units.size( )
 			if found % 64 = 0 then
-				starts.Append( offset )
+				starts.append( offset )
 			endif
-			offset = StopOf( offset )
+			offset = stop_of( offset )
 			found = found + 1
 		wend
 		count = found
@@ -611,9 +611,9 @@ class String
 	endfunction
 
 	' The offset of a Char's first unit
-	private function StartOf( index as Int64 ) as Int64
-		if index < 0 or index >= Size( ) then
-			PreconditionViolation( )
+	private function start_of( index as Int64 ) as Int64
+		if index < 0 or index >= size( ) then
+			precondition_violation( )
 		endif
 		if ascii then
 			return index
@@ -625,21 +625,21 @@ class String
 			offset = cursorOffset
 		endif
 		while at < index
-			offset = StopOf( offset )
+			offset = stop_of( offset )
 			at = at + 1
 		wend
 		return offset
 	endfunction
 
 	' The offset after the Char that starts at offset
-	private function StopOf( offset as Int64 ) as Int64
+	private function stop_of( offset as Int64 ) as Int64
 		if ascii then
 			return offset + 1
 		endif
 		var state = 0 as Int32
 		var previous as CodePoint
 		var stop = offset + __utf8proc_iterate( units, offset, previous )
-		while stop < units.Size( )
+		while stop < units.size( )
 			var value as CodePoint
 			var length = __utf8proc_iterate( units, stop, value )
 			if __utf8proc_grapheme_break_stateful( previous, value, state ) then
@@ -652,7 +652,7 @@ class String
 	endfunction
 
 	' The units with canonically equivalent text written the same way
-	private function Normalized( ) as Char8[]
+	private function normalized( ) as Char8[]
 		if ascii then
 			return units
 		endif
@@ -663,7 +663,7 @@ class String
 	function __WriteLine( file as Int32 )
 		var offset = 0
 		' The new line is one more unit
-		while offset <= units.Size( )
+		while offset <= units.size( )
 			var written = __WriteUnits( file, units, offset )
 			if written < 1 then
 				' TODO THROW, once it is supported
@@ -676,7 +676,7 @@ class String
 	' Writes the units, with no new line, as __WriteLine does
 	function __Write( file as Int32 )
 		var offset = 0
-		while offset < units.Size( )
+		while offset < units.size( )
 			var written = __WriteText( file, units, offset )
 			if written < 1 then
 				return
@@ -687,26 +687,26 @@ class String
 
 	' Writes the units to a C FILE *.  Gives FALSE when it fails
 	unsafe function __WriteTo( file as Handle ) as Boolean
-		return units.Size( ) = 0 or __FWriteUnits( units, 1, units.Size( ) as UInt64, file ) = units.Size( ) as UInt64
+		return units.size( ) = 0 or __FWriteUnits( units, 1, units.size( ) as UInt64, file ) = units.size( ) as UInt64
 	endfunction
 
 	function __Compare( other as String ) as Int32
 		if ascii and other.ascii then
 			return __CompareUnits( units, other.units )
 		endif
-		return __CompareUnits( Normalized( ), other.Normalized( ) )
+		return __CompareUnits( normalized( ), other.normalized( ) )
 	endfunction
 endclass
 
 operator +( lhs as String, rhs as String ) precedence 4 as String
 	var result = lhs
-	result.Append( rhs )
+	result.append( rhs )
 	return result
 endoperator
 
 operator +( lhs as String, rhs as Char ) precedence 4 as String
 	var result = lhs
-	result.Append( rhs )
+	result.append( rhs )
 	return result
 endoperator
 
@@ -790,35 +790,35 @@ namespace std
 			var first = true
 			foreach element in value
 				if not first then
-					text.Append( ", " )
+					text.append( ", " )
 				endif
 				first = false
-				text.Append( std.__Text( element ) )
+				text.append( std.__Text( element ) )
 			next
-			text.Append( "}" )
+			text.append( "}" )
 			return text
-		elseif std.refl.valid( value.Size( ) ) and std.refl.valid( value[0] ) then
-			' A container: a CLASS with Size( ) and OPERATOR []
+		elseif std.refl.valid( value.size( ) ) and std.refl.valid( value[0] ) then
+			' A container: a CLASS with size( ) and OPERATOR []
 			var text = "{"
-			for n = 0 to value.Size( )
+			for n = 0 to value.size( )
 				if n > 0 then
-					text.Append( ", " )
+					text.append( ", " )
 				endif
-				text.Append( std.__Text( value[n] ) )
+				text.append( std.__Text( value[n] ) )
 			next
-			text.Append( "}" )
+			text.append( "}" )
 			return text
 		elseif std.refl.isclass( std.refl.typeof( value ) ) then
 			var text = std.refl.typename( value ) + " {"
 			var first = true
 			foreach m in std.refl.members( std.refl.typeof( value ) )
 				if not first then
-					text.Append( "," )
+					text.append( "," )
 				endif
 				first = false
-				text.Append( " " + m.name + " = " + std.__Text( std.refl.member( value, m ) ) )
+				text.append( " " + m.name + " = " + std.__Text( std.refl.member( value, m ) ) )
 			next
-			text.Append( " }" )
+			text.append( " }" )
 			return text
 		endif
 		return "<" + std.refl.typename( value ) + ">"
@@ -848,7 +848,7 @@ namespace std
 
 	' A unit of units, or 0 past the end
 	function __UnitAt( units as Char8[], at as Int64 ) as Char8
-		if at < 0 or at >= units.Size( ) then
+		if at < 0 or at >= units.size( ) then
 			return 0 as Char8
 		endif
 		return units[at]
@@ -877,27 +877,27 @@ namespace std
 	' than {}s, and what each {} says.  {{ and }} are { and }.  Gives why it is
 	' not a format, such as a { that does not end, or "" when it is one
 	function __ParseFormat( format as String, pieces as String[] mutable, specs as std.__FormatSpec[] mutable ) as String
-		var units = format.CodeUnits( )
+		var units = format.code_units( )
 		var piece as Char8[]
 		var next_index = 0
 		var at = 0
-		while at < units.Size( )
+		while at < units.size( )
 			var unit = units[at]
 			if unit = 125 as Char8 then
 				if std.__UnitAt( units, at + 1 ) <> 125 as Char8 then
 					return "a } on its own is written }}"
 				endif
-				piece.Append( unit )
+				piece.append( unit )
 				at = at + 2
 				continue
 			endif
 			if unit <> 123 as Char8 then
-				piece.Append( unit )
+				piece.append( unit )
 				at = at + 1
 				continue
 			endif
 			if std.__UnitAt( units, at + 1 ) = 123 as Char8 then
-				piece.Append( unit )
+				piece.append( unit )
 				at = at + 2
 				continue
 			endif
@@ -924,7 +924,7 @@ namespace std
 				if lead <> 0 and std.__IsAlign( std.__UnitAt( units, at + length ) ) then
 					var fill as Char8[]
 					for n = 0 to length
-						fill.Append( units[at + n] )
+						fill.append( units[at + n] )
 					next
 					spec.fill = String( fill )
 					spec.align = units[at + length]
@@ -959,7 +959,7 @@ namespace std
 					at = at + 1
 				endif
 			endif
-			if at >= units.Size( ) then
+			if at >= units.size( ) then
 				return "a { does not end with }"
 			endif
 			if units[at] <> 125 as Char8 then
@@ -968,21 +968,21 @@ namespace std
 			at = at + 1
 			var shown as Char8[]
 			for n = start to at
-				shown.Append( units[n] )
+				shown.append( units[n] )
 			next
 			spec.text = String( shown )
-			pieces.Append( String( piece ) )
+			pieces.append( String( piece ) )
 			piece = Char8[0]
-			specs.Append( spec )
+			specs.append( spec )
 		wend
-		pieces.Append( String( piece ) )
+		pieces.append( String( piece ) )
 		return ""
 	endfunction
 
 	' text padded to the spec's width with its fill.  Numbers go to the right
 	' unless the spec says otherwise, and anything else to the left
 	function __Pad( text as String, spec as std.__FormatSpec, number as Boolean ) as String
-		var count = spec.width - text.Size( )
+		var count = spec.width - text.size( )
 		if count <= 0 then
 			return text
 		endif
@@ -998,11 +998,11 @@ namespace std
 		endif
 		var result = ""
 		for n = 0 to before
-			result.Append( spec.fill )
+			result.append( spec.fill )
 		next
-		result.Append( text )
+		result.append( text )
 		for n = before to count
-			result.Append( spec.fill )
+			result.append( spec.fill )
 		next
 		return result
 	endfunction
@@ -1017,12 +1017,12 @@ namespace std
 			sign = "+"
 		endif
 		if spec.zero and spec.align = 0 as Char8 then
-			var zeros = spec.width - sign.Size( ) - prefix.Size( ) - digits.Size( )
+			var zeros = spec.width - sign.size( ) - prefix.size( ) - digits.size( )
 			var result = sign + prefix
 			for n = 0 to zeros
-				result.Append( "0" )
+				result.append( "0" )
 			next
-			result.Append( digits )
+			result.append( digits )
 			return result
 		endif
 		return std.__Pad( sign + prefix + digits, spec, true )
@@ -1032,7 +1032,7 @@ namespace std
 	' 10.  A precision or the type e is a precondition violation
 	function __IntegerText( magnitude as UInt64, negative as Boolean, spec as std.__FormatSpec ) as String
 		if spec.precision >= 0 or spec.kind = 101 as Char8 then
-			PreconditionViolation( )
+			precondition_violation( )
 		endif
 		var base = 10 as UInt64
 		var prefix = ""
@@ -1059,16 +1059,16 @@ namespace std
 		repeat
 			var digit = rest % base
 			if digit < 10 then
-				digits.Append( ( digit + 48 ) as Char8 )
+				digits.append( ( digit + 48 ) as Char8 )
 			else
-				digits.Append( ( digit + letters ) as Char8 )
+				digits.append( ( digit + letters ) as Char8 )
 			endif
 			rest = rest / base
 		until rest = 0
 		' They came out last first
-		var count = digits.Size( )
+		var count = digits.size( )
 		for n = 0 to count / 2
-			Swap( digits[n], digits[count - 1 - n] )
+			swap( digits[n], digits[count - 1 - n] )
 		next
 		return std.__NumberLayout( negative, prefix, String( digits ), spec )
 	endfunction
@@ -1088,13 +1088,13 @@ namespace std
 	' gives a precision or the type e
 	function __FloatLayout( text as String, spec as std.__FormatSpec ) as String
 		if spec.kind <> 0 as Char8 and spec.kind <> 101 as Char8 then
-			PreconditionViolation( )
+			precondition_violation( )
 		endif
-		var units = text.CodeUnits( )
-		if units.Size( ) > 0 and units[0] = 45 as Char8 then
+		var units = text.code_units( )
+		if units.size( ) > 0 and units[0] = 45 as Char8 then
 			var digits as Char8[]
-			for n = 1 to units.Size( )
-				digits.Append( units[n] )
+			for n = 1 to units.size( )
+				digits.append( units[n] )
 			next
 			return std.__NumberLayout( true, "", String( digits ), spec )
 		endif
@@ -1103,15 +1103,15 @@ namespace std
 
 	unsafe function __PreciseText( value as Float64, spec as std.__FormatSpec ) as String
 		var units = Char8[320 + spec.precision]
-		var count = __Float64ToCharsPrecise( value, units, units.Size( ), spec.precision, spec.kind = 101 as Char8 )
-		units.Resize( count )
+		var count = __Float64ToCharsPrecise( value, units, units.size( ), spec.precision, spec.kind = 101 as Char8 )
+		units.resize( count )
 		return String( units )
 	endfunction
 
 	unsafe function __PreciseText( value as Float32, spec as std.__FormatSpec ) as String
 		var units = Char8[320 + spec.precision]
-		var count = __Float32ToCharsPrecise( value, units, units.Size( ), spec.precision, spec.kind = 101 as Char8 )
-		units.Resize( count )
+		var count = __Float32ToCharsPrecise( value, units, units.size( ), spec.precision, spec.kind = 101 as Char8 )
+		units.resize( count )
 		return String( units )
 	endfunction
 
@@ -1136,14 +1136,14 @@ namespace std
 		endif
 		' The rest are for numbers
 		if spec.plus or spec.alternate or spec.zero or spec.kind <> 0 as Char8 then
-			PreconditionViolation( )
+			precondition_violation( )
 		endif
 		var text = std.__Text( value )
-		if spec.precision >= 0 and text.Size( ) > spec.precision then
+		if spec.precision >= 0 and text.size( ) > spec.precision then
 			' At most precision Chars
 			var shorter = ""
 			for n = 0 to spec.precision
-				shorter.Append( text[n] )
+				shorter.append( text[n] )
 			next
 			text = shorter
 		endif
@@ -1152,10 +1152,10 @@ namespace std
 
 	' The text of a parsed format, with each {} replaced by its argument's
 	function __Assemble( known as std.__ParsedFormat, ...args ) as String
-		var texts = String[known.specs.Size( )]
+		var texts = String[known.specs.size( )]
 		var k = 0
 		foreach a in args
-			for n = 0 to known.specs.Size( )
+			for n = 0 to known.specs.size( )
 				if known.specs[n].index = k then
 					texts[n] = std.__Formatted( a, known.specs[n] )
 				endif
@@ -1163,12 +1163,12 @@ namespace std
 			k = k + 1
 		next
 		var result = known.pieces[0]
-		for n = 0 to known.specs.Size( )
-			if known.specs[n].index >= args.Size( ) then
-				PreconditionViolation( )
+		for n = 0 to known.specs.size( )
+			if known.specs[n].index >= args.size( ) then
+				precondition_violation( )
 			endif
-			result.Append( texts[n] )
-			result.Append( known.pieces[n + 1] )
+			result.append( texts[n] )
+			result.append( known.pieces[n + 1] )
 		next
 		return result
 	endfunction
@@ -1190,38 +1190,38 @@ namespace std
 		var problem = std.__ParseFormat( format, known.pieces, known.specs )
 		var start = "The format \"" + format + "\" of " + name + ": "
 		if problem <> "" then
-			std.CompileError( start + problem )
+			std.compile_error( start + problem )
 		endif
 		var types as String[]
 		var type_units as Char8[]
-		foreach unit in kinds.CodeUnits( )
+		foreach unit in kinds.code_units( )
 			if unit = 59 as Char8 then
-				types.Append( String( type_units ) )
+				types.append( String( type_units ) )
 				type_units = Char8[0]
 			else
-				type_units.Append( unit )
+				type_units.append( unit )
 			endif
 		next
 		foreach spec in known.specs
-			if spec.index >= types.Size( ) then
-				var count = "are only " + types.Size( ) as String + " arguments"
-				if types.Size( ) = 1 then
+			if spec.index >= types.size( ) then
+				var count = "are only " + types.size( ) as String + " arguments"
+				if types.size( ) = 1 then
 					count = "is only 1 argument"
 				endif
-				std.CompileError( start + spec.text + " is argument " + spec.index as String + ", but there " + count )
+				std.compile_error( start + spec.text + " is argument " + spec.index as String + ", but there " + count )
 			endif
 			var type_name = types[spec.index]
 			var integer = std.__IsIntegerName( type_name )
 			var floating = std.__IsFloatName( type_name )
 			var described = start + spec.text + " is for argument " + spec.index as String + ", whose type is " + type_name + ", but "
 			if not integer and not floating and ( spec.plus or spec.alternate or spec.zero or spec.kind <> 0 as Char8 ) then
-				std.CompileError( described + "+, #, 0 and a type are for numbers" )
+				std.compile_error( described + "+, #, 0 and a type are for numbers" )
 			endif
 			if integer and ( spec.precision >= 0 or spec.kind = 101 as Char8 ) then
-				std.CompileError( described + "an integer has no precision or e" )
+				std.compile_error( described + "an integer has no precision or e" )
 			endif
 			if floating and spec.kind <> 0 as Char8 and spec.kind <> 101 as Char8 then
-				std.CompileError( described + "x, X, o and b are for integers" )
+				std.compile_error( described + "x, X, o and b are for integers" )
 			endif
 		next
 		return known
@@ -1255,15 +1255,15 @@ namespace std
 		endif
 		var parsed as std.__ParsedFormat
 		if std.__ParseFormat( format, parsed.pieces, parsed.specs ) <> "" then
-			PreconditionViolation( )
+			precondition_violation( )
 		endif
 		return std.__Assemble( parsed, ...args )
 	endfunction
 
 	' format with each {} replaced by the text of the next of args, and each
 	' {n} by the text of args[n], laid out as its spec says, e.g. {:>8.2}
-	function Format( format as String const, ...args ) as String
-		return std.__Format( "std.Format", format, ...args )
+	function format( format as String const, ...args ) as String
+		return std.__Format( "std.format", format, ...args )
 	endfunction
 endnamespace
 
@@ -1271,31 +1271,31 @@ namespace std.io
 	' Writes the text of a value to standard output, as it is, with no new line.
 	' It is written directly, not kept in a buffer, so it is not lost if the
 	' program ends abruptly
-	function Print( value )
+	function print( value )
 		std.__Text( value ).__Write( 1 )
 	endfunction
 
-	' Writes std.Format( format, ... ) to standard output
-	function Print( format as String const, first, ...rest )
-		std.__Format( "std.io.Print", format, first, ...rest ).__Write( 1 )
+	' Writes std.format( format, ... ) to standard output
+	function print( format as String const, first, ...rest )
+		std.__Format( "std.io.print", format, first, ...rest ).__Write( 1 )
 	endfunction
 
 	' The same, followed by a new line
-	function PrintLn( value )
+	function println( value )
 		std.__Text( value ).__WriteLine( 1 )
 	endfunction
 
-	function PrintLn( format as String const, first, ...rest )
-		std.__Format( "std.io.PrintLn", format, first, ...rest ).__WriteLine( 1 )
+	function println( format as String const, first, ...rest )
+		std.__Format( "std.io.println", format, first, ...rest ).__WriteLine( 1 )
 	endfunction
 
 	' A new line
-	function PrintLn( )
+	function println( )
 		"".__WriteLine( 1 )
 	endfunction
 
 	' Writes text and a new line to standard error, directly, as Print does
-	function PrintError( text as String )
+	function print_error( text as String )
 		text.__WriteLine( 2 )
 	endfunction
 endnamespace
@@ -1312,7 +1312,7 @@ declare function __Float64FromBytes lib "basically_runtime" alias "basically_flo
 declare function __Float32FromBytes lib "basically_runtime" alias "basically_float32_from_chars" ( units as Byte[], size as Int64, start as Int64, value as Float32 mutable, status as Int32 mutable ) as Int64
 
 namespace std.numeric
-	' What FromChars did
+	' What from_chars did
 	class ParseResult
 		const parsed = 0
 		const not_a_number = 1
@@ -1331,7 +1331,7 @@ namespace std.numeric
 			self.status = status
 		endfunction
 
-		function Ok( ) as Boolean
+		function ok( ) as Boolean
 			return status = parsed
 		endfunction
 	endclass
@@ -1341,16 +1341,16 @@ namespace std.numeric
 	' a - when negative.  A + or a space before it is not part of a number, and
 	' the locale is never used.  value is only changed when there is a number
 	' that fits its type.  A start past the end is a precondition violation
-	function FromChars( text as String, value mutable, start as Int64 = 0 ) as std.numeric.ParseResult
+	function from_chars( text as String, value mutable, start as Int64 = 0 ) as std.numeric.ParseResult
 		return text.__FromChars( value, start )
 	endfunction
 
-	function FromChars( units as Char8[], value mutable, start as Int64 = 0 ) as std.numeric.ParseResult
+	function from_chars( units as Char8[], value mutable, start as Int64 = 0 ) as std.numeric.ParseResult
 		return std.numeric.__FromUnits( units, value, start )
 	endfunction
 
 	' The bytes are ASCII text
-	function FromChars( bytes as Byte[], value mutable, start as Int64 = 0 ) as std.numeric.ParseResult
+	function from_chars( bytes as Byte[], value mutable, start as Int64 = 0 ) as std.numeric.ParseResult
 		return std.numeric.__FromUnits( bytes, value, start )
 	endfunction
 
@@ -1362,33 +1362,33 @@ namespace std.numeric
 
 	' units is a Char8[] or a Byte[]
 	function __FromUnits( units, value mutable, start as Int64 ) as std.numeric.ParseResult
-		if start < 0 or start > units.Size( ) then
-			PreconditionViolation( )
+		if start < 0 or start > units.size( ) then
+			precondition_violation( )
 		endif
 		return std.numeric.__ParseNumber( units, value, start )
 	endfunction
 
 	unsafe function __ParseNumber( units as Char8[], value as Float64 mutable, start as Int64 ) as std.numeric.ParseResult
 		var status = 0 as Int32
-		var count = __Float64FromUnits( units, units.Size( ), start, value, status )
+		var count = __Float64FromUnits( units, units.size( ), start, value, status )
 		return std.numeric.ParseResult( count, status )
 	endfunction
 
 	unsafe function __ParseNumber( units as Char8[], value as Float32 mutable, start as Int64 ) as std.numeric.ParseResult
 		var status = 0 as Int32
-		var count = __Float32FromUnits( units, units.Size( ), start, value, status )
+		var count = __Float32FromUnits( units, units.size( ), start, value, status )
 		return std.numeric.ParseResult( count, status )
 	endfunction
 
 	unsafe function __ParseNumber( units as Byte[], value as Float64 mutable, start as Int64 ) as std.numeric.ParseResult
 		var status = 0 as Int32
-		var count = __Float64FromBytes( units, units.Size( ), start, value, status )
+		var count = __Float64FromBytes( units, units.size( ), start, value, status )
 		return std.numeric.ParseResult( count, status )
 	endfunction
 
 	unsafe function __ParseNumber( units as Byte[], value as Float32 mutable, start as Int64 ) as std.numeric.ParseResult
 		var status = 0 as Int32
-		var count = __Float32FromBytes( units, units.Size( ), start, value, status )
+		var count = __Float32FromBytes( units, units.size( ), start, value, status )
 		return std.numeric.ParseResult( count, status )
 	endfunction
 
@@ -1400,7 +1400,7 @@ namespace std.numeric
 		var at = start
 		var negative = false
 		' Only a signed type can have a -.  0 - 1 wraps in the others
-		if zero - 1 as Kind < zero and at < units.Size( ) then
+		if zero - 1 as Kind < zero and at < units.size( ) then
 			if units[at] as UInt8 = 45 as UInt8 then
 				negative = true
 				at = at + 1
@@ -1409,7 +1409,7 @@ namespace std.numeric
 		var first = at
 		var result = zero
 		var fits = true
-		while at < units.Size( )
+		while at < units.size( )
 			var unit = units[at] as UInt8
 			if unit < 48 as UInt8 or unit > 57 as UInt8 then
 				break
@@ -1417,17 +1417,17 @@ namespace std.numeric
 			' All of the digits are read, even when they do not fit
 			if fits then
 				var digit = ( unit - 48 as UInt8 ) as Kind
-				if MulOverflows( result, ten ) then
+				if mul_overflows( result, ten ) then
 					fits = false
 				else
 					result = result * ten
 					' A negative number is made downwards, as the lowest value has no
 					' positive one
 					if negative then
-						fits = not SubOverflows( result, digit )
+						fits = not sub_overflows( result, digit )
 						result = result - digit
 					else
-						fits = not AddOverflows( result, digit )
+						fits = not add_overflows( result, digit )
 						result = result + digit
 					endif
 				endif
@@ -1470,19 +1470,19 @@ declare function __ReadStandardInput lib "c" alias "read" ( file as Int32, units
 ' errno is read first, as other calls can change it
 unsafe function __FileFailed( what as String, path as String )
 	var code as Int32[]
-	CopyFromHandle( __ErrnoLocation( ), 1, code )
+	copy_from_handle( __ErrnoLocation( ), 1, code )
 	var reason = __StrError( code[0] )
 	var units as Char8[]
-	CopyFromHandle( reason, __StrLen( reason ) as Int64, units )
+	copy_from_handle( reason, __StrLen( reason ) as Int64, units )
 	throw ErrorType( what + " " + path + ": " + __DecodeLossy( units ), code[0] )
 endfunction
 
 ' The units as bytes, without looking at them
 unsafe function __AsBytes( units as Char8[] ) as Byte[]
 	var bytes as Byte[]
-	bytes.Resize( units.Size( ) )
-	if units.Size( ) > 0 then
-		__UnitsToBytes( bytes, units, units.Size( ) as UInt64 )
+	bytes.resize( units.size( ) )
+	if units.size( ) > 0 then
+		__UnitsToBytes( bytes, units, units.size( ) as UInt64 )
 	endif
 	return bytes
 endfunction
@@ -1500,38 +1500,38 @@ namespace std.io
 		private var position = 0
 		private var ended = false
 
-		' A file that is not open, such as what Take( ) leaves
+		' A file that is not open, such as what take( ) leaves
 		function File( )
 		endfunction
 
 		unsafe function File( path as String, mode as String )
 			self.path = path
 			file = __FOpen( path, mode )
-			if IsNull( file ) then
+			if is_null( file ) then
 				__FileFailed( "Cannot open", path )
 			endif
 		endfunction
 
 		' A destructor cannot throw, so closing that fails here stops the program.
-		' Close( ) first to catch it
+		' close( ) first to catch it
 		unsafe function ~File( )
-			if not IsNull( file ) then
+			if not is_null( file ) then
 				if __FClose( file ) <> 0 then
 					__PError( "Cannot close " + path )
-					PreconditionViolation( )
+					precondition_violation( )
 				endif
 			endif
 		endfunction
 
-		unsafe function IsOpen( ) as Boolean
-			return not IsNull( file )
+		unsafe function is_open( ) as Boolean
+			return not is_null( file )
 		endfunction
 
 		' Closes the file now, rather than when it ends
-		unsafe function Close( )
-			var h = Take( file )
-			if IsNull( h ) then
-				PreconditionViolation( )
+		unsafe function close( )
+			var h = take( file )
+			if is_null( h ) then
+				precondition_violation( )
 			endif
 			if __FClose( h ) <> 0 then
 				__FileFailed( "Cannot close", path )
@@ -1539,19 +1539,19 @@ namespace std.io
 		endfunction
 
 		' Reads more of the file into the buffer.  Gives FALSE at the end
-		private unsafe function Fill( ) as Boolean
-			if IsNull( file ) then
-				PreconditionViolation( )
+		private unsafe function fill( ) as Boolean
+			if is_null( file ) then
+				precondition_violation( )
 			endif
 			if ended then
 				return false
 			endif
 			if position > 0 then
-				buffer.Remove( 0, position )
+				buffer.remove( 0, position )
 				position = 0
 			endif
 			var chunk as Char8[]
-			chunk.Resize( 65536 )
+			chunk.resize( 65536 )
 			var count = __FReadUnits( chunk, 1, 65536, file ) as Int64
 			if count < 65536 then
 				if __FError( file ) <> 0 then
@@ -1559,15 +1559,15 @@ namespace std.io
 				endif
 				ended = true
 			endif
-			chunk.Resize( count )
-			buffer.AppendAll( chunk )
+			chunk.resize( count )
+			buffer.append_all( chunk )
 			return count > 0
 		endfunction
 
 		' TRUE when everything has been read
-		unsafe function AtEnd( ) as Boolean
-			while position = buffer.Size( )
-				if not Fill( ) then
+		unsafe function at_end( ) as Boolean
+			while position = buffer.size( )
+				if not fill( ) then
 					return true
 				endif
 			wend
@@ -1575,28 +1575,28 @@ namespace std.io
 		endfunction
 
 		' The next line, without its "\n" or "\r\n".  At the end it is empty, so use
-		' AtEnd( ) to tell the end from an empty line.  Units that are not valid
+		' at_end( ) to tell the end from an empty line.  Units that are not valid
 		' UTF-8 become U+FFFD
-		unsafe function ReadLine( ) as String
+		unsafe function read_line( ) as String
 			var searched = position
 			loop
-				while searched < buffer.Size( )
+				while searched < buffer.size( )
 					if buffer[searched] = 10 as Char8 then
 						var stop = searched
 						if stop > position and buffer[stop - 1] = 13 as Char8 then
 							stop = stop - 1
 						endif
-						var line = buffer.Slice( position, stop - position )
+						var line = buffer.slice( position, stop - position )
 						position = searched + 1
 						return __DecodeLossy( line )
 					endif
 					searched = searched + 1
 				wend
 				var done = position
-				if not Fill( ) then
+				if not fill( ) then
 					' The last line, which has no "\n"
-					var line = buffer.Slice( position, buffer.Size( ) - position )
-					position = buffer.Size( )
+					var line = buffer.slice( position, buffer.size( ) - position )
+					position = buffer.size( )
 					return __DecodeLossy( line )
 				endif
 				' Fill moved what was left to the start
@@ -1606,43 +1606,43 @@ namespace std.io
 
 		' The rest of the file as text.  Units that are not valid UTF-8 become
 		' U+FFFD
-		unsafe function ReadText( ) as String
-			return __DecodeLossy( RestOf( ) )
+		unsafe function read_text( ) as String
+			return __DecodeLossy( rest_of( ) )
 		endfunction
 
 		' The rest of the file, exactly as it is
-		unsafe function ReadBytes( ) as Byte[]
-			return __AsBytes( RestOf( ) )
+		unsafe function read_bytes( ) as Byte[]
+			return __AsBytes( rest_of( ) )
 		endfunction
 
 		' Up to count more bytes of the file.  Fewer at the end
-		unsafe function ReadBytes( count as Int64 ) as Byte[]
-			while buffer.Size( ) - position < count
-				if not Fill( ) then
+		unsafe function read_bytes( count as Int64 ) as Byte[]
+			while buffer.size( ) - position < count
+				if not fill( ) then
 					break
 				endif
 			wend
-			var available = buffer.Size( ) - position
+			var available = buffer.size( ) - position
 			var size = count
 			if available < size then
 				size = available
 			endif
-			var units = buffer.Slice( position, size )
+			var units = buffer.slice( position, size )
 			position = position + size
 			return __AsBytes( units )
 		endfunction
 
-		private unsafe function RestOf( ) as Char8[]
-			while Fill( )
+		private unsafe function rest_of( ) as Char8[]
+			while fill( )
 			wend
-			var units = buffer.Slice( position, buffer.Size( ) - position )
-			position = buffer.Size( )
+			var units = buffer.slice( position, buffer.size( ) - position )
+			position = buffer.size( )
 			return units
 		endfunction
 
-		unsafe function Write( text as String )
-			if IsNull( file ) then
-				PreconditionViolation( )
+		unsafe function write( text as String )
+			if is_null( file ) then
+				precondition_violation( )
 			endif
 			if not text.__WriteTo( file ) then
 				__FileFailed( "Cannot write", path )
@@ -1650,115 +1650,115 @@ namespace std.io
 		endfunction
 
 		' Writes text and a new line
-		unsafe function WriteLine( text as String )
-			Write( text )
-			Write( "\n" )
+		unsafe function write_line( text as String )
+			write( text )
+			write( "\n" )
 		endfunction
 
-		' Writes the text of a value, as std.io.Print does, but to the file, which
+		' Writes the text of a value, as std.io.print does, but to the file, which
 		' keeps it in its buffer
-		function Print( value )
-			Write( std.__Text( value ) )
+		function print( value )
+			write( std.__Text( value ) )
 		endfunction
 
-		' Writes std.Format( format, ... )
-		function Print( format as String const, first, ...rest )
-			Write( std.__Format( "std.io.File.Print", format, first, ...rest ) )
+		' Writes std.format( format, ... )
+		function print( format as String const, first, ...rest )
+			write( std.__Format( "std.io.File.print", format, first, ...rest ) )
 		endfunction
 
 		' The same, followed by a new line
-		function PrintLn( value )
-			WriteLine( std.__Text( value ) )
+		function println( value )
+			write_line( std.__Text( value ) )
 		endfunction
 
-		function PrintLn( format as String const, first, ...rest )
-			WriteLine( std.__Format( "std.io.File.PrintLn", format, first, ...rest ) )
+		function println( format as String const, first, ...rest )
+			write_line( std.__Format( "std.io.File.println", format, first, ...rest ) )
 		endfunction
 
 		' A new line
-		function PrintLn( )
-			Write( "\n" )
+		function println( )
+			write( "\n" )
 		endfunction
 
-		unsafe function WriteBytes( bytes as Byte[] )
-			if IsNull( file ) then
-				PreconditionViolation( )
+		unsafe function write_bytes( bytes as Byte[] )
+			if is_null( file ) then
+				precondition_violation( )
 			endif
-			if bytes.Size( ) > 0 and __FWriteBytes( bytes, 1, bytes.Size( ) as UInt64, file ) <> bytes.Size( ) as UInt64 then
+			if bytes.size( ) > 0 and __FWriteBytes( bytes, 1, bytes.size( ) as UInt64, file ) <> bytes.size( ) as UInt64 then
 				__FileFailed( "Cannot write", path )
 			endif
 		endfunction
 
 		' Writes what the file keeps in its buffer now, rather than later
-		unsafe function Flush( )
-			if IsNull( file ) or __FFlush( file ) <> 0 then
+		unsafe function flush( )
+			if is_null( file ) or __FFlush( file ) <> 0 then
 				__FileFailed( "Cannot write", path )
 			endif
 		endfunction
 	endclass
 
 	' Opens a file to read it from the start
-	function OpenRead( path as String ) as std.io.File
+	function open_read( path as String ) as std.io.File
 		var f = std.io.File( path, "rb" )
 		return f
 	endfunction
 
 	' Opens a file to write, which makes it empty, or makes it if there is none
-	function OpenWrite( path as String ) as std.io.File
+	function open_write( path as String ) as std.io.File
 		var f = std.io.File( path, "wb" )
 		return f
 	endfunction
 
 	' Opens a file to write at its end, or makes it if there is none
-	function OpenAppend( path as String ) as std.io.File
+	function open_append( path as String ) as std.io.File
 		var f = std.io.File( path, "ab" )
 		return f
 	endfunction
 
 	' The whole of a file as text.  Units that are not valid UTF-8 become U+FFFD
-	function ReadText( path as String ) as String
-		var f = std.io.OpenRead( path )
-		return f.ReadText( )
+	function read_text( path as String ) as String
+		var f = std.io.open_read( path )
+		return f.read_text( )
 	endfunction
 
 	' The whole of a file, exactly as it is
-	function ReadBytes( path as String ) as Byte[]
-		var f = std.io.OpenRead( path )
-		return f.ReadBytes( )
+	function read_bytes( path as String ) as Byte[]
+		var f = std.io.open_read( path )
+		return f.read_bytes( )
 	endfunction
 
 	' Makes the file hold just text
-	function WriteText( path as String, text as String )
-		var f = std.io.OpenWrite( path )
-		f.Write( text )
-		f.Close( )
+	function write_text( path as String, text as String )
+		var f = std.io.open_write( path )
+		f.write( text )
+		f.close( )
 	endfunction
 
 	' Makes the file hold just bytes
-	function WriteBytes( path as String, bytes as Byte[] )
-		var f = std.io.OpenWrite( path )
-		f.WriteBytes( bytes )
-		f.Close( )
+	function write_bytes( path as String, bytes as Byte[] )
+		var f = std.io.open_write( path )
+		f.write_bytes( bytes )
+		f.close( )
 	endfunction
 
 	' Adds text to the end of the file
-	function AppendText( path as String, text as String )
-		var f = std.io.OpenAppend( path )
-		f.Write( text )
-		f.Close( )
+	function append_text( path as String, text as String )
+		var f = std.io.open_append( path )
+		f.write( text )
+		f.close( )
 	endfunction
 
 	' TRUE when the file exists and can be read
-	unsafe function FileExists( path as String ) as Boolean
+	unsafe function file_exists( path as String ) as Boolean
 		var h = __FOpen( path, "rb" )
-		if IsNull( h ) then
+		if is_null( h ) then
 			return false
 		endif
 		__FClose( h )
 		return true
 	endfunction
 
-	unsafe function DeleteFile( path as String )
+	unsafe function delete_file( path as String )
 		if __Remove( path ) <> 0 then
 			__FileFailed( "Cannot delete", path )
 		endif
@@ -1767,18 +1767,18 @@ namespace std.io
 	' The next line of standard input, without its "\n" or "\r\n".  At the end it
 	' is empty.  It reads one unit at a time, so it never reads past the line, and
 	' other programs can read the rest
-	unsafe function ReadLine( ) as String
+	unsafe function read_line( ) as String
 		var line as Char8[]
 		var unit as Char8[]
-		unit.Resize( 1 )
+		unit.resize( 1 )
 		while __ReadStandardInput( 0, unit, 1 ) = 1
 			if unit[0] = 10 as Char8 then
 				break
 			endif
-			line.Append( unit[0] )
+			line.append( unit[0] )
 		wend
-		if line.Size( ) > 0 and line[line.Size( ) - 1] = 13 as Char8 then
-			line.Pop( )
+		if line.size( ) > 0 and line[line.size( ) - 1] = 13 as Char8 then
+			line.pop( )
 		endif
 		return __DecodeLossy( line )
 	endfunction
@@ -1811,19 +1811,19 @@ class Optional( of T )
 		held.value = value
 	endfunction
 
-	function HasValue( ) as Boolean
+	function has_value( ) as Boolean
 		return held.full
 	endfunction
 
 	' A copy of the value.  With no value, a precondition violation
-	function Value( ) as T where std.refl.copyable( T )
+	function value( ) as T where std.refl.copyable( T )
 		if not held.full then
-			PreconditionViolation( )
+			precondition_violation( )
 		endif
 		return held.value
 	endfunction
 
-	function ValueOr( fallback as T ) as T where std.refl.copyable( T )
+	function value_or( fallback as T ) as T where std.refl.copyable( T )
 		if held.full then
 			return held.value
 		endif
@@ -1832,14 +1832,14 @@ class Optional( of T )
 
 	' Moves the value out, which leaves nothing.  With no value, a precondition
 	' violation
-	function Take( ) as T
+	function take( ) as T
 		if not held.full then
-			PreconditionViolation( )
+			precondition_violation( )
 		endif
 		return __TakeValue( held )
 	endfunction
 
-	function Clear( )
+	function clear( )
 		held = __Maybe( of T )( )
 	endfunction
 
@@ -1867,9 +1867,277 @@ operator <>( of T )( lhs as Optional( of T ), rhs as Optional( of T ) ) preceden
 	return not lhs.__Same( rhs )
 endoperator
 
+' The methods of arrays that are written here: a.find( x ) is a call of
+' __array_find( a, x ), and so on.  values is untyped so that it can be a fixed
+' array too
+function __has_equals( T as Type const ) as Boolean
+	return std.refl.valid( std.refl.value( T ) = std.refl.value( T ) )
+endfunction
+
+function __has_less( T as Type const ) as Boolean
+	return std.refl.valid( std.refl.value( T ) < std.refl.value( T ) )
+endfunction
+
+' Whether test is a function that takes a T and gives a Boolean
+function __tests( F as Type const, T as Type const ) as Boolean
+	return std.refl.valid( not std.refl.value( F )( std.refl.value( T ) ) )
+endfunction
+
+' Whether before is a function that takes two Ts and gives a Boolean
+function __orders( F as Type const, T as Type const ) as Boolean
+	return std.refl.valid( not std.refl.value( F )( std.refl.value( T ), std.refl.value( T ) ) )
+endfunction
+
+' Whether a T is only its bytes, so that copying one is fast
+function __is_plain( T as Type const ) as Boolean
+	return not std.refl.isclass( T ) and not std.refl.valid( std.refl.rank( T ) )
+endfunction
+
+function __is_float( T as Type const ) as Boolean
+	return T is Float32 or T is Float64
+endfunction
+
+function __is_integer( T as Type const ) as Boolean
+	return __is_plain( T ) and std.refl.valid( std.refl.value( T ) & std.refl.value( T ) )
+endfunction
+
+function __array_find( values, value, start as Int64 = 0 ) as Optional( of Int64 ) where __has_equals( std.refl.typeof( value ) )
+	for i = start to const values.size( )
+		if values[i] = value then
+			return std.some( i )
+		endif
+	next
+	return Optional( of Int64 )( )
+endfunction
+
+function __array_find_if( of F )( values, test as F, start as Int64 = 0 ) as Optional( of Int64 ) where __tests( F, std.refl.elementtype( std.refl.typeof( values ) ) )
+	for i = start to const values.size( )
+		if test( values[i] ) then
+			return std.some( i )
+		endif
+	next
+	return Optional( of Int64 )( )
+endfunction
+
+function __array_contains( values, value ) as Boolean where __has_equals( std.refl.typeof( value ) )
+	foreach element in values
+		if element = value then
+			return true
+		endif
+	next
+	return false
+endfunction
+
+function __array_contains_if( of F )( values, test as F ) as Boolean where __tests( F, std.refl.elementtype( std.refl.typeof( values ) ) )
+	foreach element in values
+		if test( element ) then
+			return true
+		endif
+	next
+	return false
+endfunction
+
+' The order of sort( ): <, with every NaN after the numbers
+function __sorts_before( of T )( a as T, b as T ) as Boolean
+	if __is_float( T ) then
+		return a < b or ( b <> b and a = a )
+	else
+		return a < b
+	endif
+endfunction
+
+' The items in order, those that are equal in the order they were.  Whatever
+' before gives, the result has each item once
+function __merge_sorted( of T, F )( items as T[], before as F ) as T[]
+	var from = items
+	var into = items
+	var size = from.size( )
+	' Short runs are sorted by insertion, and then merged
+	var width = 12
+	for start = 0 to size step width
+		for i = start + 1 to std.math.min( start + width, size )
+			var item = from[i]
+			var at = i
+			while at > start and before( item, from[at - 1] )
+				from[at] = from[at - 1]
+				at = at - 1
+			wend
+			from[at] = item
+		next
+	next
+	while width < size
+		for start = 0 to size step width * 2
+			var middle = std.math.min( start + width, size )
+			var last = std.math.min( middle + width, size )
+			var left = start
+			var right = middle
+			for i = start to last
+				if left < middle and ( right >= last or not before( from[right], from[left] ) ) then
+					into[i] = from[left]
+					left = left + 1
+				else
+					into[i] = from[right]
+					right = right + 1
+				endif
+			next
+		next
+		swap( from, into )
+		width = width * 2
+	wend
+	return from
+endfunction
+
+' values only change once before has been called for the last time, so they are
+' as they were when it throws
+function __array_sort_by( of F )( values mutable, before as F ) where __orders( F, std.refl.elementtype( std.refl.typeof( values ) ) )
+	alias Item = std.refl.elementtype( std.refl.typeof( values ) )
+	var size = values.size( )
+	if __is_plain( Item ) then
+		var items = Item[size]
+		for i = 0 to size
+			items[i] = values[i]
+		next
+		items = __merge_sorted( items, before )
+		for i = 0 to size
+			values[i] = items[i]
+		next
+	else
+		' Where each element comes from is sorted, as they may not be copyable
+		var order = Int64[size]
+		for i = 0 to size
+			order[i] = i
+		next
+		order = __merge_sorted( order, function( a as Int64, b as Int64 ) before( values[a], values[b] ) )
+		for start = 0 to size
+			' Follows the elements that take each other's places
+			var at = start
+			while order[at] <> start
+				var from = order[at]
+				swap( values[at], values[from] )
+				order[at] = at
+				at = from
+			wend
+			order[at] = at
+		next
+	endif
+endfunction
+
+function __array_sort( values mutable ) where __has_less( std.refl.elementtype( std.refl.typeof( values ) ) )
+	if __is_integer( std.refl.elementtype( std.refl.typeof( values ) ) ) then
+		' Equal integers cannot be told apart
+		__array_unstable_sort( values )
+	else
+		__array_sort_by( values, function( a, b ) __sorts_before( a, b ) )
+	endif
+endfunction
+
+function __array_unstable_sort( values mutable ) where __has_less( std.refl.elementtype( std.refl.typeof( values ) ) )
+	__array_unstable_sort_by( values, function( a, b ) __sorts_before( a, b ) )
+endfunction
+
+' Elements only change places, so all are there when before throws
+function __array_unstable_sort_by( of F )( values mutable, before as F ) where __orders( F, std.refl.elementtype( std.refl.typeof( values ) ) )
+	var limit = 0
+	var size = values.size( )
+	while size > 0
+		size = size / 2
+		limit = limit + 2
+	wend
+	__quick_sort( values, 0, values.size( ), limit, before )
+endfunction
+
+' Sorts values[first] to values[last - 1].  After limit bad choices of the
+' middle value, it changes to a heap sort, which is never slow
+function __quick_sort( of F )( values mutable, first as Int64, last as Int64, limit as Int64, before as F )
+	var begin = first
+	var finish = last
+	var remaining = limit
+	while finish - begin > 16
+		if remaining = 0 then
+			__heap_sort( values, begin, finish, before )
+			return
+		endif
+		remaining = remaining - 1
+		' The middle one of three goes first
+		var low = begin + 1
+		var middle = begin + ( finish - begin ) / 2
+		var high = finish - 1
+		if before( values[middle], values[low] ) then
+			swap( low, middle )
+		endif
+		if before( values[high], values[middle] ) then
+			middle = high
+			if before( values[middle], values[low] ) then
+				middle = low
+			endif
+		endif
+		swap( values[begin], values[middle] )
+		var i = begin + 1
+		var j = finish - 1
+		loop
+			while i <= j and before( values[i], values[begin] )
+				i = i + 1
+			wend
+			while i <= j and before( values[begin], values[j] )
+				j = j - 1
+			wend
+			if i >= j then
+				break
+			endif
+			swap( values[i], values[j] )
+			i = i + 1
+			j = j - 1
+		endloop
+		if j > begin then
+			swap( values[begin], values[j] )
+		endif
+		' The smaller part first, so that few calls are active at once
+		if j - begin < finish - j then
+			__quick_sort( values, begin, j, remaining, before )
+			begin = j + 1
+		else
+			__quick_sort( values, j + 1, finish, remaining, before )
+			finish = j
+		endif
+	wend
+	for i = begin + 1 to finish
+		var at = i
+		while at > begin and before( values[at], values[at - 1] )
+			swap( values[at], values[at - 1] )
+			at = at - 1
+		wend
+	next
+endfunction
+
+function __heap_sort( of F )( values mutable, first as Int64, last as Int64, before as F )
+	var size = last - first
+	for root = size / 2 - 1 to -1 step -1
+		__sift_down( values, first, root, size, before )
+	next
+	for count = size - 1 to 0 step -1
+		swap( values[first], values[first + count] )
+		__sift_down( values, first, 0, count, before )
+	next
+endfunction
+
+function __sift_down( of F )( values mutable, first as Int64, start as Int64, size as Int64, before as F )
+	var root = start
+	while root * 2 + 1 < size
+		var child = root * 2 + 1
+		if child + 1 < size and before( values[first + child], values[first + child + 1] ) then
+			child = child + 1
+		endif
+		if not before( values[first + root], values[first + child] ) then
+			return
+		endif
+		swap( values[first + root], values[first + child] )
+		root = child
+	wend
+endfunction
+
 namespace std
 	' An Optional that has the value
-	function Some( of T )( value as T ) as Optional( of T )
+	function some( of T )( value as T ) as Optional( of T )
 		return Optional( of T )( value )
 	endfunction
 endnamespace
@@ -1905,49 +2173,49 @@ declare function __TimeAfter lib "basically_runtime" alias "basically_time_after
 namespace std.time
 	' A length of time
 	class Duration
-		private var nanoseconds = 0
+		private var count = 0
 
 		function Duration( )
 		endfunction
 
 		function Duration( nanoseconds as Int64 )
-			self.nanoseconds = nanoseconds
+			count = nanoseconds
 		endfunction
 
-		function Nanoseconds( ) as Int64
-			return nanoseconds
+		function nanoseconds( ) as Int64
+			return count
 		endfunction
 	endclass
 
-	function Seconds( count as Int64 ) as std.time.Duration
+	function seconds( count as Int64 ) as std.time.Duration
 		return std.time.Duration( count * 1000000000 )
 	endfunction
 
-	function Seconds( count as Float64 ) as std.time.Duration
+	function seconds( count as Float64 ) as std.time.Duration
 		return std.time.Duration( ( count * 1000000000.0 ) as Int64 )
 	endfunction
 
-	function Milliseconds( count as Int64 ) as std.time.Duration
+	function milliseconds( count as Int64 ) as std.time.Duration
 		return std.time.Duration( count * 1000000 )
 	endfunction
 
 	' Does nothing for at least that long
-	unsafe function Sleep( time as std.time.Duration )
-		__TokenSleep( __AddressHandle( 0 ), time.Nanoseconds( ) )
+	unsafe function sleep( time as std.time.Duration )
+		__TokenSleep( __AddressHandle( 0 ), time.nanoseconds( ) )
 	endfunction
 endnamespace
 
 namespace std.task
-	' What token.Check( ) throws
+	' What token.check( ) throws
 	class CancelledError
-		function Message( ) as String
+		function message( ) as String
 			return "The task was cancelled"
 		endfunction
 	endclass
 
-	' What waiting for a task from std.task.Timeout throws when it took too long
+	' What waiting for a task from std.task.timeout throws when it took too long
 	class TimeoutError
-		function Message( ) as String
+		function message( ) as String
 			return "The task took too long"
 		endfunction
 	endclass
@@ -1964,7 +2232,7 @@ namespace std.task
 
 		unsafe function Token( other as std.task.Token )
 			state = other.state
-			if not IsNull( state ) then
+			if not is_null( state ) then
 				__TokenRetain( state )
 			endif
 		endfunction
@@ -1976,7 +2244,7 @@ namespace std.task
 		endfunction
 
 		unsafe function ~Token( )
-			if not IsNull( state ) then
+			if not is_null( state ) then
 				__TokenRelease( state )
 			endif
 		endfunction
@@ -1990,37 +2258,37 @@ namespace std.task
 		endfunction
 
 		' Cancels it, and those that come from it
-		unsafe function Cancel( )
+		unsafe function cancel( )
 			__TokenCancelAt( state, 0 )
 		endfunction
 
-		unsafe function IsCancelled( ) as Boolean
+		unsafe function is_cancelled( ) as Boolean
 			return __TokenIsCancelled( state )
 		endfunction
 
 		' Throws a CancelledError when it is cancelled
-		function Check( )
-			if IsCancelled( ) then
+		function check( )
+			if is_cancelled( ) then
 				throw std.task.CancelledError( )
 			endif
 		endfunction
 
 		' Sleeps, but throws a CancelledError as soon as it is cancelled
-		unsafe function Sleep( time as std.time.Duration )
-			__TokenSleep( state, time.Nanoseconds( ) )
-			Check( )
+		unsafe function sleep( time as std.time.Duration )
+			__TokenSleep( state, time.nanoseconds( ) )
+			check( )
 		endfunction
 
 		' A token that is cancelled when this one is, but can be cancelled on its
 		' own
-		unsafe function Child( ) as std.task.Token
+		unsafe function child( ) as std.task.Token
 			return std.task.Token( __TokenNew( state ) )
 		endfunction
 
 		' One that also cancels itself after a time
-		unsafe function Child( time as std.time.Duration ) as std.task.Token
+		unsafe function child( time as std.time.Duration ) as std.task.Token
 			var result = std.task.Token( __TokenNew( state ) )
-			result.__CancelAt( __TimeAfter( time.Nanoseconds( ) ) )
+			result.__CancelAt( __TimeAfter( time.nanoseconds( ) ) )
 			return result
 		endfunction
 	endclass
@@ -2041,7 +2309,7 @@ class Task( of T )
 	endfunction
 
 	unsafe function ~Task( )
-		if not IsNull( task ) then
+		if not is_null( task ) then
 			__TaskDrop( task )
 		endif
 	endfunction
@@ -2115,24 +2383,24 @@ namespace std.task
 	' when its result is not wanted any more, which is also when parent is
 	' cancelled.  It has its own copies of the variables it uses, or they are moved
 	' into it
-	function Run( of F )( work as F, parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( F ) and std.task.__TakesNothingOrToken( F ) and std.task.__SendsResult( F ) and std.task.__TakesNothing( F ) and std.task.__HasResult( F )
-		return std.task.__Make( work, parent.Child( ), true )
+	function run( of F )( work as F, parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( F ) and std.task.__TakesNothingOrToken( F ) and std.task.__SendsResult( F ) and std.task.__TakesNothing( F ) and std.task.__HasResult( F )
+		return std.task.__Make( work, parent.child( ), true )
 	endfunction
 
-	function Run( of F )( work as F, parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( F ) and std.task.__TakesNothingOrToken( F ) and std.task.__SendsResult( F ) and std.task.__TakesNothing( F ) and not std.task.__HasResult( F )
+	function run( of F )( work as F, parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( F ) and std.task.__TakesNothingOrToken( F ) and std.task.__SendsResult( F ) and std.task.__TakesNothing( F ) and not std.task.__HasResult( F )
 		return std.task.__Make( function( ) as std.task.Done
 			work( )
 			return std.task.Done( )
-		endfunction, parent.Child( ), true )
+		endfunction, parent.child( ), true )
 	endfunction
 
-	function Run( of F )( work as F, parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( F ) and std.task.__TakesNothingOrToken( F ) and std.task.__SendsResult( F ) and std.task.__TakesToken( F ) and std.task.__HasTokenResult( F )
-		var token = parent.Child( )
+	function run( of F )( work as F, parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( F ) and std.task.__TakesNothingOrToken( F ) and std.task.__SendsResult( F ) and std.task.__TakesToken( F ) and std.task.__HasTokenResult( F )
+		var token = parent.child( )
 		return std.task.__Make( function( ) work( token ), token, true )
 	endfunction
 
-	function Run( of F )( work as F, parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( F ) and std.task.__TakesNothingOrToken( F ) and std.task.__SendsResult( F ) and std.task.__TakesToken( F ) and not std.task.__HasTokenResult( F )
-		var token = parent.Child( )
+	function run( of F )( work as F, parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( F ) and std.task.__TakesNothingOrToken( F ) and std.task.__SendsResult( F ) and std.task.__TakesToken( F ) and not std.task.__HasTokenResult( F )
+		var token = parent.child( )
 		return std.task.__Make( function( ) as std.task.Done
 			work( token )
 			return std.task.Done( )
@@ -2140,34 +2408,34 @@ namespace std.task
 	endfunction
 
 	' Waits for the task, and gives its result or throws the error it threw
-	function Wait( of T )( task as Task( of T ) ) as T
+	function wait( of T )( task as Task( of T ) ) as T
 		var mine = task
 		return __TaskTake( mine )
 	endfunction
 
 	' Waits for at most time, and gives whether the task is done.  The task goes
 	' on either way
-	unsafe function WaitFor( of T )( task as Task( of T ), time as std.time.Duration ) as Boolean
-		return task.__DoneBy( __TimeAfter( time.Nanoseconds( ) ) )
+	unsafe function wait_for( of T )( task as Task( of T ), time as std.time.Duration ) as Boolean
+		return task.__DoneBy( __TimeAfter( time.nanoseconds( ) ) )
 	endfunction
 
 	' Cancels the task's token.  Work that does not look at it goes on
-	function Cancel( of T )( task as Task( of T ) )
+	function cancel( of T )( task as Task( of T ) )
 		var token = task.__Token( )
-		token.Cancel( )
+		token.cancel( )
 	endfunction
 
 	' The task, but waiting for it throws a TimeoutError when it is not done time
 	' from now.  It is then cancelled, and ends on its own
-	unsafe function Timeout( of T )( task as Task( of T ), time as std.time.Duration ) as Task( of T )
+	unsafe function timeout( of T )( task as Task( of T ), time as std.time.Duration ) as Task( of T )
 		var mine = task
-		var deadline = __TimeAfter( time.Nanoseconds( ) )
+		var deadline = __TimeAfter( time.nanoseconds( ) )
 		var token = mine.__Token( )
 		token.__CancelAt( deadline )
 		return std.task.__Make( function( ) as T
 			if not mine.__DoneBy( deadline ) then
 				var late = mine.__Token( )
-				late.Cancel( )
+				late.cancel( )
 				mine.__Detach( )
 				throw std.task.TimeoutError( )
 			endif
@@ -2177,27 +2445,27 @@ namespace std.task
 
 	unsafe function __Handles( of T )( tasks as Task( of T )[] ) as Handle[]
 		var result as Handle[]
-		for i = 0 to tasks.Size( )
-			result.Append( tasks[i].__Handle( ) )
+		for i = 0 to tasks.size( )
+			result.append( tasks[i].__Handle( ) )
 		next
 		return result
 	endfunction
 
 	' A token for a task that uses the results of others, and cancels them with it
 	unsafe function __TokenFor( of T )( tasks as Task( of T )[] ) as std.task.Token
-		return std.task.Token( __TokenOfTasks( std.task.__Handles( tasks ), tasks.Size( ) ) )
+		return std.task.Token( __TokenOfTasks( std.task.__Handles( tasks ), tasks.size( ) ) )
 	endfunction
 
 	unsafe function __TokenAfter( of T )( task as Task( of T ) ) as std.task.Token
 		var handles as Handle[]
-		handles.Append( task.__Handle( ) )
+		handles.append( task.__Handle( ) )
 		return std.task.Token( __TokenOfTasks( handles, 1 ) )
 	endfunction
 
 	' Waits until all are done, or a task that ends the wait is: any, or with
 	' until_error one that threw.  Gives its index, or -1
 	unsafe function __FirstOf( of T )( tasks as Task( of T )[], until_error as Boolean ) as Int64
-		return __TasksWait( std.task.__Handles( tasks ), tasks.Size( ), until_error )
+		return __TasksWait( std.task.__Handles( tasks ), tasks.size( ), until_error )
 	endfunction
 
 	' Whether work takes a T, and maybe a token, and whether it then has a result
@@ -2258,7 +2526,7 @@ namespace std.task
 	' Calls work with the task's result when it is done, in another thread, and
 	' gives a task for what work gives.  When the task throws, work is not called
 	' and the error is the new task's
-	unsafe function AndThen( of T, F )( task as Task( of T ), work as F ) where std.refl.sendable( F ) and std.task.__TakesValue( F, T ) and std.task.__SendsApplied( F, T )
+	unsafe function and_then( of T, F )( task as Task( of T ), work as F ) where std.refl.sendable( F ) and std.task.__TakesValue( F, T ) and std.task.__SendsApplied( F, T )
 		var mine = task
 		var first = mine.__Handle( )
 		var token = std.task.__TokenAfter( mine )
@@ -2269,18 +2537,18 @@ namespace std.task
 
 	' The task, but when it throws an E, the result is what work gives for the
 	' error.  Other errors are the new task's
-	unsafe function Recover( of T, F )( task as Task( of T ), E as Type const, work as F ) as Task( of T ) where std.refl.sendable( F ) and std.task.__TakesValue( F, E ) and std.refl.typeof( std.task.__Apply( work, std.refl.value( E ), std.refl.value( std.task.Token ) ) ) is T
+	unsafe function recover( of T, F )( task as Task( of T ), E as Type const, work as F ) as Task( of T ) where std.refl.sendable( F ) and std.task.__TakesValue( F, E ) and std.refl.typeof( std.task.__Apply( work, std.refl.value( E ), std.refl.value( std.task.Token ) ) ) is T
 		var mine = task
 		var first = mine.__Handle( )
 		var token = std.task.__TokenAfter( mine )
 		var result = std.task.__Make( function( ) as T
 			var given = Optional( of T )( )
 			try
-				given = std.Some( __TaskTake( mine ) )
+				given = std.some( __TaskTake( mine ) )
 			catch( e as E )
-				given = std.Some( std.task.__Apply( work, e, token ) )
+				given = std.some( std.task.__Apply( work, e, token ) )
 			endtry
-			return given.Take( )
+			return given.take( )
 		endfunction, token, false )
 		__TaskStartAfter( result.__Handle( ), first )
 		return result
@@ -2288,21 +2556,21 @@ namespace std.task
 
 	' The same for any error, which work is not given.  When it is the new task that
 	' was cancelled, nothing wants its result, so work is not called
-	unsafe function Recover( of T, F )( task as Task( of T ), work as F ) as Task( of T ) where std.refl.sendable( F ) and std.task.__TakesNothing( F ) and std.refl.typeof( std.task.__Give( work ) ) is T
+	unsafe function recover( of T, F )( task as Task( of T ), work as F ) as Task( of T ) where std.refl.sendable( F ) and std.task.__TakesNothing( F ) and std.refl.typeof( std.task.__Give( work ) ) is T
 		var mine = task
 		var first = mine.__Handle( )
 		var token = std.task.__TokenAfter( mine )
 		var result = std.task.__Make( function( ) as T
 			var given = Optional( of T )( )
 			try
-				given = std.Some( __TaskTake( mine ) )
+				given = std.some( __TaskTake( mine ) )
 			catch( e )
-				if token.IsCancelled( ) then
+				if token.is_cancelled( ) then
 					throw e
 				endif
-				given = std.Some( std.task.__Give( work ) )
+				given = std.some( std.task.__Give( work ) )
 			endtry
-			return given.Take( )
+			return given.take( )
 		endfunction, token, false )
 		__TaskStartAfter( result.__Handle( ), first )
 		return result
@@ -2310,18 +2578,18 @@ namespace std.task
 
 	' A task for the results of all, in the same order.  When one throws, waiting
 	' for the new task throws the first error, and the others are cancelled
-	unsafe function All( of T )( tasks as Task( of T )[] ) as Task( of T[] )
+	unsafe function all( of T )( tasks as Task( of T )[] ) as Task( of T[] )
 		var mine = tasks
 		var token = std.task.__TokenFor( mine )
 		return std.task.__Make( function( ) as T[]
 			var results as T[]
 			var failed = std.task.__FirstOf( mine, true )
 			if failed >= 0 then
-				token.Cancel( )
-				results.Append( __TaskTake( mine[failed] ) )
+				token.cancel( )
+				results.append( __TaskTake( mine[failed] ) )
 			endif
-			for i = 0 to mine.Size( )
-				results.Append( __TaskTake( mine[i] ) )
+			for i = 0 to mine.size( )
+				results.append( __TaskTake( mine[i] ) )
 			next
 			return results
 		endfunction, token, false )
@@ -2329,16 +2597,16 @@ namespace std.task
 
 	' A task for the result, or error, of the first that is done.  The others are
 	' then cancelled, and end on their own.  With no tasks, a precondition violation
-	unsafe function Race( of T )( tasks as Task( of T )[] ) as Task( of T )
-		if tasks.Size( ) = 0 then
-			PreconditionViolation( )
+	unsafe function race( of T )( tasks as Task( of T )[] ) as Task( of T )
+		if tasks.size( ) = 0 then
+			precondition_violation( )
 		endif
 		var mine = tasks
 		var token = std.task.__TokenFor( mine )
 		return std.task.__Make( function( ) as T
 			var first = std.task.__FirstOf( mine, false )
-			token.Cancel( )
-			for i = 0 to mine.Size( )
+			token.cancel( )
+			for i = 0 to mine.size( )
 				if i <> first then
 					mine[i].__Detach( )
 				endif
@@ -2357,17 +2625,17 @@ namespace std.task
 	' moved to work
 	function __MapPiece( of T, F )( piece as T[], work as F, token as std.task.Token )
 		var results as std.refl.typeof( std.task.__Apply( work, std.refl.value( T ), token ) )[]
-		results.Reserve( piece.Size( ) )
+		results.reserve( piece.size( ) )
 		if std.task.__IsPlain( T ) then
 			foreach value in piece
-				token.Check( )
-				results.Append( std.task.__Apply( work, value, token ) )
+				token.check( )
+				results.append( std.task.__Apply( work, value, token ) )
 			next
 		else
 			var rest = piece
-			while rest.Size( ) > 0
-				token.Check( )
-				results.Append( std.task.__Apply( work, rest.Pop( ), token ) )
+			while rest.size( ) > 0
+				token.check( )
+				results.append( std.task.__Apply( work, rest.pop( ), token ) )
 			wend
 		endif
 		return results
@@ -2376,12 +2644,12 @@ namespace std.task
 	' Moves all of values to the end of into
 	function __MoveAll( of T )( into as T[] mutable, values as T[] )
 		if std.task.__IsPlain( T ) then
-			into.AppendAll( values )
+			into.append_all( values )
 		else
 			var rest = values
-			rest.Reverse( )
-			while rest.Size( ) > 0
-				into.Append( rest.Pop( ) )
+			rest.reverse( )
+			while rest.size( ) > 0
+				into.append( rest.pop( ) )
 			wend
 		endif
 	endfunction
@@ -2389,27 +2657,27 @@ namespace std.task
 	' Moves the array out of a variable, which is then empty
 	function __TakeArray( of T )( from as T[] mutable ) as T[]
 		var result as T[]
-		Swap( result, from )
+		swap( result, from )
 		return result
 	endfunction
 
 	' What work gives for each value, in the same order.  Each thread has several
 	' parts of the array, so that one slow part does not leave the others waiting.
 	' The first error cancels the rest, and is thrown once they have ended
-	unsafe function ParallelMap( of T, F )( values as T[], work as F, parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( T ) and std.refl.sendable( F ) and std.refl.copyable( F ) and std.task.__TakesValue( F, T ) and std.task.__SendsApplied( F, T )
-		var size = values.Size( )
+	unsafe function parallel_map( of T, F )( values as T[], work as F, parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( T ) and std.refl.sendable( F ) and std.refl.copyable( F ) and std.task.__TakesValue( F, T ) and std.task.__SendsApplied( F, T )
+		var size = values.size( )
 		var count = size
-		var pieces = std.math.Min( count, __TaskThreads( ) * 4 )
+		var pieces = std.math.min( count, __TaskThreads( ) * 4 )
 		var tasks as Task( of std.refl.typeof( std.task.__MapPiece( values, work, parent ) ) )[]
-		tasks.Reserve( pieces )
+		tasks.reserve( pieces )
 		' From the last part to the first, as elements are moved from the end
 		if std.task.__IsPlain( T ) then
 			while pieces > 0
 				pieces = pieces - 1
 				var start = count * pieces / ( pieces + 1 )
-				var piece = values.Slice( start, count - start )
+				var piece = values.slice( start, count - start )
 				count = start
-				tasks.Append( std.task.Run( function( token as std.task.Token ) std.task.__MapPiece( piece, work, token ), parent ) )
+				tasks.append( std.task.run( function( token as std.task.Token ) std.task.__MapPiece( piece, work, token ), parent ) )
 			wend
 		else
 			var rest = values
@@ -2417,26 +2685,26 @@ namespace std.task
 				pieces = pieces - 1
 				var start = count * pieces / ( pieces + 1 )
 				var piece as T[]
-				piece.Reserve( count - start )
-				while rest.Size( ) > start
-					piece.Append( rest.Pop( ) )
+				piece.reserve( count - start )
+				while rest.size( ) > start
+					piece.append( rest.pop( ) )
 				wend
 				count = start
-				tasks.Append( std.task.Run( function( token as std.task.Token ) std.task.__MapPiece( std.task.__TakeArray( piece ), work, token ), parent ) )
+				tasks.append( std.task.run( function( token as std.task.Token ) std.task.__MapPiece( std.task.__TakeArray( piece ), work, token ), parent ) )
 			wend
 		endif
-		var parts = std.task.Wait( std.task.All( tasks ) )
+		var parts = std.task.wait( std.task.all( tasks ) )
 		var results as std.refl.typeof( std.task.__Apply( work, std.refl.value( T ), parent ) )[]
-		results.Reserve( size )
-		while parts.Size( ) > 0
-			std.task.__MoveAll( results, parts.Pop( ) )
+		results.reserve( size )
+		while parts.size( ) > 0
+			std.task.__MoveAll( results, parts.pop( ) )
 		wend
 		return results
 	endfunction
 
 	' Lets the task run on its own.  Its result, or error, is not kept.  It ends
 	' with the program, whether it is finished or not
-	function Detach( of T )( task as Task( of T ) )
+	function detach( of T )( task as Task( of T ) )
 		var mine = task
 		mine.__Detach( )
 	endfunction
@@ -2450,25 +2718,25 @@ endnamespace
 ' to the language
 class ErrorType
 	var code = -1 as Int32
-	var message = ""
+	private var text = ""
 
 	function ErrorType( )
 	endfunction
 
 	function ErrorType( message as String, code as Int32 )
 		self.code = code
-		self.message = message
+		text = message
 	endfunction
 
 	function ErrorType( message as String )
-		self.message = message
+		text = message
 	endfunction
 
 	function ErrorType( code as Int32 )
 		self.code = code
 	endfunction
 
-	function Message( ) as String
-		return message
+	function message( ) as String
+		return text
 	endfunction
 endclass

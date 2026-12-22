@@ -13,15 +13,15 @@ class Sorted( of T ) where IsOrdered( T )
 	function Sorted( )
 	endfunction
 	function Sorted( first as T )
-		items.Append( first )
+		items.append( first )
 	endfunction
 	function ~Sorted( )
-		std.io.PrintLn( "bye" )
+		std.io.println( "bye" )
 	endfunction
 	operator []( n as Int64 ) as T
 		return items[n]
 	endoperator
-	function Max( ) as Int64
+	function max( ) as Int64
 		return Limit
 	endfunction
 	function Zero( ) as T
@@ -36,8 +36,8 @@ class P
 endclass
 function Main( args as String[] ) as Int32
 	var s = Sorted( of Int32 )( 7 )
-	std.io.PrintLn( ( s[0] ) as String + " " + ( s.Max( ) ) as String + " " + ( s.Zero( ) ) as String + " " + ( Sorted.Limit ) as String )
-	std.io.PrintLn( ( std.refl.valid( Sorted( of P )( ) ) ) as String )
-	std.io.PrintLn( ( std.refl.valid( Sorted( of String )( ) ) ) as String )
+	std.io.println( ( s[0] ) as String + " " + ( s.max( ) ) as String + " " + ( s.Zero( ) ) as String + " " + ( Sorted.Limit ) as String )
+	std.io.println( ( std.refl.valid( Sorted( of P )( ) ) ) as String )
+	std.io.println( ( std.refl.valid( Sorted( of String )( ) ) ) as String )
 	return 0
 endfunction

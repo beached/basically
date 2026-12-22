@@ -1,6 +1,6 @@
 ' EXPECT: error The FOREACH element v is read-only, as CLASS Range has no OPERATOR []=( index AS Int64, value AS Int64 )
 class Range
-	function Size( ) as Int64
+	function size( ) as Int64
 		return 3
 	endfunction
 	operator []( index as Int64 ) as Int64

@@ -5,7 +5,7 @@
 ' OUTPUT: [   7] 3.14 a
 ' OUTPUT: made 5
 ' OUTPUT: no new line
-' File.Print and File.PrintLn: the same as std.io's, but written to a file
+' File.print and File.println: the same as std.io's, but written to a file
 alias io = std.io
 
 declare function getpid lib "c" ( ) as Int32
@@ -21,22 +21,22 @@ endfunction
 
 function Main( args as String[] ) as Int32
 	var path = TestPath( )
-	var f = io.OpenWrite( path )
-	f.Print( 42 )
-	f.Print( " {} ", { 1, 2 } )
-	f.PrintLn( Point( ) )
+	var f = io.open_write( path )
+	f.print( 42 )
+	f.print( " {} ", { 1, 2 } )
+	f.println( Point( ) )
 	' One argument is not a format
-	f.PrintLn( "literal {braces} stay" )
-	f.PrintLn( )
-	f.PrintLn( "[{:>4}] {:.2} {}", 7, 3.14159, "a" )
+	f.println( "literal {braces} stay" )
+	f.println( )
+	f.println( "[{:>4}] {:.2} {}", 7, 3.14159, "a" )
 	' A format made when the program runs
 	var format = "made "
-	format.Append( "{}" )
-	f.PrintLn( format, 5 )
-	f.Print( "no new line" )
-	f.Close( )
-	var text = io.ReadText( path )
-	io.DeleteFile( path )
-	io.PrintLn( text )
+	format.append( "{}" )
+	f.println( format, 5 )
+	f.print( "no new line" )
+	f.close( )
+	var text = io.read_text( path )
+	io.delete_file( path )
+	io.println( text )
 	return 0
 endfunction

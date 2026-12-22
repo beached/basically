@@ -499,7 +499,7 @@ namespace daw::basically::compile {
 		llvm::install_fatal_error_handler( []( void *, char const *reason, bool ) {
 			auto why = llvm::StringRef( reason ).rtrim( " \n!." );
 			llvm::errs( ) << "basically: error: LLVM cannot generate code: " << why
-			              << ".  If an INTRINSIC needs a CPU feature, std.target.Has tells whether the CPU "
+			              << ".  If an INTRINSIC needs a CPU feature, std.target.has tells whether the CPU "
 			                 "being compiled for has it\n";
 			std::exit( 1 );
 		} );

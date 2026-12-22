@@ -640,7 +640,7 @@ namespace daw::basically::compile {
 			auto const t = ix->target->checked_type;
 			if( check::lane_kind( t ) == check::TypeKind::Boolean ) {
 				impl::do_error( "A lane of a mask cannot be changed or passed as MUTABLE; use "
-				                "std.simd.Select to make another" );
+				                "std.simd.select to make another" );
 			}
 			auto *vector = address_of( *ix->target );
 			auto *lane = lane_index( *ix->target, *ix->indices[0] );
@@ -730,6 +730,10 @@ namespace daw::basically::compile {
 			return;
 		}
 		if( auto const *m = dynamic_cast<ast::ASTNodeExpressionMethodCall const *>( &e ); m ) {
+			if( m->object_call ) {
+				generate_into( *m->object_call, dest );
+				return;
+			}
 			if( m->array_method != ast::ArrayMethod::None ) {
 				(void)array_method( *m, dest );
 				return;
@@ -896,9 +900,9 @@ namespace daw::basically::compile {
 			auto const *decl = id->declaration;
 			auto const *param = dynamic_cast<ast::ASTNodeStatementFunctionParam const *>( decl );
 			if( prog->member_of.contains( decl ) ) {
-				why = std::format( "  {} is a member variable; Take( ) moves it out", id->identifier_name );
+				why = std::format( "  {} is a member variable; take( ) moves it out", id->identifier_name );
 			} else if( dynamic_cast<ast::ASTNodeStatementLoopForEach const *>( decl ) ) {
-				why = std::format( "  {} is an element; Take( ) moves it out", id->identifier_name );
+				why = std::format( "  {} is an element; take( ) moves it out", id->identifier_name );
 			} else if( decl == current_function ) {
 				why = "  self is not a variable of the function, so it is not moved";
 			} else if( param and not param->is_owned ) {
@@ -909,9 +913,9 @@ namespace daw::basically::compile {
 				why = std::format( "  {} is used again later, so it is not moved", id->identifier_name );
 			}
 		} else if( dynamic_cast<ast::ASTNodeExpressionMemberAccess const *>( e ) ) {
-			why = "  A member variable is not moved; Take( ) moves it out";
+			why = "  A member variable is not moved; take( ) moves it out";
 		} else if( dynamic_cast<ast::ASTNodeExpressionIndex const *>( e ) ) {
-			why = "  An element is not moved; Take( ) moves it out";
+			why = "  An element is not moved; take( ) moves it out";
 		}
 		auto const where =
 		  current_function ? std::format( "In {}: ", current_function->name ) : std::string( );
@@ -1467,7 +1471,7 @@ namespace daw::basically::compile {
 			             state.builder.getInt64( text.size( ) ) );
 		}
 
-		/// An error that escapes Main: prints its type, and its Message( ) when
+		/// An error that escapes Main: prints its type, and its message( ) when
 		/// it has one, then destroys it
 		void report_uncaught( generate_code_state &state,
 		                      ast::ASTNodeStatementFunctionUser const &main, llvm::Value *slot,
@@ -1484,7 +1488,7 @@ namespace daw::basically::compile {
 				ast::ASTNodeStatementFunctionUser const *message = nullptr;
 				if( check::is_class( t ) ) {
 					for( auto const *m : state.class_info( t ).methods ) {
-						if( m->name == "Message" and m->params.empty( ) and
+						if( m->name == "message" and m->params.empty( ) and
 						    m->checked_result_type == state.prog->string_type and not state.can_throw( *m ) ) {
 							message = m;
 						}
@@ -1921,7 +1925,7 @@ namespace daw::basically::compile {
 			//   * an object the function owns, which is its own copy
 			//   * the error slot
 			// MUTABLE parameters and the object of a member function are not
-			// marked: two can refer to the same object, as in Swap( a[i], a[j] )
+			// marked: two can refer to the same object, as in swap( a[i], a[j] )
 			unsigned arg = 0;
 			if( result_passed ) {
 				fn->addParamAttr( arg++, llvm::Attribute::NoAlias );

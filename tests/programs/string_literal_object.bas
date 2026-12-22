@@ -2,28 +2,28 @@
 ' OUTPUT: direct
 ' A literal is a constant, but still acts as a new String each time it is used
 function Ends( text as String mutable ) as Int64
-	return text.Size( )
+	return text.size( )
 endfunction
 
 ' Changes its own copy
 function Louder( text as String ) as String
-	text.Append( "!" )
+	text.append( "!" )
 	return text
 endfunction
 
 function Main( args as String[] ) as Int32
 	for n = 0 to 3
 		' Changes a String that is then gone
-		"abc".Append( "x" )
-		( "abc" ).Append( "x" )
-		if "abc" <> "ab" + "c" or "abc".Size( ) <> 3 or "abc"[2] <> Char( "c" ) then
+		"abc".append( "x" )
+		( "abc" ).append( "x" )
+		if "abc" <> "ab" + "c" or "abc".size( ) <> 3 or "abc"[2] <> Char( "c" ) then
 			return 1
 		endif
 		if Louder( "abc" ) <> "abc!" or Louder( "é" ) <> "é!" then
 			return 2
 		endif
 		' Reading these fills in what they remember of their Chars
-		if "né€".Size( ) <> 3 or "né€"[2] <> Char( "€" ) or "\r\n".Size( ) <> 1 then
+		if "né€".size( ) <> 3 or "né€"[2] <> Char( "€" ) or "\r\n".size( ) <> 1 then
 			return 3
 		endif
 	next
@@ -38,6 +38,6 @@ function Main( args as String[] ) as Int32
 	if count <> 6 then
 		return 4
 	endif
-	std.io.PrintLn( "direct" )
+	std.io.println( "direct" )
 	return 0
 endfunction

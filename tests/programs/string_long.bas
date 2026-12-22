@@ -5,9 +5,9 @@ function Main( args as String[] ) as Int32
 	var letters = { "é", "b", "€", "e\u0301", "😀" }
 	var s as String
 	for n = 0 to 300
-		s.Append( letters[n % 5] )
+		s.append( letters[n % 5] )
 	next
-	if s.Size( ) <> 300 then
+	if s.size( ) <> 300 then
 		return 1
 	endif
 	' 7 and 300 have no common factor, so this visits every Char

@@ -7,13 +7,13 @@ class Box( of T )
 		Nonsense( )
 	endfunction
 	function Box( v as T )
-		item.Append( v )
+		item.append( v )
 	endfunction
 endclass
 
 function Main( args as String[] ) as Int32
 	var boxes as Box( of Int32 )[]
-	std.io.PrintLn( boxes.Size( ) as String )
-	boxes.Append( Box( of Int32 )( 1 ) )
+	std.io.println( boxes.size( ) as String )
+	boxes.append( Box( of Int32 )( 1 ) )
 	return 0
 endfunction

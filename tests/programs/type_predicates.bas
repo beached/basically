@@ -73,7 +73,7 @@ endfunction
 ' Not decided by types alone, so it is worked out by running it
 function HasLongName( T as Type const ) as Boolean
 	var name = refl.typename( T )
-	return name.Size( ) > 5
+	return name.size( ) > 5
 endfunction
 
 function Broken( n as Int64 const ) as Int64
@@ -84,21 +84,21 @@ function Broken( n as Int64 const ) as Int64
 endfunction
 
 function Main( args as String[] ) as Int32
-	std.io.PrintLn( IsOrdered( Int32 ) as String + " " + IsOrdered( String ) as String + " " + IsOrdered( Point ) as String )
-	std.io.PrintLn( HasHeavier( Weight ) as String + " " + HasHeavier( Point ) as String )
+	std.io.println( IsOrdered( Int32 ) as String + " " + IsOrdered( String ) as String + " " + IsOrdered( Point ) as String )
+	std.io.println( HasHeavier( Weight ) as String + " " + HasHeavier( Point ) as String )
 	var p as Point
-	std.io.PrintLn( Smaller( 2, 1 ) + ", " + Smaller( p, p ) )
-	std.io.PrintLn( OrderedAndSame( Int32, Int32 ) as String + " " + OrderedAndSame( Int32, Int64 ) as String + " " + OrderedAndSame( String, String ) as String )
-	std.io.PrintLn( Kind( 1 ) + " " + Kind( "a" ) + " " + Kind( p ) )
+	std.io.println( Smaller( 2, 1 ) + ", " + Smaller( p, p ) )
+	std.io.println( OrderedAndSame( Int32, Int32 ) as String + " " + OrderedAndSame( Int32, Int64 ) as String + " " + OrderedAndSame( String, String ) as String )
+	std.io.println( Kind( 1 ) + " " + Kind( "a" ) + " " + Kind( p ) )
 	' A constant, so it can be a fixed array's size
 	const size = refl.evaluate( IsOrdered( Int8 ) )
 	var chosen as Int32[const 8]
-	std.io.PrintLn( chosen.Size( ) as String + " " + ( if_true( size ) ) as String )
+	std.io.println( chosen.size( ) as String + " " + ( if_true( size ) ) as String )
 	' A function made for a constant that does not check, asked about twice
-	std.io.PrintLn( refl.valid( Broken( 5 ) ) as String + " " + refl.valid( Broken( 5 ) ) as String + " " + refl.valid( Broken( args.Size( ) ) ) as String )
+	std.io.println( refl.valid( Broken( 5 ) ) as String + " " + refl.valid( Broken( 5 ) ) as String + " " + refl.valid( Broken( args.size( ) ) ) as String )
 	const long = HasLongName( Float64 )
 	const short = HasLongName( Int8 )
-	std.io.PrintLn( long as String + " " + short as String )
+	std.io.println( long as String + " " + short as String )
 	return 0
 endfunction
 

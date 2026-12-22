@@ -52,17 +52,17 @@ class Map( of K, V )
 	private var keys as K[]
 	private var values as V[]
 	function Set( k as K, v as V )
-		for i = 0 to keys.Size( ) - 1
+		for i = 0 to keys.size( ) - 1
 			if keys[i] = k then
 				values[i] = v
 				return
 			endif
 		next
-		keys.Append( k )
-		values.Append( v )
+		keys.append( k )
+		values.append( v )
 	endfunction
 	function Get( k as K, fallback as V ) as V
-		for i = 0 to keys.Size( ) - 1
+		for i = 0 to keys.size( ) - 1
 			if keys[i] = k then
 				return values[i]
 			endif
@@ -91,27 +91,27 @@ endfunction
 const Answer = Box( of Int32 )( 42 ).Get( )
 function Main( args as String[] ) as Int32
 	var b = Box( of Int32 )( 5 )
-	std.io.PrintLn( b.Name( ) + " " + b.Get( ) as String + " " + b.Same( Box( of Int32 )( 5 ) ) as String )
+	std.io.println( b.Name( ) + " " + b.Get( ) as String + " " + b.Same( Box( of Int32 )( 5 ) ) as String )
 	var c = b.Convert( Float64 )
-	std.io.PrintLn( std.refl.typename( c ) + " " + ( b as Int32 ) as String )
+	std.io.println( std.refl.typename( c ) + " " + ( b as Int32 ) as String )
 	var pb = Box( of Plain )( Plain( ) )
-	std.io.PrintLn( std.refl.valid( pb.Same( pb ) ) as String )
+	std.io.println( std.refl.valid( pb.Same( pb ) ) as String )
 	var f as Fixed( of String )
 	f[2] = "two"
-	std.io.PrintLn( f[2] + f[1] )
+	std.io.println( f[2] + f[1] )
 	var h as Holder
 	h.m.Set( "a", b )
 	h.m.Set( "a", Box( of Int32 )( 6 ) )
-	std.io.PrintLn( h.m.Get( "a", b ).Get( ) as String + h.m.Get( "z", b ).Get( ) as String + h.q.v as String )
-	std.io.PrintLn( Make( String, "s" ).Get( ) + First( Make( Int64, 3 ) ) )
-	std.io.PrintLn( Answer as String )
-	std.io.PrintLn( ( b is Box( of Int32 ) ) as String + ( b is Box( of Int64 ) ) as String )
+	std.io.println( h.m.Get( "a", b ).Get( ) as String + h.m.Get( "z", b ).Get( ) as String + h.q.v as String )
+	std.io.println( Make( String, "s" ).Get( ) + First( Make( Int64, 3 ) ) )
+	std.io.println( Answer as String )
+	std.io.println( ( b is Box( of Int32 ) ) as String + ( b is Box( of Int64 ) ) as String )
 	var arr as Box( of Int32 )[]
-	arr.Append( b )
-	std.io.PrintLn( arr.Size( ) as String + std.refl.typename( arr ) )
-	std.io.PrintLn( std.refl.copyable( Box( of Int32 ) ) as String )
-	std.io.PrintLn( std.refl.valid( Box( of Int32 )( "x" ) ) as String )
+	arr.append( b )
+	std.io.println( arr.size( ) as String + std.refl.typename( arr ) )
+	std.io.println( std.refl.copyable( Box( of Int32 ) ) as String )
+	std.io.println( std.refl.valid( Box( of Int32 )( "x" ) ) as String )
 	var of = 3
-	std.io.PrintLn( ( of ) as String )
+	std.io.println( ( of ) as String )
 	return 0
 endfunction

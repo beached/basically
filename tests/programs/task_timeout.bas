@@ -9,14 +9,14 @@
 ' OUTPUT: in time
 ' Time limits together with waiting, dropping, detaching and errors
 function Slow( token as std.task.Token ) as String
-	token.Sleep( std.time.Seconds( 60 ) )
+	token.sleep( std.time.seconds( 60 ) )
 	return "slow"
 endfunction
 function Outcome( task as Task( of String ) ) as String
 	var mine = task
 	var result = ""
 	try
-		result = std.task.Wait( mine )
+		result = std.task.wait( mine )
 	catch( e as std.task.CancelledError )
 		result = "cancelled"
 	catch( e as std.task.TimeoutError )
@@ -27,35 +27,35 @@ function Outcome( task as Task( of String ) ) as String
 	return result
 endfunction
 function Limited( ms as Int64 ) as Task( of String )
-	return std.task.Timeout( std.task.Run( Slow ), std.time.Milliseconds( ms ) )
+	return std.task.timeout( std.task.run( Slow ), std.time.milliseconds( ms ) )
 endfunction
 function Main( args as String[] ) as Int32
 	' WaitFor on a Timeout, before and after its time
 	var a = Limited( 40 )
-	std.io.PrintLn( std.task.WaitFor( a, std.time.Milliseconds( 1 ) ) as String )
-	std.io.PrintLn( std.task.WaitFor( a, std.time.Seconds( 60 ) ) as String )
-	std.io.PrintLn( Outcome( a ) )
+	std.io.println( std.task.wait_for( a, std.time.milliseconds( 1 ) ) as String )
+	std.io.println( std.task.wait_for( a, std.time.seconds( 60 ) ) as String )
+	std.io.println( Outcome( a ) )
 	' The earliest of two
-	std.io.PrintLn( Outcome( std.task.Timeout( Limited( 5 ), std.time.Seconds( 60 ) ) ) )
-	std.io.PrintLn( Outcome( std.task.Timeout( Limited( 60000 ), std.time.Milliseconds( 5 ) ) ) )
+	std.io.println( Outcome( std.task.timeout( Limited( 5 ), std.time.seconds( 60 ) ) ) )
+	std.io.println( Outcome( std.task.timeout( Limited( 60000 ), std.time.milliseconds( 5 ) ) ) )
 	' Dropped, detached and cancelled
 	for i = 0 to 20
 		var dropped = Limited( 60000 )
-		std.task.Detach( Limited( 5 ) )
+		std.task.detach( Limited( 5 ) )
 	next
 	var c = Limited( 60000 )
-	std.task.Cancel( c )
-	std.io.PrintLn( Outcome( c ) )
+	std.task.cancel( c )
+	std.io.println( Outcome( c ) )
 	' The task's own error
-	std.io.PrintLn( Outcome( std.task.Timeout( std.task.Run( function( ) as String
+	std.io.println( Outcome( std.task.timeout( std.task.run( function( ) as String
 		if true then
 			throw "é"
 		endif
 		return ""
-	endfunction ), std.time.Seconds( 60 ) ) ) )
+	endfunction ), std.time.seconds( 60 ) ) ) )
 	' Done, but waited for after its time
-	var quick = std.task.Timeout( std.task.Run( function( ) "in time" ), std.time.Milliseconds( 500 ) )
-	std.time.Sleep( std.time.Milliseconds( 550 ) )
-	std.io.PrintLn( Outcome( quick ) )
+	var quick = std.task.timeout( std.task.run( function( ) "in time" ), std.time.milliseconds( 500 ) )
+	std.time.sleep( std.time.milliseconds( 550 ) )
+	std.io.println( Outcome( quick ) )
 	return 0
 endfunction

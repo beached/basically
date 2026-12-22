@@ -25,7 +25,7 @@ class Res
 	endfunction
 	function ~Res( )
 		if id > 0 then
-			std.io.Print( "~" + id as String + " " )
+			std.io.print( "~" + id as String + " " )
 		endif
 	endfunction
 endclass
@@ -34,7 +34,7 @@ class Grid
 	function Grid( w as Int64, h as Int64 )
 		rows = Int64[][h]( Int64[w] )
 	endfunction
-	function Sum( ) as Int64
+	function sum( ) as Int64
 		var total = 0
 		foreach row in rows
 			foreach cell in row
@@ -47,10 +47,10 @@ endclass
 class Stack( of T )
 	private var items as T[]
 	function Push( value as T )
-		items.Append( value )
+		items.append( value )
 	endfunction
-	function Pop( ) as T
-		return items.Pop( )
+	function pop( ) as T
+		return items.pop( )
 	endfunction
 endclass
 function Show( of T )( rows as T[][] ) as String
@@ -65,8 +65,8 @@ function Show( of T )( rows as T[][] ) as String
 	return result
 endfunction
 function Grow( rows as Int32[][] mutable )
-	rows.Append( { 9 } )
-	rows[0].Append( 8 )
+	rows.append( { 9 } )
+	rows[0].append( 8 )
 	rows[0][0] = 7
 endfunction
 function First( of T )( xs as T[] ) as T
@@ -74,88 +74,88 @@ function First( of T )( xs as T[] ) as T
 endfunction
 function Main( args as String[] ) as Int32
 	var a as Int32[][]
-	a.Append( { 1, 2 } )
-	a.Append( { } )
-	a.Append( { 3 } )
+	a.append( { 1, 2 } )
+	a.append( { } )
+	a.append( { 3 } )
 	var b = a
 	b[0][1] = 5
-	b[1].Append( 6 )
+	b[1].append( 6 )
 	Grow( b )
-	std.io.PrintLn( Show( a ) + " " + Show( b ) )
+	std.io.println( Show( a ) + " " + Show( b ) )
 	var row = a as Row[]
-	std.io.PrintLn( Show( row ) + std.refl.typename( std.refl.typeof( row ) ) + std.refl.typename( std.refl.elementtype( Int32[][][] ) ) )
+	std.io.println( Show( row ) + std.refl.typename( std.refl.typeof( row ) ) + std.refl.typename( std.refl.elementtype( Int32[][][] ) ) )
 	' Literals, constants and creation
 	var l = { { 1, 2 }, { }, { 3 } }
-	l[1].Append( 4 )
-	std.io.PrintLn( Show( l ) + Show( table ) + Show( names ) )
+	l[1].append( 4 )
+	std.io.println( Show( l ) + Show( table ) + Show( names ) )
 	var deep = { { { 1 }, { 2, 3 } }, { } } as Int32[][][]
-	deep[1].Append( { 4 } )
+	deep[1].append( { 4 } )
 	deep[0][1][0] = 20
-	std.io.PrintLn( deep.Size( ) as String + deep[0][1][0] as String + deep[1][0][0] as String )
+	std.io.println( deep.size( ) as String + deep[0][1][0] as String + deep[1][0][0] as String )
 	var made = Int32[][3]
-	made[2].Append( 1 )
+	made[2].append( 1 )
 	var filled = Int32[][2]( { 5, 6 } )
 	filled[0][0] = 0
-	std.io.PrintLn( Show( made ) + Show( filled ) )
+	std.io.println( Show( made ) + Show( filled ) )
 	var g = Grid( 3, 2 )
 	g.rows[1][2] = 40
 	g.rows[0][0] = 2
-	std.io.PrintLn( g.Sum( ) as String )
+	std.io.println( g.sum( ) as String )
 	' Methods
 	var m = { { 1 }, { 2 }, { 3 }, { 4 } }
-	m.Reverse( )
-	m.Insert( 1, { 10, 11 } )
-	m.Remove( 0 )
-	m.Append( m[0] )
-	m.AppendAll( m )
-	m.Resize( 12 )
-	std.io.PrintLn( Show( m ) + Show( m.Slice( 1, 2 ) ) )
-	m.Fill( { 0 } )
-	m.Resize( 2 )
-	Swap( m[0], m[1] )
-	std.io.PrintLn( Show( m ) + m.Pop( ).Size( ) as String )
+	m.reverse( )
+	m.insert( 1, { 10, 11 } )
+	m.remove( 0 )
+	m.append( m[0] )
+	m.append_all( m )
+	m.resize( 12 )
+	std.io.println( Show( m ) + Show( m.slice( 1, 2 ) ) )
+	m.fill( { 0 } )
+	m.resize( 2 )
+	swap( m[0], m[1] )
+	std.io.println( Show( m ) + m.pop( ).size( ) as String )
 	' Generic classes and functions
 	var s as Stack( of String[] )
 	s.Push( { "x", "é" } )
 	s.Push( { "z" } )
-	s.Pop( )
-	std.io.PrintLn( First( s.Pop( ) ) + First( First( a ) ) as String )
-	var o = std.Some( { { 1 } } )
-	std.io.PrintLn( Show( o.Value( ) ) )
+	s.pop( )
+	std.io.println( First( s.pop( ) ) + First( First( a ) ) as String )
+	var o = std.some( { { 1 } } )
+	std.io.println( Show( o.value( ) ) )
 	' Fixed arrays inside, and of arrays
 	var points as Int32[const 2][]
-	points.Append( { 1, 2 } )
-	points.Append( { 3, 4 } )
+	points.append( { 1, 2 } )
+	points.append( { 3, 4 } )
 	points[1][0] = 30
 	var total = 0
 	foreach p in points
 		total = total + p[0] + p[1]
 	next
 	var buckets as String[][const 3]
-	buckets[1].Append( "one" )
+	buckets[1].append( "one" )
 	var copy = buckets
-	copy[1].Append( "two" )
-	std.io.PrintLn( total as String + buckets[1].Size( ) as String + copy[1].Size( ) as String + copy.Size( ) as String )
+	copy[1].append( "two" )
+	std.io.println( total as String + buckets[1].size( ) as String + copy[1].size( ) as String + copy.size( ) as String )
 	' What can only be moved
 	if true then
 		var rs as Res[][]
 		var r1 as Res[]
-		r1.Append( Res( 1 ) )
-		r1.Append( Res( 2 ) )
-		rs.Append( r1 )
-		rs.Append( { Res( 3 ) } )
-		var out = rs.Pop( )
-		std.io.Print( "popped " + out[0].id as String + " " )
-		rs[0].Pop( )
-		rs.Clear( )
-		std.io.PrintLn( "cleared" )
+		r1.append( Res( 1 ) )
+		r1.append( Res( 2 ) )
+		rs.append( r1 )
+		rs.append( { Res( 3 ) } )
+		var out = rs.pop( )
+		std.io.print( "popped " + out[0].id as String + " " )
+		rs[0].pop( )
+		rs.clear( )
+		std.io.println( "cleared" )
 	endif
-	std.io.PrintLn( "" )
+	std.io.println( "" )
 	' All of tasks that give arrays
 	var tasks as Task( of String[] )[]
 	for i = 0 to 3
-		tasks.Append( std.task.Run( function( ) { i as String, "é" } ) )
+		tasks.append( std.task.run( function( ) { i as String, "é" } ) )
 	next
-	std.io.PrintLn( Show( std.task.Wait( std.task.All( tasks ) ) ) )
+	std.io.println( Show( std.task.wait( std.task.all( tasks ) ) ) )
 	return 0
 endfunction

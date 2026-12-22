@@ -14,9 +14,9 @@ function Main( args as String[] ) as Int32
 	var none = Numbers( )
 	var some = { 1, 2 } as Int32[]
 	var copy = Numbers( some )
-	some.Append( 3 )
+	some.append( 3 )
 	copy[0] = 9
-	std.io.PrintLn( none.Size( ) as String + " " + copy.Size( ) as String + " " + Numbers( { 1, 2 } ).Size( ) as String + " " + some.Size( ) as String )
-	std.io.PrintLn( Row( )[2] as String + " " + Points( )[1].x as String )
+	std.io.println( none.size( ) as String + " " + copy.size( ) as String + " " + Numbers( { 1, 2 } ).size( ) as String + " " + some.size( ) as String )
+	std.io.println( Row( )[2] as String + " " + Points( )[1].x as String )
 	return 0
 endfunction

@@ -5,7 +5,7 @@ function Sum( values as Int64[] ) as Int64
 endfunction
 
 function Total( ...values as Int64 ) as Int64
-	return values.Size( )
+	return values.size( )
 endfunction
 
 function Main( args as String[] ) as Int32

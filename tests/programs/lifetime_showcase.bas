@@ -41,16 +41,16 @@ class Tracked
 	endfunction
 	function Tracked( n as String )
 		name = n
-		std.io.PrintLn( "  make " + name )
+		std.io.println( "  make " + name )
 	endfunction
 	function ~Tracked( )
-		std.io.PrintLn( "  end " + name )
+		std.io.println( "  end " + name )
 	endfunction
 endclass
 
 ' Read-only parameters borrow: nothing is copied or destroyed
 function Show( t as Tracked )
-	std.io.PrintLn( "  show " + t.name )
+	std.io.println( "  show " + t.name )
 endfunction
 
 ' A mutable parameter changes the caller's object in place
@@ -73,16 +73,16 @@ endfunction
 
 ' Objects end in the reverse of the order they were made
 function Scope( )
-	std.io.PrintLn( "scope:" )
+	std.io.println( "scope:" )
 	var a = Tracked( "a" )
 	var b = Tracked( "b" )
-	std.io.PrintLn( "  leaving" )
+	std.io.println( "  leaving" )
 endfunction
 
 ' a is used again, so b is a copy.  A copy is made without a constructor, and
 ' each copy ends on its own
 function Copies( )
-	std.io.PrintLn( "copies:" )
+	std.io.println( "copies:" )
 	var a = Tracked( "c" )
 	var b = a
 	b.name = "c2"
@@ -92,7 +92,7 @@ endfunction
 
 ' a is not used again, so b takes it over: one object, one end
 function Moves( )
-	std.io.PrintLn( "moves:" )
+	std.io.println( "moves:" )
 	var a = Tracked( "m" )
 	var b = a
 	Show( b )
@@ -100,7 +100,7 @@ endfunction
 
 ' Rename changes p itself.  Shout's own copy ends when Shout returns
 function Parameters( )
-	std.io.PrintLn( "parameters:" )
+	std.io.println( "parameters:" )
 	var p = Tracked( "p" )
 	Rename( p, "q" )
 	Shout( p )
@@ -111,13 +111,13 @@ endfunction
 ' taken was made last, so it ends first, then the array ends its elements in
 ' reverse order
 function Arrays( )
-	std.io.PrintLn( "arrays:" )
+	std.io.println( "arrays:" )
 	var all as Tracked[]
-	all.Append( Make( "x" ) )
-	all.Append( Make( "y" ) )
-	var taken = Take( all[0] )
+	all.append( Make( "x" ) )
+	all.append( Make( "y" ) )
+	var taken = take( all[0] )
 	taken.name = "x taken"
-	std.io.PrintLn( "  left behind " + all[0].name )
+	std.io.println( "  left behind " + all[0].name )
 	Show( taken )
 endfunction
 
@@ -127,6 +127,6 @@ function Main( args as String[] ) as Int32
 	Moves( )
 	Parameters( )
 	Arrays( )
-	std.io.PrintLn( "done" )
+	std.io.println( "done" )
 	return 0
 endfunction

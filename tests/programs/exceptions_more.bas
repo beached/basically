@@ -24,7 +24,7 @@ class Tracked
 		name = n
 	endfunction
 	function ~Tracked( )
-		std.io.PrintLn( "  end " + name )
+		std.io.println( "  end " + name )
 	endfunction
 endclass
 
@@ -39,8 +39,8 @@ endclass
 
 class Grid
 	var cells = { 1, 2, 3 }
-	function Size( ) as Int64
-		return cells.Size( )
+	function size( ) as Int64
+		return cells.size( )
 	endfunction
 	operator []( index as Int64 ) as Int64
 		if index = 2 then
@@ -48,7 +48,7 @@ class Grid
 		endif
 		return cells[index]
 	endoperator
-	function Check( ) as Boolean
+	function check( ) as Boolean
 		throw ErrorType( "method" )
 	endfunction
 endclass
@@ -85,59 +85,59 @@ function Acquire( fail as Boolean ) as Resource
 endfunction
 
 function Main( args as String[] ) as Int32
-	std.io.PrintLn( "operator, method, getter:" )
+	std.io.println( "operator, method, getter:" )
 	try
 		var m = Money( 60 ) + Money( 60 )
 	catch( e as ErrorType )
-		std.io.PrintLn( "  " + e.Message( ) )
+		std.io.println( "  " + e.message( ) )
 	endtry
 	var g as Grid
 	try
-		g.Check( )
+		g.check( )
 	catch( e as ErrorType )
-		std.io.PrintLn( "  " + e.Message( ) )
+		std.io.println( "  " + e.message( ) )
 	endtry
 	try
 		var t = Tracked( "in loop body" )
 		foreach cell in g
-			std.io.PrintLn( "  cell " + cell as String )
+			std.io.println( "  cell " + cell as String )
 		next
 	catch( e as String )
-		std.io.PrintLn( "  " + e )
+		std.io.println( "  " + e )
 	endtry
 
-	std.io.PrintLn( "generic:" )
+	std.io.println( "generic:" )
 	try
-		std.io.PrintLn( "  " + Positive( 5 ) as String )
+		std.io.println( "  " + Positive( 5 ) as String )
 		Positive( -2.5 )
 	catch( e as Int64 )
-		std.io.PrintLn( "  never" )
+		std.io.println( "  never" )
 	catch( e as Float64 )
-		std.io.PrintLn( "  float " + e as String )
+		std.io.println( "  float " + e as String )
 	endtry
 
-	std.io.PrintLn( "moved, not copied:" )
+	std.io.println( "moved, not copied:" )
 	try
 		var r = Acquire( false )
-		std.io.PrintLn( "  " + r.name )
+		std.io.println( "  " + r.name )
 		Acquire( true )
 	catch( e as Resource )
-		std.io.PrintLn( "  caught " + e.name )
+		std.io.println( "  caught " + e.name )
 		try
 			throw
 		catch( again as Resource )
-			std.io.PrintLn( "  again " + again.name )
+			std.io.println( "  again " + again.name )
 		endtry
 	endtry
 
-	std.io.PrintLn( "try in finally:" )
+	std.io.println( "try in finally:" )
 	try
-		std.io.PrintLn( "  body" )
+		std.io.println( "  body" )
 	finally
 		try
 			throw 3
 		catch( n as Int64 )
-			std.io.PrintLn( "  caught in finally " + n as String )
+			std.io.println( "  caught in finally " + n as String )
 		endtry
 	endtry
 	return 0

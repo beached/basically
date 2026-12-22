@@ -29,7 +29,7 @@ endclass
 ' Reads the Int32 a Handle points to
 unsafe function At( h as Handle ) as Int32
 	var value = Int32[1]
-	CopyFromHandle( h, 1, value )
+	copy_from_handle( h, 1, value )
 	return value[0]
 endfunction
 
@@ -45,18 +45,18 @@ unsafe function Compare( a as Handle, b as Handle ) as Int32
 endfunction
 
 unsafe function Main( args as String[] ) as Int32
-	std.io.PrintLn( apply_twice( function( v ) v * 7, 1 ) as String + " " + apply_twice( Square, 2 ) as String )
+	std.io.println( apply_twice( function( v ) v * 7, 1 ) as String + " " + apply_twice( Square, 2 ) as String )
 	var sum = fold_doubles( Add( ), { 1.5, 2.5, 20.0 } )
-	std.io.PrintLn( sum as String + " " + fold_doubles( function( a, b ) std.math.Max( a, b ), { 1.0, 4.5, 2.0 } ) as String )
+	std.io.println( sum as String + " " + fold_doubles( function( a, b ) std.math.max( a, b ), { 1.0, 4.5, 2.0 } ) as String )
 	var count = count_matching( function( n ) n >= 0, -10, 9 )
-	std.io.PrintLn( count as String + " " + count_matching( function( n ) ( n % 2 = 0 and n > 0 ), -10, 10 ) as String )
-	call_each( function( n ) std.io.PrintLn( n as String ), 3 )
+	std.io.println( count as String + " " + count_matching( function( n ) ( n % 2 = 0 and n > 0 ), -10, 10 ) as String )
+	call_each( function( n ) std.io.println( n as String ), 3 )
 	var values = { 5, 3, 8, 1, 2 } as Int32[]
-	qsort( values, values.Size( ) as UInt64, 4, Compare )
+	qsort( values, values.size( ) as UInt64, 4, Compare )
 	var text = values[0] as String
-	for n = 1 to values.Size( )
+	for n = 1 to values.size( )
 		text = text + " " + values[n] as String
 	next
-	std.io.PrintLn( text )
+	std.io.println( text )
 	return 0
 endfunction

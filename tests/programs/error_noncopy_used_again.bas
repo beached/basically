@@ -10,15 +10,15 @@ class TempFile
 	unsafe function ~TempFile( )
 		fclose( file )
 	endfunction
-	unsafe function IsOpen( ) as Boolean
-		return not IsNull( file )
+	unsafe function is_open( ) as Boolean
+		return not is_null( file )
 	endfunction
 endclass
 
 function Main( args as String[] ) as Int32
 	var a = TempFile( )
 	var b = a
-	if a.IsOpen( ) then
+	if a.is_open( ) then
 		return 1
 	endif
 	return 0

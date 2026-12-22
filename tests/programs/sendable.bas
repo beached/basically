@@ -11,7 +11,7 @@ class Res
 	endfunction
 	function ~Res( )
 		if id > 0 then
-			std.io.PrintLn( "free " + id as String )
+			std.io.println( "free " + id as String )
 		endif
 	endfunction
 endclass
@@ -34,8 +34,8 @@ function Main( args as String[] ) as Int32
 	var b = function( )
 		var x = s
 	endfunction
-	std.io.PrintLn( std.refl.sendable( String ) as String + std.refl.sendable( Res ) as String + std.refl.sendable( Shared ) as String + std.refl.sendable( Has ) as String + std.refl.sendable( Handle ) as String + std.refl.sendable( Optional( of Res )[] ) as String )
-	std.io.PrintLn( std.refl.sendable( std.refl.typeof( a ) ) as String + std.refl.sendable( std.refl.typeof( b ) ) as String )
-	std.io.PrintLn( std.refl.copyable( std.refl.typeof( a ) ) as String + std.refl.copyable( std.refl.typeof( b ) ) as String )
+	std.io.println( std.refl.sendable( String ) as String + std.refl.sendable( Res ) as String + std.refl.sendable( Shared ) as String + std.refl.sendable( Has ) as String + std.refl.sendable( Handle ) as String + std.refl.sendable( Optional( of Res )[] ) as String )
+	std.io.println( std.refl.sendable( std.refl.typeof( a ) ) as String + std.refl.sendable( std.refl.typeof( b ) ) as String )
+	std.io.println( std.refl.copyable( std.refl.typeof( a ) ) as String + std.refl.copyable( std.refl.typeof( b ) ) as String )
 	return 0
 endfunction

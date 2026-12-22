@@ -5,7 +5,7 @@ class Node
 	var armed = false
 	function ~Node( )
 		if armed then
-			PreconditionViolation( )
+			precondition_violation( )
 		endif
 	endfunction
 endclass
@@ -13,8 +13,8 @@ endclass
 function Main( args as String[] ) as Int32
 	if true then
 		var root as Node
-		root.children.Resize( 2 )
-		root.children[1].children.Resize( 1 )
+		root.children.resize( 2 )
+		root.children[1].children.resize( 1 )
 		root.children[1].children[0].armed = true
 	endif
 	return 0

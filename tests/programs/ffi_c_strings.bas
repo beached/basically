@@ -24,19 +24,19 @@ unsafe function Main( args as String[] ) as Int32
 		return 2
 	endif
 	var units as Char8[]
-	units.Append( 97 as Char8 )
-	units.Append( 255 as Char8 )
-	units.Append( 98 as Char8 )
+	units.append( 97 as Char8 )
+	units.append( 255 as Char8 )
+	units.append( 98 as Char8 )
 	var unset = getenv( "BASICALLY_FFI_UNSET" )
-	std.io.PrintLn( getenv( "BASICALLY_FFI_TEST" ) + "|" + DuplicateUnits( units ) + "|" + Duplicate( "copy" ) + "|" + unset )
+	std.io.println( getenv( "BASICALLY_FFI_TEST" ) + "|" + DuplicateUnits( units ) + "|" + Duplicate( "copy" ) + "|" + unset )
 	var out = "old"
 	Copy( out, "hello", 10 )
 	' Only as many units as the capacity, with no 0 after them
 	var short = ""
 	Copy( short, "hello world", 5 )
 	var filled as Char8[]
-	filled.Resize( 4 )
+	filled.resize( 4 )
 	Fill( filled, 120 )
-	std.io.PrintLn( out + "|" + short + "|" + String( filled ) )
+	std.io.println( out + "|" + short + "|" + String( filled ) )
 	return 0
 endfunction

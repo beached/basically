@@ -74,6 +74,9 @@ namespace daw::basically::check {
 		/// that they own, if any
 		bool is_lambda = false;
 		std::vector<lambda_capture> captures{ };
+		/// The local CONSTs its function names.  They have no storage, so there is
+		/// nothing to capture
+		std::vector<ast::ASTNodeStatementConst const *> constants{ };
 	};
 
 	/// Something that compiles but is likely a mistake, and where it is
@@ -169,7 +172,7 @@ namespace daw::basically::check {
 		std::string target_arch{ };
 		std::string target_os{ };
 		/// Whether the CPU being compiled for has a feature, such as "avx2", for
-		/// std.target.Has.  Empty when the feature is not one the target has at
+		/// std.target.has.  Empty when the feature is not one the target has at
 		/// all
 		std::function<std::optional<bool>( std::string const & )> has_feature{ };
 		/// Works out the values of checked expressions, in order, for CONSTs

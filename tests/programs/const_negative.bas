@@ -27,7 +27,7 @@ function Below( n as Int128 const ) as Boolean
 endfunction
 
 function Main( args as String[] ) as Int32
-	std.io.PrintLn( "{} {} {}", seven, low8, low64 )
+	std.io.println( "{} {} {}", seven, low8, low64 )
 	var text = ""
 	if seven = -7 then
 		text = "equal"
@@ -44,30 +44,30 @@ function Main( args as String[] ) as Int32
 	else
 		text = text + " not taken 3"
 	endif
-	std.io.PrintLn( text )
-	std.io.PrintLn( Version( -7 ) )
-	std.io.PrintLn( Version( low8 ) )
-	std.io.PrintLn( Version( low64 ) )
+	std.io.println( text )
+	std.io.println( Version( -7 ) )
+	std.io.println( Version( low8 ) )
+	std.io.println( Version( low64 ) )
 	var n = -7
-	std.io.PrintLn( Version( n ) )
+	std.io.println( Version( n ) )
 	switch seven
 		case 7
-			std.io.PrintLn( "not taken 4" )
+			std.io.println( "not taken 4" )
 		case -7
-			std.io.PrintLn( "minus" )
+			std.io.println( "minus" )
 	endswitch
 	switch seven
 		case -5 to -1
-			std.io.PrintLn( "not taken 5" )
+			std.io.println( "not taken 5" )
 		case -9 to -6
-			std.io.PrintLn( "range" )
+			std.io.println( "range" )
 	endswitch
 	var a as Int64[const 10 + -3]
 	var b as Int64[const -seven]
-	std.io.PrintLn( "{} {}", a.Size( ), b.Size( ) )
+	std.io.println( "{} {}", a.size( ), b.size( ) )
 	' Negating the lowest value wraps, as when the program runs, and a value
 	' below Int64's is not cut short
 	const wrapped = -low8
-	std.io.PrintLn( "{} {}", wrapped, Below( -18446744073709551615 ) )
+	std.io.println( "{} {}", wrapped, Below( -18446744073709551615 ) )
 	return 0
 endfunction

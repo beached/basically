@@ -34,27 +34,27 @@
 ' OUTPUT: 3.5 3 0
 ' OUTPUT: 10 20 30
 ' OUTPUT: 123
-' std.numeric.FromChars, for a String, Char8[] and Byte[]: value, count, status
+' std.numeric.from_chars, for a String, Char8[] and Byte[]: value, count, status
 alias num = std.numeric
 
 function Show( text, value, start as Int64 = 0 )
 	var v = value
-	var r = num.FromChars( text, v, start )
-	std.io.PrintLn( "{} {} {}", v, r.count, r.status )
+	var r = num.from_chars( text, v, start )
+	std.io.println( "{} {} {}", v, r.count, r.status )
 endfunction
 
 function Parsed( text as String, value )
 	var v = value
-	if not num.FromChars( text, v ).Ok( ) then
-		std.io.PrintLn( "not parsed: " + text )
+	if not num.from_chars( text, v ).ok( ) then
+		std.io.println( "not parsed: " + text )
 	endif
 	return v
 endfunction
 
 function Bytes( text as String ) as Byte[]
 	var bytes as Byte[]
-	foreach unit in text.CodeUnits( )
-		bytes.Append( unit as Byte )
+	foreach unit in text.code_units( )
+		bytes.append( unit as Byte )
 	next
 	return bytes
 endfunction
@@ -62,7 +62,7 @@ endfunction
 ' Worked out while compiling
 function Known( ) as Int64
 	var v = 0
-	num.FromChars( "123", v )
+	num.from_chars( "123", v )
 	return v
 endfunction
 const known = Known( )
@@ -78,12 +78,12 @@ function Main( args as String[] ) as Int32
 	Show( "-", 99 )
 	Show( "12", 99, 2 )
 	' The limits of each type, and one past them
-	std.io.PrintLn( "{} {} {} {}", Parsed( "127", 5 as Int8 ), Parsed( "-128", 5 as Int8 ), Parsed( "255", 5 as UInt8 ), Parsed( "0", 5 as UInt16 ) )
+	std.io.println( "{} {} {} {}", Parsed( "127", 5 as Int8 ), Parsed( "-128", 5 as Int8 ), Parsed( "255", 5 as UInt8 ), Parsed( "0", 5 as UInt16 ) )
 	Show( "128", 5 as Int8 )
 	Show( "-129", 5 as Int8 )
 	Show( "256", 5 as UInt8 )
 	Show( "-1", 5 as UInt8 )
-	std.io.PrintLn( "{} {} {}", Parsed( "9223372036854775807", 5 ), Parsed( "-9223372036854775808", 5 ), Parsed( "18446744073709551615", 5 as UInt64 ) )
+	std.io.println( "{} {} {}", Parsed( "9223372036854775807", 5 ), Parsed( "-9223372036854775808", 5 ), Parsed( "18446744073709551615", 5 as UInt64 ) )
 	Show( "9223372036854775808", 5 )
 	Show( "18446744073709551616", 5 as UInt64 )
 	Show( "100000000000000000000000000000x", 5 )
@@ -98,19 +98,19 @@ function Main( args as String[] ) as Int32
 	' One number after another
 	var width = 0
 	var height = 0.0
-	var first = num.FromChars( "640x2.5", width )
-	num.FromChars( "640x2.5", height, first.count + 1 )
-	std.io.PrintLn( "{} {}", width, height )
+	var first = num.from_chars( "640x2.5", width )
+	num.from_chars( "640x2.5", height, first.count + 1 )
+	std.io.println( "{} {}", width, height )
 	' Units and bytes, which do not have to be UTF-8 after the number
-	Show( "42;".CodeUnits( ), 99 )
-	Show( "x2.5".CodeUnits( ), 1.5, 1 )
+	Show( "42;".code_units( ), 99 )
+	Show( "x2.5".code_units( ), 1.5, 1 )
 	Show( Bytes( "0.5" ), 1.5 as Float32 )
 	var bytes = Bytes( "12" )
-	bytes.Append( 255 as UInt8 as Byte )
+	bytes.append( 255 as UInt8 as Byte )
 	Show( bytes, 99 )
 	' In a String, a digit with an accent is not a digit.  In its units it is
 	Show( "15\u0301", 99 )
-	Show( "15\u0301".CodeUnits( ), 99 )
+	Show( "15\u0301".code_units( ), 99 )
 	Show( "5\u0301", 99 )
 	' start is in Chars
 	Show( "\u00e9\u00e93.5\u00e9", 1.5, 2 )
@@ -119,10 +119,10 @@ function Main( args as String[] ) as Int32
 	var a = 0
 	var b = 0
 	var c = 0
-	num.FromChars( lines, a )
-	num.FromChars( lines, b, 3 )
-	num.FromChars( lines, c, 6 )
-	std.io.PrintLn( "{} {} {}", a, b, c )
-	std.io.PrintLn( known )
+	num.from_chars( lines, a )
+	num.from_chars( lines, b, 3 )
+	num.from_chars( lines, c, 6 )
+	std.io.println( "{} {} {}", a, b, c )
+	std.io.println( known )
 	return 0
 endfunction

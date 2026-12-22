@@ -13,11 +13,11 @@ endclass
 class Points
 	private var items as Point[]
 	var sets = Int64( 0 )
-	function Size( ) as Int64
-		return items.Size( )
+	function size( ) as Int64
+		return items.size( )
 	endfunction
 	function Add( p as Point )
-		items.Append( p )
+		items.append( p )
 	endfunction
 	operator []( index as Int64 ) as Point
 		return items[index]
@@ -34,7 +34,7 @@ class Grid
 	private var width = Int64( 0 )
 	function Grid( w as Int64, h as Int64 )
 		width = w
-		cells.Resize( w * h )
+		cells.resize( w * h )
 	endfunction
 	operator []( row as Int64, column as Int64 ) as Int64
 		return cells[row * width + column]
@@ -86,7 +86,7 @@ function Main( args as String[] ) as Int32
 
 	' An element of an element: each is written back, innermost first
 	var lines as Lines
-	lines.all.Append( ps )
+	lines.all.append( ps )
 	lines.all[0][1].Move( 1 )
 	if lines.all[0][1].x <> 106 or ps[1].x <> 105 then
 		return 5

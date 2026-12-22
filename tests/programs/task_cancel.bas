@@ -20,7 +20,7 @@ class Res
 	endfunction
 	function ~Res( )
 		if id > 0 then
-			std.io.PrintLn( "free " + id as String )
+			std.io.println( "free " + id as String )
 		endif
 	endfunction
 endclass
@@ -28,7 +28,7 @@ endclass
 function Forever( token as std.task.Token ) as Int64
 	var n = 0
 	while true
-		token.Check( )
+		token.check( )
 		n = n + 1
 	wend
 endfunction
@@ -36,74 +36,74 @@ function Outcome( of T )( task as Task( of T ) ) as String
 	var mine = task
 	var result = ""
 	try
-		result = "result " + std.task.Wait( mine ) as String
+		result = "result " + std.task.wait( mine ) as String
 	catch( e as std.task.CancelledError )
-		result = e.Message( )
+		result = e.message( )
 	catch( e as std.task.TimeoutError )
-		result = e.Message( )
+		result = e.message( )
 	endtry
 	return result
 endfunction
 function Main( args as String[] ) as Int32
 	' Cancelled by hand
-	var a = std.task.Run( Forever )
-	std.io.PrintLn( "done " + std.task.WaitFor( a, std.time.Milliseconds( 5 ) ) as String )
-	std.task.Cancel( a )
-	std.io.PrintLn( Outcome( a ) )
+	var a = std.task.run( Forever )
+	std.io.println( "done " + std.task.wait_for( a, std.time.milliseconds( 5 ) ) as String )
+	std.task.cancel( a )
+	std.io.println( Outcome( a ) )
 	' Dropped, which cancels it
 	if true then
 		var r = Res( 1 )
-		var dropped = std.task.Run( function( token )
-			token.Sleep( std.time.Seconds( 60 ) )
-			std.io.PrintLn( "not reached " + r.id as String )
+		var dropped = std.task.run( function( token )
+			token.sleep( std.time.seconds( 60 ) )
+			std.io.println( "not reached " + r.id as String )
 		endfunction )
-		std.time.Sleep( std.time.Milliseconds( 20 ) )
+		std.time.sleep( std.time.milliseconds( 20 ) )
 	endif
-	std.io.PrintLn( "dropped" )
+	std.io.println( "dropped" )
 	' Too late, whether the work looks at its token or not
-	std.io.PrintLn( Outcome( std.task.Timeout( std.task.Run( Forever ), std.time.Milliseconds( 5 ) ) ) )
-	std.io.PrintLn( Outcome( std.task.Timeout( std.task.Run( function( )
-		std.time.Sleep( std.time.Milliseconds( 200 ) )
+	std.io.println( Outcome( std.task.timeout( std.task.run( Forever ), std.time.milliseconds( 5 ) ) ) )
+	std.io.println( Outcome( std.task.timeout( std.task.run( function( )
+		std.time.sleep( std.time.milliseconds( 200 ) )
 		return 1
-	endfunction ), std.time.Milliseconds( 5 ) ) ) )
+	endfunction ), std.time.milliseconds( 5 ) ) ) )
 	' In time
-	std.io.PrintLn( Outcome( std.task.Timeout( std.task.Run( function( ) 7 ), std.time.Seconds( 60 ) ) ) )
+	std.io.println( Outcome( std.task.timeout( std.task.run( function( ) 7 ), std.time.seconds( 60 ) ) ) )
 	' A child's token is cancelled with its parent's
-	var parent = std.task.Run( function( token )
-		var child = std.task.Run( Forever, token )
-		return std.task.Wait( child )
+	var parent = std.task.run( function( token )
+		var child = std.task.run( Forever, token )
+		return std.task.wait( child )
 	endfunction )
-	std.task.Cancel( parent )
-	std.io.PrintLn( Outcome( parent ) )
+	std.task.cancel( parent )
+	std.io.println( Outcome( parent ) )
 	' A token of one's own, for several tasks
 	var all as std.task.Token
 	var tasks as Task( of Int64 )[]
 	for i = 0 to 20
-		tasks.Append( std.task.Run( Forever, all ) )
+		tasks.append( std.task.run( Forever, all ) )
 	next
-	var limited = all.Child( std.time.Milliseconds( 5 ) )
-	std.io.PrintLn( Outcome( std.task.Run( Forever, limited ) ) )
-	std.io.PrintLn( "all " + all.IsCancelled( ) as String + limited.IsCancelled( ) as String )
-	all.Cancel( )
+	var limited = all.child( std.time.milliseconds( 5 ) )
+	std.io.println( Outcome( std.task.run( Forever, limited ) ) )
+	std.io.println( "all " + all.is_cancelled( ) as String + limited.is_cancelled( ) as String )
+	all.cancel( )
 	var cancelled = 0
-	while tasks.Size( ) > 0
-		if Outcome( tasks.Pop( ) ) = "The task was cancelled" then
+	while tasks.size( ) > 0
+		if Outcome( tasks.pop( ) ) = "The task was cancelled" then
 			cancelled = cancelled + 1
 		endif
 	wend
-	std.io.PrintLn( "cancelled " + cancelled as String )
+	std.io.println( "cancelled " + cancelled as String )
 	' More timed waits than there are threads, each for a task that needs one
 	var outer as Task( of Int64 )[]
 	for i = 0 to 40
-		outer.Append( std.task.Run( function( )
-			var inner = std.task.Run( function( ) i )
-			return std.task.Wait( std.task.Timeout( inner, std.time.Seconds( 60 ) ) )
+		outer.append( std.task.run( function( )
+			var inner = std.task.run( function( ) i )
+			return std.task.wait( std.task.timeout( inner, std.time.seconds( 60 ) ) )
 		endfunction ) )
 	next
 	var total = 0
-	while outer.Size( ) > 0
-		total = total + std.task.Wait( outer.Pop( ) )
+	while outer.size( ) > 0
+		total = total + std.task.wait( outer.pop( ) )
 	wend
-	std.io.PrintLn( total as String )
+	std.io.println( total as String )
 	return 0
 endfunction

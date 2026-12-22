@@ -25,7 +25,7 @@ class Res
 		id = n
 	endfunction
 	function ~Res( )
-		std.io.PrintLn( "free " + id as String )
+		std.io.println( "free " + id as String )
 	endfunction
 endclass
 class NoDefault
@@ -36,20 +36,20 @@ class NoDefault
 endclass
 class Settings
 	var name as Optional( of String )
-	var limit = std.Some( 5 )
+	var limit = std.some( 5 )
 	var other as Optional( of NoDefault )
 endclass
 function Find( of T )( values as T[], wanted as T ) as Optional( of Int64 ) where std.refl.valid( std.refl.value( T ) = std.refl.value( T ) )
-	for i = 0 to values.Size( )
+	for i = 0 to values.size( )
 		if values[i] = wanted then
-			return std.Some( i )
+			return std.some( i )
 		endif
 	next
 	return Optional( of Int64 )( )
 endfunction
 function Half( n as Int64 ) as Optional( of Int64 )
 	if n % 2 = 0 then
-		return std.Some( n / 2 )
+		return std.some( n / 2 )
 	endif
 	return Optional( of Int64 )( )
 endfunction
@@ -57,39 +57,39 @@ const Known = Half( 10 )
 const Unknown = Half( 3 )
 const Words = Optional( of String )( "constant" )
 function Make( n as Int32 ) as Optional( of Res )
-	return std.Some( Res( n ) )
+	return std.some( Res( n ) )
 endfunction
 function Main( args as String[] ) as Int32
-	std.io.PrintLn( Find( { 4, 5, 6 }, 6 ) as String + " " + Find( { "a" }, "b" ) as String )
-	std.io.PrintLn( Known.Value( ) as String + " " + Unknown.HasValue( ) as String + " " + Words.Value( ) )
-	std.io.PrintLn( Half( 8 ).ValueOr( 0 ) as String + Half( 7 ).ValueOr( 0 ) as String )
+	std.io.println( Find( { 4, 5, 6 }, 6 ) as String + " " + Find( { "a" }, "b" ) as String )
+	std.io.println( Known.value( ) as String + " " + Unknown.has_value( ) as String + " " + Words.value( ) )
+	std.io.println( Half( 8 ).value_or( 0 ) as String + Half( 7 ).value_or( 0 ) as String )
 	var s as Settings
-	std.io.PrintLn( s.name.HasValue( ) as String + " " + s.limit.Value( ) as String )
-	s.name = std.Some( "a long enough name to be on the heap" )
+	std.io.println( s.name.has_value( ) as String + " " + s.limit.value( ) as String )
+	s.name = std.some( "a long enough name to be on the heap" )
 	var t = s
-	s.name.Clear( )
-	std.io.PrintLn( s.name.ValueOr( "gone" ) + ", " + t.name.Value( ) )
-	s.other = std.Some( NoDefault( 9 ) )
-	std.io.PrintLn( s.other.Value( ).n as String )
-	std.io.PrintLn( ( std.Some( 1 ) = std.Some( 1 ) ) as String + ( std.Some( 1 ) <> Optional( of Int64 )( ) ) as String )
-	std.io.PrintLn( std.refl.valid( std.Some( NoDefault( 1 ) ) = std.Some( NoDefault( 1 ) ) ) as String )
-	std.io.PrintLn( std.refl.copyable( Optional( of Res ) ) as String + std.refl.copyable( Optional( of String ) ) as String )
+	s.name.clear( )
+	std.io.println( s.name.value_or( "gone" ) + ", " + t.name.value( ) )
+	s.other = std.some( NoDefault( 9 ) )
+	std.io.println( s.other.value( ).n as String )
+	std.io.println( ( std.some( 1 ) = std.some( 1 ) ) as String + ( std.some( 1 ) <> Optional( of Int64 )( ) ) as String )
+	std.io.println( std.refl.valid( std.some( NoDefault( 1 ) ) = std.some( NoDefault( 1 ) ) ) as String )
+	std.io.println( std.refl.copyable( Optional( of Res ) ) as String + std.refl.copyable( Optional( of String ) ) as String )
 	var r = Make( 1 )
 	r = Make( 2 )
-	std.io.PrintLn( "replaced" )
-	var taken = r.Take( )
-	std.io.PrintLn( "took " + taken.id as String + " " + r.HasValue( ) as String )
+	std.io.println( "replaced" )
+	var taken = r.take( )
+	std.io.println( "took " + taken.id as String + " " + r.has_value( ) as String )
 	r = Make( 3 )
-	r.Clear( )
-	std.io.PrintLn( "cleared" )
+	r.clear( )
+	std.io.println( "cleared" )
 	var many as Optional( of String )[]
-	many.Append( std.Some( "one" ) )
-	many.Append( Optional( of String )( ) )
-	many.Resize( 3 )
-	std.io.PrintLn( "{}", many )
-	var nested = std.Some( std.Some( "deep" ) )
-	std.io.PrintLn( nested.Value( ).Value( ) + " " + std.refl.typename( nested ) )
-	var list = std.Some( { 1, 2 } )
-	std.io.PrintLn( list as String )
+	many.append( std.some( "one" ) )
+	many.append( Optional( of String )( ) )
+	many.resize( 3 )
+	std.io.println( "{}", many )
+	var nested = std.some( std.some( "deep" ) )
+	std.io.println( nested.value( ).value( ) + " " + std.refl.typename( nested ) )
+	var list = std.some( { 1, 2 } )
+	std.io.println( list as String )
 	return 0
 endfunction

@@ -14,6 +14,6 @@ function Both( ...args ) as String
 endfunction
 
 function Main( args as String[] ) as Int32
-	std.io.PrintLn( Both( 1 ) )
+	std.io.println( Both( 1 ) )
 	return 0
 endfunction

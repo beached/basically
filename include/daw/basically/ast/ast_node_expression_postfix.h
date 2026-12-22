@@ -140,6 +140,11 @@ namespace daw::basically::ast {
 		ASTNodeStatementFunctionUser const *target = nullptr;
 		/// For a method of an array, which one, set by the checking pass
 		ArrayMethod array_method = ArrayMethod::None;
+		/// For a method of an array that is written in the prelude, such as
+		/// sort( ), the call of its function, set by the checking pass.  It has
+		/// the object and the arguments, and everything after checking uses it in
+		/// place of this
+		ASTNodeExpressionPtr object_call{ };
 
 		explicit constexpr ASTNodeExpressionMethodCall(
 		  ASTNodeExpressionPtr obj, daw::string_view method_name,

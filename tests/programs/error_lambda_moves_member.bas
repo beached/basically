@@ -9,7 +9,7 @@ class Res
 	endfunction
 	function ~Res( )
 		if id > 0 then
-			std.io.PrintLn( "free " + id as String )
+			std.io.println( "free " + id as String )
 		endif
 	endfunction
 endclass

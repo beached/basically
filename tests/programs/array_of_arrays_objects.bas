@@ -15,7 +15,7 @@ class Owner( of T )
 		item = v
 	endfunction
 	function ~Owner( )
-		std.io.Print( "~" + item as String + " " )
+		std.io.print( "~" + item as String + " " )
 	endfunction
 endclass
 class Tree
@@ -40,60 +40,60 @@ function Evens( n as Int64 ) as Int64[][]
 	for i = 0 to n
 		var row as Int64[]
 		for j = 0 to i
-			row.Append( j * 2 )
+			row.append( j * 2 )
 		next
-		result.Append( row )
+		result.append( row )
 	next
 	return result
 endfunction
 const evens = Evens( 4 )
 function Change( row as Int64[] mutable, all as Int64[][] ) as Int64
-	row.Append( 100 )
-	return all[1].Size( )
+	row.append( 100 )
+	return all[1].size( )
 endfunction
 function Tail( rows as Int64[][] ) as Int64[]
-	return rows[rows.Size( ) - 1]
+	return rows[rows.size( ) - 1]
 endfunction
 function Main( args as String[] ) as Int32
 	if true then
 		var x as Owner( of Int64 )[][]
-		x.Append( { Owner( of Int64 )( 1 ) } )
-		x.Append( x[0] )
-		x.Append( { } )
-		x[2].Append( Owner( of Int64 )( 2 ) )
+		x.append( { Owner( of Int64 )( 1 ) } )
+		x.append( x[0] )
+		x.append( { } )
+		x[2].append( Owner( of Int64 )( 2 ) )
 	endif
-	std.io.PrintLn( "" )
+	std.io.println( "" )
 	var t = Tree( )
 	t.children = { { Tree( ), Tree( ) }, { }, { Tree( ) } }
 	t.children[0][1].children = { { Tree( ) } }
 	var u = t
-	u.children[2].Clear( )
-	std.io.PrintLn( t.Count( ) as String + u.Count( ) as String )
-	std.io.PrintLn( evens.Size( ) as String + evens[3][2] as String + Tail( evens ).Size( ) as String )
+	u.children[2].clear( )
+	std.io.println( t.Count( ) as String + u.Count( ) as String )
+	std.io.println( evens.size( ) as String + evens[3][2] as String + Tail( evens ).size( ) as String )
 	' Rows of the same array
 	var a = evens as Int64[][]
 	a[0] = a[3]
-	a[1].AppendAll( a[1] )
-	a.Append( a[2] )
-	a[2].Append( a[2][1] )
-	std.io.PrintLn( a[0].Size( ) as String + a[1].Size( ) as String + a[2].Size( ) as String + a[4].Size( ) as String )
-	std.io.PrintLn( Change( a[1], a ) as String + a[1].Size( ) as String )
+	a[1].append_all( a[1] )
+	a.append( a[2] )
+	a[2].append( a[2][1] )
+	std.io.println( a[0].size( ) as String + a[1].size( ) as String + a[2].size( ) as String + a[4].size( ) as String )
+	std.io.println( Change( a[1], a ) as String + a[1].size( ) as String )
 	foreach row in a
-		row.Append( 1 )
+		row.append( 1 )
 	next
-	std.io.PrintLn( a[0].Size( ) as String )
+	std.io.println( a[0].size( ) as String )
 	foreach m in std.refl.members( Both )
 		var v as std.refl.typeof( m )[]
-		std.io.Print( std.refl.typename( std.refl.typeof( v ) ) + " " )
+		std.io.print( std.refl.typename( std.refl.typeof( v ) ) + " " )
 	next
-	std.io.PrintLn( std.refl.sendable( Both[] ) as String + std.refl.copyable( Int32[][] ) as String )
+	std.io.println( std.refl.sendable( Both[] ) as String + std.refl.copyable( Int32[][] ) as String )
 	var k = 3
 	var fs = { { function( ) k + 1 } }
-	std.io.PrintLn( fs[0][0]( ) as String )
+	std.io.println( fs[0][0]( ) as String )
 	try
 		throw { { "thrown" } }
 	catch( e as String[][] )
-		std.io.PrintLn( e[0][0] )
+		std.io.println( e[0][0] )
 	endtry
 	return 0
 endfunction

@@ -289,7 +289,7 @@ namespace daw::basically::ast {
 				// Using it is an error, which is found once it is known whether
 				// main reaches it
 				state.unsupported.emplace_back(
-				  &func, std::format( "std.sys.Syscall is not supported for {}; it is for Linux on "
+				  &func, std::format( "std.sys.syscall is not supported for {}; it is for Linux on "
 				                      "x86-64, AArch64 and RISC-V 64",
 				                      triple.str( ) ) );
 				b.CreateIntrinsic( llvm::Intrinsic::trap, { } );

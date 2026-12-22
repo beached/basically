@@ -36,7 +36,7 @@ function Main( args as String[] ) as Int32
 	foreach x in {5, 6}
 		sum = sum + x
 	next
-	foreach x in a.Slice( 0, 2 )
+	foreach x in a.slice( 0, 2 )
 		sum = sum + x
 	next
 	if sum <> 17 then
@@ -60,10 +60,10 @@ function Main( args as String[] ) as Int32
 	var grow = {1}
 	foreach x in grow
 		if x < 5 then
-			grow.Append( x + 1 )
+			grow.append( x + 1 )
 		endif
 	next
-	if grow.Size( ) <> 5 then
+	if grow.size( ) <> 5 then
 		return 5
 	endif
 	' Methods and MUTABLE arguments change the element in the group

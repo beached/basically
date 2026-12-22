@@ -5,6 +5,6 @@
 declare function ldexp lib "m" ( x as Float64, exponent as Int32 = 1 ) as Float64
 
 unsafe function Main( args as String[] ) as Int32
-	std.io.PrintLn( ldexp( 3.0 ) as String + " " + ldexp( 3.0, 3 ) as String )
+	std.io.println( ldexp( 3.0 ) as String + " " + ldexp( 3.0, 3 ) as String )
 	return 0
 endfunction

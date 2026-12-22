@@ -3,10 +3,10 @@
 function Main( args as String[] ) as Int32
 	var composed = "\u00E9"
 	var combining = "e\u0301"
-	if composed.Size( ) <> 1 or combining.Size( ) <> 1 then
+	if composed.size( ) <> 1 or combining.size( ) <> 1 then
 		return 1
 	endif
-	if composed.CodePoints( ).Size( ) <> 1 or combining.CodePoints( ).Size( ) <> 2 or combining.CodeUnits( ).Size( ) <> 3 then
+	if composed.code_points( ).size( ) <> 1 or combining.code_points( ).size( ) <> 2 or combining.code_units( ).size( ) <> 3 then
 		return 2
 	endif
 	' Canonically equivalent text is equal, also to ASCII: U+037E is ";"
@@ -15,7 +15,7 @@ function Main( args as String[] ) as Int32
 	endif
 	' Written directly, in a mix of one to four units, flags and "\r\n"
 	var s = "aé€😀🇨🇦🇺🇸\r\nz"
-	if s.Size( ) <> 8 or s[1] <> Char( "é" ) or s[4] <> Char( "🇨🇦" ) or s[5] <> Char( "🇺🇸" ) or s[6] <> Char( "\r\n" ) or s[7] <> Char( "z" ) then
+	if s.size( ) <> 8 or s[1] <> Char( "é" ) or s[4] <> Char( "🇨🇦" ) or s[5] <> Char( "🇺🇸" ) or s[6] <> Char( "\r\n" ) or s[7] <> Char( "z" ) then
 		return 4
 	endif
 	' Backwards, so not from the cursor
@@ -24,19 +24,19 @@ function Main( args as String[] ) as Int32
 	endif
 	' Changing a string forgets what was known of its Chars
 	s[4] = Char( "x" )
-	if s <> "aé€😀x🇺🇸\r\nz" or s.Size( ) <> 8 then
+	if s <> "aé€😀x🇺🇸\r\nz" or s.size( ) <> 8 then
 		return 6
 	endif
-	s.Append( "\u0301" )
-	if s.Size( ) <> 8 or s[7] <> Char( "z\u0301" ) then
+	s.append( "\u0301" )
+	if s.size( ) <> 8 or s[7] <> Char( "z\u0301" ) then
 		return 7
 	endif
 	' "\r" and "\n" become one Char when they meet
 	var line = "a\r"
-	line.Append( "\n" )
+	line.append( "\n" )
 	var three = "a\rb"
 	three[2] = Char( "\n" )
-	if line.Size( ) <> 2 or three.Size( ) <> 2 then
+	if line.size( ) <> 2 or three.size( ) <> 2 then
 		return 8
 	endif
 	' Ordered by code point
@@ -48,7 +48,7 @@ function Main( args as String[] ) as Int32
 	if ( c as String ) <> "é" or ( "é" as Char ) <> c or ( CodePoint( "é" ) as Int32 ) <> 233 or "caf" + c <> "café" then
 		return 10
 	endif
-	if String( "é".CodeUnits( ) ) <> "é" then
+	if String( "é".code_units( ) ) <> "é" then
 		return 11
 	endif
 	return 0

@@ -1,5 +1,5 @@
 ' EXPECT: error 7 is odd
-' std.CompileError in a member function's version for a CONST parameter
+' std.compile_error in a member function's version for a CONST parameter
 class Halver
 	function Half( n as Int64 const ) as Int64
 		if std.refl.can_evaluate( n ) then
@@ -11,7 +11,7 @@ endclass
 
 function Check( n as Int64 ) as Boolean
 	if n % 2 <> 0 then
-		std.CompileError( n as String + " is odd" )
+		std.compile_error( n as String + " is odd" )
 	endif
 	return true
 endfunction

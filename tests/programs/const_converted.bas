@@ -19,8 +19,8 @@ function Buffer( size as Int64 const ) as Int64
 	if std.refl.can_evaluate( size ) then
 		var values as Int64[const size]
 		var twice as Int64[const size * 2, 1]
-		values.Fill( 1 )
-		return values.Size( ) + twice.Size( ) - size * 2
+		values.fill( 1 )
+		return values.size( ) + twice.size( ) - size * 2
 	endif
 	return 0
 endfunction
@@ -29,7 +29,7 @@ endfunction
 function Narrow( size as Int32 const ) as Int64
 	if std.refl.can_evaluate( size ) then
 		var values as Int64[const size * 2]
-		return values.Size( )
+		return values.size( )
 	endif
 	return 0
 endfunction
@@ -38,7 +38,7 @@ class Maker
 	function Buffer( size as Int64 const ) as Int64
 		if std.refl.can_evaluate( size ) then
 			var values as Int64[const size, 3]
-			return values.Size( )
+			return values.size( )
 		endif
 		return 0
 	endfunction
@@ -55,14 +55,14 @@ function Main( args as String[] ) as Int32
 	var g as Grid
 	var both as Int64[const width + small]
 	var inline as Int64[const 4 as Int64]
-	std.io.PrintLn( "{} {} {} {}", g.cells.Size( ), g.sums.Size( ), both.Size( ), inline.Size( ) )
+	std.io.println( "{} {} {} {}", g.cells.size( ), g.sums.size( ), both.size( ), inline.size( ) )
 	var m as Maker
 	var n = 5
-	std.io.PrintLn( "{} {} {}", Buffer( 5 ), m.Buffer( 4 ), Buffer( n ) )
-	std.io.PrintLn( "{} {}", Narrow( 3 ), Narrow( n as Int32 ) )
-	std.io.PrintLn( "{} {} {}", Which( 3 ), Which( 4 ), Which( n ) )
+	std.io.println( "{} {} {}", Buffer( 5 ), m.Buffer( 4 ), Buffer( n ) )
+	std.io.println( "{} {}", Narrow( 3 ), Narrow( n as Int32 ) )
+	std.io.println( "{} {} {}", Which( 3 ), Which( 4 ), Which( n ) )
 	const negative = -7 as Int8
 	const wrapped = letter + 100 as UInt8
-	std.io.PrintLn( "{} {} {}", letter, negative, wrapped )
+	std.io.println( "{} {} {}", letter, negative, wrapped )
 	return 0
 endfunction

@@ -1,6 +1,6 @@
-' EXPECT: error The pack args can only be used by FOREACH, Size( ) and passing it on as ...args
+' EXPECT: error The pack args can only be used by FOREACH, size( ) and passing it on as ...args
 function Inner( ...args ) as Int64
-	return args.Size( )
+	return args.size( )
 endfunction
 
 function Outer( ...args ) as Int64

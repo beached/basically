@@ -25,7 +25,7 @@ endfunction
 ' A destructor runs code, so a Noisy is passed
 class Noisy
 	function ~Noisy( )
-		std.io.PrintLn( "gone" )
+		std.io.println( "gone" )
 	endfunction
 endclass
 
@@ -35,7 +35,7 @@ endfunction
 
 function Main( args as String[] ) as Int32
 	var twice = function( x as Int64 ) x * 2
-	std.io.PrintLn( Apply( Square, 3 ) as String + " " + Apply( twice, 4 ) as String + " " + MakeTag( ).Name( ) )
+	std.io.println( Apply( Square, 3 ) as String + " " + Apply( twice, 4 ) as String + " " + MakeTag( ).Name( ) )
 	var n = Noisy( )
 	return ( Keep( n ) - 1 ) as Int32
 endfunction

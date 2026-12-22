@@ -20,7 +20,7 @@ class Scaler
 		calls = calls + 1
 		if std.refl.can_evaluate( factor ) then
 			var values as Int64[const factor]
-			return "known " + ( values.Size( ) * base ) as String + " " + calls as String
+			return "known " + ( values.size( ) * base ) as String + " " + calls as String
 		endif
 		return "running " + ( factor * base ) as String + " " + calls as String
 	endfunction
@@ -85,7 +85,7 @@ endfunction
 
 class Namesake
 	function Which( text as String const ) as Int64
-		return text.Size( )
+		return text.size( )
 	endfunction
 endclass
 
@@ -93,24 +93,24 @@ function Main( args as String[] ) as Int32
 	var s as Scaler
 	var five = 5
 	const three = 3
-	std.io.PrintLn( s.Times( 5 ) )
-	std.io.PrintLn( s.Times( five ) )
-	std.io.PrintLn( s.Three( ) )
-	std.io.PrintLn( s.Times( three ) )
-	std.io.PrintLn( s.Pass( 5 ) )
+	std.io.println( s.Times( 5 ) )
+	std.io.println( s.Times( five ) )
+	std.io.println( s.Three( ) )
+	std.io.println( s.Times( three ) )
+	std.io.println( s.Pass( 5 ) )
 	' Another object uses the same version
 	var other as Scaler
-	std.io.PrintLn( other.Times( 5 ) )
+	std.io.println( other.Times( 5 ) )
 	var four = 4
-	std.io.PrintLn( Made( 4 ).text + ", " + Made( four ).text )
+	std.io.println( Made( 4 ).text + ", " + Made( four ).text )
 	var c as Caller
-	std.io.PrintLn( c( 3 ) + ", " + c( args.Size( ) + 2 ) )
+	std.io.println( c( 3 ) + ", " + c( args.size( ) + 2 ) )
 	var j as Joiner
-	std.io.PrintLn( j.Join( "a", 1, "two", 2.5 ) )
-	std.io.PrintLn( j.Join( "b", 1, "two" ) )
+	std.io.println( j.Join( "a", 1, "two", 2.5 ) )
+	std.io.println( j.Join( "b", 1, "two" ) )
 	var n as Namesake
 	n.Which( "abc" )
 	var x = "x"
-	std.io.PrintLn( Which( "x" ) + ", " + Which( x ) )
+	std.io.println( Which( "x" ) + ", " + Which( x ) )
 	return 0
 endfunction

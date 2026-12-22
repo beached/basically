@@ -47,11 +47,11 @@ class Counted unsafe sendable
 endclass
 function Forever( token as std.task.Token ) as Int64
 	while true
-		token.Check( )
+		token.check( )
 	wend
 endfunction
 function Find( name as String ) as String
-	if name.Size( ) > 3 then
+	if name.size( ) > 3 then
 		throw Missing( name )
 	endif
 	if name = "bad" then
@@ -63,7 +63,7 @@ function Outcome( of T )( task as Task( of T ) ) as String
 	var mine = task
 	var result = ""
 	try
-		result = std.task.Wait( mine ) as String
+		result = std.task.wait( mine ) as String
 	catch( e as Missing )
 		result = "missing " + e.name
 	catch( e as std.task.CancelledError )
@@ -76,99 +76,99 @@ function Outcome( of T )( task as Task( of T ) ) as String
 	return result
 endfunction
 function After( n as Int64, ms as Int64 ) as Task( of Int64 )
-	return std.task.Run( function( token )
-		token.Sleep( std.time.Milliseconds( ms ) )
+	return std.task.run( function( token )
+		token.sleep( std.time.milliseconds( ms ) )
 		return n
 	endfunction )
 endfunction
 function Fails( name as String ) as Task( of String )
-	return std.task.Run( function( ) Find( name ) )
+	return std.task.run( function( ) Find( name ) )
 endfunction
 function Main( args as String[] ) as Int32
 	' AndThen: another type, a token, no result, errors that skip it
-	std.io.PrintLn( Outcome( std.task.AndThen( After( 20, 1 ), function( n ) "twice " + ( n * 2 ) as String ) ) )
-	std.io.PrintLn( Outcome( std.task.AndThen( After( 1, 0 ), function( n, token )
-		token.Check( )
+	std.io.println( Outcome( std.task.and_then( After( 20, 1 ), function( n ) "twice " + ( n * 2 ) as String ) ) )
+	std.io.println( Outcome( std.task.and_then( After( 1, 0 ), function( n, token )
+		token.check( )
 		return n + 1
 	endfunction ) ) )
-	std.task.Wait( std.task.AndThen( After( 5, 0 ), function( n )
-		std.io.PrintLn( "got " + n as String )
+	std.task.wait( std.task.and_then( After( 5, 0 ), function( n )
+		std.io.println( "got " + n as String )
 	endfunction ) )
-	std.io.PrintLn( Outcome( std.task.AndThen( Fails( "lost" ), function( s ) s + " never" ) ) )
+	std.io.println( Outcome( std.task.and_then( Fails( "lost" ), function( s ) s + " never" ) ) )
 	' It moves what cannot be copied from one to the next
-	var made = std.task.Run( function( ) Res( 6 ) )
-	var kept = std.task.Wait( std.task.AndThen( made, function( r )
+	var made = std.task.run( function( ) Res( 6 ) )
+	var kept = std.task.wait( std.task.and_then( made, function( r )
 		r.id
 		return Res( r.id + 1 )
 	endfunction ) )
-	std.io.PrintLn( "kept " + kept.id as String )
+	std.io.println( "kept " + kept.id as String )
 	' A long chain, each in its turn
 	var chain = After( 0, 0 )
 	for i = 0 to 500
-		chain = std.task.AndThen( chain, function( n ) n + i )
+		chain = std.task.and_then( chain, function( n ) n + i )
 	next
-	std.io.PrintLn( Outcome( chain ) )
+	std.io.println( Outcome( chain ) )
 	' Recover: one type of error, any error, and one that is not recovered from
-	std.io.PrintLn( Outcome( std.task.Recover( Fails( "lost" ), Missing, function( e ) "no " + e.name ) ) )
-	std.io.PrintLn( Outcome( std.task.Recover( Fails( "bad" ), Missing, function( e ) "no " + e.name ) ) )
-	std.io.PrintLn( Outcome( std.task.Recover( Fails( "bad" ), function( ) "any" ) ) )
-	std.io.PrintLn( Outcome( std.task.Recover( Fails( "ok" ), function( ) "any" ) ) )
-	std.io.PrintLn( Outcome( std.task.Recover( std.task.Timeout( std.task.Run( Forever ), std.time.Milliseconds( 5 ) ), std.task.TimeoutError, function( e ) -1 ) ) )
+	std.io.println( Outcome( std.task.recover( Fails( "lost" ), Missing, function( e ) "no " + e.name ) ) )
+	std.io.println( Outcome( std.task.recover( Fails( "bad" ), Missing, function( e ) "no " + e.name ) ) )
+	std.io.println( Outcome( std.task.recover( Fails( "bad" ), function( ) "any" ) ) )
+	std.io.println( Outcome( std.task.recover( Fails( "ok" ), function( ) "any" ) ) )
+	std.io.println( Outcome( std.task.recover( std.task.timeout( std.task.run( Forever ), std.time.milliseconds( 5 ) ), std.task.TimeoutError, function( e ) -1 ) ) )
 	' Cancelling the last of a chain cancels what it waits for, and is not
 	' recovered from
-	var last = std.task.Recover( std.task.AndThen( std.task.Run( Forever ), function( n ) n ), function( ) 0 )
-	std.task.Cancel( last )
-	std.io.PrintLn( Outcome( last ) )
-	std.io.PrintLn( Outcome( std.task.Timeout( std.task.AndThen( std.task.Run( Forever ), function( n ) n ), std.time.Milliseconds( 5 ) ) ) )
+	var last = std.task.recover( std.task.and_then( std.task.run( Forever ), function( n ) n ), function( ) 0 )
+	std.task.cancel( last )
+	std.io.println( Outcome( last ) )
+	std.io.println( Outcome( std.task.timeout( std.task.and_then( std.task.run( Forever ), function( n ) n ), std.time.milliseconds( 5 ) ) ) )
 	' All: in order, or the first error, which cancels the rest
 	var tasks as Task( of Int64 )[]
 	for i = 0 to 30
-		tasks.Append( After( i, ( 30 - i ) % 4 ) )
+		tasks.append( After( i, ( 30 - i ) % 4 ) )
 	next
-	foreach n in std.task.Wait( std.task.All( tasks ) )
-		std.io.Print( n as String + " " )
+	foreach n in std.task.wait( std.task.all( tasks ) )
+		std.io.print( n as String + " " )
 	next
-	std.io.PrintLn( "" )
+	std.io.println( "" )
 	var some as Task( of Int64 )[]
 	for i = 0 to 20
-		some.Append( After( i, 60000 ) )
+		some.append( After( i, 60000 ) )
 	next
-	some.Append( std.task.Run( function( ) Find( "a name" ).Size( ) ) )
-	var all = std.task.All( some )
+	some.append( std.task.run( function( ) Find( "a name" ).size( ) ) )
+	var all = std.task.all( some )
 	try
-		std.io.PrintLn( std.task.Wait( all ).Size( ) as String )
+		std.io.println( std.task.wait( all ).size( ) as String )
 	catch( e as Missing )
-		std.io.PrintLn( "all: missing " + e.name )
+		std.io.println( "all: missing " + e.name )
 	endtry
 	var none as Task( of Int64 )[]
-	std.io.PrintLn( std.task.Wait( std.task.All( none ) ).Size( ) as String )
+	std.io.println( std.task.wait( std.task.all( none ) ).size( ) as String )
 	' Race
 	var racers as Task( of Int64 )[]
 	for i = 0 to 20
-		racers.Append( After( i, 60000 ) )
+		racers.append( After( i, 60000 ) )
 	next
-	racers.Append( After( 99, 2 ) )
-	std.io.PrintLn( "won " + Outcome( std.task.Race( racers ) ) )
+	racers.append( After( 99, 2 ) )
+	std.io.println( "won " + Outcome( std.task.race( racers ) ) )
 	' Together
 	var parts as Task( of Int64 )[]
 	for i = 1 to 5
-		parts.Append( After( i, 1 ) )
+		parts.append( After( i, 1 ) )
 	next
-	std.io.PrintLn( Outcome( std.task.Timeout( std.task.AndThen( std.task.All( parts ), function( ns )
+	std.io.println( Outcome( std.task.timeout( std.task.and_then( std.task.all( parts ), function( ns )
 		var total = 0
 		foreach n in ns
 			total = total + n
 		next
 		return total
-	endfunction ), std.time.Seconds( 60 ) ) ) )
+	endfunction ), std.time.seconds( 60 ) ) ) )
 	' Dropped and detached
 	for i = 0 to 20
-		var dropped = std.task.AndThen( std.task.Run( Forever ), function( n ) n )
-		std.task.Detach( std.task.AndThen( After( i, 1 ), function( n ) n ) )
+		var dropped = std.task.and_then( std.task.run( Forever ), function( n ) n )
+		std.task.detach( std.task.and_then( After( i, 1 ), function( n ) n ) )
 	next
 	var c = Counted( 3 )
-	var shared = std.task.Run( function( ) c.n )
-	std.io.PrintLn( "counted " + ( c.n + std.task.Wait( shared ) ) as String )
-	std.io.PrintLn( std.refl.sendable( Counted ) as String )
+	var shared = std.task.run( function( ) c.n )
+	std.io.println( "counted " + ( c.n + std.task.wait( shared ) ) as String )
+	std.io.println( std.refl.sendable( Counted ) as String )
 	return 0
 endfunction

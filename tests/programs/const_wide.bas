@@ -33,9 +33,9 @@ endfunction
 
 function Powers( ) as Int128[]
 	var r as Int128[]
-	r.Append( Power( 1 ) )
-	r.Append( Power( 64 ) )
-	r.Append( -Power( 100 ) )
+	r.append( Power( 1 ) )
+	r.append( Power( 64 ) )
+	r.append( -Power( 100 ) )
 	return r
 endfunction
 
@@ -68,18 +68,18 @@ function Same( n as Int128 const, other as Int128 ) as String
 endfunction
 
 function Main( args as String[] ) as Int32
-	std.io.PrintLn( "{} {}", five as Int64, minus as Int64 )
+	std.io.println( "{} {}", five as Int64, minus as Int64 )
 	' Compared with values worked out when the program runs
-	var n = args.Size( ) - 1
-	std.io.PrintLn( "{} {} {} {}", highest = Power( 126 + n ) - 1 as Int128 + Power( 126 + n ), lowest = Highest( ) + Power( n ), all = AllBits( ), two64 = Power( 64 + n ) )
-	std.io.PrintLn( "{} {} {}", powers.Size( ), powers[1] = Power( 64 + n ), powers[2] = -Power( 100 + n ) )
-	std.io.PrintLn( "{} {}", pair.low = Lowest( ), pair.high = AllBits( ) )
+	var n = args.size( ) - 1
+	std.io.println( "{} {} {} {}", highest = Power( 126 + n ) - 1 as Int128 + Power( 126 + n ), lowest = Highest( ) + Power( n ), all = AllBits( ), two64 = Power( 64 + n ) )
+	std.io.println( "{} {} {}", powers.size( ), powers[1] = Power( 64 + n ), powers[2] = -Power( 100 + n ) )
+	std.io.println( "{} {}", pair.low = Lowest( ), pair.high = AllBits( ) )
 	var running = Power( 90 + n )
-	std.io.PrintLn( "{}, {}, {}, {}", Same( -18446744073709551616, -Power( 64 + n ) ), Same( Lowest( ), lowest ), Same( Power( 90 ), running ), Same( running, Power( 90 ) ) )
+	std.io.println( "{}, {}, {}, {}", Same( -18446744073709551616, -Power( 64 + n ) ), Same( Lowest( ), lowest ), Same( Power( 90 ), running ), Same( running, Power( 90 ) ) )
 	if two64 = Int128( 18446744073709551616 ) then
-		std.io.PrintLn( "wide" )
+		std.io.println( "wide" )
 	else
-		std.io.PrintLn( "not wide" )
+		std.io.println( "not wide" )
 	endif
 	return 0
 endfunction

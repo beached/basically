@@ -19,7 +19,7 @@
 ' OUTPUT:    1|1   |2.00
 ' OUTPUT: {3, 4}
 ' OUTPUT:     {3, 4}
-' std.Format and std.io.Print/PrintLn: {} is the next argument, {n} argument n,
+' std.format and std.io.print/PrintLn: {} is the next argument, {n} argument n,
 ' and a value's text is its AS String, its elements, or its public members
 class Point
 	var x = 1
@@ -42,11 +42,11 @@ endclass
 class Empty
 endclass
 
-' A container: Size( ) and OPERATOR [] show its elements
+' A container: size( ) and OPERATOR [] show its elements
 class Stack
 	var items = { 3, 4 }
-	function Size( ) as Int64
-		return items.Size( )
+	function size( ) as Int64
+		return items.size( )
 	endfunction
 	operator []( n as Int64 ) as Int64
 		return items[n]
@@ -54,34 +54,34 @@ class Stack
 endclass
 
 unsafe function Main( args as String[] ) as Int32
-	std.io.PrintLn( std.Format( "{} + {} = {}", 1, 2, 3 ) )
-	std.io.PrintLn( "{1} {0} {{x}} {}", "a", "b" )
-	std.io.Print( "no new line " )
-	std.io.Print( "{}{}", 4, 2 )
-	std.io.PrintLn( )
-	std.io.PrintLn( Point( ) )
-	std.io.PrintLn( "{} and {}", Money( ), { 1, 2, 3 } )
-	std.io.PrintLn( Line( ) )
+	std.io.println( std.format( "{} + {} = {}", 1, 2, 3 ) )
+	std.io.println( "{1} {0} {{x}} {}", "a", "b" )
+	std.io.print( "no new line " )
+	std.io.print( "{}{}", 4, 2 )
+	std.io.println( )
+	std.io.println( Point( ) )
+	std.io.println( "{} and {}", Money( ), { 1, 2, 3 } )
+	std.io.println( Line( ) )
 	' One argument is not a format
-	std.io.PrintLn( "literal {braces} stay" )
-	std.io.PrintLn( "{} {} {} {}", 42, true, 1.5, Empty( ) )
+	std.io.println( "literal {braces} stay" )
+	std.io.println( "{} {} {} {}", 42, true, 1.5, Empty( ) )
 	' A fixed array's elements, last index fastest
 	var grid as Int64[const 2, 2]
 	grid[0, 1] = 1
 	grid[1, 0] = 2
 	var h as Handle
-	std.io.PrintLn( "{} {} {}", grid, std.simd.Float32x4( 1.0, 2.0, 3.0, 4.0 ), h )
-	std.io.PrintLn( "unused: {0}", 7, 8 )
-	std.io.PrintLn( "{} = {}", "π", 3.14 )
+	std.io.println( "{} {} {}", grid, std.simd.Float32x4( 1.0, 2.0, 3.0, 4.0 ), h )
+	std.io.println( "unused: {0}", 7, 8 )
+	std.io.println( "{} = {}", "π", 3.14 )
 	' Specs: [[fill]align][+][#][0][width][.precision][type]
-	std.io.PrintLn( "[{:5}] [{:<5}] [{:^5}] [{:>5}]", 42, 42, 42, "ab" )
-	std.io.PrintLn( "[{:*^9}] [{:→>4}] [{:05}] [{:+}] [{:+05}]", "mid", 7, -42, 3, 3 )
-	std.io.PrintLn( "{:x} {:X} {:#x} {:o} {:#b} {:#010x}", 255, 255, 255, 8, 5, 255 )
-	std.io.PrintLn( "{:x} {:b}", -255, 200 as UInt8 )
-	std.io.PrintLn( "{:.2} {:.0} {:8.3} {:08.2} {:e} {:.3e}", 3.14159, 2.5, 3.14159, -3.14159, 1234.5, 1234.5 )
-	std.io.PrintLn( "{:.3} {:.1} [{:6.2}]", 0.1 as Float32, 1.25 as Float32, "hello" )
-	std.io.PrintLn( "{0:>4}|{0:<4}|{1:.2}", 1, 2.0 )
-	std.io.PrintLn( Stack( ) )
-	std.io.PrintLn( "{:>10}", Stack( ) )
+	std.io.println( "[{:5}] [{:<5}] [{:^5}] [{:>5}]", 42, 42, 42, "ab" )
+	std.io.println( "[{:*^9}] [{:→>4}] [{:05}] [{:+}] [{:+05}]", "mid", 7, -42, 3, 3 )
+	std.io.println( "{:x} {:X} {:#x} {:o} {:#b} {:#010x}", 255, 255, 255, 8, 5, 255 )
+	std.io.println( "{:x} {:b}", -255, 200 as UInt8 )
+	std.io.println( "{:.2} {:.0} {:8.3} {:08.2} {:e} {:.3e}", 3.14159, 2.5, 3.14159, -3.14159, 1234.5, 1234.5 )
+	std.io.println( "{:.3} {:.1} [{:6.2}]", 0.1 as Float32, 1.25 as Float32, "hello" )
+	std.io.println( "{0:>4}|{0:<4}|{1:.2}", 1, 2.0 )
+	std.io.println( Stack( ) )
+	std.io.println( "{:>10}", Stack( ) )
 	return 0
 endfunction

@@ -3,7 +3,7 @@
 ' argument
 function Sum( xs )
 	var total = xs[0]
-	for i = 1 to xs.Size( )
+	for i = 1 to xs.size( )
 		total = total + xs[i]
 	next
 	return total

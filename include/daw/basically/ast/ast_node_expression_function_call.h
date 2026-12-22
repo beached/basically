@@ -39,10 +39,10 @@ namespace daw::basically::ast {
 		/// constructs one.  target is then the constructor, or null for the
 		/// implicit default constructor or, with one argument, the implicit copy
 		bool constructs = false;
-		/// For std.simd.Shuffle: the lane of the vectors each lane of the result
+		/// For std.simd.shuffle: the lane of the vectors each lane of the result
 		/// takes, counting the second vector's lanes after the first's
 		std::vector<int> lane_order{ };
-		/// For std.target.Has: whether the CPU has the feature, known when
+		/// For std.target.has: whether the CPU has the feature, known when
 		/// compiling
 		std::optional<bool> constant_result{ };
 		/// constant_result is a predicate's answer about types, so an IF on it is

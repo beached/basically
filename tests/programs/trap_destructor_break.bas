@@ -7,7 +7,7 @@ class Guard
 	endfunction
 	function ~Guard( )
 		if armed then
-			PreconditionViolation( )
+			precondition_violation( )
 		endif
 	endfunction
 	function Disarm( )

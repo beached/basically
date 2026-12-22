@@ -19,20 +19,20 @@ class Stack( of T )
 	function Stack( )
 	endfunction
 	function Stack( of U )( other as Stack( of U ) )
-		foreach i in other.All( )
-			items.Append( i as T )
+		foreach i in other.all( )
+			items.append( i as T )
 		next
 	endfunction
 	function Push( value as T )
-		items.Append( value )
+		items.append( value )
 	endfunction
-	function All( ) as T[]
+	function all( ) as T[]
 		return items
 	endfunction
 	function Zip( of U )( other as Stack( of U ) ) as Stack( of Pair( of T, U ) )
 		var r as Stack( of Pair( of T, U ) )
-		var theirs = other.All( )
-		for i = 0 to items.Size( )
+		var theirs = other.all( )
+		for i = 0 to items.size( )
 			r.Push( Pair( of T, U )( items[i], theirs[i] ) )
 		next
 		return r
@@ -54,7 +54,7 @@ function IsOrdered( T as Type const ) as Boolean
 endfunction
 function Total( of T )( s as Stack( of T ) ) as T
 	var t = T( )
-	foreach i in s.All( )
+	foreach i in s.all( )
 		t = t + i
 	next
 	return t
@@ -119,7 +119,7 @@ function Count( of T )( ...rest as T ) as String
 	return std.refl.typename( T )
 endfunction
 operator =( of T )( a as Stack( of T ), b as Stack( of T ) ) as Boolean
-	return a.All( ).Size( ) = b.All( ).Size( )
+	return a.all( ).size( ) = b.all( ).size( )
 endoperator
 function Later( of T )( a as T, n as Int32 = 4 ) as Int32
 	return n
@@ -134,29 +134,29 @@ function Main( args as String[] ) as Int32
 	var s as Stack( of Int64 )
 	s.Push( 3 )
 	s.Push( 4 )
-	std.io.PrintLn( Total( s ) as String + Sum( s ) as String )
+	std.io.println( Total( s ) as String + Sum( s ) as String )
 	var x = 5 as Int64
-	std.io.PrintLn( Same( x, 1 ) + Same( 1, x ) + Same( 1.5, 2.5 ) + Same( 1, 2 ) )
+	std.io.println( Same( x, 1 ) + Same( 1, x ) + Same( 1.5, 2.5 ) + Same( 1, 2 ) )
 	var p = MakePair( "a", 2 )
-	std.io.PrintLn( std.refl.typename( p ) + p.first )
+	std.io.println( std.refl.typename( p ) + p.first )
 	var a = 1
 	var b = 2
 	Swap( a, b )
-	std.io.PrintLn( a as String + b as String )
-	std.io.PrintLn( Kind( 1 ) + ", " + Kind( { 1, 2 } ) + ", " + Kind( s ) + ", " + Kind( "s" ) )
+	std.io.println( a as String + b as String )
+	std.io.println( Kind( 1 ) + ", " + Kind( { 1, 2 } ) + ", " + Kind( s ) + ", " + Kind( "s" ) )
 	var np = { Pair( of Int32, Int32 )( 1, 2 ) }
-	std.io.PrintLn( Sort( np ) as String + std.refl.typename( Sort( { 1, 2 } ) ) )
-	std.io.PrintLn( Has( { 1, 2 }, 2 ) as String + Has( {}, x ) as String )
-	std.io.PrintLn( std.refl.typename( Retype( Float64, s ) ) + Total( Retype( Float64, s ) ) as String )
+	std.io.println( Sort( np ) as String + std.refl.typename( Sort( { 1, 2 } ) ) )
+	std.io.println( Has( { 1, 2 }, 2 ) as String + Has( {}, x ) as String )
+	std.io.println( std.refl.typename( Retype( Float64, s ) ) + Total( Retype( Float64, s ) ) as String )
 	var twice = function( v )
 		return v * 2
 	endfunction
-	std.io.PrintLn( Map( { 1, 2, 3 }, twice ) as String )
+	std.io.println( Map( { 1, 2, 3 }, twice ) as String )
 	var f as Int32[const 3]
-	std.io.PrintLn( Fixed( f ) as String + Kind( f ) + Count( 1, x ) )
-	std.io.PrintLn( ( s = s ) as String + Later( "x" ) as String + N.Id( 5 ) as String )
-	std.io.PrintLn( std.refl.typename( s.Zip( Retype( Int8, s ) ) ) )
-	std.io.PrintLn( std.refl.valid( Total( 3 ) ) as String + std.refl.valid( Total( s ) ) as String )
-	std.io.PrintLn( std.refl.typename( s as Stack( of Int32 ) ) )
+	std.io.println( Fixed( f ) as String + Kind( f ) + Count( 1, x ) )
+	std.io.println( ( s = s ) as String + Later( "x" ) as String + N.Id( 5 ) as String )
+	std.io.println( std.refl.typename( s.Zip( Retype( Int8, s ) ) ) )
+	std.io.println( std.refl.valid( Total( 3 ) ) as String + std.refl.valid( Total( s ) ) as String )
+	std.io.println( std.refl.typename( s as Stack( of Int32 ) ) )
 	return 0
 endfunction

@@ -10,7 +10,7 @@ class Guard
 	endfunction
 	function ~Guard( )
 		if armed then
-			PreconditionViolation( )
+			precondition_violation( )
 		endif
 	endfunction
 	function Disarm( )
@@ -34,7 +34,7 @@ endclass
 
 function Main( args as String[] ) as Int32
 	var ps = Point[3]( 1, 2 )
-	if ps.Size( ) <> 3 or ps[2].x <> 1 or ps[2].y <> 2 then
+	if ps.size( ) <> 3 or ps[2].x <> 1 or ps[2].y <> 2 then
 		return 1
 	endif
 	ps[1].x = 5
@@ -50,7 +50,7 @@ function Main( args as String[] ) as Int32
 		return 3
 	endif
 	var defaults = Point[2]
-	defaults.Resize( 4 )
+	defaults.resize( 4 )
 	if defaults[3].x <> 0 then
 		return 4
 	endif
@@ -62,18 +62,18 @@ function Main( args as String[] ) as Int32
 	' Every armed Guard is disarmed before the arrays die.  Copies of armed
 	' guards are armed too, so each one must be disarmed or never made
 	var guards = Guard[2]( false, 0 )
-	guards.Append( Guard( true, 1 ) )
-	guards.Insert( 0, Guard( true, 2 ) )
+	guards.append( Guard( true, 1 ) )
+	guards.insert( 0, Guard( true, 2 ) )
 	guards[0].Disarm( )
-	var popped = guards.Pop( )
+	var popped = guards.pop( )
 	popped.Disarm( )
-	guards.Remove( 0 )
-	guards.Fill( Guard( false, 3 ) )
-	guards.Reverse( )
-	var more = guards.Slice( 0, 1 )
-	more.AppendAll( guards )
-	more.Remove( 1, more.Size( ) - 1 )
-	if more.Size( ) <> 1 or more[0].id <> 3 or guards.Size( ) <> 2 then
+	guards.remove( 0 )
+	guards.fill( Guard( false, 3 ) )
+	guards.reverse( )
+	var more = guards.slice( 0, 1 )
+	more.append_all( guards )
+	more.remove( 1, more.size( ) - 1 )
+	if more.size( ) <> 1 or more[0].id <> 3 or guards.size( ) <> 2 then
 		return 6
 	endif
 	return 0

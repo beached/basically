@@ -41,7 +41,7 @@ endfunction
 
 ' The lambda takes a copy of words with it
 function Sizer( words as String[] )
-	return function( ) words.Size( )
+	return function( ) words.size( )
 endfunction
 
 class Tally
@@ -79,9 +79,9 @@ endclass
 
 ' The lambda changes p, so the function has its own copy of it
 function AppendNine( p as Int64[] ) as Int64
-	var add = function( ) p.Append( 9 )
+	var add = function( ) p.append( 9 )
 	add( )
-	return p.Size( )
+	return p.size( )
 endfunction
 
 ' text is a copy, as the lambda changes the variable it was given
@@ -93,31 +93,31 @@ endfunction
 
 function Main( args as String[] ) as Int32
 	var double = function( x ) x * 2
-	std.io.PrintLn( double( 21 ) as String )
-	std.io.PrintLn( Apply( function( x as Int64 ) x + 1, 41 ) as String )
+	std.io.println( double( 21 ) as String )
+	std.io.println( Apply( function( x as Int64 ) x + 1, 41 ) as String )
 	var total = 0
 	Each( { 1, 2, 3, 4 }, function( v ) total = total + v )
-	std.io.PrintLn( total as String )
+	std.io.println( total as String )
 	var c1 = MakeCounter( )
 	var c2 = MakeCounter( )
 	c1( )
 	c1( )
-	std.io.PrintLn( c1( ) as String + " " + c2( ) as String )
+	std.io.println( c1( ) as String + " " + c2( ) as String )
 	' A lambda sees later changes; a copy has its own variables
 	var limit = 3
 	var below = function( v ) v < limit
 	limit = 10
-	std.io.PrintLn( below( 5 ) as String )
+	std.io.println( below( 5 ) as String )
 	var copy = below
 	limit = 1
-	std.io.PrintLn( below( 5 ) as String + " " + copy( 5 ) as String )
-	Each( { "a", "b" }, function( name ) std.io.PrintLn( name + "!" ) )
+	std.io.println( below( 5 ) as String + " " + copy( 5 ) as String )
+	Each( { "a", "b" }, function( name ) std.io.println( name + "!" ) )
 	var t = Tally( )
 	t.AddAll( { 1, 2, 3 } )
-	std.io.PrintLn( t.sum as String )
+	std.io.println( t.sum as String )
 	var sc = t.Scaler( )
 	t.scale = 100
-	std.io.PrintLn( sc( 5 ) as String + " " + t.Total( ) as String )
+	std.io.println( sc( 5 ) as String + " " + t.Total( ) as String )
 	' The inner lambda changes the outer function's variable
 	var n = 0
 	var outer = function( k )
@@ -126,34 +126,34 @@ function Main( args as String[] ) as Int32
 		inner( )
 	endfunction
 	outer( 5 )
-	std.io.PrintLn( n as String )
+	std.io.println( n as String )
 	var show = function( x ) x as String + "?"
-	std.io.PrintLn( show( 1 ) + show( "a" ) + show( 2.5 ) )
+	std.io.println( show( 1 ) + show( "a" ) + show( 2.5 ) )
 	var arr = { 1, 2 }
-	std.io.PrintLn( AppendNine( arr ) as String + " " + arr.Size( ) as String )
+	std.io.println( AppendNine( arr ) as String + " " + arr.size( ) as String )
 	foreach w in { 10, 20 }
 		var g = function( ) w + 1
-		std.io.PrintLn( g( ) as String )
+		std.io.println( g( ) as String )
 	next
 	var s = "a"
-	std.io.PrintLn( Use( s, function( ) s = s + "b" ) + " " + s )
+	std.io.println( Use( s, function( ) s = s + "b" ) + " " + s )
 	var words = { "x", "y" }
 	var size = Sizer( words )
-	words.Append( "z" )
-	std.io.PrintLn( size( ) as String + " " + words.Size( ) as String )
+	words.append( "z" )
+	std.io.println( size( ) as String + " " + words.size( ) as String )
 	var m = 1
 	var f = function( ) m = m + 1
 	var h = f
 	h( )
 	h( )
 	f( )
-	std.io.PrintLn( m as String )
+	std.io.println( m as String )
 	var t2 = Tally( )
 	t2.AddEach( { 10, 30 } )
 	var reader = t2.TotalReader( )
 	t2.AddEach( { 5 } )
-	std.io.PrintLn( reader( ) as String + " " + t2.sum as String + " " + t2.NextTotal( ) as String )
+	std.io.println( reader( ) as String + " " + t2.sum as String + " " + t2.NextTotal( ) as String )
 	t2.sum = 0
-	std.io.PrintLn( ( reader( ) + 5 ) as String )
+	std.io.println( ( reader( ) + 5 ) as String )
 	return 0
 endfunction

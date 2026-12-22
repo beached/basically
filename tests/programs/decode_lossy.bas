@@ -5,7 +5,7 @@
 function Decode( values as Int32[] ) as String
 	var units as Char8[]
 	foreach v in values
-		units.Append( v as Char8 )
+		units.append( v as Char8 )
 	next
 	return __DecodeLossy( units )
 endfunction

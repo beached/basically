@@ -38,9 +38,9 @@ alias shapes = geometry.shapes
 function Main( args as String[] ) as Int32
 	var a as geometry.Point
 	var b = geometry.Point( 3.0, 4.0 )
-	std.io.PrintLn( geometry.Distance( a, b ) as String )
+	std.io.println( geometry.Distance( a, b ) as String )
 	var c = Point( 6.0, 8.0 )
-	std.io.PrintLn( Distance( a, c ) as String )
-	std.io.PrintLn( shapes.Square( 3.0 ) as String + " " + geometry.shapes.Sides as String )
+	std.io.println( Distance( a, c ) as String )
+	std.io.println( shapes.Square( 3.0 ) as String + " " + geometry.shapes.Sides as String )
 	return 0
 endfunction

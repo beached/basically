@@ -53,7 +53,7 @@ unsafe function Same( h as Handle ) as Boolean
 	elseif std.target.arch = "aarch64" then
 		asm "mov $0, $2\n\tmov $1, #1" outputs( copied = "=&r", flag = "=r" ) inputs( "r" = h )
 	endif
-	return flag and std.sys.Address( copied ) = std.sys.Address( h )
+	return flag and std.sys.address( copied ) = std.sys.address( h )
 endfunction
 
 ' No outputs: a fence, which only orders memory
@@ -67,13 +67,13 @@ unsafe function Fence( ) as Int32
 endfunction
 
 unsafe function Main( args as String[] ) as Int32
-	std.io.PrintLn( Add( 40, 2 ) as String )
-	std.io.PrintLn( Twice( 21 ) as String )
+	std.io.println( Add( 40, 2 ) as String )
+	std.io.println( Twice( 21 ) as String )
 	var first = Ticks( )
 	var second = Ticks( )
-	std.io.PrintLn( ( second >= first and first > 0 ) as String )
-	std.io.PrintLn( Same( std.sys.ToHandle( 4096 ) ) as String )
-	std.io.PrintLn( ( Add( -5, 5 ) = 0 ) as String )
-	std.io.PrintLn( Same( std.sys.ToHandle( 64 ) ) as String + " " + Fence( ) as String )
+	std.io.println( ( second >= first and first > 0 ) as String )
+	std.io.println( Same( std.sys.to_handle( 4096 ) ) as String )
+	std.io.println( ( Add( -5, 5 ) = 0 ) as String )
+	std.io.println( Same( std.sys.to_handle( 64 ) ) as String + " " + Fence( ) as String )
 	return 0
 endfunction

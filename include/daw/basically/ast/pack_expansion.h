@@ -33,7 +33,7 @@ namespace daw::basically::ast {
 
 	/// While a function with a pack is copied for a call, the pack's arguments.
 	/// Copying then expands what uses the pack: FOREACH over it becomes a copy
-	/// of its body for each argument, and its Size( ) the number of them
+	/// of its body for each argument, and its size( ) the number of them
 	struct pack_expansion {
 		/// The pack parameter's name, and how many arguments it has
 		std::string pack;

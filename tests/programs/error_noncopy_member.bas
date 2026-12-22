@@ -1,4 +1,4 @@
-' EXPECT: error In Get: TempFile cannot be copied, as its member file is a Handle.  file is a member variable; Take( ) moves it out
+' EXPECT: error In Get: TempFile cannot be copied, as its member file is a Handle.  file is a member variable; take( ) moves it out
 declare function tmpfile lib "c" ( ) as Handle
 declare function fclose lib "c" ( file as Handle ) as Int32
 
@@ -10,8 +10,8 @@ class TempFile
 	unsafe function ~TempFile( )
 		fclose( file )
 	endfunction
-	unsafe function IsOpen( ) as Boolean
-		return not IsNull( file )
+	unsafe function is_open( ) as Boolean
+		return not is_null( file )
 	endfunction
 
 

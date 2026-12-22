@@ -35,14 +35,14 @@ class Tracked
 		name = n
 	endfunction
 	function ~Tracked( )
-		std.io.PrintLn( "~" + name )
+		std.io.println( "~" + name )
 	endfunction
 endclass
 
 ' Owns t, as it moves it on
 function Take( t as Tracked )
 	var kept = t
-	std.io.PrintLn( "took " + kept.name )
+	std.io.println( "took " + kept.name )
 endfunction
 
 function Pair( x as Tracked, y as Tracked )
@@ -61,7 +61,7 @@ function Two( )
 	var a = Tracked( "two" )
 	var b = a
 	b.name = "two-b"
-	std.io.PrintLn( a.name )
+	std.io.println( a.name )
 endfunction
 
 ' Moved on one path only
@@ -70,7 +70,7 @@ function Three( give as Boolean )
 	if give then
 		Take( a )
 	endif
-	std.io.PrintLn( "end" )
+	std.io.println( "end" )
 endfunction
 
 ' Given a new value each time round before it is used again
@@ -79,9 +79,9 @@ function Four( ) as Int64
 	var t = Tracked( "start" )
 	for i = 0 to 3
 		t = Tracked( "four" + i as String )
-		list.Append( t )
+		list.append( t )
 	next
-	return list.Size( )
+	return list.size( )
 endfunction
 
 ' Twice in one call: copies
@@ -94,7 +94,7 @@ endfunction
 function Six( ) as Tracked
 	var t = Tracked( "six" )
 	t.name = t.name + "!"
-	std.io.PrintLn( "made" )
+	std.io.println( "made" )
 	return t
 endfunction
 

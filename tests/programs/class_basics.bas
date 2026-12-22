@@ -24,13 +24,13 @@ class Point
 		return moves
 	endfunction
 
-	function Sum( ) as Float64
+	function sum( ) as Float64
 		return x + y
 	endfunction
 
 	' Calls another member function on self by name
 	function Twice( ) as Float64
-		return Sum( ) * 2.0
+		return sum( ) * 2.0
 	endfunction
 
 	function Moved( dx as Float64 ) as Point
@@ -53,7 +53,7 @@ endoperator
 ' Changes its copy only
 function Shifted( p as Point ) as Float64
 	p.Move( 10.0, 10.0 )
-	return p.Sum( )
+	return p.sum( )
 endfunction
 
 function Reset( p as Point mutable )
@@ -73,12 +73,12 @@ function Main( args as String[] ) as Int32
 		return 2
 	endif
 	' A non-MUTABLE parameter is a copy
-	if Shifted( p ) <> 25.0 or p.Sum( ) <> 5.0 then
+	if Shifted( p ) <> 25.0 or p.sum( ) <> 5.0 then
 		return 3
 	endif
 	' A result built in the caller, and temporaries
 	var r = p.Moved( 5.0 )
-	if r.x <> 7.0 or p.x <> 2.0 or Point( 3, 4 ).Sum( ) <> 7.0 then
+	if r.x <> 7.0 or p.x <> 2.0 or Point( 3, 4 ).sum( ) <> 7.0 then
 		return 4
 	endif
 	var s = p + r

@@ -47,13 +47,13 @@ endfunction
 function Main( args as String[] ) as Int32
 	var r as Rope
 	var p as Plain
-	std.io.PrintLn( Total( 1, 2 ) + ", " + Total( "a", "b" ) + ", " + Total( r, p ) )
-	std.io.PrintLn( refl.valid( Doubled( 2 ) ) as String + " " + refl.valid( Doubled( p ) ) as String )
-	std.io.PrintLn( Doubled( 21 ) as String + " " + Doubled( "ab" ) )
-	std.io.PrintLn( refl.valid( r.Length( ) ) as String + " " + refl.valid( p.Length( ) ) as String )
-	std.io.PrintLn( refl.valid( nothing_here ) as String + " " + refl.valid( p as String ) as String + " " + refl.valid( 1 as String ) as String )
-	std.io.PrintLn( Measure( r ) + ", " + Measure( p ) )
+	std.io.println( Total( 1, 2 ) + ", " + Total( "a", "b" ) + ", " + Total( r, p ) )
+	std.io.println( refl.valid( Doubled( 2 ) ) as String + " " + refl.valid( Doubled( p ) ) as String )
+	std.io.println( Doubled( 21 ) as String + " " + Doubled( "ab" ) )
+	std.io.println( refl.valid( r.Length( ) ) as String + " " + refl.valid( p.Length( ) ) as String )
+	std.io.println( refl.valid( nothing_here ) as String + " " + refl.valid( p as String ) as String + " " + refl.valid( 1 as String ) as String )
+	std.io.println( Measure( r ) + ", " + Measure( p ) )
 	' A valid inside a function that a valid checks
-	std.io.PrintLn( refl.valid( Inner( p ) ) as String + " " + Inner( p ) as String + " " + Inner( r ) as String )
+	std.io.println( refl.valid( Inner( p ) ) as String + " " + Inner( p ) as String + " " + Inner( r ) as String )
 	return 0
 endfunction
