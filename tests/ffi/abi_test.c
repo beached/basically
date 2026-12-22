@@ -74,3 +74,27 @@ struct Floats3 make_floats3( float a ) {
 float sum_floats3( struct Floats3 value, int scale ) {
 	return ( value.a + value.b + value.c ) * (float)scale;
 }
+
+// An array of four floats: two registers of two floats on x86-64, and four
+// float registers on AArch64
+struct Quad {
+	float v[4];
+};
+
+struct Quad make_quad( float a ) {
+	struct Quad result = { { a, a * 2.0f, a * 3.0f, a * 4.0f } };
+	return result;
+}
+
+float weigh_quad( struct Quad value ) {
+	return value.v[0] + value.v[1] * 10.0f + value.v[2] * 100.0f + value.v[3] * 1000.0f;
+}
+
+// An array argument is a pointer to its first element
+long long sum_ints( int const *values, int count ) {
+	long long result = 0;
+	for( int n = 0; n < count; ++n ) {
+		result += values[n];
+	}
+	return result;
+}

@@ -38,6 +38,7 @@ namespace daw::basically::ast {
 	struct ASTNodeExpressionIndex;
 	struct ASTNodeExpressionMethodCall;
 	struct ASTNodeExpressionValueString;
+	struct ASTNodeStatementConst;
 	struct ASTNodeStatementFunctionUser;
 	struct ASTNodeStatementLoopForEach;
 	struct ASTNodeStatementVar;
@@ -149,6 +150,8 @@ namespace daw::basically::compile {
 		std::vector<loop_targets> loops{ };
 		ast::ASTNodeStatementFunctionUser const *current_function = nullptr;
 		check::program const *prog = nullptr;
+		/// The most bytes a local can have; see compile_options
+		std::uint64_t stack_limit = 65536;
 		/// In a member function, constructor or destructor, the pointer to self
 		llvm::Value *current_me = nullptr;
 		/// In a function whose result is a class, where to build the result
@@ -238,6 +241,22 @@ namespace daw::basically::compile {
 		/// Defines the copy, destroy, reserve and resize functions of an array
 		/// type, which have been declared
 		void define_array_functions( check::TypePtr t );
+		/// A fixed array's functions: making each element when they are objects,
+		/// copying, and destroying when the elements need it
+		void define_fixed_functions( check::TypePtr t );
+		/// The read-only data of an array CONST, made once
+		[[nodiscard]] llvm::GlobalVariable *constant_array( ast::ASTNodeStatementConst const &c );
+		std::map<ast::ASTNodeStatementConst const *, llvm::GlobalVariable *> constant_arrays{ };
+		/// A fixed array as an array of its elements, of type to, in a new local:
+		/// a copy, or a view of its elements that must never be destroyed
+		[[nodiscard]] llvm::Value *fixed_as_array( check::TypePtr t, llvm::Value *array, check::TypePtr to,
+		                                           bool copy );
+		/// The number of bytes of a value of type t, as an Int64
+		[[nodiscard]] llvm::Value *object_size( check::TypePtr t );
+		/// The address of a fixed array's element at indices, one for each size.
+		/// Each index is checked against its size
+		[[nodiscard]] llvm::Value *fixed_element( check::TypePtr t, llvm::Value *array,
+		                                          std::vector<llvm::Value *> const &indices );
 		/// The address of the size, capacity or elements field of an array
 		[[nodiscard]] llvm::Value *array_field( llvm::Value *array, unsigned field );
 		/// The Char8[] type

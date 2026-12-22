@@ -361,21 +361,24 @@ namespace daw::basically::check {
 					}
 					fail_if( not t, what + " needs a type or a value" );
 					// An array's elements are on the heap, so an array of a class,
-					// even this one, does not contain it
-					if( auto *mc = class_of( t ); mc ) {
+					// even this one, does not contain it.  A fixed array's elements
+					// are in place, so it does
+					if( auto *mc = class_of( is_fixed_array( t ) ? prog.types.element_of( t ) : t ); mc ) {
 						ensure_members( *mc );
 						fail_if( not m->rhs and not mc->has_default_constructor,
 						         std::format( "{} needs a value, as CLASS {} has no constructor "
 						                      "that takes no arguments",
 						                      what, mc->decl->name ) );
 					}
-					fail_if( ( is_handle( t ) or ( is_array( t ) and is_handle( prog.types.element_of( t ) ) ) ) and
+					fail_if( ( is_handle( t ) or ( ( is_array( t ) or is_fixed_array( t ) ) and
+					                               is_handle( prog.types.element_of( t ) ) ) ) and
 					           m->access != Access::Private,
 					         what + " is a Handle, which is unsafe, so it must be PRIVATE" );
 					fail_if( ci.decl->layout == ClassLayout::C and not is_c_value( t ),
 					         std::format( "{} is a {}, which C does not have.  CLASS {} is LAYOUT C, "
 					                      "so its member variables can only be numbers, Booleans, "
-					                      "Char8s, Bytes, Handles and LAYOUT C classes",
+					                      "Char8s, Bytes, Handles, LAYOUT C classes and fixed arrays "
+					                      "of them",
 					                      what, type_name( t ), ci.decl->name ) );
 					m->checked_type = t;
 				}
@@ -577,6 +580,16 @@ namespace daw::basically::check {
 				return nullptr;
 			}
 
+			/// The CONST that an assignable expression is part of, through the
+			/// elements of FOREACH loops over it, or null
+			[[nodiscard]] static ASTNodeStatementConst const *constant_root( ASTNodeExpression const &e ) {
+				auto const *root = lvalue_root( e );
+				while( auto const *fe = dynamic_cast<ASTNodeStatementLoopForEach const *>( root ) ) {
+					root = lvalue_root( *fe->group );
+				}
+				return dynamic_cast<ASTNodeStatementConst const *>( root );
+			}
+
 			/// Whether an assignable expression is an element of an array, or a
 			/// member of one, whose storage moves when the array changes size
 			[[nodiscard]] static bool through_index( ASTNodeExpression const &e ) {
@@ -709,7 +722,7 @@ namespace daw::basically::check {
 					if( rank == 0 ) {
 						return aliased;
 					}
-					fail_if( aliased->rank > 0,
+					fail_if( aliased->rank > 0 or is_fixed_array( aliased ),
 					         "Arrays of arrays are not supported; use a "
 					         "multidimensional array" );
 					return prog.types.get( aliased->identifier, rank );
@@ -735,6 +748,9 @@ namespace daw::basically::check {
 				}
 				auto *name = dynamic_cast<ASTNodeExpressionTypeName *>( &t );
 				fail_if( not name, "Unexpected type expression" );
+				if( not name->extent_exprs.empty( ) or not name->extents.empty( ) ) {
+					return resolve_fixed_type( *name );
+				}
 				if( auto *r = dynamic_cast<ASTNodeExpressionReflection *>( name->computed.get( ) ); r ) {
 					return computed_type( *r, name->rank );
 				}
@@ -748,6 +764,89 @@ namespace daw::basically::check {
 				return result;
 			}
 
+			/// Type[const 3, 4]: the element type, and each size, which has to be a
+			/// positive constant the compiler can work out
+			[[nodiscard]] TypePtr resolve_fixed_type( ASTNodeExpressionTypeName &name ) {
+				fail_if( name.rank > 0, "Arrays of fixed arrays are not supported" );
+				auto element = TypePtr( );
+				if( auto *r = dynamic_cast<ASTNodeExpressionReflection *>( name.computed.get( ) ); r ) {
+					element = computed_type( *r, 0 );
+				} else {
+					element = find_type( name.identifier, 0 );
+					fail_if( not element, std::format( "Unknown type {}", name.identifier ) );
+				}
+				fail_if( is_array( element ) or is_fixed_array( element ),
+				         std::format( "The elements of a fixed array cannot be arrays, as {} is; use "
+				                      "more sizes, e.g. Int32[const 3, 4]",
+				                      type_name( element ) ) );
+				fail_if( is_any( element ), "Any can only be the type of a CATCH variable" );
+				auto extents = name.extents;
+				if( extents.empty( ) ) {
+					auto const int64 = prog.types.get( "Int64" );
+					for( auto &e : name.extent_exprs ) {
+						require_convertible( check_expr( *e, int64 ), int64, "The size of a fixed array" );
+						auto const size = constant_extent( *e );
+						fail_if( not size,
+						         "The size of a fixed array must be a constant the compiler can work out: "
+						         "an integer literal, a CONST, or +, - and * of them" );
+						fail_if( *size < 1, std::format( "The size of a fixed array must be at least 1, not {}",
+						                                 static_cast<long long>( *size ) ) );
+						extents.push_back( static_cast<std::int64_t>( *size ) );
+					}
+				}
+				auto total = __int128{ 1 };
+				for( auto const e : extents ) {
+					total *= e;
+					fail_if( total > ( __int128{ 1 } << 40 ),
+					         "A fixed array cannot have more than 2^40 elements" );
+				}
+				return prog.types.get_fixed( element->identifier, extents );
+			}
+
+			/// The value of a fixed array's size: an integer constant, or +, - and *
+			/// of them
+			[[nodiscard]] static std::optional<__int128> constant_extent( ASTNodeExpression const &e ) {
+				auto const limit = __int128{ 1 } << 62;
+				if( auto const c = constant_value( e ); c ) {
+					if( auto const *v = std::get_if<__int128>( &*c ); v and *v > -limit and *v < limit ) {
+						return *v;
+					}
+					return std::nullopt;
+				}
+				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
+					return constant_extent( *b->expression );
+				}
+				if( auto const *i = dynamic_cast<ASTNodeIdentifier const *>( &e ); i ) {
+					if( auto const *c = dynamic_cast<ASTNodeStatementConst const *>( i->declaration ); c ) {
+						return constant_extent( *c->value );
+					}
+					return std::nullopt;
+				}
+				auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e );
+				if( not op or not op->left or not op->right ) {
+					return std::nullopt;
+				}
+				auto const l = constant_extent( *op->left );
+				auto const r = constant_extent( *op->right );
+				if( not l or not r ) {
+					return std::nullopt;
+				}
+				auto result = __int128{ 0 };
+				if( op->identifier == "+" ) {
+					result = *l + *r;
+				} else if( op->identifier == "-" ) {
+					result = *l - *r;
+				} else if( op->identifier == "*" ) {
+					result = *l * *r;
+				} else {
+					return std::nullopt;
+				}
+				if( result <= -limit or result >= limit ) {
+					return std::nullopt;
+				}
+				return result;
+			}
+
 			/// std.refl.typeof( x ) and std.refl.elementtype( T ), with rank array
 			/// dimensions after them
 			[[nodiscard]] TypePtr computed_type( ASTNodeExpressionReflection &r, unsigned rank ) {
@@ -757,14 +856,15 @@ namespace daw::basically::check {
 					fail_if( not result, "std.refl.typeof needs an expression with a value" );
 				} else {
 					auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
-					fail_if( not is_array( t ),
+					fail_if( not is_array( t ) and not is_fixed_array( t ),
 					         std::format( "std.refl.elementtype needs an array type, not {}", type_name( t ) ) );
 					result = prog.types.element_of( t );
 				}
 				fail_if( is_any( result ), "Any can only be the type of a CATCH variable" );
 				if( rank > 0 ) {
-					fail_if( result->rank > 0, "Arrays of arrays are not supported; use a "
-					                           "multidimensional array" );
+					fail_if( result->rank > 0 or is_fixed_array( result ),
+					         "Arrays of arrays are not supported; use a "
+					         "multidimensional array" );
 					result = find_type( result->identifier, rank );
 				}
 				return result;
@@ -934,9 +1034,10 @@ namespace daw::basically::check {
 				} else {
 					// rank
 					auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
-					fail_if( not is_array( t ),
+					fail_if( not is_array( t ) and not is_fixed_array( t ),
 					         std::format( "std.refl.rank needs an array type, not {}", type_name( t ) ) );
-					r.value = daw::make_unique<ASTNodeExpressionValueInt64>( static_cast<std::int64_t>( t->rank ) );
+					auto const rank = is_fixed_array( t ) ? t->extents.size( ) : t->rank;
+					r.value = daw::make_unique<ASTNodeExpressionValueInt64>( static_cast<std::int64_t>( rank ) );
 				}
 				r.value->line = r.line;
 				r.value->file = r.file;
@@ -959,7 +1060,7 @@ namespace daw::basically::check {
 					for( auto const *m : ci->members ) {
 						if( inside or m->access != Access::Private ) {
 							list.push_back( { m->identifier->identifier_name, m->checked_type->identifier,
-							                  m->checked_type->rank } );
+							                  m->checked_type->rank, m->checked_type->extents } );
 						}
 					}
 				} else {
@@ -1021,6 +1122,13 @@ namespace daw::basically::check {
 					return fe->element_type;
 				}
 				return nullptr;
+			}
+
+			/// Whether a read-only parameter of type to can be given a from: a one
+			/// dimensional fixed array is seen as an array of its elements
+			[[nodiscard]] bool views_as( TypePtr from, TypePtr to ) {
+				return from and to and is_fixed_array( from ) and from->extents.size( ) == 1 and
+				       is_array( to ) and prog.types.dynamic_of( from ) == to;
 			}
 
 			void require_convertible( TypePtr from, TypePtr to,
@@ -1243,7 +1351,8 @@ namespace daw::basically::check {
 					// An ASM statement's operands go in registers
 					for( auto const &p : f.params ) {
 						auto const t = p->checked_type;
-						fail_if( not t or not is_c_value( t ) or class_of( t ) or is_array( t ),
+						fail_if( not t or not is_c_value( t ) or class_of( t ) or is_array( t ) or
+						           is_fixed_array( t ),
 						         std::format( "An ASM operand is a number, Boolean, Char8, Byte or "
 						                      "Handle, not a {}",
 						                      type_name( t ) ) );
@@ -1382,6 +1491,7 @@ namespace daw::basically::check {
 					return true;
 				case TypeKind::CodePoint:
 				case TypeKind::Array:
+				case TypeKind::FixedArray:
 				case TypeKind::Class:
 				case TypeKind::Any:
 				// C's rules for vectors, such as __m128, differ by target
@@ -1397,6 +1507,10 @@ namespace daw::basically::check {
 				if( is_foreign_value( t ) ) {
 					return true;
 				}
+				if( is_fixed_array( t ) ) {
+					// A C array, such as the int v[4] of a struct
+					return is_c_value( prog.types.element_of( t ) );
+				}
 				auto const *ci = class_of( t );
 				return ci and ci->decl->layout == ClassLayout::C;
 			}
@@ -1404,7 +1518,8 @@ namespace daw::basically::check {
 			void check_foreign( ASTNodeStatementFunctionUser &f ) {
 				for( auto const &p : f.params ) {
 					auto const t = p->checked_type;
-					auto const element = is_array( t ) ? prog.types.element_of( t ) : t;
+					auto const element =
+					  is_array( t ) or is_fixed_array( t ) ? prog.types.element_of( t ) : t;
 					auto const *ci = class_of( element );
 					auto const hint = t == prog.string_type ? std::string( ".  Use CString" )
 					                  : ci                  ? std::format( ".  CLASS {} needs LAYOUT C to have "
@@ -1495,8 +1610,9 @@ namespace daw::basically::check {
 					}
 					return;
 				}
-				// A LAYOUT C class is given by value, as a C struct
-				fail_if( result and not is_c_value( result ),
+				// A LAYOUT C class is given by value, as a C struct.  C cannot give
+				// an array
+				fail_if( result and ( not is_c_value( result ) or is_fixed_array( result ) ),
 				         std::format( "DECLARE FUNCTION {}: a LIB function cannot give a {}", f.name,
 				                      type_name( result ) ) );
 			}
@@ -1612,6 +1728,7 @@ namespace daw::basically::check {
 					if( not param->type ) {
 						param->type = daw::make_unique<ASTNodeExpressionTypeName>(
 						  arg_types[n]->identifier, arg_types[n]->rank );
+						param->type->extents = arg_types[n]->extents;
 						// An instance for a Handle can only be called where Handles can be
 						// used, so it can use them too
 						if( is_handle( arg_types[n] ) or
@@ -1737,7 +1854,9 @@ namespace daw::basically::check {
 							}
 							if( param->checked_type == arg_types[n] ) {
 								score += 2;
-							} else if( implicitly_convertible( arg_types[n],
+							} else if( ( not param->is_mutable and
+							             views_as( arg_types[n], param->checked_type ) ) or
+							           implicitly_convertible( arg_types[n],
 							                                   param->checked_type ) or
 							           is_untyped_literal( *args[n] ) ) {
 								score += 1;
@@ -1770,7 +1889,7 @@ namespace daw::basically::check {
 						// The parameter refers to the argument, so the argument has to be
 						// a variable of exactly the parameter's type
 						auto const *root = lvalue_root( *args[n] );
-						fail_if( not root or dynamic_cast<ASTNodeStatementConst const *>( root ),
+						fail_if( not root or constant_root( *args[n] ),
 						         std::format( "Argument {} of {} is passed to the MUTABLE "
 						                      "parameter {}, so it must be a variable",
 						                      n + 1, name, param->name ) );
@@ -1780,7 +1899,7 @@ namespace daw::basically::check {
 						                      n + 1, name, param->name,
 						                      type_name( param->checked_type ),
 						                      type_name( arg_types[n] ) ) );
-					} else if( param->type ) {
+					} else if( param->type and not views_as( arg_types[n], param->checked_type ) ) {
 						require_convertible(
 						  arg_types[n], param->checked_type,
 						  std::format( "Argument {} of {}", n + 1, name ) );
@@ -2340,6 +2459,25 @@ namespace daw::basically::check {
 					}
 					return lane_type( t );
 				}
+				if( t and is_fixed_array( t ) ) {
+					// One index for each size, each checked when it is a constant
+					auto const dims = t->extents.size( );
+					fail_if( ix.indices.size( ) != dims,
+					         std::format( "A {} takes {} index{}, one for each size", type_name( t ), dims,
+					                      dims == 1 ? "" : "es" ) );
+					for( std::size_t n = 0; n < dims; ++n ) {
+						check_int64( *ix.indices[n], "An index" );
+						if( auto const k = constant_extent( *ix.indices[n] ); k ) {
+							fail_if( *k < 0 or *k >= t->extents[n],
+							         std::format( "Index {} is out of range: {} of a {} goes from 0 to {}",
+							                      static_cast<long long>( *k ),
+							                      dims == 1 ? std::string( "the index" )
+							                                : std::format( "index {}", n + 1 ),
+							                      type_name( t ), t->extents[n] - 1 ) );
+						}
+					}
+					return prog.types.element_of( t );
+				}
 				fail_if( not t or not is_array( t ),
 				         std::format( "A {} cannot be indexed, as it is not an array and has no "
 				                      "OPERATOR []",
@@ -2379,6 +2517,9 @@ namespace daw::basically::check {
 			/// {element, element...}: the elements must have one type after
 			/// widening.  A hint of an array type gives the element type
 			TypePtr check_array_literal( ASTNodeExpressionArrayLiteral &a, TypePtr hint ) {
+				if( hint and is_fixed_array( hint ) ) {
+					return check_fixed_literal( a, hint );
+				}
 				TypePtr const element_hint =
 				  hint and is_array( hint ) ? prog.types.element_of( hint ) : nullptr;
 				fail_if( a.elements.empty( ) and not element_hint,
@@ -2425,6 +2566,71 @@ namespace daw::basically::check {
 					prog.borrowed_arrays.insert( result );
 				}
 				return result;
+			}
+
+			/// {element, element...} as a fixed array: one element for each, in
+			/// order with the last index changing fastest, each converted to the
+			/// element type
+			TypePtr check_fixed_literal( ASTNodeExpressionArrayLiteral &a, TypePtr t ) {
+				auto const element = prog.types.element_of( t );
+				auto const count = fixed_count( t );
+				fail_if( std::cmp_not_equal( a.elements.size( ), count ),
+				         std::format( "A {} needs {} element{}, but the array literal has {}", type_name( t ),
+				                      count, count == 1 ? "" : "s", a.elements.size( ) ) );
+				for( auto &e : a.elements ) {
+					require_convertible( check_expr( *e, element ), element,
+					                     "An element of the array literal" );
+				}
+				auto const kind = get_type_info( element ).kind;
+				bool const plain = is_numeric( element ) or kind == TypeKind::Boolean or
+				                   kind == TypeKind::Char8 or kind == TypeKind::Byte;
+				a.read_only = plain and std::all_of( a.elements.begin( ), a.elements.end( ),
+				                                     [&]( auto const &e ) { return constant_element( *e ); } );
+				return t;
+			}
+
+			/// CONST name = {...}: a fixed array, Type[const n], whose elements are
+			/// constants.  {...} AS Type[] gives the element type
+			TypePtr check_constant_array( ASTNodeStatementConst &c, TypePtr t ) {
+				// The literal, without brackets or an AS that gives its type
+				auto *literal = c.value.get( );
+				while( true ) {
+					if( auto *b = dynamic_cast<ASTNodeExpressionBracketed *>( literal ); b ) {
+						literal = b->expression.get( );
+					} else if( auto *cv = dynamic_cast<ASTNodeExpressionConvert *>( literal );
+					           cv and dynamic_cast<ASTNodeExpressionArrayLiteral *>( cv->expression.get( ) ) ) {
+						literal = cv->expression.get( );
+					} else {
+						break;
+					}
+				}
+				auto *a = dynamic_cast<ASTNodeExpressionArrayLiteral *>( literal );
+				fail_if( not a, std::format( "CONST {} needs an array literal, such as {{ 1, 2, 3 }}", c.name ) );
+				auto const element = prog.types.element_of( t );
+				auto const kind = get_type_info( element ).kind;
+				bool const plain = is_numeric( element ) or kind == TypeKind::Boolean or
+				                   kind == TypeKind::Char8 or kind == TypeKind::Byte;
+				fail_if( not plain or not std::all_of( a->elements.begin( ), a->elements.end( ),
+				                                       [&]( auto const &e ) { return constant_element( *e ); } ),
+				         std::format( "CONST {} needs elements the compiler can work out: numbers, Booleans, "
+				                      "Char8s or Bytes, as literals or CONSTs",
+				                      c.name ) );
+				// Its size can never change, so the size is part of its type
+				auto const fixed = is_fixed_array( t )
+				                     ? t
+				                     : prog.types.get_fixed( element->identifier,
+				                                             { static_cast<std::int64_t>( a->elements.size( ) ) } );
+				a->checked_type = fixed;
+				a->read_only = true;
+				for( auto *e = c.value.get( ); e != a; ) {
+					e->checked_type = fixed;
+					if( auto *b = dynamic_cast<ASTNodeExpressionBracketed *>( e ); b ) {
+						e = b->expression.get( );
+					} else {
+						e = dynamic_cast<ASTNodeExpressionConvert *>( e )->expression.get( );
+					}
+				}
+				return fixed;
 			}
 
 			/// Whether an array literal's element is a constant: a literal, or a
@@ -2598,6 +2804,44 @@ namespace daw::basically::check {
 			  { "Reverse", ArrayMethod::Reverse, 0, 0 },
 			  { "Slice", ArrayMethod::Slice, 2, 2 } };
 
+			/// The methods a fixed array has: none that change its size
+			void check_fixed_method( ASTNodeExpressionMethodCall const &m, TypePtr t ) {
+				auto const dims = t->extents.size( );
+				switch( m.array_method ) {
+				case ArrayMethod::Size:
+					if( m.params.size( ) == 1 ) {
+						if( auto const k = constant_extent( *m.params[0] ); k ) {
+							fail_if( *k < 0 or *k >= static_cast<__int128>( dims ),
+							         std::format( "Size( {} ) is out of range: a {} has dimensions 0 to {}",
+							                      static_cast<long long>( *k ), type_name( t ), dims - 1 ) );
+						}
+					}
+					return;
+				case ArrayMethod::IsEmpty:
+				case ArrayMethod::Rank:
+				case ArrayMethod::Fill:
+					return;
+				case ArrayMethod::Reverse:
+				case ArrayMethod::Slice:
+					fail_if( dims != 1, std::format( "{}( ) needs a one dimensional array, not a {}",
+					                                 m.method, type_name( t ) ) );
+					return;
+				case ArrayMethod::Append:
+				case ArrayMethod::AppendAll:
+				case ArrayMethod::Insert:
+				case ArrayMethod::Remove:
+				case ArrayMethod::Pop:
+				case ArrayMethod::Resize:
+				case ArrayMethod::Clear:
+				case ArrayMethod::Reserve:
+					fail( std::format( "{}( ) changes the size of an array, and a {} has a fixed size; "
+					                   "use an array whose size can change, {}",
+					                   m.method, type_name( t ), type_name( prog.types.dynamic_of( t ) ) ) );
+				case ArrayMethod::None:
+					break;
+				}
+			}
+
 			TypePtr check_array_method( ASTNodeExpressionMethodCall &m, TypePtr t ) {
 				array_method_info const *info = nullptr;
 				for( auto const &am : array_methods ) {
@@ -2611,6 +2855,16 @@ namespace daw::basically::check {
 				         std::format( "{}() of an array does not take {} argument{}", m.method, n,
 				                      n == 1 ? "" : "s" ) );
 				m.array_method = info->method;
+				if( is_fixed_array( t ) ) {
+					check_fixed_method( m, t );
+					// An array CONST is in read-only memory
+					auto const *constant = constant_root( *m.object );
+					if( constant and ( info->method == ArrayMethod::Fill or info->method == ArrayMethod::Reverse ) ) {
+						fail( std::format( "{}( ) changes the array, and a CONST cannot be changed; change a "
+						                   "copy, such as VAR copy = {}",
+						                   m.method, constant->name ) );
+					}
+				}
 				auto const element = prog.types.element_of( t );
 				auto what = [&]( std::string_view arg ) {
 					return std::format( "The {} of {}()", arg, m.method );
@@ -2683,7 +2937,8 @@ namespace daw::basically::check {
 				case ArrayMethod::Slice:
 					check_int64( *m.params[0], what( "start" ) );
 					check_int64( *m.params[1], what( "count" ) );
-					return t;
+					// A fixed array's slice is an array of its elements
+					return is_fixed_array( t ) ? prog.types.dynamic_of( t ) : t;
 				case ArrayMethod::None:
 				case ArrayMethod::Size:
 				case ArrayMethod::IsEmpty:
@@ -2856,6 +3111,9 @@ namespace daw::basically::check {
 					fail_if( not root, "Only a variable, or a member of one, can be assigned to" );
 					fail_if( dynamic_cast<ASTNodeStatementConst const *>( root ),
 					         "A CONST cannot be assigned to" );
+					if( auto const *c = constant_root( *p->left ); c ) {
+						fail( std::format( "The elements of CONST {} cannot be changed", c->name ) );
+					}
 					require_convertible( check_expr( *p->right, t ), t, "The assignment" );
 					return t;
 				}
@@ -2891,7 +3149,7 @@ namespace daw::basically::check {
 				}
 				if( auto *p = dynamic_cast<ASTNodeExpressionMethodCall *>( &e ); p ) {
 					auto t = check_expr( *p->object, nullptr );
-					if( t and is_array( t ) ) {
+					if( t and ( is_array( t ) or is_fixed_array( t ) ) ) {
 						return check_array_method( *p, t );
 					}
 					auto *ci = t ? class_of( t ) : nullptr;
@@ -2939,13 +3197,19 @@ namespace daw::basically::check {
 					while( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( inner ) ) {
 						inner = b->expression.get( );
 					}
-					if( is_array( to ) and dynamic_cast<ASTNodeExpressionArrayLiteral const *>( inner ) ) {
+					if( ( is_array( to ) or is_fixed_array( to ) ) and
+					    dynamic_cast<ASTNodeExpressionArrayLiteral const *>( inner ) ) {
 						// {...} AS Type[] gives an array literal its type
 						require_convertible( check_expr( *p->expression, to ), to, "The array literal" );
 						return to;
 					}
 					auto from = check_expr( *p->expression, nullptr );
 					fail_if( not from, "AS needs a value to convert" );
+					if( views_as( from, to ) ) {
+						// A fixed array's elements copied into an array whose size can
+						// change
+						return to;
+					}
 					if( is_vector( from ) and to == prog.string_type ) {
 						// Its lanes, as (1.0, 2.0)
 						p->function = resolve_call( "__VectorText", false, { p->expression.get( ) }, nullptr );
@@ -3095,6 +3359,26 @@ namespace daw::basically::check {
 			using constant = std::variant<bool, __int128, std::string>;
 
 			/// The value of a checked expression when it is a constant: literals,
+			/// The literal of an array CONST that e names, or null
+			[[nodiscard]] static ASTNodeExpressionArrayLiteral const *constant_array( ASTNodeExpression const &e ) {
+				auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &e );
+				auto const *c = id ? dynamic_cast<ASTNodeStatementConst const *>( id->declaration ) : nullptr;
+				if( not c or not c->value->checked_type or not is_fixed_array( c->value->checked_type ) ) {
+					return nullptr;
+				}
+				auto const *v = c->value.get( );
+				while( true ) {
+					if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( v ); b ) {
+						v = b->expression.get( );
+					} else if( auto const *cv = dynamic_cast<ASTNodeExpressionConvert const *>( v ); cv ) {
+						v = cv->expression.get( );
+					} else {
+						break;
+					}
+				}
+				return dynamic_cast<ASTNodeExpressionArrayLiteral const *>( v );
+			}
+
 			/// CONSTs, and comparisons of them.  Boolean operators are in
 			/// constant_condition
 			[[nodiscard]] static std::optional<constant>
@@ -3133,6 +3417,32 @@ namespace daw::basically::check {
 						return constant_value( *c->value );
 					}
 					return std::nullopt;
+				}
+				if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( &e ); ix ) {
+					// An element of an array CONST at constant indices
+					if( auto const *a = constant_array( *ix->target ); a ) {
+						auto const t = a->checked_type;
+						auto flat = __int128{ 0 };
+						for( std::size_t n = 0; n < ix->indices.size( ) and n < t->extents.size( ); ++n ) {
+							auto const k = constant_value( *ix->indices[n] );
+							if( not k or not std::holds_alternative<__int128>( *k ) ) {
+								return std::nullopt;
+							}
+							auto const index = std::get<__int128>( *k );
+							if( index < 0 or index >= t->extents[n] ) {
+								return std::nullopt;
+							}
+							flat = flat * t->extents[n] + index;
+						}
+						return constant_value( *a->elements[static_cast<std::size_t>( flat )] );
+					}
+					return std::nullopt;
+				}
+				if( auto const *mc = dynamic_cast<ASTNodeExpressionMethodCall const *>( &e );
+				    mc and mc->array_method == ArrayMethod::Size and mc->params.empty( ) and
+				    mc->object->checked_type and is_fixed_array( mc->object->checked_type ) ) {
+					// A fixed array's size is part of its type
+					return constant( static_cast<__int128>( fixed_count( mc->object->checked_type ) ) );
 				}
 				auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e );
 				if( not op or not op->left or not op->right or
@@ -3529,7 +3839,7 @@ namespace daw::basically::check {
 					}
 				}
 				fail_if( not t, std::format( "VAR {} needs a type or a value", name ) );
-				if( auto *ci = class_of( t ); ci ) {
+				if( auto *ci = class_of( is_fixed_array( t ) ? prog.types.element_of( t ) : t ); ci ) {
 					ensure_members( *ci );
 					fail_if( not v.rhs and not ci->has_default_constructor,
 					         std::format( "VAR {} needs a value, as CLASS {} has no constructor "
@@ -3756,6 +4066,9 @@ namespace daw::basically::check {
 					auto t = check_expr( *p->group, nullptr );
 					if( auto *ci = t ? class_of( t ) : nullptr; ci ) {
 						check_foreach_class( *p, *ci );
+					} else if( t and is_fixed_array( t ) ) {
+						// Every element, with the last index changing fastest
+						p->element_type = prog.types.element_of( t );
 					} else {
 						fail_if( not t or not is_array( t ),
 						         std::format( "FOREACH needs an array, or a CLASS with FUNCTION Size( ) "
@@ -3837,9 +4150,12 @@ namespace daw::basically::check {
 						(void)check_expr( *text, nullptr );
 						p->value = std::move( text );
 					}
-					fail_if( ( is_aggregate( t ) or is_class( t ) ) and
+					if( is_array( t ) or is_fixed_array( t ) ) {
+						t = check_constant_array( *p, t );
+					}
+					fail_if( ( is_aggregate( t ) or is_class( t ) ) and not is_fixed_array( t ) and
 					           not dynamic_cast<ASTNodeExpressionValueString const *>( p->value.get( ) ),
-					         "Array and class constants are not supported yet" );
+					         "Class constants are not supported yet" );
 					declare( p->name, p );
 					return;
 				}

@@ -35,6 +35,9 @@ namespace daw::basically::check {
 		/// It is unsafe: only UNSAFE functions can use it
 		Handle,
 		Array,
+		/// An array whose size is part of its type, Type[const 3, 4].  Its
+		/// elements are held in place, with no heap storage
+		FixedArray,
 		Class,
 		/// Any type: the error a CATCH without a type catches.  It is the error
 		/// with its type, and is only the type of a CATCH variable
@@ -143,6 +146,9 @@ namespace daw::basically::check {
 	/// Information about an interned type
 	[[nodiscard]] inline type_info get_type_info( TypePtr t ) {
 		daw_fail_if( not t, "Unexpected null type" );
+		if( not t->extents.empty( ) ) {
+			return { TypeKind::FixedArray, 0 };
+		}
 		if( t->rank > 0 ) {
 			return { TypeKind::Array, 0 };
 		}
@@ -198,6 +204,7 @@ namespace daw::basically::check {
 		case TypeKind::CodePoint:
 		case TypeKind::Handle:
 		case TypeKind::Array:
+		case TypeKind::FixedArray:
 		case TypeKind::Class:
 		case TypeKind::Any:
 		case TypeKind::Vector:
@@ -240,6 +247,7 @@ namespace daw::basically::check {
 		case TypeKind::Byte:
 		case TypeKind::Handle:
 		case TypeKind::Array:
+		case TypeKind::FixedArray:
 		case TypeKind::Class:
 		case TypeKind::Any:
 		case TypeKind::Vector:
@@ -285,6 +293,7 @@ namespace daw::basically::check {
 	[[nodiscard]] inline bool is_aggregate( TypePtr t ) {
 		switch( get_type_info( t ).kind ) {
 		case TypeKind::Array:
+		case TypeKind::FixedArray:
 			return true;
 		case TypeKind::Boolean:
 		case TypeKind::SignedInteger:
@@ -310,11 +319,25 @@ namespace daw::basically::check {
 		return get_type_info( t ).kind == TypeKind::Array;
 	}
 
+	/// An array whose size is part of its type, Type[const 3, 4]
+	[[nodiscard]] inline bool is_fixed_array( TypePtr t ) {
+		return get_type_info( t ).kind == TypeKind::FixedArray;
+	}
+
+	/// The number of elements of a fixed array: its sizes multiplied
+	[[nodiscard]] inline std::int64_t fixed_count( TypePtr t ) {
+		auto result = std::int64_t{ 1 };
+		for( auto const e : t->extents ) {
+			result *= e;
+		}
+		return result;
+	}
+
 	/// Types whose values are objects in memory, made, copied and destroyed by
 	/// functions the compiler generates: classes and arrays.  They are built in
 	/// place, passed by pointer and returned in storage the caller passes
 	[[nodiscard]] inline bool is_object( TypePtr t ) {
-		return is_class( t ) or is_array( t );
+		return is_class( t ) or is_array( t ) or is_fixed_array( t );
 	}
 
 	/// Types whose values are passed as a pointer to the value: arrays and
@@ -351,6 +374,7 @@ namespace daw::basically::check {
 		case TypeKind::CodePoint:
 		case TypeKind::Handle:
 		case TypeKind::Array:
+		case TypeKind::FixedArray:
 		case TypeKind::Class:
 		case TypeKind::Any:
 			// Different classes do not convert; the same class is the identity
@@ -385,7 +409,7 @@ namespace daw::basically::check {
 				(void)get( name, 0 );
 			}
 			for( auto const &t : types ) {
-				if( t->identifier == name and t->rank == rank ) {
+				if( t->identifier == name and t->rank == rank and t->extents.empty( ) ) {
 					return t.get( );
 				}
 			}
@@ -397,18 +421,38 @@ namespace daw::basically::check {
 		/// A type that has been interned
 		[[nodiscard]] TypePtr find( daw::string_view name, unsigned rank = 0 ) const {
 			for( auto const &t : types ) {
-				if( t->identifier == name and t->rank == rank ) {
+				if( t->identifier == name and t->rank == rank and t->extents.empty( ) ) {
 					return t.get( );
 				}
 			}
 			impl::do_error( "Unknown type " + static_cast<std::string>( name ) );
 		}
 
+		/// The fixed array type name[const extents...].  Its element type has
+		/// to be interned already
+		[[nodiscard]] TypePtr get_fixed( daw::string_view name,
+		                                 std::vector<std::int64_t> const &extents ) {
+			for( auto const &t : types ) {
+				if( t->identifier == name and t->extents == extents ) {
+					return t.get( );
+				}
+			}
+			auto result = daw::make_unique<ast::ASTNodeExpressionTypeName>( name, 0 );
+			result->extents = extents;
+			types.push_back( std::move( result ) );
+			return types.back( ).get( );
+		}
+
+		/// The array of a fixed array's elements: Type[] for Type[const n]
+		[[nodiscard]] TypePtr dynamic_of( TypePtr fixed ) {
+			return get( fixed->identifier, 1 );
+		}
+
 		/// The element type of an array type
 		[[nodiscard]] TypePtr element_of( TypePtr array ) const {
-			daw_fail_if( array->rank == 0, "Expected an array type" );
+			daw_fail_if( array->rank == 0 and array->extents.empty( ), "Expected an array type" );
 			for( auto const &t : types ) {
-				if( t->rank == 0 and t->identifier == array->identifier ) {
+				if( t->rank == 0 and t->extents.empty( ) and t->identifier == array->identifier ) {
 					return t.get( );
 				}
 			}

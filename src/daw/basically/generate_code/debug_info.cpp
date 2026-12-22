@@ -186,6 +186,17 @@ namespace daw::basically::compile {
 			         bits_of( vector ), static_cast<std::uint32_t>( layout.getABITypeAlign( vector ).value( ) * 8U ),
 			         lane, debug->getOrCreateArray( { debug->getOrCreateSubrange( 0, info.lanes ) } ) );
 		}
+		case check::TypeKind::FixedArray: {
+			// A C array, with a range for each size, so a debugger shows a[1][2]
+			auto *array = llvm_type( t );
+			auto ranges = std::vector<llvm::Metadata *>( );
+			for( auto const e : t->extents ) {
+				ranges.push_back( debug->getOrCreateSubrange( 0, e ) );
+			}
+			return debug_types[t] = debug->createArrayType(
+			         bits_of( array ), static_cast<std::uint32_t>( layout.getABITypeAlign( array ).value( ) * 8U ),
+			         debug_type( element_of( t ) ), debug->getOrCreateArray( ranges ) );
+		}
 		case check::TypeKind::Array:
 		case check::TypeKind::Class:
 			break;

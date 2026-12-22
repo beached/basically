@@ -49,6 +49,10 @@ namespace daw::basically::compile {
 			                       : llvm::Type::getDoubleTy( ctx );
 		case check::TypeKind::Array:
 			return array_type( );
+		case check::TypeKind::FixedArray:
+			// The elements in place, as one dimension
+			return llvm::ArrayType::get( llvm_type( element_of( t ) ),
+			                             static_cast<std::uint64_t>( check::fixed_count( t ) ) );
 		case check::TypeKind::Class:
 			return class_type( t );
 		case check::TypeKind::Any:
@@ -103,6 +107,7 @@ namespace daw::basically::compile {
 		case check::TypeKind::CodePoint:
 		case check::TypeKind::Handle:
 		case check::TypeKind::Array:
+		case check::TypeKind::FixedArray:
 		case check::TypeKind::Class:
 		case check::TypeKind::Any:
 		case check::TypeKind::Vector:
@@ -304,6 +309,28 @@ namespace daw::basically::compile {
 				values.push_back( address_of( arg ) );
 				continue;
 			}
+			if( check::is_fixed_array( arg.checked_type ) and check::is_array( param.checked_type ) ) {
+				// A fixed array seen as an array of its elements: a view of them,
+				// which is never destroyed.  A copy when the function owns it, when
+				// the same object is also a MUTABLE argument, or when arrays of the
+				// type can borrow from read-only data, as a copy of a view would
+				// then borrow from the stack
+				auto const *root = root_of( arg );
+				bool aliased = root and f.mutates_me and root == me_root;
+				for( std::size_t m = 0; m < f.params.size( ) and root; ++m ) {
+					aliased = aliased or ( f.params[m]->is_mutable and root_of( argument( m ) ) == root );
+				}
+				bool const gives = owned and param.is_owned;
+				bool const copy = gives or aliased or can_borrow( param.checked_type );
+				auto *slot = fixed_as_array( arg.checked_type, address_of( arg ), param.checked_type, copy );
+				if( copy ) {
+					auto c = cleanup{ slot, param.checked_type, nullptr };
+					c.owned_argument = gives;
+					temporaries.push_back( std::move( c ) );
+				}
+				values.push_back( slot );
+				continue;
+			}
 			if( owned and param.is_owned ) {
 				// The function is given its own object: a variable that is not used
 				// again, or one built for it
@@ -360,6 +387,13 @@ namespace daw::basically::compile {
 
 	llvm::AllocaInst *generate_code_state::create_local( llvm::Type *t,
 	                                                     daw::string_view name ) {
+		if( auto const bytes = module->getDataLayout( ).getTypeAllocSize( t ).getFixedValue( );
+		    stack_limit != 0 and bytes > stack_limit ) {
+			impl::do_error( std::format( "This needs {} bytes on the stack, more than the limit of {}.  Keep a "
+			                             "large fixed array in an array whose size can change, such as "
+			                             "Byte[n], or raise the limit with --stack-limit=bytes",
+			                             bytes, stack_limit ) );
+		}
 		auto *f = builder.GetInsertBlock( )->getParent( );
 		auto &entry = f->getEntryBlock( );
 		auto entry_builder = llvm::IRBuilder<>( &entry, entry.begin( ) );
@@ -471,7 +505,11 @@ namespace daw::basically::compile {
 			return address_of( *r->value );
 		}
 		if( auto const *id = dynamic_cast<ast::ASTNodeIdentifier const *>( &e ); id ) {
-			if( dynamic_cast<ast::ASTNodeStatementConst const *>( id->declaration ) ) {
+			if( auto const *c = dynamic_cast<ast::ASTNodeStatementConst const *>( id->declaration ); c ) {
+				if( check::is_fixed_array( e.checked_type ) ) {
+					// An array CONST is in read-only data, which nothing changes
+					return constant_array( *c );
+				}
 				// A CONST object, such as a String, is made where it is used
 				return object_temporary( e );
 			}
@@ -529,6 +567,13 @@ namespace daw::basically::compile {
 		if( auto const *ix = dynamic_cast<ast::ASTNodeExpressionIndex const *>( &e );
 		    ix and not ix->created_element ) {
 			auto *array = address_of( *ix->target );
+			if( check::is_fixed_array( ix->target->checked_type ) ) {
+				auto indices = std::vector<llvm::Value *>( );
+				for( auto const &i : ix->indices ) {
+					indices.push_back( generate_as( *i, int64_type( ) ) );
+				}
+				return fixed_element( ix->target->checked_type, array, indices );
+			}
 			auto *index = generate_as( *ix->indices[0], int64_type( ) );
 			if( prog->changed_elements.contains( ix ) ) {
 				own_elements( ix->target->checked_type, array );
@@ -627,6 +672,12 @@ namespace daw::basically::compile {
 				(void)call( *cv->constructor, { cv->expression.get( ) }, dest );
 				return;
 			}
+			if( check::is_fixed_array( cv->expression->checked_type ) and check::is_array( t ) ) {
+				// A copy of a fixed array's elements
+				auto *copy = fixed_as_array( cv->expression->checked_type, address_of( *cv->expression ), t, true );
+				move_object( t, dest, copy );
+				return;
+			}
 			// {...} AS Type[], or a value converted to its own type
 			generate_into( *cv->expression, dest );
 			return;
@@ -644,6 +695,10 @@ namespace daw::basically::compile {
 		// A CONST is its value, made here
 		if( auto const *id = dynamic_cast<ast::ASTNodeIdentifier const *>( &e ); id ) {
 			if( auto const *c = dynamic_cast<ast::ASTNodeStatementConst const *>( id->declaration ); c ) {
+				if( check::is_fixed_array( e.checked_type ) ) {
+					copy_object( e.checked_type, dest, constant_array( *c ) );
+					return;
+				}
 				generate_into( *c->value, dest );
 				return;
 			}
@@ -666,6 +721,14 @@ namespace daw::basically::compile {
 	}
 
 	void generate_code_state::construct_default( check::TypePtr t, llvm::Value *dest ) {
+		if( check::is_fixed_array( t ) ) {
+			if( auto it = init_functions.find( t ); it != init_functions.end( ) ) {
+				builder.CreateCall( it->second, { dest } );
+			} else {
+				builder.CreateMemSet( dest, builder.getInt8( 0 ), object_size( t ), llvm::MaybeAlign( ) );
+			}
+			return;
+		}
 		if( check::is_array( t ) ) {
 			// An empty array owns no storage
 			builder.CreateStore( llvm::Constant::getNullValue( llvm_type( t ) ), dest );
@@ -685,7 +748,7 @@ namespace daw::basically::compile {
 	}
 
 	bool generate_code_state::copyable( check::TypePtr t ) const {
-		if( check::is_array( t ) ) {
+		if( check::is_array( t ) or check::is_fixed_array( t ) ) {
 			return copyable( element_of( t ) );
 		}
 		return not check::is_class( t ) or class_info( t ).copyable;
@@ -696,7 +759,7 @@ namespace daw::basically::compile {
 		if( copyable( t ) ) {
 			return;
 		}
-		auto const element = check::is_array( t ) ? element_of( t ) : t;
+		auto const element = check::is_array( t ) or check::is_fixed_array( t ) ? element_of( t ) : t;
 		auto const &ci = class_info( element );
 		auto why = std::string( );
 		while( auto const *b = dynamic_cast<ast::ASTNodeExpressionBracketed const *>( e ) ) {
@@ -731,6 +794,12 @@ namespace daw::basically::compile {
 
 	void generate_code_state::move_object( check::TypePtr t, llvm::Value *dest,
 	                                       llvm::Value *src ) {
+		if( check::is_fixed_array( t ) ) {
+			// Moving copies the bytes, as for any object, without loading a large
+			// array as one value
+			builder.CreateMemCpy( dest, llvm::MaybeAlign( ), src, llvm::MaybeAlign( ), object_size( t ) );
+			return;
+		}
 		auto *st = llvm_type( t );
 		builder.CreateStore( builder.CreateLoad( st, src ), dest );
 	}
@@ -769,6 +838,8 @@ namespace daw::basically::compile {
 		switch( check::get_type_info( t ).kind ) {
 		case check::TypeKind::Array:
 			return true;
+		case check::TypeKind::FixedArray:
+			return needs_destroy( element_of( t ) );
 		case check::TypeKind::Class:
 			return class_info( t ).needs_destroy;
 		case check::TypeKind::Any:
@@ -1073,9 +1144,24 @@ namespace daw::basically::compile {
 			}
 		}
 		auto array_types = std::vector<check::TypePtr>( );
+		auto fixed_types = std::vector<check::TypePtr>( );
 		for( auto const &t : prog->types.types ) {
 			if( t->rank == 1 ) {
 				array_types.push_back( t.get( ) );
+			} else if( check::is_fixed_array( t.get( ) ) ) {
+				fixed_types.push_back( t.get( ) );
+			}
+		}
+		for( auto const t : fixed_types ) {
+			// Plain elements are set with memset and copied with memcpy
+			auto const name = t->display_name( );
+			auto const element = element_of( t );
+			if( check::is_object( element ) ) {
+				init_functions[t] = declare( name + ".$init", 1 );
+			}
+			copy_functions[t] = declare( name + ".$copy", 2 );
+			if( needs_destroy( element ) ) {
+				destroy_functions[t] = declare( name + ".$destroy", 1 );
 			}
 		}
 		for( auto const t : array_types ) {
@@ -1169,6 +1255,9 @@ namespace daw::basically::compile {
 		}
 		for( auto const t : array_types ) {
 			define_array_functions( t );
+		}
+		for( auto const t : fixed_types ) {
+			define_fixed_functions( t );
 		}
 		scopes.clear( );
 	}
@@ -1384,6 +1473,7 @@ namespace daw::basically::compile {
 	std::string compile( check::program const &prog, compile_options const &options ) {
 		auto state = generate_code_state( );
 		state.prog = &prog;
+		state.stack_limit = options.stack_limit;
 		if( not options.triple.empty( ) ) {
 			state.module->setTargetTriple( llvm::Triple( options.triple ) );
 		}

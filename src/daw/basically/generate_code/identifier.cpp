@@ -15,6 +15,9 @@ namespace daw::basically::ast {
 	  compile::generate_code_state &state ) const {
 		if( auto const *c = dynamic_cast<ASTNodeStatementConst const *>( declaration );
 		    c ) {
+			if( check::is_fixed_array( checked_type ) ) {
+				return state.constant_array( *c );
+			}
 			return state.generate_as( *c->value, checked_type );
 		}
 		auto *slot = state.address_of( *this );

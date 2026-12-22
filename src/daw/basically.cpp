@@ -16,6 +16,8 @@
 
 #include <daw/daw_string_view.h>
 
+#include <charconv>
+
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -50,6 +52,9 @@ namespace {
 		     "                      knows it.  generic makes code for any CPU of the\n"
 		     "                      target\n"
 		     "  -mattr=features     target features, such as +avx2,-sse4.1\n"
+		     "  --stack-limit=bytes the most bytes one variable can have on the stack;\n"
+		     "                      more is a compile error.  The default is 65536,\n"
+		     "                      and 0 is no limit\n"
 		     "Linking:\n"
 		     "  --linker=program    links with program; the default is cc\n"
 		     "  -L dir              also searches dir for LIB libraries\n"
@@ -183,6 +188,15 @@ int main( int argc, char **argv ) {
 			options.cpu = value( arg, "-mcpu=" );
 		} else if( arg.starts_with( "-mattr=" ) ) {
 			options.features = value( arg, "-mattr=" );
+		} else if( arg.starts_with( "--stack-limit=" ) ) {
+			auto const text = value( arg, "--stack-limit=" );
+			auto limit = std::uint64_t{ 0 };
+			auto const [end, ec] = std::from_chars( text.data( ), text.data( ) + text.size( ), limit );
+			if( ec != std::errc( ) or end != text.data( ) + text.size( ) ) {
+				std::cerr << "basically: error: --stack-limit needs a number of bytes, not " << text << '\n';
+				return 2;
+			}
+			compile_options.stack_limit = limit;
 		} else if( arg.starts_with( "--linker=" ) ) {
 			options.linker = value( arg, "--linker=" );
 		} else if( arg == "-L" and n + 1 < argc ) {

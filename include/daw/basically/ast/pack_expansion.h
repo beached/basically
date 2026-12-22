@@ -12,6 +12,7 @@
 #include <daw/daw_unique_ptr.h>
 #include <format>
 #include <string>
+#include <cstdint>
 #include <vector>
 
 namespace daw::basically::ast {
@@ -26,6 +27,8 @@ namespace daw::basically::ast {
 		std::string name;
 		std::string type{ };
 		unsigned rank = 0;
+		/// For a fixed array member, the size of each dimension
+		std::vector<std::int64_t> extents{ };
 	};
 
 	/// While a function with a pack is copied for a call, the pack's arguments.

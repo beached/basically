@@ -10,6 +10,7 @@
 
 #include "check.h"
 
+#include <cstdint>
 #include <string>
 
 namespace daw::basically::compile {
@@ -23,6 +24,10 @@ namespace daw::basically::compile {
 		/// classes are the target's
 		std::string triple{ };
 		std::string data_layout{ };
+		/// The most bytes one variable or temporary can have on the stack, so
+		/// that a large fixed array is a compile error, not a crash.  0 is no
+		/// limit
+		std::uint64_t stack_limit = 65536;
 	};
 
 	/// Generates LLVM IR for a checked program and returns it as text.  When the

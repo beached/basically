@@ -295,7 +295,9 @@ namespace daw::basically::ast {
 		if( m and query == "typename" and not current_expansion->functions ) {
 			// The name of the member's type
 			auto args = daw::vector<ASTNodeExpressionPtr>( );
-			args.push_back( daw::make_unique<ASTNodeExpressionTypeName>( m->type, m->rank ) );
+			auto type = daw::make_unique<ASTNodeExpressionTypeName>( m->type, m->rank );
+			type->extents = m->extents;
+			args.push_back( std::move( type ) );
 			return daw::make_unique<ASTNodeExpressionReflection>( query, std::move( args ) );
 		}
 		auto args = daw::vector<ASTNodeExpressionPtr>( );
@@ -310,10 +312,16 @@ namespace daw::basically::ast {
 		if( auto const *m = r and r->query == "typeof" ? member_of( r->params[0].get( ) ) : nullptr;
 		    m and not current_expansion->functions ) {
 			// std.refl.typeof( m ) is the member's type
-			return daw::make_unique<ASTNodeExpressionTypeName>( m->type, m->rank + rank );
+			auto result = daw::make_unique<ASTNodeExpressionTypeName>( m->type, m->rank + rank );
+			result->extents = m->extents;
+			return result;
 		}
 		auto result = daw::make_unique<ASTNodeExpressionTypeName>( identifier, rank );
 		result->computed = clone_node( computed );
+		for( auto const &e : extent_exprs ) {
+			result->extent_exprs.push_back( clone_node( e ) );
+		}
+		result->extents = extents;
 		return result;
 	}
 

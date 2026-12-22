@@ -1,0 +1,54 @@
+' EXPECT: exit 0
+' OUTPUT: 2 3 5 7 11 5 5 3
+' OUTPUT: 28 126 41 2
+' OUTPUT: Int64[const 5] Int32[const 3] UInt8[const 2, 3] 6 TRUE 2.5
+' OUTPUT: 8 4
+' OUTPUT: decided
+' OUTPUT: 11
+' Array constants are fixed arrays in read-only data.  Elements at constant
+' indices, and Size( ), are constants: they can be sizes and decide an IF
+const primes = { 2, 3, 5, 7, 11 }
+const small = { 1, 2, 3 } as Int32[]
+const grid = { 1, 2, 3, 4, 5, 6 } as UInt8[const 2, 3]
+const flags = { TRUE, FALSE, TRUE }
+const three = primes[1]
+
+class Table
+	const sizes = { 4, 8 }
+	var cells as Int64[const sizes[1]]
+endclass
+
+function Total( values as Int64[] ) as Int64
+	var sum = 0
+	foreach v in values
+		sum = sum + v
+	next
+	return sum
+endfunction
+
+function Main( args as String[] ) as Int32
+	const local = { 1.5, 2.5 }
+	var buffer as Int32[const primes[2]]
+	var copy = primes
+	copy[0] = 100
+	var growing = primes as Int64[]
+	growing.Append( 13 )
+	var text = ""
+	foreach p in primes
+		text = text + p as String + " "
+	next
+	std.io.Print( text + primes.Size( ) as String + " " + buffer.Size( ) as String + " " + three as String )
+	std.io.Print( Total( primes ) as String + " " + Total( copy ) as String + " " + Total( growing ) as String + " " + primes[0] as String )
+	std.io.Print( std.refl.typename( primes ) + " " + std.refl.typename( small ) + " " + std.refl.typename( grid ) + " " + grid[1, 2] as String + " " + flags[2] as String + " " + local[1] as String )
+	var t = Table( )
+	std.io.Print( t.cells.Size( ) as String + " " + Table.sizes[0] as String )
+	if primes[4] = 11 then
+		std.io.Print( "decided" )
+	endif
+	if primes[2] = 6 or primes.Size( ) <> 5 then
+		std.io.Print( "never: decided when compiling, so this is not even generated" )
+	endif
+	var i = args.Size( ) + 3
+	std.io.Print( primes[i] as String )
+	return 0
+endfunction

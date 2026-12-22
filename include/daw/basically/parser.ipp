@@ -291,7 +291,21 @@ namespace daw::basically::parser {
 				name += "( ... )";
 			}
 			unsigned rank = 0;
+			auto extents = daw::vector<ast::ASTNodeExpressionPtr>( );
 			if( lex_parts[0].type == LexTypes::LeftSquareBracket and
+			    lex_parts[1].type == LexTypes::Const ) {
+				// A fixed array, Type[const 3, 4]: its sizes are constants the
+				// checking pass works out
+				lex_parts.remove_prefix( 2 );
+				extents.push_back(
+				  parse_expression<LexTypes::Comma, LexTypes::RightSquareBracket>( lex_parts, state ) );
+				while( accept( lex_parts, LexTypes::Comma ) ) {
+					extents.push_back(
+					  parse_expression<LexTypes::Comma, LexTypes::RightSquareBracket>( lex_parts, state ) );
+				}
+				expect( lex_parts, LexTypes::RightSquareBracket,
+				        "Expected ] at end of fixed array type" );
+			} else if( lex_parts[0].type == LexTypes::LeftSquareBracket and
 			    ( lex_parts[1].type == LexTypes::RightSquareBracket or
 			      lex_parts[1].type == LexTypes::Comma ) ) {
 				lex_parts.remove_prefix( );
@@ -304,6 +318,7 @@ namespace daw::basically::parser {
 			}
 			auto result = daw::make_unique<ast::ASTNodeExpressionTypeName>( name, rank );
 			result->computed = std::move( computed );
+			result->extent_exprs = std::move( extents );
 			return result;
 		}
 

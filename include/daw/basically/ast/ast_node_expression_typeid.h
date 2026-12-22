@@ -12,6 +12,11 @@
 
 #include <daw/daw_string_view.h>
 #include <daw/daw_unique_ptr.h>
+#include <daw/vector.h>
+
+#include <cstdint>
+#include <string>
+#include <vector>
 
 namespace daw::basically::ast {
 	struct ASTNodeStatementClass;
@@ -39,6 +44,12 @@ namespace daw::basically::ast {
 		/// A type that a reflection query gives, std.refl.typeof( x ) or
 		/// std.refl.elementtype( T ), or null for a named type
 		ASTNodeExpressionPtr computed{ };
+		/// For a fixed array, Type[const 3, 4], the size of each dimension as
+		/// written, which the checking pass works out
+		daw::vector<ASTNodeExpressionPtr> extent_exprs{ };
+		/// For a fixed array, the size of each dimension.  The checking pass's
+		/// interned type of a fixed array has these, and a rank of 0
+		std::vector<std::int64_t> extents{ };
 
 		explicit constexpr ASTNodeExpressionTypeName( daw::string_view ident,
 		                                              unsigned array_rank = 0 )
@@ -59,10 +70,18 @@ namespace daw::basically::ast {
 		/// std.refl.typeof( m )
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override;
 
-		/// The name as written in source, e.g. Int32[,]
+		/// The name as written in source, e.g. Int32[,] or Int32[const 3, 4]
 		[[nodiscard]] std::string display_name( ) const {
 			auto result = identifier;
-			if( rank > 0 ) {
+			if( not extents.empty( ) ) {
+				result += "[const ";
+				for( std::size_t n = 0; n < extents.size( ); ++n ) {
+					result += ( n == 0 ? "" : ", " ) + std::to_string( extents[n] );
+				}
+				result += ']';
+			} else if( not extent_exprs.empty( ) ) {
+				result += "[const ...]";
+			} else if( rank > 0 ) {
 				result += '[';
 				result.append( rank - 1, ',' );
 				result += ']';

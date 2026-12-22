@@ -585,6 +585,7 @@ namespace daw::basically::ast {
 				case check::TypeKind::CodePoint:
 				case check::TypeKind::Handle:
 				case check::TypeKind::Array:
+				case check::TypeKind::FixedArray:
 				case check::TypeKind::Class:
 				case check::TypeKind::Any:
 				case check::TypeKind::Vector:
@@ -752,8 +753,9 @@ namespace daw::basically::ast {
 						state.own_elements( t, place );
 					}
 					values.push_back( state.array_data( t, place ) );
-				} else if( p->is_mutable or check::is_class( t ) ) {
-					// A class is passed as a pointer to it: const T * when read-only
+				} else if( p->is_mutable or check::is_class( t ) or check::is_fixed_array( t ) ) {
+					// A class is passed as a pointer to it: const T * when read-only.  A
+					// fixed array as a pointer to its first element, as C passes one
 					values.push_back( place );
 				} else {
 					values.push_back( b.CreateLoad( state.llvm_type( t ), place ) );

@@ -154,7 +154,7 @@ endfunction
   * An array literal whose elements are all constants, such as `{ 1, 2, 3 }` or `{ TRUE, FALSE }`, has them in read-only data, as a string literal does
   * An array whose elements are in read-only data, such as the bytes of a string literal, borrows them.  Copying it copies no elements, and the first change copies them to the heap
 * The unit after the last one of a `Char8[]` is always 0, so that it can be passed to foreign code as a string.  The 0 is not an element: `Size()` does not count it, and it cannot be indexed
-* Arrays behave like `std::vector`.  Where the elements are stored cannot be observed: an array whose size is known at compile time and never changes is stored inline, in its stack frame or containing object, unless it is too large; one whose contents are also constant is stored in read-only data; any other array stores its elements on the heap
+* Arrays behave like `std::vector`: their elements are on the heap, or in read-only data for a literal of constants.  A fixed array (see [Fixed Arrays](#fixed-arrays)) keeps its elements in place instead
 
 ```basic
 var a = Int32[10]              ' 10 elements, each 0
@@ -213,6 +213,47 @@ Whole array
 | `Reverse()` | 1-D only.  Reverses the elements in place |
 | `Sort()` | 1-D only.  Sorts in place, ascending.  The element type must support `<` |
 
+#### Fixed Arrays
+* `Type[const size{, size...}]` is an array whose size is part of its type, like C's `int v[4]` or C++'s `std::array`.  Its elements are held in place: in its stack frame, or inside the object that has it.  It has no heap storage
+  * Each size is a constant the compiler works out: an integer literal, a `const` (including a class's), or `+`, `-` and `*` of them.  It must be at least 1
+  * `Int32[const 4]` and `Int32[]` are different types, and so are `Int32[const 4]` and `Int32[const 5]`
+* `var a as Int32[const 4]` makes one with each element default constructed, so a class element needs a constructor that takes no arguments.  An array literal with one element for each makes one: `var b = { 1, 2, 3, 4 } as Int32[const 4]`, or a literal where a fixed array is expected, such as a `return` or an argument.  With several sizes, the elements are listed with the last index changing fastest
+* `a[i, j]` takes one index for each size.  A constant index out of range is a compile error; one worked out when the program runs is checked then, as for any array
+* `foreach` visits every element, with the last index changing fastest
+* Copying copies each element, and moving one moves each element.  A class that has a fixed array of itself would contain itself, which is an error
+* The methods are those that do not change the size: `Size()`, the total number of elements, `Size( dim )`, `Rank()`, `IsEmpty()`, `Fill( value )`, and for one dimension `Reverse()` and `Slice( start, count )`, which gives a `Type[]`.  The others are a compile error that suggests `Type[]`
+* A one dimensional fixed array can be given to a read-only `Type[]` parameter.  The function sees its elements without a copy, unless it changes its parameter, which then has its own copy.  A `mutable` parameter has to be the fixed array's own type, as a `Type[]` could change size.  `a as Int32[]` copies the elements into an array whose size can change
+* A fixed array uses stack space for all of its elements.  One variable or temporary of more than 65536 bytes is a compile error, so that a large array does not crash the program; `--stack-limit=bytes` changes the limit.  A large array belongs in a `Type[]`
+* `std.refl.typename` gives `Int32[const 2, 3]`, `std.refl.rank` the number of sizes, and `std.refl.elementtype` the element type
+* In a `layout c` class it is a C array, and passed to foreign code it is a pointer to its first element (see [Foreign Function Interface](#foreign-function-interface))
+
+```basic
+const width = 3
+
+class Grid
+	var cells as Int32[const 2, width]
+endclass
+
+function Total( values as Int64[] ) as Int64     ' takes Int64[const n] too
+	var sum = 0
+	foreach v in values
+		sum = sum + v
+	next
+	return sum
+endfunction
+
+function Main( args as String[] ) as Int32
+	var g = Grid( )
+	g.cells[1, 2] = 42                      ' two indexes, one for each size
+	var squares as Int64[const 4]
+	for i = 0 to 4
+		squares[i] = i * i
+	next
+	std.io.Print( Total( squares ) as String + " " + g.cells.Size( ) as String )    ' 14 6
+	return g.cells[1, 2] as Int32
+endfunction
+```
+
 ## Statements
 * `var` is used to create a variable
 * `let` is reserved.  Using it is an error that suggests `var`
@@ -234,7 +275,11 @@ private var n as Int64    ' a private class member
 * `const name = expression` declares a constant.  The expression must be known at compile time
 * Constants can be declared at the top level of a program, in a namespace, in a function, or in a class; they never change, so they are not global variables
 * A class's constant is `Class.name`, e.g. `geo.Point.origin_name`.  The class's functions, constants and member variable values use it by its name alone.  A `private const` can only be used by the class's own functions.  It does not belong to each object, so `p.origin_name` is an error
-* A constant is a number, a `Boolean`, or a `String`.  A `String` constant is built from literals, other `String` constants and `+`, and the compiler works out its text, e.g. `const title = app.name + " 1.0"`.  Array and class constants are not supported yet
+* A constant is a number, a `Boolean`, or a `String`.  A `String` constant is built from literals, other `String` constants and `+`, and the compiler works out its text, e.g. `const title = app.name + " 1.0"`.  Class constants are not supported yet
+* An array constant, `const primes = { 2, 3, 5, 7 }`, is a fixed array (see [Fixed Arrays](#fixed-arrays)): its size never changes, so it is part of its type, `Int64[const 4]`.  `{...} as Int32[]` or `as Int32[const 4]` gives the element type
+  * Its elements are numbers, `Boolean`s, `Char8`s or `Byte`s, as literals or constants.  They are stored once, in read-only data, and reading them, `foreach` and passing them to a read-only parameter copy nothing
+  * It cannot be changed: assigning an element, a `foreach` that changes its element, `Fill`, `Reverse` and passing it as `mutable` are errors.  `var copy = primes` is a fixed array that can be changed, and `primes as Int64[]` an array whose size can change
+  * An element at a constant index, and `Size()`, are constants, so `if primes[0] = 2 then` is decided when compiling, and `Int32[const primes[2]]` is a fixed array of 5
 * `std.target.arch` and `std.target.os` are the target's CPU and operating system, such as `"x86_64"`, `"aarch64"` or `"riscv64"`, and `"linux"`, `"macos"` or `"windows"`
 
 ### Loops
@@ -657,6 +702,7 @@ endfunction
 | `--target=triple` | The target, such as `aarch64-linux-gnu` or `wasm32`.  The default is the machine the compiler runs on |
 | `-march=cpu`, `-mcpu=cpu` | The CPU, such as `znver4`.  `native` is the machine the compiler runs on, with all of its features.  It is the default without `--target`, when LLVM knows the CPU, as it does for x86 and most AArch64.  `generic` makes code that runs on any CPU of the target, for programs that are run elsewhere |
 | `-mattr=features` | Target features, such as `+avx2,-sse4.1` |
+| `--stack-limit=bytes` | The most bytes one variable or temporary can have on the stack; more is a compile error.  The default is 65536, and 0 is no limit |
 | `--linker=program` | Links with `program` instead of `cc` |
 | `-L dir` | Also searches `dir` for `lib` libraries |
 | `--ast` | Prints the syntax tree as JSON |
@@ -795,9 +841,9 @@ operator []=( index as Int64, value as Element )        ' set
 * `Handle` is an unsafe, opaque pointer type for foreign objects, such as `sqlite3*` or `FILE*`: a `void*` in C.  It can only be stored, passed, and tested with `IsNull( h )`.  A `var` of it starts as null.  A `mutable Handle` parameter is a `void**`, for C functions that give a handle through a parameter
   * Using a `Handle` in any way outside an `unsafe` function is a compile error
   * Wrap it in a `private` member of a class whose `unsafe` methods and destructor use and release it.  The class can then only be moved, so the handle is released once
-* Arrays are passed as a pointer to the first element; the length is passed as a separate parameter.  `values as Int32[] length count` names the parameter that has it, which the compiler then fills in, so callers do not pass it.  It must be an integer that the number of elements fits in.  After a call with a `mutable` `Char8[]`, the 0 that follows its units is put back, as foreign code may have written over it
+* Arrays are passed as a pointer to the first element; the length is passed as a separate parameter.  A fixed array is passed as a pointer to its first element too, and C cannot give one as a result.  `values as Int32[] length count` names the parameter that has it, which the compiler then fills in, so callers do not pass it.  It must be an integer that the number of elements fits in.  After a call with a `mutable` `Char8[]`, the 0 that follows its units is put back, as foreign code may have written over it
 * A class can only be passed to foreign code when it is declared `layout c`.  Its member variables are then in declaration order, with the padding and alignment of the platform's C compiler
-  * Its member variables can only be numbers, `Boolean` (a C `bool`), `Char8`, `Byte`, `Handle` and other `layout c` classes.  A `String` or array has no C equivalent.  A pointer in a C struct is a `Handle`
+  * Its member variables can only be numbers, `Boolean` (a C `bool`), `Char8`, `Byte`, `Handle`, other `layout c` classes, and fixed arrays of them, which are C arrays: `var name as Char8[const 65]` is C's `char name[65]`.  A `String` or an array whose size can change has no C equivalent.  A pointer in a C struct is a `Handle`
   * It can still have member functions, constructors and a destructor.  The layout is only its memory
   * It is passed as a pointer to it: a read-only parameter is a `const T *` and a `mutable` one a `T *`.  An array of them is a pointer to the first of contiguous structs
   * `byvalue` after a read-only parameter's type passes the struct itself, as C's `struct T value` does.  A `lib` function whose result is one gives it by value.  The compiler follows the target's C rules for which registers, or memory, hold it.  They are done for x86-64, other than Windows, and AArch64; on other targets it is a compile error
