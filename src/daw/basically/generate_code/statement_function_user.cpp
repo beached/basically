@@ -679,7 +679,31 @@ namespace daw::basically::ast {
 				auto const t = p->checked_type;
 				auto *place = state.storage.at( p.get( ) );
 				auto extension = llvm::Attribute::None;
-				if( p->by_value ) {
+				if( p->callback_adapter ) {
+					// A pointer to the C function that calls the callable, which
+					// holds nothing.  Errors cannot pass through C
+					auto const *user = static_cast<ASTNodeStatementFunctionUser const *>( p->callback_adapter );
+					auto const &adapter = *user;
+					if( state.can_throw( *user ) ) {
+						impl::do_error( std::format( "DECLARE FUNCTION {}: the {} given for the CFUNCTION {} can "
+						                             "throw, and an error cannot pass through C.  Catch its errors "
+						                             "in the callable",
+						                             f.name, p->checked_type->display_name( ), p->name ) );
+					}
+					auto *fn = state.functions.at( user );
+					// C extends narrow integers, and expects them extended
+					if( auto const r = adapter.checked_result_type; r ) {
+						if( auto const e = extend( r ); e != llvm::Attribute::None ) {
+							fn->addRetAttr( e );
+						}
+					}
+					for( unsigned n = 0; n < adapter.params.size( ); ++n ) {
+						if( auto const e = extend( adapter.params[n]->checked_type ); e != llvm::Attribute::None ) {
+							fn->addParamAttr( n, e );
+						}
+					}
+					values.push_back( fn );
+				} else if( p->by_value ) {
 					auto *st = llvm::cast<llvm::StructType>( state.llvm_type( t ) );
 					auto passing = classify_struct( state, st );
 					if( not passing ) {

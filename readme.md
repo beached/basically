@@ -889,6 +889,7 @@ endfunction
 * A lambda is an object of a class of its own, whose `operator ()` is its function (see [Callable Objects](#callable-objects)).  Untyped parameters make it generic, and packs work.  `unsafe function( … )` is an unsafe lambda.  Its type's name is `lambda at line N`
 * A lambda captures the variables of the function it is in that its body names: local variables, parameters, `foreach` elements, `self` and `self`'s members.  It refers to them, so while that function runs, the lambda and the function use the same variable: a change made by either is seen by both
 * A lambda is never moved, only copied, and a copy has its own copy of each variable, made when it is copied.  So a lambda that leaves the function, whether returned or kept by a function it was given to, is a copy with its own variables, and no lambda refers to a function that has ended
+* In a member function, a lambda can call the class's member functions by name, as the function can: `Total( )` is `self.Total( )`, and captures `self`
 * A lambda that changes `self` or a member of `self` cannot be copied or returned, as a copy of it could only read its copies of them
 * A lambda that changes a variable counts as changing it wherever it is passed or called, so a read-only argument that is that variable is a copy, as it is when the same variable is also a `mutable` argument
 * A variable a lambda captures is never moved from, as the lambda refers to it.  A lambda that captures variables cannot be thrown
@@ -966,6 +967,30 @@ class Complex layout c
 endclass
 
 declare function cabs lib "m" ( z as Complex byvalue ) as Float64
+```
+
+### C Function Pointers
+* `cfunction( parameters ) {as Type}` as a parameter's type is a C function pointer, e.g. C's `int (*compare)( void const *, void const * )`.  Its parameters and result can be numbers, `Boolean`, `Byte`, `Char8` and `Handle`
+* The argument is a callable that holds nothing: a function's name, a lambda that captures nothing, or an object of a class with no member variables and an `operator ()`.  The compiler writes a C function for it that calls it, and C is given a pointer to that.  The pointer is valid for as long as the program runs
+* A lambda that captures variables, or an object with member variables, is a compile error, as a C function pointer cannot carry them
+* A callable that can throw is a compile error, as an error cannot pass through C's functions: it must catch its own errors
+* The C function is `unsafe`, as calling C is
+
+```basic
+declare function qsort lib "c" ( values as Int32[] mutable, count as UInt64, size as UInt64, compare as cfunction( a as Handle, b as Handle ) as Int32 )
+
+unsafe function At( h as Handle ) as Int32
+	var value = Int32[1]
+	CopyFromHandle( h, 1, value )
+	return value[0]
+endfunction
+
+unsafe function Main( args as String[] ) as Int32
+	var values = { 5, 3, 8, 1, 2 } as Int32[]
+	qsort( values, values.Size( ) as UInt64, 4, function( a, b ) At( a ) - At( b ) )
+	std.io.Print( values[0] as String + " " + values[4] as String )     ' 1 8
+	return 0
+endfunction
 ```
 
 ### Pointers
@@ -1064,7 +1089,7 @@ endfunction
 * Reflection queries work on imported types the same as on Basically classes
 
 ### Later
-* C callbacks: a lambda that captures nothing, or a function's name, as a C function pointer
+* C callbacks that carry state: a lambda that captures variables as a C function pointer, through a thunk made when the program runs, or through a `void *` user data parameter
 * Exporting Basically functions to C, which will need explicit parameter rules
 * Loading shared libraries at runtime
 

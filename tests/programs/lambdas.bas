@@ -17,6 +17,8 @@
 ' OUTPUT: a/a ab
 ' OUTPUT: 2 3
 ' OUTPUT: 2
+' OUTPUT: 40 45 46
+' OUTPUT: 45
 ' Lambdas refer to the variables they capture while the function that made
 ' them runs.  A copy, and so any lambda that leaves the function, has its own
 function Each( values, f )
@@ -55,6 +57,23 @@ class Tally
 	function Total( ) as Int64
 		var f = function( ) self.sum
 		return f( )
+	endfunction
+	' A member function's name calls it on self, which the lambda captures
+	function Add( value as Int64 )
+		sum = sum + value
+	endfunction
+	function AddEach( values as Int64[] )
+		Each( values, function( v ) Add( v ) )
+	endfunction
+	function NextTotal( ) as Int64
+		var outer = function( )
+			var inner = function( ) Total( ) + 1
+			return inner( )
+		endfunction
+		return outer( )
+	endfunction
+	function TotalReader( )
+		return function( ) Total( )
 	endfunction
 endclass
 
@@ -129,5 +148,12 @@ function Main( args as String[] ) as Int32
 	h( )
 	f( )
 	std.io.Print( m as String )
+	var t2 = Tally( )
+	t2.AddEach( { 10, 30 } )
+	var reader = t2.TotalReader( )
+	t2.AddEach( { 5 } )
+	std.io.Print( reader( ) as String + " " + t2.sum as String + " " + t2.NextTotal( ) as String )
+	t2.sum = 0
+	std.io.Print( ( reader( ) + 5 ) as String )
 	return 0
 endfunction

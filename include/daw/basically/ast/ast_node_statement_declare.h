@@ -32,6 +32,10 @@ namespace daw::basically::ast {
 		ASTNodeExpressionPtr default_value{ };
 		std::string length_param{ };
 		std::string capacity_param{ };
+		/// CFUNCTION( params ) {AS Type}: a C function pointer, given as a
+		/// callable that holds nothing.  The function, with no body, has the
+		/// signature
+		daw::unique_ptr<ASTNode> callback{ };
 
 		explicit constexpr ASTNodeDeclareParam( daw::string_view param_name )
 		  : name( param_name ) {}

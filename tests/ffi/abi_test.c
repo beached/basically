@@ -98,3 +98,32 @@ long long sum_ints( int const *values, int count ) {
 	}
 	return result;
 }
+
+// C function pointers, called back with numbers of each kind
+long long apply_twice( long long ( *f )( long long ), long long value ) {
+	return f( f( value ) );
+}
+
+double fold_doubles( double ( *f )( double, double ), double const *values, int count ) {
+	double result = values[0];
+	for( int n = 1; n < count; ++n ) {
+		result = f( result, values[n] );
+	}
+	return result;
+}
+
+// Narrow integers and a bool, which C extends
+int count_matching( _Bool ( *matches )( signed char ), signed char from, signed char to ) {
+	int result = 0;
+	for( int n = from; n <= to; ++n ) {
+		result += matches( (signed char)n ) ? 1 : 0;
+	}
+	return result;
+}
+
+int call_each( void ( *f )( int ), int count ) {
+	for( int n = 0; n < count; ++n ) {
+		f( n );
+	}
+	return count;
+}

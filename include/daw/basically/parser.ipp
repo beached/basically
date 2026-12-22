@@ -2089,7 +2089,25 @@ namespace daw::basically::parser {
 					// An INTRINSIC's untyped parameter is generic, as in a FUNCTION.  A
 					// LIB function's parameters need types
 					if( accept( lex_parts, LexTypes::As ) ) {
-						param->type = parse_type( lex_parts, state );
+						if( lex_parts.size( ) > 1 and is_word( lex_parts[0], "CFUNCTION" ) and
+						    lex_parts[1].type == LexTypes::LeftBracket ) {
+							// A C function pointer: its parameters and result
+							auto const line = lex_parts[0].line;
+							lex_parts.remove_prefix( );
+							auto signature = daw::make_unique<ast::ASTNodeStatementFunctionUser>( "cfunction" );
+							locate( signature, line, state );
+							signature->params = parse_parameters( lex_parts, state );
+							for( auto &p : signature->params ) {
+								locate( p, line, state );
+							}
+							if( accept( lex_parts, LexTypes::As ) ) {
+								signature->result_type = parse_type( lex_parts, state );
+							}
+							signature->body = daw::make_unique<ast::ASTNodeBlock>( );
+							param->callback = std::move( signature );
+						} else {
+							param->type = parse_type( lex_parts, state );
+						}
 					} else {
 						daw_fail_if( result->source != ast::DeclareSource::Intrinsic,
 						             "A parameter of a DECLAREd LIB function needs a type" );

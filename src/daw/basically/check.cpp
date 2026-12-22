@@ -279,6 +279,13 @@ namespace daw::basically::check {
 				std::vector<std::pair<std::string, std::string>> capacities{ };
 			};
 			std::map<ASTNodeStatementFunctionUser const *, declared_extra> declared_extras{ };
+			/// The LIB declaration a typed copy of one with a CFUNCTION parameter
+			/// was made from
+			std::map<ASTNodeStatementFunctionUser const *, ASTNodeStatementFunctionUser const *> foreign_origin{ };
+			/// Where the call that made such a copy is, for its errors
+			std::map<ASTNodeStatementFunctionUser const *, impl::source_location> foreign_call{ };
+			/// The functions C is given pointers to, by callable type and signature
+			std::map<std::string, ASTNodeStatementFunctionUser *> callback_adapters{ };
 
 			[[nodiscard]] class_info *class_of( TypePtr t ) {
 				if( auto it = prog.classes.find( t ); it != prog.classes.end( ) ) {
@@ -302,6 +309,22 @@ namespace daw::basically::check {
 					return nullptr;
 				}
 				return &class_of( ctx->function->owner );
+			}
+
+			/// The class of self where code is checked: the current class, or in a
+			/// lambda, the class of the self it captured, through nested lambdas
+			[[nodiscard]] class_info *self_class( ) {
+				auto *ci = current_class( );
+				while( ci and ci->is_lambda ) {
+					class_info *next = nullptr;
+					for( auto const &c : ci->captures ) {
+						if( is_me( c.decl->name ) ) {
+							next = class_of( c.decl->checked_type );
+						}
+					}
+					ci = next;
+				}
+				return ci;
 			}
 
 			/// self, the object a member function runs on.  Like a keyword, its case
@@ -1545,8 +1568,108 @@ namespace daw::basically::check {
 				return ci and ci->decl->layout == ClassLayout::C;
 			}
 
+			/// The function a C function pointer for a CFUNCTION parameter points
+			/// to: a C function that makes the callable, which holds nothing, and
+			/// calls it
+			[[nodiscard]] ASTNodeStatementFunctionUser *
+			callback_adapter( ASTNodeStatementFunctionUser const &f, ASTNodeStatementFunctionParam const &p ) {
+				auto const *signature = dynamic_cast<ASTNodeStatementFunctionUser const *>( p.callback.get( ) );
+				fail_if( not signature, "Unexpected CFUNCTION" );
+				auto const t = p.checked_type;
+				auto const *ci = class_of( t );
+				fail_if( not ci or not has_call_operator( *ci ),
+				         std::format( "DECLARE FUNCTION {}: the CFUNCTION parameter {} needs a callable: a "
+				                      "FUNCTION's name, a lambda, or an object of a CLASS with OPERATOR (), not "
+				                      "a {}",
+				                      f.name, p.name, type_name( t ) ) );
+				auto const what = not ci->captures.empty( ) ? std::string( "captures variables" )
+				                  : not ci->members.empty( ) ? std::string( "has member variables" )
+				                  : ci->destructor           ? std::string( "has a destructor" )
+				                                             : std::string( );
+				fail_if( not what.empty( ),
+				         std::format( "DECLARE FUNCTION {}: the {} given for {} {}, so it cannot be a C function "
+				                      "pointer.  Only a callable that holds nothing can be, such as a lambda that "
+				                      "captures nothing or a FUNCTION's name",
+				                      f.name, type_name( t ), p.name, what ) );
+				auto key = type_name( t ) + "(";
+				auto separator = std::string_view( );
+				for( auto const &sp : signature->params ) {
+					fail_if( not sp->type or sp->is_mutable or sp->is_pack or sp->default_value,
+					         std::format( "DECLARE FUNCTION {}: each parameter of the CFUNCTION {} needs a type, and "
+					                      "cannot be MUTABLE, a pack or have a default value",
+					                      f.name, p.name ) );
+					auto const st = resolve_type( *sp->type );
+					fail_if( not is_foreign_value( st ),
+					         std::format( "DECLARE FUNCTION {}: C cannot pass a {} to the CFUNCTION {}; its "
+					                      "parameters can be numbers, Boolean, Byte, Char8 and Handle",
+					                      f.name, type_name( st ), p.name ) );
+					key += std::string( separator ) + type_name( st );
+					separator = ",";
+				}
+				key += ")";
+				if( signature->result_type ) {
+					auto const rt = resolve_type( *signature->result_type );
+					fail_if( not is_foreign_value( rt ),
+					         std::format( "DECLARE FUNCTION {}: the CFUNCTION {} cannot give C a {}; it can give "
+					                      "numbers, Boolean, Byte, Char8 and Handle",
+					                      f.name, p.name, type_name( rt ) ) );
+					key += " as " + type_name( rt );
+				}
+				if( auto it = callback_adapters.find( key ); it != callback_adapters.end( ) ) {
+					return it->second;
+				}
+				// FUNCTION ( params ) {AS Type}
+				//   VAR $callable AS T
+				//   {RETURN} $callable( params )
+				auto adapter = daw::make_unique<ASTNodeStatementFunctionUser>( "cfunction for " + type_name( t ) );
+				auto const line = impl::error_location.line != 0 ? impl::error_location.line : f.line;
+				adapter->line = line;
+				adapter->file = f.file;
+				// It is called by C, which is unsafe, and can be given Handles
+				adapter->is_unsafe = true;
+				for( auto const &sp : signature->params ) {
+					adapter->params.push_back( clone_node( sp ) );
+				}
+				adapter->result_type = clone_node( signature->result_type );
+				adapter->body = daw::make_unique<ASTNodeBlock>( );
+				auto locate = [&]( auto &node ) {
+					node->line = line;
+					node->file = f.file;
+				};
+				auto object_name = daw::make_unique<ASTNodeIdentifier>( "$callable" );
+				locate( object_name );
+				auto object = daw::make_unique<ASTNodeStatementVar>(
+				  std::move( object_name ), daw::make_unique<ASTNodeExpressionTypeName>( t->identifier, t->rank ) );
+				locate( object );
+				adapter->body->append( std::move( object ) );
+				auto args = daw::vector<ASTNodeExpressionPtr>( );
+				for( auto const &sp : signature->params ) {
+					auto arg = daw::make_unique<ASTNodeIdentifier>( sp->name );
+					locate( arg );
+					args.push_back( std::move( arg ) );
+				}
+				auto call = daw::make_unique<ASTNodeExpressionFunctionCall>( "$callable", std::move( args ) );
+				locate( call );
+				if( signature->result_type ) {
+					auto ret = daw::make_unique<ASTNodeStatementReturn>( std::move( call ) );
+					locate( ret );
+					adapter->body->append( std::move( ret ) );
+				} else {
+					adapter->body->append( std::move( call ) );
+				}
+				auto *result = adapter.get( );
+				prog.instances.push_back( std::move( adapter ) );
+				callback_adapters[key] = result;
+				prepare_signature( *result );
+				ensure_checked( *result );
+				return result;
+			}
+
 			void check_foreign( ASTNodeStatementFunctionUser &f ) {
 				for( auto const &p : f.params ) {
+					if( p->callback ) {
+						continue;
+					}
 					auto const t = p->checked_type;
 					auto const element =
 					  is_array( t ) or is_fixed_array( t ) ? prog.types.element_of( t ) : t;
@@ -1566,7 +1689,15 @@ namespace daw::basically::check {
 					                      f.name, type_name( t ), p->name ) );
 				}
 				auto const result = f.checked_result_type;
-				auto &extra = declared_extras.at( &f );
+				for( auto const &p : f.params ) {
+					if( p->callback ) {
+						auto const where = foreign_call.contains( &f ) ? foreign_call.at( &f ) : impl::error_location;
+						auto const here = impl::location_scope( where.line, where.prelude );
+						p->callback_adapter = callback_adapter( f, *p );
+					}
+				}
+				auto const *origin = foreign_origin.contains( &f ) ? foreign_origin.at( &f ) : &f;
+				auto &extra = declared_extras.at( origin );
 				auto const &length = extra.result_length;
 				auto const &free_name = extra.free_function;
 				auto find_param = [&]( std::string_view name ) -> ASTNodeStatementFunctionParam * {
@@ -1774,6 +1905,11 @@ namespace daw::basically::check {
 					}
 				}
 				auto *result = copy.get( );
+				if( not generic.foreign_name.empty( ) ) {
+					foreign_origin[result] = foreign_origin.contains( &generic ) ? foreign_origin.at( &generic )
+					                                                              : &generic;
+					foreign_call[result] = impl::error_location;
+				}
 				callables.push_back(
 				  callable{ generic.name, is_operator( generic ), result } );
 				prog.instances.push_back( std::move( copy ) );
@@ -2243,6 +2379,21 @@ namespace daw::basically::check {
 					call.target = resolve_method( *ci, call.identifier, args );
 					return call.target->checked_result_type;
 				}
+				// In a lambda, on the self it captured
+				if( auto *ci = current_class( ); ci and ci->is_lambda ) {
+					if( auto *sc = self_class( ); sc and has_method( *sc, call.identifier ) ) {
+						auto me = daw::make_unique<ASTNodeIdentifier>( "self" );
+						me->line = call.line;
+						me->file = call.file;
+						auto mc = daw::make_unique<ASTNodeExpressionMethodCall>( std::move( me ), call.identifier,
+						                                                         std::move( call.params ) );
+						call.params = daw::vector<ASTNodeExpressionPtr>( );
+						mc->line = call.line;
+						mc->file = call.file;
+						call.object_call = std::move( mc );
+						return check_expr( *call.object_call, hint );
+					}
+				}
 				call.target = resolve_call( call.identifier, false, args, nullptr );
 				return call.target->checked_result_type;
 			}
@@ -2442,6 +2593,17 @@ namespace daw::basically::check {
 				}
 				for( auto const &param : l.function->params ) {
 					names.declared.insert( param->name );
+				}
+				// A member function's name calls it on self, so self is captured
+				{
+					auto *sc = ctx ? self_class( ) : nullptr;
+					auto used = std::vector<std::string>( );
+					for( auto const &name : names.used ) {
+						bool const method = sc and not names.declared.contains( name ) and
+						                    not find_local( name ) and has_method( *sc, name );
+						used.push_back( method ? std::string( "self" ) : name );
+					}
+					names.used = std::move( used );
 				}
 				auto captures = std::vector<lambda_capture>( );
 				auto seen = std::set<std::string>( );
@@ -4622,6 +4784,15 @@ namespace daw::basically::check {
 					param->is_mutable = p->is_mutable;
 					param->by_value = p->by_value;
 					param->default_value = clone_node( p->default_value );
+					if( p->callback ) {
+						fail_if( not is_lib or p->is_mutable or p->by_value or p->default_value,
+						         std::format( "DECLARE FUNCTION {}: CFUNCTION is a read-only parameter of a LIB "
+						                      "function with no default value, not {}",
+						                      d.name, p->name ) );
+						param->callback = p->callback->clone( );
+						f->params.push_back( std::move( param ) );
+						continue;
+					}
 					fail_if( p->by_value and ( not is_lib or p->is_mutable or not p->type or
 					                           p->type->rank > 0 ),
 					         std::format( "DECLARE FUNCTION {}: BYVALUE applies to a read-only class "
