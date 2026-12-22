@@ -1800,9 +1800,14 @@ namespace daw::basically::parser {
 		}
 
 		/// The name of an operator being declared: a symbol such as + or <=>, a
-		/// word such as CONCAT, or [] and []=
+		/// word such as CONCAT, [] and []=, or () for a call
 		[[nodiscard]] constexpr std::string
 		parse_operator_name( lexer_range &lex_parts ) {
+			if( lex_parts[0].type == LexTypes::LeftBracket and lex_parts[1].type == LexTypes::RightBracket ) {
+				// OPERATOR ()( params ): an object of the class can be called
+				lex_parts.remove_prefix( 2 );
+				return "()";
+			}
 			if( accept( lex_parts, LexTypes::LeftSquareBracket ) ) {
 				expect( lex_parts, LexTypes::RightSquareBracket,
 				        "Expected ] in index operator name" );
@@ -1857,7 +1862,11 @@ namespace daw::basically::parser {
 			}
 			auto const param_count = func->params.size( );
 			bool const is_index = name == "[]" or name == "[]=";
-			if( is_index ) {
+			bool const is_call = name == "()";
+			if( is_call ) {
+				daw_fail_if( not in_class,
+				             "OPERATOR () is declared in a CLASS, so that its objects can be called" );
+			} else if( is_index ) {
 				daw_fail_if( not in_class,
 				             "The index operators [] and []= are declared in a CLASS" );
 				daw_fail_if( name == "[]" and param_count < 1,
@@ -1865,7 +1874,7 @@ namespace daw::basically::parser {
 				daw_fail_if( name == "[]=" and param_count < 2,
 				             "The []= operator needs index parameters and a value" );
 			} else {
-				daw_fail_if( in_class, "Only the index operators [] and []=, and OPERATOR AS, "
+				daw_fail_if( in_class, "Only the index operators [] and []=, OPERATOR () and OPERATOR AS "
 				                       "are declared in a CLASS; other operators are "
 				                       "declared at the top level" );
 				daw_fail_if( param_count < 1 or param_count > 2,
@@ -1876,13 +1885,13 @@ namespace daw::basically::parser {
 			  param_count == 1 ? operator_type::Prefix : operator_type::Infix;
 			unsigned const precedence = [&] {
 				if( accept( lex_parts, LexTypes::OperatorPrecedence ) ) {
-					daw_fail_if( is_index, "Index operators do not have a precedence" );
+					daw_fail_if( is_index or is_call, "Index and call operators do not have a precedence" );
 					daw_fail_if( lex_parts[0].type != LexTypes::Integer,
 					             "Expected a number after PRECEDENCE" );
 					return daw::parser::parse_unsigned_int<unsigned>(
 					  daw::string_view( lex_parts.pop_front( ).part ) );
 				}
-				if( is_index ) {
+				if( is_index or is_call ) {
 					return max_precedence;
 				}
 				if( auto existing = state.find_op( name, op_type ); existing ) {
@@ -1901,7 +1910,7 @@ namespace daw::basically::parser {
 			func->end_line = lex_parts[0].line;
 			expect( lex_parts, LexTypes::EndOperator, "Expected ENDOPERATOR" );
 			expect_end_of_statement( lex_parts );
-			if( not is_builtin and not is_index ) {
+			if( not is_builtin and not is_index and not is_call ) {
 				state.register_operator_def( name, op_type, precedence );
 			}
 			return daw::make_unique<ast::ASTNodeStatementOperator>( std::move( func ),

@@ -14,7 +14,10 @@
 namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *ast::ASTNodeStatementReturn::generate_code(
 	  compile::generate_code_state &state ) const {
-		if( not expression ) {
+		if( gives_nothing ) {
+			(void)expression->generate_code( state );
+		}
+		if( not expression or gives_nothing ) {
 			state.emit_cleanups( 0 );
 			state.builder.CreateRetVoid( );
 			return nullptr;

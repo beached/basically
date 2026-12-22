@@ -1013,6 +1013,10 @@ namespace daw::basically::ast {
 	/// Type[count]( args )
 	[[nodiscard]] llvm::Value *
 	ast::ASTNodeExpressionCall::generate_code( compile::generate_code_state &state ) const {
+		if( object_call ) {
+			// An object's OPERATOR ()
+			return object_call->generate_code( state );
+		}
 		return state.object_temporary( *this );
 	}
 

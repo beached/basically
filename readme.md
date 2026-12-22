@@ -812,7 +812,7 @@ endfunction
 ```
 
 ### Indexing
-* Classes support indexing with a get/set pair of operators instead of returning a reference.  These and `operator as Type` are the only operators declared inside a class
+* Classes support indexing with a get/set pair of operators instead of returning a reference.  These, `operator ()` (see [Callable Objects](#callable-objects)) and `operator as Type` are the only operators declared inside a class
 
 ```basic
 operator []( index as Int64 ) as Element                ' get
@@ -825,6 +825,62 @@ operator []=( index as Int64, value as Element )        ' set
 * An element of an element, e.g. `lines[0][1].Move( 1 )`, is written back innermost first
 * A class with only the get has read-only elements, such as a range whose elements are computed
 * `foreach` elements act like `group[N]`, so they use the same get and set
+
+### Callable Objects
+* An object of a class with `operator ()( parameters )` can be called like a function.  It is an ordinary member function, so it can be overloaded, take untyped parameters and packs, and change `self`.  It is declared inside the class and has no precedence
+* `f( x )` calls it when `f` is a variable or parameter, `obj.handler( x )` when `handler` is a member variable, and `MakeAdder( 2 )( 40 )` on any other expression
+* A name means one thing: a variable cannot share its name with a function it would hide, and a member variable cannot share its name with a member function, so a call is never ambiguous
+* A function's name used as a value, e.g. `Apply( Square, 3 )`, is an object of a class with no members whose `operator ()` calls the function.  Its type's name is `function Square`.  The name stands for every overload, and each call chooses one with its arguments, as a call by name does.  Namespaced names and aliases of functions work too
+* Callable objects are passed to generic functions like any other value, so each callable type gets its own copy of the function, the call is direct, and it can be inlined.  `std.refl.valid( f( x ) )` asks whether `f` can be called with `x`
+* A function with no result can `return` a call that gives no value, so a function can forward to one without knowing whether it has a result
+
+```basic
+class Adder
+	var amount as Int64
+	function Adder( a as Int64 )
+		amount = a
+	endfunction
+	operator ()( value as Int64 ) as Int64
+		return value + amount
+	endoperator
+endclass
+
+class Below
+	var limit as Int64
+	function Below( l as Int64 )
+		limit = l
+	endfunction
+	operator ()( value as Int64 ) as Boolean
+		return value < limit
+	endoperator
+endclass
+
+function Square( x as Int64 ) as Int64
+	return x * x
+endfunction
+
+function Apply( f, value )
+	return f( value )
+endfunction
+
+function CountIf( values, keep )
+	var n = 0
+	foreach v in values
+		if keep( v ) then
+			n = n + 1
+		endif
+	next
+	return n
+endfunction
+
+function Main( args as String[] ) as Int32
+	var add2 = Adder( 2 )
+	std.io.Print( add2( 40 ) as String )                         ' 42
+	std.io.Print( CountIf( { 1, 5, 9 }, Below( 6 ) ) as String )  ' 2
+	std.io.Print( Apply( Square, 3 ) as String )                 ' 9
+	return 0
+endfunction
+```
 
 ## Foreign Function Interface
 * Only the C calling convention is supported.  C++ is reached via `extern "C"` wrappers

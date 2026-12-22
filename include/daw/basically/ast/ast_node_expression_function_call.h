@@ -39,6 +39,10 @@ namespace daw::basically::ast {
 		/// compiling
 		std::optional<bool> constant_result{ };
 		bool shuffles_two = false;
+		/// Set by the checking pass when the name is a variable whose class has
+		/// an OPERATOR (): the call as a method call named () on it, which has
+		/// the arguments.  Everything after checking uses it in place of this
+		ASTNodeExpressionPtr object_call{ };
 
 		explicit constexpr ASTNodeExpressionFunctionCall(
 		  daw::string_view func_name )

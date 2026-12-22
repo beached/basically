@@ -16,6 +16,10 @@
 namespace daw::basically::ast {
 	struct ASTNodeStatementReturn : ASTNode {
 		ASTNodeExpressionPtr expression;
+		/// Set by the checking pass for RETURN Call( ) when the call gives no
+		/// value, in a function that gives none: the call runs, then the
+		/// function returns
+		bool gives_nothing = false;
 
 		explicit constexpr ASTNodeStatementReturn(
 		  ASTNodeExpressionPtr return_result )
@@ -30,7 +34,10 @@ namespace daw::basically::ast {
 		generate_code( compile::generate_code_state &state ) const override;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeStatementReturn>( clone_node( expression ) );
+			auto result = daw::make_unique<ASTNodeStatementReturn>( clone_node( expression ) );
+			result->line = line;
+			result->file = file;
+			return result;
 		}
 	};
 	using ASTNodeStatementReturnPtr = daw::unique_ptr<ASTNodeStatementReturn>;

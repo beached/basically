@@ -76,6 +76,9 @@ namespace daw::basically::check {
 		daw::vector<warning> warnings{ };
 		/// Every class, by its type
 		std::map<TypePtr, class_info> classes{ };
+		/// The class made for each FUNCTION whose name is used as a value: no
+		/// members, and an OPERATOR () that calls the function
+		daw::vector<ast::ASTNodeStatementClassPtr> function_classes{ };
 		/// The member variables of every class, so that a declaration can be
 		/// recognized as one
 		std::map<ast::ASTNode const *, class_info const *> member_of{ };

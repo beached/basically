@@ -172,6 +172,11 @@ namespace daw::basically::ast {
 		ASTNodeStatementFunctionUser const *constructor = nullptr;
 		/// Each element is a copy of the one argument
 		bool copies = false;
+		/// Set by the checking pass when the callee is an object whose class has
+		/// an OPERATOR (), not the creation of an array: the call as a method
+		/// call named () on it, which has the callee and the arguments.
+		/// Everything after checking uses it in place of this
+		ASTNodeExpressionPtr object_call{ };
 
 		explicit constexpr ASTNodeExpressionCall(
 		  ASTNodeExpressionPtr callee_expr, daw::vector<ASTNodeExpressionPtr> args )

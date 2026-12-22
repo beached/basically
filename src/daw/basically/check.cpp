@@ -179,6 +179,8 @@ namespace daw::basically::check {
 			scope globals{ };
 			std::map<ASTNodeStatementFunctionUser const *, CheckState> states{ };
 			std::map<std::string, ASTNodeStatementFunctionUser *> instance_cache{ };
+			/// The type of each FUNCTION name used as a value
+			std::map<std::string, TypePtr> function_objects{ };
 			/// The copies of functions with a pack, by the function and the number of
 			/// arguments in the pack
 			std::map<std::string, ASTNodeStatementFunctionUser *> expansions{ };
@@ -200,11 +202,7 @@ namespace daw::basically::check {
 			// ************************************************************
 			[[noreturn]] void fail( std::string const &message ) const {
 				if( ctx ) {
-					impl::do_error( std::format( "In {} {}: {}",
-					                             is_operator( *ctx->function )
-					                               ? "OPERATOR"
-					                               : "FUNCTION",
-					                             function_label( *ctx->function ), message ) );
+					impl::do_error( std::format( "{}: {}", context_label( *ctx->function ), message ) );
 				}
 				impl::do_error( message );
 			}
@@ -233,6 +231,17 @@ namespace daw::basically::check {
 			[[nodiscard]] static std::string
 			function_label( ASTNodeStatementFunctionUser const &f ) {
 				return f.owner ? f.owner->name + "." + f.name : f.name;
+			}
+
+			/// Where a message comes from: In FUNCTION Name, or In OPERATOR Name
+			[[nodiscard]] std::string context_label( ASTNodeStatementFunctionUser const &f ) const {
+				constexpr auto value_prefix = std::string_view( "function " );
+				if( f.owner and f.owner->name.starts_with( value_prefix ) ) {
+					// The OPERATOR () of a FUNCTION's name used as a value
+					return std::format( "In {}, used as a value", f.owner->name.substr( value_prefix.size( ) ) );
+				}
+				bool const op = is_operator( f ) or ( f.owner and ( f.name == "()" or f.name == "[]" or f.name == "[]=" ) );
+				return std::format( "In {} {}", op ? "OPERATOR" : "FUNCTION", function_label( f ) );
 			}
 
 			// ************************************************************
@@ -417,6 +426,9 @@ namespace daw::basically::check {
 					f->owner = &c;
 					if( f->name == "AS" ) {
 						ci.conversions.push_back( f );
+					} else if( f->name == "()" ) {
+						// Called as a member function named ()
+						ci.methods.push_back( f );
 					} else {
 						( f->name == "[]" ? ci.getters : ci.setters ).push_back( f );
 					}
@@ -2139,6 +2151,26 @@ namespace daw::basically::check {
 			}
 
 			TypePtr check_call( ASTNodeExpressionFunctionCall &call, TypePtr hint ) {
+				if( call.object_call ) {
+					return check_expr( *call.object_call, hint );
+				}
+				if( names_a_value( call.identifier ) ) {
+					// A variable whose class has an OPERATOR () is called
+					auto id = daw::make_unique<ASTNodeIdentifier>( call.identifier );
+					id->line = call.line;
+					id->file = call.file;
+					auto const t = check_expr( *id, nullptr );
+					if( auto *ci = t ? class_of( t ) : nullptr; ci and has_call_operator( *ci ) ) {
+						fail_if( is_function_name( call.identifier ),
+						         std::format( "{} is both a variable and a FUNCTION; rename one", call.identifier ) );
+						call.object_call = object_call( std::move( id ), call.params, call );
+						return check_expr( *call.object_call, hint );
+					}
+					fail_if( not is_function_name( call.identifier ) and t,
+					         std::format( "{} has type {}, which cannot be called: it is not a FUNCTION, and not a "
+					                      "CLASS with OPERATOR ()",
+					                      call.identifier, type_name( t ) ) );
+				}
 				if( auto t = find_type( call.identifier, 0 ); t ) {
 					if( auto *ci = class_of( t ); ci ) {
 						return check_construct( call, *ci );
@@ -2327,6 +2359,82 @@ namespace daw::basically::check {
 
 			/// Whether a name refers to a variable, parameter, CONST or member, which
 			/// hides a type of the same name
+			/// Whether a class's objects can be called: it has an OPERATOR ()
+			[[nodiscard]] static bool has_call_operator( class_info const &ci ) {
+				return std::any_of( ci.methods.begin( ), ci.methods.end( ),
+				                    []( auto const *f ) { return f->name == "()"; } );
+			}
+
+			/// A FUNCTION's name used as a value: an object of a CLASS with no
+			/// members, whose OPERATOR ()( ...args ) calls the function.  The call's
+			/// arguments choose among its overloads, as a call by name does
+			[[nodiscard]] TypePtr function_object( std::string const &name, ASTNode const &where ) {
+				if( auto it = function_objects.find( name ); it != function_objects.end( ) ) {
+					return it->second;
+				}
+				// Its nodes are at the name's line, or the statement's when the name
+				// has none, so that the debugger has a line for its calls
+				auto const line = where.line != 0 ? where.line : impl::error_location.line;
+				auto const file = where.line != 0 ? where.file
+				                  : impl::error_location.prelude ? ast::SourceFile::Prelude
+				                                                 : ast::SourceFile::Program;
+				auto locate_here = [&]( ASTNode &n ) {
+					n.line = line;
+					n.file = file;
+				};
+				auto c = daw::make_unique<ASTNodeStatementClass>( "function " + name );
+				auto f = daw::make_unique<ASTNodeStatementFunctionUser>( "()" );
+				auto param = daw::make_unique<ASTNodeStatementFunctionParam>( "args" );
+				param->is_pack = true;
+				locate_here( *param );
+				f->params.push_back( std::move( param ) );
+				auto args = daw::vector<ASTNodeExpressionPtr>( );
+				args.push_back( daw::make_unique<ASTNodeExpressionPackForward>( "args" ) );
+				locate_here( *args.back( ) );
+				auto call = daw::make_unique<ASTNodeExpressionFunctionCall>( name, std::move( args ) );
+				locate_here( *call );
+				auto ret = daw::make_unique<ASTNodeStatementReturn>( std::move( call ) );
+				locate_here( *ret );
+				f->body = daw::make_unique<ASTNodeBlock>( );
+				f->body->append( std::move( ret ) );
+				locate_here( *f );
+				f->end_line = line;
+				c->append_operator( daw::make_unique<ASTNodeStatementOperator>( std::move( f ), 0U ) );
+				locate_here( *c );
+				auto &decl = *c;
+				prog.function_classes.push_back( std::move( c ) );
+				register_class( decl );
+				auto const t = find_type( decl.name, 0 );
+				auto &ci = prog.classes.at( t );
+				collect_class( ci );
+				classify_constructors( ci );
+				ensure_members( ci );
+				(void)compute_needs_destroy( ci );
+				(void)compute_copyable( ci );
+				function_objects[name] = t;
+				return t;
+			}
+
+			/// Whether a FUNCTION, or a DECLAREd one, has the name
+			[[nodiscard]] bool is_function_name( std::string_view name ) const {
+				return std::any_of( callables.begin( ), callables.end( ), [&]( callable const &c ) {
+					return not c.is_operator and c.name == name;
+				} );
+			}
+
+			/// object( args ) as the method call object.()( args ), which takes the
+			/// arguments
+			[[nodiscard]] static ASTNodeExpressionPtr object_call( ASTNodeExpressionPtr object,
+			                                                       daw::vector<ASTNodeExpressionPtr> &args,
+			                                                       ASTNode const &where ) {
+				auto result =
+				  daw::make_unique<ASTNodeExpressionMethodCall>( std::move( object ), "()", std::move( args ) );
+				args = daw::vector<ASTNodeExpressionPtr>( );
+				result->line = where.line;
+				result->file = where.file;
+				return result;
+			}
+
 			[[nodiscard]] bool names_a_value( std::string const &name ) {
 				if( find_local( name ) or globals.find_name( name ) ) {
 					return true;
@@ -2487,6 +2595,14 @@ namespace daw::basically::check {
 				check_int64( *ix.indices[0], "An index" );
 				auto element = prog.types.element_of( t );
 				return element;
+			}
+
+			/// Whether callee( args ) is Type[count]( args ), which makes an array,
+			/// rather than a call of an object
+			[[nodiscard]] bool creates_array( ASTNodeExpressionCall const &c ) {
+				auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( c.callee.get( ) );
+				auto const *id = ix ? dynamic_cast<ASTNodeIdentifier const *>( ix->target.get( ) ) : nullptr;
+				return id and not names_a_value( id->identifier_name ) and find_type( id->identifier_name, 0 );
 			}
 
 			/// Type[count]( args ): each element is made with args
@@ -3092,6 +3208,14 @@ namespace daw::basically::check {
 							decl = c;
 						}
 					}
+					if( not decl ) {
+						// A FUNCTION's name as a value: an object that calls it
+						if( auto const target = function_alias( name ); is_function_name( target ) ) {
+							auto const t = function_object( target, *p );
+							p->declaration = prog.classes.at( t ).decl;
+							return t;
+						}
+					}
 					fail_if( not decl, std::format( "{} is not declared", name ) );
 					if( auto const *c = dynamic_cast<ASTNodeStatementConst const *>( decl );
 					    c and c->access == Access::Private ) {
@@ -3155,6 +3279,25 @@ namespace daw::basically::check {
 					auto *ci = t ? class_of( t ) : nullptr;
 					fail_if( not ci, std::format( "Member functions of {} are not supported yet",
 					                              type_name( t ) ) );
+					if( p->method != "()" and find_member( *ci, p->method ) ) {
+						// A member variable whose class has an OPERATOR () is called.  A
+						// member variable and a member function cannot share a name
+						auto member = daw::make_unique<ASTNodeExpressionMemberAccess>( std::move( p->object ), p->method );
+						member->line = p->line;
+						member->file = p->file;
+						p->object = std::move( member );
+						p->method = "()";
+						t = check_expr( *p->object, nullptr );
+						ci = t ? class_of( t ) : nullptr;
+						fail_if( not ci or not has_call_operator( *ci ),
+						         std::format( "The member variable {} has type {}, which cannot be called: it is "
+						                      "not a CLASS with OPERATOR ()",
+						                      static_cast<ASTNodeExpressionMemberAccess const &>( *p->object ).member,
+						                      type_name( t ) ) );
+					}
+					fail_if( p->method == "()" and not has_call_operator( *ci ),
+					         std::format( "A {} cannot be called, as CLASS {} has no OPERATOR ()", type_name( t ),
+					                      ci->decl->name ) );
 					auto args = std::vector<ASTNodeExpression *>( );
 					for( auto &a : p->params ) {
 						args.push_back( a.get( ) );
@@ -3186,6 +3329,13 @@ namespace daw::basically::check {
 					return check_index( *p, false );
 				}
 				if( auto *p = dynamic_cast<ASTNodeExpressionCall *>( &e ); p ) {
+					if( not p->object_call and not creates_array( *p ) ) {
+						// Calling an object: its OPERATOR ()
+						p->object_call = object_call( std::move( p->callee ), p->params, *p );
+					}
+					if( p->object_call ) {
+						return check_expr( *p->object_call, hint );
+					}
 					return check_array_call( *p );
 				}
 				if( auto *p = dynamic_cast<ASTNodeExpressionArrayLiteral *>( &e ); p ) {
@@ -3267,7 +3417,17 @@ namespace daw::basically::check {
 				         "Some RETURN statements give a value and others do not" );
 				if( not f.checked_result_type ) {
 					auto t = check_expr( *r.expression, nullptr );
-					fail_if( not t, "RETURN needs a value" );
+					if( not t ) {
+						// RETURN Call( ) of a call that gives no value: the function
+						// gives none either
+						fail_if( not dynamic_cast<ASTNodeExpressionFunctionCall const *>( r.expression.get( ) ) and
+						           not dynamic_cast<ASTNodeExpressionMethodCall const *>( r.expression.get( ) ) and
+						           not dynamic_cast<ASTNodeExpressionCall const *>( r.expression.get( ) ),
+						         "RETURN needs a value" );
+						r.gives_nothing = true;
+						ctx->saw_return_without_value = true;
+						return;
+					}
 					f.checked_result_type = t;
 					return;
 				}
@@ -3612,9 +3772,7 @@ namespace daw::basically::check {
 
 			void warn( std::string message ) {
 				if( ctx ) {
-					message = std::format( "In {} {}: {}",
-					                       is_operator( *ctx->function ) ? "OPERATOR" : "FUNCTION",
-					                       function_label( *ctx->function ), message );
+					message = std::format( "{}: {}", context_label( *ctx->function ), message );
 				}
 				for( auto const &w : prog.warnings ) {
 					if( w.message == message ) {
@@ -4454,6 +4612,12 @@ namespace daw::basically::check {
 					       changes( op->right.get( ), root, self ) or
 					       passes_mutable( op->target, args, root, self );
 				}
+				if( auto const *c = dynamic_cast<ASTNodeExpressionFunctionCall const *>( n ); c and c->object_call ) {
+					return changes( c->object_call.get( ), root, self );
+				}
+				if( auto const *c = dynamic_cast<ASTNodeExpressionCall const *>( n ); c and c->object_call ) {
+					return changes( c->object_call.get( ), root, self );
+				}
 				if( auto const *c = dynamic_cast<ASTNodeExpressionFunctionCall const *>( n ); c ) {
 					// A member function called by name runs on self
 					bool const on_me = c->target and c->target->owner and not c->constructs and
@@ -4662,6 +4826,14 @@ namespace daw::basically::check {
 					} else {
 						find_uses( left, false, moving, uses, defined );
 					}
+					return;
+				}
+				if( auto const *c = dynamic_cast<ASTNodeExpressionFunctionCall const *>( n ); c and c->object_call ) {
+					find_uses( c->object_call.get( ), copies, moving, uses, defined );
+					return;
+				}
+				if( auto const *c = dynamic_cast<ASTNodeExpressionCall const *>( n ); c and c->object_call ) {
+					find_uses( c->object_call.get( ), copies, moving, uses, defined );
 					return;
 				}
 				if( auto const *c = dynamic_cast<ASTNodeExpressionFunctionCall const *>( n ); c ) {
@@ -5129,6 +5301,14 @@ namespace daw::basically::check {
 				    a ) {
 					throws_of( a->right.get( ), out, walk );
 					throws_of( a->left.get( ), out, walk );
+					return;
+				}
+				if( auto const *c = dynamic_cast<ASTNodeExpressionFunctionCall const *>( n ); c and c->object_call ) {
+					throws_of( c->object_call.get( ), out, walk );
+					return;
+				}
+				if( auto const *c = dynamic_cast<ASTNodeExpressionCall const *>( n ); c and c->object_call ) {
+					throws_of( c->object_call.get( ), out, walk );
 					return;
 				}
 				if( auto const *c = dynamic_cast<ASTNodeExpressionFunctionCall const *>( n ); c ) {
@@ -5605,6 +5785,10 @@ namespace daw::basically::check {
 					mark_changed_elements( op->left.get( ) );
 					mark_changed_elements( op->right.get( ) );
 					mark_mutable_arguments( op->target, args );
+				} else if( auto const *fc = dynamic_cast<ASTNodeExpressionFunctionCall const *>( n ); fc and fc->object_call ) {
+					mark_changed_elements( fc->object_call.get( ) );
+				} else if( auto const *oc = dynamic_cast<ASTNodeExpressionCall const *>( n ); oc and oc->object_call ) {
+					mark_changed_elements( oc->object_call.get( ) );
 				} else if( auto const *c = dynamic_cast<ASTNodeExpressionFunctionCall const *>( n ); c ) {
 					all( c->params );
 					mark_mutable_arguments( c->target, c->params );

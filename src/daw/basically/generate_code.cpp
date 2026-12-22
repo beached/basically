@@ -505,6 +505,10 @@ namespace daw::basically::compile {
 			return address_of( *r->value );
 		}
 		if( auto const *id = dynamic_cast<ast::ASTNodeIdentifier const *>( &e ); id ) {
+			if( dynamic_cast<ast::ASTNodeStatementClass const *>( id->declaration ) ) {
+				// A FUNCTION's name as a value: an object with no members
+				return object_temporary( e );
+			}
 			if( auto const *c = dynamic_cast<ast::ASTNodeStatementConst const *>( id->declaration ); c ) {
 				if( check::is_fixed_array( e.checked_type ) ) {
 					// An array CONST is in read-only data, which nothing changes
@@ -603,6 +607,14 @@ namespace daw::basically::compile {
 			}
 			return result;
 		};
+		if( auto const *c = dynamic_cast<ast::ASTNodeExpressionFunctionCall const *>( &e ); c and c->object_call ) {
+			generate_into( *c->object_call, dest );
+			return;
+		}
+		if( auto const *c = dynamic_cast<ast::ASTNodeExpressionCall const *>( &e ); c and c->object_call ) {
+			generate_into( *c->object_call, dest );
+			return;
+		}
 		if( auto const *c = dynamic_cast<ast::ASTNodeExpressionFunctionCall const *>( &e ); c ) {
 			if( c->constructs ) {
 				if( not c->target and c->params.size( ) == 1 ) {
@@ -694,6 +706,11 @@ namespace daw::basically::compile {
 		}
 		// A CONST is its value, made here
 		if( auto const *id = dynamic_cast<ast::ASTNodeIdentifier const *>( &e ); id ) {
+			if( dynamic_cast<ast::ASTNodeStatementClass const *>( id->declaration ) ) {
+				// A FUNCTION's name as a value
+				construct_default( e.checked_type, dest );
+				return;
+			}
 			if( auto const *c = dynamic_cast<ast::ASTNodeStatementConst const *>( id->declaration ); c ) {
 				if( check::is_fixed_array( e.checked_type ) ) {
 					copy_object( e.checked_type, dest, constant_array( *c ) );

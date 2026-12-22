@@ -14,6 +14,10 @@
 namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionFunctionCall::generate_code(
 	  compile::generate_code_state &state ) const {
+		if( object_call ) {
+			// A variable's OPERATOR ()
+			return object_call->generate_code( state );
+		}
 		if( constructs or ( checked_type and check::is_object( checked_type ) ) ) {
 			return state.object_temporary( *this );
 		}
