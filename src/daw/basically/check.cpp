@@ -14,6 +14,7 @@
 #include <format>
 #include <algorithm>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <optional>
 #include <set>
@@ -118,6 +119,16 @@ namespace daw::basically::check {
 				return true;
 			}
 			return value < ( daw::uint128_t{ 1 } << value_bits );
+		}
+
+		/// Whether a value, which can be negative, fits in an integer type
+		[[nodiscard]] bool integer_fits( __int128 value, TypePtr t ) {
+			if( value >= 0 ) {
+				return literal_fits( static_cast<daw::uint128_t>( value ), t );
+			}
+			// The lowest value's magnitude is one more than the highest value
+			return get_type_info( t ).kind == TypeKind::SignedInteger and
+			       literal_fits( static_cast<daw::uint128_t>( -( value + 1 ) ), t );
 		}
 
 		/// Appends the UTF-8 units of a Unicode scalar value
@@ -3100,6 +3111,9 @@ namespace daw::basically::check {
 				if( auto const *cv = dynamic_cast<ASTNodeExpressionConvert const *>( &e ); cv ) {
 					return plain_constant( *cv->expression );
 				}
+				if( auto const *operand = converted_number( e ); operand ) {
+					return plain_constant( *operand );
+				}
 				if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( &e ); r and r->value ) {
 					return plain_constant( *r->value );
 				}
@@ -3429,12 +3443,8 @@ namespace daw::basically::check {
 				auto const number = kind == TypeKind::SignedInteger or kind == TypeKind::UnsignedInteger ? constant_value( e )
 				                                                                                        : std::nullopt;
 				if( auto const *v = number ? std::get_if<__int128>( &*number ) : nullptr;
-				    v and literal_fits( static_cast<daw::uint128_t>( *v ), t ) ) {
-					// The literal, AS the parameter's type
-					auto literal = *v < 0 ? integer_literal( static_cast<std::int64_t>( *v ), e )
-					                      : locate( daw::make_unique<ASTNodeExpressionValueUInt64>( static_cast<std::uint64_t>( *v ) ) );
-					return locate( daw::make_unique<ASTNodeExpressionConvert>(
-					  std::move( literal ), daw::make_unique<ASTNodeExpressionTypeName>( t->identifier, 0U ) ) );
+				    v and integer_fits( *v, t ) ) {
+					return typed_number( integer_literal( *v, e ), t );
 				}
 				if( auto const *f = dynamic_cast<ASTNodeExpressionValueFloat const *>( &e ); f and is_float( t ) ) {
 					return locate( daw::make_unique<ASTNodeExpressionConvert>(
@@ -3461,7 +3471,41 @@ namespace daw::basically::check {
 				    not not_constant_type( t ).empty( ) ) {
 					return std::nullopt;
 				}
-				return evaluate_value( e, t, "The argument", true );
+				auto value = evaluate_value( e, t, "The argument", true );
+				if( value and ( is_integer( t ) or is_float( t ) ) ) {
+					return typed_number( std::move( *value ), t );
+				}
+				return value;
+			}
+
+			/// Type( literal ), which gives a number's literal its type.  Unlike AS,
+			/// whose operand is an Int64, it can be any value of the type
+			[[nodiscard]] static ASTNodeExpressionPtr typed_number( ASTNodeExpressionPtr literal, TypePtr t ) {
+				auto const line = literal->line;
+				auto const file = literal->file;
+				auto args = daw::vector<ASTNodeExpressionPtr>( );
+				args.push_back( std::move( literal ) );
+				auto result = daw::make_unique<ASTNodeExpressionFunctionCall>( t->identifier, std::move( args ) );
+				result->line = line;
+				result->file = file;
+				return result;
+			}
+
+			/// What a checked x AS Type or Type( x ) of a built in number type
+			/// converts, or null when e is neither
+			[[nodiscard]] static ASTNodeExpression const *converted_number( ASTNodeExpression const &e ) {
+				if( not e.checked_type or not is_numeric( e.checked_type ) ) {
+					return nullptr;
+				}
+				if( auto const *cv = dynamic_cast<ASTNodeExpressionConvert const *>( &e ); cv ) {
+					return cv->expression.get( );
+				}
+				auto const *call = dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e );
+				if( call and not call->target and not call->object_call and call->params.size( ) == 1 and
+				    call->identifier == e.checked_type->identifier ) {
+					return call->params[0].get( );
+				}
+				return nullptr;
 			}
 
 			/// A call of a function with CONST parameters, whose arguments for them
@@ -3573,13 +3617,21 @@ namespace daw::basically::check {
 				return "it cannot be a constant";
 			}
 
-			/// An integer literal of a value.  A negative one is - applied to its
-			/// magnitude, as the program writes it
-			[[nodiscard]] static ASTNodeExpressionPtr integer_literal( std::int64_t v, ASTNode const &where ) {
-				auto const magnitude = v < 0 ? 0ULL - static_cast<std::uint64_t>( v ) : static_cast<std::uint64_t>( v );
-				auto literal = ASTNodeExpressionPtr( daw::make_unique<ASTNodeExpressionValueUInt64>( magnitude ) );
+			[[nodiscard]] static ASTNodeExpressionPtr unsigned_literal( daw::uint128_t v, ASTNode const &where ) {
+				auto literal = v <= std::numeric_limits<std::uint64_t>::max( )
+				                 ? ASTNodeExpressionPtr( daw::make_unique<ASTNodeExpressionValueUInt64>( static_cast<std::uint64_t>( v ) ) )
+				                 : ASTNodeExpressionPtr( daw::make_unique<ASTNodeExpressionValueUInt128>( v ) );
 				literal->line = where.line;
 				literal->file = where.file;
+				return literal;
+			}
+
+			/// An integer literal of a value.  A negative one is - applied to its
+			/// magnitude, as the program writes it
+			[[nodiscard]] static ASTNodeExpressionPtr integer_literal( __int128 v, ASTNode const &where ) {
+				auto literal = unsigned_literal( v < 0 ? daw::uint128_t{ 0 } - static_cast<daw::uint128_t>( v )
+				                                       : static_cast<daw::uint128_t>( v ),
+				                                 where );
 				if( v >= 0 ) {
 					return literal;
 				}
@@ -3590,8 +3642,9 @@ namespace daw::basically::check {
 			}
 
 			/// A literal of a value an evaluation gives: a token, then its bytes.
-			/// i and u are 64 bit integers, f a double, t a length and that many
-			/// units, and [ a count and that many values
+			/// i and u are 64 bit integers, I and U 128 bit ones as their low then
+			/// high halves, f a double, t a length and that many units, and [ a count
+			/// and that many values
 			[[nodiscard]] ASTNodeExpressionPtr decode_constant( std::string const &data, std::size_t &at, TypePtr t,
 			                                                    ASTNode const &where ) {
 				auto read = [&]( auto &into ) {
@@ -3609,8 +3662,19 @@ namespace daw::basically::check {
 					return node;
 				};
 				auto const info = get_type_info( t );
+				auto wide = [&] {
+					auto low = std::uint64_t{ };
+					auto high = std::uint64_t{ };
+					read( low );
+					read( high );
+					return ( daw::uint128_t{ high } << 64U ) | low;
+				};
 				switch( info.kind ) {
 				case TypeKind::SignedInteger: {
+					if( info.bits > 64U ) {
+						token( 'I' );
+						return integer_literal( static_cast<__int128>( wide( ) ), where );
+					}
 					token( 'i' );
 					auto v = std::int64_t{ };
 					read( v );
@@ -3621,6 +3685,10 @@ namespace daw::basically::check {
 				case TypeKind::Char8:
 				case TypeKind::Byte:
 				case TypeKind::CodePoint: {
+					if( info.kind == TypeKind::UnsignedInteger and info.bits > 64U ) {
+						token( 'U' );
+						return unsigned_literal( wide( ), where );
+					}
 					token( 'u' );
 					auto v = std::uint64_t{ };
 					read( v );
@@ -4581,7 +4649,8 @@ namespace daw::basically::check {
 					return constant( *call->constant_result );
 				}
 				if( auto const *v = dynamic_cast<ASTNodeExpressionValueInteger const *>( &e );
-				    v and v->size( ) < 128 ) {
+				    v and ( v->size( ) < 128 or v->is_signed( ) or v->raw_value( ) >> 127U == 0 ) ) {
+					// A constant holds up to the highest Int128
 					auto const raw = v->raw_value( );
 					// raw_value is sign extended for signed types
 					return constant( v->is_signed( ) ? static_cast<__int128>( raw )
@@ -4599,16 +4668,16 @@ namespace daw::basically::check {
 				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
 					return constant_value( *b->expression );
 				}
-				if( auto const *cv = dynamic_cast<ASTNodeExpressionConvert const *>( &e ); cv ) {
+				if( auto const *operand = converted_number( e ); operand ) {
 					// An integer AS another integer type, when it fits.  One that does not
 					// is a precondition violation, or an error for a literal
-					auto const t = cv->checked_type;
-					if( not t or not is_integer( t ) ) {
+					auto const t = e.checked_type;
+					if( not is_integer( t ) ) {
 						return std::nullopt;
 					}
-					auto const c = constant_value( *cv->expression );
+					auto const c = constant_value( *operand );
 					auto const *v = c ? std::get_if<__int128>( &*c ) : nullptr;
-					if( not v or not literal_fits( static_cast<daw::uint128_t>( *v ), t ) ) {
+					if( not v or not integer_fits( *v, t ) ) {
 						return std::nullopt;
 					}
 					return c;
@@ -4649,6 +4718,18 @@ namespace daw::basically::check {
 					return constant( static_cast<__int128>( fixed_count( mc->object->checked_type ) ) );
 				}
 				auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e );
+				if( op and not op->left and not op->target and op->identifier == "-" and op->checked_type and
+				    is_integer( op->checked_type ) ) {
+					// A negative literal is - applied to its magnitude.  The lowest
+					// value of a type has no positive one, and negating it wraps, so
+					// that is left to the program
+					auto const c = constant_value( *op->right );
+					auto const *v = c ? std::get_if<__int128>( &*c ) : nullptr;
+					if( not v or not integer_fits( -*v, op->checked_type ) ) {
+						return std::nullopt;
+					}
+					return constant( -*v );
+				}
 				if( not op or not op->left or not op->right or
 				    not is_one_of( op->identifier, { "=", "<>", "<", "<=", ">", ">=" } ) ) {
 					// NOT, AND, OR, XOR and IS

@@ -1703,6 +1703,16 @@ namespace daw::basically::compile {
 				builder.CreateBr( test );
 				builder.SetInsertPoint( done );
 			};
+			if( ( info.kind == check::TypeKind::SignedInteger or info.kind == check::TypeKind::UnsignedInteger ) and
+			    info.bits > 64U ) {
+				// In two halves, low then high
+				auto *value = builder.CreateLoad( llvm_type( type ), at );
+				auto *low = builder.CreateTrunc( value, i64 );
+				auto *high = builder.CreateTrunc( builder.CreateLShr( value, 64U ), i64 );
+				builder.CreateCall( handler( "basically_ctfe_wide_int", { i64, i64, builder.getInt1Ty( ) } ),
+				                    { low, high, builder.getInt1( info.kind == check::TypeKind::SignedInteger ) } );
+				return;
+			}
 			switch( info.kind ) {
 			case check::TypeKind::SignedInteger:
 				builder.CreateCall( give_int, { builder.CreateSExt( builder.CreateLoad( llvm_type( type ), at ), i64 ),

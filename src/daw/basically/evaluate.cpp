@@ -60,6 +60,11 @@ namespace daw::basically::compile {
 			put( is_signed ? 'i' : 'u', value );
 		}
 
+		extern "C" void basically_ctfe_wide_int( std::uint64_t low, std::uint64_t high, bool is_signed ) {
+			put( is_signed ? 'I' : 'U', low );
+			result.append( reinterpret_cast<char const *>( &high ), sizeof( high ) );
+		}
+
 		extern "C" void basically_ctfe_float( double value ) {
 			put( 'f', value );
 		}
@@ -134,6 +139,7 @@ namespace daw::basically::compile {
 				  llvm::JITSymbolFlags::Exported };
 			};
 			add( "basically_ctfe_int", &basically_ctfe_int );
+			add( "basically_ctfe_wide_int", &basically_ctfe_wide_int );
 			add( "basically_ctfe_float", &basically_ctfe_float );
 			add( "basically_ctfe_text", &basically_ctfe_text );
 			add( "basically_ctfe_begin", &basically_ctfe_begin );
