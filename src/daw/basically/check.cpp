@@ -7,6 +7,7 @@
 //
 
 #include "daw/basically/check.h"
+#include "daw/basically/ast/pack_expansion.h"
 #include "daw/basically/ast.h"
 
 #include <cstddef>
@@ -177,6 +178,9 @@ namespace daw::basically::check {
 			scope globals{ };
 			std::map<ASTNodeStatementFunctionUser const *, CheckState> states{ };
 			std::map<std::string, ASTNodeStatementFunctionUser *> instance_cache{ };
+			/// The copies of functions with a pack, by the function and the number of
+			/// arguments in the pack
+			std::map<std::string, ASTNodeStatementFunctionUser *> expansions{ };
 			function_context *ctx = nullptr;
 			/// Any can be named only as the type of a CATCH
 			bool allow_any = false;
@@ -1126,6 +1130,42 @@ namespace daw::basically::check {
 				prog.functions.push_back( &f );
 			}
 
+			/// A copy of a function with a pack, for count arguments in the pack:
+			/// a parameter for each, of the pack's type, or untyped so that the
+			/// copy is made for each call's types.  Copying expands the uses of
+			/// the pack, see pack_expansion.h
+			[[nodiscard]] ASTNodeStatementFunctionUser *
+			expand_pack( ASTNodeStatementFunctionUser &f, std::size_t count ) {
+				auto const key = std::format( "{}:{}", static_cast<void *>( &f ), count );
+				if( auto it = expansions.find( key ); it != expansions.end( ) ) {
+					return it->second;
+				}
+				auto const &pack = *f.params.back( );
+				fail_if( f.owner, std::format( "{}: a member function cannot have a pack yet", f.name ) );
+				auto expansion = ast::pack_expansion{ pack.name, count };
+				auto *saved = std::exchange( ast::current_expansion, &expansion );
+				auto cloned = f.clone( );
+				ast::current_expansion = saved;
+				auto *typed = dynamic_cast<ASTNodeStatementFunctionUser *>( cloned.get( ) );
+				fail_if( not typed, "Unexpected function clone" );
+				(void)cloned.release( );
+				auto copy = daw::unique_ptr<ASTNodeStatementFunctionUser>( typed );
+				copy->line = f.line;
+				copy->file = f.file;
+				copy->params.pop_back( );
+				for( std::size_t n = 0; n < count; ++n ) {
+					auto param =
+					  daw::make_unique<ASTNodeStatementFunctionParam>( ast::pack_element( pack.name, n ) );
+					param->type = clone_node( pack.type );
+					copy->params.push_back( std::move( param ) );
+				}
+				auto *result = copy.get( );
+				prog.instances.push_back( std::move( copy ) );
+				expansions[key] = result;
+				prepare_signature( *result );
+				return result;
+			}
+
 			[[nodiscard]] ASTNodeStatementFunctionUser *
 			instantiate( ASTNodeStatementFunctionUser &generic,
 			             std::vector<TypePtr> const &arg_types ) {
@@ -1213,6 +1253,14 @@ namespace daw::basically::check {
 					    accepts_count( *c.function, args.size( ) ) and
 					    not is_instance( *c.function ) ) {
 						candidates.push_back( c.function );
+					}
+				}
+				// A function with a pack is made for the number of arguments, with
+				// a parameter for each.  It is then chosen and made for their types
+				// as any function is
+				for( auto &c : candidates ) {
+					if( not c->params.empty( ) and c->params.back( )->is_pack ) {
+						c = expand_pack( *c, args.size( ) + 1 - c->params.size( ) );
 					}
 				}
 				auto const kind = want_operator ? "OPERATOR" : "FUNCTION";
@@ -1352,6 +1400,10 @@ namespace daw::basically::check {
 			/// default values can be left out from the end
 			[[nodiscard]] static bool
 			accepts_count( ASTNodeStatementFunctionUser const &f, std::size_t count ) {
+				if( not f.params.empty( ) and f.params.back( )->is_pack ) {
+					// A pack takes the rest, which can be none
+					return count + 1 >= f.params.size( );
+				}
 				if( count > f.params.size( ) ) {
 					return false;
 				}

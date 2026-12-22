@@ -335,6 +335,39 @@ function foo( value as String mutable, count as Int64 = 1 )
 endfunction
 ```
 
+#### Packs
+* `...name` as the last parameter is a pack: the rest of a call's arguments, which can be none
+* As for an untyped parameter, the function is made for each call's arguments.  `...name` takes arguments of any types, and is made for each combination of them.  `...name as Type` takes arguments of that type, widening them as a `Type` parameter does, and is made for each number of them
+* `foreach value in name` runs its body for each argument in order, with `value` having that argument's type.  The body is copied for each argument when compiling, so each copy can use what its argument's type has, e.g. with `switch typeof( value )`
+* `name.Size( )` is the number of arguments
+* Not yet: passing a pack on to another function, `break` and `continue` directly in a `foreach` over a pack, and packs in member functions
+* A pack cannot be `mutable` or have a default value, and a function with a pack cannot have default values
+
+```basic
+function Sum( ...values as Int64 ) as Int64
+  var total = 0
+  foreach value in values
+    total = total + value
+  next
+  return total
+endfunction
+
+function Describe( ...args ) as String
+  var text = ""
+  foreach value in args
+    text = text + value as String + " "
+  next
+  return text
+endfunction
+
+function Main( args as String[] ) as Int32
+  var small = 2 as Int8
+  std.io.Print( Sum( 1, small, 3 ) as String )   ' 6
+  std.io.Print( Describe( 1, "two", 3.5 ) )      ' 1 two 3.5
+  return 0
+endfunction
+```
+
 ### Comments
 * Comments can be either a line starting, ignoring leading whitespace with `REM` or `'`
 

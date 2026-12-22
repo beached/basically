@@ -23,9 +23,8 @@ namespace daw::basically::ast {
 			return R"json({"type":"continue"})json";
 		}
 
-		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeStatementContinue>( );
-		}
+		/// In src/daw/basically/ast/pack_expansion.cpp
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override;
 
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;

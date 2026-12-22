@@ -55,10 +55,8 @@ namespace daw::basically::ast {
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;
 
-		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeStatementLoopForEach>(
-			  element, clone_node( group ), clone_node( loop_body ) );
-		}
+		/// In src/daw/basically/ast/pack_expansion.cpp
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override;
 	};
 
 	using ASTNodeStatementLoopForEachPtr = daw::unique_ptr<ASTNodeStatementLoopForEach>;

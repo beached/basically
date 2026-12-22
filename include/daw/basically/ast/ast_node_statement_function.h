@@ -31,6 +31,9 @@ namespace daw::basically::ast {
 		/// A CString of a LIB function: a String that is passed to C as a pointer
 		/// to 0 terminated units
 		bool is_c_string = false;
+		/// ...name: the rest of a call's arguments.  The function is made for
+		/// each call's arguments, with a parameter for each of them
+		bool is_pack = false;
 		ASTNodeExpressionPtr default_value{ };
 		/// The parameter's type, set by the checking pass
 		ASTNodeExpressionTypeName const *checked_type = nullptr;
@@ -70,6 +73,7 @@ namespace daw::basically::ast {
 			result->is_c_string = is_c_string;
 			result->capacity = capacity;
 			result->by_value = by_value;
+			result->is_pack = is_pack;
 			result->default_value = clone_node( default_value );
 			return result;
 		}
@@ -129,7 +133,7 @@ namespace daw::basically::ast {
 		/// copies are checked and have code generated
 		[[nodiscard]] constexpr bool is_generic( ) const noexcept {
 			for( auto const &param : params ) {
-				if( not param->type ) {
+				if( not param->type or param->is_pack ) {
 					return true;
 				}
 			}

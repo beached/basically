@@ -150,10 +150,8 @@ namespace daw::basically::ast {
 			  ast::to_json( object ), method, ast::to_json( params ) );
 		}
 
-		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeExpressionMethodCall>(
-			  clone_node( object ), method, postfix_impl::clone_all( params ) );
-		}
+		/// In src/daw/basically/ast/pack_expansion.cpp
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override;
 
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;

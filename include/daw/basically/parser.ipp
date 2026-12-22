@@ -1673,8 +1673,16 @@ namespace daw::basically::parser {
 				return params;
 			}
 			while( true ) {
+				// ...name is a pack: the rest of the arguments
+				bool const is_pack = lex_parts.size( ) > 3 and lex_parts[0].type == LexTypes::Dot and
+				                     lex_parts[1].type == LexTypes::Dot and
+				                     lex_parts[2].type == LexTypes::Dot;
+				if( is_pack ) {
+					lex_parts.remove_prefix( 3 );
+				}
 				auto param = daw::make_unique<ast::ASTNodeStatementFunctionParam>(
 				  expect_identifier( lex_parts, "Expected parameter name" ) );
+				param->is_pack = is_pack;
 				if( accept( lex_parts, LexTypes::As ) ) {
 					param->type = parse_type( lex_parts, state );
 				}
@@ -1684,12 +1692,26 @@ namespace daw::basically::parser {
 					  parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts,
 					                                                             state );
 				}
+				daw_fail_if( is_pack and param->is_mutable,
+				             "The pack " + param->name + " cannot be MUTABLE" );
+				daw_fail_if( is_pack and param->default_value,
+				             "The pack " + param->name +
+				               " cannot have a default value; with no arguments it is empty" );
 				params.push_back( std::move( param ) );
 				if( accept( lex_parts, LexTypes::Comma ) ) {
+					daw_fail_if( is_pack, "The pack " + params.back( )->name +
+					                        " must be the last parameter" );
 					continue;
 				}
 				expect( lex_parts, LexTypes::RightBracket,
 				        "Expected , or ) after parameter" );
+				if( not params.empty( ) and params.back( )->is_pack ) {
+					for( auto const &p : params ) {
+						daw_fail_if( p->default_value,
+						             "A function with a pack cannot have default values, as "
+						             "the arguments after them would be ambiguous" );
+					}
+				}
 				return params;
 			}
 		}

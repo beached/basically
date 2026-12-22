@@ -37,9 +37,8 @@ namespace daw::basically::ast {
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;
 
-		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeIdentifier>( identifier_name );
-		}
+		/// In src/daw/basically/ast/pack_expansion.cpp
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override;
 	};
 	using ASTNodeIdentifierPtr = daw::unique_ptr<ASTNodeIdentifier>;
 } // namespace daw::basically::ast
