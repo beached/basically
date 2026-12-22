@@ -496,6 +496,7 @@ endfunction
 | `-c` | Writes an object file, `hello.o` |
 | `-S` | Writes assembly, `hello.s` |
 | `--emit-llvm` | Writes LLVM IR, `hello.ll` |
+| `-g` | Debug information, to run the program in a debugger |
 | `-O0` `-O1` `-O2` `-O3` `-Os` `-Oz` | How much to optimize, as with clang.  The default is `-O0` |
 | `--target=triple` | The target, such as `aarch64-linux-gnu` or `wasm32`.  The default is the machine the compiler runs on |
 | `-march=cpu`, `-mcpu=cpu` | The CPU, such as `znver4`.  `native` is the machine the compiler runs on, with all of its features.  It is the default without `--target`, when LLVM knows the CPU, as it does for x86 and most AArch64.  `generic` makes code that runs on any CPU of the target, for programs that are run elsewhere |
@@ -506,7 +507,9 @@ endfunction
 
 * Linking adds a library for each `lib` a program uses, and utf8proc and the runtime library when it needs them.  The executable finds those two where the compiler was built.  Installing them is not designed yet
 * Source without a `Main` is a library, which cannot be linked yet, so it needs `-c`, `-S` or `--emit-llvm`
-* Debug information, `-g`, is planned
+* `-g` adds debug information, so that the program can be run in a debugger such as gdb or lldb, stopping on lines of its source and of the prelude, and showing the calls that led there and the values of variables and parameters
+  * Debuggers know no Basically, so values are shown, and written in expressions, as C structs: `p.x` is a member and `name.units` is a `String`'s units.  An array is its `elements`, `size` and `capacity`, so `values.elements[0]@values.size` shows all of its elements
+  * A member function is shown as `Class::Function`, and `self` is the object
 
 ## Core and Standard Library
 * As much of the language as possible is written in Basically.  The compiler provides a small core, and everything else is defined in the prelude, `lib/prelude.bas`, which is parsed before user code

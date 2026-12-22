@@ -353,6 +353,7 @@ namespace daw::basically::ast {
 		auto *entry = llvm::BasicBlock::Create( state.ctx, "entry", func );
 		b.SetInsertPoint( entry );
 		state.current_function = this;
+		state.debug_begin_function( *this, func );
 
 		unsigned next_arg = 0;
 		state.current_sret = nullptr;
@@ -366,6 +367,10 @@ namespace daw::basically::ast {
 			state.current_me = func->getArg( next_arg++ );
 			state.current_me->setName( "self" );
 			state.storage[this] = state.current_me;
+			// Shown as the object, which self points to
+			state.debug_variable( *this, "self", state.prog->classes.at(
+			                                       state.prog->types.find( owner->name, 0 ) ).type,
+			                      state.current_me, next_arg );
 		}
 		state.scopes.clear( );
 		state.temporaries.clear( );
@@ -382,6 +387,7 @@ namespace daw::basically::ast {
 			if( check::is_object( param.checked_type ) and param.is_owned ) {
 				// The caller gave it its own object, which it destroys
 				state.storage[&param] = arg;
+				state.debug_variable( param, param.name, param.checked_type, arg, next_arg );
 				state.make_drop_flag( &param, param.checked_type );
 				state.add_cleanup( arg, param.checked_type, &param );
 				continue;
@@ -389,12 +395,14 @@ namespace daw::basically::ast {
 			if( param.is_mutable or check::passed_by_pointer( param.checked_type ) ) {
 				// The argument's storage is used directly
 				state.storage[&param] = arg;
+				state.debug_variable( param, param.name, param.checked_type, arg, next_arg );
 				continue;
 			}
 			auto *slot =
 			  state.create_local( state.llvm_type( param.checked_type ), param.name );
 			b.CreateStore( arg, slot );
 			state.storage[&param] = slot;
+			state.debug_variable( param, param.name, param.checked_type, slot, next_arg );
 		}
 		state.try_targets.clear( );
 		state.error_slot = nullptr;
@@ -404,18 +412,24 @@ namespace daw::basically::ast {
 			state.error_slot->setName( "error" );
 		}
 
+		state.debug_line( line );
 		if( not intrinsic.empty( ) ) {
 			generate_intrinsic( state, *this, *func );
 			state.current_function = nullptr;
+			state.debug_end_function( );
 			return nullptr;
 		}
 
 		if( not foreign_name.empty( ) ) {
 			generate_foreign( state, *this );
 			state.current_function = nullptr;
+			state.debug_end_function( );
 			return nullptr;
 		}
 
+		// The objects the function's block destroys when it ends are destroyed
+		// at its ENDFUNCTION
+		state.debug_line( end_line );
 		(void)body->generate_code( state );
 
 		if( not state.block_terminated( ) ) {
@@ -434,6 +448,7 @@ namespace daw::basically::ast {
 		state.current_function = nullptr;
 		state.current_me = nullptr;
 		state.current_sret = nullptr;
+		state.debug_end_function( );
 		return nullptr;
 	}
 } // namespace daw::basically::ast

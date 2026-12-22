@@ -38,6 +38,7 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
 			auto result = daw::make_unique<ASTNodeStatementFunctionUser>( name );
+			result->end_line = end_line;
 			for( auto const &param : params ) {
 				result->params.push_back( clone_node( param ) );
 			}

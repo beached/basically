@@ -37,6 +37,11 @@ namespace daw::basically::compile {
 		std::vector<std::string> library_dirs{ };
 	};
 
+	/// The target's triple and data layout, for compile( ).  Returns false,
+	/// after writing why to standard error, when there is no such target
+	[[nodiscard]] bool target_layout( emit_options const &options, std::string &triple,
+	                                  std::string &data_layout );
+
 	/// Optimizes the IR text compile( ) gives, for the target, and writes it in
 	/// the form asked for.  Linking runs options.linker with the object file and
 	/// every library the program uses.  Returns false, after writing why to

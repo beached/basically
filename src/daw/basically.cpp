@@ -31,6 +31,8 @@ namespace {
 		     "  --emit-llvm         writes LLVM IR, source.ll\n"
 		     "  --ast               prints the syntax tree as JSON\n"
 		     "Code generation:\n"
+		     "  -g                  debug information, to run the program in a\n"
+		     "                      debugger such as gdb or lldb\n"
 		     "  -O0 -O1 -O2 -O3 -Os -Oz\n"
 		     "                      how much to optimize; the default is -O0\n"
 		     "  --target=triple     the target, such as aarch64-linux-gnu; the default\n"
@@ -85,6 +87,7 @@ int main( int argc, char **argv ) {
 	bool assembly = false;
 	bool ir = false;
 	auto options = daw::basically::compile::emit_options( );
+	auto compile_options = daw::basically::compile::compile_options( );
 	char const *path = nullptr;
 	auto value = []( std::string_view arg, std::string_view prefix ) {
 		return std::string( arg.substr( prefix.size( ) ) );
@@ -95,6 +98,8 @@ int main( int argc, char **argv ) {
 			show_ast = true;
 		} else if( arg == "--allow-reserved" ) {
 			allow_reserved = true;
+		} else if( arg == "-g" ) {
+			compile_options.debug = true;
 		} else if( arg == "-c" ) {
 			object = true;
 		} else if( arg == "-S" ) {
@@ -171,7 +176,13 @@ int main( int argc, char **argv ) {
 		             "--emit-llvm\n";
 		return 1;
 	}
-	if( not daw::basically::compile::emit( daw::basically::compile::compile( *program ), options ) ) {
+	if( not daw::basically::compile::target_layout( options, compile_options.triple,
+	                                                compile_options.data_layout ) ) {
+		return 1;
+	}
+	compile_options.source_path = path;
+	if( not daw::basically::compile::emit(
+	      daw::basically::compile::compile( *program, compile_options ), options ) ) {
 		return 1;
 	}
 }

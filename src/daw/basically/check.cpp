@@ -1017,6 +1017,8 @@ namespace daw::basically::check {
 				fail_if( not typed, "Unexpected function clone" );
 				(void)cloned.release( );
 				auto copy = daw::unique_ptr<ASTNodeStatementFunctionUser>( typed );
+				copy->line = generic.line;
+				copy->file = generic.file;
 				for( std::size_t n = 0; n < copy->params.size( ); ++n ) {
 					auto &param = copy->params[n];
 					if( not param->type ) {
@@ -2686,6 +2688,8 @@ namespace daw::basically::check {
 					check_lib_declaration( d );
 				}
 				auto f = daw::make_unique<ASTNodeStatementFunctionUser>( d.name );
+				f->line = d.line;
+				f->file = d.file;
 				for( auto const &p : d.params ) {
 					auto param = daw::make_unique<ASTNodeStatementFunctionParam>( p->name );
 					param->type = clone_node( p->type );

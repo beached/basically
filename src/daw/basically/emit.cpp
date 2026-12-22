@@ -182,34 +182,60 @@ namespace daw::basically::compile {
 		}
 	} // namespace
 
-	bool emit( std::string const &ir, emit_options const &options ) {
-		llvm::InitializeAllTargetInfos( );
-		llvm::InitializeAllTargets( );
-		llvm::InitializeAllTargetMCs( );
-		llvm::InitializeAllAsmPrinters( );
-		llvm::InitializeAllAsmParsers( );
+	namespace {
+		/// The target machine options ask for, or null after writing why there is
+		/// none
+		[[nodiscard]] std::unique_ptr<llvm::TargetMachine>
+		make_machine( emit_options const &options, llvm::Triple &triple ) {
+			llvm::InitializeAllTargetInfos( );
+			llvm::InitializeAllTargets( );
+			llvm::InitializeAllTargetMCs( );
+			llvm::InitializeAllAsmPrinters( );
+			llvm::InitializeAllAsmParsers( );
+			triple = llvm::Triple( options.target.empty( ) ? llvm::sys::getDefaultTargetTriple( )
+			                                               : llvm::Triple::normalize( options.target ) );
+			auto error = std::string( );
+			auto const *target = llvm::TargetRegistry::lookupTarget( triple, error );
+			if( not target ) {
+				(void)fail( error );
+				return nullptr;
+			}
+			auto const [cpu, features] = cpu_and_features( options );
+			auto machine = std::unique_ptr<llvm::TargetMachine>( target->createTargetMachine(
+			  triple, cpu, features, llvm::TargetOptions( ), llvm::Reloc::PIC_, std::nullopt,
+			  codegen_level( options.optimize ) ) );
+			if( not machine ) {
+				(void)fail( "cannot generate code for " + triple.str( ) );
+			}
+			return machine;
+		}
+	} // namespace
 
+	bool target_layout( emit_options const &options, std::string &triple,
+	                    std::string &data_layout ) {
+		auto target_triple = llvm::Triple( );
+		auto const machine = make_machine( options, target_triple );
+		if( not machine ) {
+			return false;
+		}
+		triple = target_triple.str( );
+		data_layout = machine->createDataLayout( ).getStringRepresentation( );
+		return true;
+	}
+
+	bool emit( std::string const &ir, emit_options const &options ) {
 		auto ctx = llvm::LLVMContext( );
+		auto triple = llvm::Triple( );
+		auto machine = make_machine( options, triple );
+		if( not machine ) {
+			return false;
+		}
+		auto const [cpu, features] = cpu_and_features( options );
 		auto diagnostic = llvm::SMDiagnostic( );
 		auto module =
 		  llvm::parseIR( llvm::MemoryBufferRef( ir, "program" ), diagnostic, ctx );
 		if( not module ) {
 			return fail( "the generated IR does not parse: " + diagnostic.getMessage( ).str( ) );
-		}
-		auto const triple = llvm::Triple( options.target.empty( )
-		                                    ? llvm::sys::getDefaultTargetTriple( )
-		                                    : llvm::Triple::normalize( options.target ) );
-		auto error = std::string( );
-		auto const *target = llvm::TargetRegistry::lookupTarget( triple, error );
-		if( not target ) {
-			return fail( error );
-		}
-		auto const [cpu, features] = cpu_and_features( options );
-		auto machine = std::unique_ptr<llvm::TargetMachine>( target->createTargetMachine(
-		  triple, cpu, features, llvm::TargetOptions( ), llvm::Reloc::PIC_, std::nullopt,
-		  codegen_level( options.optimize ) ) );
-		if( not machine ) {
-			return fail( "cannot generate code for " + triple.str( ) );
 		}
 		module->setTargetTriple( triple );
 		module->setDataLayout( machine->createDataLayout( ) );

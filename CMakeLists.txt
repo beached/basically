@@ -34,6 +34,7 @@ set( SOURCE_FILES
 		 src/daw/basically/generate_code.cpp
 		 src/daw/basically/generate_code/arrays.cpp
 		 src/daw/basically/generate_code/block.cpp
+		 src/daw/basically/generate_code/debug_info.cpp
 		 src/daw/basically/generate_code/expression_assignment.cpp
 		 src/daw/basically/generate_code/expression_bracketed.cpp
 		 src/daw/basically/generate_code/expression_convert.cpp
@@ -76,7 +77,7 @@ llvm_map_components_to_libnames( llvm_libs Support Core IRReader Passes Target M
 # Where the libraries every program can use are, so that a program links and
 # runs from the build directory
 file( GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/basically_library_dirs.h"
-      CONTENT "#define BASICALLY_LIBRARY_DIRS R\"($<TARGET_FILE_DIR:basically_utf8proc>;$<TARGET_FILE_DIR:basically_runtime>)\"\n" )
+      CONTENT "#define BASICALLY_LIBRARY_DIRS R\"($<TARGET_FILE_DIR:basically_utf8proc>;$<TARGET_FILE_DIR:basically_runtime>)\"\n#define BASICALLY_PRELUDE_PATH R\"(${CMAKE_SOURCE_DIR}/lib/prelude.bas)\"\n" )
 target_include_directories( ${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated" )
 target_link_libraries( ${PROJECT_NAME} PRIVATE
 											 daw::daw-header-libraries
@@ -113,6 +114,17 @@ foreach( test_source ${PROGRAM_TESTS} )
 		                  -P "${CMAKE_SOURCE_DIR}/tests/run_program.cmake" )
 	endif()
 endforeach( )
+# Debug information, checked in gdb when it is installed
+find_program( GDB_EXECUTABLE gdb )
+if( GDB_EXECUTABLE )
+	add_test( NAME debugger
+	          COMMAND "${CMAKE_COMMAND}"
+	                  "-DCOMPILER=$<TARGET_FILE:${PROJECT_NAME}>"
+	                  "-DGDB=${GDB_EXECUTABLE}"
+	                  "-DSOURCE=${CMAKE_SOURCE_DIR}/tests/debugger/debugged.bas"
+	                  "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/debugger"
+	                  -P "${CMAKE_SOURCE_DIR}/tests/debugger.cmake" )
+endif()
 # The compiler's output modes and targets
 add_test( NAME driver
           COMMAND "${CMAKE_COMMAND}"

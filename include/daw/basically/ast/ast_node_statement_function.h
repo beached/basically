@@ -88,6 +88,8 @@ namespace daw::basically::ast {
 		/// For a member function, constructor or destructor, its class.  Set by
 		/// the checking pass
 		ASTNodeStatementClass const *owner = nullptr;
+		/// The line of its ENDFUNCTION or ENDOPERATOR, where it ends
+		std::uint32_t end_line = 0;
 		bool is_constructor = false;
 		bool is_destructor = false;
 		/// Whether a member function changes self, worked out by the checking pass.

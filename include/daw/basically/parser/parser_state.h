@@ -76,6 +76,8 @@ namespace daw::basically::parser {
 		daw::vector<function_call_item> function_calls{ };
 		daw::vector<function_definition_item> function_definitions{ };
 		std::string current_class{ };
+		/// Which source is being parsed, for the lines of nodes
+		ast::SourceFile file = ast::SourceFile::Program;
 		/// Every namespace, by its full name, and each of the names it is inside,
 		/// e.g. std and std.io.  Found before parsing, so they can be used first
 		std::set<std::string> namespaces{ };

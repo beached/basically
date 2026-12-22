@@ -17,6 +17,7 @@
 #include <llvm/ADT/STLExtras.h>
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/Constants.h>
+#include <llvm/IR/DIBuilder.h>
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/IRBuilder.h>
@@ -106,6 +107,33 @@ namespace daw::basically::compile {
 		llvm::IRBuilder<> builder{ ctx };
 		daw::unique_ptr<llvm::Module> module =
 		  daw::make_unique<llvm::Module>( "basically", ctx );
+
+		/// Debug information, when it is made
+		std::unique_ptr<llvm::DIBuilder> debug{ };
+		llvm::DICompileUnit *debug_unit = nullptr;
+		llvm::DIFile *debug_program_file = nullptr;
+		llvm::DIFile *debug_prelude_file = nullptr;
+		/// The function being generated, when it has debug information
+		llvm::DISubprogram *debug_function = nullptr;
+		std::map<check::TypePtr, llvm::DIType *> debug_types{ };
+
+		/// Starts debug information for the program in path
+		void debug_begin( std::string const &path );
+		/// Gives a function debug information, and makes it the current one
+		void debug_begin_function( ast::ASTNodeStatementFunctionUser const &f,
+		                           llvm::Function *func );
+		/// Code generated after this has no source location, as in a function
+		/// the compiler makes
+		void debug_end_function( );
+		/// Code generated after this is at node's line
+		void debug_location( ast::ASTNode const &node );
+		void debug_line( std::uint32_t line );
+		/// Tells the debugger about a variable or parameter at address.  arg counts
+		/// parameters from 1, or is 0 for a variable
+		void debug_variable( ast::ASTNode const &decl, std::string const &name,
+		                     check::TypePtr t, llvm::Value *address, unsigned arg );
+		[[nodiscard]] llvm::DIType *debug_type( check::TypePtr t );
+		void debug_finish( );
 
 		/// The storage of each VAR and parameter, by declaration.  Values are
 		/// pointers: an alloca, or for a String or array parameter the pointer it

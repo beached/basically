@@ -13,6 +13,9 @@ namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *
 	ast::ASTNodeBlock::generate_code( compile::generate_code_state &state ) const {
 		state.push_scope( );
+		// Code after the block, such as its cleanups and a loop's next step, is
+		// the enclosing statement's
+		auto const enclosing = state.builder.getCurrentDebugLocation( );
 		for( auto const &line : body ) {
 			daw_fail_if( not line, "Unexpected null" );
 			if( state.block_terminated( ) ) {
@@ -24,8 +27,13 @@ namespace daw::basically::ast {
 			}
 			// Temporaries live until the end of their statement
 			auto const mark = state.temporaries.size( );
+			state.debug_location( *line );
 			(void)line->generate_code( state );
+			state.debug_location( *line );
 			state.flush_temporaries( mark );
+		}
+		if( state.debug_function ) {
+			state.builder.SetCurrentDebugLocation( enclosing );
 		}
 		if( not state.block_terminated( ) ) {
 			// The block's objects, in reverse order of declaration

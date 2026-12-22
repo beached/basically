@@ -761,6 +761,8 @@ namespace daw::basically::compile {
 		if( not error_destroy ) {
 			auto saved_block = builder.GetInsertBlock( );
 			auto saved_point = builder.GetInsertPoint( );
+			auto saved_location = builder.getCurrentDebugLocation( );
+			builder.SetCurrentDebugLocation( llvm::DebugLoc( ) );
 			auto *ptr = llvm::PointerType::getUnqual( ctx );
 			error_destroy = llvm::Function::Create(
 			  llvm::FunctionType::get( llvm::Type::getVoidTy( ctx ), { ptr }, false ),
@@ -783,6 +785,7 @@ namespace daw::basically::compile {
 			builder.SetInsertPoint( done );
 			builder.CreateRetVoid( );
 			builder.SetInsertPoint( saved_block, saved_point );
+			builder.SetCurrentDebugLocation( saved_location );
 		}
 		builder.CreateCall( error_destroy, { slot } );
 	}
@@ -1219,9 +1222,18 @@ namespace daw::basically::compile {
 		}
 	} // namespace
 
-	std::string compile( check::program const &prog ) {
+	std::string compile( check::program const &prog, compile_options const &options ) {
 		auto state = generate_code_state( );
 		state.prog = &prog;
+		if( not options.triple.empty( ) ) {
+			state.module->setTargetTriple( llvm::Triple( options.triple ) );
+		}
+		if( not options.data_layout.empty( ) ) {
+			state.module->setDataLayout( options.data_layout );
+		}
+		if( options.debug ) {
+			state.debug_begin( options.source_path );
+		}
 		// Declare every function first, so that calls can come before
 		// definitions and functions can be recursive
 		for( auto const *f : prog.functions ) {
@@ -1279,6 +1291,7 @@ namespace daw::basically::compile {
 			state.module->getOrInsertNamedMetadata( "llvm.dependent-libraries" )
 			  ->addOperand( llvm::MDNode::get( state.ctx, llvm::MDString::get( state.ctx, library ) ) );
 		}
+		state.debug_finish( );
 		auto result = std::string( );
 		auto os = llvm::raw_string_ostream( result );
 		state.module->print( os, nullptr );

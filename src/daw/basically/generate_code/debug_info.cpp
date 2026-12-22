@@ -1,0 +1,195 @@
+// Copyright (c) Darrell Wright
+//
+// Distributed under the Boost Software License, Version 1.0. (See accompanying
+// file LICENSE or copy at http://www.boost.org/LICENSE_1_0.txt)
+//
+// Official repository: https://github.com/beached/basically
+//
+
+#include "basically_library_dirs.h"
+#include "daw/basically/ast.h"
+#include "daw/basically/check.h"
+#include "daw/basically/compile/generate_code_state.h"
+
+#include <llvm/BinaryFormat/Dwarf.h>
+#include <llvm/IR/DebugInfoMetadata.h>
+#include <llvm/ADT/SmallString.h>
+#include <llvm/Support/FileSystem.h>
+#include <llvm/Support/Path.h>
+
+namespace daw::basically::compile {
+	namespace {
+		[[nodiscard]] llvm::DIFile *make_file( llvm::DIBuilder &debug,
+		                                       std::string const &path ) {
+			auto absolute = llvm::SmallString<256>( path );
+			(void)llvm::sys::fs::make_absolute( absolute );
+			return debug.createFile( llvm::sys::path::filename( absolute ),
+			                         llvm::sys::path::parent_path( absolute ) );
+		}
+	} // namespace
+
+	void generate_code_state::debug_begin( std::string const &path ) {
+		debug = std::make_unique<llvm::DIBuilder>( *module );
+		debug_program_file = make_file( *debug, path );
+		debug_prelude_file = make_file( *debug, BASICALLY_PRELUDE_PATH );
+		// Debuggers have no Basically language.  C's expressions work on its
+		// values: members with ., elements with [] and arrays of them with @
+		// No name index, as with clang for gdb, which does not read LLVM's.  The
+		// producer starts with clang, as rustc's does, so that gdb trusts the
+		// line table to say where a function's prologue ends
+		debug_unit = debug->createCompileUnit(
+		  llvm::dwarf::DW_LANG_C11, debug_program_file, "clang LLVM (basically)", false, "", 0, { },
+		  llvm::DICompileUnit::DebugEmissionKind::FullDebug, 0, true, false,
+		  llvm::DICompileUnit::DebugNameTableKind::None );
+		module->addModuleFlag( llvm::Module::Warning, "Debug Info Version",
+		                       llvm::DEBUG_METADATA_VERSION );
+		module->addModuleFlag( llvm::Module::Warning, "Dwarf Version", 5 );
+	}
+
+	void generate_code_state::debug_begin_function( ast::ASTNodeStatementFunctionUser const &f,
+	                                                llvm::Function *func ) {
+		if( not debug ) {
+			return;
+		}
+		auto *file =
+		  f.file == ast::SourceFile::Prelude ? debug_prelude_file : debug_program_file;
+		auto *type = debug->createSubroutineType( debug->getOrCreateTypeArray( { } ) );
+		auto name = f.name;
+		if( f.owner ) {
+			// As the debugger would write a member function
+			name = f.owner->name + "::" + name;
+		}
+		debug_function = debug->createFunction(
+		  file, name, { }, file, f.line, type, f.line, llvm::DINode::FlagPrototyped,
+		  llvm::DISubprogram::SPFlagDefinition | llvm::DISubprogram::SPFlagLocalToUnit );
+		func->setSubprogram( debug_function );
+		// The parameters are stored with no line, as clang does, so that a
+		// debugger stops after them, at the first statement
+		builder.SetCurrentDebugLocation( llvm::DebugLoc( ) );
+	}
+
+	void generate_code_state::debug_line( std::uint32_t line ) {
+		if( debug_function and line != 0 ) {
+			builder.SetCurrentDebugLocation( llvm::DILocation::get( ctx, line, 0, debug_function ) );
+		}
+	}
+
+	void generate_code_state::debug_end_function( ) {
+		debug_function = nullptr;
+		builder.SetCurrentDebugLocation( llvm::DebugLoc( ) );
+	}
+
+	void generate_code_state::debug_location( ast::ASTNode const &node ) {
+		// Nodes the compiler made have no line, and stay at the last one
+		if( debug_function and node.line != 0 ) {
+			builder.SetCurrentDebugLocation(
+			  llvm::DILocation::get( ctx, node.line, 0, debug_function ) );
+		}
+	}
+
+	void generate_code_state::debug_variable( ast::ASTNode const &decl, std::string const &name,
+	                                          check::TypePtr t, llvm::Value *address,
+	                                          unsigned arg ) {
+		if( not debug_function ) {
+			return;
+		}
+		auto const line = decl.line != 0 ? decl.line : debug_function->getLine( );
+		auto *file = debug_function->getFile( );
+		auto *type = debug_type( t );
+		auto *variable =
+		  arg == 0
+		    ? static_cast<llvm::DILocalVariable *>(
+		        debug->createAutoVariable( debug_function, name, file, line, type, true ) )
+		    : debug->createParameterVariable( debug_function, name, arg, file, line, type, true );
+		auto *expression = debug->createExpression( );
+		if( llvm::isa<llvm::Argument>( address ) ) {
+			// A pointer the function was given, such as self or a parameter passed
+			// by pointer.  It is kept in memory, as its register is soon reused,
+			// and the variable is what it points to
+			auto *slot = create_local( address->getType( ), name + ".address" );
+			builder.CreateStore( address, slot );
+			address = slot;
+			expression = debug->createExpression( llvm::ArrayRef<std::uint64_t>{ llvm::dwarf::DW_OP_deref } );
+		}
+		debug->insertDeclare( address, variable, expression,
+		                      llvm::DILocation::get( ctx, line, 0, debug_function ),
+		                      builder.GetInsertBlock( ) );
+	}
+
+	llvm::DIType *generate_code_state::debug_type( check::TypePtr t ) {
+		if( auto it = debug_types.find( t ); it != debug_types.end( ) ) {
+			return it->second;
+		}
+		auto const &layout = module->getDataLayout( );
+		auto const info = check::get_type_info( t );
+		auto const name = t->display_name( );
+		auto bits_of = [&]( llvm::Type *type ) {
+			return layout.getTypeAllocSizeInBits( type ).getFixedValue( );
+		};
+		auto basic = [&]( unsigned encoding ) -> llvm::DIType * {
+			return debug_types[t] = debug->createBasicType( name, bits_of( llvm_type( t ) ), encoding );
+		};
+		switch( info.kind ) {
+		case check::TypeKind::Boolean:
+			return basic( llvm::dwarf::DW_ATE_boolean );
+		case check::TypeKind::SignedInteger:
+			return basic( llvm::dwarf::DW_ATE_signed );
+		case check::TypeKind::UnsignedInteger:
+		case check::TypeKind::Byte:
+			return basic( llvm::dwarf::DW_ATE_unsigned );
+		case check::TypeKind::Char8:
+			// Shown as characters
+			return basic( llvm::dwarf::DW_ATE_unsigned_char );
+		case check::TypeKind::CodePoint:
+			return basic( llvm::dwarf::DW_ATE_UTF );
+		case check::TypeKind::Float:
+			return basic( llvm::dwarf::DW_ATE_float );
+		case check::TypeKind::Handle:
+			return debug_types[t] =
+			         debug->createPointerType( nullptr, layout.getPointerSizeInBits( ), 0, std::nullopt, name );
+		case check::TypeKind::Array:
+		case check::TypeKind::Class:
+			break;
+		}
+		// An array or a class.  It is made before its members, which can refer to
+		// it, e.g. a class with an array of itself
+		auto *st = llvm::cast<llvm::StructType>( llvm_type( t ) );
+		auto const *struct_layout = layout.getStructLayout( st );
+		auto *composite = debug->createStructType(
+		  debug_unit, name, debug_program_file, 0, bits_of( st ),
+		  static_cast<std::uint32_t>( layout.getABITypeAlign( st ).value( ) * 8U ), llvm::DINode::FlagZero, nullptr,
+		  debug->getOrCreateArray( { } ) );
+		debug_types[t] = composite;
+		auto members = std::vector<llvm::Metadata *>( );
+		auto member = [&]( std::string const &member_name, unsigned index, llvm::DIType *type ) {
+			members.push_back( debug->createMemberType(
+			  composite, member_name, debug_program_file, 0, bits_of( st->getElementType( index ) ),
+			  static_cast<std::uint32_t>( layout.getABITypeAlign( st->getElementType( index ) ).value( ) * 8U ),
+			  struct_layout->getElementOffsetInBits( index ), llvm::DINode::FlagZero, type ) );
+		};
+		if( info.kind == check::TypeKind::Array ) {
+			// The elements, how many there are, and how many there is room for.  In
+			// a debugger, a.elements[0]@a.size shows them all
+			auto const element = prog->types.find( t->identifier, 0 );
+			auto const int64 = prog->types.find( "Int64", 0 );
+			daw_fail_if( not element or not int64, "Unexpected array without its element type" );
+			member( "elements", 0,
+			        debug->createPointerType( debug_type( element ), layout.getPointerSizeInBits( ) ) );
+			member( "size", 1, debug_type( int64 ) );
+			member( "capacity", 2, debug_type( int64 ) );
+		} else {
+			for( auto const *m : class_info( t ).members ) {
+				member( m->identifier->identifier_name, member_index.at( m ),
+				        debug_type( m->checked_type ) );
+			}
+		}
+		debug->replaceArrays( composite, debug->getOrCreateArray( members ) );
+		return composite;
+	}
+
+	void generate_code_state::debug_finish( ) {
+		if( debug ) {
+			debug->finalize( );
+		}
+	}
+} // namespace daw::basically::compile

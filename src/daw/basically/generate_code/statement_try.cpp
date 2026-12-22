@@ -121,6 +121,9 @@ namespace daw::basically::ast {
 					state.add_cleanup( held, t, c.get( ) );
 				}
 				state.storage[c.get( )] = held;
+				if( not c->variable.empty( ) ) {
+					state.debug_variable( *c, c->variable, t, held, 0 );
+				}
 				b.CreateStore( b.getInt64( 0 ), state.error_tag( slot ) );
 				(void)c->body->generate_code( state );
 				if( not state.block_terminated( ) ) {

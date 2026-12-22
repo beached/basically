@@ -128,9 +128,11 @@ namespace daw::basically::parser {
 		constexpr void split_front_token( lexer_range &lex_parts,
 		                                  std::size_t length ) {
 			auto whole = lex_parts[0].part;
+			auto const line = lex_parts[0].line;
 			lex_parts.add_prefix( );
 			lex_parts[0] = LexValue( LexTypes::Identifier,
 			                         daw::string_view( whole ).substr( 0, length ) );
+			lex_parts[0].line = line;
 			lex_parts[1].part = whole.substr( length );
 		}
 
@@ -870,6 +872,15 @@ namespace daw::basically::parser {
 		[[nodiscard]] constexpr ast::ASTNodePtr
 		parse_statement( lexer_range &lex_parts, parser_state &state );
 
+		/// Records where a node's source is
+		template<typename Node>
+		constexpr void locate( Node &node, std::uint32_t line, parser_state const &state ) {
+			if( node ) {
+				node->line = line;
+				node->file = state.file;
+			}
+		}
+
 		template<LexTypes... EndOfBlock>
 		[[nodiscard]] constexpr ast::ASTNodeBlockPtr
 		parse_block( lexer_range &lex_parts, parser_state &state,
@@ -885,7 +896,10 @@ namespace daw::basically::parser {
 				if( accept( lex_parts, LexTypes::EndOfLine ) ) {
 					continue;
 				}
-				block->append( parse_statement( lex_parts, state ) );
+				auto const line = lex_parts[0].line;
+				auto statement = parse_statement( lex_parts, state );
+				locate( statement, line, state );
+				block->append( std::move( statement ) );
 			}
 			return block;
 		}
@@ -1553,17 +1567,23 @@ namespace daw::basically::parser {
 		[[nodiscard]] constexpr ast::ASTNodeStatementFunctionUserPtr
 		parse_statement_function( lexer_range &lex_parts, parser_state &state,
 		                          ast::Access access, bool is_unsafe ) {
+			auto const line = lex_parts[0].line;
 			auto func = daw::make_unique<ast::ASTNodeStatementFunctionUser>(
 			  expect_identifier( lex_parts, "Expected function name" ) );
+			locate( func, line, state );
 			func->access = access;
 			func->is_unsafe = is_unsafe;
 			func->params = parse_parameters( lex_parts, state );
+			for( auto &param : func->params ) {
+				locate( param, line, state );
+			}
 			if( accept( lex_parts, LexTypes::As ) ) {
 				func->set_result_type( parse_type( lex_parts, state ) );
 			}
 			expect( lex_parts, LexTypes::EndOfLine,
 			        "Expected end of line after FUNCTION declaration" );
 			func->body = parse_body<LexTypes::EndFunction>( lex_parts, state );
+			func->end_line = lex_parts[0].line;
 			expect( lex_parts, LexTypes::EndFunction, "Expected ENDFUNCTION" );
 			expect_end_of_statement( lex_parts );
 			state.register_function_definition( *func );
@@ -1599,8 +1619,10 @@ namespace daw::basically::parser {
 		[[nodiscard]] constexpr ast::ASTNodeStatementOperatorPtr
 		parse_statement_operator( lexer_range &lex_parts, parser_state &state,
 		                          bool is_builtin, bool is_unsafe, bool in_class ) {
+			auto const line = lex_parts[0].line;
 			auto name = parse_operator_name( lex_parts );
 			auto func = daw::make_unique<ast::ASTNodeStatementFunctionUser>( name );
+			locate( func, line, state );
 			func->is_unsafe = is_unsafe;
 			if( name == "AS" ) {
 				// OPERATOR AS Type ... ENDOPERATOR converts self to Type
@@ -1614,12 +1636,16 @@ namespace daw::basically::parser {
 				expect( lex_parts, LexTypes::EndOfLine,
 				        "Expected end of line after OPERATOR AS Type" );
 				func->body = parse_body<LexTypes::EndOperator>( lex_parts, state );
+			func->end_line = lex_parts[0].line;
 				expect( lex_parts, LexTypes::EndOperator, "Expected ENDOPERATOR" );
 				expect_end_of_statement( lex_parts );
 				return daw::make_unique<ast::ASTNodeStatementOperator>( std::move( func ),
 				                                                        max_precedence );
 			}
 			func->params = parse_parameters( lex_parts, state );
+			for( auto &param : func->params ) {
+				locate( param, line, state );
+			}
 			auto const param_count = func->params.size( );
 			bool const is_index = name == "[]" or name == "[]=";
 			if( is_index ) {
@@ -1663,6 +1689,7 @@ namespace daw::basically::parser {
 			expect( lex_parts, LexTypes::EndOfLine,
 			        "Expected end of line after OPERATOR declaration" );
 			func->body = parse_body<LexTypes::EndOperator>( lex_parts, state );
+			func->end_line = lex_parts[0].line;
 			expect( lex_parts, LexTypes::EndOperator, "Expected ENDOPERATOR" );
 			expect_end_of_statement( lex_parts );
 			if( not is_builtin and not is_index ) {
@@ -1710,7 +1737,9 @@ namespace daw::basically::parser {
 					daw_fail_if( is_unsafe, "UNSAFE only applies to functions" );
 					daw_fail_if( is_cache and access != ast::Access::Private,
 					             "A CACHE VAR must be PRIVATE: PRIVATE CACHE VAR" );
+					auto const line = lex_parts[0].line;
 					auto var = parse_statement_var( lex_parts, state );
+					locate( var, line, state );
 					var->access = access;
 					var->is_cache = is_cache;
 					expect_end_of_statement( lex_parts );
@@ -1926,11 +1955,16 @@ namespace daw::basically::parser {
 				}
 				result.append( std::move( op ) );
 			};
+			auto line = std::uint32_t{ 0 };
 			auto add = [&]( auto node ) {
+				if( node->line == 0 ) {
+					locate( node, line, state );
+				}
 				add_prefix( *node, state );
 				result.append( std::move( node ) );
 			};
 			while( lex_parts[0].type != LexTypes::EndOfFile ) {
+				line = lex_parts[0].line;
 				switch( lex_parts.pop_front( ).type ) {
 				case LexTypes::StartOfFile:
 				case LexTypes::EndOfLine:
@@ -2070,7 +2104,9 @@ namespace daw::basically::parser {
 			               daw::basically::lexer::lex_iter{ } );
 			auto lex_parts = lexer_range( lex_parts_data );
 			collect_namespaces( lex_parts, state );
+			state.file = ast::SourceFile::Prelude;
 			parse_top_level( lex_parts, state, result, true );
+			state.file = ast::SourceFile::Program;
 		}
 
 		/// The operators provided by the compiler.  The rest are defined in the

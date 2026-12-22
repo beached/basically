@@ -12,6 +12,7 @@
 #include <daw/daw_iter_view.h>
 #include <daw/daw_string_view.h>
 
+#include <cstdint>
 #include <string>
 #include <utility>
 
@@ -103,6 +104,8 @@ namespace daw::basically {
 	struct LexValue {
 		LexTypes type = LexTypes::Unknown;
 		std::string part = { };
+		/// The line it starts on, counting from 1.  Not part of its value
+		std::uint32_t line = 0;
 
 		explicit LexValue( ) = default;
 
@@ -114,8 +117,12 @@ namespace daw::basically {
 		  : type( t )
 		  , part( std::move( p ) ) {}
 
-		bool operator==( LexValue const & ) const = default;
-		bool operator!=( LexValue const & ) const = default;
+		constexpr bool operator==( LexValue const &rhs ) const {
+			return type == rhs.type and part == rhs.part;
+		}
+		constexpr bool operator!=( LexValue const &rhs ) const {
+			return not( *this == rhs );
+		}
 	};
 
 	using lexer_range = daw::contiguous_view<LexValue>;

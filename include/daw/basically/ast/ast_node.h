@@ -11,6 +11,7 @@
 #include "daw/basically/defines.h"
 #include "daw/basically/errors.h"
 
+#include <cstdint>
 #include <daw/daw_formatters.h>
 #include <daw/daw_unique_ptr.h>
 
@@ -27,7 +28,15 @@ namespace daw::basically::compile {
 }
 
 namespace daw::basically::ast {
+	/// Where a node's source is
+	enum class SourceFile : std::uint8_t { Program, Prelude };
+
 	struct ASTNode {
+		/// The line it starts on, counting from 1, or 0 when it was made by the
+		/// compiler
+		std::uint32_t line = 0;
+		SourceFile file = SourceFile::Program;
+
 		explicit ASTNode( ) = default;
 		constexpr virtual ~ASTNode( ) = default;
 
@@ -80,6 +89,8 @@ namespace daw::basically::ast {
 			return nullptr;
 		}
 		auto copy = p->clone( );
+		copy->line = p->line;
+		copy->file = p->file;
 		auto *typed = dynamic_cast<T *>( copy.get( ) );
 		daw_fail_if( not typed, "Clone produced a different kind of node" );
 		(void)copy.release( );

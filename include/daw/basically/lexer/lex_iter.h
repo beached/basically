@@ -21,7 +21,8 @@
 namespace daw::basically::lexer {
 	/// Get the next token from source.  previous is the type of the token
 	/// before it, as a word directly after a . is always a member name
-	[[nodiscard]] DAW_IMPL_CX LexValue get_next_token( daw::string_view &source,
+	[[nodiscard]] DAW_IMPL_CX LexValue get_next_token( char const *&token_start,
+	                                                  daw::string_view &source,
 	                                                 LexTypes previous );
 	inline constexpr auto match_ws = any_of<' ', '\t'>;
 
@@ -36,13 +37,19 @@ namespace daw::basically::lexer {
 		daw::string_view m_source = { };
 		LexValue m_current_value =
 		  LexValue{ LexTypes::Unknown, daw::string_view{} };
+		/// How far lines have been counted, and how many there were before it
+		char const *m_counted = nullptr;
+		std::uint32_t m_line = 1;
 
 	public:
 		explicit lex_iter( ) = default;
 
 		explicit constexpr lex_iter( daw::string_view source )
-		  : m_source( source.trim_prefix( ) )
-		  , m_current_value{ LexTypes::StartOfFile, m_source } {}
+		  : m_counted( source.data( ) ) {
+			m_source = source.trim_prefix( );
+			m_current_value = LexValue{ LexTypes::StartOfFile, m_source };
+			m_current_value.line = 1;
+		}
 
 		constexpr void trim_spaces( ) {
 			m_source.remove_prefix_while( match_ws );
@@ -61,7 +68,12 @@ namespace daw::basically::lexer {
 				m_source = daw::string_view{ };
 				return *this;
 			}
-			m_current_value = get_next_token( m_source, m_current_value.type );
+			char const *start = m_source.data( );
+			m_current_value = get_next_token( start, m_source, m_current_value.type );
+			for( ; m_counted != nullptr and m_counted < start; ++m_counted ) {
+				m_line += *m_counted == '\n' ? 1U : 0U;
+			}
+			m_current_value.line = m_line;
 			return *this;
 		}
 

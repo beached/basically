@@ -296,8 +296,10 @@ namespace daw::basically::lexer {
 	} // namespace
 
 	[[nodiscard]] DAW_IMPL_CX LexValue
-	get_next_token( daw::string_view &source, LexTypes previous ) {
+	get_next_token( char const *&token_start, daw::string_view &source, LexTypes previous ) {
 		while( not source.empty( ) ) {
+			// Each pass that does not continue gives a token that starts here
+			token_start = source.data( );
 			char const c = source.front( );
 			switch( c ) {
 			case '\'':
@@ -378,6 +380,7 @@ namespace daw::basically::lexer {
 			}
 			return LexValue( LexTypes::Identifier, source.pop_front( length ) );
 		}
+		token_start = source.data( );
 		return LexValue{ LexTypes::EndOfFile, source };
 	}
 

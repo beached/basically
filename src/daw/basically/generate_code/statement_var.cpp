@@ -35,6 +35,7 @@ namespace daw::basically::ast {
 				}
 			}
 			state.storage[this] = object;
+			state.debug_variable( *this, identifier->identifier_name, checked_type, object, 0 );
 			state.make_drop_flag( this, checked_type );
 			state.add_cleanup( object, checked_type, this );
 			return nullptr;
@@ -45,6 +46,7 @@ namespace daw::basically::ast {
 		                                 identifier->identifier_name );
 		state.builder.CreateStore( value, slot );
 		state.storage[this] = slot;
+		state.debug_variable( *this, identifier->identifier_name, checked_type, slot, 0 );
 		return nullptr;
 	}
 } // namespace daw::basically::ast
