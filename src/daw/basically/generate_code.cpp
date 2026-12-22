@@ -21,14 +21,19 @@
 #include <string>
 
 namespace daw::basically::compile {
-	llvm::StructType *generate_code_state::array_type( ) {
-		if( auto *t = llvm::StructType::getTypeByName( ctx, "Array" ); t ) {
+	llvm::StructType *generate_code_state::array_type( unsigned rank ) {
+		auto const name = rank == 1 ? std::string( "Array" ) : "Array" + std::to_string( rank );
+		if( auto *t = llvm::StructType::getTypeByName( ctx, name ); t ) {
 			return t;
 		}
 		// Elements, size and capacity, like std::vector
 		auto *ptr = llvm::PointerType::getUnqual( ctx );
 		auto *i64 = llvm::Type::getInt64Ty( ctx );
-		return llvm::StructType::create( ctx, { ptr, i64, i64 }, "Array" );
+		if( rank > 1 ) {
+			// Then the size of each dimension
+			return llvm::StructType::create( ctx, { ptr, i64, i64, llvm::ArrayType::get( i64, rank ) }, name );
+		}
+		return llvm::StructType::create( ctx, { ptr, i64, i64 }, name );
 	}
 
 	llvm::Type *generate_code_state::llvm_type( check::TypePtr t ) {
@@ -48,7 +53,7 @@ namespace daw::basically::compile {
 			return info.bits == 32 ? llvm::Type::getFloatTy( ctx )
 			                       : llvm::Type::getDoubleTy( ctx );
 		case check::TypeKind::Array:
-			return array_type( );
+			return array_type( t->rank );
 		case check::TypeKind::FixedArray:
 			// The elements in place, as one dimension
 			return llvm::ArrayType::get( llvm_type( element_of( t ) ),
@@ -645,12 +650,15 @@ namespace daw::basically::compile {
 		if( auto const *ix = dynamic_cast<ast::ASTNodeExpressionIndex const *>( &e );
 		    ix and not ix->created_element ) {
 			auto *array = address_of( *ix->target );
-			if( check::is_fixed_array( ix->target->checked_type ) ) {
+			if( check::is_fixed_array( ix->target->checked_type ) or ix->target->checked_type->rank > 1 ) {
 				auto indices = std::vector<llvm::Value *>( );
 				for( auto const &i : ix->indices ) {
 					indices.push_back( generate_as( *i, int64_type( ) ) );
 				}
-				return fixed_element( ix->target->checked_type, array, indices );
+				if( prog->changed_elements.contains( ix ) and not check::is_fixed_array( ix->target->checked_type ) ) {
+					own_elements( ix->target->checked_type, array );
+				}
+				return shaped_element( ix->target->checked_type, array, indices );
 			}
 			auto *index = generate_as( *ix->indices[0], int64_type( ) );
 			if( prog->changed_elements.contains( ix ) ) {
@@ -1293,7 +1301,7 @@ namespace daw::basically::compile {
 			if( skipped( t.get( ) ) ) {
 				continue;
 			}
-			if( t->rank == 1 ) {
+			if( t->rank > 0 ) {
 				array_types.push_back( t.get( ) );
 			} else if( check::is_fixed_array( t.get( ) ) ) {
 				fixed_types.push_back( t.get( ) );
@@ -1318,8 +1326,11 @@ namespace daw::basically::compile {
 			reserve_functions[t] = llvm::Function::Create(
 			  llvm::FunctionType::get( void_t, { ptr, llvm::Type::getInt64Ty( ctx ) }, false ),
 			  llvm::Function::InternalLinkage, name + ".$reserve", module.get( ) );
+			// A count for each dimension
+			auto resize_params = std::vector<llvm::Type *>( t->rank + 1U, llvm::Type::getInt64Ty( ctx ) );
+			resize_params[0] = ptr;
 			resize_functions[t] = llvm::Function::Create(
-			  llvm::FunctionType::get( void_t, { ptr, llvm::Type::getInt64Ty( ctx ) }, false ),
+			  llvm::FunctionType::get( void_t, resize_params, false ),
 			  llvm::Function::InternalLinkage, name + ".$resize", module.get( ) );
 		}
 		auto begin = [&]( llvm::Function *f ) {

@@ -169,6 +169,24 @@ b.Append( 8 )                  ' b now has 11 elements
 a.Resize( 20 )                 ' a keeps its 10 elements and gains 10 more
 ```
 
+#### Multidimensional Arrays
+* `Type[,]` has two dimensions, `Type[,,]` three, and so on.  Its elements are together in memory, with the last index changing fastest, and `a[i, j]` takes one index for each dimension.  Each is checked against the size of its dimension
+* A literal has a level of braces for each dimension and needs its type: `{ { 1, 2 }, { 3, 4 } } as Int64[,]`.  Every row has the same number of elements.  Without the type it is an array of arrays
+* `Resize` takes a count for each dimension.  Elements keep their indices, those outside the new sizes are destroyed, and new ones are default constructed.  It always makes new storage
+* `Size()` is the number of all elements and `Size( dim )` that of one dimension.  `foreach` visits every element, with the last index changing fastest
+* A `const` of a literal is a fixed array, such as `Int64[const 2, 2]`.  One worked out by running code cannot be a multidimensional array yet
+* A foreign function gets a pointer to the first element, and cannot give a multidimensional array
+
+```basic
+function Identity( n as Int64 ) as Float64[,]
+	var m = Float64[n, n]
+	for i = 0 to m.Size( 0 )
+		m[i, i] = 1.0
+	next
+	return m
+endfunction
+```
+
 #### Arrays of Arrays
 * The elements of an array can be arrays: `Int32[][]` is an array of `Int32[]`.  Each row has its own size, unlike in a multidimensional array.  There can be any number of levels
 * `a[i]` is a row and `a[i][j]` an element of it.  A row is changed in place, e.g. `a[i][j] = 1` or `a[i].Append( 2 )`
@@ -189,7 +207,7 @@ next
 #### Array Methods
 * Methods never return references into the array.  Reading `array[i]` gives a copy; elements are changed by assigning to `array[i]`
 * Sizes and indices are `Int64`
-* An out of range index or dimension, `Pop()` on an empty array, or the wrong number of counts to `Resize` is a precondition violation and terminates the program
+* An out of range index or dimension, `Pop()` on an empty array, or a negative count is a precondition violation and terminates the program.  The wrong number of indices, or of counts to `Resize`, is a compile error
 * Methods that change the array, when called on a non-`mutable` parameter, change a copy (see [Value and Lifetime Model](#value-and-lifetime-model))
 
 Size and shape, for any array
@@ -239,7 +257,7 @@ Whole array
 * `foreach` visits every element, with the last index changing fastest
 * Copying copies each element, and moving one moves each element.  A class that has a fixed array of itself would contain itself, which is an error
 * The methods are those that do not change the size: `Size()`, the total number of elements, `Size( dim )`, `Rank()`, `IsEmpty()`, `Fill( value )`, and for one dimension `Reverse()` and `Slice( start, count )`, which gives a `Type[]`.  The others are a compile error that suggests `Type[]`
-* A one dimensional fixed array can be given to a read-only `Type[]` parameter.  The function sees its elements without a copy, unless it changes its parameter, which then has its own copy.  A `mutable` parameter has to be the fixed array's own type, as a `Type[]` could change size.  `a as Int32[]` copies the elements into an array whose size can change
+* A fixed array can be given to a read-only `Type[]` parameter, or `Type[,]` when it has two sizes, and so on.  The function sees its elements without a copy, unless it changes its parameter, which then has its own copy.  A `mutable` parameter has to be the fixed array's own type, as a `Type[]` could change size.  `a as Int32[]` copies the elements into an array whose size can change
 * A fixed array uses stack space for all of its elements.  One variable or temporary of more than 65536 bytes is a compile error, so that a large array does not crash the program; `--stack-limit=bytes` changes the limit.  A large array belongs in a `Type[]`
 * `std.refl.typename` gives `Int32[const 2, 3]`, `std.refl.rank` the number of sizes, and `std.refl.elementtype` the element type
 * In a `layout c` class it is a C array, and passed to foreign code it is a pointer to its first element (see [Foreign Function Interface](#foreign-function-interface))
@@ -437,7 +455,7 @@ MakePair( "a", 2 )         ' Pair( of String, Int64 )
   * `continue` still updates the counter by `step` before the next iteration
 * `foreach element in group`...`next`
   * `group` is an array, or a class with `function Size( ) as Int64` and `operator []( index as Int64 )` (see [Indexing](#indexing))
-  * When `group` is an array it must be one dimensional; multidimensional arrays are looped over by index with `for` and `Size( dim )`
+  * When `group` is a multidimensional array, every element is visited, with the last index changing fastest
   * When `group` is a class, changing `element` needs its matching `operator []=`.  Without one, `element` is read-only and changing it is a compile error
   * `element` acts like `group[N]`, where `N` is the index of the current element: reading it reads that element, and assigning to it, or calling methods on it that change it, changes that element in `group`
   * `element` only exists for the loop body; `var y = element` copies

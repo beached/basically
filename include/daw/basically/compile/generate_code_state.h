@@ -307,9 +307,24 @@ namespace daw::basically::compile {
 		                                           bool copy );
 		/// The number of bytes of a value of type t, as an Int64
 		[[nodiscard]] llvm::Value *object_size( check::TypePtr t );
-		/// The address of a fixed array's element at indices, one for each size.
-		/// Each index is checked against its size
-		[[nodiscard]] llvm::Value *fixed_element( check::TypePtr t, llvm::Value *array,
+		/// The address of the size of a dimension of a multidimensional array
+		[[nodiscard]] llvm::Value *extent_address( check::TypePtr t, llvm::Value *array,
+		                                           llvm::Value *dimension );
+		/// The number of elements in a dimension of any array
+		[[nodiscard]] llvm::Value *array_extent( check::TypePtr t, llvm::Value *array, unsigned dimension );
+		/// Stores the size of each dimension.  Nothing for one dimension, whose
+		/// size is the array's
+		void store_extents( check::TypePtr t, llvm::Value *array, std::vector<llvm::Value *> const &extents );
+		/// The number of elements of an array of these sizes, terminating the
+		/// program when one is negative or there are too many
+		[[nodiscard]] llvm::Value *checked_count( std::vector<llvm::Value *> const &extents );
+		/// Default constructs an element that a resize adds, at p
+		void construct_element( check::TypePtr element, llvm::Value *p );
+		/// Defines the function that resizes a multidimensional array
+		void define_shaped_resize( check::TypePtr t );
+		/// The address of the element at indices of an array with several
+		/// dimensions, or a fixed array.  Each index is checked against its size
+		[[nodiscard]] llvm::Value *shaped_element( check::TypePtr t, llvm::Value *array,
 		                                          std::vector<llvm::Value *> const &indices );
 		/// The address of the size, capacity or elements field of an array
 		[[nodiscard]] llvm::Value *array_field( llvm::Value *array, unsigned field );
@@ -446,7 +461,9 @@ namespace daw::basically::compile {
 		[[nodiscard]] llvm::Type *llvm_type( check::TypePtr t );
 		/// The LLVM type t is passed as: a pointer for arrays and classes
 		[[nodiscard]] llvm::Type *llvm_param_type( check::TypePtr t );
-		[[nodiscard]] llvm::StructType *array_type( );
+		/// The LLVM type of an array.  Its first fields are the same for any number
+		/// of dimensions
+		[[nodiscard]] llvm::StructType *array_type( unsigned rank = 1 );
 
 		/// Calls a function with arguments converted to its parameter types.  A
 		/// member function runs on me.  A class result is built in sret, or in a

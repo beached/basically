@@ -227,6 +227,13 @@ namespace daw::basically::compile {
 			        debug->createPointerType( debug_type( element ), layout.getPointerSizeInBits( ) ) );
 			member( "size", 1, debug_type( int64 ) );
 			member( "capacity", 2, debug_type( int64 ) );
+			if( t->rank > 1 ) {
+				auto *extents = st->getElementType( 3 );
+				member( "extents", 3,
+				        debug->createArrayType(
+				          bits_of( extents ), static_cast<std::uint32_t>( layout.getABITypeAlign( extents ).value( ) * 8U ),
+				          debug_type( int64 ), debug->getOrCreateArray( { debug->getOrCreateSubrange( 0, t->rank ) } ) ) );
+			}
 		} else {
 			for( auto const *m : class_info( t ).members ) {
 				member( m->identifier->identifier_name, member_index.at( m ),

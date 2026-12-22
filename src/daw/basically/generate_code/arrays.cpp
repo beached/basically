@@ -19,6 +19,10 @@
 // owns no storage: it is empty, or borrows its elements from read-only data, as
 // those of string literals do.  An empty array is all zero.
 //
+// A multidimensional array, Type[,], is also the size of each dimension.  Its
+// elements are together, with the last index changing fastest, and its size is
+// the number of all of them
+//
 // A fixed array, Type[const 3, 4], is its elements in place, as an LLVM array
 // of all of them with the last index changing fastest.  The functions here that
 // take an array's address also take a fixed array's, which is its first element
@@ -29,7 +33,7 @@
 
 namespace daw::basically::compile {
 	namespace {
-		enum ArrayField : unsigned { Data = 0, Size = 1, Capacity = 2 };
+		enum ArrayField : unsigned { Data = 0, Size = 1, Capacity = 2, Extents = 3 };
 
 		[[nodiscard]] llvm::FunctionCallee malloc_function( generate_code_state &state ) {
 			auto *ptr = llvm::PointerType::getUnqual( state.ctx );
@@ -208,7 +212,8 @@ namespace daw::basically::compile {
 	}
 
 	bool generate_code_state::is_terminated( check::TypePtr t ) const {
-		return check::is_array( t ) and check::get_type_info( element_of( t ) ).kind == check::TypeKind::Char8;
+		return check::is_array( t ) and t->rank == 1 and
+		       check::get_type_info( element_of( t ) ).kind == check::TypeKind::Char8;
 	}
 
 	bool generate_code_state::can_borrow( check::TypePtr t ) const {
@@ -393,24 +398,163 @@ namespace daw::basically::compile {
 		  module->getDataLayout( ).getTypeAllocSize( llvm_type( t ) ).getFixedValue( ) );
 	}
 
-	llvm::Value *generate_code_state::fixed_element( check::TypePtr t, llvm::Value *array,
-	                                                 std::vector<llvm::Value *> const &indices ) {
-		auto *i64 = llvm::Type::getInt64Ty( ctx );
+	llvm::Value *generate_code_state::extent_address( check::TypePtr t, llvm::Value *array,
+	                                                  llvm::Value *dimension ) {
+		return builder.CreateGEP( array_type( t->rank ), array,
+		                          { builder.getInt64( 0 ), builder.getInt32( Extents ), dimension }, "extent" );
+	}
+
+	llvm::Value *generate_code_state::array_extent( check::TypePtr t, llvm::Value *array,
+	                                                unsigned dimension ) {
+		if( check::is_fixed_array( t ) ) {
+			return builder.getInt64( static_cast<std::uint64_t>( t->extents[dimension] ) );
+		}
+		if( t->rank == 1 ) {
+			return array_size( t, array );
+		}
+		return builder.CreateLoad( builder.getInt64Ty( ),
+		                           extent_address( t, array, builder.getInt64( dimension ) ), "extent" );
+	}
+
+	void generate_code_state::store_extents( check::TypePtr t, llvm::Value *array,
+	                                         std::vector<llvm::Value *> const &extents ) {
+		if( t->rank < 2 ) {
+			return;
+		}
+		for( std::size_t n = 0; n < extents.size( ); ++n ) {
+			builder.CreateStore( extents[n], extent_address( t, array, builder.getInt64( n ) ) );
+		}
+	}
+
+	llvm::Value *generate_code_state::checked_count( std::vector<llvm::Value *> const &extents ) {
+		auto *i64 = builder.getInt64Ty( );
+		llvm::Value *result = nullptr;
+		for( auto *extent : extents ) {
+			trap_if( builder.CreateICmpSLT( extent, builder.getInt64( 0 ) ), "array.count" );
+			if( not result ) {
+				result = extent;
+				continue;
+			}
+			auto *product =
+			  builder.CreateIntrinsic( llvm::Intrinsic::smul_with_overflow, { i64 }, { result, extent } );
+			trap_if( builder.CreateExtractValue( product, 1 ), "array.count" );
+			result = builder.CreateExtractValue( product, 0, "count" );
+		}
+		return result;
+	}
+
+	llvm::Value *generate_code_state::shaped_element( check::TypePtr t, llvm::Value *array,
+	                                                  std::vector<llvm::Value *> const &indices ) {
 		// Compared unsigned, so a negative index is out of range too
 		llvm::Value *flat = nullptr;
 		for( std::size_t n = 0; n < indices.size( ); ++n ) {
-			auto *extent = llvm::ConstantInt::get( i64, static_cast<std::uint64_t>( t->extents[n] ) );
+			auto *extent = array_extent( t, array, static_cast<unsigned>( n ) );
 			trap_if( builder.CreateICmpUGE( indices[n], extent ), "index.range" );
 			flat = flat ? builder.CreateAdd( builder.CreateMul( flat, extent ), indices[n] ) : indices[n];
 		}
-		return element_at( t, array, flat );
+		return element_at( t, array_data( t, array ), flat );
+	}
+
+	void generate_code_state::define_shaped_resize( check::TypePtr t ) {
+		// Always new storage, as the elements that stay move to other places.  A
+		// row is the elements that differ only in the last index
+		auto *f = resize_functions.at( t );
+		auto const element = element_of( t );
+		auto *zero = builder.getInt64( 0 );
+		auto *element_size = llvm::ConstantExpr::getSizeOf( llvm_type( element ) );
+		auto *array = f->getArg( 0 );
+		auto const leading = t->rank - 1U;
+		auto old_extents = std::vector<llvm::Value *>( );
+		auto new_extents = std::vector<llvm::Value *>( );
+		for( unsigned n = 0; n < t->rank; ++n ) {
+			old_extents.push_back( array_extent( t, array, n ) );
+			new_extents.push_back( f->getArg( n + 1U ) );
+		}
+		auto *count = checked_count( new_extents );
+		auto *old_last = old_extents[leading];
+		auto *new_last = new_extents[leading];
+		// None when there are no elements, however many empty rows there are
+		auto rows_of = [&]( std::vector<llvm::Value *> const &extents, llvm::Value *total ) {
+			auto *rows = extents[0];
+			for( unsigned n = 1; n < leading; ++n ) {
+				rows = builder.CreateMul( rows, extents[n] );
+			}
+			return builder.CreateSelect( builder.CreateICmpEQ( total, zero ), zero, rows, "rows" );
+		};
+		auto *smallest = builder.CreateSelect( builder.CreateICmpSLT( old_last, new_last ), old_last, new_last );
+		/// For a row of an array of extents from: whether an array of extents to
+		/// has it too, and which row of that it is
+		auto find_row = [&]( llvm::Value *row, std::vector<llvm::Value *> const &from,
+		                     std::vector<llvm::Value *> const &to ) {
+			auto indices = std::vector<llvm::Value *>( leading );
+			for( unsigned n = leading; n-- > 1; ) {
+				indices[n] = builder.CreateURem( row, from[n] );
+				row = builder.CreateUDiv( row, from[n] );
+			}
+			indices[0] = row;
+			llvm::Value *has = builder.getTrue( );
+			llvm::Value *other = zero;
+			for( unsigned n = 0; n < leading; ++n ) {
+				has = builder.CreateAnd( has, builder.CreateICmpULT( indices[n], to[n] ) );
+				other = builder.CreateAdd( builder.CreateMul( other, to[n] ), indices[n] );
+			}
+			return std::pair{ has, builder.CreateSelect( has, other, zero ) };
+		};
+		auto *old_size = array_size( t, array );
+		auto *old_data = array_data( t, array );
+		auto *old_rows = rows_of( old_extents, old_size );
+		auto *data = allocate_elements( t, count );
+		if( needs_destroy( element ) ) {
+			for_range( zero, old_rows, true, [&]( llvm::Value *row ) {
+				auto const has = find_row( row, old_extents, new_extents ).first;
+				auto *start = builder.CreateMul( row, old_last );
+				for_range( builder.CreateSelect( has, smallest, zero ), old_last, true, [&]( llvm::Value *i ) {
+					destroy_object( element, element_at( t, old_data, builder.CreateAdd( start, i ) ) );
+				} );
+			} );
+		}
+		for_range( zero, rows_of( new_extents, count ), false, [&]( llvm::Value *row ) {
+			auto const [has, old_row] = find_row( row, new_extents, old_extents );
+			auto *start = builder.CreateMul( row, new_last );
+			auto *kept = builder.CreateSelect( has, smallest, zero, "kept" );
+			// Moving an element copies its bytes
+			builder.CreateMemCpy( element_at( t, data, start ), llvm::MaybeAlign( ),
+			                      element_at( t, old_data, builder.CreateMul( old_row, old_last ) ),
+			                      llvm::MaybeAlign( ), builder.CreateMul( kept, element_size ) );
+			for_range( kept, new_last, false, [&]( llvm::Value *i ) {
+				construct_element( element, element_at( t, data, builder.CreateAdd( start, i ) ) );
+			} );
+		} );
+		free_elements( array_storage( t, array ), array_capacity( t, array ) );
+		store_array( array, data, count, count );
+		store_extents( t, array, new_extents );
+		builder.CreateRetVoid( );
+	}
+
+	void generate_code_state::construct_element( check::TypePtr element, llvm::Value *p ) {
+		auto const *constructor =
+		  check::is_class( element ) ? class_info( element ).default_constructor : nullptr;
+		if( constructor and not functions.contains( constructor ) ) {
+			// Of a generic class, and nothing makes a default one, so it was not
+			// checked.  The size then never grows here
+			builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+		} else if( check::is_object( element ) ) {
+			construct_default( element, p );
+		} else {
+			builder.CreateStore( default_value( element ), p );
+		}
 	}
 
 	llvm::Value *generate_code_state::fixed_as_array( check::TypePtr t, llvm::Value *array,
 	                                                  check::TypePtr to, bool copy ) {
 		auto *i64 = llvm::Type::getInt64Ty( ctx );
-		auto *slot = create_local( array_type( ), "elements" );
+		auto *slot = create_local( llvm_type( to ), "elements" );
 		auto *count = array_size( t, array );
+		auto extents = std::vector<llvm::Value *>( );
+		for( auto const e : t->extents ) {
+			extents.push_back( llvm::ConstantInt::get( i64, static_cast<std::uint64_t>( e ) ) );
+		}
+		store_extents( to, slot, extents );
 		if( not copy ) {
 			// A capacity of 0 owns nothing, so nothing is freed
 			store_array( slot, array, count, llvm::ConstantInt::get( i64, 0 ) );
@@ -449,7 +593,7 @@ namespace daw::basically::compile {
 		auto const t = a.checked_type;
 		auto const element = element_of( t );
 		auto values = std::vector<llvm::Constant *>( );
-		for( auto const &e : a.elements ) {
+		for( auto const *e : a.leaves( ) ) {
 			auto *v = llvm::dyn_cast<llvm::Constant>( generate_as( *e, element ) );
 			daw_fail_if( not v, "Expected a constant element of an array CONST" );
 			values.push_back( v );
@@ -551,6 +695,11 @@ namespace daw::basically::compile {
 			auto *dest = f->getArg( 0 );
 			auto *src = f->getArg( 1 );
 			auto *size = array_size( t, src );
+			auto extents = std::vector<llvm::Value *>( );
+			for( unsigned n = 0; n < t->rank; ++n ) {
+				extents.push_back( array_extent( t, src, n ) );
+			}
+			store_extents( t, dest, extents );
 			if( can_borrow( t ) ) {
 				// A copy of an array that borrows its elements borrows them too
 				auto *borrow = llvm::BasicBlock::Create( ctx, "borrow", f );
@@ -625,7 +774,10 @@ namespace daw::basically::compile {
 
 		// Resize destroys the elements past count, or adds default constructed
 		// ones up to it
-		{
+		if( t->rank > 1 ) {
+			begin( resize_functions.at( t ) );
+			define_shaped_resize( t );
+		} else {
 			auto *f = resize_functions.at( t );
 			begin( f );
 			auto *array = f->getArg( 0 );
@@ -649,18 +801,7 @@ namespace daw::basically::compile {
 			builder.CreateCall( reserve_functions.at( t ), { array, count } );
 			auto *data = array_data( t, array );
 			for_range( size, count, false, [&]( llvm::Value *i ) {
-				auto *p = element_at( t, data, i );
-				auto const *constructor =
-				  check::is_class( element ) ? class_info( element ).default_constructor : nullptr;
-				if( constructor and not functions.contains( constructor ) ) {
-					// Of a generic class, and nothing makes a default one, so it was
-					// not checked.  The size then never grows here
-					builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
-				} else if( check::is_object( element ) ) {
-					construct_default( element, p );
-				} else {
-					builder.CreateStore( default_value( element ), p );
-				}
+				construct_element( element, element_at( t, data, i ) );
 			} );
 			builder.CreateBr( done );
 			builder.SetInsertPoint( done );
@@ -675,9 +816,11 @@ namespace daw::basically::compile {
 		auto *i64 = llvm::Type::getInt64Ty( ctx );
 		auto const t = create.checked_type;
 		auto const element = create.created_element;
-		auto *count = generate_as( *create.indices[0], int64_type( ) );
-		trap_if( builder.CreateICmpSLT( count, llvm::ConstantInt::get( i64, 0 ) ),
-		         "array.count" );
+		auto extents = std::vector<llvm::Value *>( );
+		for( auto const &index : create.indices ) {
+			extents.push_back( generate_as( *index, int64_type( ) ) );
+		}
+		auto *count = checked_count( extents );
 		// The arguments are evaluated once, and every element is made with them
 		llvm::Value *value = nullptr;
 		llvm::Value *copy_from = nullptr;
@@ -711,6 +854,7 @@ namespace daw::basically::compile {
 			}
 		} );
 		store_array( dest, data, count, count );
+		store_extents( t, dest, extents );
 		terminate( t, dest );
 	}
 
@@ -719,18 +863,26 @@ namespace daw::basically::compile {
 		auto *i64 = llvm::Type::getInt64Ty( ctx );
 		auto const t = literal.checked_type;
 		auto const element = element_of( t );
-		auto *count = llvm::ConstantInt::get( i64, literal.elements.size( ) );
+		auto const elements = literal.leaves( );
+		auto *count = llvm::ConstantInt::get( i64, elements.size( ) );
+		if( check::is_array( t ) ) {
+			auto extents = std::vector<llvm::Value *>( );
+			for( auto const e : literal.shape ) {
+				extents.push_back( llvm::ConstantInt::get( i64, e ) );
+			}
+			store_extents( t, dest, extents );
+		}
 		if( check::is_fixed_array( t ) ) {
 			// In place: constants are copied from read-only data, and other
 			// elements are made in their places
 			if( literal.read_only ) {
 				auto values = std::vector<llvm::Constant *>( );
-				for( auto const &e : literal.elements ) {
+				for( auto const *e : elements ) {
 					if( auto *c = llvm::dyn_cast<llvm::Constant>( generate_as( *e, element ) ); c ) {
 						values.push_back( c );
 					}
 				}
-				if( values.size( ) == literal.elements.size( ) ) {
+				if( values.size( ) == elements.size( ) ) {
 					auto *array_t = llvm::cast<llvm::ArrayType>( llvm_type( t ) );
 					auto *global =
 					  new llvm::GlobalVariable( *module, array_t, true, llvm::GlobalValue::PrivateLinkage,
@@ -740,9 +892,9 @@ namespace daw::basically::compile {
 					return;
 				}
 			}
-			for( std::size_t n = 0; n < literal.elements.size( ); ++n ) {
+			for( std::size_t n = 0; n < elements.size( ); ++n ) {
 				auto *p = element_at( t, dest, llvm::ConstantInt::get( i64, n ) );
-				auto const &e = *literal.elements[n];
+				auto const &e = *elements[n];
 				if( check::is_object( element ) ) {
 					generate_into( e, p );
 				} else {
@@ -755,12 +907,12 @@ namespace daw::basically::compile {
 			// The elements in read-only data, which the array borrows: a capacity
 			// of 0 owns nothing, and the first change copies them to the heap
 			auto values = std::vector<llvm::Constant *>( );
-			for( auto const &e : literal.elements ) {
+			for( auto const *e : elements ) {
 				if( auto *c = llvm::dyn_cast<llvm::Constant>( generate_as( *e, element ) ); c ) {
 					values.push_back( c );
 				}
 			}
-			if( values.size( ) == literal.elements.size( ) ) {
+			if( values.size( ) == elements.size( ) ) {
 				auto *element_type = llvm_type( element );
 				if( is_terminated( t ) ) {
 					// A Char8[] is followed by a 0
@@ -776,9 +928,9 @@ namespace daw::basically::compile {
 			}
 		}
 		auto *data = allocate_elements( t, count );
-		for( std::size_t n = 0; n < literal.elements.size( ); ++n ) {
+		for( std::size_t n = 0; n < elements.size( ); ++n ) {
 			auto *p = element_at( t, data, llvm::ConstantInt::get( i64, n ) );
-			auto const &e = *literal.elements[n];
+			auto const &e = *elements[n];
 			if( check::is_object( element ) ) {
 				generate_into( e, p );
 			} else {
@@ -836,6 +988,11 @@ namespace daw::basically::compile {
 				         "size.dimension" );
 				return builder.CreateLoad( i64, builder.CreateGEP( table_t, table, { zero, dimension } ) );
 			}
+			if( not m.params.empty( ) and t->rank > 1 ) {
+				auto *dimension = int_arg( 0 );
+				trap_if( builder.CreateICmpUGE( dimension, llvm::ConstantInt::get( i64, t->rank ) ), "size.dimension" );
+				return builder.CreateLoad( i64, extent_address( t, array, dimension ) );
+			}
 			if( not m.params.empty( ) ) {
 				// A one dimensional array has only dimension 0
 				trap_if( builder.CreateICmpNE( int_arg( 0 ), zero ), "size.dimension" );
@@ -847,7 +1004,7 @@ namespace daw::basically::compile {
 		case ast::ArrayMethod::Rank:
 			return check::is_fixed_array( t )
 			         ? llvm::ConstantInt::get( i64, static_cast<std::uint64_t>( t->extents.size( ) ) )
-			         : one;
+			         : llvm::ConstantInt::get( i64, t->rank );
 		case ast::ArrayMethod::Append: {
 			// The value is made before the storage can move, so a.Append( a[0] )
 			// works
@@ -925,11 +1082,14 @@ namespace daw::basically::compile {
 			return value;
 		}
 		case ast::ArrayMethod::Resize:
-			builder.CreateCall( resize_functions.at( t ), { array, int_arg( 0 ) } );
+		case ast::ArrayMethod::Clear: {
+			auto args = std::vector<llvm::Value *>{ array };
+			for( unsigned n = 0; n < t->rank; ++n ) {
+				args.push_back( m.array_method == ast::ArrayMethod::Clear ? zero : int_arg( n ) );
+			}
+			builder.CreateCall( resize_functions.at( t ), args );
 			return nullptr;
-		case ast::ArrayMethod::Clear:
-			builder.CreateCall( resize_functions.at( t ), { array, zero } );
-			return nullptr;
+		}
 		case ast::ArrayMethod::Reserve: {
 			auto *count = int_arg( 0 );
 			trap_if( builder.CreateICmpSLT( count, zero ), "reserve.negative" );

@@ -1,0 +1,213 @@
+' EXPECT: exit 0
+' OUTPUT: 1 2 3 4 (2x2)
+' OUTPUT: 76 5 2 4
+' OUTPUT: 1 2 0 100 4 0 0 0 0 (3x3)
+' OUTPUT: 1 2 3 4 (2x2)
+' OUTPUT: 4 3 2 1 (2x2)
+' OUTPUT: 2 6 4 8 (2x2)
+' OUTPUT: 2 6 0 (1x3)
+' OUTPUT: 7 7 7 (1x3)
+' OUTPUT: (0x0)
+' OUTPUT: (5x0)
+' OUTPUT: (0x0)
+' OUTPUT: (2x0)
+' OUTPUT: TRUE
+' OUTPUT: 8.0 0.5 0.0 0.0 5
+' OUTPUT: 5 321
+' OUTPUT: 6 3 Int32[const 2, 3]
+' OUTPUT: 60
+' OUTPUT: 1 2 3 4 (2x2)
+' OUTPUT: 5
+' OUTPUT: 94
+' OUTPUT: corner||
+' OUTPUT: 5 Int64[,][]
+' OUTPUT: 10
+' OUTPUT: 1.0
+' OUTPUT: 16
+' OUTPUT: TRUE
+' OUTPUT: 20
+' OUTPUT: wrong 0
+' Multidimensional arrays: literals, copies, resizes, classes and generics
+class Item
+	var id = -1
+	var text = "new"
+	function Item( )
+	endfunction
+	function Item( n as Int64 )
+		id = n
+		text = n as String
+	endfunction
+endclass
+class Res
+	private var h as Handle
+	var id = 0
+	function Res( )
+	endfunction
+	unsafe function Res( n as Int64 )
+		id = n
+	endfunction
+endclass
+class Board
+	var cells as Int32[,]
+	function Board( w as Int64, h as Int64 )
+		cells = Int32[w, h]( 1 )
+	endfunction
+endclass
+class Matrix( of T )
+	private var values as T[,]
+	function Matrix( rows as Int64, columns as Int64 )
+		values = T[rows, columns]
+	endfunction
+	operator []( r as Int64, c as Int64 ) as T
+		return values[r, c]
+	endoperator
+	operator []=( r as Int64, c as Int64, value as T )
+		values[r, c] = value
+	endoperator
+endclass
+const table = { { 1, 2, 3 }, { 4, 5, 6 } } as Int32[,]
+function Sum( m as Int64[,] ) as Int64
+	var total = 0
+	for i = 0 to m.Size( 0 )
+		for j = 0 to m.Size( 1 )
+			total = total + m[i, j] * ( i * 10 + j )
+		next
+	next
+	return total
+endfunction
+function Trace( of T )( m as T[,] ) as T
+	return m[0, 0] + m[1, 1]
+endfunction
+function Bump( m as Int64[,] mutable )
+	m[1, 0] = 100
+	m.Resize( 3, 3 )
+endfunction
+function Identity( n as Int64 ) as Float64[,]
+	var m = Float64[n, n]
+	for i = 0 to n
+		m[i, i] = 1.0
+	next
+	return m
+endfunction
+function Show( m as Int64[,] )
+	foreach v in m
+		std.io.Print( v as String + " " )
+	next
+	std.io.PrintLn( "(" + m.Size( 0 ) as String + "x" + m.Size( 1 ) as String + ")" )
+endfunction
+function Random( seed as Int64 mutable, limit as Int64 ) as Int64
+	seed = ( seed * 1103515245 + 12345 ) % 2147483648
+	return ( seed / 65536 ) % limit
+endfunction
+function Main( args as String[] ) as Int32
+	var m = { { 1, 2 }, { 3, 4 } } as Int64[,]
+	Show( m )
+	std.io.PrintLn( Sum( m ) as String + " " + Trace( m ) as String + " " + m.Rank( ) as String + " " + m.Size( ) as String )
+	var copy = m
+	Bump( copy )
+	Show( copy )
+	Show( m )
+	m = { { m[1, 1], m[1, 0] }, { m[0, 1], m[0, 0] } } as Int64[,]
+	Show( m )
+	m = m
+	foreach v in m
+		v = v * 2
+	next
+	Swap( m[0, 0], m[1, 1] )
+	Show( m )
+	m.Resize( m.Size( 1 ) - 1, m.Size( 0 ) + 1 )
+	Show( m )
+	m.Fill( 7 )
+	Show( m )
+	m.Clear( )
+	Show( m )
+	Show( Int64[5, 0] )
+	Show( { } )
+	Show( { { }, { } } )
+	std.io.PrintLn( m.IsEmpty( ) as String )
+	' Three dimensions
+	var c = Float64[2, 3, 4]( 0.5 )
+	c[1, 2, 3] = 8.0
+	c.Resize( 3, 3, 5 )
+	std.io.PrintLn( c[1, 2, 3] as String + " " + c[0, 0, 3] as String + " " + c[0, 0, 4] as String + " " + c[2, 0, 0] as String + " " + c.Size( 2 ) as String )
+	var cube = { { { 1 }, { 2 } }, { { 3 }, { 4 } }, { { 5 }, { 6 } } } as Int64[,,]
+	std.io.PrintLn( cube[2, 0, 0] as String + " " + cube.Size( 0 ) as String + cube.Size( 1 ) as String + cube.Size( 2 ) as String )
+	' Constants and fixed arrays
+	std.io.PrintLn( table[1, 2] as String + " " + table.Size( 1 ) as String + " " + std.refl.typename( std.refl.typeof( table ) ) )
+	var wide = table as Int32[,]
+	wide.Resize( 2, 4 )
+	std.io.PrintLn( wide[1, 2] as String + wide[1, 3] as String )
+	var fixed = { 1, 2, 3, 4 } as Int64[const 2, 2]
+	Show( fixed )
+	std.io.PrintLn( Trace( fixed ) as String )
+	' In classes, arrays and generics
+	var b = Board( 3, 2 )
+	b.cells[2, 1] = 9
+	var other = b
+	other.cells[2, 1] = 4
+	std.io.PrintLn( b.cells[2, 1] as String + other.cells[2, 1] as String )
+	var x = Matrix( of String )( 2, 2 )
+	x[1, 1] = "corner"
+	std.io.PrintLn( x[1, 1] + "|" + x[0, 1] + "|" )
+	var list as Int64[,][]
+	list.Append( Int64[1, 2] )
+	list.Append( Int64[3, 4] )
+	list[1][2, 3] = 5
+	std.io.PrintLn( list[1][2, 3] as String + " " + std.refl.typename( std.refl.typeof( list ) ) )
+	var rows = Int64[][2, 2]
+	rows[1, 0].Append( 3 )
+	std.io.PrintLn( rows[1, 0].Size( ) as String + rows[0, 1].Size( ) as String )
+	std.io.PrintLn( Identity( 3 )[2, 2] as String )
+	var work = std.task.Run( function( ) Identity( 4 ) )
+	std.io.PrintLn( std.task.Wait( work ).Size( ) as String )
+	var letters = { { 97 as Char8, 98 as Char8 } } as Char8[,]
+	letters.Resize( 2, 2 )
+	std.io.PrintLn( ( letters[0, 1] = ( 98 as Char8 ) ) as String )
+	' What can only be moved
+	var r1 = Res( 1 )
+	var r2 = Res( 2 )
+	var res = { { r1, r2 } } as Res[,]
+	res.Resize( 2, 3 )
+	var moved = res
+	std.io.PrintLn( moved[0, 1].id as String + moved[1, 1].id as String )
+	' Random sizes, against what each element should be
+	var seed = 42
+	var wrong = 0
+	for round = 0 to 400
+		var o0 = Random( seed, 5 )
+		var o1 = Random( seed, 5 )
+		var o2 = Random( seed, 5 )
+		var n0 = Random( seed, 6 )
+		var n1 = Random( seed, 6 )
+		var n2 = Random( seed, 6 )
+		var a = Item[o0, o1, o2]
+		for i = 0 to o0
+			for j = 0 to o1
+				for k = 0 to o2
+					a[i, j, k] = Item( i * 100 + j * 10 + k )
+				next
+			next
+		next
+		a.Resize( n0, n1, n2 )
+		if a.Size( ) <> n0 * n1 * n2 then
+			wrong = wrong + 1
+		endif
+		for i = 0 to n0
+			for j = 0 to n1
+				for k = 0 to n2
+					var id = -1
+					var text = "new"
+					if i < o0 and j < o1 and k < o2 then
+						id = i * 100 + j * 10 + k
+						text = id as String
+					endif
+					if a[i, j, k].id <> id or a[i, j, k].text <> text then
+						wrong = wrong + 1
+					endif
+				next
+			next
+		next
+	next
+	std.io.PrintLn( "wrong " + wrong as String )
+	return 0
+endfunction

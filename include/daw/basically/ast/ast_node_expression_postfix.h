@@ -19,6 +19,7 @@
 
 #include <format>
 #include <string>
+#include <vector>
 
 namespace daw::basically::ast {
 	struct ASTNodeStatementVar;
@@ -213,6 +214,16 @@ namespace daw::basically::ast {
 		/// Boolean, Char8 or Byte, so the elements can be in read-only data,
 		/// which the array borrows
 		bool read_only = false;
+		/// Set by the checking pass for a multidimensional array: its size in each
+		/// dimension.  The elements are then literals, down to the last dimension
+		std::vector<std::size_t> shape{ };
+
+		/// The elements of the array, with the last index changing fastest
+		[[nodiscard]] std::vector<ASTNodeExpression const *> leaves( ) const {
+			auto result = std::vector<ASTNodeExpression const *>( );
+			add_leaves( result, shape.size( ) );
+			return result;
+		}
 
 		explicit constexpr ASTNodeExpressionArrayLiteral(
 		  daw::vector<ASTNodeExpressionPtr> elems )
@@ -237,6 +248,17 @@ namespace daw::basically::ast {
 				result = result and e->is_constant( );
 			}
 			return result;
+		}
+
+	private:
+		void add_leaves( std::vector<ASTNodeExpression const *> &result, std::size_t dimensions ) const {
+			for( auto const &e : elements ) {
+				if( dimensions > 1 ) {
+					dynamic_cast<ASTNodeExpressionArrayLiteral const &>( *e ).add_leaves( result, dimensions - 1 );
+				} else {
+					result.push_back( e.get( ) );
+				}
+			}
 		}
 	};
 	using ASTNodeExpressionArrayLiteralPtr =

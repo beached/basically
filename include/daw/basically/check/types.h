@@ -485,9 +485,10 @@ namespace daw::basically::check {
 			return t;
 		}
 
-		/// The array of a fixed array's elements: Type[] for Type[const n]
+		/// The array of a fixed array's elements: Type[] for Type[const n], and
+		/// Type[,] for Type[const n, m]
 		[[nodiscard]] TypePtr dynamic_of( TypePtr fixed ) {
-			return get( fixed->identifier, 1 );
+			return get( fixed->identifier, static_cast<unsigned>( fixed->extents.size( ) ) );
 		}
 
 		/// The element type of an array type

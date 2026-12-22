@@ -1288,11 +1288,9 @@ namespace daw::basically::check {
 					return resolve_fixed_type( *name );
 				}
 				if( name->element ) {
-					fail_if( name->rank > 1, "Multidimensional arrays are not supported yet" );
 					return prog.types.array_of( resolve_type( *name->element ) );
 				}
 				if( not name->type_args.empty( ) ) {
-					fail_if( name->rank > 1, "Multidimensional arrays are not supported yet" );
 					auto const made = generic_type( *name );
 					return name->rank == 0 ? made : prog.types.get( made->identifier, name->rank );
 				}
@@ -1302,7 +1300,6 @@ namespace daw::basically::check {
 				auto result = find_type( name->identifier, name->rank );
 				fail_if( not result, std::format( "Unknown type {}",
 				                                  name->display_name( ) ) );
-				fail_if( result->rank > 1, "Multidimensional arrays are not supported yet" );
 				fail_if( is_any( result ) and ( result->rank > 0 or not allow_any ),
 				         "Any can only be the type of a CATCH variable: CATCH( e AS Any ), or "
 				         "CATCH( e )" );
@@ -1432,8 +1429,7 @@ namespace daw::basically::check {
 				}
 				fail_if( is_any( result ), "Any can only be the type of a CATCH variable" );
 				if( rank > 0 ) {
-					fail_if( rank > 1, "Multidimensional arrays are not supported yet" );
-					result = prog.types.array_of( result );
+					result = prog.types.get( result->display_name( ), rank );
 				}
 				return result;
 			}
@@ -1454,8 +1450,9 @@ namespace daw::basically::check {
 			/// array a method, of that name that can be used here
 			[[nodiscard]] bool has_reflected_member( TypePtr t, std::string_view name ) {
 				if( is_array( t ) ) {
-					return std::any_of( std::begin( array_methods ), std::end( array_methods ),
-					                    [&]( auto const &m ) { return m.name == name; } );
+					return std::any_of( std::begin( array_methods ), std::end( array_methods ), [&]( auto const &m ) {
+						return m.name == name and ( t->rank == 1 or not one_dimensional( m.method ) );
+					} );
 				}
 				auto *ci = class_of( t );
 				if( not ci ) {
@@ -1802,11 +1799,10 @@ namespace daw::basically::check {
 				return nullptr;
 			}
 
-			/// Whether a read-only parameter of type to can be given a from: a one
-			/// dimensional fixed array is seen as an array of its elements
+			/// Whether a read-only parameter of type to can be given a from: a
+			/// fixed array is seen as an array of its elements
 			[[nodiscard]] bool views_as( TypePtr from, TypePtr to ) {
-				return from and to and is_fixed_array( from ) and from->extents.size( ) == 1 and
-				       is_array( to ) and prog.types.dynamic_of( from ) == to;
+				return from and to and is_fixed_array( from ) and is_array( to ) and prog.types.dynamic_of( from ) == to;
 			}
 
 			void require_convertible( TypePtr from, TypePtr to,
@@ -2509,6 +2505,10 @@ namespace daw::basically::check {
 				}
 				if( result and is_array( result ) ) {
 					// C gives a pointer to the elements, which are copied into an array
+					fail_if( result->rank > 1,
+					         std::format( "DECLARE FUNCTION {}: a LIB function cannot give a {}, as C gives no "
+					                      "size for each dimension",
+					                      f.name, type_name( result ) ) );
 					fail_if( not is_c_value( prog.types.element_of( result ) ),
 					         std::format( "DECLARE FUNCTION {}: a LIB function cannot give a {}",
 					                      f.name, type_name( result ) ) );
@@ -2678,7 +2678,8 @@ namespace daw::basically::check {
 						}
 						t = self.prog.types.element_of( t );
 					} else if( pattern.rank > 0 ) {
-						if( not is_array( t ) and not( is_fixed_array( t ) and t->extents.size( ) == 1 ) ) {
+						if( not( is_array( t ) and t->rank == pattern.rank ) and
+						    not( is_fixed_array( t ) and t->extents.size( ) == pattern.rank ) ) {
 							return false;
 						}
 						t = self.prog.types.element_of( t );
@@ -4277,9 +4278,9 @@ namespace daw::basically::check {
 			TypePtr check_index( ASTNodeExpressionIndex &ix, bool with_args ) {
 				{
 					if( auto element = named_type( *ix.target ); element ) {
-						fail_if( ix.indices.size( ) != 1,
-						         "Multidimensional arrays are not supported yet" );
-						check_int64( *ix.indices[0], "The number of elements" );
+						for( auto &count : ix.indices ) {
+							check_int64( *count, "The number of elements" );
+						}
 						if( auto *ci = class_of( prog.types.in_place( element ) ); ci and not with_args ) {
 							ensure_members_for_construction( *ci );
 							fail_if( not ci->has_default_constructor,
@@ -4293,7 +4294,8 @@ namespace daw::basically::check {
 							// A generic class for types, which has the whole as its name
 							ix.target = daw::make_unique<ASTNodeIdentifier>( element->display_name( ) );
 						}
-						return prog.types.array_of( element );
+						return prog.types.get( element->display_name( ),
+						                       static_cast<unsigned>( ix.indices.size( ) ) );
 					}
 				}
 				auto t = check_expr( *ix.target, nullptr );
@@ -4342,8 +4344,11 @@ namespace daw::basically::check {
 				                      "OPERATOR []",
 				                      type_name( t ) ) );
 				fail_if( ix.indices.size( ) != t->rank,
-				         std::format( "A {} takes {} index", type_name( t ), t->rank ) );
-				check_int64( *ix.indices[0], "An index" );
+				         std::format( "A {} takes {} index{}", type_name( t ), t->rank,
+				                      t->rank == 1 ? "" : "es, one for each dimension" ) );
+				for( auto &index : ix.indices ) {
+					check_int64( *index, "An index" );
+				}
 				auto element = prog.types.element_of( t );
 				return element;
 			}
@@ -4395,6 +4400,10 @@ namespace daw::basically::check {
 				if( hint and is_fixed_array( hint ) ) {
 					return check_fixed_literal( a, hint );
 				}
+				a.shape.clear( );
+				if( hint and is_array( hint ) and hint->rank > 1 ) {
+					return check_shaped_literal( a, hint );
+				}
 				TypePtr const element_hint =
 				  hint and is_array( hint ) ? prog.types.element_of( hint ) : nullptr;
 				fail_if( a.elements.empty( ) and not element_hint,
@@ -4444,6 +4453,46 @@ namespace daw::basically::check {
 					prog.borrowed_arrays.insert( result );
 				}
 				return result;
+			}
+
+			/// {{element, element...}, {element...}...} as a multidimensional array:
+			/// a literal for each index of a dimension, all of the same size
+			TypePtr check_shaped_literal( ASTNodeExpressionArrayLiteral &a, TypePtr t ) {
+				auto const element = prog.types.element_of( t );
+				auto const rank = static_cast<std::size_t>( t->rank );
+				a.shape.assign( rank, 0 );
+				auto seen = std::vector<bool>( rank, false );
+				auto walk = [&]( auto const &self, ASTNodeExpressionArrayLiteral &part, std::size_t dimension ) -> void {
+					auto const count = part.elements.size( );
+					fail_if( seen[dimension] and a.shape[dimension] != count,
+					         std::format( "Every row of a {} needs the same number of elements, not {} and {}.  An "
+					                      "array of arrays can have rows of different sizes",
+					                      type_name( t ), a.shape[dimension], count ) );
+					seen[dimension] = true;
+					a.shape[dimension] = count;
+					for( auto &e : part.elements ) {
+						if( dimension + 1 == rank ) {
+							require_convertible( check_expr( *e, element ), element, "An element of the array literal" );
+							continue;
+						}
+						auto *row = dynamic_cast<ASTNodeExpressionArrayLiteral *>( e.get( ) );
+						fail_if( not row, std::format( "A literal of a {} needs {} levels of braces, such as {}", type_name( t ),
+						                               rank, rank == 2 ? "{ { 1, 2 }, { 3, 4 } }" : "{ { { 1 }, { 2 } } }" ) );
+						row->shape.clear( );
+						row->read_only = false;
+						row->checked_type = prog.types.get( t->identifier, static_cast<unsigned>( rank - dimension - 1 ) );
+						self( self, *row, dimension + 1 );
+					}
+				};
+				walk( walk, a, 0 );
+				auto const leaves = a.leaves( );
+				a.read_only = plain_element( element ) and not leaves.empty( ) and
+				              std::all_of( leaves.begin( ), leaves.end( ),
+				                           []( auto const *e ) { return constant_element( *e ); } );
+				if( a.read_only ) {
+					prog.borrowed_arrays.insert( t );
+				}
+				return t;
 			}
 
 			/// {element, element...} as a fixed array: one element for each, in
@@ -4509,8 +4558,12 @@ namespace daw::basically::check {
 					}
 				}
 				auto const *a = dynamic_cast<ASTNodeExpressionArrayLiteral const *>( literal );
-				return a and std::all_of( a->elements.begin( ), a->elements.end( ),
-				                          [&]( auto const &element ) { return constant_element( *element ); } );
+				if( not a ) {
+					return false;
+				}
+				auto const leaves = a->leaves( );
+				return std::all_of( leaves.begin( ), leaves.end( ),
+				                    []( auto const *element ) { return constant_element( *element ); } );
 			}
 
 			/// What code generation needs of the program so far, so that what has
@@ -4960,7 +5013,7 @@ namespace daw::basically::check {
 					return { };
 				case TypeKind::Array:
 				case TypeKind::FixedArray:
-					if( is_fixed_array( t ) and t->extents.size( ) > 1 ) {
+					if( t->rank > 1 or t->extents.size( ) > 1 ) {
 						return "multidimensional arrays are not supported yet";
 					}
 					return not_constant_type( prog.types.element_of( t ) );
@@ -5094,7 +5147,7 @@ namespace daw::basically::check {
 				}
 				case TypeKind::Array:
 				case TypeKind::FixedArray: {
-					fail_if( is_fixed_array( t ) and t->extents.size( ) > 1,
+					fail_if( t->rank > 1 or t->extents.size( ) > 1,
 					         "A CONST worked out while compiling cannot be a multidimensional array yet" );
 					token( '[' );
 					auto count = std::uint64_t{ };
@@ -5162,16 +5215,20 @@ namespace daw::basically::check {
 				fail_if( not a, std::format( "CONST {} needs an array literal, such as {{ 1, 2, 3 }}", c.name ) );
 				auto const element = prog.types.element_of( t );
 				bool const plain = plain_element( element );
-				fail_if( not plain or not std::all_of( a->elements.begin( ), a->elements.end( ),
-				                                       [&]( auto const &e ) { return constant_element( *e ); } ),
+				auto const leaves = a->leaves( );
+				fail_if( not plain or not std::all_of( leaves.begin( ), leaves.end( ),
+				                                       []( auto const *e ) { return constant_element( *e ); } ),
 				         std::format( "CONST {} needs elements the compiler can work out: numbers, Booleans, "
 				                      "Char8s or Bytes, as literals or CONSTs",
 				                      c.name ) );
 				// Its size can never change, so the size is part of its type
-				auto const fixed = is_fixed_array( t )
-				                     ? t
-				                     : prog.types.get_fixed( element->identifier,
-				                                             { static_cast<std::int64_t>( a->elements.size( ) ) } );
+				auto sizes = std::vector<std::int64_t>( a->shape.begin( ), a->shape.end( ) );
+				if( sizes.empty( ) ) {
+					sizes.push_back( static_cast<std::int64_t>( a->elements.size( ) ) );
+				}
+				fail_if( sizes.size( ) > 1 and leaves.empty( ),
+				         std::format( "CONST {} needs at least one element", c.name ) );
+				auto const fixed = is_fixed_array( t ) ? t : prog.types.get_fixed( element->identifier, sizes );
 				a->checked_type = fixed;
 				a->read_only = true;
 				for( auto *e = c.value.get( ); e != a; ) {
@@ -5364,12 +5421,36 @@ namespace daw::basically::check {
 			  { "Insert", ArrayMethod::Insert, 2, 2 },
 			  { "Remove", ArrayMethod::Remove, 1, 2 },
 			  { "Pop", ArrayMethod::Pop, 0, 0 },
-			  { "Resize", ArrayMethod::Resize, 1, 1 },
+			  { "Resize", ArrayMethod::Resize, 1, std::numeric_limits<std::size_t>::max( ) },
 			  { "Clear", ArrayMethod::Clear, 0, 0 },
 			  { "Reserve", ArrayMethod::Reserve, 1, 1 },
 			  { "Fill", ArrayMethod::Fill, 1, 1 },
 			  { "Reverse", ArrayMethod::Reverse, 0, 0 },
 			  { "Slice", ArrayMethod::Slice, 2, 2 } };
+
+			/// Whether only one dimensional arrays have the method
+			[[nodiscard]] static bool one_dimensional( ArrayMethod m ) {
+				switch( m ) {
+				case ArrayMethod::Append:
+				case ArrayMethod::AppendAll:
+				case ArrayMethod::Insert:
+				case ArrayMethod::Remove:
+				case ArrayMethod::Pop:
+				case ArrayMethod::Reserve:
+				case ArrayMethod::Reverse:
+				case ArrayMethod::Slice:
+					return true;
+				case ArrayMethod::None:
+				case ArrayMethod::Size:
+				case ArrayMethod::IsEmpty:
+				case ArrayMethod::Rank:
+				case ArrayMethod::Resize:
+				case ArrayMethod::Clear:
+				case ArrayMethod::Fill:
+					return false;
+				}
+				return false;
+			}
 
 			/// The methods a fixed array has: none that change its size
 			void check_fixed_method( ASTNodeExpressionMethodCall const &m, TypePtr t ) {
@@ -5432,6 +5513,11 @@ namespace daw::basically::check {
 						                   m.method, constant->name ) );
 					}
 				}
+				fail_if( is_array( t ) and t->rank > 1 and one_dimensional( info->method ),
+				         std::format( "{}( ) needs a one dimensional array, not a {}", m.method, type_name( t ) ) );
+				fail_if( is_array( t ) and info->method == ArrayMethod::Resize and n != t->rank,
+				         std::format( "Resize( ) of a {} takes {} count{}, not {}", type_name( t ), t->rank,
+				                      t->rank == 1 ? "" : "s, one for each dimension", n ) );
 				auto const element = prog.types.element_of( t );
 				auto what = [&]( std::string_view arg ) {
 					return std::format( "The {} of {}()", arg, m.method );
@@ -5494,7 +5580,9 @@ namespace daw::basically::check {
 						                      ci->decl->name ) );
 						ensure_lifetime( *ci, true );
 					}
-					check_int64( *m.params[0], what( "count" ) );
+					for( auto &count : m.params ) {
+						check_int64( *count, what( "count" ) );
+					}
 					return nullptr;
 				case ArrayMethod::Reserve:
 					check_int64( *m.params[0], what( "count" ) );
@@ -6131,7 +6219,7 @@ namespace daw::basically::check {
 							}
 							flat = flat * t->extents[n] + index;
 						}
-						return constant_value( *a->elements[static_cast<std::size_t>( flat )] );
+						return constant_value( *a->leaves( )[static_cast<std::size_t>( flat )] );
 					}
 					return std::nullopt;
 				}
@@ -6785,8 +6873,7 @@ namespace daw::basically::check {
 						         std::format( "FOREACH needs an array, or a CLASS with FUNCTION Size( ) "
 						                      "AS Int64 and OPERATOR []( index AS Int64 ), not a {}",
 						                      type_name( t ) ) );
-						fail_if( t->rank != 1, "FOREACH needs a one dimensional array; loop over a "
-						                       "multidimensional array with FOR and Size( dim )" );
+						// Every element, with the last index changing fastest
 						p->element_type = prog.types.element_of( t );
 					}
 					// A group reached through an element of a class is a copy, so the
