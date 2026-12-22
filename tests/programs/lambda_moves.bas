@@ -24,57 +24,68 @@
 class Res
 	private var h as Handle
 	var id = 0 as Int32
+
 	unsafe function Res( n as Int32 )
 		id = n
 	endfunction
+
 	function ~Res( )
 		if id > 0 then
-			std.io.println( "free " + id as String )
+			std.io.println( "free {}", id )
 		endif
 	endfunction
 endclass
+
 class Job( of F )
 	private var f as F[]
+
 	function Job( work as F )
 		f.append( work )
 	endfunction
+
 	function run( ) as Int32
 		return f[0]( )
 	endfunction
 endclass
+
 function Keep( of F )( f as F ) as Job( of F )
 	return Job( of F )( f )
 endfunction
+
 function Make( n as Int32 )
 	var r = Res( n )
 	return function( ) as Int32
 		return r.id
 	endfunction
 endfunction
+
 function FromParam( r as Res )
 	return Keep( function( ) as Int32
 		return r.id * 2
 	endfunction )
 endfunction
+
 function Compose( f, g )
 	return function( )
 		return f( ) + g( )
 	endfunction
 endfunction
+
 function Call( f ) as Int32
 	return f( )
 endfunction
+
 function Main( args as String[] ) as Int32
 	var made = Make( 1 )
-	std.io.println( "made " + made( ) as String )
+	std.io.println( "made {}", made( ) )
 	var r = Res( 2 )
 	var kept = Keep( function( ) as Int32
 		return r.id
 	endfunction )
-	std.io.println( "kept " + kept.run( ) as String )
-	std.io.println( "param " + FromParam( Res( 3 ) ).run( ) as String )
+	std.io.println( "kept {}", kept.run( ) )
+	std.io.println( "param {}", FromParam( Res( 3 ) ).run( ) )
 	var both = Compose( made, Make( 4 ) )
-	std.io.println( "both " + both( ) as String )
+	std.io.println( "both {}", both( ) )
 	var s = Res( 5 )
 	std.io.println( "called " + Call( function( ) as Int32
 		return s.id
@@ -88,13 +99,13 @@ function Main( args as String[] ) as Int32
 		return words.size( ) as Int32
 	endfunction
 	add( )
-	std.io.println( add( ) as String + " " + total as String + " " + words.size( ) as String )
+	std.io.println( "{} {} {}", add( ), total, words.size( ) )
 	var t = Res( 6 )
 	var later = function( ) as Int32
 		return t.id
 	endfunction
 	var k2 = Keep( later )
-	std.io.println( "later " + k2.run( ) as String )
+	std.io.println( "later {}", k2.run( ) )
 	var name = "before"
 	var see = function( ) as String
 		return name
@@ -106,7 +117,7 @@ function Main( args as String[] ) as Int32
 		var j = Keep( function( ) as Int32
 			return u.id
 		endfunction )
-		std.io.println( "loop " + j.run( ) as String )
+		std.io.println( "loop {}", j.run( ) )
 	next
 	var maybe = Res( 20 )
 	if args.size( ) > 100 then

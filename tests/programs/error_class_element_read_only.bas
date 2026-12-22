@@ -5,6 +5,7 @@ endclass
 
 class Points
 	var items = Point[2]
+
 	operator []( index as Int64 ) as Point
 		return items[index]
 	endoperator

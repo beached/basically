@@ -2,6 +2,7 @@
 ' Take moves a value out, leaving the default value, and Swap exchanges two
 class Bag
 	var items = { 1, 2, 3 }
+
 	function Empty( ) as Int64[]
 		return take( items )
 	endfunction

@@ -47,24 +47,30 @@ endfunction
 class Tally
 	var sum = 0
 	var scale = 2
+
 	function AddAll( values as Int64[] )
 		Each( values, function( v ) sum = sum + v * scale )
 	endfunction
+
 	' Its copy of scale can only be read
 	function Scaler( )
 		return function( v ) v * scale
 	endfunction
+
 	function Total( ) as Int64
 		var f = function( ) self.sum
 		return f( )
 	endfunction
+
 	' A member function's name calls it on self, which the lambda captures
 	function Add( value as Int64 )
 		sum = sum + value
 	endfunction
+
 	function AddEach( values as Int64[] )
 		Each( values, function( v ) Add( v ) )
 	endfunction
+
 	function NextTotal( ) as Int64
 		var outer = function( )
 			var inner = function( ) Total( ) + 1
@@ -72,6 +78,7 @@ class Tally
 		endfunction
 		return outer( )
 	endfunction
+
 	function TotalReader( )
 		return function( ) Total( )
 	endfunction
@@ -102,7 +109,7 @@ function Main( args as String[] ) as Int32
 	var c2 = MakeCounter( )
 	c1( )
 	c1( )
-	std.io.println( c1( ) as String + " " + c2( ) as String )
+	std.io.println( "{} {}", c1( ), c2( ) )
 	' A lambda sees later changes; a copy has its own variables
 	var limit = 3
 	var below = function( v ) v < limit
@@ -110,14 +117,14 @@ function Main( args as String[] ) as Int32
 	std.io.println( below( 5 ) as String )
 	var copy = below
 	limit = 1
-	std.io.println( below( 5 ) as String + " " + copy( 5 ) as String )
-	Each( { "a", "b" }, function( name ) std.io.println( name + "!" ) )
+	std.io.println( "{} {}", below( 5 ), copy( 5 ) )
+	Each( { "a", "b" }, function( name ) std.io.println( "{}!", name ) )
 	var t = Tally( )
 	t.AddAll( { 1, 2, 3 } )
 	std.io.println( t.sum as String )
 	var sc = t.Scaler( )
 	t.scale = 100
-	std.io.println( sc( 5 ) as String + " " + t.Total( ) as String )
+	std.io.println( "{} {}", sc( 5 ), t.Total( ) )
 	' The inner lambda changes the outer function's variable
 	var n = 0
 	var outer = function( k )
@@ -130,17 +137,17 @@ function Main( args as String[] ) as Int32
 	var show = function( x ) x as String + "?"
 	std.io.println( show( 1 ) + show( "a" ) + show( 2.5 ) )
 	var arr = { 1, 2 }
-	std.io.println( AppendNine( arr ) as String + " " + arr.size( ) as String )
+	std.io.println( "{} {}", AppendNine( arr ), arr.size( ) )
 	foreach w in { 10, 20 }
 		var g = function( ) w + 1
 		std.io.println( g( ) as String )
 	next
 	var s = "a"
-	std.io.println( Use( s, function( ) s = s + "b" ) + " " + s )
+	std.io.println( "{} {}", Use( s, function( ) s = s + "b" ), s )
 	var words = { "x", "y" }
 	var size = Sizer( words )
 	words.append( "z" )
-	std.io.println( size( ) as String + " " + words.size( ) as String )
+	std.io.println( "{} {}", size( ), words.size( ) )
 	var m = 1
 	var f = function( ) m = m + 1
 	var h = f
@@ -152,7 +159,7 @@ function Main( args as String[] ) as Int32
 	t2.AddEach( { 10, 30 } )
 	var reader = t2.TotalReader( )
 	t2.AddEach( { 5 } )
-	std.io.println( reader( ) as String + " " + t2.sum as String + " " + t2.NextTotal( ) as String )
+	std.io.println( "{} {} {}", reader( ), t2.sum, t2.NextTotal( ) )
 	t2.sum = 0
 	std.io.println( ( reader( ) + 5 ) as String )
 	return 0

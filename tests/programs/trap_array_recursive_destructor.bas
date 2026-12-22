@@ -3,6 +3,7 @@
 class Node
 	var children = Node[0]
 	var armed = false
+
 	function ~Node( )
 		if armed then
 			precondition_violation( )

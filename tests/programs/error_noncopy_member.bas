@@ -4,12 +4,15 @@ declare function fclose lib "c" ( file as Handle ) as Int32
 
 class TempFile
 	private var file as Handle
+
 	unsafe function TempFile( )
 		file = tmpfile( )
 	endfunction
+
 	unsafe function ~TempFile( )
 		fclose( file )
 	endfunction
+
 	unsafe function is_open( ) as Boolean
 		return not is_null( file )
 	endfunction
@@ -19,6 +22,7 @@ endclass
 
 class Holder
 	var file = TempFile( )
+
 	function Get( ) as TempFile
 		return file
 	endfunction

@@ -33,19 +33,23 @@
 ' what is destroyed as an error leaves
 class Tracked
 	var name = ""
+
 	function Tracked( n as String )
 		name = n
 	endfunction
+
 	function ~Tracked( )
-		std.io.println( "  end " + name )
+		std.io.println( "  end {}", name )
 	endfunction
 endclass
 
 class Fails
 	var first = Tracked( "member" )
+
 	function Fails( reason as String )
 		throw reason
 	endfunction
+
 	function ~Fails( )
 		std.io.println( "  never: the object was never made" )
 	endfunction
@@ -53,6 +57,7 @@ endclass
 
 class NotFound
 	var key = ""
+
 	function NotFound( k as String )
 		key = k
 	endfunction
@@ -84,11 +89,11 @@ endfunction
 function Catching( key as String )
 	try
 		Lookup( key )
-		std.io.println( "  found " + key )
+		std.io.println( "  found {}", key )
 	catch( e as NotFound )
-		std.io.println( "  not found " + e.key )
+		std.io.println( "  not found {}", e.key )
 	catch( e as ErrorType )
-		std.io.println( "  error " + e.message( ) )
+		std.io.println( "  error {}", e.message( ) )
 	endtry
 endfunction
 
@@ -121,18 +126,18 @@ function Main( args as String[] ) as Int32
 	try
 		RethrowAll( )
 	catch( e as NotFound )
-		std.io.println( "  outer caught " + e.key )
+		std.io.println( "  outer caught {}", e.key )
 	endtry
 
 	std.io.println( "finally:" )
-	std.io.println( "  got " + FinallyOnReturn( ) as String )
+	std.io.println( "  got {}", FinallyOnReturn( ) )
 	for n = 0 to 3
 		try
 			if n = 1 then
 				break
 			endif
 		finally
-			std.io.println( "  finally in loop " + n as String )
+			std.io.println( "  finally in loop {}", n )
 		endtry
 	next
 	try
@@ -149,7 +154,7 @@ function Main( args as String[] ) as Int32
 	try
 		var f = Fails( "constructor failed" )
 	catch( e as String )
-		std.io.println( "  " + e )
+		std.io.println( "  {}", e )
 	endtry
 
 	std.io.println( "arguments:" )
@@ -178,7 +183,7 @@ function Main( args as String[] ) as Int32
 			std.io.println( "  finally" )
 		endtry
 	catch( e as String )
-		std.io.println( "  " + e )
+		std.io.println( "  {}", e )
 	endtry
 	std.io.println( "done" )
 	return 0

@@ -3,10 +3,12 @@
 class Pair
 	var a = Int64( 1 )
 	var b = Int64( 0 )
+
 	function take( other as Pair )
 		a = 5
 		b = other.a
 	endfunction
+
 	function TakeMe( )
 		a = 1
 		take( self )

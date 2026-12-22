@@ -15,15 +15,18 @@
 class Res
 	private var h as Handle
 	var id = 0
+
 	unsafe function Res( n as Int64 )
 		id = n
 	endfunction
+
 	function ~Res( )
 		if id > 0 then
-			std.io.println( "free " + id as String )
+			std.io.println( "free {}", id )
 		endif
 	endfunction
 endclass
+
 ' Works until it is cancelled
 function Forever( token as std.task.Token ) as Int64
 	var n = 0
@@ -32,6 +35,7 @@ function Forever( token as std.task.Token ) as Int64
 		n = n + 1
 	wend
 endfunction
+
 function Outcome( of T )( task as Task( of T ) ) as String
 	var mine = task
 	var result = ""
@@ -44,10 +48,11 @@ function Outcome( of T )( task as Task( of T ) ) as String
 	endtry
 	return result
 endfunction
+
 function Main( args as String[] ) as Int32
 	' Cancelled by hand
 	var a = std.task.run( Forever )
-	std.io.println( "done " + std.task.wait_for( a, std.time.milliseconds( 5 ) ) as String )
+	std.io.println( "done {}", std.task.wait_for( a, std.time.milliseconds( 5 ) ) )
 	std.task.cancel( a )
 	std.io.println( Outcome( a ) )
 	' Dropped, which cancels it
@@ -55,7 +60,7 @@ function Main( args as String[] ) as Int32
 		var r = Res( 1 )
 		var dropped = std.task.run( function( token )
 			token.sleep( std.time.seconds( 60 ) )
-			std.io.println( "not reached " + r.id as String )
+			std.io.println( "not reached {}", r.id )
 		endfunction )
 		std.time.sleep( std.time.milliseconds( 20 ) )
 	endif
@@ -83,7 +88,7 @@ function Main( args as String[] ) as Int32
 	next
 	var limited = all.child( std.time.milliseconds( 5 ) )
 	std.io.println( Outcome( std.task.run( Forever, limited ) ) )
-	std.io.println( "all " + all.is_cancelled( ) as String + limited.is_cancelled( ) as String )
+	std.io.println( "all {}{}", all.is_cancelled( ), limited.is_cancelled( ) )
 	all.cancel( )
 	var cancelled = 0
 	while tasks.size( ) > 0
@@ -91,7 +96,7 @@ function Main( args as String[] ) as Int32
 			cancelled = cancelled + 1
 		endif
 	wend
-	std.io.println( "cancelled " + cancelled as String )
+	std.io.println( "cancelled {}", cancelled )
 	' More timed waits than there are threads, each for a task that needs one
 	var outer as Task( of Int64 )[]
 	for i = 0 to 40

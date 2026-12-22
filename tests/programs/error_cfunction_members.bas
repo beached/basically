@@ -3,6 +3,7 @@ declare function apply_twice lib "basically_test_abi" ( f as cfunction( v as Int
 
 class Scale
 	var by = 2
+
 	operator ()( v as Int64 ) as Int64
 		return v * by
 	endoperator

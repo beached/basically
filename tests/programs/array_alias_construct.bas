@@ -16,7 +16,7 @@ function Main( args as String[] ) as Int32
 	var copy = Numbers( some )
 	some.append( 3 )
 	copy[0] = 9
-	std.io.println( none.size( ) as String + " " + copy.size( ) as String + " " + Numbers( { 1, 2 } ).size( ) as String + " " + some.size( ) as String )
-	std.io.println( Row( )[2] as String + " " + Points( )[1].x as String )
+	std.io.println( "{} {} {} {}", none.size( ), copy.size( ), Numbers( { 1, 2 } ).size( ), some.size( ) )
+	std.io.println( "{} {}", Row( )[2], Points( )[1].x )
 	return 0
 endfunction

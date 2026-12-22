@@ -4,6 +4,7 @@ class Res
 	private var h as Handle
 	var n = 0
 endclass
+
 function Main( args as String[] ) as Int32
 	var a = { 1, 2 }
 	a.find( "x" )

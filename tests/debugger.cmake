@@ -26,7 +26,7 @@ endif()
 file( WRITE "${WORK_DIR}/commands" [[
 set pagination off
 set debuginfod enabled off
-break debugged.bas:8
+break debugged.bas:9
 break Total
 run
 print result.x
@@ -50,16 +50,16 @@ execute_process( COMMAND "${GDB}" -q -batch -nx -x "${WORK_DIR}/commands" "${WOR
                  OUTPUT_VARIABLE out ERROR_VARIABLE errors RESULT_VARIABLE result
                  TIMEOUT 60 )
 foreach( expected
-         "Breakpoint 1, Point::Moved (self=" "debugged.bas:8"
+         "Breakpoint 1, Point::Moved (self=" "debugged.bas:9"
          "$1 = 5" "$2 = 7" "$3 = 5"
-         "in Main (args=" "debugged.bas:24"
-         "Breakpoint 2, Total (values=" "debugged.bas:13"
+         "in Main (args=" "debugged.bas:25"
+         "Breakpoint 2, Total (values=" "debugged.bas:14"
          "$4 = 3" "$5 = {1, 2, 3}"
-         "Line 15 of \"debugged.bas\""
+         "Line 16 of \"debugged.bas\""
          "$6 = (Char8 *) 0x"
          "\"point\""
          "x = 5, y = 7"
-         "lib/prelude.bas:" "lhs = {units = {elements = " )
+         "lib/prelude.bas:" "first = {units = {elements = " )
 	string( FIND "${out}" "${expected}" found )
 	if( found EQUAL -1 )
 		message( FATAL_ERROR "gdb did not show '${expected}':\n${out}\n${errors}" )
@@ -73,10 +73,10 @@ if( NOT result EQUAL 0 )
 	message( FATAL_ERROR "basically -g -O2 failed:\n${errors}" )
 endif()
 execute_process( COMMAND "${GDB}" -q -batch -nx -ex "set debuginfod enabled off"
-                         -ex "break debugged.bas:27" -ex run -ex bt "${WORK_DIR}/optimized"
+                         -ex "break debugged.bas:29" -ex run -ex bt "${WORK_DIR}/optimized"
                  OUTPUT_VARIABLE out ERROR_VARIABLE errors RESULT_VARIABLE result
                  TIMEOUT 60 )
-foreach( expected "Breakpoint 1, Main (args=" "debugged.bas:27" "main () at debugged.bas:20" )
+foreach( expected "Breakpoint 1, Main (args=" "debugged.bas:29" "main () at debugged.bas:21" )
 	string( FIND "${out}" "${expected}" found )
 	if( found EQUAL -1 )
 		message( FATAL_ERROR "gdb did not show '${expected}' at -O2:\n${out}\n${errors}" )
@@ -89,7 +89,7 @@ execute_process( COMMAND "${GDB}" -q -batch -nx -ex "set debuginfod enabled off"
                          -ex "break main" -ex run -ex step "${WORK_DIR}/debugged"
                  OUTPUT_VARIABLE out ERROR_VARIABLE errors RESULT_VARIABLE result
                  TIMEOUT 60 )
-foreach( expected "Breakpoint 1, main () at debugged.bas:20" "Main (args=" "debugged.bas:21" )
+foreach( expected "Breakpoint 1, main () at debugged.bas:21" "Main (args=" "debugged.bas:22" )
 	string( FIND "${out}" "${expected}" found )
 	if( found EQUAL -1 )
 		message( FATAL_ERROR "gdb did not show '${expected}' stepping from main:\n${out}\n${errors}" )

@@ -2,14 +2,17 @@
 ' BREAK destroys the objects of the scopes it leaves
 class Guard
 	var armed = false
+
 	function Guard( a as Boolean )
 		armed = a
 	endfunction
+
 	function ~Guard( )
 		if armed then
 			precondition_violation( )
 		endif
 	endfunction
+
 	function Disarm( )
 		armed = false
 	endfunction

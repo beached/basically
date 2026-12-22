@@ -7,8 +7,10 @@ namespace geometry
 	class Point
 		var x = 0.0
 		var y = 0.0
+
 		function Point( )
 		endfunction
+
 		function Point( x as Float64, y as Float64 )
 			self.x = x
 			self.y = y
@@ -41,6 +43,6 @@ function Main( args as String[] ) as Int32
 	std.io.println( geometry.Distance( a, b ) as String )
 	var c = Point( 6.0, 8.0 )
 	std.io.println( Distance( a, c ) as String )
-	std.io.println( shapes.Square( 3.0 ) as String + " " + geometry.shapes.Sides as String )
+	std.io.println( "{} {}", shapes.Square( 3.0 ), geometry.shapes.Sides )
 	return 0
 endfunction

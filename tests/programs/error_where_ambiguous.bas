@@ -2,6 +2,7 @@
 function F( x ) as Int64 where x is Int64
 	return 1
 endfunction
+
 function F( x ) as Int64 where std.refl.valid( x + x )
 	return 1
 endfunction

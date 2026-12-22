@@ -3,9 +3,11 @@
 ' MUTABLE, and arrays can be returned, assigned and held by classes
 class Bag
 	var items as Int64[]
+
 	function Add( v as Int64 )
 		items.append( v )
 	endfunction
+
 	function Count( ) as Int64
 		return items.size( )
 	endfunction

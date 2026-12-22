@@ -8,16 +8,19 @@ function Sorted( ) as Int64[]
 	a.sort( function( x, y ) x > y )
 	return a
 endfunction
+
 const best = Sorted( )
 const words = { "b", "a" }
 class Holder
 	var items as Int64[]
+
 	function Order( )
 		items.sort( )
 	endfunction
 endclass
+
 function Main( args as String[] ) as Int32
-	std.io.println( best[0] as String + words.find( "a" ) as String )
+	std.io.println( "{}{}", best[0], words.find( "a" ) )
 	var h = Holder( )
 	h.items = { 2, 1 }
 	h.Order( )
@@ -57,6 +60,6 @@ function Main( args as String[] ) as Int32
 			bad = bad + 1
 		endif
 	next
-	std.io.println( "bad " + bad as String + " compares " + count as String )
+	std.io.println( "bad {} compares {}", bad, count )
 	return 0
 endfunction

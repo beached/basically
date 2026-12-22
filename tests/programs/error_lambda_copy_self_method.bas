@@ -1,10 +1,12 @@
-' EXPECT: error The lambda at line 9 cannot be copied or returned, as it changes self
+' EXPECT: error The lambda at line 11 cannot be copied or returned, as it changes self
 ' A member function's name in a lambda calls it on the self the lambda captured
 class C
 	var n = 1
+
 	function Bump( )
 		n = n + 1
 	endfunction
+
 	function Make( )
 		return function( ) Bump( )
 	endfunction

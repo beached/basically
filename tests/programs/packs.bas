@@ -156,12 +156,12 @@ class Log
 endclass
 
 function Main( args as String[] ) as Int32
-	std.io.println( Sum( 1, 2, 3 ) as String + " " + Sum( ) as String + " " + Count( 1, "x", 2.5 ) as String )
+	std.io.println( "{} {} {}", Sum( 1, 2, 3 ), Sum( ), Count( 1, "x", 2.5 ) )
 	std.io.println( Labelled( { "x", "y", "z", "w" }, 1, "two", 3.5, true ) )
-	std.io.println( "[" + Describe( ) + "] " + Count( ) as String )
+	std.io.println( "[{}] {}", Describe( ), Count( ) )
 	std.io.println( Listed( 1, 2, 3 ) )
 	std.io.println( Small( ) as String )
-	std.io.println( Pairs( "1", "a" ) + "" )
+	std.io.println( "{}", Pairs( "1", "a" ) )
 	std.io.println( Pass( 1 as Int32, "Hello", 1.1 ) )
 	std.io.println( PassOn( 1, "Hello", 1.5, 200 ) )
 	std.io.println( Outer( -7, "chain", 2.25, 255 ) )

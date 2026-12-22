@@ -3,6 +3,7 @@ class Range
 	function size( ) as Int64
 		return 3
 	endfunction
+
 	operator []( index as Int64 ) as Int64
 		return index
 	endoperator

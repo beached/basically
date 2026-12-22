@@ -63,22 +63,22 @@ function Main( args as String[] ) as Int32
 	var t as refl.typeof( p )
 	var e as refl.elementtype( refl.typeof( a ) )
 	alias Ints = refl.typeof( a )
-	std.io.println( refl.typename( p ) + " " + refl.typename( a ) + " " + refl.typename( e ) + " " + refl.typename( Int64 ) )
-	std.io.println( refl.rank( Int32[] ) as String + " " + refl.rank( Ints ) as String )
-	std.io.println( refl.hasmember( p, "x" ) as String + " " + refl.hasmember( p, "Length" ) as String + " " + refl.hasmember( p, "secret" ) as String + " " + refl.hasmember( a, "size" ) as String )
+	std.io.println( "{} {} {} {}", refl.typename( p ), refl.typename( a ), refl.typename( e ), refl.typename( Int64 ) )
+	std.io.println( "{} {}", refl.rank( Int32[] ), refl.rank( Ints ) )
+	std.io.println( "{} {} {} {}", refl.hasmember( p, "x" ), refl.hasmember( p, "Length" ), refl.hasmember( p, "secret" ), refl.hasmember( a, "size" ) )
 	std.io.println( Describe( p ) )
 	var tg as Tagged
 	tg.values = { 4, 5 }
-	std.io.println( Size( p ) as String + " " + Size( 5 ) as String )
+	std.io.println( "{} {}", Size( p ), Size( 5 ) )
 	std.io.println( p.Hidden( ) as String )
 	foreach f in refl.member_functions( Point )
-		std.io.println( "function " + f.name )
+		std.io.println( "function {}", f.name )
 	next
 	foreach m in refl.members( Tagged )
 		if m.name = "count" then
 			continue
 		endif
-		std.io.println( m.name + " as " + refl.typename( m ) )
+		std.io.println( "{} as {}", m.name, refl.typename( m ) )
 		var copy as refl.typeof( m )
 		if m.name = "values" then
 			break
@@ -91,7 +91,7 @@ function Main( args as String[] ) as Int32
 			refl.member( tg, m ) = refl.member( tg, m ) + refl.member( tg, m )
 		endif
 	next
-	std.io.println( tg.name + " " + tg.count as String + " " + tg.values.size( ) as String )
+	std.io.println( "{} {} {}", tg.name, tg.count, tg.values.size( ) )
 	if refl.typename( p ) = "Point" then
 		std.io.println( "is a Point" )
 	else

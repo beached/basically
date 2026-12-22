@@ -45,11 +45,11 @@ unsafe function Compare( a as Handle, b as Handle ) as Int32
 endfunction
 
 unsafe function Main( args as String[] ) as Int32
-	std.io.println( apply_twice( function( v ) v * 7, 1 ) as String + " " + apply_twice( Square, 2 ) as String )
+	std.io.println( "{} {}", apply_twice( function( v ) v * 7, 1 ), apply_twice( Square, 2 ) )
 	var sum = fold_doubles( Add( ), { 1.5, 2.5, 20.0 } )
-	std.io.println( sum as String + " " + fold_doubles( function( a, b ) std.math.max( a, b ), { 1.0, 4.5, 2.0 } ) as String )
+	std.io.println( "{} {}", sum, fold_doubles( function( a, b ) std.math.max( a, b ), { 1.0, 4.5, 2.0 } ) )
 	var count = count_matching( function( n ) n >= 0, -10, 9 )
-	std.io.println( count as String + " " + count_matching( function( n ) ( n % 2 = 0 and n > 0 ), -10, 10 ) as String )
+	std.io.println( "{} {}", count, count_matching( function( n ) ( n % 2 = 0 and n > 0 ), -10, 10 ) )
 	call_each( function( n ) std.io.println( n as String ), 3 )
 	var values = { 5, 3, 8, 1, 2 } as Int32[]
 	qsort( values, values.size( ) as UInt64, 4, Compare )

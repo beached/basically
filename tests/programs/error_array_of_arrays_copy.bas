@@ -3,6 +3,7 @@
 class Res
 	private var h as Handle
 endclass
+
 function Main( args as String[] ) as Int32
 	var a as Res[][]
 	var b = a

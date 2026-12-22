@@ -33,6 +33,10 @@
 * Like the built in conversions, a conversion only fails when it is given a value it cannot convert, which is a precondition violation.  A conversion that can fail for other reasons, such as parsing a number from a `String`, is a function that throws, e.g. `ParseInt64( s )`
 
 ```basic
+class Fahrenheit
+  var degrees = 0.0
+endclass
+
 class Celsius
   private var degrees = 0.0
 
@@ -47,8 +51,12 @@ class Celsius
   endoperator
 endclass
 
-var c = 98.6 as Celsius
-var f = c as Fahrenheit
+function Main( args as String[] ) as Int32
+  var c = 98.6 as Celsius
+  var f = c as Fahrenheit
+  std.io.println( f.degrees )              ' 209.48
+  return 0
+endfunction
 ```
 
 #### Arithmetic
@@ -127,8 +135,8 @@ function Main( args as String[] ) as Int32
 	var prices = { 1.0, 2.5, 4.0, 8.0 } as Float32[]
 	var v = simd.Float32x4( prices, 0 )
 	var discounted = simd.select( v > 3.0, v * 0.5, v )
-	std.io.println( discounted as String )                ' (1.0, 2.5, 2.0, 4.0)
-	std.io.println( simd.sum( discounted ) as String )    ' 9.5
+	std.io.println( discounted )                          ' (1.0, 2.5, 2.0, 4.0)
+	std.io.println( simd.sum( discounted ) )              ' 9.5
 	return 0
 endfunction
 ```
@@ -200,7 +208,7 @@ rows.append( { 1, 2 } )
 rows.append( { } )
 rows[1].append( 3 )
 foreach row in rows
-	std.io.println( row.size( ) as String )     ' 2, then 1
+	std.io.println( row.size( ) )               ' 2, then 1
 next
 ```
 
@@ -295,7 +303,7 @@ function Main( args as String[] ) as Int32
 	for i = 0 to 4
 		squares[i] = i * i
 	next
-	std.io.println( Total( squares ) as String + " " + g.cells.size( ) as String )    ' 14 6
+	std.io.println( "{} {}", Total( squares ), g.cells.size( ) )    ' 14 6
 	return g.cells[1, 2] as Int32
 endfunction
 ```
@@ -365,8 +373,12 @@ function Scale( factor as Int64 const, value as Int64 ) as Int64
 	return value * factor * 2
 endfunction
 
-Scale( 5, x )        ' the version for 5
-Scale( n, x )        ' the shared version, for a variable n
+function Main( args as String[] ) as Int32
+	var n = args.size( )
+	std.io.println( Scale( 5, 3 ) )        ' 30, from the version for 5
+	std.io.println( Scale( n, 3 ) )        ' the shared version, for a variable n
+	return 0
+endfunction
 ```
 * `const` parameters must have a type, and cannot be `mutable` or a pack.  Member functions, constructors and `operator ()` can have them too.  Other operators always use the shared version
 * `std.refl.evaluate( expression )` works out an expression's value while compiling, where it is used; it is an error when it cannot be.  `std.refl.can_evaluate( expression )` is `TRUE` when it can: it uses no variables, and does nothing that cannot be done while compiling.  A precondition violation or `std.compile_error` in it is still a compile error
@@ -383,7 +395,11 @@ function Read( T as Type const, text as String ) as T
 	return value
 endfunction
 
-var n = Read( Int32, "42" )
+function Main( args as String[] ) as Int32
+	var n = Read( Int32, "42" )
+	std.io.println( "{} {}", n, std.refl.typename( n ) )     ' 42 Int32
+	return 0
+endfunction
 ```
 * The argument is any type: `Int32`, `String[]`, `Int32[const 4]`, an `alias` or `std.refl.typeof( x )`.  Unlike other `const` parameters, it is always known when compiling, so there is no shared version
 * It must be `const`, and cannot be `mutable`, a pack, or have a default value.  Functions, member functions, constructors, lambdas and `operator ()` can have them; other operators and `declare` cannot
@@ -398,10 +414,31 @@ endfunction
 #### Where
 `where condition` at the end of a function's declaration says what has to be true of a call's types for the function to be chosen.  The condition is any `Boolean` that can be worked out while compiling, usually a predicate:
 ```basic
+function IsOrdered( T as Type const ) as Boolean
+	return std.refl.valid( std.refl.value( T ) < std.refl.value( T ) )
+endfunction
+
 function Largest( T as Type const, a as T, b as T ) as T where IsOrdered( T )
+	if a < b then
+		return b
+	endif
+	return a
+endfunction
 
 function Describe( value ) as String
+	return "something"
+endfunction
+
 function Describe( value ) as String where IsOrdered( std.refl.typeof( value ) )
+	return "something with an order"
+endfunction
+
+function Main( args as String[] ) as Int32
+	std.io.println( Largest( Int64, 3, 7 ) )     ' 7
+	std.io.println( Describe( 1.5 ) )            ' something with an order
+	std.io.println( Describe( { 1, 2 } ) )       ' something
+	return 0
+endfunction
 ```
 * A function whose condition is `false` is not one the call can choose.  When no function is left, it is a compile error that says which part of the condition is false, and why when that is a `std.refl.valid`
 * When two functions match the arguments equally well, one with a `where` is chosen over one without.  Two with a `where` are ambiguous, however their conditions are related; add `and not` to one of them
@@ -417,17 +454,26 @@ function Describe( value ) as String where IsOrdered( std.refl.typeof( value ) )
 ```basic
 class Stack( of T )
 	private var items as T[]
+
 	function Push( value as T )
 		items.append( value )
 	endfunction
-	function pop( ) as T
+
+	function Pop( ) as T
 		return items.pop( )
 	endfunction
 endclass
 
-var numbers as Stack( of Int64 )
-var names = Stack( of String )( )
 alias Words = Stack( of String )
+
+function Main( args as String[] ) as Int32
+	var numbers as Stack( of Int64 )
+	numbers.Push( 5 )
+	var names = Stack( of String )( )
+	var words as Words                     ' the same type as names
+	std.io.println( numbers.Pop( ) )       ' 5
+	return 0
+endfunction
 ```
 * `Stack( of Int64 )` is a type like any other: for variables, parameters, arrays, `is` and `std.refl`.  `Stack( of Int64 )( args )` constructs one and `Stack( of Int64 )[3]` makes an array of them.  The types are always written; they are not worked out from the constructor's arguments
 * Each set of types makes its own class, with no conversions between them
@@ -441,12 +487,32 @@ alias Words = Stack( of String )
 #### Types Worked Out From Arguments
 `function Name( of T, U )( ... )` has types that each call's arguments decide:
 ```basic
-function Total( of T )( values as Stack( of T ) ) as T
-function Has( of T )( values as T[], wanted as T ) as Boolean
-function MakePair( of A, B )( a as A, b as B ) as Pair( of A, B )
+class Pair( of A, B )
+	var first as A
+	var second as B
+endclass
 
-Total( numbers )           ' T is Int64
-MakePair( "a", 2 )         ' Pair( of String, Int64 )
+function Total( of T )( values as T[] ) as T
+	var total as T
+	foreach value in values
+		total = total + value
+	next
+	return total
+endfunction
+
+function MakePair( of A, B )( a as A, b as B ) as Pair( of A, B )
+	var result as Pair( of A, B )
+	result.first = a
+	result.second = b
+	return result
+endfunction
+
+function Main( args as String[] ) as Int32
+	var p = MakePair( "a", 2 )
+	std.io.println( Total( { 1.5, 2.0 } ) )         ' 3.5: T is Float64
+	std.io.println( std.refl.typename( p ) )        ' Pair( of String, Int64 )
+	return 0
+endfunction
 ```
 * Each type is found by matching the parameters' types with the arguments', so every one has to be used in a parameter's type.  A type that cannot be, such as one only the result uses, is a [type parameter](#type-parameters) that the call gives: `T as Type const`.  A function can have both
 * The types are never written in the call
@@ -532,7 +598,7 @@ endfunction
 ```
 
 ### Functions
-* The library's functions and methods have lowercase names, with `_` between words, e.g. `std.io.read_text`.  Types, such as `Int64`, `Optional` and `std.io.File`, start with a capital, and so does `Main`
+* The library's functions and methods have snake_case names, e.g. `std.io.read_text`.  Its types have PascalCase names, e.g. `Optional`, `std.io.File` and `std.numeric.ParseResult`.  `Main` starts with a capital too
 * A program's functions and constants can have the same names as the library's.  The program's own function is chosen when both match a call as well, and the library's own code never uses the program's.  It does use the program's operators, e.g. `<` to sort
 * `function identifier( {parameter{, parameter...}} ) {as ReturnType}` ... `endfunction`
 * If the return type is omitted, all return statements in the body must return the same type
@@ -631,7 +697,7 @@ endfunction
 
 function Main( args as String[] ) as Int32
   var small = 2 as Int8
-  std.io.println( Sum( 1, small, 3 ) as String )   ' 6
+  std.io.println( Sum( 1, small, 3 ) )             ' 6
   std.io.println( Describe( 1, "two", 3.5 ) )      ' 1 two 3.5
   return 0
 endfunction
@@ -719,28 +785,28 @@ Here is a class with 2 members `x` and `y`. The constructor is generic and tries
 
 ```basic
 class ErrorType
-    var code = Int32(-1)
-    private var text = String()
-    
-    function ErrorType()
-    endfunction
-    
-    function ErrorType( message as String, code as Int32 )
-      self.code = code
-      text = message
-    endfunction
-    
-    function ErrorType( message as String )
-      text = message
-    endfunction
-    
-    function ErrorType( code as Int32 )
-      self.code = code
-    endfunction
+	var code = -1 as Int32
+	private var text = ""
 
-    function message() as String
-      return text
-    endfunction
+	function ErrorType( )
+	endfunction
+
+	function ErrorType( message as String, code as Int32 )
+		self.code = code
+		text = message
+	endfunction
+
+	function ErrorType( message as String )
+		text = message
+	endfunction
+
+	function ErrorType( code as Int32 )
+		self.code = code
+	endfunction
+
+	function message( ) as String
+		return text
+	endfunction
 endclass
 ```
 
@@ -939,6 +1005,7 @@ endclass
 
 class Money
 	var cents = 1234
+
 	operator as String
 		return "$" + ( cents / 100 ) as String + "." + ( cents % 100 ) as String
 	endoperator
@@ -969,10 +1036,13 @@ function Find( values as String[], wanted as String ) as Optional( of Int64 )
 	return Optional( of Int64 )( )
 endfunction
 
-var where_is = Find( names, "Ann" )
-if where_is.has_value( ) then
-	std.io.println( "{}", where_is.value( ) )
-endif
+function Main( args as String[] ) as Int32
+	var where_is = Find( { "Bob", "Ann" }, "Ann" )
+	if where_is.has_value( ) then
+		std.io.println( where_is.value( ) )     ' 1
+	endif
+	return 0
+endfunction
 ```
 
 | Function | Description |
@@ -1005,7 +1075,7 @@ function Main( args as String[] ) as Int32
 		lengths.append( std.task.run( function( ) Length( path ) ) )
 	next
 	while lengths.size( ) > 0
-		std.io.println( std.task.wait( lengths.pop( ) ) as String )
+		std.io.println( std.task.wait( lengths.pop( ) ) )
 	wend
 	return 0
 endfunction
@@ -1025,6 +1095,8 @@ endfunction
 The compiler does not send a class with a copy constructor to another thread, as its copies can refer to the same C object.  When the C library allows that object to be used by several threads at once, e.g. with an atomic reference count, `unsafe sendable` on the class says so:
 
 ```basic
+declare function image_retain lib "image" ( image as Handle ) as Handle
+
 class Image unsafe sendable
 	private var h as Handle
 
@@ -1054,7 +1126,7 @@ endfunction
 function Main( args as String[] ) as Int32
 	var count = std.task.timeout( std.task.run( Count ), std.time.milliseconds( 50 ) )
 	try
-		std.io.println( std.task.wait( count ) as String )
+		std.io.println( std.task.wait( count ) )
 	catch( e as std.task.TimeoutError )
 		std.io.println( e.message( ) )
 	endtry
@@ -1096,7 +1168,7 @@ function Main( args as String[] ) as Int32
 		next
 		return size
 	endfunction )
-	std.io.println( std.task.wait( total ) as String )
+	std.io.println( std.task.wait( total ) )
 	return 0
 endfunction
 ```
@@ -1123,7 +1195,7 @@ endfunction
 
 function Main( args as String[] ) as Int32
 	foreach length in std.task.parallel_map( args.slice( 1, args.size( ) - 1 ), Length )
-		std.io.println( length as String )
+		std.io.println( length )
 	next
 	return 0
 endfunction
@@ -1237,8 +1309,8 @@ unsafe function Reversed( values as simd.Int32x8 ) as simd.Int32x8
 endfunction
 
 function Main( args as String[] ) as Int32
-	std.io.println( Bits( &HFF ) as String )                                            ' 8
-	std.io.println( Reversed( simd.Int32x8( 0, 1, 2, 3, 4, 5, 6, 7 ) ) as String )    ' (7, 6, 5, 4, 3, 2, 1, 0)
+	std.io.println( Bits( &HFF ) )                                                      ' 8
+	std.io.println( Reversed( simd.Int32x8( 0, 1, 2, 3, 4, 5, 6, 7 ) ) )              ' (7, 6, 5, 4, 3, 2, 1, 0)
 	return 0
 endfunction
 ```
@@ -1270,9 +1342,11 @@ operator []=( index as Int64, value as Element )        ' set
 ```basic
 class Adder
 	var amount as Int64
+
 	function Adder( a as Int64 )
 		amount = a
 	endfunction
+
 	operator ()( value as Int64 ) as Int64
 		return value + amount
 	endoperator
@@ -1280,9 +1354,11 @@ endclass
 
 class Below
 	var limit as Int64
+
 	function Below( l as Int64 )
 		limit = l
 	endfunction
+
 	operator ()( value as Int64 ) as Boolean
 		return value < limit
 	endoperator
@@ -1308,9 +1384,9 @@ endfunction
 
 function Main( args as String[] ) as Int32
 	var add2 = Adder( 2 )
-	std.io.println( add2( 40 ) as String )                         ' 42
-	std.io.println( CountIf( { 1, 5, 9 }, Below( 6 ) ) as String )  ' 2
-	std.io.println( Apply( Square, 3 ) as String )                 ' 9
+	std.io.println( add2( 40 ) )                                   ' 42
+	std.io.println( CountIf( { 1, 5, 9 }, Below( 6 ) ) )            ' 2
+	std.io.println( Apply( Square, 3 ) )                           ' 9
 	return 0
 endfunction
 ```
@@ -1355,14 +1431,14 @@ endfunction
 function Main( args as String[] ) as Int32
 	var total = 0
 	Each( { 1, 2, 3 }, function( v ) total = total + v )
-	std.io.println( total as String )                       ' 6
+	std.io.println( total )                                 ' 6
 	var limit = 3
 	var below = function( v ) v < limit
 	limit = 10
-	std.io.println( below( 5 ) as String )                  ' TRUE: it sees limit change
+	std.io.println( below( 5 ) )                            ' TRUE: it sees limit change
 	var counter = MakeCounter( )
 	counter( )
-	std.io.println( counter( ) as String )                  ' 2
+	std.io.println( counter( ) )                            ' 2
 	return 0
 endfunction
 ```
@@ -1431,7 +1507,7 @@ endfunction
 unsafe function Main( args as String[] ) as Int32
 	var values = { 5, 3, 8, 1, 2 } as Int32[]
 	qsort( values, values.size( ) as UInt64, 4, function( a, b ) At( a ) - At( b ) )
-	std.io.println( values[0] as String + " " + values[4] as String )     ' 1 8
+	std.io.println( "{} {}", values[0], values[4] )     ' 1 8
 	return 0
 endfunction
 ```
@@ -1474,6 +1550,7 @@ On the Basically side the value is always a `String`.  The declaration describes
 ```basic
 declare function sqlite3_open lib "sqlite3" ( filename as CString, db as Handle mutable ) as Int32
 declare function sqlite3_errmsg lib "sqlite3" ( db as Handle ) as CString
+declare function sqlite3_free lib "sqlite3" ( text as Handle )
 declare function sqlite3_expanded_sql lib "sqlite3" ( stmt as Handle ) as CString free sqlite3_free
 declare function gethostname lib "c" ( name as CString mutable capacity size, size as UInt64 ) as Int32
 declare function write lib "c" ( fd as Int32, text as CString length count, count as UInt64 ) as Int64

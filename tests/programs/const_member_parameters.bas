@@ -41,6 +41,7 @@ endclass
 
 class Made
 	var text = ""
+
 	function Made( size as Int64 const )
 		if std.refl.can_evaluate( size ) then
 			text = "made known " + size as String
@@ -102,15 +103,15 @@ function Main( args as String[] ) as Int32
 	var other as Scaler
 	std.io.println( other.Times( 5 ) )
 	var four = 4
-	std.io.println( Made( 4 ).text + ", " + Made( four ).text )
+	std.io.println( "{}, {}", Made( 4 ).text, Made( four ).text )
 	var c as Caller
-	std.io.println( c( 3 ) + ", " + c( args.size( ) + 2 ) )
+	std.io.println( "{}, {}", c( 3 ), c( args.size( ) + 2 ) )
 	var j as Joiner
 	std.io.println( j.Join( "a", 1, "two", 2.5 ) )
 	std.io.println( j.Join( "b", 1, "two" ) )
 	var n as Namesake
 	n.Which( "abc" )
 	var x = "x"
-	std.io.println( Which( "x" ) + ", " + Which( x ) )
+	std.io.println( "{}, {}", Which( "x" ), Which( x ) )
 	return 0
 endfunction

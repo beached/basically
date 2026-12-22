@@ -10,15 +10,19 @@
 ' Generic classes: members, methods, recursion, arrays and aliases of them
 class Stack( of T )
 	private var items as T[]
+
 	function Push( value as T )
 		items.append( value )
 	endfunction
+
 	function pop( ) as T
 		return items.pop( )
 	endfunction
+
 	function Count( ) as Int64
 		return items.size( )
 	endfunction
+
 	function Bad( ) as Int64
 		return items.Nonsense( )
 	endfunction
@@ -27,6 +31,7 @@ endclass
 class Pair( of A, B )
 	var first as A
 	var second as B
+
 	function Pair( a as A, b as B )
 		first = a
 		second = b
@@ -36,12 +41,15 @@ endclass
 class Node( of T )
 	var value as T
 	var children as Node( of T )[]
+
 	function Node( v as T )
 		value = v
 	endfunction
+
 	function Add( v as T )
 		children.append( Node( of T )( v ) )
 	endfunction
+
 	function size( ) as Int64
 		var n = 1
 		foreach c in children
@@ -67,14 +75,14 @@ function Main( args as String[] ) as Int32
 	n.Push( "hi" )
 	std.io.println( ( n.pop( ) ) as String )
 	var p = Pair( of String, Int32 )( "a", 5 )
-	std.io.println( ( p.first ) as String + " " + ( p.second ) as String )
+	std.io.println( "{} {}", p.first, p.second )
 	var t = Node( of String )( "root" )
 	t.Add( "x" )
 	t.Add( "y" )
 	std.io.println( ( t.size( ) ) as String )
 	var a = Stack( of Int64 )[3]
 	a[1].Push( 9 )
-	std.io.println( ( a[1].Count( ) ) as String + " " + ( a.size( ) ) as String )
+	std.io.println( "{} {}", a[1].Count( ), a.size( ) )
 	var nested as Stack( of Pair( of Int32, Int32 ) )
 	nested.Push( Pair( of Int32, Int32 )( 1, 2 ) )
 	std.io.println( ( nested.pop( ).second ) as String )

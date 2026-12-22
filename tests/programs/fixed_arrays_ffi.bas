@@ -41,17 +41,17 @@ unsafe function Main( args as String[] ) as Int32
 		if uname( name ) <> 0 then
 			return 1
 		endif
-		std.io.println( Text( name.sysname ) + " " + name.machine.size( ) as String )
+		std.io.println( "{} {}", Text( name.sysname ), name.machine.size( ) )
 	endif
 	var q = make_quad( 1.0 )
 	var built = Quad( )
 	built.v[0] = 1.5
 	built.v[3] = 6.0
-	std.io.println( weigh_quad( q ) as String + " " + built.v[0] as String + " " + built.v[3] as String )
+	std.io.println( "{} {} {}", weigh_quad( q ), built.v[0], built.v[3] )
 	var ints = { 10, 20, 30 } as Int32[const 3]
-	std.io.println( sum_ints( ints, 3 ) as String + " " + ints[0] as String )
+	std.io.println( "{} {}", sum_ints( ints, 3 ), ints[0] )
 	var bytes = { 1, 2, 3, 4 } as UInt8[const 4]
 	var unused = memset( bytes, 0, 2 )
-	std.io.println( bytes[2] as String + " " + bytes[0] as String + " " + bytes[1] as String + " " + bytes[2] as String )
+	std.io.println( "{} {} {} {}", bytes[2], bytes[0], bytes[1], bytes[2] )
 	return 0
 endfunction

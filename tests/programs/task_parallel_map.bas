@@ -9,16 +9,20 @@
 class Res
 	private var h as Handle
 	var id = 0
+
 	unsafe function Res( n as Int64 )
 		id = n
 	endfunction
 endclass
+
 class Bad
 	var n = 0
+
 	function Bad( n as Int64 )
 		self.n = n
 	endfunction
 endclass
+
 function Same( a as Int64[], b as Int64[] ) as Boolean
 	if a.size( ) <> b.size( ) then
 		return false
@@ -30,9 +34,11 @@ function Same( a as Int64[], b as Int64[] ) as Boolean
 	next
 	return true
 endfunction
+
 function Square( n as Int64 ) as Int64
 	return n * n
 endfunction
+
 function Numbers( count as Int64 ) as Int64[]
 	var result as Int64[]
 	for i = 0 to count
@@ -40,6 +46,7 @@ function Numbers( count as Int64 ) as Int64[]
 	next
 	return result
 endfunction
+
 function Main( args as String[] ) as Int32
 	' In order, whatever the size
 	var right = 0
@@ -57,10 +64,10 @@ function Main( args as String[] ) as Int32
 	var words = { "naïve", "b", "", "日本" }
 	var suffix = "é"
 	foreach s in std.task.parallel_map( words, function( w ) w + suffix )
-		std.io.print( s + " " )
+		std.io.print( "{} ", s )
 	next
 	foreach n in std.task.parallel_map( words, function( w ) w.size( ) )
-		std.io.print( n as String + " " )
+		std.io.print( "{} ", n )
 	next
 	std.io.println( words.size( ) as String )
 	' Rows, and what can only be moved, in and out
@@ -77,7 +84,7 @@ function Main( args as String[] ) as Int32
 		total = total + r.id
 		last = r.id
 	next
-	std.io.println( " " + total as String + " " + last as String )
+	std.io.println( " {} {}", total, last )
 	' The first error cancels the rest, which would sleep for a minute
 	try
 		std.task.parallel_map( Numbers( 100 ), function( n, token )
@@ -89,7 +96,7 @@ function Main( args as String[] ) as Int32
 		endfunction )
 		std.io.println( "not reached" )
 	catch( e as Bad )
-		std.io.println( "bad " + ( e.n >= 70 ) as String )
+		std.io.println( "bad {}", e.n >= 70 )
 	endtry
 	' A token cancels it
 	var limit as std.task.Token

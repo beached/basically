@@ -21,41 +21,50 @@
 class Point
 	var x = 0
 	var y = 0
+
 	function Point( a as Int64, b as Int64 )
 		x = a
 		y = b
 	endfunction
 endclass
+
 class Res
 	private var h as Handle
 	var id = 0
+
 	unsafe function Res( n as Int64 )
 		id = n
 	endfunction
 endclass
+
 class Oops
 endclass
+
 operator =( a as Point, b as Point ) as Boolean
 	return a.x = b.x and a.y = b.y
 endoperator
+
 function Random( seed as Int64 mutable, limit as Int64 ) as Int64
 	seed = ( seed * 1103515245 + 12345 ) % 2147483648
 	return ( seed / 65536 ) % limit
 endfunction
+
 function Largest( values as Int64[] ) as Int64
 	values.sort( )
 	return values[values.size( ) - 1]
 endfunction
+
 function Show( values )
 	foreach v in values
-		std.io.print( " " + v as String )
+		std.io.print( " {}", v )
 	next
 	std.io.println( )
 endfunction
+
 function Main( args as String[] ) as Int32
 	var names = { "Zoë", "ann", "Bob", "Al" }
-	std.io.println( names.find( "Bob" ).value( ) as String + " " + names.find( "x" ) as String + " " + names.find( "Zoë", 1 ) as String + " " + names.contains( "ann" ) as String )
-	std.io.println( names.find( function( n ) n.size( ) = 3, 1 ) as String + " " + names.contains( function( n ) n.size( ) > 3 ) as String )
+	std.io.println( "{} {} {} {}", names.find( "Bob" ).value( ), names.find( "x" ), names.find( "Zoë", 1 ), names.contains( "ann" ) )
+	std.io.println( "{} {}", names.find( function( n ) n.size( ) = 3, 1 ), names.contains( function( n ) n.size( ) > 3 ) )
 	names.sort( )
 	Show( names )
 	names.sort( function( a, b ) a.size( ) < b.size( ) )
@@ -63,11 +72,11 @@ function Main( args as String[] ) as Int32
 	names.unstable_sort( )
 	Show( names )
 	var small = { 3, 1, 2 } as Int8[]
-	std.io.println( small.find( 2 ) as String + small.contains( 9 ) as String )
+	std.io.println( "{}{}", small.find( 2 ), small.contains( 9 ) )
 	small.sort( )
 	Show( small )
 	var f = { 0.1, 2.5, -1.0 } as Float32[]
-	std.io.println( f.contains( 0.1 ) as String + f.find( -1.0 ) as String )
+	std.io.println( "{}{}", f.contains( 0.1 ), f.find( -1.0 ) )
 	var zero = 0.0
 	var floats = { zero / zero, 3.0, zero / zero, -1.0, 2.0 }
 	floats.sort( )
@@ -77,7 +86,7 @@ function Main( args as String[] ) as Int32
 	fixed.sort( )
 	Show( fixed )
 	var grid = { { 1, 2 }, { 3, 4 } } as Int64[,]
-	std.io.println( grid.contains( 4 ) as String + grid.contains( 5 ) as String )
+	std.io.println( "{}{}", grid.contains( 4 ), grid.contains( 5 ) )
 	var kept = { 1, 9, 3 }
 	std.io.println( Largest( kept ) as String )
 	Show( kept )
@@ -172,6 +181,6 @@ function Main( args as String[] ) as Int32
 			next
 		endif
 	next
-	std.io.println( "wrong " + wrong as String )
+	std.io.println( "wrong {}", wrong )
 	return 0
 endfunction

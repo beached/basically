@@ -2,6 +2,7 @@
 class Slot
 	private var h as Handle
 endclass
+
 class Pair
 	var slots as Slot[const 2]
 endclass

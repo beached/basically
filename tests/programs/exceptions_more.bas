@@ -20,11 +20,13 @@
 ' errors that can only be moved, and a TRY inside a FINALLY
 class Tracked
 	var name = ""
+
 	function Tracked( n as String )
 		name = n
 	endfunction
+
 	function ~Tracked( )
-		std.io.println( "  end " + name )
+		std.io.println( "  end {}", name )
 	endfunction
 endclass
 
@@ -32,6 +34,7 @@ endclass
 class Resource
 	private var handle as Handle
 	var name = ""
+
 	function Resource( n as String )
 		name = n
 	endfunction
@@ -39,15 +42,18 @@ endclass
 
 class Grid
 	var cells = { 1, 2, 3 }
+
 	function size( ) as Int64
 		return cells.size( )
 	endfunction
+
 	operator []( index as Int64 ) as Int64
 		if index = 2 then
 			throw "no cell " + index as String
 		endif
 		return cells[index]
 	endoperator
+
 	function check( ) as Boolean
 		throw ErrorType( "method" )
 	endfunction
@@ -55,6 +61,7 @@ endclass
 
 class Money
 	var cents = 0
+
 	function Money( c as Int64 )
 		cents = c
 	endfunction
@@ -89,44 +96,44 @@ function Main( args as String[] ) as Int32
 	try
 		var m = Money( 60 ) + Money( 60 )
 	catch( e as ErrorType )
-		std.io.println( "  " + e.message( ) )
+		std.io.println( "  {}", e.message( ) )
 	endtry
 	var g as Grid
 	try
 		g.check( )
 	catch( e as ErrorType )
-		std.io.println( "  " + e.message( ) )
+		std.io.println( "  {}", e.message( ) )
 	endtry
 	try
 		var t = Tracked( "in loop body" )
 		foreach cell in g
-			std.io.println( "  cell " + cell as String )
+			std.io.println( "  cell {}", cell )
 		next
 	catch( e as String )
-		std.io.println( "  " + e )
+		std.io.println( "  {}", e )
 	endtry
 
 	std.io.println( "generic:" )
 	try
-		std.io.println( "  " + Positive( 5 ) as String )
+		std.io.println( "  {}", Positive( 5 ) )
 		Positive( -2.5 )
 	catch( e as Int64 )
 		std.io.println( "  never" )
 	catch( e as Float64 )
-		std.io.println( "  float " + e as String )
+		std.io.println( "  float {}", e )
 	endtry
 
 	std.io.println( "moved, not copied:" )
 	try
 		var r = Acquire( false )
-		std.io.println( "  " + r.name )
+		std.io.println( "  {}", r.name )
 		Acquire( true )
 	catch( e as Resource )
-		std.io.println( "  caught " + e.name )
+		std.io.println( "  caught {}", e.name )
 		try
 			throw
 		catch( again as Resource )
-			std.io.println( "  again " + again.name )
+			std.io.println( "  again {}", again.name )
 		endtry
 	endtry
 
@@ -137,7 +144,7 @@ function Main( args as String[] ) as Int32
 		try
 			throw 3
 		catch( n as Int64 )
-			std.io.println( "  caught in finally " + n as String )
+			std.io.println( "  caught in finally {}", n )
 		endtry
 	endtry
 	return 0

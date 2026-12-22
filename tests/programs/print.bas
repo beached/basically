@@ -12,6 +12,6 @@ function Main( args as String[] ) as Int32
 	std.io.println( text )
 	std.io.println( "" )
 	std.io.println( "café 😀" )
-	std.io.println( "x" + "=" + Char( "y" ) )
+	std.io.println( "x={}", Char( "y" ) )
 	return 0
 endfunction

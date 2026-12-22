@@ -12,6 +12,7 @@ function Slow( token as std.task.Token ) as String
 	token.sleep( std.time.seconds( 60 ) )
 	return "slow"
 endfunction
+
 function Outcome( task as Task( of String ) ) as String
 	var mine = task
 	var result = ""
@@ -26,9 +27,11 @@ function Outcome( task as Task( of String ) ) as String
 	endtry
 	return result
 endfunction
+
 function Limited( ms as Int64 ) as Task( of String )
 	return std.task.timeout( std.task.run( Slow ), std.time.milliseconds( ms ) )
 endfunction
+
 function Main( args as String[] ) as Int32
 	' WaitFor on a Timeout, before and after its time
 	var a = Limited( 40 )

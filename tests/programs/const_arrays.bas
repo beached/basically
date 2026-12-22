@@ -37,11 +37,11 @@ function Main( args as String[] ) as Int32
 	foreach p in primes
 		text = text + p as String + " "
 	next
-	std.io.println( text + primes.size( ) as String + " " + buffer.size( ) as String + " " + three as String )
-	std.io.println( Total( primes ) as String + " " + Total( copy ) as String + " " + Total( growing ) as String + " " + primes[0] as String )
-	std.io.println( std.refl.typename( primes ) + " " + std.refl.typename( small ) + " " + std.refl.typename( grid ) + " " + grid[1, 2] as String + " " + flags[2] as String + " " + local[1] as String )
+	std.io.println( "{}{} {} {}", text, primes.size( ), buffer.size( ), three )
+	std.io.println( "{} {} {} {}", Total( primes ), Total( copy ), Total( growing ), primes[0] )
+	std.io.println( "{} {} {} {} {} {}", std.refl.typename( primes ), std.refl.typename( small ), std.refl.typename( grid ), grid[1, 2], flags[2], local[1] )
 	var t = Table( )
-	std.io.println( t.cells.size( ) as String + " " + Table.sizes[0] as String )
+	std.io.println( "{} {}", t.cells.size( ), Table.sizes[0] )
 	if primes[4] = 11 then
 		std.io.println( "decided" )
 	endif

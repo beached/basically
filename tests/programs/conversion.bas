@@ -7,9 +7,11 @@ endclass
 
 class Text
 	var kind = Int64( 0 )
+
 	function Text( n as Int64 )
 		kind = 1
 	endfunction
+
 	function Text( value )
 		kind = 2
 	endfunction
@@ -17,17 +19,21 @@ endclass
 
 class Celsius
 	private var degrees = 0.0
+
 	function Celsius( d as Float64 )
 		degrees = d
 	endfunction
+
 	operator as Fahrenheit
 		var f as Fahrenheit
 		f.degrees = degrees * 9.0 / 5.0 + 32.0
 		return f
 	endoperator
+
 	operator as Float64
 		return degrees
 	endoperator
+
 	operator as Text
 		var t = Text( 0 )
 		t.kind = 3

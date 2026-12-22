@@ -36,21 +36,24 @@
 
 class Tracked
 	var name = "empty"
+
 	' The default value, which Take leaves behind
 	function Tracked( )
 	endfunction
+
 	function Tracked( n as String )
 		name = n
-		std.io.println( "  make " + name )
+		std.io.println( "  make {}", name )
 	endfunction
+
 	function ~Tracked( )
-		std.io.println( "  end " + name )
+		std.io.println( "  end {}", name )
 	endfunction
 endclass
 
 ' Read-only parameters borrow: nothing is copied or destroyed
 function Show( t as Tracked )
-	std.io.println( "  show " + t.name )
+	std.io.println( "  show {}", t.name )
 endfunction
 
 ' A mutable parameter changes the caller's object in place
@@ -117,7 +120,7 @@ function Arrays( )
 	all.append( Make( "y" ) )
 	var taken = take( all[0] )
 	taken.name = "x taken"
-	std.io.println( "  left behind " + all[0].name )
+	std.io.println( "  left behind {}", all[0].name )
 	Show( taken )
 endfunction
 

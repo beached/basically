@@ -3,9 +3,11 @@
 ' An array of a generic class whose default constructor nothing uses
 class Box( of T )
 	private var item as T[]
+
 	function Box( )
 		Nonsense( )
 	endfunction
+
 	function Box( v as T )
 		item.append( v )
 	endfunction

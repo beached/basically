@@ -20,9 +20,11 @@ alias refl = std.refl
 
 class Adder
 	var amount as Int64
+
 	function Adder( a as Int64 )
 		amount = a
 	endfunction
+
 	operator ()( value as Int64 ) as Int64
 		return value + amount
 	endoperator
@@ -31,6 +33,7 @@ endclass
 ' A call that changes self
 class Counter
 	var count = 0
+
 	operator ()( ) as Int64
 		count = count + 1
 		return count
@@ -81,7 +84,7 @@ function Square( x as Float64 ) as Float64
 endfunction
 
 function Show( x )
-	std.io.println( "show " + x as String )
+	std.io.println( "show {}", x )
 endfunction
 
 namespace geo
@@ -119,7 +122,7 @@ function Main( args as String[] ) as Int32
 	std.io.println( h.add( 5 ) as String )
 	std.io.println( CountIf( { 1, 2, 3, 4, 6 }, IsEven( ) ) as String )
 	var fresh = Counter( )
-	std.io.println( UseTwice( fresh ) as String + " " + fresh.count as String )
+	std.io.println( "{} {}", UseTwice( fresh ), fresh.count )
 	' FUNCTION names as values: the call chooses the overload
 	std.io.println( Apply( Square, 3 ) as String )
 	std.io.println( Apply( Square, 1.5 ) as String )
@@ -127,8 +130,8 @@ function Main( args as String[] ) as Int32
 	std.io.println( Apply( Double, 5 ) as String )
 	Each( { 1, 2 }, Show )
 	var sq = Square
-	std.io.println( sq( 7 ) as String + " " + refl.typename( sq ) )
-	std.io.println( Callable( Square, 2 ) as String + " " + Callable( Square, "text" ) as String )
+	std.io.println( "{} {}", sq( 7 ), refl.typename( sq ) )
+	std.io.println( "{} {}", Callable( Square, 2 ), Callable( Square, "text" ) )
 	Finish( std.io.println )
 	return 0
 endfunction

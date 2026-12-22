@@ -10,6 +10,7 @@ namespace clib
 		var seconds as Int64
 		var micros as Int64
 	endclass
+
 	declare function gettimeofday lib "c" ( tv as clib.TimeVal mutable, tz as Handle ) as Int32
 endnamespace
 

@@ -3,6 +3,7 @@
 ' element cannot call the function
 class Numbers
 	private var total = Int64( 0 )
+
 	function Total( ) as Int64
 		total = 1
 		return total
@@ -11,9 +12,11 @@ endclass
 
 class Shelf
 	var stored as Numbers
+
 	function size( ) as Int64
 		return 1
 	endfunction
+
 	operator []( index as Int64 ) as Numbers
 		return stored
 	endoperator

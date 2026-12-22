@@ -20,8 +20,10 @@
 ' by the type of an expression when compiling
 class Failure
 	var code = 0
+
 	function Failure( )
 	endfunction
+
 	function Failure( c as Int64 )
 		code = c
 	endfunction
@@ -120,7 +122,7 @@ function Main( args as String[] ) as Int32
 	next
 	std.io.println( Rethrow( 3 ) )
 	std.io.println( Rethrow( 1 ) )
-	std.io.println( Command( "halt" ) as String + Command( "go" ) as String + Command( "cat" ) as String + Command( "zebra" ) as String )
+	std.io.println( "{}{}{}{}", Command( "halt" ), Command( "go" ), Command( "cat" ), Command( "zebra" ) )
 	switch Greeting( )
 	case "hello"
 		std.io.println( "greeted" )

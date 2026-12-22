@@ -16,7 +16,7 @@ unsafe function Main( args as String[] ) as Int32
 	var low = -9223372036854775807 - 1
 	var high = 9223372036854775807
 	var top = UInt64( 18446744073709551615 )
-	std.io.println( low as String + " " + high as String + " " + top as String )
+	std.io.println( "{} {} {}", low, high, top )
 	var a as Char8[]
 	var sizes = ""
 	for n = 0 to 24
@@ -49,7 +49,7 @@ unsafe function Main( args as String[] ) as Int32
 	if not Agrees( b ) or not Agrees( c ) or not Agrees( e ) or d.size( ) <> 0 then
 		return 3
 	endif
-	std.io.println( String( b ) + "|" + String( c ) + "|" + String( e ) )
+	std.io.println( "{}|{}|{}", String( b ), String( c ), String( e ) )
 	' Removing and reversing in place
 	e.remove( 0 )
 	e.reverse( )

@@ -43,14 +43,14 @@ endfunction
 unsafe function Main( args as String[] ) as Int32
 	var a = Fresh( )
 	a[0] = 10
-	std.io.println( Show( a ) + "| " + Show( Fresh( ) ) )
+	std.io.println( "{}| {}", Show( a ), Show( Fresh( ) ) )
 	var b = Fresh( )
 	var c = b
 	c.append( 9 )
-	std.io.println( Show( b ) + "| " + Show( c ) )
+	std.io.println( "{}| {}", Show( b ), Show( c ) )
 	var d = Fresh( )
 	ChangeFirst( d )
-	std.io.println( Show( d ) + "| " + ChangeCopy( Fresh( ) ) + "| " + Show( Fresh( ) ) )
+	std.io.println( "{}| {}| {}", Show( d ), ChangeCopy( Fresh( ) ), Show( Fresh( ) ) )
 	var e = Fresh( )
 	foreach v in e
 		v = v * 2
@@ -65,7 +65,7 @@ unsafe function Main( args as String[] ) as Int32
 	var h = Fresh( )
 	var last = h.pop( )
 	h.append( 50 )
-	std.io.println( Show( h ) + last as String )
+	std.io.println( "{}{}", Show( h ), last )
 	var i = Fresh( )
 	i.resize( 2 )
 	i.resize( 3 )
@@ -76,11 +76,11 @@ unsafe function Main( args as String[] ) as Int32
 	var k = Fresh( )
 	k.clear( )
 	k.append( 1 )
-	std.io.println( Show( k ) + "| " + Show( Fresh( ) ) )
+	std.io.println( "{}| {}", Show( k ), Show( Fresh( ) ) )
 	var flags = { TRUE, FALSE } as Boolean[]
 	flags[1] = TRUE
 	var floats = { 1.5, 2.5 }
 	floats.insert( 0, 0.5 )
-	std.io.println( flags[1] as String + " " + floats[0] as String + " " + Show( Fresh( ) ) )
+	std.io.println( "{} {} {}", flags[1], floats[0], Show( Fresh( ) ) )
 	return 0
 endfunction

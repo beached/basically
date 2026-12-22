@@ -28,6 +28,7 @@ endclass
 
 class Money
 	var cents = 1234
+
 	operator as String
 		return "$" + ( cents / 100 ) as String + "." + ( cents % 100 ) as String
 	endoperator
@@ -45,9 +46,11 @@ endclass
 ' A container: size( ) and OPERATOR [] show its elements
 class Stack
 	var items = { 3, 4 }
+
 	function size( ) as Int64
 		return items.size( )
 	endfunction
+
 	operator []( n as Int64 ) as Int64
 		return items[n]
 	endoperator

@@ -21,7 +21,7 @@ function Lines( path as String )
 	var n = 0
 	while not f.at_end( )
 		n = n + 1
-		io.println( "line " + n as String + ": " + f.read_line( ) )
+		io.println( "line {}: {}", n, f.read_line( ) )
 	wend
 endfunction
 

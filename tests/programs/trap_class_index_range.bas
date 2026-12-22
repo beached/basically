@@ -3,6 +3,7 @@
 ' violation
 class Points
 	var items = Int64[2]
+
 	operator []( index as Int64 ) as Int64
 		return items[index]
 	endoperator

@@ -5,6 +5,7 @@
 class Point
 	var x = Int64( 0 )
 	var y = Int64( 0 )
+
 	function Move( d as Int64 )
 		x = x + d
 	endfunction
@@ -13,15 +14,19 @@ endclass
 class Points
 	private var items as Point[]
 	var sets = Int64( 0 )
+
 	function size( ) as Int64
 		return items.size( )
 	endfunction
+
 	function Add( p as Point )
 		items.append( p )
 	endfunction
+
 	operator []( index as Int64 ) as Point
 		return items[index]
 	endoperator
+
 	operator []=( index as Int64, value as Point )
 		sets = sets + 1
 		items[index] = value
@@ -32,13 +37,16 @@ endclass
 class Grid
 	private var cells as Int64[]
 	private var width = Int64( 0 )
+
 	function Grid( w as Int64, h as Int64 )
 		width = w
 		cells.resize( w * h )
 	endfunction
+
 	operator []( row as Int64, column as Int64 ) as Int64
 		return cells[row * width + column]
 	endoperator
+
 	operator []=( row as Int64, column as Int64, value as Int64 )
 		cells[row * width + column] = value
 	endoperator

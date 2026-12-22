@@ -18,9 +18,11 @@ endclass
 ' Has no default constructor, which std.refl.value does not need
 class Weight
 	var grams as Int64
+
 	function Weight( g as Int64 )
 		grams = g
 	endfunction
+
 	function Heavier( other as Weight ) as Boolean
 		return grams > other.grams
 	endfunction
@@ -84,21 +86,21 @@ function Broken( n as Int64 const ) as Int64
 endfunction
 
 function Main( args as String[] ) as Int32
-	std.io.println( IsOrdered( Int32 ) as String + " " + IsOrdered( String ) as String + " " + IsOrdered( Point ) as String )
-	std.io.println( HasHeavier( Weight ) as String + " " + HasHeavier( Point ) as String )
+	std.io.println( "{} {} {}", IsOrdered( Int32 ), IsOrdered( String ), IsOrdered( Point ) )
+	std.io.println( "{} {}", HasHeavier( Weight ), HasHeavier( Point ) )
 	var p as Point
-	std.io.println( Smaller( 2, 1 ) + ", " + Smaller( p, p ) )
-	std.io.println( OrderedAndSame( Int32, Int32 ) as String + " " + OrderedAndSame( Int32, Int64 ) as String + " " + OrderedAndSame( String, String ) as String )
-	std.io.println( Kind( 1 ) + " " + Kind( "a" ) + " " + Kind( p ) )
+	std.io.println( "{}, {}", Smaller( 2, 1 ), Smaller( p, p ) )
+	std.io.println( "{} {} {}", OrderedAndSame( Int32, Int32 ), OrderedAndSame( Int32, Int64 ), OrderedAndSame( String, String ) )
+	std.io.println( "{} {} {}", Kind( 1 ), Kind( "a" ), Kind( p ) )
 	' A constant, so it can be a fixed array's size
 	const size = refl.evaluate( IsOrdered( Int8 ) )
 	var chosen as Int32[const 8]
-	std.io.println( chosen.size( ) as String + " " + ( if_true( size ) ) as String )
+	std.io.println( "{} {}", chosen.size( ), if_true( size ) )
 	' A function made for a constant that does not check, asked about twice
-	std.io.println( refl.valid( Broken( 5 ) ) as String + " " + refl.valid( Broken( 5 ) ) as String + " " + refl.valid( Broken( args.size( ) ) ) as String )
+	std.io.println( "{} {} {}", refl.valid( Broken( 5 ) ), refl.valid( Broken( 5 ) ), refl.valid( Broken( args.size( ) ) ) )
 	const long = HasLongName( Float64 )
 	const short = HasLongName( Int8 )
-	std.io.println( long as String + " " + short as String )
+	std.io.println( "{} {}", long, short )
 	return 0
 endfunction
 

@@ -1,7 +1,8 @@
-' EXPECT: error The lambda at line 6 cannot be copied or returned, as it changes n, which is a member of self
+' EXPECT: error The lambda at line 7 cannot be copied or returned, as it changes n, which is a member of self
 ' A copy of a lambda has its own copies of self's members, which it can only read
 class C
 	var n = 0
+
 	function Make( )
 		return function( ) n = n + 1
 	endfunction

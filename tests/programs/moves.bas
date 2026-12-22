@@ -31,18 +31,20 @@
 ' destroyed.  Each object here is destroyed exactly once
 class Tracked
 	var name = ""
+
 	function Tracked( n as String )
 		name = n
 	endfunction
+
 	function ~Tracked( )
-		std.io.println( "~" + name )
+		std.io.println( "~{}", name )
 	endfunction
 endclass
 
 ' Owns t, as it moves it on
 function Take( t as Tracked )
 	var kept = t
-	std.io.println( "took " + kept.name )
+	std.io.println( "took {}", kept.name )
 endfunction
 
 function Pair( x as Tracked, y as Tracked )

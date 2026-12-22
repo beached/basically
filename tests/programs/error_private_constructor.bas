@@ -1,6 +1,7 @@
 ' EXPECT: error This constructor of Token is PRIVATE to CLASS Token
 class Token
 	var id = Int64( 0 )
+
 	private function Token( value as Int64 )
 		id = value
 	endfunction

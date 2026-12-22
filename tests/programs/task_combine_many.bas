@@ -7,6 +7,7 @@ function Maybe( n as Int64 ) as Int64
 	endif
 	return n
 endfunction
+
 function Main( args as String[] ) as Int32
 	var total = 0
 	var errors = 0
@@ -34,6 +35,6 @@ function Main( args as String[] ) as Int32
 			errors = errors + 1
 		endtry
 	next
-	std.io.println( total as String + " " + errors as String )
+	std.io.println( "{} {}", total, errors )
 	return 0
 endfunction

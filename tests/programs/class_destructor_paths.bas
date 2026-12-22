@@ -2,14 +2,17 @@
 ' Objects that are disarmed before they die, or moved, never trap: a returned local is moved, not destroyed, and every path destroys each object once
 class Guard
 	var armed = false
+
 	function Guard( a as Boolean )
 		armed = a
 	endfunction
+
 	function ~Guard( )
 		if armed then
 			precondition_violation( )
 		endif
 	endfunction
+
 	function Disarm( )
 		armed = false
 	endfunction

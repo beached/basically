@@ -46,7 +46,7 @@ endfunction
 function Parsed( text as String, value )
 	var v = value
 	if not num.from_chars( text, v ).ok( ) then
-		std.io.println( "not parsed: " + text )
+		std.io.println( "not parsed: {}", text )
 	endif
 	return v
 endfunction
@@ -65,6 +65,7 @@ function Known( ) as Int64
 	num.from_chars( "123", v )
 	return v
 endfunction
+
 const known = Known( )
 
 function Main( args as String[] ) as Int32

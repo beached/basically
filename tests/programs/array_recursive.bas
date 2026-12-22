@@ -5,19 +5,24 @@ class Node
 	var value = Int64( 0 )
 	var children = Node[0]
 	var armed = false
+
 	function Node( )
 	endfunction
+
 	function Node( v as Int64 )
 		value = v
 	endfunction
+
 	function ~Node( )
 		if armed then
 			precondition_violation( )
 		endif
 	endfunction
+
 	function Add( child as Node )
 		children.append( child )
 	endfunction
+
 	function sum( ) as Int64
 		var total = value
 		foreach c in children
@@ -25,6 +30,7 @@ class Node
 		next
 		return total
 	endfunction
+
 	function Count( ) as Int64
 		var total = 1
 		foreach c in children

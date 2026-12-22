@@ -65,12 +65,15 @@ endfunction
 ' Conditional member functions, constructors and operators
 class Box
 	var text = ""
+
 	function Box( value ) where IsInteger( refl.typeof( value ) )
 		text = "from number"
 	endfunction
+
 	function Box( value ) where refl.typeof( value ) is String
 		text = "from text"
 	endfunction
+
 	function Only( value ) as Boolean where IsOrdered( refl.typeof( value ) )
 		return true
 	endfunction
@@ -117,22 +120,22 @@ function Host( ) as String where std.target.os <> "nowhere"
 endfunction
 
 function Main( args as String[] ) as Int32
-	std.io.println( Largest( Int32, 3, 7 ) as String + " " + Largest( String, "a", "b" ) )
+	std.io.println( "{} {}", Largest( Int32, 3, 7 ), Largest( String, "a", "b" ) )
 	var p as Point
 	var s as Slot
-	std.io.println( Describe( 3 ) + ", " + Describe( p ) + ", " + Describe( s ) )
-	std.io.println( Kind( UInt8 ) + ", " + Kind( Point ) + ", " + Kind( Int64 ) )
+	std.io.println( "{}, {}, {}", Describe( 3 ), Describe( p ), Describe( s ) )
+	std.io.println( "{}, {}, {}", Kind( UInt8 ), Kind( Point ), Kind( Int64 ) )
 	var b = Box( 1 )
-	std.io.println( refl.valid( b.Only( 1 ) ) as String + " " + refl.valid( b.Only( p ) ) as String + " " + refl.valid( Largest( Point, p, p ) ) as String )
-	std.io.println( refl.copyable( Point[] ) as String + " " + refl.copyable( Slot ) as String + " " + refl.copyable( Handle ) as String + " " + refl.copyable( Slot[const 2] ) as String )
-	std.io.println( Join( 1, 2, 3 ) + ", " + Join( 1, "a" ) )
+	std.io.println( "{} {} {}", refl.valid( b.Only( 1 ) ), refl.valid( b.Only( p ) ), refl.valid( Largest( Point, p, p ) ) )
+	std.io.println( "{} {} {} {}", refl.copyable( Point[] ), refl.copyable( Slot ), refl.copyable( Handle ), refl.copyable( Slot[const 2] ) )
+	std.io.println( "{}, {}", Join( 1, 2, 3 ), Join( 1, "a" ) )
 	var q as Point
 	q.x = 2.5
 	std.io.println( p + q )
-	std.io.println( Length( Float64 ) + ", " + Length( Int8 ) )
+	std.io.println( "{}, {}", Length( Float64 ), Length( Int8 ) )
 	' WHERE is only a keyword at the end of a declaration
 	var where = 4
-	std.io.println( Host( ) + ", " + where as String + " where" )
-	std.io.println( b.text + ", " + Box( "x" ).text )
+	std.io.println( "{}, {} where", Host( ), where )
+	std.io.println( "{}, {}", b.text, Box( "x" ).text )
 	return 0
 endfunction

@@ -21,24 +21,29 @@ declare function fclose lib "c" ( file as Handle ) as Int32
 
 class TempFile
 	private var file as Handle
+
 	unsafe function TempFile( )
 		file = tmpfile( )
 		if is_null( file ) then
 			precondition_violation( )
 		endif
 	endfunction
+
 	unsafe function ~TempFile( )
 		if not is_null( file ) then
 			fclose( file )
 			std.io.println( "closed" )
 		endif
 	endfunction
+
 	unsafe function write( text as String )
 		fputs( text, file )
 	endfunction
+
 	unsafe function Position( ) as Int64
 		return ftell( file )
 	endfunction
+
 	' Takes the Handle, leaving a null one for the destructor
 	unsafe function close( )
 		var h = take( file )
@@ -50,16 +55,20 @@ endclass
 ' Can be copied, as it says how: a new file
 class Copyable
 	private var file as Handle
+
 	unsafe function Copyable( )
 		file = tmpfile( )
 	endfunction
+
 	unsafe function Copyable( other as Copyable )
 		file = tmpfile( )
 	endfunction
+
 	unsafe function ~Copyable( )
 		fclose( file )
 		std.io.println( "closed" )
 	endfunction
+
 	unsafe function Position( ) as Int64
 		return ftell( file )
 	endfunction
@@ -67,7 +76,7 @@ endclass
 
 ' Read-only: no copy
 function Report( prefix as String, f as TempFile )
-	std.io.println( prefix + "at " + f.Position( ) as String )
+	std.io.println( "{}at {}", prefix, f.Position( ) )
 endfunction
 
 ' Built where the caller wants it
@@ -100,7 +109,7 @@ function Main( args as String[] ) as Int32
 	all[0].close( )
 	var one = Copyable( )
 	var two = one
-	std.io.println( "copy at " + two.Position( ) as String )
-	std.io.println( "original at " + one.Position( ) as String )
+	std.io.println( "copy at {}", two.Position( ) )
+	std.io.println( "original at {}", one.Position( ) )
 	return 0
 endfunction

@@ -20,20 +20,25 @@ alias Row = Int32[]
 class Res
 	private var h as Handle
 	var id = 0
+
 	unsafe function Res( n as Int64 )
 		id = n
 	endfunction
+
 	function ~Res( )
 		if id > 0 then
-			std.io.print( "~" + id as String + " " )
+			std.io.print( "~{} ", id )
 		endif
 	endfunction
 endclass
+
 class Grid
 	var rows as Int64[][]
+
 	function Grid( w as Int64, h as Int64 )
 		rows = Int64[][h]( Int64[w] )
 	endfunction
+
 	function sum( ) as Int64
 		var total = 0
 		foreach row in rows
@@ -44,15 +49,19 @@ class Grid
 		return total
 	endfunction
 endclass
+
 class Stack( of T )
 	private var items as T[]
+
 	function Push( value as T )
 		items.append( value )
 	endfunction
+
 	function pop( ) as T
 		return items.pop( )
 	endfunction
 endclass
+
 function Show( of T )( rows as T[][] ) as String
 	var result = ""
 	foreach row in rows
@@ -64,14 +73,17 @@ function Show( of T )( rows as T[][] ) as String
 	next
 	return result
 endfunction
+
 function Grow( rows as Int32[][] mutable )
 	rows.append( { 9 } )
 	rows[0].append( 8 )
 	rows[0][0] = 7
 endfunction
+
 function First( of T )( xs as T[] ) as T
 	return xs[0]
 endfunction
+
 function Main( args as String[] ) as Int32
 	var a as Int32[][]
 	a.append( { 1, 2 } )
@@ -81,7 +93,7 @@ function Main( args as String[] ) as Int32
 	b[0][1] = 5
 	b[1].append( 6 )
 	Grow( b )
-	std.io.println( Show( a ) + " " + Show( b ) )
+	std.io.println( "{} {}", Show( a ), Show( b ) )
 	var row = a as Row[]
 	std.io.println( Show( row ) + std.refl.typename( std.refl.typeof( row ) ) + std.refl.typename( std.refl.elementtype( Int32[][][] ) ) )
 	' Literals, constants and creation
@@ -91,7 +103,7 @@ function Main( args as String[] ) as Int32
 	var deep = { { { 1 }, { 2, 3 } }, { } } as Int32[][][]
 	deep[1].append( { 4 } )
 	deep[0][1][0] = 20
-	std.io.println( deep.size( ) as String + deep[0][1][0] as String + deep[1][0][0] as String )
+	std.io.println( "{}{}{}", deep.size( ), deep[0][1][0], deep[1][0][0] )
 	var made = Int32[][3]
 	made[2].append( 1 )
 	var filled = Int32[][2]( { 5, 6 } )
@@ -113,13 +125,13 @@ function Main( args as String[] ) as Int32
 	m.fill( { 0 } )
 	m.resize( 2 )
 	swap( m[0], m[1] )
-	std.io.println( Show( m ) + m.pop( ).size( ) as String )
+	std.io.println( "{}{}", Show( m ), m.pop( ).size( ) )
 	' Generic classes and functions
 	var s as Stack( of String[] )
 	s.Push( { "x", "é" } )
 	s.Push( { "z" } )
 	s.pop( )
-	std.io.println( First( s.pop( ) ) + First( First( a ) ) as String )
+	std.io.println( "{}{}", First( s.pop( ) ), First( First( a ) ) )
 	var o = std.some( { { 1 } } )
 	std.io.println( Show( o.value( ) ) )
 	' Fixed arrays inside, and of arrays
@@ -135,7 +147,7 @@ function Main( args as String[] ) as Int32
 	buckets[1].append( "one" )
 	var copy = buckets
 	copy[1].append( "two" )
-	std.io.println( total as String + buckets[1].size( ) as String + copy[1].size( ) as String + copy.size( ) as String )
+	std.io.println( "{}{}{}{}", total, buckets[1].size( ), copy[1].size( ), copy.size( ) )
 	' What can only be moved
 	if true then
 		var rs as Res[][]
@@ -145,7 +157,7 @@ function Main( args as String[] ) as Int32
 		rs.append( r1 )
 		rs.append( { Res( 3 ) } )
 		var out = rs.pop( )
-		std.io.print( "popped " + out[0].id as String + " " )
+		std.io.print( "popped {} ", out[0].id )
 		rs[0].pop( )
 		rs.clear( )
 		std.io.println( "cleared" )

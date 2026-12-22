@@ -65,17 +65,21 @@ endfunction
 class Cell
 	var size = 0
 	var name = ""
+
 	' The type does not have to be the first argument
 	function Cell( count as Int64, T as Type const )
 		size = count
 		name = refl.typename( T )
 	endfunction
+
 	function Text( ) as String
 		return "Cell of " + size as String + " " + name
 	endfunction
+
 	function As_( T as Type const ) as String
 		return size as T as String + " " + refl.typename( T )
 	endfunction
+
 	function Same( T as Type const ) as String
 		return As_( T )
 	endfunction
@@ -92,18 +96,18 @@ function Forward( T as Type const, text as String ) as String
 endfunction
 
 function Main( args as String[] ) as Int32
-	std.io.println( Forward( Int32, "42" ) + ", " + Forward( Float64, "1.5" ) )
+	std.io.println( "{}, {}", Forward( Int32, "42" ), Forward( Float64, "1.5" ) )
 	var fixed as Int32[const 4]
-	std.io.println( Count( String[], { "a", "b" } ) + ", " + Count( Int32[const 4], fixed ) )
-	std.io.println( Zero( Int64 ) as String + " " + Zero( Float64 ) as String + " [" + Zero( String ) + "] " + ( Zero( Int32[] ).size( ) + 7 ) as String )
-	std.io.println( Describe( Small, 255 ) + ", " + Describe( refl.typeof( 3 as Small ), 3 ) )
-	std.io.println( Labelled( Int16, 1 ) + ", " + Labelled( Int16, "a" ) )
-	std.io.println( refl.typename( refl.typeof( Zero( Point ) ) ) + ", " + Names( Int8 ) + ", " + Names( Int32, String ) )
-	std.io.println( Total( Int8, 2, 3 ) as String + " as " + refl.typename( Total( Int8, 1 ) ) )
-	std.io.println( Cell( 3, Int32 ).Text( ) + ", " + Cell( 4, Float64 ).Text( ) )
+	std.io.println( "{}, {}", Count( String[], { "a", "b" } ), Count( Int32[const 4], fixed ) )
+	std.io.println( "{} {} [{}] {}", Zero( Int64 ), Zero( Float64 ), Zero( String ), Zero( Int32[] ).size( ) + 7 )
+	std.io.println( "{}, {}", Describe( Small, 255 ), Describe( refl.typeof( 3 as Small ), 3 ) )
+	std.io.println( "{}, {}", Labelled( Int16, 1 ), Labelled( Int16, "a" ) )
+	std.io.println( "{}, {}, {}", refl.typename( refl.typeof( Zero( Point ) ) ), Names( Int8 ), Names( Int32, String ) )
+	std.io.println( "{} as {}", Total( Int8, 2, 3 ), refl.typename( Total( Int8, 1 ) ) )
+	std.io.println( "{}, {}", Cell( 3, Int32 ).Text( ), Cell( 4, Float64 ).Text( ) )
 	std.io.println( Tripled( Int32, 2 ) )
 	std.io.println( Cell( 3, Int32 ).Same( UInt8 ) )
 	var list = { 1, 2 }
-	std.io.println( refl.typename( String ) + ", " + refl.typename( refl.typeof( Zero( refl.typeof( list[0] )[] ) ) ) )
+	std.io.println( "{}, {}", refl.typename( String ), refl.typename( refl.typeof( Zero( refl.typeof( list[0] )[] ) ) ) )
 	return 0
 endfunction

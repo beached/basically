@@ -24,25 +24,29 @@
 ' assigning destroys the old value first, so ~same is printed twice
 class Tracked
 	var name = ""
+
 	function Tracked( n as String )
 		name = n
 	endfunction
+
 	function ~Tracked( )
-		std.io.println( "~" + name )
+		std.io.println( "~{}", name )
 	endfunction
 endclass
 
 function Take( t as Tracked )
 	var kept = t
-	std.io.println( "took " + kept.name )
+	std.io.println( "took {}", kept.name )
 endfunction
 
 ' Holds one Tracked, set with []=, which keeps the value it is given
 class Slot
 	var item = Tracked( "slot" )
+
 	operator []( index as Int64 ) as Tracked
 		return item
 	endoperator
+
 	operator []=( index as Int64, value as Tracked )
 		item = value
 	endoperator

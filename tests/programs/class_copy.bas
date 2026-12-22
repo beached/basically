@@ -8,8 +8,10 @@ endclass
 class Outer
 	var inner as Inner
 	var count = Int32( 2 )
+
 	function Outer( )
 	endfunction
+
 	function Outer( n as Int32 )
 		count = n
 		inner.value = n * 10

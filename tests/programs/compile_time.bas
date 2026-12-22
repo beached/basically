@@ -56,6 +56,7 @@ class Shape
 	var corners as Point[]
 	var origin as Point
 	private var secret = 7
+
 	function Secret( ) as Int64
 		return secret
 	endfunction
@@ -86,6 +87,7 @@ const shape = MakeShape( )
 function Five( ) as Int64
 	return Fib( 5 )
 endfunction
+
 const five = Five( )
 
 class Grid
@@ -96,12 +98,15 @@ endclass
 function Negative( ) as Int32
 	return -7
 endfunction
+
 function Small( ) as UInt8
 	return 200
 endfunction
+
 function Letter( ) as Char8
 	return 104 as Char8
 endfunction
+
 function Half( ) as Float32
 	return 2.5 as Float32
 endfunction

@@ -23,7 +23,7 @@ function Describe( ) as String
 endfunction
 
 function Main( args as String[] ) as Int32
-	std.io.println( std.target.arch + " " + std.target.os )
+	std.io.println( "{} {}", std.target.arch, std.target.os )
 	if std.target.arch = "x86_64" and std.target.os = "linux" then
 		std.io.println( "this target" )
 	elseif std.target.arch = "aarch64" then

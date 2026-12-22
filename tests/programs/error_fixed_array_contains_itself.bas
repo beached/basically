@@ -4,9 +4,11 @@ class Ring
 	var a as Ring[const 2][]
 	var b as Ring[][const 2]
 endclass
+
 class Bad
 	var a as Bad[const 2]
 endclass
+
 function Main( args as String[] ) as Int32
 	return 0
 endfunction

@@ -3,6 +3,7 @@
 ' group, and the size is read before each iteration
 class Counter
 	var n = Int64( 0 )
+
 	function Bump( )
 		n = n + 1
 	endfunction

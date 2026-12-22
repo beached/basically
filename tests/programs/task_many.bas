@@ -4,6 +4,7 @@
 ' Many tasks at once: errors, detached and dropped tasks, tasks that wait for tasks
 const words = { "naïve", "café", "日本語" }
 const title = "Grüße"
+
 function Work( n as Int64 ) as String
 	if n % 5 = 0 then
 		throw "bad " + n as String
@@ -13,6 +14,7 @@ function Work( n as Int64 ) as String
 	endif
 	return title + words[n % 3] + title.size( ) as String + words[n % 3].size( ) as String
 endfunction
+
 function Tree( depth as Int64 ) as Int64
 	if depth = 0 then
 		return 1
@@ -24,6 +26,7 @@ function Tree( depth as Int64 ) as Int64
 	endif
 	return std.task.wait( left ) + std.task.wait( right )
 endfunction
+
 function Main( args as String[] ) as Int32
 	var good = 0
 	var texts = 0
@@ -47,7 +50,7 @@ function Main( args as String[] ) as Int32
 			endtry
 		next
 	next
-	std.io.println( good as String + " " + texts as String + " " + numbers as String )
+	std.io.println( "{} {} {}", good, texts, numbers )
 	std.io.println( Tree( 10 ) as String )
 	return 0
 endfunction

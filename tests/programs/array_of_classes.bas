@@ -4,15 +4,18 @@
 class Guard
 	var armed = false
 	var id = Int64( 0 )
+
 	function Guard( a as Boolean, n as Int64 )
 		armed = a
 		id = n
 	endfunction
+
 	function ~Guard( )
 		if armed then
 			precondition_violation( )
 		endif
 	endfunction
+
 	function Disarm( )
 		armed = false
 	endfunction
@@ -21,12 +24,15 @@ endclass
 class Point
 	var x = Int64( 0 )
 	var y = Int64( 0 )
+
 	function Point( )
 	endfunction
+
 	function Point( a as Int64, b as Int64 )
 		x = a
 		y = b
 	endfunction
+
 	function Move( d as Int64 )
 		x = x + d
 	endfunction

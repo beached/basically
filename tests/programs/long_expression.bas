@@ -5,6 +5,6 @@
 ' operand checked as, this took time exponential in the chain's length
 function Main( args as String[] ) as Int32
 	var s = "x"
-	std.io.println( s + s + s + s + s + s + s + s + s + s + s + s + s + s + s + "-" + "-" + "-" + "-" + "-" + "-" + "-" + "-" + "-" + "-" + "-" + "-" + "-" + "-" + "-" )
+	std.io.println( "{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}---------------", s, s, s, s, s, s, s, s, s, s, s, s, s, s, s )
 	return 0
 endfunction

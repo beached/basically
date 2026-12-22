@@ -2,9 +2,11 @@
 ' Destroying an array destroys its elements
 class Guard
 	var armed = false
+
 	function Arm( )
 		armed = true
 	endfunction
+
 	function ~Guard( )
 		if armed then
 			precondition_violation( )
