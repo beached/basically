@@ -960,6 +960,7 @@ namespace daw::basically::ast {
 			state.storage[&param] = slot;
 			state.debug_variable( param, param.name, param.checked_type, slot, next_arg );
 		}
+		state.load_captures( *this );
 		state.try_targets.clear( );
 		state.error_slot = nullptr;
 		if( state.can_throw( *this ) ) {

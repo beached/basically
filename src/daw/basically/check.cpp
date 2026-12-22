@@ -181,6 +181,16 @@ namespace daw::basically::check {
 			std::map<std::string, ASTNodeStatementFunctionUser *> instance_cache{ };
 			/// The type of each FUNCTION name used as a value
 			std::map<std::string, TypePtr> function_objects{ };
+			/// The variables lambdas capture, which are never moved from, as a
+			/// lambda refers to them
+			std::set<ASTNode const *> captured_variables{ };
+			/// The function each lambda was made in, by its class
+			std::map<ASTNodeStatementClass const *, ASTNodeStatementFunctionUser const *> lambda_made_in{ };
+			/// How many lambdas each line has, for their names
+			std::map<std::pair<ast::SourceFile, std::uint32_t>, unsigned> lambdas_on_line{ };
+			/// Whether a lambda's function changes a capture, worked out once
+			mutable std::map<ASTNode const *, bool> capture_changes{ };
+			mutable std::set<ASTNode const *> capture_changes_in_progress{ };
 			/// The copies of functions with a pack, by the function and the number of
 			/// arguments in the pack
 			std::map<std::string, ASTNodeStatementFunctionUser *> expansions{ };
@@ -235,6 +245,9 @@ namespace daw::basically::check {
 
 			/// Where a message comes from: In FUNCTION Name, or In OPERATOR Name
 			[[nodiscard]] std::string context_label( ASTNodeStatementFunctionUser const &f ) const {
+				if( f.owner and f.owner->name.starts_with( "lambda at " ) ) {
+					return std::format( "In the {}", f.owner->name );
+				}
 				constexpr auto value_prefix = std::string_view( "function " );
 				if( f.owner and f.owner->name.starts_with( value_prefix ) ) {
 					// The OPERATOR () of a FUNCTION's name used as a value
@@ -550,6 +563,11 @@ namespace daw::basically::check {
 			}
 
 			[[nodiscard]] bool compute_needs_destroy( class_info &ci ) {
+				if( ci.is_lambda ) {
+					// Its copies own copies of the variables
+					ci.needs_destroy = not ci.captures.empty( );
+					return ci.needs_destroy;
+				}
 				if( ci.destructor ) {
 					ci.needs_destroy = true;
 					return true;
@@ -1648,6 +1666,12 @@ namespace daw::basically::check {
 				  &f, not f.result_type and not f.is_constructor and not f.is_destructor };
 				auto *saved = std::exchange( ctx, &context );
 				ctx->scopes.emplace_back( );
+				if( auto const *lc = lambda_class_of( f ); lc ) {
+					// The variables it captures, which its body uses by name
+					for( auto const &c : lc->captures ) {
+						declare( c.decl->name, c.decl.get( ) );
+					}
+				}
 				for( auto const &param : f.params ) {
 					declare( param->name, param.get( ) );
 				}
@@ -2365,6 +2389,148 @@ namespace daw::basically::check {
 				                    []( auto const *f ) { return f->name == "()"; } );
 			}
 
+			/// The lambda class a function belongs to, or null
+			[[nodiscard]] class_info const *lambda_class_of( ASTNodeStatementFunctionUser const &f ) const {
+				if( not f.owner ) {
+					return nullptr;
+				}
+				auto const t = prog.types.find( f.owner->name, 0 );
+				auto const it = t ? prog.classes.find( t ) : prog.classes.end( );
+				return it != prog.classes.end( ) and it->second.is_lambda ? &it->second : nullptr;
+			}
+
+			/// The lambda class of a type, or null
+			[[nodiscard]] class_info const *lambda_class_of( TypePtr t ) const {
+				auto const it = t ? prog.classes.find( t ) : prog.classes.end( );
+				return it != prog.classes.end( ) and it->second.is_lambda ? &it->second : nullptr;
+			}
+
+			/// Whether a value of the type refers to variables: a lambda that
+			/// captures some, or an array of them.  Such a value is copied, never
+			/// moved, so that only the lambda made where the variables are refers
+			/// to them, and every copy has its own
+			[[nodiscard]] bool holds_captures( TypePtr t ) const {
+				if( not t ) {
+					return false;
+				}
+				if( is_array( t ) or is_fixed_array( t ) ) {
+					return holds_captures( prog.types.element_of( t ) );
+				}
+				auto const *lc = lambda_class_of( t );
+				return lc and not lc->captures.empty( );
+			}
+
+			/// FUNCTION( params ) ...: an object of a class of its own, with the
+			/// function as its OPERATOR ().  It refers to each variable of the
+			/// function it is in that its body names, so that it and the function
+			/// use the same variable
+			TypePtr check_lambda( ASTNodeExpressionLambda &l ) {
+				if( l.lambda_class ) {
+					return find_type( l.lambda_class->name, 0 );
+				}
+				// The names its body uses and declares, found by copying it
+				auto names = ast::name_collector( );
+				{
+					auto *saved = std::exchange( ast::collecting_names, &names );
+					try {
+						(void)l.function->body->clone( );
+					} catch( ... ) {
+						ast::collecting_names = saved;
+						throw;
+					}
+					ast::collecting_names = saved;
+				}
+				for( auto const &param : l.function->params ) {
+					names.declared.insert( param->name );
+				}
+				auto captures = std::vector<lambda_capture>( );
+				auto seen = std::set<std::string>( );
+				for( auto const &name : names.used ) {
+					if( not ctx or names.declared.contains( name ) or not seen.insert( name ).second ) {
+						continue;
+					}
+					auto *ci = current_class( );
+					bool const captured = is_me( name ) ? ci != nullptr or find_local( name ) != nullptr
+					                                    : find_local( name ) != nullptr or
+					                                        ( ci and find_member( *ci, name ) != nullptr );
+					if( not captured ) {
+						continue;
+					}
+					auto source = daw::make_unique<ASTNodeIdentifier>( name );
+					source->line = l.line;
+					source->file = l.file;
+					auto const t = check_expr( *source, nullptr );
+					fail_if( not t, std::format( "The lambda cannot capture {}, which has no value", name ) );
+					auto decl = daw::make_unique<ASTNodeStatementFunctionParam>( name );
+					decl->is_mutable = true;
+					decl->checked_type = t;
+					decl->line = l.line;
+					decl->file = l.file;
+					captured_variables.insert( source->declaration );
+					captures.push_back( lambda_capture{ std::move( decl ), std::move( source ) } );
+				}
+				auto &count = lambdas_on_line[{ l.file, l.line }];
+				++count;
+				auto name = std::format( "lambda at {}line {}", l.file == ast::SourceFile::Prelude ? "prelude " : "",
+				                         l.line );
+				if( count > 1 ) {
+					name += std::format( " #{}", count );
+				}
+				auto c = daw::make_unique<ASTNodeStatementClass>( name );
+				c->line = l.line;
+				c->file = l.file;
+				c->append_operator( daw::make_unique<ASTNodeStatementOperator>( clone_node( l.function ), 0U ) );
+				auto &decl = *c;
+				prog.function_classes.push_back( std::move( c ) );
+				register_class( decl );
+				auto const t = find_type( decl.name, 0 );
+				auto &ci = prog.classes.at( t );
+				ci.is_lambda = true;
+				ci.captures = std::move( captures );
+				collect_class( ci );
+				for( auto *f : class_functions( ci ) ) {
+					prepare_signature( *f );
+				}
+				classify_constructors( ci );
+				if( not ci.captures.empty( ) ) {
+					// Only the lambda expression makes one
+					ci.has_default_constructor = false;
+				}
+				ensure_members( ci );
+				(void)compute_needs_destroy( ci );
+				(void)compute_copyable( ci );
+				lambda_made_in[&decl] = ctx ? ctx->function : nullptr;
+				l.lambda_class = &decl;
+				// A function whose parameters all have types is checked here, where
+				// its errors belong
+				if( auto *op = ci.methods.front( ); not op->is_generic( ) ) {
+					ensure_checked( *op );
+				}
+				return t;
+			}
+
+			/// Whether a lambda's function, or any typed copy of it, changes the
+			/// variable it captures as capture
+			[[nodiscard]] bool lambda_changes( class_info const &lc, ASTNodeStatementFunctionParam const *capture ) const {
+				if( auto it = capture_changes.find( capture ); it != capture_changes.end( ) ) {
+					return it->second;
+				}
+				if( not capture_changes_in_progress.insert( capture ).second ) {
+					// A lambda used in its own function
+					return false;
+				}
+				bool result = false;
+				for( auto const *f : prog.functions ) {
+					if( f->owner == lc.decl and changes( f->body.get( ), capture, *f ) ) {
+						result = true;
+						break;
+					}
+				}
+				capture_changes_in_progress.erase( capture );
+				capture_changes[capture] = result;
+				return result;
+			}
+
 			/// A FUNCTION's name used as a value: an object of a CLASS with no
 			/// members, whose OPERATOR ()( ...args ) calls the function.  The call's
 			/// arguments choose among its overloads, as a call by name does
@@ -2407,6 +2573,9 @@ namespace daw::basically::check {
 				auto const t = find_type( decl.name, 0 );
 				auto &ci = prog.classes.at( t );
 				collect_class( ci );
+				for( auto *f : class_functions( ci ) ) {
+					prepare_signature( *f );
+				}
 				classify_constructors( ci );
 				ensure_members( ci );
 				(void)compute_needs_destroy( ci );
@@ -3176,8 +3345,13 @@ namespace daw::basically::check {
 				if( auto *p = dynamic_cast<ASTNodeIdentifier *>( &e ); p ) {
 					auto const &name = p->identifier_name;
 					if( is_me( name ) ) {
+						if( auto const *decl = find_local( name ); decl ) {
+							// In a lambda made in a member function: the object it captures
+							p->declaration = decl;
+							return decl_type( decl );
+						}
 						auto *ci = current_class( );
-						fail_if( not ci, "self can only be used in the functions of a CLASS" );
+						fail_if( not ci or ci->is_lambda, "self can only be used in the functions of a CLASS" );
 						// self's declaration is the member function it is in
 						p->declaration = ctx->function;
 						return ci->type;
@@ -3327,6 +3501,9 @@ namespace daw::basically::check {
 				}
 				if( auto *p = dynamic_cast<ASTNodeExpressionIndex *>( &e ); p ) {
 					return check_index( *p, false );
+				}
+				if( auto *p = dynamic_cast<ASTNodeExpressionLambda *>( &e ); p ) {
+					return check_lambda( *p );
 				}
 				if( auto *p = dynamic_cast<ASTNodeExpressionCall *>( &e ); p ) {
 					if( not p->object_call and not creates_array( *p ) ) {
@@ -4111,6 +4288,8 @@ namespace daw::basically::check {
 				any_allowed = t.value.get( );
 				auto const thrown = check_expr( *t.value, nullptr );
 				fail_if( not thrown, "THROW needs a value" );
+				fail_if( holds_captures( thrown ),
+				         "A lambda that captures variables cannot be thrown, as it refers to them" );
 				if( is_any( thrown ) ) {
 					// The original error, with its type, as THROW without a value in
 					// its CATCH
@@ -4546,6 +4725,21 @@ namespace daw::basically::check {
 			                            ASTNodeStatementFunctionUser const &self ) const {
 				if( not n ) {
 					return false;
+				}
+				if( dynamic_cast<ASTNodeIdentifier const *>( n ) or dynamic_cast<ASTNodeExpressionLambda const *>( n ) ) {
+					// A lambda made in this function changes the variables its function
+					// changes, wherever it is called
+					auto const *e = static_cast<ASTNodeExpression const *>( n );
+					if( auto const *lc = lambda_class_of( e->checked_type ); lc ) {
+						auto const it = lambda_made_in.find( lc->decl );
+						if( it != lambda_made_in.end( ) and it->second == &self ) {
+							for( auto const &c : lc->captures ) {
+								if( changed_root( c.source.get( ), self ) == root and lambda_changes( *lc, c.decl.get( ) ) ) {
+									return true;
+								}
+							}
+						}
+					}
 				}
 				auto any = [&]( auto const &nodes ) {
 					for( auto const &item : nodes ) {
@@ -5372,6 +5566,11 @@ namespace daw::basically::check {
 					// Answered when compiling, so nothing is evaluated
 					return;
 				}
+				if( dynamic_cast<ASTNodeExpressionLambda const *>( n ) ) {
+					// Making one only records where its variables are.  Calling it is a
+					// call of its OPERATOR ()
+					return;
+				}
 				fail( std::format( "Unexpected {} while finding what can be thrown", node_kind( *n ) ) );
 			}
 
@@ -5438,12 +5637,14 @@ namespace daw::basically::check {
 				auto vars = decl_set( );
 				collect_vars( f.body.get( ), vars );
 				for( auto const *v : vars ) {
-					if( object_type( static_cast<ASTNodeStatementVar const *>( v )->checked_type ) ) {
+					auto const vt = static_cast<ASTNodeStatementVar const *>( v )->checked_type;
+					if( object_type( vt ) and not captured_variables.contains( v ) and not holds_captures( vt ) ) {
 						moving.movable.insert( v );
 					}
 				}
 				for( auto const &p : f.params ) {
-					if( object_type( p->checked_type ) and not p->is_mutable ) {
+					if( object_type( p->checked_type ) and not p->is_mutable and
+					    not captured_variables.contains( p.get( ) ) and not holds_captures( p->checked_type ) ) {
 						moving.movable.insert( p.get( ) );
 					}
 				}
@@ -5610,6 +5811,7 @@ namespace daw::basically::check {
 				}
 				analyse_throws( );
 				analyse_changes( );
+				restrict_lambda_copies( );
 				analyse_moves( );
 				for( auto const &[t, ci] : prog.classes ) {
 					for( auto const *f : ci.conversions ) {
@@ -5619,6 +5821,31 @@ namespace daw::basically::check {
 					}
 				}
 				mark_all_changed_elements( );
+			}
+
+			/// A lambda that changes a member of self, or self, cannot be copied: a
+			/// copy has its own copy of self's members, which it could only read
+			void restrict_lambda_copies( ) {
+				for( auto &[t, ci] : prog.classes ) {
+					if( not ci.is_lambda ) {
+						continue;
+					}
+					for( auto &c : ci.captures ) {
+						c.changed = lambda_changes( ci, c.decl.get( ) );
+					}
+					for( auto const &c : ci.captures ) {
+						auto const *source = c.source->declaration;
+						bool const of_self = prog.member_of.contains( source ) or
+						                     dynamic_cast<ASTNodeStatementFunctionUser const *>( source );
+						if( of_self and c.changed ) {
+							ci.copyable = false;
+							ci.not_copyable_reason = std::format(
+							  "it changes {}, which is {}, and a copy of a lambda can only read self and its members",
+							  c.decl->name, is_me( c.decl->name ) ? "the object" : "a member of self" );
+							break;
+						}
+					}
+				}
 			}
 
 			/// OPERATOR [] gives an element and OPERATOR []= changes one.  Neither

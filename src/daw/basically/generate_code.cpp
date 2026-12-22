@@ -167,6 +167,20 @@ namespace daw::basically::compile {
 		return root and prog->member_of.contains( root ) ? current_function : root;
 	}
 
+	bool generate_code_state::lambda_changes( ast::ASTNodeExpression const &arg,
+	                                          ast::ASTNode const *root ) const {
+		auto const it = prog->classes.find( arg.checked_type );
+		if( it == prog->classes.end( ) or not it->second.is_lambda ) {
+			return false;
+		}
+		for( auto const &c : it->second.captures ) {
+			if( c.changed and root_of( *c.source ) == root ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	llvm::Value *generate_code_state::call(
 	  ast::ASTNodeStatementFunctionUser const &f,
 	  std::vector<ast::ASTNodeExpression const *> const &args, llvm::Value *me,
@@ -318,7 +332,8 @@ namespace daw::basically::compile {
 				auto const *root = root_of( arg );
 				bool aliased = root and f.mutates_me and root == me_root;
 				for( std::size_t m = 0; m < f.params.size( ) and root; ++m ) {
-					aliased = aliased or ( f.params[m]->is_mutable and root_of( argument( m ) ) == root );
+					aliased = aliased or ( f.params[m]->is_mutable and root_of( argument( m ) ) == root ) or
+					          lambda_changes( argument( m ), root );
 				}
 				bool const gives = owned and param.is_owned;
 				bool const copy = gives or aliased or can_borrow( param.checked_type );
@@ -364,7 +379,8 @@ namespace daw::basically::compile {
 				bool aliased = root and f.mutates_me and root == me_root;
 				for( std::size_t m = 0; m < f.params.size( ) and root; ++m ) {
 					aliased = aliased or ( f.params[m]->is_mutable and
-					                       root_of( argument( m ) ) == root );
+					                       root_of( argument( m ) ) == root ) or
+					          lambda_changes( argument( m ), root );
 				}
 				if( aliased ) {
 					require_copyable( param.checked_type, &arg );
@@ -456,6 +472,12 @@ namespace daw::basically::compile {
 		auto const &ci = class_info( t );
 		auto *st = llvm::StructType::create( ctx, "class." + ci.decl->name );
 		class_types[t] = st;
+		if( ci.is_lambda ) {
+			// For each variable it captures: where it is, and the copy of it the
+			// lambda owns, or null when it refers to the function's variable
+			st->setBody( std::vector<llvm::Type *>( ci.captures.size( ) * 2, llvm::PointerType::getUnqual( ctx ) ) );
+			return st;
+		}
 		struct field {
 			llvm::Type *type;
 			ast::ASTNode const *member;
@@ -607,6 +629,10 @@ namespace daw::basically::compile {
 			}
 			return result;
 		};
+		if( auto const *l = dynamic_cast<ast::ASTNodeExpressionLambda const *>( &e ); l ) {
+			build_lambda( *l, dest );
+			return;
+		}
 		if( auto const *c = dynamic_cast<ast::ASTNodeExpressionFunctionCall const *>( &e ); c and c->object_call ) {
 			generate_into( *c->object_call, dest );
 			return;
@@ -782,7 +808,9 @@ namespace daw::basically::compile {
 		while( auto const *b = dynamic_cast<ast::ASTNodeExpressionBracketed const *>( e ) ) {
 			e = b->expression.get( );
 		}
-		if( auto const *id = dynamic_cast<ast::ASTNodeIdentifier const *>( e ); id ) {
+		if( ci.is_lambda ) {
+			// A lambda is never moved, so there is nothing more to say
+		} else if( auto const *id = dynamic_cast<ast::ASTNodeIdentifier const *>( e ); id ) {
 			auto const *decl = id->declaration;
 			auto const *param = dynamic_cast<ast::ASTNodeStatementFunctionParam const *>( decl );
 			if( prog->member_of.contains( decl ) ) {
@@ -805,6 +833,10 @@ namespace daw::basically::compile {
 		}
 		auto const where =
 		  current_function ? std::format( "In {}: ", current_function->name ) : std::string( );
+		if( ci.is_lambda ) {
+			impl::do_error( std::format( "{}The {} cannot be copied or returned, as {}", where, t->display_name( ),
+			                             ci.not_copyable_reason ) );
+		}
 		impl::do_error( std::format( "{}{} cannot be copied, as {}.{}", where, t->display_name( ),
 		                             ci.not_copyable_reason, why ) );
 	}
@@ -1202,6 +1234,13 @@ namespace daw::basically::compile {
 			push_scope( );
 		};
 		for( auto const &[t, ci] : prog->classes ) {
+			if( ci.is_lambda and not ci.captures.empty( ) ) {
+				// Only the lambda expression makes one
+				begin( init_functions.at( t ) );
+				builder.CreateRetVoid( );
+				define_lambda_functions( t );
+				continue;
+			}
 			// Member initializers, in declaration order
 			auto *init = init_functions.at( t );
 			begin( init );

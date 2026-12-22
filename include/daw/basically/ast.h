@@ -13,3 +13,4 @@
 #include "ast/ast_node_block.h"
 #include "ast/ast_node_expressions.h"
 #include "ast/ast_node_statements.h"
+#include "ast/ast_node_expression_lambda.h"

@@ -199,10 +199,16 @@ namespace daw::basically::ast {
 	}
 
 	daw::unique_ptr<ASTNode> ASTNodeExpressionFunctionCall::clone( ) const {
+		if( collecting_names ) {
+			collecting_names->used.push_back( identifier );
+		}
 		return daw::make_unique<ASTNodeExpressionFunctionCall>( identifier, clone_arguments( params ) );
 	}
 
 	daw::unique_ptr<ASTNode> ASTNodeIdentifier::clone( ) const {
+		if( collecting_names ) {
+			collecting_names->used.push_back( identifier_name );
+		}
 		if( auto const *x = current_expansion; x and x->members ) {
 			if( identifier_name == x->variable and x->member ) {
 				auto const &v = identifier_name;
@@ -253,6 +259,9 @@ namespace daw::basically::ast {
 	}
 
 	daw::unique_ptr<ASTNode> ASTNodeStatementLoopForEach::clone( ) const {
+		if( collecting_names ) {
+			collecting_names->declared.insert( element );
+		}
 		auto *x = current_expansion;
 		auto const *id = dynamic_cast<ASTNodeIdentifier const *>( group.get( ) );
 		if( not x or not id or id->identifier_name != x->pack ) {

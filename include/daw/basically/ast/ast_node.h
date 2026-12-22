@@ -20,8 +20,10 @@
 #include <limits>
 #include <llvm/IR/Value.h>
 #include <memory>
+#include <set>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace daw::basically::compile {
 	struct generate_code_state;
@@ -30,6 +32,16 @@ namespace daw::basically::compile {
 namespace daw::basically::ast {
 	/// Where a node's source is
 	enum class SourceFile : std::uint8_t { Program, Prelude };
+
+	/// While a lambda's body is cloned to find what it captures: the names it
+	/// uses, in order, and the names it declares
+	struct name_collector {
+		std::vector<std::string> used{ };
+		std::set<std::string> declared{ };
+	};
+
+	/// The collector the body being cloned records into, or null
+	inline thread_local name_collector *collecting_names = nullptr;
 
 	struct ASTNode {
 		/// The line it starts on, counting from 1, or 0 when it was made by the

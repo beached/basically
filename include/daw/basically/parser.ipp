@@ -411,8 +411,18 @@ namespace daw::basically::parser {
 		}
 
 		[[nodiscard]] constexpr ast::ASTNodeExpressionPtr
+		parse_lambda( lexer_range &lex_parts, parser_state &state, bool is_unsafe );
+
+		[[nodiscard]] constexpr ast::ASTNodeExpressionPtr
 		parse_primary( lexer_range &lex_parts, parser_state &state ) {
 			switch( lex_parts[0].type ) {
+			case LexTypes::Function:
+				return parse_lambda( lex_parts, state, false );
+			case LexTypes::Unsafe:
+				daw_fail_if( lex_parts[1].type != LexTypes::Function,
+				             "Unexpected token in expression: UNSAFE in an expression comes before FUNCTION" );
+				lex_parts.remove_prefix( );
+				return parse_lambda( lex_parts, state, true );
 			case LexTypes::LeftBracket: {
 				lex_parts.remove_prefix( );
 				auto result =
@@ -511,7 +521,6 @@ namespace daw::basically::parser {
 			case LexTypes::Finally:
 			case LexTypes::For:
 			case LexTypes::ForEach:
-			case LexTypes::Function:
 			case LexTypes::If:
 			case LexTypes::In:
 			case LexTypes::Intrinsic:
@@ -540,7 +549,6 @@ namespace daw::basically::parser {
 			case LexTypes::Throw:
 			case LexTypes::To:
 			case LexTypes::Try:
-			case LexTypes::Unsafe:
 			case LexTypes::Until:
 			case LexTypes::WEnd:
 			case LexTypes::While:
@@ -1769,6 +1777,54 @@ namespace daw::basically::parser {
 			auto result = parse_block<EndOfBody>( lex_parts, state );
 			state.loop_depth = loop_depth;
 			state.catch_depth = catch_depth;
+			return result;
+		}
+
+		/// FUNCTION( params ) {AS Type} expression, or FUNCTION( params ) {AS
+		/// Type} at the end of a line, then a body and ENDFUNCTION.  In the one
+		/// line form, target = value assigns, as a statement does, and anything
+		/// else is the result
+		[[nodiscard]] constexpr ast::ASTNodeExpressionPtr
+		parse_lambda( lexer_range &lex_parts, parser_state &state, bool is_unsafe ) {
+			auto const line = lex_parts[0].line;
+			expect( lex_parts, LexTypes::Function, "Expected FUNCTION" );
+			auto func = daw::make_unique<ast::ASTNodeStatementFunctionUser>( "()" );
+			locate( func, line, state );
+			func->is_unsafe = is_unsafe;
+			func->params = parse_parameters( lex_parts, state );
+			for( auto &param : func->params ) {
+				locate( param, line, state );
+			}
+			if( accept( lex_parts, LexTypes::As ) ) {
+				func->set_result_type( parse_type( lex_parts, state ) );
+			}
+			if( lex_parts[0].type == LexTypes::EndOfLine ) {
+				lex_parts.remove_prefix( );
+				func->body = parse_body<LexTypes::EndFunction>( lex_parts, state );
+				func->end_line = lex_parts[0].line;
+				expect( lex_parts, LexTypes::EndFunction, "Expected ENDFUNCTION at the end of the lambda" );
+			} else {
+				auto const body_line = lex_parts[0].line;
+				auto lhs = parse_unary( lex_parts, state );
+				auto statement = ast::ASTNodePtr( );
+				if( lex_parts[0].type == LexTypes::Equal and is_assignable( lhs.get( ) ) ) {
+					// target = value assigns.  A comparison is written in brackets
+					lex_parts.remove_prefix( );
+					auto rhs = parse_binary( lex_parts, state, max_precedence );
+					statement = daw::make_unique<ast::ASTNodeExpressionOperatorBuiltinAssignment>(
+					  std::move( lhs ), std::move( rhs ) );
+				} else {
+					statement = daw::make_unique<ast::ASTNodeStatementReturn>(
+					  parse_binary_rest( lex_parts, state, std::move( lhs ), max_precedence ) );
+				}
+				statement->line = body_line;
+				statement->file = state.file;
+				func->body = daw::make_unique<ast::ASTNodeBlock>( );
+				func->body->append( std::move( statement ) );
+				func->end_line = body_line;
+			}
+			auto result = daw::make_unique<ast::ASTNodeExpressionLambda>( std::move( func ) );
+			locate( result, line, state );
 			return result;
 		}
 

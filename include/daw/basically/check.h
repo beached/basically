@@ -24,6 +24,16 @@
 
 namespace daw::basically::check {
 	/// What the checking pass knows about a class
+	/// A variable a lambda captures.  In the lambda's function it is decl, a
+	/// MUTABLE parameter named for the variable, which refers to it.  source is
+	/// the variable's name where the lambda is made, which gives the place
+	struct lambda_capture {
+		daw::unique_ptr<ast::ASTNodeStatementFunctionParam> decl{ };
+		ast::ASTNodeIdentifierPtr source{ };
+		/// Whether the lambda's function changes it, set by the checking pass
+		bool changed = false;
+	};
+
 	struct class_info {
 		ast::ASTNodeStatementClass const *decl = nullptr;
 		TypePtr type = nullptr;
@@ -51,6 +61,11 @@ namespace daw::basically::check {
 		bool copyable = true;
 		/// Why it cannot be copied, for errors: the member that stops it
 		std::string not_copyable_reason{ };
+		/// For a lambda's class: that it is one, and the variables it captures.
+		/// Its objects hold, for each, where the variable is, and the copy of it
+		/// that they own, if any
+		bool is_lambda = false;
+		std::vector<lambda_capture> captures{ };
 	};
 
 	/// Something that compiles but is likely a mistake, and where it is

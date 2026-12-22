@@ -16,6 +16,7 @@ namespace daw::basically::ast {
 	  compile::generate_code_state &state ) const {
 		if( gives_nothing ) {
 			(void)expression->generate_code( state );
+			state.flush_temporaries( 0 );
 		}
 		if( not expression or gives_nothing ) {
 			state.emit_cleanups( 0 );
@@ -41,6 +42,13 @@ namespace daw::basically::ast {
 				state.move_object( t, state.current_sret, moved );
 				state.flush_temporaries( 0 );
 				state.emit_cleanups( 0, id->declaration );
+			} else if( state.holds_captures( t ) and not id ) {
+				// A lambda refers to the function's variables, which end now, so the
+				// caller gets a copy, which has copies of them
+				auto *made = state.object_temporary( *expression );
+				state.copy_object( t, state.current_sret, made );
+				state.flush_temporaries( 0 );
+				state.emit_cleanups( 0 );
 			} else {
 				state.generate_into( *expression, state.current_sret );
 				state.flush_temporaries( 0 );

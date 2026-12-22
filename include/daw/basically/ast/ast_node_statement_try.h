@@ -36,6 +36,9 @@ namespace daw::basically::ast {
 		explicit ASTNodeCatch( ) = default;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			if( collecting_names ) {
+				collecting_names->declared.insert( variable );
+			}
 			auto result = daw::make_unique<ASTNodeCatch>( );
 			result->variable = variable;
 			result->type = clone_node( type );

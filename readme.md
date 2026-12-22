@@ -882,6 +882,46 @@ function Main( args as String[] ) as Int32
 endfunction
 ```
 
+### Lambdas
+* `function( parameters ) {as Type} expression` is a lambda written on one line, whose result is the expression.  In it, `target = value` assigns, as a statement does, so a comparison is written in brackets: `function( v ) ( v = 3 )`
+* When the line ends after the parameters, or after `as Type`, the lambda's body is the lines up to `endfunction`
+* A lambda is an object of a class of its own, whose `operator ()` is its function (see [Callable Objects](#callable-objects)).  Untyped parameters make it generic, and packs work.  `unsafe function( … )` is an unsafe lambda.  Its type's name is `lambda at line N`
+* A lambda captures the variables of the function it is in that its body names: local variables, parameters, `foreach` elements, `self` and `self`'s members.  It refers to them, so while that function runs, the lambda and the function use the same variable: a change made by either is seen by both
+* A lambda is never moved, only copied, and a copy has its own copy of each variable, made when it is copied.  So a lambda that leaves the function, whether returned or kept by a function it was given to, is a copy with its own variables, and no lambda refers to a function that has ended
+* A lambda that changes `self` or a member of `self` cannot be copied or returned, as a copy of it could only read its copies of them
+* A lambda that changes a variable counts as changing it wherever it is passed or called, so a read-only argument that is that variable is a copy, as it is when the same variable is also a `mutable` argument
+* A variable a lambda captures is never moved from, as the lambda refers to it.  A lambda that captures variables cannot be thrown
+
+```basic
+function Each( values, f )
+	foreach v in values
+		f( v )
+	next
+endfunction
+
+function MakeCounter( )
+	var count = 0
+	return function( ) as Int64      ' the copy returned has its own count
+		count = count + 1
+		return count
+	endfunction
+endfunction
+
+function Main( args as String[] ) as Int32
+	var total = 0
+	Each( { 1, 2, 3 }, function( v ) total = total + v )
+	std.io.Print( total as String )                       ' 6
+	var limit = 3
+	var below = function( v ) v < limit
+	limit = 10
+	std.io.Print( below( 5 ) as String )                  ' TRUE: it sees limit change
+	var counter = MakeCounter( )
+	counter( )
+	std.io.Print( counter( ) as String )                  ' 2
+	return 0
+endfunction
+```
+
 ## Foreign Function Interface
 * Only the C calling convention is supported.  C++ is reached via `extern "C"` wrappers
 * Foreign functions are declared with `declare function name lib "library" {alias "c_name"} ( parameters ) {as Type}`.  The library is linked at build time
@@ -1023,7 +1063,7 @@ endfunction
 * Reflection queries work on imported types the same as on Basically classes
 
 ### Later
-* Callbacks, once the language has function values
+* C callbacks: a lambda that captures nothing, or a function's name, as a C function pointer
 * Exporting Basically functions to C, which will need explicit parameter rules
 * Loading shared libraries at runtime
 
@@ -1033,4 +1073,4 @@ endfunction
 * **Stack traces.**  How the compiler's knowledge of the whole program is used to produce them
 * **Narrowing by bits.**  Functions that narrow an integer by keeping its least or most significant bits, as opposed to the checked `as`
 * **Generic classes.**  `Optional` needs generic classes in the prelude, so their syntax is needed now.  Arrays are built in and do not need them
-* **Not yet designed.**  Modules and imports, enums, and function values
+* **Not yet designed.**  Modules and imports, and enums

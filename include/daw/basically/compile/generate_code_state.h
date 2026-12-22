@@ -39,6 +39,7 @@ namespace daw::basically::ast {
 	struct ASTNodeExpressionMethodCall;
 	struct ASTNodeExpressionValueString;
 	struct ASTNodeStatementConst;
+	struct ASTNodeExpressionLambda;
 	struct ASTNodeStatementFunctionUser;
 	struct ASTNodeStatementLoopForEach;
 	struct ASTNodeStatementVar;
@@ -244,6 +245,19 @@ namespace daw::basically::compile {
 		/// A fixed array's functions: making each element when they are objects,
 		/// copying, and destroying when the elements need it
 		void define_fixed_functions( check::TypePtr t );
+		/// A lambda's copy, which copies each variable it refers to into storage
+		/// of its own, and its destroy, which frees those.  In lambdas.cpp
+		void define_lambda_functions( check::TypePtr t );
+		/// Makes a lambda in dest: where each variable it captures is
+		void build_lambda( ast::ASTNodeExpressionLambda const &l, llvm::Value *dest );
+		/// In a lambda's function: each capture refers to where its object says
+		void load_captures( ast::ASTNodeStatementFunctionUser const &f );
+		/// Whether a value of the type refers to variables: a lambda that captures
+		/// some, or an array of them.  It is copied rather than moved
+		[[nodiscard]] bool holds_captures( check::TypePtr t ) const;
+		/// Whether an argument is a lambda that changes the variable root, which
+		/// makes a read-only argument that is root a copy
+		[[nodiscard]] bool lambda_changes( ast::ASTNodeExpression const &arg, ast::ASTNode const *root ) const;
 		/// The read-only data of an array CONST, made once
 		[[nodiscard]] llvm::GlobalVariable *constant_array( ast::ASTNodeStatementConst const &c );
 		std::map<ast::ASTNodeStatementConst const *, llvm::GlobalVariable *> constant_arrays{ };

@@ -1,0 +1,133 @@
+' EXPECT: exit 0
+' OUTPUT: 42
+' OUTPUT: 42
+' OUTPUT: 10
+' OUTPUT: 3 1
+' OUTPUT: TRUE
+' OUTPUT: FALSE TRUE
+' OUTPUT: a!
+' OUTPUT: b!
+' OUTPUT: 12
+' OUTPUT: 10 12
+' OUTPUT: 10
+' OUTPUT: 1?a?2.5?
+' OUTPUT: 3 2
+' OUTPUT: 11
+' OUTPUT: 21
+' OUTPUT: a/a ab
+' OUTPUT: 2 3
+' OUTPUT: 2
+' Lambdas refer to the variables they capture while the function that made
+' them runs.  A copy, and so any lambda that leaves the function, has its own
+function Each( values, f )
+	foreach v in values
+		f( v )
+	next
+endfunction
+
+function Apply( f, value )
+	return f( value )
+endfunction
+
+function MakeCounter( )
+	var count = 0
+	return function( ) as Int64
+		count = count + 1
+		return count
+	endfunction
+endfunction
+
+' The lambda takes a copy of words with it
+function Sizer( words as String[] )
+	return function( ) words.Size( )
+endfunction
+
+class Tally
+	var sum = 0
+	var scale = 2
+	function AddAll( values as Int64[] )
+		Each( values, function( v ) sum = sum + v * scale )
+	endfunction
+	' Its copy of scale can only be read
+	function Scaler( )
+		return function( v ) v * scale
+	endfunction
+	function Total( ) as Int64
+		var f = function( ) self.sum
+		return f( )
+	endfunction
+endclass
+
+' The lambda changes p, so the function has its own copy of it
+function AppendNine( p as Int64[] ) as Int64
+	var add = function( ) p.Append( 9 )
+	add( )
+	return p.Size( )
+endfunction
+
+' text is a copy, as the lambda changes the variable it was given
+function Use( text as String, f ) as String
+	var before = text
+	f( )
+	return before + "/" + text
+endfunction
+
+function Main( args as String[] ) as Int32
+	var double = function( x ) x * 2
+	std.io.Print( double( 21 ) as String )
+	std.io.Print( Apply( function( x as Int64 ) x + 1, 41 ) as String )
+	var total = 0
+	Each( { 1, 2, 3, 4 }, function( v ) total = total + v )
+	std.io.Print( total as String )
+	var c1 = MakeCounter( )
+	var c2 = MakeCounter( )
+	c1( )
+	c1( )
+	std.io.Print( c1( ) as String + " " + c2( ) as String )
+	' A lambda sees later changes; a copy has its own variables
+	var limit = 3
+	var below = function( v ) v < limit
+	limit = 10
+	std.io.Print( below( 5 ) as String )
+	var copy = below
+	limit = 1
+	std.io.Print( below( 5 ) as String + " " + copy( 5 ) as String )
+	Each( { "a", "b" }, function( name ) std.io.Print( name + "!" ) )
+	var t = Tally( )
+	t.AddAll( { 1, 2, 3 } )
+	std.io.Print( t.sum as String )
+	var sc = t.Scaler( )
+	t.scale = 100
+	std.io.Print( sc( 5 ) as String + " " + t.Total( ) as String )
+	' The inner lambda changes the outer function's variable
+	var n = 0
+	var outer = function( k )
+		var inner = function( ) n = n + k
+		inner( )
+		inner( )
+	endfunction
+	outer( 5 )
+	std.io.Print( n as String )
+	var show = function( x ) x as String + "?"
+	std.io.Print( show( 1 ) + show( "a" ) + show( 2.5 ) )
+	var arr = { 1, 2 }
+	std.io.Print( AppendNine( arr ) as String + " " + arr.Size( ) as String )
+	foreach w in { 10, 20 }
+		var g = function( ) w + 1
+		std.io.Print( g( ) as String )
+	next
+	var s = "a"
+	std.io.Print( Use( s, function( ) s = s + "b" ) + " " + s )
+	var words = { "x", "y" }
+	var size = Sizer( words )
+	words.Append( "z" )
+	std.io.Print( size( ) as String + " " + words.Size( ) as String )
+	var m = 1
+	var f = function( ) m = m + 1
+	var h = f
+	h( )
+	h( )
+	f( )
+	std.io.Print( m as String )
+	return 0
+endfunction

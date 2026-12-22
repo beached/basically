@@ -34,6 +34,7 @@ set( SOURCE_FILES
 		 src/daw/basically/check.cpp
 		 src/daw/basically/generate_code.cpp
 		 src/daw/basically/generate_code/arrays.cpp
+		 src/daw/basically/generate_code/lambdas.cpp
 		 src/daw/basically/generate_code/block.cpp
 		 src/daw/basically/generate_code/debug_info.cpp
 		 src/daw/basically/generate_code/expression_assignment.cpp

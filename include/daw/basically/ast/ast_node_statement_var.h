@@ -53,6 +53,9 @@ namespace daw::basically::ast {
 		generate_code( compile::generate_code_state &state ) const override;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			if( collecting_names ) {
+				collecting_names->declared.insert( identifier->identifier_name );
+			}
 			auto result = daw::make_unique<ASTNodeStatementVar>(
 			  clone_node( identifier ), clone_node( rhs ) );
 			result->type = clone_node( type );
