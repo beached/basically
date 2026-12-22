@@ -1,6 +1,6 @@
 ' EXPECT: error An index needs Int64 but has UInt32
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR a = {1, 2, 3}
-	VAR i = UInt32( 1 )
-	RETURN a[i] AS Int32
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	var a = {1, 2, 3}
+	var i = UInt32( 1 )
+	return a[i] as Int32
+endfunction

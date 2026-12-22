@@ -1,21 +1,21 @@
 ' EXPECT: trap
 ' Destroying a node destroys its children, and theirs
-CLASS Node
-	VAR children = Node[0]
-	VAR armed = FALSE
-	FUNCTION ~Node( )
-		IF armed THEN
+class Node
+	var children = Node[0]
+	var armed = false
+	function ~Node( )
+		if armed then
 			PreconditionViolation( )
-		ENDIF
-	ENDFUNCTION
-ENDCLASS
+		endif
+	endfunction
+endclass
 
-FUNCTION Main( args AS String[] ) AS Int32
-	IF TRUE THEN
-		VAR root AS Node
+function Main( args as String[] ) as Int32
+	if true then
+		var root as Node
 		root.children.Resize( 2 )
 		root.children[1].children.Resize( 1 )
-		root.children[1].children[0].armed = TRUE
-	ENDIF
-	RETURN 0
-ENDFUNCTION
+		root.children[1].children[0].armed = true
+	endif
+	return 0
+endfunction

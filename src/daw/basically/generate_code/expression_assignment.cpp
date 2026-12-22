@@ -37,9 +37,26 @@ namespace daw::basically::ast {
 			auto *value = state.create_local( state.llvm_type( t ), "assigned" );
 			state.generate_into( *right, value );
 			auto *target = state.address_of( *left );
-			state.destroy_object( t, target );
-			auto *st = state.llvm_type( t );
-			state.builder.CreateStore( state.builder.CreateLoad( st, value ), target );
+			auto const *id = dynamic_cast<ASTNodeIdentifier const *>( place );
+			auto const flag =
+			  id ? state.drop_flags.find( id->declaration ) : state.drop_flags.end( );
+			if( flag != state.drop_flags.end( ) ) {
+				// It may have been moved from, and holds no object then
+				auto *f = state.builder.GetInsertBlock( )->getParent( );
+				auto *destroy = llvm::BasicBlock::Create( state.ctx, "destroy", f );
+				auto *done = llvm::BasicBlock::Create( state.ctx, "destroyed", f );
+				state.builder.CreateCondBr(
+				  state.builder.CreateLoad( state.builder.getInt1Ty( ), flag->second ), destroy,
+				  done );
+				state.builder.SetInsertPoint( destroy );
+				state.destroy_object( t, target );
+				state.builder.CreateBr( done );
+				state.builder.SetInsertPoint( done );
+				state.builder.CreateStore( state.builder.getTrue( ), flag->second );
+			} else {
+				state.destroy_object( t, target );
+			}
+			state.move_object( t, target, value );
 			return target;
 		}
 		auto *value = state.generate_as( *right, t );

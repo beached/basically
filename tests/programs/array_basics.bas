@@ -1,50 +1,50 @@
 ' EXPECT: exit 0
 ' Creating arrays, literals, and reading and writing elements
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR a = Int32[3]
-	IF a.Size( ) <> 3 OR a[0] <> 0 OR a[2] <> 0 THEN
-		RETURN 1
-	ENDIF
+function Main( args as String[] ) as Int32
+	var a = Int32[3]
+	if a.Size( ) <> 3 or a[0] <> 0 or a[2] <> 0 then
+		return 1
+	endif
 	a[1] = 5
 	a[2] = a[1] + 1
-	IF a[1] <> 5 OR a[2] <> 6 THEN
-		RETURN 2
-	ENDIF
-	VAR b = Int32[4]( 7 )
-	IF b.Size( ) <> 4 OR b[0] <> 7 OR b[3] <> 7 THEN
-		RETURN 3
-	ENDIF
-	VAR c = Int64[0]
-	VAR d AS Float64[]
-	IF NOT c.IsEmpty( ) OR NOT d.IsEmpty( ) OR c.Rank( ) <> 1 THEN
-		RETURN 4
-	ENDIF
-	VAR e = {1, 2, 3, 4}
-	IF NOT( e IS Int64[] ) OR e.Size( ) <> 4 OR e[3] <> 4 THEN
-		RETURN 5
-	ENDIF
-	VAR f = {1, 2} AS Int32[]
-	IF NOT( f IS Int32[] ) OR f[1] <> 2 THEN
-		RETURN 6
-	ENDIF
+	if a[1] <> 5 or a[2] <> 6 then
+		return 2
+	endif
+	var b = Int32[4]( 7 )
+	if b.Size( ) <> 4 or b[0] <> 7 or b[3] <> 7 then
+		return 3
+	endif
+	var c = Int64[0]
+	var d as Float64[]
+	if not c.IsEmpty( ) or not d.IsEmpty( ) or c.Rank( ) <> 1 then
+		return 4
+	endif
+	var e = {1, 2, 3, 4}
+	if not( e is Int64[] ) or e.Size( ) <> 4 or e[3] <> 4 then
+		return 5
+	endif
+	var f = {1, 2} as Int32[]
+	if not( f is Int32[] ) or f[1] <> 2 then
+		return 6
+	endif
 	' Elements are widened to the literal's type
-	VAR small = Int8( 3 )
-	VAR g = {small, 4} AS Int32[]
-	IF g[0] <> 3 OR g[1] <> 4 THEN
-		RETURN 7
-	ENDIF
-	VAR h = {1.5, 2.5}
-	IF NOT( h IS Float64[] ) OR h[1] <> 2.5 THEN
-		RETURN 8
-	ENDIF
-	VAR flags = Boolean[2]( TRUE )
-	IF NOT flags[1] OR flags.Size( 0 ) <> 2 THEN
-		RETURN 9
-	ENDIF
-	VAR n = 3
-	VAR sized = Int64[n * 2]
-	IF sized.Size( ) <> 6 THEN
-		RETURN 10
-	ENDIF
-	RETURN 0
-ENDFUNCTION
+	var small = Int8( 3 )
+	var g = {small, 4} as Int32[]
+	if g[0] <> 3 or g[1] <> 4 then
+		return 7
+	endif
+	var h = {1.5, 2.5}
+	if not( h is Float64[] ) or h[1] <> 2.5 then
+		return 8
+	endif
+	var flags = Boolean[2]( true )
+	if not flags[1] or flags.Size( 0 ) <> 2 then
+		return 9
+	endif
+	var n = 3
+	var sized = Int64[n * 2]
+	if sized.Size( ) <> 6 then
+		return 10
+	endif
+	return 0
+endfunction

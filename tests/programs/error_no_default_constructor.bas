@@ -1,12 +1,12 @@
 ' EXPECT: error VAR p needs a value, as CLASS Pair has no constructor that takes no arguments
-CLASS Pair
-	VAR a = Int32( 0 )
-	FUNCTION Pair( value AS Int32 )
+class Pair
+	var a = Int32( 0 )
+	function Pair( value as Int32 )
 		a = value
-	ENDFUNCTION
-ENDCLASS
+	endfunction
+endclass
 
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR p AS Pair
-	RETURN 0
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	var p as Pair
+	return 0
+endfunction

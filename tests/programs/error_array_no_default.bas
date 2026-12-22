@@ -1,12 +1,12 @@
 ' EXPECT: error Point[] needs constructor arguments, as CLASS Point has no constructor that takes no arguments
-CLASS Point
-	VAR x = Int64( 0 )
-	FUNCTION Point( a AS Int64 )
+class Point
+	var x = Int64( 0 )
+	function Point( a as Int64 )
 		x = a
-	ENDFUNCTION
-ENDCLASS
+	endfunction
+endclass
 
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR ps = Point[2]
-	RETURN 0
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	var ps = Point[2]
+	return 0
+endfunction

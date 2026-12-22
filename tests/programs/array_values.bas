@@ -1,73 +1,73 @@
 ' EXPECT: exit 0
 ' Arrays are values: copies are independent, parameters act as copies unless
 ' MUTABLE, and arrays can be returned, assigned and held by classes
-CLASS Bag
-	VAR items AS Int64[]
-	FUNCTION Add( v AS Int64 )
+class Bag
+	var items as Int64[]
+	function Add( v as Int64 )
 		items.Append( v )
-	ENDFUNCTION
-	FUNCTION Count( ) AS Int64
-		RETURN items.Size( )
-	ENDFUNCTION
-ENDCLASS
+	endfunction
+	function Count( ) as Int64
+		return items.Size( )
+	endfunction
+endclass
 
-FUNCTION AppendAndCount( xs AS Int64[] ) AS Int64
+function AppendAndCount( xs as Int64[] ) as Int64
 	xs.Append( 0 )
-	RETURN xs.Size( )
-ENDFUNCTION
+	return xs.Size( )
+endfunction
 
-FUNCTION AppendTo( xs AS Int64[] MUTABLE, v AS Int64 )
+function AppendTo( xs as Int64[] mutable, v as Int64 )
 	xs.Append( v )
-ENDFUNCTION
+endfunction
 
-FUNCTION SetFirst( x AS Int64 MUTABLE )
+function SetFirst( x as Int64 mutable )
 	x = 42
-ENDFUNCTION
+endfunction
 
-FUNCTION Squares( n AS Int64 ) AS Int64[]
-	VAR result AS Int64[]
-	FOR i = 0 TO n
+function Squares( n as Int64 ) as Int64[]
+	var result as Int64[]
+	for i = 0 to n
 		result.Append( i * i )
-	NEXT
-	RETURN result
-ENDFUNCTION
+	next
+	return result
+endfunction
 
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR a = {1, 2, 3}
-	VAR b = a
+function Main( args as String[] ) as Int32
+	var a = {1, 2, 3}
+	var b = a
 	b[0] = 10
 	b.Append( 4 )
-	IF a[0] <> 1 OR a.Size( ) <> 3 OR b[0] <> 10 THEN
-		RETURN 1
-	ENDIF
-	IF AppendAndCount( a ) <> 4 OR a.Size( ) <> 3 THEN
-		RETURN 2
-	ENDIF
+	if a[0] <> 1 or a.Size( ) <> 3 or b[0] <> 10 then
+		return 1
+	endif
+	if AppendAndCount( a ) <> 4 or a.Size( ) <> 3 then
+		return 2
+	endif
 	AppendTo( a, 5 )
 	SetFirst( a[1] )
-	IF a.Size( ) <> 4 OR a[3] <> 5 OR a[1] <> 42 THEN
-		RETURN 3
-	ENDIF
-	VAR sq = Squares( 5 )
-	IF sq.Size( ) <> 5 OR sq[4] <> 16 OR Squares( 3 )[2] <> 4 THEN
-		RETURN 4
-	ENDIF
+	if a.Size( ) <> 4 or a[3] <> 5 or a[1] <> 42 then
+		return 3
+	endif
+	var sq = Squares( 5 )
+	if sq.Size( ) <> 5 or sq[4] <> 16 or Squares( 3 )[2] <> 4 then
+		return 4
+	endif
 	a = sq
 	a = a
 	sq[0] = 7
-	IF a[0] <> 0 OR a.Size( ) <> 5 THEN
-		RETURN 5
-	ENDIF
-	VAR bag AS Bag
+	if a[0] <> 0 or a.Size( ) <> 5 then
+		return 5
+	endif
+	var bag as Bag
 	bag.Add( 1 )
-	VAR other = bag
+	var other = bag
 	other.Add( 2 )
-	IF bag.Count( ) <> 1 OR other.Count( ) <> 2 OR other.items[1] <> 2 THEN
-		RETURN 6
-	ENDIF
+	if bag.Count( ) <> 1 or other.Count( ) <> 2 or other.items[1] <> 2 then
+		return 6
+	endif
 	other = bag
-	IF other.Count( ) <> 1 THEN
-		RETURN 7
-	ENDIF
-	RETURN 0
-ENDFUNCTION
+	if other.Count( ) <> 1 then
+		return 7
+	endif
+	return 0
+endfunction

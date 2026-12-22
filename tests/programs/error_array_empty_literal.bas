@@ -1,5 +1,5 @@
 ' EXPECT: error An empty array literal needs a type
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR a = {}
-	RETURN 0
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	var a = {}
+	return 0
+endfunction

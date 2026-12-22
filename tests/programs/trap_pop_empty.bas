@@ -1,6 +1,6 @@
 ' EXPECT: trap
 ' Pop() on an empty array is a precondition violation
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR a AS Int32[]
-	RETURN a.Pop( )
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	var a as Int32[]
+	return a.Pop( )
+endfunction

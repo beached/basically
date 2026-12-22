@@ -1,23 +1,23 @@
 ' EXPECT: trap
 ' A destructor runs at the end of its block
-CLASS Guard
-	VAR armed = FALSE
-	FUNCTION Guard( a AS Boolean )
+class Guard
+	var armed = false
+	function Guard( a as Boolean )
 		armed = a
-	ENDFUNCTION
-	FUNCTION ~Guard( )
-		IF armed THEN
+	endfunction
+	function ~Guard( )
+		if armed then
 			PreconditionViolation( )
-		ENDIF
-	ENDFUNCTION
-	FUNCTION Disarm( )
-		armed = FALSE
-	ENDFUNCTION
-ENDCLASS
+		endif
+	endfunction
+	function Disarm( )
+		armed = false
+	endfunction
+endclass
 
-FUNCTION Main( args AS String[] ) AS Int32
-	IF TRUE THEN
-		VAR g = Guard( TRUE )
-	ENDIF
-	RETURN 0
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	if true then
+		var g = Guard( true )
+	endif
+	return 0
+endfunction

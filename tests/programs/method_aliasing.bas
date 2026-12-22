@@ -1,29 +1,29 @@
 ' EXPECT: exit 0
 ' An object passed to its own member function that changes it is a copy
-CLASS Pair
-	VAR a = Int64( 1 )
-	VAR b = Int64( 0 )
-	FUNCTION Take( other AS Pair )
+class Pair
+	var a = Int64( 1 )
+	var b = Int64( 0 )
+	function Take( other as Pair )
 		a = 5
 		b = other.a
-	ENDFUNCTION
-	FUNCTION TakeMe( )
+	endfunction
+	function TakeMe( )
 		a = 1
-		Take( ME )
-	ENDFUNCTION
-ENDCLASS
+		Take( me )
+	endfunction
+endclass
 
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR p AS Pair
+function Main( args as String[] ) as Int32
+	var p as Pair
 	p.Take( p )
-	IF p.a <> 5 OR p.b <> 1 THEN
-		RETURN 1
-	ENDIF
-	VAR q AS Pair
+	if p.a <> 5 or p.b <> 1 then
+		return 1
+	endif
+	var q as Pair
 	q.a = 3
 	q.TakeMe( )
-	IF q.a <> 5 OR q.b <> 1 THEN
-		RETURN 2
-	ENDIF
-	RETURN 0
-ENDFUNCTION
+	if q.a <> 5 or q.b <> 1 then
+		return 2
+	endif
+	return 0
+endfunction

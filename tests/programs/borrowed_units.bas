@@ -1,49 +1,49 @@
 ' EXPECT: exit 0
 ' The units of a literal are borrowed from read-only data.  Every change that
 ' does not make the array grow has to copy them first
-FUNCTION Set( c AS Char8 MUTABLE )
-	c = 120 AS Char8
-ENDFUNCTION
+function Set( c as Char8 mutable )
+	c = 120 as Char8
+endfunction
 
-FUNCTION Same( units AS Char8[], text AS String ) AS Boolean
-	RETURN String( units ) = text
-ENDFUNCTION
+function Same( units as Char8[], text as String ) as Boolean
+	return String( units ) = text
+endfunction
 
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR original = "abcd".CodeUnits( )
-	VAR x = 120 AS Char8
-	VAR a = original
+function Main( args as String[] ) as Int32
+	var original = "abcd".CodeUnits( )
+	var x = 120 as Char8
+	var a = original
 	a[1] = x
-	VAR b = original
+	var b = original
 	Set( b[0] )
-	VAR c = original
+	var c = original
 	c.Remove( 1 )
-	VAR d = original
+	var d = original
 	d.Fill( x )
-	VAR e = original
+	var e = original
 	e.Reverse( )
-	VAR f = original
-	FOREACH unit IN f
+	var f = original
+	foreach unit in f
 		unit = x
-	NEXT
-	VAR g = original
-	VAR last = g.Pop( )
+	next
+	var g = original
+	var last = g.Pop( )
 	g.Append( x )
-	VAR h = original
+	var h = original
 	h.Resize( 2 )
 	h[1] = x
-	VAR i = original
+	var i = original
 	i.Insert( 0, x )
-	VAR j = original
+	var j = original
 	j.AppendAll( j )
-	IF NOT ( Same( a, "axcd" ) AND Same( b, "xbcd" ) AND Same( c, "acd" ) AND Same( d, "xxxx" ) AND Same( e, "dcba" ) ) THEN
-		RETURN 1
-	ENDIF
-	IF NOT ( Same( f, "xxxx" ) AND Same( g, "abcx" ) AND Same( h, "ax" ) AND Same( i, "xabcd" ) AND Same( j, "abcdabcd" ) ) THEN
-		RETURN 2
-	ENDIF
-	IF NOT Same( original, "abcd" ) OR last <> 100 AS Char8 THEN
-		RETURN 3
-	ENDIF
-	RETURN 0
-ENDFUNCTION
+	if not ( Same( a, "axcd" ) and Same( b, "xbcd" ) and Same( c, "acd" ) and Same( d, "xxxx" ) and Same( e, "dcba" ) ) then
+		return 1
+	endif
+	if not ( Same( f, "xxxx" ) and Same( g, "abcx" ) and Same( h, "ax" ) and Same( i, "xabcd" ) and Same( j, "abcdabcd" ) ) then
+		return 2
+	endif
+	if not Same( original, "abcd" ) or last <> 100 as Char8 then
+		return 3
+	endif
+	return 0
+endfunction

@@ -1,11 +1,11 @@
 ' EXPECT: exit 42
 ' Twice is generic: one copy is made for Int8 and one for Int64
-FUNCTION Twice( value )
-	RETURN value + value
-ENDFUNCTION
+function Twice( value )
+	return value + value
+endfunction
 
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR small = Twice( Int8( 10 ) )
-	VAR big = Twice( 11 )
-	RETURN ( small + big ) AS Int32
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	var small = Twice( Int8( 10 ) )
+	var big = Twice( 11 )
+	return ( small + big ) as Int32
+endfunction

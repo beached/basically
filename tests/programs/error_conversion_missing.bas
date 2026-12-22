@@ -1,10 +1,10 @@
 ' EXPECT: error There is no conversion from Point to Int64.  Declare OPERATOR AS Int64 in CLASS Point
-CLASS Point
-	VAR x = Int64( 0 )
-ENDCLASS
+class Point
+	var x = Int64( 0 )
+endclass
 
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR p AS Point
-	VAR n = p AS Int64
-	RETURN 0
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	var p as Point
+	var n = p as Int64
+	return 0
+endfunction

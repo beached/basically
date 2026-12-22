@@ -1,17 +1,17 @@
 ' EXPECT: error An element of CLASS Points is changed, but it has no OPERATOR []= taking the same indices and a Point
-CLASS Point
-	VAR x = Int64( 0 )
-ENDCLASS
+class Point
+	var x = Int64( 0 )
+endclass
 
-CLASS Points
-	VAR items = Point[2]
-	OPERATOR []( index AS Int64 ) AS Point
-		RETURN items[index]
-	ENDOPERATOR
-ENDCLASS
+class Points
+	var items = Point[2]
+	operator []( index as Int64 ) as Point
+		return items[index]
+	endoperator
+endclass
 
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR ps AS Points
+function Main( args as String[] ) as Int32
+	var ps as Points
 	ps[0].x = 1
-	RETURN 0
-ENDFUNCTION
+	return 0
+endfunction

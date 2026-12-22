@@ -1,6 +1,6 @@
 ' EXPECT: error DECLARE FUNCTION puts: the parameter text is a String, which cannot be passed to a LIB function.  Use CString
-DECLARE FUNCTION puts LIB "c" ( text AS String ) AS Int32
+declare function puts lib "c" ( text as String ) as Int32
 
-FUNCTION Main( args AS String[] ) AS Int32
-	RETURN 0
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	return 0
+endfunction

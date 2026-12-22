@@ -1,25 +1,25 @@
 ' EXPECT: trap
 ' Destroying an object destroys its members
-CLASS Guard
-	VAR armed = FALSE
-	FUNCTION Guard( a AS Boolean )
+class Guard
+	var armed = false
+	function Guard( a as Boolean )
 		armed = a
-	ENDFUNCTION
-	FUNCTION ~Guard( )
-		IF armed THEN
+	endfunction
+	function ~Guard( )
+		if armed then
 			PreconditionViolation( )
-		ENDIF
-	ENDFUNCTION
-	FUNCTION Disarm( )
-		armed = FALSE
-	ENDFUNCTION
-ENDCLASS
+		endif
+	endfunction
+	function Disarm( )
+		armed = false
+	endfunction
+endclass
 
-CLASS Holder
-	VAR g = Guard( TRUE )
-ENDCLASS
+class Holder
+	var g = Guard( true )
+endclass
 
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR h AS Holder
-	RETURN 0
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	var h as Holder
+	return 0
+endfunction

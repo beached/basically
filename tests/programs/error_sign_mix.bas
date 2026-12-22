@@ -1,6 +1,6 @@
 ' EXPECT: error Cannot combine Int32 + UInt32
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR a = Int32( 1 )
-	VAR b = UInt32( 2 )
-	RETURN a + b
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	var a = Int32( 1 )
+	var b = UInt32( 2 )
+	return a + b
+endfunction

@@ -1,13 +1,13 @@
 ' EXPECT: error FOREACH over CLASS Bag needs FUNCTION Size( ) AS Int64 and OPERATOR []( index AS Int64 )
-CLASS Bag
-	OPERATOR []( index AS Int64 ) AS Int64
-		RETURN index
-	ENDOPERATOR
-ENDCLASS
+class Bag
+	operator []( index as Int64 ) as Int64
+		return index
+	endoperator
+endclass
 
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR b AS Bag
-	FOREACH v IN b
-	NEXT
-	RETURN 0
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	var b as Bag
+	foreach v in b
+	next
+	return 0
+endfunction

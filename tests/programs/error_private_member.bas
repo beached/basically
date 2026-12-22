@@ -1,9 +1,9 @@
 ' EXPECT: error The member variable Secret.value is PRIVATE to CLASS Secret
-CLASS Secret
-	PRIVATE VAR value = Int32( 1 )
-ENDCLASS
+class Secret
+	private var value = Int32( 1 )
+endclass
 
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR s AS Secret
-	RETURN s.value
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	var s as Secret
+	return s.value
+endfunction

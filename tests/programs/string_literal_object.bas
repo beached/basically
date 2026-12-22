@@ -1,43 +1,43 @@
 ' EXPECT: exit 0
 ' OUTPUT: direct
 ' A literal is a constant, but still acts as a new String each time it is used
-FUNCTION Ends( text AS String MUTABLE ) AS Int64
-	RETURN text.Size( )
-ENDFUNCTION
+function Ends( text as String mutable ) as Int64
+	return text.Size( )
+endfunction
 
 ' Changes its own copy
-FUNCTION Louder( text AS String ) AS String
+function Louder( text as String ) as String
 	text.Append( "!" )
-	RETURN text
-ENDFUNCTION
+	return text
+endfunction
 
-FUNCTION Main( args AS String[] ) AS Int32
-	FOR n = 0 TO 3
+function Main( args as String[] ) as Int32
+	for n = 0 to 3
 		' Changes a String that is then gone
 		"abc".Append( "x" )
 		( "abc" ).Append( "x" )
-		IF "abc" <> "ab" + "c" OR "abc".Size( ) <> 3 OR "abc"[2] <> Char( "c" ) THEN
-			RETURN 1
-		ENDIF
-		IF Louder( "abc" ) <> "abc!" OR Louder( "é" ) <> "é!" THEN
-			RETURN 2
-		ENDIF
+		if "abc" <> "ab" + "c" or "abc".Size( ) <> 3 or "abc"[2] <> Char( "c" ) then
+			return 1
+		endif
+		if Louder( "abc" ) <> "abc!" or Louder( "é" ) <> "é!" then
+			return 2
+		endif
 		' Reading these fills in what they remember of their Chars
-		IF "né€".Size( ) <> 3 OR "né€"[2] <> Char( "€" ) OR "\r\n".Size( ) <> 1 THEN
-			RETURN 3
-		ENDIF
-	NEXT
-	VAR count = 0
-	FOREACH c IN "abé"
+		if "né€".Size( ) <> 3 or "né€"[2] <> Char( "€" ) or "\r\n".Size( ) <> 1 then
+			return 3
+		endif
+	next
+	var count = 0
+	foreach c in "abé"
 		count = count + 1
-	NEXT
-	FOREACH c IN "abc"
+	next
+	foreach c in "abc"
 		c = Char( "z" )
 		count = count + 1
-	NEXT
-	IF count <> 6 THEN
-		RETURN 4
-	ENDIF
+	next
+	if count <> 6 then
+		return 4
+	endif
 	Print( "direct" )
-	RETURN 0
-ENDFUNCTION
+	return 0
+endfunction

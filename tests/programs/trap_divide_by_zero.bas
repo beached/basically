@@ -1,5 +1,5 @@
 ' EXPECT: trap
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR x = Int32( 0 )
-	RETURN 10 / x
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	var x = Int32( 0 )
+	return 10 / x
+endfunction

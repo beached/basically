@@ -1,6 +1,6 @@
 ' EXPECT: error Unknown INTRINSIC "frobnicate" of Frob
-DECLARE FUNCTION Frob INTRINSIC "frobnicate" ( a AS Int32 ) AS Int32
+declare function Frob intrinsic "frobnicate" ( a as Int32 ) as Int32
 
-FUNCTION Main( args AS String[] ) AS Int32
-	RETURN Frob( 1 )
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	return Frob( 1 )
+endfunction

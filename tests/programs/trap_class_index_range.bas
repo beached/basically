@@ -1,14 +1,14 @@
 ' EXPECT: trap
 ' An OPERATOR [] that indexes an array past its end is a precondition
 ' violation
-CLASS Points
-	VAR items = Int64[2]
-	OPERATOR []( index AS Int64 ) AS Int64
-		RETURN items[index]
-	ENDOPERATOR
-ENDCLASS
+class Points
+	var items = Int64[2]
+	operator []( index as Int64 ) as Int64
+		return items[index]
+	endoperator
+endclass
 
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR ps AS Points
-	RETURN ps[2] AS Int32
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	var ps as Points
+	return ps[2] as Int32
+endfunction

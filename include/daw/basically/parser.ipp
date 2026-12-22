@@ -15,6 +15,7 @@
 #include "daw/basically/parser/parse_float_impl.h"
 #include "daw/basically/parser/parser_state.h"
 
+#include <charconv>
 #include <daw/daw_parser_helper_sv.h>
 #include <daw/daw_unique_ptr.h>
 
@@ -249,13 +250,14 @@ namespace daw::basically::parser {
 				// &H1F or &B1010.  The lexer has removed digit separators
 				return make_unsigned_literal( parse_prefixed_integer( num_str ) );
 			}
-			constexpr daw::string_view max_uint64_str = "18446744073709551615";
-			if( num_str.size( ) < max_uint64_str.size( ) or
-			    ( num_str.size( ) == max_uint64_str.size( ) and
-			      num_str <= max_uint64_str ) ) {
-				return make_unsigned_literal(
-				  daw::parser::parse_unsigned_int<std::uint64_t>( num_str ) );
+			auto u64 = std::uint64_t{ };
+			auto const [end, ec] =
+			  std::from_chars( num_str.data( ), daw::data_end( num_str ), u64 );
+			if( ec == std::errc{ } and end == daw::data_end( num_str ) ) {
+				return make_unsigned_literal( u64 );
 			}
+			// 38 digits always fit a UInt128
+			daw_fail_if( num_str.size( ) > 38U, "Integer literal is too big" );
 			return make_unsigned_literal(
 			  daw::parser::parse_unsigned_int<daw::uint128_t>( num_str ) );
 		}
@@ -658,10 +660,120 @@ namespace daw::basically::parser {
 			                          parse_unary( lex_parts, state ), limit );
 		}
 
+		/// Whether the prefix op at the front of lex_parts is the minus sign of a
+		/// numeric literal.  An operator that binds tighter than negation still
+		/// applies first, so -2 ** 2 is -( 2 ** 2 )
+		template<typename Operator>
+		[[nodiscard]] constexpr bool is_negative_literal( lexer_range &lex_parts,
+		                                                  parser_state &state,
+		                                                  Operator const &op ) {
+			if( op.name != "-" or lex_parts.size( ) < 2 ) {
+				return false;
+			}
+			switch( lex_parts[1].type ) {
+			case LexTypes::Integer:
+			case LexTypes::Number:
+			case LexTypes::Inf:
+				break;
+			case LexTypes::Unknown:
+			case LexTypes::Alias:
+			case LexTypes::As:
+			case LexTypes::Block:
+			case LexTypes::Break:
+			case LexTypes::Cache:
+			case LexTypes::Case:
+			case LexTypes::Catch:
+			case LexTypes::Class:
+			case LexTypes::Comma:
+			case LexTypes::Const:
+			case LexTypes::Continue:
+			case LexTypes::Declare:
+			case LexTypes::Default:
+			case LexTypes::Dot:
+			case LexTypes::Else:
+			case LexTypes::ElseIf:
+			case LexTypes::ElementType:
+			case LexTypes::EndBlock:
+			case LexTypes::EndClass:
+			case LexTypes::EndFunction:
+			case LexTypes::EndIf:
+			case LexTypes::EndLoop:
+			case LexTypes::EndOfFile:
+			case LexTypes::EndOfLine:
+			case LexTypes::EndOperator:
+			case LexTypes::EndSwitch:
+			case LexTypes::EndTry:
+			case LexTypes::Equal:
+			case LexTypes::False:
+			case LexTypes::Finally:
+			case LexTypes::For:
+			case LexTypes::ForEach:
+			case LexTypes::Function:
+			case LexTypes::HasMember:
+			case LexTypes::Identifier:
+			case LexTypes::If:
+			case LexTypes::In:
+			case LexTypes::Intrinsic:
+			case LexTypes::Is:
+			case LexTypes::LeftBracket:
+			case LexTypes::LeftCurlyBracket:
+			case LexTypes::LeftSquareBracket:
+			case LexTypes::Let:
+			case LexTypes::Lib:
+			case LexTypes::Loop:
+			case LexTypes::Members:
+			case LexTypes::Mutable:
+			case LexTypes::NaN:
+			case LexTypes::Next:
+			case LexTypes::Operator:
+			case LexTypes::OperatorPrecedence:
+			case LexTypes::Private:
+			case LexTypes::Public:
+			case LexTypes::Rank:
+			case LexTypes::Repeat:
+			case LexTypes::Return:
+			case LexTypes::RightBracket:
+			case LexTypes::RightCurlyBracket:
+			case LexTypes::RightSquareBracket:
+			case LexTypes::StartOfFile:
+			case LexTypes::Step:
+			case LexTypes::String:
+			case LexTypes::Switch:
+			case LexTypes::Then:
+			case LexTypes::Throw:
+			case LexTypes::To:
+			case LexTypes::True:
+			case LexTypes::Try:
+			case LexTypes::TypeName:
+			case LexTypes::TypeOf:
+			case LexTypes::Unsafe:
+			case LexTypes::Until:
+			case LexTypes::Var:
+			case LexTypes::WEnd:
+			case LexTypes::While:
+				return false;
+			}
+			auto after = lex_parts;
+			after.remove_prefix( 2 );
+			if( after.empty( ) ) {
+				return true;
+			}
+			auto const next = peek_operator( after, state, operator_type::Infix );
+			return not next or next->precedence >= op.precedence;
+		}
+
 		[[nodiscard]] constexpr ast::ASTNodeExpressionPtr
 		parse_unary( lexer_range &lex_parts, parser_state &state ) {
 			if( auto op = peek_operator( lex_parts, state, operator_type::Prefix );
 			    op ) {
+				if( is_negative_literal( lex_parts, state, *op ) ) {
+					// The minus is part of the literal, so AS and other postfix
+					// operators apply to the negative value: -128 AS Int8
+					lex_parts.remove_prefix( );
+					auto negative = daw::make_unique<ast::ASTNodeExpressionOperatorCall>(
+					  op->name, op->precedence, parse_primary( lex_parts, state ) );
+					return parse_postfix( lex_parts, state, std::move( negative ) );
+				}
 				lex_parts.remove_prefix( );
 				auto operand = parse_binary( lex_parts, state, op->precedence );
 				return daw::make_unique<ast::ASTNodeExpressionOperatorCall>(
@@ -1538,8 +1650,17 @@ namespace daw::basically::parser {
 		parse_statement_class( lexer_range &lex_parts, parser_state &state ) {
 			auto name = expect_identifier( lex_parts, "Expected class name" );
 			state.enter_class( name );
+			auto layout = ast::ClassLayout::Compiler;
+			if( is_word( lex_parts[0], "LAYOUT" ) ) {
+				lex_parts.remove_prefix( );
+				daw_fail_if( not is_word( lex_parts[0], "C" ),
+				             "Expected c after LAYOUT, the only layout there is" );
+				lex_parts.remove_prefix( );
+				layout = ast::ClassLayout::C;
+			}
 			expect( lex_parts, LexTypes::EndOfLine, "Expected end of line after CLASS" );
 			auto result = daw::make_unique<ast::ASTNodeStatementClass>( name );
+			result->layout = layout;
 			while( not accept( lex_parts, LexTypes::EndClass ) ) {
 				if( accept( lex_parts, LexTypes::EndOfLine ) ) {
 					continue;
@@ -1653,6 +1774,13 @@ namespace daw::basically::parser {
 			}
 			if( accept( lex_parts, LexTypes::As ) ) {
 				result->result_type = parse_type( lex_parts );
+				if( is_word( lex_parts[0], "LENGTH" ) ) {
+					daw_fail_if( result->source != ast::DeclareSource::Lib,
+					             "LENGTH only applies to LIB functions" );
+					lex_parts.remove_prefix( );
+					result->result_length =
+					  expect_identifier( lex_parts, "Expected parameter name after LENGTH" );
+				}
 				if( is_word( lex_parts[0], "FREE" ) ) {
 					daw_fail_if( result->source != ast::DeclareSource::Lib,
 					             "FREE only applies to LIB functions" );

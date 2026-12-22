@@ -12,18 +12,19 @@
 
 #include <daw/daw_attributes.h>
 
-#include <cstdlib>
+#include <charconv>
+#include <system_error>
 
 namespace daw::basically::parser::details {
+	/// For the literals the fast path cannot give exactly.  from_chars rounds
+	/// correctly and does not use the locale
 	DAW_ATTRIB_NOINLINE [[nodiscard]] inline double
 	parse_with_strtod( char const *first, char const *last ) {
-		(void)last;
-		char **end = nullptr;
-		auto result = strtod( first, end );
-		daw_fail_if( result == HUGE_VAL,
-		             "Error parsing floating point literal, too big" );
-		daw_fail_if( end == nullptr, "Invalid floating point literal" );
-		daw_fail_if( *end == first, "Invalid floating point literal" );
+		double result = 0.0;
+		auto const [end, ec] = std::from_chars( first, last, result );
+		daw_fail_if( ec == std::errc::result_out_of_range,
+		             "Floating point literal is out of range" );
+		daw_fail_if( ec != std::errc{ } or end != last, "Invalid floating point literal" );
 		return result;
 	}
 } // namespace daw::basically::parser::details

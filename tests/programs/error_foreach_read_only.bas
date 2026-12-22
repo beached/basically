@@ -1,17 +1,17 @@
 ' EXPECT: error The FOREACH element v is read-only, as CLASS Range has no OPERATOR []=( index AS Int64, value AS Int64 )
-CLASS Range
-	FUNCTION Size( ) AS Int64
-		RETURN 3
-	ENDFUNCTION
-	OPERATOR []( index AS Int64 ) AS Int64
-		RETURN index
-	ENDOPERATOR
-ENDCLASS
+class Range
+	function Size( ) as Int64
+		return 3
+	endfunction
+	operator []( index as Int64 ) as Int64
+		return index
+	endoperator
+endclass
 
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR r AS Range
-	FOREACH v IN r
+function Main( args as String[] ) as Int32
+	var r as Range
+	foreach v in r
 		v = 0
-	NEXT
-	RETURN 0
-ENDFUNCTION
+	next
+	return 0
+endfunction

@@ -29,6 +29,9 @@ namespace daw::basically::check {
 		Byte,
 		Char8,
 		CodePoint,
+		/// An opaque pointer to something foreign code owns, such as a FILE*.
+		/// It is unsafe: only UNSAFE functions can use it
+		Handle,
 		Array,
 		Class
 	};
@@ -62,7 +65,8 @@ namespace daw::basically::check {
 		  { "Float64", { TypeKind::Float, 64 } },
 		  { "Byte", { TypeKind::Byte, 8 } },
 		  { "Char8", { TypeKind::Char8, 8 } },
-		  { "CodePoint", { TypeKind::CodePoint, 32 } } };
+		  { "CodePoint", { TypeKind::CodePoint, 32 } },
+		  { "Handle", { TypeKind::Handle, 64 } } };
 		for( auto const &e : entries ) {
 			if( e.name == name ) {
 				result = e.info;
@@ -97,6 +101,7 @@ namespace daw::basically::check {
 		case TypeKind::Byte:
 		case TypeKind::Char8:
 		case TypeKind::CodePoint:
+		case TypeKind::Handle:
 		case TypeKind::Array:
 		case TypeKind::Class:
 			return false;
@@ -116,6 +121,10 @@ namespace daw::basically::check {
 		return is_integer( t ) or is_float( t );
 	}
 
+	[[nodiscard]] inline bool is_handle( TypePtr t ) {
+		return get_type_info( t ).kind == TypeKind::Handle;
+	}
+
 	[[nodiscard]] inline bool is_boolean( TypePtr t ) {
 		return get_type_info( t ).kind == TypeKind::Boolean;
 	}
@@ -132,6 +141,7 @@ namespace daw::basically::check {
 		case TypeKind::UnsignedInteger:
 		case TypeKind::Float:
 		case TypeKind::Byte:
+		case TypeKind::Handle:
 		case TypeKind::Array:
 		case TypeKind::Class:
 			return false;
@@ -177,6 +187,7 @@ namespace daw::basically::check {
 		case TypeKind::Byte:
 		case TypeKind::Char8:
 		case TypeKind::CodePoint:
+		case TypeKind::Handle:
 		case TypeKind::Class:
 			return false;
 		}
@@ -224,6 +235,7 @@ namespace daw::basically::check {
 		case TypeKind::Byte:
 		case TypeKind::Char8:
 		case TypeKind::CodePoint:
+		case TypeKind::Handle:
 		case TypeKind::Array:
 		case TypeKind::Class:
 			// Different classes do not convert; the same class is the identity

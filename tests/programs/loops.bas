@@ -1,17 +1,17 @@
 ' EXPECT: exit 30
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR n = Int32( 0 )
-	WHILE n < 10
+function Main( args as String[] ) as Int32
+	var n = Int32( 0 )
+	while n < 10
 		n = n + 1
-	WEND
-	REPEAT
+	wend
+	repeat
 		n = n + 2
-	UNTIL n >= 20
-	LOOP
+	until n >= 20
+	loop
 		n = n + 5
-		IF n >= 30 THEN
-			BREAK
-		ENDIF
-	ENDLOOP
-	RETURN n
-ENDFUNCTION
+		if n >= 30 then
+			break
+		endif
+	endloop
+	return n
+endfunction

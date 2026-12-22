@@ -214,6 +214,11 @@ namespace daw::basically::check {
 			// Classes
 			// ************************************************************
 			std::map<class_info const *, CheckState> member_states{ };
+			std::map<class_info const *, CheckState> copyable_states{ };
+			/// For each LIB function, its result's LENGTH parameter and FREE function,
+			/// by name, from its declaration
+			std::map<ASTNodeStatementFunctionUser const *, std::pair<std::string, std::string>>
+			  declared_extras{ };
 
 			[[nodiscard]] class_info *class_of( TypePtr t ) {
 				if( auto it = prog.classes.find( t ); it != prog.classes.end( ) ) {
@@ -309,6 +314,14 @@ namespace daw::basically::check {
 						                      "that takes no arguments",
 						                      what, mc->decl->name ) );
 					}
+					fail_if( ( is_handle( t ) or ( is_array( t ) and is_handle( prog.types.element_of( t ) ) ) ) and
+					           m->access != Access::Private,
+					         what + " is a Handle, which is unsafe, so it must be PRIVATE" );
+					fail_if( ci.decl->layout == ClassLayout::C and not is_c_value( t ),
+					         std::format( "{} is a {}, which C does not have.  CLASS {} is LAYOUT C, "
+					                      "so its member variables can only be numbers, Booleans, "
+					                      "Char8s, Bytes, Handles and LAYOUT C classes",
+					                      what, type_name( t ), ci.decl->name ) );
 					m->checked_type = t;
 				}
 				ctx = saved;
@@ -391,13 +404,16 @@ namespace daw::basically::check {
 					return;
 				}
 				for( auto *f : ci.constructors ) {
-					// Copying is always memberwise, so a constructor cannot take the
-					// place of the copy
-					fail_if( f->params.size( ) == 1 and f->params[0]->type and
-					           f->params[0]->checked_type == ci.type,
-					         std::format( "CLASS {}: a constructor cannot take just a {}.  "
-					                      "Copying always copies each member variable",
-					                      ci.decl->name, ci.decl->name ) );
+					// A constructor that takes just the class is its copy constructor,
+					// which only classes that cannot otherwise be copied have
+					if( f->params.size( ) == 1 and f->params[0]->type and
+					    f->params[0]->checked_type == ci.type ) {
+						fail_if( ci.copy_constructor,
+						         std::format( "CLASS {} has more than one copy constructor",
+						                      ci.decl->name ) );
+						ci.copy_constructor = f;
+						continue;
+					}
 					if( accepts_count( *f, 0 ) ) {
 						fail_if( ci.has_default_constructor,
 						         std::format( "CLASS {} has more than one constructor that "
@@ -407,6 +423,59 @@ namespace daw::basically::check {
 						ci.default_constructor = f;
 					}
 				}
+			}
+
+			/// Whether objects of type t can be copied.  A Handle itself can, in
+			/// UNSAFE code; it is the classes holding one that cannot
+			[[nodiscard]] bool type_copyable( TypePtr t ) {
+				if( is_array( t ) ) {
+					return type_copyable( prog.types.element_of( t ) );
+				}
+				auto *c = class_of( t );
+				return not c or compute_copyable( *c );
+			}
+
+			/// A class that holds a Handle, or a member that cannot be copied, can
+			/// only be moved, unless it has a copy constructor
+			bool compute_copyable( class_info &ci ) {
+				auto &state = copyable_states[&ci];
+				if( state == CheckState::Done ) {
+					return ci.copyable;
+				}
+				if( state == CheckState::InProgress ) {
+					// Through an array of itself; whether it can be copied is up to its
+					// other members
+					return true;
+				}
+				state = CheckState::InProgress;
+				for( auto const *m : ci.members ) {
+					auto const mt = m->checked_type;
+					auto const &member = m->identifier->identifier_name;
+					if( is_handle( mt ) or
+					    ( is_array( mt ) and is_handle( prog.types.element_of( mt ) ) ) ) {
+						ci.not_copyable_reason = std::format( "its member {} is a Handle", member );
+					} else if( not type_copyable( mt ) ) {
+						ci.not_copyable_reason =
+						  std::format( "its member {} cannot be copied", member );
+					}
+					if( not ci.not_copyable_reason.empty( ) ) {
+						break;
+					}
+				}
+				if( ci.copy_constructor ) {
+					fail_if( ci.not_copyable_reason.empty( ),
+					         std::format( "CLASS {}: only a class that cannot otherwise be copied, as it "
+					                      "holds a Handle, has a copy constructor.  Copying copies each "
+					                      "member variable",
+					                      ci.decl->name ) );
+					fail_if( not ci.copy_constructor->is_unsafe,
+					         std::format( "CLASS {}: its copy constructor must be UNSAFE, as it copies "
+					                      "what a Handle refers to",
+					                      ci.decl->name ) );
+				}
+				ci.copyable = ci.not_copyable_reason.empty( ) or ci.copy_constructor;
+				state = CheckState::Done;
+				return ci.copyable;
 			}
 
 			[[nodiscard]] bool compute_needs_destroy( class_info &ci ) {
@@ -703,6 +772,42 @@ namespace daw::basically::check {
 					         describe + " takes no parameters and has no result" );
 					return;
 				}
+				if( name == "copy_from_handle" ) {
+					fail_if( f.params.size( ) != 3 or not is_handle( f.params[0]->checked_type ) or
+					           f.params[1]->checked_type != prog.types.get( "Int64" ) or
+					           not f.params[2]->is_mutable or not is_array( f.params[2]->checked_type ) or
+					           not is_c_value( prog.types.element_of( f.params[2]->checked_type ) ) or
+					           f.checked_result_type,
+					         std::format( "{} takes a Handle, an Int64 and a MUTABLE array of numbers, "
+					                      "Booleans, Char8s, Bytes, Handles or LAYOUT C classes, and has no "
+					                      "result.  It was given a {}",
+					                      describe, type_name( f.params[2]->checked_type ) ) );
+					return;
+				}
+				if( name == "is_null" ) {
+					fail_if( f.params.size( ) != 1 or not is_handle( f.params[0]->checked_type ) or
+					           f.checked_result_type != prog.types.get( "Boolean" ),
+					         describe + " takes a Handle and gives a Boolean" );
+					return;
+				}
+				if( name == "swap" ) {
+					fail_if( f.params.size( ) != 2 or not f.params[0]->is_mutable or
+					           not f.params[1]->is_mutable or
+					           f.params[0]->checked_type != f.params[1]->checked_type or
+					           f.checked_result_type,
+					         describe + " takes two MUTABLE values of the same type and has no result" );
+					return;
+				}
+				if( name == "negate" ) {
+					fail_if( f.params.size( ) != 1 or not f.params[0]->is_mutable or
+					           not( is_integer( f.params[0]->checked_type ) or
+					                is_float( f.params[0]->checked_type ) ) or
+					           f.checked_result_type,
+					         std::format( "{} takes one MUTABLE integer or float and has no result.  It "
+					                      "was given a {}",
+					                      describe, type_name( f.params[0]->checked_type ) ) );
+					return;
+				}
 				if( is_one_of( name, { "add_overflows", "sub_overflows", "mul_overflows" } ) ) {
 					fail_if( f.params.size( ) != 2 or
 					           f.params[0]->checked_type != f.params[1]->checked_type or
@@ -771,6 +876,8 @@ namespace daw::basically::check {
 				case TypeKind::SignedInteger:
 				case TypeKind::UnsignedInteger:
 					return info.bits <= 64U;
+				case TypeKind::Handle:
+					return true;
 				case TypeKind::CodePoint:
 				case TypeKind::Array:
 				case TypeKind::Class:
@@ -779,19 +886,71 @@ namespace daw::basically::check {
 				return false;
 			}
 
-			void check_foreign( ASTNodeStatementFunctionUser const &f ) {
+			/// A value that is the same in C: a foreign value, or a class with
+			/// LAYOUT C, which has the same memory as a C struct
+			[[nodiscard]] bool is_c_value( TypePtr t ) {
+				if( is_foreign_value( t ) ) {
+					return true;
+				}
+				auto const *ci = class_of( t );
+				return ci and ci->decl->layout == ClassLayout::C;
+			}
+
+			void check_foreign( ASTNodeStatementFunctionUser &f ) {
 				for( auto const &p : f.params ) {
 					auto const t = p->checked_type;
-					fail_if( not p->is_c_string and
-					           not is_foreign_value( is_array( t ) ? prog.types.element_of( t ) : t ),
+					auto const element = is_array( t ) ? prog.types.element_of( t ) : t;
+					auto const *ci = class_of( element );
+					auto const hint = t == prog.string_type ? std::string( ".  Use CString" )
+					                  : ci                  ? std::format( ".  CLASS {} needs LAYOUT C to have "
+					                                                       "the memory of a C struct",
+					                                                       ci->decl->name )
+					                                        : std::string( );
+					fail_if( not p->is_c_string and not is_c_value( element ),
 					         std::format( "DECLARE FUNCTION {}: the parameter {} is a {}, which cannot "
 					                      "be passed to a LIB function{}",
-					                      f.name, p->name, type_name( t ),
-					                      t == prog.string_type ? ".  Use CString" : "" ) );
+					                      f.name, p->name, type_name( t ), hint ) );
 				}
-				fail_if( f.checked_result_type and not is_foreign_value( f.checked_result_type ),
+				auto const result = f.checked_result_type;
+				auto const &[length, free_name] = declared_extras.at( &f );
+				if( result and is_array( result ) ) {
+					// C gives a pointer to the elements, which are copied into an array
+					fail_if( not is_c_value( prog.types.element_of( result ) ),
+					         std::format( "DECLARE FUNCTION {}: a LIB function cannot give a {}",
+					                      f.name, type_name( result ) ) );
+					for( auto const &p : f.params ) {
+						if( p->name == length ) {
+							f.foreign_result_length = p.get( );
+						}
+					}
+					fail_if( not f.foreign_result_length or
+					           not is_integer( f.foreign_result_length->checked_type ),
+					         std::format( "DECLARE FUNCTION {}: LENGTH {} must name an integer "
+					                      "parameter",
+					                      f.name, length ) );
+					if( not free_name.empty( ) ) {
+						for( auto const &c : callables ) {
+							if( c.name == free_name and not c.is_operator ) {
+								f.foreign_free = c.function;
+							}
+						}
+						auto const *freer = f.foreign_free;
+						fail_if( not freer or freer->foreign_name.empty( ) or freer->params.size( ) != 1 or
+						           not is_handle( freer->params[0]->checked_type ) or
+						           freer->params[0]->is_mutable,
+						         std::format( "DECLARE FUNCTION {}: FREE {} must name a LIB function that "
+						                      "takes one Handle",
+						                      f.name, free_name ) );
+					}
+					return;
+				}
+				fail_if( result and is_c_value( result ) and class_of( result ),
+				         std::format( "DECLARE FUNCTION {}: giving a {} by value is not supported yet.  "
+				                      "Take it as a MUTABLE parameter, or as an array result",
+				                      f.name, type_name( result ) ) );
+				fail_if( result and not is_foreign_value( result ),
 				         std::format( "DECLARE FUNCTION {}: a LIB function cannot give a {}", f.name,
-				                      type_name( f.checked_result_type ) ) );
+				                      type_name( result ) ) );
 			}
 
 			void check_function( ASTNodeStatementFunctionUser &f ) {
@@ -842,6 +1001,12 @@ namespace daw::basically::check {
 					if( not param->type ) {
 						param->type = daw::make_unique<ASTNodeExpressionTypeName>(
 						  arg_types[n]->identifier, arg_types[n]->rank );
+						// An instance for a Handle can only be called where Handles can be
+						// used, so it can use them too
+						if( is_handle( arg_types[n] ) or
+						    ( is_array( arg_types[n] ) and is_handle( prog.types.element_of( arg_types[n] ) ) ) ) {
+							copy->is_unsafe = true;
+						}
 					}
 				}
 				auto *result = copy.get( );
@@ -1879,7 +2044,14 @@ namespace daw::basically::check {
 			TypePtr check_expr( ASTNodeExpression &e, TypePtr hint ) {
 				auto t = check_expr_impl( e, hint );
 				e.checked_type = t;
+				require_unsafe_for( t );
 				return t;
+			}
+
+			/// A Handle is unsafe: it can only be used in an UNSAFE function
+			void require_unsafe_for( TypePtr t ) const {
+				fail_if( t and is_handle( t ) and ctx and not ctx->function->is_unsafe,
+				         "A Handle can only be used in an UNSAFE FUNCTION" );
 			}
 
 			// ************************************************************
@@ -2149,6 +2321,7 @@ namespace daw::basically::check {
 					                      name, ci->decl->name ) );
 				}
 				v.checked_type = t;
+				require_unsafe_for( t );
 				declare( name, &v );
 			}
 
@@ -2302,9 +2475,18 @@ namespace daw::basically::check {
 					return type and type->identifier == name;
 				};
 				unsupported( is_named( d.result_type, "CString" ), "CString results are" );
-				unsupported( not d.free_function.empty( ), "FREE is" );
+				unsupported( not d.free_function.empty( ) and is_named( d.result_type, "CString" ),
+				             "FREE of a CString is" );
+				fail_if( d.result_type and d.result_type->rank > 0 and d.result_length.empty( ),
+				         std::format( "DECLARE FUNCTION {}: an array result needs LENGTH and the "
+				                      "parameter that has its number of elements",
+				                      d.name ) );
+				fail_if( ( not d.result_type or d.result_type->rank == 0 ) and
+				           ( not d.result_length.empty( ) or not d.free_function.empty( ) ),
+				         std::format( "DECLARE FUNCTION {}: LENGTH and FREE only apply to an array "
+				                      "result",
+				                      d.name ) );
 				auto check_type = [&]( auto const &type ) {
-					unsupported( is_named( type, "Handle" ), "Handle is" );
 					unsupported( is_named( type, "WString" ), "WString is" );
 				};
 				check_type( d.result_type );
@@ -2342,6 +2524,7 @@ namespace daw::basically::check {
 				if( is_lib ) {
 					f->foreign_name = d.c_name.empty( ) ? d.name : d.c_name;
 					f->foreign_library = d.source_name;
+					declared_extras[f.get( )] = { d.result_length, d.free_function };
 				} else {
 					f->intrinsic = d.source_name;
 				}
@@ -2574,6 +2757,457 @@ namespace daw::basically::check {
 				}
 			}
 
+			// Moves.  A copy of a variable that is not used again before it is given
+			// a new value, or its scope ends, is a move.  Which uses are moves is
+			// found by working backwards through each function, keeping the set of
+			// variables whose values are still needed: those that are live
+
+			using decl_set = std::set<ASTNode const *>;
+
+			/// A use of a variable, and whether it is in a place that copies it.  A
+			/// definition is the variable an assignment gives a whole new value
+			struct variable_use {
+				ASTNodeIdentifier const *identifier;
+				ASTNode const *decl;
+				bool copies;
+				bool is_definition = false;
+			};
+
+			struct move_context {
+				/// The variables that can be moved from: the function's local VARs and
+				/// the parameters it could own, of class and array types
+				decl_set movable{ };
+				/// For each loop, innermost last, what is live after it, where BREAK
+				/// goes, and at its next iteration, where CONTINUE goes
+				std::vector<std::pair<decl_set, decl_set>> loops{ };
+				/// Whether each use in a place that copies is a move.  Loops are worked
+				/// through until nothing changes, and the last answer is kept
+				std::map<ASTNodeIdentifier const *, bool> decisions{ };
+				/// The variables given a whole new value by an assignment
+				decl_set assigned{ };
+				/// The VARs returned, and whether anything else is
+				decl_set returned{ };
+				bool returns_other = false;
+				/// A node the analysis does not know about.  The function then has no
+				/// moves, which is always correct
+				bool unknown = false;
+			};
+
+			/// Whether a value of type t is an object.  The type of an expression in
+			/// a branch that is never generated can be unknown
+			[[nodiscard]] static bool object_type( TypePtr t ) {
+				return t and is_object( t );
+			}
+
+			[[nodiscard]] static ASTNodeExpression const *strip_brackets( ASTNodeExpression const *e ) {
+				while( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( e ) ) {
+					e = b->expression.get( );
+				}
+				return e;
+			}
+
+			/// The movable variable an expression is, or null
+			[[nodiscard]] static ASTNode const *movable_variable( ASTNodeExpression const *e,
+			                                                      move_context const &moving ) {
+				auto const *id = dynamic_cast<ASTNodeIdentifier const *>( strip_brackets( e ) );
+				return id and moving.movable.contains( id->declaration ) ? id->declaration : nullptr;
+			}
+
+			/// Whether an argument for parameter n of f is copied into it
+			[[nodiscard]] static bool copied_into( ASTNodeStatementFunctionUser const *f,
+			                                       std::size_t n ) {
+				return f and n < f->params.size( ) and f->params[n]->is_owned;
+			}
+
+			/// The uses of movable variables in an expression, in the order they are
+			/// evaluated, and the variables it gives a whole new value.  copies is
+			/// whether the expression's value is copied into another place
+			void find_uses( ASTNode const *n, bool copies, move_context &moving,
+			                std::vector<variable_use> &uses, decl_set &defined ) const {
+				if( not n ) {
+					return;
+				}
+				auto each = [&]( auto const &nodes, auto &&copies_n ) {
+					for( std::size_t i = 0; i < nodes.size( ); ++i ) {
+						find_uses( nodes[i].get( ), copies_n( i ), moving, uses, defined );
+					}
+				};
+				auto none = []( std::size_t ) {
+					return false;
+				};
+				if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( n ); id ) {
+					if( moving.movable.contains( id->declaration ) ) {
+						uses.push_back( { id, id->declaration, copies } );
+					}
+					return;
+				}
+				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( n ); b ) {
+					find_uses( b->expression.get( ), copies, moving, uses, defined );
+					return;
+				}
+				if( auto const *a =
+				      dynamic_cast<ASTNodeExpressionOperatorBuiltinAssignment const *>( n );
+				    a ) {
+					auto const *left = strip_brackets( a->left.get( ) );
+					auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( left );
+					bool const by_setter = ix and ix->assigned and ix->setter;
+					// The value is built first, then the old one is replaced
+					find_uses( a->right.get( ),
+					           by_setter ? ix->setter->params.back( )->is_owned
+					                     : object_type( a->left->checked_type ),
+					           moving, uses, defined );
+					if( auto const *v = movable_variable( left, moving ); v ) {
+						defined.insert( v );
+						moving.assigned.insert( v );
+						// It is counted, so that x = x is not a move
+						uses.push_back(
+						  { dynamic_cast<ASTNodeIdentifier const *>( left ), v, false, true } );
+					} else if( by_setter ) {
+						find_uses( ix->target.get( ), false, moving, uses, defined );
+						each( ix->indices, none );
+					} else {
+						find_uses( left, false, moving, uses, defined );
+					}
+					return;
+				}
+				if( auto const *c = dynamic_cast<ASTNodeExpressionFunctionCall const *>( n ); c ) {
+					if( c->constructs and not c->target ) {
+						// The implicit copy, Point( p ), or a default
+						each( c->params, none );
+						return;
+					}
+					each( c->params, [&]( std::size_t i ) { return copied_into( c->target, i ); } );
+					return;
+				}
+				if( auto const *m = dynamic_cast<ASTNodeExpressionMethodCall const *>( n ); m ) {
+					find_uses( m->object.get( ), false, moving, uses, defined );
+					switch( m->array_method ) {
+					case ArrayMethod::None:
+						each( m->params, [&]( std::size_t i ) { return copied_into( m->target, i ); } );
+						return;
+					case ArrayMethod::Append:
+						each( m->params, [&]( std::size_t i ) {
+							return i == 0 and object_type( m->params[0]->checked_type );
+						} );
+						return;
+					case ArrayMethod::Insert:
+						each( m->params, [&]( std::size_t i ) {
+							return i == 1 and object_type( m->params[1]->checked_type );
+						} );
+						return;
+					case ArrayMethod::Size:
+					case ArrayMethod::IsEmpty:
+					case ArrayMethod::Rank:
+					case ArrayMethod::AppendAll:
+					case ArrayMethod::Remove:
+					case ArrayMethod::Pop:
+					case ArrayMethod::Resize:
+					case ArrayMethod::Clear:
+					case ArrayMethod::Reserve:
+					case ArrayMethod::Fill:
+					case ArrayMethod::Reverse:
+					case ArrayMethod::Slice:
+						each( m->params, none );
+						return;
+					}
+					moving.unknown = true;
+					return;
+				}
+				if( auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( n ); op ) {
+					auto const last = op->target ? op->target->params.size( ) - 1U : 0U;
+					if( op->left ) {
+						find_uses( op->left.get( ), copied_into( op->target, 0 ), moving, uses, defined );
+					}
+					find_uses( op->right.get( ), op->target and copied_into( op->target, last ), moving,
+					           uses, defined );
+					return;
+				}
+				if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( n ); m ) {
+					find_uses( m->object.get( ), false, moving, uses, defined );
+					return;
+				}
+				if( auto const *cv = dynamic_cast<ASTNodeExpressionConvert const *>( n ); cv ) {
+					// A conversion to its own type, or {...} AS Type[], is the value
+					// itself
+					bool const value_copies =
+					  cv->constructor ? copied_into( cv->constructor, 0 ) : cv->target ? false : copies;
+					find_uses( cv->expression.get( ), value_copies, moving, uses, defined );
+					return;
+				}
+				if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( n ); ix ) {
+					find_uses( ix->target.get( ), false, moving, uses, defined );
+					each( ix->indices, none );
+					return;
+				}
+				if( auto const *c = dynamic_cast<ASTNodeExpressionCall const *>( n ); c ) {
+					// Type[count]( args ) uses the arguments for every element
+					find_uses( c->callee.get( ), false, moving, uses, defined );
+					each( c->params, none );
+					return;
+				}
+				if( auto const *a = dynamic_cast<ASTNodeExpressionArrayLiteral const *>( n ); a ) {
+					each( a->elements, [&]( std::size_t i ) {
+						return object_type( a->elements[i]->checked_type );
+					} );
+					return;
+				}
+				if( auto const *t = dynamic_cast<ASTNodeExpressionIsType const *>( n ); t ) {
+					find_uses( t->expression.get( ), false, moving, uses, defined );
+					return;
+				}
+				if( dynamic_cast<ASTNodeExpressionValueInteger const *>( n ) or
+				    dynamic_cast<ASTNodeExpressionValueFloat const *>( n ) or
+				    dynamic_cast<ASTNodeExpressionValueBoolean const *>( n ) or
+				    dynamic_cast<ASTNodeExpressionValueString const *>( n ) ) {
+					return;
+				}
+				moving.unknown = true;
+			}
+
+			/// What is live before a full expression, given what is live after it.
+			/// Decides which of its uses that copy are moves: those of a variable
+			/// that is not live after it, and is used only once in it.  extra_def is
+			/// a VAR the statement declares
+			[[nodiscard]] decl_set expression_live( std::vector<ASTNode const *> const &nodes,
+			                                        bool copies, decl_set const &after,
+			                                        move_context &moving,
+			                                        ASTNode const *extra_def = nullptr ) const {
+				auto uses = std::vector<variable_use>( );
+				auto defined = decl_set( );
+				for( auto const *n : nodes ) {
+					find_uses( n, copies, moving, uses, defined );
+				}
+				auto count = std::map<ASTNode const *, std::size_t>( );
+				for( auto const &u : uses ) {
+					++count[u.decl];
+				}
+				// Live before: what is live after, less what this gives a new value,
+				// and what it reads
+				auto live = after;
+				for( auto const *d : defined ) {
+					live.erase( d );
+				}
+				if( extra_def ) {
+					live.erase( extra_def );
+				}
+				for( auto const &u : uses ) {
+					if( u.copies ) {
+						moving.decisions[u.identifier] = not after.contains( u.decl ) and count[u.decl] == 1;
+					}
+					if( not u.is_definition ) {
+						live.insert( u.decl );
+					}
+				}
+				return live;
+			}
+
+			/// What is live before a statement, given what is live after it
+			[[nodiscard]] decl_set statement_live( ASTNode const *n, decl_set const &after,
+			                                       move_context &moving ) const {
+				if( not n ) {
+					return after;
+				}
+				if( auto const *b = dynamic_cast<ASTNodeBlock const *>( n ); b ) {
+					auto live = after;
+					for( auto it = b->body.rbegin( ); it != b->body.rend( ); ++it ) {
+						live = statement_live( it->get( ), live, moving );
+					}
+					return live;
+				}
+				if( auto const *v = dynamic_cast<ASTNodeStatementVar const *>( n ); v ) {
+					return expression_live( { v->rhs.get( ) }, object_type( v->checked_type ), after, moving,
+					                        v );
+				}
+				if( auto const *i = dynamic_cast<ASTNodeStatementIfElseEndIf const *>( n ); i ) {
+					if( i->static_condition ) {
+						return statement_live(
+						  *i->static_condition ? i->true_block.get( ) : i->false_block.get( ), after,
+						  moving );
+					}
+					auto branches = statement_live( i->true_block.get( ), after, moving );
+					branches.merge( statement_live( i->false_block.get( ), after, moving ) );
+					return expression_live( { i->condition.get( ) }, false, branches, moving );
+				}
+				if( auto const *l = dynamic_cast<ASTNodeStatementLoopLoopEndLoop const *>( n ); l ) {
+					// Until what is live at the start of an iteration stops growing
+					auto head = decl_set( );
+					while( true ) {
+						// A FOR loop's step ends it with a BREAK
+						moving.loops.emplace_back( after, head );
+						auto const step = statement_live( l->step_body.get( ), head, moving );
+						moving.loops.pop_back( );
+						moving.loops.emplace_back( after, step );
+						auto body = statement_live( l->loop_body.get( ), step, moving );
+						moving.loops.pop_back( );
+						if( body == head ) {
+							return head;
+						}
+						head = std::move( body );
+					}
+				}
+				if( auto const *fe = dynamic_cast<ASTNodeStatementLoopForEach const *>( n ); fe ) {
+					// A group that is a variable is looked at before every iteration.
+					// Any other is worked out once, before the loop
+					auto head = decl_set( );
+					while( true ) {
+						moving.loops.emplace_back( after, head );
+						auto body = statement_live( fe->loop_body.get( ), head, moving );
+						moving.loops.pop_back( );
+						body.merge( decl_set( after ) );
+						if( fe->group_is_variable ) {
+							body = expression_live( { fe->group.get( ) }, false, body, moving );
+						}
+						if( body == head ) {
+							break;
+						}
+						head = std::move( body );
+					}
+					return fe->group_is_variable ? head
+					                             : expression_live( { fe->group.get( ) }, false, head, moving );
+				}
+				if( auto const *sw = dynamic_cast<ASTNodeStatementSwitch const *>( n ); sw ) {
+					auto bodies = sw->default_body ? statement_live( sw->default_body.get( ), after, moving )
+					                               : after;
+					auto tested = std::vector<ASTNode const *>{ sw->expression.get( ) };
+					for( auto const &c : sw->cases ) {
+						bodies.merge( statement_live( c->body.get( ), after, moving ) );
+						for( auto const &v : c->values ) {
+							tested.push_back( v->first.get( ) );
+							tested.push_back( v->last.get( ) );
+						}
+					}
+					return expression_live( tested, false, bodies, moving );
+				}
+				if( auto const *r = dynamic_cast<ASTNodeStatementReturn const *>( n ); r ) {
+					if( auto const *v = movable_variable( r->expression.get( ), moving );
+					    v and dynamic_cast<ASTNodeStatementVar const *>( v ) ) {
+						moving.returned.insert( v );
+					} else if( r->expression ) {
+						moving.returns_other = true;
+					}
+					bool const object = r->expression and object_type( r->expression->checked_type );
+					return expression_live( { r->expression.get( ) }, object, { }, moving );
+				}
+				if( dynamic_cast<ASTNodeStatementBreak const *>( n ) ) {
+					return moving.loops.back( ).first;
+				}
+				if( dynamic_cast<ASTNodeStatementContinue const *>( n ) ) {
+					return moving.loops.back( ).second;
+				}
+				if( dynamic_cast<ASTNodeStatementAlias const *>( n ) or
+				    dynamic_cast<ASTNodeStatementConst const *>( n ) ) {
+					return after;
+				}
+				if( dynamic_cast<ASTNodeExpression const *>( n ) ) {
+					return expression_live( { n }, false, after, moving );
+				}
+				moving.unknown = true;
+				return after;
+			}
+
+			/// The VARs declared in a block and the blocks inside it
+			static void collect_vars( ASTNode const *n, decl_set &vars ) {
+				if( not n ) {
+					return;
+				}
+				if( auto const *b = dynamic_cast<ASTNodeBlock const *>( n ); b ) {
+					for( auto const &item : b->body ) {
+						collect_vars( item.get( ), vars );
+					}
+				} else if( auto const *v = dynamic_cast<ASTNodeStatementVar const *>( n ); v ) {
+					vars.insert( v );
+				} else if( auto const *i = dynamic_cast<ASTNodeStatementIfElseEndIf const *>( n ); i ) {
+					collect_vars( i->true_block.get( ), vars );
+					collect_vars( i->false_block.get( ), vars );
+				} else if( auto const *l = dynamic_cast<ASTNodeStatementLoopLoopEndLoop const *>( n ); l ) {
+					collect_vars( l->loop_body.get( ), vars );
+					collect_vars( l->step_body.get( ), vars );
+				} else if( auto const *fe = dynamic_cast<ASTNodeStatementLoopForEach const *>( n ); fe ) {
+					collect_vars( fe->loop_body.get( ), vars );
+				} else if( auto const *sw = dynamic_cast<ASTNodeStatementSwitch const *>( n ); sw ) {
+					collect_vars( sw->default_body.get( ), vars );
+					for( auto const &c : sw->cases ) {
+						collect_vars( c->body.get( ), vars );
+					}
+				}
+			}
+
+			/// Finds the moves of one function.  Gives whether it made a parameter
+			/// owned, which can make more moves in the functions that call it
+			bool analyse_function_moves( ASTNodeStatementFunctionUser &f ) {
+				auto moving = move_context( );
+				auto vars = decl_set( );
+				collect_vars( f.body.get( ), vars );
+				for( auto const *v : vars ) {
+					if( object_type( static_cast<ASTNodeStatementVar const *>( v )->checked_type ) ) {
+						moving.movable.insert( v );
+					}
+				}
+				for( auto const &p : f.params ) {
+					if( object_type( p->checked_type ) and not p->is_mutable ) {
+						moving.movable.insert( p.get( ) );
+					}
+				}
+				(void)statement_live( f.body.get( ), { }, moving );
+				if( moving.unknown ) {
+					return false;
+				}
+				bool owned_more = false;
+				for( auto const &[id, is_move] : moving.decisions ) {
+					if( not is_move ) {
+						continue;
+					}
+					prog.moves.insert( id );
+					prog.moved_from.insert( id->declaration );
+					for( auto &p : f.params ) {
+						if( p.get( ) == id->declaration and not p->is_owned ) {
+							p->is_owned = true;
+							owned_more = true;
+						}
+					}
+				}
+				for( auto const *v : vars ) {
+					auto const *var = static_cast<ASTNodeStatementVar const *>( v );
+					auto const *id = var->rhs ? dynamic_cast<ASTNodeIdentifier const *>(
+					                              strip_brackets( var->rhs.get( ) ) )
+					                          : nullptr;
+					if( id and prog.moves.contains( id ) and not moving.assigned.contains( id->declaration ) and
+					    id->checked_type == var->checked_type ) {
+						prog.shared_moves.insert( var );
+					}
+				}
+				if( moving.returned.size( ) == 1 and not moving.returns_other and
+				    not prog.shared_moves.contains( *moving.returned.begin( ) ) ) {
+					prog.result_vars[&f] = *moving.returned.begin( );
+				}
+				return owned_more;
+			}
+
+			/// Finds the moves of every function.  A function that moves a parameter
+			/// on owns it, so its callers can move into it; repeat until no more
+			/// parameters become owned
+			void analyse_moves( ) {
+				for( auto const *cf : prog.functions ) {
+					for( auto &p : const_cast<ASTNodeStatementFunctionUser &>( *cf ).params ) {
+						p->is_owned = p->needs_copy;
+					}
+				}
+				bool owned_more = true;
+				while( owned_more ) {
+					owned_more = false;
+					prog.moves.clear( );
+					prog.moved_from.clear( );
+					prog.shared_moves.clear( );
+					prog.result_vars.clear( );
+					for( auto const *cf : prog.functions ) {
+						auto &f = const_cast<ASTNodeStatementFunctionUser &>( *cf );
+						if( f.body and f.intrinsic.empty( ) and f.foreign_name.empty( ) ) {
+							owned_more = analyse_function_moves( f ) or owned_more;
+						}
+					}
+				}
+			}
+
 			/// The parts of the prelude's text support that the compiler calls
 			void find_string_functions( ) {
 				auto const units = prog.types.get( "Char8", 1 );
@@ -2669,7 +3303,11 @@ namespace daw::basically::check {
 					}
 					(void)compute_needs_destroy( ci );
 				}
+				for( auto &[t, ci] : prog.classes ) {
+					(void)compute_copyable( ci );
+				}
 				analyse_changes( );
+				analyse_moves( );
 				for( auto const &[t, ci] : prog.classes ) {
 					for( auto const *f : ci.conversions ) {
 						fail_if( f->mutates_me,

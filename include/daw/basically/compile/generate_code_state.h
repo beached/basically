@@ -70,6 +70,9 @@ namespace daw::basically::compile {
 		ast::ASTNodeStatementFunctionUser const *setter = nullptr;
 		llvm::Value *me = nullptr;
 		std::vector<llvm::Value *> indices{ };
+		/// For a variable that can be moved from, whether it still holds its
+		/// object.  It is destroyed only then
+		llvm::Value *flag = nullptr;
 	};
 
 	/// The running state of a FOREACH loop, for finding its element
@@ -92,6 +95,9 @@ namespace daw::basically::compile {
 		/// pointers: an alloca, or for a String or array parameter the pointer it
 		/// was passed as
 		std::map<ast::ASTNode const *, llvm::Value *> storage{ };
+		/// For each variable that can be moved from, an i1 that is true while it
+		/// holds its object
+		std::map<ast::ASTNode const *, llvm::Value *> drop_flags{ };
 		std::map<ast::ASTNodeStatementFunctionUser const *, llvm::Function *>
 		  functions{ };
 		std::vector<loop_targets> loops{ };
@@ -148,6 +154,23 @@ namespace daw::basically::compile {
 		[[nodiscard]] llvm::Value *object_temporary( ast::ASTNodeExpression const &e );
 		void construct_default( check::TypePtr t, llvm::Value *dest );
 		void copy_object( check::TypePtr t, llvm::Value *dest, llvm::Value *src );
+		/// Whether objects of type t can be copied: not a class that holds a
+		/// Handle without a copy constructor, or an array of one
+		[[nodiscard]] bool copyable( check::TypePtr t ) const;
+		/// Fails to compile when a copy of e, of type t, is needed but t cannot be
+		/// copied.  The error says why e is copied rather than moved
+		void require_copyable( check::TypePtr t, ast::ASTNodeExpression const *e );
+		/// Moves an object's bytes into dest, which holds no object yet
+		void move_object( check::TypePtr t, llvm::Value *dest, llvm::Value *src );
+		/// For a variable that is moved from somewhere, makes the flag that says
+		/// whether it holds its object, set to holds
+		void make_drop_flag( ast::ASTNode const *decl, check::TypePtr t );
+		/// Records whether a variable holds its object, when it has a flag
+		void set_holds( ast::ASTNode const *decl, bool holds );
+		/// When e is a use of a variable that the checking pass found is a move,
+		/// gives the variable's storage, which no longer belongs to it.  Otherwise
+		/// null
+		[[nodiscard]] llvm::Value *take_moved( ast::ASTNodeExpression const &e );
 		void destroy_object( check::TypePtr t, llvm::Value *object );
 		/// Whether destroying an object of type t runs any code
 		[[nodiscard]] bool needs_destroy( check::TypePtr t ) const;
@@ -184,6 +207,11 @@ namespace daw::basically::compile {
 		/// After the size or storage of an array is changed: puts the 0 after its
 		/// last element, when it is one that has it
 		void terminate( check::TypePtr t, llvm::Value *array );
+		/// Builds in dest, which holds no array, an array of type t with count
+		/// elements copied from C memory at source.  A negative count, or a null
+		/// source with elements, is a precondition violation
+		void fill_from_c( check::TypePtr t, llvm::Value *dest, llvm::Value *source,
+		                  llvm::Value *count );
 		/// The elements of a Char8[] for C, which are never null
 		[[nodiscard]] llvm::Value *terminated_data( llvm::Value *array );
 		/// Whether arrays of type t can borrow their elements from read-only data,
@@ -255,15 +283,19 @@ namespace daw::basically::compile {
 		/// member's name in a member function, and ME, it is the function
 		[[nodiscard]] ast::ASTNode const *root_of( ast::ASTNodeExpression const &e ) const;
 		/// Evaluates the arguments of a call of f, converted to its parameter
-		/// types, so that it can be called with them more than once
+		/// types.  With owned, they are for one call, which owns those for the
+		/// parameters it owns.  Without, f can be called with them more than once
 		[[nodiscard]] std::vector<llvm::Value *>
 		argument_values( ast::ASTNodeStatementFunctionUser const &f,
 		                 std::vector<ast::ASTNodeExpression const *> const &args,
-		                 ast::ASTNode const *me_root = nullptr );
-		/// Calls f with arguments from argument_values, as call does
+		                 ast::ASTNode const *me_root = nullptr, bool owned = false );
+		/// Calls f with arguments from argument_values, as call does.  Unless
+		/// they are owned, f is given its own copy of those for the parameters it
+		/// owns
 		[[nodiscard]] llvm::Value *call_with( ast::ASTNodeStatementFunctionUser const &f,
 		                                      std::vector<llvm::Value *> const &arguments,
-		                                      llvm::Value *me, llvm::Value *sret );
+		                                      llvm::Value *me, llvm::Value *sret,
+		                                      bool owned = false );
 
 		/// Generates an expression and converts it implicitly to type to
 		[[nodiscard]] llvm::Value *generate_as( ast::ASTNodeExpression const &e,

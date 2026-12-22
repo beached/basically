@@ -1,42 +1,42 @@
 ' EXPECT: exit 0
 ' Longer than the 64 Chars between the offsets a String keeps, in any order,
 ' and going through it with FOREACH
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR letters = { "é", "b", "€", "e\u0301", "😀" }
-	VAR s AS String
-	FOR n = 0 TO 300
+function Main( args as String[] ) as Int32
+	var letters = { "é", "b", "€", "e\u0301", "😀" }
+	var s as String
+	for n = 0 to 300
 		s.Append( letters[n % 5] )
-	NEXT
-	IF s.Size( ) <> 300 THEN
-		RETURN 1
-	ENDIF
+	next
+	if s.Size( ) <> 300 then
+		return 1
+	endif
 	' 7 and 300 have no common factor, so this visits every Char
-	VAR at = 0
-	FOR n = 0 TO 300
-		IF s[at] <> Char( letters[at % 5] ) THEN
-			RETURN 2
-		ENDIF
+	var at = 0
+	for n = 0 to 300
+		if s[at] <> Char( letters[at % 5] ) then
+			return 2
+		endif
 		at = ( at + 7 ) % 300
-	NEXT
-	VAR count = 0
-	FOREACH c IN s
-		IF c <> Char( letters[count % 5] ) THEN
-			RETURN 3
-		ENDIF
+	next
+	var count = 0
+	foreach c in s
+		if c <> Char( letters[count % 5] ) then
+			return 3
+		endif
 		count = count + 1
-	NEXT
-	IF count <> 300 THEN
-		RETURN 4
-	ENDIF
+	next
+	if count <> 300 then
+		return 4
+	endif
 	' FOREACH can change the Chars
-	VAR t = "aé" + "a"
-	FOREACH c IN t
-		IF c = Char( "a" ) THEN
+	var t = "aé" + "a"
+	foreach c in t
+		if c = Char( "a" ) then
 			c = Char( "€" )
-		ENDIF
-	NEXT
-	IF t <> "€é€" THEN
-		RETURN 5
-	ENDIF
-	RETURN 0
-ENDFUNCTION
+		endif
+	next
+	if t <> "€é€" then
+		return 5
+	endif
+	return 0
+endfunction

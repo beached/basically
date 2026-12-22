@@ -1,59 +1,59 @@
 ' EXPECT: exit 0
 ' A class can hold an array of itself, as the elements are on the heap.
 ' Copies are deep, and destroying a tree destroys every node once
-CLASS Node
-	VAR value = Int64( 0 )
-	VAR children = Node[0]
-	VAR armed = FALSE
-	FUNCTION Node( )
-	ENDFUNCTION
-	FUNCTION Node( v AS Int64 )
+class Node
+	var value = Int64( 0 )
+	var children = Node[0]
+	var armed = false
+	function Node( )
+	endfunction
+	function Node( v as Int64 )
 		value = v
-	ENDFUNCTION
-	FUNCTION ~Node( )
-		IF armed THEN
+	endfunction
+	function ~Node( )
+		if armed then
 			PreconditionViolation( )
-		ENDIF
-	ENDFUNCTION
-	FUNCTION Add( child AS Node )
+		endif
+	endfunction
+	function Add( child as Node )
 		children.Append( child )
-	ENDFUNCTION
-	FUNCTION Sum( ) AS Int64
-		VAR total = value
-		FOREACH c IN children
+	endfunction
+	function Sum( ) as Int64
+		var total = value
+		foreach c in children
 			total = total + c.Sum( )
-		NEXT
-		RETURN total
-	ENDFUNCTION
-	FUNCTION Count( ) AS Int64
-		VAR total = 1
-		FOREACH c IN children
+		next
+		return total
+	endfunction
+	function Count( ) as Int64
+		var total = 1
+		foreach c in children
 			total = total + c.Count( )
-		NEXT
-		RETURN total
-	ENDFUNCTION
-ENDCLASS
+		next
+		return total
+	endfunction
+endclass
 
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR leaf = Node( 3 )
-	VAR mid = Node( 2 )
+function Main( args as String[] ) as Int32
+	var leaf = Node( 3 )
+	var mid = Node( 2 )
 	mid.Add( leaf )
 	mid.Add( leaf )
-	VAR root = Node( 1 )
+	var root = Node( 1 )
 	root.Add( mid )
 	root.Add( Node( 4 ) )
-	IF root.Sum( ) <> 13 OR root.Count( ) <> 5 THEN
-		RETURN 1
-	ENDIF
+	if root.Sum( ) <> 13 or root.Count( ) <> 5 then
+		return 1
+	endif
 	' A copy shares nothing with the original
-	VAR copy = root
+	var copy = root
 	copy.children[0].children[1].value = 100
 	copy.children.Append( copy )
-	IF root.Sum( ) <> 13 OR copy.Sum( ) <> 220 OR copy.Count( ) <> 10 THEN
-		RETURN 2
-	ENDIF
+	if root.Sum( ) <> 13 or copy.Sum( ) <> 220 or copy.Count( ) <> 10 then
+		return 2
+	endif
 	' An armed node deep in a tree that is disarmed before the tree dies
-	copy.children[0].children[0].armed = TRUE
-	copy.children[0].children[0].armed = FALSE
-	RETURN 0
-ENDFUNCTION
+	copy.children[0].children[0].armed = true
+	copy.children[0].children[0].armed = false
+	return 0
+endfunction

@@ -1,8 +1,8 @@
 ' EXPECT: trap
 ' C would see text that holds a U+0000 end early
-DECLARE FUNCTION puts LIB "c" ( text AS CString ) AS Int32
+declare function puts lib "c" ( text as CString ) as Int32
 
-UNSAFE FUNCTION Main( args AS String[] ) AS Int32
+unsafe function Main( args as String[] ) as Int32
 	puts( "a\0b" )
-	RETURN 0
-ENDFUNCTION
+	return 0
+endfunction

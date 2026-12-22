@@ -1,8 +1,8 @@
 ' EXPECT: error CLASS Node contains itself.  Use an array for recursive data
-CLASS Node
-	VAR child AS Node
-ENDCLASS
+class Node
+	var child as Node
+endclass
 
-FUNCTION Main( args AS String[] ) AS Int32
-	RETURN 0
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	return 0
+endfunction

@@ -1,73 +1,73 @@
 ' EXPECT: exit 0
 ' The methods that change an array's size and order
-FUNCTION Same( a AS Int64[], b AS Int64[] ) AS Boolean
-	IF a.Size( ) <> b.Size( ) THEN
-		RETURN FALSE
-	ENDIF
-	FOR i = 0 TO a.Size( )
-		IF a[i] <> b[i] THEN
-			RETURN FALSE
-		ENDIF
-	NEXT
-	RETURN TRUE
-ENDFUNCTION
+function Same( a as Int64[], b as Int64[] ) as Boolean
+	if a.Size( ) <> b.Size( ) then
+		return false
+	endif
+	for i = 0 to a.Size( )
+		if a[i] <> b[i] then
+			return false
+		endif
+	next
+	return true
+endfunction
 
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR a = {1, 2, 3}
+function Main( args as String[] ) as Int32
+	var a = {1, 2, 3}
 	a.Append( 4 )
-	IF NOT Same( a, {1, 2, 3, 4} ) THEN
-		RETURN 1
-	ENDIF
+	if not Same( a, {1, 2, 3, 4} ) then
+		return 1
+	endif
 	' Appending an element of the array itself, while it grows
-	FOR i = 0 TO 100
+	for i = 0 to 100
 		a.Append( a[0] )
-	NEXT
-	IF a.Size( ) <> 104 OR a[103] <> 1 THEN
-		RETURN 2
-	ENDIF
+	next
+	if a.Size( ) <> 104 or a[103] <> 1 then
+		return 2
+	endif
 	a.Resize( 2 )
 	a.AppendAll( a )
-	IF NOT Same( a, {1, 2, 1, 2} ) THEN
-		RETURN 3
-	ENDIF
+	if not Same( a, {1, 2, 1, 2} ) then
+		return 3
+	endif
 	a.Insert( 0, 9 )
 	a.Insert( 5, 8 )
 	a.Insert( 2, 7 )
-	IF NOT Same( a, {9, 1, 7, 2, 1, 2, 8} ) THEN
-		RETURN 4
-	ENDIF
+	if not Same( a, {9, 1, 7, 2, 1, 2, 8} ) then
+		return 4
+	endif
 	a.Remove( 0 )
 	a.Remove( 2, 3 )
-	IF NOT Same( a, {1, 7, 8} ) THEN
-		RETURN 5
-	ENDIF
-	IF a.Pop( ) <> 8 OR a.Size( ) <> 2 THEN
-		RETURN 6
-	ENDIF
+	if not Same( a, {1, 7, 8} ) then
+		return 5
+	endif
+	if a.Pop( ) <> 8 or a.Size( ) <> 2 then
+		return 6
+	endif
 	a.Resize( 4 )
-	IF NOT Same( a, {1, 7, 0, 0} ) THEN
-		RETURN 7
-	ENDIF
+	if not Same( a, {1, 7, 0, 0} ) then
+		return 7
+	endif
 	a.Reverse( )
-	IF NOT Same( a, {0, 0, 7, 1} ) THEN
-		RETURN 8
-	ENDIF
-	VAR s = a.Slice( 1, 2 )
-	IF NOT Same( s, {0, 7} ) THEN
-		RETURN 9
-	ENDIF
+	if not Same( a, {0, 0, 7, 1} ) then
+		return 8
+	endif
+	var s = a.Slice( 1, 2 )
+	if not Same( s, {0, 7} ) then
+		return 9
+	endif
 	a.Fill( 5 )
-	IF NOT Same( a, {5, 5, 5, 5} ) THEN
-		RETURN 10
-	ENDIF
+	if not Same( a, {5, 5, 5, 5} ) then
+		return 10
+	endif
 	a.Reserve( 1000 )
 	a.Clear( )
-	IF NOT a.IsEmpty( ) THEN
-		RETURN 11
-	ENDIF
+	if not a.IsEmpty( ) then
+		return 11
+	endif
 	a.Append( 3 )
-	IF NOT Same( a, {3} ) OR NOT Same( a.Slice( 1, 0 ), Int64[0] ) THEN
-		RETURN 12
-	ENDIF
-	RETURN 0
-ENDFUNCTION
+	if not Same( a, {3} ) or not Same( a.Slice( 1, 0 ), Int64[0] ) then
+		return 12
+	endif
+	return 0
+endfunction

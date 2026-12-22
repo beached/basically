@@ -1,6 +1,6 @@
 ' EXPECT: error DECLARE FUNCTION getenv: CString results are not supported yet
-DECLARE FUNCTION getenv LIB "c" ( name AS CString ) AS CString
+declare function getenv lib "c" ( name as CString ) as CString
 
-FUNCTION Main( args AS String[] ) AS Int32
-	RETURN 0
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	return 0
+endfunction

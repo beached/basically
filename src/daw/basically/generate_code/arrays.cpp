@@ -136,6 +136,34 @@ namespace daw::basically::compile {
 		builder.SetInsertPoint( done );
 	}
 
+	void generate_code_state::fill_from_c( check::TypePtr t, llvm::Value *dest,
+	                                       llvm::Value *source, llvm::Value *count ) {
+		auto *i64 = llvm::Type::getInt64Ty( ctx );
+		auto *zero = llvm::ConstantInt::get( i64, 0 );
+		trap_if( builder.CreateICmpSLT( count, zero ), "c.count" );
+		trap_if( builder.CreateAnd( builder.CreateIsNull( source ),
+		                            builder.CreateICmpNE( count, zero ) ),
+		         "c.null" );
+		auto *f = builder.GetInsertBlock( )->getParent( );
+		auto *empty = llvm::BasicBlock::Create( ctx, "c.empty", f );
+		auto *copy = llvm::BasicBlock::Create( ctx, "c.copy", f );
+		auto *done = llvm::BasicBlock::Create( ctx, "c.done", f );
+		builder.CreateCondBr( builder.CreateICmpEQ( count, zero ), empty, copy );
+		// An empty array owns no storage
+		builder.SetInsertPoint( empty );
+		builder.CreateStore( llvm::Constant::getNullValue( array_type( ) ), dest );
+		builder.CreateBr( done );
+		builder.SetInsertPoint( copy );
+		auto *data = allocate_elements( t, count );
+		auto *element_size = llvm::ConstantExpr::getSizeOf( llvm_type( element_of( t ) ) );
+		builder.CreateMemCpy( data, llvm::MaybeAlign( ), source, llvm::MaybeAlign( ),
+		                      builder.CreateMul( count, element_size ) );
+		store_array( dest, data, count, count );
+		terminate( t, dest );
+		builder.CreateBr( done );
+		builder.SetInsertPoint( done );
+	}
+
 	llvm::Value *generate_code_state::terminated_data( llvm::Value *array ) {
 		auto *data = array_data( array );
 		return builder.CreateSelect( builder.CreateIsNull( data ),
@@ -272,8 +300,13 @@ namespace daw::basically::compile {
 			push_scope( );
 		};
 
-		// A copy copies each element
-		{
+		// A copy copies each element.  Arrays of objects that cannot be copied
+		// are never copied
+		if( not copyable( t ) ) {
+			begin( copy_functions.at( t ) );
+			builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+			builder.CreateUnreachable( );
+		} else {
 			auto *f = copy_functions.at( t );
 			begin( f );
 			auto *dest = f->getArg( 0 );

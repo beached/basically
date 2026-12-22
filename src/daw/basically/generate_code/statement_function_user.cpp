@@ -178,6 +178,42 @@ namespace daw::basically::ast {
 				b.CreateUnreachable( );
 				return;
 			}
+			if( name == "copy_from_handle" ) {
+				// Replaces the array's elements with count copied from C memory
+				auto const t = f.params[2]->checked_type;
+				auto *into = state.storage.at( f.params[2].get( ) );
+				state.destroy_object( t, into );
+				state.fill_from_c( t, into, func.getArg( 0 ), func.getArg( 1 ) );
+				b.CreateRetVoid( );
+				return;
+			}
+			if( name == "is_null" ) {
+				b.CreateRet( b.CreateIsNull( func.getArg( 0 ) ) );
+				return;
+			}
+			if( name == "swap" ) {
+				// Exchanges the bytes, so objects are moved, not copied
+				auto const t = f.params[0]->checked_type;
+				auto *st = state.llvm_type( t );
+				auto *a = state.storage.at( f.params[0].get( ) );
+				auto *other = state.storage.at( f.params[1].get( ) );
+				auto *va = b.CreateLoad( st, a );
+				auto *vb = b.CreateLoad( st, other );
+				b.CreateStore( vb, a );
+				b.CreateStore( va, other );
+				b.CreateRetVoid( );
+				return;
+			}
+			if( name == "negate" ) {
+				// fneg flips the sign of 0.0 and NaN too, which 0.0 - value does not
+				auto const t = f.params[0]->checked_type;
+				auto *place = state.storage.at( f.params[0].get( ) );
+				auto *value = b.CreateLoad( state.llvm_type( t ), place );
+				b.CreateStore( check::is_float( t ) ? b.CreateFNeg( value ) : b.CreateNeg( value ),
+				               place );
+				b.CreateRetVoid( );
+				return;
+			}
 			bool const is_signed = check::is_signed_integer( f.params[0]->checked_type );
 			auto const id =
 			  name == "add_overflows"
@@ -201,9 +237,22 @@ namespace daw::basically::ast {
 			// C passes integers narrower than an int extended to one
 			auto extend = [&]( check::TypePtr t ) {
 				auto const info = check::get_type_info( t );
-				return info.bits >= 32U ? llvm::Attribute::None
-				       : info.kind == check::TypeKind::SignedInteger ? llvm::Attribute::SExt
-				                                                     : llvm::Attribute::ZExt;
+				switch( info.kind ) {
+				case check::TypeKind::SignedInteger:
+					return info.bits >= 32U ? llvm::Attribute::None : llvm::Attribute::SExt;
+				case check::TypeKind::Boolean:
+				case check::TypeKind::UnsignedInteger:
+				case check::TypeKind::Byte:
+				case check::TypeKind::Char8:
+					return info.bits >= 32U ? llvm::Attribute::None : llvm::Attribute::ZExt;
+				case check::TypeKind::Float:
+				case check::TypeKind::CodePoint:
+				case check::TypeKind::Handle:
+				case check::TypeKind::Array:
+				case check::TypeKind::Class:
+					return llvm::Attribute::None;
+				}
+				return llvm::Attribute::None;
 			};
 			auto types = std::vector<llvm::Type *>( );
 			auto values = std::vector<llvm::Value *>( );
@@ -230,7 +279,8 @@ namespace daw::basically::ast {
 					}
 					values.push_back( state.is_terminated( t ) ? state.terminated_data( place )
 					                                           : state.array_data( place ) );
-				} else if( p->is_mutable ) {
+				} else if( p->is_mutable or check::is_class( t ) ) {
+					// A class is passed as a pointer to it: const T * when read-only
 					values.push_back( place );
 				} else {
 					values.push_back( b.CreateLoad( state.llvm_type( t ), place ) );
@@ -240,8 +290,11 @@ namespace daw::basically::ast {
 				extensions.push_back( extension );
 			}
 			auto const result_t = f.checked_result_type;
-			auto *result_type =
-			  result_t ? state.llvm_type( result_t ) : llvm::Type::getVoidTy( state.ctx );
+			bool const array_result = result_t and check::is_array( result_t );
+			// For an array, C gives a pointer to its elements
+			auto *result_type = array_result ? llvm::PointerType::getUnqual( state.ctx )
+			                    : result_t   ? state.llvm_type( result_t )
+			                                 : llvm::Type::getVoidTy( state.ctx );
 			auto callee = state.module->getOrInsertFunction(
 			  f.foreign_name, llvm::FunctionType::get( result_type, types, false ) );
 			state.foreign_libraries[f.foreign_name] = f.foreign_library;
@@ -251,8 +304,7 @@ namespace daw::basically::ast {
 					result->addParamAttr( static_cast<unsigned>( n ), extensions[n] );
 				}
 			}
-			if( result_t and extend( result_t ) != llvm::Attribute::None and
-			    not check::is_float( result_t ) ) {
+			if( result_t and extend( result_t ) != llvm::Attribute::None ) {
 				result->addRetAttr( extend( result_t ) );
 			}
 			for( auto const &p : f.params ) {
@@ -261,7 +313,30 @@ namespace daw::basically::ast {
 					state.terminate( p->checked_type, state.storage.at( p.get( ) ) );
 				}
 			}
-			if( result_t ) {
+			if( array_result ) {
+				// The elements are copied, so nothing is left pointing into C memory,
+				// then C's array is given to the FREE function
+				auto const *length = f.foreign_result_length;
+				auto const length_t = length->checked_type;
+				auto *count = b.CreateLoad( state.llvm_type( length_t ), state.storage.at( length ) );
+				state.fill_from_c( result_t, state.current_sret, result,
+				                   check::is_signed_integer( length_t )
+				                     ? b.CreateSExtOrTrunc( count, b.getInt64Ty( ) )
+				                     : b.CreateZExtOrTrunc( count, b.getInt64Ty( ) ) );
+				if( auto const *freer =
+				      dynamic_cast<ASTNodeStatementFunctionUser const *>( f.foreign_free );
+				    freer ) {
+					auto *fn = b.GetInsertBlock( )->getParent( );
+					auto *give = llvm::BasicBlock::Create( state.ctx, "free", fn );
+					auto *done = llvm::BasicBlock::Create( state.ctx, "freed", fn );
+					b.CreateCondBr( b.CreateIsNull( result ), done, give );
+					b.SetInsertPoint( give );
+					b.CreateCall( state.functions.at( freer ), { result } );
+					b.CreateBr( done );
+					b.SetInsertPoint( done );
+				}
+				b.CreateRetVoid( );
+			} else if( result_t ) {
 				b.CreateRet( result );
 			} else {
 				b.CreateRetVoid( );
@@ -298,18 +373,17 @@ namespace daw::basically::ast {
 
 		// Parameters are stored in locals, so that a function can change its
 		// copy.  String, array and class parameters are passed as read-only
-		// pointers; a class parameter the function changes gets its own copy
+		// pointers, except those the function owns, which the caller gives it its
+		// own copy of
 		for( std::size_t n = 0; n < params.size( ); ++n ) {
 			auto const &param = *params[n];
 			auto *arg = func->getArg( next_arg++ );
 			arg->setName( param.name );
-			if( check::is_object( param.checked_type ) and not param.is_mutable and
-			    param.needs_copy ) {
-				auto *copy =
-				  state.create_local( state.llvm_type( param.checked_type ), param.name );
-				state.copy_object( param.checked_type, copy, arg );
-				state.add_cleanup( copy, param.checked_type, &param );
-				state.storage[&param] = copy;
+			if( check::is_object( param.checked_type ) and param.is_owned ) {
+				// The caller gave it its own object, which it destroys
+				state.storage[&param] = arg;
+				state.make_drop_flag( &param, param.checked_type );
+				state.add_cleanup( arg, param.checked_type, &param );
 				continue;
 			}
 			if( param.is_mutable or check::passed_by_pointer( param.checked_type ) ) {

@@ -1,8 +1,8 @@
 ' EXPECT: error OPERATOR AS is declared in a CLASS
-OPERATOR AS Int64
-	RETURN 0
-ENDOPERATOR
+operator as Int64
+	return 0
+endoperator
 
-FUNCTION Main( args AS String[] ) AS Int32
-	RETURN 0
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	return 0
+endfunction

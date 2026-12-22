@@ -36,6 +36,11 @@ namespace daw::basically::ast {
 		/// Set by the checking pass when the function changes the parameter, so
 		/// it needs its own copy
 		bool needs_copy = false;
+		/// Set by the checking pass when the function owns the parameter: the
+		/// caller gives it its own copy, or moves a value it does not use again
+		/// into it, and the function destroys it.  A parameter is owned when the
+		/// function changes it, or moves it on
+		bool is_owned = false;
 
 		explicit constexpr ASTNodeStatementFunctionParam(
 		  daw::string_view param_name ) noexcept
@@ -72,6 +77,11 @@ namespace daw::basically::ast {
 		/// that has it
 		std::string foreign_name{ };
 		std::string foreign_library{ };
+		/// For a LIB function whose result is an array: the parameter with the
+		/// number of elements C gives, and the LIB function to give the C array
+		/// to once it is copied, if any.  Set by the checking pass
+		ASTNodeStatementFunctionParam const *foreign_result_length = nullptr;
+		ASTNodeStatementFunction const *foreign_free = nullptr;
 		/// The result type, set by the checking pass.  Null when there is no
 		/// result
 		ASTNodeExpressionTypeName const *checked_result_type = nullptr;

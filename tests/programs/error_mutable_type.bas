@@ -1,10 +1,10 @@
 ' EXPECT: error so it must be a Int64, not a Int32
-FUNCTION Bump( value AS Int64 MUTABLE )
+function Bump( value as Int64 mutable )
 	value = value + 1
-ENDFUNCTION
+endfunction
 
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR n = Int32( 3 )
+function Main( args as String[] ) as Int32
+	var n = Int32( 3 )
 	Bump( n )
-	RETURN 0
-ENDFUNCTION
+	return 0
+endfunction

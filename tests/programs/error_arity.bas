@@ -1,8 +1,8 @@
 ' EXPECT: error There is no FUNCTION Foo taking 0 arguments
-FUNCTION Foo( a AS Int32 ) AS Int32
-	RETURN a
-ENDFUNCTION
+function Foo( a as Int32 ) as Int32
+	return a
+endfunction
 
-FUNCTION Main( args AS String[] ) AS Int32
-	RETURN Foo( )
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	return Foo( )
+endfunction

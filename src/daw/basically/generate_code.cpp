@@ -40,6 +40,8 @@ namespace daw::basically::compile {
 		case check::TypeKind::Char8:
 		case check::TypeKind::CodePoint:
 			return llvm::Type::getIntNTy( ctx, info.bits );
+		case check::TypeKind::Handle:
+			return llvm::PointerType::getUnqual( ctx );
 		case check::TypeKind::Float:
 			return info.bits == 32 ? llvm::Type::getFloatTy( ctx )
 			                       : llvm::Type::getDoubleTy( ctx );
@@ -77,6 +79,7 @@ namespace daw::basically::compile {
 		case check::TypeKind::Byte:
 		case check::TypeKind::Char8:
 		case check::TypeKind::CodePoint:
+		case check::TypeKind::Handle:
 		case check::TypeKind::Array:
 		case check::TypeKind::Class:
 			break;
@@ -134,12 +137,13 @@ namespace daw::basically::compile {
 	  ast::ASTNodeStatementFunctionUser const &f,
 	  std::vector<ast::ASTNodeExpression const *> const &args, llvm::Value *me,
 	  llvm::Value *sret, ast::ASTNode const *me_root ) {
-		return call_with( f, argument_values( f, args, me_root ), me, sret );
+		return call_with( f, argument_values( f, args, me_root, true ), me, sret, true );
 	}
 
 	llvm::Value *generate_code_state::call_with( ast::ASTNodeStatementFunctionUser const &f,
 	                                             std::vector<llvm::Value *> const &arguments,
-	                                             llvm::Value *me, llvm::Value *sret ) {
+	                                             llvm::Value *me, llvm::Value *sret,
+	                                             bool owned ) {
 		auto values = std::vector<llvm::Value *>( );
 		bool const object_result =
 		  f.checked_result_type and check::is_object( f.checked_result_type );
@@ -153,7 +157,17 @@ namespace daw::basically::compile {
 			daw_fail_if( not me, "A member function needs an object" );
 			values.push_back( me );
 		}
-		values.insert( values.end( ), arguments.begin( ), arguments.end( ) );
+		for( std::size_t n = 0; n < arguments.size( ); ++n ) {
+			auto const &param = *f.params[n];
+			if( param.is_owned and not owned ) {
+				// The function destroys what it is given
+				auto *copy = create_local( llvm_type( param.checked_type ), "owned" );
+				copy_object( param.checked_type, copy, arguments[n] );
+				values.push_back( copy );
+			} else {
+				values.push_back( arguments[n] );
+			}
+		}
 		auto *result = builder.CreateCall( functions.at( &f ), values );
 		if( not object_result ) {
 			return result;
@@ -167,8 +181,12 @@ namespace daw::basically::compile {
 	std::vector<llvm::Value *> generate_code_state::argument_values(
 	  ast::ASTNodeStatementFunctionUser const &f,
 	  std::vector<ast::ASTNodeExpression const *> const &args,
-	  ast::ASTNode const *me_root ) {
+	  ast::ASTNode const *me_root, bool owned ) {
 		auto values = std::vector<llvm::Value *>( );
+		// Owned copies of variables, made once every argument is evaluated, so
+		// that the function sees them as they are when it is called, as it does
+		// those it reads through a pointer
+		auto deferred = std::vector<std::tuple<check::TypePtr, llvm::Value *, llvm::Value *>>( );
 		auto argument = [&]( std::size_t n ) -> ast::ASTNodeExpression const & {
 			// A left out argument is the parameter's default value
 			return n < args.size( ) ? *args[n] : *f.params[n]->default_value;
@@ -179,6 +197,23 @@ namespace daw::basically::compile {
 			if( param.is_mutable ) {
 				// The checking pass made sure the argument is assignable
 				values.push_back( address_of( arg ) );
+				continue;
+			}
+			if( owned and param.is_owned ) {
+				// The function is given its own object: a variable that is not used
+				// again, or one built for it
+				if( auto *moved = take_moved( arg ); moved ) {
+					values.push_back( moved );
+					continue;
+				}
+				auto *copy = create_local( llvm_type( param.checked_type ), "owned" );
+				if( root_of( arg ) ) {
+					require_copyable( param.checked_type, &arg );
+					deferred.emplace_back( param.checked_type, copy, address_of( arg ) );
+				} else {
+					generate_into( arg, copy );
+				}
+				values.push_back( copy );
 				continue;
 			}
 			if( check::is_object( param.checked_type ) ) {
@@ -192,6 +227,7 @@ namespace daw::basically::compile {
 					                       root_of( argument( m ) ) == root );
 				}
 				if( aliased ) {
+					require_copyable( param.checked_type, &arg );
 					auto *copy = create_local( llvm_type( param.checked_type ), "copy" );
 					copy_object( param.checked_type, copy, address_of( arg ) );
 					temporaries.push_back( { copy, param.checked_type, nullptr } );
@@ -202,6 +238,9 @@ namespace daw::basically::compile {
 				continue;
 			}
 			values.push_back( generate_as( arg, param.checked_type ) );
+		}
+		for( auto const &[t, copy, source] : deferred ) {
+			copy_object( t, copy, source );
 		}
 		return values;
 	}
@@ -274,14 +313,23 @@ namespace daw::basically::compile {
 		for( auto const *m : ci.members ) {
 			fields.push_back( { llvm_type( m->checked_type ), m } );
 		}
-		// Largest to smallest, to minimize padding.  Equal sizes keep their
-		// declaration order
-		auto const &layout = module->getDataLayout( );
-		std::stable_sort( fields.begin( ), fields.end( ),
-		                  [&]( field const &a, field const &b ) {
-			                  return layout.getTypeAllocSize( a.type ) >
-			                         layout.getTypeAllocSize( b.type );
-		                  } );
+		switch( ci.decl->layout ) {
+		case ast::ClassLayout::Compiler: {
+			// Largest to smallest, to minimize padding.  Equal sizes keep their
+			// declaration order
+			auto const &layout = module->getDataLayout( );
+			std::stable_sort( fields.begin( ), fields.end( ),
+			                  [&]( field const &a, field const &b ) {
+				                  return layout.getTypeAllocSize( a.type ) >
+				                         layout.getTypeAllocSize( b.type );
+			                  } );
+			break;
+		}
+		case ast::ClassLayout::C:
+			// In declaration order.  An LLVM struct that is not packed is laid out
+			// by the target's data layout, which follows its C rules
+			break;
+		}
 		auto body = std::vector<llvm::Type *>( );
 		for( auto const &f : fields ) {
 			member_index[f.member] = static_cast<unsigned>( body.size( ) );
@@ -447,7 +495,13 @@ namespace daw::basically::compile {
 			(void)call( *op->target, args, nullptr, dest );
 			return;
 		}
-		// A variable, a member, an element or ME: a copy
+		// A variable that is not used again is moved.  Any other variable, a
+		// member, an element or ME is copied
+		if( auto *moved = take_moved( e ); moved ) {
+			move_object( t, dest, moved );
+			return;
+		}
+		require_copyable( t, &e );
 		copy_object( t, dest, address_of( e ) );
 	}
 
@@ -473,7 +527,89 @@ namespace daw::basically::compile {
 
 	void generate_code_state::copy_object( check::TypePtr t, llvm::Value *dest,
 	                                       llvm::Value *src ) {
+		require_copyable( t, nullptr );
 		builder.CreateCall( copy_functions.at( t ), { dest, src } );
+	}
+
+	bool generate_code_state::copyable( check::TypePtr t ) const {
+		if( check::is_array( t ) ) {
+			return copyable( element_of( t ) );
+		}
+		return not check::is_class( t ) or class_info( t ).copyable;
+	}
+
+	void generate_code_state::require_copyable( check::TypePtr t,
+	                                            ast::ASTNodeExpression const *e ) {
+		if( copyable( t ) ) {
+			return;
+		}
+		auto const element = check::is_array( t ) ? element_of( t ) : t;
+		auto const &ci = class_info( element );
+		auto why = std::string( );
+		while( auto const *b = dynamic_cast<ast::ASTNodeExpressionBracketed const *>( e ) ) {
+			e = b->expression.get( );
+		}
+		if( auto const *id = dynamic_cast<ast::ASTNodeIdentifier const *>( e ); id ) {
+			auto const *decl = id->declaration;
+			auto const *param = dynamic_cast<ast::ASTNodeStatementFunctionParam const *>( decl );
+			if( prog->member_of.contains( decl ) ) {
+				why = std::format( "  {} is a member variable; Take( ) moves it out", id->identifier_name );
+			} else if( dynamic_cast<ast::ASTNodeStatementLoopForEach const *>( decl ) ) {
+				why = std::format( "  {} is an element; Take( ) moves it out", id->identifier_name );
+			} else if( decl == current_function ) {
+				why = "  ME is not a variable of the function, so it is not moved";
+			} else if( param and not param->is_owned ) {
+				why = std::format( "  {} is a parameter the function only reads, which belongs to "
+				                   "the caller",
+				                   id->identifier_name );
+			} else {
+				why = std::format( "  {} is used again later, so it is not moved", id->identifier_name );
+			}
+		} else if( dynamic_cast<ast::ASTNodeExpressionMemberAccess const *>( e ) ) {
+			why = "  A member variable is not moved; Take( ) moves it out";
+		} else if( dynamic_cast<ast::ASTNodeExpressionIndex const *>( e ) ) {
+			why = "  An element is not moved; Take( ) moves it out";
+		}
+		auto const where =
+		  current_function ? std::format( "In {}: ", current_function->name ) : std::string( );
+		impl::do_error( std::format( "{}{} cannot be copied, as {}.{}", where, t->display_name( ),
+		                             ci.not_copyable_reason, why ) );
+	}
+
+	void generate_code_state::move_object( check::TypePtr t, llvm::Value *dest,
+	                                       llvm::Value *src ) {
+		auto *st = llvm_type( t );
+		builder.CreateStore( builder.CreateLoad( st, src ), dest );
+	}
+
+	void generate_code_state::make_drop_flag( ast::ASTNode const *decl, check::TypePtr t ) {
+		if( not prog->moved_from.contains( decl ) or not needs_destroy( t ) ) {
+			return;
+		}
+		auto &flag = drop_flags[decl];
+		if( not flag ) {
+			flag = create_local( builder.getInt1Ty( ), "holds" );
+		}
+		builder.CreateStore( builder.getTrue( ), flag );
+	}
+
+	void generate_code_state::set_holds( ast::ASTNode const *decl, bool holds ) {
+		if( auto it = drop_flags.find( decl ); it != drop_flags.end( ) ) {
+			builder.CreateStore( builder.getInt1( holds ), it->second );
+		}
+	}
+
+	llvm::Value *generate_code_state::take_moved( ast::ASTNodeExpression const &e ) {
+		auto const *inner = &e;
+		while( auto const *b = dynamic_cast<ast::ASTNodeExpressionBracketed const *>( inner ) ) {
+			inner = b->expression.get( );
+		}
+		auto const *id = dynamic_cast<ast::ASTNodeIdentifier const *>( inner );
+		if( not id or not prog->moves.contains( id ) ) {
+			return nullptr;
+		}
+		set_holds( id->declaration, false );
+		return storage.at( id->declaration );
 	}
 
 	bool generate_code_state::needs_destroy( check::TypePtr t ) const {
@@ -489,6 +625,7 @@ namespace daw::basically::compile {
 		case check::TypeKind::Byte:
 		case check::TypeKind::Char8:
 		case check::TypeKind::CodePoint:
+		case check::TypeKind::Handle:
 			return false;
 		}
 		return false;
@@ -512,9 +649,23 @@ namespace daw::basically::compile {
 		for( auto s = scopes.size( ); s > depth; --s ) {
 			auto const &objects = scopes[s - 1];
 			for( auto it = objects.rbegin( ); it != objects.rend( ); ++it ) {
-				if( it->decl == nullptr or it->decl != skip ) {
-					destroy_object( it->type, it->object );
+				if( it->decl != nullptr and it->decl == skip ) {
+					continue;
 				}
+				if( not it->flag ) {
+					destroy_object( it->type, it->object );
+					continue;
+				}
+				// Only when it was not moved from
+				auto *f = builder.GetInsertBlock( )->getParent( );
+				auto *destroy = llvm::BasicBlock::Create( ctx, "destroy", f );
+				auto *done = llvm::BasicBlock::Create( ctx, "destroyed", f );
+				builder.CreateCondBr( builder.CreateLoad( builder.getInt1Ty( ), it->flag ), destroy,
+				                      done );
+				builder.SetInsertPoint( destroy );
+				destroy_object( it->type, it->object );
+				builder.CreateBr( done );
+				builder.SetInsertPoint( done );
 			}
 		}
 	}
@@ -522,7 +673,11 @@ namespace daw::basically::compile {
 	void generate_code_state::add_cleanup( llvm::Value *object, check::TypePtr t,
 	                                       ast::ASTNode const *decl ) {
 		if( needs_destroy( t ) ) {
-			scopes.back( ).push_back( { object, t, decl } );
+			auto c = cleanup{ object, t, decl };
+			if( auto it = drop_flags.find( decl ); decl and it != drop_flags.end( ) ) {
+				c.flag = it->second;
+			}
+			scopes.back( ).push_back( std::move( c ) );
 		}
 	}
 
@@ -625,12 +780,24 @@ namespace daw::basically::compile {
 			}
 			builder.CreateRetVoid( );
 
-			// A copy copies each member
+			// A copy copies each member.  A class that cannot be copied is never
+			// copied, and one with a copy constructor runs it
 			auto *copy = copy_functions.at( t );
 			begin( copy );
 			auto *dest = copy->getArg( 0 );
 			auto *src = copy->getArg( 1 );
+			if( ci.copy_constructor ) {
+				builder.CreateCall( init_functions.at( t ), { dest } );
+				builder.CreateCall( functions.at( ci.copy_constructor ), { dest, src } );
+				builder.CreateRetVoid( );
+			} else if( not ci.copyable ) {
+				builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+				builder.CreateUnreachable( );
+			}
 			for( auto const *m : ci.members ) {
+				if( block_terminated( ) ) {
+					break;
+				}
 				auto const mt = m->checked_type;
 				auto *to = member_address( dest, m );
 				auto *from = member_address( src, m );
@@ -640,7 +807,9 @@ namespace daw::basically::compile {
 					builder.CreateStore( builder.CreateLoad( llvm_type( mt ), from ), to );
 				}
 			}
-			builder.CreateRetVoid( );
+			if( not block_terminated( ) ) {
+				builder.CreateRetVoid( );
+			}
 
 			if( not ci.needs_destroy ) {
 				continue;
@@ -714,7 +883,10 @@ namespace daw::basically::compile {
 			} );
 			state.store_array( args, data, count, count );
 			auto *result = b.CreateCall( main_function, { args } );
-			state.destroy_object( strings_t, args );
+			if( not main.params[0]->is_owned ) {
+				// Otherwise Main destroys them
+				state.destroy_object( strings_t, args );
+			}
 			b.CreateRet( result );
 		}
 
@@ -814,6 +986,13 @@ namespace daw::basically::compile {
 		for( auto const &[name, library] : state.foreign_libraries ) {
 			if( state.module->getFunction( name ) ) {
 				libraries.insert( library );
+			}
+		}
+		// The prelude's __utf8proc intrinsics call utf8proc
+		for( auto const &f : *state.module ) {
+			if( f.isDeclaration( ) and f.getName( ).starts_with( "utf8proc_" ) ) {
+				libraries.insert( "utf8proc" );
+				break;
 			}
 		}
 		for( auto const &library : libraries ) {

@@ -2,94 +2,94 @@
 ' OPERATOR [] and OPERATOR []= in a CLASS: reading calls the get, assigning
 ' calls the set, and changing an element in place calls the get, changes the
 ' copy, then calls the set
-CLASS Point
-	VAR x = Int64( 0 )
-	VAR y = Int64( 0 )
-	FUNCTION Move( d AS Int64 )
+class Point
+	var x = Int64( 0 )
+	var y = Int64( 0 )
+	function Move( d as Int64 )
 		x = x + d
-	ENDFUNCTION
-ENDCLASS
+	endfunction
+endclass
 
-CLASS Points
-	PRIVATE VAR items AS Point[]
-	VAR sets = Int64( 0 )
-	FUNCTION Size( ) AS Int64
-		RETURN items.Size( )
-	ENDFUNCTION
-	FUNCTION Add( p AS Point )
+class Points
+	private var items as Point[]
+	var sets = Int64( 0 )
+	function Size( ) as Int64
+		return items.Size( )
+	endfunction
+	function Add( p as Point )
 		items.Append( p )
-	ENDFUNCTION
-	OPERATOR []( index AS Int64 ) AS Point
-		RETURN items[index]
-	ENDOPERATOR
-	OPERATOR []=( index AS Int64, value AS Point )
+	endfunction
+	operator []( index as Int64 ) as Point
+		return items[index]
+	endoperator
+	operator []=( index as Int64, value as Point )
 		sets = sets + 1
 		items[index] = value
-	ENDOPERATOR
-ENDCLASS
+	endoperator
+endclass
 
 ' Two indices, and elements that are numbers
-CLASS Grid
-	PRIVATE VAR cells AS Int64[]
-	PRIVATE VAR width = Int64( 0 )
-	FUNCTION Grid( w AS Int64, h AS Int64 )
+class Grid
+	private var cells as Int64[]
+	private var width = Int64( 0 )
+	function Grid( w as Int64, h as Int64 )
 		width = w
 		cells.Resize( w * h )
-	ENDFUNCTION
-	OPERATOR []( row AS Int64, column AS Int64 ) AS Int64
-		RETURN cells[row * width + column]
-	ENDOPERATOR
-	OPERATOR []=( row AS Int64, column AS Int64, value AS Int64 )
+	endfunction
+	operator []( row as Int64, column as Int64 ) as Int64
+		return cells[row * width + column]
+	endoperator
+	operator []=( row as Int64, column as Int64, value as Int64 )
 		cells[row * width + column] = value
-	ENDOPERATOR
-ENDCLASS
+	endoperator
+endclass
 
-CLASS Lines
-	VAR all AS Points[]
-ENDCLASS
+class Lines
+	var all as Points[]
+endclass
 
-FUNCTION Increment( n AS Int64 MUTABLE )
+function Increment( n as Int64 mutable )
 	n = n + 1
-ENDFUNCTION
+endfunction
 
-FUNCTION Shift( p AS Point MUTABLE )
+function Shift( p as Point mutable )
 	p.Move( 100 )
-ENDFUNCTION
+endfunction
 
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR ps AS Points
+function Main( args as String[] ) as Int32
+	var ps as Points
 	ps.Add( Point( ) )
 	ps.Add( Point( ) )
-	IF ps[1].x <> 0 OR ps.sets <> 0 THEN
-		RETURN 1
-	ENDIF
+	if ps[1].x <> 0 or ps.sets <> 0 then
+		return 1
+	endif
 	ps[1].x = 5
 	ps[0].Move( 3 )
-	IF ps[1].x <> 5 OR ps[0].x <> 3 OR ps.sets <> 2 THEN
-		RETURN 2
-	ENDIF
-	VAR q AS Point
+	if ps[1].x <> 5 or ps[0].x <> 3 or ps.sets <> 2 then
+		return 2
+	endif
+	var q as Point
 	q.y = 7
 	ps[0] = q
 	Shift( ps[1] )
-	IF ps[0].y <> 7 OR ps[0].x <> 0 OR ps[1].x <> 105 OR ps.sets <> 4 THEN
-		RETURN 3
-	ENDIF
+	if ps[0].y <> 7 or ps[0].x <> 0 or ps[1].x <> 105 or ps.sets <> 4 then
+		return 3
+	endif
 
-	VAR g = Grid( 3, 2 )
+	var g = Grid( 3, 2 )
 	g[1, 2] = 6
 	Increment( g[1, 2] )
 	g[0, 0] = g[1, 2] * 2
-	IF g[1, 2] <> 7 OR g[0, 0] <> 14 OR g[0, 1] <> 0 THEN
-		RETURN 4
-	ENDIF
+	if g[1, 2] <> 7 or g[0, 0] <> 14 or g[0, 1] <> 0 then
+		return 4
+	endif
 
 	' An element of an element: each is written back, innermost first
-	VAR lines AS Lines
+	var lines as Lines
 	lines.all.Append( ps )
 	lines.all[0][1].Move( 1 )
-	IF lines.all[0][1].x <> 106 OR ps[1].x <> 105 THEN
-		RETURN 5
-	ENDIF
-	RETURN 0
-ENDFUNCTION
+	if lines.all[0][1].x <> 106 or ps[1].x <> 105 then
+		return 5
+	endif
+	return 0
+endfunction

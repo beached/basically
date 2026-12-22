@@ -368,8 +368,13 @@ namespace daw::basically::lexer {
 				continue;
 			}
 			daw_fail_if( not is_operator_char( c ), "Unexpected character" );
-			return LexValue( LexTypes::Identifier,
-			                 source.pop_front_while( is_operator_char ) );
+			// An operator ends before a &H or &B number, so -&H80 is - and &H80
+			auto length = std::size_t{ 1 };
+			while( length < source.size( ) and is_operator_char( source[length] ) and
+			       not is_prefixed_number( source.substr( length ) ) ) {
+				++length;
+			}
+			return LexValue( LexTypes::Identifier, source.pop_front( length ) );
 		}
 		return LexValue{ LexTypes::EndOfFile, source };
 	}

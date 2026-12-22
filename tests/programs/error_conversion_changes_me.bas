@@ -1,13 +1,13 @@
 ' EXPECT: error CLASS Counter: OPERATOR AS Int64 cannot change ME
-CLASS Counter
-	VAR n = Int64( 0 )
-	OPERATOR AS Int64
+class Counter
+	var n = Int64( 0 )
+	operator as Int64
 		n = n + 1
-		RETURN n
-	ENDOPERATOR
-ENDCLASS
+		return n
+	endoperator
+endclass
 
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR c AS Counter
-	RETURN ( c AS Int64 ) AS Int32
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	var c as Counter
+	return ( c as Int64 ) as Int32
+endfunction

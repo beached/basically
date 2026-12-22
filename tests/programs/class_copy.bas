@@ -1,28 +1,28 @@
 ' EXPECT: exit 0
 ' Copying copies each member, including members of class types, and
 ' Point( p ) is a copy
-CLASS Inner
-	VAR value = Int32( 1 )
-ENDCLASS
+class Inner
+	var value = Int32( 1 )
+endclass
 
-CLASS Outer
-	VAR inner AS Inner
-	VAR count = Int32( 2 )
-	FUNCTION Outer( )
-	ENDFUNCTION
-	FUNCTION Outer( n AS Int32 )
+class Outer
+	var inner as Inner
+	var count = Int32( 2 )
+	function Outer( )
+	endfunction
+	function Outer( n as Int32 )
 		count = n
 		inner.value = n * 10
-	ENDFUNCTION
-ENDCLASS
+	endfunction
+endclass
 
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR a = Outer( 3 )
-	VAR b = Outer( a )
-	VAR c = b
+function Main( args as String[] ) as Int32
+	var a = Outer( 3 )
+	var b = Outer( a )
+	var c = b
 	c.inner.value = 99
-	IF b.count <> 3 OR b.inner.value <> 30 OR a.inner.value <> 30 OR c.inner.value <> 99 THEN
-		RETURN 1
-	ENDIF
-	RETURN 0
-ENDFUNCTION
+	if b.count <> 3 or b.inner.value <> 30 or a.inner.value <> 30 or c.inner.value <> 99 then
+		return 1
+	endif
+	return 0
+endfunction

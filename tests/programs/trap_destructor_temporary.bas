@@ -1,21 +1,21 @@
 ' EXPECT: trap
 ' A temporary is destroyed at the end of its statement
-CLASS Guard
-	VAR armed = FALSE
-	FUNCTION Guard( a AS Boolean )
+class Guard
+	var armed = false
+	function Guard( a as Boolean )
 		armed = a
-	ENDFUNCTION
-	FUNCTION ~Guard( )
-		IF armed THEN
+	endfunction
+	function ~Guard( )
+		if armed then
 			PreconditionViolation( )
-		ENDIF
-	ENDFUNCTION
-	FUNCTION Disarm( )
-		armed = FALSE
-	ENDFUNCTION
-ENDCLASS
+		endif
+	endfunction
+	function Disarm( )
+		armed = false
+	endfunction
+endclass
 
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR armed = Guard( TRUE ).armed
-	RETURN 0
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	var armed = Guard( true ).armed
+	return 0
+endfunction

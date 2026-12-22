@@ -1,8 +1,8 @@
 ' EXPECT: trap
 ' A negative index is a precondition violation
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR a = {1, 2, 3}
-	VAR i = -1
+function Main( args as String[] ) as Int32
+	var a = {1, 2, 3}
+	var i = -1
 	a[i] = 0
-	RETURN 0
-ENDFUNCTION
+	return 0
+endfunction

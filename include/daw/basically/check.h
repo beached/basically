@@ -41,6 +41,13 @@ namespace daw::basically::check {
 		bool has_default_constructor = false;
 		/// Whether destroying it runs any code: it or a member has a destructor
 		bool needs_destroy = false;
+		/// A class that holds a Handle, or a member that cannot be copied, can
+		/// only be moved, unless it declares a copy constructor: an UNSAFE
+		/// constructor that takes just the class
+		ast::ASTNodeStatementFunctionUser const *copy_constructor = nullptr;
+		bool copyable = true;
+		/// Why it cannot be copied, for errors: the member that stops it
+		std::string not_copyable_reason{ };
 	};
 
 	/// The result of checking a program: the types, the typed copies of generic
@@ -68,6 +75,18 @@ namespace daw::basically::check {
 		/// a call of OPERATOR []=.  An array that borrows its elements first
 		/// makes them its own
 		std::set<ast::ASTNode const *> changed_elements{ };
+		/// Moves, found by the checking pass.  A copy of a variable that is not
+		/// used again before it is given a new value, or its scope ends, is a move:
+		/// its bytes are moved, and it is not destroyed.  moves has the uses of
+		/// variables that are moves, and moved_from the variables they move from
+		std::set<ast::ASTNode const *> moves{ };
+		std::set<ast::ASTNode const *> moved_from{ };
+		/// VARs whose value is moved from another variable that is never given a
+		/// new value, so that the two can share storage and nothing is moved
+		std::set<ast::ASTNode const *> shared_moves{ };
+		/// For functions whose every RETURN returns the same VAR, that VAR.  It is
+		/// built where the caller wants the result, so it is never moved
+		std::map<ast::ASTNode const *, ast::ASTNode const *> result_vars{ };
 		/// The prelude's String, and the function that makes one from the units of
 		/// a command line parameter
 		TypePtr string_type = nullptr;

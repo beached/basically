@@ -1,12 +1,12 @@
 ' EXPECT: error This constructor of Token is PRIVATE to CLASS Token
-CLASS Token
-	VAR id = Int64( 0 )
-	PRIVATE FUNCTION Token( value AS Int64 )
+class Token
+	var id = Int64( 0 )
+	private function Token( value as Int64 )
 		id = value
-	ENDFUNCTION
-ENDCLASS
+	endfunction
+endclass
 
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR t = Token( 1 )
-	RETURN 0
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	var t = Token( 1 )
+	return 0
+endfunction

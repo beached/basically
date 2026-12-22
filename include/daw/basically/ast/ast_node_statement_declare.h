@@ -41,7 +41,7 @@ namespace daw::basically::ast {
 
 	enum class DeclareSource { Lib, Intrinsic };
 
-	/// DECLARE FUNCTION name LIB "library" {ALIAS "c_name"} ( params ) {AS Type {FREE function}}
+	/// DECLARE FUNCTION name LIB "library" {ALIAS "c_name"} ( params ) {AS Type {LENGTH param} {FREE function}}
 	/// DECLARE FUNCTION name INTRINSIC "intrinsic" ( params ) {AS Type}
 	struct ASTNodeStatementDeclare : ASTNode {
 		std::string name;
@@ -51,6 +51,8 @@ namespace daw::basically::ast {
 		std::string c_name{ };
 		daw::vector<ASTNodeDeclareParamPtr> params{ };
 		ASTNodeExpressionTypeNamePtr result_type{ };
+		/// For an array result, the parameter that has its number of elements
+		std::string result_length{ };
 		std::string free_function{ };
 
 		explicit constexpr ASTNodeStatementDeclare( daw::string_view func_name,

@@ -1,89 +1,89 @@
 ' EXPECT: exit 0
 ' The unit after the last one of a Char8[] is always 0, and is not part of its
 ' size.  C's strlen looks for the 0, so it agrees with Size( )
-DECLARE FUNCTION strlen LIB "c" ( units AS Char8[] ) AS UInt64
-DECLARE FUNCTION TextLength LIB "c" ALIAS "strlen" ( text AS CString ) AS UInt64
-DECLARE FUNCTION memset LIB "c" ( units AS Char8[] MUTABLE, value AS Int32, count AS UInt64 )
+declare function strlen lib "c" ( units as Char8[] ) as UInt64
+declare function TextLength lib "c" alias "strlen" ( text as CString ) as UInt64
+declare function memset lib "c" ( units as Char8[] mutable, value as Int32, count as UInt64 )
 
-UNSAFE FUNCTION Good( units AS Char8[], size AS Int64 ) AS Boolean
-	RETURN units.Size( ) = size AND strlen( units ) AS Int64 = size
-ENDFUNCTION
+unsafe function Good( units as Char8[], size as Int64 ) as Boolean
+	return units.Size( ) = size and strlen( units ) as Int64 = size
+endfunction
 
-UNSAFE FUNCTION GoodText( text AS String, size AS Int64 ) AS Boolean
-	RETURN TextLength( text ) AS Int64 = size AND Good( text.CodeUnits( ), size )
-ENDFUNCTION
+unsafe function GoodText( text as String, size as Int64 ) as Boolean
+	return TextLength( text ) as Int64 = size and Good( text.CodeUnits( ), size )
+endfunction
 
-UNSAFE FUNCTION Overwrite( units AS Char8[] MUTABLE )
+unsafe function Overwrite( units as Char8[] mutable )
 	' One too many, over the 0
-	memset( units, 120, ( units.Size( ) + 1 ) AS UInt64 )
-ENDFUNCTION
+	memset( units, 120, ( units.Size( ) + 1 ) as UInt64 )
+endfunction
 
 ' Every change, starting from units that are borrowed, or not
-FUNCTION Changes( start AS Char8[] ) AS Boolean
-	VAR x = 120 AS Char8
-	VAR a = start
-	VAR size = start.Size( )
-	IF NOT Good( a, size ) THEN
-		RETURN FALSE
-	ENDIF
-	VAR last = a.Pop( )
-	IF last <> start[size - 1] OR NOT Good( a, size - 1 ) THEN
-		RETURN FALSE
-	ENDIF
+function Changes( start as Char8[] ) as Boolean
+	var x = 120 as Char8
+	var a = start
+	var size = start.Size( )
+	if not Good( a, size ) then
+		return false
+	endif
+	var last = a.Pop( )
+	if last <> start[size - 1] or not Good( a, size - 1 ) then
+		return false
+	endif
 	a = start
 	a.Resize( 2 )
-	IF NOT Good( a, 2 ) THEN
-		RETURN FALSE
-	ENDIF
+	if not Good( a, 2 ) then
+		return false
+	endif
 	a = start
 	a.Remove( 1, 2 )
-	IF NOT Good( a, size - 2 ) THEN
-		RETURN FALSE
-	ENDIF
+	if not Good( a, size - 2 ) then
+		return false
+	endif
 	a.Clear( )
-	IF NOT Good( a, 0 ) THEN
-		RETURN FALSE
-	ENDIF
+	if not Good( a, 0 ) then
+		return false
+	endif
 	' Across several growths of the storage
-	FOR n = 1 TO 70
+	for n = 1 to 70
 		a.Append( x )
-		IF NOT Good( a, n ) THEN
-			RETURN FALSE
-		ENDIF
-	NEXT
+		if not Good( a, n ) then
+			return false
+		endif
+	next
 	a = start
 	a.Insert( 1, x )
 	a.AppendAll( a )
-	IF NOT Good( a, 2 * size + 2 ) THEN
-		RETURN FALSE
-	ENDIF
+	if not Good( a, 2 * size + 2 ) then
+		return false
+	endif
 	a.Reserve( 500 )
-	IF NOT Good( a, 2 * size + 2 ) OR NOT Good( a.Slice( 1, 3 ), 3 ) OR NOT Good( a.Slice( 1, 0 ), 0 ) THEN
-		RETURN FALSE
-	ENDIF
+	if not Good( a, 2 * size + 2 ) or not Good( a.Slice( 1, 3 ), 3 ) or not Good( a.Slice( 1, 0 ), 0 ) then
+		return false
+	endif
 	a = start
 	Overwrite( a )
-	RETURN Good( a, size ) AND a[0] = x
-ENDFUNCTION
+	return Good( a, size ) and a[0] = x
+endfunction
 
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR x = 120 AS Char8
-	VAR owned = { x, 97 AS Char8, 98 AS Char8, 99 AS Char8 }
-	IF NOT Changes( owned ) OR NOT Changes( "abcd".CodeUnits( ) ) THEN
-		RETURN 1
-	ENDIF
-	VAR empty AS Char8[]
-	IF NOT Good( empty, 0 ) OR NOT Good( Char8[5]( x ), 5 ) OR NOT Good( Char8[0], 0 ) THEN
-		RETURN 2
-	ENDIF
+function Main( args as String[] ) as Int32
+	var x = 120 as Char8
+	var owned = { x, 97 as Char8, 98 as Char8, 99 as Char8 }
+	if not Changes( owned ) or not Changes( "abcd".CodeUnits( ) ) then
+		return 1
+	endif
+	var empty as Char8[]
+	if not Good( empty, 0 ) or not Good( Char8[5]( x ), 5 ) or not Good( Char8[0], 0 ) then
+		return 2
+	endif
 	' e and a combining accent are one Char and three units
-	VAR s = "abc"
+	var s = "abc"
 	s[1] = Char( "e\u0301" )
-	IF NOT GoodText( s, 5 ) OR NOT GoodText( "", 0 ) OR NOT GoodText( "abc" + "d", 4 ) THEN
-		RETURN 3
-	ENDIF
-	IF NOT GoodText( Char( "é" ) AS String, 2 ) OR NOT GoodText( args[0], args[0].CodeUnits( ).Size( ) ) THEN
-		RETURN 4
-	ENDIF
-	RETURN 0
-ENDFUNCTION
+	if not GoodText( s, 5 ) or not GoodText( "", 0 ) or not GoodText( "abc" + "d", 4 ) then
+		return 3
+	endif
+	if not GoodText( Char( "é" ) as String, 2 ) or not GoodText( args[0], args[0].CodeUnits( ).Size( ) ) then
+		return 4
+	endif
+	return 0
+endfunction

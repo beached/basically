@@ -1,7 +1,7 @@
 ' EXPECT: trap
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR increment = Int32( 0 )
-	FOR i = Int32( 0 ) TO 10 STEP increment
-	NEXT
-	RETURN 0
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	var increment = Int32( 0 )
+	for i = Int32( 0 ) to 10 step increment
+	next
+	return 0
+endfunction

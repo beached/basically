@@ -8,6 +8,7 @@ project( basically
 
 include( cmake/test_compiler_options.cmake )
 add_subdirectory( extern )
+add_subdirectory( runtime )
 
 find_package( LLVM CONFIG REQUIRED )
 
@@ -58,6 +59,7 @@ set( SOURCE_FILES
 		 src/daw/basically/generate_code/statement_return.cpp
 		 src/daw/basically/generate_code/statement_switch.cpp
 		 src/daw/basically/generate_code/statement_var.cpp
+		 src/daw/basically/emit.cpp
 		 src/daw/basically/lexer.cpp
 		 src/daw/basically/parser.cpp
 		 )
@@ -67,7 +69,14 @@ target_compile_features( ${PROJECT_NAME} PRIVATE cxx_std_26 )
 # lib/ holds Basically source, such as the prelude, that is #embed'ed into the compiler
 target_compile_options( ${PROJECT_NAME} PRIVATE "--embed-dir=${CMAKE_SOURCE_DIR}/lib" )
 target_include_directories( ${PROJECT_NAME} SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS} )
-llvm_map_components_to_libnames( llvm_libs Support Core IRReader )
+llvm_map_components_to_libnames( llvm_libs Support Core IRReader Passes Target MC
+                                  AllTargetsCodeGens AllTargetsAsmParsers AllTargetsDescs
+                                  AllTargetsInfos )
+# Where the libraries every program can use are, so that a program links and
+# runs from the build directory
+file( GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/basically_library_dirs.h"
+      CONTENT "#define BASICALLY_LIBRARY_DIRS R\"($<TARGET_FILE_DIR:basically_utf8proc>;$<TARGET_FILE_DIR:basically_runtime>)\"\n" )
+target_include_directories( ${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated" )
 target_link_libraries( ${PROJECT_NAME} PRIVATE
 											 daw::daw-header-libraries
 											 ${llvm_libs}
@@ -75,7 +84,8 @@ target_link_libraries( ${PROJECT_NAME} PRIVATE
 
 
 # Each program in tests/programs is compiled and run with lli.  Its first line
-# says what to expect, see tests/run_program.cmake
+# says what to expect, see tests/run_program.cmake.  Those that run are also
+# compiled with -O2 into executables, as native.name
 enable_testing( )
 find_program( LLI_EXECUTABLE lli HINTS "${LLVM_TOOLS_BINARY_DIR}" REQUIRED )
 file( GLOB PROGRAM_TESTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/tests/programs/*.bas" )
@@ -86,9 +96,28 @@ foreach( test_source ${PROGRAM_TESTS} )
 	                  "-DCOMPILER=$<TARGET_FILE:${PROJECT_NAME}>"
 	                  "-DLLI=${LLI_EXECUTABLE}"
 	                  "-DUTF8PROC=$<TARGET_FILE:basically_utf8proc>"
+	                  "-DRUNTIME=$<TARGET_FILE:basically_runtime>"
 	                  "-DSOURCE=${test_source}"
 	                  "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests"
+	                  -DMODE=lli
 	                  -P "${CMAKE_SOURCE_DIR}/tests/run_program.cmake" )
+	file( STRINGS "${test_source}" first_line LIMIT_COUNT 1 )
+	if( NOT first_line MATCHES "^' EXPECT: error" )
+		add_test( NAME native.${test_name}
+		          COMMAND "${CMAKE_COMMAND}"
+		                  "-DCOMPILER=$<TARGET_FILE:${PROJECT_NAME}>"
+		                  "-DSOURCE=${test_source}"
+		                  "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/native"
+		                  -DMODE=native
+		                  -P "${CMAKE_SOURCE_DIR}/tests/run_program.cmake" )
+	endif()
 endforeach( )
-# The tests' programs need utf8proc built before they run
-add_dependencies( ${PROJECT_NAME} basically_utf8proc )
+# The compiler's output modes and targets
+add_test( NAME driver
+          COMMAND "${CMAKE_COMMAND}"
+                  "-DCOMPILER=$<TARGET_FILE:${PROJECT_NAME}>"
+                  "-DSOURCE=${CMAKE_SOURCE_DIR}/tests/programs/hello_world.bas"
+                  "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/driver"
+                  -P "${CMAKE_SOURCE_DIR}/tests/driver.cmake" )
+# The tests' programs need utf8proc and the runtime library built before they run
+add_dependencies( ${PROJECT_NAME} basically_utf8proc basically_runtime )

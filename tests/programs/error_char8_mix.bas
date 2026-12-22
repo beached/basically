@@ -1,8 +1,8 @@
 ' EXPECT: error Cannot compare Char8 = Int64.  Convert with AS
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR a = 97 AS Char8
-	IF a = 97 THEN
-		RETURN 1
-	ENDIF
-	RETURN 0
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	var a = 97 as Char8
+	if a = 97 then
+		return 1
+	endif
+	return 0
+endfunction

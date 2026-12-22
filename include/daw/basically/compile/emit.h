@@ -1,0 +1,45 @@
+// Copyright (c) Darrell Wright
+//
+// Distributed under the Boost Software License, Version 1.0. (See accompanying
+// file LICENSE or copy at http://www.boost.org/LICENSE_1_0.txt)
+//
+// Official repository: https://github.com/beached/basically
+//
+
+#pragma once
+
+#include <string>
+#include <vector>
+
+namespace daw::basically::compile {
+	/// What the compiler writes
+	enum class OutputKind { Executable, Object, Assembly, IR };
+
+	/// How the optimizer is run, as with -O0 to -O3, -Os and -Oz
+	enum class OptimizeLevel { O0, O1, O2, O3, Os, Oz };
+
+	struct emit_options {
+		OutputKind kind = OutputKind::Executable;
+		OptimizeLevel optimize = OptimizeLevel::O0;
+		/// The target triple, or empty for the machine the compiler runs on
+		std::string target{ };
+		/// The CPU.  "native" is the CPU the compiler runs on, with all of its
+		/// features.  Empty is native when compiling for the machine the compiler
+		/// runs on and LLVM knows its CPU, otherwise a generic one of the target
+		std::string cpu{ };
+		/// Target features, such as +avx2,-sse4.1
+		std::string features{ };
+		/// The file to write, where "-" is standard output
+		std::string output{ };
+		/// For linking: the program that links, which is given the object file
+		std::string linker = "cc";
+		/// For linking: more directories to search for LIB libraries
+		std::vector<std::string> library_dirs{ };
+	};
+
+	/// Optimizes the IR text compile( ) gives, for the target, and writes it in
+	/// the form asked for.  Linking runs options.linker with the object file and
+	/// every library the program uses.  Returns false, after writing why to
+	/// standard error, when it fails
+	[[nodiscard]] bool emit( std::string const &ir, emit_options const &options );
+} // namespace daw::basically::compile

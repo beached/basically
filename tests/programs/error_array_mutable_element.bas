@@ -1,12 +1,12 @@
 ' EXPECT: error Argument 1 of Grow is an element of an array that argument 2 also passes to a MUTABLE parameter
 ' The element would refer into storage that moves when the array grows
-FUNCTION Grow( x AS Int64 MUTABLE, xs AS Int64[] MUTABLE )
+function Grow( x as Int64 mutable, xs as Int64[] mutable )
 	xs.Append( 1 )
 	x = 2
-ENDFUNCTION
+endfunction
 
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR a = {1}
+function Main( args as String[] ) as Int32
+	var a = {1}
 	Grow( a[0], a )
-	RETURN 0
-ENDFUNCTION
+	return 0
+endfunction

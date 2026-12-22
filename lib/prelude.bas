@@ -2,50 +2,79 @@
 ' Parsed before user code.  As much of the language as possible is defined here,
 ' in Basically, rather than in the compiler.
 
-OPERATOR +( value ) PRECEDENCE 2
-	RETURN value
-ENDOPERATOR
+operator +( value ) precedence 2
+	return value
+endoperator
 
-OPERATOR -( value ) PRECEDENCE 2
-	RETURN 0 - value
-ENDOPERATOR
+' Integers wrap, as 0 - value does.  The sign of a float always flips, even for
+' 0.0 and NaN
+operator -( value ) precedence 2
+	__Negate( value )
+	return value
+endoperator
+
+declare function __Negate intrinsic "negate" ( value mutable )
+
+' Whether a Handle is null.  A Handle is unsafe, so only UNSAFE functions can
+' call it
+declare function IsNull intrinsic "is_null" ( h as Handle ) as Boolean
+
+' Replaces the elements of into with count elements copied from the C memory
+' at source, such as an int * a C function gives as a Handle.  The caller must
+' make sure that source has count of them, which is why it takes a Handle.  A
+' negative count, or a null source with elements, is a precondition violation
+declare function CopyFromHandle intrinsic "copy_from_handle" ( source as Handle, count as Int64, into mutable )
+
+' Exchanges two values, moving them, so it works for objects that cannot be
+' copied
+declare function Swap intrinsic "swap" ( a mutable, b mutable )
+
+' Moves the value out of value, which is left with the default value of its
+' type, e.g. a null Handle or an empty array.  It moves out of what is never
+' moved, such as a member variable or an element
+function Take( value mutable )
+	alias Kind = typeof( value )
+	var result as Kind
+	Swap( result, value )
+	return result
+endfunction
 
 ' Integer exponentiation by squaring.  A negative exponent gives 0
-OPERATOR **( base, exponent ) PRECEDENCE 1
-	ALIAS Arithmetic = TYPEOF( base )
-	IF exponent < 0 THEN
-		RETURN Arithmetic()
-	ENDIF
-	VAR result = Arithmetic( 1 )
-	VAR power = base
-	VAR remaining = exponent
-	LOOP
-		IF ( remaining & 1 ) = 1 THEN
+operator **( base, exponent ) precedence 1
+	alias Arithmetic = typeof( base )
+	if exponent < 0 then
+		return Arithmetic()
+	endif
+	var result = Arithmetic( 1 )
+	var power = base
+	var remaining = exponent
+	loop
+		if ( remaining & 1 ) = 1 then
 			result = result * power
-		ENDIF
+		endif
 		remaining = remaining >> 1
-		IF remaining = 0 THEN
-			RETURN result
-		ENDIF
+		if remaining = 0 then
+			return result
+		endif
 		power = power * power
-	ENDLOOP
-ENDOPERATOR
+	endloop
+endoperator
 
-OPERATOR <=>( lhs, rhs ) PRECEDENCE 9 AS Int32
-	IF lhs < rhs THEN
-		RETURN -1
-	ELSEIF rhs < lhs THEN
-		RETURN 1
-	ENDIF
-	RETURN 0
-ENDOPERATOR
+operator <=>( lhs, rhs ) precedence 9 as Int32
+	if lhs < rhs then
+		return -1
+	elseif rhs < lhs then
+		return 1
+	endif
+	return 0
+endoperator
 
-OPERATOR cmp( lhs, rhs ) PRECEDENCE 9 AS Int32
-	RETURN lhs <=> rhs
-ENDOPERATOR
+operator cmp( lhs, rhs ) precedence 9 as Int32
+	return lhs <=> rhs
+endoperator
 
 ' Terminates the program: a bug or a precondition violation, not an error
-DECLARE FUNCTION PreconditionViolation INTRINSIC "trap" ( )
+declare function PreconditionViolation intrinsic "trap" ( )
 
 ' Unicode, from utf8proc.  Names starting with __ can only be used in the
 ' prelude.  An offset outside units is a precondition violation, and so are
@@ -54,33 +83,33 @@ DECLARE FUNCTION PreconditionViolation INTRINSIC "trap" ( )
 ' Reads the code point that starts at offset into cp, and gives the number of
 ' units it has.  Units that are not valid UTF-8 give a negative number and
 ' leave cp unchanged
-DECLARE FUNCTION __utf8proc_iterate INTRINSIC "utf8proc_iterate" ( units AS Char8[], offset AS Int64, cp AS CodePoint MUTABLE ) AS Int64
+declare function __utf8proc_iterate intrinsic "utf8proc_iterate" ( units as Char8[], offset as Int64, cp as CodePoint mutable ) as Int64
 ' Whether a grapheme ends between two code points.  state, initially 0, carries
 ' what is needed from one call to the next along a string
-DECLARE FUNCTION __utf8proc_grapheme_break_stateful INTRINSIC "utf8proc_grapheme_break_stateful" ( first AS CodePoint, second AS CodePoint, state AS Int32 MUTABLE ) AS Boolean
+declare function __utf8proc_grapheme_break_stateful intrinsic "utf8proc_grapheme_break_stateful" ( first as CodePoint, second as CodePoint, state as Int32 mutable ) as Boolean
 ' The units in normalization form C, with canonically equivalent text written
 ' the same way
-DECLARE FUNCTION __utf8proc_NFC INTRINSIC "utf8proc_NFC" ( units AS Char8[] ) AS Char8[]
+declare function __utf8proc_NFC intrinsic "utf8proc_NFC" ( units as Char8[] ) as Char8[]
 ' Appends the UTF-8 units of cp
-DECLARE FUNCTION __utf8proc_encode_char INTRINSIC "utf8proc_encode_char" ( cp AS CodePoint, units AS Char8[] MUTABLE )
+declare function __utf8proc_encode_char intrinsic "utf8proc_encode_char" ( cp as CodePoint, units as Char8[] mutable )
 
 ' Whether an integer operation would overflow.  The operations themselves wrap
-DECLARE FUNCTION AddOverflows INTRINSIC "add_overflows" ( lhs, rhs ) AS Boolean
-DECLARE FUNCTION SubOverflows INTRINSIC "sub_overflows" ( lhs, rhs ) AS Boolean
-DECLARE FUNCTION MulOverflows INTRINSIC "mul_overflows" ( lhs, rhs ) AS Boolean
+declare function AddOverflows intrinsic "add_overflows" ( lhs, rhs ) as Boolean
+declare function SubOverflows intrinsic "sub_overflows" ( lhs, rhs ) as Boolean
+declare function MulOverflows intrinsic "mul_overflows" ( lhs, rhs ) as Boolean
 
 ' FOR loop support.  FOR i = first TO bound STEP increment runs while i has
 ' not reached bound, which is exclusive in both directions.  A negative
 ' increment counts down.  An increment of 0 is a precondition violation
-FUNCTION WithinBoundary( counter, bound, increment ) AS Boolean
-	IF increment = 0 THEN
+function WithinBoundary( counter, bound, increment ) as Boolean
+	if increment = 0 then
 		PreconditionViolation( )
-	ENDIF
-	IF increment < 0 THEN
-		RETURN bound < counter
-	ENDIF
-	RETURN counter < bound
-ENDFUNCTION
+	endif
+	if increment < 0 then
+		return bound < counter
+	endif
+	return counter < bound
+endfunction
 
 ' TRUE when the next step would reach or pass bound:
 '   counter < bound <= counter + increment counting up, or
@@ -88,121 +117,165 @@ ENDFUNCTION
 ' It is computed from the distance to bound, so the counter is never stepped
 ' past bound and cannot overflow.  When the distance itself overflows, it is
 ' larger than any step
-FUNCTION CrossesBoundary( counter, bound, increment ) AS Boolean
-	IF SubOverflows( bound, counter ) THEN
-		RETURN FALSE
-	ENDIF
-	IF increment < 0 THEN
-		RETURN increment <= bound - counter
-	ENDIF
-	RETURN bound - counter <= increment
-ENDFUNCTION
+function CrossesBoundary( counter, bound, increment ) as Boolean
+	if SubOverflows( bound, counter ) then
+		return false
+	endif
+	if increment < 0 then
+		return increment <= bound - counter
+	endif
+	return bound - counter <= increment
+endfunction
 
 ' ----------------------------------------------------------------------------
 ' Text
 ' ----------------------------------------------------------------------------
 
 ' Three way comparison of UTF-8 units, which orders text by code point
-FUNCTION __CompareUnits( lhs AS Char8[], rhs AS Char8[] ) AS Int32
-	VAR n = 0
-	WHILE n < lhs.Size( ) AND n < rhs.Size( )
-		IF lhs[n] < rhs[n] THEN
-			RETURN -1
-		ELSEIF rhs[n] < lhs[n] THEN
-			RETURN 1
-		ENDIF
+function __CompareUnits( lhs as Char8[], rhs as Char8[] ) as Int32
+	var n = 0
+	while n < lhs.Size( ) and n < rhs.Size( )
+		if lhs[n] < rhs[n] then
+			return -1
+		elseif rhs[n] < lhs[n] then
+			return 1
+		endif
 		n = n + 1
-	WEND
-	RETURN lhs.Size( ) <=> rhs.Size( )
-ENDFUNCTION
+	wend
+	return lhs.Size( ) <=> rhs.Size( )
+endfunction
 
 ' The text of a command line parameter.  Each unit that is not part of valid
 ' UTF-8 becomes U+FFFD, the replacement character
-FUNCTION __DecodeLossy( units AS Char8[] ) AS String
-	VAR result AS Char8[]
-	VAR offset = 0
-	WHILE offset < units.Size( )
-		VAR value AS CodePoint
-		VAR length = __utf8proc_iterate( units, offset, value )
-		IF length < 1 THEN
-			value = &HFFFD AS CodePoint
+function __DecodeLossy( units as Char8[] ) as String
+	var result as Char8[]
+	var offset = 0
+	while offset < units.Size( )
+		var value as CodePoint
+		var length = __utf8proc_iterate( units, offset, value )
+		if length < 1 then
+			value = &HFFFD as CodePoint
 			length = 1
-		ENDIF
+		endif
 		__utf8proc_encode_char( value, result )
 		offset = offset + length
-	WEND
-	RETURN String( result )
-ENDFUNCTION
+	wend
+	return String( result )
+endfunction
 
 ' CodePoint( "a" ).  The string must hold exactly one code point
-FUNCTION __CodePointOf( text AS String ) AS CodePoint
-	VAR points = text.CodePoints( )
-	IF points.Size( ) <> 1 THEN
+function __CodePointOf( text as String ) as CodePoint
+	var points = text.CodePoints( )
+	if points.Size( ) <> 1 then
 		PreconditionViolation( )
-	ENDIF
-	RETURN points[0]
-ENDFUNCTION
+	endif
+	return points[0]
+endfunction
 
 ' A user-perceived character, a Unicode extended grapheme cluster.  Most are a
 ' single code point, for which rest is empty and owns no storage
-CLASS Char
-	PRIVATE VAR first AS CodePoint
-	PRIVATE VAR rest AS CodePoint[]
+class Char
+	private var first as CodePoint
+	private var rest as CodePoint[]
 
-	FUNCTION Char( )
-	ENDFUNCTION
+	function Char( )
+	endfunction
 
-	FUNCTION Char( value AS CodePoint )
+	function Char( value as CodePoint )
 		first = value
-	ENDFUNCTION
+	endfunction
 
 	' The string must hold exactly one Char
-	FUNCTION Char( text AS String )
-		IF text.Size( ) <> 1 THEN
+	function Char( text as String )
+		if text.Size( ) <> 1 then
 			PreconditionViolation( )
-		ENDIF
-		VAR points = text.CodePoints( )
+		endif
+		var points = text.CodePoints( )
 		first = points[0]
 		points.Remove( 0 )
 		rest = points
-	ENDFUNCTION
+	endfunction
 
 	' For String, which makes sure that the code points are one Char
-	FUNCTION __Append( value AS CodePoint )
+	function __Append( value as CodePoint )
 		rest.Append( value )
-	ENDFUNCTION
+	endfunction
 
-	FUNCTION CodePoints( ) AS CodePoint[]
-		VAR result = { first }
+	function CodePoints( ) as CodePoint[]
+		var result = { first }
 		result.AppendAll( rest )
-		RETURN result
-	ENDFUNCTION
+		return result
+	endfunction
 
-	FUNCTION CodeUnits( ) AS Char8[]
-		VAR result AS Char8[]
+	function CodeUnits( ) as Char8[]
+		var result as Char8[]
 		__utf8proc_encode_char( first, result )
-		FOREACH value IN rest
+		foreach value in rest
 			__utf8proc_encode_char( value, result )
-		NEXT
-		RETURN result
-	ENDFUNCTION
+		next
+		return result
+	endfunction
 
-	FUNCTION __Compare( other AS Char ) AS Int32
-		VAR ascii = 128 AS CodePoint
-		IF rest.IsEmpty( ) AND other.rest.IsEmpty( ) THEN
-			IF first = other.first THEN
-				RETURN 0
-			ELSEIF first < ascii AND other.first < ascii THEN
-				RETURN first <=> other.first
-			ENDIF
-		ENDIF
-		RETURN __CompareUnits( __utf8proc_NFC( CodeUnits( ) ), __utf8proc_NFC( other.CodeUnits( ) ) )
-	ENDFUNCTION
+	function __Compare( other as Char ) as Int32
+		var ascii = 128 as CodePoint
+		if rest.IsEmpty( ) and other.rest.IsEmpty( ) then
+			if first = other.first then
+				return 0
+			elseif first < ascii and other.first < ascii then
+				return first <=> other.first
+			endif
+		endif
+		return __CompareUnits( __utf8proc_NFC( CodeUnits( ) ), __utf8proc_NFC( other.CodeUnits( ) ) )
+	endfunction
 
-	OPERATOR AS String
-		RETURN String( CodeUnits( ) )
-	ENDOPERATOR
-ENDCLASS
+	operator as String
+		return String( CodeUnits( ) )
+	endoperator
+endclass
+
+' The shortest text that reads back as the value, such as 0.1, 2, 1e+16, inf or
+' nan.  Gives how many units it wrote, or -1 when they do not fit.  32 are enough
+declare function __Float64ToChars lib "basically_runtime" alias "basically_float64_to_chars" ( value as Float64, units as Char8[] mutable, capacity as Int64 ) as Int64
+declare function __Float32ToChars lib "basically_runtime" alias "basically_float32_to_chars" ( value as Float32, units as Char8[] mutable, capacity as Int64 ) as Int64
+
+' The decimal digits of magnitude, after a - when negative
+function __DecimalUnits( magnitude as UInt64, negative as Boolean ) as Char8[]
+	var units as Char8[]
+	if negative then
+		units.Append( 45 as Char8 )
+	endif
+	' The digits come out last first
+	var first = units.Size( )
+	var rest = magnitude
+	repeat
+		units.Append( ( rest % 10 + 48 ) as Char8 )
+		rest = rest / 10
+	until rest = 0
+	var last = units.Size( ) - 1
+	while first < last
+		var unit = units[first]
+		units[first] = units[last]
+		units[last] = unit
+		first = first + 1
+		last = last - 1
+	wend
+	return units
+endfunction
+
+' The units of a float, with .0 added to a whole number so that it still reads
+' as a float.  0 units is a precondition violation
+function __FloatUnits( units as Char8[], count as Int64 ) as Char8[]
+	units.Resize( count )
+	foreach unit in units
+		' ., e, and the n of inf and nan
+		if unit = 46 as Char8 or unit = 101 as Char8 or unit = 110 as Char8 then
+			return units
+		endif
+	next
+	units.Append( 46 as Char8 )
+	units.Append( 48 as Char8 )
+	return units
+endfunction
 
 ' Text, stored as valid UTF-8.  Its elements are Chars.
 '
@@ -210,274 +283,314 @@ ENDCLASS
 ' ascii are the literal's, and the other members have their initializers' values.
 ' Those that are all ASCII are in read-only memory, so while ascii is TRUE no
 ' function that only reads a String can change its CACHE VARs
-CLASS String
-	PRIVATE VAR units AS Char8[]
+class String
+	private var units as Char8[]
 	' When TRUE the units are all ASCII, without "\r\n", so each is a Char.  It
 	' can be FALSE for such a string, which is then only slower
-	PRIVATE VAR ascii = TRUE
+	private var ascii = true
 	' The rest is only used when ascii is FALSE.  count is the number of Chars,
 	' or -1 when it and starts are not known.  starts has the offset of every
 	' 64th Char.  The cursor is a Char and its offset: that after the last one
 	' used, so that going through the Chars in order does not search for them
-	PRIVATE CACHE VAR count = -1
-	PRIVATE CACHE VAR starts AS Int64[]
-	PRIVATE CACHE VAR cursor = 0
-	PRIVATE CACHE VAR cursorOffset = 0
+	private cache var count = -1
+	private cache var starts as Int64[]
+	private cache var cursor = 0
+	private cache var cursorOffset = 0
 
-	FUNCTION String( )
-	ENDFUNCTION
+	function String( )
+	endfunction
+
+	' Numbers and Booleans as text, e.g. 5 AS String.  Integers are in decimal,
+	' such as -42.  Floats are the shortest text that reads back as the same
+	' value, such as 0.1, 2.0, 1e+16, inf, -inf or nan
+	function String( value as Int64 )
+		if value < 0 then
+			' The most negative value has no positive Int64, but value + 1 does
+			units = __DecimalUnits( ( ( -( value + 1 ) ) as UInt64 ) + 1, true )
+		else
+			units = __DecimalUnits( value as UInt64, false )
+		endif
+	endfunction
+
+	function String( value as UInt64 )
+		units = __DecimalUnits( value, false )
+	endfunction
+
+	unsafe function String( value as Float64 )
+		var buffer = Char8[32]
+		units = __FloatUnits( buffer, __Float64ToChars( value, buffer, 32 ) )
+	endfunction
+
+	unsafe function String( value as Float32 )
+		var buffer = Char8[32]
+		units = __FloatUnits( buffer, __Float32ToChars( value, buffer, 32 ) )
+	endfunction
+
+	' TRUE or FALSE
+	function String( value as Boolean )
+		if value then
+			units = "TRUE".CodeUnits( )
+		else
+			units = "FALSE".CodeUnits( )
+		endif
+	endfunction
 
 	' Units that are not valid UTF-8 are a precondition violation
-	FUNCTION String( units AS Char8[] )
-		VAR offset = 0
-		VAR previous AS CodePoint
-		WHILE offset < units.Size( )
-			VAR value AS CodePoint
-			VAR length = __utf8proc_iterate( units, offset, value )
-			IF length < 1 THEN
+	function String( units as Char8[] )
+		var offset = 0
+		var previous as CodePoint
+		while offset < units.Size( )
+			var value as CodePoint
+			var length = __utf8proc_iterate( units, offset, value )
+			if length < 1 then
 				PreconditionViolation( )
-			ENDIF
-			IF length > 1 OR ( previous = 13 AS CodePoint AND value = 10 AS CodePoint ) THEN
-				ascii = FALSE
-			ENDIF
+			endif
+			if length > 1 or ( previous = 13 as CodePoint and value = 10 as CodePoint ) then
+				ascii = false
+			endif
 			previous = value
 			offset = offset + length
-		WEND
-		ME.units = units
-	ENDFUNCTION
+		wend
+		me.units = units
+	endfunction
 
 	' The number of Chars
-	FUNCTION Size( ) AS Int64
-		IF ascii THEN
-			RETURN units.Size( )
-		ENDIF
+	function Size( ) as Int64
+		if ascii then
+			return units.Size( )
+		endif
 		FindChars( )
-		RETURN count
-	ENDFUNCTION
+		return count
+	endfunction
 
-	FUNCTION CodeUnits( ) AS Char8[]
-		RETURN units
-	ENDFUNCTION
+	function CodeUnits( ) as Char8[]
+		return units
+	endfunction
 
-	FUNCTION CodePoints( ) AS CodePoint[]
-		VAR result AS CodePoint[]
-		VAR offset = 0
-		WHILE offset < units.Size( )
-			VAR value AS CodePoint
+	function CodePoints( ) as CodePoint[]
+		var result as CodePoint[]
+		var offset = 0
+		while offset < units.Size( )
+			var value as CodePoint
 			offset = offset + __utf8proc_iterate( units, offset, value )
 			result.Append( value )
-		WEND
-		RETURN result
-	ENDFUNCTION
+		wend
+		return result
+	endfunction
 
-	FUNCTION Append( other AS String )
-		IF NOT other.ascii THEN
-			ascii = FALSE
-		ELSEIF units.Size( ) > 0 AND other.units.Size( ) > 0 THEN
+	function Append( other as String )
+		if not other.ascii then
+			ascii = false
+		elseif units.Size( ) > 0 and other.units.Size( ) > 0 then
 			' "\r\n" is one Char
-			IF units[units.Size( ) - 1] = 13 AS Char8 AND other.units[0] = 10 AS Char8 THEN
-				ascii = FALSE
-			ENDIF
-		ENDIF
+			if units[units.Size( ) - 1] = 13 as Char8 and other.units[0] = 10 as Char8 then
+				ascii = false
+			endif
+		endif
 		units.AppendAll( other.units )
 		count = -1
-	ENDFUNCTION
+	endfunction
 
-	FUNCTION Append( value AS Char )
-		Append( value AS String )
-	ENDFUNCTION
+	function Append( value as Char )
+		Append( value as String )
+	endfunction
 
-	OPERATOR []( index AS Int64 ) AS Char
-		IF ascii THEN
-			RETURN Char( ( units[index] AS UInt32 ) AS CodePoint )
-		ENDIF
-		VAR offset = StartOf( index )
-		VAR stop = StopOf( offset )
+	operator []( index as Int64 ) as Char
+		if ascii then
+			return Char( ( units[index] as UInt32 ) as CodePoint )
+		endif
+		var offset = StartOf( index )
+		var stop = StopOf( offset )
 		cursor = index + 1
 		cursorOffset = stop
-		VAR value AS CodePoint
+		var value as CodePoint
 		offset = offset + __utf8proc_iterate( units, offset, value )
-		VAR result = Char( value )
-		WHILE offset < stop
+		var result = Char( value )
+		while offset < stop
 			offset = offset + __utf8proc_iterate( units, offset, value )
 			result.__Append( value )
-		WEND
-		RETURN result
-	ENDOPERATOR
+		wend
+		return result
+	endoperator
 
-	OPERATOR []=( index AS Int64, value AS Char )
-		VAR start = StartOf( index )
-		VAR stop = StopOf( start )
-		VAR replacement = value.CodeUnits( )
-		VAR last = units.Slice( stop, units.Size( ) - stop )
+	operator []=( index as Int64, value as Char )
+		var start = StartOf( index )
+		var stop = StopOf( start )
+		var replacement = value.CodeUnits( )
+		var last = units.Slice( stop, units.Size( ) - stop )
 		units.Resize( start )
 		units.AppendAll( replacement )
 		units.AppendAll( last )
 		' A new "\r" or "\n" could be part of "\r\n"
-		IF replacement.Size( ) > 1 OR replacement[0] >= 128 AS Char8 OR replacement[0] = 13 AS Char8 OR replacement[0] = 10 AS Char8 THEN
-			ascii = FALSE
-		ENDIF
+		if replacement.Size( ) > 1 or replacement[0] >= 128 as Char8 or replacement[0] = 13 as Char8 or replacement[0] = 10 as Char8 then
+			ascii = false
+		endif
 		count = -1
-	ENDOPERATOR
+	endoperator
 
 	' Finds count and starts, when they are not known
-	PRIVATE FUNCTION FindChars( )
-		IF count >= 0 THEN
-			RETURN
-		ENDIF
-		VAR found = 0
-		VAR offset = 0
+	private function FindChars( )
+		if count >= 0 then
+			return
+		endif
+		var found = 0
+		var offset = 0
 		starts.Clear( )
-		WHILE offset < units.Size( )
-			IF found % 64 = 0 THEN
+		while offset < units.Size( )
+			if found % 64 = 0 then
 				starts.Append( offset )
-			ENDIF
+			endif
 			offset = StopOf( offset )
 			found = found + 1
-		WEND
+		wend
 		count = found
 		cursor = 0
 		cursorOffset = 0
-	ENDFUNCTION
+	endfunction
 
 	' The offset of a Char's first unit
-	PRIVATE FUNCTION StartOf( index AS Int64 ) AS Int64
-		IF index < 0 OR index >= Size( ) THEN
+	private function StartOf( index as Int64 ) as Int64
+		if index < 0 or index >= Size( ) then
 			PreconditionViolation( )
-		ENDIF
-		IF ascii THEN
-			RETURN index
-		ENDIF
-		VAR at = index - index % 64
-		VAR offset = starts[index / 64]
-		IF cursor > at AND cursor <= index THEN
+		endif
+		if ascii then
+			return index
+		endif
+		var at = index - index % 64
+		var offset = starts[index / 64]
+		if cursor > at and cursor <= index then
 			at = cursor
 			offset = cursorOffset
-		ENDIF
-		WHILE at < index
+		endif
+		while at < index
 			offset = StopOf( offset )
 			at = at + 1
-		WEND
-		RETURN offset
-	ENDFUNCTION
+		wend
+		return offset
+	endfunction
 
 	' The offset after the Char that starts at offset
-	PRIVATE FUNCTION StopOf( offset AS Int64 ) AS Int64
-		IF ascii THEN
-			RETURN offset + 1
-		ENDIF
-		VAR state = 0 AS Int32
-		VAR previous AS CodePoint
-		VAR stop = offset + __utf8proc_iterate( units, offset, previous )
-		WHILE stop < units.Size( )
-			VAR value AS CodePoint
-			VAR length = __utf8proc_iterate( units, stop, value )
-			IF __utf8proc_grapheme_break_stateful( previous, value, state ) THEN
-				BREAK
-			ENDIF
+	private function StopOf( offset as Int64 ) as Int64
+		if ascii then
+			return offset + 1
+		endif
+		var state = 0 as Int32
+		var previous as CodePoint
+		var stop = offset + __utf8proc_iterate( units, offset, previous )
+		while stop < units.Size( )
+			var value as CodePoint
+			var length = __utf8proc_iterate( units, stop, value )
+			if __utf8proc_grapheme_break_stateful( previous, value, state ) then
+				break
+			endif
 			previous = value
 			stop = stop + length
-		WEND
-		RETURN stop
-	ENDFUNCTION
+		wend
+		return stop
+	endfunction
 
 	' The units with canonically equivalent text written the same way
-	PRIVATE FUNCTION Normalized( ) AS Char8[]
-		IF ascii THEN
-			RETURN units
-		ENDIF
-		RETURN __utf8proc_NFC( units )
-	ENDFUNCTION
+	private function Normalized( ) as Char8[]
+		if ascii then
+			return units
+		endif
+		return __utf8proc_NFC( units )
+	endfunction
 
 	' Writes the text and a new line to a file, without copying it
-	FUNCTION __WriteLine( file AS Int32 )
-		VAR offset = 0
+	function __WriteLine( file as Int32 )
+		var offset = 0
 		' The new line is one more unit
-		WHILE offset <= units.Size( )
-			VAR written = __WriteUnits( file, units, offset )
-			IF written < 1 THEN
+		while offset <= units.Size( )
+			var written = __WriteUnits( file, units, offset )
+			if written < 1 then
 				' TODO THROW, once it is supported
-				RETURN
-			ENDIF
+				return
+			endif
 			offset = offset + written
-		WEND
-	ENDFUNCTION
+		wend
+	endfunction
 
-	FUNCTION __Compare( other AS String ) AS Int32
-		IF ascii AND other.ascii THEN
-			RETURN __CompareUnits( units, other.units )
-		ENDIF
-		RETURN __CompareUnits( Normalized( ), other.Normalized( ) )
-	ENDFUNCTION
-ENDCLASS
+	' Writes the units to a C FILE *.  Gives FALSE when it fails
+	unsafe function __WriteTo( file as Handle ) as Boolean
+		return units.Size( ) = 0 or __FWriteUnits( units, 1, units.Size( ) as UInt64, file ) = units.Size( ) as UInt64
+	endfunction
 
-OPERATOR +( lhs AS String, rhs AS String ) PRECEDENCE 4 AS String
-	VAR result = lhs
+	function __Compare( other as String ) as Int32
+		if ascii and other.ascii then
+			return __CompareUnits( units, other.units )
+		endif
+		return __CompareUnits( Normalized( ), other.Normalized( ) )
+	endfunction
+endclass
+
+operator +( lhs as String, rhs as String ) precedence 4 as String
+	var result = lhs
 	result.Append( rhs )
-	RETURN result
-ENDOPERATOR
+	return result
+endoperator
 
-OPERATOR +( lhs AS String, rhs AS Char ) PRECEDENCE 4 AS String
-	VAR result = lhs
+operator +( lhs as String, rhs as Char ) precedence 4 as String
+	var result = lhs
 	result.Append( rhs )
-	RETURN result
-ENDOPERATOR
+	return result
+endoperator
 
-OPERATOR <=>( lhs AS String, rhs AS String ) PRECEDENCE 9 AS Int32
-	RETURN lhs.__Compare( rhs )
-ENDOPERATOR
+operator <=>( lhs as String, rhs as String ) precedence 9 as Int32
+	return lhs.__Compare( rhs )
+endoperator
 
-OPERATOR =( lhs AS String, rhs AS String ) PRECEDENCE 10 AS Boolean
-	RETURN lhs.__Compare( rhs ) = 0
-ENDOPERATOR
+operator =( lhs as String, rhs as String ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) = 0
+endoperator
 
-OPERATOR <>( lhs AS String, rhs AS String ) PRECEDENCE 10 AS Boolean
-	RETURN lhs.__Compare( rhs ) <> 0
-ENDOPERATOR
+operator <>( lhs as String, rhs as String ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) <> 0
+endoperator
 
-OPERATOR <( lhs AS String, rhs AS String ) PRECEDENCE 10 AS Boolean
-	RETURN lhs.__Compare( rhs ) < 0
-ENDOPERATOR
+operator <( lhs as String, rhs as String ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) < 0
+endoperator
 
-OPERATOR <=( lhs AS String, rhs AS String ) PRECEDENCE 10 AS Boolean
-	RETURN lhs.__Compare( rhs ) <= 0
-ENDOPERATOR
+operator <=( lhs as String, rhs as String ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) <= 0
+endoperator
 
-OPERATOR >( lhs AS String, rhs AS String ) PRECEDENCE 10 AS Boolean
-	RETURN lhs.__Compare( rhs ) > 0
-ENDOPERATOR
+operator >( lhs as String, rhs as String ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) > 0
+endoperator
 
-OPERATOR >=( lhs AS String, rhs AS String ) PRECEDENCE 10 AS Boolean
-	RETURN lhs.__Compare( rhs ) >= 0
-ENDOPERATOR
+operator >=( lhs as String, rhs as String ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) >= 0
+endoperator
 
-OPERATOR <=>( lhs AS Char, rhs AS Char ) PRECEDENCE 9 AS Int32
-	RETURN lhs.__Compare( rhs )
-ENDOPERATOR
+operator <=>( lhs as Char, rhs as Char ) precedence 9 as Int32
+	return lhs.__Compare( rhs )
+endoperator
 
-OPERATOR =( lhs AS Char, rhs AS Char ) PRECEDENCE 10 AS Boolean
-	RETURN lhs.__Compare( rhs ) = 0
-ENDOPERATOR
+operator =( lhs as Char, rhs as Char ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) = 0
+endoperator
 
-OPERATOR <>( lhs AS Char, rhs AS Char ) PRECEDENCE 10 AS Boolean
-	RETURN lhs.__Compare( rhs ) <> 0
-ENDOPERATOR
+operator <>( lhs as Char, rhs as Char ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) <> 0
+endoperator
 
-OPERATOR <( lhs AS Char, rhs AS Char ) PRECEDENCE 10 AS Boolean
-	RETURN lhs.__Compare( rhs ) < 0
-ENDOPERATOR
+operator <( lhs as Char, rhs as Char ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) < 0
+endoperator
 
-OPERATOR <=( lhs AS Char, rhs AS Char ) PRECEDENCE 10 AS Boolean
-	RETURN lhs.__Compare( rhs ) <= 0
-ENDOPERATOR
+operator <=( lhs as Char, rhs as Char ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) <= 0
+endoperator
 
-OPERATOR >( lhs AS Char, rhs AS Char ) PRECEDENCE 10 AS Boolean
-	RETURN lhs.__Compare( rhs ) > 0
-ENDOPERATOR
+operator >( lhs as Char, rhs as Char ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) > 0
+endoperator
 
-OPERATOR >=( lhs AS Char, rhs AS Char ) PRECEDENCE 10 AS Boolean
-	RETURN lhs.__Compare( rhs ) >= 0
-ENDOPERATOR
+operator >=( lhs as Char, rhs as Char ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) >= 0
+endoperator
 
 ' ----------------------------------------------------------------------------
 ' Input and output
@@ -486,10 +599,315 @@ ENDOPERATOR
 ' Writes the units from offset on, and then a new line, to a file, which is 1 for
 ' standard output.  Gives how many units it wrote, which can be only some of
 ' them, such as to a pipe, or a negative number when it failed
-DECLARE FUNCTION __WriteUnits INTRINSIC "write_line" ( file AS Int32, units AS Char8[], offset AS Int64 ) AS Int64
+declare function __WriteUnits intrinsic "write_line" ( file as Int32, units as Char8[], offset as Int64 ) as Int64
 
 ' Writes text and a new line to standard output.  It is written directly, not
 ' kept in a buffer, so it is not lost if the program ends abruptly
-FUNCTION Print( text AS String )
+function Print( text as String )
 	text.__WriteLine( 1 )
-ENDFUNCTION
+endfunction
+
+' Writes text and a new line to standard error, directly, as Print does
+function PrintError( text as String )
+	text.__WriteLine( 2 )
+endfunction
+
+' ----------------------------------------------------------------------------
+' Files
+' ----------------------------------------------------------------------------
+' Built on C's FILE *.  A failure, such as a file that does not exist or a full
+' disk, prints why to standard error and is a precondition violation, until
+' the language has exceptions
+
+declare function __FOpen lib "c" alias "fopen" ( path as CString, mode as CString ) as Handle
+declare function __FClose lib "c" alias "fclose" ( file as Handle ) as Int32
+declare function __FFlush lib "c" alias "fflush" ( file as Handle ) as Int32
+declare function __FError lib "c" alias "ferror" ( file as Handle ) as Int32
+declare function __FReadUnits lib "c" alias "fread" ( units as Char8[] mutable, size as UInt64, count as UInt64, file as Handle ) as UInt64
+declare function __FWriteUnits lib "c" alias "fwrite" ( units as Char8[], size as UInt64, count as UInt64, file as Handle ) as UInt64
+declare function __FWriteBytes lib "c" alias "fwrite" ( bytes as Byte[], size as UInt64, count as UInt64, file as Handle ) as UInt64
+declare function __Remove lib "c" alias "remove" ( path as CString ) as Int32
+declare function __PError lib "c" alias "perror" ( text as CString )
+declare function __UnitsToBytes lib "c" alias "memcpy" ( bytes as Byte[] mutable, units as Char8[], count as UInt64 ) as Handle
+declare function __ReadStandardInput lib "c" alias "read" ( file as Int32, units as Char8[] mutable, count as UInt64 ) as Int64
+
+' Prints what failed, and C's reason, then stops the program
+unsafe function __FileFailed( what as String )
+	__PError( what )
+	PreconditionViolation( )
+endfunction
+
+' The units as bytes, without looking at them
+unsafe function __AsBytes( units as Char8[] ) as Byte[]
+	var bytes as Byte[]
+	bytes.Resize( units.Size( ) )
+	if units.Size( ) > 0 then
+		__UnitsToBytes( bytes, units, units.Size( ) as UInt64 )
+	endif
+	return bytes
+endfunction
+
+' An open file, which is closed when it ends.  It can be moved but not copied.
+' Use OpenRead, OpenWrite or OpenAppend to open one
+class File
+	private var file as Handle
+	private var path as String
+	' What has been read from the file but not given yet, from position on
+	private var buffer as Char8[]
+	private var position = 0
+	private var ended = false
+
+	' A file that is not open, such as what Take( ) leaves
+	function File( )
+	endfunction
+
+	unsafe function File( path as String, mode as String )
+		me.path = path
+		file = __FOpen( path, mode )
+		if IsNull( file ) then
+			__FileFailed( "Cannot open " + path )
+		endif
+	endfunction
+
+	unsafe function ~File( )
+		if not IsNull( file ) then
+			if __FClose( file ) <> 0 then
+				__FileFailed( "Cannot close " + path )
+			endif
+		endif
+	endfunction
+
+	unsafe function IsOpen( ) as Boolean
+		return not IsNull( file )
+	endfunction
+
+	' Closes the file now, rather than when it ends
+	unsafe function Close( )
+		var h = Take( file )
+		if IsNull( h ) then
+			PreconditionViolation( )
+		endif
+		if __FClose( h ) <> 0 then
+			__FileFailed( "Cannot close " + path )
+		endif
+	endfunction
+
+	' Reads more of the file into the buffer.  Gives FALSE at the end
+	private unsafe function Fill( ) as Boolean
+		if IsNull( file ) then
+			PreconditionViolation( )
+		endif
+		if ended then
+			return false
+		endif
+		if position > 0 then
+			buffer.Remove( 0, position )
+			position = 0
+		endif
+		var chunk as Char8[]
+		chunk.Resize( 65536 )
+		var count = __FReadUnits( chunk, 1, 65536, file ) as Int64
+		if count < 65536 then
+			if __FError( file ) <> 0 then
+				__FileFailed( "Cannot read " + path )
+			endif
+			ended = true
+		endif
+		chunk.Resize( count )
+		buffer.AppendAll( chunk )
+		return count > 0
+	endfunction
+
+	' TRUE when everything has been read
+	unsafe function AtEnd( ) as Boolean
+		while position = buffer.Size( )
+			if not Fill( ) then
+				return true
+			endif
+		wend
+		return false
+	endfunction
+
+	' The next line, without its "\n" or "\r\n".  At the end it is empty, so use
+	' AtEnd( ) to tell the end from an empty line.  Units that are not valid
+	' UTF-8 become U+FFFD
+	unsafe function ReadLine( ) as String
+		var searched = position
+		loop
+			while searched < buffer.Size( )
+				if buffer[searched] = 10 as Char8 then
+					var stop = searched
+					if stop > position and buffer[stop - 1] = 13 as Char8 then
+						stop = stop - 1
+					endif
+					var line = buffer.Slice( position, stop - position )
+					position = searched + 1
+					return __DecodeLossy( line )
+				endif
+				searched = searched + 1
+			wend
+			var done = position
+			if not Fill( ) then
+				' The last line, which has no "\n"
+				var line = buffer.Slice( position, buffer.Size( ) - position )
+				position = buffer.Size( )
+				return __DecodeLossy( line )
+			endif
+			' Fill moved what was left to the start
+			searched = searched - done
+		endloop
+	endfunction
+
+	' The rest of the file as text.  Units that are not valid UTF-8 become
+	' U+FFFD
+	unsafe function ReadText( ) as String
+		return __DecodeLossy( RestOf( ) )
+	endfunction
+
+	' The rest of the file, exactly as it is
+	unsafe function ReadBytes( ) as Byte[]
+		return __AsBytes( RestOf( ) )
+	endfunction
+
+	' Up to count more bytes of the file.  Fewer at the end
+	unsafe function ReadBytes( count as Int64 ) as Byte[]
+		while buffer.Size( ) - position < count
+			if not Fill( ) then
+				break
+			endif
+		wend
+		var available = buffer.Size( ) - position
+		var size = count
+		if available < size then
+			size = available
+		endif
+		var units = buffer.Slice( position, size )
+		position = position + size
+		return __AsBytes( units )
+	endfunction
+
+	private unsafe function RestOf( ) as Char8[]
+		while Fill( )
+		wend
+		var units = buffer.Slice( position, buffer.Size( ) - position )
+		position = buffer.Size( )
+		return units
+	endfunction
+
+	unsafe function Write( text as String )
+		if IsNull( file ) then
+			PreconditionViolation( )
+		endif
+		if not text.__WriteTo( file ) then
+			__FileFailed( "Cannot write " + path )
+		endif
+	endfunction
+
+	' Writes text and a new line
+	unsafe function WriteLine( text as String )
+		Write( text )
+		Write( "\n" )
+	endfunction
+
+	unsafe function WriteBytes( bytes as Byte[] )
+		if IsNull( file ) then
+			PreconditionViolation( )
+		endif
+		if bytes.Size( ) > 0 and __FWriteBytes( bytes, 1, bytes.Size( ) as UInt64, file ) <> bytes.Size( ) as UInt64 then
+			__FileFailed( "Cannot write " + path )
+		endif
+	endfunction
+
+	' Writes what the file keeps in its buffer now, rather than later
+	unsafe function Flush( )
+		if IsNull( file ) or __FFlush( file ) <> 0 then
+			__FileFailed( "Cannot write " + path )
+		endif
+	endfunction
+endclass
+
+' Opens a file to read it from the start
+function OpenRead( path as String ) as File
+	var f = File( path, "rb" )
+	return f
+endfunction
+
+' Opens a file to write, which makes it empty, or makes it if there is none
+function OpenWrite( path as String ) as File
+	var f = File( path, "wb" )
+	return f
+endfunction
+
+' Opens a file to write at its end, or makes it if there is none
+function OpenAppend( path as String ) as File
+	var f = File( path, "ab" )
+	return f
+endfunction
+
+' The whole of a file as text.  Units that are not valid UTF-8 become U+FFFD
+function ReadText( path as String ) as String
+	var f = OpenRead( path )
+	return f.ReadText( )
+endfunction
+
+' The whole of a file, exactly as it is
+function ReadBytes( path as String ) as Byte[]
+	var f = OpenRead( path )
+	return f.ReadBytes( )
+endfunction
+
+' Makes the file hold just text
+function WriteText( path as String, text as String )
+	var f = OpenWrite( path )
+	f.Write( text )
+	f.Close( )
+endfunction
+
+' Makes the file hold just bytes
+function WriteBytes( path as String, bytes as Byte[] )
+	var f = OpenWrite( path )
+	f.WriteBytes( bytes )
+	f.Close( )
+endfunction
+
+' Adds text to the end of the file
+function AppendText( path as String, text as String )
+	var f = OpenAppend( path )
+	f.Write( text )
+	f.Close( )
+endfunction
+
+' TRUE when the file exists and can be read
+unsafe function FileExists( path as String ) as Boolean
+	var h = __FOpen( path, "rb" )
+	if IsNull( h ) then
+		return false
+	endif
+	__FClose( h )
+	return true
+endfunction
+
+unsafe function DeleteFile( path as String )
+	if __Remove( path ) <> 0 then
+		__FileFailed( "Cannot delete " + path )
+	endif
+endfunction
+
+' The next line of standard input, without its "\n" or "\r\n".  At the end it
+' is empty.  It reads one unit at a time, so it never reads past the line, and
+' other programs can read the rest
+unsafe function ReadLine( ) as String
+	var line as Char8[]
+	var unit as Char8[]
+	unit.Resize( 1 )
+	while __ReadStandardInput( 0, unit, 1 ) = 1
+		if unit[0] = 10 as Char8 then
+			break
+		endif
+		line.Append( unit[0] )
+	wend
+	if line.Size( ) > 0 and line[line.Size( ) - 1] = 13 as Char8 then
+		line.Pop( )
+	endif
+	return __DecodeLossy( line )
+endfunction

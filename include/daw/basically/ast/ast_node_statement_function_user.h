@@ -47,6 +47,8 @@ namespace daw::basically::ast {
 			result->intrinsic = intrinsic;
 			result->foreign_name = foreign_name;
 			result->foreign_library = foreign_library;
+			result->foreign_result_length = foreign_result_length;
+			result->foreign_free = foreign_free;
 			result->owner = owner;
 			result->is_constructor = is_constructor;
 			result->is_destructor = is_destructor;

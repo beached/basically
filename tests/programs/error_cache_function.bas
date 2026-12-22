@@ -1,10 +1,10 @@
 ' EXPECT: error CACHE only applies to member variables: PRIVATE CACHE VAR
-CLASS Numbers
-	PRIVATE CACHE FUNCTION Total( ) AS Int64
-		RETURN 0
-	ENDFUNCTION
-ENDCLASS
+class Numbers
+	private cache function Total( ) as Int64
+		return 0
+	endfunction
+endclass
 
-FUNCTION Main( args AS String[] ) AS Int32
-	RETURN 0
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	return 0
+endfunction

@@ -1,74 +1,74 @@
 ' EXPECT: exit 0
 ' Strings are values.  A literal's units are borrowed until they are changed
-CLASS Person
-	VAR name = "nobody"
-	VAR nick AS String
-ENDCLASS
+class Person
+	var name = "nobody"
+	var nick as String
+endclass
 
-FUNCTION Greeting( name AS String ) AS String
-	RETURN "Hello, " + name + "!"
-ENDFUNCTION
+function Greeting( name as String ) as String
+	return "Hello, " + name + "!"
+endfunction
 
-FUNCTION Shout( text AS String MUTABLE )
+function Shout( text as String mutable )
 	text.Append( "!" )
-ENDFUNCTION
+endfunction
 
 ' Changes its own copy
-FUNCTION Longer( text AS String ) AS Int64
+function Longer( text as String ) as Int64
 	text.Append( text )
-	RETURN text.Size( )
-ENDFUNCTION
+	return text.Size( )
+endfunction
 
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR empty AS String
-	IF empty.Size( ) <> 0 OR empty <> "" THEN
-		RETURN 1
-	ENDIF
-	VAR a = "abc"
-	VAR b = a
+function Main( args as String[] ) as Int32
+	var empty as String
+	if empty.Size( ) <> 0 or empty <> "" then
+		return 1
+	endif
+	var a = "abc"
+	var b = a
 	b.Append( "def" )
-	IF a <> "abc" OR b <> "abcdef" OR a.Size( ) <> 3 OR b.Size( ) <> 6 THEN
-		RETURN 2
-	ENDIF
+	if a <> "abc" or b <> "abcdef" or a.Size( ) <> 3 or b.Size( ) <> 6 then
+		return 2
+	endif
 	b[1] = Char( "X" )
-	IF b <> "aXcdef" OR b[1] <> Char( "X" ) THEN
-		RETURN 3
-	ENDIF
-	IF Greeting( "World" ) <> "Hello, World!" THEN
-		RETURN 4
-	ENDIF
+	if b <> "aXcdef" or b[1] <> Char( "X" ) then
+		return 3
+	endif
+	if Greeting( "World" ) <> "Hello, World!" then
+		return 4
+	endif
 	Shout( a )
-	IF a <> "abc!" OR Longer( a ) <> 8 OR a.Size( ) <> 4 THEN
-		RETURN 5
-	ENDIF
+	if a <> "abc!" or Longer( a ) <> 8 or a.Size( ) <> 4 then
+		return 5
+	endif
 	a.Append( a )
-	IF a <> "abc!abc!" THEN
-		RETURN 6
-	ENDIF
+	if a <> "abc!abc!" then
+		return 6
+	endif
 	' The literal is unchanged each time it is evaluated
-	FOR n = 0 TO 3
-		VAR s = "abc"
+	for n = 0 to 3
+		var s = "abc"
 		s[0] = Char( "z" )
-		IF s <> "zbc" THEN
-			RETURN 7
-		ENDIF
-	NEXT
+		if s <> "zbc" then
+			return 7
+		endif
+	next
 	' Ordering
-	IF NOT ( "abc" < "abd" ) OR "abc" > "abcd" OR ( "b" <=> "a" ) <> 1 OR "a" >= "b" OR NOT ( "a" <= "a" ) THEN
-		RETURN 8
-	ENDIF
+	if not ( "abc" < "abd" ) or "abc" > "abcd" or ( "b" <=> "a" ) <> 1 or "a" >= "b" or not ( "a" <= "a" ) then
+		return 8
+	endif
 	' In classes and arrays
-	VAR p AS Person
+	var p as Person
 	p.nick = p.name + "2"
-	VAR names = { "x", p.name, p.nick }
+	var names = { "x", p.name, p.nick }
 	names.Append( "y" )
-	VAR all = ""
-	FOREACH name IN names
+	var all = ""
+	foreach name in names
 		name.Append( ";" )
 		all.Append( name )
-	NEXT
-	IF all <> "x;nobody;nobody2;y;" OR names[0] <> "x;" OR p.name <> "nobody" THEN
-		RETURN 9
-	ENDIF
-	RETURN 0
-ENDFUNCTION
+	next
+	if all <> "x;nobody;nobody2;y;" or names[0] <> "x;" or p.name <> "nobody" then
+		return 9
+	endif
+	return 0
+endfunction

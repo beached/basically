@@ -1,21 +1,21 @@
 ' EXPECT: trap
 ' Destroying an array destroys its elements
-CLASS Guard
-	VAR armed = FALSE
-	FUNCTION Arm( )
-		armed = TRUE
-	ENDFUNCTION
-	FUNCTION ~Guard( )
-		IF armed THEN
+class Guard
+	var armed = false
+	function Arm( )
+		armed = true
+	endfunction
+	function ~Guard( )
+		if armed then
 			PreconditionViolation( )
-		ENDIF
-	ENDFUNCTION
-ENDCLASS
+		endif
+	endfunction
+endclass
 
-FUNCTION Main( args AS String[] ) AS Int32
-	IF TRUE THEN
-		VAR guards = Guard[3]
+function Main( args as String[] ) as Int32
+	if true then
+		var guards = Guard[3]
 		guards[1].Arm( )
-	ENDIF
-	RETURN 0
-ENDFUNCTION
+	endif
+	return 0
+endfunction

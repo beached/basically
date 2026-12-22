@@ -2,36 +2,36 @@
 ' IS mixed with run time tests.  When IS decides the result, the branch not
 ' taken is not checked, and short circuiting never checks what it skips:
 ' x < 0.5 is only checked for floats
-FUNCTION Small( x, limit AS Int32 = 1 ) AS Boolean
-	IF x IS Float64 AND x < 0.5 THEN
-		RETURN TRUE
-	ENDIF
-	IF NOT x IS Float64 AND limit > 0 AND x & 1 = 0 THEN
-		RETURN TRUE
-	ENDIF
-	RETURN FALSE
-ENDFUNCTION
+function Small( x, limit as Int32 = 1 ) as Boolean
+	if x is Float64 and x < 0.5 then
+		return true
+	endif
+	if not x is Float64 and limit > 0 and x & 1 = 0 then
+		return true
+	endif
+	return false
+endfunction
 
-FUNCTION Count( calls AS Int32 MUTABLE ) AS Boolean
+function Count( calls as Int32 mutable ) as Boolean
 	calls = calls + 1
-	RETURN TRUE
-ENDFUNCTION
+	return true
+endfunction
 
-FUNCTION Main( args AS String[] ) AS Int32
-	IF NOT Small( 0.25 ) OR Small( 0.75 ) THEN
-		RETURN 1
-	ENDIF
-	IF NOT Small( UInt8( 4 ), 1 ) OR Small( UInt8( 3 ), 1 ) OR Small( UInt8( 4 ), 0 ) THEN
-		RETURN 2
-	ENDIF
-	VAR i = Int32( 0 )
-	VAR calls = Int32( 0 )
+function Main( args as String[] ) as Int32
+	if not Small( 0.25 ) or Small( 0.75 ) then
+		return 1
+	endif
+	if not Small( UInt8( 4 ), 1 ) or Small( UInt8( 3 ), 1 ) or Small( UInt8( 4 ), 0 ) then
+		return 2
+	endif
+	var i = Int32( 0 )
+	var calls = Int32( 0 )
 	' The IS decides this is FALSE, but Count( ) still runs first
-	IF Count( calls ) AND i IS Float64 THEN
-		RETURN 3
-	ENDIF
-	IF calls <> 1 THEN
-		RETURN 4
-	ENDIF
-	RETURN 0
-ENDFUNCTION
+	if Count( calls ) and i is Float64 then
+		return 3
+	endif
+	if calls <> 1 then
+		return 4
+	endif
+	return 0
+endfunction

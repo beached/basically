@@ -1,4 +1,4 @@
 ' EXPECT: exit 14
-FUNCTION Main( args AS String[] ) AS Int32
-	RETURN 2 + 3 * 4
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	return 2 + 3 * 4
+endfunction

@@ -2,24 +2,24 @@
 ' FLAGS: --allow-reserved
 ' How command line parameters are decoded: each byte that is not part of valid
 ' UTF-8 becomes U+FFFD
-FUNCTION Decode( values AS Int32[] ) AS String
-	VAR units AS Char8[]
-	FOREACH v IN values
-		units.Append( v AS Char8 )
-	NEXT
-	RETURN __DecodeLossy( units )
-ENDFUNCTION
+function Decode( values as Int32[] ) as String
+	var units as Char8[]
+	foreach v in values
+		units.Append( v as Char8 )
+	next
+	return __DecodeLossy( units )
+endfunction
 
-FUNCTION Main( args AS String[] ) AS Int32
-	IF __DecodeLossy( Char8[0] ) <> "" OR Decode( { 97, 195, 169 } ) <> "aé" THEN
-		RETURN 1
-	ENDIF
-	IF Decode( { 97, 255, 98 } ) <> "a\uFFFDb" THEN
-		RETURN 2
-	ENDIF
+function Main( args as String[] ) as Int32
+	if __DecodeLossy( Char8[0] ) <> "" or Decode( { 97, 195, 169 } ) <> "aé" then
+		return 1
+	endif
+	if Decode( { 97, 255, 98 } ) <> "a\uFFFDb" then
+		return 2
+	endif
 	' "€" without its last unit, then a surrogate, which UTF-8 cannot hold
-	IF Decode( { 226, 130 } ) <> "\uFFFD\uFFFD" OR Decode( { 237, 160, 128, 122 } ) <> "\uFFFD\uFFFD\uFFFDz" THEN
-		RETURN 3
-	ENDIF
-	RETURN 0
-ENDFUNCTION
+	if Decode( { 226, 130 } ) <> "\uFFFD\uFFFD" or Decode( { 237, 160, 128, 122 } ) <> "\uFFFD\uFFFD\uFFFDz" then
+		return 3
+	endif
+	return 0
+endfunction

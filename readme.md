@@ -3,7 +3,8 @@
 ## A new take on BASIC
 
 * Each statement is a single line, unless the line ends in a `\`, with optional whitespace after
-* Builtin statements are case insensitive
+* Keywords are case insensitive, and are written in lower case, e.g. `function`, `if` and `endif`.  So are the word operators `and`, `or`, `xor` and `not`, and `me`
+* Identifiers are case sensitive: `count`, `Count` and `COUNT` are three different names.  This includes the names of types, functions, variables and user defined operators such as `CONCAT`
 
 ## Fundamental types:
 
@@ -72,6 +73,11 @@ VAR f = c AS Fahrenheit
   * Foreign strings are converted to and from `String` at the FFI boundary (see [Strings](#strings))
   * `String` is a class in the prelude, not a compiler built-in.  It stores its UTF-8 in a `Char8[]` (see [Arrays](#arrays)) along with the cached information above, held in `CACHE VAR` members (see [Classes](#classes)), so copying, moving and destroying a `String` is that of its members
   * `String( units AS Char8[] )` makes a string from UTF-8 units.  Units that are not valid UTF-8 are a precondition violation
+  * Numbers and `Boolean`s convert to `String` with `AS`, e.g. `5 AS String`:
+    * Integers are written in decimal, e.g. `-42`
+    * Floats are written as the shortest text that reads back as the same value, e.g. `0.1`, `1e+16` or `0.30000000000000004`.  A whole number keeps `.0`, e.g. `2.0`, so it still reads as a float.  The others are `inf`, `-inf` and `nan`.  The locale is never used
+    * `Boolean`s are `TRUE` and `FALSE`
+    * A `Char8` or `Byte` does not convert, as it is neither a number nor text
   * Input, such as from a file or the network, is `Byte[]`.  `DecodeUtf8( bytes AS Byte[] ) AS String` makes a string from it, and throws when it is not valid UTF-8
   * A string literal is a `String` whose units are in read-only data.  It borrows them: copying it copies no units, and the first change copies them to the heap
   * The whole `String` of a literal is a constant.  One that is all ASCII is used in place when it is only read, so passing it to a function builds nothing at run time.  Others are copied first, without their units, as a `String` remembers where its `Char`s are
@@ -267,12 +273,12 @@ The precedence, from tightest to loosest
 
 * The symbols `!` `&` `^` `|` are bitwise only.  The keywords `NOT` `AND` `XOR` `OR` are logical only and take `Boolean` operands
 * `AND` and `OR` short circuit.  `AND_NSS` and `OR_NSS` always evaluate both operands
-* `AS` binds tighter than any operator, like a cast: `a * b AS Float64` converts only `b`.  `IS` has the precedence of the comparisons
+* `AS` binds tighter than any operator, like a cast: `a * b AS Float64` converts only `b`.  A unary minus before a number is part of the literal, so `-128 AS Int8` converts -128.  An operator that binds tighter than negation still applies first: `-2 ** 2` is `-( 2 ** 2 )`.  `IS` has the precedence of the comparisons
 * `<=>` and `cmp` bind tighter than the comparisons, so `a <=> b < 0` and `0 > a <=> b` both compare the result of `<=>`
 
 ### Parameters
 * A parameter is written `ident {AS Type} {MUTABLE} {= default_value}`
-* Parameters to functions and operators behave as if they were copies and never mutate the original argument (see [Value and Lifetime Model](#value-and-lifetime-model))
+* Parameters to functions and operators behave as if they were copies and never mutate the original argument (see [Value and Lifetime Model](#value-and-lifetime-model)).  A function that changes a parameter, or stores it, e.g. in a member, owns it, so an argument that is not used again is moved into it rather than copied
 * If mutation of the passed argument is needed, mark the parameter `MUTABLE`; it is then a mutable reference to the argument
 * An element of an array cannot be passed to a `MUTABLE` parameter when the same call passes the array itself to another `MUTABLE` parameter, as changing the array's size would move the element.  This is a compile error
 * If the parameter is untyped, it will act like a generic that matches the type passed to it.  The validity of the syntax depends on the type passed and the operations it requires.
@@ -294,7 +300,9 @@ ENDFUNCTION
   * `Point( 1, 2 )` makes a `Point`.  The member variables' initializers run first, in declaration order, then the constructor
   * A class that declares no constructors gets an implicit one that takes no arguments.  A class that declares any has only those
   * `VAR p AS Point`, and a member variable with no initializer, use the constructor that takes no arguments; it is an error when there is none
-  * Copying always copies each member variable, and runs no other code.  A constructor cannot take just its own class, so `Point( p )` is always a copy.  Moving an object copies its bytes and runs no code
+  * Copying always copies each member variable, and runs no other code, so `Point( p )` is always a copy.  Moving an object copies its bytes and runs no code
+  * A class that holds a `Handle`, or a member or array of a class that cannot be copied, can only be moved (see [Value and Lifetime Model](#value-and-lifetime-model)).  A copy that is not a move is a compile error that says why the value is not moved, e.g. it is used again later, or it is a member.  Read-only and `MUTABLE` parameters, `FOREACH` over an array of them, `Pop` and `Take` need no copy
+  * Such a class can allow copies with a copy constructor, an `UNSAFE` constructor that takes just the class, e.g. `UNSAFE FUNCTION File( other AS File )`.  It copies what the `Handle` refers to, or is how a class whose `Handle` is not its own says it can be copied.  Only such a class has one
   * Assigning to an object builds the new value first, then destroys the old one and moves the new one in, so `p = p` is safe
 * To refer to an objects member variables/functions use the dot notation
 e.g
@@ -307,7 +315,8 @@ e.g
 * Code needed to cleanup after the class goes into a parameterless function that is named after the class identifier prefixed with a `~`.  An exception that escapes a destructor terminates the program
 * There is no inheritance and there are no static members
 * A class cannot contain itself, directly or through other classes.  An array of it is allowed, e.g. `VAR children AS Node[]` in `CLASS Node`, as the array's elements are on the heap.  Recursive data uses arrays
-* The order of member variables in memory is not their declaration order.  By default they are sorted from largest to smallest, to minimize padding.  A way to request the declared order is planned.  Classes passed to foreign code always get C struct layout (see [Foreign Function Interface](#foreign-function-interface))
+* How a class's member variables are put in memory is unspecified, so the compiler can choose what is best with its knowledge of the whole program.  Safe code cannot observe it, and `MEMBERS( T )` gives them in declaration order whatever the memory
+* `CLASS Name LAYOUT C` gives a class the memory of a C struct instead, for foreign code (see [Foreign Function Interface](#foreign-function-interface))
 * Default equality and conversion to `String` are written once, in the prelude, using reflection.  The conversion is a constructor of `String` with an untyped parameter, so a class's own `OPERATOR AS String` takes its place
 
 Class example
@@ -410,9 +419,20 @@ One can create an alias of any identifier via the `ALIAS` keyword
 * Every object is a value.  `VAR` copies.
 * The only real references are `MUTABLE` parameters.  They exist only for the duration of the call and cannot be stored or returned.
 * Everything else behaves *as if* it were copied.  The compiler is free to avoid a copy when the difference cannot be observed:
-  * A non-`MUTABLE` parameter may be passed as a read-only reference.  It is copied when the function mutates it, or when the same object is also passed as a `MUTABLE` argument of the same call, e.g. `f( x, x )`, or is the object of a member function that changes it, e.g. `s.Append( s )`.
-  * A value that is not used after being copied may be moved instead.
+  * A non-`MUTABLE` parameter may be passed as a read-only reference.  It is copied when the same object is also passed as a `MUTABLE` argument of the same call, e.g. `f( x, x )`, or is the object of a member function that changes it, e.g. `s.Append( s )`.
+  * A function owns a parameter that it changes, or moves on (see below).  The caller gives it its own object: a variable that is moved, a value built for it, such as the result of `f( MakeList( ) )`, or else a copy.  Copies are made once every argument has been evaluated.  The function destroys the object
   * Returned values are built directly in the caller's storage.  Returning a reference returns a copy.
+* Moves.  A copy of a variable whose value is not used again is a move.  Moving an object copies its bytes, but not what it owns on the heap, and the moved-from variable is not destroyed.  The rules are part of the language, so that which copies are moves can be relied on:
+  * The places that copy are `VAR b = a`, `b = a`, `RETURN a`, an argument for a parameter the function owns, `Append`, `Insert`, and the elements of an array literal
+  * Only a function's local variables, and the parameters it owns, are moved.  Members, elements, `FOREACH` elements and parameters the function does not own are copied
+  * A copy is a move when, on every path from it, the variable is given a new value, or its scope ends, before it is read again.  Giving a moved-from variable a new value makes it usable again
+  * A variable used more than once in the same statement, e.g. `f( a, a )` or `a.Append( a )`, is copied
+  * In a loop, a variable from outside the loop is copied, unless the next time round gives it a new value before reading it, or the path leaves the loop straight after, e.g. with `BREAK` or `RETURN`
+  * When a variable is moved on some paths and not others, a flag records whether it still holds its object.  Its destructor runs only then
+* Moves usually move nothing, as objects are placed where they end up:
+  * `VAR b = a` that moves `a`, a variable never given a new value, makes `b` take over `a`'s storage
+  * A function whose every `RETURN` returns the same `VAR` builds it in the caller's storage
+  * An argument that moves a variable into a parameter the function owns passes the variable's own storage
 * An object's lifetime and location is that of the highest stack frame that uses it, so there is never a use outside of its lifetime.  Variable sized contents, such as those of `String` or a resized array, live on the heap and are owned by that object.
 * Destructors run deterministically when an object's lifetime ends, in reverse order of declaration.  Moved-from objects are not destroyed.
 * Recursive data uses arrays, such as a tree node's children.  A single value on the heap is an array of one element, e.g. `Node[1]`, so there is no separate box type.  A value that may be absent uses the prelude's `Optional`
@@ -431,12 +451,66 @@ FUNCTION Main( args AS String[] ) AS Int32
 ENDFUNCTION
 ```
 
+## Compiling
+`basically hello.bas` compiles `hello.bas` into the executable `hello`.  The compiler uses LLVM to optimize and generate code for any target LLVM supports, then links with the system's C compiler, `cc`
+
+| Option | Effect |
+|--------|--------|
+| `-o file` | The file to write.  `-` is standard output |
+| `-c` | Writes an object file, `hello.o` |
+| `-S` | Writes assembly, `hello.s` |
+| `--emit-llvm` | Writes LLVM IR, `hello.ll` |
+| `-O0` `-O1` `-O2` `-O3` `-Os` `-Oz` | How much to optimize, as with clang.  The default is `-O0` |
+| `--target=triple` | The target, such as `aarch64-linux-gnu` or `wasm32`.  The default is the machine the compiler runs on |
+| `-march=cpu`, `-mcpu=cpu` | The CPU, such as `znver4`.  `native` is the machine the compiler runs on, with all of its features.  It is the default without `--target`, when LLVM knows the CPU, as it does for x86 and most AArch64.  `generic` makes code that runs on any CPU of the target, for programs that are run elsewhere |
+| `-mattr=features` | Target features, such as `+avx2,-sse4.1` |
+| `--linker=program` | Links with `program` instead of `cc` |
+| `-L dir` | Also searches `dir` for `LIB` libraries |
+| `--ast` | Prints the syntax tree as JSON |
+
+* Linking adds a library for each `LIB` a program uses, and utf8proc and the runtime library when it needs them.  The executable finds those two where the compiler was built.  Installing them is not designed yet
+* Source without a `Main` is a library, which cannot be linked yet, so it needs `-c`, `-S` or `--emit-llvm`
+* Debug information, `-g`, is planned
+
 ## Core and Standard Library
 * As much of the language as possible is written in Basically.  The compiler provides a small core, and everything else is defined in the prelude, `lib/prelude.bas`, which is parsed before user code
 * The core is: the primitive types and their operations, `LOOP`/`BREAK`/`IF`/`RETURN`/`TRY`/`THROW` and calls, object lifetime and destructors, arrays and the heap memory they own, termination on bugs, and reflection.  `String` is written in the prelude on top of arrays.  Other control flow is lowered to the core
 * The compiler sees the whole program, so code in the prelude is inlined and optimized like any other code
 * Input and output, such as printing and files, are written in Basically in the prelude, using FFI
+* What is easier to get from C++ than to write in Basically, such as converting floats to text with `std::to_chars`, is in a small runtime library, `basically_runtime`.  The prelude calls it with `LIB`, so only programs that use it need it
+  * `Take( value MUTABLE )` moves a value out of a variable, member or element, leaving the default value of its type, e.g. an empty array or a null `Handle`.  `Swap( a MUTABLE, b MUTABLE )` exchanges two values.  Both move, so they work for classes that cannot be copied
   * `Print( text AS String )` writes `text` and a new line to standard output.  It does not keep them in a buffer, so they are not lost if the program ends abruptly
+  * `PrintError( text AS String )` does the same to standard error.  `ReadLine( )` gives the next line of standard input; it reads one unit at a time, so it never takes more than the line
+
+### Files
+Files are written in the prelude on C's `FILE *`.  A file is a `File` object, which closes it when it ends.  It holds a `Handle`, so it can be moved, e.g. returned or passed `MUTABLE`, but not copied
+
+| Function | Description |
+|----------|-------------|
+| `OpenRead( path )`, `OpenWrite( path )`, `OpenAppend( path )` | Open a file to read from its start, to write it from empty, or to write at its end.  Writing makes the file if there is none |
+| `f.ReadLine( )` | The next line, without its `"\n"` or `"\r\n"`.  It is empty at the end, so `f.AtEnd( )` tells the end from an empty line |
+| `f.ReadText( )`, `f.ReadBytes( )` | The rest of the file |
+| `f.ReadBytes( count )` | Up to `count` more bytes, fewer at the end |
+| `f.Write( text )`, `f.WriteLine( text )`, `f.WriteBytes( bytes )` | Write to the file |
+| `f.Flush( )`, `f.Close( )`, `f.IsOpen( )` | Write what is buffered now; close it before it ends |
+| `ReadText( path )`, `ReadBytes( path )` | The whole of a file |
+| `WriteText( path, text )`, `WriteBytes( path, bytes )`, `AppendText( path, text )` | Replace or add to the whole of a file |
+| `FileExists( path )`, `DeleteFile( path )` | |
+
+* Text is read as UTF-8.  Units that are not valid UTF-8 become U+FFFD, the replacement character.  Bytes are read and written exactly as they are, so use them when that matters
+* Files are opened in binary mode, so no line endings are changed.  `ReadLine` accepts both `"\n"` and `"\r\n"`; `WriteLine` writes `"\n"`
+* A failure, such as a file that does not exist or a full disk, prints why to standard error and is a precondition violation, so the program stops.  It will throw once the language has exceptions
+
+```basic
+FUNCTION Main( args AS String[] ) AS Int32
+  WriteText( "notes.txt", "first\nsecond\n" )
+  VAR f = OpenRead( "notes.txt" )
+  WHILE NOT f.AtEnd( )
+    Print( f.ReadLine( ) )
+  WEND
+  RETURN 0
+ENDFUNCTION
+```
 
 ### UNSAFE
 * A function marked `UNSAFE` may use unsafe operations: raw memory, foreign (`LIB`) calls, and values of unsafe types such as `Handle`
@@ -444,6 +518,7 @@ ENDFUNCTION
 * Unsafe operations can only be used inside `UNSAFE` functions.  A function with a parameter or result of an unsafe type can only be called from an `UNSAFE` function, as its arguments cannot be checked
 * `UNSAFE` is available to any code, not just the prelude, so that uses not yet thought of are possible.  It marks the places where the lifetime guarantees are the programmer's responsibility
 * A class that holds a value of an unsafe type, such as a `Handle`, must keep it from safe code by making that member `PRIVATE`
+* A generic function's instance for a `Handle` is `UNSAFE`, as only code that can use a `Handle` can call it
 
 ### Intrinsics
 * Primitive operations are bound in the prelude via `DECLARE FUNCTION name INTRINSIC "intrinsic_name" ( parameters ) {AS Type}`.  `INTRINSIC` says where the body comes from, like `LIB`; it is not a restriction
@@ -481,9 +556,45 @@ OPERATOR []=( index AS Int64, value AS ElementType )    ' set
   * Foreign code must not keep a pointer after the call returns.  The compiler cannot check this
 * Foreign functions never throw into Basically.  Error codes are turned into `THROW` by a wrapper written in Basically.  A C++ exception or crash crossing back is a bug and terminates the program
 * Calling a foreign function is an unsafe operation, so it can only be done inside an `UNSAFE` function (see [UNSAFE](#unsafe))
-* `Handle` is an unsafe, opaque pointer type for foreign objects, such as `sqlite3*` or `FILE*`.  It can only be stored, passed, and compared to null.  Wrap it in a class whose `UNSAFE` methods and destructor use and release it
+* `Handle` is an unsafe, opaque pointer type for foreign objects, such as `sqlite3*` or `FILE*`: a `void*` in C.  It can only be stored, passed, and tested with `IsNull( h )`.  A `VAR` of it starts as null.  A `MUTABLE Handle` parameter is a `void**`, for C functions that give a handle through a parameter
+  * Using a `Handle` in any way outside an `UNSAFE` function is a compile error
+  * Wrap it in a `PRIVATE` member of a class whose `UNSAFE` methods and destructor use and release it.  The class can then only be moved, so the handle is released once
 * Arrays are passed as a pointer to the first element; the length is passed as a separate parameter.  After a call with a `MUTABLE` `Char8[]`, the 0 that follows its units is put back, as foreign code may have written over it
-* Classes passed to foreign code get C struct layout.  The compiler sees the whole program, so only those classes are affected
+* A class can only be passed to foreign code when it is declared `LAYOUT C`.  Its member variables are then in declaration order, with the padding and alignment of the platform's C compiler
+  * Its member variables can only be numbers, `Boolean` (a C `bool`), `Char8`, `Byte`, `Handle` and other `LAYOUT C` classes.  A `String` or array has no C equivalent.  A pointer in a C struct is a `Handle`
+  * It can still have member functions, constructors and a destructor.  The layout is only its memory
+  * It is passed as a pointer to it: a read-only parameter is a `const T *` and a `MUTABLE` one a `T *`.  An array of them is a pointer to the first of contiguous structs
+  * Passing or giving one by value is not supported yet, as the C rules for it differ by platform.  Take a result as a `MUTABLE` parameter or an array result instead
+
+```basic
+CLASS TimeVal LAYOUT C
+  VAR seconds AS Int64
+  VAR microseconds AS Int64
+ENDCLASS
+
+DECLARE FUNCTION gettimeofday LIB "c" ( time AS TimeVal MUTABLE, zone AS Handle ) AS Int32
+```
+
+### Pointers
+A C pointer is never kept as a pointer on the Basically side.  What it points to is copied in or out during the call, so no Basically value refers to C memory, and foreign code must not keep a pointer it was given:
+
+| C side | Declaration |
+|--------|-------------|
+| `int *out`, C writes one value | `out AS Int32 MUTABLE` |
+| `const int *values, size_t count` | `values AS Int32[], count AS UInt64` |
+| `int *buffer`, C fills it | `buffer AS Int32[] MUTABLE`, sized first, e.g. with `Resize` |
+| `int *` returned, with a count | `AS Int32[] LENGTH count {FREE function}` |
+| `struct timeval *`, C fills it | `time AS TimeVal MUTABLE`, with a `LAYOUT C` class |
+| Anything else, e.g. a pointer in a struct | `AS Handle`, then `CopyFromHandle` in an `UNSAFE` function |
+
+* An array result names the integer parameter that has its number of elements after the call, usually a `MUTABLE` one that C sets.  The elements are copied into a new array.  With `FREE function`, the C pointer is then given to `function`, a `LIB` function that takes one `Handle`, unless it is null.  A negative count, or a null pointer with elements, is a precondition violation
+* The elements of an array result, and of `CopyFromHandle`, can be numbers, `Boolean`, `Char8`, `Byte`, `Handle` or `LAYOUT C` classes.  Classes copied from C memory are made without running a constructor
+* `CopyFromHandle( source AS Handle, count AS Int64, into AS T[] MUTABLE )` replaces the elements of `into` with `count` elements copied from `source`.  Nothing checks that `source` has that many, which is why it takes a `Handle`
+
+```basic
+DECLARE FUNCTION get_values LIB "x" ( count AS UInt64 MUTABLE ) AS Int32[] LENGTH count FREE free
+DECLARE FUNCTION free LIB "c" ( memory AS Handle )
+```
 
 ### Strings
 On the Basically side the value is always a `String`.  The declaration describes the C side and the compiler converts:
@@ -512,8 +623,8 @@ UNSAFE FUNCTION PutLine( text AS String )
 ENDFUNCTION
 ```
 
-* Not implemented yet: `CString` results, `FREE`, `LENGTH`, `CAPACITY`, `WString`, `Handle`, and passing classes
-* The compiler's output names the libraries a program uses, in LLVM's `llvm.dependent-libraries`, which `lld` links by itself.  Other linkers need them on the command line
+* Not implemented yet: `CString` results and `FREE` of them, `LENGTH` and `CAPACITY` parameters, `WString`, and passing or giving classes by value
+* The compiler links an executable with the libraries a program uses (see [Compiling](#compiling)).  Its IR and object files also name them, in LLVM's `llvm.dependent-libraries`, which `lld` links by itself.  Other linkers need them on the command line
 
 ### Reflection and FFI
 * C headers could be read directly via clang to generate `DECLARE`s and matching classes
@@ -527,9 +638,8 @@ ENDFUNCTION
 
 ## Open Questions
 * **Overflow.**  Wrapping modulo 2<sup>N</sup> is the current direction.  `Int64.Min / -1` and shifts by at least the width of the type are currently precondition violations
-* **Identifiers and case.**  Whether identifiers are case insensitive, how case is compared for Unicode identifiers, and which characters are allowed
+* **Identifiers.**  Which characters are allowed, and whether Unicode identifiers are normalized before they are compared
 * **Stack traces.**  How the compiler's knowledge of the whole program is used to produce them
 * **Narrowing by bits.**  Functions that narrow an integer by keeping its least or most significant bits, as opposed to the checked `AS`
 * **Generic classes.**  `Optional` needs generic classes in the prelude, so their syntax is needed now.  Arrays are built in and do not need them
-* **Non-copyable types.**  Copying a class that holds a `Handle` copies the handle, so both copies would release it.  Such a class needs to be non-copyable, or to have an `UNSAFE` way to copy what the handle refers to.  Either is needed before FFI wrappers can own resources
 * **Not yet designed.**  Modules and imports, enums, and function values

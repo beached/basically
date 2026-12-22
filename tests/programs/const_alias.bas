@@ -1,9 +1,9 @@
 ' EXPECT: exit 12
-ALIAS Count = Int32
-CONST Dozen = 12
+alias Count = Int32
+const Dozen = 12
 
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR n AS Count
-	n = Dozen AS Count
-	RETURN n
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	var n as Count
+	n = Dozen as Count
+	return n
+endfunction

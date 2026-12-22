@@ -1,11 +1,11 @@
 ' EXPECT: exit 44
-FUNCTION Add( a AS Int64, b AS Int64 ) AS Int64
-	RETURN a + b
-ENDFUNCTION
+function Add( a as Int64, b as Int64 ) as Int64
+	return a + b
+endfunction
 
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR a = Int8( 4 )
-	VAR b = Int32( 30 )
-	VAR c = a + b
-	RETURN Add( c, Int16( 10 ) ) AS Int32
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	var a = Int8( 4 )
+	var b = Int32( 30 )
+	var c = a + b
+	return Add( c, Int16( 10 ) ) as Int32
+endfunction

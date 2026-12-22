@@ -1,6 +1,6 @@
 ' EXPECT: trap
 ' A Char is made from a string of exactly one
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR c = Char( "ab" )
-	RETURN 0
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	var c = Char( "ab" )
+	return 0
+endfunction

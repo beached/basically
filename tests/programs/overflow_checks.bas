@@ -1,20 +1,20 @@
 ' EXPECT: exit 0
-FUNCTION Main( args AS String[] ) AS Int32
-	IF NOT AddOverflows( Int8( 100 ), Int8( 100 ) ) THEN
-		RETURN 1
-	ENDIF
-	IF AddOverflows( Int8( 100 ), Int8( 27 ) ) THEN
-		RETURN 2
-	ENDIF
-	IF NOT SubOverflows( UInt32( 1 ), UInt32( 2 ) ) THEN
-		RETURN 3
-	ENDIF
-	IF NOT MulOverflows( Int64( 4611686018427387904 ), Int64( 2 ) ) THEN
-		RETURN 4
-	ENDIF
+function Main( args as String[] ) as Int32
+	if not AddOverflows( Int8( 100 ), Int8( 100 ) ) then
+		return 1
+	endif
+	if AddOverflows( Int8( 100 ), Int8( 27 ) ) then
+		return 2
+	endif
+	if not SubOverflows( UInt32( 1 ), UInt32( 2 ) ) then
+		return 3
+	endif
+	if not MulOverflows( Int64( 4611686018427387904 ), Int64( 2 ) ) then
+		return 4
+	endif
 	' The operations themselves wrap
-	IF Int8( 100 ) + 100 <> -56 THEN
-		RETURN 5
-	ENDIF
-	RETURN 0
-ENDFUNCTION
+	if Int8( 100 ) + 100 <> -56 then
+		return 5
+	endif
+	return 0
+endfunction

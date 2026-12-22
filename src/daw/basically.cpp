@@ -9,6 +9,7 @@
 #include "daw/basically.h"
 #include "daw/basically/check.h"
 #include "daw/basically/compile.h"
+#include "daw/basically/compile/emit.h"
 
 #include <daw/daw_string_view.h>
 
@@ -20,33 +21,129 @@
 
 namespace {
 	int usage( ) {
-		std::cerr << "Usage: basically [--ast] [--allow-reserved] source.bas\n"
-		             "  Prints the LLVM IR for the program, or with --ast its "
-		             "syntax tree as JSON\n"
-		             "  --allow-reserved lets the program use the names starting "
-		             "with __ that the prelude uses, to test them\n";
+		std::cerr
+		  << "Usage: basically [options] source.bas\n"
+		     "  Compiles the program into an executable named after the source\n"
+		     "Output:\n"
+		     "  -o file             the file to write; - is standard output\n"
+		     "  -c                  writes an object file, source.o\n"
+		     "  -S                  writes assembly, source.s\n"
+		     "  --emit-llvm         writes LLVM IR, source.ll\n"
+		     "  --ast               prints the syntax tree as JSON\n"
+		     "Code generation:\n"
+		     "  -O0 -O1 -O2 -O3 -Os -Oz\n"
+		     "                      how much to optimize; the default is -O0\n"
+		     "  --target=triple     the target, such as aarch64-linux-gnu; the default\n"
+		     "                      is the machine the compiler runs on\n"
+		     "  -march=cpu, -mcpu=cpu\n"
+		     "                      the CPU, such as znver4; native is this machine's,\n"
+		     "                      which is the default without --target when LLVM\n"
+		     "                      knows it.  generic makes code for any CPU of the\n"
+		     "                      target\n"
+		     "  -mattr=features     target features, such as +avx2,-sse4.1\n"
+		     "Linking:\n"
+		     "  --linker=program    links with program; the default is cc\n"
+		     "  -L dir              also searches dir for LIB libraries\n"
+		     "Testing:\n"
+		     "  --allow-reserved    lets the program use the names starting with __\n"
+		     "                      that the prelude uses, to test them\n";
 		return 2;
+	}
+
+	/// The default output file: the source's name without its directory or
+	/// extension, then the extension of the kind of output
+	[[nodiscard]] std::string default_output( std::string_view source,
+	                                          daw::basically::compile::OutputKind kind ) {
+		using daw::basically::compile::OutputKind;
+		if( auto slash = source.find_last_of( '/' ); slash != std::string_view::npos ) {
+			source.remove_prefix( slash + 1 );
+		}
+		if( auto dot = source.find_last_of( '.' ); dot != std::string_view::npos and dot > 0 ) {
+			source = source.substr( 0, dot );
+		}
+		auto name = std::string( source );
+		switch( kind ) {
+		case OutputKind::Executable:
+			return name;
+		case OutputKind::Object:
+			return name + ".o";
+		case OutputKind::Assembly:
+			return name + ".s";
+		case OutputKind::IR:
+			return name + ".ll";
+		}
+		return name;
 	}
 } // namespace
 
 int main( int argc, char **argv ) {
+	using daw::basically::compile::OptimizeLevel;
+	using daw::basically::compile::OutputKind;
 	bool show_ast = false;
 	bool allow_reserved = false;
+	bool object = false;
+	bool assembly = false;
+	bool ir = false;
+	auto options = daw::basically::compile::emit_options( );
 	char const *path = nullptr;
+	auto value = []( std::string_view arg, std::string_view prefix ) {
+		return std::string( arg.substr( prefix.size( ) ) );
+	};
 	for( int n = 1; n < argc; ++n ) {
 		auto const arg = std::string_view( argv[n] );
 		if( arg == "--ast" ) {
 			show_ast = true;
 		} else if( arg == "--allow-reserved" ) {
 			allow_reserved = true;
+		} else if( arg == "-c" ) {
+			object = true;
+		} else if( arg == "-S" ) {
+			assembly = true;
+		} else if( arg == "--emit-llvm" or arg == "-emit-llvm" ) {
+			ir = true;
+		} else if( arg == "-o" and n + 1 < argc ) {
+			options.output = argv[++n];
+		} else if( arg == "-O0" ) {
+			options.optimize = OptimizeLevel::O0;
+		} else if( arg == "-O1" ) {
+			options.optimize = OptimizeLevel::O1;
+		} else if( arg == "-O2" or arg == "-O" ) {
+			options.optimize = OptimizeLevel::O2;
+		} else if( arg == "-O3" ) {
+			options.optimize = OptimizeLevel::O3;
+		} else if( arg == "-Os" ) {
+			options.optimize = OptimizeLevel::Os;
+		} else if( arg == "-Oz" ) {
+			options.optimize = OptimizeLevel::Oz;
+		} else if( arg.starts_with( "--target=" ) ) {
+			options.target = value( arg, "--target=" );
+		} else if( arg.starts_with( "-march=" ) ) {
+			options.cpu = value( arg, "-march=" );
+		} else if( arg.starts_with( "-mcpu=" ) ) {
+			options.cpu = value( arg, "-mcpu=" );
+		} else if( arg.starts_with( "-mattr=" ) ) {
+			options.features = value( arg, "-mattr=" );
+		} else if( arg.starts_with( "--linker=" ) ) {
+			options.linker = value( arg, "--linker=" );
+		} else if( arg == "-L" and n + 1 < argc ) {
+			options.library_dirs.emplace_back( argv[++n] );
+		} else if( arg.starts_with( "-L" ) and arg.size( ) > 2 ) {
+			options.library_dirs.push_back( value( arg, "-L" ) );
 		} else if( path == nullptr and not arg.starts_with( "-" ) ) {
 			path = argv[n];
 		} else {
+			std::cerr << "Error: unknown option " << arg << '\n';
 			return usage( );
 		}
 	}
 	if( path == nullptr ) {
 		return usage( );
+	}
+	// As with clang, --emit-llvm writes IR whether or not -S or -c is given
+	options.kind = ir ? OutputKind::IR : assembly ? OutputKind::Assembly
+	             : object ? OutputKind::Object : OutputKind::Executable;
+	if( options.output.empty( ) ) {
+		options.output = default_output( path, options.kind );
 	}
 	auto file = std::ifstream( path );
 	if( not file ) {
@@ -69,9 +166,12 @@ int main( int argc, char **argv ) {
 	for( auto const &warning : program->warnings ) {
 		std::cerr << "Warning: " << warning << '\n';
 	}
-	if( not program->main ) {
-		std::cerr << "Note: there is no Main, so this is a library.  Library output "
-		             "is not implemented yet; the IR of its functions is printed\n";
+	if( not program->main and options.kind == OutputKind::Executable ) {
+		std::cerr << "Error: there is no Main, so this is a library.  Use -c, -S or "
+		             "--emit-llvm\n";
+		return 1;
 	}
-	std::cout << daw::basically::compile::compile( *program );
+	if( not daw::basically::compile::emit( daw::basically::compile::compile( *program ), options ) ) {
+		return 1;
+	}
 }

@@ -19,8 +19,17 @@
 #include <utility>
 
 namespace daw::basically::ast {
+	/// How a class's member variables are put in memory
+	enum class ClassLayout {
+		/// However the compiler finds best.  It is not observable
+		Compiler,
+		/// LAYOUT C: as the platform's C compiler would, for foreign code
+		C
+	};
+
 	struct ASTNodeStatementClass : ASTNode {
 		std::string name;
+		ClassLayout layout = ClassLayout::Compiler;
 		daw::vector<ASTNodeStatementVarPtr> variables{ };
 		daw::vector<ASTNodeStatementFunctionPtr> functions{ };
 		/// The [] and []= index operators
@@ -44,8 +53,9 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
-			  R"({{"type":"class","identifier":"{}","variables":{},"functions":{},"operators":{}}})",
-			  name, ast::to_json( variables ), ast::to_json( functions ),
+			  R"({{"type":"class","identifier":"{}","layout":"{}","variables":{},"functions":{},"operators":{}}})",
+			  name, layout == ClassLayout::C ? "c" : "compiler", ast::to_json( variables ),
+			  ast::to_json( functions ),
 			  ast::to_json( operators ) );
 		}
 

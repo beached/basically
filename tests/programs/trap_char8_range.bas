@@ -1,7 +1,7 @@
 ' EXPECT: trap
 ' A Char8 holds 0 to 255
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR n = 256
-	VAR c = n AS Char8
-	RETURN 0
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	var n = 256
+	var c = n as Char8
+	return 0
+endfunction

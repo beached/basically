@@ -1,78 +1,78 @@
 ' EXPECT: exit 0
 ' FOREACH over a CLASS with Size( ) and OPERATOR [].  The element is
 ' read-only unless the class has the matching OPERATOR []=
-CLASS Counter
-	VAR n = Int64( 0 )
-	FUNCTION Bump( )
+class Counter
+	var n = Int64( 0 )
+	function Bump( )
 		n = n + 1
-	ENDFUNCTION
-ENDCLASS
+	endfunction
+endclass
 
-CLASS Counters
-	PRIVATE VAR items AS Counter[]
-	FUNCTION Counters( count AS Int64 )
+class Counters
+	private var items as Counter[]
+	function Counters( count as Int64 )
 		items.Resize( count )
-	ENDFUNCTION
-	FUNCTION Size( ) AS Int64
-		RETURN items.Size( )
-	ENDFUNCTION
-	OPERATOR []( index AS Int64 ) AS Counter
-		RETURN items[index]
-	ENDOPERATOR
-	OPERATOR []=( index AS Int64, value AS Counter )
+	endfunction
+	function Size( ) as Int64
+		return items.Size( )
+	endfunction
+	operator []( index as Int64 ) as Counter
+		return items[index]
+	endoperator
+	operator []=( index as Int64, value as Counter )
 		items[index] = value
-	ENDOPERATOR
-ENDCLASS
+	endoperator
+endclass
 
 ' Elements that are computed: there is nothing to change
-CLASS Range
-	VAR first = Int64( 0 )
-	VAR count = Int64( 0 )
-	FUNCTION Range( f AS Int64, c AS Int64 )
+class Range
+	var first = Int64( 0 )
+	var count = Int64( 0 )
+	function Range( f as Int64, c as Int64 )
 		first = f
 		count = c
-	ENDFUNCTION
-	FUNCTION Size( ) AS Int64
-		RETURN count
-	ENDFUNCTION
-	OPERATOR []( index AS Int64 ) AS Int64
-		RETURN first + index
-	ENDOPERATOR
-ENDCLASS
+	endfunction
+	function Size( ) as Int64
+		return count
+	endfunction
+	operator []( index as Int64 ) as Int64
+		return first + index
+	endoperator
+endclass
 
-FUNCTION Total( r AS Range ) AS Int64
-	VAR total = 0
-	FOREACH v IN r
+function Total( r as Range ) as Int64
+	var total = 0
+	foreach v in r
 		total = total + v
-	NEXT
-	RETURN total
-ENDFUNCTION
+	next
+	return total
+endfunction
 
-FUNCTION Main( args AS String[] ) AS Int32
-	IF Total( Range( 1, 4 ) ) <> 10 THEN
-		RETURN 1
-	ENDIF
-	VAR total = 0
-	FOREACH v IN Range( 10, 2 )
-		IF v = 11 THEN
-			BREAK
-		ENDIF
+function Main( args as String[] ) as Int32
+	if Total( Range( 1, 4 ) ) <> 10 then
+		return 1
+	endif
+	var total = 0
+	foreach v in Range( 10, 2 )
+		if v = 11 then
+			break
+		endif
 		total = total + v
-	NEXT
-	IF total <> 10 THEN
-		RETURN 2
-	ENDIF
-	VAR cs = Counters( 3 )
-	FOREACH c IN cs
+	next
+	if total <> 10 then
+		return 2
+	endif
+	var cs = Counters( 3 )
+	foreach c in cs
 		c.Bump( )
 		c.n = c.n * 10
-	NEXT
+	next
 	total = 0
-	FOREACH c IN cs
+	foreach c in cs
 		total = total + c.n
-	NEXT
-	IF total <> 30 THEN
-		RETURN 3
-	ENDIF
-	RETURN 0
-ENDFUNCTION
+	next
+	if total <> 30 then
+		return 3
+	endif
+	return 0
+endfunction

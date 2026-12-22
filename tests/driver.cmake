@@ -1,0 +1,84 @@
+# Tests the compiler's output modes and targets with one program
+# Arguments: COMPILER, SOURCE, WORK_DIR
+file( REMOVE_RECURSE "${WORK_DIR}" )
+file( MAKE_DIRECTORY "${WORK_DIR}" )
+
+# Runs the compiler in WORK_DIR with the arguments, which must work
+function( compile )
+	execute_process( COMMAND "${COMPILER}" ${ARGN} "${SOURCE}"
+	                 WORKING_DIRECTORY "${WORK_DIR}"
+	                 OUTPUT_VARIABLE out
+	                 ERROR_VARIABLE errors
+	                 RESULT_VARIABLE result )
+	if( NOT result EQUAL 0 )
+		message( FATAL_ERROR "basically ${ARGN} failed:\n${errors}" )
+	endif()
+	set( compile_output "${out}" PARENT_SCOPE )
+endfunction()
+
+# Fails unless the file exists and holds the text
+function( expect_in file text )
+	if( NOT EXISTS "${WORK_DIR}/${file}" )
+		message( FATAL_ERROR "${file} was not written" )
+	endif()
+	file( READ "${WORK_DIR}/${file}" content )
+	string( FIND "${content}" "${text}" found )
+	if( found EQUAL -1 )
+		message( FATAL_ERROR "${file} does not hold '${text}'" )
+	endif()
+endfunction()
+
+# Without options: an executable named after the source
+compile( )
+execute_process( COMMAND "${WORK_DIR}/hello_world" OUTPUT_VARIABLE out RESULT_VARIABLE result )
+if( NOT result EQUAL 0 OR NOT out STREQUAL "Hello, World!\n" )
+	message( FATAL_ERROR "hello_world printed '${out}' and exited with ${result}" )
+endif()
+
+# Each kind of output, with its default name
+compile( -c )
+expect_in( hello_world.o "ELF" )
+compile( -S -O2 )
+expect_in( hello_world.s "writev" )
+compile( --emit-llvm -O2 )
+expect_in( hello_world.ll "define" )
+
+# -o - writes to standard output
+compile( --emit-llvm -o - )
+string( FIND "${compile_output}" "target triple" found )
+if( found EQUAL -1 )
+	message( FATAL_ERROR "--emit-llvm -o - did not write IR" )
+endif()
+
+# Other targets and CPUs
+compile( -S -O2 --target=aarch64-linux-gnu -o arm.s )
+expect_in( arm.s "bl	writev" )
+compile( -S -O2 --target=riscv64-linux-gnu -o riscv.s )
+expect_in( riscv.s "writev" )
+compile( -O3 -march=native -o native )
+execute_process( COMMAND "${WORK_DIR}/native" RESULT_VARIABLE result OUTPUT_QUIET )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "-march=native gave a program that exited with ${result}" )
+endif()
+
+# The default is this machine's CPU, unless the CPU is unknown.  generic and
+# other targets do not use it
+compile( -S -O2 -o default.s )
+compile( -S -O2 -march=native -o native.s )
+compile( -S -O2 -march=generic -o generic.s )
+file( READ "${WORK_DIR}/default.s" default_asm )
+file( READ "${WORK_DIR}/native.s" native_asm )
+if( NOT default_asm STREQUAL native_asm )
+	message( FATAL_ERROR "The default CPU is not -march=native" )
+endif()
+
+# Mistakes
+foreach( bad "-O9" "--target=nonsense-machine" )
+	execute_process( COMMAND "${COMPILER}" ${bad} -c "${SOURCE}"
+	                 WORKING_DIRECTORY "${WORK_DIR}"
+	                 OUTPUT_QUIET ERROR_QUIET
+	                 RESULT_VARIABLE result )
+	if( result EQUAL 0 )
+		message( FATAL_ERROR "basically ${bad} should fail" )
+	endif()
+endforeach()

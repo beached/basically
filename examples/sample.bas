@@ -1,24 +1,24 @@
 ' This is a comment
-REM comment again
+rem comment again
 
-FUNCTION foo( i AS Int32, x AS Int32 ) AS Int64
-	VAR e = i ** x
-	RETURN e + i + x * -42
-ENDFUNCTION
+function foo( i as Int32, x as Int32 ) as Int64
+	var e = i ** x
+	return e + i + x * -42
+endfunction
 
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR x = 2
-	WHILE x > 0
+function Main( args as String[] ) as Int32
+	var x = 2
+	while x > 0
 		x = x - 1
-	WEND
-	VAR result = x
+	wend
+	var result = x
 	FOR n = 0 TO 9
 		result = foo( 2, 3 ) * result
 	NEXT
-	VAR n = 0
-	WHILE n < 9
+	var n = 0
+	while n < 9
 		result = foo( 2, 3 ) * result
 		n = n + 1
-	WEND
-	RETURN ( result + x * foo( 1, 2 ) * 2 ) AS Int32
-ENDFUNCTION
+	wend
+	return ( result + x * foo( 1, 2 ) * 2 ) as Int32
+endfunction

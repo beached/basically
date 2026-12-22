@@ -5,13 +5,13 @@
 ' OUTPUT: 
 ' OUTPUT: café 😀
 ' OUTPUT: x=y
-FUNCTION Main( args AS String[] ) AS Int32
+function Main( args as String[] ) as Int32
 	Print( "one\ntwo" )
-	VAR text = "thr"
+	var text = "thr"
 	text.Append( "ee" )
 	Print( text )
 	Print( "" )
 	Print( "café 😀" )
 	Print( "x" + "=" + Char( "y" ) )
-	RETURN 0
-ENDFUNCTION
+	return 0
+endfunction

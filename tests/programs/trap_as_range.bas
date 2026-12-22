@@ -1,5 +1,5 @@
 ' EXPECT: trap
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR x = Int32( 300 )
-	RETURN ( x AS Int8 ) AS Int32
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	var x = Int32( 300 )
+	return ( x as Int8 ) as Int32
+endfunction

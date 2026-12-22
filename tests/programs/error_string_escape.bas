@@ -1,5 +1,5 @@
 ' EXPECT: error Unknown escape \q in a string literal
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR s = "\q"
-	RETURN 0
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	var s = "\q"
+	return 0
+endfunction

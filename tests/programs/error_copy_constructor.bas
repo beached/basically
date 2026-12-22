@@ -1,13 +1,13 @@
-' EXPECT: error CLASS Counted: a constructor cannot take just a Counted.  Copying always copies each member variable
-CLASS Counted
-	VAR copies = Int32( 0 )
-	FUNCTION Counted( )
-	ENDFUNCTION
-	FUNCTION Counted( other AS Counted )
+' EXPECT: error CLASS Counted: only a class that cannot otherwise be copied, as it holds a Handle, has a copy constructor
+class Counted
+	var copies = Int32( 0 )
+	function Counted( )
+	endfunction
+	function Counted( other as Counted )
 		copies = other.copies + 1
-	ENDFUNCTION
-ENDCLASS
+	endfunction
+endclass
 
-FUNCTION Main( args AS String[] ) AS Int32
-	RETURN 0
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	return 0
+endfunction

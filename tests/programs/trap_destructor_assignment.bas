@@ -1,22 +1,22 @@
 ' EXPECT: trap
 ' Assignment destroys the old value
-CLASS Guard
-	VAR armed = FALSE
-	FUNCTION Guard( a AS Boolean )
+class Guard
+	var armed = false
+	function Guard( a as Boolean )
 		armed = a
-	ENDFUNCTION
-	FUNCTION ~Guard( )
-		IF armed THEN
+	endfunction
+	function ~Guard( )
+		if armed then
 			PreconditionViolation( )
-		ENDIF
-	ENDFUNCTION
-	FUNCTION Disarm( )
-		armed = FALSE
-	ENDFUNCTION
-ENDCLASS
+		endif
+	endfunction
+	function Disarm( )
+		armed = false
+	endfunction
+endclass
 
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR g = Guard( TRUE )
-	g = Guard( FALSE )
-	RETURN 0
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	var g = Guard( true )
+	g = Guard( false )
+	return 0
+endfunction

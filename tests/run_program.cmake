@@ -10,7 +10,9 @@
 #                               --allow-reserved to test the prelude's intrinsics
 #   ' OUTPUT: <text>            a line the program prints.  All of them together
 #                               must be all it prints
-# Arguments: COMPILER, LLI, UTF8PROC, SOURCE, WORK_DIR
+# Arguments: COMPILER, LLI, UTF8PROC, RUNTIME, SOURCE, WORK_DIR, and MODE: lli
+# runs the IR with lli, native compiles it with -O2 into an executable and runs
+# that, so the optimizer and code generation are tested too
 file( STRINGS "${SOURCE}" header_lines LIMIT_COUNT 3 )
 list( GET header_lines 0 first_line )
 set( expect_warning "" )
@@ -35,9 +37,14 @@ set( expect_arg "${CMAKE_MATCH_2}" )
 
 get_filename_component( name "${SOURCE}" NAME_WE )
 file( MAKE_DIRECTORY "${WORK_DIR}" )
-set( ir "${WORK_DIR}/${name}.ll" )
-execute_process( COMMAND "${COMPILER}" ${compile_flags} "${SOURCE}"
-                 OUTPUT_FILE "${ir}"
+if( MODE STREQUAL "native" )
+	set( output "${WORK_DIR}/${name}" )
+	set( mode_flags -O2 -o "${output}" )
+else()
+	set( output "${WORK_DIR}/${name}.ll" )
+	set( mode_flags --emit-llvm -o "${output}" )
+endif()
+execute_process( COMMAND "${COMPILER}" ${compile_flags} ${mode_flags} "${SOURCE}"
                  ERROR_VARIABLE compile_errors
                  RESULT_VARIABLE compile_result )
 
@@ -66,13 +73,20 @@ else()
 		message( FATAL_ERROR "Expected a warning containing '${expect_warning}', got:\n${compile_errors}" )
 	endif()
 endif()
-# A trap kills lli with a signal.  Without this, lli spends seconds
-# symbolizing a stack trace of itself
-# Programs that use Unicode call utf8proc
-execute_process( COMMAND env LLVM_DISABLE_SYMBOLIZATION=1 "${LLI}" "--dlopen=${UTF8PROC}" "${ir}"
-                 RESULT_VARIABLE run_result
-                 OUTPUT_VARIABLE run_output
-                 ERROR_QUIET )
+if( MODE STREQUAL "native" )
+	execute_process( COMMAND "${output}"
+	                 RESULT_VARIABLE run_result
+	                 OUTPUT_VARIABLE run_output
+	                 ERROR_QUIET )
+else()
+	# A trap kills lli with a signal.  Without this, lli spends seconds
+	# symbolizing a stack trace of itself
+	# Programs that use Unicode call utf8proc, and some call the runtime library
+	execute_process( COMMAND env LLVM_DISABLE_SYMBOLIZATION=1 "${LLI}" "--dlopen=${UTF8PROC}" "--dlopen=${RUNTIME}" "${output}"
+	                 RESULT_VARIABLE run_result
+	                 OUTPUT_VARIABLE run_output
+	                 ERROR_QUIET )
+endif()
 file( STRINGS "${SOURCE}" output_lines REGEX "^' OUTPUT: " ENCODING UTF-8 )
 if( output_lines )
 	set( expect_output "" )

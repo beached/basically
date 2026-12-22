@@ -1,104 +1,104 @@
 ' EXPECT: exit 0
 ' Members, constructors, member functions, ME, copies and parameters
-CLASS Point
-	VAR x = Float64( )
-	VAR y = 0.0
-	PRIVATE VAR moves = Int32( 0 )
+class Point
+	var x = Float64( )
+	var y = 0.0
+	private var moves = Int32( 0 )
 
 	' A generic constructor
-	FUNCTION Point( a, b )
-		ME.x = a AS Float64
-		y = b AS Float64
-	ENDFUNCTION
+	function Point( a, b )
+		me.x = a as Float64
+		y = b as Float64
+	endfunction
 
-	FUNCTION Point( )
-	ENDFUNCTION
+	function Point( )
+	endfunction
 
-	FUNCTION Move( dx AS Float64, dy AS Float64 )
+	function Move( dx as Float64, dy as Float64 )
 		x = x + dx
-		ME.y = ME.y + dy
+		me.y = me.y + dy
 		moves = moves + 1
-	ENDFUNCTION
+	endfunction
 
-	FUNCTION Moves( ) AS Int32
-		RETURN moves
-	ENDFUNCTION
+	function Moves( ) as Int32
+		return moves
+	endfunction
 
-	FUNCTION Sum( ) AS Float64
-		RETURN x + y
-	ENDFUNCTION
+	function Sum( ) as Float64
+		return x + y
+	endfunction
 
 	' Calls another member function on ME by name
-	FUNCTION Twice( ) AS Float64
-		RETURN Sum( ) * 2.0
-	ENDFUNCTION
+	function Twice( ) as Float64
+		return Sum( ) * 2.0
+	endfunction
 
-	FUNCTION Moved( dx AS Float64 ) AS Point
-		VAR p = ME
+	function Moved( dx as Float64 ) as Point
+		var p = me
 		p.Move( dx, 0.0 )
-		RETURN p
-	ENDFUNCTION
-ENDCLASS
+		return p
+	endfunction
+endclass
 
 ' No constructors: an implicit default one, and members of a class type
-CLASS Segment
-	VAR start = Point( 1, 1 )
-	VAR finish AS Point
-ENDCLASS
+class Segment
+	var start = Point( 1, 1 )
+	var finish as Point
+endclass
 
-OPERATOR +( a AS Point, b AS Point ) AS Point
-	RETURN Point( a.x + b.x, a.y + b.y )
-ENDOPERATOR
+operator +( a as Point, b as Point ) as Point
+	return Point( a.x + b.x, a.y + b.y )
+endoperator
 
 ' Changes its copy only
-FUNCTION Shifted( p AS Point ) AS Float64
+function Shifted( p as Point ) as Float64
 	p.Move( 10.0, 10.0 )
-	RETURN p.Sum( )
-ENDFUNCTION
+	return p.Sum( )
+endfunction
 
-FUNCTION Reset( p AS Point MUTABLE )
+function Reset( p as Point mutable )
 	p = Point( )
-ENDFUNCTION
+endfunction
 
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR p = Point( 1, 2 )
+function Main( args as String[] ) as Int32
+	var p = Point( 1, 2 )
 	p.Move( 1.0, 1.0 )
-	IF p.x <> 2.0 OR p.y <> 3.0 OR p.Moves( ) <> 1 OR p.Twice( ) <> 10.0 THEN
-		RETURN 1
-	ENDIF
+	if p.x <> 2.0 or p.y <> 3.0 or p.Moves( ) <> 1 or p.Twice( ) <> 10.0 then
+		return 1
+	endif
 	' Copies are independent
-	VAR q = p
+	var q = p
 	q.x = 100.0
-	IF p.x <> 2.0 THEN
-		RETURN 2
-	ENDIF
+	if p.x <> 2.0 then
+		return 2
+	endif
 	' A non-MUTABLE parameter is a copy
-	IF Shifted( p ) <> 25.0 OR p.Sum( ) <> 5.0 THEN
-		RETURN 3
-	ENDIF
+	if Shifted( p ) <> 25.0 or p.Sum( ) <> 5.0 then
+		return 3
+	endif
 	' A result built in the caller, and temporaries
-	VAR r = p.Moved( 5.0 )
-	IF r.x <> 7.0 OR p.x <> 2.0 OR Point( 3, 4 ).Sum( ) <> 7.0 THEN
-		RETURN 4
-	ENDIF
-	VAR s = p + r
-	IF s.x <> 9.0 OR s.y <> 6.0 THEN
-		RETURN 5
-	ENDIF
-	VAR seg AS Segment
+	var r = p.Moved( 5.0 )
+	if r.x <> 7.0 or p.x <> 2.0 or Point( 3, 4 ).Sum( ) <> 7.0 then
+		return 4
+	endif
+	var s = p + r
+	if s.x <> 9.0 or s.y <> 6.0 then
+		return 5
+	endif
+	var seg as Segment
 	seg.finish.y = 4.0
-	IF seg.start.x <> 1.0 OR seg.finish.x <> 0.0 OR seg.finish.y <> 4.0 THEN
-		RETURN 6
-	ENDIF
+	if seg.start.x <> 1.0 or seg.finish.x <> 0.0 or seg.finish.y <> 4.0 then
+		return 6
+	endif
 	Reset( p )
-	IF p.x <> 0.0 OR p.Moves( ) <> 0 THEN
-		RETURN 7
-	ENDIF
+	if p.x <> 0.0 or p.Moves( ) <> 0 then
+		return 7
+	endif
 	' Assignment, including to itself
 	q = s
 	q = q
-	IF q.x <> 9.0 THEN
-		RETURN 8
-	ENDIF
-	RETURN 0
-ENDFUNCTION
+	if q.x <> 9.0 then
+		return 8
+	endif
+	return 0
+endfunction

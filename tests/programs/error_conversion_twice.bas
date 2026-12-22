@@ -1,14 +1,14 @@
 ' EXPECT: error CLASS Point has more than one OPERATOR AS Int64
-CLASS Point
-	VAR x = Int64( 0 )
-	OPERATOR AS Int64
-		RETURN x
-	ENDOPERATOR
-	OPERATOR AS Int64
-		RETURN 0
-	ENDOPERATOR
-ENDCLASS
+class Point
+	var x = Int64( 0 )
+	operator as Int64
+		return x
+	endoperator
+	operator as Int64
+		return 0
+	endoperator
+endclass
 
-FUNCTION Main( args AS String[] ) AS Int32
-	RETURN 0
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	return 0
+endfunction

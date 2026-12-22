@@ -1,7 +1,7 @@
 ' EXPECT: trap
 ' A negative number of elements is a precondition violation
-FUNCTION Main( args AS String[] ) AS Int32
-	VAR n = -2
-	VAR a = Int32[n]
-	RETURN 0
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	var n = -2
+	var a = Int32[n]
+	return 0
+endfunction

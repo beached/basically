@@ -1,5 +1,5 @@
 ' EXPECT: error can never run
-FUNCTION Main( args AS String[] ) AS Int32
-	RETURN 0
-	VAR x = 1
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+	return 0
+	var x = 1
+endfunction

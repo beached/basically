@@ -26,17 +26,18 @@ namespace daw::basically::ast {
 				e = b->expression.get( );
 			}
 			auto const *id = dynamic_cast<ASTNodeIdentifier const *>( e );
-			auto const *local =
-			  id ? dynamic_cast<ASTNodeStatementVar const *>( id->declaration ) : nullptr;
-			if( local and not state.prog->member_of.contains( local ) ) {
-				// A local is not used after it is returned, so it is moved, not
-				// copied, and not destroyed
-				auto *st = state.llvm_type( t );
-				state.builder.CreateStore(
-				  state.builder.CreateLoad( st, state.storage.at( local ) ),
-				  state.current_sret );
+			auto const result_var = state.prog->result_vars.find( state.current_function );
+			if( id and result_var != state.prog->result_vars.end( ) and
+			    result_var->second == id->declaration ) {
+				// It was built where the caller wants the result
 				state.flush_temporaries( 0 );
-				state.emit_cleanups( 0, local );
+				state.emit_cleanups( 0, id->declaration );
+			} else if( auto *moved = state.take_moved( *e ); moved ) {
+				// A variable is not used after it is returned, so it is moved, and
+				// not destroyed
+				state.move_object( t, state.current_sret, moved );
+				state.flush_temporaries( 0 );
+				state.emit_cleanups( 0, id->declaration );
 			} else {
 				state.generate_into( *expression, state.current_sret );
 				state.flush_temporaries( 0 );
