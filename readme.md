@@ -774,7 +774,7 @@ endfunction
 * The core is: the primitive types and their operations, `loop`/`break`/`if`/`return`/`try`/`throw` and calls, object lifetime and destructors, arrays and the heap memory they own, termination on bugs, and reflection.  `String` is written in the prelude on top of arrays.  Other control flow is lowered to the core
 * The compiler sees the whole program, so code in the prelude is inlined and optimized like any other code
 * Input and output, such as printing and files, are written in Basically in the prelude, using FFI
-* What is easier to get from C++ than to write in Basically, such as converting floats to text with `std::to_chars`, is in a small runtime library, `basically_runtime`.  The prelude calls it with `lib`, so only programs that use it need it
+* What is easier to get from C++ than to write in Basically, such as converting floats to and from text with `std::to_chars` and `std::from_chars`, is in a small runtime library, `basically_runtime`.  The prelude calls it with `lib`, so only programs that use it need it
   * `Take( value mutable )` moves a value out of a variable, member or element, leaving the default value of its type, e.g. an empty array or a null `Handle`.  `Swap( a mutable, b mutable )` exchanges two values.  Both move, so they work for classes that cannot be copied
   * `std.io.Print( value )` writes the text of a value to standard output as it is, and `std.io.PrintLn( value )` follows it with a new line.  `std.io.PrintLn( )` writes just a new line.  They do not keep anything in a buffer, so nothing is lost if the program ends abruptly
   * With more than one argument, the first is a format: `std.io.Print( format, ... )` writes `std.Format( format, ... )`, and `std.io.PrintLn` the same with a new line (see [Formatting](#formatting)).  With one argument nothing is formatted, so printing text that has `{` in it prints it as it is
@@ -824,6 +824,32 @@ function Main( args as String[] ) as Int32
 endfunction
 ```
 
+### Numbers from Text
+`std.numeric.FromChars( text, value mutable, start = 0 ) as std.numeric.ParseResult` reads the number that starts at `start`, as C++'s `std::from_chars` does.  The type of `value`, any integer or floating point type, is the type of number that is read
+
+* `text` is one of:
+  * a `String`, where `start` and the result's `count` are in `Char`s.  A digit with a combining accent is a `Char` that is not a digit, so it ends the number
+  * a `Char8[]`, UTF-8 units
+  * a `Byte[]`, read as ASCII text, so that a number in a file or from the network does not have to be made a `String` first
+* It reads the longest text that is a number, in decimal, with a `-` when it is negative.  A `+` or a space before the number is not part of it, and neither is a `-` for an unsigned type.  Floats can have an exponent, and be `inf` or `nan`.  The locale is never used
+* The result's `count` is how many elements the number has, so `start + count` is where the text goes on.  Compare it with the text's `Size( )` to only accept a whole text
+* The result's `status` is `ParseResult.parsed`, `ParseResult.not_a_number`, where `count` is 0, or `ParseResult.out_of_range`, for a number that does not fit the type.  `Ok( )` is whether it is `parsed`.  Otherwise `value` is not changed.  Nothing is thrown, as text that is not a number is often expected
+* A `start` that is negative or past the end is a precondition violation.  At the end there is no number
+
+```basic
+function Main( args as String[] ) as Int32
+	var width = 0
+	var height = 0.0
+	var text = "640x2.5"
+	var first = std.numeric.FromChars( text, width )
+	var second = std.numeric.FromChars( text, height, first.count + 1 )
+	if first.Ok( ) and second.Ok( ) then
+		std.io.PrintLn( "{} {}", width, height )     ' 640 2.5
+	endif
+	return 0
+endfunction
+```
+
 ### Files
 Files are written in the prelude on C's `FILE *`, in the namespace `std.io`, e.g. `std.io.ReadText( path )`, or `io.ReadText( path )` after `alias io = std.io`.  A file is a `std.io.File` object, which closes it when it ends.  It holds a `Handle`, so it can be moved, e.g. returned or passed `mutable`, but not copied
 
@@ -834,6 +860,8 @@ Files are written in the prelude on C's `FILE *`, in the namespace `std.io`, e.g
 | `f.ReadText( )`, `f.ReadBytes( )` | The rest of the file |
 | `f.ReadBytes( count )` | Up to `count` more bytes, fewer at the end |
 | `f.Write( text )`, `f.WriteLine( text )`, `f.WriteBytes( bytes )` | Write to the file |
+| `f.Print( value )`, `f.PrintLn( value )`, `f.PrintLn( )` | Write the text of any value, as `std.io.Print` and `std.io.PrintLn` do, but to the file |
+| `f.Print( format, ... )`, `f.PrintLn( format, ... )` | Write `std.Format( format, ... )` (see [Formatting](#formatting)).  The format is checked when the program runs, not when compiling, as member functions cannot have `const` parameters yet |
 | `f.Flush( )`, `f.Close( )`, `f.IsOpen( )` | Write what is buffered now; close it before it ends |
 | `ReadText( path )`, `ReadBytes( path )` | The whole of a file |
 | `WriteText( path, text )`, `WriteBytes( path, bytes )`, `AppendText( path, text )` | Replace or add to the whole of a file |

@@ -1,0 +1,69 @@
+' The Mandelbrot set, as in the Computer Language Benchmarks Game:
+' https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/mandelbrot.html
+'
+'   basically -O3 examples/mandelbrot.bas -o mandelbrot
+'   ./mandelbrot 16000 > mandelbrot.pbm
+'
+' Writes an N by N bitmap of [-1.5-i, 0.5+i] to standard output, one bit for
+' each pixel.  A vector has a lane for each of the 8 pixels in a byte
+alias simd = std.simd
+
+const iterations = 50
+' Pixels are only tested for having all escaped once in this many iterations
+const batch = 5
+
+' The 8 pixels at cr + ci * i, the first in the highest bit.  Pixels that
+' escape never come back, so testing them at the end is enough
+function Pixels( cr as simd.Float64x8, ci as Float64 ) as Byte
+	var zr as simd.Float64x8
+	var zi as simd.Float64x8
+	var rr as simd.Float64x8
+	var ii as simd.Float64x8
+	for n = 0 to iterations / batch
+		for m = 0 to batch
+			zi = ( zr + zr ) * zi + ci
+			zr = rr - ii + cr
+			rr = zr * zr
+			ii = zi * zi
+		next
+		if not simd.Any( rr + ii <= 4.0 ) then
+			return 0 as UInt8 as Byte
+		endif
+	next
+	var bits = simd.Int64x8( 128, 64, 32, 16, 8, 4, 2, 1 )
+	return simd.Sum( simd.Select( rr + ii <= 4.0, bits, simd.Int64x8( 0 ) ) ) as UInt8 as Byte
+endfunction
+
+function Row( y as Int64, size as Int64, row as Byte[] mutable )
+	var scale = 2.0 / size as Float64
+	var ci = y as Float64 * scale - 1.0
+	var lanes = simd.Float64x8( 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0 )
+	for n = 0 to row.Size( )
+		row[n] = Pixels( ( lanes + ( n * 8 ) as Float64 ) * scale - 1.5, ci )
+	next
+endfunction
+
+function Main( args as String[] ) as Int32
+	var size = 200
+	if args.Size( ) > 1 then
+		var parsed = std.numeric.FromChars( args[1], size )
+		if not parsed.Ok( ) or parsed.count <> args[1].Size( ) then
+			size = 0
+		endif
+	endif
+	if size < 1 then
+		std.io.PrintLn( "usage: mandelbrot size" )
+		return 1
+	endif
+
+    ' Need to write binary to stdout, not Unicode
+	var out = std.io.OpenWrite( "/dev/stdout" )
+	out.PrintLn( "P4\n{} {}", size, size )
+	var row = Byte[( size + 7 ) / 8]
+	for y = 0 to size
+		Row( y, size, row )
+		out.WriteBytes( row )
+	next
+	out.Close( )
+	return 0
+endfunction

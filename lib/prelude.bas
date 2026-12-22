@@ -508,6 +508,27 @@ class String
 		return units
 	endfunction
 
+	' std.numeric.FromChars for a String, where start and the count are in Chars
+	function __FromChars( value mutable, start as Int64 ) as std.numeric.ParseResult
+		if ascii then
+			return std.numeric.__FromUnits( units, value, start )
+		endif
+		if start < 0 or start > Size( ) then
+			PreconditionViolation( )
+		endif
+		' Each Char of a number is one unit.  A Char with more, such as a digit
+		' with an accent, ends it
+		var number as Char8[]
+		for n = start to Size( )
+			var unit = self[n].CodeUnits( )
+			if unit.Size( ) <> 1 or not std.numeric.__InNumber( unit[0] ) then
+				break
+			endif
+			number.Append( unit[0] )
+		next
+		return std.numeric.__FromUnits( number, value, 0 )
+	endfunction
+
 	function CodePoints( ) as CodePoint[]
 		var result as CodePoint[]
 		var offset = 0
@@ -1280,6 +1301,151 @@ namespace std.io
 endnamespace
 
 ' ----------------------------------------------------------------------------
+' Numbers from text
+' ----------------------------------------------------------------------------
+
+' Reads the float that starts at units[start], and gives how many units it has.
+' status is that of a ParseResult, and value is only changed when it is 0
+declare function __Float64FromUnits lib "basically_runtime" alias "basically_float64_from_chars" ( units as Char8[], size as Int64, start as Int64, value as Float64 mutable, status as Int32 mutable ) as Int64
+declare function __Float32FromUnits lib "basically_runtime" alias "basically_float32_from_chars" ( units as Char8[], size as Int64, start as Int64, value as Float32 mutable, status as Int32 mutable ) as Int64
+declare function __Float64FromBytes lib "basically_runtime" alias "basically_float64_from_chars" ( units as Byte[], size as Int64, start as Int64, value as Float64 mutable, status as Int32 mutable ) as Int64
+declare function __Float32FromBytes lib "basically_runtime" alias "basically_float32_from_chars" ( units as Byte[], size as Int64, start as Int64, value as Float32 mutable, status as Int32 mutable ) as Int64
+
+namespace std.numeric
+	' What FromChars did
+	class ParseResult
+		const parsed = 0
+		const not_a_number = 1
+		const out_of_range = 2
+
+		' How many elements the number has, from start on.  0 when there is none
+		var count = 0
+		' One of the constants above
+		var status = 0
+
+		function ParseResult( )
+		endfunction
+
+		function ParseResult( count as Int64, status as Int64 )
+			self.count = count
+			self.status = status
+		endfunction
+
+		function Ok( ) as Boolean
+			return status = parsed
+		endfunction
+	endclass
+
+	' Reads the number that starts at start, of value's type, as C++'s
+	' std::from_chars does: the longest text that is a number, in decimal, with
+	' a - when negative.  A + or a space before it is not part of a number, and
+	' the locale is never used.  value is only changed when there is a number
+	' that fits its type.  A start past the end is a precondition violation
+	function FromChars( text as String, value mutable, start as Int64 = 0 ) as std.numeric.ParseResult
+		return text.__FromChars( value, start )
+	endfunction
+
+	function FromChars( units as Char8[], value mutable, start as Int64 = 0 ) as std.numeric.ParseResult
+		return std.numeric.__FromUnits( units, value, start )
+	endfunction
+
+	' The bytes are ASCII text
+	function FromChars( bytes as Byte[], value mutable, start as Int64 = 0 ) as std.numeric.ParseResult
+		return std.numeric.__FromUnits( bytes, value, start )
+	endfunction
+
+	' Whether unit can be in a number, including inf, nan and nan(1)
+	function __InNumber( unit as Char8 ) as Boolean
+		var c = unit as UInt8 as Int64
+		return ( c >= 48 and c <= 57 ) or ( c >= 65 and c <= 90 ) or ( c >= 97 and c <= 122 ) or c = 43 or c = 45 or c = 46 or c = 95 or c = 40 or c = 41
+	endfunction
+
+	' units is a Char8[] or a Byte[]
+	function __FromUnits( units, value mutable, start as Int64 ) as std.numeric.ParseResult
+		if start < 0 or start > units.Size( ) then
+			PreconditionViolation( )
+		endif
+		return std.numeric.__ParseNumber( units, value, start )
+	endfunction
+
+	unsafe function __ParseNumber( units as Char8[], value as Float64 mutable, start as Int64 ) as std.numeric.ParseResult
+		var status = 0 as Int32
+		var count = __Float64FromUnits( units, units.Size( ), start, value, status )
+		return std.numeric.ParseResult( count, status )
+	endfunction
+
+	unsafe function __ParseNumber( units as Char8[], value as Float32 mutable, start as Int64 ) as std.numeric.ParseResult
+		var status = 0 as Int32
+		var count = __Float32FromUnits( units, units.Size( ), start, value, status )
+		return std.numeric.ParseResult( count, status )
+	endfunction
+
+	unsafe function __ParseNumber( units as Byte[], value as Float64 mutable, start as Int64 ) as std.numeric.ParseResult
+		var status = 0 as Int32
+		var count = __Float64FromBytes( units, units.Size( ), start, value, status )
+		return std.numeric.ParseResult( count, status )
+	endfunction
+
+	unsafe function __ParseNumber( units as Byte[], value as Float32 mutable, start as Int64 ) as std.numeric.ParseResult
+		var status = 0 as Int32
+		var count = __Float32FromBytes( units, units.Size( ), start, value, status )
+		return std.numeric.ParseResult( count, status )
+	endfunction
+
+	' Integers
+	function __ParseNumber( units, value mutable, start as Int64 ) as std.numeric.ParseResult
+		alias Kind = std.refl.typeof( value )
+		var zero = 0 as Kind
+		var ten = 10 as Kind
+		var at = start
+		var negative = false
+		' Only a signed type can have a -.  0 - 1 wraps in the others
+		if zero - 1 as Kind < zero and at < units.Size( ) then
+			if units[at] as UInt8 = 45 as UInt8 then
+				negative = true
+				at = at + 1
+			endif
+		endif
+		var first = at
+		var result = zero
+		var fits = true
+		while at < units.Size( )
+			var unit = units[at] as UInt8
+			if unit < 48 as UInt8 or unit > 57 as UInt8 then
+				break
+			endif
+			' All of the digits are read, even when they do not fit
+			if fits then
+				var digit = ( unit - 48 as UInt8 ) as Kind
+				if MulOverflows( result, ten ) then
+					fits = false
+				else
+					result = result * ten
+					' A negative number is made downwards, as the lowest value has no
+					' positive one
+					if negative then
+						fits = not SubOverflows( result, digit )
+						result = result - digit
+					else
+						fits = not AddOverflows( result, digit )
+						result = result + digit
+					endif
+				endif
+			endif
+			at = at + 1
+		wend
+		if at = first then
+			return std.numeric.ParseResult( 0, std.numeric.ParseResult.not_a_number )
+		endif
+		if not fits then
+			return std.numeric.ParseResult( at - start, std.numeric.ParseResult.out_of_range )
+		endif
+		value = result
+		return std.numeric.ParseResult( at - start, std.numeric.ParseResult.parsed )
+	endfunction
+endnamespace
+
+' ----------------------------------------------------------------------------
 ' Files
 ' ----------------------------------------------------------------------------
 ' Built on C's FILE *.  A failure, such as a file that does not exist or a full
@@ -1486,6 +1652,32 @@ namespace std.io
 		' Writes text and a new line
 		unsafe function WriteLine( text as String )
 			Write( text )
+			Write( "\n" )
+		endfunction
+
+		' Writes the text of a value, as std.io.Print does, but to the file, which
+		' keeps it in its buffer
+		function Print( value )
+			Write( std.__Text( value ) )
+		endfunction
+
+		' Writes std.Format( format, ... ).  Member functions cannot have CONST
+		' parameters yet, so the format is checked when the program runs
+		function Print( format as String, first, ...rest )
+			Write( std.Format( format, first, ...rest ) )
+		endfunction
+
+		' The same, followed by a new line
+		function PrintLn( value )
+			WriteLine( std.__Text( value ) )
+		endfunction
+
+		function PrintLn( format as String, first, ...rest )
+			WriteLine( std.Format( format, first, ...rest ) )
+		endfunction
+
+		' A new line
+		function PrintLn( )
 			Write( "\n" )
 		endfunction
 
