@@ -746,6 +746,29 @@ unsafe function Main( args as String[] ) as Int32
 endfunction
 ```
 
+### Assembly
+* `asm "template" {outputs( variable = "constraint", ... )} {inputs( "constraint" = expression, ... )} {clobbers( "name", ... )}` runs assembly in place
+* It is an unsafe operation, so it can only be used in an `unsafe` function.  The compiler always treats it as having effects, and as reading and writing any memory
+* The template is LLVM's: `$0`, `$1` and so on are the operands, outputs first, and `$$` is a `$`.  `\n` and `\t` separate instructions.  x86 uses AT&T syntax
+* The constraints are LLVM's, as for clang: `"=r"` an output in any register, `"r"` an input in one, `"={eax}"` a named register, `"=&r"` an output written before the inputs are read, and `"0"` an input in the register of output 0.  Clobbers name registers the assembly changes, and `"cc"` the flags
+* Operands are numbers, `Boolean`, `Char8`, `Byte` and `Handle`.  Outputs are variables.  A `Boolean` is a byte to the assembly
+* The assembly differs by target, so each target's goes in its own branch of an `if` on `std.target.arch`.  Only the branch taken is compiled, even without optimizing, so the others do not need to assemble for the target
+```basic
+unsafe function Ticks( ) as UInt64
+  if std.target.arch = "x86_64" then
+    var low = 0 as UInt32
+    var high = 0 as UInt32
+    asm "rdtsc" outputs( low = "={eax}", high = "={edx}" )
+    return ( high as UInt64 << 32 ) | low as UInt64
+  elseif std.target.arch = "aarch64" then
+    var ticks = 0 as UInt64
+    asm "mrs $0, cntvct_el0" outputs( ticks = "=r" )
+    return ticks
+  endif
+  return 0
+endfunction
+```
+
 ### Reflection and FFI
 * C headers could be read directly via clang to generate `declare`s and matching classes
 * Converting between classes and C structs can be generated from the class members

@@ -59,6 +59,10 @@ namespace daw::basically::ast {
 		/// For an array result, the parameter that has its number of elements
 		std::string result_length{ };
 		std::string free_function{ };
+		/// For the INTRINSIC "asm" made for an ASM statement: its template, and
+		/// LLVM's constraints for its outputs, inputs and clobbers
+		std::string asm_template{ };
+		std::string asm_constraints{ };
 
 		explicit constexpr ASTNodeStatementDeclare( daw::string_view func_name,
 		                                            DeclareSource src,

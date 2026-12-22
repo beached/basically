@@ -208,6 +208,60 @@ namespace daw::basically::ast {
 			b.CreateRet( b.CreateCall( type, call, args ) );
 		}
 
+		/// The body made for an ASM statement: the outputs are MUTABLE parameters,
+		/// written from the assembly's results, and the inputs are passed to it.
+		/// A Boolean is a byte to the assembly
+		void generate_asm( compile::generate_code_state &state, ASTNodeStatementFunction const &f,
+		                   llvm::Function &func ) {
+			auto &b = state.builder;
+			auto operand_type = [&]( check::TypePtr t ) -> llvm::Type * {
+				return check::is_boolean( t ) ? b.getInt8Ty( ) : state.llvm_type( t );
+			};
+			auto output_types = std::vector<llvm::Type *>( );
+			auto input_types = std::vector<llvm::Type *>( );
+			auto inputs = std::vector<llvm::Value *>( );
+			for( auto const &p : f.params ) {
+				auto const t = p->checked_type;
+				auto *place = state.storage.at( p.get( ) );
+				if( p->is_mutable ) {
+					output_types.push_back( operand_type( t ) );
+					continue;
+				}
+				llvm::Value *value = b.CreateLoad( state.llvm_type( t ), place );
+				if( check::is_boolean( t ) ) {
+					value = b.CreateZExt( value, b.getInt8Ty( ) );
+				}
+				input_types.push_back( value->getType( ) );
+				inputs.push_back( value );
+			}
+			auto *result_type = output_types.empty( )       ? b.getVoidTy( )
+			                    : output_types.size( ) == 1 ? output_types[0]
+			                                                : llvm::StructType::get( state.ctx, output_types );
+			auto *type = llvm::FunctionType::get( result_type, input_types, false );
+			if( auto error = llvm::InlineAsm::verify( type, f.asm_constraints ); error ) {
+				impl::do_error( std::format( "An ASM statement's constraints \"{}\" are not valid: {}",
+				                             f.asm_constraints, llvm::toString( std::move( error ) ) ) );
+			}
+			auto *assembly = llvm::InlineAsm::get( type, f.asm_template, f.asm_constraints, true );
+			auto *result = b.CreateCall( type, assembly, inputs );
+			std::size_t output = 0;
+			for( auto const &p : f.params ) {
+				if( not p->is_mutable ) {
+					continue;
+				}
+				auto const t = p->checked_type;
+				llvm::Value *value =
+				  output_types.size( ) == 1 ? static_cast<llvm::Value *>( result )
+				                            : b.CreateExtractValue( result, static_cast<unsigned>( output ) );
+				++output;
+				if( check::is_boolean( t ) ) {
+					value = b.CreateICmpNE( value, b.getInt8( 0 ) );
+				}
+				b.CreateStore( value, state.storage.at( p.get( ) ) );
+			}
+			b.CreateRetVoid( );
+		}
+
 		/// The body of a DECLAREd INTRINSIC.  The checking pass has checked its
 		/// signature
 		void generate_intrinsic( compile::generate_code_state &state,
@@ -244,6 +298,10 @@ namespace daw::basically::ast {
 			}
 			if( name == "syscall" ) {
 				generate_syscall( state, func );
+				return;
+			}
+			if( name == "asm" ) {
+				generate_asm( state, f, func );
 				return;
 			}
 			if( name == "array_address" ) {

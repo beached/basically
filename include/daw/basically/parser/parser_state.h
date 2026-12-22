@@ -90,6 +90,9 @@ namespace daw::basically::parser {
 		/// How many CATCH blocks enclose the current statement, for THROW
 		/// without a value
 		unsigned catch_depth = 0;
+		/// Declarations made while parsing, such as the INTRINSIC of each ASM
+		/// statement, added to the top level afterwards
+		daw::vector<ast::ASTNodePtr> generated{ };
 
 		parser_state( ) = default;
 

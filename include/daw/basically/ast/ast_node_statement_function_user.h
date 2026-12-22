@@ -46,6 +46,8 @@ namespace daw::basically::ast {
 			result->access = access;
 			result->is_unsafe = is_unsafe;
 			result->intrinsic = intrinsic;
+			result->asm_template = asm_template;
+			result->asm_constraints = asm_constraints;
 			result->foreign_name = foreign_name;
 			result->foreign_library = foreign_library;
 			result->foreign_result_length = foreign_result_length;

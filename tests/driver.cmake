@@ -108,6 +108,18 @@ if( result EQUAL 0 OR NOT errors MATCHES "std.sys.Syscall is not supported for x
 	message( FATAL_ERROR "A system call compiled for macOS:\n${errors}" )
 endif()
 
+# An ASM statement in a branch for another target is not compiled, even
+# without optimizing and in a library, so each target's assembly can be in the
+# same source
+foreach( target aarch64-linux-gnu riscv64-linux-gnu )
+	execute_process( COMMAND "${COMPILER}" -c -O0 --target=${target} -o asm_${target}.o
+	                         "${programs}/asm.bas"
+	                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+	if( NOT result EQUAL 0 )
+		message( FATAL_ERROR "asm.bas did not compile for ${target}:\n${errors}" )
+	endif()
+endforeach()
+
 # -o - writes to standard output
 compile( --emit-llvm -o - )
 string( FIND "${compile_output}" "target triple" found )

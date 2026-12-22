@@ -1405,8 +1405,133 @@ namespace daw::basically::parser {
 			return expr;
 		}
 
+		/// ASM "template" {OUTPUTS( variable = "constraint", ... )}
+		/// {INPUTS( "constraint" = expression, ... )} {CLOBBERS( "name", ... )}
+		/// It becomes a call of a generated INTRINSIC "asm", whose outputs are
+		/// MUTABLE parameters and inputs read-only ones, so that checking treats
+		/// them as any call's.  Its parameters have no types, so it is made for
+		/// the operands' types
+		[[nodiscard]] ast::ASTNodePtr parse_statement_asm( lexer_range &lex_parts,
+		                                                   parser_state &state ) {
+			lex_parts.remove_prefix( );
+			auto const text = expect_string( lex_parts, "Expected the assembly after ASM" );
+			auto const name = std::format( "__asm.{}", state.generated.size( ) );
+			auto declare =
+			  daw::make_unique<ast::ASTNodeStatementDeclare>( name, ast::DeclareSource::Intrinsic, "asm" );
+			// The escapes that separate instructions, and quotes
+			for( std::size_t n = 0; n < text.size( ); ++n ) {
+				if( text[n] == '\\' and n + 1 < text.size( ) ) {
+					switch( text[++n] ) {
+					case 'n':
+						declare->asm_template += '\n';
+						continue;
+					case 't':
+						declare->asm_template += '\t';
+						continue;
+					case '"':
+					case '\\':
+						declare->asm_template += text[n];
+						continue;
+					default:
+						impl::do_error( std::format( "ASM text knows the escapes \\n, \\t, \\\" and \\\\, not "
+						                       "\\{}",
+						                       text[n] ) );
+					}
+				}
+				declare->asm_template += text[n];
+			}
+			auto call = daw::make_unique<ast::ASTNodeExpressionFunctionCall>( name );
+			auto outputs = std::vector<std::string>( );
+			auto inputs = std::vector<std::string>( );
+			auto clobbers = std::vector<std::string>( );
+			bool seen_inputs = false;
+			while( not lex_parts.empty( ) and lex_parts[0].type == LexTypes::Identifier ) {
+				if( is_word( lex_parts[0], "OUTPUTS" ) ) {
+					daw_fail_if( not outputs.empty( ) or seen_inputs or not clobbers.empty( ),
+					             "OUTPUTS comes first in an ASM statement, once" );
+					lex_parts.remove_prefix( );
+					expect( lex_parts, LexTypes::LeftBracket, "Expected ( after OUTPUTS" );
+					while( true ) {
+						auto const variable = expect_identifier(
+						  lex_parts, "Expected the variable of an ASM output" );
+						expect( lex_parts, LexTypes::Equal, "Expected = after the variable of an ASM output" );
+						outputs.push_back(
+						  expect_string( lex_parts, "Expected the constraint of an ASM output" ) );
+						auto param = daw::make_unique<ast::ASTNodeDeclareParam>(
+						  std::format( "out{}", outputs.size( ) ) );
+						param->is_mutable = true;
+						declare->params.push_back( std::move( param ) );
+						call->params.push_back( daw::make_unique<ast::ASTNodeIdentifier>( variable ) );
+						if( accept( lex_parts, LexTypes::Comma ) ) {
+							continue;
+						}
+						expect( lex_parts, LexTypes::RightBracket, "Expected , or ) after an ASM output" );
+						break;
+					}
+				} else if( is_word( lex_parts[0], "INPUTS" ) ) {
+					daw_fail_if( seen_inputs or not clobbers.empty( ),
+					             "INPUTS comes after OUTPUTS in an ASM statement, once" );
+					seen_inputs = true;
+					lex_parts.remove_prefix( );
+					expect( lex_parts, LexTypes::LeftBracket, "Expected ( after INPUTS" );
+					while( true ) {
+						inputs.push_back(
+						  expect_string( lex_parts, "Expected the constraint of an ASM input" ) );
+						expect( lex_parts, LexTypes::Equal, "Expected = after the constraint of an ASM input" );
+						call->params.push_back(
+						  parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state ) );
+						declare->params.push_back( daw::make_unique<ast::ASTNodeDeclareParam>(
+						  std::format( "in{}", inputs.size( ) ) ) );
+						if( accept( lex_parts, LexTypes::Comma ) ) {
+							continue;
+						}
+						expect( lex_parts, LexTypes::RightBracket, "Expected , or ) after an ASM input" );
+						break;
+					}
+				} else if( is_word( lex_parts[0], "CLOBBERS" ) ) {
+					daw_fail_if( not clobbers.empty( ), "CLOBBERS comes last in an ASM statement, once" );
+					lex_parts.remove_prefix( );
+					expect( lex_parts, LexTypes::LeftBracket, "Expected ( after CLOBBERS" );
+					while( true ) {
+						clobbers.push_back( expect_string( lex_parts, "Expected a name in CLOBBERS" ) );
+						if( accept( lex_parts, LexTypes::Comma ) ) {
+							continue;
+						}
+						expect( lex_parts, LexTypes::RightBracket, "Expected , or ) after a CLOBBERS name" );
+						break;
+					}
+				} else {
+					break;
+				}
+			}
+			expect_end_of_statement( lex_parts );
+			// LLVM's constraints: outputs, inputs, then what it changes.  An ASM
+			// statement may also read or write any memory
+			auto constraints = std::string( );
+			auto add = [&]( std::string const &c ) {
+				constraints += ( constraints.empty( ) ? "" : "," ) + c;
+			};
+			for( auto const &c : outputs ) {
+				add( c );
+			}
+			for( auto const &c : inputs ) {
+				add( c );
+			}
+			for( auto const &c : clobbers ) {
+				add( "~{" + c + "}" );
+			}
+			add( "~{memory}" );
+			declare->asm_constraints = constraints;
+			state.generated.push_back( std::move( declare ) );
+			return call;
+		}
+
 		[[nodiscard]] constexpr ast::ASTNodePtr
 		parse_statement( lexer_range &lex_parts, parser_state &state ) {
+			if( lex_parts.size( ) > 1 and lex_parts[0].type == LexTypes::Identifier and
+			    is_word( lex_parts[0], "ASM" ) and lex_parts[1].type == LexTypes::String ) {
+				return parse_statement_asm( lex_parts, state );
+			}
 			switch( lex_parts[0].type ) {
 			case LexTypes::Alias:
 				lex_parts.remove_prefix( );
@@ -2185,6 +2310,9 @@ namespace daw::basically::parser {
 		register_builtin_operators( state, *result );
 		collect_namespaces( lex_parts, state );
 		parse_top_level( lex_parts, state, *result, false );
+		for( auto &node : state.generated ) {
+			result->append( std::move( node ) );
+		}
 		return result;
 	}
 } // namespace daw::basically::parser

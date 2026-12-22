@@ -1342,6 +1342,14 @@ namespace daw::basically::compile {
 		for( auto const *f : prog.functions ) {
 			(void)f->generate_code( state );
 		}
+		// The function of an ASM statement that is not called, such as one in a
+		// branch for another target, is not kept, as its assembly could be
+		// another target's
+		for( auto &fn : llvm::make_early_inc_range( *state.module ) ) {
+			if( fn.getName( ).starts_with( "__asm." ) and fn.use_empty( ) ) {
+				fn.eraseFromParent( );
+			}
+		}
 		if( prog.main ) {
 			generate_c_main( state, *prog.main );
 			remove_unused_functions( *state.module );

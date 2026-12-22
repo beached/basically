@@ -869,6 +869,17 @@ namespace daw::basically::check {
 					                      describe, type_name( f.params[0]->checked_type ) ) );
 					return;
 				}
+				if( name == "asm" ) {
+					// An ASM statement's operands go in registers
+					for( auto const &p : f.params ) {
+						auto const t = p->checked_type;
+						fail_if( not t or not is_c_value( t ) or class_of( t ) or is_array( t ),
+						         std::format( "An ASM operand is a number, Boolean, Char8, Byte or "
+						                      "Handle, not a {}",
+						                      type_name( t ) ) );
+					}
+					return;
+				}
 				if( name == "handle_address" ) {
 					fail_if( f.params.size( ) != 1 or not is_handle( f.params[0]->checked_type ) or
 					           f.checked_result_type != int64,
@@ -1322,6 +1333,8 @@ namespace daw::basically::check {
 				         std::format( "{} is a LIB function.  Calling it is an unsafe operation, "
 				                      "so it can only be done in an UNSAFE FUNCTION",
 				                      name ) );
+				fail_if( chosen->intrinsic == "asm" and not( ctx and ctx->function->is_unsafe ),
+				         "ASM is an unsafe operation, so it can only be used in an UNSAFE FUNCTION" );
 				// A system call, or an address, can reach any memory
 				fail_if( is_one_of( chosen->intrinsic, { "syscall", "array_address" } ) and
 				           not( ctx and ctx->function->is_unsafe ),
@@ -3144,6 +3157,8 @@ namespace daw::basically::check {
 					declared_extras[f.get( )] = std::move( extra );
 				} else {
 					f->intrinsic = d.source_name;
+					f->asm_template = d.asm_template;
+					f->asm_constraints = d.asm_constraints;
 				}
 				f->body = daw::make_unique<ASTNodeBlock>( );
 				auto *result = f.get( );

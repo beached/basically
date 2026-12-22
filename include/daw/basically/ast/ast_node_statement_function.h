@@ -86,6 +86,10 @@ namespace daw::basically::ast {
 		bool is_unsafe = false;
 		/// For a DECLAREd INTRINSIC, the intrinsic that is its body
 		std::string intrinsic{ };
+		/// For the INTRINSIC "asm" of an ASM statement: its template and LLVM's
+		/// constraints
+		std::string asm_template{ };
+		std::string asm_constraints{ };
 		/// For a DECLAREd LIB function, the C function it calls and the library
 		/// that has it
 		std::string foreign_name{ };
