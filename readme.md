@@ -151,6 +151,7 @@ endfunction
 * `Type[]` is built into the language.  It is the only type that owns memory on the heap; `String` and other types that need variable sized storage are built on arrays
   * Heap memory comes from the C library's `malloc`, `realloc` and `free`.  Running out of memory is a precondition violation
   * Copying an array copies each element, the same way a class copies each member variable, and runs no user code.  Destroying an array destroys each element, in reverse order, then frees the storage
+  * An array literal whose elements are all constants, such as `{ 1, 2, 3 }` or `{ TRUE, FALSE }`, has them in read-only data, as a string literal does
   * An array whose elements are in read-only data, such as the bytes of a string literal, borrows them.  Copying it copies no elements, and the first change copies them to the heap
 * The unit after the last one of a `Char8[]` is always 0, so that it can be passed to foreign code as a string.  The 0 is not an element: `Size()` does not count it, and it cannot be indexed
 * Arrays behave like `std::vector`.  Where the elements are stored cannot be observed: an array whose size is known at compile time and never changes is stored inline, in its stack frame or containing object, unless it is too large; one whose contents are also constant is stored in read-only data; any other array stores its elements on the heap

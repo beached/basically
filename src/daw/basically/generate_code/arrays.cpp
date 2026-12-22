@@ -132,6 +132,7 @@ namespace daw::basically::compile {
 	void generate_code_state::store_lanes( check::TypePtr t, llvm::Value *array,
 	                                       llvm::Value *index, llvm::Value *value ) {
 		auto *vector = llvm::cast<llvm::FixedVectorType>( value->getType( ) );
+		own_elements( t, array );
 		auto *address = lanes_address( t, array, index, vector->getNumElements( ) );
 		(void)builder.CreateAlignedStore( value, address,
 		                                  module->getDataLayout( ).getABITypeAlign( vector->getElementType( ) ) );
@@ -200,7 +201,7 @@ namespace daw::basically::compile {
 	}
 
 	bool generate_code_state::can_borrow( check::TypePtr t ) const {
-		return is_terminated( t );
+		return is_terminated( t ) or prog->borrowed_arrays.contains( t );
 	}
 
 	void generate_code_state::terminate( check::TypePtr t, llvm::Value *array ) {
@@ -566,6 +567,30 @@ namespace daw::basically::compile {
 		auto const t = literal.checked_type;
 		auto const element = element_of( t );
 		auto *count = llvm::ConstantInt::get( i64, literal.elements.size( ) );
+		if( literal.read_only and can_borrow( t ) ) {
+			// The elements in read-only data, which the array borrows: a capacity
+			// of 0 owns nothing, and the first change copies them to the heap
+			auto values = std::vector<llvm::Constant *>( );
+			for( auto const &e : literal.elements ) {
+				if( auto *c = llvm::dyn_cast<llvm::Constant>( generate_as( *e, element ) ); c ) {
+					values.push_back( c );
+				}
+			}
+			if( values.size( ) == literal.elements.size( ) ) {
+				auto *element_type = llvm_type( element );
+				if( is_terminated( t ) ) {
+					// A Char8[] is followed by a 0
+					values.push_back( llvm::Constant::getNullValue( element_type ) );
+				}
+				auto *array_t = llvm::ArrayType::get( element_type, values.size( ) );
+				auto *global =
+				  new llvm::GlobalVariable( *module, array_t, true, llvm::GlobalValue::PrivateLinkage,
+				                            llvm::ConstantArray::get( array_t, values ), "elements" );
+				global->setUnnamedAddr( llvm::GlobalValue::UnnamedAddr::Global );
+				store_array( dest, global, count, llvm::ConstantInt::get( i64, 0 ) );
+				return;
+			}
+		}
 		auto *data = allocate_elements( t, count );
 		for( std::size_t n = 0; n < literal.elements.size( ); ++n ) {
 			auto *p = element_at( t, data, llvm::ConstantInt::get( i64, n ) );

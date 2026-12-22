@@ -2412,7 +2412,35 @@ namespace daw::basically::check {
 				}
 				fail_if( is_array( common ),
 				         "Arrays of arrays are not supported; use a multidimensional array" );
-				return prog.types.get( common->identifier, 1 );
+				auto const result = prog.types.get( common->identifier, 1 );
+				// Constant elements can be in read-only data, which the array
+				// borrows until it is changed
+				auto const kind = get_type_info( common ).kind;
+				bool const plain = is_numeric( common ) or kind == TypeKind::Boolean or
+				                   kind == TypeKind::Char8 or kind == TypeKind::Byte;
+				if( plain and not a.elements.empty( ) and
+				    std::all_of( a.elements.begin( ), a.elements.end( ),
+				                 [&]( auto const &e ) { return constant_element( *e ); } ) ) {
+					a.read_only = true;
+					prog.borrowed_arrays.insert( result );
+				}
+				return result;
+			}
+
+			/// Whether an array literal's element is a constant: a literal, or a
+			/// CONST of one
+			[[nodiscard]] static bool constant_element( ASTNodeExpression const &e ) {
+				if( is_untyped_literal( e ) or dynamic_cast<ASTNodeExpressionValueBoolean const *>( &e ) ) {
+					return true;
+				}
+				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
+					return constant_element( *b->expression );
+				}
+				if( auto const *i = dynamic_cast<ASTNodeIdentifier const *>( &e ); i ) {
+					auto const *c = dynamic_cast<ASTNodeStatementConst const *>( i->declaration );
+					return c and constant_element( *c->value );
+				}
+				return false;
 			}
 
 			/// obj[indices] = value for a class calls its OPERATOR []=.  Null when

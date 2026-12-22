@@ -200,6 +200,10 @@ namespace daw::basically::ast {
 	/// {element, element...}
 	struct ASTNodeExpressionArrayLiteral : ASTNodeExpression {
 		daw::vector<ASTNodeExpressionPtr> elements;
+		/// Set by the checking pass when every element is a constant number,
+		/// Boolean, Char8 or Byte, so the elements can be in read-only data,
+		/// which the array borrows
+		bool read_only = false;
 
 		explicit constexpr ASTNodeExpressionArrayLiteral(
 		  daw::vector<ASTNodeExpressionPtr> elems )

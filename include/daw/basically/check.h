@@ -106,6 +106,10 @@ namespace daw::basically::check {
 		/// Every type that is thrown, in the order first seen.  A thrown value's
 		/// tag is its index plus one; 0 is no error
 		std::vector<TypePtr> thrown_types{ };
+		/// The array types that have literals whose elements are in read-only
+		/// data.  Changing an array of one of these types first checks whether
+		/// it borrows its elements, as a Char8[] always does
+		std::set<TypePtr> borrowed_arrays{ };
 		/// For each function that can throw, the types it can throw.  Calls of a
 		/// function that is not here are not checked for an error
 		std::map<ast::ASTNode const *, std::set<TypePtr>> throws{ };
