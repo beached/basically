@@ -93,10 +93,9 @@ namespace daw::basically::ast {
 			  ast::to_json( object ), member );
 		}
 
-		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeExpressionMemberAccess>( clone_node( object ),
-			                                                        member );
-		}
+		/// In pack_expansion.cpp, as a FOREACH over std.refl.members replaces
+		/// m.name
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override;
 
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;

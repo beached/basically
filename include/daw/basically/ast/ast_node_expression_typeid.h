@@ -36,6 +36,9 @@ namespace daw::basically::ast {
 		unsigned rank = 0;
 		/// For the checking pass's interned type of a class, the class
 		ASTNodeStatementClass const *class_decl = nullptr;
+		/// A type that a reflection query gives, std.refl.typeof( x ) or
+		/// std.refl.elementtype( T ), or null for a named type
+		ASTNodeExpressionPtr computed{ };
 
 		explicit constexpr ASTNodeExpressionTypeName( daw::string_view ident,
 		                                              unsigned array_rank = 0 )
@@ -52,9 +55,9 @@ namespace daw::basically::ast {
 			                    identifier, rank );
 		}
 
-		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeExpressionTypeName>( identifier, rank );
-		}
+		/// In pack_expansion.cpp, as a FOREACH over std.refl.members replaces
+		/// std.refl.typeof( m )
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override;
 
 		/// The name as written in source, e.g. Int32[,]
 		[[nodiscard]] std::string display_name( ) const {

@@ -28,6 +28,11 @@ declare function CopyFromHandle intrinsic "copy_from_handle" ( source as Handle,
 declare function __HandleAddress intrinsic "handle_address" ( h as Handle ) as Int64
 declare function __AddressHandle intrinsic "address_handle" ( address as Int64 ) as Handle
 
+namespace std.refl
+	' Reflection queries, which the compiler answers: typeof, typename,
+	' hasmember, members, member_functions, member, elementtype and rank
+endnamespace
+
 namespace std.target
 	' The target's CPU and operating system, which the compiler fills in, such
 	' as "x86_64", "aarch64" or "riscv64", and "linux", "macos" or "windows".
@@ -141,7 +146,7 @@ declare function Swap intrinsic "swap" ( a mutable, b mutable )
 ' type, e.g. a null Handle or an empty array.  It moves out of what is never
 ' moved, such as a member variable or an element
 function Take( value mutable )
-	alias Kind = typeof( value )
+	alias Kind = std.refl.typeof( value )
 	var result as Kind
 	Swap( result, value )
 	return result
@@ -149,7 +154,7 @@ endfunction
 
 ' Integer exponentiation by squaring.  A negative exponent gives 0
 operator **( base, exponent ) precedence 1
-	alias Arithmetic = typeof( base )
+	alias Arithmetic = std.refl.typeof( base )
 	if exponent < 0 then
 		return Arithmetic()
 	endif

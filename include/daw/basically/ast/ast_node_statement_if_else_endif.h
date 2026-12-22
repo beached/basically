@@ -24,6 +24,10 @@ namespace daw::basically::ast {
 		/// Set by the checking pass when the condition depends only on types, such
 		/// as x IS Int32.  Only the branch taken is checked and has code
 		std::optional<bool> static_condition{ };
+		/// For IF e IS T, where e is an Any: the CATCH that declares e, and T,
+		/// which e has in the true branch
+		ASTNode const *any_variable = nullptr;
+		ASTNodeExpressionTypeName const *narrowed = nullptr;
 
 		explicit constexpr ASTNodeStatementIfElseEndIf(
 		  ASTNodeExpressionPtr if_cond, ASTNodeBlockPtr if_true ) noexcept

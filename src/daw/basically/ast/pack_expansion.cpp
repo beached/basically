@@ -14,6 +14,9 @@
 #include "daw/basically/ast/ast_node_expression_operator_builtin_assignment.h"
 #include "daw/basically/ast/ast_node_expression_pack_forward.h"
 #include "daw/basically/ast/ast_node_expression_postfix.h"
+#include "daw/basically/ast/ast_node_expression_type_ops.h"
+#include "daw/basically/ast/ast_node_expression_typeid.h"
+#include "daw/basically/ast/ast_node_expression_value_string.h"
 #include "daw/basically/ast/ast_node_expression_value_bool.h"
 #include "daw/basically/ast/ast_node_expression_value_integer.h"
 #include "daw/basically/ast/ast_node_identifier.h"
@@ -91,6 +94,84 @@ namespace daw::basically::ast {
 			}
 			return result;
 		}
+		/// Copies a FOREACH body count times, in order, each copy its own block.
+		/// set_copy prepares copy n.  BREAK and CONTINUE directly in the body
+		/// work as in a loop
+		template<typename SetCopy>
+		[[nodiscard]] daw::unique_ptr<ASTNode> unroll( pack_expansion &x, std::string const &variable,
+		                                               ASTNode const &body, std::size_t count,
+		                                               SetCopy set_copy ) {
+			auto copies = std::vector<ASTNodeBlockPtr>( );
+			auto saved = std::make_pair( std::exchange( x.variable, variable ),
+			                             std::exchange( x.element, std::string( ) ) );
+			auto const saved_loops = std::exchange( x.loops, 0U );
+			auto const saved_break = std::exchange( x.has_break, false );
+			auto const saved_continue = std::exchange( x.has_continue, false );
+			auto saved_broken =
+			  std::exchange( x.broken, std::format( "{}.broken.{}", x.pack.empty( ) ? "members" : x.pack, x.flags++ ) );
+			++x.unrolled;
+			for( std::size_t n = 0; n < count; ++n ) {
+				set_copy( n );
+				auto copy = body.clone( );
+				auto *block = dynamic_cast<ASTNodeBlock *>( copy.get( ) );
+				if( not block ) {
+					impl::do_error( "Unexpected loop body" );
+				}
+				(void)copy.release( );
+				copies.push_back( ASTNodeBlockPtr( block ) );
+			}
+			--x.unrolled;
+			auto const has_break = x.has_break;
+			auto const has_continue = x.has_continue;
+			auto broken = std::move( x.broken );
+			x.loops = saved_loops;
+			x.variable = std::move( saved.first );
+			x.element = std::move( saved.second );
+			x.has_break = saved_break;
+			x.has_continue = saved_continue;
+			x.broken = std::move( saved_broken );
+			auto result = daw::make_unique<ASTNodeBlock>( );
+			if( not has_break and not has_continue ) {
+				for( auto &copy : copies ) {
+					result->append( std::move( copy ) );
+				}
+				return result;
+			}
+			// Each copy runs in a loop of its own, which CONTINUE leaves.  A BREAK
+			// also sets broken, which then leaves the loop around them all
+			auto inner = daw::make_unique<ASTNodeBlock>( );
+			for( auto &copy : copies ) {
+				inner->append( once( std::move( copy ) ) );
+				if( has_break ) {
+					inner->append( daw::make_unique<ASTNodeStatementIfElseEndIf>(
+					  daw::make_unique<ASTNodeIdentifier>( broken ),
+					  block_of( daw::make_unique<ASTNodeStatementBreak>( ) ) ) );
+				}
+			}
+			if( not has_break ) {
+				return inner;
+			}
+			result->append( daw::make_unique<ASTNodeStatementVar>(
+			  daw::make_unique<ASTNodeIdentifier>( broken ),
+			  ASTNodeExpressionPtr( daw::make_unique<ASTNodeExpressionValueBoolean>( false ) ) ) );
+			result->append( once( std::move( inner ) ) );
+			return result;
+		}
+
+		/// In a copy of a FOREACH body for a member, the member its variable
+		/// stands for when e is that variable
+		[[nodiscard]] reflected_member const *member_of( ASTNodeExpression const *e ) {
+			auto const *x = current_expansion;
+			auto const *id = dynamic_cast<ASTNodeIdentifier const *>( e );
+			if( not x or not x->members or not x->member or not id or id->identifier_name != x->variable ) {
+				return nullptr;
+			}
+			return x->member;
+		}
+
+		[[nodiscard]] ASTNodeExpressionPtr text_literal( std::string const &text ) {
+			return daw::make_unique<ASTNodeExpressionValueString>( text );
+		}
 	} // namespace
 
 	daw::unique_ptr<ASTNode> ASTNodeStatementBreak::clone( ) const {
@@ -122,6 +203,21 @@ namespace daw::basically::ast {
 	}
 
 	daw::unique_ptr<ASTNode> ASTNodeIdentifier::clone( ) const {
+		if( auto const *x = current_expansion; x and x->members ) {
+			if( identifier_name == x->variable and x->member ) {
+				auto const &v = identifier_name;
+				impl::do_error(
+				  x->functions
+				    ? std::format( "{0} stands for each member function of a FOREACH over "
+				                   "std.refl.member_functions, so it can only be used as {0}.name",
+				                   v )
+				    : std::format( "{0} stands for each member variable of a FOREACH over std.refl.members, "
+				                   "so it can only be used as {0}.name, std.refl.member( value, {0} ), "
+				                   "std.refl.typeof( {0} ) and std.refl.typename( {0} )",
+				                   v ) );
+			}
+			return daw::make_unique<ASTNodeIdentifier>( identifier_name );
+		}
 		if( auto const *x = current_expansion; x ) {
 			// In a FOREACH body copied for the pack, its variable is the argument
 			if( not x->variable.empty( ) and identifier_name == x->variable ) {
@@ -166,55 +262,79 @@ namespace daw::basically::ast {
 			} );
 		}
 		x->has_foreach = true;
-		// A copy of the body for each argument, in order, each its own block
-		auto copies = std::vector<ASTNodeBlockPtr>( );
-		auto saved = std::make_pair( std::exchange( x->variable, element ),
-		                             std::exchange( x->element, std::string( ) ) );
-		auto const saved_loops = std::exchange( x->loops, 0U );
-		auto const saved_break = std::exchange( x->has_break, false );
-		auto const saved_continue = std::exchange( x->has_continue, false );
-		auto saved_broken = std::exchange( x->broken, std::format( "{}.broken.{}", x->pack, x->flags++ ) );
-		++x->unrolled;
-		for( std::size_t n = 0; n < x->count; ++n ) {
+		return unroll( *x, element, *loop_body, x->count, [x]( std::size_t n ) {
 			x->element = pack_element( x->pack, n );
-			copies.push_back( clone_node( loop_body ) );
-		}
-		--x->unrolled;
-		auto const has_break = x->has_break;
-		auto const has_continue = x->has_continue;
-		auto broken = std::move( x->broken );
-		x->loops = saved_loops;
-		x->variable = std::move( saved.first );
-		x->element = std::move( saved.second );
-		x->has_break = saved_break;
-		x->has_continue = saved_continue;
-		x->broken = std::move( saved_broken );
-		auto result = daw::make_unique<ASTNodeBlock>( );
-		if( not has_break and not has_continue ) {
-			for( auto &copy : copies ) {
-				result->append( std::move( copy ) );
+		} );
+	}
+
+	daw::unique_ptr<ASTNode> ASTNodeExpressionMemberAccess::clone( ) const {
+		if( auto const *m = member_of( object.get( ) ); m ) {
+			if( member != "name" ) {
+				impl::do_error( std::format( "A member that a FOREACH over std.refl.members or "
+				                             "std.refl.member_functions stands for has only .name, not .{}",
+				                             member ) );
 			}
-			return result;
+			// A query whose answer is the name, so that an IF on it is decided by
+			// types, and the branch not taken is not checked
+			auto args = daw::vector<ASTNodeExpressionPtr>( );
+			args.push_back( text_literal( m->name ) );
+			return daw::make_unique<ASTNodeExpressionReflection>( "name", std::move( args ) );
 		}
-		// Each copy runs in a loop of its own, which CONTINUE leaves.  A BREAK
-		// also sets broken, which then leaves the loop around them all
-		auto inner = daw::make_unique<ASTNodeBlock>( );
-		for( auto &copy : copies ) {
-			inner->append( once( std::move( copy ) ) );
-			if( has_break ) {
-				inner->append( daw::make_unique<ASTNodeStatementIfElseEndIf>(
-				  daw::make_unique<ASTNodeIdentifier>( broken ),
-				  block_of( daw::make_unique<ASTNodeStatementBreak>( ) ) ) );
+		return daw::make_unique<ASTNodeExpressionMemberAccess>( clone_node( object ), member );
+	}
+
+	daw::unique_ptr<ASTNode> ASTNodeExpressionReflection::clone( ) const {
+		auto const *m = params.empty( ) ? nullptr : member_of( params.back( ).get( ) );
+		if( m and query == "member" ) {
+			if( current_expansion->functions ) {
+				impl::do_error( "std.refl.member gives a member variable; call a member function by its "
+				                "name, e.g. value.Name( )" );
 			}
+			return daw::make_unique<ASTNodeExpressionMemberAccess>( clone_node( params[0] ), m->name );
 		}
-		if( not has_break ) {
-			return inner;
+		if( m and query == "typename" and not current_expansion->functions ) {
+			// The name of the member's type
+			auto args = daw::vector<ASTNodeExpressionPtr>( );
+			args.push_back( daw::make_unique<ASTNodeExpressionTypeName>( m->type, m->rank ) );
+			return daw::make_unique<ASTNodeExpressionReflection>( query, std::move( args ) );
 		}
-		result->append( daw::make_unique<ASTNodeStatementVar>(
-		  daw::make_unique<ASTNodeIdentifier>( broken ),
-		  ASTNodeExpressionPtr( daw::make_unique<ASTNodeExpressionValueBoolean>( false ) ) ) );
-		result->append( once( std::move( inner ) ) );
+		auto args = daw::vector<ASTNodeExpressionPtr>( );
+		for( auto const &p : params ) {
+			args.push_back( clone_node( p ) );
+		}
+		return daw::make_unique<ASTNodeExpressionReflection>( query, std::move( args ) );
+	}
+
+	daw::unique_ptr<ASTNode> ASTNodeExpressionTypeName::clone( ) const {
+		auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( computed.get( ) );
+		if( auto const *m = r and r->query == "typeof" ? member_of( r->params[0].get( ) ) : nullptr;
+		    m and not current_expansion->functions ) {
+			// std.refl.typeof( m ) is the member's type
+			return daw::make_unique<ASTNodeExpressionTypeName>( m->type, m->rank + rank );
+		}
+		auto result = daw::make_unique<ASTNodeExpressionTypeName>( identifier, rank );
+		result->computed = clone_node( computed );
 		return result;
+	}
+
+	daw::unique_ptr<ASTNodeBlock> unroll_members( ASTNodeStatementLoopForEach const &loop,
+	                                              std::vector<reflected_member> const &list,
+	                                              bool functions ) {
+		auto x = pack_expansion{ };
+		x.members = true;
+		x.functions = functions;
+		auto *saved = std::exchange( current_expansion, &x );
+		struct restore {
+			pack_expansion *saved;
+			~restore( ) {
+				current_expansion = saved;
+			}
+		} const restore_it{ saved };
+		auto result = unroll( x, loop.element, *loop.loop_body, list.size( ),
+		                      [&]( std::size_t n ) { x.member = &list[n]; } );
+		auto *block = dynamic_cast<ASTNodeBlock *>( result.get( ) );
+		(void)result.release( );
+		return daw::unique_ptr<ASTNodeBlock>( block );
 	}
 
 	llvm::Value *ASTNodeExpressionPackForward::generate_code( compile::generate_code_state & ) const {

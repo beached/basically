@@ -39,6 +39,10 @@ namespace daw::basically::ast {
 		b.CreateCondBr( cond, then_block, else_block ? else_block : merge );
 
 		b.SetInsertPoint( then_block );
+		if( narrowed ) {
+			// The error itself, which the CATCH still holds
+			state.storage[this] = state.error_value( state.storage.at( any_variable ) );
+		}
 		(void)true_block->generate_code( state );
 		if( not state.block_terminated( ) ) {
 			b.CreateBr( merge );

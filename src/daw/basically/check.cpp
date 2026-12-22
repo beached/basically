@@ -725,6 +725,9 @@ namespace daw::basically::check {
 				}
 				auto *name = dynamic_cast<ASTNodeExpressionTypeName *>( &t );
 				fail_if( not name, "Unexpected type expression" );
+				if( auto *r = dynamic_cast<ASTNodeExpressionReflection *>( name->computed.get( ) ); r ) {
+					return computed_type( *r, name->rank );
+				}
 				auto result = find_type( name->identifier, name->rank );
 				fail_if( not result, std::format( "Unknown type {}",
 				                                  name->display_name( ) ) );
@@ -733,6 +736,156 @@ namespace daw::basically::check {
 				         "Any can only be the type of a CATCH variable: CATCH( e AS Any ), or "
 				         "CATCH( e )" );
 				return result;
+			}
+
+			/// std.refl.typeof( x ) and std.refl.elementtype( T ), with rank array
+			/// dimensions after them
+			[[nodiscard]] TypePtr computed_type( ASTNodeExpressionReflection &r, unsigned rank ) {
+				auto result = TypePtr( );
+				if( r.query == "typeof" ) {
+					result = check_expr( *r.params[0], nullptr );
+					fail_if( not result, "std.refl.typeof needs an expression with a value" );
+				} else {
+					auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
+					fail_if( not is_array( t ),
+					         std::format( "std.refl.elementtype needs an array type, not {}", type_name( t ) ) );
+					result = prog.types.element_of( t );
+				}
+				fail_if( is_any( result ), "Any can only be the type of a CATCH variable" );
+				if( rank > 0 ) {
+					fail_if( result->rank > 0, "Arrays of arrays are not supported; use a "
+					                           "multidimensional array" );
+					result = find_type( result->identifier, rank );
+				}
+				return result;
+			}
+
+			/// The type a reflection query is about: its argument's type, or the
+			/// argument when it names a type
+			[[nodiscard]] TypePtr reflected_type( ASTNodeExpression &arg, std::string_view query ) {
+				if( auto *tn = dynamic_cast<ASTNodeExpressionTypeName *>( &arg ); tn ) {
+					return resolve_type( *tn );
+				}
+				if( auto *id = dynamic_cast<ASTNodeIdentifier *>( &arg );
+				    id and not is_me( id->identifier_name ) and not find_local( id->identifier_name ) and
+				    not( current_class( ) and find_member( *current_class( ), id->identifier_name ) ) and
+				    not globals.find_name( id->identifier_name ) ) {
+					if( auto t = find_type( id->identifier_name, 0 ); t ) {
+						return t;
+					}
+				}
+				auto t = check_expr( arg, nullptr );
+				fail_if( not t, std::format( "std.refl.{} needs a value or a type", query ) );
+				return t;
+			}
+
+			/// Whether a type has a member variable or member function, or an
+			/// array a method, of that name that can be used here
+			[[nodiscard]] bool has_reflected_member( TypePtr t, std::string_view name ) {
+				if( is_array( t ) ) {
+					return std::any_of( std::begin( array_methods ), std::end( array_methods ),
+					                    [&]( auto const &m ) { return m.name == name; } );
+				}
+				auto *ci = class_of( t );
+				if( not ci ) {
+					return false;
+				}
+				bool const inside = ctx and ctx->function->owner == ci->decl;
+				for( auto const *m : ci->members ) {
+					if( m->identifier->identifier_name == name ) {
+						return inside or m->access != Access::Private;
+					}
+				}
+				for( auto const *f : ci->methods ) {
+					if( f->name == name and ( inside or f->access != Access::Private ) ) {
+						return true;
+					}
+				}
+				return false;
+			}
+
+			/// A reflection query that gives a value: its answer is a literal,
+			/// which is checked and generated in its place
+			[[nodiscard]] TypePtr check_reflection( ASTNodeExpressionReflection &r ) {
+				auto const &q = r.query;
+				if( q == "typeof" or q == "elementtype" ) {
+					fail( std::format( "std.refl.{} gives a type, so it is used where a type is written, "
+					                   "e.g. var x as std.refl.typeof( y )",
+					                   q ) );
+				}
+				if( q == "members" or q == "member_functions" ) {
+					fail( std::format( "std.refl.{0} can only be what a FOREACH loops over: foreach m in "
+					                   "std.refl.{0}( T )",
+					                   q ) );
+				}
+				if( q == "member" ) {
+					fail( "std.refl.member( value, m ) needs m to be the variable of a FOREACH over "
+					      "std.refl.members" );
+				}
+				if( q == "name" ) {
+					// m.name in a FOREACH over std.refl.members
+					r.value = daw::make_unique<ASTNodeExpressionValueString>(
+					  dynamic_cast<ASTNodeExpressionValueString const &>( *r.params[0] ).value );
+				} else if( q == "typename" ) {
+					r.value = daw::make_unique<ASTNodeExpressionValueString>(
+					  type_name( reflected_type( *r.params[0], q ) ) );
+				} else if( q == "hasmember" ) {
+					auto const t = reflected_type( *r.params[0], q );
+					auto const *name = dynamic_cast<ASTNodeExpressionValueString const *>( r.params[1].get( ) );
+					fail_if( not name, "std.refl.hasmember needs the member's name as text, e.g. "
+					                   "std.refl.hasmember( x, \"Length\" )" );
+					r.value = daw::make_unique<ASTNodeExpressionValueBoolean>(
+					  has_reflected_member( t, name->value ) );
+				} else {
+					// rank
+					auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
+					fail_if( not is_array( t ),
+					         std::format( "std.refl.rank needs an array type, not {}", type_name( t ) ) );
+					r.value = daw::make_unique<ASTNodeExpressionValueInt64>( static_cast<std::int64_t>( t->rank ) );
+				}
+				r.value->line = r.line;
+				r.value->file = r.file;
+				return check_expr( *r.value, nullptr );
+			}
+
+			/// A FOREACH over std.refl.members( T ) or std.refl.member_functions( T ),
+			/// as a copy of its body for each member that can be used here
+			[[nodiscard]] ASTNodePtr unroll_reflection( ASTNodeStatementLoopForEach const &fe,
+			                                            ASTNodeExpressionReflection &r ) {
+				auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
+				auto *ci = class_of( t );
+				fail_if( not ci or is_array( t ),
+				         std::format( "std.refl.{} needs a CLASS, not {}", r.query, type_name( t ) ) );
+				bool const inside = ctx and ctx->function->owner == ci->decl;
+				auto list = std::vector<ast::reflected_member>( );
+				bool const functions = r.query == "member_functions";
+				if( not functions ) {
+					ensure_members( *ci );
+					for( auto const *m : ci->members ) {
+						if( inside or m->access != Access::Private ) {
+							list.push_back( { m->identifier->identifier_name, m->checked_type->identifier,
+							                  m->checked_type->rank } );
+						}
+					}
+				} else {
+					for( auto const *f : ci->methods ) {
+						bool const named = not f->name.empty( ) and
+						                   ( std::isalpha( static_cast<unsigned char>( f->name[0] ) ) or
+						                     f->name[0] == '_' ) and
+						                   not f->name.starts_with( "__" );
+						bool const listed = std::any_of( list.begin( ), list.end( ),
+						                                 [&]( auto const &m ) { return m.name == f->name; } );
+						if( named and not listed and ( inside or f->access != Access::Private ) ) {
+							list.push_back( { f->name } );
+						}
+					}
+				}
+				try {
+					return ast::unroll_members( fe, list, functions );
+				} catch( impl::compile_error const &e ) {
+					// Copying the body found the mistake; say which function it is in
+					fail( e.message );
+				}
 			}
 
 			[[nodiscard]] static bool is_any( TypePtr t ) {
@@ -763,6 +916,9 @@ namespace daw::basically::check {
 					return c->variable_type;
 				}
 				if( auto const *c = dynamic_cast<ASTNodeSwitchCase const *>( decl ); c ) {
+					return c->narrowed;
+				}
+				if( auto const *c = dynamic_cast<ASTNodeStatementIfElseEndIf const *>( decl ); c ) {
 					return c->narrowed;
 				}
 				if( auto const *fe = dynamic_cast<ASTNodeStatementLoopForEach const *>( decl );
@@ -2488,6 +2644,9 @@ namespace daw::basically::check {
 			}
 
 			TypePtr check_expr_impl( ASTNodeExpression &e, TypePtr hint ) {
+				if( auto *p = dynamic_cast<ASTNodeExpressionReflection *>( &e ); p ) {
+					return check_reflection( *p );
+				}
 				if( auto *p = dynamic_cast<ASTNodeExpressionPackForward *>( &e ); p ) {
 					// Copying a function for a call replaces its own pack's
 					fail( std::format( "...{} passes on a pack, but {} is not the pack of this "
@@ -2739,6 +2898,16 @@ namespace daw::basically::check {
 				return false;
 			}
 
+			/// Whether e is a reflection query that gave a value
+			[[nodiscard]] static bool is_reflection( ASTNodeExpression const &e ) {
+				auto const *x = &e;
+				while( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( x ) ) {
+					x = b->expression.get( );
+				}
+				auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( x );
+				return r and r->value;
+			}
+
 			/// The value of a checked Boolean expression when it is known from types
 			/// alone: IS, and NOT, AND, OR and XOR whose value IS decides
 			[[nodiscard]] static std::optional<bool>
@@ -2752,9 +2921,24 @@ namespace daw::basically::check {
 				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
 					return known_from_types( *b->expression );
 				}
+				if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( &e ); r and r->value ) {
+					// std.refl.hasmember
+					auto const *v = dynamic_cast<ASTNodeExpressionValueBoolean const *>( r->value.get( ) );
+					return v ? std::optional<bool>( v->value ) : std::nullopt;
+				}
 				if( auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e );
 				    op ) {
-					return op->static_value;
+					if( op->static_value ) {
+						return op->static_value;
+					}
+					// A comparison with a reflection query, such as
+					// std.refl.typename( x ) = "Point"
+					if( op->left and op->right and is_one_of( op->identifier, { "=", "<>", "<", "<=", ">", ">=" } ) and
+					    ( is_reflection( *op->left ) or is_reflection( *op->right ) ) ) {
+						if( auto const v = constant_value( e ); v ) {
+							return std::get<bool>( *v );
+						}
+					}
 				}
 				return std::nullopt;
 			}
@@ -2792,6 +2976,9 @@ namespace daw::basically::check {
 				}
 				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
 					return constant_value( *b->expression );
+				}
+				if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( &e ); r and r->value ) {
+					return constant_value( *r->value );
 				}
 				if( auto const *i = dynamic_cast<ASTNodeIdentifier const *>( &e ); i ) {
 					if( auto const *c = dynamic_cast<ASTNodeStatementConst const *>( i->declaration ); c ) {
@@ -2848,6 +3035,9 @@ namespace daw::basically::check {
 				}
 				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
 					return constant_condition( *b->expression );
+				}
+				if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( &e ); r and r->value ) {
+					return constant_condition( *r->value );
 				}
 				if( auto const *call = dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e ); call ) {
 					// std.target.Has
@@ -3297,6 +3487,16 @@ namespace daw::basically::check {
 					ASTNode const *previous = nullptr;
 					for( auto &item : p->body ) {
 						auto const at_item = impl::location_scope( item->line, item->file == ast::SourceFile::Prelude );
+						if( auto *fe = dynamic_cast<ASTNodeStatementLoopForEach *>( item.get( ) ); fe ) {
+							if( auto *r = dynamic_cast<ASTNodeExpressionReflection *>( fe->group.get( ) );
+							    r and ( r->query == "members" or r->query == "member_functions" ) ) {
+								// Copies of the body, one per member, replace the loop
+								auto copies = unroll_reflection( *fe, *r );
+								copies->line = item->line;
+								copies->file = item->file;
+								item = std::move( copies );
+							}
+						}
 						if( previous and ( dynamic_cast<ASTNodeStatementReturn const *>( previous ) or
 						                   dynamic_cast<ASTNodeStatementBreak const *>( previous ) or
 						                   dynamic_cast<ASTNodeStatementContinue const *>( previous ) ) ) {
@@ -3329,6 +3529,27 @@ namespace daw::basically::check {
 					                                    is_mask( c ) ? ".  std.simd.Any and std.simd.All "
 					                                                   "test a mask's lanes"
 					                                                 : "" ) );
+					auto const *test = p->condition.get( );
+					while( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( test ) ) {
+						test = b->expression.get( );
+					}
+					if( auto const *is = dynamic_cast<ASTNodeExpressionIsType const *>( test );
+					    is and is->any_variable ) {
+						// IF e IS T, where e is an Any: e has type T in the true branch
+						auto const *id = dynamic_cast<ASTNodeIdentifier const *>( is->expression.get( ) );
+						fail_if( not id, "Unexpected Any that is not a CATCH variable" );
+						p->any_variable = is->any_variable;
+						p->narrowed = is->tested;
+						require_unsafe_for( p->narrowed );
+						ctx->scopes.emplace_back( );
+						declare( id->identifier_name, p );
+						check_stmt( *p->true_block );
+						ctx->scopes.pop_back( );
+						if( p->false_block ) {
+							check_stmt( *p->false_block );
+						}
+						return;
+					}
 					if( auto const k = known_from_types( *p->condition ); k ) {
 						// The branch not taken is discarded without being checked, so
 						// generic code can use operations only some types have
@@ -3404,7 +3625,8 @@ namespace daw::basically::check {
 				if( auto *p = dynamic_cast<ASTNodeStatementAlias *>( &n ); p ) {
 					auto &s = ctx ? ctx->scopes.back( ) : globals;
 					auto const *named = dynamic_cast<ASTNodeExpressionTypeName const *>( p->aliased_to.get( ) );
-					if( named and named->rank == 0 and not find_type( named->identifier, 0 ) ) {
+					if( named and named->rank == 0 and not named->computed and
+					    not find_type( named->identifier, 0 ) ) {
 						// Not a type, so a function.  At the top level, the functions are
 						// not known yet, so it is checked once they are
 						s.function_aliases.emplace_back( p->identifier->identifier,
@@ -4022,7 +4244,10 @@ namespace daw::basically::check {
 				if( dynamic_cast<ASTNodeExpressionValueInteger const *>( n ) or
 				    dynamic_cast<ASTNodeExpressionValueFloat const *>( n ) or
 				    dynamic_cast<ASTNodeExpressionValueBoolean const *>( n ) or
-				    dynamic_cast<ASTNodeExpressionValueString const *>( n ) ) {
+				    dynamic_cast<ASTNodeExpressionValueString const *>( n ) or
+				    // A reflection query's arguments are not evaluated; its answer is a
+				    // literal
+				    dynamic_cast<ASTNodeExpressionReflection const *>( n ) ) {
 					return;
 				}
 				moving.unknown = true;
@@ -4453,6 +4678,10 @@ namespace daw::basically::check {
 				}
 				if( auto const *t = dynamic_cast<ASTNodeExpressionIsType const *>( n ); t ) {
 					throws_of( t->expression.get( ), out, walk );
+					return;
+				}
+				if( dynamic_cast<ASTNodeExpressionReflection const *>( n ) ) {
+					// Answered when compiling, so nothing is evaluated
 					return;
 				}
 				fail( std::format( "Unexpected {} while finding what can be thrown", node_kind( *n ) ) );

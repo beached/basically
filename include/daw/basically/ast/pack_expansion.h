@@ -9,12 +9,24 @@
 #pragma once
 
 #include <cstddef>
+#include <daw/daw_unique_ptr.h>
 #include <format>
 #include <string>
 #include <vector>
 
 namespace daw::basically::ast {
 	struct ASTNodeExpression;
+	struct ASTNodeBlock;
+	struct ASTNodeStatementLoopForEach;
+
+	/// A member that a FOREACH over std.refl.members or std.refl.member_functions
+	/// stands for in one copy of its body: its name, and for a member variable
+	/// its type
+	struct reflected_member {
+		std::string name;
+		std::string type{ };
+		unsigned rank = 0;
+	};
 
 	/// While a function with a pack is copied for a call, the pack's arguments.
 	/// Copying then expands what uses the pack: FOREACH over it becomes a copy
@@ -47,7 +59,20 @@ namespace daw::basically::ast {
 		/// passes a literal itself, so the function that takes it gives it its
 		/// type
 		std::vector<ASTNodeExpression const *> literals{ };
+		/// For a FOREACH over std.refl.members or std.refl.member_functions
+		/// rather than a pack: the member the copy being made stands for.  Its
+		/// variable is then replaced in m.name, std.refl.typeof( m ),
+		/// std.refl.typename( m ) and std.refl.member( obj, m )
+		bool members = false;
+		bool functions = false;
+		reflected_member const *member = nullptr;
 	};
+
+	/// A FOREACH over std.refl.members( T ) or std.refl.member_functions( T ),
+	/// as a copy of its body for each member, in order
+	[[nodiscard]] daw::unique_ptr<ASTNodeBlock> unroll_members( ASTNodeStatementLoopForEach const &loop,
+	                                                            std::vector<reflected_member> const &list,
+	                                                            bool functions );
 
 	/// The expansion being made, or null
 	inline thread_local pack_expansion *current_expansion = nullptr;

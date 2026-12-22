@@ -53,14 +53,14 @@ namespace daw::basically::check {
 		std::string not_copyable_reason{ };
 	};
 
-	/// The result of checking a program: the types, the typed copies of generic
-	/// functions, and what to generate code for
 	/// Something that compiles but is likely a mistake, and where it is
 	struct warning {
 		std::string message;
 		impl::source_location where;
 	};
 
+	/// The result of checking a program: the types, the typed copies of generic
+	/// functions, and what to generate code for
 	struct program {
 		type_registry types{ };
 		/// Typed copies of generic functions and operators, one per set of

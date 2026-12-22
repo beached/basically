@@ -282,7 +282,7 @@ endfunction
   * When every `case` value is a constant integer, `switch` compiles to a jump table; otherwise it is lowered to an `if`...`elseif` chain
   * A value that is not a number or a `Boolean`, such as a `String`, is compared with its `operator =`, and a range with `operator <=`, in the order the `case`s are written.  A value that is made, such as a function's result, is made once and kept until the `switch` ends
 * `switch e`, where `e` is an `Any`, has types as its `case` values, and runs the `case` for the type of the error, e.g. `case ErrorType` or `case String, Int64`.  In a `case` with one type, `e` has that type
-* `switch typeof( expression )` also has types as its `case` values.  The `case` for the expression's type is chosen when compiling, and the expression is not evaluated.  The others are not checked, so in a generic function each can use what only its type has
+* `switch std.refl.typeof( expression )` also has types as its `case` values.  The `case` for the expression's type is chosen when compiling, and the expression is not evaluated.  The others are not checked, so in a generic function each can use what only its type has
 
 ```basic
 try
@@ -301,7 +301,7 @@ catch( e )
 endtry
 
 function Describe( value ) as String
-  switch typeof( value )
+  switch std.refl.typeof( value )
   case Int32, Int64
     return "integer " + value as String
   case String
@@ -442,7 +442,7 @@ e.g
 * Code needed to cleanup after the class goes into a parameterless function that is named after the class identifier prefixed with a `~`.  An exception that escapes a destructor terminates the program
 * There is no inheritance and there are no static members
 * A class cannot contain itself, directly or through other classes.  An array of it is allowed, e.g. `var children as Node[]` in `class Node`, as the array's elements are on the heap.  Recursive data uses arrays
-* How a class's member variables are put in memory is unspecified, so the compiler can choose what is best with its knowledge of the whole program.  Safe code cannot observe it, and `members( T )` gives them in declaration order whatever the memory
+* How a class's member variables are put in memory is unspecified, so the compiler can choose what is best with its knowledge of the whole program.  Safe code cannot observe it, and `std.refl.members( T )` gives them in declaration order whatever the memory
 * `class Name layout c` gives a class the memory of a C struct instead, for foreign code (see [Foreign Function Interface](#foreign-function-interface))
 * Default equality and conversion to `String` are written once, in the prelude, using reflection.  The conversion is a constructor of `String` with an untyped parameter, so a class's own `operator as String` takes its place
 
@@ -528,19 +528,43 @@ endclass
 * When type information alone decides an `if` condition, the branch not taken is discarded and is not type checked.  This allows generic code to use members that only some types have.  The condition can mix `is` with run time tests: in a generic function called with an integer `x`, `x is Float64 and x < 0.5` is `false` without checking `x < 0.5`
   * The short circuiting `and` and `or` do not check an operand they never reach.  `and_nss` and `or_nss` evaluate both operands, so both are checked
   * The parts of a condition that type information does not decide still run: in `Count( ) and x is Float64`, `Count( )` is called
-* Reflection queries use keyword style, like `typeof`
+* The reflection queries are in `std.refl`.  `alias refl = std.refl` shortens them to `refl.typeof( x )`
+* A query about a type takes a type, such as `Int32[]` or `std.refl.typeof( x )`.  `typename` and `hasmember` take a value or a type
 
 | Query | Description |
 |-------|-------------|
-| `typeof( x )` | The type of `x` |
-| `typename( x )` | The name of the type of `x`, as a `String` |
-| `hasmember( x, name )` | `true` if the type of `x` has a member variable or function called `name` |
-| `members( T )` | The member variables of `T`, for use in `foreach` |
-| `elementtype( T )` | The element type of an array type |
-| `rank( T )` | The number of dimensions of an array type |
-| `x is T` | `true` if `x` is of type `T`.  Inside the `if` branch, `x` has type `T` |
+| `std.refl.typeof( x )` | The type of `x`, used where a type is written: `var y as std.refl.typeof( x )`, `alias T = std.refl.typeof( x )`, `std.refl.typeof( x )[]` or a `case`.  `x` is not evaluated |
+| `std.refl.typename( x )` | The name of the type of `x`, as a `String` constant, such as `"Int32[]"` or `"std.simd.Float32x4"` |
+| `std.refl.hasmember( x, "name" )` | A `Boolean` constant: `true` if the type of `x` has a member variable or member function called `name`, or is an array with that method |
+| `std.refl.members( T )` | The member variables of a class `T`, in declaration order, for use in `foreach` |
+| `std.refl.member_functions( T )` | The names of the member functions of a class `T`, each once, for use in `foreach` |
+| `std.refl.member( value, m )` | In a `foreach` over `std.refl.members`, the member of `value` that `m` stands for.  It can be read, assigned to and passed as `mutable` |
+| `std.refl.elementtype( T )` | The element type of an array type, used where a type is written |
+| `std.refl.rank( T )` | The number of dimensions of an array type, as an `Int64` constant |
+| `x is T` | `true` if `x` is of type `T`.  When `x` is an `Any`, inside the `if` branch `x` has type `T` |
 
+* `foreach m in std.refl.members( T )` copies its body for each member when compiling, as a `foreach` over a pack does.  In each copy, `m.name` is the member's name, `std.refl.typeof( m )` its type and `std.refl.typename( m )` its type's name.  `break` and `continue` work as in any loop.  `std.refl.member_functions` gives only `.name`
+* `typename`, `hasmember`, `rank` and `m.name` are answered when compiling, so an `if` on them, or on a comparison of them with a constant, is decided by types: the branch not taken is not checked
 * Reflection sees classes, their member variables and their member functions.  `private` members are only visible to reflection inside the class itself
+
+```basic
+alias refl = std.refl
+
+function Describe( value ) as String
+	var text = refl.typename( value ) + " {"
+	foreach m in refl.members( refl.typeof( value ) )
+		text = text + " " + m.name + " = " + refl.member( value, m ) as String
+	next
+	return text + " }"
+endfunction
+
+function Length( value ) as Int64
+	if refl.hasmember( value, "Length" ) then
+		return value.Length( )
+	endif
+	return 0
+endfunction
+```
 
 ### Identifier aliases
 One can create an alias of a type, a function or a namespace via the `alias` keyword
@@ -741,8 +765,8 @@ endfunction
 * Classes support indexing with a get/set pair of operators instead of returning a reference.  These and `operator as Type` are the only operators declared inside a class
 
 ```basic
-operator []( index as Int64 ) as elementtype            ' get
-operator []=( index as Int64, value as elementtype )    ' set
+operator []( index as Int64 ) as Element                ' get
+operator []=( index as Int64, value as Element )        ' set
 ```
 
 * The indices can be of any type and there can be more than one, e.g. `operator []( row as Int64, column as Int64 )` for `grid[1, 2]`.  Both operators can be overloaded.  Their parameters cannot be `mutable`, and the set has no result

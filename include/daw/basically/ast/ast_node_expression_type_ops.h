@@ -95,10 +95,14 @@ namespace daw::basically::ast {
 	};
 	using ASTNodeExpressionIsTypePtr = daw::unique_ptr<ASTNodeExpressionIsType>;
 
-	/// A compile time reflection query, e.g. TYPENAME( x ) or HASMEMBER( x, name )
+	/// A compile time reflection query in std.refl, e.g. std.refl.typename( x )
+	/// or std.refl.hasmember( x, "name" ).  query is its name without std.refl.
 	struct ASTNodeExpressionReflection : ASTNodeExpression {
 		std::string query;
 		daw::vector<ASTNodeExpressionPtr> params;
+		/// The answer, a literal the checking pass makes and checks, which is
+		/// generated in place of the query
+		ASTNodeExpressionPtr value{ };
 
 		explicit constexpr ASTNodeExpressionReflection(
 		  daw::string_view query_name, daw::vector<ASTNodeExpressionPtr> args )
@@ -109,6 +113,13 @@ namespace daw::basically::ast {
 			return std::format( R"({{"type":"reflection","query":"{}","params":{}}})",
 			                    query, ast::to_json( params ) );
 		}
+
+		/// In pack_expansion.cpp, as a FOREACH over std.refl.members replaces
+		/// std.refl.member( obj, m )
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override;
+
+		[[nodiscard]] llvm::Value *
+		generate_code( compile::generate_code_state &state ) const override;
 
 		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
 			return IsConstant::Yes;

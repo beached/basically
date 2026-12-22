@@ -69,7 +69,7 @@ endoperator
 
 ' Each instance throws its own type
 function Positive( value )
-	alias Kind = typeof( value )
+	alias Kind = std.refl.typeof( value )
 	if value < 0 as Kind then
 		throw value
 	endif

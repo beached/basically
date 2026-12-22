@@ -467,6 +467,9 @@ namespace daw::basically::compile {
 		if( auto const *b = dynamic_cast<ast::ASTNodeExpressionBracketed const *>( &e ); b ) {
 			return address_of( *b->expression );
 		}
+		if( auto const *r = dynamic_cast<ast::ASTNodeExpressionReflection const *>( &e ); r and r->value ) {
+			return address_of( *r->value );
+		}
 		if( auto const *id = dynamic_cast<ast::ASTNodeIdentifier const *>( &e ); id ) {
 			if( dynamic_cast<ast::ASTNodeStatementConst const *>( id->declaration ) ) {
 				// A CONST object, such as a String, is made where it is used
@@ -542,6 +545,10 @@ namespace daw::basically::compile {
 		auto const t = e.checked_type;
 		if( auto const *b = dynamic_cast<ast::ASTNodeExpressionBracketed const *>( &e ); b ) {
 			generate_into( *b->expression, dest );
+			return;
+		}
+		if( auto const *r = dynamic_cast<ast::ASTNodeExpressionReflection const *>( &e ); r and r->value ) {
+			generate_into( *r->value, dest );
 			return;
 		}
 		auto arguments = []( auto const &params ) {

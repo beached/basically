@@ -16,7 +16,7 @@
 ' OUTPUT: floats 2
 ' OUTPUT: other
 ' catch( e ) gives an Any, which IS, THROW and SWITCH on types use.  SWITCH also
-' works on Strings and floats, by comparing, and SWITCH TYPEOF chooses a CASE
+' works on Strings and floats, by comparing, and SWITCH std.refl.typeof chooses a CASE
 ' by the type of an expression when compiling
 class Failure
 	var code = 0
@@ -102,7 +102,7 @@ function Greeting( ) as String
 endfunction
 
 function Sized( value ) as String
-	switch typeof( value )
+	switch std.refl.typeof( value )
 	case Int8, Int16, Int32, Int64
 		return "integer " + value as String
 	case String

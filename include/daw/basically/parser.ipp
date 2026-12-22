@@ -15,6 +15,7 @@
 #include "daw/basically/parser/parse_float_impl.h"
 #include "daw/basically/parser/parser_state.h"
 
+#include <algorithm>
 #include <charconv>
 #include <daw/daw_parser_helper_sv.h>
 #include <daw/daw_unique_ptr.h>
@@ -191,11 +192,98 @@ namespace daw::basically::parser {
 			return first;
 		}
 
-		/// Type, Type[] or Type[,]
+		// ****************************************************************
+		// Expressions
+		// ****************************************************************
+		template<LexTypes... Stops>
+		[[nodiscard]] constexpr ast::ASTNodeExpressionPtr
+		parse_expression( lexer_range &lex_parts, parser_state &state );
+
+		[[nodiscard]] constexpr ast::ASTNodeExpressionPtr
+		parse_unary( lexer_range &lex_parts, parser_state &state );
+
+		[[nodiscard]] constexpr daw::vector<ast::ASTNodeExpressionPtr>
+		parse_call_arguments( lexer_range &lex_parts, parser_state &state );
+
 		[[nodiscard]] ast::ASTNodeExpressionTypeNamePtr
-		parse_type( lexer_range &lex_parts, parser_state const &state ) {
+		parse_type( lexer_range &lex_parts, parser_state &state );
+
+		/// The reflection queries, which are in std.refl
+		inline constexpr std::string_view reflection_prefix = "std.refl.";
+
+		/// The std.refl query that the tokens start with, such as "typeof", without
+		/// using the tokens, or empty
+		[[nodiscard]] std::string peek_reflection( lexer_range lex_parts, parser_state const &state ) {
+			if( lex_parts[0].type != LexTypes::Identifier or
+			    not state.namespaces.contains( "std.refl" ) ) {
+				return { };
+			}
+			auto first = std::string( lex_parts.pop_front( ).part );
+			if( auto it = state.namespace_aliases.find( first ); it != state.namespace_aliases.end( ) ) {
+				first = it->second;
+			}
+			if( not state.namespaces.contains( first ) ) {
+				return { };
+			}
+			auto const name = qualified_name( lex_parts, state, std::move( first ) );
+			if( not name.starts_with( reflection_prefix ) or lex_parts[0].type != LexTypes::LeftBracket ) {
+				return { };
+			}
+			return name.substr( reflection_prefix.size( ) );
+		}
+
+		/// std.refl.query( ... ), whose name has been used.  Queries about types
+		/// take a type, and the others expressions
+		[[nodiscard]] ast::ASTNodeExpressionReflectionPtr
+		parse_reflection( lexer_range &lex_parts, parser_state &state, std::string const &query ) {
+			struct known {
+				std::string_view name;
+				std::size_t arguments;
+				bool takes_type;
+			};
+			constexpr known queries[] = {
+			  { "typeof", 1, false },      { "typename", 1, false },        { "hasmember", 2, false },
+			  { "members", 1, true },      { "member_functions", 1, true }, { "member", 2, false },
+			  { "elementtype", 1, true },  { "rank", 1, true } };
+			auto const *q = std::find_if( std::begin( queries ), std::end( queries ),
+			                              [&]( known const &k ) { return k.name == query; } );
+			daw_fail_if( q == std::end( queries ),
+			             std::format( "std.refl.{} is not a reflection query.  They are typeof, "
+			                          "typename, hasmember, members, member_functions, member, "
+			                          "elementtype and rank",
+			                          query ) );
+			auto args = daw::vector<ast::ASTNodeExpressionPtr>( );
+			if( q->takes_type ) {
+				expect( lex_parts, LexTypes::LeftBracket, "Expected (" );
+				args.push_back( parse_type( lex_parts, state ) );
+				daw_fail_if( lex_parts.pop_front( ).type != LexTypes::RightBracket,
+				             std::format( "std.refl.{} takes a type, such as Int32 or std.refl.typeof( x )",
+				                          query ) );
+			} else {
+				args = parse_call_arguments( lex_parts, state );
+			}
+			daw_fail_if( args.size( ) != q->arguments,
+			             std::format( "std.refl.{} takes {} argument{}", query, q->arguments,
+			                          q->arguments == 1 ? "" : "s" ) );
+			return daw::make_unique<ast::ASTNodeExpressionReflection>( query, std::move( args ) );
+		}
+
+		/// Type, Type[] or Type[,].  std.refl.typeof( expression ) and
+		/// std.refl.elementtype( Type ) are types too
+		[[nodiscard]] ast::ASTNodeExpressionTypeNamePtr
+		parse_type( lexer_range &lex_parts, parser_state &state ) {
 			auto name = qualified_name( lex_parts, state,
 			                            expect_identifier( lex_parts, "Expected a type name" ) );
+			auto computed = ast::ASTNodeExpressionReflectionPtr( );
+			if( name.starts_with( reflection_prefix ) and lex_parts[0].type == LexTypes::LeftBracket ) {
+				auto const query = name.substr( reflection_prefix.size( ) );
+				daw_fail_if( query != "typeof" and query != "elementtype",
+				             std::format( "{} is not a type.  std.refl.typeof and std.refl.elementtype "
+				                          "give types",
+				                          name ) );
+				computed = parse_reflection( lex_parts, state, query );
+				name += "( ... )";
+			}
 			unsigned rank = 0;
 			if( lex_parts[0].type == LexTypes::LeftSquareBracket and
 			    ( lex_parts[1].type == LexTypes::RightSquareBracket or
@@ -208,18 +296,10 @@ namespace daw::basically::parser {
 				expect( lex_parts, LexTypes::RightSquareBracket,
 				        "Expected ] at end of array type" );
 			}
-			return daw::make_unique<ast::ASTNodeExpressionTypeName>( name, rank );
+			auto result = daw::make_unique<ast::ASTNodeExpressionTypeName>( name, rank );
+			result->computed = std::move( computed );
+			return result;
 		}
-
-		// ****************************************************************
-		// Expressions
-		// ****************************************************************
-		template<LexTypes... Stops>
-		[[nodiscard]] constexpr ast::ASTNodeExpressionPtr
-		parse_expression( lexer_range &lex_parts, parser_state &state );
-
-		[[nodiscard]] constexpr ast::ASTNodeExpressionPtr
-		parse_unary( lexer_range &lex_parts, parser_state &state );
 
 		/// Parse a &H hexadecimal or &B binary integer literal
 		[[nodiscard]] constexpr daw::uint128_t
@@ -309,101 +389,6 @@ namespace daw::basically::parser {
 			}
 		}
 
-		[[nodiscard]] constexpr daw::string_view
-		reflection_query_name( LexTypes t ) {
-			switch( t ) {
-			case LexTypes::TypeOf:
-				return "TYPEOF";
-			case LexTypes::TypeName:
-				return "TYPENAME";
-			case LexTypes::HasMember:
-				return "HASMEMBER";
-			case LexTypes::Members:
-				return "MEMBERS";
-			case LexTypes::ElementType:
-				return "ELEMENTTYPE";
-			case LexTypes::Rank:
-				return "RANK";
-			case LexTypes::Unknown:
-			case LexTypes::Alias:
-			case LexTypes::As:
-			case LexTypes::Block:
-			case LexTypes::Break:
-			case LexTypes::Case:
-			case LexTypes::Catch:
-			case LexTypes::Class:
-			case LexTypes::Comma:
-			case LexTypes::Const:
-			case LexTypes::Continue:
-			case LexTypes::Declare:
-			case LexTypes::Default:
-			case LexTypes::Dot:
-			case LexTypes::Else:
-			case LexTypes::ElseIf:
-			case LexTypes::EndBlock:
-			case LexTypes::EndClass:
-			case LexTypes::EndFunction:
-			case LexTypes::EndIf:
-			case LexTypes::EndLoop:
-			case LexTypes::EndOfFile:
-			case LexTypes::EndOfLine:
-			case LexTypes::EndOperator:
-			case LexTypes::EndSwitch:
-			case LexTypes::EndTry:
-			case LexTypes::Namespace:
-			case LexTypes::EndNamespace:
-			case LexTypes::Equal:
-			case LexTypes::False:
-			case LexTypes::Finally:
-			case LexTypes::For:
-			case LexTypes::ForEach:
-			case LexTypes::Function:
-			case LexTypes::Identifier:
-			case LexTypes::If:
-			case LexTypes::In:
-			case LexTypes::Inf:
-			case LexTypes::Integer:
-			case LexTypes::Intrinsic:
-			case LexTypes::Is:
-			case LexTypes::LeftBracket:
-			case LexTypes::LeftCurlyBracket:
-			case LexTypes::LeftSquareBracket:
-			case LexTypes::Let:
-			case LexTypes::Var:
-			case LexTypes::Lib:
-			case LexTypes::Loop:
-			case LexTypes::Mutable:
-			case LexTypes::NaN:
-			case LexTypes::Next:
-			case LexTypes::Number:
-			case LexTypes::Operator:
-			case LexTypes::OperatorPrecedence:
-			case LexTypes::Cache:
-			case LexTypes::Private:
-			case LexTypes::Public:
-			case LexTypes::Repeat:
-			case LexTypes::Return:
-			case LexTypes::RightBracket:
-			case LexTypes::RightCurlyBracket:
-			case LexTypes::RightSquareBracket:
-			case LexTypes::StartOfFile:
-			case LexTypes::Step:
-			case LexTypes::String:
-			case LexTypes::Switch:
-			case LexTypes::Then:
-			case LexTypes::Throw:
-			case LexTypes::To:
-			case LexTypes::True:
-			case LexTypes::Try:
-			case LexTypes::Unsafe:
-			case LexTypes::Until:
-			case LexTypes::WEnd:
-			case LexTypes::While:
-			default:
-				return { };
-			}
-		}
-
 		[[nodiscard]] constexpr ast::ASTNodeExpressionPtr
 		parse_primary( lexer_range &lex_parts, parser_state &state ) {
 			switch( lex_parts[0].type ) {
@@ -460,18 +445,11 @@ namespace daw::basically::parser {
 				return daw::make_unique<ast::ASTNodeExpressionArrayLiteral>(
 				  std::move( elements ) );
 			}
-			case LexTypes::TypeOf:
-			case LexTypes::TypeName:
-			case LexTypes::HasMember:
-			case LexTypes::Members:
-			case LexTypes::ElementType:
-			case LexTypes::Rank: {
-				auto const query = reflection_query_name( lex_parts.pop_front( ).type );
-				return daw::make_unique<ast::ASTNodeExpressionReflection>(
-				  query, parse_call_arguments( lex_parts, state ) );
-			}
 			case LexTypes::Identifier: {
 				auto name = qualified_name( lex_parts, state, lex_parts.pop_front( ).part );
+				if( name.starts_with( reflection_prefix ) and lex_parts[0].type == LexTypes::LeftBracket ) {
+					return parse_reflection( lex_parts, state, name.substr( reflection_prefix.size( ) ) );
+				}
 				if( lex_parts[0].type == LexTypes::LeftBracket ) {
 					auto result = daw::make_unique<ast::ASTNodeExpressionFunctionCall>(
 					  name, parse_call_arguments( lex_parts, state ) );
@@ -612,7 +590,6 @@ namespace daw::basically::parser {
 				case LexTypes::Default:
 				case LexTypes::Else:
 				case LexTypes::ElseIf:
-				case LexTypes::ElementType:
 				case LexTypes::EndBlock:
 				case LexTypes::EndClass:
 				case LexTypes::EndFunction:
@@ -631,7 +608,6 @@ namespace daw::basically::parser {
 				case LexTypes::For:
 				case LexTypes::ForEach:
 				case LexTypes::Function:
-				case LexTypes::HasMember:
 				case LexTypes::Identifier:
 				case LexTypes::If:
 				case LexTypes::In:
@@ -644,7 +620,6 @@ namespace daw::basically::parser {
 				case LexTypes::Var:
 				case LexTypes::Lib:
 				case LexTypes::Loop:
-				case LexTypes::Members:
 				case LexTypes::Mutable:
 				case LexTypes::NaN:
 				case LexTypes::Next:
@@ -654,7 +629,6 @@ namespace daw::basically::parser {
 				case LexTypes::Cache:
 				case LexTypes::Private:
 				case LexTypes::Public:
-				case LexTypes::Rank:
 				case LexTypes::Repeat:
 				case LexTypes::Return:
 				case LexTypes::RightBracket:
@@ -669,8 +643,6 @@ namespace daw::basically::parser {
 				case LexTypes::To:
 				case LexTypes::True:
 				case LexTypes::Try:
-				case LexTypes::TypeName:
-				case LexTypes::TypeOf:
 				case LexTypes::Unsafe:
 				case LexTypes::Until:
 				case LexTypes::WEnd:
@@ -724,7 +696,6 @@ namespace daw::basically::parser {
 			case LexTypes::Dot:
 			case LexTypes::Else:
 			case LexTypes::ElseIf:
-			case LexTypes::ElementType:
 			case LexTypes::EndBlock:
 			case LexTypes::EndClass:
 			case LexTypes::EndFunction:
@@ -743,7 +714,6 @@ namespace daw::basically::parser {
 			case LexTypes::For:
 			case LexTypes::ForEach:
 			case LexTypes::Function:
-			case LexTypes::HasMember:
 			case LexTypes::Identifier:
 			case LexTypes::If:
 			case LexTypes::In:
@@ -755,7 +725,6 @@ namespace daw::basically::parser {
 			case LexTypes::Let:
 			case LexTypes::Lib:
 			case LexTypes::Loop:
-			case LexTypes::Members:
 			case LexTypes::Mutable:
 			case LexTypes::NaN:
 			case LexTypes::Next:
@@ -763,7 +732,6 @@ namespace daw::basically::parser {
 			case LexTypes::OperatorPrecedence:
 			case LexTypes::Private:
 			case LexTypes::Public:
-			case LexTypes::Rank:
 			case LexTypes::Repeat:
 			case LexTypes::Return:
 			case LexTypes::RightBracket:
@@ -778,8 +746,6 @@ namespace daw::basically::parser {
 			case LexTypes::To:
 			case LexTypes::True:
 			case LexTypes::Try:
-			case LexTypes::TypeName:
-			case LexTypes::TypeOf:
 			case LexTypes::Unsafe:
 			case LexTypes::Until:
 			case LexTypes::Var:
@@ -861,7 +827,13 @@ namespace daw::basically::parser {
 		is_assignable( ast::ASTNodeExpression const *expr ) {
 			return dynamic_cast<ast::ASTNodeIdentifier const *>( expr ) or
 			       dynamic_cast<ast::ASTNodeExpressionIndex const *>( expr ) or
-			       dynamic_cast<ast::ASTNodeExpressionMemberAccess const *>( expr );
+			       dynamic_cast<ast::ASTNodeExpressionMemberAccess const *>( expr ) or
+			       // std.refl.member( value, m ), which a FOREACH over std.refl.members
+			       // makes a member
+			       [&] {
+				       auto const *r = dynamic_cast<ast::ASTNodeExpressionReflection const *>( expr );
+				       return r and r->query == "member";
+			       }( );
 		}
 
 		[[nodiscard]] constexpr ast::ASTNodeExpressionPtr
@@ -1006,15 +978,6 @@ namespace daw::basically::parser {
 			  expect_identifier( lex_parts, "Expected identifier after ALIAS" ) );
 			expect( lex_parts, LexTypes::Equal, "Expected = in ALIAS statement" );
 			auto aliased_to = [&]( ) -> ast::ASTNodeExpressionTypeIdPtr {
-				if( accept( lex_parts, LexTypes::TypeOf ) ) {
-					expect( lex_parts, LexTypes::LeftBracket, "Expected ( after TYPEOF" );
-					auto result =
-					  parse_expression<LexTypes::RightBracket>( lex_parts, state );
-					expect( lex_parts, LexTypes::RightBracket,
-					        "Expected ) at end of TYPEOF" );
-					return daw::make_unique<ast::ASTNodeStatementTypeOf>(
-					  std::move( result ) );
-				}
 				return parse_type( lex_parts, state );
 			}( );
 			expect_end_of_statement( lex_parts );
@@ -1297,12 +1260,13 @@ namespace daw::basically::parser {
 		[[nodiscard]] constexpr ast::ASTNodePtr
 		parse_statement_switch( lexer_range &lex_parts, parser_state &state ) {
 			auto result = [&] {
-				if( accept( lex_parts, LexTypes::TypeOf ) ) {
-					// SWITCH TYPEOF( expression ): the CASEs are types
-					expect( lex_parts, LexTypes::LeftBracket, "Expected ( after TYPEOF" );
+				if( peek_reflection( lex_parts, state ) == "typeof" ) {
+					// SWITCH std.refl.typeof( expression ): the CASEs are types
+					(void)qualified_name( lex_parts, state, std::string( lex_parts.pop_front( ).part ) );
+					expect( lex_parts, LexTypes::LeftBracket, "Expected ( after std.refl.typeof" );
 					auto sw = daw::make_unique<ast::ASTNodeStatementSwitch>(
 					  parse_expression<LexTypes::RightBracket>( lex_parts, state ) );
-					expect( lex_parts, LexTypes::RightBracket, "Expected ) at end of TYPEOF" );
+					expect( lex_parts, LexTypes::RightBracket, "Expected ) at end of std.refl.typeof" );
 					sw->on_type = true;
 					return sw;
 				}
@@ -1320,11 +1284,13 @@ namespace daw::basically::parser {
 					while( true ) {
 						// An array type, e.g. Int64[], in a SWITCH on types.  Other types
 						// are names, which parse as identifiers
+						auto const query = peek_reflection( lex_parts, state );
 						bool const array_type =
-						  lex_parts[0].type == LexTypes::Identifier and
-						  lex_parts[1].type == LexTypes::LeftSquareBracket and
-						  ( lex_parts[2].type == LexTypes::RightSquareBracket or
-						    lex_parts[2].type == LexTypes::Comma );
+						  ( lex_parts[0].type == LexTypes::Identifier and
+						    lex_parts[1].type == LexTypes::LeftSquareBracket and
+						    ( lex_parts[2].type == LexTypes::RightSquareBracket or
+						      lex_parts[2].type == LexTypes::Comma ) ) or
+						  query == "typeof" or query == "elementtype";
 						auto first =
 						  array_type
 						    ? ast::ASTNodeExpressionPtr( parse_type( lex_parts, state ) )
@@ -1682,13 +1648,11 @@ namespace daw::basically::parser {
 			case LexTypes::Block:
 			case LexTypes::Comma:
 			case LexTypes::Dot:
-			case LexTypes::ElementType:
 			case LexTypes::EndBlock:
 			case LexTypes::EndOfFile:
 			case LexTypes::EndOfLine:
 			case LexTypes::Equal:
 			case LexTypes::False:
-			case LexTypes::HasMember:
 			case LexTypes::Identifier:
 			case LexTypes::In:
 			case LexTypes::Inf:
@@ -1699,12 +1663,10 @@ namespace daw::basically::parser {
 			case LexTypes::LeftCurlyBracket:
 			case LexTypes::LeftSquareBracket:
 			case LexTypes::Lib:
-			case LexTypes::Members:
 			case LexTypes::Mutable:
 			case LexTypes::NaN:
 			case LexTypes::Number:
 			case LexTypes::OperatorPrecedence:
-			case LexTypes::Rank:
 			case LexTypes::RightBracket:
 			case LexTypes::RightCurlyBracket:
 			case LexTypes::RightSquareBracket:
@@ -1714,8 +1676,6 @@ namespace daw::basically::parser {
 			case LexTypes::Then:
 			case LexTypes::To:
 			case LexTypes::True:
-			case LexTypes::TypeName:
-			case LexTypes::TypeOf:
 			default:
 				return parse_statement_expression( lex_parts, state );
 			}
@@ -2280,7 +2240,6 @@ namespace daw::basically::parser {
 				case LexTypes::Dot:
 				case LexTypes::Else:
 				case LexTypes::ElseIf:
-				case LexTypes::ElementType:
 				case LexTypes::EndBlock:
 				case LexTypes::EndClass:
 				case LexTypes::EndFunction:
@@ -2295,7 +2254,6 @@ namespace daw::basically::parser {
 				case LexTypes::Finally:
 				case LexTypes::For:
 				case LexTypes::ForEach:
-				case LexTypes::HasMember:
 				case LexTypes::Identifier:
 				case LexTypes::If:
 				case LexTypes::In:
@@ -2308,13 +2266,11 @@ namespace daw::basically::parser {
 				case LexTypes::LeftSquareBracket:
 				case LexTypes::Lib:
 				case LexTypes::Loop:
-				case LexTypes::Members:
 				case LexTypes::Mutable:
 				case LexTypes::NaN:
 				case LexTypes::Next:
 				case LexTypes::Number:
 				case LexTypes::OperatorPrecedence:
-				case LexTypes::Rank:
 				case LexTypes::Repeat:
 				case LexTypes::Return:
 				case LexTypes::RightBracket:
@@ -2328,8 +2284,6 @@ namespace daw::basically::parser {
 				case LexTypes::To:
 				case LexTypes::True:
 				case LexTypes::Try:
-				case LexTypes::TypeName:
-				case LexTypes::TypeOf:
 				case LexTypes::Until:
 				case LexTypes::WEnd:
 				case LexTypes::While:
@@ -2346,6 +2300,8 @@ namespace daw::basically::parser {
 		constexpr void at_token( lexer_range const &lex_parts, bool prelude, F &&parse_them ) {
 			try {
 				parse_them( );
+				// Later passes set their own locations
+				impl::error_location = { };
 			} catch( impl::compile_error &e ) {
 				if( not e.located ) {
 					if( not lex_parts.empty( ) ) {
@@ -2360,9 +2316,17 @@ namespace daw::basically::parser {
 
 		constexpr void parse_prelude( daw::string_view source, parser_state &state,
 		                              ast::ASTNodeBlock &result ) {
-			auto lex_parts_data =
-			  daw::vector( daw::basically::lexer::lex_iter( source ),
-			               daw::basically::lexer::lex_iter{ } );
+			auto lex_parts_data = [&] {
+				try {
+					return daw::vector( daw::basically::lexer::lex_iter( source ),
+					                    daw::basically::lexer::lex_iter{ } );
+				} catch( impl::compile_error &e ) {
+					// The lexer does not know which source it is reading
+					e.where.prelude = true;
+					e.located = true;
+					throw;
+				}
+			}( );
 			auto lex_parts = lexer_range( lex_parts_data );
 			collect_namespaces( lex_parts, state );
 			state.file = ast::SourceFile::Prelude;
