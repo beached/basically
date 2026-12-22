@@ -101,6 +101,42 @@ namespace daw::basically::compile {
 		return builder.CreateGEP( llvm_type( element_of( t ) ), data, { index }, "element" );
 	}
 
+	llvm::Value *generate_code_state::lane_index( ast::ASTNodeExpression const &vector,
+	                                              ast::ASTNodeExpression const &index ) {
+		auto *i64 = llvm::Type::getInt64Ty( ctx );
+		auto *lane = generate_as( index, int64_type( ) );
+		auto const lanes = check::get_type_info( vector.checked_type ).lanes;
+		trap_if( builder.CreateICmpUGE( lane, llvm::ConstantInt::get( i64, lanes ) ), "lane.range" );
+		return lane;
+	}
+
+	llvm::Value *generate_code_state::lanes_address( check::TypePtr t, llvm::Value *array,
+	                                                 llvm::Value *index, unsigned lanes ) {
+		auto *i64 = llvm::Type::getInt64Ty( ctx );
+		auto *last = builder.CreateSub( array_size( t, array ), llvm::ConstantInt::get( i64, lanes ) );
+		trap_if( builder.CreateOr( builder.CreateICmpSLT( index, llvm::ConstantInt::get( i64, 0 ) ),
+		                           builder.CreateICmpSGT( index, last ) ),
+		         "lanes.range" );
+		return builder.CreateGEP( llvm_type( element_of( t ) ), array_data( t, array ), index );
+	}
+
+	llvm::Value *generate_code_state::load_lanes( check::TypePtr t, llvm::Value *array,
+	                                              llvm::Value *index,
+	                                              llvm::FixedVectorType *vector ) {
+		auto *address = lanes_address( t, array, index, vector->getNumElements( ) );
+		// Elements are only as aligned as one element
+		return builder.CreateAlignedLoad( vector, address,
+		                                  module->getDataLayout( ).getABITypeAlign( vector->getElementType( ) ) );
+	}
+
+	void generate_code_state::store_lanes( check::TypePtr t, llvm::Value *array,
+	                                       llvm::Value *index, llvm::Value *value ) {
+		auto *vector = llvm::cast<llvm::FixedVectorType>( value->getType( ) );
+		auto *address = lanes_address( t, array, index, vector->getNumElements( ) );
+		(void)builder.CreateAlignedStore( value, address,
+		                                  module->getDataLayout( ).getABITypeAlign( vector->getElementType( ) ) );
+	}
+
 	llvm::Value *generate_code_state::checked_element( check::TypePtr t,
 	                                                   llvm::Value *array,
 	                                                   llvm::Value *index ) {
@@ -127,10 +163,27 @@ namespace daw::basically::compile {
 		builder.CreateCondBr( builder.CreateICmpEQ( bytes, llvm::ConstantInt::get( i64, 0 ) ),
 		                      done, allocate );
 		builder.SetInsertPoint( allocate );
-		auto *data = builder.CreateCall(
-		  malloc_function( *this ),
-		  { has_terminator ? builder.CreateAdd( bytes, llvm::ConstantInt::get( i64, 1 ) ) : bytes },
-		  "data" );
+		auto const align = module->getDataLayout( ).getABITypeAlign( llvm_type( element_of( t ) ) ).value( );
+		llvm::Value *data = nullptr;
+		if( align > 16U ) {
+			// malloc only aligns for the types C has, so wider vectors need more.
+			// aligned_alloc needs a multiple of the alignment, and free frees it
+			auto *aligned_alloc = module->getOrInsertFunction(
+			  "aligned_alloc", llvm::FunctionType::get( ptr, { i64, i64 }, false ) ).getCallee( );
+			if( auto *fn = llvm::dyn_cast<llvm::Function>( aligned_alloc ); fn ) {
+				fn->addRetAttr( llvm::Attribute::NoAlias );
+			}
+			auto *rounded = builder.CreateAnd( builder.CreateAdd( bytes, llvm::ConstantInt::get( i64, align - 1U ) ),
+			                                   llvm::ConstantInt::get( i64, ~( align - 1U ) ) );
+			trap_if( builder.CreateICmpULT( rounded, bytes ), "alloc.size" );
+			data = builder.CreateCall( llvm::FunctionType::get( ptr, { i64, i64 }, false ), aligned_alloc,
+			                           { llvm::ConstantInt::get( i64, align ), rounded }, "data" );
+		} else {
+			data = builder.CreateCall(
+			  malloc_function( *this ),
+			  { has_terminator ? builder.CreateAdd( bytes, llvm::ConstantInt::get( i64, 1 ) ) : bytes },
+			  "data" );
+		}
 		trap_if( builder.CreateICmpEQ( data, llvm::ConstantPointerNull::get( ptr ) ),
 		         "alloc.failed" );
 		auto *allocated = builder.GetInsertBlock( );
@@ -727,6 +780,13 @@ namespace daw::basically::ast {
 				args.push_back( i.get( ) );
 			}
 			return state.call( *getter, args, state.address_of( *target ) );
+		}
+		if( check::is_vector( target->checked_type ) ) {
+			// A lane of a vector value
+			auto &b = state.builder;
+			auto *vector = target->generate_code( state );
+			auto *lane = state.lane_index( *target, *indices[0] );
+			return b.CreateExtractElement( vector, lane );
 		}
 		auto *address = state.address_of( *this );
 		if( check::passed_by_pointer( checked_type ) ) {

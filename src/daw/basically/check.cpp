@@ -827,6 +827,116 @@ namespace daw::basically::check {
 				}
 			}
 
+			/// The math and vector intrinsics.  Their parameters are generic, so each
+			/// instance is checked for the types it was called with, and the result
+			/// is worked out from them.  Returns false for any other intrinsic
+			[[nodiscard]] bool check_vector_intrinsic( ASTNodeStatementFunctionUser &f,
+			                                           std::string const &describe ) {
+				auto const &name = f.intrinsic;
+				auto type_of = [&]( std::size_t n ) {
+					return n < f.params.size( ) ? f.params[n]->checked_type : nullptr;
+				};
+				auto count = [&]( std::size_t n, std::string_view what ) {
+					fail_if( f.params.size( ) != n, std::format( "{} takes {}", describe, what ) );
+				};
+				auto numbers = [&]( TypePtr t ) {
+					return t and ( is_numeric( t ) or ( is_vector( t ) and not is_mask( t ) ) );
+				};
+				auto floats = [&]( TypePtr t ) {
+					return numbers( t ) and lane_is_float( t );
+				};
+				auto give = [&]( TypePtr t ) {
+					f.checked_result_type = t;
+					return true;
+				};
+				auto const shown = [&]( std::size_t n ) { return type_name( type_of( n ) ); };
+				if( name == "lanes" ) {
+					count( 1, "a vector" );
+					fail_if( not is_vector( type_of( 0 ) ),
+					         std::format( "Lanes needs a vector, not a {}", shown( 0 ) ) );
+					return give( prog.types.get( "Int64" ) );
+				}
+				if( is_one_of( name, { "reduce_add", "reduce_mul", "reduce_min", "reduce_max" } ) ) {
+					count( 1, "a vector" );
+					fail_if( not is_vector( type_of( 0 ) ) or is_mask( type_of( 0 ) ),
+					         std::format( "{} needs a vector of numbers, not a {}", f.name, shown( 0 ) ) );
+					return give( lane_type( type_of( 0 ) ) );
+				}
+				if( name == "min" or name == "max" ) {
+					count( 2, "two values" );
+					fail_if( not numbers( type_of( 0 ) ) or type_of( 0 ) != type_of( 1 ),
+					         std::format( "{} needs two numbers or two vectors of the same type, not {} "
+					                      "and {}.  Use AS to give them one type",
+					                      f.name, shown( 0 ), shown( 1 ) ) );
+					return give( type_of( 0 ) );
+				}
+				if( name == "abs" ) {
+					count( 1, "a value" );
+					fail_if( not numbers( type_of( 0 ) ) or lane_kind( type_of( 0 ) ) == TypeKind::UnsignedInteger,
+					         std::format( "{} needs a signed integer or floating point number, or a vector "
+					                      "of them, not a {}",
+					                      f.name, shown( 0 ) ) );
+					return give( type_of( 0 ) );
+				}
+				if( is_one_of( name, { "sqrt", "floor", "ceil", "round" } ) ) {
+					count( 1, "a value" );
+					fail_if( not floats( type_of( 0 ) ),
+					         std::format( "{} needs a floating point number or a vector of them, not a {}",
+					                      f.name, shown( 0 ) ) );
+					return give( type_of( 0 ) );
+				}
+				if( name == "multiply_add" ) {
+					count( 3, "three values" );
+					fail_if( not floats( type_of( 0 ) ) or type_of( 1 ) != type_of( 0 ) or
+					           type_of( 2 ) != type_of( 0 ),
+					         std::format( "{} needs three floating point numbers or vectors of the same "
+					                      "type, not {}, {} and {}",
+					                      f.name, shown( 0 ), shown( 1 ), shown( 2 ) ) );
+					return give( type_of( 0 ) );
+				}
+				if( name == "select" ) {
+					count( 3, "a mask and two values" );
+					auto const choice = type_of( 0 );
+					auto const value = type_of( 1 );
+					bool const lanes_match =
+					  is_mask( choice ) and value and is_vector( value ) and
+					  get_type_info( value ).lanes == get_type_info( choice ).lanes;
+					bool const single = choice == prog.types.get( "Boolean" ) and value and not is_vector( value );
+					fail_if( not( lanes_match or single ) or type_of( 2 ) != value,
+					         std::format( "{} needs a mask and two vectors of the same type with as many "
+					                      "lanes, or a Boolean and two values of the same type, not {}, {} "
+					                      "and {}",
+					                      f.name, shown( 0 ), shown( 1 ), shown( 2 ) ) );
+					fail_if( is_object( value ), std::format( "{} chooses between numbers and vectors, not "
+					                                          "{} values",
+					                                          f.name, shown( 1 ) ) );
+					return give( value );
+				}
+				if( name == "any" or name == "all" ) {
+					count( 1, "a mask" );
+					fail_if( not is_mask( type_of( 0 ) ),
+					         std::format( "{} needs a mask, such as the result of comparing vectors, not a {}",
+					                      f.name, shown( 0 ) ) );
+					return give( prog.types.get( "Boolean" ) );
+				}
+				if( name == "store" ) {
+					count( 3, "a vector, an array and an index" );
+					auto const value = type_of( 0 );
+					auto const into = type_of( 1 );
+					fail_if( not value or not is_vector( value ) or is_mask( value ) or not into or
+					           not is_array( into ) or into->rank != 1 or
+					           prog.types.element_of( into ) != lane_type( value ) or
+					           not f.params[1]->is_mutable,
+					         std::format( "{} needs a vector of numbers and a MUTABLE array of its lanes' "
+					                      "type, not a {} and a {}",
+					                      f.name, shown( 0 ), shown( 1 ) ) );
+					fail_if( type_of( 2 ) != prog.types.get( "Int64" ),
+					         std::format( "The index of {} needs an Int64, not a {}", f.name, shown( 2 ) ) );
+					return give( nullptr );
+				}
+				return false;
+			}
+
 			/// The intrinsics the compiler provides, and their signatures
 			void check_intrinsic( ASTNodeStatementFunctionUser &f ) {
 				auto const &name = f.intrinsic;
@@ -969,6 +1079,14 @@ namespace daw::basically::check {
 				if( name == "utf8proc_encode_char" ) {
 					return signature( { "CodePoint", "Char8[] MUTABLE" }, "" );
 				}
+				if( name == "shuffle" ) {
+					// Calls are checked and made by check_shuffle, as the lanes are
+					// constants
+					return;
+				}
+				if( check_vector_intrinsic( f, describe ) ) {
+					return;
+				}
 				fail( std::format( "Unknown {}", describe ) );
 			}
 
@@ -991,6 +1109,8 @@ namespace daw::basically::check {
 				case TypeKind::Array:
 				case TypeKind::Class:
 				case TypeKind::Any:
+				// C's rules for vectors, such as __m128, differ by target
+				case TypeKind::Vector:
 					return false;
 				}
 				return false;
@@ -1483,6 +1603,13 @@ namespace daw::basically::check {
 				if( op.left ) {
 					if( is_one_of( name, { "AND", "OR", "XOR", "AND_NSS", "OR_NSS" } ) ) {
 						auto l = check_expr( *op.left, boolean );
+						if( is_mask( l ) ) {
+							// Lane by lane, and both operands always run
+							auto r = check_expr( *op.right, l );
+							fail_if( r != l, std::format( "{} needs two masks of the same type, not {} and {}",
+							                              name, type_name( l ), type_name( r ) ) );
+							return l;
+						}
 						auto const left_known = known_from_types( *op.left );
 						bool const is_and = name == "AND" or name == "AND_NSS";
 						bool const is_or = name == "OR" or name == "OR_NSS";
@@ -1519,6 +1646,9 @@ namespace daw::basically::check {
 						  *op.left, *op.right, ( arithmetic or bitwise ) ? hint : nullptr );
 						fail_if( not l or not r,
 						         std::format( "The operands of {} need values", name ) );
+						if( is_vector( l ) or is_vector( r ) ) {
+							return check_vector_operator( name, l, r, bitwise, shift, comparison );
+						}
 						if( is_text_unit( l ) or is_text_unit( r ) ) {
 							// Char8 and CodePoint compare with their own type, and have no
 							// arithmetic
@@ -1569,6 +1699,9 @@ namespace daw::basically::check {
 				}
 				if( name == "NOT" ) {
 					auto r = check_expr( *op.right, boolean );
+					if( is_mask( r ) ) {
+						return r;
+					}
 					fail_if( r != boolean,
 					         std::format( "NOT needs a Boolean operand, not {}", type_name( r ) ) );
 					if( auto const k = known_from_types( *op.right ); k ) {
@@ -1582,6 +1715,7 @@ namespace daw::basically::check {
 					if( auto const *literal =
 					      dynamic_cast<ASTNodeExpressionValueInteger const *>( op.right.get( ) );
 					    literal and name == "-" ) {
+						hint = lane_type( hint );
 						auto t = hint and is_integer( hint ) ? hint : prog.types.get( "Int64" );
 						auto const info = get_type_info( t );
 						auto const magnitude = literal->raw_value( );
@@ -1594,13 +1728,13 @@ namespace daw::basically::check {
 						return t;
 					}
 					auto r = check_expr( *op.right, hint );
-					if( r and is_numeric( r ) ) {
+					if( r and ( is_numeric( r ) or ( is_vector( r ) and not is_mask( r ) ) ) ) {
 						return r;
 					}
 				}
 				if( name == "!" ) {
 					auto r = check_expr( *op.right, hint );
-					fail_if( not r or not is_integer( r ),
+					fail_if( not r or not ( is_integer( r ) or ( is_vector( r ) and lane_is_integer( r ) ) ),
 					         std::format( "! needs an integer operand, not {}", type_name( r ) ) );
 					return r;
 				}
@@ -1612,6 +1746,9 @@ namespace daw::basically::check {
 				if( auto t = find_type( call.identifier, 0 ); t ) {
 					if( auto *ci = class_of( t ); ci ) {
 						return check_construct( call, *ci );
+					}
+					if( is_vector( t ) ) {
+						return check_vector_construct( call, t );
 					}
 					// A type name: construction, Type() or Type( value )
 					fail_if( call.params.size( ) > 1,
@@ -1628,6 +1765,9 @@ namespace daw::basically::check {
 						                     std::format( "{}()", type_name( t ) ) );
 					}
 					return t;
+				}
+				if( function_alias( call.identifier ) == "std.simd.Shuffle" ) {
+					return check_shuffle( call );
 				}
 				auto args = std::vector<ASTNodeExpression *>( );
 				for( auto &p : call.params ) {
@@ -1646,6 +1786,131 @@ namespace daw::basically::check {
 			// ************************************************************
 			// Arrays
 			// ************************************************************
+			/// The type of each lane of a vector, or the type itself for any other
+			[[nodiscard]] TypePtr lane_type( TypePtr t ) {
+				return t and is_vector( t ) ? prog.types.get( vector_element_name( t ) ) : t;
+			}
+
+			/// The mask a comparison of vectors of t's lanes gives
+			[[nodiscard]] TypePtr mask_type( TypePtr t ) {
+				return prog.types.get( std::format( "{}Booleanx{}", vector_namespace, get_type_info( t ).lanes ) );
+			}
+
+			[[nodiscard]] static bool is_mask( TypePtr t ) {
+				return t and is_vector( t ) and lane_kind( t ) == TypeKind::Boolean;
+			}
+
+			/// Type( ... ) for a vector type: every lane zero, one value for every
+			/// lane, a value for each lane, or Type( values, index ), the lanes from
+			/// values[index] on
+			TypePtr check_vector_construct( ASTNodeExpressionFunctionCall &call, TypePtr t ) {
+				auto const lanes = get_type_info( t ).lanes;
+				auto const lane = lane_type( t );
+				auto const name = type_name( t );
+				if( call.params.empty( ) ) {
+					return t;
+				}
+				if( call.params.size( ) == 2 ) {
+					if( auto from = check_expr( *call.params[0], nullptr ); from and is_array( from ) ) {
+						fail_if( prog.types.element_of( from ) != lane or from->rank != 1,
+						         std::format( "{}( values, index ) needs a {}[], not a {}", name,
+						                      type_name( lane ), type_name( from ) ) );
+						check_int64( *call.params[1], "The index" );
+						return t;
+					}
+				}
+				if( call.params.size( ) == 1 ) {
+					auto value = check_expr( *call.params[0], lane );
+					require_convertible( value, t, std::format( "The value of {}( )", name ) );
+					return t;
+				}
+				fail_if( call.params.size( ) != lanes,
+				         std::format( "{}( ) takes a value for each of its {} lanes, one value for "
+				                      "all of them, or an array and an index; it was given {} values",
+				                      name, lanes, call.params.size( ) ) );
+				for( std::size_t n = 0; n < lanes; ++n ) {
+					require_convertible( check_expr( *call.params[n], lane ), lane,
+					                     std::format( "Lane {} of {}( )", n, name ) );
+				}
+				return t;
+			}
+
+			/// std.simd.Shuffle( v, lanes... ) or Shuffle( a, b, lanes... ): a vector of
+			/// the given lanes, which are constants
+			TypePtr check_shuffle( ASTNodeExpressionFunctionCall &call ) {
+				fail_if( call.params.size( ) < 2,
+				         "std.simd.Shuffle needs a vector, or two of the same type, and the lanes to take" );
+				auto const first = check_expr( *call.params[0], nullptr );
+				fail_if( not first or not is_vector( first ),
+				         std::format( "std.simd.Shuffle needs a vector, not a {}", type_name( first ) ) );
+				auto const lanes = get_type_info( first ).lanes;
+				auto start = std::size_t{ 1 };
+				if( auto const second = check_expr( *call.params[1], nullptr ); second and is_vector( second ) ) {
+					fail_if( second != first,
+					         std::format( "std.simd.Shuffle takes two vectors of the same type, not {} and {}",
+					                      type_name( first ), type_name( second ) ) );
+					call.shuffles_two = true;
+					start = 2;
+				}
+				auto const available = call.shuffles_two ? lanes * 2U : lanes;
+				call.lane_order.clear( );
+				for( auto n = start; n < call.params.size( ); ++n ) {
+					check_int64( *call.params[n], "A lane of std.simd.Shuffle" );
+					auto const k = constant_value( *call.params[n] );
+					fail_if( not k or not std::holds_alternative<__int128>( *k ),
+					         "The lanes of std.simd.Shuffle must be constants" );
+					auto const lane = std::get<__int128>( *k );
+					fail_if( lane < 0 or lane >= static_cast<__int128>( available ),
+					         std::format( "Lane {} is out of range: std.simd.Shuffle of {} {} has lanes 0 to {}",
+					                      static_cast<long long>( lane ), call.shuffles_two ? "two" : "a",
+					                      type_name( first ), available - 1U ) );
+					call.lane_order.push_back( static_cast<int>( lane ) );
+				}
+				auto const name =
+				  std::format( "{}{}x{}", vector_namespace, vector_element_name( first ), call.lane_order.size( ) );
+				auto info = type_info{ TypeKind::Boolean, 0 };
+				fail_if( call.lane_order.empty( ) or not builtin_type_info( name, info ),
+				         std::format( "std.simd.Shuffle gives a vector, so it takes a power of two lanes, at "
+				                      "least 2 and at most 512 bits; {} lanes of {} is not one",
+				                      call.lane_order.size( ), vector_element_name( first ) ) );
+				return prog.types.get( name );
+			}
+
+			/// An operator with a vector operand: each lane is combined with the
+			/// same lane of the other operand, or with the other operand when it is
+			/// a number
+			TypePtr check_vector_operator( std::string const &name, TypePtr l, TypePtr r,
+			                               bool bitwise, bool shift, bool comparison ) {
+				auto const describe =
+				  std::format( "{} {} {}", type_name( l ), name, type_name( r ) );
+				if( shift ) {
+					fail_if( not is_vector( l ) or not lane_is_integer( l ) or
+					           not( r == l or ( not is_vector( r ) and is_integer( r ) ) ),
+					         "A vector shift needs integer lanes, shifted by an integer or a vector of "
+					         "the same type: " +
+					           describe );
+					return l;
+				}
+				auto common = common_type( l, r );
+				fail_if( not common,
+				         std::format( "Cannot combine {}.  A number combines with each lane of a "
+				                      "vector its type widens to, and vectors combine with their own "
+				                      "type; use AS",
+				                      describe ) );
+				if( is_mask( common ) ) {
+					fail_if( not comparison or ( name != "=" and name != "<>" ),
+					         "Masks combine with AND, OR, XOR and NOT, and compare with = and <>: " +
+					           describe );
+					return common;
+				}
+				if( comparison ) {
+					return mask_type( common );
+				}
+				fail_if( bitwise and not lane_is_integer( common ),
+				         "Bitwise operators need integers: " + describe );
+				return common;
+			}
+
 			/// An index, count or size: an Int64
 			void check_int64( ASTNodeExpression &e, std::string_view what ) {
 				auto const int64 = prog.types.get( "Int64" );
@@ -1772,6 +2037,19 @@ namespace daw::basically::check {
 					                                   ci->decl->name ) );
 					ix.setter = find_setter( *ci, *ix.getter );
 					return element;
+				}
+				if( t and is_vector( t ) ) {
+					// A lane
+					auto const lanes = get_type_info( t ).lanes;
+					fail_if( ix.indices.size( ) != 1, std::format( "A {} takes 1 index, its lane", type_name( t ) ) );
+					check_int64( *ix.indices[0], "A lane" );
+					if( auto const k = constant_value( *ix.indices[0] ); k and std::holds_alternative<__int128>( *k ) ) {
+						auto const lane = std::get<__int128>( *k );
+						fail_if( lane < 0 or lane >= static_cast<__int128>( lanes ),
+						         std::format( "Lane {} is out of range: a {} has lanes 0 to {}",
+						                      static_cast<long long>( lane ), type_name( t ), lanes - 1U ) );
+					}
+					return lane_type( t );
 				}
 				fail_if( not t or not is_array( t ),
 				         std::format( "A {} cannot be indexed, as it is not an array and has no "
@@ -2182,12 +2460,15 @@ namespace daw::basically::check {
 					return check_expr( *p->expression, hint );
 				}
 				if( auto *p = dynamic_cast<ASTNodeExpressionValueInteger *>( &e ); p ) {
+					// A literal for a vector is a value of its lanes' type
+					hint = lane_type( hint );
 					auto t = hint and is_integer( hint ) ? hint : prog.types.get( "Int64" );
 					fail_if( not literal_fits( p->raw_value( ), t ),
 					         std::format( "The literal does not fit in {}", type_name( t ) ) );
 					return t;
 				}
 				if( dynamic_cast<ASTNodeExpressionValueFloat *>( &e ) ) {
+					hint = lane_type( hint );
 					return hint and is_float( hint ) ? hint : prog.types.get( "Float64" );
 				}
 				if( dynamic_cast<ASTNodeExpressionValueBoolean *>( &e ) ) {
@@ -2320,6 +2601,11 @@ namespace daw::basically::check {
 					}
 					auto from = check_expr( *p->expression, nullptr );
 					fail_if( not from, "AS needs a value to convert" );
+					if( is_vector( from ) and to == prog.string_type ) {
+						// Its lanes, as (1.0, 2.0)
+						p->function = resolve_call( "__VectorText", false, { p->expression.get( ) }, nullptr );
+						return to;
+					}
 					// The conversions between numeric types are built in, and a value
 					// converts to its own type
 					if( builtin_conversion( from, to ) ) {
@@ -2990,8 +3276,11 @@ namespace daw::basically::check {
 					auto const boolean = prog.types.get( "Boolean" );
 					auto c = check_expr( *p->condition, boolean );
 					fail_if( c != boolean, std::format( "An IF condition must be a Boolean, "
-					                                    "not {}",
-					                                    type_name( c ) ) );
+					                                    "not {}{}",
+					                                    type_name( c ),
+					                                    is_mask( c ) ? ".  std.simd.Any and std.simd.All "
+					                                                   "test a mask's lanes"
+					                                                 : "" ) );
 					if( auto const k = known_from_types( *p->condition ); k ) {
 						// The branch not taken is discarded without being checked, so
 						// generic code can use operations only some types have

@@ -95,7 +95,7 @@ namespace daw::basically::ast {
 			auto common = check::common_type( left.checked_type, right.checked_type );
 			auto *l = state.generate_as( left, common );
 			auto *r = state.generate_as( right, common );
-			if( check::is_float( common ) ) {
+			if( check::lane_is_float( common ) ) {
 				// <> is true for NaN, so that it is always NOT =
 				auto pred = name == "="    ? llvm::CmpInst::FCMP_OEQ
 				            : name == "<>" ? llvm::CmpInst::FCMP_UNE
@@ -105,7 +105,7 @@ namespace daw::basically::ast {
 				                           : llvm::CmpInst::FCMP_OGE;
 				return b.CreateFCmp( pred, l, r );
 			}
-			bool const is_signed = check::is_signed_integer( common );
+			bool const is_signed = check::lane_is_signed( common );
 			auto pred = name == "="    ? llvm::CmpInst::ICMP_EQ
 			            : name == "<>" ? llvm::CmpInst::ICMP_NE
 			            : name == "<" ? ( is_signed ? llvm::CmpInst::ICMP_SLT
@@ -132,11 +132,19 @@ namespace daw::basically::ast {
 			auto *amount_type = r->getType( );
 			state.trap_if( b.CreateICmpUGE( r, llvm::ConstantInt::get( amount_type, width ) ),
 			               "shift.range" );
-			auto *amount = b.CreateZExtOrTrunc( r, l->getType( ) );
+			llvm::Value *amount = nullptr;
+			if( auto *vector = llvm::dyn_cast<llvm::FixedVectorType>( l->getType( ) );
+			    vector and not r->getType( )->isVectorTy( ) ) {
+				// Each lane shifted by the same amount
+				amount = b.CreateVectorSplat( vector->getNumElements( ),
+				                              b.CreateZExtOrTrunc( r, vector->getElementType( ) ) );
+			} else {
+				amount = b.CreateZExtOrTrunc( r, l->getType( ) );
+			}
 			if( name == "<<" ) {
 				return b.CreateShl( l, amount );
 			}
-			if( check::is_signed_integer( left.checked_type ) ) {
+			if( check::lane_is_signed( left.checked_type ) ) {
 				return b.CreateAShr( l, amount );
 			}
 			return b.CreateLShr( l, amount );
@@ -151,7 +159,7 @@ namespace daw::basically::ast {
 			auto *type = l->getType( );
 			state.trap_if( b.CreateICmpEQ( r, llvm::ConstantInt::get( type, 0 ) ),
 			               "div.zero" );
-			if( check::is_signed_integer( t ) ) {
+			if( check::lane_is_signed( t ) ) {
 				auto const bits = check::get_type_info( t ).bits;
 				auto *is_min = b.CreateICmpEQ(
 				  l, llvm::ConstantInt::get( type, llvm::APInt::getSignedMinValue( bits ) ) );
@@ -199,15 +207,21 @@ namespace daw::basically::ast {
 			}
 			if( name == "-" ) {
 				// Integer negation wraps, so the minimum value negates to itself
-				return check::is_float( checked_type ) ? b.CreateFNeg( value )
-				                                       : b.CreateNeg( value );
+				return check::lane_is_float( checked_type ) ? b.CreateFNeg( value )
+				                                            : b.CreateNeg( value );
 			}
 			// NOT is logical and ! is bitwise; both invert every bit
 			daw_fail_if( name != "NOT" and name != "!", "Unexpected prefix operator" );
 			return b.CreateNot( value );
 		}
-		if( name == "AND" or name == "OR" ) {
+		if( ( name == "AND" or name == "OR" ) and not check::is_vector( checked_type ) ) {
 			return short_circuit( state, name == "AND", *left, *right );
+		}
+		if( name == "AND" or name == "OR" ) {
+			// Masks combine lane by lane
+			auto *l = left->generate_code( state );
+			auto *r = right->generate_code( state );
+			return name == "AND" ? b.CreateAnd( l, r ) : b.CreateOr( l, r );
 		}
 		if( is_one_of( name, { "=", "<>", "<", "<=", ">", ">=" } ) ) {
 			return compare( state, name, *left, *right );
@@ -227,7 +241,7 @@ namespace daw::basically::ast {
 		if( name == "XOR" or name == "^" ) {
 			return b.CreateXor( l, r );
 		}
-		bool const is_float = check::is_float( checked_type );
+		bool const is_float = check::lane_is_float( checked_type );
 		// Integer arithmetic wraps
 		if( name == "+" ) {
 			return is_float ? b.CreateFAdd( l, r ) : b.CreateAdd( l, r );

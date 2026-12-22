@@ -64,6 +64,71 @@ namespace std.sys
 	endfunction
 endnamespace
 
+namespace std.math
+	' The smaller and the larger of two numbers, or of each lane of two vectors.
+	' For floating point, the result is NaN when either value is NaN
+	declare function Min intrinsic "min" ( a, b )
+	declare function Max intrinsic "max" ( a, b )
+
+	' The magnitude of a signed number or each lane.  The minimum value of an
+	' integer type stays itself, as negating it wraps
+	declare function Abs intrinsic "abs" ( value )
+
+	' The square root, and rounding to a whole number: down, up, and to the
+	' nearest with halves away from zero.  Floating point numbers and vectors of
+	' them
+	declare function Sqrt intrinsic "sqrt" ( value )
+	declare function Floor intrinsic "floor" ( value )
+	declare function Ceil intrinsic "ceil" ( value )
+	declare function Round intrinsic "round" ( value )
+
+	' a * b + c, rounded once
+	declare function MultiplyAdd intrinsic "multiply_add" ( a, b, c )
+endnamespace
+
+namespace std.simd
+	' How many lanes a vector has
+	declare function Lanes intrinsic "lanes" ( values )
+
+	' The lanes of a vector combined: added, multiplied, the smallest and the
+	' largest.  Floating point lanes are added and multiplied in whatever order
+	' is fastest for the target; to fix the order, combine the lanes yourself
+	declare function Sum intrinsic "reduce_add" ( values )
+	declare function Product intrinsic "reduce_mul" ( values )
+	declare function Smallest intrinsic "reduce_min" ( values )
+	declare function Largest intrinsic "reduce_max" ( values )
+
+	' For each lane, the lane of when_true where the mask is TRUE, otherwise of
+	' when_false.  With a Boolean, one of two values
+	declare function Select intrinsic "select" ( choice, when_true, when_false )
+
+	' A vector of lanes taken from v, or from a then b, as numbered: a's lanes
+	' first, then b's.  The lanes are constants, and there can be more or fewer
+	' than v has, e.g. Shuffle( v, 3, 2, 1, 0 ) reverses a Float32x4 and
+	' Shuffle( a, b, 0, 4 ) gives a Float32x2 of the first lane of each
+	declare function Shuffle intrinsic "shuffle" ( values )
+
+	' Whether any lane, or every lane, of a mask is TRUE
+	declare function Any intrinsic "any" ( choice )
+	declare function All intrinsic "all" ( choice )
+
+	' Writes the lanes of a vector to values[index] on.  The elements must
+	' exist: index to index + Lanes( value ) - 1 must be valid indices
+	declare function Store intrinsic "store" ( value, values mutable, index as Int64 )
+endnamespace
+
+' The text of a vector, its lanes in brackets: (1.0, 2.0)
+function __VectorText( values ) as String
+	var text = "("
+	for lane = 0 to std.simd.Lanes( values )
+		if lane > 0 then
+			text = text + ", "
+		endif
+		text = text + values[lane] as String
+	next
+	return text + ")"
+endfunction
+
 ' Exchanges two values, moving them, so it works for objects that cannot be
 ' copied
 declare function Swap intrinsic "swap" ( a mutable, b mutable )

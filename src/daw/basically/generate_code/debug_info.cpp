@@ -174,6 +174,18 @@ namespace daw::basically::compile {
 			debug->replaceArrays( any, debug->getOrCreateArray( { tag } ) );
 			return debug_types[t] = any;
 		}
+		case check::TypeKind::Vector: {
+			// The lanes, as an array of the element type
+			auto *vector = llvm::cast<llvm::FixedVectorType>( llvm_type( t ) );
+			auto const element = prog->types.find( check::vector_element_name( t ), 0 );
+			auto *lane = element ? debug_type( element )
+			                     : debug->createBasicType( check::vector_element_name( t ),
+			                                               bits_of( vector->getElementType( ) ),
+			                                               llvm::dwarf::DW_ATE_boolean );
+			return debug_types[t] = debug->createVectorType(
+			         bits_of( vector ), static_cast<std::uint32_t>( layout.getABITypeAlign( vector ).value( ) * 8U ),
+			         lane, debug->getOrCreateArray( { debug->getOrCreateSubrange( 0, info.lanes ) } ) );
+		}
 		case check::TypeKind::Array:
 		case check::TypeKind::Class:
 			break;

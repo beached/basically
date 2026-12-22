@@ -250,6 +250,22 @@ namespace daw::basically::compile {
 		void set_array_size( check::TypePtr t, llvm::Value *array, llvm::Value *size );
 		/// Where an array's elements are: for a Char8[] without any, a 0
 		[[nodiscard]] llvm::Value *array_data( check::TypePtr t, llvm::Value *array );
+
+		/// A vector's lane number, after checking that the lane exists
+		[[nodiscard]] llvm::Value *lane_index( ast::ASTNodeExpression const &vector,
+		                                       ast::ASTNodeExpression const &index );
+
+		/// The address of array[index], after checking that the lanes elements
+		/// from it on exist
+		[[nodiscard]] llvm::Value *lanes_address( check::TypePtr t, llvm::Value *array,
+		                                          llvm::Value *index, unsigned lanes );
+
+		/// A vector of the elements from array[index] on, and writing a vector's
+		/// lanes there.  The elements must exist
+		[[nodiscard]] llvm::Value *load_lanes( check::TypePtr t, llvm::Value *array,
+		                                       llvm::Value *index, llvm::FixedVectorType *vector );
+		void store_lanes( check::TypePtr t, llvm::Value *array, llvm::Value *index,
+		                  llvm::Value *value );
 		/// The storage pointer it owns or borrows, which is null when it has none
 		[[nodiscard]] llvm::Value *array_storage( check::TypePtr t, llvm::Value *array );
 		/// The address of element index of an array of type t, which must be in

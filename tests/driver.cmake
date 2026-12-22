@@ -120,6 +120,31 @@ foreach( target aarch64-linux-gnu riscv64-linux-gnu )
 	endif()
 endforeach()
 
+# Vectors wider than the CPU's registers are split, so the SIMD test gives the
+# same output for a generic CPU, at -O0 and -O2.  It also compiles for AArch64
+file( STRINGS "${programs}/simd.bas" simd_expected REGEX "^' OUTPUT: " )
+list( TRANSFORM simd_expected REPLACE "^' OUTPUT: " "" )
+list( JOIN simd_expected "\n" simd_expected )
+foreach( level -O0 -O2 )
+	execute_process( COMMAND "${COMPILER}" ${level} -march=generic -o simd_generic${level}
+	                         "${programs}/simd.bas"
+	                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+	if( NOT result EQUAL 0 )
+		message( FATAL_ERROR "simd.bas did not compile with -march=generic ${level}:\n${errors}" )
+	endif()
+	execute_process( COMMAND "${WORK_DIR}/simd_generic${level}" OUTPUT_VARIABLE out RESULT_VARIABLE result )
+	string( STRIP "${out}" out )
+	if( NOT result EQUAL 0 OR NOT out STREQUAL simd_expected )
+		message( FATAL_ERROR "simd.bas with -march=generic ${level} exited with ${result} and printed:\n${out}" )
+	endif()
+endforeach()
+execute_process( COMMAND "${COMPILER}" -c -O2 --target=aarch64-linux-gnu -o simd_arm.o
+                         "${programs}/simd.bas"
+                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "simd.bas did not compile for AArch64:\n${errors}" )
+endif()
+
 # -o - writes to standard output
 compile( --emit-llvm -o - )
 string( FIND "${compile_output}" "target triple" found )

@@ -14,7 +14,9 @@
 #include <daw/daw_unique_ptr.h>
 #include <daw/vector.h>
 
+#include <iterator>
 #include <string>
+#include <string_view>
 
 namespace daw::basically::check {
 	using TypePtr = ast::ASTNodeExpressionTypeName const *;
@@ -36,14 +38,63 @@ namespace daw::basically::check {
 		Class,
 		/// Any type: the error a CATCH without a type catches.  It is the error
 		/// with its type, and is only the type of a CATCH variable
-		Any
+		Any,
+		/// A SIMD vector: lanes of a number type, or of Booleans for a mask, such
+		/// as Float32x4 or Booleanx4
+		Vector
 	};
 
 	struct type_info {
 		TypeKind kind;
-		/// Width in bits of a numeric, Byte, Char8 or CodePoint type, otherwise 0
+		/// Width in bits of a numeric, Byte, Char8 or CodePoint type, or of a
+		/// vector's element, otherwise 0
 		unsigned bits = 0;
+		/// For a vector: how many lanes it has, and the kind of its element
+		unsigned lanes = 0;
+		TypeKind element = TypeKind::Boolean;
 	};
+
+	/// Where the vector types are: std.simd.Float32x4
+	inline constexpr std::string_view vector_namespace = "std.simd.";
+
+	/// A vector type's name: its element's name and its number of lanes, such
+	/// as Float32 and 4 for std.simd.Float32x4.  The element is a number type up to 64
+	/// bits, or Boolean for a mask.  The lanes are a power of two, at least 2,
+	/// and a number vector is at most 512 bits
+	[[nodiscard]] inline bool vector_parts( std::string_view name, std::string_view &element,
+	                                        unsigned &lanes ) {
+		if( not name.starts_with( vector_namespace ) ) {
+			return false;
+		}
+		name.remove_prefix( vector_namespace.size( ) );
+		auto const x = name.rfind( 'x' );
+		if( x == std::string_view::npos or x == 0 or x + 1 == name.size( ) ) {
+			return false;
+		}
+		element = name.substr( 0, x );
+		lanes = 0;
+		for( auto c : name.substr( x + 1 ) ) {
+			if( c < '0' or c > '9' or lanes > 1000 ) {
+				return false;
+			}
+			lanes = lanes * 10U + static_cast<unsigned>( c - '0' );
+		}
+		if( lanes < 2 or ( lanes & ( lanes - 1U ) ) != 0 ) {
+			return false;
+		}
+		static constexpr std::string_view numbers[] = {
+		  "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "Float32", "Float64" };
+		static constexpr unsigned widths[] = { 8, 16, 32, 64, 8, 16, 32, 64, 32, 64 };
+		if( element == "Boolean" ) {
+			return lanes <= 64;
+		}
+		for( std::size_t n = 0; n < std::size( numbers ); ++n ) {
+			if( element == numbers[n] ) {
+				return widths[n] * lanes <= 512;
+			}
+		}
+		return false;
+	}
 
 	/// The builtin types, by name.  Returns false for any other name
 	[[nodiscard]] inline bool builtin_type_info( daw::string_view name,
@@ -77,8 +128,17 @@ namespace daw::basically::check {
 				return true;
 			}
 		}
+		auto element = std::string_view( );
+		auto lanes = 0U;
+		if( vector_parts( std::string_view( name.data( ), name.size( ) ), element, lanes ) ) {
+			auto lane = type_info{ TypeKind::Boolean, 0 };
+			(void)builtin_type_info( daw::string_view( element.data( ), element.size( ) ), lane );
+			result = type_info{ TypeKind::Vector, lane.bits, lanes, lane.kind };
+			return true;
+		}
 		return false;
 	}
+
 
 	/// Information about an interned type
 	[[nodiscard]] inline type_info get_type_info( TypePtr t ) {
@@ -95,6 +155,37 @@ namespace daw::basically::check {
 		return result;
 	}
 
+	[[nodiscard]] inline bool is_vector( TypePtr t ) {
+		return get_type_info( t ).kind == TypeKind::Vector;
+	}
+
+	/// The kind of a value, or of each lane of a vector
+	[[nodiscard]] inline TypeKind lane_kind( TypePtr t ) {
+		auto const info = get_type_info( t );
+		return info.kind == TypeKind::Vector ? info.element : info.kind;
+	}
+
+	/// Whether a value, or each lane of a vector, is a floating point number
+	[[nodiscard]] inline bool lane_is_float( TypePtr t ) {
+		return lane_kind( t ) == TypeKind::Float;
+	}
+
+	[[nodiscard]] inline bool lane_is_signed( TypePtr t ) {
+		return lane_kind( t ) == TypeKind::SignedInteger;
+	}
+
+	[[nodiscard]] inline bool lane_is_integer( TypePtr t ) {
+		return lane_kind( t ) == TypeKind::SignedInteger or lane_kind( t ) == TypeKind::UnsignedInteger;
+	}
+
+	/// The name of a vector's element type, such as Float32 for Float32x4
+	[[nodiscard]] inline std::string vector_element_name( TypePtr t ) {
+		auto element = std::string_view( );
+		auto lanes = 0U;
+		(void)vector_parts( std::string_view( t->identifier ), element, lanes );
+		return std::string( element );
+	}
+
 	[[nodiscard]] inline bool is_integer( TypePtr t ) {
 		switch( get_type_info( t ).kind ) {
 		case TypeKind::SignedInteger:
@@ -109,6 +200,7 @@ namespace daw::basically::check {
 		case TypeKind::Array:
 		case TypeKind::Class:
 		case TypeKind::Any:
+		case TypeKind::Vector:
 			return false;
 		}
 		return false;
@@ -150,6 +242,7 @@ namespace daw::basically::check {
 		case TypeKind::Array:
 		case TypeKind::Class:
 		case TypeKind::Any:
+		case TypeKind::Vector:
 			return false;
 		}
 		return false;
@@ -165,6 +258,13 @@ namespace daw::basically::check {
 		}
 		if( is_numeric( from ) and is_numeric( to ) ) {
 			return true;
+		}
+		if( is_vector( from ) and is_vector( to ) ) {
+			// Lane by lane, between number vectors with the same number of lanes
+			auto const f = get_type_info( from );
+			auto const t = get_type_info( to );
+			return f.lanes == t.lanes and f.element != TypeKind::Boolean and
+			       t.element != TypeKind::Boolean;
 		}
 		if( ( is_text_unit( from ) and is_integer( to ) ) or
 		    ( is_integer( from ) and is_text_unit( to ) ) ) {
@@ -196,6 +296,7 @@ namespace daw::basically::check {
 		case TypeKind::Handle:
 		case TypeKind::Class:
 		case TypeKind::Any:
+		case TypeKind::Vector:
 			return false;
 		}
 		return false;
@@ -230,6 +331,12 @@ namespace daw::basically::check {
 		}
 		auto const f = get_type_info( from );
 		auto const t = get_type_info( to );
+		if( t.kind == TypeKind::Vector and f.kind != TypeKind::Vector ) {
+			// A value is copied into every lane of a vector its type widens to
+			bool const numeric = f.kind == TypeKind::SignedInteger or
+			                     f.kind == TypeKind::UnsignedInteger or f.kind == TypeKind::Float;
+			return f.kind == t.element and ( not numeric or f.bits <= t.bits );
+		}
 		if( f.kind != t.kind ) {
 			return false;
 		}
@@ -247,6 +354,9 @@ namespace daw::basically::check {
 		case TypeKind::Class:
 		case TypeKind::Any:
 			// Different classes do not convert; the same class is the identity
+			return false;
+		case TypeKind::Vector:
+			// Only a vector's own type, which is the identity
 			return false;
 		}
 		return false;

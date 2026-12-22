@@ -8,6 +8,7 @@
 
 #include "daw/basically/ast/ast_node_expression_function_call.h"
 #include "daw/basically/ast/ast_node_statement_function_user.h"
+#include "daw/basically/check.h"
 #include "daw/basically/compile/generate_code_state.h"
 
 namespace daw::basically::ast {
@@ -15,6 +16,13 @@ namespace daw::basically::ast {
 	  compile::generate_code_state &state ) const {
 		if( constructs or ( checked_type and check::is_object( checked_type ) ) ) {
 			return state.object_temporary( *this );
+		}
+		if( not lane_order.empty( ) ) {
+			// std.simd.Shuffle
+			auto *first = params[0]->generate_code( state );
+			auto *second = shuffles_two ? params[1]->generate_code( state )
+			                            : llvm::PoisonValue::get( first->getType( ) );
+			return state.builder.CreateShuffleVector( first, second, lane_order );
 		}
 		if( target ) {
 			auto args = std::vector<ASTNodeExpression const *>( );
@@ -29,6 +37,27 @@ namespace daw::basically::ast {
 		// converts value implicitly
 		if( params.empty( ) ) {
 			return state.default_value( checked_type );
+		}
+		if( check::is_vector( checked_type ) ) {
+			auto &b = state.builder;
+			auto *vector = llvm::cast<llvm::FixedVectorType>( state.llvm_type( checked_type ) );
+			auto const lanes = vector->getNumElements( );
+			if( params.size( ) == 2 and check::is_array( params[0]->checked_type ) ) {
+				// The lanes from values[index] on, all of which must exist
+				auto const array_t = params[0]->checked_type;
+				auto *array = state.address_of( *params[0] );
+				auto *index = state.generate_as( *params[1], state.int64_type( ) );
+				return state.load_lanes( array_t, array, index, vector );
+			}
+			if( params.size( ) == lanes and lanes > 1 ) {
+				auto const lane_t = state.prog->types.find( check::vector_element_name( checked_type ), 0 );
+				llvm::Value *result = llvm::PoisonValue::get( vector );
+				for( unsigned n = 0; n < lanes; ++n ) {
+					result = b.CreateInsertElement( result, state.generate_as( *params[n], lane_t ),
+					                                b.getInt64( n ) );
+				}
+				return result;
+			}
 		}
 		return state.generate_as( *params[0], checked_type );
 	}

@@ -30,6 +30,10 @@ namespace daw::basically::ast {
 		/// constructs one.  target is then the constructor, or null for the
 		/// implicit default constructor or, with one argument, the implicit copy
 		bool constructs = false;
+		/// For std.simd.Shuffle: the lane of the vectors each lane of the result
+		/// takes, counting the second vector's lanes after the first's
+		std::vector<int> lane_order{ };
+		bool shuffles_two = false;
 
 		explicit constexpr ASTNodeExpressionFunctionCall(
 		  daw::string_view func_name )

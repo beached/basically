@@ -31,6 +31,9 @@ namespace daw::basically::ast {
 		/// the value
 		ASTNodeStatementFunctionUser const *target = nullptr;
 		ASTNodeStatementFunctionUser const *constructor = nullptr;
+		/// Or a FUNCTION that makes the value from it, such as the text of a
+		/// vector
+		ASTNodeStatementFunctionUser const *function = nullptr;
 
 		explicit constexpr ASTNodeExpressionConvert(
 		  ASTNodeExpressionPtr expr, ASTNodeExpressionTypeNamePtr to_type )

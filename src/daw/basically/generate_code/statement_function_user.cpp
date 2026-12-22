@@ -166,6 +166,95 @@ namespace daw::basically::ast {
 		}
 
 		/// A system call: the number and six arguments go in the registers the
+		/// The math and vector intrinsics, on numbers or on each lane of vectors.
+		/// Returns false for any other intrinsic
+		[[nodiscard]] bool generate_math( compile::generate_code_state &state,
+		                                  ASTNodeStatementFunction const &f, llvm::Function &func ) {
+			auto &b = state.builder;
+			auto const &name = f.intrinsic;
+			auto const t = f.params.empty( ) ? nullptr : f.params[0]->checked_type;
+			auto arg = [&]( unsigned n ) -> llvm::Value * { return func.getArg( n ); };
+			auto give = [&]( llvm::Value *v ) {
+				b.CreateRet( v );
+				return true;
+			};
+			auto intrinsic = [&]( llvm::Intrinsic::ID id, std::vector<llvm::Value *> args ) {
+				return give( b.CreateIntrinsic( id, { args[0]->getType( ) }, args ) );
+			};
+			bool const is_float = t and check::lane_is_float( t );
+			bool const is_signed = t and check::lane_is_signed( t );
+			if( name == "lanes" ) {
+				return give( b.getInt64( check::get_type_info( t ).lanes ) );
+			}
+			if( name == "reduce_add" or name == "reduce_mul" ) {
+				auto *v = arg( 0 );
+				if( not is_float ) {
+					return give( name == "reduce_add" ? b.CreateAddReduce( v ) : b.CreateMulReduce( v ) );
+				}
+				auto *lane = llvm::cast<llvm::FixedVectorType>( v->getType( ) )->getElementType( );
+				auto *reduced = name == "reduce_add"
+				                  ? b.CreateFAddReduce( llvm::ConstantFP::getNegativeZero( lane ), v )
+				                  : b.CreateFMulReduce( llvm::ConstantFP::get( lane, 1.0 ), v );
+				// In whatever order suits the target
+				llvm::cast<llvm::Instruction>( reduced )->setHasAllowReassoc( true );
+				return give( reduced );
+			}
+			if( name == "reduce_min" or name == "reduce_max" ) {
+				auto *v = arg( 0 );
+				if( is_float ) {
+					// NaN when any lane is NaN
+					return give( name == "reduce_min" ? b.CreateFPMinimumReduce( v ) : b.CreateFPMaximumReduce( v ) );
+				}
+				return give( name == "reduce_min" ? b.CreateIntMinReduce( v, is_signed )
+				                                  : b.CreateIntMaxReduce( v, is_signed ) );
+			}
+			if( name == "min" or name == "max" ) {
+				bool const is_min = name == "min";
+				auto const id = is_float  ? ( is_min ? llvm::Intrinsic::minimum : llvm::Intrinsic::maximum )
+				                : is_signed ? ( is_min ? llvm::Intrinsic::smin : llvm::Intrinsic::smax )
+				                            : ( is_min ? llvm::Intrinsic::umin : llvm::Intrinsic::umax );
+				return intrinsic( id, { arg( 0 ), arg( 1 ) } );
+			}
+			if( name == "abs" ) {
+				if( is_float ) {
+					return intrinsic( llvm::Intrinsic::fabs, { arg( 0 ) } );
+				}
+				// The minimum value stays itself rather than being poison
+				return intrinsic( llvm::Intrinsic::abs, { arg( 0 ), b.getFalse( ) } );
+			}
+			if( name == "sqrt" ) {
+				return intrinsic( llvm::Intrinsic::sqrt, { arg( 0 ) } );
+			}
+			if( name == "floor" ) {
+				return intrinsic( llvm::Intrinsic::floor, { arg( 0 ) } );
+			}
+			if( name == "ceil" ) {
+				return intrinsic( llvm::Intrinsic::ceil, { arg( 0 ) } );
+			}
+			if( name == "round" ) {
+				return intrinsic( llvm::Intrinsic::round, { arg( 0 ) } );
+			}
+			if( name == "multiply_add" ) {
+				return intrinsic( llvm::Intrinsic::fma, { arg( 0 ), arg( 1 ), arg( 2 ) } );
+			}
+			if( name == "select" ) {
+				return give( b.CreateSelect( arg( 0 ), arg( 1 ), arg( 2 ) ) );
+			}
+			if( name == "any" ) {
+				return give( b.CreateOrReduce( arg( 0 ) ) );
+			}
+			if( name == "all" ) {
+				return give( b.CreateAndReduce( arg( 0 ) ) );
+			}
+			if( name == "store" ) {
+				auto const array_t = f.params[1]->checked_type;
+				state.store_lanes( array_t, state.storage.at( f.params[1].get( ) ), arg( 2 ), arg( 0 ) );
+				b.CreateRetVoid( );
+				return true;
+			}
+			return false;
+		}
+
 		/// kernel reads them from, and the result comes back in one
 		void generate_syscall( compile::generate_code_state &state, llvm::Function &func ) {
 			auto &b = state.builder;
@@ -298,6 +387,9 @@ namespace daw::basically::ast {
 			}
 			if( name == "syscall" ) {
 				generate_syscall( state, func );
+				return;
+			}
+			if( generate_math( state, f, func ) ) {
 				return;
 			}
 			if( name == "asm" ) {
@@ -489,6 +581,7 @@ namespace daw::basically::ast {
 				case check::TypeKind::Array:
 				case check::TypeKind::Class:
 				case check::TypeKind::Any:
+				case check::TypeKind::Vector:
 					return llvm::Attribute::None;
 				}
 				return llvm::Attribute::None;

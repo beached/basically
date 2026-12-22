@@ -88,6 +88,51 @@ var f = c as Fahrenheit
 * `Char8` and `CodePoint` are text, not numbers.  They compare with their own type, `=`, `<>`, `<`, `<=`, `>` and `>=`, in code unit or code point order, and have no arithmetic.  `as` converts them to and from integers, checked like the numeric conversions; a `CodePoint` must also be a Unicode scalar value, at most `&H10FFFF` and not a surrogate
 * `Byte` an 8bit type that has no operations other than can be converted to other 8bit types, such as `Int8`/`UInt8`/`Char8`.  It is data that is not known to be text
 
+### Vectors
+SIMD vectors are built in: several lanes of one number type, worked on together.  The compiler turns them into the target's vector instructions, such as SSE, AVX and AVX-512 or NEON, and splits a vector wider than the CPU's registers into smaller ones, so every vector type works on every target.  As `-march=native` is the default, a program uses the widest instructions of the machine it is built on
+
+* The vector types are in `std.simd`: a vector type is its lanes' type and their number, e.g. `std.simd.Float32x4`, `std.simd.Float64x2`, `std.simd.Int32x8` or `std.simd.UInt8x16`.  Below they are written as after `alias simd = std.simd`, e.g. `simd.Float32x4`, and `alias Float32x4 = std.simd.Float32x4` names one without its namespace.  The lanes are any number type up to 64 bits, their number is a power of two from 2, and a vector is at most 512 bits
+* A mask, the result of comparing vectors, has `Boolean` lanes, e.g. `simd.Booleanx4`
+* Vectors are values, like numbers: they are copied, have no lifetime of their own, and can be members, array elements and `mutable` parameters.  `var v as simd.Float32x4` is all zeros
+* `simd.Float32x4( 1.0, 2.0, 3.0, 4.0 )` gives each lane, and `simd.Float32x4( 0.5 )` gives every lane the same value
+* `simd.Float32x4( values, index )` loads `values[index]` to `values[index + 3]` from a `Float32[]`, and `std.simd.Store( v, values, index )` writes the lanes back.  The whole range is checked once: an element that does not exist is a precondition violation
+* `v[lane]` reads a lane and `v[lane] = x` writes one.  A lane that does not exist is a compile error when the lane is a constant, and a precondition violation otherwise.  A mask's lanes can only be read
+* Operators work lane by lane: `+`, `-`, `*`, `/`, `%`, negation, comparisons, which give a mask, and for integer lanes `&`, `|`, `^`, `!`, `<<` and `>>`.  They follow the rules for numbers: integers wrap, and a division by zero or a shift that is too large in any lane is a precondition violation
+* A number combines with every lane, e.g. `v * 2.0`, when its type widens to the lanes' type.  Vectors combine only with their own type: `simd.Float32x4 + simd.Float64x4` is an error, and `as simd.Float64x4` converts
+* Masks combine lane by lane with `and`, `or`, `xor` and `not`, which always evaluate both operands, and compare with `=` and `<>`.  A mask is not a `Boolean`, so `if a < b then` is an error; `std.simd.Any( a < b )` and `std.simd.All( a < b )` test its lanes
+* `as` converts each lane between vectors with the same number of lanes, checked like the number conversions, e.g. `simd.Float32x4( 2.5 ) as simd.Int32x4`.  `v as String` gives its lanes in brackets, e.g. `(1.0, 2.0, 3.0, 4.0)`
+
+The functions for them are in two namespaces:
+
+| Function | Description |
+|---|---|
+| `std.simd.Lanes( v )` | The number of lanes, as an `Int64` |
+| `std.simd.Sum( v )`, `Product( v )` | The lanes added or multiplied.  Floating point lanes are combined in whatever order is fastest for the target, so the result can differ slightly between targets; combine lanes yourself for a fixed order |
+| `std.simd.Smallest( v )`, `Largest( v )` | The smallest or largest lane.  For floating point, NaN when any lane is NaN |
+| `std.simd.Select( mask, a, b )` | Each lane of `a` where the mask is `true`, otherwise of `b`.  With a `Boolean` and two numbers, one of them |
+| `std.simd.Any( mask )`, `All( mask )` | Whether any lane, or every lane, is `true` |
+| `std.simd.Shuffle( v, lanes... )`, `Shuffle( a, b, lanes... )` | A vector of the numbered lanes, which are constants: `a`'s lanes are numbered first, then `b`'s.  There can be more or fewer lanes than `v` has, e.g. `Shuffle( v, 3, 2, 1, 0 )` reverses a `simd.Float32x4`, and `Shuffle( v, 0, 1 )` is a `simd.Float32x2` of its first half |
+| `std.simd.Store( v, values mutable, index )` | Writes the lanes to `values[index]` on |
+| `std.math.Min( a, b )`, `Max( a, b )` | The smaller or larger, of numbers or of each lane.  For floating point, NaN when either is NaN, on every target |
+| `std.math.Abs( x )` | The magnitude, of signed integers and floating point.  The minimum value of an integer type stays itself |
+| `std.math.Sqrt`, `Floor`, `Ceil`, `Round` | The square root, and rounding to a whole number down, up, or to the nearest with halves away from zero.  Floating point only |
+| `std.math.MultiplyAdd( a, b, c )` | `a * b + c`, rounded once |
+
+The `std.math` functions take numbers as well as vectors, e.g. `std.math.Sqrt( 2.0 )`.  Their arguments must have the same type, so `std.math.Min( x, 3 )` with an `Int32` `x` needs `3 as Int32`.  Passing vectors to C is not implemented yet
+
+```basic
+alias simd = std.simd
+
+function Main( args as String[] ) as Int32
+	var prices = { 1.0, 2.5, 4.0, 8.0 } as Float32[]
+	var v = simd.Float32x4( prices, 0 )
+	var discounted = simd.Select( v > 3.0, v * 0.5, v )
+	std.io.Print( discounted as String )                ' (1.0, 2.5, 2.0, 4.0)
+	std.io.Print( simd.Sum( discounted ) as String )    ' 9.5
+	return 0
+endfunction
+```
+
 ### Literals
 * Integers can be written in decimal, hexadecimal `&H1F`, or binary `&B1010`.  `_` can be used as a digit separator, e.g. `1_000_000`
 * String literals use C style escapes, e.g. `"Line\n"`: `\a` `\b` `\f` `\n` `\r` `\t` `\v` `\\` `\"` `\'` `\?`, a UTF-8 code unit as `\xHH` or up to three octal digits, and a code point as `\uHHHH` or `\UHHHHHHHH`.  Any other escape, or a literal that is not valid UTF-8, is a compile error

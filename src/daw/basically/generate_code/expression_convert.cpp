@@ -23,7 +23,11 @@ namespace daw::basically::ast {
 			bool const from_signed = from.kind == check::TypeKind::SignedInteger;
 			bool const to_signed = to.kind == check::TypeKind::SignedInteger;
 			auto const wide_bits = ( from.bits > to.bits ? from.bits : to.bits ) + 1U;
-			auto *wide_type = llvm::Type::getIntNTy( state.ctx, wide_bits );
+			llvm::Type *wide_type = llvm::Type::getIntNTy( state.ctx, wide_bits );
+			if( auto *vector = llvm::dyn_cast<llvm::FixedVectorType>( v->getType( ) ); vector ) {
+				// Each lane is checked
+				wide_type = llvm::FixedVectorType::get( wide_type, vector->getNumElements( ) );
+			}
 			auto *wide = b.CreateIntCast( v, wide_type, from_signed );
 			auto min = to_signed ? llvm::APInt::getSignedMinValue( to.bits )
 			                     : llvm::APInt::getMinValue( to.bits );
@@ -76,6 +80,11 @@ namespace daw::basically::ast {
 		auto from = check::get_type_info( from_type );
 		auto to = check::get_type_info( checked_type );
 		auto *to_llvm = state.llvm_type( checked_type );
+		if( from.kind == check::TypeKind::Vector ) {
+			// Lane by lane, as their element types convert
+			from = check::type_info{ from.element, from.bits };
+			to = check::type_info{ to.element, to.bits };
+		}
 		if( from.kind == check::TypeKind::Byte or to.kind == check::TypeKind::Byte ) {
 			// Byte and the other 8 bit types have the same bits
 			return v;

@@ -54,6 +54,12 @@ namespace daw::basically::compile {
 		case check::TypeKind::Any:
 			// The error, with its type
 			return error_type( );
+		case check::TypeKind::Vector: {
+			auto *lane = info.element == check::TypeKind::Float
+			               ? ( info.bits == 32 ? llvm::Type::getFloatTy( ctx ) : llvm::Type::getDoubleTy( ctx ) )
+			               : llvm::Type::getIntNTy( ctx, info.bits );
+			return llvm::FixedVectorType::get( lane, info.lanes );
+		}
 		}
 		not_implemented( );
 	}
@@ -72,6 +78,17 @@ namespace daw::basically::compile {
 		if( from == to ) {
 			return v;
 		}
+		if( check::is_vector( to ) ) {
+			// A value copied into every lane, widened to the element first
+			auto *vector = llvm::cast<llvm::FixedVectorType>( llvm_type( to ) );
+			auto *lane = vector->getElementType( );
+			if( v->getType( ) != lane ) {
+				v = check::lane_is_float( to )  ? builder.CreateFPExt( v, lane )
+				    : check::lane_is_signed( to ) ? builder.CreateSExt( v, lane )
+				                                  : builder.CreateZExt( v, lane );
+			}
+			return builder.CreateVectorSplat( vector->getNumElements( ), v );
+		}
 		auto const info = check::get_type_info( from );
 		switch( info.kind ) {
 		case check::TypeKind::SignedInteger:
@@ -88,6 +105,7 @@ namespace daw::basically::compile {
 		case check::TypeKind::Array:
 		case check::TypeKind::Class:
 		case check::TypeKind::Any:
+		case check::TypeKind::Vector:
 			break;
 		}
 		not_implemented( );
@@ -288,6 +306,10 @@ namespace daw::basically::compile {
 	                                   daw::string_view name ) {
 		auto *f = builder.GetInsertBlock( )->getParent( );
 		auto const n = static_cast<std::string>( name );
+		if( condition->getType( )->isVectorTy( ) ) {
+			// A check of each lane of a vector fails when any lane does
+			condition = builder.CreateOrReduce( condition );
+		}
 		auto *trap = llvm::BasicBlock::Create( ctx, n, f );
 		auto *cont = llvm::BasicBlock::Create( ctx, n + ".ok", f );
 		builder.CreateCondBr( condition, trap, cont );
@@ -424,6 +446,19 @@ namespace daw::basically::compile {
 			                      argument_values( *ix->getter, indices ) );
 		}
 		if( auto const *ix = dynamic_cast<ast::ASTNodeExpressionIndex const *>( &e );
+		    ix and not ix->created_element and check::is_vector( ix->target->checked_type ) ) {
+			// A lane of a vector in memory, whose lanes are next to each other
+			auto const t = ix->target->checked_type;
+			if( check::lane_kind( t ) == check::TypeKind::Boolean ) {
+				impl::do_error( "A lane of a mask cannot be changed or passed as MUTABLE; use "
+				                "std.simd.Select to make another" );
+			}
+			auto *vector = address_of( *ix->target );
+			auto *lane = lane_index( *ix->target, *ix->indices[0] );
+			auto *lane_type = llvm::cast<llvm::FixedVectorType>( llvm_type( t ) )->getElementType( );
+			return builder.CreateGEP( lane_type, vector, lane );
+		}
+		if( auto const *ix = dynamic_cast<ast::ASTNodeExpressionIndex const *>( &e );
 		    ix and not ix->created_element ) {
 			auto *array = address_of( *ix->target );
 			auto *index = generate_as( *ix->indices[0], int64_type( ) );
@@ -507,6 +542,11 @@ namespace daw::basically::compile {
 			if( cv->target ) {
 				// The value's OPERATOR AS Type
 				(void)call( *cv->target, { }, address_of( *cv->expression ), dest );
+				return;
+			}
+			if( cv->function ) {
+				// A FUNCTION that makes the value
+				(void)call( *cv->function, { cv->expression.get( ) }, nullptr, dest );
 				return;
 			}
 			if( cv->constructor ) {
@@ -669,6 +709,7 @@ namespace daw::basically::compile {
 		case check::TypeKind::Char8:
 		case check::TypeKind::CodePoint:
 		case check::TypeKind::Handle:
+		case check::TypeKind::Vector:
 			return false;
 		}
 		return false;

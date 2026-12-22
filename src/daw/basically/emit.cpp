@@ -389,6 +389,9 @@ namespace daw::basically::compile {
 					args.push_back( "-l" + name.str( ) );
 				}
 			}
+			// The code generator can call C's math library, e.g. roundf for a
+			// vector of floats on a CPU without an instruction for it
+			args.push_back( "-lm" );
 			auto refs = std::vector<llvm::StringRef>( args.begin( ), args.end( ) );
 			auto message = std::string( );
 			auto const result = llvm::sys::ExecuteAndWait( *linker, refs, std::nullopt, { }, 0, 0, &message );
