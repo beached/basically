@@ -433,7 +433,7 @@ namespace daw::basically::check {
 					auto const t = types[n];
 					fail_if( is_any( t ), "Any can only be the type of a CATCH variable" );
 					full += ( n == 0 ? "" : ", " ) + type_name( t );
-					auto const element = is_array( t ) or is_fixed_array( t ) ? prog.types.element_of( t ) : t;
+					auto const element = prog.types.innermost( t );
 					of_handle = of_handle or is_handle( element );
 					if( auto it = class_instance_of.find( element->identifier ); it != class_instance_of.end( ) ) {
 						depth = std::max( depth, class_instances[it->second].depth + 1U );
@@ -453,6 +453,7 @@ namespace daw::basically::check {
 				copy->line = generic.line;
 				copy->file = generic.file;
 				copy->layout = generic.layout;
+					copy->is_sendable = generic.is_sendable;
 				copy->generic = &generic;
 				for( std::size_t n = 0; n < types.size( ); ++n ) {
 					copy->type_bindings.emplace_back( generic.type_params[n], types[n] );
@@ -770,7 +771,7 @@ namespace daw::basically::check {
 					// An array's elements are on the heap, so an array of a class,
 					// even this one, does not contain it.  A fixed array's elements
 					// are in place, so it does
-					if( auto *mc = class_of( is_fixed_array( t ) ? prog.types.element_of( t ) : t ); mc ) {
+					if( auto *mc = class_of( prog.types.in_place( t ) ); mc ) {
 						ensure_members( *mc );
 						bool const made = not m->rhs and m != ci.maybe;
 						fail_if( made and not mc->has_default_constructor,
@@ -779,8 +780,7 @@ namespace daw::basically::check {
 						                      what, mc->decl->name ) );
 						ensure_lifetime( *mc, made );
 					}
-					fail_if( ( is_handle( t ) or ( ( is_array( t ) or is_fixed_array( t ) ) and
-					                               is_handle( prog.types.element_of( t ) ) ) ) and
+					fail_if( is_handle( prog.types.innermost( t ) ) and
 					           m->access != Access::Private,
 					         what + " is a Handle, which is unsafe, so it must be PRIVATE" );
 					fail_if( ci.decl->layout == ClassLayout::C and not is_c_value( t ),
@@ -939,7 +939,9 @@ namespace daw::basically::check {
 					return { };
 				}
 				ensure_members_for_construction( *ci );
-				if( ci->copy_constructor ) {
+				// UNSAFE SENDABLE speaks for the class's own Handles.  Its other members,
+				// such as those of a generic class's types, still have to be sendable
+				if( ci->copy_constructor and not ci->decl->is_sendable ) {
 					return std::format( "{} has a copy constructor, so its copies can share what its Handle refers to",
 					                    type_name( t ) );
 				}
@@ -951,7 +953,7 @@ namespace daw::basically::check {
 				for( auto const *m : ci->members ) {
 					// A class that holds a Handle and cannot be copied is its only owner
 					auto const mt = m->checked_type;
-					if( not mt or is_handle( ( is_array( mt ) or is_fixed_array( mt ) ) ? prog.types.element_of( mt ) : mt ) ) {
+					if( not mt or is_handle( prog.types.innermost( mt ) ) ) {
 						continue;
 					}
 					if( auto why = not_sendable( mt, seen ); not why.empty( ) ) {
@@ -984,9 +986,7 @@ namespace daw::basically::check {
 						continue;
 					}
 					auto const &member = m->identifier->identifier_name;
-					if( is_handle( mt ) or
-					    ( ( is_array( mt ) or is_fixed_array( mt ) ) and
-					      is_handle( prog.types.element_of( mt ) ) ) ) {
+					if( is_handle( prog.types.innermost( mt ) ) ) {
 						ci.not_copyable_reason = std::format( "its member {} is a Handle", member );
 					} else if( not type_copyable( mt ) ) {
 						ci.not_copyable_reason =
@@ -1238,14 +1238,15 @@ namespace daw::basically::check {
 
 			/// The type a name refers to, or null when it is not a type
 			[[nodiscard]] TypePtr find_type( std::string_view name, unsigned rank ) {
+				if( name.ends_with( ']' ) ) {
+					// The identifier of an array of arrays, which was checked before
+					return prog.types.get( name, rank );
+				}
 				if( auto aliased = find_alias( name ); aliased ) {
 					if( rank == 0 ) {
 						return aliased;
 					}
-					fail_if( aliased->rank > 0 or is_fixed_array( aliased ),
-					         "Arrays of arrays are not supported; use a "
-					         "multidimensional array" );
-					return prog.types.get( aliased->identifier, rank );
+					return prog.types.get( aliased->display_name( ), rank );
 				}
 				auto info = type_info{ TypeKind::Boolean, 0 };
 				if( builtin_type_info( name, info ) ) {
@@ -1285,6 +1286,10 @@ namespace daw::basically::check {
 				fail_if( not name, "Unexpected type expression" );
 				if( not name->extent_exprs.empty( ) or not name->extents.empty( ) ) {
 					return resolve_fixed_type( *name );
+				}
+				if( name->element ) {
+					fail_if( name->rank > 1, "Multidimensional arrays are not supported yet" );
+					return prog.types.array_of( resolve_type( *name->element ) );
 				}
 				if( not name->type_args.empty( ) ) {
 					fail_if( name->rank > 1, "Multidimensional arrays are not supported yet" );
@@ -1326,18 +1331,19 @@ namespace daw::basically::check {
 			/// Type[const 3, 4]: the element type, and each size, which has to be a
 			/// positive constant the compiler can work out
 			[[nodiscard]] TypePtr resolve_fixed_type( ASTNodeExpressionTypeName &name ) {
-				fail_if( name.rank > 0, "Arrays of fixed arrays are not supported" );
 				auto element = TypePtr( );
 				if( auto *r = dynamic_cast<ASTNodeExpressionReflection *>( name.computed.get( ) ); r ) {
 					element = computed_type( *r, 0 );
+				} else if( name.element ) {
+					element = resolve_type( *name.element );
 				} else if( not name.type_args.empty( ) ) {
 					element = generic_type( name );
 				} else {
 					element = find_type( name.identifier, 0 );
 					fail_if( not element, std::format( "Unknown type {}", name.identifier ) );
 				}
-				fail_if( is_array( element ) or is_fixed_array( element ),
-				         std::format( "The elements of a fixed array cannot be arrays, as {} is; use "
+				fail_if( is_fixed_array( element ),
+				         std::format( "The elements of a fixed array cannot be fixed arrays, as {} is; use "
 				                      "more sizes, e.g. Int32[const 3, 4]",
 				                      type_name( element ) ) );
 				fail_if( is_any( element ), "Any can only be the type of a CATCH variable" );
@@ -1361,7 +1367,7 @@ namespace daw::basically::check {
 					fail_if( total > ( __int128{ 1 } << 40 ),
 					         "A fixed array cannot have more than 2^40 elements" );
 				}
-				return prog.types.get_fixed( element->identifier, extents );
+				return prog.types.get_fixed( element->display_name( ), extents );
 			}
 
 			/// The value of a fixed array's size: an integer constant, or +, -, *, /
@@ -1426,10 +1432,8 @@ namespace daw::basically::check {
 				}
 				fail_if( is_any( result ), "Any can only be the type of a CATCH variable" );
 				if( rank > 0 ) {
-					fail_if( result->rank > 0 or is_fixed_array( result ),
-					         "Arrays of arrays are not supported; use a "
-					         "multidimensional array" );
-					result = find_type( result->identifier, rank );
+					fail_if( rank > 1, "Multidimensional arrays are not supported yet" );
+					result = prog.types.array_of( result );
 				}
 				return result;
 			}
@@ -1834,6 +1838,9 @@ namespace daw::basically::check {
 			[[nodiscard]] static bool mentions( ASTNodeExpressionTypeName const &type, std::string const &name ) {
 				if( type.computed ) {
 					return false;
+				}
+				if( type.element ) {
+					return mentions( *type.element, name );
 				}
 				if( type.type_args.empty( ) ) {
 					return type.identifier == name;
@@ -2651,7 +2658,7 @@ namespace daw::basically::check {
 
 				/// Whether pattern is just one of the names
 				[[nodiscard]] std::optional<std::size_t> whole( ASTNodeExpressionTypeName const &pattern ) const {
-					if( pattern.computed or pattern.rank > 0 or not pattern.extents.empty( ) or
+					if( pattern.computed or pattern.element or pattern.rank > 0 or not pattern.extents.empty( ) or
 					    not pattern.extent_exprs.empty( ) or not pattern.type_args.empty( ) ) {
 						return std::nullopt;
 					}
@@ -2675,6 +2682,9 @@ namespace daw::basically::check {
 							return false;
 						}
 						t = self.prog.types.element_of( t );
+					}
+					if( pattern.element ) {
+						return match( *pattern.element, t );
 					}
 					if( pattern.type_args.empty( ) ) {
 						auto const n = *index_of( pattern.identifier );
@@ -2830,8 +2840,7 @@ namespace daw::basically::check {
 					copy->type_bindings.emplace_back( name, t );
 					// As for an untyped parameter, only code that can use a Handle can
 					// make one for it
-					copy->is_unsafe = copy->is_unsafe or is_handle( t ) or
-					                  ( is_array( t ) and is_handle( prog.types.element_of( t ) ) );
+					copy->is_unsafe = copy->is_unsafe or is_handle( prog.types.innermost( t ) );
 				};
 				for( std::size_t n = 0; n < deduced.size( ); ++n ) {
 					bind( f.type_params[n], deduced[n] );
@@ -3087,8 +3096,7 @@ namespace daw::basically::check {
 					auto const t = param->checked_type;
 					// As its instance for a Handle is
 					inside->is_unsafe = inside->is_unsafe or
-					                    ( t and ( is_handle( t ) or ( ( is_array( t ) or is_fixed_array( t ) ) and
-					                                                  is_handle( prog.types.element_of( t ) ) ) ) );
+					                    ( t and is_handle( prog.types.innermost( t ) ) );
 					declare( p.name, param.get( ) );
 					inside->params.push_back( std::move( param ) );
 				}
@@ -3220,8 +3228,7 @@ namespace daw::basically::check {
 						param->type->extents = arg_types[n]->extents;
 						// An instance for a Handle can only be called where Handles can be
 						// used, so it can use them too
-						if( is_handle( arg_types[n] ) or
-						    ( is_array( arg_types[n] ) and is_handle( prog.types.element_of( arg_types[n] ) ) ) ) {
+						if( is_handle( prog.types.innermost( arg_types[n] ) ) ) {
 							copy->is_unsafe = true;
 						}
 					}
@@ -3742,7 +3749,7 @@ namespace daw::basically::check {
 					if( call.params.size( ) == 1 ) {
 						require_convertible( check_expr( *call.params[0], t ), t,
 						                     std::format( "{}()", type_name( t ) ) );
-					} else if( auto *ci = is_fixed_array( t ) ? class_of( prog.types.element_of( t ) ) : nullptr; ci ) {
+					} else if( auto *ci = is_fixed_array( t ) ? class_of( prog.types.in_place( t ) ) : nullptr; ci ) {
 						ensure_members_for_construction( *ci );
 						fail_if( not ci->has_default_constructor,
 						         std::format( "{}() makes its elements, and CLASS {} has no constructor that takes no "
@@ -4270,13 +4277,10 @@ namespace daw::basically::check {
 			TypePtr check_index( ASTNodeExpressionIndex &ix, bool with_args ) {
 				{
 					if( auto element = named_type( *ix.target ); element ) {
-						fail_if( element->rank > 0,
-						         "Arrays of arrays are not supported; use a multidimensional "
-						         "array" );
 						fail_if( ix.indices.size( ) != 1,
 						         "Multidimensional arrays are not supported yet" );
 						check_int64( *ix.indices[0], "The number of elements" );
-						if( auto *ci = class_of( element ); ci and not with_args ) {
+						if( auto *ci = class_of( prog.types.in_place( element ) ); ci and not with_args ) {
 							ensure_members_for_construction( *ci );
 							fail_if( not ci->has_default_constructor,
 							         std::format( "{}[] needs constructor arguments, as CLASS {} has "
@@ -4287,9 +4291,9 @@ namespace daw::basically::check {
 						ix.created_element = element;
 						if( dynamic_cast<ASTNodeExpressionTypeName const *>( ix.target.get( ) ) ) {
 							// A generic class for types, which has the whole as its name
-							ix.target = daw::make_unique<ASTNodeIdentifier>( element->identifier );
+							ix.target = daw::make_unique<ASTNodeIdentifier>( element->display_name( ) );
 						}
-						return prog.types.get( element->identifier, 1 );
+						return prog.types.array_of( element );
 					}
 				}
 				auto t = check_expr( *ix.target, nullptr );
@@ -4370,8 +4374,17 @@ namespace daw::basically::check {
 				fail_if( args.size( ) > 1,
 				         std::format( "{}() takes at most one argument", type_name( element ) ) );
 				if( args.size( ) == 1 ) {
-					require_convertible( check_expr( *args[0], element ), element,
-					                     std::format( "{}()", type_name( element ) ) );
+					auto const given = check_expr( *args[0], element );
+					if( is_aggregate( element ) ) {
+						// Each element is a copy of it
+						fail_if( given != element, std::format( "Each element is a {}, not a {}", type_name( element ),
+						                                        given ? type_name( given ) : "value that is not there" ) );
+						fail_if( not type_copyable( element ),
+						         std::format( "Each element is a copy, and a {} cannot be copied", type_name( element ) ) );
+						c.copies = true;
+						return t;
+					}
+					require_convertible( given, element, std::format( "{}()", type_name( element ) ) );
 				}
 				return t;
 			}
@@ -4402,20 +4415,23 @@ namespace daw::basically::check {
 					                      type_name( common ), type_name( t ) ) );
 					common = c;
 				};
-				// Elements that are not literals decide the type literals take
+				// Elements that are not literals decide the type literals take, and the
+				// type of an empty array literal
+				auto takes_type = []( ASTNodeExpression const &e ) {
+					auto const *array = dynamic_cast<ASTNodeExpressionArrayLiteral const *>( strip_brackets( &e ) );
+					return is_untyped_literal( e ) or ( array and array->elements.empty( ) );
+				};
 				for( auto &e : a.elements ) {
-					if( not is_untyped_literal( *e ) ) {
+					if( not takes_type( *e ) ) {
 						merge( check_expr( *e, element_hint ) );
 					}
 				}
 				for( auto &e : a.elements ) {
-					if( is_untyped_literal( *e ) ) {
+					if( takes_type( *e ) ) {
 						merge( check_expr( *e, first ? nullptr : common ) );
 					}
 				}
-				fail_if( is_array( common ),
-				         "Arrays of arrays are not supported; use a multidimensional array" );
-				auto const result = prog.types.get( common->identifier, 1 );
+				auto const result = prog.types.array_of( common );
 				// Constant elements can be in read-only data, which the array
 				// borrows until it is changed
 				auto const kind = get_type_info( common ).kind;
@@ -5470,7 +5486,7 @@ namespace daw::basically::check {
 				case ArrayMethod::Pop:
 					return element;
 				case ArrayMethod::Resize:
-					if( auto *ci = class_of( element ); ci ) {
+					if( auto *ci = class_of( prog.types.in_place( element ) ); ci ) {
 						ensure_members_for_construction( *ci );
 						fail_if( not ci->has_default_constructor,
 						         std::format( "Resize() adds default constructed elements, and CLASS "
@@ -6530,7 +6546,7 @@ namespace daw::basically::check {
 					}
 				}
 				fail_if( not t, std::format( "VAR {} needs a type or a value", name ) );
-				if( auto *ci = class_of( is_fixed_array( t ) ? prog.types.element_of( t ) : t ); ci ) {
+				if( auto *ci = class_of( prog.types.in_place( t ) ); ci ) {
 					ensure_members( *ci );
 					fail_if( not v.rhs and not ci->has_default_constructor,
 					         std::format( "VAR {} needs a value, as CLASS {} has no constructor "
@@ -6809,7 +6825,7 @@ namespace daw::basically::check {
 				if( auto *p = dynamic_cast<ASTNodeStatementAlias *>( &n ); p ) {
 					auto &s = ctx ? ctx->scopes.back( ) : globals;
 					auto const *named = dynamic_cast<ASTNodeExpressionTypeName const *>( p->aliased_to.get( ) );
-					if( named and named->rank == 0 and not named->computed and named->type_args.empty( ) and
+					if( named and named->rank == 0 and not named->element and not named->computed and named->type_args.empty( ) and
 					    not find_type( named->identifier, 0 ) ) {
 						// Not a type, so a function.  At the top level, the functions are
 						// not known yet, so it is checked once they are

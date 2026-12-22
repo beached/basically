@@ -879,8 +879,7 @@ namespace daw::basically::compile {
 		if( copyable( t ) ) {
 			return;
 		}
-		auto const element = check::is_array( t ) or check::is_fixed_array( t ) ? element_of( t ) : t;
-		auto const &ci = class_info( element );
+		auto const &ci = class_info( prog->types.innermost( t ) );
 		auto why = std::string( );
 		while( auto const *b = dynamic_cast<ast::ASTNodeExpressionBracketed const *>( e ) ) {
 			e = b->expression.get( );

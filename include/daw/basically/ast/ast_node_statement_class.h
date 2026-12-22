@@ -33,6 +33,9 @@ namespace daw::basically::ast {
 	struct ASTNodeStatementClass : ASTNode {
 		std::string name;
 		ClassLayout layout = ClassLayout::Compiler;
+		/// UNSAFE SENDABLE: several threads can use what its Handles refer to, so
+		/// it can be given to another thread though it has a copy constructor
+		bool is_sendable = false;
 		daw::vector<ASTNodeStatementVarPtr> variables{ };
 		daw::vector<ASTNodeStatementFunctionPtr> functions{ };
 		/// The [] and []= index operators

@@ -1,4 +1,4 @@
-' EXPECT: error In CLASS A( of Int32[] ): Arrays of arrays are not supported
+' EXPECT: exit 0
 class A( of T )
 	var x as T[]
 endclass

@@ -330,12 +330,22 @@ namespace daw::basically::ast {
 		if( auto const *m = r and r->query == "typeof" ? member_of( r->params[0].get( ) ) : nullptr;
 		    m and not current_expansion->functions ) {
 			// std.refl.typeof( m ) is the member's type
-			auto result = daw::make_unique<ASTNodeExpressionTypeName>( m->type, m->rank + rank );
-			result->extents = m->extents;
+			auto type = daw::make_unique<ASTNodeExpressionTypeName>( m->type, m->rank );
+			type->extents = m->extents;
+			if( rank == 0 and extent_exprs.empty( ) ) {
+				return type;
+			}
+			// std.refl.typeof( m )[], an array of them
+			auto result = daw::make_unique<ASTNodeExpressionTypeName>( "", rank );
+			result->element = std::move( type );
+			for( auto const &e : extent_exprs ) {
+				result->extent_exprs.push_back( clone_node( e ) );
+			}
 			return result;
 		}
 		auto result = daw::make_unique<ASTNodeExpressionTypeName>( identifier, rank );
 		result->computed = clone_node( computed );
+		result->element = clone_node( element );
 		for( auto const &t : type_args ) {
 			result->type_args.push_back( clone_node( t ) );
 		}

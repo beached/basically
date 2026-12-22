@@ -48,6 +48,11 @@ namespace daw::basically::ast {
 		/// The checking pass's interned type of one has the whole text as its
 		/// identifier instead
 		daw::vector<daw::unique_ptr<ASTNodeExpressionTypeName>> type_args{ };
+		/// For an array of arrays as written, such as Int32[][], the type of its
+		/// elements, Int32[], and then the identifier is empty.  The checking pass's
+		/// interned type of one has the element type's whole name as its identifier
+		/// instead
+		daw::unique_ptr<ASTNodeExpressionTypeName> element{ };
 		/// For a fixed array, Type[const 3, 4], the size of each dimension as
 		/// written, which the checking pass works out
 		daw::vector<ASTNodeExpressionPtr> extent_exprs{ };
@@ -76,7 +81,7 @@ namespace daw::basically::ast {
 
 		/// The name as written in source, e.g. Int32[,] or Int32[const 3, 4]
 		[[nodiscard]] std::string display_name( ) const {
-			auto result = identifier;
+			auto result = element ? element->display_name( ) : identifier;
 			if( not type_args.empty( ) ) {
 				result += "( of ";
 				for( std::size_t n = 0; n < type_args.size( ); ++n ) {

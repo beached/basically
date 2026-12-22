@@ -305,40 +305,35 @@ namespace daw::basically::parser {
 			return result;
 		}
 
-		/// The array dimensions that can follow a type's name, and the type
+		/// The array dimensions that can follow a type, and the type.  Each after
+		/// the first makes an array of what is before it: Int32[][] is an array of
+		/// Int32[]
 		[[nodiscard]] ast::ASTNodeExpressionTypeNamePtr
-		parse_type_suffix( lexer_range &lex_parts, parser_state &state, std::string const &name,
-		                   ast::ASTNodeExpressionReflectionPtr computed ) {
-			unsigned rank = 0;
-			auto extents = daw::vector<ast::ASTNodeExpressionPtr>( );
-			if( lex_parts[0].type == LexTypes::LeftSquareBracket and
-			    lex_parts[1].type == LexTypes::Const ) {
-				// A fixed array, Type[const 3, 4]: its sizes are constants the
-				// checking pass works out
-				lex_parts.remove_prefix( 2 );
-				extents.push_back(
-				  parse_expression<LexTypes::Comma, LexTypes::RightSquareBracket>( lex_parts, state ) );
-				while( accept( lex_parts, LexTypes::Comma ) ) {
-					extents.push_back(
-					  parse_expression<LexTypes::Comma, LexTypes::RightSquareBracket>( lex_parts, state ) );
+		parse_type_suffix( lexer_range &lex_parts, parser_state &state, ast::ASTNodeExpressionTypeNamePtr type ) {
+			while( starts_array_type( lex_parts ) ) {
+				if( type->rank > 0 or not type->extent_exprs.empty( ) ) {
+					auto array = daw::make_unique<ast::ASTNodeExpressionTypeName>( "" );
+					array->element = std::move( type );
+					type = std::move( array );
 				}
-				expect( lex_parts, LexTypes::RightSquareBracket,
-				        "Expected ] at end of fixed array type" );
-			} else if( lex_parts[0].type == LexTypes::LeftSquareBracket and
-			    ( lex_parts[1].type == LexTypes::RightSquareBracket or
-			      lex_parts[1].type == LexTypes::Comma ) ) {
 				lex_parts.remove_prefix( );
-				rank = 1;
-				while( accept( lex_parts, LexTypes::Comma ) ) {
-					++rank;
+				if( accept( lex_parts, LexTypes::Const ) ) {
+					// A fixed array, Type[const 3, 4]: its sizes are constants the
+					// checking pass works out
+					do {
+						type->extent_exprs.push_back(
+						  parse_expression<LexTypes::Comma, LexTypes::RightSquareBracket>( lex_parts, state ) );
+					} while( accept( lex_parts, LexTypes::Comma ) );
+					expect( lex_parts, LexTypes::RightSquareBracket, "Expected ] at end of fixed array type" );
+					continue;
 				}
-				expect( lex_parts, LexTypes::RightSquareBracket,
-				        "Expected ] at end of array type" );
+				type->rank = 1;
+				while( accept( lex_parts, LexTypes::Comma ) ) {
+					++type->rank;
+				}
+				expect( lex_parts, LexTypes::RightSquareBracket, "Expected ] at end of array type" );
 			}
-			auto result = daw::make_unique<ast::ASTNodeExpressionTypeName>( name, rank );
-			result->computed = std::move( computed );
-			result->extent_exprs = std::move( extents );
-			return result;
+			return type;
 		}
 
 		/// Type, Type[] or Type[,].  std.refl.typeof( expression ) and
@@ -358,12 +353,13 @@ namespace daw::basically::parser {
 				name += "( ... )";
 			}
 			if( not computed and starts_type_arguments( lex_parts ) ) {
-				auto types = parse_type_arguments( lex_parts, state );
-				auto result = parse_type_suffix( lex_parts, state, name, nullptr );
-				result->type_args = std::move( types );
-				return result;
+				auto result = daw::make_unique<ast::ASTNodeExpressionTypeName>( name );
+				result->type_args = parse_type_arguments( lex_parts, state );
+				return parse_type_suffix( lex_parts, state, std::move( result ) );
 			}
-			return parse_type_suffix( lex_parts, state, name, std::move( computed ) );
+			auto result = daw::make_unique<ast::ASTNodeExpressionTypeName>( name );
+			result->computed = std::move( computed );
+			return parse_type_suffix( lex_parts, state, std::move( result ) );
 		}
 
 		/// Parse a &H hexadecimal or &B binary integer literal
@@ -526,7 +522,9 @@ namespace daw::basically::parser {
 					auto const query = name.substr( reflection_prefix.size( ) );
 					auto result = parse_reflection( lex_parts, state, query );
 					if( ( query == "typeof" or query == "elementtype" ) and starts_array_type( lex_parts ) ) {
-						return parse_type_suffix( lex_parts, state, name + "( ... )", std::move( result ) );
+						auto type = daw::make_unique<ast::ASTNodeExpressionTypeName>( name + "( ... )" );
+						type->computed = std::move( result );
+						return parse_type_suffix( lex_parts, state, std::move( type ) );
 					}
 					return result;
 				}
@@ -535,12 +533,10 @@ namespace daw::basically::parser {
 					// otherwise it is a type
 					auto types = parse_type_arguments( lex_parts, state );
 					bool const constructs = lex_parts[0].type == LexTypes::LeftBracket;
-					auto type = constructs or not starts_array_type( lex_parts )
-					              ? daw::make_unique<ast::ASTNodeExpressionTypeName>( name )
-					              : parse_type_suffix( lex_parts, state, name, nullptr );
+					auto type = daw::make_unique<ast::ASTNodeExpressionTypeName>( name );
 					type->type_args = std::move( types );
 					if( not constructs ) {
-						return type;
+						return parse_type_suffix( lex_parts, state, std::move( type ) );
 					}
 					auto result = daw::make_unique<ast::ASTNodeExpressionFunctionCall>(
 					  type->display_name( ), parse_call_arguments( lex_parts, state ) );
@@ -548,8 +544,8 @@ namespace daw::basically::parser {
 					return result;
 				}
 				if( starts_array_type( lex_parts ) ) {
-					// Int32[], as the argument of a Type CONST parameter
-					return parse_type_suffix( lex_parts, state, name, nullptr );
+					// Int32[], as the argument of a Type CONST parameter, or before [count]
+					return parse_type_suffix( lex_parts, state, daw::make_unique<ast::ASTNodeExpressionTypeName>( name ) );
 				}
 				if( lex_parts[0].type == LexTypes::LeftBracket ) {
 					auto result = daw::make_unique<ast::ASTNodeExpressionFunctionCall>(
@@ -2103,6 +2099,15 @@ namespace daw::basically::parser {
 				lex_parts.remove_prefix( );
 				layout = ast::ClassLayout::C;
 			}
+			bool is_sendable = false;
+			if( accept( lex_parts, LexTypes::Unsafe ) ) {
+				daw_fail_if( not is_word( lex_parts[0], "SENDABLE" ), "Expected SENDABLE after UNSAFE" );
+				lex_parts.remove_prefix( );
+				is_sendable = true;
+			}
+			daw_fail_if( is_word( lex_parts[0], "SENDABLE" ),
+			             "Write UNSAFE SENDABLE, as the compiler cannot check that several threads can use what "
+			             "the class's Handles refer to" );
 			auto where = ast::ASTNodeExpressionPtr( );
 			parse_where( lex_parts, state, where );
 			daw_fail_if( where and type_params.empty( ),
@@ -2112,6 +2117,7 @@ namespace daw::basically::parser {
 			result->type_params = std::move( type_params );
 			result->where = std::move( where );
 			result->layout = layout;
+			result->is_sendable = is_sendable;
 			while( not accept( lex_parts, LexTypes::EndClass ) ) {
 				if( accept( lex_parts, LexTypes::EndOfLine ) ) {
 					continue;

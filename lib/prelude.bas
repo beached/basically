@@ -1887,10 +1887,152 @@ declare function __TaskTake intrinsic "task_take" ( from mutable )
 declare function __TaskStart lib "basically_runtime" alias "basically_task_start" ( task as Handle )
 declare function __TaskDrop lib "basically_runtime" alias "basically_task_drop" ( task as Handle )
 declare function __TaskDetach lib "basically_runtime" alias "basically_task_detach" ( task as Handle )
+declare function __TaskSetToken lib "basically_runtime" alias "basically_task_set_token" ( task as Handle, token as Handle )
+declare function __TaskToken lib "basically_runtime" alias "basically_task_token" ( task as Handle ) as Handle
+declare function __TaskWaitUntil lib "basically_runtime" alias "basically_task_wait_until" ( task as Handle, time as Int64 ) as Boolean
+declare function __TaskStartAfter lib "basically_runtime" alias "basically_task_start_after" ( task as Handle, first as Handle )
+declare function __TasksWait lib "basically_runtime" alias "basically_tasks_wait" ( tasks as Handle[], count as Int64, until_error as Boolean ) as Int64
+declare function __TokenOfTasks lib "basically_runtime" alias "basically_token_of_tasks" ( tasks as Handle[], count as Int64 ) as Handle
+declare function __TaskThreads lib "basically_runtime" alias "basically_task_threads" ( ) as Int64
+declare function __TokenNew lib "basically_runtime" alias "basically_token_new" ( parent as Handle ) as Handle
+declare function __TokenRetain lib "basically_runtime" alias "basically_token_retain" ( token as Handle )
+declare function __TokenRelease lib "basically_runtime" alias "basically_token_release" ( token as Handle )
+declare function __TokenCancelAt lib "basically_runtime" alias "basically_token_cancel_at" ( token as Handle, time as Int64 )
+declare function __TokenIsCancelled lib "basically_runtime" alias "basically_token_is_cancelled" ( token as Handle ) as Boolean
+declare function __TokenSleep lib "basically_runtime" alias "basically_token_sleep" ( token as Handle, duration as Int64 )
+declare function __TimeAfter lib "basically_runtime" alias "basically_time_after" ( duration as Int64 ) as Int64
+
+namespace std.time
+	' A length of time
+	class Duration
+		private var nanoseconds = 0
+
+		function Duration( )
+		endfunction
+
+		function Duration( nanoseconds as Int64 )
+			self.nanoseconds = nanoseconds
+		endfunction
+
+		function Nanoseconds( ) as Int64
+			return nanoseconds
+		endfunction
+	endclass
+
+	function Seconds( count as Int64 ) as std.time.Duration
+		return std.time.Duration( count * 1000000000 )
+	endfunction
+
+	function Seconds( count as Float64 ) as std.time.Duration
+		return std.time.Duration( ( count * 1000000000.0 ) as Int64 )
+	endfunction
+
+	function Milliseconds( count as Int64 ) as std.time.Duration
+		return std.time.Duration( count * 1000000 )
+	endfunction
+
+	' Does nothing for at least that long
+	unsafe function Sleep( time as std.time.Duration )
+		__TokenSleep( __AddressHandle( 0 ), time.Nanoseconds( ) )
+	endfunction
+endnamespace
+
+namespace std.task
+	' What token.Check( ) throws
+	class CancelledError
+		function Message( ) as String
+			return "The task was cancelled"
+		endfunction
+	endclass
+
+	' What waiting for a task from std.task.Timeout throws when it took too long
+	class TimeoutError
+		function Message( ) as String
+			return "The task took too long"
+		endfunction
+	endclass
+
+	' Says when work is not wanted any more.  Copies are the same token.  The
+	' runtime library's token has a count of them, and can be used by several
+	' threads at once
+	class Token unsafe sendable
+		private var state as Handle
+
+		unsafe function Token( )
+			state = __TokenNew( __AddressHandle( 0 ) )
+		endfunction
+
+		unsafe function Token( other as std.task.Token )
+			state = other.state
+			if not IsNull( state ) then
+				__TokenRetain( state )
+			endif
+		endfunction
+
+		' Takes over a reference to the runtime library's token.  A null one is
+		' never cancelled
+		unsafe function Token( state as Handle )
+			self.state = state
+		endfunction
+
+		unsafe function ~Token( )
+			if not IsNull( state ) then
+				__TokenRelease( state )
+			endif
+		endfunction
+
+		unsafe function __State( ) as Handle
+			return state
+		endfunction
+
+		unsafe function __CancelAt( time as Int64 )
+			__TokenCancelAt( state, time )
+		endfunction
+
+		' Cancels it, and those that come from it
+		unsafe function Cancel( )
+			__TokenCancelAt( state, 0 )
+		endfunction
+
+		unsafe function IsCancelled( ) as Boolean
+			return __TokenIsCancelled( state )
+		endfunction
+
+		' Throws a CancelledError when it is cancelled
+		function Check( )
+			if IsCancelled( ) then
+				throw std.task.CancelledError( )
+			endif
+		endfunction
+
+		' Sleeps, but throws a CancelledError as soon as it is cancelled
+		unsafe function Sleep( time as std.time.Duration )
+			__TokenSleep( state, time.Nanoseconds( ) )
+			Check( )
+		endfunction
+
+		' A token that is cancelled when this one is, but can be cancelled on its
+		' own
+		unsafe function Child( ) as std.task.Token
+			return std.task.Token( __TokenNew( state ) )
+		endfunction
+
+		' One that also cancels itself after a time
+		unsafe function Child( time as std.time.Duration ) as std.task.Token
+			var result = std.task.Token( __TokenNew( state ) )
+			result.__CancelAt( __TimeAfter( time.Nanoseconds( ) ) )
+			return result
+		endfunction
+	endclass
+
+	unsafe function __NoToken( ) as std.task.Token
+		return std.task.Token( __AddressHandle( 0 ) )
+	endfunction
+endnamespace
 
 ' The only owner of work that another thread does, whose result is a T.  When it
-' is destroyed, work that has not started never does, and work that has is waited
-' for
+' is destroyed, work that has not started never does, and work that has is
+' cancelled and waited for
 class Task( of T )
 	private var task as Handle
 
@@ -1908,6 +2050,18 @@ class Task( of T )
 		__TaskDetach( task )
 		task = __AddressHandle( 0 )
 	endfunction
+
+	unsafe function __Token( ) as std.task.Token
+		return std.task.Token( __TaskToken( task ) )
+	endfunction
+
+	unsafe function __Handle( ) as Handle
+		return task
+	endfunction
+
+	unsafe function __DoneBy( time as Int64 ) as Boolean
+		return __TaskWaitUntil( task, time )
+	endfunction
 endclass
 
 namespace std.task
@@ -1915,35 +2069,369 @@ namespace std.task
 	class Done
 	endclass
 
-	function __HasResult( F as Type const ) as Boolean
-		return std.refl.valid( std.refl.sendable( std.refl.typeof( std.refl.value( F )( ) ) ) )
-	endfunction
-
 	function __TakesNothing( F as Type const ) as Boolean
 		return std.refl.valid( std.refl.value( F )( ) )
 	endfunction
 
-	' Calls work, which takes no arguments, in another thread.  It has its own
-	' copies of the variables it uses, or they are moved into it
-	unsafe function Run( of F )( work as F ) where std.task.__TakesNothing( F ) and std.refl.sendable( F ) and std.task.__HasResult( F ) and std.refl.sendable( std.refl.typeof( work( ) ) )
+	function __TakesToken( F as Type const ) as Boolean
+		return not std.task.__TakesNothing( F ) and std.refl.valid( std.refl.value( F )( std.refl.value( std.task.Token ) ) )
+	endfunction
+
+	function __HasResult( F as Type const ) as Boolean
+		return std.refl.valid( std.refl.sendable( std.refl.typeof( std.refl.value( F )( ) ) ) )
+	endfunction
+
+	function __HasTokenResult( F as Type const ) as Boolean
+		return std.refl.valid( std.refl.sendable( std.refl.typeof( std.refl.value( F )( std.refl.value( std.task.Token ) ) ) ) )
+	endfunction
+
+	' What work has to take
+	function __TakesNothingOrToken( F as Type const ) as Boolean
+		return std.task.__TakesNothing( F ) or std.task.__TakesToken( F )
+	endfunction
+
+	' The result, if there is one, can be given to the thread that waits
+	function __SendsResult( F as Type const ) as Boolean
+		if std.task.__TakesNothing( F ) then
+			return not std.task.__HasResult( F ) or std.refl.sendable( std.refl.typeof( std.refl.value( F )( ) ) )
+		endif
+		return not std.task.__HasTokenResult( F ) or std.refl.sendable( std.refl.typeof( std.refl.value( F )( std.refl.value( std.task.Token ) ) ) )
+	endfunction
+
+	' A task that dropping cancels token for.  One that is not started runs in the
+	' thread that waits for it
+	unsafe function __Make( of F )( work as F, token as std.task.Token, starts as Boolean )
 		var held = __Maybe( of F )( )
 		held.value = work
 		var task = __TaskNew( held )
-		__TaskStart( task )
+		__TaskSetToken( task, token.__State( ) )
+		if starts then
+			__TaskStart( task )
+		endif
 		return Task( of std.refl.typeof( work( ) ) )( task )
 	endfunction
 
-	function Run( of F )( work as F ) where std.task.__TakesNothing( F ) and std.refl.sendable( F ) and not std.task.__HasResult( F )
-		return std.task.Run( function( ) as std.task.Done
+	' Calls work in another thread.  It takes no arguments, or a token that says
+	' when its result is not wanted any more, which is also when parent is
+	' cancelled.  It has its own copies of the variables it uses, or they are moved
+	' into it
+	function Run( of F )( work as F, parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( F ) and std.task.__TakesNothingOrToken( F ) and std.task.__SendsResult( F ) and std.task.__TakesNothing( F ) and std.task.__HasResult( F )
+		return std.task.__Make( work, parent.Child( ), true )
+	endfunction
+
+	function Run( of F )( work as F, parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( F ) and std.task.__TakesNothingOrToken( F ) and std.task.__SendsResult( F ) and std.task.__TakesNothing( F ) and not std.task.__HasResult( F )
+		return std.task.__Make( function( ) as std.task.Done
 			work( )
 			return std.task.Done( )
-		endfunction )
+		endfunction, parent.Child( ), true )
+	endfunction
+
+	function Run( of F )( work as F, parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( F ) and std.task.__TakesNothingOrToken( F ) and std.task.__SendsResult( F ) and std.task.__TakesToken( F ) and std.task.__HasTokenResult( F )
+		var token = parent.Child( )
+		return std.task.__Make( function( ) work( token ), token, true )
+	endfunction
+
+	function Run( of F )( work as F, parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( F ) and std.task.__TakesNothingOrToken( F ) and std.task.__SendsResult( F ) and std.task.__TakesToken( F ) and not std.task.__HasTokenResult( F )
+		var token = parent.Child( )
+		return std.task.__Make( function( ) as std.task.Done
+			work( token )
+			return std.task.Done( )
+		endfunction, token, true )
 	endfunction
 
 	' Waits for the task, and gives its result or throws the error it threw
 	function Wait( of T )( task as Task( of T ) ) as T
 		var mine = task
 		return __TaskTake( mine )
+	endfunction
+
+	' Waits for at most time, and gives whether the task is done.  The task goes
+	' on either way
+	unsafe function WaitFor( of T )( task as Task( of T ), time as std.time.Duration ) as Boolean
+		return task.__DoneBy( __TimeAfter( time.Nanoseconds( ) ) )
+	endfunction
+
+	' Cancels the task's token.  Work that does not look at it goes on
+	function Cancel( of T )( task as Task( of T ) )
+		var token = task.__Token( )
+		token.Cancel( )
+	endfunction
+
+	' The task, but waiting for it throws a TimeoutError when it is not done time
+	' from now.  It is then cancelled, and ends on its own
+	unsafe function Timeout( of T )( task as Task( of T ), time as std.time.Duration ) as Task( of T )
+		var mine = task
+		var deadline = __TimeAfter( time.Nanoseconds( ) )
+		var token = mine.__Token( )
+		token.__CancelAt( deadline )
+		return std.task.__Make( function( ) as T
+			if not mine.__DoneBy( deadline ) then
+				var late = mine.__Token( )
+				late.Cancel( )
+				mine.__Detach( )
+				throw std.task.TimeoutError( )
+			endif
+			return __TaskTake( mine )
+		endfunction, token, false )
+	endfunction
+
+	unsafe function __Handles( of T )( tasks as Task( of T )[] ) as Handle[]
+		var result as Handle[]
+		for i = 0 to tasks.Size( )
+			result.Append( tasks[i].__Handle( ) )
+		next
+		return result
+	endfunction
+
+	' A token for a task that uses the results of others, and cancels them with it
+	unsafe function __TokenFor( of T )( tasks as Task( of T )[] ) as std.task.Token
+		return std.task.Token( __TokenOfTasks( std.task.__Handles( tasks ), tasks.Size( ) ) )
+	endfunction
+
+	unsafe function __TokenAfter( of T )( task as Task( of T ) ) as std.task.Token
+		var handles as Handle[]
+		handles.Append( task.__Handle( ) )
+		return std.task.Token( __TokenOfTasks( handles, 1 ) )
+	endfunction
+
+	' Waits until all are done, or a task that ends the wait is: any, or with
+	' until_error one that threw.  Gives its index, or -1
+	unsafe function __FirstOf( of T )( tasks as Task( of T )[], until_error as Boolean ) as Int64
+		return __TasksWait( std.task.__Handles( tasks ), tasks.Size( ), until_error )
+	endfunction
+
+	' Whether work takes a T, and maybe a token, and whether it then has a result
+	function __TakesOne( F as Type const, T as Type const ) as Boolean
+		return std.refl.valid( std.refl.value( F )( std.refl.value( T ) ) )
+	endfunction
+
+	function __TakesOneAndToken( F as Type const, T as Type const ) as Boolean
+		return not std.task.__TakesOne( F, T ) and std.refl.valid( std.refl.value( F )( std.refl.value( T ), std.refl.value( std.task.Token ) ) )
+	endfunction
+
+	function __OneHasResult( F as Type const, T as Type const ) as Boolean
+		return std.refl.valid( std.refl.sendable( std.refl.typeof( std.refl.value( F )( std.refl.value( T ) ) ) ) )
+	endfunction
+
+	function __OneAndTokenHasResult( F as Type const, T as Type const ) as Boolean
+		return std.refl.valid( std.refl.sendable( std.refl.typeof( std.refl.value( F )( std.refl.value( T ), std.refl.value( std.task.Token ) ) ) ) )
+	endfunction
+
+	' Calls work with the value, and the token when it takes one.  With no result,
+	' gives a Done
+	function __Apply( of F, T )( work as F, value as T, token as std.task.Token ) where std.task.__TakesOne( F, T ) and std.task.__OneHasResult( F, T )
+		return work( value )
+	endfunction
+
+	function __Apply( of F, T )( work as F, value as T, token as std.task.Token ) where std.task.__TakesOne( F, T ) and not std.task.__OneHasResult( F, T )
+		work( value )
+		return std.task.Done( )
+	endfunction
+
+	function __Apply( of F, T )( work as F, value as T, token as std.task.Token ) where std.task.__TakesOneAndToken( F, T ) and std.task.__OneAndTokenHasResult( F, T )
+		return work( value, token )
+	endfunction
+
+	function __Apply( of F, T )( work as F, value as T, token as std.task.Token ) where std.task.__TakesOneAndToken( F, T ) and not std.task.__OneAndTokenHasResult( F, T )
+		work( value, token )
+		return std.task.Done( )
+	endfunction
+
+	function __Give( of F )( work as F ) where std.task.__TakesNothing( F ) and std.task.__HasResult( F )
+		return work( )
+	endfunction
+
+	function __Give( of F )( work as F ) where std.task.__TakesNothing( F ) and not std.task.__HasResult( F )
+		work( )
+		return std.task.Done( )
+	endfunction
+
+	' What work has to take after a task with a T, or for a T error
+	function __TakesValue( F as Type const, T as Type const ) as Boolean
+		return std.task.__TakesOne( F, T ) or std.task.__TakesOneAndToken( F, T )
+	endfunction
+
+	function __SendsApplied( F as Type const, T as Type const ) as Boolean
+		return std.refl.sendable( std.refl.typeof( std.task.__Apply( std.refl.value( F ), std.refl.value( T ), std.refl.value( std.task.Token ) ) ) )
+	endfunction
+
+	' Calls work with the task's result when it is done, in another thread, and
+	' gives a task for what work gives.  When the task throws, work is not called
+	' and the error is the new task's
+	unsafe function AndThen( of T, F )( task as Task( of T ), work as F ) where std.refl.sendable( F ) and std.task.__TakesValue( F, T ) and std.task.__SendsApplied( F, T )
+		var mine = task
+		var first = mine.__Handle( )
+		var token = std.task.__TokenAfter( mine )
+		var result = std.task.__Make( function( ) std.task.__Apply( work, __TaskTake( mine ), token ), token, false )
+		__TaskStartAfter( result.__Handle( ), first )
+		return result
+	endfunction
+
+	' The task, but when it throws an E, the result is what work gives for the
+	' error.  Other errors are the new task's
+	unsafe function Recover( of T, F )( task as Task( of T ), E as Type const, work as F ) as Task( of T ) where std.refl.sendable( F ) and std.task.__TakesValue( F, E ) and std.refl.typeof( std.task.__Apply( work, std.refl.value( E ), std.refl.value( std.task.Token ) ) ) is T
+		var mine = task
+		var first = mine.__Handle( )
+		var token = std.task.__TokenAfter( mine )
+		var result = std.task.__Make( function( ) as T
+			var given = Optional( of T )( )
+			try
+				given = std.Some( __TaskTake( mine ) )
+			catch( e as E )
+				given = std.Some( std.task.__Apply( work, e, token ) )
+			endtry
+			return given.Take( )
+		endfunction, token, false )
+		__TaskStartAfter( result.__Handle( ), first )
+		return result
+	endfunction
+
+	' The same for any error, which work is not given.  When it is the new task that
+	' was cancelled, nothing wants its result, so work is not called
+	unsafe function Recover( of T, F )( task as Task( of T ), work as F ) as Task( of T ) where std.refl.sendable( F ) and std.task.__TakesNothing( F ) and std.refl.typeof( std.task.__Give( work ) ) is T
+		var mine = task
+		var first = mine.__Handle( )
+		var token = std.task.__TokenAfter( mine )
+		var result = std.task.__Make( function( ) as T
+			var given = Optional( of T )( )
+			try
+				given = std.Some( __TaskTake( mine ) )
+			catch( e )
+				if token.IsCancelled( ) then
+					throw e
+				endif
+				given = std.Some( std.task.__Give( work ) )
+			endtry
+			return given.Take( )
+		endfunction, token, false )
+		__TaskStartAfter( result.__Handle( ), first )
+		return result
+	endfunction
+
+	' A task for the results of all, in the same order.  When one throws, waiting
+	' for the new task throws the first error, and the others are cancelled
+	unsafe function All( of T )( tasks as Task( of T )[] ) as Task( of T[] )
+		var mine = tasks
+		var token = std.task.__TokenFor( mine )
+		return std.task.__Make( function( ) as T[]
+			var results as T[]
+			var failed = std.task.__FirstOf( mine, true )
+			if failed >= 0 then
+				token.Cancel( )
+				results.Append( __TaskTake( mine[failed] ) )
+			endif
+			for i = 0 to mine.Size( )
+				results.Append( __TaskTake( mine[i] ) )
+			next
+			return results
+		endfunction, token, false )
+	endfunction
+
+	' A task for the result, or error, of the first that is done.  The others are
+	' then cancelled, and end on their own.  With no tasks, a precondition violation
+	unsafe function Race( of T )( tasks as Task( of T )[] ) as Task( of T )
+		if tasks.Size( ) = 0 then
+			PreconditionViolation( )
+		endif
+		var mine = tasks
+		var token = std.task.__TokenFor( mine )
+		return std.task.__Make( function( ) as T
+			var first = std.task.__FirstOf( mine, false )
+			token.Cancel( )
+			for i = 0 to mine.Size( )
+				if i <> first then
+					mine[i].__Detach( )
+				endif
+			next
+			return __TaskTake( mine[first] )
+		endfunction, token, false )
+	endfunction
+
+	' Whether copying a T copies its bytes, which is faster than moving each
+	function __IsPlain( T as Type const ) as Boolean
+		return not std.refl.isclass( T ) and not std.refl.valid( std.refl.rank( T ) )
+	endfunction
+
+	' The results of work for a part of an array.  The part is in order when its
+	' elements are plain, and otherwise from last to first, so that each can be
+	' moved to work
+	function __MapPiece( of T, F )( piece as T[], work as F, token as std.task.Token )
+		var results as std.refl.typeof( std.task.__Apply( work, std.refl.value( T ), token ) )[]
+		results.Reserve( piece.Size( ) )
+		if std.task.__IsPlain( T ) then
+			foreach value in piece
+				token.Check( )
+				results.Append( std.task.__Apply( work, value, token ) )
+			next
+		else
+			var rest = piece
+			while rest.Size( ) > 0
+				token.Check( )
+				results.Append( std.task.__Apply( work, rest.Pop( ), token ) )
+			wend
+		endif
+		return results
+	endfunction
+
+	' Moves all of values to the end of into
+	function __MoveAll( of T )( into as T[] mutable, values as T[] )
+		if std.task.__IsPlain( T ) then
+			into.AppendAll( values )
+		else
+			var rest = values
+			rest.Reverse( )
+			while rest.Size( ) > 0
+				into.Append( rest.Pop( ) )
+			wend
+		endif
+	endfunction
+
+	' Moves the array out of a variable, which is then empty
+	function __TakeArray( of T )( from as T[] mutable ) as T[]
+		var result as T[]
+		Swap( result, from )
+		return result
+	endfunction
+
+	' What work gives for each value, in the same order.  Each thread has several
+	' parts of the array, so that one slow part does not leave the others waiting.
+	' The first error cancels the rest, and is thrown once they have ended
+	unsafe function ParallelMap( of T, F )( values as T[], work as F, parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( T ) and std.refl.sendable( F ) and std.refl.copyable( F ) and std.task.__TakesValue( F, T ) and std.task.__SendsApplied( F, T )
+		var size = values.Size( )
+		var count = size
+		var pieces = std.math.Min( count, __TaskThreads( ) * 4 )
+		var tasks as Task( of std.refl.typeof( std.task.__MapPiece( values, work, parent ) ) )[]
+		tasks.Reserve( pieces )
+		' From the last part to the first, as elements are moved from the end
+		if std.task.__IsPlain( T ) then
+			while pieces > 0
+				pieces = pieces - 1
+				var start = count * pieces / ( pieces + 1 )
+				var piece = values.Slice( start, count - start )
+				count = start
+				tasks.Append( std.task.Run( function( token as std.task.Token ) std.task.__MapPiece( piece, work, token ), parent ) )
+			wend
+		else
+			var rest = values
+			while pieces > 0
+				pieces = pieces - 1
+				var start = count * pieces / ( pieces + 1 )
+				var piece as T[]
+				piece.Reserve( count - start )
+				while rest.Size( ) > start
+					piece.Append( rest.Pop( ) )
+				wend
+				count = start
+				tasks.Append( std.task.Run( function( token as std.task.Token ) std.task.__MapPiece( std.task.__TakeArray( piece ), work, token ), parent ) )
+			wend
+		endif
+		var parts = std.task.Wait( std.task.All( tasks ) )
+		var results as std.refl.typeof( std.task.__Apply( work, std.refl.value( T ), parent ) )[]
+		results.Reserve( size )
+		while parts.Size( ) > 0
+			std.task.__MoveAll( results, parts.Pop( ) )
+		wend
+		return results
 	endfunction
 
 	' Lets the task run on its own.  Its result, or error, is not kept.  It ends

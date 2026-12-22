@@ -1,4 +1,4 @@
-' EXPECT: error needs std.refl.sendable( std.refl.typeof( work( ) ) ), which is FALSE
+' EXPECT: error needs std.task.__SendsResult( F ), which is FALSE
 class Shared
 	private var h as Handle
 	var n = 1

@@ -169,6 +169,23 @@ b.Append( 8 )                  ' b now has 11 elements
 a.Resize( 20 )                 ' a keeps its 10 elements and gains 10 more
 ```
 
+#### Arrays of Arrays
+* The elements of an array can be arrays: `Int32[][]` is an array of `Int32[]`.  Each row has its own size, unlike in a multidimensional array.  There can be any number of levels
+* `a[i]` is a row and `a[i][j]` an element of it.  A row is changed in place, e.g. `a[i][j] = 1` or `a[i].Append( 2 )`
+* `Int32[][3]` makes 3 empty rows, and `Int32[][3]( row )` makes 3 copies of `row`
+* In a literal, an empty row has the type of the others: `{ { 1, 2 }, { }, { 3 } }` is an `Int64[][]`
+* Types are read from left to right: `Int32[const 3][]` is an array of fixed arrays, and `Int32[][const 3]` a fixed array of 3 arrays.  A fixed array of fixed arrays is an error, as `Int32[const 3, 4]` is the same
+
+```basic
+var rows as Int64[][]
+rows.Append( { 1, 2 } )
+rows.Append( { } )
+rows[1].Append( 3 )
+foreach row in rows
+	std.io.PrintLn( row.Size( ) as String )     ' 2, then 1
+next
+```
+
 #### Array Methods
 * Methods never return references into the array.  Reading `array[i]` gives a copy; elements are changed by assigning to `array[i]`
 * Sizes and indices are `Int64`
@@ -390,7 +407,6 @@ alias Words = Stack( of String )
 * `class Sorted( of T ) where IsOrdered( T )` says what has to be true of the types.  Unlike a function's, a `false` one is a compile error, except in `std.refl.valid`, as there is no other class to choose.  Its member functions can have a `where` about `T` as well, and then exist only for the types it is `true` for
 * A `const` of the class is the same for all of its types, so it cannot use `T`.  It is named without the types: `Stack.Limit`
 * The member functions of a class made for a `Handle` are `unsafe`, so they can use it.  Safe code can call the ones that do not take or return a `Handle`
-* `T` cannot be an array where the class uses `T[]`, as there are no arrays of arrays yet
 * `of` is only a keyword there, so it can also be a name
 
 #### Types Worked Out From Arguments
@@ -717,7 +733,7 @@ endclass
 | `std.refl.rank( T )` | The number of dimensions of an array type, as an `Int64` constant |
 | `std.refl.isclass( T )` | A `Boolean` constant: `true` if `T` is a class |
 | `std.refl.copyable( T )` | A `Boolean` constant: `true` if a `T` can be copied, and not only moved.  `std.refl.valid` does not know this, as whether a use is a copy or a move is decided later |
-| `std.refl.sendable( T )` | A `Boolean` constant: `true` if a `T` can be given to another thread, as nothing it holds can be shared with what stays.  A `Handle` cannot, nor a class with a copy constructor, whose copies can refer to the same thing, nor anything that holds one.  A class that holds a `Handle` and can only be moved is its only owner, so it can |
+| `std.refl.sendable( T )` | A `Boolean` constant: `true` if a `T` can be given to another thread, as nothing it holds can be shared with what stays.  A `Handle` cannot, nor a class with a copy constructor, whose copies can refer to the same thing, nor anything that holds one.  A class that holds a `Handle` and can only be moved is its only owner, so it can.  A class with a copy constructor can say that its copies are safe to use in several threads, see [Sendable Classes](#sendable-classes) |
 | `std.refl.valid( expression )` | A `Boolean` constant: `true` if the expression checks, including the generic functions it calls, for these types.  It is not evaluated |
 | `std.refl.value( T )` | Stands for a value of type `T`, without making one, so `T` does not need a constructor that takes no arguments.  It can only be used in what `std.refl.valid` or `std.refl.typeof` asks about, e.g. `std.refl.valid( std.refl.value( T ).Length( ) )` |
 | `std.refl.evaluate( expression )` | The expression's value, worked out while compiling (see [Compile-Time Evaluation](#compile-time-evaluation)) |
@@ -968,11 +984,125 @@ endfunction
 * What goes in and out of a task must be sendable, which `std.refl.sendable( T )` tells.  That goes for the errors it can throw too.  Anything else is a compile error
 * An error that leaves `work` is thrown by `std.task.Wait`.  As the compiler does not follow which task is waited for, `std.task.Wait` of a `Task( of T )` can throw what any task with a `T` result can
 * A `Task` can only be moved, and `std.task.Wait` takes it, so waiting for one twice is a compile error
-* A `Task` that is destroyed without being waited for is not wanted: if it has not started it never does, and otherwise it is waited for.  Its result or error is destroyed.  So no work outlives the scope that started it, also when an error leaves
+* A `Task` that is destroyed without being waited for is not wanted: if it has not started it never does, and otherwise it is cancelled and waited for.  Its result or error is destroyed.  So no work outlives the scope that started it, also when an error leaves
 * `std.task.Detach( task )` lets it run on its own instead.  Its result or error is not kept, and it ends when the program does, finished or not
 * When `work` has no result, the task is a `Task( of std.task.Done )`
 * There are as many threads as the computer can run at once, made when they are needed.  `std.task.Wait` runs a task that no thread has started yet itself, so tasks can start and wait for others, to any depth, without running out of threads
 * A constant cannot use a task
+
+#### Sendable Classes
+The compiler does not send a class with a copy constructor to another thread, as its copies can refer to the same C object.  When the C library allows that object to be used by several threads at once, e.g. with an atomic reference count, `unsafe sendable` on the class says so:
+
+```basic
+class Image unsafe sendable
+	private var h as Handle
+
+	unsafe function Image( other as Image )
+		h = image_retain( other.h )
+	endfunction
+endclass
+```
+
+* It is `unsafe` as the compiler cannot check it.  When it is wrong, there is a data race
+* It speaks for the class's own `Handle`s only.  Its other members still have to be sendable, so a `Box( of T ) unsafe sendable` is sendable when its `T` is
+* A class that can only be moved, such as `std.io.File`, does not need it
+
+#### Cancelling and Time Limits
+Work that can be stopped early takes a `std.task.Token`.  It is cancelled when the result is not wanted any more, and the work looks at it where it can stop:
+
+```basic
+function Count( token as std.task.Token ) as Int64
+	var n = 0
+	while n < 1000000000
+		token.Check( )     ' throws a std.task.CancelledError when it is cancelled
+		n = n + 1
+	wend
+	return n
+endfunction
+
+function Main( args as String[] ) as Int32
+	var count = std.task.Timeout( std.task.Run( Count ), std.time.Milliseconds( 50 ) )
+	try
+		std.io.PrintLn( std.task.Wait( count ) as String )
+	catch( e as std.task.TimeoutError )
+		std.io.PrintLn( e.Message( ) )
+	endtry
+	return 0
+endfunction
+```
+
+| Function | What it does |
+|----------|--------------|
+| `std.task.Cancel( task )` | Cancels the task's token.  The task can still be waited for, which gives its result, or the `CancelledError` when the work threw it |
+| `std.task.WaitFor( task, time )` | Waits for at most `time`, and gives a `Boolean`: whether the task is done.  The task goes on either way |
+| `std.task.Timeout( task, time )` | A `Task` with the same result, but waiting for it throws a `std.task.TimeoutError` if the task is not done `time` after this call |
+| `std.task.Run( work, token )` | The task's own token is then a child of `token` |
+| `token.Check( )`, `token.IsCancelled( )` | Throws a `CancelledError`, or gives `true`, when it is cancelled |
+| `token.Sleep( time )` | Sleeps, but throws a `CancelledError` as soon as it is cancelled |
+| `token.Cancel( )` | Cancels it and its children |
+| `token.Child( )`, `token.Child( time )` | A new token that is cancelled when `token` is.  With a `time`, it is also cancelled after that |
+
+* Nothing stops work that does not look at its token, such as a C function that waits.  Destroying its `Task` waits until it ends.  A `Timeout` gives up on time, and leaves the work to end on its own as if it was detached
+* A token is explicit: a task that starts others passes on its token, `std.task.Run( work, token )`, to have them cancelled with it.  Destroying their `Task`s, as when an error leaves, cancels them too
+* `std.task.Token( )` makes a token of one's own, e.g. to cancel several tasks at once.  Copies are the same token, and it can be sent to other threads
+* A time is a `std.time.Duration`, from `std.time.Seconds( 1.5 )` or `std.time.Milliseconds( 20 )`.  `std.time.Sleep( time )` waits that long
+
+#### Combining Tasks
+Each of these takes tasks and gives a new `Task`, so they can be put together in any way, also with `std.task.Timeout`:
+
+```basic
+function Main( args as String[] ) as Int32
+	var pages as Task( of String )[]
+	for i = 1 to args.Size( )
+		var path = args[i]
+		var text = std.task.Run( function( ) std.io.ReadText( path ) )
+		pages.Append( std.task.Recover( text, ErrorType, function( e ) "(" + e.Message( ) + ")" ) )
+	next
+	var total = std.task.AndThen( std.task.All( pages ), function( texts )
+		var size = 0
+		foreach text in texts
+			size = size + text.Size( )
+		next
+		return size
+	endfunction )
+	std.io.PrintLn( std.task.Wait( total ) as String )
+	return 0
+endfunction
+```
+
+| Function | The new task |
+|----------|--------------|
+| `std.task.AndThen( task, work )` | Calls `work` with the result when `task` is done, and gives what `work` gives.  When `task` throws, `work` is not called and the error is the new task's.  `work` can take a token as a second parameter |
+| `std.task.Recover( task, E, work )` | The result of `task`, but when it throws an `E`, what `work` gives for the error, which must be the same type.  `work` can take a token as a second parameter |
+| `std.task.Recover( task, work )` | The same for any error, and `work` takes nothing |
+| `std.task.All( tasks )` | The results of an array of tasks, as an array in the same order.  When one throws, the others are cancelled and waited for, and the error is the new task's |
+| `std.task.Race( tasks )` | The result, or the error, of the first that is done.  The others are cancelled, and end on their own |
+
+* They take the tasks they are given.  Cancelling or dropping the new task cancels those, and `work`.  `std.task.Recover( task, work )` does not call `work` when it is the new task that was cancelled
+* `work` starts as soon as the task before it is done, whether or not anything waits.  `All` and `Race` cancel the other tasks when something waits for the new task, or for one that comes after it
+* As many tasks run at once as there are threads, and others have their turn when one is done, waits, or sleeps.  A task that is busy until it is cancelled keeps its thread until then
+
+#### Working on an Array
+`std.task.ParallelMap( values, work )` calls `work` with each element, using every thread, and gives an array of the results in the same order.  It returns when all are done:
+
+```basic
+function Length( path as String ) as Int64
+	return std.io.ReadText( path ).Size( )
+endfunction
+
+function Main( args as String[] ) as Int32
+	foreach length in std.task.ParallelMap( args.Slice( 1, args.Size( ) - 1 ), Length )
+		std.io.PrintLn( length as String )
+	next
+	return 0
+endfunction
+```
+
+* The array is split into parts, about four for each thread, and a task calls `work` for the elements of a part in order
+* `work` can take a token as a second parameter.  The first error cancels the parts that are not done and is thrown when they have ended.  `std.task.ParallelMap( values, work, token )` is also cancelled when `token` is, and then throws a `CancelledError`.  A part looks at its token before each element
+* Each task has its own copy of `work` and the variables it captures, so they must be copyable, and a large one is copied for each part.  What `work` changes in them is lost
+* Elements that own memory are moved to `work` when `values` is not used again, so they need not be copyable
+* For little work on each element, such as adding 1, a loop can be faster, as the array is copied to the tasks and the results back
 
 ### Numbers from Text
 `std.numeric.FromChars( text, value mutable, start = 0 ) as std.numeric.ParseResult` reads the number that starts at `start`, as C++'s `std::from_chars` does.  The type of `value`, any integer or floating point type, is the type of number that is read

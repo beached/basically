@@ -403,7 +403,25 @@ namespace daw::basically::check {
 	struct type_registry {
 		daw::vector<ast::ASTNodeExpressionTypeNamePtr> types{ };
 
+		/// The type an array of arrays has as its identifier, such as Int32[] or
+		/// Int32[const 3], when it has been interned, or null
+		[[nodiscard]] TypePtr find_array( daw::string_view name ) const {
+			if( name.empty( ) or name.back( ) != ']' ) {
+				return nullptr;
+			}
+			for( auto const &t : types ) {
+				if( ( t->rank > 0 or not t->extents.empty( ) ) and name == t->display_name( ) ) {
+					return t.get( );
+				}
+			}
+			impl::do_error( "Unknown type " + static_cast<std::string>( name ) );
+		}
+
+		/// name can be that of an array type which was interned before
 		[[nodiscard]] TypePtr get( daw::string_view name, unsigned rank = 0 ) {
+			if( auto const array = rank == 0 ? find_array( name ) : nullptr; array ) {
+				return array;
+			}
 			if( rank > 0 ) {
 				// The element type is interned too, so element_of can find it
 				(void)get( name, 0 );
@@ -420,6 +438,9 @@ namespace daw::basically::check {
 
 		/// A type that has been interned
 		[[nodiscard]] TypePtr find( daw::string_view name, unsigned rank = 0 ) const {
+			if( auto const array = rank == 0 ? find_array( name ) : nullptr; array ) {
+				return array;
+			}
 			for( auto const &t : types ) {
 				if( t->identifier == name and t->rank == rank and t->extents.empty( ) ) {
 					return t.get( );
@@ -443,6 +464,27 @@ namespace daw::basically::check {
 			return types.back( ).get( );
 		}
 
+		/// Type[] for any type
+		[[nodiscard]] TypePtr array_of( TypePtr element ) {
+			return get( element->display_name( ), 1 );
+		}
+
+		/// What is left of an array type without all of its dimensions
+		[[nodiscard]] TypePtr innermost( TypePtr t ) const {
+			while( t->rank > 0 or not t->extents.empty( ) ) {
+				t = element_of( t );
+			}
+			return t;
+		}
+
+		/// What a type has in place: of a fixed array, its elements
+		[[nodiscard]] TypePtr in_place( TypePtr t ) const {
+			while( not t->extents.empty( ) ) {
+				t = element_of( t );
+			}
+			return t;
+		}
+
 		/// The array of a fixed array's elements: Type[] for Type[const n]
 		[[nodiscard]] TypePtr dynamic_of( TypePtr fixed ) {
 			return get( fixed->identifier, 1 );
@@ -451,12 +493,7 @@ namespace daw::basically::check {
 		/// The element type of an array type
 		[[nodiscard]] TypePtr element_of( TypePtr array ) const {
 			daw_fail_if( array->rank == 0 and array->extents.empty( ), "Expected an array type" );
-			for( auto const &t : types ) {
-				if( t->rank == 0 and t->extents.empty( ) and t->identifier == array->identifier ) {
-					return t.get( );
-				}
-			}
-			impl::do_error( "Unknown element type " + array->identifier );
+			return find( array->identifier );
 		}
 
 		/// Interns the type of a class
