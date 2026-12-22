@@ -6,7 +6,6 @@
 // Official repository: https://github.com/beached/basically
 //
 
-#include "basically_library_dirs.h"
 #include "daw/basically/ast.h"
 #include "daw/basically/check.h"
 #include "daw/basically/compile/generate_code_state.h"
@@ -28,10 +27,12 @@ namespace daw::basically::compile {
 		}
 	} // namespace
 
-	void generate_code_state::debug_begin( std::string const &path ) {
+	void generate_code_state::debug_begin( std::vector<std::string> const &paths ) {
 		debug = std::make_unique<llvm::DIBuilder>( *module );
-		debug_program_file = make_file( *debug, path );
-		debug_prelude_file = make_file( *debug, BASICALLY_PRELUDE_PATH );
+		for( auto const &path : paths ) {
+			debug_files.push_back( make_file( *debug, path ) );
+		}
+		debug_program_file = debug_files.front( );
 		// Debuggers have no Basically language.  C's expressions work on its
 		// values: members with ., elements with [] and arrays of them with @
 		// No name index, as with clang for gdb, which does not read LLVM's.  The
@@ -51,8 +52,7 @@ namespace daw::basically::compile {
 		if( not debug ) {
 			return;
 		}
-		auto *file =
-		  f.file == ast::SourceFile::Prelude ? debug_prelude_file : debug_program_file;
+		auto *file = debug_files.at( static_cast<std::size_t>( f.file ) );
 		auto *type = debug->createSubroutineType( debug->getOrCreateTypeArray( { } ) );
 		auto name = f.name;
 		if( f.owner ) {

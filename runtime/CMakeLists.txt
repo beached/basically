@@ -1,7 +1,8 @@
 # The runtime library: what compiled programs need that is easier to get from
 # C++ than to write in Basically.  The prelude calls it with LIB "basically_runtime".
-# Compiled programs use it, the compiler does not.  It is a shared library so
-# that lli can load it when running the tests
+# Compiled programs use it, the compiler does not.  Programs are linked with the
+# static library.  The shared one is for what loads it instead: lli in the
+# tests, working out constants, and --shared-runtime
 add_library( basically_runtime SHARED basically_runtime.cpp basically_tasks.cpp )
 find_package( Threads REQUIRED )
 target_link_libraries( basically_runtime PRIVATE Threads::Threads )
@@ -11,3 +12,8 @@ set_target_properties( basically_runtime PROPERTIES CXX_VISIBILITY_PRESET hidden
 # in every program that loads it
 set_property( TARGET basically_runtime PROPERTY COMPILE_OPTIONS -Wall -Wextra -Werror )
 set_property( TARGET basically_runtime PROPERTY LINK_OPTIONS "" )
+
+add_library( basically_runtime_static STATIC basically_runtime.cpp basically_tasks.cpp )
+target_compile_features( basically_runtime_static PRIVATE cxx_std_20 )
+set_target_properties( basically_runtime_static PROPERTIES CXX_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON )
+set_property( TARGET basically_runtime_static PROPERTY COMPILE_OPTIONS -Wall -Wextra -Werror -ffunction-sections -fdata-sections )

@@ -1,0 +1,58 @@
+namespace shapes
+	private const secret = 40
+
+	private class Hidden
+		const value = 2
+	endclass
+
+	class Box( of T )
+		var value as T
+	endclass
+
+	function boxed( of T )( value as T ) as Box( of T )
+		var result as Box( of T )
+		result.value = value
+		return result
+	endfunction
+
+	private function hidden( ) as Int64
+		return secret + Hidden.value
+	endfunction
+
+	function answer( ) as Int64
+		return hidden( )
+	endfunction
+
+	' Not used, so it is not checked
+	function broken( ) as Int64
+		return no_such_function( )
+	endfunction
+
+	' A local name hides the namespace's, but only in its block
+	function scopes( ) as Int64
+		var total = 0
+		for secret = 0 to 3
+			total = total + secret
+		next
+		var double = function( secret as Int64 ) secret * 2
+		if total > 0 then
+			var answer = 100
+			total = total + answer
+		endif
+		return total + double( 1 ) + secret + answer( )
+	endfunction
+
+	namespace deep
+		function same( ) as Int64
+			return answer( )
+		endfunction
+	endnamespace
+
+	function nested( ) as Int64
+		return deep.same( )
+	endfunction
+
+	function apply( f, value )
+		return f( value )
+	endfunction
+endnamespace

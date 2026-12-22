@@ -115,13 +115,14 @@ namespace daw::basically::compile {
 		std::unique_ptr<llvm::DIBuilder> debug{ };
 		llvm::DICompileUnit *debug_unit = nullptr;
 		llvm::DIFile *debug_program_file = nullptr;
-		llvm::DIFile *debug_prelude_file = nullptr;
+		/// Every source file, numbered by ast::SourceFile
+		std::vector<llvm::DIFile *> debug_files{ };
 		/// The function being generated, when it has debug information
 		llvm::DISubprogram *debug_function = nullptr;
 		std::map<check::TypePtr, llvm::DIType *> debug_types{ };
 
 		/// Starts debug information for the program in path
-		void debug_begin( std::string const &path );
+		void debug_begin( std::vector<std::string> const &paths );
 		/// Gives a function debug information, and makes it the current one
 		void debug_begin_function( ast::ASTNodeStatementFunctionUser const &f,
 		                           llvm::Function *func );

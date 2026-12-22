@@ -871,7 +871,7 @@ Namespaces organize code.  A namespace's name is a prefix of the names declared 
 * `namespace name` ... `endnamespace`, at the top level or inside another namespace.  The name can be dotted, e.g. `namespace std.io`, which is the same as `namespace io` inside `namespace std`
 * A namespace can be opened more than once, in more than one place, each adding to it
 * It can hold `class`, `function`, `declare`, `const`, `alias` and other namespaces.  An `operator` must be global or in a class, as operators are found by their name and the types they are used with
-* A name in a namespace is always used by its full name, even in the same namespace, e.g. `std.io.File`, unless an `alias` gives it a shorter one.  There is no lookup of names by the types of the arguments
+* Outside its namespace, a name is used by its full name, e.g. `std.io.File`, unless an `alias` gives it a shorter one.  Inside, it can be used on its own: a name is looked for among the variables and class members, then in the namespace it is used in, then in each one around that, and last outside them all.  There is no lookup of names by the types of the arguments
 * A namespace's name is not a value, and cannot be used on its own
 * A `lib` function declared in a namespace is called by its full name, e.g. `clib.abs( x )`, but the C function it calls keeps its own name, `abs`, or the one given with `alias "c_name"`
 
@@ -882,7 +882,7 @@ namespace geometry
     var y = 0.0
   endclass
 
-  function Width( a as geometry.Point, b as geometry.Point ) as Float64
+  function Width( a as Point, b as Point ) as Float64
     return b.x - a.x
   endfunction
 endnamespace
@@ -895,6 +895,42 @@ function Main( args as String[] ) as Int32
   return geometry.Width( a, b ) as Int32
 endfunction
 ```
+
+### Libraries
+A library is source that programs share.  `import name` at the start of a file, before everything else, lets that file use it
+
+```basic
+' shapes.bas
+namespace shapes
+  function area( side as Float64 ) as Float64
+    return square( side )
+  endfunction
+
+  private function square( x as Float64 ) as Float64
+    return x * x
+  endfunction
+endnamespace
+```
+
+```basic
+' main.bas
+import shapes
+
+function Main( args as String[] ) as Int32
+  std.io.println( shapes.area( 2.0 ) )     ' 4.0
+  return 0
+endfunction
+```
+
+* `import shapes` finds `shapes.bas`, or a directory `shapes` whose `.bas` files are all part of the library.  It looks beside what has the `import`, then in each directory given with `-I`, and then in `lib/basically/libraries` where the compiler is installed.  A program can be a directory too: `basically my_program/`, which makes `my_program`, or `my_program.out` when that is the directory itself
+* The files of a program or library that is a directory see all of each other's names.  An `import` and an `alias` of a namespace are only for the file they are in
+* Everything in library `shapes` is in `namespace shapes`, or in a namespace inside it, so libraries' names never clash.  Only an `operator`, or an `alias` of a namespace, can be outside.  A program that imports a library cannot add to its namespace
+* `private` before a `function`, `class`, `const`, `alias` or `declare` at the top level keeps it to the library.  Functions of one name are either all `private` or none are
+* A library sees only itself, what it imports, and the prelude, never the names of the program that uses it.  What it imports is not passed on: a program that wants to use that has to import it too
+* An `operator` in a library needs a parameter of one of the library's own types, as operators have no namespace
+* Libraries cannot import each other in a circle
+* A library's functions that a program does not use are not checked, other than the member functions of classes that are not generic.  Compiling the library by itself, e.g. `basically -c shapes.bas`, checks all but unused generic ones
+* A C library that a library uses with `lib` is linked into programs that use it
 
 
 ## Value and Lifetime Model
@@ -918,12 +954,12 @@ endfunction
 * An object's lifetime and location is that of the highest stack frame that uses it, so there is never a use outside of its lifetime.  Variable sized contents, such as those of `String` or a resized array, live on the heap and are owned by that object.
 * Destructors run deterministically when an object's lifetime ends, in reverse order of declaration.  Moved-from objects are not destroyed.
 * Recursive data uses arrays, such as a tree node's children.  A single value on the heap is an array of one element, e.g. `Node[1]`, so there is no separate box type.  A value that may be absent uses the prelude's [`Optional`](#optional-values), which holds it in place, so a class cannot hold an `Optional` of itself
-* The compiler always sees the whole program.  Libraries are distributed as their serialized AST, using the existing JSON serialization.
+* The compiler always sees the whole program.  [Libraries](#libraries) are distributed as source, and compiled with each program that imports them.
 
 ## Program Entry
 * `Main` is the entry point of the program.
-* A program has exactly one `Main`; more than one is a compile error.  Source without a `Main` is compiled as a library: its serialized AST, holding everything needed to compile it later as a single unit with the program that uses it
-* There are no global variables.  The top level of a program contains only declarations: `class`, `function`, `operator`, `alias`, `const`, `declare` and `namespace`.
+* A program has exactly one `Main`; more than one is a compile error.  Source without a `Main` is a [library](#libraries), which cannot be made into an executable, only an object file, assembly or LLVM IR
+* There are no global variables.  The top level of a program contains only declarations: `class`, `function`, `operator`, `alias`, `const`, `declare` and `namespace`, after any `import`s.
 * `Main` takes an array of `String` holding the command line parameters and returns an `Int32` that is the program's exit code.  Both are required
 * A command line parameter may not be valid UTF-8, such as the name of a file.  Each byte that is not part of valid UTF-8 becomes U+FFFD, the replacement character.  A way to get the original bytes is planned
 
@@ -951,10 +987,15 @@ endfunction
 | `--stack-limit=bytes` | The most bytes one variable or temporary can have on the stack; more is a compile error.  The default is 65536, and 0 is no limit |
 | `--const-eval-limit=seconds` | The longest working out one constant while compiling can take; more is a compile error.  The default is 10 |
 | `--linker=program` | Links with `program` instead of `cc` |
+| `-I dir` | Also searches `dir` for [libraries](#libraries) to `import` |
 | `-L dir` | Also searches `dir` for `lib` libraries |
+| `-l name` | Also links with a library |
+| `-Wl,args`, `-Xlinker arg` | Passes arguments to the linker, as with `cc`, e.g. `-Wl,-rpath,./lib` |
+| `--shared-runtime` | Uses the shared utf8proc and runtime libraries that come with the compiler, instead of putting what is needed of them in the program |
 | `--ast` | Prints the syntax tree as JSON |
 
-* Linking adds a library for each `lib` a program uses, and utf8proc and the runtime library when it needs them.  The executable finds those two where the compiler was built.  Installing them is not designed yet
+* Linking adds a library for each `lib` a program uses, and utf8proc and the runtime library when it needs them.  Those two are linked statically, so the executable runs without them.  With `--shared-runtime` it finds them where they are for the compiler instead (see [Installing](#installing))
+* `-l`, `-Wl,` and `-Xlinker` are passed on in the order they are given, before the libraries the program uses.  They have no effect when nothing is linked, e.g. with `-S`
 * Source without a `Main` is a library, which cannot be linked yet, so it needs `-c`, `-S` or `--emit-llvm`
 * An error says where it is, as `file:line:column`, followed by the line of source.  The column is known for errors in the syntax, and marked with `^`; other errors give the line of the statement.  The compiler stops at the first error and exits with 1.  Warnings are written the same way, and compiling goes on
   ```
@@ -967,6 +1008,21 @@ endfunction
   * A member function is shown as `Class::Function`, and `self` is the object
   * gdb's `disassemble /s` shows each source line with the instructions made for it, as `-S -g` does
   * The debugger finds `hello.debug` from the program, which names it, when the two are in the same directory.  So the program can be shipped without it.  On Windows it will be a `.pdb` file, which is not implemented yet
+
+### Installing
+`cmake --install build --prefix /opt/basically` copies what the compiler needs out of its build directory.  Add `--strip` to leave out the compiler's own debug information
+
+| File | Use |
+|------|-----|
+| `bin/basically` | The compiler |
+| `lib/basically/*.a` | utf8proc, the runtime library and the C++ library it uses, which are linked into programs |
+| `lib/basically/*.so` | utf8proc and the runtime library, for working out constants while compiling and for `--shared-runtime` |
+| `lib/basically/prelude.bas` | The prelude's source, for debuggers |
+| `lib/basically/libraries` | Not made by installing.  [Libraries](#libraries) put here can be imported by any program |
+
+* The compiler finds `lib/basically` from where it is itself, so the directory that `bin` and `lib` are in can be moved or renamed.  A symbolic link to the compiler works too
+* Linking a program needs a C compiler, `cc`, on the machine
+* A program linked with `--shared-runtime` stops working when the directory is moved, as does finding the prelude's source when debugging one compiled before
 
 ## Core and Standard Library
 * As much of the language as possible is written in Basically.  The compiler provides a small core, and everything else is defined in the prelude, `lib/prelude.bas`, which is parsed before user code
@@ -1264,6 +1320,27 @@ function Main( args as String[] ) as Int32
   return 0
 endfunction
 ```
+
+#### Standard Output and Error
+`std.io.out` and `std.io.error` are standard output and standard error, with the functions of a `File` that write: `write`, `write_line`, `write_bytes`, `print`, `println` and `flush`.  They write directly rather than open a file such as `/dev/stdout`, which some systems do not allow
+
+```basic
+function Save( file mutable, name as String )
+  file.println( "name = {}", name )
+endfunction
+
+function Main( args as String[] ) as Int32
+  std.io.out.write_bytes( { 72 as UInt8 as Byte, 105 as UInt8 as Byte, 10 as UInt8 as Byte } )     ' Hi
+  std.io.error.println( "{} arguments", args.size( ) )
+  var out = std.io.out
+  Save( out, "Ann" )            ' name = Ann.  It can be given a File too
+  return 0
+endfunction
+```
+
+* Nothing is kept in a buffer, so what they write is in order with `std.io.print`, and `flush` does nothing.  Many small writes are slower than to a `File`
+* A failure, such as a full disk, throws an `ErrorType`, as a `File`'s does.  `std.io.print` and `std.io.println` ignore it
+* They are constants of the class `std.io.StandardStream`, which can be copied.  They cannot be closed or read
 
 ### unsafe
 * A function marked `unsafe` may use unsafe operations: raw memory, foreign (`lib`) calls, and values of unsafe types such as `Handle`
@@ -1618,4 +1695,4 @@ endfunction
 * **Identifiers.**  Which characters are allowed, and whether Unicode identifiers are normalized before they are compared
 * **Stack traces.**  How the compiler's knowledge of the whole program is used to produce them
 * **Narrowing by bits.**  Functions that narrow an integer by keeping its least or most significant bits, as opposed to the checked `as`
-* **Not yet designed.**  Modules and imports, and enums
+* **Not yet designed.**  Enums

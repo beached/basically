@@ -104,6 +104,24 @@ namespace daw::basically::parser {
 		/// The CONSTs declared in classes, as Class.name with the class's
 		/// namespace, so that Class.name is known to be a single name
 		std::set<std::string> class_constants{ };
+		/// The library being parsed, or empty for the program and the prelude
+		std::string library{ };
+		/// The full names of what is declared at the top level of what is being
+		/// parsed.  In a namespace, they can be used without it.  Empty for the
+		/// prelude, which always uses full names
+		std::set<std::string> declared{ };
+		/// What the libraries this file imports keep to themselves, and which
+		/// library that is
+		std::map<std::string, std::string> private_names{ };
+		/// Every library, and whether this file imports it
+		std::map<std::string, bool> libraries{ };
+		/// The variables, parameters and class members of the declaration being
+		/// parsed, which hide the names in the namespace
+		std::set<std::string> locals{ };
+		/// How many ASM statements there are, which names their INTRINSICs
+		std::size_t asm_count = 0;
+		/// Whether something other than an IMPORT has been parsed in this file
+		bool imports_ended = false;
 
 		parser_state( ) = default;
 
@@ -177,6 +195,33 @@ namespace daw::basically::parser {
 			return namespace_stack.empty( ) ? std::string( ) : namespace_stack.back( ) + ".";
 		}
 
+		void add_local( std::string name ) {
+			// Only names in a namespace are looked up in it
+			if( not declared.empty( ) ) {
+				locals.insert( std::move( name ) );
+			}
+		}
+
+		/// What a name used by itself stands for: a name in the namespace it is
+		/// used in, or in one that is in, or itself
+		[[nodiscard]] std::string in_namespace( std::string const &name ) const {
+			if( declared.empty( ) or locals.contains( name ) ) {
+				return name;
+			}
+			auto space = namespace_stack.empty( ) ? library : namespace_stack.back( );
+			while( not space.empty( ) ) {
+				auto full = space + "." + name;
+				if( declared.contains( full ) or own_namespaces.contains( full ) ) {
+					return full;
+				}
+				auto const dot = space.rfind( '.' );
+				space = dot == std::string::npos ? std::string( ) : space.substr( 0, dot );
+			}
+			return name;
+		}
+		/// The namespaces of what is being parsed, without those it imports
+		std::set<std::string> own_namespaces{ };
+
 		constexpr void enter_class( daw::string_view name ) {
 			assert( current_class.empty( ) );
 			current_class = static_cast<std::string>( name );
@@ -186,5 +231,22 @@ namespace daw::basically::parser {
 			assert( current_class == name );
 			current_class = { };
 		}
+	};
+
+	/// The names declared while this exists end with it
+	struct locals_scope {
+		parser_state &state;
+		std::set<std::string> saved;
+
+		explicit locals_scope( parser_state &s )
+		  : state( s )
+		  , saved( s.locals ) {}
+
+		~locals_scope( ) {
+			state.locals = std::move( saved );
+		}
+
+		locals_scope( locals_scope const & ) = delete;
+		locals_scope &operator=( locals_scope const & ) = delete;
 	};
 } // namespace daw::basically::parser

@@ -242,6 +242,94 @@ if( NOT default_asm STREQUAL native_asm )
 	message( FATAL_ERROR "The default CPU is not -march=native" )
 endif()
 
+# Linker arguments are passed on, and ignored when nothing is linked
+execute_process( COMMAND "${COMPILER}" -L. -L./lib -Wl,-rpath,. -Wl,-rpath,./lib -lm -l m
+                         -Xlinker -rpath -Xlinker ./other -o linked "${SOURCE}"
+                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "Linking with linker arguments failed:\n${errors}" )
+endif()
+compile( -S -Wl,-rpath,. -lno_such_library -o unlinked.s )
+execute_process( COMMAND "${COMPILER}" -lno_such_library -o unlinkable "${SOURCE}"
+                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+if( result EQUAL 0 OR NOT errors MATCHES "no_such_library" )
+	message( FATAL_ERROR "-l was not passed to the linker:\n${errors}" )
+endif()
+
+# utf8proc and the runtime library are in the program, unless it is asked to
+# use the shared ones
+find_program( READELF readelf )
+file( WRITE "${WORK_DIR}/runtime.bas" "function Main( args as String[] ) as Int32\n\tvar text = std.task.wait( std.task.run( function( ) std.format( \"é {}\", 1.5 ) ) )\n\tif text.size( ) = 5 then\n\t\treturn 0\n\tendif\n\treturn 1\nendfunction\n" )
+foreach( mode static shared )
+	set( option )
+	if( mode STREQUAL "shared" )
+		set( option --shared-runtime )
+	endif()
+	execute_process( COMMAND "${COMPILER}" ${option} -o runtime_${mode} runtime.bas
+	                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+	if( NOT result EQUAL 0 )
+		message( FATAL_ERROR "basically with ${mode} libraries failed:\n${errors}" )
+	endif()
+	execute_process( COMMAND "${WORK_DIR}/runtime_${mode}" RESULT_VARIABLE result )
+	if( NOT result EQUAL 0 )
+		message( FATAL_ERROR "The program with ${mode} libraries exited with ${result}" )
+	endif()
+	if( READELF AND CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" )
+		execute_process( COMMAND "${READELF}" -d "${WORK_DIR}/runtime_${mode}" OUTPUT_VARIABLE dynamic )
+		if( mode STREQUAL "static" AND dynamic MATCHES "utf8proc|basically|RUNPATH|RPATH" )
+			message( FATAL_ERROR "The program needs the compiler's libraries:\n${dynamic}" )
+		elseif( mode STREQUAL "shared" AND NOT dynamic MATCHES "libbasically_runtime" )
+			message( FATAL_ERROR "--shared-runtime did not use the shared library:\n${dynamic}" )
+		endif()
+	endif()
+endforeach()
+
+# std.io.out throws when it cannot write
+if( EXISTS /dev/full )
+	file( WRITE "${WORK_DIR}/full.bas" "function Main( args as String[] ) as Int32\n\tstd.io.out.println( \"text\" )\n\treturn 0\nendfunction\n" )
+	execute_process( COMMAND "${COMPILER}" -o full full.bas
+	                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
+	execute_process( COMMAND "${WORK_DIR}/full" OUTPUT_FILE /dev/full
+	                 ERROR_VARIABLE errors RESULT_VARIABLE result )
+	if( result EQUAL 0 OR NOT errors MATCHES "Cannot write standard output" )
+		message( FATAL_ERROR "Writing to a full device exited with ${result}:\n${errors}" )
+	endif()
+endif()
+
+# A program in a directory, a library found with -I, and debug information that
+# names each file
+file( WRITE "${WORK_DIR}/parts/main.bas" "import far\n\nfunction Main( args as String[] ) as Int32\n\treturn helper( ) + far.one( )\nendfunction\n" )
+file( WRITE "${WORK_DIR}/parts/helper.bas" "function helper( ) as Int32\n\treturn 41\nendfunction\n" )
+file( WRITE "${WORK_DIR}/include/far.bas" "namespace far\n\tfunction one( ) as Int32\n\t\treturn 1\n\tendfunction\nendnamespace\n" )
+execute_process( COMMAND "${COMPILER}" -I include parts/
+                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "Compiling a directory failed:\n${errors}" )
+endif()
+# Its name is taken by the directory
+execute_process( COMMAND "${WORK_DIR}/parts.out" RESULT_VARIABLE result )
+if( NOT result EQUAL 42 )
+	message( FATAL_ERROR "The program in a directory exited with ${result}, not 42" )
+endif()
+execute_process( COMMAND "${COMPILER}" -Iinclude -g --emit-llvm -o parts.ll parts
+                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
+foreach( file "main.bas" "helper.bas" "far.bas" )
+	expect_in( parts.ll "filename: \"${file}\"" )
+endforeach()
+# From inside it, the libraries beside it are found
+file( COPY "${WORK_DIR}/include/far.bas" DESTINATION "${WORK_DIR}" )
+execute_process( COMMAND "${COMPILER}" .
+                 WORKING_DIRECTORY "${WORK_DIR}/parts" ERROR_VARIABLE errors RESULT_VARIABLE result )
+if( NOT result EQUAL 0 OR NOT EXISTS "${WORK_DIR}/parts/parts" )
+	message( FATAL_ERROR "Compiling the current directory failed:\n${errors}" )
+endif()
+# A library is checked by compiling it
+execute_process( COMMAND "${COMPILER}" -c include/far.bas
+                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "Compiling a library failed" )
+endif()
+
 # Mistakes
 foreach( bad "-O9" "--target=nonsense-machine" )
 	execute_process( COMMAND "${COMPILER}" ${bad} -c "${SOURCE}"

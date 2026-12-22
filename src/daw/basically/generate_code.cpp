@@ -1705,7 +1705,7 @@ namespace daw::basically::compile {
 	}
 
 	void generate_code_state::forbidden( std::string const &why, bool cannot ) {
-		bool const in_program = current_function and current_function->file == ast::SourceFile::Program and
+		bool const in_program = current_function and current_function->file != ast::SourceFile::Prelude and
 		                        current_function->intrinsic.empty( );
 		stop_evaluation( why + ( in_program ? evaluation_place( ) : std::string( ) ), not in_program, cannot );
 	}
@@ -1848,7 +1848,7 @@ namespace daw::basically::compile {
 		// Each of the program's functions says it is the last entered, and puts
 		// back the one before when it returns
 		for( auto const &[f, fn] : functions ) {
-			if( f->file != ast::SourceFile::Program or fn->isDeclaration( ) or not f->foreign_name.empty( ) or
+			if( f->file == ast::SourceFile::Prelude or fn->isDeclaration( ) or not f->foreign_name.empty( ) or
 			    not f->intrinsic.empty( ) ) {
 				continue;
 			}
@@ -1877,7 +1877,7 @@ namespace daw::basically::compile {
 			state.module->setDataLayout( options.data_layout );
 		}
 		if( options.debug ) {
-			state.debug_begin( options.source_path );
+			state.debug_begin( options.source_paths );
 		}
 		// Declare every function first, so that calls can come before
 		// definitions and functions can be recursive
@@ -1990,7 +1990,7 @@ namespace daw::basically::compile {
 			// supported.  The prelude's that are not give a precondition violation
 			for( auto const &[fn, why] : state.unsupported ) {
 				for( auto const &[f, llvm_fn] : state.functions ) {
-					if( llvm_fn == fn and f->file == ast::SourceFile::Program ) {
+					if( llvm_fn == fn and f->file != ast::SourceFile::Prelude ) {
 						impl::do_error( why );
 					}
 				}

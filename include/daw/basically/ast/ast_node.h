@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "daw/basically/source_file.h"
 #include "daw/basically/defines.h"
 #include "daw/basically/errors.h"
 
@@ -30,9 +31,6 @@ namespace daw::basically::compile {
 }
 
 namespace daw::basically::ast {
-	/// Where a node's source is
-	enum class SourceFile : std::uint8_t { Program, Prelude };
-
 	/// While a lambda's body is cloned to find what it captures: the names it
 	/// uses, in order, and the names it declares
 	struct name_collector {

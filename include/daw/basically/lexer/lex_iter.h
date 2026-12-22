@@ -82,7 +82,7 @@ namespace daw::basically::lexer {
 			  m_line_start ? static_cast<std::uint32_t>( start - m_line_start ) + 1U : 0U;
 			if !consteval {
 				// An error in the token is here
-				impl::error_location = impl::source_location{ m_line, column, false };
+				impl::error_location = impl::source_location{ m_line, column, impl::error_location.file };
 			}
 			m_current_value = get_next_token( start, m_source, m_current_value.type );
 			m_current_value.line = m_line;

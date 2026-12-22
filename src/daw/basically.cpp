@@ -11,19 +11,19 @@
 #include "daw/basically/compile.h"
 #include "daw/basically/compile/emit.h"
 #include "daw/basically/compile/evaluate.h"
-#include "daw/basically/builtins.ipp"
+#include "daw/basically/compile/install.h"
 #include "daw/basically/errors.h"
-#include "basically_library_dirs.h"
+#include "daw/basically/sources.h"
 
 #include <daw/daw_string_view.h>
 
+#include <filesystem>
+#include <system_error>
 #include <algorithm>
 #include <charconv>
 #include <chrono>
 
-#include <fstream>
 #include <iostream>
-#include <sstream>
 #include <string>
 #include <string_view>
 
@@ -62,9 +62,17 @@ namespace {
 		     "                      the longest working out one CONST while compiling\n"
 		     "                      can take; more is a compile error.  The default\n"
 		     "                      is 10\n"
+		     "Libraries:\n"
+		     "  -I dir              also searches dir for libraries to import\n"
 		     "Linking:\n"
 		     "  --linker=program    links with program; the default is cc\n"
 		     "  -L dir              also searches dir for LIB libraries\n"
+		     "  -l name             also links with a library\n"
+		     "  -Wl,args, -Xlinker arg\n"
+		     "                      passes arguments to the linker, as with cc\n"
+		     "  --shared-runtime    uses the shared utf8proc and runtime libraries that\n"
+		     "                      come with the compiler, instead of putting what is\n"
+		     "                      needed of them in the program\n"
 		     "Testing:\n"
 		     "  --allow-reserved    lets the program use the names starting with __\n"
 		     "                      that the prelude uses, to test them\n";
@@ -76,6 +84,9 @@ namespace {
 	[[nodiscard]] std::string default_output( std::string_view source,
 	                                          daw::basically::compile::OutputKind kind ) {
 		using daw::basically::compile::OutputKind;
+		while( source.size( ) > 1 and source.ends_with( '/' ) ) {
+			source.remove_suffix( 1 );
+		}
 		if( auto slash = source.find_last_of( '/' ); slash != std::string_view::npos ) {
 			source.remove_prefix( slash + 1 );
 		}
@@ -101,12 +112,10 @@ namespace {
 	/// Writes an error or warning as compilers do: where it is, what it is, and
 	/// the line of source with a mark under the column when it is known
 	void report( std::string_view kind, std::string const &message,
-	             daw::basically::impl::source_location const &where, char const *path,
-	             std::string_view source ) {
-		auto const file = where.prelude ? std::string_view( BASICALLY_PRELUDE_PATH ) : std::string_view( path );
-		auto const text = where.prelude ? std::string_view( daw::basically::builtins::prelude_sv.data( ),
-		                                                    daw::basically::builtins::prelude_sv.size( ) )
-		                                : source;
+	             daw::basically::impl::source_location const &where, daw::basically::sources const &files ) {
+		auto const &source = files.file( where.file );
+		auto const &file = source.path;
+		auto const text = std::string_view( source.text );
 		if( where.line == 0 ) {
 			std::cerr << file << ": " << kind << ": " << message << '\n';
 			return;
@@ -143,6 +152,7 @@ namespace {
 } // namespace
 
 int main( int argc, char **argv ) {
+	daw::basically::compile::find_installation( argc > 0 ? argv[0] : "" );
 	using daw::basically::compile::OptimizeLevel;
 	using daw::basically::compile::OutputKind;
 	bool show_ast = false;
@@ -154,6 +164,7 @@ int main( int argc, char **argv ) {
 	auto compile_options = daw::basically::compile::compile_options( );
 	auto const_eval_limit = std::chrono::seconds( 10 );
 	char const *path = nullptr;
+	auto import_dirs = std::vector<std::string>( );
 	auto value = []( std::string_view arg, std::string_view prefix ) {
 		return std::string( arg.substr( prefix.size( ) ) );
 	};
@@ -220,6 +231,17 @@ int main( int argc, char **argv ) {
 			options.library_dirs.emplace_back( argv[++n] );
 		} else if( arg.starts_with( "-L" ) and arg.size( ) > 2 ) {
 			options.library_dirs.push_back( value( arg, "-L" ) );
+		} else if( arg == "-I" and n + 1 < argc ) {
+			import_dirs.emplace_back( argv[++n] );
+		} else if( arg.starts_with( "-I" ) and arg.size( ) > 2 ) {
+			import_dirs.push_back( value( arg, "-I" ) );
+		} else if( arg == "--shared-runtime" ) {
+			options.shared_runtime = true;
+		} else if( ( arg == "-l" or arg == "-Xlinker" ) and n + 1 < argc ) {
+			options.linker_args.emplace_back( arg );
+			options.linker_args.emplace_back( argv[++n] );
+		} else if( ( arg.starts_with( "-l" ) and arg.size( ) > 2 ) or arg.starts_with( "-Wl," ) ) {
+			options.linker_args.emplace_back( arg );
 		} else if( path == nullptr and not arg.starts_with( "-" ) ) {
 			path = argv[n];
 		} else {
@@ -234,22 +256,23 @@ int main( int argc, char **argv ) {
 	options.kind = ir ? OutputKind::IR : assembly ? OutputKind::Assembly
 	             : object ? OutputKind::Object : OutputKind::Executable;
 	if( options.output.empty( ) ) {
-		options.output = default_output( path, options.kind );
+		// A directory such as . has its name elsewhere
+		auto error = std::error_code( );
+		auto const directory = std::filesystem::is_directory( path, error )
+		                         ? std::filesystem::canonical( path, error ).string( )
+		                         : std::string( );
+		options.output = default_output( directory.empty( ) ? path : directory, options.kind );
+		if( std::filesystem::is_directory( options.output, error ) ) {
+			// A program in a directory, compiled from beside it
+			options.output += ".out";
+		}
 	}
-	auto file = std::ifstream( path );
-	if( not file ) {
-		std::cerr << "basically: error: cannot open " << path << '\n';
-		return 1;
-	}
-	auto buffer = std::stringstream( );
-	buffer << file.rdbuf( );
-	auto const source = buffer.str( );
+	import_dirs.push_back( daw::basically::compile::installed_files( ).libraries );
+	auto files = daw::basically::sources( );
 
 	try {
-		auto lex_parts = daw::vector(
-		  daw::basically::lexer::lex_iter( daw::string_view( source ) ),
-		  daw::basically::lexer::lex_iter{ } );
-		auto ast = daw::basically::parser::parse( lex_parts, allow_reserved );
+		daw::basically::load_sources( path, import_dirs, daw::basically::compile::installed_files( ).prelude, files );
+		auto ast = daw::basically::parser::parse( files, allow_reserved );
 		if( show_ast ) {
 			std::cout << daw::basically::ast::to_json( ast ) << '\n';
 			return 0;
@@ -259,38 +282,34 @@ int main( int argc, char **argv ) {
 			return 1;
 		}
 		auto check_options = daw::basically::check::check_options( );
+		check_options.files = &files;
 		daw::basically::compile::target_names( compile_options.triple, check_options.target_arch,
 		                                       check_options.target_os );
 		check_options.has_feature = daw::basically::compile::feature_test( options );
 		check_options.evaluate = [&]( daw::basically::check::program const &prog,
 		                              std::vector<daw::basically::ast::ASTNode const *> const &expressions ) {
-			auto dirs = std::vector<std::string>( );
-			auto const all = std::string_view( BASICALLY_LIBRARY_DIRS );
-			for( std::size_t start = 0; start <= all.size( ); ) {
-				auto const end = std::min( all.find( ';', start ), all.size( ) );
-				if( end > start ) {
-					dirs.emplace_back( all.substr( start, end - start ) );
-				}
-				start = end + 1;
-			}
-			return daw::basically::compile::evaluate( prog, expressions, dirs, const_eval_limit );
+			return daw::basically::compile::evaluate( prog, expressions,
+			                                         daw::basically::compile::installed_files( ).shared_dirs,
+			                                         const_eval_limit );
 		};
 		auto program = daw::basically::check::check_program( *ast, check_options );
 		for( auto const &warning : program->warnings ) {
-			report( "warning", warning.message, warning.where, path, source );
+			report( "warning", warning.message, warning.where, files );
 		}
 		if( not program->main and options.kind == OutputKind::Executable ) {
 			std::cerr << path << ": error: there is no Main, so this is a library.  Use -c, -S or "
 			             "--emit-llvm\n";
 			return 1;
 		}
-		compile_options.source_path = path;
+		for( auto const &file : files.files ) {
+			compile_options.source_paths.push_back( file.path );
+		}
 		if( not daw::basically::compile::emit(
 		      daw::basically::compile::compile( *program, compile_options ), options ) ) {
 			return 1;
 		}
 	} catch( daw::basically::impl::compile_error const &e ) {
-		report( "error", e.message, e.where, path, source );
+		report( "error", e.message, e.where, files );
 		return 1;
 	}
 }

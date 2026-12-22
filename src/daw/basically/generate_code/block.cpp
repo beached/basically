@@ -26,7 +26,7 @@ namespace daw::basically::ast {
 				break;
 			}
 			// An error in the statement is there
-			auto const here = impl::location_scope( line->line, line->file == ast::SourceFile::Prelude );
+			auto const here = impl::location_scope( line->line, line->file );
 			// Temporaries live until the end of their statement
 			auto const mark = state.temporaries.size( );
 			state.debug_location( *line );

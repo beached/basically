@@ -18,8 +18,8 @@ namespace daw::basically::compile {
 	struct compile_options {
 		/// Debug information, as with -g
 		bool debug = false;
-		/// The program's source file, for debug information
-		std::string source_path{ };
+		/// The source files, numbered by ast::SourceFile, for debug information
+		std::vector<std::string> source_paths{ };
 		/// The target's triple and data layout, so that sizes and the layout of
 		/// classes are the target's
 		std::string triple{ };

@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "daw/basically/source_file.h"
+
 #include <daw/daw_assume.h>
 #include <daw/daw_string_view.h>
 
@@ -18,11 +20,15 @@
 
 namespace daw::basically::impl {
 	/// Where in the source an error is: a line and column counting from 1, or 0
-	/// when not known, and whether it is in the prelude or the program
+	/// when not known, and which file it is in
 	struct source_location {
 		std::uint32_t line = 0;
 		std::uint32_t column = 0;
-		bool prelude = false;
+		ast::SourceFile file = ast::SourceFile::Program;
+
+		[[nodiscard]] constexpr bool in_prelude( ) const {
+			return file == ast::SourceFile::Prelude;
+		}
 	};
 
 	/// What the compiler is working on.  Each pass keeps it up to date, so that
@@ -58,9 +64,9 @@ namespace daw::basically::impl {
 		source_location saved = error_location;
 
 	public:
-		explicit location_scope( std::uint32_t line, bool prelude ) {
+		explicit location_scope( std::uint32_t line, ast::SourceFile file ) {
 			if( line != 0 ) {
-				error_location = source_location{ line, 0, prelude };
+				error_location = source_location{ line, 0, file };
 			}
 		}
 		location_scope( location_scope const & ) = delete;

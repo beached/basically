@@ -66,8 +66,10 @@ set( SOURCE_FILES
 		 src/daw/basically/generate_code/statement_var.cpp
 		 src/daw/basically/emit.cpp
 		 src/daw/basically/evaluate.cpp
+		 src/daw/basically/install.cpp
 		 src/daw/basically/lexer.cpp
 		 src/daw/basically/parser.cpp
+		 src/daw/basically/sources.cpp
 		 )
 
 add_executable( ${PROJECT_NAME} ${SOURCE_FILES} )
@@ -78,23 +80,59 @@ target_include_directories( ${PROJECT_NAME} SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS} 
 llvm_map_components_to_libnames( llvm_libs Support Core IRReader Passes Target MC Object ObjCopy OrcJIT
                                   AllTargetsCodeGens AllTargetsAsmParsers AllTargetsDescs
                                   AllTargetsInfos )
-# Where the libraries every program can use are, so that a program links and
-# runs from the build directory
-file( GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/basically_library_dirs.h"
-      CONTENT "#define BASICALLY_LIBRARY_DIRS R\"($<TARGET_FILE_DIR:basically_utf8proc>;$<TARGET_FILE_DIR:basically_runtime>)\"\n#define BASICALLY_PRELUDE_PATH R\"(${CMAKE_SOURCE_DIR}/lib/prelude.bas)\"\n" )
+# The C++ library the runtime library needs, which cc does not link with by
+# itself.  The static one is used where there is one, so that a program does not
+# need as new a libstdc++ as this machine's
+if( "c++" IN_LIST CMAKE_CXX_IMPLICIT_LINK_LIBRARIES )
+	set( basically_cxx_library "-lc++" )
+else()
+	set( basically_cxx_library "-lstdc++" )
+	execute_process( COMMAND "${CMAKE_CXX_COMPILER}" -print-file-name=libstdc++.a
+	                 OUTPUT_VARIABLE basically_cxx_archive OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET )
+	if( NOT IS_ABSOLUTE "${basically_cxx_archive}" )
+		set( basically_cxx_archive "" )
+	endif()
+endif()
+# Where the files that come with the compiler are when it runs from the build
+# directory.  Installed, it finds them from where it is; see install.cpp
+file( GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/basically_build_paths.h" CONTENT
+"#define BASICALLY_BUILD_UTF8PROC_DIR R\"($<TARGET_FILE_DIR:basically_utf8proc>)\"
+#define BASICALLY_BUILD_RUNTIME_DIR R\"($<TARGET_FILE_DIR:basically_runtime>)\"
+#define BASICALLY_BUILD_STATIC_UTF8PROC R\"($<TARGET_FILE:basically_utf8proc_static>)\"
+#define BASICALLY_BUILD_STATIC_RUNTIME R\"($<TARGET_FILE:basically_runtime_static>)\"
+#define BASICALLY_BUILD_PRELUDE R\"(${CMAKE_SOURCE_DIR}/lib/prelude.bas)\"
+#define BASICALLY_BUILD_LIBRARIES R\"(${CMAKE_SOURCE_DIR}/lib/libraries)\"
+#define BASICALLY_CXX_LIBRARY R\"(${basically_cxx_library})\"
+#define BASICALLY_CXX_ARCHIVE R\"(${basically_cxx_archive})\"
+" )
 target_include_directories( ${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated" )
 target_link_libraries( ${PROJECT_NAME} PRIVATE
 											 daw::daw-header-libraries
 											 ${llvm_libs}
 											 )
 
+# bin/basically and lib/basically, which can be moved together.  The compiler
+# looks for the files by these names, so they are not GNUInstallDirs'
+install( TARGETS ${PROJECT_NAME} RUNTIME DESTINATION bin )
+install( TARGETS basically_utf8proc basically_runtime LIBRARY DESTINATION lib/basically )
+install( FILES "$<TARGET_FILE:basically_utf8proc_static>" DESTINATION lib/basically RENAME libutf8proc.a )
+install( FILES "$<TARGET_FILE:basically_runtime_static>" DESTINATION lib/basically RENAME libbasically_runtime.a )
+install( FILES lib/prelude.bas LICENSE DESTINATION lib/basically )
+if( basically_cxx_archive )
+	# So that linking needs only a C compiler
+	file( REAL_PATH "${basically_cxx_archive}" basically_cxx_archive_file )
+	install( FILES "${basically_cxx_archive_file}" DESTINATION lib/basically RENAME libstdc++.a )
+endif()
 
-# Each program in tests/programs is compiled and run with lli.  Its first line
+
+# Each program in tests/programs, and in tests/libraries, whose directories are
+# the libraries they import, is compiled and run with lli.  Its first line
 # says what to expect, see tests/run_program.cmake.  Those that run are also
 # compiled with -O2 into executables, as native.name
 enable_testing( )
 find_program( LLI_EXECUTABLE lli HINTS "${LLVM_TOOLS_BINARY_DIR}" REQUIRED )
-file( GLOB PROGRAM_TESTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/tests/programs/*.bas" )
+file( GLOB PROGRAM_TESTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/tests/programs/*.bas"
+      "${CMAKE_SOURCE_DIR}/tests/libraries/*.bas" )
 foreach( test_source ${PROGRAM_TESTS} )
 	get_filename_component( test_name "${test_source}" NAME_WE )
 	add_test( NAME program.${test_name}
@@ -138,6 +176,14 @@ add_test( NAME driver
                   "-DSOURCE=${CMAKE_SOURCE_DIR}/tests/programs/hello_world.bas"
                   "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/driver"
                   -P "${CMAKE_SOURCE_DIR}/tests/driver.cmake" )
+# An installed compiler, after its directory is moved
+add_test( NAME install
+          COMMAND "${CMAKE_COMMAND}"
+                  "-DBUILD_DIR=${CMAKE_BINARY_DIR}"
+                  "-DCONFIG=$<CONFIG>"
+                  "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/install"
+                  -P "${CMAKE_SOURCE_DIR}/tests/install.cmake" )
 # The tests' programs need utf8proc, the runtime library and the test library
 # built before they run
-add_dependencies( ${PROJECT_NAME} basically_utf8proc basically_runtime basically_test_abi )
+add_dependencies( ${PROJECT_NAME} basically_utf8proc basically_runtime basically_utf8proc_static
+                  basically_runtime_static basically_test_abi )

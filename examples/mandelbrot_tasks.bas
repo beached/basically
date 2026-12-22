@@ -66,12 +66,10 @@ function Main( args as String[] ) as Int32
 	next
 	var rows = std.task.parallel_map( ys, function( y ) Row( y, size ) )
 
-	' Need to write binary to stdout, not Unicode
-	var out = std.io.open_write( "/dev/stdout" )
-	out.println( "P4\n{} {}", size, size )
+	std.io.out.println( "P4\n{} {}", size, size )
 	foreach row in rows
-		out.write_bytes( row )
+		' The pixels are bytes, not text
+		std.io.out.write_bytes( row )
 	next
-	out.close( )
 	return 0
 endfunction

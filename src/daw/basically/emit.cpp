@@ -7,6 +7,7 @@
 //
 
 #include "daw/basically/compile/emit.h"
+#include "daw/basically/compile/install.h"
 
 #include <llvm/MC/MCSubtargetInfo.h>
 #include <set>
@@ -45,9 +46,6 @@
 #include <string>
 #include <vector>
 
-// BASICALLY_LIBRARY_DIRS: the directories of the libraries every program can
-// use, utf8proc and the runtime library, written by the build
-#include "basically_library_dirs.h"
 
 namespace daw::basically::compile {
 	namespace {
@@ -280,22 +278,6 @@ namespace daw::basically::compile {
 			return not out.has_error( ) or fail( "cannot write " + path );
 		}
 
-		[[nodiscard]] std::vector<std::string> split_dirs( std::string const &dirs ) {
-			auto result = std::vector<std::string>( );
-			auto start = std::size_t{ 0 };
-			while( start < dirs.size( ) ) {
-				auto end = dirs.find( ';', start );
-				if( end == std::string::npos ) {
-					end = dirs.size( );
-				}
-				if( end > start ) {
-					result.push_back( dirs.substr( start, end - start ) );
-				}
-				start = end + 1;
-			}
-			return result;
-		}
-
 		/// Moves the debug information of an ELF program to program.debug, and
 		/// leaves a link to it in the program, with the CRC of the file.  gdb
 		/// and lldb look for the file next to the program
@@ -369,27 +351,65 @@ namespace daw::basically::compile {
 			return true;
 		}
 
+		/// Takes the names of the libraries a program uses out of its module.  An
+		/// object file that is linked here does not need to name them, and lld
+		/// would look for the ones that are linked statically
+		[[nodiscard]] std::vector<std::string> take_libraries( llvm::Module &module ) {
+			auto result = std::vector<std::string>( );
+			if( auto *libraries = module.getNamedMetadata( "llvm.dependent-libraries" ) ) {
+				for( auto const *node : libraries->operands( ) ) {
+					result.push_back( llvm::cast<llvm::MDString>( node->getOperand( 0 ) )->getString( ).str( ) );
+				}
+				module.eraseNamedMetadata( libraries );
+			}
+			return result;
+		}
+
 		/// Links the object file into an executable with the linker
-		[[nodiscard]] bool link( llvm::Module const &module, std::string const &object,
-		                         emit_options const &options ) {
+		[[nodiscard]] bool link( llvm::Triple const &triple, std::vector<std::string> const &libraries,
+		                         std::string const &object, emit_options const &options ) {
 			auto linker = llvm::sys::findProgramByName( options.linker );
 			if( not linker ) {
 				return fail( "cannot find the linker " + options.linker );
 			}
 			auto args = std::vector<std::string>{ options.linker, object, "-o", options.output };
 			auto dirs = options.library_dirs;
-			for( auto const &dir : split_dirs( BASICALLY_LIBRARY_DIRS ) ) {
-				dirs.push_back( dir );
+			if( options.shared_runtime ) {
+				for( auto const &dir : installed_files( ).shared_dirs ) {
+					dirs.push_back( dir );
+				}
+			} else if( triple.isOSBinFormatELF( ) ) {
+				// Leaves out what the program does not use of the static libraries
+				args.push_back( "-Wl,--gc-sections" );
 			}
 			for( auto const &dir : dirs ) {
 				args.push_back( "-L" + dir );
 				// So that the program finds the libraries when it runs
 				args.push_back( "-Wl,-rpath," + dir );
 			}
-			if( auto const *libraries = module.getNamedMetadata( "llvm.dependent-libraries" ) ) {
-				for( auto const *node : libraries->operands( ) ) {
-					auto const name = llvm::cast<llvm::MDString>( node->getOperand( 0 ) )->getString( );
-					args.push_back( "-l" + name.str( ) );
+			// Before the libraries, so that one such as -Wl,--as-needed applies to
+			// them
+			args.insert( args.end( ), options.linker_args.begin( ), options.linker_args.end( ) );
+			bool needs_cxx = false;
+			for( auto const &library : libraries ) {
+				if( not options.shared_runtime and library == "utf8proc" ) {
+					args.push_back( installed_files( ).static_utf8proc );
+				} else if( not options.shared_runtime and library == "basically_runtime" ) {
+					args.push_back( installed_files( ).static_runtime );
+					needs_cxx = true;
+				} else {
+					args.push_back( "-l" + library );
+				}
+			}
+			if( needs_cxx ) {
+				args.push_back( installed_files( ).cxx_library );
+				if( installed_files( ).cxx_library_is_static ) {
+					// A C++ library the program uses has its own libstdc++, and does
+					// not use this one
+					args.push_back( "-Wl,--exclude-libs,libstdc++.a" );
+				}
+				if( not triple.isOSDarwin( ) ) {
+					args.push_back( "-pthread" );
 				}
 			}
 			// The code generator can call C's math library, e.g. roundf for a
@@ -571,8 +591,9 @@ namespace daw::basically::compile {
 				}
 				path = std::string( object.str( ) );
 			}
+			auto const libraries = take_libraries( *module );
 			bool ok = write_code( *module, *machine, llvm::CodeGenFileType::ObjectFile, path ) and
-			          link( *module, path, options );
+			          link( triple, libraries, path, options );
 			if( ok and debug and options.split_debug ) {
 				if( darwin ) {
 					ok = make_dsym( options.output );

@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "daw/basically/sources.h"
 #include "ast/ast_node_block.h"
 #include "lexer.h"
 
@@ -15,8 +16,9 @@
 
 namespace daw::basically::parser {
 #if not defined( DAW_BASICALLY_CX_IMPL )
-	/// allow_reserved lets source use the names starting with __ that are
-	/// reserved for the prelude, to test them
-	ast::ASTNodeBlockPtr parse( lexer_range source, bool allow_reserved = false );
+	/// Parses the prelude, the libraries and the program into one block of
+	/// declarations.  allow_reserved lets source use the names starting with __
+	/// that are reserved for the prelude, to test them
+	ast::ASTNodeBlockPtr parse( sources &all, bool allow_reserved = false );
 #endif
 } // namespace daw::basically::parser

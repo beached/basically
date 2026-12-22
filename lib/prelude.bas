@@ -659,30 +659,32 @@ class String
 		return __utf8proc_NFC( units )
 	endfunction
 
-	' Writes the text and a new line to a file, without copying it
-	function __WriteLine( file as Int32 )
+	' Writes the text and a new line to a file, without copying it.  Gives FALSE
+	' when it fails
+	function __WriteLine( file as Int32 ) as Boolean
 		var offset = 0
 		' The new line is one more unit
 		while offset <= units.size( )
 			var written = __WriteUnits( file, units, offset )
 			if written < 1 then
-				' TODO THROW, once it is supported
-				return
+				return false
 			endif
 			offset = offset + written
 		wend
+		return true
 	endfunction
 
 	' Writes the units, with no new line, as __WriteLine does
-	function __Write( file as Int32 )
+	function __Write( file as Int32 ) as Boolean
 		var offset = 0
 		while offset < units.size( )
 			var written = __WriteText( file, units, offset )
 			if written < 1 then
-				return
+				return false
 			endif
 			offset = offset + written
 		wend
+		return true
 	endfunction
 
 	' Writes the units to a C FILE *.  Gives FALSE when it fails
@@ -1464,6 +1466,7 @@ declare function __ErrnoLocation lib "c" alias "__errno_location" ( ) as Handle
 declare function __StrError lib "c" alias "strerror" ( code as Int32 ) as Handle
 declare function __StrLen lib "c" alias "strlen" ( text as Handle ) as UInt64
 declare function __UnitsToBytes lib "c" alias "memcpy" ( bytes as Byte[] mutable, units as Char8[], count as UInt64 ) as Handle
+declare function __WriteFile lib "c" alias "write" ( file as Int32, bytes as Byte[], count as UInt64 ) as Int64
 declare function __ReadStandardInput lib "c" alias "read" ( file as Int32, units as Char8[] mutable, count as UInt64 ) as Int64
 
 ' Throws an ErrorType for what failed on path, with C's errno and reason.
@@ -1696,6 +1699,94 @@ namespace std.io
 			endif
 		endfunction
 	endclass
+
+	' Standard output or standard error, with the functions of a File that write.
+	' It is written directly, not kept in a buffer, so it is in order with what
+	' std.io.print writes and is not lost if the program ends abruptly.  Use
+	' std.io.out and std.io.error
+	class StandardStream
+		private var number as Int32
+
+		' number is 1 for standard output and 2 for standard error
+		function StandardStream( number as Int32 )
+			if number <> 1 as Int32 and number <> 2 as Int32 then
+				precondition_violation( )
+			endif
+			self.number = number
+		endfunction
+
+		private unsafe function failed( )
+			if number = 1 as Int32 then
+				__FileFailed( "Cannot write", "standard output" )
+			endif
+			__FileFailed( "Cannot write", "standard error" )
+		endfunction
+
+		function write( text as String )
+			if not text.__Write( number ) then
+				failed( )
+			endif
+		endfunction
+
+		' Writes text and a new line
+		function write_line( text as String )
+			if not text.__WriteLine( number ) then
+				failed( )
+			endif
+		endfunction
+
+		' Writes the text of a value
+		function print( value )
+			write( std.__Text( value ) )
+		endfunction
+
+		' Writes std.format( format, ... )
+		function print( format as String const, first, ...rest )
+			write( std.__Format( "std.io.StandardStream.print", format, first, ...rest ) )
+		endfunction
+
+		' The same, followed by a new line
+		function println( value )
+			write_line( std.__Text( value ) )
+		endfunction
+
+		function println( format as String const, first, ...rest )
+			write_line( std.__Format( "std.io.StandardStream.println", format, first, ...rest ) )
+		endfunction
+
+		' A new line
+		function println( )
+			write_line( "" )
+		endfunction
+
+		' Writes the bytes exactly as they are
+		unsafe function write_bytes( bytes as Byte[] )
+			if bytes.size( ) = 0 then
+				return
+			endif
+			var written = __WriteFile( number, bytes, bytes.size( ) as UInt64 )
+			if written < 1 then
+				failed( )
+			endif
+			' A pipe or a terminal can take less than it was given
+			while written < bytes.size( )
+				var rest = bytes.slice( written, bytes.size( ) - written )
+				var more = __WriteFile( number, rest, rest.size( ) as UInt64 )
+				if more < 1 then
+					failed( )
+				endif
+				written = written + more
+			wend
+		endfunction
+
+		' Does nothing, as nothing is kept in a buffer.  It is here so that code for
+		' a File works with this too
+		function flush( )
+		endfunction
+	endclass
+
+	const out = std.io.StandardStream( 1 )
+	const error = std.io.StandardStream( 2 )
 
 	' Opens a file to read it from the start
 	function open_read( path as String ) as std.io.File

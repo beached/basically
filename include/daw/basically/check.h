@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "daw/basically/sources.h"
 #include "daw/basically/ast.h"
 #include "daw/basically/check/types.h"
 #include "daw/basically/errors.h"
@@ -167,6 +168,8 @@ namespace daw::basically::check {
 	};
 
 	struct check_options {
+		/// Everything that is compiled, for which file is whose.  Not null
+		sources const *files = nullptr;
 		/// The values of std.target.arch and std.target.os, such as "x86_64" and
 		/// "linux"
 		std::string target_arch{ };

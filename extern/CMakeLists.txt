@@ -14,13 +14,16 @@ FetchContent_Declare(
         header_libraries
         GIT_REPOSITORY https://github.com/beached/header_libraries.git
         GIT_TAG v2
+        # Its headers are not installed with the compiler
+        EXCLUDE_FROM_ALL
 )
 
 FetchContent_MakeAvailable( header_libraries )
 
 # utf8proc gives the prelude Unicode's rules: graphemes, normalization and
-# UTF-8.  Compiled programs call it, the compiler does not.  It is built as a
-# shared library so that lli can load it when running the tests.  Its own
+# UTF-8.  Compiled programs call it, the compiler does not.  Programs are linked
+# with the static library.  The shared one is for what loads it instead: lli in
+# the tests, working out constants, and --shared-runtime.  Its own
 # CMakeLists.txt is not used; SOURCE_SUBDIR names a folder it does not have
 FetchContent_Declare(
         utf8proc
@@ -29,9 +32,18 @@ FetchContent_Declare(
         SOURCE_SUBDIR not-used
 )
 FetchContent_MakeAvailable( utf8proc )
+# Its license asks for this with every copy
+install( FILES "${utf8proc_SOURCE_DIR}/LICENSE.md" DESTINATION lib/basically RENAME utf8proc-LICENSE.md )
 add_library( basically_utf8proc SHARED "${utf8proc_SOURCE_DIR}/utf8proc.c" )
 set_target_properties( basically_utf8proc PROPERTIES OUTPUT_NAME utf8proc C_VISIBILITY_PRESET hidden )
 target_compile_definitions( basically_utf8proc PRIVATE UTF8PROC_EXPORTS )
 # It is third party C, so the project's C++ warning options do not apply
 set_property( TARGET basically_utf8proc PROPERTY COMPILE_OPTIONS "" )
 target_include_directories( basically_utf8proc PUBLIC "${utf8proc_SOURCE_DIR}" )
+
+# UTF8PROC_STATIC and hidden keep a program from exporting it to the shared
+# libraries it uses, which can have a utf8proc of their own
+add_library( basically_utf8proc_static STATIC "${utf8proc_SOURCE_DIR}/utf8proc.c" )
+set_target_properties( basically_utf8proc_static PROPERTIES C_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON )
+target_compile_definitions( basically_utf8proc_static PRIVATE UTF8PROC_STATIC )
+set_property( TARGET basically_utf8proc_static PROPERTY COMPILE_OPTIONS -ffunction-sections -fdata-sections )

@@ -37,6 +37,13 @@ namespace daw::basically::compile {
 		std::string linker = "cc";
 		/// For linking: more directories to search for LIB libraries
 		std::vector<std::string> library_dirs{ };
+		/// For linking: arguments passed to the linker as they are, in order,
+		/// before the libraries the program uses
+		std::vector<std::string> linker_args{ };
+		/// For linking: whether the program uses the shared utf8proc and runtime
+		/// libraries that come with the compiler, instead of having its
+		/// own copy of what it needs from them
+		bool shared_runtime = false;
 		/// For linking a program with debug information: whether it goes in a
 		/// file of its own, which debuggers find from the program.  That is
 		/// program.debug on Linux and other ELF targets, and program.dSYM on

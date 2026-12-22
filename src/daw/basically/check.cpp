@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <compare>
 #include <string>
+#include <unordered_set>
 #include <variant>
 #include <string_view>
 #include <utility>
@@ -199,7 +200,7 @@ namespace daw::basically::check {
 			/// The function each lambda was made in, by its class
 			std::map<ASTNodeStatementClass const *, ASTNodeStatementFunctionUser const *> lambda_made_in{ };
 			/// How many lambdas each line has, for their names
-			std::map<std::pair<ast::SourceFile, std::uint32_t>, unsigned> lambdas_on_line{ };
+			std::map<std::string, unsigned> lambdas_on_line{ };
 			/// Whether a lambda's function changes a capture, worked out once
 			mutable std::map<ASTNode const *, bool> capture_changes{ };
 			mutable std::set<ASTNode const *> capture_changes_in_progress{ };
@@ -410,10 +411,11 @@ namespace daw::basically::check {
 					return { };
 				}
 				auto const it = class_instance_of.find( c->name );
-				if( it == class_instance_of.end( ) or class_instances[it->second].where.prelude ) {
+				if( it == class_instance_of.end( ) or class_instances[it->second].where.in_prelude( ) ) {
 					return { };
 				}
-				return std::format( ".  {} is first used at line {}", c->name, class_instances[it->second].where.line );
+				auto const &where = class_instances[it->second].where;
+				return std::format( ".  {} is first used at {}", c->name, line_name( where.line, where.file ) );
 			}
 
 			/// The type of a generic class's copy for types, which is made when it
@@ -591,7 +593,7 @@ namespace daw::basically::check {
 				for( auto n = next( ); n < class_instances.size( ); n = next( ) ) {
 					class_instances[n].finished = true;
 					auto const instance = class_instances[n];
-					auto const here = impl::location_scope( instance.where.line, instance.where.prelude );
+					auto const here = impl::location_scope( instance.where.line, instance.where.file );
 					auto finish = [&] {
 						auto &ci = prog.classes.at( instance.type );
 						ensure_signed( ci );
@@ -1221,14 +1223,46 @@ namespace daw::basically::check {
 			/// those the prelude uses.  It does see its operators, such as the < of
 			/// what is sorted
 			[[nodiscard]] static bool in_prelude( ) {
-				return impl::error_location.prelude;
+				return impl::error_location.in_prelude( );
+			}
+
+			[[nodiscard]] static bool in_prelude_file( ASTNode const &n ) {
+				return n.file == ast::SourceFile::Prelude;
+			}
+
+			/// A line, with its file's name when that is not the program's first
+			[[nodiscard]] std::string line_name( std::uint32_t line, ast::SourceFile file ) const {
+				if( file == ast::SourceFile::Program ) {
+					return std::format( "line {}", line );
+				}
+				auto const &path = options->files->file( file ).path;
+				return std::format( "line {} of {}", line, path.substr( path.find_last_of( '/' ) + 1U ) );
+			}
+
+			/// Whether a function or CONST cannot be used by what is being checked.
+			/// The prelude's code sees only the prelude's, and a library's not the
+			/// program's, whose names are not in the library's namespace.  Libraries
+			/// can only name each other's when they import them, as the parser checks
+			[[nodiscard]] bool is_hidden( ASTNode const &decl ) const {
+				if( in_prelude( ) ) {
+					return decl.file != ast::SourceFile::Prelude;
+				}
+				return options->files->is_library( impl::error_location.file ) and options->files->is_program( decl.file );
 			}
 
 			/// A top level CONST
 			[[nodiscard]] ASTNode const *find_global( std::string_view name ) const {
 				auto const *result = globals.find_name( name );
-				return result and in_prelude( ) and result->file != ast::SourceFile::Prelude ? nullptr : result;
+				if( result and is_hidden( *result ) ) {
+					return nullptr;
+				}
+				if( result ) {
+					looked_up.insert( result );
+				}
+				return result;
 			}
+			/// The top level CONSTs something asked for by name
+			mutable std::unordered_set<ASTNode const *> looked_up{ };
 
 			[[nodiscard]] TypePtr find_alias( std::string_view name ) const {
 				if( ctx ) {
@@ -1865,7 +1899,7 @@ namespace daw::basically::check {
 			/// Resolves a non-generic function's parameter types and declared
 			/// result type
 			void prepare_signature( ASTNodeStatementFunctionUser &f ) {
-				auto const here = impl::location_scope( f.line, f.file == ast::SourceFile::Prelude );
+				auto const here = impl::location_scope( f.line, f.file );
 				fail_if( f.where and f.is_destructor, "A destructor cannot have a WHERE" );
 				if( f.takes_types( ) ) {
 					// Its other types can depend on them, so only its copies made for
@@ -2412,7 +2446,7 @@ namespace daw::basically::check {
 				auto adapter = daw::make_unique<ASTNodeStatementFunctionUser>( "task of " + type_name( t ) );
 				auto locate = [&]( auto &node ) {
 					node->line = impl::error_location.line;
-					node->file = impl::error_location.prelude ? ast::SourceFile::Prelude : ast::SourceFile::Program;
+					node->file = impl::error_location.file;
 				};
 				locate( adapter );
 				auto param = daw::make_unique<ASTNodeStatementFunctionParam>( "$callable" );
@@ -2461,7 +2495,7 @@ namespace daw::basically::check {
 				for( auto const &p : f.params ) {
 					if( p->callback ) {
 						auto const where = foreign_call.contains( &f ) ? foreign_call.at( &f ) : impl::error_location;
-						auto const here = impl::location_scope( where.line, where.prelude );
+						auto const here = impl::location_scope( where.line, where.file );
 						p->callback_adapter = callback_adapter( f, *p );
 					}
 				}
@@ -2552,7 +2586,7 @@ namespace daw::basically::check {
 			}
 
 			void check_function( ASTNodeStatementFunctionUser &f ) {
-				auto const here = impl::location_scope( f.line, f.file == ast::SourceFile::Prelude );
+				auto const here = impl::location_scope( f.line, f.file );
 				if( not f.foreign_name.empty( ) ) {
 					check_foreign( f );
 					states[&f] = CheckState::Done;
@@ -3078,7 +3112,7 @@ namespace daw::basically::check {
 				if( auto it = unmet_constraints.find( key ); it != unmet_constraints.end( ) ) {
 					return it->second;
 				}
-				auto const here = impl::location_scope( f.line, f.file == ast::SourceFile::Prelude );
+				auto const here = impl::location_scope( f.line, f.file );
 				if( not constraints_in_progress.insert( key ).second ) {
 					constraint_cycle = true;
 					fail( std::format( "The WHERE of {} depends on itself: working it out needs to know whether {} "
@@ -3315,7 +3349,7 @@ namespace daw::basically::check {
 				auto not_deduced = std::string( );
 				// Making a copy for types can add to callables, so they are found first
 				for( auto const &c : callables ) {
-					if( not want_operator and in_prelude( ) and c.function->file != ast::SourceFile::Prelude ) {
+					if( not want_operator and is_hidden( *c.function ) ) {
 						continue;
 					}
 					if( c.name == name and c.is_operator == want_operator and
@@ -3442,9 +3476,9 @@ namespace daw::basically::check {
 							}
 							continue;
 						}
-						if( kind == "FUNCTION" and chosen and score == best_score and c->file != chosen->file ) {
+						if( kind == "FUNCTION" and chosen and score == best_score and in_prelude_file( *c ) != in_prelude_file( *chosen ) ) {
 							// The program's own function is chosen over one of the prelude's
-							if( c->file == ast::SourceFile::Program ) {
+							if( not in_prelude_file( *c ) ) {
 								chosen = c;
 								ambiguous = false;
 							}
@@ -4081,10 +4115,9 @@ namespace daw::basically::check {
 					++captured_variables[source->declaration];
 					captures.push_back( lambda_capture{ std::move( decl ), std::move( source ) } );
 				}
-				auto &count = lambdas_on_line[{ l.file, l.line }];
-				++count;
-				auto name = std::format( "lambda at {}line {}", l.file == ast::SourceFile::Prelude ? "prelude " : "",
-				                         l.line );
+				auto name = l.file == ast::SourceFile::Prelude ? std::format( "lambda at prelude line {}", l.line )
+				                                               : "lambda at " + line_name( l.line, l.file );
+				auto const count = ++lambdas_on_line[name];
 				if( count > 1 ) {
 					name += std::format( " #{}", count );
 				}
@@ -4161,8 +4194,7 @@ namespace daw::basically::check {
 				// has none, so that the debugger has a line for its calls
 				auto const line = where.line != 0 ? where.line : impl::error_location.line;
 				auto const file = where.line != 0 ? where.file
-				                  : impl::error_location.prelude ? ast::SourceFile::Prelude
-				                                                 : ast::SourceFile::Program;
+				                  : impl::error_location.file;
 				auto locate_here = [&]( ASTNode &n ) {
 					n.line = line;
 					n.file = file;
@@ -4207,7 +4239,7 @@ namespace daw::basically::check {
 			[[nodiscard]] bool is_function_name( std::string_view name ) const {
 				return std::any_of( callables.begin( ), callables.end( ), [&]( callable const &c ) {
 					return not c.is_operator and c.name == name and
-					       ( not in_prelude( ) or c.function->file == ast::SourceFile::Prelude );
+					       not is_hidden( *c.function );
 				} );
 			}
 
@@ -4758,7 +4790,7 @@ namespace daw::basically::check {
 						saved_context.function = const_cast<ASTNodeStatementFunctionUser *>( p.function );
 						ctx = &saved_context;
 					}
-					auto const here = impl::location_scope( p.where.line, p.where.prelude );
+					auto const here = impl::location_scope( p.where.line, p.where.file );
 					daw_fail_if( n >= results.size( ), "Unexpected missing evaluation" );
 					auto const what = std::format( "CONST {}", p.c->name );
 					auto value = decode_evaluation( results[n], *p.c->value, p.t, what, false );
@@ -4860,7 +4892,7 @@ namespace daw::basically::check {
 					}
 					where = it->second.first;
 					f = it->second.second;
-					if( not where.prelude ) {
+					if( not where.in_prelude( ) ) {
 						break;
 					}
 				}
@@ -6899,12 +6931,12 @@ namespace daw::basically::check {
 
 			void check_stmt( ASTNode &n ) {
 				checked_expressions.clear( );
-				auto const here = impl::location_scope( n.line, n.file == ast::SourceFile::Prelude );
+				auto const here = impl::location_scope( n.line, n.file );
 				if( auto *p = dynamic_cast<ASTNodeBlock *>( &n ); p ) {
 					ctx->scopes.emplace_back( );
 					ASTNode const *previous = nullptr;
 					for( auto &item : p->body ) {
-						auto const at_item = impl::location_scope( item->line, item->file == ast::SourceFile::Prelude );
+						auto const at_item = impl::location_scope( item->line, item->file );
 						if( auto *fe = dynamic_cast<ASTNodeStatementLoopForEach *>( item.get( ) ); fe ) {
 							if( auto *r = dynamic_cast<ASTNodeExpressionReflection *>( fe->group.get( ) );
 							    r and ( r->query == "members" or r->query == "member_functions" ) ) {
@@ -8262,7 +8294,7 @@ namespace daw::basically::check {
 					}
 					// Where the callable is, as the adapter is made in the prelude
 					auto const *callable = class_of( t )->decl;
-					auto const here = impl::location_scope( callable->line, callable->file == ast::SourceFile::Prelude );
+					auto const here = impl::location_scope( callable->line, callable->file );
 					for( auto const error : it->second ) {
 						auto seen = std::set<TypePtr>( );
 						auto const why = not_sendable( error, seen );
@@ -8407,6 +8439,31 @@ namespace daw::basically::check {
 				         "The prelude needs FUNCTION __DecodeLossy( units AS Char8[] ) AS String" );
 			}
 
+			/// An OPERATOR has no namespace, so a library's has to be for a type of
+			/// its own, or two libraries could have the same one
+			void check_library_operator( ASTNodeStatementFunctionUser const &f ) const {
+				if( not options->files->is_library( f.file ) ) {
+					return;
+				}
+				auto const &library = options->files->unit_of( f.file ).name;
+				auto is_own = [&]( ast::ASTNodeExpressionTypeName const *t ) {
+					auto const name = t ? t->display_name( ) : std::string( );
+					for( auto at = name.find( library + "." ); at != std::string::npos; at = name.find( library + ".", at + 1 ) ) {
+						if( at == 0 or name[at - 1] == ' ' ) {
+							return true;
+						}
+					}
+					return false;
+				};
+				auto const own = std::any_of( f.params.begin( ), f.params.end( ), [&]( auto const &p ) {
+					return is_own( p->checked_type ? p->checked_type
+					                               : dynamic_cast<ast::ASTNodeExpressionTypeName const *>( p->type.get( ) ) );
+				} );
+				auto const here = impl::location_scope( f.line, f.file );
+				fail_if( not own, std::format( "OPERATOR {} in library {} needs a parameter of one of the library's own types",
+				                               f.name, library ) );
+			}
+
 			void run( ASTNodeBlock &root ) {
 				struct activate {
 					explicit activate( checker *c ) {
@@ -8475,6 +8532,11 @@ namespace daw::basically::check {
 					check_index_operators( ci );
 					check_conversion_operators( ci );
 				}
+				for( auto const &c : callables ) {
+					if( c.is_operator ) {
+						check_library_operator( *c.function );
+					}
+				}
 				signatures_ready = true;
 				// The CONSTs worked out while compiling wait until the classes are
 				// complete, as running code needs them
@@ -8495,7 +8557,8 @@ namespace daw::basically::check {
 				// callables grows as instances are made, so index rather than iterate
 				for( std::size_t n = 0; n < callables.size( ); ++n ) {
 					auto *f = callables[n].function;
-					if( not f->is_generic( ) and not is_excluded( *f ) ) {
+					// A library's functions are checked when they are used
+					if( not f->is_generic( ) and not is_excluded( *f ) and not options->files->is_library( f->file ) ) {
 						ensure_checked( *f );
 					}
 				}
@@ -8513,6 +8576,11 @@ namespace daw::basically::check {
 				for( auto &[t, ci] : prog.classes ) {
 					(void)compute_needs_destroy( ci );
 				}
+				// The prelude's that nothing uses are left, so that a program does not
+				// wait for them.  The program's are worked out, as they can have errors
+				std::erase_if( pending_constants, [&]( pending_constant const &p ) {
+					return not options->files->is_program( p.c->file ) and not p.function and not looked_up.contains( p.c );
+				} );
 				// The CONSTs whose values nothing needed while checking, all at once
 				evaluate_pending( std::exchange( pending_constants, { } ) );
 				for( auto &[t, ci] : prog.classes ) {

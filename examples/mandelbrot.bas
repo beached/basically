@@ -56,14 +56,12 @@ function Main( args as String[] ) as Int32
 		return 1
 	endif
 
-    ' Need to write binary to stdout, not Unicode
-	var out = std.io.open_write( "/dev/stdout" )
-	out.println( "P4\n{} {}", size, size )
+	std.io.out.println( "P4\n{} {}", size, size )
 	var row = Byte[( size + 7 ) / 8]
 	for y = 0 to size
 		Row( y, size, row )
-		out.write_bytes( row )
+		' The pixels are bytes, not text
+		std.io.out.write_bytes( row )
 	next
-	out.close( )
 	return 0
 endfunction
