@@ -37,18 +37,18 @@ function Main( args as String[] ) as Int32
 	foreach p in primes
 		text = text + p as String + " "
 	next
-	std.io.Print( text + primes.Size( ) as String + " " + buffer.Size( ) as String + " " + three as String )
-	std.io.Print( Total( primes ) as String + " " + Total( copy ) as String + " " + Total( growing ) as String + " " + primes[0] as String )
-	std.io.Print( std.refl.typename( primes ) + " " + std.refl.typename( small ) + " " + std.refl.typename( grid ) + " " + grid[1, 2] as String + " " + flags[2] as String + " " + local[1] as String )
+	std.io.PrintLn( text + primes.Size( ) as String + " " + buffer.Size( ) as String + " " + three as String )
+	std.io.PrintLn( Total( primes ) as String + " " + Total( copy ) as String + " " + Total( growing ) as String + " " + primes[0] as String )
+	std.io.PrintLn( std.refl.typename( primes ) + " " + std.refl.typename( small ) + " " + std.refl.typename( grid ) + " " + grid[1, 2] as String + " " + flags[2] as String + " " + local[1] as String )
 	var t = Table( )
-	std.io.Print( t.cells.Size( ) as String + " " + Table.sizes[0] as String )
+	std.io.PrintLn( t.cells.Size( ) as String + " " + Table.sizes[0] as String )
 	if primes[4] = 11 then
-		std.io.Print( "decided" )
+		std.io.PrintLn( "decided" )
 	endif
 	if primes[2] = 6 or primes.Size( ) <> 5 then
-		std.io.Print( "never: decided when compiling, so this is not even generated" )
+		std.io.PrintLn( "never: decided when compiling, so this is not even generated" )
 	endif
 	var i = args.Size( ) + 3
-	std.io.Print( primes[i] as String )
+	std.io.PrintLn( primes[i] as String )
 	return 0
 endfunction

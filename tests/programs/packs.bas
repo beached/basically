@@ -156,23 +156,23 @@ class Log
 endclass
 
 function Main( args as String[] ) as Int32
-	std.io.Print( Sum( 1, 2, 3 ) as String + " " + Sum( ) as String + " " + Count( 1, "x", 2.5 ) as String )
-	std.io.Print( Labelled( { "x", "y", "z", "w" }, 1, "two", 3.5, true ) )
-	std.io.Print( "[" + Describe( ) + "] " + Count( ) as String )
-	std.io.Print( Listed( 1, 2, 3 ) )
-	std.io.Print( Small( ) as String )
-	std.io.Print( Pairs( "1", "a" ) + "" )
-	std.io.Print( Pass( 1 as Int32, "Hello", 1.1 ) )
-	std.io.Print( PassOn( 1, "Hello", 1.5, 200 ) )
-	std.io.Print( Outer( -7, "chain", 2.25, 255 ) )
-	std.io.Print( UntilStop( 1, "skip", 2.5, "stop", 3 ) )
+	std.io.PrintLn( Sum( 1, 2, 3 ) as String + " " + Sum( ) as String + " " + Count( 1, "x", 2.5 ) as String )
+	std.io.PrintLn( Labelled( { "x", "y", "z", "w" }, 1, "two", 3.5, true ) )
+	std.io.PrintLn( "[" + Describe( ) + "] " + Count( ) as String )
+	std.io.PrintLn( Listed( 1, 2, 3 ) )
+	std.io.PrintLn( Small( ) as String )
+	std.io.PrintLn( Pairs( "1", "a" ) + "" )
+	std.io.PrintLn( Pass( 1 as Int32, "Hello", 1.1 ) )
+	std.io.PrintLn( PassOn( 1, "Hello", 1.5, 200 ) )
+	std.io.PrintLn( Outer( -7, "chain", 2.25, 255 ) )
+	std.io.PrintLn( UntilStop( 1, "skip", 2.5, "stop", 3 ) )
 	var log = Log( "start", 1 )
 	log.Add( "a", 2, 3.5 )
 	log.Add( "b" )
 	log.Forward( true, "x" )
 	foreach line in log.lines
-		std.io.Print( line )
+		std.io.PrintLn( line )
 	next
-	std.io.Print( log.Count( 1, 2 ) as String )
+	std.io.PrintLn( log.Count( 1, 2 ) as String )
 	return 0
 endfunction

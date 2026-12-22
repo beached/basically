@@ -81,7 +81,7 @@ function Square( x as Float64 ) as Float64
 endfunction
 
 function Show( x )
-	std.io.Print( "show " + x as String )
+	std.io.PrintLn( "show " + x as String )
 endfunction
 
 namespace geo
@@ -109,26 +109,26 @@ endfunction
 
 function Main( args as String[] ) as Int32
 	var add2 = Adder( 2 )
-	std.io.Print( add2( 40 ) as String )
-	std.io.Print( MakeAdder( 3 )( 4 ) as String )
+	std.io.PrintLn( add2( 40 ) as String )
+	std.io.PrintLn( MakeAdder( 3 )( 4 ) as String )
 	var c = Counter( )
 	c( )
 	c( )
-	std.io.Print( c( ) as String )
+	std.io.PrintLn( c( ) as String )
 	var h = Holder( )
-	std.io.Print( h.add( 5 ) as String )
-	std.io.Print( CountIf( { 1, 2, 3, 4, 6 }, IsEven( ) ) as String )
+	std.io.PrintLn( h.add( 5 ) as String )
+	std.io.PrintLn( CountIf( { 1, 2, 3, 4, 6 }, IsEven( ) ) as String )
 	var fresh = Counter( )
-	std.io.Print( UseTwice( fresh ) as String + " " + fresh.count as String )
+	std.io.PrintLn( UseTwice( fresh ) as String + " " + fresh.count as String )
 	' FUNCTION names as values: the call chooses the overload
-	std.io.Print( Apply( Square, 3 ) as String )
-	std.io.Print( Apply( Square, 1.5 ) as String )
-	std.io.Print( Apply( geo.Twice, 4 ) as String )
-	std.io.Print( Apply( Double, 5 ) as String )
+	std.io.PrintLn( Apply( Square, 3 ) as String )
+	std.io.PrintLn( Apply( Square, 1.5 ) as String )
+	std.io.PrintLn( Apply( geo.Twice, 4 ) as String )
+	std.io.PrintLn( Apply( Double, 5 ) as String )
 	Each( { 1, 2 }, Show )
 	var sq = Square
-	std.io.Print( sq( 7 ) as String + " " + refl.typename( sq ) )
-	std.io.Print( Callable( Square, 2 ) as String + " " + Callable( Square, "text" ) as String )
-	Finish( std.io.Print )
+	std.io.PrintLn( sq( 7 ) as String + " " + refl.typename( sq ) )
+	std.io.PrintLn( Callable( Square, 2 ) as String + " " + Callable( Square, "text" ) as String )
+	Finish( std.io.PrintLn )
 	return 0
 endfunction

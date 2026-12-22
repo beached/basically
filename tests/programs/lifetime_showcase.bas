@@ -41,16 +41,16 @@ class Tracked
 	endfunction
 	function Tracked( n as String )
 		name = n
-		std.io.Print( "  make " + name )
+		std.io.PrintLn( "  make " + name )
 	endfunction
 	function ~Tracked( )
-		std.io.Print( "  end " + name )
+		std.io.PrintLn( "  end " + name )
 	endfunction
 endclass
 
 ' Read-only parameters borrow: nothing is copied or destroyed
 function Show( t as Tracked )
-	std.io.Print( "  show " + t.name )
+	std.io.PrintLn( "  show " + t.name )
 endfunction
 
 ' A mutable parameter changes the caller's object in place
@@ -73,16 +73,16 @@ endfunction
 
 ' Objects end in the reverse of the order they were made
 function Scope( )
-	std.io.Print( "scope:" )
+	std.io.PrintLn( "scope:" )
 	var a = Tracked( "a" )
 	var b = Tracked( "b" )
-	std.io.Print( "  leaving" )
+	std.io.PrintLn( "  leaving" )
 endfunction
 
 ' a is used again, so b is a copy.  A copy is made without a constructor, and
 ' each copy ends on its own
 function Copies( )
-	std.io.Print( "copies:" )
+	std.io.PrintLn( "copies:" )
 	var a = Tracked( "c" )
 	var b = a
 	b.name = "c2"
@@ -92,7 +92,7 @@ endfunction
 
 ' a is not used again, so b takes it over: one object, one end
 function Moves( )
-	std.io.Print( "moves:" )
+	std.io.PrintLn( "moves:" )
 	var a = Tracked( "m" )
 	var b = a
 	Show( b )
@@ -100,7 +100,7 @@ endfunction
 
 ' Rename changes p itself.  Shout's own copy ends when Shout returns
 function Parameters( )
-	std.io.Print( "parameters:" )
+	std.io.PrintLn( "parameters:" )
 	var p = Tracked( "p" )
 	Rename( p, "q" )
 	Shout( p )
@@ -111,13 +111,13 @@ endfunction
 ' taken was made last, so it ends first, then the array ends its elements in
 ' reverse order
 function Arrays( )
-	std.io.Print( "arrays:" )
+	std.io.PrintLn( "arrays:" )
 	var all as Tracked[]
 	all.Append( Make( "x" ) )
 	all.Append( Make( "y" ) )
 	var taken = Take( all[0] )
 	taken.name = "x taken"
-	std.io.Print( "  left behind " + all[0].name )
+	std.io.PrintLn( "  left behind " + all[0].name )
 	Show( taken )
 endfunction
 
@@ -127,6 +127,6 @@ function Main( args as String[] ) as Int32
 	Moves( )
 	Parameters( )
 	Arrays( )
-	std.io.Print( "done" )
+	std.io.PrintLn( "done" )
 	return 0
 endfunction

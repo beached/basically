@@ -5,7 +5,7 @@
 ' destructors run.  It prints the error's type and Message( ) to standard error
 class Tracked
 	function ~Tracked( )
-		std.io.Print( "destroyed" )
+		std.io.PrintLn( "destroyed" )
 	endfunction
 endclass
 
@@ -15,8 +15,8 @@ endfunction
 
 function Main( args as String[] ) as Int32
 	var t as Tracked
-	std.io.Print( "before" )
+	std.io.PrintLn( "before" )
 	Fail( )
-	std.io.Print( "never" )
+	std.io.PrintLn( "never" )
 	return 0
 endfunction

@@ -45,18 +45,18 @@ unsafe function Compare( a as Handle, b as Handle ) as Int32
 endfunction
 
 unsafe function Main( args as String[] ) as Int32
-	std.io.Print( apply_twice( function( v ) v * 7, 1 ) as String + " " + apply_twice( Square, 2 ) as String )
+	std.io.PrintLn( apply_twice( function( v ) v * 7, 1 ) as String + " " + apply_twice( Square, 2 ) as String )
 	var sum = fold_doubles( Add( ), { 1.5, 2.5, 20.0 } )
-	std.io.Print( sum as String + " " + fold_doubles( function( a, b ) std.math.Max( a, b ), { 1.0, 4.5, 2.0 } ) as String )
+	std.io.PrintLn( sum as String + " " + fold_doubles( function( a, b ) std.math.Max( a, b ), { 1.0, 4.5, 2.0 } ) as String )
 	var count = count_matching( function( n ) n >= 0, -10, 9 )
-	std.io.Print( count as String + " " + count_matching( function( n ) ( n % 2 = 0 and n > 0 ), -10, 10 ) as String )
-	call_each( function( n ) std.io.Print( n as String ), 3 )
+	std.io.PrintLn( count as String + " " + count_matching( function( n ) ( n % 2 = 0 and n > 0 ), -10, 10 ) as String )
+	call_each( function( n ) std.io.PrintLn( n as String ), 3 )
 	var values = { 5, 3, 8, 1, 2 } as Int32[]
 	qsort( values, values.Size( ) as UInt64, 4, Compare )
 	var text = values[0] as String
 	for n = 1 to values.Size( )
 		text = text + " " + values[n] as String
 	next
-	std.io.Print( text )
+	std.io.PrintLn( text )
 	return 0
 endfunction

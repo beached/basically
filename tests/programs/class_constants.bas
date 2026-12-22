@@ -29,14 +29,14 @@ endclass
 
 function Main( args as String[] ) as Int32
 	var p as geo.Point
-	std.io.Print( geo.Point.origin_name + " " + geo.Point.title + " " + geo.Point.scale as String )
-	std.io.Print( p.Describe( ) )
+	std.io.PrintLn( geo.Point.origin_name + " " + geo.Point.title + " " + geo.Point.scale as String )
+	std.io.PrintLn( p.Describe( ) )
 	var g as Grid
-	std.io.Print( g.cells.Size( ) as String + " " + Grid.width as String )
+	std.io.PrintLn( g.cells.Size( ) as String + " " + Grid.width as String )
 	if geo.Point.origin_name = "origin" then
-		std.io.Print( "folded" )
+		std.io.PrintLn( "folded" )
 	endif
 	const local = geo.Point.title + "?"
-	std.io.Print( local )
+	std.io.PrintLn( local )
 	return 0
 endfunction

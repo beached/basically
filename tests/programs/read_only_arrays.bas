@@ -43,44 +43,44 @@ endfunction
 unsafe function Main( args as String[] ) as Int32
 	var a = Fresh( )
 	a[0] = 10
-	std.io.Print( Show( a ) + "| " + Show( Fresh( ) ) )
+	std.io.PrintLn( Show( a ) + "| " + Show( Fresh( ) ) )
 	var b = Fresh( )
 	var c = b
 	c.Append( 9 )
-	std.io.Print( Show( b ) + "| " + Show( c ) )
+	std.io.PrintLn( Show( b ) + "| " + Show( c ) )
 	var d = Fresh( )
 	ChangeFirst( d )
-	std.io.Print( Show( d ) + "| " + ChangeCopy( Fresh( ) ) + "| " + Show( Fresh( ) ) )
+	std.io.PrintLn( Show( d ) + "| " + ChangeCopy( Fresh( ) ) + "| " + Show( Fresh( ) ) )
 	var e = Fresh( )
 	foreach v in e
 		v = v * 2
 	next
-	std.io.Print( Show( e ) )
+	std.io.PrintLn( Show( e ) )
 	var f = Fresh( )
 	var unused = memset( f, 0, 8 )
-	std.io.Print( Show( f ) )
+	std.io.PrintLn( Show( f ) )
 	var g = Fresh( )
 	simd.Store( simd.Int64x2( 9 ), g, 2 )
-	std.io.Print( Show( g ) )
+	std.io.PrintLn( Show( g ) )
 	var h = Fresh( )
 	var last = h.Pop( )
 	h.Append( 50 )
-	std.io.Print( Show( h ) + last as String )
+	std.io.PrintLn( Show( h ) + last as String )
 	var i = Fresh( )
 	i.Resize( 2 )
 	i.Resize( 3 )
-	std.io.Print( Show( i ) )
+	std.io.PrintLn( Show( i ) )
 	var j = Fresh( )
 	Swap( j[0], j[5] )
-	std.io.Print( Show( j ) )
+	std.io.PrintLn( Show( j ) )
 	var k = Fresh( )
 	k.Clear( )
 	k.Append( 1 )
-	std.io.Print( Show( k ) + "| " + Show( Fresh( ) ) )
+	std.io.PrintLn( Show( k ) + "| " + Show( Fresh( ) ) )
 	var flags = { TRUE, FALSE } as Boolean[]
 	flags[1] = TRUE
 	var floats = { 1.5, 2.5 }
 	floats.Insert( 0, 0.5 )
-	std.io.Print( flags[1] as String + " " + floats[0] as String + " " + Show( Fresh( ) ) )
+	std.io.PrintLn( flags[1] as String + " " + floats[0] as String + " " + Show( Fresh( ) ) )
 	return 0
 endfunction

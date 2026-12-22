@@ -15,9 +15,9 @@ function Main( args as String[] ) as Int32
 			Fail( which )
 		catch( e )
 			if e is ErrorType then
-				std.io.Print( "error " + e.Message( ) )
+				std.io.PrintLn( "error " + e.Message( ) )
 			elseif e is String then
-				std.io.Print( "text " + e )
+				std.io.PrintLn( "text " + e )
 			endif
 		endtry
 	next

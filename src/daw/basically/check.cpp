@@ -1084,6 +1084,10 @@ namespace daw::basically::check {
 					                   "std.refl.hasmember( x, \"Length\" )" );
 					r.value = daw::make_unique<ASTNodeExpressionValueBoolean>(
 					  has_reflected_member( t, name->value ) );
+				} else if( q == "isclass" ) {
+					auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
+					r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( class_of( t ) != nullptr and
+					                                                           not is_array( t ) );
 				} else {
 					// rank
 					auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
@@ -1485,7 +1489,7 @@ namespace daw::basically::check {
 				if( name == "utf8proc_grapheme_break_stateful" ) {
 					return signature( { "CodePoint", "CodePoint", "Int32 MUTABLE" }, "Boolean" );
 				}
-				if( name == "write_line" ) {
+				if( name == "write_line" or name == "write_units" ) {
 					return signature( { "Int32", "Char8[]", "Int64" }, "Int64" );
 				}
 				if( name == "utf8proc_NFC" ) {

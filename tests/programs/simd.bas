@@ -49,33 +49,33 @@ function Main( args as String[] ) as Int32
 	var a = simd.Float32x4( 1.0, 2.0, 3.0, 4.0 )
 	var b = simd.Float32x4( 0.5 )
 	var zero as simd.Int32x8
-	std.io.Print( a as String )
-	std.io.Print( ( a + b ) as String )
+	std.io.PrintLn( a as String )
+	std.io.PrintLn( ( a + b ) as String )
 	' A number combines with every lane
-	std.io.Print( ( a * 2.0 ) as String )
-	std.io.Print( ( -a ) as String )
-	std.io.Print( zero as String )
+	std.io.PrintLn( ( a * 2.0 ) as String )
+	std.io.PrintLn( ( -a ) as String )
+	std.io.PrintLn( zero as String )
 	' Lanes are read and written by number
 	a[2] = 10.0
-	std.io.Print( a[2] as String + " " + a as String )
+	std.io.PrintLn( a[2] as String + " " + a as String )
 	' Comparisons give a mask
 	var mask = a > simd.Float32x4( 2.5 )
-	std.io.Print( mask as String )
-	std.io.Print( simd.Any( mask ) as String + " " + simd.All( mask ) as String )
-	std.io.Print( simd.Select( mask, a, b ) as String )
-	std.io.Print( simd.Sum( a ) as String + " " + simd.Smallest( a ) as String + " " + simd.Largest( a ) as String + " " + simd.Lanes( a ) as String )
+	std.io.PrintLn( mask as String )
+	std.io.PrintLn( simd.Any( mask ) as String + " " + simd.All( mask ) as String )
+	std.io.PrintLn( simd.Select( mask, a, b ) as String )
+	std.io.PrintLn( simd.Sum( a ) as String + " " + simd.Smallest( a ) as String + " " + simd.Largest( a ) as String + " " + simd.Lanes( a ) as String )
 	' The math functions take numbers and vectors
-	std.io.Print( math.Sqrt( simd.Float64x2( 16.0, 2.25 ) ) as String + " " + math.Sqrt( 2.0 ) as String )
-	std.io.Print( math.Min( 3, 7 ) as String + " " + math.Max( -2.5, 1.5 ) as String + " " + math.Max( simd.Float64x2( 1.0, -5.0 ), simd.Float64x2( -1.0, 5.0 ) ) as String )
+	std.io.PrintLn( math.Sqrt( simd.Float64x2( 16.0, 2.25 ) ) as String + " " + math.Sqrt( 2.0 ) as String )
+	std.io.PrintLn( math.Min( 3, 7 ) as String + " " + math.Max( -2.5, 1.5 ) as String + " " + math.Max( simd.Float64x2( 1.0, -5.0 ), simd.Float64x2( -1.0, 5.0 ) ) as String )
 	' Integer lanes: shifts, bitwise, Abs and division, each checked
 	var i = simd.Int32x4( 1, -2, 3, -4 )
-	std.io.Print( ( i << 2 ) as String + " " + ( i >> 1 ) as String + " " + math.Abs( i ) as String + " " + ( i & 1 ) as String + " " + ( simd.Int32x4( -4, 3, -6, 7 ) / 2 ) as String )
+	std.io.PrintLn( ( i << 2 ) as String + " " + ( i >> 1 ) as String + " " + math.Abs( i ) as String + " " + ( i & 1 ) as String + " " + ( simd.Int32x4( -4, 3, -6, 7 ) / 2 ) as String )
 	' AS converts each lane; a lane that does not fit is a precondition violation
-	std.io.Print( ( i as simd.Float64x4 ) as String + " " + ( simd.Float32x4( 2.5, 3.9, -2.5, -3.9 ) as simd.Int32x4 ) as String )
+	std.io.PrintLn( ( i as simd.Float64x4 ) as String + " " + ( simd.Float32x4( 2.5, 3.9, -2.5, -3.9 ) as simd.Int32x4 ) as String )
 	' Loading from and storing to an array checks the whole range once
 	var values = { 1.0, 2.0, 3.0, 4.0, 5.0, 6.0 } as Float32[]
 	var loaded = simd.Float32x4( values, 2 )
-	std.io.Print( loaded as String )
+	std.io.PrintLn( loaded as String )
 	simd.Store( loaded * 10.0, values, 1 )
 	var text = ""
 	foreach v in values
@@ -84,35 +84,35 @@ function Main( args as String[] ) as Int32
 		endif
 		text = text + v as String
 	next
-	std.io.Print( text )
+	std.io.PrintLn( text )
 	' Arrays of wide vectors are aligned for them
 	var wide = Float32x8[3]
 	wide[1] = Float32x8( 7.0 )
-	std.io.Print( wide[1] as String + " " + simd.Sum( wide[1] ) as String )
+	std.io.PrintLn( wide[1] as String + " " + simd.Sum( wide[1] ) as String )
 	' Members, MUTABLE lanes and MUTABLE vectors
 	var p as Particle
 	p.position = p.position + p.speed * 3.0
 	p.position[3] = 9.0
-	std.io.Print( p.position as String )
+	std.io.PrintLn( p.position as String )
 	Bump( p.position[0] )
-	std.io.Print( p.position as String )
+	std.io.PrintLn( p.position as String )
 	var d = simd.Float64x2( 1.5, 2.5 )
 	Scale( d, 2.0 )
-	std.io.Print( d as String )
+	std.io.PrintLn( d as String )
 	' Masks combine lane by lane with AND, OR and NOT
 	var m = simd.Int32x4( 1, 2, 3, 4 ) = simd.Int32x4( 1, 0, 3, 0 )
-	std.io.Print( m as String + " " + ( m and not m ) as String + " " + ( m or not m ) as String )
+	std.io.PrintLn( m as String + " " + ( m and not m ) as String + " " + ( m or not m ) as String )
 	' Integer lanes wrap
 	var u = simd.UInt8x16( 250 )
 	var n = 5
-	std.io.Print( ( u + 10 )[0] as String + " " + ( simd.Int64x2( 10, 20 ) / simd.Int64x2( n, 4 ) ) as String + " " + simd.Product( simd.Int32x4( 1, 4, 5, 6 ) ) as String )
-	std.io.Print( math.MultiplyAdd( 2.0, 3.0, 1.0 ) as String + " " + math.Round( simd.Float64x4( 1.5, 2.5, -1.5, -2.5 ) ) as String + " " + math.Floor( 2.75 ) as String )
+	std.io.PrintLn( ( u + 10 )[0] as String + " " + ( simd.Int64x2( 10, 20 ) / simd.Int64x2( n, 4 ) ) as String + " " + simd.Product( simd.Int32x4( 1, 4, 5, 6 ) ) as String )
+	std.io.PrintLn( math.MultiplyAdd( 2.0, 3.0, 1.0 ) as String + " " + math.Round( simd.Float64x4( 1.5, 2.5, -1.5, -2.5 ) ) as String + " " + math.Floor( 2.75 ) as String )
 	' Shuffle takes lanes by constant numbers, from one vector or two
 	var first = simd.Float32x4( 1.0, 2.0, 3.0, 4.0 )
 	var second = simd.Float32x4( 5.0, 6.0, 7.0, 8.0 )
-	std.io.Print( simd.Shuffle( first, 3, 2, 1, 0 ) as String + " " + Shuffle( first, second, 0, 4, 1, 5 ) as String + " " + simd.Shuffle( first, 0, 0 ) as String )
+	std.io.PrintLn( simd.Shuffle( first, 3, 2, 1, 0 ) as String + " " + Shuffle( first, second, 0, 4, 1, 5 ) as String + " " + simd.Shuffle( first, 0, 0 ) as String )
 	' Adding lanes in a fixed order: pairwise halves
 	var halves = simd.Shuffle( first, 0, 1 ) + simd.Shuffle( first, 2, 3 )
-	std.io.Print( simd.Shuffle( simd.Int32x4( 1, 2, 3, 4 ), 0, 1, 2, 3, 3, 2, 1, 0 ) as String + " " + ( halves[0] + halves[1] ) as String )
+	std.io.PrintLn( simd.Shuffle( simd.Int32x4( 1, 2, 3, 4 ), 0, 1, 2, 3, 3, 2, 1, 0 ) as String + " " + ( halves[0] + halves[1] ) as String )
 	return 0
 endfunction

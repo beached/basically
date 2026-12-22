@@ -23,28 +23,28 @@ function Describe( ) as String
 endfunction
 
 function Main( args as String[] ) as Int32
-	std.io.Print( std.target.arch + " " + std.target.os )
+	std.io.PrintLn( std.target.arch + " " + std.target.os )
 	if std.target.arch = "x86_64" and std.target.os = "linux" then
-		std.io.Print( "this target" )
+		std.io.PrintLn( "this target" )
 	elseif std.target.arch = "aarch64" then
-		std.io.Print( "AArch64" )
+		std.io.PrintLn( "AArch64" )
 	else
-		std.io.Print( "another target" )
+		std.io.PrintLn( "another target" )
 	endif
-	std.io.Print( Describe( ) )
+	std.io.PrintLn( Describe( ) )
 	if debug then
-		std.io.Print( "debug on" )
+		std.io.PrintLn( "debug on" )
 	else
-		std.io.Print( "debug off" )
+		std.io.PrintLn( "debug off" )
 	endif
 	switch word_size
 	case 4
-		std.io.Print( "4 bytes" )
+		std.io.PrintLn( "4 bytes" )
 	case 8 to 16
-		std.io.Print( "8 bytes" )
+		std.io.PrintLn( "8 bytes" )
 	endswitch
 	var text = name
 	text = text + "!"
-	std.io.Print( text )
+	std.io.PrintLn( text )
 	return 0
 endfunction

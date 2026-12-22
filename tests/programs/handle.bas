@@ -30,7 +30,7 @@ class TempFile
 	unsafe function ~TempFile( )
 		if not IsNull( file ) then
 			fclose( file )
-			std.io.Print( "closed" )
+			std.io.PrintLn( "closed" )
 		endif
 	endfunction
 	unsafe function Write( text as String )
@@ -43,7 +43,7 @@ class TempFile
 	unsafe function Close( )
 		var h = Take( file )
 		fclose( h )
-		std.io.Print( "closed early" )
+		std.io.PrintLn( "closed early" )
 	endfunction
 endclass
 
@@ -58,7 +58,7 @@ class Copyable
 	endfunction
 	unsafe function ~Copyable( )
 		fclose( file )
-		std.io.Print( "closed" )
+		std.io.PrintLn( "closed" )
 	endfunction
 	unsafe function Position( ) as Int64
 		return ftell( file )
@@ -67,7 +67,7 @@ endclass
 
 ' Read-only: no copy
 function Report( prefix as String, f as TempFile )
-	std.io.Print( prefix + "at " + f.Position( ) as String )
+	std.io.PrintLn( prefix + "at " + f.Position( ) as String )
 endfunction
 
 ' Built where the caller wants it
@@ -100,7 +100,7 @@ function Main( args as String[] ) as Int32
 	all[0].Close( )
 	var one = Copyable( )
 	var two = one
-	std.io.Print( "copy at " + two.Position( ) as String )
-	std.io.Print( "original at " + one.Position( ) as String )
+	std.io.PrintLn( "copy at " + two.Position( ) as String )
+	std.io.PrintLn( "original at " + one.Position( ) as String )
 	return 0
 endfunction

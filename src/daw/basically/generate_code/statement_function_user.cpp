@@ -133,7 +133,7 @@ namespace daw::basically::ast {
 		/// Writes the units of a Char8[] from offset on, and a new line, with one
 		/// call of writev, so that they do not have to be put together first
 		void generate_write_line( compile::generate_code_state &state,
-		                          ASTNodeStatementFunction const &f ) {
+		                          ASTNodeStatementFunction const &f, bool new_line ) {
 			auto &b = state.builder;
 			auto &ctx = state.ctx;
 			auto *i32 = llvm::Type::getInt32Ty( ctx );
@@ -145,6 +145,15 @@ namespace daw::basically::ast {
 			auto *size = state.array_size( state.text_type( ), units );
 			// An offset of size leaves just the new line
 			state.trap_if( b.CreateICmpUGT( offset, size ), "write.offset" );
+			if( not new_line ) {
+				auto write = state.module->getOrInsertFunction(
+				  "write", llvm::FunctionType::get( i64, { i32, ptr, i64 }, false ) );
+				b.CreateRet( b.CreateCall(
+				  write, { file,
+				           b.CreateGEP( llvm::Type::getInt8Ty( ctx ), state.terminated_data( units ), offset ),
+				           b.CreateSub( size, offset ) } ) );
+				return;
+			}
 			auto *part = llvm::StructType::get( ctx, { ptr, i64 } );
 			auto *parts_type = llvm::ArrayType::get( part, 2 );
 			auto *parts = state.create_local( parts_type, "parts" );
@@ -361,8 +370,8 @@ namespace daw::basically::ast {
 			if( generate_utf8proc( state, f, name ) ) {
 				return;
 			}
-			if( name == "write_line" ) {
-				generate_write_line( state, f );
+			if( name == "write_line" or name == "write_units" ) {
+				generate_write_line( state, f, name == "write_line" );
 				return;
 			}
 			if( name == "trap" ) {

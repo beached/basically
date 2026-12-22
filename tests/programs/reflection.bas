@@ -63,22 +63,22 @@ function Main( args as String[] ) as Int32
 	var t as refl.typeof( p )
 	var e as refl.elementtype( refl.typeof( a ) )
 	alias Ints = refl.typeof( a )
-	std.io.Print( refl.typename( p ) + " " + refl.typename( a ) + " " + refl.typename( e ) + " " + refl.typename( Int64 ) )
-	std.io.Print( refl.rank( Int32[] ) as String + " " + refl.rank( Ints ) as String )
-	std.io.Print( refl.hasmember( p, "x" ) as String + " " + refl.hasmember( p, "Length" ) as String + " " + refl.hasmember( p, "secret" ) as String + " " + refl.hasmember( a, "Size" ) as String )
-	std.io.Print( Describe( p ) )
+	std.io.PrintLn( refl.typename( p ) + " " + refl.typename( a ) + " " + refl.typename( e ) + " " + refl.typename( Int64 ) )
+	std.io.PrintLn( refl.rank( Int32[] ) as String + " " + refl.rank( Ints ) as String )
+	std.io.PrintLn( refl.hasmember( p, "x" ) as String + " " + refl.hasmember( p, "Length" ) as String + " " + refl.hasmember( p, "secret" ) as String + " " + refl.hasmember( a, "Size" ) as String )
+	std.io.PrintLn( Describe( p ) )
 	var tg as Tagged
 	tg.values = { 4, 5 }
-	std.io.Print( Size( p ) as String + " " + Size( 5 ) as String )
-	std.io.Print( p.Hidden( ) as String )
+	std.io.PrintLn( Size( p ) as String + " " + Size( 5 ) as String )
+	std.io.PrintLn( p.Hidden( ) as String )
 	foreach f in refl.member_functions( Point )
-		std.io.Print( "function " + f.name )
+		std.io.PrintLn( "function " + f.name )
 	next
 	foreach m in refl.members( Tagged )
 		if m.name = "count" then
 			continue
 		endif
-		std.io.Print( m.name + " as " + refl.typename( m ) )
+		std.io.PrintLn( m.name + " as " + refl.typename( m ) )
 		var copy as refl.typeof( m )
 		if m.name = "values" then
 			break
@@ -91,15 +91,15 @@ function Main( args as String[] ) as Int32
 			refl.member( tg, m ) = refl.member( tg, m ) + refl.member( tg, m )
 		endif
 	next
-	std.io.Print( tg.name + " " + tg.count as String + " " + tg.values.Size( ) as String )
+	std.io.PrintLn( tg.name + " " + tg.count as String + " " + tg.values.Size( ) as String )
 	if refl.typename( p ) = "Point" then
-		std.io.Print( "is a Point" )
+		std.io.PrintLn( "is a Point" )
 	else
 		p.NoSuchThing( )
 	endif
 	switch refl.typeof( e )
 	case Int32
-		std.io.Print( "element Int32" )
+		std.io.PrintLn( "element Int32" )
 	endswitch
 	return 0
 endfunction

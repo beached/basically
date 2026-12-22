@@ -3,7 +3,7 @@
 ' A minus sign before a number is part of the literal, so AS converts the
 ' negative value
 function Main( args as String[] ) as Int32
-	std.io.Print( -42 as String + " " + -1.25 as String + " " + -inf as String )
+	std.io.PrintLn( -42 as String + " " + -1.25 as String + " " + -inf as String )
 	var a = -128 as Int8
 	var b = -9223372036854775808
 	var c = -&H80 as Int8

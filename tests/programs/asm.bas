@@ -66,13 +66,13 @@ unsafe function Fence( ) as Int32
 endfunction
 
 unsafe function Main( args as String[] ) as Int32
-	std.io.Print( Add( 40, 2 ) as String )
-	std.io.Print( Twice( 21 ) as String )
+	std.io.PrintLn( Add( 40, 2 ) as String )
+	std.io.PrintLn( Twice( 21 ) as String )
 	var first = Ticks( )
 	var second = Ticks( )
-	std.io.Print( ( second >= first and first > 0 ) as String )
-	std.io.Print( Same( std.sys.ToHandle( 4096 ) ) as String )
-	std.io.Print( ( Add( -5, 5 ) = 0 ) as String )
-	std.io.Print( Same( std.sys.ToHandle( 64 ) ) as String + " " + Fence( ) as String )
+	std.io.PrintLn( ( second >= first and first > 0 ) as String )
+	std.io.PrintLn( Same( std.sys.ToHandle( 4096 ) ) as String )
+	std.io.PrintLn( ( Add( -5, 5 ) = 0 ) as String )
+	std.io.PrintLn( Same( std.sys.ToHandle( 64 ) ) as String + " " + Fence( ) as String )
 	return 0
 endfunction

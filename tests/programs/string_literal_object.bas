@@ -38,6 +38,6 @@ function Main( args as String[] ) as Int32
 	if count <> 6 then
 		return 4
 	endif
-	std.io.Print( "direct" )
+	std.io.PrintLn( "direct" )
 	return 0
 endfunction

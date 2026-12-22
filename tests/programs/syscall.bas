@@ -34,7 +34,7 @@ unsafe function Main( args as String[] ) as Int32
 	' The same process id as libc gives, and a negative errno: EBADF is 9
 	var pid = std.sys.Syscall( Number( "getpid" ) )
 	var closed = std.sys.Syscall( Number( "close" ), -1 )
-	std.io.Print( written as String + " " + ( pid = getpid( ) as Int64 ) as String + " " + closed as String )
+	std.io.PrintLn( written as String + " " + ( pid = getpid( ) as Int64 ) as String + " " + closed as String )
 	' A page of memory: PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS
 	var page = std.sys.Syscall( Number( "mmap" ), 0, 4096, 3, 34, -1, 0 )
 	var memory = std.sys.ToHandle( page )
@@ -42,6 +42,6 @@ unsafe function Main( args as String[] ) as Int32
 	var bytes as UInt8[]
 	CopyFromHandle( memory, 3, bytes )
 	var unmapped = std.sys.Syscall( Number( "munmap" ), std.sys.Address( memory ), 4096 )
-	std.io.Print( bytes[0] as String + " " + bytes[1] as String + " " + bytes[2] as String + " " + unmapped as String )
+	std.io.PrintLn( bytes[0] as String + " " + bytes[1] as String + " " + bytes[2] as String + " " + unmapped as String )
 	return 0
 endfunction

@@ -93,31 +93,31 @@ endfunction
 
 function Main( args as String[] ) as Int32
 	var double = function( x ) x * 2
-	std.io.Print( double( 21 ) as String )
-	std.io.Print( Apply( function( x as Int64 ) x + 1, 41 ) as String )
+	std.io.PrintLn( double( 21 ) as String )
+	std.io.PrintLn( Apply( function( x as Int64 ) x + 1, 41 ) as String )
 	var total = 0
 	Each( { 1, 2, 3, 4 }, function( v ) total = total + v )
-	std.io.Print( total as String )
+	std.io.PrintLn( total as String )
 	var c1 = MakeCounter( )
 	var c2 = MakeCounter( )
 	c1( )
 	c1( )
-	std.io.Print( c1( ) as String + " " + c2( ) as String )
+	std.io.PrintLn( c1( ) as String + " " + c2( ) as String )
 	' A lambda sees later changes; a copy has its own variables
 	var limit = 3
 	var below = function( v ) v < limit
 	limit = 10
-	std.io.Print( below( 5 ) as String )
+	std.io.PrintLn( below( 5 ) as String )
 	var copy = below
 	limit = 1
-	std.io.Print( below( 5 ) as String + " " + copy( 5 ) as String )
-	Each( { "a", "b" }, function( name ) std.io.Print( name + "!" ) )
+	std.io.PrintLn( below( 5 ) as String + " " + copy( 5 ) as String )
+	Each( { "a", "b" }, function( name ) std.io.PrintLn( name + "!" ) )
 	var t = Tally( )
 	t.AddAll( { 1, 2, 3 } )
-	std.io.Print( t.sum as String )
+	std.io.PrintLn( t.sum as String )
 	var sc = t.Scaler( )
 	t.scale = 100
-	std.io.Print( sc( 5 ) as String + " " + t.Total( ) as String )
+	std.io.PrintLn( sc( 5 ) as String + " " + t.Total( ) as String )
 	' The inner lambda changes the outer function's variable
 	var n = 0
 	var outer = function( k )
@@ -126,34 +126,34 @@ function Main( args as String[] ) as Int32
 		inner( )
 	endfunction
 	outer( 5 )
-	std.io.Print( n as String )
+	std.io.PrintLn( n as String )
 	var show = function( x ) x as String + "?"
-	std.io.Print( show( 1 ) + show( "a" ) + show( 2.5 ) )
+	std.io.PrintLn( show( 1 ) + show( "a" ) + show( 2.5 ) )
 	var arr = { 1, 2 }
-	std.io.Print( AppendNine( arr ) as String + " " + arr.Size( ) as String )
+	std.io.PrintLn( AppendNine( arr ) as String + " " + arr.Size( ) as String )
 	foreach w in { 10, 20 }
 		var g = function( ) w + 1
-		std.io.Print( g( ) as String )
+		std.io.PrintLn( g( ) as String )
 	next
 	var s = "a"
-	std.io.Print( Use( s, function( ) s = s + "b" ) + " " + s )
+	std.io.PrintLn( Use( s, function( ) s = s + "b" ) + " " + s )
 	var words = { "x", "y" }
 	var size = Sizer( words )
 	words.Append( "z" )
-	std.io.Print( size( ) as String + " " + words.Size( ) as String )
+	std.io.PrintLn( size( ) as String + " " + words.Size( ) as String )
 	var m = 1
 	var f = function( ) m = m + 1
 	var h = f
 	h( )
 	h( )
 	f( )
-	std.io.Print( m as String )
+	std.io.PrintLn( m as String )
 	var t2 = Tally( )
 	t2.AddEach( { 10, 30 } )
 	var reader = t2.TotalReader( )
 	t2.AddEach( { 5 } )
-	std.io.Print( reader( ) as String + " " + t2.sum as String + " " + t2.NextTotal( ) as String )
+	std.io.PrintLn( reader( ) as String + " " + t2.sum as String + " " + t2.NextTotal( ) as String )
 	t2.sum = 0
-	std.io.Print( ( reader( ) + 5 ) as String )
+	std.io.PrintLn( ( reader( ) + 5 ) as String )
 	return 0
 endfunction

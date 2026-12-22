@@ -24,7 +24,7 @@ class Tracked
 		name = n
 	endfunction
 	function ~Tracked( )
-		std.io.Print( "  end " + name )
+		std.io.PrintLn( "  end " + name )
 	endfunction
 endclass
 
@@ -85,59 +85,59 @@ function Acquire( fail as Boolean ) as Resource
 endfunction
 
 function Main( args as String[] ) as Int32
-	std.io.Print( "operator, method, getter:" )
+	std.io.PrintLn( "operator, method, getter:" )
 	try
 		var m = Money( 60 ) + Money( 60 )
 	catch( e as ErrorType )
-		std.io.Print( "  " + e.Message( ) )
+		std.io.PrintLn( "  " + e.Message( ) )
 	endtry
 	var g as Grid
 	try
 		g.Check( )
 	catch( e as ErrorType )
-		std.io.Print( "  " + e.Message( ) )
+		std.io.PrintLn( "  " + e.Message( ) )
 	endtry
 	try
 		var t = Tracked( "in loop body" )
 		foreach cell in g
-			std.io.Print( "  cell " + cell as String )
+			std.io.PrintLn( "  cell " + cell as String )
 		next
 	catch( e as String )
-		std.io.Print( "  " + e )
+		std.io.PrintLn( "  " + e )
 	endtry
 
-	std.io.Print( "generic:" )
+	std.io.PrintLn( "generic:" )
 	try
-		std.io.Print( "  " + Positive( 5 ) as String )
+		std.io.PrintLn( "  " + Positive( 5 ) as String )
 		Positive( -2.5 )
 	catch( e as Int64 )
-		std.io.Print( "  never" )
+		std.io.PrintLn( "  never" )
 	catch( e as Float64 )
-		std.io.Print( "  float " + e as String )
+		std.io.PrintLn( "  float " + e as String )
 	endtry
 
-	std.io.Print( "moved, not copied:" )
+	std.io.PrintLn( "moved, not copied:" )
 	try
 		var r = Acquire( false )
-		std.io.Print( "  " + r.name )
+		std.io.PrintLn( "  " + r.name )
 		Acquire( true )
 	catch( e as Resource )
-		std.io.Print( "  caught " + e.name )
+		std.io.PrintLn( "  caught " + e.name )
 		try
 			throw
 		catch( again as Resource )
-			std.io.Print( "  again " + again.name )
+			std.io.PrintLn( "  again " + again.name )
 		endtry
 	endtry
 
-	std.io.Print( "try in finally:" )
+	std.io.PrintLn( "try in finally:" )
 	try
-		std.io.Print( "  body" )
+		std.io.PrintLn( "  body" )
 	finally
 		try
 			throw 3
 		catch( n as Int64 )
-			std.io.Print( "  caught in finally " + n as String )
+			std.io.PrintLn( "  caught in finally " + n as String )
 		endtry
 	endtry
 	return 0

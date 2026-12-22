@@ -70,7 +70,7 @@ function Rethrow( kind as Int64 ) as String
 			Fail( kind )
 		catch( e as Any )
 			if e is Failure then
-				std.io.Print( "  rethrowing a Failure" )
+				std.io.PrintLn( "  rethrowing a Failure" )
 			endif
 			throw e
 		endtry
@@ -116,25 +116,25 @@ endfunction
 
 function Main( args as String[] ) as Int32
 	for kind = 0 to 6
-		std.io.Print( Describe( kind ) )
+		std.io.PrintLn( Describe( kind ) )
 	next
-	std.io.Print( Rethrow( 3 ) )
-	std.io.Print( Rethrow( 1 ) )
-	std.io.Print( Command( "halt" ) as String + Command( "go" ) as String + Command( "cat" ) as String + Command( "zebra" ) as String )
+	std.io.PrintLn( Rethrow( 3 ) )
+	std.io.PrintLn( Rethrow( 1 ) )
+	std.io.PrintLn( Command( "halt" ) as String + Command( "go" ) as String + Command( "cat" ) as String + Command( "zebra" ) as String )
 	switch Greeting( )
 	case "hello"
-		std.io.Print( "greeted" )
+		std.io.PrintLn( "greeted" )
 	endswitch
 	var fraction = 0.5
 	switch fraction
 	case 0.0 to 0.25
-		std.io.Print( "low" )
+		std.io.PrintLn( "low" )
 	case 0.25 to 0.75
-		std.io.Print( "middle" )
+		std.io.PrintLn( "middle" )
 	endswitch
-	std.io.Print( Sized( 5 ) )
-	std.io.Print( Sized( "x" ) )
-	std.io.Print( Sized( { 1.0, 2.0 } ) )
-	std.io.Print( Sized( true ) )
+	std.io.PrintLn( Sized( 5 ) )
+	std.io.PrintLn( Sized( "x" ) )
+	std.io.PrintLn( Sized( { 1.0, 2.0 } ) )
+	std.io.PrintLn( Sized( true ) )
 	return 0
 endfunction

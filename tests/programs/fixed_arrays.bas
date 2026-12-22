@@ -101,35 +101,35 @@ function Basics( )
 	var a as Int64[const 4]
 	a[0] = 5
 	a[3] = 7
-	std.io.Print( a[0] as String + " " + a[1] as String + " " + a[3] as String + " " + a.Size( ) as String )
+	std.io.PrintLn( a[0] as String + " " + a[1] as String + " " + a[3] as String + " " + a.Size( ) as String )
 	var b = a
 	b[1] = 9
-	std.io.Print( Total( a ) as String + " " + Total( b ) as String + " " + Total( Squares( ) ) as String )
+	std.io.PrintLn( Total( a ) as String + " " + Total( b ) as String + " " + Total( Squares( ) ) as String )
 	var g = Grid( )
 	g.cells[1, 2] = 42
 	g.names[1] = "second"
 	var h = g
 	h.names[0] = "first"
-	std.io.Print( g.cells[1, 2] as String + " " + g.names[1] + " [" + g.names[0] + "] " + h.names[0] )
-	std.io.Print( g.cells.Size( ) as String + " " + g.cells.Size( 0 ) as String + " " + g.cells.Size( 1 ) as String + " " + g.cells.Rank( ) as String )
+	std.io.PrintLn( g.cells[1, 2] as String + " " + g.names[1] + " [" + g.names[0] + "] " + h.names[0] )
+	std.io.PrintLn( g.cells.Size( ) as String + " " + g.cells.Size( 0 ) as String + " " + g.cells.Size( 1 ) as String + " " + g.cells.Rank( ) as String )
 	var lit = { 1, 2, 3, 4, 5, 6 } as Int32[const 2, 3]
 	var text = ""
 	foreach v in lit
 		text = text + v as String
 	next
-	std.io.Print( text + " " + lit[1, 0] as String )
+	std.io.PrintLn( text + " " + lit[1, 0] as String )
 	var words as String[const 3]
 	words.Fill( "x" )
 	words[2] = "y"
 	foreach w in words
 		w = w + "!"
 	next
-	std.io.Print( words[0] + words[1] + words[2] )
+	std.io.PrintLn( words[0] + words[1] + words[2] )
 	var s = Squares( )
 	s.Reverse( )
 	var part = s.Slice( 1, 2 )
 	part.Append( 100 )
-	std.io.Print( s[0] as String + " " + part.Size( ) as String + " " + Total( part ) as String + " " + std.refl.typename( s ) + " " + std.refl.rank( Int32[const 2, 3] ) as String )
+	std.io.PrintLn( s[0] as String + " " + part.Size( ) as String + " " + Total( part ) as String + " " + std.refl.typename( s ) + " " + std.refl.rank( Int32[const 2, 3] ) as String )
 endfunction
 
 function Passing( )
@@ -139,27 +139,27 @@ function Passing( )
 	parts[2] = "c"
 	var kept = Keep( parts )
 	parts[0] = "changed"
-	std.io.Print( Join( parts ) + " " + Join( kept ) )
+	std.io.PrintLn( Join( parts ) + " " + Join( kept ) )
 	var n as Int64[const 2]
 	n[0] = 1
-	std.io.Print( Changed( n ) as String + " " + n[0] as String )
+	std.io.PrintLn( Changed( n ) as String + " " + n[0] as String )
 	var units = { 104 as Char8, 105 as Char8 } as Char8[const 2]
 	var w = Word( units )
 	units[0] = 120 as Char8
-	std.io.Print( String( w ) + " " + w.Size( ) as String )
+	std.io.PrintLn( String( w ) + " " + w.Size( ) as String )
 	var m as Int64[const 2]
 	m[0] = 7
-	std.io.Print( Twice( m, m ) as String + " " + m[0] as String )
+	std.io.PrintLn( Twice( m, m ) as String + " " + m[0] as String )
 endfunction
 
 function Reflecting( )
 	var b = Board( )
 	b.cells[1, 1] = 9
-	std.io.Print( Describe( b ) )
+	std.io.PrintLn( Describe( b ) )
 	var f = { 3, 8, 2 } as Int64[const 3]
 	alias Element = refl.elementtype( refl.typeof( f ) )
 	var e as Element
-	std.io.Print( Largest( f ) as String + " " + refl.typename( f ) + " " + refl.typename( e ) + " " + refl.rank( refl.typeof( b.cells ) ) as String + " " + refl.valid( f.Append( 1 ) ) as String + " " + refl.valid( f.Fill( 1 ) ) as String )
+	std.io.PrintLn( Largest( f ) as String + " " + refl.typename( f ) + " " + refl.typename( e ) + " " + refl.rank( refl.typeof( b.cells ) ) as String + " " + refl.valid( f.Append( 1 ) ) as String + " " + refl.valid( f.Fill( 1 ) ) as String )
 endfunction
 
 function Converting( )
@@ -168,7 +168,7 @@ function Converting( )
 	var b = a as Int32[]
 	b.Append( 4 )
 	a[0] = 9
-	std.io.Print( b.Size( ) as String + " " + b[0] as String + " " + b[1] as String + " " + b[3] as String )
+	std.io.PrintLn( b.Size( ) as String + " " + b[0] as String + " " + b[1] as String + " " + b[3] as String )
 endfunction
 
 function Moving( )
@@ -178,7 +178,7 @@ function Moving( )
 	var swapped as String[const 2]
 	swapped[1] = "other"
 	Swap( taken, swapped )
-	std.io.Print( "[" + names[0] + "] " + swapped[0] + " " + taken[1] )
+	std.io.PrintLn( "[" + names[0] + "] " + swapped[0] + " " + taken[1] )
 endfunction
 
 function Main( args as String[] ) as Int32

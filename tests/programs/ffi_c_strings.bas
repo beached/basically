@@ -28,7 +28,7 @@ unsafe function Main( args as String[] ) as Int32
 	units.Append( 255 as Char8 )
 	units.Append( 98 as Char8 )
 	var unset = getenv( "BASICALLY_FFI_UNSET" )
-	std.io.Print( getenv( "BASICALLY_FFI_TEST" ) + "|" + DuplicateUnits( units ) + "|" + Duplicate( "copy" ) + "|" + unset )
+	std.io.PrintLn( getenv( "BASICALLY_FFI_TEST" ) + "|" + DuplicateUnits( units ) + "|" + Duplicate( "copy" ) + "|" + unset )
 	var out = "old"
 	Copy( out, "hello", 10 )
 	' Only as many units as the capacity, with no 0 after them
@@ -37,6 +37,6 @@ unsafe function Main( args as String[] ) as Int32
 	var filled as Char8[]
 	filled.Resize( 4 )
 	Fill( filled, 120 )
-	std.io.Print( out + "|" + short + "|" + String( filled ) )
+	std.io.PrintLn( out + "|" + short + "|" + String( filled ) )
 	return 0
 endfunction

@@ -5,10 +5,10 @@
 function Main( args as String[] ) as Int32
 	try
 		var text = std.io.ReadText( "this file does not exist.txt" )
-		std.io.Print( "never" )
+		std.io.PrintLn( "never" )
 	catch( e as ErrorType )
-		std.io.Print( e.Message( ) + " (" + e.code as String + ")" )
+		std.io.PrintLn( e.Message( ) + " (" + e.code as String + ")" )
 	endtry
-	std.io.Print( "still running" )
+	std.io.PrintLn( "still running" )
 	return 0
 endfunction

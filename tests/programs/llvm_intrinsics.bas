@@ -53,10 +53,10 @@ unsafe function More( ) as String
 endfunction
 
 function Main( args as String[] ) as Int32
-	std.io.Print( Bits( &HFF00FF ) as String )
-	std.io.Print( Counts( ) )
-	std.io.Print( Others( ) )
-	std.io.Print( More( ) )
-	std.io.Print( Reversed( simd.Int32x8( 0, 1, 2, 3, 4, 5, 6, 7 ) ) as String )
+	std.io.PrintLn( Bits( &HFF00FF ) as String )
+	std.io.PrintLn( Counts( ) )
+	std.io.PrintLn( Others( ) )
+	std.io.PrintLn( More( ) )
+	std.io.PrintLn( Reversed( simd.Int32x8( 0, 1, 2, 3, 4, 5, 6, 7 ) ) as String )
 	return 0
 endfunction

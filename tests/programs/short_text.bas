@@ -16,7 +16,7 @@ unsafe function Main( args as String[] ) as Int32
 	var low = -9223372036854775807 - 1
 	var high = 9223372036854775807
 	var top = UInt64( 18446744073709551615 )
-	std.io.Print( low as String + " " + high as String + " " + top as String )
+	std.io.PrintLn( low as String + " " + high as String + " " + top as String )
 	var a as Char8[]
 	var sizes = ""
 	for n = 0 to 24
@@ -28,14 +28,14 @@ unsafe function Main( args as String[] ) as Int32
 		endif
 		a.Append( ( 97 + n ) as Char8 )
 	next
-	std.io.Print( sizes.CodeUnits( ).Slice( 0, sizes.Size( ) - 1 ) as String )
+	std.io.PrintLn( sizes.CodeUnits( ).Slice( 0, sizes.Size( ) - 1 ) as String )
 	' Back down to 22, and every unit survives
 	a.Resize( 22 )
 	a.Append( 33 as Char8 )
 	if not Agrees( a ) then
 		return 2
 	endif
-	std.io.Print( String( a ) )
+	std.io.PrintLn( String( a ) )
 	' Copies are independent of it
 	var b as Char8[]
 	b.Append( 97 as Char8 )
@@ -49,7 +49,7 @@ unsafe function Main( args as String[] ) as Int32
 	if not Agrees( b ) or not Agrees( c ) or not Agrees( e ) or d.Size( ) <> 0 then
 		return 3
 	endif
-	std.io.Print( String( b ) + "|" + String( c ) + "|" + String( e ) )
+	std.io.PrintLn( String( b ) + "|" + String( c ) + "|" + String( e ) )
 	' Removing and reversing in place
 	e.Remove( 0 )
 	e.Reverse( )

@@ -127,8 +127,8 @@ function Main( args as String[] ) as Int32
 	var prices = { 1.0, 2.5, 4.0, 8.0 } as Float32[]
 	var v = simd.Float32x4( prices, 0 )
 	var discounted = simd.Select( v > 3.0, v * 0.5, v )
-	std.io.Print( discounted as String )                ' (1.0, 2.5, 2.0, 4.0)
-	std.io.Print( simd.Sum( discounted ) as String )    ' 9.5
+	std.io.PrintLn( discounted as String )                ' (1.0, 2.5, 2.0, 4.0)
+	std.io.PrintLn( simd.Sum( discounted ) as String )    ' 9.5
 	return 0
 endfunction
 ```
@@ -249,7 +249,7 @@ function Main( args as String[] ) as Int32
 	for i = 0 to 4
 		squares[i] = i * i
 	next
-	std.io.Print( Total( squares ) as String + " " + g.cells.Size( ) as String )    ' 14 6
+	std.io.PrintLn( Total( squares ) as String + " " + g.cells.Size( ) as String )    ' 14 6
 	return g.cells[1, 2] as Int32
 endfunction
 ```
@@ -457,8 +457,8 @@ endfunction
 
 function Main( args as String[] ) as Int32
   var small = 2 as Int8
-  std.io.Print( Sum( 1, small, 3 ) as String )   ' 6
-  std.io.Print( Describe( 1, "two", 3.5 ) )      ' 1 two 3.5
+  std.io.PrintLn( Sum( 1, small, 3 ) as String )   ' 6
+  std.io.PrintLn( Describe( 1, "two", 3.5 ) )      ' 1 two 3.5
   return 0
 endfunction
 ```
@@ -588,12 +588,13 @@ endclass
 | `std.refl.member( value, m )` | In a `foreach` over `std.refl.members`, the member of `value` that `m` stands for.  It can be read, assigned to and passed as `mutable` |
 | `std.refl.elementtype( T )` | The element type of an array type, used where a type is written |
 | `std.refl.rank( T )` | The number of dimensions of an array type, as an `Int64` constant |
+| `std.refl.isclass( T )` | A `Boolean` constant: `true` if `T` is a class |
 | `std.refl.valid( expression )` | A `Boolean` constant: `true` if the expression checks, including the generic functions it calls, for these types.  It is not evaluated |
 | `x is T` | `true` if `x` is of type `T`.  When `x` is an `Any`, inside the `if` branch `x` has type `T` |
 
 * `foreach m in std.refl.members( T )` copies its body for each member when compiling, as a `foreach` over a pack does.  In each copy, `m.name` is the member's name, `std.refl.typeof( m )` its type and `std.refl.typename( m )` its type's name.  `break` and `continue` work as in any loop.  `std.refl.member_functions` gives only `.name`
 * `std.refl.valid( a + b )` asks whether an operator, call, conversion or member exists for the types at hand, e.g. `valid( x.Length( ) )` or `valid( Describe( x ) )`.  An error anywhere in checking it, including in the body of a generic function it calls, makes it `false`, and calling that function for real still reports the error
-* `typename`, `hasmember`, `rank`, `valid` and `m.name` are answered when compiling, so an `if` on them, or on a comparison of them with a constant, is decided by types: the branch not taken is not checked
+* `typename`, `hasmember`, `rank`, `isclass`, `valid` and `m.name` are answered when compiling, so an `if` on them, or on a comparison of them with a constant, is decided by types: the branch not taken is not checked
 * Reflection sees classes, their member variables and their member functions.  `private` members are only visible to reflection inside the class itself
 
 ```basic
@@ -728,8 +729,52 @@ endfunction
 * Input and output, such as printing and files, are written in Basically in the prelude, using FFI
 * What is easier to get from C++ than to write in Basically, such as converting floats to text with `std::to_chars`, is in a small runtime library, `basically_runtime`.  The prelude calls it with `lib`, so only programs that use it need it
   * `Take( value mutable )` moves a value out of a variable, member or element, leaving the default value of its type, e.g. an empty array or a null `Handle`.  `Swap( a mutable, b mutable )` exchanges two values.  Both move, so they work for classes that cannot be copied
-  * `std.io.Print( text as String )` writes `text` and a new line to standard output.  It does not keep them in a buffer, so they are not lost if the program ends abruptly
-  * `std.io.PrintError( text as String )` does the same to standard error.  `std.io.ReadLine( )` gives the next line of standard input; it reads one unit at a time, so it never takes more than the line
+  * `std.io.Print( value )` writes the text of a value to standard output as it is, and `std.io.PrintLn( value )` follows it with a new line.  `std.io.PrintLn( )` writes just a new line.  They do not keep anything in a buffer, so nothing is lost if the program ends abruptly
+  * With more than one argument, the first is a format: `std.io.Print( format, ... )` writes `std.Format( format, ... )`, and `std.io.PrintLn` the same with a new line (see [Formatting](#formatting)).  With one argument nothing is formatted, so printing text that has `{` in it prints it as it is
+  * `std.io.PrintError( text as String )` writes `text` and a new line to standard error.  `std.io.ReadLine( )` gives the next line of standard input; it reads one unit at a time, so it never takes more than the line
+
+### Formatting
+* `std.Format( format as String, ...args ) as String` gives `format` with each `{}` replaced by the text of the next argument, and each `{n}` by the text of argument `n`, counting from 0.  `{{` and `}}` are `{` and `}`.  Arguments do not all need to be used
+* A `{` that does not end with `}`, an index past the last argument, a spec that is not one, or a `}` on its own is a precondition violation
+* A spec after a `:` lays the text out, as in C++, Rust and Python: `{index:[[fill]align][+][#][0][width][.precision][type]}`, e.g. `{:>8}`, `{:*^10}`, `{:08.3}` or `{1:#x}`
+  * `width` is the least number of `Char`s, filled with `fill`, a space unless one is given.  `<`, `>` and `^` put the text on the left, right or in the middle.  Numbers go to the right unless the spec says otherwise, and anything else to the left
+  * `+` puts a `+` before a number that is not negative.  `0` puts zeros between a number's sign and its digits, up to the width
+  * `.precision` is the number of digits after the point of a float, and the most `Char`s of anything else that is not a number.  An integer has none
+  * The type is `x`, `X`, `o` or `b` for an integer in hexadecimal, upper case hexadecimal, octal or binary, which `#` begins with `0x`, `0X`, `0o` or `0b`.  A negative integer is a `-` and its magnitude.  `e` is a float in scientific notation, e.g. `1.234e+03`
+  * Without a precision or type, a float is the shortest text that reads back as it, as its `as String` is
+  * A spec that does not apply to the value, such as `{:.2}` of an integer or `{:x}` of text, is a precondition violation
+* The text of a value is:
+  * its `as String`, when it has one: numbers, `Boolean`, `String`, vectors, and a class with `operator as String`, which lets a class choose its own text
+  * for an array, its elements' texts, e.g. `{1, 2, 3}`
+  * for a container, a class with `Size( )` and an `operator []` that takes an index, its elements' texts the same way
+  * for any other class, its public member variables' texts, by reflection, e.g. `Point { x = 1, y = 2.5 }`.  Members that are classes or arrays are shown the same way
+  * otherwise its type's name, e.g. `<Handle>`
+
+```basic
+class Point
+	var x = 1
+	var y = 2.5
+endclass
+
+class Money
+	var cents = 1234
+	operator as String
+		return "$" + ( cents / 100 ) as String + "." + ( cents % 100 ) as String
+	endoperator
+endclass
+
+function Main( args as String[] ) as Int32
+	std.io.PrintLn( "{} + {} = {}", 1, 2, 3 )                 ' 1 + 2 = 3
+	std.io.PrintLn( "{1} before {0}", "a", "b" )              ' b before a
+	std.io.PrintLn( "{} costs {}", Point( ), Money( ) )       ' Point { x = 1, y = 2.5 } costs $12.34
+	std.io.PrintLn( "[{:>6}] [{:*^7}] [{:08.3}]", 42, "mid", -3.14159 )   ' [    42] [**mid**] [-003.142]
+	std.io.PrintLn( "{:#x} {:b} {:.2e}", 255, 5, 1234.5 )     ' 0xff 101 1.23e+03
+	var text = std.Format( "{{{}}}", { 1, 2 } )               ' {{1, 2}}
+	std.io.Print( text )
+	std.io.PrintLn( )
+	return 0
+endfunction
+```
 
 ### Files
 Files are written in the prelude on C's `FILE *`, in the namespace `std.io`, e.g. `std.io.ReadText( path )`, or `io.ReadText( path )` after `alias io = std.io`.  A file is a `std.io.File` object, which closes it when it ends.  It holds a `Handle`, so it can be moved, e.g. returned or passed `mutable`, but not copied
@@ -755,7 +800,7 @@ function Main( args as String[] ) as Int32
   std.io.WriteText( "notes.txt", "first\nsecond\n" )
   var f = std.io.OpenRead( "notes.txt" )
   while not f.AtEnd( )
-    std.io.Print( f.ReadLine( ) )
+    std.io.PrintLn( f.ReadLine( ) )
   wend
   return 0
 endfunction
@@ -805,8 +850,8 @@ unsafe function Reversed( values as simd.Int32x8 ) as simd.Int32x8
 endfunction
 
 function Main( args as String[] ) as Int32
-	std.io.Print( Bits( &HFF ) as String )                                            ' 8
-	std.io.Print( Reversed( simd.Int32x8( 0, 1, 2, 3, 4, 5, 6, 7 ) ) as String )    ' (7, 6, 5, 4, 3, 2, 1, 0)
+	std.io.PrintLn( Bits( &HFF ) as String )                                            ' 8
+	std.io.PrintLn( Reversed( simd.Int32x8( 0, 1, 2, 3, 4, 5, 6, 7 ) ) as String )    ' (7, 6, 5, 4, 3, 2, 1, 0)
 	return 0
 endfunction
 ```
@@ -876,9 +921,9 @@ endfunction
 
 function Main( args as String[] ) as Int32
 	var add2 = Adder( 2 )
-	std.io.Print( add2( 40 ) as String )                         ' 42
-	std.io.Print( CountIf( { 1, 5, 9 }, Below( 6 ) ) as String )  ' 2
-	std.io.Print( Apply( Square, 3 ) as String )                 ' 9
+	std.io.PrintLn( add2( 40 ) as String )                         ' 42
+	std.io.PrintLn( CountIf( { 1, 5, 9 }, Below( 6 ) ) as String )  ' 2
+	std.io.PrintLn( Apply( Square, 3 ) as String )                 ' 9
 	return 0
 endfunction
 ```
@@ -912,14 +957,14 @@ endfunction
 function Main( args as String[] ) as Int32
 	var total = 0
 	Each( { 1, 2, 3 }, function( v ) total = total + v )
-	std.io.Print( total as String )                       ' 6
+	std.io.PrintLn( total as String )                       ' 6
 	var limit = 3
 	var below = function( v ) v < limit
 	limit = 10
-	std.io.Print( below( 5 ) as String )                  ' TRUE: it sees limit change
+	std.io.PrintLn( below( 5 ) as String )                  ' TRUE: it sees limit change
 	var counter = MakeCounter( )
 	counter( )
-	std.io.Print( counter( ) as String )                  ' 2
+	std.io.PrintLn( counter( ) as String )                  ' 2
 	return 0
 endfunction
 ```
@@ -988,7 +1033,7 @@ endfunction
 unsafe function Main( args as String[] ) as Int32
 	var values = { 5, 3, 8, 1, 2 } as Int32[]
 	qsort( values, values.Size( ) as UInt64, 4, function( a, b ) At( a ) - At( b ) )
-	std.io.Print( values[0] as String + " " + values[4] as String )     ' 1 8
+	std.io.PrintLn( values[0] as String + " " + values[4] as String )     ' 1 8
 	return 0
 endfunction
 ```

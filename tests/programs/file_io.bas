@@ -21,7 +21,7 @@ function Lines( path as String )
 	var n = 0
 	while not f.AtEnd( )
 		n = n + 1
-		io.Print( "line " + n as String + ": " + f.ReadLine( ) )
+		io.PrintLn( "line " + n as String + ": " + f.ReadLine( ) )
 	wend
 endfunction
 

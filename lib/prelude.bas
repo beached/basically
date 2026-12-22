@@ -365,6 +365,10 @@ endclass
 ' nan.  Gives how many units it wrote, or -1 when they do not fit.  32 are enough
 declare function __Float64ToChars lib "basically_runtime" alias "basically_float64_to_chars" ( value as Float64, units as Char8[] mutable, capacity as Int64 ) as Int64
 declare function __Float32ToChars lib "basically_runtime" alias "basically_float32_to_chars" ( value as Float32, units as Char8[] mutable, capacity as Int64 ) as Int64
+' With precision digits after the point, in fixed or scientific notation; a
+' negative precision is the shortest.  320 units more than the precision are enough
+declare function __Float64ToCharsPrecise lib "basically_runtime" alias "basically_float64_to_chars_precise" ( value as Float64, units as Char8[] mutable, capacity as Int64, precision as Int64, scientific as Boolean ) as Int64
+declare function __Float32ToCharsPrecise lib "basically_runtime" alias "basically_float32_to_chars_precise" ( value as Float32, units as Char8[] mutable, capacity as Int64, precision as Int64, scientific as Boolean ) as Int64
 
 ' The decimal digits of magnitude, after a - when negative
 function __DecimalUnits( magnitude as UInt64, negative as Boolean ) as Char8[]
@@ -642,6 +646,18 @@ class String
 		wend
 	endfunction
 
+	' Writes the units, with no new line, as __WriteLine does
+	function __Write( file as Int32 )
+		var offset = 0
+		while offset < units.Size( )
+			var written = __WriteText( file, units, offset )
+			if written < 1 then
+				return
+			endif
+			offset = offset + written
+		wend
+	endfunction
+
 	' Writes the units to a C FILE *.  Gives FALSE when it fails
 	unsafe function __WriteTo( file as Handle ) as Boolean
 		return units.Size( ) = 0 or __FWriteUnits( units, 1, units.Size( ) as UInt64, file ) = units.Size( ) as UInt64
@@ -731,12 +747,417 @@ endoperator
 ' standard output.  Gives how many units it wrote, which can be only some of
 ' them, such as to a pipe, or a negative number when it failed
 declare function __WriteUnits intrinsic "write_line" ( file as Int32, units as Char8[], offset as Int64 ) as Int64
+' The same, without the new line
+declare function __WriteText intrinsic "write_units" ( file as Int32, units as Char8[], offset as Int64 ) as Int64
+
+namespace std
+	' The text Format and Print give a value: its AS String when it has one,
+	' such as a number or a CLASS with OPERATOR AS String, the elements of an
+	' array, the public member variables of any other CLASS, and otherwise its
+	' type's name
+	function __Text( value ) as String
+		if std.refl.valid( value as String ) then
+			return value as String
+		elseif std.refl.valid( std.refl.rank( std.refl.typeof( value ) ) ) then
+			var text = "{"
+			var first = true
+			foreach element in value
+				if not first then
+					text.Append( ", " )
+				endif
+				first = false
+				text.Append( std.__Text( element ) )
+			next
+			text.Append( "}" )
+			return text
+		elseif std.refl.valid( value.Size( ) ) and std.refl.valid( value[0] ) then
+			' A container: a CLASS with Size( ) and OPERATOR []
+			var text = "{"
+			for n = 0 to value.Size( )
+				if n > 0 then
+					text.Append( ", " )
+				endif
+				text.Append( std.__Text( value[n] ) )
+			next
+			text.Append( "}" )
+			return text
+		elseif std.refl.isclass( std.refl.typeof( value ) ) then
+			var text = std.refl.typename( value ) + " {"
+			var first = true
+			foreach m in std.refl.members( std.refl.typeof( value ) )
+				if not first then
+					text.Append( "," )
+				endif
+				first = false
+				text.Append( " " + m.name + " = " + std.__Text( std.refl.member( value, m ) ) )
+			next
+			text.Append( " }" )
+			return text
+		endif
+		return "<" + std.refl.typename( value ) + ">"
+	endfunction
+
+	' What a {} of a format says: which argument, and how its text is laid out.
+	' align is <, > or ^, or 0 for the default, and kind is x, X, o, b or e, or 0
+	class __FormatSpec
+		var index = 0
+		var fill = " "
+		var align = 0 as Char8
+		var plus = false
+		var alternate = false
+		var zero = false
+		var width = -1
+		var precision = -1
+		var kind = 0 as Char8
+	endclass
+
+	' A unit of units, or 0 past the end
+	function __UnitAt( units as Char8[], at as Int64 ) as Char8
+		if at < 0 or at >= units.Size( ) then
+			return 0 as Char8
+		endif
+		return units[at]
+	endfunction
+
+	' The digits from at on, as a number, moving at past them.  Gives -1 when
+	' there are none
+	function __FormatNumber( units as Char8[], at as Int64 mutable ) as Int64
+		var result = -1
+		while std.__UnitAt( units, at ) >= 48 as Char8 and std.__UnitAt( units, at ) <= 57 as Char8
+			if result < 0 then
+				result = 0
+			endif
+			result = result * 10 + ( units[at] as UInt8 - 48 ) as Int64
+			at = at + 1
+		wend
+		return result
+	endfunction
+
+	' Whether a unit is <, > or ^
+	function __IsAlign( unit as Char8 ) as Boolean
+		return unit = 60 as Char8 or unit = 62 as Char8 or unit = 94 as Char8
+	endfunction
+
+	' Splits format into the text between its {}s, of which there is one more
+	' than {}s, and what each {} says.  {{ and }} are { and }.  A { that does not
+	' end, a spec that is not one, or a } on its own is a precondition violation
+	function __ParseFormat( format as String, pieces as String[] mutable, specs as std.__FormatSpec[] mutable )
+		var units = format.CodeUnits( )
+		var piece as Char8[]
+		var next_index = 0
+		var at = 0
+		while at < units.Size( )
+			var unit = units[at]
+			if unit = 125 as Char8 then
+				if std.__UnitAt( units, at + 1 ) <> 125 as Char8 then
+					PreconditionViolation( )
+				endif
+				piece.Append( unit )
+				at = at + 2
+				continue
+			endif
+			if unit <> 123 as Char8 then
+				piece.Append( unit )
+				at = at + 1
+				continue
+			endif
+			if std.__UnitAt( units, at + 1 ) = 123 as Char8 then
+				piece.Append( unit )
+				at = at + 2
+				continue
+			endif
+			at = at + 1
+			var spec = std.__FormatSpec( )
+			spec.index = std.__FormatNumber( units, at )
+			if spec.index < 0 then
+				spec.index = next_index
+				next_index = next_index + 1
+			endif
+			if std.__UnitAt( units, at ) = 58 as Char8 then
+				at = at + 1
+				' A fill is the one UTF-8 sequence before an alignment
+				var lead = std.__UnitAt( units, at ) as UInt8
+				var length = 1
+				if lead >= 240 then
+					length = 4
+				elseif lead >= 224 then
+					length = 3
+				elseif lead >= 192 then
+					length = 2
+				endif
+				if lead <> 0 and std.__IsAlign( std.__UnitAt( units, at + length ) ) then
+					var fill as Char8[]
+					for n = 0 to length
+						fill.Append( units[at + n] )
+					next
+					spec.fill = String( fill )
+					spec.align = units[at + length]
+					at = at + length + 1
+				elseif std.__IsAlign( std.__UnitAt( units, at ) ) then
+					spec.align = units[at]
+					at = at + 1
+				endif
+				if std.__UnitAt( units, at ) = 43 as Char8 then
+					spec.plus = true
+					at = at + 1
+				endif
+				if std.__UnitAt( units, at ) = 35 as Char8 then
+					spec.alternate = true
+					at = at + 1
+				endif
+				if std.__UnitAt( units, at ) = 48 as Char8 then
+					spec.zero = true
+					at = at + 1
+				endif
+				spec.width = std.__FormatNumber( units, at )
+				if std.__UnitAt( units, at ) = 46 as Char8 then
+					at = at + 1
+					spec.precision = std.__FormatNumber( units, at )
+					if spec.precision < 0 then
+						PreconditionViolation( )
+					endif
+				endif
+				var kind = std.__UnitAt( units, at )
+				if kind = 120 as Char8 or kind = 88 as Char8 or kind = 111 as Char8 or kind = 98 as Char8 or kind = 101 as Char8 then
+					spec.kind = kind
+					at = at + 1
+				endif
+			endif
+			if std.__UnitAt( units, at ) <> 125 as Char8 then
+				PreconditionViolation( )
+			endif
+			at = at + 1
+			pieces.Append( String( piece ) )
+			piece = Char8[0]
+			specs.Append( spec )
+		wend
+		pieces.Append( String( piece ) )
+	endfunction
+
+	' text padded to the spec's width with its fill.  Numbers go to the right
+	' unless the spec says otherwise, and anything else to the left
+	function __Pad( text as String, spec as std.__FormatSpec, number as Boolean ) as String
+		var count = spec.width - text.Size( )
+		if count <= 0 then
+			return text
+		endif
+		var align = spec.align
+		if align = 0 as Char8 and number then
+			align = 62 as Char8
+		endif
+		var before = 0
+		if align = 62 as Char8 then
+			before = count
+		elseif align = 94 as Char8 then
+			before = count / 2
+		endif
+		var result = ""
+		for n = 0 to before
+			result.Append( spec.fill )
+		next
+		result.Append( text )
+		for n = before to count
+			result.Append( spec.fill )
+		next
+		return result
+	endfunction
+
+	' A number's sign, prefix and digits laid out: 0 puts zeros between the sign
+	' and the digits, and otherwise it is padded
+	function __NumberLayout( negative as Boolean, prefix as String, digits as String, spec as std.__FormatSpec ) as String
+		var sign = ""
+		if negative then
+			sign = "-"
+		elseif spec.plus then
+			sign = "+"
+		endif
+		if spec.zero and spec.align = 0 as Char8 then
+			var zeros = spec.width - sign.Size( ) - prefix.Size( ) - digits.Size( )
+			var result = sign + prefix
+			for n = 0 to zeros
+				result.Append( "0" )
+			next
+			result.Append( digits )
+			return result
+		endif
+		return std.__Pad( sign + prefix + digits, spec, true )
+	endfunction
+
+	' An integer's digits in the base the spec's type says: x, X, o or b, or
+	' 10.  A precision or the type e is a precondition violation
+	function __IntegerText( magnitude as UInt64, negative as Boolean, spec as std.__FormatSpec ) as String
+		if spec.precision >= 0 or spec.kind = 101 as Char8 then
+			PreconditionViolation( )
+		endif
+		var base = 10 as UInt64
+		var prefix = ""
+		var letters = 87 as UInt64
+		if spec.kind = 120 as Char8 then
+			base = 16
+			prefix = "0x"
+		elseif spec.kind = 88 as Char8 then
+			base = 16
+			prefix = "0X"
+			letters = 55
+		elseif spec.kind = 111 as Char8 then
+			base = 8
+			prefix = "0o"
+		elseif spec.kind = 98 as Char8 then
+			base = 2
+			prefix = "0b"
+		endif
+		if not spec.alternate then
+			prefix = ""
+		endif
+		var digits as Char8[]
+		var rest = magnitude
+		repeat
+			var digit = rest % base
+			if digit < 10 then
+				digits.Append( ( digit + 48 ) as Char8 )
+			else
+				digits.Append( ( digit + letters ) as Char8 )
+			endif
+			rest = rest / base
+		until rest = 0
+		' They came out last first
+		var count = digits.Size( )
+		for n = 0 to count / 2
+			Swap( digits[n], digits[count - 1 - n] )
+		next
+		return std.__NumberLayout( negative, prefix, String( digits ), spec )
+	endfunction
+
+	function __NumberText( value as Int64, spec as std.__FormatSpec ) as String
+		if value < 0 then
+			return std.__IntegerText( ( -( value + 1 ) ) as UInt64 + 1, true, spec )
+		endif
+		return std.__IntegerText( value as UInt64, false, spec )
+	endfunction
+
+	function __NumberText( value as UInt64, spec as std.__FormatSpec ) as String
+		return std.__IntegerText( value, false, spec )
+	endfunction
+
+	' A float's text, which is the shortest that reads back unless the spec
+	' gives a precision or the type e
+	function __FloatLayout( text as String, spec as std.__FormatSpec ) as String
+		if spec.kind <> 0 as Char8 and spec.kind <> 101 as Char8 then
+			PreconditionViolation( )
+		endif
+		var units = text.CodeUnits( )
+		if units.Size( ) > 0 and units[0] = 45 as Char8 then
+			var digits as Char8[]
+			for n = 1 to units.Size( )
+				digits.Append( units[n] )
+			next
+			return std.__NumberLayout( true, "", String( digits ), spec )
+		endif
+		return std.__NumberLayout( false, "", text, spec )
+	endfunction
+
+	unsafe function __PreciseText( value as Float64, spec as std.__FormatSpec ) as String
+		var units = Char8[320 + spec.precision]
+		var count = __Float64ToCharsPrecise( value, units, units.Size( ), spec.precision, spec.kind = 101 as Char8 )
+		units.Resize( count )
+		return String( units )
+	endfunction
+
+	unsafe function __PreciseText( value as Float32, spec as std.__FormatSpec ) as String
+		var units = Char8[320 + spec.precision]
+		var count = __Float32ToCharsPrecise( value, units, units.Size( ), spec.precision, spec.kind = 101 as Char8 )
+		units.Resize( count )
+		return String( units )
+	endfunction
+
+	function __NumberText( value as Float64, spec as std.__FormatSpec ) as String
+		if spec.precision < 0 and spec.kind = 0 as Char8 then
+			return std.__FloatLayout( value as String, spec )
+		endif
+		return std.__FloatLayout( std.__PreciseText( value, spec ), spec )
+	endfunction
+
+	function __NumberText( value as Float32, spec as std.__FormatSpec ) as String
+		if spec.precision < 0 and spec.kind = 0 as Char8 then
+			return std.__FloatLayout( value as String, spec )
+		endif
+		return std.__FloatLayout( std.__PreciseText( value, spec ), spec )
+	endfunction
+
+	' The text of a value laid out as a {} says
+	function __Formatted( value, spec as std.__FormatSpec ) as String
+		if std.refl.valid( std.__NumberText( value, spec ) ) then
+			return std.__NumberText( value, spec )
+		endif
+		' The rest are for numbers
+		if spec.plus or spec.alternate or spec.zero or spec.kind <> 0 as Char8 then
+			PreconditionViolation( )
+		endif
+		var text = std.__Text( value )
+		if spec.precision >= 0 and text.Size( ) > spec.precision then
+			' At most precision Chars
+			var shorter = ""
+			for n = 0 to spec.precision
+				shorter.Append( text[n] )
+			next
+			text = shorter
+		endif
+		return std.__Pad( text, spec, false )
+	endfunction
+
+	' format with each {} replaced by the text of the next of args, and each
+	' {n} by the text of args[n], laid out as its spec says, e.g. {:>8.2}
+	function Format( format as String, ...args ) as String
+		var pieces as String[]
+		var specs as std.__FormatSpec[]
+		std.__ParseFormat( format, pieces, specs )
+		var texts = String[specs.Size( )]
+		var k = 0
+		foreach a in args
+			for n = 0 to specs.Size( )
+				if specs[n].index = k then
+					texts[n] = std.__Formatted( a, specs[n] )
+				endif
+			next
+			k = k + 1
+		next
+		var result = pieces[0]
+		for n = 0 to specs.Size( )
+			if specs[n].index >= args.Size( ) then
+				PreconditionViolation( )
+			endif
+			result.Append( texts[n] )
+			result.Append( pieces[n + 1] )
+		next
+		return result
+	endfunction
+endnamespace
 
 namespace std.io
-	' Writes text and a new line to standard output.  It is written directly, not
-	' kept in a buffer, so it is not lost if the program ends abruptly
-	function Print( text as String )
-		text.__WriteLine( 1 )
+	' Writes the text of a value to standard output, as it is, with no new line.
+	' It is written directly, not kept in a buffer, so it is not lost if the
+	' program ends abruptly
+	function Print( value )
+		std.__Text( value ).__Write( 1 )
+	endfunction
+
+	' Writes std.Format( format, ... ) to standard output
+	function Print( format as String, first, ...rest )
+		std.Format( format, first, ...rest ).__Write( 1 )
+	endfunction
+
+	' The same, followed by a new line
+	function PrintLn( value )
+		std.__Text( value ).__WriteLine( 1 )
+	endfunction
+
+	function PrintLn( format as String, first, ...rest )
+		std.Format( format, first, ...rest ).__WriteLine( 1 )
+	endfunction
+
+	' A new line
+	function PrintLn( )
+		"".__WriteLine( 1 )
 	endfunction
 
 	' Writes text and a new line to standard error, directly, as Print does
