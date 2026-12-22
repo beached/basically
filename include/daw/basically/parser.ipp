@@ -189,6 +189,12 @@ namespace daw::basically::parser {
 				lex_parts.remove_prefix( );
 				first += "." + std::string( lex_parts.pop_front( ).part );
 			}
+			// Class.name, for a CONST in a class
+			if( lex_parts[0].type == LexTypes::Dot and lex_parts[1].type == LexTypes::Identifier and
+			    state.class_constants.contains( first + "." + std::string( lex_parts[1].part ) ) ) {
+				lex_parts.remove_prefix( );
+				first += "." + std::string( lex_parts.pop_front( ).part );
+			}
 			return first;
 		}
 
@@ -1948,9 +1954,17 @@ namespace daw::basically::parser {
 					  parse_statement_operator( lex_parts, state, false, is_unsafe, true );
 					op->m_func->access = access;
 					result->append_operator( std::move( op ) );
+				} else if( lex_parts[0].type == LexTypes::Const ) {
+					daw_fail_if( is_unsafe, "UNSAFE only applies to functions" );
+					auto const line = lex_parts[0].line;
+					lex_parts.remove_prefix( );
+					auto constant = parse_statement_const( lex_parts, state );
+					locate( constant, line, state );
+					constant->access = access;
+					result->constants.push_back( std::move( constant ) );
 				} else {
 					impl::do_error(
-					  "Only VAR, FUNCTION and OPERATOR are allowed in a CLASS" );
+					  "Only VAR, CONST, FUNCTION and OPERATOR are allowed in a CLASS" );
 				}
 			}
 			expect_end_of_statement( lex_parts );
@@ -2059,7 +2073,33 @@ namespace daw::basically::parser {
 		/// is known to be a single name
 		void collect_namespaces( lexer_range lex_parts, parser_state &state ) {
 			auto stack = std::vector<std::string>( );
+			// The class being read, and whether in one of its functions, for its
+			// CONSTs
+			auto in_class = std::string( );
+			bool in_function = false;
 			for( std::size_t n = 0; n < lex_parts.size( ); ++n ) {
+				auto const type = lex_parts[n].type;
+				if( type == LexTypes::Class and n + 1 < lex_parts.size( ) and
+				    lex_parts[n + 1].type == LexTypes::Identifier ) {
+					in_class = ( stack.empty( ) ? std::string( ) : stack.back( ) + "." ) +
+					           std::string( lex_parts[n + 1].part );
+					continue;
+				}
+				if( type == LexTypes::EndClass ) {
+					in_class.clear( );
+					continue;
+				}
+				if( not in_class.empty( ) ) {
+					if( type == LexTypes::Function or type == LexTypes::Operator ) {
+						in_function = true;
+					} else if( type == LexTypes::EndFunction or type == LexTypes::EndOperator ) {
+						in_function = false;
+					} else if( type == LexTypes::Const and not in_function and n + 1 < lex_parts.size( ) and
+					           lex_parts[n + 1].type == LexTypes::Identifier ) {
+						state.class_constants.insert( in_class + "." + std::string( lex_parts[n + 1].part ) );
+					}
+					continue;
+				}
 				if( lex_parts[n].type == LexTypes::EndNamespace and not stack.empty( ) ) {
 					stack.pop_back( );
 					continue;
@@ -2106,6 +2146,9 @@ namespace daw::basically::parser {
 				d->name = prefix + d->name;
 			} else if( auto *k = dynamic_cast<ast::ASTNodeStatementConst *>( &node ); k ) {
 				k->name = prefix + k->name;
+				if( not k->owner.empty( ) ) {
+					k->owner = prefix + k->owner;
+				}
 			} else if( auto *a = dynamic_cast<ast::ASTNodeStatementAlias *>( &node ); a ) {
 				a->identifier->identifier = prefix + a->identifier->identifier;
 			}
@@ -2193,9 +2236,19 @@ namespace daw::basically::parser {
 						add( parse_statement_alias( lex_parts, state ) );
 					}
 					break;
-				case LexTypes::Class:
-					add( parse_statement_class( lex_parts, state ) );
+				case LexTypes::Class: {
+					auto c = parse_statement_class( lex_parts, state );
+					auto constants = std::move( c->constants );
+					auto const class_name = c->name;
+					add( std::move( c ) );
+					// A class's CONSTs are at the top level, named Class.name
+					for( auto &k : constants ) {
+						k->owner = class_name;
+						k->name = class_name + "." + k->name;
+						add( std::move( k ) );
+					}
 					break;
+				}
 				case LexTypes::Const:
 					add( parse_statement_const( lex_parts, state ) );
 					break;

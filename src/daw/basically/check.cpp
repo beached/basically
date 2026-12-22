@@ -316,6 +316,10 @@ namespace daw::basically::check {
 			}
 
 			/// PRIVATE members are only accessible to the class's own functions
+			/// The class whose CONSTs can be used by name while checking a CONST
+			/// or member variable of it outside its functions
+			std::string const_owner{ };
+
 			void check_access( Access access, class_info const &ci,
 			                   std::string const &what ) {
 				fail_if( access == Access::Private and
@@ -337,6 +341,8 @@ namespace daw::basically::check {
 				                      ci.decl->name ) );
 				st = CheckState::InProgress;
 				auto *saved = std::exchange( ctx, nullptr );
+				// A member's value can use the class's CONSTs by name
+				auto saved_owner = std::exchange( const_owner, ci.decl->name );
 				for( auto *m : ci.members ) {
 					auto const what = std::format( "In CLASS {}: the member variable {}",
 					                               ci.decl->name, m->identifier->identifier_name );
@@ -371,6 +377,7 @@ namespace daw::basically::check {
 					m->checked_type = t;
 				}
 				ctx = saved;
+				const_owner = std::move( saved_owner );
 				st = CheckState::Done;
 			}
 
@@ -2704,8 +2711,22 @@ namespace daw::basically::check {
 							return m->checked_type;
 						}
 					}
+					// In a class, or a CONST or member variable of one, its CONSTs by name
+					auto const owner = current_class( ) ? current_class( )->decl->name : const_owner;
 					auto const *decl = globals.find_name( name );
+					if( not owner.empty( ) ) {
+						if( auto const *c = dynamic_cast<ASTNodeStatementConst const *>(
+						      globals.find_name( owner + "." + name ) );
+						    c ) {
+							decl = c;
+						}
+					}
 					fail_if( not decl, std::format( "{} is not declared", name ) );
+					if( auto const *c = dynamic_cast<ASTNodeStatementConst const *>( decl );
+					    c and c->access == Access::Private ) {
+						fail_if( c->owner != owner,
+						         std::format( "CONST {} is PRIVATE to CLASS {}", c->name, c->owner ) );
+					}
 					p->declaration = decl;
 					return decl_type( decl );
 				}
@@ -2723,6 +2744,14 @@ namespace daw::basically::check {
 					return t;
 				}
 				if( auto *p = dynamic_cast<ASTNodeExpressionMemberAccess *>( &e ); p ) {
+					if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( p->object.get( ) );
+					    id and not find_local( id->identifier_name ) and not globals.find_name( id->identifier_name ) and
+					    not( current_class( ) and find_member( *current_class( ), id->identifier_name ) ) ) {
+						// Class.name, for a CONST the class does not have
+						auto const t = find_type( id->identifier_name, 0 );
+						fail_if( t and class_of( t ),
+						         std::format( "CLASS {} has no CONST {}", id->identifier_name, p->member ) );
+					}
 					auto t = check_expr( *p->object, nullptr );
 					auto *ci = t ? class_of( t ) : nullptr;
 					fail_if( not ci, std::format( "A {} has no member variables, so .{} is not "
@@ -2732,6 +2761,9 @@ namespace daw::basically::check {
 					auto *m = find_member( *ci, p->member );
 					fail_if( not m and has_method( *ci, p->member ),
 					         std::format( "{} is a member function of CLASS {}; call it with ( )",
+					                      p->member, ci->decl->name ) );
+					fail_if( not m and globals.find_name( ci->decl->name + "." + p->member ),
+					         std::format( "{0} is a CONST of CLASS {1}, not of each object; use {1}.{0}",
 					                      p->member, ci->decl->name ) );
 					fail_if( not m, std::format( "CLASS {} has no member {}", ci->decl->name,
 					                             p->member ) );
@@ -3669,7 +3701,10 @@ namespace daw::basically::check {
 					return;
 				}
 				if( auto *p = dynamic_cast<ASTNodeStatementConst *>( &n ); p ) {
+					// A class's CONST can use the class's others by name
+					auto saved_owner = std::exchange( const_owner, p->owner.empty( ) ? const_owner : p->owner );
 					auto t = check_expr( *p->value, nullptr );
+					const_owner = std::move( saved_owner );
 					fail_if( not t, std::format( "CONST {} needs a value", p->name ) );
 					// A String constant is a literal, which is made where it is used.  One
 					// built from others becomes the literal of its text

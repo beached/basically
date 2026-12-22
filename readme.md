@@ -231,7 +231,8 @@ private var n as Int64    ' a private class member
 
 ### Constants
 * `const name = expression` declares a constant.  The expression must be known at compile time
-* Constants can be declared at the top level of a program, in a namespace, or in a function; they never change, so they are not global variables
+* Constants can be declared at the top level of a program, in a namespace, in a function, or in a class; they never change, so they are not global variables
+* A class's constant is `Class.name`, e.g. `geo.Point.origin_name`.  The class's functions, constants and member variable values use it by its name alone.  A `private const` can only be used by the class's own functions.  It does not belong to each object, so `p.origin_name` is an error
 * A constant is a number, a `Boolean`, or a `String`.  A `String` constant is built from literals, other `String` constants and `+`, and the compiler works out its text, e.g. `const title = app.name + " 1.0"`.  Array and class constants are not supported yet
 * `std.target.arch` and `std.target.os` are the target's CPU and operating system, such as `"x86_64"`, `"aarch64"` or `"riscv64"`, and `"linux"`, `"macos"` or `"windows"`
 

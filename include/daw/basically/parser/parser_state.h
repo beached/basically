@@ -101,6 +101,9 @@ namespace daw::basically::parser {
 		std::vector<std::pair<std::string, std::uint32_t>> open_blocks{ };
 		/// The line of the statement being parsed, where a block it has starts
 		std::uint32_t statement_line = 0;
+		/// The CONSTs declared in classes, as Class.name with the class's
+		/// namespace, so that Class.name is known to be a single name
+		std::set<std::string> class_constants{ };
 
 		parser_state( ) = default;
 

@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "ast_node_access.h"
 #include "ast_node.h"
 #include "ast_node_expression.h"
 
@@ -22,6 +23,10 @@ namespace daw::basically::ast {
 	struct ASTNodeStatementConst : ASTNode {
 		std::string name;
 		ASTNodeExpressionPtr value;
+		/// For a CONST declared in a CLASS: the class's name, and whether it is
+		/// PRIVATE to it.  Its name is then Class.name
+		std::string owner{ };
+		Access access = Access::Default;
 
 		explicit constexpr ASTNodeStatementConst( daw::string_view const_name,
 		                                          ASTNodeExpressionPtr expr )
@@ -34,7 +39,10 @@ namespace daw::basically::ast {
 		}
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeStatementConst>( name, clone_node( value ) );
+			auto result = daw::make_unique<ASTNodeStatementConst>( name, clone_node( value ) );
+			result->owner = owner;
+			result->access = access;
+			return result;
 		}
 
 		/// A CONST has no code of its own: its value is made where it is used

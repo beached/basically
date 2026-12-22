@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "ast_node_statement_const.h"
 #include "ast_node.h"
 #include "ast_node_statement_function.h"
 #include "ast_node_statement_operator.h"
@@ -34,6 +35,8 @@ namespace daw::basically::ast {
 		daw::vector<ASTNodeStatementFunctionPtr> functions{ };
 		/// The [] and []= index operators
 		daw::vector<ASTNodeStatementOperatorPtr> operators{ };
+		/// Its CONSTs, which the parser moves to the top level as Class.name
+		daw::vector<ASTNodeStatementConstPtr> constants{ };
 
 		explicit constexpr ASTNodeStatementClass(
 		  daw::string_view class_name ) noexcept
