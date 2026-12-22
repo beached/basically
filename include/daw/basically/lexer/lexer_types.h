@@ -67,6 +67,8 @@ namespace daw::basically {
 		Loop,
 		Members,
 		Mutable,
+		Namespace,
+		EndNamespace,
 		NaN,
 		Next,
 		Number,

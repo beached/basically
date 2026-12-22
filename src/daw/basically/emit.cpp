@@ -213,11 +213,21 @@ namespace daw::basically::compile {
 		}
 		module->setTargetTriple( triple );
 		module->setDataLayout( machine->createDataLayout( ) );
-		// As clang does, so that IR and objects say what they were made for
+		// Nothing unwinds: a THROW returns normally with the error in a slot, and
+		// C functions, including LIB ones and the runtime library's, do not throw.
+		// A foreign exception that reaches Basically code then stops the program,
+		// as it would skip destructors.  Functions defined here keep unwind tables,
+		// as clang's do, for debuggers, profilers and stack traces
 		for( auto &f : *module ) {
+			if( f.isIntrinsic( ) ) {
+				continue;
+			}
+			f.addFnAttr( llvm::Attribute::NoUnwind );
 			if( f.isDeclaration( ) ) {
 				continue;
 			}
+			f.setUWTableKind( llvm::UWTableKind::Async );
+			// As clang does, so that IR and objects say what they were made for
 			if( not cpu.empty( ) ) {
 				f.addFnAttr( "target-cpu", cpu );
 			}

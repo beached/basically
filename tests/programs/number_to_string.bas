@@ -19,20 +19,20 @@ endfunction
 function Main( args as String[] ) as Int32
 	var big = 9223372036854775807
 	var small = -big - 1
-	Print( Join( { 0 as String, 7 as String, -42 as String, big as String, small as String } ) )
+	std.io.Print( Join( { 0 as String, 7 as String, -42 as String, big as String, small as String } ) )
 	var most = UInt64( 18446744073709551615 )
 	var b = 255 as UInt8
 	var c = -128 as Int8
 	var d = 4000000000 as UInt32
-	Print( Join( { most as String, b as String, c as String, d as String } ) )
+	std.io.Print( Join( { most as String, b as String, c as String, d as String } ) )
 	var zero = 0.0
-	Print( Join( { 0.1 as String, 2.0 as String, ( -zero ) as String, 0.5 as String, 1e16 as String, 1e300 as String, 5e-324 as String, 123456.789 as String, -1.25 as String } ) )
-	Print( Join( { ( 1.0 / zero ) as String, ( -1.0 / zero ) as String, ( zero / zero ) as String } ) )
+	std.io.Print( Join( { 0.1 as String, 2.0 as String, ( -zero ) as String, 0.5 as String, 1e16 as String, 1e300 as String, 5e-324 as String, 123456.789 as String, -1.25 as String } ) )
+	std.io.Print( Join( { ( 1.0 / zero ) as String, ( -1.0 / zero ) as String, ( zero / zero ) as String } ) )
 	var f = 0.1 as Float32
 	var g = 16777216.0 as Float32
 	var h = 3.4028235e38 as Float32
-	Print( Join( { f as String, g as String, h as String } ) )
-	Print( Join( { true as String, ( 1 > 2 ) as String } ) )
+	std.io.Print( Join( { f as String, g as String, h as String } ) )
+	std.io.Print( Join( { true as String, ( 1 > 2 ) as String } ) )
 	' The text reads back as the same value
 	if ( 0.1 + 0.2 ) as String <> "0.30000000000000004" then
 		return 1

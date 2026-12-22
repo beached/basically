@@ -193,7 +193,7 @@ private var n as Int64    ' a private class member
   * Like a C++ `for` loop: `var counter = start_expr`, then the loop body runs until the counter reaches `last_expr`, and each iteration ends with `counter = counter + (step_expr)`.  `step` defaults to 1
   * The counter has the type of `start_expr`.  `last_expr` and `step_expr` must be that type or implicitly convertible to it, so an unsigned counter can only count up
   * `last_expr` is exclusive in both directions: a positive `step` stops before reaching it counting up, a negative `step` stops before reaching it counting down
-  * The counter is never stepped past `last_expr`, so it cannot overflow.  The loop ends when the next step would reach or pass it, `counter < last_expr <= counter + step_expr` counting up.  The checks are the prelude's `WithinBoundary` and `CrossesBoundary`
+  * The counter is never stepped past `last_expr`, so it cannot overflow.  The loop ends when the next step would reach or pass it, `counter < last_expr <= counter + step_expr` counting up.  The checks are the prelude's `__WithinBoundary` and `__CrossesBoundary`
   * `last_expr` and `step_expr` are evaluated once per iteration.  A `step` of 0 is a precondition violation
   * `const` before `last_expr` or `step_expr` evaluates it once, before the loop, and the loop uses that value throughout, e.g. `for i = 0 to const s.Size()`.  Changing what it was computed from inside the loop does not change it.  The default `step` of 1 never changes
   * The counter is declared by the loop and is not visible after `next`
@@ -416,8 +416,39 @@ endclass
 * Reflection sees classes, their member variables and their member functions.  `private` members are only visible to reflection inside the class itself
 
 ### Identifier aliases
-One can create an alias of any identifier via the `alias` keyword
-* `alias new_name = old_name`
+One can create an alias of a type, a function or a namespace via the `alias` keyword
+* `alias new_name = old_name`, e.g. `alias File = std.io.File`, `alias ReadText = std.io.ReadText` or `alias io = std.io`
+* An alias of a type or a function lasts to the end of the block it is in, or is global at the top level.  An alias of a namespace can only be at the top level, and lasts to the end of the source
+
+### Namespaces
+Namespaces organize code.  A namespace's name is a prefix of the names declared in it, separated by `.`
+* `namespace name` ... `endnamespace`, at the top level or inside another namespace.  The name can be dotted, e.g. `namespace std.io`, which is the same as `namespace io` inside `namespace std`
+* A namespace can be opened more than once, in more than one place, each adding to it
+* It can hold `class`, `function`, `declare`, `const`, `alias` and other namespaces.  An `operator` must be global or in a class, as operators are found by their name and the types they are used with
+* A name in a namespace is always used by its full name, even in the same namespace, e.g. `std.io.File`, unless an `alias` gives it a shorter one.  There is no lookup of names by the types of the arguments
+* A namespace's name is not a value, and cannot be used on its own
+* A `lib` function declared in a namespace is called by its full name, e.g. `clib.abs( x )`, but the C function it calls keeps its own name, `abs`, or the one given with `alias "c_name"`
+
+```basic
+namespace geometry
+  class Point
+    var x = 0.0
+    var y = 0.0
+  endclass
+
+  function Width( a as geometry.Point, b as geometry.Point ) as Float64
+    return b.x - a.x
+  endfunction
+endnamespace
+
+alias Point = geometry.Point
+
+function Main( args as String[] ) as Int32
+  var a as Point
+  var b as geometry.Point
+  return geometry.Width( a, b ) as Int32
+endfunction
+```
 
 
 ## Value and Lifetime Model
@@ -446,7 +477,7 @@ One can create an alias of any identifier via the `alias` keyword
 ## Program Entry
 * `Main` is the entry point of the program.
 * A program has exactly one `Main`; more than one is a compile error.  Source without a `Main` is compiled as a library: its serialized AST, holding everything needed to compile it later as a single unit with the program that uses it
-* There are no global variables.  The top level of a program contains only declarations: `class`, `function`, `operator`, `alias`, `const` and `declare`.
+* There are no global variables.  The top level of a program contains only declarations: `class`, `function`, `operator`, `alias`, `const`, `declare` and `namespace`.
 * `Main` takes an array of `String` holding the command line parameters and returns an `Int32` that is the program's exit code.  Both are required
 * A command line parameter may not be valid UTF-8, such as the name of a file.  Each byte that is not part of valid UTF-8 becomes U+FFFD, the replacement character.  A way to get the original bytes is planned
 
@@ -484,11 +515,11 @@ endfunction
 * Input and output, such as printing and files, are written in Basically in the prelude, using FFI
 * What is easier to get from C++ than to write in Basically, such as converting floats to text with `std::to_chars`, is in a small runtime library, `basically_runtime`.  The prelude calls it with `lib`, so only programs that use it need it
   * `Take( value mutable )` moves a value out of a variable, member or element, leaving the default value of its type, e.g. an empty array or a null `Handle`.  `Swap( a mutable, b mutable )` exchanges two values.  Both move, so they work for classes that cannot be copied
-  * `Print( text as String )` writes `text` and a new line to standard output.  It does not keep them in a buffer, so they are not lost if the program ends abruptly
-  * `PrintError( text as String )` does the same to standard error.  `ReadLine( )` gives the next line of standard input; it reads one unit at a time, so it never takes more than the line
+  * `std.io.Print( text as String )` writes `text` and a new line to standard output.  It does not keep them in a buffer, so they are not lost if the program ends abruptly
+  * `std.io.PrintError( text as String )` does the same to standard error.  `std.io.ReadLine( )` gives the next line of standard input; it reads one unit at a time, so it never takes more than the line
 
 ### Files
-Files are written in the prelude on C's `FILE *`.  A file is a `File` object, which closes it when it ends.  It holds a `Handle`, so it can be moved, e.g. returned or passed `mutable`, but not copied
+Files are written in the prelude on C's `FILE *`, in the namespace `std.io`, e.g. `std.io.ReadText( path )`, or `io.ReadText( path )` after `alias io = std.io`.  A file is a `std.io.File` object, which closes it when it ends.  It holds a `Handle`, so it can be moved, e.g. returned or passed `mutable`, but not copied
 
 | Function | Description |
 |----------|-------------|
@@ -508,10 +539,10 @@ Files are written in the prelude on C's `FILE *`.  A file is a `File` object, wh
 
 ```basic
 function Main( args as String[] ) as Int32
-  WriteText( "notes.txt", "first\nsecond\n" )
-  var f = OpenRead( "notes.txt" )
+  std.io.WriteText( "notes.txt", "first\nsecond\n" )
+  var f = std.io.OpenRead( "notes.txt" )
   while not f.AtEnd( )
-    Print( f.ReadLine( ) )
+    std.io.Print( f.ReadLine( ) )
   wend
   return 0
 endfunction
@@ -559,6 +590,7 @@ operator []=( index as Int64, value as elementtype )    ' set
   * Arrays and classes are passed as a read-only pointer.  Text is passed as a `CString` (see [Strings](#strings))
   * `mutable` passes a pointer the foreign code may write through
   * Foreign code must not keep a pointer after the call returns.  The compiler cannot check this
+* Foreign code must not throw or unwind into Basically code, e.g. with a C++ exception or `longjmp`.  Basically errors do not unwind, so every function is `nounwind`, and a foreign exception that reaches Basically code stops the program, as `noexcept` does in C++.  Functions keep unwind tables, for debuggers, profilers and stack traces
 * Foreign functions never throw into Basically.  Error codes are turned into `throw` by a wrapper written in Basically.  A C++ exception or crash crossing back is a bug and terminates the program
 * Calling a foreign function is an unsafe operation, so it can only be done inside an `unsafe` function (see [unsafe](#unsafe))
 * `Handle` is an unsafe, opaque pointer type for foreign objects, such as `sqlite3*` or `FILE*`: a `void*` in C.  It can only be stored, passed, and tested with `IsNull( h )`.  A `var` of it starts as null.  A `mutable Handle` parameter is a `void**`, for C functions that give a handle through a parameter

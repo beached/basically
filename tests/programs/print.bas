@@ -6,12 +6,12 @@
 ' OUTPUT: café 😀
 ' OUTPUT: x=y
 function Main( args as String[] ) as Int32
-	Print( "one\ntwo" )
+	std.io.Print( "one\ntwo" )
 	var text = "thr"
 	text.Append( "ee" )
-	Print( text )
-	Print( "" )
-	Print( "café 😀" )
-	Print( "x" + "=" + Char( "y" ) )
+	std.io.Print( text )
+	std.io.Print( "" )
+	std.io.Print( "café 😀" )
+	std.io.Print( "x" + "=" + Char( "y" ) )
 	return 0
 endfunction

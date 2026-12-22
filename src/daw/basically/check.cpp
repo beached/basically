@@ -36,6 +36,8 @@ namespace daw::basically::check {
 		struct scope {
 			std::vector<std::pair<std::string, ASTNode const *>> names{ };
 			std::vector<std::pair<std::string, TypePtr>> aliases{ };
+			/// ALIAS name = a function, by its name
+			std::vector<std::pair<std::string, std::string>> function_aliases{ };
 
 			[[nodiscard]] ASTNode const *find_name( std::string_view name ) const {
 				for( auto const &[n, decl] : names ) {
@@ -1041,10 +1043,43 @@ namespace daw::basically::check {
 			/// Resolves a call of a FUNCTION or OPERATOR, checks its arguments and
 			/// returns the function called, which is a typed instance when the
 			/// definition is generic
+			/// The function an ALIAS stands for, or name when it is not one
+			[[nodiscard]] std::string function_alias( std::string const &name ) const {
+				auto find = [&]( scope const &s ) -> std::string const * {
+					for( auto const &[alias, target] : s.function_aliases ) {
+						if( alias == name ) {
+							return &target;
+						}
+					}
+					return nullptr;
+				};
+				if( ctx ) {
+					for( auto it = ctx->scopes.rbegin( ); it != ctx->scopes.rend( ); ++it ) {
+						if( auto const *target = find( *it ); target ) {
+							return *target;
+						}
+					}
+				}
+				if( auto const *target = find( globals ); target ) {
+					return *target;
+				}
+				return name;
+			}
+
+			void check_function_alias( std::string const &alias, std::string const &target ) const {
+				for( auto const &c : callables ) {
+					if( c.name == target and not c.is_operator ) {
+						return;
+					}
+				}
+				fail( std::format( "ALIAS {}: there is no type or function {}", alias, target ) );
+			}
+
 			[[nodiscard]] ASTNodeStatementFunctionUser *
-			resolve_call( std::string const &name, bool want_operator,
+			resolve_call( std::string const &called, bool want_operator,
 			              std::vector<ASTNodeExpression *> const &args,
 			              TypePtr literal_hint ) {
+				auto const name = want_operator ? called : function_alias( called );
 				auto candidates = std::vector<ASTNodeStatementFunctionUser *>( );
 				for( auto const &c : callables ) {
 					if( c.name == name and c.is_operator == want_operator and
@@ -2550,8 +2585,19 @@ namespace daw::basically::check {
 					return;
 				}
 				if( auto *p = dynamic_cast<ASTNodeStatementAlias *>( &n ); p ) {
-					auto t = resolve_type( *p->aliased_to );
 					auto &s = ctx ? ctx->scopes.back( ) : globals;
+					auto const *named = dynamic_cast<ASTNodeExpressionTypeName const *>( p->aliased_to.get( ) );
+					if( named and named->rank == 0 and not find_type( named->identifier, 0 ) ) {
+						// Not a type, so a function.  At the top level, the functions are
+						// not known yet, so it is checked once they are
+						s.function_aliases.emplace_back( p->identifier->identifier,
+						                                 function_alias( named->identifier ) );
+						if( ctx ) {
+							check_function_alias( p->identifier->identifier, s.function_aliases.back( ).second );
+						}
+						return;
+					}
+					auto t = resolve_type( *p->aliased_to );
 					s.aliases.emplace_back( p->identifier->identifier, t );
 					return;
 				}
@@ -3707,6 +3753,9 @@ namespace daw::basically::check {
 						fail( std::format( "A top level {} is not supported yet",
 						                   node_kind( *node ) ) );
 					}
+				}
+				for( auto const &[alias, target] : globals.function_aliases ) {
+					check_function_alias( alias, target );
 				}
 				for( auto const &c : callables ) {
 					// A generic function's typed parameters are resolved too, so calls

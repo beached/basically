@@ -28,13 +28,13 @@ class Tracked
 		name = n
 	endfunction
 	function ~Tracked( )
-		Print( "~" + name )
+		std.io.Print( "~" + name )
 	endfunction
 endclass
 
 function Take( t as Tracked )
 	var kept = t
-	Print( "took " + kept.name )
+	std.io.Print( "took " + kept.name )
 endfunction
 
 ' Holds one Tracked, set with []=, which keeps the value it is given
@@ -53,7 +53,7 @@ function Reuse( )
 	var a = Tracked( "a" )
 	Take( a )
 	a = Tracked( "again" )
-	Print( a.name )
+	std.io.Print( a.name )
 endfunction
 
 ' x = x is not a move
@@ -68,7 +68,7 @@ function Switched( n as Int64 )
 	case 1
 		Take( a )
 	case 2
-		Print( a.name )
+		std.io.Print( a.name )
 	endswitch
 endfunction
 

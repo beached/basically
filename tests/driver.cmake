@@ -43,6 +43,19 @@ expect_in( hello_world.s "writev" )
 compile( --emit-llvm -O2 )
 expect_in( hello_world.ll "define" )
 
+# Nothing unwinds, so every function and declaration is nounwind.  Functions
+# defined by the program keep unwind tables for debuggers and profilers
+compile( --emit-llvm -O0 -o attributes.ll )
+file( STRINGS "${WORK_DIR}/attributes.ll" groups REGEX "^attributes #" )
+foreach( group IN LISTS groups )
+	string( FIND "${group}" "nounwind" found )
+	if( found EQUAL -1 )
+		message( FATAL_ERROR "An attribute group is not nounwind: ${group}" )
+	endif()
+endforeach()
+expect_in( attributes.ll "nounwind uwtable" )
+expect_in( hello_world.s ".cfi_startproc" )
+
 # -o - writes to standard output
 compile( --emit-llvm -o - )
 string( FIND "${compile_output}" "target triple" found )

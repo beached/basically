@@ -101,7 +101,7 @@ declare function MulOverflows intrinsic "mul_overflows" ( lhs, rhs ) as Boolean
 ' FOR loop support.  FOR i = first TO bound STEP increment runs while i has
 ' not reached bound, which is exclusive in both directions.  A negative
 ' increment counts down.  An increment of 0 is a precondition violation
-function WithinBoundary( counter, bound, increment ) as Boolean
+function __WithinBoundary( counter, bound, increment ) as Boolean
 	if increment = 0 then
 		PreconditionViolation( )
 	endif
@@ -117,7 +117,7 @@ endfunction
 ' It is computed from the distance to bound, so the counter is never stepped
 ' past bound and cannot overflow.  When the distance itself overflows, it is
 ' larger than any step
-function CrossesBoundary( counter, bound, increment ) as Boolean
+function __CrossesBoundary( counter, bound, increment ) as Boolean
 	if SubOverflows( bound, counter ) then
 		return false
 	endif
@@ -601,16 +601,18 @@ endoperator
 ' them, such as to a pipe, or a negative number when it failed
 declare function __WriteUnits intrinsic "write_line" ( file as Int32, units as Char8[], offset as Int64 ) as Int64
 
-' Writes text and a new line to standard output.  It is written directly, not
-' kept in a buffer, so it is not lost if the program ends abruptly
-function Print( text as String )
-	text.__WriteLine( 1 )
-endfunction
+namespace std.io
+	' Writes text and a new line to standard output.  It is written directly, not
+	' kept in a buffer, so it is not lost if the program ends abruptly
+	function Print( text as String )
+		text.__WriteLine( 1 )
+	endfunction
 
-' Writes text and a new line to standard error, directly, as Print does
-function PrintError( text as String )
-	text.__WriteLine( 2 )
-endfunction
+	' Writes text and a new line to standard error, directly, as Print does
+	function PrintError( text as String )
+		text.__WriteLine( 2 )
+	endfunction
+endnamespace
 
 ' ----------------------------------------------------------------------------
 ' Files
@@ -654,273 +656,277 @@ unsafe function __AsBytes( units as Char8[] ) as Byte[]
 	return bytes
 endfunction
 
-' An open file, which is closed when it ends.  It can be moved but not copied.
-' Use OpenRead, OpenWrite or OpenAppend to open one
-class File
-	private var file as Handle
-	private var path as String
-	' What has been read from the file but not given yet, from position on
-	private var buffer as Char8[]
-	private var position = 0
-	private var ended = false
+' File input and output
+namespace std.io
 
-	' A file that is not open, such as what Take( ) leaves
-	function File( )
-	endfunction
+	' An open file, which is closed when it ends.  It can be moved but not copied.
+	' Use OpenRead, OpenWrite or OpenAppend to open one
+	class File
+		private var file as Handle
+		private var path as String
+		' What has been read from the file but not given yet, from position on
+		private var buffer as Char8[]
+		private var position = 0
+		private var ended = false
 
-	unsafe function File( path as String, mode as String )
-		self.path = path
-		file = __FOpen( path, mode )
-		if IsNull( file ) then
-			__FileFailed( "Cannot open", path )
-		endif
-	endfunction
+		' A file that is not open, such as what Take( ) leaves
+		function File( )
+		endfunction
 
-	' A destructor cannot throw, so closing that fails here stops the program.
-	' Close( ) first to catch it
-	unsafe function ~File( )
-		if not IsNull( file ) then
-			if __FClose( file ) <> 0 then
-				__PError( "Cannot close " + path )
+		unsafe function File( path as String, mode as String )
+			self.path = path
+			file = __FOpen( path, mode )
+			if IsNull( file ) then
+				__FileFailed( "Cannot open", path )
+			endif
+		endfunction
+
+		' A destructor cannot throw, so closing that fails here stops the program.
+		' Close( ) first to catch it
+		unsafe function ~File( )
+			if not IsNull( file ) then
+				if __FClose( file ) <> 0 then
+					__PError( "Cannot close " + path )
+					PreconditionViolation( )
+				endif
+			endif
+		endfunction
+
+		unsafe function IsOpen( ) as Boolean
+			return not IsNull( file )
+		endfunction
+
+		' Closes the file now, rather than when it ends
+		unsafe function Close( )
+			var h = Take( file )
+			if IsNull( h ) then
 				PreconditionViolation( )
 			endif
-		endif
-	endfunction
+			if __FClose( h ) <> 0 then
+				__FileFailed( "Cannot close", path )
+			endif
+		endfunction
 
-	unsafe function IsOpen( ) as Boolean
-		return not IsNull( file )
-	endfunction
+		' Reads more of the file into the buffer.  Gives FALSE at the end
+		private unsafe function Fill( ) as Boolean
+			if IsNull( file ) then
+				PreconditionViolation( )
+			endif
+			if ended then
+				return false
+			endif
+			if position > 0 then
+				buffer.Remove( 0, position )
+				position = 0
+			endif
+			var chunk as Char8[]
+			chunk.Resize( 65536 )
+			var count = __FReadUnits( chunk, 1, 65536, file ) as Int64
+			if count < 65536 then
+				if __FError( file ) <> 0 then
+					__FileFailed( "Cannot read", path )
+				endif
+				ended = true
+			endif
+			chunk.Resize( count )
+			buffer.AppendAll( chunk )
+			return count > 0
+		endfunction
 
-	' Closes the file now, rather than when it ends
-	unsafe function Close( )
-		var h = Take( file )
-		if IsNull( h ) then
-			PreconditionViolation( )
-		endif
-		if __FClose( h ) <> 0 then
-			__FileFailed( "Cannot close", path )
-		endif
-	endfunction
-
-	' Reads more of the file into the buffer.  Gives FALSE at the end
-	private unsafe function Fill( ) as Boolean
-		if IsNull( file ) then
-			PreconditionViolation( )
-		endif
-		if ended then
+		' TRUE when everything has been read
+		unsafe function AtEnd( ) as Boolean
+			while position = buffer.Size( )
+				if not Fill( ) then
+					return true
+				endif
+			wend
 			return false
-		endif
-		if position > 0 then
-			buffer.Remove( 0, position )
-			position = 0
-		endif
-		var chunk as Char8[]
-		chunk.Resize( 65536 )
-		var count = __FReadUnits( chunk, 1, 65536, file ) as Int64
-		if count < 65536 then
-			if __FError( file ) <> 0 then
-				__FileFailed( "Cannot read", path )
-			endif
-			ended = true
-		endif
-		chunk.Resize( count )
-		buffer.AppendAll( chunk )
-		return count > 0
-	endfunction
+		endfunction
 
-	' TRUE when everything has been read
-	unsafe function AtEnd( ) as Boolean
-		while position = buffer.Size( )
-			if not Fill( ) then
-				return true
-			endif
-		wend
-		return false
-	endfunction
-
-	' The next line, without its "\n" or "\r\n".  At the end it is empty, so use
-	' AtEnd( ) to tell the end from an empty line.  Units that are not valid
-	' UTF-8 become U+FFFD
-	unsafe function ReadLine( ) as String
-		var searched = position
-		loop
-			while searched < buffer.Size( )
-				if buffer[searched] = 10 as Char8 then
-					var stop = searched
-					if stop > position and buffer[stop - 1] = 13 as Char8 then
-						stop = stop - 1
+		' The next line, without its "\n" or "\r\n".  At the end it is empty, so use
+		' AtEnd( ) to tell the end from an empty line.  Units that are not valid
+		' UTF-8 become U+FFFD
+		unsafe function ReadLine( ) as String
+			var searched = position
+			loop
+				while searched < buffer.Size( )
+					if buffer[searched] = 10 as Char8 then
+						var stop = searched
+						if stop > position and buffer[stop - 1] = 13 as Char8 then
+							stop = stop - 1
+						endif
+						var line = buffer.Slice( position, stop - position )
+						position = searched + 1
+						return __DecodeLossy( line )
 					endif
-					var line = buffer.Slice( position, stop - position )
-					position = searched + 1
+					searched = searched + 1
+				wend
+				var done = position
+				if not Fill( ) then
+					' The last line, which has no "\n"
+					var line = buffer.Slice( position, buffer.Size( ) - position )
+					position = buffer.Size( )
 					return __DecodeLossy( line )
 				endif
-				searched = searched + 1
+				' Fill moved what was left to the start
+				searched = searched - done
+			endloop
+		endfunction
+
+		' The rest of the file as text.  Units that are not valid UTF-8 become
+		' U+FFFD
+		unsafe function ReadText( ) as String
+			return __DecodeLossy( RestOf( ) )
+		endfunction
+
+		' The rest of the file, exactly as it is
+		unsafe function ReadBytes( ) as Byte[]
+			return __AsBytes( RestOf( ) )
+		endfunction
+
+		' Up to count more bytes of the file.  Fewer at the end
+		unsafe function ReadBytes( count as Int64 ) as Byte[]
+			while buffer.Size( ) - position < count
+				if not Fill( ) then
+					break
+				endif
 			wend
-			var done = position
-			if not Fill( ) then
-				' The last line, which has no "\n"
-				var line = buffer.Slice( position, buffer.Size( ) - position )
-				position = buffer.Size( )
-				return __DecodeLossy( line )
+			var available = buffer.Size( ) - position
+			var size = count
+			if available < size then
+				size = available
 			endif
-			' Fill moved what was left to the start
-			searched = searched - done
-		endloop
+			var units = buffer.Slice( position, size )
+			position = position + size
+			return __AsBytes( units )
+		endfunction
+
+		private unsafe function RestOf( ) as Char8[]
+			while Fill( )
+			wend
+			var units = buffer.Slice( position, buffer.Size( ) - position )
+			position = buffer.Size( )
+			return units
+		endfunction
+
+		unsafe function Write( text as String )
+			if IsNull( file ) then
+				PreconditionViolation( )
+			endif
+			if not text.__WriteTo( file ) then
+				__FileFailed( "Cannot write", path )
+			endif
+		endfunction
+
+		' Writes text and a new line
+		unsafe function WriteLine( text as String )
+			Write( text )
+			Write( "\n" )
+		endfunction
+
+		unsafe function WriteBytes( bytes as Byte[] )
+			if IsNull( file ) then
+				PreconditionViolation( )
+			endif
+			if bytes.Size( ) > 0 and __FWriteBytes( bytes, 1, bytes.Size( ) as UInt64, file ) <> bytes.Size( ) as UInt64 then
+				__FileFailed( "Cannot write", path )
+			endif
+		endfunction
+
+		' Writes what the file keeps in its buffer now, rather than later
+		unsafe function Flush( )
+			if IsNull( file ) or __FFlush( file ) <> 0 then
+				__FileFailed( "Cannot write", path )
+			endif
+		endfunction
+	endclass
+
+	' Opens a file to read it from the start
+	function OpenRead( path as String ) as std.io.File
+		var f = std.io.File( path, "rb" )
+		return f
 	endfunction
 
-	' The rest of the file as text.  Units that are not valid UTF-8 become
-	' U+FFFD
-	unsafe function ReadText( ) as String
-		return __DecodeLossy( RestOf( ) )
+	' Opens a file to write, which makes it empty, or makes it if there is none
+	function OpenWrite( path as String ) as std.io.File
+		var f = std.io.File( path, "wb" )
+		return f
 	endfunction
 
-	' The rest of the file, exactly as it is
-	unsafe function ReadBytes( ) as Byte[]
-		return __AsBytes( RestOf( ) )
+	' Opens a file to write at its end, or makes it if there is none
+	function OpenAppend( path as String ) as std.io.File
+		var f = std.io.File( path, "ab" )
+		return f
 	endfunction
 
-	' Up to count more bytes of the file.  Fewer at the end
-	unsafe function ReadBytes( count as Int64 ) as Byte[]
-		while buffer.Size( ) - position < count
-			if not Fill( ) then
+	' The whole of a file as text.  Units that are not valid UTF-8 become U+FFFD
+	function ReadText( path as String ) as String
+		var f = std.io.OpenRead( path )
+		return f.ReadText( )
+	endfunction
+
+	' The whole of a file, exactly as it is
+	function ReadBytes( path as String ) as Byte[]
+		var f = std.io.OpenRead( path )
+		return f.ReadBytes( )
+	endfunction
+
+	' Makes the file hold just text
+	function WriteText( path as String, text as String )
+		var f = std.io.OpenWrite( path )
+		f.Write( text )
+		f.Close( )
+	endfunction
+
+	' Makes the file hold just bytes
+	function WriteBytes( path as String, bytes as Byte[] )
+		var f = std.io.OpenWrite( path )
+		f.WriteBytes( bytes )
+		f.Close( )
+	endfunction
+
+	' Adds text to the end of the file
+	function AppendText( path as String, text as String )
+		var f = std.io.OpenAppend( path )
+		f.Write( text )
+		f.Close( )
+	endfunction
+
+	' TRUE when the file exists and can be read
+	unsafe function FileExists( path as String ) as Boolean
+		var h = __FOpen( path, "rb" )
+		if IsNull( h ) then
+			return false
+		endif
+		__FClose( h )
+		return true
+	endfunction
+
+	unsafe function DeleteFile( path as String )
+		if __Remove( path ) <> 0 then
+			__FileFailed( "Cannot delete", path )
+		endif
+	endfunction
+
+	' The next line of standard input, without its "\n" or "\r\n".  At the end it
+	' is empty.  It reads one unit at a time, so it never reads past the line, and
+	' other programs can read the rest
+	unsafe function ReadLine( ) as String
+		var line as Char8[]
+		var unit as Char8[]
+		unit.Resize( 1 )
+		while __ReadStandardInput( 0, unit, 1 ) = 1
+			if unit[0] = 10 as Char8 then
 				break
 			endif
+			line.Append( unit[0] )
 		wend
-		var available = buffer.Size( ) - position
-		var size = count
-		if available < size then
-			size = available
+		if line.Size( ) > 0 and line[line.Size( ) - 1] = 13 as Char8 then
+			line.Pop( )
 		endif
-		var units = buffer.Slice( position, size )
-		position = position + size
-		return __AsBytes( units )
+		return __DecodeLossy( line )
 	endfunction
-
-	private unsafe function RestOf( ) as Char8[]
-		while Fill( )
-		wend
-		var units = buffer.Slice( position, buffer.Size( ) - position )
-		position = buffer.Size( )
-		return units
-	endfunction
-
-	unsafe function Write( text as String )
-		if IsNull( file ) then
-			PreconditionViolation( )
-		endif
-		if not text.__WriteTo( file ) then
-			__FileFailed( "Cannot write", path )
-		endif
-	endfunction
-
-	' Writes text and a new line
-	unsafe function WriteLine( text as String )
-		Write( text )
-		Write( "\n" )
-	endfunction
-
-	unsafe function WriteBytes( bytes as Byte[] )
-		if IsNull( file ) then
-			PreconditionViolation( )
-		endif
-		if bytes.Size( ) > 0 and __FWriteBytes( bytes, 1, bytes.Size( ) as UInt64, file ) <> bytes.Size( ) as UInt64 then
-			__FileFailed( "Cannot write", path )
-		endif
-	endfunction
-
-	' Writes what the file keeps in its buffer now, rather than later
-	unsafe function Flush( )
-		if IsNull( file ) or __FFlush( file ) <> 0 then
-			__FileFailed( "Cannot write", path )
-		endif
-	endfunction
-endclass
-
-' Opens a file to read it from the start
-function OpenRead( path as String ) as File
-	var f = File( path, "rb" )
-	return f
-endfunction
-
-' Opens a file to write, which makes it empty, or makes it if there is none
-function OpenWrite( path as String ) as File
-	var f = File( path, "wb" )
-	return f
-endfunction
-
-' Opens a file to write at its end, or makes it if there is none
-function OpenAppend( path as String ) as File
-	var f = File( path, "ab" )
-	return f
-endfunction
-
-' The whole of a file as text.  Units that are not valid UTF-8 become U+FFFD
-function ReadText( path as String ) as String
-	var f = OpenRead( path )
-	return f.ReadText( )
-endfunction
-
-' The whole of a file, exactly as it is
-function ReadBytes( path as String ) as Byte[]
-	var f = OpenRead( path )
-	return f.ReadBytes( )
-endfunction
-
-' Makes the file hold just text
-function WriteText( path as String, text as String )
-	var f = OpenWrite( path )
-	f.Write( text )
-	f.Close( )
-endfunction
-
-' Makes the file hold just bytes
-function WriteBytes( path as String, bytes as Byte[] )
-	var f = OpenWrite( path )
-	f.WriteBytes( bytes )
-	f.Close( )
-endfunction
-
-' Adds text to the end of the file
-function AppendText( path as String, text as String )
-	var f = OpenAppend( path )
-	f.Write( text )
-	f.Close( )
-endfunction
-
-' TRUE when the file exists and can be read
-unsafe function FileExists( path as String ) as Boolean
-	var h = __FOpen( path, "rb" )
-	if IsNull( h ) then
-		return false
-	endif
-	__FClose( h )
-	return true
-endfunction
-
-unsafe function DeleteFile( path as String )
-	if __Remove( path ) <> 0 then
-		__FileFailed( "Cannot delete", path )
-	endif
-endfunction
-
-' The next line of standard input, without its "\n" or "\r\n".  At the end it
-' is empty.  It reads one unit at a time, so it never reads past the line, and
-' other programs can read the rest
-unsafe function ReadLine( ) as String
-	var line as Char8[]
-	var unit as Char8[]
-	unit.Resize( 1 )
-	while __ReadStandardInput( 0, unit, 1 ) = 1
-		if unit[0] = 10 as Char8 then
-			break
-		endif
-		line.Append( unit[0] )
-	wend
-	if line.Size( ) > 0 and line[line.Size( ) - 1] = 13 as Char8 then
-		line.Pop( )
-	endif
-	return __DecodeLossy( line )
-endfunction
+endnamespace
 
 ' ----------------------------------------------------------------------------
 ' Errors

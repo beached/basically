@@ -24,7 +24,7 @@ class Tracked
 		name = n
 	endfunction
 	function ~Tracked( )
-		Print( "  end " + name )
+		std.io.Print( "  end " + name )
 	endfunction
 endclass
 
@@ -85,59 +85,59 @@ function Acquire( fail as Boolean ) as Resource
 endfunction
 
 function Main( args as String[] ) as Int32
-	Print( "operator, method, getter:" )
+	std.io.Print( "operator, method, getter:" )
 	try
 		var m = Money( 60 ) + Money( 60 )
 	catch( e as ErrorType )
-		Print( "  " + e.Message( ) )
+		std.io.Print( "  " + e.Message( ) )
 	endtry
 	var g as Grid
 	try
 		g.Check( )
 	catch( e as ErrorType )
-		Print( "  " + e.Message( ) )
+		std.io.Print( "  " + e.Message( ) )
 	endtry
 	try
 		var t = Tracked( "in loop body" )
 		foreach cell in g
-			Print( "  cell " + cell as String )
+			std.io.Print( "  cell " + cell as String )
 		next
 	catch( e as String )
-		Print( "  " + e )
+		std.io.Print( "  " + e )
 	endtry
 
-	Print( "generic:" )
+	std.io.Print( "generic:" )
 	try
-		Print( "  " + Positive( 5 ) as String )
+		std.io.Print( "  " + Positive( 5 ) as String )
 		Positive( -2.5 )
 	catch( e as Int64 )
-		Print( "  never" )
+		std.io.Print( "  never" )
 	catch( e as Float64 )
-		Print( "  float " + e as String )
+		std.io.Print( "  float " + e as String )
 	endtry
 
-	Print( "moved, not copied:" )
+	std.io.Print( "moved, not copied:" )
 	try
 		var r = Acquire( false )
-		Print( "  " + r.name )
+		std.io.Print( "  " + r.name )
 		Acquire( true )
 	catch( e as Resource )
-		Print( "  caught " + e.name )
+		std.io.Print( "  caught " + e.name )
 		try
 			throw
 		catch( again as Resource )
-			Print( "  again " + again.name )
+			std.io.Print( "  again " + again.name )
 		endtry
 	endtry
 
-	Print( "try in finally:" )
+	std.io.Print( "try in finally:" )
 	try
-		Print( "  body" )
+		std.io.Print( "  body" )
 	finally
 		try
 			throw 3
 		catch( n as Int64 )
-			Print( "  caught in finally " + n as String )
+			std.io.Print( "  caught in finally " + n as String )
 		endtry
 	endtry
 	return 0

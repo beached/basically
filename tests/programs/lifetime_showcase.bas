@@ -41,16 +41,16 @@ class Tracked
 	endfunction
 	function Tracked( n as String )
 		name = n
-		Print( "  make " + name )
+		std.io.Print( "  make " + name )
 	endfunction
 	function ~Tracked( )
-		Print( "  end " + name )
+		std.io.Print( "  end " + name )
 	endfunction
 endclass
 
 ' Read-only parameters borrow: nothing is copied or destroyed
 function Show( t as Tracked )
-	Print( "  show " + t.name )
+	std.io.Print( "  show " + t.name )
 endfunction
 
 ' A mutable parameter changes the caller's object in place
@@ -73,16 +73,16 @@ endfunction
 
 ' Objects end in the reverse of the order they were made
 function Scope( )
-	Print( "scope:" )
+	std.io.Print( "scope:" )
 	var a = Tracked( "a" )
 	var b = Tracked( "b" )
-	Print( "  leaving" )
+	std.io.Print( "  leaving" )
 endfunction
 
 ' a is used again, so b is a copy.  A copy is made without a constructor, and
 ' each copy ends on its own
 function Copies( )
-	Print( "copies:" )
+	std.io.Print( "copies:" )
 	var a = Tracked( "c" )
 	var b = a
 	b.name = "c2"
@@ -92,7 +92,7 @@ endfunction
 
 ' a is not used again, so b takes it over: one object, one end
 function Moves( )
-	Print( "moves:" )
+	std.io.Print( "moves:" )
 	var a = Tracked( "m" )
 	var b = a
 	Show( b )
@@ -100,7 +100,7 @@ endfunction
 
 ' Rename changes p itself.  Shout's own copy ends when Shout returns
 function Parameters( )
-	Print( "parameters:" )
+	std.io.Print( "parameters:" )
 	var p = Tracked( "p" )
 	Rename( p, "q" )
 	Shout( p )
@@ -111,13 +111,13 @@ endfunction
 ' taken was made last, so it ends first, then the array ends its elements in
 ' reverse order
 function Arrays( )
-	Print( "arrays:" )
+	std.io.Print( "arrays:" )
 	var all as Tracked[]
 	all.Append( Make( "x" ) )
 	all.Append( Make( "y" ) )
 	var taken = Take( all[0] )
 	taken.name = "x taken"
-	Print( "  left behind " + all[0].name )
+	std.io.Print( "  left behind " + all[0].name )
 	Show( taken )
 endfunction
 
@@ -127,6 +127,6 @@ function Main( args as String[] ) as Int32
 	Moves( )
 	Parameters( )
 	Arrays( )
-	Print( "done" )
+	std.io.Print( "done" )
 	return 0
 endfunction

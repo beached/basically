@@ -92,6 +92,8 @@ namespace daw::basically::lexer {
 		  { "ENDOPERATOR", LexTypes::EndOperator },
 		  { "ENDSWITCH", LexTypes::EndSwitch },
 		  { "ENDTRY", LexTypes::EndTry },
+		  { "ENDNAMESPACE", LexTypes::EndNamespace },
+		  { "NAMESPACE", LexTypes::Namespace },
 		  { "FALSE", LexTypes::False },
 		  { "FINALLY", LexTypes::Finally },
 		  { "FOR", LexTypes::For },

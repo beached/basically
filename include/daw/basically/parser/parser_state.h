@@ -17,7 +17,11 @@
 
 #include <algorithm>
 #include <cassert>
+#include <map>
 #include <optional>
+#include <set>
+#include <string>
+#include <vector>
 #include <tuple>
 
 namespace daw::basically::parser {
@@ -72,6 +76,13 @@ namespace daw::basically::parser {
 		daw::vector<function_call_item> function_calls{ };
 		daw::vector<function_definition_item> function_definitions{ };
 		std::string current_class{ };
+		/// Every namespace, by its full name, and each of the names it is inside,
+		/// e.g. std and std.io.  Found before parsing, so they can be used first
+		std::set<std::string> namespaces{ };
+		/// The namespaces being parsed, innermost last
+		std::vector<std::string> namespace_stack{ };
+		/// ALIAS name = a namespace
+		std::map<std::string, std::string> namespace_aliases{ };
 		/// How many loops enclose the current statement, for BREAK and CONTINUE
 		unsigned loop_depth = 0;
 		/// How many CATCH blocks enclose the current statement, for THROW
@@ -143,6 +154,11 @@ namespace daw::basically::parser {
 		  ast::ASTNodeStatementFunctionUser const &fdef ) {
 			function_definitions.emplace_back( function_definition_item{
 			  .name = fdef.name, .class_name = current_class, .node = &fdef } );
+		}
+
+		/// The prefix of the names declared in the current namespace, e.g. std.io.
+		[[nodiscard]] std::string prefix( ) const {
+			return namespace_stack.empty( ) ? std::string( ) : namespace_stack.back( ) + ".";
 		}
 
 		constexpr void enter_class( daw::string_view name ) {
