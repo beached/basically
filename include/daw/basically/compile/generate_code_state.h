@@ -278,6 +278,13 @@ namespace daw::basically::compile {
 		/// Whether a value of the type refers to variables: a lambda that captures
 		/// some, or an array of them.  It is copied rather than moved
 		[[nodiscard]] bool holds_captures( check::TypePtr t ) const;
+		/// Room on the heap for a variable that a lambda owns
+		[[nodiscard]] llvm::Value *capture_storage( check::TypePtr t );
+		/// An error when a lambda that is moved refers to a variable that it can
+		/// neither copy nor has been given
+		void require_leavable( check::TypePtr t ) const;
+		/// For each lambda type, the function that moves one, see move_object
+		std::map<check::TypePtr, llvm::Function *> leave_functions{ };
 		/// Whether objects of the type hold nothing: a class with no members, such
 		/// as a lambda that captures nothing or a FUNCTION's name as a value, with
 		/// no destructor or copy constructor, or a fixed array of one.  Such a

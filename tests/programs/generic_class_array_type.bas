@@ -1,0 +1,19 @@
+' EXPECT: exit 0
+' OUTPUT: 0
+' An array of a generic class whose default constructor nothing uses
+class Box( of T )
+	private var item as T[]
+	function Box( )
+		Nonsense( )
+	endfunction
+	function Box( v as T )
+		item.Append( v )
+	endfunction
+endclass
+
+function Main( args as String[] ) as Int32
+	var boxes as Box( of Int32 )[]
+	std.io.PrintLn( boxes.Size( ) as String )
+	boxes.Append( Box( of Int32 )( 1 ) )
+	return 0
+endfunction

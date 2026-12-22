@@ -32,6 +32,9 @@ namespace daw::basically::check {
 		ast::ASTNodeIdentifierPtr source{ };
 		/// Whether the lambda's function changes it, set by the checking pass
 		bool changed = false;
+		/// Whether it can only be referred to, as a copy would be read only.  Set
+		/// by the checking pass
+		bool stays = false;
 	};
 
 	struct class_info {
@@ -39,6 +42,11 @@ namespace daw::basically::check {
 		TypePtr type = nullptr;
 		/// The member variables, in declaration order
 		std::vector<ast::ASTNodeStatementVar *> members{ };
+		/// For the prelude's __Maybe( of T ): the member that says whether there
+		/// is a value, and the value.  The value is only made when it is assigned,
+		/// and only copied and destroyed when there is one
+		ast::ASTNodeStatementVar const *present = nullptr;
+		ast::ASTNodeStatementVar const *maybe = nullptr;
 		std::vector<ast::ASTNodeStatementFunctionUser *> constructors{ };
 		std::vector<ast::ASTNodeStatementFunctionUser *> methods{ };
 		/// OPERATOR AS Type, each converting to a different type

@@ -453,6 +453,21 @@ namespace daw::basically::ast {
 				b.CreateRet( b.CreateIntToPtr( func.getArg( 0 ), b.getPtrTy( ) ) );
 				return;
 			}
+			if( name == "take_value" ) {
+				// Moves the value out, and leaves none
+				auto const &ci = state.class_info( f.params[0]->checked_type );
+				auto *from = state.storage.at( f.params[0].get( ) );
+				auto const t = f.checked_result_type;
+				auto *value = state.member_address( from, ci.maybe );
+				b.CreateStore( b.getFalse( ), state.member_address( from, ci.present ) );
+				if( check::is_object( t ) ) {
+					state.move_object( t, state.current_sret, value );
+					b.CreateRetVoid( );
+				} else {
+					b.CreateRet( b.CreateLoad( state.llvm_type( t ), value ) );
+				}
+				return;
+			}
 			if( name == "swap" ) {
 				// Exchanges the bytes, so objects are moved, not copied
 				auto const t = f.params[0]->checked_type;

@@ -9,6 +9,7 @@
 #include "daw/basically/ast/ast_node_expression_operator_builtin_assignment.h"
 #include "daw/basically/ast/ast_node_expression_postfix.h"
 #include "daw/basically/ast/ast_node_identifier.h"
+#include "daw/basically/check.h"
 #include "daw/basically/compile/generate_code_state.h"
 
 namespace daw::basically::ast {
@@ -30,6 +31,40 @@ namespace daw::basically::ast {
 			args.push_back( right.get( ) );
 			return state.call( *ix->setter, args, state.address_of( *ix->target ), nullptr,
 			                   state.root_of( *ix->target ) );
+		}
+		if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( place ); m ) {
+			auto const it = state.prog->classes.find( m->object->checked_type );
+			if( it != state.prog->classes.end( ) and it->second.maybe and
+			    it->second.maybe->identifier->identifier_name == m->member ) {
+				// The value of a __Maybe: it now has one, and any before is destroyed
+				auto const &ci = it->second;
+				auto &b = state.builder;
+				bool const is_object = check::is_object( t );
+				auto *value = is_object ? state.create_local( state.llvm_type( t ), "assigned" )
+				                        : state.generate_as( *right, t );
+				if( is_object ) {
+					state.generate_into( *right, value );
+				}
+				auto *object = state.address_of( *m->object );
+				auto *target = state.member_address( object, ci.maybe );
+				auto *present = state.member_address( object, ci.present );
+				if( not is_object ) {
+					b.CreateStore( value, target );
+					b.CreateStore( b.getTrue( ), present );
+					return value;
+				}
+				auto *f = b.GetInsertBlock( )->getParent( );
+				auto *destroy = llvm::BasicBlock::Create( state.ctx, "destroy", f );
+				auto *done = llvm::BasicBlock::Create( state.ctx, "destroyed", f );
+				b.CreateCondBr( b.CreateLoad( b.getInt1Ty( ), present ), destroy, done );
+				b.SetInsertPoint( destroy );
+				state.destroy_object( t, target );
+				b.CreateBr( done );
+				b.SetInsertPoint( done );
+				state.move_object( t, target, value );
+				b.CreateStore( b.getTrue( ), present );
+				return target;
+			}
 		}
 		if( check::is_object( t ) ) {
 			// The new value is built first, so p = p works, then the old one is

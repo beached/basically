@@ -195,7 +195,7 @@ namespace daw::basically::check {
 			std::map<std::string, TypePtr> function_objects{ };
 			/// The variables lambdas capture, which are never moved from, as a
 			/// lambda refers to them
-			std::set<ASTNode const *> captured_variables{ };
+			std::map<ASTNode const *, unsigned> captured_variables{ };
 			/// The function each lambda was made in, by its class
 			std::map<ASTNodeStatementClass const *, ASTNodeStatementFunctionUser const *> lambda_made_in{ };
 			/// How many lambdas each line has, for their names
@@ -251,7 +251,9 @@ namespace daw::basically::check {
 					impl::do_error( std::format( "{}: {}{}", context_label( *ctx->function ), message,
 					                             made_at_label( ctx->function->owner ) ) );
 				}
-				if( outer_class and outer_class->generic and not message.starts_with( "In CLASS" ) ) {
+				// The prelude's own classes, such as __Maybe, mean nothing to a program
+				if( outer_class and outer_class->generic and not message.starts_with( "In CLASS" ) and
+				    not outer_class->name.starts_with( "__" ) ) {
 					impl::do_error( std::format( "In CLASS {}: {}", outer_class->name, message ) );
 				}
 				impl::do_error( message );
@@ -486,6 +488,11 @@ namespace daw::basically::check {
 				class_instances.push_back( class_instance{ t, depth, impl::error_location, false } );
 				use_instance( class_instances.size( ) - 1U );
 				collect_class( ci );
+				if( generic.name == "__Maybe" and generic.file == ast::SourceFile::Prelude ) {
+					daw_fail_if( ci.members.size( ) != 2, "Unexpected members of __Maybe" );
+					ci.present = ci.members[0];
+					ci.maybe = ci.members[1];
+				}
 				return t;
 			}
 
@@ -763,11 +770,12 @@ namespace daw::basically::check {
 					// are in place, so it does
 					if( auto *mc = class_of( is_fixed_array( t ) ? prog.types.element_of( t ) : t ); mc ) {
 						ensure_members( *mc );
-						fail_if( not m->rhs and not mc->has_default_constructor,
+						bool const made = not m->rhs and m != ci.maybe;
+						fail_if( made and not mc->has_default_constructor,
 						         std::format( "{} needs a value, as CLASS {} has no constructor "
 						                      "that takes no arguments",
 						                      what, mc->decl->name ) );
-						ensure_lifetime( *mc, not m->rhs );
+						ensure_lifetime( *mc, made );
 					}
 					fail_if( ( is_handle( t ) or ( ( is_array( t ) or is_fixed_array( t ) ) and
 					                               is_handle( prog.types.element_of( t ) ) ) ) and
@@ -913,6 +921,44 @@ namespace daw::basically::check {
 				return not c or compute_copyable( *c );
 			}
 
+			/// Why an object of type t cannot be given to another thread, or empty
+			/// when it can.  An object is only ever in one place, so it is what a
+			/// Handle refers to that two threads could share: a Handle on its own,
+			/// or an object whose copies refer to the same thing
+			[[nodiscard]] std::string not_sendable( TypePtr t, std::set<TypePtr> &seen ) {
+				if( is_array( t ) or is_fixed_array( t ) ) {
+					return not_sendable( prog.types.element_of( t ), seen );
+				}
+				if( is_handle( t ) ) {
+					return "a Handle can refer to what another thread uses";
+				}
+				auto *ci = class_of( t );
+				if( not ci or not seen.insert( t ).second ) {
+					return { };
+				}
+				ensure_members_for_construction( *ci );
+				if( ci->copy_constructor ) {
+					return std::format( "{} has a copy constructor, so its copies can share what its Handle refers to",
+					                    type_name( t ) );
+				}
+				for( auto const &c : ci->captures ) {
+					if( auto why = not_sendable( c.decl->checked_type, seen ); not why.empty( ) ) {
+						return std::format( "it captures {}: {}", c.decl->name, why );
+					}
+				}
+				for( auto const *m : ci->members ) {
+					// A class that holds a Handle and cannot be copied is its only owner
+					auto const mt = m->checked_type;
+					if( not mt or is_handle( ( is_array( mt ) or is_fixed_array( mt ) ) ? prog.types.element_of( mt ) : mt ) ) {
+						continue;
+					}
+					if( auto why = not_sendable( mt, seen ); not why.empty( ) ) {
+						return std::format( "its member {} cannot be sent: {}", m->identifier->identifier_name, why );
+					}
+				}
+				return { };
+			}
+
 			/// A class that holds a Handle, or a member that cannot be copied, can
 			/// only be moved, unless it has a copy constructor
 			bool compute_copyable( class_info &ci ) {
@@ -946,6 +992,11 @@ namespace daw::basically::check {
 					}
 					if( not ci.not_copyable_reason.empty( ) ) {
 						break;
+					}
+				}
+				for( auto const &c : ci.captures ) {
+					if( ci.not_copyable_reason.empty( ) and not type_copyable( c.decl->checked_type ) ) {
+						ci.not_copyable_reason = std::format( "it has {}, which cannot be copied", c.decl->name );
 					}
 				}
 				if( ci.copy_constructor ) {
@@ -1626,6 +1677,10 @@ namespace daw::basically::check {
 				} else if( q == "copyable" ) {
 					r.value = daw::make_unique<ASTNodeExpressionValueBoolean>(
 					  type_copyable( resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) ) ) );
+				} else if( q == "sendable" ) {
+					auto seen = std::set<TypePtr>( );
+					r.why = not_sendable( resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) ), seen );
+					r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( r.why.empty( ) );
 				} else if( q == "name" ) {
 					// m.name in a FOREACH over std.refl.members
 					r.value = daw::make_unique<ASTNodeExpressionValueString>(
@@ -2053,6 +2108,13 @@ namespace daw::basically::check {
 					fail_if( f.params.size( ) != 1 or f.params[0]->checked_type != int64 or
 					           not is_handle( f.checked_result_type ),
 					         describe + " takes an Int64 and gives a Handle" );
+					return;
+				}
+				if( name == "take_value" ) {
+					auto const *ci = f.params.size( ) == 1 ? class_of( f.params[0]->checked_type ) : nullptr;
+					fail_if( not ci or not ci->maybe or not f.params[0]->is_mutable or f.checked_result_type,
+					         describe + " takes a MUTABLE __Maybe, and its result is the value" );
+					f.checked_result_type = ci->maybe->checked_type;
 					return;
 				}
 				if( name == "swap" ) {
@@ -3919,7 +3981,7 @@ namespace daw::basically::check {
 					decl->checked_type = t;
 					decl->line = l.line;
 					decl->file = l.file;
-					captured_variables.insert( source->declaration );
+					++captured_variables[source->declaration];
 					captures.push_back( lambda_capture{ std::move( decl ), std::move( source ) } );
 				}
 				auto &count = lambdas_on_line[{ l.file, l.line }];
@@ -4979,7 +5041,16 @@ namespace daw::basically::check {
 					if( t != prog.string_type ) {
 						token( 'o' );
 						auto values = daw::vector<ASTNodeExpressionPtr>( );
-						for( auto const *m : prog.classes.at( t ).members ) {
+						auto const &ci = prog.classes.at( t );
+						for( auto const *m : ci.members ) {
+							if( m == ci.maybe ) {
+								auto const *present = dynamic_cast<ASTNodeExpressionValueBoolean const *>( values[0].get( ) );
+								daw_fail_if( not present, "Unexpected value of __Maybe" );
+								if( not present->value ) {
+									// There is no value, so it is left out
+									break;
+								}
+							}
 							values.push_back( decode_constant( data, at, m->checked_type, where ) );
 						}
 						return locate( daw::make_unique<ASTNodeExpressionConstantObject>( t->identifier, std::move( values ) ) );
@@ -5686,8 +5757,8 @@ namespace daw::basically::check {
 					// Only made by compile-time evaluation, with a value for each member
 					auto const t = find_type( p->class_name, 0 );
 					auto const &ci = prog.classes.at( t );
-					daw_fail_if( ci.members.size( ) != p->values.size( ), "Unexpected constant object" );
-					for( std::size_t n = 0; n < ci.members.size( ); ++n ) {
+					daw_fail_if( ci.members.size( ) != p->values.size( ) and not ci.maybe, "Unexpected constant object" );
+					for( std::size_t n = 0; n < p->values.size( ); ++n ) {
 						(void)check_expr( *p->values[n], ci.members[n]->checked_type );
 					}
 					return t;
@@ -7166,6 +7237,9 @@ namespace daw::basically::check {
 				/// The variables that can be moved from: the function's local VARs and
 				/// the parameters it could own, of class and array types
 				decl_set movable{ };
+				/// Those of them that a lambda captures, one lambda each.  The lambda
+				/// refers to the variable, so only making the lambda can move from it
+				decl_set captured{ };
 				/// For each loop, innermost last, what is live after it, where BREAK
 				/// goes, and at its next iteration, where CONTINUE goes
 				std::vector<std::pair<decl_set, decl_set>> loops{ };
@@ -7229,7 +7303,20 @@ namespace daw::basically::check {
 				};
 				if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( n ); id ) {
 					if( moving.movable.contains( id->declaration ) ) {
-						uses.push_back( { id, id->declaration, copies } );
+						uses.push_back(
+						  { id, id->declaration, copies and not moving.captured.contains( id->declaration ) } );
+					}
+					return;
+				}
+				if( auto const *l = dynamic_cast<ASTNodeExpressionLambda const *>( n ); l ) {
+					// A lambda that is copied into another place takes its variables
+					// with it
+					if( auto const *lc = lambda_class_of( l->checked_type ); lc ) {
+						for( auto const &c : lc->captures ) {
+							if( moving.movable.contains( c.source->declaration ) ) {
+								uses.push_back( { c.source.get( ), c.source->declaration, copies } );
+							}
+						}
 					}
 					return;
 				}
@@ -7252,7 +7339,12 @@ namespace daw::basically::check {
 					           not self_assignment and ( by_setter ? ix->setter->params.back( )->is_owned
 					                                               : object_type( a->left->checked_type ) ),
 					           moving, uses, defined );
-					if( auto const *v = movable_variable( left, moving ); v ) {
+					if( auto const *v = movable_variable( left, moving ); v and moving.captured.contains( v ) ) {
+						// A lambda made before sees the new value, so it needs the
+						// variable
+						moving.assigned.insert( v );
+						uses.push_back( { dynamic_cast<ASTNodeIdentifier const *>( left ), v, false } );
+					} else if( v ) {
 						defined.insert( v );
 						moving.assigned.insert( v );
 						// It is counted, so that x = x is not a move
@@ -7503,7 +7595,8 @@ namespace daw::basically::check {
 				}
 				if( auto const *r = dynamic_cast<ASTNodeStatementReturn const *>( n ); r ) {
 					if( auto const *v = movable_variable( r->expression.get( ), moving );
-					    v and dynamic_cast<ASTNodeStatementVar const *>( v ) ) {
+					    v and dynamic_cast<ASTNodeStatementVar const *>( v ) and not moving.captured.contains( v ) and
+					    not holds_captures( static_cast<ASTNodeStatementVar const *>( v )->checked_type ) ) {
 						moving.returned.insert( v );
 					} else if( r->expression ) {
 						moving.returns_other = true;
@@ -7888,16 +7981,26 @@ namespace daw::basically::check {
 				auto moving = move_context( );
 				auto vars = decl_set( );
 				collect_vars( f.body.get( ), vars );
-				for( auto const *v : vars ) {
-					auto const vt = static_cast<ASTNodeStatementVar const *>( v )->checked_type;
-					if( object_type( vt ) and not captured_variables.contains( v ) and not holds_captures( vt ) ) {
-						moving.movable.insert( v );
+				// A variable that several lambdas refer to stays where it is, as does
+				// an array of lambdas, whose elements can refer to variables
+				auto add = [&]( ASTNode const *v, TypePtr t ) {
+					auto const it = captured_variables.find( v );
+					bool const captured = it != captured_variables.end( );
+					if( not object_type( t ) or ( captured and it->second > 1U ) or
+					    ( ( is_array( t ) or is_fixed_array( t ) ) and holds_captures( t ) ) ) {
+						return;
 					}
+					moving.movable.insert( v );
+					if( captured ) {
+						moving.captured.insert( v );
+					}
+				};
+				for( auto const *v : vars ) {
+					add( v, static_cast<ASTNodeStatementVar const *>( v )->checked_type );
 				}
 				for( auto const &p : f.params ) {
-					if( object_type( p->checked_type ) and not p->is_mutable and
-					    not captured_variables.contains( p.get( ) ) and not holds_captures( p->checked_type ) ) {
-						moving.movable.insert( p.get( ) );
+					if( not p->is_mutable ) {
+						add( p.get( ), p->checked_type );
 					}
 				}
 				(void)statement_live( f.body.get( ), { }, moving );
@@ -8114,11 +8217,12 @@ namespace daw::basically::check {
 					for( auto &c : ci.captures ) {
 						c.changed = lambda_changes( ci, c.decl.get( ) );
 					}
-					for( auto const &c : ci.captures ) {
+					for( auto &c : ci.captures ) {
 						auto const *source = c.source->declaration;
 						bool const of_self = prog.member_of.contains( source ) or
 						                     dynamic_cast<ASTNodeStatementFunctionUser const *>( source );
-						if( of_self and c.changed ) {
+						c.stays = of_self and c.changed;
+						if( c.stays ) {
 							ci.copyable = false;
 							ci.not_copyable_reason = std::format(
 							  "it changes {}, which is {}, and a copy of a lambda can only read self and its members",

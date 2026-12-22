@@ -717,6 +717,7 @@ endclass
 | `std.refl.rank( T )` | The number of dimensions of an array type, as an `Int64` constant |
 | `std.refl.isclass( T )` | A `Boolean` constant: `true` if `T` is a class |
 | `std.refl.copyable( T )` | A `Boolean` constant: `true` if a `T` can be copied, and not only moved.  `std.refl.valid` does not know this, as whether a use is a copy or a move is decided later |
+| `std.refl.sendable( T )` | A `Boolean` constant: `true` if a `T` can be given to another thread, as nothing it holds can be shared with what stays.  A `Handle` cannot, nor a class with a copy constructor, whose copies can refer to the same thing, nor anything that holds one.  A class that holds a `Handle` and can only be moved is its only owner, so it can |
 | `std.refl.valid( expression )` | A `Boolean` constant: `true` if the expression checks, including the generic functions it calls, for these types.  It is not evaluated |
 | `std.refl.value( T )` | Stands for a value of type `T`, without making one, so `T` does not need a constructor that takes no arguments.  It can only be used in what `std.refl.valid` or `std.refl.typeof` asks about, e.g. `std.refl.valid( std.refl.value( T ).Length( ) )` |
 | `std.refl.evaluate( expression )` | The expression's value, worked out while compiling (see [Compile-Time Evaluation](#compile-time-evaluation)) |
@@ -803,7 +804,7 @@ endfunction
   * An argument that moves a variable into a parameter the function owns passes the variable's own storage
 * An object's lifetime and location is that of the highest stack frame that uses it, so there is never a use outside of its lifetime.  Variable sized contents, such as those of `String` or a resized array, live on the heap and are owned by that object.
 * Destructors run deterministically when an object's lifetime ends, in reverse order of declaration.  Moved-from objects are not destroyed.
-* Recursive data uses arrays, such as a tree node's children.  A single value on the heap is an array of one element, e.g. `Node[1]`, so there is no separate box type.  A value that may be absent uses the prelude's `Optional`
+* Recursive data uses arrays, such as a tree node's children.  A single value on the heap is an array of one element, e.g. `Node[1]`, so there is no separate box type.  A value that may be absent uses the prelude's [`Optional`](#optional-values), which holds it in place, so a class cannot hold an `Optional` of itself
 * The compiler always sees the whole program.  Libraries are distributed as their serialized AST, using the existing JSON serialization.
 
 ## Program Entry
@@ -908,6 +909,39 @@ function Main( args as String[] ) as Int32
 	return 0
 endfunction
 ```
+
+### Optional Values
+`Optional( of T )` holds a `T`, or nothing.  It is in the prelude, and an ordinary [generic class](#generic-classes) to a program:
+```basic
+function Find( values as String[], wanted as String ) as Optional( of Int64 )
+	for i = 0 to values.Size( )
+		if values[i] = wanted then
+			return std.Some( i )
+		endif
+	next
+	return Optional( of Int64 )( )
+endfunction
+
+var where_is = Find( names, "Ann" )
+if where_is.HasValue( ) then
+	std.io.PrintLn( "{}", where_is.Value( ) )
+endif
+```
+
+| Function | Description |
+|----------|-------------|
+| `Optional( of T )( )` | Nothing, which is also what a `var` of the type starts as |
+| `Optional( of T )( value )`, `std.Some( value )` | One that has the value.  `std.Some` works the type out |
+| `o.HasValue( )` | Whether there is a value |
+| `o.Value( )` | A copy of the value.  With none, it is a precondition violation |
+| `o.ValueOr( fallback )` | A copy of the value, or `fallback` when there is none |
+| `o.Take( )` | Moves the value out and leaves nothing.  With none, it is a precondition violation.  It works for objects that cannot be copied |
+| `o.Clear( )` | Destroys the value, if any, and leaves nothing |
+| `a = b`, `a <> b` | Two are equal when both have equal values, or neither has one.  For types that have `=` |
+| `o as String` | The value's text, or `nothing` |
+
+* The value is held in place, not on the heap.  It is made when one is given, so `T` does not need a constructor that takes no arguments, and only destroyed when there is one
+* It can be copied when `T` can, and can be a `const` when `T` can
 
 ### Numbers from Text
 `std.numeric.FromChars( text, value mutable, start = 0 ) as std.numeric.ParseResult` reads the number that starts at `start`, as C++'s `std::from_chars` does.  The type of `value`, any integer or floating point type, is the type of number that is read
@@ -1094,11 +1128,21 @@ endfunction
 * When the line ends after the parameters, or after `as Type`, the lambda's body is the lines up to `endfunction`
 * A lambda is an object of a class of its own, whose `operator ()` is its function (see [Callable Objects](#callable-objects)).  Untyped parameters make it generic, and packs work.  `unsafe function( … )` is an unsafe lambda.  Its type's name is `lambda at line N`
 * A lambda captures the variables of the function it is in that its body names: local variables, parameters, `foreach` elements, `self` and `self`'s members.  It refers to them, so while that function runs, the lambda and the function use the same variable: a change made by either is seen by both
-* A lambda is never moved, only copied, and a copy has its own copy of each variable, made when it is copied.  So a lambda that leaves the function, whether returned or kept by a function it was given to, is a copy with its own variables, and no lambda refers to a function that has ended
+* A copy of a lambda has its own copy of each variable, made when it is copied.  A lambda that leaves the function, whether returned or kept by a function it was given to, always has its own variables, so no lambda refers to a function that has ended
+* A lambda that is returned, kept in a `var`, or given to a function that keeps it, takes a class or array variable with it when that is a local variable or parameter that nothing else uses from there on.  The variable is moved into the lambda, as it would be into another variable, and is destroyed with it.  That is how a lambda can have an object that cannot be copied, such as a `File`:
+
+```basic
+function Logger( path as String )
+	var log = std.io.OpenWrite( path )
+	return function( text as String ) log.WriteLine( text )     ' the file is now the lambda's
+endfunction
+```
+
+* A lambda with an object that cannot be copied can only be moved itself.  When it refers to one that it was not given, because the function or another lambda still uses it, the lambda cannot leave the function, which is a compile error
 * In a member function, a lambda can call the class's member functions by name, as the function can: `Total( )` is `self.Total( )`, and captures `self`
 * A lambda that changes `self` or a member of `self` cannot be copied or returned, as a copy of it could only read its copies of them
 * A lambda that changes a variable counts as changing it wherever it is passed or called, so a read-only argument that is that variable is a copy, as it is when the same variable is also a `mutable` argument
-* A variable a lambda captures is never moved from, as the lambda refers to it.  A lambda that captures variables cannot be thrown
+* Otherwise a variable a lambda captures is not moved from, as the lambda refers to it.  A lambda that captures variables cannot be thrown
 
 ```basic
 function Each( values, f )
@@ -1304,5 +1348,4 @@ endfunction
 * **Identifiers.**  Which characters are allowed, and whether Unicode identifiers are normalized before they are compared
 * **Stack traces.**  How the compiler's knowledge of the whole program is used to produce them
 * **Narrowing by bits.**  Functions that narrow an integer by keeping its least or most significant bits, as opposed to the checked `as`
-* **`Optional`.**  [Generic classes](#generic-classes) can now express its type, but not an empty one: member variables are always constructed, and an empty `Optional` has no value to construct
 * **Not yet designed.**  Modules and imports, and enums

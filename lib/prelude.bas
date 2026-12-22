@@ -1785,6 +1785,96 @@ namespace std.io
 endnamespace
 
 ' ----------------------------------------------------------------------------
+' Values that can be absent
+' ----------------------------------------------------------------------------
+
+' Room for a value that may not be there.  The compiler makes value when it is
+' assigned, which sets full, and copies and destroys it only when full is true.
+' Reading value when full is false is a bug in the prelude
+class __Maybe( of T )
+	var full = false
+	var value as T
+endclass
+
+' Moves the value out, and leaves none
+declare function __TakeValue intrinsic "take_value" ( from mutable )
+
+' A T, or nothing.  The value is held in place, not on the heap
+class Optional( of T )
+	private var held as __Maybe( of T )
+
+	' Nothing
+	function Optional( )
+	endfunction
+
+	function Optional( value as T )
+		held.value = value
+	endfunction
+
+	function HasValue( ) as Boolean
+		return held.full
+	endfunction
+
+	' A copy of the value.  With no value, a precondition violation
+	function Value( ) as T where std.refl.copyable( T )
+		if not held.full then
+			PreconditionViolation( )
+		endif
+		return held.value
+	endfunction
+
+	function ValueOr( fallback as T ) as T where std.refl.copyable( T )
+		if held.full then
+			return held.value
+		endif
+		return fallback
+	endfunction
+
+	' Moves the value out, which leaves nothing.  With no value, a precondition
+	' violation
+	function Take( ) as T
+		if not held.full then
+			PreconditionViolation( )
+		endif
+		return __TakeValue( held )
+	endfunction
+
+	function Clear( )
+		held = __Maybe( of T )( )
+	endfunction
+
+	function __Same( other as Optional( of T ) ) as Boolean
+		if held.full and other.held.full then
+			return held.value = other.held.value
+		endif
+		return held.full = other.held.full
+	endfunction
+
+	operator as String
+		if held.full then
+			return std.__Text( held.value )
+		endif
+		return "nothing"
+	endoperator
+endclass
+
+' Two are equal when both have equal values, or neither has one
+operator =( of T )( lhs as Optional( of T ), rhs as Optional( of T ) ) precedence 10 as Boolean where std.refl.valid( std.refl.value( T ) = std.refl.value( T ) )
+	return lhs.__Same( rhs )
+endoperator
+
+operator <>( of T )( lhs as Optional( of T ), rhs as Optional( of T ) ) precedence 10 as Boolean where std.refl.valid( std.refl.value( T ) = std.refl.value( T ) )
+	return not lhs.__Same( rhs )
+endoperator
+
+namespace std
+	' An Optional that has the value
+	function Some( of T )( value as T ) as Optional( of T )
+		return Optional( of T )( value )
+	endfunction
+endnamespace
+
+' ----------------------------------------------------------------------------
 ' Errors
 ' ----------------------------------------------------------------------------
 

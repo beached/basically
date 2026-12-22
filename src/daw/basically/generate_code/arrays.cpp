@@ -481,6 +481,13 @@ namespace daw::basically::compile {
 			begin( it->second );
 			auto *array = it->second->getArg( 0 );
 			for_range( zero, count, false, [&]( llvm::Value *i ) {
+				auto const *constructor =
+				  check::is_class( element ) ? class_info( element ).default_constructor : nullptr;
+				if( constructor and not functions.contains( constructor ) ) {
+					// As for a resize: nothing makes one
+					builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+					return;
+				}
 				construct_default( element, element_at( t, array, i ) );
 			} );
 			builder.CreateRetVoid( );
@@ -643,7 +650,13 @@ namespace daw::basically::compile {
 			auto *data = array_data( t, array );
 			for_range( size, count, false, [&]( llvm::Value *i ) {
 				auto *p = element_at( t, data, i );
-				if( check::is_object( element ) ) {
+				auto const *constructor =
+				  check::is_class( element ) ? class_info( element ).default_constructor : nullptr;
+				if( constructor and not functions.contains( constructor ) ) {
+					// Of a generic class, and nothing makes a default one, so it was
+					// not checked.  The size then never grows here
+					builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+				} else if( check::is_object( element ) ) {
 					construct_default( element, p );
 				} else {
 					builder.CreateStore( default_value( element ), p );

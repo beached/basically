@@ -9,6 +9,7 @@
 #include "daw/basically/ast/ast_node_statement_function_user.h"
 #include "daw/basically/ast/ast_node_statement_return.h"
 #include "daw/basically/check.h"
+#include "daw/basically/check/types.h"
 #include "daw/basically/compile/generate_code_state.h"
 
 namespace daw::basically::ast {
@@ -45,8 +46,15 @@ namespace daw::basically::ast {
 			} else if( state.holds_captures( t ) and not id ) {
 				// A lambda refers to the function's variables, which end now, so the
 				// caller gets a copy, which has copies of them
-				auto *made = state.object_temporary( *expression );
-				state.copy_object( t, state.current_sret, made );
+				if( check::is_array( t ) or check::is_fixed_array( t ) ) {
+					auto *made = state.object_temporary( *expression );
+					state.copy_object( t, state.current_sret, made );
+				} else {
+					// Moved, which copies only what it does not own already
+					auto *made = state.create_local( state.llvm_type( t ), "returned" );
+					state.generate_into( *expression, made );
+					state.move_object( t, state.current_sret, made );
+				}
 				state.flush_temporaries( 0 );
 				state.emit_cleanups( 0 );
 			} else {

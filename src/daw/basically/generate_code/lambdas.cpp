@@ -13,10 +13,15 @@
 // A lambda's object has, for each variable it captures, two pointers: where
 // the variable is, and the storage of the lambda's own copy of it, or null.
 // The lambda an expression makes refers to the function's variables, so they
-// and it change the same variable.  It is never moved, only copied, and a copy
-// copies each variable into storage of its own, which it frees when it is
-// destroyed.  So a lambda that leaves the function, which is always a copy,
-// has its own variables, and none refers to a function that has ended
+// and it change the same variable.  A copy copies each variable into storage of
+// its own, which it frees when it is destroyed.  Moving one takes over the
+// variables it owns, and copies those it refers to.  So a lambda that leaves the
+// function, which is always copied or moved, has its own variables, and none
+// refers to a function that has ended.
+//
+// A variable that nothing uses after a lambda that is moved on or returned is
+// itself moved into the lambda, when that is made.  That is how a lambda has an
+// object that cannot be copied
 
 namespace daw::basically::compile {
 	bool generate_code_state::holds_captures( check::TypePtr t ) const {
@@ -27,14 +32,60 @@ namespace daw::basically::compile {
 		return it != prog->classes.end( ) and it->second.is_lambda and not it->second.captures.empty( );
 	}
 
+	llvm::Value *generate_code_state::capture_storage( check::TypePtr t ) {
+		auto *ptr = llvm::PointerType::getUnqual( ctx );
+		auto *i64 = llvm::Type::getInt64Ty( ctx );
+		auto *type = llvm_type( t );
+		auto const &layout = module->getDataLayout( );
+		auto const size = layout.getTypeAllocSize( type ).getFixedValue( );
+		auto const align = layout.getABITypeAlign( type ).value( );
+		if( align > 16 ) {
+			// aligned_alloc wants a size that is a multiple of the alignment
+			auto aligned_fn =
+			  module->getOrInsertFunction( "aligned_alloc", llvm::FunctionType::get( ptr, { i64, i64 }, false ) );
+			return builder.CreateCall(
+			  aligned_fn, { builder.getInt64( align ), builder.getInt64( ( size + align - 1 ) / align * align ) } );
+		}
+		auto malloc_fn = module->getOrInsertFunction( "malloc", llvm::FunctionType::get( ptr, { i64 }, false ) );
+		return builder.CreateCall( malloc_fn, { builder.getInt64( std::max<std::uint64_t>( size, 1 ) ) } );
+	}
+
+	void generate_code_state::require_leavable( check::TypePtr t ) const {
+		auto const &ci = class_info( t );
+		for( auto const &c : ci.captures ) {
+			if( prog->moves.contains( c.source.get( ) ) or ( not c.stays and copyable( c.decl->checked_type ) ) ) {
+				continue;
+			}
+			auto const where =
+			  current_function ? std::format( "In {}: ", current_function->name ) : std::string( );
+			if( c.stays ) {
+				impl::do_error( std::format( "{}The {} cannot be copied or returned, as {}", where, t->display_name( ),
+				                             ci.not_copyable_reason ) );
+			}
+			impl::do_error( std::format(
+			  "{}The {} cannot leave the function it is made in.  It refers to {}, which cannot be copied, and is not "
+			  "moved into it, as it is not a local variable that only this lambda uses from there on",
+			  where, t->display_name( ), c.decl->name ) );
+		}
+	}
+
 	void generate_code_state::build_lambda( ast::ASTNodeExpressionLambda const &l, llvm::Value *dest ) {
 		auto const t = l.checked_type;
 		auto const &ci = class_info( t );
 		auto *st = class_type( t );
 		auto *null = llvm::ConstantPointerNull::get( llvm::PointerType::getUnqual( ctx ) );
 		for( std::size_t n = 0; n < ci.captures.size( ); ++n ) {
-			auto *place = address_of( *ci.captures[n].source );
 			auto const i = static_cast<unsigned>( 2 * n );
+			if( auto *moved = take_moved( *ci.captures[n].source ); moved ) {
+				// Nothing else uses it from here on, so it becomes the lambda's
+				auto const ct = ci.captures[n].decl->checked_type;
+				auto *owned = capture_storage( ct );
+				move_object( ct, owned, moved );
+				builder.CreateStore( owned, builder.CreateStructGEP( st, dest, i ) );
+				builder.CreateStore( owned, builder.CreateStructGEP( st, dest, i + 1 ) );
+				continue;
+			}
+			auto *place = address_of( *ci.captures[n].source );
 			builder.CreateStore( place, builder.CreateStructGEP( st, dest, i ) );
 			builder.CreateStore( null, builder.CreateStructGEP( st, dest, i + 1 ) );
 		}
@@ -65,19 +116,59 @@ namespace daw::basically::compile {
 		auto const &ci = class_info( t );
 		auto *st = class_type( t );
 		auto *ptr = llvm::PointerType::getUnqual( ctx );
-		auto *i64 = llvm::Type::getInt64Ty( ctx );
-		auto malloc_fn = module->getOrInsertFunction( "malloc", llvm::FunctionType::get( ptr, { i64 }, false ) );
-		auto aligned_fn =
-		  module->getOrInsertFunction( "aligned_alloc", llvm::FunctionType::get( ptr, { i64, i64 }, false ) );
 		auto free_fn =
 		  module->getOrInsertFunction( "free", llvm::FunctionType::get( builder.getVoidTy( ), { ptr }, false ) );
-		auto const &layout = module->getDataLayout( );
 		auto begin = [&]( llvm::Function *f ) {
 			builder.SetInsertPoint( llvm::BasicBlock::Create( ctx, "entry", f ) );
 			current_function = nullptr;
 			current_me = nullptr;
 			error_slot = nullptr;
 		};
+
+		auto copy_value = [&]( check::TypePtr ct, llvm::Value *to, llvm::Value *from ) {
+			if( check::is_object( ct ) ) {
+				copy_object( ct, to, from );
+			} else {
+				builder.CreateStore( builder.CreateLoad( llvm_type( ct ), from ), to );
+			}
+		};
+
+		// Moving one takes over the variables it owns, and copies the others
+		auto *leave = leave_functions.at( t );
+		begin( leave );
+		for( std::size_t n = 0; n < ci.captures.size( ); ++n ) {
+			auto const &c = ci.captures[n];
+			auto const ct = c.decl->checked_type;
+			auto const i = static_cast<unsigned>( 2 * n );
+			auto *to = leave->getArg( 0 );
+			auto *from = leave->getArg( 1 );
+			auto *owned = builder.CreateLoad( ptr, builder.CreateStructGEP( st, from, i + 1 ) );
+			auto *entry = builder.GetInsertBlock( );
+			auto *refers = llvm::BasicBlock::Create( ctx, "refers", leave );
+			auto *next = llvm::BasicBlock::Create( ctx, "next", leave );
+			builder.CreateCondBr( builder.CreateIsNotNull( owned ), next, refers );
+			builder.SetInsertPoint( refers );
+			llvm::Value *made = nullptr;
+			if( not c.stays and copyable( ct ) ) {
+				made = capture_storage( ct );
+				copy_value( ct, made, builder.CreateLoad( ptr, builder.CreateStructGEP( st, from, i ) ) );
+				refers = builder.GetInsertBlock( );
+				builder.CreateBr( next );
+			} else {
+				// require_leavable makes sure that it owns this one
+				builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+				builder.CreateUnreachable( );
+			}
+			builder.SetInsertPoint( next );
+			auto *place = builder.CreatePHI( ptr, 2 );
+			place->addIncoming( owned, entry );
+			if( made ) {
+				place->addIncoming( made, refers );
+			}
+			builder.CreateStore( place, builder.CreateStructGEP( st, to, i ) );
+			builder.CreateStore( place, builder.CreateStructGEP( st, to, i + 1 ) );
+		}
+		builder.CreateRetVoid( );
 
 		// A copy has its own copy of each variable
 		auto *copy = copy_functions.at( t );
@@ -90,21 +181,10 @@ namespace daw::basically::compile {
 			auto *src = copy->getArg( 1 );
 			for( std::size_t n = 0; n < ci.captures.size( ); ++n ) {
 				auto const ct = ci.captures[n].decl->checked_type;
-				auto *type = llvm_type( ct );
-				auto const size = layout.getTypeAllocSize( type ).getFixedValue( );
-				auto const align = layout.getABITypeAlign( type ).value( );
-				// aligned_alloc wants a size that is a multiple of the alignment
-				auto *storage_ptr =
-				  align > 16 ? builder.CreateCall( aligned_fn, { builder.getInt64( align ),
-				                                                 builder.getInt64( ( size + align - 1 ) / align * align ) } )
-				             : builder.CreateCall( malloc_fn, { builder.getInt64( std::max<std::uint64_t>( size, 1 ) ) } );
+				auto *storage_ptr = capture_storage( ct );
 				auto const i = static_cast<unsigned>( 2 * n );
 				auto *from = builder.CreateLoad( ptr, builder.CreateStructGEP( st, src, i ) );
-				if( check::is_object( ct ) ) {
-					copy_object( ct, storage_ptr, from );
-				} else {
-					builder.CreateStore( builder.CreateLoad( type, from ), storage_ptr );
-				}
+				copy_value( ct, storage_ptr, from );
 				builder.CreateStore( storage_ptr, builder.CreateStructGEP( st, dest, i ) );
 				builder.CreateStore( storage_ptr, builder.CreateStructGEP( st, dest, i + 1 ) );
 			}

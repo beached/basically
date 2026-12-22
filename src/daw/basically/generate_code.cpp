@@ -756,9 +756,10 @@ namespace daw::basically::compile {
 			return;
 		}
 		if( auto const *o = dynamic_cast<ast::ASTNodeExpressionConstantObject const *>( &e ); o ) {
-			// Each member's value, in place
+			// Each member's value, in place.  An empty __Maybe has none for its
+			// value
 			auto const &ci = prog->classes.at( t );
-			for( std::size_t n = 0; n < ci.members.size( ); ++n ) {
+			for( std::size_t n = 0; n < o->values.size( ); ++n ) {
 				auto const &value = *o->values[n];
 				auto *at = member_address( dest, ci.members[n] );
 				if( check::is_object( value.checked_type ) ) {
@@ -884,9 +885,7 @@ namespace daw::basically::compile {
 		while( auto const *b = dynamic_cast<ast::ASTNodeExpressionBracketed const *>( e ) ) {
 			e = b->expression.get( );
 		}
-		if( ci.is_lambda ) {
-			// A lambda is never moved, so there is nothing more to say
-		} else if( auto const *id = dynamic_cast<ast::ASTNodeIdentifier const *>( e ); id ) {
+		if( auto const *id = dynamic_cast<ast::ASTNodeIdentifier const *>( e ); id ) {
 			auto const *decl = id->declaration;
 			auto const *param = dynamic_cast<ast::ASTNodeStatementFunctionParam const *>( decl );
 			if( prog->member_of.contains( decl ) ) {
@@ -910,8 +909,11 @@ namespace daw::basically::compile {
 		auto const where =
 		  current_function ? std::format( "In {}: ", current_function->name ) : std::string( );
 		if( ci.is_lambda ) {
-			impl::do_error( std::format( "{}The {} cannot be copied or returned, as {}", where, t->display_name( ),
-			                             ci.not_copyable_reason ) );
+			bool const stays = std::any_of( ci.captures.begin( ), ci.captures.end( ),
+			                                []( auto const &c ) { return c.stays; } );
+			impl::do_error( std::format( "{}The {} cannot be copied{}, as {}{}{}", where, t->display_name( ),
+			                             stays ? " or returned" : "", ci.not_copyable_reason,
+			                             stays or why.empty( ) ? "" : ".", stays ? "" : why ) );
 		}
 		impl::do_error( std::format( "{}{} cannot be copied, as {}.{}", where, t->display_name( ),
 		                             ci.not_copyable_reason, why ) );
@@ -923,6 +925,11 @@ namespace daw::basically::compile {
 			// Moving copies the bytes, as for any object, without loading a large
 			// array as one value
 			builder.CreateMemCpy( dest, llvm::MaybeAlign( ), src, llvm::MaybeAlign( ), object_size( t ) );
+			return;
+		}
+		if( not check::is_array( t ) and holds_captures( t ) ) {
+			require_leavable( t );
+			builder.CreateCall( leave_functions.at( t ), { dest, src } );
 			return;
 		}
 		auto *st = llvm_type( t );
@@ -1274,6 +1281,9 @@ namespace daw::basically::compile {
 			auto const &name = ci.decl->name;
 			init_functions[t] = declare( name + ".$init", 1 );
 			copy_functions[t] = declare( name + ".$copy", 2 );
+			if( ci.is_lambda and not ci.captures.empty( ) ) {
+				leave_functions[t] = declare( name + ".$leave", 2 );
+			}
 			if( ci.needs_destroy ) {
 				destroy_functions[t] = declare( name + ".$destroy", 1 );
 			}
@@ -1337,6 +1347,10 @@ namespace daw::basically::compile {
 			auto *init = init_functions.at( t );
 			begin( init );
 			for( auto const *m : ci.members ) {
+				if( m == ci.maybe ) {
+					// Made when it is assigned
+					continue;
+				}
 				auto *field = member_address( init->getArg( 0 ), m );
 				auto const mt = m->checked_type;
 				if( check::is_object( mt ) ) {
@@ -1352,6 +1366,18 @@ namespace daw::basically::compile {
 				flush_temporaries( 0 );
 			}
 			builder.CreateRetVoid( );
+
+			// Goes on only when there is a value, which returns otherwise
+			auto when_present = [&]( llvm::Value *object ) {
+				auto *f = builder.GetInsertBlock( )->getParent( );
+				auto *has_value = llvm::BasicBlock::Create( ctx, "has_value", f );
+				auto *empty = llvm::BasicBlock::Create( ctx, "empty", f );
+				builder.CreateCondBr( builder.CreateLoad( builder.getInt1Ty( ), member_address( object, ci.present ) ),
+				                      has_value, empty );
+				builder.SetInsertPoint( empty );
+				builder.CreateRetVoid( );
+				builder.SetInsertPoint( has_value );
+			};
 
 			// A copy copies each member.  A class that cannot be copied is never
 			// copied, and one with a copy constructor runs it
@@ -1372,6 +1398,9 @@ namespace daw::basically::compile {
 					break;
 				}
 				auto const mt = m->checked_type;
+				if( m == ci.maybe ) {
+					when_present( src );
+				}
 				auto *to = member_address( dest, m );
 				auto *from = member_address( src, m );
 				if( check::is_object( mt ) ) {
@@ -1393,6 +1422,9 @@ namespace daw::basically::compile {
 			auto *object = destroy->getArg( 0 );
 			if( ci.destructor ) {
 				builder.CreateCall( functions.at( ci.destructor ), { object } );
+			}
+			if( ci.maybe ) {
+				when_present( object );
 			}
 			for( auto it = ci.members.rbegin( ); it != ci.members.rend( ); ++it ) {
 				if( check::is_object( ( *it )->checked_type ) ) {
@@ -1763,8 +1795,23 @@ namespace daw::basically::compile {
 				}
 				// Each member, in order
 				builder.CreateCall( handler( "basically_ctfe_object", { } ), { } );
-				for( auto const *m : prog->classes.at( type ).members ) {
-					self( self, m->checked_type, member_address( at, m ) );
+				{
+					auto const &ci = prog->classes.at( type );
+					for( auto const *m : ci.members ) {
+						if( m != ci.maybe ) {
+							self( self, m->checked_type, member_address( at, m ) );
+							continue;
+						}
+						auto *f = builder.GetInsertBlock( )->getParent( );
+						auto *has_value = llvm::BasicBlock::Create( ctx, "has_value", f );
+						auto *done = llvm::BasicBlock::Create( ctx, "value.done", f );
+						builder.CreateCondBr( builder.CreateLoad( builder.getInt1Ty( ), member_address( at, ci.present ) ),
+						                      has_value, done );
+						builder.SetInsertPoint( has_value );
+						self( self, m->checked_type, member_address( at, m ) );
+						builder.CreateBr( done );
+						builder.SetInsertPoint( done );
+					}
 				}
 				return;
 			case check::TypeKind::Handle:
