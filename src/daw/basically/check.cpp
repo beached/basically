@@ -227,10 +227,23 @@ namespace daw::basically::check {
 			// ************************************************************
 			std::map<class_info const *, CheckState> member_states{ };
 			std::map<class_info const *, CheckState> copyable_states{ };
-			/// For each LIB function, its result's LENGTH parameter and FREE function,
-			/// by name, from its declaration
-			std::map<ASTNodeStatementFunctionUser const *, std::pair<std::string, std::string>>
-			  declared_extras{ };
+			/// What a LIB function's declaration says beyond its parameters and
+			/// result, by name: its result's LENGTH parameter and FREE function, the
+			/// parameters that are another's LENGTH, which callers do not pass, and
+			/// the CAPACITY parameters of MUTABLE CStrings
+			struct declared_extra {
+				std::string result_length{ };
+				std::string free_function{ };
+				struct hidden {
+					std::size_t position = 0;
+					std::string name{ };
+					std::string of{ };
+					ASTNodeExpressionTypeNamePtr type{ };
+				};
+				std::vector<hidden> lengths{ };
+				std::vector<std::pair<std::string, std::string>> capacities{ };
+			};
+			std::map<ASTNodeStatementFunctionUser const *, declared_extra> declared_extras{ };
 
 			[[nodiscard]] class_info *class_of( TypePtr t ) {
 				if( auto it = prog.classes.find( t ); it != prog.classes.end( ) ) {
@@ -953,9 +966,66 @@ namespace daw::basically::check {
 					         std::format( "DECLARE FUNCTION {}: the parameter {} is a {}, which cannot "
 					                      "be passed to a LIB function{}",
 					                      f.name, p->name, type_name( t ), hint ) );
+					fail_if( p->by_value and not ci,
+					         std::format( "DECLARE FUNCTION {}: BYVALUE applies to a LAYOUT C class, "
+					                      "not the {} {}",
+					                      f.name, type_name( t ), p->name ) );
 				}
 				auto const result = f.checked_result_type;
-				auto const &[length, free_name] = declared_extras.at( &f );
+				auto &extra = declared_extras.at( &f );
+				auto const &length = extra.result_length;
+				auto const &free_name = extra.free_function;
+				auto find_param = [&]( std::string_view name ) -> ASTNodeStatementFunctionParam * {
+					for( auto const &p : f.params ) {
+						if( p->name == name ) {
+							return p.get( );
+						}
+					}
+					return nullptr;
+				};
+				f.foreign_lengths.clear( );
+				for( auto &hidden : extra.lengths ) {
+					auto const t = resolve_type( *hidden.type );
+					fail_if( not is_integer( t ),
+					         std::format( "DECLARE FUNCTION {}: the LENGTH parameter {} must be an "
+					                      "integer",
+					                      f.name, hidden.name ) );
+					auto const *of = find_param( hidden.of );
+					fail_if( not of, std::format( "DECLARE FUNCTION {}: {} is the LENGTH of {}, which "
+					                              "is itself a LENGTH",
+					                              f.name, hidden.name, hidden.of ) );
+					f.foreign_lengths.push_back( { hidden.position, of, t } );
+				}
+				for( auto const &[name, capacity_name] : extra.capacities ) {
+					auto *p = find_param( name );
+					auto const *capacity = find_param( capacity_name );
+					fail_if( not capacity or not is_integer( capacity->checked_type ) or
+					           capacity->is_mutable,
+					         std::format( "DECLARE FUNCTION {}: CAPACITY {} must name a read-only "
+					                      "integer parameter",
+					                      f.name, capacity_name ) );
+					p->capacity = capacity;
+				}
+				auto find_free = [&] {
+					for( auto const &c : callables ) {
+						if( c.name == free_name and not c.is_operator ) {
+							f.foreign_free = c.function;
+						}
+					}
+					auto const *freer = f.foreign_free;
+					fail_if( not freer or freer->foreign_name.empty( ) or freer->params.size( ) != 1 or
+					           not is_handle( freer->params[0]->checked_type ) or
+					           freer->params[0]->is_mutable,
+					         std::format( "DECLARE FUNCTION {}: FREE {} must name a LIB function that "
+					                      "takes one Handle",
+					                      f.name, free_name ) );
+				};
+				if( f.foreign_c_string_result ) {
+					if( not free_name.empty( ) ) {
+						find_free( );
+					}
+					return;
+				}
 				if( result and is_array( result ) ) {
 					// C gives a pointer to the elements, which are copied into an array
 					fail_if( not is_c_value( prog.types.element_of( result ) ),
@@ -972,26 +1042,12 @@ namespace daw::basically::check {
 					                      "parameter",
 					                      f.name, length ) );
 					if( not free_name.empty( ) ) {
-						for( auto const &c : callables ) {
-							if( c.name == free_name and not c.is_operator ) {
-								f.foreign_free = c.function;
-							}
-						}
-						auto const *freer = f.foreign_free;
-						fail_if( not freer or freer->foreign_name.empty( ) or freer->params.size( ) != 1 or
-						           not is_handle( freer->params[0]->checked_type ) or
-						           freer->params[0]->is_mutable,
-						         std::format( "DECLARE FUNCTION {}: FREE {} must name a LIB function that "
-						                      "takes one Handle",
-						                      f.name, free_name ) );
+						find_free( );
 					}
 					return;
 				}
-				fail_if( result and is_c_value( result ) and class_of( result ),
-				         std::format( "DECLARE FUNCTION {}: giving a {} by value is not supported yet.  "
-				                      "Take it as a MUTABLE parameter, or as an array result",
-				                      f.name, type_name( result ) ) );
-				fail_if( result and not is_foreign_value( result ),
+				// A LAYOUT C class is given by value, as a C struct
+				fail_if( result and not is_c_value( result ),
 				         std::format( "DECLARE FUNCTION {}: a LIB function cannot give a {}", f.name,
 				                      type_name( result ) ) );
 			}
@@ -2013,6 +2069,10 @@ namespace daw::basically::check {
 					}
 					if( auto const *decl = find_local( name ); decl ) {
 						p->declaration = decl;
+						if( auto const *param = dynamic_cast<ASTNodeStatementFunctionParam const *>( decl );
+						    param ) {
+							param->is_used = true;
+						}
 						return decl_type( decl );
 					}
 					// Inside a member function, a member's name is self.name
@@ -2808,17 +2868,20 @@ namespace daw::basically::check {
 				auto is_named = []( auto const &type, std::string_view name ) {
 					return type and type->identifier == name;
 				};
-				unsupported( is_named( d.result_type, "CString" ), "CString results are" );
-				unsupported( not d.free_function.empty( ) and is_named( d.result_type, "CString" ),
-				             "FREE of a CString is" );
+				bool const c_string_result = is_named( d.result_type, "CString" );
+				fail_if( c_string_result and not d.result_length.empty( ),
+				         std::format( "DECLARE FUNCTION {}: a CString result ends at its 0, so it "
+				                      "has no LENGTH",
+				                      d.name ) );
 				fail_if( d.result_type and d.result_type->rank > 0 and d.result_length.empty( ),
 				         std::format( "DECLARE FUNCTION {}: an array result needs LENGTH and the "
 				                      "parameter that has its number of elements",
 				                      d.name ) );
 				fail_if( ( not d.result_type or d.result_type->rank == 0 ) and
+				           not c_string_result and
 				           ( not d.result_length.empty( ) or not d.free_function.empty( ) ),
 				         std::format( "DECLARE FUNCTION {}: LENGTH and FREE only apply to an array "
-				                      "result",
+				                      "or CString result",
 				                      d.name ) );
 				auto check_type = [&]( auto const &type ) {
 					unsupported( is_named( type, "WString" ), "WString is" );
@@ -2826,12 +2889,25 @@ namespace daw::basically::check {
 				check_type( d.result_type );
 				for( auto const &p : d.params ) {
 					check_type( p->type );
-					unsupported( is_named( p->type, "CString" ) and p->is_mutable,
-					             "MUTABLE CString parameters are" );
-					unsupported( is_named( p->type, "CString" ) and p->type->rank > 0,
-					             "arrays of CString are" );
-					unsupported( not p->length_param.empty( ), "LENGTH is" );
-					unsupported( not p->capacity_param.empty( ), "CAPACITY is" );
+					bool const c_string = is_named( p->type, "CString" );
+					unsupported( c_string and p->type->rank > 0, "arrays of CString are" );
+					fail_if( c_string and p->is_mutable and p->capacity_param.empty( ),
+					         std::format( "DECLARE FUNCTION {}: the MUTABLE CString {} needs CAPACITY "
+					                      "and the parameter with the number of units C can write",
+					                      d.name, p->name ) );
+					fail_if( not p->capacity_param.empty( ) and not( c_string and p->is_mutable ),
+					         std::format( "DECLARE FUNCTION {}: CAPACITY only applies to a MUTABLE "
+					                      "CString, not {}",
+					                      d.name, p->name ) );
+					fail_if( not p->length_param.empty( ) and c_string and p->is_mutable,
+					         std::format( "DECLARE FUNCTION {}: the MUTABLE CString {} has a CAPACITY, "
+					                      "not a LENGTH",
+					                      d.name, p->name ) );
+					fail_if( not p->length_param.empty( ) and not c_string and
+					           ( not p->type or p->type->rank == 0 ),
+					         std::format( "DECLARE FUNCTION {}: LENGTH applies to an array or CString, "
+					                      "not {}",
+					                      d.name, p->name ) );
 				}
 			}
 
@@ -2846,21 +2922,61 @@ namespace daw::basically::check {
 				auto f = daw::make_unique<ASTNodeStatementFunctionUser>( d.name );
 				f->line = d.line;
 				f->file = d.file;
+				auto extra = declared_extra{ d.result_length, d.free_function, { }, { } };
+				// A parameter that is another's LENGTH is filled in, so callers do
+				// not pass it
+				auto lengths = std::map<std::string, std::string>( );
 				for( auto const &p : d.params ) {
+					if( not p->length_param.empty( ) ) {
+						fail_if( lengths.contains( p->length_param ),
+						         std::format( "DECLARE FUNCTION {}: {} is the LENGTH of two parameters",
+						                      d.name, p->length_param ) );
+						lengths[p->length_param] = p->name;
+					}
+					if( not p->capacity_param.empty( ) ) {
+						extra.capacities.emplace_back( p->name, p->capacity_param );
+					}
+				}
+				for( std::size_t position = 0; position < d.params.size( ); ++position ) {
+					auto const &p = d.params[position];
+					if( auto it = lengths.find( p->name ); it != lengths.end( ) ) {
+						fail_if( p->is_mutable,
+						         std::format( "DECLARE FUNCTION {}: the LENGTH parameter {} cannot be "
+						                      "MUTABLE",
+						                      d.name, p->name ) );
+						extra.lengths.push_back( { position, p->name, it->second, clone_node( p->type ) } );
+						lengths.erase( it );
+						continue;
+					}
 					auto param = daw::make_unique<ASTNodeStatementFunctionParam>( p->name );
 					param->type = clone_node( p->type );
 					param->is_mutable = p->is_mutable;
+					param->by_value = p->by_value;
+					fail_if( p->by_value and ( not is_lib or p->is_mutable or not p->type or
+					                           p->type->rank > 0 ),
+					         std::format( "DECLARE FUNCTION {}: BYVALUE applies to a read-only class "
+					                      "parameter of a LIB function, not {}",
+					                      d.name, p->name ) );
 					if( is_lib and param->type->identifier == "CString" ) {
 						param->type = daw::make_unique<ASTNodeExpressionTypeName>( "String", 0U );
 						param->is_c_string = true;
 					}
 					f->params.push_back( std::move( param ) );
 				}
+				fail_if( not lengths.empty( ),
+				         std::format( "DECLARE FUNCTION {}: there is no parameter {} to be the LENGTH "
+				                      "of {}",
+				                      d.name, lengths.empty( ) ? "" : lengths.begin( )->first,
+				                      lengths.empty( ) ? "" : lengths.begin( )->second ) );
 				f->result_type = clone_node( d.result_type );
+				if( is_lib and f->result_type and f->result_type->identifier == "CString" ) {
+					f->result_type = daw::make_unique<ASTNodeExpressionTypeName>( "String", 0U );
+					f->foreign_c_string_result = true;
+				}
 				if( is_lib ) {
 					f->foreign_name = d.c_name.empty( ) ? d.name : d.c_name;
 					f->foreign_library = d.source_name;
-					declared_extras[f.get( )] = { d.result_length, d.free_function };
+					declared_extras[f.get( )] = std::move( extra );
 				} else {
 					f->intrinsic = d.source_name;
 				}

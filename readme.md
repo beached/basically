@@ -633,12 +633,12 @@ operator []=( index as Int64, value as elementtype )    ' set
 * `Handle` is an unsafe, opaque pointer type for foreign objects, such as `sqlite3*` or `FILE*`: a `void*` in C.  It can only be stored, passed, and tested with `IsNull( h )`.  A `var` of it starts as null.  A `mutable Handle` parameter is a `void**`, for C functions that give a handle through a parameter
   * Using a `Handle` in any way outside an `unsafe` function is a compile error
   * Wrap it in a `private` member of a class whose `unsafe` methods and destructor use and release it.  The class can then only be moved, so the handle is released once
-* Arrays are passed as a pointer to the first element; the length is passed as a separate parameter.  After a call with a `mutable` `Char8[]`, the 0 that follows its units is put back, as foreign code may have written over it
+* Arrays are passed as a pointer to the first element; the length is passed as a separate parameter.  `values as Int32[] length count` names the parameter that has it, which the compiler then fills in, so callers do not pass it.  It must be an integer that the number of elements fits in.  After a call with a `mutable` `Char8[]`, the 0 that follows its units is put back, as foreign code may have written over it
 * A class can only be passed to foreign code when it is declared `layout c`.  Its member variables are then in declaration order, with the padding and alignment of the platform's C compiler
   * Its member variables can only be numbers, `Boolean` (a C `bool`), `Char8`, `Byte`, `Handle` and other `layout c` classes.  A `String` or array has no C equivalent.  A pointer in a C struct is a `Handle`
   * It can still have member functions, constructors and a destructor.  The layout is only its memory
   * It is passed as a pointer to it: a read-only parameter is a `const T *` and a `mutable` one a `T *`.  An array of them is a pointer to the first of contiguous structs
-  * Passing or giving one by value is not supported yet, as the C rules for it differ by platform.  Take a result as a `mutable` parameter or an array result instead
+  * `byvalue` after a read-only parameter's type passes the struct itself, as C's `struct T value` does.  A `lib` function whose result is one gives it by value.  The compiler follows the target's C rules for which registers, or memory, hold it.  They are done for x86-64, other than Windows, and AArch64; on other targets it is a compile error
 
 ```basic
 class TimeVal layout c
@@ -647,6 +647,20 @@ class TimeVal layout c
 endclass
 
 declare function gettimeofday lib "c" ( time as TimeVal mutable, zone as Handle ) as Int32
+
+class DivResult layout c
+  var quotient as Int32
+  var remainder as Int32
+endclass
+
+declare function div lib "c" ( numerator as Int32, denominator as Int32 ) as DivResult
+
+class Complex layout c
+  var real as Float64
+  var imaginary as Float64
+endclass
+
+declare function cabs lib "m" ( z as Complex byvalue ) as Float64
 ```
 
 ### Pointers
@@ -655,7 +669,7 @@ A C pointer is never kept as a pointer on the Basically side.  What it points to
 | C side | Declaration |
 |--------|-------------|
 | `int *out`, C writes one value | `out as Int32 mutable` |
-| `const int *values, size_t count` | `values as Int32[], count as UInt64` |
+| `const int *values, size_t count` | `values as Int32[] length count, count as UInt64`, and callers pass only `values` |
 | `int *buffer`, C fills it | `buffer as Int32[] mutable`, sized first, e.g. with `Resize` |
 | `int *` returned, with a count | `as Int32[] length count {free function}` |
 | `struct timeval *`, C fills it | `time as TimeVal mutable`, with a `layout c` class |
@@ -676,17 +690,20 @@ On the Basically side the value is always a `String`.  The declaration describes
 | C side | Behaviour |
 |--------|-----------|
 | `CString` parameter | A pointer to the `String`'s own UTF-8 units is passed, which are always followed by a 0.  Nothing is copied.  Text that holds a U+0000 would end early in C, so it is a precondition violation |
-| `CString` return | Copied into a `String` immediately, so borrowed returns, such as `sqlite3_errmsg`, are safe |
-| `CString free function` return | Copied into a `String`, then `function` is called to free the C copy |
-| `CString length param` | Pointer and length; the compiler fills in the length parameter |
-| `mutable capacity param` | A buffer the C code writes into; the compiler sizes it and trims the result back into the `String` |
-| `WString` | Converted to and from `wchar_t` strings (UTF-16 on Windows, UTF-32 elsewhere) |
+| `CString` return | Copied into a `String` immediately, so borrowed returns, such as `sqlite3_errmsg`, are safe.  A null pointer is no text |
+| `CString free function` return | Copied into a `String`, then `function` is called to free the C copy, unless it is null |
+| `CString length param` | Pointer and length; the compiler fills in the length parameter, which callers do not pass |
+| `CString mutable capacity param` | New units of the capacity, all 0, for C to write into.  The text ends at the first 0, or at the capacity, and replaces the `String` |
+
+* Text from C that is not valid UTF-8 has U+FFFD, the replacement character, in place of each unit that is not part of valid UTF-8, as command line parameters do
+* `wchar_t` text, UTF-16 on Windows and UTF-32 elsewhere, is planned as conversion functions between a `String` and a `UInt16[]` or `UInt32[]`, rather than a type in declarations
 
 ```basic
 declare function sqlite3_open lib "sqlite3" ( filename as CString, db as Handle mutable ) as Int32
 declare function sqlite3_errmsg lib "sqlite3" ( db as Handle ) as CString
 declare function sqlite3_expanded_sql lib "sqlite3" ( stmt as Handle ) as CString free sqlite3_free
-declare function GetWindowTextW lib "user32" ( hwnd as Handle, buf as WString mutable capacity maxCount, maxCount as Int32 ) as Int32
+declare function gethostname lib "c" ( name as CString mutable capacity size, size as UInt64 ) as Int32
+declare function write lib "c" ( fd as Int32, text as CString length count, count as UInt64 ) as Int64
 ```
 
 ```basic
@@ -697,7 +714,6 @@ unsafe function PutLine( text as String )
 endfunction
 ```
 
-* Not implemented yet: `CString` results and `free` of them, `length` and `capacity` parameters, `WString`, and passing or giving classes by value
 * The compiler links an executable with the libraries a program uses (see [Compiling](#compiling)).  Its IR and object files also name them, in LLVM's `llvm.dependent-libraries`, which `lld` links by itself.  Other linkers need them on the command line
 
 ### Reflection and FFI

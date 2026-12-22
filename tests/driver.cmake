@@ -69,6 +69,30 @@ if( NOT found EQUAL -1 )
 	message( FATAL_ERROR "-S without -g has source comments" )
 endif()
 
+# Main does not look at its arguments, so they are not made, even when debug
+# information keeps its parameter for the debugger
+compile( -g --emit-llvm -o unused_args.ll )
+file( READ "${WORK_DIR}/unused_args.ll" unused_args )
+string( FIND "${unused_args}" "Main.$arguments" found )
+if( NOT found EQUAL -1 )
+	message( FATAL_ERROR "The arguments of a Main that does not use them are made" )
+endif()
+
+# Classes by value follow each target's C rules.  AArch64 cannot be run here,
+# so its declarations are checked against what clang makes for the same C
+get_filename_component( programs "${SOURCE}" DIRECTORY )
+execute_process( COMMAND "${COMPILER}" --emit-llvm --target=aarch64-linux-gnu -o by_value_arm.ll
+                         "${programs}/ffi_by_value.bas"
+                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "Compiling ffi_by_value.bas for AArch64 failed:\n${errors}" )
+endif()
+foreach( expected "@make_big(ptr sret(%class.Big), i64)" "@sum_big(ptr)"
+         "[2 x i64] @make_mixed(i32)" "@sum_mixed([2 x i64])"
+         "@sum_floats3([3 x float] alignstack(8), i32)" "[2 x double] @conj([2 x double] alignstack(8))" )
+	expect_in( by_value_arm.ll "${expected}" )
+endforeach()
+
 # -o - writes to standard output
 compile( --emit-llvm -o - )
 string( FIND "${compile_output}" "target triple" found )

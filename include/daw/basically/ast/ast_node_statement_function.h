@@ -18,7 +18,9 @@
 #include <daw/daw_unique_ptr.h>
 #include <daw/vector.h>
 
+#include <cstddef>
 #include <string>
+#include <vector>
 
 namespace daw::basically::ast {
 	/// ident {AS Type} {MUTABLE} {= default_value}
@@ -41,6 +43,15 @@ namespace daw::basically::ast {
 		/// into it, and the function destroys it.  A parameter is owned when the
 		/// function changes it, or moves it on
 		bool is_owned = false;
+		/// Set by the checking pass when the function's body names the
+		/// parameter.  Main's arguments are not made when it does not.  It is
+		/// set through the const declaration a name finds
+		mutable bool is_used = false;
+		/// For a MUTABLE CString of a LIB function: the parameter with the
+		/// number of units C can write.  Set by the checking pass
+		ASTNodeStatementFunctionParam const *capacity = nullptr;
+		/// For a LIB function: a LAYOUT C class that C takes by value
+		bool by_value = false;
 
 		explicit constexpr ASTNodeStatementFunctionParam(
 		  daw::string_view param_name ) noexcept
@@ -57,6 +68,8 @@ namespace daw::basically::ast {
 			result->type = clone_node( type );
 			result->is_mutable = is_mutable;
 			result->is_c_string = is_c_string;
+			result->capacity = capacity;
+			result->by_value = by_value;
 			result->default_value = clone_node( default_value );
 			return result;
 		}
@@ -82,6 +95,18 @@ namespace daw::basically::ast {
 		/// to once it is copied, if any.  Set by the checking pass
 		ASTNodeStatementFunctionParam const *foreign_result_length = nullptr;
 		ASTNodeStatementFunction const *foreign_free = nullptr;
+		/// For a LIB function whose result is a CString, which is copied into a
+		/// String
+		bool foreign_c_string_result = false;
+		/// For a LIB function: a parameter of C's that callers do not pass, as it
+		/// is the LENGTH of another parameter.  position is where it is among C's
+		/// parameters.  Set by the checking pass
+		struct ForeignLength {
+			std::size_t position = 0;
+			ASTNodeStatementFunctionParam const *of = nullptr;
+			ASTNodeExpressionTypeName const *type = nullptr;
+		};
+		std::vector<ForeignLength> foreign_lengths{ };
 		/// The result type, set by the checking pass.  Null when there is no
 		/// result
 		ASTNodeExpressionTypeName const *checked_result_type = nullptr;

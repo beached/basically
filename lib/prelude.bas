@@ -146,9 +146,24 @@ function __CompareUnits( lhs as Char8[], rhs as Char8[] ) as Int32
 endfunction
 
 ' The text of a command line parameter.  Each unit that is not part of valid
-' UTF-8 becomes U+FFFD, the replacement character
+' UTF-8 becomes U+FFFD, the replacement character.  Valid UTF-8 is kept as it
+' is, so a parameter's String borrows its units from C until it is changed
 function __DecodeLossy( units as Char8[] ) as String
+	var offset = 0
+	while offset < units.Size( )
+		var value as CodePoint
+		var length = __utf8proc_iterate( units, offset, value )
+		if length < 1 then
+			return __ReplaceInvalid( units )
+		endif
+		offset = offset + length
+	wend
+	return String( units )
+endfunction
+
+function __ReplaceInvalid( units as Char8[] ) as String
 	var result as Char8[]
+	result.Reserve( units.Size( ) )
 	var offset = 0
 	while offset < units.Size( )
 		var value as CodePoint

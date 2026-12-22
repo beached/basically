@@ -10,7 +10,8 @@
 #                               --allow-reserved to test the prelude's intrinsics
 #   ' OUTPUT: <text>            a line the program prints.  All of them together
 #                               must be all it prints
-# Arguments: COMPILER, LLI, UTF8PROC, RUNTIME, SOURCE, WORK_DIR, and MODE: lli
+# Arguments: COMPILER, LLI, UTF8PROC, RUNTIME, TEST_LIB (the FFI tests' C
+# library, LIB "basically_test_abi"), SOURCE, WORK_DIR, and MODE: lli
 # runs the IR with lli, native compiles it with -O2 into an executable and runs
 # that, so the optimizer and code generation are tested too
 file( STRINGS "${SOURCE}" header_lines LIMIT_COUNT 3 )
@@ -40,7 +41,8 @@ file( MAKE_DIRECTORY "${WORK_DIR}" )
 if( MODE STREQUAL "native" )
 	set( output "${WORK_DIR}/${name}" )
 	# With debug information, so that it is checked with the optimizer too
-	set( mode_flags -O2 -g -o "${output}" )
+	get_filename_component( test_lib_dir "${TEST_LIB}" DIRECTORY )
+	set( mode_flags -O2 -g -L "${test_lib_dir}" -o "${output}" )
 else()
 	set( output "${WORK_DIR}/${name}.ll" )
 	set( mode_flags --emit-llvm -o "${output}" )
@@ -83,7 +85,7 @@ else()
 	# A trap kills lli with a signal.  Without this, lli spends seconds
 	# symbolizing a stack trace of itself
 	# Programs that use Unicode call utf8proc, and some call the runtime library
-	execute_process( COMMAND env LLVM_DISABLE_SYMBOLIZATION=1 "${LLI}" "--dlopen=${UTF8PROC}" "--dlopen=${RUNTIME}" "${output}"
+	execute_process( COMMAND env LLVM_DISABLE_SYMBOLIZATION=1 "${LLI}" "--dlopen=${UTF8PROC}" "--dlopen=${RUNTIME}" "--dlopen=${TEST_LIB}" "${output}"
 	                 RESULT_VARIABLE run_result
 	                 OUTPUT_VARIABLE run_output
 	                 ERROR_QUIET )

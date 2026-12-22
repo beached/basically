@@ -68,6 +68,22 @@ namespace daw::basically::compile {
 		builder.SetCurrentDebugLocation( llvm::DebugLoc( ) );
 	}
 
+	void generate_code_state::debug_begin_entry( llvm::Function *func, std::uint32_t line ) {
+		if( not debug ) {
+			return;
+		}
+		// Every instruction of C's main is at Main's line.  The functions the
+		// compiler makes otherwise, such as the copy and destroy functions, have
+		// no debug information, so a debugger steps over them
+		auto *type = debug->createSubroutineType( debug->getOrCreateTypeArray( { } ) );
+		debug_function = debug->createFunction(
+		  debug_program_file, func->getName( ), { }, debug_program_file, line, type, line,
+		  llvm::DINode::FlagArtificial | llvm::DINode::FlagPrototyped,
+		  llvm::DISubprogram::SPFlagDefinition );
+		func->setSubprogram( debug_function );
+		builder.SetCurrentDebugLocation( llvm::DILocation::get( ctx, line, 0, debug_function ) );
+	}
+
 	void generate_code_state::debug_line( std::uint32_t line ) {
 		if( debug_function and line != 0 ) {
 			builder.SetCurrentDebugLocation( llvm::DILocation::get( ctx, line, 0, debug_function ) );
@@ -199,32 +215,8 @@ namespace daw::basically::compile {
 	}
 
 	void generate_code_state::debug_finish( ) {
-		if( not debug ) {
-			return;
+		if( debug ) {
+			debug->finalize( );
 		}
-		// The functions the compiler makes, such as C's main and the copy and
-		// destroy functions, have no source.  They are given one with no line,
-		// as are their instructions.  Otherwise the lines of code inlined into
-		// them are lost, which at -O2 would be all of Main
-		auto *type = debug->createSubroutineType( debug->getOrCreateTypeArray( { } ) );
-		for( auto &f : *module ) {
-			if( f.isDeclaration( ) or f.getSubprogram( ) ) {
-				continue;
-			}
-			auto *sp = debug->createFunction(
-			  debug_program_file, f.getName( ), { }, debug_program_file, 0, type, 0,
-			  llvm::DINode::FlagArtificial | llvm::DINode::FlagPrototyped,
-			  llvm::DISubprogram::SPFlagDefinition | llvm::DISubprogram::SPFlagLocalToUnit );
-			f.setSubprogram( sp );
-			auto *none = llvm::DILocation::get( ctx, 0, 0, sp );
-			for( auto &block : f ) {
-				for( auto &instruction : block ) {
-					if( not instruction.getDebugLoc( ) ) {
-						instruction.setDebugLoc( none );
-					}
-				}
-			}
-		}
-		debug->finalize( );
 	}
 } // namespace daw::basically::compile

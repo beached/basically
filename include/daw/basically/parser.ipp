@@ -1827,6 +1827,9 @@ namespace daw::basically::parser {
 					while( true ) {
 						if( accept( lex_parts, LexTypes::Mutable ) ) {
 							param->is_mutable = true;
+						} else if( is_word( lex_parts[0], "BYVALUE" ) ) {
+							lex_parts.remove_prefix( );
+							param->by_value = true;
 						} else if( is_word( lex_parts[0], "LENGTH" ) ) {
 							lex_parts.remove_prefix( );
 							param->length_param = expect_identifier(

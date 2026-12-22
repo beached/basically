@@ -9,6 +9,7 @@ project( basically
 include( cmake/test_compiler_options.cmake )
 add_subdirectory( extern )
 add_subdirectory( runtime )
+add_subdirectory( tests/ffi )
 
 find_package( LLVM CONFIG REQUIRED )
 
@@ -99,6 +100,7 @@ foreach( test_source ${PROGRAM_TESTS} )
 	                  "-DLLI=${LLI_EXECUTABLE}"
 	                  "-DUTF8PROC=$<TARGET_FILE:basically_utf8proc>"
 	                  "-DRUNTIME=$<TARGET_FILE:basically_runtime>"
+	                  "-DTEST_LIB=$<TARGET_FILE:basically_test_abi>"
 	                  "-DSOURCE=${test_source}"
 	                  "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests"
 	                  -DMODE=lli
@@ -108,6 +110,7 @@ foreach( test_source ${PROGRAM_TESTS} )
 		add_test( NAME native.${test_name}
 		          COMMAND "${CMAKE_COMMAND}"
 		                  "-DCOMPILER=$<TARGET_FILE:${PROJECT_NAME}>"
+		                  "-DTEST_LIB=$<TARGET_FILE:basically_test_abi>"
 		                  "-DSOURCE=${test_source}"
 		                  "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/native"
 		                  -DMODE=native
@@ -132,5 +135,6 @@ add_test( NAME driver
                   "-DSOURCE=${CMAKE_SOURCE_DIR}/tests/programs/hello_world.bas"
                   "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/driver"
                   -P "${CMAKE_SOURCE_DIR}/tests/driver.cmake" )
-# The tests' programs need utf8proc and the runtime library built before they run
-add_dependencies( ${PROJECT_NAME} basically_utf8proc basically_runtime )
+# The tests' programs need utf8proc, the runtime library and the test library
+# built before they run
+add_dependencies( ${PROJECT_NAME} basically_utf8proc basically_runtime basically_test_abi )

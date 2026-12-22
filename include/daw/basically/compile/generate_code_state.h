@@ -125,6 +125,8 @@ namespace daw::basically::compile {
 		/// Code generated after this has no source location, as in a function
 		/// the compiler makes
 		void debug_end_function( );
+		/// Starts the debug information of C's main, at Main's line
+		void debug_begin_entry( llvm::Function *func, std::uint32_t line );
 		/// Code generated after this is at node's line
 		void debug_location( ast::ASTNode const &node );
 		void debug_line( std::uint32_t line );

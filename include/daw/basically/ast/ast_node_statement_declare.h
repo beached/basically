@@ -20,11 +20,13 @@
 
 namespace daw::basically::ast {
 	/// A parameter of a DECLAREd function:
-	/// ident AS Type {MUTABLE} {LENGTH ident} {CAPACITY ident}
+	/// ident AS Type {MUTABLE} {BYVALUE} {LENGTH ident} {CAPACITY ident}
 	struct ASTNodeDeclareParam : ASTNode {
 		std::string name;
 		ASTNodeExpressionTypeNamePtr type{ };
 		bool is_mutable = false;
+		/// A LAYOUT C class that C takes by value, rather than a pointer to it
+		bool by_value = false;
 		std::string length_param{ };
 		std::string capacity_param{ };
 

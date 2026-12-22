@@ -1102,13 +1102,51 @@ namespace daw::basically::compile {
 		                      ast::ASTNodeStatementFunctionUser const &main ) {
 			auto &ctx = state.ctx;
 			auto &b = state.builder;
-			auto *i8 = llvm::Type::getInt8Ty( ctx );
 			auto *i32 = llvm::Type::getInt32Ty( ctx );
 			auto *i64 = llvm::Type::getInt64Ty( ctx );
 			auto *ptr = llvm::PointerType::getUnqual( ctx );
 			auto const strings_t = state.prog->types.find( "String", 1 );
 			auto const units_t = state.prog->types.find( "Char8", 1 );
 			auto *main_function = state.functions.at( &main );
+
+			state.error_slot = nullptr;
+			state.try_targets.clear( );
+			state.current_function = nullptr;
+			// From Main's body, as debug information makes the parameter look used
+			bool const uses_args = main.params[0]->is_used;
+			// Making the arguments is a function of its own with no debug
+			// information, which a debugger steps over as a whole.  Otherwise
+			// stepping from main goes into malloc, when the C library has debug
+			// information, rather than into Main
+			llvm::Function *make_args = nullptr;
+			if( uses_args ) {
+				make_args = llvm::Function::Create(
+				  llvm::FunctionType::get( llvm::Type::getVoidTy( ctx ), { ptr, i32, ptr }, false ),
+				  llvm::Function::InternalLinkage, "Main.$arguments", state.module.get( ) );
+				make_args->addFnAttr( llvm::Attribute::NoInline );
+				auto *args = make_args->getArg( 0 );
+				auto *argc = make_args->getArg( 1 );
+				auto *argv = make_args->getArg( 2 );
+				b.SetInsertPoint( llvm::BasicBlock::Create( ctx, "entry", make_args ) );
+				b.SetCurrentDebugLocation( llvm::DebugLoc( ) );
+				auto strlen_fn = state.module->getOrInsertFunction(
+				  "strlen", llvm::FunctionType::get( i64, { ptr }, false ) );
+				auto *count = b.CreateSExt( argc, i64, "count" );
+				auto *data = state.allocate_elements( strings_t, count );
+				auto *units = state.create_local( state.llvm_type( units_t ), "units" );
+				state.for_range( llvm::ConstantInt::get( i64, 0 ), count, false, [&]( llvm::Value *i ) {
+					// C's strings end in a 0 and last as long as the program, so the
+					// units borrow them, as those of string literals do
+					auto *c_str = b.CreateLoad( ptr, b.CreateGEP( ptr, argv, { i } ), "c_str" );
+					auto *length = b.CreateCall( strlen_fn, { c_str }, "length" );
+					state.store_array( units, c_str, length, llvm::ConstantInt::get( i64, 0 ) );
+					auto *element = state.element_at( strings_t, data, i );
+					(void)state.call_with( *state.prog->string_from_argument, { units }, nullptr,
+					                       element );
+				} );
+				state.store_array( args, data, count, count );
+				b.CreateRetVoid( );
+			}
 
 			auto *fn = llvm::Function::Create(
 			  llvm::FunctionType::get( i32, { i32, ptr }, false ),
@@ -1118,10 +1156,9 @@ namespace daw::basically::compile {
 			argc->setName( "argc" );
 			argv->setName( "argv" );
 			b.SetInsertPoint( llvm::BasicBlock::Create( ctx, "entry", fn ) );
+			// main is at the line of Main, so that a debugger stops there
+			state.debug_begin_entry( fn, main.line );
 			auto *args = state.create_local( state.llvm_type( strings_t ), "args" );
-			state.error_slot = nullptr;
-			state.try_targets.clear( );
-			state.current_function = nullptr;
 			// Calls Main, and reports an error that escapes it
 			auto call_main = [&] {
 				auto main_args = std::vector<llvm::Value *>{ args };
@@ -1144,36 +1181,21 @@ namespace daw::basically::compile {
 				b.SetInsertPoint( ok );
 				return static_cast<llvm::Value *>( result );
 			};
-			if( main_function->getArg( 0 )->use_empty( ) ) {
+			if( not uses_args ) {
 				// Main does not look at them, so there is no need to make them
 				state.construct_default( strings_t, args );
 				b.CreateRet( call_main( ) );
+				state.debug_end_function( );
 				return;
 			}
-			auto strlen_fn = state.module->getOrInsertFunction(
-			  "strlen", llvm::FunctionType::get( i64, { ptr }, false ) );
-			auto *count = b.CreateSExt( argc, i64, "count" );
-			auto *data = state.allocate_elements( strings_t, count );
-			auto *units = state.create_local( state.llvm_type( units_t ), "units" );
-			state.for_range( llvm::ConstantInt::get( i64, 0 ), count, false, [&]( llvm::Value *i ) {
-				auto *c_str = b.CreateLoad( ptr, b.CreateGEP( ptr, argv, { i } ), "c_str" );
-				auto *length = b.CreateCall( strlen_fn, { c_str }, "length" );
-				auto *copy = state.allocate_elements( units_t, length );
-				b.CreateMemCpy( copy, llvm::MaybeAlign( ), c_str, llvm::MaybeAlign( ),
-				                b.CreateMul( length, llvm::ConstantExpr::getSizeOf( i8 ) ) );
-				state.store_array( units, copy, length, length );
-				state.terminate( units_t, units );
-				auto *element = state.element_at( strings_t, data, i );
-				(void)state.call_with( *state.prog->string_from_argument, { units }, nullptr, element );
-				state.destroy_object( units_t, units );
-			} );
-			state.store_array( args, data, count, count );
+			b.CreateCall( make_args, { args, argc, argv } );
 			auto *result = call_main( );
 			if( not main.params[0]->is_owned ) {
 				// Otherwise Main destroys them
 				state.destroy_object( strings_t, args );
 			}
 			b.CreateRet( result );
+			state.debug_end_function( );
 		}
 
 		/// Removes the functions that main never reaches, such as the parts of the

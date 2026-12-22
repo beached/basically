@@ -1,0 +1,76 @@
+// Copyright (c) Darrell Wright
+//
+// Distributed under the Boost Software License, Version 1.0. (See accompanying
+// file LICENSE or copy at http://www.boost.org/LICENSE_1_0.txt)
+//
+// Official repository: https://github.com/beached/basically
+//
+// Functions that pass and give structs by value, for testing that the
+// compiler follows the C rules for them.  Each shape is handled differently:
+// in memory, in integer registers, in float registers, or in both
+
+// More than 16 bytes: in memory
+struct Big {
+	long long a;
+	long long b;
+	long long c;
+	double d;
+};
+
+struct Big make_big( long long a ) {
+	struct Big result = { a, a * 2, a * 3, (double)a / 2.0 };
+	return result;
+}
+
+long long sum_big( struct Big value ) {
+	return value.a + value.b + value.c + (long long)( value.d * 2.0 );
+}
+
+// An integer and a float in the first 8 bytes, a double in the second
+struct Mixed {
+	int i;
+	float f;
+	double d;
+};
+
+struct Mixed make_mixed( int i ) {
+	struct Mixed result = { i, (float)i + 0.5f, (double)i * 3.0 };
+	return result;
+}
+
+double sum_mixed( struct Mixed value ) {
+	return (double)value.i + (double)value.f + value.d;
+}
+
+// 3 bytes
+struct Small3 {
+	unsigned char a;
+	unsigned char b;
+	unsigned char c;
+};
+
+struct Small3 make_small3( unsigned char a ) {
+	struct Small3 result = { a, (unsigned char)( a + 1 ), (unsigned char)( a + 2 ) };
+	return result;
+}
+
+int sum_small3( struct Small3 value ) {
+	return value.a * 10000 + value.b * 100 + value.c;
+}
+
+// Three floats: two in one register and one in the next on x86-64, and
+// three float registers on AArch64
+struct Floats3 {
+	float a;
+	float b;
+	float c;
+};
+
+struct Floats3 make_floats3( float a ) {
+	struct Floats3 result = { a, a * 2.0f, a * 3.0f };
+	return result;
+}
+
+float sum_floats3( struct Floats3 value, int scale ) {
+	return ( value.a + value.b + value.c ) * (float)scale;
+}

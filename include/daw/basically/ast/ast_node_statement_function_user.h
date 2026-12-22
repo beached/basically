@@ -50,6 +50,8 @@ namespace daw::basically::ast {
 			result->foreign_library = foreign_library;
 			result->foreign_result_length = foreign_result_length;
 			result->foreign_free = foreign_free;
+			result->foreign_c_string_result = foreign_c_string_result;
+			result->foreign_lengths = foreign_lengths;
 			result->owner = owner;
 			result->is_constructor = is_constructor;
 			result->is_destructor = is_destructor;
