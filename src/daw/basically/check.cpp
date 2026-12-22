@@ -4599,6 +4599,20 @@ namespace daw::basically::check {
 				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
 					return constant_value( *b->expression );
 				}
+				if( auto const *cv = dynamic_cast<ASTNodeExpressionConvert const *>( &e ); cv ) {
+					// An integer AS another integer type, when it fits.  One that does not
+					// is a precondition violation, or an error for a literal
+					auto const t = cv->checked_type;
+					if( not t or not is_integer( t ) ) {
+						return std::nullopt;
+					}
+					auto const c = constant_value( *cv->expression );
+					auto const *v = c ? std::get_if<__int128>( &*c ) : nullptr;
+					if( not v or not literal_fits( static_cast<daw::uint128_t>( *v ), t ) ) {
+						return std::nullopt;
+					}
+					return c;
+				}
 				if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( &e ); r and r->value ) {
 					return constant_value( *r->value );
 				}

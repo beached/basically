@@ -19,8 +19,7 @@ class Scaler
 	function Times( factor as Int64 const ) as String
 		calls = calls + 1
 		if std.refl.can_evaluate( factor ) then
-			const size = factor + 0
-			var values as Int64[const size]
+			var values as Int64[const factor]
 			return "known " + ( values.Size( ) * base ) as String + " " + calls as String
 		endif
 		return "running " + ( factor * base ) as String + " " + calls as String
