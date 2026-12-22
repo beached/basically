@@ -250,6 +250,7 @@ namespace daw::basically::ast {
 				case check::TypeKind::Handle:
 				case check::TypeKind::Array:
 				case check::TypeKind::Class:
+				case check::TypeKind::Any:
 					return llvm::Attribute::None;
 				}
 				return llvm::Attribute::None;

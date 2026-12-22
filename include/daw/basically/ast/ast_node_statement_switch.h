@@ -19,10 +19,21 @@
 #include <string>
 
 namespace daw::basically::ast {
-	/// A value, or a range with TO, in a CASE
+	struct ASTNodeExpressionTypeName;
+	struct ASTNodeStatementFunctionUser;
+
+	/// A value, or a range with TO, in a CASE.  In a SWITCH on types, a type
 	struct ASTNodeSwitchCaseValue : ASTNode {
 		ASTNodeExpressionPtr first;
 		ASTNodeExpressionPtr last{ };
+		/// Set by the checking pass.  When the SWITCH's value is not a number or
+		/// a Boolean, the OPERATOR = that compares it with first, and for a range
+		/// the OPERATOR <= calls that check first <= value and value <= last
+		ASTNodeStatementFunctionUser const *equals = nullptr;
+		ASTNodeStatementFunctionUser const *at_least = nullptr;
+		ASTNodeStatementFunctionUser const *at_most = nullptr;
+		/// In a SWITCH on types, the type
+		ASTNodeExpressionTypeName const *type = nullptr;
 
 		explicit constexpr ASTNodeSwitchCaseValue( ASTNodeExpressionPtr value )
 		  : first( std::move( value ) ) {}
@@ -51,6 +62,9 @@ namespace daw::basically::ast {
 	struct ASTNodeSwitchCase : ASTNode {
 		daw::vector<ASTNodeSwitchCaseValuePtr> values;
 		ASTNodeBlockPtr body;
+		/// In a SWITCH on an Any with one type, the type its variable has in the
+		/// body, where the CASE is its declaration.  Set by the checking pass
+		ASTNodeExpressionTypeName const *narrowed = nullptr;
 
 		explicit constexpr ASTNodeSwitchCase(
 		  daw::vector<ASTNodeSwitchCaseValuePtr> case_values,
@@ -83,6 +97,16 @@ namespace daw::basically::ast {
 		/// so the SWITCH can be a jump table.  Otherwise it is a chain of
 		/// comparisons
 		bool constant_cases = false;
+		/// SWITCH TYPEOF( expression ): the CASEs are types, and the one for the
+		/// expression's type is chosen when compiling.  The expression is not
+		/// evaluated
+		bool on_type = false;
+		/// For SWITCH TYPEOF, the CASE chosen, or cases.size( ) for the DEFAULT or
+		/// nothing.  Set by the checking pass
+		std::size_t chosen = 0;
+		/// A SWITCH on an Any, the CATCH that declares it: the CASEs are types,
+		/// chosen by the type of the error.  Set by the checking pass
+		ASTNode const *any_variable = nullptr;
 
 		explicit constexpr ASTNodeStatementSwitch( ASTNodeExpressionPtr expr )
 		  : expression( std::move( expr ) ) {}
@@ -97,6 +121,7 @@ namespace daw::basically::ast {
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
 			auto result =
 			  daw::make_unique<ASTNodeStatementSwitch>( clone_node( expression ) );
+			result->on_type = on_type;
 			for( auto const &c : cases ) {
 				result->cases.push_back( clone_node( c ) );
 			}

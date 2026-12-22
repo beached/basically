@@ -1242,8 +1242,19 @@ namespace daw::basically::parser {
 		/// SWITCH expression ... ENDSWITCH.  SWITCH has been consumed
 		[[nodiscard]] constexpr ast::ASTNodePtr
 		parse_statement_switch( lexer_range &lex_parts, parser_state &state ) {
-			auto result = daw::make_unique<ast::ASTNodeStatementSwitch>(
-			  parse_expression<LexTypes::EndOfLine>( lex_parts, state ) );
+			auto result = [&] {
+				if( accept( lex_parts, LexTypes::TypeOf ) ) {
+					// SWITCH TYPEOF( expression ): the CASEs are types
+					expect( lex_parts, LexTypes::LeftBracket, "Expected ( after TYPEOF" );
+					auto sw = daw::make_unique<ast::ASTNodeStatementSwitch>(
+					  parse_expression<LexTypes::RightBracket>( lex_parts, state ) );
+					expect( lex_parts, LexTypes::RightBracket, "Expected ) at end of TYPEOF" );
+					sw->on_type = true;
+					return sw;
+				}
+				return daw::make_unique<ast::ASTNodeStatementSwitch>(
+				  parse_expression<LexTypes::EndOfLine>( lex_parts, state ) );
+			}( );
 			expect( lex_parts, LexTypes::EndOfLine,
 			        "Expected end of line after SWITCH expression" );
 			while( not accept( lex_parts, LexTypes::EndSwitch ) ) {
@@ -1253,9 +1264,18 @@ namespace daw::basically::parser {
 				if( accept( lex_parts, LexTypes::Case ) ) {
 					auto values = daw::vector<ast::ASTNodeSwitchCaseValuePtr>( );
 					while( true ) {
+						// An array type, e.g. Int64[], in a SWITCH on types.  Other types
+						// are names, which parse as identifiers
+						bool const array_type =
+						  lex_parts[0].type == LexTypes::Identifier and
+						  lex_parts[1].type == LexTypes::LeftSquareBracket and
+						  ( lex_parts[2].type == LexTypes::RightSquareBracket or
+						    lex_parts[2].type == LexTypes::Comma );
 						auto first =
-						  parse_expression<LexTypes::Comma, LexTypes::To, LexTypes::EndOfLine>(
-						    lex_parts, state );
+						  array_type
+						    ? ast::ASTNodeExpressionPtr( parse_type( lex_parts, state ) )
+						    : parse_expression<LexTypes::Comma, LexTypes::To, LexTypes::EndOfLine>(
+						        lex_parts, state );
 						if( accept( lex_parts, LexTypes::To ) ) {
 							values.push_back( daw::make_unique<ast::ASTNodeSwitchCaseValue>(
 							  std::move( first ),

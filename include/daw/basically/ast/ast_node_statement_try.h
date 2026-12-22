@@ -29,6 +29,9 @@ namespace daw::basically::ast {
 		/// The type it catches, or null when it catches anything.  Set by the
 		/// checking pass
 		ASTNodeExpressionTypeName const *checked_type = nullptr;
+		/// The type of its variable: checked_type, or Any when it catches
+		/// anything.  Set by the checking pass
+		ASTNodeExpressionTypeName const *variable_type = nullptr;
 
 		explicit ASTNodeCatch( ) = default;
 

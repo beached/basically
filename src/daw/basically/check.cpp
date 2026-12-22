@@ -176,6 +176,11 @@ namespace daw::basically::check {
 			std::map<ASTNodeStatementFunctionUser const *, CheckState> states{ };
 			std::map<std::string, ASTNodeStatementFunctionUser *> instance_cache{ };
 			function_context *ctx = nullptr;
+			/// Any can be named only as the type of a CATCH
+			bool allow_any = false;
+			/// The expression being checked that can be an Any: the value of a
+			/// THROW, IS or SWITCH
+			ASTNodeExpression const *any_allowed = nullptr;
 
 			// ************************************************************
 			// Errors
@@ -701,7 +706,20 @@ namespace daw::basically::check {
 				fail_if( not result, std::format( "Unknown type {}",
 				                                  name->display_name( ) ) );
 				fail_if( result->rank > 1, "Multidimensional arrays are not supported yet" );
+				fail_if( is_any( result ) and ( result->rank > 0 or not allow_any ),
+				         "Any can only be the type of a CATCH variable: CATCH( e AS Any ), or "
+				         "CATCH( e )" );
 				return result;
+			}
+
+			[[nodiscard]] static bool is_any( TypePtr t ) {
+				return t and get_type_info( t ).kind == TypeKind::Any;
+			}
+
+			/// The CATCH an Any expression names
+			[[nodiscard]] static ASTNode const *any_variable( ASTNodeExpression const &e ) {
+				auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &e );
+				return id ? id->declaration : nullptr;
 			}
 
 			[[nodiscard]] static TypePtr decl_type( ASTNode const *decl ) {
@@ -719,7 +737,10 @@ namespace daw::basically::check {
 					return c->value->checked_type;
 				}
 				if( auto const *c = dynamic_cast<ASTNodeCatch const *>( decl ); c ) {
-					return c->checked_type;
+					return c->variable_type;
+				}
+				if( auto const *c = dynamic_cast<ASTNodeSwitchCase const *>( decl ); c ) {
+					return c->narrowed;
 				}
 				if( auto const *fe = dynamic_cast<ASTNodeStatementLoopForEach const *>( decl );
 				    fe ) {
@@ -902,6 +923,7 @@ namespace daw::basically::check {
 				case TypeKind::CodePoint:
 				case TypeKind::Array:
 				case TypeKind::Class:
+				case TypeKind::Any:
 					return false;
 				}
 				return false;
@@ -2060,9 +2082,17 @@ namespace daw::basically::check {
 					return check_call( *p, hint );
 				}
 				if( auto *p = dynamic_cast<ASTNodeExpressionIsType *>( &e ); p ) {
+					any_allowed = p->expression.get( );
 					auto t = check_expr( *p->expression, nullptr );
 					fail_if( not t, "IS needs an expression with a value" );
-					p->result = t == resolve_type( *p->type );
+					auto const tested = resolve_type( *p->type );
+					if( is_any( t ) ) {
+						// Tested when the program runs, by the error's type
+						p->any_variable = any_variable( *p->expression );
+						p->tested = tested;
+						return prog.types.get( "Boolean" );
+					}
+					p->result = t == tested;
 					return prog.types.get( "Boolean" );
 				}
 				if( auto *p = dynamic_cast<ASTNodeExpressionIndex *>( &e ); p ) {
@@ -2098,7 +2128,11 @@ namespace daw::basically::check {
 			}
 
 			TypePtr check_expr( ASTNodeExpression &e, TypePtr hint ) {
+				auto const *any_allowed_here = std::exchange( any_allowed, nullptr );
 				auto t = check_expr_impl( e, hint );
+				fail_if( is_any( t ) and &e != any_allowed_here,
+				         "An Any can only be thrown again with THROW, tested with IS, or be the "
+				         "value of a SWITCH whose CASEs are types" );
 				e.checked_type = t;
 				require_unsafe_for( t );
 				return t;
@@ -2183,6 +2217,9 @@ namespace daw::basically::check {
 			[[nodiscard]] static std::optional<bool>
 			known_from_types( ASTNodeExpression const &e ) {
 				if( auto const *is = dynamic_cast<ASTNodeExpressionIsType const *>( &e ); is ) {
+					if( is->any_variable ) {
+						return std::nullopt;
+					}
 					return is->result;
 				}
 				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
@@ -2292,11 +2329,118 @@ namespace daw::basically::check {
 				prog.warnings.push_back( std::move( message ) );
 			}
 
+			/// A CASE value in a SWITCH on types
+			[[nodiscard]] TypePtr case_type( ASTNodeSwitchCaseValue &v ) {
+				fail_if( static_cast<bool>( v.last ), "A CASE of types cannot be a range" );
+				if( auto *name = dynamic_cast<ASTNodeExpressionTypeName *>( v.first.get( ) ); name ) {
+					return resolve_type( *name );
+				}
+				auto const *id = dynamic_cast<ASTNodeIdentifier const *>( v.first.get( ) );
+				auto const t = id ? find_type( id->identifier_name, 0 ) : nullptr;
+				fail_if( not t, "A CASE in a SWITCH on types needs a type" );
+				fail_if( is_any( t ), "A CASE cannot be Any; use DEFAULT" );
+				return t;
+			}
+
+			/// SWITCH TYPEOF( expression ): the CASE for its type is chosen now, and
+			/// is all that remains.  The others are not checked, as in a generic
+			/// function they need not make sense for its types
+			void check_switch_typeof( ASTNodeStatementSwitch &sw ) {
+				auto const t = check_expr( *sw.expression, nullptr );
+				fail_if( not t, "TYPEOF needs an expression with a value" );
+				sw.chosen = sw.cases.size( );
+				auto seen = std::set<TypePtr>( );
+				for( std::size_t n = 0; n < sw.cases.size( ); ++n ) {
+					for( auto &v : sw.cases[n]->values ) {
+						auto const ct = case_type( *v );
+						fail_if( not seen.insert( ct ).second,
+						         std::format( "{} is in more than one CASE", type_name( ct ) ) );
+						if( ct == t ) {
+							sw.chosen = n;
+						}
+					}
+				}
+				auto chosen = sw.chosen < sw.cases.size( ) ? std::move( sw.cases[sw.chosen]->body )
+				                                           : std::move( sw.default_body );
+				sw.cases.clear( );
+				sw.default_body = std::move( chosen );
+				if( sw.default_body ) {
+					check_stmt( *sw.default_body );
+				}
+			}
+
+			/// SWITCH on an Any: the CASEs are types, and a CASE with one type sees the
+			/// variable as that type
+			void check_switch_any( ASTNodeStatementSwitch &sw ) {
+				sw.any_variable = any_variable( *sw.expression );
+				auto const *id = dynamic_cast<ASTNodeIdentifier const *>( sw.expression.get( ) );
+				fail_if( not sw.any_variable or not id, "Unexpected Any that is not a CATCH variable" );
+				auto seen = std::set<TypePtr>( );
+				for( auto &c : sw.cases ) {
+					for( auto &v : c->values ) {
+						v->type = case_type( *v );
+						fail_if( not seen.insert( v->type ).second,
+						         std::format( "{} is in more than one CASE", type_name( v->type ) ) );
+						// The type is all that is needed
+						v->first = nullptr;
+					}
+					ctx->scopes.emplace_back( );
+					if( c->values.size( ) == 1 ) {
+						c->narrowed = c->values[0]->type;
+						require_unsafe_for( c->narrowed );
+						declare( id->identifier_name, c.get( ) );
+					}
+					check_stmt( *c->body );
+					ctx->scopes.pop_back( );
+				}
+				if( sw.default_body ) {
+					check_stmt( *sw.default_body );
+				}
+			}
+
+			/// The OPERATOR that compares a SWITCH's value, whose type has no
+			/// comparisons of its own
+			[[nodiscard]] ASTNodeStatementFunctionUser const *
+			switch_operator( std::string const &name, ASTNodeExpression *left,
+			                 ASTNodeExpression *right, TypePtr t ) {
+				auto *f = resolve_call( name, true, { left, right }, nullptr );
+				fail_if( f->checked_result_type != prog.types.get( "Boolean" ),
+				         std::format( "SWITCH on a {} needs OPERATOR {} to give a Boolean", type_name( t ),
+				                      name ) );
+				return f;
+			}
+
 			void check_switch( ASTNodeStatementSwitch &sw ) {
+				if( sw.on_type ) {
+					check_switch_typeof( sw );
+					return;
+				}
+				any_allowed = sw.expression.get( );
 				auto t = check_expr( *sw.expression, nullptr );
 				fail_if( not t, "SWITCH needs a value" );
-				fail_if( not is_numeric( t ) and not is_boolean( t ),
-				         std::format( "SWITCH on a {} is not supported yet", type_name( t ) ) );
+				if( is_any( t ) ) {
+					check_switch_any( sw );
+					return;
+				}
+				if( not is_numeric( t ) and not is_boolean( t ) ) {
+					// Compared with its OPERATOR =, and a range with OPERATOR <=
+					for( auto &c : sw.cases ) {
+						for( auto &v : c->values ) {
+							fail_if( not check_expr( *v->first, t ), "A CASE value needs a value" );
+							v->equals = switch_operator( "=", sw.expression.get( ), v->first.get( ), t );
+							if( v->last ) {
+								fail_if( not check_expr( *v->last, t ), "A CASE value needs a value" );
+								v->at_least = switch_operator( "<=", v->first.get( ), sw.expression.get( ), t );
+								v->at_most = switch_operator( "<=", sw.expression.get( ), v->last.get( ), t );
+							}
+						}
+						check_stmt( *c->body );
+					}
+					if( sw.default_body ) {
+						check_stmt( *sw.default_body );
+					}
+					return;
+				}
 				bool all_constant = is_integer( t );
 				for( auto &c : sw.cases ) {
 					for( auto &v : c->values ) {
@@ -2436,18 +2580,22 @@ namespace daw::basically::check {
 				bool catches_all = false;
 				for( auto &c : t.catches ) {
 					fail_if( catches_all, "A CATCH that catches anything must be the last" );
-					fail_if( not c->variable.empty( ) and not c->type,
-					         std::format( "CATCH( {} ) without a type would be an Any, which is not "
-					                      "supported yet.  Give its type, or CATCH without a variable "
-					                      "and THROW to throw it again",
-					                      c->variable ) );
+					auto ct = TypePtr( nullptr );
 					if( c->type ) {
-						auto const ct = resolve_type( *c->type );
+						allow_any = true;
+						ct = resolve_type( *c->type );
+						allow_any = false;
+					}
+					if( ct and not is_any( ct ) ) {
 						fail_if( not seen.insert( ct ).second,
 						         std::format( "There are two CATCH blocks for {}", type_name( ct ) ) );
 						c->checked_type = ct;
+						c->variable_type = ct;
 					} else {
+						// Without a type, or AS Any, it catches anything, and its variable
+						// is an Any
 						catches_all = true;
+						c->variable_type = prog.types.get( "Any" );
 					}
 					ctx->scopes.emplace_back( );
 					if( not c->variable.empty( ) ) {
@@ -2476,8 +2624,16 @@ namespace daw::basically::check {
 					t.rethrows = ctx->catches.back( );
 					return;
 				}
+				any_allowed = t.value.get( );
 				auto const thrown = check_expr( *t.value, nullptr );
 				fail_if( not thrown, "THROW needs a value" );
+				if( is_any( thrown ) ) {
+					// The original error, with its type, as THROW without a value in
+					// its CATCH
+					t.rethrows = dynamic_cast<ASTNodeCatch const *>( any_variable( *t.value ) );
+					fail_if( not t.rethrows, "Unexpected Any that is not a CATCH variable" );
+					return;
+				}
 				auto &types = prog.thrown_types;
 				if( std::find( types.begin( ), types.end( ), thrown ) == types.end( ) ) {
 					types.push_back( thrown );
@@ -3456,7 +3612,7 @@ namespace daw::basically::check {
 					return;
 				}
 				if( auto const *t = dynamic_cast<ASTNodeStatementThrow const *>( n ); t ) {
-					if( t->value ) {
+					if( t->value and not t->rethrows ) {
 						throws_of( t->value.get( ), out, walk );
 						out.insert( t->value->checked_type );
 					} else if( t->rethrows->checked_type ) {

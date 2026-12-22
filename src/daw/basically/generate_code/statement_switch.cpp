@@ -8,6 +8,7 @@
 
 #include "daw/basically/ast/ast_node_statement_function_user.h"
 #include "daw/basically/ast/ast_node_statement_switch.h"
+#include "daw/basically/check.h"
 #include "daw/basically/compile/generate_code_state.h"
 
 #include <llvm/ADT/StringExtras.h>
@@ -146,6 +147,80 @@ namespace daw::basically::ast {
 			return b.CreateAnd( low, high );
 		}
 
+		/// A value for a parameter of an OPERATOR that compares the SWITCH's value
+		[[nodiscard]] llvm::Value *operand( compile::generate_code_state &state,
+		                                    check::TypePtr param, ASTNodeExpression const *e,
+		                                    llvm::Value *value, check::TypePtr t ) {
+			if( not e ) {
+				// The SWITCH's value, a pointer to an object or a number
+				return check::is_object( t ) ? value : state.widen( value, t, param );
+			}
+			if( check::is_object( param ) ) {
+				return state.root_of( *e ) ? state.address_of( *e ) : state.object_temporary( *e );
+			}
+			return state.generate_as( *e, param );
+		}
+
+		/// Calls an OPERATOR that compares, where a null expression is the
+		/// SWITCH's value
+		[[nodiscard]] llvm::Value *compare( compile::generate_code_state &state,
+		                                    ASTNodeStatementFunctionUser const &f,
+		                                    ASTNodeExpression const *left,
+		                                    ASTNodeExpression const *right, llvm::Value *value,
+		                                    check::TypePtr t ) {
+			auto *l = operand( state, f.params[0]->checked_type, left, value, t );
+			auto *r = operand( state, f.params[1]->checked_type, right, value, t );
+			return state.call_with( f, { l, r }, nullptr, nullptr, false );
+		}
+
+		/// The value is not a number: each CASE value is compared with OPERATOR =,
+		/// or for a range OPERATOR <=, in order
+		[[nodiscard]] llvm::Value *matches_by_operator( compile::generate_code_state &state,
+		                                                ASTNodeSwitchCaseValue const &v,
+		                                                llvm::Value *value, check::TypePtr t ) {
+			auto &b = state.builder;
+			auto const mark = state.temporaries.size( );
+			llvm::Value *result = nullptr;
+			if( not v.last ) {
+				result = compare( state, *v.equals, nullptr, v.first.get( ), value, t );
+			} else {
+				auto *low = compare( state, *v.at_least, v.first.get( ), nullptr, value, t );
+				auto *high = compare( state, *v.at_most, nullptr, v.last.get( ), value, t );
+				result = b.CreateAnd( low, high );
+			}
+			state.flush_temporaries( mark );
+			return result;
+		}
+
+		/// A SWITCH on an Any: an LLVM switch on the type of its error.  A CASE
+		/// with one type sees the error as that type
+		void generate_any( compile::generate_code_state &state, ASTNodeStatementSwitch const &sw,
+		                   llvm::BasicBlock *otherwise, llvm::BasicBlock *end ) {
+			auto &b = state.builder;
+			auto *f = b.GetInsertBlock( )->getParent( );
+			auto *held = state.storage.at( sw.any_variable );
+			auto *tag = b.CreateLoad( b.getInt64Ty( ), state.error_tag( held ) );
+			auto *instruction = b.CreateSwitch( tag, otherwise );
+			auto const &types = state.prog->thrown_types;
+			for( auto const &c : sw.cases ) {
+				auto *body = llvm::BasicBlock::Create( state.ctx, "case", f );
+				for( auto const &v : c->values ) {
+					if( std::find( types.begin( ), types.end( ), v->type ) != types.end( ) ) {
+						instruction->addCase( b.getInt64( state.tag_of( v->type ) ), body );
+					}
+				}
+				b.SetInsertPoint( body );
+				if( c->narrowed ) {
+					// The error itself, which the CATCH still holds
+					state.storage[c.get( )] = state.error_value( held );
+				}
+				(void)c->body->generate_code( state );
+				if( not state.block_terminated( ) ) {
+					b.CreateBr( end );
+				}
+			}
+		}
+
 		/// Otherwise each CASE value is compared in order, and the first match
 		/// runs its CASE
 		void generate_comparisons( compile::generate_code_state &state,
@@ -158,7 +233,9 @@ namespace daw::basically::ast {
 				auto *body = llvm::BasicBlock::Create( state.ctx, "case", f );
 				for( auto const &v : c->values ) {
 					auto *next = llvm::BasicBlock::Create( state.ctx, "case.next", f );
-					b.CreateCondBr( matches( state, *v, value, t ), body, next );
+					b.CreateCondBr( v->equals ? matches_by_operator( state, *v, value, t )
+					                          : matches( state, *v, value, t ),
+					                body, next );
 					b.SetInsertPoint( next );
 				}
 				auto *after = b.GetInsertBlock( );
@@ -177,9 +254,30 @@ namespace daw::basically::ast {
 	  compile::generate_code_state &state ) const {
 		auto &b = state.builder;
 		auto *f = b.GetInsertBlock( )->getParent( );
-		auto const mark = state.temporaries.size( );
-		auto *value = expression->generate_code( state );
-		state.flush_temporaries( mark );
+		if( on_type ) {
+			// SWITCH TYPEOF: the checking pass left only the chosen CASE, and the
+			// expression is not evaluated
+			if( default_body ) {
+				(void)default_body->generate_code( state );
+			}
+			return nullptr;
+		}
+		auto const t = expression->checked_type;
+		llvm::Value *value = nullptr;
+		// A value that is an object is kept until the SWITCH ends, as the CASEs
+		// compare it.  A variable is used where it is
+		bool const kept_object = not any_variable and check::is_object( t ) and not state.root_of( *expression );
+		if( kept_object ) {
+			state.push_scope( );
+			value = state.create_local( state.llvm_type( t ), "switch.value" );
+			state.generate_into( *expression, value );
+			state.add_cleanup( value, t, nullptr );
+		} else if( not any_variable ) {
+			auto const mark = state.temporaries.size( );
+			value = check::is_object( t ) ? state.address_of( *expression )
+			                              : expression->generate_code( state );
+			state.flush_temporaries( mark );
+		}
 		auto *end = llvm::BasicBlock::Create( state.ctx, "switch.end" );
 		auto *otherwise = end;
 		auto *default_block = default_body
@@ -188,7 +286,9 @@ namespace daw::basically::ast {
 		if( default_block ) {
 			otherwise = default_block;
 		}
-		if( constant_cases and
+		if( any_variable ) {
+			generate_any( state, *this, otherwise, end );
+		} else if( constant_cases and
 		    ranges_fit_jump_table( state, *this, expression->checked_type ) ) {
 			generate_jump_table( state, *this, value, otherwise, end );
 		} else {
@@ -207,6 +307,11 @@ namespace daw::basically::ast {
 		if( llvm::pred_empty( end ) ) {
 			// Every CASE and the DEFAULT left with BREAK, CONTINUE or RETURN
 			b.CreateUnreachable( );
+		} else if( kept_object ) {
+			state.emit_cleanups( state.scopes.size( ) - 1 );
+		}
+		if( kept_object ) {
+			state.pop_scope( );
 		}
 		return nullptr;
 	}

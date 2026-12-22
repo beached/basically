@@ -147,6 +147,17 @@ namespace daw::basically::compile {
 		case check::TypeKind::Handle:
 			return debug_types[t] =
 			         debug->createPointerType( nullptr, layout.getPointerSizeInBits( ), 0, std::nullopt, name );
+		case check::TypeKind::Any: {
+			// The type of the error, as a number, and the error
+			auto *any = debug->createStructType(
+			  debug_unit, name, debug_program_file, 0, bits_of( error_type( ) ), 128,
+			  llvm::DINode::FlagZero, nullptr, debug->getOrCreateArray( { } ) );
+			auto const int64 = prog->types.find( "Int64", 0 );
+			auto *tag = debug->createMemberType( any, "type", debug_program_file, 0, 64, 64, 0,
+			                                     llvm::DINode::FlagZero, debug_type( int64 ) );
+			debug->replaceArrays( any, debug->getOrCreateArray( { tag } ) );
+			return debug_types[t] = any;
+		}
 		case check::TypeKind::Array:
 		case check::TypeKind::Class:
 			break;

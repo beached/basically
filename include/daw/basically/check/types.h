@@ -33,7 +33,10 @@ namespace daw::basically::check {
 		/// It is unsafe: only UNSAFE functions can use it
 		Handle,
 		Array,
-		Class
+		Class,
+		/// Any type: the error a CATCH without a type catches.  It is the error
+		/// with its type, and is only the type of a CATCH variable
+		Any
 	};
 
 	struct type_info {
@@ -66,7 +69,8 @@ namespace daw::basically::check {
 		  { "Byte", { TypeKind::Byte, 8 } },
 		  { "Char8", { TypeKind::Char8, 8 } },
 		  { "CodePoint", { TypeKind::CodePoint, 32 } },
-		  { "Handle", { TypeKind::Handle, 64 } } };
+		  { "Handle", { TypeKind::Handle, 64 } },
+		  { "Any", { TypeKind::Any, 0 } } };
 		for( auto const &e : entries ) {
 			if( e.name == name ) {
 				result = e.info;
@@ -104,6 +108,7 @@ namespace daw::basically::check {
 		case TypeKind::Handle:
 		case TypeKind::Array:
 		case TypeKind::Class:
+		case TypeKind::Any:
 			return false;
 		}
 		return false;
@@ -144,6 +149,7 @@ namespace daw::basically::check {
 		case TypeKind::Handle:
 		case TypeKind::Array:
 		case TypeKind::Class:
+		case TypeKind::Any:
 			return false;
 		}
 		return false;
@@ -189,6 +195,7 @@ namespace daw::basically::check {
 		case TypeKind::CodePoint:
 		case TypeKind::Handle:
 		case TypeKind::Class:
+		case TypeKind::Any:
 			return false;
 		}
 		return false;
@@ -238,6 +245,7 @@ namespace daw::basically::check {
 		case TypeKind::Handle:
 		case TypeKind::Array:
 		case TypeKind::Class:
+		case TypeKind::Any:
 			// Different classes do not convert; the same class is the identity
 			return false;
 		}

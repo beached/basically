@@ -63,6 +63,10 @@ namespace daw::basically::ast {
 		/// Whether the expression has the type, worked out by the checking pass.
 		/// Types are known at compile time, so IS is a constant
 		bool result = false;
+		/// Except for an Any: the CATCH that declares it, whose error's type is
+		/// tested when the program runs, and the type it is tested for
+		ASTNode const *any_variable = nullptr;
+		ASTNodeExpressionTypeName const *tested = nullptr;
 
 		explicit constexpr ASTNodeExpressionIsType(
 		  ASTNodeExpressionPtr expr, ASTNodeExpressionTypeNamePtr test_type )

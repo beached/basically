@@ -50,6 +50,9 @@ namespace daw::basically::compile {
 			return array_type( );
 		case check::TypeKind::Class:
 			return class_type( t );
+		case check::TypeKind::Any:
+			// The error, with its type
+			return error_type( );
 		}
 		not_implemented( );
 	}
@@ -83,6 +86,7 @@ namespace daw::basically::compile {
 		case check::TypeKind::Handle:
 		case check::TypeKind::Array:
 		case check::TypeKind::Class:
+		case check::TypeKind::Any:
 			break;
 		}
 		not_implemented( );
@@ -638,6 +642,8 @@ namespace daw::basically::compile {
 			return true;
 		case check::TypeKind::Class:
 			return class_info( t ).needs_destroy;
+		case check::TypeKind::Any:
+			return true;
 		case check::TypeKind::Boolean:
 		case check::TypeKind::SignedInteger:
 		case check::TypeKind::UnsignedInteger:

@@ -220,6 +220,37 @@ private var n as Int64    ' a private class member
   * A constant value listed in more than one `case` is a compile error
   * There is no fallthrough.  An empty `case` is a compile error; list the values together instead
   * When every `case` value is a constant integer, `switch` compiles to a jump table; otherwise it is lowered to an `if`...`elseif` chain
+  * A value that is not a number or a `Boolean`, such as a `String`, is compared with its `operator =`, and a range with `operator <=`, in the order the `case`s are written.  A value that is made, such as a function's result, is made once and kept until the `switch` ends
+* `switch e`, where `e` is an `Any`, has types as its `case` values, and runs the `case` for the type of the error, e.g. `case ErrorType` or `case String, Int64`.  In a `case` with one type, `e` has that type
+* `switch typeof( expression )` also has types as its `case` values.  The `case` for the expression's type is chosen when compiling, and the expression is not evaluated.  The others are not checked, so in a generic function each can use what only its type has
+
+```basic
+try
+  ReadSettings( )
+catch( e as Int16 )
+  ' Before the catch for anything, so it handles an Int16
+catch( e )
+  switch e
+  case ErrorType
+    std.io.PrintError( e.Message( ) )
+  case String, Int64
+    std.io.PrintError( "Unexpected text or number" )
+  default
+    throw e
+  endswitch
+endtry
+
+function Describe( value ) as String
+  switch typeof( value )
+  case Int32, Int64
+    return "integer " + value as String
+  case String
+    return "text " + value
+  default
+    return "something else"
+  endswitch
+endfunction
+```
 
 ### Functions
 * `function identifier( {parameter{, parameter...}} ) {as ReturnType}` ... `endfunction`
@@ -348,8 +379,9 @@ Here is a class with 2 members `x` and `y`. The constructor is generic and tries
 ### Errors
 * Errors are communicated via exceptions that are thrown via `throw value`.  Any type can be thrown
 * The error is caught via `try`...BLOCK...`catch{( error_variable {as Type} )}`...`finally`...BLOCK...`endtry`
-  * There can be multiple `catch` clauses; the first whose type matches the thrown value handles it
-  * A `catch` without a type, or with `as Any`, catches anything.  The error variable then has the type `Any`, which can be inspected via reflection.  `Any` can only be used as the type of a `catch` error variable
+  * There can be multiple `catch` clauses; the first whose type matches the thrown value handles it, so a `catch` for a type before a `catch` for anything handles that type
+  * A `catch` without a type, or with `as Any`, catches anything and must be the last.  The error variable then has the type `Any`, which holds the error with its type.  `Any` can only be used as the type of a `catch` error variable
+  * An `Any` can be thrown again, tested with `e is Type`, or be the value of a `switch` whose `case`s are types (see [Flow Control](#flow-control)).  Nothing else can be done with it, such as giving it to a variable or a function
   * Throwing an `Any`, e.g. `throw e`, is the same as throwing the original value with its original type
 * `throw` with no value inside a `catch` rethrows the caught value
 * The error propagates up the stack until it is caught.  Destructors are run as it leaves each scope
@@ -357,7 +389,6 @@ Here is a class with 2 members `x` and `y`. The constructor is generic and tries
 * A `finally` runs however its `try` is left: at its end, by an error, or by `return`, `break` or `continue`.  The objects of the `try` are destroyed before it runs.  It cannot itself throw, `return`, or `break` or `continue` out of it, as it also runs while an error leaves
 * What runs while an error leaves, or what the compiler calls on its own, cannot throw: destructors and copy constructors.  An error in them must be caught inside them.  So far the same goes for default constructors and the values of member variables, which arrays and classes use to make objects
 * A constructor that throws has not made its object: its destructor does not run, but its member variables are destroyed
-* Not implemented yet: `Any`, so `catch( e )` needs a type.  `catch` without a variable catches anything, and `throw` in it throws it again
 * A thrown value is an ordinary value.  Like other objects, it is constructed at the highest point in the stack needed to ensure its lifetime, i.e. in the frame that catches it, taking rethrows into account.  Throwing a `mutable` parameter throws a copy
 * Bugs and precondition violations, such as an out of range index, `Pop()` on an empty array, or running out of memory, are not exceptions.  They print a stack trace and terminate the program without running destructors
 

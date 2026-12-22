@@ -17,7 +17,7 @@ namespace daw::basically::ast {
 		auto &b = state.builder;
 		auto *slot = state.current_error_slot( );
 		auto *thrown = state.error_value( slot );
-		if( value ) {
+		if( value and not rethrows ) {
 			auto const t = value->checked_type;
 			if( check::is_object( t ) ) {
 				// Made aside first, as making it can throw into the slot too, then
@@ -122,7 +122,7 @@ namespace daw::basically::ast {
 				}
 				state.storage[c.get( )] = held;
 				if( not c->variable.empty( ) ) {
-					state.debug_variable( *c, c->variable, t, held, 0 );
+					state.debug_variable( *c, c->variable, c->variable_type, held, 0 );
 				}
 				b.CreateStore( b.getInt64( 0 ), state.error_tag( slot ) );
 				(void)c->body->generate_code( state );
