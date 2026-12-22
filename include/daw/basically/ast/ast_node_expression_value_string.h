@@ -26,6 +26,9 @@ namespace daw::basically::ast {
 		/// ASCII without "\r\n".  Set by the checking pass
 		std::string units{ };
 		bool is_ascii = false;
+		/// False when value is already the units, for text the compiler made,
+		/// such as a String CONST built from others
+		bool escaped = true;
 
 		[[nodiscard]] constexpr ValueType value_type( ) const noexcept override {
 			return ValueType::String;
@@ -52,6 +55,7 @@ namespace daw::basically::ast {
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
 			auto result = daw::make_unique<ASTNodeExpressionValueString>( value );
 			result->m_is_constant = m_is_constant;
+			result->escaped = escaped;
 			return result;
 		}
 	};

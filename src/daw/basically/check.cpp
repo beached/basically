@@ -2672,7 +2672,7 @@ namespace daw::basically::check {
 					return prog.types.get( "Boolean" );
 				}
 				if( auto *p = dynamic_cast<ASTNodeExpressionValueString *>( &e ); p ) {
-					p->units = literal_units( p->value );
+					p->units = p->escaped ? literal_units( p->value ) : p->value;
 					p->is_ascii = p->units.find( "\r\n" ) == std::string::npos;
 					for( char c : p->units ) {
 						p->is_ascii = p->is_ascii and static_cast<unsigned char>( c ) < 0x80U;
@@ -3018,6 +3018,34 @@ namespace daw::basically::check {
 					return constant( std::is_gt( order ) );
 				}
 				return constant( std::is_gteq( order ) );
+			}
+
+			/// The units of a checked String expression the compiler can work out:
+			/// literals, String CONSTs, reflection answers, and + of them
+			[[nodiscard]] std::optional<std::string> constant_text( ASTNodeExpression const &e ) const {
+				if( auto const *v = dynamic_cast<ASTNodeExpressionValueString const *>( &e ); v ) {
+					return v->units;
+				}
+				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
+					return constant_text( *b->expression );
+				}
+				if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( &e ); r and r->value ) {
+					return constant_text( *r->value );
+				}
+				if( auto const *i = dynamic_cast<ASTNodeIdentifier const *>( &e ); i ) {
+					auto const *c = dynamic_cast<ASTNodeStatementConst const *>( i->declaration );
+					return c ? constant_text( *c->value ) : std::nullopt;
+				}
+				auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e );
+				if( op and op->identifier == "+" and op->left and op->right and
+				    op->left->checked_type == prog.string_type and op->right->checked_type == prog.string_type ) {
+					auto l = constant_text( *op->left );
+					auto r = constant_text( *op->right );
+					if( l and r ) {
+						return *l + *r;
+					}
+				}
+				return std::nullopt;
 			}
 
 			/// The value of a checked Boolean expression when it is a constant: TRUE
@@ -3643,11 +3671,24 @@ namespace daw::basically::check {
 				if( auto *p = dynamic_cast<ASTNodeStatementConst *>( &n ); p ) {
 					auto t = check_expr( *p->value, nullptr );
 					fail_if( not t, std::format( "CONST {} needs a value", p->name ) );
-					// A String constant is a literal, which is made where it is used
+					// A String constant is a literal, which is made where it is used.  One
+					// built from others becomes the literal of its text
+					if( t == prog.string_type and
+					    not dynamic_cast<ASTNodeExpressionValueString const *>( p->value.get( ) ) ) {
+						fail_if( not constant_text( *p->value ),
+						         std::format( "CONST {} needs text the compiler can work out: literals, other "
+						                      "String CONSTs, and + of them",
+						                      p->name ) );
+						auto text = daw::make_unique<ASTNodeExpressionValueString>( *constant_text( *p->value ) );
+						text->escaped = false;
+						text->line = p->line;
+						text->file = p->file;
+						(void)check_expr( *text, nullptr );
+						p->value = std::move( text );
+					}
 					fail_if( ( is_aggregate( t ) or is_class( t ) ) and
 					           not dynamic_cast<ASTNodeExpressionValueString const *>( p->value.get( ) ),
-					         "Array and class constants, and String constants other than a "
-					         "literal, are not supported yet" );
+					         "Array and class constants are not supported yet" );
 					declare( p->name, p );
 					return;
 				}

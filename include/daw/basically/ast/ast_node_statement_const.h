@@ -36,6 +36,11 @@ namespace daw::basically::ast {
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
 			return daw::make_unique<ASTNodeStatementConst>( name, clone_node( value ) );
 		}
+
+		/// A CONST has no code of its own: its value is made where it is used
+		[[nodiscard]] llvm::Value *generate_code( compile::generate_code_state & ) const override {
+			return nullptr;
+		}
 	};
 	using ASTNodeStatementConstPtr = daw::unique_ptr<ASTNodeStatementConst>;
 } // namespace daw::basically::ast
