@@ -44,6 +44,10 @@ namespace daw::basically::ast {
 		/// A type that a reflection query gives, std.refl.typeof( x ) or
 		/// std.refl.elementtype( T ), or null for a named type
 		ASTNodeExpressionPtr computed{ };
+		/// For a type made from a generic class, Name( of Type, ... ), the types.
+		/// The checking pass's interned type of one has the whole text as its
+		/// identifier instead
+		daw::vector<daw::unique_ptr<ASTNodeExpressionTypeName>> type_args{ };
 		/// For a fixed array, Type[const 3, 4], the size of each dimension as
 		/// written, which the checking pass works out
 		daw::vector<ASTNodeExpressionPtr> extent_exprs{ };
@@ -73,6 +77,13 @@ namespace daw::basically::ast {
 		/// The name as written in source, e.g. Int32[,] or Int32[const 3, 4]
 		[[nodiscard]] std::string display_name( ) const {
 			auto result = identifier;
+			if( not type_args.empty( ) ) {
+				result += "( of ";
+				for( std::size_t n = 0; n < type_args.size( ); ++n ) {
+					result += ( n == 0 ? "" : ", " ) + type_args[n]->display_name( );
+				}
+				result += " )";
+			}
 			if( not extents.empty( ) ) {
 				result += "[const ";
 				for( std::size_t n = 0; n < extents.size( ); ++n ) {
@@ -91,4 +102,22 @@ namespace daw::basically::ast {
 	};
 	using ASTNodeExpressionTypeNamePtr =
 	  daw::unique_ptr<ASTNodeExpressionTypeName>;
+
+	/// An argument for a Type CONST parameter, which is a type, not a value.
+	/// The checking pass takes them out of a call's arguments, as only the
+	/// function chosen depends on them.  position is where it was among them
+	struct TypeArgument {
+		std::size_t position = 0;
+		ASTNodeExpressionTypeNamePtr type{ };
+		ASTNodeExpressionTypeName const *checked = nullptr;
+	};
+
+	[[nodiscard]] inline daw::vector<TypeArgument>
+	clone_type_arguments( daw::vector<TypeArgument> const &args ) {
+		auto result = daw::vector<TypeArgument>( );
+		for( auto const &a : args ) {
+			result.push_back( TypeArgument{ a.position, clone_node( a.type ), a.checked } );
+		}
+		return result;
+	}
 } // namespace daw::basically::ast

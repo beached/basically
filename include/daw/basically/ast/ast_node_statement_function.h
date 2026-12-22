@@ -20,6 +20,7 @@
 
 #include <cstddef>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace daw::basically::ast {
@@ -58,6 +59,9 @@ namespace daw::basically::ast {
 		/// name AS Type CONST: a constant when the caller has one.  The function
 		/// is then made for that value, with name a CONST
 		bool is_const = false;
+		/// name AS Type CONST: the argument is a type.  The function is made for
+		/// each one, with name standing for it, and without this parameter
+		bool is_type = false;
 		/// For a LIB function: CFUNCTION( params ) {AS Type}, a C function
 		/// pointer.  The parameter is untyped, so the function is made for each
 		/// callable given.  callback is a function with the signature and no body
@@ -84,6 +88,7 @@ namespace daw::basically::ast {
 			result->capacity = capacity;
 			result->by_value = by_value;
 			result->is_const = is_const;
+			result->is_type = is_type;
 			result->callback = callback ? callback->clone( ) : nullptr;
 			result->is_pack = is_pack;
 			result->default_value = clone_node( default_value );
@@ -140,12 +145,29 @@ namespace daw::basically::ast {
 		/// Whether a member function changes self, worked out by the checking pass.
 		/// One that does not sees self as read-only
 		bool mutates_me = false;
+		/// WHERE expression: what has to be TRUE of a call's types for the
+		/// function to be one it can choose, or null
+		ASTNodeExpressionPtr where{ };
+		/// The types that names stand for in a copy made for Type CONST
+		/// arguments, in its signature and its body.  Set by the checking pass
+		std::vector<std::pair<std::string, ASTNodeExpressionTypeName const *>> type_bindings{ };
+
+		/// Whether it has a Type CONST parameter.  Only its copies made for
+		/// types are checked
+		[[nodiscard]] constexpr bool takes_types( ) const noexcept {
+			for( auto const &param : params ) {
+				if( param->is_type ) {
+					return true;
+				}
+			}
+			return false;
+		}
 
 		/// A function with an untyped parameter is generic.  Only its typed
 		/// copies are checked and have code generated
 		[[nodiscard]] constexpr bool is_generic( ) const noexcept {
 			for( auto const &param : params ) {
-				if( not param->type or param->is_pack ) {
+				if( not param->type or param->is_pack or param->is_type ) {
 					return true;
 				}
 			}

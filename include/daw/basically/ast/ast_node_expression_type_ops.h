@@ -103,6 +103,8 @@ namespace daw::basically::ast {
 		/// The answer, a literal the checking pass makes and checks, which is
 		/// generated in place of the query
 		ASTNodeExpressionPtr value{ };
+		/// For std.refl.valid when it is FALSE: the error that makes it so
+		std::string why{ };
 
 		explicit constexpr ASTNodeExpressionReflection(
 		  daw::string_view query_name, daw::vector<ASTNodeExpressionPtr> args )

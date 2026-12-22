@@ -251,13 +251,14 @@ namespace daw::basically::parser {
 			  { "typeof", 1, false },      { "typename", 1, false },        { "hasmember", 2, false },
 			  { "members", 1, true },      { "member_functions", 1, true }, { "member", 2, false },
 			  { "elementtype", 1, true },  { "rank", 1, true },              { "valid", 1, false },
-			  { "isclass", 1, true },      { "evaluate", 1, false },         { "can_evaluate", 1, false } };
+			  { "isclass", 1, true },      { "evaluate", 1, false },         { "can_evaluate", 1, false },
+			  { "value", 1, true },        { "copyable", 1, true } };
 			auto const *q = std::find_if( std::begin( queries ), std::end( queries ),
 			                              [&]( known const &k ) { return k.name == query; } );
 			daw_fail_if( q == std::end( queries ),
 			             std::format( "std.refl.{} is not a reflection query.  They are typeof, "
 			                          "typename, hasmember, members, member_functions, member, "
-			                          "elementtype, rank, isclass, valid, evaluate and can_evaluate",
+			                          "elementtype, rank, isclass, copyable, valid, value, evaluate and can_evaluate",
 			                          query ) );
 			auto args = daw::vector<ast::ASTNodeExpressionPtr>( );
 			if( q->takes_type ) {
@@ -275,22 +276,38 @@ namespace daw::basically::parser {
 			return daw::make_unique<ast::ASTNodeExpressionReflection>( query, std::move( args ) );
 		}
 
-		/// Type, Type[] or Type[,].  std.refl.typeof( expression ) and
-		/// std.refl.elementtype( Type ) are types too
+		/// Whether [], [,] or [const is next, which only follow a type
+		[[nodiscard]] constexpr bool starts_array_type( lexer_range const &lex_parts ) {
+			return lex_parts.size( ) > 1 and lex_parts[0].type == LexTypes::LeftSquareBracket and
+			       ( lex_parts[1].type == LexTypes::RightSquareBracket or
+			         lex_parts[1].type == LexTypes::Comma or lex_parts[1].type == LexTypes::Const );
+		}
+
+		/// Whether ( of Type is next, which only follows a generic class's name.
+		/// OF is only a keyword there
+		[[nodiscard]] constexpr bool starts_type_arguments( lexer_range const &lex_parts ) {
+			return lex_parts.size( ) > 2 and lex_parts[0].type == LexTypes::LeftBracket and
+			       is_word( lex_parts[1], "OF" ) and lex_parts[2].type == LexTypes::Identifier;
+		}
+
+		[[nodiscard]] ast::ASTNodeExpressionTypeNamePtr parse_type( lexer_range &lex_parts, parser_state &state );
+
+		/// ( of Type{, Type...} ), for a generic class's types
+		[[nodiscard]] daw::vector<ast::ASTNodeExpressionTypeNamePtr>
+		parse_type_arguments( lexer_range &lex_parts, parser_state &state ) {
+			lex_parts.remove_prefix( 2 );
+			auto result = daw::vector<ast::ASTNodeExpressionTypeNamePtr>( );
+			do {
+				result.push_back( parse_type( lex_parts, state ) );
+			} while( accept( lex_parts, LexTypes::Comma ) );
+			expect( lex_parts, LexTypes::RightBracket, "Expected , or ) after a type in ( of ... )" );
+			return result;
+		}
+
+		/// The array dimensions that can follow a type's name, and the type
 		[[nodiscard]] ast::ASTNodeExpressionTypeNamePtr
-		parse_type( lexer_range &lex_parts, parser_state &state ) {
-			auto name = qualified_name( lex_parts, state,
-			                            expect_identifier( lex_parts, "Expected a type name" ) );
-			auto computed = ast::ASTNodeExpressionReflectionPtr( );
-			if( name.starts_with( reflection_prefix ) and lex_parts[0].type == LexTypes::LeftBracket ) {
-				auto const query = name.substr( reflection_prefix.size( ) );
-				daw_fail_if( query != "typeof" and query != "elementtype",
-				             std::format( "{} is not a type.  std.refl.typeof and std.refl.elementtype "
-				                          "give types",
-				                          name ) );
-				computed = parse_reflection( lex_parts, state, query );
-				name += "( ... )";
-			}
+		parse_type_suffix( lexer_range &lex_parts, parser_state &state, std::string const &name,
+		                   ast::ASTNodeExpressionReflectionPtr computed ) {
 			unsigned rank = 0;
 			auto extents = daw::vector<ast::ASTNodeExpressionPtr>( );
 			if( lex_parts[0].type == LexTypes::LeftSquareBracket and
@@ -321,6 +338,31 @@ namespace daw::basically::parser {
 			result->computed = std::move( computed );
 			result->extent_exprs = std::move( extents );
 			return result;
+		}
+
+		/// Type, Type[] or Type[,].  std.refl.typeof( expression ) and
+		/// std.refl.elementtype( Type ) are types too
+		[[nodiscard]] ast::ASTNodeExpressionTypeNamePtr
+		parse_type( lexer_range &lex_parts, parser_state &state ) {
+			auto name = qualified_name( lex_parts, state,
+			                            expect_identifier( lex_parts, "Expected a type name" ) );
+			auto computed = ast::ASTNodeExpressionReflectionPtr( );
+			if( name.starts_with( reflection_prefix ) and lex_parts[0].type == LexTypes::LeftBracket ) {
+				auto const query = name.substr( reflection_prefix.size( ) );
+				daw_fail_if( query != "typeof" and query != "elementtype",
+				             std::format( "{} is not a type.  std.refl.typeof and std.refl.elementtype "
+				                          "give types",
+				                          name ) );
+				computed = parse_reflection( lex_parts, state, query );
+				name += "( ... )";
+			}
+			if( not computed and starts_type_arguments( lex_parts ) ) {
+				auto types = parse_type_arguments( lex_parts, state );
+				auto result = parse_type_suffix( lex_parts, state, name, nullptr );
+				result->type_args = std::move( types );
+				return result;
+			}
+			return parse_type_suffix( lex_parts, state, name, std::move( computed ) );
 		}
 
 		/// Parse a &H hexadecimal or &B binary integer literal
@@ -480,7 +522,33 @@ namespace daw::basically::parser {
 			case LexTypes::Identifier: {
 				auto name = qualified_name( lex_parts, state, lex_parts.pop_front( ).part );
 				if( name.starts_with( reflection_prefix ) and lex_parts[0].type == LexTypes::LeftBracket ) {
-					return parse_reflection( lex_parts, state, name.substr( reflection_prefix.size( ) ) );
+					auto const query = name.substr( reflection_prefix.size( ) );
+					auto result = parse_reflection( lex_parts, state, query );
+					if( ( query == "typeof" or query == "elementtype" ) and starts_array_type( lex_parts ) ) {
+						return parse_type_suffix( lex_parts, state, name + "( ... )", std::move( result ) );
+					}
+					return result;
+				}
+				if( starts_type_arguments( lex_parts ) ) {
+					// A generic class for types: Name( of Type )( args ) makes one, and
+					// otherwise it is a type
+					auto types = parse_type_arguments( lex_parts, state );
+					bool const constructs = lex_parts[0].type == LexTypes::LeftBracket;
+					auto type = constructs or not starts_array_type( lex_parts )
+					              ? daw::make_unique<ast::ASTNodeExpressionTypeName>( name )
+					              : parse_type_suffix( lex_parts, state, name, nullptr );
+					type->type_args = std::move( types );
+					if( not constructs ) {
+						return type;
+					}
+					auto result = daw::make_unique<ast::ASTNodeExpressionFunctionCall>(
+					  type->display_name( ), parse_call_arguments( lex_parts, state ) );
+					result->constructed = std::move( type );
+					return result;
+				}
+				if( starts_array_type( lex_parts ) ) {
+					// Int32[], as the argument of a Type CONST parameter
+					return parse_type_suffix( lex_parts, state, name, nullptr );
 				}
 				if( lex_parts[0].type == LexTypes::LeftBracket ) {
 					auto result = daw::make_unique<ast::ASTNodeExpressionFunctionCall>(
@@ -1739,6 +1807,13 @@ namespace daw::basically::parser {
 				}
 				param->is_mutable = accept( lex_parts, LexTypes::Mutable );
 				param->is_const = accept( lex_parts, LexTypes::Const );
+				param->is_type = param->type and param->type->identifier == "Type" and
+				                 param->type->rank == 0 and param->type->extent_exprs.empty( );
+				daw_fail_if( param->is_type and ( param->is_mutable or is_pack or not param->is_const ),
+				             "The parameter " + param->name + " is a type, so it must be CONST: " +
+				               param->name + " as Type const" );
+				daw_fail_if( param->is_type and lex_parts[0].type == LexTypes::Equal,
+				             "The Type parameter " + param->name + " cannot have a default value" );
 				daw_fail_if( param->is_const and ( param->is_mutable or is_pack or not param->type ),
 				             "The CONST parameter " + param->name + " needs a type, and cannot be MUTABLE or a pack" );
 				if( accept( lex_parts, LexTypes::Equal ) ) {
@@ -1833,6 +1908,19 @@ namespace daw::basically::parser {
 		}
 
 		/// name( params ) {AS Type} ... ENDFUNCTION.  FUNCTION has been consumed
+		/// {WHERE expression} at the end of a declaration.  WHERE is only a keyword
+		/// there, so it can be a name elsewhere
+		constexpr void parse_where( lexer_range &lex_parts, parser_state &state,
+		                            ast::ASTNodeExpressionPtr &where ) {
+			if( not is_word( lex_parts[0], "WHERE" ) ) {
+				return;
+			}
+			auto const line = lex_parts[0].line;
+			lex_parts.remove_prefix( );
+			where = parse_expression<LexTypes::EndOfLine>( lex_parts, state );
+			locate( where, line, state );
+		}
+
 		[[nodiscard]] constexpr ast::ASTNodeStatementFunctionUserPtr
 		parse_statement_function( lexer_range &lex_parts, parser_state &state,
 		                          ast::Access access, bool is_unsafe ) {
@@ -1849,6 +1937,7 @@ namespace daw::basically::parser {
 			if( accept( lex_parts, LexTypes::As ) ) {
 				func->set_result_type( parse_type( lex_parts, state ) );
 			}
+			parse_where( lex_parts, state, func->where );
 			expect( lex_parts, LexTypes::EndOfLine,
 			        "Expected end of line after FUNCTION declaration" );
 			func->body = parse_body<LexTypes::EndFunction>( lex_parts, state );
@@ -1964,6 +2053,8 @@ namespace daw::basically::parser {
 			if( accept( lex_parts, LexTypes::As ) ) {
 				func->set_result_type( parse_type( lex_parts, state ) );
 			}
+			parse_where( lex_parts, state, func->where );
+			daw_fail_if( func->where and is_index, "OPERATOR [] and OPERATOR []= cannot have a WHERE" );
 			expect( lex_parts, LexTypes::EndOfLine,
 			        "Expected end of line after OPERATOR declaration" );
 			func->body = parse_body<LexTypes::EndOperator>( lex_parts, state );
@@ -1982,6 +2073,16 @@ namespace daw::basically::parser {
 		parse_statement_class( lexer_range &lex_parts, parser_state &state ) {
 			auto name = expect_identifier( lex_parts, "Expected class name" );
 			state.enter_class( name );
+			auto type_params = std::vector<std::string>( );
+			if( accept( lex_parts, LexTypes::LeftBracket ) ) {
+				daw_fail_if( not is_word( lex_parts[0], "OF" ),
+				             "Expected of after ( in a CLASS declaration, e.g. CLASS " + std::string( name ) + "( of T )" );
+				lex_parts.remove_prefix( );
+				do {
+					type_params.emplace_back( expect_identifier( lex_parts, "Expected a name for a type after of" ) );
+				} while( accept( lex_parts, LexTypes::Comma ) );
+				expect( lex_parts, LexTypes::RightBracket, "Expected , or ) after a type's name in a CLASS declaration" );
+			}
 			auto layout = ast::ClassLayout::Compiler;
 			if( is_word( lex_parts[0], "LAYOUT" ) ) {
 				lex_parts.remove_prefix( );
@@ -1990,8 +2091,14 @@ namespace daw::basically::parser {
 				lex_parts.remove_prefix( );
 				layout = ast::ClassLayout::C;
 			}
+			auto where = ast::ASTNodeExpressionPtr( );
+			parse_where( lex_parts, state, where );
+			daw_fail_if( where and type_params.empty( ),
+			             "Only a generic CLASS can have a WHERE, as it is about the class's types" );
 			expect( lex_parts, LexTypes::EndOfLine, "Expected end of line after CLASS" );
 			auto result = daw::make_unique<ast::ASTNodeStatementClass>( name );
+			result->type_params = std::move( type_params );
+			result->where = std::move( where );
 			result->layout = layout;
 			while( not accept( lex_parts, LexTypes::EndClass ) ) {
 				if( accept( lex_parts, LexTypes::EndOfLine ) ) {

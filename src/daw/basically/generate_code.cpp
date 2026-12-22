@@ -493,6 +493,10 @@ namespace daw::basically::compile {
 			// Conversions differ only by the type they convert to
 			result += ' ' + f.checked_result_type->display_name( );
 		}
+		// A class's own types are in its name
+		for( std::size_t n = f.owner ? f.owner->type_bindings.size( ) : 0U; n < f.type_bindings.size( ); ++n ) {
+			result += '[' + f.type_bindings[n].first + '=' + f.type_bindings[n].second->display_name( ) + ']';
+		}
 		result += '(';
 		bool first = true;
 		for( auto const &p : f.params ) {
@@ -700,6 +704,16 @@ namespace daw::basically::compile {
 				builder.CreateCall( init_functions.at( t ), { dest } );
 				if( c->target ) {
 					(void)call( *c->target, arguments( c->params ), dest );
+				}
+				return;
+			}
+			if( not c->target ) {
+				// An array type by a name, such as an ALIAS's: Type( ) is its default
+				// value, and Type( value ) a copy
+				if( c->params.empty( ) ) {
+					construct_default( t, dest );
+				} else {
+					generate_into( *c->params[0], dest );
 				}
 				return;
 			}

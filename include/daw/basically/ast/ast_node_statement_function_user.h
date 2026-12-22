@@ -28,9 +28,9 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
-			  R"({{"type":"user function","identifier":"{}","access":"{}","unsafe":{},"params":{},"result type":{},"body":{}}})",
+			  R"({{"type":"user function","identifier":"{}","access":"{}","unsafe":{},"params":{},"result type":{},"where":{},"body":{}}})",
 			  name, to_string( access ), is_unsafe, ast::to_json( params ),
-			  ast::to_json( result_type ), ast::to_json( body->body ) );
+			  ast::to_json( result_type ), ast::to_json( where ), ast::to_json( body->body ) );
 		}
 
 		[[nodiscard]] llvm::Value *
@@ -57,6 +57,8 @@ namespace daw::basically::ast {
 			result->owner = owner;
 			result->is_constructor = is_constructor;
 			result->is_destructor = is_destructor;
+			result->type_bindings = type_bindings;
+			result->where = clone_node( where );
 			result->body = clone_node( body );
 			return result;
 		}

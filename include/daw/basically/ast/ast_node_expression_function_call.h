@@ -12,6 +12,8 @@
 #include "ast_node_expression.h"
 
 #include <daw/daw_string_view.h>
+#include "ast_node_expression_typeid.h"
+
 #include <daw/daw_unique_ptr.h>
 #include <daw/vector.h>
 
@@ -25,6 +27,11 @@ namespace daw::basically::ast {
 	struct ASTNodeExpressionFunctionCall : ASTNodeExpression {
 		std::string identifier;
 		daw::vector<ASTNodeExpressionPtr> params{ };
+		/// The arguments that are types, once checked
+		daw::vector<TypeArgument> type_args{ };
+		/// For Name( of Type, ... )( args ), which constructs an object of a
+		/// generic class made for those types, the type
+		ASTNodeExpressionTypeNamePtr constructed{ };
 		/// The function this calls, set by the checking pass.  Null when the name
 		/// is a type, which makes this a construction of checked_type
 		ASTNodeStatementFunctionUser const *target = nullptr;
@@ -38,6 +45,9 @@ namespace daw::basically::ast {
 		/// For std.target.Has: whether the CPU has the feature, known when
 		/// compiling
 		std::optional<bool> constant_result{ };
+		/// constant_result is a predicate's answer about types, so an IF on it is
+		/// decided by types, as one on IS is
+		bool known_from_types = false;
 		bool shuffles_two = false;
 		/// Set by the checking pass when the name is a variable whose class has
 		/// an OPERATOR (): the call as a method call named () on it, which has

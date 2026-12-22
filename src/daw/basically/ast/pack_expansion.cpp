@@ -202,7 +202,10 @@ namespace daw::basically::ast {
 		if( collecting_names ) {
 			collecting_names->used.push_back( identifier );
 		}
-		return daw::make_unique<ASTNodeExpressionFunctionCall>( identifier, clone_arguments( params ) );
+		auto result = daw::make_unique<ASTNodeExpressionFunctionCall>( identifier, clone_arguments( params ) );
+		result->type_args = clone_type_arguments( type_args );
+		result->constructed = clone_node( constructed );
+		return result;
 	}
 
 	daw::unique_ptr<ASTNode> ASTNodeIdentifier::clone( ) const {
@@ -247,8 +250,10 @@ namespace daw::basically::ast {
 				  static_cast<std::int64_t>( x->count ) );
 			}
 		}
-		return daw::make_unique<ASTNodeExpressionMethodCall>( clone_node( object ), method,
-		                                                     clone_arguments( params ) );
+		auto result = daw::make_unique<ASTNodeExpressionMethodCall>( clone_node( object ), method,
+		                                                             clone_arguments( params ) );
+		result->type_args = clone_type_arguments( type_args );
+		return result;
 	}
 
 	daw::unique_ptr<ASTNode> ASTNodeStatementLoopLoopEndLoop::clone( ) const {
@@ -293,6 +298,10 @@ namespace daw::basically::ast {
 	}
 
 	daw::unique_ptr<ASTNode> ASTNodeExpressionReflection::clone( ) const {
+		if( collecting_names and query == "value" ) {
+			// It has no value, so what uses it cannot be worked out while compiling
+			collecting_names->used.push_back( "std.refl.value" );
+		}
 		auto const *m = params.empty( ) ? nullptr : member_of( params.back( ).get( ) );
 		if( m and query == "member" ) {
 			if( current_expansion->functions ) {
@@ -327,6 +336,9 @@ namespace daw::basically::ast {
 		}
 		auto result = daw::make_unique<ASTNodeExpressionTypeName>( identifier, rank );
 		result->computed = clone_node( computed );
+		for( auto const &t : type_args ) {
+			result->type_args.push_back( clone_node( t ) );
+		}
 		for( auto const &e : extent_exprs ) {
 			result->extent_exprs.push_back( clone_node( e ) );
 		}

@@ -12,6 +12,8 @@
 #include "ast_node_expression.h"
 
 #include <daw/daw_string_view.h>
+#include "ast_node_expression_typeid.h"
+
 #include <daw/daw_unique_ptr.h>
 #include <daw/vector.h>
 
@@ -131,6 +133,8 @@ namespace daw::basically::ast {
 		ASTNodeExpressionPtr object;
 		std::string method;
 		daw::vector<ASTNodeExpressionPtr> params;
+		/// The arguments that are types, once checked
+		daw::vector<TypeArgument> type_args{ };
 		/// The member function this calls, set by the checking pass
 		ASTNodeStatementFunctionUser const *target = nullptr;
 		/// For a method of an array, which one, set by the checking pass

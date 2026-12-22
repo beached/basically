@@ -17,7 +17,9 @@
 #include <daw/daw_unique_ptr.h>
 #include <daw/vector.h>
 
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace daw::basically::ast {
 	/// How a class's member variables are put in memory
@@ -37,6 +39,15 @@ namespace daw::basically::ast {
 		daw::vector<ASTNodeStatementOperatorPtr> operators{ };
 		/// Its CONSTs, which the parser moves to the top level as Class.name
 		daw::vector<ASTNodeStatementConstPtr> constants{ };
+		/// The names of a generic class's types: CLASS Name( of T, U ).  Only
+		/// its copies made for types are checked
+		std::vector<std::string> type_params{ };
+		/// WHERE expression: what has to be TRUE of the types, or null
+		ASTNodeExpressionPtr where{ };
+		/// For a copy of a generic class made for types: the class, and the types
+		/// that its names stand for.  Set by the checking pass
+		ASTNodeStatementClass const *generic = nullptr;
+		std::vector<std::pair<std::string, ASTNodeExpressionTypeName const *>> type_bindings{ };
 
 		explicit constexpr ASTNodeStatementClass(
 		  daw::string_view class_name ) noexcept

@@ -326,6 +326,73 @@ Scale( n, x )        ' the shared version, for a variable n
 * `std.refl.evaluate( expression )` works out an expression's value while compiling, where it is used; it is an error when it cannot be.  `std.refl.can_evaluate( expression )` is `TRUE` when it can: it uses no variables, and does nothing that cannot be done while compiling.  A precondition violation or `std.CompileError` in it is still a compile error
 * This is how `std.Format`, `std.io.Print` and `std.io.PrintLn`, and a `File`'s `Print` and `PrintLn`, check a constant format: the prelude parses it while compiling, checks it against the arguments' types, and the program uses the parsed format without parsing it again
 
+#### Type Parameters
+`T as Type const` is a parameter that is a type.  The function is made for each type it is called with, and `T` stands for that type in the later parameters, the result and the body, as an `alias` does:
+```basic
+function Read( T as Type const, text as String ) as T
+	var value as T
+	if not std.numeric.FromChars( text, value ).Ok( ) then
+		throw ErrorType( "Not a " + std.refl.typename( T ), 1 )
+	endif
+	return value
+endfunction
+
+var n = Read( Int32, "42" )
+```
+* The argument is any type: `Int32`, `String[]`, `Int32[const 4]`, an `alias` or `std.refl.typeof( x )`.  Unlike other `const` parameters, it is always known when compiling, so there is no shared version
+* It must be `const`, and cannot be `mutable`, a pack, or have a default value.  Functions, member functions, constructors, lambdas and `operator ()` can have them; other operators and `declare` cannot
+* `Type` cannot be the name of a class
+* A function that takes only types and returns a `Boolean` is a predicate, a question about types.  When types alone decide its answer, through `std.refl` queries, `is`, `not`, `and`, `or`, `if` and other predicates, an `if` on a call of it is decided when compiling too, and the branch not taken is not checked.  Otherwise it runs like any other function
+```basic
+function IsOrdered( T as Type const ) as Boolean
+	return std.refl.valid( std.refl.value( T ) < std.refl.value( T ) )
+endfunction
+```
+
+#### Where
+`where condition` at the end of a function's declaration says what has to be true of a call's types for the function to be chosen.  The condition is any `Boolean` that can be worked out while compiling, usually a predicate:
+```basic
+function Largest( T as Type const, a as T, b as T ) as T where IsOrdered( T )
+
+function Describe( value ) as String
+function Describe( value ) as String where IsOrdered( std.refl.typeof( value ) )
+```
+* A function whose condition is `false` is not one the call can choose.  When no function is left, it is a compile error that says which part of the condition is false, and why when that is a `std.refl.valid`
+* When two functions match the arguments equally well, one with a `where` is chosen over one without.  Two with a `where` are ambiguous, however their conditions are related; add `and not` to one of them
+* Functions, member functions, constructors and operators can have one.  `Main`, destructors, copy constructors, constructors that take no arguments, `operator as`, `operator []`, `operator []=`, lambdas and `declare` cannot
+* The condition can use the parameters only in `std.refl.typeof`, `std.refl.valid` and `is`, as they have no values yet
+* It is about the call only.  What the function's body needs beyond it is an error in the body, as in any generic function
+* A condition that depends on itself, such as one that asks whether the function can be called with the same types, is a compile error, even in `std.refl.valid`
+* A function without type parameters or untyped parameters whose condition is `false`, e.g. `where std.target.os = "linux"` on another system, is not checked
+* `where` is only a keyword there, so it can also be a name
+
+#### Generic Classes
+`class Name( of T, U )` declares a class for types that are given when it is used.  `T` and `U` are names for them inside the class:
+```basic
+class Stack( of T )
+	private var items as T[]
+	function Push( value as T )
+		items.Append( value )
+	endfunction
+	function Pop( ) as T
+		return items.Pop( )
+	endfunction
+endclass
+
+var numbers as Stack( of Int64 )
+var names = Stack( of String )( )
+alias Words = Stack( of String )
+```
+* `Stack( of Int64 )` is a type like any other: for variables, parameters, arrays, `is` and `std.refl`.  `Stack( of Int64 )( args )` constructs one and `Stack( of Int64 )[3]` makes an array of them.  The types are always written; they are not worked out from the constructor's arguments
+* Each set of types makes its own class, with no conversions between them
+* Constructors and the destructor use the name alone, `function Stack( )` and `function ~Stack( )`.  Everywhere else in the class its own type needs its types too, e.g. `var children as Node( of T )[]`
+* A member function is only checked when it is used, so a class can have ones that only work for some types.  Errors in one say which types the class was made for, and where that was first used.  A generic class that is never used is only parsed
+* `class Sorted( of T ) where IsOrdered( T )` says what has to be true of the types.  Unlike a function's, a `false` one is a compile error, except in `std.refl.valid`, as there is no other class to choose.  Its member functions can have a `where` about `T` as well, and then exist only for the types it is `true` for
+* A `const` of the class is the same for all of its types, so it cannot use `T`.  It is named without the types: `Stack.Limit`
+* The member functions of a class made for a `Handle` are `unsafe`, so they can use it.  Safe code can call the ones that do not take or return a `Handle`
+* `T` cannot be an array where the class uses `T[]`, as there are no arrays of arrays yet
+* `of` is only a keyword there, so it can also be a name
+
 ### Loops
 * `for counter = start_expr to {const} last_expr {step {const} step_expr}`...`next`
   * Like a C++ `for` loop: `var counter = start_expr`, then the loop body runs until the counter reaches `last_expr`, and each iteration ends with `counter = counter + (step_expr)`.  `step` defaults to 1
@@ -633,10 +700,12 @@ endclass
 | `std.refl.elementtype( T )` | The element type of an array type, used where a type is written |
 | `std.refl.rank( T )` | The number of dimensions of an array type, as an `Int64` constant |
 | `std.refl.isclass( T )` | A `Boolean` constant: `true` if `T` is a class |
+| `std.refl.copyable( T )` | A `Boolean` constant: `true` if a `T` can be copied, and not only moved.  `std.refl.valid` does not know this, as whether a use is a copy or a move is decided later |
 | `std.refl.valid( expression )` | A `Boolean` constant: `true` if the expression checks, including the generic functions it calls, for these types.  It is not evaluated |
+| `std.refl.value( T )` | Stands for a value of type `T`, without making one, so `T` does not need a constructor that takes no arguments.  It can only be used in what `std.refl.valid` or `std.refl.typeof` asks about, e.g. `std.refl.valid( std.refl.value( T ).Length( ) )` |
 | `std.refl.evaluate( expression )` | The expression's value, worked out while compiling (see [Compile-Time Evaluation](#compile-time-evaluation)) |
 | `std.refl.can_evaluate( expression )` | A `Boolean` constant: `true` if the expression's value can be worked out while compiling |
-| `x is T` | `true` if `x` is of type `T`.  When `x` is an `Any`, inside the `if` branch `x` has type `T` |
+| `x is T` | `true` if `x` is of type `T`.  `x` can also be a type, such as a `Type` parameter.  When `x` is an `Any`, inside the `if` branch `x` has type `T` |
 
 * `foreach m in std.refl.members( T )` copies its body for each member when compiling, as a `foreach` over a pack does.  In each copy, `m.name` is the member's name, `std.refl.typeof( m )` its type and `std.refl.typename( m )` its type's name.  `break` and `continue` work as in any loop.  `std.refl.member_functions` gives only `.name`
 * `std.refl.valid( a + b )` asks whether an operator, call, conversion or member exists for the types at hand, e.g. `valid( x.Length( ) )` or `valid( Describe( x ) )`.  An error anywhere in checking it, including in the body of a generic function it calls, makes it `false`, and calling that function for real still reports the error
@@ -1219,5 +1288,5 @@ endfunction
 * **Identifiers.**  Which characters are allowed, and whether Unicode identifiers are normalized before they are compared
 * **Stack traces.**  How the compiler's knowledge of the whole program is used to produce them
 * **Narrowing by bits.**  Functions that narrow an integer by keeping its least or most significant bits, as opposed to the checked `as`
-* **Generic classes.**  `Optional` needs generic classes in the prelude, so their syntax is needed now.  Arrays are built in and do not need them
+* **`Optional`.**  [Generic classes](#generic-classes) can now express its type, but not an empty one: member variables are always constructed, and an empty `Optional` has no value to construct
 * **Not yet designed.**  Modules and imports, and enums
