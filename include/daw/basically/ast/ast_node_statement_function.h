@@ -90,8 +90,8 @@ namespace daw::basically::ast {
 		ASTNodeStatementClass const *owner = nullptr;
 		bool is_constructor = false;
 		bool is_destructor = false;
-		/// Whether a member function changes ME, worked out by the checking pass.
-		/// One that does not sees ME as read-only
+		/// Whether a member function changes self, worked out by the checking pass.
+		/// One that does not sees self as read-only
 		bool mutates_me = false;
 
 		/// A function with an untyped parameter is generic.  Only its typed

@@ -351,7 +351,7 @@ class String
 			previous = value
 			offset = offset + length
 		wend
-		me.units = units
+		self.units = units
 	endfunction
 
 	' The number of Chars
@@ -616,8 +616,7 @@ endfunction
 ' Files
 ' ----------------------------------------------------------------------------
 ' Built on C's FILE *.  A failure, such as a file that does not exist or a full
-' disk, prints why to standard error and is a precondition violation, until
-' the language has exceptions
+' disk, throws an ErrorType with C's errno as its code, and why as its message
 
 declare function __FOpen lib "c" alias "fopen" ( path as CString, mode as CString ) as Handle
 declare function __FClose lib "c" alias "fclose" ( file as Handle ) as Int32
@@ -628,13 +627,21 @@ declare function __FWriteUnits lib "c" alias "fwrite" ( units as Char8[], size a
 declare function __FWriteBytes lib "c" alias "fwrite" ( bytes as Byte[], size as UInt64, count as UInt64, file as Handle ) as UInt64
 declare function __Remove lib "c" alias "remove" ( path as CString ) as Int32
 declare function __PError lib "c" alias "perror" ( text as CString )
+declare function __ErrnoLocation lib "c" alias "__errno_location" ( ) as Handle
+declare function __StrError lib "c" alias "strerror" ( code as Int32 ) as Handle
+declare function __StrLen lib "c" alias "strlen" ( text as Handle ) as UInt64
 declare function __UnitsToBytes lib "c" alias "memcpy" ( bytes as Byte[] mutable, units as Char8[], count as UInt64 ) as Handle
 declare function __ReadStandardInput lib "c" alias "read" ( file as Int32, units as Char8[] mutable, count as UInt64 ) as Int64
 
-' Prints what failed, and C's reason, then stops the program
-unsafe function __FileFailed( what as String )
-	__PError( what )
-	PreconditionViolation( )
+' Throws an ErrorType for what failed on path, with C's errno and reason.
+' errno is read first, as other calls can change it
+unsafe function __FileFailed( what as String, path as String )
+	var code as Int32[]
+	CopyFromHandle( __ErrnoLocation( ), 1, code )
+	var reason = __StrError( code[0] )
+	var units as Char8[]
+	CopyFromHandle( reason, __StrLen( reason ) as Int64, units )
+	throw ErrorType( what + " " + path + ": " + __DecodeLossy( units ), code[0] )
 endfunction
 
 ' The units as bytes, without looking at them
@@ -662,17 +669,20 @@ class File
 	endfunction
 
 	unsafe function File( path as String, mode as String )
-		me.path = path
+		self.path = path
 		file = __FOpen( path, mode )
 		if IsNull( file ) then
-			__FileFailed( "Cannot open " + path )
+			__FileFailed( "Cannot open", path )
 		endif
 	endfunction
 
+	' A destructor cannot throw, so closing that fails here stops the program.
+	' Close( ) first to catch it
 	unsafe function ~File( )
 		if not IsNull( file ) then
 			if __FClose( file ) <> 0 then
-				__FileFailed( "Cannot close " + path )
+				__PError( "Cannot close " + path )
+				PreconditionViolation( )
 			endif
 		endif
 	endfunction
@@ -688,7 +698,7 @@ class File
 			PreconditionViolation( )
 		endif
 		if __FClose( h ) <> 0 then
-			__FileFailed( "Cannot close " + path )
+			__FileFailed( "Cannot close", path )
 		endif
 	endfunction
 
@@ -709,7 +719,7 @@ class File
 		var count = __FReadUnits( chunk, 1, 65536, file ) as Int64
 		if count < 65536 then
 			if __FError( file ) <> 0 then
-				__FileFailed( "Cannot read " + path )
+				__FileFailed( "Cannot read", path )
 			endif
 			ended = true
 		endif
@@ -799,7 +809,7 @@ class File
 			PreconditionViolation( )
 		endif
 		if not text.__WriteTo( file ) then
-			__FileFailed( "Cannot write " + path )
+			__FileFailed( "Cannot write", path )
 		endif
 	endfunction
 
@@ -814,14 +824,14 @@ class File
 			PreconditionViolation( )
 		endif
 		if bytes.Size( ) > 0 and __FWriteBytes( bytes, 1, bytes.Size( ) as UInt64, file ) <> bytes.Size( ) as UInt64 then
-			__FileFailed( "Cannot write " + path )
+			__FileFailed( "Cannot write", path )
 		endif
 	endfunction
 
 	' Writes what the file keeps in its buffer now, rather than later
 	unsafe function Flush( )
 		if IsNull( file ) or __FFlush( file ) <> 0 then
-			__FileFailed( "Cannot write " + path )
+			__FileFailed( "Cannot write", path )
 		endif
 	endfunction
 endclass
@@ -889,7 +899,7 @@ endfunction
 
 unsafe function DeleteFile( path as String )
 	if __Remove( path ) <> 0 then
-		__FileFailed( "Cannot delete " + path )
+		__FileFailed( "Cannot delete", path )
 	endif
 endfunction
 
@@ -911,3 +921,34 @@ unsafe function ReadLine( ) as String
 	endif
 	return __DecodeLossy( line )
 endfunction
+
+' ----------------------------------------------------------------------------
+' Errors
+' ----------------------------------------------------------------------------
+
+' A simple error to throw, with a message, a code, or both.  It is not special
+' to the language
+class ErrorType
+	var code = -1 as Int32
+	var message = ""
+
+	function ErrorType( )
+	endfunction
+
+	function ErrorType( message as String, code as Int32 )
+		self.code = code
+		self.message = message
+	endfunction
+
+	function ErrorType( message as String )
+		self.message = message
+	endfunction
+
+	function ErrorType( code as Int32 )
+		self.code = code
+	endfunction
+
+	function Message( ) as String
+		return message
+	endfunction
+endclass

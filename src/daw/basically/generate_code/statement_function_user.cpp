@@ -362,9 +362,9 @@ namespace daw::basically::ast {
 			state.current_sret->setName( "result" );
 		}
 		if( owner ) {
-			// ME's declaration is the function itself
+			// self's declaration is the function itself
 			state.current_me = func->getArg( next_arg++ );
-			state.current_me->setName( "ME" );
+			state.current_me->setName( "self" );
 			state.storage[this] = state.current_me;
 		}
 		state.scopes.clear( );
@@ -395,6 +395,13 @@ namespace daw::basically::ast {
 			  state.create_local( state.llvm_type( param.checked_type ), param.name );
 			b.CreateStore( arg, slot );
 			state.storage[&param] = slot;
+		}
+		state.try_targets.clear( );
+		state.error_slot = nullptr;
+		if( state.can_throw( *this ) ) {
+			// Where it puts an error, which is empty when it is called
+			state.error_slot = func->getArg( next_arg++ );
+			state.error_slot->setName( "error" );
 		}
 
 		if( not intrinsic.empty( ) ) {

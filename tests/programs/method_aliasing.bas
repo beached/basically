@@ -9,7 +9,7 @@ class Pair
 	endfunction
 	function TakeMe( )
 		a = 1
-		Take( me )
+		Take( self )
 	endfunction
 endclass
 

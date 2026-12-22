@@ -26,8 +26,19 @@ namespace daw::basically::ast {
 		std::string variable{ };
 		ASTNodeExpressionTypeNamePtr type{ };
 		ASTNodeBlockPtr body{ };
+		/// The type it catches, or null when it catches anything.  Set by the
+		/// checking pass
+		ASTNodeExpressionTypeName const *checked_type = nullptr;
 
 		explicit ASTNodeCatch( ) = default;
+
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			auto result = daw::make_unique<ASTNodeCatch>( );
+			result->variable = variable;
+			result->type = clone_node( type );
+			result->body = clone_node( body );
+			return result;
+		}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
@@ -46,6 +57,18 @@ namespace daw::basically::ast {
 		explicit constexpr ASTNodeStatementTry( ASTNodeBlockPtr try_body )
 		  : body( std::move( try_body ) ) {}
 
+		[[nodiscard]] llvm::Value *
+		generate_code( compile::generate_code_state &state ) const override;
+
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			auto result = daw::make_unique<ASTNodeStatementTry>( clone_node( body ) );
+			for( auto const &c : catches ) {
+				result->catches.push_back( clone_node( c ) );
+			}
+			result->finally_body = clone_node( finally_body );
+			return result;
+		}
+
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"type":"try","body":{},"catches":{},"finally":{}}})",
@@ -58,9 +81,19 @@ namespace daw::basically::ast {
 	/// THROW value, or THROW alone inside a CATCH to rethrow
 	struct ASTNodeStatementThrow : ASTNode {
 		ASTNodeExpressionPtr value{ };
+		/// For THROW without a value, the CATCH whose error it throws again.  Set
+		/// by the checking pass
+		ASTNodeCatch const *rethrows = nullptr;
 
 		explicit constexpr ASTNodeStatementThrow( ASTNodeExpressionPtr expr )
 		  : value( std::move( expr ) ) {}
+
+		[[nodiscard]] llvm::Value *
+		generate_code( compile::generate_code_state &state ) const override;
+
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			return daw::make_unique<ASTNodeStatementThrow>( clone_node( value ) );
+		}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format( R"({{"type":"throw","value":{}}})",

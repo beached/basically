@@ -40,6 +40,7 @@ namespace daw::basically::ast {
 	struct ASTNodeStatementFunctionUser;
 	struct ASTNodeStatementLoopForEach;
 	struct ASTNodeStatementVar;
+	struct ASTNodeStatementTry;
 } // namespace daw::basically::ast
 
 namespace daw::basically::check {
@@ -73,6 +74,21 @@ namespace daw::basically::compile {
 		/// For a variable that can be moved from, whether it still holds its
 		/// object.  It is destroyed only then
 		llvm::Value *flag = nullptr;
+		/// An object built for an owned parameter, which the function destroys
+		/// once it is called.  Until then, an error destroys it
+		bool owned_argument = false;
+		/// Instead of an object: a TRY whose FINALLY runs here
+		ast::ASTNodeStatementTry const *finally = nullptr;
+		/// object is an error value, a tagged union, such as what a CATCH that
+		/// catches anything holds
+		bool error_value = false;
+	};
+
+	/// Where an error goes in the innermost TRY: its CATCH blocks, once the
+	/// objects of the scopes from depth inward are destroyed
+	struct try_target {
+		std::size_t depth;
+		llvm::BasicBlock *handler;
 	};
 
 	/// The running state of a FOREACH loop, for finding its element
@@ -103,10 +119,17 @@ namespace daw::basically::compile {
 		std::vector<loop_targets> loops{ };
 		ast::ASTNodeStatementFunctionUser const *current_function = nullptr;
 		check::program const *prog = nullptr;
-		/// In a member function, constructor or destructor, the pointer to ME
+		/// In a member function, constructor or destructor, the pointer to self
 		llvm::Value *current_me = nullptr;
 		/// In a function whose result is a class, where to build the result
 		llvm::Value *current_sret = nullptr;
+		/// Where an error is put: the pointer a function that can throw is
+		/// given, or a local made the first time it is needed
+		llvm::Value *error_slot = nullptr;
+		/// The TRY blocks being generated, innermost last
+		std::vector<try_target> try_targets{ };
+		llvm::StructType *error_struct = nullptr;
+		llvm::Function *error_destroy = nullptr;
 		std::map<check::TypePtr, llvm::StructType *> class_types{ };
 		/// The field of each member variable in its class's struct
 		std::map<ast::ASTNode const *, unsigned> member_index{ };
@@ -257,7 +280,27 @@ namespace daw::basically::compile {
 		void pop_scope( );
 		/// Destroys the objects of the scopes from depth inward, innermost first,
 		/// except skip.  The scopes stay open
-		void emit_cleanups( std::size_t depth, ast::ASTNode const *skip = nullptr );
+		void emit_cleanups( std::size_t depth, ast::ASTNode const *skip = nullptr,
+		                    bool unwinding = false );
+		/// Errors.  The error slot is { tag, padding, value }, with the value 16
+		/// bytes in and big enough for any thrown type
+		[[nodiscard]] llvm::StructType *error_type( );
+		[[nodiscard]] llvm::Value *current_error_slot( );
+		[[nodiscard]] bool can_throw( ast::ASTNodeStatementFunctionUser const &f ) const;
+		[[nodiscard]] llvm::Value *error_tag( llvm::Value *slot );
+		[[nodiscard]] llvm::Value *error_value( llvm::Value *slot );
+		[[nodiscard]] unsigned tag_of( check::TypePtr t ) const;
+		/// Destroys the error value in a slot, whatever its type
+		void destroy_error( llvm::Value *slot );
+		/// After a call of a function that can throw: when it did, leaves
+		void check_error( );
+		/// With an error in the slot: destroys what is live and goes to the
+		/// innermost TRY, or returns
+		void propagate( );
+		/// Runs a TRY's FINALLY where a scope ends.  depth is the number of
+		/// scopes outside it.  While an error leaves, it is kept aside meanwhile
+		void generate_finally( ast::ASTNodeStatementTry const &t, std::size_t depth,
+		                       bool unwinding );
 		/// Adds an object to destroy at the end of the current scope
 		void add_cleanup( llvm::Value *object, check::TypePtr t, ast::ASTNode const *decl );
 		/// Destroys the temporaries made since mark
@@ -272,7 +315,7 @@ namespace daw::basically::compile {
 		/// Calls a function with arguments converted to its parameter types.  A
 		/// member function runs on me.  A class result is built in sret, or in a
 		/// temporary when sret is null, and its address is the result.  me_root is
-		/// the variable me is in, from root_of: when f changes ME, an argument
+		/// the variable me is in, from root_of: when f changes self, an argument
 		/// that is the same object is passed as a copy
 		[[nodiscard]] llvm::Value *
 		call( ast::ASTNodeStatementFunctionUser const &f,
@@ -280,7 +323,7 @@ namespace daw::basically::compile {
 		      llvm::Value *me = nullptr, llvm::Value *sret = nullptr,
 		      ast::ASTNode const *me_root = nullptr );
 		/// The variable an assignable expression refers to, or null.  For a
-		/// member's name in a member function, and ME, it is the function
+		/// member's name in a member function, and self, it is the function
 		[[nodiscard]] ast::ASTNode const *root_of( ast::ASTNodeExpression const &e ) const;
 		/// Evaluates the arguments of a call of f, converted to its parameter
 		/// types.  With owned, they are for one call, which owns those for the

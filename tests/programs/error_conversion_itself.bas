@@ -2,7 +2,7 @@
 class Point
 	var x = Int64( 0 )
 	operator as Point
-		return me
+		return self
 	endoperator
 endclass
 

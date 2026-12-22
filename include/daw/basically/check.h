@@ -94,6 +94,14 @@ namespace daw::basically::check {
 		/// The members of String that hold its units, and whether each is a Char
 		ast::ASTNodeStatementVar const *string_units = nullptr;
 		ast::ASTNodeStatementVar const *string_ascii = nullptr;
+		/// Every type that is thrown, in the order first seen.  A thrown value's
+		/// tag is its index plus one; 0 is no error
+		std::vector<TypePtr> thrown_types{ };
+		/// For each function that can throw, the types it can throw.  Calls of a
+		/// function that is not here are not checked for an error
+		std::map<ast::ASTNode const *, std::set<TypePtr>> throws{ };
+		/// For each CATCH that catches anything, the types that can reach it
+		std::map<ast::ASTNode const *, std::set<TypePtr>> caught{ };
 		/// The entry point.  Null when the source has no Main and is a library
 		ast::ASTNodeStatementFunctionUser const *main = nullptr;
 	};

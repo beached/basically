@@ -58,6 +58,7 @@ set( SOURCE_FILES
 		 src/daw/basically/generate_code/statement_operator.cpp
 		 src/daw/basically/generate_code/statement_return.cpp
 		 src/daw/basically/generate_code/statement_switch.cpp
+		 src/daw/basically/generate_code/statement_try.cpp
 		 src/daw/basically/generate_code/statement_var.cpp
 		 src/daw/basically/emit.cpp
 		 src/daw/basically/lexer.cpp

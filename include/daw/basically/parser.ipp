@@ -1576,12 +1576,12 @@ namespace daw::basically::parser {
 			auto func = daw::make_unique<ast::ASTNodeStatementFunctionUser>( name );
 			func->is_unsafe = is_unsafe;
 			if( name == "AS" ) {
-				// OPERATOR AS Type ... ENDOPERATOR converts ME to Type
+				// OPERATOR AS Type ... ENDOPERATOR converts self to Type
 				daw_fail_if( not in_class,
 				             "OPERATOR AS is declared in a CLASS, and converts it to another "
 				             "type.  Conversions to a CLASS are its constructors" );
 				daw_fail_if( lex_parts[0].type == LexTypes::LeftBracket,
-				             "OPERATOR AS takes no parameters: OPERATOR AS Type converts ME to "
+				             "OPERATOR AS takes no parameters: OPERATOR AS Type converts self to "
 				             "Type.  Conversions to a CLASS are its constructors" );
 				func->set_result_type( parse_type( lex_parts ) );
 				expect( lex_parts, LexTypes::EndOfLine,

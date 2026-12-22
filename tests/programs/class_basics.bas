@@ -1,5 +1,5 @@
 ' EXPECT: exit 0
-' Members, constructors, member functions, ME, copies and parameters
+' Members, constructors, member functions, self, copies and parameters
 class Point
 	var x = Float64( )
 	var y = 0.0
@@ -7,7 +7,7 @@ class Point
 
 	' A generic constructor
 	function Point( a, b )
-		me.x = a as Float64
+		self.x = a as Float64
 		y = b as Float64
 	endfunction
 
@@ -16,7 +16,7 @@ class Point
 
 	function Move( dx as Float64, dy as Float64 )
 		x = x + dx
-		me.y = me.y + dy
+		self.y = self.y + dy
 		moves = moves + 1
 	endfunction
 
@@ -28,13 +28,13 @@ class Point
 		return x + y
 	endfunction
 
-	' Calls another member function on ME by name
+	' Calls another member function on self by name
 	function Twice( ) as Float64
 		return Sum( ) * 2.0
 	endfunction
 
 	function Moved( dx as Float64 ) as Point
-		var p = me
+		var p = self
 		p.Move( dx, 0.0 )
 		return p
 	endfunction

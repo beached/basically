@@ -11,8 +11,10 @@
 
 #include <cstddef>
 #include <format>
+#include <algorithm>
 #include <map>
 #include <optional>
+#include <set>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -63,6 +65,9 @@ namespace daw::basically::check {
 			bool infer_result;
 			bool saw_return_without_value = false;
 			std::vector<scope> scopes{ };
+			/// The CATCH blocks being checked, innermost last, for THROW without a
+			/// value
+			std::vector<ASTNodeCatch const *> catches{ };
 		};
 
 		[[nodiscard]] bool is_one_of( std::string_view name,
@@ -244,9 +249,20 @@ namespace daw::basically::check {
 				return &class_of( ctx->function->owner );
 			}
 
+			/// self, the object a member function runs on.  Like a keyword, its case
+			/// does not matter
 			[[nodiscard]] static bool is_me( std::string_view name ) {
-				return name.size( ) == 2 and ( name[0] == 'M' or name[0] == 'm' ) and
-				       ( name[1] == 'E' or name[1] == 'e' );
+				constexpr std::string_view self = "self";
+				if( name.size( ) != self.size( ) ) {
+					return false;
+				}
+				for( std::size_t n = 0; n < self.size( ); ++n ) {
+					auto const c = name[n];
+					if( ( c >= 'A' and c <= 'Z' ? static_cast<char>( c - 'A' + 'a' ) : c ) != self[n] ) {
+						return false;
+					}
+				}
+				return true;
 			}
 
 			[[nodiscard]] static ASTNodeStatementVar *find_member( class_info const &ci,
@@ -366,7 +382,7 @@ namespace daw::basically::check {
 					auto const &name = v->identifier->identifier_name;
 					fail_if( find_member( ci, name ) != nullptr,
 					         std::format( "CLASS {}: {} is declared twice", c.name, name ) );
-					fail_if( is_me( name ), std::format( "CLASS {}: ME cannot be a member name",
+					fail_if( is_me( name ), std::format( "CLASS {}: self cannot be a member name",
 					                                     c.name ) );
 					ci.members.push_back( v.get( ) );
 					prog.member_of[v.get( )] = &ci;
@@ -496,7 +512,7 @@ namespace daw::basically::check {
 			}
 
 			/// The variable an assignable expression refers to: a variable, a
-			/// parameter, ME, or a member of one of them.  Null otherwise
+			/// parameter, self, or a member of one of them.  Null otherwise
 			[[nodiscard]] static ASTNode const *lvalue_root( ASTNodeExpression const &e ) {
 				if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &e ); id ) {
 					// A FOREACH element is an element of the group
@@ -588,7 +604,7 @@ namespace daw::basically::check {
 				return false;
 			}
 
-			/// A call of a member function, on an object or on ME
+			/// A call of a member function, on an object or on self
 			[[nodiscard]] ASTNodeStatementFunctionUser *
 			resolve_method( class_info &ci, std::string const &name,
 			                std::vector<ASTNodeExpression *> const &args ) {
@@ -699,6 +715,9 @@ namespace daw::basically::check {
 				if( auto const *c = dynamic_cast<ASTNodeStatementConst const *>( decl );
 				    c ) {
 					return c->value->checked_type;
+				}
+				if( auto const *c = dynamic_cast<ASTNodeCatch const *>( decl ); c ) {
+					return c->checked_type;
 				}
 				if( auto const *fe = dynamic_cast<ASTNodeStatementLoopForEach const *>( decl );
 				    fe ) {
@@ -1363,7 +1382,7 @@ namespace daw::basically::check {
 					args.push_back( p.get( ) );
 				}
 				(void)hint;
-				// Inside a member function, a member function's name calls it on ME
+				// Inside a member function, a member function's name calls it on self
 				if( auto *ci = current_class( ); ci and has_method( *ci, call.identifier ) ) {
 					call.target = resolve_method( *ci, call.identifier, args );
 					return call.target->checked_result_type;
@@ -1928,8 +1947,8 @@ namespace daw::basically::check {
 					auto const &name = p->identifier_name;
 					if( is_me( name ) ) {
 						auto *ci = current_class( );
-						fail_if( not ci, "ME can only be used in the functions of a CLASS" );
-						// ME's declaration is the member function it is in
+						fail_if( not ci, "self can only be used in the functions of a CLASS" );
+						// self's declaration is the member function it is in
 						p->declaration = ctx->function;
 						return ci->type;
 					}
@@ -1937,7 +1956,7 @@ namespace daw::basically::check {
 						p->declaration = decl;
 						return decl_type( decl );
 					}
-					// Inside a member function, a member's name is ME.name
+					// Inside a member function, a member's name is self.name
 					if( auto *ci = current_class( ); ci ) {
 						if( auto *m = find_member( *ci, name ); m ) {
 							ensure_members( *ci );
@@ -2325,6 +2344,109 @@ namespace daw::basically::check {
 				declare( name, &v );
 			}
 
+			/// Whether n has a RETURN, or a BREAK or CONTINUE that is not inside a
+			/// loop in n, which would leave a FINALLY
+			[[nodiscard]] static bool leaves( ASTNode const *n, bool in_loop ) {
+				if( not n ) {
+					return false;
+				}
+				if( dynamic_cast<ASTNodeStatementReturn const *>( n ) ) {
+					return true;
+				}
+				if( dynamic_cast<ASTNodeStatementBreak const *>( n ) or
+				    dynamic_cast<ASTNodeStatementContinue const *>( n ) ) {
+					return not in_loop;
+				}
+				if( auto const *b = dynamic_cast<ASTNodeBlock const *>( n ); b ) {
+					for( auto const &item : b->body ) {
+						if( leaves( item.get( ), in_loop ) ) {
+							return true;
+						}
+					}
+					return false;
+				}
+				if( auto const *i = dynamic_cast<ASTNodeStatementIfElseEndIf const *>( n ); i ) {
+					return leaves( i->true_block.get( ), in_loop ) or leaves( i->false_block.get( ), in_loop );
+				}
+				if( auto const *l = dynamic_cast<ASTNodeStatementLoopLoopEndLoop const *>( n ); l ) {
+					return leaves( l->loop_body.get( ), true ) or leaves( l->step_body.get( ), true );
+				}
+				if( auto const *fe = dynamic_cast<ASTNodeStatementLoopForEach const *>( n ); fe ) {
+					return leaves( fe->loop_body.get( ), true );
+				}
+				if( auto const *sw = dynamic_cast<ASTNodeStatementSwitch const *>( n ); sw ) {
+					for( auto const &c : sw->cases ) {
+						if( leaves( c->body.get( ), in_loop ) ) {
+							return true;
+						}
+					}
+					return leaves( sw->default_body.get( ), in_loop );
+				}
+				if( auto const *t = dynamic_cast<ASTNodeStatementTry const *>( n ); t ) {
+					for( auto const &c : t->catches ) {
+						if( leaves( c->body.get( ), in_loop ) ) {
+							return true;
+						}
+					}
+					return leaves( t->body.get( ), in_loop ) or leaves( t->finally_body.get( ), in_loop );
+				}
+				return false;
+			}
+
+			void check_try( ASTNodeStatementTry &t ) {
+				check_stmt( *t.body );
+				auto seen = std::set<TypePtr>( );
+				bool catches_all = false;
+				for( auto &c : t.catches ) {
+					fail_if( catches_all, "A CATCH that catches anything must be the last" );
+					fail_if( not c->variable.empty( ) and not c->type,
+					         std::format( "CATCH( {} ) without a type would be an Any, which is not "
+					                      "supported yet.  Give its type, or CATCH without a variable "
+					                      "and THROW to throw it again",
+					                      c->variable ) );
+					if( c->type ) {
+						auto const ct = resolve_type( *c->type );
+						fail_if( not seen.insert( ct ).second,
+						         std::format( "There are two CATCH blocks for {}", type_name( ct ) ) );
+						c->checked_type = ct;
+					} else {
+						catches_all = true;
+					}
+					ctx->scopes.emplace_back( );
+					if( not c->variable.empty( ) ) {
+						require_unsafe_for( c->checked_type );
+						declare( c->variable, c.get( ) );
+					}
+					ctx->catches.push_back( c.get( ) );
+					check_stmt( *c->body );
+					ctx->catches.pop_back( );
+					ctx->scopes.pop_back( );
+				}
+				if( t.finally_body ) {
+					fail_if( leaves( t.finally_body.get( ), false ),
+					         "A FINALLY cannot RETURN, or BREAK or CONTINUE out of it, as it also "
+					         "runs while an error leaves" );
+					// THROW without a value in a FINALLY has no error to throw
+					auto saved = std::exchange( ctx->catches, { } );
+					check_stmt( *t.finally_body );
+					ctx->catches = std::move( saved );
+				}
+			}
+
+			void check_throw( ASTNodeStatementThrow &t ) {
+				if( not t.value ) {
+					fail_if( ctx->catches.empty( ), "THROW without a value is only allowed inside a CATCH" );
+					t.rethrows = ctx->catches.back( );
+					return;
+				}
+				auto const thrown = check_expr( *t.value, nullptr );
+				fail_if( not thrown, "THROW needs a value" );
+				auto &types = prog.thrown_types;
+				if( std::find( types.begin( ), types.end( ), thrown ) == types.end( ) ) {
+					types.push_back( thrown );
+				}
+			}
+
 			void check_stmt( ASTNode &n ) {
 				if( auto *p = dynamic_cast<ASTNodeBlock *>( &n ); p ) {
 					ctx->scopes.emplace_back( );
@@ -2417,6 +2539,14 @@ namespace daw::basically::check {
 				}
 				if( auto *p = dynamic_cast<ASTNodeStatementSwitch *>( &n ); p ) {
 					check_switch( *p );
+					return;
+				}
+				if( auto *p = dynamic_cast<ASTNodeStatementTry *>( &n ); p ) {
+					check_try( *p );
+					return;
+				}
+				if( auto *p = dynamic_cast<ASTNodeStatementThrow *>( &n ); p ) {
+					check_throw( *p );
 					return;
 				}
 				if( auto *p = dynamic_cast<ASTNodeStatementAlias *>( &n ); p ) {
@@ -2538,7 +2668,7 @@ namespace daw::basically::check {
 			// What functions change
 			// ************************************************************
 			/// The variable an expression refers to, for working out what a
-			/// function changes.  A member's name inside a member function is ME,
+			/// function changes.  A member's name inside a member function is self,
 			/// which is the function itself
 			[[nodiscard]] ASTNode const *changed_root( ASTNodeExpression const *e,
 			                                         ASTNodeStatementFunctionUser const &self ) const {
@@ -2596,7 +2726,7 @@ namespace daw::basically::check {
 
 			/// Whether n can change root: by assigning to it or a member of it,
 			/// passing it as a MUTABLE argument, or calling a member function on it
-			/// that changes ME
+			/// that changes self
 			[[nodiscard]] bool changes( ASTNode const *n, ASTNode const *root,
 			                            ASTNodeStatementFunctionUser const &self ) const {
 				if( not n ) {
@@ -2668,7 +2798,7 @@ namespace daw::basically::check {
 					       passes_mutable( op->target, args, root, self );
 				}
 				if( auto const *c = dynamic_cast<ASTNodeExpressionFunctionCall const *>( n ); c ) {
-					// A member function called by name runs on ME
+					// A member function called by name runs on self
 					bool const on_me = c->target and c->target->owner and not c->constructs and
 					                   c->target->mutates_me and root == &self;
 					return on_me or any( c->params ) or
@@ -2731,12 +2861,12 @@ namespace daw::basically::check {
 				return false;
 			}
 
-			/// Works out which member functions change ME, and which class
+			/// Works out which member functions change self, and which class
 			/// parameters a function changes and so needs its own copy of
 			void analyse_changes( ) {
 				bool changed = true;
 				while( changed ) {
-					// A member function that calls one that changes ME changes it too,
+					// A member function that calls one that changes self changes it too,
 					// so repeat until nothing more is found
 					changed = false;
 					for( auto const *cf : prog.functions ) {
@@ -2791,6 +2921,9 @@ namespace daw::basically::check {
 				/// A node the analysis does not know about.  The function then has no
 				/// moves, which is always correct
 				bool unknown = false;
+				/// Variables that a CATCH or FINALLY reads, while in the TRY.  An
+				/// error can go there from any call, so they are live throughout
+				decl_set pinned{ };
 			};
 
 			/// Whether a value of type t is an object.  The type of an expression in
@@ -2977,6 +3110,9 @@ namespace daw::basically::check {
 				for( auto const *n : nodes ) {
 					find_uses( n, copies, moving, uses, defined );
 				}
+				auto pinned_after = after;
+				pinned_after.insert( moving.pinned.begin( ), moving.pinned.end( ) );
+				auto const &after_all = pinned_after;
 				auto count = std::map<ASTNode const *, std::size_t>( );
 				for( auto const &u : uses ) {
 					++count[u.decl];
@@ -2992,12 +3128,13 @@ namespace daw::basically::check {
 				}
 				for( auto const &u : uses ) {
 					if( u.copies ) {
-						moving.decisions[u.identifier] = not after.contains( u.decl ) and count[u.decl] == 1;
+						moving.decisions[u.identifier] = not after_all.contains( u.decl ) and count[u.decl] == 1;
 					}
 					if( not u.is_definition ) {
 						live.insert( u.decl );
 					}
 				}
+				live.insert( moving.pinned.begin( ), moving.pinned.end( ) );
 				return live;
 			}
 
@@ -3088,6 +3225,37 @@ namespace daw::basically::check {
 					bool const object = r->expression and object_type( r->expression->checked_type );
 					return expression_live( { r->expression.get( ) }, object, { }, moving );
 				}
+				if( auto const *t = dynamic_cast<ASTNodeStatementThrow const *>( n ); t ) {
+					// What reads a variable after it is a CATCH or FINALLY, whose
+					// variables are pinned
+					bool const object = t->value and object_type( t->value->checked_type );
+					return expression_live( { t->value.get( ) }, object, { }, moving );
+				}
+				if( auto const *t = dynamic_cast<ASTNodeStatementTry const *>( n ); t ) {
+					// What the handlers read, worked out on a copy, so that their
+					// decisions are made again below
+					auto reads = [&]( ASTNode const *handler, decl_set const &out ) {
+						auto scratch = moving;
+						return statement_live( handler, out, scratch );
+					};
+					auto const saved = moving.pinned;
+					auto const finally_reads = reads( t->finally_body.get( ), { } );
+					moving.pinned.insert( finally_reads.begin( ), finally_reads.end( ) );
+					auto const finally_live = statement_live( t->finally_body.get( ), after, moving );
+					auto catches_live = decl_set( );
+					auto handler_reads = decl_set( finally_reads );
+					for( auto const &c : t->catches ) {
+						catches_live.merge( statement_live( c->body.get( ), finally_live, moving ) );
+						auto const r = reads( c->body.get( ), { } );
+						handler_reads.insert( r.begin( ), r.end( ) );
+					}
+					moving.pinned.insert( handler_reads.begin( ), handler_reads.end( ) );
+					auto body = statement_live( t->body.get( ), finally_live, moving );
+					moving.pinned = saved;
+					body.merge( catches_live );
+					body.insert( handler_reads.begin( ), handler_reads.end( ) );
+					return body;
+				}
 				if( dynamic_cast<ASTNodeStatementBreak const *>( n ) ) {
 					return moving.loops.back( ).first;
 				}
@@ -3128,6 +3296,281 @@ namespace daw::basically::check {
 					collect_vars( sw->default_body.get( ), vars );
 					for( auto const &c : sw->cases ) {
 						collect_vars( c->body.get( ), vars );
+					}
+				} else if( auto const *t = dynamic_cast<ASTNodeStatementTry const *>( n ); t ) {
+					collect_vars( t->body.get( ), vars );
+					for( auto const &c : t->catches ) {
+						collect_vars( c->body.get( ), vars );
+					}
+					collect_vars( t->finally_body.get( ), vars );
+				}
+			}
+
+			// ************************************************************
+			// Errors
+			// ************************************************************
+			using type_set = std::set<TypePtr>;
+
+			/// What a THROW or a call throws gets to: the innermost TRY's CATCH
+			/// blocks, which take some types out of it
+			struct throw_walk {
+				type_set result{ };
+				/// Calls that make several objects with a constructor that throws
+				std::vector<std::string> problems{ };
+			};
+
+			void add_calls( ASTNodeStatementFunctionUser const *f, type_set &out ) const {
+				if( not f ) {
+					return;
+				}
+				if( auto it = prog.throws.find( f ); it != prog.throws.end( ) ) {
+					out.insert( it->second.begin( ), it->second.end( ) );
+				}
+			}
+
+			/// The types n can throw, out of it.  current is the CATCH n is in, for
+			/// THROW without a value
+			void throws_of( ASTNode const *n, type_set &out, throw_walk &walk ) {
+				if( not n ) {
+					return;
+				}
+				auto each = [&]( auto const &nodes ) {
+					for( auto const &node : nodes ) {
+						throws_of( node.get( ), out, walk );
+					}
+				};
+				// A left out argument is the parameter's default value, evaluated
+				// where it is called
+				auto defaults = [&]( ASTNodeStatementFunctionUser const *f, std::size_t given ) {
+					if( f ) {
+						for( auto i = given; i < f->params.size( ); ++i ) {
+							throws_of( f->params[i]->default_value.get( ), out, walk );
+						}
+					}
+				};
+				if( auto const *b = dynamic_cast<ASTNodeBlock const *>( n ); b ) {
+					each( b->body );
+					return;
+				}
+				if( auto const *v = dynamic_cast<ASTNodeStatementVar const *>( n ); v ) {
+					throws_of( v->rhs.get( ), out, walk );
+					return;
+				}
+				if( auto const *i = dynamic_cast<ASTNodeStatementIfElseEndIf const *>( n ); i ) {
+					if( i->static_condition ) {
+						throws_of( *i->static_condition ? i->true_block.get( ) : i->false_block.get( ), out,
+						           walk );
+						return;
+					}
+					throws_of( i->condition.get( ), out, walk );
+					throws_of( i->true_block.get( ), out, walk );
+					throws_of( i->false_block.get( ), out, walk );
+					return;
+				}
+				if( auto const *l = dynamic_cast<ASTNodeStatementLoopLoopEndLoop const *>( n ); l ) {
+					throws_of( l->loop_body.get( ), out, walk );
+					throws_of( l->step_body.get( ), out, walk );
+					return;
+				}
+				if( auto const *fe = dynamic_cast<ASTNodeStatementLoopForEach const *>( n ); fe ) {
+					throws_of( fe->group.get( ), out, walk );
+					add_calls( fe->size_function, out );
+					add_calls( fe->getter, out );
+					add_calls( fe->setter, out );
+					throws_of( fe->loop_body.get( ), out, walk );
+					return;
+				}
+				if( auto const *sw = dynamic_cast<ASTNodeStatementSwitch const *>( n ); sw ) {
+					throws_of( sw->expression.get( ), out, walk );
+					for( auto const &c : sw->cases ) {
+						for( auto const &v : c->values ) {
+							throws_of( v->first.get( ), out, walk );
+							throws_of( v->last.get( ), out, walk );
+						}
+						throws_of( c->body.get( ), out, walk );
+					}
+					throws_of( sw->default_body.get( ), out, walk );
+					return;
+				}
+				if( auto const *r = dynamic_cast<ASTNodeStatementReturn const *>( n ); r ) {
+					throws_of( r->expression.get( ), out, walk );
+					return;
+				}
+				if( auto const *c = dynamic_cast<ASTNodeStatementConst const *>( n ); c ) {
+					throws_of( c->value.get( ), out, walk );
+					return;
+				}
+				if( dynamic_cast<ASTNodeStatementBreak const *>( n ) or
+				    dynamic_cast<ASTNodeStatementContinue const *>( n ) or
+				    dynamic_cast<ASTNodeStatementAlias const *>( n ) ) {
+					return;
+				}
+				if( auto const *t = dynamic_cast<ASTNodeStatementThrow const *>( n ); t ) {
+					if( t->value ) {
+						throws_of( t->value.get( ), out, walk );
+						out.insert( t->value->checked_type );
+					} else if( t->rethrows->checked_type ) {
+						out.insert( t->rethrows->checked_type );
+					} else {
+						auto const &reaching = prog.caught[t->rethrows];
+						out.insert( reaching.begin( ), reaching.end( ) );
+					}
+					return;
+				}
+				if( auto const *t = dynamic_cast<ASTNodeStatementTry const *>( n ); t ) {
+					auto remaining = type_set( );
+					throws_of( t->body.get( ), remaining, walk );
+					for( auto const &c : t->catches ) {
+						if( c->checked_type ) {
+							remaining.erase( c->checked_type );
+						} else {
+							prog.caught[c.get( )] = std::exchange( remaining, { } );
+						}
+					}
+					out.insert( remaining.begin( ), remaining.end( ) );
+					for( auto const &c : t->catches ) {
+						throws_of( c->body.get( ), out, walk );
+					}
+					auto from_finally = type_set( );
+					throws_of( t->finally_body.get( ), from_finally, walk );
+					if( not from_finally.empty( ) ) {
+						walk.problems.push_back( std::format(
+						  "A FINALLY can throw {}, but it cannot throw, as it also runs while an error "
+						  "leaves.  Catch it inside",
+						  type_name( *from_finally.begin( ) ) ) );
+					}
+					return;
+				}
+				// Expressions
+				if( dynamic_cast<ASTNodeIdentifier const *>( n ) or
+				    dynamic_cast<ASTNodeExpressionValueInteger const *>( n ) or
+				    dynamic_cast<ASTNodeExpressionValueFloat const *>( n ) or
+				    dynamic_cast<ASTNodeExpressionValueBoolean const *>( n ) or
+				    dynamic_cast<ASTNodeExpressionValueString const *>( n ) ) {
+					return;
+				}
+				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( n ); b ) {
+					throws_of( b->expression.get( ), out, walk );
+					return;
+				}
+				if( auto const *a = dynamic_cast<ASTNodeExpressionOperatorBuiltinAssignment const *>( n );
+				    a ) {
+					throws_of( a->right.get( ), out, walk );
+					throws_of( a->left.get( ), out, walk );
+					return;
+				}
+				if( auto const *c = dynamic_cast<ASTNodeExpressionFunctionCall const *>( n ); c ) {
+					each( c->params );
+					add_calls( c->target, out );
+					defaults( c->target, c->params.size( ) );
+					return;
+				}
+				if( auto const *m = dynamic_cast<ASTNodeExpressionMethodCall const *>( n ); m ) {
+					throws_of( m->object.get( ), out, walk );
+					each( m->params );
+					add_calls( m->target, out );
+					defaults( m->target, m->params.size( ) );
+					return;
+				}
+				if( auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( n ); op ) {
+					throws_of( op->left.get( ), out, walk );
+					throws_of( op->right.get( ), out, walk );
+					add_calls( op->target, out );
+					return;
+				}
+				if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( n ); m ) {
+					throws_of( m->object.get( ), out, walk );
+					return;
+				}
+				if( auto const *cv = dynamic_cast<ASTNodeExpressionConvert const *>( n ); cv ) {
+					throws_of( cv->expression.get( ), out, walk );
+					add_calls( cv->target, out );
+					add_calls( cv->constructor, out );
+					return;
+				}
+				if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( n ); ix ) {
+					throws_of( ix->target.get( ), out, walk );
+					each( ix->indices );
+					add_calls( ix->getter, out );
+					add_calls( ix->setter, out );
+					return;
+				}
+				if( auto const *c = dynamic_cast<ASTNodeExpressionCall const *>( n ); c ) {
+					throws_of( c->callee.get( ), out, walk );
+					each( c->params );
+					auto made = type_set( );
+					add_calls( c->constructor, made );
+					if( not made.empty( ) ) {
+						walk.problems.push_back( std::format(
+						  "Making several {} at once with a constructor that can throw {} is not "
+						  "supported yet.  Make them one at a time",
+						  c->constructor->owner->name, type_name( *made.begin( ) ) ) );
+					}
+					return;
+				}
+				if( auto const *a = dynamic_cast<ASTNodeExpressionArrayLiteral const *>( n ); a ) {
+					each( a->elements );
+					return;
+				}
+				if( auto const *t = dynamic_cast<ASTNodeExpressionIsType const *>( n ); t ) {
+					throws_of( t->expression.get( ), out, walk );
+					return;
+				}
+				fail( std::format( "Unexpected {} while finding what can be thrown", node_kind( *n ) ) );
+			}
+
+			/// Works out the types each function can throw, which grow through the
+			/// calls until nothing changes.  Then makes sure that what runs while an
+			/// error leaves, or that the compiler calls on its own, cannot throw
+			void analyse_throws( ) {
+				if( prog.thrown_types.empty( ) ) {
+					return;
+				}
+				auto walk = throw_walk( );
+				bool changed = true;
+				while( changed ) {
+					changed = false;
+					walk.problems.clear( );
+					for( auto const *f : prog.functions ) {
+						auto thrown = type_set( );
+						throws_of( f->body.get( ), thrown, walk );
+						if( thrown.empty( ) ) {
+							continue;
+						}
+						auto &known = prog.throws[f];
+						if( known.size( ) != thrown.size( ) ) {
+							known = std::move( thrown );
+							changed = true;
+						}
+					}
+				}
+				if( not walk.problems.empty( ) ) {
+					fail( walk.problems.front( ) );
+				}
+				auto cannot_throw = [&]( ASTNodeStatementFunctionUser const *f, std::string const &what,
+				                         std::string const &why ) {
+					if( auto it = prog.throws.find( f ); f and it != prog.throws.end( ) ) {
+						fail( std::format( "{} can throw {}, but {}.  Catch it inside", what,
+						                   type_name( *it->second.begin( ) ), why ) );
+					}
+				};
+				for( auto const &[t, ci] : prog.classes ) {
+					auto const &name = ci.decl->name;
+					cannot_throw( ci.destructor, "The destructor of CLASS " + name,
+					              "a destructor cannot throw, as it runs while an error leaves" );
+					cannot_throw( ci.copy_constructor, "The copy constructor of CLASS " + name,
+					              "objects are copied in places that do not look for errors" );
+					cannot_throw( ci.default_constructor, "The default constructor of CLASS " + name,
+					              "it is not supported yet, as arrays and member variables make objects "
+					              "with it" );
+					for( auto const *m : ci.members ) {
+						auto thrown = type_set( );
+						throws_of( m->rhs.get( ), thrown, walk );
+						fail_if( not thrown.empty( ),
+						         std::format( "In CLASS {}: the value of the member variable {} can throw "
+						                      "{}, which is not supported yet",
+						                      name, m->identifier->identifier_name,
+						                      type_name( *thrown.begin( ) ) ) );
 					}
 				}
 			}
@@ -3306,12 +3749,13 @@ namespace daw::basically::check {
 				for( auto &[t, ci] : prog.classes ) {
 					(void)compute_copyable( ci );
 				}
+				analyse_throws( );
 				analyse_changes( );
 				analyse_moves( );
 				for( auto const &[t, ci] : prog.classes ) {
 					for( auto const *f : ci.conversions ) {
 						fail_if( f->mutates_me,
-						         std::format( "CLASS {}: OPERATOR AS {} cannot change ME", ci.decl->name,
+						         std::format( "CLASS {}: OPERATOR AS {} cannot change self", ci.decl->name,
 						                      type_name( f->checked_result_type ) ) );
 					}
 				}

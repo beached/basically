@@ -3,7 +3,7 @@
 ## A new take on BASIC
 
 * Each statement is a single line, unless the line ends in a `\`, with optional whitespace after
-* Keywords are case insensitive, and are written in lower case, e.g. `function`, `if` and `endif`.  So are the word operators `and`, `or`, `xor` and `not`, and `me`
+* Keywords are case insensitive, and are written in lower case, e.g. `function`, `if` and `endif`.  So are the word operators `and`, `or`, `xor` and `not`, and `self`
 * Identifiers are case sensitive: `count`, `Count` and `COUNT` are three different names.  This includes the names of types, functions, variables and user defined operators such as `CONCAT`
 
 ## Fundamental types:
@@ -22,33 +22,33 @@
 
 #### Conversions
 * The only implicit conversions are widening ones that keep the signedness: e.g. `Int8` to `Int32`, `UInt16` to `UInt64`, and `Float32` to `Float64`
-* There are no implicit sign changes and no implicit conversions between integers and floating point.  These need `AS`
-* `AS` checks the conversion: a value that does not fit the target type is a precondition violation and terminates the program
-* `AS` is the only way to request a conversion.  The conversions between numeric types are built in, and a value converts to its own type.  A class declares the others:
-  * `OPERATOR AS Type`, a member of the class, converts `ME` to `Type`.  It takes no parameters and cannot change `ME`.  A class has at most one for each type
-  * A constructor of a class that takes one argument converts that argument to the class.  `98.6 AS Celsius` is `Celsius( 98.6 )`
-* `x AS Type` calls `x`'s `OPERATOR AS Type`, or else the constructor of `Type` that takes `x`.  When both exist the conversion is declared twice, which is a compile error.  A constructor whose parameter is untyped is used only when no other conversion exists, so a class's own conversion takes the place of a generic one
+* There are no implicit sign changes and no implicit conversions between integers and floating point.  These need `as`
+* `as` checks the conversion: a value that does not fit the target type is a precondition violation and terminates the program
+* `as` is the only way to request a conversion.  The conversions between numeric types are built in, and a value converts to its own type.  A class declares the others:
+  * `operator as Type`, a member of the class, converts `self` to `Type`.  It takes no parameters and cannot change `self`.  A class has at most one for each type
+  * A constructor of a class that takes one argument converts that argument to the class.  `98.6 as Celsius` is `Celsius( 98.6 )`
+* `x as Type` calls `x`'s `operator as Type`, or else the constructor of `Type` that takes `x`.  When both exist the conversion is declared twice, which is a compile error.  A constructor whose parameter is untyped is used only when no other conversion exists, so a class's own conversion takes the place of a generic one
 * A conversion between two types that are not classes of the program, such as a `Boolean` to an `Int64`, is a function
-* Conversions are never implicit and never chained: `a AS B AS C` converts twice, as written
+* Conversions are never implicit and never chained: `a as B as C` converts twice, as written
 * Like the built in conversions, a conversion only fails when it is given a value it cannot convert, which is a precondition violation.  A conversion that can fail for other reasons, such as parsing a number from a `String`, is a function that throws, e.g. `ParseInt64( s )`
 
 ```basic
-CLASS Celsius
-  PRIVATE VAR degrees = 0.0
+class Celsius
+  private var degrees = 0.0
 
-  FUNCTION Celsius( d AS Float64 )         ' Float64 AS Celsius
+  function Celsius( d as Float64 )         ' Float64 as Celsius
     degrees = d
-  ENDFUNCTION
+  endfunction
 
-  OPERATOR AS Fahrenheit                   ' Celsius AS Fahrenheit
-    VAR f AS Fahrenheit
+  operator as Fahrenheit                   ' Celsius as Fahrenheit
+    var f as Fahrenheit
     f.degrees = degrees * 9.0 / 5.0 + 32.0
-    RETURN f
-  ENDOPERATOR
-ENDCLASS
+    return f
+  endoperator
+endclass
 
-VAR c = 98.6 AS Celsius
-VAR f = c AS Fahrenheit
+var c = 98.6 as Celsius
+var f = c as Fahrenheit
 ```
 
 #### Arithmetic
@@ -58,8 +58,8 @@ VAR f = c AS Fahrenheit
 
 ### Other Types
 * `Boolean`
-  * Has values `TRUE` or `FALSE` and defaults to `FALSE`
-  * Only a `Boolean` can be used as a condition, e.g. in `IF` or `WHILE`
+  * Has values `true` or `false` and defaults to `false`
+  * Only a `Boolean` can be used as a condition, e.g. in `if` or `while`
 * `String`
   * Has a default value of `""` or empty
   * Strings are text, not bytes.  They are Unicode and stored as UTF-8
@@ -68,24 +68,24 @@ VAR f = c AS Fahrenheit
   * `s.CodePoints()` and `s.CodeUnits()` give the string's code points and its UTF-8 code units, as `CodePoint[]` and `Char8[]`
   * Equality compares text: canonically equivalent strings are equal, such as the two forms of `"é"` above.  Ordering compares the strings' normalized code points and is not locale aware
   * Character boundaries and equivalence follow the Unicode version the compiler was built with
-  * `s[i]` and `Size()` do not rescan the string each time.  A string records when it is all ASCII without `"\r\n"`, in which case each unit is a `Char`; otherwise the first use of `Size()` or `s[i]` goes through it once, and caches its `Char` count and the offset of every 64th `Char`.  It also remembers where the last `Char` used ends, so using them in order does not search for them.  Changing a string discards these.  `FOREACH c IN s` takes constant time per `Char`
+  * `s[i]` and `Size()` do not rescan the string each time.  A string records when it is all ASCII without `"\r\n"`, in which case each unit is a `Char`; otherwise the first use of `Size()` or `s[i]` goes through it once, and caches its `Char` count and the offset of every 64th `Char`.  It also remembers where the last `Char` used ends, so using them in order does not search for them.  Changing a string discards these.  `foreach c in s` takes constant time per `Char`
   * `s[i] = c` replaces a `Char`, `s.Append( x )` adds a `String` or a `Char`, and `+` joins a `String` with either
   * Foreign strings are converted to and from `String` at the FFI boundary (see [Strings](#strings))
-  * `String` is a class in the prelude, not a compiler built-in.  It stores its UTF-8 in a `Char8[]` (see [Arrays](#arrays)) along with the cached information above, held in `CACHE VAR` members (see [Classes](#classes)), so copying, moving and destroying a `String` is that of its members
-  * `String( units AS Char8[] )` makes a string from UTF-8 units.  Units that are not valid UTF-8 are a precondition violation
-  * Numbers and `Boolean`s convert to `String` with `AS`, e.g. `5 AS String`:
+  * `String` is a class in the prelude, not a compiler built-in.  It stores its UTF-8 in a `Char8[]` (see [Arrays](#arrays)) along with the cached information above, held in `cache var` members (see [Classes](#classes)), so copying, moving and destroying a `String` is that of its members
+  * `String( units as Char8[] )` makes a string from UTF-8 units.  Units that are not valid UTF-8 are a precondition violation
+  * Numbers and `Boolean`s convert to `String` with `as`, e.g. `5 as String`:
     * Integers are written in decimal, e.g. `-42`
     * Floats are written as the shortest text that reads back as the same value, e.g. `0.1`, `1e+16` or `0.30000000000000004`.  A whole number keeps `.0`, e.g. `2.0`, so it still reads as a float.  The others are `inf`, `-inf` and `nan`.  The locale is never used
-    * `Boolean`s are `TRUE` and `FALSE`
+    * `Boolean`s are `true` and `false`
     * A `Char8` or `Byte` does not convert, as it is neither a number nor text
-  * Input, such as from a file or the network, is `Byte[]`.  `DecodeUtf8( bytes AS Byte[] ) AS String` makes a string from it, and throws when it is not valid UTF-8
+  * Input, such as from a file or the network, is `Byte[]`.  `DecodeUtf8( bytes as Byte[] ) as String` makes a string from it, and throws when it is not valid UTF-8
   * A string literal is a `String` whose units are in read-only data.  It borrows them: copying it copies no units, and the first change copies them to the heap
   * The whole `String` of a literal is a constant.  One that is all ASCII is used in place when it is only read, so passing it to a function builds nothing at run time.  Others are copied first, without their units, as a `String` remembers where its `Char`s are
   * The Unicode rules, for graphemes, normalization and UTF-8, come from [utf8proc](https://github.com/JuliaStrings/utf8proc), which compiled programs that use them are linked with
-* `Char` A user-perceived character, a Unicode extended grapheme cluster, the element type of `String`.  It can hold more than one code point.  It is a class in the prelude.  It is made from a `String` or a `CodePoint`, converts to a `String` with `AS`, compares like a `String`, and has `CodePoints()` and `CodeUnits()`
+* `Char` A user-perceived character, a Unicode extended grapheme cluster, the element type of `String`.  It can hold more than one code point.  It is a class in the prelude.  It is made from a `String` or a `CodePoint`, converts to a `String` with `as`, compares like a `String`, and has `CodePoints()` and `CodeUnits()`
 * `CodePoint` A Unicode scalar value, the element type of `s.CodePoints()`
 * `Char8` A UTF-8 code unit, the element type of `s.CodeUnits()`.  A code unit is part of the encoding of a character, not a character
-* `Char8` and `CodePoint` are text, not numbers.  They compare with their own type, `=`, `<>`, `<`, `<=`, `>` and `>=`, in code unit or code point order, and have no arithmetic.  `AS` converts them to and from integers, checked like the numeric conversions; a `CodePoint` must also be a Unicode scalar value, at most `&H10FFFF` and not a surrogate
+* `Char8` and `CodePoint` are text, not numbers.  They compare with their own type, `=`, `<>`, `<`, `<=`, `>` and `>=`, in code unit or code point order, and have no arithmetic.  `as` converts them to and from integers, checked like the numeric conversions; a `CodePoint` must also be a Unicode scalar value, at most `&H10FFFF` and not a surrogate
 * `Byte` an 8bit type that has no operations other than can be converted to other 8bit types, such as `Int8`/`UInt8`/`Char8`.  It is data that is not known to be text
 
 ### Literals
@@ -95,14 +95,14 @@ VAR f = c AS Fahrenheit
 
 ### Arrays
 * Arrays are contiguous ranges of elements.  Square brackets are used for everything to do with arrays, parentheses are only for calls and construction.
-* The type of an array of `Type` is written `Type[]`, e.g. `args AS String[]`.  A multidimensional array type is written with commas, e.g. `Int32[,]`
+* The type of an array of `Type` is written `Type[]`, e.g. `args as String[]`.  A multidimensional array type is written with commas, e.g. `Int32[,]`
 * An array is created with `Type[Count{, Count...}]{(...)}`, where each `Count` is the number of elements in that dimension, e.g. `Int32[3,4]`
   * Each element is default constructed unless constructor arguments are given, in which case every element is constructed with them.  The arguments are evaluated once
   * `Type[0]` is an empty array
 * Elements are accessed by index via `array[index{, index...}]`.  Indices start at 0
 * Array literals can be specified via braced lists `{...}`
   * The elements must all have the same type after any implicit widening.  Integer literals are `Int64` unless the type is given
-  * The type can be specified via `AS` with the array type
+  * The type can be specified via `as` with the array type
 * `Type[]` is built into the language.  It is the only type that owns memory on the heap; `String` and other types that need variable sized storage are built on arrays
   * Heap memory comes from the C library's `malloc`, `realloc` and `free`.  Running out of memory is a precondition violation
   * Copying an array copies each element, the same way a class copies each member variable, and runs no user code.  Destroying an array destroys each element, in reverse order, then frees the storage
@@ -111,13 +111,13 @@ VAR f = c AS Fahrenheit
 * Arrays behave like `std::vector`.  Where the elements are stored cannot be observed: an array whose size is known at compile time and never changes is stored inline, in its stack frame or containing object, unless it is too large; one whose contents are also constant is stored in read-only data; any other array stores its elements on the heap
 
 ```basic
-VAR a = Int32[10]              ' 10 elements, each 0
-VAR b = Int32[10](7)           ' 10 elements, each 7
-VAR c = Int32[0]               ' empty array
-VAR d = {1,2,3,4}              ' 4 Int64 elements
-VAR e = {1,2,3,4} AS Int32[]   ' 4 Int32 elements
-VAR x = b[3]                   ' 4th element
-VAR m = Float64[3,4]           ' 3x4 elements, each 0.0
+var a = Int32[10]              ' 10 elements, each 0
+var b = Int32[10](7)           ' 10 elements, each 7
+var c = Int32[0]               ' empty array
+var d = {1,2,3,4}              ' 4 Int64 elements
+var e = {1,2,3,4} as Int32[]   ' 4 Int32 elements
+var x = b[3]                   ' 4th element
+var m = Float64[3,4]           ' 3x4 elements, each 0.0
 m[2,3] = 1.5
 b.Append( 8 )                  ' b now has 11 elements
 a.Resize( 20 )                 ' a keeps its 10 elements and gains 10 more
@@ -127,7 +127,7 @@ a.Resize( 20 )                 ' a keeps its 10 elements and gains 10 more
 * Methods never return references into the array.  Reading `array[i]` gives a copy; elements are changed by assigning to `array[i]`
 * Sizes and indices are `Int64`
 * An out of range index or dimension, `Pop()` on an empty array, or the wrong number of counts to `Resize` is a precondition violation and terminates the program
-* Methods that change the array, when called on a non-`MUTABLE` parameter, change a copy (see [Value and Lifetime Model](#value-and-lifetime-model))
+* Methods that change the array, when called on a non-`mutable` parameter, change a copy (see [Value and Lifetime Model](#value-and-lifetime-model))
 
 Size and shape, for any array
 
@@ -135,14 +135,14 @@ Size and shape, for any array
 |--------|-------------|
 | `Size()` | Total number of elements |
 | `Size( dim )` | Number of elements in dimension `dim`, counted from 0 |
-| `Rank()` | Number of dimensions |
-| `IsEmpty()` | `TRUE` if there are no elements |
+| `rank()` | Number of dimensions |
+| `IsEmpty()` | `true` if there are no elements |
 
 Changing the size
 
 | Method | Description |
 |--------|-------------|
-| `Resize( count {, count...} )` | Takes exactly `Rank()` counts.  Elements keep their index positions; new elements are default constructed |
+| `Resize( count {, count...} )` | Takes exactly `rank()` counts.  Elements keep their index positions; new elements are default constructed |
 | `Clear()` | Removes all elements |
 | `Append( value )` | 1-D only.  Adds `value` to the end |
 | `AppendAll( values )` | 1-D only.  Adds each element of the array `values` to the end |
@@ -156,7 +156,7 @@ Searching, the element type must support `=`
 | Method | Description |
 |--------|-------------|
 | `Find( value {, start} )` | Index of the first element equal to `value` at or after `start`, default 0, or -1 |
-| `Contains( value )` | `TRUE` if any element equals `value` |
+| `Contains( value )` | `true` if any element equals `value` |
 
 Whole array
 
@@ -168,88 +168,88 @@ Whole array
 | `Sort()` | 1-D only.  Sorts in place, ascending.  The element type must support `<` |
 
 ## Statements
-* `VAR` is used to create a variable
-* `LET` is reserved.  Using it is an error that suggests `VAR`
-* `VAR ident = <value|Type(...)>` creates a variable from a value or a constructor call
-* `VAR ident AS Type` creates a default constructed variable of `Type`.  It is the same as `VAR ident = Type()`, so `Type` must have a default constructor
+* `var` is used to create a variable
+* `let` is reserved.  Using it is an error that suggests `var`
+* `var ident = <value|Type(...)>` creates a variable from a value or a constructor call
+* `var ident as Type` creates a default constructed variable of `Type`.  It is the same as `var ident = Type()`, so `Type` must have a default constructor
 * Assignment, `target = expression`, is a statement.  Inside an expression `=` is always comparison, so `a = b = c` assigns the `Boolean` result of `b = c` to `a`
 
 ```basic
-VAR x = UInt32(5)
-VAR y = 5
-VAR p = Point(1,2)
-VAR f = Float64()
-VAR g AS Float64          ' same as VAR g = Float64()
-VAR a AS Int32[]          ' empty array of Int32
-PRIVATE VAR n AS Int64    ' a private class member
+var x = UInt32(5)
+var y = 5
+var p = Point(1,2)
+var f = Float64()
+var g as Float64          ' same as var g = Float64()
+var a as Int32[]          ' empty array of Int32
+private var n as Int64    ' a private class member
 ```
 
 ### Constants
-* `CONST name = expression` declares a constant.  The expression must be known at compile time
+* `const name = expression` declares a constant.  The expression must be known at compile time
 * Constants can be declared at the top level of a program; they never change, so they are not global variables
 
 ### Loops
-* `FOR counter = start_expr TO {CONST} last_expr {STEP {CONST} step_expr}`...`NEXT`
-  * Like a C++ `for` loop: `VAR counter = start_expr`, then the loop body runs until the counter reaches `last_expr`, and each iteration ends with `counter = counter + (step_expr)`.  `STEP` defaults to 1
+* `for counter = start_expr to {const} last_expr {step {const} step_expr}`...`next`
+  * Like a C++ `for` loop: `var counter = start_expr`, then the loop body runs until the counter reaches `last_expr`, and each iteration ends with `counter = counter + (step_expr)`.  `step` defaults to 1
   * The counter has the type of `start_expr`.  `last_expr` and `step_expr` must be that type or implicitly convertible to it, so an unsigned counter can only count up
-  * `last_expr` is exclusive in both directions: a positive `STEP` stops before reaching it counting up, a negative `STEP` stops before reaching it counting down
+  * `last_expr` is exclusive in both directions: a positive `step` stops before reaching it counting up, a negative `step` stops before reaching it counting down
   * The counter is never stepped past `last_expr`, so it cannot overflow.  The loop ends when the next step would reach or pass it, `counter < last_expr <= counter + step_expr` counting up.  The checks are the prelude's `WithinBoundary` and `CrossesBoundary`
-  * `last_expr` and `step_expr` are evaluated once per iteration.  A `STEP` of 0 is a precondition violation
-  * `CONST` before `last_expr` or `step_expr` evaluates it once, before the loop, and the loop uses that value throughout, e.g. `FOR i = 0 TO CONST s.Size()`.  Changing what it was computed from inside the loop does not change it.  The default `STEP` of 1 never changes
-  * The counter is declared by the loop and is not visible after `NEXT`
-  * `CONTINUE` still updates the counter by `STEP` before the next iteration
-* `FOREACH element IN group`...`NEXT`
-  * `group` is an array, or a class with `FUNCTION Size( ) AS Int64` and `OPERATOR []( index AS Int64 )` (see [Indexing](#indexing))
-  * When `group` is an array it must be one dimensional; multidimensional arrays are looped over by index with `FOR` and `Size( dim )`
-  * When `group` is a class, changing `element` needs its matching `OPERATOR []=`.  Without one, `element` is read-only and changing it is a compile error
+  * `last_expr` and `step_expr` are evaluated once per iteration.  A `step` of 0 is a precondition violation
+  * `const` before `last_expr` or `step_expr` evaluates it once, before the loop, and the loop uses that value throughout, e.g. `for i = 0 to const s.Size()`.  Changing what it was computed from inside the loop does not change it.  The default `step` of 1 never changes
+  * The counter is declared by the loop and is not visible after `next`
+  * `continue` still updates the counter by `step` before the next iteration
+* `foreach element in group`...`next`
+  * `group` is an array, or a class with `function Size( ) as Int64` and `operator []( index as Int64 )` (see [Indexing](#indexing))
+  * When `group` is an array it must be one dimensional; multidimensional arrays are looped over by index with `for` and `Size( dim )`
+  * When `group` is a class, changing `element` needs its matching `operator []=`.  Without one, `element` is read-only and changing it is a compile error
   * `element` acts like `group[N]`, where `N` is the index of the current element: reading it reads that element, and assigning to it, or calling methods on it that change it, changes that element in `group`
-  * `element` only exists for the loop body; `VAR y = element` copies
+  * `element` only exists for the loop body; `var y = element` copies
   * The loop behaves as if it were an indexed loop whose condition is `N < group.Size()`, with `group.Size()` evaluated before every iteration.  Changing the size of `group` in the loop body is allowed: appended elements are visited, and removing an element at or before `N` means the element that moves into position `N` is skipped
   * A `group` that is not a variable, or a member or element of one, such as a function's result, is evaluated once and kept until the loop ends.  So is a `group` reached through an element of a class, as that element is a copy
-* `WHILE condition`...`WEND`
-* `REPEAT`...`UNTIL condition`
-* `LOOP`...`ENDLOOP` loops until a `BREAK`, `RETURN` or `THROW`
-* `BREAK` leaves the innermost loop.  `CONTINUE` starts its next iteration
+* `while condition`...`wend`
+* `repeat`...`until condition`
+* `loop`...`endloop` loops until a `break`, `return` or `throw`
+* `break` leaves the innermost loop.  `continue` starts its next iteration
 
 ### Flow Control
-* `IF...THEN...{ELSEIF...THEN}...{ELSE}`...`ENDIF`
-* `SWITCH expression`...{`CASE values`...BLOCK}...{`DEFAULT`...BLOCK}...`ENDSWITCH`
+* `if...then...{elseif...then}...{else}`...`endif`
+* `switch expression`...{`case values`...BLOCK}...{`default`...BLOCK}...`endswitch`
   * `expression` can be of any type that supports `=`, including `String`
-  * A `CASE` can list several values, `CASE 1, 2, 3`, or a range, `CASE 1 TO 5`
-  * A range includes both ends.  A constant range whose first value is larger than its last, such as `CASE 5 TO 1`, matches nothing and is a compile error
-  * A constant value listed in more than one `CASE` is a compile error
-  * There is no fallthrough.  An empty `CASE` is a compile error; list the values together instead
-  * When every `CASE` value is a constant integer, `SWITCH` compiles to a jump table; otherwise it is lowered to an `IF`...`ELSEIF` chain
+  * A `case` can list several values, `case 1, 2, 3`, or a range, `case 1 to 5`
+  * A range includes both ends.  A constant range whose first value is larger than its last, such as `case 5 to 1`, matches nothing and is a compile error
+  * A constant value listed in more than one `case` is a compile error
+  * There is no fallthrough.  An empty `case` is a compile error; list the values together instead
+  * When every `case` value is a constant integer, `switch` compiles to a jump table; otherwise it is lowered to an `if`...`elseif` chain
 
 ### Functions
-* `FUNCTION identifier( {parameter{, parameter...}} ) {AS ReturnType}` ... `ENDFUNCTION`
+* `function identifier( {parameter{, parameter...}} ) {as ReturnType}` ... `endfunction`
 * If the return type is omitted, all return statements in the body must return the same type
 
 ### Operators
 * Basically supports infix/prefix functions 
 * Either a prefix unary op or a binary infix op
-* `OPERATOR identifier( parameter{, parameter} ) {PRECEDENCE N} {AS ReturnType}` ... `ENDOPERATOR`
-* `PRECEDENCE N` places a user operator at any level of the table below.  Without it, a binary operator has the precedence of binary `+` and `-`, and a prefix operator that of unary `+` and `-`
+* `operator identifier( parameter{, parameter} ) {precedence N} {as ReturnType}` ... `endoperator`
+* `precedence N` places a user operator at any level of the table below.  Without it, a binary operator has the precedence of binary `+` and `-`, and a prefix operator that of unary `+` and `-`
 * Operators group left to right, except `**`, which groups right to left
 * Classes can define the builtin operators, e.g. `+` for a `Point`
-* Operators are always global, except the index operators `[]` and `[]=` (see [Indexing](#indexing)) and `OPERATOR AS Type` (see [Conversions](#conversions)), which are declared in a class
+* Operators are always global, except the index operators `[]` and `[]=` (see [Indexing](#indexing)) and `operator as Type` (see [Conversions](#conversions)), which are declared in a class
 
 Operator Example
 
 ```basic
-OPERATOR CONCAT( lhs AS String, rhs AS String ) AS String
-  VAR result = lhs
+operator CONCAT( lhs as String, rhs as String ) as String
+  var result = lhs
   result.Append( rhs )
-  RETURN result
-ENDOPERATOR
+  return result
+endoperator
 ```
 
 Then to use it
 
 ```basic
-VAR p1 = "Hello"
-VAR p2 = "World"
-VAR s = p1 CONCAT " " CONCAT p2
+var p1 = "Hello"
+var p2 = "World"
+var s = p1 CONCAT " " CONCAT p2
 ```
 
 The precedence, from tightest to loosest
@@ -266,27 +266,27 @@ The precedence, from tightest to loosest
 | `\|`                    | 8  - Bitwise or                       |
 | `<=>` `cmp`             | 9  - Three way comparison             |
 | `=` `<>` `<` `<=` `>` `>=` | 10 - Comparison                    |
-| `NOT`                   | 11 - Logical not                      |
-| `AND` `AND_NSS`         | 12 - Logical and                      |
-| `XOR`                   | 13 - Logical exclusive or             |
-| `OR` `OR_NSS`           | 14 - Logical or                       |
+| `not`                   | 11 - Logical not                      |
+| `and` `and_nss`         | 12 - Logical and                      |
+| `xor`                   | 13 - Logical exclusive or             |
+| `or` `or_nss`           | 14 - Logical or                       |
 
-* The symbols `!` `&` `^` `|` are bitwise only.  The keywords `NOT` `AND` `XOR` `OR` are logical only and take `Boolean` operands
-* `AND` and `OR` short circuit.  `AND_NSS` and `OR_NSS` always evaluate both operands
-* `AS` binds tighter than any operator, like a cast: `a * b AS Float64` converts only `b`.  A unary minus before a number is part of the literal, so `-128 AS Int8` converts -128.  An operator that binds tighter than negation still applies first: `-2 ** 2` is `-( 2 ** 2 )`.  `IS` has the precedence of the comparisons
+* The symbols `!` `&` `^` `|` are bitwise only.  The keywords `not` `and` `xor` `or` are logical only and take `Boolean` operands
+* `and` and `or` short circuit.  `and_nss` and `or_nss` always evaluate both operands
+* `as` binds tighter than any operator, like a cast: `a * b as Float64` converts only `b`.  A unary minus before a number is part of the literal, so `-128 as Int8` converts -128.  An operator that binds tighter than negation still applies first: `-2 ** 2` is `-( 2 ** 2 )`.  `is` has the precedence of the comparisons
 * `<=>` and `cmp` bind tighter than the comparisons, so `a <=> b < 0` and `0 > a <=> b` both compare the result of `<=>`
 
 ### Parameters
-* A parameter is written `ident {AS Type} {MUTABLE} {= default_value}`
+* A parameter is written `ident {as Type} {mutable} {= default_value}`
 * Parameters to functions and operators behave as if they were copies and never mutate the original argument (see [Value and Lifetime Model](#value-and-lifetime-model)).  A function that changes a parameter, or stores it, e.g. in a member, owns it, so an argument that is not used again is moved into it rather than copied
-* If mutation of the passed argument is needed, mark the parameter `MUTABLE`; it is then a mutable reference to the argument
-* An element of an array cannot be passed to a `MUTABLE` parameter when the same call passes the array itself to another `MUTABLE` parameter, as changing the array's size would move the element.  This is a compile error
+* If mutation of the passed argument is needed, mark the parameter `mutable`; it is then a mutable reference to the argument
+* An element of an array cannot be passed to a `mutable` parameter when the same call passes the array itself to another `mutable` parameter, as changing the array's size would move the element.  This is a compile error
 * If the parameter is untyped, it will act like a generic that matches the type passed to it.  The validity of the syntax depends on the type passed and the operations it requires.
 
 ```basic
-FUNCTION foo( value AS String MUTABLE, count AS Int64 = 1 )
+function foo( value as String mutable, count as Int64 = 1 )
     ' ...
-ENDFUNCTION
+endfunction
 ```
 
 ### Comments
@@ -294,144 +294,149 @@ ENDFUNCTION
 
 ### Classes
 * Classes can contain `FUNCTIONS` and variables
-* `CLASS identifier`...{Variables}...{BODY}...`ENDCLASS`
+* `class identifier`...{Variables}...{BODY}...`endclass`
 * Class member variables are always typed
 * Class functions with the same identifier as the type are constructors
   * `Point( 1, 2 )` makes a `Point`.  The member variables' initializers run first, in declaration order, then the constructor
   * A class that declares no constructors gets an implicit one that takes no arguments.  A class that declares any has only those
-  * `VAR p AS Point`, and a member variable with no initializer, use the constructor that takes no arguments; it is an error when there is none
+  * `var p as Point`, and a member variable with no initializer, use the constructor that takes no arguments; it is an error when there is none
   * Copying always copies each member variable, and runs no other code, so `Point( p )` is always a copy.  Moving an object copies its bytes and runs no code
-  * A class that holds a `Handle`, or a member or array of a class that cannot be copied, can only be moved (see [Value and Lifetime Model](#value-and-lifetime-model)).  A copy that is not a move is a compile error that says why the value is not moved, e.g. it is used again later, or it is a member.  Read-only and `MUTABLE` parameters, `FOREACH` over an array of them, `Pop` and `Take` need no copy
-  * Such a class can allow copies with a copy constructor, an `UNSAFE` constructor that takes just the class, e.g. `UNSAFE FUNCTION File( other AS File )`.  It copies what the `Handle` refers to, or is how a class whose `Handle` is not its own says it can be copied.  Only such a class has one
+  * A class that holds a `Handle`, or a member or array of a class that cannot be copied, can only be moved (see [Value and Lifetime Model](#value-and-lifetime-model)).  A copy that is not a move is a compile error that says why the value is not moved, e.g. it is used again later, or it is a member.  Read-only and `mutable` parameters, `foreach` over an array of them, `Pop` and `Take` need no copy
+  * Such a class can allow copies with a copy constructor, an `unsafe` constructor that takes just the class, e.g. `unsafe function File( other as File )`.  It copies what the `Handle` refers to, or is how a class whose `Handle` is not its own says it can be copied.  Only such a class has one
   * Assigning to an object builds the new value first, then destroys the old one and moves the new one in, so `p = p` is safe
 * To refer to an objects member variables/functions use the dot notation
 e.g
 `my_obj.x = 5`
-* To refer to current class members use `ME`.  `ME` follows the parameter rules: a function that does not change any members sees `ME` as read-only
-* Inside a class's functions, a member's name on its own is that member of `ME`, unless a variable or parameter has the same name.  A member function's name on its own calls it on `ME`
-* Members are `PUBLIC` by default.  `PRIVATE` before a member variable or function makes it accessible only to the class's own functions.  `PUBLIC` can be stated explicitly.  The modifier applies only to the declaration it precedes
-  e.g. `PRIVATE VAR x = Int32()`, `PUBLIC FUNCTION Size() AS Int64`
-* `PRIVATE CACHE VAR` declares a cache: a member that remembers what can be worked out again from the others, such as a count.  Changing a cache does not change its object, so a function that only changes caches can be called on a read-only object, and a read-only parameter it is called on is not copied.  A cache must be `PRIVATE`.  It is copied with its object, and is left out of default equality and conversion to `String`
+* To refer to current class members use `self`.  `self` follows the parameter rules: a function that does not change any members sees `self` as read-only
+* Inside a class's functions, a member's name on its own is that member of `self`, unless a variable or parameter has the same name.  A member function's name on its own calls it on `self`
+* Members are `public` by default.  `private` before a member variable or function makes it accessible only to the class's own functions.  `public` can be stated explicitly.  The modifier applies only to the declaration it precedes
+  e.g. `private var x = Int32()`, `public function Size() as Int64`
+* `private cache var` declares a cache: a member that remembers what can be worked out again from the others, such as a count.  Changing a cache does not change its object, so a function that only changes caches can be called on a read-only object, and a read-only parameter it is called on is not copied.  A cache must be `private`.  It is copied with its object, and is left out of default equality and conversion to `String`
 * Code needed to cleanup after the class goes into a parameterless function that is named after the class identifier prefixed with a `~`.  An exception that escapes a destructor terminates the program
 * There is no inheritance and there are no static members
-* A class cannot contain itself, directly or through other classes.  An array of it is allowed, e.g. `VAR children AS Node[]` in `CLASS Node`, as the array's elements are on the heap.  Recursive data uses arrays
-* How a class's member variables are put in memory is unspecified, so the compiler can choose what is best with its knowledge of the whole program.  Safe code cannot observe it, and `MEMBERS( T )` gives them in declaration order whatever the memory
-* `CLASS Name LAYOUT C` gives a class the memory of a C struct instead, for foreign code (see [Foreign Function Interface](#foreign-function-interface))
-* Default equality and conversion to `String` are written once, in the prelude, using reflection.  The conversion is a constructor of `String` with an untyped parameter, so a class's own `OPERATOR AS String` takes its place
+* A class cannot contain itself, directly or through other classes.  An array of it is allowed, e.g. `var children as Node[]` in `class Node`, as the array's elements are on the heap.  Recursive data uses arrays
+* How a class's member variables are put in memory is unspecified, so the compiler can choose what is best with its knowledge of the whole program.  Safe code cannot observe it, and `members( T )` gives them in declaration order whatever the memory
+* `class Name layout c` gives a class the memory of a C struct instead, for foreign code (see [Foreign Function Interface](#foreign-function-interface))
+* Default equality and conversion to `String` are written once, in the prelude, using reflection.  The conversion is a constructor of `String` with an untyped parameter, so a class's own `operator as String` takes its place
 
 Class example
 
 ```basic
-CLASS Point
+class Point
   ' Variables 
-  VAR x = Float64()
-  VAR y = 0.0
+  var x = Float64()
+  var y = 0.0
   
   ' Class body
-  FUNCTION Point()
+  function Point()
     ' One can optionally do things in the default ctor here.
-  ENDFUNCTION
+  endfunction
   
-  FUNCTION ~Point()
+  function ~Point()
     ' Put class cleanup here
-  ENDFUNCTION
+  endfunction
   
-  FUNCTION Point( x, y )
-    ME.x = x AS Float64
-    ME.y = y AS Float64 
-  ENDFUNCTION
-ENDCLASS
+  function Point( x, y )
+    self.x = x as Float64
+    self.y = y as Float64 
+  endfunction
+endclass
 ```
 
 Here is a class with 2 members `x` and `y`. The constructor is generic and tries to convert the parameters to `Float64`
 
 ### Errors
-* Errors are communicated via exceptions that are thrown via `THROW value`.  Any type can be thrown
-* The error is caught via `TRY`...BLOCK...`CATCH{( error_variable {AS Type} )}`...`FINALLY`...BLOCK...`ENDTRY`
-  * There can be multiple `CATCH` clauses; the first whose type matches the thrown value handles it
-  * A `CATCH` without a type, or with `AS Any`, catches anything.  The error variable then has the type `Any`, which can be inspected via reflection.  `Any` can only be used as the type of a `CATCH` error variable
-  * Throwing an `Any`, e.g. `THROW e`, is the same as throwing the original value with its original type
-* `THROW` with no value inside a `CATCH` rethrows the caught value
+* Errors are communicated via exceptions that are thrown via `throw value`.  Any type can be thrown
+* The error is caught via `try`...BLOCK...`catch{( error_variable {as Type} )}`...`finally`...BLOCK...`endtry`
+  * There can be multiple `catch` clauses; the first whose type matches the thrown value handles it
+  * A `catch` without a type, or with `as Any`, catches anything.  The error variable then has the type `Any`, which can be inspected via reflection.  `Any` can only be used as the type of a `catch` error variable
+  * Throwing an `Any`, e.g. `throw e`, is the same as throwing the original value with its original type
+* `throw` with no value inside a `catch` rethrows the caught value
 * The error propagates up the stack until it is caught.  Destructors are run as it leaves each scope
-* An error that escapes `Main` prints the name of its type, and the result of its `Message()` function if it has one, to standard error.  The program exits with code 1
-* A thrown value is an ordinary value.  Like other objects, it is constructed at the highest point in the stack needed to ensure its lifetime, i.e. in the frame that catches it, taking rethrows into account.  Throwing a `MUTABLE` parameter throws a copy
+* An error that escapes `Main` prints the name of its type, and the result of its `Message()` function if it has one, to standard error, e.g. `Error: ErrorType: Cannot open notes.txt: No such file or directory`.  The program exits with code 1, after the destructors have run
+* A `finally` runs however its `try` is left: at its end, by an error, or by `return`, `break` or `continue`.  The objects of the `try` are destroyed before it runs.  It cannot itself throw, `return`, or `break` or `continue` out of it, as it also runs while an error leaves
+* What runs while an error leaves, or what the compiler calls on its own, cannot throw: destructors and copy constructors.  An error in them must be caught inside them.  So far the same goes for default constructors and the values of member variables, which arrays and classes use to make objects
+* A constructor that throws has not made its object: its destructor does not run, but its member variables are destroyed
+* Not implemented yet: `Any`, so `catch( e )` needs a type.  `catch` without a variable catches anything, and `throw` in it throws it again
+* A thrown value is an ordinary value.  Like other objects, it is constructed at the highest point in the stack needed to ensure its lifetime, i.e. in the frame that catches it, taking rethrows into account.  Throwing a `mutable` parameter throws a copy
 * Bugs and precondition violations, such as an out of range index, `Pop()` on an empty array, or running out of memory, are not exceptions.  They print a stack trace and terminate the program without running destructors
 
 #### Implementation
 * The compiler sees the whole program, so the set of types that can be thrown is known.  The code generator treats a thrown value as a single type: a tagged union of the thrown types
 * Errors are returned through the normal return path, not by unwinding the stack.  After a call that can throw, the caller checks for an error and handles or propagates it
-* The compiler works out the types each function can throw.  Calls to functions that cannot throw have no error check
+* The compiler works out the types each function can throw.  Calls to functions that cannot throw have no error check, and a program that never throws has none of this
+* The error is kept in one slot, made in the frame that catches it, or in `main` for one that escapes `Main`.  It is passed down to the functions that can throw as a hidden pointer.  A function puts its error there and returns; its caller checks the slot's tag
 
-`ErrorType` is a standard library class for simple errors.  It is not special to the language.
+`ErrorType` is a class in the prelude for simple errors.  It is not special to the language.  The prelude's file functions throw it
 
 ```basic
-CLASS ErrorType
-    VAR code = Int32(-1)
-    VAR message = String()
+class ErrorType
+    var code = Int32(-1)
+    var message = String()
     
-    FUNCTION ErrorType()
-    ENDFUNCTION
+    function ErrorType()
+    endfunction
     
-    FUNCTION ErrorType( message AS String, code AS Int32 )
-      ME.code = code
-      ME.message = message
-    ENDFUNCTION
+    function ErrorType( message as String, code as Int32 )
+      self.code = code
+      self.message = message
+    endfunction
     
-    FUNCTION ErrorType( message AS String )
-      ME.message = message
-    ENDFUNCTION
+    function ErrorType( message as String )
+      self.message = message
+    endfunction
     
-    FUNCTION ErrorType( code AS Int32 )
-      ME.code = code
-    ENDFUNCTION
+    function ErrorType( code as Int32 )
+      self.code = code
+    endfunction
 
-    FUNCTION Message() AS String
-      RETURN ME.message
-    ENDFUNCTION
-ENDCLASS
+    function Message() as String
+      return self.message
+    endfunction
+endclass
 ```
 
 ### Static Reflection
 * Reflection is done at compile time and has no runtime cost.  There is no explicit compile time code; the compiler works out what can be evaluated at compile time
-* When type information alone decides an `IF` condition, the branch not taken is discarded and is not type checked.  This allows generic code to use members that only some types have.  The condition can mix `IS` with run time tests: in a generic function called with an integer `x`, `x IS Float64 AND x < 0.5` is `FALSE` without checking `x < 0.5`
-  * The short circuiting `AND` and `OR` do not check an operand they never reach.  `AND_NSS` and `OR_NSS` evaluate both operands, so both are checked
-  * The parts of a condition that type information does not decide still run: in `Count( ) AND x IS Float64`, `Count( )` is called
-* Reflection queries use keyword style, like `TYPEOF`
+* When type information alone decides an `if` condition, the branch not taken is discarded and is not type checked.  This allows generic code to use members that only some types have.  The condition can mix `is` with run time tests: in a generic function called with an integer `x`, `x is Float64 and x < 0.5` is `false` without checking `x < 0.5`
+  * The short circuiting `and` and `or` do not check an operand they never reach.  `and_nss` and `or_nss` evaluate both operands, so both are checked
+  * The parts of a condition that type information does not decide still run: in `Count( ) and x is Float64`, `Count( )` is called
+* Reflection queries use keyword style, like `typeof`
 
 | Query | Description |
 |-------|-------------|
-| `TYPEOF( x )` | The type of `x` |
-| `TYPENAME( x )` | The name of the type of `x`, as a `String` |
-| `HASMEMBER( x, name )` | `TRUE` if the type of `x` has a member variable or function called `name` |
-| `MEMBERS( T )` | The member variables of `T`, for use in `FOREACH` |
-| `ELEMENTTYPE( T )` | The element type of an array type |
-| `RANK( T )` | The number of dimensions of an array type |
-| `x IS T` | `TRUE` if `x` is of type `T`.  Inside the `IF` branch, `x` has type `T` |
+| `typeof( x )` | The type of `x` |
+| `typename( x )` | The name of the type of `x`, as a `String` |
+| `hasmember( x, name )` | `true` if the type of `x` has a member variable or function called `name` |
+| `members( T )` | The member variables of `T`, for use in `foreach` |
+| `elementtype( T )` | The element type of an array type |
+| `rank( T )` | The number of dimensions of an array type |
+| `x is T` | `true` if `x` is of type `T`.  Inside the `if` branch, `x` has type `T` |
 
-* Reflection sees classes, their member variables and their member functions.  `PRIVATE` members are only visible to reflection inside the class itself
+* Reflection sees classes, their member variables and their member functions.  `private` members are only visible to reflection inside the class itself
 
 ### Identifier aliases
-One can create an alias of any identifier via the `ALIAS` keyword
-* `ALIAS new_name = old_name`
+One can create an alias of any identifier via the `alias` keyword
+* `alias new_name = old_name`
 
 
 ## Value and Lifetime Model
-* Every object is a value.  `VAR` copies.
-* The only real references are `MUTABLE` parameters.  They exist only for the duration of the call and cannot be stored or returned.
+* Every object is a value.  `var` copies.
+* The only real references are `mutable` parameters.  They exist only for the duration of the call and cannot be stored or returned.
 * Everything else behaves *as if* it were copied.  The compiler is free to avoid a copy when the difference cannot be observed:
-  * A non-`MUTABLE` parameter may be passed as a read-only reference.  It is copied when the same object is also passed as a `MUTABLE` argument of the same call, e.g. `f( x, x )`, or is the object of a member function that changes it, e.g. `s.Append( s )`.
+  * A non-`mutable` parameter may be passed as a read-only reference.  It is copied when the same object is also passed as a `mutable` argument of the same call, e.g. `f( x, x )`, or is the object of a member function that changes it, e.g. `s.Append( s )`.
   * A function owns a parameter that it changes, or moves on (see below).  The caller gives it its own object: a variable that is moved, a value built for it, such as the result of `f( MakeList( ) )`, or else a copy.  Copies are made once every argument has been evaluated.  The function destroys the object
   * Returned values are built directly in the caller's storage.  Returning a reference returns a copy.
 * Moves.  A copy of a variable whose value is not used again is a move.  Moving an object copies its bytes, but not what it owns on the heap, and the moved-from variable is not destroyed.  The rules are part of the language, so that which copies are moves can be relied on:
-  * The places that copy are `VAR b = a`, `b = a`, `RETURN a`, an argument for a parameter the function owns, `Append`, `Insert`, and the elements of an array literal
-  * Only a function's local variables, and the parameters it owns, are moved.  Members, elements, `FOREACH` elements and parameters the function does not own are copied
+  * The places that copy are `var b = a`, `b = a`, `return a`, an argument for a parameter the function owns, `Append`, `Insert`, and the elements of an array literal
+  * Only a function's local variables, and the parameters it owns, are moved.  Members, elements, `foreach` elements and parameters the function does not own are copied
   * A copy is a move when, on every path from it, the variable is given a new value, or its scope ends, before it is read again.  Giving a moved-from variable a new value makes it usable again
   * A variable used more than once in the same statement, e.g. `f( a, a )` or `a.Append( a )`, is copied
-  * In a loop, a variable from outside the loop is copied, unless the next time round gives it a new value before reading it, or the path leaves the loop straight after, e.g. with `BREAK` or `RETURN`
+  * In a loop, a variable from outside the loop is copied, unless the next time round gives it a new value before reading it, or the path leaves the loop straight after, e.g. with `break` or `return`
   * When a variable is moved on some paths and not others, a flag records whether it still holds its object.  Its destructor runs only then
 * Moves usually move nothing, as objects are placed where they end up:
-  * `VAR b = a` that moves `a`, a variable never given a new value, makes `b` take over `a`'s storage
-  * A function whose every `RETURN` returns the same `VAR` builds it in the caller's storage
+  * `var b = a` that moves `a`, a variable never given a new value, makes `b` take over `a`'s storage
+  * A function whose every `return` returns the same `var` builds it in the caller's storage
   * An argument that moves a variable into a parameter the function owns passes the variable's own storage
 * An object's lifetime and location is that of the highest stack frame that uses it, so there is never a use outside of its lifetime.  Variable sized contents, such as those of `String` or a resized array, live on the heap and are owned by that object.
 * Destructors run deterministically when an object's lifetime ends, in reverse order of declaration.  Moved-from objects are not destroyed.
@@ -441,14 +446,14 @@ One can create an alias of any identifier via the `ALIAS` keyword
 ## Program Entry
 * `Main` is the entry point of the program.
 * A program has exactly one `Main`; more than one is a compile error.  Source without a `Main` is compiled as a library: its serialized AST, holding everything needed to compile it later as a single unit with the program that uses it
-* There are no global variables.  The top level of a program contains only declarations: `CLASS`, `FUNCTION`, `OPERATOR`, `ALIAS`, `CONST` and `DECLARE`.
+* There are no global variables.  The top level of a program contains only declarations: `class`, `function`, `operator`, `alias`, `const` and `declare`.
 * `Main` takes an array of `String` holding the command line parameters and returns an `Int32` that is the program's exit code.  Both are required
 * A command line parameter may not be valid UTF-8, such as the name of a file.  Each byte that is not part of valid UTF-8 becomes U+FFFD, the replacement character.  A way to get the original bytes is planned
 
 ```basic
-FUNCTION Main( args AS String[] ) AS Int32
-  RETURN 0
-ENDFUNCTION
+function Main( args as String[] ) as Int32
+  return 0
+endfunction
 ```
 
 ## Compiling
@@ -465,25 +470,25 @@ ENDFUNCTION
 | `-march=cpu`, `-mcpu=cpu` | The CPU, such as `znver4`.  `native` is the machine the compiler runs on, with all of its features.  It is the default without `--target`, when LLVM knows the CPU, as it does for x86 and most AArch64.  `generic` makes code that runs on any CPU of the target, for programs that are run elsewhere |
 | `-mattr=features` | Target features, such as `+avx2,-sse4.1` |
 | `--linker=program` | Links with `program` instead of `cc` |
-| `-L dir` | Also searches `dir` for `LIB` libraries |
+| `-L dir` | Also searches `dir` for `lib` libraries |
 | `--ast` | Prints the syntax tree as JSON |
 
-* Linking adds a library for each `LIB` a program uses, and utf8proc and the runtime library when it needs them.  The executable finds those two where the compiler was built.  Installing them is not designed yet
+* Linking adds a library for each `lib` a program uses, and utf8proc and the runtime library when it needs them.  The executable finds those two where the compiler was built.  Installing them is not designed yet
 * Source without a `Main` is a library, which cannot be linked yet, so it needs `-c`, `-S` or `--emit-llvm`
 * Debug information, `-g`, is planned
 
 ## Core and Standard Library
 * As much of the language as possible is written in Basically.  The compiler provides a small core, and everything else is defined in the prelude, `lib/prelude.bas`, which is parsed before user code
-* The core is: the primitive types and their operations, `LOOP`/`BREAK`/`IF`/`RETURN`/`TRY`/`THROW` and calls, object lifetime and destructors, arrays and the heap memory they own, termination on bugs, and reflection.  `String` is written in the prelude on top of arrays.  Other control flow is lowered to the core
+* The core is: the primitive types and their operations, `loop`/`break`/`if`/`return`/`try`/`throw` and calls, object lifetime and destructors, arrays and the heap memory they own, termination on bugs, and reflection.  `String` is written in the prelude on top of arrays.  Other control flow is lowered to the core
 * The compiler sees the whole program, so code in the prelude is inlined and optimized like any other code
 * Input and output, such as printing and files, are written in Basically in the prelude, using FFI
-* What is easier to get from C++ than to write in Basically, such as converting floats to text with `std::to_chars`, is in a small runtime library, `basically_runtime`.  The prelude calls it with `LIB`, so only programs that use it need it
-  * `Take( value MUTABLE )` moves a value out of a variable, member or element, leaving the default value of its type, e.g. an empty array or a null `Handle`.  `Swap( a MUTABLE, b MUTABLE )` exchanges two values.  Both move, so they work for classes that cannot be copied
-  * `Print( text AS String )` writes `text` and a new line to standard output.  It does not keep them in a buffer, so they are not lost if the program ends abruptly
-  * `PrintError( text AS String )` does the same to standard error.  `ReadLine( )` gives the next line of standard input; it reads one unit at a time, so it never takes more than the line
+* What is easier to get from C++ than to write in Basically, such as converting floats to text with `std::to_chars`, is in a small runtime library, `basically_runtime`.  The prelude calls it with `lib`, so only programs that use it need it
+  * `Take( value mutable )` moves a value out of a variable, member or element, leaving the default value of its type, e.g. an empty array or a null `Handle`.  `Swap( a mutable, b mutable )` exchanges two values.  Both move, so they work for classes that cannot be copied
+  * `Print( text as String )` writes `text` and a new line to standard output.  It does not keep them in a buffer, so they are not lost if the program ends abruptly
+  * `PrintError( text as String )` does the same to standard error.  `ReadLine( )` gives the next line of standard input; it reads one unit at a time, so it never takes more than the line
 
 ### Files
-Files are written in the prelude on C's `FILE *`.  A file is a `File` object, which closes it when it ends.  It holds a `Handle`, so it can be moved, e.g. returned or passed `MUTABLE`, but not copied
+Files are written in the prelude on C's `FILE *`.  A file is a `File` object, which closes it when it ends.  It holds a `Handle`, so it can be moved, e.g. returned or passed `mutable`, but not copied
 
 | Function | Description |
 |----------|-------------|
@@ -499,80 +504,80 @@ Files are written in the prelude on C's `FILE *`.  A file is a `File` object, wh
 
 * Text is read as UTF-8.  Units that are not valid UTF-8 become U+FFFD, the replacement character.  Bytes are read and written exactly as they are, so use them when that matters
 * Files are opened in binary mode, so no line endings are changed.  `ReadLine` accepts both `"\n"` and `"\r\n"`; `WriteLine` writes `"\n"`
-* A failure, such as a file that does not exist or a full disk, prints why to standard error and is a precondition violation, so the program stops.  It will throw once the language has exceptions
+* A failure, such as a file that does not exist or a full disk, throws an `ErrorType`.  Its code is C's `errno` and its message says what failed and why, e.g. `Cannot open notes.txt: No such file or directory`.  Closing that fails in a `File`'s destructor stops the program, as a destructor cannot throw; call `Close( )` to catch it
 
 ```basic
-FUNCTION Main( args AS String[] ) AS Int32
+function Main( args as String[] ) as Int32
   WriteText( "notes.txt", "first\nsecond\n" )
-  VAR f = OpenRead( "notes.txt" )
-  WHILE NOT f.AtEnd( )
+  var f = OpenRead( "notes.txt" )
+  while not f.AtEnd( )
     Print( f.ReadLine( ) )
-  WEND
-  RETURN 0
-ENDFUNCTION
+  wend
+  return 0
+endfunction
 ```
 
-### UNSAFE
-* A function marked `UNSAFE` may use unsafe operations: raw memory, foreign (`LIB`) calls, and values of unsafe types such as `Handle`
-* An `UNSAFE` function guarantees that its parameters cannot be wrong without an error.  Whatever arguments it is given, it either works correctly, throws, or terminates the program as a precondition violation.  It is therefore safe to call from any code
-* Unsafe operations can only be used inside `UNSAFE` functions.  A function with a parameter or result of an unsafe type can only be called from an `UNSAFE` function, as its arguments cannot be checked
-* `UNSAFE` is available to any code, not just the prelude, so that uses not yet thought of are possible.  It marks the places where the lifetime guarantees are the programmer's responsibility
-* A class that holds a value of an unsafe type, such as a `Handle`, must keep it from safe code by making that member `PRIVATE`
-* A generic function's instance for a `Handle` is `UNSAFE`, as only code that can use a `Handle` can call it
+### unsafe
+* A function marked `unsafe` may use unsafe operations: raw memory, foreign (`lib`) calls, and values of unsafe types such as `Handle`
+* An `unsafe` function guarantees that its parameters cannot be wrong without an error.  Whatever arguments it is given, it either works correctly, throws, or terminates the program as a precondition violation.  It is therefore safe to call from any code
+* Unsafe operations can only be used inside `unsafe` functions.  A function with a parameter or result of an unsafe type can only be called from an `unsafe` function, as its arguments cannot be checked
+* `unsafe` is available to any code, not just the prelude, so that uses not yet thought of are possible.  It marks the places where the lifetime guarantees are the programmer's responsibility
+* A class that holds a value of an unsafe type, such as a `Handle`, must keep it from safe code by making that member `private`
+* A generic function's instance for a `Handle` is `unsafe`, as only code that can use a `Handle` can call it
 
 ### Intrinsics
-* Primitive operations are bound in the prelude via `DECLARE FUNCTION name INTRINSIC "intrinsic_name" ( parameters ) {AS Type}`.  `INTRINSIC` says where the body comes from, like `LIB`; it is not a restriction
-* An untyped parameter of an intrinsic is generic, as in a `FUNCTION`
+* Primitive operations are bound in the prelude via `declare function name intrinsic "intrinsic_name" ( parameters ) {as Type}`.  `intrinsic` says where the body comes from, like `lib`; it is not a restriction
+* An untyped parameter of an intrinsic is generic, as in a `function`
 * Intrinsics with no preconditions, such as arithmetic and conversions, can be called from any code.  Intrinsics that can break the lifetime guarantees, such as raw memory, are unsafe operations
 * The compiler rejects unknown intrinsic names and signatures that do not match.  Intrinsic names are tied to the compiler and are not stable; user code should use the prelude's wrappers
 * Names starting with `__` are reserved for the prelude, and user code cannot use them.  The prelude's Unicode support uses them for utf8proc's functions, e.g. `__utf8proc_iterate`, so that `String` can be written before FFI exists, as FFI itself needs strings.  They take and give arrays and are bounds checked, so they are safe
 
 ```basic
-DECLARE FUNCTION AddInt32 INTRINSIC "add" ( a AS Int32, b AS Int32 ) AS Int32
+declare function AddInt32 intrinsic "add" ( a as Int32, b as Int32 ) as Int32
 ```
 
 ### Indexing
-* Classes support indexing with a get/set pair of operators instead of returning a reference.  These and `OPERATOR AS Type` are the only operators declared inside a class
+* Classes support indexing with a get/set pair of operators instead of returning a reference.  These and `operator as Type` are the only operators declared inside a class
 
 ```basic
-OPERATOR []( index AS Int64 ) AS ElementType            ' get
-OPERATOR []=( index AS Int64, value AS ElementType )    ' set
+operator []( index as Int64 ) as elementtype            ' get
+operator []=( index as Int64, value as elementtype )    ' set
 ```
 
-* The indices can be of any type and there can be more than one, e.g. `OPERATOR []( row AS Int64, column AS Int64 )` for `grid[1, 2]`.  Both operators can be overloaded.  Their parameters cannot be `MUTABLE`, and the set has no result
+* The indices can be of any type and there can be more than one, e.g. `operator []( row as Int64, column as Int64 )` for `grid[1, 2]`.  Both operators can be overloaded.  Their parameters cannot be `mutable`, and the set has no result
 * Reading `a[i]` calls the get.  Assigning to `a[i]` calls only the set
-* Changing `a[i]` in place, e.g. `a[i].x = 5`, `a[i].Append( x )` or passing `a[i]` to a `MUTABLE` parameter, calls the get, changes the copy it gives, then calls the set with it at the end of the statement.  The set is the one taking the get's index types and a value of its element type; changing an element of a class that has none is a compile error.  The compiler may avoid the copy
+* Changing `a[i]` in place, e.g. `a[i].x = 5`, `a[i].Append( x )` or passing `a[i]` to a `mutable` parameter, calls the get, changes the copy it gives, then calls the set with it at the end of the statement.  The set is the one taking the get's index types and a value of its element type; changing an element of a class that has none is a compile error.  The compiler may avoid the copy
 * An element of an element, e.g. `lines[0][1].Move( 1 )`, is written back innermost first
 * A class with only the get has read-only elements, such as a range whose elements are computed
-* `FOREACH` elements act like `group[N]`, so they use the same get and set
+* `foreach` elements act like `group[N]`, so they use the same get and set
 
 ## Foreign Function Interface
 * Only the C calling convention is supported.  C++ is reached via `extern "C"` wrappers
-* Foreign functions are declared with `DECLARE FUNCTION name LIB "library" {ALIAS "c_name"} ( parameters ) {AS Type}`.  The library is linked at build time
+* Foreign functions are declared with `declare function name lib "library" {alias "c_name"} ( parameters ) {as Type}`.  The library is linked at build time
 * Foreign code is opaque, so a declaration states what the compiler would otherwise work out:
   * Numeric types up to 64 bits, `Boolean`, `Char8` and `Byte` are passed by value.  A `CodePoint` cannot be passed or returned, as foreign code could give a number that is not one; use `UInt32`
   * Arrays and classes are passed as a read-only pointer.  Text is passed as a `CString` (see [Strings](#strings))
-  * `MUTABLE` passes a pointer the foreign code may write through
+  * `mutable` passes a pointer the foreign code may write through
   * Foreign code must not keep a pointer after the call returns.  The compiler cannot check this
-* Foreign functions never throw into Basically.  Error codes are turned into `THROW` by a wrapper written in Basically.  A C++ exception or crash crossing back is a bug and terminates the program
-* Calling a foreign function is an unsafe operation, so it can only be done inside an `UNSAFE` function (see [UNSAFE](#unsafe))
-* `Handle` is an unsafe, opaque pointer type for foreign objects, such as `sqlite3*` or `FILE*`: a `void*` in C.  It can only be stored, passed, and tested with `IsNull( h )`.  A `VAR` of it starts as null.  A `MUTABLE Handle` parameter is a `void**`, for C functions that give a handle through a parameter
-  * Using a `Handle` in any way outside an `UNSAFE` function is a compile error
-  * Wrap it in a `PRIVATE` member of a class whose `UNSAFE` methods and destructor use and release it.  The class can then only be moved, so the handle is released once
-* Arrays are passed as a pointer to the first element; the length is passed as a separate parameter.  After a call with a `MUTABLE` `Char8[]`, the 0 that follows its units is put back, as foreign code may have written over it
-* A class can only be passed to foreign code when it is declared `LAYOUT C`.  Its member variables are then in declaration order, with the padding and alignment of the platform's C compiler
-  * Its member variables can only be numbers, `Boolean` (a C `bool`), `Char8`, `Byte`, `Handle` and other `LAYOUT C` classes.  A `String` or array has no C equivalent.  A pointer in a C struct is a `Handle`
+* Foreign functions never throw into Basically.  Error codes are turned into `throw` by a wrapper written in Basically.  A C++ exception or crash crossing back is a bug and terminates the program
+* Calling a foreign function is an unsafe operation, so it can only be done inside an `unsafe` function (see [unsafe](#unsafe))
+* `Handle` is an unsafe, opaque pointer type for foreign objects, such as `sqlite3*` or `FILE*`: a `void*` in C.  It can only be stored, passed, and tested with `IsNull( h )`.  A `var` of it starts as null.  A `mutable Handle` parameter is a `void**`, for C functions that give a handle through a parameter
+  * Using a `Handle` in any way outside an `unsafe` function is a compile error
+  * Wrap it in a `private` member of a class whose `unsafe` methods and destructor use and release it.  The class can then only be moved, so the handle is released once
+* Arrays are passed as a pointer to the first element; the length is passed as a separate parameter.  After a call with a `mutable` `Char8[]`, the 0 that follows its units is put back, as foreign code may have written over it
+* A class can only be passed to foreign code when it is declared `layout c`.  Its member variables are then in declaration order, with the padding and alignment of the platform's C compiler
+  * Its member variables can only be numbers, `Boolean` (a C `bool`), `Char8`, `Byte`, `Handle` and other `layout c` classes.  A `String` or array has no C equivalent.  A pointer in a C struct is a `Handle`
   * It can still have member functions, constructors and a destructor.  The layout is only its memory
-  * It is passed as a pointer to it: a read-only parameter is a `const T *` and a `MUTABLE` one a `T *`.  An array of them is a pointer to the first of contiguous structs
-  * Passing or giving one by value is not supported yet, as the C rules for it differ by platform.  Take a result as a `MUTABLE` parameter or an array result instead
+  * It is passed as a pointer to it: a read-only parameter is a `const T *` and a `mutable` one a `T *`.  An array of them is a pointer to the first of contiguous structs
+  * Passing or giving one by value is not supported yet, as the C rules for it differ by platform.  Take a result as a `mutable` parameter or an array result instead
 
 ```basic
-CLASS TimeVal LAYOUT C
-  VAR seconds AS Int64
-  VAR microseconds AS Int64
-ENDCLASS
+class TimeVal layout c
+  var seconds as Int64
+  var microseconds as Int64
+endclass
 
-DECLARE FUNCTION gettimeofday LIB "c" ( time AS TimeVal MUTABLE, zone AS Handle ) AS Int32
+declare function gettimeofday lib "c" ( time as TimeVal mutable, zone as Handle ) as Int32
 ```
 
 ### Pointers
@@ -580,20 +585,20 @@ A C pointer is never kept as a pointer on the Basically side.  What it points to
 
 | C side | Declaration |
 |--------|-------------|
-| `int *out`, C writes one value | `out AS Int32 MUTABLE` |
-| `const int *values, size_t count` | `values AS Int32[], count AS UInt64` |
-| `int *buffer`, C fills it | `buffer AS Int32[] MUTABLE`, sized first, e.g. with `Resize` |
-| `int *` returned, with a count | `AS Int32[] LENGTH count {FREE function}` |
-| `struct timeval *`, C fills it | `time AS TimeVal MUTABLE`, with a `LAYOUT C` class |
-| Anything else, e.g. a pointer in a struct | `AS Handle`, then `CopyFromHandle` in an `UNSAFE` function |
+| `int *out`, C writes one value | `out as Int32 mutable` |
+| `const int *values, size_t count` | `values as Int32[], count as UInt64` |
+| `int *buffer`, C fills it | `buffer as Int32[] mutable`, sized first, e.g. with `Resize` |
+| `int *` returned, with a count | `as Int32[] length count {free function}` |
+| `struct timeval *`, C fills it | `time as TimeVal mutable`, with a `layout c` class |
+| Anything else, e.g. a pointer in a struct | `as Handle`, then `CopyFromHandle` in an `unsafe` function |
 
-* An array result names the integer parameter that has its number of elements after the call, usually a `MUTABLE` one that C sets.  The elements are copied into a new array.  With `FREE function`, the C pointer is then given to `function`, a `LIB` function that takes one `Handle`, unless it is null.  A negative count, or a null pointer with elements, is a precondition violation
-* The elements of an array result, and of `CopyFromHandle`, can be numbers, `Boolean`, `Char8`, `Byte`, `Handle` or `LAYOUT C` classes.  Classes copied from C memory are made without running a constructor
-* `CopyFromHandle( source AS Handle, count AS Int64, into AS T[] MUTABLE )` replaces the elements of `into` with `count` elements copied from `source`.  Nothing checks that `source` has that many, which is why it takes a `Handle`
+* An array result names the integer parameter that has its number of elements after the call, usually a `mutable` one that C sets.  The elements are copied into a new array.  With `free function`, the C pointer is then given to `function`, a `lib` function that takes one `Handle`, unless it is null.  A negative count, or a null pointer with elements, is a precondition violation
+* The elements of an array result, and of `CopyFromHandle`, can be numbers, `Boolean`, `Char8`, `Byte`, `Handle` or `layout c` classes.  Classes copied from C memory are made without running a constructor
+* `CopyFromHandle( source as Handle, count as Int64, into as T[] mutable )` replaces the elements of `into` with `count` elements copied from `source`.  Nothing checks that `source` has that many, which is why it takes a `Handle`
 
 ```basic
-DECLARE FUNCTION get_values LIB "x" ( count AS UInt64 MUTABLE ) AS Int32[] LENGTH count FREE free
-DECLARE FUNCTION free LIB "c" ( memory AS Handle )
+declare function get_values lib "x" ( count as UInt64 mutable ) as Int32[] length count free free
+declare function free lib "c" ( memory as Handle )
 ```
 
 ### Strings
@@ -603,31 +608,31 @@ On the Basically side the value is always a `String`.  The declaration describes
 |--------|-----------|
 | `CString` parameter | A pointer to the `String`'s own UTF-8 units is passed, which are always followed by a 0.  Nothing is copied.  Text that holds a U+0000 would end early in C, so it is a precondition violation |
 | `CString` return | Copied into a `String` immediately, so borrowed returns, such as `sqlite3_errmsg`, are safe |
-| `CString FREE function` return | Copied into a `String`, then `function` is called to free the C copy |
-| `CString LENGTH param` | Pointer and length; the compiler fills in the length parameter |
-| `MUTABLE CAPACITY param` | A buffer the C code writes into; the compiler sizes it and trims the result back into the `String` |
+| `CString free function` return | Copied into a `String`, then `function` is called to free the C copy |
+| `CString length param` | Pointer and length; the compiler fills in the length parameter |
+| `mutable capacity param` | A buffer the C code writes into; the compiler sizes it and trims the result back into the `String` |
 | `WString` | Converted to and from `wchar_t` strings (UTF-16 on Windows, UTF-32 elsewhere) |
 
 ```basic
-DECLARE FUNCTION sqlite3_open LIB "sqlite3" ( filename AS CString, db AS Handle MUTABLE ) AS Int32
-DECLARE FUNCTION sqlite3_errmsg LIB "sqlite3" ( db AS Handle ) AS CString
-DECLARE FUNCTION sqlite3_expanded_sql LIB "sqlite3" ( stmt AS Handle ) AS CString FREE sqlite3_free
-DECLARE FUNCTION GetWindowTextW LIB "user32" ( hwnd AS Handle, buf AS WString MUTABLE CAPACITY maxCount, maxCount AS Int32 ) AS Int32
+declare function sqlite3_open lib "sqlite3" ( filename as CString, db as Handle mutable ) as Int32
+declare function sqlite3_errmsg lib "sqlite3" ( db as Handle ) as CString
+declare function sqlite3_expanded_sql lib "sqlite3" ( stmt as Handle ) as CString free sqlite3_free
+declare function GetWindowTextW lib "user32" ( hwnd as Handle, buf as WString mutable capacity maxCount, maxCount as Int32 ) as Int32
 ```
 
 ```basic
-DECLARE FUNCTION puts LIB "c" ( text AS CString ) AS Int32
+declare function puts lib "c" ( text as CString ) as Int32
 
-UNSAFE FUNCTION PutLine( text AS String )
+unsafe function PutLine( text as String )
   puts( text )
-ENDFUNCTION
+endfunction
 ```
 
-* Not implemented yet: `CString` results and `FREE` of them, `LENGTH` and `CAPACITY` parameters, `WString`, and passing or giving classes by value
+* Not implemented yet: `CString` results and `free` of them, `length` and `capacity` parameters, `WString`, and passing or giving classes by value
 * The compiler links an executable with the libraries a program uses (see [Compiling](#compiling)).  Its IR and object files also name them, in LLVM's `llvm.dependent-libraries`, which `lld` links by itself.  Other linkers need them on the command line
 
 ### Reflection and FFI
-* C headers could be read directly via clang to generate `DECLARE`s and matching classes
+* C headers could be read directly via clang to generate `declare`s and matching classes
 * Converting between classes and C structs can be generated from the class members
 * Reflection queries work on imported types the same as on Basically classes
 
@@ -640,6 +645,6 @@ ENDFUNCTION
 * **Overflow.**  Wrapping modulo 2<sup>N</sup> is the current direction.  `Int64.Min / -1` and shifts by at least the width of the type are currently precondition violations
 * **Identifiers.**  Which characters are allowed, and whether Unicode identifiers are normalized before they are compared
 * **Stack traces.**  How the compiler's knowledge of the whole program is used to produce them
-* **Narrowing by bits.**  Functions that narrow an integer by keeping its least or most significant bits, as opposed to the checked `AS`
+* **Narrowing by bits.**  Functions that narrow an integer by keeping its least or most significant bits, as opposed to the checked `as`
 * **Generic classes.**  `Optional` needs generic classes in the prelude, so their syntax is needed now.  Arrays are built in and do not need them
 * **Not yet designed.**  Modules and imports, enums, and function values

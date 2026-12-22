@@ -12,6 +12,7 @@
 
 #include <llvm/IR/DataLayout.h>
 #include <llvm/IR/Intrinsics.h>
+#include <llvm/IR/MDBuilder.h>
 #include <llvm/Support/raw_ostream.h>
 
 #include <algorithm>
@@ -168,7 +169,18 @@ namespace daw::basically::compile {
 				values.push_back( arguments[n] );
 			}
 		}
+		// The function now owns what was built for its owned parameters
+		std::erase_if( temporaries, [&]( cleanup const &c ) {
+			return c.owned_argument and std::find( values.begin( ), values.end( ), c.object ) != values.end( );
+		} );
+		bool const throws = can_throw( f );
+		if( throws ) {
+			values.push_back( current_error_slot( ) );
+		}
 		auto *result = builder.CreateCall( functions.at( &f ), values );
+		if( throws ) {
+			check_error( );
+		}
 		if( not object_result ) {
 			return result;
 		}
@@ -202,7 +214,14 @@ namespace daw::basically::compile {
 			if( owned and param.is_owned ) {
 				// The function is given its own object: a variable that is not used
 				// again, or one built for it
+				// Until the call, an error in a later argument destroys it
+				auto pending = [&]( llvm::Value *object ) {
+					auto c = cleanup{ object, param.checked_type, nullptr };
+					c.owned_argument = true;
+					temporaries.push_back( std::move( c ) );
+				};
 				if( auto *moved = take_moved( arg ); moved ) {
+					pending( moved );
 					values.push_back( moved );
 					continue;
 				}
@@ -212,6 +231,7 @@ namespace daw::basically::compile {
 					deferred.emplace_back( param.checked_type, copy, address_of( arg ) );
 				} else {
 					generate_into( arg, copy );
+					pending( copy );
 				}
 				values.push_back( copy );
 				continue;
@@ -352,7 +372,7 @@ namespace daw::basically::compile {
 		}
 		if( auto const *id = dynamic_cast<ast::ASTNodeIdentifier const *>( &e ); id ) {
 			if( prog->member_of.contains( id->declaration ) ) {
-				// A member's name in a member function is ME.name
+				// A member's name in a member function is self.name
 				return member_address( current_me, id->declaration );
 			}
 			if( auto it = foreach_loops.find( id->declaration ); it != foreach_loops.end( ) ) {
@@ -496,7 +516,7 @@ namespace daw::basically::compile {
 			return;
 		}
 		// A variable that is not used again is moved.  Any other variable, a
-		// member, an element or ME is copied
+		// member, an element or self is copied
 		if( auto *moved = take_moved( e ); moved ) {
 			move_object( t, dest, moved );
 			return;
@@ -557,7 +577,7 @@ namespace daw::basically::compile {
 			} else if( dynamic_cast<ast::ASTNodeStatementLoopForEach const *>( decl ) ) {
 				why = std::format( "  {} is an element; Take( ) moves it out", id->identifier_name );
 			} else if( decl == current_function ) {
-				why = "  ME is not a variable of the function, so it is not moved";
+				why = "  self is not a variable of the function, so it is not moved";
 			} else if( param and not param->is_owned ) {
 				why = std::format( "  {} is a parameter the function only reads, which belongs to "
 				                   "the caller",
@@ -645,15 +665,28 @@ namespace daw::basically::compile {
 		scopes.pop_back( );
 	}
 
-	void generate_code_state::emit_cleanups( std::size_t depth, ast::ASTNode const *skip ) {
+	void generate_code_state::emit_cleanups( std::size_t depth, ast::ASTNode const *skip,
+	                                         bool unwinding ) {
 		for( auto s = scopes.size( ); s > depth; --s ) {
-			auto const &objects = scopes[s - 1];
+			// A copy, as running a FINALLY changes the scopes for a while
+			auto const objects = scopes[s - 1];
 			for( auto it = objects.rbegin( ); it != objects.rend( ); ++it ) {
+				if( it->finally ) {
+					generate_finally( *it->finally, s - 1, unwinding );
+					continue;
+				}
 				if( it->decl != nullptr and it->decl == skip ) {
 					continue;
 				}
+				auto const destroy_it = [&] {
+					if( it->error_value ) {
+						destroy_error( it->object );
+					} else {
+						destroy_object( it->type, it->object );
+					}
+				};
 				if( not it->flag ) {
-					destroy_object( it->type, it->object );
+					destroy_it( );
 					continue;
 				}
 				// Only when it was not moved from
@@ -663,11 +696,173 @@ namespace daw::basically::compile {
 				builder.CreateCondBr( builder.CreateLoad( builder.getInt1Ty( ), it->flag ), destroy,
 				                      done );
 				builder.SetInsertPoint( destroy );
-				destroy_object( it->type, it->object );
+				destroy_it( );
 				builder.CreateBr( done );
 				builder.SetInsertPoint( done );
 			}
 		}
+	}
+
+	// ************************************************************
+	// Errors
+	// ************************************************************
+	llvm::StructType *generate_code_state::error_type( ) {
+		if( error_struct ) {
+			return error_struct;
+		}
+		// Big enough for any thrown type on any target: pointers are at most 64
+		// bits, which the default layout has
+		auto const layout = llvm::DataLayout( "" );
+		std::uint64_t size = 8;
+		for( auto const t : prog->thrown_types ) {
+			size = std::max<std::uint64_t>( size, layout.getTypeAllocSize( llvm_type( t ) ) );
+		}
+		auto *i64 = llvm::Type::getInt64Ty( ctx );
+		error_struct = llvm::StructType::create(
+		  ctx, { i64, i64, llvm::ArrayType::get( llvm::Type::getInt8Ty( ctx ), size ) }, "Error" );
+		return error_struct;
+	}
+
+	bool generate_code_state::can_throw( ast::ASTNodeStatementFunctionUser const &f ) const {
+		return prog->throws.contains( &f );
+	}
+
+	llvm::Value *generate_code_state::current_error_slot( ) {
+		if( not error_slot ) {
+			// A function that cannot throw, but calls one inside a TRY
+			auto *f = builder.GetInsertBlock( )->getParent( );
+			auto &entry = f->getEntryBlock( );
+			auto entry_builder = llvm::IRBuilder<>( &entry, entry.begin( ) );
+			auto *slot = entry_builder.CreateAlloca( error_type( ), nullptr, "error" );
+			slot->setAlignment( llvm::Align( 16 ) );
+			entry_builder.CreateStore( llvm::ConstantInt::get( entry_builder.getInt64Ty( ), 0 ),
+			                           entry_builder.CreateStructGEP( error_type( ), slot, 0 ) );
+			error_slot = slot;
+		}
+		return error_slot;
+	}
+
+	llvm::Value *generate_code_state::error_tag( llvm::Value *slot ) {
+		return builder.CreateStructGEP( error_type( ), slot, 0, "tag" );
+	}
+
+	llvm::Value *generate_code_state::error_value( llvm::Value *slot ) {
+		return builder.CreateStructGEP( error_type( ), slot, 2, "thrown" );
+	}
+
+	unsigned generate_code_state::tag_of( check::TypePtr t ) const {
+		auto const &types = prog->thrown_types;
+		auto it = std::find( types.begin( ), types.end( ), t );
+		daw_fail_if( it == types.end( ), "Unexpected type that is not thrown" );
+		return static_cast<unsigned>( it - types.begin( ) ) + 1U;
+	}
+
+	void generate_code_state::destroy_error( llvm::Value *slot ) {
+		if( not error_destroy ) {
+			auto saved_block = builder.GetInsertBlock( );
+			auto saved_point = builder.GetInsertPoint( );
+			auto *ptr = llvm::PointerType::getUnqual( ctx );
+			error_destroy = llvm::Function::Create(
+			  llvm::FunctionType::get( llvm::Type::getVoidTy( ctx ), { ptr }, false ),
+			  llvm::Function::InternalLinkage, "error.destroy", module.get( ) );
+			builder.SetInsertPoint( llvm::BasicBlock::Create( ctx, "entry", error_destroy ) );
+			auto *arg = error_destroy->getArg( 0 );
+			auto *done = llvm::BasicBlock::Create( ctx, "done", error_destroy );
+			auto *sw = builder.CreateSwitch( builder.CreateLoad( builder.getInt64Ty( ), error_tag( arg ) ),
+			                                 done );
+			for( auto const t : prog->thrown_types ) {
+				if( not needs_destroy( t ) ) {
+					continue;
+				}
+				auto *block = llvm::BasicBlock::Create( ctx, "destroy", error_destroy );
+				sw->addCase( builder.getInt64( tag_of( t ) ), block );
+				builder.SetInsertPoint( block );
+				destroy_object( t, error_value( arg ) );
+				builder.CreateBr( done );
+			}
+			builder.SetInsertPoint( done );
+			builder.CreateRetVoid( );
+			builder.SetInsertPoint( saved_block, saved_point );
+		}
+		builder.CreateCall( error_destroy, { slot } );
+	}
+
+	void generate_code_state::check_error( ) {
+		auto *f = builder.GetInsertBlock( )->getParent( );
+		auto *failed = llvm::BasicBlock::Create( ctx, "failed", f );
+		auto *ok = llvm::BasicBlock::Create( ctx, "ok", f );
+		auto *tag = builder.CreateLoad( builder.getInt64Ty( ), error_tag( current_error_slot( ) ) );
+		builder.CreateCondBr( builder.CreateICmpNE( tag, builder.getInt64( 0 ) ), failed, ok,
+		                      llvm::MDBuilder( ctx ).createUnlikelyBranchWeights( ) );
+		builder.SetInsertPoint( failed );
+		propagate( );
+		builder.SetInsertPoint( ok );
+	}
+
+	void generate_code_state::propagate( ) {
+		// The temporaries made so far, which are not written back
+		for( auto n = temporaries.size( ); n > 0; --n ) {
+			auto const &c = temporaries[n - 1];
+			destroy_object( c.type, c.object );
+		}
+		if( not try_targets.empty( ) ) {
+			auto const target = try_targets.back( );
+			emit_cleanups( target.depth, nullptr, true );
+			builder.CreateBr( target.handler );
+			return;
+		}
+		daw_fail_if( not current_function or not can_throw( *current_function ),
+		             "Unexpected error in " +
+		               ( current_function ? mangled_name( *current_function ) : std::string( "main" ) ) +
+		               ", which cannot throw" );
+		emit_cleanups( 0, nullptr, true );
+		if( current_function->is_constructor ) {
+			// The object was never made, so its destructor does not run, but its
+			// member variables were
+			for( auto const &[t, ci] : prog->classes ) {
+				if( ci.decl != current_function->owner ) {
+					continue;
+				}
+				for( auto it = ci.members.rbegin( ); it != ci.members.rend( ); ++it ) {
+					if( check::is_object( ( *it )->checked_type ) ) {
+						destroy_object( ( *it )->checked_type, member_address( current_me, *it ) );
+					}
+				}
+			}
+		}
+		auto *result_type = builder.GetInsertBlock( )->getParent( )->getReturnType( );
+		if( result_type->isVoidTy( ) ) {
+			builder.CreateRetVoid( );
+		} else {
+			builder.CreateRet( llvm::PoisonValue::get( result_type ) );
+		}
+	}
+
+	void generate_code_state::generate_finally( ast::ASTNodeStatementTry const &t,
+	                                            std::size_t depth, bool unwinding ) {
+		// It runs outside the TRY, so an error in it, which it catches itself,
+		// does not come back here
+		auto saved_scopes = scopes;
+		auto saved_targets = try_targets;
+		auto saved_temporaries = std::exchange( temporaries, { } );
+		scopes.resize( depth );
+		std::erase_if( try_targets, [&]( try_target const &target ) { return target.depth > depth; } );
+		llvm::Value *kept = nullptr;
+		auto *slot = unwinding ? current_error_slot( ) : nullptr;
+		auto *size = llvm::ConstantExpr::getSizeOf( error_type( ) );
+		if( unwinding ) {
+			kept = create_local( error_type( ), "kept" );
+			llvm::cast<llvm::AllocaInst>( kept )->setAlignment( llvm::Align( 16 ) );
+			builder.CreateMemCpy( kept, llvm::Align( 16 ), slot, llvm::Align( 16 ), size );
+			builder.CreateStore( builder.getInt64( 0 ), error_tag( slot ) );
+		}
+		(void)t.finally_body->generate_code( *this );
+		if( unwinding and not block_terminated( ) ) {
+			builder.CreateMemCpy( slot, llvm::Align( 16 ), kept, llvm::Align( 16 ), size );
+		}
+		scopes = std::move( saved_scopes );
+		try_targets = std::move( saved_targets );
+		temporaries = std::move( saved_temporaries );
 	}
 
 	void generate_code_state::add_cleanup( llvm::Value *object, check::TypePtr t,
@@ -685,8 +880,11 @@ namespace daw::basically::compile {
 		if( not block_terminated( ) ) {
 			// Most recent first: an element is written back before the object it
 			// is an element of, and before its temporary is destroyed
-			for( auto n = temporaries.size( ); n > mark; --n ) {
-				auto const &c = temporaries[n - 1];
+			while( temporaries.size( ) > mark ) {
+				// Taken off first, so that an error in a write back does not destroy
+				// it again
+				auto const c = temporaries.back( );
+				temporaries.pop_back( );
 				if( c.setter ) {
 					auto values = c.indices;
 					values.push_back( check::passed_by_pointer( c.type )
@@ -756,6 +954,8 @@ namespace daw::basically::compile {
 			builder.SetInsertPoint( llvm::BasicBlock::Create( ctx, "entry", f ) );
 			current_function = nullptr;
 			current_me = nullptr;
+			error_slot = nullptr;
+			try_targets.clear( );
 			scopes.clear( );
 			push_scope( );
 		};
@@ -835,6 +1035,57 @@ namespace daw::basically::compile {
 	}
 
 	namespace {
+		/// Writes text to standard error
+		void write_error( generate_code_state &state, llvm::Value *data, llvm::Value *size ) {
+			auto &b = state.builder;
+			auto write = state.module->getOrInsertFunction(
+			  "write", llvm::FunctionType::get( b.getInt64Ty( ),
+			                                    { b.getInt32Ty( ), b.getPtrTy( ), b.getInt64Ty( ) }, false ) );
+			b.CreateCall( write, { b.getInt32( 2 ), data, size } );
+		}
+
+		void write_error( generate_code_state &state, std::string const &text ) {
+			write_error( state, state.builder.CreateGlobalString( text, "message" ),
+			             state.builder.getInt64( text.size( ) ) );
+		}
+
+		/// An error that escapes Main: prints its type, and its Message( ) when
+		/// it has one, then destroys it
+		void report_uncaught( generate_code_state &state,
+		                      ast::ASTNodeStatementFunctionUser const &main, llvm::Value *slot,
+		                      llvm::Function *fn ) {
+			auto &b = state.builder;
+			auto &ctx = state.ctx;
+			auto *done = llvm::BasicBlock::Create( ctx, "reported", fn );
+			auto *sw = b.CreateSwitch( b.CreateLoad( b.getInt64Ty( ), state.error_tag( slot ) ), done );
+			for( auto const t : state.prog->throws.at( &main ) ) {
+				auto *block = llvm::BasicBlock::Create( ctx, "report", fn );
+				sw->addCase( b.getInt64( state.tag_of( t ) ), block );
+				b.SetInsertPoint( block );
+				write_error( state, "Error: " + t->display_name( ) );
+				ast::ASTNodeStatementFunctionUser const *message = nullptr;
+				if( check::is_class( t ) ) {
+					for( auto const *m : state.class_info( t ).methods ) {
+						if( m->name == "Message" and m->params.empty( ) and
+						    m->checked_result_type == state.prog->string_type and not state.can_throw( *m ) ) {
+							message = m;
+						}
+					}
+				}
+				if( message ) {
+					auto *text = state.call_with( *message, { }, state.error_value( slot ), nullptr );
+					auto *units = state.member_address( text, state.prog->string_units );
+					write_error( state, ": " );
+					write_error( state, state.array_data( units ), state.array_size( units ) );
+					state.flush_temporaries( 0 );
+				}
+				write_error( state, "\n" );
+				b.CreateBr( done );
+			}
+			b.SetInsertPoint( done );
+			state.destroy_error( slot );
+		}
+
 		/// The C entry point: builds the String[] for Main from argc and argv,
 		/// calls Main and returns its result as the exit code
 		void generate_c_main( generate_code_state &state,
@@ -858,10 +1109,35 @@ namespace daw::basically::compile {
 			argv->setName( "argv" );
 			b.SetInsertPoint( llvm::BasicBlock::Create( ctx, "entry", fn ) );
 			auto *args = state.create_local( state.array_type( ), "args" );
+			state.error_slot = nullptr;
+			state.try_targets.clear( );
+			state.current_function = nullptr;
+			// Calls Main, and reports an error that escapes it
+			auto call_main = [&] {
+				auto main_args = std::vector<llvm::Value *>{ args };
+				bool const throws = state.can_throw( main );
+				if( throws ) {
+					main_args.push_back( state.current_error_slot( ) );
+				}
+				auto *result = b.CreateCall( main_function, main_args );
+				if( not throws ) {
+					return static_cast<llvm::Value *>( result );
+				}
+				auto *failed = llvm::BasicBlock::Create( ctx, "uncaught", fn );
+				auto *ok = llvm::BasicBlock::Create( ctx, "ok", fn );
+				auto *slot = state.current_error_slot( );
+				auto *tag = b.CreateLoad( i64, state.error_tag( slot ) );
+				b.CreateCondBr( b.CreateICmpNE( tag, b.getInt64( 0 ) ), failed, ok );
+				b.SetInsertPoint( failed );
+				report_uncaught( state, main, slot, fn );
+				b.CreateRet( b.getInt32( 1 ) );
+				b.SetInsertPoint( ok );
+				return static_cast<llvm::Value *>( result );
+			};
 			if( main_function->getArg( 0 )->use_empty( ) ) {
 				// Main does not look at them, so there is no need to make them
 				state.construct_default( strings_t, args );
-				b.CreateRet( b.CreateCall( main_function, { args } ) );
+				b.CreateRet( call_main( ) );
 				return;
 			}
 			auto strlen_fn = state.module->getOrInsertFunction(
@@ -882,7 +1158,7 @@ namespace daw::basically::compile {
 				state.destroy_object( units_t, units );
 			} );
 			state.store_array( args, data, count, count );
-			auto *result = b.CreateCall( main_function, { args } );
+			auto *result = call_main( );
 			if( not main.params[0]->is_owned ) {
 				// Otherwise Main destroys them
 				state.destroy_object( strings_t, args );
@@ -964,6 +1240,10 @@ namespace daw::basically::compile {
 				// A MUTABLE parameter is a pointer to the argument
 				param_types.push_back( p->is_mutable ? llvm::PointerType::getUnqual( state.ctx )
 				                                     : state.llvm_param_type( p->checked_type ) );
+			}
+			if( state.can_throw( *f ) ) {
+				// Where it puts an error
+				param_types.push_back( ptr );
 			}
 			auto *result = f->checked_result_type and not object_result
 			                 ? state.llvm_type( f->checked_result_type )

@@ -21,7 +21,7 @@ namespace daw::basically::ast {
 			for( auto const &p : params ) {
 				args.push_back( p.get( ) );
 			}
-			// A member function called by name runs on ME
+			// A member function called by name runs on self
 			return state.call( *target, args, target->owner ? state.current_me : nullptr, nullptr,
 			                   state.current_function );
 		}

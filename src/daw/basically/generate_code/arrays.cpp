@@ -295,6 +295,8 @@ namespace daw::basically::compile {
 			builder.SetInsertPoint( llvm::BasicBlock::Create( ctx, "entry", f ) );
 			current_function = nullptr;
 			current_me = nullptr;
+			error_slot = nullptr;
+			try_targets.clear( );
 			scopes.clear( );
 			temporaries.clear( );
 			push_scope( );
