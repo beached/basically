@@ -181,6 +181,9 @@ namespace daw::basically::check {
 			/// The copies of functions with a pack, by the function and the number of
 			/// arguments in the pack
 			std::map<std::string, ASTNodeStatementFunctionUser *> expansions{ };
+			/// Whether a FOREACH uses a function's pack, by the function and the
+			/// number of arguments in it
+			std::map<std::string, bool> pack_foreach{ };
 			function_context *ctx = nullptr;
 			/// Any can be named only as the type of a CATCH
 			bool allow_any = false;
@@ -1130,22 +1133,46 @@ namespace daw::basically::check {
 				prog.functions.push_back( &f );
 			}
 
-			/// A copy of a function with a pack, for count arguments in the pack:
+			/// A copy of a function with a pack, for a call's arguments in the pack:
 			/// a parameter for each, of the pack's type, or untyped so that the
 			/// copy is made for each call's types.  Copying expands the uses of
-			/// the pack, see pack_expansion.h
+			/// the pack, see pack_expansion.h.  When no FOREACH uses the pack, a
+			/// literal argument stays a literal where the pack is passed on, so the
+			/// copy is made for its value
 			[[nodiscard]] ASTNodeStatementFunctionUser *
-			expand_pack( ASTNodeStatementFunctionUser &f, std::size_t count ) {
-				auto const key = std::format( "{}:{}", static_cast<void *>( &f ), count );
+			expand_pack( ASTNodeStatementFunctionUser &f,
+			             std::vector<ASTNodeExpression *> const &pack_args ) {
+				auto const count = pack_args.size( );
+				auto const &pack = *f.params.back( );
+				auto copy_body = [&]( ast::pack_expansion &expansion ) {
+					auto *saved = std::exchange( ast::current_expansion, &expansion );
+					auto result = f.clone( );
+					ast::current_expansion = saved;
+					return result;
+				};
+				// Whether a FOREACH uses the pack, found by copying it once
+				auto const uses_key = std::format( "{}:{}", static_cast<void *>( &f ), count );
+				if( not pack_foreach.contains( uses_key ) ) {
+					auto probe = ast::pack_expansion{ pack.name, count };
+					(void)copy_body( probe );
+					pack_foreach[uses_key] = probe.has_foreach;
+				}
+				auto literals = std::vector<ASTNodeExpression const *>( count );
+				auto key = uses_key;
+				if( not pack_foreach[uses_key] and not pack.type ) {
+					for( std::size_t n = 0; n < count; ++n ) {
+						if( is_untyped_literal( *pack_args[n] ) ) {
+							literals[n] = pack_args[n];
+							key += std::format( "|{}={}", n, pack_args[n]->to_json( ) );
+						}
+					}
+				}
 				if( auto it = expansions.find( key ); it != expansions.end( ) ) {
 					return it->second;
 				}
-				auto const &pack = *f.params.back( );
-				fail_if( f.owner, std::format( "{}: a member function cannot have a pack yet", f.name ) );
 				auto expansion = ast::pack_expansion{ pack.name, count };
-				auto *saved = std::exchange( ast::current_expansion, &expansion );
-				auto cloned = f.clone( );
-				ast::current_expansion = saved;
+				expansion.literals = std::move( literals );
+				auto cloned = copy_body( expansion );
 				auto *typed = dynamic_cast<ASTNodeStatementFunctionUser *>( cloned.get( ) );
 				fail_if( not typed, "Unexpected function clone" );
 				(void)cloned.release( );
@@ -1255,14 +1282,6 @@ namespace daw::basically::check {
 						candidates.push_back( c.function );
 					}
 				}
-				// A function with a pack is made for the number of arguments, with
-				// a parameter for each.  It is then chosen and made for their types
-				// as any function is
-				for( auto &c : candidates ) {
-					if( not c->params.empty( ) and c->params.back( )->is_pack ) {
-						c = expand_pack( *c, args.size( ) + 1 - c->params.size( ) );
-					}
-				}
 				auto const kind = want_operator ? "OPERATOR" : "FUNCTION";
 				fail_if( candidates.empty( ),
 				         std::format( "There is no {} {} taking {} argument{}", kind, name,
@@ -1275,9 +1294,20 @@ namespace daw::basically::check {
 			/// instantiated for the argument types
 			[[nodiscard]] ASTNodeStatementFunctionUser *
 			resolve_among( std::string const &name, std::string_view kind,
-			               std::vector<ASTNodeStatementFunctionUser *> const &candidates,
+			               std::vector<ASTNodeStatementFunctionUser *> candidates,
 			               std::vector<ASTNodeExpression *> const &args,
 			               TypePtr literal_hint ) {
+				// A function with a pack is made for the number of arguments, with
+				// a parameter for each.  It is then chosen and made for their types
+				// as any function is
+				for( auto &c : candidates ) {
+					if( not c->params.empty( ) and c->params.back( )->is_pack ) {
+						c = expand_pack(
+						  *c, std::vector<ASTNodeExpression *>( args.begin( ) + static_cast<std::ptrdiff_t>(
+						                                                         c->params.size( ) - 1 ),
+						                                       args.end( ) ) );
+					}
+				}
 				auto arg_types = std::vector<TypePtr>( args.size( ) );
 				auto check_args_for = [&]( ASTNodeStatementFunctionUser const &f ) {
 					for( std::size_t n = 0; n < args.size( ); ++n ) {
@@ -2142,6 +2172,12 @@ namespace daw::basically::check {
 			}
 
 			TypePtr check_expr_impl( ASTNodeExpression &e, TypePtr hint ) {
+				if( auto *p = dynamic_cast<ASTNodeExpressionPackForward *>( &e ); p ) {
+					// Copying a function for a call replaces its own pack's
+					fail( std::format( "...{} passes on a pack, but {} is not the pack of this "
+					                   "function",
+					                   p->pack, p->pack ) );
+				}
 				if( auto *p = dynamic_cast<ASTNodeExpressionBracketed *>( &e ); p ) {
 					return check_expr( *p->expression, hint );
 				}

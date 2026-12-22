@@ -290,9 +290,16 @@ namespace daw::basically::parser {
 				return args;
 			}
 			while( true ) {
-				args.push_back(
-				  parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts,
-				                                                             state ) );
+				// ...name passes a pack's arguments on
+				if( lex_parts.size( ) > 3 and lex_parts[0].type == LexTypes::Dot and
+				    lex_parts[1].type == LexTypes::Dot and lex_parts[2].type == LexTypes::Dot ) {
+					lex_parts.remove_prefix( 3 );
+					args.push_back( daw::make_unique<ast::ASTNodeExpressionPackForward>(
+					  expect_identifier( lex_parts, "Expected a pack's name after ..." ) ) );
+				} else {
+					args.push_back(
+					  parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state ) );
+				}
 				if( accept( lex_parts, LexTypes::Comma ) ) {
 					continue;
 				}

@@ -5,6 +5,16 @@
 ' OUTPUT: 3: a b c
 ' OUTPUT: 10
 ' OUTPUT: 1a a1 | 6
+' OUTPUT: 1 Hello 1.1
+' OUTPUT: 1 Hello 1.5 200
+' OUTPUT: 4: -7 chain 2.25 255
+' OUTPUT: 1 2.5 end
+' OUTPUT: start
+' OUTPUT: 1
+' OUTPUT: a 2 3.5
+' OUTPUT: b
+' OUTPUT: fwd TRUE x
+' OUTPUT: 7
 ' Packs: the rest of a call's arguments.  A function with one is made for
 ' each call's arguments, as a generic function is, and FOREACH over the pack
 ' runs its body for each argument, with that argument's type
@@ -80,6 +90,71 @@ function Pairs( ...args ) as String
 	return text + "| " + total as String
 endfunction
 
+' Passing a pack on: its arguments become the call's
+function Show( a as Int32, b as String, c as Float64 ) as String
+	return a as String + " " + b + " " + c as String
+endfunction
+
+function Pass( ...args ) as String
+	return Show( ...args )
+endfunction
+
+' A pack that is only passed on, or counted, keeps literals as literals, so
+' the function that takes them gives them their types
+function Narrow( a as Int32, b as String, c as Float32, d as UInt8 ) as String
+	return a as String + " " + b + " " + c as String + " " + d as String
+endfunction
+
+function PassOn( ...args ) as String
+	return Narrow( ...args )
+endfunction
+
+function Outer( ...args ) as String
+	return args.Size( ) as String + ": " + PassOn( ...args )
+endfunction
+
+' BREAK and CONTINUE directly in a FOREACH over a pack
+function UntilStop( ...args ) as String
+	var text = ""
+	foreach value in args
+		if value as String = "stop" then
+			break
+		endif
+		if value as String = "skip" then
+			continue
+		endif
+		text = text + value as String + " "
+	next
+	return text + "end"
+endfunction
+
+' Packs in a constructor and member functions
+class Log
+	var lines as String[]
+
+	function Log( ...parts )
+		foreach part in parts
+			lines.Append( part as String )
+		next
+	endfunction
+
+	function Add( prefix as String, ...parts )
+		var line = prefix
+		foreach part in parts
+			line = line + " " + part as String
+		next
+		lines.Append( line )
+	endfunction
+
+	function Count( ...parts ) as Int64
+		return lines.Size( ) + parts.Size( )
+	endfunction
+
+	function Forward( ...parts )
+		Add( "fwd", ...parts )
+	endfunction
+endclass
+
 function Main( args as String[] ) as Int32
 	std.io.Print( Sum( 1, 2, 3 ) as String + " " + Sum( ) as String + " " + Count( 1, "x", 2.5 ) as String )
 	std.io.Print( Labelled( { "x", "y", "z", "w" }, 1, "two", 3.5, true ) )
@@ -87,5 +162,17 @@ function Main( args as String[] ) as Int32
 	std.io.Print( Listed( 1, 2, 3 ) )
 	std.io.Print( Small( ) as String )
 	std.io.Print( Pairs( "1", "a" ) + "" )
+	std.io.Print( Pass( 1 as Int32, "Hello", 1.1 ) )
+	std.io.Print( PassOn( 1, "Hello", 1.5, 200 ) )
+	std.io.Print( Outer( -7, "chain", 2.25, 255 ) )
+	std.io.Print( UntilStop( 1, "skip", 2.5, "stop", 3 ) )
+	var log = Log( "start", 1 )
+	log.Add( "a", 2, 3.5 )
+	log.Add( "b" )
+	log.Forward( true, "x" )
+	foreach line in log.lines
+		std.io.Print( line )
+	next
+	std.io.Print( log.Count( 1, 2 ) as String )
 	return 0
 endfunction

@@ -16,3 +16,4 @@
 #include "ast_node_expression_values.h"
 #include "ast_node_expression_postfix.h"
 #include "ast_node_expression_type_ops.h"
+#include "ast_node_expression_pack_forward.h"

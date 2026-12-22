@@ -340,7 +340,10 @@ endfunction
 * As for an untyped parameter, the function is made for each call's arguments.  `...name` takes arguments of any types, and is made for each combination of them.  `...name as Type` takes arguments of that type, widening them as a `Type` parameter does, and is made for each number of them
 * `foreach value in name` runs its body for each argument in order, with `value` having that argument's type.  The body is copied for each argument when compiling, so each copy can use what its argument's type has, e.g. with `switch typeof( value )`
 * `name.Size( )` is the number of arguments
-* Not yet: passing a pack on to another function, `break` and `continue` directly in a `foreach` over a pack, and packs in member functions
+* `...name` as an argument passes the pack on: its arguments become the call's, each with its own type
+* A numeric literal in a pack that is only passed on or counted stays a literal, so the function that finally takes it gives it its type, as if it were written in that call: `1` passed on to an `Int32` parameter is an `Int32`, and `300` passed on to a `UInt8` one does not fit.  The function is made for each such literal's value.  When a `foreach` uses the pack, its arguments are values with their own types, so `1` is an `Int64` there
+* `break` and `continue` work in a `foreach` over a pack as in any loop: `continue` goes on to the next argument and `break` skips the rest
+* Member functions and constructors can have packs
 * A pack cannot be `mutable` or have a default value, and a function with a pack cannot have default values
 
 ```basic
