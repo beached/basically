@@ -15,7 +15,9 @@
 #include <daw/daw_unique_ptr.h>
 #include <daw/vector.h>
 
+#include <optional>
 #include <utility>
+#include <vector>
 
 namespace daw::basically::ast {
 	struct ASTNodeStatementFunctionUser;
@@ -33,6 +35,9 @@ namespace daw::basically::ast {
 		/// For std.simd.Shuffle: the lane of the vectors each lane of the result
 		/// takes, counting the second vector's lanes after the first's
 		std::vector<int> lane_order{ };
+		/// For std.target.Has: whether the CPU has the feature, known when
+		/// compiling
+		std::optional<bool> constant_result{ };
 		bool shuffles_two = false;
 
 		explicit constexpr ASTNodeExpressionFunctionCall(

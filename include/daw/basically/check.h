@@ -14,7 +14,9 @@
 #include <daw/daw_unique_ptr.h>
 #include <daw/vector.h>
 
+#include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -115,6 +117,10 @@ namespace daw::basically::check {
 		/// "linux"
 		std::string target_arch{ };
 		std::string target_os{ };
+		/// Whether the CPU being compiled for has a feature, such as "avx2", for
+		/// std.target.Has.  Empty when the feature is not one the target has at
+		/// all
+		std::function<std::optional<bool>( std::string const & )> has_feature{ };
 	};
 
 	[[nodiscard]] daw::unique_ptr<program> check_program( ast::ASTNodeBlock &root,

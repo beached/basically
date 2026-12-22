@@ -17,6 +17,10 @@ namespace daw::basically::ast {
 		if( constructs or ( checked_type and check::is_object( checked_type ) ) ) {
 			return state.object_temporary( *this );
 		}
+		if( constant_result ) {
+			// std.target.Has, known when compiling
+			return state.builder.getInt1( *constant_result );
+		}
 		if( not lane_order.empty( ) ) {
 			// std.simd.Shuffle
 			auto *first = params[0]->generate_code( state );

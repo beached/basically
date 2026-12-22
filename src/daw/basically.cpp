@@ -181,6 +181,7 @@ int main( int argc, char **argv ) {
 	auto check_options = daw::basically::check::check_options( );
 	daw::basically::compile::target_names( compile_options.triple, check_options.target_arch,
 	                                       check_options.target_os );
+	check_options.has_feature = daw::basically::compile::feature_test( options );
 	auto program = daw::basically::check::check_program( *ast, check_options );
 	for( auto const &warning : program->warnings ) {
 		std::cerr << "Warning: " << warning << '\n';

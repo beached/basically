@@ -173,6 +173,7 @@ namespace daw::basically::check {
 
 		struct checker {
 			program &prog;
+			check_options const *options = nullptr;
 			std::vector<callable> callables{ };
 			/// Top level ALIAS and CONST
 			scope globals{ };
@@ -1079,6 +1080,28 @@ namespace daw::basically::check {
 				if( name == "utf8proc_encode_char" ) {
 					return signature( { "CodePoint", "Char8[] MUTABLE" }, "" );
 				}
+				if( name.starts_with( "llvm." ) ) {
+					// LLVM checks the name and signature when it is called
+					auto allowed = [&]( TypePtr t ) {
+						return t and ( is_numeric( t ) or is_boolean( t ) or is_handle( t ) or is_vector( t ) );
+					};
+					for( auto const &param : f.params ) {
+						fail_if( param->is_mutable or not allowed( param->checked_type ),
+						         std::format( "{}: the parameter {} is a {}{}.  An LLVM intrinsic takes "
+						                      "numbers, Booleans, vectors and Handles",
+						                      describe, param->name, param->is_mutable ? "MUTABLE " : "",
+						                      type_name( param->checked_type ) ) );
+					}
+					fail_if( f.checked_result_type and not allowed( f.checked_result_type ),
+					         std::format( "{} gives a {}.  An LLVM intrinsic gives a number, a Boolean, a "
+					                      "vector or a Handle",
+					                      describe, type_name( f.checked_result_type ) ) );
+					return;
+				}
+				if( name == "target_has" ) {
+					// Calls are worked out when compiling
+					return;
+				}
 				if( name == "shuffle" ) {
 					// Calls are checked and made by check_shuffle, as the lanes are
 					// constants
@@ -1534,7 +1557,8 @@ namespace daw::basically::check {
 				fail_if( chosen->intrinsic == "asm" and not( ctx and ctx->function->is_unsafe ),
 				         "ASM is an unsafe operation, so it can only be used in an UNSAFE FUNCTION" );
 				// A system call, or an address, can reach any memory
-				fail_if( is_one_of( chosen->intrinsic, { "syscall", "array_address" } ) and
+				fail_if( ( is_one_of( chosen->intrinsic, { "syscall", "array_address" } ) or
+				           chosen->intrinsic.starts_with( "llvm." ) ) and
 				           not( ctx and ctx->function->is_unsafe ),
 				         std::format( "Calling {} is an unsafe operation, so it can only be done in an "
 				                      "UNSAFE FUNCTION",
@@ -1768,6 +1792,18 @@ namespace daw::basically::check {
 				}
 				if( function_alias( call.identifier ) == "std.simd.Shuffle" ) {
 					return check_shuffle( call );
+				}
+				if( function_alias( call.identifier ) == "std.target.Has" ) {
+					auto const *feature = call.params.size( ) == 1
+					                        ? dynamic_cast<ASTNodeExpressionValueString *>( call.params[0].get( ) )
+					                        : nullptr;
+					fail_if( not feature, "std.target.Has needs a feature's name, as a string literal" );
+					(void)check_expr( *call.params[0], nullptr );
+					auto const has = options and options->has_feature ? options->has_feature( feature->value )
+					                                                  : std::optional<bool>( );
+					fail_if( not has, std::format( "\"{}\" is not a feature of any CPU LLVM knows", feature->value ) );
+					call.constant_result = *has;
+					return prog.types.get( "Boolean" );
 				}
 				auto args = std::vector<ASTNodeExpression *>( );
 				for( auto &p : call.params ) {
@@ -2732,6 +2768,10 @@ namespace daw::basically::check {
 				if( auto const *v = dynamic_cast<ASTNodeExpressionValueBoolean const *>( &e ); v ) {
 					return constant( v->value );
 				}
+				if( auto const *call = dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e );
+				    call and call->constant_result ) {
+					return constant( *call->constant_result );
+				}
 				if( auto const *v = dynamic_cast<ASTNodeExpressionValueInteger const *>( &e );
 				    v and v->size( ) < 128 ) {
 					auto const raw = v->raw_value( );
@@ -2806,6 +2846,10 @@ namespace daw::basically::check {
 				}
 				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
 					return constant_condition( *b->expression );
+				}
+				if( auto const *call = dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e ); call ) {
+					// std.target.Has
+					return call->constant_result;
 				}
 				if( auto const k = known_from_types( e ); k ) {
 					return k;
@@ -4891,6 +4935,7 @@ namespace daw::basically::check {
 		}
 		auto result = daw::make_unique<program>( );
 		auto c = checker{ *result };
+		c.options = &options;
 		c.run( root );
 		return result;
 	}

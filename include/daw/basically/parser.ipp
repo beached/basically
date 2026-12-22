@@ -1961,9 +1961,16 @@ namespace daw::basically::parser {
 				}
 				expect( lex_parts, LexTypes::Intrinsic,
 				        "Expected LIB or INTRINSIC in DECLARE" );
-				return daw::make_unique<ast::ASTNodeStatementDeclare>(
-				  name, ast::DeclareSource::Intrinsic,
-				  expect_string( lex_parts, "Expected intrinsic name after INTRINSIC" ) );
+				auto intrinsic = expect_string( lex_parts, "Expected intrinsic name after INTRINSIC" );
+				// A program can declare LLVM's intrinsics; the compiler's own are the
+				// prelude's
+				daw_fail_if( state.file == ast::SourceFile::Program and not state.allow_reserved and
+				               not std::string_view( intrinsic ).starts_with( "llvm." ),
+				             std::format( "INTRINSIC \"{}\" is not an LLVM intrinsic, whose names start with "
+				                          "llvm.; the compiler's own intrinsics are for the prelude",
+				                          intrinsic ) );
+				return daw::make_unique<ast::ASTNodeStatementDeclare>( name, ast::DeclareSource::Intrinsic,
+				                                                       std::move( intrinsic ) );
 			}( );
 			expect( lex_parts, LexTypes::LeftBracket, "Expected ( before parameters" );
 			if( not accept( lex_parts, LexTypes::RightBracket ) ) {
@@ -2335,6 +2342,7 @@ namespace daw::basically::parser {
 			}
 		}
 		auto state = parser::parser_state( );
+		state.allow_reserved = allow_reserved;
 		auto result = daw::make_unique<ast::ASTNodeBlock>( );
 		register_builtin_operators( state, *result );
 		collect_namespaces( lex_parts, state );

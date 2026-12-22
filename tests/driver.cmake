@@ -145,6 +145,29 @@ if( NOT result EQUAL 0 )
 	message( FATAL_ERROR "simd.bas did not compile for AArch64:\n${errors}" )
 endif()
 
+# LLVM intrinsics for another CPU are only compiled when they are used, so
+# std.target.Has can choose them.  An unguarded one is an error for another
+# target, even in a library
+foreach( flags "-c;--target=aarch64-linux-gnu;-O0" "-march=generic;-O0" )
+	execute_process( COMMAND "${COMPILER}" ${flags} -o intrinsics_out "${programs}/llvm_intrinsics.bas"
+	                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+	if( NOT result EQUAL 0 )
+		message( FATAL_ERROR "llvm_intrinsics.bas did not compile with ${flags}:\n${errors}" )
+	endif()
+endforeach()
+execute_process( COMMAND "${WORK_DIR}/intrinsics_out" OUTPUT_VARIABLE out RESULT_VARIABLE result )
+if( NOT result EQUAL 0 OR NOT out MATCHES "\\(7, 6, 5, 4, 3, 2, 1, 0\\)" )
+	message( FATAL_ERROR "llvm_intrinsics.bas for a generic CPU exited with ${result} and printed:\n${out}" )
+endif()
+file( WRITE "${WORK_DIR}/unguarded.bas"
+      "declare function F intrinsic \"llvm.x86.avx2.permd\" ( v as std.simd.Int32x8, o as std.simd.Int32x8 ) as std.simd.Int32x8\n"
+      "unsafe function G( ) as Int32\n\treturn F( std.simd.Int32x8( 1 ), std.simd.Int32x8( 0 ) )[0]\nendfunction\n" )
+execute_process( COMMAND "${COMPILER}" -c --target=aarch64-linux-gnu -o unguarded_intrinsic.o unguarded.bas
+                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+if( result EQUAL 0 OR NOT errors MATCHES "is for x86 CPUs, not aarch64" )
+	message( FATAL_ERROR "An unguarded x86 intrinsic compiled for AArch64:\n${errors}" )
+endif()
+
 # -o - writes to standard output
 compile( --emit-llvm -o - )
 string( FIND "${compile_output}" "target triple" found )

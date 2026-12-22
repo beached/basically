@@ -93,6 +93,9 @@ namespace daw::basically::parser {
 		/// Declarations made while parsing, such as the INTRINSIC of each ASM
 		/// statement, added to the top level afterwards
 		daw::vector<ast::ASTNodePtr> generated{ };
+		/// Whether the program can use the prelude's reserved names and
+		/// intrinsics, to test them
+		bool allow_reserved = false;
 
 		parser_state( ) = default;
 

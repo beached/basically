@@ -169,10 +169,75 @@ namespace daw::basically::compile {
 		return call_with( f, argument_values( f, args, me_root, true ), me, sret, true );
 	}
 
+	llvm::Value *generate_code_state::llvm_intrinsic( ast::ASTNodeStatementFunctionUser const &f,
+	                                                  std::vector<llvm::Value *> const &arguments ) {
+		auto const &name = f.intrinsic;
+		auto const describe = std::format( "INTRINSIC \"{}\" of {}", name, f.name );
+		auto const id = llvm::Intrinsic::lookupIntrinsicID( name );
+		if( id == llvm::Intrinsic::not_intrinsic ) {
+			impl::do_error( describe + " is not one of LLVM's intrinsics" );
+		}
+		auto params = std::vector<llvm::Type *>( );
+		for( auto const &param : f.params ) {
+			params.push_back( llvm_type( param->checked_type ) );
+		}
+		auto *result_type = f.checked_result_type ? llvm_type( f.checked_result_type )
+		                                          : llvm::Type::getVoidTy( ctx );
+		auto *type = llvm::FunctionType::get( result_type, params, false );
+		auto show = []( llvm::Type const *t ) {
+			auto text = std::string( );
+			auto out = llvm::raw_string_ostream( text );
+			t->print( out );
+			return text;
+		};
+		// The types of an overloaded intrinsic, such as llvm.ctpop's, come from
+		// the declaration
+		auto overloads = llvm::SmallVector<llvm::Type *>( );
+		if( not llvm::Intrinsic::getIntrinsicSignature( id, type, overloads ) ) {
+			auto const expected = llvm::Intrinsic::isOverloaded( id )
+			                        ? std::string( ", for any of the types it is overloaded for" )
+			                        : ": LLVM's is " + show( llvm::Intrinsic::getType( ctx, id ) );
+			impl::do_error( std::format( "{} is declared as {}, which is not its signature{}", describe,
+			                             show( type ), expected ) );
+		}
+		auto *declaration = llvm::Intrinsic::getOrInsertDeclaration( module.get( ), id, overloads );
+		if( name != llvm::Intrinsic::getBaseName( id ) and declaration->getName( ) != name ) {
+			impl::do_error( std::format( "{}: for the declared types, LLVM's name is {}", describe,
+			                             declaration->getName( ).str( ) ) );
+		}
+		// Another target's intrinsic cannot be compiled.  The function calling it
+		// is an error unless it is unused, e.g. in a branch for another target
+		if( llvm::Intrinsic::isTargetIntrinsic( id ) ) {
+			auto const prefix = std::string_view( name ).substr( 5 ).substr( 0, std::string_view( name ).substr( 5 ).find( '.' ) );
+			auto const target = llvm::Triple::getArchTypePrefix( module->getTargetTriple( ).getArch( ) );
+			if( prefix != std::string_view( target.data( ), target.size( ) ) ) {
+				unsupported.emplace_back( builder.GetInsertBlock( )->getParent( ),
+				                          std::format( "{} is for {} CPUs, not {}", describe, prefix,
+				                                       module->getTargetTriple( ).str( ) ) );
+				builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+				return result_type->isVoidTy( ) ? nullptr : llvm::PoisonValue::get( result_type );
+			}
+		}
+		for( unsigned n = 0; n < arguments.size( ); ++n ) {
+			if( declaration->hasParamAttribute( n, llvm::Attribute::ImmArg ) and
+			    not llvm::isa<llvm::Constant>( arguments[n] ) ) {
+				impl::do_error( std::format( "Argument {} of {} must be a constant, as LLVM needs its value "
+				                             "when compiling",
+				                             n + 1U, f.name ) );
+			}
+		}
+		return builder.CreateCall( declaration, arguments );
+	}
+
 	llvm::Value *generate_code_state::call_with( ast::ASTNodeStatementFunctionUser const &f,
 	                                             std::vector<llvm::Value *> const &arguments,
 	                                             llvm::Value *me, llvm::Value *sret,
 	                                             bool owned ) {
+		if( std::string_view( f.intrinsic ).starts_with( "llvm." ) ) {
+			// Called where it is used, so that arguments LLVM needs as constants
+			// are constants
+			return llvm_intrinsic( f, arguments );
+		}
 		auto values = std::vector<llvm::Value *>( );
 		bool const object_result =
 		  f.checked_result_type and check::is_object( f.checked_result_type );
@@ -1391,6 +1456,16 @@ namespace daw::basically::compile {
 				fn.eraseFromParent( );
 			}
 		}
+		// Nor are the functions of the declarations of intrinsics whose calls are
+		// made where they are used
+		for( auto const *f : prog.functions ) {
+			if( f->intrinsic.starts_with( "llvm." ) or f->intrinsic == "target_has" ) {
+				if( auto it = state.functions.find( f ); it != state.functions.end( ) and it->second->use_empty( ) ) {
+					it->second->eraseFromParent( );
+					state.functions.erase( it );
+				}
+			}
+		}
 		if( prog.main ) {
 			generate_c_main( state, *prog.main );
 			remove_unused_functions( *state.module );
@@ -1398,6 +1473,16 @@ namespace daw::basically::compile {
 				if( std::any_of( state.module->begin( ), state.module->end( ),
 				                 [&]( llvm::Function const &f ) { return &f == fn; } ) ) {
 					impl::do_error( why );
+				}
+			}
+		} else {
+			// A library keeps every function, so the program's own must all be
+			// supported.  The prelude's that are not give a precondition violation
+			for( auto const &[fn, why] : state.unsupported ) {
+				for( auto const &[f, llvm_fn] : state.functions ) {
+					if( llvm_fn == fn and f->file == ast::SourceFile::Program ) {
+						impl::do_error( why );
+					}
 				}
 			}
 		}

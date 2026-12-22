@@ -251,6 +251,10 @@ namespace daw::basically::compile {
 		/// Where an array's elements are: for a Char8[] without any, a 0
 		[[nodiscard]] llvm::Value *array_data( check::TypePtr t, llvm::Value *array );
 
+		/// A call of one of LLVM's intrinsics, checked against LLVM's signature
+		[[nodiscard]] llvm::Value *llvm_intrinsic( ast::ASTNodeStatementFunctionUser const &f,
+		                                           std::vector<llvm::Value *> const &arguments );
+
 		/// A vector's lane number, after checking that the lane exists
 		[[nodiscard]] llvm::Value *lane_index( ast::ASTNodeExpression const &vector,
 		                                       ast::ASTNodeExpression const &index );

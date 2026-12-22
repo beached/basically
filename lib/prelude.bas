@@ -35,6 +35,10 @@ namespace std.target
 	' checked, and only the one taken is generated
 	const arch = ""
 	const os = ""
+
+	' Whether the CPU being compiled for has a feature, such as "avx2" or
+	' "neon".  It is a constant, so IF chooses code for the CPU when compiling
+	declare function Has intrinsic "target_has" ( feature as String ) as Boolean
 endnamespace
 
 namespace std.sys

@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -49,6 +51,12 @@ namespace daw::basically::compile {
 
 	/// The target's triple and data layout, for compile( ).  Returns false,
 	/// after writing why to standard error, when there is no such target
+	/// Tells whether the CPU the options compile for has a feature, such as
+	/// avx2, including the features its CPU implies.  Empty for a name that is
+	/// not a feature of the target
+	[[nodiscard]] std::function<std::optional<bool>( std::string const & )>
+	feature_test( emit_options const &options );
+
 	[[nodiscard]] bool target_layout( emit_options const &options, std::string &triple,
 	                                  std::string &data_layout );
 

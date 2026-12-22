@@ -8,6 +8,9 @@
 
 #include "daw/basically/compile/emit.h"
 
+#include <llvm/MC/MCSubtargetInfo.h>
+#include <set>
+#include <llvm/Support/ErrorHandling.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/LegacyPassManager.h>
 #include <llvm/IR/Metadata.h>
@@ -442,6 +445,42 @@ namespace daw::basically::compile {
 		}
 	}
 
+	std::function<std::optional<bool>( std::string const & )> feature_test( emit_options const &options ) {
+		auto triple = llvm::Triple( );
+		auto machine = std::shared_ptr<llvm::TargetMachine>( make_machine( options, triple ) );
+		// The features of the common targets' CPUs, so that a feature of another
+		// target is FALSE, and a misspelled one an error
+		auto known = std::make_shared<std::set<std::string>>( );
+		for( auto const *name : { "x86_64-linux-gnu", "aarch64-linux-gnu", "arm-linux-gnueabihf",
+		                          "riscv64-linux-gnu", "powerpc64le-linux-gnu", "wasm32-unknown-unknown",
+		                          "loongarch64-linux-gnu", "s390x-linux-gnu", "mips64-linux-gnuabi64" } ) {
+			auto error = std::string( );
+			auto const other = llvm::Triple( name );
+			if( auto const *target = llvm::TargetRegistry::lookupTarget( other, error ); target ) {
+				auto info = std::unique_ptr<llvm::MCSubtargetInfo>( target->createMCSubtargetInfo( other.str( ), "", "" ) );
+				if( info ) {
+					for( auto const &kv : info->getAllProcessorFeatures( ) ) {
+						known->insert( kv.Key );
+					}
+				}
+			}
+		}
+		return [machine, known]( std::string const &feature ) -> std::optional<bool> {
+			if( not machine ) {
+				return std::nullopt;
+			}
+			auto const *info = machine->getMCSubtargetInfo( );
+			bool here = false;
+			for( auto const &kv : info->getAllProcessorFeatures( ) ) {
+				here = here or feature == kv.Key;
+			}
+			if( not here ) {
+				return known->contains( feature ) ? std::optional<bool>( false ) : std::nullopt;
+			}
+			return info->checkFeatures( "+" + feature );
+		};
+	}
+
 	bool target_layout( emit_options const &options, std::string &triple,
 	                    std::string &data_layout ) {
 		auto target_triple = llvm::Triple( );
@@ -455,6 +494,15 @@ namespace daw::basically::compile {
 	}
 
 	bool emit( std::string const &ir, emit_options const &options ) {
+		// An intrinsic the CPU has no instruction for cannot be compiled, and
+		// LLVM stops then.  Say why, instead of crashing
+		llvm::install_fatal_error_handler( []( void *, char const *reason, bool ) {
+			auto why = llvm::StringRef( reason ).rtrim( " \n!." );
+			llvm::errs( ) << "Error: LLVM cannot generate code: " << why
+			              << ".  If an INTRINSIC needs a CPU feature, std.target.Has tells whether the CPU "
+			                 "being compiled for has it\n";
+			std::exit( 1 );
+		} );
 		auto ctx = llvm::LLVMContext( );
 		auto triple = llvm::Triple( );
 		auto machine = make_machine( options, triple );

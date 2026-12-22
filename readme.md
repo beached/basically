@@ -693,11 +693,42 @@ endfunction
 * Primitive operations are bound in the prelude via `declare function name intrinsic "intrinsic_name" ( parameters ) {as Type}`.  `intrinsic` says where the body comes from, like `lib`; it is not a restriction
 * An untyped parameter of an intrinsic is generic, as in a `function`
 * Intrinsics with no preconditions, such as arithmetic and conversions, can be called from any code.  Intrinsics that can break the lifetime guarantees, such as raw memory, are unsafe operations
-* The compiler rejects unknown intrinsic names and signatures that do not match.  Intrinsic names are tied to the compiler and are not stable; user code should use the prelude's wrappers
+* The compiler rejects unknown intrinsic names and signatures that do not match.  The compiler's own intrinsic names are tied to it and are not stable, so only the prelude can declare them; user code uses the prelude's wrappers
 * Names starting with `__` are reserved for the prelude, and user code cannot use them.  The prelude's Unicode support uses them for utf8proc's functions, e.g. `__utf8proc_iterate`, so that `String` can be written before FFI exists, as FFI itself needs strings.  They take and give arrays and are bounds checked, so they are safe
 
+#### LLVM intrinsics
+A program can declare LLVM's intrinsics, whose names start with `llvm.`: target independent ones such as `llvm.ctpop`, and a CPU's own instructions such as `llvm.x86.avx2.permd`.  See [LLVM's list](https://llvm.org/docs/LangRef.html#intrinsic-functions) and the `Intrinsics*.td` files of each target
+
+* Calling one is an unsafe operation, so it can only be done in an `unsafe` function.  Some read or write memory through a pointer, and a CPU's instruction stops a program run on a CPU without it.  Wrap one in an `unsafe` function to call it from safe code
+* The parameters and result are numbers, `Boolean`s, vectors and `Handle`s, which are pointers.  Parameters cannot be `mutable`
+* LLVM checks the name and signature, and a mismatch is a compile error showing LLVM's types, e.g. `<8 x i32> (<8 x i32>, <8 x i32>)` for 8 lanes of `Int32`
+* An overloaded intrinsic, which exists for many types, takes its types from the declaration: `llvm.ctpop` with a `UInt64` is `llvm.ctpop.i64`.  The name can also be written with LLVM's suffix, which must then match
+* The call is made where it is used, not through a function, as some arguments must be constants that LLVM uses when compiling, such as the flag of `llvm.ctlz`.  An argument that is not a constant there is a compile error
+* An intrinsic of another CPU, such as an x86 one when compiling for AArch64, is a compile error unless the code calling it is not compiled, e.g. a branch of an `if` on a constant that is not taken
+* `std.target.Has( "avx2" )` is a constant: whether the CPU being compiled for has a feature, which by default is this machine's CPU (see [Compiling](#compiling)).  The name is LLVM's, as for `-mattr`.  A feature of another target's CPUs, such as `"neon"` when compiling for x86, is `false`, and a name no CPU has is a compile error.  An instruction the CPU being compiled for does not have cannot be compiled, and LLVM's reason is the error
+
 ```basic
-declare function AddInt32 intrinsic "add" ( a as Int32, b as Int32 ) as Int32
+alias simd = std.simd
+
+declare function PopCount intrinsic "llvm.ctpop" ( value as UInt64 ) as UInt64
+declare function Permute intrinsic "llvm.x86.avx2.permd" ( values as simd.Int32x8, order as simd.Int32x8 ) as simd.Int32x8
+
+unsafe function Bits( value as UInt64 ) as UInt64
+	return PopCount( value )
+endfunction
+
+unsafe function Reversed( values as simd.Int32x8 ) as simd.Int32x8
+	if std.target.Has( "avx2" ) then
+		return Permute( values, simd.Int32x8( 7, 6, 5, 4, 3, 2, 1, 0 ) )
+	endif
+	return simd.Shuffle( values, 7, 6, 5, 4, 3, 2, 1, 0 )
+endfunction
+
+function Main( args as String[] ) as Int32
+	std.io.Print( Bits( &HFF ) as String )                                            ' 8
+	std.io.Print( Reversed( simd.Int32x8( 0, 1, 2, 3, 4, 5, 6, 7 ) ) as String )    ' (7, 6, 5, 4, 3, 2, 1, 0)
+	return 0
+endfunction
 ```
 
 ### Indexing
