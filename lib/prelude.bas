@@ -240,25 +240,28 @@ declare function __Float32ToChars lib "basically_runtime" alias "basically_float
 
 ' The decimal digits of magnitude, after a - when negative
 function __DecimalUnits( magnitude as UInt64, negative as Boolean ) as Char8[]
+	' The digits are counted first, so that the units are made once
+	var digits = 1
+	var rest = magnitude
+	while rest >= 10
+		rest = rest / 10
+		digits = digits + 1
+	wend
 	var units as Char8[]
 	if negative then
-		units.Append( 45 as Char8 )
+		units.Resize( digits + 1 )
+		units[0] = 45 as Char8
+	else
+		units.Resize( digits )
 	endif
 	' The digits come out last first
-	var first = units.Size( )
-	var rest = magnitude
+	var at = units.Size( ) - 1
+	rest = magnitude
 	repeat
-		units.Append( ( rest % 10 + 48 ) as Char8 )
+		units[at] = ( rest % 10 + 48 ) as Char8
 		rest = rest / 10
+		at = at - 1
 	until rest = 0
-	var last = units.Size( ) - 1
-	while first < last
-		var unit = units[first]
-		units[first] = units[last]
-		units[last] = unit
-		first = first + 1
-		last = last - 1
-	wend
 	return units
 endfunction
 

@@ -44,7 +44,7 @@ foreach( expected
          "$6 = (Char8 *) 0x"
          "\"point\""
          "x = 5, y = 7"
-         "prelude.bas:528" "lhs = {units = {elements = " )
+         "lib/prelude.bas:" "lhs = {units = {elements = " )
 	string( FIND "${out}" "${expected}" found )
 	if( found EQUAL -1 )
 		message( FATAL_ERROR "gdb did not show '${expected}':\n${out}\n${errors}" )

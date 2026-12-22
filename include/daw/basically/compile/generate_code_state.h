@@ -238,8 +238,18 @@ namespace daw::basically::compile {
 		void define_array_functions( check::TypePtr t );
 		/// The address of the size, capacity or elements field of an array
 		[[nodiscard]] llvm::Value *array_field( llvm::Value *array, unsigned field );
-		[[nodiscard]] llvm::Value *array_size( llvm::Value *array );
-		[[nodiscard]] llvm::Value *array_data( llvm::Value *array );
+		/// The Char8[] type
+		[[nodiscard]] check::TypePtr text_type( ) const;
+		[[nodiscard]] llvm::Value *array_size( check::TypePtr t, llvm::Value *array );
+		/// How many elements fit without moving them
+		[[nodiscard]] llvm::Value *array_capacity( check::TypePtr t, llvm::Value *array );
+		/// Changes the size, which must not be more than the capacity, then puts
+		/// the 0 after the last element of a Char8[]
+		void set_array_size( check::TypePtr t, llvm::Value *array, llvm::Value *size );
+		/// Where an array's elements are: for a Char8[] without any, a 0
+		[[nodiscard]] llvm::Value *array_data( check::TypePtr t, llvm::Value *array );
+		/// The storage pointer it owns or borrows, which is null when it has none
+		[[nodiscard]] llvm::Value *array_storage( check::TypePtr t, llvm::Value *array );
 		/// The address of element index of an array of type t, which must be in
 		/// range
 		[[nodiscard]] llvm::Value *element_at( check::TypePtr t, llvm::Value *data,

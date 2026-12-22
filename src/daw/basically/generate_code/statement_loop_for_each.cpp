@@ -43,7 +43,7 @@ namespace daw::basically::ast {
 		auto *n = b.CreateLoad( i64, index, "n" );
 		// A class's Size( )
 		auto *size = size_function ? state.call( *size_function, { }, object )
-		                           : state.array_size( object );
+		                           : state.array_size( group->checked_type, object );
 		b.CreateCondBr( b.CreateICmpSLT( n, size ), body, end );
 
 		b.SetInsertPoint( body );

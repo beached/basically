@@ -29,9 +29,14 @@ namespace daw::basically::compile {
 
 		[[nodiscard]] llvm::FunctionCallee malloc_function( generate_code_state &state ) {
 			auto *ptr = llvm::PointerType::getUnqual( state.ctx );
-			return state.module->getOrInsertFunction(
+			auto callee = state.module->getOrInsertFunction(
 			  "malloc",
 			  llvm::FunctionType::get( ptr, { llvm::Type::getInt64Ty( state.ctx ) }, false ) );
+			// New storage, which nothing else points to
+			if( auto *fn = llvm::dyn_cast<llvm::Function>( callee.getCallee( ) ); fn ) {
+				fn->addRetAttr( llvm::Attribute::NoAlias );
+			}
+			return callee;
 		}
 
 		[[nodiscard]] llvm::FunctionCallee free_function( generate_code_state &state ) {
@@ -53,16 +58,44 @@ namespace daw::basically::compile {
 		return builder.CreateStructGEP( array_type( ), array, field );
 	}
 
-	llvm::Value *generate_code_state::array_size( llvm::Value *array ) {
+	check::TypePtr generate_code_state::text_type( ) const {
+		return prog->string_units->checked_type;
+	}
+
+	llvm::Value *generate_code_state::array_size( check::TypePtr, llvm::Value *array ) {
 		return builder.CreateLoad( llvm::Type::getInt64Ty( ctx ), array_field( array, Size ),
 		                           "size" );
 	}
 
-	llvm::Value *generate_code_state::array_data( llvm::Value *array ) {
-		return builder.CreateLoad( llvm::PointerType::getUnqual( ctx ),
-		                           array_field( array, Data ), "data" );
+	llvm::Value *generate_code_state::array_capacity( check::TypePtr, llvm::Value *array ) {
+		return builder.CreateLoad( llvm::Type::getInt64Ty( ctx ), array_field( array, Capacity ),
+		                           "capacity" );
 	}
 
+	void generate_code_state::set_array_size( check::TypePtr t, llvm::Value *array,
+	                                          llvm::Value *size ) {
+		builder.CreateStore( size, array_field( array, Size ) );
+		terminate( t, array );
+	}
+
+	llvm::Value *generate_code_state::array_storage( check::TypePtr, llvm::Value *array ) {
+		return builder.CreateLoad( llvm::PointerType::getUnqual( ctx ),
+		                           array_field( array, Data ), "storage" );
+	}
+
+	llvm::Value *generate_code_state::array_data( check::TypePtr t, llvm::Value *array ) {
+		if( not is_terminated( t ) ) {
+			return array_storage( t, array );
+		}
+		return terminated_data( array );
+	}
+
+	llvm::Value *generate_code_state::terminated_data( llvm::Value *array ) {
+		// For no elements, a 0 in read-only memory
+		auto *data = array_storage( text_type( ), array );
+		return builder.CreateSelect( builder.CreateIsNull( data ),
+		                             builder.CreateGlobalString( "", "empty" ), data, "data" );
+	}
 	llvm::Value *generate_code_state::element_at( check::TypePtr t, llvm::Value *data,
 	                                              llvm::Value *index ) {
 		return builder.CreateGEP( llvm_type( element_of( t ) ), data, { index }, "element" );
@@ -72,8 +105,8 @@ namespace daw::basically::compile {
 	                                                   llvm::Value *array,
 	                                                   llvm::Value *index ) {
 		// Compared unsigned, so a negative index is out of range too
-		trap_if( builder.CreateICmpUGE( index, array_size( array ) ), "index.range" );
-		return element_at( t, array_data( array ), index );
+		trap_if( builder.CreateICmpUGE( index, array_size( t, array ) ), "index.range" );
+		return element_at( t, array_data( t, array ), index );
 	}
 
 	llvm::Value *generate_code_state::allocate_elements( check::TypePtr t,
@@ -126,12 +159,12 @@ namespace daw::basically::compile {
 		auto *f = builder.GetInsertBlock( )->getParent( );
 		auto *owned = llvm::BasicBlock::Create( ctx, "terminate", f );
 		auto *done = llvm::BasicBlock::Create( ctx, "terminated", f );
-		auto *capacity = builder.CreateLoad( i64, array_field( array, Capacity ) );
+		auto *capacity = array_capacity( t, array );
 		builder.CreateCondBr( builder.CreateICmpNE( capacity, llvm::ConstantInt::get( i64, 0 ) ),
 		                      owned, done );
 		builder.SetInsertPoint( owned );
 		builder.CreateStore( builder.getInt8( 0 ),
-		                     element_at( t, array_data( array ), array_size( array ) ) );
+		                     element_at( t, array_data( t, array ), array_size( t, array ) ) );
 		builder.CreateBr( done );
 		builder.SetInsertPoint( done );
 	}
@@ -151,7 +184,7 @@ namespace daw::basically::compile {
 		builder.CreateCondBr( builder.CreateICmpEQ( count, zero ), empty, copy );
 		// An empty array owns no storage
 		builder.SetInsertPoint( empty );
-		builder.CreateStore( llvm::Constant::getNullValue( array_type( ) ), dest );
+		builder.CreateStore( llvm::Constant::getNullValue( llvm_type( t ) ), dest );
 		builder.CreateBr( done );
 		builder.SetInsertPoint( copy );
 		auto *data = allocate_elements( t, count );
@@ -164,17 +197,20 @@ namespace daw::basically::compile {
 		builder.SetInsertPoint( done );
 	}
 
-	llvm::Value *generate_code_state::terminated_data( llvm::Value *array ) {
-		auto *data = array_data( array );
-		return builder.CreateSelect( builder.CreateIsNull( data ),
-		                             builder.CreateGlobalString( "", "empty" ), data );
-	}
-
 	void generate_code_state::own_elements( check::TypePtr t, llvm::Value *array ) {
 		if( can_borrow( t ) ) {
-			// The capacity of a borrowing array is less than its size, so this
-			// copies its elements, and does nothing for other arrays
-			builder.CreateCall( reserve_functions.at( t ), { array, array_size( array ) } );
+			// The capacity of a borrowing array is less than its size, so Reserve
+			// copies its elements.  Checked here, as it is on every change
+			auto *size = array_size( t, array );
+			auto *capacity = array_capacity( t, array );
+			auto *f = builder.GetInsertBlock( )->getParent( );
+			auto *borrowed = llvm::BasicBlock::Create( ctx, "borrowed", f );
+			auto *owned = llvm::BasicBlock::Create( ctx, "owned", f );
+			builder.CreateCondBr( builder.CreateICmpSLT( capacity, size ), borrowed, owned );
+			builder.SetInsertPoint( borrowed );
+			builder.CreateCall( reserve_functions.at( t ), { array, size } );
+			builder.CreateBr( owned );
+			builder.SetInsertPoint( owned );
 		}
 	}
 
@@ -313,7 +349,7 @@ namespace daw::basically::compile {
 			begin( f );
 			auto *dest = f->getArg( 0 );
 			auto *src = f->getArg( 1 );
-			auto *size = array_size( src );
+			auto *size = array_size( t, src );
 			if( can_borrow( t ) ) {
 				// A copy of an array that borrows its elements borrows them too
 				auto *borrow = llvm::BasicBlock::Create( ctx, "borrow", f );
@@ -322,12 +358,12 @@ namespace daw::basically::compile {
 				  builder.CreateICmpEQ( builder.CreateLoad( i64, array_field( src, Capacity ) ), zero ),
 				  borrow, copy );
 				builder.SetInsertPoint( borrow );
-				store_array( dest, array_data( src ), size, zero );
+				store_array( dest, array_storage( t, src ), size, zero );
 				builder.CreateRetVoid( );
 				builder.SetInsertPoint( copy );
 			}
 			auto *data = allocate_elements( t, size );
-			auto *from = array_data( src );
+			auto *from = array_data( t, src );
 			if( check::is_object( element ) ) {
 				for_range( zero, size, false, [&]( llvm::Value *i ) {
 					copy_object( element, element_at( t, data, i ), element_at( t, from, i ) );
@@ -348,13 +384,12 @@ namespace daw::basically::compile {
 			begin( f );
 			auto *array = f->getArg( 0 );
 			if( needs_destroy( element ) ) {
-				auto *data = array_data( array );
-				for_range( zero, array_size( array ), true, [&]( llvm::Value *i ) {
+				auto *data = array_data( t, array );
+				for_range( zero, array_size( t, array ), true, [&]( llvm::Value *i ) {
 					destroy_object( element, element_at( t, data, i ) );
 				} );
 			}
-			free_elements( array_data( array ),
-			               builder.CreateLoad( i64, array_field( array, Capacity ) ) );
+			free_elements( array_storage( t, array ), array_capacity( t, array ) );
 			builder.CreateRetVoid( );
 		}
 
@@ -365,21 +400,22 @@ namespace daw::basically::compile {
 			begin( f );
 			auto *array = f->getArg( 0 );
 			auto *count = f->getArg( 1 );
-			auto *capacity = builder.CreateLoad( i64, array_field( array, Capacity ), "capacity" );
+			auto *capacity = array_capacity( t, array );
 			auto *grow = llvm::BasicBlock::Create( ctx, "grow", f );
 			auto *done = llvm::BasicBlock::Create( ctx, "done", f );
 			builder.CreateCondBr( builder.CreateICmpSLE( count, capacity ), done, grow );
 			builder.SetInsertPoint( grow );
+			auto *size = array_size( t, array );
+			auto *old_storage = array_storage( t, array );
+			auto *old_data = array_data( t, array );
 			auto *doubled = builder.CreateShl( capacity, 1 );
 			auto *new_capacity = builder.CreateSelect( builder.CreateICmpSGT( doubled, count ),
 			                                           doubled, count, "new.capacity" );
 			auto *data = allocate_elements( t, new_capacity );
-			auto *old_data = array_data( array );
 			builder.CreateMemCpy( data, llvm::MaybeAlign( ), old_data, llvm::MaybeAlign( ),
-			                      builder.CreateMul( array_size( array ), element_size ) );
-			free_elements( old_data, capacity );
-			builder.CreateStore( data, array_field( array, Data ) );
-			builder.CreateStore( new_capacity, array_field( array, Capacity ) );
+			                      builder.CreateMul( size, element_size ) );
+			free_elements( old_storage, capacity );
+			store_array( array, data, size, new_capacity );
 			terminate( t, array );
 			builder.CreateBr( done );
 			builder.SetInsertPoint( done );
@@ -394,7 +430,7 @@ namespace daw::basically::compile {
 			auto *array = f->getArg( 0 );
 			auto *count = f->getArg( 1 );
 			trap_if( builder.CreateICmpSLT( count, zero ), "resize.negative" );
-			auto *size = array_size( array );
+			auto *size = array_size( t, array );
 			auto *shrink = llvm::BasicBlock::Create( ctx, "shrink", f );
 			auto *grow = llvm::BasicBlock::Create( ctx, "grow", f );
 			auto *done = llvm::BasicBlock::Create( ctx, "done", f );
@@ -402,7 +438,7 @@ namespace daw::basically::compile {
 			builder.SetInsertPoint( shrink );
 			own_elements( t, array );
 			if( needs_destroy( element ) ) {
-				auto *data = array_data( array );
+				auto *data = array_data( t, array );
 				for_range( count, size, true, [&]( llvm::Value *i ) {
 					destroy_object( element, element_at( t, data, i ) );
 				} );
@@ -410,7 +446,7 @@ namespace daw::basically::compile {
 			builder.CreateBr( done );
 			builder.SetInsertPoint( grow );
 			builder.CreateCall( reserve_functions.at( t ), { array, count } );
-			auto *data = array_data( array );
+			auto *data = array_data( t, array );
 			for_range( size, count, false, [&]( llvm::Value *i ) {
 				auto *p = element_at( t, data, i );
 				if( check::is_object( element ) ) {
@@ -421,8 +457,7 @@ namespace daw::basically::compile {
 			} );
 			builder.CreateBr( done );
 			builder.SetInsertPoint( done );
-			builder.CreateStore( count, array_field( array, Size ) );
-			terminate( t, array );
+			set_array_size( t, array, count );
 			builder.CreateRetVoid( );
 		}
 	}
@@ -506,8 +541,7 @@ namespace daw::basically::compile {
 			return generate_as( *m.params[n], int64_type( ) );
 		};
 		auto set_size = [&]( llvm::Value *size ) {
-			builder.CreateStore( size, array_field( array, Size ) );
-			terminate( t, array );
+			set_array_size( t, array, size );
 		};
 		auto reserve = [&]( llvm::Value *count ) {
 			builder.CreateCall( reserve_functions.at( t ), { array, count } );
@@ -529,40 +563,40 @@ namespace daw::basically::compile {
 				// A one dimensional array has only dimension 0
 				trap_if( builder.CreateICmpNE( int_arg( 0 ), zero ), "size.dimension" );
 			}
-			return array_size( array );
+			return array_size( t, array );
 		}
 		case ast::ArrayMethod::IsEmpty:
-			return builder.CreateICmpEQ( array_size( array ), zero );
+			return builder.CreateICmpEQ( array_size( t, array ), zero );
 		case ast::ArrayMethod::Rank:
 			return one;
 		case ast::ArrayMethod::Append: {
 			// The value is made before the storage can move, so a.Append( a[0] )
 			// works
 			auto *value = prepare_element( element, *m.params[0] );
-			auto *size = array_size( array );
+			auto *size = array_size( t, array );
 			reserve( builder.CreateAdd( size, one ) );
-			place_element( element, value, element_at( t, array_data( array ), size ) );
+			place_element( element, value, element_at( t, array_data( t, array ), size ) );
 			set_size( builder.CreateAdd( size, one ) );
 			return nullptr;
 		}
 		case ast::ArrayMethod::AppendAll: {
 			auto *values = address_of( *m.params[0] );
-			auto *size = array_size( array );
-			auto *count = array_size( values );
+			auto *size = array_size( t, array );
+			auto *count = array_size( t, values );
 			reserve( builder.CreateAdd( size, count ) );
 			// Read after reserving, as values can be this array
-			auto *data = array_data( array );
-			copy_elements( element_at( t, data, size ), array_data( values ), count );
+			auto *data = array_data( t, array );
+			copy_elements( element_at( t, data, size ), array_data( t, values ), count );
 			set_size( builder.CreateAdd( size, count ) );
 			return nullptr;
 		}
 		case ast::ArrayMethod::Insert: {
 			auto *index = int_arg( 0 );
 			auto *value = prepare_element( element, *m.params[1] );
-			auto *size = array_size( array );
+			auto *size = array_size( t, array );
 			trap_if( builder.CreateICmpUGT( index, size ), "insert.range" );
 			reserve( builder.CreateAdd( size, one ) );
-			auto *data = array_data( array );
+			auto *data = array_data( t, array );
 			auto *at = element_at( t, data, index );
 			builder.CreateMemMove( element_at( t, data, builder.CreateAdd( index, one ) ),
 			                       llvm::MaybeAlign( ), at, llvm::MaybeAlign( ),
@@ -575,13 +609,13 @@ namespace daw::basically::compile {
 		case ast::ArrayMethod::Remove: {
 			auto *index = int_arg( 0 );
 			auto *count = m.params.size( ) == 2 ? int_arg( 1 ) : one;
-			auto *size = array_size( array );
+			auto *size = array_size( t, array );
 			// Unsigned, so negative values are out of range too
 			trap_if( builder.CreateICmpUGT( index, size ), "remove.range" );
 			trap_if( builder.CreateICmpUGT( count, builder.CreateSub( size, index ) ),
 			         "remove.range" );
 			own_elements( t, array );
-			auto *data = array_data( array );
+			auto *data = array_data( t, array );
 			auto *end = builder.CreateAdd( index, count );
 			if( needs_destroy( element ) ) {
 				for_range( index, end, true, [&]( llvm::Value *i ) {
@@ -596,12 +630,12 @@ namespace daw::basically::compile {
 			return nullptr;
 		}
 		case ast::ArrayMethod::Pop: {
-			auto *size = array_size( array );
+			auto *size = array_size( t, array );
 			trap_if( builder.CreateICmpEQ( size, zero ), "pop.empty" );
 			own_elements( t, array );
 			auto *last = builder.CreateSub( size, one );
 			// The last element is moved out, so it is not destroyed
-			auto *p = element_at( t, array_data( array ), last );
+			auto *p = element_at( t, array_data( t, array ), last );
 			auto *value = builder.CreateLoad( element_type, p );
 			set_size( last );
 			if( check::is_object( element ) ) {
@@ -626,8 +660,8 @@ namespace daw::basically::compile {
 		case ast::ArrayMethod::Fill: {
 			auto *value = prepare_element( element, *m.params[0] );
 			own_elements( t, array );
-			auto *data = array_data( array );
-			for_range( zero, array_size( array ), false, [&]( llvm::Value *i ) {
+			auto *data = array_data( t, array );
+			for_range( zero, array_size( t, array ), false, [&]( llvm::Value *i ) {
 				auto *p = element_at( t, data, i );
 				if( check::is_object( element ) ) {
 					destroy_object( element, p );
@@ -643,8 +677,8 @@ namespace daw::basically::compile {
 		}
 		case ast::ArrayMethod::Reverse: {
 			own_elements( t, array );
-			auto *size = array_size( array );
-			auto *data = array_data( array );
+			auto *size = array_size( t, array );
+			auto *data = array_data( t, array );
 			auto *last = builder.CreateSub( size, one );
 			// Swapping moves the elements, which copies their bytes
 			for_range( zero, builder.CreateLShr( size, one ), false, [&]( llvm::Value *i ) {
@@ -661,12 +695,12 @@ namespace daw::basically::compile {
 			daw_fail_if( not dest, "Expected storage for the slice" );
 			auto *start = int_arg( 0 );
 			auto *count = int_arg( 1 );
-			auto *size = array_size( array );
+			auto *size = array_size( t, array );
 			trap_if( builder.CreateICmpUGT( start, size ), "slice.range" );
 			trap_if( builder.CreateICmpUGT( count, builder.CreateSub( size, start ) ),
 			         "slice.range" );
 			auto *data = allocate_elements( t, count );
-			copy_elements( data, element_at( t, array_data( array ), start ), count );
+			copy_elements( data, element_at( t, array_data( t, array ), start ), count );
 			store_array( dest, data, count, count );
 			terminate( t, dest );
 			return dest;

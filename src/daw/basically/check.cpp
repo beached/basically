@@ -3190,10 +3190,14 @@ namespace daw::basically::check {
 					auto const *left = strip_brackets( a->left.get( ) );
 					auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( left );
 					bool const by_setter = ix and ix->assigned and ix->setter;
-					// The value is built first, then the old one is replaced
+					// The value is built first, then the old one is replaced.  x = x
+					// is not a move
+					bool const self_assignment =
+					  movable_variable( left, moving ) and
+					  movable_variable( left, moving ) == movable_variable( a->right.get( ), moving );
 					find_uses( a->right.get( ),
-					           by_setter ? ix->setter->params.back( )->is_owned
-					                     : object_type( a->left->checked_type ),
+					           not self_assignment and ( by_setter ? ix->setter->params.back( )->is_owned
+					                                               : object_type( a->left->checked_type ) ),
 					           moving, uses, defined );
 					if( auto const *v = movable_variable( left, moving ); v ) {
 						defined.insert( v );
@@ -3319,9 +3323,13 @@ namespace daw::basically::check {
 				auto pinned_after = after;
 				pinned_after.insert( moving.pinned.begin( ), moving.pinned.end( ) );
 				auto const &after_all = pinned_after;
+				// The uses that read the variable.  An assignment that gives it a new
+				// value is not one
 				auto count = std::map<ASTNode const *, std::size_t>( );
 				for( auto const &u : uses ) {
-					++count[u.decl];
+					if( not u.is_definition ) {
+						++count[u.decl];
+					}
 				}
 				// Live before: what is live after, less what this gives a new value,
 				// and what it reads
@@ -3334,7 +3342,11 @@ namespace daw::basically::check {
 				}
 				for( auto const &u : uses ) {
 					if( u.copies ) {
-						moving.decisions[u.identifier] = not after_all.contains( u.decl ) and count[u.decl] == 1;
+						// Its value is not needed afterwards when it is not live, or when this
+						// gives it a new value after reading it, as in x = x + y
+						bool const replaced = defined.contains( u.decl ) and not moving.pinned.contains( u.decl );
+						moving.decisions[u.identifier] =
+						  ( replaced or not after_all.contains( u.decl ) ) and count[u.decl] == 1;
 					}
 					if( not u.is_definition ) {
 						live.insert( u.decl );

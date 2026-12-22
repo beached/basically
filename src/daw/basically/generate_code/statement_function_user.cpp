@@ -22,8 +22,8 @@ namespace daw::basically::ast {
 		[[nodiscard]] llvm::Value *units_from( compile::generate_code_state &state,
 		                                       llvm::Value *units, llvm::Value *offset ) {
 			auto &b = state.builder;
-			state.trap_if( b.CreateICmpUGE( offset, state.array_size( units ) ), "utf8.offset" );
-			return b.CreateGEP( llvm::Type::getInt8Ty( state.ctx ), state.array_data( units ),
+			state.trap_if( b.CreateICmpUGE( offset, state.array_size( state.text_type( ), units ) ), "utf8.offset" );
+			return b.CreateGEP( llvm::Type::getInt8Ty( state.ctx ), state.terminated_data( units ),
 			                    offset );
 		}
 
@@ -49,7 +49,7 @@ namespace daw::basically::ast {
 				auto *units = place( 0 );
 				auto *offset = value( 1 );
 				auto *from = units_from( state, units, offset );
-				auto *remaining = b.CreateSub( state.array_size( units ), offset );
+				auto *remaining = b.CreateSub( state.array_size( state.text_type( ), units ), offset );
 				auto *decoded = state.create_local( i32, "decoded" );
 				auto iterate = state.module->getOrInsertFunction(
 				  "utf8proc_iterate", llvm::FunctionType::get( i64, { ptr, i64, ptr }, false ) );
@@ -78,7 +78,7 @@ namespace daw::basically::ast {
 			if( name == "utf8proc_NFC" ) {
 				auto *units = place( 0 );
 				auto *result = state.current_sret;
-				auto *size = state.array_size( units );
+				auto *size = state.array_size( state.text_type( ), units );
 				auto *func = b.GetInsertBlock( )->getParent( );
 				auto *empty = llvm::BasicBlock::Create( ctx, "nfc.empty", func );
 				auto *map = llvm::BasicBlock::Create( ctx, "nfc.map", func );
@@ -96,7 +96,7 @@ namespace daw::basically::ast {
 				constexpr unsigned stable = 1U << 1U;
 				constexpr unsigned compose = 1U << 3U;
 				auto *count =
-				  b.CreateCall( map_function, { state.array_data( units ), size, mapped,
+				  b.CreateCall( map_function, { state.terminated_data( units ), size, mapped,
 				                                llvm::ConstantInt::get( i32, stable | compose ) } );
 				state.trap_if( b.CreateICmpSLT( count, zero ), "utf8.invalid" );
 				state.store_array( result, b.CreateLoad( ptr, mapped ), count, count );
@@ -106,16 +106,15 @@ namespace daw::basically::ast {
 			if( name == "utf8proc_encode_char" ) {
 				// A code point has at most 4 units
 				auto *units = place( 1 );
-				auto *size = state.array_size( units );
+				auto *size = state.array_size( state.text_type( ), units );
 				b.CreateCall( state.reserve_functions.at( f.params[1]->checked_type ),
 				              { units, b.CreateAdd( size, llvm::ConstantInt::get( i64, 4 ) ) } );
 				auto *end =
-				  b.CreateGEP( llvm::Type::getInt8Ty( ctx ), state.array_data( units ), size );
+				  b.CreateGEP( llvm::Type::getInt8Ty( ctx ), state.terminated_data( units ), size );
 				auto encode = state.module->getOrInsertFunction(
 				  "utf8proc_encode_char", llvm::FunctionType::get( i64, { i32, ptr }, false ) );
 				auto *count = b.CreateCall( encode, { value( 0 ), end } );
-				b.CreateStore( b.CreateAdd( size, count ), state.array_field( units, 1 ) );
-				state.terminate( f.params[1]->checked_type, units );
+				state.set_array_size( f.params[1]->checked_type, units, b.CreateAdd( size, count ) );
 				b.CreateRetVoid( );
 				return true;
 			}
@@ -134,7 +133,7 @@ namespace daw::basically::ast {
 			auto *file = b.CreateLoad( i32, state.storage.at( f.params[0].get( ) ) );
 			auto *units = state.storage.at( f.params[1].get( ) );
 			auto *offset = b.CreateLoad( i64, state.storage.at( f.params[2].get( ) ) );
-			auto *size = state.array_size( units );
+			auto *size = state.array_size( state.text_type( ), units );
 			// An offset of size leaves just the new line
 			state.trap_if( b.CreateICmpUGT( offset, size ), "write.offset" );
 			auto *part = llvm::StructType::get( ctx, { ptr, i64 } );
@@ -270,7 +269,7 @@ namespace daw::basically::ast {
 					auto strlen_fn = state.module->getOrInsertFunction(
 					  "strlen", llvm::FunctionType::get( i64, { text->getType( ) }, false ) );
 					state.trap_if( b.CreateICmpNE( b.CreateCall( strlen_fn, { text } ),
-					                               state.array_size( units ) ),
+					                               state.array_size( state.text_type( ), units ) ),
 					               "cstring.zero" );
 					values.push_back( text );
 				} else if( check::is_array( t ) ) {
@@ -278,8 +277,7 @@ namespace daw::basically::ast {
 					if( p->is_mutable ) {
 						state.own_elements( t, place );
 					}
-					values.push_back( state.is_terminated( t ) ? state.terminated_data( place )
-					                                           : state.array_data( place ) );
+					values.push_back( state.array_data( t, place ) );
 				} else if( p->is_mutable or check::is_class( t ) ) {
 					// A class is passed as a pointer to it: const T * when read-only
 					values.push_back( place );

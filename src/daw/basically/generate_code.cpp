@@ -539,7 +539,7 @@ namespace daw::basically::compile {
 	void generate_code_state::construct_default( check::TypePtr t, llvm::Value *dest ) {
 		if( check::is_array( t ) ) {
 			// An empty array owns no storage
-			builder.CreateStore( llvm::Constant::getNullValue( array_type( ) ), dest );
+			builder.CreateStore( llvm::Constant::getNullValue( llvm_type( t ) ), dest );
 			return;
 		}
 		auto const &ci = class_info( t );
@@ -1085,7 +1085,8 @@ namespace daw::basically::compile {
 					auto *text = state.call_with( *message, { }, state.error_value( slot ), nullptr );
 					auto *units = state.member_address( text, state.prog->string_units );
 					write_error( state, ": " );
-					write_error( state, state.array_data( units ), state.array_size( units ) );
+					write_error( state, state.terminated_data( units ),
+					             state.array_size( state.text_type( ), units ) );
 					state.flush_temporaries( 0 );
 				}
 				write_error( state, "\n" );
@@ -1117,7 +1118,7 @@ namespace daw::basically::compile {
 			argc->setName( "argc" );
 			argv->setName( "argv" );
 			b.SetInsertPoint( llvm::BasicBlock::Create( ctx, "entry", fn ) );
-			auto *args = state.create_local( state.array_type( ), "args" );
+			auto *args = state.create_local( state.llvm_type( strings_t ), "args" );
 			state.error_slot = nullptr;
 			state.try_targets.clear( );
 			state.current_function = nullptr;
@@ -1153,7 +1154,7 @@ namespace daw::basically::compile {
 			  "strlen", llvm::FunctionType::get( i64, { ptr }, false ) );
 			auto *count = b.CreateSExt( argc, i64, "count" );
 			auto *data = state.allocate_elements( strings_t, count );
-			auto *units = state.create_local( state.array_type( ), "units" );
+			auto *units = state.create_local( state.llvm_type( units_t ), "units" );
 			state.for_range( llvm::ConstantInt::get( i64, 0 ), count, false, [&]( llvm::Value *i ) {
 				auto *c_str = b.CreateLoad( ptr, b.CreateGEP( ptr, argv, { i } ), "c_str" );
 				auto *length = b.CreateCall( strlen_fn, { c_str }, "length" );
@@ -1266,10 +1267,37 @@ namespace daw::basically::compile {
 			auto *result = f->checked_result_type and not object_result
 			                 ? state.llvm_type( f->checked_result_type )
 			                 : llvm::Type::getVoidTy( state.ctx );
-			state.functions[f] = llvm::Function::Create(
-			  llvm::FunctionType::get( result, param_types, false ),
-			  llvm::Function::InternalLinkage, generate_code_state::mangled_name( *f ),
-			  state.module.get( ) );
+			auto *fn = llvm::Function::Create( llvm::FunctionType::get( result, param_types, false ),
+			                                   llvm::Function::InternalLinkage,
+			                                   generate_code_state::mangled_name( *f ),
+			                                   state.module.get( ) );
+			state.functions[f] = fn;
+			// No other pointer reaches what these point to during the call, which
+			// lets LLVM keep their values in registers across stores through
+			// other pointers:
+			//   * the result storage, which is always new storage or a temporary
+			//   * a read-only object, which is copied when the same object is also
+			//     a MUTABLE argument or the changed object of a member function
+			//   * an object the function owns, which is its own copy
+			//   * the error slot
+			// MUTABLE parameters and the object of a member function are not
+			// marked: two can refer to the same object, as in Swap( a[i], a[j] )
+			unsigned arg = 0;
+			if( object_result ) {
+				fn->addParamAttr( arg++, llvm::Attribute::NoAlias );
+			}
+			if( f->owner ) {
+				++arg;
+			}
+			for( auto const &p : f->params ) {
+				if( not p->is_mutable and check::passed_by_pointer( p->checked_type ) ) {
+					fn->addParamAttr( arg, llvm::Attribute::NoAlias );
+				}
+				++arg;
+			}
+			if( state.can_throw( *f ) ) {
+				fn->addParamAttr( arg, llvm::Attribute::NoAlias );
+			}
 		}
 		state.generate_object_functions( );
 		for( auto const *f : prog.functions ) {
