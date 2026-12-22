@@ -360,6 +360,182 @@ namespace daw::basically::ast {
 			b.CreateRetVoid( );
 		}
 
+		/// The start of a task's block: the error it threw, whose tag is 0 for
+		/// none, and its result.  The callable is after them
+		[[nodiscard]] llvm::StructType *task_outcome( compile::generate_code_state &state, check::TypePtr result ) {
+			return llvm::StructType::get( state.ctx, { state.error_type( ), state.llvm_type( result ) } );
+		}
+
+		/// The function the runtime library calls for a task.  Its second argument
+		/// says what to do, see operation in runtime/basically_tasks.cpp
+		[[nodiscard]] llvm::Function *task_entry( compile::generate_code_state &state,
+		                                          ASTNodeStatementFunctionUser const &adapter,
+		                                          llvm::StructType *block_type ) {
+			auto &b = state.builder;
+			auto &ctx = state.ctx;
+			auto *saved_block = b.GetInsertBlock( );
+			auto const saved_point = b.GetInsertPoint( );
+			auto const saved_location = b.getCurrentDebugLocation( );
+			b.SetCurrentDebugLocation( llvm::DebugLoc( ) );
+			auto const callable = adapter.params[0]->checked_type;
+			auto const result = adapter.checked_result_type;
+			auto *fn = llvm::Function::Create(
+			  llvm::FunctionType::get( b.getVoidTy( ), { b.getPtrTy( ), b.getInt32Ty( ) }, false ),
+			  llvm::Function::InternalLinkage, "task.entry " + callable->display_name( ), state.module.get( ) );
+			auto *block = fn->getArg( 0 );
+			auto new_block = [&]( char const *name ) { return llvm::BasicBlock::Create( ctx, name, fn ); };
+			auto *entry = new_block( "entry" );
+			auto *run = new_block( "run" );
+			auto *abandon = new_block( "abandon" );
+			auto *discard = new_block( "discard" );
+			auto *invalid = new_block( "invalid" );
+			b.SetInsertPoint( entry );
+			auto *outcome = task_outcome( state, result );
+			auto *error = b.CreateStructGEP( outcome, block, 0, "error" );
+			auto *value = b.CreateStructGEP( outcome, block, 1, "result" );
+			auto *object = b.CreateStructGEP( block_type, block, 2, "callable" );
+			auto *sw = b.CreateSwitch( fn->getArg( 1 ), invalid, 3 );
+			sw->addCase( b.getInt32( 0 ), run );
+			sw->addCase( b.getInt32( 1 ), abandon );
+			sw->addCase( b.getInt32( 2 ), discard );
+			b.SetInsertPoint( invalid );
+			b.CreateUnreachable( );
+
+			b.SetInsertPoint( run );
+			b.CreateStore( b.getInt64( 0 ), state.error_tag( error ) );
+			auto args = std::vector<llvm::Value *>( );
+			if( state.passes_result( adapter ) ) {
+				args.push_back( value );
+			}
+			if( state.passes_param( *adapter.params[0] ) ) {
+				args.push_back( object );
+			}
+			if( state.can_throw( adapter ) ) {
+				args.push_back( error );
+			}
+			auto *given = b.CreateCall( state.functions.at( &adapter ), args );
+			if( not check::is_object( result ) ) {
+				b.CreateStore( given, value );
+			}
+			if( adapter.params[0]->is_owned ) {
+				// The adapter destroyed it
+				b.CreateRetVoid( );
+			} else {
+				b.CreateBr( abandon );
+			}
+
+			b.SetInsertPoint( abandon );
+			if( state.needs_destroy( callable ) ) {
+				state.destroy_object( callable, object );
+			}
+			b.CreateRetVoid( );
+
+			b.SetInsertPoint( discard );
+			auto *failed = new_block( "failed" );
+			auto *ok = new_block( "ok" );
+			b.CreateCondBr( b.CreateIsNotNull( b.CreateLoad( b.getInt64Ty( ), state.error_tag( error ) ) ), failed, ok );
+			b.SetInsertPoint( failed );
+			state.destroy_error( error );
+			b.CreateRetVoid( );
+			b.SetInsertPoint( ok );
+			if( state.needs_destroy( result ) ) {
+				state.destroy_object( result, value );
+			}
+			b.CreateRetVoid( );
+			b.SetInsertPoint( saved_block, saved_point );
+			b.SetCurrentDebugLocation( saved_location );
+			return fn;
+		}
+
+		/// Moves the callable into a new task, which is not started yet
+		void generate_task_new( compile::generate_code_state &state, ASTNodeStatementFunction const &f ) {
+			auto &b = state.builder;
+			auto const &param = *f.params[0];
+			auto const &adapter = *static_cast<ASTNodeStatementFunctionUser const *>( param.callback_adapter );
+			auto const &ci = state.class_info( param.checked_type );
+			auto *from = state.storage.at( &param );
+			auto const callable = ci.maybe->checked_type;
+			auto *block_type = llvm::StructType::get(
+			  state.ctx, { state.error_type( ), state.llvm_type( adapter.checked_result_type ),
+			               state.llvm_type( callable ) } );
+			auto const *outcome = state.module->getDataLayout( ).getStructLayout(
+			  task_outcome( state, adapter.checked_result_type ) );
+			daw_fail_if( state.module->getDataLayout( ).getStructLayout( block_type )->getElementOffset( 1 ) !=
+			               outcome->getElementOffset( 1 ),
+			             "Unexpected layout of a task" );
+			auto *ptr = b.getPtrTy( );
+			auto *i64 = b.getInt64Ty( );
+			auto make = state.module->getOrInsertFunction( "basically_task_new",
+			                                               llvm::FunctionType::get( ptr, { ptr, i64, i64 }, false ) );
+			auto find = state.module->getOrInsertFunction( "basically_task_block",
+			                                               llvm::FunctionType::get( ptr, { ptr }, false ) );
+			auto const &layout = state.module->getDataLayout( );
+			auto *task = b.CreateCall( make, { task_entry( state, adapter, block_type ),
+			                                   b.getInt64( layout.getTypeAllocSize( block_type ).getFixedValue( ) ),
+			                                   b.getInt64( layout.getABITypeAlign( block_type ).value( ) ) } );
+			auto *block = b.CreateCall( find, { task } );
+			auto *object = b.CreateStructGEP( block_type, block, 2 );
+			auto *value = state.member_address( from, ci.maybe );
+			if( check::is_object( callable ) ) {
+				state.move_object( callable, object, value );
+			} else {
+				b.CreateStore( b.CreateLoad( state.llvm_type( callable ), value ), object );
+			}
+			b.CreateStore( b.getFalse( ), state.member_address( from, ci.present ) );
+			b.CreateRet( task );
+		}
+
+		/// Waits for a task, frees it, and gives its result or throws its error
+		void generate_task_take( compile::generate_code_state &state, ASTNodeStatementFunctionUser const &f ) {
+			auto &b = state.builder;
+			auto const &param = *f.params[0];
+			auto const &ci = state.class_info( param.checked_type );
+			auto *place = state.member_address( state.storage.at( &param ), ci.members[0] );
+			auto const t = f.checked_result_type;
+			auto *ptr = b.getPtrTy( );
+			auto runtime = [&]( char const *name, llvm::Type *result ) {
+				return state.module->getOrInsertFunction( name, llvm::FunctionType::get( result, { ptr }, false ) );
+			};
+			auto *task = b.CreateLoad( ptr, place, "task" );
+			// The Task's destructor then has nothing to do
+			b.CreateStore( llvm::ConstantPointerNull::get( ptr ), place );
+			b.CreateCall( runtime( "basically_task_wait", b.getVoidTy( ) ), { task } );
+			auto *block = b.CreateCall( runtime( "basically_task_block", ptr ), { task } );
+			auto free_task = runtime( "basically_task_free", b.getVoidTy( ) );
+			auto *outcome = task_outcome( state, t );
+			if( state.can_throw( f ) ) {
+				auto *func = b.GetInsertBlock( )->getParent( );
+				auto *failed = llvm::BasicBlock::Create( state.ctx, "failed", func );
+				auto *ok = llvm::BasicBlock::Create( state.ctx, "ok", func );
+				auto *error = b.CreateStructGEP( outcome, block, 0, "error" );
+				b.CreateCondBr( b.CreateIsNotNull( b.CreateLoad( b.getInt64Ty( ), state.error_tag( error ) ) ), failed,
+				                ok );
+				b.SetInsertPoint( failed );
+				b.CreateMemCpy( state.current_error_slot( ), llvm::Align( 8 ), error, llvm::Align( 8 ),
+				                llvm::ConstantExpr::getSizeOf( state.error_type( ) ) );
+				b.CreateCall( free_task, { task } );
+				auto *result_type = func->getReturnType( );
+				if( result_type->isVoidTy( ) ) {
+					b.CreateRetVoid( );
+				} else {
+					b.CreateRet( llvm::PoisonValue::get( result_type ) );
+				}
+				b.SetInsertPoint( ok );
+			}
+			auto *value = b.CreateStructGEP( outcome, block, 1, "result" );
+			if( check::is_object( t ) ) {
+				if( state.passes_result( f ) ) {
+					state.move_object( t, state.current_sret, value );
+				}
+				b.CreateCall( free_task, { task } );
+				b.CreateRetVoid( );
+			} else {
+				auto *result = b.CreateLoad( state.llvm_type( t ), value );
+				b.CreateCall( free_task, { task } );
+				b.CreateRet( result );
+			}
+		}
+
 		/// The body of a DECLAREd INTRINSIC.  The checking pass has checked its
 		/// signature
 		void generate_intrinsic( compile::generate_code_state &state,
@@ -368,8 +544,10 @@ namespace daw::basically::ast {
 			auto &b = state.builder;
 			std::string_view const name = f.intrinsic;
 			if( state.evaluating and ( name == "write_line" or name == "write_units" or name == "syscall" or
-			                           name == "asm" or name == "array_address" ) ) {
-				state.forbidden( name == "syscall" ? std::string( "it makes a system call" )
+			                           name == "asm" or name == "array_address" or name == "task_new" or
+			                           name == "task_take" ) ) {
+				state.forbidden( name == "task_new" or name == "task_take" ? std::string( "it uses a task" )
+				                 : name == "syscall" ? std::string( "it makes a system call" )
 				                 : name == "asm"   ? std::string( "it runs assembly" )
 				                 : name == "array_address"
 				                   ? std::string( "it takes the address of an array" )
@@ -451,6 +629,14 @@ namespace daw::basically::ast {
 			}
 			if( name == "address_handle" ) {
 				b.CreateRet( b.CreateIntToPtr( func.getArg( 0 ), b.getPtrTy( ) ) );
+				return;
+			}
+			if( name == "task_new" ) {
+				generate_task_new( state, f );
+				return;
+			}
+			if( name == "task_take" ) {
+				generate_task_take( state, dynamic_cast<ASTNodeStatementFunctionUser const &>( f ) );
 				return;
 			}
 			if( name == "take_value" ) {

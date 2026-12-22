@@ -341,6 +341,8 @@ namespace daw::basically::check {
 			std::map<ASTNodeStatementFunctionUser const *, impl::source_location> foreign_call{ };
 			/// The functions C is given pointers to, by callable type and signature
 			std::map<std::string, ASTNodeStatementFunctionUser *> callback_adapters{ };
+			/// By the callable's type
+			std::map<TypePtr, ASTNodeStatementFunctionUser *> task_adapters{ };
 
 			[[nodiscard]] class_info *class_of( TypePtr t ) {
 				if( auto it = prog.classes.find( t ); it != prog.classes.end( ) ) {
@@ -2117,6 +2119,25 @@ namespace daw::basically::check {
 					f.checked_result_type = ci->maybe->checked_type;
 					return;
 				}
+				if( name == "task_new" ) {
+					auto const *ci = f.params.size( ) == 1 ? class_of( f.params[0]->checked_type ) : nullptr;
+					fail_if( not ci or not ci->maybe or not f.params[0]->is_mutable or
+					           not is_handle( f.checked_result_type ),
+					         describe + " takes a MUTABLE __Maybe that has a callable, and gives a Handle" );
+					auto const *adapter = task_adapter( ci->maybe->checked_type );
+					fail_if( not adapter->checked_result_type, describe + " needs a callable with a result" );
+					f.params[0]->callback_adapter = adapter;
+					return;
+				}
+				if( name == "task_take" ) {
+					auto const *ci = f.params.size( ) == 1 ? class_of( f.params[0]->checked_type ) : nullptr;
+					fail_if( not ci or ci->decl->type_bindings.size( ) != 1 or ci->members.size( ) != 1 or
+					           not is_handle( ci->members[0]->checked_type ) or not f.params[0]->is_mutable or
+					           f.checked_result_type,
+					         describe + " takes a MUTABLE Task, and its result is the task's" );
+					f.checked_result_type = ci->decl->type_bindings[0].second;
+					return;
+				}
 				if( name == "swap" ) {
 					fail_if( f.params.size( ) != 2 or not f.params[0]->is_mutable or
 					           not f.params[1]->is_mutable or
@@ -2356,6 +2377,38 @@ namespace daw::basically::check {
 				auto *result = adapter.get( );
 				prog.instances.push_back( std::move( adapter ) );
 				callback_adapters[key] = result;
+				prepare_signature( *result );
+				ensure_checked( *result );
+				return result;
+			}
+
+			/// The function a task of the callable t runs, which calls it:
+			/// FUNCTION ( $callable AS T )
+			///   RETURN $callable( )
+			[[nodiscard]] ASTNodeStatementFunctionUser *task_adapter( TypePtr t ) {
+				if( auto it = task_adapters.find( t ); it != task_adapters.end( ) ) {
+					return it->second;
+				}
+				auto adapter = daw::make_unique<ASTNodeStatementFunctionUser>( "task of " + type_name( t ) );
+				auto locate = [&]( auto &node ) {
+					node->line = impl::error_location.line;
+					node->file = impl::error_location.prelude ? ast::SourceFile::Prelude : ast::SourceFile::Program;
+				};
+				locate( adapter );
+				auto param = daw::make_unique<ASTNodeStatementFunctionParam>( "$callable" );
+				param->type = daw::make_unique<ASTNodeExpressionTypeName>( t->identifier, t->rank );
+				locate( param );
+				adapter->params.push_back( std::move( param ) );
+				auto call = daw::make_unique<ASTNodeExpressionFunctionCall>( "$callable",
+				                                                             daw::vector<ASTNodeExpressionPtr>( ) );
+				locate( call );
+				auto ret = daw::make_unique<ASTNodeStatementReturn>( std::move( call ) );
+				locate( ret );
+				adapter->body = daw::make_unique<ASTNodeBlock>( );
+				adapter->body->append( std::move( ret ) );
+				auto *result = adapter.get( );
+				prog.instances.push_back( std::move( adapter ) );
+				task_adapters[t] = result;
 				prepare_signature( *result );
 				ensure_checked( *result );
 				return result;
@@ -7934,6 +7987,14 @@ namespace daw::basically::check {
 					for( auto const *f : prog.functions ) {
 						auto thrown = type_set( );
 						throws_of( f->body.get( ), thrown, walk );
+						if( f->intrinsic == "task_take" ) {
+							// What any task with this type of result can throw
+							for( auto const &[t, adapter] : task_adapters ) {
+								if( adapter->checked_result_type == f->checked_result_type ) {
+									add_calls( adapter, thrown );
+								}
+							}
+						}
 						if( thrown.empty( ) ) {
 							continue;
 						}
@@ -7946,6 +8007,23 @@ namespace daw::basically::check {
 				}
 				if( not walk.problems.empty( ) ) {
 					fail( walk.problems.front( ) );
+				}
+				for( auto const &[t, adapter] : task_adapters ) {
+					auto const it = prog.throws.find( adapter );
+					if( it == prog.throws.end( ) ) {
+						continue;
+					}
+					// Where the callable is, as the adapter is made in the prelude
+					auto const *callable = class_of( t )->decl;
+					auto const here = impl::location_scope( callable->line, callable->file == ast::SourceFile::Prelude );
+					for( auto const error : it->second ) {
+						auto seen = std::set<TypePtr>( );
+						auto const why = not_sendable( error, seen );
+						fail_if( not why.empty( ),
+						         std::format( "A task's {} can throw {}, which cannot be given to the thread that waits "
+						                      "for it: {}",
+						                      type_name( t ), type_name( error ), why ) );
+					}
 				}
 				auto cannot_throw = [&]( ASTNodeStatementFunctionUser const *f, std::string const &what,
 				                         std::string const &why ) {

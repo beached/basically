@@ -1996,6 +1996,13 @@ namespace daw::basically::compile {
 				break;
 			}
 		}
+		// Tasks call the runtime library
+		for( auto const &f : *state.module ) {
+			if( f.isDeclaration( ) and f.getName( ).starts_with( "basically_task_" ) ) {
+				libraries.insert( "basically_runtime" );
+				break;
+			}
+		}
 		for( auto const &library : libraries ) {
 			state.module->getOrInsertNamedMetadata( "llvm.dependent-libraries" )
 			  ->addOperand( llvm::MDNode::get( state.ctx, llvm::MDString::get( state.ctx, library ) ) );

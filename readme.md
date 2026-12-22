@@ -943,6 +943,37 @@ endif
 * The value is held in place, not on the heap.  It is made when one is given, so `T` does not need a constructor that takes no arguments, and only destroyed when there is one
 * It can be copied when `T` can, and can be a `const` when `T` can
 
+### Tasks
+A task is work that another thread does.  `std.task.Run( work )` starts one and gives a `Task( of T )`, where `T` is what `work` gives.  `std.task.Wait( task )` gives the result
+
+```basic
+function Length( path as String ) as Int64
+	return std.io.ReadText( path ).Size( )
+endfunction
+
+function Main( args as String[] ) as Int32
+	var lengths as Task( of Int64 )[]
+	for i = 1 to args.Size( )
+		var path = args[i]
+		lengths.Append( std.task.Run( function( ) Length( path ) ) )
+	next
+	while lengths.Size( ) > 0
+		std.io.PrintLn( std.task.Wait( lengths.Pop( ) ) as String )
+	wend
+	return 0
+endfunction
+```
+
+* Tasks share nothing.  `work` is a callable with no parameters, and it has its own copies of the variables it captures, or they are moved into it (see [Lambdas](#lambdas)).  Changing a variable in a task does not change it anywhere else; what a task makes is its result.  So there are no data races, and no locks
+* What goes in and out of a task must be sendable, which `std.refl.sendable( T )` tells.  That goes for the errors it can throw too.  Anything else is a compile error
+* An error that leaves `work` is thrown by `std.task.Wait`.  As the compiler does not follow which task is waited for, `std.task.Wait` of a `Task( of T )` can throw what any task with a `T` result can
+* A `Task` can only be moved, and `std.task.Wait` takes it, so waiting for one twice is a compile error
+* A `Task` that is destroyed without being waited for is not wanted: if it has not started it never does, and otherwise it is waited for.  Its result or error is destroyed.  So no work outlives the scope that started it, also when an error leaves
+* `std.task.Detach( task )` lets it run on its own instead.  Its result or error is not kept, and it ends when the program does, finished or not
+* When `work` has no result, the task is a `Task( of std.task.Done )`
+* There are as many threads as the computer can run at once, made when they are needed.  `std.task.Wait` runs a task that no thread has started yet itself, so tasks can start and wait for others, to any depth, without running out of threads
+* A constant cannot use a task
+
 ### Numbers from Text
 `std.numeric.FromChars( text, value mutable, start = 0 ) as std.numeric.ParseResult` reads the number that starts at `start`, as C++'s `std::from_chars` does.  The type of `value`, any integer or floating point type, is the type of number that is read
 

@@ -1875,6 +1875,86 @@ namespace std
 endnamespace
 
 ' ----------------------------------------------------------------------------
+' Tasks
+' ----------------------------------------------------------------------------
+
+' Makes a task that has the callable, which is moved out of work.  It starts
+' when it is given to __TaskStart
+declare function __TaskNew intrinsic "task_new" ( work mutable ) as Handle
+' Waits for the task, then gives its result or throws its error.  The Task is
+' left with no task
+declare function __TaskTake intrinsic "task_take" ( from mutable )
+declare function __TaskStart lib "basically_runtime" alias "basically_task_start" ( task as Handle )
+declare function __TaskDrop lib "basically_runtime" alias "basically_task_drop" ( task as Handle )
+declare function __TaskDetach lib "basically_runtime" alias "basically_task_detach" ( task as Handle )
+
+' The only owner of work that another thread does, whose result is a T.  When it
+' is destroyed, work that has not started never does, and work that has is waited
+' for
+class Task( of T )
+	private var task as Handle
+
+	unsafe function Task( task as Handle )
+		self.task = task
+	endfunction
+
+	unsafe function ~Task( )
+		if not IsNull( task ) then
+			__TaskDrop( task )
+		endif
+	endfunction
+
+	unsafe function __Detach( )
+		__TaskDetach( task )
+		task = __AddressHandle( 0 )
+	endfunction
+endclass
+
+namespace std.task
+	' The result of a task whose function has none
+	class Done
+	endclass
+
+	function __HasResult( F as Type const ) as Boolean
+		return std.refl.valid( std.refl.sendable( std.refl.typeof( std.refl.value( F )( ) ) ) )
+	endfunction
+
+	function __TakesNothing( F as Type const ) as Boolean
+		return std.refl.valid( std.refl.value( F )( ) )
+	endfunction
+
+	' Calls work, which takes no arguments, in another thread.  It has its own
+	' copies of the variables it uses, or they are moved into it
+	unsafe function Run( of F )( work as F ) where std.task.__TakesNothing( F ) and std.refl.sendable( F ) and std.task.__HasResult( F ) and std.refl.sendable( std.refl.typeof( work( ) ) )
+		var held = __Maybe( of F )( )
+		held.value = work
+		var task = __TaskNew( held )
+		__TaskStart( task )
+		return Task( of std.refl.typeof( work( ) ) )( task )
+	endfunction
+
+	function Run( of F )( work as F ) where std.task.__TakesNothing( F ) and std.refl.sendable( F ) and not std.task.__HasResult( F )
+		return std.task.Run( function( ) as std.task.Done
+			work( )
+			return std.task.Done( )
+		endfunction )
+	endfunction
+
+	' Waits for the task, and gives its result or throws the error it threw
+	function Wait( of T )( task as Task( of T ) ) as T
+		var mine = task
+		return __TaskTake( mine )
+	endfunction
+
+	' Lets the task run on its own.  Its result, or error, is not kept.  It ends
+	' with the program, whether it is finished or not
+	function Detach( of T )( task as Task( of T ) )
+		var mine = task
+		mine.__Detach( )
+	endfunction
+endnamespace
+
+' ----------------------------------------------------------------------------
 ' Errors
 ' ----------------------------------------------------------------------------
 
