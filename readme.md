@@ -833,6 +833,7 @@ operator []=( index as Int64, value as Element )        ' set
 * A function's name used as a value, e.g. `Apply( Square, 3 )`, is an object of a class with no members whose `operator ()` calls the function.  Its type's name is `function Square`.  The name stands for every overload, and each call chooses one with its arguments, as a call by name does.  Namespaced names and aliases of functions work too
 * Callable objects are passed to generic functions like any other value, so each callable type gets its own copy of the function, the call is direct, and it can be inlined.  `std.refl.valid( f( x ) )` asks whether `f` can be called with `x`
 * A function with no result can `return` a call that gives no value, so a function can forward to one without knowing whether it has a result
+* An object that holds nothing is never passed: a class with no members and no destructor or copy constructor, such as a lambda that captures nothing or a function's name, or a fixed array of one.  As a parameter, `self` or a result it is part of the function's name, e.g. `Apply(function Square,Int64)`, but takes no register; the function has a stand-in for it.  `lib` functions follow C's rules instead
 
 ```basic
 class Adder

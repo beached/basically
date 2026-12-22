@@ -914,19 +914,32 @@ namespace daw::basically::ast {
 		unsigned next_arg = 0;
 		state.current_sret = nullptr;
 		state.current_me = nullptr;
+		// An empty object is not passed: the function has a stand-in for it,
+		// see is_empty_object
+		auto stand_in = [&]( check::TypePtr t, std::string const &name ) -> llvm::Value * {
+			return state.create_local( state.llvm_type( t ), name );
+		};
 		if( checked_result_type and check::is_object( checked_result_type ) ) {
-			state.current_sret = func->getArg( next_arg++ );
-			state.current_sret->setName( "result" );
+			if( state.passes_result( *this ) ) {
+				state.current_sret = func->getArg( next_arg++ );
+				state.current_sret->setName( "result" );
+			} else {
+				state.current_sret = stand_in( checked_result_type, "result" );
+			}
 		}
 		if( owner ) {
 			// self's declaration is the function itself
-			state.current_me = func->getArg( next_arg++ );
-			state.current_me->setName( "self" );
+			if( state.passes_me( *this ) ) {
+				state.current_me = func->getArg( next_arg++ );
+				state.current_me->setName( "self" );
+			} else {
+				state.current_me = stand_in( state.prog->types.find( owner->name, 0 ), "self" );
+			}
 			state.storage[this] = state.current_me;
 			// Shown as the object, which self points to
 			state.debug_variable( *this, "self", state.prog->classes.at(
 			                                       state.prog->types.find( owner->name, 0 ) ).type,
-			                      state.current_me, next_arg );
+			                      state.current_me, state.passes_me( *this ) ? next_arg : 0 );
 		}
 		state.scopes.clear( );
 		state.temporaries.clear( );
@@ -938,6 +951,13 @@ namespace daw::basically::ast {
 		// own copy of
 		for( std::size_t n = 0; n < params.size( ); ++n ) {
 			auto const &param = *params[n];
+			if( not state.passes_param( param ) ) {
+				auto *place = stand_in( param.checked_type, param.name );
+				state.storage[&param] = place;
+				// Not an argument of the machine function, so a local to a debugger
+				state.debug_variable( param, param.name, param.checked_type, place, 0 );
+				continue;
+			}
 			auto *arg = func->getArg( next_arg++ );
 			arg->setName( param.name );
 			if( check::is_object( param.checked_type ) and param.is_owned ) {

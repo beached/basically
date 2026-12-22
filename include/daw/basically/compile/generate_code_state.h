@@ -40,6 +40,7 @@ namespace daw::basically::ast {
 	struct ASTNodeExpressionValueString;
 	struct ASTNodeStatementConst;
 	struct ASTNodeExpressionLambda;
+	struct ASTNodeStatementFunctionParam;
 	struct ASTNodeStatementFunctionUser;
 	struct ASTNodeStatementLoopForEach;
 	struct ASTNodeStatementVar;
@@ -255,6 +256,16 @@ namespace daw::basically::compile {
 		/// Whether a value of the type refers to variables: a lambda that captures
 		/// some, or an array of them.  It is copied rather than moved
 		[[nodiscard]] bool holds_captures( check::TypePtr t ) const;
+		/// Whether objects of the type hold nothing: a class with no members, such
+		/// as a lambda that captures nothing or a FUNCTION's name as a value, with
+		/// no destructor or copy constructor, or a fixed array of one.  Such a
+		/// parameter, object or result is in the function's name but is not
+		/// passed: the function has a local stand-in for it
+		[[nodiscard]] bool is_empty_object( check::TypePtr t );
+		/// The same for the parts of a call: the result, self and each parameter
+		[[nodiscard]] bool passes_result( ast::ASTNodeStatementFunctionUser const &f );
+		[[nodiscard]] bool passes_me( ast::ASTNodeStatementFunctionUser const &f );
+		[[nodiscard]] bool passes_param( ast::ASTNodeStatementFunctionParam const &p );
 		/// Whether an argument is a lambda that changes the variable root, which
 		/// makes a read-only argument that is root a copy
 		[[nodiscard]] bool lambda_changes( ast::ASTNodeExpression const &arg, ast::ASTNode const *root ) const;

@@ -56,6 +56,21 @@ endforeach()
 expect_in( attributes.ll "nounwind uwtable" )
 expect_in( hello_world.s ".cfi_startproc" )
 
+# An empty object is in the function's name but is not passed: no parameter
+# for an empty argument, self or result.  One with a destructor is passed
+set( programs_dir "${CMAKE_CURRENT_LIST_DIR}/programs" )
+execute_process( COMMAND "${COMPILER}" --emit-llvm -O0 -o empty.ll "${programs_dir}/empty_objects.bas"
+                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "empty_objects.bas did not compile:\n${errors}" )
+endif()
+expect_in( empty.ll "@\"Apply(function Square,Int64)\"(i64 %value)" )
+expect_in( empty.ll "@\"Apply(lambda at line 37,Int64)\"(i64 %value)" )
+expect_in( empty.ll "@\"lambda at line 37.()(Int64)\"(i64 %x)" )
+expect_in( empty.ll "@\"MakeTag()\"()" )
+expect_in( empty.ll "@\"Tag.Name()\"(ptr noalias %result)" )
+expect_in( empty.ll "@\"Keep(Noisy)\"(ptr noalias %n)" )
+
 # With -g, -S puts each source line before its instructions as a comment.
 # Without -g there are no lines to show
 compile( -S -g -o source.s )

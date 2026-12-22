@@ -181,6 +181,33 @@ namespace daw::basically::compile {
 		return false;
 	}
 
+	bool generate_code_state::is_empty_object( check::TypePtr t ) {
+		if( not t or not check::is_object( t ) or check::is_array( t ) or needs_destroy( t ) ) {
+			return false;
+		}
+		if( check::is_fixed_array( t ) ) {
+			return is_empty_object( element_of( t ) );
+		}
+		auto const it = prog->classes.find( t );
+		if( it == prog->classes.end( ) or it->second.copy_constructor ) {
+			return false;
+		}
+		return module->getDataLayout( ).getTypeAllocSize( class_type( t ) ) == 0;
+	}
+
+	bool generate_code_state::passes_result( ast::ASTNodeStatementFunctionUser const &f ) {
+		return f.checked_result_type and check::is_object( f.checked_result_type ) and
+		       not is_empty_object( f.checked_result_type );
+	}
+
+	bool generate_code_state::passes_me( ast::ASTNodeStatementFunctionUser const &f ) {
+		return f.owner and not is_empty_object( prog->types.find( f.owner->name, 0 ) );
+	}
+
+	bool generate_code_state::passes_param( ast::ASTNodeStatementFunctionParam const &p ) {
+		return not is_empty_object( p.checked_type );
+	}
+
 	llvm::Value *generate_code_state::call(
 	  ast::ASTNodeStatementFunctionUser const &f,
 	  std::vector<ast::ASTNodeExpression const *> const &args, llvm::Value *me,
@@ -264,14 +291,22 @@ namespace daw::basically::compile {
 		if( object_result ) {
 			result_slot =
 			  sret ? sret : create_local( llvm_type( f.checked_result_type ), "result" );
-			values.push_back( result_slot );
+			if( passes_result( f ) ) {
+				values.push_back( result_slot );
+			}
 		}
 		if( f.owner ) {
 			daw_fail_if( not me, "A member function needs an object" );
-			values.push_back( me );
+			if( passes_me( f ) ) {
+				values.push_back( me );
+			}
 		}
 		for( std::size_t n = 0; n < arguments.size( ); ++n ) {
 			auto const &param = *f.params[n];
+			if( not passes_param( param ) ) {
+				// An empty object, which the function has a stand-in for
+				continue;
+			}
 			if( param.is_owned and not owned ) {
 				// The function destroys what it is given
 				auto *copy = create_local( llvm_type( param.checked_type ), "owned" );
@@ -1546,14 +1581,20 @@ namespace daw::basically::compile {
 			auto param_types = std::vector<llvm::Type *>( );
 			bool const object_result =
 			  f->checked_result_type and check::is_object( f->checked_result_type );
-			if( object_result ) {
+			// An empty object is not passed, see is_empty_object
+			bool const result_passed = state.passes_result( *f );
+			bool const me_passed = state.passes_me( *f );
+			if( result_passed ) {
 				// A class or array result is built in storage the caller passes
 				param_types.push_back( ptr );
 			}
-			if( f->owner ) {
+			if( me_passed ) {
 				param_types.push_back( ptr );
 			}
 			for( auto const &p : f->params ) {
+				if( not state.passes_param( *p ) ) {
+					continue;
+				}
 				// A MUTABLE parameter is a pointer to the argument
 				param_types.push_back( p->is_mutable ? llvm::PointerType::getUnqual( state.ctx )
 				                                     : state.llvm_param_type( p->checked_type ) );
@@ -1581,13 +1622,16 @@ namespace daw::basically::compile {
 			// MUTABLE parameters and the object of a member function are not
 			// marked: two can refer to the same object, as in Swap( a[i], a[j] )
 			unsigned arg = 0;
-			if( object_result ) {
+			if( result_passed ) {
 				fn->addParamAttr( arg++, llvm::Attribute::NoAlias );
 			}
-			if( f->owner ) {
+			if( me_passed ) {
 				++arg;
 			}
 			for( auto const &p : f->params ) {
+				if( not state.passes_param( *p ) ) {
+					continue;
+				}
 				if( not p->is_mutable and check::passed_by_pointer( p->checked_type ) ) {
 					fn->addParamAttr( arg, llvm::Attribute::NoAlias );
 				}
