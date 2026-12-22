@@ -16,7 +16,9 @@
 #include <optional>
 #include <set>
 #include <cstdint>
+#include <compare>
 #include <string>
+#include <variant>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -845,6 +847,40 @@ namespace daw::basically::check {
 					         describe + " takes a Handle and gives a Boolean" );
 					return;
 				}
+				auto const int64 = prog.types.get( "Int64" );
+				if( name == "syscall" ) {
+					fail_if( f.params.size( ) != 7 or
+					           not std::all_of( f.params.begin( ), f.params.end( ),
+					                            [&]( auto const &p ) {
+						                            return p->checked_type == int64 and not p->is_mutable;
+					                            } ) or
+					           f.checked_result_type != int64,
+					         describe + " takes seven Int64s and gives an Int64" );
+					return;
+				}
+				if( name == "array_address" ) {
+					fail_if( f.params.size( ) != 1 or not f.params[0]->is_mutable or
+					           not is_array( f.params[0]->checked_type ) or
+					           not is_c_value( prog.types.element_of( f.params[0]->checked_type ) ) or
+					           f.checked_result_type != int64,
+					         std::format( "{} takes a MUTABLE array of numbers, Booleans, Char8s, Bytes, "
+					                      "Handles or LAYOUT C classes, and gives an Int64.  It was given "
+					                      "a {}",
+					                      describe, type_name( f.params[0]->checked_type ) ) );
+					return;
+				}
+				if( name == "handle_address" ) {
+					fail_if( f.params.size( ) != 1 or not is_handle( f.params[0]->checked_type ) or
+					           f.checked_result_type != int64,
+					         describe + " takes a Handle and gives an Int64" );
+					return;
+				}
+				if( name == "address_handle" ) {
+					fail_if( f.params.size( ) != 1 or f.params[0]->checked_type != int64 or
+					           not is_handle( f.checked_result_type ),
+					         describe + " takes an Int64 and gives a Handle" );
+					return;
+				}
 				if( name == "swap" ) {
 					fail_if( f.params.size( ) != 2 or not f.params[0]->is_mutable or
 					           not f.params[1]->is_mutable or
@@ -1285,6 +1321,12 @@ namespace daw::basically::check {
 				           not( ctx and ctx->function->is_unsafe ),
 				         std::format( "{} is a LIB function.  Calling it is an unsafe operation, "
 				                      "so it can only be done in an UNSAFE FUNCTION",
+				                      name ) );
+				// A system call, or an address, can reach any memory
+				fail_if( is_one_of( chosen->intrinsic, { "syscall", "array_address" } ) and
+				           not( ctx and ctx->function->is_unsafe ),
+				         std::format( "Calling {} is an unsafe operation, so it can only be done in an "
+				                      "UNSAFE FUNCTION",
 				                      name ) );
 				if( chosen->is_generic( ) ) {
 					return instantiate( *chosen, arg_types );
@@ -2292,13 +2334,88 @@ namespace daw::basically::check {
 				return std::nullopt;
 			}
 
+			/// A value the compiler works out: a Boolean, an integer or text
+			using constant = std::variant<bool, __int128, std::string>;
+
+			/// The value of a checked expression when it is a constant: literals,
+			/// CONSTs, and comparisons of them.  Boolean operators are in
+			/// constant_condition
+			[[nodiscard]] static std::optional<constant>
+			constant_value( ASTNodeExpression const &e ) {
+				if( auto const *v = dynamic_cast<ASTNodeExpressionValueBoolean const *>( &e ); v ) {
+					return constant( v->value );
+				}
+				if( auto const *v = dynamic_cast<ASTNodeExpressionValueInteger const *>( &e );
+				    v and v->size( ) < 128 ) {
+					auto const raw = v->raw_value( );
+					// raw_value is sign extended for signed types
+					return constant( v->is_signed( ) ? static_cast<__int128>( raw )
+					                                 : static_cast<__int128>( raw & ~daw::uint128_t( 0 ) ) );
+				}
+				if( auto const *v = dynamic_cast<ASTNodeExpressionValueString const *>( &e ); v ) {
+					// Text is compared by Unicode's canonical equivalence, which for
+					// ASCII is comparing the bytes.  Other text is compared when the
+					// program runs
+					if( not v->is_ascii ) {
+						return std::nullopt;
+					}
+					return constant( v->units );
+				}
+				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
+					return constant_value( *b->expression );
+				}
+				if( auto const *i = dynamic_cast<ASTNodeIdentifier const *>( &e ); i ) {
+					if( auto const *c = dynamic_cast<ASTNodeStatementConst const *>( i->declaration ); c ) {
+						return constant_value( *c->value );
+					}
+					return std::nullopt;
+				}
+				auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e );
+				if( not op or not op->left or not op->right or
+				    not is_one_of( op->identifier, { "=", "<>", "<", "<=", ">", ">=" } ) ) {
+					// NOT, AND, OR, XOR and IS
+					if( auto const c = constant_condition( e ); c ) {
+						return constant( *c );
+					}
+					return std::nullopt;
+				}
+				auto const &name = op->identifier;
+				auto const l = constant_value( *op->left );
+				auto const r = constant_value( *op->right );
+				if( not l or not r or l->index( ) != r->index( ) ) {
+					return std::nullopt;
+				}
+				auto const order = *l <=> *r;
+				if( name == "=" ) {
+					return constant( std::is_eq( order ) );
+				}
+				if( name == "<>" ) {
+					return constant( std::is_neq( order ) );
+				}
+				if( name == "<" ) {
+					return constant( std::is_lt( order ) );
+				}
+				if( name == "<=" ) {
+					return constant( std::is_lteq( order ) );
+				}
+				if( name == ">" ) {
+					return constant( std::is_gt( order ) );
+				}
+				return constant( std::is_gteq( order ) );
+			}
+
 			/// The value of a checked Boolean expression when it is a constant: TRUE
-			/// and FALSE, values known from types, and NOT, AND, OR and XOR of them
+			/// and FALSE, values known from types, comparisons of constants, and
+			/// NOT, AND, OR and XOR of them
 			[[nodiscard]] static std::optional<bool>
 			constant_condition( ASTNodeExpression const &e ) {
 				if( auto const *v = dynamic_cast<ASTNodeExpressionValueBoolean const *>( &e );
 				    v ) {
 					return v->value;
+				}
+				if( auto const *i = dynamic_cast<ASTNodeIdentifier const *>( &e ); i ) {
+					auto const *c = dynamic_cast<ASTNodeStatementConst const *>( i->declaration );
+					return c ? constant_condition( *c->value ) : std::nullopt;
 				}
 				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
 					return constant_condition( *b->expression );
@@ -2307,7 +2424,16 @@ namespace daw::basically::check {
 					return k;
 				}
 				auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e );
-				if( not op or op->target ) {
+				if( not op ) {
+					return std::nullopt;
+				}
+				if( op->left and op->right and
+				    is_one_of( op->identifier, { "=", "<>", "<", "<=", ">", ">=" } ) ) {
+					// A comparison of constants, such as std.target.os = "linux"
+					auto const v = constant_value( e );
+					return v ? std::optional<bool>( std::get<bool>( *v ) ) : std::nullopt;
+				}
+				if( op->target ) {
 					return std::nullopt;
 				}
 				if( not op->left ) {
@@ -2499,6 +2625,7 @@ namespace daw::basically::check {
 					if( sw.default_body ) {
 						check_stmt( *sw.default_body );
 					}
+					choose_constant_case( sw );
 					return;
 				}
 				bool all_constant = is_integer( t );
@@ -2518,6 +2645,36 @@ namespace daw::basically::check {
 					check_stmt( *sw.default_body );
 				}
 				sw.constant_cases = all_constant;
+				choose_constant_case( sw );
+			}
+
+			/// A SWITCH on a constant whose CASEs are all constants: the CASE is
+			/// chosen when compiling, after all of them are checked, and only it is
+			/// generated, as for SWITCH TYPEOF
+			void choose_constant_case( ASTNodeStatementSwitch &sw ) {
+				auto const value = constant_value( *sw.expression );
+				if( not value ) {
+					return;
+				}
+				auto chosen = sw.cases.size( );
+				for( std::size_t n = 0; n < sw.cases.size( ); ++n ) {
+					for( auto const &v : sw.cases[n]->values ) {
+						auto const first = constant_value( *v->first );
+						auto const last = v->last ? constant_value( *v->last ) : first;
+						if( not first or not last or first->index( ) != value->index( ) or
+						    last->index( ) != value->index( ) ) {
+							return;
+						}
+						if( chosen == sw.cases.size( ) and *first <= *value and *value <= *last ) {
+							chosen = n;
+						}
+					}
+				}
+				auto body = chosen < sw.cases.size( ) ? std::move( sw.cases[chosen]->body )
+				                                      : std::move( sw.default_body );
+				sw.cases.clear( );
+				sw.default_body = std::move( body );
+				sw.on_type = true;
 			}
 
 			/// FOREACH over a class: its Size( ) AS Int64 and OPERATOR []( index AS
@@ -2749,6 +2906,10 @@ namespace daw::basically::check {
 					if( p->false_block ) {
 						check_stmt( *p->false_block );
 					}
+					// A constant condition, such as std.target.arch = "x86_64": both
+					// branches are checked, but only the one taken is generated, so
+					// the other can hold another target's assembly
+					p->static_condition = constant_condition( *p->condition );
 					return;
 				}
 				if( auto *p = dynamic_cast<ASTNodeStatementLoopLoopEndLoop *>( &n ); p ) {
@@ -2822,8 +2983,11 @@ namespace daw::basically::check {
 				if( auto *p = dynamic_cast<ASTNodeStatementConst *>( &n ); p ) {
 					auto t = check_expr( *p->value, nullptr );
 					fail_if( not t, std::format( "CONST {} needs a value", p->name ) );
-					fail_if( is_aggregate( t ) or is_class( t ),
-					         "String, array and class constants are not supported yet" );
+					// A String constant is a literal, which is made where it is used
+					fail_if( ( is_aggregate( t ) or is_class( t ) ) and
+					           not dynamic_cast<ASTNodeExpressionValueString const *>( p->value.get( ) ),
+					         "Array and class constants, and String constants other than a "
+					         "literal, are not supported yet" );
 					declare( p->name, p );
 					return;
 				}
@@ -2952,6 +3116,7 @@ namespace daw::basically::check {
 					param->type = clone_node( p->type );
 					param->is_mutable = p->is_mutable;
 					param->by_value = p->by_value;
+					param->default_value = clone_node( p->default_value );
 					fail_if( p->by_value and ( not is_lib or p->is_mutable or not p->type or
 					                           p->type->rank > 0 ),
 					         std::format( "DECLARE FUNCTION {}: BYVALUE applies to a read-only class "
@@ -4320,7 +4485,18 @@ namespace daw::basically::check {
 		};
 	} // namespace
 
-	daw::unique_ptr<program> check_program( ast::ASTNodeBlock &root ) {
+	daw::unique_ptr<program> check_program( ast::ASTNodeBlock &root,
+	                                        check_options const &options ) {
+		// The prelude's std.target constants are the target's
+		for( auto &item : root.body ) {
+			if( auto *c = dynamic_cast<ast::ASTNodeStatementConst *>( item.get( ) ); c ) {
+				if( c->name == "std.target.arch" ) {
+					c->value = daw::make_unique<ast::ASTNodeExpressionValueString>( options.target_arch );
+				} else if( c->name == "std.target.os" ) {
+					c->value = daw::make_unique<ast::ASTNodeExpressionValueString>( options.target_os );
+				}
+			}
+		}
 		auto result = daw::make_unique<program>( );
 		auto c = checker{ *result };
 		c.run( root );

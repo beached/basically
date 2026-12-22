@@ -6,6 +6,7 @@
 // Official repository: https://github.com/beached/basically
 //
 
+#include "daw/basically/ast/ast_node_statement_const.h"
 #include "daw/basically/ast.h"
 #include "daw/basically/compile.h"
 #include "daw/basically/compile/generate_code_state.h"
@@ -113,6 +114,11 @@ namespace daw::basically::compile {
 				      dynamic_cast<ast::ASTNodeStatementLoopForEach const *>( id->declaration );
 				    fe and fe->group_is_variable ) {
 					return root_variable( *fe->group );
+				}
+				// A CONST is made where it is used, as a literal is, so it is not a
+				// variable
+				if( dynamic_cast<ast::ASTNodeStatementConst const *>( id->declaration ) ) {
+					return nullptr;
 				}
 				return id->declaration;
 			}
@@ -375,6 +381,10 @@ namespace daw::basically::compile {
 			return address_of( *b->expression );
 		}
 		if( auto const *id = dynamic_cast<ast::ASTNodeIdentifier const *>( &e ); id ) {
+			if( dynamic_cast<ast::ASTNodeStatementConst const *>( id->declaration ) ) {
+				// A CONST object, such as a String, is made where it is used
+				return object_temporary( e );
+			}
 			if( prog->member_of.contains( id->declaration ) ) {
 				// A member's name in a member function is self.name
 				return member_address( current_me, id->declaration );
@@ -518,6 +528,13 @@ namespace daw::basically::compile {
 			args.push_back( op->right.get( ) );
 			(void)call( *op->target, args, nullptr, dest );
 			return;
+		}
+		// A CONST is its value, made here
+		if( auto const *id = dynamic_cast<ast::ASTNodeIdentifier const *>( &e ); id ) {
+			if( auto const *c = dynamic_cast<ast::ASTNodeStatementConst const *>( id->declaration ); c ) {
+				generate_into( *c->value, dest );
+				return;
+			}
 		}
 		// A variable that is not used again is moved.  Any other variable, a
 		// member, an element or self is copied
@@ -1328,6 +1345,12 @@ namespace daw::basically::compile {
 		if( prog.main ) {
 			generate_c_main( state, *prog.main );
 			remove_unused_functions( *state.module );
+			for( auto const &[fn, why] : state.unsupported ) {
+				if( std::any_of( state.module->begin( ), state.module->end( ),
+				                 [&]( llvm::Function const &f ) { return &f == fn; } ) ) {
+					impl::do_error( why );
+				}
+			}
 		}
 		// The libraries that are needed, for the linker
 		auto libraries = std::set<std::string>( );

@@ -25,6 +25,45 @@ declare function IsNull intrinsic "is_null" ( h as Handle ) as Boolean
 ' negative count, or a null source with elements, is a precondition violation
 declare function CopyFromHandle intrinsic "copy_from_handle" ( source as Handle, count as Int64, into mutable )
 
+declare function __HandleAddress intrinsic "handle_address" ( h as Handle ) as Int64
+declare function __AddressHandle intrinsic "address_handle" ( address as Int64 ) as Handle
+
+namespace std.target
+	' The target's CPU and operating system, which the compiler fills in, such
+	' as "x86_64", "aarch64" or "riscv64", and "linux", "macos" or "windows".
+	' An IF or SWITCH on them is decided when compiling: both branches are
+	' checked, and only the one taken is generated
+	const arch = ""
+	const os = ""
+endnamespace
+
+namespace std.sys
+	' Calls the operating system directly.  number is the system call's
+	' number, which differs by operating system and CPU, and the arguments it
+	' does not take can be left out.  It gives what the system call gives: on
+	' Linux, a negative errno for an error.  It is an unsafe operation.  Linux
+	' on x86-64, AArch64 and RISC-V has it; on other targets a program that
+	' uses it does not compile
+	declare function Syscall intrinsic "syscall" ( number as Int64, a1 as Int64 = 0, a2 as Int64 = 0, a3 as Int64 = 0, a4 as Int64 = 0, a5 as Int64 = 0, a6 as Int64 = 0 ) as Int64
+
+	' The address of the elements of an array of numbers, Booleans, Char8s,
+	' Bytes, Handles or LAYOUT C classes, for a system call to read or write.
+	' The array owns its elements first, so that they can be written to.  The
+	' address is valid until the array changes size or ends.  It is an unsafe
+	' operation
+	declare function Address intrinsic "array_address" ( values mutable ) as Int64
+
+	' The address a Handle holds
+	unsafe function Address( h as Handle ) as Int64
+		return __HandleAddress( h )
+	endfunction
+
+	' A Handle holding an address, such as one a system call gives
+	unsafe function ToHandle( address as Int64 ) as Handle
+		return __AddressHandle( address )
+	endfunction
+endnamespace
+
 ' Exchanges two values, moving them, so it works for objects that cannot be
 ' copied
 declare function Swap intrinsic "swap" ( a mutable, b mutable )

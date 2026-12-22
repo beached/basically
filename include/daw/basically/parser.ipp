@@ -1791,7 +1791,7 @@ namespace daw::basically::parser {
 
 		/// DECLARE FUNCTION ...  DECLARE has been consumed
 		[[nodiscard]] constexpr ast::ASTNodeStatementDeclarePtr
-		parse_statement_declare( lexer_range &lex_parts, parser_state const &state ) {
+		parse_statement_declare( lexer_range &lex_parts, parser_state &state ) {
 			expect( lex_parts, LexTypes::Function, "Expected FUNCTION after DECLARE" );
 			auto name = expect_identifier( lex_parts, "Expected function name" );
 			auto result = [&] {
@@ -1841,6 +1841,10 @@ namespace daw::basically::parser {
 						} else {
 							break;
 						}
+					}
+					if( accept( lex_parts, LexTypes::Equal ) ) {
+						param->default_value =
+						  parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
 					}
 					result->params.push_back( std::move( param ) );
 					if( accept( lex_parts, LexTypes::Comma ) ) {

@@ -12,6 +12,7 @@
 
 #include <llvm/IR/CFG.h>
 #include <llvm/IR/DataLayout.h>
+#include <llvm/IR/InlineAsm.h>
 #include <llvm/IR/Intrinsics.h>
 #include <llvm/TargetParser/Triple.h>
 
@@ -164,6 +165,49 @@ namespace daw::basically::ast {
 			  b.CreateCall( writev, { file, parts, llvm::ConstantInt::get( i32, 2 ) } ) );
 		}
 
+		/// A system call: the number and six arguments go in the registers the
+		/// kernel reads them from, and the result comes back in one
+		void generate_syscall( compile::generate_code_state &state, llvm::Function &func ) {
+			auto &b = state.builder;
+			auto const triple = llvm::Triple( state.module->getTargetTriple( ) );
+			std::string_view instruction;
+			std::string_view constraints;
+			if( triple.isOSLinux( ) ) {
+				// LLVM's list of CPUs is long, and only these three have it
+				auto const arch = triple.getArch( );
+				if( arch == llvm::Triple::x86_64 ) {
+					// The kernel changes rcx and r11
+					instruction = "syscall";
+					constraints = "={rax},{rax},{rdi},{rsi},{rdx},{r10},{r8},{r9},~{rcx},~{r11},~{memory}";
+				} else if( arch == llvm::Triple::aarch64 ) {
+					instruction = "svc #0";
+					constraints = "={x0},{x8},{x0},{x1},{x2},{x3},{x4},{x5},~{memory}";
+				} else if( arch == llvm::Triple::riscv64 ) {
+					instruction = "ecall";
+					constraints = "={x10},{x17},{x10},{x11},{x12},{x13},{x14},{x15},~{memory}";
+				}
+			}
+			if( instruction.empty( ) ) {
+				// Using it is an error, which is found once it is known whether
+				// main reaches it
+				state.unsupported.emplace_back(
+				  &func, std::format( "std.sys.Syscall is not supported for {}; it is for Linux on "
+				                      "x86-64, AArch64 and RISC-V 64",
+				                      triple.str( ) ) );
+				b.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+				b.CreateUnreachable( );
+				return;
+			}
+			auto *i64 = b.getInt64Ty( );
+			auto *type = llvm::FunctionType::get( i64, std::vector<llvm::Type *>( 7, i64 ), false );
+			auto *call = llvm::InlineAsm::get( type, instruction, constraints, true );
+			auto args = std::vector<llvm::Value *>( );
+			for( auto &arg : func.args( ) ) {
+				args.push_back( &arg );
+			}
+			b.CreateRet( b.CreateCall( type, call, args ) );
+		}
+
 		/// The body of a DECLAREd INTRINSIC.  The checking pass has checked its
 		/// signature
 		void generate_intrinsic( compile::generate_code_state &state,
@@ -196,6 +240,26 @@ namespace daw::basically::ast {
 			}
 			if( name == "is_null" ) {
 				b.CreateRet( b.CreateIsNull( func.getArg( 0 ) ) );
+				return;
+			}
+			if( name == "syscall" ) {
+				generate_syscall( state, func );
+				return;
+			}
+			if( name == "array_address" ) {
+				auto const t = f.params[0]->checked_type;
+				auto *values = state.storage.at( f.params[0].get( ) );
+				// The kernel may write to them, so they cannot be borrowed
+				state.own_elements( t, values );
+				b.CreateRet( b.CreatePtrToInt( state.array_data( t, values ), b.getInt64Ty( ) ) );
+				return;
+			}
+			if( name == "handle_address" ) {
+				b.CreateRet( b.CreatePtrToInt( func.getArg( 0 ), b.getInt64Ty( ) ) );
+				return;
+			}
+			if( name == "address_handle" ) {
+				b.CreateRet( b.CreateIntToPtr( func.getArg( 0 ), b.getPtrTy( ) ) );
 				return;
 			}
 			if( name == "swap" ) {

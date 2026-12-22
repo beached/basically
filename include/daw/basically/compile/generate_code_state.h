@@ -283,6 +283,9 @@ namespace daw::basically::compile {
 		/// Before the elements of an array are changed: copies the elements to
 		/// the heap when the array borrows them
 		void own_elements( check::TypePtr t, llvm::Value *array );
+		/// Functions that the target does not support, with why.  It is an error
+		/// when main can reach one
+		std::vector<std::pair<llvm::Function *, std::string>> unsupported{ };
 		/// The String of a literal, as a constant that borrows its units.  It can
 		/// be used in place when it is all ASCII.  Otherwise reading it changes
 		/// its CACHE VARs, so it has to be copied first

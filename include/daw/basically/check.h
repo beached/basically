@@ -109,5 +109,14 @@ namespace daw::basically::check {
 	/// Resolves names, works out the type of every expression, makes typed
 	/// copies of the generic functions that are used, and checks the rules for
 	/// Main.  The results are recorded in the AST nodes
-	[[nodiscard]] daw::unique_ptr<program> check_program( ast::ASTNodeBlock &root );
+	/// What checking needs to know about the target
+	struct check_options {
+		/// The values of std.target.arch and std.target.os, such as "x86_64" and
+		/// "linux"
+		std::string target_arch{ };
+		std::string target_os{ };
+	};
+
+	[[nodiscard]] daw::unique_ptr<program> check_program( ast::ASTNodeBlock &root,
+	                                                      check_options const &options = { } );
 } // namespace daw::basically::check

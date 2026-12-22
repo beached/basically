@@ -43,6 +43,10 @@ namespace daw::basically::compile {
 		bool split_debug = true;
 	};
 
+	/// The target's CPU and operating system, for std.target.arch and
+	/// std.target.os, such as "x86_64" and "linux"
+	void target_names( std::string const &triple, std::string &arch, std::string &os );
+
 	/// The target's triple and data layout, for compile( ).  Returns false,
 	/// after writing why to standard error, when there is no such target
 	[[nodiscard]] bool target_layout( emit_options const &options, std::string &triple,

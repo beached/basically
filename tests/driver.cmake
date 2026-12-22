@@ -93,6 +93,21 @@ foreach( expected "@make_big(ptr sret(%class.Big), i64)" "@sum_big(ptr)"
 	expect_in( by_value_arm.ll "${expected}" )
 endforeach()
 
+# An IF on a constant generates only the branch taken, so a system call
+# guarded by the operating system compiles for one without them
+file( WRITE "${WORK_DIR}/guarded.bas" "unsafe function Main( args as String[] ) as Int32\n\tif std.target.os = \"linux\" then\n\t\treturn std.sys.Syscall( 39 ) as Int32\n\tendif\n\treturn 0\nendfunction\n" )
+execute_process( COMMAND "${COMPILER}" -c --target=x86_64-apple-macos -o guarded.o guarded.bas
+                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "A guarded system call did not compile for macOS:\n${errors}" )
+endif()
+execute_process( COMMAND "${COMPILER}" -c --target=x86_64-apple-macos -o unguarded.o
+                         "${programs}/syscall.bas"
+                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+if( result EQUAL 0 OR NOT errors MATCHES "std.sys.Syscall is not supported for x86_64-apple-macos" )
+	message( FATAL_ERROR "A system call compiled for macOS:\n${errors}" )
+endif()
+
 # -o - writes to standard output
 compile( --emit-llvm -o - )
 string( FIND "${compile_output}" "target triple" found )

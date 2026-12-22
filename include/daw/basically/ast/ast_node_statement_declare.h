@@ -9,6 +9,7 @@
 #pragma once
 
 #include "ast_node.h"
+#include "ast_node_expression.h"
 #include "ast_node_expression_typeid.h"
 
 #include <daw/daw_string_view.h>
@@ -27,6 +28,8 @@ namespace daw::basically::ast {
 		bool is_mutable = false;
 		/// A LAYOUT C class that C takes by value, rather than a pointer to it
 		bool by_value = false;
+		/// The value when a call leaves it out
+		ASTNodeExpressionPtr default_value{ };
 		std::string length_param{ };
 		std::string capacity_param{ };
 

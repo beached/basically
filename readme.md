@@ -187,6 +187,8 @@ private var n as Int64    ' a private class member
 ### Constants
 * `const name = expression` declares a constant.  The expression must be known at compile time
 * Constants can be declared at the top level of a program; they never change, so they are not global variables
+* A constant is a number, a `Boolean`, or a `String` literal.  Array and class constants are not supported yet
+* `std.target.arch` and `std.target.os` are the target's CPU and operating system, such as `"x86_64"`, `"aarch64"` or `"riscv64"`, and `"linux"`, `"macos"` or `"windows"`
 
 ### Loops
 * `for counter = start_expr to {const} last_expr {step {const} step_expr}`...`next`
@@ -213,6 +215,19 @@ private var n as Int64    ' a private class member
 
 ### Flow Control
 * `if...then...{elseif...then}...{else}`...`endif`
+* An `if` or `switch` on a constant is decided when compiling.  Constants are literals, `const`s, comparisons of them, and `not`, `and`, `or` and `xor` of those.  Text counts as a constant only when it is ASCII, since other text is compared by Unicode's rules when the program runs
+  * Every branch is checked, as the names and types are the same on every target, but only the one taken is generated.  So a branch for another target can use what only that target has, such as its system calls or, later, its assembly
+```basic
+unsafe function ProcessId( ) as Int64
+  if std.target.os = "linux" and std.target.arch = "x86_64" then
+    return std.sys.Syscall( 39 )
+  elseif std.target.os = "linux" then
+    ' AArch64 and RISC-V share Linux's generic numbers
+    return std.sys.Syscall( 172 )
+  endif
+  return -1
+endfunction
+```
 * `switch expression`...{`case values`...BLOCK}...{`default`...BLOCK}...`endswitch`
   * `expression` can be of any type that supports `=`, including `String`
   * A `case` can list several values, `case 1, 2, 3`, or a range, `case 1 to 5`
@@ -627,6 +642,7 @@ operator []=( index as Int64, value as elementtype )    ' set
   * Arrays and classes are passed as a read-only pointer.  Text is passed as a `CString` (see [Strings](#strings))
   * `mutable` passes a pointer the foreign code may write through
   * Foreign code must not keep a pointer after the call returns.  The compiler cannot check this
+  * A parameter can have a value for calls that leave it out, `name as Type = value`, as a function's can
 * Foreign code must not throw or unwind into Basically code, e.g. with a C++ exception or `longjmp`.  Basically errors do not unwind, so every function is `nounwind`, and a foreign exception that reaches Basically code stops the program, as `noexcept` does in C++.  Functions keep unwind tables, for debuggers, profilers and stack traces
 * Foreign functions never throw into Basically.  Error codes are turned into `throw` by a wrapper written in Basically.  A C++ exception or crash crossing back is a bug and terminates the program
 * Calling a foreign function is an unsafe operation, so it can only be done inside an `unsafe` function (see [unsafe](#unsafe))
@@ -715,6 +731,20 @@ endfunction
 ```
 
 * The compiler links an executable with the libraries a program uses (see [Compiling](#compiling)).  Its IR and object files also name them, in LLVM's `llvm.dependent-libraries`, which `lld` links by itself.  Other linkers need them on the command line
+
+### System Calls
+* `std.sys.Syscall( number, a1, …, a6 )` calls the operating system directly, without C.  The arguments a system call does not take can be left out.  It gives what the system call gives: on Linux, a negative errno for an error
+* System call numbers differ by operating system and CPU.  Linux on x86-64, AArch64 and RISC-V 64 has it.  On other targets a program that uses it does not compile; one that does not is unaffected
+* Calling it is an unsafe operation, as is `std.sys.Address( values )`, which gives the address of an array's elements as an `Int64`, for a system call to read or write.  The array owns its elements first, so that they can be written to.  The address is valid until the array changes size or ends
+* `std.sys.Address( h )` gives the address a `Handle` holds, and `std.sys.ToHandle( address )` a `Handle` holding an address, such as memory from `mmap`
+```basic
+unsafe function Main( args as String[] ) as Int32
+  var text = "Hello from the kernel\n".CodeUnits( )
+  ' write( 1, text, size ), which is system call 1 on x86-64 Linux
+  std.sys.Syscall( 1, 1, std.sys.Address( text ), text.Size( ) )
+  return 0
+endfunction
+```
 
 ### Reflection and FFI
 * C headers could be read directly via clang to generate `declare`s and matching classes

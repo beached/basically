@@ -428,6 +428,17 @@ namespace daw::basically::compile {
 		}
 	} // namespace
 
+	void target_names( std::string const &triple, std::string &arch, std::string &os ) {
+		auto const t = llvm::Triple( triple );
+		arch = llvm::Triple::getArchTypeName( t.getArch( ) ).str( );
+		// Apple's names its systems darwin and macosx; macos is what people say
+		if( t.isMacOSX( ) ) {
+			os = "macos";
+		} else {
+			os = llvm::Triple::getOSTypeName( t.getOS( ) ).str( );
+		}
+	}
+
 	bool target_layout( emit_options const &options, std::string &triple,
 	                    std::string &data_layout ) {
 		auto target_triple = llvm::Triple( );

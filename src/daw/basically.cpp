@@ -174,17 +174,20 @@ int main( int argc, char **argv ) {
 		std::cout << daw::basically::ast::to_json( ast ) << '\n';
 		return 0;
 	}
-	auto program = daw::basically::check::check_program( *ast );
+	if( not daw::basically::compile::target_layout( options, compile_options.triple,
+	                                                compile_options.data_layout ) ) {
+		return 1;
+	}
+	auto check_options = daw::basically::check::check_options( );
+	daw::basically::compile::target_names( compile_options.triple, check_options.target_arch,
+	                                       check_options.target_os );
+	auto program = daw::basically::check::check_program( *ast, check_options );
 	for( auto const &warning : program->warnings ) {
 		std::cerr << "Warning: " << warning << '\n';
 	}
 	if( not program->main and options.kind == OutputKind::Executable ) {
 		std::cerr << "Error: there is no Main, so this is a library.  Use -c, -S or "
 		             "--emit-llvm\n";
-		return 1;
-	}
-	if( not daw::basically::compile::target_layout( options, compile_options.triple,
-	                                                compile_options.data_layout ) ) {
 		return 1;
 	}
 	compile_options.source_path = path;
