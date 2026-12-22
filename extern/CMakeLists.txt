@@ -37,8 +37,9 @@ install( FILES "${utf8proc_SOURCE_DIR}/LICENSE.md" DESTINATION lib/basically REN
 add_library( basically_utf8proc SHARED "${utf8proc_SOURCE_DIR}/utf8proc.c" )
 set_target_properties( basically_utf8proc PROPERTIES OUTPUT_NAME utf8proc C_VISIBILITY_PRESET hidden )
 target_compile_definitions( basically_utf8proc PRIVATE UTF8PROC_EXPORTS )
-# It is third party C, so the project's C++ warning options do not apply
-set_property( TARGET basically_utf8proc PROPERTY COMPILE_OPTIONS "" )
+# It is third party C, so the project's C++ warning options do not apply.  It
+# becomes part of programs, so it is optimized even when the compiler is not
+set_property( TARGET basically_utf8proc PROPERTY COMPILE_OPTIONS -O2 )
 target_include_directories( basically_utf8proc PUBLIC "${utf8proc_SOURCE_DIR}" )
 
 # UTF8PROC_STATIC and hidden keep a program from exporting it to the shared
@@ -46,4 +47,4 @@ target_include_directories( basically_utf8proc PUBLIC "${utf8proc_SOURCE_DIR}" )
 add_library( basically_utf8proc_static STATIC "${utf8proc_SOURCE_DIR}/utf8proc.c" )
 set_target_properties( basically_utf8proc_static PROPERTIES C_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON )
 target_compile_definitions( basically_utf8proc_static PRIVATE UTF8PROC_STATIC )
-set_property( TARGET basically_utf8proc_static PROPERTY COMPILE_OPTIONS -ffunction-sections -fdata-sections )
+set_property( TARGET basically_utf8proc_static PROPERTY COMPILE_OPTIONS -O2 -ffunction-sections -fdata-sections )

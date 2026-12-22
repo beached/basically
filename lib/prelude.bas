@@ -437,6 +437,9 @@ class String
 	private cache var starts as Int64[]
 	private cache var cursor = 0
 	private cache var cursorOffset = 0
+	' Whether the units are in normalization form C, so that they are compared as
+	' they are: 1 when they are, 2 when they are not, and 0 when that is not known
+	private cache var normal = 0
 
 	function String( )
 	endfunction
@@ -551,6 +554,7 @@ class String
 		endif
 		units.append_all( other.units )
 		count = -1
+		normal = 0
 	endfunction
 
 	function append( value as Char )
@@ -588,6 +592,7 @@ class String
 			ascii = false
 		endif
 		count = -1
+		normal = 0
 	endoperator
 
 	' Finds count and starts, when they are not known
@@ -659,6 +664,26 @@ class String
 		return __utf8proc_NFC( units )
 	endfunction
 
+	' Whether normalized( ) would be the units.  Most text is, and finding out
+	' takes as long as normalizing it, so that is only done once
+	private function is_normal( ) as Boolean
+		if ascii then
+			return true
+		endif
+		if normal = 0 then
+			find_normal( )
+		endif
+		return normal = 1
+	endfunction
+
+	private function find_normal( )
+		if __CompareUnits( units, __utf8proc_NFC( units ) ) = 0 then
+			normal = 1
+		else
+			normal = 2
+		endif
+	endfunction
+
 	' Writes the text and a new line to a file, without copying it.  Gives FALSE
 	' when it fails
 	function __WriteLine( file as Int32 ) as Boolean
@@ -693,7 +718,7 @@ class String
 	endfunction
 
 	function __Compare( other as String ) as Int32
-		if ascii and other.ascii then
+		if is_normal( ) and other.is_normal( ) then
 			return __CompareUnits( units, other.units )
 		endif
 		return __CompareUnits( normalized( ), other.normalized( ) )

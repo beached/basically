@@ -75,6 +75,7 @@ endfunction
   * The elements of a `String` are `Char`s, user-perceived characters.  `s[i]` is the `i`th `Char` and `s.size()` is the number of `Char`s, e.g. `"é"` has a `size()` of 1 whether it is stored as one code point or as `e` followed by a combining accent
   * `s.code_points()` and `s.code_units()` give the string's code points and its UTF-8 code units, as `CodePoint[]` and `Char8[]`
   * Equality compares text: canonically equivalent strings are equal, such as the two forms of `"é"` above.  Ordering compares the strings' normalized code points and is not locale aware
+  * A `String` remembers whether it is already normalized, as most text is, so only the first comparison of each has to find out.  After that their code units are compared directly.  Changing the string makes it forget
   * Character boundaries and equivalence follow the Unicode version the compiler was built with
   * `s[i]` and `size()` do not rescan the string each time.  A string records when it is all ASCII without `"\r\n"`, in which case each unit is a `Char`; otherwise the first use of `size()` or `s[i]` goes through it once, and caches its `Char` count and the offset of every 64th `Char`.  It also remembers where the last `Char` used ends, so using them in order does not search for them.  Changing a string discards these.  `foreach c in s` takes constant time per `Char`
   * `s[i] = c` replaces a `Char`, `s.append( x )` adds a `String` or a `Char`, and `+` joins a `String` with either
