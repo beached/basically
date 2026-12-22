@@ -1001,6 +1001,8 @@ namespace daw::basically::check {
 				} catch( impl::compile_error const & ) {
 				}
 				pending_constants.resize( std::min( pending_constants.size( ), saved_pending ) );
+				// What was checked during the attempt may refer to what it set aside
+				checked_expressions.clear( );
 				ctx = saved_ctx;
 				if( ctx ) {
 					ctx->scopes.resize( saved_scopes );
@@ -4376,9 +4378,30 @@ namespace daw::basically::check {
 				fail( std::format( "A {} is not supported yet", node_kind( e ) ) );
 			}
 
+			/// What an expression checked as, in a function context with a hint.
+			/// Choosing an overload checks its arguments again, and each of them
+			/// its own, so without this a chain like a + b + c + ... takes time
+			/// exponential in its length.  It holds within one statement
+			struct checked_expression {
+				function_context const *context;
+				TypePtr result;
+			};
+			std::map<std::pair<ASTNodeExpression const *, TypePtr>, checked_expression> checked_expressions{ };
+
 			TypePtr check_expr( ASTNodeExpression &e, TypePtr hint ) {
 				auto const *any_allowed_here = std::exchange( any_allowed, nullptr );
-				auto t = check_expr_impl( e, hint );
+				auto t = [&] {
+					auto const key = std::pair{ static_cast<ASTNodeExpression const *>( &e ), hint };
+					if( auto it = checked_expressions.find( key );
+					    it != checked_expressions.end( ) and it->second.context == ctx and
+					    e.checked_type == it->second.result ) {
+						// Its checked_type is what the last check gave, whatever its hint
+						return it->second.result;
+					}
+					auto result = check_expr_impl( e, hint );
+					checked_expressions[key] = checked_expression{ ctx, result };
+					return result;
+				}( );
 				fail_if( is_any( t ) and &e != any_allowed_here,
 				         "An Any can only be thrown again with THROW, tested with IS, or be the "
 				         "value of a SWITCH whose CASEs are types" );
@@ -5131,6 +5154,7 @@ namespace daw::basically::check {
 			}
 
 			void check_stmt( ASTNode &n ) {
+				checked_expressions.clear( );
 				auto const here = impl::location_scope( n.line, n.file == ast::SourceFile::Prelude );
 				if( auto *p = dynamic_cast<ASTNodeBlock *>( &n ); p ) {
 					ctx->scopes.emplace_back( );
