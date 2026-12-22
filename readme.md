@@ -542,10 +542,12 @@ endclass
 | `std.refl.member( value, m )` | In a `foreach` over `std.refl.members`, the member of `value` that `m` stands for.  It can be read, assigned to and passed as `mutable` |
 | `std.refl.elementtype( T )` | The element type of an array type, used where a type is written |
 | `std.refl.rank( T )` | The number of dimensions of an array type, as an `Int64` constant |
+| `std.refl.valid( expression )` | A `Boolean` constant: `true` if the expression checks, including the generic functions it calls, for these types.  It is not evaluated |
 | `x is T` | `true` if `x` is of type `T`.  When `x` is an `Any`, inside the `if` branch `x` has type `T` |
 
 * `foreach m in std.refl.members( T )` copies its body for each member when compiling, as a `foreach` over a pack does.  In each copy, `m.name` is the member's name, `std.refl.typeof( m )` its type and `std.refl.typename( m )` its type's name.  `break` and `continue` work as in any loop.  `std.refl.member_functions` gives only `.name`
-* `typename`, `hasmember`, `rank` and `m.name` are answered when compiling, so an `if` on them, or on a comparison of them with a constant, is decided by types: the branch not taken is not checked
+* `std.refl.valid( a + b )` asks whether an operator, call, conversion or member exists for the types at hand, e.g. `valid( x.Length( ) )` or `valid( Describe( x ) )`.  An error anywhere in checking it, including in the body of a generic function it calls, makes it `false`, and calling that function for real still reports the error
+* `typename`, `hasmember`, `rank`, `valid` and `m.name` are answered when compiling, so an `if` on them, or on a comparison of them with a constant, is decided by types: the branch not taken is not checked
 * Reflection sees classes, their member variables and their member functions.  `private` members are only visible to reflection inside the class itself
 
 ```basic

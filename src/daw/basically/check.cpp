@@ -191,6 +191,9 @@ namespace daw::basically::check {
 			/// The expression being checked that can be an Any: the value of a
 			/// THROW, IS or SWITCH
 			ASTNodeExpression const *any_allowed = nullptr;
+			/// Typed copies of generic functions that std.refl.valid found do not
+			/// check, kept so that nothing refers to freed memory, but not generated
+			std::vector<ast::ASTNodeStatementFunctionUserPtr> discarded{ };
 
 			// ************************************************************
 			// Errors
@@ -811,6 +814,89 @@ namespace daw::basically::check {
 				return false;
 			}
 
+			/// Whether an expression checks, for std.refl.valid: whether checking
+			/// it, and the typed copies of generic functions it needs, finds no
+			/// error.  After an error, what checking it changed is undone: copies
+			/// that did not finish are put aside, and the states of the functions
+			/// and classes it was in are restored
+			[[nodiscard]] bool checks( ASTNodeExpression &e ) {
+				auto const saved_states = states;
+				auto const saved_member_states = member_states;
+				auto const saved_copyable_states = copyable_states;
+				auto const saved_instances = prog.instances.size( );
+				auto const saved_warnings = prog.warnings.size( );
+				auto *const saved_ctx = ctx;
+				auto const saved_scopes = ctx ? ctx->scopes.size( ) : 0U;
+				auto const saved_catches = ctx ? ctx->catches.size( ) : 0U;
+				auto const saved_allow_any = allow_any;
+				auto const *const saved_any_allowed = any_allowed;
+				auto const saved_owner = const_owner;
+				auto *const saved_expansion = ast::current_expansion;
+				try {
+					(void)check_expr( e, nullptr );
+					return true;
+				} catch( impl::compile_error const & ) {
+				}
+				ctx = saved_ctx;
+				if( ctx ) {
+					ctx->scopes.resize( saved_scopes );
+					ctx->catches.resize( saved_catches );
+				}
+				allow_any = saved_allow_any;
+				any_allowed = saved_any_allowed;
+				const_owner = saved_owner;
+				ast::current_expansion = saved_expansion;
+				prog.warnings.resize( saved_warnings );
+				// What was being checked when the error came is checked again when
+				// needed, and then reports it
+				auto restore = []( auto &now, auto const &before ) {
+					for( auto it = now.begin( ); it != now.end( ); ) {
+						if( it->second == CheckState::Done ) {
+							++it;
+						} else if( auto b = before.find( it->first ); b != before.end( ) ) {
+							it->second = b->second;
+							++it;
+						} else {
+							it = now.erase( it );
+						}
+					}
+				};
+				auto unfinished = std::set<ASTNodeStatementFunctionUser const *>( );
+				for( std::size_t n = saved_instances; n < prog.instances.size( ); ++n ) {
+					auto const *f = prog.instances[n].get( );
+					if( auto it = states.find( f ); it == states.end( ) or it->second != CheckState::Done ) {
+						unfinished.insert( f );
+					}
+				}
+				restore( states, saved_states );
+				restore( member_states, saved_member_states );
+				restore( copyable_states, saved_copyable_states );
+				for( auto const *f : unfinished ) {
+					states.erase( f );
+				}
+				auto drop_cached = [&]( auto &cache ) {
+					for( auto it = cache.begin( ); it != cache.end( ); ) {
+						it = unfinished.contains( it->second ) ? cache.erase( it ) : std::next( it );
+					}
+				};
+				drop_cached( instance_cache );
+				drop_cached( expansions );
+				std::erase_if( callables, [&]( callable const &c ) { return unfinished.contains( c.function ); } );
+				auto kept = daw::vector<ast::ASTNodeStatementFunctionUserPtr>( );
+				for( std::size_t n = saved_instances; n < prog.instances.size( ); ++n ) {
+					if( unfinished.contains( prog.instances[n].get( ) ) ) {
+						discarded.push_back( std::move( prog.instances[n] ) );
+					} else {
+						kept.push_back( std::move( prog.instances[n] ) );
+					}
+				}
+				prog.instances.resize( saved_instances );
+				for( auto &f : kept ) {
+					prog.instances.push_back( std::move( f ) );
+				}
+				return false;
+			}
+
 			/// A reflection query that gives a value: its answer is a literal,
 			/// which is checked and generated in its place
 			[[nodiscard]] TypePtr check_reflection( ASTNodeExpressionReflection &r ) {
@@ -829,7 +915,9 @@ namespace daw::basically::check {
 					fail( "std.refl.member( value, m ) needs m to be the variable of a FOREACH over "
 					      "std.refl.members" );
 				}
-				if( q == "name" ) {
+				if( q == "valid" ) {
+					r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( checks( *r.params[0] ) );
+				} else if( q == "name" ) {
 					// m.name in a FOREACH over std.refl.members
 					r.value = daw::make_unique<ASTNodeExpressionValueString>(
 					  dynamic_cast<ASTNodeExpressionValueString const &>( *r.params[0] ).value );

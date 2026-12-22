@@ -250,13 +250,13 @@ namespace daw::basically::parser {
 			constexpr known queries[] = {
 			  { "typeof", 1, false },      { "typename", 1, false },        { "hasmember", 2, false },
 			  { "members", 1, true },      { "member_functions", 1, true }, { "member", 2, false },
-			  { "elementtype", 1, true },  { "rank", 1, true } };
+			  { "elementtype", 1, true },  { "rank", 1, true },              { "valid", 1, false } };
 			auto const *q = std::find_if( std::begin( queries ), std::end( queries ),
 			                              [&]( known const &k ) { return k.name == query; } );
 			daw_fail_if( q == std::end( queries ),
 			             std::format( "std.refl.{} is not a reflection query.  They are typeof, "
 			                          "typename, hasmember, members, member_functions, member, "
-			                          "elementtype and rank",
+			                          "elementtype, rank and valid",
 			                          query ) );
 			auto args = daw::vector<ast::ASTNodeExpressionPtr>( );
 			if( q->takes_type ) {
