@@ -525,9 +525,10 @@ endfunction
 |--------|--------|
 | `-o file` | The file to write.  `-` is standard output |
 | `-c` | Writes an object file, `hello.o` |
-| `-S` | Writes assembly, `hello.s` |
+| `-S` | Writes assembly, `hello.s`.  With `-g`, each source line is a comment before its instructions |
 | `--emit-llvm` | Writes LLVM IR, `hello.ll` |
-| `-g` | Debug information, to run the program in a debugger |
+| `-g` | Debug information, to run the program in a debugger.  For a program it is put in a file of its own: `hello.debug` on Linux, `hello.dSYM` on macOS |
+| `-gnosplit` | With `-g`, keeps the debug information in the program |
 | `-O0` `-O1` `-O2` `-O3` `-Os` `-Oz` | How much to optimize, as with clang.  The default is `-O0` |
 | `--target=triple` | The target, such as `aarch64-linux-gnu` or `wasm32`.  The default is the machine the compiler runs on |
 | `-march=cpu`, `-mcpu=cpu` | The CPU, such as `znver4`.  `native` is the machine the compiler runs on, with all of its features.  It is the default without `--target`, when LLVM knows the CPU, as it does for x86 and most AArch64.  `generic` makes code that runs on any CPU of the target, for programs that are run elsewhere |
@@ -541,6 +542,8 @@ endfunction
 * `-g` adds debug information, so that the program can be run in a debugger such as gdb or lldb, stopping on lines of its source and of the prelude, and showing the calls that led there and the values of variables and parameters
   * Debuggers know no Basically, so values are shown, and written in expressions, as C structs: `p.x` is a member and `name.units` is a `String`'s units.  An array is its `elements`, `size` and `capacity`, so `values.elements[0]@values.size` shows all of its elements
   * A member function is shown as `Class::Function`, and `self` is the object
+  * gdb's `disassemble /s` shows each source line with the instructions made for it, as `-S -g` does
+  * The debugger finds `hello.debug` from the program, which names it, when the two are in the same directory.  So the program can be shipped without it.  On Windows it will be a `.pdb` file, which is not implemented yet
 
 ## Core and Standard Library
 * As much of the language as possible is written in Basically.  The compiler provides a small core, and everything else is defined in the prelude, `lib/prelude.bas`, which is parsed before user code

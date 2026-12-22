@@ -32,7 +32,11 @@ namespace {
 		     "  --ast               prints the syntax tree as JSON\n"
 		     "Code generation:\n"
 		     "  -g                  debug information, to run the program in a\n"
-		     "                      debugger such as gdb or lldb\n"
+		     "                      debugger such as gdb or lldb.  For a program\n"
+		     "                      it is put in program.debug on Linux, and in\n"
+		     "                      program.dSYM on macOS\n"
+		     "  -gnosplit           with -g, keeps the debug information in the\n"
+		     "                      program\n"
 		     "  -O0 -O1 -O2 -O3 -Os -Oz\n"
 		     "                      how much to optimize; the default is -O0\n"
 		     "  --target=triple     the target, such as aarch64-linux-gnu; the default\n"
@@ -100,6 +104,9 @@ int main( int argc, char **argv ) {
 			allow_reserved = true;
 		} else if( arg == "-g" ) {
 			compile_options.debug = true;
+			options.debug = true;
+		} else if( arg == "-gnosplit" ) {
+			options.split_debug = false;
 		} else if( arg == "-c" ) {
 			object = true;
 		} else if( arg == "-S" ) {

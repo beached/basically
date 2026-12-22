@@ -14,10 +14,17 @@
 #include <llvm/IR/Module.h>
 #include <llvm/IR/Verifier.h>
 #include <llvm/IRReader/IRReader.h>
+#include <llvm/MC/MCAsmInfo.h>
+#include <llvm/ObjCopy/ConfigManager.h>
+#include <llvm/ObjCopy/ObjCopy.h>
+#include <llvm/Object/Binary.h>
 #include <llvm/MC/TargetRegistry.h>
 #include <llvm/Passes/PassBuilder.h>
+#include <llvm/ADT/StringExtras.h>
+#include <llvm/Support/CRC.h>
 #include <llvm/Support/FileSystem.h>
 #include <llvm/Support/MemoryBuffer.h>
+#include <llvm/Support/Path.h>
 #include <llvm/Support/Program.h>
 #include <llvm/Support/SourceMgr.h>
 #include <llvm/Support/TargetSelect.h>
@@ -27,7 +34,9 @@
 #include <llvm/TargetParser/Host.h>
 #include <llvm/TargetParser/Triple.h>
 
+#include <cctype>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -133,6 +142,141 @@ namespace daw::basically::compile {
 			return not out.has_error( ) or fail( "cannot write " + path );
 		}
 
+		/// The lines of each source file the assembly names, read when first
+		/// needed.  A file that cannot be read has no lines
+		class source_lines {
+			std::map<std::string, std::vector<std::string>> files{ };
+
+		public:
+			[[nodiscard]] std::string const *line( std::string const &path, unsigned number ) {
+				auto it = files.find( path );
+				if( it == files.end( ) ) {
+					auto lines = std::vector<std::string>( );
+					if( auto buffer = llvm::MemoryBuffer::getFile( path ); buffer ) {
+						auto text = ( *buffer )->getBuffer( );
+						while( not text.empty( ) ) {
+							auto const [first, rest] = text.split( '\n' );
+							lines.emplace_back( first.rtrim( "\r" ) );
+							text = rest;
+						}
+					}
+					it = files.emplace( path, std::move( lines ) ).first;
+				}
+				if( number == 0 or number > it->second.size( ) ) {
+					return nullptr;
+				}
+				return &it->second[number - 1];
+			}
+		};
+
+		/// The quoted strings of an assembler directive, in order
+		[[nodiscard]] std::vector<std::string> quoted( llvm::StringRef text ) {
+			auto result = std::vector<std::string>( );
+			while( true ) {
+				auto const open = text.find( '"' );
+				if( open == llvm::StringRef::npos ) {
+					return result;
+				}
+				auto const close = text.find( '"', open + 1 );
+				if( close == llvm::StringRef::npos ) {
+					return result;
+				}
+				result.emplace_back( text.slice( open + 1, close ) );
+				text = text.drop_front( close + 1 );
+			}
+		}
+
+		/// Puts each source line, as a comment, before the instructions made
+		/// for it: where a .loc directive names a different line than the one
+		/// before.  Assembly without debug info has no .loc directives, so is
+		/// unchanged
+		[[nodiscard]] std::string with_source( llvm::StringRef assembly,
+		                                       llvm::StringRef comment ) {
+			auto sources = source_lines( );
+			auto files = std::map<unsigned, std::string>( );
+			auto result = std::string( );
+			result.reserve( assembly.size( ) * 2 );
+			auto shown_file = 0U;
+			auto shown_line = 0U;
+			while( not assembly.empty( ) ) {
+				auto const [line, rest] = assembly.split( '\n' );
+				assembly = rest;
+				auto code = line.ltrim( );
+				if( not line.empty( ) and line == code and line.ends_with( ":" ) ) {
+					// A label: a jump can arrive here, so the line is shown again
+					shown_line = 0;
+				}
+				if( code.consume_front( ".file" ) and not code.empty( ) and
+				    std::isspace( static_cast<unsigned char>( code.front( ) ) ) ) {
+					// .file N "directory" "name", or .file N "path"
+					auto number = 0U;
+					auto fields = code.ltrim( );
+					if( not fields.consumeInteger( 10, number ) ) {
+						auto const names = quoted( fields );
+						if( names.size( ) >= 2 ) {
+							files[number] = names[0] + "/" + names[1];
+						} else if( names.size( ) == 1 ) {
+							files[number] = names[0];
+						}
+					}
+				} else if( auto loc = line.ltrim( ); loc.consume_front( ".loc" ) ) {
+					// .loc N line column ...
+					auto file = 0U;
+					auto number = 0U;
+					loc = loc.ltrim( );
+					if( not loc.consumeInteger( 10, file ) ) {
+						loc = loc.ltrim( );
+						if( not loc.consumeInteger( 10, number ) and number != 0 and
+						    ( file != shown_file or number != shown_line ) ) {
+							if( auto const it = files.find( file ); it != files.end( ) ) {
+								if( auto const *text = sources.line( it->second, number ); text ) {
+									auto const name = llvm::sys::path::filename( it->second );
+									result += '\t';
+									result += comment;
+									result += ' ';
+									result += name;
+									result += ':';
+									result += std::to_string( number );
+									result += ": ";
+									result += llvm::StringRef( *text ).trim( );
+									result += '\n';
+									shown_file = file;
+									shown_line = number;
+								}
+							}
+						}
+					}
+				}
+				result += line;
+				result += '\n';
+			}
+			return result;
+		}
+
+		/// Writes the module as assembly to path, with the source lines as
+		/// comments
+		[[nodiscard]] bool write_assembly( llvm::Module &module, llvm::TargetMachine &machine,
+		                                   std::string const &path ) {
+			auto assembly = llvm::SmallString<0>( );
+			{
+				auto buffer = llvm::raw_svector_ostream( assembly );
+				auto passes = llvm::legacy::PassManager( );
+				if( machine.addPassesToEmitFile( passes, buffer, nullptr,
+				                                 llvm::CodeGenFileType::AssemblyFile ) ) {
+					return fail( "the target cannot write this kind of file" );
+				}
+				passes.run( module );
+			}
+			auto error = std::error_code( );
+			auto out = llvm::raw_fd_ostream( path, error, llvm::sys::fs::OF_Text );
+			if( error ) {
+				return fail( "cannot write " + path + ": " + error.message( ) );
+			}
+			out << with_source( assembly.str( ), machine.getMCAsmInfo( )->getCommentString( ) );
+			out.flush( );
+			return not out.has_error( ) or fail( "cannot write " + path );
+		}
+
 		[[nodiscard]] std::vector<std::string> split_dirs( std::string const &dirs ) {
 			auto result = std::vector<std::string>( );
 			auto start = std::size_t{ 0 };
@@ -147,6 +291,79 @@ namespace daw::basically::compile {
 				start = end + 1;
 			}
 			return result;
+		}
+
+		/// Moves the debug information of an ELF program to program.debug, and
+		/// leaves a link to it in the program, with the CRC of the file.  gdb
+		/// and lldb look for the file next to the program
+		[[nodiscard]] bool split_elf( std::string const &program ) {
+			auto const debug_path = program + ".debug";
+			auto status = llvm::sys::fs::file_status( );
+			if( auto ec = llvm::sys::fs::status( program, status ); ec ) {
+				return fail( "cannot read " + program + ": " + ec.message( ) );
+			}
+			auto const stripped = program + ".stripped";
+			{
+				auto input = llvm::object::createBinary( program );
+				if( not input ) {
+					return fail( "cannot read " + program + ": " +
+					             llvm::toString( input.takeError( ) ) );
+				}
+				auto copy = [&]( llvm::objcopy::ConfigManager const &config,
+				                 std::string const &path ) {
+					auto error = std::error_code( );
+					auto out = llvm::raw_fd_ostream( path, error, llvm::sys::fs::OF_None );
+					if( error ) {
+						return fail( "cannot write " + path + ": " + error.message( ) );
+					}
+					if( auto e = llvm::objcopy::executeObjcopyOnBinary( config, *input->getBinary( ),
+					                                                    out ) ) {
+						return fail( "cannot split the debug information: " +
+						             llvm::toString( std::move( e ) ) );
+					}
+					out.close( );
+					return not out.has_error( ) or fail( "cannot write " + path );
+				};
+				auto keep = llvm::objcopy::ConfigManager( );
+				keep.Common.OnlyKeepDebug = true;
+				if( not copy( keep, debug_path ) ) {
+					return false;
+				}
+				auto debug_file = llvm::MemoryBuffer::getFile( debug_path );
+				if( not debug_file ) {
+					return fail( "cannot read " + debug_path );
+				}
+				auto const name = std::string( llvm::sys::path::filename( debug_path ) );
+				auto strip = llvm::objcopy::ConfigManager( );
+				strip.Common.StripDebug = true;
+				strip.Common.AddGnuDebugLink = name;
+				strip.Common.GnuDebugLinkCRC32 =
+				  llvm::crc32( llvm::arrayRefFromStringRef( ( *debug_file )->getBuffer( ) ) );
+				if( not copy( strip, stripped ) ) {
+					return false;
+				}
+			}
+			// Still a program that can run
+			(void)llvm::sys::fs::setPermissions( stripped, status.permissions( ) );
+			if( auto ec = llvm::sys::fs::rename( stripped, program ); ec ) {
+				return fail( "cannot write " + program + ": " + ec.message( ) );
+			}
+			return true;
+		}
+
+		/// Puts the debug information of a macOS program in program.dSYM, as
+		/// clang does.  It is left in the object files, which are removed
+		[[nodiscard]] bool make_dsym( std::string const &program ) {
+			auto dsymutil = llvm::sys::findProgramByName( "dsymutil" );
+			if( not dsymutil ) {
+				return fail( "cannot find dsymutil, which makes program.dSYM" );
+			}
+			auto const args = std::vector<llvm::StringRef>{ "dsymutil", program };
+			auto message = std::string( );
+			if( llvm::sys::ExecuteAndWait( *dsymutil, args, std::nullopt, { }, 0, 0, &message ) != 0 ) {
+				return fail( "dsymutil failed" + ( message.empty( ) ? std::string( ) : ": " + message ) );
+			}
+			return true;
 		}
 
 		/// Links the object file into an executable with the linker
@@ -274,20 +491,36 @@ namespace daw::basically::compile {
 			return true;
 		}
 		case OutputKind::Assembly:
-			return write_code( *module, *machine, llvm::CodeGenFileType::AssemblyFile,
-			                   options.output );
+			return write_assembly( *module, *machine, options.output );
 		case OutputKind::Object:
 			return write_code( *module, *machine, llvm::CodeGenFileType::ObjectFile,
 			                   options.output );
 		case OutputKind::Executable: {
-			auto object = llvm::SmallString<128>( );
-			if( auto ec = llvm::sys::fs::createTemporaryFile( "basically", "o", object ); ec ) {
-				return fail( "cannot make a temporary file: " + ec.message( ) );
+			bool const debug = options.debug;
+			bool const darwin = triple.isOSDarwin( );
+			// A macOS program's debugger reads the object file, so it is kept
+			// when the debug information is not put in program.dSYM
+			bool const keep_object = debug and darwin and not options.split_debug;
+			auto path = options.output + ".o";
+			if( not keep_object ) {
+				auto object = llvm::SmallString<128>( );
+				if( auto ec = llvm::sys::fs::createTemporaryFile( "basically", "o", object ); ec ) {
+					return fail( "cannot make a temporary file: " + ec.message( ) );
+				}
+				path = std::string( object.str( ) );
 			}
-			auto const path = std::string( object.str( ) );
-			bool const ok = write_code( *module, *machine, llvm::CodeGenFileType::ObjectFile, path ) and
-			                link( *module, path, options );
-			(void)llvm::sys::fs::remove( path );
+			bool ok = write_code( *module, *machine, llvm::CodeGenFileType::ObjectFile, path ) and
+			          link( *module, path, options );
+			if( ok and debug and options.split_debug ) {
+				if( darwin ) {
+					ok = make_dsym( options.output );
+				} else if( triple.isOSBinFormatELF( ) ) {
+					ok = split_elf( options.output );
+				}
+			}
+			if( not keep_object ) {
+				(void)llvm::sys::fs::remove( path );
+			}
 			return ok;
 		}
 		}

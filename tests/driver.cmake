@@ -56,6 +56,19 @@ endforeach()
 expect_in( attributes.ll "nounwind uwtable" )
 expect_in( hello_world.s ".cfi_startproc" )
 
+# With -g, -S puts each source line before its instructions as a comment.
+# Without -g there are no lines to show
+compile( -S -g -o source.s )
+expect_in( source.s "# hello_world.bas:4: std.io.Print( \"Hello, World!\" )" )
+compile( -S -g --target=aarch64-linux-gnu -o source_arm.s )
+expect_in( source_arm.s "// hello_world.bas:4: std.io.Print( \"Hello, World!\" )" )
+compile( -S -o plain.s )
+file( READ "${WORK_DIR}/plain.s" plain )
+string( FIND "${plain}" "hello_world.bas:" found )
+if( NOT found EQUAL -1 )
+	message( FATAL_ERROR "-S without -g has source comments" )
+endif()
+
 # -o - writes to standard output
 compile( --emit-llvm -o - )
 string( FIND "${compile_output}" "target triple" found )

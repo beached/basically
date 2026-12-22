@@ -35,6 +35,12 @@ namespace daw::basically::compile {
 		std::string linker = "cc";
 		/// For linking: more directories to search for LIB libraries
 		std::vector<std::string> library_dirs{ };
+		/// For linking a program with debug information: whether it goes in a
+		/// file of its own, which debuggers find from the program.  That is
+		/// program.debug on Linux and other ELF targets, and program.dSYM on
+		/// macOS.  Otherwise it stays in the program, or on macOS in program.o
+		bool debug = false;
+		bool split_debug = true;
 	};
 
 	/// The target's triple and data layout, for compile( ).  Returns false,

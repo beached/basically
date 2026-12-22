@@ -199,8 +199,32 @@ namespace daw::basically::compile {
 	}
 
 	void generate_code_state::debug_finish( ) {
-		if( debug ) {
-			debug->finalize( );
+		if( not debug ) {
+			return;
 		}
+		// The functions the compiler makes, such as C's main and the copy and
+		// destroy functions, have no source.  They are given one with no line,
+		// as are their instructions.  Otherwise the lines of code inlined into
+		// them are lost, which at -O2 would be all of Main
+		auto *type = debug->createSubroutineType( debug->getOrCreateTypeArray( { } ) );
+		for( auto &f : *module ) {
+			if( f.isDeclaration( ) or f.getSubprogram( ) ) {
+				continue;
+			}
+			auto *sp = debug->createFunction(
+			  debug_program_file, f.getName( ), { }, debug_program_file, 0, type, 0,
+			  llvm::DINode::FlagArtificial | llvm::DINode::FlagPrototyped,
+			  llvm::DISubprogram::SPFlagDefinition | llvm::DISubprogram::SPFlagLocalToUnit );
+			f.setSubprogram( sp );
+			auto *none = llvm::DILocation::get( ctx, 0, 0, sp );
+			for( auto &block : f ) {
+				for( auto &instruction : block ) {
+					if( not instruction.getDebugLoc( ) ) {
+						instruction.setDebugLoc( none );
+					}
+				}
+			}
+		}
+		debug->finalize( );
 	}
 } // namespace daw::basically::compile
