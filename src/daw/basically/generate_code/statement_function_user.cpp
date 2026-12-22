@@ -117,7 +117,8 @@ namespace daw::basically::ast {
 				auto *units = place( 1 );
 				auto *size = state.array_size( state.text_type( ), units );
 				b.CreateCall( state.reserve_functions.at( f.params[1]->checked_type ),
-				              { units, b.CreateAdd( size, llvm::ConstantInt::get( i64, 4 ) ) } );
+				              { units, b.CreateAdd( size, llvm::ConstantInt::get( i64, 4 ) ),
+				                state.first_capacity( f.params[1]->checked_type ) } );
 				auto *end =
 				  b.CreateGEP( llvm::Type::getInt8Ty( ctx ), state.terminated_data( units ), size );
 				auto encode = state.module->getOrInsertFunction(

@@ -2167,6 +2167,11 @@ namespace daw::basically::parser {
 					access = ast::Access::Public;
 				}
 				bool const is_cache = accept( lex_parts, LexTypes::Cache );
+				// A prelude function that is rarely called
+				bool const is_cold = state.file == ast::SourceFile::Prelude and is_word( lex_parts[0], "COLD" );
+				if( is_cold ) {
+					lex_parts.remove_prefix( );
+				}
 				bool const is_unsafe = accept( lex_parts, LexTypes::Unsafe );
 				daw_fail_if( lex_parts[0].type == LexTypes::Let,
 				             "LET is reserved.  Use VAR to declare a variable" );
@@ -2186,6 +2191,7 @@ namespace daw::basically::parser {
 				} else if( accept( lex_parts, LexTypes::Function ) ) {
 					auto func =
 					  parse_statement_function( lex_parts, state, access, is_unsafe );
+					func->is_cold = is_cold;
 					if( func->name.starts_with( '~' ) ) {
 						daw_fail_if( daw::string_view( func->name ).substr( 1 ) != name,
 						             "A destructor must be named after its class" );

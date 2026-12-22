@@ -45,6 +45,7 @@ namespace daw::basically::ast {
 			result->result_type = clone_node( result_type );
 			result->access = access;
 			result->is_unsafe = is_unsafe;
+			result->is_cold = is_cold;
 			result->intrinsic = intrinsic;
 			result->asm_template = asm_template;
 			result->asm_constraints = asm_constraints;

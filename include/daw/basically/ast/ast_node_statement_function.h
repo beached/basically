@@ -119,6 +119,9 @@ namespace daw::basically::ast {
 		ASTNodeExpressionTypeNamePtr result_type{ };
 		Access access = Access::Default;
 		bool is_unsafe = false;
+		/// COLD: rarely called, so never put into its callers, which are then
+		/// small enough to be put into theirs.  Only the prelude can use it
+		bool is_cold = false;
 		/// For a DECLAREd INTRINSIC, the intrinsic that is its body
 		std::string intrinsic{ };
 		/// For the INTRINSIC "asm" of an ASM statement: its template and LLVM's

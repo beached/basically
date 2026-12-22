@@ -291,6 +291,12 @@ namespace daw::basically::compile {
 		builder.SetInsertPoint( done );
 	}
 
+	llvm::Value *generate_code_state::first_capacity( check::TypePtr t ) {
+		constexpr std::uint64_t first_bytes = 64;
+		auto const size = module->getDataLayout( ).getTypeAllocSize( llvm_type( element_of( t ) ) ).getFixedValue( );
+		return builder.getInt64( size == 0 ? 0 : first_bytes / size );
+	}
+
 	void generate_code_state::own_elements( check::TypePtr t, llvm::Value *array ) {
 		if( can_borrow( t ) ) {
 			// The capacity of a borrowing array is less than its size, so Reserve
@@ -302,7 +308,7 @@ namespace daw::basically::compile {
 			auto *owned = llvm::BasicBlock::Create( ctx, "owned", f );
 			builder.CreateCondBr( builder.CreateICmpSLT( capacity, size ), borrowed, owned );
 			builder.SetInsertPoint( borrowed );
-			builder.CreateCall( reserve_functions.at( t ), { array, size } );
+			builder.CreateCall( reserve_functions.at( t ), { array, size, llvm::ConstantInt::get( size->getType( ), 0 ) } );
 			builder.CreateBr( owned );
 			builder.SetInsertPoint( owned );
 		}
@@ -768,7 +774,8 @@ namespace daw::basically::compile {
 		}
 
 		// Reserve makes room for at least count elements.  Growing at least
-		// doubles the capacity, and moves the elements, which copies their bytes
+		// doubles the capacity, and moves the elements, which copies their bytes.
+		// When it grows, there is room for at least least elements
 		{
 			auto *f = reserve_functions.at( t );
 			begin( f );
@@ -779,21 +786,38 @@ namespace daw::basically::compile {
 			auto *done = llvm::BasicBlock::Create( ctx, "done", f );
 			builder.CreateCondBr( builder.CreateICmpSLE( count, capacity ), done, grow );
 			builder.SetInsertPoint( grow );
+			// Moving to larger storage is rare, so it has a function that is not
+			// put into its callers.  They are then small enough to be put into
+			// theirs, such as String.append.  It takes the array's fields and not
+			// its address, which would keep them in memory
+			auto *ptr = llvm::PointerType::getUnqual( ctx );
+			auto *grow_storage = llvm::Function::Create(
+			  llvm::FunctionType::get( ptr, { ptr, i64, i64, i64 }, false ), llvm::Function::InternalLinkage,
+			  t->display_name( ) + ".$grow", module.get( ) );
+			grow_storage->addFnAttr( llvm::Attribute::NoInline );
+			grow_storage->addFnAttr( llvm::Attribute::Cold );
 			auto *size = array_size( t, array );
-			auto *old_storage = array_storage( t, array );
-			auto *old_data = array_data( t, array );
 			auto *doubled = builder.CreateShl( capacity, 1 );
-			auto *new_capacity = builder.CreateSelect( builder.CreateICmpSGT( doubled, count ),
-			                                           doubled, count, "new.capacity" );
-			auto *data = allocate_elements( t, new_capacity );
-			builder.CreateMemCpy( data, llvm::MaybeAlign( ), old_data, llvm::MaybeAlign( ),
-			                      builder.CreateMul( size, element_size ) );
-			free_elements( old_storage, capacity );
+			auto *larger_count =
+			  builder.CreateSelect( builder.CreateICmpSGT( doubled, count ), doubled, count );
+			auto *least = f->getArg( 2 );
+			auto *new_capacity = builder.CreateSelect( builder.CreateICmpSGT( larger_count, least ),
+			                                           larger_count, least, "new.capacity" );
+			auto *data = builder.CreateCall(
+			  grow_storage, { array_storage( t, array ), size, capacity, new_capacity }, "data" );
 			store_array( array, data, size, new_capacity );
 			terminate( t, array );
 			builder.CreateBr( done );
 			builder.SetInsertPoint( done );
 			builder.CreateRetVoid( );
+
+			begin( grow_storage );
+			auto *old_storage = grow_storage->getArg( 0 );
+			auto *larger = allocate_elements( t, grow_storage->getArg( 3 ) );
+			builder.CreateMemCpy( larger, llvm::MaybeAlign( ), old_storage, llvm::MaybeAlign( ),
+			                      builder.CreateMul( grow_storage->getArg( 1 ), element_size ) );
+			free_elements( old_storage, grow_storage->getArg( 2 ) );
+			builder.CreateRet( larger );
 		}
 
 		// Resize destroys the elements past count, or adds default constructed
@@ -822,7 +846,7 @@ namespace daw::basically::compile {
 			}
 			builder.CreateBr( done );
 			builder.SetInsertPoint( grow );
-			builder.CreateCall( reserve_functions.at( t ), { array, count } );
+			builder.CreateCall( reserve_functions.at( t ), { array, count, zero } );
 			auto *data = array_data( t, array );
 			for_range( size, count, false, [&]( llvm::Value *i ) {
 				construct_element( element, element_at( t, data, i ) );
@@ -982,7 +1006,11 @@ namespace daw::basically::compile {
 			set_array_size( t, array, size );
 		};
 		auto reserve = [&]( llvm::Value *count ) {
-			builder.CreateCall( reserve_functions.at( t ), { array, count } );
+			builder.CreateCall( reserve_functions.at( t ), { array, count, zero } );
+		};
+		/// Reserve for elements that are added, which others are likely to follow
+		auto make_room = [&]( llvm::Value *count ) {
+			builder.CreateCall( reserve_functions.at( t ), { array, count, first_capacity( t ) } );
 		};
 		/// Copies count elements from src to uninitialized storage at dst
 		auto copy_elements = [&]( llvm::Value *dst, llvm::Value *src, llvm::Value *count ) {
@@ -1034,7 +1062,7 @@ namespace daw::basically::compile {
 			// works
 			auto *value = prepare_element( element, *m.params[0] );
 			auto *size = array_size( t, array );
-			reserve( builder.CreateAdd( size, one ) );
+			make_room( builder.CreateAdd( size, one ) );
 			place_element( element, value, element_at( t, array_data( t, array ), size ) );
 			set_size( builder.CreateAdd( size, one ) );
 			return nullptr;
@@ -1043,7 +1071,7 @@ namespace daw::basically::compile {
 			auto *values = address_of( *m.params[0] );
 			auto *size = array_size( t, array );
 			auto *count = array_size( t, values );
-			reserve( builder.CreateAdd( size, count ) );
+			make_room( builder.CreateAdd( size, count ) );
 			// Read after reserving, as values can be this array
 			auto *data = array_data( t, array );
 			copy_elements( element_at( t, data, size ), array_data( t, values ), count );
@@ -1055,7 +1083,7 @@ namespace daw::basically::compile {
 			auto *value = prepare_element( element, *m.params[1] );
 			auto *size = array_size( t, array );
 			trap_if( builder.CreateICmpUGT( index, size ), "insert.range" );
-			reserve( builder.CreateAdd( size, one ) );
+			make_room( builder.CreateAdd( size, one ) );
 			auto *data = array_data( t, array );
 			auto *at = element_at( t, data, index );
 			builder.CreateMemMove( element_at( t, data, builder.CreateAdd( index, one ) ),

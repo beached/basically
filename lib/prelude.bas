@@ -596,7 +596,7 @@ class String
 	endoperator
 
 	' Finds count and starts, when they are not known
-	private function find_chars( )
+	private cold function find_chars( )
 		if count >= 0 then
 			return
 		endif
@@ -676,7 +676,7 @@ class String
 		return normal = 1
 	endfunction
 
-	private function find_normal( )
+	private cold function find_normal( )
 		if __CompareUnits( units, __utf8proc_NFC( units ) ) = 0 then
 			normal = 1
 		else

@@ -1328,7 +1328,7 @@ namespace daw::basically::compile {
 			copy_functions[t] = declare( name + ".$copy", 2 );
 			destroy_functions[t] = declare( name + ".$destroy", 1 );
 			reserve_functions[t] = llvm::Function::Create(
-			  llvm::FunctionType::get( void_t, { ptr, llvm::Type::getInt64Ty( ctx ) }, false ),
+			  llvm::FunctionType::get( void_t, { ptr, llvm::Type::getInt64Ty( ctx ), llvm::Type::getInt64Ty( ctx ) }, false ),
 			  llvm::Function::InternalLinkage, name + ".$reserve", module.get( ) );
 			// A count for each dimension
 			auto resize_params = std::vector<llvm::Type *>( t->rank + 1U, llvm::Type::getInt64Ty( ctx ) );
@@ -1916,6 +1916,10 @@ namespace daw::basically::compile {
 			                                   generate_code_state::mangled_name( *f ),
 			                                   state.module.get( ) );
 			state.functions[f] = fn;
+			if( f->is_cold ) {
+				fn->addFnAttr( llvm::Attribute::NoInline );
+				fn->addFnAttr( llvm::Attribute::Cold );
+			}
 			// No other pointer reaches what these point to during the call, which
 			// lets LLVM keep their values in registers across stores through
 			// other pointers:

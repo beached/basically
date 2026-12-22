@@ -395,6 +395,10 @@ namespace daw::basically::compile {
 		/// Whether arrays of type t can borrow their elements from read-only data,
 		/// as those of string literals do.  Such an array has a capacity of 0
 		[[nodiscard]] bool can_borrow( check::TypePtr t ) const;
+		/// How many elements an array first has room for when some are added: 64
+		/// bytes of them, as others are likely to follow.  Large ones get only
+		/// the room they need
+		[[nodiscard]] llvm::Value *first_capacity( check::TypePtr t );
 		/// Before the elements of an array are changed: copies the elements to
 		/// the heap when the array borrows them
 		void own_elements( check::TypePtr t, llvm::Value *array );
