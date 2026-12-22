@@ -199,6 +199,10 @@ namespace daw::basically::ast {
 	}
 
 	daw::unique_ptr<ASTNode> ASTNodeExpressionFunctionCall::clone( ) const {
+		if( object_call ) {
+			// Checking moved the arguments to it
+			return object_call->clone( );
+		}
 		if( collecting_names ) {
 			collecting_names->used.push_back( identifier );
 		}

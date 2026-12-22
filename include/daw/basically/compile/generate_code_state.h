@@ -331,6 +331,12 @@ namespace daw::basically::compile {
 		[[nodiscard]] llvm::Value *array_field( llvm::Value *array, unsigned field );
 		/// The Char8[] type
 		[[nodiscard]] check::TypePtr text_type( ) const;
+		/// Says that an instruction reads or writes an array's size, capacity or
+		/// storage address, or a number.  They are never in the same place, so
+		/// LLVM need not read an array's size again after an element is given a
+		/// value.  What is not marked can be anywhere
+		llvm::Instruction *mark_array_field( llvm::Instruction *access );
+		llvm::Instruction *mark_number( llvm::Instruction *access );
 		[[nodiscard]] llvm::Value *array_size( check::TypePtr t, llvm::Value *array );
 		/// How many elements fit without moving them
 		[[nodiscard]] llvm::Value *array_capacity( check::TypePtr t, llvm::Value *array );

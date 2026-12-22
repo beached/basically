@@ -199,6 +199,10 @@ namespace daw::basically::ast {
 		}
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			if( object_call ) {
+				// Checking moved the callee and the arguments to it
+				return object_call->clone( );
+			}
 			return daw::make_unique<ASTNodeExpressionCall>( clone_node( callee ),
 			                                                postfix_impl::clone_all( params ) );
 		}

@@ -660,10 +660,10 @@ namespace daw::basically::ast {
 				auto *st = state.llvm_type( t );
 				auto *a = state.storage.at( f.params[0].get( ) );
 				auto *other = state.storage.at( f.params[1].get( ) );
-				auto *va = b.CreateLoad( st, a );
-				auto *vb = b.CreateLoad( st, other );
-				b.CreateStore( vb, a );
-				b.CreateStore( va, other );
+				auto *va = state.mark_number( b.CreateLoad( st, a ) );
+				auto *vb = state.mark_number( b.CreateLoad( st, other ) );
+				(void)state.mark_number( b.CreateStore( vb, a ) );
+				(void)state.mark_number( b.CreateStore( va, other ) );
 				b.CreateRetVoid( );
 				return;
 			}

@@ -10,6 +10,8 @@
 #include "daw/basically/check.h"
 #include "daw/basically/compile/generate_code_state.h"
 
+#include <llvm/IR/Instructions.h>
+#include <llvm/IR/MDBuilder.h>
 #include <llvm/IR/Intrinsics.h>
 
 #include <vector>
@@ -70,29 +72,51 @@ namespace daw::basically::compile {
 		return prog->string_units->checked_type;
 	}
 
+	namespace {
+		void mark( llvm::Instruction *access, char const *kind ) {
+			auto &ctx = access->getContext( );
+			auto metadata = llvm::MDBuilder( ctx );
+			auto *type = metadata.createTBAAScalarTypeNode( kind, metadata.createTBAARoot( "basically" ) );
+			access->setMetadata( llvm::LLVMContext::MD_tbaa, metadata.createTBAAStructTagNode( type, type, 0 ) );
+		}
+	} // namespace
+
+	llvm::Instruction *generate_code_state::mark_array_field( llvm::Instruction *access ) {
+		mark( access, "array field" );
+		return access;
+	}
+
+	llvm::Instruction *generate_code_state::mark_number( llvm::Instruction *access ) {
+		auto const *type = llvm::getLoadStoreType( access );
+		if( type->isIntegerTy( ) or type->isFloatingPointTy( ) ) {
+			mark( access, "number" );
+		}
+		return access;
+	}
+
 	llvm::Value *generate_code_state::array_size( check::TypePtr t, llvm::Value *array ) {
 		if( check::is_fixed_array( t ) ) {
 			return llvm::ConstantInt::get( llvm::Type::getInt64Ty( ctx ),
 			                               static_cast<std::uint64_t>( check::fixed_count( t ) ) );
 		}
-		return builder.CreateLoad( llvm::Type::getInt64Ty( ctx ), array_field( array, Size ),
-		                           "size" );
+		return mark_array_field( builder.CreateLoad( llvm::Type::getInt64Ty( ctx ), array_field( array, Size ),
+		                           "size" ) );
 	}
 
 	llvm::Value *generate_code_state::array_capacity( check::TypePtr, llvm::Value *array ) {
-		return builder.CreateLoad( llvm::Type::getInt64Ty( ctx ), array_field( array, Capacity ),
-		                           "capacity" );
+		return mark_array_field( builder.CreateLoad( llvm::Type::getInt64Ty( ctx ), array_field( array, Capacity ),
+		                           "capacity" ) );
 	}
 
 	void generate_code_state::set_array_size( check::TypePtr t, llvm::Value *array,
 	                                          llvm::Value *size ) {
-		builder.CreateStore( size, array_field( array, Size ) );
+		(void)mark_array_field( builder.CreateStore( size, array_field( array, Size ) ) );
 		terminate( t, array );
 	}
 
 	llvm::Value *generate_code_state::array_storage( check::TypePtr, llvm::Value *array ) {
-		return builder.CreateLoad( llvm::PointerType::getUnqual( ctx ),
-		                           array_field( array, Data ), "storage" );
+		return mark_array_field( builder.CreateLoad( llvm::PointerType::getUnqual( ctx ),
+		                           array_field( array, Data ), "storage" ) );
 	}
 
 	llvm::Value *generate_code_state::array_data( check::TypePtr t, llvm::Value *array ) {
@@ -339,9 +363,9 @@ namespace daw::basically::compile {
 
 	void generate_code_state::store_array( llvm::Value *array, llvm::Value *data,
 	                                       llvm::Value *size, llvm::Value *capacity ) {
-		builder.CreateStore( data, array_field( array, Data ) );
-		builder.CreateStore( size, array_field( array, Size ) );
-		builder.CreateStore( capacity, array_field( array, Capacity ) );
+		(void)mark_array_field( builder.CreateStore( data, array_field( array, Data ) ) );
+		(void)mark_array_field( builder.CreateStore( size, array_field( array, Size ) ) );
+		(void)mark_array_field( builder.CreateStore( capacity, array_field( array, Capacity ) ) );
 	}
 
 	void generate_code_state::for_range( llvm::Value *begin, llvm::Value *end, bool reverse,

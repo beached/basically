@@ -20,8 +20,8 @@ namespace daw::basically::ast {
 		if( check::passed_by_pointer( checked_type ) ) {
 			return address;
 		}
-		return state.builder.CreateLoad( state.llvm_type( checked_type ), address,
-		                                 member );
+		return state.mark_number( state.builder.CreateLoad( state.llvm_type( checked_type ), address,
+		                                 member ) );
 	}
 
 	/// object.method( args ): the method runs on the object

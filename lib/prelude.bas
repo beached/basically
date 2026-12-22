@@ -2031,15 +2031,18 @@ endfunction
 ' The order of sort( ): <, with every NaN after the numbers
 function __sorts_before( of T )( a as T, b as T ) as Boolean
 	if __is_float( T ) then
-		return a < b or ( b <> b and a = a )
+		' As a < b or ( b <> b and a = a ), but as one test and one that nearly
+		' always gives the same, which the CPU guesses
+		return a = a and not ( a >= b )
 	else
 		return a < b
 	endif
 endfunction
 
 ' The items in order, those that are equal in the order they were.  Whatever
-' before gives, the result has each item once
-function __merge_sorted( of T, F )( items as T[], before as F ) as T[]
+' before gives, the result has each item once.  are_values is whether before
+' compares the items themselves, and not what they are the indices of
+function __merge_sorted( of T, F )( items as T[], before as F, are_values as Boolean const ) as T[]
 	var from = items
 	var into = items
 	var size = from.size( )
@@ -2062,15 +2065,47 @@ function __merge_sorted( of T, F )( items as T[], before as F ) as T[]
 			var last = std.math.min( middle + width, size )
 			var left = start
 			var right = middle
-			for i = start to last
-				if left < middle and ( right >= last or not before( from[right], from[left] ) ) then
-					into[i] = from[left]
-					left = left + 1
-				else
-					into[i] = from[right]
-					right = right + 1
-				endif
-			next
+			var at = start
+			if are_values then
+				while left < middle and right < last
+					' Which comes first is as good as random, and a wrong guess by the
+					' CPU costs more than the rest.  Written this way there is no branch
+					var item = from[left]
+					var other = from[right]
+					var from_right = 0
+					if before( other, item ) then
+						item = other
+						from_right = 1
+					endif
+					into[at] = item
+					right = right + from_right
+					left = left + 1 - from_right
+					at = at + 1
+				wend
+			else
+				' With a branch, the CPU guesses and starts to read what is compared
+				' next, which takes longer than a wrong guess
+				while left < middle and right < last
+					if before( from[right], from[left] ) then
+						into[at] = from[right]
+						right = right + 1
+					else
+						into[at] = from[left]
+						left = left + 1
+					endif
+					at = at + 1
+				wend
+			endif
+			while left < middle
+				into[at] = from[left]
+				left = left + 1
+				at = at + 1
+			wend
+			while right < last
+				into[at] = from[right]
+				right = right + 1
+				at = at + 1
+			wend
 		next
 		swap( from, into )
 		width = width * 2
@@ -2088,7 +2123,7 @@ function __array_sort_by( of F )( values mutable, before as F ) where __orders( 
 		for i = 0 to size
 			items[i] = values[i]
 		next
-		items = __merge_sorted( items, before )
+		items = __merge_sorted( items, before, TRUE )
 		for i = 0 to size
 			values[i] = items[i]
 		next
@@ -2098,7 +2133,7 @@ function __array_sort_by( of F )( values mutable, before as F ) where __orders( 
 		for i = 0 to size
 			order[i] = i
 		next
-		order = __merge_sorted( order, function( a as Int64, b as Int64 ) before( values[a], values[b] ) )
+		order = __merge_sorted( order, function( a as Int64, b as Int64 ) before( values[a], values[b] ), FALSE )
 		for start = 0 to size
 			' Follows the elements that take each other's places
 			var at = start

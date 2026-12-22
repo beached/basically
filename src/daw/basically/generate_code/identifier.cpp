@@ -24,7 +24,7 @@ namespace daw::basically::ast {
 		if( check::passed_by_pointer( checked_type ) ) {
 			return slot;
 		}
-		return state.builder.CreateLoad( state.llvm_type( checked_type ), slot,
-		                                 identifier_name );
+		return state.mark_number( state.builder.CreateLoad( state.llvm_type( checked_type ), slot,
+		                                                    identifier_name ) );
 	}
 } // namespace daw::basically::ast

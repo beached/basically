@@ -944,7 +944,7 @@ namespace daw::basically::compile {
 			return;
 		}
 		auto *st = llvm_type( t );
-		builder.CreateStore( builder.CreateLoad( st, src ), dest );
+		(void)mark_number( builder.CreateStore( mark_number( builder.CreateLoad( st, src ) ), dest ) );
 	}
 
 	void generate_code_state::make_drop_flag( ast::ASTNode const *decl, check::TypePtr t ) {

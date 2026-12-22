@@ -95,7 +95,7 @@ namespace daw::basically::ast {
 			return target;
 		}
 		auto *value = state.generate_as( *right, t );
-		state.builder.CreateStore( value, state.address_of( *left ) );
+		(void)state.mark_number( state.builder.CreateStore( value, state.address_of( *left ) ) );
 		return value;
 	}
 } // namespace daw::basically::ast
