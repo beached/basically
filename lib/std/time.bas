@@ -1394,6 +1394,8 @@ namespace std.time
 	' A time of a Clock: how long, a D, since the clock's epoch.  Times of
 	' different clocks do not mix
 	class BasicTimePoint( of Clock, D )
+		alias Duration = D
+
 		private var since as D
 
 		function BasicTimePoint( )
@@ -1520,20 +1522,26 @@ namespace std.time
 	' The time that has passed, which never goes back.  Its epoch means nothing,
 	' so its times are only for comparing with others of the same run
 	class SteadyClock
-		unsafe function now( ) as std.time.BasicTimePoint( of std.time.SteadyClock, std.time.Duration )
-			return std.time.BasicTimePoint( of std.time.SteadyClock, std.time.Duration )( std.time.Duration( __TimeNow( ) ) )
+		alias Duration = std.time.Duration
+		alias TimePoint = std.time.BasicTimePoint( of std.time.SteadyClock, Duration )
+
+		unsafe function now( ) as TimePoint
+			return TimePoint( Duration( __TimeNow( ) ) )
 		endfunction
 	endclass
 
 	' The date and time in UTC, since 1970-01-01 and without leap seconds.  It
 	' can be set, so it can go back
 	class SystemClock
+		alias Duration = std.time.Duration
+		alias TimePoint = std.time.BasicTimePoint( of std.time.SystemClock, Duration )
+
 		' When its times are 0, as a time of the SystemClock.  The other clocks that
 		' tell the date have one too
 		const epoch = std.time.BasicTimePoint( of std.time.SystemClock, std.time.Seconds )( )
 
-		unsafe function now( ) as std.time.BasicTimePoint( of std.time.SystemClock, std.time.Duration )
-			return std.time.BasicTimePoint( of std.time.SystemClock, std.time.Duration )( std.time.Duration( __SystemTimeNow( ) ) )
+		unsafe function now( ) as TimePoint
+			return TimePoint( Duration( __SystemTimeNow( ) ) )
 		endfunction
 	endclass
 
@@ -1549,9 +1557,12 @@ namespace std.time
 	' The date and time in UTC, since 1970-01-01, counting leap seconds, so that
 	' subtracting gives the time that passed
 	class UtcClock
+		alias Duration = std.time.Duration
+		alias TimePoint = std.time.BasicTimePoint( of std.time.UtcClock, Duration )
+
 		const epoch = std.time.BasicTimePoint( of std.time.SystemClock, std.time.Seconds )( )
 
-		function now( ) as std.time.BasicTimePoint( of std.time.UtcClock, std.time.Duration )
+		function now( ) as TimePoint
 			return from_sys( std.time.SystemClock( ).now( ) )
 		endfunction
 
@@ -1576,10 +1587,13 @@ namespace std.time
 	' International Atomic Time, since 1958-01-01.  It has no leap seconds, and is
 	' 37 seconds ahead of UTC since 2017
 	class TaiClock
+		alias Duration = std.time.Duration
+		alias TimePoint = std.time.BasicTimePoint( of std.time.TaiClock, Duration )
+
 		' TAI's 1958 began 10 seconds before that of UTC as it is counted here
 		const epoch = std.time.BasicTimePoint( of std.time.SystemClock, std.time.Seconds )( std.time.Seconds( -378691210 ) )
 
-		function now( ) as std.time.BasicTimePoint( of std.time.TaiClock, std.time.Duration )
+		function now( ) as TimePoint
 			return from_utc( std.time.UtcClock( ).now( ) )
 		endfunction
 
@@ -1597,9 +1611,12 @@ namespace std.time
 	' The time of the Global Positioning System, since 1980-01-06.  It has no leap
 	' seconds, and is always 19 seconds behind TAI
 	class GpsClock
+		alias Duration = std.time.Duration
+		alias TimePoint = std.time.BasicTimePoint( of std.time.GpsClock, Duration )
+
 		const epoch = std.time.BasicTimePoint( of std.time.SystemClock, std.time.Seconds )( std.time.Seconds( 315964800 ) )
 
-		function now( ) as std.time.BasicTimePoint( of std.time.GpsClock, std.time.Duration )
+		function now( ) as TimePoint
 			return from_utc( std.time.UtcClock( ).now( ) )
 		endfunction
 

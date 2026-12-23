@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "ast_node_access.h"
 #include "ast_node.h"
 #include "ast_node_expression.h"
 #include "ast_node_expression_typeid.h"
@@ -19,6 +20,8 @@ namespace daw::basically::ast {
 	struct ASTNodeStatementAlias : ASTNode {
 		ASTNodeExpressionTypeNamePtr identifier;
 		ASTNodeExpressionTypeIdPtr aliased_to;
+		/// For one in a class
+		Access access = Access::Default;
 
 		explicit constexpr ASTNodeStatementAlias( ASTNodeExpressionTypeNamePtr lhs,
 		                                          ASTNodeExpressionTypeIdPtr rhs )

@@ -5,6 +5,8 @@
 ' OUTPUT: 75.0
 ' OUTPUT: shapes.Box( of shapes.Circle )
 ' OUTPUT: 3
+' OUTPUT: 1 UInt8
+' OUTPUT: Int32 Int32 Float32 String
 import shapes
 
 alias Circle = shapes.Circle
@@ -16,6 +18,7 @@ endfunction
 
 class Triangle
 	const corners = 3
+	alias Side = UInt8
 endclass
 
 function Main( args as String[] ) as Int32
@@ -26,5 +29,8 @@ function Main( args as String[] ) as Int32
 	std.io.println( ( c + Circle( 3.0 ) ).area( ) )
 	std.io.println( std.refl.typename( shapes.boxed( c ) ) )
 	std.io.println( "{}", shapes.corners( Triangle ) )
+	std.io.println( "{} {}", shapes.side( Triangle ), std.refl.typename( shapes.side( Triangle ) ) )
+	var tile as shapes.Tile
+	std.io.println( "{} {} {} {}", std.refl.typename( tile.edge ), std.refl.typename( shapes.Tile.Edge ), std.refl.typename( shapes.Tile.Size ), std.refl.typename( shapes.Box( of String ).Value ) )
 	return 0
 endfunction

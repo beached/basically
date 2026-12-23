@@ -210,12 +210,22 @@ namespace daw::basically::parser {
 				first += "." + std::string( lex_parts.pop_front( ).part );
 			}
 			check_imported( );
-			// T.N or T.U.N, for what the class that T is was given in ( of ... )
-			if( state.type_names.contains( first ) ) {
+			auto take_part = [&] {
+				lex_parts.remove_prefix( );
+				first += "." + std::string( lex_parts.pop_front( ).part );
+			};
+			bool const is_member = lex_parts.size( ) > 2 and lex_parts[0].type == LexTypes::Dot and
+			                       lex_parts[1].type == LexTypes::Identifier;
+			// T.N or T.U.N, for what the class that T is was given in ( of ... ), and
+			// Class.name, for an ALIAS in a class.  T is a type, so T.N( ... ) makes a T.N
+			if( is_member and ( state.type_names.contains( first ) or
+			                    state.class_aliases.contains( first + "." + std::string( lex_parts[1].part ) ) ) ) {
+				take_part( );
+				// T.U.N( ... ) can also call a member function of a CONST, T.U, which the
+				// checking pass knows
 				while( lex_parts.size( ) > 2 and lex_parts[0].type == LexTypes::Dot and
 				       lex_parts[1].type == LexTypes::Identifier and lex_parts[2].type != LexTypes::LeftBracket ) {
-					lex_parts.remove_prefix( );
-					first += "." + std::string( lex_parts.pop_front( ).part );
+					take_part( );
 				}
 			}
 			// Class.name, for a CONST in a class
@@ -249,7 +259,7 @@ namespace daw::basically::parser {
 		parse_call_arguments( lexer_range &lex_parts, parser_state &state );
 
 		[[nodiscard]] ast::ASTNodeExpressionTypeNamePtr
-		parse_type( lexer_range &lex_parts, parser_state &state );
+		parse_type( lexer_range &lex_parts, parser_state &state, bool is_operand = false );
 
 		/// The reflection queries, which are in std.refl
 		inline constexpr std::string_view reflection_prefix = "std.refl.";
@@ -349,8 +359,6 @@ namespace daw::basically::parser {
 			return next != LexTypes::Comma and next != LexTypes::RightBracket and next != LexTypes::LeftSquareBracket;
 		}
 
-		[[nodiscard]] ast::ASTNodeExpressionTypeNamePtr parse_type( lexer_range &lex_parts, parser_state &state );
-
 		/// ( of Type{, Type...} ), for a generic class's types
 		[[nodiscard]] daw::vector<ast::ASTNodeExpressionTypeNamePtr>
 		parse_type_arguments( lexer_range &lex_parts, parser_state &state ) {
@@ -400,10 +408,24 @@ namespace daw::basically::parser {
 			return type;
 		}
 
-		/// Type, Type[] or Type[,].  std.refl.typeof( expression ) and
-		/// std.refl.elementtype( Type ) are types too
+		/// The types named through a type, which end with .Name
 		[[nodiscard]] ast::ASTNodeExpressionTypeNamePtr
-		parse_type( lexer_range &lex_parts, parser_state &state ) {
+		parse_type_members( lexer_range &lex_parts, ast::ASTNodeExpressionTypeNamePtr type ) {
+			while( lex_parts.size( ) > 1 and lex_parts[0].type == LexTypes::Dot and
+			       lex_parts[1].type == LexTypes::Identifier ) {
+				lex_parts.remove_prefix( );
+				auto member = daw::make_unique<ast::ASTNodeExpressionTypeName>( lex_parts.pop_front( ).part );
+				member->outer = std::move( type );
+				type = std::move( member );
+			}
+			return type;
+		}
+
+		/// Type, Type[] or Type[,].  std.refl.typeof( expression ) and
+		/// std.refl.elementtype( Type ) are types too.  is_operand is whether a
+		/// member of a value of the type can follow, as in x as Type.member
+		[[nodiscard]] ast::ASTNodeExpressionTypeNamePtr
+		parse_type( lexer_range &lex_parts, parser_state &state, bool is_operand ) {
 			auto name = qualified_name( lex_parts, state,
 			                            expect_identifier( lex_parts, "Expected a type name" ) );
 			auto computed = ast::ASTNodeExpressionReflectionPtr( );
@@ -419,7 +441,16 @@ namespace daw::basically::parser {
 			if( not computed and starts_type_arguments( lex_parts ) ) {
 				auto result = daw::make_unique<ast::ASTNodeExpressionTypeName>( name );
 				result->type_args = parse_type_arguments( lex_parts, state );
+				if( not is_operand ) {
+					result = parse_type_members( lex_parts, std::move( result ) );
+				}
 				return parse_type_suffix( lex_parts, state, std::move( result ) );
+			}
+			while( not is_operand and not computed and lex_parts.size( ) > 1 and lex_parts[0].type == LexTypes::Dot and
+			       lex_parts[1].type == LexTypes::Identifier ) {
+				// Only a type can be here, so this is an ALIAS in the class it is
+				lex_parts.remove_prefix( );
+				name += "." + std::string( lex_parts.pop_front( ).part );
 			}
 			auto result = daw::make_unique<ast::ASTNodeExpressionTypeName>( name );
 			result->computed = std::move( computed );
@@ -596,9 +627,10 @@ namespace daw::basically::parser {
 					// A generic class for types: Name( of Type )( args ) makes one, and
 					// otherwise it is a type
 					auto types = parse_type_arguments( lex_parts, state );
-					bool const constructs = lex_parts[0].type == LexTypes::LeftBracket;
 					auto type = daw::make_unique<ast::ASTNodeExpressionTypeName>( name );
 					type->type_args = std::move( types );
+					type = parse_type_members( lex_parts, std::move( type ) );
+					bool const constructs = lex_parts[0].type == LexTypes::LeftBracket;
 					if( not constructs ) {
 						return parse_type_suffix( lex_parts, state, std::move( type ) );
 					}
@@ -735,7 +767,7 @@ namespace daw::basically::parser {
 					// AS binds tighter than any operator, like a cast
 					lex_parts.remove_prefix( );
 					expr = daw::make_unique<ast::ASTNodeExpressionConvert>(
-					  std::move( expr ), parse_type( lex_parts, state ) );
+					  std::move( expr ), parse_type( lex_parts, state, true ) );
 					break;
 				case LexTypes::Unknown:
 				case LexTypes::Alias:
@@ -1146,7 +1178,7 @@ namespace daw::basically::parser {
 
 		/// ALIAS identifier = Type, or ALIAS identifier = TYPEOF( expression ).
 		/// ALIAS has been consumed
-		[[nodiscard]] constexpr ast::ASTNodePtr
+		[[nodiscard]] constexpr ast::ASTNodeStatementAliasPtr
 		parse_statement_alias( lexer_range &lex_parts, parser_state &state ) {
 			auto name = daw::make_unique<ast::ASTNodeExpressionTypeName>(
 			  expect_identifier( lex_parts, "Expected identifier after ALIAS" ) );
@@ -2219,6 +2251,32 @@ namespace daw::basically::parser {
 			return result;
 		}
 
+		/// Nothing else in a class can have the name of one of its ALIASes
+		void check_class_aliases( ast::ASTNodeStatementClass const &c ) {
+			for( auto const &a : c.aliases ) {
+				auto const &name = a->identifier->identifier;
+				auto fail_if = [&]( bool failed, std::string message ) {
+					if( failed ) {
+						auto error = impl::compile_error( std::move( message ), impl::source_location{ a->line, 0, a->file } );
+						error.located = true;
+						throw error;
+					}
+				};
+				fail_if( name == c.name or name == "self" or name == "Type",
+				         std::format( "CLASS {}: an ALIAS in it cannot be called {}", c.name, name ) );
+				fail_if( std::find( c.type_params.begin( ), c.type_params.end( ), name ) != c.type_params.end( ),
+				         std::format( "CLASS {}: {} is already the name of one of its types", c.name, name ) );
+				bool const declared =
+				  std::any_of( c.aliases.begin( ), c.aliases.end( ),
+				               [&]( auto const &other ) { return other != a and other->identifier->identifier == name; } ) or
+				  std::any_of( c.variables.begin( ), c.variables.end( ),
+				               [&]( auto const &v ) { return v->identifier->identifier_name == name; } ) or
+				  std::any_of( c.functions.begin( ), c.functions.end( ), [&]( auto const &f ) { return f->name == name; } ) or
+				  std::any_of( c.constants.begin( ), c.constants.end( ), [&]( auto const &k ) { return k->name == name; } );
+				fail_if( declared, std::format( "CLASS {}: {} is declared twice", c.name, name ) );
+			}
+		}
+
 		/// CLASS name ... ENDCLASS.  CLASS has been consumed
 		[[nodiscard]] constexpr ast::ASTNodeStatementClassPtr
 		parse_statement_class( lexer_range &lex_parts, parser_state &state ) {
@@ -2318,12 +2376,21 @@ namespace daw::basically::parser {
 					locate( constant, line, state );
 					constant->access = access;
 					result->constants.push_back( std::move( constant ) );
+				} else if( lex_parts[0].type == LexTypes::Alias ) {
+					daw_fail_if( is_unsafe, "UNSAFE only applies to functions" );
+					auto const line = lex_parts[0].line;
+					lex_parts.remove_prefix( );
+					auto alias = parse_statement_alias( lex_parts, state );
+					locate( alias, line, state );
+					alias->access = access;
+					result->aliases.push_back( std::move( alias ) );
 				} else {
 					impl::do_error(
-					  "Only VAR, CONST, FUNCTION and OPERATOR are allowed in a CLASS" );
+					  "Only VAR, CONST, ALIAS, FUNCTION and OPERATOR are allowed in a CLASS" );
 				}
 			}
 			expect_end_of_statement( lex_parts );
+			check_class_aliases( *result );
 			state.exit_class( name );
 			return result;
 		}
@@ -2442,6 +2509,38 @@ namespace daw::basically::parser {
 		}
 
 		/// The declarations at the top level of a program, or of the prelude.
+		[[nodiscard]] std::size_t after_function( lexer_range lex_parts, std::size_t n );
+
+		/// The names of the ALIASes of the class whose body n is in, and not of
+		/// those in its functions
+		[[nodiscard]] std::vector<std::string> names_of_class_aliases( lexer_range lex_parts, std::size_t n ) {
+			auto result = std::vector<std::string>( );
+			bool at_start = false;
+			while( n + 1 < lex_parts.size( ) and lex_parts[n].type != LexTypes::EndClass ) {
+				auto const type = lex_parts[n].type;
+				if( type == LexTypes::EndOfLine ) {
+					at_start = true;
+				} else if( at_start and type == LexTypes::Function ) {
+					n = after_function( lex_parts, n + 1 );
+					at_start = false;
+					continue;
+				} else if( at_start and type == LexTypes::Operator ) {
+					while( n < lex_parts.size( ) and lex_parts[n].type != LexTypes::EndOperator ) {
+						++n;
+					}
+					at_start = false;
+				} else if( at_start and type != LexTypes::Private and type != LexTypes::Public and type != LexTypes::Unsafe and
+				           type != LexTypes::Cache and not is_word( lex_parts[n], "COLD" ) ) {
+					if( type == LexTypes::Alias and lex_parts[n + 1].type == LexTypes::Identifier ) {
+						result.push_back( lex_parts[n + 1].part );
+					}
+					at_start = false;
+				}
+				++n;
+			}
+			return result;
+		}
+
 		/// Operators in the prelude are registered with their definitions
 		/// Finds every namespace before parsing, so that a name can be used
 		/// before its namespace, and so that a dotted name that starts with one
@@ -2458,6 +2557,9 @@ namespace daw::basically::parser {
 				    lex_parts[n + 1].type == LexTypes::Identifier ) {
 					in_class = ( stack.empty( ) ? std::string( ) : stack.back( ) + "." ) +
 					           std::string( lex_parts[n + 1].part );
+					for( auto const &alias : names_of_class_aliases( lex_parts, n + 2 ) ) {
+						state.class_aliases.insert( in_class + "." + alias );
+					}
 					continue;
 				}
 				if( type == LexTypes::EndClass ) {
@@ -2656,6 +2758,10 @@ namespace daw::basically::parser {
 				    lex_parts[n + 1].type == LexTypes::Identifier and lex_parts[n + 1].part != own ) {
 					state.add_local( lex_parts[n + 1].part );
 				}
+			}
+			for( auto const &alias : names_of_class_aliases( lex_parts, 1 ) ) {
+				state.add_local( alias );
+				state.type_names.insert( alias );
 			}
 		}
 
@@ -2989,6 +3095,7 @@ namespace daw::basically::parser {
 		struct unit_names {
 			std::set<std::string> namespaces{ };
 			std::set<std::string> class_constants{ };
+			std::set<std::string> class_aliases{ };
 			file_names names{ };
 			std::vector<operator_reg_item> operators{ };
 		};
@@ -3015,6 +3122,7 @@ namespace daw::basically::parser {
 			state.library = is_prelude ? std::string( ) : all.units[unit].name;
 			state.namespaces.clear( );
 			state.class_constants.clear( );
+			state.class_aliases.clear( );
 			for( auto const f : files ) {
 				auto tokens = tokens_of( f );
 				collect_namespaces( tokens, state );
@@ -3022,6 +3130,7 @@ namespace daw::basically::parser {
 			}
 			own.namespaces = state.namespaces;
 			own.class_constants = state.class_constants;
+			own.class_aliases = state.class_aliases;
 			state.own_namespaces = own.namespaces;
 			state.declared = is_prelude ? std::set<std::string>( ) : own.names.declared;
 			if( is_prelude ) {
@@ -3031,6 +3140,7 @@ namespace daw::basically::parser {
 				// Each file sees what it imports
 				state.namespaces = own.namespaces;
 				state.class_constants = own.class_constants;
+				state.class_aliases = own.class_aliases;
 				state.namespace_aliases.clear( );
 				state.private_names.clear( );
 				state.libraries.clear( );
@@ -3042,6 +3152,7 @@ namespace daw::basically::parser {
 					auto const &other = parsed.at( n );
 					state.namespaces.insert( other.namespaces.begin( ), other.namespaces.end( ) );
 					state.class_constants.insert( other.class_constants.begin( ), other.class_constants.end( ) );
+					state.class_aliases.insert( other.class_aliases.begin( ), other.class_aliases.end( ) );
 					for( auto const &name : other.names.private_names ) {
 						state.private_names[name] = all.units[n].name;
 					}

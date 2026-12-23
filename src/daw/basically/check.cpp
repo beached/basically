@@ -490,6 +490,7 @@ namespace daw::basically::check {
 
 			/// An argument for a number of a generic class
 			[[nodiscard]] TypePtr number_argument( ASTNodeExpressionTypeName &name, std::string const &what ) {
+				fail_if( static_cast<bool>( name.outer ), std::format( "{} is a number, not the type {}", what, name.display_name( ) ) );
 				bool const is_name = not name.value and not name.computed and not name.element and name.rank == 0 and
 				                     name.type_args.empty( ) and name.extent_exprs.empty( );
 				if( is_name ) {
@@ -1036,6 +1037,9 @@ namespace daw::basically::check {
 			/// Registers a class's type, so that it can be used before its members
 			/// are checked
 			void register_class( ASTNodeStatementClass &c ) {
+				for( auto const &a : c.aliases ) {
+					class_alias_names.insert( a->identifier->identifier );
+				}
 				fail_if( c.name == "Type", "CLASS Type: Type is what a parameter that is a type is declared "
 				                           "as, T as Type const" );
 				fail_if( generic_classes.contains( c.name ) or find_type( c.name, 0 ) != nullptr,
@@ -1310,6 +1314,9 @@ namespace daw::basically::check {
 					return;
 				}
 				for( auto *f : ci.constructors ) {
+					if( missing_names.contains( f ) ) {
+						continue;
+					}
 					// A constructor that takes just the class is its copy constructor,
 					// which only classes that cannot otherwise be copied have
 					if( f->params.size( ) == 1 and f->params[0]->type and
@@ -1718,28 +1725,158 @@ namespace daw::basically::check {
 				return nullptr;
 			}
 
-			/// T.U, what the class that T is was given for its U, or null
-			[[nodiscard]] TypePtr bound_argument( std::string_view name ) const {
+			/// The names of the ALIASes that classes have
+			std::unordered_set<std::string> class_alias_names{ };
+			std::map<std::pair<ASTNodeStatementClass const *, ASTNodeStatementAlias const *>, TypePtr> class_aliases{ };
+			std::set<std::pair<ASTNodeStatementClass const *, ASTNodeStatementAlias const *>> aliases_in_progress{ };
+			/// The copies of what they stand for that were checked, kept so that
+			/// nothing refers to freed memory
+			std::vector<ast::ASTNodeExpressionTypeIdPtr> alias_nodes{ };
+
+			/// The class whose code or members are being checked, which for a lambda
+			/// is the class it is in, or null
+			[[nodiscard]] ASTNodeStatementClass const *class_around( ) const {
+				auto const *result = ctx ? ctx->function->owner : outer_class;
+				while( result and result->enclosing ) {
+					result = result->enclosing;
+				}
+				return result;
+			}
+
+			/// What an ALIAS in a class stands for, or null when it has none called
+			/// name.  It is worked out when it is first used, as it can use names that
+			/// are declared after it
+			[[nodiscard]] TypePtr class_alias( ASTNodeStatementClass const &c, std::string_view name ) {
+				if( not class_alias_names.contains( std::string( name ) ) ) {
+					return nullptr;
+				}
+				auto const &aliases = c.generic ? c.generic->aliases : c.aliases;
+				auto const found = std::find_if( aliases.begin( ), aliases.end( ),
+				                                 [&]( auto const &a ) { return a->identifier->identifier == name; } );
+				if( found == aliases.end( ) ) {
+					return nullptr;
+				}
+				auto const &alias = **found;
+				if( alias.access == Access::Private ) {
+					auto const *user = class_around( );
+					auto const &from = user ? constants_of( *user ) : const_owner;
+					fail_if( from != constants_of( c ), std::format( "ALIAS {} is PRIVATE to CLASS {}", name, constants_of( c ) ) );
+				}
+				auto const key = std::pair( &c, &alias );
+				if( auto const it = class_aliases.find( key ); it != class_aliases.end( ) ) {
+					return it->second;
+				}
+				auto const here = impl::location_scope( alias.line, alias.file );
+				struct state_scope {
+					checker &self;
+					decltype( key ) const &which;
+					function_context *context;
+					std::vector<std::pair<std::string, TypePtr>> const *bindings;
+					ASTNodeStatementClass const *in_class;
+					std::string owner;
+					bool any;
+
+					~state_scope( ) {
+						self.aliases_in_progress.erase( which );
+						self.ctx = context;
+						self.outer_bindings = bindings;
+						self.outer_class = in_class;
+						self.const_owner = std::move( owner );
+						self.allow_any = any;
+					}
+				};
+				fail_if( not aliases_in_progress.insert( key ).second,
+				         std::format( "ALIAS {} of CLASS {} stands for itself", name, constants_of( c ) ) );
+				auto const saved = state_scope{ *this, key, ctx, outer_bindings, outer_class, const_owner, allow_any };
+				ctx = nullptr;
+				outer_bindings = &c.type_bindings;
+				outer_class = &c;
+				const_owner = constants_of( c );
+				allow_any = false;
+				alias_nodes.push_back( clone_node( alias.aliased_to ) );
+				auto const result = resolve_type( *alias_nodes.back( ) );
+				if( attempts == 0 ) {
+					// What std.refl.valid asks about can be forgotten, with what it uses
+					class_aliases.emplace( key, result );
+				}
+				return result;
+			}
+
+			/// t.name, what the class that t is was given for its name in ( of ... ),
+			/// or an ALIAS it has, or null
+			[[nodiscard]] TypePtr type_member( TypePtr t, std::string_view name ) {
+				auto const *ci = t and not is_array( t ) and not is_fixed_array( t ) ? class_of( t ) : nullptr;
+				if( not ci ) {
+					return nullptr;
+				}
+				for( auto const &[n, bound] : ci->decl->type_bindings ) {
+					if( n == name ) {
+						return bound;
+					}
+				}
+				return class_alias( *ci->decl, name );
+			}
+
+			/// An ALIAS that the class being checked has
+			[[nodiscard]] TypePtr own_class_alias( std::string_view name ) {
+				if( not class_alias_names.contains( std::string( name ) ) ) {
+					return nullptr;
+				}
+				if( auto const *c = class_around( ); c ) {
+					return class_alias( *c, name );
+				}
+				if( const_owner.empty( ) ) {
+					return nullptr;
+				}
+				// In a CONST of a class
+				if( auto const it = generic_classes.find( const_owner ); it != generic_classes.end( ) ) {
+					auto const &aliases = it->second->aliases;
+					fail_if( std::any_of( aliases.begin( ), aliases.end( ),
+					                      [&]( auto const &a ) { return a->identifier->identifier == name; } ),
+					         std::format( "A CONST of the generic CLASS {} is the same for all of its types, so it "
+					                      "cannot use {}",
+					                      const_owner, name ) );
+					return nullptr;
+				}
+				for( auto const &[t, ci] : prog.classes ) {
+					if( t->identifier == const_owner ) {
+						return class_alias( *ci.decl, name );
+					}
+				}
+				return nullptr;
+			}
+
+			/// Class.Name or Class.Name.Other, for ALIASes in classes, or null
+			[[nodiscard]] TypePtr dotted_class_alias( std::string_view name ) {
+				auto const dot = name.rfind( '.' );
+				if( dot == std::string_view::npos or not class_alias_names.contains( std::string( name.substr( dot + 1 ) ) ) ) {
+					return nullptr;
+				}
+				auto const owner = name.substr( 0, dot );
+				if( auto const it = generic_classes.find( std::string( owner ) ); it != generic_classes.end( ) ) {
+					auto const &aliases = it->second->aliases;
+					if( std::none_of( aliases.begin( ), aliases.end( ),
+					                  [&]( auto const &a ) { return a->identifier->identifier == name.substr( dot + 1 ); } ) ) {
+						return nullptr;
+					}
+				}
+				return type_member( find_type( owner, 0 ), name.substr( dot + 1 ) );
+			}
+
+			/// T.U, what the class that T is was given for its U, or an ALIAS it has,
+			/// or null
+			[[nodiscard]] TypePtr bound_argument( std::string_view name ) {
 				auto dot = name.find( '.' );
 				auto t = dot == std::string_view::npos ? nullptr : bound_type( name.substr( 0, dot ) );
 				while( t and dot != std::string_view::npos ) {
 					name.remove_prefix( dot + 1 );
 					dot = name.find( '.' );
-					auto const part = name.substr( 0, dot );
-					auto const held = t->class_decl ? &t->class_decl->type_bindings : nullptr;
-					t = nullptr;
-					if( held ) {
-						for( auto const &[n, bound] : *held ) {
-							if( n == part ) {
-								t = bound;
-							}
-						}
-					}
+					t = type_member( t, name.substr( 0, dot ) );
 				}
 				return t;
 			}
 
-			[[nodiscard]] TypePtr find_alias( std::string_view name ) const {
+			[[nodiscard]] TypePtr find_alias( std::string_view name ) {
 				if( ctx ) {
 					for( auto it = ctx->scopes.rbegin( ); it != ctx->scopes.rend( );
 					     ++it ) {
@@ -1759,6 +1896,9 @@ namespace daw::basically::check {
 						}
 					}
 				}
+				if( auto const t = own_class_alias( name ); t ) {
+					return t;
+				}
 				return globals.find_alias( name );
 			}
 
@@ -1768,8 +1908,18 @@ namespace daw::basically::check {
 				if( auto const t = find_alias( name ); t ) {
 					return t->number;
 				}
-				auto const dot = name.find( '.' );
-				auto const t = dot == std::string::npos ? nullptr : bound_type( name.substr( 0, dot ) );
+				auto const dot = name.rfind( '.' );
+				auto const owner_name = dot == std::string::npos ? std::string( ) : name.substr( 0, dot );
+				auto t = owner_name.empty( ) ? nullptr : bound_type( owner_name );
+				if( not t and not owner_name.empty( ) ) {
+					t = bound_argument( owner_name );
+				}
+				if( not t and not owner_name.empty( ) ) {
+					t = own_class_alias( owner_name );
+				}
+				if( not t and not owner_name.empty( ) ) {
+					t = dotted_class_alias( owner_name );
+				}
 				if( not t ) {
 					return nullptr;
 				}
@@ -1785,7 +1935,7 @@ namespace daw::basically::check {
 						return c;
 					}
 				}
-				fail( std::format( "{} has no number or CONST called {}", type_name( t ), name.substr( dot + 1 ) ) );
+				fail( std::format( "{} has no number, CONST or ALIAS called {}", type_name( t ), name.substr( dot + 1 ) ) );
 			}
 
 			/// The type a name refers to, or null when it is not a type
@@ -1816,6 +1966,12 @@ namespace daw::basically::check {
 					if( t->identifier == name ) {
 						return rank == 0 ? t : prog.types.get( name, rank );
 					}
+				}
+				if( auto const t = dotted_class_alias( name ); t ) {
+					if( t->number ) {
+						return nullptr;
+					}
+					return rank == 0 ? t : prog.types.get( t->display_name( ), rank );
 				}
 				if( auto it = ctx or outer_bindings ? generic_classes.end( ) : generic_classes.find( const_owner );
 				    it != generic_classes.end( ) ) {
@@ -1850,6 +2006,10 @@ namespace daw::basically::check {
 				if( name->element ) {
 					return prog.types.array_of( resolve_type( *name->element ) );
 				}
+				if( name->outer ) {
+					auto const member = outer_member( *name );
+					return name->rank == 0 ? member : prog.types.get( member->display_name( ), name->rank );
+				}
 				if( not name->type_args.empty( ) ) {
 					auto const made = generic_type( *name );
 					return name->rank == 0 ? made : prog.types.get( made->identifier, name->rank );
@@ -1866,6 +2026,51 @@ namespace daw::basically::check {
 				fail_if( is_any( result ) and ( result->rank > 0 or not allow_any ),
 				         "Any can only be the type of a CATCH variable: CATCH( e AS Any ), or "
 				         "CATCH( e )" );
+				return result;
+			}
+
+			/// Type.Name, without the array dimensions after it
+			[[nodiscard]] TypePtr outer_member( ASTNodeExpressionTypeName &name ) {
+				auto const t = resolve_type( *name.outer );
+				auto const result = type_member( t, name.identifier );
+				fail_if( not result, std::format( "{} has no ALIAS called {}", type_name( t ), name.identifier ) );
+				fail_if( result->number, std::format( "{} is a number, not a type", name.display_name( ) ) );
+				return result;
+			}
+
+			/// What an expression would be as a type, when it can be one: a name,
+			/// or Type.Name, or null
+			[[nodiscard]] ASTNodeExpressionTypeNamePtr written_type( ASTNodeExpression const &e ) {
+				auto result = ASTNodeExpressionTypeNamePtr( );
+				if( auto const *tn = dynamic_cast<ASTNodeExpressionTypeName const *>( &e ); tn ) {
+					result = daw::make_unique<ASTNodeExpressionTypeName>( "" );
+					result->element = ASTNodeExpressionTypeNamePtr( static_cast<ASTNodeExpressionTypeName *>( tn->clone( ).release( ) ) );
+					if( tn->rank == 0 and tn->extent_exprs.empty( ) and tn->extents.empty( ) ) {
+						result = std::move( result->element );
+					} else {
+						return nullptr;
+					}
+				} else if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &e ); id ) {
+					if( is_me( id->identifier_name ) or names_a_value( id->identifier_name ) or
+					    not find_type( id->identifier_name, 0 ) ) {
+						return nullptr;
+					}
+					result = daw::make_unique<ASTNodeExpressionTypeName>( id->identifier_name );
+				} else if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( &e ); m ) {
+					if( not class_alias_names.contains( m->member ) ) {
+						return nullptr;
+					}
+					auto outer = written_type( *m->object );
+					if( not outer or not type_member( resolve_type( *outer ), m->member ) ) {
+						return nullptr;
+					}
+					result = daw::make_unique<ASTNodeExpressionTypeName>( m->member );
+					result->outer = std::move( outer );
+				} else {
+					return nullptr;
+				}
+				result->line = e.line;
+				result->file = e.file;
 				return result;
 			}
 
@@ -1896,6 +2101,10 @@ namespace daw::basically::check {
 				if( auto *tn = dynamic_cast<ASTNodeExpressionTypeName *>( &e ); tn ) {
 					return resolve_type( *tn );
 				}
+				if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( &e ); m ) {
+					auto const written = written_type( *m );
+					return written ? resolve_type( *written ) : nullptr;
+				}
 				auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &e );
 				return id and not names_a_value( id->identifier_name ) ? find_type( id->identifier_name, 0 ) : nullptr;
 			}
@@ -1908,6 +2117,8 @@ namespace daw::basically::check {
 					element = computed_type( *r, 0 );
 				} else if( name.element ) {
 					element = resolve_type( *name.element );
+				} else if( name.outer ) {
+					element = outer_member( name );
 				} else if( not name.type_args.empty( ) ) {
 					element = generic_type( name );
 				} else {
@@ -2449,7 +2660,7 @@ namespace daw::basically::check {
 			/// Whether a type, as written, uses a name that can be worked out from
 			/// a type that matches it
 			[[nodiscard]] static bool mentions( ASTNodeExpressionTypeName const &type, std::string const &name ) {
-				if( type.computed ) {
+				if( type.computed or type.outer ) {
 					return false;
 				}
 				if( type.element ) {
@@ -2460,6 +2671,130 @@ namespace daw::basically::check {
 				}
 				return std::any_of( type.type_args.begin( ), type.type_args.end( ),
 				                    [&]( auto const &a ) { return mentions( *a, name ); } );
+			}
+
+			/// Why a function made for types cannot be called: its signature uses a
+			/// T.Name that the class T is does not have
+			std::unordered_map<ASTNodeStatementFunctionUser const *, std::string> missing_names{ };
+
+			/// The part of T.Name or T.U.Name that the type before it does not have,
+			/// as a reason, or empty
+			[[nodiscard]] std::string missing_name( std::string_view name ) {
+				auto dot = name.find( '.' );
+				auto t = dot == std::string_view::npos ? nullptr : bound_type( name.substr( 0, dot ) );
+				while( t and dot != std::string_view::npos ) {
+					auto const next = name.find( '.', dot + 1 );
+					auto const part = name.substr( dot + 1, next == std::string_view::npos ? next : next - dot - 1 );
+					auto const member = type_member( t, part );
+					if( not member ) {
+						auto const *ci = is_array( t ) or is_fixed_array( t ) ? nullptr : class_of( t );
+						if( ci and find_const_of( constants_of( *ci->decl ), std::string( part ) ) ) {
+							return { };
+						}
+						return std::format( "needs {}, which {} does not have", name.substr( 0, next ), type_name( t ) );
+					}
+					t = member;
+					dot = next;
+				}
+				return { };
+			}
+
+			/// The same, for a type or an expression in a signature
+			[[nodiscard]] std::string missing_name( ASTNodeExpression const *e ) {
+				if( not e ) {
+					return { };
+				}
+				auto why = std::string( );
+				auto look = [&]( ASTNodeExpression const *part ) {
+					if( why.empty( ) ) {
+						why = missing_name( part );
+					}
+				};
+				auto look_all = [&]( auto const &parts ) {
+					for( auto const &part : parts ) {
+						look( part.get( ) );
+					}
+				};
+				if( auto const *t = dynamic_cast<ASTNodeExpressionTypeName const *>( e ); t ) {
+					look( t->computed.get( ) );
+					look( t->element.get( ) );
+					look( t->outer.get( ) );
+					look( t->value.get( ) );
+					look_all( t->type_args );
+					look_all( t->extent_exprs );
+					if( why.empty( ) and not t->computed and not t->element and not t->outer ) {
+						why = missing_name( std::string_view( t->identifier ) );
+					}
+				} else if( auto const *i = dynamic_cast<ASTNodeIdentifier const *>( e ); i ) {
+					why = missing_name( std::string_view( i->identifier_name ) );
+				} else if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( e ); b ) {
+					look( b->expression.get( ) );
+				} else if( auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( e ); op ) {
+					look( op->left.get( ) );
+					look( op->right.get( ) );
+				} else if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( e ); r ) {
+					// std.refl.valid( ... ) asks whether there is one
+					if( r->query != "valid" ) {
+						look_all( r->params );
+					}
+				} else if( auto const *c = dynamic_cast<ASTNodeExpressionFunctionCall const *>( e ); c ) {
+					look( c->constructed.get( ) );
+					look_all( c->params );
+					if( why.empty( ) and not c->constructed ) {
+						why = missing_name( std::string_view( c->identifier ) );
+					}
+				} else if( auto const *m = dynamic_cast<ASTNodeExpressionMethodCall const *>( e ); m ) {
+					look( m->object.get( ) );
+					look_all( m->params );
+				} else if( auto const *a = dynamic_cast<ASTNodeExpressionMemberAccess const *>( e ); a ) {
+					look( a->object.get( ) );
+				} else if( auto const *v = dynamic_cast<ASTNodeExpressionConvert const *>( e ); v ) {
+					look( v->expression.get( ) );
+					look( v->type.get( ) );
+				} else if( auto const *x = dynamic_cast<ASTNodeExpressionIndex const *>( e ); x ) {
+					look( x->target.get( ) );
+					look_all( x->indices );
+				} else if( auto const *k = dynamic_cast<ASTNodeExpressionCall const *>( e ); k ) {
+					look( k->callee.get( ) );
+					look_all( k->params );
+				}
+				return why;
+			}
+
+			/// Finds what the signature of a function made for types is missing.  The
+			/// types are those of outer_bindings.  Returns whether it can be called
+			[[nodiscard]] bool has_signature_names( ASTNodeStatementFunctionUser const &f ) {
+				bool const looked_up_by_type = f.owner and is_one_of( f.name, { "[]", "[]=", "AS" } );
+				if( f.type_bindings.empty( ) or looked_up_by_type ) {
+					return true;
+				}
+				auto why = missing_name( f.result_type.get( ) );
+				for( auto const &p : f.params ) {
+					if( why.empty( ) ) {
+						why = missing_name( p->type.get( ) );
+					}
+				}
+				if( why.empty( ) ) {
+					return true;
+				}
+				missing_names[&f] = std::move( why );
+				return false;
+			}
+
+			/// Whether a function cannot be called, for that reason.  why is set to it
+			/// when there is no other yet
+			[[nodiscard]] bool misses_name( ASTNodeStatementFunctionUser const &f, std::string &why ) const {
+				auto const it = missing_names.find( &f );
+				if( it == missing_names.end( ) ) {
+					return false;
+				}
+				if( why.empty( ) ) {
+					bool const constructor = f.owner and f.name == f.owner->name;
+					bool const is_symbol = f.name[0] != '_' and not std::isalpha( static_cast<unsigned char>( f.name[0] ) );
+					why = std::format( "{} {} {}", constructor ? "The constructor" : is_symbol ? "OPERATOR" : "FUNCTION",
+					                   constructor ? "of " + f.name : f.name, it->second );
+				}
+				return true;
 			}
 
 			/// Resolves a non-generic function's parameter types and declared
@@ -2507,8 +2842,9 @@ namespace daw::basically::check {
 				auto *saved = std::exchange( ctx, nullptr );
 				auto const *saved_bindings = std::exchange( outer_bindings, &f.type_bindings );
 				auto const *saved_class = std::exchange( outer_class, f.owner );
+				bool const callable = has_signature_names( f );
 				for( auto &param : f.params ) {
-					if( not param->type ) {
+					if( not param->type or not callable ) {
 						// A generic parameter gets its type in each instance
 						continue;
 					}
@@ -2524,7 +2860,7 @@ namespace daw::basically::check {
 						  std::format( "The default value of {} in {}", param->name, f.name ) );
 					}
 				}
-				if( has_result and ( not wait or unmet_where( f, { } ).empty( ) ) ) {
+				if( callable and has_result and ( not wait or unmet_where( f, { } ).empty( ) ) ) {
 					f.checked_result_type = resolve_type( *f.result_type );
 				}
 				outer_bindings = saved_bindings;
@@ -3261,6 +3597,10 @@ namespace daw::basically::check {
 				    r and is_one_of( r->query, { "typeof", "elementtype" } ) ) {
 					return computed_type( *r, 0 );
 				}
+				if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( &arg ); m ) {
+					auto const written = written_type( *m );
+					return written ? resolve_type( *written ) : nullptr;
+				}
 				auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &arg );
 				if( not id or is_me( id->identifier_name ) or names_a_value( id->identifier_name ) ) {
 					return nullptr;
@@ -3292,6 +3632,8 @@ namespace daw::basically::check {
 						name = ASTNodeExpressionTypeNamePtr( tn );
 					} else if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( params[n].get( ) ); id ) {
 						name = daw::make_unique<ASTNodeExpressionTypeName>( id->identifier_name );
+					} else if( dynamic_cast<ASTNodeExpressionMemberAccess const *>( params[n].get( ) ) ) {
+						name = written_type( *params[n] );
 					} else {
 						name = daw::make_unique<ASTNodeExpressionTypeName>( "std.refl.typeof( ... )" );
 						name->computed = std::move( params[n] );
@@ -3339,7 +3681,7 @@ namespace daw::basically::check {
 
 				/// Whether pattern is just one of the names
 				[[nodiscard]] std::optional<std::size_t> whole( ASTNodeExpressionTypeName const &pattern ) const {
-					if( pattern.computed or pattern.element or pattern.rank > 0 or not pattern.extents.empty( ) or
+					if( pattern.computed or pattern.element or pattern.outer or pattern.rank > 0 or not pattern.extents.empty( ) or
 					    not pattern.extent_exprs.empty( ) or not pattern.type_args.empty( ) ) {
 						return std::nullopt;
 					}
@@ -3469,7 +3811,7 @@ namespace daw::basically::check {
 			           daw::vector<ast::TypeArgument> const &type_args, std::string &why ) {
 				auto const count = args.size( );
 				if( not f.takes_types( ) ) {
-					return type_args.empty( ) and accepts_count( f, count ) ? &f : nullptr;
+					return type_args.empty( ) and accepts_count( f, count ) and not misses_name( f, why ) ? &f : nullptr;
 				}
 				auto const total = count + type_args.size( );
 				for( std::size_t n = 0; n < f.params.size( ); ++n ) {
@@ -3498,7 +3840,7 @@ namespace daw::basically::check {
 					return nullptr;
 				}
 				auto *bound = bind_types( f, type_args, deduced.types );
-				return accepts_count( *bound, count ) ? bound : nullptr;
+				return accepts_count( *bound, count ) and not misses_name( *bound, why ) ? bound : nullptr;
 			}
 
 			/// A copy of a function made for its Type CONST arguments, without
@@ -3826,7 +4168,8 @@ namespace daw::basically::check {
 			/// Whether the program can never call a function whose parameters all
 			/// have types, as its WHERE is FALSE.  It is then not checked
 			[[nodiscard]] bool is_excluded( ASTNodeStatementFunctionUser const &f ) {
-				return f.where and states[&f] == CheckState::NotStarted and not unmet_where( f, { } ).empty( );
+				return missing_names.contains( &f ) or
+				       ( f.where and states[&f] == CheckState::NotStarted and not unmet_where( f, { } ).empty( ) );
 			}
 
 			/// A copy of a function with a pack, for a call's arguments in the pack:
@@ -4416,7 +4759,11 @@ namespace daw::basically::check {
 				if( call.object_call ) {
 					return check_expr( *call.object_call, hint );
 				}
-				if( call.constructed ) {
+				auto made = TypePtr( );
+				if( call.constructed and call.constructed->outer ) {
+					// Type.Name( ... ), whose name can be anything's
+					made = resolve_type( *call.constructed );
+				} else if( call.constructed ) {
 					// A generic class for types, which then has the whole as its name
 					fail_if( not generic_classes.contains( call.constructed->identifier ) and
 					           ( is_function_name( function_alias( call.constructed->identifier ) ) or
@@ -4426,7 +4773,7 @@ namespace daw::basically::check {
 					                      call.constructed->identifier, call.constructed->identifier ) );
 					call.identifier = resolve_type( *call.constructed )->identifier;
 				}
-				if( names_a_value( call.identifier ) ) {
+				if( not made and names_a_value( call.identifier ) ) {
 					// A variable whose class has an OPERATOR () is called
 					auto id = daw::make_unique<ASTNodeIdentifier>( call.identifier );
 					id->line = call.line;
@@ -4443,7 +4790,7 @@ namespace daw::basically::check {
 					                      "CLASS with OPERATOR ()",
 					                      call.identifier, type_name( t ) ) );
 				}
-				if( auto t = find_type( call.identifier, 0 ); t ) {
+				if( auto t = made ? made : find_type( call.identifier, 0 ); t ) {
 					if( auto *ci = class_of( t ); ci ) {
 						return check_construct( call, *ci );
 					}
@@ -4784,6 +5131,7 @@ namespace daw::basically::check {
 				auto c = daw::make_unique<ASTNodeStatementClass>( name );
 				c->line = l.line;
 				c->file = l.file;
+				c->enclosing = class_around( );
 				c->append_operator( daw::make_unique<ASTNodeStatementOperator>( clone_node( l.function ), 0U ) );
 				auto &decl = *c;
 				prog.function_classes.push_back( std::move( c ) );
@@ -6093,9 +6441,9 @@ namespace daw::basically::check {
 
 			/// Whether a constructor can be called with one argument of type from,
 			/// for AS.  generic is set when its parameter has no type
-			[[nodiscard]] static bool converts_from( ASTNodeStatementFunctionUser const &f,
+			[[nodiscard]] bool converts_from( ASTNodeStatementFunctionUser const &f,
 			                                         TypePtr from, bool literal, bool generic ) {
-				if( not accepts_count( f, 1 ) or f.params[0]->is_mutable ) {
+				if( not accepts_count( f, 1 ) or f.params[0]->is_mutable or missing_names.contains( &f ) ) {
 					return false;
 				}
 				auto const &param = *f.params[0];
@@ -6739,6 +7087,21 @@ namespace daw::basically::check {
 				if( auto *p = dynamic_cast<ASTNodeExpressionMethodCall *>( &e ); p ) {
 					if( p->object_call ) {
 						return check_expr( *p->object_call, hint );
+					}
+					if( class_alias_names.contains( p->method ) ) {
+						// Type.Name( ... ), which makes one of what an ALIAS in a class is
+						if( auto outer = written_type( *p->object ); outer and type_member( resolve_type( *outer ), p->method ) ) {
+							auto type = daw::make_unique<ASTNodeExpressionTypeName>( p->method );
+							type->outer = std::move( outer );
+							type->line = p->line;
+							type->file = p->file;
+							auto call = daw::make_unique<ASTNodeExpressionFunctionCall>( type->display_name( ), std::move( p->params ) );
+							call->constructed = std::move( type );
+							call->line = p->line;
+							call->file = p->file;
+							p->object_call = std::move( call );
+							return check_expr( *p->object_call, hint );
+						}
 					}
 					auto t = check_expr( *p->object, nullptr );
 					if( t and ( is_array( t ) or is_fixed_array( t ) ) ) {
@@ -7934,7 +8297,7 @@ namespace daw::basically::check {
 				if( auto *p = dynamic_cast<ASTNodeStatementAlias *>( &n ); p ) {
 					auto &s = ctx ? ctx->scopes.back( ) : globals;
 					auto const *named = dynamic_cast<ASTNodeExpressionTypeName const *>( p->aliased_to.get( ) );
-					if( named and named->rank == 0 and not named->element and not named->computed and named->type_args.empty( ) and
+					if( named and named->rank == 0 and not named->element and not named->outer and not named->computed and named->type_args.empty( ) and
 					    not find_type( named->identifier, 0 ) ) {
 						// Not a type, so a function.  At the top level, the functions are
 						// not known yet, so it is checked once they are
@@ -9868,6 +10231,21 @@ namespace daw::basically::check {
 					if( not ci.decl->generic ) {
 						ensure_members( ci );
 					}
+				}
+				// Mistakes in the program's ALIASes are found even when they are not used
+				auto declared = std::vector<ASTNodeStatementClass const *>( );
+				for( auto const &[t, ci] : prog.classes ) {
+					if( not ci.decl->generic and not options->files->is_library( ci.decl->file ) and
+					    not ast::is_system( ci.decl->file ) and not ci.decl->aliases.empty( ) ) {
+						declared.push_back( ci.decl );
+					}
+				}
+				for( auto const *c : declared ) {
+					auto const *saved_class = std::exchange( outer_class, c );
+					for( auto const &a : c->aliases ) {
+						(void)class_alias( *c, a->identifier->identifier );
+					}
+					outer_class = saved_class;
 				}
 				find_string_functions( );
 				check_main( );

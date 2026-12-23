@@ -532,6 +532,10 @@ endfunction
 * It is about the call only.  What the function's body needs beyond it is an error in the body, as in any generic function
 * A condition that depends on itself, such as one that asks whether the function can be called with the same types, is a compile error, even in `std.refl.valid`
 * A function without type parameters or untyped parameters whose condition is `false`, e.g. `where std.target.os = "linux"` on another system, is not checked
+* A signature can need something of a type without a `where`.  When a parameter's type or the result's uses `T.Name`, such as `function Zero( T as Type const ) as T.Element`, the function is only one the call can choose when `T` has a `Name`, an [`alias`](#aliases-in-classes) or a type it was given.  When no function is left, the error says what `T` does not have
+  * Only that takes the function out.  Anything else wrong in a signature, such as a misspelled type, is an error, and so is a `T.Name` that only the body uses
+  * It does not make the function a better match, as a `where` does.  A function without it matches a `T` that has a `Name` equally well, so one of the two needs a `where`
+  * It does not apply to `operator as`, `operator []` and `operator []=`, which cannot have a `where` either
 * `where` is only a keyword there, so it can also be a name
 
 #### Generic Classes
@@ -575,7 +579,7 @@ endfunction
   ```
   * The number is a constant that the compiler can work out, such as `2 * Count` or a call of a function.  Each number makes its own class, up to 1000 for one generic class
   * Inside the class `Rows` is a constant.  Where `M` is a name for the type `Matrix( of Float64, 2, 3 )`, `M.Rows` is its number and `M.T` its type
-  * For a type parameter `T`, `T.name` is also a `const` that its class has.  An `alias` does not reach them; use the class's own name
+  * For a type parameter `T`, `T.name` is also a `const` or an [`alias`](#aliases-in-classes) that its class has.  An `alias` of the class does not reach its `const`s; use the class's own name
   * A function can work them out from its arguments: `function Cells( of T, R as Int64 const, C as Int64 const )( m as Matrix( of T, R, C ) )`
 * A `const` of the class is the same for all of its types, so it cannot use `T`.  It is named without the types: `Stack.Limit`
 * The member functions of a class made for a `Handle` are `unsafe`, so they can use it.  Safe code can call the ones that do not take or return a `Handle`
@@ -808,6 +812,7 @@ endfunction
 * Classes can contain `FUNCTIONS` and variables
 * `class identifier`...{Variables}...{BODY}...`endclass`
 * Class member variables are always typed
+* A class can also have `const`s and [`alias`es](#aliases-in-classes)
 * Class functions with the same identifier as the type are constructors
   * `Point( 1, 2 )` makes a `Point`.  The member variables' initializers run first, in declaration order, then the constructor
   * A class that declares no constructors gets an implicit one that takes no arguments.  A class that declares any has only those
@@ -967,6 +972,43 @@ endfunction
 One can create an alias of a type, a function or a namespace via the `alias` keyword
 * `alias new_name = old_name`, e.g. `alias File = std.io.File`, `alias read_text = std.io.read_text` or `alias io = std.io`
 * An alias of a type or a function lasts to the end of the block it is in, or is global at the top level.  An alias of a namespace can only be at the top level, and lasts to the end of the source
+
+#### Aliases in classes
+A class can have aliases of types.  They are for what else the class is used with, so that generic code can ask a type for it:
+```basic
+class Stack( of T )
+  alias Element = T
+  private alias Items = Element[]
+
+  private var items as Items
+
+  function push( x as Element )
+    items.append( x )
+  endfunction
+endclass
+
+class Celsius
+  alias Element = Float64
+endclass
+
+function Zero( T as Type const ) as T.Element
+  return T.Element( )
+endfunction
+
+function Main( args as String[] ) as Int32
+  var x = Stack( of Int64 ).Element( 5 )      ' an Int64
+  var y as Celsius.Element                    ' a Float64
+  std.io.println( "{} {} {}", x, y, Zero( Stack( of Int32 ) ) )     ' 5 0.0 0
+  return 0
+endfunction
+```
+* In the class, and in lambdas in it, an alias is used by its name.  Elsewhere it is `Class.Name`, `T.Name` for a type parameter `T`, or `Stack( of Int64 ).Name` for a generic class, whose aliases can be different for each set of types.  An alias of the class works too: after `alias Numbers = Stack( of Int64 )`, `Numbers.Element` is `Int64`
+* When what it stands for is a class, its aliases can follow: `T.Rules.Duration`
+* After `as` in an expression, `Class.Name` works but `Numbers.Element` and `Stack( of Int64 ).Element` do not, as `x as Type.member` is a member of the converted value.  Use another alias, or `Stack( of Int64 ).Element( x )`
+* It can use names that are declared after it, but cannot stand for itself
+* `private alias` is only for the class.  Nothing else in the class can have the alias's name
+* It can only be an alias of a type, not of a function or a namespace
+* `std.refl.valid( std.refl.value( T.Element ) )` is whether a type has one
 
 ### Namespaces
 Namespaces organize code.  A namespace's name is a prefix of the names declared in it, separated by `.`
@@ -1436,6 +1478,7 @@ std.io.println( "{:%F %T %Z}", std.time.clock_cast( utc, std.time.TaiClock ) )  
 ```
 
 * It is for the `SystemClock`, `UtcClock`, `TaiClock` and `GpsClock`, and any class with a `to_sys( time )` and `from_sys( time )`, or a `to_utc( time )` and `from_utc( time )`.  Others, such as the `SteadyClock`, are a compile error
+* The clocks that have a `now( )` name what it gives: `Clock.TimePoint`, and `Clock.Duration` for the difference of two.  `D` is `T.Duration` for a type parameter `T` that is a time
 * A class whose clock is always as far from the `SystemClock` needs only a `const epoch`, the time of the `SystemClock` when its own times are 0:
   ```basic
   class MissionClock

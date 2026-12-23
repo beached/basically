@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "ast_node_statement_alias.h"
 #include "ast_node_statement_const.h"
 #include "ast_node.h"
 #include "ast_node_statement_function.h"
@@ -44,6 +45,11 @@ namespace daw::basically::ast {
 		daw::vector<ASTNodeStatementOperatorPtr> operators{ };
 		/// Its CONSTs, which the parser moves to the top level as Class.name
 		daw::vector<ASTNodeStatementConstPtr> constants{ };
+		/// Its ALIASes.  A copy of a generic class uses those of the generic one,
+		/// with its own types
+		daw::vector<ASTNodeStatementAliasPtr> aliases{ };
+		/// For a lambda's class, the class whose code it is in, or null
+		ASTNodeStatementClass const *enclosing = nullptr;
 		/// The names of a generic class's types: CLASS Name( of T, U ).  Only
 		/// its copies made for types are checked
 		std::vector<std::string> type_params{ };

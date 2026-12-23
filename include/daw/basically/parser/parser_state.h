@@ -104,6 +104,8 @@ namespace daw::basically::parser {
 		/// The CONSTs declared in classes, as Class.name with the class's
 		/// namespace, so that Class.name is known to be a single name
 		std::set<std::string> class_constants{ };
+		/// The ALIASes declared in classes, in the same way
+		std::set<std::string> class_aliases{ };
 		/// The library being parsed, or empty for the program and the prelude
 		std::string library{ };
 		/// The full names of what is declared at the top level of what is being

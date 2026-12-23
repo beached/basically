@@ -6,8 +6,20 @@ namespace shapes
 	endclass
 
 	class Box( of T )
+		alias Value = T
 		var value as T
 	endclass
+
+	' Edge hides the namespace's, and Area is the namespace's
+	class Tile
+		alias Edge = Int32
+		alias Size = Area
+		private alias Secret = Int64
+		var edge as Edge
+	endclass
+
+	alias Edge = String
+	alias Area = Float32
 
 	function boxed( of T )( value as T ) as Box( of T )
 		var result as Box( of T )
@@ -18,6 +30,11 @@ namespace shapes
 	' A CONST of a class that only the program has
 	function corners( T as Type const ) as Int64
 		return T.corners
+	endfunction
+
+	' An ALIAS of a class that only the program has
+	function side( T as Type const ) as T.Side
+		return T.Side( ) + 1
 	endfunction
 
 	private function hidden( ) as Int64

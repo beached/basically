@@ -63,6 +63,10 @@ namespace daw::basically::ast {
 		/// interned type of one has the element type's whole name as its identifier
 		/// instead
 		daw::unique_ptr<ASTNodeExpressionTypeName> element{ };
+		/// For a type named through a type that is more than a name, such as
+		/// Stack( of Int64 ).Element, the type before the dot.  The identifier is
+		/// what is after it
+		daw::unique_ptr<ASTNodeExpressionTypeName> outer{ };
 		/// For a fixed array, Type[const 3, 4], the size of each dimension as
 		/// written, which the checking pass works out
 		daw::vector<ASTNodeExpressionPtr> extent_exprs{ };
@@ -91,7 +95,8 @@ namespace daw::basically::ast {
 
 		/// The name as written in source, e.g. Int32[,] or Int32[const 3, 4]
 		[[nodiscard]] std::string display_name( ) const {
-			auto result = value ? std::string( "..." ) : element ? element->display_name( ) : identifier;
+			auto result = value ? std::string( "..." ) : element ? element->display_name( )
+			              : outer ? outer->display_name( ) + "." + identifier : identifier;
 			if( not type_args.empty( ) ) {
 				result += "( of ";
 				for( std::size_t n = 0; n < type_args.size( ); ++n ) {
