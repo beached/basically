@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "daw/basically/compile/certain_violation.h"
+
 #include <functional>
 #include <optional>
 #include <string>
@@ -50,6 +52,9 @@ namespace daw::basically::compile {
 		/// macOS.  Otherwise it stays in the program, or on macOS in program.o
 		bool debug = false;
 		bool split_debug = true;
+		/// Called when the optimized program always stops at a precondition
+		/// violation or an uncaught error, before anything is written
+		std::function<void( certain_violation const & )> on_certain_violation{ };
 	};
 
 	/// The target's CPU and operating system, for std.target.arch and

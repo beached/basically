@@ -8,6 +8,7 @@
 
 #include "daw/basically/ast.h"
 #include "daw/basically/check.h"
+#include "daw/basically/compile/certain_violation.h"
 #include "daw/basically/compile/generate_code_state.h"
 
 #include <array>
@@ -413,6 +414,14 @@ namespace daw::basically::compile {
 		(void)mark_array_field( builder.CreateStore( capacity, array_field( array, Capacity ) ) );
 	}
 
+	void generate_code_state::mark_finite_loop( llvm::BranchInst *back ) {
+		auto *finite = llvm::MDNode::get( ctx, llvm::MDString::get( ctx, finite_loop_metadata ) );
+		// A loop's metadata starts with itself
+		auto *loop = llvm::MDNode::getDistinct( ctx, { nullptr, finite } );
+		loop->replaceOperandWith( 0, loop );
+		back->setMetadata( llvm::LLVMContext::MD_loop, loop );
+	}
+
 	void generate_code_state::for_range( llvm::Value *begin, llvm::Value *end, bool reverse,
 	                                     std::function<void( llvm::Value * )> const &body ) {
 		auto *i64 = llvm::Type::getInt64Ty( ctx );
@@ -438,7 +447,7 @@ namespace daw::basically::compile {
 			body( i );
 			builder.CreateStore( builder.CreateAdd( i, one ), slot );
 		}
-		builder.CreateBr( cond );
+		mark_finite_loop( builder.CreateBr( cond ) );
 		builder.SetInsertPoint( done );
 	}
 

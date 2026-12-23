@@ -9,6 +9,7 @@
 #include "daw/basically/ast/ast_node_statement_const.h"
 #include "daw/basically/ast.h"
 #include "daw/basically/compile.h"
+#include "daw/basically/compile/certain_violation.h"
 #include "daw/basically/compile/generate_code_state.h"
 
 #include <llvm/IR/DataLayout.h>
@@ -2145,6 +2146,7 @@ namespace daw::basically::compile {
 				auto const outcome = state.split_outcome( result );
 				b.CreateCondBr( outcome.failed, failed, ok );
 				b.SetInsertPoint( failed );
+				state.call_marker( uncaught_marker, { } );
 				report_uncaught( state, main, state.current_error_slot( ), fn );
 				b.CreateRet( b.getInt32( 1 ) );
 				b.SetInsertPoint( ok );

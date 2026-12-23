@@ -64,6 +64,13 @@ endforeach()
 expect_in( attributes.ll "nounwind uwtable" )
 expect_in( hello_world.s ".cfi_startproc" )
 
+# A loop that may never end is not taken to reach the violation after it
+execute_process( COMMAND "${COMPILER}" --emit-llvm -O2 -o endless.ll "${CMAKE_CURRENT_LIST_DIR}/driver/endless.bas"
+                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+if( NOT result EQUAL 0 OR NOT errors STREQUAL "" )
+	message( FATAL_ERROR "endless.bas should compile without a warning:\n${errors}" )
+endif()
+
 # An empty object is in the function's name but is not passed: no parameter
 # for an empty argument, self or result.  One with a destructor is passed
 set( programs_dir "${CMAKE_CURRENT_LIST_DIR}/programs" )

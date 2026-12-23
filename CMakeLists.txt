@@ -31,6 +31,7 @@ include_directories( "${CMAKE_SOURCE_DIR}/include" )
 
 set( SOURCE_FILES
 		 src/daw/basically.cpp
+		 src/daw/basically/certain_violation.cpp
 		 src/daw/basically/check.cpp
 		 src/daw/basically/generate_code.cpp
 		 src/daw/basically/generate_code/arrays.cpp

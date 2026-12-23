@@ -8,6 +8,7 @@
 
 #include "daw/basically/ast.h"
 #include "daw/basically/check.h"
+#include "daw/basically/compile/certain_violation.h"
 #include "daw/basically/compile/generate_code_state.h"
 
 #include <llvm/IR/Constants.h>
@@ -50,6 +51,41 @@ namespace daw::basically::compile {
 		return it != prog->throws.end( ) and
 		       std::any_of( it->second.begin( ), it->second.end( ),
 		                    [&]( check::TypePtr t ) { return has_trace( *this, t ); } );
+	}
+
+	void generate_code_state::call_marker( char const *marker, std::vector<llvm::Value *> const &args ) {
+		auto types = std::vector<llvm::Type *>( );
+		for( auto const *arg : args ) {
+			types.push_back( arg->getType( ) );
+		}
+		auto callee =
+		  module->getOrInsertFunction( marker, llvm::FunctionType::get( builder.getVoidTy( ), types, false ) );
+		auto *f = llvm::cast<llvm::Function>( callee.getCallee( ) );
+		// Kept, but in the way of nothing
+		f->setMemoryEffects( llvm::MemoryEffects::inaccessibleMemOnly( ) );
+		f->addFnAttr( llvm::Attribute::WillReturn );
+		f->addFnAttr( llvm::Attribute::NoUnwind );
+		f->addFnAttr( llvm::Attribute::NoCallback );
+		auto *call = builder.CreateCall( callee, args );
+		call->addFnAttr( llvm::Attribute::get( ctx, "call-inline-cost", "0" ) );
+	}
+
+	void generate_code_state::mark_throw( check::TypePtr t ) {
+		if( evaluating or not prog->main ) {
+			return;
+		}
+		auto const thrown = prog->throws.find( prog->main );
+		if( thrown == prog->throws.end( ) or
+		    ( t and std::find( thrown->second.begin( ), thrown->second.end( ), t ) == thrown->second.end( ) ) ) {
+			return;
+		}
+		auto const &at = impl::error_location;
+		auto const file = static_cast<std::size_t>( at.file );
+		if( at.line == 0 or file >= source_paths.size( ) or ast::is_system( at.file ) ) {
+			return;
+		}
+		call_marker( throw_marker, { text_constant( std::format( "{}:{}", source_paths[file], at.line ) ),
+		                             text_constant( t ? t->display_name( ) : std::string( ) ) } );
 	}
 
 	void generate_code_state::trace_error( llvm::Value *slot ) {

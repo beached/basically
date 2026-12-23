@@ -323,6 +323,24 @@ int main( int argc, char **argv ) {
 		for( auto const &file : files.files ) {
 			compile_options.source_paths.push_back( file.path );
 		}
+		options.on_certain_violation = [&]( daw::basically::compile::certain_violation const &found ) {
+			auto message = std::string( found.is_error ? "the program always ends with an error that nothing catches"
+			                                           : "the program always stops at a precondition violation" );
+			if( not found.is_only ) {
+				message += ", this one if nothing else stops it first";
+			}
+			if( not found.what.empty( ) ) {
+				message += ": " + found.what;
+			}
+			auto where = daw::basically::impl::source_location( );
+			for( std::size_t n = 0; n < files.files.size( ); ++n ) {
+				if( found.line != 0 and files.files[n].path == found.path ) {
+					where.line = found.line;
+					where.file = static_cast<daw::basically::ast::SourceFile>( n );
+				}
+			}
+			report( "warning", message, where, files );
+		};
 		if( not daw::basically::compile::emit(
 		      daw::basically::compile::compile( *program, compile_options ), options ) ) {
 			return 1;

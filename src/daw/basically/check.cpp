@@ -5816,20 +5816,86 @@ namespace daw::basically::check {
 			// ************************************************************
 			// Compile-time evaluation
 			// ************************************************************
+			/// The value of arithmetic on integer literals, or nothing when a step of
+			/// it divides by zero or does not fit its type
+			[[nodiscard]] static std::optional<__int128> literal_value( ASTNodeExpression const &e ) {
+				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
+					return literal_value( *b->expression );
+				}
+				auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e );
+				if( not op ) {
+					auto const c = constant_value( e );
+					auto const *v = c ? std::get_if<__int128>( &*c ) : nullptr;
+					return v ? std::optional( *v ) : std::nullopt;
+				}
+				auto const left = op->left ? literal_value( *op->left ) : std::optional<__int128>( 0 );
+				auto const right = literal_value( *op->right );
+				if( not left or not right or not e.checked_type or not is_integer( e.checked_type ) ) {
+					return std::nullopt;
+				}
+				auto result = __int128{ 0 };
+				bool too_big = false;
+				if( op->identifier == "+" ) {
+					too_big = __builtin_add_overflow( *left, *right, &result );
+				} else if( op->identifier == "-" ) {
+					too_big = __builtin_sub_overflow( *left, *right, &result );
+				} else if( op->identifier == "*" ) {
+					too_big = __builtin_mul_overflow( *left, *right, &result );
+				} else if( *right == 0 or *right == -1 ) {
+					// The lowest value divided by -1 does not fit
+					if( *right == 0 or __builtin_sub_overflow( __int128{ 0 }, *left, &result ) or
+					    not integer_fits( result, e.checked_type ) ) {
+						return std::nullopt;
+					}
+					result = op->identifier == "/" ? result : 0;
+				} else {
+					result = op->identifier == "/" ? *left / *right : *left % *right;
+				}
+				return too_big or not integer_fits( result, e.checked_type ) ? std::nullopt : std::optional( result );
+			}
+
+			/// Whether an untyped literal has a value: arithmetic on integers can
+			/// divide by zero or not fit, which running it while compiling reports
+			[[nodiscard]] static bool literal_has_value( ASTNodeExpression const &e ) {
+				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
+					return literal_has_value( *b->expression );
+				}
+				auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e );
+				if( not op or ( not op->left and not dynamic_cast<ASTNodeExpressionOperatorCall const *>( op->right.get( ) ) ) ) {
+					// A literal, or a negative one, was checked to fit
+					return true;
+				}
+				if( e.checked_type and is_integer( e.checked_type ) ) {
+					return literal_value( e ).has_value( );
+				}
+				return ( not op->left or literal_has_value( *op->left ) ) and literal_has_value( *op->right );
+			}
+
 			/// Whether a CONST's value is a constant already, so it is not worked out
 			/// while compiling: a literal, a CONST of one, or AS of one
 			[[nodiscard]] bool plain_constant( ASTNodeExpression const &e ) const {
-				if( is_untyped_literal( e ) or dynamic_cast<ASTNodeExpressionValue const *>( &e ) or
+				if( is_untyped_literal( e ) ) {
+					return literal_has_value( e );
+				}
+				if( dynamic_cast<ASTNodeExpressionValue const *>( &e ) or
 				    constant_value( e ) or constant_condition( e ) ) {
 					return true;
 				}
 				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
 					return plain_constant( *b->expression );
 				}
+				auto const *operand = converted_number( e );
+				if( operand and is_integer( e.checked_type ) and operand->checked_type and
+				    is_numeric( operand->checked_type ) ) {
+					// One that does not fit is a precondition violation, which running it
+					// while compiling reports
+					auto const value = literal_value( *operand );
+					return value and integer_fits( *value, e.checked_type );
+				}
 				if( auto const *cv = dynamic_cast<ASTNodeExpressionConvert const *>( &e ); cv ) {
 					return plain_constant( *cv->expression );
 				}
-				if( auto const *operand = converted_number( e ); operand ) {
+				if( operand ) {
 					return plain_constant( *operand );
 				}
 				if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( &e ); r and r->value ) {

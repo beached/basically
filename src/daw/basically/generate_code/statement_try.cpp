@@ -50,6 +50,7 @@ namespace daw::basically::ast {
 			state.set_holds( c, false );
 		}
 		state.trace_error( slot );
+		state.mark_throw( rethrows ? rethrows->checked_type : value->checked_type );
 		state.propagate( );
 		return nullptr;
 	}

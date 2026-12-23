@@ -484,6 +484,9 @@ namespace daw::basically::compile {
 		/// Stores an array's fields
 		void store_array( llvm::Value *array, llvm::Value *data, llvm::Value *size,
 		                  llvm::Value *capacity );
+		/// Marks a loop as one that ends, from the branch back to its start.  See
+		/// find_certain_violation
+		void mark_finite_loop( llvm::BranchInst *back );
 		/// Runs body for each index from begin up to end, or from end - 1 down to
 		/// begin when reverse is set
 		void for_range( llvm::Value *begin, llvm::Value *end, bool reverse,
@@ -523,6 +526,12 @@ namespace daw::basically::compile {
 		/// Adds where the program is to the stack trace of the error in a slot, when
 		/// its type has one
 		void trace_error( llvm::Value *slot );
+		/// Calls a marker for find_certain_violation, which is removed after the
+		/// program is optimized
+		void call_marker( char const *marker, std::vector<llvm::Value *> const &args );
+		/// Marks where an error of type t is thrown, when it can leave Main.  t is
+		/// null when it is not known
+		void mark_throw( check::TypePtr t );
 		/// Whether a function can throw an error with a stack trace
 		[[nodiscard]] bool can_throw_trace( ast::ASTNodeStatementFunctionUser const &f ) const;
 		/// What a function gives in LLVM: its result, or nothing when that is an

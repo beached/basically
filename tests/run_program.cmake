@@ -5,7 +5,9 @@
 #   ' EXPECT: error <text>      does not compile, with <text> in the error
 # Optional lines after it:
 #   ' WARNING: <text>           expects a warning containing <text>.  Without
-#                               it, compiling must give no warning
+#                               it, compiling must give no warning, other than
+#                               that a program with trap or exit 1 always
+#                               stops, or ends with an error
 #   ' FLAGS: <flags>            passes <flags> to the compiler, such as
 #                               --allow-reserved to test the prelude's intrinsics
 #   ' MESSAGE: <text>           with trap, what the program prints to standard error
@@ -68,6 +70,10 @@ if( NOT compile_result EQUAL 0 )
 	message( FATAL_ERROR "Compiling failed:\n${compile_errors}" )
 endif()
 if( expect_warning STREQUAL "" )
+	if( expect STREQUAL "trap" OR expect_arg STREQUAL "1" )
+		string( REPLACE "warning: the program always stops at a precondition violation" "" compile_errors "${compile_errors}" )
+		string( REPLACE "warning: the program always ends with an error that nothing catches" "" compile_errors "${compile_errors}" )
+	endif()
 	string( FIND "${compile_errors}" "warning:" found )
 	if( NOT found EQUAL -1 )
 		message( FATAL_ERROR "Expected no warning, got:\n${compile_errors}" )

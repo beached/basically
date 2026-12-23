@@ -24,6 +24,7 @@
 #include <llvm/Object/Binary.h>
 #include <llvm/MC/TargetRegistry.h>
 #include <llvm/Passes/PassBuilder.h>
+#include <llvm/Transforms/IPO/GlobalDCE.h>
 #include <llvm/ADT/StringExtras.h>
 #include <llvm/Support/CRC.h>
 #include <llvm/Support/FileSystem.h>
@@ -109,7 +110,10 @@ namespace daw::basically::compile {
 			return { host.str( ), features };
 		}
 
-		void optimize( llvm::Module &module, llvm::TargetMachine &machine, OptimizeLevel level ) {
+		/// Optimizes the module, then tells options.on_certain_violation when it
+		/// always stops at a violation or an uncaught error
+		void optimize( llvm::Module &module, llvm::TargetMachine &machine, emit_options const &options ) {
+			auto const level = options.optimize;
 			auto loops = llvm::LoopAnalysisManager( );
 			auto functions = llvm::FunctionAnalysisManager( );
 			auto cgscc = llvm::CGSCCAnalysisManager( );
@@ -124,6 +128,18 @@ namespace daw::basically::compile {
 			auto pipeline = level == OptimizeLevel::O0 ? builder.buildO0DefaultPipeline( pass )
 			                                           : builder.buildPerModuleDefaultPipeline( pass );
 			pipeline.run( module, modules );
+			if( options.on_certain_violation ) {
+				if( auto const found = find_certain_violation( module, functions ); found ) {
+					options.on_certain_violation( *found );
+				}
+			}
+			if( remove_markers( module ) ) {
+				// The texts they had
+				modules.clear( );
+				auto unused = llvm::ModulePassManager( );
+				unused.addPass( llvm::GlobalDCEPass( ) );
+				unused.run( module, modules );
+			}
 		}
 
 		/// Writes the module as an object file or assembly to path
@@ -560,7 +576,7 @@ namespace daw::basically::compile {
 				f.addFnAttr( "target-features", features );
 			}
 		}
-		optimize( *module, *machine, options.optimize );
+		optimize( *module, *machine, options );
 
 		switch( options.kind ) {
 		case OutputKind::IR: {

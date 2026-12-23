@@ -91,7 +91,11 @@ namespace daw::basically::ast {
 		b.SetInsertPoint( step );
 		b.CreateStore( b.CreateAdd( b.CreateLoad( i64, index ), llvm::ConstantInt::get( i64, 1 ) ),
 		               index );
-		b.CreateBr( cond );
+		auto *back = b.CreateBr( cond );
+		// The library's loops end.  The program's could add to the group
+		if( state.current_function and ast::is_system( state.current_function->file ) ) {
+			state.mark_finite_loop( back );
+		}
 
 		b.SetInsertPoint( end );
 		state.emit_cleanups( state.scopes.size( ) - 1 );

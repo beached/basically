@@ -557,7 +557,7 @@ endclass
   * An object is made from the values its members had, without running a constructor.  Each use is its own copy
 * It works out like a literal: an `if` on it is decided when compiling, and it can be a fixed array's size
 * What cannot be done while compiling is a compile error that says what and where: writing to standard output or a file, reading, a `lib` function, a system call, `asm`, and an error nothing catches.  Only the functions of the runtime library that work out values, such as those that format floats, can run
-* A precondition violation while compiling is a compile error, with its check and line, e.g. `it reached a precondition violation (index.range) in Pick at line 5`
+* A precondition violation while compiling is a compile error, with its check and line, e.g. `it reached a precondition violation (index.range) in Pick at line 5`.  So `const bad = 10 / 0` does not compile
 * `std.compile_error( message )` makes its message a compile error when it runs while compiling.  When the program runs it is a precondition violation
 * Working out one constant can take at most 10 seconds; `--const-eval-limit=seconds` changes that
 * How: the program checked so far is compiled for the compiler's own machine, and run with LLVM's JIT in a separate process, so a crash or an endless loop cannot stop the compiler.  Constants that nothing needs while checking are worked out together, at the end of checking, in one run
@@ -1411,6 +1411,10 @@ endfunction
    2 | 	var x = 1 +
      | 	           ^
   ```
+* A program that stops at a [precondition violation](#errors), or with an error that nothing catches, whatever its arguments and input are gives a warning with its line, e.g. `orders.bas:8: warning: the program always stops at a precondition violation: division by zero`
+  * It is found after optimizing, so more is seen with `-O2` than with `-O0`, where a variable's value or what a function does with its arguments is not known
+  * There is no warning when the program might not get there: when it can end in another way, has a loop that is not known to end, uses tasks, or calls a `lib` function of its own first.  C functions that the library itself uses are known to return
+  * Without the messages of violations (`--no-trap-messages`) it does not say which one
 * `-g` adds debug information, so that the program can be run in a debugger such as gdb or lldb, stopping on lines of its source and of the prelude, and showing the calls that led there and the values of variables and parameters
   * Debuggers know no Basically, so values are shown, and written in expressions, as C structs: `p.x` is a member.  A `String`'s text is `name.store.text` for up to 22 units, and `(char *)name.store.heap.memory` for more.  An array is its `elements`, `size` and `capacity`, so `values.elements[0]@values.size` shows all of its elements
   * A member function is shown as `Class::Function`, and `self` is the object

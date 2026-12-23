@@ -6,6 +6,7 @@
 // Official repository: https://github.com/beached/basically
 //
 
+#include "daw/basically/ast/ast_node_statement_function_user.h"
 #include "daw/basically/ast/ast_node_statement_loop_loop_endloop.h"
 #include "daw/basically/compile/generate_code_state.h"
 
@@ -33,7 +34,11 @@ namespace daw::basically::ast {
 		b.SetInsertPoint( step );
 		(void)step_body->generate_code( state );
 		if( not state.block_terminated( ) ) {
-			b.CreateBr( body );
+			auto *back = b.CreateBr( body );
+			// The library's loops end
+			if( state.current_function and ast::is_system( state.current_function->file ) ) {
+				state.mark_finite_loop( back );
+			}
 		}
 		state.loops.pop_back( );
 
