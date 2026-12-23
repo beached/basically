@@ -560,12 +560,11 @@ namespace daw::basically::ast {
 				// While compiling, the message is a compile error.  When the program
 				// runs, a precondition violation
 				if( state.evaluating ) {
-					auto *units = state.member_address( state.storage.at( f.params[0].get( ) ), state.prog->string_units );
+					auto const units = state.units_of( state.storage.at( f.params[0].get( ) ) );
 					auto handler = state.module->getOrInsertFunction(
 					  "basically_ctfe_error",
 					  llvm::FunctionType::get( b.getVoidTy( ), { b.getPtrTy( ), b.getInt64Ty( ) }, false ) );
-					b.CreateCall( handler, { state.array_data( state.text_type( ), units ),
-					                         state.array_size( state.text_type( ), units ) } );
+					b.CreateCall( handler, { units.data, units.size } );
 				} else {
 					b.CreateIntrinsic( llvm::Intrinsic::trap, { } );
 				}
@@ -593,6 +592,39 @@ namespace daw::basically::ast {
 				state.destroy_object( t, into );
 				state.fill_from_c( t, into, func.getArg( 0 ), func.getArg( 1 ) );
 				b.CreateRetVoid( );
+				return;
+			}
+			if( name == "copy_to_handle" ) {
+				auto const t = f.params[0]->checked_type;
+				auto *values = state.storage.at( f.params[0].get( ) );
+				auto *element_size = llvm::ConstantExpr::getSizeOf( state.llvm_type( state.element_of( t ) ) );
+				b.CreateMemMove( func.getArg( 1 ), llvm::MaybeAlign( ), state.array_data( t, values ), llvm::MaybeAlign( ),
+				                 b.CreateMul( state.array_size( t, values ), element_size ) );
+				b.CreateRetVoid( );
+				return;
+			}
+			if( name == "handle_store" ) {
+				// The memory need not be aligned, and can be used as any type
+				auto const t = f.params[1]->checked_type;
+				auto *value = check::is_object( t )
+				                ? b.CreateLoad( state.llvm_type( t ), state.storage.at( f.params[1].get( ) ) )
+				                : static_cast<llvm::Value *>( func.getArg( 1 ) );
+				b.CreateAlignedStore( value, func.getArg( 0 ), llvm::Align( 1 ) );
+				b.CreateRetVoid( );
+				return;
+			}
+			if( name == "array_handle" ) {
+				b.CreateRet( state.array_data( f.params[0]->checked_type, state.storage.at( f.params[0].get( ) ) ) );
+				return;
+			}
+			if( name == "borrow_units" ) {
+				// An array with a capacity of 0 owns nothing.  The units are constant
+				state.store_array( state.current_sret, func.getArg( 1 ), func.getArg( 2 ), b.getInt64( 0 ) );
+				b.CreateRetVoid( );
+				return;
+			}
+			if( name == "handle_offset" ) {
+				b.CreateRet( b.CreateGEP( b.getInt8Ty( ), func.getArg( 0 ), func.getArg( 1 ) ) );
 				return;
 			}
 			if( name == "is_null" ) {
@@ -640,12 +672,30 @@ namespace daw::basically::ast {
 				generate_task_take( state, dynamic_cast<ASTNodeStatementFunctionUser const &>( f ) );
 				return;
 			}
+			if( name == "has_boxed" ) {
+				b.CreateRet( state.has_maybe( state.class_info( f.params[0]->checked_type ),
+				                              state.storage.at( f.params[0].get( ) ) ) );
+				return;
+			}
 			if( name == "take_value" ) {
 				// Moves the value out, and leaves none
 				auto const &ci = state.class_info( f.params[0]->checked_type );
 				auto *from = state.storage.at( f.params[0].get( ) );
 				auto const t = f.checked_result_type;
 				auto *value = state.member_address( from, ci.maybe );
+				if( ci.is_boxed ) {
+					state.clear_boxed( ci, from );
+					if( check::is_object( t ) ) {
+						state.move_object( t, state.current_sret, value );
+						state.free_boxed( value );
+						b.CreateRetVoid( );
+					} else {
+						auto *taken = b.CreateLoad( state.llvm_type( t ), value );
+						state.free_boxed( value );
+						b.CreateRet( taken );
+					}
+					return;
+				}
 				b.CreateStore( b.getFalse( ), state.member_address( from, ci.present ) );
 				if( check::is_object( t ) ) {
 					state.move_object( t, state.current_sret, value );
@@ -807,9 +857,11 @@ namespace daw::basically::ast {
 		void generate_foreign( compile::generate_code_state &state,
 		                       ASTNodeStatementFunctionUser const &f ) {
 			auto &b = state.builder;
-			// Only the runtime library's functions, which only work out values,
-			// can run while compiling
-			if( state.evaluating and f.foreign_library != "basically_runtime" ) {
+			// Only the runtime library's functions, which only work out values, and
+			// those the prelude's String keeps its text with can run while compiling
+			bool const for_text = f.file == SourceFile::Prelude and
+			                      ( f.name == "__Malloc" or f.name == "__Realloc" or f.name == "__Free" );
+			if( state.evaluating and f.foreign_library != "basically_runtime" and not for_text ) {
 				state.stop_evaluation(
 				  std::format( "it calls the LIB function {} from \"{}\"", f.foreign_name, f.foreign_library ), true,
 				  true );
@@ -862,8 +914,7 @@ namespace daw::basically::ast {
 			auto length_of = [&]( ASTNodeStatementFunctionParam const &p ) {
 				auto *place = state.storage.at( &p );
 				if( p.is_c_string ) {
-					return state.array_size( units_t,
-					                         state.member_address( place, state.prog->string_units ) );
+					return state.units_of( place ).size;
 				}
 				return state.array_size( p.checked_type, place );
 			};
@@ -1009,12 +1060,12 @@ namespace daw::basically::ast {
 					values.push_back( state.terminated_data( units ) );
 				} else if( p->is_c_string ) {
 					// The String's own units.  A U+0000 in them would end the text early
-					auto *units = state.member_address( place, state.prog->string_units );
-					auto *text = state.terminated_data( units );
+					auto const units = state.units_of( place );
+					auto *text = units.data;
 					auto strlen_fn = state.module->getOrInsertFunction(
 					  "strlen", llvm::FunctionType::get( i64, { text->getType( ) }, false ) );
 					state.trap_if( b.CreateICmpNE( b.CreateCall( strlen_fn, { text } ),
-					                               state.array_size( state.text_type( ), units ) ),
+					                               units.size ),
 					               "cstring.zero" );
 					values.push_back( text );
 				} else if( check::is_array( t ) ) {

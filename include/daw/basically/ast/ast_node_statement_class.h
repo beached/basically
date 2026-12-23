@@ -27,7 +27,9 @@ namespace daw::basically::ast {
 		/// However the compiler finds best.  It is not observable
 		Compiler,
 		/// LAYOUT C: as the platform's C compiler would, for foreign code
-		C
+		C,
+		/// LAYOUT UNION: all at the same place, as a C union
+		Union
 	};
 
 	struct ASTNodeStatementClass : ASTNode {
@@ -71,7 +73,7 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"type":"class","identifier":"{}","layout":"{}","variables":{},"functions":{},"operators":{}}})",
-			  name, layout == ClassLayout::C ? "c" : "compiler", ast::to_json( variables ),
+			  name, layout == ClassLayout::C ? "c" : layout == ClassLayout::Union ? "union" : "compiler", ast::to_json( variables ),
 			  ast::to_json( functions ),
 			  ast::to_json( operators ) );
 		}

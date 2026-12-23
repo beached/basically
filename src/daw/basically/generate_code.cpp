@@ -174,16 +174,33 @@ namespace daw::basically::compile {
 
 	bool generate_code_state::lambda_changes( ast::ASTNodeExpression const &arg,
 	                                          ast::ASTNode const *root ) const {
-		auto const it = prog->classes.find( arg.checked_type );
-		if( it == prog->classes.end( ) or not it->second.is_lambda ) {
+		return lambdas_change( prog->lambdas_in( arg.checked_type ), root );
+	}
+
+	bool generate_code_state::callee_changes( ast::ASTNodeStatementFunctionUser const &f, ast::ASTNode const *root ) {
+		if( not f.owner ) {
 			return false;
 		}
-		for( auto const &c : it->second.captures ) {
-			if( c.changed and root_of( *c.source ) == root ) {
-				return true;
+		auto it = owner_lambdas.find( f.owner );
+		if( it == owner_lambdas.end( ) ) {
+			it = owner_lambdas.emplace( f.owner, std::vector<check::class_info const *>( ) ).first;
+			for( auto const &[t, ci] : prog->classes ) {
+				if( ci.decl == f.owner ) {
+					it->second = prog->lambdas_in( t );
+					break;
+				}
 			}
 		}
-		return false;
+		return lambdas_change( it->second, root );
+	}
+
+	bool generate_code_state::lambdas_change( std::vector<check::class_info const *> const &lambdas,
+	                                          ast::ASTNode const *root ) const {
+		return std::any_of( lambdas.begin( ), lambdas.end( ), [&]( auto const *lc ) {
+			return std::any_of( lc->captures.begin( ), lc->captures.end( ), [&]( auto const &c ) {
+				return c.changed and root_of( *c.source ) == root;
+			} );
+		} );
 	}
 
 	bool generate_code_state::is_empty_object( check::TypePtr t ) {
@@ -378,7 +395,7 @@ namespace daw::basically::compile {
 				// type can borrow from read-only data, as a copy of a view would
 				// then borrow from the stack
 				auto const *root = root_of( arg );
-				bool aliased = root and f.mutates_me and root == me_root;
+				bool aliased = root and ( ( f.mutates_me and root == me_root ) or callee_changes( f, root ) );
 				for( std::size_t m = 0; m < f.params.size( ) and root; ++m ) {
 					aliased = aliased or ( f.params[m]->is_mutable and root_of( argument( m ) ) == root ) or
 					          lambda_changes( argument( m ), root );
@@ -422,9 +439,11 @@ namespace daw::basically::compile {
 			if( check::is_object( param.checked_type ) ) {
 				// Passed as a read-only pointer, unless the same object is also a
 				// MUTABLE argument, or is the object of a member function that
-				// changes it, which could change it during the call
-				auto const *root = root_of( arg );
-				bool aliased = root and f.mutates_me and root == me_root;
+				// changes it, which could change it during the call.  A view of an
+				// array is part of that array
+				auto const *view = check::view_call( &arg );
+				auto const *root = root_of( view and view->params.size( ) >= 2 ? *view->params[view->params.size( ) - 2] : arg );
+				bool aliased = root and ( ( f.mutates_me and root == me_root ) or callee_changes( f, root ) );
 				for( std::size_t m = 0; m < f.params.size( ) and root; ++m ) {
 					aliased = aliased or ( f.params[m]->is_mutable and
 					                       root_of( argument( m ) ) == root ) or
@@ -541,7 +560,7 @@ namespace daw::basically::compile {
 		};
 		auto fields = std::vector<field>( );
 		for( auto const *m : ci.members ) {
-			fields.push_back( { llvm_type( m->checked_type ), m } );
+			fields.push_back( { ci.is_boxed ? builder.getPtrTy( ) : llvm_type( m->checked_type ), m } );
 		}
 		switch( ci.decl->layout ) {
 		case ast::ClassLayout::Compiler: {
@@ -559,6 +578,20 @@ namespace daw::basically::compile {
 			// In declaration order.  An LLVM struct that is not packed is laid out
 			// by the target's data layout, which follows its C rules
 			break;
+		case ast::ClassLayout::Union: {
+			// Integers with the alignment that is needed, and enough of them
+			auto const &layout = module->getDataLayout( );
+			auto size = std::uint64_t{ 1 };
+			auto align = std::uint64_t{ 1 };
+			for( auto const &f : fields ) {
+				member_index[f.member] = 0;
+				size = std::max( size, layout.getTypeAllocSize( f.type ).getFixedValue( ) );
+				align = std::max( align, layout.getABITypeAlign( f.type ).value( ) );
+			}
+			st->setBody( llvm::ArrayType::get( builder.getIntNTy( static_cast<unsigned>( align * 8U ) ),
+			                                   ( size + align - 1U ) / align ) );
+			return st;
+		}
 		}
 		auto body = std::vector<llvm::Type *>( );
 		for( auto const &f : fields ) {
@@ -572,8 +605,41 @@ namespace daw::basically::compile {
 	llvm::Value *generate_code_state::member_address( llvm::Value *object,
 	                                                  ast::ASTNode const *member ) {
 		auto const &ci = *prog->member_of.at( member );
+		if( ci.decl->layout == ast::ClassLayout::Union ) {
+			// All are at the start
+			return object;
+		}
 		auto *st = class_type( ci.type );
-		return builder.CreateStructGEP( st, object, member_index.at( member ) );
+		auto *at = builder.CreateStructGEP( st, object, member_index.at( member ) );
+		if( ci.is_boxed ) {
+			// Where the value is
+			return builder.CreateLoad( builder.getPtrTy( ), at, "boxed" );
+		}
+		return at;
+	}
+
+	llvm::Value *generate_code_state::has_maybe( check::class_info const &ci, llvm::Value *object ) {
+		if( ci.is_boxed ) {
+			return builder.CreateIsNotNull( member_address( object, ci.maybe ), "present" );
+		}
+		return builder.CreateLoad( builder.getInt1Ty( ), member_address( object, ci.present ), "present" );
+	}
+
+	llvm::Value *generate_code_state::make_boxed( check::class_info const &ci, llvm::Value *object ) {
+		auto *place = capture_storage( ci.maybe->checked_type );
+		builder.CreateStore( place, builder.CreateStructGEP( class_type( ci.type ), object, 0 ) );
+		return place;
+	}
+
+	void generate_code_state::clear_boxed( check::class_info const &ci, llvm::Value *object ) {
+		builder.CreateStore( llvm::ConstantPointerNull::get( builder.getPtrTy( ) ),
+		                     builder.CreateStructGEP( class_type( ci.type ), object, 0 ) );
+	}
+
+	void generate_code_state::free_boxed( llvm::Value *place ) {
+		auto free_fn = module->getOrInsertFunction(
+		  "free", llvm::FunctionType::get( builder.getVoidTy( ), { builder.getPtrTy( ) }, false ) );
+		builder.CreateCall( free_fn, { place } );
 	}
 
 	llvm::Value *generate_code_state::address_of( ast::ASTNodeExpression const &e ) {
@@ -771,9 +837,12 @@ namespace daw::basically::compile {
 			// Each member's value, in place.  An empty __Maybe has none for its
 			// value
 			auto const &ci = prog->classes.at( t );
+			if( ci.is_boxed and o->values.empty( ) ) {
+				clear_boxed( ci, dest );
+			}
 			for( std::size_t n = 0; n < o->values.size( ); ++n ) {
 				auto const &value = *o->values[n];
-				auto *at = member_address( dest, ci.members[n] );
+				auto *at = ci.is_boxed ? make_boxed( ci, dest ) : member_address( dest, ci.members[n] );
 				if( check::is_object( value.checked_type ) ) {
 					generate_into( value, at );
 				} else {
@@ -846,9 +915,45 @@ namespace daw::basically::compile {
 	}
 
 	llvm::Value *generate_code_state::object_temporary( ast::ASTNodeExpression const &e ) {
+		if( auto const *view = check::view_call( &e ); view ) {
+			return view_elements( *view );
+		}
 		auto *slot = create_local( llvm_type( e.checked_type ), "temporary" );
 		generate_into( e, slot );
 		temporaries.push_back( { slot, e.checked_type, nullptr } );
+		return slot;
+	}
+
+	llvm::Value *generate_code_state::view_elements( ast::ASTNodeExpressionFunctionCall const &e,
+	                                                 bool any_alignment ) {
+		// Its last two arguments are where the elements are and how many
+		daw_fail_if( e.params.size( ) < 2, "Unexpected arguments of std.sys.view" );
+		auto const &source = *e.params[e.params.size( ) - 2];
+		auto const st = source.checked_type;
+		auto *data = static_cast<llvm::Value *>( nullptr );
+		auto *available = static_cast<llvm::Value *>( nullptr );
+		if( check::is_array( st ) or check::is_fixed_array( st ) ) {
+			auto *array = address_of( source );
+			data = array_data( st, array );
+			available = array_size( st, array );
+		} else {
+			data = source.generate_code( *this );
+			auto const align = module->getDataLayout( ).getABITypeAlign( llvm_type( element_of( e.checked_type ) ) ).value( );
+			if( align > 1 and not any_alignment ) {
+				auto *address = builder.CreatePtrToInt( data, builder.getInt64Ty( ) );
+				trap_if( builder.CreateIsNotNull( builder.CreateAnd( address, builder.getInt64( align - 1U ) ) ),
+				         "view.align" );
+			}
+		}
+		auto *count = generate_as( *e.params.back( ), int64_type( ) );
+		trap_if( builder.CreateICmpSLT( count, builder.getInt64( 0 ) ), "view.count" );
+		if( available ) {
+			trap_if( builder.CreateICmpSGT( count, available ), "view.size" );
+		}
+		// No array has a capacity of -1, so this is not taken for one that
+		// borrows constant elements, whose copies share them.  Nothing destroys it
+		auto *slot = create_local( llvm_type( e.checked_type ), "view" );
+		store_array( slot, data, count, builder.getInt64( static_cast<std::uint64_t>( -1 ) ) );
 		return slot;
 	}
 
@@ -1360,9 +1465,19 @@ namespace daw::basically::compile {
 			// Member initializers, in declaration order
 			auto *init = init_functions.at( t );
 			begin( init );
+			bool const is_union = not ci.is_lambda and ci.decl->layout == ast::ClassLayout::Union;
+			if( is_union ) {
+				(void)mark_number( builder.CreateStore( default_value( t ), init->getArg( 0 ) ) );
+			}
 			for( auto const *m : ci.members ) {
+				if( is_union ) {
+					break;
+				}
 				if( m == ci.maybe ) {
 					// Made when it is assigned
+					if( ci.is_boxed ) {
+						clear_boxed( ci, init->getArg( 0 ) );
+					}
 					continue;
 				}
 				auto *field = member_address( init->getArg( 0 ), m );
@@ -1386,8 +1501,7 @@ namespace daw::basically::compile {
 				auto *f = builder.GetInsertBlock( )->getParent( );
 				auto *has_value = llvm::BasicBlock::Create( ctx, "has_value", f );
 				auto *empty = llvm::BasicBlock::Create( ctx, "empty", f );
-				builder.CreateCondBr( builder.CreateLoad( builder.getInt1Ty( ), member_address( object, ci.present ) ),
-				                      has_value, empty );
+				builder.CreateCondBr( has_maybe( ci, object ), has_value, empty );
 				builder.SetInsertPoint( empty );
 				builder.CreateRetVoid( );
 				builder.SetInsertPoint( has_value );
@@ -1406,6 +1520,10 @@ namespace daw::basically::compile {
 			} else if( not ci.copyable ) {
 				builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
 				builder.CreateUnreachable( );
+			} else if( is_union ) {
+				// The bytes, whatever they are
+				(void)mark_number( builder.CreateStore( mark_number( builder.CreateLoad( class_type( t ), src ) ), dest ) );
+				builder.CreateRetVoid( );
 			}
 			for( auto const *m : ci.members ) {
 				if( block_terminated( ) ) {
@@ -1413,9 +1531,12 @@ namespace daw::basically::compile {
 				}
 				auto const mt = m->checked_type;
 				if( m == ci.maybe ) {
+					if( ci.is_boxed ) {
+						clear_boxed( ci, dest );
+					}
 					when_present( src );
 				}
-				auto *to = member_address( dest, m );
+				auto *to = ci.is_boxed ? make_boxed( ci, dest ) : member_address( dest, m );
 				auto *from = member_address( src, m );
 				if( check::is_object( mt ) ) {
 					copy_object( mt, to, from );
@@ -1444,6 +1565,9 @@ namespace daw::basically::compile {
 				if( check::is_object( ( *it )->checked_type ) ) {
 					destroy_object( ( *it )->checked_type, member_address( object, *it ) );
 				}
+			}
+			if( ci.is_boxed ) {
+				free_boxed( member_address( object, ci.maybe ) );
 			}
 			builder.CreateRetVoid( );
 		}
@@ -1496,10 +1620,9 @@ namespace daw::basically::compile {
 				}
 				if( message ) {
 					auto *text = state.call_with( *message, { }, state.error_value( slot ), nullptr );
-					auto *units = state.member_address( text, state.prog->string_units );
+					auto const units = state.units_of( text );
 					write_error( state, ": " );
-					write_error( state, state.terminated_data( units ),
-					             state.array_size( state.text_type( ), units ) );
+					write_error( state, units.data, units.size );
 					state.flush_temporaries( 0 );
 				}
 				write_error( state, "\n" );
@@ -1803,8 +1926,8 @@ namespace daw::basically::compile {
 			}
 			case check::TypeKind::Class:
 				if( type == prog->string_type ) {
-					auto *units = member_address( at, prog->string_units );
-					builder.CreateCall( give_text, { array_data( text_type( ), units ), array_size( text_type( ), units ) } );
+					auto const units = units_of( at );
+					builder.CreateCall( give_text, { units.data, units.size } );
 					return;
 				}
 				// Each member, in order
@@ -1819,8 +1942,12 @@ namespace daw::basically::compile {
 						auto *f = builder.GetInsertBlock( )->getParent( );
 						auto *has_value = llvm::BasicBlock::Create( ctx, "has_value", f );
 						auto *done = llvm::BasicBlock::Create( ctx, "value.done", f );
-						builder.CreateCondBr( builder.CreateLoad( builder.getInt1Ty( ), member_address( at, ci.present ) ),
-						                      has_value, done );
+						auto *present = has_maybe( ci, at );
+						if( ci.is_boxed ) {
+							// It has no member that says so
+							builder.CreateCall( give_int, { builder.CreateZExt( present, i64 ), builder.getInt1( false ) } );
+						}
+						builder.CreateCondBr( present, has_value, done );
 						builder.SetInsertPoint( has_value );
 						self( self, m->checked_type, member_address( at, m ) );
 						builder.CreateBr( done );

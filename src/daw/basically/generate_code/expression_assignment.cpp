@@ -36,7 +36,8 @@ namespace daw::basically::ast {
 			auto const it = state.prog->classes.find( m->object->checked_type );
 			if( it != state.prog->classes.end( ) and it->second.maybe and
 			    it->second.maybe->identifier->identifier_name == m->member ) {
-				// The value of a __Maybe: it now has one, and any before is destroyed
+				// The value of a __Maybe or a __Boxed: it now has one, and any before
+				// is destroyed
 				auto const &ci = it->second;
 				auto &b = state.builder;
 				bool const is_object = check::is_object( t );
@@ -46,6 +47,35 @@ namespace daw::basically::ast {
 					state.generate_into( *right, value );
 				}
 				auto *object = state.address_of( *m->object );
+				if( ci.is_boxed ) {
+					// A value it has is replaced where it is
+					auto *f = b.GetInsertBlock( )->getParent( );
+					auto *replace = llvm::BasicBlock::Create( state.ctx, "replace", f );
+					auto *make = llvm::BasicBlock::Create( state.ctx, "make", f );
+					auto *store = llvm::BasicBlock::Create( state.ctx, "store", f );
+					auto *old = state.member_address( object, ci.maybe );
+					b.CreateCondBr( b.CreateIsNotNull( old ), replace, make );
+					b.SetInsertPoint( replace );
+					if( is_object ) {
+						state.destroy_object( t, old );
+					}
+					auto *replaced = b.GetInsertBlock( );
+					b.CreateBr( store );
+					b.SetInsertPoint( make );
+					auto *made = state.make_boxed( ci, object );
+					auto *made_in = b.GetInsertBlock( );
+					b.CreateBr( store );
+					b.SetInsertPoint( store );
+					auto *boxed = b.CreatePHI( b.getPtrTy( ), 2, "boxed" );
+					boxed->addIncoming( old, replaced );
+					boxed->addIncoming( made, made_in );
+					if( not is_object ) {
+						b.CreateStore( value, boxed );
+						return value;
+					}
+					state.move_object( t, boxed, value );
+					return boxed;
+				}
 				auto *target = state.member_address( object, ci.maybe );
 				auto *present = state.member_address( object, ci.present );
 				if( not is_object ) {

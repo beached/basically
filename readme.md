@@ -74,13 +74,14 @@ endfunction
   * There is a single string type.  A read-only `String` parameter already acts as a view, and substrings passed to read-only parameters behave as if copied, so the compiler may pass a view instead
   * The elements of a `String` are `Char`s, user-perceived characters.  `s[i]` is the `i`th `Char` and `s.size()` is the number of `Char`s, e.g. `"é"` has a `size()` of 1 whether it is stored as one code point or as `e` followed by a combining accent
   * `s.code_points()` and `s.code_units()` give the string's code points and its UTF-8 code units, as `CodePoint[]` and `Char8[]`
+  * `s.read( work )` calls `work` with the code units as a read-only `Char8[]` without copying them, which is quicker than `s.code_units()`, e.g. `text.read( function( units ) std.io.println( units.size( ) ) )`.  `work` cannot change `s`
   * Equality compares text: canonically equivalent strings are equal, such as the two forms of `"é"` above.  Ordering compares the strings' normalized code points and is not locale aware
   * A `String` remembers whether it is already normalized, as most text is, so only the first comparison of each has to find out.  After that their code units are compared directly.  Changing the string makes it forget
   * Character boundaries and equivalence follow the Unicode version the compiler was built with
   * `s[i]` and `size()` do not rescan the string each time.  A string records when it is all ASCII without `"\r\n"`, in which case each unit is a `Char`; otherwise the first use of `size()` or `s[i]` goes through it once, and caches its `Char` count and the offset of every 64th `Char`.  It also remembers where the last `Char` used ends, so using them in order does not search for them.  Changing a string discards these.  `foreach c in s` takes constant time per `Char`
   * `s[i] = c` replaces a `Char`, `s.append( x )` adds a `String` or a `Char`, and `+` joins a `String` with either
   * Foreign strings are converted to and from `String` at the FFI boundary (see [Strings](#strings))
-  * `String` is a class in the prelude, not a compiler built-in.  It stores its UTF-8 in a `Char8[]` (see [Arrays](#arrays)) along with the cached information above, held in `cache var` members (see [Classes](#classes)), so copying, moving and destroying a `String` is that of its members
+  * `String` is a class in the prelude, written with a [union](#unions) and [raw memory](#raw-memory-and-views), though the compiler knows its layout, as it makes the `String`s of literals.  It is 32 bytes, and text of up to 22 code units is kept inside it, without using the heap.  That is enough for any integer.  Longer text is on the heap.  `code_units()` gives a copy
   * `String( units as Char8[] )` makes a string from UTF-8 units.  Units that are not valid UTF-8 are a precondition violation
   * Numbers and `Boolean`s convert to `String` with `as`, e.g. `5 as String`:
     * Integers are written in decimal, e.g. `-42`
@@ -88,7 +89,7 @@ endfunction
     * `Boolean`s are `true` and `false`
     * A `Char8` or `Byte` does not convert, as it is neither a number nor text
   * Input, such as from a file or the network, is `Byte[]`.  `DecodeUtf8( bytes as Byte[] ) as String` makes a string from it, and throws when it is not valid UTF-8
-  * A string literal is a `String` whose units are in read-only data.  It borrows them: copying it copies no units, and the first change copies them to the heap
+  * The units of a string literal that does not fit inside a `String` are in read-only data, which it borrows: copying it copies no units, and the first change copies them to the heap
   * The whole `String` of a literal is a constant.  One that is all ASCII is used in place when it is only read, so passing it to a function builds nothing at run time.  Others are copied first, without their units, as a `String` remembers where its `Char`s are
   * The Unicode rules, for graphemes, normalization and UTF-8, come from [utf8proc](https://github.com/JuliaStrings/utf8proc), which compiled programs that use them are linked with
 * `Char` A user-perceived character, a Unicode extended grapheme cluster, the element type of `String`.  It can hold more than one code point.  It is a class in the prelude.  It is made from a `String` or a `CodePoint`, converts to a `String` with `as`, compares like a `String`, and has `code_points()` and `code_units()`
@@ -732,6 +733,7 @@ e.g
 * A class cannot contain itself, directly or through other classes.  An array of it is allowed, e.g. `var children as Node[]` in `class Node`, as the array's elements are on the heap.  Recursive data uses arrays
 * How a class's member variables are put in memory is unspecified, so the compiler can choose what is best with its knowledge of the whole program.  Safe code cannot observe it, and `std.refl.members( T )` gives them in declaration order whatever the memory
 * `class Name layout c` gives a class the memory of a C struct instead, for foreign code (see [Foreign Function Interface](#foreign-function-interface))
+* `class Name layout union` puts its member variables all at the same place (see [Unions](#unions))
 * Default equality and conversion to `String` are written once, in the prelude, using reflection.  The conversion is a constructor of `String` with an untyped parameter, so a class's own `operator as String` takes its place
 
 Class example
@@ -829,6 +831,7 @@ endclass
 | `std.refl.member( value, m )` | In a `foreach` over `std.refl.members`, the member of `value` that `m` stands for.  It can be read, assigned to and passed as `mutable` |
 | `std.refl.elementtype( T )` | The element type of an array type, used where a type is written |
 | `std.refl.rank( T )` | The number of dimensions of an array type, as an `Int64` constant |
+| `std.refl.bits( T )` | How many bits a number, `Byte`, `Char8` or `CodePoint` type has, as an `Int64` constant |
 | `std.refl.isclass( T )` | A `Boolean` constant: `true` if `T` is a class |
 | `std.refl.copyable( T )` | A `Boolean` constant: `true` if a `T` can be copied, and not only moved.  `std.refl.valid` does not know this, as whether a use is a copy or a move is decided later |
 | `std.refl.sendable( T )` | A `Boolean` constant: `true` if a `T` can be given to another thread, as nothing it holds can be shared with what stays.  A `Handle` cannot, nor a class with a copy constructor, whose copies can refer to the same thing, nor anything that holds one.  A class that holds a `Handle` and can only be moved is its only owner, so it can.  A class with a copy constructor can say that its copies are safe to use in several threads, see [Sendable Classes](#sendable-classes) |
@@ -938,7 +941,7 @@ endfunction
 * Every object is a value.  `var` copies.
 * The only real references are `mutable` parameters.  They exist only for the duration of the call and cannot be stored or returned.
 * Everything else behaves *as if* it were copied.  The compiler is free to avoid a copy when the difference cannot be observed:
-  * A non-`mutable` parameter may be passed as a read-only reference.  It is copied when the same object is also passed as a `mutable` argument of the same call, e.g. `f( x, x )`, or is the object of a member function that changes it, e.g. `s.append( s )`.
+  * A non-`mutable` parameter may be passed as a read-only reference.  It is copied when the same object is also passed as a `mutable` argument of the same call, e.g. `f( x, x )`, is the object of a member function that changes it, e.g. `s.append( s )`, or is changed by a lambda that the call uses.
   * A function owns a parameter that it changes, or moves on (see below).  The caller gives it its own object: a variable that is moved, a value built for it, such as the result of `f( MakeList( ) )`, or else a copy.  Copies are made once every argument has been evaluated.  The function destroys the object
   * Returned values are built directly in the caller's storage.  Returning a reference returns a copy.
 * Moves.  A copy of a variable whose value is not used again is a move.  Moving an object copies its bytes, but not what it owns on the heap, and the moved-from variable is not destroyed.  The rules are part of the language, so that which copies are moves can be relied on:
@@ -1005,7 +1008,7 @@ endfunction
      | 	           ^
   ```
 * `-g` adds debug information, so that the program can be run in a debugger such as gdb or lldb, stopping on lines of its source and of the prelude, and showing the calls that led there and the values of variables and parameters
-  * Debuggers know no Basically, so values are shown, and written in expressions, as C structs: `p.x` is a member and `name.units` is a `String`'s units.  An array is its `elements`, `size` and `capacity`, so `values.elements[0]@values.size` shows all of its elements
+  * Debuggers know no Basically, so values are shown, and written in expressions, as C structs: `p.x` is a member.  A `String`'s text is `name.store.text` for up to 22 units, and `(char *)name.store.heap.memory` for more.  An array is its `elements`, `size` and `capacity`, so `values.elements[0]@values.size` shows all of its elements
   * A member function is shown as `Class::Function`, and `self` is the object
   * gdb's `disassemble /s` shows each source line with the instructions made for it, as `-S -g` does
   * The debugger finds `hello.debug` from the program, which names it, when the two are in the same directory.  So the program can be shipped without it.  On Windows it will be a `.pdb` file, which is not implemented yet
@@ -1116,6 +1119,68 @@ endfunction
 
 * The value is held in place, not on the heap.  It is made when one is given, so `T` does not need a constructor that takes no arguments, and only destroyed when there is one
 * It can be copied when `T` can, and can be a `const` when `T` can
+
+### Boxes
+`std.Box( of T )` is an `Optional( of T )` whose value is on the heap.  It has the same functions, and `std.box( value )` in place of `std.some( value )`.  It is the size of a pointer, so a class can have a `Box` of itself:
+```basic
+class Node
+	var value = 0
+	var rest as std.Box( of Node )
+
+	function Node( value as Int64 )
+		self.value = value
+	endfunction
+endclass
+
+function Main( args as String[] ) as Int32
+	var list as std.Box( of Node )
+	for n = 1 to 4
+		var node = Node( n )
+		node.rest = list
+		list = std.box( node )
+	next
+	while list.has_value( )
+		var node = list.take( )
+		std.io.println( node.value )     ' 3, 2, 1
+		list = node.rest
+	wend
+	return 0
+endfunction
+```
+
+* A `Box` owns its value.  Copying it copies the value, and so everything the value has, and it cannot be shared.  A box with nothing in it allocates nothing
+* `value( )` is a copy as well, so going through a large structure with it is slow.  `take( )` moves the value out
+* Use `Optional` unless the class contains itself, or the value is large and often absent
+
+### Bitsets
+`std.Bitset( of T )` is the bits of an unsigned integer, `UInt8` to `UInt128`, and is the size of one.  Bit 0 is the lowest:
+```basic
+function Main( args as String[] ) as Int32
+	var b as std.Bitset( of UInt8 )
+	b[7] = true
+	b.set_field( 1, 2, 3 )                       ' from bit 1, 2 bits hold the number 3
+	std.io.println( "{} {}", b, b.count( ) )     ' 10000110 3
+	std.io.println( b.get_field( 1, 2 ) )         ' 3
+	return 0
+endfunction
+```
+
+| Function | Description |
+|----------|-------------|
+| `std.Bitset( of T )( )`, `std.Bitset( of T )( bits )` | One with no bits set, or with those of a `T` |
+| `b[index]`, `b[index] = value` | One bit, as a `Boolean` |
+| `b.set_bits( 1, 2, 4 )` | Sets the bits at any number of positions, here giving 22 |
+| `b.get_field( first, count )` | The number in the `count` bits that start at bit `first` |
+| `b.set_field( first, count, value )` | Puts a number in those bits.  One that does not fit is a precondition violation |
+| `b.size( )`, `b.count( )` | How many bits there are, and how many are set |
+| `b.any( )`, `b.none( )`, `b.all( )` | Whether any, none or all are set |
+| `b.clear( )` | Sets every bit to 0 |
+| `b.bits( )` | The bits as a `T` |
+| `&` `\|` `^` `!` `=` `<>` | As for `T` |
+| `b as String` | The bits as `0`s and `1`s, highest first |
+
+* A bit that does not exist is a precondition violation
+* `std.is_unsigned_integer( T )` is the condition on `T`, and can be used in other classes and functions
 
 ### Tasks
 A task is work that another thread does.  `std.task.run( work )` starts one and gives a `Task( of T )`, where `T` is what `work` gives.  `std.task.wait( task )` gives the result
@@ -1474,6 +1539,7 @@ endfunction
 * When the line ends after the parameters, or after `as Type`, the lambda's body is the lines up to `endfunction`
 * A lambda is an object of a class of its own, whose `operator ()` is its function (see [Callable Objects](#callable-objects)).  Untyped parameters make it generic, and packs work.  `unsafe function( … )` is an unsafe lambda.  Its type's name is `lambda at line N`
 * A lambda captures the variables of the function it is in that its body names: local variables, parameters, `foreach` elements, `self` and `self`'s members.  It refers to them, so while that function runs, the lambda and the function use the same variable: a change made by either is seen by both
+* While a function uses an object, a lambda it was given cannot change that object: neither the one the function is called on, as in `h.each( f )`, nor a `mutable` argument, as in `Update( h, f )` or `a.sort( f )`.  It could free what the function is using, so it is a compile error, even when the function would not mind.  Note what to change, and change it after the call
 * A local `const` the body names is not captured, as its value is known when compiling
 * A copy of a lambda has its own copy of each variable, made when it is copied.  A lambda that leaves the function, whether returned or kept by a function it was given to, always has its own variables, so no lambda refers to a function that has ended
 * A lambda that is returned, kept in a `var`, or given to a function that keeps it, takes a class or array variable with it when that is a local variable or parameter that nothing else uses from there on.  The variable is moved into the lambda, as it would be into another variable, and is destroyed with it.  That is how a lambda can have an object that cannot be copied, such as a `File`:
@@ -1565,6 +1631,73 @@ endclass
 
 declare function cabs lib "m" ( z as Complex byvalue ) as Float64
 ```
+
+### Unions
+`class Name layout union` puts all of a class's member variables at the same place, as a C `union` does.  It is as large as its largest one:
+```basic
+class Number layout union
+	var real as Float32
+	var bytes as Byte[const 4]
+endclass
+
+unsafe function LastByte( value as Float32 ) as Byte
+	var number as Number
+	number.real = value
+	return number.bytes[3]
+endfunction
+```
+
+* Assigning to a member is safe.  Anything else is an unsafe operation, as nothing says which member the memory was last used as.  A class that has a union, and knows which it is, can give a program safe functions
+* The members can be numbers, `Boolean`, `Char8`, `Byte`, `Handle`, `layout c` and `layout union` classes with no destructor or copy constructor, in them or in what they hold, and fixed arrays of them.  They cannot be given values: a union starts as all zeros
+* A union with a `Handle` cannot be copied, as with any class that has one.  A union cannot be a constant that is worked out while compiling
+* It can be used wherever a `layout c` class can, including as a member of one.  One that has a `Float` cannot be passed or given by value yet
+
+### Raw Memory and Views
+A class can keep its elements in memory of its own, and let a program read them as an array without copying them:
+```basic
+declare function calloc lib "c" ( count as UInt64, size as UInt64 ) as Handle
+declare function free lib "c" ( memory as Handle )
+
+class Samples
+	private var elements as Handle
+	private var count = 0
+
+	unsafe function Samples( )
+		elements = calloc( 100, 8 )
+	endfunction
+
+	unsafe function ~Samples( )
+		free( elements )
+	endfunction
+
+	unsafe function append( value as Float64 )
+		if count = 100 then
+			throw ErrorType( "There is no more room" )
+		endif
+		std.sys.store( std.sys.offset( elements, count * 8 ), value )
+		count = count + 1
+	endfunction
+
+	' work is given an array that refers to the elements
+	unsafe function read( of F )( work as F )
+		work( std.sys.view( Float64, elements, count ) )
+	endfunction
+endclass
+
+function Main( args as String[] ) as Int32
+	var samples as Samples
+	samples.append( 1.5 )
+	samples.append( 2.5 )
+	samples.read( function( values ) std.io.println( "{} {}", values.size( ), values[1] ) )     ' 2 2.5
+	return 0
+endfunction
+```
+
+* `std.sys.view( T, from, count )` is an array of the `count` `T`s that are at the `Handle` `from`, and `std.sys.view( values, count )` of the first `count` elements of an array or fixed array.  `count` is checked against the size of an array, but nothing checks a `Handle`.  The memory need not be aligned for `T` to read a number with `[]` or to copy the view.  Everywhere else it must be, and the program stops when it is not
+* Its elements are not copied when it is an argument of a read-only parameter, the group of a `foreach`, or what a member function or `[]` is used on.  Everywhere else it is copied, e.g. `var kept = std.sys.view( values, 3 )`, a `return` or a member, and so is what is kept of a parameter that was given one.  So a view never outlives the statement it is in
+* It can only be read.  Changing it, or a `foreach` element of it, is a compile error
+* Making one is an unsafe operation, as the memory must stay as it is while the view is used.  Reading one is not, so a class can give a program safe functions such as `read`.  A lambda that `read` is given cannot change the object, which includes calling a member function that uses `std.sys.store` or `copy_to_handle` on memory of a `Handle` in it, or gives the `Handle` to a C function with no result, such as `free`, also through a variable or another object that was given the `Handle`, or a function that returns it.  C functions with a result are taken to only read it.  In a `foreach`, that means that the loop must not change the size of an array it has a view of
+* `std.sys.store( to, value )` writes a number, `Boolean`, `Char8`, `Byte`, `Handle` or `layout c` object to memory, which need not be aligned, and `copy_to_handle( values, to )` the elements of an array of them, which can overlap.  `std.sys.offset( h, bytes )` is the memory some bytes after `h`, or before it when negative.  `std.sys.handle_of( values )` is where the elements of an array or fixed array are, such as a fixed array in the object, until the array moves, changes size or ends.  It is for reading: `std.sys.handle_to( values )` is for writing, takes a `mutable`, and counts as changing the array and the object it is in.  Storing and copying are unsafe operations
 
 ### C Function Pointers
 * `cfunction( parameters ) {as Type}` as a parameter's type is a C function pointer, e.g. C's `int (*compare)( void const *, void const * )`.  Its parameters and result can be numbers, `Boolean`, `Byte`, `Char8` and `Handle`

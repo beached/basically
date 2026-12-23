@@ -6,6 +6,8 @@
 // Official repository: https://github.com/beached/basically
 //
 
+#include "daw/basically/ast/ast_node_expression_function_call.h"
+#include "daw/basically/check.h"
 #include "daw/basically/ast/ast_node_statement_function_user.h"
 #include "daw/basically/ast/ast_node_statement_loop_for_each.h"
 #include "daw/basically/compile/generate_code_state.h"
@@ -23,7 +25,15 @@ namespace daw::basically::ast {
 		// The scope of a kept group, which BREAK and CONTINUE do not leave
 		state.push_scope( );
 		llvm::Value *kept = nullptr;
-		if( not group_is_variable ) {
+		auto const *view = check::view_call( group.get( ) );
+		if( view and check::is_array( view->params[view->params.size( ) - 2]->checked_type ) and
+		    not state.root_of( *view->params[view->params.size( ) - 2] ) ) {
+			// Of an array that ends before the loop does
+			view = nullptr;
+		}
+		if( view ) {
+			kept = state.view_elements( *view );
+		} else if( not group_is_variable ) {
 			kept = state.create_local( state.llvm_type( t ), "group" );
 			auto const mark = state.temporaries.size( );
 			state.generate_into( *group, kept );

@@ -53,6 +53,9 @@ namespace daw::basically::ast {
 		/// Set by the checking pass when the function changes the parameter, so
 		/// it needs its own copy
 		bool needs_copy = false;
+		/// Whether the function writes to, or gives to C to change, memory that a
+		/// Handle of the parameter refers to.  Set by the checking pass
+		bool changes_memory = false;
 		/// Set by the checking pass when the function owns the parameter: the
 		/// caller gives it its own copy, or moves a value it does not use again
 		/// into it, and the function destroys it.  A parameter is owned when the
@@ -162,6 +165,9 @@ namespace daw::basically::ast {
 		/// Whether a member function changes self, worked out by the checking pass.
 		/// One that does not sees self as read-only
 		bool mutates_me = false;
+		/// Whether a member function writes to, or gives to C to change, memory
+		/// that a Handle of self refers to
+		bool changes_memory = false;
 		/// WHERE expression: what has to be TRUE of a call's types for the
 		/// function to be one it can choose, or null
 		ASTNodeExpressionPtr where{ };

@@ -205,10 +205,14 @@ namespace daw::basically::compile {
 		// it, e.g. a class with an array of itself
 		auto *st = llvm::cast<llvm::StructType>( llvm_type( t ) );
 		auto const *struct_layout = layout.getStructLayout( st );
-		auto *composite = debug->createStructType(
-		  debug_unit, name, debug_program_file, 0, bits_of( st ),
-		  static_cast<std::uint32_t>( layout.getABITypeAlign( st ).value( ) * 8U ), llvm::DINode::FlagZero, nullptr,
-		  debug->getOrCreateArray( { } ) );
+		bool const is_union = info.kind == check::TypeKind::Class and
+		                      class_info( t ).decl->layout == ast::ClassLayout::Union;
+		auto const align = static_cast<std::uint32_t>( layout.getABITypeAlign( st ).value( ) * 8U );
+		auto *composite =
+		  is_union ? debug->createUnionType( debug_unit, name, debug_program_file, 0, bits_of( st ), align,
+		                                     llvm::DINode::FlagZero, debug->getOrCreateArray( { } ) )
+		           : debug->createStructType( debug_unit, name, debug_program_file, 0, bits_of( st ), align,
+		                                      llvm::DINode::FlagZero, nullptr, debug->getOrCreateArray( { } ) );
 		debug_types[t] = composite;
 		auto members = std::vector<llvm::Metadata *>( );
 		auto member = [&]( std::string const &member_name, unsigned index, llvm::DIType *type ) {
@@ -236,8 +240,18 @@ namespace daw::basically::compile {
 			}
 		} else {
 			for( auto const *m : class_info( t ).members ) {
+				auto *type = debug_type( m->checked_type );
+				if( is_union ) {
+					auto *held = llvm_type( m->checked_type );
+					members.push_back( debug->createMemberType(
+					  composite, m->identifier->identifier_name, debug_program_file, 0, bits_of( held ),
+					  static_cast<std::uint32_t>( layout.getABITypeAlign( held ).value( ) * 8U ), 0,
+					  llvm::DINode::FlagZero, type ) );
+					continue;
+				}
 				member( m->identifier->identifier_name, member_index.at( m ),
-				        debug_type( m->checked_type ) );
+				        class_info( t ).is_boxed ? debug->createPointerType( type, layout.getPointerSizeInBits( ) )
+				                                 : type );
 			}
 		}
 		debug->replaceArrays( composite, debug->getOrCreateArray( members ) );

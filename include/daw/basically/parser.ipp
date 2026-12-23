@@ -267,6 +267,7 @@ namespace daw::basically::parser {
 			  { "elementtype", 1, true },  { "rank", 1, true },              { "valid", 1, false },
 			  { "isclass", 1, true },      { "evaluate", 1, false },         { "can_evaluate", 1, false },
 			  { "value", 1, true },        { "copyable", 1, true },
+			  { "bits", 1, true },
 			  { "sendable", 1, true } };
 			auto const *q = std::find_if( std::begin( queries ), std::end( queries ),
 			                              [&]( known const &k ) { return k.name == query; } );
@@ -2129,10 +2130,11 @@ namespace daw::basically::parser {
 			auto layout = ast::ClassLayout::Compiler;
 			if( is_word( lex_parts[0], "LAYOUT" ) ) {
 				lex_parts.remove_prefix( );
-				daw_fail_if( not is_word( lex_parts[0], "C" ),
-				             "Expected c after LAYOUT, the only layout there is" );
+				bool const is_union = is_word( lex_parts[0], "UNION" );
+				daw_fail_if( not is_union and not is_word( lex_parts[0], "C" ),
+				             "Expected c or union after LAYOUT" );
 				lex_parts.remove_prefix( );
-				layout = ast::ClassLayout::C;
+				layout = is_union ? ast::ClassLayout::Union : ast::ClassLayout::C;
 			}
 			bool is_sendable = false;
 			if( accept( lex_parts, LexTypes::Unsafe ) ) {
@@ -2168,7 +2170,7 @@ namespace daw::basically::parser {
 				}
 				bool const is_cache = accept( lex_parts, LexTypes::Cache );
 				// A prelude function that is rarely called
-				bool const is_cold = state.file == ast::SourceFile::Prelude and is_word( lex_parts[0], "COLD" );
+				bool const is_cold = ( state.file == ast::SourceFile::Prelude or state.allow_reserved ) and is_word( lex_parts[0], "COLD" );
 				if( is_cold ) {
 					lex_parts.remove_prefix( );
 				}

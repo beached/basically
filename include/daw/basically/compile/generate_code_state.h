@@ -36,6 +36,7 @@ namespace daw::basically::ast {
 	struct ASTNodeExpressionArrayLiteral;
 	struct ASTNodeExpressionCall;
 	struct ASTNodeExpressionIndex;
+	struct ASTNodeExpressionFunctionCall;
 	struct ASTNodeExpressionMethodCall;
 	struct ASTNodeExpressionValueString;
 	struct ASTNodeStatementConst;
@@ -218,6 +219,16 @@ namespace daw::basically::compile {
 		/// The address of a member variable of the object at object
 		[[nodiscard]] llvm::Value *member_address( llvm::Value *object,
 		                                           ast::ASTNode const *member );
+
+		/// Whether a __Maybe or a __Boxed has a value
+		[[nodiscard]] llvm::Value *has_maybe( check::class_info const &ci, llvm::Value *object );
+
+		/// Gives a __Boxed storage for its value, which is not made yet
+		[[nodiscard]] llvm::Value *make_boxed( check::class_info const &ci, llvm::Value *object );
+
+		/// Makes a __Boxed have no value, without destroying or freeing any
+		void clear_boxed( check::class_info const &ci, llvm::Value *object );
+		void free_boxed( llvm::Value *place );
 		/// The address of an assignable expression, or of a class value, which
 		/// for one that is not a variable is a temporary
 		[[nodiscard]] llvm::Value *address_of( ast::ASTNodeExpression const &e );
@@ -233,6 +244,13 @@ namespace daw::basically::compile {
 		/// A class or array value in a temporary, destroyed at the end of the
 		/// full expression
 		[[nodiscard]] llvm::Value *object_temporary( ast::ASTNodeExpression const &e );
+
+		/// The array that a call of std.sys.view gives, which refers to the elements
+		/// and does not own them.  Everything that is given it takes them to be
+		/// aligned, so it traps when they are not, unless any_alignment is set by
+		/// a caller that does not need them to be
+		[[nodiscard]] llvm::Value *view_elements( ast::ASTNodeExpressionFunctionCall const &e,
+		                                          bool any_alignment = false );
 		void construct_default( check::TypePtr t, llvm::Value *dest );
 		void copy_object( check::TypePtr t, llvm::Value *dest, llvm::Value *src );
 		/// Whether objects of type t can be copied: not a class that holds a
@@ -299,6 +317,12 @@ namespace daw::basically::compile {
 		/// Whether an argument is a lambda that changes the variable root, which
 		/// makes a read-only argument that is root a copy
 		[[nodiscard]] bool lambda_changes( ast::ASTNodeExpression const &arg, ast::ASTNode const *root ) const;
+		/// The same for the function that is called: a lambda, or a member function
+		/// of an object that holds one
+		[[nodiscard]] bool callee_changes( ast::ASTNodeStatementFunctionUser const &f, ast::ASTNode const *root );
+		[[nodiscard]] bool lambdas_change( std::vector<check::class_info const *> const &lambdas,
+		                                   ast::ASTNode const *root ) const;
+		std::map<ast::ASTNodeStatementClass const *, std::vector<check::class_info const *>> owner_lambdas{ };
 		/// The read-only data of an array CONST, made once
 		[[nodiscard]] llvm::GlobalVariable *constant_array( ast::ASTNodeStatementConst const &c );
 		std::map<ast::ASTNodeStatementConst const *, llvm::GlobalVariable *> constant_arrays{ };
@@ -331,6 +355,13 @@ namespace daw::basically::compile {
 		[[nodiscard]] llvm::Value *array_field( llvm::Value *array, unsigned field );
 		/// The Char8[] type
 		[[nodiscard]] check::TypePtr text_type( ) const;
+
+		/// Where the units of a String are, followed by a 0, and how many
+		struct text_units {
+			llvm::Value *data;
+			llvm::Value *size;
+		};
+		[[nodiscard]] text_units units_of( llvm::Value *text );
 		/// Says that an instruction reads or writes an array's size, capacity or
 		/// storage address, or a number.  They are never in the same place, so
 		/// LLVM need not read an array's size again after an element is given a

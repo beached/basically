@@ -48,6 +48,10 @@ namespace daw::basically::check {
 		/// and only copied and destroyed when there is one
 		ast::ASTNodeStatementVar const *present = nullptr;
 		ast::ASTNodeStatementVar const *maybe = nullptr;
+		/// For the prelude's __Boxed( of T ): that maybe is on the heap.  Its
+		/// objects only hold where it is, which is null when there is no value,
+		/// and present is null
+		bool is_boxed = false;
 		std::vector<ast::ASTNodeStatementFunctionUser *> constructors{ };
 		std::vector<ast::ASTNodeStatementFunctionUser *> methods{ };
 		/// OPERATOR AS Type, each converting to a different type
@@ -88,6 +92,13 @@ namespace daw::basically::check {
 
 	/// The result of checking a program: the types, the typed copies of generic
 	/// functions, and what to generate code for
+	/// Whether a function is std.sys.view, whose calls refer to memory without
+	/// copying it where the result is only read
+	[[nodiscard]] bool is_view_function( ast::ASTNodeStatementFunctionUser const *f );
+
+	/// e, when it is a call of std.sys.view, or null
+	[[nodiscard]] ast::ASTNodeExpressionFunctionCall const *view_call( ast::ASTNodeExpression const *e );
+
 	struct program {
 		/// While working out a CONST during checking: the classes whose members
 		/// are still being checked, which code generation leaves out
@@ -134,8 +145,9 @@ namespace daw::basically::check {
 		TypePtr string_type = nullptr;
 		ast::ASTNodeStatementFunctionUser const *string_from_argument = nullptr;
 		/// The members of String that hold its units, and whether each is a Char
-		ast::ASTNodeStatementVar const *string_units = nullptr;
-		ast::ASTNodeStatementVar const *string_ascii = nullptr;
+		ast::ASTNodeStatementVar const *string_store = nullptr;
+		/// Char8[]
+		TypePtr text_type = nullptr;
 		/// Every type that is thrown, in the order first seen.  A thrown value's
 		/// tag is its index plus one; 0 is no error
 		std::vector<TypePtr> thrown_types{ };
@@ -150,6 +162,34 @@ namespace daw::basically::check {
 		std::map<ast::ASTNode const *, std::set<TypePtr>> caught{ };
 		/// The entry point.  Null when the source has no Main and is a library
 		ast::ASTNodeStatementFunctionUser const *main = nullptr;
+
+		/// The lambdas that a value of a type can hold: itself, or in its elements,
+		/// its member variables or what it captures
+		[[nodiscard]] std::vector<class_info const *> lambdas_in( TypePtr t ) const {
+			auto result = std::vector<class_info const *>( );
+			auto seen = std::set<TypePtr>( );
+			auto find = [&]( auto const &self, TypePtr x ) -> void {
+				if( not x ) {
+					return;
+				}
+				x = types.innermost( x );
+				auto const it = classes.find( x );
+				if( it == classes.end( ) or not seen.insert( x ).second ) {
+					return;
+				}
+				if( it->second.is_lambda ) {
+					result.push_back( &it->second );
+				}
+				for( auto const &c : it->second.captures ) {
+					self( self, c.decl->checked_type );
+				}
+				for( auto const *m : it->second.members ) {
+					self( self, m->checked_type );
+				}
+			};
+			find( find, t );
+			return result;
+		}
 	};
 
 	/// Resolves names, works out the type of every expression, makes typed

@@ -41,7 +41,7 @@ next
 info line *$pc
 finish
 next
-print name.units.elements
+print name.store.text
 print q
 step
 info args
@@ -56,10 +56,9 @@ foreach( expected
          "Breakpoint 2, Total (values=" "debugged.bas:14"
          "$4 = 3" "$5 = {1, 2, 3}"
          "Line 16 of \"debugged.bas\""
-         "$6 = (Char8 *) 0x"
-         "\"point\""
+         "$6 = \"point\""
          "x = 5, y = 7"
-         "lib/prelude.bas:" "first = {units = {elements = " )
+         "lib/prelude.bas:" "first = {store = {text = " )
 	string( FIND "${out}" "${expected}" found )
 	if( found EQUAL -1 )
 		message( FATAL_ERROR "gdb did not show '${expected}':\n${out}\n${errors}" )

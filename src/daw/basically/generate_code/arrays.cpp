@@ -10,6 +10,7 @@
 #include "daw/basically/check.h"
 #include "daw/basically/compile/generate_code_state.h"
 
+#include <array>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/MDBuilder.h>
 #include <llvm/IR/Intrinsics.h>
@@ -69,7 +70,7 @@ namespace daw::basically::compile {
 	}
 
 	check::TypePtr generate_code_state::text_type( ) const {
-		return prog->string_units->checked_type;
+		return prog->text_type;
 	}
 
 	namespace {
@@ -314,6 +315,19 @@ namespace daw::basically::compile {
 		}
 	}
 
+	generate_code_state::text_units generate_code_state::units_of( llvm::Value *text ) {
+		// The prelude's String has them in the object, or a pointer and a size
+		auto *i64 = llvm::Type::getInt64Ty( ctx );
+		auto *store = member_address( text, prog->string_store );
+		auto *last = builder.CreateLoad( builder.getInt8Ty( ), builder.CreateConstGEP1_64( builder.getInt8Ty( ), store, 23 ) );
+		auto *outside = builder.CreateTrunc( last, builder.getInt1Ty( ), "outside" );
+		auto *data = builder.CreateSelect( outside, builder.CreateLoad( builder.getPtrTy( ), store ), store, "data" );
+		auto *inside = builder.CreateZExt( builder.CreateAnd( builder.CreateLShr( last, 1U ), 31U ), i64 );
+		auto *size = builder.CreateSelect(
+		  outside, builder.CreateLoad( i64, builder.CreateConstGEP1_64( builder.getInt8Ty( ), store, 8 ) ), inside, "size" );
+		return { data, size };
+	}
+
 	llvm::GlobalVariable *generate_code_state::string_literal(
 	  ast::ASTNodeExpressionValueString const &literal ) {
 		auto &global = string_literals[literal.units];
@@ -321,29 +335,49 @@ namespace daw::basically::compile {
 			return global;
 		}
 		auto *i64 = llvm::Type::getInt64Ty( ctx );
-		// This adds the terminating 0
-		auto *data = builder.CreateGlobalString( literal.units, "literal" );
-		auto *st = class_type( prog->string_type );
-		auto fields = std::vector<llvm::Constant *>( st->getNumElements( ) );
+		// What the prelude's String keeps in its last byte: 1 for text that is not
+		// in the object, 2 * length for text that is, and 64 * state, where 0 is
+		// all ASCII and 3 is not known to be normal
+		auto const size = literal.units.size( );
+		auto const state = std::uint64_t{ literal.is_ascii ? 0U : 3U } * 64U;
+		llvm::Constant *store = nullptr;
+		if( size <= 22U ) {
+			std::array<std::uint64_t, 3> words{ };
+			auto const put = [&]( std::size_t at, std::uint64_t byte ) {
+				auto const place = module->getDataLayout( ).isLittleEndian( ) ? at % 8U : 7U - at % 8U;
+				words[at / 8U] |= byte << ( place * 8U );
+			};
+			for( std::size_t n = 0; n < size; ++n ) {
+				put( n, static_cast<unsigned char>( literal.units[n] ) );
+			}
+			put( 23, size * 2U + state );
+			store = llvm::ConstantStruct::getAnon(
+			  { llvm::ConstantInt::get( i64, words[0] ), llvm::ConstantInt::get( i64, words[1] ),
+			    llvm::ConstantInt::get( i64, words[2] ) } );
+		} else {
+			// A capacity of 0 borrows the units.  This adds the terminating 0
+			auto *data = builder.CreateGlobalString( literal.units, "literal" );
+			store = llvm::ConstantStruct::getAnon( { data, llvm::ConstantInt::get( i64, size ),
+			                                         llvm::ConstantInt::get( i64, ( 1U + state ) << 56U ) } );
+		}
+		auto fields = std::vector<llvm::Constant *>( class_type( prog->string_type )->getNumElements( ) );
 		for( auto const *m : class_info( prog->string_type ).members ) {
 			auto const t = m->checked_type;
-			llvm::Value *value = nullptr;
-			if( m == prog->string_units ) {
-				value = llvm::ConstantStruct::get(
-				  array_type( ), { data, llvm::ConstantInt::get( i64, literal.units.size( ) ),
-				                   llvm::ConstantInt::get( i64, 0 ) } );
-			} else if( m == prog->string_ascii ) {
-				value = builder.getInt1( literal.is_ascii );
-			} else {
-				value = m->rhs ? generate_as( *m->rhs, t ) : default_value( t );
-			}
-			auto *constant = llvm::dyn_cast<llvm::Constant>( value );
+			auto *constant = m == prog->string_store
+			                   ? store
+			                   : llvm::dyn_cast<llvm::Constant>( m->rhs ? generate_as( *m->rhs, t ) : default_value( t ) );
 			daw_fail_if( not constant,
 			             "The members of the prelude's String need constant initializers" );
 			fields[member_index.at( m )] = constant;
 		}
+		// Laid out as a String is, whose first member says its size as words
+		auto *value = llvm::ConstantStruct::getAnon( fields );
+		auto *st = value->getType( );
+		daw_fail_if( module->getDataLayout( ).getTypeAllocSize( st ) !=
+		               module->getDataLayout( ).getTypeAllocSize( class_type( prog->string_type ) ),
+		             "Unexpected layout of the prelude's String" );
 		global = new llvm::GlobalVariable( *module, st, true, llvm::GlobalValue::PrivateLinkage,
-		                                   llvm::ConstantStruct::get( st, fields ), "string" );
+		                                   value, "string" );
 		global->setUnnamedAddr( llvm::GlobalValue::UnnamedAddr::Global );
 		return global;
 	}
@@ -813,6 +847,32 @@ namespace daw::basically::compile {
 
 			begin( grow_storage );
 			auto *old_storage = grow_storage->getArg( 0 );
+			auto const align = module->getDataLayout( ).getABITypeAlign( llvm_type( element ) ).value( );
+			if( align <= 16U ) {
+				// Storage of its own can often grow where it is, and moving elements
+				// only copies their bytes, which realloc does when it cannot
+				auto *own = llvm::BasicBlock::Create( ctx, "own", grow_storage );
+				auto *borrowed = llvm::BasicBlock::Create( ctx, "borrowed", grow_storage );
+				// malloc and free are quicker than realloc for the small blocks that C
+				// libraries keep lists of
+				constexpr std::uint64_t least_bytes = 1024;
+				auto const element_bytes = module->getDataLayout( ).getTypeAllocSize( llvm_type( element ) ).getFixedValue( );
+				auto const least_elements = least_bytes / ( element_bytes == 0 ? 1U : element_bytes );
+				builder.CreateCondBr( builder.CreateICmpSGT( grow_storage->getArg( 2 ), builder.getInt64( least_elements ) ), own, borrowed );
+				builder.SetInsertPoint( own );
+				auto *product = builder.CreateIntrinsic( llvm::Intrinsic::umul_with_overflow, { i64 },
+				                                         { grow_storage->getArg( 3 ), element_size } );
+				trap_if( builder.CreateExtractValue( product, 1 ), "alloc.size" );
+				auto *bytes = builder.CreateExtractValue( product, 0, "bytes" );
+				if( is_terminated( t ) ) {
+					bytes = builder.CreateAdd( bytes, builder.getInt64( 1 ) );
+				}
+				auto realloc_fn = module->getOrInsertFunction( "realloc", llvm::FunctionType::get( ptr, { ptr, i64 }, false ) );
+				auto *moved = builder.CreateCall( realloc_fn, { old_storage, bytes }, "moved" );
+				trap_if( builder.CreateIsNull( moved ), "alloc.failed" );
+				builder.CreateRet( moved );
+				builder.SetInsertPoint( borrowed );
+			}
 			auto *larger = allocate_elements( t, grow_storage->getArg( 3 ) );
 			builder.CreateMemCpy( larger, llvm::MaybeAlign( ), old_storage, llvm::MaybeAlign( ),
 			                      builder.CreateMul( grow_storage->getArg( 1 ), element_size ) );
@@ -1068,7 +1128,17 @@ namespace daw::basically::compile {
 			return nullptr;
 		}
 		case ast::ArrayMethod::AppendAll: {
-			auto *values = address_of( *m.params[0] );
+			auto const *view = check::view_call( m.params[0].get( ) );
+			auto *values = static_cast<llvm::Value *>( nullptr );
+			if( view and root_of( *view->params[view->params.size( ) - 2] ) and
+			    root_of( *view->params[view->params.size( ) - 2] ) == root_of( *m.object ) ) {
+				// Part of what grows, whose elements can move
+				values = create_local( llvm_type( t ), "copy" );
+				copy_object( t, values, view_elements( *view ) );
+				temporaries.push_back( { values, t, nullptr } );
+			} else {
+				values = address_of( *m.params[0] );
+			}
 			auto *size = array_size( t, array );
 			auto *count = array_size( t, values );
 			make_room( builder.CreateAdd( size, count ) );
@@ -1227,6 +1297,14 @@ namespace daw::basically::ast {
 			auto *vector = target->generate_code( state );
 			auto *lane = state.lane_index( *target, *indices[0] );
 			return b.CreateExtractElement( vector, lane );
+		}
+		if( auto const *view = check::view_call( target.get( ) ); view and not check::passed_by_pointer( checked_type ) ) {
+			// Read where it is, so its memory need not be aligned
+			auto *array = state.view_elements( *view, true );
+			auto *index = state.generate_as( *indices[0], state.int64_type( ) );
+			return state.builder.CreateAlignedLoad( state.llvm_type( checked_type ),
+			                                        state.checked_element( target->checked_type, array, index ),
+			                                        llvm::Align( 1 ) );
 		}
 		auto *address = state.address_of( *this );
 		if( check::passed_by_pointer( checked_type ) ) {
