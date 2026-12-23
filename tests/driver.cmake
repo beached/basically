@@ -51,6 +51,10 @@ if( NOT found EQUAL -1 )
 	message( FATAL_ERROR "Printing a literal has code to free memory" )
 endif()
 
+# Keep the program's Main separate from the C entry point even at -O2
+compile( --emit-llvm -O2 -fno-inline -o no_inline.ll )
+expect_in( no_inline.ll "@\"Main(" )
+
 # Nothing unwinds, so every function and declaration is nounwind.  Functions
 # defined by the program keep unwind tables for debuggers and profilers
 compile( --emit-llvm -O0 -o attributes.ll )
@@ -104,6 +108,45 @@ compile( -S -g -o source.s )
 expect_in( source.s "# hello_world.bas:4: std.io.println( \"Hello, World!\" )" )
 compile( -S -g --target=aarch64-linux-gnu -o source_arm.s )
 expect_in( source_arm.s "// hello_world.bas:4: std.io.println( \"Hello, World!\" )" )
+
+# x86 assembly in either syntax, AT&T by default
+compile( -S -g -O2 --target=x86_64-linux-gnu -o default_syntax.s )
+compile( -S -g -O2 --target=x86_64-linux-gnu -fasm=att -o att.s )
+compile( -S -g -O2 --target=x86_64-linux-gnu -fasm=intel -o intel.s )
+file( READ "${WORK_DIR}/default_syntax.s" default_syntax )
+file( READ "${WORK_DIR}/att.s" att )
+if( NOT default_syntax STREQUAL att )
+	message( FATAL_ERROR "The default is not the same as -fasm=att" )
+endif()
+expect_in( att.s "%rsp" )
+expect_in( intel.s ".intel_syntax noprefix" )
+expect_in( intel.s "# hello_world.bas:3: function Main( args as String[] ) as Int32" )
+file( READ "${WORK_DIR}/intel.s" intel )
+if( intel MATCHES "%rsp" )
+	message( FATAL_ERROR "-fasm=intel wrote AT&T syntax" )
+endif()
+# The template of an ASM statement is AT&T, whichever is written
+file( WRITE "${WORK_DIR}/asm_syntax.bas" "unsafe function Main( args as String[] ) as Int32\n\tvar n = 0 as Int32\n\tasm \"movl $$42, $0\" outputs( n = \"=r\" )\n\treturn n - 42\nendfunction\n" )
+execute_process( COMMAND "${COMPILER}" -S -O2 --target=x86_64-linux-gnu -fasm=intel -o asm_syntax.s asm_syntax.bas
+                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "-fasm=intel failed with an ASM statement:\n${errors}" )
+endif()
+file( READ "${WORK_DIR}/asm_syntax.s" content )
+if( NOT content MATCHES "mov[ \t]+e[a-z]+, 42" )
+	message( FATAL_ERROR "An ASM statement was not written in Intel syntax:\n${content}" )
+endif()
+foreach( bad "-fasm=masm;-fasm is att or intel, not masm"
+             "-fasm=intel;--target=aarch64-linux-gnu;-fasm=intel is only for x86" )
+	list( POP_BACK bad expected )
+	execute_process( COMMAND "${COMPILER}" -S ${bad} -o bad_syntax.s "${SOURCE}"
+	                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+	string( FIND "${errors}" "${expected}" found )
+	if( result EQUAL 0 OR found EQUAL -1 )
+		message( FATAL_ERROR "${bad} did not report: ${expected}\nIt reported:\n${errors}" )
+	endif()
+endforeach()
+
 compile( -S -o plain.s )
 file( READ "${WORK_DIR}/plain.s" plain )
 string( FIND "${plain}" "# hello_world.bas:" found )
@@ -227,6 +270,59 @@ function( expect_error name source expected )
 		message( FATAL_ERROR "${name} did not report:\n${expected}\nIt reported:\n${errors}" )
 	endif()
 endfunction()
+# MACROs expand nested calls even with the optimizer disabled.
+execute_process( COMMAND "${COMPILER}" --emit-llvm -O0 -fno-inline -o macro_function.ll
+                         "${CMAKE_CURRENT_LIST_DIR}/programs/macro_function.bas"
+                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "Could not compile macro_function.bas" )
+endif()
+expect_in( macro_function.ll "@\"bump(" )
+file( READ "${WORK_DIR}/macro_function.ll" content )
+if( content MATCHES "@\"(square|twice_square|adjust|replace_text)[(]" )
+	message( FATAL_ERROR "A macro remains in the IR" )
+endif()
+
+execute_process( COMMAND "${COMPILER}" --emit-llvm -O0 -fno-inline -o macro.ll
+                         "${CMAKE_CURRENT_LIST_DIR}/programs/macro.bas"
+                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "Could not compile macro.bas" )
+endif()
+expect_in( macro.ll "@\"apply(" )
+file( READ "${WORK_DIR}/macro.ll" content )
+if( content MATCHES "@\"(square[(]|lambda at line [0-9]+[.][(][)])" )
+	message( FATAL_ERROR "A macro remains callable in the IR" )
+endif()
+
+expect_error( recursive_macro.bas [=[
+macro recurse( x as Int32 ) as Int32
+	if x = 0 then
+		return 0
+	endif
+	return recurse( x - 1 )
+endmacro
+function Main( args as String[] ) as Int32
+	return recurse( args.size( ) as Int32 )
+endfunction
+]=] "Recursive MACRO" )
+
+expect_error( macro_cycle.bas [=[
+macro first( x as Int32 ) as Int32
+	return second( x )
+endmacro
+
+macro second( x as Int32 ) as Int32
+	return first( x )
+endmacro
+
+function Main( args as String[] ) as Int32
+	return first( args.size( ) as Int32 )
+endfunction
+]=] "Recursive MACRO" )
+expect_error( macro_end.bas "macro one( ) as Int32\n\treturn 1\nendfunction\n" "Expected ENDMACRO" )
+expect_error( function_end.bas "function one( ) as Int32\n\treturn 1\nendmacro\n" "Expected ENDFUNCTION" )
+
 expect_error( undeclared.bas
               "function Main( args as String[] ) as Int32\n\tvar total = 0\n\treturn count\nendfunction\n"
               "undeclared.bas:3: error: In FUNCTION Main: count is not declared\n 3 | \treturn count\n" )

@@ -38,6 +38,9 @@ namespace {
 		     "  -o file             the file to write; - is standard output\n"
 		     "  -c                  writes an object file, source.o\n"
 		     "  -S                  writes assembly, source.s\n"
+		     "  -fasm=att, -fasm=intel\n"
+		     "                      the syntax of the assembly -S writes for x86; the\n"
+		     "                      default is att\n"
 		     "  --emit-llvm         writes LLVM IR, source.ll\n"
 		     "  --ast               prints the syntax tree as JSON\n"
 		     "Code generation:\n"
@@ -49,6 +52,7 @@ namespace {
 		     "                      program\n"
 		     "  -O0 -O1 -O2 -O3 -Os -Oz\n"
 		     "                      how much to optimize; the default is -O0\n"
+		     "  -fno-inline         prevents inlining of user functions\n"
 		     "  -ftrapv, -fwrapv    whether integer arithmetic that overflows stops the\n"
 		     "                      program or wraps; the default is to stop it with\n"
 		     "                      -O0 and to wrap otherwise.  -fno-trapv is -fwrapv\n"
@@ -163,6 +167,7 @@ namespace {
 
 int main( int argc, char **argv ) {
 	daw::basically::compile::find_installation( argc > 0 ? argv[0] : "" );
+	using daw::basically::compile::AsmSyntax;
 	using daw::basically::compile::OptimizeLevel;
 	using daw::basically::compile::OutputKind;
 	bool show_ast = false;
@@ -211,6 +216,15 @@ int main( int argc, char **argv ) {
 			options.optimize = OptimizeLevel::Os;
 		} else if( arg == "-Oz" ) {
 			options.optimize = OptimizeLevel::Oz;
+		} else if( arg == "-fasm=att" ) {
+			options.asm_syntax = AsmSyntax::ATT;
+		} else if( arg == "-fasm=intel" ) {
+			options.asm_syntax = AsmSyntax::Intel;
+		} else if( arg.starts_with( "-fasm=" ) ) {
+			std::cerr << "basically: error: -fasm is att or intel, not " << value( arg, "-fasm=" ) << '\n';
+			return 2;
+		} else if( arg == "-fno-inline" ) {
+			compile_options.no_inline = true;
 		} else if( arg == "-ftrapv" ) {
 			trap_overflow = true;
 		} else if( arg == "-fwrapv" or arg == "-fno-trapv" ) {

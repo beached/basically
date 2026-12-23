@@ -2023,6 +2023,20 @@ namespace daw::basically::parser {
 			return result;
 		}
 
+		[[nodiscard]] constexpr bool is_macro_keyword( LexValue const &token ) {
+			return token.type == LexTypes::Function and to_upper_ascii( token.part ) == "MACRO";
+		}
+
+		constexpr void parse_function_body( lexer_range &lex_parts, parser_state &state,
+		                                    ast::ASTNodeStatementFunctionUser &func, bool is_macro ) {
+			func.body = parse_body<LexTypes::EndFunction>( lex_parts, state );
+			func.end_line = lex_parts[0].line;
+			auto const end = is_macro ? "ENDMACRO" : "ENDFUNCTION";
+			daw_fail_if( to_upper_ascii( lex_parts[0].part ) != end,
+			             is_macro ? "Expected ENDMACRO" : "Expected ENDFUNCTION" );
+			lex_parts.remove_prefix( );
+		}
+
 		/// FUNCTION( params ) {AS Type} expression, or FUNCTION( params ) {AS
 		/// Type} at the end of a line, then a body and ENDFUNCTION.  In the one
 		/// line form, target = value assigns, as a statement does, and anything
@@ -2031,10 +2045,12 @@ namespace daw::basically::parser {
 		parse_lambda( lexer_range &lex_parts, parser_state &state, bool is_unsafe ) {
 			auto const scope_of_locals = locals_scope( state );
 			auto const line = lex_parts[0].line;
+			bool const is_macro = is_macro_keyword( lex_parts[0] );
 			expect( lex_parts, LexTypes::Function, "Expected FUNCTION" );
 			auto func = daw::make_unique<ast::ASTNodeStatementFunctionUser>( "()" );
 			locate( func, line, state );
 			func->is_unsafe = is_unsafe;
+			func->is_macro = is_macro;
 			func->params = parse_parameters( lex_parts, state );
 			for( auto &param : func->params ) {
 				locate( param, line, state );
@@ -2044,9 +2060,7 @@ namespace daw::basically::parser {
 			}
 			if( lex_parts[0].type == LexTypes::EndOfLine ) {
 				lex_parts.remove_prefix( );
-				func->body = parse_body<LexTypes::EndFunction>( lex_parts, state );
-				func->end_line = lex_parts[0].line;
-				expect( lex_parts, LexTypes::EndFunction, "Expected ENDFUNCTION at the end of the lambda" );
+				parse_function_body( lex_parts, state, *func, is_macro );
 			} else {
 				auto const body_line = lex_parts[0].line;
 				auto lhs = parse_unary( lex_parts, state );
@@ -2088,13 +2102,14 @@ namespace daw::basically::parser {
 
 		[[nodiscard]] constexpr ast::ASTNodeStatementFunctionUserPtr
 		parse_statement_function( lexer_range &lex_parts, parser_state &state,
-		                          ast::Access access, bool is_unsafe ) {
+		                          ast::Access access, bool is_unsafe, bool is_macro = false ) {
 			auto const scope_of_locals = locals_scope( state );
 			auto const line = lex_parts[0].line;
 			auto func = daw::make_unique<ast::ASTNodeStatementFunctionUser>(
 			  expect_identifier( lex_parts, "Expected function name" ) );
 			locate( func, line, state );
 			func->access = access;
+			func->is_macro = is_macro;
 			func->is_unsafe = is_unsafe;
 			func->type_params = parse_type_names( lex_parts, state, func->number_params );
 			func->params = parse_parameters( lex_parts, state );
@@ -2107,9 +2122,7 @@ namespace daw::basically::parser {
 			parse_where( lex_parts, state, func->where );
 			expect( lex_parts, LexTypes::EndOfLine,
 			        "Expected end of line after FUNCTION declaration" );
-			func->body = parse_body<LexTypes::EndFunction>( lex_parts, state );
-			func->end_line = lex_parts[0].line;
-			expect( lex_parts, LexTypes::EndFunction, "Expected ENDFUNCTION" );
+			parse_function_body( lex_parts, state, *func, is_macro );
 			expect_end_of_statement( lex_parts );
 			state.register_function_definition( *func );
 			return func;
@@ -2370,9 +2383,10 @@ namespace daw::basically::parser {
 					var->is_cache = is_cache;
 					expect_end_of_statement( lex_parts );
 					result->append_variable( std::move( var ) );
-				} else if( accept( lex_parts, LexTypes::Function ) ) {
+				} else if( lex_parts[0].type == LexTypes::Function ) {
+					bool const is_macro = is_macro_keyword( lex_parts.pop_front( ) );
 					auto func =
-					  parse_statement_function( lex_parts, state, access, is_unsafe );
+					  parse_statement_function( lex_parts, state, access, is_unsafe, is_macro );
 					func->is_cold = is_cold;
 					if( func->name.starts_with( '~' ) ) {
 						daw_fail_if( daw::string_view( func->name ).substr( 1 ) != name,
@@ -2416,6 +2430,7 @@ namespace daw::basically::parser {
 		/// DECLARE FUNCTION ...  DECLARE has been consumed
 		[[nodiscard]] constexpr ast::ASTNodeStatementDeclarePtr
 		parse_statement_declare( lexer_range &lex_parts, parser_state &state ) {
+			daw_fail_if( is_macro_keyword( lex_parts[0] ), "A MACRO needs a body" );
 			expect( lex_parts, LexTypes::Function, "Expected FUNCTION after DECLARE" );
 			auto name = expect_identifier( lex_parts, "Expected function name" );
 			auto result = [&] {
@@ -2921,7 +2936,8 @@ namespace daw::basically::parser {
 					add( std::move( f ) );
 					continue;
 				}
-				switch( lex_parts.pop_front( ).type ) {
+				auto const keyword = lex_parts.pop_front( );
+				switch( keyword.type ) {
 				case LexTypes::StartOfFile:
 				case LexTypes::EndOfLine:
 					break;
@@ -3001,15 +3017,17 @@ namespace daw::basically::parser {
 					break;
 				case LexTypes::Function:
 					check_place( );
-					add( parse_statement_function( lex_parts, state, ast::Access::Default, false ) );
+					add( parse_statement_function( lex_parts, state, ast::Access::Default, false,
+					                               is_macro_keyword( keyword ) ) );
 					break;
 				case LexTypes::Operator:
 					add_operator( false );
 					break;
 				case LexTypes::Unsafe:
-					if( accept( lex_parts, LexTypes::Function ) ) {
+					if( lex_parts[0].type == LexTypes::Function ) {
+						bool const is_macro = is_macro_keyword( lex_parts.pop_front( ) );
 						check_place( );
-						add( parse_statement_function( lex_parts, state, ast::Access::Default, true ) );
+						add( parse_statement_function( lex_parts, state, ast::Access::Default, true, is_macro ) );
 					} else {
 						expect( lex_parts, LexTypes::Operator,
 						        "UNSAFE must be followed by FUNCTION or OPERATOR" );

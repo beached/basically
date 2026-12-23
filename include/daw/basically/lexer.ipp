@@ -88,6 +88,7 @@ namespace daw::basically::lexer {
 		  { "ENDENUM", LexTypes::EndEnum },
 		  { "ENDFUNCTION", LexTypes::EndFunction },
 		  { "ENDIF", LexTypes::EndIf },
+		  { "ENDMACRO", LexTypes::EndFunction },
 		  { "ENDLOOP", LexTypes::EndLoop },
 		  { "ENDOPERATOR", LexTypes::EndOperator },
 		  { "ENDSWITCH", LexTypes::EndSwitch },
@@ -108,6 +109,8 @@ namespace daw::basically::lexer {
 		  { "LET", LexTypes::Let }, // Reserved; VAR declares variables
 		  { "LIB", LexTypes::Lib },
 		  { "LOOP", LexTypes::Loop },
+		  // Share function tokens so declaration scans also handle nested macros.
+		  { "MACRO", LexTypes::Function },
 		  { "MUTABLE", LexTypes::Mutable },
 		  { "NAN", LexTypes::NaN },
 		  { "NEXT", LexTypes::Next },

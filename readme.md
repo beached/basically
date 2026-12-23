@@ -832,6 +832,7 @@ endfunction
 ```
 
 ### Functions
+* `macro square( x as Int32 ) as Int32` … `endmacro` expands the checked body at every call, even with `-O0` or `-fno-inline`.  Methods can also use `macro`.  Normal parameter rules apply, including `mutable`.  Arguments are evaluated once, and what is declared inside is private to the macro and is cleaned up when it ends, as with a function.  Put `private`, `public` and `unsafe` before `macro`.  A cycle of calls through only macros cannot be expanded.  `Main` cannot be a macro.  `macro` and `endmacro` are keywords, so they cannot be names
 * The library's functions and methods have snake_case names, e.g. `std.io.read_text`.  Its types have PascalCase names, e.g. `Optional`, `std.io.File` and `std.numeric.ParseResult`.  `Main` starts with a capital too
 * A program's functions and constants can have the same names as the library's.  The program's own function is chosen when both match a call as well, and the library's own code never uses the program's.  It does use the program's operators, e.g. `<` to sort
 * `function identifier( {parameter{, parameter...}} ) {as ReturnType}` ... `endfunction`
@@ -1405,6 +1406,8 @@ endfunction
 | `-g` | Debug information, to run the program in a debugger.  For a program it is put in a file of its own: `hello.debug` on Linux, `hello.dSYM` on macOS |
 | `-gnosplit` | With `-g`, keeps the debug information in the program |
 | `-O0` `-O1` `-O2` `-O3` `-Os` `-Oz` | How much to optimize, as with clang.  The default is `-O0` |
+| `-fasm=att`, `-fasm=intel` | The syntax of the x86 assembly that `-S` writes.  The default is `att`.  `intel` is an error for other targets.  The templates of [`asm`](#assembly) statements are always AT&T, and are written in the syntax asked for |
+| `-fno-inline` | Keeps user functions that are not a `macro` from being inlined.  Use `-O2 -fno-inline` in Compiler Explorer to inspect optimized functions separately.  Standard library functions can still inline |
 | `-ftrapv`, `-fwrapv` | Whether integer arithmetic that overflows stops the program or wraps (see [Arithmetic](#arithmetic)).  `-fno-trapv` is the same as `-fwrapv`.  The default is to stop it with `-O0`, and to wrap otherwise.  Unlike with C compilers, unsigned integers are included |
 | `--target=triple` | The target, such as `aarch64-linux-gnu` or `wasm32`.  The default is the machine the compiler runs on |
 | `-march=cpu`, `-mcpu=cpu` | The CPU, such as `znver4`.  `native` is the machine the compiler runs on, with all of its features.  It is the default without `--target`, when LLVM knows the CPU, as it does for x86 and most AArch64.  `generic` makes code that runs on any CPU of the target, for programs that are run elsewhere |
@@ -2276,6 +2279,7 @@ endfunction
 ```
 
 ### Lambdas
+* `var square = macro( x as Int32 ) x * x` expands the lambda body at every call, including calls in a function you pass it to.  Captures follow the usual lambda rules.  End a multiline macro with `endmacro`
 * `function( parameters ) {as Type} expression` is a lambda written on one line, whose result is the expression.  In it, `target = value` assigns, as a statement does, so a comparison is written in brackets: `function( v ) ( v = 3 )`
 * When the line ends after the parameters, or after `as Type`, the lambda's body is the lines up to `endfunction`
 * A lambda is an object of a class of its own, whose `operator ()` is its function (see [Callable Objects](#callable-objects)).  Untyped parameters make it generic, and packs work.  `unsafe function( … )` is an unsafe lambda.  Its type's name is `lambda at line N`

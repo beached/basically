@@ -22,9 +22,14 @@ namespace daw::basically::compile {
 	/// How the optimizer is run, as with -O0 to -O3, -Os and -Oz
 	enum class OptimizeLevel { O0, O1, O2, O3, Os, Oz };
 
+	/// How x86 assembly is written, as with -fasm=att and -fasm=intel
+	enum class AsmSyntax { ATT, Intel };
+
 	struct emit_options {
 		OutputKind kind = OutputKind::Executable;
 		OptimizeLevel optimize = OptimizeLevel::O0;
+		/// Only x86 has more than one syntax, so Intel is an error for others
+		AsmSyntax asm_syntax = AsmSyntax::ATT;
 		/// The target triple, or empty for the machine the compiler runs on
 		std::string target{ };
 		/// The CPU.  "native" is the CPU the compiler runs on, with all of its

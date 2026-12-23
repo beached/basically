@@ -16,6 +16,7 @@
 #include <llvm/IR/Intrinsics.h>
 #include <llvm/IR/MDBuilder.h>
 #include <llvm/Support/raw_ostream.h>
+#include <llvm/Transforms/Utils/Cloning.h>
 
 #include <algorithm>
 #include <cctype>
@@ -2433,6 +2434,38 @@ namespace daw::basically::compile {
 		}
 	}
 
+	// Expand checked bodies before handing IR to the optimizer. Each expansion
+	// also replaces calls inside other macros, so a cycle eventually
+	// becomes a direct recursive call.
+	static void expand_macros( llvm::Module &module ) {
+		for( auto &fn : llvm::make_early_inc_range( module ) ) {
+			if( not fn.hasFnAttribute( "basically.macro" ) ) {
+				continue;
+			}
+			// Check every use first. Expanding a recursive call into another
+			// caller would keep creating new calls to the same function.
+			for( auto *user : fn.users( ) ) {
+				auto *call = llvm::dyn_cast<llvm::CallBase>( user );
+				if( not call or call->getCalledFunction( ) != &fn ) {
+					impl::do_error( "A MACRO must be called directly: " + fn.getName( ).str( ) );
+				}
+				if( call->getFunction( ) == &fn ) {
+					impl::do_error( "Recursive MACRO: " + fn.getName( ).str( ) );
+				}
+			}
+			while( not fn.use_empty( ) ) {
+				auto *call = llvm::cast<llvm::CallBase>( fn.user_back( ) );
+				auto info = llvm::InlineFunctionInfo( );
+				auto result = llvm::InlineFunction( *call, info );
+				if( not result.isSuccess( ) ) {
+					impl::do_error( "Cannot expand MACRO " + fn.getName( ).str( ) + ": " +
+					                result.getFailureReason( ) );
+				}
+			}
+			fn.eraseFromParent( );
+		}
+	}
+
 	std::string compile( check::program const &prog, compile_options const &options ) {
 		auto state = generate_code_state( );
 		state.prog = &prog;
@@ -2503,7 +2536,9 @@ namespace daw::basically::compile {
 				fn->addFnAttr( llvm::Attribute::NoInline );
 				fn->addFnAttr( llvm::Attribute::Cold );
 			}
-			if( f->is_noinline ) {
+			if( f->is_macro ) {
+				fn->addFnAttr( "basically.macro" );
+			} else if( f->is_noinline or ( options.no_inline and not ast::is_system( f->file ) ) ) {
 				fn->addFnAttr( llvm::Attribute::NoInline );
 			}
 			// No other pointer reaches what these point to during the call, which
@@ -2632,6 +2667,7 @@ namespace daw::basically::compile {
 			  ->addOperand( llvm::MDNode::get( state.ctx, llvm::MDString::get( state.ctx, library ) ) );
 		}
 		state.debug_finish( );
+		expand_macros( *state.module );
 		auto result = std::string( );
 		auto os = llvm::raw_string_ostream( result );
 		state.module->print( os, nullptr );

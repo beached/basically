@@ -8932,6 +8932,7 @@ namespace daw::basically::check {
 				}
 				auto &m = *mains.front( );
 				fail_if( static_cast<bool>( m.where ), "Main cannot have a WHERE" );
+				fail_if( m.is_macro, "Main cannot be a MACRO, as it is where the program starts" );
 				bool const signature_ok =
 				  m.params.size( ) == 1 and m.params[0]->type and
 				  m.params[0]->checked_type == prog.types.get( "String", 1 ) and

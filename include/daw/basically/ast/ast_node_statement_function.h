@@ -128,6 +128,8 @@ namespace daw::basically::ast {
 		/// NOINLINE: never put into its callers, as with COLD, but it can be called
 		/// often.  Only the prelude can use it
 		bool is_noinline = false;
+		/// MACRO: expand every call before optimization
+		bool is_macro = false;
 		/// For a DECLAREd INTRINSIC, the intrinsic that is its body
 		std::string intrinsic{ };
 		/// For the INTRINSIC "asm" of an ASM statement: its template and LLVM's

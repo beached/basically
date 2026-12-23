@@ -34,6 +34,8 @@ namespace daw::basically::compile {
 		/// Whether a precondition violation prints what it was and where before it
 		/// stops the program
 		bool trap_messages = true;
+		/// Keep calls to user functions visible in optimized code
+		bool no_inline = false;
 		/// For compile-time evaluation: the expressions whose values are worked
 		/// out.  The IR is for the compiler's own machine, has no C main, and has
 		/// a function for each, basically_ctfe_entry_0 and so on, that passes its

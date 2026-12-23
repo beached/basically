@@ -27,6 +27,7 @@
 #include <llvm/Transforms/IPO/GlobalDCE.h>
 #include <llvm/ADT/StringExtras.h>
 #include <llvm/Support/CRC.h>
+#include <llvm/Support/CommandLine.h>
 #include <llvm/Support/FileSystem.h>
 #include <llvm/Support/MemoryBuffer.h>
 #include <llvm/Support/Path.h>
@@ -442,6 +443,28 @@ namespace daw::basically::compile {
 	} // namespace
 
 	namespace {
+		/// Has LLVM write x86 assembly in the syntax asked for.  As with clang, it
+		/// is LLVM's own option that does it, which also writes the .intel_syntax
+		/// directive that assemblers need.  The templates of ASM statements are
+		/// still read as AT&T, and written in the syntax asked for
+		[[nodiscard]] bool set_asm_syntax( AsmSyntax syntax, llvm::Triple const &triple ) {
+			switch( syntax ) {
+			case AsmSyntax::ATT:
+				return true;
+			case AsmSyntax::Intel:
+				break;
+			}
+			if( not triple.isX86( ) ) {
+				return fail( "-fasm=intel is only for x86, not " + triple.str( ) );
+			}
+			// LLVM takes an option once, and a machine is made more than once
+			static bool const is_set = [] {
+				char const *const args[] = { "basically", "-x86-asm-syntax=intel" };
+				return llvm::cl::ParseCommandLineOptions( 2, args, "", &llvm::errs( ) );
+			}( );
+			return is_set or fail( "LLVM cannot write Intel syntax" );
+		}
+
 		/// The target machine options ask for, or null after writing why there is
 		/// none
 		[[nodiscard]] std::unique_ptr<llvm::TargetMachine>
@@ -457,6 +480,9 @@ namespace daw::basically::compile {
 			auto const *target = llvm::TargetRegistry::lookupTarget( triple, error );
 			if( not target ) {
 				(void)fail( error );
+				return nullptr;
+			}
+			if( not set_asm_syntax( options.asm_syntax, triple ) ) {
 				return nullptr;
 			}
 			auto const [cpu, features] = cpu_and_features( options );
