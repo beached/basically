@@ -13,6 +13,8 @@
 ' OUTPUT: popped 3 ~2 ~1 cleared
 ' OUTPUT: ~3 
 ' OUTPUT: [0 é ][1 é ][2 é ]
+import std.task
+
 ' Arrays whose elements are arrays
 const table = { { 1, 2, 3 }, { }, { 4 } }
 const names = { { "é", "b" }, { "c" } }

@@ -267,7 +267,7 @@ endif()
 # utf8proc and the runtime library are in the program, unless it is asked to
 # use the shared ones
 find_program( READELF readelf )
-file( WRITE "${WORK_DIR}/runtime.bas" "function Main( args as String[] ) as Int32\n\tvar text = std.task.wait( std.task.run( function( ) std.format( \"é {}\", 1.5 ) ) )\n\tif text.size( ) = 5 then\n\t\treturn 0\n\tendif\n\treturn 1\nendfunction\n" )
+file( WRITE "${WORK_DIR}/runtime.bas" "import std.task\n\nfunction Main( args as String[] ) as Int32\n\tvar text = std.task.wait( std.task.run( function( ) std.format( \"é {}\", 1.5 ) ) )\n\tif text.size( ) = 5 then\n\t\treturn 0\n\tendif\n\treturn 1\nendfunction\n" )
 foreach( mode static shared )
 	set( option )
 	if( mode STREQUAL "shared" )

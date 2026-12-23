@@ -1,4 +1,6 @@
 ' EXPECT: error function Bad can throw Shared, which cannot be given to the thread that waits for it
+import std.task
+
 class Shared
 	private var h as Handle
 	var n = 1

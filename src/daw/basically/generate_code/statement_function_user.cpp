@@ -883,7 +883,7 @@ namespace daw::basically::ast {
 			auto &b = state.builder;
 			// Only the runtime library's functions, which only work out values, and
 			// those the prelude's String keeps its text with can run while compiling
-			bool const for_text = f.file == SourceFile::Prelude and
+			bool const for_text = ast::is_system( f.file ) and
 			                      ( f.name == "__Malloc" or f.name == "__Realloc" or f.name == "__Free" );
 			if( state.evaluating and f.foreign_library != "basically_runtime" and not for_text ) {
 				state.stop_evaluation(
@@ -1104,7 +1104,7 @@ namespace daw::basically::ast {
 						state.own_elements( t, place );
 					}
 					auto *data = state.array_data( t, place );
-					if( not p->is_mutable and t == units_t and f.file != SourceFile::Prelude ) {
+					if( not p->is_mutable and t == units_t and not ast::is_system( f.file ) ) {
 						// C is given text that ends in a 0, which part of an array does
 						// not, so that is copied.  The prelude's give C the size
 						auto *copy = state.create_local( state.llvm_type( units_t ), "copy" );

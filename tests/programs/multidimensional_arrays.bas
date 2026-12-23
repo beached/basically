@@ -27,6 +27,8 @@
 ' OUTPUT: TRUE
 ' OUTPUT: 20
 ' OUTPUT: wrong 0
+import std.task
+
 ' Multidimensional arrays: literals, copies, resizes, classes and generics
 class Item
 	var id = -1

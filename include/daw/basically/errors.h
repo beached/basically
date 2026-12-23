@@ -27,7 +27,7 @@ namespace daw::basically::impl {
 		ast::SourceFile file = ast::SourceFile::Program;
 
 		[[nodiscard]] constexpr bool in_prelude( ) const {
-			return file == ast::SourceFile::Prelude;
+			return ast::is_system( file );
 		}
 	};
 

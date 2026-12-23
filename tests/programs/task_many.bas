@@ -1,6 +1,8 @@
 ' EXPECT: exit 0
 ' OUTPUT: 1220 360 220
 ' OUTPUT: 1024
+import std.task
+
 ' Many tasks at once: errors, detached and dropped tasks, tasks that wait for tasks
 const words = { "naïve", "café", "日本語" }
 const title = "Grüße"

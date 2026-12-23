@@ -2,6 +2,8 @@
 ' OUTPUT: 211.5TRUE
 ' OUTPUT: 221.5TRUE
 ' OUTPUT: 15
+import std.task
+
 ' A lambda can use a local CONST, which it does not capture
 const top = 4
 

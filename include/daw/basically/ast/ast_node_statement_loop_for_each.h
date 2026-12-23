@@ -37,6 +37,9 @@ namespace daw::basically::ast {
 		/// setter is null when it has none, and the element is then read-only
 		ASTNodeStatementFunctionUser const *size_function = nullptr;
 		ASTNodeStatementFunctionUser const *getter = nullptr;
+		/// For a prelude class whose elements are not all next to each other:
+		/// whether index has one.  Those that do not are skipped
+		ASTNodeStatementFunctionUser const *has_function = nullptr;
 		ASTNodeStatementFunctionUser const *setter = nullptr;
 
 		explicit constexpr ASTNodeStatementLoopForEach(

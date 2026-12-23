@@ -104,6 +104,8 @@ namespace daw::basically::compile {
 		llvm::Value *group;
 		/// The index of the current element, an Int64
 		llvm::Value *index;
+		/// The element, when it is made once for each time around the loop
+		llvm::Value *element = nullptr;
 	};
 
 	struct generate_code_state {

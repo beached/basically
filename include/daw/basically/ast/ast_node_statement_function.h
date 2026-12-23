@@ -177,6 +177,8 @@ namespace daw::basically::ast {
 		/// The names of the types that are worked out from a call's arguments:
 		/// FUNCTION Name( of T, U )( ... )
 		std::vector<std::string> type_params{ };
+		/// Those that stand for numbers: N AS Int64 CONST
+		std::vector<std::string> number_params{ };
 		/// The types that names stand for in a copy made for types, in its
 		/// signature and its body.  Set by the checking pass
 		std::vector<std::pair<std::string, ASTNodeExpressionTypeName const *>> type_bindings{ };

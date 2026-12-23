@@ -127,6 +127,7 @@ The functions for them are in two namespaces:
 | `std.math.min( a, b )`, `max( a, b )` | The smaller or larger, of numbers or of each lane.  For floating point, NaN when either is NaN, on every target |
 | `std.math.abs( x )` | The magnitude, of signed integers and floating point.  The minimum value of an integer type stays itself |
 | `std.math.sqrt`, `floor`, `ceil`, `round` | The square root, and rounding to a whole number down, up, or to the nearest with halves away from zero.  Floating point only |
+| `std.math.gcd( a, b )`, `lcm( a, b )` | The largest number that divides both, and the smallest that both divide.  `Int64`s more than 0 only |
 | `std.math.multiply_add( a, b, c )` | `a * b + c`, rounded once |
 | `std.math.count_trailing_zeros( bits )`, `count_ones( bits )` | Of a `UInt64`, not a vector: the position of the lowest bit that is 1, which is 64 when there is none, and how many are 1 |
 
@@ -564,6 +565,17 @@ endfunction
 * Constructors and the destructor use the name alone, `function Stack( )` and `function ~Stack( )`.  Everywhere else in the class its own type needs its types too, e.g. `var children as Node( of T )[]`
 * A member function is only checked when it is used, so a class can have ones that only work for some types.  Errors in one say which types the class was made for, and where that was first used.  A generic class that is never used is only parsed
 * `class Sorted( of T ) where IsOrdered( T )` says what has to be true of the types.  Unlike a function's, a `false` one is a compile error, except in `std.refl.valid`, as there is no other class to choose.  Its member functions can have a `where` about `T` as well, and then exist only for the types it is `true` for
+* A class can also be given numbers, which are always `Int64`:
+  ```basic
+  class Matrix( of T, Rows as Int64 const, Columns as Int64 const )
+      var items as T[const Rows * Columns]
+  endclass
+
+  var m as Matrix( of Float64, 2, 3 )
+  ```
+  * The number is a constant that the compiler can work out, such as `2 * Count` or a call of a function.  Each number makes its own class, up to 1000 for one generic class
+  * Inside the class `Rows` is a constant.  Where `M` is a name for the type `Matrix( of Float64, 2, 3 )`, `M.Rows` is its number and `M.T` its type
+  * A function can work them out from its arguments: `function Cells( of T, R as Int64 const, C as Int64 const )( m as Matrix( of T, R, C ) )`
 * A `const` of the class is the same for all of its types, so it cannot use `T`.  It is named without the types: `Stack.Limit`
 * The member functions of a class made for a `Handle` are `unsafe`, so they can use it.  Safe code can call the ones that do not take or return a `Handle`
 * `of` is only a keyword there, so it can also be a name
@@ -1021,6 +1033,20 @@ endfunction
 * A library's functions that a program does not use are not checked, other than the member functions of classes that are not generic.  Compiling the library by itself, e.g. `basically -c shapes.bas`, checks all but unused generic ones
 * A C library that a library uses with `lib` is linked into programs that use it
 
+#### Standard Library
+`namespace std` is always there, apart from these parts of it, which a file that uses them has to import:
+
+| Import | What it has |
+|--------|-------------|
+| `import std.hash_map` | [`std.HashMap`, `std.HashSet`](#hash-maps) and `std.Entry` |
+| `import std.task` | [`std.task`](#tasks) |
+| `import std.time` | [`std.time`](#time) |
+| `import std.bitset` | [`std.Bitset`](#bitsets) and `std.is_unsigned_integer` |
+
+* Names do not change: after `import std.hash_map` it is `std.HashMap`.  Using one without the import is a compile error that says what to import
+* They are part of the compiler, so a file or `-I` cannot replace them
+* Only the standard library can add names to `namespace std`, use names that start with `__`, or use the compiler's own intrinsics.  Any program can `declare` [LLVM's](#llvm-intrinsics)
+
 
 ## Value and Lifetime Model
 * Every object is a value.  `var` copies.
@@ -1106,7 +1132,7 @@ endfunction
 | `bin/basically` | The compiler |
 | `lib/basically/*.a` | utf8proc, the runtime library and the C++ library it uses, which are linked into programs |
 | `lib/basically/*.so` | utf8proc and the runtime library, for working out constants while compiling and for `--shared-runtime` |
-| `lib/basically/prelude.bas` | The prelude's source, for debuggers |
+| `lib/basically/prelude.bas`, `lib/basically/std` | The source of the prelude and of the [libraries that come with the compiler](#standard-library), for debuggers |
 | `lib/basically/libraries` | Not made by installing.  [Libraries](#libraries) put here can be imported by any program |
 
 * The compiler finds `lib/basically` from where it is itself, so the directory that `bin` and `lib` are in can be moved or renamed.  A symbolic link to the compiler works too
@@ -1114,7 +1140,7 @@ endfunction
 * A program linked with `--shared-runtime` stops working when the directory is moved, as does finding the prelude's source when debugging one compiled before
 
 ## Core and Standard Library
-* As much of the language as possible is written in Basically.  The compiler provides a small core, and everything else is defined in the prelude, `lib/prelude.bas`, which is parsed before user code
+* As much of the language as possible is written in Basically.  The compiler provides a small core, and everything else is defined in the prelude, `lib/prelude.bas`, which is parsed before user code, and in the [libraries](#standard-library) in `lib/std`, which are parsed when they are imported
 * The core is: the primitive types and their operations, `loop`/`break`/`if`/`return`/`try`/`throw` and calls, object lifetime and destructors, arrays and the heap memory they own, termination on bugs, and reflection.  `String` is written in the prelude on top of arrays.  Other control flow is lowered to the core
 * The compiler sees the whole program, so code in the prelude is inlined and optimized like any other code
 * Input and output, such as printing and files, are written in Basically in the prelude, using FFI
@@ -1238,8 +1264,10 @@ endfunction
 * Use `Optional` unless the class contains itself, or the value is large and often absent
 
 ### Bitsets
-`std.Bitset( of T )` is the bits of an unsigned integer, `UInt8` to `UInt128`, and is the size of one.  Bit 0 is the lowest:
+After `import std.bitset`, `std.Bitset( of T )` is the bits of an unsigned integer, `UInt8` to `UInt128`, and is the size of one.  Bit 0 is the lowest:
 ```basic
+import std.bitset
+
 function Main( args as String[] ) as Int32
 	var b as std.Bitset( of UInt8 )
 	b[7] = true
@@ -1267,10 +1295,114 @@ endfunction
 * A bit that does not exist is a precondition violation
 * `std.is_unsigned_integer( T )` is the condition on `T`, and can be used in other classes and functions
 
-### Tasks
-A task is work that another thread does.  `std.task.run( work )` starts one and gives a `Task( of T )`, where `T` is what `work` gives.  `std.task.wait( task )` gives the result
+### Hash Maps
+After `import std.hash_map`, `std.HashMap( of K, V )` finds a value by its key.  `std.HashSet( of T )` is only the keys.  Neither has an order
 
 ```basic
+import std.hash_map
+
+function Main( args as String[] ) as Int32
+	var ages as std.HashMap( of String, Int64 )
+	ages["Ann"] = 41
+	ages["Bob"] = 27
+	std.io.println( "{} {}", ages["Ann"], ages.value_or( "Cy", 0 ) )     ' 41 0
+	ages.update_or_insert( "Bob", 0, function( n as Int64 mutable ) n = n + 1 )
+	foreach entry in ages
+		std.io.println( "{} is {}", entry.key, entry.value )
+	next
+	return 0
+endfunction
+```
+
+| Function | Description |
+|----------|-------------|
+| `m[key]` | A copy of the key's value.  With no such key, a precondition violation |
+| `m[key] = value` | Adds the key, or replaces its value |
+| `m.find( key )`, `m.value_or( key, fallback )` | A copy of the value as an `Optional( of V )`, or `fallback` when there is none |
+| `m.contains( key )` | Whether the key is there |
+| `m.insert( key, value )` | Adds the key unless it is there already.  Gives whether it was added |
+| `m.update( key, work )` | Calls `work` with the value, which it can change in place when its parameter is `mutable`.  Gives whether the key is there |
+| `m.update_or_insert( key, initial, work )` | The same, after adding the key with `initial` when it is not there |
+| `m.remove( key )`, `m.take( key )` | Removes the key.  `remove` gives whether it was there, and `take` moves its value out, or is a precondition violation |
+| `m.each( work )` | Calls `work` with each key and value, without copying them |
+| `m.keys( )`, `m.values( )` | Copies of all of them, as arrays |
+| `m.size( )`, `m.is_empty( )`, `m.clear( )` | |
+| `m.reserve( count )` | Makes room for `count` keys in all |
+| `=` `<>` | Whether both have the same keys with equal values |
+
+* A `HashSet` has `insert( value )`, `contains`, `remove`, `each`, `values`, `size`, `is_empty`, `clear`, `reserve`, `=`, `<>` and `foreach`
+* With `String` keys, `contains`, `find`, `value_or` and `update_or_insert` also take the code units, a `Char8[]` or `Byte[]`, such as a [slice](#slices) of a file.  ASCII units are not made into a `String` to look for them, and `update_or_insert` only makes one for a new key.  Units that are not valid UTF-8 are a precondition violation
+* A key can be an integer, `Boolean`, `Byte`, `Char8`, `CodePoint`, `Char`, `String`, an `enum`, or a class with an `operator =` and a `hash( ) as UInt64`.  Floats cannot, as `0.0` and `-0.0` are equal and a NaN does not equal itself.  `std.is_hashable( K )` says whether a type has a hash
+* Values that are equal must have the same hash.  `std.hash( value )` is the hash of any of those types, or of an array of them, and `std.hash( a, b, … )` of several together:
+
+```basic
+class Point
+	var x as Int64
+	var y as Int64
+
+	function hash( ) as UInt64
+		return std.hash( x, y )
+	endfunction
+endclass
+
+operator =( lhs as Point, rhs as Point ) precedence 10 as Boolean
+	return lhs.x = rhs.x and lhs.y = rhs.y
+endoperator
+```
+
+* The element of a `foreach` is a copy of a key and its value, a `std.Entry( of K, V )`, so it cannot change the map, and both types must be ones that can be copied and made without a value.  `each` has no such limits.  Adding keys in the body can make the loop miss some or visit them twice
+* Values that can only be moved can be put in, changed with `update` and moved out with `take`
+* Hashes are the same each time a program runs, so someone who chooses the keys can choose ones that are slow to find
+* The design is that of Boost's `unordered_flat_map`: keys and values are in one array, in groups of 15 whose hashes are compared at once, and removing a key leaves no marker behind
+
+### Time
+After `import std.time`, `std.time.now( )` is the time of a clock that never goes back, to measure how long something takes
+
+```basic
+import std.time
+
+function Main( args as String[] ) as Int32
+	var start = std.time.now( )
+	std.time.sleep( std.time.milliseconds( 20 ) )
+	std.io.println( "took {}", std.time.now( ) - start )     ' such as took 20.071ms
+	return 0
+endfunction
+```
+
+* A length of time is a `std.time.Duration`, from `std.time.seconds( 1.5 )`, `std.time.milliseconds( 20 )`, `std.time.microseconds( 5 )` or `std.time.Duration( nanoseconds )`.  `d.nanoseconds( )` and `d.seconds( )` give it as an `Int64` and a `Float64`
+* `now( )` gives a `std.time.Instant`.  The difference of two is a `Duration`, and any length of time can be added to or taken from one.  It is not a date, and cannot be compared to one of another run of the program
+* As text, a `Duration` is in the largest unit it has one of, `s`, `ms`, `us` or `ns`, with up to 3 decimals.  Others are their count and unit, such as `90min`
+* `std.time.sleep( time )` waits at least that long, for a length of time in any unit
+
+#### Units of Time
+`Duration` is an alias of `std.time.BasicDuration( of Int64, std.Nano )`.  As in C++'s `std::chrono`, a `BasicDuration( of Rep, Period )` counts with a `Rep` in units of `Period` seconds, and a `Period` is a `std.Ratio( of Num, Den )`:
+
+```basic
+alias Frames = std.time.BasicDuration( of Int64, std.Ratio( of 1, 60 ) )
+alias FloatSeconds = std.time.BasicDuration( of Float64, std.One )
+
+function Main( args as String[] ) as Int32
+	var total = std.time.Hours( 1 ) + std.time.Minutes( 1 )
+	std.io.println( "{} {}", total, total as std.time.Seconds )                 ' 61min 3660s
+	std.io.println( "{}", std.time.Milliseconds( 1600 ).round( std.time.Seconds ) )  ' 2s
+	std.io.println( "{}", Frames( 90 ) as FloatSeconds )                        ' 1.5s
+	return 0
+endfunction
+```
+
+* `std.time` has `Nanoseconds`, `Microseconds`, `Milliseconds`, `Seconds`, `Minutes`, `Hours`, `Days` and `Weeks`, which count with an `Int64`.  A day is always 24 hours.  The functions with lowercase names give a `Duration`
+* `std.Ratio` needs no import.  It has the names `std.Nano`, `Micro`, `Milli`, `Centi`, `Deci`, `One`, `Deca`, `Hecto`, `Kilo`, `Mega` and `Giga`
+* `d.count( )` is the number of units
+* `d as Type` converts when nothing can be lost: to a unit that divides the old one, or to a floating point `Rep`.  Anything else is a compile error.  `d.cast( Type )` drops the part that does not fit, and `floor`, `ceil` and `round` choose which way.  `round` takes halves to the even number
+* `+`, `-`, `%`, `/` and the comparisons work on different units, first counting both in the largest unit that loses nothing, which is the result's.  A length of time divided by another is a number.  `*` and `/` also take a number of the `Rep`'s type
+* An integer and a floating point `Rep` do not mix without `as`, like the numbers themselves
+
+### Tasks
+A task is work that another thread does.  After `import std.task`, `std.task.run( work )` starts one and gives a `Task( of T )`, where `T` is what `work` gives.  `std.task.wait( task )` gives the result
+
+```basic
+import std.task
+
 function Length( path as String ) as Int64
 	return std.io.read_text( path ).size( )
 endfunction
@@ -1321,6 +1453,9 @@ endclass
 Work that can be stopped early takes a `std.task.Token`.  It is cancelled when the result is not wanted any more, and the work looks at it where it can stop:
 
 ```basic
+import std.task
+import std.time
+
 function Count( token as std.task.Token ) as Int64
 	var n = 0
 	while n < 1000000000
@@ -1355,12 +1490,14 @@ endfunction
 * Nothing stops work that does not look at its token, such as a C function that waits.  Destroying its `Task` waits until it ends.  A `timeout` gives up on time, and leaves the work to end on its own as if it was detached
 * A token is explicit: a task that starts others passes on its token, `std.task.run( work, token )`, to have them cancelled with it.  Destroying their `Task`s, as when an error leaves, cancels them too
 * `std.task.Token( )` makes a token of one's own, e.g. to cancel several tasks at once.  Copies are the same token, and it can be sent to other threads
-* A time is a `std.time.Duration`, from `std.time.seconds( 1.5 )` or `std.time.milliseconds( 20 )`.  `std.time.sleep( time )` waits that long
+* A time is a [`std.time.Duration`](#time), such as `std.time.milliseconds( 20 )`, which needs `import std.time` too
 
 #### Combining Tasks
 Each of these takes tasks and gives a new `Task`, so they can be put together in any way, also with `std.task.timeout`:
 
 ```basic
+import std.task
+
 function Main( args as String[] ) as Int32
 	var pages as Task( of String )[]
 	for i = 1 to args.size( )
@@ -1396,6 +1533,8 @@ endfunction
 `std.task.parallel_map( values, work )` calls `work` with each element, using every thread, and gives an array of the results in the same order.  It returns when all are done:
 
 ```basic
+import std.task
+
 function Length( path as String ) as Int64
 	return std.io.read_text( path ).size( )
 endfunction

@@ -63,10 +63,28 @@ namespace daw::basically::ast {
 		b.SetInsertPoint( body );
 		state.loops.push_back( compile::loop_targets{ end, step, state.scopes.size( ) } );
 		state.foreach_loops[this] = compile::foreach_state{ this, kept, index };
+		// What BREAK and CONTINUE leave
+		state.push_scope( );
+		if( has_function ) {
+			auto *has = llvm::BasicBlock::Create( state.ctx, "foreach.has", f, step );
+			b.CreateCondBr( state.call_with( *has_function, { n }, object, nullptr ), has, step );
+			b.SetInsertPoint( has );
+			// Finding the element again each time it is used would copy it again
+			auto *made = state.create_local( state.llvm_type( element_type ), "element" );
+			if( check::is_object( element_type ) ) {
+				(void)state.call_with( *getter, { n }, object, made );
+				state.add_cleanup( made, element_type, nullptr );
+			} else {
+				b.CreateStore( state.call_with( *getter, { n }, object, nullptr ), made );
+			}
+			state.foreach_loops[this].element = made;
+		}
 		(void)loop_body->generate_code( state );
 		if( not state.block_terminated( ) ) {
+			state.emit_cleanups( state.scopes.size( ) - 1 );
 			b.CreateBr( step );
 		}
+		state.pop_scope( );
 		state.foreach_loops.erase( this );
 		state.loops.pop_back( );
 

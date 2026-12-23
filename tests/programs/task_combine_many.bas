@@ -1,5 +1,7 @@
 ' EXPECT: exit 0
 ' OUTPUT: 25920 60
+import std.task
+
 ' Tasks that finish while others are made to wait for them
 function Maybe( n as Int64 ) as Int64
 	if n % 9 = 0 then

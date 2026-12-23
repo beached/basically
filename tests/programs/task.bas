@@ -9,6 +9,8 @@
 ' OUTPUT: no result
 ' OUTPUT: end
 ' OUTPUT: free 12
+import std.task
+
 ' Tasks give results and errors, and own what they are given
 class Res
 	private var h as Handle

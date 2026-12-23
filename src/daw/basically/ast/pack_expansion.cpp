@@ -353,6 +353,7 @@ namespace daw::basically::ast {
 		auto result = daw::make_unique<ASTNodeExpressionTypeName>( identifier, rank );
 		result->computed = clone_node( computed );
 		result->element = clone_node( element );
+		result->value = clone_node( value );
 		for( auto const &t : type_args ) {
 			result->type_args.push_back( clone_node( t ) );
 		}

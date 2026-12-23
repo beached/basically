@@ -1,4 +1,6 @@
 ' EXPECT: error needs std.task.__SendsResult( F ), which is FALSE
+import std.task
+
 class Shared
 	private var h as Handle
 	var n = 1

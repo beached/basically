@@ -1,4 +1,6 @@
 ' EXPECT: error Res[] cannot be copied
+import std.task
+
 ' Elements that can only be moved are
 class Res
 	private var h as Handle

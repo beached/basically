@@ -189,11 +189,34 @@ namespace daw::basically::parser {
 			    not state.locals.contains( first ) and lex_parts[0].type == LexTypes::Dot ) {
 				impl::do_error( std::format( "{0} is a library that this file does not import.  Add: import {0}", first ) );
 			}
+			auto check_imported = [&] {
+				if( ast::is_system( state.file ) ) {
+					return;
+				}
+				auto const library = std::string( system_library_of( first ) );
+				if( library.empty( ) ) {
+					return;
+				}
+				auto const it = state.libraries.find( library );
+				daw_fail_if( it == state.libraries.end( ) or not it->second,
+				             first == library
+				               ? std::format( "{0} is a library that this file does not import.  Add: import {0}", first )
+				               : std::format( "{0} is in {1}, which this file does not import.  Add: import {1}", first, library ) );
+			};
 			while( state.namespaces.contains( first ) ) {
 				daw_fail_if( lex_parts[0].type != LexTypes::Dot or lex_parts[1].type != LexTypes::Identifier,
 				             first + " is a namespace.  Use a name in it, e.g. " + first + ".Name" );
 				lex_parts.remove_prefix( );
 				first += "." + std::string( lex_parts.pop_front( ).part );
+			}
+			check_imported( );
+			// T.N or T.U.N, for what the class that T is was given in ( of ... )
+			if( state.type_names.contains( first ) ) {
+				while( lex_parts.size( ) > 2 and lex_parts[0].type == LexTypes::Dot and
+				       lex_parts[1].type == LexTypes::Identifier and lex_parts[2].type != LexTypes::LeftBracket ) {
+					lex_parts.remove_prefix( );
+					first += "." + std::string( lex_parts.pop_front( ).part );
+				}
 			}
 			// Class.name, for a CONST in a class
 			if( lex_parts[0].type == LexTypes::Dot and lex_parts[1].type == LexTypes::Identifier and
@@ -303,7 +326,27 @@ namespace daw::basically::parser {
 		/// OF is only a keyword there
 		[[nodiscard]] constexpr bool starts_type_arguments( lexer_range const &lex_parts ) {
 			return lex_parts.size( ) > 2 and lex_parts[0].type == LexTypes::LeftBracket and
-			       is_word( lex_parts[1], "OF" ) and lex_parts[2].type == LexTypes::Identifier;
+			       is_word( lex_parts[1], "OF" ) and
+			       ( lex_parts[2].type == LexTypes::Identifier or lex_parts[2].type == LexTypes::Integer );
+		}
+
+		/// Whether what is next in ( of ... ) can only be a number.  A name on its
+		/// own can be either, which the checking pass knows
+		[[nodiscard]] constexpr bool starts_number_argument( lexer_range const &lex_parts ) {
+			if( lex_parts[0].type != LexTypes::Identifier or is_all_symbols( lex_parts[0].part ) ) {
+				return true;
+			}
+			std::size_t n = 0;
+			while( n + 2 < lex_parts.size( ) and lex_parts[n + 1].type == LexTypes::Dot and
+			       lex_parts[n + 2].type == LexTypes::Identifier ) {
+				n += 2;
+			}
+			auto const next = lex_parts[n + 1].type;
+			if( next == LexTypes::LeftBracket ) {
+				return not is_word( lex_parts[n + 2], "OF" ) and lex_parts[n].part != "typeof" and
+				       lex_parts[n].part != "elementtype";
+			}
+			return next != LexTypes::Comma and next != LexTypes::RightBracket and next != LexTypes::LeftSquareBracket;
 		}
 
 		[[nodiscard]] ast::ASTNodeExpressionTypeNamePtr parse_type( lexer_range &lex_parts, parser_state &state );
@@ -314,7 +357,13 @@ namespace daw::basically::parser {
 			lex_parts.remove_prefix( 2 );
 			auto result = daw::vector<ast::ASTNodeExpressionTypeNamePtr>( );
 			do {
-				result.push_back( parse_type( lex_parts, state ) );
+				if( starts_number_argument( lex_parts ) ) {
+					auto number = daw::make_unique<ast::ASTNodeExpressionTypeName>( "" );
+					number->value = parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
+					result.push_back( std::move( number ) );
+				} else {
+					result.push_back( parse_type( lex_parts, state ) );
+				}
 			} while( accept( lex_parts, LexTypes::Comma ) );
 			expect( lex_parts, LexTypes::RightBracket, "Expected , or ) after a type in ( of ... )" );
 			return result;
@@ -1821,7 +1870,9 @@ namespace daw::basically::parser {
 
 		/// ( of T{, U...} ) in a declaration: the names of its types.  Empty when
 		/// it is not next
-		[[nodiscard]] constexpr std::vector<std::string> parse_type_names( lexer_range &lex_parts, parser_state &state ) {
+		/// ( of T, N AS Int64 CONST ).  numbers gets those that are numbers
+		[[nodiscard]] constexpr std::vector<std::string> parse_type_names( lexer_range &lex_parts, parser_state &state,
+		                                                                   std::vector<std::string> &numbers ) {
 			auto result = std::vector<std::string>( );
 			if( not starts_type_arguments( lex_parts ) ) {
 				return result;
@@ -1830,6 +1881,13 @@ namespace daw::basically::parser {
 			do {
 				result.emplace_back( expect_identifier( lex_parts, "Expected a name for a type after of" ) );
 				state.add_local( result.back( ) );
+				state.type_names.insert( result.back( ) );
+				if( accept( lex_parts, LexTypes::As ) ) {
+					auto const type = expect_identifier( lex_parts, "Expected Int64 after AS in ( of ... )" );
+					daw_fail_if( type != "Int64" or not accept( lex_parts, LexTypes::Const ),
+					             "A number in ( of ... ) is written " + result.back( ) + " as Int64 const" );
+					numbers.push_back( result.back( ) );
+				}
 			} while( accept( lex_parts, LexTypes::Comma ) );
 			expect( lex_parts, LexTypes::RightBracket, "Expected , or ) after a type's name in ( of ... )" );
 			return result;
@@ -1862,6 +1920,9 @@ namespace daw::basically::parser {
 				param->is_const = accept( lex_parts, LexTypes::Const );
 				param->is_type = param->type and param->type->identifier == "Type" and
 				                 param->type->rank == 0 and param->type->extent_exprs.empty( );
+				if( param->is_type ) {
+					state.type_names.insert( param->name );
+				}
 				daw_fail_if( param->is_type and ( param->is_mutable or is_pack or not param->is_const ),
 				             "The parameter " + param->name + " is a type, so it must be CONST: " +
 				               param->name + " as Type const" );
@@ -1985,7 +2046,7 @@ namespace daw::basically::parser {
 			locate( func, line, state );
 			func->access = access;
 			func->is_unsafe = is_unsafe;
-			func->type_params = parse_type_names( lex_parts, state );
+			func->type_params = parse_type_names( lex_parts, state, func->number_params );
 			func->params = parse_parameters( lex_parts, state );
 			for( auto &param : func->params ) {
 				locate( param, line, state );
@@ -2062,7 +2123,7 @@ namespace daw::basically::parser {
 				return daw::make_unique<ast::ASTNodeStatementOperator>( std::move( func ),
 				                                                        max_precedence );
 			}
-			func->type_params = parse_type_names( lex_parts, state );
+			func->type_params = parse_type_names( lex_parts, state, func->number_params );
 			func->params = parse_parameters( lex_parts, state );
 			for( auto &param : func->params ) {
 				locate( param, line, state );
@@ -2164,7 +2225,8 @@ namespace daw::basically::parser {
 			auto const scope_of_locals = locals_scope( state );
 			auto name = expect_identifier( lex_parts, "Expected class name" );
 			state.enter_class( name );
-			auto type_params = parse_type_names( lex_parts, state );
+			auto number_params = std::vector<std::string>( );
+			auto type_params = parse_type_names( lex_parts, state, number_params );
 			daw_fail_if( type_params.empty( ) and lex_parts[0].type == LexTypes::LeftBracket,
 			             "Expected of and a name for a type after ( in a CLASS declaration, e.g. CLASS " +
 			               std::string( name ) + "( of T )" );
@@ -2193,6 +2255,7 @@ namespace daw::basically::parser {
 			expect( lex_parts, LexTypes::EndOfLine, "Expected end of line after CLASS" );
 			auto result = daw::make_unique<ast::ASTNodeStatementClass>( name );
 			result->type_params = std::move( type_params );
+			result->number_params = std::move( number_params );
 			result->where = std::move( where );
 			result->layout = layout;
 			result->is_sendable = is_sendable;
@@ -2211,7 +2274,7 @@ namespace daw::basically::parser {
 				}
 				bool const is_cache = accept( lex_parts, LexTypes::Cache );
 				// A prelude function that is rarely called
-				bool const is_cold = ( state.file == ast::SourceFile::Prelude or state.allow_reserved ) and is_word( lex_parts[0], "COLD" );
+				bool const is_cold = ( ast::is_system( state.file ) or state.allow_reserved ) and is_word( lex_parts[0], "COLD" );
 				if( is_cold ) {
 					lex_parts.remove_prefix( );
 				}
@@ -2286,7 +2349,7 @@ namespace daw::basically::parser {
 				auto intrinsic = expect_string( lex_parts, "Expected intrinsic name after INTRINSIC" );
 				// A program can declare LLVM's intrinsics; the compiler's own are the
 				// prelude's
-				daw_fail_if( state.file != ast::SourceFile::Prelude and not state.allow_reserved and
+				daw_fail_if( not ast::is_system( state.file ) and not state.allow_reserved and
 				               not std::string_view( intrinsic ).starts_with( "llvm." ),
 				             std::format( "INTRINSIC \"{}\" is not an LLVM intrinsic, whose names start with "
 				                          "llvm.; the compiler's own intrinsics are for the prelude",
@@ -2695,6 +2758,7 @@ namespace daw::basically::parser {
 				line = lex_parts[0].line;
 				state.statement_line = line;
 				state.locals.clear( );
+				state.type_names.clear( );
 				if( lex_parts[0].type == LexTypes::Private or lex_parts[0].type == LexTypes::Public ) {
 					// What it applies to was found by collect_names
 					lex_parts.remove_prefix( );
@@ -2709,6 +2773,9 @@ namespace daw::basically::parser {
 					             "An IMPORT has to be before everything else in its file" );
 					lex_parts.remove_prefix( );
 					(void)expect_identifier( lex_parts, "Expected a library's name after import, which cannot be a keyword" );
+					while( accept( lex_parts, LexTypes::Dot ) ) {
+						(void)expect_identifier( lex_parts, "Expected a library's name after ., which cannot be a keyword" );
+					}
 					expect_end_of_statement( lex_parts );
 					continue;
 				}
@@ -2737,6 +2804,8 @@ namespace daw::basically::parser {
 					}
 					if( not in_namespace and not is_prelude ) {
 						auto const root = name.substr( 0, name.find( '.' ) );
+						daw_fail_if( root == "std" and not state.allow_reserved,
+						             "NAMESPACE std is the standard library's, so nothing else can add names to it" );
 						daw_fail_if( not state.library.empty( ) and root != state.library,
 						             std::format( "Library {0} can only have names in NAMESPACE {0}, not {1}", state.library, root ) );
 						daw_fail_if( root != state.library and state.libraries.contains( root ),
@@ -2935,13 +3004,15 @@ namespace daw::basically::parser {
 		void parse_unit( sources &all, std::size_t unit, std::map<std::size_t, unit_names> &parsed,
 		                 parser_state &state, ast::ASTNodeBlock &result ) {
 			auto const &files = all.units[unit].files;
-			bool const is_prelude = unit == sources::prelude_unit;
+			// The libraries that come with the compiler are as the prelude is, and only
+			// differ in having to be imported
+			bool const is_prelude = all.units[unit].is_system;
 			auto &own = parsed[unit];
 			auto tokens_of = [&]( ast::SourceFile f ) {
 				auto &tokens = all.files[static_cast<std::size_t>( f )].tokens;
 				return lexer_range( tokens.data( ), tokens.size( ) );
 			};
-			state.library = all.units[unit].name;
+			state.library = is_prelude ? std::string( ) : all.units[unit].name;
 			state.namespaces.clear( );
 			state.class_constants.clear( );
 			for( auto const f : files ) {
@@ -2976,7 +3047,7 @@ namespace daw::basically::parser {
 					}
 					add_operators( state, other.operators );
 				};
-				if( not is_prelude ) {
+				if( unit != sources::prelude_unit ) {
 					see( sources::prelude_unit );
 				}
 				for( auto const &import : all.file( f ).imports ) {
@@ -3031,7 +3102,7 @@ namespace daw::basically::parser {
 			// intrinsics
 			for( std::size_t n = 0; n < all.files.size( ); ++n ) {
 				auto const file = static_cast<ast::SourceFile>( n );
-				if( file == ast::SourceFile::Prelude ) {
+				if( ast::is_system( file ) ) {
 					continue;
 				}
 				for( auto const &part : all.file( file ).tokens ) {

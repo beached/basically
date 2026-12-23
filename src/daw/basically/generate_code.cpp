@@ -691,6 +691,9 @@ namespace daw::basically::compile {
 			if( auto it = foreach_loops.find( id->declaration ); it != foreach_loops.end( ) ) {
 				// A FOREACH element is the group's element at the loop's index
 				auto const &fe = it->second;
+				if( fe.element ) {
+					return fe.element;
+				}
 				auto *group = fe.group ? fe.group : address_of( *fe.loop->group );
 				auto *index = builder.CreateLoad( llvm::Type::getInt64Ty( ctx ), fe.index );
 				if( auto const *getter = fe.loop->getter; getter ) {
@@ -1498,6 +1501,10 @@ namespace daw::basically::compile {
 		auto array_types = std::vector<check::TypePtr>( );
 		auto fixed_types = std::vector<check::TypePtr>( );
 		for( auto const &t : prog->types.types ) {
+			if( t->number ) {
+				// Not a type, but a number given to a generic class
+				continue;
+			}
 			if( skipped( t.get( ) ) ) {
 				continue;
 			}
@@ -1882,7 +1889,7 @@ namespace daw::basically::compile {
 
 	std::string generate_code_state::evaluation_place( ) const {
 		auto const *f = current_function;
-		if( f and f->file == ast::SourceFile::Prelude ) {
+		if( f and ast::is_system( f->file ) ) {
 			// The prelude's hidden functions mean nothing to the program
 			auto const hidden = f->name.starts_with( "__" ) or f->name.find( ".__" ) != std::string::npos;
 			return hidden ? std::string( ) : std::format( " in {}", f->name );
@@ -1918,7 +1925,7 @@ namespace daw::basically::compile {
 	}
 
 	void generate_code_state::forbidden( std::string const &why, bool cannot ) {
-		bool const in_program = current_function and current_function->file != ast::SourceFile::Prelude and
+		bool const in_program = current_function and not ast::is_system( current_function->file ) and
 		                        current_function->intrinsic.empty( );
 		stop_evaluation( why + ( in_program ? evaluation_place( ) : std::string( ) ), not in_program, cannot );
 	}
@@ -2071,7 +2078,7 @@ namespace daw::basically::compile {
 		// Each of the program's functions says it is the last entered, and puts
 		// back the one before when it returns
 		for( auto const &[f, fn] : functions ) {
-			if( f->file == ast::SourceFile::Prelude or fn->isDeclaration( ) or not f->foreign_name.empty( ) or
+			if( ast::is_system( f->file ) or fn->isDeclaration( ) or not f->foreign_name.empty( ) or
 			    not f->intrinsic.empty( ) ) {
 				continue;
 			}
@@ -2216,7 +2223,7 @@ namespace daw::basically::compile {
 			// supported.  The prelude's that are not give a precondition violation
 			for( auto const &[fn, why] : state.unsupported ) {
 				for( auto const &[f, llvm_fn] : state.functions ) {
-					if( llvm_fn == fn and f->file != ast::SourceFile::Prelude ) {
+					if( llvm_fn == fn and not ast::is_system( f->file ) ) {
 						impl::do_error( why );
 					}
 				}

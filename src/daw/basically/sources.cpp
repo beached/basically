@@ -60,8 +60,13 @@ namespace daw::basically {
 						break;
 					}
 					++n;
-					file.imports.push_back(
-					  import_statement{ file.tokens[n].part, { token.line, token.column, id } } );
+					auto name = file.tokens[n].part;
+					while( n + 2 < file.tokens.size( ) and file.tokens[n + 1].type == LexTypes::Dot and
+					       file.tokens[n + 2].type == LexTypes::Identifier ) {
+						n += 2;
+						name += "." + file.tokens[n].part;
+					}
+					file.imports.push_back( import_statement{ std::move( name ), { token.line, token.column, id } } );
 				}
 			}
 
@@ -188,9 +193,48 @@ namespace daw::basically {
 				loading.pop_back( );
 			}
 
+			[[nodiscard]] static std::string system_library_names( ) {
+				auto names = std::string( );
+				for( auto const &library : builtins::system_libraries ) {
+					names += std::format( "{}{}", names.empty( ) ? "" : ", ", library.name );
+				}
+				return names;
+			}
+
+			/// A library that comes with the compiler, which is part of it, so that
+			/// nothing else can take its place
+			[[nodiscard]] std::size_t load_system_library( import_statement const &import ) {
+				for( std::size_t n = 0; n < builtins::system_libraries.size( ); ++n ) {
+					auto const &library = builtins::system_libraries[n];
+					if( library.name != import.name ) {
+						continue;
+					}
+					auto const file = sources::first_system_library + n;
+					if( auto const unit = result.files[file].unit; unit != sources::program_unit ) {
+						return unit;
+					}
+					auto const id = result.units.size( );
+					auto const path = fs::path( result.units[sources::prelude_unit].path ).parent_path( ) / "std" / library.file;
+					result.units.push_back(
+					  source_unit{ import.name, path.string( ), { static_cast<ast::SourceFile>( file ) }, true } );
+					result.files[file].path = path.string( );
+					result.files[file].text = library.source;
+					result.files[file].unit = id;
+					load_imports( id );
+					result.libraries.push_back( id );
+					return id;
+				}
+				fail_at( import.where, std::format( "There is no library {}.  Those that come with the compiler are: {}",
+				                                    import.name, system_library_names( ) ) );
+			}
+
 			[[nodiscard]] std::size_t load_library( std::size_t importer, import_statement const &import ) {
 				if( import.name == "std" ) {
-					fail_at( import.where, "std is always there, so it is not imported" );
+					fail_at( import.where, std::format( "std is always there, so it is not imported.  These parts of it are: {}",
+					                                    system_library_names( ) ) );
+				}
+				if( import.name.find( '.' ) != std::string::npos ) {
+					return load_system_library( import );
 				}
 				if( import.name == result.units[importer].name ) {
 					fail_at( import.where, std::format( "Library {} cannot import itself", import.name ) );
@@ -216,7 +260,7 @@ namespace daw::basically {
 					return n;
 				}
 				auto const id = result.units.size( );
-				result.units.push_back( source_unit{ import.name, path, { } } );
+				result.units.push_back( source_unit{ import.name, path, { }, false } );
 				add_files( id, import.where );
 				load_imports( id );
 				result.libraries.push_back( id );
@@ -224,6 +268,18 @@ namespace daw::basically {
 			}
 		};
 	} // namespace
+
+	std::string_view system_library_of( std::string_view name ) {
+		for( auto const &library : builtins::system_libraries ) {
+			for( auto const &has : library.has ) {
+				if( not has.empty( ) and name.starts_with( has ) and
+				    ( name.size( ) == has.size( ) or name[has.size( )] == '.' ) ) {
+					return library.name;
+				}
+			}
+		}
+		return { };
+	}
 
 	void load_sources( std::string const &path, std::vector<std::string> const &import_dirs,
 	                   std::string const &prelude_path, sources &result ) {
@@ -233,13 +289,15 @@ namespace daw::basically {
 			// Or its parent would be itself
 			program.pop_back( );
 		}
-		result.units.push_back( source_unit{ { }, program, { } } );
-		result.units.push_back( source_unit{ { }, prelude_path, { } } );
+		result.units.push_back( source_unit{ { }, program, { }, false } );
+		result.units.push_back( source_unit{ { }, prelude_path, { }, true } );
 		result.files.emplace_back( );
 		result.files.front( ).path = path;
 		(void)load.add_file( sources::prelude_unit, prelude_path,
 		                     std::string( builtins::prelude_sv.data( ), builtins::prelude_sv.size( ) ) );
 		load.read( ast::SourceFile::Prelude );
+		// Places for the files that are only used when they are imported
+		result.files.resize( result.files.size( ) + ast::system_library_count );
 		load.add_files( sources::program_unit, { } );
 		load.load_imports( sources::program_unit );
 	}

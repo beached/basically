@@ -13,9 +13,11 @@
 #include <cstddef>
 #include <format>
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <optional>
 #include <set>
 #include <cstdint>
@@ -460,6 +462,65 @@ namespace daw::basically::check {
 				return std::format( ".  {} is first used at {}", c->name, line_name( where.line, where.file ) );
 			}
 
+			[[nodiscard]] static bool is_number_param( std::vector<std::string> const &numbers, std::string const &name ) {
+				return std::find( numbers.begin( ), numbers.end( ), name ) != numbers.end( );
+			}
+
+			/// The CONSTs that numbers given to generic classes stand for
+			std::map<std::int64_t, TypePtr> number_types{ };
+			/// How many copies of each generic class were made that have numbers
+			std::map<std::string, unsigned> number_copies{ };
+
+			/// What stands for a number where a generic class has its types
+			[[nodiscard]] TypePtr number_type( std::int64_t value ) {
+				auto &result = number_types[value];
+				if( not result ) {
+					auto literal = daw::make_unique<ast::ASTNodeExpressionValueInt64>( value );
+					literal->checked_type = prog.types.get( "Int64" );
+					auto c = daw::make_unique<ASTNodeStatementConst>( std::to_string( value ), std::move( literal ) );
+					c->file = ast::SourceFile::Prelude;
+					auto type = daw::make_unique<ASTNodeExpressionTypeName>( std::to_string( value ) );
+					type->number = c.get( );
+					prog.number_constants.push_back( std::move( c ) );
+					prog.types.types.push_back( std::move( type ) );
+					result = prog.types.types.back( ).get( );
+				}
+				return result;
+			}
+
+			/// An argument for a number of a generic class
+			[[nodiscard]] TypePtr number_argument( ASTNodeExpressionTypeName &name, std::string const &what ) {
+				bool const is_name = not name.value and not name.computed and not name.element and name.rank == 0 and
+				                     name.type_args.empty( ) and name.extent_exprs.empty( );
+				if( is_name ) {
+					if( auto const t = find_alias( name.identifier ); t and t->number ) {
+						return t;
+					}
+					fail_if( find_type( name.identifier, 0 ) != nullptr,
+					         std::format( "{} is a number, not the type {}", what, name.identifier ) );
+				}
+				auto value = is_name ? ASTNodeExpressionPtr( daw::make_unique<ASTNodeIdentifier>( name.identifier ) )
+				                     : clone_node( name.value );
+				fail_if( not value, std::format( "{} is a number, not the type {}", what, name.display_name( ) ) );
+				auto const int64 = prog.types.get( "Int64" );
+				require_convertible( check_expr( *value, int64 ), int64, what );
+				if( auto const known = constant_extent( *value ); known ) {
+					return number_type( static_cast<std::int64_t>( *known ) );
+				}
+				// One that calls functions
+				(void)evaluable( *value, int64, what, false );
+				auto c = daw::make_unique<ASTNodeStatementConst>( what, std::move( value ) );
+				c->line = name.line;
+				c->file = name.file;
+				auto *constant = c.get( );
+				prog.number_constants.push_back( std::move( c ) );
+				pending_constants.push_back(
+				  pending_constant{ constant, int64, ctx ? ctx->function : nullptr, impl::error_location } );
+				auto const worked_out = constant_extent( value_of( constant ) );
+				fail_if( not worked_out, std::format( "{} must be a constant that the compiler can work out here", what ) );
+				return number_type( static_cast<std::int64_t>( *worked_out ) );
+			}
+
 			/// The type of a generic class's copy for types, which is made when it
 			/// is the first use of them
 			[[nodiscard]] TypePtr instantiate_class( std::string const &name, std::vector<TypePtr> const &types ) {
@@ -470,11 +531,23 @@ namespace daw::basically::check {
 				fail_if( types.size( ) != generic.type_params.size( ),
 				         std::format( "CLASS {} takes {} type{}, not {}", name, generic.type_params.size( ),
 				                      generic.type_params.size( ) == 1 ? "" : "s", types.size( ) ) );
+				for( std::size_t n = 0; n < types.size( ); ++n ) {
+					auto const &param = generic.type_params[n];
+					bool const number = is_number_param( generic.number_params, param );
+					fail_if( number and not types[n]->number,
+					         std::format( "{} of CLASS {} is a number, not the type {}", param, name, type_name( types[n] ) ) );
+					fail_if( not number and types[n]->number,
+					         std::format( "{} of CLASS {} is a type, not the number {}", param, name, type_name( types[n] ) ) );
+				}
 				auto full = name + "( of ";
 				auto depth = 1U;
 				bool of_handle = false;
 				for( std::size_t n = 0; n < types.size( ); ++n ) {
 					auto const t = types[n];
+					if( t->number ) {
+						full += ( n == 0 ? "" : ", " ) + t->identifier;
+						continue;
+					}
 					fail_if( is_any( t ), "Any can only be the type of a CATCH variable" );
 					full += ( n == 0 ? "" : ", " ) + type_name( t );
 					auto const element = prog.types.innermost( t );
@@ -490,6 +563,13 @@ namespace daw::basically::check {
 				}
 				fail_if( depth > 16U, std::format( "CLASS {} uses itself with ever more types, such as {}...", name,
 				                                   full.substr( 0, 80 ) ) );
+				if( not generic.number_params.empty( ) ) {
+					// One that uses itself with another number does not end by itself
+					fail_if( ++number_copies[name] > 1000U,
+					         std::format( "CLASS {} is used with more than 1000 different sets of numbers, the last {}, as if it "
+					                      "uses itself with ever more numbers",
+					                      name, full.substr( 0, 80 ) ) );
+				}
 				if( signatures_ready ) {
 					require_class_where( generic, full, types );
 				}
@@ -497,7 +577,7 @@ namespace daw::basically::check {
 				copy->line = generic.line;
 				copy->file = generic.file;
 				copy->layout = generic.layout;
-					copy->is_sendable = generic.is_sendable;
+				copy->is_sendable = generic.is_sendable;
 				copy->generic = &generic;
 				for( std::size_t n = 0; n < types.size( ); ++n ) {
 					copy->type_bindings.emplace_back( generic.type_params[n], types[n] );
@@ -1579,7 +1659,7 @@ namespace daw::basically::check {
 			}
 
 			[[nodiscard]] static bool in_prelude_file( ASTNode const &n ) {
-				return n.file == ast::SourceFile::Prelude;
+				return ast::is_system( n.file );
 			}
 
 			/// A line, with its file's name when that is not the program's first
@@ -1597,7 +1677,7 @@ namespace daw::basically::check {
 			/// can only name each other's when they import them, as the parser checks
 			[[nodiscard]] bool is_hidden( ASTNode const &decl ) const {
 				if( in_prelude( ) ) {
-					return decl.file != ast::SourceFile::Prelude;
+					return not ast::is_system( decl.file );
 				}
 				return options->files->is_library( impl::error_location.file ) and options->files->is_program( decl.file );
 			}
@@ -1616,6 +1696,40 @@ namespace daw::basically::check {
 			/// The top level CONSTs something asked for by name
 			mutable std::unordered_set<ASTNode const *> looked_up{ };
 
+			/// What a name in ( of ... ) of the class or function being checked stands
+			/// for, or null
+			[[nodiscard]] TypePtr bound_type( std::string_view name ) const {
+				if( auto const *bindings = ctx ? &ctx->function->type_bindings : outer_bindings; bindings ) {
+					for( auto const &[n, t] : *bindings ) {
+						if( n == name ) {
+							return t;
+						}
+					}
+				}
+				return nullptr;
+			}
+
+			/// T.U, what the class that T is was given for its U, or null
+			[[nodiscard]] TypePtr bound_argument( std::string_view name ) const {
+				auto dot = name.find( '.' );
+				auto t = dot == std::string_view::npos ? nullptr : bound_type( name.substr( 0, dot ) );
+				while( t and dot != std::string_view::npos ) {
+					name.remove_prefix( dot + 1 );
+					dot = name.find( '.' );
+					auto const part = name.substr( 0, dot );
+					auto const held = t->class_decl ? &t->class_decl->type_bindings : nullptr;
+					t = nullptr;
+					if( held ) {
+						for( auto const &[n, bound] : *held ) {
+							if( n == part ) {
+								t = bound;
+							}
+						}
+					}
+				}
+				return t;
+			}
+
 			[[nodiscard]] TypePtr find_alias( std::string_view name ) const {
 				if( ctx ) {
 					for( auto it = ctx->scopes.rbegin( ); it != ctx->scopes.rend( );
@@ -1624,6 +1738,9 @@ namespace daw::basically::check {
 							return t;
 						}
 					}
+				}
+				if( auto const t = bound_argument( name ); t ) {
+					return t;
 				}
 				// The types a copy of a function was made for
 				if( auto const *bindings = ctx ? &ctx->function->type_bindings : outer_bindings; bindings ) {
@@ -1636,6 +1753,20 @@ namespace daw::basically::check {
 				return globals.find_alias( name );
 			}
 
+			/// The CONST of a name in ( of ... ) that stands for a number, or of T.N,
+			/// or null
+			[[nodiscard]] ASTNodeStatementConst const *number_named( std::string const &name ) {
+				if( auto const t = find_alias( name ); t ) {
+					return t->number;
+				}
+				auto const dot = name.find( '.' );
+				auto const t = dot == std::string::npos ? nullptr : bound_type( name.substr( 0, dot ) );
+				if( not t ) {
+					return nullptr;
+				}
+				fail( std::format( "{} has no number called {}", type_name( t ), name.substr( dot + 1 ) ) );
+			}
+
 			/// The type a name refers to, or null when it is not a type
 			[[nodiscard]] TypePtr find_type( std::string_view name, unsigned rank ) {
 				if( name.ends_with( ']' ) ) {
@@ -1643,6 +1774,9 @@ namespace daw::basically::check {
 					return prog.types.get( name, rank );
 				}
 				if( auto aliased = find_alias( name ); aliased ) {
+					if( aliased->number ) {
+						return nullptr;
+					}
 					if( rank == 0 ) {
 						return aliased;
 					}
@@ -1703,6 +1837,9 @@ namespace daw::basically::check {
 					return computed_type( *r, name->rank );
 				}
 				auto result = find_type( name->identifier, name->rank );
+				if( auto const alias = result ? nullptr : find_alias( name->identifier ); alias and alias->number ) {
+					fail( std::format( "{} is a number, not a type", name->identifier ) );
+				}
 				fail_if( not result, std::format( "Unknown type {}",
 				                                  name->display_name( ) ) );
 				fail_if( is_any( result ) and ( result->rank > 0 or not allow_any ),
@@ -1714,8 +1851,20 @@ namespace daw::basically::check {
 			/// Name( of Type, ... ), without the array dimensions after it
 			[[nodiscard]] TypePtr generic_type( ASTNodeExpressionTypeName &name ) {
 				auto types = std::vector<TypePtr>( );
-				for( auto &a : name.type_args ) {
-					types.push_back( resolve_type( *a ) );
+				auto const found = generic_classes.find( name.identifier );
+				for( std::size_t n = 0; n < name.type_args.size( ); ++n ) {
+					auto &a = *name.type_args[n];
+					if( found != generic_classes.end( ) and n < found->second->type_params.size( ) and
+					    is_number_param( found->second->number_params, found->second->type_params[n] ) ) {
+						types.push_back(
+						  number_argument( a, std::format( "{} of CLASS {}", found->second->type_params[n], name.identifier ) ) );
+						continue;
+					}
+					fail_if( static_cast<bool>( a.value ),
+					         found == generic_classes.end( )
+					           ? std::format( "{} is not a generic CLASS, so it takes no ( of ... )", name.identifier )
+					           : std::format( "CLASS {} takes a type there, not a number", name.identifier ) );
+					types.push_back( resolve_type( a ) );
 				}
 				return instantiate_class( name.identifier, types );
 			}
@@ -1790,6 +1939,19 @@ namespace daw::basically::check {
 						return constant_extent( value_of( c ) );
 					}
 					return std::nullopt;
+				}
+				if( auto const *call = dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e );
+				    call and call->target and ast::is_system( call->target->file ) and call->params.size( ) == 2 and
+				    is_one_of( call->target->name, { "std.math.gcd", "std.math.lcm" } ) ) {
+					// These are known here, as the ratios of std.time need them a lot
+					auto const a = constant_extent( *call->params[0] );
+					auto const b = constant_extent( *call->params[1] );
+					if( not a or not b or *a <= 0 or *b <= 0 ) {
+						return std::nullopt;
+					}
+					auto const divisor = std::gcd( static_cast<std::int64_t>( *a ), static_cast<std::int64_t>( *b ) );
+					auto const result = call->target->name == "std.math.gcd" ? __int128{ divisor } : *a / divisor * *b;
+					return result < limit ? std::optional( result ) : std::nullopt;
 				}
 				auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e );
 				if( not op or not op->left or not op->right ) {
@@ -2512,7 +2674,7 @@ namespace daw::basically::check {
 					return;
 				}
 				if( name == "borrow_units" ) {
-					fail_if( f.file != SourceFile::Prelude, describe + " is only for the prelude" );
+					fail_if( not ast::is_system( f.file ), describe + " is only for the prelude" );
 					return;
 				}
 				if( name == "handle_offset" ) {
@@ -3252,6 +3414,12 @@ namespace daw::basically::check {
 							                   f.name );
 							return false;
 						}
+						if( bool const number = is_number_param( f.number_params, f.type_params[n] );
+						    number != ( types[n]->number != nullptr ) ) {
+							why = std::format( "{} of {} is a {}, but would be {}", f.type_params[n], f.name,
+							                   number ? "number" : "type", type_name( types[n] ) );
+							return false;
+						}
 					}
 					return true;
 				}
@@ -3324,7 +3492,7 @@ namespace daw::basically::check {
 					copy->type_bindings.emplace_back( name, t );
 					// As for an untyped parameter, only code that can use a Handle can
 					// make one for it
-					copy->is_unsafe = copy->is_unsafe or is_handle( prog.types.innermost( t ) );
+					copy->is_unsafe = copy->is_unsafe or ( not t->number and is_handle( prog.types.innermost( t ) ) );
 				};
 				for( std::size_t n = 0; n < deduced.size( ); ++n ) {
 					bind( f.type_params[n], deduced[n] );
@@ -4564,6 +4732,8 @@ namespace daw::basically::check {
 					captures.push_back( lambda_capture{ std::move( decl ), std::move( source ) } );
 				}
 				auto name = l.file == ast::SourceFile::Prelude ? std::format( "lambda at prelude line {}", l.line )
+				            : ast::is_system( l.file )
+				              ? std::format( "lambda at {} line {}", options->files->unit_of( l.file ).name, l.line )
 				                                               : "lambda at " + line_name( l.line, l.file );
 				auto const count = ++lambdas_on_line[name];
 				if( count > 1 ) {
@@ -5084,6 +5254,17 @@ namespace daw::basically::check {
 				                    []( auto const *element ) { return constant_element( *element ); } );
 			}
 
+			/// The classes that cannot be part of an evaluation now, as their members
+			/// are being checked
+			void find_incomplete( ) {
+				prog.incomplete.clear( );
+				for( auto &[t, ci] : prog.classes ) {
+					if( not is_complete( ci ) ) {
+						prog.incomplete.insert( t );
+					}
+				}
+			}
+
 			/// What code generation needs of the program so far, so that what has
 			/// been checked can run: every class complete, and the analyses of the
 			/// functions checked.  They run again, on the whole program, at the end
@@ -5091,29 +5272,30 @@ namespace daw::basically::check {
 				// Nothing to do when no function or class has been checked since
 				auto const state = preparation_state( );
 				if( state == prepared_for ) {
+					// Only an evaluation's own list of these is gone
+					find_incomplete( );
 					return;
 				}
 				auto *saved = std::exchange( ctx, nullptr );
-				// A class whose members are being checked cannot be part of it
-				prog.incomplete.clear( );
-				for( auto &[t, ci] : prog.classes ) {
-					if( not is_complete( ci ) ) {
-						prog.incomplete.insert( t );
-					}
-				}
 				auto complete = [&]( TypePtr t ) {
 					return not prog.incomplete.contains( t );
 				};
-				for( auto &[t, ci] : prog.classes ) {
-					if( complete( t ) ) {
-						ensure_members( ci );
+				// Checking functions can make more copies of generic classes, which
+				// need the same
+				for( auto known = std::size_t{ 0 }; known != prog.classes.size( ); ) {
+					known = prog.classes.size( );
+					find_incomplete( );
+					for( auto &[t, ci] : prog.classes ) {
+						if( complete( t ) ) {
+							ensure_members( ci );
+						}
 					}
-				}
-				find_string_functions( );
-				for( auto &[t, ci] : prog.classes ) {
-					for( auto *f : class_functions( ci ) ) {
-						if( complete( t ) and not ci.decl->generic and not f->is_generic( ) ) {
-							ensure_checked( *f );
+					find_string_functions( );
+					for( auto &[t, ci] : prog.classes ) {
+						for( auto *f : class_functions( ci ) ) {
+							if( complete( t ) and not ci.decl->generic and not f->is_generic( ) ) {
+								ensure_checked( *f );
+							}
 						}
 					}
 				}
@@ -5136,16 +5318,16 @@ namespace daw::basically::check {
 				prepared_for = preparation_state( );
 			}
 
-			/// What prepare_evaluation depends on: how many functions are checked,
-			/// and how many classes have their members
-			[[nodiscard]] std::pair<std::size_t, std::size_t> preparation_state( ) const {
+			/// What prepare_evaluation depends on: how many functions are checked, how
+			/// many classes there are, and how many have their members
+			[[nodiscard]] std::array<std::size_t, 3> preparation_state( ) const {
 				auto complete = std::size_t{ 0 };
 				for( auto const &[ci, st] : member_states ) {
 					complete += st == CheckState::Done ? 1U : 0U;
 				}
-				return { prog.functions.size( ), complete };
+				return { prog.functions.size( ), prog.classes.size( ), complete };
 			}
-			std::pair<std::size_t, std::size_t> prepared_for{ };
+			std::array<std::size_t, 3> prepared_for{ };
 
 			/// What makes a CONST's value its constant, once worked out: a String's
 			/// literal, or an array's read-only data
@@ -6420,6 +6602,12 @@ namespace daw::basically::check {
 							return m->checked_type;
 						}
 					}
+					// A number given to a class or worked out for a function, or T.N for the
+					// N of the class that T is
+					if( auto const *number = number_named( name ); number ) {
+						p->declaration = number;
+						return decl_type( number );
+					}
 					// In a class, or a CONST or member variable of one, its CONSTs by name
 					auto const owner = current_class( ) ? constants_of( *current_class( )->decl ) : const_owner;
 					auto const *decl = find_global( name );
@@ -7347,6 +7535,23 @@ namespace daw::basically::check {
 			void check_foreach_class( ASTNodeStatementLoopForEach &fe, class_info &ci ) {
 				auto const &name = ci.decl->name;
 				auto const int64 = prog.types.get( "Int64" );
+				if( has_method( ci, "__foreach_at" ) ) {
+					// std.HashMap and std.HashSet, whose OPERATOR [] takes a key
+					auto const method = [&]( std::string_view wanted ) {
+						for( auto *f : ci.methods ) {
+							if( f->name == wanted ) {
+								ensure_checked( *f );
+								return f;
+							}
+						}
+						fail( std::format( "CLASS {} has no {}", name, wanted ) );
+					};
+					fe.size_function = method( "__foreach_size" );
+					fe.has_function = method( "__foreach_has" );
+					fe.getter = method( "__foreach_at" );
+					fe.element_type = fe.getter->checked_result_type;
+					return;
+				}
 				auto const needs = std::format( "FOREACH over CLASS {} needs FUNCTION size( ) AS "
 				                                "Int64 and OPERATOR []( index AS Int64 )",
 				                                name );
@@ -7695,6 +7900,16 @@ namespace daw::basically::check {
 					auto t = check_expr( *p->value, nullptr );
 					const_owner = std::move( saved_owner );
 					fail_if( not t, std::format( "CONST {} needs a value", p->name ) );
+					if( t == prog.types.get( "Int64" ) and not plain_constant( *p->value ) ) {
+						if( auto const known = constant_extent( *p->value ); known ) {
+							// Simple enough to not need code
+							auto literal = daw::make_unique<ast::ASTNodeExpressionValueInt64>( static_cast<std::int64_t>( *known ) );
+							literal->checked_type = t;
+							literal->line = p->value->line;
+							literal->file = p->value->file;
+							p->value = std::move( literal );
+						}
+					}
 					// A value that is not already a constant is worked out now
 					bool const constant = t == prog.string_type            ? constant_text( *p->value ).has_value( )
 					                      : is_array( t ) or is_fixed_array( t ) ? constant_array_literal( *p->value )
@@ -9110,6 +9325,7 @@ namespace daw::basically::check {
 				if( auto const *fe = dynamic_cast<ASTNodeStatementLoopForEach const *>( n ); fe ) {
 					throws_of( fe->group.get( ), out, walk );
 					add_calls( fe->size_function, out );
+					add_calls( fe->has_function, out );
 					add_calls( fe->getter, out );
 					add_calls( fe->setter, out );
 					throws_of( fe->loop_body.get( ), out, walk );
@@ -9753,6 +9969,9 @@ namespace daw::basically::check {
 					}
 					if( fe->getter ) {
 						auto const &ci = class_of( fe->group->checked_type->class_decl );
+						fail_if( fe->has_function,
+						         std::format( "The FOREACH element {} is read-only, as it is a copy of what CLASS {} has",
+						                      fe->element, ci.decl->name ) );
 						fail_if( not fe->setter,
 						         std::format( "The FOREACH element {} is read-only, as CLASS {} has no "
 						                      "OPERATOR []=( index AS Int64, value AS {} )",
@@ -9978,7 +10197,7 @@ namespace daw::basically::check {
 					// Where the elements are can be kept
 					return;
 				}
-				bool const is_c = not target->foreign_name.empty( ) and target->file != SourceFile::Prelude;
+				bool const is_c = not target->foreign_name.empty( ) and not ast::is_system( target->file );
 				for( std::size_t n = 0; n < args.size( ) and n < target->params.size( ); ++n ) {
 					auto const &param = *target->params[n];
 					if( is_c and is_array( param.checked_type ) and

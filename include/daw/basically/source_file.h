@@ -14,4 +14,16 @@ namespace daw::basically::ast {
 	/// Which file a node's source is in: a place in sources::files.  The program's
 	/// first file and the prelude are always there; the others have no name here
 	enum class SourceFile : std::uint32_t { Program = 0, Prelude = 1 };
+
+	/// How many libraries come with the compiler, such as std.hash_map.  Their
+	/// files have the places after the prelude's, also when they are not imported
+	inline constexpr std::uint32_t system_library_count = 4;
+
+	/// Whether a file is the prelude or a library that comes with the compiler.
+	/// Only those can add to NAMESPACE std, and use names that start with __ and
+	/// the compiler's own INTRINSICs
+	[[nodiscard]] constexpr bool is_system( SourceFile f ) {
+		auto const n = static_cast<std::uint32_t>( f );
+		return n >= 1 and n <= 1 + system_library_count;
+	}
 } // namespace daw::basically::ast

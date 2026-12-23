@@ -62,6 +62,14 @@ if( found EQUAL -1 )
 	message( FATAL_ERROR "The debug information does not name the installed prelude" )
 endif()
 
+# So do the libraries that come with the compiler
+file( WRITE "${WORK_DIR}/counts.bas" "import std.hash_map\n\nfunction Main( args as String[] ) as Int32\n\tvar m as std.HashMap( of Int64, Int64 )\n\tm[1] = 2\n\tstd.io.println( m[1] )\n\treturn 0\nendfunction\n" )
+run( "${compiler}" -g --emit-llvm -o - counts.bas )
+string( REGEX MATCH "filename: \"([^\"]*)hash_map.bas\", directory: \"([^\"]*)\"" found "${out}" )
+if( NOT "${CMAKE_MATCH_2}/${CMAKE_MATCH_1}" MATCHES "moved/lib/basically/std/" OR NOT EXISTS "${WORK_DIR}/moved/lib/basically/std/hash_map.bas" )
+	message( FATAL_ERROR "The debug information does not name the installed std.hash_map: ${found}" )
+endif()
+
 # Installed libraries can be imported from anywhere
 file( WRITE "${WORK_DIR}/moved/lib/basically/libraries/far.bas" "namespace far\n\tconst one = 1\nendnamespace\n" )
 file( WRITE "${WORK_DIR}/importer.bas" "import far\n\nfunction Main( args as String[] ) as Int32\n\tstd.io.println( far.one )\n\treturn 0\nendfunction\n" )

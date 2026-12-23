@@ -119,6 +119,7 @@ install( TARGETS basically_utf8proc basically_runtime LIBRARY DESTINATION lib/ba
 install( FILES "$<TARGET_FILE:basically_utf8proc_static>" DESTINATION lib/basically RENAME libutf8proc.a )
 install( FILES "$<TARGET_FILE:basically_runtime_static>" DESTINATION lib/basically RENAME libbasically_runtime.a )
 install( FILES lib/prelude.bas LICENSE DESTINATION lib/basically )
+install( DIRECTORY lib/std DESTINATION lib/basically FILES_MATCHING PATTERN "*.bas" )
 if( basically_cxx_archive )
 	# So that linking needs only a C compiler
 	file( REAL_PATH "${basically_cxx_archive}" basically_cxx_archive_file )

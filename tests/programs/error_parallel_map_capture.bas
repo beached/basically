@@ -1,4 +1,6 @@
 ' EXPECT: error std.refl.copyable( F ), which is FALSE
+import std.task
+
 ' Each task has its own copy of work
 class Res
 	private var h as Handle

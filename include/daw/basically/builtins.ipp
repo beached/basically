@@ -8,7 +8,12 @@
 
 #pragma once
 
+#include "daw/basically/source_file.h"
+
 #include <daw/daw_string_view.h>
+
+#include <array>
+#include <string_view>
 
 namespace daw::basically::builtins {
 	namespace {
@@ -20,5 +25,42 @@ namespace daw::basically::builtins {
 
 		inline constexpr daw::string_view prelude_sv =
 		  daw::string_view( prelude_source, sizeof( prelude_source ) );
+
+		// The libraries that a program has to import, in lib/std
+		inline constexpr char hash_map_source[] = {
+#embed <std/hash_map.bas>
+		};
+
+		inline constexpr char task_source[] = {
+#embed <std/task.bas>
+		};
+
+		inline constexpr char time_source[] = {
+#embed <std/time.bas>
+		};
+
+		inline constexpr char bitset_source[] = {
+#embed <std/bitset.bas>
+		};
+
+		struct system_library {
+			std::string_view name;
+			std::string_view file;
+			std::string_view source;
+			/// The names in it that a program uses, for the error when it is not
+			/// imported.  Those of a namespace or class are part of it
+			std::array<std::string_view, 3> has;
+		};
+
+		inline constexpr auto system_libraries = std::array{
+		  system_library{ "std.hash_map", "hash_map.bas", { hash_map_source, sizeof( hash_map_source ) },
+		                  { "std.HashMap", "std.HashSet", "std.Entry" } },
+		  system_library{ "std.task", "task.bas", { task_source, sizeof( task_source ) },
+		                  { "std.task", { }, { } } },
+		  system_library{ "std.time", "time.bas", { time_source, sizeof( time_source ) },
+		                  { "std.time", { }, { } } },
+		  system_library{ "std.bitset", "bitset.bas", { bitset_source, sizeof( bitset_source ) },
+		                  { "std.Bitset", "std.is_unsigned_integer", { } } } };
+		static_assert( system_libraries.size( ) == ast::system_library_count );
 	} // namespace
 } // namespace daw::basically::builtins

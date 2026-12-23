@@ -11,6 +11,8 @@
 ' OUTPUT: 8 32 128
 ' OUTPUT: 0 wrong
 ' OUTPUT: 22 00010110
+import std.bitset
+
 ' Every place and width of a group, against the arithmetic it stands for
 function Wrong( ) as Int64
 	var wrong = 0

@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <deque>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace daw::basically {
@@ -44,12 +45,16 @@ namespace daw::basically {
 		/// The file or directory it is
 		std::string path{ };
 		std::vector<ast::SourceFile> files{ };
+		/// The prelude, or a library that comes with the compiler
+		bool is_system = false;
 	};
 
 	/// Everything that is compiled
 	struct sources {
 		static constexpr std::size_t program_unit = 0;
 		static constexpr std::size_t prelude_unit = 1;
+		/// The place in files of the first library that comes with the compiler
+		static constexpr std::size_t first_system_library = 2;
 
 		/// Numbered by SourceFile
 		std::deque<source_text> files{ };
@@ -70,9 +75,13 @@ namespace daw::basically {
 		}
 
 		[[nodiscard]] bool is_library( ast::SourceFile f ) const {
-			return file( f ).unit > prelude_unit;
+			return file( f ).unit > prelude_unit and not ast::is_system( f );
 		}
 	};
+
+	/// The library that comes with the compiler that has a full name, such as
+	/// std.hash_map for std.HashMap, or empty
+	[[nodiscard]] std::string_view system_library_of( std::string_view name );
 
 	/// Reads the program at path, a file or a directory of them, and the
 	/// libraries it imports.  They are looked for beside what imports them, and

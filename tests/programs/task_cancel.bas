@@ -11,6 +11,9 @@
 ' OUTPUT: all FALSETRUE
 ' OUTPUT: cancelled 20
 ' OUTPUT: 780
+import std.task
+import std.time
+
 ' Tokens: tasks that are cancelled, dropped or too late
 class Res
 	private var h as Handle

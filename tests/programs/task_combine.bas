@@ -19,6 +19,9 @@
 ' OUTPUT: 10
 ' OUTPUT: counted 6
 ' OUTPUT: TRUE
+import std.task
+import std.time
+
 ' AndThen, Recover, All and Race
 class Res
 	private var h as Handle

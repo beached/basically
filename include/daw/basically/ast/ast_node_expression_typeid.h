@@ -21,6 +21,7 @@
 namespace daw::basically::ast {
 	struct ASTNodeStatementClass;
 	struct ASTNodeStatementEnum;
+	struct ASTNodeStatementConst;
 
 	struct ASTNodeExpressionTypeId : ASTNodeExpression {
 
@@ -44,6 +45,12 @@ namespace daw::basically::ast {
 		ASTNodeStatementClass const *class_decl = nullptr;
 		/// For the checking pass's interned type of an ENUM, the ENUM
 		ASTNodeStatementEnum const *enum_decl = nullptr;
+		/// For the checking pass's interned stand-in for a number given to a
+		/// generic class, N AS Int64 CONST: a CONST with its value.  The identifier
+		/// is its text.  It is only ever what such a name stands for, never a type
+		ASTNodeStatementConst const *number = nullptr;
+		/// For an argument in ( of ... ) that can only be a number, its value
+		ASTNodeExpressionPtr value{ };
 		/// A type that a reflection query gives, std.refl.typeof( x ) or
 		/// std.refl.elementtype( T ), or null for a named type
 		ASTNodeExpressionPtr computed{ };
@@ -84,7 +91,7 @@ namespace daw::basically::ast {
 
 		/// The name as written in source, e.g. Int32[,] or Int32[const 3, 4]
 		[[nodiscard]] std::string display_name( ) const {
-			auto result = element ? element->display_name( ) : identifier;
+			auto result = value ? std::string( "..." ) : element ? element->display_name( ) : identifier;
 			if( not type_args.empty( ) ) {
 				result += "( of ";
 				for( std::size_t n = 0; n < type_args.size( ); ++n ) {

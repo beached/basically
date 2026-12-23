@@ -7,6 +7,9 @@
 ' OUTPUT: cancelled
 ' OUTPUT: threw é
 ' OUTPUT: in time
+import std.task
+import std.time
+
 ' Time limits together with waiting, dropping, detaching and errors
 function Slow( token as std.task.Token ) as String
 	token.sleep( std.time.seconds( 60 ) )

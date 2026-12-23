@@ -1,4 +1,6 @@
 ' EXPECT: error it captures s: Shared has a copy constructor
+import std.task
+
 class Shared
 	private var h as Handle
 	var n = 1

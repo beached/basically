@@ -122,6 +122,8 @@ namespace daw::basically::check {
 		/// The class made for each FUNCTION whose name is used as a value: no
 		/// members, and an OPERATOR () that calls the function
 		daw::vector<ast::ASTNodeStatementClassPtr> function_classes{ };
+		/// The CONSTs that numbers given to generic classes stand for
+		std::vector<daw::unique_ptr<ast::ASTNodeStatementConst>> number_constants{ };
 		/// The member variables of every class, so that a declaration can be
 		/// recognized as one
 		std::map<ast::ASTNode const *, class_info const *> member_of{ };

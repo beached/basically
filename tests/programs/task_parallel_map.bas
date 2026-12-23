@@ -5,6 +5,9 @@
 ' OUTPUT: bad TRUE
 ' OUTPUT: cancelled
 ' OUTPUT: 19019
+import std.task
+import std.time
+
 ' ParallelMap: order, moves, errors, tokens and nesting
 class Res
 	private var h as Handle

@@ -9,6 +9,8 @@
 ' OUTPUT: second 5
 ' OUTPUT: task 7
 ' OUTPUT: task threw 6
+import std.task
+
 
 ' Each of these can throw, and with n = 0 catches an error of its own first,
 ' which must not look like one of theirs to their caller

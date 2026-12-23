@@ -47,6 +47,8 @@ namespace daw::basically::ast {
 		/// The names of a generic class's types: CLASS Name( of T, U ).  Only
 		/// its copies made for types are checked
 		std::vector<std::string> type_params{ };
+		/// Those that stand for numbers: N AS Int64 CONST
+		std::vector<std::string> number_params{ };
 		/// WHERE expression: what has to be TRUE of the types, or null
 		ASTNodeExpressionPtr where{ };
 		/// For a copy of a generic class made for types: the class, and the types

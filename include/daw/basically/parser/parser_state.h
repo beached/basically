@@ -195,7 +195,12 @@ namespace daw::basically::parser {
 			return namespace_stack.empty( ) ? std::string( ) : namespace_stack.back( ) + ".";
 		}
 
+		/// The names of types and numbers of the declaration being parsed, so that
+		/// T.N is known to be a number of the class that T is
+		std::set<std::string> type_names{ };
+
 		void add_local( std::string name ) {
+			type_names.erase( name );
 			// Only names in a namespace are looked up in it
 			if( not declared.empty( ) ) {
 				locals.insert( std::move( name ) );
