@@ -19,6 +19,9 @@
 #include <daw/daw_cxmath.h>
 
 namespace daw::basically::ast {
+	using compile::ArithmeticOp;
+	using compile::OnOverflow;
+
 	[[nodiscard]] llvm::Value *
 	ast::ASTNodeExpressionOperatorBuiltinAdd::generate_code(
 	  compile::generate_code_state &state ) const {
@@ -149,27 +152,6 @@ namespace daw::basically::ast {
 			}
 			return b.CreateLShr( l, amount );
 		}
-
-		/// Integer division and remainder.  Division by zero, and the minimum value
-		/// divided by -1, are precondition violations
-		[[nodiscard]] llvm::Value *divide( compile::generate_code_state &state,
-		                                   bool is_remainder, check::TypePtr t,
-		                                   llvm::Value *l, llvm::Value *r ) {
-			auto &b = state.builder;
-			auto *type = l->getType( );
-			state.trap_if( b.CreateICmpEQ( r, llvm::ConstantInt::get( type, 0 ) ),
-			               "div.zero" );
-			if( check::lane_is_signed( t ) ) {
-				auto const bits = check::get_type_info( t ).bits;
-				auto *is_min = b.CreateICmpEQ(
-				  l, llvm::ConstantInt::get( type, llvm::APInt::getSignedMinValue( bits ) ) );
-				auto *is_neg_one =
-				  b.CreateICmpEQ( r, llvm::ConstantInt::getSigned( type, -1 ) );
-				state.trap_if( b.CreateAnd( is_min, is_neg_one ), "div.overflow" );
-				return is_remainder ? b.CreateSRem( l, r ) : b.CreateSDiv( l, r );
-			}
-			return is_remainder ? b.CreateURem( l, r ) : b.CreateUDiv( l, r );
-		}
 	} // namespace
 
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionOperatorCall::generate_code(
@@ -206,9 +188,17 @@ namespace daw::basically::ast {
 				return value;
 			}
 			if( name == "-" ) {
-				// Integer negation wraps, so the minimum value negates to itself
-				return check::lane_is_float( checked_type ) ? b.CreateFNeg( value )
-				                                            : b.CreateNeg( value );
+				if( check::lane_is_float( checked_type ) ) {
+					return b.CreateFNeg( value );
+				}
+				// The lowest value has no positive one.  A literal is a negative
+				// literal, which was checked, and unsigned negation always wraps
+				if( not state.trap_overflow or not check::lane_is_signed( checked_type ) or
+				    dynamic_cast<ASTNodeExpressionValueInteger const *>( right.get( ) ) ) {
+					return b.CreateNeg( value );
+				}
+				return state.integer_arithmetic( ArithmeticOp::Subtract, OnOverflow::Trap, checked_type,
+				                                 llvm::Constant::getNullValue( value->getType( ) ), value );
 			}
 			// NOT is logical and ! is bitwise; both invert every bit
 			daw_fail_if( name != "NOT" and name != "!", "Unexpected prefix operator" );
@@ -242,23 +232,24 @@ namespace daw::basically::ast {
 			return b.CreateXor( l, r );
 		}
 		bool const is_float = check::lane_is_float( checked_type );
-		// Integer arithmetic wraps
+		auto const integers = [&]( ArithmeticOp op ) {
+			return state.integer_arithmetic( op, state.trap_overflow ? OnOverflow::Trap : OnOverflow::Wrap,
+			                                 checked_type, l, r );
+		};
 		if( name == "+" ) {
-			return is_float ? b.CreateFAdd( l, r ) : b.CreateAdd( l, r );
+			return is_float ? b.CreateFAdd( l, r ) : integers( ArithmeticOp::Add );
 		}
 		if( name == "-" ) {
-			return is_float ? b.CreateFSub( l, r ) : b.CreateSub( l, r );
+			return is_float ? b.CreateFSub( l, r ) : integers( ArithmeticOp::Subtract );
 		}
 		if( name == "*" ) {
-			return is_float ? b.CreateFMul( l, r ) : b.CreateMul( l, r );
+			return is_float ? b.CreateFMul( l, r ) : integers( ArithmeticOp::Multiply );
 		}
 		if( name == "/" ) {
-			return is_float ? b.CreateFDiv( l, r )
-			                : divide( state, false, checked_type, l, r );
+			return is_float ? b.CreateFDiv( l, r ) : integers( ArithmeticOp::Divide );
 		}
 		if( name == "%" ) {
-			return is_float ? b.CreateFRem( l, r )
-			                : divide( state, true, checked_type, l, r );
+			return is_float ? b.CreateFRem( l, r ) : integers( ArithmeticOp::Remainder );
 		}
 		impl::do_error( "Unexpected operator " + identifier );
 	}

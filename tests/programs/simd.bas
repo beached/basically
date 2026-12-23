@@ -102,10 +102,10 @@ function Main( args as String[] ) as Int32
 	' Masks combine lane by lane with AND, OR and NOT
 	var m = simd.Int32x4( 1, 2, 3, 4 ) = simd.Int32x4( 1, 0, 3, 0 )
 	std.io.println( "{} {} {}", m, m and not m, m or not m )
-	' Integer lanes wrap
+	' Integer lanes can wrap
 	var u = simd.UInt8x16( 250 )
 	var n = 5
-	std.io.println( "{} {} {}", ( u + 10 )[0], simd.Int64x2( 10, 20 ) / simd.Int64x2( n, 4 ), simd.product( simd.Int32x4( 1, 4, 5, 6 ) ) )
+	std.io.println( "{} {} {}", u.add_wrapped( 10 )[0], simd.Int64x2( 10, 20 ) / simd.Int64x2( n, 4 ), simd.product( simd.Int32x4( 1, 4, 5, 6 ) ) )
 	std.io.println( "{} {} {}", math.multiply_add( 2.0, 3.0, 1.0 ), math.round( simd.Float64x4( 1.5, 2.5, -1.5, -2.5 ) ), math.floor( 2.75 ) )
 	' Shuffle takes lanes by constant numbers, from one vector or two
 	var first = simd.Float32x4( 1.0, 2.0, 3.0, 4.0 )

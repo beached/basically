@@ -201,8 +201,13 @@ namespace daw::basically::parser {
 		/// T.N is known to be a number of the class that T is
 		std::set<std::string> type_names{ };
 
+		/// The names of the ALIASes parsed so far, so that Name.Max is known to be
+		/// the highest value of the type that Name is
+		std::set<std::string> alias_names{ };
+
 		void add_local( std::string name ) {
 			type_names.erase( name );
+			alias_names.erase( name );
 			// Only names in a namespace are looked up in it
 			if( not declared.empty( ) ) {
 				locals.insert( std::move( name ) );

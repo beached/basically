@@ -28,6 +28,12 @@ namespace daw::basically::compile {
 		/// that a large fixed array is a compile error, not a crash.  0 is no
 		/// limit
 		std::uint64_t stack_limit = 65536;
+		/// Whether integer arithmetic whose result does not fit is a precondition
+		/// violation, as with -ftrapv.  Otherwise it wraps
+		bool trap_overflow = true;
+		/// Whether a precondition violation prints what it was and where before it
+		/// stops the program
+		bool trap_messages = true;
 		/// For compile-time evaluation: the expressions whose values are worked
 		/// out.  The IR is for the compiler's own machine, has no C main, and has
 		/// a function for each, basically_ctfe_entry_0 and so on, that passes its

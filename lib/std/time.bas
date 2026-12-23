@@ -37,10 +37,11 @@ function __CastTime( of R, P )( time as std.time.BasicDuration( of R, P ), T as 
 	endif
 endfunction
 
-' When both products fit
+' When both products fit.  This is also checked when they do not, without being
+' called, so the products wrap instead of being an error
 function __CastWithin( of R, P )( time as std.time.BasicDuration( of R, P ), T as Type const ) as T
-	const more = P.Num / std.math.gcd( P.Num, T.Period.Num ) * ( T.Period.Den / std.math.gcd( P.Den, T.Period.Den ) )
-	const less = P.Den / std.math.gcd( P.Den, T.Period.Den ) * ( T.Period.Num / std.math.gcd( P.Num, T.Period.Num ) )
+	const more = ( P.Num / std.math.gcd( P.Num, T.Period.Num ) ).mul_wrapped( T.Period.Den / std.math.gcd( P.Den, T.Period.Den ) )
+	const less = ( P.Den / std.math.gcd( P.Den, T.Period.Den ) ).mul_wrapped( T.Period.Num / std.math.gcd( P.Num, T.Period.Num ) )
 	if R is T.Rep and more = 1 and less = 1 then
 		return T( time.count( ) as T.Rep )
 	elseif std.refl.valid( std.refl.value( R ) + std.refl.value( T.Rep ) + std.refl.value( Int64 ) ) then
@@ -100,9 +101,9 @@ endfunction
 function __TimeText( count as Int64 ) as String
 	var size = count
 	if size < 0 then
-		size = -size
+		size = size.negate_saturated( )
 	endif
-	if size >= 1000000000 or size < 0 then
+	if size >= 1000000000 then
 		return __TimeDecimals( count, 1000000000 ) + "s"
 	elseif size >= 1000000 then
 		return __TimeDecimals( count, 1000000 ) + "ms"
@@ -1353,7 +1354,7 @@ namespace std.time
 				if Rep is Int64 and Period.Num = 1 and 1000000000000000000 % Period.Den = 0 then
 					' The usual units need no more than an Int64, other than for the last
 					' second that fits
-					var limit = 9223372036854775807 / Period.Den - 1
+					var limit = Int64.Max / Period.Den - 1
 					if since >= -limit and since <= limit then
 						units = ( since * Period.Den + fraction / ( 1000000000000000000 / Period.Den ) ) as Rep
 						return true
@@ -1861,7 +1862,14 @@ namespace std.time
 	' The part of a time since an epoch that is after the start of its day
 	function __TimeOfDay( of D )( since as D, days as std.time.Days ) as std.time.HhMmSs( of std.refl.typeof( std.refl.value( D ) - std.refl.value( D ) ) )
 		alias Part = std.refl.typeof( std.refl.value( D ) - std.refl.value( D ) )
-		return std.time.HhMmSs( of Part )( since - days.cast( std.time.BasicDuration( of D.Rep, D.Period ) ) )
+		alias Same = std.time.BasicDuration( of D.Rep, D.Period )
+		if days.count( ) < 0 then
+			' The first day can start before the first time that fits, so this counts
+			' back from the start of the day after
+			var one = std.time.Days( 1 )
+			return std.time.HhMmSs( of Part )( since - ( days + one ).cast( Same ) + one.cast( Same ) )
+		endif
+		return std.time.HhMmSs( of Part )( since - days.cast( Same ) )
 	endfunction
 
 	' What parse did

@@ -24,6 +24,7 @@
 #include <chrono>
 
 #include <iostream>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -47,6 +48,9 @@ namespace {
 		     "                      program\n"
 		     "  -O0 -O1 -O2 -O3 -Os -Oz\n"
 		     "                      how much to optimize; the default is -O0\n"
+		     "  -ftrapv, -fwrapv    whether integer arithmetic that overflows stops the\n"
+		     "                      program or wraps; the default is to stop it with\n"
+		     "                      -O0 and to wrap otherwise.  -fno-trapv is -fwrapv\n"
 		     "  --target=triple     the target, such as aarch64-linux-gnu; the default\n"
 		     "                      is the machine the compiler runs on\n"
 		     "  -march=cpu, -mcpu=cpu\n"
@@ -55,6 +59,8 @@ namespace {
 		     "                      knows it.  generic makes code for any CPU of the\n"
 		     "                      target\n"
 		     "  -mattr=features     target features, such as +avx2,-sse4.1\n"
+		     "  --no-trap-messages  a precondition violation stops the program without\n"
+		     "                      printing what it was and where, for smaller programs\n"
 		     "  --stack-limit=bytes the most bytes one variable can have on the stack;\n"
 		     "                      more is a compile error.  The default is 65536,\n"
 		     "                      and 0 is no limit\n"
@@ -162,6 +168,8 @@ int main( int argc, char **argv ) {
 	bool ir = false;
 	auto options = daw::basically::compile::emit_options( );
 	auto compile_options = daw::basically::compile::compile_options( );
+	// Decided by the optimization level when no option says
+	auto trap_overflow = std::optional<bool>( );
 	auto const_eval_limit = std::chrono::seconds( 10 );
 	char const *path = nullptr;
 	auto import_dirs = std::vector<std::string>( );
@@ -199,6 +207,10 @@ int main( int argc, char **argv ) {
 			options.optimize = OptimizeLevel::Os;
 		} else if( arg == "-Oz" ) {
 			options.optimize = OptimizeLevel::Oz;
+		} else if( arg == "-ftrapv" ) {
+			trap_overflow = true;
+		} else if( arg == "-fwrapv" or arg == "-fno-trapv" ) {
+			trap_overflow = false;
 		} else if( arg.starts_with( "--target=" ) ) {
 			options.target = value( arg, "--target=" );
 		} else if( arg.starts_with( "-march=" ) ) {
@@ -207,6 +219,8 @@ int main( int argc, char **argv ) {
 			options.cpu = value( arg, "-mcpu=" );
 		} else if( arg.starts_with( "-mattr=" ) ) {
 			options.features = value( arg, "-mattr=" );
+		} else if( arg == "--no-trap-messages" ) {
+			compile_options.trap_messages = false;
 		} else if( arg.starts_with( "--stack-limit=" ) ) {
 			auto const text = value( arg, "--stack-limit=" );
 			auto limit = std::uint64_t{ 0 };
@@ -252,6 +266,7 @@ int main( int argc, char **argv ) {
 	if( path == nullptr ) {
 		return usage( );
 	}
+	compile_options.trap_overflow = trap_overflow.value_or( options.optimize == OptimizeLevel::O0 );
 	// As with clang, --emit-llvm writes IR whether or not -S or -c is given
 	options.kind = ir ? OutputKind::IR : assembly ? OutputKind::Assembly
 	             : object ? OutputKind::Object : OutputKind::Executable;

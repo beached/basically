@@ -62,7 +62,76 @@ endfunction
 #### Arithmetic
 * When two integers of different sizes are combined, the result has the type of the larger.  Combining signed with unsigned is a compile error
 * Integer `/` truncates toward zero and `%` is the remainder.  Division by zero is a precondition violation
-* Integer overflow wraps, modulo 2<sup>N</sup> (tentative, see [Open Questions](#open-questions)).  Whether an operation would overflow is available from the prelude's `add_overflows`, `sub_overflows` and `mul_overflows`, so that checked, saturating and wrapping operations can be written in Basically
+* Each integer type has its lowest and highest value as constants, e.g. `Int32.Min` and `UInt8.Max`.  They also work on what stands for a type, such as `T.Max` in a generic function
+* What integer `+`, `-`, `*`, `/`, `%` and negation do when the result does not fit depends on how the program is compiled.  It is never undefined, and it is the same for signed and unsigned types and for the lanes of vectors:
+  * With `-O0`, the default, it is a precondition violation and stops the program
+  * With any other optimization level it wraps, modulo 2<sup>N</sup>: `Int32.Max + Int32.Max` is `-2`, as `UInt32.Max + UInt32.Max` is `4294967294`.  `Int32.Min / -1` is `Int32.Min`, and `Int32.Min % -1` is 0
+  * `-ftrapv` always stops the program, and `-fwrapv`, or `-fno-trapv`, always wraps.  When several are given, the last one counts
+  * Negating an unsigned number always wraps
+  * A constant worked out while compiling cannot overflow: it is a compile error, however the program is compiled
+* The integers' member functions say what they do instead, and do the same however the program is compiled.  These are the ones of `add`, and the table after the example has the other operations:
+
+| Function | When the result does not fit |
+|----------|------------------------------|
+| `n.add_checked( m )` | A precondition violation |
+| `n.add_wrapped( m )` | The result modulo 2<sup>N</sup> |
+| `n.add_saturated( m )` | The nearest value of the type, its `Min` or `Max` |
+| `n.add_overflowing( m )` | A `std.Overflowing( of T )`, whose `value` is the wrapped result and whose `overflowed` is whether it did not fit |
+| `n.try_add( m )` | An [`Optional`](#optional-values) with nothing |
+
+```basic
+function Main( args as String[] ) as Int32
+	var n = Int32.Max
+	std.io.println( n.add_wrapped( 1 ) )             ' -2147483648
+	std.io.println( n.add_saturated( 1 ) )           ' 2147483647
+	std.io.println( n.try_add( 1 ).has_value( ) )    ' false
+	return 0
+endfunction
+```
+
+| Operation | Forms | |
+|-----------|-------|-|
+| `add`, `sub`, `mul`, `div`, `rem` | All five | The operators `+`, `-`, `*`, `/` and `%` |
+| `negate` | All five | Signed integers only |
+| `abs` | All five, and `n.abs( )` | Signed integers only |
+| `div_euclid`, `rem_euclid` | All five, and `n.div_euclid( m )` | Euclidean division: the remainder is never negative.  `( -7 ).div_euclid( 2 )` is -4 and `( -7 ).rem_euclid( 2 )` is 1, where `-7 / 2` is -3 and `-7 % 2` is -1 |
+| `pow` | All five, and `n.pow( e )` | `e` is any integer.  A negative one is a precondition violation, or nothing from `try_pow` |
+| `shl`, `shr` | `_checked`, `_wrapped`, `_overflowing` and `try_` | Shifts by any integer.  What must fit is the count, which is from 0 to less than the width; the wrapped value takes it modulo the width.  Bits shifted out are discarded |
+
+* A form without an ending, such as `n.pow( e )`, does what the operators do when the result does not fit
+* A number that does not fit is a bug where it always should, so it is a precondition violation and not an error that is thrown.  Where it might not, such as with numbers from input, use a `try_` form, and `value_or_throw` to throw an error: `price.try_mul( count ).value_or_throw( ErrorType( "The order is too large" ) )`
+* Dividing by zero is a precondition violation in all of them, except that the `try_` ones give nothing
+* [Vectors](#vectors) of integers have them too, except the `_overflowing` and `try_` forms, and work lane by lane
+* `add_overflows( a, b )`, `sub_overflows`, `mul_overflows` and `div_overflows` only ask whether an operation would overflow
+
+The other member functions of integers.  Those about bits use two's complement, and counts are `Int64`:
+
+| Function | Result |
+|----------|--------|
+| `n.count_ones( )`, `n.count_zeros( )` | How many bits are 1 or 0 |
+| `n.count_leading_ones( )`, `n.count_leading_zeros( )` | How many are from the highest bit down |
+| `n.count_trailing_ones( )`, `n.count_trailing_zeros( )` | How many are from the lowest bit up |
+| `n.rotate_left( count )`, `n.rotate_right( count )` | The bits moved around by any integer, modulo the width |
+| `n.reverse_bits( )`, `n.swap_bytes( )` | The bits, or the bytes, in the opposite order |
+| `n.ilog2( )` | The logarithm of base 2, rounded down.  A number that is not more than 0 is a precondition violation, or nothing from `n.try_ilog2( )` |
+| `n.abs_diff( m )` | The distance between two numbers, as the unsigned type of the same size, so it always fits |
+| `n.unsigned_abs( )` | Signed only.  The magnitude as the unsigned type, so it always fits |
+| `n.signum( )`, `n.is_positive( )`, `n.is_negative( )` | Signed only.  `signum` is -1, 0 or 1 |
+| `n.as_unsigned( )` | Signed only.  The same bits as the unsigned type of the same size.  `n.as_exact_unsigned( )` is a precondition violation when `n` is negative, and `n.try_as_unsigned( )` gives nothing |
+| `n.as_signed( )` | Unsigned only.  The same the other way, with `n.as_exact_signed( )` and `n.try_as_signed( )` for when the number is more than the signed type's `Max` |
+| `n.is_power_of_two( )` | Unsigned only |
+| `n.next_power_of_two( )` | Unsigned only.  The smallest power of 2 that is not less, which is 1 for a 0.  One that does not fit does what the operators do, and wraps to 0.  `n.try_next_power_of_two( )` gives nothing |
+
+The integer types have functions too, which make one of any other integer, or of bytes.  They also work on an alias, and on `T` in a generic function:
+
+| Function | When the number does not fit |
+|----------|------------------------------|
+| `Int8.from_checked( n )` | A precondition violation, like `n as Int8` |
+| `Int8.from_wrapped( n )` | Keeps the lowest bits: `Int8.from_wrapped( 200 )` is -56 |
+| `Int8.from_saturated( n )` | The nearest, `Int8.Min` or `Int8.Max` |
+| `Int8.from_overflowing( n )` | A `std.Overflowing( of Int8 )` |
+| `Int8.try_from( n )` | An `Optional` with nothing |
+| `Int32.from_bytes_le( bytes, start )`, `Int32.from_bytes_be( bytes, start )` | The integer in a `Byte[]` from `bytes[start]`, lowest or highest byte first.  `start` is 0 when it is left out.  Too few bytes are a precondition violation |
 
 ### Other Types
 * `Boolean`
@@ -107,8 +176,13 @@ SIMD vectors are built in: several lanes of one number type, worked on together.
 * `simd.Float32x4( 1.0, 2.0, 3.0, 4.0 )` gives each lane, and `simd.Float32x4( 0.5 )` gives every lane the same value
 * `simd.Float32x4( values, index )` loads `values[index]` to `values[index + 3]` from a `Float32[]`.  A vector of `UInt8` lanes also loads from a `Char8[]` or `Byte[]`.  `std.simd.store( v, values, index )` writes the lanes back.  The whole range is checked once: an element that does not exist is a precondition violation
 * `v[lane]` reads a lane and `v[lane] = x` writes one.  A lane that does not exist is a compile error when the lane is a constant, and a precondition violation otherwise.  A mask's lanes can only be read
-* Operators work lane by lane: `+`, `-`, `*`, `/`, `%`, negation, comparisons, which give a mask, and for integer lanes `&`, `|`, `^`, `!`, `<<` and `>>`.  They follow the rules for numbers: integers wrap, and a division by zero or a shift that is too large in any lane is a precondition violation
+* Operators work lane by lane: `+`, `-`, `*`, `/`, `%`, negation, comparisons, which give a mask, and for integer lanes `&`, `|`, `^`, `!`, `<<` and `>>`.  They follow the rules for numbers: what does not fit in an integer lane stops the program or wraps (see [Arithmetic](#arithmetic)), and a division by zero or a shift that is too large in any lane is a precondition violation
 * A number combines with every lane, e.g. `v * 2.0`, when its type widens to the lanes' type.  Vectors combine only with their own type: `simd.Float32x4 + simd.Float64x4` is an error, and `as simd.Float64x4` converts
+* Vectors of integers have the [member functions of integers](#arithmetic), except the `_overflowing` and `try_` forms, e.g. `v.add_saturated( 1 )` or `v.count_ones( )`:
+  * Each lane of the result is what the number in it would give.  Counts are in the lanes' own type, and `is_positive`, `is_negative` and `is_power_of_two` give a mask
+  * A precondition violation in any lane stops the program
+  * The argument is a vector of the same type, or a number for every lane.  The power of `pow` is always one number
+  * Vector types have `from_checked`, `from_wrapped` and `from_saturated`, which take a vector of integers with as many lanes, e.g. `simd.Int8x4.from_saturated( v )`
 * Masks combine lane by lane with `and`, `or`, `xor` and `not`, which always evaluate both operands, and compare with `=` and `<>`.  A mask is not a `Boolean`, so `if a < b then` is an error; `std.simd.any( a < b )` and `std.simd.all( a < b )` test its lanes
 * `as` converts each lane between vectors with the same number of lanes, checked like the number conversions, e.g. `simd.Float32x4( 2.5 ) as simd.Int32x4`.  `v as String` gives its lanes in brackets, e.g. `(1.0, 2.0, 3.0, 4.0)`
 
@@ -938,7 +1012,10 @@ When an error is thrown, in order:
 * What runs while an error leaves, or what the compiler calls on its own, cannot throw: destructors and copy constructors.  An error in them must be caught inside them.  So far the same goes for default constructors and the values of member variables, which arrays and classes use to make objects
 * A constructor that throws has not made its object: its destructor does not run, but its member variables are destroyed
 * A thrown value is an ordinary value.  Like other objects, it is constructed at the highest point in the stack needed to ensure its lifetime, i.e. in the frame that catches it, taking rethrows into account.  Throwing a `mutable` parameter throws a copy
-* Bugs and precondition violations, such as an out of range index, `pop()` on an empty array, or running out of memory, are not exceptions.  They stop the program where they happen, with a trap instruction, so no `catch`, `finally` or destructor runs.  Nothing is printed yet; a debugger shows where it was (see [Open Questions](#open-questions))
+* Bugs and precondition violations, such as an out of range index, `pop()` on an empty array, or running out of memory, are not exceptions.  They stop the program where they happen, with a trap instruction, so no `catch`, `finally` or destructor runs.  What it was and where is printed to standard error first, e.g. `orders.bas:4: Int32 overflow in Total`:
+  * One in the library, such as `value( )` of an `Optional` with nothing, names the line of the program that called the library: `orders.bas:9: precondition violation in Optional( of Int64 ).value`
+  * One in a destructor, a copy constructor or what the compiler makes, such as the copy of an array when there is no memory, may only say what it was
+  * It needs neither `-g` nor `-O0`.  `--no-trap-messages` leaves the messages, and the program's file names, out of the program
 * A `return` in a `try` works out its value before the `finally` runs, so changing a variable there does not change what is returned
 * A function does not say what it throws.  The compiler works it out, and one whose `catch`es are for everything that can reach them cannot throw
 * An error passes through a lambda or any other callable, as through a function.  One that leaves a task is thrown where the task is [waited for](#tasks)
@@ -1023,7 +1100,7 @@ What it costs:
 |-------|-------------|
 | `std.refl.typeof( x )` | The type of `x`, used where a type is written: `var y as std.refl.typeof( x )`, `alias T = std.refl.typeof( x )`, `std.refl.typeof( x )[]` or a `case`.  `x` is not evaluated |
 | `std.refl.typename( x )` | The name of the type of `x`, as a `String` constant, such as `"Int32[]"` or `"std.simd.Float32x4"` |
-| `std.refl.hasmember( x, "name" )` | A `Boolean` constant: `true` if the type of `x` has a member variable or member function called `name`, or is an array with that method |
+| `std.refl.hasmember( x, "name" )` | A `Boolean` constant: `true` if the type of `x` has a member variable or member function called `name`, or is an array or integer with that method |
 | `std.refl.members( T )` | The member variables of a class `T`, in declaration order, for use in `foreach` |
 | `std.refl.member_functions( T )` | The names of the member functions of a class `T`, each once, for use in `foreach` |
 | `std.refl.member( value, m )` | In a `foreach` over `std.refl.members`, the member of `value` that `m` stands for.  It can be read, assigned to and passed as `mutable` |
@@ -1236,9 +1313,11 @@ endfunction
 | `-g` | Debug information, to run the program in a debugger.  For a program it is put in a file of its own: `hello.debug` on Linux, `hello.dSYM` on macOS |
 | `-gnosplit` | With `-g`, keeps the debug information in the program |
 | `-O0` `-O1` `-O2` `-O3` `-Os` `-Oz` | How much to optimize, as with clang.  The default is `-O0` |
+| `-ftrapv`, `-fwrapv` | Whether integer arithmetic that overflows stops the program or wraps (see [Arithmetic](#arithmetic)).  `-fno-trapv` is the same as `-fwrapv`.  The default is to stop it with `-O0`, and to wrap otherwise.  Unlike with C compilers, unsigned integers are included |
 | `--target=triple` | The target, such as `aarch64-linux-gnu` or `wasm32`.  The default is the machine the compiler runs on |
 | `-march=cpu`, `-mcpu=cpu` | The CPU, such as `znver4`.  `native` is the machine the compiler runs on, with all of its features.  It is the default without `--target`, when LLVM knows the CPU, as it does for x86 and most AArch64.  `generic` makes code that runs on any CPU of the target, for programs that are run elsewhere |
 | `-mattr=features` | Target features, such as `+avx2,-sse4.1` |
+| `--no-trap-messages` | A precondition violation stops the program without printing what it was and where (see [Errors](#errors)), which makes the program smaller |
 | `--stack-limit=bytes` | The most bytes one variable or temporary can have on the stack; more is a compile error.  The default is 65536, and 0 is no limit |
 | `--const-eval-limit=seconds` | The longest working out one constant while compiling can take; more is a compile error.  The default is 10 |
 | `--linker=program` | Links with `program` instead of `cc` |
@@ -1364,6 +1443,7 @@ endfunction
 | `o.has_value( )` | Whether there is a value |
 | `o.value( )` | A copy of the value.  With none, it is a precondition violation |
 | `o.value_or( fallback )` | A copy of the value, or `fallback` when there is none |
+| `o.value_or_throw( error )` | A copy of the value.  With none, it throws `error`, which can be of any type (see [Errors](#errors)).  `error` is made before the call, whether or not it is thrown |
 | `o.take( )` | Moves the value out and leaves nothing.  With none, it is a precondition violation.  It works for objects that cannot be copied |
 | `o.clear( )` | Destroys the value, if any, and leaves nothing |
 | `a = b`, `a <> b` | Two are equal when both have equal values, or neither has one.  For types that have `=` |
@@ -1519,6 +1599,8 @@ endfunction
 `Duration` is an alias of `std.time.BasicDuration( of Int64, std.Nano )`.  As in C++'s `std::chrono`, a `BasicDuration( of Rep, Period )` counts with a `Rep` in units of `Period` seconds, and a `Period` is a `std.Ratio( of Num, Den )`:
 
 ```basic
+import std.time
+
 alias Frames = std.time.BasicDuration( of Int64, std.Ratio( of 1, 60 ) )
 alias FloatSeconds = std.time.BasicDuration( of Float64, std.One )
 
@@ -2387,8 +2469,8 @@ endfunction
 * Loading shared libraries at runtime
 
 ## Open Questions
-* **Overflow.**  Wrapping modulo 2<sup>N</sup> is the current direction.  `Int64.Min / -1` and shifts by at least the width of the type are currently precondition violations
+* **Wide shifts.**  Shifts of integers by at least the width of the type are currently precondition violations
 * **Identifiers.**  Which characters are allowed, and whether Unicode identifiers are normalized before they are compared
 * **Stack traces.**  How the compiler's knowledge of the whole program is used to produce them
-* **Narrowing by bits.**  Functions that narrow an integer by keeping its least or most significant bits, as opposed to the checked `as`
+* **Narrowing by bits.**  Whether there is a function that narrows an integer by keeping its most significant bits.  `Int8.from_wrapped( n )` keeps the least significant ones
 * **Enums with data.**  Whether a value of an `enum` can hold others, as in a tagged union.  Its values are plain numbers now

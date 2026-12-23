@@ -96,8 +96,8 @@ namespace std.time_zone
 		' What it does at a time
 		unsafe function info( time as std.time.SysSeconds ) as std.time_zone.ZoneInfo
 			var result = std.time_zone.ZoneInfo( )
-			var first = -9223372036854775807
-			var last = 9223372036854775807
+			var first = -Int64.Max
+			var last = Int64.Max
 			var offset = 0
 			var daylight = 0
 			if is_null( zone ) then

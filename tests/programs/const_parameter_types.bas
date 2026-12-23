@@ -14,7 +14,7 @@ function Tenth( ) as Float32
 endfunction
 
 function Most( ) as UInt64
-	return 0 as UInt64 - 1 as UInt64
+	return UInt64.Max
 endfunction
 
 function Describe( n as Int8 const, f as Float32 const ) as String

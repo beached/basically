@@ -1,4 +1,5 @@
 ' EXPECT: exit 0
+' FLAGS: -fwrapv
 ' The minimum of a signed type can be written as a literal, and floats negate
 function Main( args as String[] ) as Int32
 	var small = Int8( -128 )

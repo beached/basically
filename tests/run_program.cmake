@@ -8,6 +8,8 @@
 #                               it, compiling must give no warning
 #   ' FLAGS: <flags>            passes <flags> to the compiler, such as
 #                               --allow-reserved to test the prelude's intrinsics
+#   ' MESSAGE: <text>           with trap, what the program prints to standard error
+#                               has <text> in it
 #   ' OUTPUT: <text>            a line the program prints.  All of them together
 #                               must be all it prints
 # Arguments: COMPILER, LLI, UTF8PROC, RUNTIME, TEST_LIB (the FFI tests' C
@@ -80,7 +82,7 @@ if( MODE STREQUAL "native" )
 	execute_process( COMMAND "${output}"
 	                 RESULT_VARIABLE run_result
 	                 OUTPUT_VARIABLE run_output
-	                 ERROR_QUIET )
+	                 ERROR_VARIABLE run_errors )
 else()
 	# A trap kills lli with a signal.  Without this, lli spends seconds
 	# symbolizing a stack trace of itself
@@ -88,8 +90,16 @@ else()
 	execute_process( COMMAND env LLVM_DISABLE_SYMBOLIZATION=1 "${LLI}" "--dlopen=${UTF8PROC}" "--dlopen=${RUNTIME}" "--dlopen=${TEST_LIB}" "${output}"
 	                 RESULT_VARIABLE run_result
 	                 OUTPUT_VARIABLE run_output
-	                 ERROR_QUIET )
+	                 ERROR_VARIABLE run_errors )
 endif()
+file( STRINGS "${SOURCE}" message_lines REGEX "^' MESSAGE: " ENCODING UTF-8 )
+foreach( line IN LISTS message_lines )
+	string( REGEX REPLACE "^' MESSAGE: " "" line "${line}" )
+	string( FIND "${run_errors}" "${line}" found )
+	if( found EQUAL -1 )
+		message( FATAL_ERROR "Expected the message:\n${line}\ngot:\n${run_errors}" )
+	endif()
+endforeach()
 file( STRINGS "${SOURCE}" output_lines REGEX "^' OUTPUT: " ENCODING UTF-8 )
 if( output_lines )
 	set( expect_output "" )

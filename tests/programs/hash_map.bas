@@ -107,7 +107,7 @@ class Holder
 endclass
 
 function Rand( seed as UInt64 mutable ) as Int64
-	seed = seed * ( 6364136223846793005 as UInt64 ) + ( 1442695040888963407 as UInt64 )
+	seed = seed.mul_wrapped( 6364136223846793005 ).add_wrapped( 1442695040888963407 )
 	return ( seed >> 40 ) as Int64
 endfunction
 

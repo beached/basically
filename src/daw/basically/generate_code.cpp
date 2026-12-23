@@ -17,6 +17,7 @@
 #include <llvm/Support/raw_ostream.h>
 
 #include <algorithm>
+#include <cctype>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -366,6 +367,9 @@ namespace daw::basically::compile {
 		if( throws ) {
 			values.push_back( current_error_slot( ) );
 		}
+		if( passes_place( f ) ) {
+			values.push_back( place( &f ) );
+		}
 		if( evaluating and not functions.contains( &f ) ) {
 			// A function that is still being checked, as it has the CONST
 			forbidden( std::format( "it uses {}, which is still being checked", f.name ) );
@@ -507,26 +511,287 @@ namespace daw::basically::compile {
 		                                   static_cast<std::string_view>( name ) );
 	}
 
-	void generate_code_state::trap_if( llvm::Value *condition,
-	                                   daw::string_view name ) {
+	namespace {
+		/// What a check that failed says
+		[[nodiscard]] std::string describe_check( std::string_view name ) {
+			static constexpr std::pair<std::string_view, std::string_view> messages[] = {
+			  { "div.zero", "division by zero" },
+			  { "int.overflow", "integer overflow" },
+			  { "shift.range", "shift by a negative amount, or by at least the width of the type" },
+			  { "as.range", "value does not fit the type it is converted to" },
+			  { "as.codepoint", "number is not a Unicode scalar value" },
+			  { "as.enum", "number is not a value of the enum" },
+			  { "index.range", "index out of range" },
+			  { "lane.range", "lane out of range" },
+			  { "slice.range", "slice out of range" },
+			  { "insert.range", "insert out of range" },
+			  { "remove.range", "remove out of range" },
+			  { "pop.empty", "pop of an empty array" },
+			  { "size.dimension", "dimension out of range" },
+			  { "resize.negative", "resize to a negative size" },
+			  { "reserve.negative", "reserve of a negative size" },
+			  { "array.count", "array size is negative or too large" },
+			  { "alloc.size", "array size is too large" },
+			  { "alloc.failed", "out of memory" },
+			  { "utf8.invalid", "text is not valid UTF-8" } };
+			for( auto const &[check, message] : messages ) {
+				if( check == name ) {
+					return std::string( message );
+				}
+			}
+			return std::format( "precondition violation ({})", name );
+		}
+
+		/// The name the program knows a function by, or nothing for those that the
+		/// library has for itself
+		[[nodiscard]] std::string shown_name( ast::ASTNodeStatementFunctionUser const &f ) {
+			auto name = std::string_view( f.name );
+			for( auto const prefix : { std::string_view( "__integer_" ), std::string_view( "__vector_" ),
+			                           std::string_view( "__array_" ) } ) {
+				if( name.starts_with( prefix ) ) {
+					name.remove_prefix( prefix.size( ) );
+				}
+			}
+			if( name.empty( ) or name.starts_with( "__" ) or name.find( ".__" ) != std::string_view::npos or
+			    f.intrinsic == "trap" ) {
+				return { };
+			}
+			if( f.owner and std::string_view( f.owner->name ).starts_with( "lambda at " ) ) {
+				return "the " + f.owner->name;
+			}
+			auto const first = static_cast<unsigned char>( name.front( ) );
+			auto shown = std::string( name );
+			if( std::isalpha( first ) == 0 and first < 128U ) {
+				shown = "operator " + shown;
+			}
+			return f.owner ? std::format( "{}.{}", f.owner->name, shown ) : shown;
+		}
+	} // namespace
+
+	bool generate_code_state::passes_place( ast::ASTNodeStatementFunctionUser const &f ) const {
+		if( f.intrinsic == "syscall" ) {
+			// Gives the system every argument it has
+			return false;
+		}
+		return trap_messages and not evaluating and ast::is_system( f.file ) and f.foreign_name.empty( ) and
+		       not std::string_view( f.intrinsic ).starts_with( "llvm." ) and not called_directly.contains( &f );
+	}
+
+	llvm::Constant *generate_code_state::text_constant( std::string const &text ) {
+		auto &known = texts[text];
+		if( not known ) {
+			known = builder.CreateGlobalString( text, "text" );
+		}
+		return known;
+	}
+
+	llvm::Constant *generate_code_state::known_place( ast::ASTNodeStatementFunctionUser const *callee ) {
+		auto *ptr = builder.getPtrTy( );
+		auto *unknown = llvm::ConstantPointerNull::get( ptr );
+		auto const *f = current_function;
+		// Not in the functions the compiler makes, such as those that copy
+		if( not f or ast::is_system( f->file ) or not functions.contains( f ) or
+		    functions.at( f ) != builder.GetInsertBlock( )->getParent( ) ) {
+			return unknown;
+		}
+		auto const &at = impl::error_location;
+		auto const file = static_cast<std::size_t>( at.file );
+		if( at.line == 0 or file >= source_paths.size( ) ) {
+			return unknown;
+		}
+		auto name = callee ? shown_name( *callee ) : std::string( );
+		if( name.empty( ) ) {
+			name = shown_name( *f );
+		}
+		auto const where = std::format( "{}:{}", source_paths[file], at.line );
+		auto &known = places[{ where, name }];
+		if( not known ) {
+			auto *text = text_constant( where );
+			auto *in = text_constant( name.empty( ) ? std::string( ) : " in " + name );
+			auto *value = llvm::ConstantStruct::getAnon( ctx, { text, in } );
+			auto *global = new llvm::GlobalVariable( *module, value->getType( ), true, llvm::GlobalValue::PrivateLinkage,
+			                                         value, "place" );
+			global->setUnnamedAddr( llvm::GlobalValue::UnnamedAddr::Global );
+			known = global;
+		}
+		return known;
+	}
+
+	llvm::Value *generate_code_state::place( ast::ASTNodeStatementFunctionUser const *callee ) {
+		if( caller_place and current_function and functions.contains( current_function ) and
+		    functions.at( current_function ) == builder.GetInsertBlock( )->getParent( ) ) {
+			return caller_place;
+		}
+		return known_place( callee );
+	}
+
+	void generate_code_state::trap( std::string const &what ) {
+		if( trap_messages and not evaluating ) {
+			auto *ptr = builder.getPtrTy( );
+			auto *report = module->getFunction( "basically.violation" );
+			if( not report ) {
+				// Prints "place: what in function", or only what
+				auto *void_t = builder.getVoidTy( );
+				report = llvm::Function::Create( llvm::FunctionType::get( void_t, { ptr, ptr }, false ),
+				                                 llvm::Function::InternalLinkage, "basically.violation", module.get( ) );
+				report->addFnAttr( llvm::Attribute::NoInline );
+				report->addFnAttr( llvm::Attribute::Cold );
+				report->addFnAttr( llvm::Attribute::NoUnwind );
+				// The program ends after it, so nothing can see what else it changes.
+				// This lets code around a check be optimized as if it was not there
+				report->setMemoryEffects( llvm::MemoryEffects::readOnly( ) |
+				                          llvm::MemoryEffects::inaccessibleMemOnly( ) );
+				auto b = llvm::IRBuilder<>( llvm::BasicBlock::Create( ctx, "entry", report ) );
+				auto *known = llvm::BasicBlock::Create( ctx, "known", report );
+				auto *unknown = llvm::BasicBlock::Create( ctx, "unknown", report );
+				auto print = module->getOrInsertFunction(
+				  "dprintf", llvm::FunctionType::get( b.getInt32Ty( ), { b.getInt32Ty( ), ptr }, true ) );
+				auto *where = report->getArg( 0 );
+				auto *message = report->getArg( 1 );
+				b.CreateCondBr( b.CreateIsNull( where ), unknown, known );
+				b.SetInsertPoint( known );
+				auto *pair = llvm::StructType::get( ctx, { ptr, ptr } );
+				b.CreateCall( print, { b.getInt32( 2 ), text_constant( "%s: %s%s\n" ), b.CreateLoad( ptr, where ), message,
+				                       b.CreateLoad( ptr, b.CreateStructGEP( pair, where, 1 ) ) } );
+				b.CreateRetVoid( );
+				b.SetInsertPoint( unknown );
+				b.CreateCall( print, { b.getInt32( 2 ), text_constant( "%s\n" ), message } );
+				b.CreateRetVoid( );
+			}
+			builder.CreateCall( report, { place( ), text_constant( what ) } );
+		}
+		builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+	}
+
+	void generate_code_state::trap_if( llvm::Value *condition, daw::string_view name, std::string const &what ) {
 		auto *f = builder.GetInsertBlock( )->getParent( );
 		auto const n = static_cast<std::string>( name );
 		if( condition->getType( )->isVectorTy( ) ) {
 			// A check of each lane of a vector fails when any lane does
 			condition = builder.CreateOrReduce( condition );
 		}
-		auto *trap = llvm::BasicBlock::Create( ctx, n, f );
+		if( auto const *known = llvm::dyn_cast<llvm::ConstantInt>( condition ); known and known->isZero( ) ) {
+			return;
+		}
+		auto *stop = llvm::BasicBlock::Create( ctx, n, f );
 		auto *cont = llvm::BasicBlock::Create( ctx, n + ".ok", f );
-		builder.CreateCondBr( condition, trap, cont );
-		builder.SetInsertPoint( trap );
+		builder.CreateCondBr( condition, stop, cont );
+		builder.SetInsertPoint( stop );
 		if( evaluating ) {
 			// Says which check, and where
 			forbidden( std::format( "it reached a precondition violation ({})", n ), false );
 		} else {
-			builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+			trap( what.empty( ) ? describe_check( n ) : what );
 		}
 		builder.CreateUnreachable( );
 		builder.SetInsertPoint( cont );
+	}
+
+	namespace {
+		/// The LLVM intrinsic that gives a wrapped result and whether it did not
+		/// fit
+		[[nodiscard]] llvm::Intrinsic::ID with_overflow( ArithmeticOp op, bool is_signed ) {
+			switch( op ) {
+			case ArithmeticOp::Add:
+				return is_signed ? llvm::Intrinsic::sadd_with_overflow : llvm::Intrinsic::uadd_with_overflow;
+			case ArithmeticOp::Subtract:
+				return is_signed ? llvm::Intrinsic::ssub_with_overflow : llvm::Intrinsic::usub_with_overflow;
+			case ArithmeticOp::Multiply:
+				return is_signed ? llvm::Intrinsic::smul_with_overflow : llvm::Intrinsic::umul_with_overflow;
+			case ArithmeticOp::Divide:
+			case ArithmeticOp::Remainder:
+				break;
+			}
+			impl::do_error( "Division has no overflow intrinsic" );
+		}
+	} // namespace
+
+	llvm::Value *generate_code_state::arithmetic_overflows( ArithmeticOp op, check::TypePtr t, llvm::Value *l,
+	                                                        llvm::Value *r ) {
+		bool const is_signed = check::lane_is_signed( t );
+		auto *type = l->getType( );
+		switch( op ) {
+		case ArithmeticOp::Add:
+		case ArithmeticOp::Subtract:
+		case ArithmeticOp::Multiply:
+			return builder.CreateExtractValue(
+			  builder.CreateIntrinsic( with_overflow( op, is_signed ), { type }, { l, r } ), 1 );
+		case ArithmeticOp::Divide:
+		case ArithmeticOp::Remainder: {
+			// Only the lowest value divided by -1
+			if( not is_signed ) {
+				return llvm::Constant::getNullValue( llvm::CmpInst::makeCmpResultType( type ) );
+			}
+			auto const lowest = llvm::APInt::getSignedMinValue( type->getScalarSizeInBits( ) );
+			return builder.CreateAnd( builder.CreateICmpEQ( l, llvm::ConstantInt::get( type, lowest ) ),
+			                          builder.CreateICmpEQ( r, llvm::ConstantInt::getSigned( type, -1 ) ) );
+		}
+		}
+		impl::do_error( "Unexpected arithmetic" );
+	}
+
+	llvm::Value *generate_code_state::integer_arithmetic( ArithmeticOp op, OnOverflow mode, check::TypePtr t,
+	                                                      llvm::Value *l, llvm::Value *r ) {
+		auto &b = builder;
+		auto *type = l->getType( );
+		bool const is_signed = check::lane_is_signed( t );
+		auto const bits = type->getScalarSizeInBits( );
+		auto *zero = llvm::Constant::getNullValue( type );
+		auto *lowest = llvm::ConstantInt::get( type, llvm::APInt::getSignedMinValue( bits ) );
+		auto *highest = llvm::ConstantInt::get( type, is_signed ? llvm::APInt::getSignedMaxValue( bits )
+		                                                        : llvm::APInt::getMaxValue( bits ) );
+		switch( op ) {
+		case ArithmeticOp::Add:
+		case ArithmeticOp::Subtract:
+		case ArithmeticOp::Multiply: {
+			if( mode == OnOverflow::Wrap ) {
+				return op == ArithmeticOp::Add        ? b.CreateAdd( l, r )
+				       : op == ArithmeticOp::Subtract ? b.CreateSub( l, r )
+				                                      : b.CreateMul( l, r );
+			}
+			if( mode == OnOverflow::Saturate and op != ArithmeticOp::Multiply ) {
+				bool const adds = op == ArithmeticOp::Add;
+				auto const id = is_signed ? ( adds ? llvm::Intrinsic::sadd_sat : llvm::Intrinsic::ssub_sat )
+				                          : ( adds ? llvm::Intrinsic::uadd_sat : llvm::Intrinsic::usub_sat );
+				return b.CreateIntrinsic( id, { type }, { l, r } );
+			}
+			auto *pair = b.CreateIntrinsic( with_overflow( op, is_signed ), { type }, { l, r } );
+			auto *value = b.CreateExtractValue( pair, 0 );
+			auto *overflowed = b.CreateExtractValue( pair, 1 );
+			if( mode == OnOverflow::Trap ) {
+				trap_if( overflowed, "int.overflow", t->display_name( ) + " overflow" );
+				return value;
+			}
+			// A product that does not fit is below the lowest value when the signs
+			// differ
+			auto *nearest = is_signed ? b.CreateSelect( b.CreateICmpSLT( b.CreateXor( l, r ), zero ), lowest, highest )
+			                          : static_cast<llvm::Value *>( highest );
+			return b.CreateSelect( overflowed, nearest, value );
+		}
+		case ArithmeticOp::Divide:
+		case ArithmeticOp::Remainder: {
+			trap_if( b.CreateICmpEQ( r, zero ), "div.zero" );
+			bool const is_remainder = op == ArithmeticOp::Remainder;
+			if( not is_signed ) {
+				return is_remainder ? b.CreateURem( l, r ) : b.CreateUDiv( l, r );
+			}
+			if( mode == OnOverflow::Trap ) {
+				trap_if( arithmetic_overflows( op, t, l, r ), "int.overflow", t->display_name( ) + " overflow" );
+				return is_remainder ? b.CreateSRem( l, r ) : b.CreateSDiv( l, r );
+			}
+			// LLVM's sdiv and srem are undefined for the lowest value and -1, so -1
+			// is replaced with 1.  Dividing by -1 is negation, and the remainder is 0
+			// for either
+			auto *is_neg_one = b.CreateICmpEQ( r, llvm::ConstantInt::getSigned( type, -1 ) );
+			auto *divisor = b.CreateSelect( is_neg_one, llvm::ConstantInt::get( type, 1 ), r );
+			if( is_remainder ) {
+				return b.CreateSRem( l, divisor );
+			}
+			auto *negated = integer_arithmetic( ArithmeticOp::Subtract, mode, t, zero, l );
+			return b.CreateSelect( is_neg_one, negated, b.CreateSDiv( l, divisor ) );
+		}
+		}
+		impl::do_error( "Unexpected arithmetic" );
 	}
 
 	bool generate_code_state::block_terminated( ) {
@@ -2100,6 +2365,21 @@ namespace daw::basically::compile {
 		auto state = generate_code_state( );
 		state.prog = &prog;
 		state.stack_limit = options.stack_limit;
+		// A constant is the same however the program is compiled
+		state.trap_overflow = options.trap_overflow or not options.evaluate.empty( );
+		state.trap_messages = options.trap_messages;
+		state.source_paths = options.source_paths;
+		for( auto const *f : prog.functions ) {
+			for( auto const &p : f->params ) {
+				state.called_directly.insert(
+				  static_cast<ast::ASTNodeStatementFunctionUser const *>( p->callback_adapter ) );
+			}
+			state.called_directly.insert( dynamic_cast<ast::ASTNodeStatementFunctionUser const *>( f->foreign_free ) );
+		}
+		for( auto const &[t, ci] : prog.classes ) {
+			state.called_directly.insert( ci.copy_constructor );
+			state.called_directly.insert( ci.destructor );
+		}
 		state.evaluating = not options.evaluate.empty( );
 		if( not options.triple.empty( ) ) {
 			state.module->setTargetTriple( llvm::Triple( options.triple ) );
@@ -2135,6 +2415,10 @@ namespace daw::basically::compile {
 			}
 			if( state.can_throw( *f ) ) {
 				// Where it puts an error
+				param_types.push_back( ptr );
+			}
+			if( state.passes_place( *f ) ) {
+				// Where the program called the library
 				param_types.push_back( ptr );
 			}
 			auto *result = state.result_type( *f );

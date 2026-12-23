@@ -8,6 +8,8 @@
 ' Writes an N by N bitmap of [-1.5-i, 0.5+i] to standard output, one bit for
 ' each pixel.  A vector has a lane for each of the 8 pixels in a byte, and tasks
 ' work out the rows.  mandelbrot.bas does the same with one thread
+import std.task
+
 alias simd = std.simd
 
 const iterations = 50

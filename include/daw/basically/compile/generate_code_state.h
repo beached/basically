@@ -27,6 +27,7 @@
 #include <llvm/IR/Verifier.h>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -108,6 +109,12 @@ namespace daw::basically::compile {
 		llvm::Value *element = nullptr;
 	};
 
+	enum class ArithmeticOp { Add, Subtract, Multiply, Divide, Remainder };
+
+	/// What integer arithmetic gives when its result does not fit: a
+	/// precondition violation, the result modulo 2^N, or the nearest value
+	enum class OnOverflow { Trap, Wrap, Saturate };
+
 	struct generate_code_state {
 		llvm::LLVMContext ctx{ };
 		llvm::IRBuilder<> builder{ ctx };
@@ -158,6 +165,23 @@ namespace daw::basically::compile {
 		check::program const *prog = nullptr;
 		/// The most bytes a local can have; see compile_options
 		std::uint64_t stack_limit = 65536;
+		/// What +, -, *, / and % do on overflow; see compile_options
+		bool trap_overflow = true;
+		/// Whether precondition violations print what they are; see
+		/// compile_options
+		bool trap_messages = true;
+		/// The source files, numbered by ast::SourceFile
+		std::vector<std::string> source_paths{ };
+		/// In one of the library's functions, where the program called the library
+		/// from: a hidden last parameter, so that a precondition violation in it
+		/// can say.  Otherwise null
+		llvm::Value *caller_place = nullptr;
+		/// Functions that something other than call_with calls, such as C, so they
+		/// have no hidden parameter for that
+		std::set<ast::ASTNodeStatementFunctionUser const *> called_directly{ };
+		/// The constants that say where, by their text, and the texts
+		std::map<std::pair<std::string, std::string>, llvm::Constant *> places{ };
+		std::map<std::string, llvm::Constant *> texts{ };
 		/// Whether the IR is for compile-time evaluation; see compile_options
 		bool evaluating = false;
 		/// For compile-time evaluation: calls the handler that ends it, saying
@@ -580,7 +604,30 @@ namespace daw::basically::compile {
 
 		/// Terminates the program when condition is true: a precondition
 		/// violation
-		void trap_if( llvm::Value *condition, daw::string_view name );
+		/// The name is of the check, and what is the message, when the name does
+		/// not say enough
+		void trap_if( llvm::Value *condition, daw::string_view name, std::string const &what = { } );
+
+		/// Prints what a precondition violation is, and where, and stops the
+		/// program.  Does not end the block
+		void trap( std::string const &what );
+		/// Whether a function has the hidden parameter for caller_place
+		[[nodiscard]] bool passes_place( ast::ASTNodeStatementFunctionUser const &f ) const;
+		/// Where the program is, for a precondition violation here, or in callee
+		/// when it is one of the library's functions.  Null when not known
+		[[nodiscard]] llvm::Constant *known_place( ast::ASTNodeStatementFunctionUser const *callee );
+		[[nodiscard]] llvm::Value *place( ast::ASTNodeStatementFunctionUser const *callee = nullptr );
+		/// A constant C string
+		[[nodiscard]] llvm::Constant *text_constant( std::string const &text );
+
+		/// Arithmetic on two integers, or each lane of two vectors of them, of
+		/// type t.  Division by zero is always a precondition violation
+		[[nodiscard]] llvm::Value *integer_arithmetic( ArithmeticOp op, OnOverflow mode, check::TypePtr t,
+		                                               llvm::Value *l, llvm::Value *r );
+
+		/// Whether that arithmetic has a result that does not fit in t
+		[[nodiscard]] llvm::Value *arithmetic_overflows( ArithmeticOp op, check::TypePtr t, llvm::Value *l,
+		                                                 llvm::Value *r );
 
 		/// Whether the current block already ends in a branch or return, so that
 		/// code after it is unreachable

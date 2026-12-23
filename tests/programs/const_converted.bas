@@ -62,7 +62,7 @@ function Main( args as String[] ) as Int32
 	std.io.println( "{} {}", Narrow( 3 ), Narrow( n as Int32 ) )
 	std.io.println( "{} {} {}", Which( 3 ), Which( 4 ), Which( n ) )
 	const negative = -7 as Int8
-	const wrapped = letter + 100 as UInt8
+	const wrapped = letter.add_wrapped( 100 )
 	std.io.println( "{} {} {}", letter, negative, wrapped )
 	return 0
 endfunction

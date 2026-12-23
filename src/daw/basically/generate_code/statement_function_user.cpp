@@ -187,6 +187,36 @@ namespace daw::basically::ast {
 		}
 
 		/// A system call: the number and six arguments go in the registers the
+		struct arithmetic_intrinsic_info {
+			compile::ArithmeticOp op;
+			compile::OnOverflow mode;
+		};
+
+		/// add_wrapped, div_saturated, and so on, or empty for any other intrinsic
+		[[nodiscard]] std::optional<arithmetic_intrinsic_info> arithmetic_intrinsic( std::string_view name ) {
+			using compile::ArithmeticOp;
+			using compile::OnOverflow;
+			constexpr std::pair<std::string_view, ArithmeticOp> ops[] = { { "add_", ArithmeticOp::Add },
+			                                                              { "sub_", ArithmeticOp::Subtract },
+			                                                              { "mul_", ArithmeticOp::Multiply },
+			                                                              { "div_", ArithmeticOp::Divide },
+			                                                              { "rem_", ArithmeticOp::Remainder } };
+			constexpr std::pair<std::string_view, OnOverflow> modes[] = { { "checked", OnOverflow::Trap },
+			                                                              { "wrapped", OnOverflow::Wrap },
+			                                                              { "saturated", OnOverflow::Saturate } };
+			for( auto const &[prefix, op] : ops ) {
+				if( not name.starts_with( prefix ) ) {
+					continue;
+				}
+				for( auto const &[suffix, mode] : modes ) {
+					if( name.substr( prefix.size( ) ) == suffix ) {
+						return arithmetic_intrinsic_info{ op, mode };
+					}
+				}
+			}
+			return std::nullopt;
+		}
+
 		/// The math and vector intrinsics, on numbers or on each lane of vectors.
 		/// Returns false for any other intrinsic
 		[[nodiscard]] bool generate_math( compile::generate_code_state &state,
@@ -235,6 +265,57 @@ namespace daw::basically::ast {
 				                : is_signed ? ( is_min ? llvm::Intrinsic::smin : llvm::Intrinsic::smax )
 				                            : ( is_min ? llvm::Intrinsic::umin : llvm::Intrinsic::umax );
 				return intrinsic( id, { arg( 0 ), arg( 1 ) } );
+			}
+			if( auto const known = arithmetic_intrinsic( name ); known ) {
+				return give( state.integer_arithmetic( known->op, known->mode, t, arg( 0 ), arg( 1 ) ) );
+			}
+			if( name == "count_ones" ) {
+				return give( b.CreateZExtOrTrunc( b.CreateUnaryIntrinsic( llvm::Intrinsic::ctpop, arg( 0 ) ), func.getReturnType( ) ) );
+			}
+			if( name == "count_leading_zeros" or name == "count_trailing_zeros" ) {
+				// The width for a 0
+				auto const id = name == "count_leading_zeros" ? llvm::Intrinsic::ctlz : llvm::Intrinsic::cttz;
+				return give( b.CreateZExtOrTrunc( b.CreateBinaryIntrinsic( id, arg( 0 ), b.getFalse( ) ), func.getReturnType( ) ) );
+			}
+			if( name == "reverse_bits" ) {
+				return intrinsic( llvm::Intrinsic::bitreverse, { arg( 0 ) } );
+			}
+			if( name == "swap_bytes" ) {
+				return arg( 0 )->getType( )->getScalarType( )->isIntegerTy( 8 ) ? give( arg( 0 ) ) : intrinsic( llvm::Intrinsic::bswap, { arg( 0 ) } );
+			}
+			if( name == "as_unsigned" or name == "as_signed" ) {
+				return give( arg( 0 ) );
+			}
+			// How far to move the bits, of the value's type.  A vector's lanes can each
+			// have their own
+			auto count_for = [&]( llvm::Value *value ) {
+				auto *type = value->getType( );
+				auto *count = b.CreateSExtOrTrunc( arg( 1 ), arg( 1 )->getType( )->isVectorTy( ) ? type : type->getScalarType( ) );
+				if( auto *vector = llvm::dyn_cast<llvm::FixedVectorType>( type ); vector and not count->getType( )->isVectorTy( ) ) {
+					return b.CreateVectorSplat( vector->getNumElements( ), count );
+				}
+				return count;
+			};
+			if( name == "rotate_left" or name == "rotate_right" ) {
+				// A funnel shift takes the count modulo the width, a power of 2
+				auto *count = count_for( arg( 0 ) );
+				return intrinsic( name == "rotate_left" ? llvm::Intrinsic::fshl : llvm::Intrinsic::fshr,
+				                  { arg( 0 ), arg( 0 ), count } );
+			}
+			if( name == "shl_wrapped" or name == "shr_wrapped" ) {
+				auto *type = arg( 0 )->getType( );
+				auto *count = b.CreateAnd( count_for( arg( 0 ) ),
+				                           llvm::ConstantInt::get( type, type->getScalarSizeInBits( ) - 1U ) );
+				return give( name == "shl_wrapped" ? b.CreateShl( arg( 0 ), count )
+				             : is_signed           ? b.CreateAShr( arg( 0 ), count )
+				                                   : b.CreateLShr( arg( 0 ), count ) );
+			}
+			if( name == "keep_bits" ) {
+				auto *type = state.llvm_type( f.params[1]->checked_type );
+				auto *from = b.CreateLoad( state.llvm_type( t ), state.storage.at( f.params[0].get( ) ) );
+				b.CreateStore( b.CreateIntCast( from, type, is_signed ), state.storage.at( f.params[1].get( ) ) );
+				b.CreateRetVoid( );
+				return true;
 			}
 			if( name == "abs" ) {
 				if( is_float ) {
@@ -590,7 +671,7 @@ namespace daw::basically::ast {
 					  llvm::FunctionType::get( b.getVoidTy( ), { b.getPtrTy( ), b.getInt64Ty( ) }, false ) );
 					b.CreateCall( handler, { units.data, units.size } );
 				} else {
-					b.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+					state.trap( "precondition violation" );
 				}
 				b.CreateUnreachable( );
 				return;
@@ -605,7 +686,7 @@ namespace daw::basically::ast {
 			if( name == "trap" ) {
 				// A precondition violation terminates the program
 				func.addFnAttr( llvm::Attribute::NoReturn );
-				b.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+				state.trap( "precondition violation" );
 				b.CreateUnreachable( );
 				return;
 			}
@@ -752,19 +833,12 @@ namespace daw::basically::ast {
 				b.CreateRetVoid( );
 				return;
 			}
-			bool const is_signed = check::is_signed_integer( f.params[0]->checked_type );
-			auto const id =
-			  name == "add_overflows"
-			    ? ( is_signed ? llvm::Intrinsic::sadd_with_overflow
-			                  : llvm::Intrinsic::uadd_with_overflow )
-			  : name == "sub_overflows"
-			    ? ( is_signed ? llvm::Intrinsic::ssub_with_overflow
-			                  : llvm::Intrinsic::usub_with_overflow )
-			    : ( is_signed ? llvm::Intrinsic::smul_with_overflow
-			                  : llvm::Intrinsic::umul_with_overflow );
-			auto *result = b.CreateIntrinsic(
-			  id, { func.getArg( 0 )->getType( ) }, { func.getArg( 0 ), func.getArg( 1 ) } );
-			b.CreateRet( b.CreateExtractValue( result, 1 ) );
+			auto const op = name == "add_overflows"   ? compile::ArithmeticOp::Add
+			                : name == "sub_overflows" ? compile::ArithmeticOp::Subtract
+			                : name == "mul_overflows" ? compile::ArithmeticOp::Multiply
+			                                          : compile::ArithmeticOp::Divide;
+			b.CreateRet(
+			  state.arithmetic_overflows( op, f.params[0]->checked_type, func.getArg( 0 ), func.getArg( 1 ) ) );
 		}
 
 		/// How C passes or gives a struct by value, which depends on the target
@@ -1377,6 +1451,11 @@ namespace daw::basically::ast {
 			// Where it puts an error
 			state.error_slot = func->getArg( next_arg++ );
 			state.error_slot->setName( "error" );
+		}
+		state.caller_place = nullptr;
+		if( state.passes_place( *this ) ) {
+			state.caller_place = func->getArg( next_arg++ );
+			state.caller_place->setName( "place" );
 		}
 
 		state.debug_line( line );

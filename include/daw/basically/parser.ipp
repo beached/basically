@@ -175,6 +175,12 @@ namespace daw::basically::parser {
 		// Types
 		// ****************************************************************
 
+		[[nodiscard]] constexpr bool is_integer_name( std::string_view name ) {
+			constexpr std::string_view names[] = { "Int8",  "Int16",  "Int32",  "Int64",  "Int128",
+			                                       "UInt8", "UInt16", "UInt32", "UInt64", "UInt128" };
+			return std::find( std::begin( names ), std::end( names ), name ) != std::end( names );
+		}
+
 		/// A name that starts with a namespace, or an ALIAS of one, is the whole
 		/// dotted name, e.g. std.io.File.  first has been consumed
 		[[nodiscard]] std::string qualified_name( lexer_range &lex_parts, parser_state const &state,
@@ -227,6 +233,13 @@ namespace daw::basically::parser {
 				       lex_parts[1].type == LexTypes::Identifier and lex_parts[2].type != LexTypes::LeftBracket ) {
 					take_part( );
 				}
+			}
+			// Int32.Max and Int32.Min, or those of an ALIAS of a type
+			if( is_member and lex_parts[0].type == LexTypes::Dot and
+			    ( lex_parts[1].part == "Max" or lex_parts[1].part == "Min" ) and
+			    lex_parts[2].type != LexTypes::LeftBracket and not state.locals.contains( first ) and
+			    ( is_integer_name( first ) or state.alias_names.contains( first ) ) ) {
+				take_part( );
 			}
 			// Class.name, for a CONST in a class
 			if( lex_parts[0].type == LexTypes::Dot and lex_parts[1].type == LexTypes::Identifier and
@@ -1187,6 +1200,8 @@ namespace daw::basically::parser {
 				return parse_type( lex_parts, state );
 			}( );
 			expect_end_of_statement( lex_parts );
+			state.alias_names.insert( state.prefix( ) + name->identifier );
+			state.alias_names.insert( name->identifier );
 			return daw::make_unique<ast::ASTNodeStatementAlias>(
 			  std::move( name ), std::move( aliased_to ) );
 		}

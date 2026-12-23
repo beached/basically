@@ -160,6 +160,22 @@ foreach( test_source ${PROGRAM_TESTS} )
 		                  -P "${CMAKE_SOURCE_DIR}/tests/run_program.cmake" )
 	endif()
 endforeach( )
+# The examples compile, run, and print the same with and without the optimizer
+file( GLOB EXAMPLES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/examples/*.bas" )
+foreach( example_source ${EXAMPLES} )
+	get_filename_component( example_name "${example_source}" NAME_WE )
+	set( same_as "" )
+	if( example_name STREQUAL "mandelbrot_tasks" )
+		set( same_as "-DSAME_AS=${CMAKE_SOURCE_DIR}/examples/mandelbrot.bas" )
+	endif()
+	add_test( NAME example.${example_name}
+	          COMMAND "${CMAKE_COMMAND}"
+	                  "-DCOMPILER=$<TARGET_FILE:${PROJECT_NAME}>"
+	                  "-DSOURCE=${example_source}"
+	                  "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/examples/${example_name}"
+	                  ${same_as}
+	                  -P "${CMAKE_SOURCE_DIR}/tests/example.cmake" )
+endforeach()
 # Debug information, checked in gdb when it is installed
 find_program( GDB_EXECUTABLE gdb )
 if( GDB_EXECUTABLE )

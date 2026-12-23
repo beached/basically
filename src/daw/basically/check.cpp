@@ -1902,6 +1902,35 @@ namespace daw::basically::check {
 				return globals.find_alias( name );
 			}
 
+			/// The CONSTs that Int32.Min, Int32.Max and so on are
+			std::map<std::pair<TypePtr, bool>, ASTNodeStatementConst const *> integer_limits{ };
+
+			/// The highest, or lowest, value of an integer type
+			[[nodiscard]] ASTNodeStatementConst const *integer_limit( TypePtr t, bool highest ) {
+				auto &result = integer_limits[{ t, highest }];
+				if( not result ) {
+					auto const info = get_type_info( t );
+					bool const is_signed = info.kind == TypeKind::SignedInteger;
+					// 2^( bits - 1 ), which is the magnitude of the lowest signed value
+					auto const top = daw::uint128_t{ 1 } << ( info.bits - 1U );
+					auto const where = ASTNodeExpressionTypeName( t->identifier );
+					auto literal = unsigned_literal( highest ? ( is_signed ? top - 1U : ( top - 1U ) + top )
+					                                 : is_signed ? top
+					                                             : daw::uint128_t{ 0 },
+					                                 where );
+					if( is_signed and not highest ) {
+						literal = daw::make_unique<ASTNodeExpressionOperatorCall>( "-", 0U, std::move( literal ) );
+					}
+					(void)check_expr( *literal, t );
+					auto c = daw::make_unique<ASTNodeStatementConst>( type_name( t ) + ( highest ? ".Max" : ".Min" ),
+					                                                  std::move( literal ) );
+					c->file = ast::SourceFile::Prelude;
+					result = c.get( );
+					prog.number_constants.push_back( std::move( c ) );
+				}
+				return result;
+			}
+
 			/// The CONST of a name in ( of ... ) that stands for a number, of T.N, or
 			/// that T's class has, or null
 			[[nodiscard]] ASTNodeStatementConst const *number_named( std::string const &name ) {
@@ -1920,9 +1949,28 @@ namespace daw::basically::check {
 				if( not t and not owner_name.empty( ) ) {
 					t = dotted_class_alias( owner_name );
 				}
+				auto const last = dot == std::string::npos ? std::string( ) : name.substr( dot + 1 );
+				bool const is_limit = last == "Max" or last == "Min";
+				if( not t and is_limit ) {
+					// Int32.Max, or that of an ALIAS of it
+					t = find_type( owner_name, 0 );
+					if( t and is_enum( t ) and t->identifier == owner_name ) {
+						return nullptr;
+					}
+					if( auto const *ci = t ? class_of( t ) : nullptr; ci and constants_of( *ci->decl ) == owner_name ) {
+						return nullptr;
+					}
+				}
 				if( not t ) {
 					return nullptr;
 				}
+				if( is_limit and is_integer( t ) ) {
+					return integer_limit( t, last == "Max" );
+				}
+				fail_if( is_enum( t ) and find_const_of( t->identifier, last ),
+				         std::format( "{0} is another name for ENUM {1}, whose values are only named with its own: use "
+				                      "{1}.{2}",
+				                      owner_name, type_name( t ), last ) );
 				if( auto *ci = class_of( t ); ci and not is_array( t ) ) {
 					// T.name, a CONST of the class that T is
 					auto const owner = constants_of( *ci->decl );
@@ -2200,31 +2248,57 @@ namespace daw::basically::check {
 					}
 					return 1'000'000;
 				}
+				if( auto const *mc = dynamic_cast<ASTNodeExpressionMethodCall const *>( &e ); mc and mc->object_call ) {
+					return constant_extent( *mc->object_call );
+				}
+				auto const calculate = [&]( std::string_view name, ASTNodeExpression const &left,
+				                            ASTNodeExpression const &right ) -> std::optional<__int128> {
+					auto const l = constant_extent( left );
+					auto const r = constant_extent( right );
+					if( not l or not r ) {
+						return std::nullopt;
+					}
+					auto result = __int128{ 0 };
+					if( name == "+" ) {
+						result = *l + *r;
+					} else if( name == "-" ) {
+						result = *l - *r;
+					} else if( name == "*" ) {
+						result = *l * *r;
+					} else if( ( name == "/" or name == "%" ) and *r != 0 ) {
+						result = name == "/" ? *l / *r : *l % *r;
+					} else {
+						return std::nullopt;
+					}
+					if( result <= -limit or result >= limit ) {
+						return std::nullopt;
+					}
+					return result;
+				};
+				if( auto const *call = dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e );
+				    call and call->target and ast::is_system( call->target->file ) and call->params.size( ) == 2 and
+				    call->checked_type and is_integer( call->checked_type ) ) {
+					// n.add_wrapped( m ) and so on are like the operators when the result
+					// fits.  Others have to run
+					constexpr std::pair<std::string_view, std::string_view> members[] = { { "__integer_add_", "+" },
+					                                                                      { "__integer_sub_", "-" },
+					                                                                      { "__integer_mul_", "*" },
+					                                                                      { "__integer_div_", "/" },
+					                                                                      { "__integer_rem_", "%" } };
+					for( auto const &[prefix, name] : members ) {
+						auto const &called = call->target->name;
+						if( called.starts_with( prefix ) and
+						    is_one_of( std::string_view( called ).substr( prefix.size( ) ), { "checked", "wrapped", "saturated" } ) ) {
+							auto const result = calculate( name, *call->params[0], *call->params[1] );
+							return result and integer_fits( *result, call->checked_type ) ? result : std::nullopt;
+						}
+					}
+				}
 				auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e );
 				if( not op or not op->left or not op->right ) {
 					return std::nullopt;
 				}
-				auto const l = constant_extent( *op->left );
-				auto const r = constant_extent( *op->right );
-				if( not l or not r ) {
-					return std::nullopt;
-				}
-				auto result = __int128{ 0 };
-				if( op->identifier == "+" ) {
-					result = *l + *r;
-				} else if( op->identifier == "-" ) {
-					result = *l - *r;
-				} else if( op->identifier == "*" ) {
-					result = *l * *r;
-				} else if( ( op->identifier == "/" or op->identifier == "%" ) and *r != 0 ) {
-					result = op->identifier == "/" ? *l / *r : *l % *r;
-				} else {
-					return std::nullopt;
-				}
-				if( result <= -limit or result >= limit ) {
-					return std::nullopt;
-				}
-				return result;
+				return calculate( op->identifier, *op->left, *op->right );
 			}
 
 			/// std.refl.typeof( x ) and std.refl.elementtype( T ), with rank array
@@ -2270,6 +2344,9 @@ namespace daw::basically::check {
 					return std::any_of( std::begin( array_methods ), std::end( array_methods ), [&]( auto const &m ) {
 						return m.name == name and ( t->rank == 1 or not one_dimensional( m.method ) );
 					} );
+				}
+				if( has_integer_method( t, name ) ) {
+					return true;
 				}
 				auto *ci = class_of( t );
 				if( not ci ) {
@@ -2929,6 +3006,51 @@ namespace daw::basically::check {
 					                      f.name, shown( 0 ), shown( 1 ) ) );
 					return give( type_of( 0 ) );
 				}
+				if( name.ends_with( "_checked" ) or name.ends_with( "_wrapped" ) or name.ends_with( "_saturated" ) ) {
+					if( is_one_of( name.substr( 0, 4 ), { "add_", "sub_", "mul_", "div_", "rem_" } ) ) {
+						count( 2, "two values" );
+						fail_if( not numbers( type_of( 0 ) ) or not lane_is_integer( type_of( 0 ) ) or
+						           type_of( 0 ) != type_of( 1 ),
+						         std::format( "{} needs two integers or two vectors of them of the same type, not {} and {}",
+						                      f.name, shown( 0 ), shown( 1 ) ) );
+						return give( type_of( 0 ) );
+					}
+				}
+				if( is_one_of( name, { "count_ones", "count_leading_zeros", "count_trailing_zeros", "reverse_bits", "swap_bytes",
+				                       "as_unsigned", "as_signed" } ) ) {
+					count( 1, "an integer" );
+					auto const t = type_of( 0 );
+					fail_if( not numbers( t ) or not lane_is_integer( t ),
+					         std::format( "{} needs an integer or a vector of them, not a {}", f.name, shown( 0 ) ) );
+					if( name.starts_with( "count_" ) ) {
+						return give( is_vector( t ) ? t : prog.types.get( "Int64" ) );
+					}
+					if( name.starts_with( "as_" ) ) {
+						auto const lane = std::format( "{}Int{}", name == "as_unsigned" ? "U" : "", get_type_info( lane_type( t ) ).bits );
+						return give( is_vector( t )
+						               ? find_type( std::format( "std.simd.{}x{}", lane, get_type_info( t ).lanes ), 0 )
+						               : prog.types.get( lane ) );
+					}
+					return give( t );
+				}
+				if( is_one_of( name, { "rotate_left", "rotate_right", "shl_wrapped", "shr_wrapped" } ) ) {
+					count( 2, "an integer and an Int64" );
+					auto const t = type_of( 0 );
+					fail_if( not numbers( t ) or not lane_is_integer( t ) or
+					           not( type_of( 1 ) == prog.types.get( "Int64" ) or ( is_vector( t ) and type_of( 1 ) == t ) ),
+					         std::format( "{} needs an integer or a vector of them, and an Int64 or a vector of the same type, "
+					                      "not {} and {}",
+					                      f.name, shown( 0 ), shown( 1 ) ) );
+					return give( type_of( 0 ) );
+				}
+				if( name == "keep_bits" ) {
+					count( 2, "an integer and a MUTABLE one" );
+					auto const whole = [&]( TypePtr t ) { return numbers( t ) and lane_is_integer( t ); };
+					fail_if( not whole( type_of( 0 ) ) or not whole( type_of( 1 ) ) or not f.params[1]->is_mutable or
+					           lanes_of( type_of( 0 ) ) != lanes_of( type_of( 1 ) ),
+					         std::format( "{} needs an integer and a MUTABLE one, not {} and {}", f.name, shown( 0 ), shown( 1 ) ) );
+					return give( nullptr );
+				}
 				if( name == "abs" ) {
 					count( 1, "a value" );
 					fail_if( not numbers( type_of( 0 ) ) or lane_kind( type_of( 0 ) ) == TypeKind::UnsignedInteger,
@@ -3159,7 +3281,7 @@ namespace daw::basically::check {
 					                      describe, type_name( f.params[0]->checked_type ) ) );
 					return;
 				}
-				if( is_one_of( name, { "add_overflows", "sub_overflows", "mul_overflows" } ) ) {
+				if( is_one_of( name, { "add_overflows", "sub_overflows", "mul_overflows", "div_overflows" } ) ) {
 					fail_if( f.params.size( ) != 2 or
 					           f.params[0]->checked_type != f.params[1]->checked_type or
 					           not is_integer( f.params[0]->checked_type ) or
@@ -4758,6 +4880,15 @@ namespace daw::basically::check {
 			TypePtr check_call( ASTNodeExpressionFunctionCall &call, TypePtr hint ) {
 				if( call.object_call ) {
 					return check_expr( *call.object_call, hint );
+				}
+				if( auto const dot = call.identifier.rfind( '.' );
+				    dot != std::string::npos and is_integer_type_function( std::string_view( call.identifier ).substr( dot + 1 ) ) ) {
+					// T.try_from( n ), of a type that T stands for
+					if( auto const type = find_type( call.identifier.substr( 0, dot ), 0 ); has_integer_functions( type ) ) {
+						call.object_call =
+						  integer_type_call( type, std::string( call.identifier.substr( dot + 1 ) ), call.params, call );
+						return check_expr( *call.object_call, hint );
+					}
 				}
 				auto made = TypePtr( );
 				if( call.constructed and call.constructed->outer ) {
@@ -6730,6 +6861,221 @@ namespace daw::basically::check {
 				return check_expr( *m.object_call, nullptr );
 			}
 
+			/// What a member function of an integer is given
+			enum class IntegerArgument { None, SameType, Count };
+			/// The integers that have it
+			enum class IntegerSign { Either, Signed, Unsigned };
+
+			struct integer_method_info {
+				IntegerArgument argument;
+				IntegerSign sign;
+				/// Vectors of integers have it too, and it works lane by lane
+				bool of_vectors;
+			};
+
+			/// The member functions of integers: an operation, which can say what it
+			/// does when its result does not fit
+			[[nodiscard]] static std::optional<integer_method_info> integer_method( std::string_view name ) {
+				enum : unsigned { Plain = 1, Checked = 2, Wrapped = 4, Saturated = 8, Overflowing = 16, Try = 32, Modes = 62 };
+				struct entry {
+					std::string_view operation;
+					unsigned forms;
+					IntegerArgument argument;
+					IntegerSign sign;
+				};
+				using enum IntegerArgument;
+				using enum IntegerSign;
+				static constexpr entry operations[] = { { "add", Modes, SameType, Either },
+				                                        { "sub", Modes, SameType, Either },
+				                                        { "mul", Modes, SameType, Either },
+				                                        { "div", Modes, SameType, Either },
+				                                        { "rem", Modes, SameType, Either },
+				                                        { "negate", Modes, None, Signed },
+				                                        { "div_euclid", Plain | Modes, SameType, Either },
+				                                        { "rem_euclid", Plain | Modes, SameType, Either },
+				                                        { "pow", Plain | Modes, Count, Either },
+				                                        { "abs", Plain | Modes, None, Signed },
+				                                        { "shl", Checked | Wrapped | Overflowing | Try, Count, Either },
+				                                        { "shr", Checked | Wrapped | Overflowing | Try, Count, Either },
+				                                        { "unsigned_abs", Plain, None, Signed },
+				                                        { "abs_diff", Plain, SameType, Either },
+				                                        { "signum", Plain, None, Signed },
+				                                        { "is_positive", Plain, None, Signed },
+				                                        { "is_negative", Plain, None, Signed },
+				                                        { "as_unsigned", Plain | Try, None, Signed },
+				                                        { "as_exact_unsigned", Plain, None, Signed },
+				                                        { "as_signed", Plain | Try, None, Unsigned },
+				                                        { "as_exact_signed", Plain, None, Unsigned },
+				                                        { "count_ones", Plain, None, Either },
+				                                        { "count_zeros", Plain, None, Either },
+				                                        { "count_leading_ones", Plain, None, Either },
+				                                        { "count_leading_zeros", Plain, None, Either },
+				                                        { "count_trailing_ones", Plain, None, Either },
+				                                        { "count_trailing_zeros", Plain, None, Either },
+				                                        { "rotate_left", Plain, Count, Either },
+				                                        { "rotate_right", Plain, Count, Either },
+				                                        { "reverse_bits", Plain, None, Either },
+				                                        { "swap_bytes", Plain, None, Either },
+				                                        { "ilog2", Plain | Try, None, Either },
+				                                        { "is_power_of_two", Plain, None, Unsigned },
+				                                        { "next_power_of_two", Plain | Try, None, Unsigned } };
+				auto known = [&]( std::string_view operation, unsigned form ) -> std::optional<integer_method_info> {
+					for( auto const &e : operations ) {
+						if( e.operation == operation and ( e.forms & form ) != 0U ) {
+							return integer_method_info{ e.argument, e.sign,
+							                            ( form & ( Try | Overflowing ) ) == 0U };
+						}
+					}
+					return std::nullopt;
+				};
+				if( name.starts_with( "try_" ) ) {
+					return known( name.substr( 4 ), Try );
+				}
+				constexpr std::pair<std::string_view, unsigned> endings[] = { { "_checked", Checked },
+				                                                              { "_wrapped", Wrapped },
+				                                                              { "_saturated", Saturated },
+				                                                              { "_overflowing", Overflowing } };
+				for( auto const &[ending, form] : endings ) {
+					if( name.ends_with( ending ) ) {
+						return known( name.substr( 0, name.size( ) - ending.size( ) ), form );
+					}
+				}
+				return known( name, Plain );
+			}
+
+			[[nodiscard]] static bool has_sign( TypePtr t, IntegerSign sign ) {
+				switch( sign ) {
+				case IntegerSign::Either:
+					return true;
+				case IntegerSign::Signed:
+					return lane_is_signed( t );
+				case IntegerSign::Unsigned:
+					return not lane_is_signed( t );
+				}
+				return false;
+			}
+
+			/// Whether a type has the member function of integers called name
+			[[nodiscard]] static bool has_integer_method( TypePtr t, std::string_view name ) {
+				auto const info = integer_method( name );
+				if( not info or not t or not( is_integer( t ) or ( is_vector( t ) and lane_is_integer( t ) ) ) ) {
+					return false;
+				}
+				return ( info->of_vectors or not is_vector( t ) ) and has_sign( t, info->sign );
+			}
+
+			/// Int32.try_from( n ), and so on: functions of an integer type, which are
+			/// functions of the prelude given the type
+			[[nodiscard]] static bool is_integer_type_function( std::string_view name ) {
+				return is_one_of( name, { "try_from", "from_checked", "from_wrapped", "from_saturated", "from_overflowing",
+				                          "from_bytes_le", "from_bytes_be" } );
+			}
+
+			/// How many lanes a vector has, and 0 for a number
+			[[nodiscard]] static std::size_t lanes_of( TypePtr t ) {
+				return is_vector( t ) ? static_cast<std::size_t>( get_type_info( t ).lanes ) : 0U;
+			}
+
+			/// An integer, or a vector of integers
+			[[nodiscard]] static bool has_integer_functions( TypePtr t ) {
+				return t and ( is_integer( t ) or ( is_vector( t ) and lane_is_integer( t ) ) );
+			}
+
+			[[nodiscard]] ASTNodeExpressionPtr integer_type_call( TypePtr t, std::string_view name,
+			                                                      daw::vector<ASTNodeExpressionPtr> &params,
+			                                                      ASTNode const &where ) {
+				bool const bytes = name.starts_with( "from_bytes_" );
+				fail_if( is_vector( t ) and ( bytes or name == "try_from" or name == "from_overflowing" ),
+				         std::format( "{} is a function of integers, not of the vector {}", name, type_name( t ) ) );
+				auto const n = params.size( );
+				fail_if( n < 1U or n > ( bytes ? 2U : 1U ),
+				         std::format( "{}.{}() takes {}, not {}", type_name( t ), name,
+				                      bytes ? "bytes and where to start" : "1 argument", n ) );
+				if( not bytes ) {
+					auto const given = check_expr( *params[0], nullptr );
+					fail_if( is_vector( t ) and ( not has_integer_functions( given ) or lanes_of( given ) != lanes_of( t ) ),
+					         std::format( "{}.{}() needs a vector of {} integers, not a {}", type_name( t ), name, lanes_of( t ),
+					                      type_name( given ) ) );
+					fail_if( not is_vector( t ) and not is_integer( given ),
+					         std::format( "{}.{}() needs an integer, not a {}", type_name( t ), name, type_name( given ) ) );
+				}
+				auto args = daw::vector<ASTNodeExpressionPtr>( );
+				args.push_back( daw::make_unique<ASTNodeExpressionTypeName>( t->display_name( ) ) );
+				for( auto &p : params ) {
+					args.push_back( std::move( p ) );
+				}
+				params = daw::vector<ASTNodeExpressionPtr>( );
+				auto result = daw::make_unique<ASTNodeExpressionFunctionCall>( std::format( "__{}_{}", is_vector( t ) and name == "from_saturated" ? "vector" : "integer", name ), std::move( args ) );
+				result->line = where.line;
+				result->file = where.file;
+				return result;
+			}
+
+			/// n.add_wrapped( m ), and so on, which are functions of the prelude called
+			/// with the number and the argument
+			TypePtr check_integer_method( ASTNodeExpressionMethodCall &m, TypePtr t ) {
+				auto const info = integer_method( m.method );
+				fail_if( not info, std::format( "{} has no member function {}.  Those for arithmetic say what they do when the "
+				                                "result does not fit, such as add_checked, add_wrapped, add_saturated, "
+				                                "add_overflowing and try_add",
+				                                type_name( t ), m.method ) );
+				fail_if( not has_sign( t, info->sign ),
+				         std::format( "{} needs {} integer, not a {}", m.method,
+				                      info->sign == IntegerSign::Signed ? "a signed" : "an unsigned", type_name( t ) ) );
+				fail_if( is_vector( t ) and not info->of_vectors,
+				         std::format( "{} needs a number, not the vector {}", m.method, type_name( t ) ) );
+				auto const n = m.params.size( );
+				bool const takes_one = info->argument != IntegerArgument::None;
+				fail_if( n != ( takes_one ? 1U : 0U ),
+				         std::format( "{}() of a {} takes {}, not {}", m.method, type_name( t ),
+				                      takes_one ? "1 argument" : "no arguments", n ) );
+				auto args = daw::vector<ASTNodeExpressionPtr>( );
+				args.push_back( std::move( m.object ) );
+				if( takes_one ) {
+					auto &p = m.params[0];
+					// How far to shift or rotate, or a power, can be any integer
+					bool is_count = info->argument == IntegerArgument::Count;
+					auto wanted = is_count ? prog.types.get( "Int64" ) : t;
+					auto const given = check_expr( *p, wanted );
+					if( is_count and is_vector( t ) and given == t and not m.method.starts_with( "pow" ) ) {
+						// Each lane is moved by its own count
+						is_count = false;
+						wanted = t;
+					}
+					fail_if( is_count and not is_integer( given ),
+					         std::format( "The value of {}() needs an integer, not a {}", m.method, type_name( given ) ) );
+					if( not is_count and is_vector( t ) and given and is_integer( given ) ) {
+						// A number is used for every lane
+						auto const line = p->line;
+						auto const file = p->file;
+						auto value = daw::vector<ASTNodeExpressionPtr>( );
+						value.push_back( std::move( p ) );
+						p = daw::make_unique<ASTNodeExpressionFunctionCall>( t->display_name( ), std::move( value ) );
+						p->line = line;
+						p->file = file;
+						args.push_back( std::move( p ) );
+					} else {
+						if( not is_count ) {
+							require_convertible( given, t, std::format( "The value of {}()", m.method ) );
+						}
+						if( given != wanted or is_untyped_literal( *p ) ) {
+							auto const line = p->line;
+							auto const file = p->file;
+							p = daw::make_unique<ASTNodeExpressionConvert>(
+							  std::move( p ), daw::make_unique<ASTNodeExpressionTypeName>( wanted->display_name( ) ) );
+							p->line = line;
+							p->file = file;
+						}
+						args.push_back( std::move( p ) );
+					}
+				}
+				m.params = daw::vector<ASTNodeExpressionPtr>( );
+				m.object_call = daw::make_unique<ASTNodeExpressionFunctionCall>( "__integer_" + m.method, std::move( args ) );
+				m.object_call->line = m.line;
+				m.object_call->file = m.file;
+				return check_expr( *m.object_call, nullptr );
+			}
+
 			TypePtr check_array_method( ASTNodeExpressionMethodCall &m, TypePtr t ) {
 				if( is_prelude_array_method( m.method ) ) {
 					return check_prelude_array_method( m, t );
@@ -7103,9 +7449,20 @@ namespace daw::basically::check {
 							return check_expr( *p->object_call, hint );
 						}
 					}
+					if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( p->object.get( ) );
+					    id and is_integer_type_function( p->method ) and not names_a_value( id->identifier_name ) ) {
+						// Int32.try_from( n ), or that of an ALIAS of it
+						if( auto const type = find_type( id->identifier_name, 0 ); has_integer_functions( type ) ) {
+							p->object_call = integer_type_call( type, p->method, p->params, *p );
+							return check_expr( *p->object_call, hint );
+						}
+					}
 					auto t = check_expr( *p->object, nullptr );
 					if( t and ( is_array( t ) or is_fixed_array( t ) ) ) {
 						return check_array_method( *p, t );
+					}
+					if( t and ( is_integer( t ) or ( is_vector( t ) and lane_is_integer( t ) ) ) ) {
+						return check_integer_method( *p, t );
 					}
 					auto *ci = t ? class_of( t ) : nullptr;
 					fail_if( not ci, std::format( "Member functions of {} are not supported yet",

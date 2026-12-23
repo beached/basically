@@ -28,7 +28,7 @@ function Lowest( ) as Int128
 endfunction
 
 function AllBits( ) as UInt128
-	return 0 as UInt128 - 1 as UInt128
+	return ( 0 as UInt128 ).sub_wrapped( 1 )
 endfunction
 
 function Powers( ) as Int128[]
@@ -71,7 +71,7 @@ function Main( args as String[] ) as Int32
 	std.io.println( "{} {}", five as Int64, minus as Int64 )
 	' Compared with values worked out when the program runs
 	var n = args.size( ) - 1
-	std.io.println( "{} {} {} {}", highest = Power( 126 + n ) - 1 as Int128 + Power( 126 + n ), lowest = Highest( ) + Power( n ), all = AllBits( ), two64 = Power( 64 + n ) )
+	std.io.println( "{} {} {} {}", highest = Power( 126 + n ) - 1 as Int128 + Power( 126 + n ), lowest = Highest( ).add_wrapped( Power( n ) ), all = AllBits( ), two64 = Power( 64 + n ) )
 	std.io.println( "{} {} {}", powers.size( ), powers[1] = Power( 64 + n ), powers[2] = -Power( 100 + n ) )
 	std.io.println( "{} {}", pair.low = Lowest( ), pair.high = AllBits( ) )
 	var running = Power( 90 + n )

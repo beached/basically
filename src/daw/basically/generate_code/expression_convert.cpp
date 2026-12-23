@@ -11,9 +11,21 @@
 #include "daw/basically/compile/generate_code_state.h"
 
 #include <cmath>
+#include <format>
+#include <string>
+
 
 namespace daw::basically::ast {
 	namespace {
+		/// The message for a value that does not fit an integer type
+		[[nodiscard]] std::string does_not_fit( check::type_info to ) {
+			bool const is_signed = to.kind == check::TypeKind::SignedInteger;
+			if( not is_signed and to.kind != check::TypeKind::UnsignedInteger ) {
+				return { };
+			}
+			return std::format( "value does not fit {}Int{}", is_signed ? "" : "U", to.bits );
+		}
+
 		/// Terminates the program unless an integer fits in the target type.  The
 		/// comparison is made one bit wider than both types, where every value of
 		/// either fits
@@ -38,7 +50,7 @@ namespace daw::basically::ast {
 			auto *too_small =
 			  b.CreateICmpSLT( wide, llvm::ConstantInt::get( wide_type, min ) );
 			auto *too_big = b.CreateICmpSGT( wide, llvm::ConstantInt::get( wide_type, max ) );
-			state.trap_if( b.CreateOr( too_small, too_big ), "as.range" );
+			state.trap_if( b.CreateOr( too_small, too_big ), "as.range", does_not_fit( to ) );
 		}
 
 		/// Terminates the program unless a floating point value, truncated, fits in
@@ -54,7 +66,7 @@ namespace daw::basically::ast {
 			auto *low = to_signed ? b.CreateFCmpOGE( v, llvm::ConstantFP::get( type, -limit ) )
 			                      : b.CreateFCmpOGT( v, llvm::ConstantFP::get( type, -1.0 ) );
 			auto *high = b.CreateFCmpOLT( v, llvm::ConstantFP::get( type, limit ) );
-			state.trap_if( b.CreateNot( b.CreateAnd( low, high ) ), "as.range" );
+			state.trap_if( b.CreateNot( b.CreateAnd( low, high ) ), "as.range", does_not_fit( to ) );
 		}
 	} // namespace
 
