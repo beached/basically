@@ -296,6 +296,24 @@ b.append( 8 )                  ' b now has 11 elements
 a.resize( 20 )                 ' a keeps its 10 elements and gains 10 more
 ```
 
+#### Promising to write array elements
+
+Use `std.expert.will_write_promise` when you know which elements will be overwritten before use and the compiler cannot tell. It is available in any function. **The compiler trusts this promise. Reading an unwritten element has undefined behavior and can expose uninitialized memory.** This includes copying the array or passing it to code that reads those elements.
+
+```basic
+var foo = Int64[1000]
+std.expert.will_write_promise( foo, 0, 50 )
+for i = 0 to 50
+	foo[i] = i + 1
+next
+' foo[0] through foo[49] have been written. foo[50] through foo[999] are zero.
+```
+
+* The call must immediately follow `var name = T[count]` for the same one-dimensional array of numbers, Booleans, Bytes or Char8s. Explicit element initializers and classes are excluded.
+* The range starts at `first` and excludes `limit`, like `for ... to`. The program checks `0 <= first <= limit <= name.size()`. Elements outside the range keep their default values.
+* Use integer literals, names or the array's `size()` for the bounds. Compute more complex bounds before declaring the array. To promise the whole array, use `std.expert.will_write_promise( foo, 0, foo.size() )`.
+* The compiler does not check that the writes happen. Account for short writes, errors and early exits before making a promise. Omit the call to keep normal initialization.
+
 #### Multidimensional Arrays
 * `Type[,]` has two dimensions, `Type[,,]` three, and so on.  Its elements are together in memory, with the last index changing fastest, and `a[i, j]` takes one index for each dimension.  Each is checked against the size of its dimension
 * A literal has a level of braces for each dimension and needs its type: `{ { 1, 2 }, { 3, 4 } } as Int64[,]`.  Every row has the same number of elements.  Without the type it is an array of arrays

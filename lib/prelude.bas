@@ -39,6 +39,12 @@ namespace std
 	declare function compile_error intrinsic "compile_error" ( message as String )
 endnamespace
 
+namespace std.optimization
+	' Immediately after VAR values = T[n].  The caller must write each element
+	' from first up to but excluding limit before anything reads it.
+	declare function will_write_promise intrinsic "will_write_promise" ( values mutable, first as Int64, limit as Int64 )
+endnamespace
+
 namespace std.refl
 	' stack_trace is a function in this file.  The rest are queries the compiler answers when
 	' compiling: typeof, typename,

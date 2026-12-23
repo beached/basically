@@ -45,6 +45,9 @@ namespace daw::basically::ast {
 		/// Set by the checking pass when this creates an array, e.g. Int32[10]:
 		/// the element type.  Null when it indexes an array
 		ASTNodeExpressionTypeName const *created_element = nullptr;
+		/// The immediately following will_write_promise initializes the
+		/// elements outside its range instead of initializing them here.
+		bool deferred_initialization = false;
 		/// For an element of a class, its OPERATOR [] and OPERATOR []=, set by the
 		/// checking pass.  setter is null when the class has none that matches
 		ASTNodeStatementFunctionUser const *getter = nullptr;

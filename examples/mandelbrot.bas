@@ -9,12 +9,12 @@
 alias simd = std.simd
 
 const iterations = 50
-' Pixels are only tested for having all escaped once in this many iterations
+' When checking for early escape, test once per batch
 const batch = 5
 
 ' The 8 pixels at cr + ci * i, the first in the highest bit.  Pixels that
 ' escape never come back, so testing them at the end is enough
-function Pixels( cr as simd.Float64x8, ci as Float64 ) as Byte
+function Pixels( cr as simd.Float64x8, ci as Float64, checkEscape as Boolean const ) as Byte
 	var zr as simd.Float64x8
 	var zi as simd.Float64x8
 	var rr as simd.Float64x8
@@ -26,7 +26,7 @@ function Pixels( cr as simd.Float64x8, ci as Float64 ) as Byte
 			rr = zr * zr
 			ii = zi * zi
 		next
-		if not simd.any( rr + ii <= 4.0 ) then
+		if checkEscape and not simd.any( rr + ii <= 4.0 ) then
 			return 0 as UInt8 as Byte
 		endif
 	next
@@ -34,12 +34,20 @@ function Pixels( cr as simd.Float64x8, ci as Float64 ) as Byte
 	return simd.sum( simd.select( rr + ii <= 4.0, bits, simd.Int64x8( 0 ) ) ) as UInt8 as Byte
 endfunction
 
-function Row( y as Int64, size as Int64, row as Byte[] mutable )
-	var scale = 2.0 / size as Float64
+function Row( y as Int64, scale as Float64, xs as simd.Float64x8[], row as Byte[] mutable )
 	var ci = y as Float64 * scale - 1.0
-	var lanes = simd.Float64x8( 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0 )
+	' Skip early escape tests when the previous byte had pixels in the set
+	var checkEscape = true
 	for n = 0 to row.size( )
-		row[n] = Pixels( ( lanes + ( n * 8 ) as Float64 ) * scale - 1.5, ci )
+		var cr = xs[n]
+		var pixels as Byte
+		if checkEscape then
+			pixels = Pixels( cr, ci, true )
+		else
+			pixels = Pixels( cr, ci, false )
+		endif
+		row[n] = pixels
+		checkEscape = ( pixels as UInt8 ) = 0
 	next
 endfunction
 
@@ -56,10 +64,18 @@ function Main( args as String[] ) as Int32
 		return 1
 	endif
 
+	' The real coordinates are the same for every row
+	var lanes = simd.Float64x8( 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0 )
+	var scale = 2.0 / size as Float64
+	var xs = simd.Float64x8[( size + 7 ) / 8]
+	for n = 0 to xs.size( )
+		xs[n] = ( lanes + ( n * 8 ) as Float64 ) * scale - 1.5
+	next
+
 	std.io.out.println( "P4\n{} {}", size, size )
-	var row = Byte[( size + 7 ) / 8]
+	var row = Byte[xs.size( )]
 	for y = 0 to size
-		Row( y, size, row )
+		Row( y, scale, xs, row )
 		' The pixels are bytes, not text
 		std.io.out.write_bytes( row )
 	next

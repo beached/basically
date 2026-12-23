@@ -743,6 +743,25 @@ namespace daw::basically::ast {
 				b.CreateRetVoid( );
 				return;
 			}
+			if( name == "will_write_promise" ) {
+				auto const t = f.params[0]->checked_type;
+				auto *array = state.storage.at( f.params[0].get( ) );
+				auto *size = state.array_size( t, array );
+				auto *first = func.getArg( 1 );
+				auto *limit = func.getArg( 2 );
+				// Unsigned comparisons also reject either bound being negative.
+				state.trap_if( b.CreateOr( b.CreateICmpUGT( first, limit ), b.CreateICmpUGT( limit, size ) ),
+				               "array.promise", "will_write_promise requires 0 <= first <= limit <= size()" );
+				auto *data = state.array_data( t, array );
+				auto *value = state.default_value( state.element_of( t ) );
+				auto init = [&]( llvm::Value *i ) {
+					b.CreateStore( value, state.element_at( t, data, i ) );
+				};
+				state.for_range( b.getInt64( 0 ), first, false, init );
+				state.for_range( limit, size, false, init );
+				b.CreateRetVoid( );
+				return;
+			}
 			if( name == "array_handle" ) {
 				b.CreateRet( state.array_data( f.params[0]->checked_type, state.storage.at( f.params[0].get( ) ) ) );
 				return;

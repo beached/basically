@@ -3289,6 +3289,16 @@ namespace daw::basically::check {
 					         describe + " takes seven Int64s and gives an Int64" );
 					return;
 				}
+				if( name == "will_write_promise" ) {
+					fail_if( not ast::is_system( f.file ), describe + " is only for the prelude" );
+					auto const t = f.params[0]->checked_type;
+					auto const element = is_array( t ) ? prog.types.element_of( t ) : nullptr;
+					fail_if( not element or t->rank != 1 or
+					           not( is_numeric( element ) or is_boolean( element ) or
+					                element == prog.types.get( "Byte" ) or element == prog.types.get( "Char8" ) ),
+					         "std.expert.will_write_promise needs a one-dimensional array of numbers, Booleans, Bytes or Char8s" );
+					return;
+				}
 				if( name == "array_address" ) {
 					fail_if( f.params.size( ) != 1 or not f.params[0]->is_mutable or
 					           not is_array( f.params[0]->checked_type ) or
@@ -5094,6 +5104,8 @@ namespace daw::basically::check {
 					call.known_from_types = true;
 				}
 				call.target = specialize( *target, args );
+				fail_if( call.target->intrinsic == "will_write_promise" and statement_expression != &call,
+				         "std.expert.will_write_promise must be a standalone statement" );
 				return call.target->checked_result_type;
 			}
 
@@ -8669,7 +8681,30 @@ namespace daw::basically::check {
 				}
 			}
 
-			void check_stmt( ASTNode &n ) {
+			ASTNodeExpression const *statement_expression = nullptr;
+
+			// Only the declaration immediately before this statement may defer
+			// initialization.  No expression evaluating a bound may read an element
+			// or run user code while the prefix and suffix are still uninitialized.
+			void check_write_promise( ASTNodeExpressionFunctionCall const &call, ASTNode const *previous ) {
+				auto const *var = dynamic_cast<ASTNodeStatementVar const *>( previous );
+				auto const *id = dynamic_cast<ASTNodeIdentifier const *>( call.params[0].get( ) );
+				auto *create = var ? dynamic_cast<ASTNodeExpressionIndex *>( var->rhs.get( ) ) : nullptr;
+				fail_if( not create or not create->created_element or not id or id->declaration != var,
+				         "std.expert.will_write_promise must immediately follow VAR of the same array made with T[count]" );
+				for( auto n : { 1U, 2U } ) {
+					auto const *arg = call.params[n].get( );
+					auto const *method = dynamic_cast<ASTNodeExpressionMethodCall const *>( arg );
+					auto const *object = method ? dynamic_cast<ASTNodeIdentifier const *>( method->object.get( ) ) : nullptr;
+					fail_if( not is_untyped_literal( *arg ) and not dynamic_cast<ASTNodeIdentifier const *>( arg ) and
+					           not( object and object->declaration == var and method->array_method == ArrayMethod::Size and
+					                method->params.empty( ) ),
+					         "A will_write_promise bound must be an integer literal, a name or the array's size()" );
+				}
+				create->deferred_initialization = true;
+			}
+
+			void check_stmt( ASTNode &n, ASTNode const *preceding = nullptr ) {
 				checked_expressions.clear( );
 				auto const here = impl::location_scope( n.line, n.file );
 				if( auto *p = dynamic_cast<ASTNodeBlock *>( &n ); p ) {
@@ -8700,7 +8735,7 @@ namespace daw::basically::check {
 							                   "can never run",
 							                   node_kind( *item ) ) );
 						}
-						check_stmt( *item );
+						check_stmt( *item, previous );
 						previous = item.get( );
 					}
 					ctx->scopes.pop_back( );
@@ -8869,7 +8904,13 @@ namespace daw::basically::check {
 					return;
 				}
 				if( auto *p = dynamic_cast<ASTNodeExpression *>( &n ); p ) {
+					auto const *saved = std::exchange( statement_expression, p );
 					(void)check_expr( *p, nullptr );
+					statement_expression = saved;
+					if( auto const *call = dynamic_cast<ASTNodeExpressionFunctionCall const *>( p );
+					    call and call->target and call->target->intrinsic == "will_write_promise" ) {
+						check_write_promise( *call, preceding );
+					}
 					return;
 				}
 				fail( std::format( "A {} statement is not supported yet", node_kind( n ) ) );

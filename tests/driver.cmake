@@ -64,6 +64,18 @@ endforeach()
 expect_in( attributes.ll "nounwind uwtable" )
 expect_in( hello_world.s ".cfi_startproc" )
 
+# No implicit zero fill before an opaque producer that promises a full write.
+execute_process( COMMAND "${COMPILER}" --emit-llvm -O3 -o promise.ll "${CMAKE_CURRENT_LIST_DIR}/driver/will_write_promise.bas"
+                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "will_write_promise.bas failed: ${errors}" )
+endif()
+expect_in( promise.ll "@Produce(" )
+file( READ "${WORK_DIR}/promise.ll" content )
+if( content MATCHES "@calloc|@llvm.memset|store i64 0," )
+	message( FATAL_ERROR "The promised range is still zero initialized" )
+endif()
+
 # A loop that may never end is not taken to reach the violation after it
 execute_process( COMMAND "${COMPILER}" --emit-llvm -O2 -o endless.ll "${CMAKE_CURRENT_LIST_DIR}/driver/endless.bas"
                  WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )

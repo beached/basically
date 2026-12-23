@@ -962,6 +962,12 @@ namespace daw::basically::compile {
 			          : default_value( element );
 		}
 		auto *data = allocate_elements( t, count );
+		// Never expose uninitialized compiler memory during constant evaluation.
+		if( create.deferred_initialization and not evaluating ) {
+			store_array( dest, data, count, count );
+			terminate( t, dest );
+			return;
+		}
 		for_range( llvm::ConstantInt::get( i64, 0 ), count, false, [&]( llvm::Value *i ) {
 			auto *p = element_at( t, data, i );
 			if( value ) {
