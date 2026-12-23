@@ -3774,6 +3774,86 @@ namespace daw::basically::check {
 				                      f.name, type_name( result ) ) );
 			}
 
+			// The same expression runs on both sides of the call. Only accept
+			// operations that read the bound values without invoking user code.
+			void contract_reads( ASTNodeStatementFunctionUser::Contract &clause, ASTNodeExpression const &e ) {
+				if( dynamic_cast<ASTNodeExpressionValue const *>( &e ) ) {
+					return;
+				}
+				if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &e ) ) {
+					if( auto const *p = dynamic_cast<ASTNodeStatementFunctionParam const *>( id->declaration ) ) {
+						clause.parameters.push_back( p );
+						return;
+					}
+					if( dynamic_cast<ASTNodeStatementConst const *>( id->declaration ) or
+					    id->declaration == ctx->function or prog.member_of.contains( id->declaration ) ) {
+						return;
+					}
+				}
+				if( auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e ); op and not op->target ) {
+					if( op->left ) {
+						contract_reads( clause, *op->left );
+					}
+					contract_reads( clause, *op->right );
+					return;
+				}
+				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ) ) {
+					return contract_reads( clause, *b->expression );
+				}
+				if( auto const *c = dynamic_cast<ASTNodeExpressionConvert const *>( &e );
+				    c and not c->target and not c->constructor and not c->function and
+				    is_numeric( c->checked_type ) and is_numeric( c->expression->checked_type ) ) {
+					return contract_reads( clause, *c->expression );
+				}
+				if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( &e ) ) {
+					return contract_reads( clause, *m->object );
+				}
+				if( auto const *m = dynamic_cast<ASTNodeExpressionMethodCall const *>( &e );
+				    m and m->array_method == ArrayMethod::Size and m->params.empty( ) ) {
+					return contract_reads( clause, *m->object );
+				}
+				if( auto const *i = dynamic_cast<ASTNodeExpressionIndex const *>( &e );
+				    i and not i->getter and not i->created_element ) {
+					contract_reads( clause, *i->target );
+					for( auto const &index : i->indices ) {
+						contract_reads( clause, *index );
+					}
+					return;
+				}
+				fail( "Pre and Post require read-only expressions using built-in operations" );
+			}
+
+			void check_contracts( ASTNodeStatementFunctionUser &f, bool post ) {
+				for( auto &c : f.contracts ) {
+					if( c.post != post ) {
+						continue;
+					}
+					auto const here = impl::location_scope( c.condition->line, c.condition->file );
+					fail_if( f.is_constructor or f.is_destructor or lambda_class_of( f ),
+					         "Contracts require a named function or method" );
+					ctx->scopes.emplace_back( );
+					// Constant specializations rename the argument and put a CONST
+					// in the body. Contracts still refer to the actual argument.
+					for( auto const &p : f.params ) {
+						constexpr auto prefix = std::string_view( "$const." );
+						if( p->name.starts_with( prefix ) ) {
+							declare( p->name.substr( prefix.size( ) ), p.get( ) );
+						}
+					}
+					if( post and f.checked_result_type ) {
+						if( not f.contract_result ) {
+							f.contract_result = daw::make_unique<ASTNodeStatementFunctionParam>( "Result" );
+							f.contract_result->checked_type = f.checked_result_type;
+						}
+						declare( f.contract_result->name, f.contract_result.get( ) );
+					}
+					auto const boolean = prog.types.get( "Boolean" );
+					fail_if( check_expr( *c.condition, boolean ) != boolean, "Pre and Post require a Boolean" );
+					contract_reads( c, *c.condition );
+					ctx->scopes.pop_back( );
+				}
+			}
+
 			void check_function( ASTNodeStatementFunctionUser &f ) {
 				auto const here = impl::location_scope( f.line, f.file );
 				if( not f.foreign_name.empty( ) ) {
@@ -3805,7 +3885,9 @@ namespace daw::basically::check {
 				for( auto const &param : f.params ) {
 					declare( param->name, param.get( ) );
 				}
+				check_contracts( f, false );
 				check_stmt( *f.body );
+				check_contracts( f, true );
 				ctx = saved;
 				states[&f] = CheckState::Done;
 				prog.functions.push_back( &f );
@@ -8647,6 +8729,13 @@ namespace daw::basically::check {
 					ctx->scopes.pop_back( );
 				}
 				if( t.finally_body ) {
+					// A RETURN checks Post before leaving its scopes. FINALLY can
+					// still change what the caller sees, including through aliases.
+					for( auto &c : ctx->function->contracts ) {
+						if( c.post ) {
+							c.caller_visible = false;
+						}
+					}
 					fail_if( leaves( t.finally_body.get( ), false ),
 					         "A FINALLY cannot RETURN, or BREAK or CONTINUE out of it, as it also "
 					         "runs while an error leaves" );
@@ -9758,6 +9847,14 @@ namespace daw::basically::check {
 				for( auto const *cf : prog.functions ) {
 					auto &f = const_cast<ASTNodeStatementFunctionUser &>( *cf );
 					for( auto &param : f.params ) {
+						// A changed private copy has no corresponding value at the call site.
+						for( auto &c : f.contracts ) {
+							if( c.post and not param->is_mutable and
+							    std::ranges::find( c.parameters, param.get( ) ) != c.parameters.end( ) and
+							    changes( f.body.get( ), param.get( ), f ) ) {
+								c.caller_visible = false;
+							}
+						}
 						param->needs_copy = is_object( param->checked_type ) and
 						                    not param->is_mutable and
 						                    changes( f.body.get( ), param.get( ), f );
@@ -10583,7 +10680,10 @@ namespace daw::basically::check {
 					add( v, static_cast<ASTNodeStatementVar const *>( v )->checked_type );
 				}
 				for( auto const &p : f.params ) {
-					if( not p->is_mutable ) {
+					bool const needed = std::ranges::any_of( f.contracts, [&]( auto const &c ) {
+						return c.post and std::ranges::find( c.parameters, p.get( ) ) != c.parameters.end( );
+					} );
+					if( not p->is_mutable and not needed ) {
 						add( p.get( ), p->checked_type );
 					}
 				}

@@ -540,6 +540,11 @@ namespace daw::basically::compile {
 		/// register, so that a caller only looks at the error slot, which is in
 		/// memory, to CATCH the error
 		[[nodiscard]] llvm::Type *result_type( ast::ASTNodeStatementFunctionUser const &f );
+		/// With arguments, emit the caller side. Otherwise use the function's own storage.
+		void emit_contracts( ast::ASTNodeStatementFunctionUser const &f, bool post,
+		                     llvm::Value *result = nullptr,
+		                     std::vector<llvm::Value *> const *arguments = nullptr,
+		                     llvm::Value *me = nullptr );
 		/// Returns from the current function with its result, or null for none
 		void give_result( llvm::Value *result );
 		/// Returns from a function that can throw, with an error in the slot
@@ -593,7 +598,8 @@ namespace daw::basically::compile {
 		[[nodiscard]] std::vector<llvm::Value *>
 		argument_values( ast::ASTNodeStatementFunctionUser const &f,
 		                 std::vector<ast::ASTNodeExpression const *> const &args,
-		                 ast::ASTNode const *me_root = nullptr, bool owned = false );
+		                 ast::ASTNode const *me_root = nullptr, bool owned = false,
+		                 llvm::Value *me = nullptr );
 		/// Calls f with arguments from argument_values, as call does.  Unless
 		/// they are owned, f is given its own copy of those for the parameters it
 		/// owns

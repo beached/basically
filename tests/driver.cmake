@@ -295,6 +295,30 @@ if( content MATCHES "@\"(square[(]|lambda at line [0-9]+[.][(][)])" )
 	message( FATAL_ERROR "A macro remains callable in the IR" )
 endif()
 
+# Contracts keep a real check on one side and a bare unreachable on the other.
+foreach( level IN ITEMS 0 2 )
+	execute_process( COMMAND "${COMPILER}" --emit-llvm -O${level} -fno-inline -o contracts.ll
+	                         "${CMAKE_CURRENT_LIST_DIR}/programs/contracts_guard.bas"
+	                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
+	if( NOT result EQUAL 0 )
+		message( FATAL_ERROR "Could not compile contracts_guard.bas" )
+	endif()
+	expect_in( contracts.ll "Post failed in Checked" )
+	file( READ "${WORK_DIR}/contracts.ll" content )
+	if( level EQUAL 0 )
+		expect_in( contracts.ll "Pre failed in Checked" )
+		expect_in( contracts.ll "contract.unreachable:" )
+		if( content MATCHES "llvm.assume" )
+			message( FATAL_ERROR "Contracts should lower to conditional unreachable" )
+		endif()
+	else()
+		expect_in( contracts.ll "@\"Checked(" )
+		if( content MATCHES "Pre failed in Checked|-12345" )
+			message( FATAL_ERROR "Redundant caller checks survived optimization" )
+		endif()
+	endif()
+endforeach()
+
 expect_error( recursive_macro.bas [=[
 macro recurse( x as Int32 ) as Int32
 	if x = 0 then

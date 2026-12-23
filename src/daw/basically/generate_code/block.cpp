@@ -7,6 +7,7 @@
 //
 
 #include "daw/basically/ast/ast_node_block.h"
+#include "daw/basically/ast/ast_node_statement_function_user.h"
 #include "daw/basically/compile/generate_code_state.h"
 
 namespace daw::basically::ast {
@@ -38,6 +39,9 @@ namespace daw::basically::ast {
 			state.builder.SetCurrentDebugLocation( enclosing );
 		}
 		if( not state.block_terminated( ) ) {
+			if( auto const *f = state.current_function; f and f->body.get( ) == this and not f->checked_result_type ) {
+				state.emit_contracts( *f, true );
+			}
 			// The block's objects, in reverse order of declaration
 			state.emit_cleanups( state.scopes.size( ) - 1 );
 		}

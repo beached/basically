@@ -20,6 +20,15 @@
 
 namespace daw::basically::ast {
 	struct ASTNodeStatementFunctionUser : ASTNodeStatementFunction {
+		struct Contract {
+			ASTNodeExpressionPtr condition;
+			bool post;
+			std::vector<ASTNodeStatementFunctionParam const *> parameters{ };
+			// False when Post reads a by-value parameter changed by the body.
+			bool caller_visible = true;
+		};
+		std::vector<Contract> contracts{ };
+		ASTNodeStatementFunctionParamPtr contract_result{ };
 		ASTNodeBlockPtr body{ };
 
 		explicit constexpr ASTNodeStatementFunctionUser(
@@ -27,10 +36,18 @@ namespace daw::basically::ast {
 		  : ASTNodeStatementFunction( func_name ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
+			std::string clauses = "[";
+			for( auto const &c : contracts ) {
+				if( clauses.size( ) > 1 ) {
+					clauses += ",";
+				}
+				clauses += std::format( R"({{"{}":{}}})", c.post ? "Post" : "Pre", ast::to_json( c.condition ) );
+			}
+			clauses += "]";
 			return std::format(
-			  R"({{"type":"user function","identifier":"{}","access":"{}","unsafe":{},"params":{},"result type":{},"where":{},"body":{}}})",
+			  R"({{"type":"user function","identifier":"{}","access":"{}","unsafe":{},"params":{},"result type":{},"where":{},"contracts":{},"body":{}}})",
 			  name, to_string( access ), is_unsafe, ast::to_json( params ),
-			  ast::to_json( result_type ), ast::to_json( where ), ast::to_json( body->body ) );
+			  ast::to_json( result_type ), ast::to_json( where ), clauses, ast::to_json( body->body ) );
 		}
 
 		[[nodiscard]] llvm::Value *
@@ -64,6 +81,9 @@ namespace daw::basically::ast {
 			result->number_params = number_params;
 			result->type_bindings = type_bindings;
 			result->where = clone_node( where );
+			for( auto const &c : contracts ) {
+				result->contracts.push_back( { clone_node( c.condition ), c.post } );
+			}
 			result->body = clone_node( body );
 			return result;
 		}

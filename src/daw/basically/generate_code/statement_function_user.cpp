@@ -1520,6 +1520,7 @@ namespace daw::basically::ast {
 		// The objects the function's block destroys when it ends are destroyed
 		// at its ENDFUNCTION
 		state.debug_line( end_line );
+		state.emit_contracts( *this, false );
 		(void)body->generate_code( state );
 
 		if( not state.block_terminated( ) ) {

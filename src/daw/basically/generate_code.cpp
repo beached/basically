@@ -244,7 +244,7 @@ namespace daw::basically::compile {
 	  ast::ASTNodeStatementFunctionUser const &f,
 	  std::vector<ast::ASTNodeExpression const *> const &args, llvm::Value *me,
 	  llvm::Value *sret, ast::ASTNode const *me_root ) {
-		return call_with( f, argument_values( f, args, me_root, true ), me, sret, true );
+		return call_with( f, argument_values( f, args, me_root, true, me ), me, sret, true );
 	}
 
 	llvm::Value *generate_code_state::llvm_intrinsic( ast::ASTNodeStatementFunctionUser const &f,
@@ -320,6 +320,66 @@ namespace daw::basically::compile {
 		}
 	} // namespace
 
+	void generate_code_state::emit_contracts( ast::ASTNodeStatementFunctionUser const &f, bool post,
+	                                          llvm::Value *result, std::vector<llvm::Value *> const *arguments,
+	                                          llvm::Value *me ) {
+		bool const caller = arguments != nullptr;
+		if( std::ranges::none_of( f.contracts, [&]( auto const &c ) { return c.post == post; } ) ) {
+			return;
+		}
+		// Recursive calls temporarily rebind the very declarations in use by the caller.
+		std::vector<std::pair<ast::ASTNode const *, llvm::Value *>> saved;
+		auto bind = [&]( auto const &param, llvm::Value *value ) {
+			if( not param.is_mutable and not check::passed_by_pointer( param.checked_type ) ) {
+				auto *slot = create_local( llvm_type( param.checked_type ), param.name );
+				builder.CreateStore( value, slot );
+				value = slot;
+			}
+			saved.emplace_back( &param, std::exchange( storage[&param], value ) );
+		};
+		auto *saved_me = current_me;
+		if( caller ) {
+			current_me = me;
+			if( me ) {
+				saved.emplace_back( &f, std::exchange( storage[&f], me ) );
+			}
+			for( std::size_t i = 0; i < f.params.size( ); ++i ) {
+				bind( *f.params[i], arguments->at( i ) );
+			}
+		}
+		if( post and f.contract_result ) {
+			bind( *f.contract_result, result );
+		}
+		for( auto const &c : f.contracts ) {
+			if( c.post != post or ( caller and not c.caller_visible ) ) {
+				continue;
+			}
+			auto const mark = temporaries.size( );
+			auto *condition = c.condition->generate_code( *this );
+			flush_temporaries( mark );
+			if( caller != post ) {
+				auto const name = post ? "Post" : "Pre";
+				trap_if( builder.CreateNot( condition ), name, std::format( "{} failed in {}", name, f.name ) );
+			} else {
+				auto *fn = builder.GetInsertBlock( )->getParent( );
+				auto *ok = llvm::BasicBlock::Create( ctx, "contract.ok", fn );
+				auto *impossible = llvm::BasicBlock::Create( ctx, "contract.unreachable", fn );
+				builder.CreateCondBr( condition, ok, impossible );
+				builder.SetInsertPoint( impossible );
+				builder.CreateUnreachable( );
+				builder.SetInsertPoint( ok );
+			}
+		}
+		current_me = saved_me;
+		for( auto const &[decl, value] : saved ) {
+			if( value ) {
+				storage[decl] = value;
+			} else {
+				storage.erase( decl );
+			}
+		}
+	}
+
 	llvm::Value *generate_code_state::call_with( ast::ASTNodeStatementFunctionUser const &f,
 	                                             std::vector<llvm::Value *> const &arguments,
 	                                             llvm::Value *me, llvm::Value *sret,
@@ -356,6 +416,9 @@ namespace daw::basically::compile {
 				values.push_back( me );
 			}
 		}
+		if( not owned ) {
+			emit_contracts( f, false, nullptr, &arguments, me );
+		}
 		for( std::size_t n = 0; n < arguments.size( ); ++n ) {
 			auto const &param = *f.params[n];
 			if( not passes_param( param ) ) {
@@ -390,14 +453,13 @@ namespace daw::basically::compile {
 			            : nullptr;
 			return t ? llvm::PoisonValue::get( t ) : nullptr;
 		}
-		auto *result = builder.CreateCall( functions.at( &f ), values );
+		llvm::Value *result = builder.CreateCall( functions.at( &f ), values );
 		if( throws ) {
 			auto const outcome = split_outcome( result );
 			check_error( outcome.failed, can_throw_trace( f ) );
-			if( not object_result ) {
-				return through_bits( builder, outcome.result );
-			}
+			result = outcome.result;
 		}
+		emit_contracts( f, true, object_result ? result_slot : result, &arguments, me );
 		if( not object_result ) {
 			return through_bits( builder, result );
 		}
@@ -410,7 +472,7 @@ namespace daw::basically::compile {
 	std::vector<llvm::Value *> generate_code_state::argument_values(
 	  ast::ASTNodeStatementFunctionUser const &f,
 	  std::vector<ast::ASTNodeExpression const *> const &args,
-	  ast::ASTNode const *me_root, bool owned ) {
+	  ast::ASTNode const *me_root, bool owned, llvm::Value *me ) {
 		auto values = std::vector<llvm::Value *>( );
 		// Owned copies of variables, made once every argument is evaluated, so
 		// that the function sees them as they are when it is called, as it does
@@ -500,6 +562,13 @@ namespace daw::basically::compile {
 				continue;
 			}
 			values.push_back( generate_as( arg, param.checked_type ) );
+		}
+		if( owned and not f.contracts.empty( ) ) {
+			auto inputs = values;
+			for( auto const &[t, copy, source] : deferred ) {
+				std::replace( inputs.begin( ), inputs.end( ), copy, source );
+			}
+			emit_contracts( f, false, nullptr, &inputs, me );
 		}
 		for( auto const &[t, copy, source] : deferred ) {
 			copy_object( t, copy, source );
@@ -2134,12 +2203,14 @@ namespace daw::basically::compile {
 			// Calls Main, and reports an error that escapes it
 			auto call_main = [&] {
 				auto main_args = std::vector<llvm::Value *>{ args };
+				state.emit_contracts( main, false, nullptr, &main_args );
 				bool const throws = state.can_throw( main );
 				if( throws ) {
 					main_args.push_back( state.current_error_slot( ) );
 				}
 				auto *result = b.CreateCall( main_function, main_args );
 				if( not throws ) {
+					state.emit_contracts( main, true, result, &main_args );
 					return static_cast<llvm::Value *>( result );
 				}
 				auto *failed = llvm::BasicBlock::Create( ctx, "uncaught", fn );
@@ -2151,6 +2222,7 @@ namespace daw::basically::compile {
 				report_uncaught( state, main, state.current_error_slot( ), fn );
 				b.CreateRet( b.getInt32( 1 ) );
 				b.SetInsertPoint( ok );
+				state.emit_contracts( main, true, outcome.result, &main_args );
 				return outcome.result;
 			};
 			if( not uses_args ) {

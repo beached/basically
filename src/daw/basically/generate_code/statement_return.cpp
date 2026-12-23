@@ -17,9 +17,10 @@ namespace daw::basically::ast {
 	  compile::generate_code_state &state ) const {
 		if( gives_nothing ) {
 			(void)expression->generate_code( state );
-			state.flush_temporaries( 0 );
 		}
 		if( not expression or gives_nothing ) {
+			state.emit_contracts( *state.current_function, true );
+			state.flush_temporaries( 0 );
 			state.emit_cleanups( 0 );
 			state.give_result( nullptr );
 			return nullptr;
@@ -32,17 +33,16 @@ namespace daw::basically::ast {
 			}
 			auto const *id = dynamic_cast<ASTNodeIdentifier const *>( e );
 			auto const result_var = state.prog->result_vars.find( state.current_function );
+			ASTNode const *skip = nullptr;
 			if( id and result_var != state.prog->result_vars.end( ) and
 			    result_var->second == id->declaration ) {
 				// It was built where the caller wants the result
-				state.flush_temporaries( 0 );
-				state.emit_cleanups( 0, id->declaration );
+				skip = id->declaration;
 			} else if( auto *moved = state.take_moved( *e ); moved ) {
 				// A variable is not used after it is returned, so it is moved, and
 				// not destroyed
 				state.move_object( t, state.current_sret, moved );
-				state.flush_temporaries( 0 );
-				state.emit_cleanups( 0, id->declaration );
+				skip = id->declaration;
 			} else if( state.holds_captures( t ) and not id ) {
 				// A lambda refers to the function's variables, which end now, so the
 				// caller gets a copy, which has copies of them
@@ -55,17 +55,17 @@ namespace daw::basically::ast {
 					state.generate_into( *expression, made );
 					state.move_object( t, state.current_sret, made );
 				}
-				state.flush_temporaries( 0 );
-				state.emit_cleanups( 0 );
 			} else {
 				state.generate_into( *expression, state.current_sret );
-				state.flush_temporaries( 0 );
-				state.emit_cleanups( 0 );
 			}
+			state.emit_contracts( *state.current_function, true, state.current_sret );
+			state.flush_temporaries( 0 );
+			state.emit_cleanups( 0, skip );
 			state.give_result( nullptr );
 			return nullptr;
 		}
 		auto *value = state.generate_as( *expression, t );
+		state.emit_contracts( *state.current_function, true, value );
 		state.flush_temporaries( 0 );
 		state.emit_cleanups( 0 );
 		state.give_result( value );

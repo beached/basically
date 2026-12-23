@@ -902,6 +902,23 @@ function foo( value as String mutable, count as Int64 = 1 )
 endfunction
 ```
 
+#### Contracts
+A named function or method can start with one or more `Pre` and `Post` conditions.
+
+```basic
+function First( values as Int32[] ) as Int32
+    Pre( values.size( ) > 0 )
+    Post( Result = values[0] )
+    return values[0]
+endfunction
+```
+
+* The caller checks each `Pre` in order after evaluating and converting the arguments. The function can assume these conditions on entry.
+* On a successful return the function checks each `Post` in order, after computing `Result` and before destroying locals and parameters. A function without a result also checks its postconditions when it reaches `endfunction`. Throwing out of the function skips these checks.
+* Parameters in a `Post` have their final values, including changes to private copies. A pending `finally` can still change those values during cleanup. The caller only assumes conditions that remain valid after cleanup.
+* A false condition is a precondition violation, including in optimized code and during constant evaluation.
+* Conditions must be read-only Boolean expressions. They can use built-in operators, numeric conversions, constants, parameters, fields, array indexing and array `size( )`. Calls to user functions and overloaded operators are unsupported.
+
 #### Packs
 * `...name` as the last parameter is a pack: the rest of a call's arguments, which can be none
 * As for an untyped parameter, the function is made for each call's arguments.  `...name` takes arguments of any types, and is made for each combination of them.  `...name as Type` takes arguments of that type, widening them as a `Type` parameter does, and is made for each number of them

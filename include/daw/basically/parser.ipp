@@ -2029,6 +2029,21 @@ namespace daw::basically::parser {
 
 		constexpr void parse_function_body( lexer_range &lex_parts, parser_state &state,
 		                                    ast::ASTNodeStatementFunctionUser &func, bool is_macro ) {
+			while( true ) {
+				while( accept( lex_parts, LexTypes::EndOfLine ) ) {}
+				bool const post = is_word( lex_parts[0], "POST" );
+				if( ( not post and not is_word( lex_parts[0], "PRE" ) ) or
+				    lex_parts[1].type != LexTypes::LeftBracket ) {
+					break;
+				}
+				auto const line = lex_parts[0].line;
+				lex_parts.remove_prefix( 2 );
+				auto condition = parse_expression<LexTypes::RightBracket>( lex_parts, state );
+				locate( condition, line, state );
+				expect( lex_parts, LexTypes::RightBracket, "Expected ) after contract condition" );
+				expect_end_of_statement( lex_parts );
+				func.contracts.push_back( { std::move( condition ), post } );
+			}
 			func.body = parse_body<LexTypes::EndFunction>( lex_parts, state );
 			func.end_line = lex_parts[0].line;
 			auto const end = is_macro ? "ENDMACRO" : "ENDFUNCTION";
