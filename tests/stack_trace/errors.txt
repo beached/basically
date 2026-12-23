@@ -1,0 +1,10 @@
+too many
+  errors.bas:22 in Load
+  errors.bas:34 in Even
+  errors.bas:43 in Odd
+  errors.bas:36 in Even
+  errors.bas:48 in Main
+[] true
+Error: LoadError: bad line -1
+  errors.bas:25 in Load
+  errors.bas:55 in Main

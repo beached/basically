@@ -49,6 +49,7 @@ namespace daw::basically::ast {
 			}
 			state.set_holds( c, false );
 		}
+		state.trace_error( slot );
 		state.propagate( );
 		return nullptr;
 	}

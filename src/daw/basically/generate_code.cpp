@@ -391,7 +391,7 @@ namespace daw::basically::compile {
 		auto *result = builder.CreateCall( functions.at( &f ), values );
 		if( throws ) {
 			auto const outcome = split_outcome( result );
-			check_error( outcome.failed );
+			check_error( outcome.failed, can_throw_trace( f ) );
 			if( not object_result ) {
 				return through_bits( builder, outcome.result );
 			}
@@ -1670,13 +1670,16 @@ namespace daw::basically::compile {
 		return { builder.CreateExtractValue( given, 0 ), builder.CreateExtractValue( given, 1, "failed" ) };
 	}
 
-	void generate_code_state::check_error( llvm::Value *has_failed ) {
+	void generate_code_state::check_error( llvm::Value *has_failed, bool traced ) {
 		auto *f = builder.GetInsertBlock( )->getParent( );
 		auto *failed = llvm::BasicBlock::Create( ctx, "failed", f );
 		auto *ok = llvm::BasicBlock::Create( ctx, "ok", f );
 		builder.CreateCondBr( has_failed, failed, ok,
 		                      llvm::MDBuilder( ctx ).createUnlikelyBranchWeights( ) );
 		builder.SetInsertPoint( failed );
+		if( traced ) {
+			trace_error( current_error_slot( ) );
+		}
 		propagate( );
 		builder.SetInsertPoint( ok );
 	}
@@ -2017,8 +2020,8 @@ namespace daw::basically::compile {
 			             state.builder.getInt64( text.size( ) ) );
 		}
 
-		/// An error that escapes Main: prints its type, and its message( ) when
-		/// it has one, then destroys it
+		/// An error that escapes Main: prints its type, its message( ) when it has
+		/// one, and its stack_trace( ) on the next lines, then destroys it
 		void report_uncaught( generate_code_state &state,
 		                      ast::ASTNodeStatementFunctionUser const &main, llvm::Value *slot,
 		                      llvm::Function *fn ) {
@@ -2031,22 +2034,31 @@ namespace daw::basically::compile {
 				sw->addCase( b.getInt64( state.tag_of( t ) ), block );
 				b.SetInsertPoint( block );
 				write_error( state, "Error: " + t->display_name( ) );
-				ast::ASTNodeStatementFunctionUser const *message = nullptr;
-				if( check::is_class( t ) ) {
+				auto write_text = [&]( std::string_view name, std::string const &before, bool when_empty ) {
+					if( not check::is_class( t ) ) {
+						return;
+					}
+					ast::ASTNodeStatementFunctionUser const *method = nullptr;
 					for( auto const *m : state.class_info( t ).methods ) {
-						if( m->name == "message" and m->params.empty( ) and
-						    m->checked_result_type == state.prog->string_type and not state.can_throw( *m ) ) {
-							message = m;
+						if( m->name == name and m->params.empty( ) and m->checked_result_type == state.prog->string_type and
+						    not state.can_throw( *m ) ) {
+							method = m;
 						}
 					}
-				}
-				if( message ) {
-					auto *text = state.call_with( *message, { }, state.error_value( slot ), nullptr );
+					if( not method ) {
+						return;
+					}
+					auto *text = state.call_with( *method, { }, state.error_value( slot ), nullptr );
 					auto const units = state.units_of( text );
-					write_error( state, ": " );
+					auto *size = b.getInt64( before.size( ) );
+					write_error( state, state.text_constant( before ),
+					             when_empty ? static_cast<llvm::Value *>( size )
+					                        : b.CreateSelect( b.CreateIsNull( units.size ), b.getInt64( 0 ), size ) );
 					write_error( state, units.data, units.size );
 					state.flush_temporaries( 0 );
-				}
+				};
+				write_text( "message", ": ", true );
+				write_text( "stack_trace", "\n", false );
 				write_error( state, "\n" );
 				b.CreateBr( done );
 			}

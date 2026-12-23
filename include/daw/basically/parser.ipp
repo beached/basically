@@ -276,6 +276,8 @@ namespace daw::basically::parser {
 
 		/// The reflection queries, which are in std.refl
 		inline constexpr std::string_view reflection_prefix = "std.refl.";
+		/// Not a query but a function in the prelude
+		inline constexpr std::string_view stack_trace_function = "std.refl.stack_trace";
 
 		/// The std.refl query that the tokens start with, such as "typeof", without
 		/// using the tokens, or empty
@@ -295,7 +297,7 @@ namespace daw::basically::parser {
 			if( not name.starts_with( reflection_prefix ) or lex_parts[0].type != LexTypes::LeftBracket ) {
 				return { };
 			}
-			return name.substr( reflection_prefix.size( ) );
+			return name == stack_trace_function ? std::string( ) : name.substr( reflection_prefix.size( ) );
 		}
 
 		/// std.refl.query( ... ), whose name has been used.  Queries about types
@@ -626,7 +628,8 @@ namespace daw::basically::parser {
 			}
 			case LexTypes::Identifier: {
 				auto name = qualified_name( lex_parts, state, lex_parts.pop_front( ).part );
-				if( name.starts_with( reflection_prefix ) and lex_parts[0].type == LexTypes::LeftBracket ) {
+				if( name.starts_with( reflection_prefix ) and name != stack_trace_function and
+				    lex_parts[0].type == LexTypes::LeftBracket ) {
 					auto const query = name.substr( reflection_prefix.size( ) );
 					auto result = parse_reflection( lex_parts, state, query );
 					if( ( query == "typeof" or query == "elementtype" ) and starts_array_type( lex_parts ) ) {

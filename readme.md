@@ -1047,7 +1047,7 @@ When an error is thrown, in order:
   * Throwing an `Any`, e.g. `throw e`, is the same as throwing the original value with its original type
 * `throw` with no value inside a `catch` rethrows the caught value
 * The error propagates up the stack until it is caught.  Destructors are run as it leaves each scope
-* An error that escapes `Main` prints the name of its type, and the result of its `message()` function if it has one, to standard error, e.g. `Error: ErrorType: Cannot open notes.txt: No such file or directory`.  The program exits with code 1, after the destructors have run
+* An error that escapes `Main` prints the name of its type, and the result of its `message()` function if it has one, to standard error, e.g. `Error: ErrorType: Cannot open notes.txt: No such file or directory`.  A [stack trace](#stack-traces) follows if the type has one.  The program exits with code 1, after the destructors have run
 * A `finally` runs however its `try` is left: at its end, by an error, or by `return`, `break` or `continue`.  The objects of the `try` are destroyed before it runs.  It cannot itself throw, `return`, or `break` or `continue` out of it, as it also runs while an error leaves
 * What runs while an error leaves, or what the compiler calls on its own, cannot throw: destructors and copy constructors.  An error in them must be caught inside them.  So far the same goes for default constructors and the values of member variables, which arrays and classes use to make objects
 * A constructor that throws has not made its object: its destructor does not run, but its member variables are destroyed
@@ -1092,6 +1092,38 @@ class ErrorType
 endclass
 ```
 
+#### Stack Traces
+An error type chooses to have a stack trace, by having a `std.StackTrace` as a member variable.  `std.TracedError` is one that does:
+
+```basic
+function Load( path as String ) as Int64
+	throw std.TracedError( "Cannot load " + path )
+endfunction
+
+function Main( args as String[] ) as Int32
+	return Load( "orders.txt" ) as Int32
+endfunction
+```
+Nothing catches the error, so it prints
+```
+Error: std.TracedError: Cannot load orders.txt
+  orders.bas:2 in Load
+  orders.bas:6 in Main
+```
+
+| Name | Description |
+|------|-------------|
+| `std.refl.stack_trace( calls )` | An empty trace, which keeps up to `calls` places, 128 when it is left out |
+| `trace as String` | A line for each place, as above |
+| `trace.size( )`, `trace.is_empty( )` | How many places it has |
+| `std.TracedError( message, code, calls )` | An error with `message( )`, `code` and `stack_trace( )`, its trace as a `String`.  `code` is -1 and `calls` 128 when they are left out |
+
+* The trace is filled in as the error returns: the place of the `throw`, and then that of each call it leaves.  In a `catch` it goes from the `throw` to the call in that `try`, and has nothing of what called the function with the `catch`.  Throwing the same error again goes on with its trace
+* A class of your own has one with `var trace = std.refl.stack_trace( )`.  A `std.StackTrace` that is not made with `std.refl.stack_trace` stays empty.  An uncaught error prints the result of its `stack_trace( ) as String`, when it has that function, after its `message( )`
+* `calls` can be a `const` of the program, such as `std.TracedError( "Cannot load", 2, trace_calls )`, to choose for all of it.  With 0 there is no trace, and with 1 only the place of the `throw`
+* It has the program's own functions, however the program is optimized, and needs no `-g`.  The library's are left out.  That of an error that leaves a [task](#tasks) goes on where the task is waited for
+* Only errors with a trace pay for one.  Each call that the error leaves adds a place, a pointer to a constant.  A function that can pass on such an error also keeps the error's address during the call, which is about a nanosecond for each call even when nothing fails, and its code is larger, so LLVM may not inline a small one that it otherwise would.  Errors without a trace, such as `ErrorType`, cost the same as if there were no traces
+
 #### Implementation
 Errors are returned, as results are.  Nothing unwinds the stack, and there are no tables that say how to.
 
@@ -1131,7 +1163,7 @@ What it costs:
 * The state of a [task](#tasks) is kept after its function has returned, so its tag is what says whether it failed.  A C function has no flag to return, so a function given to C cannot throw
 
 ### Static Reflection
-* Reflection is done at compile time and has no runtime cost.  There is no explicit compile time code; the compiler works out what can be evaluated at compile time
+* Reflection is done at compile time and has no runtime cost.  [`std.refl.stack_trace`](#stack-traces) is the exception, as it makes an object.  There is no explicit compile time code; the compiler works out what can be evaluated at compile time
 * When type information alone decides an `if` condition, the branch not taken is discarded and is not type checked.  This allows generic code to use members that only some types have.  The condition can mix `is` with run time tests: in a generic function called with an integer `x`, `x is Float64 and x < 0.5` is `false` without checking `x < 0.5`
   * The short circuiting `and` and `or` do not check an operand they never reach.  `and_nss` and `or_nss` evaluate both operands, so both are checked
   * The parts of a condition that type information does not decide still run: in `Count( ) and x is Float64`, `Count( )` is called
@@ -2510,6 +2542,3 @@ endfunction
 * C callbacks that carry state: a lambda that captures variables as a C function pointer, through a thunk made when the program runs, or through a `void *` user data parameter
 * Exporting Basically functions to C, which will need explicit parameter rules
 * Loading shared libraries at runtime
-
-## Open Questions
-* **Stack traces.**  How the compiler's knowledge of the whole program is used to produce them

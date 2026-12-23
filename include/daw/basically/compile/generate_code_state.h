@@ -215,6 +215,8 @@ namespace daw::basically::compile {
 		std::vector<try_target> try_targets{ };
 		llvm::StructType *error_struct = nullptr;
 		llvm::Function *error_destroy = nullptr;
+		/// Adds a place to the stack trace of the error in a slot
+		llvm::Function *error_trace = nullptr;
 		std::map<check::TypePtr, llvm::StructType *> class_types{ };
 		/// The field of each member variable in its class's struct
 		std::map<ast::ASTNode const *, unsigned> member_index{ };
@@ -518,6 +520,11 @@ namespace daw::basically::compile {
 		[[nodiscard]] unsigned tag_of( check::TypePtr t ) const;
 		/// Destroys the error value in a slot, whatever its type
 		void destroy_error( llvm::Value *slot );
+		/// Adds where the program is to the stack trace of the error in a slot, when
+		/// its type has one
+		void trace_error( llvm::Value *slot );
+		/// Whether a function can throw an error with a stack trace
+		[[nodiscard]] bool can_throw_trace( ast::ASTNodeStatementFunctionUser const &f ) const;
 		/// What a function gives in LLVM: its result, or nothing when that is an
 		/// object, which is made in the caller's storage.  One that can throw also
 		/// gives whether it did, { result, failed } or just failed.  That is in a
@@ -535,8 +542,9 @@ namespace daw::basically::compile {
 			llvm::Value *failed;
 		};
 		[[nodiscard]] call_outcome split_outcome( llvm::Value *given );
-		/// After a call of a function that can throw: when it did, leaves
-		void check_error( llvm::Value *failed );
+		/// After a call of a function that can throw: when it did, leaves.  traced
+		/// is whether the error can have a stack trace, to add the call to
+		void check_error( llvm::Value *failed, bool traced );
 		/// With an error in the slot: destroys what is live and goes to the
 		/// innermost TRY, or returns
 		void propagate( );

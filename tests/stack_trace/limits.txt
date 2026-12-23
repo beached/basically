@@ -1,0 +1,16 @@
+none
+
+one
+  limits.bas:12 in Load
+mine 2
+  limits.bas:14 in Load
+  limits.bas:22 in Middle
+run time
+  limits.bas:18 in Load
+  limits.bas:22 in Middle
+  limits.bas:28 in Main
+default
+  limits.bas:16 in Load
+  limits.bas:22 in Middle
+  limits.bas:28 in Main
+Error: std.TracedError: none

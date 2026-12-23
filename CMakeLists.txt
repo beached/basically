@@ -39,6 +39,7 @@ set( SOURCE_FILES
 		 src/daw/basically/generate_code/debug_info.cpp
 		 src/daw/basically/generate_code/enums.cpp
 		 src/daw/basically/generate_code/plain.cpp
+		 src/daw/basically/generate_code/stack_trace.cpp
 		 src/daw/basically/generate_code/expression_assignment.cpp
 		 src/daw/basically/ast/pack_expansion.cpp
 		 src/daw/basically/generate_code/expression_bracketed.cpp
@@ -197,6 +198,13 @@ add_test( NAME driver
                   "-DSOURCE=${CMAKE_SOURCE_DIR}/tests/programs/hello_world.bas"
                   "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/driver"
                   -P "${CMAKE_SOURCE_DIR}/tests/driver.cmake" )
+# Stack traces, in each way of compiling
+add_test( NAME stack_trace
+          COMMAND "${CMAKE_COMMAND}"
+                  "-DCOMPILER=$<TARGET_FILE:${PROJECT_NAME}>"
+                  "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}/tests/stack_trace"
+                  "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/stack_trace"
+                  -P "${CMAKE_SOURCE_DIR}/tests/stack_trace.cmake" )
 # An installed compiler, after its directory is moved
 add_test( NAME install
           COMMAND "${CMAKE_COMMAND}"
