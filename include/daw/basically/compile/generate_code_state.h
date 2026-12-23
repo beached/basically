@@ -245,6 +245,13 @@ namespace daw::basically::compile {
 		/// full expression
 		[[nodiscard]] llvm::Value *object_temporary( ast::ASTNodeExpression const &e );
 
+		/// What e refers to a part of, when it is a call of std.sys.view, or a slice
+		/// that does not copy, or else e
+		[[nodiscard]] ast::ASTNodeExpression const &viewed( ast::ASTNodeExpression const &e ) const;
+		/// e, when it is a slice that does not copy, or null
+		[[nodiscard]] ast::ASTNodeExpressionMethodCall const *slice_view( ast::ASTNodeExpression const *e ) const;
+		/// Where the elements of a slice are, and how many
+		[[nodiscard]] std::pair<llvm::Value *, llvm::Value *> slice_elements( ast::ASTNodeExpressionMethodCall const &m );
 		/// The array that a call of std.sys.view gives, which refers to the elements
 		/// and does not own them.  Everything that is given it takes them to be
 		/// aligned, so it traps when they are not, unless any_alignment is set by

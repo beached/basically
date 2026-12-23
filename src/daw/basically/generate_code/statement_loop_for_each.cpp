@@ -33,6 +33,10 @@ namespace daw::basically::ast {
 		}
 		if( view ) {
 			kept = state.view_elements( *view );
+		} else if( state.slice_view( group.get( ) ) ) {
+			auto const mark = state.temporaries.size( );
+			kept = state.object_temporary( *group );
+			state.flush_temporaries( mark );
 		} else if( not group_is_variable ) {
 			kept = state.create_local( state.llvm_type( t ), "group" );
 			auto const mark = state.temporaries.size( );

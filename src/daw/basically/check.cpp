@@ -219,6 +219,12 @@ namespace daw::basically::check {
 			/// Set while changes( ) looks for changes of the memory that a variable's
 			/// Handles refer to, and not for those of the variable
 			bool of_memory = false;
+			/// While finding whether a slice can refer to the array it is of: the
+			/// array's variable, and the lambdas that change it
+			ASTNode const *slice_source = nullptr;
+			std::set<class_info const *> slice_lambdas{ };
+			/// Whether mark_changed_elements also finds those slices
+			bool marking_slices = false;
 			/// What the values that a variable is given can be worked out from: the
 			/// variables whose Handles it can hold, such as elements for h after
 			/// var h = std.sys.offset( elements, 8 )
@@ -2431,12 +2437,12 @@ namespace daw::basically::check {
 					                                          f.name, shown( 1 ) ) );
 					return give( value );
 				}
-				if( name == "any" or name == "all" ) {
+				if( is_one_of( name, { "any", "all", "bits" } ) ) {
 					count( 1, "a mask" );
 					fail_if( not is_mask( type_of( 0 ) ),
 					         std::format( "{} needs a mask, such as the result of comparing vectors, not a {}",
 					                      f.name, shown( 0 ) ) );
-					return give( prog.types.get( "Boolean" ) );
+					return give( prog.types.get( name == "bits" ? "UInt64" : "Boolean" ) );
 				}
 				if( name == "store" ) {
 					count( 3, "a vector, an array and an index" );
@@ -4344,9 +4350,13 @@ namespace daw::basically::check {
 				}
 				if( call.params.size( ) == 2 ) {
 					if( auto from = check_expr( *call.params[0], nullptr ); from and is_array( from ) ) {
-						fail_if( prog.types.element_of( from ) != lane or from->rank != 1,
-						         std::format( "{}( values, index ) needs a {}[], not a {}", name,
-						                      type_name( lane ), type_name( from ) ) );
+						// Text and bytes load as the numbers they hold
+						bool const bytes = lane == prog.types.get( "UInt8" );
+						auto const element = get_type_info( prog.types.element_of( from ) ).kind;
+						bool const holds_bytes = element == TypeKind::Char8 or element == TypeKind::Byte;
+						fail_if( ( prog.types.element_of( from ) != lane and not( bytes and holds_bytes ) ) or from->rank != 1,
+						         std::format( "{}( values, index ) needs a {}[]{}, not a {}", name, type_name( lane ),
+						                      bytes ? ", Char8[] or Byte[]" : "", type_name( from ) ) );
 						check_int64( *call.params[1], "The index" );
 						return t;
 					}
@@ -5965,7 +5975,7 @@ namespace daw::basically::check {
 			  { "reserve", ArrayMethod::Reserve, 1, 1 },
 			  { "fill", ArrayMethod::Fill, 1, 1 },
 			  { "reverse", ArrayMethod::Reverse, 0, 0 },
-			  { "slice", ArrayMethod::Slice, 2, 2 } };
+			  { "slice", ArrayMethod::Slice, 1, 2 } };
 
 			/// Whether only one dimensional arrays have the method
 			[[nodiscard]] static bool one_dimensional( ArrayMethod m ) {
@@ -6031,8 +6041,8 @@ namespace daw::basically::check {
 
 			/// The methods of arrays that are functions of the prelude, which are
 			/// called with the array and the arguments
-			static constexpr std::string_view prelude_array_methods[] = { "find", "contains", "sort",
-			                                                              "unstable_sort" };
+			static constexpr std::string_view prelude_array_methods[] = { "find", "contains", "find_any", "matches_at",
+			                                                              "sort", "unstable_sort" };
 
 			[[nodiscard]] static bool is_prelude_array_method( std::string_view name ) {
 				return std::find( std::begin( prelude_array_methods ), std::end( prelude_array_methods ), name ) !=
@@ -6053,14 +6063,37 @@ namespace daw::basically::check {
 
 			TypePtr check_prelude_array_method( ASTNodeExpressionMethodCall &m, TypePtr t ) {
 				bool const searches = m.method == "find" or m.method == "contains";
+				bool const finds_any = m.method == "find_any";
+				bool const matches = m.method == "matches_at";
 				auto const n = m.params.size( );
-				fail_if( n < ( searches ? 1U : 0U ) or n > ( m.method == "find" ? 2U : 1U ),
+				fail_if( n < ( matches ? 2U : searches or finds_any ? 1U : 0U ) or
+				           n > ( m.method == "find" or finds_any or matches ? 2U : 1U ),
 				         std::format( "{}() of an array does not take {} argument{}", m.method, n, n == 1 ? "" : "s" ) );
 				fail_if( m.method != "contains" and std::max<std::size_t>( t->rank, t->extents.size( ) ) != 1,
 				         std::format( "{}( ) needs a one dimensional array, not a {}", m.method, type_name( t ) ) );
 				auto const element = prog.types.element_of( t );
 				auto name = "__array_" + m.method;
-				if( searches ) {
+				// Text and bytes can be searched for the units of a String
+				auto const kind = get_type_info( element ).kind;
+				bool const has_text = kind == TypeKind::Char8 or kind == TypeKind::Byte;
+				if( finds_any or matches ) {
+					if( matches ) {
+						check_int64( *m.params[0], "The index of matches_at()" );
+					}
+					auto &other = *m.params[matches ? 1 : 0];
+					auto const given = check_expr( other, prog.types.dynamic_of( t ) );
+					if( has_text and given == prog.string_type ) {
+						name += "_text";
+					} else {
+						fail_if( not given or not( is_array( given ) or is_fixed_array( given ) ) or
+						           std::max<std::size_t>( given->rank, given->extents.size( ) ) != 1 or
+						           prog.types.element_of( given ) != element,
+						         std::format( "{}() of a {} needs a {}[]{}, not a {}", m.method, type_name( t ), type_name( element ),
+						                      has_text ? " or a String" : "", type_name( given ) ) );
+						fail_if( not prelude_predicate( "__can_find", { element } ),
+						         std::format( "{}( ) needs an OPERATOR = for {}", m.method, type_name( element ) ) );
+					}
+				} else if( searches ) {
 					// A value to look for, or a function that tests an element
 					auto const given = check_expr( *m.params[0], element );
 					auto const *ci = given and given != element ? class_of( given ) : nullptr;
@@ -6069,8 +6102,12 @@ namespace daw::basically::check {
 						fail_if( not prelude_predicate( "__tests", { given, element } ),
 						         std::format( "The function given to {}( ) has to take a {} and give a Boolean", m.method,
 						                      type_name( element ) ) );
+					} else if( has_text and given == prog.string_type ) {
+						fail_if( std::max<std::size_t>( t->rank, t->extents.size( ) ) != 1,
+						         std::format( "{}( ) of a String needs a one dimensional array, not a {}", m.method, type_name( t ) ) );
+						name += "_text";
 					} else {
-						fail_if( not prelude_predicate( "__has_equals", { element } ),
+						fail_if( not prelude_predicate( "__can_find", { element } ),
 						         std::format( "{0}( ) needs an OPERATOR = for {1}, or a function that takes a {1} and gives "
 						                      "a Boolean",
 						                      m.method, type_name( element ) ) );
@@ -6223,7 +6260,9 @@ namespace daw::basically::check {
 					return nullptr;
 				case ArrayMethod::Slice:
 					check_int64( *m.params[0], what( "start" ) );
-					check_int64( *m.params[1], what( "count" ) );
+					if( n == 2 ) {
+						check_int64( *m.params[1], what( "count" ) );
+					}
 					// A fixed array's slice is an array of its elements
 					return is_fixed_array( t ) ? prog.types.dynamic_of( t ) : t;
 				case ArrayMethod::None:
@@ -8237,6 +8276,34 @@ namespace daw::basically::check {
 				} );
 			}
 
+			/// Whether n moves the variable of the slice being looked at, or has a
+			/// lambda in it that changes the variable, wherever that was made
+			[[nodiscard]] bool ends_slice( ASTNode const &n ) const {
+				auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &n );
+				if( id and id->declaration == slice_source and prog.moves.contains( id ) ) {
+					return true;
+				}
+				auto const *e = dynamic_cast<ASTNodeExpression const *>( &n );
+				if( not e or not e->checked_type ) {
+					return false;
+				}
+				if( dynamic_cast<ASTNodeExpressionLambda const *>( e ) ) {
+					if( auto const *lc = lambda_class_of( e->checked_type ); lc ) {
+						for( auto const &c : lc->captures ) {
+							if( c.source->declaration == slice_source and prog.moves.contains( c.source.get( ) ) ) {
+								return true;
+							}
+						}
+					}
+				}
+				if( slice_lambdas.empty( ) ) {
+					return false;
+				}
+				auto const found = prog.lambdas_in( e->checked_type );
+				return std::any_of( found.begin( ), found.end( ),
+				                    [&]( auto const *lc ) { return slice_lambdas.contains( lc ); } );
+			}
+
 			/// Whether n can change root: by assigning to it or a member of it,
 			/// passing it as a MUTABLE argument, or calling a member function on it
 			/// that changes self
@@ -8244,6 +8311,9 @@ namespace daw::basically::check {
 			                            ASTNodeStatementFunctionUser const &self ) const {
 				if( not n ) {
 					return false;
+				}
+				if( slice_source and ends_slice( *n ) ) {
+					return true;
 				}
 				if( dynamic_cast<ASTNodeIdentifier const *>( n ) or dynamic_cast<ASTNodeExpressionLambda const *>( n ) ) {
 					// A lambda made in this function changes the variables its function
@@ -9573,6 +9643,7 @@ namespace daw::basically::check {
 						                      type_name( f->checked_result_type ) ) );
 					}
 				}
+				marking_slices = true;
 				mark_all_changed_elements( );
 			}
 
@@ -9821,6 +9892,106 @@ namespace daw::basically::check {
 				}
 			}
 
+			/// Whether n can change, or move, the variable that source is part of
+			[[nodiscard]] bool changes_source( ASTNode const *n, ASTNode const *root, ASTNodeExpression const *source,
+			                                   ASTNodeStatementFunctionUser const &self ) {
+				slice_source = root;
+				slice_lambdas.clear( );
+				auto const *original = source ? original_root( *source ) : root;
+				for( auto const &[t, ci] : prog.classes ) {
+					if( ci.is_lambda and std::any_of( ci.captures.begin( ), ci.captures.end( ), [&]( auto const &c ) {
+						    return c.changed and same_object( original_root( *c.source ), original );
+					    } ) ) {
+						slice_lambdas.insert( &ci );
+					}
+				}
+				bool const result = changes( n, root, self );
+				slice_source = nullptr;
+				return result;
+			}
+
+			/// e, when it is a call of an array's slice( ), or null
+			[[nodiscard]] static ASTNodeExpressionMethodCall const *slice_call( ASTNodeExpression const *e ) {
+				auto const *m = dynamic_cast<ASTNodeExpressionMethodCall const *>( strip_brackets( e ) );
+				return m and m->array_method == ArrayMethod::Slice ? m : nullptr;
+			}
+
+			/// Whether an expression is a variable, or a part of one, that is in
+			/// memory for as long as the variable is, not a copy made to read it
+			[[nodiscard]] static bool is_lasting( ASTNodeExpression const *e ) {
+				e = strip_brackets( e );
+				if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( e ); id ) {
+					if( auto const *fe = dynamic_cast<ASTNodeStatementLoopForEach const *>( id->declaration ); fe ) {
+						return not fe->getter;
+					}
+					return not dynamic_cast<ASTNodeStatementConst const *>( id->declaration ) or
+					       is_fixed_array( id->checked_type );
+				}
+				if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( e ); m ) {
+					return is_lasting( m->object.get( ) );
+				}
+				auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( e );
+				return ix and not ix->created_element and not ix->getter and is_lasting( ix->target.get( ) );
+			}
+
+			/// When e is a slice whose result is only read, by the call or loop that
+			/// is during: has it refer to the array it is of, unless during could
+			/// change that.  Every other slice is a copy
+			void mark_slice( ASTNodeExpression const *e, ASTNode const &during, ASTNodeStatementLoopForEach const *loop = nullptr ) {
+				if( not marking_slices or not ctx ) {
+					return;
+				}
+				auto slices = std::vector<ASTNodeExpressionMethodCall const *>( );
+				auto const *source = e;
+				for( auto const *m = slice_call( e ); m; m = slice_call( source ) ) {
+					slices.push_back( m );
+					source = strip_brackets( m->object.get( ) );
+				}
+				if( slices.empty( ) or not prog.lambdas_in( source->checked_type ).empty( ) ) {
+					return;
+				}
+				auto const &self = *ctx->function;
+				if( lvalue_root( *source ) ) {
+					auto const *root = changed_root( source, self );
+					// Nothing says when a CACHE VAR changes
+					if( not root or changes_source( &during, root, source, self ) ) {
+						return;
+					}
+				} else if( not dynamic_cast<ASTNodeExpressionFunctionCall const *>( source ) and
+				           not dynamic_cast<ASTNodeExpressionMethodCall const *>( source ) and
+				           not dynamic_cast<ASTNodeExpressionArrayLiteral const *>( source ) ) {
+					return;
+				} else if( view_call( source ) ) {
+					return;
+				}
+				if( loop and ( not is_lasting( source ) or changes_source( loop->loop_body.get( ), loop, nullptr, self ) ) ) {
+					// It ends before the loop, or the loop changes its own elements
+					return;
+				}
+				prog.slice_views.insert( slices.begin( ), slices.end( ) );
+			}
+
+			/// The arguments of a call that are slices and are only read
+			template<typename Args>
+			void mark_slice_arguments( ASTNode const &call, ASTNodeStatementFunctionUser const *target, Args const &args ) {
+				if( not target or is_one_of( target->intrinsic, { "array_address", "array_handle", "asm" } ) ) {
+					// Where the elements are can be kept
+					return;
+				}
+				bool const is_c = not target->foreign_name.empty( ) and target->file != SourceFile::Prelude;
+				for( std::size_t n = 0; n < args.size( ) and n < target->params.size( ); ++n ) {
+					auto const &param = *target->params[n];
+					if( is_c and is_array( param.checked_type ) and
+					    get_type_info( prog.types.element_of( param.checked_type ) ).kind == TypeKind::Char8 ) {
+						// C is given text that ends in a 0, which part of an array does not
+						continue;
+					}
+					if( not param.is_mutable and not param.is_owned ) {
+						mark_slice( &*args[n], call );
+					}
+				}
+			}
+
 			/// Finds the places changed in n: assignments, MUTABLE arguments, and
 			/// objects of member functions that change them
 			void mark_changed_elements( ASTNode const *n ) {
@@ -9863,6 +10034,7 @@ namespace daw::basically::check {
 				} else if( auto const *fe = dynamic_cast<ASTNodeStatementLoopForEach const *>( n ); fe ) {
 					mark_changed_elements( fe->group.get( ) );
 					mark_changed_elements( fe->loop_body.get( ) );
+					mark_slice( fe->group.get( ), *fe, fe );
 				} else if( auto const *a =
 				             dynamic_cast<ASTNodeExpressionOperatorBuiltinAssignment const *>( n );
 				           a ) {
@@ -9878,6 +10050,7 @@ namespace daw::basically::check {
 					mark_changed_elements( op->left.get( ) );
 					mark_changed_elements( op->right.get( ) );
 					mark_mutable_arguments( op->target, args );
+					mark_slice_arguments( *op, op->target, args );
 					check_lambda_changes( *op, op->target, nullptr, args );
 				} else if( auto const *fc = dynamic_cast<ASTNodeExpressionFunctionCall const *>( n ); fc and fc->object_call ) {
 					mark_changed_elements( fc->object_call.get( ) );
@@ -9888,6 +10061,7 @@ namespace daw::basically::check {
 				} else if( auto const *c = dynamic_cast<ASTNodeExpressionFunctionCall const *>( n ); c ) {
 					all( c->params );
 					mark_mutable_arguments( c->target, c->params );
+					mark_slice_arguments( *c, c->target, c->params );
 					check_lambda_changes( *c, c->target, nullptr, c->params );
 				} else if( auto const *mc = dynamic_cast<ASTNodeExpressionMethodCall const *>( n ); mc ) {
 					mark_changed_elements( mc->object.get( ) );
@@ -9900,6 +10074,13 @@ namespace daw::basically::check {
 						mark_changed_place( *mc->object );
 					}
 					mark_mutable_arguments( mc->target, mc->params );
+					mark_slice_arguments( *mc, mc->target, mc->params );
+					if( mc->array_method == ArrayMethod::AppendAll ) {
+						mark_slice( mc->params[0].get( ), *mc );
+					}
+					if( mc->array_method != ArrayMethod::None and not changes_array( mc->array_method ) ) {
+						mark_slice( mc->object.get( ), *mc );
+					}
 					check_lambda_changes( *mc, mc->target, mc->object.get( ), mc->params );
 				} else if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( n ); m ) {
 					mark_changed_elements( m->object.get( ) );
@@ -9910,9 +10091,13 @@ namespace daw::basically::check {
 				} else if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( n ); ix ) {
 					mark_changed_elements( ix->target.get( ) );
 					all( ix->indices );
+					if( not ix->created_element and not passed_by_pointer( ix->checked_type ) ) {
+						mark_slice( ix->target.get( ), *ix );
+					}
 				} else if( auto const *ac = dynamic_cast<ASTNodeExpressionCall const *>( n ); ac ) {
 					all( ac->params );
 					mark_mutable_arguments( ac->constructor, ac->params );
+					mark_slice_arguments( *ac, ac->constructor, ac->params );
 					check_lambda_changes( *ac, ac->constructor, nullptr, ac->params );
 				} else if( auto const *al = dynamic_cast<ASTNodeExpressionArrayLiteral const *>( n ); al ) {
 					all( al->elements );

@@ -105,7 +105,7 @@ SIMD vectors are built in: several lanes of one number type, worked on together.
 * A mask, the result of comparing vectors, has `Boolean` lanes, e.g. `simd.Booleanx4`
 * Vectors are values, like numbers: they are copied, have no lifetime of their own, and can be members, array elements and `mutable` parameters.  `var v as simd.Float32x4` is all zeros
 * `simd.Float32x4( 1.0, 2.0, 3.0, 4.0 )` gives each lane, and `simd.Float32x4( 0.5 )` gives every lane the same value
-* `simd.Float32x4( values, index )` loads `values[index]` to `values[index + 3]` from a `Float32[]`, and `std.simd.store( v, values, index )` writes the lanes back.  The whole range is checked once: an element that does not exist is a precondition violation
+* `simd.Float32x4( values, index )` loads `values[index]` to `values[index + 3]` from a `Float32[]`.  A vector of `UInt8` lanes also loads from a `Char8[]` or `Byte[]`.  `std.simd.store( v, values, index )` writes the lanes back.  The whole range is checked once: an element that does not exist is a precondition violation
 * `v[lane]` reads a lane and `v[lane] = x` writes one.  A lane that does not exist is a compile error when the lane is a constant, and a precondition violation otherwise.  A mask's lanes can only be read
 * Operators work lane by lane: `+`, `-`, `*`, `/`, `%`, negation, comparisons, which give a mask, and for integer lanes `&`, `|`, `^`, `!`, `<<` and `>>`.  They follow the rules for numbers: integers wrap, and a division by zero or a shift that is too large in any lane is a precondition violation
 * A number combines with every lane, e.g. `v * 2.0`, when its type widens to the lanes' type.  Vectors combine only with their own type: `simd.Float32x4 + simd.Float64x4` is an error, and `as simd.Float64x4` converts
@@ -121,14 +121,16 @@ The functions for them are in two namespaces:
 | `std.simd.smallest( v )`, `largest( v )` | The smallest or largest lane.  For floating point, NaN when any lane is NaN |
 | `std.simd.select( mask, a, b )` | Each lane of `a` where the mask is `true`, otherwise of `b`.  With a `Boolean` and two numbers, one of them |
 | `std.simd.any( mask )`, `all( mask )` | Whether any lane, or every lane, is `true` |
+| `std.simd.bits( mask )` | The lanes of a mask as the bits of a `UInt64`, 1 where one is `true`.  Lane 0 is the lowest bit, so `std.math.count_trailing_zeros` of it is the first `true` lane |
 | `std.simd.shuffle( v, lanes... )`, `shuffle( a, b, lanes... )` | A vector of the numbered lanes, which are constants: `a`'s lanes are numbered first, then `b`'s.  There can be more or fewer lanes than `v` has, e.g. `shuffle( v, 3, 2, 1, 0 )` reverses a `simd.Float32x4`, and `shuffle( v, 0, 1 )` is a `simd.Float32x2` of its first half |
 | `std.simd.store( v, values mutable, index )` | Writes the lanes to `values[index]` on |
 | `std.math.min( a, b )`, `max( a, b )` | The smaller or larger, of numbers or of each lane.  For floating point, NaN when either is NaN, on every target |
 | `std.math.abs( x )` | The magnitude, of signed integers and floating point.  The minimum value of an integer type stays itself |
 | `std.math.sqrt`, `floor`, `ceil`, `round` | The square root, and rounding to a whole number down, up, or to the nearest with halves away from zero.  Floating point only |
 | `std.math.multiply_add( a, b, c )` | `a * b + c`, rounded once |
+| `std.math.count_trailing_zeros( bits )`, `count_ones( bits )` | Of a `UInt64`, not a vector: the position of the lowest bit that is 1, which is 64 when there is none, and how many are 1 |
 
-The `std.math` functions take numbers as well as vectors, e.g. `std.math.sqrt( 2.0 )`.  Their arguments must have the same type, so `std.math.min( x, 3 )` with an `Int32` `x` needs `3 as Int32`.  Passing vectors to C is not implemented yet
+The other `std.math` functions take numbers as well as vectors, e.g. `std.math.sqrt( 2.0 )`.  Their arguments must have the same type, so `std.math.min( x, 3 )` with an `Int32` `x` needs `3 as Int32`.  Passing vectors to C is not implemented yet
 
 ```basic
 alias simd = std.simd
@@ -242,23 +244,46 @@ Changing the size
 | `pop()` | 1-D only.  Removes the last element and returns it |
 | `reserve( count )` | 1-D only.  Makes room for `count` elements without changing the size |
 
-Searching, for one dimension.  The element type must support `=`
+Searching, for one dimension.  The element type must support `=`, or be `Byte`
 
 | Method | Description |
 |--------|-------------|
 | `find( value {, start} )` | The index of the first element equal to `value` at or after `start`, default 0, as an `Optional( of Int64 )`, which is empty when there is none |
 | `find( test {, start} )` | The same for the first element that `test( element )` is `true` for |
+| `find_any( values {, start} )` | The same for the first element equal to any element of the array `values` |
+| `matches_at( index, values )` | `true` if the elements from `index` on are those of the array `values`.  `false` when there are not enough of them |
 | `contains( value )`, `contains( test )` | `true` if any element equals `value`, or `test( element )` is `true` for one.  For any number of dimensions |
 
 * `value` is converted to the element type first, if that widens it.  A NaN equals nothing, so it is never found
 * With a `test`, the elements do not need an `=`
+* On a `Char8[]` or `Byte[]`, `find`, `contains`, `find_any` and `matches_at` can also be given a `String`:
+  * `units.find( "\r\n", start )` is where that text next starts, `units.contains( "yes" )` whether it is there, and `units.matches_at( n, "true" )` whether it is at `n`.  The code units are compared
+  * `units.find_any( ",\n", start )` is the next unit that is any of those characters.  They must be ASCII, or it is a precondition violation
+* Searching `Char8[]`, `Byte[]` and `UInt8[]` uses vector instructions, except with a `test`.  Together with [slices](#slices) that makes parsing fast, without copying:
+
+```basic
+function Main( args as String[] ) as Int32
+	var line = "12,345,6".code_units( )
+	var start = 0
+	var total = 0
+	while start <= line.size( )
+		var stop = line.find( ",", start ).value_or( line.size( ) )
+		var number = 0
+		std.numeric.from_chars( line.slice( start, stop - start ), number )
+		total = total + number
+		start = stop + 1
+	wend
+	std.io.println( "{}", total )     ' 363
+	return 0
+endfunction
+```
 
 Whole array
 
 | Method | Description |
 |--------|-------------|
 | `fill( value )` | Sets every element to `value` |
-| `slice( start, count )` | 1-D only.  A new array copied from `count` elements starting at `start` |
+| `slice( start )`, `slice( start, count )` | 1-D only.  The elements from `start` to the end, or `count` of them, as a new array.  They are [only copied when they need to be](#slices) |
 | `reverse()` | 1-D only.  Reverses the elements in place |
 | `sort()`, `sort( before )` | 1-D only.  Sorts in place.  Elements that are equal stay in the order they were |
 | `unstable_sort()`, `unstable_sort( before )` | 1-D only.  The same, but equal elements can change places.  It uses no extra memory |
@@ -268,6 +293,34 @@ Whole array
 * When `before` throws, `sort` leaves the array as it was.  `unstable_sort` leaves every element in it, in some order
 * When `before` is not an order, such as `a <= b`, the order of the result is unspecified.  Every element is still there once
 * They work on fixed arrays too
+
+#### Slices
+```basic
+function Total( values as Int64[] ) as Int64
+	var total = 0
+	foreach v in values
+		total = total + v
+	next
+	return total
+endfunction
+
+function Main( args as String[] ) as Int32
+	var numbers = { 1, 2, 3, 4, 5 } as Int64[]
+	std.io.println( "{}", Total( numbers.slice( 1, 3 ) ) )     ' 9, without a copy
+	var kept = numbers.slice( 3 )                              ' A copy: 4, 5
+	kept[0] = 40                                               ' numbers is as it was
+	return 0
+endfunction
+```
+
+* A slice behaves as a new array, so it is always safe to use.  The compiler refers to the elements where they are, rather than copying them, when the slice is only read:
+  * an argument for a parameter that is not `mutable`, and that the function does not change or keep
+  * the group of a `foreach` that does not change the element
+  * what `[]`, or a method that does not change the array, is used on, and what `append_all` adds
+* It is copied when the array could change, or be moved, while the slice is used: by another argument of the same call, the function called, a lambda, or the body of the `foreach`
+* A slice that is kept, such as in a variable, a member or a result, is a copy.  Pass the slice to a function, or keep where it starts and its size, to avoid one
+* A slice of a slice works the same way.  Slices of a fixed array are of type `Type[]`
+* A `start` or `count` outside the array is a precondition violation.  `start` can be the array's size, for no elements
 
 #### Fixed Arrays
 * `Type[const size{, size...}]` is an array whose size is part of its type, like C's `int v[4]` or C++'s `std::array`.  Its elements are held in place: in its stack frame, or inside the object that has it.  It has no heap storage
@@ -762,6 +815,7 @@ e.g
 * There is no inheritance and there are no static members
 * A class cannot contain itself, directly or through other classes.  An array of it is allowed, e.g. `var children as Node[]` in `class Node`, as the array's elements are on the heap.  Recursive data uses arrays
 * How a class's member variables are put in memory is unspecified, so the compiler can choose what is best with its knowledge of the whole program.  Safe code cannot observe it, and `std.refl.members( T )` gives them in declaration order whatever the memory
+  * A member variable that holds nothing, such as an object of a class with no member variables or a fixed array of them, takes no space
 * `class Name layout c` gives a class the memory of a C struct instead, for foreign code (see [Foreign Function Interface](#foreign-function-interface))
 * `class Name layout union` puts its member variables all at the same place (see [Unions](#unions))
 * Default equality and conversion to `String` are written once, in the prelude, using reflection.  The conversion is a constructor of `String` with an untyped parameter, so a class's own `operator as String` takes its place

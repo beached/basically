@@ -338,6 +338,52 @@ if( NOT result EQUAL 0 )
 	message( FATAL_ERROR "Compiling a library failed" )
 endif()
 
+# Slices that are only read refer to the array, so nothing is allocated
+file( WRITE "${WORK_DIR}/slices.bas" "
+declare function getpid lib \"c\" ( ) as Int32
+
+function Total( values as Int64[] ) as Int64
+	var total = 0
+	foreach v in values.slice( 1 )
+		total = total + v
+	next
+	return total + values.slice( 1, 2 )[0]
+endfunction
+
+unsafe function Main( args as String[] ) as Int32
+	var values as Int64[const 9]
+	values[3] = getpid( ) as Int64
+	return Total( values.slice( 2 ).slice( 0, 5 ) ) as Int32
+endfunction
+" )
+execute_process( COMMAND "${COMPILER}" --emit-llvm -O2 slices.bas
+                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "Compiling slices.bas failed" )
+endif()
+file( READ "${WORK_DIR}/slices.ll" content )
+string( FIND "${content}" "@malloc(" found )
+if( NOT found EQUAL -1 )
+	message( FATAL_ERROR "A slice that is only read allocates" )
+endif()
+
+# Member variables that hold nothing take no space
+get_filename_component( programs "${CMAKE_CURRENT_LIST_DIR}/programs" ABSOLUTE )
+execute_process( COMMAND "${COMPILER}" -g --emit-llvm -O0 "${programs}/empty_members.bas" -o members.ll
+                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "Compiling empty_members.bas failed" )
+endif()
+foreach( class "Number:64" "Ended:64" "Flag:8" )
+	string( REPLACE ":" ";" class "${class}" )
+	list( GET class 0 name )
+	list( GET class 1 bits )
+	file( STRINGS "${WORK_DIR}/members.ll" found REGEX "DICompositeType.*name: \"${name}\".* size: ${bits}[,)]" )
+	if( NOT found )
+		message( FATAL_ERROR "The class ${name} is not ${bits} bits" )
+	endif()
+endforeach()
+
 # Mistakes
 foreach( bad "-O9" "--target=nonsense-machine" )
 	execute_process( COMMAND "${COMPILER}" ${bad} -c "${SOURCE}"

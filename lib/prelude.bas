@@ -137,6 +137,17 @@ namespace std.math
 	declare function ceil intrinsic "ceil" ( value )
 	declare function round intrinsic "round" ( value )
 
+	' How many of the lowest bits are 0 before the first that is 1, which is its
+	' position.  64 for a 0
+	unsafe function count_trailing_zeros( bits as UInt64 ) as Int64
+		return __TrailingZeros( bits, false ) as Int64
+	endfunction
+
+	' How many bits are 1
+	unsafe function count_ones( bits as UInt64 ) as Int64
+		return __PopCount( bits ) as Int64
+	endfunction
+
 	' a * b + c, rounded once
 	declare function multiply_add intrinsic "multiply_add" ( a, b, c )
 endnamespace
@@ -166,6 +177,10 @@ namespace std.simd
 	' Whether any lane, or every lane, of a mask is TRUE
 	declare function any intrinsic "any" ( choice )
 	declare function all intrinsic "all" ( choice )
+
+	' The lanes of a mask as the bits of a number, 1 where one is TRUE.  Lane 0 is
+	' the lowest bit
+	declare function bits intrinsic "bits" ( choice )
 
 	' Writes the lanes of a vector to values[index] on.  The elements must
 	' exist: index to index + lanes( value ) - 1 must be valid indices
@@ -310,6 +325,150 @@ unsafe function __CompareAt( lhs as Handle, lhs_count as Int64, rhs as Handle, r
 		n = n + 1
 	wend
 	return lhs_count <=> rhs_count
+endfunction
+
+' Units that are anywhere in memory
+unsafe function __UnitAt( from as Handle, index as Int64 ) as UInt8
+	return std.sys.view( UInt8, std.sys.offset( from, index ), 1 )[0]
+endfunction
+
+unsafe function __UnitsAt( from as Handle, index as Int64 ) as std.simd.UInt8x16
+	return std.simd.UInt8x16( std.sys.view( UInt8, std.sys.offset( from, index ), 16 ), 0 )
+endfunction
+
+' Whether a T, which is a number, is the same in both places
+unsafe function __SameAt( T as Type const, a as Handle, b as Handle, index as Int64 ) as Boolean
+	return std.sys.view( T, std.sys.offset( a, index ), 1 )[0] = std.sys.view( T, std.sys.offset( b, index ), 1 )[0]
+endfunction
+
+' Whether count units are the same.  The last number compared overlaps the one
+' before, so that a count known when compiling, as a literal's is, takes only a
+' few comparisons
+unsafe function __SameUnits( a as Handle, b as Handle, count as Int64 ) as Boolean
+	if count >= 8 then
+		var i = 0
+		while i < count - 8
+			if not __SameAt( UInt64, a, b, i ) then
+				return false
+			endif
+			i = i + 8
+		wend
+		return __SameAt( UInt64, a, b, count - 8 )
+	elseif count >= 4 then
+		return __SameAt( UInt32, a, b, 0 ) and __SameAt( UInt32, a, b, count - 4 )
+	elseif count >= 2 then
+		return __SameAt( UInt16, a, b, 0 ) and __SameAt( UInt16, a, b, count - 2 )
+	endif
+	return count = 0 or __SameAt( UInt8, a, b, 0 )
+endfunction
+
+' What __FindUnit looks for: one unit, or any of several
+class __IsUnit
+	private var wanted as UInt8
+
+	function __IsUnit( unit as UInt8 )
+		wanted = unit
+	endfunction
+
+	function one( unit as UInt8 ) as Boolean
+		return unit = wanted
+	endfunction
+
+	function lanes( units as std.simd.UInt8x16 ) as std.simd.Booleanx16
+		return units = std.simd.UInt8x16( wanted )
+	endfunction
+endclass
+
+class __IsAnyUnit
+	private var from as Handle
+	private var count as Int64
+
+	unsafe function __IsAnyUnit( from as Handle, count as Int64 )
+		self.from = from
+		self.count = count
+	endfunction
+
+	unsafe function one( unit as UInt8 ) as Boolean
+		for i = 0 to count
+			if unit = __UnitAt( from, i ) then
+				return true
+			endif
+		next
+		return false
+	endfunction
+
+	unsafe function lanes( units as std.simd.UInt8x16 ) as std.simd.Booleanx16
+		var result as std.simd.Booleanx16
+		for i = 0 to count
+			result = result or units = std.simd.UInt8x16( __UnitAt( from, i ) )
+		next
+		return result
+	endfunction
+endclass
+
+' The index of the first of size units, at or after start, that wanted is for,
+' or -1
+unsafe function __FindUnit( from as Handle, size as Int64, wanted, start as Int64 ) as Int64
+	if start < 0 then
+		precondition_violation( )
+	endif
+	var i = start
+	if size < 16 then
+		while i < size
+			if wanted.one( __UnitAt( from, i ) ) then
+				return i
+			endif
+			i = i + 1
+		wend
+		return -1
+	endif
+	while i <= size - 16
+		var found = std.simd.bits( wanted.lanes( __UnitsAt( from, i ) ) )
+		if found <> ( 0 as UInt64 ) then
+			return i + std.math.count_trailing_zeros( found )
+		endif
+		i = i + 16
+		' Further on, 64 at a time until they have one
+		while i <= size - 64
+			var first = wanted.lanes( __UnitsAt( from, i ) ) or wanted.lanes( __UnitsAt( from, i + 16 ) )
+			var second = wanted.lanes( __UnitsAt( from, i + 32 ) ) or wanted.lanes( __UnitsAt( from, i + 48 ) )
+			if std.simd.any( first or second ) then
+				break
+			endif
+			i = i + 64
+		wend
+	wend
+	if i < size then
+		' The last 16, without those that are before i
+		var last = std.simd.bits( wanted.lanes( __UnitsAt( from, size - 16 ) ) ) >> ( i - ( size - 16 ) )
+		if last <> ( 0 as UInt64 ) then
+			return i + std.math.count_trailing_zeros( last )
+		endif
+	endif
+	return -1
+endfunction
+
+' The index of the first place, at or after start, where size units have the
+' count units of text, or -1
+unsafe function __FindText( from as Handle, size as Int64, text as Handle, count as Int64, start as Int64 ) as Int64
+	if start < 0 then
+		precondition_violation( )
+	endif
+	if start > size or count > size - start then
+		return -1
+	endif
+	if count = 0 then
+		return start
+	endif
+	var first = __IsUnit( __UnitAt( text, 0 ) )
+	var i = start
+	loop
+		i = __FindUnit( from, size - count + 1, first, i )
+		if i < 0 or __SameUnits( std.sys.offset( from, i ), text, count ) then
+			return i
+		endif
+		i = i + 1
+	endloop
 endfunction
 
 function __CompareUnits( lhs as Char8[], rhs as Char8[] ) as Int32
@@ -881,6 +1040,15 @@ class String unsafe sendable
 			number.append( unit[0] )
 		next
 		return std.numeric.__FromUnits( number, value, 0 )
+	endfunction
+
+	' Where the units are, until the text changes or ends, and how many
+	unsafe function __FirstUnit( ) as Handle
+		return first_unit( )
+	endfunction
+
+	function __UnitCount( ) as Int64
+		return unit_count( )
 	endfunction
 
 	' Calls work with the units, which are not copied as those of code_units( ) are
@@ -2520,6 +2688,7 @@ endoperator
 ' ----------------------------------------------------------------------------
 
 declare function __ByteSwap intrinsic "llvm.bswap" ( value as UInt64 ) as UInt64
+declare function __TrailingZeros intrinsic "llvm.cttz" ( value as UInt64, zero_is_poison as Boolean ) as UInt64
 declare function __PopCount intrinsic "llvm.ctpop" ( value as UInt64 ) as UInt64
 
 namespace std
@@ -2693,13 +2862,97 @@ function __is_integer( T as Type const ) as Boolean
 	return __is_plain( T ) and std.refl.valid( std.refl.value( T ) & std.refl.value( T ) )
 endfunction
 
-function __array_find( values, value, start as Int64 = 0 ) as Optional( of Int64 ) where __has_equals( std.refl.typeof( value ) )
-	for i = start to const values.size( )
-		if values[i] = value then
-			return std.some( i )
+' Whether an array of Ts can be searched: its elements have an =, or are Bytes,
+' which are compared as the numbers they hold
+function __can_find( T as Type const ) as Boolean
+	return __has_equals( T ) or T is Byte
+endfunction
+
+' Whether a T is one byte that can be searched for 16 at a time
+function __is_unit( T as Type const ) as Boolean
+	return T is Byte or T is Char8 or T is UInt8
+endfunction
+
+function __Found( index as Int64 ) as Optional( of Int64 )
+	if index < 0 then
+		return Optional( of Int64 )( )
+	endif
+	return std.some( index )
+endfunction
+
+unsafe function __array_find( values, value, start as Int64 = 0 ) as Optional( of Int64 ) where __can_find( std.refl.typeof( value ) )
+	if __is_unit( std.refl.elementtype( std.refl.typeof( values ) ) ) then
+		return __Found( __FindUnit( std.sys.handle_of( values ), values.size( ), __IsUnit( value as UInt8 ), start ) )
+	else
+		for i = start to const values.size( )
+			if values[i] = value then
+				return std.some( i )
+			endif
+		next
+		return Optional( of Int64 )( )
+	endif
+endfunction
+
+unsafe function __array_find_text( values, text as String, start as Int64 = 0 ) as Optional( of Int64 )
+	return __Found( __FindText( std.sys.handle_of( values ), values.size( ), text.__FirstUnit( ), text.__UnitCount( ), start ) )
+endfunction
+
+unsafe function __array_contains_text( values, text as String ) as Boolean
+	return __FindText( std.sys.handle_of( values ), values.size( ), text.__FirstUnit( ), text.__UnitCount( ), 0 ) >= 0
+endfunction
+
+unsafe function __array_find_any( values, wanted, start as Int64 = 0 ) as Optional( of Int64 ) where __can_find( std.refl.elementtype( std.refl.typeof( values ) ) )
+	if __is_unit( std.refl.elementtype( std.refl.typeof( values ) ) ) then
+		return __Found( __FindUnit( std.sys.handle_of( values ), values.size( ), __IsAnyUnit( std.sys.handle_of( wanted ), wanted.size( ) ), start ) )
+	else
+		for i = start to const values.size( )
+			foreach w in wanted
+				if values[i] = w then
+					return std.some( i )
+				endif
+			next
+		next
+		return Optional( of Int64 )( )
+	endif
+endfunction
+
+unsafe function __array_find_any_text( values, wanted as String, start as Int64 = 0 ) as Optional( of Int64 )
+	var from = wanted.__FirstUnit( )
+	var count = wanted.__UnitCount( )
+	' Part of another character would be found otherwise
+	for i = 0 to count
+		if __UnitAt( from, i ) >= ( 128 as UInt8 ) then
+			precondition_violation( )
 		endif
 	next
-	return Optional( of Int64 )( )
+	return __Found( __FindUnit( std.sys.handle_of( values ), values.size( ), __IsAnyUnit( from, count ), start ) )
+endfunction
+
+unsafe function __array_matches_at( values, index as Int64, other ) as Boolean where __can_find( std.refl.elementtype( std.refl.typeof( values ) ) )
+	if index < 0 or index > values.size( ) then
+		precondition_violation( )
+	endif
+	if other.size( ) > values.size( ) - index then
+		return false
+	endif
+	if __is_unit( std.refl.elementtype( std.refl.typeof( values ) ) ) then
+		return __SameUnits( std.sys.offset( std.sys.handle_of( values ), index ), std.sys.handle_of( other ), other.size( ) )
+	else
+		for i = 0 to const other.size( )
+			if not ( values[index + i] = other[i] ) then
+				return false
+			endif
+		next
+		return true
+	endif
+endfunction
+
+unsafe function __array_matches_at_text( values, index as Int64, text as String ) as Boolean
+	if index < 0 or index > values.size( ) then
+		precondition_violation( )
+	endif
+	var count = text.__UnitCount( )
+	return count <= values.size( ) - index and __SameUnits( std.sys.offset( std.sys.handle_of( values ), index ), text.__FirstUnit( ), count )
 endfunction
 
 function __array_find_if( of F )( values, test as F, start as Int64 = 0 ) as Optional( of Int64 ) where __tests( F, std.refl.elementtype( std.refl.typeof( values ) ) )
@@ -2711,13 +2964,17 @@ function __array_find_if( of F )( values, test as F, start as Int64 = 0 ) as Opt
 	return Optional( of Int64 )( )
 endfunction
 
-function __array_contains( values, value ) as Boolean where __has_equals( std.refl.typeof( value ) )
-	foreach element in values
-		if element = value then
-			return true
-		endif
-	next
-	return false
+unsafe function __array_contains( values, value ) as Boolean where __can_find( std.refl.typeof( value ) )
+	if __is_unit( std.refl.elementtype( std.refl.typeof( values ) ) ) then
+		return __FindUnit( std.sys.handle_of( values ), values.size( ), __IsUnit( value as UInt8 ), 0 ) >= 0
+	else
+		foreach element in values
+			if element = value then
+				return true
+			endif
+		next
+		return false
+	endif
 endfunction
 
 function __array_contains_if( of F )( values, test as F ) as Boolean where __tests( F, std.refl.elementtype( std.refl.typeof( values ) ) )

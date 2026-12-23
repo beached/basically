@@ -1049,6 +1049,21 @@ namespace daw::basically::compile {
 		terminate( t, dest );
 	}
 
+	std::pair<llvm::Value *, llvm::Value *>
+	generate_code_state::slice_elements( ast::ASTNodeExpressionMethodCall const &m ) {
+		auto const t = m.object->checked_type;
+		auto *array = address_of( *m.object );
+		auto *start = generate_as( *m.params[0], int64_type( ) );
+		auto *given = m.params.size( ) > 1 ? generate_as( *m.params[1], int64_type( ) ) : nullptr;
+		auto *size = array_size( t, array );
+		trap_if( builder.CreateICmpUGT( start, size ), "slice.range" );
+		auto *rest = builder.CreateSub( size, start );
+		if( given ) {
+			trap_if( builder.CreateICmpUGT( given, rest ), "slice.range" );
+		}
+		return { element_at( t, array_data( t, array ), start ), given ? given : rest };
+	}
+
 	llvm::Value *generate_code_state::array_method( ast::ASTNodeExpressionMethodCall const &m,
 	                                                llvm::Value *dest ) {
 		auto *i64 = llvm::Type::getInt64Ty( ctx );
@@ -1058,7 +1073,8 @@ namespace daw::basically::compile {
 		auto const element = element_of( t );
 		auto *element_type = llvm_type( element );
 		auto *element_size = llvm::ConstantExpr::getSizeOf( element_type );
-		auto *array = address_of( *m.object );
+		// A slice finds its own
+		auto *array = m.array_method == ast::ArrayMethod::Slice ? nullptr : address_of( *m.object );
 		auto int_arg = [&]( std::size_t n ) {
 			return generate_as( *m.params[n], int64_type( ) );
 		};
@@ -1254,16 +1270,11 @@ namespace daw::basically::compile {
 		}
 		case ast::ArrayMethod::Slice: {
 			daw_fail_if( not dest, "Expected storage for the slice" );
-			auto *start = int_arg( 0 );
-			auto *count = int_arg( 1 );
-			auto *size = array_size( t, array );
-			trap_if( builder.CreateICmpUGT( start, size ), "slice.range" );
-			trap_if( builder.CreateICmpUGT( count, builder.CreateSub( size, start ) ),
-			         "slice.range" );
+			auto const [from, count] = slice_elements( m );
 			// A fixed array's slice is an array of its elements
 			auto const slice_t = check::is_fixed_array( t ) ? prog->types.find( t->identifier, 1 ) : t;
 			auto *data = allocate_elements( slice_t, count );
-			copy_elements( data, element_at( t, array_data( t, array ), start ), count );
+			copy_elements( data, from, count );
 			store_array( dest, data, count, count );
 			terminate( slice_t, dest );
 			return dest;

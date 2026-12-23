@@ -267,6 +267,15 @@ namespace daw::basically::ast {
 			if( name == "all" ) {
 				return give( b.CreateAndReduce( arg( 0 ) ) );
 			}
+			if( name == "bits" ) {
+				auto *mask = arg( 0 );
+				auto const lanes = llvm::cast<llvm::FixedVectorType>( mask->getType( ) )->getNumElements( );
+				if( state.module->getDataLayout( ).isBigEndian( ) ) {
+					// Lane 0 would be the highest bit
+					mask = b.CreateVectorReverse( mask );
+				}
+				return give( b.CreateZExt( b.CreateBitCast( mask, b.getIntNTy( lanes ) ), b.getInt64Ty( ) ) );
+			}
 			if( name == "store" ) {
 				auto const array_t = f.params[1]->checked_type;
 				state.store_lanes( array_t, state.storage.at( f.params[1].get( ) ), arg( 2 ), arg( 0 ) );
@@ -945,6 +954,8 @@ namespace daw::basically::ast {
 				llvm::Value *capacity;
 			};
 			auto written = std::vector<written_text>( );
+			// Char8[] copies to destroy after the call
+			auto copies = std::vector<llvm::Value *>( );
 			// Attributes of C's parameters, by index: byval and sret
 			auto attributes = std::vector<std::pair<unsigned, llvm::Attribute>>( );
 			auto const result_t = f.checked_result_type;
@@ -1092,7 +1103,31 @@ namespace daw::basically::ast {
 					if( p->is_mutable ) {
 						state.own_elements( t, place );
 					}
-					values.push_back( state.array_data( t, place ) );
+					auto *data = state.array_data( t, place );
+					if( not p->is_mutable and t == units_t and f.file != SourceFile::Prelude ) {
+						// C is given text that ends in a 0, which part of an array does
+						// not, so that is copied.  The prelude's give C the size
+						auto *copy = state.create_local( state.llvm_type( units_t ), "copy" );
+						b.CreateStore( llvm::Constant::getNullValue( state.llvm_type( units_t ) ), copy );
+						auto *fn = b.GetInsertBlock( )->getParent( );
+						auto *before = b.GetInsertBlock( );
+						auto *is_view = llvm::BasicBlock::Create( state.ctx, "view", fn );
+						auto *ready = llvm::BasicBlock::Create( state.ctx, "units", fn );
+						b.CreateCondBr( b.CreateICmpSLT( state.array_capacity( t, place ), b.getInt64( 0 ) ), is_view,
+						                ready );
+						b.SetInsertPoint( is_view );
+						state.copy_object( t, copy, place );
+						auto *copied = state.array_data( t, copy );
+						auto *made = b.GetInsertBlock( );
+						b.CreateBr( ready );
+						b.SetInsertPoint( ready );
+						auto *either = b.CreatePHI( b.getPtrTy( ), 2, "units" );
+						either->addIncoming( data, before );
+						either->addIncoming( copied, made );
+						data = either;
+						copies.push_back( copy );
+					}
+					values.push_back( data );
 				} else if( p->is_mutable or check::is_class( t ) or check::is_fixed_array( t ) ) {
 					// A class is passed as a pointer to it: const T * when read-only.  A
 					// fixed array as a pointer to its first element, as C passes one
@@ -1239,6 +1274,17 @@ namespace daw::basically::ast {
 				b.CreateRet( result );
 			} else {
 				b.CreateRetVoid( );
+			}
+			// Last, as what C gives can be part of one, and has been copied by now
+			if( not copies.empty( ) ) {
+				for( auto &block : *b.GetInsertBlock( )->getParent( ) ) {
+					if( auto *ret = llvm::dyn_cast_or_null<llvm::ReturnInst>( block.getTerminator( ) ); ret ) {
+						b.SetInsertPoint( ret );
+						for( auto *copy : copies ) {
+							state.destroy_object( units_t, copy );
+						}
+					}
+				}
 			}
 		}
 	} // namespace

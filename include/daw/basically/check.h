@@ -130,6 +130,10 @@ namespace daw::basically::check {
 		/// a call of OPERATOR []=.  An array that borrows its elements first
 		/// makes them its own
 		std::set<ast::ASTNode const *> changed_elements{ };
+		/// The calls of an array's slice( ) that refer to its elements rather than
+		/// copy them, as their result is only read and the array cannot change or
+		/// end while it is
+		std::set<ast::ASTNode const *> slice_views{ };
 		/// Moves, found by the checking pass.  A copy of a variable that is not
 		/// used again before it is given a new value, or its scope ends, is a move:
 		/// its bytes are moved, and it is not destroyed.  moves has the uses of

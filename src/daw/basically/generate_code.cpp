@@ -303,6 +303,19 @@ namespace daw::basically::compile {
 		return builder.CreateCall( declaration, arguments );
 	}
 
+	namespace {
+		/// The result of a call.  Without optimizing, LLVM 21 cannot generate code
+		/// for AVX-512 that passes a mask one call gave to another, unless
+		/// something is done to it in between.  This is nothing once optimized
+		[[nodiscard]] llvm::Value *through_bits( llvm::IRBuilder<> &b, llvm::Value *result ) {
+			auto *type = result ? llvm::dyn_cast<llvm::FixedVectorType>( result->getType( ) ) : nullptr;
+			if( not type or not type->getElementType( )->isIntegerTy( 1 ) ) {
+				return result;
+			}
+			return b.CreateBitCast( b.CreateBitCast( result, b.getIntNTy( type->getNumElements( ) ) ), type );
+		}
+	} // namespace
+
 	llvm::Value *generate_code_state::call_with( ast::ASTNodeStatementFunctionUser const &f,
 	                                             std::vector<llvm::Value *> const &arguments,
 	                                             llvm::Value *me, llvm::Value *sret,
@@ -365,11 +378,11 @@ namespace daw::basically::compile {
 			auto const outcome = split_outcome( result );
 			check_error( outcome.failed );
 			if( not object_result ) {
-				return outcome.result;
+				return through_bits( builder, outcome.result );
 			}
 		}
 		if( not object_result ) {
-			return result;
+			return through_bits( builder, result );
 		}
 		if( not sret ) {
 			temporaries.push_back( { result_slot, f.checked_result_type, nullptr } );
@@ -451,8 +464,7 @@ namespace daw::basically::compile {
 				// MUTABLE argument, or is the object of a member function that
 				// changes it, which could change it during the call.  A view of an
 				// array is part of that array
-				auto const *view = check::view_call( &arg );
-				auto const *root = root_of( view and view->params.size( ) >= 2 ? *view->params[view->params.size( ) - 2] : arg );
+				auto const *root = root_of( viewed( arg ) );
 				bool aliased = root and ( ( f.mutates_me and root == me_root ) or callee_changes( f, root ) );
 				for( std::size_t m = 0; m < f.params.size( ) and root; ++m ) {
 					aliased = aliased or ( f.params[m]->is_mutable and
@@ -928,10 +940,36 @@ namespace daw::basically::compile {
 		if( auto const *view = check::view_call( &e ); view ) {
 			return view_elements( *view );
 		}
+		if( auto const *slice = slice_view( &e ); slice ) {
+			auto const [data, count] = slice_elements( *slice );
+			// See view_elements
+			auto *slot = create_local( llvm_type( e.checked_type ), "slice" );
+			store_array( slot, data, count, builder.getInt64( static_cast<std::uint64_t>( -1 ) ) );
+			return slot;
+		}
 		auto *slot = create_local( llvm_type( e.checked_type ), "temporary" );
 		generate_into( e, slot );
 		temporaries.push_back( { slot, e.checked_type, nullptr } );
 		return slot;
+	}
+
+	ast::ASTNodeExpressionMethodCall const *
+	generate_code_state::slice_view( ast::ASTNodeExpression const *e ) const {
+		while( auto const *b = dynamic_cast<ast::ASTNodeExpressionBracketed const *>( e ) ) {
+			e = b->expression.get( );
+		}
+		return prog->slice_views.contains( e ) ? dynamic_cast<ast::ASTNodeExpressionMethodCall const *>( e ) : nullptr;
+	}
+
+	ast::ASTNodeExpression const &generate_code_state::viewed( ast::ASTNodeExpression const &e ) const {
+		if( auto const *view = check::view_call( &e ); view and view->params.size( ) >= 2 ) {
+			return *view->params[view->params.size( ) - 2];
+		}
+		auto const *result = &e;
+		while( auto const *slice = slice_view( result ) ) {
+			result = slice->object.get( );
+		}
+		return *result;
 	}
 
 	llvm::Value *generate_code_state::view_elements( ast::ASTNodeExpressionFunctionCall const &e,
