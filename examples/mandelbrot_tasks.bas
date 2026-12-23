@@ -26,18 +26,18 @@ function Pixels( cr as simd.Float64x8, ci as Float64, checkEscape as Boolean con
 	var rr as simd.Float64x8
 	var ii as simd.Float64x8
 	for n = 0 to iterations / batch
+		' Test between batches. The final mask below already handles the last batch
+		if checkEscape and not simd.any( rr + ii <= 4.0 ) then
+			return 0 as UInt8 as Byte
+		endif
 		for m = 0 to batch
 			zi = ( zr + zr ) * zi + ci
 			zr = rr - ii + cr
 			rr = zr * zr
 			ii = zi * zi
 		next
-		if checkEscape and not simd.any( rr + ii <= 4.0 ) then
-			return 0 as UInt8 as Byte
-		endif
 	next
-	var bits = simd.Int64x8( 128, 64, 32, 16, 8, 4, 2, 1 )
-	return simd.sum( simd.select( rr + ii <= 4.0, bits, simd.Int64x8( 0 ) ) ) as UInt8 as Byte
+	return simd.bits( rr + ii <= 4.0 ) as UInt8 as Byte
 endfunction
 
 function Rows( first as Int64, size as Int64, scale as Float64, xs as simd.Float64x8[] ) as Byte[]
@@ -76,8 +76,8 @@ function Main( args as String[] ) as Int32
 		return 1
 	endif
 
-	' The real coordinates are the same for every row
-	var lanes = simd.Float64x8( 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0 )
+	' Lane 0 is the low bit of simd.bits, but PBM puts the leftmost pixel in the high bit
+	var lanes = simd.Float64x8( 7.0, 6.0, 5.0, 4.0, 3.0, 2.0, 1.0, 0.0 )
 	var scale = 2.0 / size as Float64
 	var xs = simd.Float64x8[( size + 7 ) / 8]
 	for n = 0 to xs.size( )
