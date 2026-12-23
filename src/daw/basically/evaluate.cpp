@@ -92,6 +92,10 @@ namespace daw::basically::compile {
 			::_exit( 1 );
 		}
 
+		extern "C" void basically_ctfe_violation( char const *units, std::int64_t size ) {
+			fail( "it reached a precondition violation: " + std::string( units, static_cast<std::size_t>( size ) ), false );
+		}
+
 		/// Loads the libraries the IR can call, from the first of dirs that has
 		/// each
 		void load_libraries( std::vector<std::string> const &dirs ) {
@@ -146,6 +150,7 @@ namespace daw::basically::compile {
 			add( "basically_ctfe_object", &basically_ctfe_object );
 			add( "basically_ctfe_stop", &basically_ctfe_stop );
 			add( "basically_ctfe_error", &basically_ctfe_error );
+			add( "basically_ctfe_violation", &basically_ctfe_violation );
 			if( auto error = dylib.define( llvm::orc::absoluteSymbols( std::move( symbols ) ) ) ) {
 				fail( llvm::toString( std::move( error ) ) );
 			}

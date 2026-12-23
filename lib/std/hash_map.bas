@@ -107,7 +107,7 @@ namespace std
 		operator []( key as K ) as V
 			var at = __find( key, std.hash( key ) )
 			if at < 0 then
-				precondition_violation( )
+				precondition_violation( "no such key" )
 			endif
 			return __value( at )
 		endoperator
@@ -181,7 +181,7 @@ namespace std
 		function take( key as K ) as V
 			var at = __find( key, std.hash( key ) )
 			if at < 0 then
-				precondition_violation( )
+				precondition_violation( "no such key" )
 			endif
 			var slot = __NewSlot( K, V )
 			swap( slots[at], slot )

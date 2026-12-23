@@ -104,7 +104,7 @@ namespace std.sys
 	' The same, of the first count elements of an array or fixed array
 	unsafe function view( of T )( values as T[], count as Int64 ) as T[]
 		if count < 0 or count > values.size( ) then
-			precondition_violation( )
+			precondition_violation( "count is negative or more than the array has" )
 		endif
 		var result as T[]
 		for i = 0 to count
@@ -152,7 +152,7 @@ namespace std.math
 	' They must be more than 0
 	function gcd( a as Int64, b as Int64 ) as Int64
 		if a < 1 or b < 1 then
-			precondition_violation( )
+			precondition_violation( "number is not more than 0" )
 		endif
 		var larger = a
 		var smaller = b
@@ -270,6 +270,13 @@ endoperator
 ' Terminates the program: a bug or a precondition violation, not an error
 declare function precondition_violation intrinsic "trap" ( )
 
+' The same, and prints message, which says what is wrong
+declare function precondition_violation intrinsic "trap" ( message as String )
+
+' The same for an index, or where to start, that something of a size does not have
+declare function __index_violation intrinsic "trap_index" ( index as Int64, size as Int64 )
+declare function __start_violation intrinsic "trap_start" ( start as Int64, size as Int64 )
+
 ' Unicode, from utf8proc.  Names starting with __ can only be used in the
 ' prelude.  An offset outside units is a precondition violation, and so are
 ' units that are not valid UTF-8 where they are expected to be.
@@ -298,7 +305,7 @@ declare function div_overflows intrinsic "div_overflows" ( lhs, rhs ) as Boolean
 ' increment counts down.  An increment of 0 is a precondition violation
 function __WithinBoundary( counter, bound, increment ) as Boolean
 	if increment = 0 then
-		precondition_violation( )
+		precondition_violation( "STEP of a FOR is 0" )
 	endif
 	if increment < 0 then
 		return bound < counter
@@ -431,7 +438,7 @@ endclass
 ' or -1
 unsafe function __FindUnit( from as Handle, size as Int64, wanted, start as Int64 ) as Int64
 	if start < 0 then
-		precondition_violation( )
+		__start_violation( start, size )
 	endif
 	var i = start
 	if size < 16 then
@@ -473,7 +480,7 @@ endfunction
 ' count units of text, or -1
 unsafe function __FindText( from as Handle, size as Int64, text as Handle, count as Int64, start as Int64 ) as Int64
 	if start < 0 then
-		precondition_violation( )
+		__start_violation( start, size )
 	endif
 	if start > size or count > size - start then
 		return -1
@@ -542,7 +549,7 @@ endfunction
 function __CodePointOf( text as String ) as CodePoint
 	var points = text.code_points( )
 	if points.size( ) <> 1 then
-		precondition_violation( )
+		precondition_violation( "text is not exactly one code point" )
 	endif
 	return points[0]
 endfunction
@@ -563,7 +570,7 @@ class Char
 	' The string must hold exactly one Char
 	function Char( text as String )
 		if text.size( ) <> 1 then
-			precondition_violation( )
+			precondition_violation( "text is not exactly one Char" )
 		endif
 		var points = text.code_points( )
 		first = points[0]
@@ -704,7 +711,7 @@ function __CheckUnits( units as Char8[] ) as Boolean
 		var value as CodePoint
 		var length = __utf8proc_iterate( units, offset, value )
 		if length < 1 then
-			precondition_violation( )
+			precondition_violation( "text is not valid UTF-8" )
 		endif
 		if length > 1 or ( previous = 13 as CodePoint and value = 10 as CodePoint ) then
 			ascii = false
@@ -956,7 +963,7 @@ class String unsafe sendable
 		endif
 		var data = __Malloc( count as UInt64 + 1 )
 		if is_null( data ) then
-			precondition_violation( )
+			precondition_violation( "out of memory" )
 		endif
 		copy_to_handle( units, data )
 		std.sys.store( std.sys.offset( data, count ), 0 as Char8 )
@@ -1036,7 +1043,7 @@ class String unsafe sendable
 			data = __Malloc( larger as UInt64 + 1 )
 		endif
 		if is_null( data ) then
-			precondition_violation( )
+			precondition_violation( "out of memory" )
 		endif
 		if room <= 1024 then
 			copy_to_handle( std.sys.view( Char8, old, size ), data )
@@ -1082,7 +1089,7 @@ class String unsafe sendable
 			return std.numeric.__FromUnits( std.sys.view( Char8, first_unit( ), unit_count( ) ), value, start )
 		endif
 		if start < 0 or start > size( ) then
-			precondition_violation( )
+			__start_violation( start, size( ) )
 		endif
 		' Each Char of a number is one unit.  A Char with more, such as a digit
 		' with an accent, ends it
@@ -1208,7 +1215,7 @@ class String unsafe sendable
 			start = start_of( index )
 			stop = __CharStop( std.sys.view( Char8, first_unit( ), size ), start )
 		elseif index < 0 or index >= size then
-			precondition_violation( )
+			__index_violation( index, size )
 		endif
 		var units = value.code_units( )
 		var count = units.size( )
@@ -1237,7 +1244,7 @@ class String unsafe sendable
 			places.value = __FindChars( std.sys.view( Char8, first_unit( ), unit_count( ) ) )
 		endif
 		if index < 0 or index >= size( ) then
-			precondition_violation( )
+			__index_violation( index, size( ) )
 		endif
 		var at = 0
 		var offset = 0
@@ -1694,7 +1701,7 @@ namespace std
 	' 10.  A precision or the type e is a precondition violation
 	function __IntegerText( of U )( magnitude as U, negative as Boolean, spec as std.__FormatSpec ) as String
 		if spec.precision >= 0 or spec.kind = 101 as Char8 then
-			precondition_violation( )
+			precondition_violation( "format gives an integer a precision or the type e" )
 		endif
 		var base = 10 as U
 		var prefix = ""
@@ -1757,7 +1764,7 @@ namespace std
 	' gives a precision or the type e
 	function __FloatLayout( text as String, spec as std.__FormatSpec ) as String
 		if spec.kind <> 0 as Char8 and spec.kind <> 101 as Char8 then
-			precondition_violation( )
+			precondition_violation( "format gives a floating point number a type for integers" )
 		endif
 		var units = text.code_units( )
 		if units.size( ) > 0 and units[0] = 45 as Char8 then
@@ -1803,18 +1810,18 @@ namespace std
 		if spec.pattern <> "" then
 			if std.refl.valid( value.format( spec.pattern ) ) then
 				if spec.plus or spec.alternate or spec.zero or spec.precision >= 0 then
-					precondition_violation( )
+					precondition_violation( "format combines a %pattern with +, #, 0 or a precision" )
 				endif
 				return std.__Pad( value.format( spec.pattern ), spec, false )
 			endif
-			precondition_violation( )
+			precondition_violation( "format gives a %pattern to a type that has none" )
 		endif
 		if std.refl.valid( std.__NumberText( value, spec ) ) then
 			return std.__NumberText( value, spec )
 		endif
 		' The rest are for numbers
 		if spec.plus or spec.alternate or spec.zero or spec.kind <> 0 as Char8 then
-			precondition_violation( )
+			precondition_violation( "format gives +, #, 0 or a type to something that is not a number" )
 		endif
 		var text = std.__Text( value )
 		if spec.precision >= 0 and text.size( ) > spec.precision then
@@ -1843,7 +1850,7 @@ namespace std
 		var result = known.pieces[0]
 		for n = 0 to known.specs.size( )
 			if known.specs[n].index >= args.size( ) then
-				precondition_violation( )
+				precondition_violation( "format uses an argument that was not given" )
 			endif
 			result.append( texts[n] )
 			result.append( known.pieces[n + 1] )
@@ -2019,8 +2026,9 @@ namespace std
 			return std.__Assemble( known, ...args )
 		endif
 		var parsed as std.__ParsedFormat
-		if std.__ParseFormat( format, parsed.pieces, parsed.specs ) <> "" then
-			precondition_violation( )
+		var problem = std.__ParseFormat( format, parsed.pieces, parsed.specs )
+		if problem <> "" then
+			precondition_violation( problem )
 		endif
 		return std.__Assemble( parsed, ...args )
 	endfunction
@@ -2128,7 +2136,7 @@ namespace std.numeric
 	' units is a Char8[] or a Byte[]
 	function __FromUnits( units, value mutable, start as Int64 ) as std.numeric.ParseResult
 		if start < 0 or start > units.size( ) then
-			precondition_violation( )
+			__start_violation( start, units.size( ) )
 		endif
 		return std.numeric.__ParseNumber( units, value, start )
 	endfunction
@@ -2286,7 +2294,7 @@ namespace std.io
 			if not is_null( file ) then
 				if __FClose( file ) <> 0 then
 					__PError( "Cannot close " + path )
-					precondition_violation( )
+					precondition_violation( "file could not be closed" )
 				endif
 			endif
 		endfunction
@@ -2299,7 +2307,7 @@ namespace std.io
 		unsafe function close( )
 			var h = take( file )
 			if is_null( h ) then
-				precondition_violation( )
+				precondition_violation( "file is closed" )
 			endif
 			if __FClose( h ) <> 0 then
 				__FileFailed( "Cannot close", path )
@@ -2309,7 +2317,7 @@ namespace std.io
 		' Reads more of the file into the buffer.  Gives FALSE at the end
 		private unsafe function fill( ) as Boolean
 			if is_null( file ) then
-				precondition_violation( )
+				precondition_violation( "file is closed" )
 			endif
 			if ended then
 				return false
@@ -2410,7 +2418,7 @@ namespace std.io
 
 		unsafe function write( text as String )
 			if is_null( file ) then
-				precondition_violation( )
+				precondition_violation( "file is closed" )
 			endif
 			if not text.__WriteTo( file ) then
 				__FileFailed( "Cannot write", path )
@@ -2450,7 +2458,7 @@ namespace std.io
 
 		unsafe function write_bytes( bytes as Byte[] )
 			if is_null( file ) then
-				precondition_violation( )
+				precondition_violation( "file is closed" )
 			endif
 			if bytes.size( ) > 0 and __FWriteBytes( bytes, 1, bytes.size( ) as UInt64, file ) <> bytes.size( ) as UInt64 then
 				__FileFailed( "Cannot write", path )
@@ -2525,7 +2533,7 @@ namespace std.io
 
 		private unsafe function check_open( )
 			if is_null( file ) then
-				precondition_violation( )
+				precondition_violation( "file is closed" )
 			endif
 		endfunction
 	endclass
@@ -2540,7 +2548,7 @@ namespace std.io
 		' number is 1 for standard output and 2 for standard error
 		function StandardStream( number as Int32 )
 			if number <> 1 as Int32 and number <> 2 as Int32 then
-				precondition_violation( )
+				precondition_violation( "number is not 1 or 2" )
 			endif
 			self.number = number
 		endfunction
@@ -2748,7 +2756,7 @@ class Optional( of T )
 	' A copy of the value.  With no value, a precondition violation
 	function value( ) as T where std.refl.copyable( T )
 		if not held.full then
-			precondition_violation( )
+			precondition_violation( "no value" )
 		endif
 		return held.value
 	endfunction
@@ -2772,7 +2780,7 @@ class Optional( of T )
 	' violation
 	function take( ) as T
 		if not held.full then
-			precondition_violation( )
+			precondition_violation( "no value" )
 		endif
 		return __TakeValue( held )
 	endfunction
@@ -2826,7 +2834,7 @@ namespace std
 		' A copy of the value.  With no value, a precondition violation
 		function value( ) as T where std.refl.copyable( T )
 			if not __HasBoxed( held ) then
-				precondition_violation( )
+				precondition_violation( "no value" )
 			endif
 			return held.value
 		endfunction
@@ -2842,7 +2850,7 @@ namespace std
 		' violation
 		function take( ) as T
 			if not __HasBoxed( held ) then
-				precondition_violation( )
+				precondition_violation( "no value" )
 			endif
 			return __TakeValue( held )
 		endfunction
@@ -3101,7 +3109,7 @@ endfunction
 function __integer_pow( base, exponent as Int64 )
 	alias Kind = std.refl.typeof( base )
 	if exponent < 0 then
-		precondition_violation( )
+		precondition_violation( "negative exponent" )
 	endif
 	var result = Kind( 1 )
 	var power = base
@@ -3121,7 +3129,7 @@ endfunction
 function __integer_pow_checked( base, exponent as Int64 )
 	alias Kind = std.refl.typeof( base )
 	if exponent < 0 then
-		precondition_violation( )
+		precondition_violation( "negative exponent" )
 	endif
 	var result = Kind( 1 )
 	var power = base
@@ -3141,7 +3149,7 @@ endfunction
 function __integer_pow_wrapped( base, exponent as Int64 )
 	alias Kind = std.refl.typeof( base )
 	if exponent < 0 then
-		precondition_violation( )
+		precondition_violation( "negative exponent" )
 	endif
 	var result = Kind( 1 )
 	var power = base
@@ -3161,7 +3169,7 @@ endfunction
 function __integer_pow_saturated( base, exponent as Int64 )
 	alias Kind = std.refl.typeof( base )
 	if exponent < 0 then
-		precondition_violation( )
+		precondition_violation( "negative exponent" )
 	endif
 	var result = Kind( 1 )
 	var power = base
@@ -3181,7 +3189,7 @@ endfunction
 function __integer_pow_overflowing( base, exponent as Int64 )
 	alias Kind = std.refl.typeof( base )
 	if exponent < 0 then
-		precondition_violation( )
+		precondition_violation( "negative exponent" )
 	endif
 	var result = Kind( 1 )
 	var power = base
@@ -3271,7 +3279,7 @@ declare function __integer_as_signed intrinsic "as_signed" ( value )
 
 function __integer_as_exact_unsigned( value )
 	if __AnyLane( value < 0 ) then
-		precondition_violation( )
+		precondition_violation( "number is negative" )
 	endif
 	return value.as_unsigned( )
 endfunction
@@ -3286,7 +3294,7 @@ endfunction
 
 function __integer_as_exact_signed( value )
 	if __AnyLane( value.as_signed( ) < 0 ) then
-		precondition_violation( )
+		precondition_violation( "number is more than the signed type's Max" )
 	endif
 	return value.as_signed( )
 endfunction
@@ -3362,7 +3370,7 @@ endfunction
 ' The logarithm of base 2, rounded down, of a number more than 0
 function __integer_ilog2( value )
 	if __AnyLane( value <= 0 ) then
-		precondition_violation( )
+		precondition_violation( "number is not more than 0" )
 	endif
 	' The leading zeros of a 1 are one less than the width
 	alias Kind = std.refl.typeof( value )
@@ -3452,7 +3460,7 @@ endfunction
 function __integer_from_bytes_le( T as Type const, bytes as Byte[], start as Int64 = 0 ) as T
 	const count = std.refl.bits( T ) / 8
 	if start < 0 or start > bytes.size( ) or bytes.size( ) - start < count then
-		precondition_violation( )
+		precondition_violation( "not enough bytes" )
 	endif
 	var result as T
 	for n = 0 to count
@@ -3464,7 +3472,7 @@ endfunction
 function __integer_from_bytes_be( T as Type const, bytes as Byte[], start as Int64 = 0 ) as T
 	const count = std.refl.bits( T ) / 8
 	if start < 0 or start > bytes.size( ) or bytes.size( ) - start < count then
-		precondition_violation( )
+		precondition_violation( "not enough bytes" )
 	endif
 	var result as T
 	for n = 0 to count
@@ -3575,7 +3583,7 @@ unsafe function __array_find_any_text( values, wanted as String, start as Int64 
 	' Part of another character would be found otherwise
 	for i = 0 to count
 		if __UnitAt( from, i ) >= ( 128 as UInt8 ) then
-			precondition_violation( )
+			precondition_violation( "wanted has characters that are not ASCII" )
 		endif
 	next
 	return __Found( __FindUnit( std.sys.handle_of( values ), values.size( ), __IsAnyUnit( from, count ), start ) )
@@ -3583,7 +3591,7 @@ endfunction
 
 unsafe function __array_matches_at( values, index as Int64, other ) as Boolean where __can_find( std.refl.elementtype( std.refl.typeof( values ) ) )
 	if index < 0 or index > values.size( ) then
-		precondition_violation( )
+		__index_violation( index, values.size( ) )
 	endif
 	if other.size( ) > values.size( ) - index then
 		return false
@@ -3602,7 +3610,7 @@ endfunction
 
 unsafe function __array_matches_at_text( values, index as Int64, text as String ) as Boolean
 	if index < 0 or index > values.size( ) then
-		precondition_violation( )
+		__index_violation( index, values.size( ) )
 	endif
 	var count = text.__UnitCount( )
 	return count <= values.size( ) - index and __SameUnits( std.sys.offset( std.sys.handle_of( values ), index ), text.__FirstUnit( ), count )

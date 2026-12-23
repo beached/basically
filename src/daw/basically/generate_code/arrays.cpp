@@ -11,6 +11,7 @@
 #include "daw/basically/compile/generate_code_state.h"
 
 #include <array>
+#include <format>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/MDBuilder.h>
 #include <llvm/IR/Intrinsics.h>
@@ -146,17 +147,20 @@ namespace daw::basically::compile {
 		auto *i64 = llvm::Type::getInt64Ty( ctx );
 		auto *lane = generate_as( index, int64_type( ) );
 		auto const lanes = check::get_type_info( vector.checked_type ).lanes;
-		trap_if( builder.CreateICmpUGE( lane, llvm::ConstantInt::get( i64, lanes ) ), "lane.range" );
+		auto *count = llvm::ConstantInt::get( i64, lanes );
+		trap_if( builder.CreateICmpUGE( lane, count ), "lane.range", "lane %lld out of range for %lld lanes", { lane, count } );
 		return lane;
 	}
 
 	llvm::Value *generate_code_state::lanes_address( check::TypePtr t, llvm::Value *array,
 	                                                 llvm::Value *index, unsigned lanes ) {
 		auto *i64 = llvm::Type::getInt64Ty( ctx );
-		auto *last = builder.CreateSub( array_size( t, array ), llvm::ConstantInt::get( i64, lanes ) );
+		auto *count = llvm::ConstantInt::get( i64, lanes );
+		auto *size = array_size( t, array );
+		auto *last = builder.CreateSub( size, count );
 		trap_if( builder.CreateOr( builder.CreateICmpSLT( index, llvm::ConstantInt::get( i64, 0 ) ),
 		                           builder.CreateICmpSGT( index, last ) ),
-		         "lanes.range" );
+		         "lanes.range", "%lld lanes from index %lld out of range for size %lld", { count, index, size } );
 		return builder.CreateGEP( llvm_type( element_of( t ) ), array_data( t, array ), index );
 	}
 
@@ -182,7 +186,8 @@ namespace daw::basically::compile {
 	                                                   llvm::Value *array,
 	                                                   llvm::Value *index ) {
 		// Compared unsigned, so a negative index is out of range too
-		trap_if( builder.CreateICmpUGE( index, array_size( t, array ) ), "index.range" );
+		auto *size = array_size( t, array );
+		trap_if( builder.CreateICmpUGE( index, size ), "index.range", "index %lld out of range for size %lld", { index, size } );
 		return element_at( t, array_data( t, array ), index );
 	}
 
@@ -513,7 +518,8 @@ namespace daw::basically::compile {
 		llvm::Value *flat = nullptr;
 		for( std::size_t n = 0; n < indices.size( ); ++n ) {
 			auto *extent = array_extent( t, array, static_cast<unsigned>( n ) );
-			trap_if( builder.CreateICmpUGE( indices[n], extent ), "index.range" );
+			trap_if( builder.CreateICmpUGE( indices[n], extent ), "index.range",
+			         std::format( "index %lld out of range for size %lld of dimension {}", n ), { indices[n], extent } );
 			flat = flat ? builder.CreateAdd( builder.CreateMul( flat, extent ), indices[n] ) : indices[n];
 		}
 		return element_at( t, array_data( t, array ), flat );
@@ -1056,10 +1062,12 @@ namespace daw::basically::compile {
 		auto *start = generate_as( *m.params[0], int64_type( ) );
 		auto *given = m.params.size( ) > 1 ? generate_as( *m.params[1], int64_type( ) ) : nullptr;
 		auto *size = array_size( t, array );
-		trap_if( builder.CreateICmpUGT( start, size ), "slice.range" );
+		trap_if( builder.CreateICmpUGT( start, size ), "slice.range", "slice from %lld out of range for size %lld",
+		         { start, size } );
 		auto *rest = builder.CreateSub( size, start );
 		if( given ) {
-			trap_if( builder.CreateICmpUGT( given, rest ), "slice.range" );
+			trap_if( builder.CreateICmpUGT( given, rest ), "slice.range",
+			         "slice of %lld from %lld out of range for size %lld", { given, start, size } );
 		}
 		return { element_at( t, array_data( t, array ), start ), given ? given : rest };
 	}
@@ -1112,18 +1120,23 @@ namespace daw::basically::compile {
 				                                        llvm::ConstantArray::get( table_t, sizes ), "sizes" );
 				table->setUnnamedAddr( llvm::GlobalValue::UnnamedAddr::Global );
 				auto *dimension = int_arg( 0 );
-				trap_if( builder.CreateICmpUGE( dimension, llvm::ConstantInt::get( i64, sizes.size( ) ) ),
-				         "size.dimension" );
+				auto *dimensions = llvm::ConstantInt::get( i64, sizes.size( ) );
+				trap_if( builder.CreateICmpUGE( dimension, dimensions ), "size.dimension",
+				         "dimension %lld out of range for %lld dimensions", { dimension, dimensions } );
 				return builder.CreateLoad( i64, builder.CreateGEP( table_t, table, { zero, dimension } ) );
 			}
 			if( not m.params.empty( ) and t->rank > 1 ) {
 				auto *dimension = int_arg( 0 );
-				trap_if( builder.CreateICmpUGE( dimension, llvm::ConstantInt::get( i64, t->rank ) ), "size.dimension" );
+				auto *dimensions = llvm::ConstantInt::get( i64, t->rank );
+				trap_if( builder.CreateICmpUGE( dimension, dimensions ), "size.dimension",
+				         "dimension %lld out of range for %lld dimensions", { dimension, dimensions } );
 				return builder.CreateLoad( i64, extent_address( t, array, dimension ) );
 			}
 			if( not m.params.empty( ) ) {
 				// A one dimensional array has only dimension 0
-				trap_if( builder.CreateICmpNE( int_arg( 0 ), zero ), "size.dimension" );
+				auto *dimension = int_arg( 0 );
+				trap_if( builder.CreateICmpNE( dimension, zero ), "size.dimension",
+				         "dimension %lld out of range for 1 dimension", { dimension } );
 			}
 			return array_size( t, array );
 		}
@@ -1168,7 +1181,8 @@ namespace daw::basically::compile {
 			auto *index = int_arg( 0 );
 			auto *value = prepare_element( element, *m.params[1] );
 			auto *size = array_size( t, array );
-			trap_if( builder.CreateICmpUGT( index, size ), "insert.range" );
+			trap_if( builder.CreateICmpUGT( index, size ), "insert.range", "insert at %lld out of range for size %lld",
+			         { index, size } );
 			make_room( builder.CreateAdd( size, one ) );
 			auto *data = array_data( t, array );
 			auto *at = element_at( t, data, index );
@@ -1185,9 +1199,10 @@ namespace daw::basically::compile {
 			auto *count = m.params.size( ) == 2 ? int_arg( 1 ) : one;
 			auto *size = array_size( t, array );
 			// Unsigned, so negative values are out of range too
-			trap_if( builder.CreateICmpUGT( index, size ), "remove.range" );
+			trap_if( builder.CreateICmpUGT( index, size ), "remove.range", "remove from %lld out of range for size %lld",
+			         { index, size } );
 			trap_if( builder.CreateICmpUGT( count, builder.CreateSub( size, index ) ),
-			         "remove.range" );
+			         "remove.range", "remove of %lld from %lld out of range for size %lld", { count, index, size } );
 			own_elements( t, array );
 			auto *data = array_data( t, array );
 			auto *end = builder.CreateAdd( index, count );

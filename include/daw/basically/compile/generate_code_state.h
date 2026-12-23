@@ -606,11 +606,19 @@ namespace daw::basically::compile {
 		/// violation
 		/// The name is of the check, and what is the message, when the name does
 		/// not say enough
-		void trap_if( llvm::Value *condition, daw::string_view name, std::string const &what = { } );
+		void trap_if( llvm::Value *condition, daw::string_view name, std::string const &what = { },
+		              std::vector<llvm::Value *> const &numbers = { } );
 
 		/// Prints what a precondition violation is, and where, and stops the
 		/// program.  Does not end the block
 		void trap( std::string const &what );
+		/// The same with a message that is only known when the program runs
+		void trap( llvm::Value *units, llvm::Value *size );
+		/// The same with a message that has numbers in it: up to 3 Int64s, each
+		/// %lld in format
+		void trap_with( std::string const &format, std::vector<llvm::Value *> numbers );
+		/// Prints a message of size units, an i32, for a violation at a place
+		void report_violation( llvm::Value *at, llvm::Value *units, llvm::Value *size );
 		/// Whether a function has the hidden parameter for caller_place
 		[[nodiscard]] bool passes_place( ast::ASTNodeStatementFunctionUser const &f ) const;
 		/// Where the program is, for a precondition violation here, or in callee

@@ -1,5 +1,5 @@
 ' EXPECT: trap
-' MESSAGE: trap_ilog2_zero.bas:6: precondition violation in ilog2
+' MESSAGE: trap_ilog2_zero.bas:6: number is not more than 0 in ilog2
 ' 0 has no logarithm
 function Main( args as String[] ) as Int32
 	var n = 0

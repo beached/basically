@@ -521,13 +521,7 @@ namespace daw::basically::compile {
 			  { "as.range", "value does not fit the type it is converted to" },
 			  { "as.codepoint", "number is not a Unicode scalar value" },
 			  { "as.enum", "number is not a value of the enum" },
-			  { "index.range", "index out of range" },
-			  { "lane.range", "lane out of range" },
-			  { "slice.range", "slice out of range" },
-			  { "insert.range", "insert out of range" },
-			  { "remove.range", "remove out of range" },
 			  { "pop.empty", "pop of an empty array" },
-			  { "size.dimension", "dimension out of range" },
 			  { "resize.negative", "resize to a negative size" },
 			  { "reserve.negative", "reserve of a negative size" },
 			  { "array.count", "array size is negative or too large" },
@@ -553,7 +547,7 @@ namespace daw::basically::compile {
 				}
 			}
 			if( name.empty( ) or name.starts_with( "__" ) or name.find( ".__" ) != std::string_view::npos or
-			    f.intrinsic == "trap" ) {
+			    std::string_view( f.intrinsic ).starts_with( "trap" ) ) {
 				return { };
 			}
 			if( f.owner and std::string_view( f.owner->name ).starts_with( "lambda at " ) ) {
@@ -626,44 +620,96 @@ namespace daw::basically::compile {
 	}
 
 	void generate_code_state::trap( std::string const &what ) {
+		trap( trap_messages and not evaluating ? text_constant( what ) : llvm::ConstantPointerNull::get( builder.getPtrTy( ) ),
+		      builder.getInt64( what.size( ) ) );
+	}
+
+	void generate_code_state::trap( llvm::Value *units, llvm::Value *size ) {
 		if( trap_messages and not evaluating ) {
-			auto *ptr = builder.getPtrTy( );
-			auto *report = module->getFunction( "basically.violation" );
-			if( not report ) {
-				// Prints "place: what in function", or only what
-				auto *void_t = builder.getVoidTy( );
-				report = llvm::Function::Create( llvm::FunctionType::get( void_t, { ptr, ptr }, false ),
-				                                 llvm::Function::InternalLinkage, "basically.violation", module.get( ) );
-				report->addFnAttr( llvm::Attribute::NoInline );
-				report->addFnAttr( llvm::Attribute::Cold );
-				report->addFnAttr( llvm::Attribute::NoUnwind );
-				// The program ends after it, so nothing can see what else it changes.
-				// This lets code around a check be optimized as if it was not there
-				report->setMemoryEffects( llvm::MemoryEffects::readOnly( ) |
-				                          llvm::MemoryEffects::inaccessibleMemOnly( ) );
-				auto b = llvm::IRBuilder<>( llvm::BasicBlock::Create( ctx, "entry", report ) );
-				auto *known = llvm::BasicBlock::Create( ctx, "known", report );
-				auto *unknown = llvm::BasicBlock::Create( ctx, "unknown", report );
-				auto print = module->getOrInsertFunction(
-				  "dprintf", llvm::FunctionType::get( b.getInt32Ty( ), { b.getInt32Ty( ), ptr }, true ) );
-				auto *where = report->getArg( 0 );
-				auto *message = report->getArg( 1 );
-				b.CreateCondBr( b.CreateIsNull( where ), unknown, known );
-				b.SetInsertPoint( known );
-				auto *pair = llvm::StructType::get( ctx, { ptr, ptr } );
-				b.CreateCall( print, { b.getInt32( 2 ), text_constant( "%s: %s%s\n" ), b.CreateLoad( ptr, where ), message,
-				                       b.CreateLoad( ptr, b.CreateStructGEP( pair, where, 1 ) ) } );
-				b.CreateRetVoid( );
-				b.SetInsertPoint( unknown );
-				b.CreateCall( print, { b.getInt32( 2 ), text_constant( "%s\n" ), message } );
-				b.CreateRetVoid( );
-			}
-			builder.CreateCall( report, { place( ), text_constant( what ) } );
+			report_violation( place( ), units, builder.CreateTrunc( size, builder.getInt32Ty( ) ) );
 		}
 		builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
 	}
 
-	void generate_code_state::trap_if( llvm::Value *condition, daw::string_view name, std::string const &what ) {
+	void generate_code_state::report_violation( llvm::Value *at, llvm::Value *units, llvm::Value *size ) {
+		auto *ptr = builder.getPtrTy( );
+		auto *i32 = builder.getInt32Ty( );
+		auto *report = module->getFunction( "basically.violation" );
+		if( not report ) {
+			// Prints "place: what in function", or only what
+			report = llvm::Function::Create(
+			  llvm::FunctionType::get( builder.getVoidTy( ), { ptr, ptr, i32 }, false ),
+			  llvm::Function::InternalLinkage, "basically.violation", module.get( ) );
+			report->addFnAttr( llvm::Attribute::NoInline );
+			report->addFnAttr( llvm::Attribute::Cold );
+			report->addFnAttr( llvm::Attribute::NoUnwind );
+			// The program ends after it, so nothing can see what else it changes.
+			// This lets code around a check be optimized as if it was not there
+			report->setMemoryEffects( llvm::MemoryEffects::readOnly( ) |
+			                          llvm::MemoryEffects::inaccessibleMemOnly( ) );
+			auto b = llvm::IRBuilder<>( llvm::BasicBlock::Create( ctx, "entry", report ) );
+			auto *known = llvm::BasicBlock::Create( ctx, "known", report );
+			auto *unknown = llvm::BasicBlock::Create( ctx, "unknown", report );
+			auto print = module->getOrInsertFunction( "dprintf", llvm::FunctionType::get( i32, { i32, ptr }, true ) );
+			auto *where = report->getArg( 0 );
+			auto *message = report->getArg( 1 );
+			auto *length = report->getArg( 2 );
+			b.CreateCondBr( b.CreateIsNull( where ), unknown, known );
+			b.SetInsertPoint( known );
+			auto *pair = llvm::StructType::get( ctx, { ptr, ptr } );
+			b.CreateCall( print, { b.getInt32( 2 ), text_constant( "%s: %.*s%s\n" ), b.CreateLoad( ptr, where ), length,
+			                       message, b.CreateLoad( ptr, b.CreateStructGEP( pair, where, 1 ) ) } );
+			b.CreateRetVoid( );
+			b.SetInsertPoint( unknown );
+			b.CreateCall( print, { b.getInt32( 2 ), text_constant( "%.*s\n" ), length, message } );
+			b.CreateRetVoid( );
+		}
+		builder.CreateCall( report, { at, units, size } );
+	}
+
+	void generate_code_state::trap_with( std::string const &format, std::vector<llvm::Value *> numbers ) {
+		if( not trap_messages or evaluating ) {
+			trap( std::string( ) );
+			return;
+		}
+		auto *ptr = builder.getPtrTy( );
+		auto *i64 = builder.getInt64Ty( );
+		auto *i32 = builder.getInt32Ty( );
+		auto *describe = module->getFunction( "basically.violation.numbers" );
+		if( not describe ) {
+			// Makes the message on the stack, then prints it as any other.  C
+			// ignores the numbers that the format does not use
+			describe = llvm::Function::Create(
+			  llvm::FunctionType::get( builder.getVoidTy( ), { ptr, ptr, i64, i64, i64 }, false ),
+			  llvm::Function::InternalLinkage, "basically.violation.numbers", module.get( ) );
+			describe->addFnAttr( llvm::Attribute::NoInline );
+			describe->addFnAttr( llvm::Attribute::Cold );
+			describe->addFnAttr( llvm::Attribute::NoUnwind );
+			// As for basically.violation
+			describe->setMemoryEffects( llvm::MemoryEffects::readOnly( ) | llvm::MemoryEffects::inaccessibleMemOnly( ) );
+			auto const saved = llvm::IRBuilder<>::InsertPointGuard( builder );
+			auto const saved_location = builder.getCurrentDebugLocation( );
+			builder.SetInsertPoint( llvm::BasicBlock::Create( ctx, "entry", describe ) );
+			builder.SetCurrentDebugLocation( llvm::DebugLoc( ) );
+			// Three numbers of 20 characters and the longest format fit
+			constexpr std::uint64_t capacity = 192;
+			auto *buffer = builder.CreateAlloca( llvm::ArrayType::get( builder.getInt8Ty( ), capacity ) );
+			auto print = module->getOrInsertFunction( "snprintf",
+			                                          llvm::FunctionType::get( i32, { ptr, i64, ptr }, true ) );
+			auto *size = builder.CreateCall( print, { buffer, builder.getInt64( capacity ), describe->getArg( 1 ),
+			                                          describe->getArg( 2 ), describe->getArg( 3 ),
+			                                          describe->getArg( 4 ) } );
+			report_violation( describe->getArg( 0 ), buffer, size );
+			builder.CreateRetVoid( );
+			builder.SetCurrentDebugLocation( saved_location );
+		}
+		numbers.resize( 3, builder.getInt64( 0 ) );
+		builder.CreateCall( describe, { place( ), text_constant( format ), numbers[0], numbers[1], numbers[2] } );
+		builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+	}
+
+	void generate_code_state::trap_if( llvm::Value *condition, daw::string_view name, std::string const &what,
+	                                   std::vector<llvm::Value *> const &numbers ) {
 		auto *f = builder.GetInsertBlock( )->getParent( );
 		auto const n = static_cast<std::string>( name );
 		if( condition->getType( )->isVectorTy( ) ) {
@@ -680,6 +726,8 @@ namespace daw::basically::compile {
 		if( evaluating ) {
 			// Says which check, and where
 			forbidden( std::format( "it reached a precondition violation ({})", n ), false );
+		} else if( not numbers.empty( ) ) {
+			trap_with( what, numbers );
 		} else {
 			trap( what.empty( ) ? describe_check( n ) : what );
 		}

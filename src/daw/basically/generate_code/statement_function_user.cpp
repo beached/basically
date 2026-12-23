@@ -671,7 +671,8 @@ namespace daw::basically::ast {
 					  llvm::FunctionType::get( b.getVoidTy( ), { b.getPtrTy( ), b.getInt64Ty( ) }, false ) );
 					b.CreateCall( handler, { units.data, units.size } );
 				} else {
-					state.trap( "precondition violation" );
+					auto const units = state.units_of( state.storage.at( f.params[0].get( ) ) );
+					state.trap( units.data, units.size );
 				}
 				b.CreateUnreachable( );
 				return;
@@ -683,10 +684,30 @@ namespace daw::basically::ast {
 				generate_write_line( state, f, name == "write_line" );
 				return;
 			}
+			if( name == "trap_index" or name == "trap_start" ) {
+				func.addFnAttr( llvm::Attribute::NoReturn );
+				func.addFnAttr( llvm::Attribute::Cold );
+				state.trap_with( std::format( "{} %lld out of range for size %lld", name.substr( 5 ) ),
+				                 { func.getArg( 0 ), func.getArg( 1 ) } );
+				b.CreateUnreachable( );
+				return;
+			}
 			if( name == "trap" ) {
 				// A precondition violation terminates the program
 				func.addFnAttr( llvm::Attribute::NoReturn );
-				state.trap( "precondition violation" );
+				func.addFnAttr( llvm::Attribute::Cold );
+				if( f.params.empty( ) ) {
+					state.trap( "precondition violation" );
+				} else {
+					auto const units = state.units_of( state.storage.at( f.params[0].get( ) ) );
+					if( state.evaluating ) {
+						auto handler = state.module->getOrInsertFunction(
+						  "basically_ctfe_violation",
+						  llvm::FunctionType::get( b.getVoidTy( ), { b.getPtrTy( ), b.getInt64Ty( ) }, false ) );
+						b.CreateCall( handler, { units.data, units.size } );
+					}
+					state.trap( units.data, units.size );
+				}
 				b.CreateUnreachable( );
 				return;
 			}

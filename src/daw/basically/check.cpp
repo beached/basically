@@ -3122,9 +3122,18 @@ namespace daw::basically::check {
 			void check_intrinsic( ASTNodeStatementFunctionUser &f ) {
 				auto const &name = f.intrinsic;
 				auto const describe = std::format( "INTRINSIC \"{}\" of {}", name, f.name );
+				if( name == "trap_index" or name == "trap_start" ) {
+					auto const int64 = prog.types.get( "Int64" );
+					fail_if( f.params.size( ) != 2 or f.params[0]->checked_type != int64 or f.params[1]->checked_type != int64 or
+					           f.params[0]->is_mutable or f.params[1]->is_mutable or f.checked_result_type,
+					         describe + " takes two Int64s and has no result" );
+					return;
+				}
 				if( name == "trap" ) {
-					fail_if( not f.params.empty( ) or f.checked_result_type,
-					         describe + " takes no parameters and has no result" );
+					bool const has_message = f.params.size( ) == 1 and f.params[0]->checked_type == prog.string_type and
+					                         not f.params[0]->is_mutable;
+					fail_if( not( f.params.empty( ) or has_message ) or f.checked_result_type,
+					         describe + " takes nothing or a message, a String, and has no result" );
 					return;
 				}
 				if( name == "copy_from_handle" ) {

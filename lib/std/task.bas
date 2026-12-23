@@ -419,7 +419,7 @@ namespace std.task
 	' then cancelled, and end on their own.  With no tasks, a precondition violation
 	unsafe function race( of T )( tasks as Task( of T )[] ) as Task( of T )
 		if tasks.size( ) = 0 then
-			precondition_violation( )
+			precondition_violation( "no tasks" )
 		endif
 		var mine = tasks
 		var token = std.task.__TokenFor( mine )

@@ -1013,7 +1013,9 @@ When an error is thrown, in order:
 * A constructor that throws has not made its object: its destructor does not run, but its member variables are destroyed
 * A thrown value is an ordinary value.  Like other objects, it is constructed at the highest point in the stack needed to ensure its lifetime, i.e. in the frame that catches it, taking rethrows into account.  Throwing a `mutable` parameter throws a copy
 * Bugs and precondition violations, such as an out of range index, `pop()` on an empty array, or running out of memory, are not exceptions.  They stop the program where they happen, with a trap instruction, so no `catch`, `finally` or destructor runs.  What it was and where is printed to standard error first, e.g. `orders.bas:4: Int32 overflow in Total`:
-  * One in the library, such as `value( )` of an `Optional` with nothing, names the line of the program that called the library: `orders.bas:9: precondition violation in Optional( of Int64 ).value`
+  * One about a range has the numbers, e.g. `orders.bas:7: index 10 out of range for size 3 in Main`.  In a compile error, when it is reached while working out a constant, it does not
+  * One in the library, such as `value( )` of an `Optional` with nothing, names the line of the program that called the library: `orders.bas:9: no value in Optional( of Int64 ).value`
+  * `precondition_violation( message )` stops the program for a bug that a program finds itself, with a `String` that says what is wrong, e.g. `precondition_violation( std.format( "{} is more than {}", n, limit ) )`.  The message can be left out.  When it is reached while working out a constant, it is a compile error with the message
   * One in a destructor, a copy constructor or what the compiler makes, such as the copy of an array when there is no memory, may only say what it was
   * It needs neither `-g` nor `-O0`.  `--no-trap-messages` leaves the messages, and the program's file names, out of the program
 * A `return` in a `try` works out its value before the `finally` runs, so changing a variable there does not change what is returned

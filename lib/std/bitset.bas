@@ -58,7 +58,7 @@ namespace std
 		function set_field( first as Int64, count as Int64, value as T )
 			__check( first, count )
 			if value > __mask( count ) then
-				precondition_violation( )
+				precondition_violation( "value does not fit in the bits" )
 			endif
 			word = ( word & !( __mask( count ) << first ) ) | ( value << first )
 		endfunction
@@ -107,7 +107,7 @@ namespace std
 
 		private function __check( first as Int64, count as Int64 )
 			if first < 0 or count < 1 or count > std.refl.bits( T ) - first then
-				precondition_violation( )
+				precondition_violation( "bits out of range" )
 			endif
 		endfunction
 	endclass

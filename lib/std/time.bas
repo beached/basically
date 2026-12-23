@@ -286,7 +286,7 @@ function __MonthName( month as Int64 ) as String
 	case 12
 		return "December"
 	default
-		precondition_violation( )
+		precondition_violation( "month is not from 1 to 12" )
 		return ""
 	endswitch
 endfunction
@@ -309,7 +309,7 @@ function __WeekdayName( weekday as Int64 ) as String
 	case 6
 		return "Saturday"
 	default
-		precondition_violation( )
+		precondition_violation( "weekday is not valid" )
 		return ""
 	endswitch
 endfunction
@@ -375,7 +375,7 @@ class __TimeFields
 	' 0 for 1 January
 	function day_of_year( ) as Int64
 		if not has_days then
-			precondition_violation( )
+			precondition_violation( "time has no date" )
 		endif
 		return days - __DaysFromCivil( year, 1, 1 )
 	endfunction
@@ -544,7 +544,7 @@ function __ShowPart( fields as __TimeFields mutable, letter as Int64, modified a
 		return __Digits( ( fields.days - __IsoYearStart( __ShownIsoYear( fields ) ) ) / 7 + 1, 2 )
 	case 119  ' w
 		if fields.weekday < 0 or fields.weekday > 6 then
-			precondition_violation( )
+			precondition_violation( "weekday is not valid" )
 		endif
 		return fields.weekday as String
 	case 87  ' W
@@ -575,15 +575,16 @@ endfunction
 
 function __ShownIsoYear( fields as __TimeFields ) as Int64
 	if not fields.has_days then
-		precondition_violation( )
+		precondition_violation( "time has no date" )
 	endif
 	return __IsoYear( fields.days )
 endfunction
 
 ' Checks a pattern, then shows fields with it
 function __FormatTime( fields as __TimeFields mutable, letters as String, pattern as String ) as String
-	if std.__PatternProblem( pattern, letters, false ) <> "" then
-		precondition_violation( )
+	var problem = std.__PatternProblem( pattern, letters, false )
+	if problem <> "" then
+		precondition_violation( problem )
 	endif
 	return __ShowTime( fields, pattern )
 endfunction
@@ -1917,11 +1918,14 @@ namespace std.time
 	function parse( units, pattern as String const, value mutable, start as Int64 = 0 ) as std.time.ParseResult where std.refl.valid( value.__Decimals( ) ) and std.refl.valid( units[0] as UInt8 )
 		if std.refl.can_evaluate( pattern ) then
 			const checked = __CheckPattern( pattern )
-		elseif std.__PatternProblem( pattern, "*", true ) <> "" then
-			precondition_violation( )
+		else
+			var problem = std.__PatternProblem( pattern, "*", true )
+			if problem <> "" then
+				precondition_violation( problem )
+			endif
 		endif
 		if start < 0 or start > units.size( ) then
-			precondition_violation( )
+			__start_violation( start, units.size( ) )
 		endif
 		var at = start
 		var parsed = __ParsedTime( )
@@ -1945,7 +1949,7 @@ namespace std.time
 			return std.time.parse( units, pattern, value, start )
 		endif
 		if start < 0 or start > text.size( ) then
-			precondition_violation( )
+			__start_violation( start, text.size( ) )
 		endif
 		var first = 0
 		for n = 0 to start

@@ -598,7 +598,7 @@ namespace std.calendar
 			' A day that the month does not have is that many days after the month's
 			' first, so 2023-02-31 is 2023-03-03
 			if not year_part.ok( ) or not month_part.ok( ) then
-				precondition_violation( )
+				precondition_violation( "year or month is not valid" )
 			endif
 			return std.time.SysDays( std.time.Days( __DaysFromCivil( year_part.number( ), month_part.number( ), 1 ) + day_part.number( ) - 1 ) )
 		endoperator

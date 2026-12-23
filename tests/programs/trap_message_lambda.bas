@@ -1,5 +1,5 @@
 ' EXPECT: trap
-' MESSAGE: trap_message_lambda.bas:8: index out of range in the lambda at line 8
+' MESSAGE: trap_message_lambda.bas:8: index 3 out of range for size 3 in the lambda at line 8
 ' A lambda that the library calls is the program's
 
 function Main( args as String[] ) as Int32
