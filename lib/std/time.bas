@@ -3,6 +3,9 @@
 
 declare function __TimeNow lib "basically_runtime" alias "basically_time_now" ( ) as Int64
 declare function __SystemTimeNow lib "basically_runtime" alias "basically_system_time_now" ( ) as Int64
+declare function __LeapSecondsAt lib "basically_runtime" alias "basically_leap_seconds_at" ( time as Int64 ) as Int64
+declare function __LeapSecondsOfUtc lib "basically_runtime" alias "basically_leap_seconds_of_utc" ( time as Int64, is_leap as Int64 mutable ) as Int64
+declare function __LeapSecondAt lib "basically_runtime" alias "basically_leap_second_at" ( index as Int64, time as Int64 mutable ) as Int64
 ' Part of tasks, as other tasks can use the thread of one that sleeps
 declare function __TokenSleep lib "basically_runtime" alias "basically_token_sleep" ( token as Handle, duration as Int64 )
 
@@ -353,6 +356,9 @@ class __TimeFields
 	var count = ""
 	var unit = ""
 	var whole_days = -1
+	' Of the time zone: seconds ahead of UTC, and its name
+	var offset = 0
+	var zone = "UTC"
 
 	' A date that exists
 	function set_days( since as Int64 )
@@ -549,12 +555,19 @@ function __ShowPart( fields as __TimeFields mutable, letter as Int64, modified a
 	case 89  ' Y
 		return __YearText( fields.year )
 	case 122  ' z
-		if modified then
-			return "+00:00"
+		var minutes = std.math.abs( fields.offset ) / 60
+		var text = "+"
+		if fields.offset < 0 then
+			text = "-"
 		endif
-		return "+0000"
+		text.append( __Digits( minutes / 60, 2 ) )
+		if modified then
+			text.append( ":" )
+		endif
+		text.append( __Digits( minutes % 60, 2 ) )
+		return text
 	case 90  ' Z
-		return "UTC"
+		return fields.zone
 	endswitch
 	return "%"
 endfunction
@@ -957,7 +970,7 @@ function __ReadLetter( units, at as Int64 mutable, letter as Int64, width as Int
 		if whole > 2 then
 			whole = 2
 		endif
-		if not __ReadPart( units, at, whole, false, 0, 59, parsed.second ) then
+		if not __ReadPart( units, at, whole, false, 0, 60, parsed.second ) then
 			return false
 		endif
 		var left = __WidthOr( width, 100 ) - ( at - start ) - 1
@@ -1187,8 +1200,21 @@ function __DecimalsOf( Rep as Type const, Period as Type const ) as Int64
 endfunction
 
 ' The letters of a pattern that a clock's times have something for
+' One less, in its own unit
+function __JustBefore( of R, P )( time as std.time.BasicDuration( of R, P ) ) as std.time.BasicDuration( of R, P )
+	return std.time.BasicDuration( of R, P )( time.count( ) - ( 1 as R ) )
+endfunction
+
+function __HasDate( Clock as Type const ) as Boolean
+	return Clock is std.time.SystemClock or Clock is std.time.LocalClock or __CountsLeaps( Clock )
+endfunction
+
+function __CountsLeaps( Clock as Type const ) as Boolean
+	return Clock is std.time.UtcClock or Clock is std.time.TaiClock or Clock is std.time.GpsClock
+endfunction
+
 function __ClockLetters( Clock as Type const ) as String
-	if Clock is std.time.SystemClock then
+	if __HasDate( Clock ) and not Clock is std.time.LocalClock then
 		return "aAbBcCdDeFgGhHIjmMprRSTuUVwWxXyYzZ"
 	endif
 	if Clock is std.time.LocalClock then
@@ -1403,7 +1429,8 @@ namespace std.time
 		endfunction
 
 		' A SystemClock's or LocalClock's as a date, and the time of day unless it
-		' counts days.  Another clock's as the time since its epoch
+		' counts days.  A UtcClock's, TaiClock's or GpsClock's with both, and
+		' another clock's as the time since its epoch
 		operator as String
 			if Clock is std.time.SystemClock or Clock is std.time.LocalClock then
 				var days = since.floor( std.time.Days )
@@ -1413,17 +1440,41 @@ namespace std.time
 					return text
 				endif
 				return text + " " + std.time.__TimeOfDay( since, days ) as String
+			elseif __CountsLeaps( Clock ) then
+				return format( "%F %T" )
 			endif
 			return since as String
 		endoperator
 
 		' As a pattern of % and letters says, such as %Y-%m-%d %H:%M
-		function format( pattern as String ) as String where Clock is std.time.SystemClock or Clock is std.time.LocalClock
+		function format( pattern as String ) as String where __HasDate( Clock )
 			var fields = __TimeFields( )
-			var days = since.floor( std.time.Days )
-			fields.set_days( days.count( ) )
-			std.time.__TimeOfDay( since, days ).__Fill( fields )
+			__Fill( fields )
 			return __FormatTime( fields, __ClockLetters( Clock ), pattern )
+		endfunction
+
+		function __Fill( fields as __TimeFields mutable )
+			if Clock is std.time.UtcClock then
+				var info = std.time.__leap_info( since.floor( std.time.Seconds ).count( ) )
+				__FillFrom( since - info.elapsed, fields )
+				if info.is_leap_second then
+					fields.seconds = 60
+				endif
+			elseif Clock is std.time.TaiClock then
+				__FillFrom( since - std.time.Seconds( std.time.__tai_epoch ), fields )
+				fields.zone = "TAI"
+			elseif Clock is std.time.GpsClock then
+				__FillFrom( since + std.time.Seconds( std.time.__gps_epoch ), fields )
+				fields.zone = "GPS"
+			else
+				__FillFrom( since, fields )
+			endif
+		endfunction
+
+		private function __FillFrom( of E )( time as E, fields as __TimeFields mutable )
+			var days = time.floor( std.time.Days )
+			fields.set_days( days.count( ) )
+			std.time.__TimeOfDay( time, days ).__Fill( fields )
 		endfunction
 
 		' A local time has none for z and Z, which is only known when the program runs
@@ -1433,15 +1484,34 @@ namespace std.time
 			return __DecimalsOf( D.Rep, D.Period )
 		endfunction
 
-		' Becomes the time that was read, in UTC for the SystemClock.  false when
+		function __TakesLeaps( ) where Clock is std.time.UtcClock
+		endfunction
+
+		' Becomes the time that was read, in UTC unless it is a LocalClock's.  false when
 		' there is no date
 		function __Take( parsed as __ParsedTime ) as Boolean
 			if __ClockLetters( Clock ) = "" or parsed.days = __not_read then
 				return false
 			endif
 			var seconds = parsed.days * 86400 + parsed.seconds( )
-			if Clock is std.time.SystemClock and parsed.offset <> __not_read then
+			if not Clock is std.time.LocalClock and parsed.offset <> __not_read then
 				seconds = seconds - parsed.offset * 60
+			endif
+			if Clock is std.time.UtcClock then
+				' 60 has to be a leap second
+				var extra = 0
+				if parsed.second = 60 then
+					extra = 1
+				endif
+				seconds = seconds - extra
+				seconds = seconds + std.time.__leaps_at( seconds ) + extra
+				if std.time.__leap_info( seconds ).is_leap_second <> ( extra = 1 ) then
+					return false
+				endif
+			elseif Clock is std.time.TaiClock then
+				seconds = seconds + std.time.__tai_epoch
+			elseif Clock is std.time.GpsClock then
+				seconds = seconds - std.time.__gps_epoch
 			endif
 			return since.__SetSeconds( seconds, parsed.fraction )
 		endfunction
@@ -1458,6 +1528,10 @@ namespace std.time
 	' The date and time in UTC, since 1970-01-01 and without leap seconds.  It
 	' can be set, so it can go back
 	class SystemClock
+		' When its times are 0, as a time of the SystemClock.  The other clocks that
+		' tell the date have one too
+		const epoch = std.time.BasicTimePoint( of std.time.SystemClock, std.time.Seconds )( )
+
 		unsafe function now( ) as std.time.BasicTimePoint( of std.time.SystemClock, std.time.Duration )
 			return std.time.BasicTimePoint( of std.time.SystemClock, std.time.Duration )( std.time.Duration( __SystemTimeNow( ) ) )
 		endfunction
@@ -1467,10 +1541,198 @@ namespace std.time
 	class LocalClock
 	endclass
 
+	' The first second of 1958 before that of 1970, and the start of 6 January 1980
+	' after it
+	const __tai_epoch = 378691200
+	const __gps_epoch = 315964800
+
+	' The date and time in UTC, since 1970-01-01, counting leap seconds, so that
+	' subtracting gives the time that passed
+	class UtcClock
+		const epoch = std.time.BasicTimePoint( of std.time.SystemClock, std.time.Seconds )( )
+
+		function now( ) as std.time.BasicTimePoint( of std.time.UtcClock, std.time.Duration )
+			return from_sys( std.time.SystemClock( ).now( ) )
+		endfunction
+
+		' A leap second is the last time before it that D can tell
+		function to_sys( of D )( time as std.time.BasicTimePoint( of std.time.UtcClock, D ) ) as std.time.BasicTimePoint( of std.time.SystemClock, std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) ) )
+			alias Result = std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) )
+			var info = std.time.leap_second_info( time )
+			var since = time.time_since_epoch( ) - info.elapsed
+			if info.is_leap_second then
+				since = __JustBefore( ( since.floor( std.time.Seconds ) + std.time.Seconds( 1 ) ).cast( Result ) )
+			endif
+			return std.time.BasicTimePoint( of std.time.SystemClock, Result )( since )
+		endfunction
+
+		function from_sys( of D )( time as std.time.BasicTimePoint( of std.time.SystemClock, D ) ) as std.time.BasicTimePoint( of std.time.UtcClock, std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) ) )
+			alias Result = std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) )
+			var since = time.time_since_epoch( )
+			return std.time.BasicTimePoint( of std.time.UtcClock, Result )( since + std.time.Seconds( std.time.__leaps_at( since.floor( std.time.Seconds ).count( ) ) ) )
+		endfunction
+	endclass
+
+	' International Atomic Time, since 1958-01-01.  It has no leap seconds, and is
+	' 37 seconds ahead of UTC since 2017
+	class TaiClock
+		' TAI's 1958 began 10 seconds before that of UTC as it is counted here
+		const epoch = std.time.BasicTimePoint( of std.time.SystemClock, std.time.Seconds )( std.time.Seconds( -378691210 ) )
+
+		function now( ) as std.time.BasicTimePoint( of std.time.TaiClock, std.time.Duration )
+			return from_utc( std.time.UtcClock( ).now( ) )
+		endfunction
+
+		function to_utc( of D )( time as std.time.BasicTimePoint( of std.time.TaiClock, D ) ) as std.time.BasicTimePoint( of std.time.UtcClock, std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) ) )
+			alias Result = std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) )
+			return std.time.BasicTimePoint( of std.time.UtcClock, Result )( time.time_since_epoch( ) - std.time.Seconds( std.time.__tai_epoch + 10 ) )
+		endfunction
+
+		function from_utc( of D )( time as std.time.BasicTimePoint( of std.time.UtcClock, D ) ) as std.time.BasicTimePoint( of std.time.TaiClock, std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) ) )
+			alias Result = std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) )
+			return std.time.BasicTimePoint( of std.time.TaiClock, Result )( time.time_since_epoch( ) + std.time.Seconds( std.time.__tai_epoch + 10 ) )
+		endfunction
+	endclass
+
+	' The time of the Global Positioning System, since 1980-01-06.  It has no leap
+	' seconds, and is always 19 seconds behind TAI
+	class GpsClock
+		const epoch = std.time.BasicTimePoint( of std.time.SystemClock, std.time.Seconds )( std.time.Seconds( 315964800 ) )
+
+		function now( ) as std.time.BasicTimePoint( of std.time.GpsClock, std.time.Duration )
+			return from_utc( std.time.UtcClock( ).now( ) )
+		endfunction
+
+		' UTC had 9 leap seconds when it began
+		function to_utc( of D )( time as std.time.BasicTimePoint( of std.time.GpsClock, D ) ) as std.time.BasicTimePoint( of std.time.UtcClock, std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) ) )
+			alias Result = std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) )
+			return std.time.BasicTimePoint( of std.time.UtcClock, Result )( time.time_since_epoch( ) + std.time.Seconds( std.time.__gps_epoch + 9 ) )
+		endfunction
+
+		function from_utc( of D )( time as std.time.BasicTimePoint( of std.time.UtcClock, D ) ) as std.time.BasicTimePoint( of std.time.GpsClock, std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) ) )
+			alias Result = std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) )
+			return std.time.BasicTimePoint( of std.time.GpsClock, Result )( time.time_since_epoch( ) - std.time.Seconds( std.time.__gps_epoch + 9 ) )
+		endfunction
+	endclass
+
+	' A second that UTC has more, or less when value is -1, than others: the one
+	' just before date
+	class LeapSecond
+		var date as std.time.BasicTimePoint( of std.time.SystemClock, std.time.Seconds )
+		var value as std.time.Seconds
+	endclass
+
+	' All that have been announced, in order
+	unsafe function leap_seconds( ) as std.time.LeapSecond[]
+		var result as std.time.LeapSecond[]
+		var date = 0
+		var value = __LeapSecondAt( 0, date )
+		while value <> 0
+			var leap = std.time.LeapSecond( )
+			leap.date = std.time.SysSeconds( std.time.Seconds( date ) )
+			leap.value = std.time.Seconds( value )
+			result.append( leap )
+			value = __LeapSecondAt( result.size( ), date )
+		wend
+		return result
+	endfunction
+
+	' How many leap seconds there have been since 1970 at a time, and whether it is
+	' in one, which is then one of them
+	class LeapSecondInfo
+		var is_leap_second = false
+		var elapsed as std.time.Seconds
+	endclass
+
+	function leap_second_info( of D )( time as std.time.BasicTimePoint( of std.time.UtcClock, D ) ) as std.time.LeapSecondInfo
+		return std.time.__leap_info( time.time_since_epoch( ).floor( std.time.Seconds ).count( ) )
+	endfunction
+
+	unsafe function __leap_info( time as Int64 ) as std.time.LeapSecondInfo
+		var result = std.time.LeapSecondInfo( )
+		var is_leap = 0
+		result.elapsed = std.time.Seconds( __LeapSecondsOfUtc( time, is_leap ) )
+		result.is_leap_second = is_leap <> 0
+		return result
+	endfunction
+
+	unsafe function __leaps_at( time as Int64 ) as Int64
+		return __LeapSecondsAt( time )
+	endfunction
+
+	' Whether it says how to convert, and otherwise only when its epoch was
+	function __has_to_sys( Clock as Type const ) as Boolean
+		return std.refl.valid( Clock( ).to_sys( std.refl.value( std.time.BasicTimePoint( of Clock, std.time.Seconds ) ) ) )
+	endfunction
+
+	function __has_utc( Clock as Type const ) as Boolean
+		return Clock is std.time.UtcClock or std.refl.valid( Clock( ).to_utc( std.refl.value( std.time.BasicTimePoint( of Clock, std.time.Seconds ) ) ) )
+	endfunction
+
+	function __has_only_epoch( Clock as Type const ) as Boolean
+		return not Clock is std.time.SystemClock and not std.time.__has_to_sys( Clock ) and not std.time.__has_utc( Clock ) and std.refl.valid( std.refl.value( std.time.SysSeconds ) - Clock.epoch )
+	endfunction
+
+	function __has_sys( Clock as Type const ) as Boolean
+		return Clock is std.time.SystemClock or std.time.__has_to_sys( Clock ) or std.time.__has_only_epoch( Clock )
+	endfunction
+
+	function __to_sys( of Clock, D )( time as std.time.BasicTimePoint( of Clock, D ) ) as std.refl.typeof( Clock( ).to_sys( std.refl.value( std.time.BasicTimePoint( of Clock, D ) ) ) ) where std.time.__has_to_sys( Clock )
+		return Clock( ).to_sys( time )
+	endfunction
+
+	function __to_sys( of Clock, D )( time as std.time.BasicTimePoint( of Clock, D ) ) as std.refl.typeof( Clock.epoch + std.refl.value( D ) ) where std.time.__has_only_epoch( Clock )
+		return Clock.epoch + time.time_since_epoch( )
+	endfunction
+
+	function __from_sys( of D )( time as std.time.BasicTimePoint( of std.time.SystemClock, D ), Clock as Type const ) as std.refl.typeof( Clock( ).from_sys( std.refl.value( std.time.BasicTimePoint( of std.time.SystemClock, D ) ) ) ) where std.time.__has_to_sys( Clock )
+		return Clock( ).from_sys( time )
+	endfunction
+
+	function __from_sys( of D )( time as std.time.BasicTimePoint( of std.time.SystemClock, D ), Clock as Type const ) as std.time.BasicTimePoint( of Clock, std.refl.typeof( std.refl.value( std.time.BasicTimePoint( of std.time.SystemClock, D ) ) - Clock.epoch ) ) where std.time.__has_only_epoch( Clock )
+		return std.time.BasicTimePoint( of Clock, std.refl.typeof( time - Clock.epoch ) )( time - Clock.epoch )
+	endfunction
+
+	' The same time of another clock.  Each has a to_sys( ) and from_sys( ), or a
+	' to_utc( ) and from_utc( ), as a class of the program's own can.  One that is
+	' always as far from the SystemClock needs only a const epoch: when its times
+	' are 0, as a time of the SystemClock
+	function clock_cast( of Clock, D )( time as std.time.BasicTimePoint( of Clock, D ), Dest as Type const ) as std.time.BasicTimePoint( of Clock, D ) where Clock is Dest
+		return time
+	endfunction
+
+	function clock_cast( of D )( time as std.time.BasicTimePoint( of std.time.SystemClock, D ), Dest as Type const ) as std.refl.typeof( std.time.__from_sys( std.refl.value( std.time.BasicTimePoint( of std.time.SystemClock, D ) ), Dest ) ) where not Dest is std.time.SystemClock and std.time.__has_sys( Dest )
+		return std.time.__from_sys( time, Dest )
+	endfunction
+
+	function clock_cast( of D )( time as std.time.BasicTimePoint( of std.time.SystemClock, D ), Dest as Type const ) as std.refl.typeof( Dest( ).from_utc( std.time.UtcClock( ).from_sys( std.refl.value( std.time.BasicTimePoint( of std.time.SystemClock, D ) ) ) ) ) where not std.time.__has_sys( Dest ) and std.time.__has_utc( Dest )
+		return Dest( ).from_utc( std.time.UtcClock( ).from_sys( time ) )
+	endfunction
+
+	function clock_cast( of D )( time as std.time.BasicTimePoint( of std.time.UtcClock, D ), Dest as Type const ) as std.refl.typeof( Dest( ).from_utc( std.refl.value( std.time.BasicTimePoint( of std.time.UtcClock, D ) ) ) ) where not Dest is std.time.UtcClock and std.time.__has_utc( Dest )
+		return Dest( ).from_utc( time )
+	endfunction
+
+	function clock_cast( of D )( time as std.time.BasicTimePoint( of std.time.UtcClock, D ), Dest as Type const ) as std.refl.typeof( std.time.clock_cast( std.time.UtcClock( ).to_sys( std.refl.value( std.time.BasicTimePoint( of std.time.UtcClock, D ) ) ), Dest ) ) where not std.time.__has_utc( Dest ) and std.time.__has_sys( Dest )
+		return std.time.clock_cast( std.time.__to_sys( time ), Dest )
+	endfunction
+
+	' From the other clocks, by way of the SystemClock when both know it
+	function clock_cast( of Clock, D )( time as std.time.BasicTimePoint( of Clock, D ), Dest as Type const ) as std.refl.typeof( std.time.clock_cast( std.time.__to_sys( std.refl.value( std.time.BasicTimePoint( of Clock, D ) ) ), Dest ) ) where not Clock is Dest and not Clock is std.time.SystemClock and not Clock is std.time.UtcClock and std.time.__has_sys( Clock ) and ( std.time.__has_sys( Dest ) or std.time.__has_utc( Dest ) )
+		return std.time.clock_cast( std.time.__to_sys( time ), Dest )
+	endfunction
+
+	function clock_cast( of Clock, D )( time as std.time.BasicTimePoint( of Clock, D ), Dest as Type const ) as std.refl.typeof( std.time.clock_cast( Clock( ).to_utc( std.refl.value( std.time.BasicTimePoint( of Clock, D ) ) ), Dest ) ) where not Clock is Dest and not Clock is std.time.SystemClock and not Clock is std.time.UtcClock and not std.time.__has_sys( Clock ) and std.time.__has_utc( Clock ) and ( std.time.__has_sys( Dest ) or std.time.__has_utc( Dest ) )
+		return std.time.clock_cast( Clock( ).to_utc( time ), Dest )
+	endfunction
+
 	alias TimePoint = std.time.BasicTimePoint( of std.time.SystemClock, std.time.Duration )
 	alias Instant = std.time.BasicTimePoint( of std.time.SteadyClock, std.time.Duration )
 	alias SysSeconds = std.time.BasicTimePoint( of std.time.SystemClock, std.time.Seconds )
 	alias SysDays = std.time.BasicTimePoint( of std.time.SystemClock, std.time.Days )
+	alias UtcSeconds = std.time.BasicTimePoint( of std.time.UtcClock, std.time.Seconds )
+	alias TaiSeconds = std.time.BasicTimePoint( of std.time.TaiClock, std.time.Seconds )
+	alias GpsSeconds = std.time.BasicTimePoint( of std.time.GpsClock, std.time.Seconds )
 	alias LocalSeconds = std.time.BasicTimePoint( of std.time.LocalClock, std.time.Seconds )
 	alias LocalDays = std.time.BasicTimePoint( of std.time.LocalClock, std.time.Days )
 
@@ -1638,7 +1900,14 @@ namespace std.time
 		endif
 		var at = start
 		var parsed = __ParsedTime( )
-		if not __ReadTime( units, at, pattern, value.__Decimals( ), parsed ) or not parsed.resolve( ) or not value.__Take( parsed ) then
+		if not __ReadTime( units, at, pattern, value.__Decimals( ), parsed ) then
+			return std.time.ParseResult( )
+		endif
+		' Only UTC with its leap seconds has a second 60
+		if parsed.second = 60 and not std.refl.valid( value.__TakesLeaps( ) ) then
+			return std.time.ParseResult( )
+		endif
+		if not parsed.resolve( ) or not value.__Take( parsed ) then
 			return std.time.ParseResult( )
 		endif
 		return std.time.ParseResult( true, at - start, parsed.offset, parsed.zone )

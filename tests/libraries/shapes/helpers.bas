@@ -15,6 +15,11 @@ namespace shapes
 		return result
 	endfunction
 
+	' A CONST of a class that only the program has
+	function corners( T as Type const ) as Int64
+		return T.corners
+	endfunction
+
 	private function hidden( ) as Int64
 		return secret + Hidden.value
 	endfunction

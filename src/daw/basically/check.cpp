@@ -1693,6 +1693,15 @@ namespace daw::basically::check {
 				}
 				return result;
 			}
+			/// One of a class that T stands for.  A library that was given the class
+			/// can use it, though it cannot see the program's names
+			[[nodiscard]] ASTNode const *find_const_of( std::string const &owner, std::string const &name ) const {
+				auto const *result = globals.find_name( owner + "." + name );
+				if( result ) {
+					looked_up.insert( result );
+				}
+				return result;
+			}
 			/// The top level CONSTs something asked for by name
 			mutable std::unordered_set<ASTNode const *> looked_up{ };
 
@@ -1768,7 +1777,7 @@ namespace daw::basically::check {
 					// T.name, a CONST of the class that T is
 					auto const owner = constants_of( *ci->decl );
 					if( auto const *c = dynamic_cast<ASTNodeStatementConst const *>(
-					      find_global( owner + "." + name.substr( dot + 1 ) ) );
+					      find_const_of( owner, name.substr( dot + 1 ) ) );
 					    c ) {
 						fail_if( c->access == Access::Private and
 						           ( not current_class( ) or constants_of( *current_class( )->decl ) != owner ),

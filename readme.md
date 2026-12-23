@@ -1043,6 +1043,7 @@ endfunction
 | `import std.task` | [`std.task`](#tasks) |
 | `import std.time` | [`std.time`](#time) |
 | `import std.calendar` | [`std.calendar`](#calendar) |
+| `import std.time_zone` | [`std.time_zone`](#time-zones) |
 | `import std.bitset` | [`std.Bitset`](#bitsets) and `std.is_unsigned_integer` |
 
 * Names do not change: after `import std.hash_map` it is `std.HashMap`.  Using one without the import is a compile error that says what to import
@@ -1409,6 +1410,9 @@ A `std.time.BasicTimePoint( of Clock, D )` is how long, a `D`, it has been since
 | `std.time.TimePoint` | `SystemClock`, the date and time in UTC since 1970, without leap seconds.  It can be set, so it can go back | `Duration` |
 | `std.time.SysSeconds`, `SysDays` | `SystemClock` | `Seconds`, `Days` |
 | `std.time.LocalSeconds`, `LocalDays` | `LocalClock`, for dates and times without a time zone.  It has no time of its own | `Seconds`, `Days` |
+| `std.time.UtcSeconds` | `UtcClock`, UTC since 1970 with leap seconds, so that subtracting gives the time that passed | `Seconds` |
+| `std.time.TaiSeconds` | `TaiClock`, atomic time since 1958.  It has no leap seconds | `Seconds` |
+| `std.time.GpsSeconds` | `GpsClock`, GPS time since 6 January 1980.  It is always 19 seconds behind TAI | `Seconds` |
 
 ```basic
 var now = std.time.now( std.time.SystemClock )
@@ -1421,6 +1425,28 @@ var today = now.floor( std.time.Days )                   ' a SysDays
 * `t.time_since_epoch( )` is its length of time.  `as`, `cast`, `floor`, `ceil` and `round` change the unit, as for a length of time
 * Two times of the same clock can be compared and subtracted, in any units.  Those of different clocks do not mix
 * `std.time.HhMmSs( of D )( time )` splits a length of time into `hours( )`, `minutes( )`, `seconds( )` and `subseconds( )`.  As text it is `12:34:56.789`, with as many decimals as show every `D`
+
+`std.time.clock_cast( t, Clock )` gives the same time of another clock:
+
+```basic
+var new_year = std.calendar.YearMonthDay( 2017, 1, 1 ) as std.time.SysDays
+var utc = std.time.clock_cast( new_year, std.time.UtcClock )
+std.io.println( "{}", utc - std.time.Seconds( 1 ) )                                    ' 2016-12-31 23:59:60
+std.io.println( "{:%F %T %Z}", std.time.clock_cast( utc, std.time.TaiClock ) )         ' 2017-01-01 00:00:37 TAI
+```
+
+* It is for the `SystemClock`, `UtcClock`, `TaiClock` and `GpsClock`, and any class with a `to_sys( time )` and `from_sys( time )`, or a `to_utc( time )` and `from_utc( time )`.  Others, such as the `SteadyClock`, are a compile error
+* A class whose clock is always as far from the `SystemClock` needs only a `const epoch`, the time of the `SystemClock` when its own times are 0:
+  ```basic
+  class MissionClock
+    const epoch = std.time.SysDays( std.time.Days( 20000 ) )
+  endclass
+  ```
+* The `SystemClock`, `UtcClock`, `TaiClock` and `GpsClock` have an `epoch` too.  Leap seconds make the distance between them change, so it is not enough to convert with.  TAI's is 1957-12-31 23:59:50, as 1958 began 10 seconds earlier in TAI than in UTC
+* The `SystemClock` has no time for a leap second, so one becomes the last time before it
+* A time that becomes UTC, TAI or GPS counts at least seconds, so `SysDays` become `UtcSeconds`
+* `std.time.leap_seconds( )` has all leap seconds, and `std.time.leap_second_info( utc )` says whether a time is in one, `is_leap_second`, and how many there had been, `elapsed`.  Those known when the compiler was made are built in, and newer ones come from the system's time zone database
+* When read, second `60` of a `UtcClock`'s time has to be a real leap second
 
 ### Calendar
 After `import std.calendar`, dates are made, compared and counted as in C++'s `std::chrono`, which came from Howard Hinnant's [date](https://github.com/HowardHinnant/date) library:
@@ -1489,7 +1515,7 @@ endfunction
 | `%M` `%S` | The minutes, and the seconds with as many decimals as show the time's unit |
 | `%F` `%T` `%R` | `%Y-%m-%d`, `%H:%M:%S` and `%H:%M` |
 | `%D` `%r` `%c` `%x` `%X` | `%m/%d/%y`, `%I:%M:%S %p`, `%a %b %e %T %Y`, `%D` and `%T`.  When written, `%r`, `%c` and `%X` have whole seconds |
-| `%z` `%Ez` `%Z` | The offset from UTC as `+0000` and `+00:00`, and the time zone's name.  Those of a `SystemClock`'s time are always UTC |
+| `%z` `%Ez` `%Z` | The offset from UTC as `+0000` and `+00:00`, and the time zone's name.  Those of a `SystemClock`'s time are always UTC, `%Z` is `TAI` or `GPS` for those clocks, and a [zoned time](#time-zones) has its zone's |
 | `%Q` `%q` | The count and unit of a length of time.  They are only written |
 | `%n` `%t` `%%` | A new line, a tab and a `%`.  When read, `%n` is one whitespace, `%t` is one or none, and a space is any number |
 
@@ -1504,8 +1530,38 @@ endfunction
   * With `%z`, a `SystemClock`'s time is changed to UTC and a `LocalClock`'s is not.  The result has the `offset( )`, and the `zone( )` that `%Z` read
 * `std.time.parse_iso8601( text, value mutable )` reads all of `text` as an ISO 8601 date, or date and time, and is faster
   * Both are with separators, `2024-02-29T12:34:56.789+01:00`, or both without, `20240229T123456Z`.  The seconds, their decimals after a `.` or `,`, and the offset can be left out
-  * `24:00` is the end of the day, and second `60` is the start of the next minute
+  * `24:00` is the end of the day, and second `60` is the start of the next minute, except for a `UtcClock`
   * Dates by week or day of the year, and lengths of time such as `PT1H`, are not read
+
+### Time Zones
+After `import std.time_zone`, a time can be shown, or given, as the clocks of a place have it:
+
+```basic
+import std.calendar
+import std.time
+import std.time_zone
+
+alias tz = std.time_zone
+
+function Main( args as String[] ) as Int32
+	var new_york = tz.locate_zone( "America/New_York" )
+	var start = std.calendar.YearMonthDay( 2024, 7, 5 ) as std.time.LocalDays + std.time.Hours( 9 )
+	var meeting = tz.zoned_time( new_york, start )
+	std.io.println( "{}", meeting )                                                ' 2024-07-05 09:00:00 EDT
+	std.io.println( "{}", meeting.to_zone( tz.locate_zone( "Asia/Tokyo" ) ) )      ' 2024-07-05 22:00:00 JST
+	std.io.println( "{:%F %R %z}", meeting )                                       ' 2024-07-05 09:00 -0400
+	std.io.println( "{}", tz.zoned_time( tz.current_zone( ), std.time.now( std.time.SystemClock ) ) )
+	return 0
+endfunction
+```
+
+* `locate_zone( name )` gives a `TimeZone`, or throws an `ErrorType` when there is none of that name.  `current_zone( )` is the one the computer, or the environment variable `TZ`, is set to.  `TimeZone( )` is UTC, which needs no database.  `zone_names( )` has them all, and `database_version( )` says which release they are
+* `zoned_time( zone, time )` takes a `SystemClock`'s time, or a `LocalClock`'s for what the clocks there show.  The result has a `sys_time( )`, `local_time( )`, `zone( )`, `info( )` and `to_zone( zone )`, and converts to both kinds of time with `as`
+* When clocks go forward some local times never happen, and when they go back some happen twice.  `zoned_time` and `to_sys` throw an `ErrorType` for these, unless there is a third argument, `Choose.earliest` or `Choose.latest`.  For one that never happens, both give the time of the change
+* `zone.info( time )` gives a `ZoneInfo`: the `offset` from UTC, `is_daylight` and `abbreviation`, and that they hold from `first` until just before `last`.  `zone.local_info( time )` says whether a local time happens `once`, `never` or `twice`, with what the zone does `before` and `after`
+* `ZonedSeconds` and `ZonedTime` are the types with whole seconds and with nanoseconds.  A coarser time, such as a `SysDays`, becomes seconds
+* Any class with a constructor that takes nothing, a `name( ) as String` and an `info( time as std.time.SysSeconds ) as std.time_zone.ZoneInfo` can be used as the zone of a `zoned_time`
+* The zones are the system's, so they are updated with it.  Each is read when it is first used, and a program that does not use them has nothing of this in it.  A system without them, such as a small container, needs its package for them, often called `tzdata`
 
 ### Tasks
 A task is work that another thread does.  After `import std.task`, `std.task.run( work )` starts one and gives a `Task( of T )`, where `T` is what `work` gives.  `std.task.wait( task )` gives the result

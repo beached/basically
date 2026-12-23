@@ -43,6 +43,10 @@ namespace daw::basically::builtins {
 #embed <std/calendar.bas>
 		};
 
+		inline constexpr char time_zone_source[] = {
+#embed <std/time_zone.bas>
+		};
+
 		inline constexpr char bitset_source[] = {
 #embed <std/bitset.bas>
 		};
@@ -65,6 +69,8 @@ namespace daw::basically::builtins {
 		                  { "std.time", { }, { } } },
 		  system_library{ "std.calendar", "calendar.bas", { calendar_source, sizeof( calendar_source ) },
 		                  { "std.calendar", { }, { } } },
+		  system_library{ "std.time_zone", "time_zone.bas", { time_zone_source, sizeof( time_zone_source ) },
+		                  { "std.time_zone", { }, { } } },
 		  system_library{ "std.bitset", "bitset.bas", { bitset_source, sizeof( bitset_source ) },
 		                  { "std.Bitset", "std.is_unsigned_integer", { } } } };
 		static_assert( system_libraries.size( ) == ast::system_library_count );
