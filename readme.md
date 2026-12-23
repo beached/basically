@@ -865,6 +865,66 @@ endclass
 Here is a class with 2 members `x` and `y`. The constructor is generic and tries to convert the parameters to `Float64`
 
 ### Errors
+A function that cannot do what it was asked throws an error, and a `try` around the call catches it:
+```basic
+class ParseError
+	var line = 0
+
+	function ParseError( at as Int64 )
+		line = at
+	endfunction
+
+	function message( ) as String
+		return std.format( "bad line {}", line )
+	endfunction
+endclass
+
+function Parse( line as Int64 ) as Int64
+	if line = 2 then
+		throw ParseError( line )
+	endif
+	if line = 3 then
+		throw "unexpected end"
+	endif
+	return line * 10
+endfunction
+
+' Has nothing about errors.  They pass through it
+function Load( line as Int64 ) as Int64
+	return Parse( line ) + 1
+endfunction
+
+function Main( args as String[] ) as Int32
+	for line = 1 to 4
+		try
+			std.io.println( "{}", Load( line ) )
+		catch( e as ParseError )
+			std.io.println( "caught {}", e.message( ) )
+		catch( e )
+			std.io.println( "something else, a String: {}", e is String )
+		finally
+			std.io.println( "done with {}", line )
+		endtry
+	next
+	return 0
+endfunction
+```
+This prints
+```
+11
+done with 1
+caught bad line 2
+done with 2
+something else, a String: true
+done with 3
+```
+When an error is thrown, in order:
+1. The value is made, and put where the `catch` will find it
+2. Each function it leaves destroys its variables, the last made first, and returns to its caller
+3. In the function with the `try`, the variables of the `try` are destroyed, and the first `catch` for the error's type runs.  With none, the error goes on
+4. The `finally` runs, after the `catch`, or before the error goes on
+
+#### Rules
 * Errors are communicated via exceptions that are thrown via `throw value`.  Any type can be thrown
 * The error is caught via `try`...BLOCK...`catch{( error_variable {as Type} )}`...`finally`...BLOCK...`endtry`
   * There can be multiple `catch` clauses; the first whose type matches the thrown value handles it, so a `catch` for a type before a `catch` for anything handles that type
@@ -878,15 +938,12 @@ Here is a class with 2 members `x` and `y`. The constructor is generic and tries
 * What runs while an error leaves, or what the compiler calls on its own, cannot throw: destructors and copy constructors.  An error in them must be caught inside them.  So far the same goes for default constructors and the values of member variables, which arrays and classes use to make objects
 * A constructor that throws has not made its object: its destructor does not run, but its member variables are destroyed
 * A thrown value is an ordinary value.  Like other objects, it is constructed at the highest point in the stack needed to ensure its lifetime, i.e. in the frame that catches it, taking rethrows into account.  Throwing a `mutable` parameter throws a copy
-* Bugs and precondition violations, such as an out of range index, `pop()` on an empty array, or running out of memory, are not exceptions.  They print a stack trace and terminate the program without running destructors
+* Bugs and precondition violations, such as an out of range index, `pop()` on an empty array, or running out of memory, are not exceptions.  They stop the program where they happen, with a trap instruction, so no `catch`, `finally` or destructor runs.  Nothing is printed yet; a debugger shows where it was (see [Open Questions](#open-questions))
+* A `return` in a `try` works out its value before the `finally` runs, so changing a variable there does not change what is returned
+* A function does not say what it throws.  The compiler works it out, and one whose `catch`es are for everything that can reach them cannot throw
+* An error passes through a lambda or any other callable, as through a function.  One that leaves a task is thrown where the task is [waited for](#tasks)
 
-#### Implementation
-* The compiler sees the whole program, so the set of types that can be thrown is known.  The code generator treats a thrown value as a single type: a tagged union of the thrown types
-* Errors are returned through the normal return path, not by unwinding the stack.  After a call that can throw, the caller checks for an error and handles or propagates it
-* The compiler works out the types each function can throw.  Calls to functions that cannot throw have no error check, and a program that never throws has none of this
-* The error is kept in one slot, made in the frame that catches it, or in `main` for one that escapes `Main`.  It is passed down to the functions that can throw as a hidden pointer.  A function puts its error there and returns; its caller checks whether it did
-* Whether a function threw is part of what it returns, in a register next to its result, so a call that does not throw never touches the slot.  Only a `catch` reads it, for the error and its type
-
+#### ErrorType
 `ErrorType` is a class in the prelude for simple errors.  It is not special to the language.  The prelude's file functions throw it
 
 ```basic
@@ -915,6 +972,44 @@ class ErrorType
 	endfunction
 endclass
 ```
+
+#### Implementation
+Errors are returned, as results are.  Nothing unwinds the stack, and there are no tables that say how to.
+
+The compiler sees the whole program, so it knows the types that each function can throw.  One that can throw differs from others in two ways:
+* It returns a flag, whether it failed, next to its result
+* It has a hidden last parameter, a pointer to the error slot, which is where it puts an error
+
+`Load` above becomes this LLVM IR, a little shortened:
+```llvm
+define internal { i64, i1 } @"Load(Int64)"(i64 %line, ptr noalias %error) {
+  %0 = call { i64, i1 } @"Parse(Int64)"(i64 %line, ptr %error)
+  %1 = extractvalue { i64, i1 } %0, 0
+  %failed = extractvalue { i64, i1 } %0, 1
+  br i1 %failed, label %failed3, label %ok
+
+failed3:                          ; destroys its variables, if it has any
+  ret { i64, i1 } { i64 poison, i1 true }
+
+ok:
+  %2 = add i64 %1, 1
+  ...                             ; returns { %2, false }
+}
+```
+* **The flag** is the only thing a caller looks at.  It is an `i1`, usually in a register next to the result, so a call that does not throw reads and writes no memory for errors.  A function without a result, or whose result is an object, which is returned through a pointer, returns just the flag
+* When the flag is set the result means nothing.  The caller destroys its variables, then goes to its `catch`, or returns with its own flag set
+* **The error slot** holds the error and a number for its type, its tag.  It is big enough for the largest type the program throws, and is in the frame of the function whose `try` catches the error, or in `main` for one that escapes `Main`
+* The slot is only written by a `throw`, and only read where an error is caught.  It is not cleared, so it can still have an error that was caught before.  The flag says whether there is one, not the tag
+* The functions between the `throw` and the `catch` pass the pointer on.  They never move or look at the error, so a large one costs them no more than a small one
+* A `catch` compares the tag with its type's, and moves the error out of the slot into its variable.  An `Any` is a copy of the whole slot, with the tag, which is what `is` and `switch` test
+* The branch on the flag is marked as unlikely, so the code for errors is out of the way of the rest
+* A `catch` for a type that nothing in the program throws makes no code
+
+What it costs:
+* A function that cannot throw has no flag, no hidden parameter and no checks.  A program that never throws has none of this
+* A call that can throw has one test and branch after it, whether or not it does
+* Throwing costs about what returning does, for each function the error leaves.  A C++ exception costs nothing until it is thrown, then a microsecond or more, so errors here can be used for what happens often
+* The state of a [task](#tasks) is kept after its function has returned, so its tag is what says whether it failed.  A C function has no flag to return, so a function given to C cannot throw
 
 ### Static Reflection
 * Reflection is done at compile time and has no runtime cost.  There is no explicit compile time code; the compiler works out what can be evaluated at compile time
