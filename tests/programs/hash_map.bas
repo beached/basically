@@ -1,29 +1,29 @@
 ' EXPECT: exit 0
-' OUTPUT: 2 42 FALSE
+' OUTPUT: 2 42 false
 ' OUTPUT: 27 nothing 0
-' OUTPUT: FALSE TRUE
-' OUTPUT: 10 FALSE
+' OUTPUT: false true
+' OUTPUT: 10 false
 ' OUTPUT: 12 3 2 1
-' OUTPUT: TRUE nothing
+' OUTPUT: true nothing
 ' OUTPUT: 1 2 2
 ' OUTPUT: 1
-' OUTPUT: {number: a number} FALSE
-' OUTPUT: x FALSE
+' OUTPUT: {number: a number} false
+' OUTPUT: x false
 ' OUTPUT: 10 value 144 value 64
-' OUTPUT: TRUE 8
-' OUTPUT: TRUE FALSE
+' OUTPUT: true 8
+' OUTPUT: true false
 ' OUTPUT: 5 6
 ' OUTPUT: 1052
 ' OUTPUT: {Ann, Bob, Cy} {10, 27, 42}
-' OUTPUT: TRUE
-' OUTPUT: FALSE TRUE
-' OUTPUT: {} TRUE FALSE
+' OUTPUT: true
+' OUTPUT: false true
+' OUTPUT: {} true false
 ' OUTPUT: {1: 2}
-' OUTPUT: TRUE FALSE
-' OUTPUT: 2 5 TRUE FALSE
-' OUTPUT: TRUE
-' OUTPUT: {3} FALSE
-' OUTPUT: TRUE {yes}
+' OUTPUT: true false
+' OUTPUT: 2 5 true false
+' OUTPUT: true
+' OUTPUT: {3} false
+' OUTPUT: true {yes}
 ' OUTPUT: zero none
 ' OUTPUT: free 1
 ' OUTPUT: took 20, 1 left
@@ -31,7 +31,7 @@
 ' OUTPUT: moved 1
 ' OUTPUT: free 3
 ' OUTPUT: free 20
-' OUTPUT: TRUE TRUE TRUE
+' OUTPUT: true true true
 import std.hash_map
 
 ' std.HashMap( of K, V ), std.HashSet( of T ) and std.hash

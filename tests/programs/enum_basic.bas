@@ -1,12 +1,12 @@
 ' EXPECT: exit 0
 ' OUTPUT: comma comma
 ' OUTPUT: 3 300 -5
-' OUTPUT: TRUE FALSE TRUE
+' OUTPUT: true false true
 ' OUTPUT: number
 ' OUTPUT: {number, plus, end_of_text}
 ' OUTPUT: Token( plus )
 ' OUTPUT: std.refl TokenKind 8
-' OUTPUT: number TRUE
+' OUTPUT: number true
 ' OUTPUT: plus
 ' OUTPUT: big 300
 

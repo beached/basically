@@ -1,7 +1,7 @@
 ' EXPECT: exit 0
 ' OUTPUT: Point Int32[] Int32 Int64
 ' OUTPUT: 1 1
-' OUTPUT: TRUE TRUE FALSE TRUE
+' OUTPUT: true true false true
 ' OUTPUT: Point { x = 1.5 y = 2.5 }
 ' OUTPUT: 4 -1
 ' OUTPUT: 3

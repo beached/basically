@@ -39,6 +39,10 @@ namespace daw::basically::builtins {
 #embed <std/time.bas>
 		};
 
+		inline constexpr char calendar_source[] = {
+#embed <std/calendar.bas>
+		};
+
 		inline constexpr char bitset_source[] = {
 #embed <std/bitset.bas>
 		};
@@ -59,6 +63,8 @@ namespace daw::basically::builtins {
 		                  { "std.task", { }, { } } },
 		  system_library{ "std.time", "time.bas", { time_source, sizeof( time_source ) },
 		                  { "std.time", { }, { } } },
+		  system_library{ "std.calendar", "calendar.bas", { calendar_source, sizeof( calendar_source ) },
+		                  { "std.calendar", { }, { } } },
 		  system_library{ "std.bitset", "bitset.bas", { bitset_source, sizeof( bitset_source ) },
 		                  { "std.Bitset", "std.is_unsigned_integer", { } } } };
 		static_assert( system_libraries.size( ) == ast::system_library_count );

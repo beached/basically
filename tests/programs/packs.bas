@@ -1,6 +1,6 @@
 ' EXPECT: exit 0
 ' OUTPUT: 6 0 3
-' OUTPUT: x=1 y=two z=3.5 w=TRUE
+' OUTPUT: x=1 y=two z=3.5 w=true
 ' OUTPUT: [] 0
 ' OUTPUT: 3: a b c
 ' OUTPUT: 10
@@ -13,7 +13,7 @@
 ' OUTPUT: 1
 ' OUTPUT: a 2 3.5
 ' OUTPUT: b
-' OUTPUT: fwd TRUE x
+' OUTPUT: fwd true x
 ' OUTPUT: 7
 ' Packs: the rest of a call's arguments.  A function with one is made for
 ' each call's arguments, as a generic function is, and FOREACH over the pack

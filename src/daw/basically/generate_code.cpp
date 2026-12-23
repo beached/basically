@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <set>
+#include <stdexcept>
 #include <string>
 
 namespace daw::basically::compile {
@@ -2181,7 +2182,27 @@ namespace daw::basically::compile {
 		}
 		state.generate_object_functions( );
 		for( auto const *f : prog.functions ) {
-			(void)f->generate_code( state );
+			if( prog.incomplete.empty( ) ) {
+				(void)f->generate_code( state );
+				continue;
+			}
+			// A function that uses a class that is still being checked cannot be
+			// part of what is worked out now
+			auto leave_out = [&] {
+				auto *fn = state.functions.at( f );
+				fn->deleteBody( );
+				fn->setLinkage( llvm::Function::InternalLinkage );
+				state.builder.SetInsertPoint( llvm::BasicBlock::Create( fn->getContext( ), "entry", fn ) );
+				state.builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+				state.builder.CreateUnreachable( );
+			};
+			try {
+				(void)f->generate_code( state );
+			} catch( std::out_of_range const & ) {
+				leave_out( );
+			} catch( impl::compile_error const & ) {
+				leave_out( );
+			}
 		}
 		// The function of an ASM statement that is not called, such as one in a
 		// branch for another target, is not kept, as its assembly could be

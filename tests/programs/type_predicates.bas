@@ -1,12 +1,12 @@
 ' EXPECT: exit 0
-' OUTPUT: TRUE TRUE FALSE
-' OUTPUT: TRUE FALSE
+' OUTPUT: true true false
+' OUTPUT: true false
 ' OUTPUT: smaller 1, no order
-' OUTPUT: TRUE FALSE TRUE
+' OUTPUT: true false true
 ' OUTPUT: number text other
 ' OUTPUT: 8 1
-' OUTPUT: FALSE FALSE TRUE
-' OUTPUT: TRUE FALSE
+' OUTPUT: false false true
+' OUTPUT: true false
 ' Predicates: functions that answer a question about a type.  When types alone
 ' decide one, so does an IF on it, and the branch not taken is not checked
 alias refl = std.refl

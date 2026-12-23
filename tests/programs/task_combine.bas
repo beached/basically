@@ -18,7 +18,7 @@
 ' OUTPUT: won 99
 ' OUTPUT: 10
 ' OUTPUT: counted 6
-' OUTPUT: TRUE
+' OUTPUT: true
 import std.task
 import std.time
 

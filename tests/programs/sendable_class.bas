@@ -1,5 +1,5 @@
 ' EXPECT: exit 0
-' OUTPUT: TRUEFALSE
+' OUTPUT: truefalse
 ' UNSAFE SENDABLE does not speak for the types of a generic class
 class Raw
 	private var h as Handle

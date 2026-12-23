@@ -3,8 +3,8 @@
 ' OUTPUT: 42
 ' OUTPUT: 10
 ' OUTPUT: 3 1
-' OUTPUT: TRUE
-' OUTPUT: FALSE TRUE
+' OUTPUT: true
+' OUTPUT: false true
 ' OUTPUT: a!
 ' OUTPUT: b!
 ' OUTPUT: 12

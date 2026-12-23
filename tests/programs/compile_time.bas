@@ -1,5 +1,5 @@
 ' EXPECT: exit 0
-' OUTPUT: 832040 ababab! TRUE 110
+' OUTPUT: 832040 ababab! true 110
 ' OUTPUT: decided
 ' OUTPUT: {0, 1, 4, 9} 4 Int64[const 4]
 ' OUTPUT: Point { x = 3, y = 1.5, name = three, tags = {three!} }
@@ -11,8 +11,8 @@
 ' OUTPUT: lit (known when compiling)
 ' OUTPUT: var (worked out when running)
 ' OUTPUT: n is 4 (known when compiling)
-' OUTPUT: 144 TRUE FALSE FALSE
-' OUTPUT: 7 TRUE
+' OUTPUT: 144 true false false
+' OUTPUT: 7 true
 ' A CONST whose value is not a literal is worked out while compiling, by
 ' running the functions it calls
 function Fib( n as Int64 ) as Int64

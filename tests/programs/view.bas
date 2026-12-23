@@ -1,5 +1,5 @@
 ' EXPECT: exit 0
-' OUTPUT: 3 6 TRUE
+' OUTPUT: 3 6 true
 ' OUTPUT: 60 20 3
 ' OUTPUT: 1 99 2
 ' OUTPUT: 99 5

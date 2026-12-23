@@ -1,7 +1,7 @@
 ' EXPECT: exit 0
 ' OUTPUT: sumnonesumnone
-' OUTPUT: FALSEFALSE
-' OUTPUT: FALSE
+' OUTPUT: falsefalse
+' OUTPUT: false
 ' OUTPUT: 1
 ' OUTPUT: 0
 ' OUTPUT: big

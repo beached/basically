@@ -1,13 +1,13 @@
 ' EXPECT: exit 0
 ' OUTPUT: nothing 5 7
-' OUTPUT: TRUE FALSE TRUE FALSE
+' OUTPUT: true false true false
 ' OUTPUT: 5 0
 ' OUTPUT: made 1, dropped 1, made 2, dropped 2
 ' OUTPUT: 3 2 1
 ' OUTPUT: 6 3 6
-' OUTPUT: 42 nothing TRUE
+' OUTPUT: 42 nothing true
 ' OUTPUT: ada nothing
-' OUTPUT: 1 FALSE
+' OUTPUT: 1 false
 ' OUTPUT: dropped 9
 ' OUTPUT: a, b
 ' OUTPUT: 2 4

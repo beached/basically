@@ -1,5 +1,5 @@
 ' EXPECT: exit 0
-' OUTPUT: 21 TRUE 22 TRUE 23 TRUE 24 TRUE
+' OUTPUT: 21 true 22 true 23 true 24 true
 ' OUTPUT: 20 21 22 25
 ' OUTPUT: abcdefghijklmnopqrstuv abcdefghijklmnopqrstuvw
 ' OUTPUT: 22 23
@@ -8,7 +8,7 @@
 ' OUTPUT: 21 24
 ' OUTPUT: a literal of more than 22 units a literal of more than 22 units!
 ' OUTPUT: 46 46
-' OUTPUT: 0 TRUE
+' OUTPUT: 0 true
 declare function strlen lib "c" ( text as CString ) as UInt64
 
 const inside = "ab" + "cd"

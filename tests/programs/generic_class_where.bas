@@ -1,7 +1,7 @@
 ' EXPECT: exit 0
 ' OUTPUT: 7 10 0 10
-' OUTPUT: FALSE
-' OUTPUT: TRUE
+' OUTPUT: false
+' OUTPUT: true
 ' OUTPUT: bye
 ' A WHERE, a CONST, an operator and a destructor in a generic class
 function IsOrdered( T as Type const ) as Boolean

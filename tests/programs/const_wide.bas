@@ -1,9 +1,9 @@
 ' EXPECT: exit 0
 ' OUTPUT: 5 -5
-' OUTPUT: TRUE TRUE TRUE TRUE
-' OUTPUT: 3 TRUE TRUE
-' OUTPUT: TRUE TRUE
-' OUTPUT: known TRUE, known TRUE, known TRUE, running TRUE
+' OUTPUT: true true true true
+' OUTPUT: 3 true true
+' OUTPUT: true true
+' OUTPUT: known true, known true, known true, running true
 ' OUTPUT: wide
 ' Int128 and UInt128 values worked out while compiling keep all of their bits
 function Five( ) as Int128

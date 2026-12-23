@@ -2,8 +2,8 @@
 ' OUTPUT: 0
 ' OUTPUT: 1
 ' OUTPUT: 2
-' OUTPUT: FALSE
-' OUTPUT: TRUE
+' OUTPUT: false
+' OUTPUT: true
 ' A function that never returns a value has no result, and can call itself
 function Count( n as Int64 )
 	if n > 0 then

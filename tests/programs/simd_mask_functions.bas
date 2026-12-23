@@ -1,6 +1,6 @@
 ' EXPECT: exit 0
-' OUTPUT: 17 TRUE FALSE
-' OUTPUT: 5 (TRUE, FALSE, TRUE, FALSE)
+' OUTPUT: 17 true false
+' OUTPUT: 5 (true, false, true, false)
 ' OUTPUT: caught
 ' Masks given by functions and passed straight to others
 function Equal( v as std.simd.UInt8x16, x as UInt8 ) as std.simd.Booleanx16

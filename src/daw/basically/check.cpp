@@ -1753,8 +1753,8 @@ namespace daw::basically::check {
 				return globals.find_alias( name );
 			}
 
-			/// The CONST of a name in ( of ... ) that stands for a number, or of T.N,
-			/// or null
+			/// The CONST of a name in ( of ... ) that stands for a number, of T.N, or
+			/// that T's class has, or null
 			[[nodiscard]] ASTNodeStatementConst const *number_named( std::string const &name ) {
 				if( auto const t = find_alias( name ); t ) {
 					return t->number;
@@ -1764,7 +1764,19 @@ namespace daw::basically::check {
 				if( not t ) {
 					return nullptr;
 				}
-				fail( std::format( "{} has no number called {}", type_name( t ), name.substr( dot + 1 ) ) );
+				if( auto *ci = class_of( t ); ci and not is_array( t ) ) {
+					// T.name, a CONST of the class that T is
+					auto const owner = constants_of( *ci->decl );
+					if( auto const *c = dynamic_cast<ASTNodeStatementConst const *>(
+					      find_global( owner + "." + name.substr( dot + 1 ) ) );
+					    c ) {
+						fail_if( c->access == Access::Private and
+						           ( not current_class( ) or constants_of( *current_class( )->decl ) != owner ),
+						         std::format( "CONST {} is PRIVATE to CLASS {}", c->name, c->owner ) );
+						return c;
+					}
+				}
+				fail( std::format( "{} has no number or CONST called {}", type_name( t ), name.substr( dot + 1 ) ) );
 			}
 
 			/// The type a name refers to, or null when it is not a type
@@ -1942,7 +1954,7 @@ namespace daw::basically::check {
 				}
 				if( auto const *call = dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e );
 				    call and call->target and ast::is_system( call->target->file ) and call->params.size( ) == 2 and
-				    is_one_of( call->target->name, { "std.math.gcd", "std.math.lcm" } ) ) {
+				    is_one_of( call->target->name, { "std.math.gcd", "std.math.lcm", "__SecondParts" } ) ) {
 					// These are known here, as the ratios of std.time need them a lot
 					auto const a = constant_extent( *call->params[0] );
 					auto const b = constant_extent( *call->params[1] );
@@ -1950,8 +1962,23 @@ namespace daw::basically::check {
 						return std::nullopt;
 					}
 					auto const divisor = std::gcd( static_cast<std::int64_t>( *a ), static_cast<std::int64_t>( *b ) );
-					auto const result = call->target->name == "std.math.gcd" ? __int128{ divisor } : *a / divisor * *b;
-					return result < limit ? std::optional( result ) : std::nullopt;
+					if( call->target->name == "std.math.gcd" ) {
+						return divisor;
+					}
+					if( call->target->name == "std.math.lcm" ) {
+						auto const result = *a / divisor * *b;
+						return result < limit ? std::optional( result ) : std::nullopt;
+					}
+					// The power of 10 that a / b is a whole number of parts of, up to
+					// 10 ** 18, or 10 ** 6 when there is none
+					auto result = __int128{ 1 };
+					for( auto n = 0; n <= 18; ++n ) {
+						if( result % ( *b / divisor ) == 0 ) {
+							return result;
+						}
+						result *= 10;
+					}
+					return 1'000'000;
 				}
 				auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e );
 				if( not op or not op->left or not op->right ) {
@@ -5299,6 +5326,9 @@ namespace daw::basically::check {
 						}
 					}
 				}
+				// Checking functions can also have worked out something else, which
+				// ends with none
+				find_incomplete( );
 				for( auto &[t, ci] : prog.classes ) {
 					if( complete( t ) ) {
 						(void)compute_needs_destroy( ci );
@@ -6094,7 +6124,13 @@ namespace daw::basically::check {
 						if( not f->type_params.empty( ) ) {
 							auto why = std::string( );
 							auto *bound = candidate( *f, { c.expression.get( ) }, daw::vector<ast::TypeArgument>( ), why );
-							if( bound and not bound->params[0]->is_mutable ) {
+							// One for any T that its WHERE does not allow this T for is not a
+							// conversion from it.  When only a part of the type is worked out,
+							// what the WHERE needs is the reason to give
+							bool const other_types = bound and bound->where and not bound->params.empty( ) and
+							                         bound->params[0]->deduced == ast::Deduced::Whole and
+							                         not unmet_where( *bound, { from } ).empty( );
+							if( bound and not other_types and not bound->params[0]->is_mutable ) {
 								generic.push_back( bound );
 							}
 						} else if( converts_from( *f, from, literal, false ) ) {
@@ -7150,8 +7186,18 @@ namespace daw::basically::check {
 					return std::nullopt;
 				}
 				auto const &name = op->identifier;
-				auto const l = constant_value( *op->left );
-				auto const r = constant_value( *op->right );
+				// Also Int64 arithmetic, such as of the numbers of a class's types
+				auto known = []( ASTNodeExpression const &x ) -> std::optional<constant> {
+					auto result = constant_value( x );
+					if( not result and x.checked_type and x.checked_type->display_name( ) == "Int64" ) {
+						if( auto const number = constant_extent( x ); number ) {
+							return constant( *number );
+						}
+					}
+					return result;
+				};
+				auto const l = known( *op->left );
+				auto const r = known( *op->right );
 				if( not l or not r or l->index( ) != r->index( ) ) {
 					return std::nullopt;
 				}

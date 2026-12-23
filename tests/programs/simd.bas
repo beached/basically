@@ -5,8 +5,8 @@
 ' OUTPUT: (-1.0, -2.0, -3.0, -4.0)
 ' OUTPUT: (0, 0, 0, 0, 0, 0, 0, 0)
 ' OUTPUT: 10.0 (1.0, 2.0, 10.0, 4.0)
-' OUTPUT: (FALSE, FALSE, TRUE, TRUE)
-' OUTPUT: TRUE FALSE
+' OUTPUT: (false, false, true, true)
+' OUTPUT: true false
 ' OUTPUT: (0.5, 0.5, 10.0, 4.0)
 ' OUTPUT: 17.0 1.0 10.0 4
 ' OUTPUT: (4.0, 1.5) 1.4142135623730951
@@ -19,7 +19,7 @@
 ' OUTPUT: (3.0, 3.0, 3.0, 9.0)
 ' OUTPUT: (103.0, 3.0, 3.0, 9.0)
 ' OUTPUT: (3.0, 5.0)
-' OUTPUT: (TRUE, FALSE, TRUE, FALSE) (FALSE, FALSE, FALSE, FALSE) (TRUE, TRUE, TRUE, TRUE)
+' OUTPUT: (true, false, true, false) (false, false, false, false) (true, true, true, true)
 ' OUTPUT: 4 (2, 5) 120
 ' OUTPUT: 7.0 (2.0, 3.0, -2.0, -3.0) 2.0
 ' OUTPUT: (4.0, 3.0, 2.0, 1.0) (1.0, 5.0, 2.0, 6.0) (1.0, 1.0)

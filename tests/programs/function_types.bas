@@ -5,13 +5,13 @@
 ' OUTPUT: 21
 ' OUTPUT: any, array of Int64, stack of Int64, string
 ' OUTPUT: 7Sorted( of Int64 )
-' OUTPUT: TRUEFALSE
+' OUTPUT: truefalse
 ' OUTPUT: Stack( of Float64 )7.0
 ' OUTPUT: 12
 ' OUTPUT: 0array of Int32Int64
-' OUTPUT: TRUE45
+' OUTPUT: true45
 ' OUTPUT: Stack( of Pair( of Int64, Int8 ) )
-' OUTPUT: FALSETRUE
+' OUTPUT: falsetrue
 ' OUTPUT: Stack( of Int32 )
 ' FUNCTION Name( of T ): types worked out from a call's arguments
 class Stack( of T )

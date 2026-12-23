@@ -1,6 +1,6 @@
 ' EXPECT: exit 0
 ' OUTPUT: own Res
-' OUTPUT: FALSE
+' OUTPUT: false
 ' OUTPUT: own Int32
 ' OUTPUT: own Own( of Int32 )
 ' OUTPUT: gone Own( of Int32 )

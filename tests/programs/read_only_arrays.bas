@@ -9,7 +9,7 @@
 ' OUTPUT: 1 2 0 
 ' OUTPUT: 7 2 3 4 -5 1 
 ' OUTPUT: 1 | 1 2 3 4 -5 7 
-' OUTPUT: TRUE 0.5 1 2 3 4 -5 7 
+' OUTPUT: true 0.5 1 2 3 4 -5 7 
 ' Array literals of constants are in read-only data, which arrays borrow.
 ' Every way of changing one copies it first, so the data never changes: each
 ' Fresh( ) is the same.  A missed copy would crash, as the data is read-only

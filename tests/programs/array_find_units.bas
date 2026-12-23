@@ -1,12 +1,12 @@
 ' EXPECT: exit 0
 ' OUTPUT: 5 16 41 nothing
 ' OUTPUT: 5 10 nothing
-' OUTPUT: TRUE FALSE FALSE TRUE
-' OUTPUT: TRUE FALSE TRUE
+' OUTPUT: true false false true
+' OUTPUT: true false true
 ' OUTPUT: 5 nothing 0 nothing
-' OUTPUT: 1 2 TRUE
-' OUTPUT: 1 nothing TRUE FALSE
-' OUTPUT: 1 TRUE nothing
+' OUTPUT: 1 2 true
+' OUTPUT: 1 nothing true false
+' OUTPUT: 1 true nothing
 ' OUTPUT: 3 5
 ' OUTPUT: 0 64 40 3
 ' OUTPUT: 37393 1

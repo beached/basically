@@ -12,7 +12,7 @@
 ' OUTPUT: show 1
 ' OUTPUT: show 2
 ' OUTPUT: 49 function Square
-' OUTPUT: TRUE FALSE
+' OUTPUT: true false
 ' OUTPUT: done
 ' Objects of a CLASS with OPERATOR () are called like functions, and a
 ' FUNCTION's name is a value that calls it

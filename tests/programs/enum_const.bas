@@ -1,5 +1,5 @@
 ' EXPECT: exit 0
-' OUTPUT: green 200 TRUE
+' OUTPUT: green 200 true
 ' OUTPUT: {blue, red}
 ' OUTPUT: blue blue
 ' OUTPUT: {red, red, red}

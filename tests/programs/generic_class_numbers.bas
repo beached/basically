@@ -3,7 +3,7 @@
 ' OUTPUT: 1/3 1/1000 Ratio( of 1, 1000 )
 ' OUTPUT: 3/4 1/6 5/1
 ' OUTPUT: 1000 12 6
-' OUTPUT: TRUE FALSE
+' OUTPUT: true false
 ' OUTPUT: small big
 ' OUTPUT: 8 Grid( of 2, 4 )
 ' A generic class can have numbers as well as types

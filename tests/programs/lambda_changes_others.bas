@@ -1,5 +1,5 @@
 ' EXPECT: exit 0
-' OUTPUT: a TRUE
+' OUTPUT: a true
 ' OUTPUT: ccc3 3
 ' OUTPUT: bb3 0
 ' OUTPUT: kept 0

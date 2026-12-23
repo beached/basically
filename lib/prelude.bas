@@ -860,6 +860,40 @@ class String unsafe sendable
 		set_decimal( value, 0 )
 	endfunction
 
+	unsafe function String( of T )( value as T ) where T is Int128 or T is UInt128
+		var negative = value < ( 0 as T )
+		var rest = 0 as UInt128
+		if negative then
+			rest = ( -( value + ( 1 as T ) ) ) as UInt128 + ( 1 as UInt128 )
+		else
+			rest = value as UInt128
+		endif
+		' From the last digit, 19 at a time, as a UInt64 is faster to divide
+		var units = Char8[40]
+		var at = 40
+		const chunk = UInt128( 10000000000000000000 )
+		while rest >= chunk
+			var part = ( rest % chunk ) as UInt64
+			rest = rest / chunk
+			for n = 0 to 19
+				at = at - 1
+				units[at] = ( part % 10 + 48 ) as Char8
+				part = part / 10
+			next
+		wend
+		var first = rest as UInt64
+		repeat
+			at = at - 1
+			units[at] = ( first % 10 + 48 ) as Char8
+			first = first / 10
+		until first = 0
+		if negative then
+			at = at - 1
+			units[at] = 45 as Char8
+		endif
+		set_units( units.slice( at ), 0 )
+	endfunction
+
 	unsafe function String( value as Float64 )
 		var buffer = Char8[32]
 		set_units( __FloatUnits( buffer, __Float64ToChars( value, buffer, 32 ) ), 0 )
@@ -870,12 +904,12 @@ class String unsafe sendable
 		set_units( __FloatUnits( buffer, __Float32ToChars( value, buffer, 32 ) ), 0 )
 	endfunction
 
-	' TRUE or FALSE
+	' true or false
 	unsafe function String( value as Boolean )
 		if value then
-			append( "TRUE" )
+			append( "true" )
 		else
-			append( "FALSE" )
+			append( "false" )
 		endif
 	endfunction
 
@@ -1454,6 +1488,8 @@ namespace std
 		var width = -1
 		var precision = -1
 		var kind = 0 as Char8
+		' From a % to the end of the {}, for a value's format( ), or ""
+		var pattern = ""
 		' The {} as written, for errors
 		var text = ""
 	endclass
@@ -1575,13 +1611,20 @@ namespace std
 				if kind = 120 as Char8 or kind = 88 as Char8 or kind = 111 as Char8 or kind = 98 as Char8 or kind = 101 as Char8 then
 					spec.kind = kind
 					at = at + 1
+				elseif kind = 37 as Char8 then
+					var pattern as Char8[]
+					while at < units.size( ) and units[at] <> 125 as Char8
+						pattern.append( units[at] )
+						at = at + 1
+					wend
+					spec.pattern = String( pattern )
 				endif
 			endif
 			if at >= units.size( ) then
 				return "a { does not end with }"
 			endif
 			if units[at] <> 125 as Char8 then
-				return "the spec of the {} at unit " + ( start + 1 ) as String + " is not one.  Specs are [[fill]align][+][#][0][width][.precision][type], and {{ is a {"
+				return "the spec of the {} at unit " + ( start + 1 ) as String + " is not one.  Specs are [[fill]align][+][#][0][width][.precision][type] or [[fill]align][width]%pattern, and {{ is a {"
 			endif
 			at = at + 1
 			var shown as Char8[]
@@ -1648,25 +1691,25 @@ namespace std
 
 	' An integer's digits in the base the spec's type says: x, X, o or b, or
 	' 10.  A precision or the type e is a precondition violation
-	function __IntegerText( magnitude as UInt64, negative as Boolean, spec as std.__FormatSpec ) as String
+	function __IntegerText( of U )( magnitude as U, negative as Boolean, spec as std.__FormatSpec ) as String
 		if spec.precision >= 0 or spec.kind = 101 as Char8 then
 			precondition_violation( )
 		endif
-		var base = 10 as UInt64
+		var base = 10 as U
 		var prefix = ""
-		var letters = 87 as UInt64
+		var letters = 87 as U
 		if spec.kind = 120 as Char8 then
-			base = 16
+			base = 16 as U
 			prefix = "0x"
 		elseif spec.kind = 88 as Char8 then
-			base = 16
+			base = 16 as U
 			prefix = "0X"
-			letters = 55
+			letters = 55 as U
 		elseif spec.kind = 111 as Char8 then
-			base = 8
+			base = 8 as U
 			prefix = "0o"
 		elseif spec.kind = 98 as Char8 then
-			base = 2
+			base = 2 as U
 			prefix = "0b"
 		endif
 		if not spec.alternate then
@@ -1676,13 +1719,13 @@ namespace std
 		var rest = magnitude
 		repeat
 			var digit = rest % base
-			if digit < 10 then
-				digits.append( ( digit + 48 ) as Char8 )
+			if digit < ( 10 as U ) then
+				digits.append( ( digit + ( 48 as U ) ) as Char8 )
 			else
 				digits.append( ( digit + letters ) as Char8 )
 			endif
 			rest = rest / base
-		until rest = 0
+		until rest = ( 0 as U )
 		' They came out last first
 		var count = digits.size( )
 		for n = 0 to count / 2
@@ -1700,6 +1743,13 @@ namespace std
 
 	function __NumberText( value as UInt64, spec as std.__FormatSpec ) as String
 		return std.__IntegerText( value, false, spec )
+	endfunction
+
+	function __NumberText( of T )( value as T, spec as std.__FormatSpec ) as String where T is Int128 or T is UInt128
+		if value < ( 0 as T ) then
+			return std.__IntegerText( ( -( value + ( 1 as T ) ) ) as UInt128 + ( 1 as UInt128 ), true, spec )
+		endif
+		return std.__IntegerText( value as UInt128, false, spec )
 	endfunction
 
 	' A float's text, which is the shortest that reads back unless the spec
@@ -1749,6 +1799,15 @@ namespace std
 
 	' The text of a value laid out as a {} says
 	function __Formatted( value, spec as std.__FormatSpec ) as String
+		if spec.pattern <> "" then
+			if std.refl.valid( value.format( spec.pattern ) ) then
+				if spec.plus or spec.alternate or spec.zero or spec.precision >= 0 then
+					precondition_violation( )
+				endif
+				return std.__Pad( value.format( spec.pattern ), spec, false )
+			endif
+			precondition_violation( )
+		endif
 		if std.refl.valid( std.__NumberText( value, spec ) ) then
 			return std.__NumberText( value, spec )
 		endif
@@ -1791,6 +1850,60 @@ namespace std
 		return result
 	endfunction
 
+	' What is wrong with a pattern of % and a letter each, as for C's strftime, or
+	' "".  letters are those that can be used, or "*" for any that a time has.
+	' One that is read can have a width, such as %5Y
+	function __PatternProblem( pattern as String, letters as String, reading as Boolean ) as String
+		var units = pattern.code_units( )
+		var shown = letters.code_units( )
+		var known = "aAbBcCdDeFgGhHIjmMnpqQrRStTuUVwWxXyYzZ%".code_units( )
+		if reading then
+			known = "aAbBcCdDeFgGhHIjmMnprRStTuUVwWxXyYzZ%".code_units( )
+		endif
+		var at = 0
+		while at < units.size( )
+			if units[at] <> 37 as Char8 then
+				at = at + 1
+				continue
+			endif
+			var start = at
+			at = at + 1
+			if reading then
+				if std.__FormatNumber( units, at ) = 0 then
+					return "a width of 0 leaves nothing to read"
+				endif
+			endif
+			var modifier = std.__UnitAt( units, at ) as UInt8 as Int64
+			if modifier = 69 or modifier = 79 then
+				at = at + 1
+			endif
+			if at >= units.size( ) then
+				return "a % is followed by a letter, and %% is a %"
+			endif
+			var letter = units[at]
+			at = at + 1
+			var allowed = known.contains( letter )
+			if modifier = 79 then
+				allowed = "dDeHImMSuUVwWyz".code_units( ).contains( letter )
+			elseif modifier = 69 then
+				allowed = "cCxXyYz".code_units( ).contains( letter )
+			endif
+			var shows = letters = "*" or shown.contains( letter ) or letter = 110 as Char8 or letter = 116 as Char8 or letter = 37 as Char8
+			if allowed and shows then
+				continue
+			endif
+			if letter as UInt8 >= 128 then
+				return "a % is followed by a letter, and %% is a %"
+			endif
+			var part = String( units.slice( start, at - start ) )
+			if not allowed then
+				return part + " is not one of the letters of a pattern"
+			endif
+			return "it has nothing for " + part + " to show"
+		wend
+		return ""
+	endfunction
+
 	' Whether a type, by its name, is an integer or a float
 	function __IsIntegerName( name as String ) as Boolean
 		return name = "Int8" or name = "Int16" or name = "Int32" or name = "Int64" or name = "Int128" or name = "UInt8" or name = "UInt16" or name = "UInt32" or name = "UInt64" or name = "UInt128"
@@ -1828,10 +1941,31 @@ namespace std
 				endif
 				std.compile_error( start + spec.text + " is argument " + spec.index as String + ", but there " + count )
 			endif
+			' A type with a format( ) has | and its letters after its name
 			var type_name = types[spec.index]
+			var letters = ""
+			var bar = type_name.code_units( ).find( 124 as Char8 )
+			if bar.has_value( ) then
+				letters = String( type_name.code_units( ).slice( bar.value( ) + 1 ) )
+				type_name = String( type_name.code_units( ).slice( 0, bar.value( ) ) )
+			endif
 			var integer = std.__IsIntegerName( type_name )
 			var floating = std.__IsFloatName( type_name )
 			var described = start + spec.text + " is for argument " + spec.index as String + ", whose type is " + type_name + ", but "
+			if spec.pattern <> "" then
+				if letters = "" then
+					std.compile_error( described + "a % pattern is for dates, times and classes with a format( pattern )" )
+				endif
+				if spec.precision >= 0 then
+					std.compile_error( described + "a % pattern has no precision" )
+				endif
+				if letters <> "?" then
+					var wrong = std.__PatternProblem( spec.pattern, letters, false )
+					if wrong <> "" then
+						std.compile_error( described + wrong )
+					endif
+				endif
+			endif
 			if not integer and not floating and ( spec.plus or spec.alternate or spec.zero or spec.kind <> 0 as Char8 ) then
 				std.compile_error( described + "+, #, 0 and a type are for numbers" )
 			endif
@@ -1847,10 +1981,22 @@ namespace std
 
 	' A format known while compiling, parsed and checked then.  The type name
 	' of each argument is added to kinds, then all are checked at once
-	function __KnownFormat( name as String const, format as String const, kinds as String const, first, ...rest ) as std.__ParsedFormat
+	function __KnownFormat( of First )( name as String const, format as String const, kinds as String const, first as First, ...rest ) as std.__ParsedFormat
 		if std.refl.can_evaluate( kinds ) then
-			const more = kinds + std.refl.typename( first ) + ";"
-			return std.__KnownFormat( name, format, more, ...rest )
+			if std.refl.valid( first.format( "" ) ) then
+				' The letters of a pattern that the type has something to show for, or
+				' ? when its patterns are its own
+				if std.refl.valid( First.__letters ) then
+					const with_letters = kinds + std.refl.typename( first ) + "|" + First.__letters + ";"
+					return std.__KnownFormat( name, format, with_letters, ...rest )
+				else
+					const with_any = kinds + std.refl.typename( first ) + "|?;"
+					return std.__KnownFormat( name, format, with_any, ...rest )
+				endif
+			else
+				const more = kinds + std.refl.typename( first ) + ";"
+				return std.__KnownFormat( name, format, more, ...rest )
+			endif
 		endif
 		return std.__ParsedFormat( )
 	endfunction

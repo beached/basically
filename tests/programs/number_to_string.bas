@@ -4,7 +4,7 @@
 ' OUTPUT: 0.1 2.0 -0.0 0.5 1e+16 1e+300 5e-324 123456.789 -1.25
 ' OUTPUT: inf -inf nan
 ' OUTPUT: 0.1 16777216.0 3.4028235e+38
-' OUTPUT: TRUE FALSE
+' OUTPUT: true false
 function Join( parts as String[] ) as String
 	var result = ""
 	foreach part in parts

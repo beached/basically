@@ -1,6 +1,6 @@
 ' EXPECT: exit 0
 ' OUTPUT: written by a system call
-' OUTPUT: 25 TRUE -9
+' OUTPUT: 25 true -9
 ' OUTPUT: 120 120 120 0
 ' System calls on Linux: write, getpid, close with an error, and mmap and
 ' munmap.  x86-64 numbers them its own way, and AArch64 and RISC-V share

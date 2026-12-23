@@ -1,15 +1,15 @@
 ' EXPECT: exit 0
-' OUTPUT: Int32 5 TRUE
+' OUTPUT: Int32 5 true
 ' OUTPUT: Box( of Float64 ) 5
-' OUTPUT: FALSE
+' OUTPUT: false
 ' OUTPUT: two
 ' OUTPUT: 554
 ' OUTPUT: sBox( of Int64 )
 ' OUTPUT: 42
-' OUTPUT: TRUEFALSE
+' OUTPUT: truefalse
 ' OUTPUT: 1Box( of Int32 )[]
-' OUTPUT: TRUE
-' OUTPUT: FALSE
+' OUTPUT: true
+' OUTPUT: false
 ' OUTPUT: 3
 ' Generic classes with type parameters, lambdas, conversions, namespaces and constants
 class Box( of T )

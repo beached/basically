@@ -1,9 +1,9 @@
 ' EXPECT: exit 0
-' OUTPUT: TRUE TRUE FALSE
-' OUTPUT: FALSE TRUE
-' OUTPUT: TRUE FALSE
-' OUTPUT: TRUE TRUE
-' OUTPUT: b é TRUE 日本 日語
+' OUTPUT: true true false
+' OUTPUT: false true
+' OUTPUT: true false
+' OUTPUT: true true
+' OUTPUT: b é true 日本 日語
 ' Whether a String is normalized is remembered, and forgotten when it changes
 function combined( ) as String
 	return "e" + Char( 769 as UInt32 as CodePoint )

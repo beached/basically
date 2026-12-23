@@ -1,5 +1,5 @@
 ' EXPECT: exit 0
-' OUTPUT: done FALSE
+' OUTPUT: done false
 ' OUTPUT: The task was cancelled
 ' OUTPUT: free 1
 ' OUTPUT: dropped
@@ -8,7 +8,7 @@
 ' OUTPUT: result 7
 ' OUTPUT: The task was cancelled
 ' OUTPUT: The task was cancelled
-' OUTPUT: all FALSETRUE
+' OUTPUT: all falsetrue
 ' OUTPUT: cancelled 20
 ' OUTPUT: 780
 import std.task

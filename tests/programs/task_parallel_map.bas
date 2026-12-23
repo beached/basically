@@ -2,7 +2,7 @@
 ' OUTPUT: 150
 ' OUTPUT: naïveé bé é 日本é 5 1 0 2 4
 ' OUTPUT: 0123 9900 198
-' OUTPUT: bad TRUE
+' OUTPUT: bad true
 ' OUTPUT: cancelled
 ' OUTPUT: 19019
 import std.task

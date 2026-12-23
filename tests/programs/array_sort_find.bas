@@ -1,16 +1,16 @@
 ' EXPECT: exit 0
-' OUTPUT: 2 nothing nothing TRUE
-' OUTPUT: 1 FALSE
+' OUTPUT: 2 nothing nothing true
+' OUTPUT: 1 false
 ' OUTPUT:  Al Bob Zoë ann
 ' OUTPUT:  Al Bob Zoë ann
 ' OUTPUT:  Al Bob Zoë ann
-' OUTPUT: 2FALSE
+' OUTPUT: 2false
 ' OUTPUT:  1 2 3
-' OUTPUT: TRUE2
+' OUTPUT: true2
 ' OUTPUT:  -1.0 2.0 3.0 nan nan
 ' OUTPUT: 2
 ' OUTPUT:  3 4 5
-' OUTPUT: TRUEFALSE
+' OUTPUT: truefalse
 ' OUTPUT: 9
 ' OUTPUT:  1 9 3
 ' OUTPUT:  1 3

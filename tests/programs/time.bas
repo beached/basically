@@ -2,8 +2,8 @@
 ' OUTPUT: 1.5s 20ms 5us 7ns 0ns
 ' OUTPUT: 12.4ms 1.005s 999.999us -1.25s -3ns
 ' OUTPUT: 1.52s 1.48s 60ms 10ms 0.25
-' OUTPUT: TRUE FALSE TRUE TRUE
-' OUTPUT: TRUE TRUE TRUE
+' OUTPUT: true false true true
+' OUTPUT: true true true
 ' std.time: lengths of time, and a clock
 import std.time
 

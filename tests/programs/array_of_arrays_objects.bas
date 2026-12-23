@@ -5,7 +5,7 @@
 ' OUTPUT: 3232
 ' OUTPUT: 23
 ' OUTPUT: 4
-' OUTPUT: Int32[][][] String[const 2][][] TRUETRUE
+' OUTPUT: Int32[][][] String[const 2][][] truetrue
 ' OUTPUT: 4
 ' OUTPUT: thrown
 ' Arrays of arrays of objects, recursive classes, constants and rows of the same array

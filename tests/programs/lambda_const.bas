@@ -1,6 +1,6 @@
 ' EXPECT: exit 0
-' OUTPUT: 211.5TRUE
-' OUTPUT: 221.5TRUE
+' OUTPUT: 211.5true
+' OUTPUT: 221.5true
 ' OUTPUT: 15
 import std.task
 

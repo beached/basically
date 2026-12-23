@@ -8,7 +8,7 @@
 ' OUTPUT: minus
 ' OUTPUT: range
 ' OUTPUT: 7 7
-' OUTPUT: -128 TRUE
+' OUTPUT: -128 true
 ' Negative constants are worked out when compiling, as positive ones are: what
 ' an IF or SWITCH decides, CONST parameters, and sizes that use them
 const seven = -7

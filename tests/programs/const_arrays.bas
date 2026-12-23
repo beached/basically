@@ -1,7 +1,7 @@
 ' EXPECT: exit 0
 ' OUTPUT: 2 3 5 7 11 5 5 3
 ' OUTPUT: 28 126 41 2
-' OUTPUT: Int64[const 5] Int32[const 3] UInt8[const 2, 3] 6 TRUE 2.5
+' OUTPUT: Int64[const 5] Int32[const 3] UInt8[const 2, 3] 6 true 2.5
 ' OUTPUT: 8 4
 ' OUTPUT: decided
 ' OUTPUT: 11

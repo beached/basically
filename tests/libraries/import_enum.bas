@@ -1,5 +1,5 @@
 ' EXPECT: exit 0
-' OUTPUT: green 5 TRUE
+' OUTPUT: green 5 true
 import hues
 
 function Main( args as String[] ) as Int32

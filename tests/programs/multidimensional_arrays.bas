@@ -11,7 +11,7 @@
 ' OUTPUT: (5x0)
 ' OUTPUT: (0x0)
 ' OUTPUT: (2x0)
-' OUTPUT: TRUE
+' OUTPUT: true
 ' OUTPUT: 8.0 0.5 0.0 0.0 5
 ' OUTPUT: 5 321
 ' OUTPUT: 6 3 Int32[const 2, 3]
@@ -24,7 +24,7 @@
 ' OUTPUT: 10
 ' OUTPUT: 1.0
 ' OUTPUT: 16
-' OUTPUT: TRUE
+' OUTPUT: true
 ' OUTPUT: 20
 ' OUTPUT: wrong 0
 import std.task

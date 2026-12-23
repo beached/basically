@@ -2,8 +2,8 @@
 ' OUTPUT: 7 b
 ' OUTPUT: ordered 3, copied Point, moved Slot
 ' OUTPUT: integer, other, exactly Int64
-' OUTPUT: TRUE FALSE FALSE
-' OUTPUT: TRUE FALSE TRUE FALSE
+' OUTPUT: true false false
+' OUTPUT: true false true false
 ' OUTPUT: sum 6, joined
 ' OUTPUT: 1.5+2.5
 ' OUTPUT: long, short

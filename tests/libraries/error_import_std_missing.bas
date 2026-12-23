@@ -1,4 +1,4 @@
-' EXPECT: error There is no library std.nothing.  Those that come with the compiler are: std.hash_map, std.task, std.time, std.bitset
+' EXPECT: error There is no library std.nothing.  Those that come with the compiler are: std.hash_map, std.task, std.time, std.calendar, std.bitset
 import std.nothing
 
 function Main( args as String[] ) as Int32

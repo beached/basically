@@ -1,6 +1,6 @@
 ' EXPECT: exit 0
-' OUTPUT: FALSE
-' OUTPUT: TRUE
+' OUTPUT: false
+' OUTPUT: true
 ' OUTPUT: timeout
 ' OUTPUT: timeout
 ' OUTPUT: timeout

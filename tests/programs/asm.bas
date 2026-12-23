@@ -1,10 +1,10 @@
 ' EXPECT: exit 0
 ' OUTPUT: 42
 ' OUTPUT: 42
-' OUTPUT: TRUE
-' OUTPUT: TRUE
-' OUTPUT: TRUE
-' OUTPUT: TRUE 7
+' OUTPUT: true
+' OUTPUT: true
+' OUTPUT: true
+' OUTPUT: true 7
 ' ASM statements.  Each target has its own assembly, chosen by an IF on
 ' std.target.arch, so only the branch for the target is compiled
 unsafe function Add( a as Int32, b as Int32 ) as Int32

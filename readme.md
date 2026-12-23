@@ -84,7 +84,7 @@ endfunction
   * `String` is a class in the prelude, written with a [union](#unions) and [raw memory](#raw-memory-and-views), though the compiler knows its layout, as it makes the `String`s of literals.  It is 32 bytes, and text of up to 22 code units is kept inside it, without using the heap.  That is enough for any integer.  Longer text is on the heap.  `code_units()` gives a copy
   * `String( units as Char8[] )` makes a string from UTF-8 units.  Units that are not valid UTF-8 are a precondition violation
   * Numbers and `Boolean`s convert to `String` with `as`, e.g. `5 as String`:
-    * Integers are written in decimal, e.g. `-42`
+    * Integers are written in decimal, e.g. `-42`, up to `Int128` and `UInt128`
     * Floats are written as the shortest text that reads back as the same value, e.g. `0.1`, `1e+16` or `0.30000000000000004`.  A whole number keeps `.0`, e.g. `2.0`, so it still reads as a float.  The others are `inf`, `-inf` and `nan`.  The locale is never used
     * `Boolean`s are `true` and `false`
     * A `Char8` or `Byte` does not convert, as it is neither a number nor text
@@ -575,6 +575,7 @@ endfunction
   ```
   * The number is a constant that the compiler can work out, such as `2 * Count` or a call of a function.  Each number makes its own class, up to 1000 for one generic class
   * Inside the class `Rows` is a constant.  Where `M` is a name for the type `Matrix( of Float64, 2, 3 )`, `M.Rows` is its number and `M.T` its type
+  * For a type parameter `T`, `T.name` is also a `const` that its class has.  An `alias` does not reach them; use the class's own name
   * A function can work them out from its arguments: `function Cells( of T, R as Int64 const, C as Int64 const )( m as Matrix( of T, R, C ) )`
 * A `const` of the class is the same for all of its types, so it cannot use `T`.  It is named without the types: `Stack.Limit`
 * The member functions of a class made for a `Handle` are `unsafe`, so they can use it.  Safe code can call the ones that do not take or return a `Handle`
@@ -1041,6 +1042,7 @@ endfunction
 | `import std.hash_map` | [`std.HashMap`, `std.HashSet`](#hash-maps) and `std.Entry` |
 | `import std.task` | [`std.task`](#tasks) |
 | `import std.time` | [`std.time`](#time) |
+| `import std.calendar` | [`std.calendar`](#calendar) |
 | `import std.bitset` | [`std.Bitset`](#bitsets) and `std.is_unsigned_integer` |
 
 * Names do not change: after `import std.hash_map` it is `std.HashMap`.  Using one without the import is a compile error that says what to import
@@ -1159,6 +1161,7 @@ endfunction
   * `.precision` is the number of digits after the point of a float, and the most `Char`s of anything else that is not a number.  An integer has none
   * The type is `x`, `X`, `o` or `b` for an integer in hexadecimal, upper case hexadecimal, octal or binary, which `#` begins with `0x`, `0X`, `0o` or `0b`.  A negative integer is a `-` and its magnitude.  `e` is a float in scientific notation, e.g. `1.234e+03`
   * Without a precision or type, a float is the shortest text that reads back as it, as its `as String` is
+  * In place of all but the fill, alignment and width, a spec can have a pattern, which starts with a `%`: `{:%Y-%m-%d}`, `{:>12%d %b}`.  It is for [dates and times](#patterns-for-dates-and-times), and any class with a `format( pattern as String ) as String`, which is given the text from the `%` to the `}`
   * A spec that does not apply to the value, such as `{:.2}` of an integer or `{:x}` of text, is a precondition violation
 * When the format is one the compiler can work out, a literal or a `String` constant, `std.format`, `std.io.print` and `std.io.println` check it when compiling: each of the mistakes above is a compile error that says which `{}` and argument it is.  The format is a `const` parameter, so the prelude parses and checks it with [compile-time evaluation](#compile-time-evaluation), and the program uses the parsed format.  A format made when the program runs is parsed and checked then
 * The text of a value is:
@@ -1370,7 +1373,7 @@ endfunction
 ```
 
 * A length of time is a `std.time.Duration`, from `std.time.seconds( 1.5 )`, `std.time.milliseconds( 20 )`, `std.time.microseconds( 5 )` or `std.time.Duration( nanoseconds )`.  `d.nanoseconds( )` and `d.seconds( )` give it as an `Int64` and a `Float64`
-* `now( )` gives a `std.time.Instant`.  The difference of two is a `Duration`, and any length of time can be added to or taken from one.  It is not a date, and cannot be compared to one of another run of the program
+* `now( )` gives a `std.time.Instant`, a [time point](#clocks-and-time-points).  The difference of two is a `Duration`, and any length of time can be added to or taken from one
 * As text, a `Duration` is in the largest unit it has one of, `s`, `ms`, `us` or `ns`, with up to 3 decimals.  Others are their count and unit, such as `90min`
 * `std.time.sleep( time )` waits at least that long, for a length of time in any unit
 
@@ -1390,12 +1393,119 @@ function Main( args as String[] ) as Int32
 endfunction
 ```
 
-* `std.time` has `Nanoseconds`, `Microseconds`, `Milliseconds`, `Seconds`, `Minutes`, `Hours`, `Days` and `Weeks`, which count with an `Int64`.  A day is always 24 hours.  The functions with lowercase names give a `Duration`
+* `std.time` has `Nanoseconds`, `Microseconds`, `Milliseconds`, `Seconds`, `Minutes`, `Hours`, `Days` and `Weeks`, which count with an `Int64`.  A day is always 24 hours.  `Months` and `Years` are the average length of one.  The functions with lowercase names give a `Duration`
 * `std.Ratio` needs no import.  It has the names `std.Nano`, `Micro`, `Milli`, `Centi`, `Deci`, `One`, `Deca`, `Hecto`, `Kilo`, `Mega` and `Giga`
 * `d.count( )` is the number of units
 * `d as Type` converts when nothing can be lost: to a unit that divides the old one, or to a floating point `Rep`.  Anything else is a compile error.  `d.cast( Type )` drops the part that does not fit, and `floor`, `ceil` and `round` choose which way.  `round` takes halves to the even number
 * `+`, `-`, `%`, `/` and the comparisons work on different units, first counting both in the largest unit that loses nothing, which is the result's.  A length of time divided by another is a number.  `*` and `/` also take a number of the `Rep`'s type
 * An integer and a floating point `Rep` do not mix without `as`, like the numbers themselves
+
+#### Clocks and Time Points
+A `std.time.BasicTimePoint( of Clock, D )` is how long, a `D`, it has been since the `Clock`'s epoch:
+
+| Name | Clock | Unit |
+|---|---|---|
+| `std.time.Instant` | `SteadyClock`, which never goes back.  Its epoch means nothing, so its times are only for comparing with others of the same run | `Duration` |
+| `std.time.TimePoint` | `SystemClock`, the date and time in UTC since 1970, without leap seconds.  It can be set, so it can go back | `Duration` |
+| `std.time.SysSeconds`, `SysDays` | `SystemClock` | `Seconds`, `Days` |
+| `std.time.LocalSeconds`, `LocalDays` | `LocalClock`, for dates and times without a time zone.  It has no time of its own | `Seconds`, `Days` |
+
+```basic
+var now = std.time.now( std.time.SystemClock )
+std.io.println( "{}", now )                              ' 2026-12-23 05:29:29.633150927
+std.io.println( "{}", now.floor( std.time.Seconds ) )    ' 2026-12-23 05:29:29
+var today = now.floor( std.time.Days )                   ' a SysDays
+```
+
+* `std.time.now( )` is the `SteadyClock`'s, and `std.time.now( Clock )` that of any class with a `now( )`
+* `t.time_since_epoch( )` is its length of time.  `as`, `cast`, `floor`, `ceil` and `round` change the unit, as for a length of time
+* Two times of the same clock can be compared and subtracted, in any units.  Those of different clocks do not mix
+* `std.time.HhMmSs( of D )( time )` splits a length of time into `hours( )`, `minutes( )`, `seconds( )` and `subseconds( )`.  As text it is `12:34:56.789`, with as many decimals as show every `D`
+
+### Calendar
+After `import std.calendar`, dates are made, compared and counted as in C++'s `std::chrono`, which came from Howard Hinnant's [date](https://github.com/HowardHinnant/date) library:
+
+```basic
+import std.calendar
+import std.time
+
+alias cal = std.calendar
+
+function Main( args as String[] ) as Int32
+	var date = cal.YearMonthDay( 2024, 1, 31 )
+	var next_month = date + std.time.Months( 1 )
+	std.io.println( "{} {}", next_month.ok( ), next_month )              ' false 2024-02-31 is not a valid date
+	std.io.println( "{}", next_month as std.time.SysDays )               ' 2024-03-02
+	var last = next_month.year( ) / next_month.month( ) / cal.last
+	std.io.println( "{} {}", last, last as std.time.SysDays )            ' 2024/Feb/last 2024-02-29
+
+	var days = date as std.time.SysDays + std.time.Days( 10 )
+	std.io.println( "{} {}", cal.YearMonthDay( days ), cal.Weekday( days ) )       ' 2024-02-10 Sat
+	std.io.println( "{}", ( cal.Thursday[4] / cal.November / 2024 ) as std.time.SysDays )  ' 2024-11-28
+	return 0
+endfunction
+```
+
+* `Year`, `Month`, `Day` and `Weekday` are made from a number, which `number( )` gives back.  The months and weekdays have names, `cal.January` and `cal.Sunday`.  A `Weekday` is 0 to 6 from Sunday, and `iso_number( )` is 1 to 7 from Monday
+* Any numbers make a date.  `ok( )` tells whether it exists, so input is checked with it.  A number that is far out of range is only kept as one that is not valid
+* `/` writes a date from a year, a month or a day: `cal.Year( 2024 ) / 2 / 29`, `cal.February / 29 / 2024` and `cal.Day( 29 ) / cal.February / 2024`
+  * `cal.last` is the last day: `cal.February / cal.last / 2024`
+  * `cal.Sunday[2]` is the second Sunday of a month and `cal.Sunday[cal.last]` the last
+* A date as a `std.time.SysDays` or `std.time.LocalDays` is a count of days, and a `YearMonthDay` or `YearMonthWeekday` is made from one.  Days are added to that, not to a date.  A day that its month does not have is counted on from the start of the month, so 2024-02-31 is 2024-03-02.  A year or month that is not valid is a precondition violation
+* Adding `std.time.Months` or `Years` to a date changes only its month and year.  A `Month` and a `Weekday` go around: `cal.December + std.time.Months( 1 )` is `cal.January`
+* The Gregorian calendar's rules are used for every year from -32767 to 32767
+
+### Patterns for Dates and Times
+The patterns of C++'s chrono, `%` and a letter each, write dates and times wherever there is a [format](#formatting), and `std.time.parse` reads them:
+
+```basic
+import std.calendar
+import std.time
+
+function Main( args as String[] ) as Int32
+	var date = std.calendar.YearMonthDay( 2024, 2, 29 )
+	var time = date as std.time.SysDays + std.time.Seconds( 47655 )
+	std.io.println( "{:%d %B %Y} [{:>12%a %H:%M}]", date, time )     ' 29 February 2024 [   Thu 13:14]
+	std.io.println( "{:%FT%TZ}", time )                              ' 2024-02-29T13:14:15Z
+	var text = time.format( "%c" )                                   ' Thu Feb 29 13:14:15 2024
+
+	var result = std.time.parse( "1 Mar 2024, 9:30 pm", "%d %b %Y, %I:%M %p", time )
+	std.io.println( "{} {} {}", result.ok( ), result.count( ), time )             ' true 19 2024-03-01 21:30:00
+	std.io.println( "{}", std.time.parse( "31 Feb 2024", "%d %b %Y", date ).ok( ) )      ' false
+	std.io.println( "{} {}", std.time.parse_iso8601( "2024-02-29T12:34:56+01:00", time ).ok( ), time )   ' true 2024-02-29 11:34:56
+	return 0
+endfunction
+```
+
+| Letters | Shown, and read |
+|---|---|
+| `%Y` `%y` `%C` | The year, its last two digits, and those before them |
+| `%m` `%b` `%B` | The month as `02`, `Feb` and `February`.  `%h` is `%b` |
+| `%d` `%e` `%j` | The day of the month as `09` and ` 9`, and of the year as `060`.  Of a length of time, `%j` is its whole days |
+| `%a` `%A` `%u` `%w` | The weekday as `Thu` and `Thursday`, 1 to 7 from Monday, and 0 to 6 from Sunday |
+| `%G` `%g` `%V` | The year, its last two digits, and the week in ISO 8601 |
+| `%U` `%W` | The week of the year, from its first Sunday or Monday |
+| `%H` `%I` `%p` | The hour of 24, of 12, and `AM` or `PM` |
+| `%M` `%S` | The minutes, and the seconds with as many decimals as show the time's unit |
+| `%F` `%T` `%R` | `%Y-%m-%d`, `%H:%M:%S` and `%H:%M` |
+| `%D` `%r` `%c` `%x` `%X` | `%m/%d/%y`, `%I:%M:%S %p`, `%a %b %e %T %Y`, `%D` and `%T`.  When written, `%r`, `%c` and `%X` have whole seconds |
+| `%z` `%Ez` `%Z` | The offset from UTC as `+0000` and `+00:00`, and the time zone's name.  Those of a `SystemClock`'s time are always UTC |
+| `%Q` `%q` | The count and unit of a length of time.  They are only written |
+| `%n` `%t` `%%` | A new line, a tab and a `%`.  When read, `%n` is one whitespace, `%t` is one or none, and a space is any number |
+
+* Names are always in English
+* A letter that the value has nothing for, such as `%H` of a date, is a compile error when the format is known then, and otherwise a precondition violation.  So is the name of a month or weekday that is not valid when the program runs
+* `t.format( pattern )` gives the text on its own
+* `std.time.parse( text, pattern, value mutable, start = 0 )` reads into any type of `std.time` or `std.calendar` that the pattern gives enough for.  `text` is a `String`, `Char8[]` or `Byte[]`, so a [slice](#slices) works too.  `value` is only changed when the result's `ok( )` is `true`
+  * As with C++'s, text after what the pattern reads is left.  The result's `count( )` is how much was read
+  * A date that does not exist, parts that do not agree, such as the wrong weekday, and a time that does not fit the type are not read
+  * Numbers can have fewer digits than when written.  A width, as in `%5Y`, is the most to read
+  * Decimals that the type cannot hold are left.  Smaller units that it cannot hold, such as the time of day for a `SysDays`, are dropped
+  * With `%z`, a `SystemClock`'s time is changed to UTC and a `LocalClock`'s is not.  The result has the `offset( )`, and the `zone( )` that `%Z` read
+* `std.time.parse_iso8601( text, value mutable )` reads all of `text` as an ISO 8601 date, or date and time, and is faster
+  * Both are with separators, `2024-02-29T12:34:56.789+01:00`, or both without, `20240229T123456Z`.  The seconds, their decimals after a `.` or `,`, and the offset can be left out
+  * `24:00` is the end of the day, and second `60` is the start of the next minute
+  * Dates by week or day of the year, and lengths of time such as `PT1H`, are not read
 
 ### Tasks
 A task is work that another thread does.  After `import std.task`, `std.task.run( work )` starts one and gives a `Task( of T )`, where `T` is what `work` gives.  `std.task.wait( task )` gives the result
@@ -1837,7 +1947,7 @@ function Main( args as String[] ) as Int32
 	var limit = 3
 	var below = function( v ) v < limit
 	limit = 10
-	std.io.println( below( 5 ) )                            ' TRUE: it sees limit change
+	std.io.println( below( 5 ) )                            ' true: it sees limit change
 	var counter = MakeCounter( )
 	counter( )
 	std.io.println( counter( ) )                            ' 2

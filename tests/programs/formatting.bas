@@ -6,7 +6,7 @@
 ' OUTPUT: $12.34 and {1, 2, 3}
 ' OUTPUT: Line { a = Point { x = 1, y = 2.5 }, tags = {p, q} }
 ' OUTPUT: literal {braces} stay
-' OUTPUT: 42 TRUE 1.5 Empty { }
+' OUTPUT: 42 true 1.5 Empty { }
 ' OUTPUT: {0, 1, 2, 0} (1.0, 2.0, 3.0, 4.0) <Handle>
 ' OUTPUT: unused: 7
 ' OUTPUT: π = 3.14

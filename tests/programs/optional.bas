@@ -1,16 +1,16 @@
 ' EXPECT: exit 0
 ' OUTPUT: 2 nothing
-' OUTPUT: 5 FALSE constant
+' OUTPUT: 5 false constant
 ' OUTPUT: 40
-' OUTPUT: FALSE 5
+' OUTPUT: false 5
 ' OUTPUT: gone, a long enough name to be on the heap
 ' OUTPUT: 9
-' OUTPUT: TRUETRUE
-' OUTPUT: FALSE
-' OUTPUT: FALSETRUE
+' OUTPUT: truetrue
+' OUTPUT: false
+' OUTPUT: falsetrue
 ' OUTPUT: free 1
 ' OUTPUT: replaced
-' OUTPUT: took 2 FALSE
+' OUTPUT: took 2 false
 ' OUTPUT: free 3
 ' OUTPUT: cleared
 ' OUTPUT: {one, nothing, nothing}

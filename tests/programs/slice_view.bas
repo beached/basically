@@ -1,6 +1,6 @@
 ' EXPECT: exit 0
 ' OUTPUT: 5 9 14
-' OUTPUT: 4 5 3 TRUE
+' OUTPUT: 4 5 3 true
 ' OUTPUT: 4 [3 4 5 ]
 ' OUTPUT: [2 3 ][1 2 9 ]
 ' OUTPUT: [1 2 ] 49
@@ -17,7 +17,7 @@
 ' OUTPUT: [a a text that is long enough to be on the heap c ]
 ' OUTPUT: [3 ] [5 ] 2
 ' OUTPUT: hello 3 12
-' OUTPUT: [] TRUE
+' OUTPUT: [] true
 ' OUTPUT: 1 2 2
 ' slice( ) refers to the array's elements where nobody can tell, and is a copy
 ' everywhere else

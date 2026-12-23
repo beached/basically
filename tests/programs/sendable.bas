@@ -1,7 +1,7 @@
 ' EXPECT: exit 0
-' OUTPUT: TRUETRUEFALSEFALSEFALSETRUE
-' OUTPUT: TRUEFALSE
-' OUTPUT: FALSETRUE
+' OUTPUT: truetruefalsefalsefalsetrue
+' OUTPUT: truefalse
+' OUTPUT: falsetrue
 ' What can be given to another thread
 class Res
 	private var h as Handle

@@ -11,7 +11,7 @@
 ' OUTPUT: hi 2
 ' OUTPUT: 7 50
 ' OUTPUT: Board { cells as Int32[const 2, 2] = 9 label as String }
-' OUTPUT: 8 Int64[const 3] Int64 2 FALSE TRUE
+' OUTPUT: 8 Int64[const 3] Int64 2 false true
 ' OUTPUT: 4 0 2 4
 ' OUTPUT: [] kept other
 ' Fixed arrays, Type[const n]: their size is part of their type, and their

@@ -5,14 +5,14 @@
 ' OUTPUT: 2 4 2 3
 ' OUTPUT: 2 3 2 4 0 2
 ' OUTPUT: 3661s 58min 1.5s 6
-' OUTPUT: TRUE TRUE TRUE FALSE TRUE
-' OUTPUT: TRUE FALSE TRUE FALSE TRUE FALSE FALSE
+' OUTPUT: true true true false true
+' OUTPUT: true false true false true false false
 ' OUTPUT: 5s 10h -3min 3min 30s 2 1s
 ' OUTPUT: 0.5 1.5min 90
 ' OUTPUT: 12 200 18446744073709551615ns
-' OUTPUT: TRUE 10000000000s
+' OUTPUT: 10000000000000000000000[1/1000000000000]s 10000000000s
 ' OUTPUT: 0[1/6]s 5[1/6]s
-' OUTPUT: TRUE TRUE
+' OUTPUT: true true
 ' std.time.BasicDuration: lengths of time in any unit and representation
 import std.time
 
@@ -55,7 +55,7 @@ function Main( args as String[] ) as Int32
 	alias Large = std.time.BasicDuration( of Int128, std.Ratio( of 1, 1000000000000 ) )
 	std.io.println( "{} {} {}", std.time.Milliseconds( 200 ).cast( Frames ).count( ), Frames( 12 ).cast( std.time.Milliseconds ).count( ), Unsigned( UInt64( 18446744073709551615 ) ) )
 	var large = std.time.Seconds( 10000000000 ) as Large
-	std.io.println( "{} {}", large > std.time.Seconds( 9999999999 ), large.cast( std.time.Seconds ) )
+	std.io.println( "{} {}", large, large.cast( std.time.Seconds ) )
 	alias Halves = std.time.BasicDuration( of Int64, std.Ratio( of 1, 2 ) )
 	alias Thirds = std.time.BasicDuration( of Int64, std.Ratio( of 1, 3 ) )
 	std.io.println( "{} {}", Halves( 2 ) - Thirds( 3 ), Halves( 1 ) + Thirds( 1 ) )

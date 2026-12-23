@@ -1,8 +1,8 @@
 ' EXPECT: exit 0
 ' OUTPUT: 0
-' OUTPUT: TRUE TRUE TRUE FALSE
-' OUTPUT: TRUE 1 TRUE
-' OUTPUT: TRUE -1 FALSE
+' OUTPUT: true true true false
+' OUTPUT: true 1 true
+' OUTPUT: true -1 false
 ' OUTPUT: 3 8 55
 ' Comparing texts in the object, on the heap and one of each, against comparing
 ' their units one at a time

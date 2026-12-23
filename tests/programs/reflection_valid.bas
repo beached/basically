@@ -1,11 +1,11 @@
 ' EXPECT: exit 0
 ' OUTPUT: 3, ab, cannot add
-' OUTPUT: TRUE FALSE
+' OUTPUT: true false
 ' OUTPUT: 42 abab
-' OUTPUT: TRUE FALSE
-' OUTPUT: FALSE FALSE TRUE
+' OUTPUT: true false
+' OUTPUT: false false true
 ' OUTPUT: length 3, no length
-' OUTPUT: TRUE FALSE TRUE
+' OUTPUT: true false true
 ' std.refl.valid: operators, methods, conversions, undeclared names, generic
 ' functions whose body does not check for a type (and that still work for
 ' other types afterwards), an IF on it, and a valid inside one
