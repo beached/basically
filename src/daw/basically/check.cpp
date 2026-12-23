@@ -132,6 +132,18 @@ namespace daw::basically::check {
 			       literal_fits( static_cast<daw::uint128_t>( -( value + 1 ) ), t );
 		}
 
+		/// An integer in decimal, for errors
+		[[nodiscard]] std::string number_text( __int128 value ) {
+			auto left = value < 0 ? daw::uint128_t{ 0 } - static_cast<daw::uint128_t>( value )
+			                      : static_cast<daw::uint128_t>( value );
+			auto result = std::string( );
+			do {
+				result.insert( result.begin( ), static_cast<char>( '0' + static_cast<int>( left % 10U ) ) );
+				left /= 10U;
+			} while( left != 0 );
+			return value < 0 ? "-" + result : result;
+		}
+
 		/// Appends the UTF-8 units of a Unicode scalar value
 		void append_utf8( std::string &s, std::uint32_t cp ) {
 			auto unit = [&]( std::uint32_t u ) { s += static_cast<char>( u ); };
@@ -953,6 +965,206 @@ namespace daw::basically::check {
 				ci.type = t;
 			}
 
+			// ************************************************************
+			// Enums
+			// ************************************************************
+			/// Registers an ENUM's type.  Its numbers are worked out later, by
+			/// number_enum, as they can use CONSTs
+			void register_enum( ASTNodeStatementEnum &e ) {
+				auto const here = impl::location_scope( e.line, e.file );
+				fail_if( e.name == "Type", "ENUM Type: Type is what a parameter that is a type is declared "
+				                           "as, T as Type const" );
+				fail_if( generic_classes.contains( e.name ) or find_type( e.name, 0 ) != nullptr,
+				         std::format( "ENUM {}: {} is already a type", e.name, e.name ) );
+				auto held = type_info{ TypeKind::Boolean, 0 };
+				bool const known = builtin_type_info( e.underlying, held );
+				bool const integer = held.kind == TypeKind::SignedInteger or held.kind == TypeKind::UnsignedInteger;
+				fail_if( not known or not integer or held.bits > 64U,
+				         std::format( "ENUM {}: it is held as an integer of up to 64 bits, such as UInt8 or Int32, "
+				                      "not {}",
+				                      e.name, e.underlying ) );
+				// Interned now, as debug information needs it
+				(void)prog.types.get( e.underlying );
+				auto names = std::set<std::string_view>( );
+				for( auto const &v : e.values ) {
+					auto const at = impl::location_scope( v.line, e.file );
+					fail_if( not names.insert( v.name ).second,
+					         std::format( "ENUM {}: {} is declared twice", e.name, v.name ) );
+				}
+				prog.enums.push_back( prog.types.get_enum( e ) );
+			}
+
+			/// The number an ENUM's value is given with =: integer literals and
+			/// CONSTs, and +, -, *, /, %, <<, >>, &, |, ^ and ! of them.  Empty when
+			/// it is anything else, or does not fit in 65 bits
+			[[nodiscard]] static std::optional<__int128> enum_number( ASTNodeExpression const &e ) {
+				constexpr auto limit = __int128{ 1 } << 64;
+				auto in_range = []( __int128 v ) {
+					return v >= -limit and v <= limit ? std::optional<__int128>( v ) : std::nullopt;
+				};
+				if( auto const c = constant_value( e ); c ) {
+					auto const *v = std::get_if<__int128>( &*c );
+					return v ? in_range( *v ) : std::nullopt;
+				}
+				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
+					return enum_number( *b->expression );
+				}
+				if( auto const *i = dynamic_cast<ASTNodeIdentifier const *>( &e ); i ) {
+					auto const *c = dynamic_cast<ASTNodeStatementConst const *>( i->declaration );
+					return c ? enum_number( value_of( c ) ) : std::nullopt;
+				}
+				auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e );
+				auto const right = op and op->right ? enum_number( *op->right ) : std::nullopt;
+				if( not right ) {
+					return std::nullopt;
+				}
+				auto const &name = op->identifier;
+				if( not op->left ) {
+					return name == "-"   ? in_range( -*right )
+					       : name == "+" ? right
+					                     : std::nullopt;
+				}
+				auto const left = enum_number( *op->left );
+				if( not left ) {
+					return std::nullopt;
+				}
+				auto product = __int128{ 0 };
+				if( name == "+" ) {
+					return in_range( *left + *right );
+				}
+				if( name == "-" ) {
+					return in_range( *left - *right );
+				}
+				if( name == "*" ) {
+					return __builtin_mul_overflow( *left, *right, &product ) ? std::nullopt : in_range( product );
+				}
+				if( ( name == "/" or name == "%" ) and *right != 0 ) {
+					return in_range( name == "/" ? *left / *right : *left % *right );
+				}
+				if( name == "<<" and *right >= 0 and *right < 64 ) {
+					return __builtin_mul_overflow( *left, __int128{ 1 } << *right, &product ) ? std::nullopt
+					                                                                          : in_range( product );
+				}
+				if( name == ">>" and *right >= 0 and *right < 64 ) {
+					return in_range( *left >> *right );
+				}
+				if( name == "&" ) {
+					return in_range( *left & *right );
+				}
+				if( name == "|" ) {
+					return in_range( *left | *right );
+				}
+				if( name == "^" ) {
+					return in_range( *left ^ *right );
+				}
+				return std::nullopt;
+			}
+
+			/// Works out the numbers of an ENUM's values, the first time
+			void number_enum( ASTNodeStatementEnum const &decl ) {
+				if( decl.is_numbered ) {
+					return;
+				}
+				auto &e = const_cast<ASTNodeStatementEnum &>( decl );
+				auto const here = impl::location_scope( e.line, e.file );
+				fail_if( e.is_numbering, std::format( "ENUM {}: the number of one of its values uses the ENUM", e.name ) );
+				e.is_numbering = true;
+				auto const held = prog.types.get( e.underlying );
+				auto next = __int128{ 0 };
+				auto names = std::map<__int128, std::string_view>( );
+				for( auto &v : e.values ) {
+					auto const at = impl::location_scope( v.line, e.file );
+					if( v.value ) {
+						auto const t = check_expr( *v.value, held );
+						auto const number = t and is_integer( t ) ? enum_number( *v.value ) : std::nullopt;
+						fail_if( not number,
+						         std::format( "ENUM {}: the number of {} has to be an integer constant, such as 3, a "
+						                      "CONST, or 1 << 4",
+						                      e.name, v.name ) );
+						next = *number;
+					}
+					fail_if( not integer_fits( next, held ),
+					         std::format( "ENUM {}: the number of {} does not fit in {}", e.name, v.name, e.underlying ) );
+					auto const [it, is_new] = names.emplace( next, v.name );
+					fail_if( not is_new, std::format( "ENUM {}: {} and {} are the same number.  For another name, use "
+					                                  "CONST {} = {}.{}",
+					                                  e.name, it->second, v.name, v.name, e.name, it->second ) );
+					v.number = next;
+					++next;
+				}
+				e.is_numbering = false;
+				e.is_numbered = true;
+			}
+
+			/// Which of an ENUM's values has a number, or empty
+			[[nodiscard]] std::optional<std::size_t> enum_index( TypePtr t, __int128 number ) {
+				number_enum( *t->enum_decl );
+				auto const &values = t->enum_decl->values;
+				for( std::size_t n = 0; n < values.size( ); ++n ) {
+					if( values[n].number == number ) {
+						return n;
+					}
+				}
+				return std::nullopt;
+			}
+
+			/// An expression for the value of an ENUM with a number
+			[[nodiscard]] ASTNodeExpressionPtr enum_literal( TypePtr t, __int128 number, ASTNode const &where ) {
+				auto const index = enum_index( t, number );
+				fail_if( not index, std::format( "Unexpected value of ENUM {}", type_name( t ) ) );
+				auto literal = daw::make_unique<ASTNodeExpressionValueEnum>( t->identifier, *index );
+				literal->line = where.line;
+				literal->file = where.file;
+				return literal;
+			}
+
+			/// The function each ENUM's AS String calls, by its type
+			std::map<TypePtr, ASTNodeStatementFunctionUser *> enum_texts{ };
+
+			/// FUNCTION ( value AS Enum ) AS String
+			///   SWITCH value
+			///     CASE Enum.name
+			///       RETURN "name"
+			///     ...
+			[[nodiscard]] ASTNodeStatementFunctionUser *enum_text( TypePtr t ) {
+				if( auto it = enum_texts.find( t ); it != enum_texts.end( ) ) {
+					return it->second;
+				}
+				auto const &decl = *t->enum_decl;
+				auto const here = impl::location_scope( decl.line, decl.file );
+				auto locate = [&]( auto node ) {
+					node->line = decl.line;
+					node->file = decl.file;
+					return node;
+				};
+				auto f = locate( daw::make_unique<ASTNodeStatementFunctionUser>( "text of " + type_name( t ) ) );
+				auto param = locate( daw::make_unique<ASTNodeStatementFunctionParam>( "value" ) );
+				param->type = daw::make_unique<ASTNodeExpressionTypeName>( t->identifier, 0U );
+				f->params.push_back( std::move( param ) );
+				f->result_type = daw::make_unique<ASTNodeExpressionTypeName>( "String", 0U );
+				auto choose =
+				  locate( daw::make_unique<ASTNodeStatementSwitch>( locate( daw::make_unique<ASTNodeIdentifier>( "value" ) ) ) );
+				for( std::size_t n = 0; n < decl.values.size( ); ++n ) {
+					auto text = locate( daw::make_unique<ASTNodeExpressionValueString>( decl.values[n].name ) );
+					text->escaped = false;
+					auto body = locate( daw::make_unique<ASTNodeBlock>( ) );
+					body->append( locate( daw::make_unique<ASTNodeStatementReturn>( std::move( text ) ) ) );
+					auto values = daw::vector<ast::ASTNodeSwitchCaseValuePtr>( );
+					values.push_back( locate( daw::make_unique<ASTNodeSwitchCaseValue>(
+					  locate( daw::make_unique<ASTNodeExpressionValueEnum>( t->identifier, n ) ) ) ) );
+					choose->cases.push_back(
+					  locate( daw::make_unique<ASTNodeSwitchCase>( std::move( values ), std::move( body ) ) ) );
+				}
+				f->body = locate( daw::make_unique<ASTNodeBlock>( ) );
+				f->body->append( std::move( choose ) );
+				auto *result = f.get( );
+				prog.instances.push_back( std::move( f ) );
+				enum_texts[t] = result;
+				prepare_signature( *result );
+				ensure_checked( *result );
+				return result;
+			}
+
 			/// Sorts a class's members and functions into constructors, the
 			/// destructor and member functions
 			void collect_class( class_info &ci ) {
@@ -1435,6 +1647,11 @@ namespace daw::basically::check {
 					return prog.types.get( name, rank );
 				}
 				for( auto const &[t, ci] : prog.classes ) {
+					if( t->identifier == name ) {
+						return rank == 0 ? t : prog.types.get( name, rank );
+					}
+				}
+				for( auto const t : prog.enums ) {
 					if( t->identifier == name ) {
 						return rank == 0 ? t : prog.types.get( name, rank );
 					}
@@ -2491,7 +2708,7 @@ namespace daw::basically::check {
 			}
 
 			/// The types that are the same in C, and that any value C gives is valid
-			/// for.  A CodePoint is not, as not every number is one
+			/// for.  A CodePoint or an ENUM is not, as not every number is one
 			[[nodiscard]] static bool is_foreign_value( TypePtr t ) {
 				auto const info = get_type_info( t );
 				switch( info.kind ) {
@@ -2506,6 +2723,7 @@ namespace daw::basically::check {
 				case TypeKind::Handle:
 					return true;
 				case TypeKind::CodePoint:
+				case TypeKind::Enum:
 				case TypeKind::Array:
 				case TypeKind::FixedArray:
 				case TypeKind::Class:
@@ -2572,7 +2790,7 @@ namespace daw::basically::check {
 				key += ")";
 				if( signature->result_type ) {
 					auto const rt = resolve_type( *signature->result_type );
-					fail_if( not is_foreign_value( rt ),
+					fail_if( not is_foreign_value( rt ) and not is_enum( rt ),
 					         std::format( "DECLARE FUNCTION {}: the CFUNCTION {} cannot give C a {}; it can give "
 					                      "numbers, Boolean, Byte, Char8 and Handle",
 					                      f.name, p.name, type_name( rt ) ) );
@@ -2673,8 +2891,13 @@ namespace daw::basically::check {
 					                  : ci                  ? std::format( ".  CLASS {} needs LAYOUT C to have "
 					                                                       "the memory of a C struct",
 					                                                       ci->decl->name )
+					                  : is_enum( element )  ? std::string( ", which could give it a number that is "
+					                                                       "not one of its values.  Use the integer "
+					                                                       "type that holds it" )
 					                                        : std::string( );
-					fail_if( not p->is_c_string and not is_c_value( element ),
+					// C only reads one that is not MUTABLE
+					bool const read_enum = is_enum( element ) and not p->is_mutable;
+					fail_if( not p->is_c_string and not is_c_value( element ) and not read_enum,
 					         std::format( "DECLARE FUNCTION {}: the parameter {} is a {}, which cannot "
 					                      "be passed to a LIB function{}",
 					                      f.name, p->name, type_name( t ), hint ) );
@@ -2776,7 +2999,7 @@ namespace daw::basically::check {
 				}
 				// A LAYOUT C class is given by value, as a C struct.  C cannot give
 				// an array
-				fail_if( result and ( not is_c_value( result ) or is_fixed_array( result ) ),
+				fail_if( result and not is_enum( result ) and ( not is_c_value( result ) or is_fixed_array( result ) ),
 				         std::format( "DECLARE FUNCTION {}: a LIB function cannot give a {}", f.name,
 				                      type_name( result ) ) );
 				fail_if( result and has_float_union( result ),
@@ -3883,6 +4106,16 @@ namespace daw::basically::check {
 							fail_if( l != r, std::format( "Cannot compare {}.  Convert with AS", describe ) );
 							return boolean;
 						}
+						if( ( is_enum( l ) and not class_of( r ) ) or ( is_enum( r ) and not class_of( l ) ) ) {
+							// An ENUM compares with its own type, by number
+							auto const describe =
+							  std::format( "{} {} {}", type_name( l ), name, type_name( r ) );
+							fail_if( not comparison,
+							         std::format( "{} is an ENUM, which has no arithmetic: {}.  Convert it with AS",
+							                      type_name( is_enum( l ) ? l : r ), describe ) );
+							fail_if( l != r, std::format( "Cannot compare {}.  Convert with AS", describe ) );
+							return boolean;
+						}
 						bool const builtin_types = ( is_numeric( l ) or is_boolean( l ) ) and
 						                           ( is_numeric( r ) or is_boolean( r ) );
 						if( builtin_types ) {
@@ -4720,7 +4953,7 @@ namespace daw::basically::check {
 				// borrows until it is changed
 				auto const kind = get_type_info( common ).kind;
 				bool const plain = is_numeric( common ) or kind == TypeKind::Boolean or
-				                   kind == TypeKind::Char8 or kind == TypeKind::Byte;
+				                   kind == TypeKind::Char8 or kind == TypeKind::Byte or kind == TypeKind::Enum;
 				if( plain and not a.elements.empty( ) and
 				    std::all_of( a.elements.begin( ), a.elements.end( ),
 				                 [&]( auto const &e ) { return constant_element( *e ); } ) ) {
@@ -4785,7 +5018,7 @@ namespace daw::basically::check {
 				}
 				auto const kind = get_type_info( element ).kind;
 				bool const plain = is_numeric( element ) or kind == TypeKind::Boolean or
-				                   kind == TypeKind::Char8 or kind == TypeKind::Byte;
+				                   kind == TypeKind::Char8 or kind == TypeKind::Byte or kind == TypeKind::Enum;
 				a.read_only = plain and std::all_of( a.elements.begin( ), a.elements.end( ),
 				                                     [&]( auto const &e ) { return constant_element( *e ); } );
 				return t;
@@ -5149,6 +5382,11 @@ namespace daw::basically::check {
 				    v and integer_fits( *v, t ) ) {
 					return typed_number( integer_literal( *v, e ), t );
 				}
+				if( kind == TypeKind::Enum and e.checked_type == t ) {
+					if( auto const c = constant_value( e ); c ) {
+						return enum_literal( t, std::get<__int128>( *c ), e );
+					}
+				}
 				if( auto const *f = dynamic_cast<ASTNodeExpressionValueFloat const *>( &e ); f and is_float( t ) ) {
 					return locate( daw::make_unique<ASTNodeExpressionConvert>(
 					  locate( daw::make_unique<ASTNodeExpressionValueFloat>( f->value ) ),
@@ -5289,6 +5527,7 @@ namespace daw::basically::check {
 				case TypeKind::Char8:
 				case TypeKind::Byte:
 				case TypeKind::CodePoint:
+				case TypeKind::Enum:
 				case TypeKind::Float:
 					return { };
 				case TypeKind::Array:
@@ -5386,6 +5625,13 @@ namespace daw::basically::check {
 					return ( daw::uint128_t{ high } << 64U ) | low;
 				};
 				switch( info.kind ) {
+				case TypeKind::Enum: {
+					token( lane_is_signed( t ) ? 'i' : 'u' );
+					auto v = std::uint64_t{ };
+					read( v );
+					return enum_literal( t, lane_is_signed( t ) ? __int128{ static_cast<std::int64_t>( v ) } : __int128{ v },
+					                     where );
+				}
 				case TypeKind::SignedInteger: {
 					if( info.bits > 64U ) {
 						token( 'I' );
@@ -5539,13 +5785,14 @@ namespace daw::basically::check {
 			[[nodiscard]] static bool plain_element( TypePtr element ) {
 				auto const kind = get_type_info( element ).kind;
 				return is_numeric( element ) or kind == TypeKind::Boolean or kind == TypeKind::Char8 or
-				       kind == TypeKind::Byte;
+				       kind == TypeKind::Byte or kind == TypeKind::Enum;
 			}
 
 			/// Whether an array literal's element is a constant: a literal, or a
 			/// CONST of one
 			[[nodiscard]] static bool constant_element( ASTNodeExpression const &e ) {
-				if( is_untyped_literal( e ) or dynamic_cast<ASTNodeExpressionValueBoolean const *>( &e ) ) {
+				if( is_untyped_literal( e ) or dynamic_cast<ASTNodeExpressionValueBoolean const *>( &e ) or
+				    dynamic_cast<ASTNodeExpressionValueEnum const *>( &e ) ) {
 					return true;
 				}
 				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
@@ -6089,6 +6336,12 @@ namespace daw::basically::check {
 				if( dynamic_cast<ASTNodeExpressionValueBoolean *>( &e ) ) {
 					return prog.types.get( "Boolean" );
 				}
+				if( auto *p = dynamic_cast<ASTNodeExpressionValueEnum *>( &e ); p ) {
+					auto const t = find_type( p->enum_name, 0 );
+					fail_if( not t or not is_enum( t ), "Unexpected ENUM value" );
+					p->decl = t->enum_decl;
+					return t;
+				}
 				if( auto *p = dynamic_cast<ASTNodeExpressionValueString *>( &e ); p ) {
 					p->units = p->escaped ? literal_units( p->value ) : p->value;
 					p->is_ascii = p->units.find( "\r\n" ) == std::string::npos;
@@ -6180,6 +6433,14 @@ namespace daw::basically::check {
 						auto const t = find_type( id->identifier_name, 0 );
 						fail_if( t and class_of( t ),
 						         std::format( "CLASS {} has no CONST {}", id->identifier_name, p->member ) );
+						if( t and is_enum( t ) ) {
+							// An ALIAS of the ENUM, or a type parameter, does not have its values
+							fail_if( find_global( t->identifier + "." + p->member ) != nullptr,
+							         std::format( "{0} is another name for ENUM {1}, whose values are only named with "
+							                      "its own: use {1}.{2}",
+							                      id->identifier_name, type_name( t ), p->member ) );
+							fail( std::format( "ENUM {} has no value {}", type_name( t ), p->member ) );
+						}
 					}
 					auto t = check_expr( *p->object, nullptr );
 					auto *ci = t ? class_of( t ) : nullptr;
@@ -6336,6 +6597,18 @@ namespace daw::basically::check {
 					}
 					// The conversions between numeric types are built in, and a value
 					// converts to its own type
+					if( is_enum( to ) and is_integer( from ) ) {
+						auto const c = constant_value( *p->expression );
+						auto const *v = c ? std::get_if<__int128>( &*c ) : nullptr;
+						if( v and not enum_index( to, *v ) ) {
+							fail( std::format( "{} is not the number of a value of ENUM {}", number_text( *v ),
+							                   type_name( to ) ) );
+						}
+					}
+					if( is_enum( from ) and to == prog.string_type ) {
+						p->function = enum_text( from );
+						return to;
+					}
 					if( builtin_conversion( from, to ) ) {
 						return to;
 					}
@@ -6569,6 +6842,15 @@ namespace daw::basically::check {
 				}
 				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
 					return constant_value( *b->expression );
+				}
+				if( auto const *v = dynamic_cast<ASTNodeExpressionValueEnum const *>( &e ); v and v->decl and active ) {
+					active->number_enum( *v->decl );
+					return constant( v->decl->values[v->index].number );
+				}
+				if( auto const *cv = dynamic_cast<ASTNodeExpressionConvert const *>( &e );
+				    cv and cv->checked_type and is_enum( cv->checked_type ) ) {
+					// One that is not a value of the ENUM was an error
+					return constant_value( *cv->expression );
 				}
 				if( auto const *operand = converted_number( e ); operand ) {
 					// An integer AS another integer type, when it fits.  One that does not
@@ -6890,6 +7172,52 @@ namespace daw::basically::check {
 				return f;
 			}
 
+			/// SWITCH on an ENUM: without a DEFAULT, the CASEs must have all of its
+			/// values, so that adding one shows each SWITCH that needs it
+			void check_switch_enum( ASTNodeStatementSwitch &sw, TypePtr t ) {
+				auto const &decl = *t->enum_decl;
+				number_enum( decl );
+				auto seen = std::vector<bool>( decl.values.size( ), false );
+				bool all_constant = true;
+				auto number_of = [&]( ASTNodeExpression &e ) -> std::optional<__int128> {
+					require_convertible( check_expr( e, t ), t, "A CASE value" );
+					auto const c = constant_value( e );
+					all_constant = all_constant and c.has_value( );
+					return c ? std::optional<__int128>( std::get<__int128>( *c ) ) : std::nullopt;
+				};
+				for( auto &c : sw.cases ) {
+					for( auto &v : c->values ) {
+						auto const first = number_of( *v->first );
+						auto const last = v->last ? number_of( *v->last ) : first;
+						for( std::size_t n = 0; first and last and n < seen.size( ); ++n ) {
+							auto const number = decl.values[n].number;
+							if( number < *first or number > *last ) {
+								continue;
+							}
+							fail_if( seen[n], std::format( "{}.{} is in more than one CASE", decl.name, decl.values[n].name ) );
+							seen[n] = true;
+						}
+					}
+					check_stmt( *c->body );
+				}
+				if( sw.default_body ) {
+					check_stmt( *sw.default_body );
+				} else {
+					auto missing = std::string( );
+					for( std::size_t n = 0; n < seen.size( ); ++n ) {
+						if( not seen[n] ) {
+							missing += std::format( "{}{}.{}", missing.empty( ) ? "" : ", ", decl.name, decl.values[n].name );
+						}
+					}
+					fail_if( not missing.empty( ),
+					         std::format( "SWITCH on ENUM {} has no CASE for {}.  Add {}, or a DEFAULT", decl.name, missing,
+					                      std::count( seen.begin( ), seen.end( ), false ) == 1 ? "it" : "them" ) );
+					sw.exhaustive = true;
+				}
+				sw.constant_cases = all_constant;
+				choose_constant_case( sw );
+			}
+
 			void check_switch( ASTNodeStatementSwitch &sw ) {
 				if( sw.on_type ) {
 					check_switch_typeof( sw );
@@ -6900,6 +7228,10 @@ namespace daw::basically::check {
 				fail_if( not t, "SWITCH needs a value" );
 				if( is_any( t ) ) {
 					check_switch_any( sw );
+					return;
+				}
+				if( is_enum( t ) ) {
+					check_switch_enum( sw, t );
 					return;
 				}
 				if( not is_numeric( t ) and not is_boolean( t ) ) {
@@ -8039,7 +8371,8 @@ namespace daw::basically::check {
 					return changes( c->callee.get( ), root, self ) or any( c->params ) or
 					       passes_mutable( c->constructor, c->params, root, self );
 				}
-				if( dynamic_cast<ASTNodeExpressionConstantObject const *>( n ) ) {
+				if( dynamic_cast<ASTNodeExpressionConstantObject const *>( n ) or
+				    dynamic_cast<ASTNodeExpressionValueEnum const *>( n ) ) {
 					// Only literals, which change, move and throw nothing
 					return false;
 				}
@@ -8393,7 +8726,8 @@ namespace daw::basically::check {
 					each( c->params, none );
 					return;
 				}
-				if( dynamic_cast<ASTNodeExpressionConstantObject const *>( n ) ) {
+				if( dynamic_cast<ASTNodeExpressionConstantObject const *>( n ) or
+				    dynamic_cast<ASTNodeExpressionValueEnum const *>( n ) ) {
 					// Only literals, which change, move and throw nothing
 					return;
 				}
@@ -8851,7 +9185,8 @@ namespace daw::basically::check {
 					}
 					return;
 				}
-				if( dynamic_cast<ASTNodeExpressionConstantObject const *>( n ) ) {
+				if( dynamic_cast<ASTNodeExpressionConstantObject const *>( n ) or
+				    dynamic_cast<ASTNodeExpressionValueEnum const *>( n ) ) {
 					// Only literals, which change, move and throw nothing
 					return;
 				}
@@ -9101,6 +9436,8 @@ namespace daw::basically::check {
 				for( auto &item : root.body ) {
 					if( auto *c = dynamic_cast<ASTNodeStatementClass *>( item.get( ) ); c ) {
 						register_class( *c );
+					} else if( auto *e = dynamic_cast<ASTNodeStatementEnum *>( item.get( ) ); e ) {
+						register_enum( *e );
 					}
 				}
 				for( auto &[t, ci] : prog.classes ) {
@@ -9112,6 +9449,18 @@ namespace daw::basically::check {
 				for( auto &item : root.body ) {
 					if( auto *a = dynamic_cast<ASTNodeStatementAlias *>( item.get( ) ); a ) {
 						check_stmt( *a );
+					}
+				}
+				// The values of the ENUMs, which signatures can have as defaults.  Their
+				// numbers can use other CONSTs, so they wait for those, or for a use
+				auto enum_value = []( ASTNodeStatementConst const &c ) {
+					return dynamic_cast<ASTNodeExpressionValueEnum *>( c.value.get( ) );
+				};
+				for( auto &item : root.body ) {
+					if( auto *c = dynamic_cast<ASTNodeStatementConst *>( item.get( ) ); c and enum_value( *c ) ) {
+						auto const here = impl::location_scope( c->line, c->file );
+						(void)check_expr( *c->value, nullptr );
+						declare( c->name, c );
 					}
 				}
 				for( auto &item : root.body ) {
@@ -9127,6 +9476,7 @@ namespace daw::basically::check {
 						callables.push_back( callable{ d->name, false, make_declared( *d ) } );
 					} else if( dynamic_cast<ASTNodeStatementAlias *>( node ) or
 					           dynamic_cast<ASTNodeStatementConst *>( node ) or
+					           dynamic_cast<ASTNodeStatementEnum *>( node ) or
 					           dynamic_cast<ASTNodeStatementClass *>( node ) ) {
 						continue;
 					} else {
@@ -9165,7 +9515,11 @@ namespace daw::basically::check {
 				defer_evaluation = true;
 				for( auto &item : root.body ) {
 					if( auto *c = dynamic_cast<ASTNodeStatementConst *>( item.get( ) ); c ) {
-						check_stmt( *c );
+						if( auto const *v = enum_value( *c ); v ) {
+							number_enum( *v->decl );
+						} else {
+							check_stmt( *c );
+						}
 					}
 				}
 				defer_evaluation = false;

@@ -20,6 +20,7 @@
 
 namespace daw::basically::ast {
 	struct ASTNodeStatementClass;
+	struct ASTNodeStatementEnum;
 
 	struct ASTNodeExpressionTypeId : ASTNodeExpression {
 
@@ -41,6 +42,8 @@ namespace daw::basically::ast {
 		unsigned rank = 0;
 		/// For the checking pass's interned type of a class, the class
 		ASTNodeStatementClass const *class_decl = nullptr;
+		/// For the checking pass's interned type of an ENUM, the ENUM
+		ASTNodeStatementEnum const *enum_decl = nullptr;
 		/// A type that a reflection query gives, std.refl.typeof( x ) or
 		/// std.refl.elementtype( T ), or null for a named type
 		ASTNodeExpressionPtr computed{ };

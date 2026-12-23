@@ -9,6 +9,7 @@
 #pragma once
 
 #include "daw/basically/ast/ast_node_expression_typeid.h"
+#include "daw/basically/ast/ast_node_statement_enum.h"
 
 #include <daw/daw_string_view.h>
 #include <daw/daw_unique_ptr.h>
@@ -31,6 +32,8 @@ namespace daw::basically::check {
 		Byte,
 		Char8,
 		CodePoint,
+		/// One of an ENUM's values, held as an integer
+		Enum,
 		/// An opaque pointer to something foreign code owns, such as a FILE*.
 		/// It is unsafe: only UNSAFE functions can use it
 		Handle,
@@ -52,7 +55,8 @@ namespace daw::basically::check {
 		/// Width in bits of a numeric, Byte, Char8 or CodePoint type, or of a
 		/// vector's element, otherwise 0
 		unsigned bits = 0;
-		/// For a vector: how many lanes it has, and the kind of its element
+		/// For a vector: how many lanes it has, and the kind of its element.  For
+		/// an ENUM, the element is the kind of the integer that holds it
 		unsigned lanes = 0;
 		TypeKind element = TypeKind::Boolean;
 	};
@@ -155,6 +159,12 @@ namespace daw::basically::check {
 		if( t->class_decl ) {
 			return { TypeKind::Class, 0 };
 		}
+		if( t->enum_decl ) {
+			auto held = type_info{ TypeKind::SignedInteger, 0 };
+			daw_fail_if( not builtin_type_info( t->enum_decl->underlying, held ),
+			             "Unknown type " + t->enum_decl->underlying );
+			return { TypeKind::Enum, held.bits, 0, held.kind };
+		}
 		auto result = type_info{ TypeKind::Boolean, 0 };
 		daw_fail_if( not builtin_type_info( t->identifier, result ),
 		             "Unknown type " + t->identifier );
@@ -176,8 +186,11 @@ namespace daw::basically::check {
 		return lane_kind( t ) == TypeKind::Float;
 	}
 
+	/// Whether a value, each lane of a vector, or the integer that holds an
+	/// ENUM, is a signed integer
 	[[nodiscard]] inline bool lane_is_signed( TypePtr t ) {
-		return lane_kind( t ) == TypeKind::SignedInteger;
+		auto const info = get_type_info( t );
+		return ( info.kind == TypeKind::Enum ? info.element : lane_kind( t ) ) == TypeKind::SignedInteger;
 	}
 
 	[[nodiscard]] inline bool lane_is_integer( TypePtr t ) {
@@ -202,6 +215,7 @@ namespace daw::basically::check {
 		case TypeKind::Byte:
 		case TypeKind::Char8:
 		case TypeKind::CodePoint:
+		case TypeKind::Enum:
 		case TypeKind::Handle:
 		case TypeKind::Array:
 		case TypeKind::FixedArray:
@@ -233,6 +247,10 @@ namespace daw::basically::check {
 		return get_type_info( t ).kind == TypeKind::Boolean;
 	}
 
+	[[nodiscard]] inline bool is_enum( TypePtr t ) {
+		return get_type_info( t ).kind == TypeKind::Enum;
+	}
+
 	/// The text units: Char8, a UTF-8 code unit, and CodePoint, a Unicode
 	/// scalar value.  They compare, but have no arithmetic
 	[[nodiscard]] inline bool is_text_unit( TypePtr t ) {
@@ -240,6 +258,7 @@ namespace daw::basically::check {
 		case TypeKind::Char8:
 		case TypeKind::CodePoint:
 			return true;
+		case TypeKind::Enum:
 		case TypeKind::Boolean:
 		case TypeKind::SignedInteger:
 		case TypeKind::UnsignedInteger:
@@ -257,7 +276,7 @@ namespace daw::basically::check {
 	}
 
 	/// The conversions AS makes without a declaration: between numeric types,
-	/// between a text unit and an integer, and between Byte and the other 8 bit
+	/// between a text unit or an ENUM and an integer, and between Byte and the other 8 bit
 	/// types.  Each is checked: a value that does not fit is a precondition
 	/// violation
 	[[nodiscard]] inline bool builtin_conversion( TypePtr from, TypePtr to ) {
@@ -276,6 +295,9 @@ namespace daw::basically::check {
 		}
 		if( ( is_text_unit( from ) and is_integer( to ) ) or
 		    ( is_integer( from ) and is_text_unit( to ) ) ) {
+			return true;
+		}
+		if( ( is_enum( from ) and is_integer( to ) ) or ( is_integer( from ) and is_enum( to ) ) ) {
 			return true;
 		}
 		auto const f = get_type_info( from );
@@ -302,6 +324,7 @@ namespace daw::basically::check {
 		case TypeKind::Byte:
 		case TypeKind::Char8:
 		case TypeKind::CodePoint:
+		case TypeKind::Enum:
 		case TypeKind::Handle:
 		case TypeKind::Class:
 		case TypeKind::Any:
@@ -372,6 +395,7 @@ namespace daw::basically::check {
 		case TypeKind::Byte:
 		case TypeKind::Char8:
 		case TypeKind::CodePoint:
+		case TypeKind::Enum:
 		case TypeKind::Handle:
 		case TypeKind::Array:
 		case TypeKind::FixedArray:
@@ -502,6 +526,13 @@ namespace daw::basically::check {
 		                                 daw::string_view name ) {
 			types.push_back( daw::make_unique<ast::ASTNodeExpressionTypeName>( name ) );
 			types.back( )->class_decl = &decl;
+			return types.back( ).get( );
+		}
+
+		/// Interns the type of an ENUM
+		[[nodiscard]] TypePtr get_enum( ast::ASTNodeStatementEnum const &decl ) {
+			types.push_back( daw::make_unique<ast::ASTNodeExpressionTypeName>( decl.name ) );
+			types.back( )->enum_decl = &decl;
 			return types.back( ).get( );
 		}
 	};

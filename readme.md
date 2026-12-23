@@ -338,6 +338,35 @@ private var n as Int64    ' a private class member
   * An element at a constant index, and `size()`, are constants, so `if primes[0] = 2 then` is decided when compiling, and `Int32[const primes[2]]` is a fixed array of 5
 * `std.target.arch` and `std.target.os` are the target's CPU and operating system, such as `"x86_64"`, `"aarch64"` or `"riscv64"`, and `"linux"`, `"macos"` or `"windows"`
 
+### Enums
+* `enum Name {as Type}`, then a line for each value, `name {= number}`, and `endenum`.  An `enum` is a type of its own whose only values are the ones it lists
+* It is held as an integer, `Type`, of up to 64 bits.  Without a type, it is held as an `Int32`, like an enum in C
+* A value without a number is one more than the last, and the first is 0.  A number is an integer constant: literals, `const`s, and arithmetic, bitwise operators and shifts of them.  Two values with the same number are a compile error; use a `const` for another name
+* A value is always written with the name of its `enum`, such as `TokenKind.comma`.  That is its own name, not that of an `alias`
+* Values compare, by number, with others of the same `enum`.  They have no arithmetic
+* `as` converts a value to its number, and a number to a value.  A number that is not one of the values is a precondition violation, or a compile error when it is a constant.  So a variable always holds one of the listed values
+* `as String` gives a value's name, which is also how it is printed and formatted
+* A variable, member or array element made without a value is the first one listed
+* A `switch` on an `enum` without a `default` has to have a `case` for every value, or it is a compile error that lists those that are missing.  Adding a value then shows every `switch` to change.  When each `case` returns, nothing is needed after `endswitch`
+* A LIB function can take an `enum`, or an array of one, that is not `mutable`, and can return one.  What it returns is checked, as `as` is.  Where C could write any number, in a `mutable` parameter or a `layout c` class, use the integer type and convert it
+
+```basic
+enum TokenKind as UInt8
+  number
+  plus
+  comma = 44
+endenum
+
+function Describe( kind as TokenKind ) as String
+  switch kind
+  case TokenKind.number
+    return "a number"
+  case TokenKind.plus, TokenKind.comma
+    return std.format( "the symbol {}", kind )
+  endswitch
+endfunction
+```
+
 ### Compile-Time Evaluation
 A constant whose value is not a literal is worked out while compiling, by running the code it calls.  Any function can run, recursive or not, with the same rules as when the program runs:
 ```basic
@@ -565,6 +594,7 @@ endfunction
   * A `case` can list several values, `case 1, 2, 3`, or a range, `case 1 to 5`
   * A range includes both ends.  A constant range whose first value is larger than its last, such as `case 5 to 1`, matches nothing and is a compile error
   * A constant value listed in more than one `case` is a compile error
+  * On an `enum`, every value needs a `case` unless there is a `default`.  See [Enums](#enums)
   * There is no fallthrough.  An empty `case` is a compile error; list the values together instead
   * When every `case` value is a constant integer, `switch` compiles to a jump table; otherwise it is lowered to an `if`...`elseif` chain
   * A value that is not a number or a `Boolean`, such as a `String`, is compared with its `operator =`, and a range with `operator <=`, in the order the `case`s are written.  A value that is made, such as a function's result, is made once and kept until the `switch` ends
@@ -963,7 +993,7 @@ endfunction
 ## Program Entry
 * `Main` is the entry point of the program.
 * A program has exactly one `Main`; more than one is a compile error.  Source without a `Main` is a [library](#libraries), which cannot be made into an executable, only an object file, assembly or LLVM IR
-* There are no global variables.  The top level of a program contains only declarations: `class`, `function`, `operator`, `alias`, `const`, `declare` and `namespace`, after any `import`s.
+* There are no global variables.  The top level of a program contains only declarations: `class`, `enum`, `function`, `operator`, `alias`, `const`, `declare` and `namespace`, after any `import`s.
 * `Main` takes an array of `String` holding the command line parameters and returns an `Int32` that is the program's exit code.  Both are required
 * A command line parameter may not be valid UTF-8, such as the name of a file.  Each byte that is not part of valid UTF-8 becomes U+FFFD, the replacement character.  A way to get the original bytes is planned
 
@@ -1033,7 +1063,7 @@ endfunction
 * The core is: the primitive types and their operations, `loop`/`break`/`if`/`return`/`try`/`throw` and calls, object lifetime and destructors, arrays and the heap memory they own, termination on bugs, and reflection.  `String` is written in the prelude on top of arrays.  Other control flow is lowered to the core
 * The compiler sees the whole program, so code in the prelude is inlined and optimized like any other code
 * Input and output, such as printing and files, are written in Basically in the prelude, using FFI
-* What is easier to get from C++ than to write in Basically, such as converting floats to and from text with `std::to_chars` and `std::from_chars`, is in a small runtime library, `basically_runtime`.  The prelude calls it with `lib`, so only programs that use it need it
+* What is easier to get from C++ than to write in Basically, such as converting floats to and from text with `std::to_chars` and `std::from_chars`, or mapping files into memory, is in a small runtime library, `basically_runtime`.  The prelude calls it with `lib`, so only programs that use it need it
   * `take( value mutable )` moves a value out of a variable, member or element, leaving the default value of its type, e.g. an empty array or a null `Handle`.  `swap( a mutable, b mutable )` exchanges two values.  Both move, so they work for classes that cannot be copied
   * `std.io.print( value )` writes the text of a value to standard output as it is, and `std.io.println( value )` follows it with a new line.  `std.io.println( )` writes just a new line.  They do not keep anything in a buffer, so nothing is lost if the program ends abruptly
   * With more than one argument, the first is a format: `std.io.print( format, ... )` writes `std.format( format, ... )`, and `std.io.println` the same with a new line (see [Formatting](#formatting)).  With one argument nothing is formatted, so printing text that has `{` in it prints it as it is
@@ -1386,6 +1416,40 @@ function Main( args as String[] ) as Int32
   return 0
 endfunction
 ```
+
+#### Mapped Files
+`std.io.MappedFile( path )` maps the whole of a file into memory, to read.  Its bytes are read where the system has them, instead of being copied into an array first, so it is the quickest way to go through a large file
+
+| Function | Description |
+|----------|-------------|
+| `f.read( work )` | Calls `work` with the bytes, as a read-only `Byte[]` that is not a copy |
+| `f.read_units( work )` | The same, with the bytes as a `Char8[]`.  Nothing checks that they are valid UTF-8 |
+| `f.size( )` | How many bytes the file has |
+| `f.close( )`, `f.is_open( )` | Give the memory back before `f` ends |
+
+```basic
+function Lines( bytes as Byte[] ) as Int64
+  var lines = 0
+  foreach b in bytes
+    if b as UInt8 = 10 then
+      lines = lines + 1
+    endif
+  next
+  return lines
+endfunction
+
+function Main( args as String[] ) as Int32
+  var f = std.io.MappedFile( "notes.txt" )
+  f.read( function( bytes ) std.io.println( "{} lines", Lines( bytes ) ) )
+  return 0
+endfunction
+```
+
+* `work` cannot close or change `f`.  What it keeps of the bytes is a copy, so nothing refers to the memory once it is given back (see [Raw Memory and Views](#raw-memory-and-views))
+* As with a `File`, it can be moved but not copied, and closes when it ends.  Reading one that is not open is a precondition violation
+* An empty file has no bytes.  What is not a file, such as a directory, a pipe or a device, cannot be mapped
+* A failure throws an `ErrorType`, as a `File`'s does, e.g. `Cannot map notes.txt: No such file or directory`
+* The file must stay as it is while it is mapped, which nothing can check.  When another program changes it, the bytes change too, and when one makes it shorter, reading past its new end stops the program with a signal rather than an error.  Use `read_bytes` for a file that others write to
 
 #### Standard Output and Error
 `std.io.out` and `std.io.error` are standard output and standard error, with the functions of a `File` that write: `write`, `write_line`, `write_bytes`, `print`, `println` and `flush`.  They write directly rather than open a file such as `/dev/stdout`, which some systems do not allow
@@ -1829,4 +1893,4 @@ endfunction
 * **Identifiers.**  Which characters are allowed, and whether Unicode identifiers are normalized before they are compared
 * **Stack traces.**  How the compiler's knowledge of the whole program is used to produce them
 * **Narrowing by bits.**  Functions that narrow an integer by keeping its least or most significant bits, as opposed to the checked `as`
-* **Not yet designed.**  Enums
+* **Enums with data.**  Whether a value of an `enum` can hold others, as in a tagged union.  Its values are plain numbers now

@@ -543,6 +543,10 @@ namespace daw::basically::compile {
 		                                  check::TypePtr to );
 		/// The default value of a type, 0 or FALSE
 		[[nodiscard]] llvm::Value *default_value( check::TypePtr t );
+		/// A number as the integer that holds an ENUM
+		[[nodiscard]] llvm::ConstantInt *enum_constant( check::TypePtr t, __int128 number );
+		/// Terminates the program unless a number is one of an ENUM's values
+		void require_enum_value( check::TypePtr t, llvm::Value *v );
 
 		/// An alloca in the entry block of the current function
 		[[nodiscard]] llvm::AllocaInst *create_local( llvm::Type *t,

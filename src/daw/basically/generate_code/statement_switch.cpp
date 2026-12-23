@@ -40,7 +40,7 @@ namespace daw::basically::ast {
 			auto *ci_first = llvm::dyn_cast<llvm::ConstantInt>( first );
 			auto *ci_last = llvm::dyn_cast<llvm::ConstantInt>( last );
 			if( ci_first and ci_last ) {
-				reversed = check::is_signed_integer( t )
+				reversed = check::lane_is_signed( t )
 				             ? ci_last->getValue( ).slt( ci_first->getValue( ) )
 				             : ci_last->getValue( ).ult( ci_first->getValue( ) );
 			}
@@ -89,7 +89,7 @@ namespace daw::basically::ast {
 			auto &b = state.builder;
 			auto *f = b.GetInsertBlock( )->getParent( );
 			auto const t = sw.expression->checked_type;
-			bool const is_signed = check::is_signed_integer( t );
+			bool const is_signed = check::lane_is_signed( t );
 			auto *instruction = b.CreateSwitch( value, otherwise );
 			auto seen = std::vector<llvm::APInt>( );
 			auto add = [&]( llvm::APInt const &v, llvm::BasicBlock *dest ) {
@@ -130,7 +130,7 @@ namespace daw::basically::ast {
 		                                    llvm::Value *value, check::TypePtr t ) {
 			auto &b = state.builder;
 			bool const is_float = check::is_float( t );
-			bool const is_signed = check::is_signed_integer( t );
+			bool const is_signed = check::lane_is_signed( t );
 			auto *first = state.generate_as( *v.first, t );
 			if( not v.last ) {
 				return is_float ? b.CreateFCmpOEQ( value, first )
@@ -286,6 +286,10 @@ namespace daw::basically::ast {
 		if( default_block ) {
 			otherwise = default_block;
 		}
+		auto *unlisted = exhaustive ? llvm::BasicBlock::Create( state.ctx, "switch.unlisted" ) : nullptr;
+		if( unlisted ) {
+			otherwise = unlisted;
+		}
 		if( any_variable ) {
 			generate_any( state, *this, otherwise, end );
 		} else if( constant_cases and
@@ -301,6 +305,12 @@ namespace daw::basically::ast {
 			if( not state.block_terminated( ) ) {
 				b.CreateBr( end );
 			}
+		}
+		if( unlisted ) {
+			// An ENUM only ever has one of its values, and each has a CASE
+			unlisted->insertInto( f );
+			b.SetInsertPoint( unlisted );
+			b.CreateUnreachable( );
 		}
 		end->insertInto( f );
 		b.SetInsertPoint( end );

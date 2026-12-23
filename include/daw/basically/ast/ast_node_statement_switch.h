@@ -97,6 +97,9 @@ namespace daw::basically::ast {
 		/// so the SWITCH can be a jump table.  Otherwise it is a chain of
 		/// comparisons
 		bool constant_cases = false;
+		/// Set by the checking pass when the CASEs of a SWITCH on an ENUM have all
+		/// of its values, so that one of them always runs
+		bool exhaustive = false;
 		/// SWITCH TYPEOF( expression ): the CASEs are types, and the one for the
 		/// expression's type is chosen when compiling.  The expression is not
 		/// evaluated

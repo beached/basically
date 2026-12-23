@@ -158,6 +158,20 @@ namespace daw::basically::compile {
 			return basic( llvm::dwarf::DW_ATE_unsigned_char );
 		case check::TypeKind::CodePoint:
 			return basic( llvm::dwarf::DW_ATE_UTF );
+		case check::TypeKind::Enum: {
+			// A debugger shows the names
+			auto values = std::vector<llvm::Metadata *>( );
+			bool const is_signed = check::lane_is_signed( t );
+			for( auto const &v : t->enum_decl->values ) {
+				values.push_back(
+				  debug->createEnumerator( v.name, static_cast<std::uint64_t>( v.number ), not is_signed ) );
+			}
+			auto const size = bits_of( llvm_type( t ) );
+			return debug_types[t] = debug->createEnumerationType(
+			         debug_unit, name, debug_program_file, t->enum_decl->line, size,
+			         static_cast<std::uint32_t>( size ), debug->getOrCreateArray( values ),
+			         debug_type( prog->types.find( t->enum_decl->underlying, 0 ) ) );
+		}
 		case check::TypeKind::Float:
 			return basic( llvm::dwarf::DW_ATE_float );
 		case check::TypeKind::Handle:

@@ -14,6 +14,7 @@
 #include "ast_node_statement_const.h"
 #include "ast_node_statement_continue.h"
 #include "ast_node_statement_declare.h"
+#include "ast_node_statement_enum.h"
 #include "ast_node_statement_function.h"
 #include "ast_node_statement_function_builtin.h"
 #include "ast_node_statement_function_user.h"

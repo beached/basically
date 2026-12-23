@@ -879,6 +879,10 @@ namespace daw::basically::ast {
 				case check::TypeKind::Byte:
 				case check::TypeKind::Char8:
 					return info.bits >= 32U ? llvm::Attribute::None : llvm::Attribute::ZExt;
+				case check::TypeKind::Enum:
+					return info.bits >= 32U                 ? llvm::Attribute::None
+					       : check::lane_is_signed( t ) ? llvm::Attribute::SExt
+					                                    : llvm::Attribute::ZExt;
 				case check::TypeKind::Float:
 				case check::TypeKind::CodePoint:
 				case check::TypeKind::Handle:
@@ -1213,6 +1217,10 @@ namespace daw::basically::ast {
 				give_to_free( result );
 				b.CreateRetVoid( );
 			} else if( result_t ) {
+				if( check::is_enum( result_t ) ) {
+					// C can give any number
+					state.require_enum_value( result_t, result );
+				}
 				b.CreateRet( result );
 			} else {
 				b.CreateRetVoid( );

@@ -37,6 +37,7 @@ set( SOURCE_FILES
 		 src/daw/basically/generate_code/lambdas.cpp
 		 src/daw/basically/generate_code/block.cpp
 		 src/daw/basically/generate_code/debug_info.cpp
+		 src/daw/basically/generate_code/enums.cpp
 		 src/daw/basically/generate_code/expression_assignment.cpp
 		 src/daw/basically/ast/pack_expansion.cpp
 		 src/daw/basically/generate_code/expression_bracketed.cpp

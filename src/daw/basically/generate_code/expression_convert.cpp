@@ -95,7 +95,16 @@ namespace daw::basically::ast {
 		for( auto *info : { &from, &to } ) {
 			if( info->kind == check::TypeKind::Char8 or info->kind == check::TypeKind::CodePoint ) {
 				info->kind = check::TypeKind::UnsignedInteger;
+			} else if( info->kind == check::TypeKind::Enum ) {
+				info->kind = info->element;
 			}
+		}
+		if( check::is_enum( checked_type ) ) {
+			// Only the numbers it lists
+			check_integer_range( state, v, from, to );
+			auto *number = b.CreateIntCast( v, to_llvm, from.kind == check::TypeKind::SignedInteger );
+			state.require_enum_value( checked_type, number );
+			return number;
 		}
 		if( to_code_point ) {
 			check_integer_range( state, v, from, to );

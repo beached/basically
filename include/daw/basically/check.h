@@ -117,6 +117,8 @@ namespace daw::basically::check {
 		daw::vector<warning> warnings{ };
 		/// Every class, by its type
 		std::map<TypePtr, class_info> classes{ };
+		/// The type of every ENUM
+		std::vector<TypePtr> enums{ };
 		/// The class made for each FUNCTION whose name is used as a value: no
 		/// members, and an OPERATOR () that calls the function
 		daw::vector<ast::ASTNodeStatementClassPtr> function_classes{ };

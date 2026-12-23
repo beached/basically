@@ -1876,6 +1876,8 @@ declare function __StrLen lib "c" alias "strlen" ( text as Handle ) as UInt64
 declare function __UnitsToBytes lib "c" alias "memcpy" ( bytes as Byte[] mutable, units as Char8[], count as UInt64 ) as Handle
 declare function __WriteFile lib "c" alias "write" ( file as Int32, bytes as Byte[], count as UInt64 ) as Int64
 declare function __ReadStandardInput lib "c" alias "read" ( file as Int32, units as Char8[] mutable, count as UInt64 ) as Int64
+declare function __FileMap lib "basically_runtime" alias "basically_file_map" ( path as CString, memory as Handle mutable, count as Int64 mutable ) as Handle
+declare function __FileUnmap lib "basically_runtime" alias "basically_file_unmap" ( file as Handle )
 
 ' Throws an ErrorType for what failed on path, with C's errno and reason.
 ' errno is read first, as other calls can change it
@@ -2104,6 +2106,71 @@ namespace std.io
 		unsafe function flush( )
 			if is_null( file ) or __FFlush( file ) <> 0 then
 				__FileFailed( "Cannot write", path )
+			endif
+		endfunction
+	endclass
+
+	' A file whose bytes are read where the system has them, without copying them
+	' into the program first.  It can be moved but not copied, and gives the
+	' memory back when it ends.  Nothing checks that other programs do not change
+	' the file, or make it shorter, while it is mapped
+	class MappedFile
+		private var file as Handle
+		' Where the bytes are, which is null when there are none
+		private var memory as Handle
+		private var count = 0
+
+		' A file that is not open, such as what take( ) leaves
+		function MappedFile( )
+		endfunction
+
+		unsafe function MappedFile( path as String )
+			file = __FileMap( path, memory, count )
+			if is_null( file ) then
+				__FileFailed( "Cannot map", path )
+			endif
+		endfunction
+
+		unsafe function ~MappedFile( )
+			if not is_null( file ) then
+				__FileUnmap( file )
+			endif
+		endfunction
+
+		unsafe function is_open( ) as Boolean
+			return not is_null( file )
+		endfunction
+
+		' Gives the memory back now, rather than when it ends
+		unsafe function close( )
+			check_open( )
+			take( memory )
+			count = 0
+			__FileUnmap( take( file ) )
+		endfunction
+
+		' How many bytes it has
+		function size( ) as Int64
+			check_open( )
+			return count
+		endfunction
+
+		' Calls work with the bytes, which are not copied as those of
+		' read_bytes( ) are
+		unsafe function read( of F )( work as F )
+			check_open( )
+			work( std.sys.view( Byte, memory, count ) )
+		endfunction
+
+		' The same, with the bytes as Char8s.  They may not be valid UTF-8
+		unsafe function read_units( of F )( work as F )
+			check_open( )
+			work( std.sys.view( Char8, memory, count ) )
+		endfunction
+
+		private unsafe function check_open( )
+			if is_null( file ) then
+				precondition_violation( )
 			endif
 		endfunction
 	endclass

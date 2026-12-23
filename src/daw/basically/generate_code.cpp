@@ -46,6 +46,7 @@ namespace daw::basically::compile {
 		case check::TypeKind::Byte:
 		case check::TypeKind::Char8:
 		case check::TypeKind::CodePoint:
+		case check::TypeKind::Enum:
 			return llvm::Type::getIntNTy( ctx, info.bits );
 		case check::TypeKind::Handle:
 			return llvm::PointerType::getUnqual( ctx );
@@ -110,6 +111,7 @@ namespace daw::basically::compile {
 		case check::TypeKind::Byte:
 		case check::TypeKind::Char8:
 		case check::TypeKind::CodePoint:
+		case check::TypeKind::Enum:
 		case check::TypeKind::Handle:
 		case check::TypeKind::Array:
 		case check::TypeKind::FixedArray:
@@ -129,6 +131,10 @@ namespace daw::basically::compile {
 	}
 
 	llvm::Value *generate_code_state::default_value( check::TypePtr t ) {
+		if( check::is_enum( t ) ) {
+			// The first it lists, as 0 need not be one of its values
+			return enum_constant( t, t->enum_decl->values.front( ).number );
+		}
 		return llvm::Constant::getNullValue( llvm_type( t ) );
 	}
 
@@ -961,6 +967,13 @@ namespace daw::basically::compile {
 		if( check::is_fixed_array( t ) ) {
 			if( auto it = init_functions.find( t ); it != init_functions.end( ) ) {
 				builder.CreateCall( it->second, { dest } );
+			} else if( auto const element = element_of( t );
+			           check::is_enum( element ) and element->enum_decl->values.front( ).number != 0 ) {
+				auto *type = llvm_type( element );
+				for_range( builder.getInt64( 0 ), builder.getInt64( static_cast<std::uint64_t>( check::fixed_count( t ) ) ),
+				           false, [&]( llvm::Value *n ) {
+					           builder.CreateStore( default_value( element ), builder.CreateInBoundsGEP( type, dest, n ) );
+				           } );
 			} else {
 				builder.CreateMemSet( dest, builder.getInt8( 0 ), object_size( t ), llvm::MaybeAlign( ) );
 			}
@@ -1099,6 +1112,7 @@ namespace daw::basically::compile {
 		case check::TypeKind::Byte:
 		case check::TypeKind::Char8:
 		case check::TypeKind::CodePoint:
+		case check::TypeKind::Enum:
 		case check::TypeKind::Handle:
 		case check::TypeKind::Vector:
 			return false;
@@ -1897,6 +1911,12 @@ namespace daw::basically::compile {
 				return;
 			}
 			switch( info.kind ) {
+			case check::TypeKind::Enum: {
+				bool const is_signed = check::lane_is_signed( type );
+				auto *number = builder.CreateLoad( llvm_type( type ), at );
+				builder.CreateCall( give_int, { builder.CreateIntCast( number, i64, is_signed ), builder.getInt1( is_signed ) } );
+				return;
+			}
 			case check::TypeKind::SignedInteger:
 				builder.CreateCall( give_int, { builder.CreateSExt( builder.CreateLoad( llvm_type( type ), at ), i64 ),
 				                                builder.getInt1( true ) } );

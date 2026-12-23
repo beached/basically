@@ -588,6 +588,8 @@ namespace daw::basically::parser {
 			case LexTypes::ElseIf:
 			case LexTypes::EndBlock:
 			case LexTypes::EndClass:
+			case LexTypes::EndEnum:
+			case LexTypes::Enum:
 			case LexTypes::EndFunction:
 			case LexTypes::EndIf:
 			case LexTypes::EndLoop:
@@ -702,6 +704,8 @@ namespace daw::basically::parser {
 				case LexTypes::ElseIf:
 				case LexTypes::EndBlock:
 				case LexTypes::EndClass:
+				case LexTypes::EndEnum:
+				case LexTypes::Enum:
 				case LexTypes::EndFunction:
 				case LexTypes::EndIf:
 				case LexTypes::EndLoop:
@@ -808,6 +812,8 @@ namespace daw::basically::parser {
 			case LexTypes::ElseIf:
 			case LexTypes::EndBlock:
 			case LexTypes::EndClass:
+			case LexTypes::EndEnum:
+			case LexTypes::Enum:
 			case LexTypes::EndFunction:
 			case LexTypes::EndIf:
 			case LexTypes::EndLoop:
@@ -978,7 +984,8 @@ namespace daw::basically::parser {
 			};
 			constexpr entry words[] = {
 			  { LexTypes::Else, "else" },       { LexTypes::ElseIf, "elseif" },
-			  { LexTypes::EndClass, "endclass" }, { LexTypes::EndFunction, "endfunction" },
+			  { LexTypes::EndClass, "endclass" }, { LexTypes::EndEnum, "endenum" },
+			  { LexTypes::EndFunction, "endfunction" },
 			  { LexTypes::EndIf, "endif" },     { LexTypes::EndLoop, "endloop" },
 			  { LexTypes::EndOperator, "endoperator" }, { LexTypes::EndSwitch, "endswitch" },
 			  { LexTypes::EndTry, "endtry" },   { LexTypes::EndNamespace, "endnamespace" },
@@ -1739,12 +1746,14 @@ namespace daw::basically::parser {
 			case LexTypes::Cache:
 			case LexTypes::Private:
 			case LexTypes::Public:
+			case LexTypes::Enum:
 			case LexTypes::Unsafe:
 				impl::do_error(
 				  "Declarations are only allowed at the top level, or in a CLASS" );
 			case LexTypes::Else:
 			case LexTypes::ElseIf:
 			case LexTypes::EndClass:
+			case LexTypes::EndEnum:
 			case LexTypes::EndFunction:
 			case LexTypes::EndIf:
 			case LexTypes::EndLoop:
@@ -2117,6 +2126,38 @@ namespace daw::basically::parser {
 			                                                        precedence );
 		}
 
+		/// ENUM name {AS Type}, then a line for each value, name {= number}, and
+		/// ENDENUM.  ENUM has been consumed
+		[[nodiscard]] ast::ASTNodeStatementEnumPtr parse_statement_enum( lexer_range &lex_parts, parser_state &state ) {
+			auto const enum_name = std::string( expect_identifier( lex_parts, "Expected a name after ENUM" ) );
+			auto result = daw::make_unique<ast::ASTNodeStatementEnum>( enum_name );
+			if( accept( lex_parts, LexTypes::As ) ) {
+				result->underlying =
+				  std::string( expect_identifier( lex_parts, "Expected an integer type after AS in an ENUM, e.g. as UInt8" ) );
+			}
+			expect( lex_parts, LexTypes::EndOfLine, "Expected end of line after ENUM" );
+			while( not accept( lex_parts, LexTypes::EndEnum ) ) {
+				if( accept( lex_parts, LexTypes::EndOfLine ) ) {
+					continue;
+				}
+				auto value = ast::enumerator{ };
+				value.line = lex_parts[0].line;
+				daw_fail_if( lex_parts[0].type != LexTypes::Identifier,
+				             std::format( "Expected endenum, or the name of a value of ENUM {}, which cannot be a keyword",
+				                          enum_name ) );
+				value.name = std::string( lex_parts.pop_front( ).part );
+				if( accept( lex_parts, LexTypes::Equal ) ) {
+					value.value = parse_expression<LexTypes::EndOfLine>( lex_parts, state );
+				}
+				expect( lex_parts, LexTypes::EndOfLine,
+				        "Each value of an ENUM is on its own line: name, or name = number" );
+				result->values.push_back( std::move( value ) );
+			}
+			expect_end_of_statement( lex_parts );
+			daw_fail_if( result->values.empty( ), std::format( "ENUM {} needs at least one value", enum_name ) );
+			return result;
+		}
+
 		/// CLASS name ... ENDCLASS.  CLASS has been consumed
 		[[nodiscard]] constexpr ast::ASTNodeStatementClassPtr
 		parse_statement_class( lexer_range &lex_parts, parser_state &state ) {
@@ -2360,6 +2401,19 @@ namespace daw::basically::parser {
 					in_class.clear( );
 					continue;
 				}
+				if( type == LexTypes::Enum and n + 1 < lex_parts.size( ) and
+				    lex_parts[n + 1].type == LexTypes::Identifier ) {
+					// The values of an ENUM are CONSTs too, each at the start of a line
+					auto const in_enum = ( stack.empty( ) ? std::string( ) : stack.back( ) + "." ) +
+					                     std::string( lex_parts[n + 1].part ) + ".";
+					for( ++n; n + 1 < lex_parts.size( ) and lex_parts[n].type != LexTypes::EndEnum; ++n ) {
+						if( lex_parts[n].type == LexTypes::EndOfLine and
+						    lex_parts[n + 1].type == LexTypes::Identifier ) {
+							state.class_constants.insert( in_enum + std::string( lex_parts[n + 1].part ) );
+						}
+					}
+					continue;
+				}
 				if( not in_class.empty( ) ) {
 					if( type == LexTypes::Function or type == LexTypes::Operator ) {
 						in_function = true;
@@ -2501,7 +2555,7 @@ namespace daw::basically::parser {
 					++n;
 				}
 				if( not is_declare and type != LexTypes::Function and type != LexTypes::Class and type != LexTypes::Const and
-				    type != LexTypes::Alias ) {
+				    type != LexTypes::Alias and type != LexTypes::Enum ) {
 					continue;
 				}
 				if( n + 1 >= size or lex_parts[n + 1].type != LexTypes::Identifier ) {
@@ -2520,6 +2574,8 @@ namespace daw::basically::parser {
 					n = after_function( lex_parts, n + 1 ) - 1;
 				} else if( type == LexTypes::Class ) {
 					n = skip_to( n, LexTypes::EndClass );
+				} else if( type == LexTypes::Enum ) {
+					n = skip_to( n, LexTypes::EndEnum );
 				}
 			}
 		}
@@ -2566,6 +2622,8 @@ namespace daw::basically::parser {
 				}
 			} else if( auto *a = dynamic_cast<ast::ASTNodeStatementAlias *>( &node ); a ) {
 				a->identifier->identifier = prefix + a->identifier->identifier;
+			} else if( auto *e = dynamic_cast<ast::ASTNodeStatementEnum *>( &node ); e ) {
+				e->name = prefix + e->name;
 			}
 		}
 
@@ -2639,8 +2697,9 @@ namespace daw::basically::parser {
 					lex_parts.remove_prefix( );
 					auto const next = lex_parts[0].type;
 					daw_fail_if( next != LexTypes::Class and next != LexTypes::Const and next != LexTypes::Declare and
-					               next != LexTypes::Function and next != LexTypes::Unsafe and next != LexTypes::Alias,
-					             "PRIVATE and PUBLIC only apply to a CLASS, FUNCTION, CONST, ALIAS or DECLARE here" );
+					               next != LexTypes::Function and next != LexTypes::Unsafe and next != LexTypes::Alias and
+					               next != LexTypes::Enum,
+					             "PRIVATE and PUBLIC only apply to a CLASS, ENUM, FUNCTION, CONST, ALIAS or DECLARE here" );
 				}
 				if( is_word( lex_parts[0], "IMPORT" ) ) {
 					daw_fail_if( in_namespace or state.imports_ended,
@@ -2700,6 +2759,27 @@ namespace daw::basically::parser {
 					}
 					break;
 				}
+				case LexTypes::Enum: {
+					check_place( );
+					auto e = parse_statement_enum( lex_parts, state );
+					auto names = std::vector<std::pair<std::string, std::uint32_t>>( );
+					for( auto const &v : e->values ) {
+						names.emplace_back( v.name, v.line );
+					}
+					auto const enum_name = e->name;
+					add( std::move( e ) );
+					// Its values are CONSTs at the top level, named Enum.name
+					for( std::size_t n = 0; n < names.size( ); ++n ) {
+						auto value =
+						  daw::make_unique<ast::ASTNodeExpressionValueEnum>( state.prefix( ) + enum_name, n );
+						locate( value, names[n].second, state );
+						auto k = daw::make_unique<ast::ASTNodeStatementConst>( enum_name + "." + names[n].first,
+						                                                       std::move( value ) );
+						locate( k, names[n].second, state );
+						add( std::move( k ) );
+					}
+					break;
+				}
 				case LexTypes::Const:
 					check_place( );
 					add( parse_statement_const( lex_parts, state ) );
@@ -2747,6 +2827,7 @@ namespace daw::basically::parser {
 				case LexTypes::ElseIf:
 				case LexTypes::EndBlock:
 				case LexTypes::EndClass:
+				case LexTypes::EndEnum:
 				case LexTypes::EndFunction:
 				case LexTypes::EndIf:
 				case LexTypes::EndLoop:
@@ -2795,7 +2876,7 @@ namespace daw::basically::parser {
 				case LexTypes::WEnd:
 				case LexTypes::While:
 				default:
-					impl::do_error( "Only CLASS, FUNCTION, OPERATOR, ALIAS, CONST, DECLARE and "
+					impl::do_error( "Only CLASS, ENUM, FUNCTION, OPERATOR, ALIAS, CONST, DECLARE and "
 					                "NAMESPACE are allowed at the top level" );
 				}
 			}
