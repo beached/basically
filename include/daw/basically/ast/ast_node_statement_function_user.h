@@ -46,6 +46,7 @@ namespace daw::basically::ast {
 			result->access = access;
 			result->is_unsafe = is_unsafe;
 			result->is_cold = is_cold;
+			result->is_noinline = is_noinline;
 			result->intrinsic = intrinsic;
 			result->asm_template = asm_template;
 			result->asm_constraints = asm_constraints;

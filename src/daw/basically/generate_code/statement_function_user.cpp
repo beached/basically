@@ -144,15 +144,26 @@ namespace daw::basically::ast {
 			auto *units = state.storage.at( f.params[1].get( ) );
 			auto *offset = b.CreateLoad( i64, state.storage.at( f.params[2].get( ) ) );
 			auto *size = state.array_size( state.text_type( ), units );
+			// write and writev only read the program's memory.  Without knowing that,
+			// LLVM has to expect the text to have changed, and with it whether a
+			// String owns memory to free.  They also set errno, which is left out:
+			// LLVM would expect a String to be errno.  Reading errno is safe, as it
+			// starts with a call of __errno_location, which LLVM knows nothing about
+			auto only_reads = [&]( llvm::CallInst *call ) {
+				call->setMemoryEffects( llvm::MemoryEffects::readOnly( ) |
+				                        llvm::MemoryEffects::inaccessibleMemOnly( ) );
+				call->setDoesNotThrow( );
+				return call;
+			};
 			// An offset of size leaves just the new line
 			state.trap_if( b.CreateICmpUGT( offset, size ), "write.offset" );
 			if( not new_line ) {
 				auto write = state.module->getOrInsertFunction(
 				  "write", llvm::FunctionType::get( i64, { i32, ptr, i64 }, false ) );
-				b.CreateRet( b.CreateCall(
+				b.CreateRet( only_reads( b.CreateCall(
 				  write, { file,
 				           b.CreateGEP( llvm::Type::getInt8Ty( ctx ), state.terminated_data( units ), offset ),
-				           b.CreateSub( size, offset ) } ) );
+				           b.CreateSub( size, offset ) } ) ) );
 				return;
 			}
 			auto *part = llvm::StructType::get( ctx, { ptr, i64 } );
@@ -171,8 +182,8 @@ namespace daw::basically::ast {
 			            llvm::ConstantInt::get( i64, 1 ) );
 			auto writev = state.module->getOrInsertFunction(
 			  "writev", llvm::FunctionType::get( i64, { i32, ptr, i32 }, false ) );
-			b.CreateRet(
-			  b.CreateCall( writev, { file, parts, llvm::ConstantInt::get( i32, 2 ) } ) );
+			b.CreateRet( only_reads(
+			  b.CreateCall( writev, { file, parts, llvm::ConstantInt::get( i32, 2 ) } ) ) );
 		}
 
 		/// A system call: the number and six arguments go in the registers the

@@ -563,7 +563,9 @@ function __IsNormal( units as Char8[] ) as Boolean
 	return __CompareUnits( units, __utf8proc_NFC( units ) ) = 0
 endfunction
 
-function __WriteAll( file as Int32, units as Char8[] ) as Boolean
+' Every print ends in one of these two, so their loops are kept out of the
+' functions that print
+noinline function __WriteAll( file as Int32, units as Char8[] ) as Boolean
 	var offset = 0
 	while offset < units.size( )
 		var written = __WriteText( file, units, offset )
@@ -575,7 +577,7 @@ function __WriteAll( file as Int32, units as Char8[] ) as Boolean
 	return true
 endfunction
 
-function __WriteAllLine( file as Int32, units as Char8[] ) as Boolean
+noinline function __WriteAllLine( file as Int32, units as Char8[] ) as Boolean
 	var offset = 0
 	' The new line is one more unit
 	while offset <= units.size( )

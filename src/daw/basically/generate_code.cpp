@@ -2067,6 +2067,9 @@ namespace daw::basically::compile {
 				fn->addFnAttr( llvm::Attribute::NoInline );
 				fn->addFnAttr( llvm::Attribute::Cold );
 			}
+			if( f->is_noinline ) {
+				fn->addFnAttr( llvm::Attribute::NoInline );
+			}
 			// No other pointer reaches what these point to during the call, which
 			// lets LLVM keep their values in registers across stores through
 			// other pointers:

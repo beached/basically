@@ -2527,6 +2527,9 @@ namespace daw::basically::parser {
 					continue;
 				}
 				bool is_private = false;
+				if( n + 1 < size and is_word( lex_parts[n], "NOINLINE" ) ) {
+					type = lex_parts[++n].type;
+				}
 				while( n + 1 < size and ( type == LexTypes::Private or type == LexTypes::Public or type == LexTypes::Unsafe ) ) {
 					is_private = is_private or type == LexTypes::Private;
 					type = lex_parts[++n].type;
@@ -2711,6 +2714,17 @@ namespace daw::basically::parser {
 				}
 				if( lex_parts[0].type != LexTypes::StartOfFile and lex_parts[0].type != LexTypes::EndOfLine ) {
 					state.imports_ended = true;
+				}
+				if( ( is_prelude or state.allow_reserved ) and is_word( lex_parts[0], "NOINLINE" ) ) {
+					// A prelude function to keep out of its callers
+					lex_parts.remove_prefix( );
+					check_place( );
+					bool const is_unsafe = accept( lex_parts, LexTypes::Unsafe );
+					expect( lex_parts, LexTypes::Function, "NOINLINE must be followed by FUNCTION or UNSAFE FUNCTION" );
+					auto f = parse_statement_function( lex_parts, state, ast::Access::Default, is_unsafe );
+					f->is_noinline = true;
+					add( std::move( f ) );
+					continue;
 				}
 				switch( lex_parts.pop_front( ).type ) {
 				case LexTypes::StartOfFile:

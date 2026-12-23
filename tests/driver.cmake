@@ -42,6 +42,14 @@ compile( -S -O2 )
 expect_in( hello_world.s "writev" )
 compile( --emit-llvm -O2 )
 expect_in( hello_world.ll "define" )
+# Printing a literal: the loop that writes it is not part of Main, and as
+# writing does not change the String, there is nothing to free
+expect_in( hello_world.ll "__WriteAllLine" )
+file( READ "${WORK_DIR}/hello_world.ll" content )
+string( FIND "${content}" "@free(" found )
+if( NOT found EQUAL -1 )
+	message( FATAL_ERROR "Printing a literal has code to free memory" )
+endif()
 
 # Nothing unwinds, so every function and declaration is nounwind.  Functions
 # defined by the program keep unwind tables for debuggers and profilers
