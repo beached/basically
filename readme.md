@@ -5,6 +5,11 @@
 * Each statement is a single line, unless the line ends in a `\`, with optional whitespace after
 * Keywords are case insensitive, and are written in lower case, e.g. `function`, `if` and `endif`.  So are the word operators `and`, `or`, `xor` and `not`, and `self`
 * Identifiers are case sensitive: `count`, `Count` and `COUNT` are three different names.  This includes the names of types, functions, variables and user defined operators such as `CONCAT`
+* Identifiers can have the letters, digits and combining marks of any script, and `_`, but cannot start with a digit or a mark, e.g. `café`, `имя` or `面積`.  This is C++'s rule, Unicode's `XID_Start` and `XID_Continue`
+  * Symbols, emoji, spaces and invisible characters, such as a zero width joiner, are errors
+  * They must be in normalization form C, so `café` with `e` and a combining accent is an error, rather than another name that looks the same.  Editors normally write that form
+  * Different scripts have letters that look the same, such as Latin `a` and Cyrillic `а`.  Those are different names
+* Source files are UTF-8, and can start with a byte order mark.  Bytes that are not UTF-8 are an error, and so are the characters that change the direction of text, U+202A to U+202E and U+2066 to U+2069, even in comments and strings, as they can make source look like something it is not.  A string can have one as an escape, e.g. `\u202E`
 
 ## Fundamental types:
 
@@ -2507,5 +2512,4 @@ endfunction
 * Loading shared libraries at runtime
 
 ## Open Questions
-* **Identifiers.**  Which characters are allowed, and whether Unicode identifiers are normalized before they are compared
 * **Stack traces.**  How the compiler's knowledge of the whole program is used to produce them

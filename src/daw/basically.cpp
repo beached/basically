@@ -14,6 +14,7 @@
 #include "daw/basically/compile/install.h"
 #include "daw/basically/errors.h"
 #include "daw/basically/sources.h"
+#include "daw/basically/unicode_text.h"
 
 #include <daw/daw_string_view.h>
 
@@ -145,12 +146,15 @@ namespace {
 			line.remove_suffix( 1 );
 		}
 		auto const number = std::to_string( where.line );
-		std::cerr << ' ' << number << " | " << line << '\n';
+		std::cerr << ' ' << number << " | " << daw::basically::unicode::shown( line ) << '\n';
 		if( where.column != 0 and where.column <= line.size( ) + 1 ) {
 			// Tabs are kept, so that the mark lines up however they are shown
 			auto mark = std::string( );
-			for( auto c : line.substr( 0, where.column - 1 ) ) {
-				mark += c == '\t' ? '\t' : ' ';
+			for( auto c : daw::basically::unicode::shown( line.substr( 0, where.column - 1 ) ) ) {
+				// Only the first byte of a character has a place of its own
+				if( ( static_cast<unsigned char>( c ) & 0xC0U ) != 0x80U ) {
+					mark += c == '\t' ? '\t' : ' ';
+				}
 			}
 			std::cerr << ' ' << std::string( number.size( ), ' ' ) << " | " << mark << "^\n";
 		}

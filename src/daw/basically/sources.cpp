@@ -9,6 +9,7 @@
 #include "daw/basically/sources.h"
 #include "daw/basically/builtins.ipp"
 #include "daw/basically/lexer.h"
+#include "daw/basically/unicode_text.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -34,13 +35,42 @@ namespace daw::basically {
 			/// The units being loaded, each imported by the one before
 			std::vector<std::size_t> loading{ };
 
+			/// An error for what no part of a file can have, even a comment
+			static void check_unicode( source_text const &file, ast::SourceFile id ) {
+				auto const wrong = unicode::check_text( file.text );
+				if( not wrong ) {
+					return;
+				}
+				auto const before = std::string_view( file.text ).substr( 0, wrong->offset );
+				auto const line = 1 + std::count( before.begin( ), before.end( ), '\n' );
+				// npos + 1 is 0, for the first line
+				auto const column = before.size( ) - ( before.rfind( '\n' ) + 1 ) + 1;
+				fail_at( { static_cast<std::uint32_t>( line ), static_cast<std::uint32_t>( column ), id }, wrong->message );
+			}
+
 			/// Splits a file into tokens, and finds its IMPORTs
 			void read( ast::SourceFile id ) {
 				auto &file = result.files[static_cast<std::size_t>( id )];
 				impl::error_location = impl::source_location{ 0, 0, id };
+				// Some editors start UTF-8 files with a byte order mark, which is not
+				// part of the source
+				if( file.text.starts_with( "\xEF\xBB\xBF" ) ) {
+					file.text.erase( 0, 3 );
+				}
+				check_unicode( file, id );
 				auto const text = daw::string_view( file.text.data( ), file.text.size( ) );
 				for( auto it = lexer::lex_iter( text ); it != lexer::lex_iter{ }; ++it ) {
 					file.tokens.push_back( *it );
+					auto const &token = file.tokens.back( );
+					if( token.type != LexTypes::Identifier ) {
+						continue;
+					}
+					// A destructor's name is after a ~
+					auto name = std::string_view( token.part );
+					auto const before = name.starts_with( '~' ) ? 1U : 0U;
+					if( auto const wrong = unicode::check_name( name.substr( before ) ); wrong ) {
+						fail_at( { token.line, token.column + before + static_cast<std::uint32_t>( wrong->offset ), id }, wrong->message );
+					}
 				}
 				impl::error_location = { };
 				auto is_import = []( std::string_view word ) {

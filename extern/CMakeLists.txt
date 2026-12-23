@@ -21,7 +21,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable( header_libraries )
 
 # utf8proc gives the prelude Unicode's rules: graphemes, normalization and
-# UTF-8.  Compiled programs call it, the compiler does not.  Programs are linked
+# UTF-8.  Compiled programs call it, and the compiler does for names.  Both are linked
 # with the static library.  The shared one is for what loads it instead: lli in
 # the tests, working out constants, and --shared-runtime.  Its own
 # CMakeLists.txt is not used; SOURCE_SUBDIR names a folder it does not have
@@ -46,5 +46,6 @@ target_include_directories( basically_utf8proc PUBLIC "${utf8proc_SOURCE_DIR}" )
 # libraries it uses, which can have a utf8proc of their own
 add_library( basically_utf8proc_static STATIC "${utf8proc_SOURCE_DIR}/utf8proc.c" )
 set_target_properties( basically_utf8proc_static PROPERTIES C_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON )
-target_compile_definitions( basically_utf8proc_static PRIVATE UTF8PROC_STATIC )
+target_compile_definitions( basically_utf8proc_static PUBLIC UTF8PROC_STATIC )
+target_include_directories( basically_utf8proc_static SYSTEM PUBLIC "${utf8proc_SOURCE_DIR}" )
 set_property( TARGET basically_utf8proc_static PROPERTY COMPILE_OPTIONS -O2 -ffunction-sections -fdata-sections )

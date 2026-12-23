@@ -72,6 +72,7 @@ set( SOURCE_FILES
 		 src/daw/basically/lexer.cpp
 		 src/daw/basically/parser.cpp
 		 src/daw/basically/sources.cpp
+		 src/daw/basically/unicode_text.cpp
 		 )
 
 add_executable( ${PROJECT_NAME} ${SOURCE_FILES} )
@@ -110,6 +111,7 @@ file( GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/basically_build_pat
 target_include_directories( ${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated" )
 target_link_libraries( ${PROJECT_NAME} PRIVATE
 											 daw::daw-header-libraries
+											 basically_utf8proc_static
 											 ${llvm_libs}
 											 )
 
