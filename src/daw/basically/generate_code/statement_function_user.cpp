@@ -414,7 +414,6 @@ namespace daw::basically::ast {
 			b.CreateUnreachable( );
 
 			b.SetInsertPoint( run );
-			b.CreateStore( b.getInt64( 0 ), state.error_tag( error ) );
 			auto args = std::vector<llvm::Value *>( );
 			if( state.passes_result( adapter ) ) {
 				args.push_back( value );
@@ -425,7 +424,17 @@ namespace daw::basically::ast {
 			if( state.can_throw( adapter ) ) {
 				args.push_back( error );
 			}
-			auto *given = b.CreateCall( state.functions.at( &adapter ), args );
+			llvm::Value *given = b.CreateCall( state.functions.at( &adapter ), args );
+			// Whether it failed is kept as the tag, which is 0 when it did not.  The
+			// slot can have an error the callable caught
+			llvm::Value *outcome_tag = b.getInt64( 0 );
+			if( state.can_throw( adapter ) ) {
+				auto const split = state.split_outcome( given );
+				given = split.result;
+				auto *tag = b.CreateLoad( b.getInt64Ty( ), state.error_tag( error ) );
+				outcome_tag = b.CreateSelect( split.failed, tag, b.getInt64( 0 ) );
+			}
+			b.CreateStore( outcome_tag, state.error_tag( error ) );
 			if( not check::is_object( result ) ) {
 				b.CreateStore( given, value );
 			}
@@ -526,12 +535,7 @@ namespace daw::basically::ast {
 				b.CreateMemCpy( state.current_error_slot( ), llvm::Align( 8 ), error, llvm::Align( 8 ),
 				                llvm::ConstantExpr::getSizeOf( state.error_type( ) ) );
 				b.CreateCall( free_task, { task } );
-				auto *result_type = func->getReturnType( );
-				if( result_type->isVoidTy( ) ) {
-					b.CreateRetVoid( );
-				} else {
-					b.CreateRet( llvm::PoisonValue::get( result_type ) );
-				}
+				state.give_error( );
 				b.SetInsertPoint( ok );
 			}
 			auto *value = b.CreateStructGEP( outcome, block, 1, "result" );
@@ -540,11 +544,11 @@ namespace daw::basically::ast {
 					state.move_object( t, state.current_sret, value );
 				}
 				b.CreateCall( free_task, { task } );
-				b.CreateRetVoid( );
+				state.give_result( nullptr );
 			} else {
 				auto *result = b.CreateLoad( state.llvm_type( t ), value );
 				b.CreateCall( free_task, { task } );
-				b.CreateRet( result );
+				state.give_result( result );
 			}
 		}
 
@@ -1324,7 +1328,7 @@ namespace daw::basically::ast {
 		state.try_targets.clear( );
 		state.error_slot = nullptr;
 		if( state.can_throw( *this ) ) {
-			// Where it puts an error, which is empty when it is called
+			// Where it puts an error
 			state.error_slot = func->getArg( next_arg++ );
 			state.error_slot->setName( "error" );
 		}
@@ -1353,7 +1357,7 @@ namespace daw::basically::ast {
 			auto *last = b.GetInsertBlock( );
 			if( not checked_result_type ) {
 				state.emit_cleanups( 0 );
-				b.CreateRetVoid( );
+				state.give_result( nullptr );
 			} else if( last != entry and llvm::pred_empty( last ) ) {
 				b.CreateUnreachable( );
 			} else {

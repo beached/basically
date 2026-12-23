@@ -21,7 +21,7 @@ namespace daw::basically::ast {
 		}
 		if( not expression or gives_nothing ) {
 			state.emit_cleanups( 0 );
-			state.builder.CreateRetVoid( );
+			state.give_result( nullptr );
 			return nullptr;
 		}
 		auto const t = state.current_function->checked_result_type;
@@ -62,13 +62,13 @@ namespace daw::basically::ast {
 				state.flush_temporaries( 0 );
 				state.emit_cleanups( 0 );
 			}
-			state.builder.CreateRetVoid( );
+			state.give_result( nullptr );
 			return nullptr;
 		}
 		auto *value = state.generate_as( *expression, t );
 		state.flush_temporaries( 0 );
 		state.emit_cleanups( 0 );
-		state.builder.CreateRet( value );
+		state.give_result( value );
 		return nullptr;
 	}
 } // namespace daw::basically::ast

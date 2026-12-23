@@ -812,7 +812,8 @@ Here is a class with 2 members `x` and `y`. The constructor is generic and tries
 * The compiler sees the whole program, so the set of types that can be thrown is known.  The code generator treats a thrown value as a single type: a tagged union of the thrown types
 * Errors are returned through the normal return path, not by unwinding the stack.  After a call that can throw, the caller checks for an error and handles or propagates it
 * The compiler works out the types each function can throw.  Calls to functions that cannot throw have no error check, and a program that never throws has none of this
-* The error is kept in one slot, made in the frame that catches it, or in `main` for one that escapes `Main`.  It is passed down to the functions that can throw as a hidden pointer.  A function puts its error there and returns; its caller checks the slot's tag
+* The error is kept in one slot, made in the frame that catches it, or in `main` for one that escapes `Main`.  It is passed down to the functions that can throw as a hidden pointer.  A function puts its error there and returns; its caller checks whether it did
+* Whether a function threw is part of what it returns, in a register next to its result, so a call that does not throw never touches the slot.  Only a `catch` reads it, for the error and its type
 
 `ErrorType` is a class in the prelude for simple errors.  It is not special to the language.  The prelude's file functions throw it
 

@@ -485,8 +485,25 @@ namespace daw::basically::compile {
 		[[nodiscard]] unsigned tag_of( check::TypePtr t ) const;
 		/// Destroys the error value in a slot, whatever its type
 		void destroy_error( llvm::Value *slot );
+		/// What a function gives in LLVM: its result, or nothing when that is an
+		/// object, which is made in the caller's storage.  One that can throw also
+		/// gives whether it did, { result, failed } or just failed.  That is in a
+		/// register, so that a caller only looks at the error slot, which is in
+		/// memory, to CATCH the error
+		[[nodiscard]] llvm::Type *result_type( ast::ASTNodeStatementFunctionUser const &f );
+		/// Returns from the current function with its result, or null for none
+		void give_result( llvm::Value *result );
+		/// Returns from a function that can throw, with an error in the slot
+		void give_error( );
+		/// Takes apart what a call of a function that can throw gave
+		struct call_outcome {
+			/// Null when there is none
+			llvm::Value *result;
+			llvm::Value *failed;
+		};
+		[[nodiscard]] call_outcome split_outcome( llvm::Value *given );
 		/// After a call of a function that can throw: when it did, leaves
-		void check_error( );
+		void check_error( llvm::Value *failed );
 		/// With an error in the slot: destroys what is live and goes to the
 		/// innermost TRY, or returns
 		void propagate( );

@@ -362,7 +362,11 @@ namespace daw::basically::compile {
 		}
 		auto *result = builder.CreateCall( functions.at( &f ), values );
 		if( throws ) {
-			check_error( );
+			auto const outcome = split_outcome( result );
+			check_error( outcome.failed );
+			if( not object_result ) {
+				return outcome.result;
+			}
 		}
 		if( not object_result ) {
 			return result;
@@ -1204,8 +1208,6 @@ namespace daw::basically::compile {
 			auto entry_builder = llvm::IRBuilder<>( &entry, entry.begin( ) );
 			auto *slot = entry_builder.CreateAlloca( error_type( ), nullptr, "error" );
 			slot->setAlignment( llvm::Align( 16 ) );
-			entry_builder.CreateStore( llvm::ConstantInt::get( entry_builder.getInt64Ty( ), 0 ),
-			                           entry_builder.CreateStructGEP( error_type( ), slot, 0 ) );
 			error_slot = slot;
 		}
 		return error_slot;
@@ -1259,12 +1261,55 @@ namespace daw::basically::compile {
 		builder.CreateCall( error_destroy, { slot } );
 	}
 
-	void generate_code_state::check_error( ) {
+	llvm::Type *generate_code_state::result_type( ast::ASTNodeStatementFunctionUser const &f ) {
+		auto const t = f.checked_result_type;
+		auto *result = t and not check::is_object( t ) ? llvm_type( t ) : nullptr;
+		if( not can_throw( f ) ) {
+			return result ? result : builder.getVoidTy( );
+		}
+		auto *failed = builder.getInt1Ty( );
+		return result ? static_cast<llvm::Type *>( llvm::StructType::get( ctx, { result, failed } ) ) : failed;
+	}
+
+	void generate_code_state::give_result( llvm::Value *result ) {
+		if( not current_function or not can_throw( *current_function ) ) {
+			if( result ) {
+				builder.CreateRet( result );
+			} else {
+				builder.CreateRetVoid( );
+			}
+			return;
+		}
+		if( not result ) {
+			builder.CreateRet( builder.getFalse( ) );
+			return;
+		}
+		auto *given = builder.GetInsertBlock( )->getParent( )->getReturnType( );
+		auto *both = builder.CreateInsertValue( llvm::PoisonValue::get( given ), result, 0 );
+		builder.CreateRet( builder.CreateInsertValue( both, builder.getFalse( ), 1 ) );
+	}
+
+	void generate_code_state::give_error( ) {
+		auto *given = builder.GetInsertBlock( )->getParent( )->getReturnType( );
+		if( not given->isStructTy( ) ) {
+			builder.CreateRet( builder.getTrue( ) );
+			return;
+		}
+		builder.CreateRet( builder.CreateInsertValue( llvm::PoisonValue::get( given ), builder.getTrue( ), 1 ) );
+	}
+
+	generate_code_state::call_outcome generate_code_state::split_outcome( llvm::Value *given ) {
+		if( not given->getType( )->isStructTy( ) ) {
+			return { nullptr, given };
+		}
+		return { builder.CreateExtractValue( given, 0 ), builder.CreateExtractValue( given, 1, "failed" ) };
+	}
+
+	void generate_code_state::check_error( llvm::Value *has_failed ) {
 		auto *f = builder.GetInsertBlock( )->getParent( );
 		auto *failed = llvm::BasicBlock::Create( ctx, "failed", f );
 		auto *ok = llvm::BasicBlock::Create( ctx, "ok", f );
-		auto *tag = builder.CreateLoad( builder.getInt64Ty( ), error_tag( current_error_slot( ) ) );
-		builder.CreateCondBr( builder.CreateICmpNE( tag, builder.getInt64( 0 ) ), failed, ok,
+		builder.CreateCondBr( has_failed, failed, ok,
 		                      llvm::MDBuilder( ctx ).createUnlikelyBranchWeights( ) );
 		builder.SetInsertPoint( failed );
 		propagate( );
@@ -1302,12 +1347,7 @@ namespace daw::basically::compile {
 				}
 			}
 		}
-		auto *result_type = builder.GetInsertBlock( )->getParent( )->getReturnType( );
-		if( result_type->isVoidTy( ) ) {
-			builder.CreateRetVoid( );
-		} else {
-			builder.CreateRet( llvm::PoisonValue::get( result_type ) );
-		}
+		give_error( );
 	}
 
 	void generate_code_state::generate_finally( ast::ASTNodeStatementTry const &t,
@@ -1326,7 +1366,6 @@ namespace daw::basically::compile {
 			kept = create_local( error_type( ), "kept" );
 			llvm::cast<llvm::AllocaInst>( kept )->setAlignment( llvm::Align( 16 ) );
 			builder.CreateMemCpy( kept, llvm::Align( 16 ), slot, llvm::Align( 16 ), size );
-			builder.CreateStore( builder.getInt64( 0 ), error_tag( slot ) );
 		}
 		(void)t.finally_body->generate_code( *this );
 		if( unwinding and not block_terminated( ) ) {
@@ -1722,14 +1761,13 @@ namespace daw::basically::compile {
 				}
 				auto *failed = llvm::BasicBlock::Create( ctx, "uncaught", fn );
 				auto *ok = llvm::BasicBlock::Create( ctx, "ok", fn );
-				auto *slot = state.current_error_slot( );
-				auto *tag = b.CreateLoad( i64, state.error_tag( slot ) );
-				b.CreateCondBr( b.CreateICmpNE( tag, b.getInt64( 0 ) ), failed, ok );
+				auto const outcome = state.split_outcome( result );
+				b.CreateCondBr( outcome.failed, failed, ok );
 				b.SetInsertPoint( failed );
-				report_uncaught( state, main, slot, fn );
+				report_uncaught( state, main, state.current_error_slot( ), fn );
 				b.CreateRet( b.getInt32( 1 ) );
 				b.SetInsertPoint( ok );
-				return static_cast<llvm::Value *>( result );
+				return outcome.result;
 			};
 			if( not uses_args ) {
 				// Main does not look at them, so there is no need to make them
@@ -2031,8 +2069,6 @@ namespace daw::basically::compile {
 		for( auto const *f : prog.functions ) {
 			auto *ptr = llvm::PointerType::getUnqual( state.ctx );
 			auto param_types = std::vector<llvm::Type *>( );
-			bool const object_result =
-			  f->checked_result_type and check::is_object( f->checked_result_type );
 			// An empty object is not passed, see is_empty_object
 			bool const result_passed = state.passes_result( *f );
 			bool const me_passed = state.passes_me( *f );
@@ -2055,9 +2091,7 @@ namespace daw::basically::compile {
 				// Where it puts an error
 				param_types.push_back( ptr );
 			}
-			auto *result = f->checked_result_type and not object_result
-			                 ? state.llvm_type( f->checked_result_type )
-			                 : llvm::Type::getVoidTy( state.ctx );
+			auto *result = state.result_type( *f );
 			auto *fn = llvm::Function::Create( llvm::FunctionType::get( result, param_types, false ),
 			                                   llvm::Function::InternalLinkage,
 			                                   generate_code_state::mangled_name( *f ),

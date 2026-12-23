@@ -97,7 +97,7 @@ namespace daw::basically::ast {
 					b.SetInsertPoint( body_block );
 				}
 				state.push_scope( );
-				// The CATCH holds the error now, and the slot is empty
+				// The CATCH holds the error now, not the slot
 				llvm::Value *held = nullptr;
 				auto *flag = state.create_local( b.getInt1Ty( ), "holds" );
 				b.CreateStore( b.getTrue( ), flag );
@@ -124,7 +124,6 @@ namespace daw::basically::ast {
 				if( not c->variable.empty( ) ) {
 					state.debug_variable( *c, c->variable, c->variable_type, held, 0 );
 				}
-				b.CreateStore( b.getInt64( 0 ), state.error_tag( slot ) );
 				(void)c->body->generate_code( state );
 				if( not state.block_terminated( ) ) {
 					state.emit_cleanups( state.scopes.size( ) - 1 );
