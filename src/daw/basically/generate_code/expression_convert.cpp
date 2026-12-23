@@ -121,11 +121,7 @@ namespace daw::basically::ast {
 		if( to_code_point ) {
 			check_integer_range( state, v, from, to );
 			auto *cp = b.CreateIntCast( v, to_llvm, from.kind == check::TypeKind::SignedInteger );
-			auto *too_big = b.CreateICmpUGT( cp, llvm::ConstantInt::get( to_llvm, 0x10FFFFU ) );
-			auto *surrogate = b.CreateICmpULT(
-			  b.CreateSub( cp, llvm::ConstantInt::get( to_llvm, 0xD800U ) ),
-			  llvm::ConstantInt::get( to_llvm, 0x800U ) );
-			state.trap_if( b.CreateOr( too_big, surrogate ), "as.codepoint" );
+			state.require_scalar_value( cp );
 			return cp;
 		}
 		bool const from_float = from.kind == check::TypeKind::Float;

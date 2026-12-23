@@ -963,6 +963,63 @@ namespace daw::basically::check {
 				return false;
 			}
 
+			/// Why a type is more than its bits, or nothing when it is not:
+			/// std.bit_cast and std.read_as can make one from bits, and give them.
+			/// Anything the program can see all of is, unless it refers to memory
+			[[nodiscard]] std::string not_plain( TypePtr t ) {
+				auto const info = get_type_info( t );
+				switch( info.kind ) {
+				case TypeKind::Boolean:
+				case TypeKind::SignedInteger:
+				case TypeKind::UnsignedInteger:
+				case TypeKind::Float:
+				case TypeKind::Byte:
+				case TypeKind::Char8:
+				case TypeKind::CodePoint:
+				case TypeKind::Enum:
+					return { };
+				case TypeKind::Vector:
+					return is_mask( t ) ? std::format( "{} is a mask, whose lanes are not bytes", type_name( t ) ) : std::string( );
+				case TypeKind::FixedArray:
+					return not_plain( prog.types.element_of( t ) );
+				case TypeKind::Handle:
+				case TypeKind::Array:
+				case TypeKind::Any:
+					return std::format( "{} refers to memory", type_name( t ) );
+				case TypeKind::Class:
+					break;
+				}
+				auto *ci = class_of( t );
+				if( not ci ) {
+					return std::format( "{} is not known", type_name( t ) );
+				}
+				ensure_members( *ci );
+				if( t == prog.string_type ) {
+					return "String refers to memory";
+				}
+				if( ci->is_lambda or ci->maybe ) {
+					return std::format( "{} is made by the compiler", type_name( t ) );
+				}
+				if( ci->destructor or ci->copy_constructor ) {
+					return std::format( "{} has a {}", type_name( t ), ci->destructor ? "destructor" : "copy constructor" );
+				}
+				if( ci->decl->layout == ClassLayout::Union ) {
+					return std::format( "{} is LAYOUT UNION, and nothing says which member it holds", type_name( t ) );
+				}
+				if( ci->members.empty( ) ) {
+					return std::format( "{} has no member variables", type_name( t ) );
+				}
+				for( auto const *m : ci->members ) {
+					if( m->access == Access::Private ) {
+						return std::format( "{}.{} is private", type_name( t ), m->identifier->identifier_name );
+					}
+					if( auto why = not_plain( m->checked_type ); not why.empty( ) ) {
+						return why;
+					}
+				}
+				return { };
+			}
+
 			/// Whether a type, or anything in it, has a destructor or copy
 			/// constructor, which would run whatever its memory holds
 			[[nodiscard]] bool has_lifetime( TypePtr t ) {
@@ -2908,7 +2965,7 @@ namespace daw::basically::check {
 						                      "Type const",
 						                      n, f.name ) );
 					}
-					fail_if( not f.intrinsic.empty( ) or not f.foreign_name.empty( ),
+					fail_if( not f.foreign_name.empty( ),
 					         std::format( "DECLARE FUNCTION {} cannot have a Type parameter", f.name ) );
 					return;
 				}
@@ -3156,6 +3213,34 @@ namespace daw::basically::check {
 					         std::format( "{} takes an array of numbers, Booleans, Char8s, Bytes, Handles or LAYOUT C "
 					                      "classes and a Handle, and has no result.  It was given a {}",
 					                      describe, type_name( t ) ) );
+					return;
+				}
+				if( name == "bit_cast" or name == "read_as" or name == "write_as" ) {
+					auto const need_plain = [&]( TypePtr t ) {
+						fail_if( not t, describe + " needs a type" );
+						auto const why = not_plain( t );
+						fail_if( not why.empty( ), std::format( "{} needs types that are only their bits, not {}, as {}", f.name,
+						                                        type_name( t ), why ) );
+					};
+					auto const is_bytes = [&]( std::size_t n ) {
+						auto const t = n < f.params.size( ) ? f.params[n]->checked_type : nullptr;
+						return t and is_array( t ) and t->rank == 1 and
+						       get_type_info( prog.types.element_of( t ) ).kind == TypeKind::Byte;
+					};
+					auto const int64 = prog.types.get( "Int64" );
+					bool const fits =
+					  name == "bit_cast"  ? f.params.size( ) == 1 and f.checked_result_type
+					  : name == "read_as" ? f.params.size( ) == 2 and is_bytes( 0 ) and f.params[1]->checked_type == int64 and
+					                          f.checked_result_type
+					                      : f.params.size( ) == 3 and is_bytes( 1 ) and f.params[1]->is_mutable and
+					                          f.params[2]->checked_type == int64 and not f.checked_result_type;
+					fail_if( not fits, describe + " has another signature in the prelude" );
+					if( name != "read_as" ) {
+						need_plain( f.params[0]->checked_type );
+					}
+					if( name != "write_as" ) {
+						need_plain( f.checked_result_type );
+					}
 					return;
 				}
 				if( name == "handle_store" ) {
@@ -6891,6 +6976,7 @@ namespace daw::basically::check {
 					unsigned forms;
 					IntegerArgument argument;
 					IntegerSign sign;
+					bool only_numbers = false;
 				};
 				using enum IntegerArgument;
 				using enum IntegerSign;
@@ -6925,6 +7011,8 @@ namespace daw::basically::check {
 				                                        { "rotate_right", Plain, Count, Either },
 				                                        { "reverse_bits", Plain, None, Either },
 				                                        { "swap_bytes", Plain, None, Either },
+				                                        { "to_bytes_le", Plain, None, Either, true },
+				                                        { "to_bytes_be", Plain, None, Either, true },
 				                                        { "ilog2", Plain | Try, None, Either },
 				                                        { "is_power_of_two", Plain, None, Unsigned },
 				                                        { "next_power_of_two", Plain | Try, None, Unsigned } };
@@ -6932,7 +7020,7 @@ namespace daw::basically::check {
 					for( auto const &e : operations ) {
 						if( e.operation == operation and ( e.forms & form ) != 0U ) {
 							return integer_method_info{ e.argument, e.sign,
-							                            ( form & ( Try | Overflowing ) ) == 0U };
+							                            ( form & ( Try | Overflowing ) ) == 0U and not e.only_numbers };
 						}
 					}
 					return std::nullopt;
@@ -8840,6 +8928,8 @@ namespace daw::basically::check {
 					param->type = clone_node( p->type );
 					param->is_mutable = p->is_mutable;
 					param->by_value = p->by_value;
+					param->is_type = p->is_type;
+					param->is_const = p->is_type;
 					param->default_value = clone_node( p->default_value );
 					if( p->callback ) {
 						fail_if( not is_lib or p->is_mutable or p->by_value or p->default_value,

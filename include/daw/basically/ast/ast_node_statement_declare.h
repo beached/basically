@@ -26,6 +26,8 @@ namespace daw::basically::ast {
 		std::string name;
 		ASTNodeExpressionTypeNamePtr type{ };
 		bool is_mutable = false;
+		/// Type CONST: an INTRINSIC is given a type, as a FUNCTION can be
+		bool is_type = false;
 		/// A LAYOUT C class that C takes by value, rather than a pointer to it
 		bool by_value = false;
 		/// The value when a call leaves it out

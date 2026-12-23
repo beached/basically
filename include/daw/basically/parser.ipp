@@ -2473,6 +2473,10 @@ namespace daw::basically::parser {
 					while( true ) {
 						if( accept( lex_parts, LexTypes::Mutable ) ) {
 							param->is_mutable = true;
+						} else if( result->source == ast::DeclareSource::Intrinsic and param->type and
+						           param->type->identifier == "Type" and accept( lex_parts, LexTypes::Const ) ) {
+							param->is_type = true;
+							state.type_names.insert( param->name );
 						} else if( is_word( lex_parts[0], "BYVALUE" ) ) {
 							lex_parts.remove_prefix( );
 							param->by_value = true;

@@ -327,6 +327,16 @@ namespace daw::basically::compile {
 			// are constants
 			return llvm_intrinsic( f, arguments );
 		}
+		if( f.intrinsic == "bit_cast" ) {
+			// Here rather than in the function, so that the error is where it is
+			// used
+			auto const from = f.params[0]->checked_type;
+			auto const to = f.checked_result_type;
+			if( alloc_size( from ) != alloc_size( to ) ) {
+				impl::do_error( std::format( "std.bit_cast needs types of the same size, but {} is {} bytes and {} is {}",
+				                             from->display_name( ), alloc_size( from ), to->display_name( ), alloc_size( to ) ) );
+			}
+		}
 		auto values = std::vector<llvm::Value *>( );
 		bool const object_result =
 		  f.checked_result_type and check::is_object( f.checked_result_type );

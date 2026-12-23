@@ -729,6 +729,10 @@ namespace daw::basically::ast {
 				b.CreateRetVoid( );
 				return;
 			}
+			if( name == "bit_cast" or name == "read_as" or name == "write_as" ) {
+				state.generate_plain( static_cast<ASTNodeStatementFunctionUser const &>( f ), func );
+				return;
+			}
 			if( name == "handle_store" ) {
 				// The memory need not be aligned, and can be used as any type
 				auto const t = f.params[1]->checked_type;

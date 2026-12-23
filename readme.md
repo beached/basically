@@ -157,7 +157,8 @@ The integer types have functions too, which make one of any other integer, or of
     * Floats are written as the shortest text that reads back as the same value, e.g. `0.1`, `1e+16` or `0.30000000000000004`.  A whole number keeps `.0`, e.g. `2.0`, so it still reads as a float.  The others are `inf`, `-inf` and `nan`.  The locale is never used
     * `Boolean`s are `true` and `false`
     * A `Char8` or `Byte` does not convert, as it is neither a number nor text
-  * Input, such as from a file or the network, is `Byte[]`.  `DecodeUtf8( bytes as Byte[] ) as String` makes a string from it, and throws when it is not valid UTF-8
+  * `text as Byte[]` gives the bytes of its UTF-8, and `String( bytes )` or `bytes as String` makes a string from them.  Bytes that are not valid UTF-8 are a precondition violation
+  * Input, such as from a file or the network, is `Byte[]`, and might not be valid UTF-8.  `std.try_decode_utf8( bytes )` gives an `Optional( of String )`, which is empty when it is not.  To throw instead, use `std.try_decode_utf8( bytes ).value_or_throw( ErrorType( "Not UTF-8" ) )`
   * The units of a string literal that does not fit inside a `String` are in read-only data, which it borrows: copying it copies no units, and the first change copies them to the heap
   * The whole `String` of a literal is a constant.  One that is all ASCII is used in place when it is only read, so passing it to a function builds nothing at run time.  Others are copied first, without their units, as a `String` remembers where its `Char`s are
   * The Unicode rules, for graphemes, normalization and UTF-8, come from [utf8proc](https://github.com/JuliaStrings/utf8proc), which compiled programs that use them are linked with
@@ -166,6 +167,40 @@ The integer types have functions too, which make one of any other integer, or of
 * `Char8` A UTF-8 code unit, the element type of `s.code_units()`.  A code unit is part of the encoding of a character, not a character
 * `Char8` and `CodePoint` are text, not numbers.  They compare with their own type, `=`, `<>`, `<`, `<=`, `>` and `>=`, in code unit or code point order, and have no arithmetic.  `as` converts them to and from integers, checked like the numeric conversions; a `CodePoint` must also be a Unicode scalar value, at most `&H10FFFF` and not a surrogate
 * `Byte` an 8bit type that has no operations other than can be converted to other 8bit types, such as `Int8`/`UInt8`/`Char8`.  It is data that is not known to be text
+
+### Values as Bits
+`std.bit_cast( T, value )` is the `T` that has the same bits as `value`:
+```basic
+class Point
+	var x = 0.0 as Float32
+	var y = 0.0 as Float32
+endclass
+
+function Main( args as String[] ) as Int32
+	var bits = std.bit_cast( UInt64, 1.0 )
+	std.io.println( "{:x}", bits )                             ' 3ff0000000000000
+	std.io.println( std.bit_cast( Float64, bits ) )            ' 1.0
+	var point as Point
+	point.y = 2.0
+	var bytes = Byte[20]
+	std.write_as( point, bytes, 4 )
+	std.io.println( std.read_as( Point, bytes, 4 ).y )         ' 2.0
+	return 0
+endfunction
+```
+
+| Function | Description |
+|----------|-------------|
+| `std.bit_cast( T, value )` | The `T` with the bits of `value`.  Types of different sizes are a compile error |
+| `std.read_as( T, bytes, start )` | The `T` whose bytes are in a `Byte[]` from `bytes[start]` |
+| `std.write_as( value, bytes, start )` | Puts the bytes of `value` in a `Byte[]` from `bytes[start]`, which must exist |
+| `n.to_bytes_le( )`, `n.to_bytes_be( )` | The bytes of an integer, lowest or highest first, e.g. a `Byte[const 4]` for an `Int32`.  `Int32.from_bytes_le` and `from_bytes_be` are the opposite |
+
+* They work with types that are only their bits: numbers, `Boolean`, `Byte`, `Char8`, `CodePoint`, enums, vectors, and fixed arrays and classes of those.  A class cannot have a `private` member, a destructor or a copy constructor, or be `layout union`
+* What refers to memory is more than its bits, such as a `Handle`, a `String` or an array whose size can change, and so is a class that has one.  Using one is a compile error that says why.  `std.bit_cast` never uses a class's `operator as Byte[]`, so for the bytes of a `String` use `text as Byte[]`
+* No constructor runs.  Bits that are not a value of a type, such as a `Boolean` that is 2, a number that an enum does not list, or a surrogate `CodePoint`, are a precondition violation, as are bytes outside the array
+* The bytes are as they are in memory, so they depend on the target's byte order.  For a file or the network use `to_bytes_le` and the like.  `start` is 0 when it is left out, and need not be aligned
+* The compiler chooses the order of a class's members, unless it is `layout c`.  Padding between them is written as 0
 
 ### Vectors
 SIMD vectors are built in: several lanes of one number type, worked on together.  The compiler turns them into the target's vector instructions, such as SSE, AVX and AVX-512 or NEON, and splits a vector wider than the CPU's registers into smaller ones, so every vector type works on every target.  As `-march=native` is the default, a program uses the widest instructions of the machine it is built on
@@ -1388,6 +1423,7 @@ endfunction
   * for an array, its elements' texts, e.g. `{1, 2, 3}`
   * for a container, a class with `size( )` and an `operator []` that takes an index, its elements' texts the same way
   * for any other class, its public member variables' texts, by reflection, e.g. `Point { x = 1, y = 2.5 }`.  Members that are classes or arrays are shown the same way
+  * a `Byte`'s two hex digits, e.g. `0a`, so a `Byte[]` is `{68, c3, a9}`.  It is not taken to be text; use `bytes as String` for that
   * otherwise its type's name, e.g. `<Handle>`
 
 ```basic
@@ -2471,8 +2507,5 @@ endfunction
 * Loading shared libraries at runtime
 
 ## Open Questions
-* **Wide shifts.**  Shifts of integers by at least the width of the type are currently precondition violations
 * **Identifiers.**  Which characters are allowed, and whether Unicode identifiers are normalized before they are compared
 * **Stack traces.**  How the compiler's knowledge of the whole program is used to produce them
-* **Narrowing by bits.**  Whether there is a function that narrows an integer by keeping its most significant bits.  `Int8.from_wrapped( n )` keeps the least significant ones
-* **Enums with data.**  Whether a value of an `enum` can hold others, as in a tagged union.  Its values are plain numbers now

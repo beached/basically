@@ -701,25 +701,36 @@ function __CountChars( units as Char8[] ) as Int64
 	return count
 endfunction
 
-' Whether the units are all ASCII, without "\r\n", so that each is a Char.  Units
-' that are not valid UTF-8 are a precondition violation
-function __CheckUnits( units as Char8[] ) as Boolean
-	var ascii = true
+' What a String's text_state is for the units: 0 when they are all ASCII, without
+' "\r\n", so that each is a Char, and otherwise 3.  -1 when they are not valid
+' UTF-8
+function __UnitsState( units as Char8[] ) as Int64
+	var state = 0
 	var offset = 0
 	var previous as CodePoint
 	while offset < units.size( )
 		var value as CodePoint
 		var length = __utf8proc_iterate( units, offset, value )
 		if length < 1 then
-			precondition_violation( "text is not valid UTF-8" )
+			return -1
 		endif
 		if length > 1 or ( previous = 13 as CodePoint and value = 10 as CodePoint ) then
-			ascii = false
+			state = 3
 		endif
 		previous = value
 		offset = offset + length
 	wend
-	return ascii
+	return state
+endfunction
+
+' Whether the units are all ASCII, without "\r\n", so that each is a Char.  Units
+' that are not valid UTF-8 are a precondition violation
+function __CheckUnits( units as Char8[] ) as Boolean
+	var state = __UnitsState( units )
+	if state < 0 then
+		precondition_violation( "text is not valid UTF-8" )
+	endif
+	return state = 0
 endfunction
 
 ' The Char that the units are
@@ -930,6 +941,28 @@ class String unsafe sendable
 		endif
 	endfunction
 
+	' The text whose UTF-8 is the bytes.  Bytes that are not valid UTF-8 are a
+	' precondition violation; std.try_decode_utf8 is for those that might not be
+	unsafe function String( bytes as Byte[] )
+		var units = std.sys.view( Char8, std.sys.handle_of( bytes ), bytes.size( ) )
+		if __CheckUnits( units ) then
+			set_units( units, 0 )
+		else
+			set_units( units, 3 )
+		endif
+	endfunction
+
+	' For a new String.  Whether the bytes are valid UTF-8, which it then has
+	unsafe function __Decode( bytes as Byte[] ) as Boolean
+		var units = std.sys.view( Char8, std.sys.handle_of( bytes ), bytes.size( ) )
+		var state = __UnitsState( units )
+		if state < 0 then
+			return false
+		endif
+		set_units( units, state )
+		return true
+	endfunction
+
 	' For a new String.  Every UInt64 has at most 20 digits, which fit in it
 	private unsafe function set_decimal( magnitude as UInt64, sign as Int64 )
 		' The digits come out last first, so they are counted before
@@ -1082,6 +1115,11 @@ class String unsafe sendable
 		endif
 		return std.sys.view( Char8, first_unit( ), unit_count( ) )
 	endfunction
+
+	' The bytes of its UTF-8
+	unsafe operator as Byte[]
+		return std.sys.view( Byte, first_unit( ), unit_count( ) )
+	endoperator
 
 	' std.numeric.from_chars for a String, where start and the count are in Chars
 	unsafe function __FromChars( value mutable, start as Int64 ) as std.numeric.ParseResult
@@ -1438,13 +1476,26 @@ declare function __WriteUnits intrinsic "write_line" ( file as Int32, units as C
 declare function __WriteText intrinsic "write_units" ( file as Int32, units as Char8[], offset as Int64 ) as Int64
 
 namespace std
+	' Whether a value is an array of Byte.  It converts to a String, but might not
+	' be text, and printing it should not end the program
+	function __IsBytes( value ) as Boolean
+		if std.refl.valid( std.refl.rank( std.refl.typeof( value ) ) ) then
+			return std.refl.elementtype( std.refl.typeof( value ) ) is Byte
+		endif
+		return false
+	endfunction
+
 	' The text Format and Print give a value: its AS String when it has one,
 	' such as a number or a CLASS with OPERATOR AS String, the elements of an
-	' array, the public member variables of any other CLASS, and otherwise its
-	' type's name
+	' array, the two hex digits of a Byte, the public member variables of any other
+	' CLASS, and otherwise its type's name
 	function __Text( value ) as String
-		if std.refl.valid( value as String ) then
+		if std.refl.valid( value as String ) and not std.__IsBytes( value ) then
 			return value as String
+		elseif std.refl.typeof( value ) is Byte then
+			const digits = "0123456789abcdef"
+			var number = value as UInt8 as Int64
+			return ( digits[number / 16] as String ) + digits[number % 16]
 		elseif std.refl.valid( std.refl.rank( std.refl.typeof( value ) ) ) then
 			var text = "{"
 			var first = true
@@ -3480,6 +3531,50 @@ function __integer_from_bytes_be( T as Type const, bytes as Byte[], start as Int
 	next
 	return result
 endfunction
+
+' The bytes of an integer, from the lowest or the highest
+function __integer_to_bytes_le( value )
+	const count = std.refl.bits( std.refl.typeof( value ) ) / 8
+	var result as Byte[const count]
+	for n = 0 to count
+		result[n] = UInt8.from_wrapped( value.shr_wrapped( n * 8 ) ) as Byte
+	next
+	return result
+endfunction
+
+function __integer_to_bytes_be( value )
+	const count = std.refl.bits( std.refl.typeof( value ) ) / 8
+	var result as Byte[const count]
+	for n = 0 to count
+		result[count - 1 - n] = UInt8.from_wrapped( value.shr_wrapped( n * 8 ) ) as Byte
+	next
+	return result
+endfunction
+
+namespace std
+	' The T with the same bits as value, which has the same size.  Both are types
+	' that are only their bits: numbers, Booleans, enums and so on, vectors, and
+	' fixed arrays and classes of those with nothing private.  Padding in value
+	' counts as zeros.  Bits that are not a T, such as a Boolean that is 2, are a
+	' precondition violation
+	declare function bit_cast intrinsic "bit_cast" ( T as Type const, value ) as T
+
+	' The T whose bytes, as in memory, are at bytes[start] on.  They need not be
+	' aligned.  Too few bytes are a precondition violation
+	declare function read_as intrinsic "read_as" ( T as Type const, bytes as Byte[], start as Int64 = 0 ) as T
+
+	' The text whose UTF-8 is the bytes, or nothing when they are not valid UTF-8
+	function try_decode_utf8( bytes as Byte[] ) as Optional( of String )
+		var text = ""
+		if text.__Decode( bytes ) then
+			return Optional( of String )( text )
+		endif
+		return Optional( of String )( )
+	endfunction
+
+	' Puts the bytes of value, as in memory, at bytes[start] on, which must exist
+	declare function write_as intrinsic "write_as" ( value, bytes as Byte[] mutable, start as Int64 = 0 )
+endnamespace
 
 ' ----------------------------------------------------------------------------
 ' Bits

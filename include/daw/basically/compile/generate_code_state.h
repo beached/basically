@@ -597,6 +597,8 @@ namespace daw::basically::compile {
 		[[nodiscard]] llvm::ConstantInt *enum_constant( check::TypePtr t, __int128 number );
 		/// Terminates the program unless a number is one of an ENUM's values
 		void require_enum_value( check::TypePtr t, llvm::Value *v );
+		/// The same unless a number, held as t, is a Unicode scalar value
+		void require_scalar_value( llvm::Value *v );
 
 		/// An alloca in the entry block of the current function
 		[[nodiscard]] llvm::AllocaInst *create_local( llvm::Type *t,
@@ -619,6 +621,20 @@ namespace daw::basically::compile {
 		void trap_with( std::string const &format, std::vector<llvm::Value *> numbers );
 		/// Prints a message of size units, an i32, for a violation at a place
 		void report_violation( llvm::Value *at, llvm::Value *units, llvm::Value *size );
+		/// The bytes of the members of a type that is only its bits, without the
+		/// padding between them
+		[[nodiscard]] std::uint64_t plain_size( check::TypePtr t );
+		[[nodiscard]] std::uint64_t alloc_size( check::TypePtr t );
+		/// Copies a value to bytes, which need not be aligned.  Padding is 0
+		void plain_to_bytes( check::TypePtr t, llvm::Value *value, llvm::Value *bytes );
+		/// Whether some bits are not a value of the type
+		[[nodiscard]] bool has_invalid_bits( check::TypePtr t ) const;
+		/// Terminates the program unless bytes, which need not be aligned, are a
+		/// value of the type
+		void require_valid_bits( check::TypePtr t, llvm::Value *bytes );
+		/// std.bit_cast, std.read_as and std.write_as
+		void generate_plain( ast::ASTNodeStatementFunctionUser const &f, llvm::Function &func );
+
 		/// Whether a function has the hidden parameter for caller_place
 		[[nodiscard]] bool passes_place( ast::ASTNodeStatementFunctionUser const &f ) const;
 		/// Where the program is, for a precondition violation here, or in callee
