@@ -314,20 +314,17 @@ function __WithinBoundary( counter, bound, increment ) as Boolean
 	return counter < bound
 endfunction
 
-' TRUE when the next step would reach or pass bound:
-'   counter < bound <= counter + increment counting up, or
-'   counter + increment <= bound < counter counting down.
-' It is computed from the distance to bound, so the counter is never stepped
-' past bound and cannot overflow.  When the distance itself overflows, it is
-' larger than any step
+' Compare before stepping.  If bound - increment saturates, every counter
+' reaches or passes the bound in that direction.  Only add when strictly short.
 function __CrossesBoundary( counter, bound, increment ) as Boolean
-	if sub_overflows( bound, counter ) then
-		return false
+	if increment = 0 then
+		precondition_violation( "STEP of a FOR is 0" )
 	endif
+	var limit = bound.sub_saturated( increment )
 	if increment < 0 then
-		return increment <= bound - counter
+		return counter <= limit
 	endif
-	return bound - counter <= increment
+	return counter >= limit
 endfunction
 
 ' ----------------------------------------------------------------------------
