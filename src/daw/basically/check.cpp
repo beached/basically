@@ -3596,6 +3596,23 @@ namespace daw::basically::check {
 					         describe + " takes a MutableView, an Int64, and an element" );
 					return;
 				}
+				if( name == "array_own_handle" ) {
+					fail_if( not ast::is_system( f.file ), describe + " is only for standard libraries" );
+					auto const t = f.params.size( ) == 1 ? f.params[0]->checked_type : nullptr;
+					fail_if( not t or not is_array( t ) or not f.params[0]->is_mutable or
+					           not is_handle( f.checked_result_type ),
+					         describe + " takes a MUTABLE array and gives a Handle" );
+					return;
+				}
+				if( name == "make_mutable_view" ) {
+					fail_if( not ast::is_system( f.file ), describe + " is only for standard libraries" );
+					auto const *vci = class_of( f.checked_result_type );
+					fail_if( not vci or not vci->is_mutable_view or not vci->is_contiguous_view or
+					           f.params.size( ) != 3 or not is_handle( f.params[0]->checked_type ) or
+					           f.params[1]->checked_type != int64 or f.params[2]->checked_type != int64,
+					         describe + " takes a Handle and two Int64s, and gives a contiguous MutableView" );
+					return;
+				}
 				if( name == "view_advance" ) {
 					auto const *ci = f.params.size( ) == 2 ? class_of( f.params[0]->checked_type ) : nullptr;
 					fail_if( not ci or not ci->is_view or not f.params[0]->is_mutable or
@@ -5430,7 +5447,10 @@ namespace daw::basically::check {
 				         "ASM is an unsafe operation, so it can only be used in an UNSAFE FUNCTION" );
 				// A system call, or an address, can reach any memory
 				fail_if( ( is_one_of( chosen->intrinsic, { "syscall", "array_address" } ) or
-				           chosen->intrinsic.starts_with( "llvm." ) or is_one_of( chosen->intrinsic, { "handle_store", "copy_to_handle", "array_handle" } ) or
+				           chosen->intrinsic.starts_with( "llvm." ) or
+				           is_one_of( chosen->intrinsic,
+				                      { "handle_store", "copy_to_handle", "array_handle", "array_own_handle",
+				                        "make_mutable_view" } ) or
 				           is_view_function( chosen ) ) and
 				           not( ctx and ctx->function->is_unsafe ),
 				         std::format( "Calling {} is an unsafe operation, so it can only be done in an "
@@ -10146,7 +10166,7 @@ namespace daw::basically::check {
 					if( c->constructs ) {
 						return handles_out( *c->target, objects_from, { }, c->params, self );
 					}
-					if( is_one_of( c->target->intrinsic, { "handle_offset", "array_handle", "take_value" } ) ) {
+					if( is_one_of( c->target->intrinsic, { "handle_offset", "array_handle", "array_own_handle", "take_value" } ) ) {
 						return handle_roots( c->params.front( ).get( ), self );
 					}
 					return handles_out( *c->target, results_from, own_object( *c, self ), c->params, self );
@@ -12744,7 +12764,7 @@ namespace daw::basically::check {
 			/// The arguments of a call that are slices and are only read
 			template<typename Args>
 			void mark_slice_arguments( ASTNode const &call, ASTNodeStatementFunctionUser const *target, Args const &args ) {
-				if( not target or is_one_of( target->intrinsic, { "array_address", "array_handle", "asm" } ) ) {
+				if( not target or is_one_of( target->intrinsic, { "array_address", "array_handle", "array_own_handle", "asm" } ) ) {
 					// Where the elements are can be kept
 					return;
 				}
@@ -13000,7 +13020,7 @@ namespace daw::basically::check {
 						}
 					}
 					auto const here = impl::location_scope( cf->line, cf->file );
-					if( not cf->is_constructor and cf->checked_result_type and
+					if( not cf->is_constructor and cf->intrinsic != "make_mutable_view" and cf->checked_result_type and
 					    is_non_escaping( cf->checked_result_type ) ) {
 						fail( "A View or a value that holds one cannot be returned from a function" );
 					}

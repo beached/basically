@@ -8,6 +8,8 @@ declare function __TaskNew intrinsic "task_new" ( work mutable ) as Handle
 ' Waits for the task, then gives its result or throws its error.  The Task is
 ' left with no task
 declare function __TaskTake intrinsic "task_take" ( from mutable )
+declare function __ArrayOwnHandle intrinsic "array_own_handle" ( values mutable ) as Handle
+declare function __MakeMutableView intrinsic "make_mutable_view" ( V as Type const, data as Handle, start as Int64, count as Int64 ) as V
 declare function __TaskStart lib "basically_runtime" alias "basically_task_start" ( task as Handle )
 declare function __TaskDrop lib "basically_runtime" alias "basically_task_drop" ( task as Handle )
 declare function __TaskDetach lib "basically_runtime" alias "basically_task_detach" ( task as Handle )
@@ -527,5 +529,116 @@ namespace std.task
 	function detach( of T )( task as Task( of T ) )
 		var mine = task
 		mine.__Detach( )
+	endfunction
+
+	' Carries an owned array buffer into a scoped worker task whose parent waits
+	' for all tasks to finish before returning
+	class __SharedBuffer unsafe sendable
+		private var base as Handle
+
+		unsafe function __SharedBuffer( base as Handle )
+			self.base = base
+		endfunction
+
+		unsafe function __Base( ) as Handle
+			return base
+		endfunction
+	endclass
+
+	function __TakesChunk( F as Type const, V as Type const ) as Boolean
+		return std.refl.valid( std.refl.value( F )( std.refl.value( Int64 ), std.refl.value( V ) ) )
+	endfunction
+
+	function __TakesChunkAndToken( F as Type const, V as Type const ) as Boolean
+		return not std.task.__TakesChunk( F, V ) and std.refl.valid( std.refl.value( F )( std.refl.value( Int64 ), std.refl.value( V ), std.refl.value( std.task.Token ) ) )
+	endfunction
+
+	function __TakesChunkOrToken( F as Type const, V as Type const ) as Boolean
+		return std.task.__TakesChunk( F, V ) or std.task.__TakesChunkAndToken( F, V )
+	endfunction
+
+	function __ApplyChunk( of F, V )( work as F, index as Int64, chunk as V, token as std.task.Token ) where std.task.__TakesChunk( F, V )
+		work( index, chunk )
+	endfunction
+
+	function __ApplyChunk( of F, V )( work as F, index as Int64, chunk as V, token as std.task.Token ) where std.task.__TakesChunkAndToken( F, V )
+		work( index, chunk, token )
+	endfunction
+
+	unsafe function __RunChunks( of F )( V as Type const, buf as std.task.__SharedBuffer, size as Int64, chunk_size as Int64, first_chunk as Int64, last_chunk as Int64, work as F, token as std.task.Token )
+		for c = first_chunk to last_chunk
+			token.check( )
+			var start = c * chunk_size
+			var count = std.math.min( chunk_size, size - start )
+			var chunk = __MakeMutableView( V, buf.__Base( ), start, count )
+			std.task.__ApplyChunk( work, start, chunk, token )
+		next
+	endfunction
+
+	unsafe function __RunRows( of F )( V as Type const, buf as std.task.__SharedBuffer, cols as Int64, first_row as Int64, last_row as Int64, work as F, token as std.task.Token )
+		for y = first_row to last_row
+			token.check( )
+			var row = __MakeMutableView( V, buf.__Base( ), y * cols, cols )
+			std.task.__ApplyChunk( work, y, row, token )
+		next
+	endfunction
+
+	' Runs work in parallel over disjoint chunks of target, passing each chunk's
+	' starting element index and a MutableView( of T[] ) of up to chunk_size
+	' elements.  Waits for all tasks to finish before returning; the first error
+	' cancels the rest and is thrown once they have ended
+	unsafe function parallel_for_chunks( of T, F )( target as T[] mutable, chunk_size as Int64, work as F, parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( T ) and std.refl.sendable( F ) and std.refl.copyable( F ) and std.task.__TakesChunkOrToken( F, MutableView( of T[] ) )
+		if chunk_size <= 0 then
+			precondition_violation( "chunk_size must be positive" )
+		endif
+		var size = target.size( )
+		if size = 0 then
+			return
+		endif
+		var base = __ArrayOwnHandle( target )
+		var total_chunks = ( size + chunk_size - 1 ) / chunk_size
+		var pieces = std.math.min( total_chunks, __TaskThreads( ) * 4 )
+		var tasks as Task( of std.task.Done )[]
+		tasks.reserve( pieces )
+		var remaining = total_chunks
+		while pieces > 0
+			pieces = pieces - 1
+			var first_chunk = remaining * pieces / ( pieces + 1 )
+			var last_chunk = remaining
+			remaining = first_chunk
+			var buf = std.task.__SharedBuffer( base )
+			tasks.append( std.task.run( function( token as std.task.Token )
+				std.task.__RunChunks( MutableView( of T[] ), buf, size, chunk_size, first_chunk, last_chunk, work, token )
+			endfunction, parent ) )
+		wend
+		_ = std.task.wait( std.task.all( tasks ) )
+	endfunction
+
+	' Runs work in parallel over disjoint rows of a 2D array target, passing each
+	' row index and a MutableView( of T[,] ) of that row.  Waits for all tasks to
+	' finish before returning; the first error cancels the rest and is thrown once
+	' they have ended
+	unsafe function parallel_for_rows( of T, F )( target as T[,] mutable, work as F, parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( T ) and std.refl.sendable( F ) and std.refl.copyable( F ) and std.task.__TakesChunkOrToken( F, MutableView( of T[,] ) )
+		var rows = target.size( 0 )
+		var cols = target.size( 1 )
+		if rows = 0 then
+			return
+		endif
+		var base = __ArrayOwnHandle( target )
+		var pieces = std.math.min( rows, __TaskThreads( ) * 4 )
+		var tasks as Task( of std.task.Done )[]
+		tasks.reserve( pieces )
+		var remaining = rows
+		while pieces > 0
+			pieces = pieces - 1
+			var first_row = remaining * pieces / ( pieces + 1 )
+			var last_row = remaining
+			remaining = first_row
+			var buf = std.task.__SharedBuffer( base )
+			tasks.append( std.task.run( function( token as std.task.Token )
+				std.task.__RunRows( MutableView( of T[,] ), buf, cols, first_row, last_row, work, token )
+			endfunction, parent ) )
+		wend
+		_ = std.task.wait( std.task.all( tasks ) )
 	endfunction
 endnamespace

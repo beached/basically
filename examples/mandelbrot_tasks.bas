@@ -12,7 +12,7 @@ import std.task
 
 alias simd = std.simd
 
-' Each task result holds consecutive rows in one buffer for write_bytes
+' Each chunk holds consecutive rows in one slice of the image buffer
 const rowsPerBlock = 64
 const iterations = 50
 ' When checking for early escape, test once per batch
@@ -64,14 +64,12 @@ function Row( y as Int64, scale as Float64, xs as simd.Float64x8[], row as Mutab
 	next
 endfunction
 
-function Rows( first as Int64, size as Int64, scale as Float64, xs as simd.Float64x8[] ) as Byte[]
+function Rows( first as Int64, scale as Float64, xs as simd.Float64x8[], block as MutableView( of Byte[] ) )
 	var width = xs.size( )
-	var last = std.math.min( size, first + rowsPerBlock )
-	var block = Byte[( last - first ) * width]
-	for y = first to last
-		Row( y, scale, xs, block.mutable_view( ( y - first ) * width, width ) )
+	var count = block.size( ) / width
+	for n = 0 to count
+		Row( first + n, scale, xs, block.mutable_view( n * width, width ) )
 	next
-	return block
 endfunction
 
 function Main( args as String[] ) as Int32
@@ -95,16 +93,14 @@ function Main( args as String[] ) as Int32
 		xs[n] = ( lanes + ( n * 8 ) as Float64 ) * scale - 1.5
 	next
 
-	var ys as Int64[]
-	for y = 0 to size step rowsPerBlock
-		ys.append( y )
-	next
-	var blocks = std.task.parallel_map( ys, function( y ) Rows( y, size, scale, xs ) )
+	var width = xs.size( )
+	var image = Byte[size * width]
+	std.task.parallel_for_chunks( image, rowsPerBlock * width, function( start, block )
+		Rows( start / width, scale, xs, block )
+	endfunction )
 
 	std.io.out.println( "P4\n{} {}", size, size )
-	foreach block in blocks
-		' The pixels are bytes, not text
-		std.io.out.write_bytes( block )
-	next
+	' The pixels are bytes, not text
+	std.io.out.write_bytes( image )
 	return 0
 endfunction

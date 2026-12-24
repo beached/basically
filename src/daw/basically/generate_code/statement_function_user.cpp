@@ -886,6 +886,13 @@ namespace daw::basically::ast {
 				b.CreateRet( state.array_data( f.params[0]->checked_type, state.storage.at( f.params[0].get( ) ) ) );
 				return;
 			}
+			if( name == "array_own_handle" ) {
+				auto const t = f.params[0]->checked_type;
+				auto *values = state.storage.at( f.params[0].get( ) );
+				state.own_elements( t, values );
+				b.CreateRet( state.array_data( t, values ) );
+				return;
+			}
 			if( name == "array_buffer_alignment" ) {
 				auto const t = f.params[0]->checked_type;
 				b.CreateRet( state.buffer_alignment( t, state.storage.at( f.params[0].get( ) ) ) );
@@ -1003,6 +1010,17 @@ namespace daw::basically::ast {
 				                  ? val_slot
 				                  : b.CreateLoad( state.llvm_type( elem_t ), val_slot );
 				(void)state.call_with( *vci.view_setter, { abs_idx, val_arg }, target_ptr, nullptr );
+				b.CreateRetVoid( );
+				return;
+			}
+			if( name == "make_mutable_view" ) {
+				auto const &vci = state.class_info( f.checked_result_type );
+				auto *data = b.CreateLoad( b.getPtrTy( ), state.storage.at( f.params[0].get( ) ), "view.base" );
+				auto *start = b.CreateLoad( b.getInt64Ty( ), state.storage.at( f.params[1].get( ) ), "view.start" );
+				auto *count = b.CreateLoad( b.getInt64Ty( ), state.storage.at( f.params[2].get( ) ), "view.count" );
+				auto *start_ptr = state.element_at( vci.viewed_type, data, start );
+				b.CreateStore( start_ptr, state.member_address( state.current_sret, vci.members[0] ) );
+				b.CreateStore( count, state.member_address( state.current_sret, vci.members[1] ) );
 				b.CreateRetVoid( );
 				return;
 			}
