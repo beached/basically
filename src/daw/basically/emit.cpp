@@ -585,6 +585,17 @@ namespace daw::basically::compile {
 		// A foreign exception that reaches Basically code then stops the program,
 		// as it would skip destructors.  Functions defined here keep unwind tables,
 		// as clang's do, for debuggers, profilers and stack traces
+		bool const preserve_most_ok =
+		  ( triple.isX86( ) and triple.isArch64Bit( ) ) or triple.isAArch64( );
+		auto direct_calls_only = []( llvm::Function const &fn ) {
+			for( auto const &use : fn.uses( ) ) {
+				auto const *call = llvm::dyn_cast<llvm::CallBase>( use.getUser( ) );
+				if( not call or not call->isCallee( &use ) ) {
+					return false;
+				}
+			}
+			return true;
+		};
 		for( auto &f : *module ) {
 			if( f.isIntrinsic( ) ) {
 				continue;
@@ -600,6 +611,19 @@ namespace daw::basically::compile {
 			}
 			if( not features.empty( ) ) {
 				f.addFnAttr( "target-features", features );
+			}
+			// Internal functions that are only ever called directly do not need the
+			// C ABI.  Cold returning helpers preserve most registers so hot callers
+			// do not spill around slow paths; other internal functions use fastcc
+			if( f.hasLocalLinkage( ) and direct_calls_only( f ) ) {
+				auto const cc = ( preserve_most_ok and f.hasFnAttribute( llvm::Attribute::Cold ) and
+				                  not f.doesNotReturn( ) )
+				                  ? llvm::CallingConv::PreserveMost
+				                  : llvm::CallingConv::Fast;
+				f.setCallingConv( cc );
+				for( auto *user : f.users( ) ) {
+					llvm::cast<llvm::CallBase>( user )->setCallingConv( cc );
+				}
 			}
 		}
 		optimize( *module, *machine, options );

@@ -43,10 +43,25 @@ namespace daw::basically::compile {
 			// aligned_alloc wants a size that is a multiple of the alignment
 			auto aligned_fn =
 			  module->getOrInsertFunction( "aligned_alloc", llvm::FunctionType::get( ptr, { i64, i64 }, false ) );
+			if( auto *fn = llvm::dyn_cast<llvm::Function>( aligned_fn.getCallee( ) ); fn ) {
+				fn->addRetAttr( llvm::Attribute::NoAlias );
+				fn->addParamAttr( 0, llvm::Attribute::AllocAlign );
+				fn->addFnAttr( llvm::Attribute::getWithAllocKind(
+				  ctx, llvm::AllocFnKind::Alloc | llvm::AllocFnKind::Uninitialized ) );
+				fn->addFnAttr( llvm::Attribute::getWithAllocSizeArgs( ctx, 1, std::nullopt ) );
+				fn->addFnAttr( "alloc-family", "malloc" );
+			}
 			return builder.CreateCall(
 			  aligned_fn, { builder.getInt64( align ), builder.getInt64( ( size + align - 1 ) / align * align ) } );
 		}
 		auto malloc_fn = module->getOrInsertFunction( "malloc", llvm::FunctionType::get( ptr, { i64 }, false ) );
+		if( auto *fn = llvm::dyn_cast<llvm::Function>( malloc_fn.getCallee( ) ); fn ) {
+			fn->addRetAttr( llvm::Attribute::NoAlias );
+			fn->addFnAttr( llvm::Attribute::getWithAllocKind(
+			  ctx, llvm::AllocFnKind::Alloc | llvm::AllocFnKind::Uninitialized ) );
+			fn->addFnAttr( llvm::Attribute::getWithAllocSizeArgs( ctx, 0, std::nullopt ) );
+			fn->addFnAttr( "alloc-family", "malloc" );
+		}
 		return builder.CreateCall( malloc_fn, { builder.getInt64( std::max<std::uint64_t>( size, 1 ) ) } );
 	}
 

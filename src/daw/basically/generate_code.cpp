@@ -2523,23 +2523,41 @@ namespace daw::basically::compile {
 			}
 			return prog->incomplete.contains( t );
 		};
-		auto declare = [&]( std::string const &name, unsigned params ) {
-			return llvm::Function::Create(
+		auto const &layout = module->getDataLayout( );
+		auto mark_ptr = [&]( llvm::Function *fn, unsigned index, llvm::Type *pointee, bool writable ) {
+			fn->addParamAttr( index, llvm::Attribute::NonNull );
+			fn->addParamAttr( index, llvm::Attribute::NoUndef );
+			fn->addParamAttr( index, llvm::Attribute::getWithAlignment( ctx, layout.getABITypeAlign( pointee ) ) );
+			if( auto const bytes = layout.getTypeAllocSize( pointee ).getFixedValue( ); bytes > 0 ) {
+				fn->addParamAttr( index, llvm::Attribute::getWithDereferenceableBytes( ctx, bytes ) );
+			}
+			if( writable ) {
+				fn->addParamAttr( index, llvm::Attribute::Writable );
+			}
+		};
+		auto declare = [&]( std::string const &name, unsigned params, llvm::Type *pointee ) {
+			auto *fn = llvm::Function::Create(
 			  llvm::FunctionType::get( void_t, std::vector<llvm::Type *>( params, ptr ), false ),
 			  llvm::Function::InternalLinkage, name, module.get( ) );
+			mark_ptr( fn, 0, pointee, true );
+			if( params > 1 ) {
+				mark_ptr( fn, 1, pointee, false );
+			}
+			return fn;
 		};
 		for( auto const &[t, ci] : prog->classes ) {
 			if( skipped( t ) ) {
 				continue;
 			}
 			auto const &name = ci.decl->name;
-			init_functions[t] = declare( name + ".$init", 1 );
-			copy_functions[t] = declare( name + ".$copy", 2 );
+			auto *pointee = class_type( t );
+			init_functions[t] = declare( name + ".$init", 1, pointee );
+			copy_functions[t] = declare( name + ".$copy", 2, pointee );
 			if( ci.is_lambda and not ci.captures.empty( ) ) {
-				leave_functions[t] = declare( name + ".$leave", 2 );
+				leave_functions[t] = declare( name + ".$leave", 2, pointee );
 			}
 			if( ci.needs_destroy ) {
-				destroy_functions[t] = declare( name + ".$destroy", 1 );
+				destroy_functions[t] = declare( name + ".$destroy", 1, pointee );
 			}
 		}
 		auto array_types = std::vector<check::TypePtr>( );
@@ -2562,27 +2580,31 @@ namespace daw::basically::compile {
 			// Plain elements are set with memset and copied with memcpy
 			auto const name = t->display_name( );
 			auto const element = element_of( t );
+			auto *pointee = llvm_type( t );
 			if( check::is_object( element ) ) {
-				init_functions[t] = declare( name + ".$init", 1 );
+				init_functions[t] = declare( name + ".$init", 1, pointee );
 			}
-			copy_functions[t] = declare( name + ".$copy", 2 );
+			copy_functions[t] = declare( name + ".$copy", 2, pointee );
 			if( needs_destroy( element ) ) {
-				destroy_functions[t] = declare( name + ".$destroy", 1 );
+				destroy_functions[t] = declare( name + ".$destroy", 1, pointee );
 			}
 		}
 		for( auto const t : array_types ) {
 			auto const name = t->display_name( );
-			copy_functions[t] = declare( name + ".$copy", 2 );
-			destroy_functions[t] = declare( name + ".$destroy", 1 );
+			auto *pointee = array_type( t->rank );
+			copy_functions[t] = declare( name + ".$copy", 2, pointee );
+			destroy_functions[t] = declare( name + ".$destroy", 1, pointee );
 			reserve_functions[t] = llvm::Function::Create(
 			  llvm::FunctionType::get( void_t, { ptr, llvm::Type::getInt64Ty( ctx ), llvm::Type::getInt64Ty( ctx ) }, false ),
 			  llvm::Function::InternalLinkage, name + ".$reserve", module.get( ) );
+			mark_ptr( reserve_functions[t], 0, pointee, true );
 			// A count for each dimension
 			auto resize_params = std::vector<llvm::Type *>( t->rank + 1U, llvm::Type::getInt64Ty( ctx ) );
 			resize_params[0] = ptr;
 			resize_functions[t] = llvm::Function::Create(
 			  llvm::FunctionType::get( void_t, resize_params, false ),
 			  llvm::Function::InternalLinkage, name + ".$resize", module.get( ) );
+			mark_ptr( resize_functions[t], 0, pointee, true );
 		}
 		auto begin = [&]( llvm::Function *f ) {
 			builder.SetInsertPoint( llvm::BasicBlock::Create( ctx, "entry", f ) );
@@ -3300,26 +3322,56 @@ namespace daw::basically::compile {
 			//   * an object the function owns, which is its own copy
 			//   * the error slot
 			// MUTABLE parameters and the object of a member function are not
-			// marked: two can refer to the same object, as in swap( a[i], a[j] )
+			// marked noalias: two can refer to the same object, as in swap( a[i], a[j] )
+			auto const &layout = state.module->getDataLayout( );
+			auto mark_object_ptr = [&]( unsigned index, llvm::Type *pointee, bool writable ) {
+				fn->addParamAttr( index, llvm::Attribute::NonNull );
+				fn->addParamAttr( index, llvm::Attribute::NoUndef );
+				fn->addParamAttr( index,
+				                  llvm::Attribute::getWithAlignment( state.ctx, layout.getABITypeAlign( pointee ) ) );
+				if( auto const bytes = layout.getTypeAllocSize( pointee ).getFixedValue( ); bytes > 0 ) {
+					fn->addParamAttr( index, llvm::Attribute::getWithDereferenceableBytes( state.ctx, bytes ) );
+				}
+				if( writable ) {
+					fn->addParamAttr( index, llvm::Attribute::Writable );
+				}
+			};
 			unsigned arg = 0;
 			if( result_passed ) {
-				fn->addParamAttr( arg++, llvm::Attribute::NoAlias );
+				fn->addParamAttr( arg, llvm::Attribute::NoAlias );
+				mark_object_ptr( arg, state.llvm_type( f->checked_result_type ), true );
+				++arg;
 			}
 			if( me_passed ) {
+				if( not state.passes_me_by_value( *f ) ) {
+					auto const owner_t = prog.types.find( f->owner->name, 0 );
+					mark_object_ptr( arg, state.class_type( owner_t ), false );
+				}
 				++arg;
 			}
 			for( auto const &p : f->params ) {
 				if( not state.passes_param( *p ) ) {
 					continue;
 				}
-				if( not p->is_mutable and not state.passes_param_by_value( *f, *p ) and
-				    check::passed_by_pointer( p->checked_type ) ) {
-					fn->addParamAttr( arg, llvm::Attribute::NoAlias );
+				if( not state.passes_param_by_value( *f, *p ) ) {
+					if( p->is_mutable ) {
+						mark_object_ptr( arg, state.llvm_type( p->checked_type ), true );
+					} else if( check::passed_by_pointer( p->checked_type ) ) {
+						fn->addParamAttr( arg, llvm::Attribute::NoAlias );
+						mark_object_ptr( arg, state.llvm_type( p->checked_type ), false );
+					} else if( auto *pt = fn->getFunctionType( )->getParamType( arg );
+					           pt->isIntegerTy( ) or pt->isFloatingPointTy( ) ) {
+						fn->addParamAttr( arg, llvm::Attribute::NoUndef );
+					}
 				}
 				++arg;
 			}
 			if( state.can_throw( *f ) ) {
 				fn->addParamAttr( arg, llvm::Attribute::NoAlias );
+				mark_object_ptr( arg, state.error_type( ), true );
+			}
+			if( result->isIntegerTy( ) or result->isFloatingPointTy( ) ) {
+				fn->addRetAttr( llvm::Attribute::NoUndef );
 			}
 		}
 		state.generate_object_functions( );

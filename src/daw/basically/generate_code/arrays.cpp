@@ -50,14 +50,24 @@ namespace daw::basically::compile {
 			// New storage, which nothing else points to
 			if( auto *fn = llvm::dyn_cast<llvm::Function>( callee.getCallee( ) ); fn ) {
 				fn->addRetAttr( llvm::Attribute::NoAlias );
+				fn->addFnAttr( llvm::Attribute::getWithAllocKind(
+				  state.ctx, llvm::AllocFnKind::Alloc | llvm::AllocFnKind::Uninitialized ) );
+				fn->addFnAttr( llvm::Attribute::getWithAllocSizeArgs( state.ctx, 0, std::nullopt ) );
+				fn->addFnAttr( "alloc-family", "malloc" );
 			}
 			return callee;
 		}
 
 		[[nodiscard]] llvm::FunctionCallee free_function( generate_code_state &state ) {
 			auto *ptr = llvm::PointerType::getUnqual( state.ctx );
-			return state.module->getOrInsertFunction(
+			auto callee = state.module->getOrInsertFunction(
 			  "free", llvm::FunctionType::get( llvm::Type::getVoidTy( state.ctx ), { ptr }, false ) );
+			if( auto *fn = llvm::dyn_cast<llvm::Function>( callee.getCallee( ) ); fn ) {
+				fn->addFnAttr( llvm::Attribute::getWithAllocKind( state.ctx, llvm::AllocFnKind::Free ) );
+				fn->addFnAttr( "alloc-family", "malloc" );
+				fn->addParamAttr( 0, llvm::Attribute::AllocatedPointer );
+			}
+			return callee;
 		}
 	} // namespace
 
@@ -135,6 +145,12 @@ namespace daw::basically::compile {
 	llvm::Value *generate_code_state::malloc_alignment( ) {
 		auto callee = module->getOrInsertFunction(
 		  "basically_malloc_alignment", llvm::FunctionType::get( builder.getInt64Ty( ), false ) );
+		if( auto *fn = llvm::dyn_cast<llvm::Function>( callee.getCallee( ) ); fn ) {
+			fn->setMemoryEffects( llvm::MemoryEffects::none( ) );
+			fn->addFnAttr( llvm::Attribute::WillReturn );
+			fn->addFnAttr( llvm::Attribute::Speculatable );
+			fn->addRetAttr( llvm::Attribute::NoUndef );
+		}
 		foreign_libraries["basically_malloc_alignment"] = "basically_runtime";
 		return builder.CreateCall( callee );
 	}
@@ -277,6 +293,11 @@ namespace daw::basically::compile {
 			  "aligned_alloc", llvm::FunctionType::get( ptr, { i64, i64 }, false ) ).getCallee( );
 			if( auto *fn = llvm::dyn_cast<llvm::Function>( aligned_alloc ); fn ) {
 				fn->addRetAttr( llvm::Attribute::NoAlias );
+				fn->addParamAttr( 0, llvm::Attribute::AllocAlign );
+				fn->addFnAttr( llvm::Attribute::getWithAllocKind(
+				  ctx, llvm::AllocFnKind::Alloc | llvm::AllocFnKind::Uninitialized ) );
+				fn->addFnAttr( llvm::Attribute::getWithAllocSizeArgs( ctx, 1, std::nullopt ) );
+				fn->addFnAttr( "alloc-family", "malloc" );
 			}
 			auto *align = builder.CreateShl( builder.getInt64( 1 ), builder.CreateZExt( alignment, i64 ) );
 			auto *rounding = builder.CreateSub( align, builder.getInt64( 1 ) );
