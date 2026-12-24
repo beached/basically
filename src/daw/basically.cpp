@@ -61,7 +61,8 @@ namespace {
 		     "  --check-std-post, --no-check-std-post\n"
 		     "                      whether Post conditions in prelude/std functions\n"
 		     "                      are checked inside the callee; the default is to\n"
-		     "                      check with -O0 and assume-only otherwise\n"
+		     "                      check with -O0 and assume-only otherwise.  It is\n"
+		     "                      what std.target.is_debug is\n"
 		     "  --target=triple     the target, such as aarch64-linux-gnu; the default\n"
 		     "                      is the machine the compiler runs on\n"
 		     "  -march=cpu, -mcpu=cpu\n"
@@ -328,6 +329,7 @@ int main( int argc, char **argv ) {
 		}
 		auto check_options = daw::basically::check::check_options( );
 		check_options.files = &files;
+		check_options.is_debug = compile_options.check_std_post;
 		daw::basically::compile::target_names( compile_options.triple, check_options.target_arch,
 		                                       check_options.target_os );
 		check_options.has_feature = daw::basically::compile::feature_test( options );

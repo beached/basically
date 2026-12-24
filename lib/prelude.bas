@@ -59,6 +59,10 @@ namespace std.target
 	const arch = ""
 	const os = ""
 
+	' Whether this is a debug build, which checks std's Post conditions: -O0,
+	' unless --check-std-post or --no-check-std-post says otherwise
+	const is_debug = false
+
 	' Whether the CPU being compiled for has a feature, such as "avx2" or
 	' "neon".  It is a constant, so IF chooses code for the CPU when compiling
 	declare function has intrinsic "target_has" ( feature as String ) as Boolean
@@ -767,32 +771,12 @@ function __IsNormal( units as Char8[] ) as Boolean
 	return __CompareUnits( units, __utf8proc_NFC( units ) ) = 0
 endfunction
 
-' Every print ends in one of these two, so their loops are kept out of the
-' functions that print
-noinline function __WriteAll( file as Int32, units as Char8[] ) as Boolean
-	var offset = 0
-	while offset < units.size( )
-		var written = __WriteText( file, units, offset )
-		if written < 1 then
-			return false
-		endif
-		offset = offset + written
-	wend
-	return true
-endfunction
-
-noinline function __WriteAllLine( file as Int32, units as Char8[] ) as Boolean
-	var offset = 0
-	' The new line is one more unit
-	while offset <= units.size( )
-		var written = __WriteUnits( file, units, offset )
-		if written < 1 then
-			return false
-		endif
-		offset = offset + written
-	wend
-	return true
-endfunction
+' Writes all of the units to a file, which is 1 for standard output, and for
+' __WriteAllLine then a new line.  One write can take only some of them, such as
+' to a pipe, so they write until it is all gone.  FALSE when a write fails.
+' Every print ends in one of these two
+declare function __WriteAll intrinsic "write_units" ( file as Int32, units as Char8[] ) as Boolean
+declare function __WriteAllLine intrinsic "write_line" ( file as Int32, units as Char8[] ) as Boolean
 
 declare function __Malloc lib "c" alias "malloc" ( size as UInt64 ) as Handle
 declare function __Realloc lib "c" alias "realloc" ( memory as Handle, size as UInt64 ) as Handle
@@ -1474,13 +1458,6 @@ endoperator
 ' Input and output
 ' ----------------------------------------------------------------------------
 
-' Writes the units from offset on, and then a new line, to a file, which is 1 for
-' standard output.  Gives how many units it wrote, which can be only some of
-' them, such as to a pipe, or a negative number when it failed
-declare function __WriteUnits intrinsic "write_line" ( file as Int32, units as Char8[], offset as Int64 ) as Int64
-' The same, without the new line
-declare function __WriteText intrinsic "write_units" ( file as Int32, units as Char8[], offset as Int64 ) as Int64
-
 namespace std
 	' Whether a value is an array of Byte.  It converts to a String, but might not
 	' be text, and printing it should not end the program
@@ -2101,31 +2078,31 @@ namespace std.io
 	' Writes the text of a value to standard output, as it is, with no new line.
 	' It is written directly, not kept in a buffer, so it is not lost if the
 	' program ends abruptly
-	noinline function print( value )
+	function print( value )
 		std.__Text( value ).__Write( 1 )
 	endfunction
 
 	' Writes std.format( format, ... ) to standard output
-	noinline function print( format as String const, first, ...rest )
+	function print( format as String const, first, ...rest )
 		std.__Format( "std.io.print", format, first, ...rest ).__Write( 1 )
 	endfunction
 
 	' The same, followed by a new line
-	noinline function println( value )
+	function println( value )
 		std.__Text( value ).__WriteLine( 1 )
 	endfunction
 
-	noinline function println( format as String const, first, ...rest )
+	function println( format as String const, first, ...rest )
 		std.__Format( "std.io.println", format, first, ...rest ).__WriteLine( 1 )
 	endfunction
 
 	' A new line
-	noinline function println( )
+	function println( )
 		"".__WriteLine( 1 )
 	endfunction
 
 	' Writes text and a new line to standard error, directly, as Print does
-	noinline function print_error( text as String )
+	function print_error( text as String )
 		text.__WriteLine( 2 )
 	endfunction
 endnamespace

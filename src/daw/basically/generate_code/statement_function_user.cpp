@@ -136,6 +136,9 @@ namespace daw::basically::ast {
 
 		/// Writes the units of a Char8[] from offset on, and a new line, with one
 		/// call of writev, so that they do not have to be put together first
+		/// Writes all of the units, and for write_line a new line after them.  One
+		/// write can take only some, so it is called until everything is written,
+		/// giving true, or one writes nothing or fails, giving false
 		void generate_write_line( compile::generate_code_state &state,
 		                          ASTNodeStatementFunction const &f, bool new_line ) {
 			auto &b = state.builder;
@@ -143,10 +146,13 @@ namespace daw::basically::ast {
 			auto *i32 = llvm::Type::getInt32Ty( ctx );
 			auto *i64 = llvm::Type::getInt64Ty( ctx );
 			auto *ptr = llvm::PointerType::getUnqual( ctx );
+			auto *func = b.GetInsertBlock( )->getParent( );
+			// The loop is not copied into every function that prints
+			func->addFnAttr( llvm::Attribute::NoInline );
 			auto *file = b.CreateLoad( i32, state.storage.at( f.params[0].get( ) ) );
 			auto *units = state.storage.at( f.params[1].get( ) );
-			auto *offset = b.CreateLoad( i64, state.storage.at( f.params[2].get( ) ) );
 			auto *size = state.array_size( state.text_type( ), units );
+			auto *data = state.terminated_data( units );
 			// write and writev only read the program's memory.  Without knowing that,
 			// LLVM has to expect the text to have changed, and with it whether a
 			// String owns memory to free.  They also set errno, which is left out:
@@ -158,35 +164,61 @@ namespace daw::basically::ast {
 				call->setDoesNotThrow( );
 				return call;
 			};
-			// An offset of size leaves just the new line
-			state.trap_if( b.CreateICmpUGT( offset, size ), "write.offset" );
-			if( not new_line ) {
-				auto write = state.module->getOrInsertFunction(
-				  "write", llvm::FunctionType::get( i64, { i32, ptr, i64 }, false ) );
-				b.CreateRet( only_reads( b.CreateCall(
-				  write, { file,
-				           b.CreateGEP( llvm::Type::getInt8Ty( ctx ), state.terminated_data( units ), offset ),
-				           b.CreateSub( size, offset ) } ) ) );
-				return;
-			}
 			auto *part = llvm::StructType::get( ctx, { ptr, i64 } );
 			auto *parts_type = llvm::ArrayType::get( part, 2 );
-			auto *parts = state.create_local( parts_type, "parts" );
-			auto store_part = [&]( unsigned n, llvm::Value *data, llvm::Value *count ) {
+			llvm::Value *parts = nullptr;
+			auto store_part = [&]( unsigned n, llvm::Value *from, llvm::Value *count ) {
 				auto *p = b.CreateConstInBoundsGEP2_32( parts_type, parts, 0, n );
-				b.CreateStore( data, b.CreateStructGEP( part, p, 0 ) );
+				b.CreateStore( from, b.CreateStructGEP( part, p, 0 ) );
 				b.CreateStore( count, b.CreateStructGEP( part, p, 1 ) );
 			};
-			store_part( 0,
-			            b.CreateGEP( llvm::Type::getInt8Ty( ctx ), state.terminated_data( units ),
-			                         offset ),
-			            b.CreateSub( size, offset ) );
-			store_part( 1, b.CreateGlobalString( "\n", "newline" ),
-			            llvm::ConstantInt::get( i64, 1 ) );
-			auto writev = state.module->getOrInsertFunction(
-			  "writev", llvm::FunctionType::get( i64, { i32, ptr, i32 }, false ) );
-			b.CreateRet( only_reads(
-			  b.CreateCall( writev, { file, parts, llvm::ConstantInt::get( i32, 2 ) } ) ) );
+			if( new_line ) {
+				parts = state.create_local( parts_type, "parts" );
+				store_part( 1, b.CreateGlobalString( "\n", "newline" ), llvm::ConstantInt::get( i64, 1 ) );
+			}
+			auto *zero = llvm::ConstantInt::get( i64, 0 );
+			auto *start = b.GetInsertBlock( );
+			auto *write_some = llvm::BasicBlock::Create( ctx, "write.some", func );
+			auto *wrote = llvm::BasicBlock::Create( ctx, "write.wrote", func );
+			auto *done = llvm::BasicBlock::Create( ctx, "write.done", func );
+			auto *failed = llvm::BasicBlock::Create( ctx, "write.failed", func );
+			// The new line is one more unit, so an offset of size still writes it
+			auto const is_more = [&]( llvm::Value *at ) {
+				return new_line ? b.CreateICmpSLE( at, size ) : b.CreateICmpSLT( at, size );
+			};
+			b.CreateCondBr( is_more( zero ), write_some, done );
+
+			b.SetInsertPoint( write_some );
+			auto *offset = b.CreatePHI( i64, 2, "offset" );
+			offset->addIncoming( zero, start );
+			auto *from = b.CreateGEP( llvm::Type::getInt8Ty( ctx ), data, offset );
+			auto *left = b.CreateSub( size, offset );
+			llvm::Value *written = nullptr;
+			if( new_line ) {
+				store_part( 0, from, left );
+				auto writev = state.module->getOrInsertFunction(
+				  "writev", llvm::FunctionType::get( i64, { i32, ptr, i32 }, false ) );
+				written = only_reads(
+				  b.CreateCall( writev, { file, parts, llvm::ConstantInt::get( i32, 2 ) } ) );
+			} else {
+				auto write = state.module->getOrInsertFunction(
+				  "write", llvm::FunctionType::get( i64, { i32, ptr, i64 }, false ) );
+				written = only_reads( b.CreateCall( write, { file, from, left } ) );
+			}
+			b.CreateCondBr( b.CreateICmpSLT( written, llvm::ConstantInt::get( i64, 1 ) ), failed, wrote );
+
+			b.SetInsertPoint( wrote );
+			auto *after = b.CreateAdd( offset, written );
+			offset->addIncoming( after, wrote );
+			auto *back = b.CreateCondBr( is_more( after ), write_some, done );
+			// Each write takes at least one unit, so the warning for a program that
+			// always stops can see past this
+			state.mark_finite_loop( back );
+
+			b.SetInsertPoint( done );
+			b.CreateRet( b.getTrue( ) );
+			b.SetInsertPoint( failed );
+			b.CreateRet( b.getFalse( ) );
 		}
 
 		/// A system call: the number and six arguments go in the registers the

@@ -224,6 +224,8 @@ namespace daw::basically::check {
 		/// "linux"
 		std::string target_arch{ };
 		std::string target_os{ };
+		/// The value of std.target.is_debug
+		bool is_debug = false;
 		/// Whether the CPU being compiled for has a feature, such as "avx2", for
 		/// std.target.has.  Empty when the feature is not one the target has at
 		/// all

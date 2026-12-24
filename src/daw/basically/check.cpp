@@ -3577,7 +3577,7 @@ namespace daw::basically::check {
 					return signature( { "CodePoint", "CodePoint", "Int32 MUTABLE" }, "Boolean" );
 				}
 				if( name == "write_line" or name == "write_units" ) {
-					return signature( { "Int32", "Char8[]", "Int64" }, "Int64" );
+					return signature( { "Int32", "Char8[]" }, "Boolean" );
 				}
 				if( name == "compile_error" ) {
 					return signature( { "String" }, "" );
@@ -12676,6 +12676,8 @@ namespace daw::basically::check {
 					c->value = daw::make_unique<ast::ASTNodeExpressionValueString>( options.target_arch );
 				} else if( c->name == "std.target.os" ) {
 					c->value = daw::make_unique<ast::ASTNodeExpressionValueString>( options.target_os );
+				} else if( c->name == "std.target.is_debug" ) {
+					c->value = daw::make_unique<ast::ASTNodeExpressionValueBoolean>( options.is_debug );
 				}
 			}
 		}
