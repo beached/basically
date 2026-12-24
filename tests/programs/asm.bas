@@ -66,7 +66,7 @@ unsafe function Fence( ) as Int32
 	return 7
 endfunction
 
-unsafe function Main( args as String[] ) as Int32
+unsafe function Main( ) as Int32
 	std.io.println( Add( 40, 2 ) as String )
 	std.io.println( Twice( 21 ) as String )
 	var first = Ticks( )

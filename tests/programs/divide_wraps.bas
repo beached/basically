@@ -20,7 +20,7 @@ function Show( value, by )
 	std.io.println( "{} {}", value / by, value % by )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	Show( Int8( -128 ), Int8( -1 ) )
 	Show( Int16( -32768 ), Int16( -1 ) )
 	Show( low, Int32( -1 ) )

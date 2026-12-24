@@ -18,9 +18,10 @@ class Guard
 	endfunction
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	if true then
 		var g = Guard( true )
+		_ = g
 	endif
 	return 0
 endfunction

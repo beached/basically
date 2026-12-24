@@ -65,7 +65,7 @@ function Total( s as Stack( of Int64 ) ) as Int64
 	return s.Count( )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var s as Stack( of Int64 )
 	s.Push( 3 )
 	s.Push( 4 )

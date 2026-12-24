@@ -31,7 +31,7 @@ function WrongNarrow( T as Type const ) as Int64
 	return wrong
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	alias Small = Int8
 	std.io.println( WrongNarrow( Int8 ) + WrongNarrow( UInt8 ) )
 	Show( Int8, 200 )

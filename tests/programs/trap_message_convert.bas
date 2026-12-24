@@ -10,7 +10,7 @@ class Shape
 	endfunction
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var shape as Shape
 	std.io.println( shape.narrow( ) )
 	return 0

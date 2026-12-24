@@ -13,8 +13,9 @@ function Fail( )
 	throw ErrorType( "it went wrong" )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var t as Tracked
+	_ = t
 	std.io.println( "before" )
 	Fail( )
 	std.io.println( "never" )

@@ -6,7 +6,7 @@ function foo( i as Int32, x as Int32 ) as Int64
 	return e + i + x * -42
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var x = 2
 	while x > 0
 		x = x - 1

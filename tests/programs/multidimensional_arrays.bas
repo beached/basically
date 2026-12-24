@@ -120,7 +120,7 @@ function Random( seed as Int64 mutable, limit as Int64 ) as Int64
 	return ( seed / 65536 ) % limit
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var m = { { 1, 2 }, { 3, 4 } } as Int64[,]
 	Show( m )
 	std.io.println( "{} {} {} {}", Sum( m ), Trace( m ), m.rank( ), m.size( ) )

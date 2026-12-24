@@ -21,7 +21,7 @@ function Lines( text as String ) as Int64
 	return count
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var failing = std.task.run( function( ) Fail( 1 ) )
 	try
 		std.io.println( std.task.wait( failing ) )

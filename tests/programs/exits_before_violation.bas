@@ -7,7 +7,7 @@ unsafe function Leave( code as Int32 )
 	CExit( code )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var zero = 0
 	Leave( 3 )
 	return (10 / zero) as Int32

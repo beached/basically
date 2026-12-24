@@ -69,7 +69,7 @@ function Make( n as Int32 ) as Optional( of Res )
 	return std.some( Res( n ) )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	std.io.println( "{} {}", Find( { 4, 5, 6 }, 6 ), Find( { "a" }, "b" ) )
 	std.io.println( "{} {} {}", Known.value( ), Unknown.has_value( ), Words.value( ) )
 	std.io.println( "{}{}", Half( 8 ).value_or( 0 ), Half( 7 ).value_or( 0 ) )

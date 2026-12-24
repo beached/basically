@@ -11,7 +11,7 @@ unsafe function Agrees( units as Char8[] ) as Boolean
 	return strlen( units ) as Int64 = units.size( )
 endfunction
 
-unsafe function Main( args as String[] ) as Int32
+unsafe function Main( ) as Int32
 	' The longest numbers
 	var low = -9223372036854775807 - 1
 	var high = 9223372036854775807

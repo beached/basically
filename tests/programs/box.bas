@@ -101,7 +101,7 @@ const answer = Answer( )
 const known = Name( true )
 const unknown = Name( false )
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var empty as std.Box( of Int64 )
 	var five = std.box( 5 )
 	var other = five

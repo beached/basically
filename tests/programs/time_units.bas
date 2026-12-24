@@ -24,7 +24,7 @@ function Rounded( ms as Int64 ) as Int64
 	return std.time.Milliseconds( ms ).round( std.time.Seconds ).count( )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	std.io.println( "{} {} {} {} {} {} {} {}", std.time.Milliseconds( 1500 ), std.time.Minutes( 90 ), std.time.Hours( 36 ), std.time.Days( 2 ), std.time.Microseconds( 5 ), FloatSeconds( 2.5 ), Frames( 3 ), std.time.Weeks( 4 ) )
 
 	' What loses nothing converts with AS

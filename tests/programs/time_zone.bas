@@ -77,7 +77,7 @@ function Problem( zone as tz.TimeZone, time as std.time.LocalSeconds ) as String
 	endtry
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var utc as tz.ZonedSeconds
 	std.io.println( "{} {}", utc, utc.zone( ) )
 	var ny = tz.locate_zone( "America/New_York" )

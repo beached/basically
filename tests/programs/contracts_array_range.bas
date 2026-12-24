@@ -29,11 +29,11 @@ endfunction
 
 function ParseFirst( units as Char8[] ) as Int64
 	var n = 0
-	std.numeric.from_chars( units, n )
+	_ = std.numeric.from_chars( units, n )
 	return n
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var m = Int32[2, 3]( 2 )
 	var u = "ab12ab".code_units( )
 	var s = SumMatrix( m )

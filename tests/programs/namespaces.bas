@@ -37,7 +37,7 @@ alias Point = geometry.Point
 alias Distance = geometry.Distance
 alias shapes = geometry.shapes
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var a as geometry.Point
 	var b = geometry.Point( 3.0, 4.0 )
 	std.io.println( geometry.Distance( a, b ) as String )

@@ -57,7 +57,7 @@ function Store( n mutable, value as UInt32 )
 	n.bytes[1] = ( 66 as UInt8 ) as Byte
 endfunction
 
-unsafe function Main( args as String[] ) as Int32
+unsafe function Main( ) as Int32
 	var n as Number
 	std.io.println( "{} {} {}", n.whole, n.real as Int64, n.bytes[3] as UInt8 )
 	n.real = 1.0 as Float32

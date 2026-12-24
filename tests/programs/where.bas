@@ -50,7 +50,7 @@ function Describe( value ) as String where IsOrdered( refl.typeof( value ) )
 	return "ordered " + value as String
 endfunction
 
-function Kind( T as Type const ) as String
+function Kind( _ as Type const ) as String
 	return "other"
 endfunction
 
@@ -88,7 +88,7 @@ function Join( ...values ) as String where refl.valid( Add( ...values ) )
 	return "sum " + Add( ...values ) as String
 endfunction
 
-function Join( ...values ) as String
+function Join( ..._ ) as String
 	return "joined"
 endfunction
 
@@ -106,7 +106,7 @@ function Length( T as Type const ) as String where HasLongName( T )
 	return "long"
 endfunction
 
-function Length( T as Type const ) as String
+function Length( _ as Type const ) as String
 	return "short"
 endfunction
 
@@ -119,7 +119,7 @@ function Host( ) as String where std.target.os <> "nowhere"
 	return "here"
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	std.io.println( "{} {}", Largest( Int32, 3, 7 ), Largest( String, "a", "b" ) )
 	var p as Point
 	var s as Slot

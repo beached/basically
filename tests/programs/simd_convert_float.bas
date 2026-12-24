@@ -5,7 +5,7 @@
 ' Vectors of floating point convert to wider and to narrower lanes
 alias simd = std.simd
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var narrow = simd.Float32x4( 1.5, -2.25, 0.0, 1024.0 )
 	var wide = narrow as simd.Float64x4
 	std.io.println( "{}", wide )

@@ -115,7 +115,7 @@ endfunction
 function Caught( ) as Int64
 	try
 		throw 5
-	catch( e )
+	catch( _ )
 	endtry
 	return 7
 endfunction
@@ -146,7 +146,7 @@ function Noisy( ) as Int64
 	return 1
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	const local = Fib( 10 ) * 2
 	std.io.println( "{} {} {} {}", fib, line, big, local )
 	if big then

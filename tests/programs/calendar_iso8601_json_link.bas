@@ -22,7 +22,7 @@ function Read( text as String, expected as Int64, ok as Boolean )
 	endif
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	Read( "2024-09-02T01:14:54Z", 1725239694000, true )
 	Read( "1970-01-01T00:00:10.1234567890123456789Z", 10123, true )
 	Read( "1970-01-01T00:00:10.123456789012345678Z", 10123, true )
@@ -89,23 +89,23 @@ function Main( args as String[] ) as Int32
 	Read( "2024-12-02T05:42:b4Z", 0, false )
 	' Digits past those of the unit are dropped
 	var fine = std.time.TimePoint( )
-	std.time.parse_iso8601( "2024-12-02T05:42:04.1234567890Z", fine )
+	_ = std.time.parse_iso8601( "2024-12-02T05:42:04.1234567890Z", fine )
 	std.io.println( "{}", fine )
 	var atto = std.time.BasicTimePoint( of std.time.SystemClock, Attoseconds )( )
-	std.time.parse_iso8601( "1970-01-01T00:00:00.1234567890123456789Z", atto )
+	_ = std.time.parse_iso8601( "1970-01-01T00:00:00.1234567890123456789Z", atto )
 	std.io.println( "{:%FT%TZ} {}", atto, atto.time_since_epoch( ).count( ) )
 	var wide = std.time.BasicTimePoint( of std.time.SystemClock, WideAttoseconds )( )
-	std.time.parse_iso8601( "1970-01-01T00:00:10.1234567890123456789Z", wide )
+	_ = std.time.parse_iso8601( "1970-01-01T00:00:10.1234567890123456789Z", wide )
 	std.io.println( "{:%FT%TZ} {}", wide, wide.time_since_epoch( ).count( ) )
 	' A day of these is more than an Int64
-	std.time.parse_iso8601( "2024-09-02T01:14:54.123456789012345678Z", wide )
+	_ = std.time.parse_iso8601( "2024-09-02T01:14:54.123456789012345678Z", wide )
 	std.io.println( "{:%FT%TZ} {}", wide, wide.time_since_epoch( ).count( ) )
-	std.time.parse_iso8601( "1903-02-28T23:59:59.000000000000000001Z", wide )
+	_ = std.time.parse_iso8601( "1903-02-28T23:59:59.000000000000000001Z", wide )
 	std.io.println( "{:%FT%TZ} {}", wide, wide.time_since_epoch( ).count( ) )
 	std.io.println( "{:%T} {} {}", WideAttoseconds( std.time.Hours( 30 ) ), WideAttoseconds( std.time.Weeks( -3 ) ).floor( std.time.Hours ), WideAttoseconds( std.time.Days( 400 ) ).count( ) )
 	' An Int64 of these is less than 10 seconds, and of nanoseconds 292 years
 	var first = std.time.TimePoint( )
-	std.time.parse_iso8601( "1677-09-21T00:12:43.145224192Z", first )
+	_ = std.time.parse_iso8601( "1677-09-21T00:12:43.145224192Z", first )
 	std.io.println( "{} {} {}", std.time.parse_iso8601( "1970-01-01T00:00:10Z", atto ).ok( ), first, first.time_since_epoch( ).count( ) = -9223372036854775808 )
 	return 0
 endfunction

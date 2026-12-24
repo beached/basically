@@ -79,7 +79,7 @@ function AlwaysBoxed( x as Int64 ) as Int64
 	return b.value( )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var sorted = { 1, 3, 5, 7, 9 }
 	if not BinaryContains( sorted, 5 ) or BinaryContains( sorted, 4 ) then
 		return 1

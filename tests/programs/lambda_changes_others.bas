@@ -34,7 +34,7 @@ class Counter
 	endfunction
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var c as Counter
 	var other as Counter
 	var texts as String[]

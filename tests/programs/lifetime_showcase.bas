@@ -78,7 +78,9 @@ endfunction
 function Scope( )
 	std.io.println( "scope:" )
 	var a = Tracked( "a" )
+	_ = a
 	var b = Tracked( "b" )
+	_ = b
 	std.io.println( "  leaving" )
 endfunction
 
@@ -124,7 +126,7 @@ function Arrays( )
 	Show( taken )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	Scope( )
 	Copies( )
 	Moves( )

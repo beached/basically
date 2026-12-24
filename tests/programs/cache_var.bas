@@ -39,7 +39,7 @@ class Shelf
 		return 1
 	endfunction
 
-	operator []( index as Int64 ) as Numbers
+	operator []( _ as Int64 ) as Numbers
 		return stored
 	endoperator
 endclass
@@ -50,7 +50,7 @@ function Sum( ns as Numbers ) as Int64
 	return ns.Total( )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var ns as Numbers
 	ns.Add( 2 )
 	ns.Add( 3 )

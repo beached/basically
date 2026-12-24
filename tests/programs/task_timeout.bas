@@ -21,9 +21,9 @@ function Outcome( task as Task( of String ) ) as String
 	var result = ""
 	try
 		result = std.task.wait( mine )
-	catch( e as std.task.CancelledError )
+	catch( _ as std.task.CancelledError )
 		result = "cancelled"
-	catch( e as std.task.TimeoutError )
+	catch( _ as std.task.TimeoutError )
 		result = "timeout"
 	catch( e as String )
 		result = "threw " + e
@@ -35,7 +35,7 @@ function Limited( ms as Int64 ) as Task( of String )
 	return std.task.timeout( std.task.run( Slow ), std.time.milliseconds( ms ) )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	' WaitFor on a Timeout, before and after its time
 	var a = Limited( 40 )
 	std.io.println( std.task.wait_for( a, std.time.milliseconds( 1 ) ) as String )
@@ -47,6 +47,7 @@ function Main( args as String[] ) as Int32
 	' Dropped, detached and cancelled
 	for i = 0 to 20
 		var dropped = Limited( 60000 )
+		_ = dropped
 		std.task.detach( Limited( 5 ) )
 	next
 	var c = Limited( 60000 )

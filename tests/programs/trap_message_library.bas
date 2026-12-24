@@ -7,7 +7,7 @@ function First( values as Optional( of Int64 ) ) as Int64
 	return values.value( )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	std.io.println( First( Optional( of Int64 )( ) ) )
 	return 0
 endfunction

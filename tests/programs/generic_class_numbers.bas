@@ -31,7 +31,7 @@ endclass
 
 alias Milli = Ratio( of 1, 1000 )
 
-operator *( of A as Int64 const, B as Int64 const, C as Int64 const, D as Int64 const )( lhs as Ratio( of A, B ), rhs as Ratio( of C, D ) ) precedence 3 as Ratio( of A * C / std.math.gcd( A * C, B * D ), B * D / std.math.gcd( A * C, B * D ) )
+operator *( of A as Int64 const, B as Int64 const, C as Int64 const, D as Int64 const )( _ as Ratio( of A, B ), _ as Ratio( of C, D ) ) precedence 3 as Ratio( of A * C / std.math.gcd( A * C, B * D ), B * D / std.math.gcd( A * C, B * D ) )
 	var result as Ratio( of A * C / std.math.gcd( A * C, B * D ), B * D / std.math.gcd( A * C, B * D ) )
 	return result
 endoperator
@@ -65,7 +65,7 @@ class Grid( of Rows as Int64 const, Columns as Int64 const )
 	endfunction
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var list as FixedList( of Int64, three )
 	list.add( 1 )
 	list.add( 2 )

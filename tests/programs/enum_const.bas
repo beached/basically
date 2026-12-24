@@ -54,7 +54,7 @@ function Paint( ) as Int32
 	throw shapes.Color.green
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	std.io.println( "{} {} {}", chosen, chosen as Int32, chosen < shapes.Color.blue )
 	std.io.println( "{}", both )
 	std.io.println( "{} {}", worked_out, converted )

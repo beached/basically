@@ -22,7 +22,7 @@ function Middle( calls as Int64 ) as Int64
 	return Load( calls )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	foreach n in { 0, 1, 2, 3, 9 }
 		try
 			std.io.println( Middle( n ) )

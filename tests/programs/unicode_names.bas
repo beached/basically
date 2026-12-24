@@ -16,7 +16,7 @@ function 面積( 幅 as Int64, 高さ as Int64 ) as Int64
 	return 幅 * 高さ
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var café = 1
 	var имя = 2
 	var _é1 = 3

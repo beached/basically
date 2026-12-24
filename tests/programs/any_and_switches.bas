@@ -78,7 +78,7 @@ function Rethrow( kind as Int64 ) as String
 		endtry
 	catch( f as Failure )
 		return "caught again: " + f.code as String
-	catch( e )
+	catch( _ )
 		return "caught again, not a Failure"
 	endtry
 	return "nothing"
@@ -116,7 +116,7 @@ function Sized( value ) as String
 	endswitch
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	for kind = 0 to 6
 		std.io.println( Describe( kind ) )
 	next

@@ -24,7 +24,7 @@ class OffsetZone
 		return std.format( "{:+}", hours )
 	endfunction
 
-	function info( time as std.time.SysSeconds ) as tz.ZoneInfo
+	function info( _ as std.time.SysSeconds ) as tz.ZoneInfo
 		var result = tz.ZoneInfo( )
 		result.first = std.time.SysSeconds( std.time.Seconds( -9223372036854775807 ) )
 		result.last = std.time.SysSeconds( std.time.Seconds( 9223372036854775807 ) )
@@ -34,7 +34,7 @@ class OffsetZone
 	endfunction
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var noon = std.calendar.YearMonthDay( 2024, 2, 29 ) as std.time.SysDays + std.time.Hours( 12 )
 	var there = tz.zoned_time( OffsetZone( -4 ), noon )
 	std.io.println( "{} | {:%F %R %Ez %Z}", there, there )

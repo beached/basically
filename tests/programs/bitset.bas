@@ -36,7 +36,7 @@ endfunction
 
 const flags = std.Bitset( of UInt32 )( 5 )
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var b as std.Bitset( of UInt8 )
 	b[7] = true
 	b.set_field( 1, 2, 3 )

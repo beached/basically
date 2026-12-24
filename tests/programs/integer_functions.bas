@@ -173,7 +173,7 @@ function WrongUnsigned( ) as Int64
 	return wrong
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	std.io.println( "{} {}", WrongBits( Int8 ) + WrongPairs( Int8 ), WrongBits( UInt8 ) + WrongPairs( UInt8 ) )
 	std.io.println( "{} {}", WrongSigned( ), WrongUnsigned( ) )
 	var n = -7 as Int32

@@ -181,7 +181,7 @@ function Moving( )
 	std.io.println( "[{}] {} {}", names[0], swapped[0], taken[1] )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	Basics( )
 	Passing( )
 	Reflecting( )

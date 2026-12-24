@@ -13,7 +13,7 @@ class Box( of T )
 	endfunction
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var boxes as Box( of Int32 )[]
 	std.io.println( boxes.size( ) as String )
 	boxes.append( Box( of Int32 )( 1 ) )

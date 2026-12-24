@@ -50,11 +50,11 @@ function Of( of D )( time as D ) as std.time.HhMmSs( of D )
 	return std.time.HhMmSs( of D )( time )
 endfunction
 
-function Part( of Num as Int64 const, Den as Int64 const )( unit as std.Ratio( of Num, Den ) ) as String
+function Part( of Num as Int64 const, Den as Int64 const )( _ as std.Ratio( of Num, Den ) ) as String
 	return std.time.HhMmSs( of std.time.BasicDuration( of Int64, std.Ratio( of Num, Den ) ) )( std.time.BasicDuration( of Int64, std.Ratio( of Num, Den ) )( 1 ) ) as String
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var ms = Of( std.time.Hours( 13 ) + std.time.Minutes( 7 ) + std.time.Seconds( 5 ) + std.time.Milliseconds( 22 ) )
 	var fine = std.time.Hours( 13 ) + std.time.Minutes( 7 ) + MicroFortnights( 5 )
 	var mf = Of( fine )

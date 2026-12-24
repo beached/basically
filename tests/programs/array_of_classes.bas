@@ -38,7 +38,7 @@ class Point
 	endfunction
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var ps = Point[3]( 1, 2 )
 	if ps.size( ) <> 3 or ps[2].x <> 1 or ps[2].y <> 2 then
 		return 1

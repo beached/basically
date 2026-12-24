@@ -56,7 +56,7 @@ class Stack
 	endoperator
 endclass
 
-unsafe function Main( args as String[] ) as Int32
+unsafe function Main( ) as Int32
 	std.io.println( std.format( "{} + {} = {}", 1, 2, 3 ) )
 	std.io.println( "{1} {0} {{x}} {}", "a", "b" )
 	std.io.print( "no new line " )

@@ -7,11 +7,11 @@ const size = 5
 const count = 3 as Int32
 const text = "t"
 
-function swap( a as Int64 mutable, b as Int64 mutable )
+function swap( _ as Int64 mutable, _ as Int64 mutable )
 	std.io.println( "my swap" )
 endfunction
 
-function take( value mutable )
+function take( _ mutable )
 	return 7
 endfunction
 
@@ -19,7 +19,7 @@ function precondition_violation( )
 	std.io.println( "mine" )
 endfunction
 
-function is_null( h ) as Boolean
+function is_null( _ ) as Boolean
 	return true
 endfunction
 
@@ -27,7 +27,7 @@ function code_units( )
 	return 1
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var a = 1
 	var b = 2
 	swap( a, b )

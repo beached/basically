@@ -64,7 +64,7 @@ function Tail( rows as Int64[][] ) as Int64[]
 	return rows[rows.size( ) - 1]
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	if true then
 		var x as Owner( of Int64 )[][]
 		x.append( { Owner( of Int64 )( 1 ) } )

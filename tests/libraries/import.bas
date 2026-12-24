@@ -12,7 +12,7 @@ import shapes
 alias Circle = shapes.Circle
 
 ' The library's own square is not this one
-function square( x as Int64 ) as Int64
+function square( _ as Int64 ) as Int64
 	return 1000
 endfunction
 
@@ -21,7 +21,7 @@ class Triangle
 	alias Side = UInt8
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var c = Circle( 2.0 )
 	std.io.println( "{} {} {}", shapes.area( shapes.unit ), c.area( ), c.twice( ).area( ) )
 	std.io.println( "{} {} {}", shapes.answer( ), shapes.scopes( ), shapes.nested( ) )

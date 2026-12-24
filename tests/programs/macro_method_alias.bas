@@ -23,7 +23,7 @@ namespace shapes
 	endclass
 endnamespace
 
-unsafe function Main( args as String[] ) as Int32
+unsafe function Main( ) as Int32
 	var x as shapes.Foo
 	return x.f( ) + x.g( ) + x.h( ) - 8
 endfunction

@@ -10,7 +10,7 @@ class TempFile
 	endfunction
 
 	unsafe function ~TempFile( )
-		fclose( file )
+		_ = fclose( file )
 	endfunction
 
 	unsafe function is_open( ) as Boolean

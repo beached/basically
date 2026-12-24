@@ -1,6 +1,6 @@
 ' EXPECT: exit 0
 ' FLAGS: -fwrapv
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	if not add_overflows( Int8( 100 ), Int8( 100 ) ) then
 		return 1
 	endif

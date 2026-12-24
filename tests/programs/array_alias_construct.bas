@@ -10,7 +10,7 @@ class Point
 	var x = 1.5
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var none = Numbers( )
 	var some = { 1, 2 } as Int32[]
 	var copy = Numbers( some )

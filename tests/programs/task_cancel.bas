@@ -52,7 +52,7 @@ function Outcome( of T )( task as Task( of T ) ) as String
 	return result
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	' Cancelled by hand
 	var a = std.task.run( Forever )
 	std.io.println( "done {}", std.task.wait_for( a, std.time.milliseconds( 5 ) ) )
@@ -65,6 +65,7 @@ function Main( args as String[] ) as Int32
 			token.sleep( std.time.seconds( 60 ) )
 			std.io.println( "not reached {}", r.id )
 		endfunction )
+		_ = dropped
 		std.time.sleep( std.time.milliseconds( 20 ) )
 	endif
 	std.io.println( "dropped" )

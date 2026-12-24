@@ -64,7 +64,7 @@ function Shift( p as Point mutable )
 	p.Move( 100 )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var ps as Points
 	ps.Add( Point( ) )
 	ps.Add( Point( ) )

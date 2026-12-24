@@ -31,13 +31,13 @@ class TempFile
 
 	unsafe function ~TempFile( )
 		if not is_null( file ) then
-			fclose( file )
+			_ = fclose( file )
 			std.io.println( "closed" )
 		endif
 	endfunction
 
 	unsafe function write( text as String )
-		fputs( text, file )
+		_ = fputs( text, file )
 	endfunction
 
 	unsafe function Position( ) as Int64
@@ -47,7 +47,7 @@ class TempFile
 	' Takes the Handle, leaving a null one for the destructor
 	unsafe function close( )
 		var h = take( file )
-		fclose( h )
+		_ = fclose( h )
 		std.io.println( "closed early" )
 	endfunction
 endclass
@@ -60,12 +60,12 @@ class Copyable
 		file = tmpfile( )
 	endfunction
 
-	unsafe function Copyable( other as Copyable )
+	unsafe function Copyable( _ as Copyable )
 		file = tmpfile( )
 	endfunction
 
 	unsafe function ~Copyable( )
-		fclose( file )
+		_ = fclose( file )
 		std.io.println( "closed" )
 	endfunction
 
@@ -92,7 +92,7 @@ function Scoped( )
 	Report( "made ", made )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var a = TempFile( )
 	a.write( "hello" )
 	Report( "", a )

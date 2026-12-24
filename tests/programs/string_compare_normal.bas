@@ -9,7 +9,7 @@ function combined( ) as String
 	return "e" + Char( 769 as UInt32 as CodePoint )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var short = "é"
 	var long = combined( )
 	std.io.println( "{} {} {}", short = long, long = short, short < long or long < short )

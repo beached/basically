@@ -15,7 +15,7 @@ function Classify( n as Int32 ) as Int32
 	endswitch
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	if Classify( 2 ) <> 10 or Classify( 5 ) <> 20 or Classify( 7 ) <> 30 then
 		return 1
 	endif

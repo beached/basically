@@ -30,7 +30,7 @@ function Wrong( a as String, b as String ) as Int64
 	return 0
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	' Every place that two texts can first differ in, with sizes on both sides of
 	' 8, 16 and 22 units
 	var zero = Char( 0 as CodePoint )

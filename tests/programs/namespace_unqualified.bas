@@ -31,7 +31,7 @@ function global( ) as Int64
 	return 5
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	std.io.println( geometry.flat.text( ) )
 	return 0
 endfunction

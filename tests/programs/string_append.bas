@@ -20,7 +20,7 @@ function Wrong( pieces as String[], count as Int64 ) as Int64
 	return wrong
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var cr = Char( 13 as CodePoint )
 	var lf = Char( 10 as CodePoint )
 	var wrong = 0

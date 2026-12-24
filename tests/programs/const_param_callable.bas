@@ -24,7 +24,7 @@ function untyped( f, x as Int64, again as Boolean const ) as Int64
 	return ( f )( x )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var add = function( x as Int64 ) x + 1
 	std.io.println( "{} {} {}", typed( add, 1, TRUE ), typed( add, 1, FALSE ), typed( Holder( ), 2, FALSE ) )
 	std.io.println( "{} {} {}", untyped( add, 1, TRUE ), untyped( add, 1, FALSE ), untyped( Holder( ), 2, FALSE ) )

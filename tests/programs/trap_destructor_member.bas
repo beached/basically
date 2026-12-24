@@ -22,7 +22,8 @@ class Holder
 	var g = Guard( true )
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var h as Holder
+	_ = h
 	return 0
 endfunction

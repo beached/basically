@@ -15,7 +15,7 @@ class Pair
 	endfunction
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var p as Pair
 	p.take( p )
 	if p.a <> 5 or p.b <> 1 then

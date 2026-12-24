@@ -1,6 +1,6 @@
 ' EXPECT: trap
 ' A { that does not end is a precondition violation
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	' A variable, so that it is checked when the program runs
 	var format = "open {"
 	std.io.println( format, 1 )

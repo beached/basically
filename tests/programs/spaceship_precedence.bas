@@ -1,6 +1,6 @@
 ' EXPECT: exit 0
 ' <=> and cmp bind tighter than the comparisons, on either side
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var a = Int32( 1 )
 	var b = Int32( 2 )
 	if b cmp a <> 1 then

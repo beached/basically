@@ -46,6 +46,9 @@ namespace daw::basically::ast {
 		/// compiler
 		std::uint32_t line = 0;
 		SourceFile file = SourceFile::Program;
+		/// For a statement written _ = expression, whose value is meant to be
+		/// ignored
+		bool is_discarded = false;
 
 		explicit ASTNode( ) = default;
 		constexpr virtual ~ASTNode( ) = default;
@@ -101,6 +104,7 @@ namespace daw::basically::ast {
 		auto copy = p->clone( );
 		copy->line = p->line;
 		copy->file = p->file;
+		copy->is_discarded = p->is_discarded;
 		auto *typed = dynamic_cast<T *>( copy.get( ) );
 		daw_fail_if( not typed, "Clone produced a different kind of node" );
 		(void)copy.release( );

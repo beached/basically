@@ -82,7 +82,7 @@ function Casts( of Clock, D )( time as t.BasicTimePoint( of Clock, D ), Dest as 
 	return std.refl.valid( t.clock_cast( time, Dest ) )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var sys = cal.YearMonthDay( 1997, 12, 12 ) as t.SysDays as t.SysSeconds
 	var utc = t.clock_cast( sys, t.UtcClock )
 	var tai = t.clock_cast( utc, t.TaiClock )

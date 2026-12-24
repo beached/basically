@@ -5,7 +5,7 @@
 ' OUTPUT: 
 ' OUTPUT: café 😀
 ' OUTPUT: x=y
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	std.io.println( "one\ntwo" )
 	var text = "thr"
 	text.append( "ee" )

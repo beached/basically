@@ -51,7 +51,7 @@ function Which( n as Int64 const ) as String
 	return "other"
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var g as Grid
 	var both as Int64[const width + small]
 	var inline as Int64[const 4 as Int64]

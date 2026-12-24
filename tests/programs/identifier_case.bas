@@ -8,7 +8,7 @@ function Value( ) as Int64
 	return 2
 endfunction
 
-FUNCTION Main( args AS String[] ) AS Int32
+FUNCTION Main( ) AS Int32
 	var count = 10
 	VAR Count = 20
 	Var COUNT = 30

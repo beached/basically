@@ -24,7 +24,7 @@ class Shared
 	unsafe function Shared( )
 	endfunction
 
-	unsafe function Shared( other as Shared )
+	unsafe function Shared( _ as Shared )
 	endfunction
 endclass
 
@@ -32,7 +32,7 @@ class Has
 	var s as Shared[]
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var r = Res( 0 )
 	var s = Shared( )
 	var a = function( ) as Int32
@@ -40,6 +40,7 @@ function Main( args as String[] ) as Int32
 	endfunction
 	var b = function( )
 		var x = s
+		_ = x
 	endfunction
 	std.io.println( "{}{}{}{}{}{}", std.refl.sendable( String ), std.refl.sendable( Res ), std.refl.sendable( Shared ), std.refl.sendable( Has ), std.refl.sendable( Handle ), std.refl.sendable( Optional( of Res )[] ) )
 	std.io.println( "{}{}", std.refl.sendable( std.refl.typeof( a ) ), std.refl.sendable( std.refl.typeof( b ) ) )

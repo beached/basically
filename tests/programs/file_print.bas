@@ -19,7 +19,7 @@ unsafe function TestPath( ) as String
 	return "basically_file_print_" + getpid( ) as String + ".txt"
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var path = TestPath( )
 	var f = io.open_write( path )
 	f.print( 42 )

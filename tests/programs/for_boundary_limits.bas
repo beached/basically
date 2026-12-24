@@ -1,5 +1,5 @@
 ' EXPECT: exit 0
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var count = Int32( 0 )
 	' The threshold bound - step lies outside the counter type.
 	for i = Int8( -128 ) to -127 step 2

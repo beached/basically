@@ -45,7 +45,7 @@ function SumRing( r as Ring ) as Int32
 	return total
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var r = Ring( 3 )
 	for i = 0 to r.items.size( )
 		r[i].value = ( i + 1 ) as Int32

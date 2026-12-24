@@ -56,7 +56,7 @@ class Celsius
   endoperator
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
   var c = 98.6 as Celsius
   var f = c as Fahrenheit
   std.io.println( f.degrees )              ' 209.48
@@ -85,7 +85,7 @@ endfunction
 | `n.try_add( m )` | An [`Optional`](#optional-values) with nothing |
 
 ```basic
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var n = Int32.Max
 	std.io.println( n.add_wrapped( 1 ) )             ' -2147483648
 	std.io.println( n.add_saturated( 1 ) )           ' 2147483647
@@ -138,6 +138,13 @@ The integer types have functions too, which make one of any other integer, or of
 | `Int8.try_from( n )` | An `Optional` with nothing |
 | `Int32.from_bytes_le( bytes, start )`, `Int32.from_bytes_be( bytes, start )` | The integer in a `Byte[]` from `bytes[start]`, lowest or highest byte first.  `start` is 0 when it is left out.  Too few bytes are a precondition violation |
 
+##### Algebraic floating point operations
+`Float32`, `Float64` and vectors of them have the operators `alg_add` `alg_sub` `alg_mul` `alg_div`, which have the precedence of `+` `-` `*` `/`.  `a alg_add b` is the same as `a.algebraic_add( b )`, and the others are `algebraic_subtract`, `algebraic_multiply` and `algebraic_divide`.  They are `+`, `-`, `*` and `/`, except that the compiler may treat them as it would in algebra: regroup them, such as adding a loop's values a vector at a time, and fuse a multiply with an add into one instruction.  `algebraic_divide` may also multiply by `1 / b`.  The result is rounded differently depending on what the compiler does, so it can differ between CPUs and optimization levels.  The operators are never changed this way, and `std.math.multiply_add` always fuses
+
+```basic
+total = total alg_add x alg_mul y
+```
+
 ### Other Types
 * `Boolean`
   * Has values `true` or `false` and defaults to `false`
@@ -181,7 +188,7 @@ class Point
 	var y = 0.0 as Float32
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var bits = std.bit_cast( UInt64, 1.0 )
 	std.io.println( "{:x}", bits )                             ' 3ff0000000000000
 	std.io.println( std.bit_cast( Float64, bits ) )            ' 1.0
@@ -251,7 +258,7 @@ The other `std.math` functions take numbers as well as vectors, e.g. `std.math.s
 ```basic
 alias simd = std.simd
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var prices = { 1.0, 2.5, 4.0, 8.0 } as Float32[]
 	var v = simd.Float32x4( prices, 0 )
 	var discounted = simd.select( v > 3.0, v * 0.5, v )
@@ -398,7 +405,7 @@ Searching, for one dimension.  The element type must support `=`, or be `Byte`
 * Searching `Char8[]`, `Byte[]` and `UInt8[]` uses vector instructions, except with a `test`.  Together with [slices](#slices) that makes parsing fast, without copying:
 
 ```basic
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var line = "12,345,6".code_units( )
 	var start = 0
 	var total = 0
@@ -440,7 +447,7 @@ function Total( values as Int64[] ) as Int64
 	return total
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var numbers = { 1, 2, 3, 4, 5 } as Int64[]
 	std.io.println( "{}", Total( numbers.slice( 1, 3 ) ) )     ' 9, without a copy
 	var kept = numbers.slice( 3 )                              ' A copy: 4, 5
@@ -487,7 +494,7 @@ function Total( values as Int64[] ) as Int64     ' takes Int64[const n] too
 	return sum
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var g = Grid( )
 	g.cells[1, 2] = 42                      ' two indexes, one for each size
 	var squares as Int64[const 4]
@@ -500,6 +507,11 @@ endfunction
 ```
 
 ## Statements
+* A `var`, parameter, `foreach` element or `catch` variable that nothing names gives a warning.  `_` ignores a value:
+  * `_ = expression` evaluates the expression and ignores its value.  `_ = a` marks `a` as used, e.g. a variable that is only there for its destructor
+  * `_` as a parameter, `foreach` element, `catch` variable or `for` counter declares nothing, so there can be several: `function compare( a as Int64, _ as Int64 )`, `catch( _ as DivideByZero )`.  A `_` parameter is still passed by callers
+  * `_` cannot be read, and `var _` is not allowed
+* A call whose result is not used gives a warning, for every function and method that returns a value.  Write `_ = f( )` when that is meant
 * `var` is used to create a variable
 * `let` is reserved.  Using it is an error that suggests `var`
 * `var ident = <value|Type(...)>` creates a variable from a value or a constructor call
@@ -615,7 +627,7 @@ function Read( T as Type const, text as String ) as T
 	return value
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var n = Read( Int32, "42" )
 	std.io.println( "{} {}", n, std.refl.typename( n ) )     ' 42 Int32
 	return 0
@@ -653,7 +665,7 @@ function Describe( value ) as String where IsOrdered( std.refl.typeof( value ) )
 	return "something with an order"
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	std.io.println( Largest( Int64, 3, 7 ) )     ' 7
 	std.io.println( Describe( 1.5 ) )            ' something with an order
 	std.io.println( Describe( { 1, 2 } ) )       ' something
@@ -690,7 +702,7 @@ endclass
 
 alias Words = Stack( of String )
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var numbers as Stack( of Int64 )
 	numbers.Push( 5 )
 	var names = Stack( of String )( )
@@ -743,7 +755,7 @@ function MakePair( of A, B )( a as A, b as B ) as Pair( of A, B )
 	return result
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var p = MakePair( "a", 2 )
 	std.io.println( Total( { 1.5, 2.0 } ) )         ' 3.5: T is Float64
 	std.io.println( std.refl.typename( p ) )        ' Pair( of String, Int64 )
@@ -952,7 +964,7 @@ function Describe( ...args ) as String
   return text
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
   var small = 2 as Int8
   std.io.println( Sum( 1, small, 3 ) )             ' 6
   std.io.println( Describe( 1, "two", 3.5 ) )      ' 1 two 3.5
@@ -1049,7 +1061,7 @@ function Load( line as Int64 ) as Int64
 	return Parse( line ) + 1
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	for line = 1 to 4
 		try
 			std.io.println( "{}", Load( line ) )
@@ -1141,7 +1153,7 @@ function Load( path as String ) as Int64
 	throw std.TracedError( "Cannot load " + path )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	return Load( "orders.txt" ) as Int32
 endfunction
 ```
@@ -1284,7 +1296,7 @@ function Zero( T as Type const ) as T.Element
   return T.Element( )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
   var x = Stack( of Int64 ).Element( 5 )      ' an Int64
   var y as Celsius.Element                    ' a Float64
   std.io.println( "{} {} {}", x, y, Zero( Stack( of Int32 ) ) )     ' 5 0.0 0
@@ -1322,7 +1334,7 @@ endnamespace
 
 alias Point = geometry.Point
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
   var a as Point
   var b as geometry.Point
   return geometry.Width( a, b ) as Int32
@@ -1349,7 +1361,7 @@ endnamespace
 ' main.bas
 import shapes
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
   std.io.println( shapes.area( 2.0 ) )     ' 4.0
   return 0
 endfunction
@@ -1415,11 +1427,12 @@ The requested alignment applies to the local's storage. When the value moves to 
 * `Main` is the entry point of the program.
 * A program has exactly one `Main`; more than one is a compile error.  Source without a `Main` is a [library](#libraries), which cannot be made into an executable, only an object file, assembly or LLVM IR
 * There are no global variables.  The top level of a program contains only declarations: `class`, `enum`, `function`, `operator`, `alias`, `const`, `declare` and `namespace`, after any `import`s.
-* `Main` takes an array of `String` holding the command line parameters and returns an `Int32` that is the program's exit code.  Both are required
+* `function Main( args as String[] ) as Int32` takes the command line parameters and returns the program's exit code
+* `function Main( )` is shorthand for a program that does not look at its command line, and the array for it is not made.  Without `as Int32` it has no result and exits with 0.  `function Main( ) as Int32` returns an exit code
 * A command line parameter may not be valid UTF-8, such as the name of a file.  Each byte that is not part of valid UTF-8 becomes U+FFFD, the replacement character.  A way to get the original bytes is planned
 
 ```basic
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
   return 0
 endfunction
 ```
@@ -1532,7 +1545,7 @@ class Money
 	endoperator
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	std.io.println( "{} + {} = {}", 1, 2, 3 )                 ' 1 + 2 = 3
 	std.io.println( "{1} before {0}", "a", "b" )              ' b before a
 	std.io.println( "{} costs {}", Point( ), Money( ) )       ' Point { x = 1, y = 2.5 } costs $12.34
@@ -1557,7 +1570,7 @@ function Find( values as String[], wanted as String ) as Optional( of Int64 )
 	return Optional( of Int64 )( )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var where_is = Find( { "Bob", "Ann" }, "Ann" )
 	if where_is.has_value( ) then
 		std.io.println( where_is.value( ) )     ' 1
@@ -1594,7 +1607,7 @@ class Node
 	endfunction
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var list as std.Box( of Node )
 	for n = 1 to 4
 		var node = Node( n )
@@ -1619,7 +1632,7 @@ After `import std.bitset`, `std.Bitset( of T )` is the bits of an unsigned integ
 ```basic
 import std.bitset
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var b as std.Bitset( of UInt8 )
 	b[7] = true
 	b.set_field( 1, 2, 3 )                       ' from bit 1, 2 bits hold the number 3
@@ -1652,7 +1665,7 @@ After `import std.hash_map`, `std.HashMap( of K, V )` finds a value by its key. 
 ```basic
 import std.hash_map
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var ages as std.HashMap( of String, Int64 )
 	ages["Ann"] = 41
 	ages["Bob"] = 27
@@ -1712,7 +1725,7 @@ After `import std.time`, `std.time.now( )` is the time of a clock that never goe
 ```basic
 import std.time
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var start = std.time.now( )
 	std.time.sleep( std.time.milliseconds( 20 ) )
 	std.io.println( "took {}", std.time.now( ) - start )     ' such as took 20.071ms
@@ -1734,7 +1747,7 @@ import std.time
 alias Frames = std.time.BasicDuration( of Int64, std.Ratio( of 1, 60 ) )
 alias FloatSeconds = std.time.BasicDuration( of Float64, std.One )
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var total = std.time.Hours( 1 ) + std.time.Minutes( 1 )
 	std.io.println( "{} {}", total, total as std.time.Seconds )                 ' 61min 3660s
 	std.io.println( "{}", std.time.Milliseconds( 1600 ).round( std.time.Seconds ) )  ' 2s
@@ -1807,7 +1820,7 @@ import std.time
 
 alias cal = std.calendar
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var date = cal.YearMonthDay( 2024, 1, 31 )
 	var next_month = date + std.time.Months( 1 )
 	std.io.println( "{} {}", next_month.ok( ), next_month )              ' false 2024-02-31 is not a valid date
@@ -1838,7 +1851,7 @@ The patterns of C++'s chrono, `%` and a letter each, write dates and times where
 import std.calendar
 import std.time
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var date = std.calendar.YearMonthDay( 2024, 2, 29 )
 	var time = date as std.time.SysDays + std.time.Seconds( 47655 )
 	std.io.println( "{:%d %B %Y} [{:>12%a %H:%M}]", date, time )     ' 29 February 2024 [   Thu 13:14]
@@ -1893,7 +1906,7 @@ import std.time_zone
 
 alias tz = std.time_zone
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var new_york = tz.locate_zone( "America/New_York" )
 	var start = std.calendar.YearMonthDay( 2024, 7, 5 ) as std.time.LocalDays + std.time.Hours( 9 )
 	var meeting = tz.zoned_time( new_york, start )
@@ -1981,7 +1994,7 @@ function Count( token as std.task.Token ) as Int64
 	return n
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var count = std.task.timeout( std.task.run( Count ), std.time.milliseconds( 50 ) )
 	try
 		std.io.println( std.task.wait( count ) )
@@ -2082,7 +2095,7 @@ endfunction
 * A `start` that is negative or past the end is a precondition violation.  At the end there is no number
 
 ```basic
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var width = 0
 	var height = 0.0
 	var text = "640x2.5"
@@ -2117,7 +2130,7 @@ Files are written in the prelude on C's `FILE *`, in the namespace `std.io`, e.g
 * A failure, such as a file that does not exist or a full disk, throws an `ErrorType`.  Its code is C's `errno` and its message says what failed and why, e.g. `Cannot open notes.txt: No such file or directory`.  Closing that fails in a `File`'s destructor stops the program, as a destructor cannot throw; call `close( )` to catch it
 
 ```basic
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
   std.io.write_text( "notes.txt", "first\nsecond\n" )
   var f = std.io.open_read( "notes.txt" )
   while not f.at_end( )
@@ -2148,7 +2161,7 @@ function Lines( bytes as Byte[] ) as Int64
   return lines
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
   var f = std.io.MappedFile( "notes.txt" )
   f.read( function( bytes ) std.io.println( "{} lines", Lines( bytes ) ) )
   return 0
@@ -2225,7 +2238,7 @@ unsafe function Reversed( values as simd.Int32x8 ) as simd.Int32x8
 	return simd.shuffle( values, 7, 6, 5, 4, 3, 2, 1, 0 )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	std.io.println( Bits( &HFF ) )                                                      ' 8
 	std.io.println( Reversed( simd.Int32x8( 0, 1, 2, 3, 4, 5, 6, 7 ) ) )              ' (7, 6, 5, 4, 3, 2, 1, 0)
 	return 0
@@ -2299,7 +2312,7 @@ function CountIf( values, keep )
 	return n
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var add2 = Adder( 2 )
 	std.io.println( add2( 40 ) )                                   ' 42
 	std.io.println( CountIf( { 1, 5, 9 }, Below( 6 ) ) )            ' 2
@@ -2348,7 +2361,7 @@ function MakeCounter( )
 	endfunction
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var total = 0
 	Each( { 1, 2, 3 }, function( v ) total = total + v )
 	std.io.println( total )                                 ' 6
@@ -2460,7 +2473,7 @@ class Samples
 	endfunction
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var samples as Samples
 	samples.append( 1.5 )
 	samples.append( 2.5 )
@@ -2491,7 +2504,7 @@ unsafe function At( h as Handle ) as Int32
 	return value[0]
 endfunction
 
-unsafe function Main( args as String[] ) as Int32
+unsafe function Main( ) as Int32
 	var values = { 5, 3, 8, 1, 2 } as Int32[]
 	qsort( values, values.size( ) as UInt64, 4, function( a, b ) At( a ) - At( b ) )
 	std.io.println( "{} {}", values[0], values[4] )     ' 1 8
@@ -2559,7 +2572,7 @@ endfunction
 * Calling it is an unsafe operation, as is `std.sys.address( values )`, which gives the address of an array's elements as an `Int64`, for a system call to read or write.  The array owns its elements first, so that they can be written to.  The address is valid until the array changes size or ends
 * `std.sys.address( h )` gives the address a `Handle` holds, and `std.sys.to_handle( address )` a `Handle` holding an address, such as memory from `mmap`
 ```basic
-unsafe function Main( args as String[] ) as Int32
+unsafe function Main( ) as Int32
   var text = "Hello from the kernel\n".code_units( )
   ' write( 1, text, size ), which is system call 1 on x86-64 Linux
   std.sys.syscall( 1, 1, std.sys.address( text ), text.size( ) )

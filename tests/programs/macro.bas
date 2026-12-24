@@ -7,7 +7,7 @@ function apply( f, x as Int32 ) as Int32
 	return f( x )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var offset = Int32( 1 )
 	var shifted = macro( x as Int32 ) square( x ) + offset
 	var first = shifted( 3 )

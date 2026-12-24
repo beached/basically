@@ -19,7 +19,7 @@ class Small
 	endfunction
 endclass
 
-unsafe function Main( args as String[] ) as Int32
+unsafe function Main( ) as Int32
 	var s as Small
 	s.set( 1, 7 )
 	s.set( 2, 3 )

@@ -31,7 +31,7 @@ function Copy(row as Row) as Int64[const Width]
     return row
 endfunction
 
-function Main(args as String[]) as Int32
+function Main( ) as Int32
     var row as Row
     var column as Int64[const Height]
     Show(row, column)

@@ -8,7 +8,7 @@ class Bag
 	endfunction
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var bag as Bag
 	var got = bag.Empty( )
 	if got.size( ) <> 3 or bag.items.size( ) <> 0 then

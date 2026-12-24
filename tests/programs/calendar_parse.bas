@@ -200,7 +200,7 @@ function HalfDays( )
 	next
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	Patterns( )
 	HalfDays( )
 	var when = std.time.LocalSeconds( )

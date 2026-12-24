@@ -4,7 +4,7 @@
 ' out, as a FUNCTION's can
 declare function ldexp lib "m" ( x as Float64, exponent as Int32 = 1 ) as Float64
 
-unsafe function Main( args as String[] ) as Int32
+unsafe function Main( ) as Int32
 	std.io.println( "{} {}", ldexp( 3.0 ), ldexp( 3.0, 3 ) )
 	return 0
 endfunction

@@ -11,7 +11,7 @@ function Louder( text as String ) as String
 	return text
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	for n = 0 to 3
 		' Changes a String that is then gone
 		"abc".append( "x" )
@@ -28,7 +28,7 @@ function Main( args as String[] ) as Int32
 		endif
 	next
 	var count = 0
-	foreach c in "abé"
+	foreach _ in "abé"
 		count = count + 1
 	next
 	foreach c in "abc"

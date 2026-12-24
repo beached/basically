@@ -10,7 +10,7 @@ function Maybe( n as Int64 ) as Int64
 	return n
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var total = 0
 	var errors = 0
 	for round = 0 to 60
@@ -19,6 +19,7 @@ function Main( args as String[] ) as Int32
 			var t = std.task.and_then( std.task.run( function( ) Maybe( i ) ), function( n ) n + 1 )
 			tasks.append( std.task.recover( t, String, function( e ) e.size( ) ) )
 			var dropped = std.task.and_then( std.task.run( function( ) Maybe( i ) ), function( n ) n )
+			_ = dropped
 			std.task.detach( std.task.and_then( std.task.run( function( ) i as String ), function( s ) s + "x" ) )
 		next
 		foreach n in std.task.wait( std.task.all( tasks ) )
@@ -33,7 +34,7 @@ function Main( args as String[] ) as Int32
 		total = total + std.task.wait( std.task.race( racers ) )
 		try
 			total = total + std.task.wait( std.task.all( some ) ).size( )
-		catch( e as String )
+		catch( _ as String )
 			errors = errors + 1
 		endtry
 	next

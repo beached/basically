@@ -9,7 +9,7 @@ class Points
 	endoperator
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var ps as Points
 	return ps[2] as Int32
 endfunction

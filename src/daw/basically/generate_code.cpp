@@ -999,7 +999,7 @@ namespace daw::basically::compile {
 		[[nodiscard]] std::string shown_name( ast::ASTNodeStatementFunctionUser const &f ) {
 			auto name = std::string_view( f.name );
 			for( auto const prefix : { std::string_view( "__integer_" ), std::string_view( "__vector_" ),
-			                           std::string_view( "__array_" ) } ) {
+			                           std::string_view( "__array_" ), std::string_view( "__float_" ) } ) {
 				if( name.starts_with( prefix ) ) {
 					name.remove_prefix( prefix.size( ) );
 				}
@@ -2562,7 +2562,8 @@ namespace daw::basically::compile {
 			state.try_targets.clear( );
 			state.current_function = nullptr;
 			// From Main's body, as debug information makes the parameter look used
-			bool const uses_args = main.params[0]->is_used;
+			bool const takes_args = not main.params.empty( );
+			bool const uses_args = takes_args and main.params[0]->is_used;
 			// Making the arguments is a function of its own with no debug
 			// information, which a debugger steps over as a whole.  Otherwise
 			// stepping from main goes into malloc, when the C library has debug
@@ -2607,10 +2608,17 @@ namespace daw::basically::compile {
 			b.SetInsertPoint( llvm::BasicBlock::Create( ctx, "entry", fn ) );
 			// main is at the line of Main, so that a debugger stops there
 			state.debug_begin_entry( fn, main.line );
-			auto *args = state.create_local( state.llvm_type( strings_t ), "args" );
+			auto *args = takes_args ? state.create_local( state.llvm_type( strings_t ), "args" ) : nullptr;
+			// The exit code, which is 0 when Main has no result
+			auto exit_code = [&]( llvm::Value *result ) -> llvm::Value * {
+				return main.checked_result_type ? result : b.getInt32( 0 );
+			};
 			// Calls Main, and reports an error that escapes it
 			auto call_main = [&] {
-				auto main_args = std::vector<llvm::Value *>{ args };
+				auto main_args = std::vector<llvm::Value *>( );
+				if( takes_args ) {
+					main_args.push_back( args );
+				}
 				state.emit_contracts( main, false, nullptr, &main_args );
 				bool const throws = state.can_throw( main );
 				if( throws ) {
@@ -2635,8 +2643,10 @@ namespace daw::basically::compile {
 			};
 			if( not uses_args ) {
 				// Main does not look at them, so there is no need to make them
-				state.construct_default( strings_t, args );
-				b.CreateRet( call_main( ) );
+				if( takes_args ) {
+					state.construct_default( strings_t, args );
+				}
+				b.CreateRet( exit_code( call_main( ) ) );
 				state.debug_end_function( );
 				return;
 			}
@@ -2646,7 +2656,7 @@ namespace daw::basically::compile {
 				// Otherwise Main destroys them
 				state.destroy_object( strings_t, args );
 			}
-			b.CreateRet( result );
+			b.CreateRet( exit_code( result ) );
 			state.debug_end_function( );
 		}
 

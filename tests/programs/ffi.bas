@@ -40,11 +40,11 @@ unsafe function Check( ) as Int32
 	if CompareBytes( a, b, 1 ) <> 0 or CompareBytes( a, b, 2 ) >= 0 then
 		return 6
 	endif
-	puts( "from C: é" )
+	_ = puts( "from C: é" )
 	return 0
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	if Absolute( -7 ) <> 7 then
 		return 1
 	endif

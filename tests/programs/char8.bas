@@ -5,7 +5,7 @@ function IsAsciiDigit( c as Char8 ) as Boolean
 	return c >= 48 as Char8 and c <= 57 as Char8
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var a = 97 as Char8
 	var z as Char8
 	if z <> 0 as Char8 or not ( z < a ) then

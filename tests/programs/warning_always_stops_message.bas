@@ -8,6 +8,6 @@ function Pick( n as Int64 ) as Int64
 	return 10 / n
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	return Pick( 0 ) as Int32
 endfunction

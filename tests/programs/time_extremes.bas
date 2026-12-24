@@ -22,7 +22,7 @@ function Show( count as Int64 )
 	std.io.println( "{} {}", t.floor( std.time.Seconds ), t.time_since_epoch( ) )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	Show( Int64.Min )
 	Show( Int64.Min + 1 )
 	Show( -1 )

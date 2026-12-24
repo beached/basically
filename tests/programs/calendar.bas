@@ -190,7 +190,7 @@ function Meaningless( )
 	Check( "no cal.YearMonthDay( 1, 1, 1 ) + std.time.Days( 1 )", not std.refl.valid( cal.YearMonthDay( 1, 1, 1 ) + std.time.Days( 1 ) ) )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	Values( )
 	Dates( )
 	Meaningless( )

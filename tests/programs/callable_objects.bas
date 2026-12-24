@@ -71,7 +71,7 @@ endfunction
 
 ' A read-only parameter is a copy when a call changes it
 function UseTwice( c as Counter ) as Int64
-	c( )
+	_ = c( )
 	return c( ) + 1
 endfunction
 
@@ -110,13 +110,13 @@ function Callable( f, value )
 	return refl.valid( f( value ) )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var add2 = Adder( 2 )
 	std.io.println( add2( 40 ) as String )
 	std.io.println( MakeAdder( 3 )( 4 ) as String )
 	var c = Counter( )
-	c( )
-	c( )
+	_ = c( )
+	_ = c( )
 	std.io.println( c( ) as String )
 	var h = Holder( )
 	std.io.println( h.add( 5 ) as String )

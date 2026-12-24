@@ -172,7 +172,7 @@ function Same( V as Type const ) as Int64
 	return wrong
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	std.io.println( "{} {}", Same( simd.Int8x16 ), Same( simd.UInt8x16 ) )
 	var wrong = 0
 	for first = 0 to 256 step 16
@@ -188,6 +188,7 @@ function Main( args as String[] ) as Int32
 	std.io.println( "{} {}", simd.Int32x4( 1, 2, -3, 4 ).pow( 3 ), v.abs( ) )
 	std.io.println( "{} {}", v.as_unsigned( ), v.abs_diff( 7 ) )
 	var wide = simd.Int64x2( Int64.Max, 1 )
+	_ = wide
 	std.io.println( "{} {} {}", simd.UInt64x2( 1, 1 ).shl_wrapped( simd.UInt64x2( 0, 63 ) ).ilog2( ), simd.Int64x2( 1, 2 ).rotate_left( 63 ), simd.UInt64x2( 1, 2 ).rotate_right( 1 ) )
 	std.io.println( "{} {} {}", simd.Int8x4.from_saturated( v ), simd.UInt8x4.from_wrapped( v ), simd.Int64x4.from_checked( v ) )
 	std.io.println( "{} {} {}", simd.UInt8x4.from_saturated( simd.Int64x4( -5, 256, 8, Int64.Min ) ), std.refl.hasmember( v, "pow" ), std.refl.hasmember( v, "try_pow" ) )

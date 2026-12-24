@@ -9,7 +9,7 @@ function Fail( which as Int64 )
 	throw "plain text"
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	for which = 1 to 3
 		try
 			Fail( which )

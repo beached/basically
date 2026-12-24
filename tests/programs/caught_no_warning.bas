@@ -12,7 +12,7 @@ function Main( args as String[] ) as Int32
 	Check( args.size( ) )
 	try
 		Check( 0 )
-	catch( e as ErrorType )
+	catch( _ as ErrorType )
 		return 5
 	endtry
 	return 0

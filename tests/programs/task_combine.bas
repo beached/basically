@@ -78,9 +78,9 @@ function Outcome( of T )( task as Task( of T ) ) as String
 		result = std.task.wait( mine ) as String
 	catch( e as Missing )
 		result = "missing " + e.name
-	catch( e as std.task.CancelledError )
+	catch( _ as std.task.CancelledError )
 		result = "cancelled"
-	catch( e as std.task.TimeoutError )
+	catch( _ as std.task.TimeoutError )
 		result = "timeout"
 	catch( e as Int64 )
 		result = "error " + e as String
@@ -99,14 +99,14 @@ function Fails( name as String ) as Task( of String )
 	return std.task.run( function( ) Find( name ) )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	' AndThen: another type, a token, no result, errors that skip it
 	std.io.println( Outcome( std.task.and_then( After( 20, 1 ), function( n ) "twice " + ( n * 2 ) as String ) ) )
 	std.io.println( Outcome( std.task.and_then( After( 1, 0 ), function( n, token )
 		token.check( )
 		return n + 1
 	endfunction ) ) )
-	std.task.wait( std.task.and_then( After( 5, 0 ), function( n )
+	_ = std.task.wait( std.task.and_then( After( 5, 0 ), function( n )
 		std.io.println( "got {}", n )
 	endfunction ) )
 	std.io.println( Outcome( std.task.and_then( Fails( "lost" ), function( s ) s + " never" ) ) )
@@ -128,7 +128,7 @@ function Main( args as String[] ) as Int32
 	std.io.println( Outcome( std.task.recover( Fails( "bad" ), Missing, function( e ) "no " + e.name ) ) )
 	std.io.println( Outcome( std.task.recover( Fails( "bad" ), function( ) "any" ) ) )
 	std.io.println( Outcome( std.task.recover( Fails( "ok" ), function( ) "any" ) ) )
-	std.io.println( Outcome( std.task.recover( std.task.timeout( std.task.run( Forever ), std.time.milliseconds( 5 ) ), std.task.TimeoutError, function( e ) -1 ) ) )
+	std.io.println( Outcome( std.task.recover( std.task.timeout( std.task.run( Forever ), std.time.milliseconds( 5 ) ), std.task.TimeoutError, function( _ ) -1 ) ) )
 	' Cancelling the last of a chain cancels what it waits for, and is not
 	' recovered from
 	var last = std.task.recover( std.task.and_then( std.task.run( Forever ), function( n ) n ), function( ) 0 )
@@ -179,6 +179,7 @@ function Main( args as String[] ) as Int32
 	' Dropped and detached
 	for i = 0 to 20
 		var dropped = std.task.and_then( std.task.run( Forever ), function( n ) n )
+		_ = dropped
 		std.task.detach( std.task.and_then( After( i, 1 ), function( n ) n ) )
 	next
 	var c = Counted( 3 )

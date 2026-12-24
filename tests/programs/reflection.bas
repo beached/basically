@@ -29,7 +29,7 @@ class Point
 
 	function Hidden( ) as Int64
 		var n = 0
-		foreach m in refl.members( Point )
+		foreach _ in refl.members( Point )
 			n = n + 1
 		next
 		return n
@@ -57,10 +57,11 @@ function Size( value ) as Int64
 	return -1
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var p as Point
 	var a = { 1, 2 } as Int32[]
 	var t as refl.typeof( p )
+	_ = t
 	var e as refl.elementtype( refl.typeof( a ) )
 	alias Ints = refl.typeof( a )
 	std.io.println( "{} {} {} {}", refl.typename( p ), refl.typename( a ), refl.typename( e ), refl.typename( Int64 ) )
@@ -80,6 +81,7 @@ function Main( args as String[] ) as Int32
 		endif
 		std.io.println( "{} as {}", m.name, refl.typename( m ) )
 		var copy as refl.typeof( m )
+		_ = copy
 		if m.name = "values" then
 			break
 		endif

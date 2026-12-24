@@ -27,7 +27,7 @@ function Reset( x as Int32 mutable ) as Int32
 	endtry
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var x = Int32( 0 )
 	var r = Reset( x )
 	if r <> 1 or x <> 2 then
@@ -37,7 +37,7 @@ function Main( args as String[] ) as Int32
 	c.Add( 2 )
 	try
 		return MayThrow( 0 )
-	catch( e as Int32 )
+	catch( _ as Int32 )
 		return MayThrow( c.n ) - 2
 	endtry
 endfunction

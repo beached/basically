@@ -33,7 +33,7 @@ function Identity( n as Int32 const ) as Int32
 	return n
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var x = Int32( 0 )
 	SetOne( x )
 	var y = StepUp( NextValue( x ) )

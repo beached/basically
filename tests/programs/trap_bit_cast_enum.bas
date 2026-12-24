@@ -5,7 +5,7 @@ enum Level as UInt8
 	High
 endenum
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var n = { 0 as UInt8, 9 as UInt8 } as UInt8[const 2]
 	var levels = std.bit_cast( Level[const 2], n )
 	std.io.println( levels[1] )

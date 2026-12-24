@@ -1,7 +1,7 @@
 ' EXPECT: trap
 ' FLAGS: -ftrapv
 ' The lowest value has no positive one
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var n = Int8.Min
 	std.io.println( -n )
 	return 0

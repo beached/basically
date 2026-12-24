@@ -62,13 +62,13 @@ endfunction
 ' Worked out while compiling
 function Known( ) as Int64
 	var v = 0
-	num.from_chars( "123", v )
+	_ = num.from_chars( "123", v )
 	return v
 endfunction
 
 const known = Known( )
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	' The longest number, and none
 	Show( "42", 99 )
 	Show( "-17 apples", 99 )
@@ -100,7 +100,7 @@ function Main( args as String[] ) as Int32
 	var width = 0
 	var height = 0.0
 	var first = num.from_chars( "640x2.5", width )
-	num.from_chars( "640x2.5", height, first.count + 1 )
+	_ = num.from_chars( "640x2.5", height, first.count + 1 )
 	std.io.println( "{} {}", width, height )
 	' Units and bytes, which do not have to be UTF-8 after the number
 	Show( "42;".code_units( ), 99 )
@@ -120,9 +120,9 @@ function Main( args as String[] ) as Int32
 	var a = 0
 	var b = 0
 	var c = 0
-	num.from_chars( lines, a )
-	num.from_chars( lines, b, 3 )
-	num.from_chars( lines, c, 6 )
+	_ = num.from_chars( lines, a )
+	_ = num.from_chars( lines, b, 3 )
+	_ = num.from_chars( lines, c, 6 )
 	std.io.println( "{} {} {}", a, b, c )
 	std.io.println( known )
 	return 0

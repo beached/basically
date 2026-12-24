@@ -69,7 +69,7 @@ class Buffer
 	endfunction
 endclass
 
-unsafe function Main( args as String[] ) as Int32
+unsafe function Main( ) as Int32
 	var numbers = { 1, 2, 3, 4 } as Int64[]
 	std.io.println( "{} {} {}", std.sys.view( numbers, 3 ).size( ), Total( std.sys.view( numbers, 3 ) ), Buffer( ).same( ) )
 

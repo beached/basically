@@ -52,7 +52,7 @@ function Pick( of
 	U
 )(
 	a as T,
-	b as U
+	_ as U
 ) as T
 	return a
 endfunction
@@ -113,9 +113,7 @@ unsafe function SafeMax(
 	return Max32( a, b )
 endfunction
 
-function Main(
-	args as String[]
-) as Int32
+function Main( ) as Int32
 	if Empty( ) <> 7 then
 		return 1
 	endif

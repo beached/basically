@@ -68,7 +68,7 @@ function Hello( ) as String
 	return "héllo from a function"
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	std.io.println( ForkFib( 24 ) as String )
 	std.io.println( std.task.wait( std.task.run( Hello ) ) )
 	' Many, with text that each has its own copy of
@@ -103,11 +103,13 @@ function Main( args as String[] ) as Int32
 	var done = std.task.run( function( )
 		std.io.println( "no result" )
 	endfunction )
-	std.task.wait( done )
+	_ = std.task.wait( done )
 	' Dropped: errors and results are destroyed
 	for i = 0 to 50
 		var dropped = std.task.run( function( ) Half( i ) )
+		_ = dropped
 		var words = std.task.run( function( ) { "a", "b", i as String } )
+		_ = words
 	next
 	std.io.println( "end" )
 	return 0

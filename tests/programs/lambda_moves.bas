@@ -98,7 +98,7 @@ function Main( args as String[] ) as Int32
 		words.append( "c" )
 		return words.size( ) as Int32
 	endfunction
-	add( )
+	_ = add( )
 	std.io.println( "{} {} {}", add( ), total, words.size( ) )
 	var t = Res( 6 )
 	var later = function( ) as Int32
@@ -124,10 +124,12 @@ function Main( args as String[] ) as Int32
 		var gone = Keep( function( ) as Int32
 			return maybe.id
 		endfunction )
+		_ = gone
 	endif
 	var o = std.some( function( ) as Int32
 		return 9
 	endfunction )
+	_ = o
 	std.io.println( "end" )
 	return 0
 endfunction

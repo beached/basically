@@ -1,6 +1,6 @@
 ' EXPECT: trap
 ' NEXT evaluates a nonconstant step again, including after CONTINUE.
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var increment = 1
 	for i = 0 to 10 step increment
 		if increment = 0 then

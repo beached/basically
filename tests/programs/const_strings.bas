@@ -15,7 +15,7 @@ const prefix = "ab"
 const mixed = prefix + "\\" + ( "é" + prefix )
 const title = app.name + " 1.0"
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	const local = "inner"
 	std.io.println( "{}!", local )
 	std.io.println( joined )

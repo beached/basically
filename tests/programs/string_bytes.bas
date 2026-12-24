@@ -30,7 +30,7 @@ function Decodes( values as Int64[] ) as Boolean
 	return std.try_decode_utf8( Bytes( values ) ).has_value( )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	RoundTrip( "" )
 	RoundTrip( "\r\n" )
 	RoundTrip( "h\u00E9" )

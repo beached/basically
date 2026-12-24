@@ -18,9 +18,10 @@ class Guard
 	endfunction
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	loop
 		var g = Guard( true )
+		_ = g
 		break
 	endloop
 	return 0

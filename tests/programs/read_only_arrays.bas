@@ -40,7 +40,7 @@ function ChangeCopy( values as Int64[] ) as String
 	return Show( values )
 endfunction
 
-unsafe function Main( args as String[] ) as Int32
+unsafe function Main( ) as Int32
 	var a = Fresh( )
 	a[0] = 10
 	std.io.println( "{}| {}", Show( a ), Show( Fresh( ) ) )
@@ -58,6 +58,7 @@ unsafe function Main( args as String[] ) as Int32
 	std.io.println( Show( e ) )
 	var f = Fresh( )
 	var unused = memset( f, 0, 8 )
+	_ = unused
 	std.io.println( Show( f ) )
 	var g = Fresh( )
 	simd.store( simd.Int64x2( 9 ), g, 2 )

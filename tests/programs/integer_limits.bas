@@ -28,7 +28,7 @@ function Show( S as Type const, U as Type const )
 	std.io.println( "{} {} {} {}", Signed.Min, S.Max, Limits( of U )( ).lowest, Limits( of U )( ).highest( ) )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	Show( Int8, UInt8 )
 	Show( Int16, UInt16 )
 	Show( Int32, UInt32 )

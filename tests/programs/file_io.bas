@@ -29,13 +29,13 @@ endfunction
 function Count( f as io.File mutable ) as Int64
 	var count = 0
 	while not f.at_end( )
-		f.read_line( )
+		_ = f.read_line( )
 		count = count + 1
 	wend
 	return count
 endfunction
 
-unsafe function Main( args as String[] ) as Int32
+unsafe function Main( ) as Int32
 	var path = TestPath( )
 	Lines( path )
 

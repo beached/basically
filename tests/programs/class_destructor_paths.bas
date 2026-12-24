@@ -25,8 +25,10 @@ endfunction
 
 function Early( n as Int32 ) as Int32
 	var g = Guard( false )
+	_ = g
 	for i = Int32( 0 ) to 10
 		var inner = Guard( false )
+		_ = inner
 		if i = n then
 			return i
 		endif
@@ -37,7 +39,7 @@ function Early( n as Int32 ) as Int32
 	return -1
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var g = Make( )
 	g.Disarm( )
 	if Early( 4 ) <> 4 or Early( 20 ) <> -1 then

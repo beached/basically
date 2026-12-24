@@ -9,7 +9,7 @@ class Counter
 	endfunction
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var c = Counter( )
 	c.dec( )
 	return 0

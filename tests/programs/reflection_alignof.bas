@@ -5,7 +5,7 @@ class Pair
 	var tag as UInt8
 endclass
 
-function LocalAlignment( of T )( sample as T ) as Int64
+function LocalAlignment( of T )( _ as T ) as Int64
 	var local as T align( std.refl.alignof( T ) * 4 )
 	const actual = std.refl.alignof( local )
 	return actual
@@ -15,7 +15,7 @@ function BufferAlignment( bytes as UInt8[] ) as Int64
 	return std.refl.alignof( bytes )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	const byte_alignment = std.refl.alignof( UInt8 )
 	const element_alignment = std.refl.alignof( UInt8[] )
 	if byte_alignment <> 1 or element_alignment <> 1 or std.refl.alignof( Pair ) <> std.refl.alignof( Int64 ) then

@@ -9,7 +9,7 @@ function Fill(values as Float64[const Size] mutable)
     std.simd.store(Float64x4(1.0, 2.0, 3.0, 4.0), values, 1)
 endfunction
 
-function Main(args as String[]) as Int32
+function Main( ) as Int32
     var values as Float64[const Size]
     Fill(values)
     std.io.println("{}", std.simd.sum(Float64x4(values, 1)))

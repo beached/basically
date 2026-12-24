@@ -60,7 +60,7 @@ function AlwaysSome( x as Int32 ) as Int32
 	return opt.value( )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	if SumBuffer( 4 ) <> 10 then
 		return 1
 	endif

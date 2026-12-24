@@ -14,7 +14,7 @@
 ' Generic classes with type parameters, lambdas, conversions, namespaces and constants
 class Box( of T )
 	private var item as T
-	private var log = function( n as Int32 ) as String
+	private var log = function( _ as Int32 ) as String
 		return std.refl.typename( T )
 	endfunction
 
@@ -109,7 +109,7 @@ endfunction
 
 const Answer = Box( of Int32 )( 42 ).Get( )
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var b = Box( of Int32 )( 5 )
 	std.io.println( "{} {} {}", b.Name( ), b.Get( ), b.Same( Box( of Int32 )( 5 ) ) )
 	var c = b.Convert( Float64 )

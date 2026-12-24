@@ -34,7 +34,7 @@ function Squares( n as Int64 ) as Int64[]
 	return result
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var a = {1, 2, 3}
 	var b = a
 	b[0] = 10

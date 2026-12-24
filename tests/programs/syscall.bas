@@ -28,7 +28,7 @@ function Number( name as String ) as Int64
 	endswitch
 endfunction
 
-unsafe function Main( args as String[] ) as Int32
+unsafe function Main( ) as Int32
 	var text = "written by a system call\n".code_units( )
 	var written = std.sys.syscall( Number( "write" ), 1, std.sys.address( text ), text.size( ) )
 	' The same process id as libc gives, and a negative errno: EBADF is 9
@@ -38,7 +38,7 @@ unsafe function Main( args as String[] ) as Int32
 	' A page of memory: PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS
 	var page = std.sys.syscall( Number( "mmap" ), 0, 4096, 3, 34, -1, 0 )
 	var memory = std.sys.to_handle( page )
-	memset( memory, 120, 4096 )
+	_ = memset( memory, 120, 4096 )
 	var bytes as UInt8[]
 	copy_from_handle( memory, 3, bytes )
 	var unmapped = std.sys.syscall( Number( "munmap" ), std.sys.address( memory ), 4096 )

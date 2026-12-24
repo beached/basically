@@ -5,7 +5,7 @@ function Greet( name as String ) as String
 	return "hi " + name
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var s = Greet( "" )
 	return s.size( ) as Int32
 endfunction

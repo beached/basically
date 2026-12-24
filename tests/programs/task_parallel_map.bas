@@ -50,7 +50,7 @@ function Numbers( count as Int64 ) as Int64[]
 	return result
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	' In order, whatever the size
 	var right = 0
 	for size = 0 to 150
@@ -90,7 +90,7 @@ function Main( args as String[] ) as Int32
 	std.io.println( " {} {}", total, last )
 	' The first error cancels the rest, which would sleep for a minute
 	try
-		std.task.parallel_map( Numbers( 100 ), function( n, token )
+		_ = std.task.parallel_map( Numbers( 100 ), function( n, token )
 			if n >= 70 then
 				throw Bad( n )
 			endif
@@ -104,10 +104,10 @@ function Main( args as String[] ) as Int32
 	' A token cancels it
 	var limit as std.task.Token
 	try
-		std.task.parallel_map( Numbers( 10 ), function( n, token )
+		_ = std.task.parallel_map( Numbers( 10 ), function( _, token )
 			token.sleep( std.time.seconds( 60 ) )
 		endfunction, limit.child( std.time.milliseconds( 5 ) ) )
-	catch( e as std.task.CancelledError )
+	catch( _ as std.task.CancelledError )
 		std.io.println( "cancelled" )
 	endtry
 	' Inside others

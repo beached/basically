@@ -2953,6 +2953,14 @@ endoperator
 ' Integers
 ' ----------------------------------------------------------------------------
 
+' The member functions of floating point numbers and vectors of them:
+' x.algebraic_add( y ) is a call of __float_algebraic_add( x, y ), and so on.
+' Unlike + - * and /, what they give can be regrouped and fused with others
+declare function __float_algebraic_add intrinsic "algebraic_add" ( lhs, rhs )
+declare function __float_algebraic_subtract intrinsic "algebraic_subtract" ( lhs, rhs )
+declare function __float_algebraic_multiply intrinsic "algebraic_multiply" ( lhs, rhs )
+declare function __float_algebraic_divide intrinsic "algebraic_divide" ( lhs, rhs )
+
 ' The member functions of integers: n.add_wrapped( m ) is a call of
 ' __integer_add_wrapped( n, m ), and so on.  What they do when the result does
 ' not fit is in their name, however the program is compiled.  Dividing by zero is

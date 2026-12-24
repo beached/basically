@@ -11,5 +11,6 @@ endclass
 
 function Main( args as String[] ) as Int32
 	var b = FixedBuffer( args.size( ) - 5 )
+	_ = b
 	return 0
 endfunction

@@ -11,7 +11,7 @@ class Node
 	endfunction
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	if true then
 		var root as Node
 		root.children.resize( 2 )

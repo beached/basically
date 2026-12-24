@@ -109,7 +109,7 @@ function Shown( )
 	Check( std.format( "{:%T}", std.time.BasicDuration( of Float64, std.One )( 1.5 ) ), "00:00:01.500000000" )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	Shown( )
 	var date = cal.YearMonthDay( 2024, 2, 29 )
 	var time = date as std.time.SysDays + std.time.Seconds( 47655 )

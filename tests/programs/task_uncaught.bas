@@ -6,6 +6,6 @@ function Bad( ) as Int64
 	throw ErrorType( "from a task", 3 )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	return std.task.wait( std.task.run( Bad ) ) as Int32
 endfunction

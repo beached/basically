@@ -35,7 +35,7 @@ function Text( units as Char8[const 65] ) as String
 	return String( units.slice( 0, n ) )
 endfunction
 
-unsafe function Main( args as String[] ) as Int32
+unsafe function Main( ) as Int32
 	if std.target.os = "linux" then
 		var name = UtsName( )
 		if uname( name ) <> 0 then
@@ -52,6 +52,7 @@ unsafe function Main( args as String[] ) as Int32
 	std.io.println( "{} {}", sum_ints( ints, 3 ), ints[0] )
 	var bytes = { 1, 2, 3, 4 } as UInt8[const 4]
 	var unused = memset( bytes, 0, 2 )
+	_ = unused
 	std.io.println( "{} {} {} {}", bytes[2], bytes[0], bytes[1], bytes[2] )
 	return 0
 endfunction

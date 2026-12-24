@@ -54,7 +54,7 @@ function Total( T as Type const, ...values ) as T
 endfunction
 
 ' Overloads by the number of types
-function Names( T as Type const ) as String
+function Names( _ as Type const ) as String
 	return "one type"
 endfunction
 
@@ -95,7 +95,7 @@ function Forward( T as Type const, text as String ) as String
 	return Describe( T, Read( T, text ) )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	std.io.println( "{}, {}", Forward( Int32, "42" ), Forward( Float64, "1.5" ) )
 	var fixed as Int32[const 4]
 	std.io.println( "{}, {}", Count( String[], { "a", "b" } ), Count( Int32[const 4], fixed ) )

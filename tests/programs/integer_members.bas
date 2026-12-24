@@ -97,7 +97,7 @@ function WrongEdges( T as Type const ) as Int64
 	return wrong
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	std.io.println( "{}", WrongPairs( Int8 ) + WrongPairs( UInt8 ) )
 	std.io.println( "{}", WrongEdges( Int16 ) + WrongEdges( Int32 ) + WrongEdges( Int64 ) )
 	std.io.println( "{}", WrongEdges( UInt16 ) + WrongEdges( UInt32 ) )

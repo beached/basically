@@ -1745,6 +1745,10 @@ namespace daw::basically::check {
 			// Names and types
 			// ************************************************************
 			void declare( std::string const &name, ASTNode const *decl ) {
+				// _ ignores a value: it declares nothing, so there can be several
+				if( name == "_" ) {
+					return;
+				}
 				auto &s = ctx ? ctx->scopes.back( ) : globals;
 				fail_if( s.find_name( name ) != nullptr,
 				         std::format( "{} is already declared in this scope", name ) );
@@ -3253,6 +3257,13 @@ namespace daw::basically::check {
 					                      f.name, shown( 0 ) ) );
 					return give( type_of( 0 ) );
 				}
+				if( name.starts_with( "algebraic_" ) ) {
+					count( 2, "two values" );
+					fail_if( not floats( type_of( 0 ) ) or type_of( 1 ) != type_of( 0 ),
+					         std::format( "{} needs two floating point numbers or vectors of the same type, not {} and {}",
+					                      f.name, shown( 0 ), shown( 1 ) ) );
+					return give( type_of( 0 ) );
+				}
 				if( name == "multiply_add" ) {
 					count( 3, "three values" );
 					fail_if( not floats( type_of( 0 ) ) or type_of( 1 ) != type_of( 0 ) or
@@ -4336,8 +4347,11 @@ namespace daw::basically::check {
 					return;
 				}
 				states[&f] = CheckState::InProgress;
+				// Main without a result type has none, rather than one inferred from
+				// its RETURNs
+				bool const is_main = not f.owner and f.name == "Main";
 				auto context = function_context{
-				  &f, not f.result_type and not f.is_constructor and not f.is_destructor };
+				  &f, not f.result_type and not f.is_constructor and not f.is_destructor and not is_main };
 				auto *saved = std::exchange( ctx, &context );
 				bool const saved_clause = std::exchange( in_contract_clause, false );
 				bool const saved_post = std::exchange( in_contract_post, false );
@@ -6995,11 +7009,16 @@ namespace daw::basically::check {
 				auto consts = daw::vector<ASTNodePtr>( );
 				for( auto &[n, value] : values ) {
 					auto &p = *copy->params[n];
-					auto c = daw::make_unique<ASTNodeStatementConst>( p.name, std::move( value ) );
-					c->line = copy->line;
-					c->file = copy->file;
-					consts.push_back( std::move( c ) );
-					p.name = "$const." + p.name;
+					// _ has no CONST, as nothing can name it
+					if( p.name != "_" ) {
+						auto c = daw::make_unique<ASTNodeStatementConst>( p.name, std::move( value ) );
+						c->line = copy->line;
+						c->file = copy->file;
+						consts.push_back( std::move( c ) );
+					}
+					if( p.name != "_" ) {
+						p.name = "$const." + p.name;
+					}
 					p.is_used = true;
 				}
 				for( auto &statement : copy->body->body ) {
@@ -7813,9 +7832,71 @@ namespace daw::basically::check {
 				return result;
 			}
 
+			/// x.algebraic_add( y ), and so on, of floating point numbers and vectors
+			/// of them, which are functions of the prelude called with x and y
+			TypePtr check_float_method( ASTNodeExpressionMethodCall &m, TypePtr t ) {
+				fail_if( not is_one_of( m.method, { "algebraic_add", "algebraic_subtract", "algebraic_multiply",
+				                                    "algebraic_divide" } ),
+				         std::format( "{} has no member function {}.  It has algebraic_add, algebraic_subtract, "
+				                      "algebraic_multiply and algebraic_divide",
+				                      type_name( t ), m.method ) );
+				fail_if( m.params.size( ) != 1U,
+				         std::format( "{}() of a {} takes 1 argument, not {}", m.method, type_name( t ), m.params.size( ) ) );
+				auto &p = m.params[0];
+				auto given = check_expr( *p, t );
+				auto const what = std::format( "The value of {}()", m.method );
+				// Either side can be a number that is used for every lane, or the
+				// narrower of the two
+				auto const common = [&] {
+					if( is_vector( t ) or not given or not( is_float( given ) or is_vector( given ) ) ) {
+						return t;
+					}
+					if( is_vector( given ) or ( is_untyped_literal( *m.object ) and not is_untyped_literal( *p ) ) ) {
+						return given;
+					}
+					bool const wider = given == prog.types.get( "Float64" ) and not is_untyped_literal( *p );
+					return wider ? given : t;
+				}( );
+				auto const convert = [&]( ASTNodeExpressionPtr &e, TypePtr from ) {
+					auto const line = e->line;
+					auto const file = e->file;
+					if( is_vector( common ) and from and not is_vector( from ) ) {
+						auto value = daw::vector<ASTNodeExpressionPtr>( );
+						value.push_back( std::move( e ) );
+						e = daw::make_unique<ASTNodeExpressionFunctionCall>( common->display_name( ), std::move( value ) );
+					} else {
+						if( not is_untyped_literal( *e ) ) {
+							require_convertible( from, common, what );
+						}
+						if( from == common and not is_untyped_literal( *e ) ) {
+							return;
+						}
+						e = daw::make_unique<ASTNodeExpressionConvert>(
+						  std::move( e ), daw::make_unique<ASTNodeExpressionTypeName>( common->display_name( ) ) );
+					}
+					e->line = line;
+					e->file = file;
+				};
+				convert( p, given );
+				if( common != t ) {
+					convert( m.object, t );
+				}
+				auto args = daw::vector<ASTNodeExpressionPtr>( );
+				args.push_back( std::move( m.object ) );
+				args.push_back( std::move( p ) );
+				m.params = daw::vector<ASTNodeExpressionPtr>( );
+				m.object_call = daw::make_unique<ASTNodeExpressionFunctionCall>( "__float_" + m.method, std::move( args ) );
+				m.object_call->line = m.line;
+				m.object_call->file = m.file;
+				return check_expr( *m.object_call, nullptr );
+			}
+
 			/// n.add_wrapped( m ), and so on, which are functions of the prelude called
 			/// with the number and the argument
 			TypePtr check_integer_method( ASTNodeExpressionMethodCall &m, TypePtr t ) {
+				fail_if( m.method.starts_with( "algebraic_" ),
+				         std::format( "{} and alg_add alg_sub alg_mul alg_div are for floating point numbers, not {}", m.method,
+				                      type_name( t ) ) );
 				auto const info = integer_method( m.method );
 				fail_if( not info, std::format( "{} has no member function {}.  Those for arithmetic say what they do when the "
 				                                "result does not fit, such as add_checked, add_wrapped, add_saturated, "
@@ -8269,6 +8350,9 @@ namespace daw::basically::check {
 					if( t and ( is_integer( t ) or ( is_vector( t ) and lane_is_integer( t ) ) ) ) {
 						return check_integer_method( *p, t );
 					}
+					if( t and ( is_float( t ) or ( is_vector( t ) and lane_is_float( t ) ) ) ) {
+						return check_float_method( *p, t );
+					}
 					auto *ci = t ? class_of( t ) : nullptr;
 					fail_if( not ci, std::format( "Member functions of {} are not supported yet",
 					                              type_name( t ) ) );
@@ -8463,6 +8547,8 @@ namespace daw::basically::check {
 				auto &f = *ctx->function;
 				fail_if( r.expression and ( f.is_constructor or f.is_destructor ),
 				         "A constructor or destructor cannot RETURN a value" );
+				fail_if( r.expression and not f.owner and f.name == "Main" and not f.result_type,
+				         "Main has no result.  Write FUNCTION Main( ) AS Int32 to RETURN an exit code" );
 				if( not r.expression ) {
 					fail_if( static_cast<bool>( f.result_type ),
 					         std::format( "RETURN needs a {} value", type_name( f.checked_result_type ) ) );
@@ -8896,6 +8982,35 @@ namespace daw::basically::check {
 					}
 				}
 				prog.warnings.push_back( warning{ std::move( message ), impl::error_location } );
+			}
+
+			/// A statement that is a call, whose result nothing takes.  Each is warned
+			/// of once, however many copies of a generic function have it
+			void warn_ignored_result( ASTNodeExpression const &e ) {
+				if( e.is_discarded or in_prelude_file( e ) ) {
+					return;
+				}
+				auto const *call = &e;
+				while( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( call ) ) {
+					call = b->expression.get( );
+				}
+				auto name = std::string( );
+				if( auto const *f = dynamic_cast<ASTNodeExpressionFunctionCall const *>( call ); f ) {
+					name = f->identifier;
+				} else if( auto const *m = dynamic_cast<ASTNodeExpressionMethodCall const *>( call ); m ) {
+					name = m->method;
+				} else if( not dynamic_cast<ASTNodeExpressionCall const *>( call ) ) {
+					return;
+				}
+				auto message = std::format( "The result of {} is ignored.  Write _ = in front of the call if that is meant",
+				                            name.empty( ) ? std::string( "this call" ) : name );
+				auto const where = impl::error_location;
+				for( auto const &w : prog.warnings ) {
+					if( w.where.file == where.file and w.where.line == where.line and w.message == message ) {
+						return;
+					}
+				}
+				prog.warnings.push_back( warning{ std::move( message ), where } );
 			}
 
 			/// A CASE value in a SWITCH on types
@@ -9545,8 +9660,11 @@ namespace daw::basically::check {
 				}
 				if( auto *p = dynamic_cast<ASTNodeExpression *>( &n ); p ) {
 					auto const *saved = std::exchange( statement_expression, p );
-					(void)check_expr( *p, nullptr );
+					auto const value_type = check_expr( *p, nullptr );
 					statement_expression = saved;
+					if( value_type ) {
+						warn_ignored_result( *p );
+					}
 					if( auto const *call = dynamic_cast<ASTNodeExpressionFunctionCall const *>( p );
 					    call and call->target and call->target->intrinsic == "will_write_promise" ) {
 						check_write_promise( *call, preceding );
@@ -9573,13 +9691,18 @@ namespace daw::basically::check {
 				auto &m = *mains.front( );
 				fail_if( static_cast<bool>( m.where ), "Main cannot have a WHERE" );
 				fail_if( m.is_macro, "Main cannot be a MACRO, as it is where the program starts" );
-				bool const signature_ok =
-				  m.params.size( ) == 1 and m.params[0]->type and
-				  m.params[0]->checked_type == prog.types.get( "String", 1 ) and
-				  m.checked_result_type == prog.types.get( "Int32" ) and
-				  not m.params[0]->is_mutable;
-				fail_if( not signature_ok,
-				         "Main must be FUNCTION Main( args AS String[] ) AS Int32" );
+				// Main( ) takes no arguments, and can leave out its result to exit
+				// with 0
+				bool const params_ok =
+				  m.params.empty( ) or
+				  ( m.params.size( ) == 1 and m.params[0]->type and
+				    m.params[0]->checked_type == prog.types.get( "String", 1 ) and
+				    not m.params[0]->is_mutable );
+				bool const result_ok =
+				  m.checked_result_type == prog.types.get( "Int32" ) or
+				  ( m.params.empty( ) and not m.result_type );
+				fail_if( not params_ok or not result_ok,
+				         "Main must be FUNCTION Main( ) or FUNCTION Main( args AS String[] ) AS Int32" );
 				prog.main = &m;
 			}
 

@@ -18,7 +18,8 @@ class Guard
 	endfunction
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var armed = Guard( true ).armed
+	_ = armed
 	return 0
 endfunction

@@ -15,7 +15,7 @@ unsafe function Allocates( ) as Boolean
 	return true
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	if not Allocates( ) then
 		return 1
 	endif

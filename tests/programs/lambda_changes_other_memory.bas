@@ -87,7 +87,7 @@ function Fill( to_fill as Samples )
 	to_fill.set( 3.0 )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var s as Samples
 	var other as Samples
 	s.read( function( v )

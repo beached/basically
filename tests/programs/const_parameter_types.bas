@@ -35,7 +35,7 @@ endfunction
 
 const size = Int32( 4 )
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	std.io.println( Describe( Small( ), Tenth( ) ) )
 	std.io.println( Describe( -5, 0.5 ) )
 	std.io.println( Show( 18446744073709551615 ) )

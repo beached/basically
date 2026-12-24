@@ -18,7 +18,7 @@ class Outer
 	endfunction
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var a = Outer( 3 )
 	var b = Outer( a )
 	var c = b

@@ -40,7 +40,7 @@ class Node
 	endfunction
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var leaf = Node( 3 )
 	var mid = Node( 2 )
 	mid.Add( leaf )

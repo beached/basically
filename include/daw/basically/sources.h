@@ -49,6 +49,12 @@ namespace daw::basically {
 		bool is_system = false;
 	};
 
+	/// A warning found while parsing, and where it is
+	struct parse_warning {
+		std::string message;
+		impl::source_location where;
+	};
+
 	/// Everything that is compiled
 	struct sources {
 		static constexpr std::size_t program_unit = 0;
@@ -61,6 +67,8 @@ namespace daw::basically {
 		std::vector<source_unit> units{ };
 		/// The libraries, each after those it imports
 		std::vector<std::size_t> libraries{ };
+		/// Set by the parser
+		std::vector<parse_warning> warnings{ };
 
 		[[nodiscard]] source_text const &file( ast::SourceFile f ) const {
 			return files.at( static_cast<std::size_t>( f ) );

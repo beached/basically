@@ -45,7 +45,7 @@ function Measure( value ) as String
 	return "no length"
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var r as Rope
 	var p as Plain
 	std.io.println( "{}, {}, {}", Total( 1, 2 ), Total( "a", "b" ), Total( r, p ) )

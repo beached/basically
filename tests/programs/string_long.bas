@@ -1,7 +1,7 @@
 ' EXPECT: exit 0
 ' Longer than the 64 Chars between the offsets a String keeps, in any order,
 ' and going through it with FOREACH
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var letters = { "é", "b", "€", "e\u0301", "😀" }
 	var s as String
 	for n = 0 to 300

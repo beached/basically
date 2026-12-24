@@ -32,7 +32,7 @@ endfunction
 
 unsafe function Copies( ) as Int32
 	var memory = CAllocate( 4, 4 )
-	memset( memory, 1, 16 )
+	_ = memset( memory, 1, 16 )
 	var ints as Int32[]
 	copy_from_handle( memory, 4, ints )
 	free( memory )
@@ -54,7 +54,7 @@ unsafe function Copies( ) as Int32
 	return 0
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var result = Results( )
 	if result <> 0 then
 		return result

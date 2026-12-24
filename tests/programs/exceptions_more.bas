@@ -91,21 +91,23 @@ function Acquire( fail as Boolean ) as Resource
 	return r
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	std.io.println( "operator, method, getter:" )
 	try
 		var m = Money( 60 ) + Money( 60 )
+		_ = m
 	catch( e as ErrorType )
 		std.io.println( "  {}", e.message( ) )
 	endtry
 	var g as Grid
 	try
-		g.check( )
+		_ = g.check( )
 	catch( e as ErrorType )
 		std.io.println( "  {}", e.message( ) )
 	endtry
 	try
 		var t = Tracked( "in loop body" )
+		_ = t
 		foreach cell in g
 			std.io.println( "  cell {}", cell )
 		next
@@ -116,8 +118,8 @@ function Main( args as String[] ) as Int32
 	std.io.println( "generic:" )
 	try
 		std.io.println( "  {}", Positive( 5 ) )
-		Positive( -2.5 )
-	catch( e as Int64 )
+		_ = Positive( -2.5 )
+	catch( _ as Int64 )
 		std.io.println( "  never" )
 	catch( e as Float64 )
 		std.io.println( "  float {}", e )
@@ -127,7 +129,7 @@ function Main( args as String[] ) as Int32
 	try
 		var r = Acquire( false )
 		std.io.println( "  {}", r.name )
-		Acquire( true )
+		_ = Acquire( true )
 	catch( e as Resource )
 		std.io.println( "  caught {}", e.name )
 		try

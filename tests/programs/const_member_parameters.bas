@@ -110,7 +110,7 @@ function Main( args as String[] ) as Int32
 	std.io.println( j.Join( "a", 1, "two", 2.5 ) )
 	std.io.println( j.Join( "b", 1, "two" ) )
 	var n as Namesake
-	n.Which( "abc" )
+	_ = n.Which( "abc" )
 	var x = "x"
 	std.io.println( "{}, {}", Which( "x" ), Which( x ) )
 	return 0

@@ -52,7 +52,7 @@ unsafe function More( ) as String
 	return LeadingZeros( 1, FALSE ) as String + " " + CopySign( -2.0, 1.0 ) as String
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	std.io.println( Bits( &HFF00FF ) as String )
 	std.io.println( Counts( ) )
 	std.io.println( Others( ) )

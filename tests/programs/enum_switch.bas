@@ -64,7 +64,7 @@ function Fixed( kind as Kind const ) as String
 	endswitch
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	std.io.println( "{} {}", Text( Kind.plus ), Binding( Kind.minus ) )
 	std.io.println( "{} {}", Text( Kind.comma ), Binding( Kind.last ) )
 	std.io.println( "{}", Describe( Kind.last ) )

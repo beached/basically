@@ -72,13 +72,13 @@ function Best( T as Type const ) as String where HasSum( T )
 	return "sum"
 endfunction
 
-function Best( T as Type const ) as String
+function Best( _ as Type const ) as String
 	return "none"
 endfunction
 
 const Table = Bag( of Int32 )( ).sum( )
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	std.io.println( Best( Int32 ) + Best( Leaf ) + Best( Int32 ) + Best( Leaf ) )
 	std.io.println( "{}{}", std.refl.valid( Bad( of Int32 )( ) ), std.refl.valid( BadDtor( of Int32 )( ) ) )
 	std.io.println( std.refl.valid( Bad( of Int32 )( ) ) as String )

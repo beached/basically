@@ -17,7 +17,7 @@ function Same( time as SysMilliseconds, pattern as String const ) as Boolean
 	return true
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	' Every 17 days or so from 1590, at different times of the day
 	var first = std.calendar.YearMonthDay( 1590, 1, 1 ) as std.time.SysDays
 	var count = 0

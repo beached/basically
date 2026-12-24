@@ -43,7 +43,7 @@ class P
 	var x = 1
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var s = Sorted( of Int32 )( 7 )
 	std.io.println( "{} {} {} {}", s[0], s.max( ), s.Zero( ), Sorted.Limit )
 	std.io.println( ( std.refl.valid( Sorted( of P )( ) ) ) as String )

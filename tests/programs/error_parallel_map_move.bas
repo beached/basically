@@ -9,6 +9,6 @@ endclass
 
 function Main( args as String[] ) as Int32
 	var r = { Res( ) }
-	std.task.parallel_map( r, function( i ) i.n )
+	_ = std.task.parallel_map( r, function( i ) i.n )
 	return r.size( ) as Int32
 endfunction

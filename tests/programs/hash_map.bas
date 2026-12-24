@@ -169,7 +169,7 @@ unsafe function Moved( )
 	map["a"] = Res( 1 )
 	map["b"] = Res( 2 )
 	map["a"] = Res( 3 )
-	map.update( "b", function( r as Res mutable ) r.id = 20 )
+	_ = map.update( "b", function( r as Res mutable ) r.id = 20 )
 	var taken = map.take( "b" )
 	std.io.println( "took {}, {} left", taken.id, map.size( ) )
 	map.each( function( key, r ) std.io.println( "{} {}", key, r.id ) )
@@ -177,7 +177,7 @@ unsafe function Moved( )
 	std.io.println( "moved {}", other.size( ) )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var ages as std.HashMap( of String, Int64 )
 	ages["Ann"] = 41
 	ages["Bob"] = 27
@@ -220,12 +220,12 @@ function Main( args as String[] ) as Int32
 	next
 	for i = 0 to 40
 		if i % 4 <> 0 then
-			tags.remove( Tag( i as String ) )
+			_ = tags.remove( Tag( i as String ) )
 		endif
 	next
 	std.io.println( "{} {} {}", tags.size( ), tags[Tag( "12" )].text, tags.take( Tag( "8" ) ).text )
 	var copy = tags
-	copy.remove( Tag( "12" ) )
+	_ = copy.remove( Tag( "12" ) )
 	std.io.println( "{} {}", tags.contains( Tag( "12" ) ), copy.size( ) )
 	var a = Int32[2]
 	var b = a
@@ -244,7 +244,7 @@ function Main( args as String[] ) as Int32
 		endif
 		total = total + entry.value
 	next
-	foreach entry in ages
+	foreach _ in ages
 		total = total + 1000
 		break
 	next
@@ -273,7 +273,7 @@ function Main( args as String[] ) as Int32
 
 	var primes as std.HashSet( of Int64 )
 	std.io.println( "{} {}", primes.insert( 2 ), primes.insert( 2 ) )
-	primes.insert( 3 )
+	_ = primes.insert( 3 )
 	total = 0
 	foreach p in primes
 		total = total + p
@@ -281,10 +281,10 @@ function Main( args as String[] ) as Int32
 	std.io.println( "{} {} {} {}", primes.size( ), total, primes.contains( 3 ), primes.remove( 4 ) )
 	var same = primes
 	std.io.println( same = primes )
-	same.remove( 2 )
+	_ = same.remove( 2 )
 	std.io.println( "{} {}", same, same = primes )
 	var words as std.HashSet( of String )
-	words.insert( "yes" )
+	_ = words.insert( "yes" )
 	std.io.println( "{} {}", words.contains( "yes".code_units( ) ), words.values( ) )
 
 	var holder as Holder

@@ -6,7 +6,7 @@ function First( values as Float64[] ) as Float64
 	return values[0]
 endfunction
 
-unsafe function Main( args as String[] ) as Int32
+unsafe function Main( ) as Int32
 	var memory = std.sys.offset( calloc( 1, 32 ), 3 )
 	std.sys.store( memory, 1.5 )
 	' Neither of these needs it

@@ -8,6 +8,6 @@ function Foo( v as Int32 const ) as Int32
 	return 42 / v
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	return Foo( 0 )
 endfunction

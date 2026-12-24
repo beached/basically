@@ -111,7 +111,7 @@ unsafe function Length( units as Char8[] ) as UInt64
 	return strlen( units )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var a = { 1, 2, 3, 4, 5 } as Int64[]
 	var fixed as Int64[const 3]
 	fixed[0] = 2

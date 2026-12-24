@@ -27,16 +27,16 @@ class Shape( of T )
 	endfunction
 endclass
 
-function Describe( of T )( shape as T )
+function Describe( of T )( _ as T )
 	const text = T.label + "!"
 	std.io.println( "{} {} {} {}", T.sides, T.label, Shape( of T )( ).sides( ), text )
 endfunction
 
-function HasSides( of T )( value as T ) as Boolean
+function HasSides( of T )( _ as T ) as Boolean
 	return std.refl.valid( T.sides )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	Describe( Circle( ) )
 	Describe( Square( ) )
 	Describe( Row( of Int64 )( ) )

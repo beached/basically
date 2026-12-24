@@ -26,7 +26,7 @@ function Graphemes( units as Char8[] ) as Int64
 	return count
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	' "é" as one code point, U+00E9: C3 A9
 	var composed = Units( { 195, 169 } )
 	var cp as CodePoint

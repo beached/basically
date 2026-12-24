@@ -68,7 +68,7 @@ declare function sum_small3 lib "basically_test_abi" ( value as Small3 byvalue )
 declare function make_floats3 lib "basically_test_abi" ( a as Float32 ) as Floats3
 declare function sum_floats3 lib "basically_test_abi" ( value as Floats3 byvalue, scale as Int32 ) as Float32
 
-unsafe function Main( args as String[] ) as Int32
+unsafe function Main( ) as Int32
 	var d = div( 7, 2 )
 	var l = ldiv( -7, 2 )
 	std.io.println( "{} {} {} {}", d.quotient, d.remainder, l.quotient, l.remainder )

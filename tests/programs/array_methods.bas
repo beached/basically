@@ -12,7 +12,7 @@ function Same( a as Int64[], b as Int64[] ) as Boolean
 	return true
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var a = {1, 2, 3}
 	a.append( 4 )
 	if not Same( a, {1, 2, 3, 4} ) then

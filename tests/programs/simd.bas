@@ -44,7 +44,7 @@ function Scale( v as simd.Float64x2 mutable, by as Float64 )
 	v = v * by
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	' Made from a value for each lane, one value for all, or all zeros
 	var a = simd.Float32x4( 1.0, 2.0, 3.0, 4.0 )
 	var b = simd.Float32x4( 0.5 )

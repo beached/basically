@@ -49,13 +49,16 @@ endfunction
 
 function Pair( x as Tracked, y as Tracked )
 	var first = x
+	_ = first
 	var second = y
+	_ = second
 endfunction
 
 ' Not used again: b takes over a's object
 function One( )
 	var a = Tracked( "one" )
 	var b = a
+	_ = b
 endfunction
 
 ' Used again: a copy
@@ -120,9 +123,10 @@ endfunction
 function Ten( )
 	var x = Tracked( "ten" )
 	var all = { x }
+	_ = all
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	One( )
 	Two( )
 	Three( true )
@@ -132,6 +136,7 @@ function Main( args as String[] ) as Int32
 	endif
 	Five( )
 	var six = Six( )
+	_ = six
 	Take( Tracked( "seven" ) )
 	Eight( )
 	Nine( )

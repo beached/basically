@@ -61,7 +61,7 @@ function Show( values )
 	std.io.println( )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var names = { "Zoë", "ann", "Bob", "Al" }
 	std.io.println( "{} {} {} {}", names.find( "Bob" ).value( ), names.find( "x" ), names.find( "Zoë", 1 ), names.contains( "ann" ) )
 	std.io.println( "{} {}", names.find( function( n ) n.size( ) = 3, 1 ), names.contains( function( n ) n.size( ) > 3 ) )
@@ -108,7 +108,7 @@ function Main( args as String[] ) as Int32
 			endif
 			return a < b
 		endfunction )
-	catch( e as Oops )
+	catch( _ as Oops )
 		Show( thrown )
 	endtry
 	' Random arrays: in order, stable, nothing lost, whatever the function
@@ -163,9 +163,10 @@ function Main( args as String[] ) as Int32
 		next
 		' Not an order at all
 		var noise = round
+		_ = noise
 		if size < 1000 then
 			ps.sort( function( a, b ) ( a.x * 7 + b.y ) % 3 <> 1 )
-			rs.unstable_sort( function( a, b ) true )
+			rs.unstable_sort( function( _, _ ) true )
 			us.unstable_sort( function( a, b ) ( a * 5 + b ) % 2 = 0 )
 			for i = 0 to size
 				sum = sum * 1 - rs[i].id

@@ -16,7 +16,7 @@ declare function Write lib "c" alias "write" ( fd as Int32, text as CString leng
 declare function Fill lib "c" alias "memset" ( units as Char8[] mutable length count, value as Int32, count as UInt64 ) as Handle
 declare function Copy lib "c" alias "strncpy" ( into as CString mutable capacity size, text as CString, size as UInt64 ) as Handle
 
-unsafe function Main( args as String[] ) as Int32
+unsafe function Main( ) as Int32
 	if Write( 1, "written by C\n" ) <> 13 then
 		return 1
 	endif
@@ -30,13 +30,13 @@ unsafe function Main( args as String[] ) as Int32
 	var unset = getenv( "BASICALLY_FFI_UNSET" )
 	std.io.println( "{}|{}|{}|{}", getenv( "BASICALLY_FFI_TEST" ), DuplicateUnits( units ), Duplicate( "copy" ), unset )
 	var out = "old"
-	Copy( out, "hello", 10 )
+	_ = Copy( out, "hello", 10 )
 	' Only as many units as the capacity, with no 0 after them
 	var short = ""
-	Copy( short, "hello world", 5 )
+	_ = Copy( short, "hello world", 5 )
 	var filled as Char8[]
 	filled.resize( 4 )
-	Fill( filled, 120 )
+	_ = Fill( filled, 120 )
 	std.io.println( "{}|{}|{}", out, short, String( filled ) )
 	return 0
 endfunction

@@ -56,7 +56,7 @@ function Little( ) as Boolean
 	return std.bit_cast( UInt8[const 2], 1 as UInt16 )[0] = 1 as UInt8
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var bits = std.bit_cast( UInt64, 1.5 )
 	std.io.println( "{} {} {}", bits, std.bit_cast( Float64, bits ), std.bit_cast( Float32, 1065353216 as Int32 ) as Int32 )
 	var parts = std.bit_cast( UInt8[const 4], std.bit_cast( Int32, { 1 as UInt8, 2 as UInt8, 3 as UInt8, 4 as UInt8 } as UInt8[const 4] ) )

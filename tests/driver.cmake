@@ -100,7 +100,7 @@ expect_in( empty.ll "@\"Apply(lambda at line 37,Int64)\"(i64 %value)" )
 expect_in( empty.ll "@\"lambda at line 37.()(Int64)\"(i64 %x)" )
 expect_in( empty.ll "@\"MakeTag()\"()" )
 expect_in( empty.ll "@\"Tag.Name()\"(ptr noalias %result)" )
-expect_in( empty.ll "@\"Keep(Noisy)\"(ptr noalias %n)" )
+expect_in( empty.ll "@\"Keep(Noisy)\"(ptr noalias %_)" )
 
 # With -g, -S puts each source line before its instructions as a comment.
 # Without -g there are no lines to show
@@ -120,7 +120,7 @@ if( NOT default_syntax STREQUAL att )
 endif()
 expect_in( att.s "%rsp" )
 expect_in( intel.s ".intel_syntax noprefix" )
-expect_in( intel.s "# hello_world.bas:3: function Main( args as String[] ) as Int32" )
+expect_in( intel.s "# hello_world.bas:3: function Main( ) as Int32" )
 file( READ "${WORK_DIR}/intel.s" intel )
 if( intel MATCHES "%rsp" )
 	message( FATAL_ERROR "-fasm=intel wrote AT&T syntax" )

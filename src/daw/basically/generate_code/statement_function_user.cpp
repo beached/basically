@@ -399,6 +399,29 @@ namespace daw::basically::ast {
 			if( name == "round" ) {
 				return intrinsic( llvm::Intrinsic::round, { arg( 0 ) } );
 			}
+			if( name.starts_with( "algebraic_" ) ) {
+				// The result can be regrouped with those of others, and fused with
+				// them, such as a multiply and an add into one instruction
+				auto flags = llvm::FastMathFlags( );
+				flags.setAllowReassoc( );
+				flags.setAllowContract( );
+				auto const guard = llvm::IRBuilderBase::FastMathFlagGuard( b );
+				if( name == "algebraic_divide" ) {
+					// x / y can be x * ( 1 / y )
+					flags.setAllowReciprocal( );
+				}
+				b.setFastMathFlags( flags );
+				if( name == "algebraic_add" ) {
+					return give( b.CreateFAdd( arg( 0 ), arg( 1 ) ) );
+				}
+				if( name == "algebraic_subtract" ) {
+					return give( b.CreateFSub( arg( 0 ), arg( 1 ) ) );
+				}
+				if( name == "algebraic_multiply" ) {
+					return give( b.CreateFMul( arg( 0 ), arg( 1 ) ) );
+				}
+				return give( b.CreateFDiv( arg( 0 ), arg( 1 ) ) );
+			}
 			if( name == "multiply_add" ) {
 				return intrinsic( llvm::Intrinsic::fma, { arg( 0 ), arg( 1 ), arg( 2 ) } );
 			}

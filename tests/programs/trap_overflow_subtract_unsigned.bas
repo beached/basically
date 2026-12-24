@@ -1,7 +1,7 @@
 ' EXPECT: trap
 ' FLAGS: -ftrapv
 ' Unsigned numbers too
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var n = 0 as UInt32
 	std.io.println( n - 1 )
 	return 0

@@ -86,7 +86,7 @@ function First( of T )( xs as T[] ) as T
 	return xs[0]
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var a as Int32[][]
 	a.append( { 1, 2 } )
 	a.append( { } )
@@ -132,7 +132,7 @@ function Main( args as String[] ) as Int32
 	var s as Stack( of String[] )
 	s.Push( { "x", "é" } )
 	s.Push( { "z" } )
-	s.pop( )
+	_ = s.pop( )
 	std.io.println( "{}{}", First( s.pop( ) ), First( First( a ) ) )
 	var o = std.some( { { 1 } } )
 	std.io.println( Show( o.value( ) ) )
@@ -160,7 +160,7 @@ function Main( args as String[] ) as Int32
 		rs.append( { Res( 3 ) } )
 		var out = rs.pop( )
 		std.io.print( "popped {} ", out[0].id )
-		rs[0].pop( )
+		_ = rs[0].pop( )
 		rs.clear( )
 		std.io.println( "cleared" )
 	endif

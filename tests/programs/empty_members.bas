@@ -58,7 +58,7 @@ class Flag
 	endfunction
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var numbers as Number[]
 	var ended as Ended[]
 	for i = 1 to 4

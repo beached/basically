@@ -7,7 +7,7 @@
 ' std.time: lengths of time, and a clock
 import std.time
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var long = std.time.seconds( 1.5 )
 	var short = std.time.milliseconds( 20 )
 	std.io.println( "{} {} {} {} {}", long, short, std.time.microseconds( 5 ), std.time.Duration( 7 ), std.time.Duration( ) )

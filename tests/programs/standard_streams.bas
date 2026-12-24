@@ -14,7 +14,7 @@ function Save( f mutable, text as String )
 	f.flush( )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	io.print( "a" )
 	io.out.print( "b" )
 	io.out.println( { 1, 2 } )

@@ -8,11 +8,11 @@ endclass
 class Text
 	var kind = Int64( 0 )
 
-	function Text( n as Int64 )
+	function Text( _ as Int64 )
 		kind = 1
 	endfunction
 
-	function Text( value )
+	function Text( _ )
 		kind = 2
 	endfunction
 endclass
@@ -41,7 +41,7 @@ class Celsius
 	endoperator
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	' Float64 to Celsius is Celsius's constructor
 	var c = 100.0 as Celsius
 	var f = c as Fahrenheit

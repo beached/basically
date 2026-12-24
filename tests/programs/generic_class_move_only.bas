@@ -46,10 +46,11 @@ class Two
 	var b as Own( of Own( of Int32 ) )
 endclass
 
-unsafe function Main( args as String[] ) as Int32
+unsafe function Main( ) as Int32
 	var o as Own( of Res )
 	o.items.append( Res( 1 ) )
 	std.io.println( std.refl.copyable( Own( of Res ) ) as String )
 	var t as Two
+	_ = t
 	return 0
 endfunction

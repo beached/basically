@@ -27,7 +27,7 @@ class Grid
 	var cells = Int64[width]
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var p as geo.Point
 	std.io.println( "{} {} {}", geo.Point.origin_name, geo.Point.title, geo.Point.scale )
 	std.io.println( p.Describe( ) )

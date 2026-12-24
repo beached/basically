@@ -19,7 +19,7 @@ class Holder
 	endfunction
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	std.io.println( "{}{}", best[0], words.find( "a" ) )
 	var h = Holder( )
 	h.items = { 2, 1 }

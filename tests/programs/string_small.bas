@@ -14,7 +14,7 @@ declare function strlen lib "c" ( text as CString ) as UInt64
 const inside = "ab" + "cd"
 const outside = "a literal of more " + "than 22 units"
 
-unsafe function Lengths( args as String[] )
+unsafe function Lengths( _ as String[] )
 	' C needs the 0 after the text, wherever it is
 	for n = 21 to 25
 		var text = ""

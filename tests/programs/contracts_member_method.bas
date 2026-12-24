@@ -48,7 +48,7 @@ function FillAndSum( n as Int64 ) as Int32
 	return total
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var b = Buffer( )
 	if not b.is_empty( ) then
 		return 1

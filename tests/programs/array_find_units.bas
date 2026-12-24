@@ -102,7 +102,7 @@ function Same( ) as Boolean
 	return true
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var units = "alpha,beta\ngamma, true and a longer line,\r\nend".code_units( )
 	std.io.println( "{} {} {} {}", units.find( "," ), units.find( ",", 6 ), units.find( "\r\n" ), units.find( "endless" ) )
 	std.io.println( "{} {} {}", units.find_any( ",\n" ), units.find_any( ",\n", 6 ), units.find_any( "" ) )

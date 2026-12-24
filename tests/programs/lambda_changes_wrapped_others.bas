@@ -59,7 +59,7 @@ class Samples
 	endfunction
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var s as Samples
 	s.read( function( v )
 		s.change( )

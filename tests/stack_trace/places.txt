@@ -1,25 +1,25 @@
 order
   places.bas:19 in Order.check
   places.bas:14 in Order.Order
-  places.bas:63 in Main
+  places.bas:64 in Main
 order
   places.bas:19 in Order.check
   places.bas:24 in Order.operator []
-  places.bas:69 in Main
+  places.bas:71 in Main
 finally
 order
   places.bas:19 in Order.check
   places.bas:14 in Order.Order
   places.bas:35 in Again
-  places.bas:37 in Again
-  places.bas:46 in Caught
-  places.bas:48 in Caught
-  places.bas:74 in Main
+  places.bas:38 in Again
+  places.bas:47 in Caught
+  places.bas:49 in Caught
+  places.bas:76 in Main
 finally
 other
-  places.bas:57 in Other
-  places.bas:79 in Main
+  places.bas:58 in Other
+  places.bas:81 in Main
 lambda
-  places.bas:87 in the lambda at line 85
-  places.bas:85 in Main
-  places.bas:96 in Main
+  places.bas:89 in the lambda at line 87
+  places.bas:87 in Main
+  places.bas:98 in Main

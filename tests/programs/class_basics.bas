@@ -60,7 +60,7 @@ function Reset( p as Point mutable )
 	p = Point( )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var p = Point( 1, 2 )
 	p.Move( 1.0, 1.0 )
 	if p.x <> 2.0 or p.y <> 3.0 or p.Moves( ) <> 1 or p.Twice( ) <> 10.0 then

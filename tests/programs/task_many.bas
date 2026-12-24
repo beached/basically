@@ -25,11 +25,12 @@ function Tree( depth as Int64 ) as Int64
 	var right = std.task.run( function( ) Tree( depth - 1 ) )
 	if depth = 3 then
 		var unused = std.task.run( function( ) Tree( depth - 1 ) )
+		_ = unused
 	endif
 	return std.task.wait( left ) + std.task.wait( right )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var good = 0
 	var texts = 0
 	var numbers = 0
@@ -44,10 +45,11 @@ function Main( args as String[] ) as Int32
 		for i = 0 to 90
 			try
 				var text = std.task.wait( tasks.pop( ) )
+				_ = text
 				good = good + 1
-			catch( e as String )
+			catch( _ as String )
 				texts = texts + 1
-			catch( e as Int64 )
+			catch( _ as Int64 )
 				numbers = numbers + 1
 			endtry
 		next

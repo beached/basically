@@ -39,21 +39,21 @@ macro work( n as Int64 ) as Int64
 	return b.id
 endmacro
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	for i = 1 to 3
-		work( i * 10 )
+		_ = work( i * 10 )
 		std.io.println( "after {}", i )
 	next
 	try
-		work( 30 )
-	catch( e )
+		_ = work( 30 )
+	catch( _ )
 		std.io.println( "caught" )
 	endtry
 	var f = macro( n as Int64 ) as Int64
 		var r = Res( n )
 		return r.id
 	endmacro
-	f( 40 )
+	_ = f( 40 )
 	std.io.println( "end" )
 	return 0
 endfunction

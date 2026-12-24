@@ -17,7 +17,7 @@ function Count( calls as Int32 mutable ) as Boolean
 	return true
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	if not Small( 0.25 ) or Small( 0.75 ) then
 		return 1
 	endif

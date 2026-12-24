@@ -10,7 +10,7 @@ class Packet
 	var data as Byte[]
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	std.io.println( "{} {}", 10 as UInt8 as Byte, 255 as UInt8 as Byte )
 	var none as Byte[]
 	std.io.println( "{} {}", "h\u00E9" as Byte[], none )

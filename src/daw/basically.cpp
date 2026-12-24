@@ -346,6 +346,9 @@ int main( int argc, char **argv ) {
 			                                         const_eval_limit );
 		};
 		auto program = daw::basically::check::check_program( *ast, check_options );
+		for( auto const &warning : files.warnings ) {
+			report( "warning", warning.message, warning.where, files );
+		}
 		for( auto const &warning : program->warnings ) {
 			report( "warning", warning.message, warning.where, files );
 		}

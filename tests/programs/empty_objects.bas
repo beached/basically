@@ -29,11 +29,11 @@ class Noisy
 	endfunction
 endclass
 
-function Keep( n as Noisy ) as Int64
+function Keep( _ as Noisy ) as Int64
 	return 1
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var twice = function( x as Int64 ) x * 2
 	std.io.println( "{} {} {}", Apply( Square, 3 ), Apply( twice, 4 ), MakeTag( ).Name( ) )
 	var n = Noisy( )

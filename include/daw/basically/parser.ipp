@@ -151,6 +151,24 @@ namespace daw::basically::parser {
 			lex_parts[1].part = whole.substr( length );
 		}
 
+		/// The member function that alg_add, alg_sub, alg_mul or alg_div calls,
+		/// or empty
+		[[nodiscard]] constexpr std::string_view algebraic_function( std::string_view name ) {
+			if( name == "alg_add" ) {
+				return "algebraic_add";
+			}
+			if( name == "alg_sub" ) {
+				return "algebraic_subtract";
+			}
+			if( name == "alg_mul" ) {
+				return "algebraic_multiply";
+			}
+			if( name == "alg_div" ) {
+				return "algebraic_divide";
+			}
+			return { };
+		}
+
 		/// The operator at the front of lex_parts, for a prefix or infix
 		/// position.  A run of symbols that is several operators, e.g. **- in
 		/// x**-y, is split
@@ -167,6 +185,14 @@ namespace daw::basically::parser {
 			}
 			if( tok.type != LexTypes::Identifier ) {
 				return { };
+			}
+			// The algebraic operators are only looked for where an infix operator
+			// can be, so a variable can have one of their names
+			if( type == operator_type::Infix and not algebraic_function( tok.part ).empty( ) ) {
+				// As + and - are, and * and /
+				bool const is_additive = tok.part == "alg_add" or tok.part == "alg_sub";
+				return operator_reg_item( daw::string_view( tok.part.data( ), tok.part.size( ) ), operator_type::Infix,
+				                          is_additive ? 4U : 3U );
 			}
 			if( auto op = state.find_op( canonical_operator_name( tok.part ), type );
 			    op ) {
@@ -678,6 +704,7 @@ namespace daw::basically::parser {
 				  std::move( elements ) );
 			}
 			case LexTypes::Identifier: {
+				daw_fail_if( is_word( lex_parts[0], "_" ), "_ ignores a value, so it cannot be read" );
 				auto name = qualified_name( lex_parts, state, lex_parts.pop_front( ).part );
 				if( name.starts_with( reflection_prefix ) and name != stack_trace_function and
 				    lex_parts[0].type == LexTypes::LeftBracket ) {
@@ -1112,6 +1139,13 @@ namespace daw::basically::parser {
 				                             ? op->precedence
 				                             : op->precedence - 1;
 				auto rhs = parse_binary( lex_parts, state, rhs_limit );
+				if( auto const function = algebraic_function( op->name ); not function.empty( ) ) {
+					auto args = daw::vector<ast::ASTNodeExpressionPtr>( );
+					args.push_back( std::move( rhs ) );
+					lhs = daw::make_unique<ast::ASTNodeExpressionMethodCall>( std::move( lhs ), std::string( function ),
+					                                                          std::move( args ) );
+					continue;
+				}
 				lhs = daw::make_unique<ast::ASTNodeExpressionOperatorCall>(
 				  op->name, op->precedence, std::move( lhs ), std::move( rhs ) );
 			}
@@ -1209,6 +1243,7 @@ namespace daw::basically::parser {
 			static_assert( sizeof...( EndOfBlock ) > 0,
 			               "Must specify at least one end of block tokens" );
 			auto const scope_of_locals = locals_scope( state );
+			auto const scope_of_unused = unused_scope( state, lex_parts );
 			if( not block ) {
 				block = daw::make_unique<ast::ASTNodeBlock>( );
 			}
@@ -1249,11 +1284,25 @@ namespace daw::basically::parser {
 			return result;
 		}
 
+		/// Remembers a VAR or parameter, to warn if nothing uses it.  Those of the
+		/// prelude and the libraries that come with the compiler are not looked at
+		constexpr void note_local( parser_state &state, std::string name, LexValue const &token,
+		                           lexer_range const &after, bool is_parameter ) {
+			if( not ast::is_system( state.file ) and name != "_" and not name.starts_with( "$" ) ) {
+				state.unchecked_locals.push_back( { std::move( name ), is_parameter,
+				                                    impl::source_location{ token.line, token.column, state.file },
+				                                    after.data( ) } );
+			}
+		}
+
 		/// VAR ident = expression, or VAR ident AS Type.  VAR has been consumed
 		[[nodiscard]] constexpr ast::ASTNodeStatementVarPtr
 		parse_statement_var( lexer_range &lex_parts, parser_state &state ) {
+			auto const token = lex_parts[0];
 			auto ident = daw::make_unique<ast::ASTNodeIdentifier>(
 			  expect_identifier( lex_parts, "Expected identifier after VAR" ) );
+			daw_fail_if( ident->identifier_name == "_",
+			             "VAR cannot declare _.  Write _ = value to ignore a value" );
 			// From the next statement on, but its own value can use what it hides
 			auto const name = ident->identifier_name;
 			ast::ASTNodeStatementVarPtr result;
@@ -1268,6 +1317,7 @@ namespace daw::basically::parser {
 				  parse_expression<LexTypes::EndOfLine, LexTypes::EndOfFile>( lex_parts, state ) );
 			}
 			state.add_local( name );
+			note_local( state, name, token, lex_parts, false );
 			return result;
 		}
 
@@ -1393,8 +1443,12 @@ namespace daw::basically::parser {
 				return daw::make_unique<ast::ASTNodeIdentifier>( name );
 			};
 
-			auto counter_name =
-			  expect_identifier( lex_parts, "Expected counter name after FOR" );
+			auto counter_text = std::string( expect_identifier( lex_parts, "Expected counter name after FOR" ) );
+			if( counter_text == "_" ) {
+				// The loop itself uses its counter, under a name nothing else can
+				counter_text = state.ignored_name( );
+			}
+			auto const counter_name = daw::string_view( counter_text.data( ), counter_text.size( ) );
 			expect( lex_parts, LexTypes::Equal, "Expected = after FOR loop counter" );
 			auto first_expr = parse_expression<LexTypes::To>( lex_parts, state );
 			state.add_local( std::string( counter_name ) );
@@ -1514,11 +1568,14 @@ namespace daw::basically::parser {
 		parse_statement_loop_for_each( lexer_range &lex_parts,
 		                               parser_state &state ) {
 			auto const scope_of_locals = locals_scope( state );
-			auto element =
-			  expect_identifier( lex_parts, "Expected element name after FOREACH" );
+			auto const scope_of_unused = unused_scope( state, lex_parts );
+			auto const token = lex_parts[0];
+			auto const element =
+			  std::string( expect_identifier( lex_parts, "Expected element name after FOREACH" ) );
 			expect( lex_parts, LexTypes::In, "Expected IN in FOREACH loop" );
 			auto group = parse_expression<LexTypes::EndOfLine>( lex_parts, state );
-			state.add_local( std::string( element ) );
+			state.add_local( element );
+			note_local( state, element, token, lex_parts, false );
 			expect( lex_parts, LexTypes::EndOfLine,
 			        "Expected end of line at end of FOREACH statement" );
 			auto loop_body = parse_loop_body<LexTypes::Next>( lex_parts, state );
@@ -1666,11 +1723,13 @@ namespace daw::basically::parser {
 			    lex_parts, state ) );
 			while( accept( lex_parts, LexTypes::Catch ) ) {
 				auto const catch_locals = locals_scope( state );
+				auto const catch_unused = unused_scope( state, lex_parts );
 				auto c = daw::make_unique<ast::ASTNodeCatch>( );
 				if( accept( lex_parts, LexTypes::LeftBracket ) ) {
-					c->variable =
-					  expect_identifier( lex_parts, "Expected error variable in CATCH" );
+					auto const token = lex_parts[0];
+					c->variable = expect_identifier( lex_parts, "Expected error variable in CATCH" );
 					state.add_local( std::string( c->variable ) );
+					note_local( state, std::string( c->variable ), token, lex_parts, false );
 					if( accept( lex_parts, LexTypes::As ) ) {
 						c->type = parse_type( lex_parts, state );
 					}
@@ -1728,6 +1787,14 @@ namespace daw::basically::parser {
 		/// An assignment, target = expression, or an expression such as a call
 		[[nodiscard]] constexpr ast::ASTNodePtr
 		parse_statement_expression( lexer_range &lex_parts, parser_state &state ) {
+			// _ = value evaluates it and ignores it
+			if( lex_parts.size( ) > 1 and is_word( lex_parts[0], "_" ) and lex_parts[1].type == LexTypes::Equal ) {
+				lex_parts.remove_prefix( 2 );
+				auto value = parse_expression<LexTypes::EndOfLine, LexTypes::EndOfFile>( lex_parts, state );
+				expect_end_of_statement( lex_parts );
+				value->is_discarded = true;
+				return value;
+			}
 			auto lhs = parse_unary( lex_parts, state );
 			if( accept( lex_parts, LexTypes::Equal ) ) {
 				daw_fail_if( not is_assignable( lhs.get( ) ),
@@ -2062,10 +2129,12 @@ namespace daw::basically::parser {
 				if( is_pack ) {
 					lex_parts.remove_prefix( 3 );
 				}
+				auto const token = lex_parts[0];
 				auto param = daw::make_unique<ast::ASTNodeStatementFunctionParam>(
 				  expect_identifier( lex_parts, "Expected parameter name" ) );
 				locate( param, param_line, state );
 				state.add_local( param->name );
+				note_local( state, param->name, token, lex_parts, true );
 				param->is_pack = is_pack;
 				skip_newlines( lex_parts );
 				if( accept( lex_parts, LexTypes::As ) ) {
@@ -2225,6 +2294,7 @@ namespace daw::basically::parser {
 		[[nodiscard]] constexpr ast::ASTNodeExpressionPtr
 		parse_lambda( lexer_range &lex_parts, parser_state &state, bool is_unsafe ) {
 			auto const scope_of_locals = locals_scope( state );
+			auto const scope_of_unused = unused_scope( state, lex_parts );
 			auto const line = lex_parts[0].line;
 			bool const is_macro = is_macro_keyword( lex_parts[0] );
 			expect( lex_parts, LexTypes::Function, "Expected FUNCTION" );
@@ -2285,6 +2355,7 @@ namespace daw::basically::parser {
 		parse_statement_function( lexer_range &lex_parts, parser_state &state,
 		                          ast::Access access, bool is_unsafe, bool is_macro = false ) {
 			auto const scope_of_locals = locals_scope( state );
+			auto const scope_of_unused = unused_scope( state, lex_parts );
 			auto const line = lex_parts[0].line;
 			auto func = daw::make_unique<ast::ASTNodeStatementFunctionUser>(
 			  expect_identifier( lex_parts, "Expected function name" ) );
@@ -2341,6 +2412,7 @@ namespace daw::basically::parser {
 		parse_statement_operator( lexer_range &lex_parts, parser_state &state,
 		                          bool is_builtin, bool is_unsafe, bool in_class ) {
 			auto const scope_of_locals = locals_scope( state );
+			auto const scope_of_unused = unused_scope( state, lex_parts );
 			auto const line = lex_parts[0].line;
 			auto name = parse_operator_name( lex_parts );
 			auto func = daw::make_unique<ast::ASTNodeStatementFunctionUser>( name );
@@ -3511,6 +3583,7 @@ namespace daw::basically::parser {
 			state.asm_count = asm_count;
 			register_builtin_operators( state );
 			parse_unit( all, unit, parsed, state, *result );
+			all.warnings.insert( all.warnings.end( ), state.warnings.begin( ), state.warnings.end( ) );
 			asm_count = state.asm_count;
 			for( auto &node : state.generated ) {
 				generated.push_back( std::move( node ) );
@@ -3524,6 +3597,16 @@ namespace daw::basically::parser {
 		for( auto &node : generated ) {
 			result->append( std::move( node ) );
 		}
+		std::ranges::sort( all.warnings, { }, []( parse_warning const &w ) {
+			return std::tuple( w.where.file, w.where.line, w.where.column );
+		} );
+		// A FOR loop parses its TO and STEP twice, which finds what is in them twice
+		auto const repeats = std::ranges::unique( all.warnings, []( parse_warning const &l, parse_warning const &r ) {
+			return std::tuple( l.where.file, l.where.line, l.where.column ) ==
+			         std::tuple( r.where.file, r.where.line, r.where.column ) and
+			       l.message == r.message;
+		} );
+		all.warnings.erase( repeats.begin( ), repeats.end( ) );
 		return result;
 	}
 } // namespace daw::basically::parser

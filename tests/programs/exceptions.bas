@@ -88,7 +88,7 @@ endfunction
 
 function Catching( key as String )
 	try
-		Lookup( key )
+		_ = Lookup( key )
 		std.io.println( "  found {}", key )
 	catch( e as NotFound )
 		std.io.println( "  not found {}", e.key )
@@ -99,7 +99,7 @@ endfunction
 
 function RethrowAll( ) as Int64
 	try
-		Lookup( "missing" )
+		_ = Lookup( "missing" )
 	catch
 		std.io.println( "  passing it on" )
 		throw
@@ -110,13 +110,14 @@ endfunction
 function FinallyOnReturn( ) as Int64
 	try
 		var t = Tracked( "returning" )
+		_ = t
 		return 5
 	finally
 		std.io.println( "  finally after return" )
 	endtry
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	std.io.println( "by type:" )
 	Catching( "here" )
 	Catching( "missing" )
@@ -124,7 +125,7 @@ function Main( args as String[] ) as Int32
 
 	std.io.println( "rethrow:" )
 	try
-		RethrowAll( )
+		_ = RethrowAll( )
 	catch( e as NotFound )
 		std.io.println( "  outer caught {}", e.key )
 	endtry
@@ -142,41 +143,44 @@ function Main( args as String[] ) as Int32
 	next
 	try
 		try
-			Lookup( "bad" )
+			_ = Lookup( "bad" )
 		finally
 			std.io.println( "  inner finally while leaving" )
 		endtry
-	catch( e as ErrorType )
+	catch( _ as ErrorType )
 		std.io.println( "  caught after finally" )
 	endtry
 
 	std.io.println( "constructor:" )
 	try
 		var f = Fails( "constructor failed" )
+		_ = f
 	catch( e as String )
 		std.io.println( "  {}", e )
 	endtry
 
 	std.io.println( "arguments:" )
 	try
-		Keep( Tracked( "argument" ), Lookup( "missing" ) )
-	catch( e as NotFound )
+		_ = Keep( Tracked( "argument" ), Lookup( "missing" ) )
+	catch( _ as NotFound )
 		std.io.println( "  caught" )
 	endtry
 
 	std.io.println( "result:" )
 	try
 		var r = Built( true )
-	catch( e as Int64 )
+		_ = r
+	catch( _ as Int64 )
 		std.io.println( "  no result" )
 	endtry
 	var r = Built( false )
+	_ = r
 
 	std.io.println( "in catch:" )
 	try
 		try
 			throw 1.5
-		catch( e as Float64 )
+		catch( _ as Float64 )
 			std.io.println( "  first" )
 			throw "second"
 		finally

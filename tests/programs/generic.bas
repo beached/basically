@@ -4,7 +4,7 @@ function Twice( value )
 	return value + value
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var small = Twice( Int8( 10 ) )
 	var big = Twice( 11 )
 	return ( small + big ) as Int32

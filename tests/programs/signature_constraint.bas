@@ -35,20 +35,20 @@ function Start( T as Type const ) as T where not std.refl.valid( Zero( T ) )
 	return T( ) + 5
 endfunction
 
-function Kind( of T )( x as T, y as T.Element ) as String
+function Kind( of T )( _ as T, _ as T.Element ) as String
 	return "element"
 endfunction
 
-function Kind( x, y ) as String
+function Kind( _, _ ) as String
 	return "other"
 endfunction
 
 ' In what the result is worked out from, and through another ALIAS
-function Unit( of T )( x as T ) as std.refl.typeof( std.refl.value( T.Rules.Unit ) + 1 )
+function Unit( of T )( _ as T ) as std.refl.typeof( std.refl.value( T.Rules.Unit ) + 1 )
 	return 3
 endfunction
 
-function Unit( x ) as String
+function Unit( _ ) as String
 	return "none"
 endfunction
 
@@ -59,7 +59,7 @@ class Holder( of T )
 	function Holder( )
 	endfunction
 
-	function Holder( first as T.Element, second as T.Element )
+	function Holder( _ as T.Element, _ as T.Element )
 		how = "made"
 		count = 2
 	endfunction
@@ -75,7 +75,7 @@ function Limit( T as Type const, x as Int64[const T.limit] ) as Int64
 	return x.size( ) + 1
 endfunction
 
-function Make( T as Type const, text as String ) as String
+function Make( _ as Type const, text as String ) as String
 	return text
 endfunction
 
@@ -83,7 +83,7 @@ function Make( T as Type const, n as T.Element ) as T.Element
 	return n * 2
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	std.io.println( "{} {}", Start( Has ), Start( Int64 ) )
 	std.io.println( "{} {} {}", std.refl.valid( Zero( Has ) ), std.refl.valid( Zero( Point ) ), std.refl.valid( Zero( Int64[] ) ) )
 	std.io.println( "{} {}", Kind( Has( ), 1 as Int32 ), Kind( Point( ), 1 as Int32 ) )

@@ -8,9 +8,12 @@
 
 #pragma once
 
+#include "daw/basically/sources.h"
 #include "daw/basically/ast.h"
 #include "operator_type.h"
 
+#include <string_view>
+#include <format>
 #include <daw/daw_not_null.h>
 #include <daw/daw_string_view.h>
 #include <daw/vector.h>
@@ -208,6 +211,25 @@ namespace daw::basically::parser {
 		/// the highest value of the type that Name is
 		std::set<std::string> alias_names{ };
 
+		/// A variable or parameter of a block still being parsed, which has not
+		/// been looked at for a use
+		struct declared_local {
+			std::string name;
+			bool is_parameter;
+			impl::source_location where;
+			/// The tokens after its declaration
+			LexValue const *first;
+		};
+		std::vector<declared_local> unchecked_locals{ };
+		/// The variables and parameters that are never used
+		std::vector<parse_warning> warnings{ };
+		std::size_t ignored_count = 0;
+
+		/// The name of a FOR counter written _, which nothing else can refer to
+		[[nodiscard]] std::string ignored_name( ) {
+			return std::format( "$ignored.{}", ignored_count++ );
+		}
+
 		void add_local( std::string name ) {
 			type_names.erase( name );
 			alias_names.erase( name );
@@ -245,6 +267,51 @@ namespace daw::basically::parser {
 		constexpr void exit_class( daw::string_view name ) {
 			assert( current_class == name );
 			current_class = { };
+		}
+	};
+
+	/// Warns of the variables and parameters declared while this exists that no
+	/// later token names.  Looking at the tokens, not the checked program, finds
+	/// a use in code made for one type, or left out for this target
+	struct unused_scope {
+		parser_state &state;
+		lexer_range const &lex_parts;
+		std::size_t first_local;
+
+		explicit unused_scope( parser_state &s, lexer_range const &parts )
+		  : state( s )
+		  , lex_parts( parts )
+		  , first_local( s.unchecked_locals.size( ) ) {}
+
+		~unused_scope( ) {
+			auto const *const last = lex_parts.data( );
+			while( state.unchecked_locals.size( ) > first_local ) {
+				auto const &local = state.unchecked_locals.back( );
+				if( not is_named( local.name, local.first, last ) ) {
+					state.warnings.push_back( parse_warning{
+					  local.is_parameter
+					    ? std::format( "The parameter {0} is never used.  Name it _ if that is meant", local.name )
+					    : std::format( "The variable {0} is never used.  Write _ = {0} if that is meant", local.name ),
+					  local.where } );
+				}
+				state.unchecked_locals.pop_back( );
+			}
+		}
+
+		unused_scope( unused_scope const & ) = delete;
+		unused_scope &operator=( unused_scope const & ) = delete;
+
+	private:
+		[[nodiscard]] static bool is_named( std::string_view name, LexValue const *first, LexValue const *last ) {
+			for( auto const *it = first; it < last; ++it ) {
+				// After one . is a member's name; after ... is a pack being passed on.
+				// A declaration has a token before it, so it[-2] exists
+				if( it->type == LexTypes::Identifier and std::string_view( it->part.data( ), it->part.size( ) ) == name and
+				    ( it[-1].type != LexTypes::Dot or it[-2].type == LexTypes::Dot ) ) {
+					return true;
+				}
+			}
+			return false;
 		}
 	};
 

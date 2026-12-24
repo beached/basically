@@ -1,7 +1,7 @@
 ' EXPECT: exit 0
 ' FLAGS: -fwrapv
 ' Unary minus flips the sign of floats, even of 0.0, and wraps integers
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var zero = 0.0
 	var negative = -zero
 	if negative as String <> "-0.0" or ( -negative ) as String <> "0.0" then

@@ -21,7 +21,7 @@ function Bump( c as Counter mutable )
 	c.Bump( )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var a = {1, 2, 3, 4}
 	if Total( a ) <> 10 then
 		return 1

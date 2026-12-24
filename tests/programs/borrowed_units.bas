@@ -9,7 +9,7 @@ function Same( units as Char8[], text as String ) as Boolean
 	return String( units ) = text
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var original = "abcd".code_units( )
 	var x = 120 as Char8
 	var a = original

@@ -16,7 +16,7 @@ function Join( parts as String[] ) as String
 	return result
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var big = 9223372036854775807
 	var small = -big - 1
 	std.io.println( Join( { 0 as String, 7 as String, -42 as String, big as String, small as String } ) )

@@ -56,7 +56,7 @@ function Total( r as Range ) as Int64
 	return total
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	if Total( Range( 1, 4 ) ) <> 10 then
 		return 1
 	endif

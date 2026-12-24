@@ -98,7 +98,7 @@ function Use( text as String, f ) as String
 	return before + "/" + text
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var double = function( x ) x * 2
 	std.io.println( double( 21 ) as String )
 	std.io.println( Apply( function( x as Int64 ) x + 1, 41 ) as String )
@@ -107,8 +107,8 @@ function Main( args as String[] ) as Int32
 	std.io.println( total as String )
 	var c1 = MakeCounter( )
 	var c2 = MakeCounter( )
-	c1( )
-	c1( )
+	_ = c1( )
+	_ = c1( )
 	std.io.println( "{} {}", c1( ), c2( ) )
 	' A lambda sees later changes; a copy has its own variables
 	var limit = 3

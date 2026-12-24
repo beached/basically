@@ -13,7 +13,7 @@ function Units( s as String, expected as Int32[] ) as Boolean
 	return true
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	if not Units( "\a\b\t\n\v\f\r", { 7, 8, 9, 10, 11, 12, 13 } ) then
 		return 1
 	endif

@@ -54,7 +54,7 @@ function Same( a, b ) as Boolean
 	return a = b
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var kind = TokenKind.comma
 	std.io.println( "{} {}", kind, kind as String )
 	std.io.println( "{} {} {}", After( kind ) as Int32, Status.big as Int32, Status.failed as Int64 )

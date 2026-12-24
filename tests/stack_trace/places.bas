@@ -33,7 +33,8 @@ endfunction
 function Again( ) as Int64
 	try
 		var o = Order( 4 )
-	catch( e as Mine )
+		_ = o
+	catch( _ as Mine )
 		throw
 	finally
 		std.io.println( "finally" )
@@ -44,7 +45,7 @@ endfunction
 function Caught( ) as Int64
 	try
 		return Again( )
-	catch( e )
+	catch( _ )
 		throw
 	endtry
 endfunction
@@ -53,14 +54,15 @@ endfunction
 function Other( ) as Int64
 	try
 		return Again( )
-	catch( e as Mine )
+	catch( _ as Mine )
 		throw Mine( "other" )
 	endtry
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	try
 		var o = Order( 3 )
+		_ = o
 	catch( e as Mine )
 		Show( e )
 	endtry

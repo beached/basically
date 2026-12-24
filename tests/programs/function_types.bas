@@ -70,7 +70,7 @@ function Total( of T )( s as Stack( of T ) ) as T
 	return t
 endfunction
 
-function Same( of T )( a as T, b as T ) as String
+function Same( of T )( _ as T, _ as T ) as String
 	return std.refl.typename( T )
 endfunction
 
@@ -84,31 +84,31 @@ function Swap( of T )( a as T mutable, b as T mutable )
 	b = t
 endfunction
 
-function Kind( x ) as String
+function Kind( _ ) as String
 	return "untyped"
 endfunction
 
-function Kind( of T )( x as T ) as String
+function Kind( of T )( _ as T ) as String
 	return "any"
 endfunction
 
-function Kind( of T )( x as T[] ) as String
+function Kind( of T )( _ as T[] ) as String
 	return "array of " + std.refl.typename( T )
 endfunction
 
-function Kind( of T )( x as Stack( of T ) ) as String
+function Kind( of T )( _ as Stack( of T ) ) as String
 	return "stack of " + std.refl.typename( T )
 endfunction
 
-function Kind( x as String ) as String
+function Kind( _ as String ) as String
 	return "string"
 endfunction
 
-function Sort( of T )( x as T[] ) as Sorted( of T ) where IsOrdered( T )
+function Sort( of T )( _ as T[] ) as Sorted( of T ) where IsOrdered( T )
 	return Sorted( of T )( )
 endfunction
 
-function Sort( of T )( x as T[] ) as Int32
+function Sort( of T )( _ as T[] ) as Int32
 	return 7
 endfunction
 
@@ -141,7 +141,7 @@ function Fixed( of T )( x as T[const 3] ) as T
 	return x[2]
 endfunction
 
-function Count( of T )( ...rest as T ) as String
+function Count( of T )( ..._ as T ) as String
 	return std.refl.typename( T )
 endfunction
 
@@ -149,7 +149,7 @@ operator =( of T )( a as Stack( of T ), b as Stack( of T ) ) as Boolean
 	return a.all( ).size( ) = b.all( ).size( )
 endoperator
 
-function Later( of T )( a as T, n as Int32 = 4 ) as Int32
+function Later( of T )( _ as T, n as Int32 = 4 ) as Int32
 	return n
 endfunction
 
@@ -161,7 +161,7 @@ endnamespace
 
 alias Sum = Total
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var s as Stack( of Int64 )
 	s.Push( 3 )
 	s.Push( 4 )

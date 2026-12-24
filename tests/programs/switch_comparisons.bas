@@ -22,7 +22,7 @@ function Band( x as Float64 ) as Int32
 	endswitch
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	if Pick( 5, 5 ) <> 1 or Pick( 6, 5 ) <> 2 or Pick( -6, 5 ) <> 3 then
 		return 1
 	endif

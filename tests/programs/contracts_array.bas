@@ -14,7 +14,7 @@ function Change( xs as Int32[] ) as Int32
 	return xs[0]
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var a = Int32[1]
 	a[0] = 5
 	var r = Change( a )

@@ -13,7 +13,7 @@ function Pair( a, b )
 	return {a, b}
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	if Sum( {1, 2, 3} ) <> 6 or Sum( {1.5, 2.5} ) <> 4.0 then
 		return 1
 	endif

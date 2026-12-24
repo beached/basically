@@ -2,7 +2,7 @@
 ' OUTPUT: -42 -1.25 -inf
 ' A minus sign before a number is part of the literal, so AS converts the
 ' negative value
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	std.io.println( "{} {} {}", -42, -1.25, -inf )
 	var a = -128 as Int8
 	var b = -9223372036854775808

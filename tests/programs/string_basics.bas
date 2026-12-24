@@ -19,7 +19,7 @@ function Longer( text as String ) as Int64
 	return text.size( )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var empty as String
 	if empty.size( ) <> 0 or empty <> "" then
 		return 1

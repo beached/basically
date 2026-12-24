@@ -7,7 +7,7 @@ class Raw
 	unsafe function Raw( )
 	endfunction
 
-	unsafe function Raw( other as Raw )
+	unsafe function Raw( _ as Raw )
 	endfunction
 endclass
 
@@ -18,11 +18,11 @@ class Holder( of T ) unsafe sendable
 	unsafe function Holder( )
 	endfunction
 
-	unsafe function Holder( other as Holder( of T ) )
+	unsafe function Holder( _ as Holder( of T ) )
 	endfunction
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	std.io.println( "{}{}", std.refl.sendable( Holder( of Int64 ) ), std.refl.sendable( Holder( of Raw ) ) )
 	return 0
 endfunction

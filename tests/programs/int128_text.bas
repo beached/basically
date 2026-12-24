@@ -29,7 +29,7 @@ endfunction
 const highest = Highest( )
 const known = Highest( ) as String
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var one = 1 as UInt128
 	std.io.println( "{} {} {} {} {}", 0 as Int128, 0 as UInt128, 5 as UInt128, -5 as Int128, -42 as Int128 )
 	std.io.println( highest as String )

@@ -107,7 +107,7 @@ function Longest( T as Type const ) as Int64
 	return T.Rules.longest
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var v = Counter.Value( 5 )
 	std.io.println( "{} {}", v, std.refl.typename( v ) )
 	var c as Counter

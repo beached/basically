@@ -73,7 +73,7 @@ class DefaultValid
 	endfunction
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var list = BoundedList( 2 )
 	list.push_or_clamp( 10 )
 	list.push_or_clamp( 20 )

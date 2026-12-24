@@ -24,7 +24,7 @@ function Pong( n as Int64 )
 	Ping( n - 1 )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	Count( 2 )
 	Ping( 1 )
 	return 0

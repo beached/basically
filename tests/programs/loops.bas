@@ -1,5 +1,5 @@
 ' EXPECT: exit 30
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var n = Int32( 0 )
 	while n < 10
 		n = n + 1

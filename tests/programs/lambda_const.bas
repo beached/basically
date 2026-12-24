@@ -7,7 +7,7 @@ import std.task
 ' A lambda can use a local CONST, which it does not capture
 const top = 4
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	const a = 5
 	const b = 1.5
 	const c = true

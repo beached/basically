@@ -3,7 +3,7 @@
 ' A key that a map does not have
 import std.hash_map
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var ages as std.HashMap( of String, Int64 )
 	ages["Ann"] = 41
 	std.io.println( ages["Bob"] )

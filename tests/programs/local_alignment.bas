@@ -16,7 +16,7 @@ endclass
 class Empty
 endclass
 
-unsafe function Main( args as String[] ) as Int32
+unsafe function Main( ) as Int32
 	var foo as UInt8 align( 8 )
 	var address = FillByte( foo, 42 as Int32, 1 as UInt64 )
 	if std.sys.address( address ) % 8 <> 0 or foo <> 42 then
@@ -32,6 +32,7 @@ unsafe function Main( args as String[] ) as Int32
 		return 3
 	endif
 	var empty as Empty align( 64 )
+	_ = empty
 	var no_capture = function( ) 44
 	if no_capture( ) <> 44 then
 		return 4

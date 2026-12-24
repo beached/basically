@@ -25,7 +25,7 @@ function Handled( n as Int64 )
 	endif
 	try
 		Fail( 3 )
-	catch( e as Int64 )
+	catch( _ as Int64 )
 	endtry
 endfunction
 
@@ -51,7 +51,7 @@ function Cleans( n as Int64 )
 	finally
 		try
 			Handled( 4 )
-		catch( e as Int64 )
+		catch( _ as Int64 )
 		endtry
 		std.io.println( "finally ran" )
 	endtry
@@ -66,7 +66,7 @@ function Rethrows( n as Int64 ) as Int64
 	endtry
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	try
 		Handled( 0 )
 		std.io.println( "kept {}", 1 )
@@ -93,6 +93,7 @@ function Main( args as String[] ) as Int32
 		var good = std.task.run( function( ) Value( 0 ) )
 		' Never waited for, so it is destroyed without its result being taken
 		var unused = std.task.run( function( ) Text( 0 ) )
+		_ = unused
 		std.io.println( "task {}", std.task.wait( good ) )
 		var bad = std.task.run( function( ) Value( 6 ) )
 		std.io.println( "not reached {}", std.task.wait( bad ) )

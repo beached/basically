@@ -8,7 +8,7 @@ function Close(estimate as Float32, value as Float32) as Boolean
     return std.math.abs(estimate - exact) <= exact * (0.01 as Float32)
 endfunction
 
-function Main(args as String[]) as Int32
+function Main( ) as Int32
     var one = Close(std.math.reciprocal_sqrt_estimate(4.0 as Float32), 4.0 as Float32)
 
     var two = std.math.reciprocal_sqrt_estimate(simd.Float32x2(4.0, 9.0))

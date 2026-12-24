@@ -1,6 +1,6 @@
 ' EXPECT: exit 0
 ' Creating arrays, literals, and reading and writing elements
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var a = Int32[3]
 	if a.size( ) <> 3 or a[0] <> 0 or a[2] <> 0 then
 		return 1

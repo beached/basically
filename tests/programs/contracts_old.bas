@@ -49,7 +49,7 @@ function ResizeAndRead( n as Int64 ) as Int64
 	return std.read_as( Int64, bytes, 0 )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	if PushAndRead( 77 ) <> 77 then
 		return 1
 	endif

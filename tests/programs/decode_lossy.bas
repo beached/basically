@@ -10,7 +10,7 @@ function Decode( values as Int32[] ) as String
 	return __DecodeLossy( units )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	if __DecodeLossy( Char8[0] ) <> "" or Decode( { 97, 195, 169 } ) <> "aé" then
 		return 1
 	endif

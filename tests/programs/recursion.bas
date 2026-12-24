@@ -6,6 +6,6 @@ function Factorial( n as Int32 ) as Int32
 	return n * Factorial( n - 1 )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	return Factorial( 5 )
 endfunction

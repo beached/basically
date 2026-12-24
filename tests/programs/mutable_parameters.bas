@@ -16,7 +16,7 @@ function Twice( value as Int32 mutable )
 	Bump( value, value )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var n = Int32( 1 )
 	var by = Int32( 4 )
 	Bump( n, by )

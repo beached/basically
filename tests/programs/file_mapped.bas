@@ -59,6 +59,7 @@ endfunction
 function Fails( path as String, with_code as Boolean )
 	try
 		var f = io.MappedFile( path )
+		_ = f
 		io.println( "never" )
 	catch( e as ErrorType )
 		if with_code then
@@ -69,7 +70,7 @@ function Fails( path as String, with_code as Boolean )
 	endtry
 endfunction
 
-unsafe function Main( args as String[] ) as Int32
+unsafe function Main( ) as Int32
 	var path = TestPath( )
 	io.write_text( path, "42 one\ntwo\n\0" )
 	Describe( path )

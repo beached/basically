@@ -9,9 +9,10 @@ endclass
 function Fail( )
 	Post( false )
 	var g = Guard( )
+	_ = g
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	Fail( )
 	return 0
 endfunction

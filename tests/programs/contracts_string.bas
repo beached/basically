@@ -19,7 +19,7 @@ function NonEmpty( s as String ) as String
 	return s
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var ascii = "hello"
 	var short_utf8 = "éaé"
 	var long_utf8 = "éaéaéaéaéaéaéaéaéaéaéaéaé"

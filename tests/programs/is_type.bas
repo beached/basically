@@ -17,7 +17,7 @@ function Bits( value )
 	return Int32( 8 )
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	if Bits( UInt32( 7 ) ) <> 3 or Bits( 2.5 ) <> -1 or Bits( Int8( 1 ) ) <> 8 then
 		return 1
 	endif

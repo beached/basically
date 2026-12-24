@@ -43,11 +43,11 @@ endfunction
 class Slot
 	var item = Tracked( "slot" )
 
-	operator []( index as Int64 ) as Tracked
+	operator []( _ as Int64 ) as Tracked
 		return item
 	endoperator
 
-	operator []=( index as Int64, value as Tracked )
+	operator []=( _ as Int64, value as Tracked )
 		item = value
 	endoperator
 endclass
@@ -93,6 +93,7 @@ endfunction
 ' Moved into a variable that already holds an object
 function Into( )
 	var kept = Tracked( "kept" )
+	_ = kept
 	var x = Tracked( "old" )
 	var y = Tracked( "moved" )
 	x = y
@@ -104,9 +105,10 @@ function Set( )
 	var v = Tracked( "put" )
 	slot[0] = v
 	var first = Tracked( "first" )
+	_ = first
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	Reuse( )
 	Same( )
 	Switched( 1 )
@@ -117,5 +119,6 @@ function Main( args as String[] ) as Int32
 	Into( )
 	Set( )
 	var zero = Tracked( "zero" )
+	_ = zero
 	return 0
 endfunction

@@ -37,14 +37,14 @@ declare function MixedFromC lib "c" alias "memcpy" ( dest as Mixed mutable, sour
 ' The bytes of a C struct, through C memory
 unsafe function BytesOf( m as Mixed ) as UInt8[]
 	var memory = calloc( 1, 12 )
-	MixedToC( memory, m, 12 )
+	_ = MixedToC( memory, m, 12 )
 	var result as UInt8[]
 	copy_from_handle( memory, 12, result )
 	free( memory )
 	return result
 endfunction
 
-unsafe function Main( args as String[] ) as Int32
+unsafe function Main( ) as Int32
 	' C fills it in
 	var now as TimeVal
 	var noZone as Handle
@@ -70,9 +70,9 @@ unsafe function Main( args as String[] ) as Int32
 	var changed as Mixed
 	changed.b = 7
 	changed.flag = false
-	MixedToC( memory, changed, 12 )
+	_ = MixedToC( memory, changed, 12 )
 	var copy as Mixed
-	MixedFromC( copy, memory, 12 )
+	_ = MixedFromC( copy, memory, 12 )
 	if copy.b <> 7 or copy.flag or copy.c <> 3 as UInt8 then
 		return 5
 	endif
@@ -83,7 +83,7 @@ unsafe function Main( args as String[] ) as Int32
 	points[1].x = 10
 	points[2].y = 20
 	var raw = calloc( 3, 8 )
-	PointsToC( raw, points, 24 )
+	_ = PointsToC( raw, points, 24 )
 	var ints as Int32[]
 	copy_from_handle( raw, 6, ints )
 	var back as Point[]
@@ -97,7 +97,7 @@ unsafe function Main( args as String[] ) as Int32
 	var line as Line
 	line.finish.y = 9
 	var nested = calloc( 1, 20 )
-	LineToC( nested, line, 20 )
+	_ = LineToC( nested, line, 20 )
 	copy_from_handle( nested, 5, ints )
 	free( nested )
 	if ints[3] <> 9 or ints[4] <> &H3FC00000 then

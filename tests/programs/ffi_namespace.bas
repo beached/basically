@@ -17,11 +17,11 @@ endnamespace
 unsafe function Now( ) as Int64
 	var tv as clib.TimeVal
 	var tz as Handle
-	clib.gettimeofday( tv, tz )
+	_ = clib.gettimeofday( tv, tz )
 	return tv.seconds
 endfunction
 
-unsafe function Main( args as String[] ) as Int32
+unsafe function Main( ) as Int32
 	std.io.println( clib.abs( -5 ) as String )
 	std.io.println( clib.Absolute( -7 ) as String )
 	if Now( ) < 1000000 then

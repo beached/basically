@@ -14,7 +14,7 @@ class Guard
 	endfunction
 endclass
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	if true then
 		var guards = Guard[3]
 		guards[1].Arm( )

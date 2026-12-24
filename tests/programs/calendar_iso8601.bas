@@ -20,7 +20,7 @@ function Read( text as String, expected as SysMilliseconds, ok as Boolean )
 	endif
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var nothing = SysMilliseconds( )
 	Read( "2018-01-02T01:02:03.343Z", cal.YearMonthDay( 2018, 1, 2 ) as std.time.SysDays + std.time.Milliseconds( 3723343 ), true )
 	Read( "2018-01-02T01:02:03.343+0000", nothing, false )
@@ -89,7 +89,7 @@ function Main( args as String[] ) as Int32
 	var local = std.time.LocalSeconds( )
 	var system = std.time.SysSeconds( )
 	var offset = std.time.parse_iso8601( "2018-01-02T01:02:03+01:30", local ).offset( )
-	std.time.parse_iso8601( "2018-01-02T01:02:03+01:30", system )
+	_ = std.time.parse_iso8601( "2018-01-02T01:02:03+01:30", system )
 	std.io.println( "{} +{} {}", local, offset, system )
 	var date = cal.YearMonthDay( )
 	var fine = std.time.TimePoint( )
@@ -100,11 +100,11 @@ function Main( args as String[] ) as Int32
 endfunction
 
 function ReadDate( date as cal.YearMonthDay mutable ) as cal.YearMonthDay
-	std.time.parse_iso8601( "20180102", date )
+	_ = std.time.parse_iso8601( "20180102", date )
 	return date
 endfunction
 
 function ReadFine( time as std.time.TimePoint mutable ) as std.time.TimePoint
-	std.time.parse_iso8601( "2018-01-02T01:02:03.123456789Z", time )
+	_ = std.time.parse_iso8601( "2018-01-02T01:02:03.123456789Z", time )
 	return time
 endfunction

@@ -26,7 +26,7 @@ function Below( n as Int128 const ) as Boolean
 	return n < -9223372036854775808 as Int128
 endfunction
 
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	std.io.println( "{} {} {}", seven, low8, low64 )
 	var text = ""
 	if seven = -7 then

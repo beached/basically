@@ -1,6 +1,6 @@
 ' EXPECT: exit 0
 ' The elements of a String are graphemes, however they are written
-function Main( args as String[] ) as Int32
+function Main( ) as Int32
 	var composed = "\u00E9"
 	var combining = "e\u0301"
 	if composed.size( ) <> 1 or combining.size( ) <> 1 then
