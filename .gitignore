@@ -85,6 +85,9 @@ bower_components/
 build/
 ClientBin/
 cmake-build-*/
+cmake-build/
+build-*/
+test_data/
 CMakeFiles/
 CMakeSettings.json
 csx/
@@ -134,3 +137,4 @@ _ReSharper*/
 _TeamCity*
 _UpgradeReport_Files/
 ~$*
+*.profraw
