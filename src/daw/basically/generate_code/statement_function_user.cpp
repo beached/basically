@@ -627,7 +627,9 @@ namespace daw::basically::ast {
 				args.push_back( value );
 			}
 			if( state.passes_param( *adapter.params[0] ) ) {
-				args.push_back( object );
+				args.push_back( state.passes_param_by_value( adapter, *adapter.params[0] )
+				                  ? state.load_register_object( callable, object )
+				                  : object );
 			}
 			if( state.can_throw( adapter ) ) {
 				args.push_back( error );
@@ -1562,17 +1564,24 @@ namespace daw::basically::ast {
 			}
 		}
 		if( owner ) {
+			auto const owner_t = state.prog->types.find( owner->name, 0 );
 			// self's declaration is the function itself
 			if( state.passes_me( *this ) ) {
-				state.current_me = func->getArg( next_arg++ );
-				state.current_me->setName( "self" );
+				auto *arg = func->getArg( next_arg++ );
+				arg->setName( "self" );
+				if( state.passes_me_by_value( *this ) ) {
+					auto *slot = state.create_local( state.llvm_type( owner_t ), "self" );
+					state.store_register_object( owner_t, arg, slot );
+					state.current_me = slot;
+				} else {
+					state.current_me = arg;
+				}
 			} else {
-				state.current_me = stand_in( state.prog->types.find( owner->name, 0 ), "self" );
+				state.current_me = stand_in( owner_t, "self" );
 			}
 			state.storage[this] = state.current_me;
 			// Shown as the object, which self points to
-			state.debug_variable( *this, "self", state.prog->classes.at(
-			                                       state.prog->types.find( owner->name, 0 ) ).type,
+			state.debug_variable( *this, "self", state.prog->classes.at( owner_t ).type,
 			                      state.current_me, state.passes_me( *this ) ? next_arg : 0 );
 		}
 		state.scopes.clear( );
@@ -1594,6 +1603,13 @@ namespace daw::basically::ast {
 			}
 			auto *arg = func->getArg( next_arg++ );
 			arg->setName( param.name );
+			if( state.passes_param_by_value( *this, param ) ) {
+				auto *slot = state.create_local( state.llvm_type( param.checked_type ), param.name );
+				state.store_register_object( param.checked_type, arg, slot );
+				state.storage[&param] = slot;
+				state.debug_variable( param, param.name, param.checked_type, slot, next_arg );
+				continue;
+			}
 			if( check::is_object( param.checked_type ) and param.is_owned ) {
 				// The caller gave it its own object, which it destroys
 				state.storage[&param] = arg;

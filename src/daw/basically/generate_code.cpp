@@ -227,6 +227,105 @@ namespace daw::basically::compile {
 		return module->getDataLayout( ).getTypeAllocSize( class_type( t ) ) == 0;
 	}
 
+	bool generate_code_state::has_copy_constructor( check::TypePtr t ) const {
+		if( not t or not check::is_object( t ) ) {
+			return false;
+		}
+		if( check::is_array( t ) or check::is_fixed_array( t ) ) {
+			return has_copy_constructor( element_of( t ) );
+		}
+		auto const it = prog->classes.find( t );
+		if( it == prog->classes.end( ) ) {
+			return false;
+		}
+		if( it->second.copy_constructor ) {
+			return true;
+		}
+		return std::any_of( it->second.members.begin( ), it->second.members.end( ),
+		                    [&]( auto const *m ) { return has_copy_constructor( m->checked_type ); } );
+	}
+
+	bool generate_code_state::has_fixed_array( check::TypePtr t ) const {
+		if( not t or not check::is_object( t ) ) {
+			return false;
+		}
+		if( check::is_fixed_array( t ) ) {
+			return true;
+		}
+		if( check::is_array( t ) ) {
+			return false;
+		}
+		auto const it = prog->classes.find( t );
+		if( it == prog->classes.end( ) ) {
+			return false;
+		}
+		return std::any_of( it->second.members.begin( ), it->second.members.end( ),
+		                    [&]( auto const *m ) { return has_fixed_array( m->checked_type ); } );
+	}
+
+	llvm::Type *generate_code_state::register_object_type( check::TypePtr t ) {
+		if( not t or not check::is_class( t ) or is_empty_object( t ) or needs_destroy( t ) or
+		    not copyable( t ) or has_copy_constructor( t ) ) {
+			return nullptr;
+		}
+		auto const &layout = module->getDataLayout( );
+		auto *st = class_type( t );
+		auto const size = layout.getTypeAllocSize( st ).getFixedValue( );
+		auto const reg_bytes = layout.getPointerSize( );
+		if( size == 0 or size > 2 * reg_bytes ) {
+			return nullptr;
+		}
+		// If the struct has at most 2 scalar leaf fields, passing it directly lets
+		// LLVM place each field in its natural register class (GPR or FP/SIMD).
+		// With more fields (e.g. 4 Bytes), pack into 1-2 integer registers so LLVM
+		// does not expand each field into its own argument register
+		unsigned leaves = 0;
+		auto count_leaves = [&]( auto &self, llvm::Type *ty ) -> void {
+			if( leaves > 2 ) {
+				return;
+			}
+			if( auto *sub = llvm::dyn_cast<llvm::StructType>( ty ) ) {
+				for( auto *elem : sub->elements( ) ) {
+					self( self, elem );
+				}
+			} else if( auto *arr = llvm::dyn_cast<llvm::ArrayType>( ty ) ) {
+				if( arr->getNumElements( ) > 2 ) {
+					leaves = 3;
+					return;
+				}
+				for( std::uint64_t i = 0; i < arr->getNumElements( ); ++i ) {
+					self( self, arr->getElementType( ) );
+				}
+			} else {
+				++leaves;
+			}
+		};
+		count_leaves( count_leaves, st );
+		if( leaves <= 2 ) {
+			return st;
+		}
+		if( size <= reg_bytes ) {
+			return llvm::IntegerType::get( ctx, static_cast<unsigned>( size * 8 ) );
+		}
+		return llvm::StructType::get(
+		  ctx,
+		  { llvm::IntegerType::get( ctx, static_cast<unsigned>( reg_bytes * 8 ) ),
+		    llvm::IntegerType::get( ctx, static_cast<unsigned>( ( size - reg_bytes ) * 8 ) ) },
+		  true );
+	}
+
+	llvm::Value *generate_code_state::load_register_object( check::TypePtr t, llvm::Value *address ) {
+		auto *reg_t = register_object_type( t );
+		auto const align = module->getDataLayout( ).getABITypeAlign( class_type( t ) );
+		return builder.CreateAlignedLoad( reg_t, address, align );
+	}
+
+	void generate_code_state::store_register_object( check::TypePtr t, llvm::Value *value,
+	                                                 llvm::Value *address ) {
+		auto const align = module->getDataLayout( ).getABITypeAlign( class_type( t ) );
+		builder.CreateAlignedStore( value, address, align );
+	}
+
 	bool generate_code_state::passes_result( ast::ASTNodeStatementFunctionUser const &f ) {
 		return f.checked_result_type and check::is_object( f.checked_result_type ) and
 		       not is_empty_object( f.checked_result_type );
@@ -236,8 +335,30 @@ namespace daw::basically::compile {
 		return f.owner and not is_empty_object( prog->types.find( f.owner->name, 0 ) );
 	}
 
+	bool generate_code_state::passes_me_by_value( ast::ASTNodeStatementFunctionUser const &f ) {
+		if( not passes_me( f ) or f.mutates_me or f.is_constructor or f.is_destructor ) {
+			return false;
+		}
+		auto const owner_t = prog->types.find( f.owner->name, 0 );
+		if( f.is_unsafe and has_fixed_array( owner_t ) ) {
+			return false;
+		}
+		return register_object_type( owner_t ) != nullptr;
+	}
+
 	bool generate_code_state::passes_param( ast::ASTNodeStatementFunctionParam const &p ) {
 		return not is_empty_object( p.checked_type );
+	}
+
+	bool generate_code_state::passes_param_by_value( ast::ASTNodeStatementFunctionUser const &f,
+	                                                 ast::ASTNodeStatementFunctionParam const &p ) {
+		if( p.is_mutable or not passes_param( p ) ) {
+			return false;
+		}
+		if( f.is_unsafe and has_fixed_array( p.checked_type ) ) {
+			return false;
+		}
+		return register_object_type( p.checked_type ) != nullptr;
 	}
 
 	llvm::Value *generate_code_state::call(
@@ -747,10 +868,16 @@ namespace daw::basically::compile {
 				values.push_back( result_slot );
 			}
 		}
+		llvm::Value *me_val = nullptr;
 		if( f.owner ) {
 			daw_fail_if( not me, "A member function needs an object" );
 			if( passes_me( f ) ) {
-				values.push_back( me );
+				if( passes_me_by_value( f ) ) {
+					me_val = load_register_object( prog->types.find( f.owner->name, 0 ), me );
+					values.push_back( me_val );
+				} else {
+					values.push_back( me );
+				}
 			}
 		}
 		if( f.intrinsic == "read_as" or f.intrinsic == "write_as" ) {
@@ -769,13 +896,17 @@ namespace daw::basically::compile {
 		if( not owned ) {
 			emit_contracts( f, false, nullptr, &arguments, me );
 		}
+		auto loaded_args = std::vector<llvm::Value *>( arguments.size( ), nullptr );
 		for( std::size_t n = 0; n < arguments.size( ); ++n ) {
 			auto const &param = *f.params[n];
 			if( not passes_param( param ) ) {
 				// An empty object, which the function has a stand-in for
 				continue;
 			}
-			if( param.is_owned and not owned ) {
+			if( passes_param_by_value( f, param ) ) {
+				loaded_args[n] = load_register_object( param.checked_type, arguments[n] );
+				values.push_back( loaded_args[n] );
+			} else if( param.is_owned and not owned ) {
 				// The function destroys what it is given
 				auto *copy = create_local( llvm_type( param.checked_type ), "owned" );
 				copy_object( param.checked_type, copy, arguments[n] );
@@ -814,7 +945,29 @@ namespace daw::basically::compile {
 			check_error( outcome.failed, can_throw_trace( f ) );
 			result = outcome.result;
 		}
-		emit_contracts( f, true, object_result ? result_slot : result, &arguments, me );
+		bool const has_caller_post = std::ranges::any_of( f.contracts, []( auto const &c ) {
+			return c.post and c.caller_visible and c.assumable;
+		} );
+		if( has_caller_post and
+		    ( me_val or std::ranges::any_of( loaded_args, []( llvm::Value *v ) { return v != nullptr; } ) ) ) {
+			auto post_args = arguments;
+			auto *post_me = me;
+			if( me_val ) {
+				auto const owner_t = prog->types.find( f.owner->name, 0 );
+				post_me = create_local( llvm_type( owner_t ), "self.post" );
+				store_register_object( owner_t, me_val, post_me );
+			}
+			for( std::size_t n = 0; n < loaded_args.size( ); ++n ) {
+				if( loaded_args[n] ) {
+					auto const t = f.params[n]->checked_type;
+					post_args[n] = create_local( llvm_type( t ), "arg.post" );
+					store_register_object( t, loaded_args[n], post_args[n] );
+				}
+			}
+			emit_contracts( f, true, object_result ? result_slot : result, &post_args, post_me );
+		} else {
+			emit_contracts( f, true, object_result ? result_slot : result, &arguments, me );
+		}
 		restore_contract_old( saved_old );
 		if( f.owner and f.owner->invariant_fn and
 		    ( f.is_constructor or
@@ -872,6 +1025,12 @@ namespace daw::basically::compile {
 					temporaries.push_back( std::move( c ) );
 				}
 				values.push_back( slot );
+				continue;
+			}
+			if( passes_param_by_value( f, param ) ) {
+				// Passed by value in registers, so no aliasing or owned copy is needed
+				(void)take_moved( arg );
+				values.push_back( address_of( arg ) );
 				continue;
 			}
 			if( owned and param.is_owned ) {
@@ -3012,15 +3171,19 @@ namespace daw::basically::compile {
 				param_types.push_back( ptr );
 			}
 			if( me_passed ) {
-				param_types.push_back( ptr );
+				auto const owner_t = prog.types.find( f->owner->name, 0 );
+				param_types.push_back( state.passes_me_by_value( *f ) ? state.register_object_type( owner_t ) : ptr );
 			}
 			for( auto const &p : f->params ) {
 				if( not state.passes_param( *p ) ) {
 					continue;
 				}
-				// A MUTABLE parameter is a pointer to the argument
-				param_types.push_back( p->is_mutable ? llvm::PointerType::getUnqual( state.ctx )
-				                                     : state.llvm_param_type( p->checked_type ) );
+				if( state.passes_param_by_value( *f, *p ) ) {
+					param_types.push_back( state.register_object_type( p->checked_type ) );
+				} else {
+					// A MUTABLE parameter is a pointer to the argument
+					param_types.push_back( p->is_mutable ? ptr : state.llvm_param_type( p->checked_type ) );
+				}
 			}
 			if( state.can_throw( *f ) ) {
 				// Where it puts an error
@@ -3066,7 +3229,8 @@ namespace daw::basically::compile {
 				if( not state.passes_param( *p ) ) {
 					continue;
 				}
-				if( not p->is_mutable and check::passed_by_pointer( p->checked_type ) ) {
+				if( not p->is_mutable and not state.passes_param_by_value( *f, *p ) and
+				    check::passed_by_pointer( p->checked_type ) ) {
 					fn->addParamAttr( arg, llvm::Attribute::NoAlias );
 				}
 				++arg;

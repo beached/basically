@@ -357,10 +357,23 @@ namespace daw::basically::compile {
 		/// parameter, object or result is in the function's name but is not
 		/// passed: the function has a local stand-in for it
 		[[nodiscard]] bool is_empty_object( check::TypePtr t );
+		/// Whether t or any member/element of t has a user-defined copy constructor
+		[[nodiscard]] bool has_copy_constructor( check::TypePtr t ) const;
+		/// Whether t is a fixed array or has a fixed array member
+		[[nodiscard]] bool has_fixed_array( check::TypePtr t ) const;
+		/// The LLVM type used to pass a small, trivially copyable class in 1-2
+		/// registers, or nullptr when it is passed by pointer
+		[[nodiscard]] llvm::Type *register_object_type( check::TypePtr t );
+		/// Loads or stores a class using its register_object_type
+		[[nodiscard]] llvm::Value *load_register_object( check::TypePtr t, llvm::Value *address );
+		void store_register_object( check::TypePtr t, llvm::Value *value, llvm::Value *address );
 		/// The same for the parts of a call: the result, self and each parameter
 		[[nodiscard]] bool passes_result( ast::ASTNodeStatementFunctionUser const &f );
 		[[nodiscard]] bool passes_me( ast::ASTNodeStatementFunctionUser const &f );
+		[[nodiscard]] bool passes_me_by_value( ast::ASTNodeStatementFunctionUser const &f );
 		[[nodiscard]] bool passes_param( ast::ASTNodeStatementFunctionParam const &p );
+		[[nodiscard]] bool passes_param_by_value( ast::ASTNodeStatementFunctionUser const &f,
+		                                          ast::ASTNodeStatementFunctionParam const &p );
 		/// Whether an argument is a lambda that changes the variable root, which
 		/// makes a read-only argument that is root a copy
 		[[nodiscard]] bool lambda_changes( ast::ASTNodeExpression const &arg, ast::ASTNode const *root ) const;

@@ -102,6 +102,41 @@ expect_in( empty.ll "@\"MakeTag()\"()" )
 expect_in( empty.ll "@\"Tag.Name()\"(ptr noalias %result)" )
 expect_in( empty.ll "@\"Keep(Noisy)\"(ptr noalias %_)" )
 
+# Small, trivially copyable classes (up to 2 registers) are passed by value
+# when read-only and for non-mutating self.  Multi-field small classes are
+# packed into integer registers; larger classes, MUTABLE parameters, mutating
+# methods, and classes with destructors stay by pointer
+execute_process( COMMAND "${COMPILER}" --emit-llvm -O0 -o register_objects.ll "${programs_dir}/register_objects.bas"
+                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "register_objects.bas did not compile:\n${errors}" )
+endif()
+expect_in( register_objects.ll "@\"Wrap.Get()\"(%class.Wrap %self)" )
+expect_in( register_objects.ll "@\"Wrap.Set(Int64)\"(ptr %self, i64 %v)" )
+expect_in( register_objects.ll "@\"Point.Sum()\"(%class.Point %self)" )
+expect_in( register_objects.ll "@\"Point.AddTo(Point)\"(%class.Point %self, ptr %target)" )
+expect_in( register_objects.ll "@\"ReadWrap(Wrap)\"(%class.Wrap %w)" )
+expect_in( register_objects.ll "@\"AddInto(Point,Point)\"(%class.Point %src, ptr %dst)" )
+expect_in( register_objects.ll "@\"SumColor(Color)\"(i32 %c)" )
+expect_in( register_objects.ll "@\"SumBig(Big)\"(ptr noalias %b)" )
+expect_in( register_objects.ll "@\"ReadGuard(Guard)\"(ptr noalias %g)" )
+file( READ "${WORK_DIR}/register_objects.ll" register_objects_ir )
+if( register_objects_ir MATCHES "call void @\"Point\\.\\$copy\"" )
+	message( FATAL_ERROR "Aliased Point call should not emit a Point.$copy call" )
+endif()
+
+# A small class with a custom copy constructor (or containing one) stays by
+# pointer and uses its copy constructor when aliased
+execute_process( COMMAND "${COMPILER}" --emit-llvm -O0 -o custom_copy.ll "${programs_dir}/custom_copy_constructor.bas"
+                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "custom_copy_constructor.bas did not compile:\n${errors}" )
+endif()
+expect_in( custom_copy.ll "@\"ReadTag(Tracked)\"(ptr noalias %t)" )
+expect_in( custom_copy.ll "@\"ReadHolder(Holder)\"(ptr noalias %h)" )
+expect_in( custom_copy.ll "@\"BumpAndRead(Tracked,Tracked)\"(ptr noalias %src, ptr %dst)" )
+expect_in( custom_copy.ll "call void @\"Tracked.$copy\"" )
+
 # With -g, -S puts each source line before its instructions as a comment.
 # Without -g there are no lines to show
 compile( -S -g -o source.s )
