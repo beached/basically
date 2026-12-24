@@ -13,6 +13,8 @@
 ' OUTPUT: mut_param=20 size_after=2
 ' OUTPUT: dtor=1
 ' OUTPUT: after_dtor=2
+' OUTPUT: multi=1,2,3,4,1,5
+' OUTPUT: parser=h,e,3 writer=10,20,3
 
 class Guard
 	var id = 0
@@ -38,6 +40,31 @@ class CustomSeq
 	operator []( index as Int64 ) as Int64
 		return items[index]
 	endoperator
+endclass
+
+class Parser
+	var input as View( of String )
+
+	function Parser( v as View( of String ) )
+		input = v
+	endfunction
+
+	function next_char( ) as Char
+		return input.pop_front( )
+	endfunction
+endclass
+
+class Writer
+	var buf as MutableView( of Int64[] )
+
+	function Writer( v as MutableView( of Int64[] ) )
+		buf = v
+	endfunction
+
+	function set_pair( a as Int64, b as Int64 )
+		buf[0] = a
+		buf[1] = b
+	endfunction
 endclass
 
 function SumView( v as View( of Int64[] ) ) as Int64
@@ -141,6 +168,36 @@ function Main( ) as Int32
 		_ = g.id
 	endscope
 	std.io.println( "after_dtor=2" )
+
+	' Multiple read-only views across nested scopes: inner view ends, outer view stays valid
+	var m = { 1, 2, 3, 4 } as Int64[]
+	scope
+		var v1 = m.view( 0, 2 )
+		var s0 = 0 as Int64
+		var s1 = 0 as Int64
+		scope
+			var v2 = m.view( 2, 2 )
+			s0 = v2[0]
+			s1 = v2[1]
+		endscope
+		' v2 ended, v1 still works and m is still locked until outer endscope
+		std.io.print( "multi={},{},{},{},{},", v1[0], v1[1], s0, s1, v1.front( ) )
+	endscope
+	m.append( 5 )
+	std.io.println( "{}", m.size( ) )
+
+	' User classes holding View / MutableView (virally non-escaping)
+	var text = "hello"
+	var out = { 1, 2, 3 } as Int64[]
+	scope
+		var p = Parser( text.view( ) )
+		var c0 = p.next_char( )
+		var c1 = p.next_char( )
+		var w = Writer( out.mutable_view( 0, 2 ) )
+		w.set_pair( 10, 20 )
+		std.io.print( "parser={},{},{} ", c0, c1, p.input.size( ) )
+	endscope
+	std.io.println( "writer={},{},{}", out[0], out[1], out[2] )
 
 	return 0
 endfunction

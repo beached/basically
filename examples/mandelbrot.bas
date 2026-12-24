@@ -34,7 +34,7 @@ function Pixels( cr as simd.Float64x8, ci as Float64, checkEscape as Boolean con
 	return simd.bits( rr + ii <= 4.0 ) as UInt8 as Byte
 endfunction
 
-function Row( y as Int64, scale as Float64, xs as simd.Float64x8[], row as Byte[] mutable )
+function Row( y as Int64, scale as Float64, xs as simd.Float64x8[], row as MutableView( of Byte[] ) )
 	var ci = y as Float64 * scale - 1.0
 	' Skip early escape tests when the previous byte had pixels in the set
 	var checkEscape = true
@@ -73,11 +73,12 @@ function Main( args as String[] ) as Int32
 	next
 
 	std.io.out.println( "P4\n{} {}", size, size )
-	var row = Byte[xs.size( )]
+	var width = xs.size( )
+	var image = Byte[size * width]
 	for y = 0 to size
-		Row( y, scale, xs, row )
-		' The pixels are bytes, not text
-		std.io.out.write_bytes( row )
+		Row( y, scale, xs, image.mutable_view( y * width, width ) )
 	next
+	' The pixels are bytes, not text
+	std.io.out.write_bytes( image )
 	return 0
 endfunction

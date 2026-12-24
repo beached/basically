@@ -1,4 +1,4 @@
-' EXPECT: error A View or a lambda that captures one cannot be returned from a function
+' EXPECT: error A View or a value that holds one cannot be returned from a function
 function Bad( a as Int64[] )
 	var v = a.view( )
 	return function( ) v[0]

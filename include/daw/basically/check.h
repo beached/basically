@@ -52,13 +52,18 @@ namespace daw::basically::check {
 		/// objects only hold where it is, which is null when there is no value,
 		/// and present is null
 		bool is_boxed = false;
-		/// For the prelude's View( of T ): a read-only, non-escaping view of a
-		/// contiguous range of a container T
+		/// For the prelude's View( of T ) and MutableView( of T ): a non-escaping
+		/// view of a contiguous range of a container T
 		bool is_view = false;
+		bool is_mutable_view = false;
+		/// True when T is an array or fixed array: stored as 16 bytes { data_ptr, count }
+		/// so it passes in 2 registers; classes use 24 bytes { obj_ptr, start, count }
+		bool is_contiguous_view = false;
 		TypePtr viewed_type = nullptr;
 		TypePtr view_element_type = nullptr;
 		ast::ASTNodeStatementFunctionUser const *view_size = nullptr;
 		ast::ASTNodeStatementFunctionUser const *view_getter = nullptr;
+		ast::ASTNodeStatementFunctionUser const *view_setter = nullptr;
 		std::vector<ast::ASTNodeStatementFunctionUser *> constructors{ };
 		std::vector<ast::ASTNodeStatementFunctionUser *> methods{ };
 		/// OPERATOR AS Type, each converting to a different type

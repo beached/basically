@@ -646,23 +646,39 @@ namespace daw::basically::check {
 					ci.maybe = ci.members[0];
 					ci.is_boxed = true;
 				}
-				if( generic.name == "View" and generic.file == ast::SourceFile::Prelude ) {
+				if( ( generic.name == "View" or generic.name == "MutableView" ) and
+				    generic.file == ast::SourceFile::Prelude ) {
 					daw_fail_if( types.size( ) != 1, "View expects one type argument" );
 					auto const viewed = types[0];
+					bool const is_mut = generic.name == "MutableView";
 					ci.is_view = true;
+					ci.is_mutable_view = is_mut;
 					ci.viewed_type = viewed;
-					if( is_array( viewed ) and viewed->rank == 1 ) {
+					if( is_array( viewed ) or is_fixed_array( viewed ) ) {
+						ci.is_contiguous_view = true;
 						ci.view_element_type = prog.types.element_of( viewed );
-					} else if( is_fixed_array( viewed ) and viewed->extents.size( ) == 1 ) {
-						ci.view_element_type = prog.types.element_of( viewed );
+						// Contiguous array views only need { data_ptr, count } (16 bytes, 2 registers)
+						auto &mutable_decl = const_cast<ASTNodeStatementClass &>( *ci.decl );
+						prog.member_of.erase( ci.members[1] );
+						ci.members.erase( ci.members.begin( ) + 1 );
+						mutable_decl.variables.erase( mutable_decl.variables.begin( ) + 1 );
 					} else if( auto *tci = class_of( viewed ); tci ) {
-						fail_if( tci->is_view, "A View cannot view another View; use .view( ) on the View instead" );
+						fail_if( tci->is_view, "A View cannot view another View; use .view( ) or .mutable_view( ) on the View instead" );
 						auto const int64 = prog.types.get( "Int64" );
-						auto const needs = std::format( "View( of {} ): CLASS {} needs FUNCTION size( ) AS Int64 and "
-						                                "OPERATOR []( index AS Int64 )",
-						                                type_name( viewed ), tci->decl->name );
-						fail_if( not has_method( *tci, "size" ), needs );
-						auto *size_fn = resolve_method( *tci, "size", { } );
+						auto const needs = std::format( "{}( of {} ): CLASS {} needs FUNCTION size( ) AS Int64 and "
+						                                "OPERATOR []( index AS Int64 ){}",
+						                                generic.name, type_name( viewed ), tci->decl->name,
+						                                is_mut ? " and OPERATOR []=( index AS Int64, value )" : "" );
+						ensure_signed( *tci );
+						ASTNodeStatementFunctionUser *size_fn = nullptr;
+						for( auto *mf : tci->methods ) {
+							if( mf->name == "size" and mf->params.empty( ) ) {
+								size_fn = mf;
+								break;
+							}
+						}
+						fail_if( not size_fn, needs );
+						check_access( size_fn->access, *tci, std::format( "size of {}", tci->decl->name ) );
 						fail_if( size_fn->checked_result_type != int64, needs );
 						ASTNodeStatementFunctionUser *getter = nullptr;
 						for( auto *gf : tci->getters ) {
@@ -683,18 +699,28 @@ namespace daw::basically::check {
 						check_access( getter->access, *tci, std::format( "OPERATOR [] of {}", tci->decl->name ) );
 						if( getter->is_generic( ) ) {
 							getter = instantiate( *getter, { int64 } );
-						} else {
-							ensure_checked( *getter );
 						}
 						fail_if( not getter->checked_result_type,
 						         std::format( "OPERATOR [] of CLASS {} needs a result", tci->decl->name ) );
 						ci.view_size = size_fn;
 						ci.view_getter = getter;
 						ci.view_element_type = getter->checked_result_type;
+						if( is_mut ) {
+							auto *setter = find_setter( *tci, *getter );
+							fail_if( not setter, needs );
+							check_access( setter->access, *tci, std::format( "OPERATOR []= of {}", tci->decl->name ) );
+							ci.view_setter = setter;
+						}
 					} else {
-						fail( std::format( "View( of {} ): {} is not viewable (needs a 1D array, fixed array, or a "
+						fail( std::format( "{}( of {} ): {} is not viewable (needs an array, fixed array, or a "
 						                   "CLASS with size( ) AS Int64 and OPERATOR []( index AS Int64 ))",
-						                   type_name( viewed ), type_name( viewed ) ) );
+						                   generic.name, type_name( viewed ), type_name( viewed ) ) );
+					}
+					// Bind __Element so View / MutableView methods resolve their element type
+					auto &mutable_decl = const_cast<ASTNodeStatementClass &>( *ci.decl );
+					mutable_decl.type_bindings.emplace_back( "__Element", ci.view_element_type );
+					for( auto *fn : class_functions( ci ) ) {
+						fn->type_bindings.emplace_back( "__Element", ci.view_element_type );
 					}
 				}
 				return t;
@@ -3561,6 +3587,20 @@ namespace daw::basically::check {
 					           f.checked_result_type,
 					         describe + " takes a View and an Int64" );
 					f.checked_result_type = ci->view_element_type;
+					return;
+				}
+				if( name == "view_set" ) {
+					auto const *ci = f.params.size( ) == 3 ? class_of( f.params[0]->checked_type ) : nullptr;
+					fail_if( not ci or not ci->is_mutable_view or f.params[1]->checked_type != int64 or
+					           f.params[2]->checked_type != ci->view_element_type or f.checked_result_type,
+					         describe + " takes a MutableView, an Int64, and an element" );
+					return;
+				}
+				if( name == "view_advance" ) {
+					auto const *ci = f.params.size( ) == 2 ? class_of( f.params[0]->checked_type ) : nullptr;
+					fail_if( not ci or not ci->is_view or not f.params[0]->is_mutable or
+					           f.params[1]->checked_type != int64 or f.checked_result_type,
+					         describe + " takes a MUTABLE View and an Int64" );
 					return;
 				}
 				if( name == "task_new" ) {
@@ -8411,22 +8451,41 @@ namespace daw::basically::check {
 						}
 					}
 					auto t = check_expr( *p->object, nullptr );
-					if( t and p->method == "view" and p->params.size( ) <= 2 ) {
+					if( t and ( p->method == "view" or p->method == "mutable_view" ) ) {
+						bool const is_mut_req = p->method == "mutable_view";
 						auto *obj_ci = class_of( t );
 						bool const is_already_view = obj_ci and obj_ci->is_view;
-						bool const has_own_view = obj_ci and not is_already_view and has_method( *obj_ci, "view" );
-						bool const is_viewable_array = ( is_array( t ) and t->rank == 1 ) or
-						                               ( is_fixed_array( t ) and t->extents.size( ) == 1 );
+						bool const has_own_method = obj_ci and not is_already_view and has_method( *obj_ci, p->method );
+						std::size_t const arr_rank = is_array( t ) ? t->rank : is_fixed_array( t ) ? t->extents.size( ) : 0U;
+						bool const is_multi_d = arr_rank >= 2;
+						bool const is_1d_array = arr_rank == 1;
 						bool const is_viewable_class =
-						  obj_ci and not has_own_view and has_method( *obj_ci, "size" ) and not obj_ci->getters.empty( );
-						if( is_already_view or is_viewable_array or is_viewable_class ) {
+						  obj_ci and not has_own_method and has_method( *obj_ci, "size" ) and not obj_ci->getters.empty( );
+						bool const arg_count_ok = is_multi_d ? ( p->params.size( ) == arr_rank - 1 )
+						                                     : ( p->params.size( ) <= 2 );
+						if( ( is_already_view or is_multi_d or is_1d_array or is_viewable_class ) and arg_count_ok ) {
 							auto const int64 = prog.types.get( "Int64" );
 							for( auto &arg : p->params ) {
-								require_convertible( check_expr( *arg, int64 ), int64, "view" );
+								require_convertible( check_expr( *arg, int64 ), int64, p->method );
 							}
-							if( not is_already_view ) {
+							if( is_already_view ) {
+								fail_if( is_mut_req and not obj_ci->is_mutable_view,
+								         "Cannot make a MutableView from a read-only View" );
+							} else {
 								fail_if( not is_lasting( p->object.get( ) ),
 								         "Cannot make a View of a temporary value; store it in a VAR first" );
+								if( is_mut_req ) {
+									auto const *root = lvalue_root( *p->object );
+									fail_if( not root or dynamic_cast<ASTNodeStatementConst const *>( root ) or
+									           constant_root( *p->object ),
+									         "Cannot make a MutableView of a CONST value" );
+									if( auto const *param = dynamic_cast<ASTNodeStatementFunctionParam const *>( root );
+									    param and not param->is_mutable ) {
+										fail( std::format( "Cannot make a MutableView of read-only parameter {}", param->name ) );
+									}
+									fail_if( view_call( p->object.get( ) ),
+									         "Cannot make a MutableView of std.sys.view" );
+								}
 								// Reject viewing a private cache var directly
 								auto const *cur = strip_brackets( p->object.get( ) );
 								while( cur ) {
@@ -8449,8 +8508,10 @@ namespace daw::basically::check {
 									}
 								}
 							}
-							auto const result_type = is_already_view ? t : instantiate_class( "View", { t } );
+							auto const viewed_t = is_already_view ? obj_ci->viewed_type : t;
+							auto const result_type = instantiate_class( is_mut_req ? "MutableView" : "View", { viewed_t } );
 							p->is_view_create = true;
+							p->is_mutable_view_create = is_mut_req;
 							p->checked_type = result_type;
 							return result_type;
 						}
@@ -12781,7 +12842,8 @@ namespace daw::basically::check {
 						auto const here = impl::location_scope( mc->line, mc->file );
 						fail( std::format( "{} would change what std.sys.view refers to, which can only be read", mc->method ) );
 					}
-					if( ( mc->target and mc->target->mutates_me ) or changes_array( mc->array_method ) ) {
+					if( ( mc->target and mc->target->mutates_me ) or changes_array( mc->array_method ) or
+					    mc->is_mutable_view_create ) {
 						mark_changed_place( *mc->object );
 					}
 					mark_mutable_arguments( mc->target, mc->params );
@@ -12851,6 +12913,35 @@ namespace daw::basically::check {
 				return ci and ci->is_view;
 			}
 
+			[[nodiscard]] bool is_mutable_view_type( TypePtr t, std::set<TypePtr> &seen ) {
+				if( not t or not seen.insert( t ).second ) {
+					return false;
+				}
+				if( auto const *ci = class_of( t ); ci ) {
+					if( ci->is_mutable_view ) {
+						return true;
+					}
+					if( ci->is_lambda ) {
+						for( auto const &c : ci->captures ) {
+							if( is_mutable_view_type( c.decl->checked_type, seen ) ) {
+								return true;
+							}
+						}
+					}
+					for( auto const *m : ci->members ) {
+						if( m->checked_type and is_mutable_view_type( m->checked_type, seen ) ) {
+							return true;
+						}
+					}
+				}
+				return false;
+			}
+
+			[[nodiscard]] bool is_mutable_view_type( TypePtr t ) {
+				auto seen = std::set<TypePtr>( );
+				return is_mutable_view_type( t, seen );
+			}
+
 			[[nodiscard]] bool is_non_escaping( TypePtr t, std::set<TypePtr> &seen ) {
 				if( not t or not seen.insert( t ).second ) {
 					return false;
@@ -12884,18 +12975,19 @@ namespace daw::basically::check {
 			}
 
 			/// Enforces non-escaping rules, scope containment, and lexical mutation
-			/// locking for View( of T ) and non-escaping lambdas that capture views
+			/// locking for View( of T ), MutableView( of T ), and any class or lambda
+			/// that holds one
 			void check_all_views( ) {
-				// 1. Class members (outside View and lambdas) cannot hold non-escaping values
+				// 1. Heap-allocated Box cannot hold non-escaping values; user classes that
+				// hold a View become virally non-escaping themselves
 				for( auto const &[t, ci] : prog.classes ) {
-					if( ci.is_view or ci.is_lambda ) {
+					if( not ci.is_boxed ) {
 						continue;
 					}
 					for( auto const *m : ci.members ) {
 						if( m->checked_type and is_non_escaping( m->checked_type ) ) {
 							auto const here = impl::location_scope( m->line, m->file );
-							fail( std::format( "CLASS {}: member {} cannot hold a View or a lambda that captures one",
-							                   ci.decl->name, m->identifier->identifier_name ) );
+							fail( "std.Box cannot hold a View or a non-escaping value" );
 						}
 					}
 				}
@@ -12908,8 +13000,9 @@ namespace daw::basically::check {
 						}
 					}
 					auto const here = impl::location_scope( cf->line, cf->file );
-					if( cf->checked_result_type and is_non_escaping( cf->checked_result_type ) ) {
-						fail( "A View or a lambda that captures one cannot be returned from a function" );
+					if( not cf->is_constructor and cf->checked_result_type and
+					    is_non_escaping( cf->checked_result_type ) ) {
+						fail( "A View or a value that holds one cannot be returned from a function" );
 					}
 					for( auto const &p : cf->params ) {
 						if( p->checked_type and ( is_array( p->checked_type ) or is_fixed_array( p->checked_type ) ) and
@@ -12928,6 +13021,7 @@ namespace daw::basically::check {
 					ASTNode const *view_var;
 					std::string view_name;
 					std::set<ASTNode const *> roots;
+					bool exclusive = false;
 				};
 				std::map<ASTNode const *, int> decl_depth{ };
 				std::map<ASTNode const *, std::set<ASTNode const *>> view_roots{ };
@@ -12994,6 +13088,20 @@ namespace daw::basically::check {
 						}
 						return { };
 					}
+					if( auto const *ma = dynamic_cast<ASTNodeExpressionMemberAccess const *>( e ); ma ) {
+						return roots_of_view_expr( ma->object.get( ) );
+					}
+					if( auto const *fc = dynamic_cast<ASTNodeExpressionFunctionCall const *>( e );
+					    fc and fc->target and fc->target->is_constructor ) {
+						auto result = std::set<ASTNode const *>( );
+						for( auto const &p : fc->params ) {
+							if( is_non_escaping( p->checked_type ) ) {
+								auto sub = roots_of_view_expr( p.get( ) );
+								result.insert( sub.begin( ), sub.end( ) );
+							}
+						}
+						return result;
+					}
 					if( auto const *lam = dynamic_cast<ASTNodeExpressionLambda const *>( e ); lam ) {
 						auto result = std::set<ASTNode const *>( );
 						if( auto const *lci = class_of( lam->checked_type ); lci ) {
@@ -13009,12 +13117,15 @@ namespace daw::basically::check {
 					return { };
 				};
 
-				auto is_locked = [&]( ASTNode const *root ) -> view_lock const * {
+				auto is_locked = [&]( ASTNode const *root, ASTNode const *ignore_view = nullptr ) -> view_lock const * {
 					if( not root ) {
 						return nullptr;
 					}
 					for( auto const &frame : active_locks ) {
 						for( auto const &lock : frame ) {
+							if( ignore_view and lock.view_var == ignore_view ) {
+								continue;
+							}
 							for( auto const *r : lock.roots ) {
 								if( same_object( r, root ) ) {
 									return &lock;
@@ -13025,10 +13136,38 @@ namespace daw::basically::check {
 					return nullptr;
 				};
 
-				auto check_not_locked = [&]( ASTNode const *root, ASTNode const &site ) {
-					if( auto const *lock = is_locked( root ); lock ) {
+				auto is_exclusively_locked = [&]( ASTNode const *root, ASTNode const *ignore_view = nullptr ) -> view_lock const * {
+					if( not root ) {
+						return nullptr;
+					}
+					for( auto const &frame : active_locks ) {
+						for( auto const &lock : frame ) {
+							if( not lock.exclusive or ( ignore_view and lock.view_var == ignore_view ) ) {
+								continue;
+							}
+							for( auto const *r : lock.roots ) {
+								if( same_object( r, root ) ) {
+									return &lock;
+								}
+							}
+						}
+					}
+					return nullptr;
+				};
+
+				auto check_not_locked = [&]( ASTNode const *root, ASTNode const &site, ASTNode const *ignore_view = nullptr ) {
+					if( auto const *lock = is_locked( root, ignore_view ); lock ) {
 						auto const here = impl::location_scope( site.line, site.file );
-						fail( std::format( "Cannot change {} while view {} is active", name_of_root( root ),
+						fail( std::format( "Cannot change {} while {} {} is active", name_of_root( root ),
+						                   lock->exclusive ? "mutable view" : "view", lock->view_name ) );
+					}
+				};
+
+				auto check_not_exclusively_locked = [&]( ASTNode const *root, ASTNode const &site,
+				                                         ASTNode const *ignore_view = nullptr ) {
+					if( auto const *lock = is_exclusively_locked( root, ignore_view ); lock ) {
+						auto const here = impl::location_scope( site.line, site.file );
+						fail( std::format( "Cannot access {} while mutable view {} is active", name_of_root( root ),
 						                   lock->view_name ) );
 					}
 				};
@@ -13053,7 +13192,7 @@ namespace daw::basically::check {
 					if( object ) {
 						bool const mutates_obj =
 						  ( ( target and target->mutates_me ) or changes_array( array_method ) ) and
-						  not is_view_type( object->checked_type );
+						  not is_non_escaping( object->checked_type );
 						if( mutates_obj ) {
 							if( auto const *r = original_root( *object ); r ) {
 								check_not_locked( r, call );
@@ -13066,7 +13205,7 @@ namespace daw::basically::check {
 					}
 					if( target ) {
 						for( std::size_t n = 0; n < args.size( ) and n < target->params.size( ); ++n ) {
-							if( target->params[n]->is_mutable and not is_view_type( args[n]->checked_type ) ) {
+							if( target->params[n]->is_mutable and not is_non_escaping( args[n]->checked_type ) ) {
 								if( auto const *r = original_root( *args[n] ); r ) {
 									check_not_locked( r, call );
 									mutated.push_back( r );
@@ -13074,17 +13213,96 @@ namespace daw::basically::check {
 							}
 						}
 					}
+					// If a mutating method on a non-escaping object (or a MUTABLE non-escaping
+					// parameter) is given another non-escaping argument, it may store that view,
+					// so require enclosing scope and propagate its roots to the receiver's lock
+					auto propagate_stored_views = [&]( ASTNode const *receiver, ASTNodeExpression const *skip_expr ) {
+						if( not receiver ) {
+							return;
+						}
+						auto incoming = std::set<ASTNode const *>( );
+						for( auto const *a : args ) {
+							if( a != skip_expr and is_non_escaping( a->checked_type ) ) {
+								auto sub = roots_of_view_expr( a );
+								incoming.insert( sub.begin( ), sub.end( ) );
+							}
+						}
+						if( incoming.empty( ) ) {
+							return;
+						}
+						check_enclosing( receiver, name_of_root( receiver ), incoming, call );
+						view_roots[receiver].insert( incoming.begin( ), incoming.end( ) );
+						for( auto &frame : active_locks ) {
+							for( auto &lock : frame ) {
+								if( lock.view_var == receiver ) {
+									lock.roots.insert( incoming.begin( ), incoming.end( ) );
+								}
+							}
+						}
+					};
+					if( object and target and target->mutates_me and is_non_escaping( object->checked_type ) ) {
+						propagate_stored_views( original_root( *object ), nullptr );
+					}
+					if( target ) {
+						for( std::size_t n = 0; n < args.size( ) and n < target->params.size( ); ++n ) {
+							if( target->params[n]->is_mutable and is_non_escaping( args[n]->checked_type ) ) {
+								propagate_stored_views( original_root( *args[n] ), args[n] );
+							}
+						}
+					}
 					// Check view argument vs mutated root aliasing at this call site
 					auto view_arg_roots = std::set<ASTNode const *>( );
+					auto mut_view_arg_roots = std::vector<ASTNode const *>( );
+					auto read_arg_roots = std::vector<ASTNode const *>( );
 					auto collect_view_arg = [&]( ASTNodeExpression const *e ) {
-						if( e and is_non_escaping( e->checked_type ) ) {
+						if( not e ) {
+							return;
+						}
+						if( is_mutable_view_type( e->checked_type ) ) {
+							auto r = roots_of_view_expr( e );
+							for( auto const *rr : r ) {
+								mut_view_arg_roots.push_back( rr );
+							}
+						} else if( is_non_escaping( e->checked_type ) ) {
 							auto r = roots_of_view_expr( e );
 							view_arg_roots.insert( r.begin( ), r.end( ) );
+						} else if( auto const *r = original_root( *e ); r ) {
+							read_arg_roots.push_back( r );
 						}
 					};
 					collect_view_arg( object );
 					for( auto const *a : args ) {
 						collect_view_arg( a );
+					}
+					// Two MutableView arguments cannot alias each other, nor any other argument
+					if( not mut_view_arg_roots.empty( ) ) {
+						auto const here = impl::location_scope( call.line, call.file );
+						for( std::size_t i = 0; i < mut_view_arg_roots.size( ); ++i ) {
+							for( std::size_t j = i + 1; j < mut_view_arg_roots.size( ); ++j ) {
+								if( same_object( mut_view_arg_roots[i], mut_view_arg_roots[j] ) ) {
+									fail( std::format( "Cannot pass two mutable views of {} in the same call",
+									                   name_of_root( mut_view_arg_roots[i] ) ) );
+								}
+							}
+							for( auto const *vr : view_arg_roots ) {
+								if( same_object( mut_view_arg_roots[i], vr ) ) {
+									fail( std::format( "Cannot pass a mutable view and another view of {} in the same call",
+									                   name_of_root( mut_view_arg_roots[i] ) ) );
+								}
+							}
+							for( auto const *mr : mutated ) {
+								if( same_object( mut_view_arg_roots[i], mr ) ) {
+									fail( std::format( "Cannot pass a mutable view of {} to a call that also changes it",
+									                   name_of_root( mut_view_arg_roots[i] ) ) );
+								}
+							}
+							for( auto const *rr : read_arg_roots ) {
+								if( same_object( mut_view_arg_roots[i], rr ) ) {
+									fail( std::format( "Cannot pass a mutable view of {} alongside {} in the same call",
+									                   name_of_root( mut_view_arg_roots[i] ), name_of_root( rr ) ) );
+								}
+							}
+						}
 					}
 					if( not view_arg_roots.empty( ) and not mutated.empty( ) ) {
 						auto const here = impl::location_scope( call.line, call.file );
@@ -13162,24 +13380,41 @@ namespace daw::basically::check {
 						decl_depth[v] = scope_depth;
 						if( v->checked_type and is_non_escaping( v->checked_type ) ) {
 							auto roots = roots_of_view_expr( v->rhs.get( ) );
+							bool const exclusive = is_mutable_view_type( v->checked_type );
 							auto const &vname = v->identifier->identifier_name;
 							check_enclosing( v, vname, roots, *v );
+							if( exclusive ) {
+								// If derived from an existing MutableView var, also exclusively lock it
+								if( auto const *mc = dynamic_cast<ASTNodeExpressionMethodCall const *>( strip_brackets( v->rhs.get( ) ) );
+								    mc and mc->is_view_create and is_view_type( mc->object->checked_type ) ) {
+									if( auto const *src_mv = original_root( *mc->object ); src_mv ) {
+										roots.insert( src_mv );
+									}
+								}
+								for( auto const *r : roots ) {
+									check_not_locked( r, *v );
+								}
+							}
 							view_roots[v] = roots;
 							if( not active_locks.empty( ) ) {
-								active_locks.back( ).push_back( { v, vname, std::move( roots ) } );
+								active_locks.back( ).push_back( { v, vname, std::move( roots ), exclusive } );
 							}
 						}
 						return;
 					}
 					if( auto const *a = dynamic_cast<ASTNodeExpressionOperatorBuiltinAssignment const *>( n ); a ) {
 						walk( a->right.get( ) );
-						auto const *lhs_id = dynamic_cast<ASTNodeIdentifier const *>( strip_brackets( a->left.get( ) ) );
-						if( lhs_id and lhs_id->checked_type and is_non_escaping( lhs_id->checked_type ) ) {
-							// Rebinding a view or non-escaping lambda variable
+						if( a->left->checked_type and is_non_escaping( a->left->checked_type ) ) {
+							// Rebinding a view, non-escaping lambda, or non-escaping class / member
 							auto new_roots = roots_of_view_expr( a->right.get( ) );
-							auto const *vdecl = lhs_id->declaration;
+							auto const *vdecl = original_root( *a->left );
 							auto const vname = name_of_root( vdecl );
 							check_enclosing( vdecl, vname, new_roots, *a );
+							if( is_mutable_view_type( a->left->checked_type ) ) {
+								for( auto const *r : new_roots ) {
+									check_not_locked( r, *a, vdecl );
+								}
+							}
 							view_roots[vdecl].insert( new_roots.begin( ), new_roots.end( ) );
 							for( auto &frame : active_locks ) {
 								for( auto &lock : frame ) {
@@ -13195,8 +13430,10 @@ namespace daw::basically::check {
 						return;
 					}
 					if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( n ); id ) {
+						auto const *root = original_root( *id );
+						check_not_exclusively_locked( root, *id );
 						// Reading a locked variable must copy, never move
-						if( prog.moves.contains( id ) and is_locked( original_root( *id ) ) ) {
+						if( prog.moves.contains( id ) and is_locked( root ) ) {
 							prog.moves.erase( id );
 						}
 						return;
@@ -13239,7 +13476,8 @@ namespace daw::basically::check {
 						// Lock the viewed container during FOREACH over a View or .view()
 						if( fe->group and fe->group->checked_type and is_non_escaping( fe->group->checked_type ) ) {
 							auto roots = roots_of_view_expr( fe->group.get( ) );
-							active_locks.back( ).push_back( { fe, fe->element, std::move( roots ) } );
+							active_locks.back( ).push_back(
+							  { fe, fe->element, std::move( roots ), is_mutable_view_type( fe->group->checked_type ) } );
 						}
 						walk( fe->loop_body.get( ) );
 						walk( fe->loop_body.get( ) );
@@ -13290,6 +13528,9 @@ namespace daw::basically::check {
 						for( auto const &p : mc->params ) {
 							walk( p.get( ) );
 							args.push_back( p.get( ) );
+						}
+						if( mc->is_mutable_view_create and not is_view_type( mc->object->checked_type ) ) {
+							check_not_locked( original_root( *mc->object ), *mc );
 						}
 						if( not mc->is_view_create ) {
 							check_call_views( *mc, mc->target, mc->object.get( ), args, mc->array_method );

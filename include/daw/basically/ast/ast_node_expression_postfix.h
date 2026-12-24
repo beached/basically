@@ -151,8 +151,9 @@ namespace daw::basically::ast {
 		ASTNodeStatementFunctionUser const *target = nullptr;
 		/// For a method of an array, which one, set by the checking pass
 		ArrayMethod array_method = ArrayMethod::None;
-		/// True when this is x.view( ... ) creating a View( of T )
+		/// True when this is x.view( ... ) or x.mutable_view( ... )
 		bool is_view_create = false;
+		bool is_mutable_view_create = false;
 		/// For a method of an array that is written in the prelude, such as
 		/// sort( ), the call of its function, set by the checking pass.  It has
 		/// the object and the arguments, and everything after checking uses it in

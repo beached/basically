@@ -1780,8 +1780,57 @@ namespace daw::basically::compile {
 				auto const &vci = class_info( m->checked_type );
 				auto const obj_t = m->object->checked_type;
 				auto const *oci = check::is_class( obj_t ) ? &class_info( obj_t ) : nullptr;
-				auto *obj_ptr = object_address( *m->object, false );
+				auto *obj_ptr = object_address( *m->object, m->is_mutable_view_create );
 				auto *ptr_ty = llvm::PointerType::getUnqual( ctx );
+				std::size_t const arr_rank =
+				  check::is_array( obj_t ) ? obj_t->rank : check::is_fixed_array( obj_t ) ? obj_t->extents.size( ) : 0U;
+				if( m->is_mutable_view_create and check::is_array( obj_t ) ) {
+					own_elements( obj_t, obj_ptr );
+				}
+				if( vci.is_contiguous_view ) {
+					// 16-byte { data_ptr, count } layout (fits in 2 registers)
+					if( not( oci and oci->is_view ) and arr_rank >= 2 ) {
+						llvm::Value *flat = builder.getInt64( 0 );
+						for( std::size_t d = 0; d < arr_rank - 1; ++d ) {
+							auto *idx = generate_as( *m->params[d], int64_type( ) );
+							auto *ext = array_extent( obj_t, obj_ptr, static_cast<unsigned>( d ) );
+							trap_if( builder.CreateICmpUGE( idx, ext ), "view.range",
+							         "view index %lld out of range for extent %lld", { idx, ext } );
+							flat = builder.CreateAdd( builder.CreateMul( flat, ext ), idx );
+						}
+						auto *last_ext = array_extent( obj_t, obj_ptr, static_cast<unsigned>( arr_rank - 1 ) );
+						auto *data = array_data( obj_t, obj_ptr );
+						auto *row_ptr = element_at( obj_t, data, builder.CreateMul( flat, last_ext ) );
+						builder.CreateStore( row_ptr, member_address( dest, vci.members[0] ) );
+						builder.CreateStore( last_ext, member_address( dest, vci.members[1] ) );
+						return;
+					}
+					llvm::Value *base_ptr = nullptr;
+					llvm::Value *total = nullptr;
+					if( oci and oci->is_view ) {
+						base_ptr = builder.CreateLoad( ptr_ty, member_address( obj_ptr, oci->members[0] ), "view.data" );
+						total = builder.CreateLoad( builder.getInt64Ty( ), member_address( obj_ptr, oci->members[1] ), "view.total" );
+					} else {
+						base_ptr = array_data( obj_t, obj_ptr );
+						total = array_size( obj_t, obj_ptr );
+					}
+					auto *start = m->params.empty( ) ? builder.getInt64( 0 )
+					                                 : generate_as( *m->params[0], int64_type( ) );
+					trap_if( builder.CreateICmpUGT( start, total ), "view.range",
+					         "view from %lld out of range for size %lld", { start, total } );
+					auto *rest = builder.CreateSub( total, start );
+					auto *count = m->params.size( ) < 2 ? rest
+					                                    : generate_as( *m->params[1], int64_type( ) );
+					if( m->params.size( ) >= 2 ) {
+						trap_if( builder.CreateICmpUGT( count, rest ), "view.range",
+						         "view of %lld elements from %lld out of range for size %lld", { count, start, total } );
+					}
+					auto *start_ptr = element_at( vci.viewed_type, base_ptr, start );
+					builder.CreateStore( start_ptr, member_address( dest, vci.members[0] ) );
+					builder.CreateStore( count, member_address( dest, vci.members[1] ) );
+					return;
+				}
+				// 24-byte { obj_ptr, start, count } layout for arbitrary classes
 				llvm::Value *target_ptr = nullptr;
 				llvm::Value *base_start = nullptr;
 				llvm::Value *total = nullptr;
@@ -1792,11 +1841,7 @@ namespace daw::basically::compile {
 				} else {
 					target_ptr = obj_ptr;
 					base_start = builder.getInt64( 0 );
-					if( vci.view_size ) {
-						total = call( *vci.view_size, { }, target_ptr );
-					} else {
-						total = array_size( obj_t, target_ptr );
-					}
+					total = call( *vci.view_size, { }, target_ptr );
 				}
 				auto *start = m->params.empty( ) ? builder.getInt64( 0 )
 				                                 : generate_as( *m->params[0], int64_type( ) );

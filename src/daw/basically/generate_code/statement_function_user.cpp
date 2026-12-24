@@ -958,23 +958,75 @@ namespace daw::basically::ast {
 				auto *target_ptr = b.CreateLoad( ptr_ty, state.member_address( view_slot, vci.members[0] ), "view.target" );
 				auto *idx = b.CreateLoad( b.getInt64Ty( ), state.storage.at( f.params[1].get( ) ), "view.idx" );
 				auto const elem_t = vci.view_element_type;
-				if( vci.view_getter ) {
+				if( vci.is_contiguous_view ) {
+					auto *elem_ptr = state.element_at( vci.viewed_type, target_ptr, idx );
 					if( check::is_object( elem_t ) ) {
-						(void)state.call_with( *vci.view_getter, { idx }, target_ptr, state.current_sret );
+						state.copy_object( elem_t, state.current_sret, elem_ptr );
 						b.CreateRetVoid( );
 					} else {
-						b.CreateRet( state.call_with( *vci.view_getter, { idx }, target_ptr, nullptr ) );
+						b.CreateRet( b.CreateLoad( state.llvm_type( elem_t ), elem_ptr ) );
 					}
 					return;
 				}
-				auto *data = state.array_data( vci.viewed_type, target_ptr );
-				auto *elem_ptr = state.element_at( vci.viewed_type, data, idx );
+				auto *start = b.CreateLoad( b.getInt64Ty( ), state.member_address( view_slot, vci.members[1] ), "view.start" );
+				auto *abs_idx = b.CreateAdd( start, idx );
 				if( check::is_object( elem_t ) ) {
-					state.copy_object( elem_t, state.current_sret, elem_ptr );
+					(void)state.call_with( *vci.view_getter, { abs_idx }, target_ptr, state.current_sret );
 					b.CreateRetVoid( );
 				} else {
-					b.CreateRet( b.CreateLoad( state.llvm_type( elem_t ), elem_ptr ) );
+					b.CreateRet( state.call_with( *vci.view_getter, { abs_idx }, target_ptr, nullptr ) );
 				}
+				return;
+			}
+			if( name == "view_set" ) {
+				auto const &vci = state.class_info( f.params[0]->checked_type );
+				auto *view_slot = state.storage.at( f.params[0].get( ) );
+				auto *ptr_ty = llvm::PointerType::getUnqual( state.ctx );
+				auto *target_ptr = b.CreateLoad( ptr_ty, state.member_address( view_slot, vci.members[0] ), "view.target" );
+				auto *idx = b.CreateLoad( b.getInt64Ty( ), state.storage.at( f.params[1].get( ) ), "view.idx" );
+				auto const elem_t = vci.view_element_type;
+				auto *val_slot = state.storage.at( f.params[2].get( ) );
+				if( vci.is_contiguous_view ) {
+					auto *elem_ptr = state.element_at( vci.viewed_type, target_ptr, idx );
+					if( check::is_object( elem_t ) ) {
+						state.destroy_object( elem_t, elem_ptr );
+						state.copy_object( elem_t, elem_ptr, val_slot );
+					} else {
+						b.CreateStore( b.CreateLoad( state.llvm_type( elem_t ), val_slot ), elem_ptr );
+					}
+					b.CreateRetVoid( );
+					return;
+				}
+				auto *start = b.CreateLoad( b.getInt64Ty( ), state.member_address( view_slot, vci.members[1] ), "view.start" );
+				auto *abs_idx = b.CreateAdd( start, idx );
+				auto *val_arg = check::passed_by_pointer( elem_t )
+				                  ? val_slot
+				                  : b.CreateLoad( state.llvm_type( elem_t ), val_slot );
+				(void)state.call_with( *vci.view_setter, { abs_idx, val_arg }, target_ptr, nullptr );
+				b.CreateRetVoid( );
+				return;
+			}
+			if( name == "view_advance" ) {
+				auto const &vci = state.class_info( f.params[0]->checked_type );
+				auto *view_slot = state.storage.at( f.params[0].get( ) );
+				auto *n = b.CreateLoad( b.getInt64Ty( ), state.storage.at( f.params[1].get( ) ), "view.n" );
+				if( vci.is_contiguous_view ) {
+					auto *ptr_ty = llvm::PointerType::getUnqual( state.ctx );
+					auto *target_slot = state.member_address( view_slot, vci.members[0] );
+					auto *data = b.CreateLoad( ptr_ty, target_slot, "view.data" );
+					b.CreateStore( state.element_at( vci.viewed_type, data, n ), target_slot );
+					auto *count_slot = state.member_address( view_slot, vci.members[1] );
+					auto *count = b.CreateLoad( b.getInt64Ty( ), count_slot, "view.count" );
+					b.CreateStore( b.CreateSub( count, n ), count_slot );
+				} else {
+					auto *start_slot = state.member_address( view_slot, vci.members[1] );
+					auto *start = b.CreateLoad( b.getInt64Ty( ), start_slot, "view.start" );
+					b.CreateStore( b.CreateAdd( start, n ), start_slot );
+					auto *count_slot = state.member_address( view_slot, vci.members[2] );
+					auto *count = b.CreateLoad( b.getInt64Ty( ), count_slot, "view.count" );
+					b.CreateStore( b.CreateSub( count, n ), count_slot );
+				}
+				b.CreateRetVoid( );
 				return;
 			}
 			if( name == "take_value" ) {
