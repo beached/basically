@@ -453,7 +453,13 @@ namespace daw::basically::compile {
 		                                            llvm::Value *index );
 		/// Heap storage for count elements of array type t.  Running out of
 		/// memory terminates the program
-		[[nodiscard]] llvm::Value *allocate_elements( check::TypePtr t, llvm::Value *count );
+		[[nodiscard]] llvm::Value *array_alignment( llvm::Value *array );
+		[[nodiscard]] llvm::Value *default_array_alignment( check::TypePtr t );
+		[[nodiscard]] llvm::Value *malloc_alignment( );
+		[[nodiscard]] llvm::Value *buffer_alignment( check::TypePtr t, llvm::Value *array );
+		void require_matching_array_alignment( check::TypePtr t, llvm::Value *target, llvm::Value *value );
+		[[nodiscard]] llvm::Value *allocate_elements( check::TypePtr t, llvm::Value *count,
+		                                             llvm::Value *alignment = nullptr );
 		/// Frees the elements' storage of an array whose capacity is capacity.
 		/// A capacity of 0 means the array owns no storage
 		/// Whether arrays of type t have a 0 after their last element: a Char8[]
@@ -493,7 +499,7 @@ namespace daw::basically::compile {
 		void free_elements( llvm::Value *data, llvm::Value *capacity );
 		/// Stores an array's fields
 		void store_array( llvm::Value *array, llvm::Value *data, llvm::Value *size,
-		                  llvm::Value *capacity );
+		                  llvm::Value *capacity, llvm::Value *alignment = nullptr );
 		/// Marks a loop as one that ends, from the branch back to its start.  See
 		/// find_certain_violation
 		void mark_finite_loop( llvm::BranchInst *back );
@@ -654,7 +660,8 @@ namespace daw::basically::compile {
 
 		/// An alloca in the entry block of the current function
 		[[nodiscard]] llvm::AllocaInst *create_local( llvm::Type *t,
-		                                              daw::string_view name );
+		                                              daw::string_view name,
+		                                              std::uint64_t alignment = 0 );
 
 		/// Terminates the program when condition is true: a precondition
 		/// violation

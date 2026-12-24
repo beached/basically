@@ -271,12 +271,14 @@ endfunction
 * An array is created with `Type[Count{, Count...}]{(...)}`, where each `Count` is the number of elements in that dimension, e.g. `Int32[3,4]`
   * Each element is default constructed unless constructor arguments are given, in which case every element is constructed with them.  The arguments are evaluated once
   * `Type[0]` is an empty array
+* Use `Type[Count] align(128)` to request alignment for the array's element storage. The alignment is a positive constant power of two in bytes and must meet the element type's alignment. The array keeps its usual type, and the alignment applies to the base address. Copies and growth preserve the request, including growth from an empty array.
+* An assignment must preserve the destination array's allocation alignment. A mismatch known at compile time is an error. Otherwise it is checked before the buffer is replaced. Swapping two dynamic arrays also requires matching allocation alignment.
 * Elements are accessed by index via `array[index{, index...}]`.  Indices start at 0
 * Array literals can be specified via braced lists `{...}`
   * The elements must all have the same type after any implicit widening.  Integer literals are `Int64` unless the type is given
   * The type can be specified via `as` with the array type
 * `Type[]` is built into the language.  It is the only type that owns memory on the heap; `String` and other types that need variable sized storage are built on arrays
-  * Heap memory comes from the C library's `malloc`, `realloc` and `free`.  Running out of memory is a precondition violation
+  * Heap memory comes from the C library's `malloc`, `realloc`, `aligned_alloc` and `free`. Arrays that use `aligned_alloc` grow by relocating their elements to a new aligned allocation. Running out of memory is a precondition violation
   * Copying an array copies each element, the same way a class copies each member variable, and runs no user code.  Destroying an array destroys each element, in reverse order, then frees the storage
   * An array literal whose elements are all constants, such as `{ 1, 2, 3 }` or `{ TRUE, FALSE }`, has them in read-only data, as a string literal does
   * An array whose elements are in read-only data, such as the bytes of a string literal, borrows them.  Copying it copies no elements, and the first change copies them to the heap
@@ -985,7 +987,7 @@ e.g
 * There is no inheritance and there are no static members
 * A class cannot contain itself, directly or through other classes.  An array of it is allowed, e.g. `var children as Node[]` in `class Node`, as the array's elements are on the heap.  Recursive data uses arrays
 * How a class's member variables are put in memory is unspecified, so the compiler can choose what is best with its knowledge of the whole program.  Safe code cannot observe it, and `std.refl.members( T )` gives them in declaration order whatever the memory
-  * A member variable that holds nothing, such as an object of a class with no member variables or a fixed array of them, takes no space
+  * A class with no member variables has zero bytes of inline storage. A fixed array of such objects also has zero bytes of element storage. Zero-sized objects have no distinct-address guarantee. An explicitly aligned local can affect stack padding while its type keeps the same size.
 * `class Name layout c` gives a class the memory of a C struct instead, for foreign code (see [Foreign Function Interface](#foreign-function-interface))
 * `class Name layout union` puts its member variables all at the same place (see [Unions](#unions))
 * Default equality and conversion to `String` are written once, in the prelude, using reflection.  The conversion is a constructor of `String` with an untyped parameter, so a class's own `operator as String` takes its place
@@ -1219,6 +1221,7 @@ What it costs:
 | `std.refl.elementtype( T )` | The element type of an array type, used where a type is written |
 | `std.refl.rank( T )` | The number of dimensions of an array type, as an `Int64` constant |
 | `std.refl.bits( T )` | How many bits a number, `Byte`, `Char8` or `CodePoint` type has, as an `Int64` constant |
+| `std.refl.alignof( T )`, `std.refl.alignof( x )` | The guaranteed alignment in bytes as an `Int64`. For a type, this is its target ABI alignment. For a local with `align(N)`, it is the local's declared alignment. A dynamic array type gives its element type's ABI alignment, and a dynamic array value queries its buffer at runtime. |
 | `std.refl.isclass( T )` | A `Boolean` constant: `true` if `T` is a class |
 | `std.refl.copyable( T )` | A `Boolean` constant: `true` if a `T` can be copied, and not only moved.  `std.refl.valid` does not know this, as whether a use is a copy or a move is decided later |
 | `std.refl.sendable( T )` | A `Boolean` constant: `true` if a `T` can be given to another thread, as nothing it holds can be shared with what stays.  A `Handle` cannot, nor a class with a copy constructor, whose copies can refer to the same thing, nor anything that holds one.  A class that holds a `Handle` and can only be moved is its only owner, so it can.  A class with a copy constructor can say that its copies are safe to use in several threads, see [Sendable Classes](#sendable-classes) |
@@ -1231,6 +1234,7 @@ What it costs:
 * `foreach m in std.refl.members( T )` copies its body for each member when compiling, as a `foreach` over a pack does.  In each copy, `m.name` is the member's name, `std.refl.typeof( m )` its type and `std.refl.typename( m )` its type's name.  `break` and `continue` work as in any loop.  `std.refl.member_functions` gives only `.name`
 * `std.refl.valid( a + b )` asks whether an operator, call, conversion or member exists for the types at hand, e.g. `valid( x.Length( ) )` or `valid( Describe( x ) )`.  An error anywhere in checking it, including in the body of a generic function it calls, makes it `false`, and calling that function for real still reports the error
 * `typename`, `hasmember`, `rank`, `isclass`, `valid` and `m.name` are answered when compiling, so an `if` on them, or on a comparison of them with a constant, is decided by types: the branch not taken is not checked
+* For a dynamic array value, `alignof` reports the allocation alignment of an owned buffer. An empty array reports the alignment it will use for allocation. A borrowed buffer, such as a slice, reports the element type's ABI alignment.
 * Reflection sees classes, their member variables and their member functions.  `private` members are only visible to reflection inside the class itself
 
 ```basic
@@ -1399,6 +1403,12 @@ endfunction
 * Destructors run deterministically when an object's lifetime ends, in reverse order of declaration.  Moved-from objects are not destroyed.
 * Recursive data uses arrays, such as a tree node's children.  A single value on the heap is an array of one element, e.g. `Node[1]`, so there is no separate box type.  A value that may be absent uses the prelude's [`Optional`](#optional-values), which holds it in place, so a class cannot hold an `Optional` of itself
 * The compiler always sees the whole program.  [Libraries](#libraries) are distributed as source, and compiled with each program that imports them.
+
+### Local Storage Alignment
+
+`var foo as UInt8 align(8)` aligns the scalar's local storage. `var scratch as UInt8[const 64] align(64)` aligns the inline elements of a fixed array. The argument must be a positive constant power of two in bytes and at least the type's ABI alignment. It can depend on compile-time parameters of a generic class or method.
+
+The requested alignment applies to the local's storage. When the value moves to a different slot, as with a return or a lambda that captures a copy, the destination determines the alignment guarantee. For `var bytes as Byte[] align(64)`, the declaration aligns the array descriptor. Use `var bytes = Byte[count] align(64)` to align the heap buffer.
 
 ## Program Entry
 * `Main` is the entry point of the program.
@@ -2305,6 +2315,7 @@ endfunction
 * A lambda captures the variables of the function it is in that its body names: local variables, parameters, `foreach` elements, `self` and `self`'s members.  It refers to them, so while that function runs, the lambda and the function use the same variable: a change made by either is seen by both
 * While a function uses an object, a lambda it was given cannot change that object: neither the one the function is called on, as in `h.each( f )`, nor a `mutable` argument, as in `Update( h, f )` or `a.sort( f )`.  It could free what the function is using, so it is a compile error, even when the function would not mind.  Note what to change, and change it after the call
 * A local `const` the body names is not captured, as its value is known when compiling
+* A lambda without captures has zero bytes of inline storage. A lambda with captures stores references while it borrows the variables and owns their storage when it keeps them.
 * A copy of a lambda has its own copy of each variable, made when it is copied.  A lambda that leaves the function, whether returned or kept by a function it was given to, always has its own variables, so no lambda refers to a function that has ended
 * A lambda that is returned, kept in a `var`, or given to a function that keeps it, takes a class or array variable with it when that is a local variable or parameter that nothing else uses from there on.  The variable is moved into the lambda, as it would be into another variable, and is destroyed with it.  That is how a lambda can have an object that cannot be copied, such as a `File`:
 

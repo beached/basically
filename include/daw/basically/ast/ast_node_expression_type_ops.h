@@ -100,8 +100,7 @@ namespace daw::basically::ast {
 	struct ASTNodeExpressionReflection : ASTNodeExpression {
 		std::string query;
 		daw::vector<ASTNodeExpressionPtr> params;
-		/// The answer, a literal the checking pass makes and checks, which is
-		/// generated in place of the query
+		/// The checked answer, generated in place of the query
 		ASTNodeExpressionPtr value{ };
 		/// For std.refl.valid when it is FALSE: the error that makes it so
 		std::string why{ };
@@ -124,6 +123,9 @@ namespace daw::basically::ast {
 		generate_code( compile::generate_code_state &state ) const override;
 
 		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
+			if( query == "alignof" and value ) {
+				return value->is_constant( );
+			}
 			return IsConstant::Yes;
 		}
 	};

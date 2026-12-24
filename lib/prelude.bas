@@ -46,9 +46,9 @@ namespace std.optimization
 endnamespace
 
 namespace std.refl
-	' stack_trace is a function in this file.  The rest are queries the compiler answers when
-	' compiling: typeof, typename,
-	' hasmember, members, member_functions, member, elementtype and rank
+	' The compiler implements the reflection queries. alignof uses this helper
+	' when the operand is a dynamic array value.
+	declare function __buffer_alignment intrinsic "array_buffer_alignment" ( values ) as Int64
 endnamespace
 
 namespace std.target

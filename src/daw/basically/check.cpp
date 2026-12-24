@@ -2441,6 +2441,14 @@ namespace daw::basically::check {
 				return t;
 			}
 
+			[[nodiscard]] std::uint64_t type_alignment( TypePtr t ) {
+				if( auto *ci = class_of( prog.types.in_place( t ) ) ) {
+					ensure_members( *ci );
+				}
+				fail_if( not options->abi_alignment, "The target's ABI alignment is unavailable" );
+				return options->abi_alignment( prog, t );
+			}
+
 			/// Whether a type has a member variable or member function, or an
 			/// array a method, of that name that can be used here
 			[[nodiscard]] bool has_reflected_member( TypePtr t, std::string_view name ) {
@@ -2707,6 +2715,25 @@ namespace daw::basically::check {
 					auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
 					r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( class_of( t ) != nullptr and
 					                                                           not is_array( t ) );
+				} else if( q == "alignof" ) {
+					auto &arg = *r.params[0];
+					auto const named = type_argument( arg );
+					auto const t = named ? named : reflected_type( arg, q );
+					if( not named and is_array( t ) ) {
+						auto call = daw::make_unique<ASTNodeExpressionFunctionCall>( "std.refl.__buffer_alignment" );
+						call->add_param( clone_node( r.params[0] ) );
+						r.value = std::move( call );
+					} else {
+						auto alignment = type_alignment( is_array( t ) ? prog.types.element_of( t ) : t );
+						if( not named ) {
+							if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( strip_brackets( &arg ) ); id ) {
+								if( auto const *var = dynamic_cast<ASTNodeStatementVar const *>( id->declaration ); var ) {
+									alignment = std::max( alignment, var->requested_alignment );
+								}
+							}
+						}
+						r.value = daw::make_unique<ASTNodeExpressionValueInt64>( static_cast<std::int64_t>( alignment ) );
+					}
 				} else if( q == "bits" ) {
 					auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
 					auto const bits = is_vector( t ) ? 0U : get_type_info( t ).bits;
@@ -3309,6 +3336,13 @@ namespace daw::basically::check {
 					         std::format( "{} takes an array of numbers, Booleans, Char8s, Bytes, Handles or LAYOUT C "
 					                      "classes, and gives a Handle.  It was given a {}",
 					                      describe, type_name( t ) ) );
+					return;
+				}
+				if( name == "array_buffer_alignment" ) {
+					fail_if( not ast::is_system( f.file ) or f.params.size( ) != 1 or
+					           not is_array( f.params[0]->checked_type ) or
+					           f.checked_result_type != prog.types.get( "Int64" ),
+					         "Buffer alignment requires a dynamic array and is only supported by std.refl.alignof" );
 					return;
 				}
 				if( name == "borrow_units" ) {
@@ -5726,6 +5760,52 @@ namespace daw::basically::check {
 				require_convertible( check_expr( e, int64 ), int64, what );
 			}
 
+			[[nodiscard]] std::uint64_t check_alignment( ASTNodeExpression &e, std::string_view what ) {
+				check_int64( e, what );
+				auto const alignment = constant_extent( e );
+				if( not alignment or *alignment <= 0 or ( *alignment & ( *alignment - 1 ) ) != 0 ) {
+					fail( std::format( "{} must be a positive constant power of two", what ) );
+				}
+				return static_cast<std::uint64_t>( *alignment );
+			}
+
+			[[nodiscard]] std::optional<std::uint64_t> array_alignment_request( ASTNodeExpression const &e ) {
+				auto const *arg = strip_brackets( &e );
+				if( auto const *call = dynamic_cast<ASTNodeExpressionCall const *>( arg ); call and not call->object_call ) {
+					arg = call->callee.get( );
+				}
+				if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( arg ); ix and ix->created_element ) {
+					return ix->requested_alignment;
+				}
+				if( dynamic_cast<ASTNodeExpressionArrayLiteral const *>( arg ) ) {
+					return 0;
+				}
+				auto const *id = dynamic_cast<ASTNodeIdentifier const *>( arg );
+				auto const *var = id ? dynamic_cast<ASTNodeStatementVar const *>( id->declaration ) : nullptr;
+				if( var and not prog.member_of.contains( var ) ) {
+					return var->rhs ? array_alignment_request( *var->rhs ) : std::optional<std::uint64_t>( 0 );
+				}
+				return std::nullopt;
+			}
+
+			void check_array_assignment_alignment( TypePtr t, ASTNodeExpression const &left,
+			                                       ASTNodeExpression const &right ) {
+				if( not options->malloc_alignment ) {
+					return;
+				}
+				auto const to = array_alignment_request( left );
+				auto const from = array_alignment_request( right );
+				if( to and from and *to != *from ) {
+					auto const ordinary = std::max( *options->malloc_alignment,
+					                                type_alignment( prog.types.element_of( t ) ) );
+					auto const destination = std::max( ordinary, *to );
+					auto const source = std::max( ordinary, *from );
+					fail_if( destination != source,
+					         std::format( "Cannot assign a {}-byte-aligned array buffer to a {}-byte-aligned array buffer",
+					                      source, destination ) );
+				}
+			}
+
 			/// Whether a name refers to a variable, parameter, CONST or member, which
 			/// hides a type of the same name
 			/// Whether a class's objects can be called: it has an OPERATOR ()
@@ -6066,6 +6146,9 @@ namespace daw::basically::check {
 			TypePtr check_index( ASTNodeExpressionIndex &ix, bool with_args ) {
 				{
 					if( auto element = named_type( *ix.target ); element ) {
+						if( ix.alignment ) {
+							ix.requested_alignment = check_alignment( *ix.alignment, "Array alignment" );
+						}
 						for( auto &count : ix.indices ) {
 							check_int64( *count, "The number of elements" );
 						}
@@ -6086,6 +6169,7 @@ namespace daw::basically::check {
 						                       static_cast<unsigned>( ix.indices.size( ) ) );
 					}
 				}
+				fail_if( static_cast<bool>( ix.alignment ), "ALIGN can only follow a dynamic array creation" );
 				auto t = check_expr( *ix.target, nullptr );
 				if( auto *ci = t ? class_of( t ) : nullptr; ci ) {
 					ix.getter = resolve_getter( *ci, ix );
@@ -8045,6 +8129,9 @@ namespace daw::basically::check {
 						fail( std::format( "The elements of CONST {} cannot be changed", c->name ) );
 					}
 					require_convertible( check_expr( *p->right, t ), t, "The assignment" );
+					if( is_array( t ) ) {
+						check_array_assignment_alignment( t, *p->left, *p->right );
+					}
 					return t;
 				}
 				if( auto *p = dynamic_cast<ASTNodeExpressionMemberAccess *>( &e ); p ) {
@@ -9021,6 +9108,9 @@ namespace daw::basically::check {
 			void check_var( ASTNodeStatementVar &v ) {
 				auto const &name = v.identifier->identifier_name;
 				TypePtr t = v.type ? resolve_type( *v.type ) : nullptr;
+				if( v.alignment ) {
+					v.requested_alignment = check_alignment( *v.alignment, "Local alignment" );
+				}
 				if( v.rhs ) {
 					auto r = check_expr( *v.rhs, t );
 					if( t ) {
@@ -10956,13 +11046,16 @@ namespace daw::basically::check {
 					find_uses( t->expression.get( ), false, moving, uses, defined );
 					return;
 				}
+				if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( n ) ) {
+					if( r->query == "alignof" ) {
+						find_uses( r->value.get( ), false, moving, uses, defined );
+					}
+					return;
+				}
 				if( dynamic_cast<ASTNodeExpressionValueInteger const *>( n ) or
 				    dynamic_cast<ASTNodeExpressionValueFloat const *>( n ) or
 				    dynamic_cast<ASTNodeExpressionValueBoolean const *>( n ) or
-				    dynamic_cast<ASTNodeExpressionValueString const *>( n ) or
-				    // A reflection query's arguments are not evaluated; its answer is a
-				    // literal
-				    dynamic_cast<ASTNodeExpressionReflection const *>( n ) ) {
+				    dynamic_cast<ASTNodeExpressionValueString const *>( n ) ) {
 					return;
 				}
 				moving.unknown = true;
@@ -11414,8 +11507,10 @@ namespace daw::basically::check {
 					throws_of( t->expression.get( ), out, walk );
 					return;
 				}
-				if( dynamic_cast<ASTNodeExpressionReflection const *>( n ) ) {
-					// Answered when compiling, so nothing is evaluated
+				if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( n ) ) {
+					if( r->query == "alignof" ) {
+						throws_of( r->value.get( ), out, walk );
+					}
 					return;
 				}
 				if( dynamic_cast<ASTNodeExpressionLambda const *>( n ) ) {
@@ -11563,14 +11658,18 @@ namespace daw::basically::check {
 					auto const *id = var->rhs ? dynamic_cast<ASTNodeIdentifier const *>(
 					                              strip_brackets( var->rhs.get( ) ) )
 					                          : nullptr;
-					if( id and prog.moves.contains( id ) and not moving.assigned.contains( id->declaration ) and
+					if( not var->requested_alignment and id and prog.moves.contains( id ) and
+					    not moving.assigned.contains( id->declaration ) and
 					    id->checked_type == var->checked_type ) {
 						prog.shared_moves.insert( var );
 					}
 				}
-				if( moving.returned.size( ) == 1 and not moving.returns_other and
-				    not prog.shared_moves.contains( *moving.returned.begin( ) ) ) {
-					prog.result_vars[&f] = *moving.returned.begin( );
+				if( moving.returned.size( ) == 1 and not moving.returns_other ) {
+					auto const *var = *moving.returned.begin( );
+					if( not static_cast<ASTNodeStatementVar const *>( var )->requested_alignment and
+					    not prog.shared_moves.contains( var ) ) {
+						prog.result_vars[&f] = var;
+					}
 				}
 				return owned_more;
 			}

@@ -30,14 +30,14 @@ namespace daw::basically::compile {
 		if( auto *t = llvm::StructType::getTypeByName( ctx, name ); t ) {
 			return t;
 		}
-		// Elements, size and capacity, like std::vector
+		// Elements, size, capacity, and requested over-alignment
 		auto *ptr = llvm::PointerType::getUnqual( ctx );
 		auto *i64 = llvm::Type::getInt64Ty( ctx );
 		if( rank > 1 ) {
 			// Then the size of each dimension
-			return llvm::StructType::create( ctx, { ptr, i64, i64, llvm::ArrayType::get( i64, rank ) }, name );
+			return llvm::StructType::create( ctx, { ptr, i64, i64, builder.getInt8Ty( ), llvm::ArrayType::get( i64, rank ) }, name );
 		}
-		return llvm::StructType::create( ctx, { ptr, i64, i64 }, name );
+		return llvm::StructType::create( ctx, { ptr, i64, i64, builder.getInt8Ty( ) }, name );
 	}
 
 	llvm::Type *generate_code_state::llvm_type( check::TypePtr t ) {
@@ -934,19 +934,39 @@ namespace daw::basically::compile {
 	}
 
 	llvm::AllocaInst *generate_code_state::create_local( llvm::Type *t,
-	                                                     daw::string_view name ) {
-		if( auto const bytes = module->getDataLayout( ).getTypeAllocSize( t ).getFixedValue( );
-		    stack_limit != 0 and bytes > stack_limit ) {
+	                                                     daw::string_view name,
+	                                                     std::uint64_t alignment ) {
+		auto const &layout = module->getDataLayout( );
+		auto const bytes = layout.getTypeAllocSize( t ).getFixedValue( );
+		if( stack_limit != 0 and bytes > stack_limit ) {
 			impl::do_error( std::format( "This needs {} bytes on the stack, more than the limit of {}.  Keep a "
 			                             "large fixed array in an array whose size can change, such as "
 			                             "Byte[n], or raise the limit with --stack-limit=bytes",
 			                             bytes, stack_limit ) );
 		}
+		if( alignment != 0 ) {
+			auto const natural = layout.getABITypeAlign( t ).value( );
+			if( alignment < natural ) {
+				impl::do_error( std::format( "Local alignment {} is less than the type alignment {}",
+				                             alignment, natural ) );
+			}
+			if( alignment > llvm::Value::MaximumAlignment ) {
+				impl::do_error( std::format( "Local alignment {} exceeds the maximum alignment {}",
+				                             alignment, llvm::Value::MaximumAlignment ) );
+			}
+			if( bytes != 0 and stack_limit != 0 and alignment - natural > stack_limit - bytes ) {
+				impl::do_error( std::format( "Local alignment {} can exceed the stack limit of {} bytes",
+				                             alignment, stack_limit ) );
+			}
+		}
 		auto *f = builder.GetInsertBlock( )->getParent( );
 		auto &entry = f->getEntryBlock( );
 		auto entry_builder = llvm::IRBuilder<>( &entry, entry.begin( ) );
-		return entry_builder.CreateAlloca( t, nullptr,
-		                                   static_cast<std::string_view>( name ) );
+		auto *slot = entry_builder.CreateAlloca( t, nullptr, static_cast<std::string_view>( name ) );
+		if( alignment != 0 ) {
+			slot->setAlignment( llvm::Align( alignment ) );
+		}
+		return slot;
 	}
 
 	namespace {
@@ -2924,6 +2944,14 @@ namespace daw::basically::compile {
 			}
 			fn.eraseFromParent( );
 		}
+	}
+
+	std::uint64_t abi_alignment( check::program const &prog, check::TypePtr type,
+	                            std::string const &data_layout ) {
+		auto state = generate_code_state( );
+		state.prog = &prog;
+		state.module->setDataLayout( data_layout );
+		return state.module->getDataLayout( ).getABITypeAlign( state.llvm_type( type ) ).value( );
 	}
 
 	std::string compile( check::program const &prog, compile_options const &options ) {

@@ -42,6 +42,8 @@ namespace daw::basically::ast {
 	struct ASTNodeExpressionIndex : ASTNodeExpression {
 		ASTNodeExpressionPtr target;
 		daw::vector<ASTNodeExpressionPtr> indices;
+		ASTNodeExpressionPtr alignment;
+		std::uint64_t requested_alignment = 0;
 		/// Set by the checking pass when this creates an array, e.g. Int32[10]:
 		/// the element type.  Null when it indexes an array
 		ASTNodeExpressionTypeName const *created_element = nullptr;
@@ -63,13 +65,19 @@ namespace daw::basically::ast {
 		  , indices( std::move( index_exprs ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
+			if( alignment ) {
+				return std::format( R"({{"type":"index","target":{},"indices":{},"alignment":{}}})",
+				                    ast::to_json( target ), ast::to_json( indices ), ast::to_json( alignment ) );
+			}
 			return std::format( R"({{"type":"index","target":{},"indices":{}}})",
 			                    ast::to_json( target ), ast::to_json( indices ) );
 		}
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeExpressionIndex>( clone_node( target ),
-			                                                 postfix_impl::clone_all( indices ) );
+			auto result = daw::make_unique<ASTNodeExpressionIndex>( clone_node( target ),
+			                                                        postfix_impl::clone_all( indices ) );
+			result->alignment = clone_node( alignment );
+			return result;
 		}
 
 		[[nodiscard]] llvm::Value *

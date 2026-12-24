@@ -17,6 +17,7 @@
 #include <daw/daw_string_view.h>
 #include <daw/daw_unique_ptr.h>
 
+#include <cstdint>
 #include <format>
 
 namespace daw::basically::ast {
@@ -25,6 +26,8 @@ namespace daw::basically::ast {
 		ASTNodeIdentifierPtr identifier;
 		ASTNodeExpressionPtr rhs{ };
 		ASTNodeExpressionTypeNamePtr type{ };
+		ASTNodeExpressionPtr alignment{ };
+		std::uint64_t requested_alignment = 0;
 		Access access = Access::Default;
 		/// A CACHE VAR member: a function that does not otherwise change its
 		/// object may change it, as it only remembers what can be worked out again
@@ -43,6 +46,12 @@ namespace daw::basically::ast {
 		  , type( std::move( t ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
+			if( alignment ) {
+				return std::format(
+				  R"({{"type":"var statement","identifier":{},"access":"{}","cache":{},"as":{},"rhs":{},"alignment":{}}})",
+				  ast::to_json( identifier ), to_string( access ), is_cache, ast::to_json( type ),
+				  ast::to_json( rhs ), ast::to_json( alignment ) );
+			}
 			return std::format(
 			  R"({{"type":"var statement","identifier":{},"access":"{}","cache":{},"as":{},"rhs":{}}})",
 			  ast::to_json( identifier ), to_string( access ), is_cache, ast::to_json( type ),
@@ -59,6 +68,7 @@ namespace daw::basically::ast {
 			auto result = daw::make_unique<ASTNodeStatementVar>(
 			  clone_node( identifier ), clone_node( rhs ) );
 			result->type = clone_node( type );
+			result->alignment = clone_node( alignment );
 			result->access = access;
 			result->is_cache = is_cache;
 			return result;

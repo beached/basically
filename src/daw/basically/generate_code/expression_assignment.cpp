@@ -57,6 +57,9 @@ namespace daw::basically::ast {
 					b.CreateCondBr( b.CreateIsNotNull( old ), replace, make );
 					b.SetInsertPoint( replace );
 					if( is_object ) {
+						if( check::is_array( t ) ) {
+							state.require_matching_array_alignment( t, old, value );
+						}
 						state.destroy_object( t, old );
 					}
 					auto *replaced = b.GetInsertBlock( );
@@ -88,6 +91,9 @@ namespace daw::basically::ast {
 				auto *done = llvm::BasicBlock::Create( state.ctx, "destroyed", f );
 				b.CreateCondBr( b.CreateLoad( b.getInt1Ty( ), present ), destroy, done );
 				b.SetInsertPoint( destroy );
+				if( check::is_array( t ) ) {
+					state.require_matching_array_alignment( t, target, value );
+				}
 				state.destroy_object( t, target );
 				b.CreateBr( done );
 				b.SetInsertPoint( done );
@@ -102,6 +108,9 @@ namespace daw::basically::ast {
 			auto *value = state.create_local( state.llvm_type( t ), "assigned" );
 			state.generate_into( *right, value );
 			auto *target = state.address_of( *left );
+			if( check::is_array( t ) ) {
+				state.require_matching_array_alignment( t, target, value );
+			}
 			auto const *id = dynamic_cast<ASTNodeIdentifier const *>( place );
 			auto const flag =
 			  id ? state.drop_flags.find( id->declaration ) : state.drop_flags.end( );

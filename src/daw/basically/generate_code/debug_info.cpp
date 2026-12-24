@@ -245,9 +245,10 @@ namespace daw::basically::compile {
 			        debug->createPointerType( debug_type( element ), layout.getPointerSizeInBits( ) ) );
 			member( "size", 1, debug_type( int64 ) );
 			member( "capacity", 2, debug_type( int64 ) );
+			member( "alignment_log2", 3, debug_type( prog->types.find( "UInt8", 0 ) ) );
 			if( t->rank > 1 ) {
-				auto *extents = st->getElementType( 3 );
-				member( "extents", 3,
+				auto *extents = st->getElementType( 4 );
+				member( "extents", 4,
 				        debug->createArrayType(
 				          bits_of( extents ), static_cast<std::uint32_t>( layout.getABITypeAlign( extents ).value( ) * 8U ),
 				          debug_type( int64 ), debug->getOrCreateArray( { debug->getOrCreateSubrange( 0, t->rank ) } ) ) );

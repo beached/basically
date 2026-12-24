@@ -53,4 +53,6 @@ namespace daw::basically::compile {
 	/// command line
 	[[nodiscard]] std::string compile( check::program const &prog,
 	                                   compile_options const &options = { } );
+	[[nodiscard]] std::uint64_t abi_alignment( check::program const &prog, check::TypePtr type,
+	                                           std::string const &data_layout );
 } // namespace daw::basically::compile

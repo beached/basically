@@ -17,12 +17,14 @@
 #include "daw/basically/unicode_text.h"
 
 #include <daw/daw_string_view.h>
+#include <llvm/TargetParser/Host.h>
 
 #include <filesystem>
 #include <system_error>
 #include <algorithm>
 #include <charconv>
 #include <chrono>
+#include <cstddef>
 
 #include <iostream>
 #include <optional>
@@ -329,6 +331,13 @@ int main( int argc, char **argv ) {
 		daw::basically::compile::target_names( compile_options.triple, check_options.target_arch,
 		                                       check_options.target_os );
 		check_options.has_feature = daw::basically::compile::feature_test( options );
+		check_options.abi_alignment = [&]( daw::basically::check::program const &prog,
+		                                  daw::basically::check::TypePtr type ) {
+			return daw::basically::compile::abi_alignment( prog, type, compile_options.data_layout );
+		};
+		if( compile_options.triple == llvm::sys::getDefaultTargetTriple( ) ) {
+			check_options.malloc_alignment = alignof( std::max_align_t );
+		}
 		check_options.evaluate = [&]( daw::basically::check::program const &prog,
 		                              std::vector<daw::basically::ast::ASTNode const *> const &expressions ) {
 			return daw::basically::compile::evaluate( prog, expressions,

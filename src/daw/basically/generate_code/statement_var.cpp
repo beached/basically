@@ -27,7 +27,7 @@ namespace daw::basically::ast {
 				object = result_var != prog.result_vars.end( ) and result_var->second == this
 				           ? state.current_sret
 				           : state.create_local( state.llvm_type( checked_type ),
-				                                 identifier->identifier_name );
+				                                 identifier->identifier_name, requested_alignment );
 				if( rhs ) {
 					state.generate_into( *rhs, object );
 				} else {
@@ -43,7 +43,7 @@ namespace daw::basically::ast {
 		auto *value = rhs ? state.generate_as( *rhs, checked_type )
 		                  : state.default_value( checked_type );
 		auto *slot = state.create_local( state.llvm_type( checked_type ),
-		                                 identifier->identifier_name );
+		                                 identifier->identifier_name, requested_alignment );
 		state.builder.CreateStore( value, slot );
 		state.storage[this] = slot;
 		state.debug_variable( *this, identifier->identifier_name, checked_type, slot, 0 );

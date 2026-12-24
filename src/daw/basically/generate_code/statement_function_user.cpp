@@ -767,6 +767,11 @@ namespace daw::basically::ast {
 				b.CreateRet( state.array_data( f.params[0]->checked_type, state.storage.at( f.params[0].get( ) ) ) );
 				return;
 			}
+			if( name == "array_buffer_alignment" ) {
+				auto const t = f.params[0]->checked_type;
+				b.CreateRet( state.buffer_alignment( t, state.storage.at( f.params[0].get( ) ) ) );
+				return;
+			}
 			if( name == "borrow_units" ) {
 				// An array with a capacity of 0 owns nothing.  The units are constant
 				state.store_array( state.current_sret, func.getArg( 1 ), func.getArg( 2 ), b.getInt64( 0 ) );
@@ -861,6 +866,9 @@ namespace daw::basically::ast {
 				auto *st = state.llvm_type( t );
 				auto *a = state.storage.at( f.params[0].get( ) );
 				auto *other = state.storage.at( f.params[1].get( ) );
+				if( check::is_array( t ) ) {
+					state.require_matching_array_alignment( t, a, other );
+				}
 				auto *va = state.mark_number( b.CreateLoad( st, a ) );
 				auto *vb = state.mark_number( b.CreateLoad( st, other ) );
 				(void)state.mark_number( b.CreateStore( vb, a ) );

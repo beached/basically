@@ -228,6 +228,8 @@ namespace daw::basically::check {
 		/// std.target.has.  Empty when the feature is not one the target has at
 		/// all
 		std::function<std::optional<bool>( std::string const & )> has_feature{ };
+		std::function<std::uint64_t( program const &, TypePtr )> abi_alignment{ };
+		std::optional<std::uint64_t> malloc_alignment{ };
 		/// Works out the values of checked expressions, in order, for CONSTs
 		/// whose values are not literals.  The results stop at the first that is
 		/// not ok.  Without it, such a CONST is an error

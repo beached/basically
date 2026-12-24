@@ -12,6 +12,7 @@
 #include "daw/basically/compile/generate_code_state.h"
 
 #include <array>
+#include <bit>
 #include <format>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/MDBuilder.h>
@@ -19,8 +20,9 @@
 
 #include <vector>
 
-// Arrays are { elements, size, capacity }, like std::vector.  The elements are
-// on the heap, from the C library's malloc.  A capacity of 0 means the array
+// Arrays are { elements, size, capacity, alignment_log2 }.  Alignment is zero
+// for malloc storage and gives log2(alignment) for aligned_alloc storage or an
+// empty array that will use it.  A capacity of 0 means the array
 // owns no storage: it is empty, or borrows its elements from read-only data, as
 // those of string literals do.  An empty array is all zero.
 //
@@ -38,7 +40,7 @@
 
 namespace daw::basically::compile {
 	namespace {
-		enum ArrayField : unsigned { Data = 0, Size = 1, Capacity = 2, Extents = 3 };
+		enum ArrayField : unsigned { Data = 0, Size = 1, Capacity = 2, Alignment = 3, Extents = 4 };
 
 		[[nodiscard]] llvm::FunctionCallee malloc_function( generate_code_state &state ) {
 			auto *ptr = llvm::PointerType::getUnqual( state.ctx );
@@ -117,6 +119,46 @@ namespace daw::basically::compile {
 	llvm::Value *generate_code_state::array_capacity( check::TypePtr, llvm::Value *array ) {
 		return mark_array_field( builder.CreateLoad( llvm::Type::getInt64Ty( ctx ), array_field( array, Capacity ),
 		                           "capacity" ) );
+	}
+
+	llvm::Value *generate_code_state::array_alignment( llvm::Value *array ) {
+		return mark_array_field( builder.CreateLoad( builder.getInt8Ty( ),
+		                                             array_field( array, Alignment ), "alignment.log2" ) );
+	}
+
+	llvm::Value *generate_code_state::default_array_alignment( check::TypePtr t ) {
+		auto const natural =
+		  module->getDataLayout( ).getABITypeAlign( llvm_type( element_of( t ) ) ).value( );
+		return builder.getInt8( static_cast<std::uint8_t>( natural > 16U ? std::countr_zero( natural ) : 0 ) );
+	}
+
+	llvm::Value *generate_code_state::malloc_alignment( ) {
+		auto callee = module->getOrInsertFunction(
+		  "basically_malloc_alignment", llvm::FunctionType::get( builder.getInt64Ty( ), false ) );
+		foreign_libraries["basically_malloc_alignment"] = "basically_runtime";
+		return builder.CreateCall( callee );
+	}
+
+	llvm::Value *generate_code_state::buffer_alignment( check::TypePtr t, llvm::Value *array ) {
+		auto *alignment = array_alignment( array );
+		auto const natural = module->getDataLayout( ).getABITypeAlign( llvm_type( element_of( t ) ) ).value( );
+		auto *element_alignment = builder.getInt64( natural );
+		auto *ordinary = builder.CreateBinaryIntrinsic( llvm::Intrinsic::umax, element_alignment,
+		                                                malloc_alignment( ) );
+		auto *borrowed = builder.CreateAnd( builder.CreateICmpSLE( array_capacity( t, array ), builder.getInt64( 0 ) ),
+		                                    builder.CreateIsNotNull( array_storage( t, array ) ) );
+		auto *aligned = builder.CreateShl( builder.getInt64( 1 ), builder.CreateZExt( alignment, builder.getInt64Ty( ) ) );
+		auto *owned = builder.CreateSelect( builder.CreateIsNull( alignment ), ordinary, aligned );
+		return builder.CreateSelect( borrowed, element_alignment, owned );
+	}
+
+	void generate_code_state::require_matching_array_alignment( check::TypePtr t, llvm::Value *target,
+	                                                            llvm::Value *value ) {
+		auto *fallback = default_array_alignment( t );
+		auto *before = builder.CreateBinaryIntrinsic( llvm::Intrinsic::umax, array_alignment( target ), fallback );
+		auto *after = builder.CreateBinaryIntrinsic( llvm::Intrinsic::umax, array_alignment( value ), fallback );
+		trap_if( builder.CreateICmpNE( before, after ), "array.alignment",
+		         "Cannot assign an array buffer with a different alignment" );
 	}
 
 	void generate_code_state::set_array_size( check::TypePtr t, llvm::Value *array,
@@ -201,7 +243,8 @@ namespace daw::basically::compile {
 	}
 
 	llvm::Value *generate_code_state::allocate_elements( check::TypePtr t,
-	                                                     llvm::Value *count ) {
+	                                                     llvm::Value *count,
+	                                                     llvm::Value *alignment ) {
 		auto *i64 = llvm::Type::getInt64Ty( ctx );
 		auto *ptr = llvm::PointerType::getUnqual( ctx );
 		auto *element_size = llvm::ConstantExpr::getSizeOf( llvm_type( element_of( t ) ) );
@@ -218,26 +261,50 @@ namespace daw::basically::compile {
 		builder.CreateCondBr( builder.CreateICmpEQ( bytes, llvm::ConstantInt::get( i64, 0 ) ),
 		                      done, allocate );
 		builder.SetInsertPoint( allocate );
-		auto const align = module->getDataLayout( ).getABITypeAlign( llvm_type( element_of( t ) ) ).value( );
-		llvm::Value *data = nullptr;
-		if( align > 16U ) {
-			// malloc only aligns for the types C has, so wider vectors need more.
-			// aligned_alloc needs a multiple of the alignment, and free frees it
+		if( has_terminator ) {
+			trap_if( builder.CreateICmpEQ( bytes, builder.getInt64( UINT64_MAX ) ), "alloc.size" );
+			bytes = builder.CreateAdd( bytes, builder.getInt64( 1 ), "terminated.bytes" );
+		}
+		if( not alignment ) {
+			alignment = default_array_alignment( t );
+		}
+		auto malloc_data = [&] {
+			return builder.CreateCall( malloc_function( *this ), { bytes }, "data" );
+		};
+		auto aligned_data = [&] {
+			// Round up for aligned_alloc, while retaining the logical capacity.
 			auto *aligned_alloc = module->getOrInsertFunction(
 			  "aligned_alloc", llvm::FunctionType::get( ptr, { i64, i64 }, false ) ).getCallee( );
 			if( auto *fn = llvm::dyn_cast<llvm::Function>( aligned_alloc ); fn ) {
 				fn->addRetAttr( llvm::Attribute::NoAlias );
 			}
-			auto *rounded = builder.CreateAnd( builder.CreateAdd( bytes, llvm::ConstantInt::get( i64, align - 1U ) ),
-			                                   llvm::ConstantInt::get( i64, ~( align - 1U ) ) );
+			auto *align = builder.CreateShl( builder.getInt64( 1 ), builder.CreateZExt( alignment, i64 ) );
+			auto *rounding = builder.CreateSub( align, builder.getInt64( 1 ) );
+			auto *rounded = builder.CreateAnd( builder.CreateAdd( bytes, rounding ), builder.CreateNot( rounding ) );
 			trap_if( builder.CreateICmpULT( rounded, bytes ), "alloc.size" );
-			data = builder.CreateCall( llvm::FunctionType::get( ptr, { i64, i64 }, false ), aligned_alloc,
-			                           { llvm::ConstantInt::get( i64, align ), rounded }, "data" );
+			return builder.CreateCall( llvm::FunctionType::get( ptr, { i64, i64 }, false ), aligned_alloc,
+			                           { align, rounded }, "data" );
+		};
+		llvm::Value *data = nullptr;
+		if( auto *known = llvm::dyn_cast<llvm::ConstantInt>( alignment ) ) {
+			data = known->isZero( ) ? malloc_data( ) : aligned_data( );
 		} else {
-			data = builder.CreateCall(
-			  malloc_function( *this ),
-			  { has_terminator ? builder.CreateAdd( bytes, llvm::ConstantInt::get( i64, 1 ) ) : bytes },
-			  "data" );
+			auto *ordinary = llvm::BasicBlock::Create( ctx, "alloc.ordinary", f );
+			auto *aligned = llvm::BasicBlock::Create( ctx, "alloc.aligned", f );
+			auto *join = llvm::BasicBlock::Create( ctx, "alloc.join", f );
+			builder.CreateCondBr( builder.CreateIsNull( alignment ), ordinary, aligned );
+			builder.SetInsertPoint( ordinary );
+			auto *ordinary_data = malloc_data( );
+			builder.CreateBr( join );
+			builder.SetInsertPoint( aligned );
+			auto *overaligned_data = aligned_data( );
+			auto *aligned_end = builder.GetInsertBlock( );
+			builder.CreateBr( join );
+			builder.SetInsertPoint( join );
+			auto *selected = builder.CreatePHI( ptr, 2, "data" );
+			selected->addIncoming( ordinary_data, ordinary );
+			selected->addIncoming( overaligned_data, aligned_end );
+			data = selected;
 		}
 		trap_if( builder.CreateICmpEQ( data, llvm::ConstantPointerNull::get( ptr ) ),
 		         "alloc.failed" );
@@ -300,7 +367,7 @@ namespace daw::basically::compile {
 		auto *element_size = llvm::ConstantExpr::getSizeOf( llvm_type( element_of( t ) ) );
 		builder.CreateMemCpy( data, llvm::MaybeAlign( ), source, llvm::MaybeAlign( ),
 		                      builder.CreateMul( count, element_size ) );
-		store_array( dest, data, count, count );
+		store_array( dest, data, count, count, default_array_alignment( t ) );
 		terminate( t, dest );
 		builder.CreateBr( done );
 		builder.SetInsertPoint( done );
@@ -486,10 +553,13 @@ namespace daw::basically::compile {
 	}
 
 	void generate_code_state::store_array( llvm::Value *array, llvm::Value *data,
-	                                       llvm::Value *size, llvm::Value *capacity ) {
+	                                       llvm::Value *size, llvm::Value *capacity,
+	                                       llvm::Value *alignment ) {
 		(void)mark_array_field( builder.CreateStore( data, array_field( array, Data ) ) );
 		(void)mark_array_field( builder.CreateStore( size, array_field( array, Size ) ) );
 		(void)mark_array_field( builder.CreateStore( capacity, array_field( array, Capacity ) ) );
+		(void)mark_array_field( builder.CreateStore( alignment ? alignment : builder.getInt8( 0 ),
+		                                             array_field( array, Alignment ) ) );
 	}
 
 	void generate_code_state::mark_finite_loop( llvm::BranchInst *back ) {
@@ -660,7 +730,9 @@ namespace daw::basically::compile {
 		auto *old_size = array_size( t, array );
 		auto *old_data = array_data( t, array );
 		auto *old_rows = rows_of( old_extents, old_size );
-		auto *data = allocate_elements( t, count );
+		auto *alignment = builder.CreateBinaryIntrinsic( llvm::Intrinsic::umax, array_alignment( array ),
+		                                                 default_array_alignment( t ) );
+		auto *data = allocate_elements( t, count, alignment );
 		if( needs_destroy( element ) ) {
 			for_range( zero, old_rows, true, [&]( llvm::Value *row ) {
 				auto const has = find_row( row, old_extents, new_extents ).first;
@@ -683,7 +755,7 @@ namespace daw::basically::compile {
 			} );
 		} );
 		free_elements( array_storage( t, array ), array_capacity( t, array ) );
-		store_array( array, data, count, count );
+		store_array( array, data, count, count, alignment );
 		store_extents( t, array, new_extents );
 		builder.CreateRetVoid( );
 	}
@@ -726,7 +798,7 @@ namespace daw::basically::compile {
 		} else {
 			builder.CreateMemCpy( data, llvm::MaybeAlign( ), array, llvm::MaybeAlign( ), object_size( t ) );
 		}
-		store_array( slot, data, count, count );
+		store_array( slot, data, count, count, default_array_alignment( to ) );
 		terminate( to, slot );
 		return slot;
 	}
@@ -852,6 +924,8 @@ namespace daw::basically::compile {
 			auto *dest = f->getArg( 0 );
 			auto *src = f->getArg( 1 );
 			auto *size = array_size( t, src );
+			auto *alignment = builder.CreateBinaryIntrinsic( llvm::Intrinsic::umax, array_alignment( src ),
+			                                                 default_array_alignment( t ) );
 			auto extents = std::vector<llvm::Value *>( );
 			for( unsigned n = 0; n < t->rank; ++n ) {
 				extents.push_back( array_extent( t, src, n ) );
@@ -865,11 +939,11 @@ namespace daw::basically::compile {
 				  builder.CreateICmpEQ( builder.CreateLoad( i64, array_field( src, Capacity ) ), zero ),
 				  borrow, copy );
 				builder.SetInsertPoint( borrow );
-				store_array( dest, array_storage( t, src ), size, zero );
+				store_array( dest, array_storage( t, src ), size, zero, alignment );
 				builder.CreateRetVoid( );
 				builder.SetInsertPoint( copy );
 			}
-			auto *data = allocate_elements( t, size );
+			auto *data = allocate_elements( t, size, alignment );
 			auto *from = array_data( t, src );
 			if( check::is_object( element ) ) {
 				for_range( zero, size, false, [&]( llvm::Value *i ) {
@@ -879,7 +953,7 @@ namespace daw::basically::compile {
 				builder.CreateMemCpy( data, llvm::MaybeAlign( ), from, llvm::MaybeAlign( ),
 				                      builder.CreateMul( size, element_size ) );
 			}
-			store_array( dest, data, size, size );
+			store_array( dest, data, size, size, alignment );
 			terminate( t, dest );
 			builder.CreateRetVoid( );
 		}
@@ -919,7 +993,7 @@ namespace daw::basically::compile {
 			// its address, which would keep them in memory
 			auto *ptr = llvm::PointerType::getUnqual( ctx );
 			auto *grow_storage = llvm::Function::Create(
-			  llvm::FunctionType::get( ptr, { ptr, i64, i64, i64 }, false ), llvm::Function::InternalLinkage,
+			  llvm::FunctionType::get( ptr, { ptr, i64, i64, i64, builder.getInt8Ty( ) }, false ), llvm::Function::InternalLinkage,
 			  t->display_name( ) + ".$grow", module.get( ) );
 			grow_storage->addFnAttr( llvm::Attribute::NoInline );
 			grow_storage->addFnAttr( llvm::Attribute::Cold );
@@ -930,9 +1004,11 @@ namespace daw::basically::compile {
 			auto *least = f->getArg( 2 );
 			auto *new_capacity = builder.CreateSelect( builder.CreateICmpSGT( larger_count, least ),
 			                                           larger_count, least, "new.capacity" );
+			auto *alignment = builder.CreateBinaryIntrinsic( llvm::Intrinsic::umax, array_alignment( array ),
+			                                                 default_array_alignment( t ) );
 			auto *data = builder.CreateCall(
-			  grow_storage, { array_storage( t, array ), size, capacity, new_capacity }, "data" );
-			store_array( array, data, size, new_capacity );
+			  grow_storage, { array_storage( t, array ), size, capacity, new_capacity, alignment }, "data" );
+			store_array( array, data, size, new_capacity, alignment );
 			terminate( t, array );
 			builder.CreateBr( done );
 			builder.SetInsertPoint( done );
@@ -951,13 +1027,16 @@ namespace daw::basically::compile {
 				constexpr std::uint64_t least_bytes = 1024;
 				auto const element_bytes = module->getDataLayout( ).getTypeAllocSize( llvm_type( element ) ).getFixedValue( );
 				auto const least_elements = least_bytes / ( element_bytes == 0 ? 1U : element_bytes );
-				builder.CreateCondBr( builder.CreateICmpSGT( grow_storage->getArg( 2 ), builder.getInt64( least_elements ) ), own, borrowed );
+				auto *large = builder.CreateICmpSGT( grow_storage->getArg( 2 ), builder.getInt64( least_elements ) );
+				auto *ordinary = builder.CreateIsNull( grow_storage->getArg( 4 ) );
+				builder.CreateCondBr( builder.CreateAnd( large, ordinary ), own, borrowed );
 				builder.SetInsertPoint( own );
 				auto *product = builder.CreateIntrinsic( llvm::Intrinsic::umul_with_overflow, { i64 },
 				                                         { grow_storage->getArg( 3 ), element_size } );
 				trap_if( builder.CreateExtractValue( product, 1 ), "alloc.size" );
 				auto *bytes = builder.CreateExtractValue( product, 0, "bytes" );
 				if( is_terminated( t ) ) {
+					trap_if( builder.CreateICmpEQ( bytes, builder.getInt64( UINT64_MAX ) ), "alloc.size" );
 					bytes = builder.CreateAdd( bytes, builder.getInt64( 1 ) );
 				}
 				auto realloc_fn = module->getOrInsertFunction( "realloc", llvm::FunctionType::get( ptr, { ptr, i64 }, false ) );
@@ -966,7 +1045,7 @@ namespace daw::basically::compile {
 				builder.CreateRet( moved );
 				builder.SetInsertPoint( borrowed );
 			}
-			auto *larger = allocate_elements( t, grow_storage->getArg( 3 ) );
+			auto *larger = allocate_elements( t, grow_storage->getArg( 3 ), grow_storage->getArg( 4 ) );
 			builder.CreateMemCpy( larger, llvm::MaybeAlign( ), old_storage, llvm::MaybeAlign( ),
 			                      builder.CreateMul( grow_storage->getArg( 1 ), element_size ) );
 			free_elements( old_storage, grow_storage->getArg( 2 ) );
@@ -1022,6 +1101,19 @@ namespace daw::basically::compile {
 			extents.push_back( generate_as( *index, int64_type( ) ) );
 		}
 		auto *count = checked_count( extents );
+		auto *alignment = default_array_alignment( t );
+		if( create.requested_alignment != 0 ) {
+			auto const natural = module->getDataLayout( ).getABITypeAlign( llvm_type( element ) ).value( );
+			if( create.requested_alignment < natural ) {
+				impl::do_error( std::format( "Array alignment {} is less than the element alignment {}",
+				                             create.requested_alignment, natural ) );
+			}
+			auto *overaligned = builder.CreateICmpUGT( builder.getInt64( create.requested_alignment ),
+			                                           malloc_alignment( ) );
+			alignment = builder.CreateSelect( overaligned,
+			                                 builder.getInt8( static_cast<std::uint8_t>( std::countr_zero( create.requested_alignment ) ) ),
+			                                 alignment );
+		}
 		// The arguments are evaluated once, and every element is made with them
 		llvm::Value *value = nullptr;
 		llvm::Value *copy_from = nullptr;
@@ -1039,10 +1131,11 @@ namespace daw::basically::compile {
 			          ? generate_as( *call->params[0], element )
 			          : default_value( element );
 		}
-		auto *data = allocate_elements( t, count );
+		auto *data = allocate_elements( t, count, alignment );
 		// Never expose uninitialized compiler memory during constant evaluation.
 		if( create.deferred_initialization and not evaluating ) {
-			store_array( dest, data, count, count );
+			store_array( dest, data, count, count, alignment );
+			store_extents( t, dest, extents );
 			terminate( t, dest );
 			return;
 		}
@@ -1060,7 +1153,7 @@ namespace daw::basically::compile {
 				construct_default( element, p );
 			}
 		} );
-		store_array( dest, data, count, count );
+		store_array( dest, data, count, count, alignment );
 		store_extents( t, dest, extents );
 		terminate( t, dest );
 	}
@@ -1144,7 +1237,7 @@ namespace daw::basically::compile {
 				builder.CreateStore( generate_as( e, element ), p );
 			}
 		}
-		store_array( dest, data, count, count );
+		store_array( dest, data, count, count, default_array_alignment( t ) );
 		terminate( t, dest );
 	}
 
@@ -1399,7 +1492,7 @@ namespace daw::basically::compile {
 			auto const slice_t = check::is_fixed_array( t ) ? prog->types.find( t->identifier, 1 ) : t;
 			auto *data = allocate_elements( slice_t, count );
 			copy_elements( data, from, count );
-			store_array( dest, data, count, count );
+			store_array( dest, data, count, count, default_array_alignment( slice_t ) );
 			terminate( slice_t, dest );
 			return dest;
 		}

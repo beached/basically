@@ -315,14 +315,14 @@ namespace daw::basically::parser {
 			  { "elementtype", 1, true },  { "rank", 1, true },              { "valid", 1, false },
 			  { "isclass", 1, true },      { "evaluate", 1, false },         { "can_evaluate", 1, false },
 			  { "value", 1, true },        { "copyable", 1, true },
-			  { "bits", 1, true },
+			  { "bits", 1, true },          { "alignof", 1, false },
 			  { "sendable", 1, true } };
 			auto const *q = std::find_if( std::begin( queries ), std::end( queries ),
 			                              [&]( known const &k ) { return k.name == query; } );
 			daw_fail_if( q == std::end( queries ),
 			             std::format( "std.refl.{} is not a reflection query.  They are typeof, "
 			                          "typename, hasmember, members, member_functions, member, "
-			                          "elementtype, rank, isclass, copyable, sendable, valid, value, evaluate and can_evaluate",
+			                          "elementtype, rank, bits, alignof, isclass, copyable, sendable, valid, value, evaluate and can_evaluate",
 			                          query ) );
 			auto args = daw::vector<ast::ASTNodeExpressionPtr>( );
 			if( q->takes_type ) {
@@ -737,6 +737,17 @@ namespace daw::basically::parser {
 			}
 		}
 
+		[[nodiscard]] constexpr ast::ASTNodeExpressionPtr
+		parse_alignment( lexer_range &lex_parts, parser_state &state ) {
+			if( not is_word( lex_parts[0], "ALIGN" ) or lex_parts[1].type != LexTypes::LeftBracket ) {
+				return nullptr;
+			}
+			lex_parts.remove_prefix( 2 );
+			auto alignment = parse_expression<LexTypes::RightBracket>( lex_parts, state );
+			expect( lex_parts, LexTypes::RightBracket, "Expected ) after alignment" );
+			return alignment;
+		}
+
 		/// Indexing, calls, member access and AS conversions that follow an
 		/// expression
 		[[nodiscard]] constexpr ast::ASTNodeExpressionPtr
@@ -758,8 +769,10 @@ namespace daw::basically::parser {
 						        "Expected ] at end of index" );
 						break;
 					}
-					expr = daw::make_unique<ast::ASTNodeExpressionIndex>(
+					auto index = daw::make_unique<ast::ASTNodeExpressionIndex>(
 					  std::move( expr ), std::move( indices ) );
+					index->alignment = parse_alignment( lex_parts, state );
+					expr = std::move( index );
 					break;
 				}
 				case LexTypes::LeftBracket:
@@ -1164,17 +1177,17 @@ namespace daw::basically::parser {
 			  expect_identifier( lex_parts, "Expected identifier after VAR" ) );
 			// From the next statement on, but its own value can use what it hides
 			auto const name = ident->identifier_name;
-			auto result = [&]( ) -> ast::ASTNodeStatementVarPtr {
+			ast::ASTNodeStatementVarPtr result;
 			if( accept( lex_parts, LexTypes::As ) ) {
-				return daw::make_unique<ast::ASTNodeStatementVar>(
+				result = daw::make_unique<ast::ASTNodeStatementVar>(
 				  std::move( ident ), parse_type( lex_parts, state ) );
+				result->alignment = parse_alignment( lex_parts, state );
+			} else {
+				expect( lex_parts, LexTypes::Equal, "Expected = or AS in VAR statement" );
+				result = daw::make_unique<ast::ASTNodeStatementVar>(
+				  std::move( ident ),
+				  parse_expression<LexTypes::EndOfLine, LexTypes::EndOfFile>( lex_parts, state ) );
 			}
-			expect( lex_parts, LexTypes::Equal, "Expected = or AS in VAR statement" );
-			return daw::make_unique<ast::ASTNodeStatementVar>(
-			  std::move( ident ),
-			  parse_expression<LexTypes::EndOfLine, LexTypes::EndOfFile>( lex_parts,
-			                                                              state ) );
-			}( );
 			state.add_local( name );
 			return result;
 		}
@@ -2436,6 +2449,7 @@ namespace daw::basically::parser {
 					auto const line = lex_parts[0].line;
 					auto var = parse_statement_var( lex_parts, state );
 					locate( var, line, state );
+					daw_fail_if( var->alignment, "ALIGN on a VAR declaration is only supported for locals" );
 					var->access = access;
 					var->is_cache = is_cache;
 					expect_end_of_statement( lex_parts );
