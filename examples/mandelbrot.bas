@@ -15,21 +15,27 @@ const batch = 5
 ' The 8 pixels at cr + ci * i, the first in the highest bit.  Pixels that
 ' escape never come back, so testing them at the end is enough
 function Pixels( cr as simd.Float64x8, ci as Float64, checkEscape as Boolean const ) as Byte
-	var zr as simd.Float64x8
-	var zi as simd.Float64x8
-	var rr as simd.Float64x8
-	var ii as simd.Float64x8
-	for n = 0 to iterations / batch
-		' Test between batches. The final mask below already handles the last batch
-		if checkEscape and not simd.any( rr + ii <= 4.0 ) then
-			return 0 as UInt8 as Byte
-		endif
+	var ci_v = simd.Float64x8( ci )
+	var zr = cr
+	var zi = ci_v
+	var rr = zr * zr
+	var ii = zi * zi
+	for n = 0 to ( iterations - 1 ) / batch
 		for m = 0 to batch
 			zi = ( zr + zr ) * zi + ci
 			zr = rr - ii + cr
 			rr = zr * zr
 			ii = zi * zi
 		next
+		if checkEscape and not simd.any( rr + ii <= 4.0 ) then
+			return 0 as UInt8 as Byte
+		endif
+	next
+	for m = 0 to ( iterations - 1 ) % batch
+		zi = ( zr + zr ) * zi + ci
+		zr = rr - ii + cr
+		rr = zr * zr
+		ii = zi * zi
 	next
 	return simd.bits( rr + ii <= 4.0 ) as UInt8 as Byte
 endfunction
