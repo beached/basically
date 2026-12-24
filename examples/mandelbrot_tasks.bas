@@ -40,25 +40,30 @@ function Pixels( cr as simd.Float64x8, ci as Float64, checkEscape as Boolean con
 	return simd.bits( rr + ii <= 4.0 ) as UInt8 as Byte
 endfunction
 
+function Row( y as Int64, scale as Float64, xs as simd.Float64x8[], row as MutableView( of Byte[] ) )
+	Pre( row.size( ) = xs.size( ) )
+	var ci = y as Float64 * scale - 1.0
+	' Skip early escape tests when the previous byte had pixels in the set
+	var checkEscape = true
+	for n = 0 to row.size( )
+		var cr = xs[n]
+		var pixels as Byte
+		if checkEscape then
+			pixels = Pixels( cr, ci, true )
+		else
+			pixels = Pixels( cr, ci, false )
+		endif
+		row[n] = pixels
+		checkEscape = ( pixels as UInt8 ) = 0
+	next
+endfunction
+
 function Rows( first as Int64, size as Int64, scale as Float64, xs as simd.Float64x8[] ) as Byte[]
 	var width = xs.size( )
 	var last = std.math.min( size, first + rowsPerBlock )
 	var block = Byte[( last - first ) * width]
 	for y = first to last
-		var ci = y as Float64 * scale - 1.0
-		' Skip early escape tests when the previous byte had pixels in the set
-		var checkEscape = true
-		for n = 0 to width
-			var cr = xs[n]
-			var pixels as Byte
-			if checkEscape then
-				pixels = Pixels( cr, ci, true )
-			else
-				pixels = Pixels( cr, ci, false )
-			endif
-			block[( y - first ) * width + n] = pixels
-			checkEscape = ( pixels as UInt8 ) = 0
-		next
+		Row( y, scale, xs, block.mutable_view( ( y - first ) * width, width ) )
 	next
 	return block
 endfunction
