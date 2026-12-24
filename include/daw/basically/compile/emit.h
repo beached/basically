@@ -30,6 +30,9 @@ namespace daw::basically::compile {
 		OptimizeLevel optimize = OptimizeLevel::O0;
 		/// Only x86 has more than one syntax, so Intel is an error for others
 		AsmSyntax asm_syntax = AsmSyntax::ATT;
+		/// Whether -S writes LLVM's verbose assembly comments (basic blocks,
+		/// loops, spills, constant values), as with -fverbose-asm
+		bool verbose_asm = false;
 		/// The target triple, or empty for the machine the compiler runs on
 		std::string target{ };
 		/// The CPU.  "native" is the CPU the compiler runs on, with all of its

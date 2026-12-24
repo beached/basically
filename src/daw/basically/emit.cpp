@@ -220,7 +220,8 @@ namespace daw::basically::compile {
 				auto const [line, rest] = assembly.split( '\n' );
 				assembly = rest;
 				auto code = line.ltrim( );
-				if( not line.empty( ) and line == code and line.ends_with( ":" ) ) {
+				if( not line.empty( ) and line == code and
+				    code.split( comment ).first.rtrim( ).ends_with( ":" ) ) {
 					// A label: a jump can arrive here, so the line is shown again
 					shown_line = 0;
 				}
@@ -486,8 +487,10 @@ namespace daw::basically::compile {
 				return nullptr;
 			}
 			auto const [cpu, features] = cpu_and_features( options );
+			auto target_options = llvm::TargetOptions( );
+			target_options.MCOptions.AsmVerbose = options.verbose_asm;
 			auto machine = std::unique_ptr<llvm::TargetMachine>( target->createTargetMachine(
-			  triple, cpu, features, llvm::TargetOptions( ), llvm::Reloc::PIC_, std::nullopt,
+			  triple, cpu, features, target_options, llvm::Reloc::PIC_, std::nullopt,
 			  codegen_level( options.optimize ) ) );
 			if( not machine ) {
 				(void)fail( "cannot generate code for " + triple.str( ) );

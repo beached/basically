@@ -1453,6 +1453,7 @@ endfunction
 | `-gnosplit` | With `-g`, keeps the debug information in the program |
 | `-O0` `-O1` `-O2` `-O3` `-Os` `-Oz` | How much to optimize, as with clang.  The default is `-O0` |
 | `-fasm=att`, `-fasm=intel` | The syntax of the x86 assembly that `-S` writes.  The default is `att`.  `intel` is an error for other targets.  The templates of [`asm`](#assembly) statements are always AT&T, and are written in the syntax asked for |
+| `-fverbose-asm`, `-fno-verbose-asm` | Adds LLVM's comments (basic blocks, loops, spills, constant values) to the assembly that `-S` writes, as with GCC and Clang.  The default is `-fno-verbose-asm` |
 | `-fno-inline` | Keeps user functions that are not a `macro` from being inlined.  Use `-O2 -fno-inline` in Compiler Explorer to inspect optimized functions separately.  Standard library functions can still inline |
 | `-ftrapv`, `-fwrapv` | Whether integer arithmetic that overflows stops the program or wraps (see [Arithmetic](#arithmetic)).  `-fno-trapv` is the same as `-fwrapv`.  The default is to stop it with `-O0`, and to wrap otherwise.  Unlike with C compilers, unsigned integers are included |
 | `--target=triple` | The target, such as `aarch64-linux-gnu` or `wasm32`.  The default is the machine the compiler runs on |

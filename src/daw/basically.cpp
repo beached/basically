@@ -43,6 +43,9 @@ namespace {
 		     "  -fasm=att, -fasm=intel\n"
 		     "                      the syntax of the assembly -S writes for x86; the\n"
 		     "                      default is att\n"
+		     "  -fverbose-asm, -fno-verbose-asm\n"
+		     "                      adds comments to the assembly -S writes; the default\n"
+		     "                      is -fno-verbose-asm\n"
 		     "  --emit-llvm         writes LLVM IR, source.ll\n"
 		     "  --ast               prints the syntax tree as JSON\n"
 		     "Code generation:\n"
@@ -231,6 +234,10 @@ int main( int argc, char **argv ) {
 		} else if( arg.starts_with( "-fasm=" ) ) {
 			std::cerr << "basically: error: -fasm is att or intel, not " << value( arg, "-fasm=" ) << '\n';
 			return 2;
+		} else if( arg == "-fverbose-asm" ) {
+			options.verbose_asm = true;
+		} else if( arg == "-fno-verbose-asm" ) {
+			options.verbose_asm = false;
 		} else if( arg == "-fno-inline" ) {
 			compile_options.no_inline = true;
 		} else if( arg == "-ftrapv" ) {

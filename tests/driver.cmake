@@ -199,6 +199,25 @@ string( FIND "${plain}" "# hello_world.bas:" found )
 if( NOT found EQUAL -1 )
 	message( FATAL_ERROR "-S without -g has source comments" )
 endif()
+string( FIND "${plain}" "%bb.0:" found )
+if( NOT found EQUAL -1 )
+	message( FATAL_ERROR "-S without -fverbose-asm has verbose assembly comments" )
+endif()
+
+# -fverbose-asm adds LLVM's assembly comments; -fno-verbose-asm turns them off
+compile( -S -O2 --target=x86_64-linux-gnu -fverbose-asm -o verbose.s )
+expect_in( verbose.s "# %bb.0:" )
+compile( -S -O2 --target=aarch64-linux-gnu -fverbose-asm -o verbose_arm.s )
+expect_in( verbose_arm.s "// %bb.0:" )
+compile( -S -g -O2 --target=x86_64-linux-gnu -fverbose-asm -o verbose_debug.s )
+expect_in( verbose_debug.s "# %bb.0:" )
+expect_in( verbose_debug.s "# hello_world.bas:3: function Main( ) as Int32" )
+compile( -S -O2 --target=x86_64-linux-gnu -fverbose-asm -fno-verbose-asm -o no_verbose.s )
+file( READ "${WORK_DIR}/no_verbose.s" no_verbose )
+string( FIND "${no_verbose}" "# %bb.0:" found )
+if( NOT found EQUAL -1 )
+	message( FATAL_ERROR "-fno-verbose-asm still has verbose assembly comments" )
+endif()
 
 # Main does not look at its arguments, so they are not made, even when debug
 # information keeps its parameter for the debugger
