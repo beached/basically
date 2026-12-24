@@ -156,9 +156,7 @@ namespace std.math
 	' The largest number that divides both, and the smallest that both divide.
 	' They must be more than 0
 	function gcd( a as Int64, b as Int64 ) as Int64
-		if a < 1 or b < 1 then
-			precondition_violation( "number is not more than 0" )
-		endif
+		Pre( a >= 1 and b >= 1, "number is not more than 0" )
 		var larger = a
 		var smaller = b
 		while smaller <> 0
@@ -170,6 +168,7 @@ namespace std.math
 	endfunction
 
 	function lcm( a as Int64, b as Int64 ) as Int64
+		Pre( a >= 1 and b >= 1, "number is not more than 0" )
 		return a / std.math.gcd( a, b ) * b
 	endfunction
 
@@ -569,9 +568,7 @@ class Char
 
 	' The string must hold exactly one Char
 	function Char( text as String )
-		if text.size( ) <> 1 then
-			precondition_violation( "text is not exactly one Char" )
-		endif
+		Pre( text.size( ) = 1, "text is not exactly one Char" )
 		var points = text.code_points( )
 		first = points[0]
 		points.remove( 0 )
@@ -2802,9 +2799,11 @@ class Optional( of T )
 
 	' Nothing
 	function Optional( )
+		Post( not has_value( ) )
 	endfunction
 
 	function Optional( value as T )
+		Post( has_value( ) )
 		held.value = value
 	endfunction
 
@@ -2814,9 +2813,7 @@ class Optional( of T )
 
 	' A copy of the value.  With no value, a precondition violation
 	function value( ) as T where std.refl.copyable( T )
-		if not held.full then
-			precondition_violation( "no value" )
-		endif
+		Pre( has_value( ), "no value" )
 		return held.value
 	endfunction
 
@@ -2838,13 +2835,13 @@ class Optional( of T )
 	' Moves the value out, which leaves nothing.  With no value, a precondition
 	' violation
 	function take( ) as T
-		if not held.full then
-			precondition_violation( "no value" )
-		endif
+		Pre( has_value( ), "no value" )
+		Post( not has_value( ) )
 		return __TakeValue( held )
 	endfunction
 
 	function clear( )
+		Post( not has_value( ) )
 		held = __Maybe( of T )( )
 	endfunction
 
@@ -2880,9 +2877,11 @@ namespace std
 
 		' Nothing
 		function Box( )
+			Post( not has_value( ) )
 		endfunction
 
 		function Box( value as T )
+			Post( has_value( ) )
 			held.value = value
 		endfunction
 
@@ -2892,9 +2891,7 @@ namespace std
 
 		' A copy of the value.  With no value, a precondition violation
 		function value( ) as T where std.refl.copyable( T )
-			if not __HasBoxed( held ) then
-				precondition_violation( "no value" )
-			endif
+			Pre( has_value( ), "no value" )
 			return held.value
 		endfunction
 
@@ -2908,13 +2905,13 @@ namespace std
 		' Moves the value out, which leaves nothing.  With no value, a precondition
 		' violation
 		function take( ) as T
-			if not __HasBoxed( held ) then
-				precondition_violation( "no value" )
-			endif
+			Pre( has_value( ), "no value" )
+			Post( not has_value( ) )
 			return __TakeValue( held )
 		endfunction
 
 		function clear( )
+			Post( not has_value( ) )
 			held = __Boxed( of T )( )
 		endfunction
 
@@ -3166,10 +3163,8 @@ endfunction
 ' not fit means that the result does not either.  A negative exponent is a
 ' precondition violation
 function __integer_pow( base, exponent as Int64 )
+	Pre( exponent >= 0, "negative exponent" )
 	alias Kind = std.refl.typeof( base )
-	if exponent < 0 then
-		precondition_violation( "negative exponent" )
-	endif
 	var result = Kind( 1 )
 	var power = base
 	var remaining = exponent
@@ -3186,10 +3181,8 @@ function __integer_pow( base, exponent as Int64 )
 endfunction
 
 function __integer_pow_checked( base, exponent as Int64 )
+	Pre( exponent >= 0, "negative exponent" )
 	alias Kind = std.refl.typeof( base )
-	if exponent < 0 then
-		precondition_violation( "negative exponent" )
-	endif
 	var result = Kind( 1 )
 	var power = base
 	var remaining = exponent
@@ -3206,10 +3199,8 @@ function __integer_pow_checked( base, exponent as Int64 )
 endfunction
 
 function __integer_pow_wrapped( base, exponent as Int64 )
+	Pre( exponent >= 0, "negative exponent" )
 	alias Kind = std.refl.typeof( base )
-	if exponent < 0 then
-		precondition_violation( "negative exponent" )
-	endif
 	var result = Kind( 1 )
 	var power = base
 	var remaining = exponent
@@ -3226,10 +3217,8 @@ function __integer_pow_wrapped( base, exponent as Int64 )
 endfunction
 
 function __integer_pow_saturated( base, exponent as Int64 )
+	Pre( exponent >= 0, "negative exponent" )
 	alias Kind = std.refl.typeof( base )
-	if exponent < 0 then
-		precondition_violation( "negative exponent" )
-	endif
 	var result = Kind( 1 )
 	var power = base
 	var remaining = exponent
@@ -3246,10 +3235,8 @@ function __integer_pow_saturated( base, exponent as Int64 )
 endfunction
 
 function __integer_pow_overflowing( base, exponent as Int64 )
+	Pre( exponent >= 0, "negative exponent" )
 	alias Kind = std.refl.typeof( base )
-	if exponent < 0 then
-		precondition_violation( "negative exponent" )
-	endif
 	var result = Kind( 1 )
 	var power = base
 	var remaining = exponent
@@ -3987,6 +3974,7 @@ endfunction
 namespace std
 	' An Optional that has the value
 	function some( of T )( value as T ) as Optional( of T )
+		Post( Result.has_value( ) )
 		return Optional( of T )( value )
 	endfunction
 

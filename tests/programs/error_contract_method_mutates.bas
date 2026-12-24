@@ -1,4 +1,4 @@
-' EXPECT: error Pre and Post require read-only expressions
+' EXPECT: error Pre and Post cannot call 'bump' because it mutates its object
 class Counter
 	var n = Int32( 0 )
 

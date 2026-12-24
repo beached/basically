@@ -327,7 +327,9 @@ namespace daw::basically::compile {
 		auto const values = argument_values( getter, args );
 		std::vector<std::pair<ast::ASTNode const *, llvm::Value *>> saved;
 		auto *saved_me = std::exchange( current_me, me );
-		saved.emplace_back( &getter, std::exchange( storage[&getter], me ) );
+		if( getter.owner ) {
+			saved.emplace_back( &getter, std::exchange( storage[&getter], me ) );
+		}
 		for( std::size_t i = 0; i < getter.params.size( ); ++i ) {
 			auto const &param = *getter.params[i];
 			auto *val = values[i];
@@ -393,7 +395,8 @@ namespace daw::basically::compile {
 			bind( *f.contract_result, result );
 		}
 		for( auto const &c : f.contracts ) {
-			if( c.post != post or ( caller and not c.caller_visible ) ) {
+			if( c.post != post or ( caller and not c.caller_visible ) or
+			    ( caller == post and not c.assumable ) ) {
 				continue;
 			}
 			auto *saved_known_slot = contract_known_slot;
@@ -422,7 +425,11 @@ namespace daw::basically::compile {
 				builder.CreateCondBr( condition, cont, stop );
 				builder.SetInsertPoint( stop );
 				if( evaluating ) {
-					forbidden( std::format( "it reached a precondition violation ({})", name ), false );
+					if( c.message and c.message_args.empty( ) ) {
+						forbidden( std::format( "it reached a precondition violation: {}", c.format ), false );
+					} else {
+						forbidden( std::format( "it reached a precondition violation ({})", name ), false );
+					}
 				} else {
 					auto *at = place( caller and ast::is_system( f.file ) ? &f : nullptr );
 					if( not c.message_args.empty( ) ) {
@@ -1302,7 +1309,8 @@ namespace daw::basically::compile {
 				return;
 			}
 			if( in_contract and c->target->is_contract_getter ) {
-				(void)inline_contract_getter( *c->target, arguments( c->params ), current_me, dest );
+				(void)inline_contract_getter( *c->target, arguments( c->params ),
+				                              c->target->owner ? current_me : nullptr, dest );
 				return;
 			}
 			(void)call( *c->target, arguments( c->params ),
@@ -2109,8 +2117,11 @@ namespace daw::basically::compile {
 			auto *dest = copy->getArg( 0 );
 			auto *src = copy->getArg( 1 );
 			if( ci.copy_constructor ) {
+				auto copy_args = std::vector<llvm::Value *>{ src };
 				builder.CreateCall( init_functions.at( t ), { dest } );
+				emit_contracts( *ci.copy_constructor, false, nullptr, &copy_args, dest );
 				builder.CreateCall( functions.at( ci.copy_constructor ), { dest, src } );
+				emit_contracts( *ci.copy_constructor, true, nullptr, &copy_args, dest );
 				builder.CreateRetVoid( );
 			} else if( not ci.copyable ) {
 				builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );

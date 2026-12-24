@@ -3774,12 +3774,126 @@ namespace daw::basically::check {
 				                      f.name, type_name( result ) ) );
 			}
 
-			// Checks whether a member method is a read-only single-return getter
-			// safe to inline-expand on both sides of a Pre/Post contract.
+			// Collects parameter references from any contract expression and enforces
+			// constructor-Pre self rules and direct no-mutation rules.
+			void collect_contract_expr( std::vector<ASTNodeStatementFunctionParam const *> &parameters,
+			                            ASTNodeExpression const &e,
+			                            ASTNodeStatementFunctionUser const *scope_fn, bool allow_self ) {
+				if( dynamic_cast<ASTNodeExpressionValue const *>( &e ) or
+				    dynamic_cast<ASTNodeExpressionValueEnum const *>( &e ) or
+				    dynamic_cast<ASTNodeExpressionConstantObject const *>( &e ) ) {
+					return;
+				}
+				if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( &e ); r ) {
+					if( r->value ) {
+						collect_contract_expr( parameters, *r->value, scope_fn, allow_self );
+					}
+					return;
+				}
+				if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &e ) ) {
+					if( auto const *p = dynamic_cast<ASTNodeStatementFunctionParam const *>( id->declaration ) ) {
+						parameters.push_back( p );
+						return;
+					}
+					if( id->declaration == scope_fn or prog.member_of.contains( id->declaration ) ) {
+						fail_if( not allow_self, "A constructor's Pre cannot read self or its members" );
+					}
+					return;
+				}
+				if( dynamic_cast<ASTNodeExpressionOperatorBuiltinAssignment const *>( &e ) ) {
+					fail( "Pre and Post cannot mutate variables or parameters" );
+				}
+				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ) ) {
+					collect_contract_expr( parameters, *b->expression, scope_fn, allow_self );
+					return;
+				}
+				if( auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e ) ) {
+					if( op->left ) {
+						collect_contract_expr( parameters, *op->left, scope_fn, allow_self );
+					}
+					collect_contract_expr( parameters, *op->right, scope_fn, allow_self );
+					return;
+				}
+				if( auto const *c = dynamic_cast<ASTNodeExpressionConvert const *>( &e ) ) {
+					collect_contract_expr( parameters, *c->expression, scope_fn, allow_self );
+					return;
+				}
+				if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( &e ) ) {
+					collect_contract_expr( parameters, *m->object, scope_fn, allow_self );
+					return;
+				}
+				if( auto const *m = dynamic_cast<ASTNodeExpressionMethodCall const *>( &e ) ) {
+					if( m->object_call ) {
+						collect_contract_expr( parameters, *m->object_call, scope_fn, allow_self );
+						return;
+					}
+					fail_if( m->array_method != ArrayMethod::None and changes_array( m->array_method ),
+					         "Pre and Post cannot mutate variables or parameters" );
+					collect_contract_expr( parameters, *m->object, scope_fn, allow_self );
+					for( auto const &arg : m->params ) {
+						collect_contract_expr( parameters, *arg, scope_fn, allow_self );
+					}
+					return;
+				}
+				if( auto const *fc = dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e ) ) {
+					if( fc->object_call ) {
+						collect_contract_expr( parameters, *fc->object_call, scope_fn, allow_self );
+						return;
+					}
+					if( fc->target and fc->target->owner and not fc->constructs ) {
+						fail_if( not allow_self, "A constructor's Pre cannot read self or its members" );
+					}
+					for( auto const &arg : fc->params ) {
+						collect_contract_expr( parameters, *arg, scope_fn, allow_self );
+					}
+					return;
+				}
+				if( auto const *c = dynamic_cast<ASTNodeExpressionCall const *>( &e ) ) {
+					if( c->object_call ) {
+						collect_contract_expr( parameters, *c->object_call, scope_fn, allow_self );
+						return;
+					}
+					collect_contract_expr( parameters, *c->callee, scope_fn, allow_self );
+					for( auto const &arg : c->params ) {
+						collect_contract_expr( parameters, *arg, scope_fn, allow_self );
+					}
+					return;
+				}
+				if( auto const *i = dynamic_cast<ASTNodeExpressionIndex const *>( &e ) ) {
+					collect_contract_expr( parameters, *i->target, scope_fn, allow_self );
+					for( auto const &index : i->indices ) {
+						collect_contract_expr( parameters, *index, scope_fn, allow_self );
+					}
+					return;
+				}
+				if( auto const *a = dynamic_cast<ASTNodeExpressionArrayLiteral const *>( &e ) ) {
+					for( auto const &elem : a->elements ) {
+						collect_contract_expr( parameters, *elem, scope_fn, allow_self );
+					}
+					return;
+				}
+				if( auto const *t = dynamic_cast<ASTNodeExpressionIsType const *>( &e ) ) {
+					collect_contract_expr( parameters, *t->expression, scope_fn, allow_self );
+					return;
+				}
+				if( auto const *l = dynamic_cast<ASTNodeExpressionLambda const *>( &e ) ) {
+					if( auto const *lc = lambda_class_of( l->checked_type ); lc ) {
+						for( auto const &cap : lc->captures ) {
+							if( cap.source ) {
+								collect_contract_expr( parameters, *cap.source, scope_fn, allow_self );
+							}
+						}
+					}
+					return;
+				}
+			}
+
+			// Checks whether a function or member method is a read-only single-return
+			// helper safe to inline-expand on both sides of a Pre/Post contract.
 			[[nodiscard]] bool check_contract_getter(
 			  ASTNodeStatementFunctionUser const &target, bool &uses_string_size,
 			  std::vector<ASTNodeStatementFunctionUser const *> &visiting ) {
-				if( not target.owner or target.is_unsafe or target.is_constructor or target.is_destructor or
+				if( target.is_unsafe or target.is_constructor or target.is_destructor or
 				    lambda_class_of( target ) or not target.foreign_name.empty( ) or not target.intrinsic.empty( ) or
 				    std::ranges::find( visiting, &target ) != visiting.end( ) ) {
 					return false;
@@ -3800,114 +3914,134 @@ namespace daw::basically::check {
 					return false;
 				}
 				visiting.push_back( &method );
-				std::vector<ASTNodeStatementFunctionParam const *> inner_params{ };
-				contract_reads( inner_params, *ret->expression, uses_string_size, &method, visiting );
+				bool inner_string_size = false;
+				bool const ok = is_assumable_contract_expr( *ret->expression, inner_string_size, &method, visiting );
 				visiting.pop_back( );
+				if( not ok ) {
+					return false;
+				}
+				uses_string_size = uses_string_size or inner_string_size;
 				method.is_contract_getter = true;
 				return true;
 			}
 
-			// The same expression runs on both sides of the call. Only accept
-			// operations that read the bound values without mutating or throwing.
-			void contract_reads( std::vector<ASTNodeStatementFunctionParam const *> &parameters,
-			                     ASTNodeExpression const &e, bool &uses_string_size,
-			                     ASTNodeStatementFunctionUser const *scope_fn,
-			                     std::vector<ASTNodeStatementFunctionUser const *> &visiting ) {
-				if( dynamic_cast<ASTNodeExpressionValue const *>( &e ) ) {
-					return;
+			// Whether e is a Tier-1 contract expression that can be safely emitted on
+			// both the check side and the optimizer-assumption side of a call.
+			[[nodiscard]] bool is_assumable_contract_expr(
+			  ASTNodeExpression const &e, bool &uses_string_size,
+			  ASTNodeStatementFunctionUser const *scope_fn,
+			  std::vector<ASTNodeStatementFunctionUser const *> &visiting ) {
+				if( dynamic_cast<ASTNodeExpressionValue const *>( &e ) or
+				    dynamic_cast<ASTNodeExpressionValueEnum const *>( &e ) or
+				    dynamic_cast<ASTNodeExpressionConstantObject const *>( &e ) ) {
+					return true;
 				}
 				if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( &e ); r and r->value ) {
-					return contract_reads( parameters, *r->value, uses_string_size, scope_fn, visiting );
+					return is_assumable_contract_expr( *r->value, uses_string_size, scope_fn, visiting );
 				}
 				if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &e ) ) {
-					if( auto const *p = dynamic_cast<ASTNodeStatementFunctionParam const *>( id->declaration ) ) {
-						parameters.push_back( p );
-						return;
-					}
-					if( dynamic_cast<ASTNodeStatementConst const *>( id->declaration ) or
-					    id->declaration == scope_fn or prog.member_of.contains( id->declaration ) ) {
-						return;
-					}
+					return dynamic_cast<ASTNodeStatementFunctionParam const *>( id->declaration ) != nullptr or
+					       dynamic_cast<ASTNodeStatementConst const *>( id->declaration ) != nullptr or
+					       id->declaration == scope_fn or prog.member_of.contains( id->declaration );
 				}
 				if( auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e ); op and not op->target ) {
-					if( op->left ) {
-						contract_reads( parameters, *op->left, uses_string_size, scope_fn, visiting );
+					if( op->left and
+					    not is_assumable_contract_expr( *op->left, uses_string_size, scope_fn, visiting ) ) {
+						return false;
 					}
-					contract_reads( parameters, *op->right, uses_string_size, scope_fn, visiting );
-					return;
+					return is_assumable_contract_expr( *op->right, uses_string_size, scope_fn, visiting );
 				}
 				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ) ) {
-					return contract_reads( parameters, *b->expression, uses_string_size, scope_fn, visiting );
+					return is_assumable_contract_expr( *b->expression, uses_string_size, scope_fn, visiting );
 				}
 				if( auto const *c = dynamic_cast<ASTNodeExpressionConvert const *>( &e );
 				    c and not c->target and not c->constructor and not c->function and
 				    is_numeric( c->checked_type ) and is_numeric( c->expression->checked_type ) ) {
-					return contract_reads( parameters, *c->expression, uses_string_size, scope_fn, visiting );
+					return is_assumable_contract_expr( *c->expression, uses_string_size, scope_fn, visiting );
 				}
 				if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( &e ) ) {
-					return contract_reads( parameters, *m->object, uses_string_size, scope_fn, visiting );
+					return is_assumable_contract_expr( *m->object, uses_string_size, scope_fn, visiting );
 				}
 				if( auto const *m = dynamic_cast<ASTNodeExpressionMethodCall const *>( &e );
 				    m and ( m->array_method == ArrayMethod::Size or
 				            ( ( m->array_method == ArrayMethod::IsEmpty or m->array_method == ArrayMethod::Rank ) and
 				              m->params.empty( ) ) ) ) {
-					contract_reads( parameters, *m->object, uses_string_size, scope_fn, visiting );
-					for( auto const &arg : m->params ) {
-						contract_reads( parameters, *arg, uses_string_size, scope_fn, visiting );
+					if( not is_assumable_contract_expr( *m->object, uses_string_size, scope_fn, visiting ) ) {
+						return false;
 					}
-					return;
+					for( auto const &arg : m->params ) {
+						if( not is_assumable_contract_expr( *arg, uses_string_size, scope_fn, visiting ) ) {
+							return false;
+						}
+					}
+					return true;
 				}
 				if( auto const *m = dynamic_cast<ASTNodeExpressionMethodCall const *>( &e );
 				    m and m->object->checked_type == prog.string_type and m->method == "size" and m->params.empty( ) ) {
 					uses_string_size = true;
-					return contract_reads( parameters, *m->object, uses_string_size, scope_fn, visiting );
+					return is_assumable_contract_expr( *m->object, uses_string_size, scope_fn, visiting );
 				}
 				if( auto const *fc = dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e );
 				    fc and fc->target and fc->target->owner and fc->target->name == "size" and fc->params.empty( ) and
 				    fc->target->owner == class_of( prog.string_type )->decl ) {
 					uses_string_size = true;
-					return;
+					return true;
+				}
+				if( auto const *fc = dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e );
+				    fc and not fc->object_call and fc->target and fc->target->intrinsic == "has_boxed" and
+				    fc->params.size( ) == 1U ) {
+					return is_assumable_contract_expr( *fc->params[0], uses_string_size, scope_fn, visiting );
 				}
 				if( auto const *m = dynamic_cast<ASTNodeExpressionMethodCall const *>( &e );
 				    m and not m->object_call and m->target and
 				    check_contract_getter( *m->target, uses_string_size, visiting ) ) {
-					contract_reads( parameters, *m->object, uses_string_size, scope_fn, visiting );
+					if( not is_assumable_contract_expr( *m->object, uses_string_size, scope_fn, visiting ) ) {
+						return false;
+					}
 					for( auto const &arg : m->params ) {
-						contract_reads( parameters, *arg, uses_string_size, scope_fn, visiting );
+						if( not is_assumable_contract_expr( *arg, uses_string_size, scope_fn, visiting ) ) {
+							return false;
+						}
 					}
 					for( std::size_t n = m->params.size( ); n < m->target->params.size( ); ++n ) {
-						if( m->target->params[n]->default_value ) {
-							std::vector<ASTNodeStatementFunctionParam const *> def_params{ };
-							contract_reads( def_params, *m->target->params[n]->default_value, uses_string_size,
-							                m->target, visiting );
+						if( m->target->params[n]->default_value and
+						    not is_assumable_contract_expr( *m->target->params[n]->default_value, uses_string_size,
+						                                    m->target, visiting ) ) {
+							return false;
 						}
 					}
-					return;
+					return true;
 				}
 				if( auto const *fc = dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e );
-				    fc and not fc->object_call and not fc->constructs and fc->target and fc->target->owner and
+				    fc and not fc->object_call and not fc->constructs and fc->target and
 				    check_contract_getter( *fc->target, uses_string_size, visiting ) ) {
 					for( auto const &arg : fc->params ) {
-						contract_reads( parameters, *arg, uses_string_size, scope_fn, visiting );
-					}
-					for( std::size_t n = fc->params.size( ); n < fc->target->params.size( ); ++n ) {
-						if( fc->target->params[n]->default_value ) {
-							std::vector<ASTNodeStatementFunctionParam const *> def_params{ };
-							contract_reads( def_params, *fc->target->params[n]->default_value, uses_string_size,
-							                fc->target, visiting );
+						if( not is_assumable_contract_expr( *arg, uses_string_size, scope_fn, visiting ) ) {
+							return false;
 						}
 					}
-					return;
+					for( std::size_t n = fc->params.size( ); n < fc->target->params.size( ); ++n ) {
+						if( fc->target->params[n]->default_value and
+						    not is_assumable_contract_expr( *fc->target->params[n]->default_value, uses_string_size,
+						                                    fc->target, visiting ) ) {
+							return false;
+						}
+					}
+					return true;
 				}
 				if( auto const *i = dynamic_cast<ASTNodeExpressionIndex const *>( &e );
 				    i and not i->getter and not i->created_element ) {
-					contract_reads( parameters, *i->target, uses_string_size, scope_fn, visiting );
-					for( auto const &index : i->indices ) {
-						contract_reads( parameters, *index, uses_string_size, scope_fn, visiting );
+					if( not is_assumable_contract_expr( *i->target, uses_string_size, scope_fn, visiting ) ) {
+						return false;
 					}
-					return;
+					for( auto const &index : i->indices ) {
+						if( not is_assumable_contract_expr( *index, uses_string_size, scope_fn, visiting ) ) {
+							return false;
+						}
+					}
+					return true;
 				}
-				fail( "Pre and Post require read-only expressions using built-in operations or single-return read-only methods" );
+				return false;
 			}
 
 			void check_contracts( ASTNodeStatementFunctionUser &f, bool post ) {
@@ -3916,8 +4050,8 @@ namespace daw::basically::check {
 						continue;
 					}
 					auto const here = impl::location_scope( c.condition->line, c.condition->file );
-					fail_if( f.is_constructor or f.is_destructor or lambda_class_of( f ),
-					         "Contracts require a named function or method" );
+					fail_if( f.is_destructor or lambda_class_of( f ),
+					         "Contracts require a named function, method, constructor or operator" );
 					ctx->scopes.emplace_back( );
 					// Constant specializations rename the argument and put a CONST
 					// in the body. Contracts still refer to the actual argument.
@@ -3934,10 +4068,14 @@ namespace daw::basically::check {
 						}
 						declare( f.contract_result->name, f.contract_result.get( ) );
 					}
+					bool const allow_self = not( f.is_constructor and not post );
 					auto const boolean = prog.types.get( "Boolean" );
 					fail_if( check_expr( *c.condition, boolean ) != boolean, "Pre and Post require a Boolean" );
+					collect_contract_expr( c.parameters, *c.condition, &f, allow_self );
 					std::vector<ASTNodeStatementFunctionUser const *> visiting{ &f };
-					contract_reads( c.parameters, *c.condition, c.uses_string_size, &f, visiting );
+					bool uses_string_size = false;
+					c.assumable = is_assumable_contract_expr( *c.condition, uses_string_size, &f, visiting );
+					c.uses_string_size = c.assumable and uses_string_size;
 					if( c.message ) {
 						auto *literal = dynamic_cast<ASTNodeExpressionValueString *>( c.message.get( ) );
 						fail_if( not literal, "Pre and Post message must be a string literal" );
@@ -3961,11 +4099,9 @@ namespace daw::basically::check {
 						         std::format( "Pre and Post message has {} placeholders for {} arguments",
 						                      placeholders, c.message_args.size( ) ) );
 						c.format = c.message_args.empty( ) ? units : std::move( format );
-						bool msg_string_size = false;
 						for( auto const &arg : c.message_args ) {
 							check_int64( *arg, "contract message argument" );
-							std::vector<ASTNodeStatementFunctionUser const *> msg_active{ &f };
-							contract_reads( c.message_parameters, *arg, msg_string_size, &f, msg_active );
+							collect_contract_expr( c.message_parameters, *arg, &f, allow_self );
 						}
 					}
 					ctx->scopes.pop_back( );
@@ -6202,6 +6338,7 @@ namespace daw::basically::check {
 				analyse_throws( );
 				analyse_changes( );
 				restrict_lambda_copies( );
+				validate_contracts( );
 				analyse_moves( );
 				mark_all_changed_elements( );
 				ctx = saved;
@@ -9980,6 +10117,432 @@ namespace daw::basically::check {
 				}
 			}
 
+			[[nodiscard]] static bool is_allowed_contract_foreign( ASTNodeStatementFunctionUser const &fn ) {
+				return ast::is_system( fn.file ) and
+				       is_one_of( fn.foreign_name, { "malloc", "realloc", "free" } );
+			}
+
+			[[nodiscard]] static bool is_disallowed_contract_intrinsic( ASTNodeStatementFunctionUser const &fn ) {
+				return not fn.asm_template.empty( ) or
+				       is_one_of( fn.intrinsic, { "write_line", "write_units", "syscall", "task_new", "task_take" } );
+			}
+
+			template<typename OnCallee>
+			void for_each_called_function( ASTNode const *n, OnCallee &&on_callee ) {
+				if( not n ) {
+					return;
+				}
+				auto recurse = [&]( ASTNode const *child ) {
+					for_each_called_function( child, on_callee );
+				};
+				auto each = [&]( auto const &nodes ) {
+					for( auto const &node : nodes ) {
+						recurse( node.get( ) );
+					}
+				};
+				auto defaults = [&]( ASTNodeStatementFunctionUser const *fn, std::size_t given ) {
+					if( fn ) {
+						for( std::size_t i = given; i < fn->params.size( ); ++i ) {
+							recurse( fn->params[i]->default_value.get( ) );
+						}
+					}
+				};
+				if( auto const *b = dynamic_cast<ASTNodeBlock const *>( n ); b ) {
+					each( b->body );
+					return;
+				}
+				if( auto const *v = dynamic_cast<ASTNodeStatementVar const *>( n ); v ) {
+					if( v->rhs ) {
+						recurse( v->rhs.get( ) );
+					} else if( auto const *ci = class_of( v->checked_type ); ci and ci->default_constructor ) {
+						on_callee( ci->default_constructor );
+					}
+					return;
+				}
+				if( auto const *i = dynamic_cast<ASTNodeStatementIfElseEndIf const *>( n ); i ) {
+					if( i->static_condition ) {
+						recurse( *i->static_condition ? i->true_block.get( ) : i->false_block.get( ) );
+						return;
+					}
+					recurse( i->condition.get( ) );
+					recurse( i->true_block.get( ) );
+					recurse( i->false_block.get( ) );
+					return;
+				}
+				if( auto const *l = dynamic_cast<ASTNodeStatementLoopLoopEndLoop const *>( n ); l ) {
+					recurse( l->loop_body.get( ) );
+					recurse( l->step_body.get( ) );
+					return;
+				}
+				if( auto const *fe = dynamic_cast<ASTNodeStatementLoopForEach const *>( n ); fe ) {
+					recurse( fe->group.get( ) );
+					on_callee( fe->size_function );
+					on_callee( fe->has_function );
+					on_callee( fe->getter );
+					on_callee( fe->setter );
+					recurse( fe->loop_body.get( ) );
+					return;
+				}
+				if( auto const *sw = dynamic_cast<ASTNodeStatementSwitch const *>( n ); sw ) {
+					recurse( sw->expression.get( ) );
+					for( auto const &sc : sw->cases ) {
+						for( auto const &val : sc->values ) {
+							recurse( val->first.get( ) );
+							recurse( val->last.get( ) );
+						}
+						recurse( sc->body.get( ) );
+					}
+					recurse( sw->default_body.get( ) );
+					return;
+				}
+				if( auto const *r = dynamic_cast<ASTNodeStatementReturn const *>( n ); r ) {
+					recurse( r->expression.get( ) );
+					return;
+				}
+				if( auto const *c = dynamic_cast<ASTNodeStatementConst const *>( n ); c ) {
+					recurse( c->value.get( ) );
+					return;
+				}
+				if( auto const *t = dynamic_cast<ASTNodeStatementThrow const *>( n ); t ) {
+					recurse( t->value.get( ) );
+					return;
+				}
+				if( auto const *t = dynamic_cast<ASTNodeStatementTry const *>( n ); t ) {
+					recurse( t->body.get( ) );
+					for( auto const &cc : t->catches ) {
+						recurse( cc->body.get( ) );
+					}
+					recurse( t->finally_body.get( ) );
+					return;
+				}
+				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( n ); b ) {
+					recurse( b->expression.get( ) );
+					return;
+				}
+				if( auto const *a = dynamic_cast<ASTNodeExpressionOperatorBuiltinAssignment const *>( n ); a ) {
+					recurse( a->left.get( ) );
+					recurse( a->right.get( ) );
+					return;
+				}
+				if( auto const *fc = dynamic_cast<ASTNodeExpressionFunctionCall const *>( n ); fc ) {
+					if( fc->object_call ) {
+						recurse( fc->object_call.get( ) );
+						return;
+					}
+					each( fc->params );
+					if( fc->target ) {
+						on_callee( fc->target );
+						defaults( fc->target, fc->params.size( ) );
+					} else if( fc->params.empty( ) ) {
+						if( auto const *ci = class_of( fc->checked_type ); ci and ci->default_constructor ) {
+							on_callee( ci->default_constructor );
+						}
+					}
+					return;
+				}
+				if( auto const *m = dynamic_cast<ASTNodeExpressionMethodCall const *>( n ); m ) {
+					if( m->object_call ) {
+						recurse( m->object_call.get( ) );
+						return;
+					}
+					recurse( m->object.get( ) );
+					each( m->params );
+					if( m->target ) {
+						on_callee( m->target );
+						defaults( m->target, m->params.size( ) );
+					}
+					return;
+				}
+				if( auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( n ); op ) {
+					recurse( op->left.get( ) );
+					recurse( op->right.get( ) );
+					on_callee( op->target );
+					return;
+				}
+				if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( n ); m ) {
+					recurse( m->object.get( ) );
+					return;
+				}
+				if( auto const *cv = dynamic_cast<ASTNodeExpressionConvert const *>( n ); cv ) {
+					recurse( cv->expression.get( ) );
+					on_callee( cv->target );
+					on_callee( cv->constructor );
+					on_callee( cv->function );
+					return;
+				}
+				if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( n ); ix ) {
+					recurse( ix->target.get( ) );
+					each( ix->indices );
+					on_callee( ix->getter );
+					on_callee( ix->setter );
+					return;
+				}
+				if( auto const *c = dynamic_cast<ASTNodeExpressionCall const *>( n ); c ) {
+					if( c->object_call ) {
+						recurse( c->object_call.get( ) );
+						return;
+					}
+					recurse( c->callee.get( ) );
+					each( c->params );
+					if( c->constructor ) {
+						on_callee( c->constructor );
+						defaults( c->constructor, c->params.size( ) );
+					}
+					return;
+				}
+				if( auto const *a = dynamic_cast<ASTNodeExpressionArrayLiteral const *>( n ); a ) {
+					each( a->elements );
+					return;
+				}
+				if( auto const *t = dynamic_cast<ASTNodeExpressionIsType const *>( n ); t ) {
+					recurse( t->expression.get( ) );
+					return;
+				}
+				if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( n ); r ) {
+					recurse( r->value.get( ) );
+					return;
+				}
+				if( auto const *l = dynamic_cast<ASTNodeExpressionLambda const *>( n ); l ) {
+					if( auto const *lc = lambda_class_of( l->checked_type ); lc ) {
+						for( auto const *fn : class_functions( *lc ) ) {
+							on_callee( fn );
+						}
+					}
+					return;
+				}
+			}
+
+			void verify_contract_callee( ASTNodeStatementFunctionUser const *callee,
+			                             std::set<ASTNodeStatementFunctionUser const *> &pure_ok,
+			                             std::set<ASTNodeStatementFunctionUser const *> &pure_visiting ) {
+				if( not callee or pure_ok.contains( callee ) or pure_visiting.contains( callee ) ) {
+					return;
+				}
+				if( auto const it = states.find( callee ); it == states.end( ) or it->second != CheckState::Done ) {
+					return;
+				}
+				fail_if( not callee->foreign_name.empty( ) and not is_allowed_contract_foreign( *callee ),
+				         std::format( "Pre and Post cannot call foreign LIB function '{}'", callee->name ) );
+				fail_if( is_disallowed_contract_intrinsic( *callee ),
+				         std::format( "Pre and Post cannot call '{}' because it performs I/O, system, "
+				                      "assembly or task operations",
+				                      callee->name ) );
+				pure_visiting.insert( callee );
+				auto on_inner = [&]( ASTNodeStatementFunctionUser const *inner ) {
+					verify_contract_callee( inner, pure_ok, pure_visiting );
+				};
+				for_each_called_function( callee->body.get( ), on_inner );
+				for( auto const &cc : callee->contracts ) {
+					for_each_called_function( cc.condition.get( ), on_inner );
+					for( auto const &arg : cc.message_args ) {
+						for_each_called_function( arg.get( ), on_inner );
+					}
+				}
+				pure_visiting.erase( callee );
+				pure_ok.insert( callee );
+			}
+
+			void validate_contract_expr( ASTNodeExpression const *e,
+			                             std::set<ASTNodeStatementFunctionUser const *> &pure_ok,
+			                             std::set<ASTNodeStatementFunctionUser const *> &pure_visiting ) {
+				if( not e ) {
+					return;
+				}
+				auto check_call = [&]( ASTNodeStatementFunctionUser const *callee, bool is_method_on_existing,
+				                       std::size_t given_args ) {
+					if( not callee ) {
+						return;
+					}
+					fail_if( prog.throws.contains( callee ),
+					         std::format( "Pre and Post cannot call '{}' because it can throw", callee->name ) );
+					fail_if( is_method_on_existing and callee->mutates_me,
+					         std::format( "Pre and Post cannot call '{}' because it mutates its object",
+					                      callee->name ) );
+					for( auto const &p : callee->params ) {
+						fail_if( p->is_mutable,
+						         std::format( "Pre and Post cannot call '{}' because it takes a MUTABLE parameter",
+						                      callee->name ) );
+					}
+					verify_contract_callee( callee, pure_ok, pure_visiting );
+					for( std::size_t i = given_args; i < callee->params.size( ); ++i ) {
+						if( callee->params[i]->default_value ) {
+							validate_contract_expr( callee->params[i]->default_value.get( ), pure_ok, pure_visiting );
+						}
+					}
+				};
+				if( dynamic_cast<ASTNodeExpressionOperatorBuiltinAssignment const *>( e ) ) {
+					fail( "Pre and Post cannot mutate variables or parameters" );
+				}
+				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( e ); b ) {
+					validate_contract_expr( b->expression.get( ), pure_ok, pure_visiting );
+					return;
+				}
+				if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( e ); r ) {
+					validate_contract_expr( r->value.get( ), pure_ok, pure_visiting );
+					return;
+				}
+				if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( e ); m ) {
+					validate_contract_expr( m->object.get( ), pure_ok, pure_visiting );
+					return;
+				}
+				if( auto const *t = dynamic_cast<ASTNodeExpressionIsType const *>( e ); t ) {
+					validate_contract_expr( t->expression.get( ), pure_ok, pure_visiting );
+					return;
+				}
+				if( auto const *a = dynamic_cast<ASTNodeExpressionArrayLiteral const *>( e ); a ) {
+					for( auto const &elem : a->elements ) {
+						validate_contract_expr( elem.get( ), pure_ok, pure_visiting );
+					}
+					return;
+				}
+				if( auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( e ); op ) {
+					validate_contract_expr( op->left.get( ), pure_ok, pure_visiting );
+					validate_contract_expr( op->right.get( ), pure_ok, pure_visiting );
+					if( op->target ) {
+						check_call( op->target, op->target->owner != nullptr, op->left ? 2U : 1U );
+					}
+					return;
+				}
+				if( auto const *cv = dynamic_cast<ASTNodeExpressionConvert const *>( e ); cv ) {
+					validate_contract_expr( cv->expression.get( ), pure_ok, pure_visiting );
+					if( cv->target ) {
+						check_call( cv->target, true, 0U );
+					}
+					if( cv->constructor ) {
+						check_call( cv->constructor, false, 1U );
+					}
+					if( cv->function ) {
+						check_call( cv->function, false, 1U );
+					}
+					return;
+				}
+				if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( e ); ix ) {
+					validate_contract_expr( ix->target.get( ), pure_ok, pure_visiting );
+					for( auto const &index : ix->indices ) {
+						validate_contract_expr( index.get( ), pure_ok, pure_visiting );
+					}
+					fail_if( ix->setter != nullptr and ix->assigned,
+					         "Pre and Post cannot mutate variables or parameters" );
+					if( ix->getter ) {
+						check_call( ix->getter, true, ix->indices.size( ) );
+					}
+					return;
+				}
+				if( auto const *m = dynamic_cast<ASTNodeExpressionMethodCall const *>( e ); m ) {
+					if( m->object_call ) {
+						validate_contract_expr( m->object_call.get( ), pure_ok, pure_visiting );
+						return;
+					}
+					fail_if( m->array_method != ArrayMethod::None and changes_array( m->array_method ),
+					         "Pre and Post cannot mutate variables or parameters" );
+					validate_contract_expr( m->object.get( ), pure_ok, pure_visiting );
+					for( auto const &arg : m->params ) {
+						validate_contract_expr( arg.get( ), pure_ok, pure_visiting );
+					}
+					if( m->target ) {
+						check_call( m->target, true, m->params.size( ) );
+					}
+					return;
+				}
+				if( auto const *fc = dynamic_cast<ASTNodeExpressionFunctionCall const *>( e ); fc ) {
+					if( fc->object_call ) {
+						validate_contract_expr( fc->object_call.get( ), pure_ok, pure_visiting );
+						return;
+					}
+					for( auto const &arg : fc->params ) {
+						validate_contract_expr( arg.get( ), pure_ok, pure_visiting );
+					}
+					if( fc->target ) {
+						check_call( fc->target, fc->target->owner != nullptr and not fc->constructs,
+						            fc->params.size( ) );
+					} else if( fc->params.empty( ) ) {
+						if( auto const *ci = class_of( fc->checked_type ); ci and ci->default_constructor ) {
+							check_call( ci->default_constructor, false, 0U );
+						}
+					}
+					return;
+				}
+				if( auto const *c = dynamic_cast<ASTNodeExpressionCall const *>( e ); c ) {
+					if( c->object_call ) {
+						validate_contract_expr( c->object_call.get( ), pure_ok, pure_visiting );
+						return;
+					}
+					validate_contract_expr( c->callee.get( ), pure_ok, pure_visiting );
+					for( auto const &arg : c->params ) {
+						validate_contract_expr( arg.get( ), pure_ok, pure_visiting );
+					}
+					if( c->constructor ) {
+						check_call( c->constructor, false, c->params.size( ) );
+					}
+					return;
+				}
+				if( auto const *l = dynamic_cast<ASTNodeExpressionLambda const *>( e ); l ) {
+					if( auto const *lc = lambda_class_of( l->checked_type ); lc ) {
+						for( auto const &cap : lc->captures ) {
+							fail_if( cap.changed, "Pre and Post cannot mutate variables or parameters" );
+						}
+						for( auto const *fn : class_functions( *lc ) ) {
+							verify_contract_callee( fn, pure_ok, pure_visiting );
+						}
+					}
+					return;
+				}
+			}
+
+			void check_contract_cycles( ASTNodeStatementFunctionUser const *root ) {
+				std::set<ASTNodeStatementFunctionUser const *> visited{ };
+				std::vector<ASTNodeStatementFunctionUser const *> worklist{ };
+				auto enqueue = [&]( ASTNodeStatementFunctionUser const *callee ) {
+					if( not callee ) {
+						return;
+					}
+					fail_if( callee == root,
+					         std::format( "Pre and Post of '{}' cannot recursively invoke '{}'",
+					                      root->name, root->name ) );
+					if( visited.insert( callee ).second ) {
+						if( auto const it = states.find( callee ); it != states.end( ) and it->second == CheckState::Done ) {
+							worklist.push_back( callee );
+						}
+					}
+				};
+				for( auto const &c : root->contracts ) {
+					auto const here = impl::location_scope( c.condition->line, c.condition->file );
+					for_each_called_function( c.condition.get( ), enqueue );
+					for( auto const &arg : c.message_args ) {
+						for_each_called_function( arg.get( ), enqueue );
+					}
+					while( not worklist.empty( ) ) {
+						auto const *cur = worklist.back( );
+						worklist.pop_back( );
+						for_each_called_function( cur->body.get( ), enqueue );
+						for( auto const &cc : cur->contracts ) {
+							for_each_called_function( cc.condition.get( ), enqueue );
+							for( auto const &arg : cc.message_args ) {
+								for_each_called_function( arg.get( ), enqueue );
+							}
+						}
+					}
+				}
+			}
+
+			void validate_contracts( ) {
+				std::set<ASTNodeStatementFunctionUser const *> pure_ok{ };
+				std::set<ASTNodeStatementFunctionUser const *> pure_visiting{ };
+				for( auto const *f : prog.functions ) {
+					if( f->contracts.empty( ) ) {
+						continue;
+					}
+					for( auto const &c : f->contracts ) {
+						auto const here = impl::location_scope( c.condition->line, c.condition->file );
+						validate_contract_expr( c.condition.get( ), pure_ok, pure_visiting );
+						for( auto const &arg : c.message_args ) {
+							validate_contract_expr( arg.get( ), pure_ok, pure_visiting );
+						}
+					}
+					check_contract_cycles( f );
+				}
+			}
+
 			// Moves.  A copy of a variable that is not used again before it is given
 			// a new value, or its scope ends, is a move.  Which uses are moves is
 			// found by working backwards through each function, keeping the set of
@@ -11080,6 +11643,7 @@ namespace daw::basically::check {
 				analyse_throws( );
 				analyse_changes( );
 				restrict_lambda_copies( );
+				validate_contracts( );
 				analyse_moves( );
 				for( auto const &[t, ci] : prog.classes ) {
 					for( auto const *f : ci.conversions ) {

@@ -382,6 +382,56 @@ foreach( level IN ITEMS 0 2 )
 	endif()
 endforeach()
 
+# Constructor Pre/Post, pure free functions, Optional, and Bitset contracts
+# eliminate redundant bounds/presence checks at -O2 -fno-inline.
+foreach( level IN ITEMS 0 2 )
+	execute_process( COMMAND "${COMPILER}" --emit-llvm -O${level} -fno-inline -o contracts_constructor.ll
+	                         "${CMAKE_CURRENT_LIST_DIR}/programs/contracts_constructor.bas"
+	                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
+	if( NOT result EQUAL 0 )
+		message( FATAL_ERROR "Could not compile contracts_constructor.bas" )
+	endif()
+	file( READ "${WORK_DIR}/contracts_constructor.ll" content )
+	if( level EQUAL 0 )
+		expect_in( contracts_constructor.ll "fixed index %lld out of range for size %lld" )
+		expect_in( contracts_constructor.ll "bits out of range" )
+		expect_in( contracts_constructor.ll "no value" )
+	else()
+		expect_in( contracts_constructor.ll "@\"FixedBuffer.FixedBuffer(Int64)\"" )
+		expect_in( contracts_constructor.ll "@\"FixedBuffer.[](Int64)\"" )
+		if( content MATCHES "fixed index %lld out of range|bits out of range|no value" )
+			message( FATAL_ERROR "Redundant constructor/stdlib contract checks survived optimization" )
+		endif()
+	endif()
+endforeach()
+
+# General pure functions in contracts run only on the check side (never duplicated
+# on callee entry), while Tier-1 std.Box contracts eliminate redundant checks.
+foreach( level IN ITEMS 0 2 )
+	execute_process( COMMAND "${COMPILER}" --emit-llvm -O${level} -fno-inline -o contracts_functions.ll
+	                         "${CMAKE_CURRENT_LIST_DIR}/programs/contracts_functions.bas"
+	                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
+	if( NOT result EQUAL 0 )
+		message( FATAL_ERROR "Could not compile contracts_functions.bas" )
+	endif()
+	file( READ "${WORK_DIR}/contracts_functions.ll" content )
+	string( REGEX MATCH "define[^\n]*@\"BinaryContains\\([^\n]*\n([^}]*)}" binary_def "${content}" )
+	if( NOT binary_def )
+		message( FATAL_ERROR "BinaryContains definition missing in contracts_functions.ll" )
+	endif()
+	if( binary_def MATCHES "IsSorted" )
+		message( FATAL_ERROR "Tier-2 Pre(IsSorted) was unexpectedly emitted inside BinaryContains" )
+	endif()
+	if( level EQUAL 0 )
+		expect_in( contracts_functions.ll "array must be sorted" )
+		expect_in( contracts_functions.ll "no value" )
+	else()
+		if( content MATCHES "no value" )
+			message( FATAL_ERROR "Redundant std.Box contract check survived optimization" )
+		endif()
+	endif()
+endforeach()
+
 expect_error( recursive_macro.bas [=[
 macro recurse( x as Int32 ) as Int32
 	if x = 0 then

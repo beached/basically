@@ -40,12 +40,16 @@ namespace daw::basically::ast {
 				state.builder.CreateStore( state.builder.CreateAnd( prev, known ), state.contract_known_slot );
 				return size;
 			}
+			if( state.in_contract and target->intrinsic == "has_boxed" and params.size( ) == 1U ) {
+				return state.has_maybe( state.class_info( params[0]->checked_type ),
+				                        state.object_address( *params[0], false ) );
+			}
 			auto args = std::vector<ASTNodeExpression const *>( );
 			for( auto const &p : params ) {
 				args.push_back( p.get( ) );
 			}
 			if( state.in_contract and target->is_contract_getter ) {
-				return state.inline_contract_getter( *target, args, state.current_me );
+				return state.inline_contract_getter( *target, args, target->owner ? state.current_me : nullptr );
 			}
 			// A member function called by name runs on self
 			return state.call( *target, args, target->owner ? state.current_me : nullptr, nullptr,

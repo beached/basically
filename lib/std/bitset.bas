@@ -27,12 +27,12 @@ namespace std
 		endfunction
 
 		operator []( index as Int64 ) as Boolean
-			__check( index, 1 )
+			Pre( index >= 0 and index < size( ), "bits out of range" )
 			return ( ( word >> index ) & ( 1 as T ) ) <> ( 0 as T )
 		endoperator
 
 		operator []=( index as Int64, value as Boolean )
-			__check( index, 1 )
+			Pre( index >= 0 and index < size( ), "bits out of range" )
 			if value then
 				word = word | ( ( 1 as T ) << index )
 			else
@@ -49,17 +49,15 @@ namespace std
 
 		' The number in the count bits that start at bit first
 		function get_field( first as Int64, count as Int64 ) as T
-			__check( first, count )
+			Pre( first >= 0 and count >= 1 and count <= size( ) - first, "bits out of range" )
 			return ( word >> first ) & __mask( count )
 		endfunction
 
 		' Puts a number in the count bits that start at bit first.  One that does
 		' not fit in them is a precondition violation
 		function set_field( first as Int64, count as Int64, value as T )
-			__check( first, count )
-			if value > __mask( count ) then
-				precondition_violation( "value does not fit in the bits" )
-			endif
+			Pre( first >= 0 and count >= 1 and count <= size( ) - first, "bits out of range" )
+			Pre( value <= __mask( count ), "value does not fit in the bits" )
 			word = ( word & !( __mask( count ) << first ) ) | ( value << first )
 		endfunction
 
@@ -85,6 +83,7 @@ namespace std
 		endfunction
 
 		function clear( )
+			Post( none( ) )
 			word = 0 as T
 		endfunction
 
@@ -103,12 +102,6 @@ namespace std
 
 		private function __mask( count as Int64 ) as T
 			return !( 0 as T ) >> ( std.refl.bits( T ) - count )
-		endfunction
-
-		private function __check( first as Int64, count as Int64 )
-			if first < 0 or count < 1 or count > std.refl.bits( T ) - first then
-				precondition_violation( "bits out of range" )
-			endif
 		endfunction
 	endclass
 endnamespace

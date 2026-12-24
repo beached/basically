@@ -31,6 +31,7 @@ namespace daw::basically::ast {
 			// False when Post reads a by-value parameter changed by the body.
 			bool caller_visible = true;
 			bool uses_string_size = false;
+			bool assumable = true;
 		};
 		std::vector<Contract> contracts{ };
 		ASTNodeStatementFunctionParamPtr contract_result{ };
