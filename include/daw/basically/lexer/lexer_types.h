@@ -44,6 +44,7 @@ namespace daw::basically {
 		EndOfFile,
 		EndOfLine,
 		EndOperator,
+		EndScope,
 		EndSwitch,
 		EndTry,
 		Enum,

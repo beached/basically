@@ -52,6 +52,13 @@ namespace daw::basically::check {
 		/// objects only hold where it is, which is null when there is no value,
 		/// and present is null
 		bool is_boxed = false;
+		/// For the prelude's View( of T ): a read-only, non-escaping view of a
+		/// contiguous range of a container T
+		bool is_view = false;
+		TypePtr viewed_type = nullptr;
+		TypePtr view_element_type = nullptr;
+		ast::ASTNodeStatementFunctionUser const *view_size = nullptr;
+		ast::ASTNodeStatementFunctionUser const *view_getter = nullptr;
 		std::vector<ast::ASTNodeStatementFunctionUser *> constructors{ };
 		std::vector<ast::ASTNodeStatementFunctionUser *> methods{ };
 		/// OPERATOR AS Type, each converting to a different type

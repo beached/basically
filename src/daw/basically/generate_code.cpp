@@ -1776,6 +1776,44 @@ namespace daw::basically::compile {
 				generate_into( *m->object_call, dest );
 				return;
 			}
+			if( m->is_view_create ) {
+				auto const &vci = class_info( m->checked_type );
+				auto const obj_t = m->object->checked_type;
+				auto const *oci = check::is_class( obj_t ) ? &class_info( obj_t ) : nullptr;
+				auto *obj_ptr = object_address( *m->object, false );
+				auto *ptr_ty = llvm::PointerType::getUnqual( ctx );
+				llvm::Value *target_ptr = nullptr;
+				llvm::Value *base_start = nullptr;
+				llvm::Value *total = nullptr;
+				if( oci and oci->is_view ) {
+					target_ptr = builder.CreateLoad( ptr_ty, member_address( obj_ptr, oci->members[0] ), "view.target" );
+					base_start = builder.CreateLoad( builder.getInt64Ty( ), member_address( obj_ptr, oci->members[1] ), "view.base" );
+					total = builder.CreateLoad( builder.getInt64Ty( ), member_address( obj_ptr, oci->members[2] ), "view.total" );
+				} else {
+					target_ptr = obj_ptr;
+					base_start = builder.getInt64( 0 );
+					if( vci.view_size ) {
+						total = call( *vci.view_size, { }, target_ptr );
+					} else {
+						total = array_size( obj_t, target_ptr );
+					}
+				}
+				auto *start = m->params.empty( ) ? builder.getInt64( 0 )
+				                                 : generate_as( *m->params[0], int64_type( ) );
+				trap_if( builder.CreateICmpUGT( start, total ), "view.range",
+				         "view from %lld out of range for size %lld", { start, total } );
+				auto *rest = builder.CreateSub( total, start );
+				auto *count = m->params.size( ) < 2 ? rest
+				                                    : generate_as( *m->params[1], int64_type( ) );
+				if( m->params.size( ) >= 2 ) {
+					trap_if( builder.CreateICmpUGT( count, rest ), "view.range",
+					         "view of %lld elements from %lld out of range for size %lld", { count, start, total } );
+				}
+				builder.CreateStore( target_ptr, member_address( dest, vci.members[0] ) );
+				builder.CreateStore( builder.CreateAdd( base_start, start ), member_address( dest, vci.members[1] ) );
+				builder.CreateStore( count, member_address( dest, vci.members[2] ) );
+				return;
+			}
 			if( m->array_method != ast::ArrayMethod::None ) {
 				(void)array_method( *m, dest );
 				return;

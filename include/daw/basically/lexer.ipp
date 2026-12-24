@@ -91,6 +91,7 @@ namespace daw::basically::lexer {
 		  { "ENDMACRO", LexTypes::EndFunction },
 		  { "ENDLOOP", LexTypes::EndLoop },
 		  { "ENDOPERATOR", LexTypes::EndOperator },
+		  { "ENDSCOPE", LexTypes::EndScope },
 		  { "ENDSWITCH", LexTypes::EndSwitch },
 		  { "ENDTRY", LexTypes::EndTry },
 		  { "ENDNAMESPACE", LexTypes::EndNamespace },

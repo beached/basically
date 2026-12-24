@@ -785,6 +785,7 @@ namespace daw::basically::parser {
 			case LexTypes::EndOfFile:
 			case LexTypes::EndOfLine:
 			case LexTypes::EndOperator:
+			case LexTypes::EndScope:
 			case LexTypes::EndSwitch:
 			case LexTypes::EndTry:
 			case LexTypes::Namespace:
@@ -930,6 +931,7 @@ namespace daw::basically::parser {
 				case LexTypes::EndOfFile:
 				case LexTypes::EndOfLine:
 				case LexTypes::EndOperator:
+				case LexTypes::EndScope:
 				case LexTypes::EndSwitch:
 				case LexTypes::EndTry:
 				case LexTypes::Namespace:
@@ -1038,6 +1040,7 @@ namespace daw::basically::parser {
 			case LexTypes::EndOfFile:
 			case LexTypes::EndOfLine:
 			case LexTypes::EndOperator:
+			case LexTypes::EndScope:
 			case LexTypes::EndSwitch:
 			case LexTypes::EndTry:
 			case LexTypes::Namespace:
@@ -1224,7 +1227,8 @@ namespace daw::basically::parser {
 			  { LexTypes::EndClass, "endclass" }, { LexTypes::EndEnum, "endenum" },
 			  { LexTypes::EndFunction, "endfunction" },
 			  { LexTypes::EndIf, "endif" },     { LexTypes::EndLoop, "endloop" },
-			  { LexTypes::EndOperator, "endoperator" }, { LexTypes::EndSwitch, "endswitch" },
+			  { LexTypes::EndOperator, "endoperator" }, { LexTypes::EndScope, "endscope" },
+			  { LexTypes::EndSwitch, "endswitch" },
 			  { LexTypes::EndTry, "endtry" },   { LexTypes::EndNamespace, "endnamespace" },
 			  { LexTypes::Next, "next" },       { LexTypes::Until, "until" },
 			  { LexTypes::WEnd, "wend" },       { LexTypes::Case, "case" },
@@ -1956,6 +1960,16 @@ namespace daw::basically::parser {
 			    is_word( lex_parts[0], "ASM" ) and lex_parts[1].type == LexTypes::String ) {
 				return parse_statement_asm( lex_parts, state );
 			}
+			if( lex_parts.size( ) > 1 and lex_parts[0].type == LexTypes::Identifier and
+			    is_word( lex_parts[0], "SCOPE" ) and
+			    ( lex_parts[1].type == LexTypes::EndOfLine or lex_parts[1].type == LexTypes::EndOfFile ) ) {
+				lex_parts.remove_prefix( );
+				expect_end_of_statement( lex_parts );
+				auto block = parse_block<LexTypes::EndScope>( lex_parts, state );
+				expect( lex_parts, LexTypes::EndScope, "Expected ENDSCOPE" );
+				expect_end_of_statement( lex_parts );
+				return block;
+			}
 			switch( lex_parts[0].type ) {
 			case LexTypes::Alias:
 				lex_parts.remove_prefix( );
@@ -2030,6 +2044,7 @@ namespace daw::basically::parser {
 			case LexTypes::EndIf:
 			case LexTypes::EndLoop:
 			case LexTypes::EndOperator:
+			case LexTypes::EndScope:
 			case LexTypes::EndSwitch:
 			case LexTypes::EndTry:
 			case LexTypes::Namespace:
@@ -3401,6 +3416,7 @@ namespace daw::basically::parser {
 				case LexTypes::EndLoop:
 				case LexTypes::EndOfFile:
 				case LexTypes::EndOperator:
+				case LexTypes::EndScope:
 				case LexTypes::EndSwitch:
 				case LexTypes::EndTry:
 								case LexTypes::Equal:

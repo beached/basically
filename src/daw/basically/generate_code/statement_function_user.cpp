@@ -951,6 +951,32 @@ namespace daw::basically::ast {
 				                              state.storage.at( f.params[0].get( ) ) ) );
 				return;
 			}
+			if( name == "view_at" ) {
+				auto const &vci = state.class_info( f.params[0]->checked_type );
+				auto *view_slot = state.storage.at( f.params[0].get( ) );
+				auto *ptr_ty = llvm::PointerType::getUnqual( state.ctx );
+				auto *target_ptr = b.CreateLoad( ptr_ty, state.member_address( view_slot, vci.members[0] ), "view.target" );
+				auto *idx = b.CreateLoad( b.getInt64Ty( ), state.storage.at( f.params[1].get( ) ), "view.idx" );
+				auto const elem_t = vci.view_element_type;
+				if( vci.view_getter ) {
+					if( check::is_object( elem_t ) ) {
+						(void)state.call_with( *vci.view_getter, { idx }, target_ptr, state.current_sret );
+						b.CreateRetVoid( );
+					} else {
+						b.CreateRet( state.call_with( *vci.view_getter, { idx }, target_ptr, nullptr ) );
+					}
+					return;
+				}
+				auto *data = state.array_data( vci.viewed_type, target_ptr );
+				auto *elem_ptr = state.element_at( vci.viewed_type, data, idx );
+				if( check::is_object( elem_t ) ) {
+					state.copy_object( elem_t, state.current_sret, elem_ptr );
+					b.CreateRetVoid( );
+				} else {
+					b.CreateRet( b.CreateLoad( state.llvm_type( elem_t ), elem_ptr ) );
+				}
+				return;
+			}
 			if( name == "take_value" ) {
 				// Moves the value out, and leaves none
 				auto const &ci = state.class_info( f.params[0]->checked_type );

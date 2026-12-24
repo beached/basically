@@ -2863,6 +2863,68 @@ operator <>( of T )( lhs as Optional( of T ), rhs as Optional( of T ) ) preceden
 	return not lhs.__Same( rhs )
 endoperator
 
+declare function __ViewAt intrinsic "view_at" ( from, index as Int64 )
+
+' A read-only, non-escaping view of a contiguous range of a container T.
+' Created via x.view( ), x.view( start ), or x.view( start, count ).
+class View( of T )
+	private var __target as Handle
+	private var __start = 0 as Int64
+	private var __count = 0 as Int64
+
+	private function View( )
+	endfunction
+
+	function size( ) as Int64
+		return __count
+	endfunction
+
+	function is_empty( ) as Boolean
+		return __count = 0
+	endfunction
+
+	operator []( index as Int64 ) as std.refl.typeof( std.refl.value( T )[0] )
+		Pre( index >= 0 and index < __count, "view index out of range" )
+		return __ViewAt( self, __start + index )
+	endoperator
+
+	function front( ) as std.refl.typeof( std.refl.value( T )[0] )
+		Pre( __count > 0, "view is empty" )
+		return self[0]
+	endfunction
+
+	function back( ) as std.refl.typeof( std.refl.value( T )[0] )
+		Pre( __count > 0, "view is empty" )
+		return self[__count - 1]
+	endfunction
+
+	function pop_front( ) as std.refl.typeof( std.refl.value( T )[0] )
+		Pre( __count > 0, "view is empty" )
+		var value = self[0]
+		__start = __start + 1
+		__count = __count - 1
+		return value
+	endfunction
+
+	function pop_back( ) as std.refl.typeof( std.refl.value( T )[0] )
+		Pre( __count > 0, "view is empty" )
+		var value = self[__count - 1]
+		__count = __count - 1
+		return value
+	endfunction
+
+	function remove_prefix( n as Int64 )
+		Pre( n >= 0 and n <= __count, "view prefix out of range" )
+		__start = __start + n
+		__count = __count - n
+	endfunction
+
+	function remove_suffix( n as Int64 )
+		Pre( n >= 0 and n <= __count, "view suffix out of range" )
+		__count = __count - n
+	endfunction
+endclass
+
 namespace std
 	' A T, or nothing, as Optional is.  The value is on the heap, so a class can have a
 	' Box of itself, and one with no value is only a pointer
