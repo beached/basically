@@ -11,5 +11,5 @@ function Slow( n as Int64 ) as Int64
 endfunction
 
 function Main( args as String[] ) as Int32
-	return Slow( args.size( ) ) as Int32
+	return Slow( args.size( ) - 2 ) as Int32
 endfunction

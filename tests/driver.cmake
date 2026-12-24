@@ -319,6 +319,69 @@ foreach( level IN ITEMS 0 2 )
 	endif()
 endforeach()
 
+# Array range checks lifted via Pre (including multidimensional size(dim) and
+# prelude array helpers) fold away in guarded callers and inside callees at -O2.
+foreach( level IN ITEMS 0 2 )
+	execute_process( COMMAND "${COMPILER}" --emit-llvm -O${level} -fno-inline -o contracts_array_range.ll
+	                         "${CMAKE_CURRENT_LIST_DIR}/programs/contracts_array_range.bas"
+	                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
+	if( NOT result EQUAL 0 )
+		message( FATAL_ERROR "Could not compile contracts_array_range.bas" )
+	endif()
+	file( READ "${WORK_DIR}/contracts_array_range.ll" content )
+	if( level EQUAL 0 )
+		expect_in( contracts_array_range.ll "row %lld out of range for size %lld" )
+		expect_in( contracts_array_range.ll "col %lld out of range for size %lld" )
+		expect_in( contracts_array_range.ll "index %lld out of range for size %lld" )
+		expect_in( contracts_array_range.ll "start %lld out of range for size %lld" )
+	else()
+		expect_in( contracts_array_range.ll "@\"MatrixAt(" )
+		if( content MATCHES "row %lld out of range|col %lld out of range|index %lld out of range|start %lld out of range" )
+			message( FATAL_ERROR "Redundant array contract range checks survived optimization" )
+		endif()
+	endif()
+endforeach()
+
+# Operator [] / []= contracts lift bounds checks into guarded callers at -O2.
+foreach( level IN ITEMS 0 2 )
+	execute_process( COMMAND "${COMPILER}" --emit-llvm -O${level} -fno-inline -o contracts_operators.ll
+	                         "${CMAKE_CURRENT_LIST_DIR}/programs/contracts_operators.bas"
+	                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
+	if( NOT result EQUAL 0 )
+		message( FATAL_ERROR "Could not compile contracts_operators.bas" )
+	endif()
+	file( READ "${WORK_DIR}/contracts_operators.ll" content )
+	if( level EQUAL 0 )
+		expect_in( contracts_operators.ll "ring index %lld out of range for size %lld" )
+	else()
+		expect_in( contracts_operators.ll "@\"Ring.[](Int64)\"" )
+		if( content MATCHES "ring index %lld out of range" )
+			message( FATAL_ERROR "Redundant operator contract checks survived optimization" )
+		endif()
+	endif()
+endforeach()
+
+# Single-return read-only member methods (e.g. Post( size() = requested_size ))
+# inline-expand in contracts and eliminate downstream bounds checks at -O2.
+foreach( level IN ITEMS 0 2 )
+	execute_process( COMMAND "${COMPILER}" --emit-llvm -O${level} -fno-inline -o contracts_member_method.ll
+	                         "${CMAKE_CURRENT_LIST_DIR}/programs/contracts_member_method.bas"
+	                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
+	if( NOT result EQUAL 0 )
+		message( FATAL_ERROR "Could not compile contracts_member_method.bas" )
+	endif()
+	file( READ "${WORK_DIR}/contracts_member_method.ll" content )
+	if( level EQUAL 0 )
+		expect_in( contracts_member_method.ll "buffer index %lld out of range for size %lld" )
+	else()
+		expect_in( contracts_member_method.ll "@\"Buffer.resize(Int64)\"" )
+		expect_in( contracts_member_method.ll "@\"Buffer.[](Int64)\"" )
+		if( content MATCHES "buffer index %lld out of range" )
+			message( FATAL_ERROR "Redundant getter-based contract checks survived optimization" )
+		endif()
+	endif()
+endforeach()
+
 expect_error( recursive_macro.bas [=[
 macro recurse( x as Int32 ) as Int32
 	if x = 0 then

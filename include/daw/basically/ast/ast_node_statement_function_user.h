@@ -23,12 +23,18 @@ namespace daw::basically::ast {
 		struct Contract {
 			ASTNodeExpressionPtr condition;
 			bool post;
+			ASTNodeExpressionPtr message{ };
+			std::vector<ASTNodeExpressionPtr> message_args{ };
+			std::string format{ };
 			std::vector<ASTNodeStatementFunctionParam const *> parameters{ };
+			std::vector<ASTNodeStatementFunctionParam const *> message_parameters{ };
 			// False when Post reads a by-value parameter changed by the body.
 			bool caller_visible = true;
+			bool uses_string_size = false;
 		};
 		std::vector<Contract> contracts{ };
 		ASTNodeStatementFunctionParamPtr contract_result{ };
+		bool is_contract_getter = false;
 		ASTNodeBlockPtr body{ };
 
 		explicit constexpr ASTNodeStatementFunctionUser(
@@ -82,7 +88,13 @@ namespace daw::basically::ast {
 			result->type_bindings = type_bindings;
 			result->where = clone_node( where );
 			for( auto const &c : contracts ) {
-				result->contracts.push_back( { clone_node( c.condition ), c.post } );
+				std::vector<ASTNodeExpressionPtr> cloned_args{ };
+				cloned_args.reserve( c.message_args.size( ) );
+				for( auto const &arg : c.message_args ) {
+					cloned_args.push_back( clone_node( arg ) );
+				}
+				result->contracts.push_back(
+				  { clone_node( c.condition ), c.post, clone_node( c.message ), std::move( cloned_args ) } );
 			}
 			result->body = clone_node( body );
 			return result;

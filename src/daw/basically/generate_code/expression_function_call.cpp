@@ -33,9 +33,19 @@ namespace daw::basically::ast {
 			return state.builder.CreateShuffleVector( first, second, lane_order );
 		}
 		if( target ) {
+			if( state.contract_known_slot and target->owner and target->name == "size" and params.empty( ) and
+			    target->owner == state.class_info( state.prog->string_type ).decl ) {
+				auto const [known, size] = state.known_string_size( state.current_me );
+				auto *prev = state.builder.CreateLoad( state.builder.getInt1Ty( ), state.contract_known_slot );
+				state.builder.CreateStore( state.builder.CreateAnd( prev, known ), state.contract_known_slot );
+				return size;
+			}
 			auto args = std::vector<ASTNodeExpression const *>( );
 			for( auto const &p : params ) {
 				args.push_back( p.get( ) );
+			}
+			if( state.in_contract and target->is_contract_getter ) {
+				return state.inline_contract_getter( *target, args, state.current_me );
 			}
 			// A member function called by name runs on self
 			return state.call( *target, args, target->owner ? state.current_me : nullptr, nullptr,

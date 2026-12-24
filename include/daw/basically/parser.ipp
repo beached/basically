@@ -2027,8 +2027,8 @@ namespace daw::basically::parser {
 			return token.type == LexTypes::Function and to_upper_ascii( token.part ) == "MACRO";
 		}
 
-		constexpr void parse_function_body( lexer_range &lex_parts, parser_state &state,
-		                                    ast::ASTNodeStatementFunctionUser &func, bool is_macro ) {
+		constexpr void parse_contracts( lexer_range &lex_parts, parser_state &state,
+		                                ast::ASTNodeStatementFunctionUser &func ) {
 			while( true ) {
 				while( accept( lex_parts, LexTypes::EndOfLine ) ) {}
 				bool const post = is_word( lex_parts[0], "POST" );
@@ -2038,12 +2038,29 @@ namespace daw::basically::parser {
 				}
 				auto const line = lex_parts[0].line;
 				lex_parts.remove_prefix( 2 );
-				auto condition = parse_expression<LexTypes::RightBracket>( lex_parts, state );
+				auto condition = parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
 				locate( condition, line, state );
+				ast::ASTNodeExpressionPtr message{ };
+				std::vector<ast::ASTNodeExpressionPtr> message_args{ };
+				if( accept( lex_parts, LexTypes::Comma ) ) {
+					message = parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
+					locate( message, line, state );
+					while( accept( lex_parts, LexTypes::Comma ) ) {
+						auto arg = parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
+						locate( arg, line, state );
+						message_args.push_back( std::move( arg ) );
+					}
+				}
 				expect( lex_parts, LexTypes::RightBracket, "Expected ) after contract condition" );
 				expect_end_of_statement( lex_parts );
-				func.contracts.push_back( { std::move( condition ), post } );
+				func.contracts.push_back(
+				  { std::move( condition ), post, std::move( message ), std::move( message_args ) } );
 			}
+		}
+
+		constexpr void parse_function_body( lexer_range &lex_parts, parser_state &state,
+		                                    ast::ASTNodeStatementFunctionUser &func, bool is_macro ) {
+			parse_contracts( lex_parts, state, func );
 			func.body = parse_body<LexTypes::EndFunction>( lex_parts, state );
 			func.end_line = lex_parts[0].line;
 			auto const end = is_macro ? "ENDMACRO" : "ENDFUNCTION";
@@ -2194,6 +2211,7 @@ namespace daw::basically::parser {
 				func->set_result_type( parse_type( lex_parts, state ) );
 				expect( lex_parts, LexTypes::EndOfLine,
 				        "Expected end of line after OPERATOR AS Type" );
+				parse_contracts( lex_parts, state, *func );
 				func->body = parse_body<LexTypes::EndOperator>( lex_parts, state );
 			func->end_line = lex_parts[0].line;
 				expect( lex_parts, LexTypes::EndOperator, "Expected ENDOPERATOR" );
@@ -2254,6 +2272,7 @@ namespace daw::basically::parser {
 			daw_fail_if( func->where and is_index, "OPERATOR [] and OPERATOR []= cannot have a WHERE" );
 			expect( lex_parts, LexTypes::EndOfLine,
 			        "Expected end of line after OPERATOR declaration" );
+			parse_contracts( lex_parts, state, *func );
 			func->body = parse_body<LexTypes::EndOperator>( lex_parts, state );
 			func->end_line = lex_parts[0].line;
 			expect( lex_parts, LexTypes::EndOperator, "Expected ENDOPERATOR" );

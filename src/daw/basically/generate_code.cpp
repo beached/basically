@@ -318,7 +318,49 @@ namespace daw::basically::compile {
 			}
 			return b.CreateBitCast( b.CreateBitCast( result, b.getIntNTy( type->getNumElements( ) ) ), type );
 		}
+		[[nodiscard]] std::string shown_name( ast::ASTNodeStatementFunctionUser const &f );
 	} // namespace
+
+	llvm::Value *generate_code_state::inline_contract_getter(
+	  ast::ASTNodeStatementFunctionUser const &getter,
+	  std::vector<ast::ASTNodeExpression const *> const &args, llvm::Value *me, llvm::Value *sret ) {
+		auto const values = argument_values( getter, args );
+		std::vector<std::pair<ast::ASTNode const *, llvm::Value *>> saved;
+		auto *saved_me = std::exchange( current_me, me );
+		saved.emplace_back( &getter, std::exchange( storage[&getter], me ) );
+		for( std::size_t i = 0; i < getter.params.size( ); ++i ) {
+			auto const &param = *getter.params[i];
+			auto *val = values[i];
+			if( not param.is_mutable and not check::passed_by_pointer( param.checked_type ) ) {
+				auto *slot = create_local( llvm_type( param.checked_type ), param.name );
+				builder.CreateStore( val, slot );
+				val = slot;
+			}
+			saved.emplace_back( &param, std::exchange( storage[&param], val ) );
+		}
+		auto const &ret = dynamic_cast<ast::ASTNodeStatementReturn const &>( *getter.body->body[0] );
+		auto const result_t = getter.checked_result_type;
+		llvm::Value *result = nullptr;
+		if( check::is_object( result_t ) ) {
+			auto *slot = sret ? sret : create_local( llvm_type( result_t ), "getter" );
+			generate_into( *ret.expression, slot );
+			if( not sret ) {
+				temporaries.push_back( { slot, result_t, nullptr } );
+			}
+			result = slot;
+		} else {
+			result = generate_as( *ret.expression, result_t );
+		}
+		current_me = saved_me;
+		for( auto const &[decl, val] : saved ) {
+			if( val ) {
+				storage[decl] = val;
+			} else {
+				storage.erase( decl );
+			}
+		}
+		return result;
+	}
 
 	void generate_code_state::emit_contracts( ast::ASTNodeStatementFunctionUser const &f, bool post,
 	                                          llvm::Value *result, std::vector<llvm::Value *> const *arguments,
@@ -354,13 +396,60 @@ namespace daw::basically::compile {
 			if( c.post != post or ( caller and not c.caller_visible ) ) {
 				continue;
 			}
+			auto *saved_known_slot = contract_known_slot;
+			bool const saved_in_contract = in_contract;
+			llvm::Value *known_slot = nullptr;
+			if( caller == post and c.uses_string_size ) {
+				known_slot = create_local( builder.getInt1Ty( ), "contract.known" );
+				builder.CreateStore( builder.getTrue( ), known_slot );
+			}
+			contract_known_slot = known_slot;
+			in_contract = true;
 			auto const mark = temporaries.size( );
 			auto *condition = c.condition->generate_code( *this );
 			flush_temporaries( mark );
+			contract_known_slot = saved_known_slot;
+			in_contract = saved_in_contract;
 			if( caller != post ) {
+				if( auto const *known = llvm::dyn_cast<llvm::ConstantInt>( condition );
+				    known and not known->isZero( ) ) {
+					continue;
+				}
 				auto const name = post ? "Post" : "Pre";
-				trap_if( builder.CreateNot( condition ), name, std::format( "{} failed in {}", name, f.name ) );
+				auto *fn = builder.GetInsertBlock( )->getParent( );
+				auto *stop = llvm::BasicBlock::Create( ctx, name, fn );
+				auto *cont = llvm::BasicBlock::Create( ctx, std::string( name ) + ".ok", fn );
+				builder.CreateCondBr( condition, cont, stop );
+				builder.SetInsertPoint( stop );
+				if( evaluating ) {
+					forbidden( std::format( "it reached a precondition violation ({})", name ), false );
+				} else {
+					auto *at = place( caller and ast::is_system( f.file ) ? &f : nullptr );
+					if( not c.message_args.empty( ) ) {
+						auto numbers = std::vector<llvm::Value *>( );
+						numbers.reserve( c.message_args.size( ) );
+						auto const arg_mark = temporaries.size( );
+						in_contract = true;
+						for( auto const &arg : c.message_args ) {
+							numbers.push_back( generate_as( *arg, int64_type( ) ) );
+						}
+						in_contract = saved_in_contract;
+						flush_temporaries( arg_mark );
+						trap_with( c.format, std::move( numbers ), at );
+					} else if( c.message ) {
+						trap( c.format, at );
+					} else {
+						auto const display = shown_name( f );
+						trap( std::format( "{} failed in {}", name, display.empty( ) ? f.name : display ), at );
+					}
+				}
+				builder.CreateUnreachable( );
+				builder.SetInsertPoint( cont );
 			} else {
+				if( known_slot ) {
+					auto *known = builder.CreateLoad( builder.getInt1Ty( ), known_slot, "known" );
+					condition = builder.CreateOr( builder.CreateNot( known ), condition );
+				}
 				auto *fn = builder.GetInsertBlock( )->getParent( );
 				auto *ok = llvm::BasicBlock::Create( ctx, "contract.ok", fn );
 				auto *impossible = llvm::BasicBlock::Create( ctx, "contract.unreachable", fn );
@@ -700,14 +789,14 @@ namespace daw::basically::compile {
 		return known_place( callee );
 	}
 
-	void generate_code_state::trap( std::string const &what ) {
+	void generate_code_state::trap( std::string const &what, llvm::Value *at ) {
 		trap( trap_messages and not evaluating ? text_constant( what ) : llvm::ConstantPointerNull::get( builder.getPtrTy( ) ),
-		      builder.getInt64( what.size( ) ) );
+		      builder.getInt64( what.size( ) ), at );
 	}
 
-	void generate_code_state::trap( llvm::Value *units, llvm::Value *size ) {
+	void generate_code_state::trap( llvm::Value *units, llvm::Value *size, llvm::Value *at ) {
 		if( trap_messages and not evaluating ) {
-			report_violation( place( ), units, builder.CreateTrunc( size, builder.getInt32Ty( ) ) );
+			report_violation( at ? at : place( ), units, builder.CreateTrunc( size, builder.getInt32Ty( ) ) );
 		}
 		builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
 	}
@@ -748,9 +837,10 @@ namespace daw::basically::compile {
 		builder.CreateCall( report, { at, units, size } );
 	}
 
-	void generate_code_state::trap_with( std::string const &format, std::vector<llvm::Value *> numbers ) {
+	void generate_code_state::trap_with( std::string const &format, std::vector<llvm::Value *> numbers,
+	                                     llvm::Value *at ) {
 		if( not trap_messages or evaluating ) {
-			trap( std::string( ) );
+			trap( std::string( ), at );
 			return;
 		}
 		auto *ptr = builder.getPtrTy( );
@@ -785,7 +875,7 @@ namespace daw::basically::compile {
 			builder.SetCurrentDebugLocation( saved_location );
 		}
 		numbers.resize( 3, builder.getInt64( 0 ) );
-		builder.CreateCall( describe, { place( ), text_constant( format ), numbers[0], numbers[1], numbers[2] } );
+		builder.CreateCall( describe, { at ? at : place( ), text_constant( format ), numbers[0], numbers[1], numbers[2] } );
 		builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
 	}
 
@@ -1211,6 +1301,10 @@ namespace daw::basically::compile {
 				}
 				return;
 			}
+			if( in_contract and c->target->is_contract_getter ) {
+				(void)inline_contract_getter( *c->target, arguments( c->params ), current_me, dest );
+				return;
+			}
 			(void)call( *c->target, arguments( c->params ),
 			            c->target->owner ? current_me : nullptr, dest, current_function );
 			return;
@@ -1222,6 +1316,11 @@ namespace daw::basically::compile {
 			}
 			if( m->array_method != ast::ArrayMethod::None ) {
 				(void)array_method( *m, dest );
+				return;
+			}
+			if( in_contract and m->target->is_contract_getter ) {
+				(void)inline_contract_getter( *m->target, arguments( m->params ),
+				                              object_address( *m->object, false ), dest );
 				return;
 			}
 			(void)call( *m->target, arguments( m->params ),

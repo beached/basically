@@ -154,6 +154,8 @@ namespace daw::basically::check {
 		ast::ASTNodeStatementFunctionUser const *string_from_argument = nullptr;
 		/// The members of String that hold its units, and whether each is a Char
 		ast::ASTNodeStatementVar const *string_store = nullptr;
+		ast::ASTNodeStatementVar const *string_places = nullptr;
+		ast::ASTNodeStatementVar const *char_places_count = nullptr;
 		/// Char8[]
 		TypePtr text_type = nullptr;
 		/// Every type that is thrown, in the order first seen.  A thrown value's

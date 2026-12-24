@@ -3774,53 +3774,140 @@ namespace daw::basically::check {
 				                      f.name, type_name( result ) ) );
 			}
 
+			// Checks whether a member method is a read-only single-return getter
+			// safe to inline-expand on both sides of a Pre/Post contract.
+			[[nodiscard]] bool check_contract_getter(
+			  ASTNodeStatementFunctionUser const &target, bool &uses_string_size,
+			  std::vector<ASTNodeStatementFunctionUser const *> &visiting ) {
+				if( not target.owner or target.is_unsafe or target.is_constructor or target.is_destructor or
+				    lambda_class_of( target ) or not target.foreign_name.empty( ) or not target.intrinsic.empty( ) or
+				    std::ranges::find( visiting, &target ) != visiting.end( ) ) {
+					return false;
+				}
+				auto &method = const_cast<ASTNodeStatementFunctionUser &>( target );
+				if( states[&method] == CheckState::NotStarted ) {
+					check_function( method );
+				}
+				if( states[&method] != CheckState::Done or not method.contracts.empty( ) or
+				    not method.checked_result_type or not method.body or method.body->body.size( ) != 1U ) {
+					return false;
+				}
+				if( std::ranges::any_of( method.params, []( auto const &p ) { return p->is_mutable; } ) ) {
+					return false;
+				}
+				auto const *ret = dynamic_cast<ASTNodeStatementReturn const *>( method.body->body[0].get( ) );
+				if( not ret or not ret->expression or ret->gives_nothing ) {
+					return false;
+				}
+				visiting.push_back( &method );
+				std::vector<ASTNodeStatementFunctionParam const *> inner_params{ };
+				contract_reads( inner_params, *ret->expression, uses_string_size, &method, visiting );
+				visiting.pop_back( );
+				method.is_contract_getter = true;
+				return true;
+			}
+
 			// The same expression runs on both sides of the call. Only accept
-			// operations that read the bound values without invoking user code.
-			void contract_reads( ASTNodeStatementFunctionUser::Contract &clause, ASTNodeExpression const &e ) {
+			// operations that read the bound values without mutating or throwing.
+			void contract_reads( std::vector<ASTNodeStatementFunctionParam const *> &parameters,
+			                     ASTNodeExpression const &e, bool &uses_string_size,
+			                     ASTNodeStatementFunctionUser const *scope_fn,
+			                     std::vector<ASTNodeStatementFunctionUser const *> &visiting ) {
 				if( dynamic_cast<ASTNodeExpressionValue const *>( &e ) ) {
 					return;
 				}
+				if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( &e ); r and r->value ) {
+					return contract_reads( parameters, *r->value, uses_string_size, scope_fn, visiting );
+				}
 				if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &e ) ) {
 					if( auto const *p = dynamic_cast<ASTNodeStatementFunctionParam const *>( id->declaration ) ) {
-						clause.parameters.push_back( p );
+						parameters.push_back( p );
 						return;
 					}
 					if( dynamic_cast<ASTNodeStatementConst const *>( id->declaration ) or
-					    id->declaration == ctx->function or prog.member_of.contains( id->declaration ) ) {
+					    id->declaration == scope_fn or prog.member_of.contains( id->declaration ) ) {
 						return;
 					}
 				}
 				if( auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e ); op and not op->target ) {
 					if( op->left ) {
-						contract_reads( clause, *op->left );
+						contract_reads( parameters, *op->left, uses_string_size, scope_fn, visiting );
 					}
-					contract_reads( clause, *op->right );
+					contract_reads( parameters, *op->right, uses_string_size, scope_fn, visiting );
 					return;
 				}
 				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ) ) {
-					return contract_reads( clause, *b->expression );
+					return contract_reads( parameters, *b->expression, uses_string_size, scope_fn, visiting );
 				}
 				if( auto const *c = dynamic_cast<ASTNodeExpressionConvert const *>( &e );
 				    c and not c->target and not c->constructor and not c->function and
 				    is_numeric( c->checked_type ) and is_numeric( c->expression->checked_type ) ) {
-					return contract_reads( clause, *c->expression );
+					return contract_reads( parameters, *c->expression, uses_string_size, scope_fn, visiting );
 				}
 				if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( &e ) ) {
-					return contract_reads( clause, *m->object );
+					return contract_reads( parameters, *m->object, uses_string_size, scope_fn, visiting );
 				}
 				if( auto const *m = dynamic_cast<ASTNodeExpressionMethodCall const *>( &e );
-				    m and m->array_method == ArrayMethod::Size and m->params.empty( ) ) {
-					return contract_reads( clause, *m->object );
-				}
-				if( auto const *i = dynamic_cast<ASTNodeExpressionIndex const *>( &e );
-				    i and not i->getter and not i->created_element ) {
-					contract_reads( clause, *i->target );
-					for( auto const &index : i->indices ) {
-						contract_reads( clause, *index );
+				    m and ( m->array_method == ArrayMethod::Size or
+				            ( ( m->array_method == ArrayMethod::IsEmpty or m->array_method == ArrayMethod::Rank ) and
+				              m->params.empty( ) ) ) ) {
+					contract_reads( parameters, *m->object, uses_string_size, scope_fn, visiting );
+					for( auto const &arg : m->params ) {
+						contract_reads( parameters, *arg, uses_string_size, scope_fn, visiting );
 					}
 					return;
 				}
-				fail( "Pre and Post require read-only expressions using built-in operations" );
+				if( auto const *m = dynamic_cast<ASTNodeExpressionMethodCall const *>( &e );
+				    m and m->object->checked_type == prog.string_type and m->method == "size" and m->params.empty( ) ) {
+					uses_string_size = true;
+					return contract_reads( parameters, *m->object, uses_string_size, scope_fn, visiting );
+				}
+				if( auto const *fc = dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e );
+				    fc and fc->target and fc->target->owner and fc->target->name == "size" and fc->params.empty( ) and
+				    fc->target->owner == class_of( prog.string_type )->decl ) {
+					uses_string_size = true;
+					return;
+				}
+				if( auto const *m = dynamic_cast<ASTNodeExpressionMethodCall const *>( &e );
+				    m and not m->object_call and m->target and
+				    check_contract_getter( *m->target, uses_string_size, visiting ) ) {
+					contract_reads( parameters, *m->object, uses_string_size, scope_fn, visiting );
+					for( auto const &arg : m->params ) {
+						contract_reads( parameters, *arg, uses_string_size, scope_fn, visiting );
+					}
+					for( std::size_t n = m->params.size( ); n < m->target->params.size( ); ++n ) {
+						if( m->target->params[n]->default_value ) {
+							std::vector<ASTNodeStatementFunctionParam const *> def_params{ };
+							contract_reads( def_params, *m->target->params[n]->default_value, uses_string_size,
+							                m->target, visiting );
+						}
+					}
+					return;
+				}
+				if( auto const *fc = dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e );
+				    fc and not fc->object_call and not fc->constructs and fc->target and fc->target->owner and
+				    check_contract_getter( *fc->target, uses_string_size, visiting ) ) {
+					for( auto const &arg : fc->params ) {
+						contract_reads( parameters, *arg, uses_string_size, scope_fn, visiting );
+					}
+					for( std::size_t n = fc->params.size( ); n < fc->target->params.size( ); ++n ) {
+						if( fc->target->params[n]->default_value ) {
+							std::vector<ASTNodeStatementFunctionParam const *> def_params{ };
+							contract_reads( def_params, *fc->target->params[n]->default_value, uses_string_size,
+							                fc->target, visiting );
+						}
+					}
+					return;
+				}
+				if( auto const *i = dynamic_cast<ASTNodeExpressionIndex const *>( &e );
+				    i and not i->getter and not i->created_element ) {
+					contract_reads( parameters, *i->target, uses_string_size, scope_fn, visiting );
+					for( auto const &index : i->indices ) {
+						contract_reads( parameters, *index, uses_string_size, scope_fn, visiting );
+					}
+					return;
+				}
+				fail( "Pre and Post require read-only expressions using built-in operations or single-return read-only methods" );
 			}
 
 			void check_contracts( ASTNodeStatementFunctionUser &f, bool post ) {
@@ -3849,7 +3936,38 @@ namespace daw::basically::check {
 					}
 					auto const boolean = prog.types.get( "Boolean" );
 					fail_if( check_expr( *c.condition, boolean ) != boolean, "Pre and Post require a Boolean" );
-					contract_reads( c, *c.condition );
+					std::vector<ASTNodeStatementFunctionUser const *> visiting{ &f };
+					contract_reads( c.parameters, *c.condition, c.uses_string_size, &f, visiting );
+					if( c.message ) {
+						auto *literal = dynamic_cast<ASTNodeExpressionValueString *>( c.message.get( ) );
+						fail_if( not literal, "Pre and Post message must be a string literal" );
+						fail_if( c.message_args.size( ) > 3U,
+						         "Pre and Post message supports at most 3 integer arguments" );
+						auto const units = literal->escaped ? literal_units( literal->value ) : literal->value;
+						std::size_t placeholders = 0;
+						std::string format;
+						for( std::size_t i = 0; i < units.size( ); ++i ) {
+							if( i + 1 < units.size( ) and units[i] == '{' and units[i + 1] == '}' ) {
+								++placeholders;
+								format += "%lld";
+								++i;
+							} else if( units[i] == '%' and not c.message_args.empty( ) ) {
+								format += "%%";
+							} else {
+								format.push_back( units[i] );
+							}
+						}
+						fail_if( placeholders != c.message_args.size( ),
+						         std::format( "Pre and Post message has {} placeholders for {} arguments",
+						                      placeholders, c.message_args.size( ) ) );
+						c.format = c.message_args.empty( ) ? units : std::move( format );
+						bool msg_string_size = false;
+						for( auto const &arg : c.message_args ) {
+							check_int64( *arg, "contract message argument" );
+							std::vector<ASTNodeStatementFunctionUser const *> msg_active{ &f };
+							contract_reads( c.message_parameters, *arg, msg_string_size, &f, msg_active );
+						}
+					}
 					ctx->scopes.pop_back( );
 				}
 			}
@@ -10681,7 +10799,9 @@ namespace daw::basically::check {
 				}
 				for( auto const &p : f.params ) {
 					bool const needed = std::ranges::any_of( f.contracts, [&]( auto const &c ) {
-						return c.post and std::ranges::find( c.parameters, p.get( ) ) != c.parameters.end( );
+						return c.post and
+						       ( std::ranges::find( c.parameters, p.get( ) ) != c.parameters.end( ) or
+						         std::ranges::find( c.message_parameters, p.get( ) ) != c.message_parameters.end( ) );
 					} );
 					if( not p->is_mutable and not needed ) {
 						add( p.get( ), p->checked_type );
@@ -10760,6 +10880,18 @@ namespace daw::basically::check {
 				fail_if( not prog.string_store or not class_of( prog.string_store->checked_type ) or
 				           class_of( prog.string_store->checked_type )->decl->name != "__TextStore",
 				         "The prelude's String needs the member store, a __TextStore" );
+				prog.string_places = find_member( *class_of( prog.string_type ), "places" );
+				if( prog.string_places ) {
+					if( auto *boxed = class_of( prog.string_places->checked_type ); boxed ) {
+						ensure_members( *boxed );
+						if( boxed->maybe ) {
+							if( auto *places = class_of( boxed->maybe->checked_type ); places ) {
+								ensure_members( *places );
+								prog.char_places_count = find_member( *places, "count" );
+							}
+						}
+					}
+				}
 				fail_if( not prog.string_from_argument,
 				         "The prelude needs FUNCTION __DecodeLossy( units AS Char8[] ) AS String" );
 			}

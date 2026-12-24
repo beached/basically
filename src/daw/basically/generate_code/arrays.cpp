@@ -82,6 +82,14 @@ namespace daw::basically::compile {
 			auto *type = metadata.createTBAAScalarTypeNode( kind, metadata.createTBAARoot( "basically" ) );
 			access->setMetadata( llvm::LLVMContext::MD_tbaa, metadata.createTBAAStructTagNode( type, type, 0 ) );
 		}
+
+		llvm::Instruction *mark_non_negative( llvm::Instruction *load ) {
+			auto metadata = llvm::MDBuilder( load->getContext( ) );
+			load->setMetadata( llvm::LLVMContext::MD_range,
+			                   metadata.createRange( llvm::APInt( 64, 0 ),
+			                                         llvm::APInt( 64, std::uint64_t{ 1 } << 63U ) ) );
+			return load;
+		}
 	} // namespace
 
 	llvm::Instruction *generate_code_state::mark_array_field( llvm::Instruction *access ) {
@@ -102,8 +110,8 @@ namespace daw::basically::compile {
 			return llvm::ConstantInt::get( llvm::Type::getInt64Ty( ctx ),
 			                               static_cast<std::uint64_t>( check::fixed_count( t ) ) );
 		}
-		return mark_array_field( builder.CreateLoad( llvm::Type::getInt64Ty( ctx ), array_field( array, Size ),
-		                           "size" ) );
+		return mark_non_negative( mark_array_field(
+		  builder.CreateLoad( llvm::Type::getInt64Ty( ctx ), array_field( array, Size ), "size" ) ) );
 	}
 
 	llvm::Value *generate_code_state::array_capacity( check::TypePtr, llvm::Value *array ) {
@@ -334,6 +342,76 @@ namespace daw::basically::compile {
 		return { data, size };
 	}
 
+	std::pair<llvm::Value *, llvm::Value *> generate_code_state::known_string_size( llvm::Value *text ) {
+		auto *i64 = llvm::Type::getInt64Ty( ctx );
+		auto *store = member_address( text, prog->string_store );
+		auto *last = builder.CreateLoad( builder.getInt8Ty( ),
+		                                 builder.CreateConstGEP1_64( builder.getInt8Ty( ), store, 23 ) );
+		// state == 0 means all ASCII without "\r\n", so Char count == unit count.
+		auto *is_ascii = builder.CreateICmpULT( last, builder.getInt8( 64 ), "string.ascii" );
+		auto *fn = builder.GetInsertBlock( )->getParent( );
+		auto *ascii_bb = llvm::BasicBlock::Create( ctx, "string.size.ascii", fn );
+		auto *inline_bb = llvm::BasicBlock::Create( ctx, "string.size.inline", fn );
+		auto *heap_bb = llvm::BasicBlock::Create( ctx, "string.size.heap", fn );
+		auto *check_places = llvm::BasicBlock::Create( ctx, "string.size.places", fn );
+		auto *has_places_bb = llvm::BasicBlock::Create( ctx, "string.size.cached", fn );
+		auto *done = llvm::BasicBlock::Create( ctx, "string.size.done", fn );
+		builder.CreateCondBr( is_ascii, ascii_bb, check_places );
+
+		builder.SetInsertPoint( ascii_bb );
+		auto *is_inline = builder.CreateICmpEQ( builder.CreateAnd( last, builder.getInt8( 1 ) ), builder.getInt8( 0 ) );
+		builder.CreateCondBr( is_inline, inline_bb, heap_bb );
+
+		builder.SetInsertPoint( inline_bb );
+		auto *inside = builder.CreateZExt( builder.CreateLShr( last, 1U ), i64, "inline.size" );
+		builder.CreateBr( done );
+
+		builder.SetInsertPoint( heap_bb );
+		auto *heap_count = mark_non_negative(
+		  builder.CreateLoad( i64, builder.CreateConstGEP1_64( builder.getInt8Ty( ), store, 8 ), "heap.size" ) );
+		builder.CreateBr( done );
+
+		builder.SetInsertPoint( check_places );
+		if( prog->string_places and prog->char_places_count ) {
+			auto *places_slot = member_address( text, prog->string_places );
+			auto const &boxed = class_info( prog->string_places->checked_type );
+			auto *places_ptr = member_address( places_slot, boxed.maybe );
+			auto *has_places = builder.CreateIsNotNull( places_ptr, "has.places" );
+			builder.CreateCondBr( has_places, has_places_bb, done );
+
+			builder.SetInsertPoint( has_places_bb );
+			auto *cached_count = mark_non_negative(
+			  builder.CreateLoad( i64, member_address( places_ptr, prog->char_places_count ), "places.count" ) );
+			builder.CreateBr( done );
+
+			builder.SetInsertPoint( done );
+			auto *known = builder.CreatePHI( builder.getInt1Ty( ), 4, "size.known" );
+			known->addIncoming( builder.getTrue( ), inline_bb );
+			known->addIncoming( builder.getTrue( ), heap_bb );
+			known->addIncoming( builder.getFalse( ), check_places );
+			known->addIncoming( builder.getTrue( ), has_places_bb );
+			auto *size = builder.CreatePHI( i64, 4, "string.size" );
+			size->addIncoming( inside, inline_bb );
+			size->addIncoming( heap_count, heap_bb );
+			size->addIncoming( builder.getInt64( 0 ), check_places );
+			size->addIncoming( cached_count, has_places_bb );
+			return { known, size };
+		}
+		builder.CreateBr( done );
+		builder.SetInsertPoint( has_places_bb );
+		builder.CreateUnreachable( );
+		builder.SetInsertPoint( done );
+		auto *known = builder.CreatePHI( builder.getInt1Ty( ), 3, "size.known" );
+		known->addIncoming( builder.getTrue( ), inline_bb );
+		known->addIncoming( builder.getTrue( ), heap_bb );
+		known->addIncoming( builder.getFalse( ), check_places );
+		auto *size = builder.CreatePHI( i64, 3, "string.size" );
+		size->addIncoming( inside, inline_bb );
+		size->addIncoming( heap_count, heap_bb );
+		size->addIncoming( builder.getInt64( 0 ), check_places );
+		return { known, size };
+	}
+
 	llvm::GlobalVariable *generate_code_state::string_literal(
 	  ast::ASTNodeExpressionValueString const &literal ) {
 		auto &global = string_literals[literal.units];
@@ -490,8 +568,8 @@ namespace daw::basically::compile {
 		if( t->rank == 1 ) {
 			return array_size( t, array );
 		}
-		return builder.CreateLoad( builder.getInt64Ty( ),
-		                           extent_address( t, array, builder.getInt64( dimension ) ), "extent" );
+		return mark_non_negative( builder.CreateLoad(
+		  builder.getInt64Ty( ), extent_address( t, array, builder.getInt64( dimension ) ), "extent" ) );
 	}
 
 	void generate_code_state::store_extents( check::TypePtr t, llvm::Value *array,
@@ -1145,7 +1223,7 @@ namespace daw::basically::compile {
 				auto *dimensions = llvm::ConstantInt::get( i64, t->rank );
 				trap_if( builder.CreateICmpUGE( dimension, dimensions ), "size.dimension",
 				         "dimension %lld out of range for %lld dimensions", { dimension, dimensions } );
-				return builder.CreateLoad( i64, extent_address( t, array, dimension ) );
+				return mark_non_negative( builder.CreateLoad( i64, extent_address( t, array, dimension ) ) );
 			}
 			if( not m.params.empty( ) ) {
 				// A one dimensional array has only dimension 0

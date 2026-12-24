@@ -903,7 +903,7 @@ endfunction
 ```
 
 #### Contracts
-A named function or method can start with one or more `Pre` and `Post` conditions.
+A named function, method or operator can start with one or more `Pre` and `Post` conditions.
 
 ```basic
 function First( values as Int32[] ) as Int32
@@ -916,8 +916,8 @@ endfunction
 * The caller checks each `Pre` in order after evaluating and converting the arguments. The function can assume these conditions on entry.
 * On a successful return the function checks each `Post` in order, after computing `Result` and before destroying locals and parameters. A function without a result also checks its postconditions when it reaches `endfunction`. Throwing out of the function skips these checks.
 * Parameters in a `Post` have their final values, including changes to private copies. A pending `finally` can still change those values during cleanup. The caller only assumes conditions that remain valid after cleanup.
-* A false condition is a precondition violation, including in optimized code and during constant evaluation.
-* Conditions must be read-only Boolean expressions. They can use built-in operators, numeric conversions, constants, parameters, fields, array indexing and array `size( )`. Calls to user functions and overloaded operators are unsupported.
+* A false condition is a precondition violation, including in optimized code and during constant evaluation. A clause can end with a string literal message, and up to three integer arguments for `{}` placeholders in it, e.g. `Pre( index >= 0 and index < values.size( ), "index {} out of range for size {}", index, values.size( ) )`.
+* Conditions and message arguments must be read-only expressions. They can use built-in operators, numeric conversions, constants, parameters, fields, array indexing, array `size( )`, `size( dim )`, `is_empty( )` and `rank( )`, `String.size( )`, and single-return read-only member methods whose body uses those same operations. Calls to other user functions and overloaded operators are unsupported.
 
 #### Packs
 * `...name` as the last parameter is a pack: the rest of a call's arguments, which can be none

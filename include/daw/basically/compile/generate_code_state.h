@@ -162,6 +162,12 @@ namespace daw::basically::compile {
 		  functions{ };
 		std::vector<loop_targets> loops{ };
 		ast::ASTNodeStatementFunctionUser const *current_function = nullptr;
+		/// Non-null while emitting a contract assumption that reads String.size(),
+		/// tracking whether every such size was already cheaply known without
+		/// calling count_chars().
+		llvm::Value *contract_known_slot = nullptr;
+		/// True while emitting a Pre/Post contract condition or message argument.
+		bool in_contract = false;
 		check::program const *prog = nullptr;
 		/// The most bytes a local can have; see compile_options
 		std::uint64_t stack_limit = 65536;
@@ -545,6 +551,13 @@ namespace daw::basically::compile {
 		                     llvm::Value *result = nullptr,
 		                     std::vector<llvm::Value *> const *arguments = nullptr,
 		                     llvm::Value *me = nullptr );
+		/// Reads String.size() without invoking count_chars(): returns { known, size },
+		/// where known is true for ASCII strings and cached non-ASCII strings.
+		[[nodiscard]] std::pair<llvm::Value *, llvm::Value *> known_string_size( llvm::Value *text );
+		/// Evaluates a pure single-return member method inline inside a contract.
+		llvm::Value *inline_contract_getter( ast::ASTNodeStatementFunctionUser const &getter,
+		                                     std::vector<ast::ASTNodeExpression const *> const &args,
+		                                     llvm::Value *me, llvm::Value *sret = nullptr );
 		/// Returns from the current function with its result, or null for none
 		void give_result( llvm::Value *result );
 		/// Returns from a function that can throw, with an error in the slot
@@ -636,12 +649,12 @@ namespace daw::basically::compile {
 
 		/// Prints what a precondition violation is, and where, and stops the
 		/// program.  Does not end the block
-		void trap( std::string const &what );
+		void trap( std::string const &what, llvm::Value *at = nullptr );
 		/// The same with a message that is only known when the program runs
-		void trap( llvm::Value *units, llvm::Value *size );
+		void trap( llvm::Value *units, llvm::Value *size, llvm::Value *at = nullptr );
 		/// The same with a message that has numbers in it: up to 3 Int64s, each
 		/// %lld in format
-		void trap_with( std::string const &format, std::vector<llvm::Value *> numbers );
+		void trap_with( std::string const &format, std::vector<llvm::Value *> numbers, llvm::Value *at = nullptr );
 		/// Prints a message of size units, an i32, for a violation at a place
 		void report_violation( llvm::Value *at, llvm::Value *units, llvm::Value *size );
 		/// The bytes of the members of a type that is only its bits, without the

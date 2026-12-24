@@ -110,9 +110,7 @@ namespace std.sys
 
 	' The same, of the first count elements of an array or fixed array
 	unsafe function view( of T )( values as T[], count as Int64 ) as T[]
-		if count < 0 or count > values.size( ) then
-			precondition_violation( "count is negative or more than the array has" )
-		endif
+		Pre( count >= 0 and count <= values.size( ), "count is negative or more than the array has" )
 		var result as T[]
 		for i = 0 to count
 			result.append( values[i] )
@@ -441,9 +439,8 @@ endclass
 ' The index of the first of size units, at or after start, that wanted is for,
 ' or -1
 unsafe function __FindUnit( from as Handle, size as Int64, wanted, start as Int64 ) as Int64
-	if start < 0 then
-		__start_violation( start, size )
-	endif
+	Pre( size >= 0 )
+	Pre( start >= 0, "start {} out of range for size {}", start, size )
 	var i = start
 	if size < 16 then
 		while i < size
@@ -483,9 +480,8 @@ endfunction
 ' The index of the first place, at or after start, where size units have the
 ' count units of text, or -1
 unsafe function __FindText( from as Handle, size as Int64, text as Handle, count as Int64, start as Int64 ) as Int64
-	if start < 0 then
-		__start_violation( start, size )
-	endif
+	Pre( size >= 0 and count >= 0 )
+	Pre( start >= 0, "start {} out of range for size {}", start, size )
 	if start > size or count > size - start then
 		return -1
 	endif
@@ -1098,6 +1094,8 @@ class String unsafe sendable
 	unsafe function size( ) as Int64
 		if text_state( ) = 0 then
 			return unit_count( )
+		elseif __HasBoxed( places ) then
+			return places.value.count
 		endif
 		return count_chars( )
 	endfunction
@@ -1127,11 +1125,9 @@ class String unsafe sendable
 
 	' std.numeric.from_chars for a String, where start and the count are in Chars
 	unsafe function __FromChars( value mutable, start as Int64 ) as std.numeric.ParseResult
+		Pre( start >= 0 and start <= size( ), "start {} out of range for size {}", start, size( ) )
 		if text_state( ) = 0 then
 			return std.numeric.__FromUnits( std.sys.view( Char8, first_unit( ), unit_count( ) ), value, start )
-		endif
-		if start < 0 or start > size( ) then
-			__start_violation( start, size( ) )
 		endif
 		' Each Char of a number is one unit.  A Char with more, such as a digit
 		' with an accent, ends it
@@ -2170,15 +2166,18 @@ namespace std.numeric
 	' the locale is never used.  value is only changed when there is a number
 	' that fits its type.  A start past the end is a precondition violation
 	function from_chars( text as String, value mutable, start as Int64 = 0 ) as std.numeric.ParseResult
+		Pre( start >= 0 and start <= text.size( ), "start {} out of range for size {}", start, text.size( ) )
 		return text.__FromChars( value, start )
 	endfunction
 
 	function from_chars( units as Char8[], value mutable, start as Int64 = 0 ) as std.numeric.ParseResult
+		Pre( start >= 0 and start <= units.size( ), "start {} out of range for size {}", start, units.size( ) )
 		return std.numeric.__FromUnits( units, value, start )
 	endfunction
 
 	' The bytes are ASCII text
 	function from_chars( bytes as Byte[], value mutable, start as Int64 = 0 ) as std.numeric.ParseResult
+		Pre( start >= 0 and start <= bytes.size( ), "start {} out of range for size {}", start, bytes.size( ) )
 		return std.numeric.__FromUnits( bytes, value, start )
 	endfunction
 
@@ -2190,9 +2189,7 @@ namespace std.numeric
 
 	' units is a Char8[] or a Byte[]
 	function __FromUnits( units, value mutable, start as Int64 ) as std.numeric.ParseResult
-		if start < 0 or start > units.size( ) then
-			__start_violation( start, units.size( ) )
-		endif
+		Pre( start >= 0 and start <= units.size( ), "start {} out of range for size {}", start, units.size( ) )
 		return std.numeric.__ParseNumber( units, value, start )
 	endfunction
 
@@ -3648,6 +3645,7 @@ function __Found( index as Int64 ) as Optional( of Int64 )
 endfunction
 
 unsafe function __array_find( values, value, start as Int64 = 0 ) as Optional( of Int64 ) where __can_find( std.refl.typeof( value ) )
+	Pre( start >= 0, "start {} out of range for size {}", start, values.size( ) )
 	if __is_unit( std.refl.elementtype( std.refl.typeof( values ) ) ) then
 		return __Found( __FindUnit( std.sys.handle_of( values ), values.size( ), __IsUnit( value as UInt8 ), start ) )
 	else
@@ -3661,6 +3659,7 @@ unsafe function __array_find( values, value, start as Int64 = 0 ) as Optional( o
 endfunction
 
 unsafe function __array_find_text( values, text as String, start as Int64 = 0 ) as Optional( of Int64 )
+	Pre( start >= 0, "start {} out of range for size {}", start, values.size( ) )
 	return __Found( __FindText( std.sys.handle_of( values ), values.size( ), text.__FirstUnit( ), text.__UnitCount( ), start ) )
 endfunction
 
@@ -3669,6 +3668,7 @@ unsafe function __array_contains_text( values, text as String ) as Boolean
 endfunction
 
 unsafe function __array_find_any( values, wanted, start as Int64 = 0 ) as Optional( of Int64 ) where __can_find( std.refl.elementtype( std.refl.typeof( values ) ) )
+	Pre( start >= 0, "start {} out of range for size {}", start, values.size( ) )
 	if __is_unit( std.refl.elementtype( std.refl.typeof( values ) ) ) then
 		return __Found( __FindUnit( std.sys.handle_of( values ), values.size( ), __IsAnyUnit( std.sys.handle_of( wanted ), wanted.size( ) ), start ) )
 	else
@@ -3684,6 +3684,7 @@ unsafe function __array_find_any( values, wanted, start as Int64 = 0 ) as Option
 endfunction
 
 unsafe function __array_find_any_text( values, wanted as String, start as Int64 = 0 ) as Optional( of Int64 )
+	Pre( start >= 0, "start {} out of range for size {}", start, values.size( ) )
 	var from = wanted.__FirstUnit( )
 	var count = wanted.__UnitCount( )
 	' Part of another character would be found otherwise
@@ -3696,9 +3697,7 @@ unsafe function __array_find_any_text( values, wanted as String, start as Int64 
 endfunction
 
 unsafe function __array_matches_at( values, index as Int64, other ) as Boolean where __can_find( std.refl.elementtype( std.refl.typeof( values ) ) )
-	if index < 0 or index > values.size( ) then
-		__index_violation( index, values.size( ) )
-	endif
+	Pre( index >= 0 and index <= values.size( ), "index {} out of range for size {}", index, values.size( ) )
 	if other.size( ) > values.size( ) - index then
 		return false
 	endif
@@ -3715,14 +3714,13 @@ unsafe function __array_matches_at( values, index as Int64, other ) as Boolean w
 endfunction
 
 unsafe function __array_matches_at_text( values, index as Int64, text as String ) as Boolean
-	if index < 0 or index > values.size( ) then
-		__index_violation( index, values.size( ) )
-	endif
+	Pre( index >= 0 and index <= values.size( ), "index {} out of range for size {}", index, values.size( ) )
 	var count = text.__UnitCount( )
 	return count <= values.size( ) - index and __SameUnits( std.sys.offset( std.sys.handle_of( values ), index ), text.__FirstUnit( ), count )
 endfunction
 
 function __array_find_if( of F )( values, test as F, start as Int64 = 0 ) as Optional( of Int64 ) where __tests( F, std.refl.elementtype( std.refl.typeof( values ) ) )
+	Pre( start >= 0, "start {} out of range for size {}", start, values.size( ) )
 	for i = start to const values.size( )
 		if test( values[i] ) then
 			return std.some( i )
