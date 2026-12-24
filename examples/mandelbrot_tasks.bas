@@ -95,6 +95,7 @@ function Main( args as String[] ) as Int32
 
 	var width = xs.size( )
 	var image = Byte[size * width]
+	' the compiler cannot tell the image is always fully written in the parallel loop
 	std.optimization.will_write_promise( image, 0, image.size( ) )
 	std.task.parallel_for_chunks( image, rowsPerBlock * width, function( start, block )
 		Rows( start / width, scale, xs, block )

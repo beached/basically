@@ -16,11 +16,14 @@ target_compile_features( basically_runtime PRIVATE cxx_std_20 )
 set_target_properties( basically_runtime PROPERTIES CXX_VISIBILITY_PRESET hidden )
 # The project's options, such as sanitizers, would make it need their runtimes
 # in every program that loads it
-set_property( TARGET basically_runtime PROPERTY COMPILE_OPTIONS -O2 -Wall -Wextra -Werror )
+set_property( TARGET basically_runtime PROPERTY COMPILE_OPTIONS -O2 ${BASICALLY_ARCH_FLAGS} -Wall -Wextra -Werror )
 set_property( TARGET basically_runtime PROPERTY LINK_OPTIONS "" )
+if( BASICALLY_STATIC_LIBS AND NOT MSVC )
+	target_link_options( basically_runtime PRIVATE -static-libstdc++ -static-libgcc )
+endif()
 
 add_library( basically_runtime_static STATIC basically_runtime.cpp basically_allocation.cpp basically_tasks.cpp basically_files.cpp basically_time.cpp basically_time_zone.cpp basically_leap_seconds.cpp )
 target_include_directories( basically_runtime_static SYSTEM PRIVATE "${basically_header_libraries}" )
 target_compile_features( basically_runtime_static PRIVATE cxx_std_20 )
 set_target_properties( basically_runtime_static PROPERTIES CXX_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON )
-set_property( TARGET basically_runtime_static PROPERTY COMPILE_OPTIONS -O2 -Wall -Wextra -Werror -ffunction-sections -fdata-sections )
+set_property( TARGET basically_runtime_static PROPERTY COMPILE_OPTIONS -O2 ${BASICALLY_ARCH_FLAGS} -Wall -Wextra -Werror -ffunction-sections -fdata-sections )

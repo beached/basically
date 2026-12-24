@@ -6,12 +6,33 @@ project( basically
 				 LANGUAGES C CXX
 				 )
 
+option( BASICALLY_GENERIC_X64 "Compile for generic x86-64 (-march=x86-64 -mtune=generic)" OFF )
+option( BASICALLY_STATIC_LIBS "Statically link non-libc libraries (libstdc++, libgcc, zlib, zstd)" OFF )
+
+set( BASICALLY_ARCH_FLAGS "" )
+if( BASICALLY_GENERIC_X64 AND NOT MSVC )
+	set( BASICALLY_ARCH_FLAGS -march=x86-64 -mtune=generic )
+endif()
+
 include( cmake/test_compiler_options.cmake )
+if( BASICALLY_ARCH_FLAGS )
+	add_compile_options( ${BASICALLY_ARCH_FLAGS} )
+endif()
 add_subdirectory( extern )
 add_subdirectory( runtime )
 add_subdirectory( tests/ffi )
 
+if( BASICALLY_STATIC_LIBS )
+	set( ZLIB_USE_STATIC_LIBS ON )
+endif()
 find_package( LLVM CONFIG REQUIRED )
+if( BASICALLY_STATIC_LIBS AND TARGET LLVMSupport AND TARGET zstd::libzstd_static )
+	get_target_property( llvm_support_libs LLVMSupport INTERFACE_LINK_LIBRARIES )
+	if( llvm_support_libs )
+		list( TRANSFORM llvm_support_libs REPLACE "^zstd::libzstd_shared$" "zstd::libzstd_static" )
+		set_target_properties( LLVMSupport PROPERTIES INTERFACE_LINK_LIBRARIES "${llvm_support_libs}" )
+	endif()
+endif()
 
 list( APPEND CMAKE_MODULE_PATH "${LLVM_CMAKE_DIR}" )
 # LLVM's HandleLLVMOptions relies on the pre-CMake-4.4 macro backslash
@@ -116,6 +137,9 @@ target_link_libraries( ${PROJECT_NAME} PRIVATE
 											 basically_utf8proc_static
 											 ${llvm_libs}
 											 )
+if( BASICALLY_STATIC_LIBS AND NOT MSVC )
+	target_link_options( ${PROJECT_NAME} PRIVATE -static-libstdc++ -static-libgcc )
+endif()
 
 # bin/basically and lib/basically, which can be moved together.  The compiler
 # looks for the files by these names, so they are not GNUInstallDirs'
@@ -130,6 +154,21 @@ if( basically_cxx_archive )
 	file( REAL_PATH "${basically_cxx_archive}" basically_cxx_archive_file )
 	install( FILES "${basically_cxx_archive_file}" DESTINATION lib/basically RENAME libstdc++.a )
 endif()
+install( FILES readme.md LICENSE DESTINATION share/doc/basically )
+install( DIRECTORY examples DESTINATION share/basically FILES_MATCHING PATTERN "*.bas" )
+install( DIRECTORY tests DESTINATION share/basically )
+
+set( CPACK_PACKAGE_NAME "${PROJECT_NAME}" )
+set( CPACK_PACKAGE_VENDOR "Darrell Wright" )
+set( CPACK_PACKAGE_DESCRIPTION_SUMMARY "${PROJECT_DESCRIPTION}" )
+set( CPACK_PACKAGE_HOMEPAGE_URL "${PROJECT_HOMEPAGE_URL}" )
+set( CPACK_RESOURCE_FILE_LICENSE "${CMAKE_SOURCE_DIR}/LICENSE" )
+set( CPACK_RESOURCE_FILE_README "${CMAKE_SOURCE_DIR}/readme.md" )
+set( CPACK_STRIP_FILES OFF )
+if( NOT CPACK_GENERATOR )
+	set( CPACK_GENERATOR "TGZ" )
+endif()
+include( CPack )
 
 
 # Each program in tests/programs, and in tests/libraries, whose directories are

@@ -3,7 +3,7 @@
 ## A new take on BASIC
 
 * Each statement is a single line, unless the line ends in a `\`, with optional whitespace after.  Newlines are also allowed within `(...)`, `[...]` and `{...}`
-* Keywords are case insensitive, and are written in lower case, e.g. `function`, `if` and `endif`.  So are the word operators `and`, `or`, `xor` and `not`, and `self`
+* Keywords are case insensitive, and are written in lower case, e.g. `function`, `if` and `endif`.  So are the word operators `and`, `or`, `xor`, `not`, `and_nss`, and `or_nss`, and `self`
 * Identifiers are case sensitive: `count`, `Count` and `COUNT` are three different names.  This includes the names of types, functions, variables and user defined operators such as `CONCAT`
 * Identifiers can have the letters, digits and combining marks of any script, and `_`, but cannot start with a digit or a mark, e.g. `café`, `имя` or `面積`.  This is C++'s rule, Unicode's `XID_Start` and `XID_Continue`
   * Symbols, emoji, spaces and invisible characters, such as a zero width joiner, are errors
@@ -21,7 +21,7 @@
 * `Int128` `UInt128` 
 * `Float32` `Float64`
 
-* An integer literal is an `Int64` unless the context gives it another type, e.g. `UInt64(18446744073709551615)`.  A literal that does not fit its type is a compile error
+* An integer literal is an `Int64` unless the context gives it another type, e.g. `UInt64(18446744073709551615)`.  A literal that does not fit its type is a compile error.  Decimal literals are limited to 38 digits; use hexadecimal (`&H`) or binary (`&B`) for 39-digit 128-bit values
 * A floating point literal is a `Float64` unless the context gives it another type
 * All numeric types default to 0 in their representation
 
@@ -208,7 +208,7 @@ endfunction
 | `std.write_as( value, bytes, start )` | Puts the bytes of `value` in a `Byte[]` from `bytes[start]`, which must exist |
 | `n.to_bytes_le( )`, `n.to_bytes_be( )` | The bytes of an integer, lowest or highest first, e.g. a `Byte[const 4]` for an `Int32`.  `Int32.from_bytes_le` and `from_bytes_be` are the opposite |
 
-* They work with types that are only their bits: numbers, `Boolean`, `Byte`, `Char8`, `CodePoint`, enums, vectors, and fixed arrays and classes of those.  A class cannot have a `private` member, a destructor or a copy constructor, or be `layout union`
+* They work with types that are only their bits: numbers, `Boolean`, `Byte`, `Char8`, `CodePoint`, enums, numeric vectors (not mask vectors), and fixed arrays and non-empty classes of those.  A class cannot have a `private` member, a destructor or a copy constructor, or be `layout union`
 * What refers to memory is more than its bits, such as a `Handle`, a `String` or an array whose size can change, and so is a class that has one.  Using one is a compile error that says why.  `std.bit_cast` never uses a class's `operator as Byte[]`, so for the bytes of a `String` use `text as Byte[]`
 * No constructor runs.  Bits that are not a value of a type, such as a `Boolean` that is 2, a number that an enum does not list, or a surrogate `CodePoint`, are a precondition violation, as are bytes outside the array
 * The bytes are as they are in memory, so they depend on the target's byte order.  For a file or the network use `to_bytes_le` and the like.  `start` is 0 when it is left out, and need not be aligned
@@ -221,7 +221,7 @@ SIMD vectors are built in: several lanes of one number type, worked on together.
 * A mask, the result of comparing vectors, has `Boolean` lanes, e.g. `simd.Booleanx4`
 * Vectors are values, like numbers: they are copied, have no lifetime of their own, and can be members, array elements and `mutable` parameters.  `var v as simd.Float32x4` is all zeros
 * `simd.Float32x4( 1.0, 2.0, 3.0, 4.0 )` gives each lane, and `simd.Float32x4( 0.5 )` gives every lane the same value
-* `simd.Float32x4( values, index )` loads `values[index]` to `values[index + 3]` from a `Float32[]` or a one-dimensional fixed array such as `Float32[const 8]`.  A vector of `UInt8` lanes also loads from a `Char8[]` or `Byte[]`.  `std.simd.store( v, values, index )` writes the lanes back.  The whole range is checked once: an element that does not exist is a precondition violation
+* `simd.Float32x4( values, index )` loads `values[index]` to `values[index + 3]` from a `Float32[]` or a one-dimensional fixed array such as `Float32[const 8]`.  A vector of `UInt8` lanes also loads from a `Char8[]` or `Byte[]`.  `std.simd.store( v, values, index )` writes the lanes back to an array of the vector's lane type (not `Char8[]` or `Byte[]`).  The whole range is checked once: an element that does not exist is a precondition violation
 * `v[lane]` reads a lane and `v[lane] = x` writes one.  A lane that does not exist is a compile error when the lane is a constant, and a precondition violation otherwise.  A mask's lanes can only be read
 * Operators work lane by lane: `+`, `-`, `*`, `/`, `%`, negation, comparisons, which give a mask, and for integer lanes `&`, `|`, `^`, `!`, `<<` and `>>`.  They follow the rules for numbers: what does not fit in an integer lane stops the program or wraps (see [Arithmetic](#arithmetic)), and a division by zero or a shift that is too large in any lane is a precondition violation
 * A number combines with every lane, e.g. `v * 2.0`, when its type widens to the lanes' type.  Vectors combine only with their own type: `simd.Float32x4 + simd.Float64x4` is an error, and `as simd.Float64x4` converts
@@ -270,6 +270,7 @@ endfunction
 
 ### Literals
 * Integers can be written in decimal, hexadecimal `&H1F`, or binary `&B1010`.  `_` can be used as a digit separator, e.g. `1_000_000`
+* Floating point literals support decimal digits, scientific notation such as `1e+16` or `1.5e-3`, and the special values `inf`, `-inf`, and `nan`
 * String literals use C style escapes, e.g. `"Line\n"`: `\a` `\b` `\f` `\n` `\r` `\t` `\v` `\\` `\"` `\'` `\?`, a UTF-8 code unit as `\xHH` or up to three octal digits, and a code point as `\uHHHH` or `\UHHHHHHHH`.  Any other escape, or a literal that is not valid UTF-8, is a compile error
 * There are no character literals; use `Char( "a" )` or `CodePoint( "a" )`.  The string must hold exactly one `Char` or code point
 
@@ -465,6 +466,35 @@ endfunction
 * A slice of a slice works the same way.  Slices of a fixed array are of type `Type[]`
 * A `start` or `count` outside the array is a precondition violation.  `start` can be the array's size, for no elements
 
+#### Views
+`View( of T )` and `MutableView( of T )` are non-escaping, borrowed views of a contiguous range of elements in a container `T`, without copying:
+
+```basic
+function Scale( mv as MutableView( of Int64[] ), factor as Int64 )
+	foreach x in mv
+		x = x * factor
+	next
+endfunction
+
+function Main( ) as Int32
+	var values = { 1, 2, 3, 4 } as Int64[]
+	scope
+		var mv = values.mutable_view( 1, 2 )
+		Scale( mv, 10 )
+	endscope
+	std.io.println( "{} {} {} {}", values[0], values[1], values[2], values[3] )     ' 1 20 30 4
+	return 0
+endfunction
+```
+
+* Views work on dynamic arrays (`Int64[]`), fixed arrays (`Int64[const 4]`), multidimensional arrays, `String`, and any class with `size( )` and `operator []` (plus `operator []=` for `MutableView`)
+* Created with `x.view( )`, `x.view( start )` or `x.view( start, count )`, and `x.mutable_view( ... )` for a writable view.  For a multidimensional array, leading indices select a row, e.g. `grid.view( row )` or `grid.mutable_view( row )`.  Sub-views can be made from a view with `.view( ... )` (or `.mutable_view( ... )` from a `MutableView`).  Out-of-range bounds are a precondition violation
+* Methods: `size( )`, `is_empty( )`, `v[i]` (and `mv[i] = value` for `MutableView`), `front( )`, `back( )`, `pop_front( )`, `pop_back( )`, `remove_prefix( n )`, and `remove_suffix( n )`.  `foreach` iterates over the elements, and can modify them in place on a `MutableView`
+* Borrowing and lifetime rules are checked at compile time:
+  * While a `View` is active, the underlying container cannot be modified (including in a call that also passes it `mutable`)
+  * While a `MutableView` is active, access is exclusive: the container cannot be read, modified, or viewed again until the `MutableView` ends.  Use `scope` ... `endscope` to end a view early
+  * A view cannot be made from a temporary value or a `cache var`, cannot outlive the container it refers to, and cannot be returned from a function, thrown, or stored in an array or `std.Box` (including when held by a class or captured by a lambda)
+
 #### Fixed Arrays
 * `Type[const size{, size...}]` is an array whose size is part of its type, like C's `int v[4]` or C++'s `std::array`.  Its elements are held in place: in its stack frame, or inside the object that has it.  It has no heap storage
   * Each size is a constant the compiler works out: an integer literal, a `const` (including a class's, and one worked out by running code), or `+`, `-`, `*`, `/` and `%` of them.  It must be at least 1
@@ -473,7 +503,7 @@ endfunction
 * `a[i, j]` takes one index for each size.  A constant index out of range is a compile error; one worked out when the program runs is checked then, as for any array
 * `foreach` visits every element, with the last index changing fastest
 * Copying copies each element, and moving one moves each element.  A class that has a fixed array of itself would contain itself, which is an error
-* The methods are those that do not change the size: `size()`, the total number of elements, `size( dim )`, `rank()`, `is_empty()`, `fill( value )`, and for one dimension `reverse()` `slice( start, count )`, which gives a `Type[]`, `find`, `sort` and `unstable_sort`, and `contains` for any number.  The others are a compile error that suggests `Type[]`
+* The methods are those that do not change the size: `size()`, the total number of elements, `size( dim )`, `rank()`, `is_empty()`, `fill( value )`, and for one dimension `reverse()`, `slice( start )`, `slice( start, count )` (which gives a `Type[]`), `find`, `find_any`, `matches_at`, `sort`, `unstable_sort`, and `contains` for any number.  The others are a compile error that suggests `Type[]`
 * A fixed array can be given to a read-only `Type[]` parameter, or `Type[,]` when it has two sizes, and so on.  The function sees its elements without a copy, unless it changes its parameter, which then has its own copy.  A `mutable` parameter has to be the fixed array's own type, as a `Type[]` could change size.  `a as Int32[]` copies the elements into an array whose size can change
 * A fixed array uses stack space for all of its elements.  One variable or temporary of more than 65536 bytes is a compile error, so that a large array does not crash the program; `--stack-limit=bytes` changes the limit.  A large array belongs in a `Type[]`
 * `std.refl.typename` gives `Int32[const 2, 3]`, `std.refl.rank` the number of sizes, and `std.refl.elementtype` the element type
@@ -517,6 +547,7 @@ endfunction
 * `var ident = <value|Type(...)>` creates a variable from a value or a constructor call
 * `var ident as Type` creates a default constructed variable of `Type`.  It is the same as `var ident = Type()`, so `Type` must have a default constructor
 * Assignment, `target = expression`, is a statement.  Inside an expression `=` is always comparison, so `a = b = c` assigns the `Boolean` result of `b = c` to `a`
+* `scope` ... `endscope` introduces an explicit nested block.  Variables and [views](#views) declared inside it end at `endscope`, running destructors and releasing borrows before the enclosing block continues
 
 ```basic
 var x = UInt32(5)
@@ -532,17 +563,17 @@ private var n as Int64    ' a private class member
 * `const name = expression` declares a constant.  The expression must be known at compile time: a literal, another constant, or anything the compiler can work out by running it while compiling (see [Compile-Time Evaluation](#compile-time-evaluation))
 * Constants can be declared at the top level of a program, in a namespace, in a function, or in a class; they never change, so they are not global variables
 * A class's constant is `Class.name`, e.g. `geo.Point.origin_name`.  The class's functions, constants and member variable values use it by its name alone.  A `private const` can only be used by the class's own functions.  It does not belong to each object, so `p.origin_name` is an error
-* A constant is a number, a `Boolean`, a `Char8`, a `Byte`, a `CodePoint`, a `String`, an array, or an object of a class.  A `String` constant built from literals, other `String` constants and `+` is worked out without running anything, e.g. `const title = app.name + " 1.0"`
+* A constant is a number, a `Boolean`, a `Char8`, a `Byte`, a `CodePoint`, an `enum`, a `String`, an array, or an object of a class.  A `String` constant built from literals, other `String` constants and `+` is worked out without running anything, e.g. `const title = app.name + " 1.0"`
 * An array constant, `const primes = { 2, 3, 5, 7 }`, is a fixed array (see [Fixed Arrays](#fixed-arrays)): its size never changes, so it is part of its type, `Int64[const 4]`.  `{...} as Int32[]` or `as Int32[const 4]` gives the element type
   * Its elements are numbers, `Boolean`s, `Char8`s or `Byte`s, as literals or constants.  They are stored once, in read-only data, and reading them, `foreach` and passing them to a read-only parameter copy nothing
   * It cannot be changed: assigning an element, a `foreach` that changes its element, `fill`, `reverse` and passing it as `mutable` are errors.  `var copy = primes` is a fixed array that can be changed, and `primes as Int64[]` an array whose size can change
   * An element at a constant index, and `size()`, are constants, so `if primes[0] = 2 then` is decided when compiling, and `Int32[const primes[2]]` is a fixed array of 5
-* `std.target.arch` and `std.target.os` are the target's CPU and operating system, such as `"x86_64"`, `"aarch64"` or `"riscv64"`, and `"linux"`, `"macos"` or `"windows"`
+* `std.target.arch` and `std.target.os` are the target's CPU and operating system, such as `"x86_64"`, `"aarch64"` or `"riscv64"`, and `"linux"`, `"macos"` or `"windows"`.  `std.target.is_debug` is a `Boolean` constant that is `true` when standard library postcondition checks are enabled (`-O0` by default, or `--check-std-post`) and `false` otherwise
 
 ### Enums
 * `enum Name {as Type}`, then a line for each value, `name {= number}`, and `endenum`.  An `enum` is a type of its own whose only values are the ones it lists
 * It is held as an integer, `Type`, of up to 64 bits.  Without a type, it is held as an `Int32`, like an enum in C
-* A value without a number is one more than the last, and the first is 0.  A number is an integer constant: literals, `const`s, and arithmetic, bitwise operators and shifts of them.  Two values with the same number are a compile error; use a `const` for another name
+* A value without a number is one more than the last, and the first is 0.  A number is an integer constant: literals, `const`s, and arithmetic, binary bitwise operators (`&`, `|`, `^`) and shifts of them (unary `!` is not supported here).  Two values with the same number are a compile error; use a `const` for another name
 * A value is always written with the name of its `enum`, such as `TokenKind.comma`.  That is its own name, not that of an `alias`
 * Values compare, by number, with others of the same `enum`.  They have no arithmetic
 * `as` converts a value to its number, and a number to a value.  A number that is not one of the values is a precondition violation, or a compile error when it is a constant.  So a variable always holds one of the listed values
@@ -585,7 +616,7 @@ class Board
 endclass
 ```
 * A constant can use other constants and call functions, but not variables or parameters
-* Its value can be a number, `Boolean`, `Char8`, `Byte`, `CodePoint`, `String`, an array of them, or an object of a class made of them, including its `private` members.  A `Handle`, an `Any`, a vector, a lambda, and a class with a destructor or copy constructor cannot be a constant
+* Its value can be a number, `Boolean`, `Char8`, `Byte`, `CodePoint`, `enum`, `String`, an array of them, or an object of a class made of them, including its `private` members.  A `Handle`, an `Any`, a vector, a lambda, a `layout union` class, and a class with a destructor or copy constructor cannot be a constant
   * An array of numbers, `Boolean`s, `Char8`s or `Byte`s is a fixed array in read-only data, as an array literal constant is.  An array of `String`s or objects is made where it is used
   * An object is made from the values its members had, without running a constructor.  Each use is its own copy
 * It works out like a literal: an `if` on it is decided when compiling, and it can be a fixed array's size
@@ -724,7 +755,7 @@ endfunction
 
   var m as Matrix( of Float64, 2, 3 )
   ```
-  * The number is a constant that the compiler can work out, such as `2 * Count` or a call of a function.  Each number makes its own class, up to 1000 for one generic class
+  * The number is a constant that the compiler can work out, such as `2 * Count` or a call of a function.  Each number makes its own class, up to 1000 for one generic class.  Nested generic class instantiations are limited to a depth of 16
   * Inside the class `Rows` is a constant.  Where `M` is a name for the type `Matrix( of Float64, 2, 3 )`, `M.Rows` is its number and `M.T` its type
   * For a type parameter `T`, `T.name` is also a `const` or an [`alias`](#aliases-in-classes) that its class has.  An `alias` of the class does not reach its `const`s; use the class's own name
   * A function can work them out from its arguments: `function Cells( of T, R as Int64 const, C as Int64 const )( m as Matrix( of T, R, C ) )`
@@ -810,10 +841,10 @@ endfunction
   * `expression` can be of any type that supports `=`, including `String`
   * A `case` can list several values, `case 1, 2, 3`, or a range, `case 1 to 5`
   * A range includes both ends.  A constant range whose first value is larger than its last, such as `case 5 to 1`, matches nothing and is a compile error
-  * A constant value listed in more than one `case` is a compile error
+  * A duplicate constant value in more than one `case` is a compile error for `enum`s, type switches, and integer switches that use a jump table
   * On an `enum`, every value needs a `case` unless there is a `default`.  See [Enums](#enums)
   * There is no fallthrough.  An empty `case` is a compile error; list the values together instead
-  * When every `case` value is a constant integer, `switch` compiles to a jump table; otherwise it is lowered to an `if`...`elseif` chain
+  * When every `case` value is a constant integer and every range spans fewer than 256 values, `switch` compiles to a jump table; otherwise it is lowered to an `if`...`elseif` chain
   * A value that is not a number or a `Boolean`, such as a `String`, is compared with its `operator =`, and a range with `operator <=`, in the order the `case`s are written.  A value that is made, such as a function's result, is made once and kept until the `switch` ends
 * `switch e`, where `e` is an `Any`, has types as its `case` values, and runs the `case` for the type of the error, e.g. `case ErrorType` or `case String, Int64`.  In a `case` with one type, `e` has that type
 * `switch std.refl.typeof( expression )` also has types as its `case` values.  The `case` for the expression's type is chosen when compiling, and the expression is not evaluated.  The others are not checked, so in a generic function each can use what only its type has
@@ -863,7 +894,7 @@ endfunction
 * `precedence N` places a user operator at any level of the table below.  Without it, a binary operator has the precedence of binary `+` and `-`, and a prefix operator that of unary `+` and `-`
 * Operators group left to right, except `**`, which groups right to left
 * Classes can define the builtin operators, e.g. `+` for a `Point`
-* Operators are always global, except the index operators `[]` and `[]=` (see [Indexing](#indexing)) and `operator as Type` (see [Conversions](#conversions)), which are declared in a class
+* Operators are always global, except the index operators `[]` and `[]=` (see [Indexing](#indexing)), `operator ()` (see [Callable Objects](#callable-objects)), and `operator as Type` (see [Conversions](#conversions)), which are declared in a class
 
 Operator Example
 
@@ -903,6 +934,7 @@ The precedence, from tightest to loosest
 | `or` `or_nss`           | 14 - Logical or                       |
 
 * The symbols `!` `&` `^` `|` are bitwise only.  The keywords `not` `and` `xor` `or` are logical only and take `Boolean` operands
+* `**` is integer exponentiation, defined in the prelude.  Unlike `n.pow( e )` (which traps on negative exponents), a negative exponent with `**` returns `0`
 * `and` and `or` short circuit.  `and_nss` and `or_nss` always evaluate both operands
 * `as` binds tighter than any operator, like a cast: `a * b as Float64` converts only `b`.  A unary minus before a number is part of the literal, so `-128 as Int8` converts -128.  An operator that binds tighter than negation still applies first: `-2 ** 2` is `-( 2 ** 2 )`.  `is` has the precedence of the comparisons
 * `<=>` and `cmp` bind tighter than the comparisons, so `a <=> b < 0` and `0 > a <=> b` both compare the result of `<=>`
@@ -936,7 +968,7 @@ endfunction
 * A `Post` condition or message argument can use `old( expr )` to refer to a copyable value captured at function entry (before the body runs). `old( )` cannot be nested, cannot appear in `Pre` or `Invariant`, and cannot read `Result`.
 * A `class` (other than `layout union`) can declare one or more `Invariant( condition [, message [, args...]] )` clauses when all of its `var` members are `private`. Invariants are checked after constructors and at normal exit of public mutating methods, and assumed at entry of public methods and destructors (private methods are skipped so mutating methods can use private helpers while restoring the invariant).
 * Parameters in a `Post` have their final values, including changes to private copies. A pending `finally` can still change those values during cleanup. The caller only assumes conditions that remain valid after cleanup.
-* A false condition is a precondition violation, including in optimized code and during constant evaluation. A clause can end with a string literal message, and up to three integer arguments for `{}` placeholders in it, e.g. `Pre( index >= 0 and index < values.size( ), "index {} out of range for size {}", index, values.size( ) )`.
+* A false condition is a precondition violation, including in optimized code and during constant evaluation. A clause can end with a string literal message, and up to three signed integer arguments (up to 64 bits) for `{}` placeholders in it, e.g. `Pre( index >= 0 and index < values.size( ), "index {} out of range for size {}", index, values.size( ) )`.
 * Conditions and message arguments must be read-only, non-throwing expressions. They can call any read-only, non-throwing function, method, constructor or overloaded operator that does not mutate parameters or objects, perform I/O, system calls, inline assembly, task operations, or foreign `lib` calls (other than `String`'s internal allocator), and does not recursively invoke the same function's contract. Simple read-only expressions (built-in operations, numeric conversions, constants, parameters, fields, array indexing and queries, `String.size( )`, single-return read-only getters, and scalar `old( )` values) are also assumed by the optimizer on the other side of the call; general pure calls and object `old( )` captures run only on the check side.
 
 #### Packs
@@ -976,7 +1008,7 @@ endfunction
 ```
 
 ### Comments
-* Comments can be either a line starting, ignoring leading whitespace with `REM` or `'`
+* `'` or `REM` (case-insensitive, as a word) starts a comment that runs to the end of the line, whether at the start of a line or after code
 
 ### Classes
 * Classes can contain `FUNCTIONS` and variables
@@ -998,7 +1030,7 @@ e.g
 * Inside a class's functions, a member's name on its own is that member of `self`, unless a variable or parameter has the same name.  A member function's name on its own calls it on `self`
 * Members are `public` by default.  `private` before a member variable or function makes it accessible only to the class's own functions.  `public` can be stated explicitly.  The modifier applies only to the declaration it precedes
   e.g. `private var x = Int32()`, `public function size() as Int64`
-* `private cache var` declares a cache: a member that remembers what can be worked out again from the others, such as a count.  Changing a cache does not change its object, so a function that only changes caches can be called on a read-only object, and a read-only parameter it is called on is not copied.  A cache must be `private`.  It is copied with its object, and is left out of default equality and conversion to `String`
+* `private cache var` declares a cache: a member that remembers what can be worked out again from the others, such as a count.  Changing a cache does not change its object, so a function that only changes caches can be called on a read-only object, and a read-only parameter it is called on is not copied.  A cache must be `private`.  It is copied with its object, and (like other `private` members) is left out of reflection-based formatting outside the class
 * Code needed to cleanup after the class goes into a parameterless function that is named after the class identifier prefixed with a `~`.  An exception that escapes a destructor terminates the program
 * There is no inheritance and there are no static members
 * A class cannot contain itself, directly or through other classes.  An array of it is allowed, e.g. `var children as Node[]` in `class Node`, as the array's elements are on the heap.  Recursive data uses arrays
@@ -1006,7 +1038,7 @@ e.g
   * A class with no member variables has zero bytes of inline storage. A fixed array of such objects also has zero bytes of element storage. Zero-sized objects have no distinct-address guarantee. An explicitly aligned local can affect stack padding while its type keeps the same size.
 * `class Name layout c` gives a class the memory of a C struct instead, for foreign code (see [Foreign Function Interface](#foreign-function-interface))
 * `class Name layout union` puts its member variables all at the same place (see [Unions](#unions))
-* Default equality and conversion to `String` are written once, in the prelude, using reflection.  The conversion is a constructor of `String` with an untyped parameter, so a class's own `operator as String` takes its place
+* Default text formatting for `std.format` and `std.io.print` is written once, in the prelude, using reflection over a class's members unless the class defines `operator as String`.  Classes do not have an automatic `as String` conversion or default `operator =`
 
 Class example
 
@@ -1230,13 +1262,13 @@ What it costs:
 |-------|-------------|
 | `std.refl.typeof( x )` | The type of `x`, used where a type is written: `var y as std.refl.typeof( x )`, `alias T = std.refl.typeof( x )`, `std.refl.typeof( x )[]` or a `case`.  `x` is not evaluated |
 | `std.refl.typename( x )` | The name of the type of `x`, as a `String` constant, such as `"Int32[]"` or `"std.simd.Float32x4"` |
-| `std.refl.hasmember( x, "name" )` | A `Boolean` constant: `true` if the type of `x` has a member variable or member function called `name`, or is an array or integer with that method |
+| `std.refl.hasmember( x, "name" )` | A `Boolean` constant: `true` if the type of `x` has a member variable or member function called `name`, or is a dynamic array, integer, or integer vector with that method (does not match fixed-array methods) |
 | `std.refl.members( T )` | The member variables of a class `T`, in declaration order, for use in `foreach` |
 | `std.refl.member_functions( T )` | The names of the member functions of a class `T`, each once, for use in `foreach` |
 | `std.refl.member( value, m )` | In a `foreach` over `std.refl.members`, the member of `value` that `m` stands for.  It can be read, assigned to and passed as `mutable` |
 | `std.refl.elementtype( T )` | The element type of an array type, used where a type is written |
 | `std.refl.rank( T )` | The number of dimensions of an array type, as an `Int64` constant |
-| `std.refl.bits( T )` | How many bits a number, `Byte`, `Char8` or `CodePoint` type has, as an `Int64` constant |
+| `std.refl.bits( T )` | How many bits a number, `Boolean`, `Byte`, `Char8`, `CodePoint`, `Handle`, or `enum` type has, as an `Int64` constant |
 | `std.refl.alignof( T )`, `std.refl.alignof( x )` | The guaranteed alignment in bytes as an `Int64`. For a type, this is its target ABI alignment. For a local with `align(N)`, it is the local's declared alignment. A dynamic array type gives its element type's ABI alignment, and a dynamic array value queries its buffer at runtime. |
 | `std.refl.isclass( T )` | A `Boolean` constant: `true` if `T` is a class |
 | `std.refl.copyable( T )` | A `Boolean` constant: `true` if a `T` can be copied, and not only moved.  `std.refl.valid` does not know this, as whether a use is a copy or a move is decided later |
@@ -1318,7 +1350,7 @@ endfunction
 Namespaces organize code.  A namespace's name is a prefix of the names declared in it, separated by `.`
 * `namespace name` ... `endnamespace`, at the top level or inside another namespace.  The name can be dotted, e.g. `namespace std.io`, which is the same as `namespace io` inside `namespace std`
 * A namespace can be opened more than once, in more than one place, each adding to it
-* It can hold `class`, `function`, `declare`, `const`, `alias` and other namespaces.  An `operator` must be global or in a class, as operators are found by their name and the types they are used with
+* It can hold `class`, `enum`, `function`, `declare`, `const`, `alias` and other namespaces.  An `operator` must be global or in a class, as operators are found by their name and the types they are used with
 * Outside its namespace, a name is used by its full name, e.g. `std.io.File`, unless an `alias` gives it a shorter one.  Inside, it can be used on its own: a name is looked for among the variables and class members, then in the namespace it is used in, then in each one around that, and last outside them all.  There is no lookup of names by the types of the arguments
 * A namespace's name is not a value, and cannot be used on its own
 * A `lib` function declared in a namespace is called by its full name, e.g. `clib.abs( x )`, but the C function it calls keeps its own name, `abs`, or the one given with `alias "c_name"`
@@ -1373,7 +1405,7 @@ endfunction
 * `import shapes` finds `shapes.bas`, or a directory `shapes` whose `.bas` files are all part of the library.  It looks beside what has the `import`, then in each directory given with `-I`, and then in `lib/basically/libraries` where the compiler is installed.  A program can be a directory too: `basically my_program/`, which makes `my_program`, or `my_program.out` when that is the directory itself
 * The files of a program or library that is a directory see all of each other's names.  An `import` and an `alias` of a namespace are only for the file they are in
 * Everything in library `shapes` is in `namespace shapes`, or in a namespace inside it, so libraries' names never clash.  Only an `operator`, or an `alias` of a namespace, can be outside.  A program that imports a library cannot add to its namespace
-* `private` before a `function`, `class`, `const`, `alias` or `declare` at the top level keeps it to the library.  Functions of one name are either all `private` or none are
+* `private` before a `function`, `class`, `enum`, `const`, `alias` or `declare` at the top level keeps it to the library.  Functions of one name are either all `private` or none are
 * A library sees only itself, what it imports, and the prelude, never the names of the program that uses it.  What it imports is not passed on: a program that wants to use that has to import it too
 * An `operator` in a library needs a parameter of one of the library's own types, as operators have no namespace
 * Libraries cannot import each other in a circle
@@ -1386,7 +1418,7 @@ endfunction
 | Import | What it has |
 |--------|-------------|
 | `import std.hash_map` | [`std.HashMap`, `std.HashSet`](#hash-maps) and `std.Entry` |
-| `import std.task` | [`std.task`](#tasks) |
+| `import std.task` | [`std.task`](#tasks) and global `Task( of T )` |
 | `import std.time` | [`std.time`](#time) |
 | `import std.calendar` | [`std.calendar`](#calendar) |
 | `import std.time_zone` | [`std.time_zone`](#time-zones) |
@@ -1417,19 +1449,19 @@ endfunction
   * An argument that moves a variable into a parameter the function owns passes the variable's own storage
 * An object's lifetime and location is that of the highest stack frame that uses it, so there is never a use outside of its lifetime.  Variable sized contents, such as those of `String` or a resized array, live on the heap and are owned by that object.
 * Destructors run deterministically when an object's lifetime ends, in reverse order of declaration.  Moved-from objects are not destroyed.
-* Recursive data uses arrays, such as a tree node's children.  A single value on the heap is an array of one element, e.g. `Node[1]`, so there is no separate box type.  A value that may be absent uses the prelude's [`Optional`](#optional-values), which holds it in place, so a class cannot hold an `Optional` of itself
+* Recursive data uses arrays, such as a tree node's children, or [`std.Box( of T )`](#boxes) for a single optional value on the heap.  A value that may be absent uses the prelude's [`Optional`](#optional-values), which holds it in place, so a class cannot hold an `Optional` of itself
 * The compiler always sees the whole program.  [Libraries](#libraries) are distributed as source, and compiled with each program that imports them.
 
 ### Local Storage Alignment
 
-`var foo as UInt8 align(8)` aligns the scalar's local storage. `var scratch as UInt8[const 64] align(64)` aligns the inline elements of a fixed array. The argument must be a positive constant power of two in bytes and at least the type's ABI alignment. It can depend on compile-time parameters of a generic class or method.
+`var foo as UInt8 align(8)` aligns the scalar's local storage. `var scratch as UInt8[const 64] align(64)` aligns the inline elements of a fixed array. The argument must be a positive constant power of two in bytes, at least the type's ABI alignment, and within `--stack-limit`. It can depend on compile-time parameters of a generic class or method. `align(N)` applies only to typed local `var` declarations (not `var x = value` or class member variables).
 
 The requested alignment applies to the local's storage. When the value moves to a different slot, as with a return or a lambda that captures a copy, the destination determines the alignment guarantee. For `var bytes as Byte[] align(64)`, the declaration aligns the array descriptor. Use `var bytes = Byte[count] align(64)` to align the heap buffer.
 
 ## Program Entry
 * `Main` is the entry point of the program.
 * A program has exactly one `Main`; more than one is a compile error.  Source without a `Main` is a [library](#libraries), which cannot be made into an executable, only an object file, assembly or LLVM IR
-* There are no global variables.  The top level of a program contains only declarations: `class`, `enum`, `function`, `operator`, `alias`, `const`, `declare` and `namespace`, after any `import`s.
+* There are no global variables.  The top level of a program contains only declarations: `class`, `enum`, `function`, `macro`, `operator`, `alias`, `const`, `declare` and `namespace`, after any `import`s.
 * `function Main( args as String[] ) as Int32` takes the command line parameters and returns the program's exit code
 * `function Main( )` is shorthand for a program that does not look at its command line, and the array for it is not made.  Without `as Int32` it has no result and exits with 0.  `function Main( ) as Int32` returns an exit code
 * A command line parameter may not be valid UTF-8, such as the name of a file.  Each byte that is not part of valid UTF-8 becomes U+FFFD, the replacement character.  A way to get the original bytes is planned
@@ -1448,13 +1480,14 @@ endfunction
 | `-o file` | The file to write.  `-` is standard output |
 | `-c` | Writes an object file, `hello.o` |
 | `-S` | Writes assembly, `hello.s`.  With `-g`, each source line is a comment before its instructions |
-| `--emit-llvm` | Writes LLVM IR, `hello.ll` |
+| `--emit-llvm`, `-emit-llvm` | Writes LLVM IR, `hello.ll` |
 | `-g` | Debug information, to run the program in a debugger.  For a program it is put in a file of its own: `hello.debug` on Linux, `hello.dSYM` on macOS |
 | `-gnosplit` | With `-g`, keeps the debug information in the program |
-| `-O0` `-O1` `-O2` `-O3` `-Os` `-Oz` | How much to optimize, as with clang.  The default is `-O0` |
+| `-O0` `-O1` `-O2` `-O3` `-Os` `-Oz`, `-O` | How much to optimize, as with clang.  The default is `-O0`; `-O` is an alias for `-O2` |
 | `-fasm=att`, `-fasm=intel` | The syntax of the x86 assembly that `-S` writes.  The default is `att`.  `intel` is an error for other targets.  The templates of [`asm`](#assembly) statements are always AT&T, and are written in the syntax asked for |
 | `-fverbose-asm`, `-fno-verbose-asm` | Adds LLVM's comments (basic blocks, loops, spills, constant values) to the assembly that `-S` writes, as with GCC and Clang.  The default is `-fno-verbose-asm` |
 | `-fno-inline` | Keeps user functions that are not a `macro` from being inlined.  Use `-O2 -fno-inline` in Compiler Explorer to inspect optimized functions separately.  Standard library functions can still inline |
+| `--check-std-post`, `--no-check-std-post` | Whether callee-side `Post` checks in prelude and `std` functions run (also controls `std.target.is_debug`).  Enabled by default at `-O0` and assume-only at `-O1` and higher |
 | `-ftrapv`, `-fwrapv` | Whether integer arithmetic that overflows stops the program or wraps (see [Arithmetic](#arithmetic)).  `-fno-trapv` is the same as `-fwrapv`.  The default is to stop it with `-O0`, and to wrap otherwise.  Unlike with C compilers, unsigned integers are included |
 | `--target=triple` | The target, such as `aarch64-linux-gnu` or `wasm32`.  The default is the machine the compiler runs on |
 | `-march=cpu`, `-mcpu=cpu` | The CPU, such as `znver4`.  `native` is the machine the compiler runs on, with all of its features.  It is the default without `--target`, when LLVM knows the CPU, as it does for x86 and most AArch64.  `generic` makes code that runs on any CPU of the target, for programs that are run elsewhere |
@@ -1468,6 +1501,7 @@ endfunction
 | `-l name` | Also links with a library |
 | `-Wl,args`, `-Xlinker arg` | Passes arguments to the linker, as with `cc`, e.g. `-Wl,-rpath,./lib` |
 | `--shared-runtime` | Uses the shared utf8proc and runtime libraries that come with the compiler, instead of putting what is needed of them in the program |
+| `--allow-reserved` | Allows user code to declare compiler intrinsics and use `__`-prefixed names (intended for testing) |
 | `--ast` | Prints the syntax tree as JSON |
 
 * Linking adds a library for each `lib` a program uses, and utf8proc and the runtime library when it needs them.  Those two are linked statically, so the executable runs without them.  With `--shared-runtime` it finds them where they are for the compiler instead (see [Installing](#installing))
@@ -1499,6 +1533,8 @@ endfunction
 | `lib/basically/*.so` | utf8proc and the runtime library, for working out constants while compiling and for `--shared-runtime` |
 | `lib/basically/prelude.bas`, `lib/basically/std` | The source of the prelude and of the [libraries that come with the compiler](#standard-library), for debuggers |
 | `lib/basically/libraries` | Not made by installing.  [Libraries](#libraries) put here can be imported by any program |
+| `share/doc/basically` | `readme.md` and `LICENSE` |
+| `share/basically` | `examples/` and `tests/` |
 
 * The compiler finds `lib/basically` from where it is itself, so the directory that `bin` and `lib` are in can be moved or renamed.  A symbolic link to the compiler works too
 * Linking a program needs a C compiler, `cc`, on the machine
@@ -1600,7 +1636,7 @@ endfunction
 * It can be copied when `T` can, and can be a `const` when `T` can
 
 ### Boxes
-`std.Box( of T )` is an `Optional( of T )` whose value is on the heap.  It has the same functions, and `std.box( value )` in place of `std.some( value )`.  It is the size of a pointer, so a class can have a `Box` of itself:
+`std.Box( of T )` is an `Optional( of T )` whose value is on the heap.  It has the same functions (except `value_or_throw`), and `std.box( value )` in place of `std.some( value )`.  It is the size of a pointer, so a class can have a `Box` of itself:
 ```basic
 class Node
 	var value = 0
@@ -1697,8 +1733,9 @@ endfunction
 | `m.size( )`, `m.is_empty( )`, `m.clear( )` | |
 | `m.reserve( count )` | Makes room for `count` keys in all |
 | `=` `<>` | Whether both have the same keys with equal values |
+| `as String` | Formats as `{k: v, ...}` (or `{v, ...}` for `HashSet`) |
 
-* A `HashSet` has `insert( value )`, `contains`, `remove`, `each`, `values`, `size`, `is_empty`, `clear`, `reserve`, `=`, `<>` and `foreach`
+* A `HashSet` has `insert( value )`, `contains`, `remove`, `each`, `values`, `size`, `is_empty`, `clear`, `reserve`, `=`, `<>`, `as String` and `foreach`
 * With `String` keys, `contains`, `find`, `value_or` and `update_or_insert` also take the code units, a `Char8[]` or `Byte[]`, such as a [slice](#slices) of a file.  ASCII units are not made into a `String` to look for them, and `update_or_insert` only makes one for a new key.  Units that are not valid UTF-8 are a precondition violation
 * A key can be an integer, `Boolean`, `Byte`, `Char8`, `CodePoint`, `Char`, `String`, an `enum`, or a class with an `operator =` and a `hash( ) as UInt64`.  Floats cannot, as `0.0` and `-0.0` are equal and a NaN does not equal itself.  `std.is_hashable( K )` says whether a type has a hash
 * Values that are equal must have the same hash.  `std.hash( value )` is the hash of any of those types, or of an array of them, and `std.hash( a, b, … )` of several together:
@@ -1762,9 +1799,9 @@ endfunction
 
 * `std.time` has `Nanoseconds`, `Microseconds`, `Milliseconds`, `Seconds`, `Minutes`, `Hours`, `Days` and `Weeks`, which count with an `Int64`.  A day is always 24 hours.  `Months` and `Years` are the average length of one.  The functions with lowercase names give a `Duration`
 * `std.Ratio` needs no import.  It has the names `std.Nano`, `Micro`, `Milli`, `Centi`, `Deci`, `One`, `Deca`, `Hecto`, `Kilo`, `Mega` and `Giga`
-* `d.count( )` is the number of units
+* `d.count( )` is the number of units, and `d.abs( )` its absolute value
 * `d as Type` converts when nothing can be lost: to a unit that divides the old one, or to a floating point `Rep`.  Anything else is a compile error.  `d.cast( Type )` drops the part that does not fit, and `floor`, `ceil` and `round` choose which way.  `round` takes halves to the even number
-* `+`, `-`, `%`, `/` and the comparisons work on different units, first counting both in the largest unit that loses nothing, which is the result's.  A length of time divided by another is a number.  `*` and `/` also take a number of the `Rep`'s type
+* Unary `-`, binary `+`, `-`, `%`, `/` and the comparisons work on different units, first counting both in the largest unit that loses nothing, which is the result's.  A length of time divided by another is a number.  `*` and `/` also take a number of the `Rep`'s type
 * An integer and a floating point `Rep` do not mix without `as`, like the numbers themselves
 
 #### Clocks and Time Points
@@ -1790,7 +1827,7 @@ var today = now.floor( std.time.Days )                   ' a SysDays
 * `std.time.now( )` is the `SteadyClock`'s, and `std.time.now( Clock )` that of any class with a `now( )`
 * `t.time_since_epoch( )` is its length of time.  `as`, `cast`, `floor`, `ceil` and `round` change the unit, as for a length of time
 * Two times of the same clock can be compared and subtracted, in any units.  Those of different clocks do not mix
-* `std.time.HhMmSs( of D )( time )` splits a length of time into `hours( )`, `minutes( )`, `seconds( )` and `subseconds( )`.  As text it is `12:34:56.789`, with as many decimals as show every `D`
+* `std.time.HhMmSs( of D )( time )` splits a length of time into `is_negative( )`, `hours( )`, `minutes( )`, `seconds( )`, `subseconds( )`, and `to_duration( )`.  As text it is `12:34:56.789`, with as many decimals as show every `D`
 
 `std.time.clock_cast( t, Clock )` gives the same time of another clock:
 
@@ -1812,7 +1849,7 @@ std.io.println( "{:%F %T %Z}", std.time.clock_cast( utc, std.time.TaiClock ) )  
 * The `SystemClock`, `UtcClock`, `TaiClock` and `GpsClock` have an `epoch` too.  Leap seconds make the distance between them change, so it is not enough to convert with.  TAI's is 1957-12-31 23:59:50, as 1958 began 10 seconds earlier in TAI than in UTC
 * The `SystemClock` has no time for a leap second, so one becomes the last time before it
 * A time that becomes UTC, TAI or GPS counts at least seconds, so `SysDays` become `UtcSeconds`
-* `std.time.leap_seconds( )` has all leap seconds, and `std.time.leap_second_info( utc )` says whether a time is in one, `is_leap_second`, and how many there had been, `elapsed`.  Those known when the compiler was made are built in, and newer ones come from the system's time zone database
+* `std.time.leap_seconds( )` returns an array of `std.time.LeapSecond` (`date` and `value`), and `std.time.leap_second_info( utc )` returns a `std.time.LeapSecondInfo` with `is_leap_second` and `elapsed`.  Those known when the compiler was made are built in, and newer ones come from the system's time zone database
 * When read, second `60` of a `UtcClock`'s time has to be a real leap second
 
 ### Calendar
@@ -1839,12 +1876,12 @@ function Main( ) as Int32
 endfunction
 ```
 
-* `Year`, `Month`, `Day` and `Weekday` are made from a number, which `number( )` gives back.  The months and weekdays have names, `cal.January` and `cal.Sunday`.  A `Weekday` is 0 to 6 from Sunday, and `iso_number( )` is 1 to 7 from Monday
+* `Year`, `Month`, `Day` and `Weekday` are made from a number, which `number( )` gives back.  `Year.is_leap( )` tells whether a year is a leap year.  The months and weekdays have names, `cal.January` and `cal.Sunday`.  A `Weekday` is 0 to 6 from Sunday, and `iso_number( )` is 1 to 7 from Monday
 * Any numbers make a date.  `ok( )` tells whether it exists, so input is checked with it.  A number that is far out of range is only kept as one that is not valid
-* `/` writes a date from a year, a month or a day: `cal.Year( 2024 ) / 2 / 29`, `cal.February / 29 / 2024` and `cal.Day( 29 ) / cal.February / 2024`
+* `/` writes a date from a year, a month or a day: `cal.Year( 2024 ) / 2 / 29`, `cal.February / 29 / 2024` and `cal.Day( 29 ) / cal.February / 2024`.  The intermediate and composite types are `LastSpec`, `WeekdayIndexed`, `WeekdayLast`, `MonthDay`, `MonthDayLast`, `MonthWeekday`, `MonthWeekdayLast`, `YearMonth`, `YearMonthDay`, `YearMonthDayLast`, `YearMonthWeekday`, and `YearMonthWeekdayLast`
   * `cal.last` is the last day: `cal.February / cal.last / 2024`
   * `cal.Sunday[2]` is the second Sunday of a month and `cal.Sunday[cal.last]` the last
-* A date as a `std.time.SysDays` or `std.time.LocalDays` is a count of days, and a `YearMonthDay` or `YearMonthWeekday` is made from one.  Days are added to that, not to a date.  A day that its month does not have is counted on from the start of the month, so 2024-02-31 is 2024-03-02.  A year or month that is not valid is a precondition violation
+* A date as a `std.time.SysDays` or `std.time.LocalDays` is a count of days; `YearMonthDay` can be made from either, and `YearMonthWeekday` from `SysDays`.  Days are added to that, not to a date.  A day that its month does not have is counted on from the start of the month, so 2024-02-31 is 2024-03-02.  A year or month that is not valid is a precondition violation
 * Adding `std.time.Months` or `Years` to a date changes only its month and year.  A `Month` and a `Weekday` go around: `cal.December + std.time.Months( 1 )` is `cal.January`
 * The Gregorian calendar's rules are used for every year from -32767 to 32767
 
@@ -1889,7 +1926,7 @@ endfunction
 * Names are always in English
 * A letter that the value has nothing for, such as `%H` of a date, is a compile error when the format is known then, and otherwise a precondition violation.  So is the name of a month or weekday that is not valid when the program runs
 * `t.format( pattern )` gives the text on its own
-* `std.time.parse( text, pattern, value mutable, start = 0 )` reads into any type of `std.time` or `std.calendar` that the pattern gives enough for.  `text` is a `String`, `Char8[]` or `Byte[]`, so a [slice](#slices) works too.  `value` is only changed when the result's `ok( )` is `true`
+* `std.time.parse( text, pattern, value mutable, start = 0 ) as std.time.ParseResult` reads into `std.time` types and the `std.calendar` types that patterns populate (`Day`, `Month`, `Year`, `Weekday`, `MonthDay`, `YearMonth`, and `YearMonthDay`).  `text` is a `String`, `Char8[]` or `Byte[]`, so a [slice](#slices) works too.  `value` is only changed when the result's `ok( )` is `true`
   * As with C++'s, text after what the pattern reads is left.  The result's `count( )` is how much was read
   * A date that does not exist, parts that do not agree, such as the wrong weekday, and a time that does not fit the type are not read
   * Numbers can have fewer digits than when written.  A width, as in `%5Y`, is the most to read
@@ -1923,9 +1960,9 @@ endfunction
 ```
 
 * `locate_zone( name )` gives a `TimeZone`, or throws an `ErrorType` when there is none of that name.  `current_zone( )` is the one the computer, or the environment variable `TZ`, is set to.  `TimeZone( )` is UTC, which needs no database.  `zone_names( )` has them all, and `database_version( )` says which release they are
-* `zoned_time( zone, time )` takes a `SystemClock`'s time, or a `LocalClock`'s for what the clocks there show.  The result has a `sys_time( )`, `local_time( )`, `zone( )`, `info( )` and `to_zone( zone )`, and converts to both kinds of time with `as`
-* When clocks go forward some local times never happen, and when they go back some happen twice.  `zoned_time` and `to_sys` throw an `ErrorType` for these, unless there is a third argument, `Choose.earliest` or `Choose.latest`.  For one that never happens, both give the time of the change
-* `zone.info( time )` gives a `ZoneInfo`: the `offset` from UTC, `is_daylight` and `abbreviation`, and that they hold from `first` until just before `last`.  `zone.local_info( time )` says whether a local time happens `once`, `never` or `twice`, with what the zone does `before` and `after`
+* `zoned_time( zone, time )` returns a `BasicZonedTime( of D, Zone )` from a `SystemClock`'s time, or a `LocalClock`'s for what the clocks there show.  The result has a `sys_time( )`, `local_time( )`, `zone( )`, `info( )` and `to_zone( zone )`, compares with `=` and `<>` (as does `TimeZone`), and converts to both kinds of time with `as`
+* `zone.to_local( time )` (and free function `std.time_zone.to_local( zone, time )`) converts a `SystemClock` time to a `LocalClock` time.  When clocks go forward some local times never happen, and when they go back some happen twice.  `zoned_time`, `zone.to_sys( time [, choose] )`, and free function `std.time_zone.to_sys( zone, time [, choose] )` throw an `ErrorType` for these, unless there is a `Choose.earliest` or `Choose.latest` argument.  For one that never happens, both give the time of the change
+* `zone.info( time )` gives a `ZoneInfo`: the `offset` from UTC, `is_daylight` and `abbreviation`, and that they hold from `first` until just before `last`.  `zone.local_info( time )` (and free function `std.time_zone.local_info( zone, time )`) gives a `LocalInfo` whose `kind` (`LocalKind.once`, `LocalKind.never`, or `LocalKind.twice`) says how a local time occurs, with `ZoneInfo`s `before` and `after`
 * `ZonedSeconds` and `ZonedTime` are the types with whole seconds and with nanoseconds.  A coarser time, such as a `SysDays`, becomes seconds
 * Any class with a constructor that takes nothing, a `name( ) as String` and an `info( time as std.time.SysSeconds ) as std.time_zone.ZoneInfo` can be used as the zone of a `zoned_time`
 * The zones are the system's, so they are updated with it.  Each is read when it is first used, and a program that does not use them has nothing of this in it.  A system without them, such as a small container, needs its package for them, often called `tzdata`
@@ -2023,7 +2060,7 @@ endfunction
 * Nothing stops work that does not look at its token, such as a C function that waits.  Destroying its `Task` waits until it ends.  A `timeout` gives up on time, and leaves the work to end on its own as if it was detached
 * A token is explicit: a task that starts others passes on its token, `std.task.run( work, token )`, to have them cancelled with it.  Destroying their `Task`s, as when an error leaves, cancels them too
 * `std.task.Token( )` makes a token of one's own, e.g. to cancel several tasks at once.  Copies are the same token, and it can be sent to other threads
-* A time is a [`std.time.Duration`](#time), such as `std.time.milliseconds( 20 )`, which needs `import std.time` too
+* A time is any [`std.time.BasicDuration( of R, P )`](#units-of-time), such as a `std.time.Duration` (`std.time.milliseconds( 20 )`) or `std.time.Seconds( 1 )`, which needs `import std.time` too
 
 #### Combining Tasks
 Each of these takes tasks and gives a new `Task`, so they can be put together in any way, also with `std.task.timeout`:
@@ -2085,6 +2122,7 @@ endfunction
 * Each task has its own copy of `work` and the variables it captures, so they must be copyable, and a large one is copied for each part.  What `work` changes in them is lost
 * Elements that own memory are moved to `work` when `values` is not used again, so they need not be copyable
 * For little work on each element, such as adding 1, a loop can be faster, as the array is copied to the tasks and the results back
+* For in-place parallel writes without copying the array back, `std.task.parallel_for_chunks( target, chunk_size, work [, token] )` runs `work` over disjoint chunks of a 1D `mutable` array `target`, passing `( start_index, MutableView( of T[] ) [, token] )`, and `std.task.parallel_for_rows( target, work [, token] )` runs `work` over disjoint rows of a 2D `mutable` array `target`, passing `( row_index, MutableView( of T[,] ) [, token] )` (see [Views](#views)).  Both require `T` and `work` to be sendable and `work` to be copyable, wait for all tasks to finish, and cancel remaining work on the first error
 
 ### Numbers from Text
 `std.numeric.from_chars( text, value mutable, start = 0 ) as std.numeric.ParseResult` reads the number that starts at `start`, as C++'s `std::from_chars` does.  The type of `value`, any integer or floating point type, is the type of number that is read
@@ -2117,7 +2155,7 @@ Files are written in the prelude on C's `FILE *`, in the namespace `std.io`, e.g
 
 | Function | Description |
 |----------|-------------|
-| `open_read( path )`, `open_write( path )`, `open_append( path )` | Open a file to read from its start, to write it from empty, or to write at its end.  Writing makes the file if there is none |
+| `open_read( path )`, `open_write( path )`, `open_append( path )` | Open a file to read from its start, to write it from empty, or to write at its end.  Writing makes the file if there is none.  `std.io.File( )` makes a closed file, and `unsafe std.io.File( path, mode )` opens with a C `fopen` mode string |
 | `f.read_line( )` | The next line, without its `"\n"` or `"\r\n"`.  It is empty at the end, so `f.at_end( )` tells the end from an empty line |
 | `f.read_text( )`, `f.read_bytes( )` | The rest of the file |
 | `f.read_bytes( count )` | Up to `count` more bytes, fewer at the end |
@@ -2145,7 +2183,7 @@ endfunction
 ```
 
 #### Mapped Files
-`std.io.MappedFile( path )` maps the whole of a file into memory, to read.  Its bytes are read where the system has them, instead of being copied into an array first, so it is the quickest way to go through a large file
+`std.io.MappedFile( path )` maps the whole of a file into memory, to read (`std.io.MappedFile( )` makes a closed one).  Its bytes are read where the system has them, instead of being copied into an array first, so it is the quickest way to go through a large file
 
 | Function | Description |
 |----------|-------------|
@@ -2211,7 +2249,7 @@ endfunction
 * Primitive operations are bound in the prelude via `declare function name intrinsic "intrinsic_name" ( parameters ) {as Type}`.  `intrinsic` says where the body comes from, like `lib`; it is not a restriction
 * An untyped parameter of an intrinsic is generic, as in a `function`
 * Intrinsics with no preconditions, such as arithmetic and conversions, can be called from any code.  Intrinsics that can break the lifetime guarantees, such as raw memory, are unsafe operations
-* The compiler rejects unknown intrinsic names and signatures that do not match.  The compiler's own intrinsic names are tied to it and are not stable, so only the prelude can declare them; user code uses the prelude's wrappers
+* The compiler rejects unknown intrinsic names and signatures that do not match.  The compiler's own intrinsic names are tied to it and are not stable, so only the prelude and standard library (or code compiled with `--allow-reserved`) can declare them; user code uses the prelude's wrappers
 * Names starting with `__` are reserved for the prelude, and user code cannot use them.  The prelude's Unicode support uses them for utf8proc's functions, e.g. `__utf8proc_iterate`, so that `String` can be written before FFI exists, as FFI itself needs strings.  They take and give arrays and are bounds checked, so they are safe
 
 #### LLVM intrinsics
@@ -2257,7 +2295,7 @@ operator []( index as Int64 ) as Element                ' get
 operator []=( index as Int64, value as Element )        ' set
 ```
 
-* The indices can be of any type and there can be more than one, e.g. `operator []( row as Int64, column as Int64 )` for `grid[1, 2]`.  Both operators can be overloaded.  Their parameters cannot be `mutable`, and the set has no result
+* The indices can be of any type and there can be more than one, e.g. `operator []( row as Int64, column as Int64 )` for `grid[1, 2]`.  Both operators can be overloaded.  Their parameters cannot be `mutable`, neither can have a `where` clause, and the set has no result
 * Reading `a[i]` calls the get.  Assigning to `a[i]` calls only the set
 * Changing `a[i]` in place, e.g. `a[i].x = 5`, `a[i].append( x )` or passing `a[i]` to a `mutable` parameter, calls the get, changes the copy it gives, then calls the set with it at the end of the statement.  The set is the one taking the get's index types and a value of its element type; changing an element of a class that has none is a compile error.  The compiler may avoid the copy
 * An element of an element, e.g. `lines[0][1].Move( 1 )`, is written back innermost first
@@ -2384,7 +2422,7 @@ endfunction
 * Only the C calling convention is supported.  C++ is reached via `extern "C"` wrappers
 * Foreign functions are declared with `declare function name lib "library" {alias "c_name"} ( parameters ) {as Type}`.  The library is linked at build time
 * Foreign code is opaque, so a declaration states what the compiler would otherwise work out:
-  * Numeric types up to 64 bits, `Boolean`, `Char8` and `Byte` are passed by value.  A `CodePoint` cannot be passed or returned, as foreign code could give a number that is not one; use `UInt32`
+  * Numeric types up to 64 bits, `Boolean`, `Char8`, `Byte`, and read-only `enum`s are passed by value.  A `CodePoint` cannot be passed or returned, as foreign code could give a number that is not one; use `UInt32`.  Read-only arrays of `enum`s are also allowed
   * Arrays and classes are passed as a read-only pointer.  Text is passed as a `CString` (see [Strings](#strings))
   * `mutable` passes a pointer the foreign code may write through
   * Foreign code must not keep a pointer after the call returns.  The compiler cannot check this
@@ -2397,7 +2435,7 @@ endfunction
   * Wrap it in a `private` member of a class whose `unsafe` methods and destructor use and release it.  The class can then only be moved, so the handle is released once
 * Arrays are passed as a pointer to the first element; the length is passed as a separate parameter.  A fixed array is passed as a pointer to its first element too, and C cannot give one as a result.  `values as Int32[] length count` names the parameter that has it, which the compiler then fills in, so callers do not pass it.  It must be an integer that the number of elements fits in.  After a call with a `mutable` `Char8[]`, the 0 that follows its units is put back, as foreign code may have written over it
 * A class can only be passed to foreign code when it is declared `layout c`.  Its member variables are then in declaration order, with the padding and alignment of the platform's C compiler
-  * Its member variables can only be numbers, `Boolean` (a C `bool`), `Char8`, `Byte`, `Handle`, other `layout c` classes, and fixed arrays of them, which are C arrays: `var name as Char8[const 65]` is C's `char name[65]`.  A `String` or an array whose size can change has no C equivalent.  A pointer in a C struct is a `Handle`
+  * Its member variables can only be numeric types up to 64 bits, `Boolean` (a C `bool`), `Char8`, `Byte`, `Handle`, other `layout c` classes, and fixed arrays of them, which are C arrays: `var name as Char8[const 65]` is C's `char name[65]`.  A `String` or an array whose size can change has no C equivalent.  A pointer in a C struct is a `Handle`
   * It can still have member functions, constructors and a destructor.  The layout is only its memory
   * It is passed as a pointer to it: a read-only parameter is a `const T *` and a `mutable` one a `T *`.  An array of them is a pointer to the first of contiguous structs
   * `byvalue` after a read-only parameter's type passes the struct itself, as C's `struct T value` does.  A `lib` function whose result is one gives it by value.  The compiler follows the target's C rules for which registers, or memory, hold it.  They are done for x86-64, other than Windows, and AArch64; on other targets it is a compile error
@@ -2441,8 +2479,8 @@ endfunction
 ```
 
 * Assigning to a member is safe.  Anything else is an unsafe operation, as nothing says which member the memory was last used as.  A class that has a union, and knows which it is, can give a program safe functions
-* The members can be numbers, `Boolean`, `Char8`, `Byte`, `Handle`, `layout c` and `layout union` classes with no destructor or copy constructor, in them or in what they hold, and fixed arrays of them.  They cannot be given values: a union starts as all zeros
-* A union with a `Handle` cannot be copied, as with any class that has one.  A union cannot be a constant that is worked out while compiling
+* The members can be numeric types up to 64 bits, `Boolean`, `Char8`, `Byte`, `Handle`, `layout c` and `layout union` classes with no destructor or copy constructor, in them or in what they hold, and fixed arrays of them.  They cannot be given values: a union starts as all zeros
+* A union with a `Handle` cannot be copied, as with any class that has one.  A union cannot be empty, cannot have an `Invariant`, and cannot be a constant that is worked out while compiling
 * It can be used wherever a `layout c` class can, including as a member of one.  One that has a `Float` cannot be passed or given by value yet
 
 ### Raw Memory and Views
@@ -2490,10 +2528,10 @@ endfunction
 * Its elements are not copied when it is an argument of a read-only parameter, the group of a `foreach`, or what a member function or `[]` is used on.  Everywhere else it is copied, e.g. `var kept = std.sys.view( values, 3 )`, a `return` or a member, and so is what is kept of a parameter that was given one.  So a view never outlives the statement it is in
 * It can only be read.  Changing it, or a `foreach` element of it, is a compile error
 * Making one is an unsafe operation, as the memory must stay as it is while the view is used.  Reading one is not, so a class can give a program safe functions such as `read`.  A lambda that `read` is given cannot change the object, which includes calling a member function that uses `std.sys.store` or `copy_to_handle` on memory of a `Handle` in it, or gives the `Handle` to a C function with no result, such as `free`, also through a variable or another object that was given the `Handle`, or a function that returns it.  C functions with a result are taken to only read it.  In a `foreach`, that means that the loop must not change the size of an array it has a view of
-* `std.sys.store( to, value )` writes a number, `Boolean`, `Char8`, `Byte`, `Handle` or `layout c` object to memory, which need not be aligned, and `copy_to_handle( values, to )` the elements of an array of them, which can overlap.  `std.sys.offset( h, bytes )` is the memory some bytes after `h`, or before it when negative.  `std.sys.handle_of( values )` is where the elements of an array or fixed array are, such as a fixed array in the object, until the array moves, changes size or ends.  It is for reading: `std.sys.handle_to( values )` is for writing, takes a `mutable`, and counts as changing the array and the object it is in.  Storing and copying are unsafe operations
+* `std.sys.store( to, value )` writes a numeric value up to 64 bits, `Boolean`, `Char8`, `Byte`, `Handle` or `layout c` object to memory, which need not be aligned, and `copy_to_handle( values, to )` the elements of an array of them, which can overlap.  `std.sys.offset( h, bytes )` is the memory some bytes after `h`, or before it when negative.  `std.sys.handle_of( values )` is where the elements of an array or fixed array are, such as a fixed array in the object, until the array moves, changes size or ends.  It is for reading: `std.sys.handle_to( values )` is for writing, takes a `mutable`, and counts as changing the array and the object it is in.  Storing, copying, and `handle_of`/`handle_to` are unsafe operations
 
 ### C Function Pointers
-* `cfunction( parameters ) {as Type}` as a parameter's type is a C function pointer, e.g. C's `int (*compare)( void const *, void const * )`.  Its parameters and result can be numbers, `Boolean`, `Byte`, `Char8` and `Handle`
+* `cfunction( parameters ) {as Type}` as a parameter's type is a C function pointer, e.g. C's `int (*compare)( void const *, void const * )`.  Its parameters and result can be numeric types up to 64 bits, `Boolean`, `Byte`, `Char8` and `Handle`; its result can also be an `enum`
 * The argument is a callable that holds nothing: a function's name, a lambda that captures nothing, or an object of a class with no member variables and an `operator ()`.  The compiler writes a C function for it that calls it, and C is given a pointer to that.  The pointer is valid for as long as the program runs
 * A lambda that captures variables, or an object with member variables, is a compile error, as a C function pointer cannot carry them
 * A callable that can throw is a compile error, as an error cannot pass through C's functions: it must catch its own errors
@@ -2529,7 +2567,7 @@ A C pointer is never kept as a pointer on the Basically side.  What it points to
 | Anything else, e.g. a pointer in a struct | `as Handle`, then `copy_from_handle` in an `unsafe` function |
 
 * An array result names the integer parameter that has its number of elements after the call, usually a `mutable` one that C sets.  The elements are copied into a new array.  With `free function`, the C pointer is then given to `function`, a `lib` function that takes one `Handle`, unless it is null.  A negative count, or a null pointer with elements, is a precondition violation
-* The elements of an array result, and of `copy_from_handle`, can be numbers, `Boolean`, `Char8`, `Byte`, `Handle` or `layout c` classes.  Classes copied from C memory are made without running a constructor
+* The elements of an array result, and of `copy_from_handle`, can be numeric types up to 64 bits, `Boolean`, `Char8`, `Byte`, `Handle` or `layout c` classes.  Classes copied from C memory are made without running a constructor
 * `copy_from_handle( source as Handle, count as Int64, into as T[] mutable )` replaces the elements of `into` with `count` elements copied from `source`.  Nothing checks that `source` has that many, which is why it takes a `Handle`
 
 ```basic
@@ -2589,7 +2627,7 @@ endfunction
 * It is an unsafe operation, so it can only be used in an `unsafe` function.  The compiler always treats it as having effects, and as reading and writing any memory
 * The template is LLVM's: `$0`, `$1` and so on are the operands, outputs first, and `$$` is a `$`.  `\n` and `\t` separate instructions.  x86 uses AT&T syntax
 * The constraints are LLVM's, as for clang: `"=r"` an output in any register, `"r"` an input in one, `"={eax}"` a named register, `"=&r"` an output written before the inputs are read, and `"0"` an input in the register of output 0.  Clobbers name registers the assembly changes, and `"cc"` the flags
-* Operands are numbers, `Boolean`, `Char8`, `Byte` and `Handle`.  Outputs are variables.  A `Boolean` is a byte to the assembly
+* Operands are numeric types up to 64 bits, `Boolean`, `Char8`, `Byte` and `Handle`.  Outputs are variables.  A `Boolean` is a byte to the assembly
 * The assembly differs by target, so each target's goes in its own branch of an `if` on `std.target.arch`.  Only the branch taken is compiled, even without optimizing, so the others do not need to assemble for the target
 ```basic
 unsafe function Ticks( ) as UInt64
@@ -2608,9 +2646,8 @@ endfunction
 ```
 
 ### Reflection and FFI
-* C headers could be read directly via clang to generate `declare`s and matching classes
-* Converting between classes and C structs can be generated from the class members
-* Reflection queries work on imported types the same as on Basically classes
+* `layout c` and `layout union` classes written in Basically work with reflection queries the same as other classes
+* Planned: reading C headers directly via clang to generate `declare`s and matching `layout c` classes, and generating conversions between Basically classes and C structs from their members
 
 ### Later
 * C callbacks that carry state: a lambda that captures variables as a C function pointer, through a thunk made when the program runs, or through a `void *` user data parameter
