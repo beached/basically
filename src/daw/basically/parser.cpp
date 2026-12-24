@@ -3,8 +3,701 @@
 // Distributed under the Boost Software License, Version 1.0. (See accompanying
 // file LICENSE or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
-// Official repository: https://github.com/beached/
+// Official repository: https://github.com/beached/basically
 //
 
-#include "daw/basically/parser.ipp"
+#include "parser/parser_internal.h"
 
+namespace daw::basically::parser::detail {
+	/// Operators in the prelude are registered with their definitions
+	/// Finds every namespace before parsing, so that a name can be used
+	/// before its namespace, and so that a dotted name that starts with one
+	/// is known to be a single name
+	void collect_namespaces( lexer_range lex_parts, parser_state &state ) {
+		auto stack = std::vector<std::string>( );
+		// The class being read, and whether in one of its functions, for its
+		// CONSTs
+		auto in_class = std::string( );
+		bool in_function = false;
+		for( std::size_t n = 0; n < lex_parts.size( ); ++n ) {
+			auto const type = lex_parts[n].type;
+			if( type == LexTypes::Class and n + 1 < lex_parts.size( ) and
+			    lex_parts[n + 1].type == LexTypes::Identifier ) {
+				in_class = ( stack.empty( ) ? std::string( ) : stack.back( ) + "." ) +
+				           std::string( lex_parts[n + 1].part );
+				for( auto const &alias : names_of_class_aliases( lex_parts, n + 2 ) ) {
+					state.class_aliases.insert( in_class + "." + alias );
+				}
+				continue;
+			}
+			if( type == LexTypes::EndClass ) {
+				in_class.clear( );
+				continue;
+			}
+			if( type == LexTypes::Enum and n + 1 < lex_parts.size( ) and
+			    lex_parts[n + 1].type == LexTypes::Identifier ) {
+				// The values of an ENUM are CONSTs too, each at the start of a line
+				auto const in_enum = ( stack.empty( ) ? std::string( ) : stack.back( ) + "." ) +
+				                     std::string( lex_parts[n + 1].part ) + ".";
+				for( ++n; n + 1 < lex_parts.size( ) and lex_parts[n].type != LexTypes::EndEnum; ++n ) {
+					if( lex_parts[n].type == LexTypes::EndOfLine and
+					    lex_parts[n + 1].type == LexTypes::Identifier ) {
+						state.class_constants.insert( in_enum + std::string( lex_parts[n + 1].part ) );
+					}
+				}
+				continue;
+			}
+			if( not in_class.empty( ) ) {
+				if( type == LexTypes::Function or type == LexTypes::Operator ) {
+					in_function = true;
+				} else if( type == LexTypes::EndFunction or type == LexTypes::EndOperator ) {
+					in_function = false;
+				} else if( type == LexTypes::Const and not in_function and n + 1 < lex_parts.size( ) and
+				           lex_parts[n + 1].type == LexTypes::Identifier ) {
+					state.class_constants.insert( in_class + "." + std::string( lex_parts[n + 1].part ) );
+				}
+				continue;
+			}
+			if( lex_parts[n].type == LexTypes::EndNamespace and not stack.empty( ) ) {
+				stack.pop_back( );
+				continue;
+			}
+			if( lex_parts[n].type != LexTypes::Namespace or n + 1 >= lex_parts.size( ) or
+			    lex_parts[n + 1].type != LexTypes::Identifier ) {
+				continue;
+			}
+			auto full = stack.empty( ) ? std::string( ) : stack.back( ) + ".";
+			++n;
+			full += std::string( lex_parts[n].part );
+			state.namespaces.insert( full );
+			while( n + 2 < lex_parts.size( ) and lex_parts[n + 1].type == LexTypes::Dot and
+			       lex_parts[n + 2].type == LexTypes::Identifier ) {
+				n += 2;
+				full += "." + std::string( lex_parts[n].part );
+				state.namespaces.insert( full );
+			}
+			stack.push_back( full );
+		}
+	}
+	/// The place after a FUNCTION's body, which starts at n, after the word
+	/// FUNCTION.  A lambda in it has an ENDFUNCTION of its own when its
+	/// parameters and result type are all of its line
+	[[nodiscard]] std::size_t after_function( lexer_range lex_parts, std::size_t n ) {
+		auto after_brackets = [&]( std::size_t at ) {
+			auto depth = 0;
+			for( ; at < lex_parts.size( ); ++at ) {
+				auto const type = lex_parts[at].type;
+				depth += type == LexTypes::LeftBracket ? 1 : type == LexTypes::RightBracket ? -1 : 0;
+				if( depth == 0 ) {
+					return at + 1;
+				}
+			}
+			return at;
+		};
+		auto depth = 1;
+		while( n < lex_parts.size( ) and depth > 0 ) {
+			auto const type = lex_parts[n].type;
+			++n;
+			if( type == LexTypes::EndFunction ) {
+				--depth;
+			} else if( type == LexTypes::Function and n < lex_parts.size( ) and
+			           lex_parts[n].type == LexTypes::LeftBracket ) {
+				auto at = after_brackets( n );
+				if( at < lex_parts.size( ) and lex_parts[at].type == LexTypes::As ) {
+					// AS Type
+					++at;
+					while( at + 1 < lex_parts.size( ) and lex_parts[at].type == LexTypes::Identifier and
+					       lex_parts[at + 1].type == LexTypes::Dot ) {
+						at += 2;
+					}
+					++at;
+					if( at + 1 < lex_parts.size( ) and lex_parts[at].type == LexTypes::LeftBracket ) {
+						auto of_at = at + 1;
+						while( of_at < lex_parts.size( ) and lex_parts[of_at].type == LexTypes::EndOfLine ) {
+							++of_at;
+						}
+						if( of_at < lex_parts.size( ) and is_word( lex_parts[of_at], "OF" ) ) {
+							at = after_brackets( at );
+						}
+					}
+					while( at < lex_parts.size( ) and lex_parts[at].type == LexTypes::LeftSquareBracket ) {
+						while( at < lex_parts.size( ) and lex_parts[at].type != LexTypes::RightSquareBracket ) {
+							++at;
+						}
+						++at;
+					}
+				}
+				if( at < lex_parts.size( ) and lex_parts[at].type == LexTypes::EndOfLine ) {
+					++depth;
+				}
+			}
+		}
+		return n;
+	}
+	/// Finds the names a file declares before it is parsed, so that they can
+	/// be used first and in the other files compiled with it.  Mistakes are
+	/// left for the parser to find
+	void collect_names( lexer_range lex_parts, file_names &result ) {
+		auto stack = std::vector<std::string>( );
+		auto const size = lex_parts.size( );
+		auto skip_to = [&]( std::size_t n, LexTypes end ) {
+			while( n < size and lex_parts[n].type != end ) {
+				++n;
+			}
+			return n;
+		};
+		auto at_start = true;
+		for( std::size_t n = 0; n < size; ++n ) {
+			auto type = lex_parts[n].type;
+			if( type == LexTypes::StartOfFile or type == LexTypes::EndOfLine ) {
+				at_start = true;
+				continue;
+			}
+			if( not std::exchange( at_start, false ) ) {
+				continue;
+			}
+			bool is_private = false;
+			while( n + 1 < size and ( type == LexTypes::Private or type == LexTypes::Public or type == LexTypes::Unsafe or
+			                          is_word( lex_parts[n], "NOINLINE" ) ) ) {
+				is_private = is_private or type == LexTypes::Private;
+				type = lex_parts[++n].type;
+			}
+			if( type == LexTypes::EndNamespace ) {
+				if( not stack.empty( ) ) {
+					stack.pop_back( );
+				}
+				continue;
+			}
+			if( type == LexTypes::Namespace ) {
+				auto full = stack.empty( ) ? std::string( ) : stack.back( ) + ".";
+				for( ++n; n < size and lex_parts[n].type != LexTypes::EndOfLine; ++n ) {
+					full += lex_parts[n].type == LexTypes::Dot ? std::string( "." ) : lex_parts[n].part;
+				}
+				stack.push_back( std::move( full ) );
+				at_start = true;
+				continue;
+			}
+			if( type == LexTypes::Operator ) {
+				n = skip_to( n, LexTypes::EndOperator );
+				continue;
+			}
+			bool const is_declare = type == LexTypes::Declare;
+			if( is_declare and n + 1 < size ) {
+				++n;
+			}
+			if( not is_declare and type != LexTypes::Function and type != LexTypes::Class and type != LexTypes::Const and
+			    type != LexTypes::Alias and type != LexTypes::Enum ) {
+				continue;
+			}
+			if( n + 1 >= size or lex_parts[n + 1].type != LexTypes::Identifier ) {
+				continue;
+			}
+			auto name = ( stack.empty( ) ? std::string( ) : stack.back( ) + "." ) + lex_parts[n + 1].part;
+			if( is_private != result.private_names.contains( name ) and result.declared.contains( name ) ) {
+				impl::error_location.line = lex_parts[n].line;
+				impl::do_error( name + " is declared both with and without PRIVATE" );
+			}
+			if( is_private ) {
+				result.private_names.insert( name );
+			}
+			result.declared.insert( std::move( name ) );
+			if( type == LexTypes::Function ) {
+				n = after_function( lex_parts, n + 1 ) - 1;
+			} else if( type == LexTypes::Class ) {
+				n = skip_to( n, LexTypes::EndClass );
+			} else if( type == LexTypes::Enum ) {
+				n = skip_to( n, LexTypes::EndEnum );
+			}
+		}
+	}
+	/// The names of a class's members, which hide those in its namespace.
+	/// CLASS has been consumed
+	void add_class_locals( lexer_range lex_parts, parser_state &state ) {
+		auto const own = lex_parts[0].part;
+		for( std::size_t n = 1; n + 1 < lex_parts.size( ) and lex_parts[n].type != LexTypes::EndClass; ++n ) {
+			auto const type = lex_parts[n].type;
+			if( ( type == LexTypes::Var or type == LexTypes::Function or type == LexTypes::Const ) and
+			    lex_parts[n + 1].type == LexTypes::Identifier and lex_parts[n + 1].part != own ) {
+				state.add_local( lex_parts[n + 1].part );
+			}
+		}
+		for( auto const &alias : names_of_class_aliases( lex_parts, 1 ) ) {
+			state.add_local( alias );
+			state.type_names.insert( alias );
+		}
+	}
+	/// A name declared in a namespace has its name as a prefix.  A class's
+	/// constructors are named after it, so they are too
+	void add_prefix( ast::ASTNode &node, parser_state const &state ) {
+		auto const prefix = state.prefix( );
+		if( prefix.empty( ) ) {
+			return;
+		}
+		if( auto *c = dynamic_cast<ast::ASTNodeStatementClass *>( &node ); c ) {
+			for( auto &f : c->functions ) {
+				if( f->name == c->name ) {
+					f->name = prefix + f->name;
+				}
+			}
+			c->name = prefix + c->name;
+		} else if( auto *f = dynamic_cast<ast::ASTNodeStatementFunction *>( &node ); f ) {
+			f->name = prefix + f->name;
+		} else if( auto *d = dynamic_cast<ast::ASTNodeStatementDeclare *>( &node ); d ) {
+			// The C function keeps its own name
+			if( d->source == ast::DeclareSource::Lib and d->c_name.empty( ) ) {
+				d->c_name = d->name;
+			}
+			d->name = prefix + d->name;
+		} else if( auto *k = dynamic_cast<ast::ASTNodeStatementConst *>( &node ); k ) {
+			k->name = prefix + k->name;
+			if( not k->owner.empty( ) ) {
+				k->owner = prefix + k->owner;
+			}
+		} else if( auto *a = dynamic_cast<ast::ASTNodeStatementAlias *>( &node ); a ) {
+			a->identifier->identifier = prefix + a->identifier->identifier;
+		} else if( auto *e = dynamic_cast<ast::ASTNodeStatementEnum *>( &node ); e ) {
+			e->name = prefix + e->name;
+		}
+	}
+	/// ALIAS name = a namespace, which is not a statement: name then stands
+	/// for the namespace in the rest of the source.  Gives whether it was one
+	bool parse_namespace_alias( lexer_range &lex_parts, parser_state &state ) {
+		if( lex_parts[0].type != LexTypes::Identifier or lex_parts[1].type != LexTypes::Equal or
+		    lex_parts[2].type != LexTypes::Identifier ) {
+			return false;
+		}
+		auto target = std::string( lex_parts[2].part );
+		if( auto it = state.namespace_aliases.find( target ); it != state.namespace_aliases.end( ) ) {
+			target = it->second;
+		}
+		std::size_t n = 2;
+		while( state.namespaces.contains( target ) and lex_parts[n + 1].type == LexTypes::Dot and
+		       lex_parts[n + 2].type == LexTypes::Identifier and
+		       state.namespaces.contains( target + "." + std::string( lex_parts[n + 2].part ) ) ) {
+			n += 2;
+			target += "." + std::string( lex_parts[n].part );
+		}
+		if( not state.namespaces.contains( target ) or
+		    ( lex_parts[n + 1].type != LexTypes::EndOfLine and lex_parts[n + 1].type != LexTypes::EndOfFile ) ) {
+			return false;
+		}
+		auto name = std::string( lex_parts[0].part );
+		daw_fail_if( state.namespaces.contains( name ), name + " is already a namespace" );
+		state.namespace_aliases[name] = target;
+		for( std::size_t i = 0; i <= n; ++i ) {
+			lex_parts.remove_prefix( );
+		}
+		return true;
+	}
+	void parse_top_level( lexer_range &lex_parts, parser_state &state,
+	                                ast::ASTNodeBlock &result,
+	                                bool is_prelude, bool in_namespace) {
+		auto add_operator = [&]( bool is_unsafe, bool is_noinline = false ) {
+			daw_fail_if( in_namespace,
+			             "An OPERATOR must be global or in a CLASS, not in a namespace" );
+			auto op =
+			  parse_statement_operator( lex_parts, state, is_prelude, is_unsafe, false );
+			op->m_func->is_noinline = is_noinline;
+			if( is_prelude ) {
+				// Prelude operators are registered here, user operators by
+				// parse_statement_operator.  Both are kept, so that their
+				// definitions can be checked and compiled
+				state.register_operator_def( *op );
+			}
+			result.append( std::move( op ) );
+		};
+		auto line = std::uint32_t{ 0 };
+		auto add = [&]( auto node ) {
+			if( node->line == 0 ) {
+				locate( node, line, state );
+			}
+			add_prefix( *node, state );
+			result.append( std::move( node ) );
+		};
+		auto check_place = [&] {
+			daw_fail_if( not state.library.empty( ) and not in_namespace,
+			             std::format( "Everything in library {0} is in NAMESPACE {0}, except OPERATORs and an "
+			                          "ALIAS of a namespace",
+			                          state.library ) );
+		};
+		while( lex_parts[0].type != LexTypes::EndOfFile ) {
+			line = lex_parts[0].line;
+			state.statement_line = line;
+			state.locals.clear( );
+			state.type_names.clear( );
+			if( lex_parts[0].type == LexTypes::Private or lex_parts[0].type == LexTypes::Public ) {
+				// What it applies to was found by collect_names
+				lex_parts.remove_prefix( );
+				auto const next = lex_parts[0].type;
+				daw_fail_if( next != LexTypes::Class and next != LexTypes::Const and next != LexTypes::Declare and
+				               next != LexTypes::Function and next != LexTypes::Unsafe and next != LexTypes::Alias and
+				               next != LexTypes::Enum and not is_word( lex_parts[0], "NOINLINE" ),
+				             "PRIVATE and PUBLIC only apply to a CLASS, ENUM, FUNCTION, CONST, ALIAS or DECLARE here" );
+			}
+			if( is_word( lex_parts[0], "IMPORT" ) ) {
+				daw_fail_if( in_namespace or state.imports_ended,
+				             "An IMPORT has to be before everything else in its file" );
+				lex_parts.remove_prefix( );
+				(void)expect_identifier( lex_parts, "Expected a library's name after import, which cannot be a keyword" );
+				while( accept( lex_parts, LexTypes::Dot ) ) {
+					(void)expect_identifier( lex_parts, "Expected a library's name after ., which cannot be a keyword" );
+				}
+				expect_end_of_statement( lex_parts );
+				continue;
+			}
+			if( lex_parts[0].type != LexTypes::StartOfFile and lex_parts[0].type != LexTypes::EndOfLine ) {
+				state.imports_ended = true;
+			}
+			if( is_word( lex_parts[0], "NOINLINE" ) ) {
+				lex_parts.remove_prefix( );
+				bool const is_unsafe = accept( lex_parts, LexTypes::Unsafe );
+				if( accept( lex_parts, LexTypes::Operator ) ) {
+					add_operator( is_unsafe, true );
+					continue;
+				}
+				check_place( );
+				daw_fail_if( lex_parts[0].type != LexTypes::Function,
+				             "NOINLINE is only for a FUNCTION or an OPERATOR with a body" );
+				daw_fail_if( is_macro_keyword( lex_parts.pop_front( ) ),
+				             "A MACRO cannot be NOINLINE, as it is always expanded" );
+				auto f = parse_statement_function( lex_parts, state, ast::Access::Default, is_unsafe );
+				f->is_noinline = true;
+				add( std::move( f ) );
+				continue;
+			}
+			auto const keyword = lex_parts.pop_front( );
+			switch( keyword.type ) {
+			case LexTypes::StartOfFile:
+			case LexTypes::EndOfLine:
+				break;
+			case LexTypes::Namespace: {
+				auto name = std::string( expect_identifier( lex_parts, "Expected a namespace name" ) );
+				while( accept( lex_parts, LexTypes::Dot ) ) {
+					name += "." + std::string( expect_identifier( lex_parts, "Expected a namespace name" ) );
+				}
+				if( not in_namespace and not is_prelude ) {
+					auto const root = name.substr( 0, name.find( '.' ) );
+					daw_fail_if( root == "std" and not state.allow_reserved,
+					             "NAMESPACE std is the standard library's, so nothing else can add names to it" );
+					daw_fail_if( not state.library.empty( ) and root != state.library,
+					             std::format( "Library {0} can only have names in NAMESPACE {0}, not {1}", state.library, root ) );
+					daw_fail_if( root != state.library and state.libraries.contains( root ),
+					             std::format( "NAMESPACE {0} is library {0}'s", root ) );
+				}
+				expect( lex_parts, LexTypes::EndOfLine, "Expected end of line after NAMESPACE" );
+				state.namespace_stack.push_back( state.prefix( ) + name );
+				parse_top_level( lex_parts, state, result, is_prelude, true );
+				state.namespace_stack.pop_back( );
+				break;
+			}
+			case LexTypes::EndNamespace:
+				daw_fail_if( not in_namespace, "ENDNAMESPACE without a NAMESPACE" );
+				expect_end_of_statement( lex_parts );
+				return;
+			case LexTypes::Alias:
+				if( not parse_namespace_alias( lex_parts, state ) ) {
+					check_place( );
+					add( parse_statement_alias( lex_parts, state ) );
+				}
+				break;
+			case LexTypes::Class: {
+				check_place( );
+				add_class_locals( lex_parts, state );
+				auto c = parse_statement_class( lex_parts, state );
+				auto constants = std::move( c->constants );
+				auto const class_name = c->name;
+				add( std::move( c ) );
+				// A class's CONSTs are at the top level, named Class.name
+				for( auto &k : constants ) {
+					k->owner = class_name;
+					k->name = class_name + "." + k->name;
+					add( std::move( k ) );
+				}
+				break;
+			}
+			case LexTypes::Enum: {
+				check_place( );
+				auto e = parse_statement_enum( lex_parts, state );
+				auto names = std::vector<std::pair<std::string, std::uint32_t>>( );
+				for( auto const &v : e->values ) {
+					names.emplace_back( v.name, v.line );
+				}
+				auto const enum_name = e->name;
+				add( std::move( e ) );
+				// Its values are CONSTs at the top level, named Enum.name
+				for( std::size_t n = 0; n < names.size( ); ++n ) {
+					auto value =
+					  daw::make_unique<ast::ASTNodeExpressionValueEnum>( state.prefix( ) + enum_name, n );
+					locate( value, names[n].second, state );
+					auto k = daw::make_unique<ast::ASTNodeStatementConst>( enum_name + "." + names[n].first,
+					                                                       std::move( value ) );
+					locate( k, names[n].second, state );
+					add( std::move( k ) );
+				}
+				break;
+			}
+			case LexTypes::Const:
+				check_place( );
+				add( parse_statement_const( lex_parts, state ) );
+				break;
+			case LexTypes::Declare:
+				check_place( );
+				add( parse_statement_declare( lex_parts, state ) );
+				break;
+			case LexTypes::Function:
+				check_place( );
+				add( parse_statement_function( lex_parts, state, ast::Access::Default, false,
+				                               is_macro_keyword( keyword ) ) );
+				break;
+			case LexTypes::Operator:
+				add_operator( false );
+				break;
+			case LexTypes::Unsafe:
+				if( lex_parts[0].type == LexTypes::Function ) {
+					bool const is_macro = is_macro_keyword( lex_parts.pop_front( ) );
+					check_place( );
+					add( parse_statement_function( lex_parts, state, ast::Access::Default, true, is_macro ) );
+				} else {
+					expect( lex_parts, LexTypes::Operator,
+					        "UNSAFE must be followed by FUNCTION or OPERATOR" );
+					add_operator( true );
+				}
+				break;
+			case LexTypes::Var:
+				impl::do_error(
+				  "There are no global variables; VAR is not allowed at the top "
+				  "level.  Use CONST for constants" );
+			case LexTypes::Let:
+				impl::do_error( "LET is reserved.  Use VAR to declare a variable" );
+			case LexTypes::Cache:
+				impl::do_error( "CACHE only applies to class members" );
+			case LexTypes::Unknown:
+			case LexTypes::As:
+			case LexTypes::Block:
+			case LexTypes::Break:
+			case LexTypes::Case:
+			case LexTypes::Catch:
+			case LexTypes::Comma:
+			case LexTypes::Continue:
+			case LexTypes::Default:
+			case LexTypes::Dot:
+			case LexTypes::Else:
+			case LexTypes::ElseIf:
+			case LexTypes::EndBlock:
+			case LexTypes::EndClass:
+			case LexTypes::EndEnum:
+			case LexTypes::EndFunction:
+			case LexTypes::EndIf:
+			case LexTypes::EndLoop:
+			case LexTypes::EndOfFile:
+			case LexTypes::EndOperator:
+			case LexTypes::EndScope:
+			case LexTypes::EndSwitch:
+			case LexTypes::EndTry:
+							case LexTypes::Equal:
+			case LexTypes::False:
+			case LexTypes::Finally:
+			case LexTypes::For:
+			case LexTypes::ForEach:
+			case LexTypes::Identifier:
+			case LexTypes::If:
+			case LexTypes::In:
+			case LexTypes::Inf:
+			case LexTypes::Integer:
+			case LexTypes::Intrinsic:
+			case LexTypes::Is:
+			case LexTypes::LeftBracket:
+			case LexTypes::LeftCurlyBracket:
+			case LexTypes::LeftSquareBracket:
+			case LexTypes::Lib:
+			case LexTypes::Loop:
+			case LexTypes::Mutable:
+			case LexTypes::NaN:
+			case LexTypes::Next:
+			case LexTypes::Number:
+			case LexTypes::OperatorPrecedence:
+			case LexTypes::Private:
+			case LexTypes::Public:
+			case LexTypes::Repeat:
+			case LexTypes::Return:
+			case LexTypes::RightBracket:
+			case LexTypes::RightCurlyBracket:
+			case LexTypes::RightSquareBracket:
+			case LexTypes::Step:
+			case LexTypes::String:
+			case LexTypes::Switch:
+			case LexTypes::Then:
+			case LexTypes::Throw:
+			case LexTypes::To:
+			case LexTypes::True:
+			case LexTypes::Try:
+			case LexTypes::Until:
+			case LexTypes::WEnd:
+			case LexTypes::While:
+			default:
+				impl::do_error( "Only CLASS, ENUM, FUNCTION, OPERATOR, ALIAS, CONST, DECLARE and "
+				                "NAMESPACE are allowed at the top level" );
+			}
+		}
+		daw_fail_if( in_namespace, "Expected ENDNAMESPACE" );
+	}
+	void add_operators( parser_state &state, std::vector<operator_reg_item> const &operators ) {
+		for( auto const &op : operators ) {
+			state.register_operator_def( op.name, op.type, op.precedence );
+		}
+	}
+	/// Parses the files of a unit.  parsed has the units before it, which
+	/// include all that it imports
+	void parse_unit( sources &all, std::size_t unit, std::map<std::size_t, unit_names> &parsed,
+	                 parser_state &state, ast::ASTNodeBlock &result ) {
+		auto const &files = all.units[unit].files;
+		// The libraries that come with the compiler are as the prelude is, and only
+		// differ in having to be imported
+		bool const is_prelude = all.units[unit].is_system;
+		auto &own = parsed[unit];
+		auto tokens_of = [&]( ast::SourceFile f ) {
+			auto &tokens = all.files[static_cast<std::size_t>( f )].tokens;
+			return lexer_range( tokens.data( ), tokens.size( ) );
+		};
+		state.library = is_prelude ? std::string( ) : all.units[unit].name;
+		state.namespaces.clear( );
+		state.class_constants.clear( );
+		state.class_aliases.clear( );
+		for( auto const f : files ) {
+			auto tokens = tokens_of( f );
+			collect_namespaces( tokens, state );
+			at_token( lexer_range( ), f, [&] { collect_names( tokens, own.names ); } );
+		}
+		own.namespaces = state.namespaces;
+		own.class_constants = state.class_constants;
+		own.class_aliases = state.class_aliases;
+		state.own_namespaces = own.namespaces;
+		state.declared = is_prelude ? std::set<std::string>( ) : own.names.declared;
+		if( is_prelude ) {
+			state.own_namespaces.clear( );
+		}
+		for( auto const f : files ) {
+			// Each file sees what it imports
+			state.namespaces = own.namespaces;
+			state.class_constants = own.class_constants;
+			state.class_aliases = own.class_aliases;
+			state.namespace_aliases.clear( );
+			state.private_names.clear( );
+			state.libraries.clear( );
+			state.imports_ended = false;
+			for( auto const n : all.libraries ) {
+				state.libraries[all.units[n].name] = false;
+			}
+			auto see = [&]( std::size_t n ) {
+				auto const &other = parsed.at( n );
+				state.namespaces.insert( other.namespaces.begin( ), other.namespaces.end( ) );
+				state.class_constants.insert( other.class_constants.begin( ), other.class_constants.end( ) );
+				state.class_aliases.insert( other.class_aliases.begin( ), other.class_aliases.end( ) );
+				for( auto const &name : other.names.private_names ) {
+					state.private_names[name] = all.units[n].name;
+				}
+				add_operators( state, other.operators );
+			};
+			if( unit != sources::prelude_unit ) {
+				see( sources::prelude_unit );
+			}
+			for( auto const &import : all.file( f ).imports ) {
+				state.libraries[import.name] = true;
+				see( import.unit );
+			}
+			if( not state.library.empty( ) ) {
+				state.libraries[state.library] = true;
+			}
+			state.file = f;
+			auto lex_parts = tokens_of( f );
+			at_token( lex_parts, f, [&] { parse_top_level( lex_parts, state, result, is_prelude ); } );
+		}
+		for( auto const &op : state.operators ) {
+			own.operators.push_back( op.reg_item );
+		}
+	}
+	/// The operators provided by the compiler.  The rest are defined in the
+	/// prelude
+	void register_builtin_operators( parser_state &state ) {
+		state.register_operator_def( "!", operator_type::Prefix, 2 );
+		state.register_operator_def( "*", operator_type::Infix, 3 );
+		state.register_operator_def( "/", operator_type::Infix, 3 );
+		state.register_operator_def( "%", operator_type::Infix, 3 );
+		state.register_operator_def( "+", operator_type::Infix, 4 );
+		state.register_operator_def( "-", operator_type::Infix, 4 );
+		state.register_operator_def( "<<", operator_type::Infix, 5 );
+		state.register_operator_def( ">>", operator_type::Infix, 5 );
+		state.register_operator_def( "&", operator_type::Infix, 6 );
+		state.register_operator_def( "^", operator_type::Infix, 7 );
+		state.register_operator_def( "|", operator_type::Infix, 8 );
+		state.register_operator_def( "=", operator_type::Infix, 10 );
+		state.register_operator_def( "<>", operator_type::Infix, 10 );
+		state.register_operator_def( "<", operator_type::Infix, 10 );
+		state.register_operator_def( "<=", operator_type::Infix, 10 );
+		state.register_operator_def( ">", operator_type::Infix, 10 );
+		state.register_operator_def( ">=", operator_type::Infix, 10 );
+		state.register_operator_def( "NOT", operator_type::Prefix, 11 );
+		state.register_operator_def( "AND", operator_type::Infix, 12 );
+		state.register_operator_def( "AND_NSS", operator_type::Infix, 12 );
+		state.register_operator_def( "XOR", operator_type::Infix, 13 );
+		state.register_operator_def( "OR", operator_type::Infix, 14 );
+		state.register_operator_def( "OR_NSS", operator_type::Infix, 14 );
+	}
+} // namespace daw::basically::parser::detail
+
+namespace daw::basically::parser {
+		ast::ASTNodeBlockPtr parse( sources &all, bool allow_reserved ) {
+		if( not allow_reserved ) {
+			// Names starting with __ are the prelude's, such as its utf8proc
+			// intrinsics
+			for( std::size_t n = 0; n < all.files.size( ); ++n ) {
+				auto const file = static_cast<ast::SourceFile>( n );
+				if( ast::is_system( file ) ) {
+					continue;
+				}
+				for( auto const &part : all.file( file ).tokens ) {
+					impl::error_location = impl::source_location{ part.line, part.column, file };
+					daw_fail_if( part.type == LexTypes::Identifier and part.part.starts_with( "__" ),
+					             "Names starting with __ are reserved for the prelude: " + part.part );
+				}
+			}
+			impl::error_location = { };
+		}
+		auto result = daw::make_unique<ast::ASTNodeBlock>( );
+		auto parsed = std::map<std::size_t, detail::unit_names>( );
+		auto generated = daw::vector<ast::ASTNodePtr>( );
+		auto asm_count = std::size_t{ 0 };
+		auto parse_one = [&]( std::size_t unit ) {
+			// Its own state, so that it only sees what it imports
+			auto state = parser::parser_state( );
+			state.allow_reserved = allow_reserved;
+			state.asm_count = asm_count;
+			detail::register_builtin_operators( state );
+			detail::parse_unit( all, unit, parsed, state, *result );
+			all.warnings.insert( all.warnings.end( ), state.warnings.begin( ), state.warnings.end( ) );
+			asm_count = state.asm_count;
+			for( auto &node : state.generated ) {
+				generated.push_back( std::move( node ) );
+			}
+		};
+		parse_one( sources::prelude_unit );
+		for( auto const library : all.libraries ) {
+			parse_one( library );
+		}
+		parse_one( sources::program_unit );
+		for( auto &node : generated ) {
+			result->append( std::move( node ) );
+		}
+		std::ranges::sort( all.warnings, { }, []( parse_warning const &w ) {
+			return std::tuple( w.where.file, w.where.line, w.where.column );
+		} );
+		// A FOR loop parses its TO and STEP twice, which finds what is in them twice
+		auto const repeats = std::ranges::unique( all.warnings, []( parse_warning const &l, parse_warning const &r ) {
+			return std::tuple( l.where.file, l.where.line, l.where.column ) ==
+			         std::tuple( r.where.file, r.where.line, r.where.column ) and
+			       l.message == r.message;
+		} );
+		all.warnings.erase( repeats.begin( ), repeats.end( ) );
+		return result;
+	}
+} // namespace daw::basically::parser

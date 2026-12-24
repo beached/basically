@@ -1,0 +1,518 @@
+// Copyright (c) Darrell Wright
+//
+// Distributed under the Boost Software License, Version 1.0. (See accompanying
+// file LICENSE or copy at http://www.boost.org/LICENSE_1_0.txt)
+//
+// Official repository: https://github.com/beached/basically
+//
+
+#include "daw/basically/ast/ast_node_statement_const.h"
+#include "daw/basically/ast.h"
+#include "daw/basically/compile.h"
+#include "daw/basically/compile/certain_violation.h"
+#include "daw/basically/compile/generate_code_state.h"
+
+#include <llvm/IR/DataLayout.h>
+#include <llvm/IR/Intrinsics.h>
+#include <llvm/IR/MDBuilder.h>
+#include <llvm/Support/raw_ostream.h>
+#include <llvm/Transforms/Utils/Cloning.h>
+
+#include <algorithm>
+#include <cctype>
+#include <set>
+#include <stdexcept>
+#include <string>
+
+namespace daw::basically::compile {
+	llvm::StructType *generate_code_state::error_type( ) {
+		if( error_struct ) {
+			return error_struct;
+		}
+		// Big enough for any thrown type on any target: pointers are at most 64
+		// bits, which the default layout has
+		auto const layout = llvm::DataLayout( "" );
+		std::uint64_t size = 8;
+		for( auto const t : prog->thrown_types ) {
+			size = std::max<std::uint64_t>( size, layout.getTypeAllocSize( llvm_type( t ) ) );
+		}
+		auto *i64 = llvm::Type::getInt64Ty( ctx );
+		error_struct = llvm::StructType::create(
+		  ctx, { i64, i64, llvm::ArrayType::get( llvm::Type::getInt8Ty( ctx ), size ) }, "Error" );
+		return error_struct;
+	}
+
+	bool generate_code_state::can_throw( ast::ASTNodeStatementFunctionUser const &f ) const {
+		return prog->throws.contains( &f );
+	}
+
+	llvm::Value *generate_code_state::current_error_slot( ) {
+		if( not error_slot ) {
+			// A function that cannot throw, but calls one inside a TRY
+			auto *f = builder.GetInsertBlock( )->getParent( );
+			auto &entry = f->getEntryBlock( );
+			auto entry_builder = llvm::IRBuilder<>( &entry, entry.begin( ) );
+			auto *slot = entry_builder.CreateAlloca( error_type( ), nullptr, "error" );
+			slot->setAlignment( llvm::Align( 16 ) );
+			error_slot = slot;
+		}
+		return error_slot;
+	}
+
+	llvm::Value *generate_code_state::error_tag( llvm::Value *slot ) {
+		return builder.CreateStructGEP( error_type( ), slot, 0, "tag" );
+	}
+
+	llvm::Value *generate_code_state::error_value( llvm::Value *slot ) {
+		return builder.CreateStructGEP( error_type( ), slot, 2, "thrown" );
+	}
+
+	unsigned generate_code_state::tag_of( check::TypePtr t ) const {
+		auto const &types = prog->thrown_types;
+		auto it = std::find( types.begin( ), types.end( ), t );
+		daw_fail_if( it == types.end( ), "Unexpected type that is not thrown" );
+		return static_cast<unsigned>( it - types.begin( ) ) + 1U;
+	}
+
+	void generate_code_state::destroy_error( llvm::Value *slot ) {
+		if( not error_destroy ) {
+			auto saved_block = builder.GetInsertBlock( );
+			auto saved_point = builder.GetInsertPoint( );
+			auto saved_location = builder.getCurrentDebugLocation( );
+			builder.SetCurrentDebugLocation( llvm::DebugLoc( ) );
+			auto *ptr = llvm::PointerType::getUnqual( ctx );
+			error_destroy = llvm::Function::Create(
+			  llvm::FunctionType::get( llvm::Type::getVoidTy( ctx ), { ptr }, false ),
+			  llvm::Function::InternalLinkage, "error.destroy", module.get( ) );
+			builder.SetInsertPoint( llvm::BasicBlock::Create( ctx, "entry", error_destroy ) );
+			auto *arg = error_destroy->getArg( 0 );
+			auto *done = llvm::BasicBlock::Create( ctx, "done", error_destroy );
+			auto *sw = builder.CreateSwitch( builder.CreateLoad( builder.getInt64Ty( ), error_tag( arg ) ),
+			                                 done );
+			for( auto const t : prog->thrown_types ) {
+				if( not needs_destroy( t ) ) {
+					continue;
+				}
+				auto *block = llvm::BasicBlock::Create( ctx, "destroy", error_destroy );
+				sw->addCase( builder.getInt64( tag_of( t ) ), block );
+				builder.SetInsertPoint( block );
+				destroy_object( t, error_value( arg ) );
+				builder.CreateBr( done );
+			}
+			builder.SetInsertPoint( done );
+			builder.CreateRetVoid( );
+			builder.SetInsertPoint( saved_block, saved_point );
+			builder.SetCurrentDebugLocation( saved_location );
+		}
+		builder.CreateCall( error_destroy, { slot } );
+	}
+
+	llvm::Type *generate_code_state::result_type( ast::ASTNodeStatementFunctionUser const &f ) {
+		auto const t = f.checked_result_type;
+		auto *result = t and not check::is_object( t ) ? llvm_type( t ) : nullptr;
+		if( not can_throw( f ) ) {
+			return result ? result : builder.getVoidTy( );
+		}
+		auto *failed = builder.getInt1Ty( );
+		return result ? static_cast<llvm::Type *>( llvm::StructType::get( ctx, { result, failed } ) ) : failed;
+	}
+
+	void generate_code_state::give_result( llvm::Value *result ) {
+		if( not current_function or not can_throw( *current_function ) ) {
+			if( result ) {
+				builder.CreateRet( result );
+			} else {
+				builder.CreateRetVoid( );
+			}
+			return;
+		}
+		if( not result ) {
+			builder.CreateRet( builder.getFalse( ) );
+			return;
+		}
+		auto *given = builder.GetInsertBlock( )->getParent( )->getReturnType( );
+		auto *both = builder.CreateInsertValue( llvm::PoisonValue::get( given ), result, 0 );
+		builder.CreateRet( builder.CreateInsertValue( both, builder.getFalse( ), 1 ) );
+	}
+
+	void generate_code_state::give_error( ) {
+		auto *given = builder.GetInsertBlock( )->getParent( )->getReturnType( );
+		if( not given->isStructTy( ) ) {
+			builder.CreateRet( builder.getTrue( ) );
+			return;
+		}
+		builder.CreateRet( builder.CreateInsertValue( llvm::PoisonValue::get( given ), builder.getTrue( ), 1 ) );
+	}
+
+	generate_code_state::call_outcome generate_code_state::split_outcome( llvm::Value *given ) {
+		if( not given->getType( )->isStructTy( ) ) {
+			return { nullptr, given };
+		}
+		return { builder.CreateExtractValue( given, 0 ), builder.CreateExtractValue( given, 1, "failed" ) };
+	}
+
+	void generate_code_state::check_error( llvm::Value *has_failed, bool traced ) {
+		auto *f = builder.GetInsertBlock( )->getParent( );
+		auto *failed = llvm::BasicBlock::Create( ctx, "failed", f );
+		auto *ok = llvm::BasicBlock::Create( ctx, "ok", f );
+		builder.CreateCondBr( has_failed, failed, ok,
+		                      llvm::MDBuilder( ctx ).createUnlikelyBranchWeights( ) );
+		builder.SetInsertPoint( failed );
+		if( traced ) {
+			trace_error( current_error_slot( ) );
+		}
+		propagate( );
+		builder.SetInsertPoint( ok );
+	}
+
+	void generate_code_state::propagate( ) {
+		// The temporaries made so far, which are not written back
+		for( auto n = temporaries.size( ); n > 0; --n ) {
+			auto const &c = temporaries[n - 1];
+			destroy_object( c.type, c.object );
+		}
+		if( not try_targets.empty( ) ) {
+			auto const target = try_targets.back( );
+			emit_cleanups( target.depth, nullptr, true );
+			builder.CreateBr( target.handler );
+			return;
+		}
+		daw_fail_if( not current_function or not can_throw( *current_function ),
+		             "Unexpected error in " +
+		               ( current_function ? mangled_name( *current_function ) : std::string( "main" ) ) +
+		               ", which cannot throw" );
+		emit_cleanups( 0, nullptr, true );
+		if( current_function->is_constructor ) {
+			// The object was never made, so its destructor does not run, but its
+			// member variables were
+			for( auto const &[t, ci] : prog->classes ) {
+				if( ci.decl != current_function->owner ) {
+					continue;
+				}
+				for( auto it = ci.members.rbegin( ); it != ci.members.rend( ); ++it ) {
+					if( check::is_object( ( *it )->checked_type ) ) {
+						destroy_object( ( *it )->checked_type, member_address( current_me, *it ) );
+					}
+				}
+			}
+		}
+		give_error( );
+	}
+
+	void generate_code_state::generate_finally( ast::ASTNodeStatementTry const &t,
+	                                            std::size_t depth, bool unwinding ) {
+		// It runs outside the TRY, so an error in it, which it catches itself,
+		// does not come back here
+		auto saved_scopes = scopes;
+		auto saved_targets = try_targets;
+		auto saved_temporaries = std::exchange( temporaries, { } );
+		scopes.resize( depth );
+		std::erase_if( try_targets, [&]( try_target const &target ) { return target.depth > depth; } );
+		llvm::Value *kept = nullptr;
+		auto *slot = unwinding ? current_error_slot( ) : nullptr;
+		auto *size = llvm::ConstantExpr::getSizeOf( error_type( ) );
+		if( unwinding ) {
+			kept = create_local( error_type( ), "kept" );
+			llvm::cast<llvm::AllocaInst>( kept )->setAlignment( llvm::Align( 16 ) );
+			builder.CreateMemCpy( kept, llvm::Align( 16 ), slot, llvm::Align( 16 ), size );
+		}
+		(void)t.finally_body->generate_code( *this );
+		if( unwinding and not block_terminated( ) ) {
+			builder.CreateMemCpy( slot, llvm::Align( 16 ), kept, llvm::Align( 16 ), size );
+		}
+		scopes = std::move( saved_scopes );
+		try_targets = std::move( saved_targets );
+		temporaries = std::move( saved_temporaries );
+	}
+
+	void generate_code_state::add_cleanup( llvm::Value *object, check::TypePtr t,
+	                                       ast::ASTNode const *decl ) {
+		if( needs_destroy( t ) ) {
+			auto c = cleanup{ object, t, decl };
+			if( auto it = drop_flags.find( decl ); decl and it != drop_flags.end( ) ) {
+				c.flag = it->second;
+			}
+			scopes.back( ).push_back( std::move( c ) );
+		}
+	}
+
+	void generate_code_state::flush_temporaries( std::size_t mark ) {
+		if( not block_terminated( ) ) {
+			// Most recent first: an element is written back before the object it
+			// is an element of, and before its temporary is destroyed
+			while( temporaries.size( ) > mark ) {
+				// Taken off first, so that an error in a write back does not destroy
+				// it again
+				auto const c = temporaries.back( );
+				temporaries.pop_back( );
+				if( c.setter ) {
+					auto values = c.indices;
+					values.push_back( check::passed_by_pointer( c.type )
+					                    ? c.object
+					                    : builder.CreateLoad( llvm_type( c.type ), c.object ) );
+					(void)call_with( *c.setter, values, c.me, nullptr );
+				} else {
+					destroy_object( c.type, c.object );
+				}
+			}
+		}
+		temporaries.resize( mark );
+	}
+
+	llvm::Value *generate_code_state::class_element(
+	  ast::ASTNodeStatementFunctionUser const &getter,
+	  ast::ASTNodeStatementFunctionUser const *setter, llvm::Value *me,
+	  std::vector<llvm::Value *> const &indices ) {
+		auto const t = getter.checked_result_type;
+		auto *slot = create_local( llvm_type( t ), "element" );
+		if( check::is_object( t ) ) {
+			(void)call_with( getter, indices, me, slot );
+			temporaries.push_back( { slot, t, nullptr } );
+		} else {
+			builder.CreateStore( call_with( getter, indices, me, nullptr ), slot );
+		}
+		if( setter ) {
+			temporaries.push_back( { slot, t, nullptr, setter, me, indices } );
+		}
+		return slot;
+	}
+
+	void generate_code_state::generate_object_functions( ) {
+		auto *ptr = llvm::PointerType::getUnqual( ctx );
+		auto *void_t = llvm::Type::getVoidTy( ctx );
+		// A class still being checked, and arrays of one, are left out
+		auto skipped = [&]( check::TypePtr t ) {
+			while( check::is_array( t ) or check::is_fixed_array( t ) ) {
+				t = element_of( t );
+			}
+			return prog->incomplete.contains( t );
+		};
+		auto const &layout = module->getDataLayout( );
+		auto mark_ptr = [&]( llvm::Function *fn, unsigned index, llvm::Type *pointee, bool writable ) {
+			fn->addParamAttr( index, llvm::Attribute::NonNull );
+			fn->addParamAttr( index, llvm::Attribute::NoUndef );
+			fn->addParamAttr( index, llvm::Attribute::getWithAlignment( ctx, layout.getABITypeAlign( pointee ) ) );
+			if( auto const bytes = layout.getTypeAllocSize( pointee ).getFixedValue( ); bytes > 0 ) {
+				fn->addParamAttr( index, llvm::Attribute::getWithDereferenceableBytes( ctx, bytes ) );
+			}
+			if( writable ) {
+				fn->addParamAttr( index, llvm::Attribute::Writable );
+			}
+		};
+		auto declare = [&]( std::string const &name, unsigned params, llvm::Type *pointee ) {
+			auto *fn = llvm::Function::Create(
+			  llvm::FunctionType::get( void_t, std::vector<llvm::Type *>( params, ptr ), false ),
+			  llvm::Function::InternalLinkage, name, module.get( ) );
+			mark_ptr( fn, 0, pointee, true );
+			if( params > 1 ) {
+				mark_ptr( fn, 1, pointee, false );
+			}
+			return fn;
+		};
+		for( auto const &[t, ci] : prog->classes ) {
+			if( skipped( t ) ) {
+				continue;
+			}
+			auto const &name = ci.decl->name;
+			auto *pointee = class_type( t );
+			init_functions[t] = declare( name + ".$init", 1, pointee );
+			copy_functions[t] = declare( name + ".$copy", 2, pointee );
+			if( ci.is_lambda and not ci.captures.empty( ) ) {
+				leave_functions[t] = declare( name + ".$leave", 2, pointee );
+			}
+			if( ci.needs_destroy ) {
+				destroy_functions[t] = declare( name + ".$destroy", 1, pointee );
+			}
+		}
+		auto array_types = std::vector<check::TypePtr>( );
+		auto fixed_types = std::vector<check::TypePtr>( );
+		for( auto const &t : prog->types.types ) {
+			if( t->number ) {
+				// Not a type, but a number given to a generic class
+				continue;
+			}
+			if( skipped( t.get( ) ) ) {
+				continue;
+			}
+			if( t->rank > 0 ) {
+				array_types.push_back( t.get( ) );
+			} else if( check::is_fixed_array( t.get( ) ) ) {
+				fixed_types.push_back( t.get( ) );
+			}
+		}
+		for( auto const t : fixed_types ) {
+			// Plain elements are set with memset and copied with memcpy
+			auto const name = t->display_name( );
+			auto const element = element_of( t );
+			auto *pointee = llvm_type( t );
+			if( check::is_object( element ) ) {
+				init_functions[t] = declare( name + ".$init", 1, pointee );
+			}
+			copy_functions[t] = declare( name + ".$copy", 2, pointee );
+			if( needs_destroy( element ) ) {
+				destroy_functions[t] = declare( name + ".$destroy", 1, pointee );
+			}
+		}
+		for( auto const t : array_types ) {
+			auto const name = t->display_name( );
+			auto *pointee = array_type( t->rank );
+			copy_functions[t] = declare( name + ".$copy", 2, pointee );
+			destroy_functions[t] = declare( name + ".$destroy", 1, pointee );
+			reserve_functions[t] = llvm::Function::Create(
+			  llvm::FunctionType::get( void_t, { ptr, llvm::Type::getInt64Ty( ctx ), llvm::Type::getInt64Ty( ctx ) }, false ),
+			  llvm::Function::InternalLinkage, name + ".$reserve", module.get( ) );
+			mark_ptr( reserve_functions[t], 0, pointee, true );
+			// A count for each dimension
+			auto resize_params = std::vector<llvm::Type *>( t->rank + 1U, llvm::Type::getInt64Ty( ctx ) );
+			resize_params[0] = ptr;
+			resize_functions[t] = llvm::Function::Create(
+			  llvm::FunctionType::get( void_t, resize_params, false ),
+			  llvm::Function::InternalLinkage, name + ".$resize", module.get( ) );
+			mark_ptr( resize_functions[t], 0, pointee, true );
+		}
+		auto begin = [&]( llvm::Function *f ) {
+			builder.SetInsertPoint( llvm::BasicBlock::Create( ctx, "entry", f ) );
+			current_function = nullptr;
+			current_me = nullptr;
+			error_slot = nullptr;
+			try_targets.clear( );
+			scopes.clear( );
+			push_scope( );
+		};
+		for( auto const &[t, ci] : prog->classes ) {
+			if( skipped( t ) ) {
+				continue;
+			}
+			if( ci.is_lambda and not ci.captures.empty( ) ) {
+				// Only the lambda expression makes one
+				begin( init_functions.at( t ) );
+				builder.CreateRetVoid( );
+				define_lambda_functions( t );
+				continue;
+			}
+			// Member initializers, in declaration order
+			auto *init = init_functions.at( t );
+			begin( init );
+			bool const is_union = not ci.is_lambda and ci.decl->layout == ast::ClassLayout::Union;
+			if( is_union ) {
+				(void)mark_number( builder.CreateStore( default_value( t ), init->getArg( 0 ) ) );
+			}
+			for( auto const *m : ci.members ) {
+				if( is_union ) {
+					break;
+				}
+				if( m == ci.maybe ) {
+					// Made when it is assigned
+					if( ci.is_boxed ) {
+						clear_boxed( ci, init->getArg( 0 ) );
+					}
+					continue;
+				}
+				auto *field = member_address( init->getArg( 0 ), m );
+				auto const mt = m->checked_type;
+				if( check::is_object( mt ) ) {
+					if( m->rhs ) {
+						generate_into( *m->rhs, field );
+					} else {
+						construct_default( mt, field );
+					}
+				} else {
+					builder.CreateStore( m->rhs ? generate_as( *m->rhs, mt ) : default_value( mt ),
+					                     field );
+				}
+				flush_temporaries( 0 );
+			}
+			builder.CreateRetVoid( );
+
+			// Goes on only when there is a value, which returns otherwise
+			auto when_present = [&]( llvm::Value *object ) {
+				auto *f = builder.GetInsertBlock( )->getParent( );
+				auto *has_value = llvm::BasicBlock::Create( ctx, "has_value", f );
+				auto *empty = llvm::BasicBlock::Create( ctx, "empty", f );
+				builder.CreateCondBr( has_maybe( ci, object ), has_value, empty );
+				builder.SetInsertPoint( empty );
+				builder.CreateRetVoid( );
+				builder.SetInsertPoint( has_value );
+			};
+
+			// A copy copies each member.  A class that cannot be copied is never
+			// copied, and one with a copy constructor runs it
+			auto *copy = copy_functions.at( t );
+			begin( copy );
+			auto *dest = copy->getArg( 0 );
+			auto *src = copy->getArg( 1 );
+			if( ci.copy_constructor ) {
+				auto copy_args = std::vector<llvm::Value *>{ src };
+				builder.CreateCall( init_functions.at( t ), { dest } );
+				emit_contracts( *ci.copy_constructor, false, nullptr, &copy_args, dest );
+				auto const saved_old = capture_contract_old( *ci.copy_constructor, &copy_args, dest );
+				builder.CreateCall( functions.at( ci.copy_constructor ), { dest, src } );
+				emit_contracts( *ci.copy_constructor, true, nullptr, &copy_args, dest );
+				restore_contract_old( saved_old );
+				if( ci.decl->invariant_fn ) {
+					emit_invariants( *ci.decl, dest, true, true );
+				}
+				builder.CreateRetVoid( );
+			} else if( not ci.copyable ) {
+				builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+				builder.CreateUnreachable( );
+			} else if( is_union ) {
+				// The bytes, whatever they are
+				(void)mark_number( builder.CreateStore( mark_number( builder.CreateLoad( class_type( t ), src ) ), dest ) );
+				builder.CreateRetVoid( );
+			}
+			for( auto const *m : ci.members ) {
+				if( block_terminated( ) ) {
+					break;
+				}
+				auto const mt = m->checked_type;
+				if( m == ci.maybe ) {
+					if( ci.is_boxed ) {
+						clear_boxed( ci, dest );
+					}
+					when_present( src );
+				}
+				auto *to = ci.is_boxed ? make_boxed( ci, dest ) : member_address( dest, m );
+				auto *from = member_address( src, m );
+				if( check::is_object( mt ) ) {
+					copy_object( mt, to, from );
+				} else {
+					builder.CreateStore( builder.CreateLoad( llvm_type( mt ), from ), to );
+				}
+			}
+			if( not block_terminated( ) ) {
+				builder.CreateRetVoid( );
+			}
+
+			if( not ci.needs_destroy ) {
+				continue;
+			}
+			// The destructor, then the members in reverse order of declaration
+			auto *destroy = destroy_functions.at( t );
+			begin( destroy );
+			auto *object = destroy->getArg( 0 );
+			if( ci.destructor ) {
+				builder.CreateCall( functions.at( ci.destructor ), { object } );
+			}
+			if( ci.maybe ) {
+				when_present( object );
+			}
+			for( auto it = ci.members.rbegin( ); it != ci.members.rend( ); ++it ) {
+				if( check::is_object( ( *it )->checked_type ) ) {
+					destroy_object( ( *it )->checked_type, member_address( object, *it ) );
+				}
+			}
+			if( ci.is_boxed ) {
+				free_boxed( member_address( object, ci.maybe ) );
+			}
+			builder.CreateRetVoid( );
+		}
+		for( auto const t : array_types ) {
+			define_array_functions( t );
+		}
+		for( auto const t : fixed_types ) {
+			define_fixed_functions( t );
+		}
+		scopes.clear( );
+	}
+} // namespace daw::basically::compile

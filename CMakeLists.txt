@@ -8,6 +8,8 @@ project( basically
 
 option( BASICALLY_GENERIC_X64 "Compile for generic x86-64 (-march=x86-64 -mtune=generic)" OFF )
 option( BASICALLY_STATIC_LIBS "Statically link non-libc libraries (libstdc++, libgcc, zlib, zstd)" OFF )
+option( BASICALLY_USE_CLANG_MODULES "Use Clang implicit modules when available, falling back to PCH" ON )
+option( BASICALLY_USE_PCH "Use precompiled headers when Clang modules are not used" ON )
 
 set( BASICALLY_ARCH_FLAGS "" )
 if( BASICALLY_GENERIC_X64 AND NOT MSVC )
@@ -54,8 +56,26 @@ set( SOURCE_FILES
 		 src/daw/basically.cpp
 		 src/daw/basically/certain_violation.cpp
 		 src/daw/basically/check.cpp
+		 src/daw/basically/check/analysis_moves_throws.cpp
+		 src/daw/basically/check/analysis_mutations.cpp
+		 src/daw/basically/check/analysis_views.cpp
+		 src/daw/basically/check/classes.cpp
+		 src/daw/basically/check/const_eval.cpp
+		 src/daw/basically/check/expressions.cpp
+		 src/daw/basically/check/functions.cpp
+		 src/daw/basically/check/generics.cpp
+		 src/daw/basically/check/methods.cpp
+		 src/daw/basically/check/names_and_types.cpp
+		 src/daw/basically/check/statements.cpp
 		 src/daw/basically/generate_code.cpp
 		 src/daw/basically/generate_code/arrays.cpp
+		 src/daw/basically/generate_code/arrays_functions.cpp
+		 src/daw/basically/generate_code/arrays_methods.cpp
+		 src/daw/basically/generate_code/calls_and_traps.cpp
+		 src/daw/basically/generate_code/contracts.cpp
+		 src/daw/basically/generate_code/errors.cpp
+		 src/daw/basically/generate_code/objects.cpp
+		 src/daw/basically/generate_code/types_and_abi.cpp
 		 src/daw/basically/generate_code/lambdas.cpp
 		 src/daw/basically/generate_code/block.cpp
 		 src/daw/basically/generate_code/debug_info.cpp
@@ -80,6 +100,8 @@ set( SOURCE_FILES
 		 src/daw/basically/generate_code/statement_class.cpp
 		 src/daw/basically/generate_code/statement_continue.cpp
 		 src/daw/basically/generate_code/statement_function_builtin.cpp
+		 src/daw/basically/generate_code/foreign.cpp
+		 src/daw/basically/generate_code/intrinsics.cpp
 		 src/daw/basically/generate_code/statement_function_user.cpp
 		 src/daw/basically/generate_code/statement_if_else_endif.cpp
 		 src/daw/basically/generate_code/statement_loop_for_each.cpp
@@ -94,6 +116,9 @@ set( SOURCE_FILES
 		 src/daw/basically/install.cpp
 		 src/daw/basically/lexer.cpp
 		 src/daw/basically/parser.cpp
+		 src/daw/basically/parser/declarations.cpp
+		 src/daw/basically/parser/expressions.cpp
+		 src/daw/basically/parser/statements.cpp
 		 src/daw/basically/sources.cpp
 		 src/daw/basically/unicode_text.cpp
 		 )
@@ -139,6 +164,77 @@ target_link_libraries( ${PROJECT_NAME} PRIVATE
 											 )
 if( BASICALLY_STATIC_LIBS AND NOT MSVC )
 	target_link_options( ${PROJECT_NAME} PRIVATE -static-libstdc++ -static-libgcc )
+endif()
+
+# Prefer Clang implicit header modules when Clang, libc++ and LLVM modulemaps
+# are all available; otherwise fall back to precompiled headers so every TU does
+# not re-parse LLVM, STL and AST headers from scratch.
+set( basically_using_clang_modules OFF )
+if( BASICALLY_USE_CLANG_MODULES AND CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC
+    AND "c++" IN_LIST CMAKE_CXX_IMPLICIT_LINK_LIBRARIES )
+	set( basically_llvm_modulemap FALSE )
+	foreach( llvm_inc_dir ${LLVM_INCLUDE_DIRS} )
+		if( EXISTS "${llvm_inc_dir}/llvm/module.modulemap" )
+			set( basically_llvm_modulemap TRUE )
+			break()
+		endif()
+	endforeach()
+	if( basically_llvm_modulemap )
+		include( CheckCXXSourceCompiles )
+		set( CMAKE_REQUIRED_FLAGS "-fmodules -fcxx-modules -fmodules-cache-path=${CMAKE_CURRENT_BINARY_DIR}/clang_module_cache" )
+		set( CMAKE_REQUIRED_INCLUDES ${LLVM_INCLUDE_DIRS} )
+		check_cxx_source_compiles( "
+			#include <vector>
+			#include <llvm/IR/IRBuilder.h>
+			int main() { return 0; }
+		" BASICALLY_HAVE_CLANG_MODULES )
+		unset( CMAKE_REQUIRED_FLAGS )
+		unset( CMAKE_REQUIRED_INCLUDES )
+		if( BASICALLY_HAVE_CLANG_MODULES )
+			set( basically_using_clang_modules ON )
+			target_compile_options( ${PROJECT_NAME} PRIVATE
+			                        -fmodules -fcxx-modules
+			                        "-fmodules-cache-path=${CMAKE_CURRENT_BINARY_DIR}/clang_module_cache" )
+			message( STATUS "Compiler header acceleration: Clang modules" )
+		endif()
+	endif()
+endif()
+if( NOT basically_using_clang_modules AND BASICALLY_USE_PCH )
+	target_precompile_headers( ${PROJECT_NAME} PRIVATE
+	                           <algorithm>
+	                           <array>
+	                           <cstdint>
+	                           <format>
+	                           <functional>
+	                           <map>
+	                           <optional>
+	                           <set>
+	                           <string>
+	                           <string_view>
+	                           <utility>
+	                           <variant>
+	                           <vector>
+	                           <llvm/ADT/APFloat.h>
+	                           <llvm/ADT/STLExtras.h>
+	                           <llvm/IR/BasicBlock.h>
+	                           <llvm/IR/Constants.h>
+	                           <llvm/IR/DIBuilder.h>
+	                           <llvm/IR/DataLayout.h>
+	                           <llvm/IR/DerivedTypes.h>
+	                           <llvm/IR/Function.h>
+	                           <llvm/IR/IRBuilder.h>
+	                           <llvm/IR/Instructions.h>
+	                           <llvm/IR/Intrinsics.h>
+	                           <llvm/IR/LLVMContext.h>
+	                           <llvm/IR/MDBuilder.h>
+	                           <llvm/IR/Module.h>
+	                           <llvm/IR/Type.h>
+	                           <llvm/IR/Verifier.h>
+	                           <llvm/Support/raw_ostream.h>
+	                           "include/daw/basically/ast.h"
+	                           "include/daw/basically/check.h"
+	                           )
+	message( STATUS "Compiler header acceleration: precompiled headers (PCH)" )
 endif()
 
 # bin/basically and lib/basically, which can be moved together.  The compiler
