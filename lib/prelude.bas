@@ -2079,7 +2079,11 @@ namespace std.io
 	' It is written directly, not kept in a buffer, so it is not lost if the
 	' program ends abruptly
 	function print( value )
-		std.__Text( value ).__Write( 1 )
+	    if std.refl.typeof( value ) is String then
+	        value.__Write( 1 )
+	    else
+		    std.__Text( value ).__Write( 1 )
+		endif
 	endfunction
 
 	' Writes std.format( format, ... ) to standard output
@@ -2089,7 +2093,11 @@ namespace std.io
 
 	' The same, followed by a new line
 	function println( value )
-		std.__Text( value ).__WriteLine( 1 )
+	    if std.refl.typeof( value ) is String then
+	        value.__WriteLine( 1 )
+	    else
+		    std.__Text( value ).__WriteLine( 1 )
+		endif
 	endfunction
 
 	function println( format as String const, first, ...rest )
