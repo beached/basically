@@ -19,15 +19,20 @@
 #include <string>
 
 namespace daw::basically::ast {
+	struct ASTNodeExpressionFunctionCall;
+
 	struct ASTNodeStatementFunctionUser : ASTNodeStatementFunction {
 		struct Contract {
 			ASTNodeExpressionPtr condition;
 			bool post;
 			ASTNodeExpressionPtr message{ };
 			std::vector<ASTNodeExpressionPtr> message_args{ };
+			std::string condition_text{ };
 			std::string format{ };
 			std::vector<ASTNodeStatementFunctionParam const *> parameters{ };
 			std::vector<ASTNodeStatementFunctionParam const *> message_parameters{ };
+			std::vector<ASTNodeExpressionFunctionCall const *> old_exprs{ };
+			std::vector<ASTNodeExpressionFunctionCall const *> message_old_exprs{ };
 			// False when Post reads a by-value parameter changed by the body.
 			bool caller_visible = true;
 			bool uses_string_size = false;
@@ -95,7 +100,8 @@ namespace daw::basically::ast {
 					cloned_args.push_back( clone_node( arg ) );
 				}
 				result->contracts.push_back(
-				  { clone_node( c.condition ), c.post, clone_node( c.message ), std::move( cloned_args ) } );
+				  { clone_node( c.condition ), c.post, clone_node( c.message ), std::move( cloned_args ),
+				    c.condition_text } );
 			}
 			result->body = clone_node( body );
 			return result;

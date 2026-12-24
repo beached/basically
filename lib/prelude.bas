@@ -440,6 +440,7 @@ endclass
 unsafe function __FindUnit( from as Handle, size as Int64, wanted, start as Int64 ) as Int64
 	Pre( size >= 0 )
 	Pre( start >= 0, "start {} out of range for size {}", start, size )
+	Post( Result = -1 or ( Result >= start and Result < size ) )
 	var i = start
 	if size < 16 then
 		while i < size
@@ -481,6 +482,7 @@ endfunction
 unsafe function __FindText( from as Handle, size as Int64, text as Handle, count as Int64, start as Int64 ) as Int64
 	Pre( size >= 0 and count >= 0 )
 	Pre( start >= 0, "start {} out of range for size {}", start, size )
+	Post( Result = -1 or ( Result >= start and Result <= size - count ) )
 	if start > size or count > size - start then
 		return -1
 	endif

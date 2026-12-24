@@ -1,5 +1,5 @@
 ' EXPECT: trap
-' MESSAGE: Post failed in Fail
+' MESSAGE: Post( false ) failed in Fail
 class Guard
 	function ~Guard( )
 		precondition_violation( "destroyed before Post" )

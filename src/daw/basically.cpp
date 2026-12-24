@@ -56,6 +56,10 @@ namespace {
 		     "  -ftrapv, -fwrapv    whether integer arithmetic that overflows stops the\n"
 		     "                      program or wraps; the default is to stop it with\n"
 		     "                      -O0 and to wrap otherwise.  -fno-trapv is -fwrapv\n"
+		     "  --check-std-post, --no-check-std-post\n"
+		     "                      whether Post conditions in prelude/std functions\n"
+		     "                      are checked inside the callee; the default is to\n"
+		     "                      check with -O0 and assume-only otherwise\n"
 		     "  --target=triple     the target, such as aarch64-linux-gnu; the default\n"
 		     "                      is the machine the compiler runs on\n"
 		     "  -march=cpu, -mcpu=cpu\n"
@@ -179,6 +183,7 @@ int main( int argc, char **argv ) {
 	auto compile_options = daw::basically::compile::compile_options( );
 	// Decided by the optimization level when no option says
 	auto trap_overflow = std::optional<bool>( );
+	auto check_std_post = std::optional<bool>( );
 	auto const_eval_limit = std::chrono::seconds( 10 );
 	char const *path = nullptr;
 	auto import_dirs = std::vector<std::string>( );
@@ -229,6 +234,10 @@ int main( int argc, char **argv ) {
 			trap_overflow = true;
 		} else if( arg == "-fwrapv" or arg == "-fno-trapv" ) {
 			trap_overflow = false;
+		} else if( arg == "--check-std-post" ) {
+			check_std_post = true;
+		} else if( arg == "--no-check-std-post" ) {
+			check_std_post = false;
 		} else if( arg.starts_with( "--target=" ) ) {
 			options.target = value( arg, "--target=" );
 		} else if( arg.starts_with( "-march=" ) ) {
@@ -285,6 +294,7 @@ int main( int argc, char **argv ) {
 		return usage( );
 	}
 	compile_options.trap_overflow = trap_overflow.value_or( options.optimize == OptimizeLevel::O0 );
+	compile_options.check_std_post = check_std_post.value_or( options.optimize == OptimizeLevel::O0 );
 	// As with clang, --emit-llvm writes IR whether or not -S or -c is given
 	options.kind = ir ? OutputKind::IR : assembly ? OutputKind::Assembly
 	             : object ? OutputKind::Object : OutputKind::Executable;
@@ -340,9 +350,6 @@ int main( int argc, char **argv ) {
 		options.on_certain_violation = [&]( daw::basically::compile::certain_violation const &found ) {
 			auto message = std::string( found.is_error ? "the program always ends with an error that nothing catches"
 			                                           : "the program always stops at a precondition violation" );
-			if( not found.is_only ) {
-				message += ", this one if nothing else stops it first";
-			}
 			if( not found.what.empty( ) ) {
 				message += ": " + found.what;
 			}

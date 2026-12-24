@@ -1,4 +1,4 @@
-' EXPECT: error it reached a precondition violation (Pre)
+' EXPECT: error it reached a precondition violation: Pre( n > 0 ) failed in Positive
 function Positive( n as Int32 ) as Int32
 	Pre( n > 0 )
 	return n

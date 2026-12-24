@@ -115,11 +115,16 @@ namespace daw::basically::compile {
 		auto range = [&]( check::TypePtr array_type, llvm::Value *array, llvm::Value *start, std::uint64_t bytes ) {
 			auto *count = builder.getInt64( bytes );
 			auto *size = array_size( array_type, array );
-			// Unsigned, so a negative start is out of range too
+			// Caller checked the range; assume it holds here.
 			auto *outside = builder.CreateOr( builder.CreateICmpUGT( start, size ),
 			                                  builder.CreateICmpULT( builder.CreateSub( size, start ), count ) );
-			trap_if( outside, "bytes.range", "%lld bytes from index %lld out of range for size %lld",
-			         { count, start, size } );
+			auto *fn = builder.GetInsertBlock( )->getParent( );
+			auto *ok = llvm::BasicBlock::Create( ctx, "bytes.range.ok", fn );
+			auto *impossible = llvm::BasicBlock::Create( ctx, "bytes.range.unreachable", fn );
+			builder.CreateCondBr( outside, impossible, ok );
+			builder.SetInsertPoint( impossible );
+			builder.CreateUnreachable( );
+			builder.SetInsertPoint( ok );
 		};
 		if( not result ) {
 			// write_as

@@ -2027,6 +2027,26 @@ namespace daw::basically::parser {
 			return token.type == LexTypes::Function and to_upper_ascii( token.part ) == "MACRO";
 		}
 
+		[[nodiscard]] constexpr std::string tokens_text( lexer_range const &before, lexer_range const &after ) {
+			auto const count = before.size( ) - after.size( );
+			std::string text;
+			LexValue const *prev = nullptr;
+			for( std::size_t i = 0; i < count; ++i ) {
+				auto const &tok = before[i];
+				if( tok.type == LexTypes::EndOfLine ) {
+					continue;
+				}
+				if( prev ) {
+					if( tok.line != prev->line or tok.column > prev->column + prev->part.size( ) ) {
+						text.push_back( ' ' );
+					}
+				}
+				text += tok.part;
+				prev = &tok;
+			}
+			return text;
+		}
+
 		constexpr void parse_contracts( lexer_range &lex_parts, parser_state &state,
 		                                ast::ASTNodeStatementFunctionUser &func ) {
 			while( true ) {
@@ -2038,7 +2058,9 @@ namespace daw::basically::parser {
 				}
 				auto const line = lex_parts[0].line;
 				lex_parts.remove_prefix( 2 );
+				auto const before_cond = lex_parts;
 				auto condition = parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
+				auto cond_text = tokens_text( before_cond, lex_parts );
 				locate( condition, line, state );
 				ast::ASTNodeExpressionPtr message{ };
 				std::vector<ast::ASTNodeExpressionPtr> message_args{ };
@@ -2054,7 +2076,8 @@ namespace daw::basically::parser {
 				expect( lex_parts, LexTypes::RightBracket, "Expected ) after contract condition" );
 				expect_end_of_statement( lex_parts );
 				func.contracts.push_back(
-				  { std::move( condition ), post, std::move( message ), std::move( message_args ) } );
+				  { std::move( condition ), post, std::move( message ), std::move( message_args ),
+				    std::move( cond_text ) } );
 			}
 		}
 
@@ -2450,9 +2473,40 @@ namespace daw::basically::parser {
 					locate( alias, line, state );
 					alias->access = access;
 					result->aliases.push_back( std::move( alias ) );
+				} else if( is_word( lex_parts[0], "INVARIANT" ) and lex_parts[1].type == LexTypes::LeftBracket ) {
+					daw_fail_if( access != ast::Access::Default or is_cache or is_unsafe or is_cold,
+					             "Invariant does not take access, CACHE, COLD or UNSAFE modifiers" );
+					auto const line = lex_parts[0].line;
+					lex_parts.remove_prefix( 2 );
+					auto const before_cond = lex_parts;
+					auto condition = parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
+					auto cond_text = tokens_text( before_cond, lex_parts );
+					locate( condition, line, state );
+					ast::ASTNodeExpressionPtr message{ };
+					std::vector<ast::ASTNodeExpressionPtr> message_args{ };
+					if( accept( lex_parts, LexTypes::Comma ) ) {
+						message = parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
+						locate( message, line, state );
+						while( accept( lex_parts, LexTypes::Comma ) ) {
+							auto arg = parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
+							locate( arg, line, state );
+							message_args.push_back( std::move( arg ) );
+						}
+					}
+					expect( lex_parts, LexTypes::RightBracket, "Expected ) after invariant condition" );
+					expect_end_of_statement( lex_parts );
+					if( not result->invariant_fn ) {
+						result->invariant_fn = daw::make_unique<ast::ASTNodeStatementFunctionUser>( "$invariant" );
+						result->invariant_fn->access = ast::Access::Private;
+						result->invariant_fn->line = line;
+						result->invariant_fn->file = state.file;
+					}
+					result->invariant_fn->contracts.push_back(
+					  { std::move( condition ), true, std::move( message ), std::move( message_args ),
+					    std::move( cond_text ) } );
 				} else {
 					impl::do_error(
-					  "Only VAR, CONST, ALIAS, FUNCTION and OPERATOR are allowed in a CLASS" );
+					  "Only VAR, CONST, ALIAS, FUNCTION, OPERATOR and INVARIANT are allowed in a CLASS" );
 				}
 			}
 			expect_end_of_statement( lex_parts );

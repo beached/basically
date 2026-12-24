@@ -1334,6 +1334,22 @@ namespace daw::basically::compile {
 				args.push_back( m.array_method == ast::ArrayMethod::Clear ? zero : int_arg( n ) );
 			}
 			builder.CreateCall( resize_functions.at( t ), args );
+			auto *fn = builder.GetInsertBlock( )->getParent( );
+			auto assume_eq = [&]( llvm::Value *actual, llvm::Value *expected ) {
+				auto *ok = llvm::BasicBlock::Create( ctx, "resize.post.ok", fn );
+				auto *impossible = llvm::BasicBlock::Create( ctx, "resize.post.unreachable", fn );
+				builder.CreateCondBr( builder.CreateICmpEQ( actual, expected ), ok, impossible );
+				builder.SetInsertPoint( impossible );
+				builder.CreateUnreachable( );
+				builder.SetInsertPoint( ok );
+			};
+			if( t->rank == 1U ) {
+				assume_eq( array_size( t, array ), args[1] );
+			} else {
+				for( unsigned n = 0; n < t->rank; ++n ) {
+					assume_eq( array_extent( t, array, n ), args[n + 1U] );
+				}
+			}
 			return nullptr;
 		}
 		case ast::ArrayMethod::Reserve: {

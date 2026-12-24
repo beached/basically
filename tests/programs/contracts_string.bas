@@ -47,5 +47,9 @@ function Main( args as String[] ) as Int32
 	if parsed.count <> 2 or n <> 42 then
 		return 7
 	endif
+	var units = ascii.code_units( )
+	if units.find( units[1] ).value_or( -1 ) <> 1 then
+		return 8
+	endif
 	return 0
 endfunction

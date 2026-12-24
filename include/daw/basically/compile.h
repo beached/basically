@@ -31,6 +31,10 @@ namespace daw::basically::compile {
 		/// Whether integer arithmetic whose result does not fit is a precondition
 		/// violation, as with -ftrapv.  Otherwise it wraps
 		bool trap_overflow = true;
+		/// Whether Post conditions in prelude/std functions are checked at runtime
+		/// inside the callee (callers still assume them). Default: true at -O0,
+		/// false at -O1+.
+		bool check_std_post = true;
 		/// Whether a precondition violation prints what it was and where before it
 		/// stops the program
 		bool trap_messages = true;

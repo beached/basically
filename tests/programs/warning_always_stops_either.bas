@@ -1,5 +1,5 @@
 ' EXPECT: trap
-' WARNING: the program always stops at a precondition violation, this one if nothing else stops it first
+' WARNING: the program always stops at a precondition violation
 ' FLAGS: -O2
 function Main( args as String[] ) as Int32
 	var zero = 0

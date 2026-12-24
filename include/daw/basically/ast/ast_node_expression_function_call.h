@@ -49,6 +49,8 @@ namespace daw::basically::ast {
 		/// decided by types, as one on IS is
 		bool known_from_types = false;
 		bool shuffles_two = false;
+		/// Set by the checking pass for old( expr ) inside a Post contract.
+		bool is_contract_old = false;
 		/// Set by the checking pass when the name is a variable whose class has
 		/// an OPERATOR (): the call as a method call named () on it, which has
 		/// the arguments.  Everything after checking uses it in place of this

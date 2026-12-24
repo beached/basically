@@ -18,6 +18,13 @@ namespace daw::basically::ast {
 			// A variable's OPERATOR ()
 			return object_call->generate_code( state );
 		}
+		if( is_contract_old ) {
+			auto *slot = state.old_values.at( this );
+			if( check::passed_by_pointer( checked_type ) ) {
+				return slot;
+			}
+			return state.builder.CreateLoad( state.llvm_type( checked_type ), slot, "old" );
+		}
 		if( constructs or ( checked_type and check::is_object( checked_type ) ) ) {
 			return state.object_temporary( *this );
 		}

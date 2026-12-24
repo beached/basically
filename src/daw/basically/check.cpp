@@ -606,6 +606,26 @@ namespace daw::basically::check {
 					prepare( *o->m_func );
 					copy->append_operator( std::move( o ) );
 				}
+				if( generic.invariant_fn ) {
+					auto cloned = daw::make_unique<ASTNodeStatementFunctionUser>( "$invariant" );
+					cloned->access = ast::Access::Private;
+					cloned->line = generic.invariant_fn->line;
+					cloned->file = generic.invariant_fn->file;
+					cloned->type_bindings = copy->type_bindings;
+					cloned->is_unsafe = of_handle;
+					cloned->owner = copy.get( );
+					for( auto const &ic : generic.invariant_fn->contracts ) {
+						std::vector<ASTNodeExpressionPtr> cloned_args{ };
+						cloned_args.reserve( ic.message_args.size( ) );
+						for( auto const &arg : ic.message_args ) {
+							cloned_args.push_back( clone_node( arg ) );
+						}
+						cloned->contracts.push_back(
+						  { clone_node( ic.condition ), true, clone_node( ic.message ), std::move( cloned_args ),
+						    ic.condition_text } );
+					}
+					copy->invariant_fn = std::move( cloned );
+				}
 				auto const &decl = *copy;
 				prog.function_classes.push_back( std::move( copy ) );
 				auto const t = prog.types.get_class( decl, full );
@@ -832,6 +852,25 @@ namespace daw::basically::check {
 				}
 				return true;
 			}
+
+			[[nodiscard]] static bool is_old( std::string_view name ) {
+				constexpr std::string_view word = "old";
+				if( name.size( ) != word.size( ) ) {
+					return false;
+				}
+				for( std::size_t n = 0; n < word.size( ); ++n ) {
+					auto const c = name[n];
+					if( ( c >= 'A' and c <= 'Z' ? static_cast<char>( c - 'A' + 'a' ) : c ) != word[n] ) {
+						return false;
+					}
+				}
+				return true;
+			}
+
+			bool in_contract_clause = false;
+			bool in_contract_post = false;
+			bool in_contract_old = false;
+			std::set<ASTNodeStatementClass const *> invariant_checked{ };
 
 			[[nodiscard]] static ASTNodeStatementVar *find_member( class_info const &ci,
 			                                                       std::string_view name ) {
@@ -1337,6 +1376,17 @@ namespace daw::basically::check {
 					                                     c.name ) );
 					ci.members.push_back( v.get( ) );
 					prog.member_of[v.get( )] = &ci;
+				}
+				if( c.invariant_fn ) {
+					c.invariant_fn->owner = &c;
+					auto const here = impl::location_scope( c.invariant_fn->line, c.invariant_fn->file );
+					fail_if( c.layout == ClassLayout::Union,
+					         std::format( "CLASS {}: a LAYOUT UNION class cannot have an Invariant", c.name ) );
+					for( auto const &v : c.variables ) {
+						fail_if( v->access != Access::Private,
+						         std::format( "CLASS {}: Invariant requires member VAR {} to be PRIVATE",
+						                      c.name, v->identifier->identifier_name ) );
+					}
 				}
 				for( auto const &fn : c.functions ) {
 					auto *f = dynamic_cast<ASTNodeStatementFunctionUser *>( fn.get( ) );
@@ -3778,7 +3828,10 @@ namespace daw::basically::check {
 			// constructor-Pre self rules and direct no-mutation rules.
 			void collect_contract_expr( std::vector<ASTNodeStatementFunctionParam const *> &parameters,
 			                            ASTNodeExpression const &e,
-			                            ASTNodeStatementFunctionUser const *scope_fn, bool allow_self ) {
+			                            ASTNodeStatementFunctionUser const *scope_fn, bool allow_self,
+			                            std::vector<ASTNodeExpressionFunctionCall const *> *old_exprs = nullptr,
+			                            ASTNodeStatementFunctionParam const *result_param = nullptr,
+			                            bool inside_old = false ) {
 				if( dynamic_cast<ASTNodeExpressionValue const *>( &e ) or
 				    dynamic_cast<ASTNodeExpressionValueEnum const *>( &e ) or
 				    dynamic_cast<ASTNodeExpressionConstantObject const *>( &e ) ) {
@@ -3786,17 +3839,25 @@ namespace daw::basically::check {
 				}
 				if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( &e ); r ) {
 					if( r->value ) {
-						collect_contract_expr( parameters, *r->value, scope_fn, allow_self );
+						collect_contract_expr( parameters, *r->value, scope_fn, allow_self, old_exprs, result_param,
+						                       inside_old );
 					}
 					return;
 				}
 				if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &e ) ) {
+					if( inside_old and result_param and id->declaration == result_param ) {
+						fail( "old( ) cannot read Result" );
+					}
 					if( auto const *p = dynamic_cast<ASTNodeStatementFunctionParam const *>( id->declaration ) ) {
-						parameters.push_back( p );
+						if( not inside_old ) {
+							parameters.push_back( p );
+						}
 						return;
 					}
 					if( id->declaration == scope_fn or prog.member_of.contains( id->declaration ) ) {
-						fail_if( not allow_self, "A constructor's Pre cannot read self or its members" );
+						fail_if( not allow_self,
+						         inside_old ? "old( ) in a constructor's Post cannot read self or its members"
+						                    : "A constructor's Pre cannot read self or its members" );
 					}
 					return;
 				}
@@ -3804,83 +3865,112 @@ namespace daw::basically::check {
 					fail( "Pre and Post cannot mutate variables or parameters" );
 				}
 				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ) ) {
-					collect_contract_expr( parameters, *b->expression, scope_fn, allow_self );
+					collect_contract_expr( parameters, *b->expression, scope_fn, allow_self, old_exprs, result_param,
+					                       inside_old );
 					return;
 				}
 				if( auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e ) ) {
 					if( op->left ) {
-						collect_contract_expr( parameters, *op->left, scope_fn, allow_self );
+						collect_contract_expr( parameters, *op->left, scope_fn, allow_self, old_exprs, result_param,
+						                       inside_old );
 					}
-					collect_contract_expr( parameters, *op->right, scope_fn, allow_self );
+					collect_contract_expr( parameters, *op->right, scope_fn, allow_self, old_exprs, result_param,
+					                       inside_old );
 					return;
 				}
 				if( auto const *c = dynamic_cast<ASTNodeExpressionConvert const *>( &e ) ) {
-					collect_contract_expr( parameters, *c->expression, scope_fn, allow_self );
+					collect_contract_expr( parameters, *c->expression, scope_fn, allow_self, old_exprs, result_param,
+					                       inside_old );
 					return;
 				}
 				if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( &e ) ) {
-					collect_contract_expr( parameters, *m->object, scope_fn, allow_self );
+					collect_contract_expr( parameters, *m->object, scope_fn, allow_self, old_exprs, result_param,
+					                       inside_old );
 					return;
 				}
 				if( auto const *m = dynamic_cast<ASTNodeExpressionMethodCall const *>( &e ) ) {
 					if( m->object_call ) {
-						collect_contract_expr( parameters, *m->object_call, scope_fn, allow_self );
+						collect_contract_expr( parameters, *m->object_call, scope_fn, allow_self, old_exprs,
+						                       result_param, inside_old );
 						return;
 					}
 					fail_if( m->array_method != ArrayMethod::None and changes_array( m->array_method ),
 					         "Pre and Post cannot mutate variables or parameters" );
-					collect_contract_expr( parameters, *m->object, scope_fn, allow_self );
+					collect_contract_expr( parameters, *m->object, scope_fn, allow_self, old_exprs, result_param,
+					                       inside_old );
 					for( auto const &arg : m->params ) {
-						collect_contract_expr( parameters, *arg, scope_fn, allow_self );
+						collect_contract_expr( parameters, *arg, scope_fn, allow_self, old_exprs, result_param,
+						                       inside_old );
 					}
 					return;
 				}
 				if( auto const *fc = dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e ) ) {
+					if( fc->is_contract_old ) {
+						if( old_exprs ) {
+							old_exprs->push_back( fc );
+						}
+						bool const old_allow_self = allow_self and not( scope_fn and scope_fn->is_constructor );
+						collect_contract_expr( parameters, *fc->params[0], scope_fn, old_allow_self, nullptr,
+						                       result_param, true );
+						return;
+					}
 					if( fc->object_call ) {
-						collect_contract_expr( parameters, *fc->object_call, scope_fn, allow_self );
+						collect_contract_expr( parameters, *fc->object_call, scope_fn, allow_self, old_exprs,
+						                       result_param, inside_old );
 						return;
 					}
 					if( fc->target and fc->target->owner and not fc->constructs ) {
-						fail_if( not allow_self, "A constructor's Pre cannot read self or its members" );
+						fail_if( not allow_self,
+						         inside_old ? "old( ) in a constructor's Post cannot read self or its members"
+						                    : "A constructor's Pre cannot read self or its members" );
 					}
 					for( auto const &arg : fc->params ) {
-						collect_contract_expr( parameters, *arg, scope_fn, allow_self );
+						collect_contract_expr( parameters, *arg, scope_fn, allow_self, old_exprs, result_param,
+						                       inside_old );
 					}
 					return;
 				}
 				if( auto const *c = dynamic_cast<ASTNodeExpressionCall const *>( &e ) ) {
 					if( c->object_call ) {
-						collect_contract_expr( parameters, *c->object_call, scope_fn, allow_self );
+						collect_contract_expr( parameters, *c->object_call, scope_fn, allow_self, old_exprs,
+						                       result_param, inside_old );
 						return;
 					}
-					collect_contract_expr( parameters, *c->callee, scope_fn, allow_self );
+					collect_contract_expr( parameters, *c->callee, scope_fn, allow_self, old_exprs, result_param,
+					                       inside_old );
 					for( auto const &arg : c->params ) {
-						collect_contract_expr( parameters, *arg, scope_fn, allow_self );
+						collect_contract_expr( parameters, *arg, scope_fn, allow_self, old_exprs, result_param,
+						                       inside_old );
 					}
 					return;
 				}
 				if( auto const *i = dynamic_cast<ASTNodeExpressionIndex const *>( &e ) ) {
-					collect_contract_expr( parameters, *i->target, scope_fn, allow_self );
+					collect_contract_expr( parameters, *i->target, scope_fn, allow_self, old_exprs, result_param,
+					                       inside_old );
 					for( auto const &index : i->indices ) {
-						collect_contract_expr( parameters, *index, scope_fn, allow_self );
+						collect_contract_expr( parameters, *index, scope_fn, allow_self, old_exprs, result_param,
+						                       inside_old );
 					}
 					return;
 				}
 				if( auto const *a = dynamic_cast<ASTNodeExpressionArrayLiteral const *>( &e ) ) {
 					for( auto const &elem : a->elements ) {
-						collect_contract_expr( parameters, *elem, scope_fn, allow_self );
+						collect_contract_expr( parameters, *elem, scope_fn, allow_self, old_exprs, result_param,
+						                       inside_old );
 					}
 					return;
 				}
 				if( auto const *t = dynamic_cast<ASTNodeExpressionIsType const *>( &e ) ) {
-					collect_contract_expr( parameters, *t->expression, scope_fn, allow_self );
+					collect_contract_expr( parameters, *t->expression, scope_fn, allow_self, old_exprs, result_param,
+					                       inside_old );
 					return;
 				}
 				if( auto const *l = dynamic_cast<ASTNodeExpressionLambda const *>( &e ) ) {
 					if( auto const *lc = lambda_class_of( l->checked_type ); lc ) {
 						for( auto const &cap : lc->captures ) {
 							if( cap.source ) {
-								collect_contract_expr( parameters, *cap.source, scope_fn, allow_self );
+								collect_contract_expr( parameters, *cap.source, scope_fn, allow_self, old_exprs,
+								                       result_param, inside_old );
 							}
 						}
 					}
@@ -3988,6 +4078,15 @@ namespace daw::basically::check {
 					return true;
 				}
 				if( auto const *fc = dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e );
+				    fc and fc->is_contract_old and fc->params.size( ) == 1U ) {
+					if( is_object( fc->checked_type ) ) {
+						return false;
+					}
+					bool old_string_size = false;
+					bool const ok = is_assumable_contract_expr( *fc->params[0], old_string_size, scope_fn, visiting );
+					return ok and not old_string_size;
+				}
+				if( auto const *fc = dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e );
 				    fc and not fc->object_call and fc->target and fc->target->intrinsic == "has_boxed" and
 				    fc->params.size( ) == 1U ) {
 					return is_assumable_contract_expr( *fc->params[0], uses_string_size, scope_fn, visiting );
@@ -4044,13 +4143,13 @@ namespace daw::basically::check {
 				return false;
 			}
 
-			void check_contracts( ASTNodeStatementFunctionUser &f, bool post ) {
+			void check_contracts( ASTNodeStatementFunctionUser &f, bool post, bool is_invariant = false ) {
 				for( auto &c : f.contracts ) {
 					if( c.post != post ) {
 						continue;
 					}
 					auto const here = impl::location_scope( c.condition->line, c.condition->file );
-					fail_if( f.is_destructor or lambda_class_of( f ),
+					fail_if( not is_invariant and ( f.is_destructor or lambda_class_of( f ) ),
 					         "Contracts require a named function, method, constructor or operator" );
 					ctx->scopes.emplace_back( );
 					// Constant specializations rename the argument and put a CONST
@@ -4061,17 +4160,22 @@ namespace daw::basically::check {
 							declare( p->name.substr( prefix.size( ) ), p.get( ) );
 						}
 					}
-					if( post and f.checked_result_type ) {
+					if( post and not is_invariant and f.checked_result_type ) {
 						if( not f.contract_result ) {
 							f.contract_result = daw::make_unique<ASTNodeStatementFunctionParam>( "Result" );
 							f.contract_result->checked_type = f.checked_result_type;
 						}
 						declare( f.contract_result->name, f.contract_result.get( ) );
 					}
-					bool const allow_self = not( f.is_constructor and not post );
+					bool const allow_self = is_invariant or not( f.is_constructor and not post );
 					auto const boolean = prog.types.get( "Boolean" );
-					fail_if( check_expr( *c.condition, boolean ) != boolean, "Pre and Post require a Boolean" );
-					collect_contract_expr( c.parameters, *c.condition, &f, allow_self );
+					bool const saved_clause = std::exchange( in_contract_clause, true );
+					bool const saved_post = std::exchange( in_contract_post, post and not is_invariant );
+					bool const saved_old = std::exchange( in_contract_old, false );
+					fail_if( check_expr( *c.condition, boolean ) != boolean,
+					         is_invariant ? "Invariant requires a Boolean" : "Pre and Post require a Boolean" );
+					collect_contract_expr( c.parameters, *c.condition, &f, allow_self, &c.old_exprs,
+					                       f.contract_result.get( ) );
 					std::vector<ASTNodeStatementFunctionUser const *> visiting{ &f };
 					bool uses_string_size = false;
 					c.assumable = is_assumable_contract_expr( *c.condition, uses_string_size, &f, visiting );
@@ -4101,10 +4205,32 @@ namespace daw::basically::check {
 						c.format = c.message_args.empty( ) ? units : std::move( format );
 						for( auto const &arg : c.message_args ) {
 							check_int64( *arg, "contract message argument" );
-							collect_contract_expr( c.message_parameters, *arg, &f, allow_self );
+							collect_contract_expr( c.message_parameters, *arg, &f, allow_self, &c.message_old_exprs,
+							                       f.contract_result.get( ) );
 						}
 					}
+					in_contract_clause = saved_clause;
+					in_contract_post = saved_post;
+					in_contract_old = saved_old;
 					ctx->scopes.pop_back( );
+				}
+			}
+
+			void check_all_invariants( ) {
+				for( auto &[t, ci] : prog.classes ) {
+					if( not ci.decl->invariant_fn or invariant_checked.contains( ci.decl ) or
+					    prog.incomplete.contains( t ) ) {
+						continue;
+					}
+					auto &inv = *ci.decl->invariant_fn;
+					inv.owner = ci.decl;
+					invariant_checked.insert( ci.decl );
+					auto context = function_context{ &inv, false };
+					auto *saved = std::exchange( ctx, &context );
+					ctx->scopes.emplace_back( );
+					check_contracts( inv, true, true );
+					ctx->scopes.pop_back( );
+					ctx = saved;
 				}
 			}
 
@@ -4126,6 +4252,9 @@ namespace daw::basically::check {
 				auto context = function_context{
 				  &f, not f.result_type and not f.is_constructor and not f.is_destructor };
 				auto *saved = std::exchange( ctx, &context );
+				bool const saved_clause = std::exchange( in_contract_clause, false );
+				bool const saved_post = std::exchange( in_contract_post, false );
+				bool const saved_old = std::exchange( in_contract_old, false );
 				ctx->scopes.emplace_back( );
 				if( auto const *lc = lambda_class_of( f ); lc ) {
 					// The variables it captures, which its body uses by name
@@ -4142,6 +4271,9 @@ namespace daw::basically::check {
 				check_contracts( f, false );
 				check_stmt( *f.body );
 				check_contracts( f, true );
+				in_contract_clause = saved_clause;
+				in_contract_post = saved_post;
+				in_contract_old = saved_old;
 				ctx = saved;
 				states[&f] = CheckState::Done;
 				prog.functions.push_back( &f );
@@ -5321,6 +5453,17 @@ namespace daw::basically::check {
 				if( call.object_call ) {
 					return check_expr( *call.object_call, hint );
 				}
+				if( in_contract_clause and not call.constructed and is_old( call.identifier ) ) {
+					fail_if( not in_contract_post, "old( ) can only be used in Post" );
+					fail_if( in_contract_old, "old( ) cannot be nested" );
+					fail_if( call.params.size( ) != 1U, "old( ) takes one expression" );
+					bool const prev_old = std::exchange( in_contract_old, true );
+					auto const t = check_expr( *call.params[0], hint );
+					in_contract_old = prev_old;
+					fail_if( not t, "old( ) needs an expression with a value" );
+					call.is_contract_old = true;
+					return t;
+				}
 				if( auto const dot = call.identifier.rfind( '.' );
 				    dot != std::string::npos and is_integer_type_function( std::string_view( call.identifier ).substr( dot + 1 ) ) ) {
 					// T.try_from( n ), of a type that T stands for
@@ -6335,6 +6478,7 @@ namespace daw::basically::check {
 						(void)compute_copyable( ci );
 					}
 				}
+				check_all_invariants( );
 				analyse_throws( );
 				analyse_changes( );
 				restrict_lambda_copies( );
@@ -10538,8 +10682,34 @@ namespace daw::basically::check {
 						for( auto const &arg : c.message_args ) {
 							validate_contract_expr( arg.get( ), pure_ok, pure_visiting );
 						}
+						auto check_old_copyable = [&]( ASTNodeExpressionFunctionCall const *old_call ) {
+							if( is_object( old_call->checked_type ) ) {
+								fail_if( not type_copyable( old_call->checked_type ),
+								         std::format( "old( ) cannot capture {} because it cannot be copied",
+								                      type_name( old_call->checked_type ) ) );
+							}
+						};
+						for( auto const *old_call : c.old_exprs ) {
+							check_old_copyable( old_call );
+						}
+						for( auto const *old_call : c.message_old_exprs ) {
+							check_old_copyable( old_call );
+						}
 					}
 					check_contract_cycles( f );
+				}
+				for( auto const &[t, ci] : prog.classes ) {
+					if( not ci.decl->invariant_fn or not invariant_checked.contains( ci.decl ) ) {
+						continue;
+					}
+					for( auto const &c : ci.decl->invariant_fn->contracts ) {
+						auto const here = impl::location_scope( c.condition->line, c.condition->file );
+						validate_contract_expr( c.condition.get( ), pure_ok, pure_visiting );
+						for( auto const &arg : c.message_args ) {
+							validate_contract_expr( arg.get( ), pure_ok, pure_visiting );
+						}
+					}
+					check_contract_cycles( ci.decl->invariant_fn.get( ) );
 				}
 			}
 
@@ -11640,6 +11810,7 @@ namespace daw::basically::check {
 				for( auto &[t, ci] : prog.classes ) {
 					(void)compute_copyable( ci );
 				}
+				check_all_invariants( );
 				analyse_throws( );
 				analyse_changes( );
 				restrict_lambda_copies( );

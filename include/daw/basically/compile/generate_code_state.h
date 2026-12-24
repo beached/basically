@@ -168,11 +168,15 @@ namespace daw::basically::compile {
 		llvm::Value *contract_known_slot = nullptr;
 		/// True while emitting a Pre/Post contract condition or message argument.
 		bool in_contract = false;
+		/// Captured storage slots for old( expr ) nodes in Post contracts.
+		std::unordered_map<ast::ASTNodeExpressionFunctionCall const *, llvm::Value *> old_values{ };
 		check::program const *prog = nullptr;
 		/// The most bytes a local can have; see compile_options
 		std::uint64_t stack_limit = 65536;
 		/// What +, -, *, / and % do on overflow; see compile_options
 		bool trap_overflow = true;
+		/// Whether Post conditions in prelude/std functions are checked in the callee
+		bool check_std_post = true;
 		/// Whether precondition violations print what they are; see
 		/// compile_options
 		bool trap_messages = true;
@@ -551,6 +555,18 @@ namespace daw::basically::compile {
 		                     llvm::Value *result = nullptr,
 		                     std::vector<llvm::Value *> const *arguments = nullptr,
 		                     llvm::Value *me = nullptr );
+		/// Emits class Invariant( ... ) checks (assume == false) or assumptions
+		/// (assume == true) for object me of class cls.
+		void emit_invariants( ast::ASTNodeStatementClass const &cls, llvm::Value *me, bool assume,
+		                      bool is_caller = false );
+		/// Evaluates old( expr ) values for Post contracts (at callee entry when
+		/// arguments is null, or on the caller side before the call).
+		[[nodiscard]] std::vector<std::pair<ast::ASTNodeExpressionFunctionCall const *, llvm::Value *>>
+		capture_contract_old( ast::ASTNodeStatementFunctionUser const &f,
+		                      std::vector<llvm::Value *> const *arguments = nullptr,
+		                      llvm::Value *me = nullptr );
+		void restore_contract_old(
+		  std::vector<std::pair<ast::ASTNodeExpressionFunctionCall const *, llvm::Value *>> const &saved );
 		/// Reads String.size() without invoking count_chars(): returns { known, size },
 		/// where known is true for ASCII strings and cached non-ASCII strings.
 		[[nodiscard]] std::pair<llvm::Value *, llvm::Value *> known_string_size( llvm::Value *text );
@@ -645,7 +661,7 @@ namespace daw::basically::compile {
 		/// The name is of the check, and what is the message, when the name does
 		/// not say enough
 		void trap_if( llvm::Value *condition, daw::string_view name, std::string const &what = { },
-		              std::vector<llvm::Value *> const &numbers = { } );
+		              std::vector<llvm::Value *> const &numbers = { }, llvm::Value *at = nullptr );
 
 		/// Prints what a precondition violation is, and where, and stops the
 		/// program.  Does not end the block

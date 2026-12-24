@@ -6,6 +6,7 @@
 // Official repository: https://github.com/beached/basically
 //
 
+#include "daw/basically/ast/ast_node_statement_class.h"
 #include "daw/basically/ast/ast_node_statement_function_user.h"
 #include "daw/basically/ast/ast_node_statement_return.h"
 #include "daw/basically/check.h"
@@ -19,7 +20,12 @@ namespace daw::basically::ast {
 			(void)expression->generate_code( state );
 		}
 		if( not expression or gives_nothing ) {
-			state.emit_contracts( *state.current_function, true );
+			auto const *f = state.current_function;
+			state.emit_contracts( *f, true );
+			if( f->owner and f->owner->invariant_fn and
+			    ( f->is_constructor or ( not f->is_destructor and f->access != ast::Access::Private and f->mutates_me ) ) ) {
+				state.emit_invariants( *f->owner, state.current_me, false );
+			}
 			state.flush_temporaries( 0 );
 			state.emit_cleanups( 0 );
 			state.give_result( nullptr );
@@ -58,14 +64,24 @@ namespace daw::basically::ast {
 			} else {
 				state.generate_into( *expression, state.current_sret );
 			}
-			state.emit_contracts( *state.current_function, true, state.current_sret );
+			auto const *f = state.current_function;
+			state.emit_contracts( *f, true, state.current_sret );
+			if( f->owner and f->owner->invariant_fn and
+			    ( f->is_constructor or ( not f->is_destructor and f->access != ast::Access::Private and f->mutates_me ) ) ) {
+				state.emit_invariants( *f->owner, state.current_me, false );
+			}
 			state.flush_temporaries( 0 );
 			state.emit_cleanups( 0, skip );
 			state.give_result( nullptr );
 			return nullptr;
 		}
 		auto *value = state.generate_as( *expression, t );
-		state.emit_contracts( *state.current_function, true, value );
+		auto const *f = state.current_function;
+		state.emit_contracts( *f, true, value );
+		if( f->owner and f->owner->invariant_fn and
+		    ( f->is_constructor or ( not f->is_destructor and f->access != ast::Access::Private and f->mutates_me ) ) ) {
+			state.emit_invariants( *f->owner, state.current_me, false );
+		}
 		state.flush_temporaries( 0 );
 		state.emit_cleanups( 0 );
 		state.give_result( value );

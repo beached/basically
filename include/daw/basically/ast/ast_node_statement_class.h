@@ -12,6 +12,7 @@
 #include "ast_node_statement_const.h"
 #include "ast_node.h"
 #include "ast_node_statement_function.h"
+#include "ast_node_statement_function_user.h"
 #include "ast_node_statement_operator.h"
 #include "ast_node_statement_var.h"
 
@@ -48,6 +49,9 @@ namespace daw::basically::ast {
 		/// Its ALIASes.  A copy of a generic class uses those of the generic one,
 		/// with its own types
 		daw::vector<ASTNodeStatementAliasPtr> aliases{ };
+		/// Class Invariant( ... ) clauses, stored on a synthetic private scope
+		/// function so they share contract checking, validation and codegen
+		ASTNodeStatementFunctionUserPtr invariant_fn{ };
 		/// For a lambda's class, the class whose code it is in, or null
 		ASTNodeStatementClass const *enclosing = nullptr;
 		/// The names of a generic class's types: CLASS Name( of T, U ).  Only

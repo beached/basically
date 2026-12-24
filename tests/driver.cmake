@@ -303,17 +303,17 @@ foreach( level IN ITEMS 0 2 )
 	if( NOT result EQUAL 0 )
 		message( FATAL_ERROR "Could not compile contracts_guard.bas" )
 	endif()
-	expect_in( contracts.ll "Post failed in Checked" )
+	expect_in( contracts.ll "Post( Result <> 0 ) failed in Checked" )
 	file( READ "${WORK_DIR}/contracts.ll" content )
 	if( level EQUAL 0 )
-		expect_in( contracts.ll "Pre failed in Checked" )
+		expect_in( contracts.ll "Pre( d <> 0 ) failed in Checked" )
 		expect_in( contracts.ll "contract.unreachable:" )
 		if( content MATCHES "llvm.assume" )
 			message( FATAL_ERROR "Contracts should lower to conditional unreachable" )
 		endif()
 	else()
 		expect_in( contracts.ll "@\"Checked(" )
-		if( content MATCHES "Pre failed in Checked|-12345" )
+		if( content MATCHES "Pre\\( d <> 0 \\) failed in Checked|-12345" )
 			message( FATAL_ERROR "Redundant caller checks survived optimization" )
 		endif()
 	endif()
@@ -431,6 +431,77 @@ foreach( level IN ITEMS 0 2 )
 		endif()
 	endif()
 endforeach()
+
+# old() in Post, Array.resize post-assumption, and std.read_as/write_as caller
+# lifting eliminate redundant bounds checks at -O2 -fno-inline.
+foreach( level IN ITEMS 0 2 )
+	execute_process( COMMAND "${COMPILER}" --emit-llvm -O${level} -fno-inline -o contracts_old.ll
+	                         "${CMAKE_CURRENT_LIST_DIR}/programs/contracts_old.bas"
+	                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
+	if( NOT result EQUAL 0 )
+		message( FATAL_ERROR "Could not compile contracts_old.bas" )
+	endif()
+	file( READ "${WORK_DIR}/contracts_old.ll" content )
+	if( level EQUAL 0 )
+		expect_in( contracts_old.ll "pushbuf index %lld out of range for size %lld" )
+		expect_in( contracts_old.ll "bytes from index %lld out of range for size %lld" )
+	else()
+		expect_in( contracts_old.ll "@\"PushBuffer.push(Int32)\"" )
+		if( content MATCHES "pushbuf index %lld out of range|bytes from index %lld out of range" )
+			message( FATAL_ERROR "Redundant old()/resize/read_as checks survived optimization" )
+		endif()
+	endif()
+endforeach()
+
+# Class Invariant() is assumed on public method entry, eliminating internal
+# array bounds checks in BoundedList.last() at -O2 -fno-inline.
+execute_process( COMMAND "${COMPILER}" --emit-llvm -O2 -fno-inline -o contracts_invariant.ll
+                         "${CMAKE_CURRENT_LIST_DIR}/programs/contracts_invariant.bas"
+                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "Could not compile contracts_invariant.bas" )
+endif()
+file( READ "${WORK_DIR}/contracts_invariant.ll" content )
+string( REGEX MATCH "define[^\n]*@\"BoundedList\\.last\\(\\)\"[^\n]*\n([^}]*)}" last_def "${content}" )
+if( NOT last_def )
+	message( FATAL_ERROR "BoundedList.last definition missing in contracts_invariant.ll" )
+endif()
+if( last_def MATCHES "basically\\.violation" )
+	message( FATAL_ERROR "Redundant bounds check survived inside BoundedList.last despite Invariant" )
+endif()
+
+# --check-std-post / --no-check-std-post controls callee-side Post checks in
+# prelude/std functions (default: checked at -O0, assumed-only at -O1+).
+execute_process( COMMAND "${COMPILER}" --emit-llvm -O2 -fno-inline -o std_post_default.ll
+                         "${CMAKE_CURRENT_LIST_DIR}/programs/contracts_string.bas"
+                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "Could not compile contracts_string.bas at -O2" )
+endif()
+file( READ "${WORK_DIR}/std_post_default.ll" content )
+if( content MATCHES "Post\\( Result = -1 or \\( Result >= start and Result < size \\) \\) failed in __FindUnit" )
+	message( FATAL_ERROR "Stdlib callee Post check should be omitted by default at -O2" )
+endif()
+
+execute_process( COMMAND "${COMPILER}" --emit-llvm -O2 -fno-inline --check-std-post -o std_post_checked.ll
+                         "${CMAKE_CURRENT_LIST_DIR}/programs/contracts_string.bas"
+                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "Could not compile contracts_string.bas at -O2 --check-std-post" )
+endif()
+file( READ "${WORK_DIR}/std_post_checked.ll" content )
+expect_in( std_post_checked.ll "Post( Result = -1 or ( Result >= start and Result < size ) ) failed in __FindUnit" )
+
+execute_process( COMMAND "${COMPILER}" --emit-llvm -O0 --no-check-std-post -o std_post_disabled.ll
+                         "${CMAKE_CURRENT_LIST_DIR}/programs/contracts_string.bas"
+                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "Could not compile contracts_string.bas at -O0 --no-check-std-post" )
+endif()
+file( READ "${WORK_DIR}/std_post_disabled.ll" content )
+if( content MATCHES "Post\\( Result = -1 or \\( Result >= start and Result < size \\) \\) failed in __FindUnit" )
+	message( FATAL_ERROR "Stdlib callee Post check should be omitted with --no-check-std-post" )
+endif()
 
 expect_error( recursive_macro.bas [=[
 macro recurse( x as Int32 ) as Int32

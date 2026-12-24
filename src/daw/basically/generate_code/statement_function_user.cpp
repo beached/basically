@@ -6,6 +6,7 @@
 // Official repository: https://github.com/beached/basically
 //
 
+#include "daw/basically/ast/ast_node_statement_class.h"
 #include "daw/basically/ast/ast_node_statement_function_user.h"
 #include "daw/basically/check.h"
 #include "daw/basically/compile/generate_code_state.h"
@@ -1521,6 +1522,11 @@ namespace daw::basically::ast {
 		// at its ENDFUNCTION
 		state.debug_line( end_line );
 		state.emit_contracts( *this, false );
+		if( owner and owner->invariant_fn and not is_constructor and
+		    ( is_destructor or access != ast::Access::Private ) ) {
+			state.emit_invariants( *owner, state.current_me, true );
+		}
+		auto const saved_old = state.capture_contract_old( *this );
 		(void)body->generate_code( state );
 
 		if( not state.block_terminated( ) ) {
@@ -1535,6 +1541,7 @@ namespace daw::basically::ast {
 				                " can reach its end without a RETURN" );
 			}
 		}
+		state.restore_contract_old( saved_old );
 		state.scopes.clear( );
 		state.current_function = nullptr;
 		state.current_me = nullptr;
