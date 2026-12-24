@@ -60,7 +60,7 @@ namespace daw::basically::ast {
 			}
 			// A member function called by name runs on self
 			return state.call( *target, args, target->owner ? state.current_me : nullptr, nullptr,
-			                   state.current_function );
+			                   state.current_function, is_noinline_call );
 		}
 		// The name is a type: Type() is its default value, and Type( value )
 		// converts value implicitly

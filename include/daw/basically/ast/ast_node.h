@@ -49,6 +49,9 @@ namespace daw::basically::ast {
 		/// For a statement written _ = expression, whose value is meant to be
 		/// ignored
 		bool is_discarded = false;
+		/// For a call written std.optimization.noinline( call ), which is never
+		/// inlined
+		bool is_noinline_call = false;
 
 		explicit ASTNode( ) = default;
 		constexpr virtual ~ASTNode( ) = default;
@@ -105,6 +108,7 @@ namespace daw::basically::ast {
 		copy->line = p->line;
 		copy->file = p->file;
 		copy->is_discarded = p->is_discarded;
+		copy->is_noinline_call = p->is_noinline_call;
 		auto *typed = dynamic_cast<T *>( copy.get( ) );
 		daw_fail_if( not typed, "Clone produced a different kind of node" );
 		(void)copy.release( );

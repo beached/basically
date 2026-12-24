@@ -3444,7 +3444,7 @@ namespace daw::basically::check {
 					fail_if( not element or t->rank != 1 or
 					           not( is_numeric( element ) or is_boolean( element ) or
 					                element == prog.types.get( "Byte" ) or element == prog.types.get( "Char8" ) ),
-					         "std.expert.will_write_promise needs a one-dimensional array of numbers, Booleans, Bytes or Char8s" );
+					         "std.optimization.will_write_promise needs a one-dimensional array of numbers, Booleans, Bytes or Char8s" );
 					return;
 				}
 				if( name == "array_address" ) {
@@ -5688,7 +5688,7 @@ namespace daw::basically::check {
 				}
 				call.target = specialize( *target, args );
 				fail_if( call.target->intrinsic == "will_write_promise" and statement_expression != &call,
-				         "std.expert.will_write_promise must be a standalone statement" );
+				         "std.optimization.will_write_promise must be a standalone statement" );
 				return call.target->checked_result_type;
 			}
 
@@ -8530,7 +8530,43 @@ namespace daw::basically::check {
 				         "value of a SWITCH whose CASEs are types" );
 				e.checked_type = t;
 				require_unsafe_for( t );
+				if( e.is_noinline_call ) {
+					mark_noinline_call( e );
+				}
 				return t;
+			}
+
+			/// std.optimization.noinline( e ): e has to call a function, and the
+			/// mark moves to the node that makes the call
+			void mark_noinline_call( ASTNodeExpression &e ) {
+				auto *node = &e;
+				ASTNodeStatementFunction const *target = nullptr;
+				while( node ) {
+					if( auto *b = dynamic_cast<ASTNodeExpressionBracketed *>( node ); b ) {
+						node = b->expression.get( );
+					} else if( auto *f = dynamic_cast<ASTNodeExpressionFunctionCall *>( node ); f ) {
+						if( not f->object_call ) {
+							target = f->is_contract_old ? nullptr : f->target;
+							break;
+						}
+						node = f->object_call.get( );
+					} else if( auto *m = dynamic_cast<ASTNodeExpressionMethodCall *>( node ); m ) {
+						if( not m->object_call ) {
+							target = m->target;
+							break;
+						}
+						node = m->object_call.get( );
+					} else if( auto *call = dynamic_cast<ASTNodeExpressionCall *>( node ); call ) {
+						node = call->object_call.get( );
+					} else {
+						break;
+					}
+				}
+				fail_if( not target or target->intrinsic.starts_with( "llvm." ),
+				         "std.optimization.noinline needs a call of a function or a lambda.  This is not one, "
+				         "or is built into the compiler" );
+				fail_if( target->is_macro, "std.optimization.noinline cannot call a MACRO, which is always expanded" );
+				node->is_noinline_call = true;
 			}
 
 			/// A Handle is unsafe: it can only be used in an UNSAFE function
@@ -9446,7 +9482,7 @@ namespace daw::basically::check {
 				auto const *id = dynamic_cast<ASTNodeIdentifier const *>( call.params[0].get( ) );
 				auto *create = var ? dynamic_cast<ASTNodeExpressionIndex *>( var->rhs.get( ) ) : nullptr;
 				fail_if( not create or not create->created_element or not id or id->declaration != var,
-				         "std.expert.will_write_promise must immediately follow VAR of the same array made with T[count]" );
+				         "std.optimization.will_write_promise must immediately follow VAR of the same array made with T[count]" );
 				for( auto n : { 1U, 2U } ) {
 					auto const *arg = call.params[n].get( );
 					auto const *method = dynamic_cast<ASTNodeExpressionMethodCall const *>( arg );

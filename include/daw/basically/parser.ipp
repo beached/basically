@@ -706,6 +706,20 @@ namespace daw::basically::parser {
 			case LexTypes::Identifier: {
 				daw_fail_if( is_word( lex_parts[0], "_" ), "_ ignores a value, so it cannot be read" );
 				auto name = qualified_name( lex_parts, state, lex_parts.pop_front( ).part );
+				if( name == "std.optimization.noinline" and lex_parts[0].type == LexTypes::LeftBracket ) {
+					// Not a function, which would only be given the call's result.  It
+					// marks the call, which the checking pass makes sure it is
+					lex_parts.remove_prefix( );
+					auto const in_brackets = bracket_scope( state );
+					skip_newlines( lex_parts );
+					auto call = parse_expression<LexTypes::RightBracket>( lex_parts, state );
+					skip_newlines( lex_parts );
+					expect( lex_parts, LexTypes::RightBracket, "Expected ) after the call in std.optimization.noinline" );
+					call->line = state.statement_line;
+					call->file = state.file;
+					call->is_noinline_call = true;
+					return call;
+				}
 				if( name.starts_with( reflection_prefix ) and name != stack_trace_function and
 				    lex_parts[0].type == LexTypes::LeftBracket ) {
 					auto const query = name.substr( reflection_prefix.size( ) );
@@ -2616,7 +2630,16 @@ namespace daw::basically::parser {
 				if( is_cold ) {
 					lex_parts.remove_prefix( );
 				}
+				bool const is_noinline = is_word( lex_parts[0], "NOINLINE" );
+				if( is_noinline ) {
+					lex_parts.remove_prefix( );
+				}
 				bool const is_unsafe = accept( lex_parts, LexTypes::Unsafe );
+				daw_fail_if( is_noinline and lex_parts[0].type != LexTypes::Function and
+				               lex_parts[0].type != LexTypes::Operator,
+				             "NOINLINE is only for a FUNCTION or an OPERATOR with a body" );
+				daw_fail_if( is_noinline and is_macro_keyword( lex_parts[0] ),
+				             "A MACRO cannot be NOINLINE, as it is always expanded" );
 				daw_fail_if( lex_parts[0].type == LexTypes::Let,
 				             "LET is reserved.  Use VAR to declare a variable" );
 				daw_fail_if( is_cache and lex_parts[0].type != LexTypes::Var,
@@ -2638,6 +2661,7 @@ namespace daw::basically::parser {
 					auto func =
 					  parse_statement_function( lex_parts, state, access, is_unsafe, is_macro );
 					func->is_cold = is_cold;
+					func->is_noinline = is_noinline;
 					if( func->name.starts_with( '~' ) ) {
 						daw_fail_if( daw::string_view( func->name ).substr( 1 ) != name,
 						             "A destructor must be named after its class" );
@@ -2649,6 +2673,7 @@ namespace daw::basically::parser {
 					auto op =
 					  parse_statement_operator( lex_parts, state, false, is_unsafe, true );
 					op->m_func->access = access;
+					op->m_func->is_noinline = is_noinline;
 					result->append_operator( std::move( op ) );
 				} else if( lex_parts[0].type == LexTypes::Const ) {
 					daw_fail_if( is_unsafe, "UNSAFE only applies to functions" );
@@ -2870,7 +2895,8 @@ namespace daw::basically::parser {
 					}
 					at_start = false;
 				} else if( at_start and type != LexTypes::Private and type != LexTypes::Public and type != LexTypes::Unsafe and
-				           type != LexTypes::Cache and not is_word( lex_parts[n], "COLD" ) ) {
+				           type != LexTypes::Cache and not is_word( lex_parts[n], "COLD" ) and
+				           not is_word( lex_parts[n], "NOINLINE" ) ) {
 					if( type == LexTypes::Alias and lex_parts[n + 1].type == LexTypes::Identifier ) {
 						result.push_back( lex_parts[n + 1].part );
 					}
@@ -3037,10 +3063,8 @@ namespace daw::basically::parser {
 					continue;
 				}
 				bool is_private = false;
-				if( n + 1 < size and is_word( lex_parts[n], "NOINLINE" ) ) {
-					type = lex_parts[++n].type;
-				}
-				while( n + 1 < size and ( type == LexTypes::Private or type == LexTypes::Public or type == LexTypes::Unsafe ) ) {
+				while( n + 1 < size and ( type == LexTypes::Private or type == LexTypes::Public or type == LexTypes::Unsafe or
+				                          is_word( lex_parts[n], "NOINLINE" ) ) ) {
 					is_private = is_private or type == LexTypes::Private;
 					type = lex_parts[++n].type;
 				}
@@ -3178,11 +3202,12 @@ namespace daw::basically::parser {
 		constexpr void parse_top_level( lexer_range &lex_parts, parser_state &state,
 		                                ast::ASTNodeBlock &result,
 		                                bool is_prelude, bool in_namespace = false ) {
-			auto add_operator = [&]( bool is_unsafe ) {
+			auto add_operator = [&]( bool is_unsafe, bool is_noinline = false ) {
 				daw_fail_if( in_namespace,
 				             "An OPERATOR must be global or in a CLASS, not in a namespace" );
 				auto op =
 				  parse_statement_operator( lex_parts, state, is_prelude, is_unsafe, false );
+				op->m_func->is_noinline = is_noinline;
 				if( is_prelude ) {
 					// Prelude operators are registered here, user operators by
 					// parse_statement_operator.  Both are kept, so that their
@@ -3216,7 +3241,7 @@ namespace daw::basically::parser {
 					auto const next = lex_parts[0].type;
 					daw_fail_if( next != LexTypes::Class and next != LexTypes::Const and next != LexTypes::Declare and
 					               next != LexTypes::Function and next != LexTypes::Unsafe and next != LexTypes::Alias and
-					               next != LexTypes::Enum,
+					               next != LexTypes::Enum and not is_word( lex_parts[0], "NOINLINE" ),
 					             "PRIVATE and PUBLIC only apply to a CLASS, ENUM, FUNCTION, CONST, ALIAS or DECLARE here" );
 				}
 				if( is_word( lex_parts[0], "IMPORT" ) ) {
@@ -3233,12 +3258,18 @@ namespace daw::basically::parser {
 				if( lex_parts[0].type != LexTypes::StartOfFile and lex_parts[0].type != LexTypes::EndOfLine ) {
 					state.imports_ended = true;
 				}
-				if( ( is_prelude or state.allow_reserved ) and is_word( lex_parts[0], "NOINLINE" ) ) {
-					// A prelude function to keep out of its callers
+				if( is_word( lex_parts[0], "NOINLINE" ) ) {
 					lex_parts.remove_prefix( );
-					check_place( );
 					bool const is_unsafe = accept( lex_parts, LexTypes::Unsafe );
-					expect( lex_parts, LexTypes::Function, "NOINLINE must be followed by FUNCTION or UNSAFE FUNCTION" );
+					if( accept( lex_parts, LexTypes::Operator ) ) {
+						add_operator( is_unsafe, true );
+						continue;
+					}
+					check_place( );
+					daw_fail_if( lex_parts[0].type != LexTypes::Function,
+					             "NOINLINE is only for a FUNCTION or an OPERATOR with a body" );
+					daw_fail_if( is_macro_keyword( lex_parts.pop_front( ) ),
+					             "A MACRO cannot be NOINLINE, as it is always expanded" );
 					auto f = parse_statement_function( lex_parts, state, ast::Access::Default, is_unsafe );
 					f->is_noinline = true;
 					add( std::move( f ) );

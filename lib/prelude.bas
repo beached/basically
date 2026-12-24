@@ -2101,31 +2101,31 @@ namespace std.io
 	' Writes the text of a value to standard output, as it is, with no new line.
 	' It is written directly, not kept in a buffer, so it is not lost if the
 	' program ends abruptly
-	function print( value )
+	noinline function print( value )
 		std.__Text( value ).__Write( 1 )
 	endfunction
 
 	' Writes std.format( format, ... ) to standard output
-	function print( format as String const, first, ...rest )
+	noinline function print( format as String const, first, ...rest )
 		std.__Format( "std.io.print", format, first, ...rest ).__Write( 1 )
 	endfunction
 
 	' The same, followed by a new line
-	function println( value )
+	noinline function println( value )
 		std.__Text( value ).__WriteLine( 1 )
 	endfunction
 
-	function println( format as String const, first, ...rest )
+	noinline function println( format as String const, first, ...rest )
 		std.__Format( "std.io.println", format, first, ...rest ).__WriteLine( 1 )
 	endfunction
 
 	' A new line
-	function println( )
+	noinline function println( )
 		"".__WriteLine( 1 )
 	endfunction
 
 	' Writes text and a new line to standard error, directly, as Print does
-	function print_error( text as String )
+	noinline function print_error( text as String )
 		text.__WriteLine( 2 )
 	endfunction
 endnamespace

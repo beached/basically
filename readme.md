@@ -308,11 +308,11 @@ a.resize( 20 )                 ' a keeps its 10 elements and gains 10 more
 
 #### Promising to write array elements
 
-Use `std.expert.will_write_promise` when you know which elements will be overwritten before use and the compiler cannot tell. It is available in any function. **The compiler trusts this promise. Reading an unwritten element has undefined behavior and can expose uninitialized memory.** This includes copying the array or passing it to code that reads those elements.
+Use `std.optimization.will_write_promise` when you know which elements will be overwritten before use and the compiler cannot tell. It is available in any function. **The compiler trusts this promise. Reading an unwritten element has undefined behavior and can expose uninitialized memory.** This includes copying the array or passing it to code that reads those elements.
 
 ```basic
 var foo = Int64[1000]
-std.expert.will_write_promise( foo, 0, 50 )
+std.optimization.will_write_promise( foo, 0, 50 )
 for i = 0 to 50
 	foo[i] = i + 1
 next
@@ -321,7 +321,7 @@ next
 
 * The call must immediately follow `var name = T[count]` for the same one-dimensional array of numbers, Booleans, Bytes or Char8s. Explicit element initializers and classes are excluded.
 * The range starts at `first` and excludes `limit`, like `for ... to`. The program checks `0 <= first <= limit <= name.size()`. Elements outside the range keep their default values.
-* Use integer literals, names or the array's `size()` for the bounds. Compute more complex bounds before declaring the array. To promise the whole array, use `std.expert.will_write_promise( foo, 0, foo.size() )`.
+* Use integer literals, names or the array's `size()` for the bounds. Compute more complex bounds before declaring the array. To promise the whole array, use `std.optimization.will_write_promise( foo, 0, foo.size() )`.
 * The compiler does not check that the writes happen. Account for short writes, errors and early exits before making a promise. Omit the call to keep normal initialization.
 
 #### Multidimensional Arrays
@@ -847,6 +847,9 @@ endfunction
 ```
 
 ### Functions
+* `noinline function` keeps a function from being inlined into its callers, at every `-O` level.  It applies to functions, methods, constructors, destructors and `operator`s, after `private` or `public` and before `unsafe`: `private noinline unsafe function f( )`.  It cannot be used on a `macro`, which is always expanded, or on a `declare function`, which has no body
+* `std.optimization.noinline( f( x ) )` keeps one call from being inlined, and gives its result.  It is built into the compiler, not a function, and takes one call of a function, method, constructor or lambda.  Calls within its arguments are not affected.  An `alias opt = std.optimization` shortens it
+* Neither makes a call happen: the optimizer can still remove a call whose result is not used, or work out one whose arguments are constants
 * `macro square( x as Int32 ) as Int32` … `endmacro` expands the checked body at every call, even with `-O0` or `-fno-inline`.  Methods can also use `macro`.  Normal parameter rules apply, including `mutable`.  Arguments are evaluated once, and what is declared inside is private to the macro and is cleaned up when it ends, as with a function.  Put `private`, `public` and `unsafe` before `macro`.  A cycle of calls through only macros cannot be expanded.  `Main` cannot be a macro.  `macro` and `endmacro` are keywords, so they cannot be names
 * The library's functions and methods have snake_case names, e.g. `std.io.read_text`.  Its types have PascalCase names, e.g. `Optional`, `std.io.File` and `std.numeric.ParseResult`.  `Main` starts with a capital too
 * A program's functions and constants can have the same names as the library's.  The program's own function is chosen when both match a call as well, and the library's own code never uses the program's.  It does use the program's operators, e.g. `<` to sort

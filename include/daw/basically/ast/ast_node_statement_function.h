@@ -126,7 +126,7 @@ namespace daw::basically::ast {
 		/// small enough to be put into theirs.  Only the prelude can use it
 		bool is_cold = false;
 		/// NOINLINE: never put into its callers, as with COLD, but it can be called
-		/// often.  Only the prelude can use it
+		/// often
 		bool is_noinline = false;
 		/// MACRO: expand every call before optimization
 		bool is_macro = false;

@@ -243,8 +243,8 @@ namespace daw::basically::compile {
 	llvm::Value *generate_code_state::call(
 	  ast::ASTNodeStatementFunctionUser const &f,
 	  std::vector<ast::ASTNodeExpression const *> const &args, llvm::Value *me,
-	  llvm::Value *sret, ast::ASTNode const *me_root ) {
-		return call_with( f, argument_values( f, args, me_root, true, me ), me, sret, true );
+	  llvm::Value *sret, ast::ASTNode const *me_root, bool never_inline ) {
+		return call_with( f, argument_values( f, args, me_root, true, me ), me, sret, true, never_inline );
 	}
 
 	llvm::Value *generate_code_state::llvm_intrinsic( ast::ASTNodeStatementFunctionUser const &f,
@@ -720,7 +720,7 @@ namespace daw::basically::compile {
 	llvm::Value *generate_code_state::call_with( ast::ASTNodeStatementFunctionUser const &f,
 	                                             std::vector<llvm::Value *> const &arguments,
 	                                             llvm::Value *me, llvm::Value *sret,
-	                                             bool owned ) {
+	                                             bool owned, bool never_inline ) {
 		if( std::string_view( f.intrinsic ).starts_with( "llvm." ) ) {
 			// Called where it is used, so that arguments LLVM needs as constants
 			// are constants
@@ -804,7 +804,11 @@ namespace daw::basically::compile {
 			return t ? llvm::PoisonValue::get( t ) : nullptr;
 		}
 		auto const saved_old = capture_contract_old( f, &arguments, me );
-		llvm::Value *result = builder.CreateCall( functions.at( &f ), values );
+		auto *made = builder.CreateCall( functions.at( &f ), values );
+		if( never_inline ) {
+			made->addFnAttr( llvm::Attribute::NoInline );
+		}
+		llvm::Value *result = made;
 		if( throws ) {
 			auto const outcome = split_outcome( result );
 			check_error( outcome.failed, can_throw_trace( f ) );
@@ -1583,7 +1587,7 @@ namespace daw::basically::compile {
 				// Member initializers run first, then the constructor
 				builder.CreateCall( init_functions.at( t ), { dest } );
 				if( c->target ) {
-					(void)call( *c->target, arguments( c->params ), dest );
+					(void)call( *c->target, arguments( c->params ), dest, nullptr, nullptr, c->is_noinline_call );
 				} else if( auto const &ci = class_info( t ); ci.decl->invariant_fn ) {
 					emit_invariants( *ci.decl, dest, false );
 				}
@@ -1605,7 +1609,7 @@ namespace daw::basically::compile {
 				return;
 			}
 			(void)call( *c->target, arguments( c->params ),
-			            c->target->owner ? current_me : nullptr, dest, current_function );
+			            c->target->owner ? current_me : nullptr, dest, current_function, c->is_noinline_call );
 			return;
 		}
 		if( auto const *m = dynamic_cast<ast::ASTNodeExpressionMethodCall const *>( &e ); m ) {
@@ -1624,7 +1628,7 @@ namespace daw::basically::compile {
 			}
 			(void)call( *m->target, arguments( m->params ),
 			            object_address( *m->object, m->target->mutates_me ), dest,
-			            root_of( *m->object ) );
+			            root_of( *m->object ), m->is_noinline_call );
 			return;
 		}
 		if( auto const *ix = dynamic_cast<ast::ASTNodeExpressionIndex const *>( &e );
