@@ -71,7 +71,8 @@ namespace daw::basically::ast {
 			auto &b = state.builder;
 			auto *vector = llvm::cast<llvm::FixedVectorType>( state.llvm_type( checked_type ) );
 			auto const lanes = vector->getNumElements( );
-			if( params.size( ) == 2 and check::is_array( params[0]->checked_type ) ) {
+			if( params.size( ) == 2 and
+			    ( check::is_array( params[0]->checked_type ) or check::is_fixed_array( params[0]->checked_type ) ) ) {
 				// The lanes from values[index] on, all of which must exist
 				auto const array_t = params[0]->checked_type;
 				auto *array = state.address_of( *params[0] );

@@ -331,6 +331,7 @@ int main( int argc, char **argv ) {
 		daw::basically::compile::target_names( compile_options.triple, check_options.target_arch,
 		                                       check_options.target_os );
 		check_options.has_feature = daw::basically::compile::feature_test( options );
+		compile_options.has_avx = check_options.has_feature( "avx" ).value_or( false );
 		check_options.abi_alignment = [&]( daw::basically::check::program const &prog,
 		                                  daw::basically::check::TypePtr type ) {
 			return daw::basically::compile::abi_alignment( prog, type, compile_options.data_layout );

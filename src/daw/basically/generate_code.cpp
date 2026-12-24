@@ -2960,6 +2960,7 @@ namespace daw::basically::compile {
 		state.stack_limit = options.stack_limit;
 		// A constant is the same however the program is compiled
 		state.trap_overflow = options.trap_overflow or not options.evaluate.empty( );
+		state.has_avx = options.has_avx;
 		state.check_std_post = options.check_std_post or not options.evaluate.empty( );
 		state.trap_messages = options.trap_messages;
 		state.source_paths = options.source_paths;

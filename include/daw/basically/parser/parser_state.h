@@ -90,6 +90,9 @@ namespace daw::basically::parser {
 		/// How many CATCH blocks enclose the current statement, for THROW
 		/// without a value
 		unsigned catch_depth = 0;
+		/// How many (), [] or {} brackets enclose the current expression, where
+		/// newlines are allowed
+		unsigned bracket_depth = 0;
 		/// Declarations made while parsing, such as the INTRINSIC of each ASM
 		/// statement, added to the top level afterwards
 		daw::vector<ast::ASTNodePtr> generated{ };

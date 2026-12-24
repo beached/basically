@@ -2,7 +2,7 @@
 
 ## A new take on BASIC
 
-* Each statement is a single line, unless the line ends in a `\`, with optional whitespace after
+* Each statement is a single line, unless the line ends in a `\`, with optional whitespace after.  Newlines are also allowed within `(...)`, `[...]` and `{...}`
 * Keywords are case insensitive, and are written in lower case, e.g. `function`, `if` and `endif`.  So are the word operators `and`, `or`, `xor` and `not`, and `self`
 * Identifiers are case sensitive: `count`, `Count` and `COUNT` are three different names.  This includes the names of types, functions, variables and user defined operators such as `CONCAT`
 * Identifiers can have the letters, digits and combining marks of any script, and `_`, but cannot start with a digit or a mark, e.g. `café`, `имя` or `面積`.  This is C++'s rule, Unicode's `XID_Start` and `XID_Continue`
@@ -214,7 +214,7 @@ SIMD vectors are built in: several lanes of one number type, worked on together.
 * A mask, the result of comparing vectors, has `Boolean` lanes, e.g. `simd.Booleanx4`
 * Vectors are values, like numbers: they are copied, have no lifetime of their own, and can be members, array elements and `mutable` parameters.  `var v as simd.Float32x4` is all zeros
 * `simd.Float32x4( 1.0, 2.0, 3.0, 4.0 )` gives each lane, and `simd.Float32x4( 0.5 )` gives every lane the same value
-* `simd.Float32x4( values, index )` loads `values[index]` to `values[index + 3]` from a `Float32[]`.  A vector of `UInt8` lanes also loads from a `Char8[]` or `Byte[]`.  `std.simd.store( v, values, index )` writes the lanes back.  The whole range is checked once: an element that does not exist is a precondition violation
+* `simd.Float32x4( values, index )` loads `values[index]` to `values[index + 3]` from a `Float32[]` or a one-dimensional fixed array such as `Float32[const 8]`.  A vector of `UInt8` lanes also loads from a `Char8[]` or `Byte[]`.  `std.simd.store( v, values, index )` writes the lanes back.  The whole range is checked once: an element that does not exist is a precondition violation
 * `v[lane]` reads a lane and `v[lane] = x` writes one.  A lane that does not exist is a compile error when the lane is a constant, and a precondition violation otherwise.  A mask's lanes can only be read
 * Operators work lane by lane: `+`, `-`, `*`, `/`, `%`, negation, comparisons, which give a mask, and for integer lanes `&`, `|`, `^`, `!`, `<<` and `>>`.  They follow the rules for numbers: what does not fit in an integer lane stops the program or wraps (see [Arithmetic](#arithmetic)), and a division by zero or a shift that is too large in any lane is a precondition violation
 * A number combines with every lane, e.g. `v * 2.0`, when its type widens to the lanes' type.  Vectors combine only with their own type: `simd.Float32x4 + simd.Float64x4` is an error, and `as simd.Float64x4` converts
@@ -241,6 +241,7 @@ The functions for them are in two namespaces:
 | `std.math.min( a, b )`, `max( a, b )` | The smaller or larger, of numbers or of each lane.  For floating point, NaN when either is NaN, on every target |
 | `std.math.abs( x )` | The magnitude, of signed integers and floating point.  The minimum value of an integer type stays itself |
 | `std.math.sqrt`, `floor`, `ceil`, `round` | The square root, and rounding to a whole number down, up, or to the nearest with halves away from zero.  Floating point only |
+| `std.math.reciprocal_sqrt_estimate( x )` | A fast estimate of `1 / sqrt( x )`, for `Float32` and vectors of it.  On x86-64 and AArch64 it is the CPU's estimate, good to about 8 to 12 bits, so results differ between CPUs; refine it, e.g. with Newton's method.  Elsewhere it is `1 / sqrt( x )` |
 | `std.math.gcd( a, b )`, `lcm( a, b )` | The largest number that divides both, and the smallest that both divide.  `Int64`s more than 0 only |
 | `std.math.multiply_add( a, b, c )` | `a * b + c`, rounded once |
 | `std.math.count_trailing_zeros( bits )`, `count_ones( bits )` | Of a `UInt64`, not a vector: the position of the lowest bit that is 1, which is 64 when there is none, and how many are 1 |

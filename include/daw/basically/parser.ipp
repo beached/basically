@@ -72,6 +72,21 @@ namespace daw::basically::parser {
 			return false;
 		}
 
+		constexpr void skip_newlines( lexer_range &lex_parts ) {
+			while( accept( lex_parts, LexTypes::EndOfLine ) ) {}
+		}
+
+		struct bracket_scope {
+			parser_state &state;
+			explicit constexpr bracket_scope( parser_state &s ) noexcept
+			  : state( s ) {
+				++state.bracket_depth;
+			}
+			constexpr ~bracket_scope( ) {
+				--state.bracket_depth;
+			}
+		};
+
 		constexpr void expect( lexer_range &lex_parts, LexTypes t,
 		                       char const *message ) {
 			daw_fail_if( lex_parts.pop_front( ).type != t, message );
@@ -327,7 +342,10 @@ namespace daw::basically::parser {
 			auto args = daw::vector<ast::ASTNodeExpressionPtr>( );
 			if( q->takes_type ) {
 				expect( lex_parts, LexTypes::LeftBracket, "Expected (" );
+				auto const in_brackets = bracket_scope( state );
+				skip_newlines( lex_parts );
 				args.push_back( parse_type( lex_parts, state ) );
+				skip_newlines( lex_parts );
 				daw_fail_if( lex_parts.pop_front( ).type != LexTypes::RightBracket,
 				             std::format( "std.refl.{} takes a type, such as Int32 or std.refl.typeof( x )",
 				                          query ) );
@@ -350,9 +368,22 @@ namespace daw::basically::parser {
 		/// Whether ( of Type is next, which only follows a generic class's name.
 		/// OF is only a keyword there
 		[[nodiscard]] constexpr bool starts_type_arguments( lexer_range const &lex_parts ) {
-			return lex_parts.size( ) > 2 and lex_parts[0].type == LexTypes::LeftBracket and
-			       is_word( lex_parts[1], "OF" ) and
-			       ( lex_parts[2].type == LexTypes::Identifier or lex_parts[2].type == LexTypes::Integer );
+			if( lex_parts.empty( ) or lex_parts[0].type != LexTypes::LeftBracket ) {
+				return false;
+			}
+			std::size_t n = 1;
+			while( n < lex_parts.size( ) and lex_parts[n].type == LexTypes::EndOfLine ) {
+				++n;
+			}
+			if( n >= lex_parts.size( ) or not is_word( lex_parts[n], "OF" ) ) {
+				return false;
+			}
+			++n;
+			while( n < lex_parts.size( ) and lex_parts[n].type == LexTypes::EndOfLine ) {
+				++n;
+			}
+			return n < lex_parts.size( ) and
+			       ( lex_parts[n].type == LexTypes::Identifier or lex_parts[n].type == LexTypes::Integer );
 		}
 
 		/// Whether what is next in ( of ... ) can only be a number.  A name on its
@@ -371,22 +402,29 @@ namespace daw::basically::parser {
 				return not is_word( lex_parts[n + 2], "OF" ) and lex_parts[n].part != "typeof" and
 				       lex_parts[n].part != "elementtype";
 			}
-			return next != LexTypes::Comma and next != LexTypes::RightBracket and next != LexTypes::LeftSquareBracket;
+			return next != LexTypes::Comma and next != LexTypes::RightBracket and
+			       next != LexTypes::LeftSquareBracket and next != LexTypes::EndOfLine;
 		}
 
 		/// ( of Type{, Type...} ), for a generic class's types
 		[[nodiscard]] daw::vector<ast::ASTNodeExpressionTypeNamePtr>
 		parse_type_arguments( lexer_range &lex_parts, parser_state &state ) {
-			lex_parts.remove_prefix( 2 );
+			lex_parts.remove_prefix( );
+			auto const in_brackets = bracket_scope( state );
+			skip_newlines( lex_parts );
+			lex_parts.remove_prefix( );
 			auto result = daw::vector<ast::ASTNodeExpressionTypeNamePtr>( );
 			do {
+				skip_newlines( lex_parts );
 				if( starts_number_argument( lex_parts ) ) {
 					auto number = daw::make_unique<ast::ASTNodeExpressionTypeName>( "" );
-					number->value = parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
+					number->value =
+					  parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
 					result.push_back( std::move( number ) );
 				} else {
 					result.push_back( parse_type( lex_parts, state ) );
 				}
+				skip_newlines( lex_parts );
 			} while( accept( lex_parts, LexTypes::Comma ) );
 			expect( lex_parts, LexTypes::RightBracket, "Expected , or ) after a type in ( of ... )" );
 			return result;
@@ -407,9 +445,12 @@ namespace daw::basically::parser {
 				if( accept( lex_parts, LexTypes::Const ) ) {
 					// A fixed array, Type[const 3, 4]: its sizes are constants the
 					// checking pass works out
+					auto const in_brackets = bracket_scope( state );
 					do {
+						skip_newlines( lex_parts );
 						type->extent_exprs.push_back(
 						  parse_expression<LexTypes::Comma, LexTypes::RightSquareBracket>( lex_parts, state ) );
+						skip_newlines( lex_parts );
 					} while( accept( lex_parts, LexTypes::Comma ) );
 					expect( lex_parts, LexTypes::RightSquareBracket, "Expected ] at end of fixed array type" );
 					continue;
@@ -536,11 +577,14 @@ namespace daw::basically::parser {
 		[[nodiscard]] constexpr daw::vector<ast::ASTNodeExpressionPtr>
 		parse_call_arguments( lexer_range &lex_parts, parser_state &state ) {
 			expect( lex_parts, LexTypes::LeftBracket, "Expected (" );
+			auto const in_brackets = bracket_scope( state );
 			auto args = daw::vector<ast::ASTNodeExpressionPtr>( );
+			skip_newlines( lex_parts );
 			if( accept( lex_parts, LexTypes::RightBracket ) ) {
 				return args;
 			}
 			while( true ) {
+				skip_newlines( lex_parts );
 				// ...name passes a pack's arguments on
 				if( lex_parts.size( ) > 3 and lex_parts[0].type == LexTypes::Dot and
 				    lex_parts[1].type == LexTypes::Dot and lex_parts[2].type == LexTypes::Dot ) {
@@ -551,6 +595,7 @@ namespace daw::basically::parser {
 					args.push_back(
 					  parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state ) );
 				}
+				skip_newlines( lex_parts );
 				if( accept( lex_parts, LexTypes::Comma ) ) {
 					continue;
 				}
@@ -575,6 +620,8 @@ namespace daw::basically::parser {
 				return parse_lambda( lex_parts, state, true );
 			case LexTypes::LeftBracket: {
 				lex_parts.remove_prefix( );
+				auto const in_brackets = bracket_scope( state );
+				skip_newlines( lex_parts );
 				auto result =
 				  parse_expression<LexTypes::RightBracket>( lex_parts, state );
 				expect( lex_parts, LexTypes::RightBracket, "Expected closing bracket" );
@@ -609,12 +656,16 @@ namespace daw::basically::parser {
 			case LexTypes::LeftCurlyBracket: {
 				// Array literal {a, b, c}
 				lex_parts.remove_prefix( );
+				auto const in_brackets = bracket_scope( state );
 				auto elements = daw::vector<ast::ASTNodeExpressionPtr>( );
+				skip_newlines( lex_parts );
 				if( not accept( lex_parts, LexTypes::RightCurlyBracket ) ) {
 					while( true ) {
+						skip_newlines( lex_parts );
 						elements.push_back(
 						  parse_expression<LexTypes::Comma, LexTypes::RightCurlyBracket>(
 						    lex_parts, state ) );
+						skip_newlines( lex_parts );
 						if( accept( lex_parts, LexTypes::Comma ) ) {
 							continue;
 						}
@@ -743,6 +794,8 @@ namespace daw::basically::parser {
 				return nullptr;
 			}
 			lex_parts.remove_prefix( 2 );
+			auto const in_brackets = bracket_scope( state );
+			skip_newlines( lex_parts );
 			auto alignment = parse_expression<LexTypes::RightBracket>( lex_parts, state );
 			expect( lex_parts, LexTypes::RightBracket, "Expected ) after alignment" );
 			return alignment;
@@ -754,20 +807,28 @@ namespace daw::basically::parser {
 		parse_postfix( lexer_range &lex_parts, parser_state &state,
 		               ast::ASTNodeExpressionPtr expr ) {
 			while( true ) {
+				if( state.bracket_depth > 0 ) {
+					skip_newlines( lex_parts );
+				}
 				switch( lex_parts[0].type ) {
 				case LexTypes::LeftSquareBracket: {
 					lex_parts.remove_prefix( );
 					auto indices = daw::vector<ast::ASTNodeExpressionPtr>( );
-					while( true ) {
-						indices.push_back(
-						  parse_expression<LexTypes::Comma, LexTypes::RightSquareBracket>(
-						    lex_parts, state ) );
-						if( accept( lex_parts, LexTypes::Comma ) ) {
-							continue;
+					{
+						auto const in_brackets = bracket_scope( state );
+						while( true ) {
+							skip_newlines( lex_parts );
+							indices.push_back(
+							  parse_expression<LexTypes::Comma, LexTypes::RightSquareBracket>(
+							    lex_parts, state ) );
+							skip_newlines( lex_parts );
+							if( accept( lex_parts, LexTypes::Comma ) ) {
+								continue;
+							}
+							expect( lex_parts, LexTypes::RightSquareBracket,
+							        "Expected ] at end of index" );
+							break;
 						}
-						expect( lex_parts, LexTypes::RightSquareBracket,
-						        "Expected ] at end of index" );
-						break;
 					}
 					auto index = daw::make_unique<ast::ASTNodeExpressionIndex>(
 					  std::move( expr ), std::move( indices ) );
@@ -781,6 +842,9 @@ namespace daw::basically::parser {
 					break;
 				case LexTypes::Dot: {
 					lex_parts.remove_prefix( );
+					if( state.bracket_depth > 0 ) {
+						skip_newlines( lex_parts );
+					}
 					auto member =
 					  expect_identifier( lex_parts, "Expected a member name after ." );
 					if( lex_parts[0].type == LexTypes::LeftBracket ) {
@@ -795,6 +859,9 @@ namespace daw::basically::parser {
 				case LexTypes::As:
 					// AS binds tighter than any operator, like a cast
 					lex_parts.remove_prefix( );
+					if( state.bracket_depth > 0 ) {
+						skip_newlines( lex_parts );
+					}
 					expr = daw::make_unique<ast::ASTNodeExpressionConvert>(
 					  std::move( expr ), parse_type( lex_parts, state, true ) );
 					break;
@@ -1001,6 +1068,9 @@ namespace daw::basically::parser {
 					return parse_postfix( lex_parts, state, std::move( negative ) );
 				}
 				lex_parts.remove_prefix( );
+				if( state.bracket_depth > 0 ) {
+					skip_newlines( lex_parts );
+				}
 				auto operand = parse_binary( lex_parts, state, op->precedence );
 				return daw::make_unique<ast::ASTNodeExpressionOperatorCall>(
 				  op->name, op->precedence, std::move( operand ) );
@@ -1015,11 +1085,17 @@ namespace daw::basically::parser {
 		parse_binary_rest( lexer_range &lex_parts, parser_state &state,
 		                   ast::ASTNodeExpressionPtr lhs, unsigned limit ) {
 			while( true ) {
+				if( state.bracket_depth > 0 ) {
+					skip_newlines( lex_parts );
+				}
 				if( lex_parts[0].type == LexTypes::Is ) {
 					if( comparison_precedence > limit ) {
 						return lhs;
 					}
 					lex_parts.remove_prefix( );
+					if( state.bracket_depth > 0 ) {
+						skip_newlines( lex_parts );
+					}
 					lhs = daw::make_unique<ast::ASTNodeExpressionIsType>(
 					  std::move( lhs ), parse_type( lex_parts, state ) );
 					continue;
@@ -1029,6 +1105,9 @@ namespace daw::basically::parser {
 					return lhs;
 				}
 				lex_parts.remove_prefix( );
+				if( state.bracket_depth > 0 ) {
+					skip_newlines( lex_parts );
+				}
 				unsigned const rhs_limit = is_right_associative( op->name )
 				                             ? op->precedence
 				                             : op->precedence - 1;
@@ -1940,16 +2019,23 @@ namespace daw::basically::parser {
 			if( not starts_type_arguments( lex_parts ) ) {
 				return result;
 			}
-			lex_parts.remove_prefix( 2 );
+			lex_parts.remove_prefix( );
+			skip_newlines( lex_parts );
+			lex_parts.remove_prefix( );
 			do {
+				skip_newlines( lex_parts );
 				result.emplace_back( expect_identifier( lex_parts, "Expected a name for a type after of" ) );
 				state.add_local( result.back( ) );
 				state.type_names.insert( result.back( ) );
+				skip_newlines( lex_parts );
 				if( accept( lex_parts, LexTypes::As ) ) {
+					skip_newlines( lex_parts );
 					auto const type = expect_identifier( lex_parts, "Expected Int64 after AS in ( of ... )" );
+					skip_newlines( lex_parts );
 					daw_fail_if( type != "Int64" or not accept( lex_parts, LexTypes::Const ),
 					             "A number in ( of ... ) is written " + result.back( ) + " as Int64 const" );
 					numbers.push_back( result.back( ) );
+					skip_newlines( lex_parts );
 				}
 			} while( accept( lex_parts, LexTypes::Comma ) );
 			expect( lex_parts, LexTypes::RightBracket, "Expected , or ) after a type's name in ( of ... )" );
@@ -1960,11 +2046,15 @@ namespace daw::basically::parser {
 		[[nodiscard]] constexpr daw::vector<ast::ASTNodeStatementFunctionParamPtr>
 		parse_parameters( lexer_range &lex_parts, parser_state &state ) {
 			expect( lex_parts, LexTypes::LeftBracket, "Expected ( before parameters" );
+			auto const in_brackets = bracket_scope( state );
 			auto params = daw::vector<ast::ASTNodeStatementFunctionParamPtr>( );
+			skip_newlines( lex_parts );
 			if( accept( lex_parts, LexTypes::RightBracket ) ) {
 				return params;
 			}
 			while( true ) {
+				skip_newlines( lex_parts );
+				auto const param_line = lex_parts[0].line;
 				// ...name is a pack: the rest of the arguments
 				bool const is_pack = lex_parts.size( ) > 3 and lex_parts[0].type == LexTypes::Dot and
 				                     lex_parts[1].type == LexTypes::Dot and
@@ -1974,13 +2064,23 @@ namespace daw::basically::parser {
 				}
 				auto param = daw::make_unique<ast::ASTNodeStatementFunctionParam>(
 				  expect_identifier( lex_parts, "Expected parameter name" ) );
+				locate( param, param_line, state );
 				state.add_local( param->name );
 				param->is_pack = is_pack;
+				skip_newlines( lex_parts );
 				if( accept( lex_parts, LexTypes::As ) ) {
+					skip_newlines( lex_parts );
 					param->type = parse_type( lex_parts, state );
+					skip_newlines( lex_parts );
 				}
-				param->is_mutable = accept( lex_parts, LexTypes::Mutable );
-				param->is_const = accept( lex_parts, LexTypes::Const );
+				if( accept( lex_parts, LexTypes::Mutable ) ) {
+					param->is_mutable = true;
+					skip_newlines( lex_parts );
+				}
+				if( accept( lex_parts, LexTypes::Const ) ) {
+					param->is_const = true;
+					skip_newlines( lex_parts );
+				}
 				param->is_type = param->type and param->type->identifier == "Type" and
 				                 param->type->rank == 0 and param->type->extent_exprs.empty( );
 				if( param->is_type ) {
@@ -1994,9 +2094,11 @@ namespace daw::basically::parser {
 				daw_fail_if( param->is_const and ( param->is_mutable or is_pack or not param->type ),
 				             "The CONST parameter " + param->name + " needs a type, and cannot be MUTABLE or a pack" );
 				if( accept( lex_parts, LexTypes::Equal ) ) {
+					skip_newlines( lex_parts );
 					param->default_value =
-					  parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts,
-					                                                             state );
+					  parse_expression<LexTypes::Comma, LexTypes::RightBracket,
+					                   LexTypes::EndOfLine>( lex_parts, state );
+					skip_newlines( lex_parts );
 				}
 				daw_fail_if( is_pack and param->is_mutable,
 				             "The pack " + param->name + " cannot be MUTABLE" );
@@ -2063,7 +2165,7 @@ namespace daw::basically::parser {
 		constexpr void parse_contracts( lexer_range &lex_parts, parser_state &state,
 		                                ast::ASTNodeStatementFunctionUser &func ) {
 			while( true ) {
-				while( accept( lex_parts, LexTypes::EndOfLine ) ) {}
+				skip_newlines( lex_parts );
 				bool const post = is_word( lex_parts[0], "POST" );
 				if( ( not post and not is_word( lex_parts[0], "PRE" ) ) or
 				    lex_parts[1].type != LexTypes::LeftBracket ) {
@@ -2071,22 +2173,30 @@ namespace daw::basically::parser {
 				}
 				auto const line = lex_parts[0].line;
 				lex_parts.remove_prefix( 2 );
-				auto const before_cond = lex_parts;
-				auto condition = parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
-				auto cond_text = tokens_text( before_cond, lex_parts );
-				locate( condition, line, state );
+				ast::ASTNodeExpressionPtr condition{ };
+				std::string cond_text{ };
 				ast::ASTNodeExpressionPtr message{ };
 				std::vector<ast::ASTNodeExpressionPtr> message_args{ };
-				if( accept( lex_parts, LexTypes::Comma ) ) {
-					message = parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
-					locate( message, line, state );
-					while( accept( lex_parts, LexTypes::Comma ) ) {
-						auto arg = parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
-						locate( arg, line, state );
-						message_args.push_back( std::move( arg ) );
+				{
+					auto const in_brackets = bracket_scope( state );
+					skip_newlines( lex_parts );
+					auto const before_cond = lex_parts;
+					condition = parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
+					cond_text = tokens_text( before_cond, lex_parts );
+					locate( condition, line, state );
+					if( accept( lex_parts, LexTypes::Comma ) ) {
+						skip_newlines( lex_parts );
+						message = parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
+						locate( message, line, state );
+						while( accept( lex_parts, LexTypes::Comma ) ) {
+							skip_newlines( lex_parts );
+							auto arg = parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
+							locate( arg, line, state );
+							message_args.push_back( std::move( arg ) );
+						}
 					}
+					expect( lex_parts, LexTypes::RightBracket, "Expected ) after contract condition" );
 				}
-				expect( lex_parts, LexTypes::RightBracket, "Expected ) after contract condition" );
 				expect_end_of_statement( lex_parts );
 				func.contracts.push_back(
 				  { std::move( condition ), post, std::move( message ), std::move( message_args ),
@@ -2096,8 +2206,11 @@ namespace daw::basically::parser {
 
 		constexpr void parse_function_body( lexer_range &lex_parts, parser_state &state,
 		                                    ast::ASTNodeStatementFunctionUser &func, bool is_macro ) {
+			auto const bracket_depth = state.bracket_depth;
+			state.bracket_depth = 0;
 			parse_contracts( lex_parts, state, func );
 			func.body = parse_body<LexTypes::EndFunction>( lex_parts, state );
+			state.bracket_depth = bracket_depth;
 			func.end_line = lex_parts[0].line;
 			auto const end = is_macro ? "ENDMACRO" : "ENDFUNCTION";
 			daw_fail_if( to_upper_ascii( lex_parts[0].part ) != end,
@@ -2120,9 +2233,6 @@ namespace daw::basically::parser {
 			func->is_unsafe = is_unsafe;
 			func->is_macro = is_macro;
 			func->params = parse_parameters( lex_parts, state );
-			for( auto &param : func->params ) {
-				locate( param, line, state );
-			}
 			if( accept( lex_parts, LexTypes::As ) ) {
 				func->set_result_type( parse_type( lex_parts, state ) );
 			}
@@ -2136,6 +2246,9 @@ namespace daw::basically::parser {
 				if( lex_parts[0].type == LexTypes::Equal and is_assignable( lhs.get( ) ) ) {
 					// target = value assigns.  A comparison is written in brackets
 					lex_parts.remove_prefix( );
+					if( state.bracket_depth > 0 ) {
+						skip_newlines( lex_parts );
+					}
 					auto rhs = parse_binary( lex_parts, state, max_precedence );
 					statement = daw::make_unique<ast::ASTNodeExpressionOperatorBuiltinAssignment>(
 					  std::move( lhs ), std::move( rhs ) );
@@ -2181,9 +2294,6 @@ namespace daw::basically::parser {
 			func->is_unsafe = is_unsafe;
 			func->type_params = parse_type_names( lex_parts, state, func->number_params );
 			func->params = parse_parameters( lex_parts, state );
-			for( auto &param : func->params ) {
-				locate( param, line, state );
-			}
 			if( accept( lex_parts, LexTypes::As ) ) {
 				func->set_result_type( parse_type( lex_parts, state ) );
 			}
@@ -2257,9 +2367,6 @@ namespace daw::basically::parser {
 			}
 			func->type_params = parse_type_names( lex_parts, state, func->number_params );
 			func->params = parse_parameters( lex_parts, state );
-			for( auto &param : func->params ) {
-				locate( param, line, state );
-			}
 			auto const param_count = func->params.size( );
 			bool const is_index = name == "[]" or name == "[]=";
 			bool const is_call = name == "()";
@@ -2492,22 +2599,30 @@ namespace daw::basically::parser {
 					             "Invariant does not take access, CACHE, COLD or UNSAFE modifiers" );
 					auto const line = lex_parts[0].line;
 					lex_parts.remove_prefix( 2 );
-					auto const before_cond = lex_parts;
-					auto condition = parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
-					auto cond_text = tokens_text( before_cond, lex_parts );
-					locate( condition, line, state );
+					ast::ASTNodeExpressionPtr condition{ };
+					std::string cond_text{ };
 					ast::ASTNodeExpressionPtr message{ };
 					std::vector<ast::ASTNodeExpressionPtr> message_args{ };
-					if( accept( lex_parts, LexTypes::Comma ) ) {
-						message = parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
-						locate( message, line, state );
-						while( accept( lex_parts, LexTypes::Comma ) ) {
-							auto arg = parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
-							locate( arg, line, state );
-							message_args.push_back( std::move( arg ) );
+					{
+						auto const in_brackets = bracket_scope( state );
+						skip_newlines( lex_parts );
+						auto const before_cond = lex_parts;
+						condition = parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
+						cond_text = tokens_text( before_cond, lex_parts );
+						locate( condition, line, state );
+						if( accept( lex_parts, LexTypes::Comma ) ) {
+							skip_newlines( lex_parts );
+							message = parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
+							locate( message, line, state );
+							while( accept( lex_parts, LexTypes::Comma ) ) {
+								skip_newlines( lex_parts );
+								auto arg = parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
+								locate( arg, line, state );
+								message_args.push_back( std::move( arg ) );
+							}
 						}
+						expect( lex_parts, LexTypes::RightBracket, "Expected ) after invariant condition" );
 					}
-					expect( lex_parts, LexTypes::RightBracket, "Expected ) after invariant condition" );
 					expect_end_of_statement( lex_parts );
 					if( not result->invariant_fn ) {
 						result->invariant_fn = daw::make_unique<ast::ASTNodeStatementFunctionUser>( "$invariant" );
@@ -2560,69 +2675,83 @@ namespace daw::basically::parser {
 				                                                       std::move( intrinsic ) );
 			}( );
 			expect( lex_parts, LexTypes::LeftBracket, "Expected ( before parameters" );
-			if( not accept( lex_parts, LexTypes::RightBracket ) ) {
-				while( true ) {
-					auto param = daw::make_unique<ast::ASTNodeDeclareParam>(
-					  expect_identifier( lex_parts, "Expected parameter name" ) );
-					// An INTRINSIC's untyped parameter is generic, as in a FUNCTION.  A
-					// LIB function's parameters need types
-					if( accept( lex_parts, LexTypes::As ) ) {
-						if( lex_parts.size( ) > 1 and is_word( lex_parts[0], "CFUNCTION" ) and
-						    lex_parts[1].type == LexTypes::LeftBracket ) {
-							// A C function pointer: its parameters and result
-							auto const line = lex_parts[0].line;
-							lex_parts.remove_prefix( );
-							auto signature = daw::make_unique<ast::ASTNodeStatementFunctionUser>( "cfunction" );
-							locate( signature, line, state );
-							signature->params = parse_parameters( lex_parts, state );
-							for( auto &p : signature->params ) {
-								locate( p, line, state );
-							}
-							if( accept( lex_parts, LexTypes::As ) ) {
-								signature->result_type = parse_type( lex_parts, state );
-							}
-							signature->body = daw::make_unique<ast::ASTNodeBlock>( );
-							param->callback = std::move( signature );
-						} else {
-							param->type = parse_type( lex_parts, state );
-						}
-					} else {
-						daw_fail_if( result->source != ast::DeclareSource::Intrinsic,
-						             "A parameter of a DECLAREd LIB function needs a type" );
-					}
+			{
+				auto const in_brackets = bracket_scope( state );
+				skip_newlines( lex_parts );
+				if( not accept( lex_parts, LexTypes::RightBracket ) ) {
 					while( true ) {
-						if( accept( lex_parts, LexTypes::Mutable ) ) {
-							param->is_mutable = true;
-						} else if( result->source == ast::DeclareSource::Intrinsic and param->type and
-						           param->type->identifier == "Type" and accept( lex_parts, LexTypes::Const ) ) {
-							param->is_type = true;
-							state.type_names.insert( param->name );
-						} else if( is_word( lex_parts[0], "BYVALUE" ) ) {
-							lex_parts.remove_prefix( );
-							param->by_value = true;
-						} else if( is_word( lex_parts[0], "LENGTH" ) ) {
-							lex_parts.remove_prefix( );
-							param->length_param = expect_identifier(
-							  lex_parts, "Expected parameter name after LENGTH" );
-						} else if( is_word( lex_parts[0], "CAPACITY" ) ) {
-							lex_parts.remove_prefix( );
-							param->capacity_param = expect_identifier(
-							  lex_parts, "Expected parameter name after CAPACITY" );
+						skip_newlines( lex_parts );
+						auto const param_line = lex_parts[0].line;
+						auto param = daw::make_unique<ast::ASTNodeDeclareParam>(
+						  expect_identifier( lex_parts, "Expected parameter name" ) );
+						locate( param, param_line, state );
+						skip_newlines( lex_parts );
+						// An INTRINSIC's untyped parameter is generic, as in a FUNCTION.  A
+						// LIB function's parameters need types
+						if( accept( lex_parts, LexTypes::As ) ) {
+							skip_newlines( lex_parts );
+							if( lex_parts.size( ) > 1 and is_word( lex_parts[0], "CFUNCTION" ) and
+							    lex_parts[1].type == LexTypes::LeftBracket ) {
+								// A C function pointer: its parameters and result
+								auto const line = lex_parts[0].line;
+								lex_parts.remove_prefix( );
+								auto signature = daw::make_unique<ast::ASTNodeStatementFunctionUser>( "cfunction" );
+								locate( signature, line, state );
+								signature->params = parse_parameters( lex_parts, state );
+								skip_newlines( lex_parts );
+								if( accept( lex_parts, LexTypes::As ) ) {
+									skip_newlines( lex_parts );
+									signature->result_type = parse_type( lex_parts, state );
+								}
+								signature->body = daw::make_unique<ast::ASTNodeBlock>( );
+								param->callback = std::move( signature );
+							} else {
+								param->type = parse_type( lex_parts, state );
+							}
+							skip_newlines( lex_parts );
 						} else {
-							break;
+							daw_fail_if( result->source != ast::DeclareSource::Intrinsic,
+							             "A parameter of a DECLAREd LIB function needs a type" );
 						}
+						while( true ) {
+							if( accept( lex_parts, LexTypes::Mutable ) ) {
+								param->is_mutable = true;
+							} else if( result->source == ast::DeclareSource::Intrinsic and param->type and
+							           param->type->identifier == "Type" and accept( lex_parts, LexTypes::Const ) ) {
+								param->is_type = true;
+								state.type_names.insert( param->name );
+							} else if( is_word( lex_parts[0], "BYVALUE" ) ) {
+								lex_parts.remove_prefix( );
+								param->by_value = true;
+							} else if( is_word( lex_parts[0], "LENGTH" ) ) {
+								lex_parts.remove_prefix( );
+								skip_newlines( lex_parts );
+								param->length_param = expect_identifier(
+								  lex_parts, "Expected parameter name after LENGTH" );
+							} else if( is_word( lex_parts[0], "CAPACITY" ) ) {
+								lex_parts.remove_prefix( );
+								skip_newlines( lex_parts );
+								param->capacity_param = expect_identifier(
+								  lex_parts, "Expected parameter name after CAPACITY" );
+							} else {
+								break;
+							}
+							skip_newlines( lex_parts );
+						}
+						if( accept( lex_parts, LexTypes::Equal ) ) {
+							skip_newlines( lex_parts );
+							param->default_value =
+							  parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
+							skip_newlines( lex_parts );
+						}
+						result->params.push_back( std::move( param ) );
+						if( accept( lex_parts, LexTypes::Comma ) ) {
+							continue;
+						}
+						expect( lex_parts, LexTypes::RightBracket,
+						        "Expected , or ) after parameter" );
+						break;
 					}
-					if( accept( lex_parts, LexTypes::Equal ) ) {
-						param->default_value =
-						  parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
-					}
-					result->params.push_back( std::move( param ) );
-					if( accept( lex_parts, LexTypes::Comma ) ) {
-						continue;
-					}
-					expect( lex_parts, LexTypes::RightBracket,
-					        "Expected , or ) after parameter" );
-					break;
 				}
 			}
 			if( accept( lex_parts, LexTypes::As ) ) {
@@ -2783,9 +2912,14 @@ namespace daw::basically::parser {
 							at += 2;
 						}
 						++at;
-						if( at + 1 < lex_parts.size( ) and lex_parts[at].type == LexTypes::LeftBracket and
-						    is_word( lex_parts[at + 1], "OF" ) ) {
-							at = after_brackets( at );
+						if( at + 1 < lex_parts.size( ) and lex_parts[at].type == LexTypes::LeftBracket ) {
+							auto of_at = at + 1;
+							while( of_at < lex_parts.size( ) and lex_parts[of_at].type == LexTypes::EndOfLine ) {
+								++of_at;
+							}
+							if( of_at < lex_parts.size( ) and is_word( lex_parts[of_at], "OF" ) ) {
+								at = after_brackets( at );
+							}
 						}
 						while( at < lex_parts.size( ) and lex_parts[at].type == LexTypes::LeftSquareBracket ) {
 							while( at < lex_parts.size( ) and lex_parts[at].type != LexTypes::RightSquareBracket ) {

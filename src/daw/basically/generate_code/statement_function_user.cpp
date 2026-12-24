@@ -11,6 +11,8 @@
 #include "daw/basically/check.h"
 #include "daw/basically/compile/generate_code_state.h"
 
+#include <llvm/IR/IntrinsicsAArch64.h>
+#include <llvm/IR/IntrinsicsX86.h>
 #include <llvm/IR/CFG.h>
 #include <llvm/IR/DataLayout.h>
 #include <llvm/IR/InlineAsm.h>
@@ -218,6 +220,63 @@ namespace daw::basically::ast {
 			return std::nullopt;
 		}
 
+		/// std.math.reciprocal_sqrt_estimate of a Float32 or a vector of them
+		[[nodiscard]] llvm::Value *reciprocal_sqrt_estimate( compile::generate_code_state &state,
+		                                                     llvm::Value *value ) {
+			auto &b = state.builder;
+			auto const arch = llvm::Triple( state.module->getTargetTriple( ) ).getArch( );
+			bool const is_x86 = arch == llvm::Triple::x86_64;
+			if( not is_x86 and arch != llvm::Triple::aarch64 ) {
+				auto *root = b.CreateIntrinsic( llvm::Intrinsic::sqrt, { value->getType( ) }, { value } );
+				return b.CreateFDiv( llvm::ConstantFP::get( value->getType( ), 1.0 ), root );
+			}
+			auto *vector = llvm::dyn_cast<llvm::FixedVectorType>( value->getType( ) );
+			unsigned const lanes = vector ? vector->getNumElements( ) : 1U;
+			// The instruction works on this many lanes
+			unsigned const width = is_x86 and state.has_avx and lanes >= 8U ? 8U : 4U;
+			auto *part_type = llvm::FixedVectorType::get( b.getFloatTy( ), width );
+			auto estimate = [&]( llvm::Value *part ) -> llvm::Value * {
+				if( not is_x86 ) {
+					return b.CreateIntrinsic( llvm::Intrinsic::aarch64_neon_frsqrte, { part_type }, { part } );
+				}
+				auto const id = width == 8U ? llvm::Intrinsic::x86_avx_rsqrt_ps_256 : llvm::Intrinsic::x86_sse_rsqrt_ps;
+				return b.CreateIntrinsic( id, { }, { part } );
+			};
+			if( lanes == width ) {
+				return estimate( value );
+			}
+			if( lanes < width ) {
+				// The other lanes are 1.0, and are not used
+				llvm::Value *part = llvm::ConstantFP::get( part_type, 1.0 );
+				for( unsigned n = 0; n < lanes; ++n ) {
+					auto *lane = vector ? b.CreateExtractElement( value, n ) : value;
+					part = b.CreateInsertElement( part, lane, n );
+				}
+				part = estimate( part );
+				if( not vector ) {
+					return b.CreateExtractElement( part, std::uint64_t{ 0 } );
+				}
+				llvm::Value *result = llvm::PoisonValue::get( vector );
+				for( unsigned n = 0; n < lanes; ++n ) {
+					result = b.CreateInsertElement( result, b.CreateExtractElement( part, n ), n );
+				}
+				return result;
+			}
+			// A wider vector is done width lanes at a time
+			llvm::Value *result = llvm::PoisonValue::get( vector );
+			for( unsigned first = 0; first < lanes; first += width ) {
+				auto mask = llvm::SmallVector<int, 8>( );
+				for( unsigned n = 0; n < width; ++n ) {
+					mask.push_back( static_cast<int>( first + n ) );
+				}
+				auto *part = estimate( b.CreateShuffleVector( value, mask ) );
+				for( unsigned n = 0; n < width; ++n ) {
+					result = b.CreateInsertElement( result, b.CreateExtractElement( part, n ), first + n );
+				}
+			}
+			return result;
+		}
+
 		/// The math and vector intrinsics, on numbers or on each lane of vectors.
 		/// Returns false for any other intrinsic
 		[[nodiscard]] bool generate_math( compile::generate_code_state &state,
@@ -324,6 +383,9 @@ namespace daw::basically::ast {
 				}
 				// The minimum value stays itself rather than being poison
 				return intrinsic( llvm::Intrinsic::abs, { arg( 0 ), b.getFalse( ) } );
+			}
+			if( name == "reciprocal_sqrt_estimate" ) {
+				return give( reciprocal_sqrt_estimate( state, arg( 0 ) ) );
 			}
 			if( name == "sqrt" ) {
 				return intrinsic( llvm::Intrinsic::sqrt, { arg( 0 ) } );

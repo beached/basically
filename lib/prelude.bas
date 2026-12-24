@@ -138,6 +138,13 @@ namespace std.math
 	' nearest with halves away from zero.  Floating point numbers and vectors of
 	' them
 	declare function sqrt intrinsic "sqrt" ( value )
+
+	' A fast estimate of 1 / sqrt( value ), for Float32 and vectors of it.  It is
+	' the CPU's own estimate on x86-64 and AArch64, so its digits differ between
+	' CPUs: it is only good to about 8 to 12 bits, and is meant to be refined.
+	' Other CPUs work out 1 / sqrt( value ).  0 gives infinity and a negative
+	' number NaN
+	declare function reciprocal_sqrt_estimate intrinsic "reciprocal_sqrt_estimate" ( value )
 	declare function floor intrinsic "floor" ( value )
 	declare function ceil intrinsic "ceil" ( value )
 	declare function round intrinsic "round" ( value )

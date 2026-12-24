@@ -175,6 +175,8 @@ namespace daw::basically::compile {
 		std::uint64_t stack_limit = 65536;
 		/// What +, -, *, / and % do on overflow; see compile_options
 		bool trap_overflow = true;
+		/// See compile_options
+		bool has_avx = false;
 		/// Whether Post conditions in prelude/std functions are checked in the callee
 		bool check_std_post = true;
 		/// Whether precondition violations print what they are; see

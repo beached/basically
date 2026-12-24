@@ -24,6 +24,9 @@ namespace daw::basically::compile {
 		/// classes are the target's
 		std::string triple{ };
 		std::string data_layout{ };
+		/// Whether the CPU has AVX, for the intrinsics that have a wider
+		/// instruction with it
+		bool has_avx = false;
 		/// The most bytes one variable or temporary can have on the stack, so
 		/// that a large fixed array is a compile error, not a crash.  0 is no
 		/// limit

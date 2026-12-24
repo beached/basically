@@ -129,7 +129,7 @@ namespace daw::basically::ast {
 		bool const from_signed = from.kind == check::TypeKind::SignedInteger;
 		bool const to_signed = to.kind == check::TypeKind::SignedInteger;
 		if( from_float and to_float ) {
-			return b.CreateFPTrunc( v, to_llvm );
+			return b.CreateFPCast( v, to_llvm );
 		}
 		if( from_float ) {
 			check_float_range( state, v, to );

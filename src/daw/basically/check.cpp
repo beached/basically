@@ -1796,8 +1796,51 @@ namespace daw::basically::check {
 				return options->files->is_library( impl::error_location.file ) and options->files->is_program( decl.file );
 			}
 
+			/// The top level CONSTs, in the order they are written
+			std::vector<ASTNodeStatementConst *> top_constants{ };
+			std::unordered_set<ASTNodeStatementConst const *> constants_checked_early{ };
+			/// How many of top_constants can be asked for by name.  A CONST cannot
+			/// use one written after it
+			std::size_t early_limit = 0;
+			/// The CONST being checked early.  Its value cannot call anything, as
+			/// there are no signatures to call yet
+			ASTNodeStatementConst const *early_constant = nullptr;
+
+			/// Signatures and ALIASes can use CONSTs, so one that they ask for is
+			/// checked and declared then, before the others
+			void declare_early( std::string_view name ) {
+				if( signatures_ready or globals.find_name( name ) ) {
+					return;
+				}
+				for( std::size_t n = 0; n < early_limit; ++n ) {
+					auto *c = top_constants[n];
+					if( c->name != name or constants_checked_early.contains( c ) ) {
+						continue;
+					}
+					constants_checked_early.insert( c );
+					auto const here = impl::location_scope( c->line, c->file );
+					auto *saved_ctx = std::exchange( ctx, nullptr );
+					auto saved_owner = std::exchange( const_owner, std::string( ) );
+					auto const *saved_bindings = std::exchange( outer_bindings, nullptr );
+					auto const *saved_class = std::exchange( outer_class, nullptr );
+					auto const saved_limit = std::exchange( early_limit, n );
+					auto const saved_defer = std::exchange( defer_evaluation, true );
+					auto const *saved_constant = std::exchange( early_constant, c );
+					check_stmt( *c );
+					early_constant = saved_constant;
+					defer_evaluation = saved_defer;
+					early_limit = saved_limit;
+					outer_class = saved_class;
+					outer_bindings = saved_bindings;
+					const_owner = std::move( saved_owner );
+					ctx = saved_ctx;
+					return;
+				}
+			}
+
 			/// A top level CONST
-			[[nodiscard]] ASTNode const *find_global( std::string_view name ) const {
+			[[nodiscard]] ASTNode const *find_global( std::string_view name ) {
+				declare_early( name );
 				auto const *result = globals.find_name( name );
 				if( result and is_hidden( *result ) ) {
 					return nullptr;
@@ -1809,7 +1852,8 @@ namespace daw::basically::check {
 			}
 			/// One of a class that T stands for.  A library that was given the class
 			/// can use it, though it cannot see the program's names
-			[[nodiscard]] ASTNode const *find_const_of( std::string const &owner, std::string const &name ) const {
+			[[nodiscard]] ASTNode const *find_const_of( std::string const &owner, std::string const &name ) {
+				declare_early( owner + "." + name );
 				auto const *result = globals.find_name( owner + "." + name );
 				if( result ) {
 					looked_up.insert( result );
@@ -3053,6 +3097,8 @@ namespace daw::basically::check {
 				auto *saved = std::exchange( ctx, nullptr );
 				auto const *saved_bindings = std::exchange( outer_bindings, &f.type_bindings );
 				auto const *saved_class = std::exchange( outer_class, f.owner );
+				// A method's signature can use the class's CONSTs by name
+				auto saved_owner = std::exchange( const_owner, f.owner ? constants_of( *f.owner ) : const_owner );
 				bool const callable = has_signature_names( f );
 				for( auto &param : f.params ) {
 					if( not param->type or not callable ) {
@@ -3074,6 +3120,7 @@ namespace daw::basically::check {
 				if( callable and has_result and ( not wait or unmet_where( f, { } ).empty( ) ) ) {
 					f.checked_result_type = resolve_type( *f.result_type );
 				}
+				const_owner = std::move( saved_owner );
 				outer_bindings = saved_bindings;
 				outer_class = saved_class;
 				ctx = saved;
@@ -3193,6 +3240,12 @@ namespace daw::basically::check {
 					                      f.name, shown( 0 ) ) );
 					return give( type_of( 0 ) );
 				}
+				if( name == "reciprocal_sqrt_estimate" ) {
+					count( 1, "a value" );
+					fail_if( not floats( type_of( 0 ) ) or lane_type( type_of( 0 ) ) != prog.types.get( "Float32" ),
+					         std::format( "{} needs a Float32 or a vector of them, not a {}", f.name, shown( 0 ) ) );
+					return give( type_of( 0 ) );
+				}
 				if( is_one_of( name, { "sqrt", "floor", "ceil", "round" } ) ) {
 					count( 1, "a value" );
 					fail_if( not floats( type_of( 0 ) ),
@@ -3239,7 +3292,7 @@ namespace daw::basically::check {
 					auto const value = type_of( 0 );
 					auto const into = type_of( 1 );
 					fail_if( not value or not is_vector( value ) or is_mask( value ) or not into or
-					           not is_array( into ) or into->rank != 1 or
+					           not holds_lanes( into ) or
 					           prog.types.element_of( into ) != lane_type( value ) or
 					           not f.params[1]->is_mutable,
 					         std::format( "{} needs a vector of numbers and a MUTABLE array of its lanes' "
@@ -5484,6 +5537,9 @@ namespace daw::basically::check {
 			}
 
 			TypePtr check_call( ASTNodeExpressionFunctionCall &call, TypePtr hint ) {
+				fail_if( early_constant and not signatures_ready,
+				         std::format( "CONST {} is used by an ALIAS or a signature, so its value cannot call anything",
+				                      early_constant ? early_constant->name : std::string( ) ) );
 				if( call.object_call ) {
 					return check_expr( *call.object_call, hint );
 				}
@@ -5642,6 +5698,12 @@ namespace daw::basically::check {
 			/// Type( ... ) for a vector type: every lane zero, one value for every
 			/// lane, a value for each lane, or Type( values, index ), the lanes from
 			/// values[index] on
+			/// Whether lanes can be loaded from and stored to t: an array or a fixed
+			/// array with one size
+			[[nodiscard]] static bool holds_lanes( TypePtr t ) {
+				return ( is_array( t ) and t->rank == 1 ) or ( is_fixed_array( t ) and t->extents.size( ) == 1 );
+			}
+
 			TypePtr check_vector_construct( ASTNodeExpressionFunctionCall &call, TypePtr t ) {
 				auto const lanes = get_type_info( t ).lanes;
 				auto const lane = lane_type( t );
@@ -5650,12 +5712,12 @@ namespace daw::basically::check {
 					return t;
 				}
 				if( call.params.size( ) == 2 ) {
-					if( auto from = check_expr( *call.params[0], nullptr ); from and is_array( from ) ) {
+					if( auto from = check_expr( *call.params[0], nullptr ); from and ( is_array( from ) or is_fixed_array( from ) ) ) {
 						// Text and bytes load as the numbers they hold
 						bool const bytes = lane == prog.types.get( "UInt8" );
 						auto const element = get_type_info( prog.types.element_of( from ) ).kind;
 						bool const holds_bytes = element == TypeKind::Char8 or element == TypeKind::Byte;
-						fail_if( ( prog.types.element_of( from ) != lane and not( bytes and holds_bytes ) ) or from->rank != 1,
+						fail_if( ( prog.types.element_of( from ) != lane and not( bytes and holds_bytes ) ) or not holds_lanes( from ),
 						         std::format( "{}( values, index ) needs a {}[]{}, not a {}", name, type_name( lane ),
 						                      bytes ? ", Char8[] or Byte[]" : "", type_name( from ) ) );
 						check_int64( *call.params[1], "The index" );
@@ -11777,6 +11839,12 @@ namespace daw::basically::check {
 				}
 				prog.string_type = find_type( "String", 0 );
 				fail_if( not prog.string_type, "The prelude has no CLASS String" );
+				for( auto &item : root.body ) {
+					if( auto *c = dynamic_cast<ASTNodeStatementConst *>( item.get( ) ); c ) {
+						top_constants.push_back( c );
+					}
+				}
+				early_limit = top_constants.size( );
 				// Top level ALIASes next, as signatures can use them
 				for( auto &item : root.body ) {
 					if( auto *a = dynamic_cast<ASTNodeStatementAlias *>( item.get( ) ); a ) {
@@ -11793,6 +11861,7 @@ namespace daw::basically::check {
 						auto const here = impl::location_scope( c->line, c->file );
 						(void)check_expr( *c->value, nullptr );
 						declare( c->name, c );
+						constants_checked_early.insert( c );
 					}
 				}
 				for( auto &item : root.body ) {
@@ -11849,7 +11918,7 @@ namespace daw::basically::check {
 					if( auto *c = dynamic_cast<ASTNodeStatementConst *>( item.get( ) ); c ) {
 						if( auto const *v = enum_value( *c ); v ) {
 							number_enum( *v->decl );
-						} else {
+						} else if( not constants_checked_early.contains( c ) ) {
 							check_stmt( *c );
 						}
 					}
