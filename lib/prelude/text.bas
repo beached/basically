@@ -762,10 +762,10 @@ class String unsafe sendable
 	endoperator
 
 	' std.numeric.from_chars for a String, where start and the count are in Chars
-	unsafe function __FromChars( value mutable, start as Int64 ) as std.numeric.ParseResult
+	unsafe function __FromChars( value mutable, start as Int64, base as Int64 = 10 ) as std.numeric.ParseResult
 		Pre( start >= 0 and start <= size( ), "start {} out of range for size {}", start, size( ) )
 		if text_state( ) = 0 then
-			return std.numeric.__FromUnits( std.sys.view( Char8, first_unit( ), unit_count( ) ), value, start )
+			return std.numeric.__FromUnits( std.sys.view( Char8, first_unit( ), unit_count( ) ), value, start, base )
 		endif
 		' Each Char of a number is one unit.  A Char with more, such as a digit
 		' with an accent, ends it
@@ -777,7 +777,7 @@ class String unsafe sendable
 			endif
 			number.append( unit[0] )
 		next
-		return std.numeric.__FromUnits( number, value, 0 )
+		return std.numeric.__FromUnits( number, value, 0, base )
 	endfunction
 
 	' Where the units are, until the text changes or ends, and how many

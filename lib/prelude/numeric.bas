@@ -28,27 +28,46 @@ namespace std.numeric
 	endclass
 
 	' Reads the number that starts at start, of value's type, as C++'s
-	' std::from_chars does: the longest text that is a number, in decimal, with
-	' a - when negative.  A + or a space before it is not part of a number, and
-	' the locale is never used.  value is only changed when there is a number
-	' that fits its type.  A start past the end is a precondition violation
-	function from_chars( text as String, value mutable, start as Int64 = 0 ) as std.numeric.ParseResult
+	' std::from_chars does: the longest text that is a number, with a - when
+	' negative.  A + or a space before it is not part of a number, and the
+	' locale is never used.  value is only changed when there is a number that
+	' fits its type.  A start past the end is a precondition violation.  For
+	' integers, base is 2 to 36 (default 10)
+	function from_chars( of T )( text as String, value as T mutable, start as Int64 = 0 ) as std.numeric.ParseResult where T is Float64 or T is Float32
 		Pre( start >= 0 and start <= text.size( ), "start {} out of range for size {}", start, text.size( ) )
 		return text.__FromChars( value, start )
 	endfunction
 
-	function from_chars( units as Char8[], value mutable, start as Int64 = 0 ) as std.numeric.ParseResult
+	function from_chars( of T )( text as String, value as T mutable, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.ParseResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
+		Pre( start >= 0 and start <= text.size( ), "start {} out of range for size {}", start, text.size( ) )
+		Pre( base >= 2 and base <= 36, "base {} out of range (2 to 36)", base )
+		return text.__FromChars( value, start, base )
+	endfunction
+
+	function from_chars( of T )( units as Char8[], value as T mutable, start as Int64 = 0 ) as std.numeric.ParseResult where T is Float64 or T is Float32
 		Pre( start >= 0 and start <= units.size( ), "start {} out of range for size {}", start, units.size( ) )
 		return std.numeric.__FromUnits( units, value, start )
 	endfunction
 
+	function from_chars( of T )( units as Char8[], value as T mutable, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.ParseResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
+		Pre( start >= 0 and start <= units.size( ), "start {} out of range for size {}", start, units.size( ) )
+		Pre( base >= 2 and base <= 36, "base {} out of range (2 to 36)", base )
+		return std.numeric.__FromUnits( units, value, start, base )
+	endfunction
+
 	' The bytes are ASCII text
-	function from_chars( bytes as Byte[], value mutable, start as Int64 = 0 ) as std.numeric.ParseResult
+	function from_chars( of T )( bytes as Byte[], value as T mutable, start as Int64 = 0 ) as std.numeric.ParseResult where T is Float64 or T is Float32
 		Pre( start >= 0 and start <= bytes.size( ), "start {} out of range for size {}", start, bytes.size( ) )
 		return std.numeric.__FromUnits( bytes, value, start )
 	endfunction
 
-	unsafe function from_chars( view as View( of Char8[] ), value mutable, start as Int64 = 0 ) as std.numeric.ParseResult
+	function from_chars( of T )( bytes as Byte[], value as T mutable, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.ParseResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
+		Pre( start >= 0 and start <= bytes.size( ), "start {} out of range for size {}", start, bytes.size( ) )
+		Pre( base >= 2 and base <= 36, "base {} out of range (2 to 36)", base )
+		return std.numeric.__FromUnits( bytes, value, start, base )
+	endfunction
+
+	unsafe function from_chars( of T )( view as View( of Char8[] ), value as T mutable, start as Int64 = 0 ) as std.numeric.ParseResult where T is Float64 or T is Float32
 		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
 		if view.is_empty( ) then
 			return std.numeric.__FromUnits( Char8[0], value, 0 )
@@ -56,7 +75,16 @@ namespace std.numeric
 		return std.numeric.__FromUnits( std.sys.view( Char8, view.__Data( ), view.size( ) ), value, start )
 	endfunction
 
-	unsafe function from_chars( view as MutableView( of Char8[] ), value mutable, start as Int64 = 0 ) as std.numeric.ParseResult
+	unsafe function from_chars( of T )( view as View( of Char8[] ), value as T mutable, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.ParseResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
+		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
+		Pre( base >= 2 and base <= 36, "base {} out of range (2 to 36)", base )
+		if view.is_empty( ) then
+			return std.numeric.__FromUnits( Char8[0], value, 0, base )
+		endif
+		return std.numeric.__FromUnits( std.sys.view( Char8, view.__Data( ), view.size( ) ), value, start, base )
+	endfunction
+
+	unsafe function from_chars( of T )( view as MutableView( of Char8[] ), value as T mutable, start as Int64 = 0 ) as std.numeric.ParseResult where T is Float64 or T is Float32
 		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
 		if view.is_empty( ) then
 			return std.numeric.__FromUnits( Char8[0], value, 0 )
@@ -64,7 +92,16 @@ namespace std.numeric
 		return std.numeric.__FromUnits( std.sys.view( Char8, view.__Data( ), view.size( ) ), value, start )
 	endfunction
 
-	unsafe function from_chars( view as View( of Byte[] ), value mutable, start as Int64 = 0 ) as std.numeric.ParseResult
+	unsafe function from_chars( of T )( view as MutableView( of Char8[] ), value as T mutable, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.ParseResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
+		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
+		Pre( base >= 2 and base <= 36, "base {} out of range (2 to 36)", base )
+		if view.is_empty( ) then
+			return std.numeric.__FromUnits( Char8[0], value, 0, base )
+		endif
+		return std.numeric.__FromUnits( std.sys.view( Char8, view.__Data( ), view.size( ) ), value, start, base )
+	endfunction
+
+	unsafe function from_chars( of T )( view as View( of Byte[] ), value as T mutable, start as Int64 = 0 ) as std.numeric.ParseResult where T is Float64 or T is Float32
 		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
 		if view.is_empty( ) then
 			return std.numeric.__FromUnits( Byte[0], value, 0 )
@@ -72,12 +109,30 @@ namespace std.numeric
 		return std.numeric.__FromUnits( std.sys.view( Byte, view.__Data( ), view.size( ) ), value, start )
 	endfunction
 
-	unsafe function from_chars( view as MutableView( of Byte[] ), value mutable, start as Int64 = 0 ) as std.numeric.ParseResult
+	unsafe function from_chars( of T )( view as View( of Byte[] ), value as T mutable, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.ParseResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
+		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
+		Pre( base >= 2 and base <= 36, "base {} out of range (2 to 36)", base )
+		if view.is_empty( ) then
+			return std.numeric.__FromUnits( Byte[0], value, 0, base )
+		endif
+		return std.numeric.__FromUnits( std.sys.view( Byte, view.__Data( ), view.size( ) ), value, start, base )
+	endfunction
+
+	unsafe function from_chars( of T )( view as MutableView( of Byte[] ), value as T mutable, start as Int64 = 0 ) as std.numeric.ParseResult where T is Float64 or T is Float32
 		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
 		if view.is_empty( ) then
 			return std.numeric.__FromUnits( Byte[0], value, 0 )
 		endif
 		return std.numeric.__FromUnits( std.sys.view( Byte, view.__Data( ), view.size( ) ), value, start )
+	endfunction
+
+	unsafe function from_chars( of T )( view as MutableView( of Byte[] ), value as T mutable, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.ParseResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
+		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
+		Pre( base >= 2 and base <= 36, "base {} out of range (2 to 36)", base )
+		if view.is_empty( ) then
+			return std.numeric.__FromUnits( Byte[0], value, 0, base )
+		endif
+		return std.numeric.__FromUnits( std.sys.view( Byte, view.__Data( ), view.size( ) ), value, start, base )
 	endfunction
 
 	' Whether unit can be in a number, including inf, nan and nan(1)
@@ -87,58 +142,118 @@ namespace std.numeric
 	endfunction
 
 	' units is a Char8[] or a Byte[]
-	function __FromUnits( units, value mutable, start as Int64 ) as std.numeric.ParseResult
+	function __FromUnits( units, value mutable, start as Int64, base as Int64 = 10 ) as std.numeric.ParseResult
 		Pre( start >= 0 and start <= units.size( ), "start {} out of range for size {}", start, units.size( ) )
-		return std.numeric.__ParseNumber( units, value, start )
+		return std.numeric.__ParseNumber( units, value, start, base )
 	endfunction
 
-	unsafe function __ParseNumber( units as Char8[], value as Float64 mutable, start as Int64 ) as std.numeric.ParseResult
+	unsafe function __ParseNumber( units as Char8[], value as Float64 mutable, start as Int64, base as Int64 = 10 ) as std.numeric.ParseResult
 		return std.__from_chars_fp.parse_float( std.sys.handle_of( units ), units.size( ), start, value )
 	endfunction
 
-	unsafe function __ParseNumber( units as Char8[], value as Float32 mutable, start as Int64 ) as std.numeric.ParseResult
+	unsafe function __ParseNumber( units as Char8[], value as Float32 mutable, start as Int64, base as Int64 = 10 ) as std.numeric.ParseResult
 		return std.__from_chars_fp.parse_float( std.sys.handle_of( units ), units.size( ), start, value )
 	endfunction
 
-	unsafe function __ParseNumber( units as Byte[], value as Float64 mutable, start as Int64 ) as std.numeric.ParseResult
+	unsafe function __ParseNumber( units as Byte[], value as Float64 mutable, start as Int64, base as Int64 = 10 ) as std.numeric.ParseResult
 		return std.__from_chars_fp.parse_float( std.sys.handle_of( units ), units.size( ), start, value )
 	endfunction
 
-	unsafe function __ParseNumber( units as Byte[], value as Float32 mutable, start as Int64 ) as std.numeric.ParseResult
+	unsafe function __ParseNumber( units as Byte[], value as Float32 mutable, start as Int64, base as Int64 = 10 ) as std.numeric.ParseResult
 		return std.__from_chars_fp.parse_float( std.sys.handle_of( units ), units.size( ), start, value )
 	endfunction
 
-	' Integers
-	function __ParseNumber( units, value mutable, start as Int64 ) as std.numeric.ParseResult
+	const __DigitValue = {
+		255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+		255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+		255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+		0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 255, 255, 255, 255, 255, 255,
+		255, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+		25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 255, 255, 255, 255, 255,
+		255, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+		25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 255, 255, 255, 255, 255,
+		255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+		255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+		255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+		255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+		255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+		255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+		255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+		255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255
+	} as UInt8[const 256]
+
+	const __IntPow10 = {
+		1u, 10u, 100u, 1000u, 10000u, 100000u, 1000000u, 10000000u
+	} as UInt64[const 8]
+
+	unsafe function __LoadUpToEight( raw as Handle, at as Int64, n as Int64 ) as UInt64
+		if n >= 4 then
+			var lo = std.__from_chars_fp.load_u32( raw, at ) as UInt64
+			var hi = std.__from_chars_fp.load_u32( raw, at + n - 4 ) as UInt64
+			return lo | hi.shl_wrapped( 8 * ( n - 4 ) )
+		endif
+		var b0 = std.__from_chars_fp.load_u8( raw, at ) as UInt64
+		var half = n >> 1
+		var b1 = std.__from_chars_fp.load_u8( raw, at + half ) as UInt64
+		var b2 = std.__from_chars_fp.load_u8( raw, at + n - 1 ) as UInt64
+		return b0 | b1.shl_wrapped( 8 * half ) | b2.shl_wrapped( 8 * ( n - 1 ) )
+	endfunction
+
+	function __ParseEightDigitValues( val as UInt64 ) as UInt64
+		const mask = &H000000ff000000ffu
+		const mul1 = &H000f424000000064u
+		const mul2 = &H0000271000000001u
+		var v = val.mul_wrapped( 10u ).add_wrapped( val >> 8 )
+		return ( ( v & mask ).mul_wrapped( mul1 ).add_wrapped( ( ( v >> 16 ) & mask ).mul_wrapped( mul2 ) ) ) >> 32
+	endfunction
+
+	unsafe function __CheckU64Overflow( raw as Handle, start_digits as Int64, stop as Int64, acc as UInt64 ) as Boolean
+		const ms = 10000000000000000000u
+		var p = start_digits
+		while p < stop and std.__from_chars_fp.load_u8( raw, p ) = ( 48 as UInt8 )
+			p += 1
+		wend
+		var sig_count = stop - p
+		if sig_count > 20 then
+			return true
+		endif
+		if sig_count = 20 then
+			var lead = std.__from_chars_fp.load_u8( raw, p ).sub_wrapped( 48 as UInt8 ) as UInt64
+			if lead > 1u or ( lead = 1u and acc < ms ) then
+				return true
+			endif
+		endif
+		return false
+	endfunction
+
+	' Generic base 2..36 integer parser (also handles base 10 for Int128/UInt128)
+	unsafe function __ParseIntBase( raw as Handle, size as Int64, start as Int64, value mutable, base as Int64 ) as std.numeric.ParseResult
 		alias Kind = std.refl.typeof( value )
 		var zero = 0 as Kind
-		var ten = 10 as Kind
+		var radix = base as Kind
+		var base_u8 = base as UInt8
 		var at = start
 		var negative = false
-		' Only a signed type can have a -
-		if Kind.Min < zero and at < units.size( ) then
-			if units[at] as UInt8 = 45 as UInt8 then
+		if Kind.Min < zero and at < size then
+			if std.__from_chars_fp.load_u8( raw, at ) = ( 45 as UInt8 ) then
 				negative = true
-				at = at + 1
+				at += 1
 			endif
 		endif
 		var first = at
 		var result = zero
 		var fits = true
-		while at < units.size( )
-			var unit = units[at] as UInt8
-			if unit < 48 as UInt8 or unit > 57 as UInt8 then
+		while at < size
+			var d = std.numeric.__DigitValue[std.__from_chars_fp.load_u8( raw, at ) as Int64]
+			if d >= base_u8 then
 				break
 			endif
-			' All of the digits are read, even when they do not fit
 			if fits then
-				var digit = ( unit - 48 as UInt8 ) as Kind
-				if mul_overflows( result, ten ) then
+				var digit = d as Kind
+				if mul_overflows( result, radix ) then
 					fits = false
 				else
-					result = result * ten
-					' A negative number is made downwards, as the lowest value has no
-					' positive one
+					result = result * radix
 					if negative then
 						fits = not sub_overflows( result, digit )
 						result = result.sub_wrapped( digit )
@@ -148,7 +263,7 @@ namespace std.numeric
 					endif
 				endif
 			endif
-			at = at + 1
+			at += 1
 		wend
 		if at = first then
 			return std.numeric.ParseResult( 0, std.numeric.ParseResult.not_a_number )
@@ -158,6 +273,96 @@ namespace std.numeric
 		endif
 		value = result
 		return std.numeric.ParseResult( at - start, std.numeric.ParseResult.parsed )
+	endfunction
+
+	' Integers
+	unsafe function __ParseNumber( units, value mutable, start as Int64, base as Int64 = 10 ) as std.numeric.ParseResult
+		alias Kind = std.refl.typeof( value )
+		var size = units.size( )
+		var raw = std.sys.handle_of( units )
+
+		if base <> 10 or Kind is Int128 or Kind is UInt128 then
+			return std.numeric.__ParseIntBase( raw, size, start, value, base )
+		endif
+
+		if start >= size then
+			return std.numeric.ParseResult( 0, std.numeric.ParseResult.not_a_number )
+		endif
+
+		var at = start
+		var neg = 0u
+		if Kind.Min < ( 0 as Kind ) then
+			if std.__from_chars_fp.load_u8( raw, at ) = ( 45 as UInt8 ) then
+				neg = 1u
+				at += 1
+			endif
+		endif
+
+		var start_digits = at
+		var acc = 0u
+		if at < size then
+			var left = size - at
+			var chunk = 0u
+			if left >= 8 then
+				chunk = std.__from_chars_fp.load_u64( raw, at )
+			else
+				chunk = std.numeric.__LoadUpToEight( raw, at, left )
+			endif
+			while true
+				var values = chunk.sub_wrapped( &H3030303030303030u )
+				var non_digits = ( chunk.add_wrapped( &H4646464646464646u ) | values ) & &H8080808080808080u
+				if non_digits <> 0u then
+					var n = ( non_digits.count_trailing_zeros( ) >> 3 ) as Int64
+					acc = acc.mul_wrapped( std.numeric.__IntPow10[n] ).add_wrapped( std.numeric.__ParseEightDigitValues( values.shl_wrapped( 56 - 8 * n ) << 8 ) )
+					at += n
+					break
+				endif
+				acc = acc.mul_wrapped( 100000000u ).add_wrapped( std.numeric.__ParseEightDigitValues( values ) )
+				at += 8
+				if at >= size or std.__from_chars_fp.load_u8( raw, at ).sub_wrapped( 48 as UInt8 ) > ( 9 as UInt8 ) then
+					break
+				endif
+				left = size - at
+				if left >= 8 then
+					chunk = std.__from_chars_fp.load_u64( raw, at )
+				else
+					chunk = std.__from_chars_fp.load_u64( raw, size - 8 ).shr_wrapped( 56 - 8 * left ) >> 8
+				endif
+			wend
+		endif
+		if at = start_digits then
+			return std.numeric.ParseResult( 0, std.numeric.ParseResult.not_a_number )
+		endif
+
+		var count = at - start
+		var digit_count = at - start_digits
+		const ms = 10000000000000000000u
+		if digit_count >= 19 then
+			var not_one = 0
+			if std.__from_chars_fp.load_u8( raw, start_digits ) <> ( 49 as UInt8 ) then
+				not_one = 1
+			endif
+			if digit_count + not_one > 20 or ( ( digit_count >= 20 ) <> ( acc >= ms ) ) then
+				if std.numeric.__CheckU64Overflow( raw, start_digits, at, acc ) then
+					return std.numeric.ParseResult( count, std.numeric.ParseResult.out_of_range )
+				endif
+			endif
+		endif
+
+		if not ( Kind is UInt64 ) then
+			var limit = ( Kind.Max as UInt64 ) + neg
+			if acc > limit then
+				return std.numeric.ParseResult( count, std.numeric.ParseResult.out_of_range )
+			endif
+		endif
+
+		if Kind.Min < ( 0 as Kind ) then
+			var neg_mask = 0u.sub_wrapped( neg )
+			value = Kind.from_wrapped( ( acc ^ neg_mask ).sub_wrapped( neg_mask ) )
+		else
+			value = Kind.from_wrapped( acc )
+		endif
+		return std.numeric.ParseResult( count, std.numeric.ParseResult.parsed )
 	endfunction
 
 	' The shortest correctly rounded decimal representation of a floating-point
