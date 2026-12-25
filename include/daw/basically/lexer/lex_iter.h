@@ -62,6 +62,19 @@ namespace daw::basically::lexer {
 			return m_current_value;
 		}
 
+		constexpr void advance_to( char const *pos ) {
+			for( ; m_counted != nullptr and m_counted < pos; ++m_counted ) {
+				if( *m_counted == '\n' ) {
+					++m_line;
+					m_line_start = m_counted + 1;
+				}
+			}
+		}
+
+		[[nodiscard]] constexpr std::uint32_t column_at( char const *pos ) const {
+			return m_line_start ? static_cast<std::uint32_t>( pos - m_line_start ) + 1U : 0U;
+		}
+
 		constexpr lex_iter &operator++( ) {
 			assert( not( m_current_value.type == LexTypes::Unknown and
 			             m_source.data( ) == nullptr ) );
@@ -72,21 +85,25 @@ namespace daw::basically::lexer {
 				return *this;
 			}
 			char const *start = m_source.data( );
-			for( ; m_counted != nullptr and m_counted < start; ++m_counted ) {
-				if( *m_counted == '\n' ) {
-					++m_line;
-					m_line_start = m_counted + 1;
-				}
-			}
-			auto const column =
-			  m_line_start ? static_cast<std::uint32_t>( start - m_line_start ) + 1U : 0U;
+			advance_to( start );
+			auto const column = column_at( start );
 			if !consteval {
 				// An error in the token is here
 				impl::error_location = impl::source_location{ m_line, column, impl::error_location.file };
+				try {
+					m_current_value = get_next_token( start, m_source, m_current_value.type );
+				} catch( impl::compile_error &error ) {
+					advance_to( start );
+					error.where.line = m_line;
+					error.where.column = column_at( start );
+					throw;
+				}
+			} else {
+				m_current_value = get_next_token( start, m_source, m_current_value.type );
 			}
-			m_current_value = get_next_token( start, m_source, m_current_value.type );
+			advance_to( start );
 			m_current_value.line = m_line;
-			m_current_value.column = column;
+			m_current_value.column = column_at( start );
 			return *this;
 		}
 

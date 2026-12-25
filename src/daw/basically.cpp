@@ -85,6 +85,8 @@ namespace {
 		     "                      is 10\n"
 		     "Libraries:\n"
 		     "  -I dir              also searches dir for libraries to import\n"
+		     "  --embed-dir dir     also searches dir for std.compile.read_file\n"
+		     "  --embed-no-absolute rejects absolute paths in std.compile.read_file\n"
 		     "Linking:\n"
 		     "  --linker=program    links with program; the default is cc\n"
 		     "  -L dir              also searches dir for LIB libraries\n"
@@ -193,6 +195,8 @@ int main( int argc, char **argv ) {
 	auto const_eval_limit = std::chrono::seconds( 10 );
 	char const *path = nullptr;
 	auto import_dirs = std::vector<std::string>( );
+	auto embed_dirs = std::vector<std::string>( );
+	bool embed_no_absolute = false;
 	auto value = []( std::string_view arg, std::string_view prefix ) {
 		return std::string( arg.substr( prefix.size( ) ) );
 	};
@@ -286,6 +290,12 @@ int main( int argc, char **argv ) {
 			import_dirs.emplace_back( argv[++n] );
 		} else if( arg.starts_with( "-I" ) and arg.size( ) > 2 ) {
 			import_dirs.push_back( value( arg, "-I" ) );
+		} else if( arg == "--embed-dir" and n + 1 < argc ) {
+			embed_dirs.emplace_back( argv[++n] );
+		} else if( arg.starts_with( "--embed-dir=" ) ) {
+			embed_dirs.push_back( value( arg, "--embed-dir=" ) );
+		} else if( arg == "--embed-no-absolute" ) {
+			embed_no_absolute = true;
 		} else if( arg == "--shared-runtime" ) {
 			options.shared_runtime = true;
 		} else if( ( arg == "-l" or arg == "-Xlinker" ) and n + 1 < argc ) {
@@ -336,6 +346,8 @@ int main( int argc, char **argv ) {
 		}
 		auto check_options = daw::basically::check::check_options( );
 		check_options.files = &files;
+		check_options.embed_dirs = embed_dirs;
+		check_options.embed_no_absolute = embed_no_absolute;
 		check_options.is_debug = compile_options.check_std_post;
 		daw::basically::compile::target_names( compile_options.triple, check_options.target_arch,
 		                                       check_options.target_os );

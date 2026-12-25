@@ -111,6 +111,16 @@ namespace daw::basically::check {
 	/// e, when it is a call of std.sys.view, or null
 	[[nodiscard]] ast::ASTNodeExpressionFunctionCall const *view_call( ast::ASTNodeExpression const *e );
 
+	/// A file embedded at compile time by std.compile.read_file
+	struct embedded_file {
+		std::string bytes{ };
+		TypePtr type = nullptr;
+		/// For multi-byte element types: 0 = little, 1 = big, 2 = native
+		std::int64_t endian = 0;
+		/// For String: true when all ASCII without "\r\n"
+		bool is_ascii = false;
+	};
+
 	struct program {
 		/// While working out a CONST during checking: the classes whose members
 		/// are still being checked, which code generation leaves out
@@ -177,6 +187,8 @@ namespace daw::basically::check {
 		/// data.  Changing an array of one of these types first checks whether
 		/// it borrows its elements, as a Char8[] always does
 		std::set<TypePtr> borrowed_arrays{ };
+		/// Files embedded at compile time by std.compile.read_file
+		std::vector<embedded_file> embedded_files{ };
 		/// For each function that can throw, the types it can throw.  Calls of a
 		/// function that is not here are not checked for an error
 		std::map<ast::ASTNode const *, std::set<TypePtr>> throws{ };
@@ -244,6 +256,12 @@ namespace daw::basically::check {
 		std::function<std::optional<bool>( std::string const & )> has_feature{ };
 		std::function<std::uint64_t( program const &, TypePtr )> abi_alignment{ };
 		std::optional<std::uint64_t> malloc_alignment{ };
+		/// Directories searched by std.compile.read_file after the source file's
+		/// directory, as with --embed-dir
+		std::vector<std::string> embed_dirs{ };
+		/// Whether std.compile.read_file rejects absolute paths, as with
+		/// --embed-no-absolute
+		bool embed_no_absolute = false;
 		/// Works out the values of checked expressions, in order, for CONSTs
 		/// whose values are not literals.  The results stop at the first that is
 		/// not ok.  Without it, such a CONST is an error

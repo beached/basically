@@ -158,6 +158,36 @@ namespace daw::basically::lexer {
 			return source.size( ) == 3 or not is_identifier_char( source[3] );
 		}
 
+		constexpr bool is_block_comment_start( daw::string_view source ) noexcept {
+			return source.size( ) >= 2 and source[0] == '/' and source[1] == '\'';
+		}
+
+		constexpr bool is_block_comment_end( daw::string_view source ) noexcept {
+			return source.size( ) >= 2 and source[0] == '\'' and source[1] == '/';
+		}
+
+		/// Skips a FreeBASIC /' ... '/ block comment, which can be nested
+		constexpr void skip_block_comment( daw::string_view &source ) {
+			assert( is_block_comment_start( source ) );
+			source.remove_prefix( 2 );
+			std::size_t depth = 1;
+			while( not source.empty( ) ) {
+				if( is_block_comment_start( source ) ) {
+					++depth;
+					source.remove_prefix( 2 );
+				} else if( is_block_comment_end( source ) ) {
+					source.remove_prefix( 2 );
+					--depth;
+					if( depth == 0 ) {
+						return;
+					}
+				} else {
+					source.remove_prefix( );
+				}
+			}
+			impl::do_error( "Unclosed block comment" );
+		}
+
 		constexpr bool is_comment_start( daw::string_view source ) {
 			return ( not source.empty( ) and source.front( ) == '\'' ) or
 			       is_rem( source );
@@ -165,11 +195,19 @@ namespace daw::basically::lexer {
 
 		/// After a line ends, skip whitespace, blank lines and comment lines so
 		/// that there is one EndOfLine for each line break
-		constexpr void skip_blank_lines( daw::string_view &source ) {
+		constexpr void skip_blank_lines( char const *&token_start,
+		                                 daw::string_view &source ) {
 			while( true ) {
 				source.remove_prefix_while( []( char c ) {
 					return c == ' ' or c == '\t' or c == '\r' or c == '\n';
 				} );
+				if( is_block_comment_start( source ) ) {
+					auto const saved_start = token_start;
+					token_start = source.data( );
+					skip_block_comment( source );
+					token_start = saved_start;
+					continue;
+				}
 				if( not is_comment_start( source ) ) {
 					return;
 				}
@@ -319,9 +357,15 @@ namespace daw::basically::lexer {
 			case '\'':
 				skip_to_end_of_line( source );
 				continue;
+			case '/':
+				if( is_block_comment_start( source ) ) {
+					skip_block_comment( source );
+					continue;
+				}
+				break;
 			case '\n': {
 				auto nl = source.pop_front( 1 );
-				skip_blank_lines( source );
+				skip_blank_lines( token_start, source );
 				return LexValue{ LexTypes::EndOfLine, nl };
 			}
 			case '\\':
@@ -388,10 +432,12 @@ namespace daw::basically::lexer {
 				continue;
 			}
 			daw_fail_if( not is_operator_char( c ), "Unexpected character" );
-			// An operator ends before a &H or &B number, so -&H80 is - and &H80
+			// An operator ends before a &H or &B number (so -&H80 is - and &H80)
+			// and before a /' block comment (so +/'...'/ is + and a comment)
 			auto length = std::size_t{ 1 };
 			while( length < source.size( ) and is_operator_char( source[length] ) and
-			       not is_prefixed_number( source.substr( length ) ) ) {
+			       not is_prefixed_number( source.substr( length ) ) and
+			       not is_block_comment_start( source.substr( length ) ) ) {
 				++length;
 			}
 			return LexValue( LexTypes::Identifier, source.pop_front( length ) );

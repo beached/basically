@@ -1178,6 +1178,11 @@ namespace daw::basically::check::detail {
 		/// std.simd.shuffle( v, lanes... ) or shuffle( a, b, lanes... ): a vector of
 		/// the given lanes, which are constants
 		TypePtr check_shuffle( ASTNodeExpressionFunctionCall &call );
+		/// std.compile.read_file( T, path {, endian} ): embeds a file's contents
+		/// at compile time into read-only data
+		TypePtr check_compile_read_file( ASTNodeExpressionFunctionCall &call );
+		/// Whether an expression is a std.compile.read_file call
+		[[nodiscard]] static bool is_embedded_file( ASTNodeExpression const &e );
 		/// An operator with a vector operand: each lane is combined with the
 		/// same lane of the other operand, or with the other operand when it is
 		/// a number

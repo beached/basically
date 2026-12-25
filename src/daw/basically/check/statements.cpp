@@ -316,6 +316,10 @@ namespace daw::basically::check::detail {
 		if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( &e ); r and r->value ) {
 			return constant_text( *r->value );
 		}
+		if( auto const *call = dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e );
+		    call and call->embedded_file and call->checked_type == prog.string_type ) {
+			return prog.embedded_files[*call->embedded_file].bytes;
+		}
 		if( auto const *i = dynamic_cast<ASTNodeIdentifier const *>( &e ); i ) {
 			auto const *c = dynamic_cast<ASTNodeStatementConst const *>( i->declaration );
 			return c ? constant_text( value_of( c ) ) : std::nullopt;
@@ -1087,6 +1091,7 @@ namespace daw::basically::check::detail {
 			}
 			// A value that is not already a constant is worked out now
 			bool const constant = t == prog.string_type            ? constant_text( *p->value ).has_value( )
+			                      : is_embedded_file( *p->value )  ? true
 			                      : is_array( t ) or is_fixed_array( t ) ? constant_array_literal( *p->value )
 			                                                             : plain_constant( *p->value );
 			if( not constant and options and options->evaluate ) {

@@ -647,6 +647,20 @@ endfunction
 * `std.refl.evaluate( expression )` works out an expression's value while compiling, where it is used; it is an error when it cannot be.  `std.refl.can_evaluate( expression )` is `TRUE` when it can: it uses no variables, and does nothing that cannot be done while compiling.  A precondition violation or `std.compile_error` in it is still a compile error
 * This is how `std.format`, `std.io.print` and `std.io.println`, and a `File`'s `print` and `println`, check a constant format: the prelude parses it while compiling, checks it against the arguments' types, and the program uses the parsed format without parsing it again
 
+#### Embedding Files
+`std.compile.read_file( T, path )` reads a file while compiling and places its bytes directly in read-only data, returning a value of type `T` without parsing array elements:
+```basic
+const logo  = std.compile.read_file( Byte[], "assets/logo.png" )
+const text  = std.compile.read_file( String, "messages/welcome.txt" )
+const units = std.compile.read_file( Char8[], "shaders/vert.glsl" )
+const table = std.compile.read_file( Int64[], "tables/lut.bin", std.Endian.little )
+```
+* Works in both `const` and `var` declarations and in any expression, borrowing read-only data just like string and constant array literals (copy-on-write on mutation)
+* Supported types: `String`, `Char8[]`, `Byte[]`, and 1-D arrays of integers (`Int8[]`..`Int128[]`, `UInt8[]`..`UInt128[]`) and floats (`Float32[]`, `Float64[]`)
+* `String` and `Char8[]` are validated as UTF-8 while compiling; use `Byte[]` for arbitrary binary data.  `Char8[]` includes the hidden trailing 0 byte
+* Multi-byte numeric arrays require a third `std.Endian` argument (`std.Endian.little`, `std.Endian.big`, or `std.Endian.native`) and a file size that is a multiple of the element size; bytes are converted to the target's byte order at compile time
+* `path` must be a compile-time `String` constant.  Relative paths are searched beside the source file first, then in each directory given with `--embed-dir`.  Absolute paths are allowed unless `--embed-no-absolute` is passed
+
 #### Type Parameters
 `T as Type const` is a parameter that is a type.  The function is made for each type it is called with, and `T` stands for that type in the later parameters, the result and the body, as an `alias` does:
 ```basic
@@ -1009,6 +1023,7 @@ endfunction
 
 ### Comments
 * `'` or `REM` (case-insensitive, as a word) starts a comment that runs to the end of the line, whether at the start of a line or after code
+* `/'` ... `'/` is a block comment (as in FreeBASIC) that can span multiple lines, appear inline, and be nested: `/' outer /' inner '/ outer '/`
 
 ### Classes
 * Classes can contain `FUNCTIONS` and variables
@@ -1528,6 +1543,8 @@ endfunction
 | `--const-eval-limit=seconds` | The longest working out one constant while compiling can take; more is a compile error.  The default is 10 |
 | `--linker=program` | Links with `program` instead of `cc` |
 | `-I dir` | Also searches `dir` for [libraries](#libraries) to `import` |
+| `--embed-dir dir`, `--embed-dir=dir` | Also searches `dir` for files read by `std.compile.read_file` (repeatable) |
+| `--embed-no-absolute` | Rejects absolute paths in `std.compile.read_file` |
 | `-L dir` | Also searches `dir` for `lib` libraries |
 | `-l name` | Also links with a library |
 | `-Wl,args`, `-Xlinker arg` | Passes arguments to the linker, as with `cc`, e.g. `-Wl,-rpath,./lib` |

@@ -34,9 +34,26 @@ declare function __HandleAddress intrinsic "handle_address" ( h as Handle ) as I
 declare function __AddressHandle intrinsic "address_handle" ( address as Int64 ) as Handle
 
 namespace std
+	' Byte order for compile-time file reads and binary data
+	enum Endian
+		little
+		big
+		native
+	endenum
+
 	' While compiling, as in working out a CONST, message is a compile error.
 	' When the program runs, a precondition violation
 	declare function compile_error intrinsic "compile_error" ( message as String )
+endnamespace
+
+namespace std.compile
+	' Reads a file at compile time and embeds its contents in read-only data as
+	' a String or 1-D array of bytes, UTF-8 code units, or numbers.  String and
+	' Char8[] must be valid UTF-8; use Byte[] for arbitrary bytes.  Multi-byte
+	' numeric arrays take a std.Endian third argument and need a file size that
+	' is a multiple of the element size
+	declare function read_file intrinsic "compile_read_file" ( T as Type const, path as String ) as T
+	declare function read_file intrinsic "compile_read_file" ( T as Type const, path as String, endian as std.Endian ) as T
 endnamespace
 
 namespace std.optimization

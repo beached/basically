@@ -834,3 +834,45 @@ check_overflow( wrap -Os )
 check_overflow( wrap -fwrapv )
 check_overflow( wrap -fno-trapv )
 check_overflow( wrap -O2 -ftrapv -fwrapv )
+
+# std.compile.read_file: --embed-dir search paths, absolute paths, and --embed-no-absolute
+file( MAKE_DIRECTORY "${WORK_DIR}/embed_a" "${WORK_DIR}/embed_b" )
+file( WRITE "${WORK_DIR}/embed_a/first.txt" "from A" )
+file( WRITE "${WORK_DIR}/embed_b/second.txt" "from B" )
+file( WRITE "${WORK_DIR}/embed_dirs.bas" [=[
+function Main( ) as Int32
+	std.io.println( std.compile.read_file( String, "first.txt" ) + " / " +
+	                std.compile.read_file( String, "second.txt" ) )
+	return 0
+endfunction
+]=] )
+execute_process( COMMAND "${COMPILER}" --embed-dir "${WORK_DIR}/embed_a" "--embed-dir=${WORK_DIR}/embed_b"
+                 -o embed_dirs embed_dirs.bas
+                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "embed_dirs.bas failed with --embed-dir:\n${errors}" )
+endif()
+execute_process( COMMAND "${WORK_DIR}/embed_dirs" OUTPUT_VARIABLE out RESULT_VARIABLE result )
+if( NOT result EQUAL 0 OR NOT out STREQUAL "from A / from B\n" )
+	message( FATAL_ERROR "embed_dirs printed '${out}' and exited with ${result}" )
+endif()
+
+file( WRITE "${WORK_DIR}/embed_abs.bas" "function Main( ) as Int32\n\tstd.io.println( std.compile.read_file( String, \"${WORK_DIR}/embed_a/first.txt\" ) )\n\treturn 0\nendfunction\n" )
+execute_process( COMMAND "${COMPILER}" -o embed_abs embed_abs.bas
+                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "embed_abs.bas should allow absolute path by default:\n${errors}" )
+endif()
+execute_process( COMMAND "${WORK_DIR}/embed_abs" OUTPUT_VARIABLE out RESULT_VARIABLE result )
+if( NOT result EQUAL 0 OR NOT out STREQUAL "from A\n" )
+	message( FATAL_ERROR "embed_abs printed '${out}' and exited with ${result}" )
+endif()
+execute_process( COMMAND "${COMPILER}" --embed-no-absolute -o embed_abs_no embed_abs.bas
+                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+if( result EQUAL 0 )
+	message( FATAL_ERROR "embed_abs.bas should fail with --embed-no-absolute" )
+endif()
+string( FIND "${errors}" "--embed-no-absolute" found )
+if( found EQUAL -1 )
+	message( FATAL_ERROR "Expected --embed-no-absolute error, got:\n${errors}" )
+endif()

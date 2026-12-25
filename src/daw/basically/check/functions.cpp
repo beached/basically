@@ -749,6 +749,10 @@ namespace daw::basically::check::detail {
 			// constants
 			return;
 		}
+		if( name == "compile_read_file" ) {
+			// Calls are checked and made by check_compile_read_file
+			return;
+		}
 		if( check_vector_intrinsic( f, describe ) ) {
 			return;
 		}

@@ -263,6 +263,10 @@ namespace daw::basically::compile {
 			return;
 		}
 		if( auto const *c = dynamic_cast<ast::ASTNodeExpressionFunctionCall const *>( &e ); c ) {
+			if( c->embedded_file ) {
+				build_embedded_file( *c->embedded_file, dest );
+				return;
+			}
 			if( c->is_contract_old ) {
 				copy_object( t, dest, old_values.at( c ) );
 				return;

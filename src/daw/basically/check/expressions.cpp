@@ -7,6 +7,11 @@
 //
 
 #include "checker.h"
+#include "daw/basically/unicode_text.h"
+
+#include <filesystem>
+#include <fstream>
+#include <system_error>
 
 namespace daw::basically::check::detail {
 	// ************************************************************
@@ -340,6 +345,9 @@ namespace daw::basically::check::detail {
 		if( function_alias( call.identifier ) == "std.simd.shuffle" ) {
 			return check_shuffle( call );
 		}
+		if( function_alias( call.identifier ) == "std.compile.read_file" ) {
+			return check_compile_read_file( call );
+		}
 		if( function_alias( call.identifier ) == "std.target.has" ) {
 			auto const *feature = call.params.size( ) == 1
 			                        ? dynamic_cast<ASTNodeExpressionValueString *>( call.params[0].get( ) )
@@ -491,6 +499,163 @@ namespace daw::basically::check::detail {
 		                      "least 2 and at most 512 bits; {} lanes of {} is not one",
 		                      call.lane_order.size( ), vector_element_name( first ) ) );
 		return prog.types.get( name );
+	}
+	bool checker::is_embedded_file( ASTNodeExpression const &e ) {
+		auto const *inner = &e;
+		while( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( inner ) ) {
+			inner = b->expression.get( );
+		}
+		auto const *call = dynamic_cast<ASTNodeExpressionFunctionCall const *>( inner );
+		return call and call->embedded_file.has_value( );
+	}
+	/// std.compile.read_file( T, path {, endian} ): embeds a file's contents at
+	/// compile time into read-only data
+	TypePtr checker::check_compile_read_file( ASTNodeExpressionFunctionCall &call ) {
+		take_type_args( call.params, call.type_args );
+		auto const target_type = type_at( call.type_args, 0 );
+		fail_if( not target_type or call.type_args.size( ) != 1,
+		         "std.compile.read_file needs a type as its first argument, such as Byte[], Char8[], "
+		         "String, or Int64[]" );
+		bool const is_string = target_type == prog.string_type;
+		bool is_utf8 = is_string;
+		std::size_t elem_bytes = 1U;
+		bool needs_endian = false;
+		if( not is_string ) {
+			fail_if( not is_array( target_type ) or target_type->rank != 1,
+			         std::format( "std.compile.read_file does not support {}.  Use String, Char8[], "
+			                      "Byte[], or a 1-D array of integers or floats",
+			                      type_name( target_type ) ) );
+			auto const elem = prog.types.element_of( target_type );
+			auto const info = get_type_info( elem );
+			switch( info.kind ) {
+			case TypeKind::Byte:
+				elem_bytes = 1U;
+				break;
+			case TypeKind::Char8:
+				elem_bytes = 1U;
+				is_utf8 = true;
+				break;
+			case TypeKind::SignedInteger:
+			case TypeKind::UnsignedInteger:
+				elem_bytes = info.bits / 8U;
+				needs_endian = elem_bytes > 1U;
+				break;
+			case TypeKind::Float:
+				elem_bytes = info.bits / 8U;
+				needs_endian = true;
+				break;
+			default:
+				fail( std::format( "std.compile.read_file does not support {}.  Use String, Char8[], "
+				                   "Byte[], or a 1-D array of integers or floats",
+				                   type_name( target_type ) ) );
+			}
+		}
+		if( needs_endian ) {
+			fail_if( call.params.size( ) != 2,
+			         std::format( "std.compile.read_file for {} needs a path and a std.Endian byte order, "
+			                      "e.g. std.compile.read_file( {}, \"file.bin\", std.Endian.little )",
+			                      type_name( target_type ), type_name( target_type ) ) );
+		} else {
+			fail_if( call.params.size( ) != 1,
+			         std::format( "std.compile.read_file for {} takes a path and no byte order",
+			                      type_name( target_type ) ) );
+		}
+		auto const path_type = check_expr( *call.params[0], prog.string_type );
+		fail_if( path_type != prog.string_type,
+		         std::format( "std.compile.read_file needs a String path, not a {}",
+		                      type_name( path_type ) ) );
+		auto const path_opt = constant_text( *call.params[0] );
+		fail_if( not path_opt,
+		         "The path given to std.compile.read_file must be a compile-time String constant" );
+		fail_if( path_opt->empty( ), "std.compile.read_file needs a non-empty path" );
+		std::int64_t endian = 0;
+		if( needs_endian ) {
+			auto const endian_type = prog.types.find( "std.Endian", 0 );
+			auto const actual_type = check_expr( *call.params[1], endian_type );
+			fail_if( actual_type != endian_type,
+			         std::format( "std.compile.read_file needs a std.Endian byte order, not a {}",
+			                      type_name( actual_type ) ) );
+			auto const endian_val = constant_value( *call.params[1] );
+			fail_if( not endian_val or not std::holds_alternative<__int128>( *endian_val ),
+			         "The std.Endian argument of std.compile.read_file must be a compile-time constant" );
+			endian = static_cast<std::int64_t>( std::get<__int128>( *endian_val ) );
+			fail_if( endian < 0 or endian > 2, "Invalid std.Endian value in std.compile.read_file" );
+		}
+		auto const requested = std::filesystem::path( *path_opt );
+		auto resolved = std::filesystem::path( );
+		auto ec = std::error_code( );
+		if( requested.is_absolute( ) ) {
+			fail_if( options and options->embed_no_absolute,
+			         std::format( "std.compile.read_file: absolute path \"{}\" is not allowed with "
+			                      "--embed-no-absolute",
+			                      *path_opt ) );
+			if( std::filesystem::is_regular_file( requested, ec ) and not ec ) {
+				resolved = requested;
+			}
+		} else {
+			if( options and options->files and not ast::is_system( call.file ) ) {
+				auto const &src_path = options->files->file( call.file ).path;
+				if( not src_path.empty( ) ) {
+					auto const beside = std::filesystem::path( src_path ).parent_path( ) / requested;
+					ec.clear( );
+					if( std::filesystem::is_regular_file( beside, ec ) and not ec ) {
+						resolved = beside;
+					}
+				}
+			}
+			if( resolved.empty( ) and options ) {
+				for( auto const &dir : options->embed_dirs ) {
+					auto const candidate = std::filesystem::path( dir ) / requested;
+					ec.clear( );
+					if( std::filesystem::is_regular_file( candidate, ec ) and not ec ) {
+						resolved = candidate;
+						break;
+					}
+				}
+			}
+		}
+		fail_if( resolved.empty( ),
+		         std::format( "std.compile.read_file cannot find \"{}\"", *path_opt ) );
+		auto in = std::ifstream( resolved, std::ios::binary | std::ios::ate );
+		fail_if( not in, std::format( "std.compile.read_file cannot open \"{}\"", *path_opt ) );
+		auto const end_pos = in.tellg( );
+		fail_if( end_pos < 0, std::format( "std.compile.read_file cannot read \"{}\"", *path_opt ) );
+		auto bytes = std::string( static_cast<std::size_t>( end_pos ), '\0' );
+		if( not bytes.empty( ) ) {
+			in.seekg( 0 );
+			in.read( bytes.data( ), static_cast<std::streamsize>( bytes.size( ) ) );
+			fail_if( not in, std::format( "std.compile.read_file cannot read \"{}\"", *path_opt ) );
+		}
+		if( is_utf8 ) {
+			for( std::size_t off = 0; off < bytes.size( ); ) {
+				auto const cp = unicode::first_code_point( std::string_view( bytes ).substr( off ) );
+				fail_if( cp.length == 0,
+				         std::format( "std.compile.read_file: \"{}\" is not valid UTF-8 at byte {} "
+				                      "(use Byte[] for binary data)",
+				                      *path_opt, off ) );
+				off += cp.length;
+			}
+		}
+		bool is_ascii = false;
+		if( is_string ) {
+			is_ascii = bytes.find( "\r\n" ) == std::string::npos;
+			for( char const c : bytes ) {
+				is_ascii = is_ascii and static_cast<unsigned char>( c ) < 0x80U;
+			}
+		}
+		if( elem_bytes > 1U ) {
+			fail_if( bytes.size( ) % elem_bytes != 0,
+			         std::format( "std.compile.read_file: \"{}\" is {} bytes, which is not a multiple "
+			                      "of {} ({} bytes)",
+			                      *path_opt, bytes.size( ),
+			                      type_name( prog.types.element_of( target_type ) ), elem_bytes ) );
+		}
+		call.embedded_file = prog.embedded_files.size( );
+		prog.embedded_files.push_back( embedded_file{ std::move( bytes ), target_type, endian, is_ascii } );
+		if( is_array( target_type ) ) {
+			prog.borrowed_arrays.insert( target_type );
+		}
+		return target_type;
 	}
 	/// An operator with a vector operand: each lane is combined with the
 	/// same lane of the other operand, or with the other operand when it is

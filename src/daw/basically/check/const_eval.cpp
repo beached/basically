@@ -215,7 +215,10 @@ namespace daw::basically::check::detail {
 			(void)check_expr( *text, nullptr );
 			p->value = std::move( text );
 		}
-		if( evaluated and ( is_array( t ) or is_fixed_array( t ) ) and
+		if( is_embedded_file( *p->value ) ) {
+			// Embedded files keep their declared type (e.g. Byte[], Int64[], Char8[])
+			// and borrow read-only data directly
+		} else if( evaluated and ( is_array( t ) or is_fixed_array( t ) ) and
 		    not plain_element( prog.types.element_of( t ) ) ) {
 			// Strings or objects, which are not read-only data: the array is
 			// made where it is used
@@ -226,6 +229,7 @@ namespace daw::basically::check::detail {
 			t = check_constant_array( *p, t );
 		}
 		fail_if( ( is_aggregate( t ) or is_class( t ) ) and not is_fixed_array( t ) and not evaluated and
+		           not is_embedded_file( *p->value ) and
 		           not dynamic_cast<ASTNodeExpressionValueString const *>( p->value.get( ) ),
 		         "Class constants are not supported yet" );
 	}

@@ -9,6 +9,7 @@
 #include "daw/basically/compile/emit.h"
 #include "daw/basically/compile/install.h"
 
+#include <llvm/Config/llvm-config.h>
 #include <llvm/MC/MCSubtargetInfo.h>
 #include <set>
 #include <llvm/Support/ErrorHandling.h>
@@ -522,7 +523,11 @@ namespace daw::basically::compile {
 			auto error = std::string( );
 			auto const other = llvm::Triple( name );
 			if( auto const *target = llvm::TargetRegistry::lookupTarget( other, error ); target ) {
+#if LLVM_VERSION_MAJOR >= 22
+				auto info = std::unique_ptr<llvm::MCSubtargetInfo>( target->createMCSubtargetInfo( other, "", "" ) );
+#else
 				auto info = std::unique_ptr<llvm::MCSubtargetInfo>( target->createMCSubtargetInfo( other.str( ), "", "" ) );
+#endif
 				if( info ) {
 					for( auto const &kv : info->getAllProcessorFeatures( ) ) {
 						known->insert( kv.Key );

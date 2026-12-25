@@ -386,6 +386,9 @@ namespace daw::basically::compile {
 		/// The read-only data of an array CONST, made once
 		[[nodiscard]] llvm::GlobalVariable *constant_array( ast::ASTNodeStatementConst const &c );
 		std::map<ast::ASTNodeStatementConst const *, llvm::GlobalVariable *> constant_arrays{ };
+		/// The read-only data of a std.compile.read_file array, made once
+		std::map<std::size_t, llvm::GlobalVariable *> embedded_globals{ };
+		void build_embedded_file( std::size_t index, llvm::Value *dest );
 		/// A fixed array as an array of its elements, of type to, in a new local:
 		/// a copy, or a view of its elements that must never be destroyed
 		[[nodiscard]] llvm::Value *fixed_as_array( check::TypePtr t, llvm::Value *array, check::TypePtr to,
@@ -507,6 +510,8 @@ namespace daw::basically::compile {
 		/// its CACHE VARs, so it has to be copied first
 		[[nodiscard]] llvm::GlobalVariable *
 		string_literal( ast::ASTNodeExpressionValueString const &literal );
+		[[nodiscard]] llvm::GlobalVariable *
+		string_literal_from_units( std::string const &units, bool is_ascii );
 		/// The address of the object a member function runs on.  is_changed is
 		/// whether the function changes it, which a literal has to be copied for
 		[[nodiscard]] llvm::Value *object_address( ast::ASTNodeExpression const &e,

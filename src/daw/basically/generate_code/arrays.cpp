@@ -502,7 +502,12 @@ namespace daw::basically::compile {
 
 	llvm::GlobalVariable *generate_code_state::string_literal(
 	  ast::ASTNodeExpressionValueString const &literal ) {
-		auto &global = string_literals[literal.units];
+		return string_literal_from_units( literal.units, literal.is_ascii );
+	}
+
+	llvm::GlobalVariable *generate_code_state::string_literal_from_units(
+	  std::string const &units, bool is_ascii ) {
+		auto &global = string_literals[units];
 		if( global ) {
 			return global;
 		}
@@ -510,8 +515,8 @@ namespace daw::basically::compile {
 		// What the prelude's String keeps in its last byte: 1 for text that is not
 		// in the object, 2 * length for text that is, and 64 * state, where 0 is
 		// all ASCII and 3 is not known to be normal
-		auto const size = literal.units.size( );
-		auto const state = std::uint64_t{ literal.is_ascii ? 0U : 3U } * 64U;
+		auto const size = units.size( );
+		auto const state = std::uint64_t{ is_ascii ? 0U : 3U } * 64U;
 		llvm::Constant *store = nullptr;
 		if( size <= 22U ) {
 			std::array<std::uint64_t, 3> words{ };
@@ -520,7 +525,7 @@ namespace daw::basically::compile {
 				words[at / 8U] |= byte << ( place * 8U );
 			};
 			for( std::size_t n = 0; n < size; ++n ) {
-				put( n, static_cast<unsigned char>( literal.units[n] ) );
+				put( n, static_cast<unsigned char>( units[n] ) );
 			}
 			put( 23, size * 2U + state );
 			store = llvm::ConstantStruct::getAnon(
@@ -528,7 +533,7 @@ namespace daw::basically::compile {
 			    llvm::ConstantInt::get( i64, words[2] ) } );
 		} else {
 			// A capacity of 0 borrows the units.  This adds the terminating 0
-			auto *data = builder.CreateGlobalString( literal.units, "literal" );
+			auto *data = builder.CreateGlobalString( units, "literal" );
 			store = llvm::ConstantStruct::getAnon( { data, llvm::ConstantInt::get( i64, size ),
 			                                         llvm::ConstantInt::get( i64, ( 1U + state ) << 56U ) } );
 		}

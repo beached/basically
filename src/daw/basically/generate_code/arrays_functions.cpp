@@ -601,4 +601,79 @@ namespace daw::basically::compile {
 		store_array( dest, data, count, count, default_array_alignment( t ) );
 		terminate( t, dest );
 	}
+
+	void generate_code_state::build_embedded_file( std::size_t index, llvm::Value *dest ) {
+		auto const &ef = prog->embedded_files.at( index );
+		if( ef.type == prog->string_type ) {
+			builder.CreateStore( string_literal_from_units( ef.bytes, ef.is_ascii )->getInitializer( ),
+			                     dest );
+			return;
+		}
+		auto *i64 = llvm::Type::getInt64Ty( ctx );
+		auto const element = element_of( ef.type );
+		auto *element_type = llvm_type( element );
+		auto const elem_bytes =
+		  static_cast<std::size_t>( module->getDataLayout( ).getTypeStoreSize( element_type ) );
+		auto const count = ef.bytes.size( ) / elem_bytes;
+		bool const terminated = is_terminated( ef.type );
+		if( count == 0 and not terminated ) {
+			store_array( dest, llvm::ConstantPointerNull::get( llvm::PointerType::getUnqual( ctx ) ),
+			             llvm::ConstantInt::get( i64, 0 ), llvm::ConstantInt::get( i64, 0 ) );
+			return;
+		}
+		auto &global = embedded_globals[index];
+		if( not global ) {
+			bool const target_be = module->getDataLayout( ).isBigEndian( );
+			bool const file_be = ef.endian == 1 ? true : ef.endian == 0 ? false : target_be;
+			llvm::Constant *init = nullptr;
+			if( elem_bytes <= 8U ) {
+				bool const need_swap = elem_bytes > 1U and ( file_be != target_be );
+				auto buffer = std::string( );
+				auto data = std::string_view( ef.bytes );
+				if( need_swap or terminated ) {
+					buffer = ef.bytes;
+					if( need_swap ) {
+						for( std::size_t n = 0; n < count; ++n ) {
+							auto *first = buffer.data( ) + n * elem_bytes;
+							std::reverse( first, first + elem_bytes );
+						}
+					}
+					if( terminated ) {
+						buffer.push_back( '\0' );
+					}
+					data = buffer;
+				}
+				auto const total_elems = terminated ? count + 1U : count;
+				init = llvm::ConstantDataArray::getRaw( llvm::StringRef( data.data( ), data.size( ) ),
+				                                        total_elems, element_type );
+			} else {
+				// 128-bit integers (Int128 / UInt128)
+				auto read_u64 = [&]( std::size_t offset, bool be ) {
+					auto result = std::uint64_t{ 0 };
+					for( std::size_t b = 0; b < 8U; ++b ) {
+						auto const byte = static_cast<std::uint64_t>(
+						  static_cast<unsigned char>( ef.bytes[offset + b] ) );
+						result |= byte << ( ( be ? 7U - b : b ) * 8U );
+					}
+					return result;
+				};
+				auto values = std::vector<llvm::Constant *>( );
+				values.reserve( count );
+				for( std::size_t n = 0; n < count; ++n ) {
+					auto const off = n * 16U;
+					auto const lo = file_be ? read_u64( off + 8U, true ) : read_u64( off, false );
+					auto const hi = file_be ? read_u64( off, true ) : read_u64( off + 8U, false );
+					values.push_back( llvm::ConstantInt::get(
+					  element_type, llvm::APInt( 128U, llvm::ArrayRef<std::uint64_t>{ lo, hi } ) ) );
+				}
+				init = llvm::ConstantArray::get( llvm::ArrayType::get( element_type, count ), values );
+			}
+			global = new llvm::GlobalVariable( *module, init->getType( ), true,
+			                                   llvm::GlobalValue::PrivateLinkage, init, "embedded" );
+			global->setUnnamedAddr( llvm::GlobalValue::UnnamedAddr::Global );
+			global->setAlignment( module->getDataLayout( ).getABITypeAlign( element_type ) );
+		}
+		store_array( dest, global, llvm::ConstantInt::get( i64, count ),
+		             llvm::ConstantInt::get( i64, 0 ) );
+	}
 } // namespace daw::basically::compile
