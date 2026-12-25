@@ -105,10 +105,18 @@ namespace daw::basically::compile {
 			}
 			auto features = std::string( );
 			for( auto const &feature : llvm::sys::getHostCPUFeatures( ) ) {
-				features += ( feature.second ? "+" : "-" ) + feature.first( ).str( ) + ",";
+				if( not features.empty( ) ) {
+					features += ',';
+				}
+				features += ( feature.second ? "+" : "-" ) + feature.first( ).str( );
 			}
 			// Features given after native change it
-			features += options.features;
+			if( not options.features.empty( ) ) {
+				if( not features.empty( ) ) {
+					features += ',';
+				}
+				features += options.features;
+			}
 			return { host.str( ), features };
 		}
 
@@ -432,11 +440,6 @@ namespace daw::basically::compile {
 			}
 			if( needs_cxx ) {
 				args.push_back( installed_files( ).cxx_library );
-				if( installed_files( ).cxx_library_is_static ) {
-					// A C++ library the program uses has its own libstdc++, and does
-					// not use this one
-					args.push_back( "-Wl,--exclude-libs,libstdc++.a" );
-				}
 				if( not triple.isOSDarwin( ) ) {
 					args.push_back( "-pthread" );
 				}

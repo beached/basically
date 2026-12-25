@@ -25,7 +25,7 @@ basically -O2 -g hello.bas
 basically --shared --emit-header math.bas
 ```
 
-See [Compiling and Installing](doc/compiling.md) for all compiler flags, debugger support, and installation details.
+See [Compiling and Installing](doc/compiling.md) for all compiler flags, debugger support, [building from source](doc/compiling.md#building-from-source) (CMake 4.4+, a C++26 compiler with `#embed`, LLVM — developed with LLVM 22 — and `cc`), and installation details.
 
 ## Why Basically?
 
@@ -194,5 +194,5 @@ More complete programs (including parallel SIMD/FMA Mandelbrot renderers) live i
 
 ### Systems, FFI & Tooling
 * **[Unsafe, Intrinsics, and Foreign Function Interface](doc/ffi-and-unsafe.md)** — [`unsafe`](doc/ffi-and-unsafe.md#unsafe), [Intrinsics & LLVM intrinsics](doc/ffi-and-unsafe.md#intrinsics), [FFI (`declare ... lib`)](doc/ffi-and-unsafe.md#foreign-function-interface), [Unions](doc/ffi-and-unsafe.md#unions), [Raw memory & pointers](doc/ffi-and-unsafe.md#raw-memory-and-views), [C strings](doc/ffi-and-unsafe.md#strings), [System calls](doc/ffi-and-unsafe.md#system-calls), [Inline assembly](doc/ffi-and-unsafe.md#assembly), and [Exporting to C](doc/ffi-and-unsafe.md#exporting-to-c)
-* **[Compiling and Installing](doc/compiling.md)** — [Compiler CLI options, diagnostics & debugging](doc/compiling.md#compiling) and [Installing](doc/compiling.md#installing)
+* **[Compiling and Installing](doc/compiling.md)** — [Compiler CLI options, diagnostics & debugging](doc/compiling.md#compiling), [Building from source](doc/compiling.md#building-from-source), and [Installing](doc/compiling.md#installing)
 * **[Packaging Guide](packaging.md)** — Building redistributable, relocatable packages with CMake and CPack

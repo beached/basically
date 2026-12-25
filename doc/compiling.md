@@ -5,6 +5,7 @@
 ## Contents
 
 - [Compiling](#compiling)
+- [Building from Source](#building-from-source)
 - [Installing](#installing)
 
 ---
@@ -65,17 +66,45 @@
   * gdb's `disassemble /s` shows each source line with the instructions made for it, as `-S -g` does
   * The debugger finds `hello.debug` from the program, which names it, when the two are in the same directory.  So the program can be shipped without it.  On Windows it will be a `.pdb` file, which is not implemented yet
 
+## Building from Source
+
+### Requirements
+* **CMake** 4.4 or newer
+* **C++26 compiler** with `#embed` and `--embed-dir` support (e.g., Clang 19+ / 22 or GCC 15+)
+* **C compiler (`cc`)** — required at build time and at runtime to link compiled Basically executables
+* **LLVM** — developed with **LLVM 22** (older versions such as LLVM 21 may also work). Requires LLVM development headers, CMake package files (`LLVMConfig.cmake`), target backends, and `lli` (used by the test suite)
+* **Git** — used by CMake `FetchContent` to download `utf8proc` (`v2.12.0`) and, if not already installed, `daw-header-libraries` (`v2`)
+* **Threads** (e.g., `pthreads` on Linux)
+* **Optional:**
+  * `gdb` — enables the `debugger` test in CTest
+  * Static archives (`libz.a`, `libzstd.a`) — required when configuring with `-DBASICALLY_STATIC_LIBS=ON` (see [packaging.md](../packaging.md))
+
+A [`vcpkg.json`](../vcpkg.json) manifest is included with the compiler's CMake/vcpkg dependencies (`llvm`, `daw-header-libraries`, `zlib`, `zstd`), though using a system LLVM installation is typically much faster than building LLVM from source via vcpkg. `utf8proc` is always fetched and compiled from source by CMake so both static and shared variants can be built with the required visibility and section flags.
+
+### Configure, Build, and Test
+```bash
+cmake -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+Useful CMake options:
+* `-DLLVM_DIR=/path/to/lib/cmake/llvm` — select a specific LLVM installation
+* `-DBASICALLY_USE_CLANG_MODULES=ON|OFF` — use Clang implicit modules when available (default `ON`, falls back to PCH)
+* `-DBASICALLY_USE_PCH=ON|OFF` — use precompiled headers when Clang modules are not used (default `ON`)
+* `-DBASICALLY_GENERIC_X64=ON` / `-DBASICALLY_STATIC_LIBS=ON` — see [packaging.md](../packaging.md)
+
 ## Installing
 `cmake --install build --prefix /opt/basically` copies what the compiler needs out of its build directory.  Add `--strip` to leave out the compiler's own debug information.  For building redistributable packages with CPack, see [packaging.md](../packaging.md).
 
 | File | Use |
 |------|-----|
 | `bin/basically` | The compiler |
-| `lib/basically/*.a` | utf8proc, the runtime library and the C++ library it uses, which are linked into programs |
+| `lib/basically/*.a` | utf8proc and the runtime library, which are linked into programs |
 | `lib/basically/*.so` | utf8proc and the runtime library, for working out constants while compiling and for `--shared-runtime` |
 | `lib/basically/prelude`, `lib/basically/std` | The source of the prelude and of the [libraries that come with the compiler](classes-and-modules.md#standard-library), for debuggers |
 | `lib/basically/libraries` | Not made by installing.  [Libraries](classes-and-modules.md#libraries) put here can be imported by any program |
-| `share/doc/basically` | `readme.md`, `doc/`, and `LICENSE` |
+| `share/doc/basically` | `readme.md`, `doc/`, `licenses/`, and `LICENSE` |
 | `share/basically` | `examples/` and `tests/` |
 
 * The compiler finds `lib/basically` from where it is itself, so the directory that `bin` and `lib` are in can be moved or renamed.  A symbolic link to the compiler works too

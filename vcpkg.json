@@ -3,7 +3,17 @@
   "name": "basically",
   "version": "0.1.0",
   "dependencies": [
-    "sqlite3"
+    "daw-header-libraries",
+    {
+      "name": "llvm",
+      "default-features": false,
+      "features": [
+        "target-all",
+        "tools"
+      ]
+    },
+    "zlib",
+    "zstd"
   ]
 }
 

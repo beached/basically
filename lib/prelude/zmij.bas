@@ -1,6 +1,6 @@
 ' ----------------------------------------------------------------------------
 ' Floating-point to text (Żmij)
-' Ported from Żmij (https://github.com/vitaut/zmij), MIT License,
+' Ported from Żmij (https://github.com/vitaut/zmij), Boost Software License 1.0 / MIT License,
 ' Copyright (c) 2025 - present, Victor Zverovich
 ' ----------------------------------------------------------------------------
 
@@ -441,9 +441,7 @@ namespace std.__zmij
 			var integral = half_ulp >> 11
 			var round_up = half_ulp > ( UInt64.Max - fractional )
 			var round_down = ( half_ulp >> 1 ) > fractional
-			if round_up then
-				integral += 1u
-			endif
+			integral += std.simd.select( round_up, 1u, 0u )
 			var digit = ( ( ( fractional as UInt128 ) * 10u + ( ( 1u << 63 ) - 1u ) as UInt128 ) >> 64 ) as Int64
 			var lo = ( ( ( fractional.sub_wrapped( half_ulp >> 1 ) as UInt128 ) * 10u ) >> 64 ) as Int64 + 1
 			if digit < lo then
@@ -467,9 +465,7 @@ namespace std.__zmij
 		var half_ulp = p_hi.shr_wrapped( 10 - shift ) + even
 		var round_up = fractional.add_wrapped( half_ulp ) < fractional
 		var round_down = half_ulp > fractional
-		if round_up then
-			integral += 1u
-		endif
+		integral += std.simd.select( round_up, 1u, 0u )
 		var offset = std.__zmij.digit_offsets[( ( prod_hi >> 5 ) & 15u ) as Int64]
 		var digit = ( fractional.add_wrapped( offset ) >> 60 ) as Int64
 		return std.__zmij.ShortestDec( integral, dec_exp, digit, not round_up and not round_down )
@@ -487,9 +483,7 @@ namespace std.__zmij
 			var integral = half_ulp >> 40
 			var round_up = half_ulp > ( UInt64.Max - fractional )
 			var round_down = ( half_ulp >> 1 ) > fractional
-			if round_up then
-				integral += 1u
-			endif
+			integral += std.simd.select( round_up, 1u, 0u )
 			var digit = ( ( ( fractional as UInt128 ) * 10u + ( ( 1u << 63 ) - 1u ) as UInt128 ) >> 64 ) as Int64
 			var lo = ( ( ( fractional.sub_wrapped( half_ulp >> 1 ) as UInt128 ) * 10u ) >> 64 ) as Int64 + 1
 			if digit < lo then
@@ -509,9 +503,7 @@ namespace std.__zmij
 		var half_ulp = UInt32.from_wrapped( p_hi.shr_wrapped( 65 - shift ) + even )
 		var round_up = fractional.add_wrapped( half_ulp ) < fractional
 		var round_down = half_ulp > fractional
-		if round_up then
-			integral += 1u
-		endif
+		integral += std.simd.select( round_up, 1u, 0u )
 		var offset = std.__zmij.float_digit_offsets[( fractional >> 28 ) as Int64]
 		var digit = ( fractional.add_wrapped( offset ) >> 28 ) as Int64
 		return std.__zmij.ShortestDec( integral, dec_exp, digit, not round_up and not round_down )
@@ -525,7 +517,7 @@ namespace std.__zmij
 
 	' Writes 16-17 ASCII digits (raw unshifted UInt8x16 + last_ch) into dst (capacity >= 32), returning bytes written
 	unsafe function format_double_digits( dst as Handle, raw_vec as std.simd.UInt8x16, last_ch as Char8, num_digits as Int64, dec_exp as Int64, extra as Int64, force_sci as Boolean ) as Int64
-		var fixed = not force_sci and dec_exp >= -4 and ( dec_exp <= 15 or dec_exp < num_digits )
+		var fixed = not force_sci and UInt64.from_wrapped( dec_exp + 4 ) < UInt64.from_wrapped( 20 + std.simd.select( num_digits > 16, 1, 0 ) )
 		if fixed then
 			var d_vec = std.simd.swizzle( raw_vec, std.bit_cast( std.simd.UInt8x16, std.__zmij.shift_swizzle[extra] ) )
 			if dec_exp < 0 then
@@ -569,7 +561,8 @@ namespace std.__zmij
 
 	' Writes 8-9 ASCII digits (d64 + last_ch) into dst (capacity >= 20), returning bytes written
 	unsafe function format_float_digits( dst as Handle, d64 as UInt64, last_ch as Char8, num_digits as Int64, dec_exp as Int64, extra as Int64, force_sci as Boolean ) as Int64
-		var fixed = not force_sci and dec_exp >= -4 and ( dec_exp <= 6 or dec_exp < num_digits )
+		var max_exp = std.simd.select( num_digits > 7, num_digits, 7 )
+		var fixed = not force_sci and UInt64.from_wrapped( dec_exp + 4 ) < UInt64.from_wrapped( max_exp + 4 )
 		if fixed then
 			if dec_exp < 0 then
 				std.sys.store( dst, &H3030303030303030u )
@@ -599,10 +592,7 @@ namespace std.__zmij
 		std.sys.store( std.sys.offset( dst, 8 + extra ), last_ch )
 		std.sys.store( dst, UInt8.from_wrapped( d64 ) as Char8 )
 		std.sys.store( std.sys.offset( dst, 1 ), 46 as Char8 )
-		var exp_pos = num_digits
-		if num_digits > 1 then
-			exp_pos += 1
-		endif
+		var exp_pos = num_digits + std.simd.select( num_digits > 1, 1, 0 )
 		return exp_pos + std.__zmij.write_exp_raw( std.sys.offset( dst, exp_pos ), dec_exp )
 	endfunction
 
@@ -755,11 +745,10 @@ namespace std.__zmij
 	endfunction
 
 	function round_even( value as std.__zmij.ScaledValue ) as UInt64
-		var half = 1u << 63
-		if value.fraction > half or ( value.fraction = half and ( value.fraction_tail <> 0u or ( value.integral & 1u ) <> 0u ) ) then
-			return value.integral + 1u
-		endif
-		return value.integral
+		var tie_up = ( value.integral & 1u ) | std.simd.select( value.fraction_tail <> 0u, 1u, 0u )
+		var half_minus_1 = ( 1u << 63 ) - 1u
+		var sum = value.fraction.add_wrapped( half_minus_1 + tie_up )
+		return value.integral + std.simd.select( sum < value.fraction, 1u, 0u )
 	endfunction
 
 	' Fast scientific notation for 0 <= precision <= 17 into dst (capacity >= 32)
@@ -771,10 +760,8 @@ namespace std.__zmij
 		if dec_sig >= std.__zmij.pow10_table[sig_digits] then
 			dec_sig = scaled.integral / 10u
 			var last_digit = scaled.integral - dec_sig * 10u
-			var has_fraction = ( scaled.fraction | scaled.fraction_tail ) <> 0u
-			if last_digit > 5u or ( last_digit = 5u and ( has_fraction or ( dec_sig & 1u ) <> 0u ) ) then
-				dec_sig += 1u
-			endif
+			var tie_up = ( dec_sig & 1u ) | std.simd.select( ( scaled.fraction | scaled.fraction_tail ) <> 0u, 1u, 0u )
+			dec_sig += std.simd.select( last_digit + tie_up > 5u, 1u, 0u )
 			dec_exp += 1
 		endif
 		var lead_exp = dec_exp + sig_digits - 1
@@ -786,10 +773,7 @@ namespace std.__zmij
 		std.sys.store( std.sys.offset( dst, 17 ), std.__zmij.digits2[lo2] )
 		std.sys.store( dst, d_vec[0] as Char8 )
 		std.sys.store( std.sys.offset( dst, 1 ), 46 as Char8 )
-		var exp_pos = sig_digits
-		if sig_digits > 1 then
-			exp_pos += 1
-		endif
+		var exp_pos = sig_digits + std.simd.select( sig_digits > 1, 1, 0 )
 		return exp_pos + std.__zmij.write_exp_raw( std.sys.offset( dst, exp_pos ), lead_exp )
 	endfunction
 
@@ -800,22 +784,16 @@ namespace std.__zmij
 		var scaled = std.__zmij.scale( bin_sig, bin_exp, dec_exp, digits_bits )
 		var integral = scaled.integral
 		var has_fraction = ( scaled.fraction | scaled.fraction_tail ) <> 0u
-		var num_scaled_digits = 18
-		if integral >= std.__zmij.pow10_table[18] then
-			num_scaled_digits = 19
-		endif
+		var num_scaled_digits = 18 + std.simd.select( integral >= std.__zmij.pow10_table[18], 1, 0 )
 		var lead_exp = dec_exp + num_scaled_digits - 1
 		var num_digits = lead_exp + 1 + precision
 
 		if num_digits <= 0 then
 			var half = 5u * std.__zmij.pow10_table[17]
-			var round_up = num_scaled_digits = 18 and lead_exp = -precision - 1 and ( integral > half or ( integral = half and has_fraction ) )
+			var round_up = num_scaled_digits = 18 and lead_exp = -precision - 1 and ( integral + std.simd.select( has_fraction, 1u, 0u ) > half )
+			var last_ch = ( 48 + std.simd.select( round_up, 1, 0 ) ) as Char8
 			if precision = 0 then
-				if round_up then
-					std.sys.store( dst, 49 as Char8 )
-				else
-					std.sys.store( dst, 48 as Char8 )
-				endif
+				std.sys.store( dst, last_ch )
 				return 1
 			endif
 			std.sys.store( dst, &H2e30u as UInt16 )
@@ -824,11 +802,7 @@ namespace std.__zmij
 				std.sys.store( std.sys.offset( dst, 2 + z ), 48 as Char8 )
 				z += 1
 			wend
-			if round_up then
-				std.sys.store( std.sys.offset( dst, 1 + precision ), 49 as Char8 )
-			else
-				std.sys.store( std.sys.offset( dst, 1 + precision ), 48 as Char8 )
-			endif
+			std.sys.store( std.sys.offset( dst, 1 + precision ), last_ch )
 			return 2 + precision
 		endif
 
@@ -842,9 +816,8 @@ namespace std.__zmij
 			dec_sig = integral / pow
 			var remainder = integral - dec_sig * pow
 			var half = pow / 2u
-			if remainder > half or ( remainder = half and ( has_fraction or ( dec_sig & 1u ) <> 0u ) ) then
-				dec_sig += 1u
-			endif
+			var tie_up = ( dec_sig & 1u ) | std.simd.select( has_fraction, 1u, 0u )
+			dec_sig += std.simd.select( remainder + tie_up > half, 1u, 0u )
 		else
 			dec_sig = std.__zmij.round_even( scaled )
 		endif
@@ -914,10 +887,8 @@ namespace std.__zmij
 		if dec_sig >= std.__zmij.pow10_table[precision] then
 			dec_sig = scaled.integral / 10u
 			var last_digit = scaled.integral - dec_sig * 10u
-			var has_fraction = ( scaled.fraction | scaled.fraction_tail ) <> 0u
-			if last_digit > 5u or ( last_digit = 5u and ( has_fraction or ( dec_sig & 1u ) <> 0u ) ) then
-				dec_sig += 1u
-			endif
+			var tie_up = ( dec_sig & 1u ) | std.simd.select( ( scaled.fraction | scaled.fraction_tail ) <> 0u, 1u, 0u )
+			dec_sig += std.simd.select( last_digit + tie_up > 5u, 1u, 0u )
 			dec_exp += 1
 		endif
 		var lead_exp = dec_exp + precision - 1
@@ -930,7 +901,7 @@ namespace std.__zmij
 			num_digits = 18 - std.simd.select( lo2 % 10 = 0, 1, 0 )
 		endif
 
-		if lead_exp < -4 or lead_exp >= precision then
+		if UInt64.from_wrapped( lead_exp + 4 ) >= UInt64.from_wrapped( precision + 4 ) then
 			std.__zmij.store16( std.sys.offset( dst, 1 ), dig.ascii )
 			std.sys.store( std.sys.offset( dst, 17 ), std.__zmij.digits2[lo2] )
 			std.sys.store( dst, dig.ascii[0] as Char8 )

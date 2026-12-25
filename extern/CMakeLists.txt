@@ -10,15 +10,18 @@ include( FetchContent )
 
 set( DAW_ENABLE_TESTING OFF )
 
-FetchContent_Declare(
-        header_libraries
-        GIT_REPOSITORY https://github.com/beached/header_libraries.git
-        GIT_TAG v2
-        # Its headers are not installed with the compiler
-        EXCLUDE_FROM_ALL
-)
+find_package( daw-header-libraries CONFIG QUIET )
+if( NOT TARGET daw::daw-header-libraries )
+	FetchContent_Declare(
+		header_libraries
+		GIT_REPOSITORY https://github.com/beached/header_libraries.git
+		GIT_TAG v2
+		# Its headers are not installed with the compiler
+		EXCLUDE_FROM_ALL
+	)
 
-FetchContent_MakeAvailable( header_libraries )
+	FetchContent_MakeAvailable( header_libraries )
+endif()
 
 # utf8proc gives the prelude Unicode's rules: graphemes, normalization and
 # UTF-8.  Compiled programs call it, and the compiler does for names.  Both are linked

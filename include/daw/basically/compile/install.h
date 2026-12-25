@@ -19,10 +19,8 @@ namespace daw::basically::compile {
 		/// The static ones
 		std::string static_utf8proc{ };
 		std::string static_runtime{ };
-		/// What the static runtime library is linked with: a static C++ library,
-		/// or an option such as -lstdc++
+		/// What the static runtime library is linked with, such as -lstdc++ or -lc++
 		std::string cxx_library{ };
-		bool cxx_library_is_static = false;
 		/// The prelude's source, for errors and debuggers.  The compiler has its
 		/// own copy
 		std::string prelude{ };

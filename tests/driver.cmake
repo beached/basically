@@ -28,6 +28,17 @@ function( expect_in file text )
 	endif()
 endfunction()
 
+# Fails unless the file exists and matches the regex
+function( expect_match file pattern )
+	if( NOT EXISTS "${WORK_DIR}/${file}" )
+		message( FATAL_ERROR "${file} was not written" )
+	endif()
+	file( READ "${WORK_DIR}/${file}" content )
+	if( NOT content MATCHES "${pattern}" )
+		message( FATAL_ERROR "${file} does not match '${pattern}'" )
+	endif()
+endfunction()
+
 # Without options: an executable named after the source
 compile( )
 execute_process( COMMAND "${WORK_DIR}/hello_world" OUTPUT_VARIABLE out RESULT_VARIABLE result )
@@ -100,7 +111,7 @@ expect_in( empty.ll "define internal fastcc noundef i64 @\"Apply(lambda at line 
 expect_in( empty.ll "define internal fastcc noundef i64 @\"lambda at line 37.()(Int64)\"(i64 noundef %x)" )
 expect_in( empty.ll "define internal fastcc void @\"MakeTag()\"()" )
 expect_in( empty.ll "define internal fastcc void @\"Tag.Name()\"(ptr noalias noundef nonnull writable align 8 dereferenceable(32) %result)" )
-expect_in( empty.ll "define internal fastcc noundef i64 @\"Keep(Noisy)\"(ptr noalias noundef nonnull align 1 %_)" )
+expect_match( empty.ll "define internal fastcc noundef i64 @\"Keep\\(Noisy\\)\"\\(ptr noalias noundef nonnull (readonly )?align 1 %_\\)" )
 
 # Small, trivially copyable classes (up to 2 registers) are passed by value
 # when read-only and for non-mutating self.  Multi-field small classes are
@@ -118,8 +129,8 @@ expect_in( register_objects.ll "define internal fastcc void @\"Point.AddTo(Point
 expect_in( register_objects.ll "define internal fastcc noundef i64 @\"ReadWrap(Wrap)\"(%class.Wrap %w)" )
 expect_in( register_objects.ll "define internal fastcc void @\"AddInto(Point,Point)\"(%class.Point %src, ptr noundef nonnull writable align 8 dereferenceable(16) %dst)" )
 expect_in( register_objects.ll "define internal fastcc noundef i64 @\"SumColor(Color)\"(i32 %c)" )
-expect_in( register_objects.ll "define internal fastcc noundef i64 @\"SumBig(Big)\"(ptr noalias noundef nonnull align 8 dereferenceable(24) %b)" )
-expect_in( register_objects.ll "define internal fastcc noundef i64 @\"ReadGuard(Guard)\"(ptr noalias noundef nonnull align 8 dereferenceable(8) %g)" )
+expect_match( register_objects.ll "define internal fastcc noundef i64 @\"SumBig\\(Big\\)\"\\(ptr noalias noundef nonnull (readonly )?align 8 dereferenceable\\(24\\) %b\\)" )
+expect_match( register_objects.ll "define internal fastcc noundef i64 @\"ReadGuard\\(Guard\\)\"\\(ptr noalias noundef nonnull (readonly )?align 8 dereferenceable\\(8\\) %g\\)" )
 file( READ "${WORK_DIR}/register_objects.ll" register_objects_ir )
 if( register_objects_ir MATCHES "call( fastcc)? void @\"Point\\.\\$copy\"" )
 	message( FATAL_ERROR "Aliased Point call should not emit a Point.$copy call" )
@@ -132,9 +143,9 @@ execute_process( COMMAND "${COMPILER}" --emit-llvm -O0 -o custom_copy.ll "${prog
 if( NOT result EQUAL 0 )
 	message( FATAL_ERROR "custom_copy_constructor.bas did not compile:\n${errors}" )
 endif()
-expect_in( custom_copy.ll "define internal fastcc noundef i64 @\"ReadTag(Tracked)\"(ptr noalias noundef nonnull align 8 dereferenceable(16) %t)" )
-expect_in( custom_copy.ll "define internal fastcc noundef i64 @\"ReadHolder(Holder)\"(ptr noalias noundef nonnull align 8 dereferenceable(16) %h)" )
-expect_in( custom_copy.ll "define internal fastcc noundef i64 @\"BumpAndRead(Tracked,Tracked)\"(ptr noalias noundef nonnull align 8 dereferenceable(16) %src, ptr noundef nonnull writable align 8 dereferenceable(16) %dst)" )
+expect_match( custom_copy.ll "define internal fastcc noundef i64 @\"ReadTag\\(Tracked\\)\"\\(ptr noalias noundef nonnull (readonly )?align 8 dereferenceable\\(16\\) %t\\)" )
+expect_match( custom_copy.ll "define internal fastcc noundef i64 @\"ReadHolder\\(Holder\\)\"\\(ptr noalias noundef nonnull (readonly )?align 8 dereferenceable\\(16\\) %h\\)" )
+expect_match( custom_copy.ll "define internal fastcc noundef i64 @\"BumpAndRead\\(Tracked,Tracked\\)\"\\(ptr noalias noundef nonnull (readonly )?align 8 dereferenceable\\(16\\) %src, ptr noundef nonnull writable align 8 dereferenceable\\(16\\) %dst\\)" )
 expect_in( custom_copy.ll "call fastcc void @\"Tracked.$copy\"" )
 # Cold returning helpers use preserve_mostcc on x86-64/AArch64; main stays C ABI;
 # allocator declarations carry alloc-family/allockind/allocsize attributes

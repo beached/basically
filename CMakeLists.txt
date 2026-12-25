@@ -7,7 +7,7 @@ project( basically
 				 )
 
 option( BASICALLY_GENERIC_X64 "Compile for generic x86-64 (-march=x86-64 -mtune=generic)" OFF )
-option( BASICALLY_STATIC_LIBS "Statically link non-libc libraries (libstdc++, libgcc, zlib, zstd)" OFF )
+option( BASICALLY_STATIC_LIBS "Statically link all non-C/C++-stdlib dependencies (zlib, zstd, etc.)" OFF )
 option( BASICALLY_USE_CLANG_MODULES "Use Clang implicit modules when available, falling back to PCH" ON )
 option( BASICALLY_USE_PCH "Use precompiled headers when Clang modules are not used" ON )
 
@@ -132,17 +132,11 @@ llvm_map_components_to_libnames( llvm_libs Support Core IRReader Passes Target M
                                   AllTargetsCodeGens AllTargetsAsmParsers AllTargetsDescs
                                   AllTargetsInfos )
 # The C++ library the runtime library needs, which cc does not link with by
-# itself.  The static one is used where there is one, so that a program does not
-# need as new a libstdc++ as this machine's
+# itself
 if( "c++" IN_LIST CMAKE_CXX_IMPLICIT_LINK_LIBRARIES )
 	set( basically_cxx_library "-lc++" )
 else()
 	set( basically_cxx_library "-lstdc++" )
-	execute_process( COMMAND "${CMAKE_CXX_COMPILER}" -print-file-name=libstdc++.a
-	                 OUTPUT_VARIABLE basically_cxx_archive OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET )
-	if( NOT IS_ABSOLUTE "${basically_cxx_archive}" )
-		set( basically_cxx_archive "" )
-	endif()
 endif()
 # Where the files that come with the compiler are when it runs from the build
 # directory.  Installed, it finds them from where it is; see install.cpp
@@ -154,7 +148,6 @@ file( GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/basically_build_pat
 #define BASICALLY_BUILD_PRELUDE R\"(${CMAKE_SOURCE_DIR}/lib/prelude)\"
 #define BASICALLY_BUILD_LIBRARIES R\"(${CMAKE_SOURCE_DIR}/lib/libraries)\"
 #define BASICALLY_CXX_LIBRARY R\"(${basically_cxx_library})\"
-#define BASICALLY_CXX_ARCHIVE R\"(${basically_cxx_archive})\"
 " )
 target_include_directories( ${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated" )
 target_link_libraries( ${PROJECT_NAME} PRIVATE
@@ -162,8 +155,9 @@ target_link_libraries( ${PROJECT_NAME} PRIVATE
 											 basically_utf8proc_static
 											 ${llvm_libs}
 											 )
-if( BASICALLY_STATIC_LIBS AND NOT MSVC )
-	target_link_options( ${PROJECT_NAME} PRIVATE -static-libstdc++ -static-libgcc )
+if( CMAKE_SYSTEM_NAME STREQUAL "Linux" )
+	# Drop unused transitive shared libraries from LLVM (e.g. libz3.so)
+	target_link_options( ${PROJECT_NAME} PRIVATE -Wl,--as-needed )
 endif()
 
 # Prefer Clang implicit header modules when Clang, libc++ and LLVM modulemaps
@@ -245,12 +239,8 @@ install( FILES "$<TARGET_FILE:basically_utf8proc_static>" DESTINATION lib/basica
 install( FILES "$<TARGET_FILE:basically_runtime_static>" DESTINATION lib/basically RENAME libbasically_runtime.a )
 install( FILES LICENSE DESTINATION lib/basically )
 install( DIRECTORY lib/prelude lib/std DESTINATION lib/basically FILES_MATCHING PATTERN "*.bas" )
-if( basically_cxx_archive )
-	# So that linking needs only a C compiler
-	file( REAL_PATH "${basically_cxx_archive}" basically_cxx_archive_file )
-	install( FILES "${basically_cxx_archive_file}" DESTINATION lib/basically RENAME libstdc++.a )
-endif()
 install( FILES readme.md LICENSE DESTINATION share/doc/basically )
+install( DIRECTORY licenses DESTINATION share/doc/basically )
 install( DIRECTORY doc DESTINATION share/doc/basically FILES_MATCHING PATTERN "*.md" )
 install( DIRECTORY examples DESTINATION share/basically FILES_MATCHING PATTERN "*.bas" )
 install( DIRECTORY tests DESTINATION share/basically )

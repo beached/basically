@@ -25,7 +25,6 @@ namespace daw::basically::compile {
 		files.static_runtime = BASICALLY_BUILD_STATIC_RUNTIME;
 		files.prelude = BASICALLY_BUILD_PRELUDE;
 		files.libraries = BASICALLY_BUILD_LIBRARIES;
-		auto cxx_archive = std::string( BASICALLY_CXX_ARCHIVE );
 
 		// Links to the compiler are followed, so one can be in a directory of PATH
 		auto const executable =
@@ -44,12 +43,8 @@ namespace daw::basically::compile {
 			files.static_runtime = in_directory( "libbasically_runtime.a" );
 			files.prelude = in_directory( "prelude" );
 			files.libraries = in_directory( "libraries" );
-			if( auto installed = in_directory( "libstdc++.a" ); llvm::sys::fs::exists( installed ) ) {
-				cxx_archive = std::move( installed );
-			}
 		}
-		files.cxx_library_is_static = not cxx_archive.empty( ) and llvm::sys::fs::exists( cxx_archive );
-		files.cxx_library = files.cxx_library_is_static ? cxx_archive : std::string( BASICALLY_CXX_LIBRARY );
+		files.cxx_library = std::string( BASICALLY_CXX_LIBRARY );
 	}
 
 	installation const &installed_files( ) {

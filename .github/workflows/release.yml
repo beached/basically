@@ -1,0 +1,94 @@
+name: Release Package (Linux)
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package-linux:
+    name: Package Linux x86-64 (Ubuntu 24.04, LLVM 22)
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Linux toolchain
+        uses: ./.github/actions/setup-linux
+        with:
+          llvm-version: "22"
+
+      - name: Configure
+        run: |
+          cmake -B build-package -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_COMPILER=clang-22 \
+            -DCMAKE_CXX_COMPILER=clang++-22 \
+            -DLLVM_DIR=/usr/lib/llvm-22/lib/cmake/llvm \
+            -DBASICALLY_GENERIC_X64=ON \
+            -DBASICALLY_STATIC_LIBS=ON \
+            -DCPACK_GENERATOR="TGZ;TXZ"
+
+      - name: Build
+        run: cmake --build build-package --parallel
+
+      - name: Test
+        run: ctest --test-dir build-package --output-on-failure --parallel "$(nproc)"
+
+      - name: Package
+        run: cmake --build build-package --target package
+
+      - name: Verify package
+        run: |
+          set -euo pipefail
+          echo "=== ldd basically ==="
+          ldd build-package/basically
+          echo "=== Verify only C/C++ standard libraries are dynamically linked ==="
+          unexpected="$(readelf -d build-package/basically | awk -F'[][]' '/\(NEEDED\)/ {print $2}' | grep -Ev '^(libc|libm|libstdc\+\+|libgcc_s|libpthread|libdl|librt|ld-linux).*\.so' || true)"
+          if [ -n "$unexpected" ]; then
+            echo "Unexpected dynamic dependencies in basically:"
+            echo "$unexpected"
+            exit 1
+          fi
+          echo "=== ldd libbasically_runtime.so ==="
+          ldd build-package/runtime/libbasically_runtime.so
+
+          echo "=== Check debug info ==="
+          readelf -S build-package/basically | grep -q debug_info
+
+          echo "=== Smoke test extracted tarball ==="
+          tmpdir="$(mktemp -d)"
+          trap 'rm -rf "$tmpdir"' EXIT
+          tar -xzf build-package/basically-*-Linux.tar.gz -C "$tmpdir"
+          "$tmpdir"/basically-*-Linux/bin/basically -O2 -o "$tmpdir/hello" \
+            "$tmpdir"/basically-*-Linux/share/basically/examples/hello.bas
+          "$tmpdir/hello"
+
+          echo "=== Generate SHA256SUMS ==="
+          (cd build-package && sha256sum basically-*-Linux.tar.gz basically-*-Linux.tar.xz > SHA256SUMS.txt)
+          cat build-package/SHA256SUMS.txt
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: basically-linux-x86_64
+          path: |
+            build-package/basically-*-Linux.tar.gz
+            build-package/basically-*-Linux.tar.xz
+            build-package/SHA256SUMS.txt
+
+      - name: Upload release assets
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release upload "${{ github.event.release.tag_name }}" \
+            build-package/basically-*-Linux.tar.gz \
+            build-package/basically-*-Linux.tar.xz \
+            build-package/SHA256SUMS.txt \
+            --clobber

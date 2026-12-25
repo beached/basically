@@ -1,0 +1,54 @@
+name: Setup Linux Toolchain
+description: Install CMake (>= 4.4), LLVM/Clang, and build/test dependencies on Ubuntu
+
+inputs:
+  llvm-version:
+    description: LLVM/Clang major version to install from apt.llvm.org
+    required: false
+    default: "22"
+
+runs:
+  using: composite
+  steps:
+    - name: Add Kitware and LLVM APT repositories
+      shell: bash
+      run: |
+        set -euo pipefail
+        codename="$(lsb_release -cs)"
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends ca-certificates curl gpg lsb-release
+
+        # Kitware APT repository (provides CMake >= 4.4)
+        curl -fsSL https://apt.kitware.com/keys/kitware-archive-latest.asc \
+          | sudo gpg --yes --dearmor -o /usr/share/keyrings/kitware-archive-keyring.gpg
+        echo "deb [signed-by=/usr/share/keyrings/kitware-archive-keyring.gpg] https://apt.kitware.com/ubuntu/ ${codename} main" \
+          | sudo tee /etc/apt/sources.list.d/kitware.list > /dev/null
+
+        # LLVM APT repository
+        curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key \
+          | sudo gpg --yes --dearmor -o /usr/share/keyrings/llvm-archive-keyring.gpg
+        echo "deb [signed-by=/usr/share/keyrings/llvm-archive-keyring.gpg] https://apt.llvm.org/${codename}/ llvm-toolchain-${codename}-${{ inputs.llvm-version }} main" \
+          | sudo tee /etc/apt/sources.list.d/llvm.list > /dev/null
+
+    - name: Install build and test dependencies
+      shell: bash
+      run: |
+        set -euo pipefail
+        v="${{ inputs.llvm-version }}"
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends \
+          cmake \
+          ninja-build \
+          git \
+          gdb \
+          "clang-${v}" \
+          "llvm-${v}-dev" \
+          "llvm-${v}-runtime" \
+          zlib1g-dev \
+          libzstd-dev \
+          libedit-dev \
+          libcurl4-openssl-dev
+
+        cmake --version
+        "clang++-${v}" --version
+        "/usr/lib/llvm-${v}/bin/llvm-config" --version
