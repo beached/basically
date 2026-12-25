@@ -354,34 +354,53 @@ namespace daw::basically::parser::detail {
 		return result;
 	}
 	[[nodiscard]] ast::ASTNodeExpressionPtr
-	make_unsigned_literal( daw::uint128_t u ) {
+	make_unsigned_literal( daw::uint128_t u, bool explicit_unsigned ) {
+		auto make = [&]( auto node ) -> ast::ASTNodeExpressionPtr {
+			node->explicit_unsigned = explicit_unsigned;
+			return node;
+		};
 		if( u <= 4294967295U ) {
-			return daw::make_unique<ast::ASTNodeExpressionValueUInt32>(
-			  static_cast<std::uint32_t>( u ), ast::IsConstant::Yes );
+			return make( daw::make_unique<ast::ASTNodeExpressionValueUInt32>(
+			  static_cast<std::uint32_t>( u ), ast::IsConstant::Yes ) );
 		}
 		if( u <= daw::uint128_t{ 18446744073709551615ULL } ) {
-			return daw::make_unique<ast::ASTNodeExpressionValueUInt64>(
-			  static_cast<std::uint64_t>( u ), ast::IsConstant::Yes );
+			return make( daw::make_unique<ast::ASTNodeExpressionValueUInt64>(
+			  static_cast<std::uint64_t>( u ), ast::IsConstant::Yes ) );
 		}
-		return daw::make_unique<ast::ASTNodeExpressionValueUInt128>(
-		  u, ast::IsConstant::Yes );
+		return make( daw::make_unique<ast::ASTNodeExpressionValueUInt128>(
+		  u, ast::IsConstant::Yes ) );
 	}
 	[[nodiscard]] ast::ASTNodeExpressionPtr
 	parse_integer_literal( daw::string_view num_str ) {
+		bool const explicit_unsigned =
+		  not num_str.empty( ) and num_str.back( ) == 'u';
+		if( explicit_unsigned ) {
+			num_str.remove_suffix( 1 );
+		}
 		if( num_str.starts_with( '&' ) ) {
 			// &H1F or &B1010.  The lexer has removed digit separators
-			return make_unsigned_literal( parse_prefixed_integer( num_str ) );
+			return make_unsigned_literal( parse_prefixed_integer( num_str ),
+			                              explicit_unsigned );
 		}
 		auto u64 = std::uint64_t{ };
 		auto const [end, ec] =
 		  std::from_chars( num_str.data( ), daw::data_end( num_str ), u64 );
 		if( ec == std::errc{ } and end == daw::data_end( num_str ) ) {
-			return make_unsigned_literal( u64 );
+			return make_unsigned_literal( u64, explicit_unsigned );
 		}
-		// 38 digits always fit a UInt128
-		daw_fail_if( num_str.size( ) > 38U, "Integer literal is too big" );
-		return make_unsigned_literal(
-		  daw::parser::parse_unsigned_int<daw::uint128_t>( num_str ) );
+		constexpr auto max_u128 = ~daw::uint128_t{ 0 };
+		constexpr auto max_div_10 = max_u128 / daw::uint128_t{ 10 };
+		constexpr auto max_mod_10 =
+		  static_cast<unsigned>( max_u128 % daw::uint128_t{ 10 } );
+		auto result = daw::uint128_t{ 0 };
+		for( char const c : num_str ) {
+			auto const digit = static_cast<unsigned>( c - '0' );
+			daw_fail_if( result > max_div_10 or
+			               ( result == max_div_10 and digit > max_mod_10 ),
+			             "Integer literal is too big" );
+			result = result * daw::uint128_t{ 10 } + digit;
+		}
+		return make_unsigned_literal( result, explicit_unsigned );
 	}
 	/// ( {expression{, expression...}} ).  The ( is at the front
 	[[nodiscard]] daw::vector<ast::ASTNodeExpressionPtr>

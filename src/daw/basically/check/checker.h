@@ -92,8 +92,12 @@ namespace daw::basically::check::detail {
 	}
 
 	[[nodiscard]] inline bool is_untyped_literal( ASTNodeExpression const &e ) {
-		if( dynamic_cast<ASTNodeExpressionValueInteger const *>( &e ) or
-		    dynamic_cast<ASTNodeExpressionValueFloat const *>( &e ) ) {
+		if( auto const *i =
+		      dynamic_cast<ASTNodeExpressionValueInteger const *>( &e );
+		    i ) {
+			return not i->explicit_unsigned;
+		}
+		if( dynamic_cast<ASTNodeExpressionValueFloat const *>( &e ) ) {
 			return true;
 		}
 		if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e );

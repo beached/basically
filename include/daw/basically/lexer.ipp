@@ -249,6 +249,16 @@ namespace daw::basically::lexer {
 			}
 		}
 
+		/// Optional u/U suffix on integer literals for unsigned types
+		constexpr void append_unsigned_suffix( daw::string_view &source,
+		                                       std::string &out ) {
+			if( not source.empty( ) and to_upper( source.front( ) ) == 'U' and
+			    ( source.size( ) == 1 or not is_identifier_char( source[1] ) ) ) {
+				out.push_back( 'u' );
+				source.remove_prefix( );
+			}
+		}
+
 		/// The token keeps the prefix, in upper case, without digit separators
 		constexpr LexValue lex_prefixed_number( daw::string_view &source ) {
 			auto result = std::string{ '&', to_upper( source[1] ) };
@@ -259,6 +269,7 @@ namespace daw::basically::lexer {
 			} else {
 				append_digits( source, result, is_binary_digit );
 			}
+			append_unsigned_suffix( source, result );
 			return LexValue( LexTypes::Integer, std::move( result ) );
 		}
 
@@ -289,6 +300,9 @@ namespace daw::basically::lexer {
 					}
 					append_digits( source, result, is_digit );
 				}
+			}
+			if( not is_float ) {
+				append_unsigned_suffix( source, result );
 			}
 			return LexValue( is_float ? LexTypes::Number : LexTypes::Integer,
 			                 std::move( result ) );

@@ -75,7 +75,7 @@ namespace daw::basically::parser::detail {
 	[[nodiscard]] daw::uint128_t
 	parse_prefixed_integer( daw::string_view num_str );
 	[[nodiscard]] ast::ASTNodeExpressionPtr
-	make_unsigned_literal( daw::uint128_t u );
+	make_unsigned_literal( daw::uint128_t u, bool explicit_unsigned = false );
 	[[nodiscard]] ast::ASTNodeExpressionPtr
 	parse_integer_literal( daw::string_view num_str );
 	[[nodiscard]] daw::vector<ast::ASTNodeExpressionPtr>

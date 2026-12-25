@@ -21,7 +21,7 @@
 * `Int128` `UInt128` 
 * `Float32` `Float64`
 
-* An integer literal is an `Int64` unless the context gives it another type, e.g. `UInt64(18446744073709551615)`.  A literal that does not fit its type is a compile error.  Decimal literals are limited to 38 digits; use hexadecimal (`&H`) or binary (`&B`) for 39-digit 128-bit values
+* An integer literal is an `Int64`, or an `Int128` when it is outside `Int64`'s range, unless the context gives it another type, e.g. `UInt64(18446744073709551615)`.  A `u` or `U` suffix makes it unsigned (`UInt64`, or `UInt128` above `UInt64.Max`), e.g. `128u` or `&HFFU`.  A literal that does not fit its type is a compile error
 * A floating point literal is a `Float64` unless the context gives it another type
 * All numeric types default to 0 in their representation
 

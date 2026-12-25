@@ -897,8 +897,26 @@ namespace daw::basically::check::detail {
 		if( auto *p = dynamic_cast<ASTNodeExpressionValueInteger *>( &e ); p ) {
 			// A literal for a vector is a value of its lanes' type
 			hint = lane_type( hint );
-			auto t = hint and is_integer( hint ) ? hint : prog.types.get( "Int64" );
-			fail_if( not literal_fits( p->raw_value( ), t ),
+			auto const raw = p->raw_value( );
+			auto t = TypePtr( );
+			if( p->explicit_unsigned ) {
+				if( hint and is_integer( hint ) and
+				    get_type_info( hint ).kind == TypeKind::UnsignedInteger ) {
+					t = hint;
+				} else if( raw <= std::numeric_limits<std::uint64_t>::max( ) ) {
+					t = prog.types.get( "UInt64" );
+				} else {
+					t = prog.types.get( "UInt128" );
+				}
+			} else if( hint and is_integer( hint ) ) {
+				t = hint;
+			} else if( raw <= static_cast<daw::uint128_t>(
+			                    std::numeric_limits<std::int64_t>::max( ) ) ) {
+				t = prog.types.get( "Int64" );
+			} else {
+				t = prog.types.get( "Int128" );
+			}
+			fail_if( not literal_fits( raw, t ),
 			         std::format( "The literal does not fit in {}", type_name( t ) ) );
 			return t;
 		}

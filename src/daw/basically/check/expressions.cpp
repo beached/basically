@@ -167,12 +167,28 @@ namespace daw::basically::check::detail {
 			      dynamic_cast<ASTNodeExpressionValueInteger const *>( op.right.get( ) );
 			    literal and name == "-" ) {
 				hint = lane_type( hint );
-				auto t = hint and is_integer( hint ) ? hint : prog.types.get( "Int64" );
-				auto const info = get_type_info( t );
 				auto const magnitude = literal->raw_value( );
+				auto t = TypePtr( );
+				if( literal->explicit_unsigned ) {
+					if( hint and is_integer( hint ) and
+					    get_type_info( hint ).kind == TypeKind::UnsignedInteger ) {
+						t = hint;
+					} else if( magnitude <= std::numeric_limits<std::uint64_t>::max( ) ) {
+						t = prog.types.get( "UInt64" );
+					} else {
+						t = prog.types.get( "UInt128" );
+					}
+				} else if( hint and is_integer( hint ) ) {
+					t = hint;
+				} else if( magnitude <= ( daw::uint128_t{ 1 } << 63U ) ) {
+					t = prog.types.get( "Int64" );
+				} else {
+					t = prog.types.get( "Int128" );
+				}
+				auto const info = get_type_info( t );
 				fail_if( info.kind == TypeKind::UnsignedInteger and magnitude != 0,
 				         std::format( "A negative literal cannot be a {}", type_name( t ) ) );
-				fail_if( info.kind == TypeKind::SignedInteger and info.bits < 128 and
+				fail_if( info.kind == TypeKind::SignedInteger and
 				           magnitude > ( daw::uint128_t{ 1 } << ( info.bits - 1U ) ),
 				         std::format( "The literal does not fit in {}", type_name( t ) ) );
 				op.right->checked_type = t;

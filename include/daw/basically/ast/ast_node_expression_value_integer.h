@@ -17,6 +17,8 @@
 
 namespace daw::basically::ast {
 	struct ASTNodeExpressionValueInteger : ASTNodeExpressionValue {
+		/// True when the literal was written with a u/U suffix
+		bool explicit_unsigned = false;
 
 		explicit ASTNodeExpressionValueInteger( ) = default;
 		explicit constexpr ASTNodeExpressionValueInteger(
@@ -329,7 +331,10 @@ namespace daw::basically::ast {
 		std::uint32_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeExpressionValueUInt32>( value, m_is_constant );
+			auto result =
+			  daw::make_unique<ASTNodeExpressionValueUInt32>( value, m_is_constant );
+			result->explicit_unsigned = explicit_unsigned;
+			return result;
 		}
 
 		[[nodiscard]] constexpr daw::uint128_t raw_value( ) const noexcept override {
@@ -409,7 +414,10 @@ namespace daw::basically::ast {
 		std::uint64_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeExpressionValueUInt64>( value, m_is_constant );
+			auto result =
+			  daw::make_unique<ASTNodeExpressionValueUInt64>( value, m_is_constant );
+			result->explicit_unsigned = explicit_unsigned;
+			return result;
 		}
 
 		[[nodiscard]] constexpr daw::uint128_t raw_value( ) const noexcept override {
@@ -489,7 +497,10 @@ namespace daw::basically::ast {
 		daw::uint128_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeExpressionValueUInt128>( value, m_is_constant );
+			auto result =
+			  daw::make_unique<ASTNodeExpressionValueUInt128>( value, m_is_constant );
+			result->explicit_unsigned = explicit_unsigned;
+			return result;
 		}
 
 		[[nodiscard]] constexpr daw::uint128_t raw_value( ) const noexcept override {
