@@ -831,6 +831,71 @@ namespace daw::basically::check::detail {
 		} else if( q == "isenum" ) {
 			auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
 			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( is_enum( t ) and not is_array( t ) );
+		} else if( q == "isreadonly" ) {
+			if( r.target.bound and r.target.var_decl ) {
+				r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( r.target.var_decl->is_readonly );
+			} else {
+				auto const asked = unevaluated_scope( *this );
+				auto const t = check_expr( *r.params[0], nullptr );
+				fail_if( not t, "std.refl.isreadonly needs an expression or reflected member" );
+				auto is_readonly_expr = [&]( auto &self, ASTNodeExpression const *expr ) -> bool {
+					expr = strip_brackets( expr );
+					if( not expr ) {
+						return true;
+					}
+					if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( expr ); m ) {
+						if( m->declaration and m->declaration->is_cache ) {
+							return false;
+						}
+						if( m->declaration and m->declaration->is_readonly ) {
+							return true;
+						}
+						return self( self, m->object.get( ) );
+					}
+					if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( expr );
+					    ix and not ix->created_element ) {
+						if( ix->getter and not ix->setter ) {
+							return true;
+						}
+						return self( self, ix->target.get( ) );
+					}
+					if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( expr ); id ) {
+						if( dynamic_cast<ASTNodeStatementConst const *>( id->declaration ) ) {
+							return true;
+						}
+						if( auto const *v = dynamic_cast<ASTNodeStatementVar const *>( id->declaration ); v ) {
+							return v->is_readonly;
+						}
+						if( auto const *p = dynamic_cast<ASTNodeStatementFunctionParam const *>( id->declaration ); p ) {
+							if( prog.main and not prog.main->params.empty( ) and p == prog.main->params[0].get( ) ) {
+								return true;
+							}
+							find_capture_sources( );
+							if( auto const it = capture_sources.find( id->declaration );
+							    it != capture_sources.end( ) ) {
+								return self( self, it->second );
+							}
+							return false;
+						}
+						if( auto const *fe = dynamic_cast<ASTNodeStatementLoopForEach const *>( id->declaration ); fe ) {
+							if( fe->is_readonly ) {
+								return true;
+							}
+							if( fe->getter and ( fe->has_function or not fe->setter ) ) {
+								return true;
+							}
+							if( view_call( fe->group.get( ) ) ) {
+								return true;
+							}
+							return fe->group_is_variable ? self( self, fe->group.get( ) ) : true;
+						}
+						return false;
+					}
+					return true;
+				};
+				r.value = daw::make_unique<ASTNodeExpressionValueBoolean>(
+				  is_readonly_expr( is_readonly_expr, r.params[0].get( ) ) );
+			}
 		} else if( q == "has_annotation" ) {
 			auto const list = annotations_of( r );
 			auto const ann_type = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[1] ) );

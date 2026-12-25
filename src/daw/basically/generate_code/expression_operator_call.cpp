@@ -168,7 +168,7 @@ namespace daw::basically::ast {
 			return llvm::ConstantInt::get( llvm::Type::getInt1Ty( state.ctx ),
 			                               *static_value ? 1U : 0U );
 		}
-		if( target and check::is_object( checked_type ) ) {
+		if( target and checked_type and check::is_object( checked_type ) ) {
 			return state.object_temporary( *this );
 		}
 		if( target ) {

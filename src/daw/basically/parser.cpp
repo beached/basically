@@ -538,6 +538,10 @@ namespace daw::basically::parser::detail {
 					add_operator( true );
 				}
 				break;
+			case LexTypes::ReadOnly:
+				impl::do_error(
+				  "There are no global variables; READONLY VAR is not allowed at the top "
+				  "level.  Use CONST for constants" );
 			case LexTypes::Var:
 				impl::do_error(
 				  "There are no global variables; VAR is not allowed at the top "

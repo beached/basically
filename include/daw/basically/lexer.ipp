@@ -119,6 +119,7 @@ namespace daw::basically::lexer {
 		  { "PRECEDENCE", LexTypes::OperatorPrecedence },
 		  { "PRIVATE", LexTypes::Private },
 		  { "PUBLIC", LexTypes::Public },
+		  { "READONLY", LexTypes::ReadOnly },
 		  { "REPEAT", LexTypes::Repeat },
 		  { "RETURN", LexTypes::Return },
 		  { "STEP", LexTypes::Step },

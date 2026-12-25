@@ -449,6 +449,7 @@ namespace daw::basically::parser::detail {
 		case LexTypes::OperatorPrecedence:
 		case LexTypes::Private:
 		case LexTypes::Public:
+		case LexTypes::ReadOnly:
 		case LexTypes::Repeat:
 		case LexTypes::Return:
 		case LexTypes::RightBracket:

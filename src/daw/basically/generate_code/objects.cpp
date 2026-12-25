@@ -779,6 +779,15 @@ namespace daw::basically::compile {
 				if( it->decl != nullptr and it->decl == skip ) {
 					continue;
 				}
+				if( it->invariant_token ) {
+					auto *ptr = llvm::PointerType::getUnqual( ctx );
+					builder.CreateIntrinsic(
+					  llvm::Intrinsic::invariant_end, { ptr },
+					  { it->invariant_token, builder.getInt64( it->invariant_size ), it->object } );
+					if( not it->type and not it->error_value ) {
+						continue;
+					}
+				}
 				auto const destroy_it = [&] {
 					if( it->error_value ) {
 						destroy_error( it->object );

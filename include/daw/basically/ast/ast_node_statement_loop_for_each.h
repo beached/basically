@@ -26,6 +26,8 @@ namespace daw::basically::ast {
 		std::string element;
 		ASTNodeExpressionPtr group;
 		ASTNodeBlockPtr loop_body;
+		/// FOREACH READONLY element IN group: element cannot be mutated in the body
+		bool is_readonly = false;
 		/// Whether the group is a variable, or a member or element of one, that
 		/// the loop refers to.  Otherwise it is a value, such as a call's result,
 		/// that the loop keeps until it ends.  Set by the checking pass

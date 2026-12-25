@@ -1967,7 +1967,10 @@ namespace daw::basically::check::detail {
 		// ************************************************************
 		/// Marks the elements of classes that changing e changes: each is read
 		/// with OPERATOR [], changed, and written back with OPERATOR []=
-		void mark_changed_place( ASTNodeExpression const &e );
+		void mark_changed_place( ASTNodeExpression const &e, bool check_readonly = true );
+		/// Fails if mutating e would mutate a READONLY VAR or a READONLY member
+		/// outside its class's constructor
+		void check_not_readonly( ASTNodeExpression const &e );
 		template<typename Args>
 		void mark_mutable_arguments( ASTNodeStatementFunctionUser const *target,
 		                             Args const &args ) {

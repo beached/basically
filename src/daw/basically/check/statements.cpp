@@ -898,6 +898,8 @@ namespace daw::basically::check::detail {
 		auto *create = var ? dynamic_cast<ASTNodeExpressionIndex *>( var->rhs.get( ) ) : nullptr;
 		fail_if( not create or not create->created_element or not id or id->declaration != var,
 		         "std.optimization.will_write_promise must immediately follow VAR of the same array made with T[count]" );
+		fail_if( var->is_readonly,
+		         "std.optimization.will_write_promise cannot be used on a READONLY VAR" );
 		for( auto n : { 1U, 2U } ) {
 			auto const *arg = call.params[n].get( );
 			auto const *method = dynamic_cast<ASTNodeExpressionMethodCall const *>( arg );

@@ -552,7 +552,13 @@ namespace daw::basically::parser::detail {
 					annotations.push_back( std::move( a ) );
 				}
 			}
-			bool const is_cache = accept( lex_parts, LexTypes::Cache );
+			bool is_cache = accept( lex_parts, LexTypes::Cache );
+			bool const is_readonly = accept( lex_parts, LexTypes::ReadOnly );
+			if( not is_cache ) {
+				is_cache = accept( lex_parts, LexTypes::Cache );
+			}
+			daw_fail_if( is_cache and is_readonly,
+			             "A member variable cannot be both CACHE and READONLY" );
 			// A prelude function that is rarely called
 			bool const is_cold = ( ast::is_system( state.file ) or state.allow_reserved ) and is_word( lex_parts[0], "COLD" );
 			if( is_cold ) {
@@ -581,6 +587,8 @@ namespace daw::basically::parser::detail {
 			             "LET is reserved.  Use VAR to declare a variable" );
 			daw_fail_if( is_cache and lex_parts[0].type != LexTypes::Var,
 			             "CACHE only applies to member variables: PRIVATE CACHE VAR" );
+			daw_fail_if( is_readonly and lex_parts[0].type != LexTypes::Var,
+			             "READONLY only applies to VAR declarations: READONLY VAR" );
 			if( accept( lex_parts, LexTypes::Var ) ) {
 				daw_fail_if( is_unsafe, "UNSAFE only applies to functions" );
 				daw_fail_if( is_cache and access != ast::Access::Private,
@@ -591,6 +599,7 @@ namespace daw::basically::parser::detail {
 				daw_fail_if( var->alignment, "ALIGN on a VAR declaration is only supported for locals" );
 				var->access = access;
 				var->is_cache = is_cache;
+				var->is_readonly = is_readonly;
 				var->annotations = std::move( annotations );
 				expect_end_of_statement( lex_parts );
 				result->append_variable( std::move( var ) );
@@ -840,7 +849,7 @@ namespace daw::basically::parser::detail {
 				}
 				at_start = false;
 			} else if( at_start and type != LexTypes::Private and type != LexTypes::Public and type != LexTypes::Unsafe and
-			           type != LexTypes::Cache and not is_word( lex_parts[n], "COLD" ) and
+			           type != LexTypes::Cache and type != LexTypes::ReadOnly and not is_word( lex_parts[n], "COLD" ) and
 			           not is_word( lex_parts[n], "NOINLINE" ) ) {
 				if( type == LexTypes::Alias and lex_parts[n + 1].type == LexTypes::Identifier ) {
 					result.push_back( lex_parts[n + 1].part );

@@ -546,6 +546,7 @@ endfunction
 * `let` is reserved.  Using it is an error that suggests `var`
 * `var ident = <value|Type(...)>` creates a variable from a value or a constructor call
 * `var ident as Type` creates a default constructed variable of `Type`.  It is the same as `var ident = Type()`, so `Type` must have a default constructor
+* `readonly var ident = <value>` (or `readonly var ident as Type`) creates a variable that cannot be mutated after initialization: assigning to it, its members or its elements, passing it as `mutable`, calling a mutating method on it, or creating a `mutable_view` of it are compile errors.  Unlike `const`, its value may be computed at runtime
 * Assignment, `target = expression`, is a statement.  Inside an expression `=` is always comparison, so `a = b = c` assigns the `Boolean` result of `b = c` to `a`
 * `scope` ... `endscope` introduces an explicit nested block.  Variables and [views](#views) declared inside it end at `endscope`, running destructors and releasing borrows before the enclosing block continues
 
@@ -814,7 +815,8 @@ endfunction
 * When several functions match, a parameter declared with the argument's own type is the best match, then one it converts to, then `T[]` or `Stack( of T )`, then `T`, then an untyped parameter
 
 ### Loops
-* `for counter = start_expr to {const} last_expr {step {const} step_expr}`...`next`
+* `for {readonly} counter = start_expr to {const} last_expr {step {const} step_expr}`...`next`
+  * With `readonly`, only the loop itself may advance `counter`; mutating `counter` in the loop body is a compile error
   * Like a C++ `for` loop: `var counter = start_expr`, then the loop body runs until the counter reaches `last_expr`, and each iteration ends with `counter = counter + (step_expr)`.  `step` defaults to 1
   * The counter has the type of `start_expr`.  `last_expr` and `step_expr` must be that type or implicitly convertible to it, so an unsigned counter can only count up
   * `last_expr` is exclusive in both directions: a positive `step` stops before reaching it counting up, a negative `step` stops before reaching it counting down
@@ -823,7 +825,8 @@ endfunction
   * `const` before `last_expr` or `step_expr` evaluates it once, before the loop, and the loop uses that value throughout, e.g. `for i = 0 to const s.size()`.  Changing what it was computed from inside the loop does not change it.  The default `step` of 1 never changes
   * The counter is declared by the loop and is not visible after `next`
   * `continue` still updates the counter by `step` before the next iteration
-* `foreach element in group`...`next`
+* `foreach {readonly} element in group`...`next`
+  * With `readonly`, `element` cannot be mutated in the loop body even when `group` is mutable
   * `group` is an array, or a class with `function size( ) as Int64` and `operator []( index as Int64 )` (see [Indexing](#indexing))
   * When `group` is a multidimensional array, every element is visited, with the last index changing fastest
   * When `group` is a class, changing `element` needs its matching `operator []=`.  Without one, `element` is read-only and changing it is a compile error
@@ -946,8 +949,10 @@ The precedence, from tightest to loosest
 | `and` `and_nss`         | 12 - Logical and                      |
 | `xor`                   | 13 - Logical exclusive or             |
 | `or` `or_nss`           | 14 - Logical or                       |
+| `+=` `-=` `*=` `/=` `%=` `**=` `<<=` `>>=` `&=` `^=` `\|=` | 15 - Compound assignment |
 
 * The symbols `!` `&` `^` `|` are bitwise only.  The keywords `not` `and` `xor` `or` are logical only and take `Boolean` operands
+* Compound assignment operators (`+=`, `-=`, `*=`, `/=`, `%=`, `**=`, `<<=`, `>>=`, `&=`, `^=`, `|=`) are defined in the prelude in terms of their binary operators (`lhs = lhs op rhs`), so they work with built-in types and any user type that defines the corresponding binary operator.  They have no result value
 * `**` is integer exponentiation, defined in the prelude.  Unlike `n.pow( e )` (which traps on negative exponents), a negative exponent with `**` returns `0`
 * `and` and `or` short circuit.  `and_nss` and `or_nss` always evaluate both operands
 * `as` binds tighter than any operator, like a cast: `a * b as Float64` converts only `b`.  A unary minus before a number is part of the literal, so `-128 as Int8` converts -128.  An operator that binds tighter than negation still applies first: `-2 ** 2` is `-( 2 ** 2 )`.  `is` has the precedence of the comparisons
@@ -1046,6 +1051,7 @@ e.g
 * Members are `public` by default.  `private` before a member variable or function makes it accessible only to the class's own functions.  `public` can be stated explicitly.  The modifier applies only to the declaration it precedes
   e.g. `private var x = Int32()`, `public function size() as Int64`
 * `private cache var` declares a cache: a member that remembers what can be worked out again from the others, such as a count.  Changing a cache does not change its object, so a function that only changes caches can be called on a read-only object, and a read-only parameter it is called on is not copied.  A cache must be `private`.  It is copied with its object, and (like other `private` members) is left out of reflection-based formatting outside the class
+* `readonly var` (or `public readonly var` / `private readonly var`) declares a read-only member variable.  It can be initialized by its initializer and mutated on `self` inside the class's constructors, and cannot be mutated afterwards.  A member variable cannot be both `cache` and `readonly`
 * Code needed to cleanup after the class goes into a parameterless function that is named after the class identifier prefixed with a `~`.  An exception that escapes a destructor terminates the program
 * There is no inheritance and there are no static members
 * A class cannot contain itself, directly or through other classes.  An array of it is allowed, e.g. `var children as Node[]` in `class Node`, as the array's elements are on the heap.  Recursive data uses arrays
@@ -1291,6 +1297,7 @@ What it costs:
 | `std.refl.alignof( T )`, `std.refl.alignof( x )` | The guaranteed alignment in bytes as an `Int64`. For a type, this is its target ABI alignment. For a local with `align(N)`, it is the local's declared alignment. A dynamic array type gives its element type's ABI alignment, and a dynamic array value queries its buffer at runtime. |
 | `std.refl.isclass( T )` | A `Boolean` constant: `true` if `T` is a class |
 | `std.refl.isenum( T )` | A `Boolean` constant: `true` if `T` is an `enum` |
+| `std.refl.isreadonly( x )` | A `Boolean` constant: `true` if `x` (a variable, member, constant, expression, `Main`'s `args`, or a reflected member `m` from `std.refl.members`) is read-only.  `x` is not evaluated |
 | `std.refl.copyable( T )` | A `Boolean` constant: `true` if a `T` can be copied, and not only moved.  `std.refl.valid` does not know this, as whether a use is a copy or a move is decided later |
 | `std.refl.sendable( T )` | A `Boolean` constant: `true` if a `T` can be given to another thread, as nothing it holds can be shared with what stays.  A `Handle` cannot, nor a class with a copy constructor, whose copies can refer to the same thing, nor anything that holds one.  A class that holds a `Handle` and can only be moved is its only owner, so it can.  A class with a copy constructor can say that its copies are safe to use in several threads, see [Sendable Classes](#sendable-classes) |
 | `std.refl.valid( expression )` | A `Boolean` constant: `true` if the expression checks, including the generic functions it calls, for these types.  It is not evaluated |
@@ -1508,7 +1515,7 @@ The requested alignment applies to the local's storage. When the value moves to 
 * `Main` is the entry point of the program.
 * A program has exactly one `Main`; more than one is a compile error.  Source without a `Main` is a [library](#libraries), which cannot be made into an executable, only an object file, assembly or LLVM IR
 * There are no global variables.  The top level of a program contains only declarations: `class`, `enum`, `function`, `macro`, `operator`, `alias`, `const`, `declare` and `namespace`, after any `import`s.
-* `function Main( args as String[] ) as Int32` takes the command line parameters and returns the program's exit code
+* `function Main( args as String[] ) as Int32` takes the command line parameters and returns the program's exit code.  `args` is implicitly read-only and cannot be mutated inside `Main`
 * `function Main( )` is shorthand for a program that does not look at its command line, and the array for it is not made.  Without `as Int32` it has no result and exits with 0.  `function Main( ) as Int32` returns an exit code
 * A command line parameter may not be valid UTF-8, such as the name of a file.  Each byte that is not part of valid UTF-8 becomes U+FFFD, the replacement character.  A way to get the original bytes is planned
 

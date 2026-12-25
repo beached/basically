@@ -78,6 +78,7 @@ namespace daw::basically {
 		OperatorPrecedence,
 		Private,
 		Public,
+		ReadOnly,
 		Repeat,
 		Return,
 		RightBracket,

@@ -293,8 +293,10 @@ namespace daw::basically::ast {
 		auto const *id = dynamic_cast<ASTNodeIdentifier const *>( group.get( ) );
 		if( not x or not id or id->identifier_name != x->pack ) {
 			return as_loop( [&] {
-				return daw::make_unique<ASTNodeStatementLoopForEach>( element, clone_node( group ),
-				                                                     clone_node( loop_body ) );
+				auto result = daw::make_unique<ASTNodeStatementLoopForEach>(
+				  element, clone_node( group ), clone_node( loop_body ) );
+				result->is_readonly = is_readonly;
+				return result;
 			} );
 		}
 		x->has_foreach = true;
@@ -332,9 +334,13 @@ namespace daw::basically::ast {
 			// It has no value, so what uses it cannot be worked out while compiling
 			collecting_names->used.push_back( "std.refl.value" );
 		}
-		if( ( query == "annotations" or query == "has_annotation" or query == "annotation" ) and
+		if( ( query == "annotations" or query == "has_annotation" or query == "annotation" or
+		      query == "isreadonly" ) and
 		    not target.bound and not params.empty( ) ) {
 			if( auto const *m = member_of( params[0].get( ) ); m ) {
+				if( query == "isreadonly" and current_expansion->kind != member_loop_kind::variables ) {
+					impl::do_error( "std.refl.isreadonly on a reflected item requires a member variable from std.refl.members" );
+				}
 				auto args = daw::vector<ASTNodeExpressionPtr>( );
 				args.push_back( text_literal( m->name ) );
 				for( std::size_t n = 1; n < params.size( ); ++n ) {

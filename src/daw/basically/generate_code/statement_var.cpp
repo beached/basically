@@ -16,7 +16,9 @@ namespace daw::basically::ast {
 		if( check::is_object( checked_type ) ) {
 			auto const &prog = *state.prog;
 			llvm::Value *object = nullptr;
-			if( prog.shared_moves.contains( this ) ) {
+			bool const is_shared = prog.shared_moves.contains( this );
+			bool is_result_var = false;
+			if( is_shared ) {
 				// Moved from a variable that is never given a new value: this takes
 				// over its storage, and nothing is moved
 				object = state.take_moved( *rhs );
@@ -24,7 +26,8 @@ namespace daw::basically::ast {
 				// Built in place: no temporary is copied.  The VAR every RETURN of
 				// the function returns is built where the caller wants the result
 				auto const result_var = prog.result_vars.find( state.current_function );
-				object = result_var != prog.result_vars.end( ) and result_var->second == this
+				is_result_var = result_var != prog.result_vars.end( ) and result_var->second == this;
+				object = is_result_var
 				           ? state.current_sret
 				           : state.create_local( state.llvm_type( checked_type ),
 				                                 identifier->identifier_name, requested_alignment );
@@ -37,6 +40,17 @@ namespace daw::basically::ast {
 			state.storage[this] = object;
 			state.debug_variable( *this, identifier->identifier_name, checked_type, object, 0 );
 			state.make_drop_flag( this, checked_type );
+			if( is_readonly and not is_loop_counter and not is_shared and not is_result_var and
+			    not state.has_cache_member( checked_type ) ) {
+				if( auto const bytes = state.alloc_size( checked_type ); bytes > 0 ) {
+					auto *ptr = llvm::PointerType::getUnqual( state.ctx );
+					auto *token = state.builder.CreateIntrinsic(
+					  llvm::Intrinsic::invariant_start, { ptr },
+					  { state.builder.getInt64( bytes ), object } );
+					state.add_readonly_cleanup( object, checked_type, this, token, bytes );
+					return nullptr;
+				}
+			}
 			state.add_cleanup( object, checked_type, this );
 			return nullptr;
 		}

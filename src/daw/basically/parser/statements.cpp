@@ -185,6 +185,7 @@ namespace daw::basically::parser::detail {
 			return daw::make_unique<ast::ASTNodeIdentifier>( name );
 		};
 
+		bool const counter_is_readonly = accept( lex_parts, LexTypes::ReadOnly );
 		auto counter_text = std::string( expect_identifier( lex_parts, "Expected counter name after FOR" ) );
 		if( counter_text == "_" ) {
 			// The loop itself uses its counter, under a name nothing else can
@@ -229,9 +230,12 @@ namespace daw::basically::parser::detail {
 			return result;
 		};
 
-		scope->append( daw::make_unique<ast::ASTNodeStatementVar>(
+		auto counter_var = daw::make_unique<ast::ASTNodeStatementVar>(
 		  daw::make_unique<ast::ASTNodeIdentifier>( counter_name ),
-		  std::move( first_expr ) ) );
+		  std::move( first_expr ) );
+		counter_var->is_readonly = counter_is_readonly;
+		counter_var->is_loop_counter = true;
+		scope->append( std::move( counter_var ) );
 		scope->append( daw::make_unique<ast::ASTNodeStatementAlias>(
 		  daw::make_unique<ast::ASTNodeExpressionTypeName>( counter_type ),
 		  daw::make_unique<ast::ASTNodeStatementTypeOf>( counter( ) ) ) );
@@ -289,10 +293,12 @@ namespace daw::basically::parser::detail {
 		  make_call( "__CrossesBoundary",
 		             args( counter( ), last_in_step( ), ident( step_var ) ),
 		             state ) ) );
-		step_body->append(
+		auto step_assign =
 		  daw::make_unique<ast::ASTNodeExpressionOperatorBuiltinAssignment>(
 		    counter( ),
-		    make_infix( "+", counter( ), ident( step_var ), state ) ) );
+		    make_infix( "+", counter( ), ident( step_var ), state ) );
+		step_assign->is_loop_step = true;
+		step_body->append( std::move( step_assign ) );
 
 		auto loop_block = daw::make_unique<ast::ASTNodeBlock>( );
 		loop_block->append( daw::make_unique<ast::ASTNodeStatementLoopLoopEndLoop>(
@@ -310,6 +316,7 @@ namespace daw::basically::parser::detail {
 	                               parser_state &state ) {
 		auto const scope_of_locals = locals_scope( state );
 		auto const scope_of_unused = unused_scope( state, lex_parts );
+		bool const is_readonly = accept( lex_parts, LexTypes::ReadOnly );
 		auto const token = lex_parts[0];
 		auto const element =
 		  std::string( expect_identifier( lex_parts, "Expected element name after FOREACH" ) );
@@ -322,8 +329,10 @@ namespace daw::basically::parser::detail {
 		auto loop_body = parse_loop_body<LexTypes::Next>( lex_parts, state );
 		expect( lex_parts, LexTypes::Next, "Expected NEXT at end of FOREACH loop" );
 		expect_end_of_statement( lex_parts );
-		return daw::make_unique<ast::ASTNodeStatementLoopForEach>(
+		auto result = daw::make_unique<ast::ASTNodeStatementLoopForEach>(
 		  element, std::move( group ), std::move( loop_body ) );
+		result->is_readonly = is_readonly;
+		return result;
 	}
 	/// WHILE condition ... WEND becomes LOOP IF NOT condition THEN BREAK ...
 	/// ENDLOOP.  WHILE has been consumed
@@ -709,6 +718,15 @@ namespace daw::basically::parser::detail {
 		case LexTypes::If:
 			lex_parts.remove_prefix( );
 			return parse_statement_if( lex_parts, state );
+		case LexTypes::ReadOnly: {
+			lex_parts.remove_prefix( );
+			expect( lex_parts, LexTypes::Var,
+			        "READONLY only applies to VAR declarations: READONLY VAR" );
+			auto result = parse_statement_var( lex_parts, state );
+			result->is_readonly = true;
+			expect_end_of_statement( lex_parts );
+			return result;
+		}
 		case LexTypes::Var: {
 			lex_parts.remove_prefix( );
 			auto result = parse_statement_var( lex_parts, state );

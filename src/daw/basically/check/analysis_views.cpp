@@ -12,15 +12,90 @@ namespace daw::basically::check::detail {
 	// ************************************************************
 	// Elements of classes that are changed
 	// ************************************************************
+	void checker::check_not_readonly( ASTNodeExpression const &e ) {
+		auto const *cur = strip_brackets( &e );
+		if( not cur ) {
+			return;
+		}
+		auto const is_own_ctor = [&]( ASTNodeStatementVar const *v ) {
+			if( not ctx or not ctx->function or not ctx->function->is_constructor ) {
+				return false;
+			}
+			auto const it = prog.member_of.find( v );
+			return it != prog.member_of.end( ) and it->second->decl == ctx->function->owner;
+		};
+		auto const is_direct_self = [&]( ASTNodeExpression const *obj ) {
+			auto const *id = dynamic_cast<ASTNodeIdentifier const *>( strip_brackets( obj ) );
+			return id and ctx and ctx->function and id->declaration == ctx->function;
+		};
+		if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( cur ); m ) {
+			if( m->declaration and m->declaration->is_cache ) {
+				// Changing a CACHE VAR does not mutate its object
+				return;
+			}
+			if( m->declaration and m->declaration->is_readonly ) {
+				if( not( is_own_ctor( m->declaration ) and is_direct_self( m->object.get( ) ) ) ) {
+					auto const *owner = prog.member_of.at( m->declaration );
+					fail( std::format( "READONLY member {}.{} cannot be mutated outside its constructor",
+					                   owner->decl->name, m->member ) );
+				}
+			}
+			check_not_readonly( *m->object );
+			return;
+		}
+		if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( cur );
+		    ix and not ix->created_element ) {
+			check_not_readonly( *ix->target );
+			return;
+		}
+		if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( cur ); id ) {
+			if( auto const *v = dynamic_cast<ASTNodeStatementVar const *>( id->declaration );
+			    v and v->is_readonly ) {
+				if( prog.member_of.contains( v ) ) {
+					if( not is_own_ctor( v ) ) {
+						auto const *owner = prog.member_of.at( v );
+						fail( std::format( "READONLY member {}.{} cannot be mutated outside its constructor",
+						                   owner->decl->name, v->identifier->identifier_name ) );
+					}
+				} else {
+					fail( std::format( "READONLY VAR {} cannot be mutated",
+					                   v->identifier->identifier_name ) );
+				}
+				return;
+			}
+			if( auto const *p = dynamic_cast<ASTNodeStatementFunctionParam const *>( id->declaration );
+			    p and prog.main and not prog.main->params.empty( ) and
+			    p == prog.main->params[0].get( ) ) {
+				fail( std::format( "Main's parameter {} is READONLY and cannot be mutated", p->name ) );
+			}
+			if( auto const *fe = dynamic_cast<ASTNodeStatementLoopForEach const *>( id->declaration ); fe ) {
+				if( fe->is_readonly ) {
+					fail( std::format( "READONLY FOREACH element {} cannot be mutated", fe->element ) );
+				}
+				if( fe->group_is_variable ) {
+					check_not_readonly( *fe->group );
+				}
+				return;
+			}
+			find_capture_sources( );
+			if( auto const it = capture_sources.find( id->declaration ); it != capture_sources.end( ) ) {
+				check_not_readonly( *it->second );
+			}
+		}
+	}
 	/// Marks the elements of classes that changing e changes: each is read
 	/// with OPERATOR [], changed, and written back with OPERATOR []=
-	void checker::mark_changed_place( ASTNodeExpression const &e ) {
+	void checker::mark_changed_place( ASTNodeExpression const &e, bool check_readonly ) {
+		if( check_readonly ) {
+			auto const here = impl::location_scope( e.line, e.file );
+			check_not_readonly( e );
+		}
 		if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
-			mark_changed_place( *b->expression );
+			mark_changed_place( *b->expression, false );
 			return;
 		}
 		if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( &e ); m ) {
-			mark_changed_place( *m->object );
+			mark_changed_place( *m->object, false );
 			return;
 		}
 		if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( &e );
@@ -37,7 +112,7 @@ namespace daw::basically::check::detail {
 			} else if( not ix->getter and not ix->assigned ) {
 				prog.changed_elements.insert( ix );
 			}
-			mark_changed_place( *ix->target );
+			mark_changed_place( *ix->target, false );
 			return;
 		}
 		if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &e ); id ) {
@@ -63,7 +138,7 @@ namespace daw::basically::check::detail {
 			                      fe->element ) );
 			prog.changed_elements.insert( id );
 			if( fe->group_is_variable ) {
-				mark_changed_place( *fe->group );
+				mark_changed_place( *fe->group, false );
 			}
 		}
 	}
@@ -260,7 +335,7 @@ namespace daw::basically::check::detail {
 		} else if( auto const *a =
 		             dynamic_cast<ASTNodeExpressionOperatorBuiltinAssignment const *>( n );
 		           a ) {
-			mark_changed_place( *a->left );
+			mark_changed_place( *a->left, not a->is_loop_step );
 			mark_changed_elements( a->left.get( ) );
 			mark_changed_elements( a->right.get( ) );
 		} else if( auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( n ); op ) {

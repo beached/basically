@@ -32,6 +32,12 @@ namespace daw::basically::ast {
 		/// A CACHE VAR member: a function that does not otherwise change its
 		/// object may change it, as it only remembers what can be worked out again
 		bool is_cache = false;
+		/// A READONLY VAR: cannot be mutated after initialization (for class
+		/// members, constructors of the class may still assign to it on self)
+		bool is_readonly = false;
+		/// A FOR loop counter: may be mutated by the loop's own step assignment
+		/// even when is_readonly is true
+		bool is_loop_counter = false;
 		/// The variable's type, set by the checking pass
 		ASTNodeExpressionTypeName const *checked_type = nullptr;
 		/// Compile-time @expr annotations on this member variable
@@ -50,13 +56,13 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			if( alignment ) {
 				return std::format(
-				  R"({{"type":"var statement","identifier":{},"access":"{}","cache":{},"as":{},"rhs":{},"alignment":{}}})",
-				  ast::to_json( identifier ), to_string( access ), is_cache, ast::to_json( type ),
+				  R"({{"type":"var statement","identifier":{},"access":"{}","cache":{},"readonly":{},"as":{},"rhs":{},"alignment":{}}})",
+				  ast::to_json( identifier ), to_string( access ), is_cache, is_readonly, ast::to_json( type ),
 				  ast::to_json( rhs ), ast::to_json( alignment ) );
 			}
 			return std::format(
-			  R"({{"type":"var statement","identifier":{},"access":"{}","cache":{},"as":{},"rhs":{}}})",
-			  ast::to_json( identifier ), to_string( access ), is_cache, ast::to_json( type ),
+			  R"({{"type":"var statement","identifier":{},"access":"{}","cache":{},"readonly":{},"as":{},"rhs":{}}})",
+			  ast::to_json( identifier ), to_string( access ), is_cache, is_readonly, ast::to_json( type ),
 			  ast::to_json( rhs ) );
 		}
 
@@ -73,6 +79,8 @@ namespace daw::basically::ast {
 			result->alignment = clone_node( alignment );
 			result->access = access;
 			result->is_cache = is_cache;
+			result->is_readonly = is_readonly;
+			result->is_loop_counter = is_loop_counter;
 			for( auto const &a : annotations ) {
 				result->annotations.push_back( clone_node( a ) );
 			}

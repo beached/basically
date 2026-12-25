@@ -299,6 +299,86 @@ operator cmp( lhs, rhs ) precedence 9 as Int32
 	return lhs <=> rhs
 endoperator
 
+' Compound assignment operators.  The typed ( of T ) overloads let an untyped
+' literal on the right take lhs's type (e.g. UInt8 += 5); the untyped overloads
+' handle mixed-type operations (e.g. String += Char, or user operators)
+operator +=( of T )( lhs as T mutable, rhs as T ) precedence 15
+	lhs = lhs + rhs
+endoperator
+operator +=( lhs mutable, rhs ) precedence 15
+	lhs = lhs + rhs
+endoperator
+
+operator -=( of T )( lhs as T mutable, rhs as T ) precedence 15
+	lhs = lhs - rhs
+endoperator
+operator -=( lhs mutable, rhs ) precedence 15
+	lhs = lhs - rhs
+endoperator
+
+operator *=( of T )( lhs as T mutable, rhs as T ) precedence 15
+	lhs = lhs * rhs
+endoperator
+operator *=( lhs mutable, rhs ) precedence 15
+	lhs = lhs * rhs
+endoperator
+
+operator /=( of T )( lhs as T mutable, rhs as T ) precedence 15
+	lhs = lhs / rhs
+endoperator
+operator /=( lhs mutable, rhs ) precedence 15
+	lhs = lhs / rhs
+endoperator
+
+operator %=( of T )( lhs as T mutable, rhs as T ) precedence 15
+	lhs = lhs % rhs
+endoperator
+operator %=( lhs mutable, rhs ) precedence 15
+	lhs = lhs % rhs
+endoperator
+
+operator **=( of T )( lhs as T mutable, rhs as T ) precedence 15
+	lhs = lhs ** rhs
+endoperator
+operator **=( lhs mutable, rhs ) precedence 15
+	lhs = lhs ** rhs
+endoperator
+
+operator <<=( of T )( lhs as T mutable, rhs as T ) precedence 15
+	lhs = lhs << rhs
+endoperator
+operator <<=( lhs mutable, rhs ) precedence 15
+	lhs = lhs << rhs
+endoperator
+
+operator >>=( of T )( lhs as T mutable, rhs as T ) precedence 15
+	lhs = lhs >> rhs
+endoperator
+operator >>=( lhs mutable, rhs ) precedence 15
+	lhs = lhs >> rhs
+endoperator
+
+operator &=( of T )( lhs as T mutable, rhs as T ) precedence 15
+	lhs = lhs & rhs
+endoperator
+operator &=( lhs mutable, rhs ) precedence 15
+	lhs = lhs & rhs
+endoperator
+
+operator ^=( of T )( lhs as T mutable, rhs as T ) precedence 15
+	lhs = lhs ^ rhs
+endoperator
+operator ^=( lhs mutable, rhs ) precedence 15
+	lhs = lhs ^ rhs
+endoperator
+
+operator |=( of T )( lhs as T mutable, rhs as T ) precedence 15
+	lhs = lhs | rhs
+endoperator
+operator |=( lhs mutable, rhs ) precedence 15
+	lhs = lhs | rhs
+endoperator
+
 ' Terminates the program: a bug or a precondition violation, not an error
 declare function precondition_violation intrinsic "trap" ( )
 

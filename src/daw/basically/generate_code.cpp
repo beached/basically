@@ -609,6 +609,8 @@ namespace daw::basically::compile {
 					fn->addParamAttr( index, llvm::Attribute::Writable );
 				}
 			};
+			bool const safe_body = not f->is_unsafe and f->foreign_name.empty( ) and
+			                       f->asm_template.empty( ) and f->intrinsic.empty( );
 			unsigned arg = 0;
 			if( result_passed ) {
 				fn->addParamAttr( arg, llvm::Attribute::NoAlias );
@@ -619,6 +621,10 @@ namespace daw::basically::compile {
 				if( not state.passes_me_by_value( *f ) ) {
 					auto const owner_t = prog.types.find( f->owner->name, 0 );
 					mark_object_ptr( arg, state.class_type( owner_t ), false );
+					if( safe_body and not f->mutates_me and not f->is_constructor and
+					    not f->is_destructor and state.is_deeply_readonly_type( owner_t ) ) {
+						fn->addParamAttr( arg, llvm::Attribute::ReadOnly );
+					}
 				}
 				++arg;
 			}
@@ -632,6 +638,10 @@ namespace daw::basically::compile {
 					} else if( check::passed_by_pointer( p->checked_type ) ) {
 						fn->addParamAttr( arg, llvm::Attribute::NoAlias );
 						mark_object_ptr( arg, state.llvm_type( p->checked_type ), false );
+						if( safe_body and not p->is_owned and not p->needs_copy and
+						    state.is_deeply_readonly_type( p->checked_type ) ) {
+							fn->addParamAttr( arg, llvm::Attribute::ReadOnly );
+						}
 					} else if( auto *pt = fn->getFunctionType( )->getParamType( arg );
 					           pt->isIntegerTy( ) or pt->isFloatingPointTy( ) ) {
 						fn->addParamAttr( arg, llvm::Attribute::NoUndef );

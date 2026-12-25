@@ -128,14 +128,14 @@ namespace daw::basically::parser::detail {
 		  { "isclass", 1, true },      { "evaluate", 1, false },         { "can_evaluate", 1, false },
 		  { "value", 1, true },        { "copyable", 1, true },
 		  { "bits", 1, true },          { "alignof", 1, false },
-		  { "sendable", 1, true } };
+		  { "sendable", 1, true },      { "isreadonly", 1, false } };
 		auto const *q = std::find_if( std::begin( queries ), std::end( queries ),
 		                              [&]( known const &k ) { return k.name == query; } );
 		daw_fail_if( q == std::end( queries ),
 		             std::format( "std.refl.{} is not a reflection query.  They are typeof, "
 		                          "typename, hasmember, members, member_functions, member, enumerators, "
 		                          "annotations, has_annotation, annotation, "
-		                          "elementtype, rank, bits, alignof, isclass, isenum, copyable, sendable, valid, value, evaluate and can_evaluate",
+		                          "elementtype, rank, bits, alignof, isclass, isenum, isreadonly, copyable, sendable, valid, value, evaluate and can_evaluate",
 		                          query ) );
 		auto args = daw::vector<ast::ASTNodeExpressionPtr>( );
 		if( query == "annotations" or query == "has_annotation" or query == "annotation" ) {
@@ -610,6 +610,7 @@ namespace daw::basically::parser::detail {
 		case LexTypes::Cache:
 		case LexTypes::Private:
 		case LexTypes::Public:
+		case LexTypes::ReadOnly:
 		case LexTypes::Repeat:
 		case LexTypes::Return:
 		case LexTypes::RightBracket:
@@ -762,6 +763,7 @@ namespace daw::basically::parser::detail {
 			case LexTypes::Cache:
 			case LexTypes::Private:
 			case LexTypes::Public:
+			case LexTypes::ReadOnly:
 			case LexTypes::Repeat:
 			case LexTypes::Return:
 			case LexTypes::RightBracket:

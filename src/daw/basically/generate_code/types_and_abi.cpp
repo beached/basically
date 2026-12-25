@@ -263,6 +263,62 @@ namespace daw::basically::compile {
 		                    [&]( auto const *m ) { return has_fixed_array( m->checked_type ); } );
 	}
 
+	bool generate_code_state::has_cache_member( check::TypePtr t ) const {
+		auto seen = std::set<check::TypePtr>( );
+		auto check = [&]( auto &self, check::TypePtr cur ) -> bool {
+			if( not cur or not check::is_object( cur ) ) {
+				return false;
+			}
+			if( check::is_array( cur ) or check::is_fixed_array( cur ) ) {
+				return self( self, element_of( cur ) );
+			}
+			if( not seen.insert( cur ).second ) {
+				return false;
+			}
+			auto const it = prog->classes.find( cur );
+			if( it == prog->classes.end( ) ) {
+				return false;
+			}
+			return std::any_of( it->second.members.begin( ), it->second.members.end( ), [&]( auto const *m ) {
+				return m->is_cache or self( self, m->checked_type );
+			} );
+		};
+		return check( check, t );
+	}
+
+	bool generate_code_state::is_deeply_readonly_type( check::TypePtr t ) const {
+		auto seen = std::set<check::TypePtr>( );
+		auto check = [&]( auto &self, check::TypePtr cur ) -> bool {
+			if( not cur ) {
+				return false;
+			}
+			if( check::is_handle( cur ) ) {
+				return false;
+			}
+			if( check::is_array( cur ) or check::is_fixed_array( cur ) ) {
+				return self( self, element_of( cur ) );
+			}
+			if( not check::is_class( cur ) ) {
+				return true;
+			}
+			if( not seen.insert( cur ).second ) {
+				return true;
+			}
+			auto const it = prog->classes.find( cur );
+			if( it == prog->classes.end( ) ) {
+				return false;
+			}
+			auto const &ci = it->second;
+			if( ci.is_mutable_view or ( ci.is_lambda and not ci.captures.empty( ) ) ) {
+				return false;
+			}
+			return std::all_of( ci.members.begin( ), ci.members.end( ), [&]( auto const *m ) {
+				return not m->is_cache and self( self, m->checked_type );
+			} );
+		};
+		return check( check, t );
+	}
+
 	llvm::Type *generate_code_state::register_object_type( check::TypePtr t ) {
 		if( not t or not check::is_class( t ) or is_empty_object( t ) or needs_destroy( t ) or
 		    not copyable( t ) or has_copy_constructor( t ) ) {
