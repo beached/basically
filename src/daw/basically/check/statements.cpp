@@ -28,8 +28,11 @@ namespace daw::basically::check::detail {
 			return;
 		}
 		if( not ctx->infer_result ) {
-			require_convertible( check_expr( *r.expression, f.checked_result_type ),
-			                     f.checked_result_type, "RETURN" );
+			auto r_t = check_expr( *r.expression, f.checked_result_type );
+			if( apply_implicit_conversion( r.expression, f.checked_result_type, false ) ) {
+				r_t = r.expression->checked_type;
+			}
+			require_convertible( r_t, f.checked_result_type, "RETURN" );
 			return;
 		}
 		fail_if( ctx->saw_return_without_value,
@@ -738,6 +741,9 @@ namespace daw::basically::check::detail {
 		if( v.rhs ) {
 			auto r = check_expr( *v.rhs, t );
 			if( t ) {
+				if( apply_implicit_conversion( v.rhs, t, false ) ) {
+					r = v.rhs->checked_type;
+				}
 				require_convertible( r, t, std::format( "VAR {}", name ) );
 			} else {
 				fail_if( not r, std::format( "VAR {} needs a value", name ) );

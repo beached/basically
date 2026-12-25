@@ -1358,6 +1358,11 @@ namespace daw::basically::check::detail {
 		/// for AS.  generic is set when its parameter has no type
 		[[nodiscard]] bool converts_from( ASTNodeStatementFunctionUser const &f,
 		                                         TypePtr from, bool literal, bool generic );
+		[[nodiscard]] bool is_char8_view_source( TypePtr t );
+		[[nodiscard]] bool can_user_implicitly_convert( TypePtr from, TypePtr to );
+		bool apply_implicit_conversion( ASTNodeExpressionPtr &expr, TypePtr to, bool allow_temp_view );
+		void apply_implicit_conversions( daw::vector<ASTNodeExpressionPtr> &params,
+		                                 ASTNodeStatementFunctionUser const &target );
 		/// value AS Type, for a conversion that is not built in: the value's
 		/// OPERATOR AS Type, or else a constructor of Type that takes the
 		/// value.  A constructor with an untyped parameter is used only when

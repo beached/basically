@@ -340,6 +340,18 @@ namespace daw::basically::compile {
 					if( oci and oci->is_view ) {
 						base_ptr = builder.CreateLoad( ptr_ty, member_address( obj_ptr, oci->members[0] ), "view.data" );
 						total = builder.CreateLoad( builder.getInt64Ty( ), member_address( obj_ptr, oci->members[1] ), "view.total" );
+					} else if( oci and oci->decl->name == "String" ) {
+						ast::ASTNodeStatementFunctionUser const *first_unit_fn = nullptr;
+						ast::ASTNodeStatementFunctionUser const *unit_count_fn = nullptr;
+						for( auto const *mf : oci->methods ) {
+							if( mf->name == "__FirstUnit" and mf->params.empty( ) ) {
+								first_unit_fn = mf;
+							} else if( mf->name == "__UnitCount" and mf->params.empty( ) ) {
+								unit_count_fn = mf;
+							}
+						}
+						base_ptr = call( *first_unit_fn, { }, obj_ptr );
+						total = call( *unit_count_fn, { }, obj_ptr );
 					} else {
 						base_ptr = array_data( obj_t, obj_ptr );
 						total = array_size( obj_t, obj_ptr );

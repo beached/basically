@@ -795,6 +795,12 @@ namespace daw::basically::check::detail {
 		auto &ci = prog.classes[t];
 		ci.decl = &c;
 		ci.type = t;
+		if( c.name == "std.Char8View" and ast::is_system( c.file ) ) {
+			ci.is_view = true;
+			ci.is_contiguous_view = true;
+			ci.viewed_type = prog.types.get( "Char8", 1 );
+			ci.view_element_type = prog.types.get( "Char8" );
+		}
 	}
 	// ************************************************************
 	// Enums
@@ -1041,6 +1047,9 @@ namespace daw::basically::check::detail {
 				         std::format( "CLASS {}: a destructor has no result type", c.name ) );
 				ci.destructor = f;
 			} else {
+				fail_if( f->is_implicit,
+				         std::format( "CLASS {}: IMPLICIT only applies to a constructor or OPERATOR AS, not FUNCTION {}",
+				                      c.name, f->name ) );
 				fail_if( find_member( ci, f->name ) != nullptr,
 				         std::format( "CLASS {}: {} is both a member variable and a "
 				                      "member function",
@@ -1063,6 +1072,8 @@ namespace daw::basically::check::detail {
 			// which only classes that cannot otherwise be copied have
 			if( f->params.size( ) == 1 and f->params[0]->type and
 			    f->params[0]->checked_type == ci.type ) {
+				fail_if( f->is_implicit,
+				         std::format( "CLASS {}: a copy constructor cannot be IMPLICIT", ci.decl->name ) );
 				fail_if( ci.copy_constructor,
 				         std::format( "CLASS {} has more than one copy constructor",
 				                      ci.decl->name ) );
@@ -1070,6 +1081,13 @@ namespace daw::basically::check::detail {
 				         std::format( "CLASS {}: a copy constructor cannot have a WHERE", ci.decl->name ) );
 				ci.copy_constructor = f;
 				continue;
+			}
+			if( f->is_implicit ) {
+				fail_if( not accepts_count( *f, 1 ) or f->params.empty( ) or
+				           f->params[0]->is_mutable or not f->params[0]->type or
+				           not f->type_params.empty( ),
+				         std::format( "CLASS {}: an IMPLICIT constructor must take one typed non-MUTABLE parameter",
+				                      ci.decl->name ) );
 			}
 			fail_if( f->where and accepts_count( *f, 0 ),
 			         std::format( "CLASS {}: a constructor that takes no arguments cannot have a WHERE",
@@ -1295,6 +1313,9 @@ namespace daw::basically::check::detail {
 			args.push_back( p.get( ) );
 		}
 		(void)resolve_constructor( ci, args, call.target, call.type_args );
+		if( call.target ) {
+			apply_implicit_conversions( call.params, *call.target );
+		}
 		return ci.type;
 	}
 	/// The constructor that makes a ci from args, in target.  Returns

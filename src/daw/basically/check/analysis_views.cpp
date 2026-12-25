@@ -443,6 +443,10 @@ namespace daw::basically::check::detail {
 				if( oci.is_view ) {
 					continue;
 				}
+				if( oci.decl->file == ast::SourceFile::Prelude and
+				    oci.decl->name.starts_with( "Optional(" ) ) {
+					continue;
+				}
 			}
 			auto const here = impl::location_scope( cf->line, cf->file );
 			if( not cf->is_constructor and cf->intrinsic != "make_mutable_view" and cf->checked_result_type and
@@ -517,14 +521,34 @@ namespace daw::basically::check::detail {
 			if( not e ) {
 				return { };
 			}
-			if( auto const *mc = dynamic_cast<ASTNodeExpressionMethodCall const *>( e ); mc and mc->is_view_create ) {
-				if( is_view_type( mc->object->checked_type ) ) {
-					return roots_of_view_expr( mc->object.get( ) );
+			if( auto const *fc = dynamic_cast<ASTNodeExpressionFunctionCall const *>( e ); fc and fc->object_call ) {
+				return roots_of_view_expr( fc->object_call.get( ) );
+			}
+			if( auto const *mc = dynamic_cast<ASTNodeExpressionMethodCall const *>( e ); mc ) {
+				if( mc->object_call ) {
+					return roots_of_view_expr( mc->object_call.get( ) );
 				}
-				if( auto const *r = original_root( *mc->object ); r ) {
-					return { r };
+				if( mc->is_view_create ) {
+					if( is_view_type( mc->object->checked_type ) ) {
+						return roots_of_view_expr( mc->object.get( ) );
+					}
+					if( auto const *r = original_root( *mc->object ); r ) {
+						return { r };
+					}
+					return { };
 				}
-				return { };
+				if( is_non_escaping( mc->checked_type ) ) {
+					auto result = roots_of_view_expr( mc->object.get( ) );
+					if( not is_view_type( mc->object->checked_type ) ) {
+						for( auto const &arg : mc->params ) {
+							if( is_non_escaping( arg->checked_type ) ) {
+								auto sub = roots_of_view_expr( arg.get( ) );
+								result.insert( sub.begin( ), sub.end( ) );
+							}
+						}
+					}
+					return result;
+				}
 			}
 			if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( e ); id ) {
 				if( auto const it = view_roots.find( id->declaration ); it != view_roots.end( ) ) {
@@ -684,7 +708,8 @@ namespace daw::basically::check::detail {
 					}
 				}
 			};
-			if( object and target and target->mutates_me and is_non_escaping( object->checked_type ) ) {
+			if( object and target and target->mutates_me and is_non_escaping( object->checked_type ) and
+			    not is_view_type( object->checked_type ) ) {
 				propagate_stored_views( original_root( *object ), nullptr );
 			}
 			if( target ) {

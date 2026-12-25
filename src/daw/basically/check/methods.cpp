@@ -100,6 +100,96 @@ namespace daw::basically::check::detail {
 		return not generic and ( implicitly_convertible( from, param.checked_type ) or
 		                         ( literal and is_numeric( param.checked_type ) ) );
 	}
+	bool checker::is_char8_view_source( TypePtr t ) {
+		if( not t ) {
+			return false;
+		}
+		auto const char8 = prog.types.get( "Char8" );
+		if( t == prog.string_type ) {
+			return true;
+		}
+		if( ( is_array( t ) and t->rank == 1 and prog.types.element_of( t ) == char8 ) or
+		    ( is_fixed_array( t ) and t->extents.size( ) == 1 and prog.types.element_of( t ) == char8 ) ) {
+			return true;
+		}
+		if( auto *ci = class_of( t ); ci ) {
+			return ci->is_view and ci->is_contiguous_view and ci->view_element_type == char8;
+		}
+		return false;
+	}
+	bool checker::can_user_implicitly_convert( TypePtr from, TypePtr to ) {
+		if( not from or not to or from == to ) {
+			return false;
+		}
+		if( auto *dst = class_of( to ); dst ) {
+			if( dst->decl->name == "std.Char8View" and ast::is_system( dst->decl->file ) and
+			    is_char8_view_source( from ) ) {
+				return true;
+			}
+			ensure_signed( *dst );
+			for( auto *f : dst->constructors ) {
+				if( f->is_implicit and
+				    ( f->access != Access::Private or current_class( ) == dst ) and
+				    converts_from( *f, from, false, false ) ) {
+					return true;
+				}
+			}
+		}
+		if( auto *src = class_of( from ); src ) {
+			ensure_signed( *src );
+			for( auto *f : src->conversions ) {
+				if( f->is_implicit and f->checked_result_type == to and
+				    ( f->access != Access::Private or current_class( ) == src ) ) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+	bool checker::apply_implicit_conversion( ASTNodeExpressionPtr &expr, TypePtr to, bool allow_temp_view ) {
+		if( not expr or not to ) {
+			return false;
+		}
+		auto const from = expr->checked_type;
+		if( not from or from == to or implicitly_convertible( from, to ) or views_as( from, to ) ) {
+			return false;
+		}
+		if( not can_user_implicitly_convert( from, to ) ) {
+			return false;
+		}
+		auto const line = expr->line;
+		auto const file = expr->file;
+		if( auto *dst = class_of( to );
+		    dst and dst->decl->name == "std.Char8View" and ast::is_system( dst->decl->file ) and
+		    is_char8_view_source( from ) ) {
+			auto mc = daw::make_unique<ASTNodeExpressionMethodCall>(
+			  std::move( expr ), "char8_view", daw::vector<ASTNodeExpressionPtr>( ) );
+			mc->line = line;
+			mc->file = file;
+			mc->allow_temp_view = allow_temp_view;
+			expr = std::move( mc );
+			(void)check_expr( *expr, to );
+			return true;
+		}
+		auto type_node = daw::make_unique<ASTNodeExpressionTypeName>( to->identifier, to->rank );
+		type_node->line = line;
+		type_node->file = file;
+		auto cv = daw::make_unique<ASTNodeExpressionConvert>( std::move( expr ), std::move( type_node ) );
+		cv->line = line;
+		cv->file = file;
+		cv->checked_type = check_conversion( *cv, from, to );
+		expr = std::move( cv );
+		return true;
+	}
+	void checker::apply_implicit_conversions( daw::vector<ASTNodeExpressionPtr> &params,
+	                                          ASTNodeStatementFunctionUser const &target ) {
+		for( std::size_t n = 0; n < params.size( ) and n < target.params.size( ); ++n ) {
+			auto const &param = target.params[n];
+			if( param->type and not param->is_mutable ) {
+				(void)apply_implicit_conversion( params[n], param->checked_type, true );
+			}
+		}
+	}
 	/// value AS Type, for a conversion that is not built in: the value's
 	/// OPERATOR AS Type, or else a constructor of Type that takes the
 	/// value.  A constructor with an untyped parameter is used only when
@@ -911,7 +1001,11 @@ namespace daw::basically::check::detail {
 			if( auto const *c = constant_root( *p->left ); c ) {
 				fail( std::format( "The elements of CONST {} cannot be changed", c->name ) );
 			}
-			require_convertible( check_expr( *p->right, t ), t, "The assignment" );
+			auto rhs_t = check_expr( *p->right, t );
+			if( apply_implicit_conversion( p->right, t, false ) ) {
+				rhs_t = p->right->checked_type;
+			}
+			require_convertible( rhs_t, t, "The assignment" );
 			if( is_array( t ) ) {
 				check_array_assignment_alignment( t, *p->left, *p->right );
 			}
@@ -984,6 +1078,54 @@ namespace daw::basically::check::detail {
 				}
 			}
 			auto t = check_expr( *p->object, nullptr );
+			if( t and p->method == "char8_view" and p->params.size( ) <= 2 ) {
+				auto const char8 = prog.types.get( "Char8" );
+				auto const string_t = prog.types.get( "String" );
+				auto *obj_ci = class_of( t );
+				bool const is_already_view = obj_ci and obj_ci->is_view;
+				bool const is_char8_view_src =
+				  is_already_view and obj_ci->is_contiguous_view and obj_ci->view_element_type == char8;
+				bool const is_char8_1d =
+				  ( is_array( t ) and t->rank == 1 and prog.types.element_of( t ) == char8 ) or
+				  ( is_fixed_array( t ) and t->extents.size( ) == 1 and prog.types.element_of( t ) == char8 );
+				bool const is_string_src = t == string_t;
+				if( is_char8_view_src or is_char8_1d or is_string_src ) {
+					auto const int64 = prog.types.get( "Int64" );
+					for( auto &arg : p->params ) {
+						require_convertible( check_expr( *arg, int64 ), int64, p->method );
+					}
+					if( not is_already_view ) {
+						fail_if( not p->allow_temp_view and not is_lasting( p->object.get( ) ),
+						         "Cannot make a Char8View of a temporary value; store it in a VAR first" );
+						auto const *cur = strip_brackets( p->object.get( ) );
+						while( cur ) {
+							if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( cur ); id ) {
+								if( auto const *vd = dynamic_cast<ASTNodeStatementVar const *>( id->declaration );
+								    vd and vd->is_cache ) {
+									fail( "Cannot make a Char8View of a CACHE VAR" );
+								}
+								break;
+							}
+							if( auto const *ma = dynamic_cast<ASTNodeExpressionMemberAccess const *>( cur ); ma ) {
+								if( ma->declaration and ma->declaration->is_cache ) {
+									fail( "Cannot make a Char8View of a CACHE VAR" );
+								}
+								cur = strip_brackets( ma->object.get( ) );
+							} else if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( cur ); ix ) {
+								cur = strip_brackets( ix->target.get( ) );
+							} else {
+								break;
+							}
+						}
+					}
+					auto const result_type = find_type( "std.Char8View", 0 );
+					fail_if( not result_type, "char8_view requires IMPORT std.char8_view" );
+					p->is_view_create = true;
+					p->is_mutable_view_create = false;
+					p->checked_type = result_type;
+					return result_type;
+				}
+			}
 			if( t and ( p->method == "view" or p->method == "mutable_view" ) ) {
 				bool const is_mut_req = p->method == "mutable_view";
 				auto *obj_ci = class_of( t );
@@ -1086,6 +1228,7 @@ namespace daw::basically::check::detail {
 				args.push_back( a.get( ) );
 			}
 			p->target = resolve_method( *ci, p->method, args, p->type_args );
+			apply_implicit_conversions( p->params, *p->target );
 			return p->target->checked_result_type;
 		}
 		if( auto *p = dynamic_cast<ASTNodeExpressionOperatorCall *>( &e ); p ) {

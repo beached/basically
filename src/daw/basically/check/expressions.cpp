@@ -138,6 +138,14 @@ namespace daw::basically::check::detail {
 			}
 			op.target = resolve_call( name, true, { op.left.get( ), op.right.get( ) },
 			                          nullptr );
+			if( op.target->params.size( ) >= 2 ) {
+				if( op.target->params[0]->type and not op.target->params[0]->is_mutable ) {
+					(void)apply_implicit_conversion( op.left, op.target->params[0]->checked_type, true );
+				}
+				if( op.target->params[1]->type and not op.target->params[1]->is_mutable ) {
+					(void)apply_implicit_conversion( op.right, op.target->params[1]->checked_type, true );
+				}
+			}
 			return op.target->checked_result_type;
 		}
 		if( name == "NOT" ) {
@@ -179,6 +187,10 @@ namespace daw::basically::check::detail {
 			auto r = check_expr( *op.right, hint );
 			if( class_of( r ) and not is_array( r ) ) {
 				op.target = resolve_call( name, true, { op.right.get( ) }, hint );
+				if( not op.target->params.empty( ) and op.target->params[0]->type and
+				    not op.target->params[0]->is_mutable ) {
+					(void)apply_implicit_conversion( op.right, op.target->params[0]->checked_type, true );
+				}
 				return op.target->checked_result_type;
 			}
 			fail_if( not r or not ( is_integer( r ) or ( is_vector( r ) and lane_is_integer( r ) ) ),
@@ -186,6 +198,10 @@ namespace daw::basically::check::detail {
 			return r;
 		}
 		op.target = resolve_call( name, true, { op.right.get( ) }, hint );
+		if( not op.target->params.empty( ) and op.target->params[0]->type and
+		    not op.target->params[0]->is_mutable ) {
+			(void)apply_implicit_conversion( op.right, op.target->params[0]->checked_type, true );
+		}
 		return op.target->checked_result_type;
 	}
 	TypePtr checker::check_call( ASTNodeExpressionFunctionCall &call, TypePtr hint ) {
@@ -248,6 +264,35 @@ namespace daw::basically::check::detail {
 		}
 		if( auto t = made ? made : find_type( call.identifier, 0 ); t ) {
 			if( auto *ci = class_of( t ); ci ) {
+				if( ci->decl->name == "std.Char8View" and ast::is_system( ci->decl->file ) and
+				    not call.params.empty( ) and call.params.size( ) <= 3 ) {
+					auto const first_t = check_expr( *call.params[0], nullptr );
+					auto const char8 = prog.types.get( "Char8" );
+					auto *first_ci = first_t ? class_of( first_t ) : nullptr;
+					bool const is_char8_view_src =
+					  first_ci and first_ci->is_view and first_ci->is_contiguous_view and
+					  first_ci->view_element_type == char8;
+					bool const is_char8_1d =
+					  first_t and
+					  ( ( is_array( first_t ) and first_t->rank == 1 and
+					      prog.types.element_of( first_t ) == char8 ) or
+					    ( is_fixed_array( first_t ) and first_t->extents.size( ) == 1 and
+					      prog.types.element_of( first_t ) == char8 ) );
+					bool const is_string_src = first_t == prog.string_type;
+					if( is_char8_view_src or is_char8_1d or is_string_src ) {
+						auto rest = daw::vector<ASTNodeExpressionPtr>( );
+						for( std::size_t i = 1; i < call.params.size( ); ++i ) {
+							rest.push_back( std::move( call.params[i] ) );
+						}
+						auto mc = daw::make_unique<ASTNodeExpressionMethodCall>(
+						  std::move( call.params[0] ), "char8_view", std::move( rest ) );
+						mc->line = call.line;
+						mc->file = call.file;
+						call.params.clear( );
+						call.object_call = std::move( mc );
+						return check_expr( *call.object_call, hint );
+					}
+				}
 				return check_construct( call, *ci );
 			}
 			if( is_vector( t ) ) {
@@ -320,6 +365,11 @@ namespace daw::basically::check::detail {
 			}
 		}
 		auto *target = resolve_call( call.identifier, false, args, nullptr, call.type_args );
+		apply_implicit_conversions( call.params, *target );
+		args.clear( );
+		for( auto &p : call.params ) {
+			args.push_back( p.get( ) );
+		}
 		if( auto const known = predicate_result( *target ); known ) {
 			call.constant_result = known;
 			call.known_from_types = true;

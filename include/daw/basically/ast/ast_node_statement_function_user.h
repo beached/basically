@@ -76,6 +76,7 @@ namespace daw::basically::ast {
 			result->is_unsafe = is_unsafe;
 			result->is_cold = is_cold;
 			result->is_noinline = is_noinline;
+			result->is_implicit = is_implicit;
 			result->is_macro = is_macro;
 			result->intrinsic = intrinsic;
 			result->asm_template = asm_template;

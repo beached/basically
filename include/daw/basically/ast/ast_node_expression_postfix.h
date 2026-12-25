@@ -154,6 +154,9 @@ namespace daw::basically::ast {
 		/// True when this is x.view( ... ) or x.mutable_view( ... )
 		bool is_view_create = false;
 		bool is_mutable_view_create = false;
+		/// True for an implicit view conversion in a call argument, where a
+		/// temporary lives for the duration of the call and cannot escape
+		bool allow_temp_view = false;
 		/// For a method of an array that is written in the prelude, such as
 		/// sort( ), the call of its function, set by the checking pass.  It has
 		/// the object and the arguments, and everything after checking uses it in

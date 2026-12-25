@@ -525,12 +525,21 @@ namespace daw::basically::parser::detail {
 			if( is_noinline ) {
 				lex_parts.remove_prefix( );
 			}
+			bool const is_implicit = is_word( lex_parts[0], "IMPLICIT" );
+			if( is_implicit ) {
+				lex_parts.remove_prefix( );
+			}
 			bool const is_unsafe = accept( lex_parts, LexTypes::Unsafe );
 			daw_fail_if( is_noinline and lex_parts[0].type != LexTypes::Function and
 			               lex_parts[0].type != LexTypes::Operator,
 			             "NOINLINE is only for a FUNCTION or an OPERATOR with a body" );
 			daw_fail_if( is_noinline and is_macro_keyword( lex_parts[0] ),
 			             "A MACRO cannot be NOINLINE, as it is always expanded" );
+			daw_fail_if( is_implicit and lex_parts[0].type != LexTypes::Function and
+			               lex_parts[0].type != LexTypes::Operator,
+			             "IMPLICIT is only for a constructor or OPERATOR AS" );
+			daw_fail_if( is_implicit and is_macro_keyword( lex_parts[0] ),
+			             "A MACRO cannot be IMPLICIT" );
 			daw_fail_if( lex_parts[0].type == LexTypes::Let,
 			             "LET is reserved.  Use VAR to declare a variable" );
 			daw_fail_if( is_cache and lex_parts[0].type != LexTypes::Var,
@@ -553,7 +562,9 @@ namespace daw::basically::parser::detail {
 				  parse_statement_function( lex_parts, state, access, is_unsafe, is_macro );
 				func->is_cold = is_cold;
 				func->is_noinline = is_noinline;
+				func->is_implicit = is_implicit;
 				if( func->name.starts_with( '~' ) ) {
+					daw_fail_if( is_implicit, "A destructor cannot be IMPLICIT" );
 					daw_fail_if( daw::string_view( func->name ).substr( 1 ) != name,
 					             "A destructor must be named after its class" );
 					daw_fail_if( not func->params.empty( ),
@@ -565,6 +576,9 @@ namespace daw::basically::parser::detail {
 				  parse_statement_operator( lex_parts, state, false, is_unsafe, true );
 				op->m_func->access = access;
 				op->m_func->is_noinline = is_noinline;
+				op->m_func->is_implicit = is_implicit;
+				daw_fail_if( is_implicit and op->m_func->name != "AS",
+				             "IMPLICIT on an OPERATOR is only for OPERATOR AS" );
 				result->append_operator( std::move( op ) );
 			} else if( lex_parts[0].type == LexTypes::Const ) {
 				daw_fail_if( is_unsafe, "UNSAFE only applies to functions" );

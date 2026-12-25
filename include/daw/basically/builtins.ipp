@@ -51,6 +51,10 @@ namespace daw::basically::builtins {
 #embed <std/bitset.bas>
 		};
 
+		inline constexpr char char8_view_source[] = {
+#embed <std/char8_view.bas>
+		};
+
 		struct system_library {
 			std::string_view name;
 			std::string_view file;
@@ -72,7 +76,9 @@ namespace daw::basically::builtins {
 		  system_library{ "std.time_zone", "time_zone.bas", { time_zone_source, sizeof( time_zone_source ) },
 		                  { "std.time_zone", { }, { } } },
 		  system_library{ "std.bitset", "bitset.bas", { bitset_source, sizeof( bitset_source ) },
-		                  { "std.Bitset", "std.is_unsigned_integer", { } } } };
+		                  { "std.Bitset", "std.is_unsigned_integer", { } } },
+		  system_library{ "std.char8_view", "char8_view.bas", { char8_view_source, sizeof( char8_view_source ) },
+		                  { "std.Char8View", { }, { } } } };
 		static_assert( system_libraries.size( ) == ast::system_library_count );
 	} // namespace
 } // namespace daw::basically::builtins

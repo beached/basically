@@ -676,13 +676,13 @@ namespace daw::basically::check::detail {
 					auto const at_most = [&] {
 						switch( param->deduced ) {
 						case ast::Deduced::No:
-							return 6;
+							return 8;
 						case ast::Deduced::Part:
-							return 2;
+							return 3;
 						case ast::Deduced::Whole:
-							return 1;
+							return 2;
 						}
-						return 6;
+						return 8;
 					}( );
 					if( param->checked_type == arg_types[n] ) {
 						score += at_most;
@@ -691,7 +691,10 @@ namespace daw::basically::check::detail {
 					           implicitly_convertible( arg_types[n],
 					                                   param->checked_type ) or
 					           literal_can_be( *args[n], arg_types[n], param->checked_type ) ) {
-						score += std::min( at_most, 3 );
+						score += std::min( at_most, 4 );
+					} else if( not param->is_mutable and param->deduced == ast::Deduced::No and
+					           can_user_implicitly_convert( arg_types[n], param->checked_type ) ) {
+						score += 1;
 					} else {
 						score = -1;
 					}
@@ -752,7 +755,8 @@ namespace daw::basically::check::detail {
 				                      n + 1, name, param->name,
 				                      type_name( param->checked_type ),
 				                      type_name( arg_types[n] ) ) );
-			} else if( param->type and not views_as( arg_types[n], param->checked_type ) ) {
+			} else if( param->type and not views_as( arg_types[n], param->checked_type ) and
+			           not can_user_implicitly_convert( arg_types[n], param->checked_type ) ) {
 				require_convertible(
 				  arg_types[n], param->checked_type,
 				  std::format( "Argument {} of {}", n + 1, name ) );

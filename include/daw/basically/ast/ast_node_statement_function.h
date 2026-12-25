@@ -128,6 +128,9 @@ namespace daw::basically::ast {
 		/// NOINLINE: never put into its callers, as with COLD, but it can be called
 		/// often
 		bool is_noinline = false;
+		/// IMPLICIT: marks an OPERATOR AS or single-argument constructor as usable
+		/// for implicit conversions when no exact match exists
+		bool is_implicit = false;
 		/// MACRO: expand every call before optimization
 		bool is_macro = false;
 		/// For a DECLAREd INTRINSIC, the intrinsic that is its body
