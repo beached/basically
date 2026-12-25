@@ -4,14 +4,14 @@
 ' Built on C's FILE *.  A failure, such as a file that does not exist or a full
 ' disk, throws an ErrorType with C's errno as its code, and why as its message
 
-declare function __FOpen lib "c" alias "fopen" ( path as CString, mode as CString ) as Handle
+declare function __FOpen lib "c" alias "fopen" ( path as CStringView, mode as CString ) as Handle
 declare function __FClose lib "c" alias "fclose" ( file as Handle ) as Int32
 declare function __FFlush lib "c" alias "fflush" ( file as Handle ) as Int32
 declare function __FError lib "c" alias "ferror" ( file as Handle ) as Int32
 declare function __FReadUnits lib "c" alias "fread" ( units as Char8[] mutable, size as UInt64, count as UInt64, file as Handle ) as UInt64
 declare function __FWriteUnits lib "c" alias "fwrite" ( units as Char8[], size as UInt64, count as UInt64, file as Handle ) as UInt64
 declare function __FWriteBytes lib "c" alias "fwrite" ( bytes as Byte[], size as UInt64, count as UInt64, file as Handle ) as UInt64
-declare function __Remove lib "c" alias "remove" ( path as CString ) as Int32
+declare function __Remove lib "c" alias "remove" ( path as CStringView ) as Int32
 declare function __PError lib "c" alias "perror" ( text as CString )
 declare function __ErrnoLocation lib "c" alias "__errno_location" ( ) as Handle
 declare function __StrError lib "c" alias "strerror" ( code as Int32 ) as Handle
@@ -19,7 +19,7 @@ declare function __StrLen lib "c" alias "strlen" ( text as Handle ) as UInt64
 declare function __UnitsToBytes lib "c" alias "memcpy" ( bytes as Byte[] mutable, units as Char8[], count as UInt64 ) as Handle
 declare function __WriteFile lib "c" alias "write" ( file as Int32, bytes as Byte[], count as UInt64 ) as Int64
 declare function __ReadStandardInput lib "c" alias "read" ( file as Int32, units as Char8[] mutable, count as UInt64 ) as Int64
-declare function __FileMap lib "basically_runtime" alias "basically_file_map" ( path as CString, memory as Handle mutable, count as Int64 mutable ) as Handle
+declare function __FileMap lib "basically_runtime" alias "basically_file_map" ( path as CStringView, memory as Handle mutable, count as Int64 mutable ) as Handle
 declare function __FileUnmap lib "basically_runtime" alias "basically_file_unmap" ( file as Handle )
 
 ' Throws an ErrorType for what failed on path, with C's errno and reason.
@@ -67,11 +67,12 @@ namespace std.io
 		function File( )
 		endfunction
 
-		unsafe function File( path as String, mode as String )
-			self.path = path
+		unsafe function File( path as CStringView, mode as String )
+			Pre( not path.is_null( ), "file path cannot be null" )
+			self.path = path.to_string_lossy( )
 			file = __FOpen( path, mode )
 			if is_null( file ) then
-				__FileFailed( "Cannot open", path )
+				__FileFailed( "Cannot open", self.path )
 			endif
 		endfunction
 
@@ -274,10 +275,11 @@ namespace std.io
 		function MappedFile( )
 		endfunction
 
-		unsafe function MappedFile( path as String )
+		unsafe function MappedFile( path as CStringView )
+			Pre( not path.is_null( ), "file path cannot be null" )
 			file = __FileMap( path, memory, count )
 			if is_null( file ) then
-				__FileFailed( "Cannot map", path )
+				__FileFailed( "Cannot map", path.to_string_lossy( ) )
 			endif
 		endfunction
 
@@ -414,58 +416,67 @@ namespace std.io
 	const error = std.io.StandardStream( 2 )
 
 	' Opens a file to read it from the start
-	function open_read( path as String ) as std.io.File
+	function open_read( path as CStringView ) as std.io.File
+		Pre( not path.is_null( ), "file path cannot be null" )
 		var f = std.io.File( path, "rb" )
 		return f
 	endfunction
 
 	' Opens a file to write, which makes it empty, or makes it if there is none
-	function open_write( path as String ) as std.io.File
+	function open_write( path as CStringView ) as std.io.File
+		Pre( not path.is_null( ), "file path cannot be null" )
 		var f = std.io.File( path, "wb" )
 		return f
 	endfunction
 
 	' Opens a file to write at its end, or makes it if there is none
-	function open_append( path as String ) as std.io.File
+	function open_append( path as CStringView ) as std.io.File
+		Pre( not path.is_null( ), "file path cannot be null" )
 		var f = std.io.File( path, "ab" )
 		return f
 	endfunction
 
 	' The whole of a file as text.  Units that are not valid UTF-8 become U+FFFD
-	function read_text( path as String ) as String
+	function read_text( path as CStringView ) as String
+		Pre( not path.is_null( ), "file path cannot be null" )
 		var f = std.io.open_read( path )
 		return f.read_text( )
 	endfunction
 
 	' The whole of a file, exactly as it is
-	function read_bytes( path as String ) as Byte[]
+	function read_bytes( path as CStringView ) as Byte[]
+		Pre( not path.is_null( ), "file path cannot be null" )
 		var f = std.io.open_read( path )
 		return f.read_bytes( )
 	endfunction
 
 	' Makes the file hold just text
-	function write_text( path as String, text as String )
+	function write_text( path as CStringView, text as String )
+		Pre( not path.is_null( ), "file path cannot be null" )
 		var f = std.io.open_write( path )
 		f.write( text )
 		f.close( )
 	endfunction
 
 	' Makes the file hold just bytes
-	function write_bytes( path as String, bytes as Byte[] )
+	function write_bytes( path as CStringView, bytes as Byte[] )
+		Pre( not path.is_null( ), "file path cannot be null" )
 		var f = std.io.open_write( path )
 		f.write_bytes( bytes )
 		f.close( )
 	endfunction
 
 	' Adds text to the end of the file
-	function append_text( path as String, text as String )
+	function append_text( path as CStringView, text as String )
+		Pre( not path.is_null( ), "file path cannot be null" )
 		var f = std.io.open_append( path )
 		f.write( text )
 		f.close( )
 	endfunction
 
 	' TRUE when the file exists and can be read
-	unsafe function file_exists( path as String ) as Boolean
+	unsafe function file_exists( path as CStringView ) as Boolean
+		Pre( not path.is_null( ), "file path cannot be null" )
 		var h = __FOpen( path, "rb" )
 		if is_null( h ) then
 			return false
@@ -474,9 +485,10 @@ namespace std.io
 		return true
 	endfunction
 
-	unsafe function delete_file( path as String )
+	unsafe function delete_file( path as CStringView )
+		Pre( not path.is_null( ), "file path cannot be null" )
 		if __Remove( path ) <> 0 then
-			__FileFailed( "Cannot delete", path )
+			__FileFailed( "Cannot delete", path.to_string_lossy( ) )
 		endif
 	endfunction
 

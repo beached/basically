@@ -189,7 +189,8 @@ namespace daw::basically::parser::detail {
 			}
 			bool is_private = false;
 			while( n + 1 < size and ( type == LexTypes::Private or type == LexTypes::Public or type == LexTypes::Unsafe or
-			                          type == LexTypes::At or is_word( lex_parts[n], "NOINLINE" ) ) ) {
+			                          type == LexTypes::At or is_word( lex_parts[n], "NOINLINE" ) or
+			                          is_word( lex_parts[n], "EXPORT" ) ) ) {
 				if( type == LexTypes::At ) {
 					++n;
 					auto depth = 0;
@@ -198,7 +199,7 @@ namespace daw::basically::parser::detail {
 						if( depth == 0 and ( t == LexTypes::At or t == LexTypes::Private or t == LexTypes::Public or
 						                     t == LexTypes::Class or t == LexTypes::Enum or t == LexTypes::Function or
 						                     t == LexTypes::Const or t == LexTypes::Alias or t == LexTypes::Declare or
-						                     t == LexTypes::Unsafe ) ) {
+						                     t == LexTypes::Unsafe or is_word( lex_parts[n], "EXPORT" ) ) ) {
 							break;
 						}
 						if( t == LexTypes::LeftBracket or t == LexTypes::LeftSquareBracket or
@@ -390,8 +391,10 @@ namespace daw::basically::parser::detail {
 			state.locals.clear( );
 			state.type_names.clear( );
 			auto annotations = parse_annotations( lex_parts, state );
+			bool is_private = false;
 			if( lex_parts[0].type == LexTypes::Private or lex_parts[0].type == LexTypes::Public ) {
 				// What it applies to was found by collect_names
+				is_private = lex_parts[0].type == LexTypes::Private;
 				lex_parts.remove_prefix( );
 				if( lex_parts[0].type == LexTypes::At ) {
 					for( auto &a : parse_annotations( lex_parts, state ) ) {
@@ -401,8 +404,20 @@ namespace daw::basically::parser::detail {
 				auto const next = lex_parts[0].type;
 				daw_fail_if( next != LexTypes::Class and next != LexTypes::Const and next != LexTypes::Declare and
 				               next != LexTypes::Function and next != LexTypes::Unsafe and next != LexTypes::Alias and
-				               next != LexTypes::Enum and not is_word( lex_parts[0], "NOINLINE" ),
+				               next != LexTypes::Enum and not is_word( lex_parts[0], "NOINLINE" ) and
+				               not is_word( lex_parts[0], "EXPORT" ),
 				             "PRIVATE and PUBLIC only apply to a CLASS, ENUM, FUNCTION, CONST, ALIAS or DECLARE here" );
+			}
+			bool is_exported = false;
+			if( is_word( lex_parts[0], "EXPORT" ) ) {
+				daw_fail_if( is_private, "EXPORT and PRIVATE cannot be used together" );
+				lex_parts.remove_prefix( );
+				is_exported = true;
+				auto const next = lex_parts[0].type;
+				daw_fail_if( next != LexTypes::Class and next != LexTypes::Enum and next != LexTypes::Function and
+				               next != LexTypes::Const and next != LexTypes::Unsafe and
+				               not is_word( lex_parts[0], "NOINLINE" ),
+				             "EXPORT only applies to a FUNCTION, CLASS, ENUM or CONST" );
 			}
 			daw_fail_if( not annotations.empty( ) and lex_parts[0].type != LexTypes::Class and
 			               lex_parts[0].type != LexTypes::Enum,
@@ -425,6 +440,7 @@ namespace daw::basically::parser::detail {
 				lex_parts.remove_prefix( );
 				bool const is_unsafe = accept( lex_parts, LexTypes::Unsafe );
 				if( accept( lex_parts, LexTypes::Operator ) ) {
+					daw_fail_if( is_exported, "An OPERATOR cannot be EXPORTed" );
 					add_operator( is_unsafe, true );
 					continue;
 				}
@@ -433,7 +449,7 @@ namespace daw::basically::parser::detail {
 				             "NOINLINE is only for a FUNCTION or an OPERATOR with a body" );
 				daw_fail_if( is_macro_keyword( lex_parts.pop_front( ) ),
 				             "A MACRO cannot be NOINLINE, as it is always expanded" );
-				auto f = parse_statement_function( lex_parts, state, ast::Access::Default, is_unsafe );
+				auto f = parse_statement_function( lex_parts, state, ast::Access::Default, is_unsafe, false, is_exported );
 				f->is_noinline = true;
 				add( std::move( f ) );
 				continue;
@@ -477,6 +493,7 @@ namespace daw::basically::parser::detail {
 				check_place( );
 				add_class_locals( lex_parts, state );
 				auto c = parse_statement_class( lex_parts, state );
+				c->is_exported = is_exported;
 				c->annotations = std::move( annotations );
 				auto constants = std::move( c->constants );
 				auto const class_name = c->name;
@@ -492,6 +509,7 @@ namespace daw::basically::parser::detail {
 			case LexTypes::Enum: {
 				check_place( );
 				auto e = parse_statement_enum( lex_parts, state );
+				e->is_exported = is_exported;
 				e->annotations = std::move( annotations );
 				auto names = std::vector<std::pair<std::string, std::uint32_t>>( );
 				for( auto const &v : e->values ) {
@@ -511,28 +529,36 @@ namespace daw::basically::parser::detail {
 				}
 				break;
 			}
-			case LexTypes::Const:
+			case LexTypes::Const: {
 				check_place( );
-				add( parse_statement_const( lex_parts, state ) );
+				auto k = parse_statement_const( lex_parts, state );
+				k->is_exported = is_exported;
+				add( std::move( k ) );
 				break;
+			}
 			case LexTypes::Declare:
 				check_place( );
 				add( parse_statement_declare( lex_parts, state ) );
 				break;
-			case LexTypes::Function:
+			case LexTypes::Function: {
+				bool const is_macro = is_macro_keyword( keyword );
+				daw_fail_if( is_exported and is_macro, "A MACRO cannot be EXPORTed" );
 				check_place( );
 				add( parse_statement_function( lex_parts, state, ast::Access::Default, false,
-				                               is_macro_keyword( keyword ) ) );
+				                               is_macro, is_exported ) );
 				break;
+			}
 			case LexTypes::Operator:
 				add_operator( false );
 				break;
 			case LexTypes::Unsafe:
 				if( lex_parts[0].type == LexTypes::Function ) {
 					bool const is_macro = is_macro_keyword( lex_parts.pop_front( ) );
+					daw_fail_if( is_exported and is_macro, "A MACRO cannot be EXPORTed" );
 					check_place( );
-					add( parse_statement_function( lex_parts, state, ast::Access::Default, true, is_macro ) );
+					add( parse_statement_function( lex_parts, state, ast::Access::Default, true, is_macro, is_exported ) );
 				} else {
+					daw_fail_if( is_exported, "An OPERATOR cannot be EXPORTed" );
 					expect( lex_parts, LexTypes::Operator,
 					        "UNSAFE must be followed by FUNCTION or OPERATOR" );
 					add_operator( true );

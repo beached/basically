@@ -27,6 +27,8 @@ namespace daw::basically::ast {
 		/// PRIVATE to it.  Its name is then Class.name
 		std::string owner{ };
 		Access access = Access::Default;
+		/// EXPORT: explicitly exported in generated C headers
+		bool is_exported = false;
 
 		explicit constexpr ASTNodeStatementConst( daw::string_view const_name,
 		                                          ASTNodeExpressionPtr expr )
@@ -42,6 +44,7 @@ namespace daw::basically::ast {
 			auto result = daw::make_unique<ASTNodeStatementConst>( name, clone_node( value ) );
 			result->owner = owner;
 			result->access = access;
+			result->is_exported = is_exported;
 			return result;
 		}
 

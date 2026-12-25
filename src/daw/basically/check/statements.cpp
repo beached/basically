@@ -17,8 +17,6 @@ namespace daw::basically::check::detail {
 		auto &f = *ctx->function;
 		fail_if( r.expression and ( f.is_constructor or f.is_destructor ),
 		         "A constructor or destructor cannot RETURN a value" );
-		fail_if( r.expression and not f.owner and f.name == "Main" and not f.result_type,
-		         "Main has no result.  Write FUNCTION Main( ) AS Int32 to RETURN an exit code" );
 		if( not r.expression ) {
 			fail_if( static_cast<bool>( f.result_type ),
 			         std::format( "RETURN needs a {} value", type_name( f.checked_result_type ) ) );
@@ -37,6 +35,22 @@ namespace daw::basically::check::detail {
 		}
 		fail_if( ctx->saw_return_without_value,
 		         "Some RETURN statements give a value and others do not" );
+		if( not f.owner and f.name == "Main" ) {
+			auto const int32 = prog.types.get( "Int32" );
+			auto t = check_expr( *r.expression, int32 );
+			if( not t ) {
+				fail_if( not dynamic_cast<ASTNodeExpressionFunctionCall const *>( r.expression.get( ) ) and
+				           not dynamic_cast<ASTNodeExpressionMethodCall const *>( r.expression.get( ) ) and
+				           not dynamic_cast<ASTNodeExpressionCall const *>( r.expression.get( ) ),
+				         "RETURN needs a value" );
+				r.gives_nothing = true;
+				ctx->saw_return_without_value = true;
+				return;
+			}
+			require_convertible( t, int32, "RETURN in Main" );
+			f.checked_result_type = int32;
+			return;
+		}
 		if( not f.checked_result_type ) {
 			auto t = check_expr( *r.expression, nullptr );
 			if( not t ) {
@@ -1144,18 +1158,26 @@ namespace daw::basically::check::detail {
 		auto &m = *mains.front( );
 		fail_if( static_cast<bool>( m.where ), "Main cannot have a WHERE" );
 		fail_if( m.is_macro, "Main cannot be a MACRO, as it is where the program starts" );
-		// Main( ) takes no arguments, and can leave out its result to exit
-		// with 0
+		auto const string_arr = prog.types.get( "String", 1 );
+		auto const cstring_arr = find_type( "CString", 1 );
+		auto const int32 = prog.types.get( "Int32" );
+		bool const takes_cstrings =
+		  m.params.size( ) == 1 and m.params[0]->type and cstring_arr and
+		  m.params[0]->checked_type == cstring_arr and not m.params[0]->is_mutable;
 		bool const params_ok =
-		  m.params.empty( ) or
+		  m.params.empty( ) or takes_cstrings or
 		  ( m.params.size( ) == 1 and m.params[0]->type and
-		    m.params[0]->checked_type == prog.types.get( "String", 1 ) and
+		    m.params[0]->checked_type == string_arr and
 		    not m.params[0]->is_mutable );
 		bool const result_ok =
-		  m.checked_result_type == prog.types.get( "Int32" ) or
-		  ( m.params.empty( ) and not m.result_type );
+		  not m.result_type or
+		  ( m.checked_result_type and implicitly_convertible( m.checked_result_type, int32 ) );
 		fail_if( not params_ok or not result_ok,
-		         "Main must be FUNCTION Main( ) or FUNCTION Main( args AS String[] ) AS Int32" );
+		         "Main must be FUNCTION Main( ) or FUNCTION Main( args AS String[] / CString[] ), "
+		         "returning nothing or a type implicitly convertible to Int32" );
+		if( takes_cstrings ) {
+			prog.borrowed_arrays.insert( prog.types.get( "Byte", 1 ) );
+		}
 		prog.main = &m;
 	}
 	/// Only some of what a LIB declaration can say is supported so far

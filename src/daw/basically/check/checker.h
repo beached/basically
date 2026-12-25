@@ -885,6 +885,7 @@ namespace daw::basically::check::detail {
 		///   RETURN $callable( )
 		[[nodiscard]] ASTNodeStatementFunctionUser *task_adapter( TypePtr t );
 		void check_foreign( ASTNodeStatementFunctionUser &f );
+		void check_exports( ASTNodeBlock &root );
 		// Collects parameter references from any contract expression and enforces
 		// constructor-Pre self rules and direct no-mutation rules.
 		void collect_contract_expr( std::vector<ASTNodeStatementFunctionParam const *> &parameters,

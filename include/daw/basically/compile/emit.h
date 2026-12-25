@@ -17,7 +17,7 @@
 
 namespace daw::basically::compile {
 	/// What the compiler writes
-	enum class OutputKind { Executable, Object, Assembly, IR };
+	enum class OutputKind { Executable, SharedLibrary, StaticLibrary, Object, Assembly, IR };
 
 	/// How the optimizer is run, as with -O0 to -O3, -Os and -Oz
 	enum class OptimizeLevel { O0, O1, O2, O3, Os, Oz };

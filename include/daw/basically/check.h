@@ -196,6 +196,13 @@ namespace daw::basically::check {
 		std::map<ast::ASTNode const *, std::set<TypePtr>> caught{ };
 		/// The entry point.  Null when the source has no Main and is a library
 		ast::ASTNodeStatementFunctionUser const *main = nullptr;
+		/// EXPORT FUNCTIONs of this compilation unit, in declaration order
+		std::vector<ast::ASTNodeStatementFunctionUser const *> exported_functions{ };
+		/// Exported LAYOUT C / LAYOUT UNION classes and ENUMs, in dependency
+		/// order (explicit EXPORT types plus those referenced by exported functions)
+		std::vector<TypePtr> exported_types{ };
+		/// EXPORT CONSTs of this compilation unit, in declaration order
+		std::vector<ast::ASTNodeStatementConst const *> exported_constants{ };
 
 		/// The lambdas that a value of a type can hold: itself, or in its elements,
 		/// its member variables or what it captures

@@ -126,6 +126,10 @@ namespace daw::basically::check::detail {
 			    is_char8_view_source( from ) ) {
 				return true;
 			}
+			if( dst->decl->name == "CStringView" and ast::is_system( dst->decl->file ) and
+			    ( from == prog.string_type or from == find_type( "CString", 0 ) ) ) {
+				return true;
+			}
 			ensure_signed( *dst );
 			for( auto *f : dst->constructors ) {
 				if( f->is_implicit and
@@ -164,6 +168,18 @@ namespace daw::basically::check::detail {
 		    is_char8_view_source( from ) ) {
 			auto mc = daw::make_unique<ASTNodeExpressionMethodCall>(
 			  std::move( expr ), "char8_view", daw::vector<ASTNodeExpressionPtr>( ) );
+			mc->line = line;
+			mc->file = file;
+			mc->allow_temp_view = allow_temp_view;
+			expr = std::move( mc );
+			(void)check_expr( *expr, to );
+			return true;
+		}
+		if( auto *dst = class_of( to );
+		    dst and dst->decl->name == "CStringView" and ast::is_system( dst->decl->file ) and
+		    ( from == prog.string_type or from == find_type( "CString", 0 ) ) ) {
+			auto mc = daw::make_unique<ASTNodeExpressionMethodCall>(
+			  std::move( expr ), "c_string_view", daw::vector<ASTNodeExpressionPtr>( ) );
 			mc->line = line;
 			mc->file = file;
 			mc->allow_temp_view = allow_temp_view;
@@ -1142,6 +1158,43 @@ namespace daw::basically::check::detail {
 					p->is_mutable_view_create = false;
 					p->checked_type = result_type;
 					return result_type;
+				}
+			}
+			if( t and p->method == "c_string_view" ) {
+				fail_if( not p->params.empty( ), "c_string_view takes no arguments" );
+				auto const string_t = prog.string_type;
+				auto const cstring_t = find_type( "CString", 0 );
+				auto const cstring_view_t = find_type( "CStringView", 0 );
+				bool const is_already_view = t == cstring_view_t;
+				if( t == string_t or t == cstring_t or is_already_view ) {
+					if( not is_already_view ) {
+						fail_if( not p->allow_temp_view and not is_lasting( p->object.get( ) ),
+						         "Cannot make a CStringView of a temporary value; store it in a VAR first" );
+						auto const *cur = strip_brackets( p->object.get( ) );
+						while( cur ) {
+							if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( cur ); id ) {
+								if( auto const *vd = dynamic_cast<ASTNodeStatementVar const *>( id->declaration );
+								    vd and vd->is_cache ) {
+									fail( "Cannot make a CStringView of a CACHE VAR" );
+								}
+								break;
+							}
+							if( auto const *ma = dynamic_cast<ASTNodeExpressionMemberAccess const *>( cur ); ma ) {
+								if( ma->declaration and ma->declaration->is_cache ) {
+									fail( "Cannot make a CStringView of a CACHE VAR" );
+								}
+								cur = strip_brackets( ma->object.get( ) );
+							} else if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( cur ); ix ) {
+								cur = strip_brackets( ix->target.get( ) );
+							} else {
+								break;
+							}
+						}
+					}
+					p->is_view_create = true;
+					p->is_mutable_view_create = false;
+					p->checked_type = cstring_view_t;
+					return cstring_view_t;
 				}
 			}
 			if( t and ( p->method == "view" or p->method == "mutable_view" ) ) {

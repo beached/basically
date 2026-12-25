@@ -189,6 +189,7 @@ namespace daw::basically::check::detail {
 		marking_slices = true;
 		mark_all_changed_elements( );
 		check_all_views( );
+		check_exports( root );
 	}
 	/// A lambda that changes a member of self, or self, cannot be copied: a
 	/// copy has its own copy of self's members, which it could only read

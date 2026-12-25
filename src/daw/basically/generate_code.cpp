@@ -24,6 +24,11 @@
 #include <stdexcept>
 #include <string>
 
+namespace daw::basically::ast {
+	void generate_export_wrapper( compile::generate_code_state &state,
+	                              ASTNodeStatementFunctionUser const &f );
+} // namespace daw::basically::ast
+
 namespace daw::basically::compile {
 	namespace {
 		/// Writes text to standard error
@@ -95,7 +100,9 @@ namespace daw::basically::compile {
 			auto *i32 = llvm::Type::getInt32Ty( ctx );
 			auto *i64 = llvm::Type::getInt64Ty( ctx );
 			auto *ptr = llvm::PointerType::getUnqual( ctx );
-			auto const strings_t = state.prog->types.find( "String", 1 );
+			auto const takes_args = not main.params.empty( );
+			auto const args_t = takes_args ? main.params[0]->checked_type : state.prog->types.find( "String", 1 );
+			bool const is_cstrings = takes_args and args_t->identifier == "CString" and args_t->rank == 1;
 			auto const units_t = state.prog->types.find( "Char8", 1 );
 			auto *main_function = state.functions.at( &main );
 
@@ -103,7 +110,6 @@ namespace daw::basically::compile {
 			state.try_targets.clear( );
 			state.current_function = nullptr;
 			// From Main's body, as debug information makes the parameter look used
-			bool const takes_args = not main.params.empty( );
 			bool const uses_args = takes_args and main.params[0]->is_used;
 			// Making the arguments is a function of its own with no debug
 			// information, which a debugger steps over as a whole.  Otherwise
@@ -123,18 +129,33 @@ namespace daw::basically::compile {
 				auto strlen_fn = state.module->getOrInsertFunction(
 				  "strlen", llvm::FunctionType::get( i64, { ptr }, false ) );
 				auto *count = b.CreateSExt( argc, i64, "count" );
-				auto *data = state.allocate_elements( strings_t, count );
-				auto *units = state.create_local( state.llvm_type( units_t ), "units" );
-				state.for_range( llvm::ConstantInt::get( i64, 0 ), count, false, [&]( llvm::Value *i ) {
-					// C's strings end in a 0 and last as long as the program, so the
-					// units borrow them, as those of string literals do
-					auto *c_str = b.CreateLoad( ptr, b.CreateGEP( ptr, argv, { i } ), "c_str" );
-					auto *length = b.CreateCall( strlen_fn, { c_str }, "length" );
-					state.store_array( units, c_str, length, llvm::ConstantInt::get( i64, 0 ) );
-					auto *element = state.element_at( strings_t, data, i );
-					(void)state.call_with( *state.prog->string_from_argument, { units }, nullptr,
-					                       element );
-				} );
+				auto *data = state.allocate_elements( args_t, count );
+				if( is_cstrings ) {
+					auto const &cs_ci = state.class_info( state.prog->types.find( "CString", 0 ) );
+					state.for_range( llvm::ConstantInt::get( i64, 0 ), count, false, [&]( llvm::Value *i ) {
+						// C's strings end in a 0 and last as long as the program, so each
+						// CString's Byte[] borrows argv[i] (including its trailing 0) with
+						// capacity 0 and no per-argument allocation
+						auto *c_str = b.CreateLoad( ptr, b.CreateGEP( ptr, argv, { i } ), "c_str" );
+						auto *length = b.CreateCall( strlen_fn, { c_str }, "length" );
+						auto *size_with_nul = b.CreateAdd( length, llvm::ConstantInt::get( i64, 1 ) );
+						auto *element = state.element_at( args_t, data, i );
+						auto *bytes_member = state.member_address( element, cs_ci.members[0] );
+						state.store_array( bytes_member, c_str, size_with_nul, llvm::ConstantInt::get( i64, 0 ) );
+					} );
+				} else {
+					auto *units = state.create_local( state.llvm_type( units_t ), "units" );
+					state.for_range( llvm::ConstantInt::get( i64, 0 ), count, false, [&]( llvm::Value *i ) {
+						// C's strings end in a 0 and last as long as the program, so the
+						// units borrow them, as those of string literals do
+						auto *c_str = b.CreateLoad( ptr, b.CreateGEP( ptr, argv, { i } ), "c_str" );
+						auto *length = b.CreateCall( strlen_fn, { c_str }, "length" );
+						state.store_array( units, c_str, length, llvm::ConstantInt::get( i64, 0 ) );
+						auto *element = state.element_at( args_t, data, i );
+						(void)state.call_with( *state.prog->string_from_argument, { units }, nullptr,
+						                       element );
+					} );
+				}
 				state.store_array( args, data, count, count );
 				b.CreateRetVoid( );
 			}
@@ -149,10 +170,13 @@ namespace daw::basically::compile {
 			b.SetInsertPoint( llvm::BasicBlock::Create( ctx, "entry", fn ) );
 			// main is at the line of Main, so that a debugger stops there
 			state.debug_begin_entry( fn, main.line );
-			auto *args = takes_args ? state.create_local( state.llvm_type( strings_t ), "args" ) : nullptr;
+			auto *args = takes_args ? state.create_local( state.llvm_type( args_t ), "args" ) : nullptr;
 			// The exit code, which is 0 when Main has no result
 			auto exit_code = [&]( llvm::Value *result ) -> llvm::Value * {
-				return main.checked_result_type ? result : b.getInt32( 0 );
+				if( not main.checked_result_type ) {
+					return b.getInt32( 0 );
+				}
+				return state.widen( result, main.checked_result_type, state.prog->types.find( "Int32", 0 ) );
 			};
 			// Calls Main, and reports an error that escapes it
 			auto call_main = [&] {
@@ -185,7 +209,7 @@ namespace daw::basically::compile {
 			if( not uses_args ) {
 				// Main does not look at them, so there is no need to make them
 				if( takes_args ) {
-					state.construct_default( strings_t, args );
+					state.construct_default( args_t, args );
 				}
 				b.CreateRet( exit_code( call_main( ) ) );
 				state.debug_end_function( );
@@ -195,7 +219,7 @@ namespace daw::basically::compile {
 			auto *result = call_main( );
 			if( not main.params[0]->is_owned ) {
 				// Otherwise Main destroys them
-				state.destroy_object( strings_t, args );
+				state.destroy_object( args_t, args );
 			}
 			b.CreateRet( exit_code( result ) );
 			state.debug_end_function( );
@@ -710,9 +734,17 @@ namespace daw::basically::compile {
 			}
 			state.instrument_evaluation( );
 			remove_unused_functions( *state.module, roots );
-		} else if( prog.main ) {
-			generate_c_main( state, *prog.main );
-			remove_unused_functions( *state.module );
+		} else if( prog.main or not prog.exported_functions.empty( ) ) {
+			auto roots = std::vector<std::string>( );
+			if( prog.main ) {
+				generate_c_main( state, *prog.main );
+				roots.push_back( "main" );
+			}
+			for( auto const *f : prog.exported_functions ) {
+				ast::generate_export_wrapper( state, *f );
+				roots.push_back( f->export_name );
+			}
+			remove_unused_functions( *state.module, roots );
 			for( auto const &[fn, why] : state.unsupported ) {
 				if( std::any_of( state.module->begin( ), state.module->end( ),
 				                 [&]( llvm::Function const &f ) { return &f == fn; } ) ) {

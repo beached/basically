@@ -804,6 +804,12 @@ namespace daw::basically::check::detail {
 			ci.viewed_type = prog.types.get( "Char8", 1 );
 			ci.view_element_type = prog.types.get( "Char8" );
 		}
+		if( c.name == "CStringView" and ast::is_system( c.file ) ) {
+			ci.is_view = true;
+			ci.is_contiguous_view = true;
+			ci.viewed_type = prog.types.get( "Byte", 1 );
+			ci.view_element_type = prog.types.get( "Byte" );
+		}
 	}
 	// ************************************************************
 	// Enums

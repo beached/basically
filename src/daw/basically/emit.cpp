@@ -384,14 +384,20 @@ namespace daw::basically::compile {
 			return result;
 		}
 
-		/// Links the object file into an executable with the linker
+		/// Links the object file into an executable or shared library with the linker
 		[[nodiscard]] bool link( llvm::Triple const &triple, std::vector<std::string> const &libraries,
 		                         std::string const &object, emit_options const &options ) {
 			auto linker = llvm::sys::findProgramByName( options.linker );
 			if( not linker ) {
 				return fail( "cannot find the linker " + options.linker );
 			}
-			auto args = std::vector<std::string>{ options.linker, object, "-o", options.output };
+			auto args = std::vector<std::string>{ options.linker };
+			if( options.kind == OutputKind::SharedLibrary ) {
+				args.push_back( triple.isOSDarwin( ) ? "-dynamiclib" : "-shared" );
+			}
+			args.push_back( object );
+			args.push_back( "-o" );
+			args.push_back( options.output );
 			auto dirs = options.library_dirs;
 			if( options.shared_runtime ) {
 				for( auto const &dir : installed_files( ).shared_dirs ) {
@@ -400,6 +406,10 @@ namespace daw::basically::compile {
 			} else if( triple.isOSBinFormatELF( ) ) {
 				// Leaves out what the program does not use of the static libraries
 				args.push_back( "-Wl,--gc-sections" );
+				if( options.kind == OutputKind::SharedLibrary ) {
+					// Keep symbols from statically linked runtime archives hidden inside the .so
+					args.push_back( "-Wl,--exclude-libs,ALL" );
+				}
 			}
 			for( auto const &dir : dirs ) {
 				args.push_back( "-L" + dir );
@@ -436,9 +446,27 @@ namespace daw::basically::compile {
 			args.push_back( "-lm" );
 			auto refs = std::vector<llvm::StringRef>( args.begin( ), args.end( ) );
 			auto message = std::string( );
-			auto const result = llvm::sys::ExecuteAndWait( *linker, refs, std::nullopt, { }, 0, 0, &message );
+			auto result = llvm::sys::ExecuteAndWait( *linker, refs, std::nullopt, { }, 0, 0, &message );
 			if( result != 0 ) {
 				return fail( "linking failed" + ( message.empty( ) ? std::string( ) : ": " + message ) );
+			}
+			return true;
+		}
+
+		/// Archives the object file into a static library (.a) with llvm-ar or ar
+		[[nodiscard]] bool archive_static( std::string const &object, std::string const &output ) {
+			auto archiver = llvm::sys::findProgramByName( "llvm-ar" );
+			if( not archiver ) {
+				archiver = llvm::sys::findProgramByName( "ar" );
+			}
+			if( not archiver ) {
+				return fail( "cannot find llvm-ar or ar to build a static library" );
+			}
+			(void)llvm::sys::fs::remove( output );
+			auto const args = std::vector<llvm::StringRef>{ *archiver, "rcs", output, object };
+			auto message = std::string( );
+			if( llvm::sys::ExecuteAndWait( *archiver, args, std::nullopt, { }, 0, 0, &message ) != 0 ) {
+				return fail( "archiving failed" + ( message.empty( ) ? std::string( ) : ": " + message ) );
 			}
 			return true;
 		}
@@ -651,7 +679,19 @@ namespace daw::basically::compile {
 		case OutputKind::Object:
 			return write_code( *module, *machine, llvm::CodeGenFileType::ObjectFile,
 			                   options.output );
-		case OutputKind::Executable: {
+		case OutputKind::StaticLibrary: {
+			auto object = llvm::SmallString<128>( );
+			if( auto ec = llvm::sys::fs::createTemporaryFile( "basically", "o", object ); ec ) {
+				return fail( "cannot make a temporary file: " + ec.message( ) );
+			}
+			auto const path = std::string( object.str( ) );
+			bool const ok = write_code( *module, *machine, llvm::CodeGenFileType::ObjectFile, path ) and
+			                archive_static( path, options.output );
+			(void)llvm::sys::fs::remove( path );
+			return ok;
+		}
+		case OutputKind::Executable:
+		case OutputKind::SharedLibrary: {
 			bool const debug = options.debug;
 			bool const darwin = triple.isOSDarwin( );
 			// A macOS program's debugger reads the object file, so it is kept

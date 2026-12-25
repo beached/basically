@@ -80,6 +80,8 @@ namespace daw::basically::ast {
 			result->is_noinline = is_noinline;
 			result->is_implicit = is_implicit;
 			result->is_macro = is_macro;
+			result->is_exported = is_exported;
+			result->export_name = export_name;
 			result->intrinsic = intrinsic;
 			result->asm_template = asm_template;
 			result->asm_constraints = asm_constraints;

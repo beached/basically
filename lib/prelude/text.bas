@@ -1101,3 +1101,297 @@ endoperator
 operator >=( lhs as Char, rhs as Char ) precedence 10 as Boolean
 	return lhs.__Compare( rhs ) >= 0
 endoperator
+
+declare function __CStrLen lib "c" alias "strlen" ( text as Handle ) as UInt64
+
+unsafe function __IsNullHandle( h as Handle ) as Boolean
+	return is_null( h )
+endfunction
+
+' A read-only, non-escaping view of a NUL-terminated sequence of bytes.
+' May be null (is_null() is true, size() is 0); when non-null, data[size()] is 0
+' and there are no interior 0 bytes.
+class CStringView
+	private var __target as Handle
+	private var __count = 0 as Int64
+
+	function CStringView( )
+	endfunction
+
+	unsafe function CStringView( ptr as Handle )
+		__target = ptr
+		if __IsNullHandle( ptr ) then
+			__count = 0
+		else
+			__count = __CStrLen( ptr ) as Int64
+		endif
+	endfunction
+
+	unsafe function __Data( ) as Handle
+		return __target
+	endfunction
+
+	unsafe function is_null( ) as Boolean
+		return __IsNullHandle( __target )
+	endfunction
+
+	function size( ) as Int64
+		return __count
+	endfunction
+
+	function is_empty( ) as Boolean
+		return __count = 0
+	endfunction
+
+	operator []( index as Int64 ) as Byte
+		Pre( index >= 0 and index < __count, "CStringView index out of range" )
+		return __ViewAt( self, index )
+	endoperator
+
+	function front( ) as Byte
+		Pre( __count > 0, "CStringView is empty" )
+		return self[0]
+	endfunction
+
+	function back( ) as Byte
+		Pre( __count > 0, "CStringView is empty" )
+		return self[__count - 1]
+	endfunction
+
+	unsafe function remove_prefix( n as Int64 )
+		Pre( n >= 0, "CStringView remove_prefix count is negative" )
+		if is_null( ) then
+			return
+		endif
+		var skip = std.math.min( n, __count )
+		__target = std.sys.offset( __target, skip )
+		__count = __count - skip
+	endfunction
+
+	unsafe function pop_front( ) as Byte
+		Pre( __count > 0, "CStringView is empty" )
+		var b = self[0]
+		__target = std.sys.offset( __target, 1 )
+		__count = __count - 1
+		return b
+	endfunction
+
+	unsafe function as_bytes( ) as Byte[]
+		var result as Byte[]
+		if __count > 0 then
+			copy_from_handle( __target, __count, result )
+		endif
+		return result
+	endfunction
+
+	unsafe function try_to_string( ) as Optional( of String )
+		return std.try_decode_utf8( as_bytes( ) )
+	endfunction
+
+	unsafe function to_string_lossy( ) as String
+		if __count = 0 then
+			return ""
+		endif
+		var units = Char8[__count]
+		copy_from_handle( __target, __count, units )
+		return __DecodeLossy( units )
+	endfunction
+
+	unsafe function __Same( other as CStringView ) as Boolean
+		if __count <> other.__count then
+			return false
+		endif
+		if __count = 0 then
+			return is_null( ) = other.is_null( )
+		endif
+		return __SameUnits( __target, other.__target, __count )
+	endfunction
+
+	unsafe function __Compare( other as CStringView ) as Int32
+		if is_null( ) and other.is_null( ) then
+			return 0
+		elseif is_null( ) then
+			return -1
+		elseif other.is_null( ) then
+			return 1
+		endif
+		return __CompareAt( __target, __count, other.__target, other.__count )
+	endfunction
+endclass
+
+const __EmptyCStringBytes = { 0 as UInt8 } as UInt8[]
+
+' An owned, non-null, NUL-terminated sequence of bytes with no interior 0 bytes.
+class CString
+	private var bytes as Byte[]
+
+	function CString( )
+	endfunction
+
+	unsafe function CString( text as String )
+		var count = text.__UnitCount( )
+		if count > 0 then
+			var src = text.__FirstUnit( )
+			std.ensure( __CStrLen( src ) as Int64 = count, "CString cannot contain a 0 byte" )
+			bytes.resize( count + 1 )
+			for i = 0 to count
+				bytes[i] = __UnitAt( src, i ) as Byte
+			next
+			bytes[count] = 0 as UInt8 as Byte
+		endif
+	endfunction
+
+	function CString( data as Byte[] )
+		var count = data.size( )
+		if count > 0 then
+			for i = 0 to count
+				std.ensure( data[i] as UInt8 <> 0 as UInt8, "CString cannot contain a 0 byte" )
+			next
+			bytes.resize( count + 1 )
+			for i = 0 to count
+				bytes[i] = data[i]
+			next
+			bytes[count] = 0 as UInt8 as Byte
+		endif
+	endfunction
+
+	unsafe function CString( v as CStringView )
+		Pre( not v.is_null( ), "CString cannot be constructed from a null CStringView" )
+		var count = v.size( )
+		if count > 0 then
+			bytes.resize( count + 1 )
+			var src = v.__Data( )
+			for i = 0 to count
+				bytes[i] = __UnitAt( src, i ) as Byte
+			next
+			bytes[count] = 0 as UInt8 as Byte
+		endif
+	endfunction
+
+	unsafe function __Data( ) as Handle
+		if bytes.size( ) = 0 then
+			return std.sys.handle_of( __EmptyCStringBytes )
+		endif
+		return std.sys.handle_of( bytes )
+	endfunction
+
+	function size( ) as Int64
+		if bytes.size( ) > 0 then
+			return bytes.size( ) - 1
+		endif
+		return 0
+	endfunction
+
+	function is_empty( ) as Boolean
+		return bytes.size( ) <= 1
+	endfunction
+
+	operator []( index as Int64 ) as Byte
+		Pre( index >= 0 and index < size( ), "CString index out of range" )
+		return bytes[index]
+	endoperator
+
+	function front( ) as Byte
+		Pre( size( ) > 0, "CString is empty" )
+		return bytes[0]
+	endfunction
+
+	function back( ) as Byte
+		Pre( size( ) > 0, "CString is empty" )
+		return bytes[size( ) - 1]
+	endfunction
+
+	function as_bytes( ) as Byte[]
+		var count = size( )
+		var result = Byte[count]
+		for i = 0 to count
+			result[i] = bytes[i]
+		next
+		return result
+	endfunction
+
+	function try_to_string( ) as Optional( of String )
+		return std.try_decode_utf8( as_bytes( ) )
+	endfunction
+
+	unsafe function to_string_lossy( ) as String
+		var count = size( )
+		if count = 0 then
+			return ""
+		endif
+		var units = Char8[count]
+		copy_from_handle( std.sys.handle_of( bytes ), count, units )
+		return __DecodeLossy( units )
+	endfunction
+
+	unsafe function __Same( other as CString ) as Boolean
+		var n = size( )
+		if n <> other.size( ) then
+			return false
+		endif
+		if n = 0 then
+			return true
+		endif
+		return __SameUnits( std.sys.handle_of( bytes ), std.sys.handle_of( other.bytes ), n )
+	endfunction
+
+	unsafe function __Compare( other as CString ) as Int32
+		return __CompareAt( __Data( ), size( ), other.__Data( ), other.size( ) )
+	endfunction
+endclass
+
+operator <=>( lhs as CStringView, rhs as CStringView ) precedence 9 as Int32
+	return lhs.__Compare( rhs )
+endoperator
+
+operator =( lhs as CStringView, rhs as CStringView ) precedence 10 as Boolean
+	return lhs.__Same( rhs )
+endoperator
+
+operator <>( lhs as CStringView, rhs as CStringView ) precedence 10 as Boolean
+	return not lhs.__Same( rhs )
+endoperator
+
+operator <( lhs as CStringView, rhs as CStringView ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) < 0
+endoperator
+
+operator <=( lhs as CStringView, rhs as CStringView ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) <= 0
+endoperator
+
+operator >( lhs as CStringView, rhs as CStringView ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) > 0
+endoperator
+
+operator >=( lhs as CStringView, rhs as CStringView ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) >= 0
+endoperator
+
+operator <=>( lhs as CString, rhs as CString ) precedence 9 as Int32
+	return lhs.__Compare( rhs )
+endoperator
+
+operator =( lhs as CString, rhs as CString ) precedence 10 as Boolean
+	return lhs.__Same( rhs )
+endoperator
+
+operator <>( lhs as CString, rhs as CString ) precedence 10 as Boolean
+	return not lhs.__Same( rhs )
+endoperator
+
+operator <( lhs as CString, rhs as CString ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) < 0
+endoperator
+
+operator <=( lhs as CString, rhs as CString ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) <= 0
+endoperator
+
+operator >( lhs as CString, rhs as CString ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) > 0
+endoperator
+
+operator >=( lhs as CString, rhs as CString ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) >= 0
+endoperator

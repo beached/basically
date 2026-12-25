@@ -42,7 +42,7 @@ namespace daw::basically::parser::detail {
 	}
 	/// ( {ident {AS Type} {MUTABLE} {= default}{, ...}} )
 	[[nodiscard]] daw::vector<ast::ASTNodeStatementFunctionParamPtr>
-	parse_parameters( lexer_range &lex_parts, parser_state &state ) {
+	parse_parameters( lexer_range &lex_parts, parser_state &state, bool allow_by_value ) {
 		expect( lex_parts, LexTypes::LeftBracket, "Expected ( before parameters" );
 		auto const in_brackets = bracket_scope( state );
 		auto params = daw::vector<ast::ASTNodeStatementFunctionParamPtr>( );
@@ -75,6 +75,15 @@ namespace daw::basically::parser::detail {
 			}
 			if( accept( lex_parts, LexTypes::Mutable ) ) {
 				param->is_mutable = true;
+				skip_newlines( lex_parts );
+			}
+			if( is_word( lex_parts[0], "BYVALUE" ) ) {
+				daw_fail_if( not allow_by_value,
+				             "BYVALUE is only allowed on EXPORT FUNCTION or DECLARE FUNCTION LIB parameters" );
+				daw_fail_if( param->is_mutable,
+				             "A BYVALUE parameter cannot be MUTABLE" );
+				lex_parts.remove_prefix( );
+				param->by_value = true;
 				skip_newlines( lex_parts );
 			}
 			if( accept( lex_parts, LexTypes::Const ) ) {
@@ -263,7 +272,8 @@ namespace daw::basically::parser::detail {
 	}
 	[[nodiscard]] ast::ASTNodeStatementFunctionUserPtr
 	parse_statement_function( lexer_range &lex_parts, parser_state &state,
-	                          ast::Access access, bool is_unsafe, bool is_macro) {
+	                          ast::Access access, bool is_unsafe, bool is_macro,
+	                          bool is_exported ) {
 		auto const scope_of_locals = locals_scope( state );
 		auto const scope_of_unused = unused_scope( state, lex_parts );
 		auto const line = lex_parts[0].line;
@@ -273,8 +283,12 @@ namespace daw::basically::parser::detail {
 		func->access = access;
 		func->is_macro = is_macro;
 		func->is_unsafe = is_unsafe;
+		func->is_exported = is_exported;
+		if( is_exported and accept( lex_parts, LexTypes::Alias ) ) {
+			func->export_name = expect_string( lex_parts, "Expected C symbol name after ALIAS" );
+		}
 		func->type_params = parse_type_names( lex_parts, state, func->number_params );
-		func->params = parse_parameters( lex_parts, state );
+		func->params = parse_parameters( lex_parts, state, is_exported );
 		if( accept( lex_parts, LexTypes::As ) ) {
 			func->set_result_type( parse_type( lex_parts, state ) );
 		}

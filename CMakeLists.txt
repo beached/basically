@@ -327,6 +327,15 @@ if( GDB_EXECUTABLE )
 	                  "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/debugger"
 	                  -P "${CMAKE_SOURCE_DIR}/tests/debugger.cmake" )
 endif()
+# Exporting types and functions to C (--shared, --static and --emit-header)
+add_test( NAME ffi.export
+          COMMAND "${CMAKE_COMMAND}"
+                  "-DCOMPILER=$<TARGET_FILE:${PROJECT_NAME}>"
+                  "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}/tests/ffi"
+                  "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/ffi_export"
+                  "-DCC=${CMAKE_C_COMPILER}"
+                  "-DCXX=${CMAKE_CXX_COMPILER}"
+                  -P "${CMAKE_SOURCE_DIR}/tests/ffi/export.cmake" )
 # The compiler's output modes and targets
 add_test( NAME driver
           COMMAND "${CMAKE_COMMAND}"

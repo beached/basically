@@ -1,4 +1,4 @@
-' EXPECT: error Main has no result
+' EXPECT: error RETURN in Main
 function Main( )
-	return 3
+	return 4U
 endfunction

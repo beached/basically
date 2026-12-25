@@ -972,7 +972,9 @@ namespace daw::basically::check::detail {
 			                                        : std::string( );
 			// C only reads one that is not MUTABLE
 			bool const read_enum = is_enum( element ) and not p->is_mutable;
-			fail_if( not p->is_c_string and not is_c_value( element ) and not read_enum,
+			bool const c_string_view =
+			  t->identifier == "CStringView" and not p->is_mutable and not p->by_value;
+			fail_if( not p->is_c_string and not c_string_view and not is_c_value( element ) and not read_enum,
 			         std::format( "DECLARE FUNCTION {}: the parameter {} is a {}, which cannot "
 			                      "be passed to a LIB function{}",
 			                      f.name, p->name, type_name( t ), hint ) );
@@ -1081,6 +1083,194 @@ namespace daw::basically::check::detail {
 		         std::format( "DECLARE FUNCTION {}: it gives a {}, and a LAYOUT UNION that has a Float as "
 		                      "a result is not supported yet",
 		                      f.name, type_name( result ) ) );
+	}
+	void checker::check_exports( ASTNodeBlock &root ) {
+		auto exported_type_set = std::set<TypePtr>( );
+		auto add_exported_type = [&]( auto &self, TypePtr t ) -> void {
+			if( not t ) {
+				return;
+			}
+			if( is_fixed_array( t ) ) {
+				self( self, prog.types.element_of( t ) );
+				return;
+			}
+			if( is_enum( t ) ) {
+				if( exported_type_set.insert( t ).second ) {
+					prog.exported_types.push_back( t );
+				}
+				return;
+			}
+			if( auto const *ci = class_of( t ); ci and ci->decl->layout != ClassLayout::Compiler ) {
+				if( exported_type_set.contains( t ) ) {
+					return;
+				}
+				// Dependencies first so C header definitions are in valid order
+				for( auto const *m : ci->members ) {
+					self( self, m->checked_type );
+				}
+				if( exported_type_set.insert( t ).second ) {
+					prog.exported_types.push_back( t );
+				}
+			}
+		};
+		auto is_valid_c_ident = []( std::string_view s ) {
+			if( s.empty( ) ) {
+				return false;
+			}
+			auto const first = static_cast<unsigned char>( s[0] );
+			if( not std::isalpha( first ) and first != '_' ) {
+				return false;
+			}
+			for( std::size_t i = 1; i < s.size( ); ++i ) {
+				auto const ch = static_cast<unsigned char>( s[i] );
+				if( not std::isalnum( ch ) and ch != '_' ) {
+					return false;
+				}
+			}
+			return true;
+		};
+		auto seen_symbols = std::map<std::string, ASTNodeStatementFunctionUser const *>( );
+		for( auto &item : root.body ) {
+			if( auto *c = dynamic_cast<ASTNodeStatementClass *>( item.get( ) ); c and c->is_exported ) {
+				if( options->files->is_library( c->file ) or ast::is_system( c->file ) ) {
+					continue;
+				}
+				auto const here = impl::location_scope( c->line, c->file );
+				fail_if( not c->type_params.empty( ),
+				         std::format( "EXPORT CLASS {} cannot be generic", c->name ) );
+				fail_if( c->layout == ClassLayout::Compiler,
+				         std::format( "EXPORT CLASS {} must have LAYOUT C or LAYOUT UNION", c->name ) );
+				add_exported_type( add_exported_type, prog.types.find( c->name, 0 ) );
+			} else if( auto *e = dynamic_cast<ASTNodeStatementEnum *>( item.get( ) ); e and e->is_exported ) {
+				if( options->files->is_library( e->file ) or ast::is_system( e->file ) ) {
+					continue;
+				}
+				auto const here = impl::location_scope( e->line, e->file );
+				auto const t = prog.types.find( e->name, 0 );
+				fail_if( get_type_info( t ).bits > 64U,
+				         std::format( "EXPORT ENUM {}: underlying type {} is wider than 64 bits and cannot be exported to C",
+				                      e->name, e->underlying ) );
+				add_exported_type( add_exported_type, t );
+			} else if( auto *k = dynamic_cast<ASTNodeStatementConst *>( item.get( ) ); k and k->is_exported ) {
+				if( options->files->is_library( k->file ) or ast::is_system( k->file ) ) {
+					continue;
+				}
+				auto const here = impl::location_scope( k->line, k->file );
+				auto const t = k->value ? k->value->checked_type : nullptr;
+				bool const ok_scalar =
+				  t and ( ( is_foreign_value( t ) and not is_handle( t ) ) or
+				          ( is_enum( t ) and get_type_info( t ).bits <= 64U ) );
+				fail_if( not ok_scalar,
+				         std::format( "EXPORT CONST {}: only numbers (up to 64 bits), Booleans, Char8s, Bytes "
+				                      "and ENUMs can be exported to C, not {}",
+				                      k->name, t ? type_name( t ) : std::string( "unknown" ) ) );
+				if( is_enum( t ) ) {
+					add_exported_type( add_exported_type, t );
+				}
+				prog.exported_constants.push_back( k );
+			} else if( auto *f = dynamic_cast<ASTNodeStatementFunctionUser *>( item.get( ) ); f and f->is_exported ) {
+				if( options->files->is_library( f->file ) or ast::is_system( f->file ) ) {
+					continue;
+				}
+				auto const here = impl::location_scope( f->line, f->file );
+				fail_if( f->is_generic( ) or f->takes_types( ),
+				         std::format( "EXPORT FUNCTION {} cannot be generic", f->name ) );
+				fail_if( f->name == "Main", "Main cannot be EXPORTed" );
+				fail_if( prog.throws.contains( f ) and not prog.throws.at( f ).empty( ),
+				         std::format( "EXPORT FUNCTION {} can throw, and an error cannot pass through C.  "
+				                      "Catch its errors in the function",
+				                      f->name ) );
+				if( f->export_name.empty( ) ) {
+					f->export_name = f->name;
+					std::replace( f->export_name.begin( ), f->export_name.end( ), '.', '_' );
+				}
+				fail_if( not is_valid_c_ident( f->export_name ),
+				         std::format( "EXPORT FUNCTION {}: \"{}\" is not a valid C identifier",
+				                      f->name, f->export_name ) );
+				fail_if( f->export_name == "main",
+				         std::format( "EXPORT FUNCTION {}: cannot export the C symbol \"main\"", f->name ) );
+				if( auto const it = seen_symbols.find( f->export_name ); it != seen_symbols.end( ) ) {
+					fail( std::format( "EXPORT FUNCTION {} and EXPORT FUNCTION {} both export the C symbol "
+					                   "\"{}\".  Give one of them a different C name with ALIAS \"...\"",
+					                   it->second->name, f->name, f->export_name ) );
+				}
+				seen_symbols[f->export_name] = f;
+				for( auto const &p : f->params ) {
+					auto const t = p->checked_type;
+					fail_if( not t or p->is_pack or p->is_const or p->is_type,
+					         std::format( "EXPORT FUNCTION {}: parameter {} must have a concrete C-compatible type",
+					                      f->name, p->name ) );
+					if( t->identifier == "CStringView" ) {
+						fail_if( p->is_mutable or p->by_value,
+						         std::format( "EXPORT FUNCTION {}: CStringView parameter {} cannot be MUTABLE or BYVALUE",
+						                      f->name, p->name ) );
+						continue;
+					}
+					if( auto const *vci = class_of( t );
+					    vci and vci->is_view and vci->is_contiguous_view and vci->viewed_type and
+					    is_array( vci->viewed_type ) and vci->viewed_type->rank == 1 ) {
+						fail_if( p->is_mutable or p->by_value,
+						         std::format( "EXPORT FUNCTION {}: view parameter {} cannot be MUTABLE or BYVALUE",
+						                      f->name, p->name ) );
+						auto const elem = vci->view_element_type;
+						bool const valid_enum = is_enum( elem ) and get_type_info( elem ).bits <= 64U;
+						fail_if( not is_c_value( elem ) and not valid_enum,
+						         std::format( "EXPORT FUNCTION {}: parameter {} views {}, which cannot be passed across the C ABI",
+						                      f->name, p->name, type_name( elem ) ) );
+						add_exported_type( add_exported_type, elem );
+						continue;
+					}
+					fail_if( is_array( t ),
+					         std::format( "EXPORT FUNCTION {}: parameter {} is a dynamic array ({}), which cannot "
+					                      "be passed across the C ABI directly.  Use View( of {} ) or MutableView( of {} )",
+					                      f->name, p->name, type_name( t ), type_name( t ), type_name( t ) ) );
+					auto const element = is_fixed_array( t ) ? prog.types.element_of( t ) : t;
+					auto const *ci = class_of( element );
+					bool const valid_enum = is_enum( element ) and get_type_info( element ).bits <= 64U;
+					auto const hint = ci ? std::format( ".  CLASS {} needs LAYOUT C or LAYOUT UNION", ci->decl->name )
+					                     : std::string( );
+					fail_if( not is_c_value( element ) and not valid_enum,
+					         std::format( "EXPORT FUNCTION {}: parameter {} has type {}, which cannot be "
+					                      "passed across the C ABI{}",
+					                      f->name, p->name, type_name( t ), hint ) );
+					fail_if( p->by_value and not is_class( t ),
+					         std::format( "EXPORT FUNCTION {}: BYVALUE applies to a LAYOUT C or LAYOUT UNION class, "
+					                      "not the {} {}",
+					                      f->name, type_name( t ), p->name ) );
+					fail_if( p->by_value and has_float_union( t ),
+					         std::format( "EXPORT FUNCTION {}: {} is a {}, and passing a LAYOUT UNION that has a "
+					                      "Float by value is not supported yet",
+					                      f->name, p->name, type_name( t ) ) );
+					fail_if( p->by_value and ci and not ci->copyable,
+					         std::format( "EXPORT FUNCTION {}: {} is a non-copyable class ({}) and cannot be "
+					                      "passed BYVALUE.  Pass it by pointer instead",
+					                      f->name, p->name, type_name( t ) ) );
+					fail_if( not p->is_mutable and p->is_owned and ci and not ci->copyable,
+					         std::format( "EXPORT FUNCTION {}: parameter {} is mutated or moved by the function, "
+					                      "but {} cannot be copied from C's const pointer",
+					                      f->name, p->name, type_name( t ) ) );
+					add_exported_type( add_exported_type, element );
+				}
+				if( auto const result = f->checked_result_type; result ) {
+					fail_if( is_array( result ) or is_fixed_array( result ),
+					         std::format( "EXPORT FUNCTION {}: cannot return an array ({}) to C",
+					                      f->name, type_name( result ) ) );
+					auto const *ci = class_of( result );
+					bool const valid_enum = is_enum( result ) and get_type_info( result ).bits <= 64U;
+					auto const hint = ci ? std::format( ".  CLASS {} needs LAYOUT C or LAYOUT UNION", ci->decl->name )
+					                     : std::string( );
+					fail_if( not is_c_value( result ) and not valid_enum,
+					         std::format( "EXPORT FUNCTION {}: cannot return {} to C{}",
+					                      f->name, type_name( result ), hint ) );
+					fail_if( has_float_union( result ),
+					         std::format( "EXPORT FUNCTION {}: returning a LAYOUT UNION that has a Float by "
+					                      "value is not supported yet",
+					                      f->name ) );
+					add_exported_type( add_exported_type, result );
+				}
+				prog.exported_functions.push_back( f );
+			}
+		}
 	}
 	// Collects parameter references from any contract expression and enforces
 	// constructor-Pre self rules and direct no-mutation rules.
@@ -1502,11 +1692,8 @@ namespace daw::basically::check::detail {
 			return;
 		}
 		states[&f] = CheckState::InProgress;
-		// Main without a result type has none, rather than one inferred from
-		// its RETURNs
-		bool const is_main = not f.owner and f.name == "Main";
 		auto context = function_context{
-		  &f, not f.result_type and not f.is_constructor and not f.is_destructor and not is_main };
+		  &f, not f.result_type and not f.is_constructor and not f.is_destructor };
 		auto *saved = std::exchange( ctx, &context );
 		bool const saved_clause = std::exchange( in_contract_clause, false );
 		bool const saved_post = std::exchange( in_contract_post, false );

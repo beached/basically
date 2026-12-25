@@ -133,6 +133,11 @@ namespace daw::basically::ast {
 		bool is_implicit = false;
 		/// MACRO: expand every call before optimization
 		bool is_macro = false;
+		/// EXPORT: exported with the C / system calling convention
+		bool is_exported = false;
+		/// The C symbol name for an EXPORT FUNCTION (explicit ALIAS, or derived
+		/// from the qualified name by replacing '.' with '_')
+		std::string export_name{ };
 		/// For a DECLAREd INTRINSIC, the intrinsic that is its body
 		std::string intrinsic{ };
 		/// For the INTRINSIC "asm" of an ASM statement: its template and LLVM's

@@ -1516,9 +1516,10 @@ The requested alignment applies to the local's storage. When the value moves to 
 * `Main` is the entry point of the program.
 * A program has exactly one `Main`; more than one is a compile error.  Source without a `Main` is a [library](#libraries), which cannot be made into an executable, only an object file, assembly or LLVM IR
 * There are no global variables.  The top level of a program contains only declarations: `class`, `enum`, `function`, `macro`, `operator`, `alias`, `const`, `declare` and `namespace`, after any `import`s.
-* `function Main( args as String[] ) as Int32` takes the command line parameters and returns the program's exit code.  `args` is implicitly read-only and cannot be mutated inside `Main`
-* `function Main( )` is shorthand for a program that does not look at its command line, and the array for it is not made.  Without `as Int32` it has no result and exits with 0.  `function Main( ) as Int32` returns an exit code
-* A command line parameter may not be valid UTF-8, such as the name of a file.  Each byte that is not part of valid UTF-8 becomes U+FFFD, the replacement character.  A way to get the original bytes is planned
+* `function Main( args as String[] )` or `function Main( args as CString[] )` takes the command line parameters.  `args` is implicitly read-only and cannot be mutated inside `Main`.  `CString[]` borrows the original OS bytes directly without copying or UTF-8 replacement
+* `function Main( )` is shorthand for a program that does not look at its command line, and the array for it is not made
+* `Main` may omit its return type (exiting with `0` if it returns no value, or inferring `Int32` from `return` statements) or declare any return type that implicitly converts to `Int32` (such as `Int8`, `Int16`, `Int32`, `UInt8`, `UInt16`)
+* For `String[]`, a command line parameter may not be valid UTF-8, such as the name of a file; each byte that is not part of valid UTF-8 becomes U+FFFD, the replacement character.  Use `CString[]` to keep the original bytes (and pass them directly to `std.io` file functions via implicit `CString` → `CStringView` conversion)
 
 ```basic
 function Main( ) as Int32
@@ -1532,6 +1533,9 @@ endfunction
 | Option | Effect |
 |--------|--------|
 | `-o file` | The file to write.  `-` is standard output |
+| `--shared`, `-shared` | Links a shared library (`libname.so`, `libname.dylib`, or `name.dll`) |
+| `--static` | Archives a static library (`libname.a`) |
+| `--emit-header[=file]` | Writes a C/C++ header (`name.h`, or `file`; `-` is standard output) for `export`ed types, constants and functions |
 | `-c` | Writes an object file, `hello.o` |
 | `-S` | Writes assembly, `hello.s`.  With `-g`, each source line is a comment before its instructions |
 | `--emit-llvm`, `-emit-llvm` | Writes LLVM IR, `hello.ll` |
@@ -2715,7 +2719,39 @@ endfunction
 * `layout c` and `layout union` classes written in Basically work with reflection queries the same as other classes
 * Planned: reading C headers directly via clang to generate `declare`s and matching `layout c` classes, and generating conversions between Basically classes and C structs from their members
 
+### Exporting to C
+A library can export functions and C-compatible types with the system C calling convention, so C, C++ and other languages can call into Basically:
+
+```basic
+namespace math
+	export class Vec2 layout c
+		var x as Float64
+		var y as Float64
+	endclass
+
+	export function add( a as Int32, b as Int32 ) as Int32
+		return a + b
+	endfunction
+
+	export function add_vec2 alias "vec2_add" ( a as Vec2 byvalue, b as Vec2 byvalue ) as Vec2
+		var result as Vec2
+		result.x = a.x + b.x
+		result.y = a.y + b.y
+		return result
+	endfunction
+endnamespace
+```
+
+* Compile to a shared library and generate a C/C++ header with `basically --shared --emit-header math.bas`, which writes `libmath.so` (or `.dylib` / `.dll`) and `math.h`, or `--static` for `libmath.a`.  `--emit-header=path.h` chooses the header path (`-` for standard output)
+* By default, the exported C symbol is the qualified name with `.` replaced by `_` (e.g. `math.add` becomes `math_add`).  `alias "c_name"` sets a custom C symbol name.  Two exported functions with the same C symbol name are a compile error
+* `export` applies to non-generic top-level `function`s (with optional `noinline` and `unsafe`), `layout c` / `layout union` `class`es, `enum`s, and scalar `const`s (numbers up to 64 bits, `Boolean`, `Char8`, `Byte`, `enum`).  It cannot be combined with `private` or `macro`
+* Parameter and return types mirror `declare function ... lib`: numeric types up to 64 bits, `Boolean`, `Char8`, `Byte`, `Handle`, `enum`s (up to 64 bits, validated on entry), `layout c` / `layout union` classes (`const T *` by default, `T *` with `mutable`, or `T` by value with `byvalue`; returned by value), fixed arrays (`const T *` / `T *`), and `mutable` scalars (`T *`).  Non-`Handle` pointer parameters are checked for null on entry
+* `CStringView` parameters map to `const char *` in C (zero-copy; `NULL` becomes a null view where `is_null( )` is `true` and `size( )` is `0`, so functions that forbid `NULL` can write `Pre( not s.is_null( ) )`).  `View( of T[] )` and `MutableView( of T[] )` of C-compatible elements map to `(const T *name, int64_t name_count)` and `(T *name, int64_t name_count)` (zero-copy; negative counts and null pointers with positive counts trap on entry)
+* `CString` (owned, non-null, NUL-terminated `Byte` sequence with no interior `0` bytes) and `CStringView` (non-escaping, nullable view of NUL-terminated `Byte`s) are available in the prelude for general use (`size( )`, `is_empty( )`, `is_null( )` on `CStringView`, `v[i]` as `Byte`, `foreach`, `as_bytes( )`, `try_to_string( )`, `to_string_lossy( )`, and `.c_string_view( )` on `String` and `CString`)
+* Exported functions cannot `throw`: errors must be caught inside the function.  `Pre` contracts run at the C entry point and print a diagnostic and abort if violated
+* Only exported functions have external visibility; all other functions remain internal and unused code is stripped
+
 ### Later
 * C callbacks that carry state: a lambda that captures variables as a C function pointer, through a thunk made when the program runs, or through a `void *` user data parameter
-* Exporting Basically functions to C, which will need explicit parameter rules
+* `cfunction` parameters on `export function`
 * Loading shared libraries at runtime

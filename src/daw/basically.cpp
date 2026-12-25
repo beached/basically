@@ -18,8 +18,10 @@
 
 #include <daw/daw_string_view.h>
 #include <llvm/TargetParser/Host.h>
+#include <llvm/TargetParser/Triple.h>
 
 #include <filesystem>
+#include <fstream>
 #include <system_error>
 #include <algorithm>
 #include <charconv>
@@ -38,6 +40,10 @@ namespace {
 		     "  Compiles the program into an executable named after the source\n"
 		     "Output:\n"
 		     "  -o file             the file to write; - is standard output\n"
+		     "  --shared            links a shared library (libsource.so / .dylib / .dll)\n"
+		     "  --static            archives a static library (libsource.a)\n"
+		     "  --emit-header[=file]\n"
+		     "                      writes a C header for EXPORTed types and functions\n"
 		     "  -c                  writes an object file, source.o\n"
 		     "  -S                  writes assembly, source.s\n"
 		     "  -fasm=att, -fasm=intel\n"
@@ -105,7 +111,8 @@ namespace {
 	/// The default output file: the source's name without its directory or
 	/// extension, then the extension of the kind of output
 	[[nodiscard]] std::string default_output( std::string_view source,
-	                                          daw::basically::compile::OutputKind kind ) {
+	                                          daw::basically::compile::OutputKind kind,
+	                                          std::string const &target = { } ) {
 		using daw::basically::compile::OutputKind;
 		while( source.size( ) > 1 and source.ends_with( '/' ) ) {
 			source.remove_suffix( 1 );
@@ -120,6 +127,19 @@ namespace {
 		switch( kind ) {
 		case OutputKind::Executable:
 			return name;
+		case OutputKind::SharedLibrary: {
+			auto const triple = llvm::Triple( target.empty( ) ? llvm::sys::getDefaultTargetTriple( )
+			                                                  : llvm::Triple::normalize( target ) );
+			if( triple.isOSDarwin( ) ) {
+				return "lib" + name + ".dylib";
+			}
+			if( triple.isOSWindows( ) ) {
+				return name + ".dll";
+			}
+			return "lib" + name + ".so";
+		}
+		case OutputKind::StaticLibrary:
+			return "lib" + name + ".a";
 		case OutputKind::Object:
 			return name + ".o";
 		case OutputKind::Assembly:
@@ -184,9 +204,13 @@ int main( int argc, char **argv ) {
 	using daw::basically::compile::OutputKind;
 	bool show_ast = false;
 	bool allow_reserved = false;
+	bool shared = false;
+	bool static_lib = false;
 	bool object = false;
 	bool assembly = false;
 	bool ir = false;
+	bool emit_header = false;
+	std::string header_output{ };
 	auto options = daw::basically::compile::emit_options( );
 	auto compile_options = daw::basically::compile::compile_options( );
 	// Decided by the optimization level when no option says
@@ -211,6 +235,15 @@ int main( int argc, char **argv ) {
 			options.debug = true;
 		} else if( arg == "-gnosplit" ) {
 			options.split_debug = false;
+		} else if( arg == "--shared" or arg == "-shared" ) {
+			shared = true;
+		} else if( arg == "--static" ) {
+			static_lib = true;
+		} else if( arg == "--emit-header" ) {
+			emit_header = true;
+		} else if( arg.starts_with( "--emit-header=" ) ) {
+			emit_header = true;
+			header_output = value( arg, "--emit-header=" );
 		} else if( arg == "-c" ) {
 			object = true;
 		} else if( arg == "-S" ) {
@@ -317,18 +350,23 @@ int main( int argc, char **argv ) {
 	compile_options.check_std_post = check_std_post.value_or( options.optimize == OptimizeLevel::O0 );
 	// As with clang, --emit-llvm writes IR whether or not -S or -c is given
 	options.kind = ir ? OutputKind::IR : assembly ? OutputKind::Assembly
-	             : object ? OutputKind::Object : OutputKind::Executable;
+	             : object ? OutputKind::Object : shared ? OutputKind::SharedLibrary
+	             : static_lib ? OutputKind::StaticLibrary : OutputKind::Executable;
+	auto error_fs = std::error_code( );
+	auto const directory = std::filesystem::is_directory( path, error_fs )
+	                         ? std::filesystem::canonical( path, error_fs ).string( )
+	                         : std::string( );
+	auto const source_base = directory.empty( ) ? std::string_view( path ) : std::string_view( directory );
 	if( options.output.empty( ) ) {
 		// A directory such as . has its name elsewhere
-		auto error = std::error_code( );
-		auto const directory = std::filesystem::is_directory( path, error )
-		                         ? std::filesystem::canonical( path, error ).string( )
-		                         : std::string( );
-		options.output = default_output( directory.empty( ) ? path : directory, options.kind );
-		if( std::filesystem::is_directory( options.output, error ) ) {
+		options.output = default_output( source_base, options.kind, options.target );
+		if( std::filesystem::is_directory( options.output, error_fs ) ) {
 			// A program in a directory, compiled from beside it
 			options.output += ".out";
 		}
+	}
+	if( emit_header and header_output.empty( ) ) {
+		header_output = default_output( source_base, OutputKind::Executable ) + ".h";
 	}
 	import_dirs.push_back( daw::basically::compile::installed_files( ).libraries );
 	auto files = daw::basically::sources( );
@@ -375,8 +413,28 @@ int main( int argc, char **argv ) {
 		for( auto const &warning : program->warnings ) {
 			report( "warning", warning.message, warning.where, files );
 		}
+		if( emit_header ) {
+			auto const header = daw::basically::compile::emit_c_header( *program );
+			if( header_output == "-" ) {
+				std::cout << header;
+			} else {
+				auto out = std::ofstream( header_output, std::ios::binary | std::ios::trunc );
+				if( not out ) {
+					std::cerr << "basically: error: cannot write " << header_output << '\n';
+					return 1;
+				}
+				out << header;
+				if( not out ) {
+					std::cerr << "basically: error: cannot write " << header_output << '\n';
+					return 1;
+				}
+			}
+			if( not program->main and options.kind == OutputKind::Executable ) {
+				return 0;
+			}
+		}
 		if( not program->main and options.kind == OutputKind::Executable ) {
-			std::cerr << path << ": error: there is no Main, so this is a library.  Use -c, -S or "
+			std::cerr << path << ": error: there is no Main, so this is a library.  Use --shared, --static, -c, -S or "
 			             "--emit-llvm\n";
 			return 1;
 		}

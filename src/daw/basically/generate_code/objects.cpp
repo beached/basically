@@ -356,6 +356,25 @@ namespace daw::basically::compile {
 						}
 						base_ptr = call( *first_unit_fn, { }, obj_ptr );
 						total = call( *unit_count_fn, { }, obj_ptr );
+						if( m->method == "c_string_view" ) {
+							auto *i64 = llvm::Type::getInt64Ty( ctx );
+							auto strlen_fn = module->getOrInsertFunction(
+							  "strlen", llvm::FunctionType::get( i64, { ptr_ty }, false ) );
+							trap_if( builder.CreateICmpNE( builder.CreateCall( strlen_fn, { base_ptr } ), total ),
+							         "cstring.zero", "String contains a 0 byte and cannot be a CStringView" );
+						}
+					} else if( oci and oci->decl->name == "CString" and m->method == "c_string_view" ) {
+						ast::ASTNodeStatementFunctionUser const *data_fn = nullptr;
+						ast::ASTNodeStatementFunctionUser const *size_fn = nullptr;
+						for( auto const *mf : oci->methods ) {
+							if( mf->name == "__Data" and mf->params.empty( ) ) {
+								data_fn = mf;
+							} else if( mf->name == "size" and mf->params.empty( ) ) {
+								size_fn = mf;
+							}
+						}
+						base_ptr = call( *data_fn, { }, obj_ptr );
+						total = call( *size_fn, { }, obj_ptr );
 					} else {
 						base_ptr = array_data( obj_t, obj_ptr );
 						total = array_size( obj_t, obj_ptr );

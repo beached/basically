@@ -44,6 +44,8 @@ namespace daw::basically::ast {
 		/// Whether the checking pass has set the numbers, or is setting them
 		bool is_numbered = false;
 		bool is_numbering = false;
+		/// EXPORT: explicitly exported in generated C headers
+		bool is_exported = false;
 		/// Compile-time @expr annotations on this enum
 		daw::vector<ASTNodeExpressionPtr> annotations{ };
 

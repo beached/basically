@@ -152,7 +152,7 @@ namespace daw::basically::parser::detail {
 	[[nodiscard]] std::vector<std::string> parse_type_names( lexer_range &lex_parts, parser_state &state,
 	                                                                   std::vector<std::string> &numbers );
 	[[nodiscard]] daw::vector<ast::ASTNodeStatementFunctionParamPtr>
-	parse_parameters( lexer_range &lex_parts, parser_state &state );
+	parse_parameters( lexer_range &lex_parts, parser_state &state, bool allow_by_value = false );
 	[[nodiscard]] bool is_macro_keyword( LexValue const &token );
 	[[nodiscard]] std::string tokens_text( lexer_range const &before, lexer_range const &after );
 	void parse_contracts( lexer_range &lex_parts, parser_state &state,
@@ -165,7 +165,8 @@ namespace daw::basically::parser::detail {
 	                            ast::ASTNodeExpressionPtr &where );
 	[[nodiscard]] ast::ASTNodeStatementFunctionUserPtr
 	parse_statement_function( lexer_range &lex_parts, parser_state &state,
-	                          ast::Access access, bool is_unsafe, bool is_macro = false );
+	                          ast::Access access, bool is_unsafe, bool is_macro = false,
+	                          bool is_exported = false );
 	[[nodiscard]] std::string
 	parse_operator_name( lexer_range &lex_parts );
 	[[nodiscard]] ast::ASTNodeStatementOperatorPtr

@@ -40,6 +40,8 @@ namespace daw::basically::ast {
 		/// UNSAFE SENDABLE: several threads can use what its Handles refer to, so
 		/// it can be given to another thread though it has a copy constructor
 		bool is_sendable = false;
+		/// EXPORT: explicitly exported in generated C headers
+		bool is_exported = false;
 		daw::vector<ASTNodeStatementVarPtr> variables{ };
 		daw::vector<ASTNodeStatementFunctionPtr> functions{ };
 		/// The [] and []= index operators

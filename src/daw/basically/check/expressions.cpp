@@ -285,6 +285,18 @@ namespace daw::basically::check::detail {
 		}
 		if( auto t = made ? made : find_type( call.identifier, 0 ); t ) {
 			if( auto *ci = class_of( t ); ci ) {
+				if( ci->decl->name == "CStringView" and ast::is_system( ci->decl->file ) and
+				    call.params.size( ) == 1 ) {
+					auto const first_t = check_expr( *call.params[0], nullptr );
+					if( first_t == prog.string_type or first_t == find_type( "CString", 0 ) ) {
+						auto mc = daw::make_unique<ASTNodeExpressionMethodCall>(
+						  std::move( call.params[0] ), "c_string_view", daw::vector<ASTNodeExpressionPtr>( ) );
+						mc->line = call.line;
+						mc->file = call.file;
+						call.object_call = std::move( mc );
+						return check_expr( *call.object_call, hint );
+					}
+				}
 				if( ci->decl->name == "std.Char8View" and ast::is_system( ci->decl->file ) and
 				    not call.params.empty( ) and call.params.size( ) <= 3 ) {
 					auto const first_t = check_expr( *call.params[0], nullptr );
