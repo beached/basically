@@ -49,6 +49,8 @@ namespace daw::basically::ast {
 		/// Its ALIASes.  A copy of a generic class uses those of the generic one,
 		/// with its own types
 		daw::vector<ASTNodeStatementAliasPtr> aliases{ };
+		/// Compile-time @expr annotations on this class
+		daw::vector<ASTNodeExpressionPtr> annotations{ };
 		/// Class Invariant( ... ) clauses, stored on a synthetic private scope
 		/// function so they share contract checking, validation and codegen
 		ASTNodeStatementFunctionUserPtr invariant_fn{ };

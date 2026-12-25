@@ -84,6 +84,8 @@ namespace daw::basically::parser::detail {
 	parse_primary( lexer_range &lex_parts, parser_state &state );
 	[[nodiscard]] ast::ASTNodeExpressionPtr
 	parse_alignment( lexer_range &lex_parts, parser_state &state );
+	[[nodiscard]] daw::vector<ast::ASTNodeExpressionPtr>
+	parse_annotations( lexer_range &lex_parts, parser_state &state );
 	[[nodiscard]] ast::ASTNodeExpressionPtr
 	parse_postfix( lexer_range &lex_parts, parser_state &state,
 	               ast::ASTNodeExpressionPtr expr );
@@ -393,6 +395,7 @@ namespace daw::basically::parser::detail {
 		case LexTypes::Unknown:
 		case LexTypes::Alias:
 		case LexTypes::As:
+		case LexTypes::At:
 		case LexTypes::Block:
 		case LexTypes::Break:
 		case LexTypes::Cache:

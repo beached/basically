@@ -407,6 +407,29 @@ namespace daw::basically::parser::detail {
 		                                                        precedence );
 	}
 	/// ENUM name {AS Type}, then a line for each value, name {= number}, and
+	// Parses zero or more @expr annotations before a declaration.  Multiple
+	// annotations may appear on the same line (with optional \ continuation)
+	// or stacked on preceding lines.
+	[[nodiscard]] daw::vector<ast::ASTNodeExpressionPtr>
+	parse_annotations( lexer_range &lex_parts, parser_state &state ) {
+		auto result = daw::vector<ast::ASTNodeExpressionPtr>( );
+		while( true ) {
+			if( lex_parts[0].type == LexTypes::At ) {
+				auto const line = lex_parts[0].line;
+				lex_parts.remove_prefix( );
+				auto expr = parse_binary( lex_parts, state, max_precedence );
+				locate( expr, line, state );
+				result.push_back( std::move( expr ) );
+				continue;
+			}
+			if( not result.empty( ) and lex_parts[0].type == LexTypes::EndOfLine ) {
+				lex_parts.remove_prefix( );
+				continue;
+			}
+			break;
+		}
+		return result;
+	}
 	/// ENDENUM.  ENUM has been consumed
 	[[nodiscard]] ast::ASTNodeStatementEnumPtr parse_statement_enum( lexer_range &lex_parts, parser_state &state ) {
 		auto const enum_name = std::string( expect_identifier( lex_parts, "Expected a name after ENUM" ) );
@@ -420,8 +443,13 @@ namespace daw::basically::parser::detail {
 			if( accept( lex_parts, LexTypes::EndOfLine ) ) {
 				continue;
 			}
+			auto annotations = parse_annotations( lex_parts, state );
+			daw_fail_if( not annotations.empty( ) and
+			               ( lex_parts[0].type == LexTypes::EndEnum or lex_parts[0].type == LexTypes::EndOfFile ),
+			             "An @annotation in an ENUM must be followed by an enum value" );
 			auto value = ast::enumerator{ };
 			value.line = lex_parts[0].line;
+			value.annotations = std::move( annotations );
 			daw_fail_if( lex_parts[0].type != LexTypes::Identifier,
 			             std::format( "Expected endenum, or the name of a value of ENUM {}, which cannot be a keyword",
 			                          enum_name ) );
@@ -508,12 +536,21 @@ namespace daw::basically::parser::detail {
 			}
 			daw_fail_if( lex_parts[0].type == LexTypes::EndOfFile,
 			             "This CLASS is not ended: the file ends before its endclass" );
+			auto annotations = parse_annotations( lex_parts, state );
+			daw_fail_if( not annotations.empty( ) and
+			               ( lex_parts[0].type == LexTypes::EndClass or lex_parts[0].type == LexTypes::EndOfFile ),
+			             "An @annotation in a CLASS must be followed by a member declaration" );
 			state.statement_line = lex_parts[0].line;
 			auto access = ast::Access::Default;
 			if( accept( lex_parts, LexTypes::Private ) ) {
 				access = ast::Access::Private;
 			} else if( accept( lex_parts, LexTypes::Public ) ) {
 				access = ast::Access::Public;
+			}
+			if( lex_parts[0].type == LexTypes::At ) {
+				for( auto &a : parse_annotations( lex_parts, state ) ) {
+					annotations.push_back( std::move( a ) );
+				}
 			}
 			bool const is_cache = accept( lex_parts, LexTypes::Cache );
 			// A prelude function that is rarely called
@@ -554,6 +591,7 @@ namespace daw::basically::parser::detail {
 				daw_fail_if( var->alignment, "ALIGN on a VAR declaration is only supported for locals" );
 				var->access = access;
 				var->is_cache = is_cache;
+				var->annotations = std::move( annotations );
 				expect_end_of_statement( lex_parts );
 				result->append_variable( std::move( var ) );
 			} else if( lex_parts[0].type == LexTypes::Function ) {
@@ -563,6 +601,7 @@ namespace daw::basically::parser::detail {
 				func->is_cold = is_cold;
 				func->is_noinline = is_noinline;
 				func->is_implicit = is_implicit;
+				func->annotations = std::move( annotations );
 				if( func->name.starts_with( '~' ) ) {
 					daw_fail_if( is_implicit, "A destructor cannot be IMPLICIT" );
 					daw_fail_if( daw::string_view( func->name ).substr( 1 ) != name,
@@ -577,10 +616,14 @@ namespace daw::basically::parser::detail {
 				op->m_func->access = access;
 				op->m_func->is_noinline = is_noinline;
 				op->m_func->is_implicit = is_implicit;
+				if( auto *user_fn = dynamic_cast<ast::ASTNodeStatementFunctionUser *>( op->m_func.get( ) ); user_fn ) {
+					user_fn->annotations = std::move( annotations );
+				}
 				daw_fail_if( is_implicit and op->m_func->name != "AS",
 				             "IMPLICIT on an OPERATOR is only for OPERATOR AS" );
 				result->append_operator( std::move( op ) );
 			} else if( lex_parts[0].type == LexTypes::Const ) {
+				daw_fail_if( not annotations.empty( ), "@annotations are not supported on CONST" );
 				daw_fail_if( is_unsafe, "UNSAFE only applies to functions" );
 				auto const line = lex_parts[0].line;
 				lex_parts.remove_prefix( );
@@ -589,6 +632,7 @@ namespace daw::basically::parser::detail {
 				constant->access = access;
 				result->constants.push_back( std::move( constant ) );
 			} else if( lex_parts[0].type == LexTypes::Alias ) {
+				daw_fail_if( not annotations.empty( ), "@annotations are not supported on ALIAS" );
 				daw_fail_if( is_unsafe, "UNSAFE only applies to functions" );
 				auto const line = lex_parts[0].line;
 				lex_parts.remove_prefix( );
@@ -597,6 +641,7 @@ namespace daw::basically::parser::detail {
 				alias->access = access;
 				result->aliases.push_back( std::move( alias ) );
 			} else if( is_word( lex_parts[0], "INVARIANT" ) and lex_parts[1].type == LexTypes::LeftBracket ) {
+				daw_fail_if( not annotations.empty( ), "@annotations are not supported on INVARIANT" );
 				daw_fail_if( access != ast::Access::Default or is_cache or is_unsafe or is_cold,
 				             "Invariant does not take access, CACHE, COLD or UNSAFE modifiers" );
 				auto const line = lex_parts[0].line;

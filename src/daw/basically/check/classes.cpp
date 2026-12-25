@@ -211,6 +211,9 @@ namespace daw::basically::check::detail {
 		copy->layout = generic.layout;
 		copy->is_sendable = generic.is_sendable;
 		copy->generic = &generic;
+		for( auto const &a : generic.annotations ) {
+			copy->annotations.push_back( clone_node( a ) );
+		}
 		for( std::size_t n = 0; n < types.size( ); ++n ) {
 			copy->type_bindings.emplace_back( generic.type_params[n], types[n] );
 		}
@@ -809,6 +812,7 @@ namespace daw::basically::check::detail {
 	/// number_enum, as they can use CONSTs
 	void checker::register_enum( ASTNodeStatementEnum &e ) {
 		auto const here = impl::location_scope( e.line, e.file );
+		declared_enums.push_back( &e );
 		fail_if( e.name == "Type", "ENUM Type: Type is what a parameter that is a type is declared "
 		                           "as, T as Type const" );
 		fail_if( generic_classes.contains( e.name ) or find_type( e.name, 0 ) != nullptr,

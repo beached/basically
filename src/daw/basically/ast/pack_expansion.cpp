@@ -22,6 +22,7 @@
 #include "daw/basically/ast/ast_node_identifier.h"
 #include "daw/basically/ast/ast_node_statement_break.h"
 #include "daw/basically/ast/ast_node_statement_continue.h"
+#include "daw/basically/ast/ast_node_statement_enum.h"
 #include "daw/basically/ast/ast_node_statement_if_else_endif.h"
 #include "daw/basically/ast/ast_node_statement_loop_for_each.h"
 #include "daw/basically/ast/ast_node_statement_loop_loop_endloop.h"
@@ -216,18 +217,32 @@ namespace daw::basically::ast {
 		if( collecting_names ) {
 			collecting_names->used.push_back( identifier_name );
 		}
+		if( auto const *x = current_expansion; x and x->annotations ) {
+			if( identifier_name == x->variable and x->annotation ) {
+				return x->annotation->clone( );
+			}
+			return daw::make_unique<ASTNodeIdentifier>( identifier_name );
+		}
 		if( auto const *x = current_expansion; x and x->members ) {
 			if( identifier_name == x->variable and x->member ) {
 				auto const &v = identifier_name;
-				impl::do_error(
-				  x->functions
-				    ? std::format( "{0} stands for each member function of a FOREACH over "
-				                   "std.refl.member_functions, so it can only be used as {0}.name",
-				                   v )
-				    : std::format( "{0} stands for each member variable of a FOREACH over std.refl.members, "
-				                   "so it can only be used as {0}.name, std.refl.member( value, {0} ), "
-				                   "std.refl.typeof( {0} ) and std.refl.typename( {0} )",
-				                   v ) );
+				if( x->kind == member_loop_kind::functions ) {
+					impl::do_error( std::format(
+					  "{0} stands for each member function of a FOREACH over std.refl.member_functions, "
+					  "so it can only be used as {0}.name or in std.refl.annotations/has_annotation/annotation",
+					  v ) );
+				}
+				if( x->kind == member_loop_kind::enumerators ) {
+					impl::do_error( std::format(
+					  "{0} stands for each enumerator of a FOREACH over std.refl.enumerators, "
+					  "so it can only be used as {0}.name, {0}.value or in std.refl.annotations/has_annotation/annotation",
+					  v ) );
+				}
+				impl::do_error( std::format(
+				  "{0} stands for each member variable of a FOREACH over std.refl.members, "
+				  "so it can only be used as {0}.name, std.refl.member( value, {0} ), "
+				  "std.refl.typeof( {0} ), std.refl.typename( {0} ), or in std.refl.annotations/has_annotation/annotation",
+				  v ) );
 			}
 			return daw::make_unique<ASTNodeIdentifier>( identifier_name );
 		}
@@ -290,7 +305,15 @@ namespace daw::basically::ast {
 
 	daw::unique_ptr<ASTNode> ASTNodeExpressionMemberAccess::clone( ) const {
 		if( auto const *m = member_of( object.get( ) ); m ) {
+			if( current_expansion->kind == member_loop_kind::enumerators and member == "value" ) {
+				return daw::make_unique<ASTNodeExpressionValueEnum>( m->enum_name, m->enum_index );
+			}
 			if( member != "name" ) {
+				if( current_expansion->kind == member_loop_kind::enumerators ) {
+					impl::do_error( std::format( "An enumerator that a FOREACH over std.refl.enumerators "
+					                             "stands for has only .name and .value, not .{}",
+					                             member ) );
+				}
 				impl::do_error( std::format( "A member that a FOREACH over std.refl.members or "
 				                             "std.refl.member_functions stands for has only .name, not .{}",
 				                             member ) );
@@ -309,15 +332,27 @@ namespace daw::basically::ast {
 			// It has no value, so what uses it cannot be worked out while compiling
 			collecting_names->used.push_back( "std.refl.value" );
 		}
+		if( ( query == "annotations" or query == "has_annotation" or query == "annotation" ) and
+		    not target.bound and not params.empty( ) ) {
+			if( auto const *m = member_of( params[0].get( ) ); m ) {
+				auto args = daw::vector<ASTNodeExpressionPtr>( );
+				args.push_back( text_literal( m->name ) );
+				for( std::size_t n = 1; n < params.size( ); ++n ) {
+					args.push_back( clone_node( params[n] ) );
+				}
+				auto result = daw::make_unique<ASTNodeExpressionReflection>( query, std::move( args ) );
+				result->target = m->target;
+				return result;
+			}
+		}
 		auto const *m = params.empty( ) ? nullptr : member_of( params.back( ).get( ) );
 		if( m and query == "member" ) {
-			if( current_expansion->functions ) {
-				impl::do_error( "std.refl.member gives a member variable; call a member function by its "
-				                "name, e.g. value.Name( )" );
+			if( current_expansion->kind != member_loop_kind::variables ) {
+				impl::do_error( "std.refl.member gives a member variable of a FOREACH over std.refl.members" );
 			}
 			return daw::make_unique<ASTNodeExpressionMemberAccess>( clone_node( params[0] ), m->name );
 		}
-		if( m and query == "typename" and not current_expansion->functions ) {
+		if( m and query == "typename" and current_expansion->kind == member_loop_kind::variables ) {
 			// The name of the member's type
 			auto args = daw::vector<ASTNodeExpressionPtr>( );
 			auto type = daw::make_unique<ASTNodeExpressionTypeName>( m->type, m->rank );
@@ -329,13 +364,15 @@ namespace daw::basically::ast {
 		for( auto const &p : params ) {
 			args.push_back( clone_node( p ) );
 		}
-		return daw::make_unique<ASTNodeExpressionReflection>( query, std::move( args ) );
+		auto result = daw::make_unique<ASTNodeExpressionReflection>( query, std::move( args ) );
+		result->target = target;
+		return result;
 	}
 
 	daw::unique_ptr<ASTNode> ASTNodeExpressionTypeName::clone( ) const {
 		auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( computed.get( ) );
 		if( auto const *m = r and r->query == "typeof" ? member_of( r->params[0].get( ) ) : nullptr;
-		    m and not current_expansion->functions ) {
+		    m and current_expansion->kind == member_loop_kind::variables ) {
 			// std.refl.typeof( m ) is the member's type
 			auto type = daw::make_unique<ASTNodeExpressionTypeName>( m->type, m->rank );
 			type->extents = m->extents;
@@ -367,10 +404,10 @@ namespace daw::basically::ast {
 
 	daw::unique_ptr<ASTNodeBlock> unroll_members( ASTNodeStatementLoopForEach const &loop,
 	                                              std::vector<reflected_member> const &list,
-	                                              bool functions ) {
+	                                              member_loop_kind kind ) {
 		auto x = pack_expansion{ };
 		x.members = true;
-		x.functions = functions;
+		x.kind = kind;
 		auto *saved = std::exchange( current_expansion, &x );
 		struct restore {
 			pack_expansion *saved;
@@ -380,6 +417,24 @@ namespace daw::basically::ast {
 		} const restore_it{ saved };
 		auto result = unroll( x, loop.element, *loop.loop_body, list.size( ),
 		                      [&]( std::size_t n ) { x.member = &list[n]; } );
+		auto *block = dynamic_cast<ASTNodeBlock *>( result.get( ) );
+		(void)result.release( );
+		return daw::unique_ptr<ASTNodeBlock>( block );
+	}
+
+	daw::unique_ptr<ASTNodeBlock> unroll_annotations( ASTNodeStatementLoopForEach const &loop,
+	                                                  std::vector<ASTNodeExpression const *> const &values ) {
+		auto x = pack_expansion{ };
+		x.annotations = true;
+		auto *saved = std::exchange( current_expansion, &x );
+		struct restore {
+			pack_expansion *saved;
+			~restore( ) {
+				current_expansion = saved;
+			}
+		} const restore_it{ saved };
+		auto result = unroll( x, loop.element, *loop.loop_body, values.size( ),
+		                      [&]( std::size_t n ) { x.annotation = values[n]; } );
 		auto *block = dynamic_cast<ASTNodeBlock *>( result.get( ) );
 		(void)result.release( );
 		return daw::unique_ptr<ASTNodeBlock>( block );

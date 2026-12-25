@@ -779,6 +779,7 @@ namespace daw::basically::parser::detail {
 			impl::do_error( std::format( "{} has no block to end", block_word( lex_parts[0].type ) ) );
 		case LexTypes::Unknown:
 		case LexTypes::As:
+		case LexTypes::At:
 		case LexTypes::Block:
 		case LexTypes::Comma:
 		case LexTypes::Dot:

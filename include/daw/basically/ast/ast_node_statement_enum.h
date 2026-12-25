@@ -30,6 +30,8 @@ namespace daw::basically::ast {
 		std::uint32_t line = 0;
 		/// Its number, set by the checking pass
 		__int128 number = 0;
+		/// Compile-time @expr annotations on this enumerator
+		daw::vector<ASTNodeExpressionPtr> annotations{ };
 	};
 
 	/// ENUM name {AS Type}, a name for each value, ENDENUM.  Each name is also a
@@ -42,6 +44,8 @@ namespace daw::basically::ast {
 		/// Whether the checking pass has set the numbers, or is setting them
 		bool is_numbered = false;
 		bool is_numbering = false;
+		/// Compile-time @expr annotations on this enum
+		daw::vector<ASTNodeExpressionPtr> annotations{ };
 
 		explicit ASTNodeStatementEnum( daw::string_view enum_name )
 		  : name( enum_name ) {}

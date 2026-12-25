@@ -332,6 +332,8 @@ namespace daw::basically::lexer {
 				return LexValue( LexTypes::Comma, source.pop_front( 1 ) );
 			case '.':
 				return LexValue( LexTypes::Dot, source.pop_front( 1 ) );
+			case '@':
+				return LexValue( LexTypes::At, source.pop_front( 1 ) );
 			case '"':
 				return LexValue( LexTypes::String, skip_string( source ) );
 			case '~': {

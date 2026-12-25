@@ -801,4 +801,150 @@ namespace daw::basically::check::detail {
 		}
 		return fixed;
 	}
+
+	std::vector<checker::evaluated_annotation> const &
+	checker::evaluate_annotations( void const *key, daw::vector<ASTNodeExpressionPtr> const &raw,
+	                               ASTNodeStatementClass const *owner_class_decl, std::string const &what ) {
+		if( auto it = evaluated_annotations.find( key ); it != evaluated_annotations.end( ) ) {
+			return it->second;
+		}
+		fail_if( not evaluating_annotations.insert( key ).second,
+		         std::format( "@annotations on {} refer to themselves", what ) );
+		struct guard {
+			std::set<void const *> &set;
+			void const *k;
+			~guard( ) {
+				set.erase( k );
+			}
+		} const cleanup{ evaluating_annotations, key };
+
+		auto result = std::vector<evaluated_annotation>( );
+		result.reserve( raw.size( ) );
+		auto *const saved_ctx = std::exchange( ctx, nullptr );
+		auto const *const saved_bindings =
+		  std::exchange( outer_bindings, owner_class_decl and not owner_class_decl->type_bindings.empty( )
+		                                   ? &owner_class_decl->type_bindings
+		                                   : nullptr );
+		auto const *const saved_class = std::exchange( outer_class, owner_class_decl );
+		bool const saved_defer = std::exchange( defer_evaluation, false );
+		struct restore_state {
+			checker &self;
+			function_context *ctx;
+			std::vector<std::pair<std::string, ASTNodeExpressionTypeName const *>> const *bindings;
+			ASTNodeStatementClass const *cls;
+			bool defer;
+			~restore_state( ) {
+				self.ctx = ctx;
+				self.outer_bindings = bindings;
+				self.outer_class = cls;
+				self.defer_evaluation = defer;
+			}
+		} const restore{ *this, saved_ctx, saved_bindings, saved_class, saved_defer };
+
+		for( auto const &a : raw ) {
+			auto const here = impl::location_scope( a->line, a->file );
+			auto expr = clone_node( a );
+			auto const t = check_expr( *expr, nullptr );
+			fail_if( not t, std::format( "An @annotation on {} must be an expression with a value", what ) );
+			auto const desc = std::format( "An @annotation on {}", what );
+			ASTNodeExpressionPtr evaluated{ };
+			if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( expr.get( ) ); id ) {
+				if( auto const *c = dynamic_cast<ASTNodeStatementConst const *>( id->declaration ); c ) {
+					(void)value_of( c );
+					evaluated = clone_node( c->value );
+				}
+			}
+			if( not evaluated ) {
+				if( plain_constant( *expr ) or ( t == prog.string_type and constant_text( *expr ) ) ) {
+					evaluated = std::move( expr );
+				} else {
+					evaluated = std::move( *evaluate_value( *expr, t, desc, false ) );
+				}
+			}
+			evaluated->line = a->line;
+			evaluated->file = a->file;
+			(void)check_expr( *evaluated, t );
+			result.push_back( { std::move( evaluated ), t } );
+		}
+		auto [it, _] = evaluated_annotations.emplace( key, std::move( result ) );
+		return it->second;
+	}
+
+	std::vector<checker::evaluated_annotation> checker::annotations_of( ASTNodeExpressionReflection &r ) {
+		auto copy_vec = []( std::vector<evaluated_annotation> const &src ) {
+			auto out = std::vector<evaluated_annotation>( );
+			out.reserve( src.size( ) );
+			for( auto const &item : src ) {
+				out.push_back( { clone_node( item.value ), item.type } );
+			}
+			return out;
+		};
+		if( r.target.bound ) {
+			if( r.target.var_decl ) {
+				return copy_vec( evaluate_annotations(
+				  r.target.var_decl, r.target.var_decl->annotations, r.target.owner_class,
+				  "member " + r.target.var_decl->identifier->identifier_name ) );
+			}
+			if( not r.target.func_decls.empty( ) ) {
+				auto out = std::vector<evaluated_annotation>( );
+				for( auto const *f : r.target.func_decls ) {
+					auto const &list =
+					  evaluate_annotations( f, f->annotations, r.target.owner_class, "member function " + f->name );
+					for( auto const &item : list ) {
+						out.push_back( { clone_node( item.value ), item.type } );
+					}
+				}
+				return out;
+			}
+			if( r.target.enum_decl ) {
+				auto const &v = r.target.enum_decl->values[r.target.enum_index];
+				return copy_vec(
+				  evaluate_annotations( &v, v.annotations, nullptr, "enumerator " + r.target.enum_decl->name + "." + v.name ) );
+			}
+			return { };
+		}
+		auto const t = reflected_type( *r.params[0], r.query );
+		if( auto *ci = class_of( t ); ci and not is_array( t ) ) {
+			return copy_vec( evaluate_annotations( ci->decl, ci->decl->annotations, ci->decl, "CLASS " + ci->decl->name ) );
+		}
+		if( is_enum( t ) ) {
+			return copy_vec(
+			  evaluate_annotations( t->enum_decl, t->enum_decl->annotations, nullptr, "ENUM " + t->enum_decl->name ) );
+		}
+		fail( std::format( "std.refl.{} needs a CLASS, ENUM, or reflected member/enumerator, not {}", r.query,
+		                   type_name( t ) ) );
+	}
+
+	void checker::check_all_annotations( ) {
+		for( auto const &[t, ci] : prog.classes ) {
+			if( ci.decl->generic and ci.decl->type_bindings.empty( ) ) {
+				continue;
+			}
+			if( not ci.decl->annotations.empty( ) ) {
+				(void)evaluate_annotations( ci.decl, ci.decl->annotations, ci.decl, "CLASS " + ci.decl->name );
+			}
+			for( auto const *m : ci.members ) {
+				if( not m->annotations.empty( ) ) {
+					(void)evaluate_annotations( m, m->annotations, ci.decl,
+					                            "member " + ci.decl->name + "." + m->identifier->identifier_name );
+				}
+			}
+			for( auto const *f : ci.methods ) {
+				if( not f->annotations.empty( ) ) {
+					(void)evaluate_annotations( f, f->annotations, ci.decl,
+					                            "member function " + ci.decl->name + "." + f->name );
+				}
+			}
+		}
+		for( auto const *e : declared_enums ) {
+			if( not e->annotations.empty( ) ) {
+				(void)evaluate_annotations( e, e->annotations, nullptr, "ENUM " + e->name );
+			}
+			for( auto const &v : e->values ) {
+				if( not v.annotations.empty( ) ) {
+					(void)evaluate_annotations( &v, v.annotations, nullptr, "enumerator " + e->name + "." + v.name );
+				}
+			}
+		}
+	}
 } // namespace daw::basically::check::detail

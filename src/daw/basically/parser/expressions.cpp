@@ -122,6 +122,8 @@ namespace daw::basically::parser::detail {
 		constexpr known queries[] = {
 		  { "typeof", 1, false },      { "typename", 1, false },        { "hasmember", 2, false },
 		  { "members", 1, true },      { "member_functions", 1, true }, { "member", 2, false },
+		  { "enumerators", 1, true },  { "isenum", 1, true },
+		  { "annotations", 1, false }, { "has_annotation", 2, false },  { "annotation", 2, false },
 		  { "elementtype", 1, true },  { "rank", 1, true },              { "valid", 1, false },
 		  { "isclass", 1, true },      { "evaluate", 1, false },         { "can_evaluate", 1, false },
 		  { "value", 1, true },        { "copyable", 1, true },
@@ -131,11 +133,32 @@ namespace daw::basically::parser::detail {
 		                              [&]( known const &k ) { return k.name == query; } );
 		daw_fail_if( q == std::end( queries ),
 		             std::format( "std.refl.{} is not a reflection query.  They are typeof, "
-		                          "typename, hasmember, members, member_functions, member, "
-		                          "elementtype, rank, bits, alignof, isclass, copyable, sendable, valid, value, evaluate and can_evaluate",
+		                          "typename, hasmember, members, member_functions, member, enumerators, "
+		                          "annotations, has_annotation, annotation, "
+		                          "elementtype, rank, bits, alignof, isclass, isenum, copyable, sendable, valid, value, evaluate and can_evaluate",
 		                          query ) );
 		auto args = daw::vector<ast::ASTNodeExpressionPtr>( );
-		if( q->takes_type ) {
+		if( query == "annotations" or query == "has_annotation" or query == "annotation" ) {
+			expect( lex_parts, LexTypes::LeftBracket, "Expected (" );
+			auto const in_brackets = bracket_scope( state );
+			skip_newlines( lex_parts );
+			args.push_back( parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state ) );
+			skip_newlines( lex_parts );
+			if( accept( lex_parts, LexTypes::Comma ) ) {
+				skip_newlines( lex_parts );
+				args.push_back( parse_type( lex_parts, state ) );
+				skip_newlines( lex_parts );
+			}
+			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::RightBracket,
+			             std::format( "Expected ) at end of std.refl.{}", query ) );
+			if( query == "annotations" ) {
+				daw_fail_if( args.empty( ) or args.size( ) > 2,
+				             "std.refl.annotations takes 1 or 2 arguments: ( target ) or ( target, AnnotationType )" );
+			} else {
+				daw_fail_if( args.size( ) != 2,
+				             std::format( "std.refl.{} takes 2 arguments: ( target, AnnotationType )", query ) );
+			}
+		} else if( q->takes_type ) {
 			expect( lex_parts, LexTypes::LeftBracket, "Expected (" );
 			auto const in_brackets = bracket_scope( state );
 			skip_newlines( lex_parts );
@@ -144,12 +167,15 @@ namespace daw::basically::parser::detail {
 			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::RightBracket,
 			             std::format( "std.refl.{} takes a type, such as Int32 or std.refl.typeof( x )",
 			                          query ) );
+			daw_fail_if( args.size( ) != q->arguments,
+			             std::format( "std.refl.{} takes {} argument{}", query, q->arguments,
+			                          q->arguments == 1 ? "" : "s" ) );
 		} else {
 			args = parse_call_arguments( lex_parts, state );
+			daw_fail_if( args.size( ) != q->arguments,
+			             std::format( "std.refl.{} takes {} argument{}", query, q->arguments,
+			                          q->arguments == 1 ? "" : "s" ) );
 		}
-		daw_fail_if( args.size( ) != q->arguments,
-		             std::format( "std.refl.{} takes {} argument{}", query, q->arguments,
-		                          q->arguments == 1 ? "" : "s" ) );
 		return daw::make_unique<ast::ASTNodeExpressionReflection>( query, std::move( args ) );
 	}
 	/// Whether [], [,] or [const is next, which only follow a type
@@ -516,6 +542,7 @@ namespace daw::basically::parser::detail {
 		case LexTypes::Unknown:
 		case LexTypes::Alias:
 		case LexTypes::As:
+		case LexTypes::At:
 		case LexTypes::Block:
 		case LexTypes::Break:
 		case LexTypes::Case:
@@ -661,6 +688,7 @@ namespace daw::basically::parser::detail {
 				break;
 			case LexTypes::Unknown:
 			case LexTypes::Alias:
+			case LexTypes::At:
 			case LexTypes::Block:
 			case LexTypes::Break:
 			case LexTypes::Case:

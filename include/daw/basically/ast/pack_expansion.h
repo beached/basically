@@ -8,11 +8,13 @@
 
 #pragma once
 
+#include "ast_node_expression_type_ops.h"
+
 #include <cstddef>
+#include <cstdint>
 #include <daw/daw_unique_ptr.h>
 #include <format>
 #include <string>
-#include <cstdint>
 #include <vector>
 
 namespace daw::basically::ast {
@@ -20,15 +22,26 @@ namespace daw::basically::ast {
 	struct ASTNodeBlock;
 	struct ASTNodeStatementLoopForEach;
 
-	/// A member that a FOREACH over std.refl.members or std.refl.member_functions
-	/// stands for in one copy of its body: its name, and for a member variable
-	/// its type
+	enum class member_loop_kind {
+		variables,
+		functions,
+		enumerators
+	};
+
+	/// A member or enumerator that a FOREACH over std.refl.members,
+	/// std.refl.member_functions or std.refl.enumerators stands for in one copy
+	/// of its body
 	struct reflected_member {
 		std::string name;
 		std::string type{ };
 		unsigned rank = 0;
 		/// For a fixed array member, the size of each dimension
 		std::vector<std::int64_t> extents{ };
+		/// For an enumerator, the enum's name and index
+		std::string enum_name{ };
+		std::size_t enum_index = 0;
+		/// Underlying declaration for annotation queries
+		annotation_target target{ };
 	};
 
 	/// While a function with a pack is copied for a call, the pack's arguments.
@@ -62,20 +75,28 @@ namespace daw::basically::ast {
 		/// passes a literal itself, so the function that takes it gives it its
 		/// type
 		std::vector<ASTNodeExpression const *> literals{ };
-		/// For a FOREACH over std.refl.members or std.refl.member_functions
-		/// rather than a pack: the member the copy being made stands for.  Its
-		/// variable is then replaced in m.name, std.refl.typeof( m ),
-		/// std.refl.typename( m ) and std.refl.member( obj, m )
+		/// For a FOREACH over std.refl.members, std.refl.member_functions or
+		/// std.refl.enumerators rather than a pack: the item the copy being made
+		/// stands for
 		bool members = false;
-		bool functions = false;
+		member_loop_kind kind = member_loop_kind::variables;
 		reflected_member const *member = nullptr;
+		/// For a FOREACH over std.refl.annotations: the evaluated constant
+		/// expression that the copy's loop variable stands for
+		bool annotations = false;
+		ASTNodeExpression const *annotation = nullptr;
 	};
 
-	/// A FOREACH over std.refl.members( T ) or std.refl.member_functions( T ),
-	/// as a copy of its body for each member, in order
+	/// A FOREACH over std.refl.members( T ), std.refl.member_functions( T ) or
+	/// std.refl.enumerators( E ), as a copy of its body for each item, in order
 	[[nodiscard]] daw::unique_ptr<ASTNodeBlock> unroll_members( ASTNodeStatementLoopForEach const &loop,
 	                                                            std::vector<reflected_member> const &list,
-	                                                            bool functions );
+	                                                            member_loop_kind kind );
+
+	/// A FOREACH over std.refl.annotations( ... ), as a copy of its body for
+	/// each annotation value, in order
+	[[nodiscard]] daw::unique_ptr<ASTNodeBlock> unroll_annotations( ASTNodeStatementLoopForEach const &loop,
+	                                                                std::vector<ASTNodeExpression const *> const &values );
 
 	/// The expansion being made, or null
 	inline thread_local pack_expansion *current_expansion = nullptr;

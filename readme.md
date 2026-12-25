@@ -1266,11 +1266,16 @@ What it costs:
 | `std.refl.members( T )` | The member variables of a class `T`, in declaration order, for use in `foreach` |
 | `std.refl.member_functions( T )` | The names of the member functions of a class `T`, each once, for use in `foreach` |
 | `std.refl.member( value, m )` | In a `foreach` over `std.refl.members`, the member of `value` that `m` stands for.  It can be read, assigned to and passed as `mutable` |
+| `std.refl.enumerators( E )` | The values of an `enum` `E`, in declaration order, for use in `foreach`.  In each copy, `e.name` is the enumerator's name as a `String` constant and `e.value` is its `E` constant value |
+| `std.refl.annotations( target )`, `std.refl.annotations( target, T )` | The `@` annotations on a class, enum, reflected member, reflected member function, or reflected enumerator, in declaration order, for use in `foreach`.  With a second type argument `T`, yields only annotations of type `T` |
+| `std.refl.has_annotation( target, T )` | A `Boolean` constant: `true` if `target` has at least one annotation of type `T` |
+| `std.refl.annotation( target, T )` | The single annotation value of type `T` on `target` (compile error if absent or if more than one exists) |
 | `std.refl.elementtype( T )` | The element type of an array type, used where a type is written |
 | `std.refl.rank( T )` | The number of dimensions of an array type, as an `Int64` constant |
 | `std.refl.bits( T )` | How many bits a number, `Boolean`, `Byte`, `Char8`, `CodePoint`, `Handle`, or `enum` type has, as an `Int64` constant |
 | `std.refl.alignof( T )`, `std.refl.alignof( x )` | The guaranteed alignment in bytes as an `Int64`. For a type, this is its target ABI alignment. For a local with `align(N)`, it is the local's declared alignment. A dynamic array type gives its element type's ABI alignment, and a dynamic array value queries its buffer at runtime. |
 | `std.refl.isclass( T )` | A `Boolean` constant: `true` if `T` is a class |
+| `std.refl.isenum( T )` | A `Boolean` constant: `true` if `T` is an `enum` |
 | `std.refl.copyable( T )` | A `Boolean` constant: `true` if a `T` can be copied, and not only moved.  `std.refl.valid` does not know this, as whether a use is a copy or a move is decided later |
 | `std.refl.sendable( T )` | A `Boolean` constant: `true` if a `T` can be given to another thread, as nothing it holds can be shared with what stays.  A `Handle` cannot, nor a class with a copy constructor, whose copies can refer to the same thing, nor anything that holds one.  A class that holds a `Handle` and can only be moved is its only owner, so it can.  A class with a copy constructor can say that its copies are safe to use in several threads, see [Sendable Classes](#sendable-classes) |
 | `std.refl.valid( expression )` | A `Boolean` constant: `true` if the expression checks, including the generic functions it calls, for these types.  It is not evaluated |
@@ -1302,6 +1307,32 @@ function Length( value ) as Int64
 	endif
 	return 0
 endfunction
+```
+
+#### Annotations
+Compile-time metadata can be attached to `class` declarations, class members (`var`, `function`, `operator`), `enum` declarations, and enumerators using `@expression`:
+* Every annotation expression is checked and evaluated at compile time using the same rules as `const` (supporting numbers, `Boolean`, `String`, `enum`, arrays, and user-defined `class` values).  Zero-argument tag annotations are written as `@Tag( )` or via a `const` (e.g. `const Hide = HideTag( )`, then `@Hide`)
+* Multiple annotations can appear on the same line (`@Rename( "id" ) @AltName( "uid" ) var id = 1`), across lines with `\`, or stacked on preceding lines.  Declaration order is preserved, and the same annotation type may appear multiple times
+* Inspect annotations at compile time via `std.refl.annotations( target )`, `std.refl.annotations( target, T )`, `std.refl.has_annotation( target, T )`, and `std.refl.annotation( target, T )`, where `target` is a class, enum, or a loop variable from `std.refl.members`, `std.refl.member_functions`, or `std.refl.enumerators`
+
+```basic
+class Rename
+	var name as String
+	function Rename( name as String )
+		self.name = name
+	endfunction
+endclass
+
+class HideTag
+endclass
+const Hide = HideTag( )
+
+class User
+	@Rename( "user_id" )
+	var id = 42
+	@Hide
+	var secret = "token"
+endclass
 ```
 
 ### Identifier aliases

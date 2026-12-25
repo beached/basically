@@ -805,8 +805,22 @@ namespace daw::basically::check::detail {
 		/// A reflection query that gives a value: its answer is a literal,
 		/// which is checked and generated in its place
 		[[nodiscard]] TypePtr check_reflection( ASTNodeExpressionReflection &r );
-		/// A FOREACH over std.refl.members( T ) or std.refl.member_functions( T ),
-		/// as a copy of its body for each member that can be used here
+		struct evaluated_annotation {
+			ASTNodeExpressionPtr value;
+			TypePtr type = nullptr;
+		};
+		std::map<void const *, std::vector<evaluated_annotation>> evaluated_annotations{ };
+		std::set<void const *> evaluating_annotations{ };
+		std::vector<ASTNodeStatementEnum const *> declared_enums{ };
+		[[nodiscard]] std::vector<evaluated_annotation> const &
+		evaluate_annotations( void const *key, daw::vector<ASTNodeExpressionPtr> const &raw,
+		                      ASTNodeStatementClass const *owner_class, std::string const &what );
+		[[nodiscard]] std::vector<evaluated_annotation>
+		annotations_of( ASTNodeExpressionReflection &r );
+		void check_all_annotations( );
+		/// A FOREACH over std.refl.members( T ), std.refl.member_functions( T ),
+		/// std.refl.enumerators( E ) or std.refl.annotations( ... ),
+		/// as a copy of its body for each item that can be used here
 		[[nodiscard]] ASTNodePtr unroll_reflection( ASTNodeStatementLoopForEach const &fe,
 		                                            ASTNodeExpressionReflection &r );
 		[[nodiscard]] static bool is_any( TypePtr t );

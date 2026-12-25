@@ -768,9 +768,9 @@ namespace daw::basically::check::detail {
 			                   "e.g. var x as std.refl.typeof( y )",
 			                   q ) );
 		}
-		if( q == "members" or q == "member_functions" ) {
-			fail( std::format( "std.refl.{0} can only be what a FOREACH loops over: foreach m in "
-			                   "std.refl.{0}( T )",
+		if( q == "members" or q == "member_functions" or q == "enumerators" or q == "annotations" ) {
+			fail( std::format( "std.refl.{0} can only be what a FOREACH loops over: foreach x in "
+			                   "std.refl.{0}( ... )",
 			                   q ) );
 		}
 		if( q == "member" ) {
@@ -828,6 +828,31 @@ namespace daw::basically::check::detail {
 			auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
 			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( class_of( t ) != nullptr and
 			                                                           not is_array( t ) );
+		} else if( q == "isenum" ) {
+			auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
+			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( is_enum( t ) and not is_array( t ) );
+		} else if( q == "has_annotation" ) {
+			auto const list = annotations_of( r );
+			auto const ann_type = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[1] ) );
+			bool const found =
+			  std::any_of( list.begin( ), list.end( ), [&]( auto const &a ) { return a.type == ann_type; } );
+			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( found );
+		} else if( q == "annotation" ) {
+			auto list = annotations_of( r );
+			auto const ann_type = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[1] ) );
+			std::vector<std::size_t> matches{ };
+			for( std::size_t i = 0; i < list.size( ); ++i ) {
+				if( list[i].type == ann_type ) {
+					matches.push_back( i );
+				}
+			}
+			fail_if( matches.empty( ),
+			         std::format( "std.refl.annotation: no @{} annotation found", type_name( ann_type ) ) );
+			fail_if( matches.size( ) > 1,
+			         std::format( "std.refl.annotation: more than one @{} annotation found; use foreach a in "
+			                      "std.refl.annotations( ..., {} ) to inspect them all",
+			                      type_name( ann_type ), type_name( ann_type ) ) );
+			r.value = std::move( list[matches[0]].value );
 		} else if( q == "alignof" ) {
 			auto &arg = *r.params[0];
 			auto const named = type_argument( arg );
@@ -866,10 +891,50 @@ namespace daw::basically::check::detail {
 		r.value->file = r.file;
 		return check_expr( *r.value, nullptr );
 	}
-	/// A FOREACH over std.refl.members( T ) or std.refl.member_functions( T ),
-	/// as a copy of its body for each member that can be used here
+	/// A FOREACH over std.refl.members( T ), std.refl.member_functions( T ),
+	/// std.refl.enumerators( E ) or std.refl.annotations( ... ),
+	/// as a copy of its body for each item that can be used here
 	ASTNodePtr checker::unroll_reflection( ASTNodeStatementLoopForEach const &fe,
 	                                            ASTNodeExpressionReflection &r ) {
+		if( r.query == "annotations" ) {
+			auto list = annotations_of( r );
+			TypePtr filter = nullptr;
+			if( r.params.size( ) == 2 ) {
+				filter = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[1] ) );
+			}
+			auto values = std::vector<ASTNodeExpression const *>( );
+			for( auto const &a : list ) {
+				if( not filter or a.type == filter ) {
+					values.push_back( a.value.get( ) );
+				}
+			}
+			try {
+				return ast::unroll_annotations( fe, values );
+			} catch( impl::compile_error const &e ) {
+				fail( e.message );
+			}
+		}
+		if( r.query == "enumerators" ) {
+			auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
+			fail_if( not is_enum( t ) or is_array( t ),
+			         std::format( "std.refl.enumerators needs an ENUM, not {}", type_name( t ) ) );
+			number_enum( *t->enum_decl );
+			auto list = std::vector<ast::reflected_member>( );
+			for( std::size_t i = 0; i < t->enum_decl->values.size( ); ++i ) {
+				auto item = ast::reflected_member{ t->enum_decl->values[i].name };
+				item.enum_name = t->identifier;
+				item.enum_index = i;
+				item.target.enum_decl = t->enum_decl;
+				item.target.enum_index = i;
+				item.target.bound = true;
+				list.push_back( std::move( item ) );
+			}
+			try {
+				return ast::unroll_members( fe, list, ast::member_loop_kind::enumerators );
+			} catch( impl::compile_error const &e ) {
+				fail( e.message );
+			}
+		}
 		auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
 		auto *ci = class_of( t );
 		fail_if( not ci or is_array( t ),
@@ -881,8 +946,12 @@ namespace daw::basically::check::detail {
 			ensure_members( *ci );
 			for( auto const *m : ci->members ) {
 				if( inside or m->access != Access::Private ) {
-					list.push_back( { m->identifier->identifier_name, m->checked_type->identifier,
-					                  m->checked_type->rank, m->checked_type->extents } );
+					auto item = ast::reflected_member{ m->identifier->identifier_name, m->checked_type->identifier,
+					                                   m->checked_type->rank, m->checked_type->extents };
+					item.target.owner_class = ci->decl;
+					item.target.var_decl = m;
+					item.target.bound = true;
+					list.push_back( std::move( item ) );
 				}
 			}
 		} else {
@@ -891,15 +960,25 @@ namespace daw::basically::check::detail {
 				                   ( std::isalpha( static_cast<unsigned char>( f->name[0] ) ) or
 				                     f->name[0] == '_' ) and
 				                   not f->name.starts_with( "__" );
-				bool const listed = std::any_of( list.begin( ), list.end( ),
-				                                 [&]( auto const &m ) { return m.name == f->name; } );
-				if( named and not listed and ( inside or f->access != Access::Private ) ) {
-					list.push_back( { f->name } );
+				if( not named or ( not inside and f->access == Access::Private ) ) {
+					continue;
+				}
+				auto it = std::find_if( list.begin( ), list.end( ),
+				                        [&]( auto const &m ) { return m.name == f->name; } );
+				if( it != list.end( ) ) {
+					it->target.func_decls.push_back( f );
+				} else {
+					auto item = ast::reflected_member{ f->name };
+					item.target.owner_class = ci->decl;
+					item.target.func_decls.push_back( f );
+					item.target.bound = true;
+					list.push_back( std::move( item ) );
 				}
 			}
 		}
 		try {
-			return ast::unroll_members( fe, list, functions );
+			return ast::unroll_members( fe, list,
+			                            functions ? ast::member_loop_kind::functions : ast::member_loop_kind::variables );
 		} catch( impl::compile_error const &e ) {
 			// Copying the body found the mistake; say which function it is in
 			fail( e.message );

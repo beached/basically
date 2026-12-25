@@ -37,12 +37,43 @@ namespace daw::basically::parser::detail {
 			if( type == LexTypes::Enum and n + 1 < lex_parts.size( ) and
 			    lex_parts[n + 1].type == LexTypes::Identifier ) {
 				// The values of an ENUM are CONSTs too, each at the start of a line
+				// (possibly preceded by inline @annotations)
 				auto const in_enum = ( stack.empty( ) ? std::string( ) : stack.back( ) + "." ) +
 				                     std::string( lex_parts[n + 1].part ) + ".";
 				for( ++n; n + 1 < lex_parts.size( ) and lex_parts[n].type != LexTypes::EndEnum; ++n ) {
-					if( lex_parts[n].type == LexTypes::EndOfLine and
-					    lex_parts[n + 1].type == LexTypes::Identifier ) {
-						state.class_constants.insert( in_enum + std::string( lex_parts[n + 1].part ) );
+					if( lex_parts[n].type == LexTypes::EndOfLine ) {
+						auto k = n + 1;
+						while( k < lex_parts.size( ) and lex_parts[k].type == LexTypes::At ) {
+							++k;
+							auto depth = 0;
+							while( k < lex_parts.size( ) and lex_parts[k].type != LexTypes::EndOfLine and
+							       lex_parts[k].type != LexTypes::EndEnum ) {
+								auto const t = lex_parts[k].type;
+								if( depth == 0 and t == LexTypes::At ) {
+									break;
+								}
+								if( t == LexTypes::LeftBracket or t == LexTypes::LeftSquareBracket or
+								    t == LexTypes::LeftCurlyBracket ) {
+									++depth;
+								} else if( t == LexTypes::RightBracket or t == LexTypes::RightSquareBracket or
+								           t == LexTypes::RightCurlyBracket ) {
+									if( depth > 0 ) {
+										--depth;
+									}
+								} else if( depth == 0 and t == LexTypes::Identifier and
+								           k + 1 < lex_parts.size( ) and
+								           ( lex_parts[k + 1].type == LexTypes::EndOfLine or
+								             lex_parts[k + 1].type == LexTypes::Equal ) and
+								           lex_parts[k - 1].type != LexTypes::At and
+								           lex_parts[k - 1].type != LexTypes::Dot ) {
+									break;
+								}
+								++k;
+							}
+						}
+						if( k < lex_parts.size( ) and lex_parts[k].type == LexTypes::Identifier ) {
+							state.class_constants.insert( in_enum + std::string( lex_parts[k].part ) );
+						}
 					}
 				}
 				continue;
@@ -158,7 +189,40 @@ namespace daw::basically::parser::detail {
 			}
 			bool is_private = false;
 			while( n + 1 < size and ( type == LexTypes::Private or type == LexTypes::Public or type == LexTypes::Unsafe or
-			                          is_word( lex_parts[n], "NOINLINE" ) ) ) {
+			                          type == LexTypes::At or is_word( lex_parts[n], "NOINLINE" ) ) ) {
+				if( type == LexTypes::At ) {
+					++n;
+					auto depth = 0;
+					while( n < size and lex_parts[n].type != LexTypes::EndOfLine ) {
+						auto const t = lex_parts[n].type;
+						if( depth == 0 and ( t == LexTypes::At or t == LexTypes::Private or t == LexTypes::Public or
+						                     t == LexTypes::Class or t == LexTypes::Enum or t == LexTypes::Function or
+						                     t == LexTypes::Const or t == LexTypes::Alias or t == LexTypes::Declare or
+						                     t == LexTypes::Unsafe ) ) {
+							break;
+						}
+						if( t == LexTypes::LeftBracket or t == LexTypes::LeftSquareBracket or
+						    t == LexTypes::LeftCurlyBracket ) {
+							++depth;
+						} else if( t == LexTypes::RightBracket or t == LexTypes::RightSquareBracket or
+						           t == LexTypes::RightCurlyBracket ) {
+							if( depth > 0 ) {
+								--depth;
+							}
+						}
+						++n;
+					}
+					if( n < size and lex_parts[n].type == LexTypes::EndOfLine ) {
+						while( n < size and lex_parts[n].type == LexTypes::EndOfLine ) {
+							++n;
+						}
+					}
+					if( n >= size ) {
+						break;
+					}
+					type = lex_parts[n].type;
+					continue;
+				}
 				is_private = is_private or type == LexTypes::Private;
 				type = lex_parts[++n].type;
 			}
@@ -325,15 +389,24 @@ namespace daw::basically::parser::detail {
 			state.statement_line = line;
 			state.locals.clear( );
 			state.type_names.clear( );
+			auto annotations = parse_annotations( lex_parts, state );
 			if( lex_parts[0].type == LexTypes::Private or lex_parts[0].type == LexTypes::Public ) {
 				// What it applies to was found by collect_names
 				lex_parts.remove_prefix( );
+				if( lex_parts[0].type == LexTypes::At ) {
+					for( auto &a : parse_annotations( lex_parts, state ) ) {
+						annotations.push_back( std::move( a ) );
+					}
+				}
 				auto const next = lex_parts[0].type;
 				daw_fail_if( next != LexTypes::Class and next != LexTypes::Const and next != LexTypes::Declare and
 				               next != LexTypes::Function and next != LexTypes::Unsafe and next != LexTypes::Alias and
 				               next != LexTypes::Enum and not is_word( lex_parts[0], "NOINLINE" ),
 				             "PRIVATE and PUBLIC only apply to a CLASS, ENUM, FUNCTION, CONST, ALIAS or DECLARE here" );
 			}
+			daw_fail_if( not annotations.empty( ) and lex_parts[0].type != LexTypes::Class and
+			               lex_parts[0].type != LexTypes::Enum,
+			             "@annotations at top level are only supported on CLASS and ENUM declarations" );
 			if( is_word( lex_parts[0], "IMPORT" ) ) {
 				daw_fail_if( in_namespace or state.imports_ended,
 				             "An IMPORT has to be before everything else in its file" );
@@ -404,6 +477,7 @@ namespace daw::basically::parser::detail {
 				check_place( );
 				add_class_locals( lex_parts, state );
 				auto c = parse_statement_class( lex_parts, state );
+				c->annotations = std::move( annotations );
 				auto constants = std::move( c->constants );
 				auto const class_name = c->name;
 				add( std::move( c ) );
@@ -418,6 +492,7 @@ namespace daw::basically::parser::detail {
 			case LexTypes::Enum: {
 				check_place( );
 				auto e = parse_statement_enum( lex_parts, state );
+				e->annotations = std::move( annotations );
 				auto names = std::vector<std::pair<std::string, std::uint32_t>>( );
 				for( auto const &v : e->values ) {
 					names.emplace_back( v.name, v.line );
@@ -473,6 +548,7 @@ namespace daw::basically::parser::detail {
 				impl::do_error( "CACHE only applies to class members" );
 			case LexTypes::Unknown:
 			case LexTypes::As:
+			case LexTypes::At:
 			case LexTypes::Block:
 			case LexTypes::Break:
 			case LexTypes::Case:

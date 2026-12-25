@@ -169,6 +169,7 @@ namespace daw::basically::check::detail {
 		} );
 		// The CONSTs whose values nothing needed while checking, all at once
 		evaluate_pending( std::exchange( pending_constants, { } ) );
+		check_all_annotations( );
 		for( auto &[t, ci] : prog.classes ) {
 			(void)compute_copyable( ci );
 		}

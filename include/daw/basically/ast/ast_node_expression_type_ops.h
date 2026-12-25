@@ -20,7 +20,20 @@
 #include <string>
 
 namespace daw::basically::ast {
+	struct ASTNodeStatementClass;
+	struct ASTNodeStatementEnum;
 	struct ASTNodeStatementFunctionUser;
+	struct ASTNodeStatementVar;
+
+	/// A reflected declaration bound during FOREACH unrolling for annotation queries
+	struct annotation_target {
+		ASTNodeStatementClass const *owner_class = nullptr;
+		ASTNodeStatementVar const *var_decl = nullptr;
+		std::vector<ASTNodeStatementFunctionUser const *> func_decls{ };
+		ASTNodeStatementEnum const *enum_decl = nullptr;
+		std::size_t enum_index = 0;
+		bool bound = false;
+	};
 
 	/// expression AS Type, a checked conversion
 	struct ASTNodeExpressionConvert : ASTNodeExpression {
@@ -104,6 +117,8 @@ namespace daw::basically::ast {
 		ASTNodeExpressionPtr value{ };
 		/// For std.refl.valid when it is FALSE: the error that makes it so
 		std::string why{ };
+		/// For annotation queries whose first argument was a reflected loop handle
+		annotation_target target{ };
 
 		explicit constexpr ASTNodeExpressionReflection(
 		  daw::string_view query_name, daw::vector<ASTNodeExpressionPtr> args )

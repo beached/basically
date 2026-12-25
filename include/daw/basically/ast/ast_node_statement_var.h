@@ -34,6 +34,8 @@ namespace daw::basically::ast {
 		bool is_cache = false;
 		/// The variable's type, set by the checking pass
 		ASTNodeExpressionTypeName const *checked_type = nullptr;
+		/// Compile-time @expr annotations on this member variable
+		daw::vector<ASTNodeExpressionPtr> annotations{ };
 
 		explicit constexpr ASTNodeStatementVar(
 		  ASTNodeIdentifierPtr ident, ASTNodeExpressionPtr rhs_expression )
@@ -71,6 +73,9 @@ namespace daw::basically::ast {
 			result->alignment = clone_node( alignment );
 			result->access = access;
 			result->is_cache = is_cache;
+			for( auto const &a : annotations ) {
+				result->annotations.push_back( clone_node( a ) );
+			}
 			return result;
 		}
 	};

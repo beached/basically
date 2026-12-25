@@ -41,6 +41,8 @@ namespace daw::basically::ast {
 		std::vector<Contract> contracts{ };
 		ASTNodeStatementFunctionParamPtr contract_result{ };
 		bool is_contract_getter = false;
+		/// Compile-time @expr annotations on this function
+		daw::vector<ASTNodeExpressionPtr> annotations{ };
 		ASTNodeBlockPtr body{ };
 
 		explicit constexpr ASTNodeStatementFunctionUser(
@@ -103,6 +105,9 @@ namespace daw::basically::ast {
 				result->contracts.push_back(
 				  { clone_node( c.condition ), c.post, clone_node( c.message ), std::move( cloned_args ),
 				    c.condition_text } );
+			}
+			for( auto const &a : annotations ) {
+				result->annotations.push_back( clone_node( a ) );
 			}
 			result->body = clone_node( body );
 			return result;
