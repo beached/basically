@@ -121,6 +121,10 @@ class View( of T )
 		return __count = 0
 	endfunction
 
+	unsafe function __Data( ) as Handle
+		return __target
+	endfunction
+
 	operator []( index as Int64 ) as __Element
 		Pre( index >= 0 and index < __count, "view index out of range" )
 		return __ViewAt( self, index )
@@ -178,6 +182,10 @@ class MutableView( of T )
 
 	function is_empty( ) as Boolean
 		return __count = 0
+	endfunction
+
+	unsafe function __Data( ) as Handle
+		return __target
 	endfunction
 
 	operator []( index as Int64 ) as __Element

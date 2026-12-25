@@ -1600,7 +1600,7 @@ endfunction
 * The core is: the primitive types and their operations, `loop`/`break`/`if`/`return`/`try`/`throw` and calls, object lifetime and destructors, arrays and the heap memory they own, termination on bugs, and reflection.  `String` is written in the prelude on top of arrays.  Other control flow is lowered to the core
 * The compiler sees the whole program, so code in the prelude is inlined and optimized like any other code
 * Input and output, such as printing and files, are written in Basically in the prelude, using FFI
-* What is easier to get from C++ than to write in Basically, such as converting floats from text with `std::from_chars`, or mapping files into memory, is in a small runtime library, `basically_runtime`.  The prelude calls it with `lib`, so only programs that use it need it
+* What is easier to get from C++ than to write in Basically, such as mapping files into memory, tasks, or time zones, is in a small runtime library, `basically_runtime`.  The prelude calls it with `lib`, so only programs that use it need it
   * `take( value mutable )` moves a value out of a variable, member or element, leaving the default value of its type, e.g. an empty array or a null `Handle`.  `swap( a mutable, b mutable )` exchanges two values.  Both move, so they work for classes that cannot be copied
   * `std.io.print( value )` writes the text of a value to standard output as it is, and `std.io.println( value )` follows it with a new line.  `std.io.println( )` writes just a new line.  They do not keep anything in a buffer, so nothing is lost if the program ends abruptly
   * With more than one argument, the first is a format: `std.io.print( format, ... )` writes `std.format( format, ... )`, and `std.io.println` the same with a new line (see [Formatting](#formatting)).  With one argument nothing is formatted, so printing text that has `{` in it prints it as it is
@@ -2184,8 +2184,8 @@ endfunction
 
 * `text` is one of:
   * a `String`, where `start` and the result's `count` are in `Char`s.  A digit with a combining accent is a `Char` that is not a digit, so it ends the number
-  * a `Char8[]`, UTF-8 units
-  * a `Byte[]`, read as ASCII text, so that a number in a file or from the network does not have to be made a `String` first
+  * a `Char8[]`, `View( of Char8[] )`, or `MutableView( of Char8[] )` (UTF-8 units)
+  * a `Byte[]`, `View( of Byte[] )`, or `MutableView( of Byte[] )`, read as ASCII text, so that a number in a file or from the network does not have to be made a `String` first
 * It reads the longest text that is a number, in decimal, with a `-` when it is negative.  A `+` or a space before the number is not part of it, and neither is a `-` for an unsigned type.  Floats can have an exponent, and be `inf` or `nan`.  The locale is never used
 * The result's `count` is how many elements the number has, so `start + count` is where the text goes on.  Compare it with the text's `size( )` to only accept a whole text
 * The result's `status` is `ParseResult.parsed`, `ParseResult.not_a_number`, where `count` is 0, or `ParseResult.out_of_range`, for a number that does not fit the type.  `ok( )` is whether it is `parsed`.  Otherwise `value` is not changed.  Nothing is thrown, as text that is not a number is often expected
@@ -2206,7 +2206,7 @@ endfunction
 ```
 
 ### Numbers to Text and Decimal
-`std.numeric.to_chars( buffer mutable, value, start = 0 ) as std.numeric.FormatResult` writes an integer or floating-point number into a `Char8[]` or `Byte[]` buffer starting at `start`, without allocating a `String` or using the locale.
+`std.numeric.to_chars( buffer, value, start = 0 ) as std.numeric.FormatResult` writes an integer or floating-point number into a `Char8[] mutable`, `Byte[] mutable`, `MutableView( of Char8[] )`, or `MutableView( of Byte[] )` starting at `start`, without allocating a `String` or using the locale.
 
 * For integers (`Int8`..`Int128`, `UInt8`..`UInt128`), `std.numeric.to_chars( buffer mutable, value, start = 0, base = 10 )` accepts a `base` from `2` to `36` (lowercase digits `0`-`9`, `a`-`z`)
 * For floats (`Float32`, `Float64`), `std.numeric.to_chars( buffer mutable, value, format, precision = -1, start = 0 )` also accepts a `std.numeric.CharsFormat` (`general`, `fixed`, or `scientific`) and an optional `precision` (`-1` selects the shortest round-tripping representation for that format)

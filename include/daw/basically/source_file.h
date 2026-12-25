@@ -16,7 +16,7 @@ namespace daw::basically::ast {
 	enum class SourceFile : std::uint32_t { Program = 0, Prelude = 1 };
 
 	/// How many files make up the prelude in lib/prelude
-	inline constexpr std::uint32_t prelude_file_count = 11;
+	inline constexpr std::uint32_t prelude_file_count = 12;
 
 	/// How many libraries come with the compiler, such as std.hash_map.  Their
 	/// files have the places after the prelude's, also when they are not imported

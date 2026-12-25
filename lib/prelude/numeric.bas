@@ -2,13 +2,6 @@
 ' Numbers from text
 ' ----------------------------------------------------------------------------
 
-' Reads the float that starts at units[start], and gives how many units it has.
-' status is that of a ParseResult, and value is only changed when it is 0
-declare function __Float64FromUnits lib "basically_runtime" alias "basically_float64_from_chars" ( units as Char8[], size as Int64, start as Int64, value as Float64 mutable, status as Int32 mutable ) as Int64
-declare function __Float32FromUnits lib "basically_runtime" alias "basically_float32_from_chars" ( units as Char8[], size as Int64, start as Int64, value as Float32 mutable, status as Int32 mutable ) as Int64
-declare function __Float64FromBytes lib "basically_runtime" alias "basically_float64_from_chars" ( units as Byte[], size as Int64, start as Int64, value as Float64 mutable, status as Int32 mutable ) as Int64
-declare function __Float32FromBytes lib "basically_runtime" alias "basically_float32_from_chars" ( units as Byte[], size as Int64, start as Int64, value as Float32 mutable, status as Int32 mutable ) as Int64
-
 namespace std.numeric
 	' What from_chars did
 	class ParseResult
@@ -55,6 +48,38 @@ namespace std.numeric
 		return std.numeric.__FromUnits( bytes, value, start )
 	endfunction
 
+	unsafe function from_chars( view as View( of Char8[] ), value mutable, start as Int64 = 0 ) as std.numeric.ParseResult
+		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
+		if view.is_empty( ) then
+			return std.numeric.__FromUnits( Char8[0], value, 0 )
+		endif
+		return std.numeric.__FromUnits( std.sys.view( Char8, view.__Data( ), view.size( ) ), value, start )
+	endfunction
+
+	unsafe function from_chars( view as MutableView( of Char8[] ), value mutable, start as Int64 = 0 ) as std.numeric.ParseResult
+		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
+		if view.is_empty( ) then
+			return std.numeric.__FromUnits( Char8[0], value, 0 )
+		endif
+		return std.numeric.__FromUnits( std.sys.view( Char8, view.__Data( ), view.size( ) ), value, start )
+	endfunction
+
+	unsafe function from_chars( view as View( of Byte[] ), value mutable, start as Int64 = 0 ) as std.numeric.ParseResult
+		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
+		if view.is_empty( ) then
+			return std.numeric.__FromUnits( Byte[0], value, 0 )
+		endif
+		return std.numeric.__FromUnits( std.sys.view( Byte, view.__Data( ), view.size( ) ), value, start )
+	endfunction
+
+	unsafe function from_chars( view as MutableView( of Byte[] ), value mutable, start as Int64 = 0 ) as std.numeric.ParseResult
+		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
+		if view.is_empty( ) then
+			return std.numeric.__FromUnits( Byte[0], value, 0 )
+		endif
+		return std.numeric.__FromUnits( std.sys.view( Byte, view.__Data( ), view.size( ) ), value, start )
+	endfunction
+
 	' Whether unit can be in a number, including inf, nan and nan(1)
 	function __InNumber( unit as Char8 ) as Boolean
 		var c = unit as UInt8 as Int64
@@ -68,27 +93,19 @@ namespace std.numeric
 	endfunction
 
 	unsafe function __ParseNumber( units as Char8[], value as Float64 mutable, start as Int64 ) as std.numeric.ParseResult
-		var status = 0 as Int32
-		var count = __Float64FromUnits( units, units.size( ), start, value, status )
-		return std.numeric.ParseResult( count, status )
+		return std.__from_chars_fp.parse_float( std.sys.handle_of( units ), units.size( ), start, value )
 	endfunction
 
 	unsafe function __ParseNumber( units as Char8[], value as Float32 mutable, start as Int64 ) as std.numeric.ParseResult
-		var status = 0 as Int32
-		var count = __Float32FromUnits( units, units.size( ), start, value, status )
-		return std.numeric.ParseResult( count, status )
+		return std.__from_chars_fp.parse_float( std.sys.handle_of( units ), units.size( ), start, value )
 	endfunction
 
 	unsafe function __ParseNumber( units as Byte[], value as Float64 mutable, start as Int64 ) as std.numeric.ParseResult
-		var status = 0 as Int32
-		var count = __Float64FromBytes( units, units.size( ), start, value, status )
-		return std.numeric.ParseResult( count, status )
+		return std.__from_chars_fp.parse_float( std.sys.handle_of( units ), units.size( ), start, value )
 	endfunction
 
 	unsafe function __ParseNumber( units as Byte[], value as Float32 mutable, start as Int64 ) as std.numeric.ParseResult
-		var status = 0 as Int32
-		var count = __Float32FromBytes( units, units.size( ), start, value, status )
-		return std.numeric.ParseResult( count, status )
+		return std.__from_chars_fp.parse_float( std.sys.handle_of( units ), units.size( ), start, value )
 	endfunction
 
 	' Integers
@@ -619,5 +636,98 @@ namespace std.numeric
 		Pre( start >= 0 and start <= bytes.size( ), "start {} out of range for size {}", start, bytes.size( ) )
 		Pre( base >= 2 and base <= 36, "base {} out of range (2 to 36)", base )
 		return std.numeric.__WriteIntHandle( std.sys.offset( std.sys.handle_to( bytes ), start ), bytes.size( ) - start, value, base )
+	endfunction
+
+	' MutableView overloads (Char8[] and Byte[])
+	unsafe function to_chars( view as MutableView( of Char8[] ), value as Float64, start as Int64 = 0 ) as std.numeric.FormatResult
+		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
+		var limit = view.size( ) - start
+		var n = std.__zmij.write_double_to_handle( std.sys.offset( view.__Data( ), start ), limit, value, 0, -1 )
+		if n < 0 then
+			return std.numeric.FormatResult( 0, std.numeric.FormatResult.buffer_too_small )
+		endif
+		return std.numeric.FormatResult( n, std.numeric.FormatResult.written )
+	endfunction
+
+	unsafe function to_chars( view as MutableView( of Char8[] ), value as Float32, start as Int64 = 0 ) as std.numeric.FormatResult
+		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
+		var limit = view.size( ) - start
+		var n = std.__zmij.write_float_to_handle( std.sys.offset( view.__Data( ), start ), limit, value, 0, -1 )
+		if n < 0 then
+			return std.numeric.FormatResult( 0, std.numeric.FormatResult.buffer_too_small )
+		endif
+		return std.numeric.FormatResult( n, std.numeric.FormatResult.written )
+	endfunction
+
+	unsafe function to_chars( view as MutableView( of Byte[] ), value as Float64, start as Int64 = 0 ) as std.numeric.FormatResult
+		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
+		var limit = view.size( ) - start
+		var n = std.__zmij.write_double_to_handle( std.sys.offset( view.__Data( ), start ), limit, value, 0, -1 )
+		if n < 0 then
+			return std.numeric.FormatResult( 0, std.numeric.FormatResult.buffer_too_small )
+		endif
+		return std.numeric.FormatResult( n, std.numeric.FormatResult.written )
+	endfunction
+
+	unsafe function to_chars( view as MutableView( of Byte[] ), value as Float32, start as Int64 = 0 ) as std.numeric.FormatResult
+		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
+		var limit = view.size( ) - start
+		var n = std.__zmij.write_float_to_handle( std.sys.offset( view.__Data( ), start ), limit, value, 0, -1 )
+		if n < 0 then
+			return std.numeric.FormatResult( 0, std.numeric.FormatResult.buffer_too_small )
+		endif
+		return std.numeric.FormatResult( n, std.numeric.FormatResult.written )
+	endfunction
+
+	unsafe function to_chars( view as MutableView( of Char8[] ), value as Float64, format as std.numeric.CharsFormat, precision as Int64 = -1, start as Int64 = 0 ) as std.numeric.FormatResult
+		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
+		var limit = view.size( ) - start
+		var n = std.__zmij.write_double_to_handle( std.sys.offset( view.__Data( ), start ), limit, value, std.numeric.__FormatKind( format ), precision )
+		if n < 0 then
+			return std.numeric.FormatResult( 0, std.numeric.FormatResult.buffer_too_small )
+		endif
+		return std.numeric.FormatResult( n, std.numeric.FormatResult.written )
+	endfunction
+
+	unsafe function to_chars( view as MutableView( of Char8[] ), value as Float32, format as std.numeric.CharsFormat, precision as Int64 = -1, start as Int64 = 0 ) as std.numeric.FormatResult
+		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
+		var limit = view.size( ) - start
+		var n = std.__zmij.write_float_to_handle( std.sys.offset( view.__Data( ), start ), limit, value, std.numeric.__FormatKind( format ), precision )
+		if n < 0 then
+			return std.numeric.FormatResult( 0, std.numeric.FormatResult.buffer_too_small )
+		endif
+		return std.numeric.FormatResult( n, std.numeric.FormatResult.written )
+	endfunction
+
+	unsafe function to_chars( view as MutableView( of Byte[] ), value as Float64, format as std.numeric.CharsFormat, precision as Int64 = -1, start as Int64 = 0 ) as std.numeric.FormatResult
+		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
+		var limit = view.size( ) - start
+		var n = std.__zmij.write_double_to_handle( std.sys.offset( view.__Data( ), start ), limit, value, std.numeric.__FormatKind( format ), precision )
+		if n < 0 then
+			return std.numeric.FormatResult( 0, std.numeric.FormatResult.buffer_too_small )
+		endif
+		return std.numeric.FormatResult( n, std.numeric.FormatResult.written )
+	endfunction
+
+	unsafe function to_chars( view as MutableView( of Byte[] ), value as Float32, format as std.numeric.CharsFormat, precision as Int64 = -1, start as Int64 = 0 ) as std.numeric.FormatResult
+		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
+		var limit = view.size( ) - start
+		var n = std.__zmij.write_float_to_handle( std.sys.offset( view.__Data( ), start ), limit, value, std.numeric.__FormatKind( format ), precision )
+		if n < 0 then
+			return std.numeric.FormatResult( 0, std.numeric.FormatResult.buffer_too_small )
+		endif
+		return std.numeric.FormatResult( n, std.numeric.FormatResult.written )
+	endfunction
+
+	unsafe function to_chars( of T )( view as MutableView( of Char8[] ), value as T, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.FormatResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
+		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
+		Pre( base >= 2 and base <= 36, "base {} out of range (2 to 36)", base )
+		return std.numeric.__WriteIntHandle( std.sys.offset( view.__Data( ), start ), view.size( ) - start, value, base )
+	endfunction
+
+	unsafe function to_chars( of T )( view as MutableView( of Byte[] ), value as T, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.FormatResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
+		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
+		Pre( base >= 2 and base <= 36, "base {} out of range (2 to 36)", base )
+		return std.numeric.__WriteIntHandle( std.sys.offset( view.__Data( ), start ), view.size( ) - start, value, base )
 	endfunction
 endnamespace

@@ -333,6 +333,71 @@ function Main( ) as Int32
 		return 79
 	endif
 
+	' 7. View( of Char8[]/Byte[] ) and MutableView( of Char8[]/Byte[] )
+	var vbuf = Char8[32]
+	var vlen = 0
+	if true then
+		var mv = vbuf.mutable_view( 4, 20 )
+		var vr1 = num.to_chars( mv, 3.25 )
+		if not vr1.ok( ) or vr1.count <> 4 then
+			return 80
+		endif
+		var vr2 = num.to_chars( mv, -99, vr1.count + 1 )
+		if not vr2.ok( ) or vr2.count <> 3 then
+			return 81
+		endif
+		mv[vr1.count] = 44 as Char8
+		vlen = vr1.count + 1 + vr2.count
+		' Also test from_chars on MutableView directly
+		var parsed_mf = 0.0
+		if not num.from_chars( mv, parsed_mf ).ok( ) or parsed_mf <> 3.25 then
+			return 87
+		endif
+	endif
+	var parsed_f = 0.0
+	var parsed_i = 0
+	if true then
+		var rv = vbuf.view( 4, vlen )
+		var fr1 = num.from_chars( rv, parsed_f )
+		var fr2 = num.from_chars( rv, parsed_i, fr1.count + 1 )
+		if not fr1.ok( ) or parsed_f <> 3.25 or not fr2.ok( ) or parsed_i <> -99 then
+			return 82
+		endif
+	endif
+
+	var bbuf = Byte[32]
+	var blen = 0
+	if true then
+		var bmv = bbuf.mutable_view( 2, 16 )
+		var bvr = num.to_chars( bmv, 2.5 as Float32, num.CharsFormat.fixed, 2 )
+		if not bvr.ok( ) or bvr.count <> 4 then
+			return 83
+		endif
+		blen = bvr.count
+	endif
+	if true then
+		var brv = bbuf.view( 2, blen )
+		var bf = 0.0 as Float32
+		var bfr = num.from_chars( brv, bf )
+		if not bfr.ok( ) or bf <> ( 2.5 as Float32 ) then
+			return 84
+		endif
+	endif
+
+	' Empty view handling
+	if true then
+		var empty_mv = vbuf.mutable_view( 0, 0 )
+		if num.to_chars( empty_mv, 1.0 ).ok( ) then
+			return 85
+		endif
+	endif
+	if true then
+		var empty_rv = vbuf.view( 0, 0 )
+		if num.from_chars( empty_rv, parsed_f ).ok( ) then
+			return 86
+		endif
+	endif
+
 	std.io.println( "OK" )
 	return 0
 endfunction

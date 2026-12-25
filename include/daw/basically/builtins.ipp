@@ -28,6 +28,9 @@ namespace daw::basically::builtins {
 		inline constexpr char prelude_zmij_source[] = {
 #embed <prelude/zmij.bas>
 		};
+		inline constexpr char prelude_eisel_lemire_source[] = {
+#embed <prelude/eisel_lemire.bas>
+		};
 		inline constexpr char prelude_io_source[] = {
 #embed <prelude/io.bas>
 		};
@@ -62,6 +65,8 @@ namespace daw::basically::builtins {
 		  prelude_file{ "core.bas", { prelude_core_source, sizeof( prelude_core_source ) } },
 		  prelude_file{ "text.bas", { prelude_text_source, sizeof( prelude_text_source ) } },
 		  prelude_file{ "zmij.bas", { prelude_zmij_source, sizeof( prelude_zmij_source ) } },
+		  prelude_file{ "eisel_lemire.bas",
+		                { prelude_eisel_lemire_source, sizeof( prelude_eisel_lemire_source ) } },
 		  prelude_file{ "io.bas", { prelude_io_source, sizeof( prelude_io_source ) } },
 		  prelude_file{ "numeric.bas", { prelude_numeric_source, sizeof( prelude_numeric_source ) } },
 		  prelude_file{ "files.bas", { prelude_files_source, sizeof( prelude_files_source ) } },
