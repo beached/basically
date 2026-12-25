@@ -1,18 +1,6 @@
 # Basically
 
-Basically is a statically typed, compiled language designed for **ease of development without giving up native performance**. It pairs a clean, approachable BASIC syntax and value semantics with whole-program LLVM optimization, deterministic lifetimes, SIMD, and direct C interoperability.
-
-### Easy to write, hard to misuse
-* **Readable, low-ceremony syntax** — Line-oriented statements, case-insensitive keywords, type inference with `var`, no header files, and no global variables.
-* **Value semantics without lifetime annotations** — Every object is a value with explicit `mutable` parameters and deterministic destructors when scopes end—no garbage collector and no manual `malloc`/`free`.
-* **Safe by default** — No implicit narrowing or sign changes, bounds-checked arrays, overflow-checked arithmetic in debug builds (`-O0` / `-ftrapv`), `Pre`/`Post` contracts, exhaustive `enum` `switch`es, compile-time checked `std.format`, and explicit `unsafe` boundaries.
-* **Batteries included** — Typed `try`/`catch`/`throw` errors with stack traces, lock-free structured concurrency (`std.task`), UTF-8 `String`s, `Optional`, `HashMap`/`HashSet`, `std.time`/`std.calendar`/`std.time_zone`, and file/memory-mapped I/O.
-
-### Native performance when it counts
-* **Whole-program LLVM codegen** — The compiler sees your program and the standard library together, inlining across prelude and library boundaries with full LLVM optimization (`-O2`/`-O3`, `-march=native`).
-* **Zero-copy & predictable moves** — Defined move rules and copy elision avoid hidden allocations; slices, views (`View`/`MutableView`), fixed stack arrays, and `align(N)` give you tight control over memory layout.
-* **Compile-time work** — Run ordinary functions at compile time for `const` values, embed files directly into read-only data (`std.compile.read_file`), and specialize with generics (`T as Type const`) and static reflection.
-* **Close to the metal** — First-class SIMD vectors, FMA/algebraic float ops, direct C FFI (`declare ... lib`), inline assembly, LLVM intrinsics, and `export`ing to C/C++ with `--emit-header`.
+Basically is a statically typed, compiled language designed for **ease of development without giving up native performance**. It keeps the clean, readable feel of BASIC—one statement per line, no curly braces or semicolons, and standalone native executables—while delivering whole-program LLVM optimization, value semantics, deterministic lifetimes, SIMD, and direct C interoperability.
 
 ## Quick Start
 
@@ -23,7 +11,7 @@ function Main( ) as Int32
 endfunction
 ```
 
-Compile and run:
+Compile and run a standalone native executable (no VM or runtime to install):
 
 ```bash
 basically hello.bas
@@ -39,38 +27,48 @@ basically --shared --emit-header math.bas
 
 See [Compiling and Installing](doc/compiling.md) for all compiler flags, debugger support, and installation details.
 
+## Why Basically?
+
+### Familiar and approachable (especially if you know BASIC)
+* **Reads like BASIC** — Line-oriented statements, case-insensitive keywords (`if`/`then`/`endif`, `for`/`to`/`next`, `while`/`wend`, `function`/`endfunction`), and `' ` or `rem` comments, with no line numbers, `GOTO`, or global variables.
+* **Simple to start, batteries included** — Type inference with `var`, UTF-8 `String`s, dynamic arrays, `HashMap`/`HashSet`, `Optional`, `std.time`/`std.calendar`/`std.time_zone`, compile-time checked `std.format`, and file/memory-mapped I/O out of the box.
+* **Grows with you** — Write straightforward scripts and tools using just `var`, functions, and arrays, and reach for generics, concurrency, SIMD, or C FFI only when you need them.
+
+### Fast and safe without the ceremony (if you're coming from C++ or Rust)
+* **No UB in safe code** — No uninitialized reads, no dangling references, bounds-checked arrays, no implicit narrowing or sign changes, exhaustive `enum` `switch`es, and defined integer overflow (traps at `-O0` / `-ftrapv`, wraps at `-O1+` / `-fwrapv`, plus explicit `add_checked`/`add_wrapped`/`add_saturated`/`try_add`).
+* **Memory safety without `'a` lifetime annotations or GC** — Every object is a value with deterministic destructors (RAII), automatic last-use moves and copy elision (no `std::move` or `T&&` overload sets), and non-escaping `mutable` parameters and `View`/`MutableView` borrows.
+* **Uncolored compile-time evaluation & static reflection** — Run ordinary functions at compile time without marking everything `constexpr`, embed files directly into read-only data (`std.compile.read_file`), and inspect types and annotations via built-in reflection.
+* **Native LLVM performance & C/C++ interop** — Whole-program optimization across your code and the standard library (`-O2`/`-O3`, `-march=native`), fixed stack arrays with `align(N)`, portable SIMD vectors, inline assembly, LLVM intrinsics, lock-free `std.task` concurrency with compile-time `sendable` checks, direct `declare ... lib` FFI, and `--emit-header` for C/C++ consumers.
+
 ## Examples
 
-### Portable SIMD & Parallel Data Processing
+### Everyday BASIC, Modernized
 
-Write readable vector and multi-core code without intrinsics boilerplate, manual threads, or locks. `std.simd` lowers to native SSE/AVX/AVX-512/NEON instructions, and `std.task.parallel_for_chunks` splits an array into zero-copy `MutableView`s across CPU cores:
+Clean, readable code with value classes, `foreach`, `Pre` contracts, and compile-time checked formatting—no header files or manual memory management:
 
 ```basic
-import std.task
+class Item
+	var name as String
+	var price as Float64
 
-alias simd = std.simd
+	function Item( name as String, price as Float64 )
+		Pre( price >= 0.0 )
+		self.name = name
+		self.price = price
+	endfunction
+endclass
 
 function Main( ) as Int32
-	' Portable SIMD: discount every lane over 3.0 in a single vector operation
-	var prices = { 1.0, 2.5, 4.0, 8.0 } as Float32[]
-	var v = simd.Float32x4( prices, 0 )
-	var discounted = simd.select( v > 3.0, v * 0.5, v )
-	std.io.println( "discounted: {} (total: {:.2})", discounted, simd.sum( discounted ) )
-
-	' Parallel array work: skip zero-init when overwriting, then fill chunks across threads
-	var data = Float64[1000000]
-	std.optimization.will_write_promise( data, 0, data.size( ) )
-	std.task.parallel_for_chunks( data, 65536, function( start, chunk )
-		for i = 0 to chunk.size( )
-			chunk[i] = ( start + i ) as Float64 * 0.5
-		next
-	endfunction )
-	std.io.println( "data[100] = {}", data[100] )
+	var cart = { Item( "Coffee", 4.50 ), Item( "Muffin", 3.25 ) }
+	var total = 0.0
+	foreach item in cart
+		std.io.println( "{:<10} ${:.2}", item.name, item.price )
+		total = total + item.price
+	next
+	std.io.println( "Total:     ${:.2}", total )
 	return 0
 endfunction
 ```
-
-For a full benchmark combining `simd.Float64x8`, fused multiply-add (`alg_mul` / `alg_add`), and `parallel_for_chunks`, see [examples/mandelbrot_tasks_fma.bas](examples/mandelbrot_tasks_fma.bas).
 
 ### Compile-Time Evaluation & Generics
 
@@ -124,6 +122,37 @@ function Main( args as String[] ) as Int32
 	return 0
 endfunction
 ```
+
+### Portable SIMD & Parallel Data Processing
+
+Write readable vector and multi-core code without intrinsics boilerplate, manual threads, or locks. `std.simd` lowers to native SSE/AVX/AVX-512/NEON instructions, and `std.task.parallel_for_chunks` splits an array into zero-copy `MutableView`s across CPU cores:
+
+```basic
+import std.task
+
+alias simd = std.simd
+
+function Main( ) as Int32
+	' Portable SIMD: discount every lane over 3.0 in a single vector operation
+	var prices = { 1.0, 2.5, 4.0, 8.0 } as Float32[]
+	var v = simd.Float32x4( prices, 0 )
+	var discounted = simd.select( v > 3.0, v * 0.5, v )
+	std.io.println( "discounted: {} (total: {:.2})", discounted, simd.sum( discounted ) )
+
+	' Parallel array work: skip zero-init when overwriting, then fill chunks across threads
+	var data = Float64[1000000]
+	std.optimization.will_write_promise( data, 0, data.size( ) )
+	std.task.parallel_for_chunks( data, 65536, function( start, chunk )
+		for i = 0 to chunk.size( )
+			chunk[i] = ( start + i ) as Float64 * 0.5
+		next
+	endfunction )
+	std.io.println( "data[100] = {}", data[100] )
+	return 0
+endfunction
+```
+
+For a full benchmark combining `simd.Float64x8`, fused multiply-add (`alg_mul` / `alg_add`), and `parallel_for_chunks`, see [examples/mandelbrot_tasks_fma.bas](examples/mandelbrot_tasks_fma.bas).
 
 ### Exporting to C
 
