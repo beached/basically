@@ -49,6 +49,12 @@ runs:
           libedit-dev \
           libcurl4-openssl-dev
 
+        # GitHub's Ubuntu runners pre-install an older CMake in /usr/local/bin,
+        # which shadows /usr/bin/cmake installed from Kitware's APT repository
+        sudo rm -f /usr/local/bin/cmake /usr/local/bin/ctest /usr/local/bin/cpack /usr/local/bin/ccmake
+        hash -r
+
+        which cmake
         cmake --version
         "clang++-${v}" --version
         "/usr/lib/llvm-${v}/bin/llvm-config" --version
