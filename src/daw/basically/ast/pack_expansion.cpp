@@ -210,6 +210,7 @@ namespace daw::basically::ast {
 		auto result = daw::make_unique<ASTNodeExpressionFunctionCall>( identifier, clone_arguments( params ) );
 		result->type_args = clone_type_arguments( type_args );
 		result->constructed = clone_node( constructed );
+		result->condition_text = condition_text;
 		return result;
 	}
 

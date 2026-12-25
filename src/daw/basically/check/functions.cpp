@@ -446,6 +446,17 @@ namespace daw::basically::check::detail {
 			         describe + " takes nothing or a message, a String, and has no result" );
 			return;
 		}
+		if( name == "assert" or name == "ensure" ) {
+			auto const boolean = prog.types.get( "Boolean" );
+			bool const one =
+			  f.params.size( ) == 1 and f.params[0]->checked_type == boolean and not f.params[0]->is_mutable;
+			bool const two = f.params.size( ) == 2 and f.params[0]->checked_type == boolean and
+			                 not f.params[0]->is_mutable and f.params[1]->checked_type == prog.string_type and
+			                 not f.params[1]->is_mutable;
+			fail_if( not( one or two ) or f.checked_result_type,
+			         describe + " takes a Boolean and an optional String message, and has no result" );
+			return;
+		}
 		if( name == "copy_from_handle" ) {
 			fail_if( f.params.size( ) != 3 or not is_handle( f.params[0]->checked_type ) or
 			           f.params[1]->checked_type != prog.types.get( "Int64" ) or

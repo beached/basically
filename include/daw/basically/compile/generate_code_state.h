@@ -709,6 +709,9 @@ namespace daw::basically::compile {
 		void trap( std::string const &what, llvm::Value *at = nullptr );
 		/// The same with a message that is only known when the program runs
 		void trap( llvm::Value *units, llvm::Value *size, llvm::Value *at = nullptr );
+		/// The same with a constant prefix before a runtime message
+		void trap_prefixed( std::string const &prefix, llvm::Value *units, llvm::Value *size,
+		                    llvm::Value *at = nullptr );
 		/// The same with a message that has numbers in it: up to 3 Int64s, each
 		/// %lld in format
 		void trap_with( std::string const &format, std::vector<llvm::Value *> numbers, llvm::Value *at = nullptr );

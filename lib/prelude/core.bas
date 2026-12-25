@@ -44,6 +44,16 @@ namespace std
 	' While compiling, as in working out a CONST, message is a compile error.
 	' When the program runs, a precondition violation
 	declare function compile_error intrinsic "compile_error" ( message as String )
+
+	' Checks cond in debug builds (-O0, or --check-std-post).  When not in a
+	' debug build, neither cond nor message is evaluated.  A false cond is a
+	' precondition violation
+	declare function assert intrinsic "assert" ( cond as Boolean )
+	declare function assert intrinsic "assert" ( cond as Boolean, message as String )
+
+	' Checks cond in all builds.  A false cond is a precondition violation
+	declare function ensure intrinsic "ensure" ( cond as Boolean )
+	declare function ensure intrinsic "ensure" ( cond as Boolean, message as String )
 endnamespace
 
 namespace std.compile

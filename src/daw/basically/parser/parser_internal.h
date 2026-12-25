@@ -79,7 +79,8 @@ namespace daw::basically::parser::detail {
 	[[nodiscard]] ast::ASTNodeExpressionPtr
 	parse_integer_literal( daw::string_view num_str );
 	[[nodiscard]] daw::vector<ast::ASTNodeExpressionPtr>
-	parse_call_arguments( lexer_range &lex_parts, parser_state &state );
+	parse_call_arguments( lexer_range &lex_parts, parser_state &state,
+	                      std::string *first_arg_text = nullptr );
 	[[nodiscard]] ast::ASTNodeExpressionPtr
 	parse_primary( lexer_range &lex_parts, parser_state &state );
 	[[nodiscard]] ast::ASTNodeExpressionPtr

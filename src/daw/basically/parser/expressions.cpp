@@ -404,7 +404,8 @@ namespace daw::basically::parser::detail {
 	}
 	/// ( {expression{, expression...}} ).  The ( is at the front
 	[[nodiscard]] daw::vector<ast::ASTNodeExpressionPtr>
-	parse_call_arguments( lexer_range &lex_parts, parser_state &state ) {
+	parse_call_arguments( lexer_range &lex_parts, parser_state &state,
+	                      std::string *first_arg_text ) {
 		expect( lex_parts, LexTypes::LeftBracket, "Expected (" );
 		auto const in_brackets = bracket_scope( state );
 		auto args = daw::vector<ast::ASTNodeExpressionPtr>( );
@@ -414,6 +415,7 @@ namespace daw::basically::parser::detail {
 		}
 		while( true ) {
 			skip_newlines( lex_parts );
+			auto const before_arg = lex_parts;
 			// ...name passes a pack's arguments on
 			if( lex_parts.size( ) > 3 and lex_parts[0].type == LexTypes::Dot and
 			    lex_parts[1].type == LexTypes::Dot and lex_parts[2].type == LexTypes::Dot ) {
@@ -423,6 +425,9 @@ namespace daw::basically::parser::detail {
 			} else {
 				args.push_back(
 				  parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state ) );
+			}
+			if( first_arg_text and args.size( ) == 1 ) {
+				*first_arg_text = tokens_text( before_arg, lex_parts );
 			}
 			skip_newlines( lex_parts );
 			if( accept( lex_parts, LexTypes::Comma ) ) {
@@ -551,8 +556,12 @@ namespace daw::basically::parser::detail {
 				return parse_type_suffix( lex_parts, state, daw::make_unique<ast::ASTNodeExpressionTypeName>( name ) );
 			}
 			if( lex_parts[0].type == LexTypes::LeftBracket ) {
+				auto cond_text = std::string( );
+				bool const want_text = name == "std.assert" or name == "std.ensure" or
+				                       state.alias_names.contains( name );
 				auto result = daw::make_unique<ast::ASTNodeExpressionFunctionCall>(
-				  name, parse_call_arguments( lex_parts, state ) );
+				  name, parse_call_arguments( lex_parts, state, want_text ? &cond_text : nullptr ) );
+				result->condition_text = std::move( cond_text );
 				state.register_function_call( *result );
 				return result;
 			}

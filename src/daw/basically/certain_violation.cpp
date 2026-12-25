@@ -324,6 +324,26 @@ namespace daw::basically::compile {
 				calls.push_back( inner );
 				report = inner->getCalledFunction( );
 			}
+			if( report->getName( ).starts_with( "basically.violation.prefixed" ) ) {
+				auto const *with_place = find_call( *report, "dprintf", []( llvm::CallBase const &call ) {
+					return call.arg_size( ) == 7;
+				} );
+				auto const *print = with_place ? with_place : find_call( *report, "dprintf", any );
+				if( not print ) {
+					return;
+				}
+				auto const constant_argument = [&]( unsigned n ) {
+					return constant_in( print->getArgOperand( n ), calls, calls.size( ), layout );
+				};
+				if( with_place ) {
+					read_place( result, text_of( constant_argument( 2 ) ) );
+				}
+				auto const prefix = text_of( constant_argument( with_place ? 3U : 2U ) );
+				if( prefix ) {
+					result.what = *prefix;
+				}
+				return;
+			}
 			// dprintf( 2, "%s: %.*s%s\n", place, size, units, in ), or without a
 			// place dprintf( 2, "%.*s\n", size, units )
 			auto const *with_place = find_call( *report, "dprintf", []( llvm::CallBase const &call ) {

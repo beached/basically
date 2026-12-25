@@ -568,6 +568,109 @@ if( content MATCHES "Post\\( Result = -1 or \\( Result >= start and Result < siz
 	message( FATAL_ERROR "Stdlib callee Post check should be omitted with --no-check-std-post" )
 endif()
 
+# std.assert: checks in debug (-O0 / --check-std-post) and skips evaluating
+# condition and message otherwise; std.ensure always checks.
+file( WRITE "${WORK_DIR}/assert_side_effect.bas" [=[
+function Foo( ) as Int32
+	std.io.println( "FOO_CALLED" )
+	return 51
+endfunction
+
+function Msg( ) as String
+	std.io.println( "MSG_CALLED" )
+	return "bad foo"
+endfunction
+
+function Main( ) as Int32
+	std.assert( Foo( ) = 52, Msg( ) )
+	return 0
+endfunction
+]=] )
+
+# At -O0: Foo() is called, condition is false, Msg() is called, traps with assert failure
+execute_process( COMMAND "${COMPILER}" -O0 -o "${WORK_DIR}/assert_o0" "${WORK_DIR}/assert_side_effect.bas"
+                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "Could not compile assert_side_effect.bas at -O0" )
+endif()
+execute_process( COMMAND "${WORK_DIR}/assert_o0"
+                 RESULT_VARIABLE run_result OUTPUT_VARIABLE run_out ERROR_VARIABLE run_err )
+if( run_result EQUAL 0 )
+	message( FATAL_ERROR "assert_side_effect should trap at -O0" )
+endif()
+if( NOT run_out MATCHES "FOO_CALLED" OR NOT run_out MATCHES "MSG_CALLED" )
+	message( FATAL_ERROR "assert_side_effect should evaluate condition and message at -O0, got stdout: ${run_out}" )
+endif()
+if( NOT run_err MATCHES "assert failure: Foo\\( \\) = 52: bad foo in Main" )
+	message( FATAL_ERROR "Unexpected stderr from assert_o0: ${run_err}" )
+endif()
+
+# At -O2: neither Foo() nor Msg() is evaluated, program exits 0 with empty output
+execute_process( COMMAND "${COMPILER}" -O2 -o "${WORK_DIR}/assert_o2" "${WORK_DIR}/assert_side_effect.bas"
+                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "Could not compile assert_side_effect.bas at -O2" )
+endif()
+execute_process( COMMAND "${WORK_DIR}/assert_o2"
+                 RESULT_VARIABLE run_result OUTPUT_VARIABLE run_out ERROR_VARIABLE run_err )
+if( NOT run_result EQUAL 0 )
+	message( FATAL_ERROR "assert_side_effect should not trap at -O2, got ${run_result}, stderr: ${run_err}" )
+endif()
+if( NOT run_out STREQUAL "" )
+	message( FATAL_ERROR "assert_side_effect evaluated condition or message at -O2: ${run_out}" )
+endif()
+
+# At -O0 --no-check-std-post: skipped just like -O2
+execute_process( COMMAND "${COMPILER}" -O0 --no-check-std-post -o "${WORK_DIR}/assert_o0_off"
+                         "${WORK_DIR}/assert_side_effect.bas"
+                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "Could not compile assert_side_effect.bas at -O0 --no-check-std-post" )
+endif()
+execute_process( COMMAND "${WORK_DIR}/assert_o0_off"
+                 RESULT_VARIABLE run_result OUTPUT_VARIABLE run_out ERROR_VARIABLE run_err )
+if( NOT run_result EQUAL 0 OR NOT run_out STREQUAL "" )
+	message( FATAL_ERROR "assert_side_effect should be skipped with --no-check-std-post, got ${run_result}, out: ${run_out}" )
+endif()
+
+# At -O2 --check-std-post: checked and traps
+execute_process( COMMAND "${COMPILER}" -O2 --check-std-post -o "${WORK_DIR}/assert_o2_on"
+                         "${WORK_DIR}/assert_side_effect.bas"
+                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "Could not compile assert_side_effect.bas at -O2 --check-std-post" )
+endif()
+execute_process( COMMAND "${WORK_DIR}/assert_o2_on"
+                 RESULT_VARIABLE run_result OUTPUT_VARIABLE run_out ERROR_VARIABLE run_err )
+if( run_result EQUAL 0 )
+	message( FATAL_ERROR "assert_side_effect should trap at -O2 --check-std-post" )
+endif()
+if( NOT run_err MATCHES "assert failure: Foo\\( \\) = 52: bad foo in Main" )
+	message( FATAL_ERROR "Unexpected stderr from assert_o2_on: ${run_err}" )
+endif()
+
+# std.assert without message at -O0
+file( WRITE "${WORK_DIR}/assert_no_msg.bas" [=[
+function Main( args as String[] ) as Int32
+	var x = ( args.size( ) as Int32 ) - 1
+	std.assert( x > 0 )
+	return 0
+endfunction
+]=] )
+execute_process( COMMAND "${COMPILER}" -O0 -o "${WORK_DIR}/assert_no_msg" "${WORK_DIR}/assert_no_msg.bas"
+                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "Could not compile assert_no_msg.bas at -O0" )
+endif()
+execute_process( COMMAND "${WORK_DIR}/assert_no_msg"
+                 RESULT_VARIABLE run_result ERROR_VARIABLE run_err )
+if( run_result EQUAL 0 )
+	message( FATAL_ERROR "assert_no_msg should trap at -O0" )
+endif()
+if( NOT run_err MATCHES "assert failure: x > 0 in Main" )
+	message( FATAL_ERROR "Unexpected stderr from assert_no_msg: ${run_err}" )
+endif()
+
 expect_error( recursive_macro.bas [=[
 macro recurse( x as Int32 ) as Int32
 	if x = 0 then

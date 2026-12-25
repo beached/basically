@@ -7,6 +7,7 @@
 //
 
 #include "daw/basically/ast/ast_node_expression_function_call.h"
+#include "daw/basically/ast/ast_node_expression_value_string.h"
 #include "daw/basically/ast/ast_node_statement_function_user.h"
 #include "daw/basically/check.h"
 #include "daw/basically/compile/generate_code_state.h"
@@ -40,6 +41,68 @@ namespace daw::basically::ast {
 			return state.builder.CreateShuffleVector( first, second, lane_order );
 		}
 		if( target ) {
+			if( target->intrinsic == "assert" or target->intrinsic == "ensure" ) {
+				bool const is_assert = target->intrinsic == "assert";
+				if( is_assert and not state.check_std_post ) {
+					return nullptr;
+				}
+				auto const cond_mark = state.temporaries.size( );
+				auto *condition = params[0]->generate_code( state );
+				state.flush_temporaries( cond_mark );
+				if( state.block_terminated( ) ) {
+					return nullptr;
+				}
+				if( auto const *known = llvm::dyn_cast<llvm::ConstantInt>( condition );
+				    known and not known->isZero( ) ) {
+					return nullptr;
+				}
+				auto const *kind = is_assert ? "assert" : "ensure";
+				auto *fn = state.builder.GetInsertBlock( )->getParent( );
+				auto *stop = llvm::BasicBlock::Create( state.ctx, kind, fn );
+				auto *cont = llvm::BasicBlock::Create( state.ctx, std::string( kind ) + ".ok", fn );
+				state.builder.CreateCondBr( condition, cont, stop );
+				state.builder.SetInsertPoint( stop );
+				auto const header = condition_text.empty( )
+				                      ? std::format( "{} failure", kind )
+				                      : std::format( "{} failure: {}", kind, condition_text );
+				if( params.size( ) == 1U ) {
+					if( state.evaluating ) {
+						state.forbidden( std::format( "it reached a precondition violation: {}", header ), false );
+					} else {
+						state.trap( header, state.place( ) );
+					}
+				} else if( auto const *lit = dynamic_cast<ASTNodeExpressionValueString const *>( params[1].get( ) ); lit ) {
+					if( state.evaluating ) {
+						state.forbidden( std::format( "it reached a precondition violation: {}: {}", header, lit->units ),
+						                 false );
+					} else {
+						state.trap( std::format( "{}: {}", header, lit->units ), state.place( ) );
+					}
+				} else {
+					auto const msg_mark = state.temporaries.size( );
+					auto *msg = state.address_of( *params[1] );
+					if( not state.block_terminated( ) ) {
+						auto const units = state.units_of( msg );
+						if( state.evaluating ) {
+							auto &b = state.builder;
+							auto handler = state.module->getOrInsertFunction(
+							  "basically_ctfe_violation_prefixed",
+							  llvm::FunctionType::get( b.getVoidTy( ), { b.getPtrTy( ), b.getPtrTy( ), b.getInt64Ty( ) },
+							                           false ) );
+							b.CreateCall( handler, { state.text_constant( header ), units.data, units.size } );
+							state.trap( std::string( ) );
+						} else {
+							state.trap_prefixed( header, units.data, units.size, state.place( ) );
+						}
+					}
+					state.temporaries.resize( msg_mark );
+				}
+				if( not state.block_terminated( ) ) {
+					state.builder.CreateUnreachable( );
+				}
+				state.builder.SetInsertPoint( cont );
+				return nullptr;
+			}
 			if( state.contract_known_slot and target->owner and target->name == "size" and params.empty( ) and
 			    target->owner == state.class_info( state.prog->string_type ).decl ) {
 				auto const [known, size] = state.known_string_size( state.current_me );

@@ -452,6 +452,46 @@ namespace daw::basically::compile {
 		builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
 	}
 
+	void generate_code_state::trap_prefixed( std::string const &prefix, llvm::Value *units, llvm::Value *size,
+	                                         llvm::Value *at ) {
+		if( trap_messages and not evaluating ) {
+			auto *ptr = builder.getPtrTy( );
+			auto *i32 = builder.getInt32Ty( );
+			auto *report = module->getFunction( "basically.violation.prefixed" );
+			if( not report ) {
+				report = llvm::Function::Create(
+				  llvm::FunctionType::get( builder.getVoidTy( ), { ptr, ptr, ptr, i32 }, false ),
+				  llvm::Function::InternalLinkage, "basically.violation.prefixed", module.get( ) );
+				report->addFnAttr( llvm::Attribute::NoInline );
+				report->addFnAttr( llvm::Attribute::Cold );
+				report->addFnAttr( llvm::Attribute::NoUnwind );
+				report->setMemoryEffects( llvm::MemoryEffects::readOnly( ) |
+				                          llvm::MemoryEffects::inaccessibleMemOnly( ) );
+				auto b = llvm::IRBuilder<>( llvm::BasicBlock::Create( ctx, "entry", report ) );
+				auto *known = llvm::BasicBlock::Create( ctx, "known", report );
+				auto *unknown = llvm::BasicBlock::Create( ctx, "unknown", report );
+				auto print = module->getOrInsertFunction( "dprintf", llvm::FunctionType::get( i32, { i32, ptr }, true ) );
+				auto *where = report->getArg( 0 );
+				auto *head = report->getArg( 1 );
+				auto *message = report->getArg( 2 );
+				auto *length = report->getArg( 3 );
+				b.CreateCondBr( b.CreateIsNull( where ), unknown, known );
+				b.SetInsertPoint( known );
+				auto *pair = llvm::StructType::get( ctx, { ptr, ptr } );
+				b.CreateCall( print, { b.getInt32( 2 ), text_constant( "%s: %s: %.*s%s\n" ),
+				                       b.CreateLoad( ptr, where ), head, length, message,
+				                       b.CreateLoad( ptr, b.CreateStructGEP( pair, where, 1 ) ) } );
+				b.CreateRetVoid( );
+				b.SetInsertPoint( unknown );
+				b.CreateCall( print, { b.getInt32( 2 ), text_constant( "%s: %.*s\n" ), head, length, message } );
+				b.CreateRetVoid( );
+			}
+			builder.CreateCall( report, { at ? at : place( ), text_constant( prefix ), units,
+			                              builder.CreateTrunc( size, i32 ) } );
+		}
+		builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+	}
+
 	void generate_code_state::report_violation( llvm::Value *at, llvm::Value *units, llvm::Value *size ) {
 		auto *ptr = builder.getPtrTy( );
 		auto *i32 = builder.getInt32Ty( );

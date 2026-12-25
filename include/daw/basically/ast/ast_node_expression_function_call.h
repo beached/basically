@@ -53,6 +53,8 @@ namespace daw::basically::ast {
 		bool is_contract_old = false;
 		/// For std.compile.read_file: index into check::program::embedded_files
 		std::optional<std::size_t> embedded_file{ };
+		/// For std.assert and std.ensure: the source text of the condition
+		std::string condition_text{ };
 		/// Set by the checking pass when the name is a variable whose class has
 		/// an OPERATOR (): the call as a method call named () on it, which has
 		/// the arguments.  Everything after checking uses it in place of this

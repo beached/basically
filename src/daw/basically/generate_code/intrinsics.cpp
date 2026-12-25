@@ -967,7 +967,7 @@ namespace daw::basically::ast {
 			return;
 		}
 		if( name.starts_with( "llvm." ) or name == "target_has" or name == "shuffle" or
-		    name == "compile_read_file" ) {
+		    name == "compile_read_file" or name == "assert" or name == "ensure" ) {
 			// Their calls are made where they are used, so this is never called
 			b.CreateIntrinsic( llvm::Intrinsic::trap, { } );
 			b.CreateUnreachable( );
