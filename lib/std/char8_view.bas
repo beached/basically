@@ -122,6 +122,7 @@ namespace std
 		endfunction
 
 		unsafe function find( text as String, pos as Int64 = 0 ) as Optional( of Int64 )
+			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			return find( std.Char8View( text.__FirstUnit( ), text.__UnitCount( ) ), pos )
 		endfunction
 
@@ -174,6 +175,7 @@ namespace std
 		endfunction
 
 		unsafe function find_first_of( c as Char8, pos as Int64 = 0 ) as Optional( of Int64 )
+			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			return find( c, pos )
 		endfunction
 
@@ -186,6 +188,7 @@ namespace std
 		endfunction
 
 		unsafe function find_first_of( text as String, pos as Int64 = 0 ) as Optional( of Int64 )
+			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			return find_first_of( std.Char8View( text.__FirstUnit( ), text.__UnitCount( ) ), pos )
 		endfunction
 
@@ -227,6 +230,7 @@ namespace std
 		endfunction
 
 		unsafe function find_first_not_of( text as String, pos as Int64 = 0 ) as Optional( of Int64 )
+			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			return find_first_not_of( std.Char8View( text.__FirstUnit( ), text.__UnitCount( ) ), pos )
 		endfunction
 
@@ -399,18 +403,22 @@ namespace std
 		endfunction
 
 		function all_of( c as Char8, pos as Int64 = 0 ) as Boolean
+			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			return not find_first_not_of( c, pos ).has_value( )
 		endfunction
 
 		function all_of( v as std.Char8View, pos as Int64 = 0 ) as Boolean
+			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			return not find_first_not_of( v, pos ).has_value( )
 		endfunction
 
 		function all_of( text as String, pos as Int64 = 0 ) as Boolean
+			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			return not find_first_not_of( text, pos ).has_value( )
 		endfunction
 
 		function all_of_if( of F )( pred as F, pos as Int64 = 0 ) as Boolean where __tests( F, Char8 )
+			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			return not find_first_not_of_if( pred, pos ).has_value( )
 		endfunction
 
