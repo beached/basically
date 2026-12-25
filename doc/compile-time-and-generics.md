@@ -1,0 +1,316 @@
+# Compile-Time Evaluation, Generics, and Reflection
+
+[← Back to README](../readme.md)
+
+## Contents
+
+- [Compile-Time Evaluation](#compile-time-evaluation)
+  - [Embedding Files](#embedding-files)
+  - [Type Parameters](#type-parameters)
+  - [Where](#where)
+  - [Generic Classes](#generic-classes)
+  - [Types Worked Out From Arguments](#types-worked-out-from-arguments)
+- [Static Reflection](#static-reflection)
+  - [Annotations](#annotations)
+
+---
+
+## Compile-Time Evaluation
+A constant whose value is not a literal is worked out while compiling, by running the code it calls.  Any function can run, recursive or not, with the same rules as when the program runs:
+```basic
+function Fib( n as Int64 ) as Int64
+	if n < 2 then
+		return n
+	endif
+	return Fib( n - 1 ) + Fib( n - 2 )
+endfunction
+
+const fib = Fib( 30 )            ' 832040, with no call left when the program runs
+
+class Board
+	var cells as Int64[const fib % 7]   ' a fixed array of 6
+endclass
+```
+* A constant can use other constants and call functions, but not variables or parameters
+* Its value can be a number, `Boolean`, `Char8`, `Byte`, `CodePoint`, `enum`, `String`, an array of them, or an object of a class made of them, including its `private` members.  A `Handle`, an `Any`, a vector, a lambda, a `layout union` class, and a class with a destructor or copy constructor cannot be a constant
+  * An array of numbers, `Boolean`s, `Char8`s or `Byte`s is a fixed array in read-only data, as an array literal constant is.  An array of `String`s or objects is made where it is used
+  * An object is made from the values its members had, without running a constructor.  Each use is its own copy
+* It works out like a literal: an `if` on it is decided when compiling, and it can be a fixed array's size
+* What cannot be done while compiling is a compile error that says what and where: writing to standard output or a file, reading, a `lib` function, a system call, `asm`, and an error nothing catches.  Only the functions of the runtime library that work out values, such as those that format floats, can run
+* A precondition violation while compiling is a compile error, with its check and line, e.g. `it reached a precondition violation (index.range) in Pick at line 5`.  So `const bad = 10 / 0` does not compile
+* `std.compile_error( message )` makes its message a compile error when it runs while compiling.  When the program runs it is a precondition violation
+* Working out one constant can take at most 10 seconds; `--const-eval-limit=seconds` changes that
+* How: the program checked so far is compiled for the compiler's own machine, and run with LLVM's JIT in a separate process, so a crash or an endless loop cannot stop the compiler.  Constants that nothing needs while checking are worked out together, at the end of checking, in one run
+
+`name as Type const` is a parameter that is a constant when the caller has one.  A call whose argument for it is a constant, or can be worked out while compiling, calls a version of the function made for that value, where the parameter is a `const`.  Other calls share the function itself.  `std.refl.can_evaluate( name )` tells which version this is, and the branch an `if` on it does not take is not checked:
+```basic
+function Scale( factor as Int64 const, value as Int64 ) as Int64
+	if std.refl.can_evaluate( factor ) then
+		const doubled = factor * 2     ' worked out while compiling
+		return value * doubled
+	endif
+	return value * factor * 2
+endfunction
+
+function Main( args as String[] ) as Int32
+	var n = args.size( )
+	std.io.println( Scale( 5, 3 ) )        ' 30, from the version for 5
+	std.io.println( Scale( n, 3 ) )        ' the shared version, for a variable n
+	return 0
+endfunction
+```
+* `const` parameters must have a type, and cannot be `mutable` or a pack.  Member functions, constructors and `operator ()` can have them too.  Other operators always use the shared version
+* `std.refl.evaluate( expression )` works out an expression's value while compiling, where it is used; it is an error when it cannot be.  `std.refl.can_evaluate( expression )` is `TRUE` when it can: it uses no variables, and does nothing that cannot be done while compiling.  A precondition violation or `std.compile_error` in it is still a compile error
+* This is how `std.format`, `std.io.print` and `std.io.println`, and a `File`'s `print` and `println`, check a constant format: the prelude parses it while compiling, checks it against the arguments' types, and the program uses the parsed format without parsing it again
+
+### Embedding Files
+`std.compile.read_file( T, path )` reads a file while compiling and places its bytes directly in read-only data, returning a value of type `T` without parsing array elements:
+```basic
+const logo  = std.compile.read_file( Byte[], "assets/logo.png" )
+const text  = std.compile.read_file( String, "messages/welcome.txt" )
+const units = std.compile.read_file( Char8[], "shaders/vert.glsl" )
+const table = std.compile.read_file( Int64[], "tables/lut.bin", std.Endian.little )
+```
+* Works in both `const` and `var` declarations and in any expression, borrowing read-only data just like string and constant array literals (copy-on-write on mutation)
+* Supported types: `String`, `Char8[]`, `Byte[]`, and 1-D arrays of integers (`Int8[]`..`Int128[]`, `UInt8[]`..`UInt128[]`) and floats (`Float32[]`, `Float64[]`)
+* `String` and `Char8[]` are validated as UTF-8 while compiling; use `Byte[]` for arbitrary binary data.  `Char8[]` includes the hidden trailing 0 byte
+* Multi-byte numeric arrays require a third `std.Endian` argument (`std.Endian.little`, `std.Endian.big`, or `std.Endian.native`) and a file size that is a multiple of the element size; bytes are converted to the target's byte order at compile time
+* `path` must be a compile-time `String` constant.  Relative paths are searched beside the source file first, then in each directory given with `--embed-dir`.  Absolute paths are allowed unless `--embed-no-absolute` is passed
+
+### Type Parameters
+`T as Type const` is a parameter that is a type.  The function is made for each type it is called with, and `T` stands for that type in the later parameters, the result and the body, as an `alias` does:
+```basic
+function Read( T as Type const, text as String ) as T
+	var value as T
+	if not std.numeric.from_chars( text, value ).ok( ) then
+		throw ErrorType( "Not a " + std.refl.typename( T ), 1 )
+	endif
+	return value
+endfunction
+
+function Main( ) as Int32
+	var n = Read( Int32, "42" )
+	std.io.println( "{} {}", n, std.refl.typename( n ) )     ' 42 Int32
+	return 0
+endfunction
+```
+* The argument is any type: `Int32`, `String[]`, `Int32[const 4]`, an `alias` or `std.refl.typeof( x )`.  Unlike other `const` parameters, it is always known when compiling, so there is no shared version
+* It must be `const`, and cannot be `mutable`, a pack, or have a default value.  Functions, member functions, constructors, lambdas and `operator ()` can have them; other operators and `declare` cannot
+* `Type` cannot be the name of a class
+* A function that takes only types and returns a `Boolean` is a predicate, a question about types.  When types alone decide its answer, through `std.refl` queries, `is`, `not`, `and`, `or`, `if` and other predicates, an `if` on a call of it is decided when compiling too, and the branch not taken is not checked.  Otherwise it runs like any other function
+```basic
+function IsOrdered( T as Type const ) as Boolean
+	return std.refl.valid( std.refl.value( T ) < std.refl.value( T ) )
+endfunction
+```
+
+### Where
+`where condition` at the end of a function's declaration says what has to be true of a call's types for the function to be chosen.  The condition is any `Boolean` that can be worked out while compiling, usually a predicate:
+```basic
+function IsOrdered( T as Type const ) as Boolean
+	return std.refl.valid( std.refl.value( T ) < std.refl.value( T ) )
+endfunction
+
+function Largest( T as Type const, a as T, b as T ) as T where IsOrdered( T )
+	if a < b then
+		return b
+	endif
+	return a
+endfunction
+
+function Describe( value ) as String
+	return "something"
+endfunction
+
+function Describe( value ) as String where IsOrdered( std.refl.typeof( value ) )
+	return "something with an order"
+endfunction
+
+function Main( ) as Int32
+	std.io.println( Largest( Int64, 3, 7 ) )     ' 7
+	std.io.println( Describe( 1.5 ) )            ' something with an order
+	std.io.println( Describe( { 1, 2 } ) )       ' something
+	return 0
+endfunction
+```
+* A function whose condition is `false` is not one the call can choose.  When no function is left, it is a compile error that says which part of the condition is false, and why when that is a `std.refl.valid`
+* When two functions match the arguments equally well, one with a `where` is chosen over one without.  Two with a `where` are ambiguous, however their conditions are related; add `and not` to one of them
+* Functions, member functions, constructors and operators can have one.  `Main`, destructors, copy constructors, constructors that take no arguments, `operator as`, `operator []`, `operator []=`, lambdas and `declare` cannot
+* The condition can use the parameters only in `std.refl.typeof`, `std.refl.valid` and `is`, as they have no values yet
+* It is about the call only.  What the function's body needs beyond it is an error in the body, as in any generic function
+* A condition that depends on itself, such as one that asks whether the function can be called with the same types, is a compile error, even in `std.refl.valid`
+* A function without type parameters or untyped parameters whose condition is `false`, e.g. `where std.target.os = "linux"` on another system, is not checked
+* A signature can need something of a type without a `where`.  When a parameter's type or the result's uses `T.Name`, such as `function Zero( T as Type const ) as T.Element`, the function is only one the call can choose when `T` has a `Name`, an [`alias`](classes-and-modules.md#aliases-in-classes) or a type it was given.  When no function is left, the error says what `T` does not have
+  * Only that takes the function out.  Anything else wrong in a signature, such as a misspelled type, is an error, and so is a `T.Name` that only the body uses
+  * It does not make the function a better match, as a `where` does.  A function without it matches a `T` that has a `Name` equally well, so one of the two needs a `where`
+  * It does not apply to `operator as`, `operator []` and `operator []=`, which cannot have a `where` either
+* `where` is only a keyword there, so it can also be a name
+
+### Generic Classes
+`class Name( of T, U )` declares a class for types that are given when it is used.  `T` and `U` are names for them inside the class:
+```basic
+class Stack( of T )
+	private var items as T[]
+
+	function Push( value as T )
+		items.append( value )
+	endfunction
+
+	function Pop( ) as T
+		return items.pop( )
+	endfunction
+endclass
+
+alias Words = Stack( of String )
+
+function Main( ) as Int32
+	var numbers as Stack( of Int64 )
+	numbers.Push( 5 )
+	var names = Stack( of String )( )
+	var words as Words                     ' the same type as names
+	std.io.println( numbers.Pop( ) )       ' 5
+	return 0
+endfunction
+```
+* `Stack( of Int64 )` is a type like any other: for variables, parameters, arrays, `is` and `std.refl`.  `Stack( of Int64 )( args )` constructs one and `Stack( of Int64 )[3]` makes an array of them.  The types are always written; they are not worked out from the constructor's arguments
+* Each set of types makes its own class, with no conversions between them
+* Constructors and the destructor use the name alone, `function Stack( )` and `function ~Stack( )`.  Everywhere else in the class its own type needs its types too, e.g. `var children as Node( of T )[]`
+* A member function is only checked when it is used, so a class can have ones that only work for some types.  Errors in one say which types the class was made for, and where that was first used.  A generic class that is never used is only parsed
+* `class Sorted( of T ) where IsOrdered( T )` says what has to be true of the types.  Unlike a function's, a `false` one is a compile error, except in `std.refl.valid`, as there is no other class to choose.  Its member functions can have a `where` about `T` as well, and then exist only for the types it is `true` for
+* A class can also be given numbers, which are always `Int64`:
+  ```basic
+  class Matrix( of T, Rows as Int64 const, Columns as Int64 const )
+      var items as T[const Rows * Columns]
+  endclass
+
+  var m as Matrix( of Float64, 2, 3 )
+  ```
+  * The number is a constant that the compiler can work out, such as `2 * Count` or a call of a function.  Each number makes its own class, up to 1000 for one generic class.  Nested generic class instantiations are limited to a depth of 16
+  * Inside the class `Rows` is a constant.  Where `M` is a name for the type `Matrix( of Float64, 2, 3 )`, `M.Rows` is its number and `M.T` its type
+  * For a type parameter `T`, `T.name` is also a `const` or an [`alias`](classes-and-modules.md#aliases-in-classes) that its class has.  An `alias` of the class does not reach its `const`s; use the class's own name
+  * A function can work them out from its arguments: `function Cells( of T, R as Int64 const, C as Int64 const )( m as Matrix( of T, R, C ) )`
+* A `const` of the class is the same for all of its types, so it cannot use `T`.  It is named without the types: `Stack.Limit`
+* The member functions of a class made for a `Handle` are `unsafe`, so they can use it.  Safe code can call the ones that do not take or return a `Handle`
+* `of` is only a keyword there, so it can also be a name
+
+### Types Worked Out From Arguments
+`function Name( of T, U )( ... )` has types that each call's arguments decide:
+```basic
+class Pair( of A, B )
+	var first as A
+	var second as B
+endclass
+
+function Total( of T )( values as T[] ) as T
+	var total as T
+	foreach value in values
+		total = total + value
+	next
+	return total
+endfunction
+
+function MakePair( of A, B )( a as A, b as B ) as Pair( of A, B )
+	var result as Pair( of A, B )
+	result.first = a
+	result.second = b
+	return result
+endfunction
+
+function Main( ) as Int32
+	var p = MakePair( "a", 2 )
+	std.io.println( Total( { 1.5, 2.0 } ) )         ' 3.5: T is Float64
+	std.io.println( std.refl.typename( p ) )        ' Pair( of String, Int64 )
+	return 0
+endfunction
+```
+* Each type is found by matching the parameters' types with the arguments', so every one has to be used in a parameter's type.  A type that cannot be, such as one only the result uses, is a [type parameter](#type-parameters) that the call gives: `T as Type const`.  A function can have both
+* The types are never written in the call
+* Arguments that use the same type have to agree: `Int32` and `Int64` variables for two `T`s are a compile error.  A number's literal takes the type the other arguments give, and `1` and `2.5` alone do not agree, as in `1 + 2.5`
+* Functions, member functions, constructors, `operator ()` and operators other than `[]`, `[]=` and `as` can have them, e.g. `operator =( of T )( a as Stack( of T ), b as Stack( of T ) ) as Boolean`.  They can have a `where`
+* When several functions match, a parameter declared with the argument's own type is the best match, then one it converts to, then `T[]` or `Stack( of T )`, then `T`, then an untyped parameter
+
+## Static Reflection
+* Reflection is done at compile time and has no runtime cost.  [`std.refl.stack_trace`](errors.md#stack-traces) is the exception, as it makes an object.  There is no explicit compile time code; the compiler works out what can be evaluated at compile time
+* When type information alone decides an `if` condition, the branch not taken is discarded and is not type checked.  This allows generic code to use members that only some types have.  The condition can mix `is` with run time tests: in a generic function called with an integer `x`, `x is Float64 and x < 0.5` is `false` without checking `x < 0.5`
+  * The short circuiting `and` and `or` do not check an operand they never reach.  `and_nss` and `or_nss` evaluate both operands, so both are checked
+  * The parts of a condition that type information does not decide still run: in `Count( ) and x is Float64`, `Count( )` is called
+* The reflection queries are in `std.refl`.  `alias refl = std.refl` shortens them to `refl.typeof( x )`
+* A query about a type takes a type, such as `Int32[]` or `std.refl.typeof( x )`.  `typename` and `hasmember` take a value or a type
+
+| Query | Description |
+|-------|-------------|
+| `std.refl.typeof( x )` | The type of `x`, used where a type is written: `var y as std.refl.typeof( x )`, `alias T = std.refl.typeof( x )`, `std.refl.typeof( x )[]` or a `case`.  `x` is not evaluated |
+| `std.refl.typename( x )` | The name of the type of `x`, as a `String` constant, such as `"Int32[]"` or `"std.simd.Float32x4"` |
+| `std.refl.hasmember( x, "name" )` | A `Boolean` constant: `true` if the type of `x` has a member variable or member function called `name`, or is a dynamic array, integer, or integer vector with that method (does not match fixed-array methods) |
+| `std.refl.members( T )` | The member variables of a class `T`, in declaration order, for use in `foreach` |
+| `std.refl.member_functions( T )` | The names of the member functions of a class `T`, each once, for use in `foreach` |
+| `std.refl.member( value, m )` | In a `foreach` over `std.refl.members`, the member of `value` that `m` stands for.  It can be read, assigned to and passed as `mutable` |
+| `std.refl.enumerators( E )` | The values of an `enum` `E`, in declaration order, for use in `foreach`.  In each copy, `e.name` is the enumerator's name as a `String` constant and `e.value` is its `E` constant value |
+| `std.refl.annotations( target )`, `std.refl.annotations( target, T )` | The `@` annotations on a class, enum, reflected member, reflected member function, or reflected enumerator, in declaration order, for use in `foreach`.  With a second type argument `T`, yields only annotations of type `T` |
+| `std.refl.has_annotation( target, T )` | A `Boolean` constant: `true` if `target` has at least one annotation of type `T` |
+| `std.refl.annotation( target, T )` | The single annotation value of type `T` on `target` (compile error if absent or if more than one exists) |
+| `std.refl.elementtype( T )` | The element type of an array type, used where a type is written |
+| `std.refl.rank( T )` | The number of dimensions of an array type, as an `Int64` constant |
+| `std.refl.bits( T )` | How many bits a number, `Boolean`, `Byte`, `Char8`, `CodePoint`, `Handle`, or `enum` type has, as an `Int64` constant |
+| `std.refl.alignof( T )`, `std.refl.alignof( x )` | The guaranteed alignment in bytes as an `Int64`. For a type, this is its target ABI alignment. For a local with `align(N)`, it is the local's declared alignment. A dynamic array type gives its element type's ABI alignment, and a dynamic array value queries its buffer at runtime. |
+| `std.refl.isclass( T )` | A `Boolean` constant: `true` if `T` is a class |
+| `std.refl.isenum( T )` | A `Boolean` constant: `true` if `T` is an `enum` |
+| `std.refl.isreadonly( x )` | A `Boolean` constant: `true` if `x` (a variable, member, constant, expression, `Main`'s `args`, or a reflected member `m` from `std.refl.members`) is read-only.  `x` is not evaluated |
+| `std.refl.copyable( T )` | A `Boolean` constant: `true` if a `T` can be copied, and not only moved.  `std.refl.valid` does not know this, as whether a use is a copy or a move is decided later |
+| `std.refl.sendable( T )` | A `Boolean` constant: `true` if a `T` can be given to another thread, as nothing it holds can be shared with what stays.  A `Handle` cannot, nor a class with a copy constructor, whose copies can refer to the same thing, nor anything that holds one.  A class that holds a `Handle` and can only be moved is its only owner, so it can.  A class with a copy constructor can say that its copies are safe to use in several threads, see [Sendable Classes](tasks.md#sendable-classes) |
+| `std.refl.valid( expression )` | A `Boolean` constant: `true` if the expression checks, including the generic functions it calls, for these types.  It is not evaluated |
+| `std.refl.value( T )` | Stands for a value of type `T`, without making one, so `T` does not need a constructor that takes no arguments.  It can only be used in what `std.refl.valid` or `std.refl.typeof` asks about, e.g. `std.refl.valid( std.refl.value( T ).Length( ) )` |
+| `std.refl.evaluate( expression )` | The expression's value, worked out while compiling (see [Compile-Time Evaluation](#compile-time-evaluation)) |
+| `std.refl.can_evaluate( expression )` | A `Boolean` constant: `true` if the expression's value can be worked out while compiling |
+| `x is T` | `true` if `x` is of type `T`.  `x` can also be a type, such as a `Type` parameter.  When `x` is an `Any`, inside the `if` branch `x` has type `T` |
+
+* `foreach m in std.refl.members( T )` copies its body for each member when compiling, as a `foreach` over a pack does.  In each copy, `m.name` is the member's name, `std.refl.typeof( m )` its type and `std.refl.typename( m )` its type's name.  `break` and `continue` work as in any loop.  `std.refl.member_functions` gives only `.name`
+* `std.refl.valid( a + b )` asks whether an operator, call, conversion or member exists for the types at hand, e.g. `valid( x.Length( ) )` or `valid( Describe( x ) )`.  An error anywhere in checking it, including in the body of a generic function it calls, makes it `false`, and calling that function for real still reports the error
+* `typename`, `hasmember`, `rank`, `isclass`, `valid` and `m.name` are answered when compiling, so an `if` on them, or on a comparison of them with a constant, is decided by types: the branch not taken is not checked
+* For a dynamic array value, `alignof` reports the allocation alignment of an owned buffer. An empty array reports the alignment it will use for allocation. A borrowed buffer, such as a slice, reports the element type's ABI alignment.
+* Reflection sees classes, their member variables and their member functions.  `private` members are only visible to reflection inside the class itself
+
+```basic
+alias refl = std.refl
+
+function Describe( value ) as String
+	var text = refl.typename( value ) + " {"
+	foreach m in refl.members( refl.typeof( value ) )
+		text = text + " " + m.name + " = " + refl.member( value, m ) as String
+	next
+	return text + " }"
+endfunction
+
+function Length( value ) as Int64
+	if refl.hasmember( value, "Length" ) then
+		return value.Length( )
+	endif
+	return 0
+endfunction
+```
+
+### Annotations
+Compile-time metadata can be attached to `class` declarations, class members (`var`, `function`, `operator`), `enum` declarations, and enumerators using `@expression`:
+* Every annotation expression is checked and evaluated at compile time using the same rules as `const` (supporting numbers, `Boolean`, `String`, `enum`, arrays, and user-defined `class` values).  Zero-argument tag annotations are written as `@Tag( )` or via a `const` (e.g. `const Hide = HideTag( )`, then `@Hide`)
+* Multiple annotations can appear on the same line (`@Rename( "id" ) @AltName( "uid" ) var id = 1`), across lines with `\`, or stacked on preceding lines.  Declaration order is preserved, and the same annotation type may appear multiple times
+* Inspect annotations at compile time via `std.refl.annotations( target )`, `std.refl.annotations( target, T )`, `std.refl.has_annotation( target, T )`, and `std.refl.annotation( target, T )`, where `target` is a class, enum, or a loop variable from `std.refl.members`, `std.refl.member_functions`, or `std.refl.enumerators`
+
+```basic
+class Rename
+	var name as String
+	function Rename( name as String )
+		self.name = name
+	endfunction
+endclass
+
+class HideTag
+endclass
+const Hide = HideTag( )
+
+class User
+	@Rename( "user_id" )
+	var id = 42
+	@Hide
+	var secret = "token"
+endclass
+```

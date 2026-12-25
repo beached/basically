@@ -194,7 +194,7 @@ namespace daw::basically::parser::detail {
 	void register_builtin_operators( parser_state &state );
 
 	// ****************************************************************
-	// Precedence.  Lower numbers bind tighter; see the table in readme.md
+	// Precedence.  Lower numbers bind tighter; see the table in doc/functions-and-operators.md
 	// ****************************************************************
 	[[nodiscard]] constexpr bool is_right_associative( daw::string_view name ) {
 		return name == "**";

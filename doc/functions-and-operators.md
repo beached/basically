@@ -1,0 +1,279 @@
+# Functions, Operators, and Callables
+
+[← Back to README](../readme.md)
+
+## Contents
+
+- [Functions](#functions)
+- [Operators](#operators)
+- [Parameters](#parameters)
+  - [Contracts](#contracts)
+  - [Packs](#packs)
+- [Indexing](#indexing)
+- [Callable Objects](#callable-objects)
+- [Lambdas](#lambdas)
+
+---
+
+## Functions
+* `noinline function` keeps a function from being inlined into its callers, at every `-O` level.  It applies to functions, methods, constructors, destructors and `operator`s, after `private` or `public` and before `unsafe`: `private noinline unsafe function f( )`.  It cannot be used on a `macro`, which is always expanded, or on a `declare function`, which has no body
+* `std.optimization.noinline( f( x ) )` keeps one call from being inlined, and gives its result.  It is built into the compiler, not a function, and takes one call of a function, method, constructor or lambda.  Calls within its arguments are not affected.  An `alias opt = std.optimization` shortens it
+* Neither makes a call happen: the optimizer can still remove a call whose result is not used, or work out one whose arguments are constants
+* `macro square( x as Int32 ) as Int32` … `endmacro` expands the checked body at every call, even with `-O0` or `-fno-inline`.  Methods can also use `macro`.  Normal parameter rules apply, including `mutable`.  Arguments are evaluated once, and what is declared inside is private to the macro and is cleaned up when it ends, as with a function.  Put `private`, `public` and `unsafe` before `macro`.  A cycle of calls through only macros cannot be expanded.  `Main` cannot be a macro.  `macro` and `endmacro` are keywords, so they cannot be names
+* The library's functions and methods have snake_case names, e.g. `std.io.read_text`.  Its types have PascalCase names, e.g. `Optional`, `std.io.File` and `std.numeric.ParseResult`.  `Main` starts with a capital too
+* A program's functions and constants can have the same names as the library's.  The program's own function is chosen when both match a call as well, and the library's own code never uses the program's.  It does use the program's operators, e.g. `<` to sort
+* `function identifier( {parameter{, parameter...}} ) {as ReturnType}` ... `endfunction`
+* If the return type is omitted, all return statements in the body must return the same type
+
+## Operators
+* Basically supports infix/prefix functions 
+* Either a prefix unary op or a binary infix op
+* `operator identifier( parameter{, parameter} ) {precedence N} {as ReturnType}` ... `endoperator`
+* `precedence N` places a user operator at any level of the table below.  Without it, a binary operator has the precedence of binary `+` and `-`, and a prefix operator that of unary `+` and `-`
+* Operators group left to right, except `**`, which groups right to left
+* Classes can define the builtin operators, e.g. `+` for a `Point`
+* Operators are always global, except the index operators `[]` and `[]=` (see [Indexing](#indexing)), `operator ()` (see [Callable Objects](#callable-objects)), and `operator as Type` (see [Conversions](types.md#conversions)), which are declared in a class
+
+Operator Example
+
+```basic
+operator CONCAT( lhs as String, rhs as String ) as String
+  var result = lhs
+  result.append( rhs )
+  return result
+endoperator
+```
+
+Then to use it
+
+```basic
+var p1 = "Hello"
+var p2 = "World"
+var s = p1 CONCAT " " CONCAT p2
+```
+
+The precedence, from tightest to loosest
+
+| Operators               | Description                           |
+|-------------------------|---------------------------------------|
+| `**`                    | 1  - Exponent                         |
+| `+` `-` `!`             | 2  - Unary identity, negation, and bitwise not |
+| `*` `/` `%`             | 3  - Multiplication, division and remainder |
+| `+` `-`                 | 4  - Binary addition and subtraction  |
+| `<<` `>>`               | 5  - Bit shift                        |
+| `&`                     | 6  - Bitwise and                      |
+| `^`                     | 7  - Bitwise exclusive or             |
+| `\|`                    | 8  - Bitwise or                       |
+| `<=>` `cmp`             | 9  - Three way comparison             |
+| `=` `<>` `<` `<=` `>` `>=` | 10 - Comparison                    |
+| `not`                   | 11 - Logical not                      |
+| `and` `and_nss`         | 12 - Logical and                      |
+| `xor`                   | 13 - Logical exclusive or             |
+| `or` `or_nss`           | 14 - Logical or                       |
+| `+=` `-=` `*=` `/=` `%=` `**=` `<<=` `>>=` `&=` `^=` `\|=` | 15 - Compound assignment |
+
+* The symbols `!` `&` `^` `|` are bitwise only.  The keywords `not` `and` `xor` `or` are logical only and take `Boolean` operands
+* Compound assignment operators (`+=`, `-=`, `*=`, `/=`, `%=`, `**=`, `<<=`, `>>=`, `&=`, `^=`, `|=`) are defined in the prelude in terms of their binary operators (`lhs = lhs op rhs`), so they work with built-in types and any user type that defines the corresponding binary operator.  They have no result value
+* `**` is integer exponentiation, defined in the prelude.  Unlike `n.pow( e )` (which traps on negative exponents), a negative exponent with `**` returns `0`
+* `and` and `or` short circuit.  `and_nss` and `or_nss` always evaluate both operands
+* `as` binds tighter than any operator, like a cast: `a * b as Float64` converts only `b`.  A unary minus before a number is part of the literal, so `-128 as Int8` converts -128.  An operator that binds tighter than negation still applies first: `-2 ** 2` is `-( 2 ** 2 )`.  `is` has the precedence of the comparisons
+* `<=>` and `cmp` bind tighter than the comparisons, so `a <=> b < 0` and `0 > a <=> b` both compare the result of `<=>`
+
+## Parameters
+* A parameter is written `ident {as Type} {mutable} {= default_value}`
+* Parameters to functions and operators behave as if they were copies and never mutate the original argument (see [Value and Lifetime Model](language.md#value-and-lifetime-model)).  A function that changes a parameter, or stores it, e.g. in a member, owns it, so an argument that is not used again is moved into it rather than copied
+* If mutation of the passed argument is needed, mark the parameter `mutable`; it is then a mutable reference to the argument
+* An element of an array cannot be passed to a `mutable` parameter when the same call passes the array itself to another `mutable` parameter, as changing the array's size would move the element.  This is a compile error
+* If the parameter is untyped, it will act like a generic that matches the type passed to it.  The validity of the syntax depends on the type passed and the operations it requires.
+
+```basic
+function foo( value as String mutable, count as Int64 = 1 )
+    ' ...
+endfunction
+```
+
+### Contracts
+A named function, method, constructor or operator can start with one or more `Pre` and `Post` conditions. A constructor's `Pre` runs before `self` is initialized and can only read its parameters and constants; its `Post` can read `self` and its members.
+
+```basic
+function First( values as Int32[] ) as Int32
+    Pre( values.size( ) > 0 )
+    Post( Result = values[0] )
+    return values[0]
+endfunction
+```
+
+* The caller checks each `Pre` in order after evaluating and converting the arguments. The function can assume these conditions on entry.
+* On a successful return the function checks each `Post` in order, after computing `Result` and before destroying locals and parameters. A function without a result also checks its postconditions when it reaches `endfunction`. Throwing out of the function skips these checks. For prelude and `std` functions, callee-side `Post` checks run by default at `-O0` and are assumed-only at `-O1` and higher (overridable with `--check-std-post` / `--no-check-std-post`).
+* A `Post` condition or message argument can use `old( expr )` to refer to a copyable value captured at function entry (before the body runs). `old( )` cannot be nested, cannot appear in `Pre` or `Invariant`, and cannot read `Result`.
+* A `class` (other than `layout union`) can declare one or more `Invariant( condition [, message [, args...]] )` clauses when all of its `var` members are `private`. Invariants are checked after constructors and at normal exit of public mutating methods, and assumed at entry of public methods and destructors (private methods are skipped so mutating methods can use private helpers while restoring the invariant).
+* Parameters in a `Post` have their final values, including changes to private copies. A pending `finally` can still change those values during cleanup. The caller only assumes conditions that remain valid after cleanup.
+* A false condition is a precondition violation, including in optimized code and during constant evaluation. A clause can end with a string literal message, and up to three signed integer arguments (up to 64 bits) for `{}` placeholders in it, e.g. `Pre( index >= 0 and index < values.size( ), "index {} out of range for size {}", index, values.size( ) )`.
+* Conditions and message arguments must be read-only, non-throwing expressions. They can call any read-only, non-throwing function, method, constructor or overloaded operator that does not mutate parameters or objects, perform I/O, system calls, inline assembly, task operations, or foreign `lib` calls (other than `String`'s internal allocator), and does not recursively invoke the same function's contract. Simple read-only expressions (built-in operations, numeric conversions, constants, parameters, fields, array indexing and queries, `String.size( )`, single-return read-only getters, and scalar `old( )` values) are also assumed by the optimizer on the other side of the call; general pure calls and object `old( )` captures run only on the check side.
+
+### Packs
+* `...name` as the last parameter is a pack: the rest of a call's arguments, which can be none
+* As for an untyped parameter, the function is made for each call's arguments.  `...name` takes arguments of any types, and is made for each combination of them.  `...name as Type` takes arguments of that type, widening them as a `Type` parameter does, and is made for each number of them
+* `foreach value in name` runs its body for each argument in order, with `value` having that argument's type.  The body is copied for each argument when compiling, so each copy can use what its argument's type has, e.g. with `switch typeof( value )`
+* `name.size( )` is the number of arguments
+* `...name` as an argument passes the pack on: its arguments become the call's, each with its own type
+* A numeric literal in a pack that is only passed on or counted stays a literal, so the function that finally takes it gives it its type, as if it were written in that call: `1` passed on to an `Int32` parameter is an `Int32`, and `300` passed on to a `UInt8` one does not fit.  The function is made for each such literal's value.  When a `foreach` uses the pack, its arguments are values with their own types, so `1` is an `Int64` there
+* `break` and `continue` work in a `foreach` over a pack as in any loop: `continue` goes on to the next argument and `break` skips the rest
+* Member functions and constructors can have packs
+* A pack cannot be `mutable` or have a default value, and a function with a pack cannot have default values
+
+```basic
+function Sum( ...values as Int64 ) as Int64
+  var total = 0
+  foreach value in values
+    total = total + value
+  next
+  return total
+endfunction
+
+function Describe( ...args ) as String
+  var text = ""
+  foreach value in args
+    text = text + value as String + " "
+  next
+  return text
+endfunction
+
+function Main( ) as Int32
+  var small = 2 as Int8
+  std.io.println( Sum( 1, small, 3 ) )             ' 6
+  std.io.println( Describe( 1, "two", 3.5 ) )      ' 1 two 3.5
+  return 0
+endfunction
+```
+
+## Indexing
+* Classes support indexing with a get/set pair of operators instead of returning a reference.  These, `operator ()` (see [Callable Objects](#callable-objects)) and `operator as Type` are the only operators declared inside a class
+
+```basic
+operator []( index as Int64 ) as Element                ' get
+operator []=( index as Int64, value as Element )        ' set
+```
+
+* The indices can be of any type and there can be more than one, e.g. `operator []( row as Int64, column as Int64 )` for `grid[1, 2]`.  Both operators can be overloaded.  Their parameters cannot be `mutable`, neither can have a `where` clause, and the set has no result
+* Reading `a[i]` calls the get.  Assigning to `a[i]` calls only the set
+* Changing `a[i]` in place, e.g. `a[i].x = 5`, `a[i].append( x )` or passing `a[i]` to a `mutable` parameter, calls the get, changes the copy it gives, then calls the set with it at the end of the statement.  The set is the one taking the get's index types and a value of its element type; changing an element of a class that has none is a compile error.  The compiler may avoid the copy
+* An element of an element, e.g. `lines[0][1].Move( 1 )`, is written back innermost first
+* A class with only the get has read-only elements, such as a range whose elements are computed
+* `foreach` elements act like `group[N]`, so they use the same get and set
+
+## Callable Objects
+* An object of a class with `operator ()( parameters )` can be called like a function.  It is an ordinary member function, so it can be overloaded, take untyped parameters and packs, and change `self`.  It is declared inside the class and has no precedence
+* `f( x )` calls it when `f` is a variable or parameter, `obj.handler( x )` when `handler` is a member variable, and `MakeAdder( 2 )( 40 )` on any other expression
+* A name means one thing: a variable cannot share its name with a function it would hide, and a member variable cannot share its name with a member function, so a call is never ambiguous
+* A function's name used as a value, e.g. `Apply( Square, 3 )`, is an object of a class with no members whose `operator ()` calls the function.  Its type's name is `function Square`.  The name stands for every overload, and each call chooses one with its arguments, as a call by name does.  Namespaced names and aliases of functions work too
+* Callable objects are passed to generic functions like any other value, so each callable type gets its own copy of the function, the call is direct, and it can be inlined.  `std.refl.valid( f( x ) )` asks whether `f` can be called with `x`
+* A function with no result can `return` a call that gives no value, so a function can forward to one without knowing whether it has a result
+* An object that holds nothing is never passed: a class with no members and no destructor or copy constructor, such as a lambda that captures nothing or a function's name, or a fixed array of one.  As a parameter, `self` or a result it is part of the function's name, e.g. `Apply(function Square,Int64)`, but takes no register; the function has a stand-in for it.  `lib` functions follow C's rules instead
+
+```basic
+class Adder
+	var amount as Int64
+
+	function Adder( a as Int64 )
+		amount = a
+	endfunction
+
+	operator ()( value as Int64 ) as Int64
+		return value + amount
+	endoperator
+endclass
+
+class Below
+	var limit as Int64
+
+	function Below( l as Int64 )
+		limit = l
+	endfunction
+
+	operator ()( value as Int64 ) as Boolean
+		return value < limit
+	endoperator
+endclass
+
+function Square( x as Int64 ) as Int64
+	return x * x
+endfunction
+
+function Apply( f, value )
+	return f( value )
+endfunction
+
+function CountIf( values, keep )
+	var n = 0
+	foreach v in values
+		if keep( v ) then
+			n = n + 1
+		endif
+	next
+	return n
+endfunction
+
+function Main( ) as Int32
+	var add2 = Adder( 2 )
+	std.io.println( add2( 40 ) )                                   ' 42
+	std.io.println( CountIf( { 1, 5, 9 }, Below( 6 ) ) )            ' 2
+	std.io.println( Apply( Square, 3 ) )                           ' 9
+	return 0
+endfunction
+```
+
+## Lambdas
+* `var square = macro( x as Int32 ) x * x` expands the lambda body at every call, including calls in a function you pass it to.  Captures follow the usual lambda rules.  End a multiline macro with `endmacro`
+* `function( parameters ) {as Type} expression` is a lambda written on one line, whose result is the expression.  In it, `target = value` assigns, as a statement does, so a comparison is written in brackets: `function( v ) ( v = 3 )`
+* When the line ends after the parameters, or after `as Type`, the lambda's body is the lines up to `endfunction`
+* A lambda is an object of a class of its own, whose `operator ()` is its function (see [Callable Objects](#callable-objects)).  Untyped parameters make it generic, and packs work.  `unsafe function( … )` is an unsafe lambda.  Its type's name is `lambda at line N`
+* A lambda captures the variables of the function it is in that its body names: local variables, parameters, `foreach` elements, `self` and `self`'s members.  It refers to them, so while that function runs, the lambda and the function use the same variable: a change made by either is seen by both
+* While a function uses an object, a lambda it was given cannot change that object: neither the one the function is called on, as in `h.each( f )`, nor a `mutable` argument, as in `Update( h, f )` or `a.sort( f )`.  It could free what the function is using, so it is a compile error, even when the function would not mind.  Note what to change, and change it after the call
+* A local `const` the body names is not captured, as its value is known when compiling
+* A lambda without captures has zero bytes of inline storage. A lambda with captures stores references while it borrows the variables and owns their storage when it keeps them.
+* A copy of a lambda has its own copy of each variable, made when it is copied.  A lambda that leaves the function, whether returned or kept by a function it was given to, always has its own variables, so no lambda refers to a function that has ended
+* A lambda that is returned, kept in a `var`, or given to a function that keeps it, takes a class or array variable with it when that is a local variable or parameter that nothing else uses from there on.  The variable is moved into the lambda, as it would be into another variable, and is destroyed with it.  That is how a lambda can have an object that cannot be copied, such as a `File`:
+
+```basic
+function Logger( path as String )
+	var log = std.io.open_write( path )
+	return function( text as String ) log.write_line( text )     ' the file is now the lambda's
+endfunction
+```
+
+* A lambda with an object that cannot be copied can only be moved itself.  When it refers to one that it was not given, because the function or another lambda still uses it, the lambda cannot leave the function, which is a compile error
+* In a member function, a lambda can call the class's member functions by name, as the function can: `Total( )` is `self.Total( )`, and captures `self`
+* A lambda that changes `self` or a member of `self` cannot be copied or returned, as a copy of it could only read its copies of them
+* A lambda that changes a variable counts as changing it wherever it is passed or called, so a read-only argument that is that variable is a copy, as it is when the same variable is also a `mutable` argument
+* Otherwise a variable a lambda captures is not moved from, as the lambda refers to it.  A lambda that captures variables cannot be thrown
+
+```basic
+function Each( values, f )
+	foreach v in values
+		f( v )
+	next
+endfunction
+
+function MakeCounter( )
+	var count = 0
+	return function( ) as Int64      ' the copy returned has its own count
+		count = count + 1
+		return count
+	endfunction
+endfunction
+
+function Main( ) as Int32
+	var total = 0
+	Each( { 1, 2, 3 }, function( v ) total = total + v )
+	std.io.println( total )                                 ' 6
+	var limit = 3
+	var below = function( v ) v < limit
+	limit = 10
+	std.io.println( below( 5 ) )                            ' true: it sees limit change
+	var counter = MakeCounter( )
+	counter( )
+	std.io.println( counter( ) )                            ' 2
+	return 0
+endfunction
+```

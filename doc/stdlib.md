@@ -1,0 +1,360 @@
+# Core and Standard Library
+
+[← Back to README](../readme.md)
+
+## Contents
+
+- [Core and Standard Library](#core-and-standard-library)
+  - [Formatting](#formatting)
+  - [Optional Values](#optional-values)
+  - [Boxes](#boxes)
+  - [Bitsets](#bitsets)
+  - [Hash Maps](#hash-maps)
+  - [Numbers from Text](#numbers-from-text)
+  - [Numbers to Text and Decimal](#numbers-to-text-and-decimal)
+  - [Files](#files)
+
+---
+
+## Core and Standard Library
+* As much of the language as possible is written in Basically.  The compiler provides a small core, and everything else is defined in the prelude, `lib/prelude/*.bas`, which is parsed before user code, and in the [libraries](classes-and-modules.md#standard-library) in `lib/std`, which are parsed when they are imported
+* The core is: the primitive types and their operations, `loop`/`break`/`if`/`return`/`try`/`throw` and calls, object lifetime and destructors, arrays and the heap memory they own, termination on bugs, and reflection.  `String` is written in the prelude on top of arrays.  Other control flow is lowered to the core
+* The compiler sees the whole program, so code in the prelude is inlined and optimized like any other code
+* Input and output, such as printing and files, are written in Basically in the prelude, using FFI
+* What is easier to get from C++ than to write in Basically, such as mapping files into memory, tasks, or time zones, is in a small runtime library, `basically_runtime`.  The prelude calls it with `lib`, so only programs that use it need it
+  * `take( value mutable )` moves a value out of a variable, member or element, leaving the default value of its type, e.g. an empty array or a null `Handle`.  `swap( a mutable, b mutable )` exchanges two values.  Both move, so they work for classes that cannot be copied
+  * `std.io.print( value )` writes the text of a value to standard output as it is, and `std.io.println( value )` follows it with a new line.  `std.io.println( )` writes just a new line.  They do not keep anything in a buffer, so nothing is lost if the program ends abruptly
+  * With more than one argument, the first is a format: `std.io.print( format, ... )` writes `std.format( format, ... )`, and `std.io.println` the same with a new line (see [Formatting](#formatting)).  With one argument nothing is formatted, so printing text that has `{` in it prints it as it is
+  * `std.io.print_error( text as String )` writes `text` and a new line to standard error.  `std.io.read_line( )` gives the next line of standard input; it reads one unit at a time, so it never takes more than the line
+
+### Formatting
+* `std.format( format as String, ...args ) as String` gives `format` with each `{}` replaced by the text of the next argument, and each `{n}` by the text of argument `n`, counting from 0.  `{{` and `}}` are `{` and `}`.  Arguments do not all need to be used
+* A `{` that does not end with `}`, an index past the last argument, a spec that is not one, or a `}` on its own is a precondition violation
+* A spec after a `:` lays the text out, as in C++, Rust and Python: `{index:[[fill]align][+][#][0][width][.precision][type]}`, e.g. `{:>8}`, `{:*^10}`, `{:08.3}` or `{1:#x}`
+  * `width` is the least number of `Char`s, filled with `fill`, a space unless one is given.  `<`, `>` and `^` put the text on the left, right or in the middle.  Numbers go to the right unless the spec says otherwise, and anything else to the left
+  * `+` puts a `+` before a number that is not negative.  `0` puts zeros between a number's sign and its digits, up to the width
+  * `.precision` is the number of digits after the point of a float, and the most `Char`s of anything else that is not a number.  An integer has none
+  * The type is `x`, `X`, `o` or `b` for an integer in hexadecimal, upper case hexadecimal, octal or binary, which `#` begins with `0x`, `0X`, `0o` or `0b`.  A negative integer is a `-` and its magnitude.  `e` is a float in scientific notation, e.g. `1.234e+03`
+  * Without a precision or type, a float is the shortest text that reads back as it, as its `as String` is
+  * In place of all but the fill, alignment and width, a spec can have a pattern, which starts with a `%`: `{:%Y-%m-%d}`, `{:>12%d %b}`.  It is for [dates and times](time.md#patterns-for-dates-and-times), and any class with a `format( pattern as String ) as String`, which is given the text from the `%` to the `}`
+  * A spec that does not apply to the value, such as `{:.2}` of an integer or `{:x}` of text, is a precondition violation
+* When the format is one the compiler can work out, a literal or a `String` constant, `std.format`, `std.io.print` and `std.io.println` check it when compiling: each of the mistakes above is a compile error that says which `{}` and argument it is.  The format is a `const` parameter, so the prelude parses and checks it with [compile-time evaluation](compile-time-and-generics.md#compile-time-evaluation), and the program uses the parsed format.  A format made when the program runs is parsed and checked then
+* The text of a value is:
+  * its `as String`, when it has one: numbers, `Boolean`, `String`, vectors, and a class with `operator as String`, which lets a class choose its own text
+  * for an array, its elements' texts, e.g. `{1, 2, 3}`
+  * for a container, a class with `size( )` and an `operator []` that takes an index, its elements' texts the same way
+  * for any other class, its public member variables' texts, by reflection, e.g. `Point { x = 1, y = 2.5 }`.  Members that are classes or arrays are shown the same way
+  * a `Byte`'s two hex digits, e.g. `0a`, so a `Byte[]` is `{68, c3, a9}`.  It is not taken to be text; use `bytes as String` for that
+  * otherwise its type's name, e.g. `<Handle>`
+
+```basic
+class Point
+	var x = 1
+	var y = 2.5
+endclass
+
+class Money
+	var cents = 1234
+
+	operator as String
+		return "$" + ( cents / 100 ) as String + "." + ( cents % 100 ) as String
+	endoperator
+endclass
+
+function Main( ) as Int32
+	std.io.println( "{} + {} = {}", 1, 2, 3 )                 ' 1 + 2 = 3
+	std.io.println( "{1} before {0}", "a", "b" )              ' b before a
+	std.io.println( "{} costs {}", Point( ), Money( ) )       ' Point { x = 1, y = 2.5 } costs $12.34
+	std.io.println( "[{:>6}] [{:*^7}] [{:08.3}]", 42, "mid", -3.14159 )   ' [    42] [**mid**] [-003.142]
+	std.io.println( "{:#x} {:b} {:.2e}", 255, 5, 1234.5 )     ' 0xff 101 1.23e+03
+	var text = std.format( "{{{}}}", { 1, 2 } )               ' {{1, 2}}
+	std.io.print( text )
+	std.io.println( )
+	return 0
+endfunction
+```
+
+### Optional Values
+`Optional( of T )` holds a `T`, or nothing.  It is in the prelude, and an ordinary [generic class](compile-time-and-generics.md#generic-classes) to a program:
+```basic
+function Find( values as String[], wanted as String ) as Optional( of Int64 )
+	for i = 0 to values.size( )
+		if values[i] = wanted then
+			return std.some( i )
+		endif
+	next
+	return Optional( of Int64 )( )
+endfunction
+
+function Main( ) as Int32
+	var where_is = Find( { "Bob", "Ann" }, "Ann" )
+	if where_is.has_value( ) then
+		std.io.println( where_is.value( ) )     ' 1
+	endif
+	return 0
+endfunction
+```
+
+| Function | Description |
+|----------|-------------|
+| `Optional( of T )( )` | Nothing, which is also what a `var` of the type starts as |
+| `Optional( of T )( value )`, `std.some( value )` | One that has the value.  `std.some` works the type out |
+| `o.has_value( )` | Whether there is a value |
+| `o.value( )` | A copy of the value.  With none, it is a precondition violation |
+| `o.value_or( fallback )` | A copy of the value, or `fallback` when there is none |
+| `o.value_or_throw( error )` | A copy of the value.  With none, it throws `error`, which can be of any type (see [Errors](errors.md#errors)).  `error` is made before the call, whether or not it is thrown |
+| `o.take( )` | Moves the value out and leaves nothing.  With none, it is a precondition violation.  It works for objects that cannot be copied |
+| `o.clear( )` | Destroys the value, if any, and leaves nothing |
+| `a = b`, `a <> b` | Two are equal when both have equal values, or neither has one.  For types that have `=` |
+| `o as String` | The value's text, or `nothing` |
+
+* The value is held in place, not on the heap.  It is made when one is given, so `T` does not need a constructor that takes no arguments, and only destroyed when there is one
+* It can be copied when `T` can, and can be a `const` when `T` can
+
+### Boxes
+`std.Box( of T )` is an `Optional( of T )` whose value is on the heap.  It has the same functions (except `value_or_throw`), and `std.box( value )` in place of `std.some( value )`.  It is the size of a pointer, so a class can have a `Box` of itself:
+```basic
+class Node
+	var value = 0
+	var rest as std.Box( of Node )
+
+	function Node( value as Int64 )
+		self.value = value
+	endfunction
+endclass
+
+function Main( ) as Int32
+	var list as std.Box( of Node )
+	for n = 1 to 4
+		var node = Node( n )
+		node.rest = list
+		list = std.box( node )
+	next
+	while list.has_value( )
+		var node = list.take( )
+		std.io.println( node.value )     ' 3, 2, 1
+		list = node.rest
+	wend
+	return 0
+endfunction
+```
+
+* A `Box` owns its value.  Copying it copies the value, and so everything the value has, and it cannot be shared.  A box with nothing in it allocates nothing
+* `value( )` is a copy as well, so going through a large structure with it is slow.  `take( )` moves the value out
+* Use `Optional` unless the class contains itself, or the value is large and often absent
+
+### Bitsets
+After `import std.bitset`, `std.Bitset( of T )` is the bits of an unsigned integer, `UInt8` to `UInt128`, and is the size of one.  Bit 0 is the lowest:
+```basic
+import std.bitset
+
+function Main( ) as Int32
+	var b as std.Bitset( of UInt8 )
+	b[7] = true
+	b.set_field( 1, 2, 3 )                       ' from bit 1, 2 bits hold the number 3
+	std.io.println( "{} {}", b, b.count( ) )     ' 10000110 3
+	std.io.println( b.get_field( 1, 2 ) )         ' 3
+	return 0
+endfunction
+```
+
+| Function | Description |
+|----------|-------------|
+| `std.Bitset( of T )( )`, `std.Bitset( of T )( bits )` | One with no bits set, or with those of a `T` |
+| `b[index]`, `b[index] = value` | One bit, as a `Boolean` |
+| `b.set_bits( 1, 2, 4 )` | Sets the bits at any number of positions, here giving 22 |
+| `b.get_field( first, count )` | The number in the `count` bits that start at bit `first` |
+| `b.set_field( first, count, value )` | Puts a number in those bits.  One that does not fit is a precondition violation |
+| `b.size( )`, `b.count( )` | How many bits there are, and how many are set |
+| `b.any( )`, `b.none( )`, `b.all( )` | Whether any, none or all are set |
+| `b.clear( )` | Sets every bit to 0 |
+| `b.bits( )` | The bits as a `T` |
+| `&` `\|` `^` `!` `=` `<>` | As for `T` |
+| `b as String` | The bits as `0`s and `1`s, highest first |
+
+* A bit that does not exist is a precondition violation
+* `std.is_unsigned_integer( T )` is the condition on `T`, and can be used in other classes and functions
+
+### Hash Maps
+After `import std.hash_map`, `std.HashMap( of K, V )` finds a value by its key.  `std.HashSet( of T )` is only the keys.  Neither has an order
+
+```basic
+import std.hash_map
+
+function Main( ) as Int32
+	var ages as std.HashMap( of String, Int64 )
+	ages["Ann"] = 41
+	ages["Bob"] = 27
+	std.io.println( "{} {}", ages["Ann"], ages.value_or( "Cy", 0 ) )     ' 41 0
+	ages.update_or_insert( "Bob", 0, function( n as Int64 mutable ) n = n + 1 )
+	foreach entry in ages
+		std.io.println( "{} is {}", entry.key, entry.value )
+	next
+	return 0
+endfunction
+```
+
+| Function | Description |
+|----------|-------------|
+| `m[key]` | A copy of the key's value.  With no such key, a precondition violation |
+| `m[key] = value` | Adds the key, or replaces its value |
+| `m.find( key )`, `m.value_or( key, fallback )` | A copy of the value as an `Optional( of V )`, or `fallback` when there is none |
+| `m.contains( key )` | Whether the key is there |
+| `m.insert( key, value )` | Adds the key unless it is there already.  Gives whether it was added |
+| `m.update( key, work )` | Calls `work` with the value, which it can change in place when its parameter is `mutable`.  Gives whether the key is there |
+| `m.update_or_insert( key, initial, work )` | The same, after adding the key with `initial` when it is not there |
+| `m.remove( key )`, `m.take( key )` | Removes the key.  `remove` gives whether it was there, and `take` moves its value out, or is a precondition violation |
+| `m.each( work )` | Calls `work` with each key and value, without copying them |
+| `m.keys( )`, `m.values( )` | Copies of all of them, as arrays |
+| `m.size( )`, `m.is_empty( )`, `m.clear( )` | |
+| `m.reserve( count )` | Makes room for `count` keys in all |
+| `=` `<>` | Whether both have the same keys with equal values |
+| `as String` | Formats as `{k: v, ...}` (or `{v, ...}` for `HashSet`) |
+
+* A `HashSet` has `insert( value )`, `contains`, `remove`, `each`, `values`, `size`, `is_empty`, `clear`, `reserve`, `=`, `<>`, `as String` and `foreach`
+* With `String` keys, `contains`, `find`, `value_or` and `update_or_insert` also take the code units, a `Char8[]` or `Byte[]`, such as a [slice](arrays.md#slices) of a file.  ASCII units are not made into a `String` to look for them, and `update_or_insert` only makes one for a new key.  Units that are not valid UTF-8 are a precondition violation
+* A key can be an integer, `Boolean`, `Byte`, `Char8`, `CodePoint`, `Char`, `String`, an `enum`, or a class with an `operator =` and a `hash( ) as UInt64`.  Floats cannot, as `0.0` and `-0.0` are equal and a NaN does not equal itself.  `std.is_hashable( K )` says whether a type has a hash
+* Values that are equal must have the same hash.  `std.hash( value )` is the hash of any of those types, or of an array of them, and `std.hash( a, b, … )` of several together:
+
+```basic
+class Point
+	var x as Int64
+	var y as Int64
+
+	function hash( ) as UInt64
+		return std.hash( x, y )
+	endfunction
+endclass
+
+operator =( lhs as Point, rhs as Point ) precedence 10 as Boolean
+	return lhs.x = rhs.x and lhs.y = rhs.y
+endoperator
+```
+
+* The element of a `foreach` is a copy of a key and its value, a `std.Entry( of K, V )`, so it cannot change the map, and both types must be ones that can be copied and made without a value.  `each` has no such limits.  Adding keys in the body can make the loop miss some or visit them twice
+* Values that can only be moved can be put in, changed with `update` and moved out with `take`
+* Hashes are the same each time a program runs, so someone who chooses the keys can choose ones that are slow to find
+* The design is that of Boost's `unordered_flat_map`: keys and values are in one array, in groups of 15 whose hashes are compared at once, and removing a key leaves no marker behind
+
+### Numbers from Text
+`std.numeric.from_chars( text, value mutable, start = 0 ) as std.numeric.ParseResult` reads the number that starts at `start`, as C++'s `std::from_chars` does.  The type of `value`, any integer or floating point type, is the type of number that is read
+
+* `text` is one of:
+  * a `String`, where `start` and the result's `count` are in `Char`s.  A digit with a combining accent is a `Char` that is not a digit, so it ends the number
+  * a `Char8[]`, `View( of Char8[] )`, or `MutableView( of Char8[] )` (UTF-8 units)
+  * a `Byte[]`, `View( of Byte[] )`, or `MutableView( of Byte[] )`, read as ASCII text, so that a number in a file or from the network does not have to be made a `String` first
+* It reads the longest text that is a number, in decimal, with a `-` when it is negative.  A `+` or a space before the number is not part of it, and neither is a `-` for an unsigned type.  Floats can have an exponent, and be `inf` or `nan`.  The locale is never used
+* The result's `count` is how many elements the number has, so `start + count` is where the text goes on.  Compare it with the text's `size( )` to only accept a whole text
+* The result's `status` is `ParseResult.parsed`, `ParseResult.not_a_number`, where `count` is 0, or `ParseResult.out_of_range`, for a number that does not fit the type.  `ok( )` is whether it is `parsed`.  Otherwise `value` is not changed.  Nothing is thrown, as text that is not a number is often expected
+* A `start` that is negative or past the end is a precondition violation.  At the end there is no number
+
+```basic
+function Main( ) as Int32
+	var width = 0
+	var height = 0.0
+	var text = "640x2.5"
+	var first = std.numeric.from_chars( text, width )
+	var second = std.numeric.from_chars( text, height, first.count + 1 )
+	if first.ok( ) and second.ok( ) then
+		std.io.println( "{} {}", width, height )     ' 640 2.5
+	endif
+	return 0
+endfunction
+```
+
+### Numbers to Text and Decimal
+`std.numeric.to_chars( buffer, value, start = 0 ) as std.numeric.FormatResult` writes an integer or floating-point number into a `Char8[] mutable`, `Byte[] mutable`, `MutableView( of Char8[] )`, or `MutableView( of Byte[] )` starting at `start`, without allocating a `String` or using the locale.
+
+* For integers (`Int8`..`Int128`, `UInt8`..`UInt128`), `std.numeric.to_chars( buffer mutable, value, start = 0, base = 10 )` accepts a `base` from `2` to `36` (lowercase digits `0`-`9`, `a`-`z`)
+* For floats (`Float32`, `Float64`), `std.numeric.to_chars( buffer mutable, value, format, precision = -1, start = 0 )` also accepts a `std.numeric.CharsFormat` (`general`, `fixed`, or `scientific`) and an optional `precision` (`-1` selects the shortest round-tripping representation for that format)
+* The result's `status` is `FormatResult.written` (`ok( )` is `true`, and `count` is the number of elements written) or `FormatResult.buffer_too_small` (`count` is `0`)
+* A `start` that is negative or past the end, or a `base` outside `2..36`, is a precondition violation
+
+`std.numeric.to_decimal( value ) as std.numeric.Decimal` returns the shortest correctly rounded decimal representation of a `Float64` or `Float32` as `(negative ? -1 : 1) * significand * 10**exponent` (with trailing zeros removed from `significand`), useful for JSON serializers and custom formatters.  `is_finite( )`, `is_infinite( )`, and `is_nan( )` inspect non-finite values.
+
+### Files
+Files are written in the prelude on C's `FILE *`, in the namespace `std.io`, e.g. `std.io.read_text( path )`, or `io.read_text( path )` after `alias io = std.io`.  A file is a `std.io.File` object, which closes it when it ends.  It holds a `Handle`, so it can be moved, e.g. returned or passed `mutable`, but not copied
+
+| Function | Description |
+|----------|-------------|
+| `open_read( path )`, `open_write( path )`, `open_append( path )` | Open a file to read from its start, to write it from empty, or to write at its end.  Writing makes the file if there is none.  `std.io.File( )` makes a closed file, and `unsafe std.io.File( path, mode )` opens with a C `fopen` mode string |
+| `f.read_line( )` | The next line, without its `"\n"` or `"\r\n"`.  It is empty at the end, so `f.at_end( )` tells the end from an empty line |
+| `f.read_text( )`, `f.read_bytes( )` | The rest of the file |
+| `f.read_bytes( count )` | Up to `count` more bytes, fewer at the end |
+| `f.write( text )`, `f.write_line( text )`, `f.write_bytes( bytes )` | Write to the file |
+| `f.print( value )`, `f.println( value )`, `f.println( )` | Write the text of any value, as `std.io.print` and `std.io.println` do, but to the file |
+| `f.print( format, ... )`, `f.println( format, ... )` | Write `std.format( format, ... )` (see [Formatting](#formatting)).  A format known when compiling is checked then |
+| `f.flush( )`, `f.close( )`, `f.is_open( )` | Write what is buffered now; close it before it ends |
+| `read_text( path )`, `read_bytes( path )` | The whole of a file |
+| `write_text( path, text )`, `write_bytes( path, bytes )`, `append_text( path, text )` | Replace or add to the whole of a file |
+| `file_exists( path )`, `delete_file( path )` | |
+
+* Text is read as UTF-8.  Units that are not valid UTF-8 become U+FFFD, the replacement character.  Bytes are read and written exactly as they are, so use them when that matters
+* Files are opened in binary mode, so no line endings are changed.  `read_line` accepts both `"\n"` and `"\r\n"`; `write_line` writes `"\n"`
+* A failure, such as a file that does not exist or a full disk, throws an `ErrorType`.  Its code is C's `errno` and its message says what failed and why, e.g. `Cannot open notes.txt: No such file or directory`.  Closing that fails in a `File`'s destructor stops the program, as a destructor cannot throw; call `close( )` to catch it
+
+```basic
+function Main( ) as Int32
+  std.io.write_text( "notes.txt", "first\nsecond\n" )
+  var f = std.io.open_read( "notes.txt" )
+  while not f.at_end( )
+    std.io.println( f.read_line( ) )
+  wend
+  return 0
+endfunction
+```
+
+#### Mapped Files
+`std.io.MappedFile( path )` maps the whole of a file into memory, to read (`std.io.MappedFile( )` makes a closed one).  Its bytes are read where the system has them, instead of being copied into an array first, so it is the quickest way to go through a large file
+
+| Function | Description |
+|----------|-------------|
+| `f.read( work )` | Calls `work` with the bytes, as a read-only `Byte[]` that is not a copy |
+| `f.read_units( work )` | The same, with the bytes as a `Char8[]`.  Nothing checks that they are valid UTF-8 |
+| `f.size( )` | How many bytes the file has |
+| `f.close( )`, `f.is_open( )` | Give the memory back before `f` ends |
+
+```basic
+function Lines( bytes as Byte[] ) as Int64
+  var lines = 0
+  foreach b in bytes
+    if b as UInt8 = 10 then
+      lines = lines + 1
+    endif
+  next
+  return lines
+endfunction
+
+function Main( ) as Int32
+  var f = std.io.MappedFile( "notes.txt" )
+  f.read( function( bytes ) std.io.println( "{} lines", Lines( bytes ) ) )
+  return 0
+endfunction
+```
+
+* `work` cannot close or change `f`.  What it keeps of the bytes is a copy, so nothing refers to the memory once it is given back (see [Raw Memory and Views](ffi-and-unsafe.md#raw-memory-and-views))
+* As with a `File`, it can be moved but not copied, and closes when it ends.  Reading one that is not open is a precondition violation
+* An empty file has no bytes.  What is not a file, such as a directory, a pipe or a device, cannot be mapped
+* A failure throws an `ErrorType`, as a `File`'s does, e.g. `Cannot map notes.txt: No such file or directory`
+* The file must stay as it is while it is mapped, which nothing can check.  When another program changes it, the bytes change too, and when one makes it shorter, reading past its new end stops the program with a signal rather than an error.  Use `read_bytes` for a file that others write to
+
+#### Standard Output and Error
+`std.io.out` and `std.io.error` are standard output and standard error, with the functions of a `File` that write: `write`, `write_line`, `write_bytes`, `print`, `println` and `flush`.  They write directly rather than open a file such as `/dev/stdout`, which some systems do not allow
+
+```basic
+function Save( file mutable, name as String )
+  file.println( "name = {}", name )
+endfunction
+
+function Main( args as String[] ) as Int32
+  std.io.out.write_bytes( { 72 as UInt8 as Byte, 105 as UInt8 as Byte, 10 as UInt8 as Byte } )     ' Hi
+  std.io.error.println( "{} arguments", args.size( ) )
+  var out = std.io.out
+  Save( out, "Ann" )            ' name = Ann.  It can be given a File too
+  return 0
+endfunction
+```
+
+* Nothing is kept in a buffer, so what they write is in order with `std.io.print`, and `flush` does nothing.  Many small writes are slower than to a `File`
+* A failure, such as a full disk, throws an `ErrorType`, as a `File`'s does.  `std.io.print` and `std.io.println` ignore it
+* They are constants of the class `std.io.StandardStream`, which can be copied.  They cannot be closed or read

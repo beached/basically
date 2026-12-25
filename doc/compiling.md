@@ -1,0 +1,83 @@
+# Compiling and Installing
+
+[← Back to README](../readme.md)
+
+## Contents
+
+- [Compiling](#compiling)
+- [Installing](#installing)
+
+---
+
+## Compiling
+`basically hello.bas` compiles `hello.bas` into the executable `hello`.  The compiler uses LLVM to optimize and generate code for any target LLVM supports, then links with the system's C compiler, `cc`
+
+| Option | Effect |
+|--------|--------|
+| `-o file` | The file to write.  `-` is standard output |
+| `--shared`, `-shared` | Links a shared library (`libname.so`, `libname.dylib`, or `name.dll`) |
+| `--static` | Archives a static library (`libname.a`) |
+| `--emit-header[=file]` | Writes a C/C++ header (`name.h`, or `file`; `-` is standard output) for `export`ed types, constants and functions |
+| `-c` | Writes an object file, `hello.o` |
+| `-S` | Writes assembly, `hello.s`.  With `-g`, each source line is a comment before its instructions |
+| `--emit-llvm`, `-emit-llvm` | Writes LLVM IR, `hello.ll` |
+| `-g` | Debug information, to run the program in a debugger.  For a program it is put in a file of its own: `hello.debug` on Linux, `hello.dSYM` on macOS |
+| `-gnosplit` | With `-g`, keeps the debug information in the program |
+| `-O0` `-O1` `-O2` `-O3` `-Os` `-Oz`, `-O` | How much to optimize, as with clang.  The default is `-O0`; `-O` is an alias for `-O2` |
+| `-fasm=att`, `-fasm=intel` | The syntax of the x86 assembly that `-S` writes.  The default is `att`.  `intel` is an error for other targets.  The templates of [`asm`](ffi-and-unsafe.md#assembly) statements are always AT&T, and are written in the syntax asked for |
+| `-fverbose-asm`, `-fno-verbose-asm` | Adds LLVM's comments (basic blocks, loops, spills, constant values) to the assembly that `-S` writes, as with GCC and Clang.  The default is `-fno-verbose-asm` |
+| `-fno-inline` | Keeps user functions that are not a `macro` from being inlined.  Use `-O2 -fno-inline` in Compiler Explorer to inspect optimized functions separately.  Standard library functions can still inline |
+| `--check-std-post`, `--no-check-std-post` | Whether callee-side `Post` checks in prelude and `std` functions run (also controls `std.target.is_debug`).  Enabled by default at `-O0` and assume-only at `-O1` and higher |
+| `-ftrapv`, `-fwrapv` | Whether integer arithmetic that overflows stops the program or wraps (see [Arithmetic](types.md#arithmetic)).  `-fno-trapv` is the same as `-fwrapv`.  The default is to stop it with `-O0`, and to wrap otherwise.  Unlike with C compilers, unsigned integers are included |
+| `--target=triple` | The target, such as `aarch64-linux-gnu` or `wasm32`.  The default is the machine the compiler runs on |
+| `-march=cpu`, `-mcpu=cpu` | The CPU, such as `znver4`.  `native` is the machine the compiler runs on, with all of its features.  It is the default without `--target`, when LLVM knows the CPU, as it does for x86 and most AArch64.  `generic` makes code that runs on any CPU of the target, for programs that are run elsewhere |
+| `-mattr=features` | Target features, such as `+avx2,-sse4.1` |
+| `--no-trap-messages` | A precondition violation stops the program without printing what it was and where (see [Errors](errors.md#errors)), which makes the program smaller |
+| `--stack-limit=bytes` | The most bytes one variable or temporary can have on the stack; more is a compile error.  The default is 65536, and 0 is no limit |
+| `--const-eval-limit=seconds` | The longest working out one constant while compiling can take; more is a compile error.  The default is 10 |
+| `--linker=program` | Links with `program` instead of `cc` |
+| `-I dir` | Also searches `dir` for [libraries](classes-and-modules.md#libraries) to `import` |
+| `--embed-dir dir`, `--embed-dir=dir` | Also searches `dir` for files read by `std.compile.read_file` (repeatable) |
+| `--embed-no-absolute` | Rejects absolute paths in `std.compile.read_file` |
+| `-L dir` | Also searches `dir` for `lib` libraries |
+| `-l name` | Also links with a library |
+| `-Wl,args`, `-Xlinker arg` | Passes arguments to the linker, as with `cc`, e.g. `-Wl,-rpath,./lib` |
+| `--shared-runtime` | Uses the shared utf8proc and runtime libraries that come with the compiler, instead of putting what is needed of them in the program |
+| `--allow-reserved` | Allows user code to declare compiler intrinsics and use `__`-prefixed names (intended for testing) |
+| `--ast` | Prints the syntax tree as JSON |
+
+* Linking adds a library for each `lib` a program uses, and utf8proc and the runtime library when it needs them.  Those two are linked statically, so the executable runs without them.  With `--shared-runtime` it finds them where they are for the compiler instead (see [Installing](#installing))
+* `-l`, `-Wl,` and `-Xlinker` are passed on in the order they are given, before the libraries the program uses.  They have no effect when nothing is linked, e.g. with `-S`
+* Source without a `Main` is a library, which cannot be linked yet, so it needs `-c`, `-S` or `--emit-llvm`
+* An error says where it is, as `file:line:column`, followed by the line of source.  The column is known for errors in the syntax, and marked with `^`; other errors give the line of the statement.  The compiler stops at the first error and exits with 1.  Warnings are written the same way, and compiling goes on
+  ```
+  hello.bas:2:13: error: Unexpected token in expression
+   2 | 	var x = 1 +
+     | 	           ^
+  ```
+* A program that stops at a [precondition violation](errors.md#errors), or with an error that nothing catches, whatever its arguments and input are gives a warning with its line, e.g. `orders.bas:8: warning: the program always stops at a precondition violation: division by zero`
+  * It is found after optimizing, so more is seen with `-O2` than with `-O0`, where a variable's value or what a function does with its arguments is not known
+  * There is no warning when the program might not get there: when it can end in another way, has a loop that is not known to end, uses tasks, or calls a `lib` function of its own first.  C functions that the library itself uses are known to return
+  * Without the messages of violations (`--no-trap-messages`) it does not say which one
+* `-g` adds debug information, so that the program can be run in a debugger such as gdb or lldb, stopping on lines of its source and of the prelude, and showing the calls that led there and the values of variables and parameters
+  * Debuggers know no Basically, so values are shown, and written in expressions, as C structs: `p.x` is a member.  A `String`'s text is `name.store.text` for up to 22 units, and `(char *)name.store.heap.memory` for more.  An array is its `elements`, `size` and `capacity`, so `values.elements[0]@values.size` shows all of its elements
+  * A member function is shown as `Class::Function`, and `self` is the object
+  * gdb's `disassemble /s` shows each source line with the instructions made for it, as `-S -g` does
+  * The debugger finds `hello.debug` from the program, which names it, when the two are in the same directory.  So the program can be shipped without it.  On Windows it will be a `.pdb` file, which is not implemented yet
+
+## Installing
+`cmake --install build --prefix /opt/basically` copies what the compiler needs out of its build directory.  Add `--strip` to leave out the compiler's own debug information.  For building redistributable packages with CPack, see [packaging.md](../packaging.md).
+
+| File | Use |
+|------|-----|
+| `bin/basically` | The compiler |
+| `lib/basically/*.a` | utf8proc, the runtime library and the C++ library it uses, which are linked into programs |
+| `lib/basically/*.so` | utf8proc and the runtime library, for working out constants while compiling and for `--shared-runtime` |
+| `lib/basically/prelude`, `lib/basically/std` | The source of the prelude and of the [libraries that come with the compiler](classes-and-modules.md#standard-library), for debuggers |
+| `lib/basically/libraries` | Not made by installing.  [Libraries](classes-and-modules.md#libraries) put here can be imported by any program |
+| `share/doc/basically` | `readme.md`, `doc/`, and `LICENSE` |
+| `share/basically` | `examples/` and `tests/` |
+
+* The compiler finds `lib/basically` from where it is itself, so the directory that `bin` and `lib` are in can be moved or renamed.  A symbolic link to the compiler works too
+* Linking a program needs a C compiler, `cc`, on the machine
+* A program linked with `--shared-runtime` stops working when the directory is moved, as does finding the prelude's source when debugging one compiled before

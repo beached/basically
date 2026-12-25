@@ -65,6 +65,7 @@ basically-<version>-Linux/
 └── share/
     ├── doc/
     │   └── basically/
+    │       ├── doc/              # Language & library reference (*.md)
     │       ├── readme.md
     │       └── LICENSE
     └── basically/

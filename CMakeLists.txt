@@ -251,6 +251,7 @@ if( basically_cxx_archive )
 	install( FILES "${basically_cxx_archive_file}" DESTINATION lib/basically RENAME libstdc++.a )
 endif()
 install( FILES readme.md LICENSE DESTINATION share/doc/basically )
+install( DIRECTORY doc DESTINATION share/doc/basically FILES_MATCHING PATTERN "*.md" )
 install( DIRECTORY examples DESTINATION share/basically FILES_MATCHING PATTERN "*.bas" )
 install( DIRECTORY tests DESTINATION share/basically )
 
