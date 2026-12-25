@@ -323,9 +323,13 @@ namespace daw::basically {
 		result.units.push_back( source_unit{ { }, prelude_path, { }, true } );
 		result.files.emplace_back( );
 		result.files.front( ).path = path;
-		(void)load.add_file( sources::prelude_unit, prelude_path,
-		                     std::string( builtins::prelude_sv.data( ), builtins::prelude_sv.size( ) ) );
-		load.read( ast::SourceFile::Prelude );
+		auto const prelude_dir = fs::path( prelude_path );
+		for( auto const &entry : builtins::prelude_files ) {
+			auto const id = load.add_file(
+			  sources::prelude_unit, ( prelude_dir / entry.file ).string( ),
+			  std::string( entry.source.data( ), entry.source.size( ) ) );
+			load.read( id );
+		}
 		// Places for the files that are only used when they are imported
 		result.files.resize( result.files.size( ) + ast::system_library_count );
 		load.add_files( sources::program_unit, { } );

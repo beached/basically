@@ -181,6 +181,8 @@ namespace daw::basically::compile {
 		bool trap_overflow = true;
 		/// See compile_options
 		bool has_avx = false;
+		bool has_ssse3 = false;
+		bool has_simd128 = false;
 		/// Whether Post conditions in prelude/std functions are checked in the callee
 		bool check_std_post = true;
 		/// Whether precondition violations print what they are; see

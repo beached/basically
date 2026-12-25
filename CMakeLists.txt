@@ -151,7 +151,7 @@ file( GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/basically_build_pat
 #define BASICALLY_BUILD_RUNTIME_DIR R\"($<TARGET_FILE_DIR:basically_runtime>)\"
 #define BASICALLY_BUILD_STATIC_UTF8PROC R\"($<TARGET_FILE:basically_utf8proc_static>)\"
 #define BASICALLY_BUILD_STATIC_RUNTIME R\"($<TARGET_FILE:basically_runtime_static>)\"
-#define BASICALLY_BUILD_PRELUDE R\"(${CMAKE_SOURCE_DIR}/lib/prelude.bas)\"
+#define BASICALLY_BUILD_PRELUDE R\"(${CMAKE_SOURCE_DIR}/lib/prelude)\"
 #define BASICALLY_BUILD_LIBRARIES R\"(${CMAKE_SOURCE_DIR}/lib/libraries)\"
 #define BASICALLY_CXX_LIBRARY R\"(${basically_cxx_library})\"
 #define BASICALLY_CXX_ARCHIVE R\"(${basically_cxx_archive})\"
@@ -243,8 +243,8 @@ install( TARGETS ${PROJECT_NAME} RUNTIME DESTINATION bin )
 install( TARGETS basically_utf8proc basically_runtime LIBRARY DESTINATION lib/basically )
 install( FILES "$<TARGET_FILE:basically_utf8proc_static>" DESTINATION lib/basically RENAME libutf8proc.a )
 install( FILES "$<TARGET_FILE:basically_runtime_static>" DESTINATION lib/basically RENAME libbasically_runtime.a )
-install( FILES lib/prelude.bas LICENSE DESTINATION lib/basically )
-install( DIRECTORY lib/std DESTINATION lib/basically FILES_MATCHING PATTERN "*.bas" )
+install( FILES LICENSE DESTINATION lib/basically )
+install( DIRECTORY lib/prelude lib/std DESTINATION lib/basically FILES_MATCHING PATTERN "*.bas" )
 if( basically_cxx_archive )
 	# So that linking needs only a C compiler
 	file( REAL_PATH "${basically_cxx_archive}" basically_cxx_archive_file )

@@ -60,7 +60,7 @@ namespace daw::basically {
 		static constexpr std::size_t program_unit = 0;
 		static constexpr std::size_t prelude_unit = 1;
 		/// The place in files of the first library that comes with the compiler
-		static constexpr std::size_t first_system_library = 2;
+		static constexpr std::size_t first_system_library = 1 + ast::prelude_file_count;
 
 		/// Numbered by SourceFile
 		std::deque<source_text> files{ };

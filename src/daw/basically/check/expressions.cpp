@@ -839,7 +839,7 @@ namespace daw::basically::check::detail {
 			++captured_variables[source->declaration];
 			captures.push_back( lambda_capture{ std::move( decl ), std::move( source ) } );
 		}
-		auto name = l.file == ast::SourceFile::Prelude ? std::format( "lambda at prelude line {}", l.line )
+		auto name = ast::is_prelude( l.file ) ? std::format( "lambda at prelude line {}", l.line )
 		            : ast::is_system( l.file )
 		              ? std::format( "lambda at {} line {}", options->files->unit_of( l.file ).name, l.line )
 		                                               : "lambda at " + line_name( l.line, l.file );

@@ -1,0 +1,1103 @@
+' ----------------------------------------------------------------------------
+' Text
+' ----------------------------------------------------------------------------
+
+' Three way comparison of UTF-8 units, which orders text by code point
+' The same, of units that are anywhere, 8 at a time while they are the same
+unsafe function __CompareAt( lhs as Handle, lhs_count as Int64, rhs as Handle, rhs_count as Int64 ) as Int32
+	var shared = std.math.min( lhs_count, rhs_count )
+	var n = 0
+	while n + 8 <= shared
+		if std.sys.view( UInt64, std.sys.offset( lhs, n ), 1 )[0] <> std.sys.view( UInt64, std.sys.offset( rhs, n ), 1 )[0] then
+			break
+		endif
+		n = n + 8
+	wend
+	while n < shared
+		var a = std.sys.view( UInt8, std.sys.offset( lhs, n ), 1 )[0]
+		var b = std.sys.view( UInt8, std.sys.offset( rhs, n ), 1 )[0]
+		if a <> b then
+			return a <=> b
+		endif
+		n = n + 1
+	wend
+	return lhs_count <=> rhs_count
+endfunction
+
+' Units that are anywhere in memory
+unsafe function __UnitAt( from as Handle, index as Int64 ) as UInt8
+	return std.sys.view( UInt8, std.sys.offset( from, index ), 1 )[0]
+endfunction
+
+unsafe function __UnitsAt( from as Handle, index as Int64 ) as std.simd.UInt8x16
+	return std.simd.UInt8x16( std.sys.view( UInt8, std.sys.offset( from, index ), 16 ), 0 )
+endfunction
+
+' Whether a T, which is a number, is the same in both places
+unsafe function __SameAt( T as Type const, a as Handle, b as Handle, index as Int64 ) as Boolean
+	return std.sys.view( T, std.sys.offset( a, index ), 1 )[0] = std.sys.view( T, std.sys.offset( b, index ), 1 )[0]
+endfunction
+
+' Whether count units are the same.  The last number compared overlaps the one
+' before, so that a count known when compiling, as a literal's is, takes only a
+' few comparisons
+unsafe function __SameUnits( a as Handle, b as Handle, count as Int64 ) as Boolean
+	if count >= 8 then
+		var i = 0
+		while i < count - 8
+			if not __SameAt( UInt64, a, b, i ) then
+				return false
+			endif
+			i = i + 8
+		wend
+		return __SameAt( UInt64, a, b, count - 8 )
+	elseif count >= 4 then
+		return __SameAt( UInt32, a, b, 0 ) and __SameAt( UInt32, a, b, count - 4 )
+	elseif count >= 2 then
+		return __SameAt( UInt16, a, b, 0 ) and __SameAt( UInt16, a, b, count - 2 )
+	endif
+	return count = 0 or __SameAt( UInt8, a, b, 0 )
+endfunction
+
+' What __FindUnit looks for: one unit, or any of several
+class __IsUnit
+	private var wanted as UInt8
+
+	function __IsUnit( unit as UInt8 )
+		wanted = unit
+	endfunction
+
+	function one( unit as UInt8 ) as Boolean
+		return unit = wanted
+	endfunction
+
+	function lanes( units as std.simd.UInt8x16 ) as std.simd.Booleanx16
+		return units = std.simd.UInt8x16( wanted )
+	endfunction
+endclass
+
+class __IsAnyUnit
+	private var from as Handle
+	private var count as Int64
+
+	unsafe function __IsAnyUnit( from as Handle, count as Int64 )
+		self.from = from
+		self.count = count
+	endfunction
+
+	unsafe function one( unit as UInt8 ) as Boolean
+		for i = 0 to count
+			if unit = __UnitAt( from, i ) then
+				return true
+			endif
+		next
+		return false
+	endfunction
+
+	unsafe function lanes( units as std.simd.UInt8x16 ) as std.simd.Booleanx16
+		var result as std.simd.Booleanx16
+		for i = 0 to count
+			result = result or units = std.simd.UInt8x16( __UnitAt( from, i ) )
+		next
+		return result
+	endfunction
+endclass
+
+' The index of the first of size units, at or after start, that wanted is for,
+' or -1
+unsafe function __FindUnit( from as Handle, size as Int64, wanted, start as Int64 ) as Int64
+	Pre( size >= 0 )
+	Pre( start >= 0, "start {} out of range for size {}", start, size )
+	Post( Result = -1 or ( Result >= start and Result < size ) )
+	var i = start
+	if size < 16 then
+		while i < size
+			if wanted.one( __UnitAt( from, i ) ) then
+				return i
+			endif
+			i = i + 1
+		wend
+		return -1
+	endif
+	while i <= size - 16
+		var found = std.simd.bits( wanted.lanes( __UnitsAt( from, i ) ) )
+		if found <> ( 0 as UInt64 ) then
+			return i + std.math.count_trailing_zeros( found )
+		endif
+		i = i + 16
+		' Further on, 64 at a time until they have one
+		while i <= size - 64
+			var first = wanted.lanes( __UnitsAt( from, i ) ) or wanted.lanes( __UnitsAt( from, i + 16 ) )
+			var second = wanted.lanes( __UnitsAt( from, i + 32 ) ) or wanted.lanes( __UnitsAt( from, i + 48 ) )
+			if std.simd.any( first or second ) then
+				break
+			endif
+			i = i + 64
+		wend
+	wend
+	if i < size then
+		' The last 16, without those that are before i
+		var last = std.simd.bits( wanted.lanes( __UnitsAt( from, size - 16 ) ) ) >> ( i - ( size - 16 ) )
+		if last <> ( 0 as UInt64 ) then
+			return i + std.math.count_trailing_zeros( last )
+		endif
+	endif
+	return -1
+endfunction
+
+' The index of the first place, at or after start, where size units have the
+' count units of text, or -1
+unsafe function __FindText( from as Handle, size as Int64, text as Handle, count as Int64, start as Int64 ) as Int64
+	Pre( size >= 0 and count >= 0 )
+	Pre( start >= 0, "start {} out of range for size {}", start, size )
+	Post( Result = -1 or ( Result >= start and Result <= size - count ) )
+	if start > size or count > size - start then
+		return -1
+	endif
+	if count = 0 then
+		return start
+	endif
+	var first = __IsUnit( __UnitAt( text, 0 ) )
+	var i = start
+	loop
+		i = __FindUnit( from, size - count + 1, first, i )
+		if i < 0 or __SameUnits( std.sys.offset( from, i ), text, count ) then
+			return i
+		endif
+		i = i + 1
+	endloop
+endfunction
+
+function __CompareUnits( lhs as Char8[], rhs as Char8[] ) as Int32
+	var n = 0
+	while n < lhs.size( ) and n < rhs.size( )
+		if lhs[n] < rhs[n] then
+			return -1
+		elseif rhs[n] < lhs[n] then
+			return 1
+		endif
+		n = n + 1
+	wend
+	return lhs.size( ) <=> rhs.size( )
+endfunction
+
+' The text of a command line parameter.  Each unit that is not part of valid
+' UTF-8 becomes U+FFFD, the replacement character.  Valid UTF-8 is kept as it
+' is
+function __DecodeLossy( units as Char8[] ) as String
+	var offset = 0
+	while offset < units.size( )
+		var value as CodePoint
+		var length = __utf8proc_iterate( units, offset, value )
+		if length < 1 then
+			return __ReplaceInvalid( units )
+		endif
+		offset = offset + length
+	wend
+	return String( units )
+endfunction
+
+function __ReplaceInvalid( units as Char8[] ) as String
+	var result as Char8[]
+	result.reserve( units.size( ) )
+	var offset = 0
+	while offset < units.size( )
+		var value as CodePoint
+		var length = __utf8proc_iterate( units, offset, value )
+		if length < 1 then
+			value = &HFFFD as CodePoint
+			length = 1
+		endif
+		__utf8proc_encode_char( value, result )
+		offset = offset + length
+	wend
+	return String( result )
+endfunction
+
+' CodePoint( "a" ).  The string must hold exactly one code point
+function __CodePointOf( text as String ) as CodePoint
+	var points = text.code_points( )
+	if points.size( ) <> 1 then
+		precondition_violation( "text is not exactly one code point" )
+	endif
+	return points[0]
+endfunction
+
+' A user-perceived character, a Unicode extended grapheme cluster.  Most are a
+' single code point, for which rest is empty and owns no storage
+class Char
+	private var first as CodePoint
+	private var rest as CodePoint[]
+
+	function Char( )
+	endfunction
+
+	function Char( value as CodePoint )
+		first = value
+	endfunction
+
+	' The string must hold exactly one Char
+	function Char( text as String )
+		Pre( text.size( ) = 1, "text is not exactly one Char" )
+		var points = text.code_points( )
+		first = points[0]
+		points.remove( 0 )
+		rest = points
+	endfunction
+
+	' For String, which makes sure that the code points are one Char
+	function __Append( value as CodePoint )
+		rest.append( value )
+	endfunction
+
+	function code_points( ) as CodePoint[]
+		var result = { first }
+		result.append_all( rest )
+		return result
+	endfunction
+
+	function code_units( ) as Char8[]
+		var result as Char8[]
+		__utf8proc_encode_char( first, result )
+		foreach value in rest
+			__utf8proc_encode_char( value, result )
+		next
+		return result
+	endfunction
+
+	' The unit of an ASCII Char, or -1
+	function __AsciiUnit( ) as Int64
+		if first >= 128 as CodePoint or not rest.is_empty( ) then
+			return -1
+		endif
+		return ( first as UInt32 ) as Int64
+	endfunction
+
+	function __Compare( other as Char ) as Int32
+		var ascii = 128 as CodePoint
+		if rest.is_empty( ) and other.rest.is_empty( ) then
+			if first = other.first then
+				return 0
+			elseif first < ascii and other.first < ascii then
+				return first <=> other.first
+			endif
+		endif
+		return __CompareUnits( __utf8proc_NFC( code_units( ) ), __utf8proc_NFC( other.code_units( ) ) )
+	endfunction
+
+	operator as String
+		return String( code_units( ) )
+	endoperator
+endclass
+
+' The units of a float, with .0 added to a whole number so that it still reads
+' as a float.  0 units is a precondition violation
+function __FloatUnits( units as Char8[], count as Int64 ) as Char8[]
+	units.resize( count )
+	foreach unit in units
+		' ., e, and the n of inf and nan
+		if unit = 46 as Char8 or unit = 101 as Char8 or unit = 110 as Char8 then
+			return units
+		endif
+	next
+	units.append( 46 as Char8 )
+	units.append( 48 as Char8 )
+	return units
+endfunction
+
+' Where the Chars of a String that is not all ASCII are.  count is how many it
+' has.  starts has the offset of every 64th Char, or nothing when there are 64 or
+' fewer.  The cursor is a Char and its offset: that after the last one used, so
+' that going through the Chars in order does not search for them
+class __CharPlaces
+	var count = 0
+	var starts as Int64[]
+	var cursor = 0
+	var offset = 0
+endclass
+
+' The offset after the Char that starts at offset
+function __CharStop( units as Char8[], offset as Int64 ) as Int64
+	var state = 0 as Int32
+	var previous as CodePoint
+	var stop = offset + __utf8proc_iterate( units, offset, previous )
+	while stop < units.size( )
+		var value as CodePoint
+		var length = __utf8proc_iterate( units, stop, value )
+		if __utf8proc_grapheme_break_stateful( previous, value, state ) then
+			break
+		endif
+		previous = value
+		stop = stop + length
+	wend
+	return stop
+endfunction
+
+function __FindChars( units as Char8[] ) as __CharPlaces
+	var result as __CharPlaces
+	var offset = 0
+	while offset < units.size( )
+		if result.count > 0 and result.count % 64 = 0 then
+			if result.count = 64 then
+				result.starts.append( 0 )
+			endif
+			result.starts.append( offset )
+		endif
+		offset = __CharStop( units, offset )
+		result.count = result.count + 1
+	wend
+	return result
+endfunction
+
+function __CountChars( units as Char8[] ) as Int64
+	var count = 0
+	var offset = 0
+	while offset < units.size( )
+		offset = __CharStop( units, offset )
+		count = count + 1
+	wend
+	return count
+endfunction
+
+' What a String's text_state is for the units: 0 when they are all ASCII, without
+' "\r\n", so that each is a Char, and otherwise 3.  -1 when they are not valid
+' UTF-8
+function __UnitsState( units as Char8[] ) as Int64
+	var state = 0
+	var offset = 0
+	var previous as CodePoint
+	while offset < units.size( )
+		var value as CodePoint
+		var length = __utf8proc_iterate( units, offset, value )
+		if length < 1 then
+			return -1
+		endif
+		if length > 1 or ( previous = 13 as CodePoint and value = 10 as CodePoint ) then
+			state = 3
+		endif
+		previous = value
+		offset = offset + length
+	wend
+	return state
+endfunction
+
+' Whether the units are all ASCII, without "\r\n", so that each is a Char.  Units
+' that are not valid UTF-8 are a precondition violation
+function __CheckUnits( units as Char8[] ) as Boolean
+	var state = __UnitsState( units )
+	if state < 0 then
+		precondition_violation( "text is not valid UTF-8" )
+	endif
+	return state = 0
+endfunction
+
+' The Char that the units are
+function __CharOf( units as Char8[] ) as Char
+	var value as CodePoint
+	var offset = __utf8proc_iterate( units, 0, value )
+	var result = Char( value )
+	while offset < units.size( )
+		offset = offset + __utf8proc_iterate( units, offset, value )
+		result.__Append( value )
+	wend
+	return result
+endfunction
+
+function __CodePointsOf( units as Char8[] ) as CodePoint[]
+	var result as CodePoint[]
+	var offset = 0
+	while offset < units.size( )
+		var value as CodePoint
+		offset = offset + __utf8proc_iterate( units, offset, value )
+		result.append( value )
+	wend
+	return result
+endfunction
+
+' Whether normalizing the units would leave them as they are
+function __IsNormal( units as Char8[] ) as Boolean
+	return __CompareUnits( units, __utf8proc_NFC( units ) ) = 0
+endfunction
+
+' Writes all of the units to a file, which is 1 for standard output, and for
+' __WriteAllLine then a new line.  One write can take only some of them, such as
+' to a pipe, so they write until it is all gone.  FALSE when a write fails.
+' Every print ends in one of these two
+declare function __WriteAll intrinsic "write_units" ( file as Int32, units as Char8[] ) as Boolean
+declare function __WriteAllLine intrinsic "write_line" ( file as Int32, units as Char8[] ) as Boolean
+
+declare function __Malloc lib "c" alias "malloc" ( size as UInt64 ) as Handle
+declare function __Realloc lib "c" alias "realloc" ( memory as Handle, size as UInt64 ) as Handle
+declare function __Free lib "c" alias "free" ( memory as Handle )
+
+' An array of constant units, which are followed by a 0, that does not own them
+declare function __BorrowUnits intrinsic "borrow_units" ( from as Handle, count as Int64 ) as Char8[]
+
+' Text that does not fit in a String: where it is, how many units it has, and how
+' many there is room for without the 0 that follows them.  The highest byte of
+' room is that of __TextStore.  Room for 0 units is that of a literal, whose
+' units are constants that the String does not own
+class __HeapText layout c
+	private var memory as Handle
+	var count as Int64
+	var room as UInt64
+
+	unsafe function data( ) as Handle
+		return memory
+	endfunction
+
+	unsafe function set_data( h as Handle )
+		memory = h
+	endfunction
+endclass
+
+' Up to 22 units and the 0 that follows them, or a __HeapText.  The last byte has
+' 1 for a __HeapText, 2 * the number of units when they are here, and 64 * state:
+'   0  All ASCII, without "\r\n", so each unit is a Char
+'   1  In normalization form C, so that the units are compared as they are
+'   2  Not normalized
+'   3  Not known, which any text can be, and is then only slower
+' All 0 is the empty text.  What is after the units that are here is always 0,
+' so that comparing two texts can compare the words
+class __TextStore layout union
+	var text as Char8[const 24]
+	var bytes as UInt8[const 24]
+	var words as UInt64[const 3]
+	var heap as __HeapText
+endclass
+
+' The remainder of the last word divided by it is the word without the state
+private const __WithoutState = 4611686018427387904 as UInt64
+
+' Text, stored as valid UTF-8.  Its elements are Chars.
+'
+' The compiler makes the Strings of literals itself, as constants, and reads the
+' units of others, so it knows what store has.  Literals that are all ASCII are
+' in read-only memory, so no function that only reads a String can change
+' anything while its state is 0
+class String unsafe sendable
+	private var store as __TextStore
+	' It is on the heap to keep Strings small, and only made for text that is not
+	' ASCII, once its Chars are asked for
+	private cache var places as __Boxed( of __CharPlaces )
+
+	function String( )
+	endfunction
+
+	unsafe function String( other as String )
+		var room = other.store.words[2]
+		if ( room >> 56 ) % 2 = 0 or room % 72057594037927936 = 0 then
+			' In the object, or a literal's
+			store.words = other.store.words
+		else
+			set_units( std.sys.view( Char8, other.store.heap.data( ), other.store.heap.count ), other.text_state( ) )
+		endif
+	endfunction
+
+	unsafe function ~String( )
+		var room = store.words[2]
+		if ( room >> 56 ) % 2 <> 0 and room % 72057594037927936 <> 0 then
+			__Free( store.heap.data( ) )
+		endif
+	endfunction
+
+	' Numbers and Booleans as text, e.g. 5 AS String.  Integers are in decimal,
+	' such as -42.  Floats are the shortest text that reads back as the same
+	' value, such as 0.1, 2.0, 1e+16, inf, -inf or nan
+	unsafe function String( value as Int64 )
+		if value < 0 then
+			' The most negative value has no positive Int64, but value + 1 does
+			set_decimal( ( ( -( value + 1 ) ) as UInt64 ) + 1, 1 )
+		else
+			set_decimal( value as UInt64, 0 )
+		endif
+	endfunction
+
+	unsafe function String( value as UInt64 )
+		set_decimal( value, 0 )
+	endfunction
+
+	unsafe function String( of T )( value as T ) where T is Int128 or T is UInt128
+		var negative = value < ( 0 as T )
+		var rest = 0 as UInt128
+		if negative then
+			rest = ( -( value + ( 1 as T ) ) ) as UInt128 + ( 1 as UInt128 )
+		else
+			rest = value as UInt128
+		endif
+		' From the last digit, 19 at a time, as a UInt64 is faster to divide
+		var units = Char8[40]
+		var at = 40
+		const chunk = UInt128( 10000000000000000000 )
+		while rest >= chunk
+			var part = ( rest % chunk ) as UInt64
+			rest = rest / chunk
+			for n = 0 to 19
+				at = at - 1
+				units[at] = ( part % 10 + 48 ) as Char8
+				part = part / 10
+			next
+		wend
+		var first = rest as UInt64
+		repeat
+			at = at - 1
+			units[at] = ( first % 10 + 48 ) as Char8
+			first = first / 10
+		until first = 0
+		if negative then
+			at = at - 1
+			units[at] = 45 as Char8
+		endif
+		set_units( units.slice( at ), 0 )
+	endfunction
+
+	unsafe function String( value as Float64 )
+		var buffer = Char8[32]
+		set_units( __FloatUnits( buffer, __Float64ToChars( value, buffer, 32 ) ), 0 )
+	endfunction
+
+	unsafe function String( value as Float32 )
+		var buffer = Char8[32]
+		set_units( __FloatUnits( buffer, __Float32ToChars( value, buffer, 32 ) ), 0 )
+	endfunction
+
+	' true or false
+	unsafe function String( value as Boolean )
+		if value then
+			append( "true" )
+		else
+			append( "false" )
+		endif
+	endfunction
+
+	' Units that are not valid UTF-8 are a precondition violation
+	unsafe function String( units as Char8[] )
+		if __CheckUnits( units ) then
+			set_units( units, 0 )
+		else
+			set_units( units, 3 )
+		endif
+	endfunction
+
+	' The text whose UTF-8 is the bytes.  Bytes that are not valid UTF-8 are a
+	' precondition violation; std.try_decode_utf8 is for those that might not be
+	unsafe function String( bytes as Byte[] )
+		var units = std.sys.view( Char8, std.sys.handle_of( bytes ), bytes.size( ) )
+		if __CheckUnits( units ) then
+			set_units( units, 0 )
+		else
+			set_units( units, 3 )
+		endif
+	endfunction
+
+	' For a new String.  Whether the bytes are valid UTF-8, which it then has
+	unsafe function __Decode( bytes as Byte[] ) as Boolean
+		var units = std.sys.view( Char8, std.sys.handle_of( bytes ), bytes.size( ) )
+		var state = __UnitsState( units )
+		if state < 0 then
+			return false
+		endif
+		set_units( units, state )
+		return true
+	endfunction
+
+	' For a new String.  Every UInt64 has at most 20 digits, which fit in it
+	private unsafe function set_decimal( magnitude as UInt64, sign as Int64 )
+		' The digits come out last first, so they are counted before
+		var length = sign + 1
+		var rest = magnitude
+		while rest >= 10
+			rest = rest / 10
+			length = length + 1
+		wend
+		var data = std.sys.handle_to( store.bytes )
+		if sign = 1 then
+			std.sys.store( data, 45 as Char8 )
+		endif
+		var at = length - 1
+		rest = magnitude
+		repeat
+			std.sys.store( std.sys.offset( data, at ), ( rest % 10 + 48 ) as Char8 )
+			rest = rest / 10
+			at = at - 1
+		until rest = 0
+		store.bytes[23] = ( length * 2 ) as UInt8
+	endfunction
+
+	' For a new String, which gets no more room than it needs
+	private unsafe function set_units( units as Char8[], state as Int64 )
+		var count = units.size( )
+		if count <= 22 then
+			copy_to_handle( units, std.sys.handle_to( store.bytes ) )
+			store.bytes[23] = ( count * 2 + state * 64 ) as UInt8
+			return
+		endif
+		var data = __Malloc( count as UInt64 + 1 )
+		if is_null( data ) then
+			precondition_violation( "out of memory" )
+		endif
+		copy_to_handle( units, data )
+		std.sys.store( std.sys.offset( data, count ), 0 as Char8 )
+		store.heap.set_data( data )
+		store.heap.count = count
+		store.heap.room = count as UInt64 + ( ( 1 + state * 64 ) as UInt64 << 56 )
+	endfunction
+
+	' Whether the units of both are in the objects
+	private unsafe function both_here( other as String ) as Boolean
+		return ( store.bytes[23] | other.store.bytes[23] ) % 2 = 0
+	endfunction
+
+	' The number of units, and where they are
+	private unsafe function unit_count( ) as Int64
+		var last = store.bytes[23]
+		if last % 2 = 0 then
+			return ( last / 2 % 32 ) as Int64
+		endif
+		return store.heap.count
+	endfunction
+
+	private unsafe function first_unit( ) as Handle
+		if store.bytes[23] % 2 = 0 then
+			return std.sys.handle_of( store.bytes )
+		endif
+		return store.heap.data( )
+	endfunction
+
+	private unsafe function text_state( ) as Int64
+		return ( store.bytes[23] / 64 ) as Int64
+	endfunction
+
+	' Sets the number of units, which are at first and there is room for, and what
+	' is known of them
+	private unsafe function set_length( first as Handle, count as Int64, state as Int64 )
+		std.sys.store( std.sys.offset( first, count ), 0 as Char8 )
+		if store.bytes[23] % 2 = 0 then
+			store.bytes[23] = ( count * 2 + state * 64 ) as UInt8
+			return
+		endif
+		store.heap.count = count
+		' Only written when it changes, as room is read next and would wait for it
+		var last = ( 1 + state * 64 ) as UInt8
+		if store.bytes[23] <> last then
+			store.bytes[23] = last
+		endif
+	endfunction
+
+	' Where the units are, once they can be changed and there is room for count
+	private unsafe function make_room( count as Int64 ) as Handle
+		if store.bytes[23] % 2 = 0 then
+			if count <= 22 then
+				return std.sys.handle_to( store.bytes )
+			endif
+		elseif count <= ( store.heap.room % 72057594037927936 ) as Int64 then
+			return store.heap.data( )
+		endif
+		return grow( count )
+	endfunction
+
+	private cold unsafe function grow( count as Int64 ) as Handle
+		var last = store.bytes[23]
+		var old = first_unit( )
+		var size = unit_count( )
+		var room = 0
+		if last % 2 <> 0 then
+			room = ( store.heap.room % 72057594037927936 ) as Int64
+		endif
+		' Text that has grown is likely to grow again
+		var larger = std.math.max( std.math.max( room * 2, count ), 63 )
+		var data as Handle
+		if room > 1024 then
+			data = __Realloc( old, larger as UInt64 + 1 )
+		else
+			' Quicker for small blocks
+			data = __Malloc( larger as UInt64 + 1 )
+		endif
+		if is_null( data ) then
+			precondition_violation( "out of memory" )
+		endif
+		if room <= 1024 then
+			copy_to_handle( std.sys.view( Char8, old, size ), data )
+			if room > 0 then
+				__Free( old )
+			endif
+		endif
+		store.heap.set_data( data )
+		store.heap.count = size
+		store.heap.room = larger as UInt64 + ( ( last / 64 * 64 + 1 ) as UInt64 << 56 )
+		return data
+	endfunction
+
+	' The number of Chars
+	unsafe function size( ) as Int64
+		if text_state( ) = 0 then
+			return unit_count( )
+		elseif __HasBoxed( places ) then
+			return places.value.count
+		endif
+		return count_chars( )
+	endfunction
+
+	private cold unsafe function count_chars( ) as Int64
+		if not __HasBoxed( places ) then
+			if unit_count( ) <= 22 then
+				' Quicker than keeping it
+				return __CountChars( std.sys.view( Char8, first_unit( ), unit_count( ) ) )
+			endif
+			places.value = __FindChars( std.sys.view( Char8, first_unit( ), unit_count( ) ) )
+		endif
+		return places.value.count
+	endfunction
+
+	unsafe function code_units( ) as Char8[]
+		if store.bytes[23] % 2 <> 0 and store.heap.room % 72057594037927936 = 0 then
+			return __BorrowUnits( store.heap.data( ), store.heap.count )
+		endif
+		return std.sys.view( Char8, first_unit( ), unit_count( ) )
+	endfunction
+
+	' The bytes of its UTF-8
+	unsafe operator as Byte[]
+		return std.sys.view( Byte, first_unit( ), unit_count( ) )
+	endoperator
+
+	' std.numeric.from_chars for a String, where start and the count are in Chars
+	unsafe function __FromChars( value mutable, start as Int64 ) as std.numeric.ParseResult
+		Pre( start >= 0 and start <= size( ), "start {} out of range for size {}", start, size( ) )
+		if text_state( ) = 0 then
+			return std.numeric.__FromUnits( std.sys.view( Char8, first_unit( ), unit_count( ) ), value, start )
+		endif
+		' Each Char of a number is one unit.  A Char with more, such as a digit
+		' with an accent, ends it
+		var number as Char8[]
+		for n = start to size( )
+			var unit = self[n].code_units( )
+			if unit.size( ) <> 1 or not std.numeric.__InNumber( unit[0] ) then
+				break
+			endif
+			number.append( unit[0] )
+		next
+		return std.numeric.__FromUnits( number, value, 0 )
+	endfunction
+
+	' Where the units are, until the text changes or ends, and how many
+	unsafe function __FirstUnit( ) as Handle
+		return first_unit( )
+	endfunction
+
+	function __UnitCount( ) as Int64
+		return unit_count( )
+	endfunction
+
+	' Calls work with the units, which are not copied as those of code_units( ) are
+	unsafe function read( of F )( work as F )
+		work( std.sys.view( Char8, first_unit( ), unit_count( ) ) )
+	endfunction
+
+	unsafe function code_points( ) as CodePoint[]
+		return __CodePointsOf( std.sys.view( Char8, first_unit( ), unit_count( ) ) )
+	endfunction
+
+	unsafe function append( other as String )
+		var count = other.unit_count( )
+		if store.bytes[23] = 1 and other.store.bytes[23] < 64 then
+			' Both are ASCII, and this one is on the heap.  With room for it, only
+			' the units and count are written
+			var size = store.heap.count
+			var room = ( store.heap.room % 72057594037927936 ) as Int64
+			var data = std.sys.offset( store.heap.data( ), size )
+			if other.store.bytes[23] % 2 = 0 then
+				if size + 24 <= room and other.store.bytes[0] <> 10 then
+					' The whole of store is quicker to copy than a number of units that
+					' is not known.  What is past them is not used
+					copy_to_handle( other.store.words, data )
+					std.sys.store( std.sys.offset( data, count ), 0 as UInt8 )
+					store.heap.count = size + count
+					return
+				endif
+			elseif size + count <= room then
+				var from = other.store.heap.data( )
+				if std.sys.view( UInt8, from, 1 )[0] <> 10 then
+					copy_to_handle( std.sys.view( UInt8, from, count ), data )
+					std.sys.store( std.sys.offset( data, count ), 0 as UInt8 )
+					store.heap.count = size + count
+					return
+				endif
+			endif
+		endif
+		append_units( other.first_unit( ), count, other.text_state( ) )
+	endfunction
+
+	unsafe function append( value as Char )
+		var unit = value.__AsciiUnit( )
+		' "\r\n" is one Char
+		if unit >= 0 and unit <> 10 and store.bytes[23] < 64 then
+			var size = unit_count( )
+			var data = make_room( size + 1 )
+			std.sys.store( std.sys.offset( data, size ), unit as UInt8 )
+			set_length( data, size + 1, 0 )
+		else
+			append( value as String )
+		endif
+	endfunction
+
+	private cold unsafe function append_units( from as Handle, count as Int64, known as Int64 )
+		var size = unit_count( )
+		var state = 0
+		if text_state( ) <> 0 or known <> 0 then
+			state = 3
+			forget_chars( )
+		endif
+		var data = make_room( size + count )
+		if size > 0 and count > 0 then
+			' "\r\n" is one Char
+			if std.sys.view( UInt8, from, 1 )[0] = 10 then
+				if std.sys.view( UInt8, std.sys.offset( data, size - 1 ), 1 )[0] = 13 then
+					state = 3
+				endif
+			endif
+		endif
+		copy_to_handle( std.sys.view( UInt8, from, count ), std.sys.offset( data, size ) )
+		set_length( data, size + count, state )
+	endfunction
+
+	private cold function forget_chars( )
+		places = __Boxed( of __CharPlaces )( )
+	endfunction
+
+	unsafe operator []( index as Int64 ) as Char
+		if text_state( ) = 0 then
+			return Char( ( std.sys.view( UInt8, first_unit( ), unit_count( ) )[index] as UInt32 ) as CodePoint )
+		endif
+		return char_at( index )
+	endoperator
+
+	' [] of text that is not all ASCII
+	private cold unsafe function char_at( index as Int64 ) as Char
+		var start = start_of( index )
+		var stop = __CharStop( std.sys.view( Char8, first_unit( ), unit_count( ) ), start )
+		if __HasBoxed( places ) then
+			places.value.cursor = index + 1
+			places.value.offset = stop
+		endif
+		return __CharOf( std.sys.view( Char8, std.sys.offset( first_unit( ), start ), stop - start ) )
+	endfunction
+
+	unsafe operator []=( index as Int64, value as Char )
+		var start = index
+		var stop = index + 1
+		var size = unit_count( )
+		if text_state( ) <> 0 then
+			start = start_of( index )
+			stop = __CharStop( std.sys.view( Char8, first_unit( ), size ), start )
+		elseif index < 0 or index >= size then
+			__index_violation( index, size )
+		endif
+		var units = value.code_units( )
+		var count = units.size( )
+		var larger = size - ( stop - start ) + count
+		var data = make_room( std.math.max( size, larger ) )
+		copy_to_handle( std.sys.view( Char8, std.sys.offset( data, stop ), size - stop ), std.sys.offset( data, start + count ) )
+		copy_to_handle( units, std.sys.offset( data, start ) )
+		' A new "\r" or "\n" could be part of "\r\n"
+		var state = 0
+		if text_state( ) <> 0 or count > 1 or units[0] >= 128 as Char8 or units[0] = 13 as Char8 or units[0] = 10 as Char8 then
+			state = 3
+			forget_chars( )
+		endif
+		set_length( data, larger, state )
+		' What is after the units in the object is always 0
+		if store.bytes[23] % 2 = 0 then
+			for n = larger to size
+				store.bytes[n] = 0
+			next
+		endif
+	endoperator
+
+	' The offset of a Char's first unit, in text that is not all ASCII
+	private unsafe function start_of( index as Int64 ) as Int64
+		if not __HasBoxed( places ) and unit_count( ) > 8 then
+			places.value = __FindChars( std.sys.view( Char8, first_unit( ), unit_count( ) ) )
+		endif
+		if index < 0 or index >= size( ) then
+			__index_violation( index, size( ) )
+		endif
+		var at = 0
+		var offset = 0
+		if __HasBoxed( places ) then
+			if index >= 64 then
+				at = index - index % 64
+				offset = places.value.starts[index / 64]
+			endif
+			if places.value.cursor > at and places.value.cursor <= index then
+				at = places.value.cursor
+				offset = places.value.offset
+			endif
+		endif
+		while at < index
+			offset = __CharStop( std.sys.view( Char8, first_unit( ), unit_count( ) ), offset )
+			at = at + 1
+		wend
+		return offset
+	endfunction
+
+	' The units with canonically equivalent text written the same way
+	private unsafe function normalized( ) as Char8[]
+		if is_normal( ) then
+			return code_units( )
+		endif
+		return __utf8proc_NFC( std.sys.view( Char8, first_unit( ), unit_count( ) ) )
+	endfunction
+
+	' Whether normalized( ) would be the units.  Most text is, and finding out
+	' takes as long as normalizing it, so that is only done once
+	private unsafe function is_normal( ) as Boolean
+		if text_state( ) = 3 then
+			find_normal( )
+		endif
+		return text_state( ) < 2
+	endfunction
+
+	' What is known of the text is not part of it, as with a CACHE VAR, so this
+	' does not change the String and writes to it with handle_of
+	private cold unsafe function find_normal( )
+		var known = 2
+		if __IsNormal( std.sys.view( Char8, first_unit( ), unit_count( ) ) ) then
+			known = 1
+		endif
+		var last = ( store.bytes[23] % 64 ) as Int64 + known * 64
+		std.sys.store( std.sys.offset( std.sys.handle_of( store.bytes ), 23 ), last as UInt8 )
+	endfunction
+
+	' Writes the text and a new line to a file, without copying it.  Gives FALSE
+	' when it fails
+	unsafe function __WriteLine( file as Int32 ) as Boolean
+		return __WriteAllLine( file, std.sys.view( Char8, first_unit( ), unit_count( ) ) )
+	endfunction
+
+	' Writes the units, with no new line, as __WriteLine does
+	unsafe function __Write( file as Int32 ) as Boolean
+		return __WriteAll( file, std.sys.view( Char8, first_unit( ), unit_count( ) ) )
+	endfunction
+
+	' Writes the units to a C FILE *.  Gives FALSE when it fails
+	unsafe function __WriteTo( file as Handle ) as Boolean
+		var count = unit_count( ) as UInt64
+		return count = 0 or __FWriteUnits( std.sys.view( Char8, first_unit( ), unit_count( ) ), 1, count, file ) = count
+	endfunction
+
+	' Whether they are equal, which is quicker to find than their order
+	unsafe function __Same( other as String ) as Boolean
+		if is_normal( ) and other.is_normal( ) then
+			if both_here( other ) then
+				return ( store.words[0] ^ other.store.words[0] ) | ( store.words[1] ^ other.store.words[1] ) | ( ( store.words[2] ^ other.store.words[2] ) % __WithoutState ) = 0
+			endif
+			var count = unit_count( )
+			return count = other.unit_count( ) and __CompareAt( first_unit( ), count, other.first_unit( ), count ) = 0
+		endif
+		return __Compare( other ) = 0
+	endfunction
+
+	' Whether the text is count units, which are all ASCII
+	unsafe function __IsText( units as Handle, count as Int64 ) as Boolean
+		if is_normal( ) then
+			return unit_count( ) = count and __SameUnits( first_unit( ), units, count )
+		endif
+		' A few characters that are not ASCII are the same as ones that are
+		return __CompareUnits( normalized( ), std.sys.view( Char8, units, count ) ) = 0
+	endfunction
+
+	' Texts that are equal have the same normalized units
+	unsafe function __Hash( ) as UInt64
+		if is_normal( ) then
+			return __HashUnits( first_unit( ), unit_count( ) )
+		endif
+		var units = normalized( )
+		return __HashUnits( std.sys.handle_of( units ), units.size( ) )
+	endfunction
+
+	unsafe function __Compare( other as String ) as Int32
+		if is_normal( ) and other.is_normal( ) then
+			if both_here( other ) then
+				' Both are here, with 0 after their units.  As numbers with the first
+				' unit highest they are in the order of the text, then of its size
+				if store.words[0] <> other.store.words[0] then
+					return __ByteSwap( store.words[0] ) <=> __ByteSwap( other.store.words[0] )
+				elseif store.words[1] <> other.store.words[1] then
+					return __ByteSwap( store.words[1] ) <=> __ByteSwap( other.store.words[1] )
+				endif
+				return __ByteSwap( store.words[2] % __WithoutState ) <=> __ByteSwap( other.store.words[2] % __WithoutState )
+			endif
+			return __CompareAt( first_unit( ), unit_count( ), other.first_unit( ), other.unit_count( ) )
+		endif
+		return __CompareUnits( normalized( ), other.normalized( ) )
+	endfunction
+endclass
+
+operator +( lhs as String, rhs as String ) precedence 4 as String
+	var result = lhs
+	result.append( rhs )
+	return result
+endoperator
+
+operator +( lhs as String, rhs as Char ) precedence 4 as String
+	var result = lhs
+	result.append( rhs )
+	return result
+endoperator
+
+operator <=>( lhs as String, rhs as String ) precedence 9 as Int32
+	return lhs.__Compare( rhs )
+endoperator
+
+operator =( lhs as String, rhs as String ) precedence 10 as Boolean
+	return lhs.__Same( rhs )
+endoperator
+
+operator <>( lhs as String, rhs as String ) precedence 10 as Boolean
+	return not lhs.__Same( rhs )
+endoperator
+
+operator <( lhs as String, rhs as String ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) < 0
+endoperator
+
+operator <=( lhs as String, rhs as String ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) <= 0
+endoperator
+
+operator >( lhs as String, rhs as String ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) > 0
+endoperator
+
+operator >=( lhs as String, rhs as String ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) >= 0
+endoperator
+
+operator <=>( lhs as Char, rhs as Char ) precedence 9 as Int32
+	return lhs.__Compare( rhs )
+endoperator
+
+operator =( lhs as Char, rhs as Char ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) = 0
+endoperator
+
+operator <>( lhs as Char, rhs as Char ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) <> 0
+endoperator
+
+operator <( lhs as Char, rhs as Char ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) < 0
+endoperator
+
+operator <=( lhs as Char, rhs as Char ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) <= 0
+endoperator
+
+operator >( lhs as Char, rhs as Char ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) > 0
+endoperator
+
+operator >=( lhs as Char, rhs as Char ) precedence 10 as Boolean
+	return lhs.__Compare( rhs ) >= 0
+endoperator

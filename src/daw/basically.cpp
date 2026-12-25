@@ -353,6 +353,8 @@ int main( int argc, char **argv ) {
 		                                       check_options.target_os );
 		check_options.has_feature = daw::basically::compile::feature_test( options );
 		compile_options.has_avx = check_options.has_feature( "avx" ).value_or( false );
+		compile_options.has_ssse3 = check_options.has_feature( "ssse3" ).value_or( false );
+		compile_options.has_simd128 = check_options.has_feature( "simd128" ).value_or( false );
 		check_options.abi_alignment = [&]( daw::basically::check::program const &prog,
 		                                  daw::basically::check::TypePtr type ) {
 			return daw::basically::compile::abi_alignment( prog, type, compile_options.data_layout );

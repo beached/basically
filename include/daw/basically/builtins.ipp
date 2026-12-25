@@ -17,14 +17,60 @@
 
 namespace daw::basically::builtins {
 	namespace {
-		// The prelude is Basically source in lib/prelude.bas, parsed before user
+		// The prelude is Basically source in lib/prelude/*.bas, parsed before user
 		// code. The lib directory is passed to the compiler via --embed-dir
-		inline constexpr char prelude_source[] = {
-#embed <prelude.bas>
+		inline constexpr char prelude_core_source[] = {
+#embed <prelude/core.bas>
+		};
+		inline constexpr char prelude_text_source[] = {
+#embed <prelude/text.bas>
+		};
+		inline constexpr char prelude_zmij_source[] = {
+#embed <prelude/zmij.bas>
+		};
+		inline constexpr char prelude_io_source[] = {
+#embed <prelude/io.bas>
+		};
+		inline constexpr char prelude_numeric_source[] = {
+#embed <prelude/numeric.bas>
+		};
+		inline constexpr char prelude_files_source[] = {
+#embed <prelude/files.bas>
+		};
+		inline constexpr char prelude_optional_source[] = {
+#embed <prelude/optional.bas>
+		};
+		inline constexpr char prelude_integers_source[] = {
+#embed <prelude/integers.bas>
+		};
+		inline constexpr char prelude_bits_source[] = {
+#embed <prelude/bits.bas>
+		};
+		inline constexpr char prelude_hash_source[] = {
+#embed <prelude/hash.bas>
+		};
+		inline constexpr char prelude_errors_source[] = {
+#embed <prelude/errors.bas>
 		};
 
-		inline constexpr daw::string_view prelude_sv =
-		  daw::string_view( prelude_source, sizeof( prelude_source ) );
+		struct prelude_file {
+			std::string_view file;
+			std::string_view source;
+		};
+
+		inline constexpr auto prelude_files = std::array{
+		  prelude_file{ "core.bas", { prelude_core_source, sizeof( prelude_core_source ) } },
+		  prelude_file{ "text.bas", { prelude_text_source, sizeof( prelude_text_source ) } },
+		  prelude_file{ "zmij.bas", { prelude_zmij_source, sizeof( prelude_zmij_source ) } },
+		  prelude_file{ "io.bas", { prelude_io_source, sizeof( prelude_io_source ) } },
+		  prelude_file{ "numeric.bas", { prelude_numeric_source, sizeof( prelude_numeric_source ) } },
+		  prelude_file{ "files.bas", { prelude_files_source, sizeof( prelude_files_source ) } },
+		  prelude_file{ "optional.bas", { prelude_optional_source, sizeof( prelude_optional_source ) } },
+		  prelude_file{ "integers.bas", { prelude_integers_source, sizeof( prelude_integers_source ) } },
+		  prelude_file{ "bits.bas", { prelude_bits_source, sizeof( prelude_bits_source ) } },
+		  prelude_file{ "hash.bas", { prelude_hash_source, sizeof( prelude_hash_source ) } },
+		  prelude_file{ "errors.bas", { prelude_errors_source, sizeof( prelude_errors_source ) } } };
+		static_assert( prelude_files.size( ) == ast::prelude_file_count );
 
 		// The libraries that a program has to import, in lib/std
 		inline constexpr char hash_map_source[] = {

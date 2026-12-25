@@ -57,7 +57,7 @@ endforeach()
 
 # Debug information names the installed prelude
 run( "${compiler}" -g --emit-llvm -o - program.bas )
-string( FIND "${out}" "directory: \"${WORK_DIR}/moved/lib/basically\"" found )
+string( FIND "${out}" "directory: \"${WORK_DIR}/moved/lib/basically/prelude\"" found )
 if( found EQUAL -1 )
 	message( FATAL_ERROR "The debug information does not name the installed prelude" )
 endif()

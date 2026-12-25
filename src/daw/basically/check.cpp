@@ -259,7 +259,7 @@ namespace daw::basically::check::detail {
 
 namespace daw::basically::check {
 	bool is_view_function( ast::ASTNodeStatementFunctionUser const *f ) {
-		return f and f->file == ast::SourceFile::Prelude and f->name == "std.sys.view";
+		return f and ast::is_prelude( f->file ) and f->name == "std.sys.view";
 	}
 
 	ast::ASTNodeExpressionFunctionCall const *view_call( ast::ASTNodeExpression const *e ) {

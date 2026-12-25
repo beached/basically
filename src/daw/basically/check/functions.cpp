@@ -394,6 +394,23 @@ namespace daw::basically::check::detail {
 			                      f.name, shown( 0 ) ) );
 			return give( prog.types.get( name == "bits" ? "UInt64" : "Boolean" ) );
 		}
+		if( name == "swizzle" ) {
+			count( 2, "a byte vector and an index vector" );
+			auto const table = type_of( 0 );
+			auto const indices = type_of( 1 );
+			auto const u8 = prog.types.get( "UInt8" );
+			auto const i8 = prog.types.get( "Int8" );
+			bool const table_ok = table and is_vector( table ) and not is_mask( table ) and
+			                      ( lane_type( table ) == u8 or lane_type( table ) == i8 );
+			bool const indices_ok = indices and is_vector( indices ) and not is_mask( indices ) and
+			                        lane_type( indices ) == u8 and table_ok and
+			                        get_type_info( indices ).lanes == get_type_info( table ).lanes;
+			fail_if( not( table_ok and indices_ok ),
+			         std::format( "{} needs a UInt8 or Int8 vector and a UInt8 vector with as many "
+			                      "lanes, not a {} and a {}",
+			                      f.name, shown( 0 ), shown( 1 ) ) );
+			return give( table );
+		}
 		if( name == "store" ) {
 			count( 3, "a vector, an array and an index" );
 			auto const value = type_of( 0 );

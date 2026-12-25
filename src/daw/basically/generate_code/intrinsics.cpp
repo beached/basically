@@ -12,6 +12,7 @@
 #include "daw/basically/compile/generate_code_state.h"
 
 #include <llvm/IR/IntrinsicsAArch64.h>
+#include <llvm/IR/IntrinsicsWebAssembly.h>
 #include <llvm/IR/IntrinsicsX86.h>
 #include <llvm/IR/CFG.h>
 #include <llvm/IR/DataLayout.h>
@@ -252,6 +253,47 @@ namespace daw::basically::ast {
 			return std::nullopt;
 		}
 
+		/// std.simd.swizzle: lane i is table[indices[i]] when indices[i] < lanes, else 0
+		[[nodiscard]] llvm::Value *swizzle_bytes( compile::generate_code_state &state,
+		                                          llvm::Value *table, llvm::Value *indices ) {
+			auto &b = state.builder;
+			auto *vec_ty = llvm::cast<llvm::FixedVectorType>( table->getType( ) );
+			unsigned const lanes = vec_ty->getNumElements( );
+			auto const arch = llvm::Triple( state.module->getTargetTriple( ) ).getArch( );
+			if( lanes == 16U ) {
+				if( ( arch == llvm::Triple::x86_64 or arch == llvm::Triple::x86 ) and state.has_ssse3 ) {
+					// pshufb zeroes when bit 7 is set; map any index >= 16 to >= 128
+					auto *oob = b.CreateICmpUGE( indices, llvm::ConstantInt::get( vec_ty, 16 ) );
+					auto *mask = b.CreateOr( indices, b.CreateSExt( oob, vec_ty ) );
+					return b.CreateIntrinsic( llvm::Intrinsic::x86_ssse3_pshuf_b_128, { }, { table, mask } );
+				}
+				if( arch == llvm::Triple::aarch64 ) {
+					return b.CreateIntrinsic( llvm::Intrinsic::aarch64_neon_tbl1, { vec_ty }, { table, indices } );
+				}
+				if( ( arch == llvm::Triple::wasm32 or arch == llvm::Triple::wasm64 ) and state.has_simd128 ) {
+					return b.CreateIntrinsic( llvm::Intrinsic::wasm_swizzle, { }, { table, indices } );
+				}
+			}
+			// Portable fallback for any target or width
+			auto *i8 = b.getInt8Ty( );
+			auto *zero_i8 = llvm::ConstantInt::get( i8, 0 );
+			auto *limit = llvm::ConstantInt::get( i8, lanes );
+			auto *arr_ty = llvm::ArrayType::get( i8, lanes );
+			auto *slot = state.create_local( arr_ty, "swizzle.table" );
+			b.CreateAlignedStore( table, slot, llvm::Align( 1 ) );
+			llvm::Value *result = llvm::PoisonValue::get( vec_ty );
+			for( unsigned i = 0; i < lanes; ++i ) {
+				auto *idx = b.CreateExtractElement( indices, i );
+				auto *in_range = b.CreateICmpULT( idx, limit );
+				auto *clamped = b.CreateSelect( in_range, idx, zero_i8 );
+				auto *ptr = b.CreateInBoundsGEP(
+				  arr_ty, slot, { b.getInt32( 0 ), b.CreateZExt( clamped, b.getInt32Ty( ) ) } );
+				auto *val = b.CreateSelect( in_range, b.CreateLoad( i8, ptr ), zero_i8 );
+				result = b.CreateInsertElement( result, val, i );
+			}
+			return result;
+		}
+
 		/// std.math.reciprocal_sqrt_estimate of a Float32 or a vector of them
 		[[nodiscard]] llvm::Value *reciprocal_sqrt_estimate( compile::generate_code_state &state,
 		                                                     llvm::Value *value ) {
@@ -474,6 +516,9 @@ namespace daw::basically::ast {
 					mask = b.CreateVectorReverse( mask );
 				}
 				return give( b.CreateZExt( b.CreateBitCast( mask, b.getIntNTy( lanes ) ), b.getInt64Ty( ) ) );
+			}
+			if( name == "swizzle" ) {
+				return give( swizzle_bytes( state, arg( 0 ), arg( 1 ) ) );
 			}
 			if( name == "store" ) {
 				auto const array_t = f.params[1]->checked_type;

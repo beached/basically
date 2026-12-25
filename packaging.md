@@ -53,7 +53,7 @@ basically-<version>-Linux/
 │   └── basically                 # Compiler binary (-O3 -g)
 ├── lib/
 │   └── basically/
-│       ├── prelude.bas           # Language prelude
+│       ├── prelude/              # Language prelude (*.bas)
 │       ├── std/                  # Standard library (.bas)
 │       ├── libbasically_runtime.a
 │       ├── libbasically_runtime.so

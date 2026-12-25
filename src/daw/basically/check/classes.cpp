@@ -270,18 +270,18 @@ namespace daw::basically::check::detail {
 		class_instances.push_back( class_instance{ t, depth, impl::error_location, false } );
 		use_instance( class_instances.size( ) - 1U );
 		collect_class( ci );
-		if( generic.name == "__Maybe" and generic.file == ast::SourceFile::Prelude ) {
+		if( generic.name == "__Maybe" and ast::is_prelude( generic.file ) ) {
 			daw_fail_if( ci.members.size( ) != 2, "Unexpected members of __Maybe" );
 			ci.present = ci.members[0];
 			ci.maybe = ci.members[1];
 		}
-		if( generic.name == "__Boxed" and generic.file == ast::SourceFile::Prelude ) {
+		if( generic.name == "__Boxed" and ast::is_prelude( generic.file ) ) {
 			daw_fail_if( ci.members.size( ) != 1, "Unexpected members of __Boxed" );
 			ci.maybe = ci.members[0];
 			ci.is_boxed = true;
 		}
 		if( ( generic.name == "View" or generic.name == "MutableView" ) and
-		    generic.file == ast::SourceFile::Prelude ) {
+		    ast::is_prelude( generic.file ) ) {
 			daw_fail_if( types.size( ) != 1, "View expects one type argument" );
 			auto const viewed = types[0];
 			bool const is_mut = generic.name == "MutableView";

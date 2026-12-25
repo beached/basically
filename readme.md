@@ -1586,7 +1586,7 @@ endfunction
 | `bin/basically` | The compiler |
 | `lib/basically/*.a` | utf8proc, the runtime library and the C++ library it uses, which are linked into programs |
 | `lib/basically/*.so` | utf8proc and the runtime library, for working out constants while compiling and for `--shared-runtime` |
-| `lib/basically/prelude.bas`, `lib/basically/std` | The source of the prelude and of the [libraries that come with the compiler](#standard-library), for debuggers |
+| `lib/basically/prelude`, `lib/basically/std` | The source of the prelude and of the [libraries that come with the compiler](#standard-library), for debuggers |
 | `lib/basically/libraries` | Not made by installing.  [Libraries](#libraries) put here can be imported by any program |
 | `share/doc/basically` | `readme.md` and `LICENSE` |
 | `share/basically` | `examples/` and `tests/` |
@@ -1596,11 +1596,11 @@ endfunction
 * A program linked with `--shared-runtime` stops working when the directory is moved, as does finding the prelude's source when debugging one compiled before
 
 ## Core and Standard Library
-* As much of the language as possible is written in Basically.  The compiler provides a small core, and everything else is defined in the prelude, `lib/prelude.bas`, which is parsed before user code, and in the [libraries](#standard-library) in `lib/std`, which are parsed when they are imported
+* As much of the language as possible is written in Basically.  The compiler provides a small core, and everything else is defined in the prelude, `lib/prelude/*.bas`, which is parsed before user code, and in the [libraries](#standard-library) in `lib/std`, which are parsed when they are imported
 * The core is: the primitive types and their operations, `loop`/`break`/`if`/`return`/`try`/`throw` and calls, object lifetime and destructors, arrays and the heap memory they own, termination on bugs, and reflection.  `String` is written in the prelude on top of arrays.  Other control flow is lowered to the core
 * The compiler sees the whole program, so code in the prelude is inlined and optimized like any other code
 * Input and output, such as printing and files, are written in Basically in the prelude, using FFI
-* What is easier to get from C++ than to write in Basically, such as converting floats to and from text with `std::to_chars` and `std::from_chars`, or mapping files into memory, is in a small runtime library, `basically_runtime`.  The prelude calls it with `lib`, so only programs that use it need it
+* What is easier to get from C++ than to write in Basically, such as converting floats from text with `std::from_chars`, or mapping files into memory, is in a small runtime library, `basically_runtime`.  The prelude calls it with `lib`, so only programs that use it need it
   * `take( value mutable )` moves a value out of a variable, member or element, leaving the default value of its type, e.g. an empty array or a null `Handle`.  `swap( a mutable, b mutable )` exchanges two values.  Both move, so they work for classes that cannot be copied
   * `std.io.print( value )` writes the text of a value to standard output as it is, and `std.io.println( value )` follows it with a new line.  `std.io.println( )` writes just a new line.  They do not keep anything in a buffer, so nothing is lost if the program ends abruptly
   * With more than one argument, the first is a format: `std.io.print( format, ... )` writes `std.format( format, ... )`, and `std.io.println` the same with a new line (see [Formatting](#formatting)).  With one argument nothing is formatted, so printing text that has `{` in it prints it as it is
@@ -2204,6 +2204,16 @@ function Main( ) as Int32
 	return 0
 endfunction
 ```
+
+### Numbers to Text and Decimal
+`std.numeric.to_chars( buffer mutable, value, start = 0 ) as std.numeric.FormatResult` writes an integer or floating-point number into a `Char8[]` or `Byte[]` buffer starting at `start`, without allocating a `String` or using the locale.
+
+* For integers (`Int8`..`Int128`, `UInt8`..`UInt128`), `std.numeric.to_chars( buffer mutable, value, start = 0, base = 10 )` accepts a `base` from `2` to `36` (lowercase digits `0`-`9`, `a`-`z`)
+* For floats (`Float32`, `Float64`), `std.numeric.to_chars( buffer mutable, value, format, precision = -1, start = 0 )` also accepts a `std.numeric.CharsFormat` (`general`, `fixed`, or `scientific`) and an optional `precision` (`-1` selects the shortest round-tripping representation for that format)
+* The result's `status` is `FormatResult.written` (`ok( )` is `true`, and `count` is the number of elements written) or `FormatResult.buffer_too_small` (`count` is `0`)
+* A `start` that is negative or past the end, or a `base` outside `2..36`, is a precondition violation
+
+`std.numeric.to_decimal( value ) as std.numeric.Decimal` returns the shortest correctly rounded decimal representation of a `Float64` or `Float32` as `(negative ? -1 : 1) * significand * 10**exponent` (with trailing zeros removed from `significand`), useful for JSON serializers and custom formatters.  `is_finite( )`, `is_infinite( )`, and `is_nan( )` inspect non-finite values.
 
 ### Files
 Files are written in the prelude on C's `FILE *`, in the namespace `std.io`, e.g. `std.io.read_text( path )`, or `io.read_text( path )` after `alias io = std.io`.  A file is a `std.io.File` object, which closes it when it ends.  It holds a `Handle`, so it can be moved, e.g. returned or passed `mutable`, but not copied

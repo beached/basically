@@ -42,7 +42,7 @@ namespace daw::basically::compile {
 			files.shared_dirs = { std::string( directory.str( ) ) };
 			files.static_utf8proc = in_directory( "libutf8proc.a" );
 			files.static_runtime = in_directory( "libbasically_runtime.a" );
-			files.prelude = in_directory( "prelude.bas" );
+			files.prelude = in_directory( "prelude" );
 			files.libraries = in_directory( "libraries" );
 			if( auto installed = in_directory( "libstdc++.a" ); llvm::sys::fs::exists( installed ) ) {
 				cxx_archive = std::move( installed );

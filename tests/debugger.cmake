@@ -58,7 +58,7 @@ foreach( expected
          "Line 16 of \"debugged.bas\""
          "$6 = \"point\""
          "x = 5, y = 7"
-         "lib/prelude.bas:" "first = {store = {text = " )
+         "lib/prelude/io.bas:" "first = {store = {text = " )
 	string( FIND "${out}" "${expected}" found )
 	if( found EQUAL -1 )
 		message( FATAL_ERROR "gdb did not show '${expected}':\n${out}\n${errors}" )

@@ -518,7 +518,7 @@ namespace daw::basically::check::detail {
 				if( oci.is_view ) {
 					continue;
 				}
-				if( oci.decl->file == ast::SourceFile::Prelude and
+				if( ast::is_prelude( oci.decl->file ) and
 				    oci.decl->name.starts_with( "Optional(" ) ) {
 					continue;
 				}
