@@ -41,7 +41,7 @@ namespace daw::basically::compile {
 	llvm::Value *generate_code_state::call_with( ast::ASTNodeStatementFunctionUser const &f,
 	                                             std::vector<llvm::Value *> const &arguments,
 	                                             llvm::Value *me, llvm::Value *sret,
-	                                             bool owned, bool never_inline ) {
+	                                             bool owned, bool never_inline, bool always_inline ) {
 		if( std::string_view( f.intrinsic ).starts_with( "llvm." ) ) {
 			// Called where it is used, so that arguments LLVM needs as constants
 			// are constants
@@ -138,6 +138,8 @@ namespace daw::basically::compile {
 		auto *made = builder.CreateCall( functions.at( &f ), values );
 		if( never_inline ) {
 			made->addFnAttr( llvm::Attribute::NoInline );
+		} else if( always_inline ) {
+			made->addFnAttr( llvm::Attribute::AlwaysInline );
 		}
 		llvm::Value *result = made;
 		if( throws ) {

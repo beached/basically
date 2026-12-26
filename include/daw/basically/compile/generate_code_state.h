@@ -664,7 +664,8 @@ namespace daw::basically::compile {
 		call( ast::ASTNodeStatementFunctionUser const &f,
 		      std::vector<ast::ASTNodeExpression const *> const &args,
 		      llvm::Value *me = nullptr, llvm::Value *sret = nullptr,
-		      ast::ASTNode const *me_root = nullptr, bool never_inline = false );
+		      ast::ASTNode const *me_root = nullptr, bool never_inline = false,
+		      bool always_inline = false );
 		/// The variable an assignable expression refers to, or null.  For a
 		/// member's name in a member function, and self, it is the function
 		[[nodiscard]] ast::ASTNode const *root_of( ast::ASTNodeExpression const &e ) const;
@@ -682,7 +683,8 @@ namespace daw::basically::compile {
 		[[nodiscard]] llvm::Value *call_with( ast::ASTNodeStatementFunctionUser const &f,
 		                                      std::vector<llvm::Value *> const &arguments,
 		                                      llvm::Value *me, llvm::Value *sret,
-		                                      bool owned = false, bool never_inline = false );
+		                                      bool owned = false, bool never_inline = false,
+		                                      bool always_inline = false );
 
 		/// Generates an expression and converts it implicitly to type to
 		[[nodiscard]] llvm::Value *generate_as( ast::ASTNodeExpression const &e,

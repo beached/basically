@@ -280,7 +280,8 @@ namespace daw::basically::compile {
 				// Member initializers run first, then the constructor
 				builder.CreateCall( init_functions.at( t ), { dest } );
 				if( c->target ) {
-					(void)call( *c->target, arguments( c->params ), dest, nullptr, nullptr, c->is_noinline_call );
+					(void)call( *c->target, arguments( c->params ), dest, nullptr, nullptr, c->is_noinline_call,
+					            c->is_always_inline_call );
 				} else if( auto const &ci = class_info( t ); ci.decl->invariant_fn ) {
 					emit_invariants( *ci.decl, dest, false );
 				}
@@ -302,7 +303,8 @@ namespace daw::basically::compile {
 				return;
 			}
 			(void)call( *c->target, arguments( c->params ),
-			            c->target->owner ? current_me : nullptr, dest, current_function, c->is_noinline_call );
+			            c->target->owner ? current_me : nullptr, dest, current_function, c->is_noinline_call,
+			            c->is_always_inline_call );
 			return;
 		}
 		if( auto const *m = dynamic_cast<ast::ASTNodeExpressionMethodCall const *>( &e ); m ) {
@@ -506,7 +508,7 @@ namespace daw::basically::compile {
 			}
 			(void)call( *m->target, arguments( m->params ),
 			            object_address( *m->object, m->target->mutates_me ), dest,
-			            root_of( *m->object ), m->is_noinline_call );
+			            root_of( *m->object ), m->is_noinline_call, m->is_always_inline_call );
 			return;
 		}
 		if( auto const *ix = dynamic_cast<ast::ASTNodeExpressionIndex const *>( &e );

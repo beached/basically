@@ -420,8 +420,9 @@ namespace daw::basically::compile {
 	llvm::Value *generate_code_state::call(
 	  ast::ASTNodeStatementFunctionUser const &f,
 	  std::vector<ast::ASTNodeExpression const *> const &args, llvm::Value *me,
-	  llvm::Value *sret, ast::ASTNode const *me_root, bool never_inline ) {
-		return call_with( f, argument_values( f, args, me_root, true, me ), me, sret, true, never_inline );
+	  llvm::Value *sret, ast::ASTNode const *me_root, bool never_inline, bool always_inline ) {
+		return call_with( f, argument_values( f, args, me_root, true, me ), me, sret, true, never_inline,
+		                  always_inline );
 	}
 
 	llvm::Value *generate_code_state::llvm_intrinsic( ast::ASTNodeStatementFunctionUser const &f,

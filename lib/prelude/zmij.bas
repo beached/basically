@@ -510,9 +510,7 @@ namespace std.__zmij
 	endfunction
 
 	unsafe function store16( dst as Handle, v as std.simd.UInt8x16 )
-		var q = std.bit_cast( std.simd.UInt64x2, v )
-		std.sys.store( dst, q[0] )
-		std.sys.store( std.sys.offset( dst, 8 ), q[1] )
+		std.sys.store( dst, v )
 	endfunction
 
 	' Writes 16-17 ASCII digits (raw unshifted UInt8x16 + last_ch) into dst (capacity >= 32), returning bytes written
@@ -624,7 +622,7 @@ namespace std.__zmij
 
 		var dec as std.__zmij.ShortestDec
 		if raw_exp = 0 then
-			dec = std.__zmij.to_decimal_double( bin_sig, 1, true )
+			dec = std.optimization.noinline( std.__zmij.to_decimal_double( bin_sig, 1, true ) )
 			var lz = ( dec.sig | 1u ).count_leading_zeros( ) as Int64
 			var nd = ( ( 63 - lz ) * 315653 ) >> 20
 			if dec.sig <> 0u then
@@ -643,7 +641,7 @@ namespace std.__zmij
 				dec = std.__zmij.ShortestDec( dec_sig * std.__zmij.pow10_table[num_zeros], dec.exp - num_zeros - 1, 0, false )
 			endif
 		else
-			dec = std.__zmij.to_decimal_double( bin_sig | ( 1u << 52 ), raw_exp, bin_sig <> 0u )
+			dec = std.optimization.inline( std.__zmij.to_decimal_double( bin_sig | ( 1u << 52 ), raw_exp, bin_sig <> 0u ) )
 		endif
 
 		var extra = 0
@@ -687,7 +685,7 @@ namespace std.__zmij
 
 		var dec as std.__zmij.ShortestDec
 		if raw_exp = 0 then
-			dec = std.__zmij.to_decimal_float( bin_sig, 1, true )
+			dec = std.optimization.noinline( std.__zmij.to_decimal_float( bin_sig, 1, true ) )
 			var lz = ( dec.sig | 1u ).count_leading_zeros( ) as Int64
 			var nd = ( ( 63 - lz ) * 315653 ) >> 20
 			if dec.sig <> 0u then
@@ -706,7 +704,7 @@ namespace std.__zmij
 				dec = std.__zmij.ShortestDec( dec_sig * std.__zmij.pow10_table[num_zeros], dec.exp - num_zeros - 1, 0, false )
 			endif
 		else
-			dec = std.__zmij.to_decimal_float( bin_sig | ( 1u << 23 ), raw_exp, bin_sig <> 0u )
+			dec = std.optimization.inline( std.__zmij.to_decimal_float( bin_sig | ( 1u << 23 ), raw_exp, bin_sig <> 0u ) )
 		endif
 
 		var extra = 0

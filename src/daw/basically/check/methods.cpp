@@ -1438,14 +1438,19 @@ namespace daw::basically::check::detail {
 		         "value of a SWITCH whose CASEs are types" );
 		e.checked_type = t;
 		require_unsafe_for( t );
-		if( e.is_noinline_call ) {
+		if( e.is_noinline_call or e.is_always_inline_call ) {
 			mark_noinline_call( e );
 		}
 		return t;
 	}
-	/// std.optimization.noinline( e ): e has to call a function, and the
-	/// mark moves to the node that makes the call
+	/// std.optimization.noinline( e ) / std.optimization.inline( e ): e has to
+	/// call a function, and the mark moves to the node that makes the call
 	void checker::mark_noinline_call( ASTNodeExpression &e ) {
+		bool const want_inline = e.is_always_inline_call;
+		bool const want_noinline = e.is_noinline_call;
+		fail_if( want_inline and want_noinline,
+		         "A call cannot be marked with both std.optimization.inline and std.optimization.noinline" );
+		auto const label = want_inline ? "std.optimization.inline" : "std.optimization.noinline";
 		auto *node = &e;
 		ASTNodeStatementFunction const *target = nullptr;
 		while( node ) {
@@ -1470,10 +1475,17 @@ namespace daw::basically::check::detail {
 			}
 		}
 		fail_if( not target or target->intrinsic.starts_with( "llvm." ),
-		         "std.optimization.noinline needs a call of a function or a lambda.  This is not one, "
-		         "or is built into the compiler" );
-		fail_if( target->is_macro, "std.optimization.noinline cannot call a MACRO, which is always expanded" );
-		node->is_noinline_call = true;
+		         std::format( "{} needs a call of a function or a lambda.  This is not one, "
+		                      "or is built into the compiler",
+		                      label ) );
+		fail_if( target->is_macro, std::format( "{} cannot call a MACRO, which is always expanded", label ) );
+		if( want_inline ) {
+			fail_if( target->is_noinline,
+			         std::format( "std.optimization.inline cannot call {}, which is declared NOINLINE", target->name ) );
+			node->is_always_inline_call = true;
+		} else {
+			node->is_noinline_call = true;
+		}
 	}
 	/// A Handle is unsafe: it can only be used in an UNSAFE function
 	void checker::require_unsafe_for( TypePtr t ) const {

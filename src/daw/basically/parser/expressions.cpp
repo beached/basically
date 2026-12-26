@@ -510,18 +510,26 @@ namespace daw::basically::parser::detail {
 		case LexTypes::Identifier: {
 			daw_fail_if( is_word( lex_parts[0], "_" ), "_ ignores a value, so it cannot be read" );
 			auto name = qualified_name( lex_parts, state, lex_parts.pop_front( ).part );
-			if( name == "std.optimization.noinline" and lex_parts[0].type == LexTypes::LeftBracket ) {
+			if( ( name == "std.optimization.noinline" or name == "std.optimization.inline" ) and
+			    lex_parts[0].type == LexTypes::LeftBracket ) {
 				// Not a function, which would only be given the call's result.  It
 				// marks the call, which the checking pass makes sure it is
+				bool const is_inline = name == "std.optimization.inline";
 				lex_parts.remove_prefix( );
 				auto const in_brackets = bracket_scope( state );
 				skip_newlines( lex_parts );
 				auto call = parse_expression<LexTypes::RightBracket>( lex_parts, state );
 				skip_newlines( lex_parts );
-				expect( lex_parts, LexTypes::RightBracket, "Expected ) after the call in std.optimization.noinline" );
+				expect( lex_parts, LexTypes::RightBracket,
+				        is_inline ? "Expected ) after the call in std.optimization.inline"
+				                  : "Expected ) after the call in std.optimization.noinline" );
 				call->line = state.statement_line;
 				call->file = state.file;
-				call->is_noinline_call = true;
+				if( is_inline ) {
+					call->is_always_inline_call = true;
+				} else {
+					call->is_noinline_call = true;
+				}
 				return call;
 			}
 			if( name.starts_with( reflection_prefix ) and name != stack_trace_function and
