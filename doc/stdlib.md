@@ -285,18 +285,18 @@ After `import std.algorithm`, `std.algorithm` provides generic sequence algorith
 | Category | Functions |
 |----------|-----------|
 | Predicates & counting | `all_of( r, pred )`, `any_of( r, pred )`, `none_of( r, pred )`, `count( r, value )`, `count_if( r, pred )` |
-| Searching | `find( r, value [, start] )`, `find_if( r, pred [, start] )`, `find_if_not( r, pred [, start] )`, `contains( r, value )`, `contains_if( r, pred )`, `adjacent_find( r [, eq] )`, `search( haystack, needle [, eq] )`, `starts_with( r, prefix )`, `ends_with( r, suffix )` |
-| Comparisons & extrema | `equal( a, b [, eq] )`, `mismatch( a, b [, eq] )`, `lexicographical_compare( a, b [, before] )`, `min_element( r [, before] )`, `max_element( r [, before] )`, `minmax_element( r [, before] )` |
+| Searching | `find( r, value [, start] )`, `find_if( r, pred [, start] )`, `find_if_not( r, pred [, start] )`, `find_last( r, value )`, `find_last_if( r, pred )`, `find_last_if_not( r, pred )`, `find_first_of( r, needles [, eq] [, start] )`, `contains( r, value )`, `contains_if( r, pred )`, `adjacent_find( r [, eq] )`, `search( haystack, needle [, eq] )`, `find_end( haystack, needle [, eq] )`, `starts_with( r, prefix )`, `ends_with( r, suffix )` |
+| Comparisons & extrema | `equal( a, b [, eq] )`, `mismatch( a, b [, eq] )`, `lexicographical_compare( a, b [, before] )`, `min_element( r [, before] )`, `max_element( r [, before] )`, `minmax_element( r [, before] )`, `clamp( value, lo, hi [, before] )` |
 | Sorted ranges | `is_sorted( r [, before] )`, `is_sorted_until( r [, before] )`, `lower_bound( r, value [, before] )`, `upper_bound( r, value [, before] )`, `equal_range( r, value [, before] )`, `binary_search( r, value [, before] )` |
 | Partitioning | `is_partitioned( r, pred )`, `partition_point( r, pred )`, `partition( dest, pred )`, `stable_partition( dest, pred )` |
-| Writing & copying | `fill( dest, value )`, `iota( dest, start )`, `generate( dest, gen )`, `transform( dest, fn )`, `transform( src, dest, fn )`, `copy( src, dest )`, `copy_if( src, dest, pred )`, `swap_ranges( a, b )`, `replace( dest, old, new )`, `replace_if( dest, pred, new )` |
+| Writing & copying | `fill( dest, value )`, `iota( dest, start )`, `generate( dest, gen )`, `transform( dest, fn )`, `transform( src, dest, fn )`, `copy( src, dest )`, `copy_backward( src, dest )`, `copy_if( src, dest, pred )`, `swap_ranges( a, b )`, `replace( dest, old, new )`, `replace_if( dest, pred, new )` |
 | Reordering & compaction | `reverse( dest )`, `rotate_left( dest, n )`, `rotate_right( dest, n )`, `shift_left( dest, n )`, `shift_right( dest, n )`, `remove( dest, value )`, `remove_if( dest, pred )`, `unique( dest [, eq] )` |
 | Container erasing | `erase( c, value )`, `erase_if( c, pred )`, `dedup( c [, eq] )` (shrinks dynamic arrays / resizable containers; `erase_if` also dispatches to `c.erase_if( pred )` for `HashMap`, `HashSet`, and custom containers) |
 | Permutations | `next_permutation( dest [, before] )`, `prev_permutation( dest [, before] )`, `is_permutation( a, b [, eq] )` |
 | Sorting & selection | `sort( dest [, before] )`, `unstable_sort( dest [, before] )`, `partial_sort( dest, middle [, before] )`, `nth_element( dest, n [, before] )` |
 | Heaps | `is_heap( r [, before] )`, `is_heap_until( r [, before] )`, `make_heap( dest [, before] )`, `push_heap( dest [, before] )`, `pop_heap( dest [, before] )`, `sort_heap( dest [, before] )` |
 | Merging & sorted sets | `includes( a, b [, before] )`, `merge( a, b, dest [, before] )`, `inplace_merge( dest, middle [, before] )`, `set_union( a, b, dest [, before] )`, `set_intersection( a, b, dest [, before] )`, `set_difference( a, b, dest [, before] )`, `set_symmetric_difference( a, b, dest [, before] )` |
-| Numeric & scans | `fold( r, init, fn )`, `sum( r [, init] )`, `product( r [, init] )`, `inner_product( a, b, init [, combine, multiply] )`, `inclusive_scan( [src,] dest [, op] )`, `exclusive_scan( [src,] dest, init [, op] )`, `adjacent_difference( [src,] dest [, op] )` |
+| Numeric & scans | `fold( r, init, fn )`, `fold_right( r, init, fn )`, `sum( r [, init] )`, `product( r [, init] )`, `inner_product( a, b, init [, combine, multiply] )`, `inclusive_scan( [src,] dest [, op] )`, `exclusive_scan( [src,] dest, init [, op] )`, `adjacent_difference( [src,] dest [, op] )` |
 
 * `minmax_element` and `equal_range` return `std.algorithm.IndexPair` (`first`, `second`).
 * `remove`, `remove_if`, `unique`, and `partition` return the new logical length / split index as `Int64`.

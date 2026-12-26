@@ -91,6 +91,169 @@ function __AlgoSimdFindBytes( Vec as Type const, r, needle as UInt8, start as In
 	return Optional( of Int64 )( )
 endfunction
 
+function __AlgoSimdFindLast( Vec as Type const, r, needle, limit as Int64 ) as Optional( of Int64 )
+	var vneedle = Vec( needle )
+	readonly var w = std.simd.lanes( vneedle )
+	var i = limit - w
+	while i >= 0
+		var mask = std.simd.bits( Vec( r, i ) = vneedle ) as UInt64
+		if mask <> 0u then
+			return std.some( i + 63 - mask.count_leading_zeros( ) )
+		endif
+		i = i - w
+	wend
+	var rem_end = i + w - 1
+	for j = rem_end to -1 step -1
+		if r[j] = needle then
+			return std.some( j )
+		endif
+	next
+	return Optional( of Int64 )( )
+endfunction
+
+function __AlgoSimdFindLastBytes( Vec as Type const, r, needle as UInt8, limit as Int64 ) as Optional( of Int64 )
+	var vneedle = Vec( needle )
+	readonly var w = std.simd.lanes( vneedle )
+	var i = limit - w
+	while i >= 0
+		var mask = std.simd.bits( Vec( r, i ) = vneedle ) as UInt64
+		if mask <> 0u then
+			return std.some( i + 63 - mask.count_leading_zeros( ) )
+		endif
+		i = i - w
+	wend
+	var rem_end = i + w - 1
+	for j = rem_end to -1 step -1
+		if ( r[j] as UInt8 ) = needle then
+			return std.some( j )
+		endif
+	next
+	return Optional( of Int64 )( )
+endfunction
+
+function __AlgoFindLastIn( r, value, limit as Int64 ) as Optional( of Int64 )
+	alias R = std.refl.typeof( r )
+	alias E = std.refl.typeof( r[0] )
+	if std.refl.typeof( value ) is E then
+		if ( E is UInt8 or E is Byte or E is Char8 ) and std.refl.valid( std.simd.UInt8x16( std.refl.value( R ), 0 ) ) then
+			if std.target.has( "avx2" ) then
+				return __AlgoSimdFindLastBytes( std.simd.UInt8x32, r, value as UInt8, limit )
+			endif
+			return __AlgoSimdFindLastBytes( std.simd.UInt8x16, r, value as UInt8, limit )
+		elseif E is Int8 and std.refl.valid( std.simd.Int8x16( std.refl.value( R ), 0 ) ) then
+			if std.target.has( "avx2" ) then
+				return __AlgoSimdFindLast( std.simd.Int8x32, r, value, limit )
+			endif
+			return __AlgoSimdFindLast( std.simd.Int8x16, r, value, limit )
+		elseif E is Int16 and std.refl.valid( std.simd.Int16x8( std.refl.value( R ), 0 ) ) then
+			if std.target.has( "avx2" ) then
+				return __AlgoSimdFindLast( std.simd.Int16x16, r, value, limit )
+			endif
+			return __AlgoSimdFindLast( std.simd.Int16x8, r, value, limit )
+		elseif E is UInt16 and std.refl.valid( std.simd.UInt16x8( std.refl.value( R ), 0 ) ) then
+			if std.target.has( "avx2" ) then
+				return __AlgoSimdFindLast( std.simd.UInt16x16, r, value, limit )
+			endif
+			return __AlgoSimdFindLast( std.simd.UInt16x8, r, value, limit )
+		elseif E is Int32 and std.refl.valid( std.simd.Int32x4( std.refl.value( R ), 0 ) ) then
+			if std.target.has( "avx2" ) then
+				return __AlgoSimdFindLast( std.simd.Int32x8, r, value, limit )
+			endif
+			return __AlgoSimdFindLast( std.simd.Int32x4, r, value, limit )
+		elseif E is UInt32 and std.refl.valid( std.simd.UInt32x4( std.refl.value( R ), 0 ) ) then
+			if std.target.has( "avx2" ) then
+				return __AlgoSimdFindLast( std.simd.UInt32x8, r, value, limit )
+			endif
+			return __AlgoSimdFindLast( std.simd.UInt32x4, r, value, limit )
+		elseif E is Int64 and std.refl.valid( std.simd.Int64x2( std.refl.value( R ), 0 ) ) then
+			if std.target.has( "avx2" ) then
+				return __AlgoSimdFindLast( std.simd.Int64x4, r, value, limit )
+			endif
+			return __AlgoSimdFindLast( std.simd.Int64x2, r, value, limit )
+		elseif E is UInt64 and std.refl.valid( std.simd.UInt64x2( std.refl.value( R ), 0 ) ) then
+			if std.target.has( "avx2" ) then
+				return __AlgoSimdFindLast( std.simd.UInt64x4, r, value, limit )
+			endif
+			return __AlgoSimdFindLast( std.simd.UInt64x2, r, value, limit )
+		elseif E is Float32 and std.refl.valid( std.simd.Float32x4( std.refl.value( R ), 0 ) ) then
+			if std.target.has( "avx2" ) then
+				return __AlgoSimdFindLast( std.simd.Float32x8, r, value, limit )
+			endif
+			return __AlgoSimdFindLast( std.simd.Float32x4, r, value, limit )
+		elseif E is Float64 and std.refl.valid( std.simd.Float64x2( std.refl.value( R ), 0 ) ) then
+			if std.target.has( "avx2" ) then
+				return __AlgoSimdFindLast( std.simd.Float64x4, r, value, limit )
+			endif
+			return __AlgoSimdFindLast( std.simd.Float64x2, r, value, limit )
+		endif
+	endif
+	for i = limit - 1 to -1 step -1
+		if __AlgoEq( r[i], value ) then
+			return std.some( i )
+		endif
+	next
+	return Optional( of Int64 )( )
+endfunction
+
+function __AlgoSimdFindFirstOf( Vec as Type const, r, needles, start as Int64 ) as Optional( of Int64 )
+	var n = r.size( )
+	var nlen = needles.size( )
+	var i = start
+	var zero as Vec
+	readonly var w = std.simd.lanes( zero )
+	while i <= n - w
+		var chunk = Vec( r, i )
+		var hits = chunk = Vec( needles[0] )
+		for j = 1 to nlen
+			hits = hits or ( chunk = Vec( needles[j] ) )
+		next
+		var mask = std.simd.bits( hits ) as UInt64
+		if mask <> 0u then
+			return std.some( i + mask.count_trailing_zeros( ) )
+		endif
+		i = i + w
+	wend
+	while i < n
+		for j = 0 to nlen
+			if r[i] = needles[j] then
+				return std.some( i )
+			endif
+		next
+		i = i + 1
+	wend
+	return Optional( of Int64 )( )
+endfunction
+
+function __AlgoSimdFindFirstOfBytes( Vec as Type const, r, needles, start as Int64 ) as Optional( of Int64 )
+	var n = r.size( )
+	var nlen = needles.size( )
+	var i = start
+	var zero as Vec
+	readonly var w = std.simd.lanes( zero )
+	while i <= n - w
+		var chunk = Vec( r, i )
+		var hits = chunk = Vec( needles[0] as UInt8 )
+		for j = 1 to nlen
+			hits = hits or ( chunk = Vec( needles[j] as UInt8 ) )
+		next
+		var mask = std.simd.bits( hits ) as UInt64
+		if mask <> 0u then
+			return std.some( i + mask.count_trailing_zeros( ) )
+		endif
+		i = i + w
+	wend
+	while i < n
+		var cur = r[i] as UInt8
+		for j = 0 to nlen
+			if cur = ( needles[j] as UInt8 ) then
+				return std.some( i )
+			endif
+		next
+		i = i + 1
+	wend
+	return Optional( of Int64 )( )
+endfunction
+
 function __AlgoSimdMismatchAt( Vec as Type const, a, a_off as Int64, b, b_off as Int64, n as Int64 ) as Int64
 	var i = 0 as Int64
 	var zero as Vec
@@ -587,6 +750,115 @@ namespace std.algorithm
 		return Optional( of Int64 )( )
 	endfunction
 
+	function find_last( r, value ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __AlgoCanEq( std.refl.typeof( r[0] ), std.refl.typeof( value ) )
+		return __AlgoFindLastIn( r, value, r.size( ) )
+	endfunction
+
+	function find_last_if( of F )( r, pred as F ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __tests( F, std.refl.typeof( r[0] ) )
+		for i = r.size( ) - 1 to -1 step -1
+			if pred( r[i] ) then
+				return std.some( i )
+			endif
+		next
+		return Optional( of Int64 )( )
+	endfunction
+
+	function find_last_if_not( of F )( r, pred as F ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __tests( F, std.refl.typeof( r[0] ) )
+		for i = r.size( ) - 1 to -1 step -1
+			if not pred( r[i] ) then
+				return std.some( i )
+			endif
+		next
+		return Optional( of Int64 )( )
+	endfunction
+
+	function find_first_of( r, needles, start as Int64 = 0 ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __AlgoIsReadable( std.refl.typeof( needles ) ) and __AlgoCanEq( std.refl.typeof( r[0] ), std.refl.typeof( needles[0] ) )
+		Pre( start >= 0, "start {} out of range for size {}", start, r.size( ) )
+		var nlen = needles.size( )
+		if nlen = 0 then
+			return Optional( of Int64 )( )
+		endif
+		alias R = std.refl.typeof( r )
+		alias E = std.refl.typeof( r[0] )
+		if std.refl.typeof( needles[0] ) is E then
+			if ( E is UInt8 or E is Byte or E is Char8 ) and std.refl.valid( std.simd.UInt8x16( std.refl.value( R ), 0 ) ) then
+				if std.target.has( "avx2" ) then
+					return __AlgoSimdFindFirstOfBytes( std.simd.UInt8x32, r, needles, start )
+				endif
+				return __AlgoSimdFindFirstOfBytes( std.simd.UInt8x16, r, needles, start )
+			elseif E is Int8 and std.refl.valid( std.simd.Int8x16( std.refl.value( R ), 0 ) ) then
+				if std.target.has( "avx2" ) then
+					return __AlgoSimdFindFirstOf( std.simd.Int8x32, r, needles, start )
+				endif
+				return __AlgoSimdFindFirstOf( std.simd.Int8x16, r, needles, start )
+			elseif E is Int16 and std.refl.valid( std.simd.Int16x8( std.refl.value( R ), 0 ) ) then
+				if std.target.has( "avx2" ) then
+					return __AlgoSimdFindFirstOf( std.simd.Int16x16, r, needles, start )
+				endif
+				return __AlgoSimdFindFirstOf( std.simd.Int16x8, r, needles, start )
+			elseif E is UInt16 and std.refl.valid( std.simd.UInt16x8( std.refl.value( R ), 0 ) ) then
+				if std.target.has( "avx2" ) then
+					return __AlgoSimdFindFirstOf( std.simd.UInt16x16, r, needles, start )
+				endif
+				return __AlgoSimdFindFirstOf( std.simd.UInt16x8, r, needles, start )
+			elseif E is Int32 and std.refl.valid( std.simd.Int32x4( std.refl.value( R ), 0 ) ) then
+				if std.target.has( "avx2" ) then
+					return __AlgoSimdFindFirstOf( std.simd.Int32x8, r, needles, start )
+				endif
+				return __AlgoSimdFindFirstOf( std.simd.Int32x4, r, needles, start )
+			elseif E is UInt32 and std.refl.valid( std.simd.UInt32x4( std.refl.value( R ), 0 ) ) then
+				if std.target.has( "avx2" ) then
+					return __AlgoSimdFindFirstOf( std.simd.UInt32x8, r, needles, start )
+				endif
+				return __AlgoSimdFindFirstOf( std.simd.UInt32x4, r, needles, start )
+			elseif E is Int64 and std.refl.valid( std.simd.Int64x2( std.refl.value( R ), 0 ) ) then
+				if std.target.has( "avx2" ) then
+					return __AlgoSimdFindFirstOf( std.simd.Int64x4, r, needles, start )
+				endif
+				return __AlgoSimdFindFirstOf( std.simd.Int64x2, r, needles, start )
+			elseif E is UInt64 and std.refl.valid( std.simd.UInt64x2( std.refl.value( R ), 0 ) ) then
+				if std.target.has( "avx2" ) then
+					return __AlgoSimdFindFirstOf( std.simd.UInt64x4, r, needles, start )
+				endif
+				return __AlgoSimdFindFirstOf( std.simd.UInt64x2, r, needles, start )
+			elseif E is Float32 and std.refl.valid( std.simd.Float32x4( std.refl.value( R ), 0 ) ) then
+				if std.target.has( "avx2" ) then
+					return __AlgoSimdFindFirstOf( std.simd.Float32x8, r, needles, start )
+				endif
+				return __AlgoSimdFindFirstOf( std.simd.Float32x4, r, needles, start )
+			elseif E is Float64 and std.refl.valid( std.simd.Float64x2( std.refl.value( R ), 0 ) ) then
+				if std.target.has( "avx2" ) then
+					return __AlgoSimdFindFirstOf( std.simd.Float64x4, r, needles, start )
+				endif
+				return __AlgoSimdFindFirstOf( std.simd.Float64x2, r, needles, start )
+			endif
+		endif
+		for i = start to r.size( )
+			for j = 0 to nlen
+				if __AlgoEq( r[i], needles[j] ) then
+					return std.some( i )
+				endif
+			next
+		next
+		return Optional( of Int64 )( )
+	endfunction
+
+	function find_first_of( of F )( r, needles, eq as F, start as Int64 = 0 ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __AlgoIsReadable( std.refl.typeof( needles ) ) and std.refl.valid( not std.refl.value( F )( r[0], needles[0] ) )
+		Pre( start >= 0, "start {} out of range for size {}", start, r.size( ) )
+		var nlen = needles.size( )
+		if nlen = 0 then
+			return Optional( of Int64 )( )
+		endif
+		for i = start to r.size( )
+			for j = 0 to nlen
+				if eq( r[i], needles[j] ) then
+					return std.some( i )
+				endif
+			next
+		next
+		return Optional( of Int64 )( )
+	endfunction
+
 	function contains( r, value ) as Boolean where __AlgoIsReadable( std.refl.typeof( r ) ) and __AlgoCanEq( std.refl.typeof( r[0] ), std.refl.typeof( value ) )
 		return std.algorithm.find( r, value ).has_value( )
 	endfunction
@@ -711,6 +983,58 @@ namespace std.algorithm
 		endif
 		var limit = hlen - nlen + 1
 		for i = 0 to limit
+			var matched = true
+			for j = 0 to nlen
+				if not eq( haystack[i + j], needle[j] ) then
+					matched = false
+					break
+				endif
+			next
+			if matched then
+				return std.some( i )
+			endif
+		next
+		return Optional( of Int64 )( )
+	endfunction
+
+	function find_end( haystack, needle ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( haystack ) ) and __AlgoIsReadable( std.refl.typeof( needle ) ) and __AlgoCanEq( std.refl.typeof( haystack[0] ), std.refl.typeof( needle[0] ) )
+		var hlen = haystack.size( )
+		var nlen = needle.size( )
+		if nlen = 0 then
+			return std.some( hlen )
+		endif
+		if nlen > hlen then
+			return Optional( of Int64 )( )
+		endif
+		var first = needle[0]
+		if nlen = 1 then
+			return __AlgoFindLastIn( haystack, first, hlen )
+		endif
+		var limit = hlen - nlen + 1
+		while limit > 0
+			var found = __AlgoFindLastIn( haystack, first, limit )
+			if not found.has_value( ) then
+				return Optional( of Int64 )( )
+			endif
+			var at = found.value( )
+			if __AlgoMismatchRangeAt( haystack, at + 1, needle, 1, nlen - 1 ) < 0 then
+				return std.some( at )
+			endif
+			limit = at
+		wend
+		return Optional( of Int64 )( )
+	endfunction
+
+	function find_end( of F )( haystack, needle, eq as F ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( haystack ) ) and __AlgoIsReadable( std.refl.typeof( needle ) ) and std.refl.valid( not std.refl.value( F )( haystack[0], needle[0] ) )
+		var hlen = haystack.size( )
+		var nlen = needle.size( )
+		if nlen = 0 then
+			return std.some( hlen )
+		endif
+		if nlen > hlen then
+			return Optional( of Int64 )( )
+		endif
+		for i = hlen - nlen to -1 step -1
 			var matched = true
 			for j = 0 to nlen
 				if not eq( haystack[i + j], needle[j] ) then
@@ -874,6 +1198,26 @@ namespace std.algorithm
 			endif
 		next
 		return std.some( std.algorithm.IndexPair( lo, hi ) )
+	endfunction
+
+	function clamp( of T )( value as T, lo as T, hi as T ) as T where __has_less( T )
+		Pre( not ( hi < lo ), "clamp high bound is less than low bound" )
+		if value < lo then
+			return lo
+		elseif hi < value then
+			return hi
+		endif
+		return value
+	endfunction
+
+	function clamp( of T, F )( value as T, lo as T, hi as T, before as F ) as T where __orders( F, T )
+		Pre( not before( hi, lo ), "clamp high bound is less than low bound" )
+		if before( value, lo ) then
+			return lo
+		elseif before( hi, value ) then
+			return hi
+		endif
+		return value
 	endfunction
 
 	' ------------------------------------------------------------------------
@@ -1089,6 +1433,20 @@ namespace std.algorithm
 
 	function copy( src, dest mutable ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = src[0] )
 		return std.algorithm.copy( src, dest.mutable_view( ) )
+	endfunction
+
+	function copy_backward( of T )( src, dest as MutableView( of T ) ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and std.refl.valid( dest[0] = src[0] )
+		Pre( dest.size( ) >= src.size( ), "copy_backward destination size {} is smaller than source size {}", dest.size( ), src.size( ) )
+		var n = src.size( )
+		var offset = dest.size( ) - n
+		for i = n - 1 to -1 step -1
+			dest[offset + i] = src[i]
+		next
+		return n
+	endfunction
+
+	function copy_backward( src, dest mutable ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = src[0] )
+		return std.algorithm.copy_backward( src, dest.mutable_view( ) )
 	endfunction
 
 	function copy_if( of T, F )( src, dest as MutableView( of T ), pred as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and __tests( F, std.refl.typeof( src[0] ) ) and std.refl.valid( dest[0] = src[0] )
@@ -1845,6 +2203,14 @@ namespace std.algorithm
 		var acc = init
 		for i = 0 to r.size( )
 			acc = fn( acc, r[i] )
+		next
+		return acc
+	endfunction
+
+	function fold_right( of F )( r, init, fn as F ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __AlgoCombines( F, std.refl.typeof( r[0] ), std.refl.typeof( init ) )
+		var acc = init
+		for i = r.size( ) - 1 to -1 step -1
+			acc = fn( r[i], acc )
 		next
 		return acc
 	endfunction

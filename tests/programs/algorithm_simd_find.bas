@@ -141,5 +141,64 @@ function Main( ) as Int32
 		return 20
 	endif
 
+	' find_last across lengths 0..70 with match at every position + multiple matches
+	for len = 0 to 71
+		var arr = UInt8[len]
+		for i = 0 to len
+			arr[i] = 1 as UInt8
+		next
+		if algo.find_last( arr.view( ), 9 as UInt8 ).has_value( ) then
+			return 21
+		endif
+		if len > 0 then
+			arr[0] = 9 as UInt8
+			for pos = 0 to len
+				arr[pos] = 9 as UInt8
+				var got = algo.find_last( arr.view( ), 9 as UInt8 )
+				if not got.has_value( ) or got.value( ) <> pos then
+					return 22
+				endif
+				if pos > 0 then
+					arr[pos] = 1 as UInt8
+				endif
+			next
+		endif
+	next
+
+	' find_end across vector boundaries (multiple occurrences)
+	hay[5] = 90 as UInt8
+	hay[6] = 91 as UInt8
+	hay[7] = 92 as UInt8
+	hay[8] = 93 as UInt8
+	if algo.find_end( hay.view( ), ndl.view( ) ).value( ) <> 58 then
+		return 23
+	endif
+	if algo.find_end( hay.view( 0, 50 ), ndl.view( ) ).value( ) <> 5 then
+		return 24
+	endif
+
+	' find_first_of across vector boundaries (UInt8 and Int32)
+	var ffo_u8 = UInt8[75]
+	for i = 0 to 75
+		ffo_u8[i] = 1 as UInt8
+	next
+	ffo_u8[67] = 5 as UInt8
+	ffo_u8[42] = 7 as UInt8
+	if algo.find_first_of( ffo_u8.view( ), { 5 as UInt8, 7 as UInt8, 9 as UInt8 } as UInt8[] ).value( ) <> 42 then
+		return 25
+	endif
+	if algo.find_first_of( ffo_u8.view( ), { 5 as UInt8, 7 as UInt8, 9 as UInt8 } as UInt8[], 43 ).value( ) <> 67 then
+		return 26
+	endif
+
+	var ffo_i32 = Int32[50]
+	for i = 0 to 50
+		ffo_i32[i] = 0 as Int32
+	next
+	ffo_i32[37] = -42 as Int32
+	if algo.find_first_of( ffo_i32.view( ), { 11 as Int32, -42 as Int32, 99 as Int32 } as Int32[] ).value( ) <> 37 then
+		return 27
+	endif
+
 	return 0
 endfunction
