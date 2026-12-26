@@ -12,6 +12,7 @@
 - [Indexing](#indexing)
 - [Callable Objects](#callable-objects)
 - [Lambdas](#lambdas)
+- [Dispatch Tables](#dispatch-tables)
 
 ---
 
@@ -226,7 +227,6 @@ endfunction
 
 ## Lambdas
 * `var square = macro( x as Int32 ) x * x` expands the lambda body at every call, including calls in a function you pass it to.  Captures follow the usual lambda rules.  End a multiline macro with `endmacro`
-* `var d = std.make_dispatch_table( macro( ... ) ... endmacro, ... )` builds a local, non-escaping computed-goto dispatch table from one or more `macro` lambdas.  Calling `d( index )` or `d( index, args... )` dispatches via an `indirectbr` jump table on an integer or contiguous `enum` index (`0..N-1`), trapping on out-of-range indices (elided when provably in range).  All handlers must agree on their return type (all void or the same type `T`).  When `d( ... )` is the body of a `while cond ... wend` / `loop ... endloop` or the condition of `while d( ... ) wend`, the compiler emits an independent `indirectbr` at the end of each handler (giving per-handler indirect branch prediction, like GCC's computed goto, with full lexical hygiene and RAII cleanup)
 * `function( parameters ) {as Type} expression` is a lambda written on one line, whose result is the expression.  In it, `target = value` assigns, as a statement does, so a comparison is written in brackets: `function( v ) ( v = 3 )`
 * When the line ends after the parameters, or after `as Type`, the lambda's body is the lines up to `endfunction`
 * A lambda is an object of a class of its own, whose `operator ()` is its function (see [Callable Objects](#callable-objects)).  Untyped parameters make it generic, and packs work.  `unsafe function( … )` is an unsafe lambda.  Its type's name is `lambda at line N`
@@ -279,3 +279,48 @@ function Main( ) as Int32
 	return 0
 endfunction
 ```
+
+## Dispatch Tables
+`std.make_dispatch_table( h0, h1, ... )` and `std.make_dispatch_table_with_default( fallback, h0, h1, ... )` build a local, hygienic computed-goto dispatch table from `macro(...) ... endmacro` lambdas.  Calling `d( index )` or `d( index, args... )` lowers to a static `blockaddress` jump table and LLVM `indirectbr` with every handler macro expanded inline into its own basic block:
+
+```basic
+function RunVM( code as UInt8[] ) as Int64
+	var pc = 0
+	var acc = 0
+	var d = std.make_dispatch_table_with_default(
+		macro( ) as Boolean
+			return false          ' unknown opcode halts
+		endmacro,
+		macro( ) as Boolean
+			acc = acc + 1
+			pc = pc + 1
+			return true
+		endmacro,
+		macro( ) as Boolean
+			acc = acc - 1
+			pc = pc + 1
+			return true
+		endmacro
+	)
+	while d( code[pc] )
+	wend
+	return acc
+endfunction
+```
+
+### What Is Supported
+* **Positional `0..N-1` indexing**: `index` may be any signed or unsigned integer (`Int8`..`Int128`, `UInt8`..`UInt128`) or a contiguous `enum` whose enumerators are `0..M-1`.  Without a default handler, `M` must be `<= N`.
+* **Bounds checking and fallback**:
+  * `std.make_dispatch_table` traps with a precondition violation (`dispatch.index`) when `index < 0` or `index >= N`.  The check lives in the caller's context, so LLVM elides it when provably in range (e.g., `code[pc] & ( 3 as UInt8 )` for 4 handlers, or `UInt8` for 256 handlers).
+  * `std.make_dispatch_table_with_default( fallback, h0, h1, ... )` branches out-of-range indices to `fallback` instead of trapping.  `fallback` takes the same forwarded arguments and returns the same type as the positional handlers.
+* **Uniform handler signatures**: All handlers in a dispatch call (including the default handler, if any) must resolve to the exact same parameter types, `mutable` qualifiers, and return type (all void, or all the same scalar or object type `T`).  `return` inside a handler exits only that handler invocation, preserving macro hygiene; locals created inside a handler are destroyed before dispatching to the next handler.
+* **Forwarded arguments**: `d( index, arg1, arg2, ... )` evaluates `arg1, arg2, ...` once before branching (applying built-in widening and user-defined implicit `operator as` conversions once) and forwards them to the selected handler.  `mutable` parameters and untyped/generic macro parameters are supported.
+* **Per-handler `indirectbr` loop lowering**: When `d( ... )` is the sole body statement of `while cond ... wend` or `loop ... endloop`, or the condition of an empty-body `while d( ... ) wend` (with `Boolean`-returning handlers), the compiler emits an independent `indirectbr` at the end of every handler block — matching GCC's computed-goto codegen so each opcode gets its own indirect branch predictor slot.  A halt arm (`running = false` or `return false`) constant-folds directly to the loop exit.
+* **Captures, `self`, exceptions, and nesting**: Handlers capture enclosing locals and `self` by reference without heap allocation.  Throwing from a handler inside `try`..`catch` runs normal RAII cleanup.  Dispatch tables may be nested (including nested dispatch loops), placed inside named `macro` functions, or passed as read-only parameters to non-escaping generic helper functions.
+
+### Boundaries and What Is Not Supported
+* **`macro` lambdas only**: Every handler must be a `macro(...) ... endmacro` lambda (inline or a local macro variable).  Regular `function(...)` lambdas, named functions, and callable class objects are rejected.  `std.make_dispatch_table` requires at least 1 handler; `std.make_dispatch_table_with_default` requires a fallback plus at least 1 positional handler.
+* **Non-escaping and non-copyable**: Because jump tables hold function-local `blockaddress` targets and borrow captured locals, a dispatch table cannot be copied, returned from a function, declared `const`, thrown, or stored in a `std.Box`, array, or escaping class.  It can only be created inside a function.
+* **No sparse/non-contiguous `enum` keys**: Enum indices must have contiguous values `0..M-1` (use `switch` for sparse keys or strings).
+* **No `tail_return` or `std.optimization.inline`/`noinline`**: `tail_return d( ... )` and `std.optimization.inline( d( ... ) )` / `noinline( d( ... ) )` are compile errors, since a dispatch table expands via `indirectbr` rather than a call.
+* **Very large tables (`N >= 256`) in loops**: Per-handler `indirectbr` creates $O(N^2)$ CFG edges in LLVM IR inside a dispatch loop; for very large handler counts, keep handler bodies lean or prefer `tail_return` if compile time becomes noticeable.

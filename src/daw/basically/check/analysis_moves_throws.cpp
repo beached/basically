@@ -137,6 +137,9 @@ namespace daw::basically::check::detail {
 							return false;
 						}
 					}
+					if( m->dispatch_default_target and not copied_into( m->dispatch_default_target, i - 1 ) ) {
+						return false;
+					}
 					return true;
 				} );
 				return;
@@ -614,6 +617,9 @@ namespace daw::basically::check::detail {
 			defaults( m->target, m->params.size( ) );
 			for( auto const *t : m->dispatch_targets ) {
 				add_calls( t, out );
+			}
+			if( m->dispatch_default_target ) {
+				add_calls( m->dispatch_default_target, out );
 			}
 			return;
 		}

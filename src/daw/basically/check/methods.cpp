@@ -1455,7 +1455,8 @@ namespace daw::basically::check::detail {
 	TypePtr checker::check_dispatch_call( class_info &ci, ASTNodeExpressionMethodCall &m ) {
 		fail_if( m.params.empty( ), "A dispatch table call needs an index as its first argument" );
 		auto const idx_t = check_expr( *m.params[0], nullptr );
-		auto const table_size = ci.members.size( );
+		std::size_t const first_handler = ci.has_dispatch_default ? 1U : 0U;
+		auto const table_size = ci.members.size( ) - first_handler;
 		if( is_enum( idx_t ) ) {
 			number_enum( *idx_t->enum_decl );
 			auto const &values = idx_t->enum_decl->values;
@@ -1467,7 +1468,7 @@ namespace daw::basically::check::detail {
 				                      type_name( idx_t ), values.size( ) - 1 ) );
 				seen[static_cast<std::size_t>( v.number )] = true;
 			}
-			fail_if( values.size( ) > table_size,
+			fail_if( not ci.has_dispatch_default and values.size( ) > table_size,
 			         std::format( "ENUM {} has {} values, but dispatch table only has {} handlers",
 			                      type_name( idx_t ), values.size( ), table_size ) );
 		} else {
@@ -1481,9 +1482,33 @@ namespace daw::basically::check::detail {
 		}
 		m.dispatch_targets.clear( );
 		m.dispatch_targets.reserve( table_size );
+		m.dispatch_default_target = nullptr;
 		TypePtr result_t = nullptr;
+		auto verify_signature = [&]( ASTNodeStatementFunctionUser const *first,
+		                             ASTNodeStatementFunctionUser const *other,
+		                             std::string_view label ) {
+			fail_if( other->checked_result_type != first->checked_result_type,
+			         std::format( "Dispatch table {} returns {}, expected {}",
+			                      label,
+			                      other->checked_result_type ? type_name( other->checked_result_type )
+			                                                 : std::string( "void" ),
+			                      first->checked_result_type ? type_name( first->checked_result_type )
+			                                                 : std::string( "void" ) ) );
+			fail_if( other->params.size( ) != first->params.size( ),
+			         std::format( "Dispatch table {} takes {} parameters, expected {}",
+			                      label, other->params.size( ), first->params.size( ) ) );
+			for( std::size_t k = 0; k < first->params.size( ); ++k ) {
+				auto const &fp = *first->params[k];
+				auto const &op = *other->params[k];
+				fail_if( op.checked_type != fp.checked_type or op.is_mutable != fp.is_mutable,
+				         std::format( "Dispatch table {} parameter {} has type {}{}, expected {}{}",
+				                      label, k + 1U,
+				                      type_name( op.checked_type ), op.is_mutable ? " MUTABLE" : "",
+				                      type_name( fp.checked_type ), fp.is_mutable ? " MUTABLE" : "" ) );
+			}
+		};
 		for( std::size_t i = 0; i < table_size; ++i ) {
-			auto *hci = class_of( ci.members[i]->checked_type );
+			auto *hci = class_of( ci.members[first_handler + i]->checked_type );
 			auto const *target = resolve_method( *hci, "()", args, m.type_args );
 			fail_if( not target->is_macro,
 			         std::format( "Dispatch table handler {} must be a MACRO", i ) );
@@ -1491,12 +1516,22 @@ namespace daw::basically::check::detail {
 			if( i == 0 ) {
 				result_t = target->checked_result_type;
 			} else {
-				fail_if( target->checked_result_type != result_t,
-				         std::format( "Dispatch table handler {} returns {}, expected {}",
-				                      i,
-				                      target->checked_result_type ? type_name( target->checked_result_type )
-				                                                  : std::string( "void" ),
-				                      result_t ? type_name( result_t ) : std::string( "void" ) ) );
+				verify_signature( m.dispatch_targets[0], target, std::format( "handler {}", i ) );
+			}
+		}
+		if( ci.has_dispatch_default ) {
+			auto *dci = class_of( ci.members[0]->checked_type );
+			auto const *dtarget = resolve_method( *dci, "()", args, m.type_args );
+			fail_if( not dtarget->is_macro, "Dispatch table default handler must be a MACRO" );
+			verify_signature( m.dispatch_targets[0], dtarget, "default handler" );
+			m.dispatch_default_target = dtarget;
+		}
+		// All handlers share the exact same parameter signature, so apply any
+		// implicit conversions once before dispatch.
+		auto const *sig = m.dispatch_targets[0];
+		for( std::size_t k = 0; k < sig->params.size( ) and k + 1U < m.params.size( ); ++k ) {
+			if( sig->params[k]->type and not sig->params[k]->is_mutable ) {
+				(void)apply_implicit_conversion( m.params[k + 1U], sig->params[k]->checked_type, true );
 			}
 		}
 		return result_t;

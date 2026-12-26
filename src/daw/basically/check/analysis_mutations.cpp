@@ -513,6 +513,10 @@ namespace daw::basically::check::detail {
 						return true;
 					}
 				}
+				if( c->dispatch_default_target and
+				    passes_mutable( c->dispatch_default_target, forwarded, root, self ) ) {
+					return true;
+				}
 			}
 			bool const changes_object =
 			  changes_self( c->target ) or ( not of_memory and changes_array( c->array_method ) );

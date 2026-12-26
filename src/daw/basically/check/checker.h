@@ -1189,9 +1189,10 @@ namespace daw::basically::check::detail {
 		/// std.compile.read_file( T, path {, endian} ): embeds a file's contents
 		/// at compile time into read-only data
 		TypePtr check_compile_read_file( ASTNodeExpressionFunctionCall &call );
-		/// std.make_dispatch_table( h0, h1, ... ): creates a non-escaping local
-		/// dispatch table of macro lambdas
-		TypePtr check_make_dispatch_table( ASTNodeExpressionFunctionCall &call );
+		/// std.make_dispatch_table( h0, h1, ... ) /
+		/// std.make_dispatch_table_with_default( fallback, h0, h1, ... ):
+		/// creates a non-escaping local dispatch table of macro lambdas
+		TypePtr check_make_dispatch_table( ASTNodeExpressionFunctionCall &call, bool with_default );
 		/// d( index, args... ): checks a dispatch table call
 		TypePtr check_dispatch_call( class_info &ci, ASTNodeExpressionMethodCall &m );
 		/// Whether an expression is a std.compile.read_file call

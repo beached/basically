@@ -456,7 +456,10 @@ namespace daw::basically::check::detail {
 			return check_compile_read_file( call );
 		}
 		if( function_alias( call.identifier ) == "std.make_dispatch_table" ) {
-			return check_make_dispatch_table( call );
+			return check_make_dispatch_table( call, false );
+		}
+		if( function_alias( call.identifier ) == "std.make_dispatch_table_with_default" ) {
+			return check_make_dispatch_table( call, true );
 		}
 		if( function_alias( call.identifier ) == "std.target.has" ) {
 			auto const *feature = call.params.size( ) == 1
@@ -880,11 +883,17 @@ namespace daw::basically::check::detail {
 		       std::any_of( ci.methods.begin( ), ci.methods.end( ),
 		                    []( auto const *f ) { return f->name == "()"; } );
 	}
-	/// std.make_dispatch_table( h0, h1, ... ): creates a non-escaping local
-	/// dispatch table of macro lambdas
-	TypePtr checker::check_make_dispatch_table( ASTNodeExpressionFunctionCall &call ) {
-		fail_if( not ctx, "std.make_dispatch_table can only be used inside a function" );
-		fail_if( call.params.empty( ), "std.make_dispatch_table needs at least one MACRO handler" );
+	/// std.make_dispatch_table( h0, h1, ... ) /
+	/// std.make_dispatch_table_with_default( fallback, h0, h1, ... ): creates a
+	/// non-escaping local dispatch table of macro lambdas
+	TypePtr checker::check_make_dispatch_table( ASTNodeExpressionFunctionCall &call, bool with_default ) {
+		auto const *fn_name =
+		  with_default ? "std.make_dispatch_table_with_default" : "std.make_dispatch_table";
+		fail_if( not ctx, std::format( "{} can only be used inside a function", fn_name ) );
+		fail_if( with_default ? call.params.size( ) < 2U : call.params.empty( ),
+		         with_default
+		           ? "std.make_dispatch_table_with_default needs a default MACRO handler and at least one positional MACRO handler"
+		           : "std.make_dispatch_table needs at least one MACRO handler" );
 		auto handler_types = std::vector<TypePtr>( );
 		handler_types.reserve( call.params.size( ) );
 		for( std::size_t i = 0; i < call.params.size( ); ++i ) {
@@ -892,8 +901,8 @@ namespace daw::basically::check::detail {
 			auto const *hci = t ? class_of( t ) : nullptr;
 			fail_if( not hci or not hci->is_lambda or hci->methods.empty( ) or
 			           not hci->methods.front( )->is_macro,
-			         std::format( "std.make_dispatch_table handler {} must be a MACRO lambda, not {}",
-			                      i, t ? type_name( t ) : std::string( "void" ) ) );
+			         std::format( "{} handler {} must be a MACRO lambda, not {}",
+			                      fn_name, i, t ? type_name( t ) : std::string( "void" ) ) );
 			handler_types.push_back( t );
 		}
 		auto const loc_line = call.line ? call.line : impl::error_location.line;
@@ -927,6 +936,7 @@ namespace daw::basically::check::detail {
 		auto const t = find_type( decl.name, 0 );
 		auto &ci = prog.classes.at( t );
 		ci.is_dispatch_table = true;
+		ci.has_dispatch_default = with_default;
 		collect_class( ci );
 		member_states[&ci] = CheckState::Done;
 		for( std::size_t i = 0; i < ci.members.size( ); ++i ) {

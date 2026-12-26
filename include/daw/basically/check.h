@@ -99,6 +99,9 @@ namespace daw::basically::check {
 		/// For a dispatch table made by std.make_dispatch_table: non-escaping
 		/// local class whose members are the macro handlers
 		bool is_dispatch_table = false;
+		/// True when made by std.make_dispatch_table_with_default: members[0]
+		/// is the fallback handler and members[1..] are positional 0..N-1
+		bool has_dispatch_default = false;
 	};
 
 	/// Something that compiles but is likely a mistake, and where it is

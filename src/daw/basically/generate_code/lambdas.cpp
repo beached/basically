@@ -271,32 +271,33 @@ namespace daw::basically::compile {
 	                                                      llvm::Value *sret ) {
 		auto const n = m.dispatch_targets.size( );
 		auto const &dt_ci = class_info( m.object->checked_type );
+		bool const has_default = m.dispatch_default_target != nullptr;
+		std::size_t const first_member = has_default ? 1U : 0U;
 		auto const outer_temp_mark = temporaries.size( );
 		auto *table_obj = object_address( *m.object, false );
 
-		// Evaluate and bounds-check the index (Pre-style trap, elided when provably in-range)
+		// Evaluate the index and compute out-of-range test
 		auto const idx_t = m.params[0]->checked_type;
 		auto *idx_raw = m.params[0]->generate_code( *this );
 		auto const bits = idx_raw->getType( )->getIntegerBitWidth( );
 		bool const is_signed = check::lane_is_signed( idx_t );
 		llvm::Value *idx64 = nullptr;
+		llvm::Value *outside = nullptr;
 		if( bits > 64 ) {
 			auto *limit = llvm::ConstantInt::get( idx_raw->getType( ), n );
-			auto *outside = builder.CreateICmpUGE( idx_raw, limit );
-			auto *idx_trunc = builder.CreateTrunc( idx_raw, builder.getInt64Ty( ) );
-			trap_if( outside, "dispatch.index",
-			         "dispatch index %lld out of range for table of size %lld",
-			         { idx_trunc, builder.getInt64( n ) }, place( ) );
-			idx64 = idx_trunc;
+			outside = builder.CreateICmpUGE( idx_raw, limit );
+			idx64 = builder.CreateTrunc( idx_raw, builder.getInt64Ty( ) );
 		} else {
 			idx64 = bits == 64 ? idx_raw
 			        : is_signed ? builder.CreateSExt( idx_raw, builder.getInt64Ty( ) )
 			                    : builder.CreateZExt( idx_raw, builder.getInt64Ty( ) );
 			auto *limit = builder.getInt64( n );
-			auto *outside = builder.CreateICmpUGE( idx64, limit );
+			outside = builder.CreateICmpUGE( idx64, limit );
+		}
+		if( not has_default ) {
 			trap_if( outside, "dispatch.index",
 			         "dispatch index %lld out of range for table of size %lld",
-			         { idx64, limit }, place( ) );
+			         { idx64, builder.getInt64( n ) }, place( ) );
 		}
 
 		// Evaluate forwarded arguments once before branching
@@ -304,11 +305,15 @@ namespace daw::basically::compile {
 		auto arg_is_ptr = std::vector<bool>( fwd_count, false );
 		auto arg_vals = std::vector<llvm::Value *>( fwd_count, nullptr );
 		for( std::size_t k = 0; k < fwd_count; ++k ) {
-			bool any_mutable = false;
-			for( auto const *target : m.dispatch_targets ) {
-				if( k < target->params.size( ) and target->params[k]->is_mutable ) {
-					any_mutable = true;
-					break;
+			bool any_mutable =
+			  has_default and k < m.dispatch_default_target->params.size( ) and
+			  m.dispatch_default_target->params[k]->is_mutable;
+			if( not any_mutable ) {
+				for( auto const *target : m.dispatch_targets ) {
+					if( k < target->params.size( ) and target->params[k]->is_mutable ) {
+						any_mutable = true;
+						break;
+					}
 				}
 			}
 			auto const arg_t = m.params[k + 1U]->checked_type;
@@ -326,6 +331,8 @@ namespace daw::basically::compile {
 		for( std::size_t i = 0; i < n; ++i ) {
 			arms[i] = llvm::BasicBlock::Create( ctx, std::format( "dispatch.arm.{}", i ), fn );
 		}
+		llvm::BasicBlock *default_arm =
+		  has_default ? llvm::BasicBlock::Create( ctx, "dispatch.default", fn ) : nullptr;
 		auto *done = llvm::BasicBlock::Create( ctx, "dispatch.done", fn );
 		auto *unreach = llvm::BasicBlock::Create( ctx, "dispatch.unreachable", fn );
 		{
@@ -348,6 +355,12 @@ namespace daw::basically::compile {
 			                            type_align( m.checked_type ) );
 		}
 
+		if( has_default ) {
+			auto *in_range = llvm::BasicBlock::Create( ctx, "dispatch.inrange", fn );
+			builder.CreateCondBr( outside, default_arm, in_range );
+			builder.SetInsertPoint( in_range );
+		}
+
 		// Lowered to blockaddress + indirectbr after expand_macros so nested
 		// dispatch tables and dispatch tables inside macros inline cleanly
 		auto *sw = builder.CreateSwitch( idx64, unreach, static_cast<unsigned>( n ) );
@@ -356,10 +369,11 @@ namespace daw::basically::compile {
 		}
 		sw->setMetadata( "basically.dispatch", llvm::MDNode::get( ctx, { } ) );
 
-		for( std::size_t i = 0; i < n; ++i ) {
-			builder.SetInsertPoint( arms[i] );
+		auto emit_handler_arm = [&]( llvm::BasicBlock *arm_bb,
+		                             ast::ASTNodeStatementFunctionUser const &handler,
+		                             ast::ASTNodeStatementVar const *member ) {
+			builder.SetInsertPoint( arm_bb );
 			auto const arm_temp_mark = temporaries.size( );
-			auto const &handler = *m.dispatch_targets[i];
 			auto arm_args = std::vector<llvm::Value *>( );
 			arm_args.reserve( fwd_count );
 			for( std::size_t k = 0; k < fwd_count; ++k ) {
@@ -378,7 +392,7 @@ namespace daw::basically::compile {
 					arm_args.push_back( v );
 				}
 			}
-			auto *handler_ptr = member_address( table_obj, dt_ci.members[i] );
+			auto *handler_ptr = member_address( table_obj, member );
 			auto *val = call_with( handler, arm_args, handler_ptr, obj_result ? result_slot : nullptr,
 			                       false );
 			if( has_result and not obj_result and not block_terminated( ) ) {
@@ -388,6 +402,13 @@ namespace daw::basically::compile {
 			if( not block_terminated( ) ) {
 				builder.CreateBr( done );
 			}
+		};
+
+		for( std::size_t i = 0; i < n; ++i ) {
+			emit_handler_arm( arms[i], *m.dispatch_targets[i], dt_ci.members[first_member + i] );
+		}
+		if( has_default ) {
+			emit_handler_arm( default_arm, *m.dispatch_default_target, dt_ci.members[0] );
 		}
 
 		builder.SetInsertPoint( done );
@@ -411,6 +432,8 @@ namespace daw::basically::compile {
 	                                              bool cond_is_dispatch_result ) {
 		auto const n = m.dispatch_targets.size( );
 		auto const &dt_ci = class_info( m.object->checked_type );
+		bool const has_default = m.dispatch_default_target != nullptr;
+		std::size_t const first_member = has_default ? 1U : 0U;
 		auto *fn = builder.GetInsertBlock( )->getParent( );
 		auto *ptr_ty = llvm::PointerType::getUnqual( ctx );
 
@@ -418,6 +441,8 @@ namespace daw::basically::compile {
 		for( std::size_t i = 0; i < n; ++i ) {
 			arms[i] = llvm::BasicBlock::Create( ctx, std::format( "dispatch.arm.{}", i ), fn );
 		}
+		llvm::BasicBlock *default_arm =
+		  has_default ? llvm::BasicBlock::Create( ctx, "dispatch.default", fn ) : nullptr;
 		auto *loop_end = llvm::BasicBlock::Create( ctx, "loop.end", fn );
 		auto *unreach = llvm::BasicBlock::Create( ctx, "dispatch.unreachable", fn );
 		{
@@ -433,11 +458,15 @@ namespace daw::basically::compile {
 		auto arg_is_ptr = std::vector<bool>( fwd_count, false );
 		auto arg_slots = std::vector<llvm::AllocaInst *>( fwd_count, nullptr );
 		for( std::size_t k = 0; k < fwd_count; ++k ) {
-			bool any_mutable = false;
-			for( auto const *target : m.dispatch_targets ) {
-				if( k < target->params.size( ) and target->params[k]->is_mutable ) {
-					any_mutable = true;
-					break;
+			bool any_mutable =
+			  has_default and k < m.dispatch_default_target->params.size( ) and
+			  m.dispatch_default_target->params[k]->is_mutable;
+			if( not any_mutable ) {
+				for( auto const *target : m.dispatch_targets ) {
+					if( k < target->params.size( ) and target->params[k]->is_mutable ) {
+						any_mutable = true;
+						break;
+					}
 				}
 			}
 			auto const arg_t = m.params[k + 1U]->checked_type;
@@ -472,23 +501,22 @@ namespace daw::basically::compile {
 			auto const bits = idx_raw->getType( )->getIntegerBitWidth( );
 			bool const is_signed = check::lane_is_signed( idx_t );
 			llvm::Value *idx64 = nullptr;
+			llvm::Value *outside = nullptr;
 			if( bits > 64 ) {
 				auto *limit = llvm::ConstantInt::get( idx_raw->getType( ), n );
-				auto *outside = builder.CreateICmpUGE( idx_raw, limit );
-				auto *idx_trunc = builder.CreateTrunc( idx_raw, builder.getInt64Ty( ) );
-				trap_if( outside, "dispatch.index",
-				         "dispatch index %lld out of range for table of size %lld",
-				         { idx_trunc, builder.getInt64( n ) }, place( ) );
-				idx64 = idx_trunc;
+				outside = builder.CreateICmpUGE( idx_raw, limit );
+				idx64 = builder.CreateTrunc( idx_raw, builder.getInt64Ty( ) );
 			} else {
 				idx64 = bits == 64 ? idx_raw
 				        : is_signed ? builder.CreateSExt( idx_raw, builder.getInt64Ty( ) )
 				                    : builder.CreateZExt( idx_raw, builder.getInt64Ty( ) );
 				auto *limit = builder.getInt64( n );
-				auto *outside = builder.CreateICmpUGE( idx64, limit );
+				outside = builder.CreateICmpUGE( idx64, limit );
+			}
+			if( not has_default ) {
 				trap_if( outside, "dispatch.index",
 				         "dispatch index %lld out of range for table of size %lld",
-				         { idx64, limit }, place( ) );
+				         { idx64, builder.getInt64( n ) }, place( ) );
 			}
 
 			for( std::size_t k = 0; k < fwd_count; ++k ) {
@@ -501,6 +529,12 @@ namespace daw::basically::compile {
 			flush_temporaries( step_mark );
 			if( block_terminated( ) ) {
 				return;
+			}
+			if( has_default ) {
+				auto *in_range =
+				  llvm::BasicBlock::Create( ctx, std::format( "dispatch.inrange.{}", tag ), fn );
+				builder.CreateCondBr( outside, default_arm, in_range );
+				builder.SetInsertPoint( in_range );
 			}
 			// Lowered to blockaddress + indirectbr after expand_macros
 			auto *sw = builder.CreateSwitch( idx64, unreach, static_cast<unsigned>( n ) );
@@ -516,10 +550,11 @@ namespace daw::basically::compile {
 		// Per-handler arms, each ending with its own independent indirectbr
 		bool const discarded_obj_result =
 		  not cond_is_dispatch_result and m.checked_type and check::is_object( m.checked_type );
-		for( std::size_t i = 0; i < n; ++i ) {
-			builder.SetInsertPoint( arms[i] );
+		auto emit_loop_arm = [&]( llvm::BasicBlock *arm_bb, std::string_view tag,
+		                          ast::ASTNodeStatementFunctionUser const &handler,
+		                          ast::ASTNodeStatementVar const *member ) {
+			builder.SetInsertPoint( arm_bb );
 			auto const arm_temp_mark = temporaries.size( );
-			auto const &handler = *m.dispatch_targets[i];
 			auto *table_obj = builder.CreateLoad( ptr_ty, table_obj_slot );
 			auto arm_args = std::vector<llvm::Value *>( );
 			arm_args.reserve( fwd_count );
@@ -547,7 +582,7 @@ namespace daw::basically::compile {
 				discard_slot = create_local( llvm_type( m.checked_type ), "dispatch.discard",
 				                             type_align( m.checked_type ) );
 			}
-			auto *handler_ptr = member_address( table_obj, dt_ci.members[i] );
+			auto *handler_ptr = member_address( table_obj, member );
 			auto *val = call_with( handler, arm_args, handler_ptr, discard_slot, false );
 			if( discarded_obj_result and not block_terminated( ) ) {
 				destroy_object( m.checked_type, discard_slot );
@@ -555,12 +590,20 @@ namespace daw::basically::compile {
 			flush_temporaries( arm_temp_mark );
 			if( not block_terminated( ) ) {
 				if( cond_is_dispatch_result ) {
-					auto *cont = llvm::BasicBlock::Create( ctx, std::format( "dispatch.cont.{}", i ), fn );
+					auto *cont = llvm::BasicBlock::Create( ctx, std::format( "dispatch.cont.{}", tag ), fn );
 					builder.CreateCondBr( val, cont, loop_end );
 					builder.SetInsertPoint( cont );
 				}
-				emit_next_dispatch( std::to_string( i ) );
+				emit_next_dispatch( tag );
 			}
+		};
+
+		for( std::size_t i = 0; i < n; ++i ) {
+			emit_loop_arm( arms[i], std::to_string( i ), *m.dispatch_targets[i],
+			               dt_ci.members[first_member + i] );
+		}
+		if( has_default ) {
+			emit_loop_arm( default_arm, "default", *m.dispatch_default_target, dt_ci.members[0] );
 		}
 
 		builder.SetInsertPoint( loop_end );
