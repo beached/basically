@@ -398,6 +398,9 @@ namespace daw::basically::compile {
 		std::map<ast::ASTNodeStatementClass const *, std::vector<check::class_info const *>> owner_lambdas{ };
 		/// The read-only data of an array CONST, made once
 		[[nodiscard]] llvm::GlobalVariable *constant_array( ast::ASTNodeStatementConst const &c );
+		/// The read-only data of a pure-value object CONST (e.g. a class of constants/fixed arrays), made once;
+		/// returns nullptr if the CONST cannot live in read-only data
+		[[nodiscard]] llvm::GlobalVariable *constant_object( ast::ASTNodeStatementConst const &c );
 		std::map<ast::ASTNodeStatementConst const *, llvm::GlobalVariable *> constant_arrays{ };
 		/// The read-only data of a std.compile.read_file array, made once
 		std::map<std::size_t, llvm::GlobalVariable *> embedded_globals{ };

@@ -18,6 +18,11 @@ namespace daw::basically::ast {
 			if( check::is_fixed_array( checked_type ) ) {
 				return state.constant_array( *c );
 			}
+			if( check::is_object( checked_type ) ) {
+				if( auto *g = state.constant_object( *c ); g ) {
+					return g;
+				}
+			}
 			return state.generate_as( *c->value, checked_type );
 		}
 		auto *slot = state.address_of( *this );

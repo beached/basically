@@ -151,6 +151,9 @@ namespace daw::basically::compile {
 					// An array CONST is in read-only data, which nothing changes
 					return constant_array( *c );
 				}
+				if( auto *g = constant_object( *c ); g ) {
+					return g;
+				}
 				// A CONST object, such as a String, is made where it is used
 				return object_temporary( e );
 			}
@@ -600,6 +603,10 @@ namespace daw::basically::compile {
 			if( auto const *c = dynamic_cast<ast::ASTNodeStatementConst const *>( id->declaration ); c ) {
 				if( check::is_fixed_array( e.checked_type ) ) {
 					copy_object( e.checked_type, dest, constant_array( *c ) );
+					return;
+				}
+				if( auto *g = constant_object( *c ); g ) {
+					copy_object( e.checked_type, dest, g );
 					return;
 				}
 				generate_into( *c->value, dest );

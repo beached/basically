@@ -1254,7 +1254,9 @@ namespace daw::basically::check::detail {
 							}
 						}
 					}
-					auto const viewed_t = is_already_view ? obj_ci->viewed_type : t;
+					auto const viewed_t = is_already_view ? obj_ci->viewed_type
+					                      : ( is_fixed_array( t ) and t->extents.size( ) == 1 ) ? prog.types.dynamic_of( t )
+					                                                                             : t;
 					auto const result_type = instantiate_class( is_mut_req ? "MutableView" : "View", { viewed_t } );
 					p->is_view_create = true;
 					p->is_mutable_view_create = is_mut_req;
