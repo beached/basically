@@ -246,7 +246,7 @@ endfunction
 | `m.insert( key, value )` | Adds the key unless it is there already.  Gives whether it was added |
 | `m.update( key, work )` | Calls `work` with the value, which it can change in place when its parameter is `mutable`.  Gives whether the key is there |
 | `m.update_or_insert( key, initial, work )` | The same, after adding the key with `initial` when it is not there |
-| `m.remove( key )`, `m.take( key )` | Removes the key.  `remove` gives whether it was there, and `take` moves its value out, or is a precondition violation |
+| `m.remove( key )`, `m.take( key )`, `m.erase_if( pred )` | Removes the key (`remove` gives whether it was there, `take` moves its value out or is a precondition violation). `erase_if` removes every entry where `pred( key, value )` is `true` and returns how many were removed |
 | `m.each( work )` | Calls `work` with each key and value, without copying them |
 | `m.keys( )`, `m.values( )` | Copies of all of them, as arrays |
 | `m.size( )`, `m.is_empty( )`, `m.clear( )` | |
@@ -254,7 +254,7 @@ endfunction
 | `=` `<>` | Whether both have the same keys with equal values |
 | `as String` | Formats as `{k: v, ...}` (or `{v, ...}` for `HashSet`) |
 
-* A `HashSet` has `insert( value )`, `contains`, `remove`, `each`, `values`, `size`, `is_empty`, `clear`, `reserve`, `=`, `<>`, `as String` and `foreach`
+* A `HashSet` has `insert( value )`, `contains`, `remove`, `erase_if`, `each`, `values`, `size`, `is_empty`, `clear`, `reserve`, `=`, `<>`, `as String` and `foreach`
 * With `String` keys, `contains`, `find`, `value_or` and `update_or_insert` also take the code units, a `Char8[]` or `Byte[]`, such as a [slice](arrays.md#slices) of a file.  ASCII units are not made into a `String` to look for them, and `update_or_insert` only makes one for a new key.  Units that are not valid UTF-8 are a precondition violation
 * A key can be an integer, `Boolean`, `Byte`, `Char8`, `CodePoint`, `Char`, `String`, an `enum`, or a class with an `operator =` and a `hash( ) as UInt64`.  Floats cannot, as `0.0` and `-0.0` are equal and a NaN does not equal itself.  `std.is_hashable( K )` says whether a type has a hash
 * Values that are equal must have the same hash.  `std.hash( value )` is the hash of any of those types, or of an array of them, and `std.hash( a, b, … )` of several together:
@@ -291,6 +291,7 @@ After `import std.algorithm`, `std.algorithm` provides generic sequence algorith
 | Partitioning | `is_partitioned( r, pred )`, `partition_point( r, pred )`, `partition( dest, pred )`, `stable_partition( dest, pred )` |
 | Writing & copying | `fill( dest, value )`, `iota( dest, start )`, `generate( dest, gen )`, `transform( dest, fn )`, `transform( src, dest, fn )`, `copy( src, dest )`, `copy_if( src, dest, pred )`, `swap_ranges( a, b )`, `replace( dest, old, new )`, `replace_if( dest, pred, new )` |
 | Reordering & compaction | `reverse( dest )`, `rotate_left( dest, n )`, `rotate_right( dest, n )`, `shift_left( dest, n )`, `shift_right( dest, n )`, `remove( dest, value )`, `remove_if( dest, pred )`, `unique( dest [, eq] )` |
+| Container erasing | `erase( c, value )`, `erase_if( c, pred )`, `dedup( c [, eq] )` (shrinks dynamic arrays / resizable containers; `erase_if` also dispatches to `c.erase_if( pred )` for `HashMap`, `HashSet`, and custom containers) |
 | Permutations | `next_permutation( dest [, before] )`, `prev_permutation( dest [, before] )`, `is_permutation( a, b [, eq] )` |
 | Sorting & selection | `sort( dest [, before] )`, `unstable_sort( dest [, before] )`, `partial_sort( dest, middle [, before] )`, `nth_element( dest, n [, before] )` |
 | Heaps | `is_heap( r [, before] )`, `is_heap_until( r [, before] )`, `make_heap( dest [, before] )`, `push_heap( dest [, before] )`, `pop_heap( dest [, before] )`, `sort_heap( dest [, before] )` |

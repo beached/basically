@@ -17,6 +17,14 @@ function __AlgoIsWritableContainer( R as Type const ) as Boolean
 	return not __AlgoIsMutableView( R ) and __AlgoIsReadable( R )
 endfunction
 
+function __AlgoHasEraseIf( C as Type const, F as Type const ) as Boolean
+	return std.refl.isclass( C ) and std.refl.valid( std.refl.value( C ).erase_if( std.refl.value( F ) ) )
+endfunction
+
+function __AlgoIsErasableSequence( C as Type const ) as Boolean
+	return __AlgoIsWritableContainer( C ) and std.refl.valid( std.refl.value( C ).remove( 0 as Int64, 0 as Int64 ) )
+endfunction
+
 function __AlgoGenerates( F as Type const, E as Type const ) as Boolean
 	return std.refl.valid( std.refl.value( F )( ) )
 endfunction
@@ -1975,6 +1983,50 @@ namespace std.algorithm
 
 	function stable_partition( of F )( dest mutable, pred as F ) as Int64 where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __tests( F, std.refl.typeof( dest[0] ) )
 		return std.algorithm.stable_partition( dest.mutable_view( ), pred )
+	endfunction
+
+	' ------------------------------------------------------------------------
+	' Container-erasing algorithms
+	' ------------------------------------------------------------------------
+
+	function erase_if( of F )( container mutable, pred as F ) as Int64 where __AlgoHasEraseIf( std.refl.typeof( container ), F )
+		return container.erase_if( pred )
+	endfunction
+
+	function erase_if( of F )( container mutable, pred as F ) as Int64 where not __AlgoHasEraseIf( std.refl.typeof( container ), F ) and __AlgoIsErasableSequence( std.refl.typeof( container ) ) and __tests( F, std.refl.typeof( container[0] ) )
+		var old_size = container.size( )
+		var new_size = std.algorithm.remove_if( container.mutable_view( ), pred )
+		if new_size < old_size then
+			container.remove( new_size, old_size - new_size )
+		endif
+		return old_size - new_size
+	endfunction
+
+	function erase( container mutable, value ) as Int64 where __AlgoIsErasableSequence( std.refl.typeof( container ) ) and std.refl.valid( container[0] = value )
+		var old_size = container.size( )
+		var new_size = std.algorithm.remove( container.mutable_view( ), value )
+		if new_size < old_size then
+			container.remove( new_size, old_size - new_size )
+		endif
+		return old_size - new_size
+	endfunction
+
+	function dedup( container mutable ) as Int64 where __AlgoIsErasableSequence( std.refl.typeof( container ) ) and __has_equals( std.refl.typeof( container[0] ) )
+		var old_size = container.size( )
+		var new_size = std.algorithm.unique( container.mutable_view( ) )
+		if new_size < old_size then
+			container.remove( new_size, old_size - new_size )
+		endif
+		return old_size - new_size
+	endfunction
+
+	function dedup( of F )( container mutable, eq as F ) as Int64 where __AlgoIsErasableSequence( std.refl.typeof( container ) ) and __orders( F, std.refl.typeof( container[0] ) )
+		var old_size = container.size( )
+		var new_size = std.algorithm.unique( container.mutable_view( ), eq )
+		if new_size < old_size then
+			container.remove( new_size, old_size - new_size )
+		endif
+		return old_size - new_size
 	endfunction
 endnamespace
 

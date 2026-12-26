@@ -176,6 +176,27 @@ namespace std
 			return true
 		endfunction
 
+		' Removes every entry where pred( key, value ) is true, returning how many
+		' were removed
+		function erase_if( of F )( pred as F ) as Int64 where std.refl.valid( not std.refl.value( F )( std.refl.value( K ), std.refl.value( V ) ) )
+			var removed = 0 as Int64
+			for at = 0 to slots.size( )
+				if __foreach_has( at ) then
+					var drop = false
+					if __HasDefault( K ) and __HasDefault( V ) then
+						drop = pred( slots[at].key, slots[at].value )
+					else
+						drop = pred( slots[at].key.value, slots[at].value.value )
+					endif
+					if drop then
+						__free( at )
+						removed = removed + 1
+					endif
+				endif
+			next
+			return removed
+		endfunction
+
 		' Removes the key and gives its value, which is moved.  With no such key, a
 		' precondition violation
 		function take( key as K ) as V
@@ -520,6 +541,12 @@ namespace std
 		' Gives whether it was there
 		function remove( value as T ) as Boolean
 			return map.remove( value )
+		endfunction
+
+		' Removes every value where pred( value ) is true, returning how many were
+		' removed
+		function erase_if( of F )( pred as F ) as Int64 where __tests( F, T )
+			return map.erase_if( function( value, _ ) pred( value ) )
 		endfunction
 
 		function clear( )
