@@ -521,6 +521,65 @@ namespace daw::basically::compile {
 		}
 	}
 
+	// Lower marked dispatch switches to static blockaddress jump tables +
+	// indirectbr after all macros have been expanded into their host functions,
+	// so nested dispatch tables and dispatch tables inside macros work cleanly.
+	static void lower_dispatch_tables( llvm::Module &module ) {
+		auto &ctx = module.getContext( );
+		auto *ptr_ty = llvm::PointerType::getUnqual( ctx );
+		auto tables = std::map<std::pair<llvm::Function *, std::vector<llvm::BasicBlock *>>,
+		                       llvm::GlobalVariable *>( );
+		auto dead_defaults = std::vector<llvm::BasicBlock *>( );
+		for( auto &fn : module ) {
+			if( fn.isDeclaration( ) ) {
+				continue;
+			}
+			auto switches = std::vector<llvm::SwitchInst *>( );
+			for( auto &bb : fn ) {
+				if( auto *sw = llvm::dyn_cast<llvm::SwitchInst>( bb.getTerminator( ) );
+				    sw and sw->getMetadata( "basically.dispatch" ) ) {
+					switches.push_back( sw );
+				}
+			}
+			for( auto *sw : switches ) {
+				auto const n = sw->getNumCases( );
+				auto arms = std::vector<llvm::BasicBlock *>( n, nullptr );
+				for( auto const &c : sw->cases( ) ) {
+					auto const idx = c.getCaseValue( )->getZExtValue( );
+					arms[idx] = c.getCaseSuccessor( );
+				}
+				auto *arr_ty = llvm::ArrayType::get( ptr_ty, n );
+				auto key = std::make_pair( &fn, arms );
+				auto *&table_gv = tables[key];
+				if( not table_gv ) {
+					auto addrs = std::vector<llvm::Constant *>( n, nullptr );
+					for( std::size_t i = 0; i < n; ++i ) {
+						addrs[i] = llvm::BlockAddress::get( &fn, arms[i] );
+					}
+					table_gv = new llvm::GlobalVariable(
+					  module, arr_ty, true, llvm::GlobalValue::InternalLinkage,
+					  llvm::ConstantArray::get( arr_ty, addrs ), "dispatch.table" );
+				}
+				auto *def = sw->getDefaultDest( );
+				llvm::IRBuilder<> b( sw );
+				auto *gep =
+				  b.CreateInBoundsGEP( arr_ty, table_gv, { b.getInt64( 0 ), sw->getCondition( ) } );
+				auto *dest_addr = b.CreateLoad( ptr_ty, gep, "dispatch.target" );
+				auto *ibr = b.CreateIndirectBr( dest_addr, n );
+				for( auto *arm : arms ) {
+					ibr->addDestination( arm );
+				}
+				sw->eraseFromParent( );
+				dead_defaults.push_back( def );
+			}
+		}
+		for( auto *bb : dead_defaults ) {
+			if( bb->getParent( ) and llvm::pred_empty( bb ) ) {
+				bb->eraseFromParent( );
+			}
+		}
+	}
+
 	std::uint64_t abi_alignment( check::program const &prog, check::TypePtr type,
 	                            std::string const &data_layout ) {
 		auto state = generate_code_state( );
@@ -791,6 +850,7 @@ namespace daw::basically::compile {
 		}
 		state.debug_finish( );
 		expand_macros( *state.module );
+		lower_dispatch_tables( *state.module );
 		auto result = std::string( );
 		auto os = llvm::raw_string_ostream( result );
 		state.module->print( os, nullptr );

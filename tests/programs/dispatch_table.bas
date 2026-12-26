@@ -5,6 +5,7 @@
 ' OUTPUT: 15
 ' OUTPUT: add:10:5
 ' OUTPUT: 12
+' OUTPUT: 1 10 20 35
 
 enum Op as UInt8
 	Inc = 0
@@ -123,6 +124,40 @@ function LocalMacroVar( ) as Int64
 	return total
 endfunction
 
+function NestedDispatch( op as Int64, sub_op as Int64 ) as Int64
+	var acc = 0
+	var inner = std.make_dispatch_table(
+		macro( )
+			acc = acc + 10
+		endmacro,
+		macro( )
+			acc = acc + 20
+		endmacro
+	)
+	var outer = std.make_dispatch_table(
+		macro( )
+			acc = acc + 1
+		endmacro,
+		macro( )
+			inner( sub_op )
+		endmacro,
+		macro( )
+			' Inner dispatch table created directly inside an outer handler
+			var local_inner = std.make_dispatch_table(
+				macro( )
+					acc = acc + 30
+				endmacro,
+				macro( )
+					acc = acc + 35
+				endmacro
+			)
+			local_inner( sub_op )
+		endmacro
+	)
+	outer( op )
+	return acc
+endfunction
+
 function Main( ) as Int32
 	var code = { 0 as UInt8, 0 as UInt8, 2 as UInt8, 1 as UInt8, 2 as UInt8, 3 as UInt8 }
 	std.io.println( "{}", RunVoidLoop( code ) )
@@ -135,5 +170,6 @@ function Main( ) as Int32
 	std.io.println( "{}", total )
 	std.io.println( "{}", FormatOp( 0, 10, 5 ) )
 	std.io.println( "{}", LocalMacroVar( ) )
+	std.io.println( "{} {} {} {}", NestedDispatch( 0, 0 ), NestedDispatch( 1, 0 ), NestedDispatch( 1, 1 ), NestedDispatch( 2, 1 ) )
 	return 0
 endfunction

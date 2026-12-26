@@ -322,17 +322,18 @@ namespace daw::basically::compile {
 
 		auto *fn = builder.GetInsertBlock( )->getParent( );
 		auto *ptr_ty = llvm::PointerType::getUnqual( ctx );
-		auto *arr_ty = llvm::ArrayType::get( ptr_ty, n );
 		auto arms = std::vector<llvm::BasicBlock *>( n, nullptr );
-		auto addrs = std::vector<llvm::Constant *>( n, nullptr );
 		for( std::size_t i = 0; i < n; ++i ) {
 			arms[i] = llvm::BasicBlock::Create( ctx, std::format( "dispatch.arm.{}", i ), fn );
-			addrs[i] = llvm::BlockAddress::get( fn, arms[i] );
 		}
 		auto *done = llvm::BasicBlock::Create( ctx, "dispatch.done", fn );
-		auto *table_gv = new llvm::GlobalVariable(
-		  *module, arr_ty, true, llvm::GlobalValue::InternalLinkage,
-		  llvm::ConstantArray::get( arr_ty, addrs ), "dispatch.table" );
+		auto *unreach = llvm::BasicBlock::Create( ctx, "dispatch.unreachable", fn );
+		{
+			auto *saved_bb = builder.GetInsertBlock( );
+			builder.SetInsertPoint( unreach );
+			builder.CreateUnreachable( );
+			builder.SetInsertPoint( saved_bb );
+		}
 
 		bool const has_result = m.checked_type != nullptr;
 		bool const obj_result = has_result and check::is_object( m.checked_type );
@@ -347,12 +348,13 @@ namespace daw::basically::compile {
 			                            type_align( m.checked_type ) );
 		}
 
-		auto *gep = builder.CreateInBoundsGEP( arr_ty, table_gv, { builder.getInt64( 0 ), idx64 } );
-		auto *dest_addr = builder.CreateLoad( ptr_ty, gep, "dispatch.target" );
-		auto *ibr = builder.CreateIndirectBr( dest_addr, static_cast<unsigned>( n ) );
-		for( auto *arm : arms ) {
-			ibr->addDestination( arm );
+		// Lowered to blockaddress + indirectbr after expand_macros so nested
+		// dispatch tables and dispatch tables inside macros inline cleanly
+		auto *sw = builder.CreateSwitch( idx64, unreach, static_cast<unsigned>( n ) );
+		for( std::size_t i = 0; i < n; ++i ) {
+			sw->addCase( builder.getInt64( i ), arms[i] );
 		}
+		sw->setMetadata( "basically.dispatch", llvm::MDNode::get( ctx, { } ) );
 
 		for( std::size_t i = 0; i < n; ++i ) {
 			builder.SetInsertPoint( arms[i] );
@@ -411,18 +413,19 @@ namespace daw::basically::compile {
 		auto const &dt_ci = class_info( m.object->checked_type );
 		auto *fn = builder.GetInsertBlock( )->getParent( );
 		auto *ptr_ty = llvm::PointerType::getUnqual( ctx );
-		auto *arr_ty = llvm::ArrayType::get( ptr_ty, n );
 
 		auto arms = std::vector<llvm::BasicBlock *>( n, nullptr );
-		auto addrs = std::vector<llvm::Constant *>( n, nullptr );
 		for( std::size_t i = 0; i < n; ++i ) {
 			arms[i] = llvm::BasicBlock::Create( ctx, std::format( "dispatch.arm.{}", i ), fn );
-			addrs[i] = llvm::BlockAddress::get( fn, arms[i] );
 		}
 		auto *loop_end = llvm::BasicBlock::Create( ctx, "loop.end", fn );
-		auto *table_gv = new llvm::GlobalVariable(
-		  *module, arr_ty, true, llvm::GlobalValue::InternalLinkage,
-		  llvm::ConstantArray::get( arr_ty, addrs ), "dispatch.table" );
+		auto *unreach = llvm::BasicBlock::Create( ctx, "dispatch.unreachable", fn );
+		{
+			auto *saved_bb = builder.GetInsertBlock( );
+			builder.SetInsertPoint( unreach );
+			builder.CreateUnreachable( );
+			builder.SetInsertPoint( saved_bb );
+		}
 
 		// Slots for table object pointer and forwarded arguments across indirectbr edges
 		auto *table_obj_slot = create_local( ptr_ty, "dispatch.obj" );
@@ -499,12 +502,12 @@ namespace daw::basically::compile {
 			if( block_terminated( ) ) {
 				return;
 			}
-			auto *gep = builder.CreateInBoundsGEP( arr_ty, table_gv, { builder.getInt64( 0 ), idx64 } );
-			auto *dest_addr = builder.CreateLoad( ptr_ty, gep, "dispatch.target" );
-			auto *ibr = builder.CreateIndirectBr( dest_addr, static_cast<unsigned>( n ) );
-			for( auto *arm : arms ) {
-				ibr->addDestination( arm );
+			// Lowered to blockaddress + indirectbr after expand_macros
+			auto *sw = builder.CreateSwitch( idx64, unreach, static_cast<unsigned>( n ) );
+			for( std::size_t i = 0; i < n; ++i ) {
+				sw->addCase( builder.getInt64( i ), arms[i] );
 			}
+			sw->setMetadata( "basically.dispatch", llvm::MDNode::get( ctx, { } ) );
 		};
 
 		// Entry dispatch
