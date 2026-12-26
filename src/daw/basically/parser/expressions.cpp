@@ -121,23 +121,26 @@ namespace daw::basically::parser::detail {
 		};
 		constexpr known queries[] = {
 		  { "typeof", 1, false },              { "typename", 1, false },        { "hasmember", 2, false },
-		  { "members", 1, true },              { "member_functions", 1, true }, { "member", 2, false },
-		  { "member_count", 1, true },         { "enumerators", 1, true },      { "isenum", 1, true },
+		  { "members", 1, true },              { "all_members", 1, true },      { "member_functions", 1, true },
+		  { "all_member_functions", 1, true }, { "member", 2, false },          { "member_count", 1, true },
+		  { "all_member_count", 1, true },     { "enumerators", 1, true },      { "isenum", 1, true },
 		  { "underlying_type", 1, true },      { "annotations", 1, false },     { "has_annotation", 2, false },
 		  { "annotation", 2, false },          { "elementtype", 1, true },      { "rank", 1, true },
 		  { "extent", 2, false },              { "isfixedarray", 1, true },     { "valid", 1, false },
 		  { "isclass", 1, true },              { "isunion", 1, true },          { "is_instantiation_of", 2, false },
 		  { "evaluate", 1, false },            { "can_evaluate", 1, false },    { "value", 1, true },
 		  { "copyable", 1, true },             { "bits", 1, true },             { "sizeof", 1, false },
-		  { "alignof", 1, false },             { "sendable", 1, true },         { "isreadonly", 1, false } };
+		  { "alignof", 1, false },             { "sendable", 1, true },         { "isreadonly", 1, false },
+		  { "isprivate", 1, false } };
 		auto const *q = std::find_if( std::begin( queries ), std::end( queries ),
 		                              [&]( known const &k ) { return k.name == query; } );
 		daw_fail_if( q == std::end( queries ),
 		             std::format( "std.refl.{} is not a reflection query.  They are typeof, "
-		                          "typename, hasmember, members, member_functions, member, member_count, enumerators, "
+		                          "typename, hasmember, members, all_members, member_functions, all_member_functions, "
+		                          "member, member_count, all_member_count, enumerators, "
 		                          "underlying_type, annotations, has_annotation, annotation, "
 		                          "elementtype, rank, extent, isfixedarray, bits, sizeof, alignof, isclass, isunion, "
-		                          "isenum, is_instantiation_of, isreadonly, copyable, sendable, valid, value, evaluate and can_evaluate",
+		                          "isenum, is_instantiation_of, isreadonly, isprivate, copyable, sendable, valid, value, evaluate and can_evaluate",
 		                          query ) );
 		auto args = daw::vector<ast::ASTNodeExpressionPtr>( );
 		if( query == "annotations" or query == "has_annotation" or query == "annotation" ) {

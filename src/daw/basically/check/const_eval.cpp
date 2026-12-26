@@ -573,7 +573,10 @@ namespace daw::basically::check::detail {
 			}
 			auto &ci = prog.classes.at( t );
 			if( ci.is_lambda ) {
-				return "a lambda cannot be a constant";
+				if( not ci.members.empty( ) ) {
+					return "a lambda with captures cannot be a constant";
+				}
+				return { };
 			}
 			if( ci.is_dispatch_table ) {
 				return "a dispatch table cannot be a constant";

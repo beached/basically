@@ -17,6 +17,7 @@
 ---
 
 ## Functions
+* Function and constructor arguments are evaluated left to right, in parameter order
 * `noinline function` keeps a function from being inlined into its callers, at every `-O` level.  It applies to functions, methods, constructors, destructors and `operator`s, after `private` or `public` and before `unsafe`: `private noinline unsafe function f( )`.  It cannot be used on a `macro`, which is always expanded, or on a `declare function`, which has no body
 * `std.optimization.noinline( f( x ) )` keeps one call from being inlined, and `std.optimization.inline( f( x ) )` forces one call to be inlined, giving its result.  Both are built into the compiler, not functions, and take one call of a function, method, constructor or lambda.  Calls within their arguments are not affected, and `std.optimization.inline` cannot call a `noinline` function.  An `alias opt = std.optimization` shortens them
 * `tail_return f( x )` guarantees a tail call (LLVM `musttail`) at every `-O` level, including `-O0`, so deep tail recursion and dispatch loops do not grow the stack even in debug builds.  It works for both value-returning and void functions or methods: caller and callee must have the exact same return type and throwing behavior, and the caller cannot have a `Post` contract, an enclosing `try` block, live locals with destructors, or pass a local variable to a `mutable` parameter.  `tail_return` cannot be combined with `std.optimization.inline` or call a `macro`.  `tail_return` is a keyword, so it cannot be a name

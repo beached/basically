@@ -76,6 +76,14 @@ namespace daw::basically::check::detail {
 				return handle_roots( c->object_call.get( ), self );
 			}
 			if( c->constructs and not c->target ) {
+				if( c->is_memberwise ) {
+					auto out = node_set{ };
+					for( auto const &p : c->params ) {
+						auto r = copied_roots( p.get( ), self );
+						out.insert( r.begin( ), r.end( ) );
+					}
+					return out;
+				}
 				// The implicit copy
 				return c->params.size( ) == 1 ? copied_roots( c->params.front( ).get( ), self ) : node_set{ };
 			}

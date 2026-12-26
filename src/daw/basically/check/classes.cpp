@@ -1361,9 +1361,15 @@ namespace daw::basically::check::detail {
 		for( auto &p : call.params ) {
 			args.push_back( p.get( ) );
 		}
-		(void)resolve_constructor( ci, args, call.target, call.type_args );
+		bool memberwise = false;
+		(void)resolve_constructor( ci, args, call.target, call.type_args, &memberwise );
+		call.is_memberwise = memberwise;
 		if( call.target ) {
 			apply_implicit_conversions( call.params, *call.target );
+		} else if( call.is_memberwise ) {
+			for( std::size_t n = 0; n < ci.members.size( ); ++n ) {
+				(void)apply_implicit_conversion( call.params[n], ci.members[n]->checked_type, false );
+			}
 		}
 		return ci.type;
 	}
@@ -1373,15 +1379,39 @@ namespace daw::basically::check::detail {
 	bool checker::resolve_constructor( class_info &ci,
 	                          std::vector<ASTNodeExpression *> const &args,
 	                          ASTNodeStatementFunctionUser const *&target,
-	                          daw::vector<ast::TypeArgument> const &type_args) {
+	                          daw::vector<ast::TypeArgument> const &type_args,
+	                          bool *memberwise ) {
 		ensure_members_for_construction( ci );
 		target = nullptr;
+		if( memberwise ) {
+			*memberwise = false;
+		}
 		if( args.size( ) == 1 and type_args.empty( ) and not is_untyped_literal( *args[0] ) and
 		    check_expr( *args[0], nullptr ) == ci.type ) {
 			// The implicit copy
 			return true;
 		}
 		if( ci.constructors.empty( ) ) {
+			if( memberwise and not args.empty( ) and type_args.empty( ) and not ci.is_lambda and
+			    not ci.is_dispatch_table and not ci.maybe and not ci.is_boxed and ci.decl != nullptr and
+			    ci.decl->layout != ClassLayout::Union and not ci.members.empty( ) and
+			    args.size( ) == ci.members.size( ) and
+			    std::all_of( ci.members.begin( ), ci.members.end( ),
+			                 []( ASTNodeStatementVar const *m ) { return m->access != Access::Private; } ) ) {
+				for( std::size_t n = 0; n < ci.members.size( ); ++n ) {
+					auto const mt = ci.members[n]->checked_type;
+					auto const given = check_expr( *args[n], mt );
+					if( not implicitly_convertible( given, mt ) and not views_as( given, mt ) and
+					    not can_user_implicitly_convert( given, mt ) ) {
+						require_convertible(
+						  given, mt,
+						  std::format( "Argument {} ({}) of {}()", n + 1,
+						               ci.members[n]->identifier->identifier_name, ci.decl->name ) );
+					}
+				}
+				*memberwise = true;
+				return false;
+			}
 			fail_if( not args.empty( ) or not type_args.empty( ),
 			         std::format( "CLASS {} declares no constructors, so it is made with "
 			                      "no arguments",

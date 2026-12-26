@@ -983,7 +983,8 @@ namespace daw::basically::check::detail {
 				auto const at_item = impl::location_scope( item->line, item->file );
 				if( auto *fe = dynamic_cast<ASTNodeStatementLoopForEach *>( item.get( ) ); fe ) {
 					if( auto *r = dynamic_cast<ASTNodeExpressionReflection *>( fe->group.get( ) );
-					    r and ( r->query == "members" or r->query == "member_functions" or
+					    r and ( r->query == "members" or r->query == "all_members" or
+					            r->query == "member_functions" or r->query == "all_member_functions" or
 					            r->query == "enumerators" or r->query == "annotations" ) ) {
 						// Copies of the body, one per member, replace the loop
 						auto copies = unroll_reflection( *fe, *r );

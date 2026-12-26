@@ -582,6 +582,23 @@ namespace daw::basically::check::detail {
 		result->file = where.file;
 		return result;
 	}
+	ASTNodeExpressionPtr checker::enum_try_from_call( TypePtr t,
+	                                                  daw::vector<ASTNodeExpressionPtr> &params,
+	                                                  ASTNode const &where ) {
+		fail_if( params.size( ) != 1U,
+		         std::format( "{}.try_from() takes 1 argument, not {}", type_name( t ), params.size( ) ) );
+		auto const given = check_expr( *params[0], nullptr );
+		fail_if( not is_integer( given ),
+		         std::format( "{}.try_from() needs an integer, not a {}", type_name( t ), type_name( given ) ) );
+		auto args = daw::vector<ASTNodeExpressionPtr>( );
+		args.push_back( daw::make_unique<ASTNodeExpressionTypeName>( t->display_name( ) ) );
+		args.push_back( std::move( params[0] ) );
+		params = daw::vector<ASTNodeExpressionPtr>( );
+		auto result = daw::make_unique<ASTNodeExpressionFunctionCall>( "__enum_try_from", std::move( args ) );
+		result->line = where.line;
+		result->file = where.file;
+		return result;
+	}
 	/// x.algebraic_add( y ), and so on, of floating point numbers and vectors
 	/// of them, which are functions of the prelude called with x and y
 	TypePtr checker::check_float_method( ASTNodeExpressionMethodCall &m, TypePtr t ) {
@@ -1077,9 +1094,11 @@ namespace daw::basically::check::detail {
 			                      p->member, constants_of( *ci->decl ) ) );
 			fail_if( not m, std::format( "CLASS {} has no member {}", ci->decl->name,
 			                             p->member ) );
-			check_access( m->access, *ci,
-			              std::format( "The member variable {}.{}", ci->decl->name,
-			                           p->member ) );
+			if( not p->allow_private ) {
+				check_access( m->access, *ci,
+				              std::format( "The member variable {}.{}", ci->decl->name,
+				                           p->member ) );
+			}
 			p->declaration = m;
 			check_union_access( *ci, e, p->member );
 			return m->checked_type;
@@ -1105,9 +1124,13 @@ namespace daw::basically::check::detail {
 			}
 			if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( p->object.get( ) );
 			    id and is_integer_type_function( p->method ) and not names_a_value( id->identifier_name ) ) {
-				// Int32.try_from( n ), or that of an ALIAS of it
+				// Int32.try_from( n ), E.try_from( n ), or that of an ALIAS of it
 				if( auto const type = find_type( id->identifier_name, 0 ); has_integer_functions( type ) ) {
 					p->object_call = integer_type_call( type, p->method, p->params, *p );
+					return check_expr( *p->object_call, hint );
+				} else if( p->method == "try_from" and type and is_enum( type ) and not is_array( type ) and
+				           not is_fixed_array( type ) ) {
+					p->object_call = enum_try_from_call( type, p->params, *p );
 					return check_expr( *p->object_call, hint );
 				}
 			}

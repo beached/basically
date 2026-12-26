@@ -32,7 +32,7 @@ class Board
 endclass
 ```
 * A constant can use other constants and call functions, but not variables or parameters
-* Its value can be a number, `Boolean`, `Char8`, `Byte`, `CodePoint`, `enum`, `String`, an array of them, or an object of a class made of them, including its `private` members.  A `Handle`, an `Any`, a vector, a lambda, a `layout union` class, and a class with a destructor or copy constructor cannot be a constant
+* Its value can be a number, `Boolean`, `Char8`, `Byte`, `CodePoint`, `enum`, `String`, a captureless lambda, an array of them, or an object of a class made of them, including its `private` members.  A `Handle`, an `Any`, a vector, a lambda with captures, a `layout union` class, and a class with a destructor or copy constructor cannot be a constant
   * An array of numbers, `Boolean`s, `Char8`s or `Byte`s is a fixed array in read-only data, as an array literal constant is.  An array of `String`s or objects is made where it is used
   * An object is made from the values its members had, without running a constructor.  Each use is its own copy
 * It works out like a literal: an `if` on it is decided when compiling, and it can be a fixed array's size
@@ -242,10 +242,13 @@ endfunction
 | `std.refl.typeof( x )` | The type of `x`, used where a type is written: `var y as std.refl.typeof( x )`, `alias T = std.refl.typeof( x )`, `std.refl.typeof( x )[]` or a `case`.  `x` is not evaluated |
 | `std.refl.typename( x )` | The name of the type of `x`, as a `String` constant, such as `"Int32[]"` or `"std.simd.Float32x4"` |
 | `std.refl.hasmember( x, "name" )` | A `Boolean` constant: `true` if the type of `x` has a member variable or member function called `name`, or is a dynamic array, integer, or integer vector with that method (does not match fixed-array methods) |
-| `std.refl.members( T )` | The member variables of a class `T`, in declaration order, for use in `foreach` |
-| `std.refl.member_functions( T )` | The names of the member functions of a class `T`, each once, for use in `foreach` |
-| `std.refl.member( value, m )` | In a `foreach` over `std.refl.members`, the member of `value` that `m` stands for.  It can be read, assigned to and passed as `mutable` |
+| `std.refl.members( T )` | The member variables of a class `T`, in declaration order, for use in `foreach` (`private` members only inside `T`) |
+| `std.refl.all_members( T )` | All member variables of a class `T` (including `private` members), in declaration order, for use in `foreach`.  `std.refl.member( value, m )` on an item from `all_members` can read and write `private` members |
+| `std.refl.member_functions( T )` | The names of the member functions of a class `T`, each once, for use in `foreach` (`private` functions only inside `T`) |
+| `std.refl.all_member_functions( T )` | The names of all member functions of a class `T` (including `private` functions), each once, for use in `foreach` |
+| `std.refl.member( value, m )` | In a `foreach` over `std.refl.members` or `std.refl.all_members`, the member of `value` that `m` stands for.  It can be read, assigned to and passed as `mutable` |
 | `std.refl.member_count( T )` | The number of visible member variables of a class or `layout union` `T`, as an `Int64` constant (respecting `private` visibility like `std.refl.members`) |
+| `std.refl.all_member_count( T )` | The total number of member variables of a class or `layout union` `T` (including `private` members), as an `Int64` constant |
 | `std.refl.enumerators( E )` | The values of an `enum` `E`, in declaration order, for use in `foreach`.  In each copy, `e.name` is the enumerator's name as a `String` constant, `e.value` is its `E` constant value, and `e.index` is its 0-based `Int64` constant index |
 | `std.refl.underlying_type( E )` | The underlying integer type of an `enum` `E`, used where a type is written |
 | `std.refl.annotations( target )`, `std.refl.annotations( target, T )` | The `@` annotations on a class, enum, reflected member, reflected member function, or reflected enumerator, in declaration order, for use in `foreach`.  With a second type argument `T`, yields only annotations of type `T` |
@@ -262,7 +265,8 @@ endfunction
 | `std.refl.isunion( T )` | A `Boolean` constant: `true` if `T` is a `layout union` class |
 | `std.refl.isenum( T )` | A `Boolean` constant: `true` if `T` is an `enum` |
 | `std.refl.is_instantiation_of( T, Generic )` | A `Boolean` constant: `true` if `T` is an instantiation of the generic class `Generic` (e.g. `Optional`, `std.HashMap`) |
-| `std.refl.isreadonly( x )` | A `Boolean` constant: `true` if `x` (a variable, member, constant, expression, `Main`'s `args`, or a reflected member `m` from `std.refl.members`) is read-only.  `x` is not evaluated |
+| `std.refl.isreadonly( x )` | A `Boolean` constant: `true` if `x` (a variable, member, constant, expression, `Main`'s `args`, or a reflected member `m` from `std.refl.members` / `std.refl.all_members`) is read-only.  `x` is not evaluated |
+| `std.refl.isprivate( m )` | A `Boolean` constant: `true` if a reflected member `m` (from `std.refl.members` or `std.refl.all_members`) is `private` |
 | `std.refl.copyable( T )` | A `Boolean` constant: `true` if a `T` can be copied, and not only moved.  `std.refl.valid` does not know this, as whether a use is a copy or a move is decided later |
 | `std.refl.sendable( T )` | A `Boolean` constant: `true` if a `T` can be given to another thread, as nothing it holds can be shared with what stays.  A `Handle` cannot, nor a class with a copy constructor, whose copies can refer to the same thing, nor anything that holds one.  A class that holds a `Handle` and can only be moved is its only owner, so it can.  A class with a copy constructor can say that its copies are safe to use in several threads, see [Sendable Classes](tasks.md#sendable-classes) |
 | `std.refl.valid( expression )` | A `Boolean` constant: `true` if the expression checks, including the generic functions it calls, for these types.  It is not evaluated |

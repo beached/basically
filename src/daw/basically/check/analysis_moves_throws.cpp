@@ -118,6 +118,10 @@ namespace daw::basically::check::detail {
 		}
 		if( auto const *c = dynamic_cast<ASTNodeExpressionFunctionCall const *>( n ); c ) {
 			if( c->constructs and not c->target ) {
+				if( c->is_memberwise ) {
+					each( c->params, []( std::size_t ) { return true; } );
+					return;
+				}
 				// The implicit copy, Point( p ), or a default
 				each( c->params, none );
 				return;

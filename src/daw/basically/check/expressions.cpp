@@ -245,10 +245,15 @@ namespace daw::basically::check::detail {
 		}
 		if( auto const dot = call.identifier.rfind( '.' );
 		    dot != std::string::npos and is_integer_type_function( std::string_view( call.identifier ).substr( dot + 1 ) ) ) {
-			// T.try_from( n ), of a type that T stands for
+			// T.try_from( n ), of a type that T stands for (integer or enum)
+			auto const fn_name = std::string_view( call.identifier ).substr( dot + 1 );
 			if( auto const type = find_type( call.identifier.substr( 0, dot ), 0 ); has_integer_functions( type ) ) {
 				call.object_call =
-				  integer_type_call( type, std::string( call.identifier.substr( dot + 1 ) ), call.params, call );
+				  integer_type_call( type, std::string( fn_name ), call.params, call );
+				return check_expr( *call.object_call, hint );
+			} else if( fn_name == "try_from" and type and is_enum( type ) and not is_array( type ) and
+			           not is_fixed_array( type ) ) {
+				call.object_call = enum_try_from_call( type, call.params, call );
 				return check_expr( *call.object_call, hint );
 			}
 		}

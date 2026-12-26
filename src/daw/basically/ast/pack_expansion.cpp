@@ -332,7 +332,9 @@ namespace daw::basically::ast {
 			args.push_back( text_literal( m->name ) );
 			return daw::make_unique<ASTNodeExpressionReflection>( "name", std::move( args ) );
 		}
-		return daw::make_unique<ASTNodeExpressionMemberAccess>( clone_node( object ), member );
+		auto result = daw::make_unique<ASTNodeExpressionMemberAccess>( clone_node( object ), member );
+		result->allow_private = allow_private;
+		return result;
 	}
 
 	daw::unique_ptr<ASTNode> ASTNodeExpressionReflection::clone( ) const {
@@ -341,11 +343,14 @@ namespace daw::basically::ast {
 			collecting_names->used.push_back( "std.refl.value" );
 		}
 		if( ( query == "annotations" or query == "has_annotation" or query == "annotation" or
-		      query == "isreadonly" ) and
+		      query == "isreadonly" or query == "isprivate" ) and
 		    not target.bound and not params.empty( ) ) {
 			if( auto const *m = member_of( params[0].get( ) ); m ) {
-				if( query == "isreadonly" and current_expansion->kind != member_loop_kind::variables ) {
-					impl::do_error( "std.refl.isreadonly on a reflected item requires a member variable from std.refl.members" );
+				if( ( query == "isreadonly" or query == "isprivate" ) and
+				    current_expansion->kind != member_loop_kind::variables ) {
+					impl::do_error( std::format(
+					  "std.refl.{} on a reflected item requires a member variable from std.refl.members or std.refl.all_members",
+					  query ) );
 				}
 				auto args = daw::vector<ASTNodeExpressionPtr>( );
 				args.push_back( text_literal( m->name ) );
@@ -360,9 +365,11 @@ namespace daw::basically::ast {
 		auto const *m = params.empty( ) ? nullptr : member_of( params.back( ).get( ) );
 		if( m and query == "member" ) {
 			if( current_expansion->kind != member_loop_kind::variables ) {
-				impl::do_error( "std.refl.member gives a member variable of a FOREACH over std.refl.members" );
+				impl::do_error( "std.refl.member gives a member variable of a FOREACH over std.refl.members or std.refl.all_members" );
 			}
-			return daw::make_unique<ASTNodeExpressionMemberAccess>( clone_node( params[0] ), m->name );
+			auto access = daw::make_unique<ASTNodeExpressionMemberAccess>( clone_node( params[0] ), m->name );
+			access->allow_private = m->allow_private;
+			return access;
 		}
 		if( m and query == "typename" and current_expansion->kind == member_loop_kind::variables ) {
 			// The name of the member's type

@@ -87,6 +87,7 @@ private var n as Int64    ' a private class member
 * `as` converts a value to its number, and a number to a value.  A number that is not one of the values is a precondition violation, or a compile error when it is a constant.  So a variable always holds one of the listed values
 * `as String` gives a value's name, which is also how it is printed and formatted
 * A variable, member or array element made without a value is the first one listed
+* `E.try_from( n )` converts any integer `n` to an `Optional( of E )`, holding the matching enumerator value if `n` equals one of `E`'s values, or nothing otherwise (never traps).  It also works on an `alias` of `E` and on a `Type const` parameter in a generic function
 * A `switch` on an `enum` without a `default` has to have a `case` for every value, or it is a compile error that lists those that are missing.  Adding a value then shows every `switch` to change.  When each `case` returns, nothing is needed after `endswitch`
 * A LIB function can take an `enum`, or an array of one, that is not `mutable`, and can return one.  What it returns is checked, as `as` is.  Where C could write any number, in a `mutable` parameter or a `layout c` class, use the integer type and convert it
 

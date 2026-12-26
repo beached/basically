@@ -547,7 +547,8 @@ namespace daw::basically::check::detail {
 		bool resolve_constructor( class_info &ci,
 		                          std::vector<ASTNodeExpression *> const &args,
 		                          ASTNodeStatementFunctionUser const *&target,
-		                          daw::vector<ast::TypeArgument> const &type_args = daw::vector<ast::TypeArgument>( ) );
+		                          daw::vector<ast::TypeArgument> const &type_args = daw::vector<ast::TypeArgument>( ),
+		                          bool *memberwise = nullptr );
 		/// A call of a member function, on an object or on self
 		[[nodiscard]] ASTNodeStatementFunctionUser *
 		resolve_method( class_info &ci, std::string const &name,
@@ -1465,6 +1466,9 @@ namespace daw::basically::check::detail {
 		[[nodiscard]] ASTNodeExpressionPtr integer_type_call( TypePtr t, std::string_view name,
 		                                                      daw::vector<ASTNodeExpressionPtr> &params,
 		                                                      ASTNode const &where );
+		[[nodiscard]] ASTNodeExpressionPtr enum_try_from_call( TypePtr t,
+		                                                       daw::vector<ASTNodeExpressionPtr> &params,
+		                                                       ASTNode const &where );
 		/// x.algebraic_add( y ), and so on, of floating point numbers and vectors
 		/// of them, which are functions of the prelude called with x and y
 		TypePtr check_float_method( ASTNodeExpressionMethodCall &m, TypePtr t );

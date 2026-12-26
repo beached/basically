@@ -780,7 +780,8 @@ namespace daw::basically::check::detail {
 			                   "e.g. var x as std.refl.typeof( y )",
 			                   q ) );
 		}
-		if( q == "members" or q == "member_functions" or q == "enumerators" or q == "annotations" ) {
+		if( q == "members" or q == "all_members" or q == "member_functions" or q == "all_member_functions" or
+		    q == "enumerators" or q == "annotations" ) {
 			fail( std::format( "std.refl.{0} can only be what a FOREACH loops over: foreach x in "
 			                   "std.refl.{0}( ... )",
 			                   q ) );
@@ -865,20 +866,24 @@ namespace daw::basically::check::detail {
 			bool const match = ci != nullptr and not is_array( t ) and not is_fixed_array( t ) and
 			                   ci->decl != nullptr and ci->decl->generic == found->second;
 			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( match );
-		} else if( q == "member_count" ) {
+		} else if( q == "member_count" or q == "all_member_count" ) {
 			auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
 			auto *ci = class_of( t );
 			fail_if( not ci or is_array( t ) or is_fixed_array( t ),
-			         std::format( "std.refl.member_count needs a CLASS, not {}", type_name( t ) ) );
+			         std::format( "std.refl.{} needs a CLASS, not {}", q, type_name( t ) ) );
 			ensure_members( *ci );
-			bool const inside = ctx and ctx->function->owner == ci->decl;
+			bool const include_private = q == "all_member_count" or ( ctx and ctx->function->owner == ci->decl );
 			std::int64_t count = 0;
 			for( auto const *m : ci->members ) {
-				if( inside or m->access != Access::Private ) {
+				if( include_private or m->access != Access::Private ) {
 					++count;
 				}
 			}
 			r.value = daw::make_unique<ASTNodeExpressionValueInt64>( count );
+		} else if( q == "isprivate" ) {
+			fail_if( not r.target.bound or not r.target.var_decl,
+			         "std.refl.isprivate needs a member variable from a FOREACH over std.refl.members or std.refl.all_members" );
+			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( r.target.var_decl->access == Access::Private );
 		} else if( q == "isenum" ) {
 			auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
 			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( is_enum( t ) and not is_array( t ) );
@@ -1082,9 +1087,10 @@ namespace daw::basically::check::detail {
 		auto *ci = class_of( t );
 		fail_if( not ci or is_array( t ),
 		         std::format( "std.refl.{} needs a CLASS, not {}", r.query, type_name( t ) ) );
-		bool const inside = ctx and ctx->function->owner == ci->decl;
+		bool const all = r.query == "all_members" or r.query == "all_member_functions";
+		bool const inside = all or ( ctx and ctx->function->owner == ci->decl );
 		auto list = std::vector<ast::reflected_member>( );
-		bool const functions = r.query == "member_functions";
+		bool const functions = r.query == "member_functions" or r.query == "all_member_functions";
 		if( not functions ) {
 			ensure_members( *ci );
 			for( auto const *m : ci->members ) {
@@ -1092,6 +1098,7 @@ namespace daw::basically::check::detail {
 					auto item = ast::reflected_member{ m->identifier->identifier_name, m->checked_type->identifier,
 					                                   m->checked_type->rank, m->checked_type->extents };
 					item.index = list.size( );
+					item.allow_private = all;
 					item.target.owner_class = ci->decl;
 					item.target.var_decl = m;
 					item.target.bound = true;

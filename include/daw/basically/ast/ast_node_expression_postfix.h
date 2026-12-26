@@ -95,6 +95,8 @@ namespace daw::basically::ast {
 		std::string member;
 		/// The member variable, set by the checking pass
 		ASTNodeStatementVar const *declaration = nullptr;
+		/// True when expanded from std.refl.member on an item from std.refl.all_members
+		bool allow_private = false;
 
 		explicit constexpr ASTNodeExpressionMemberAccess(
 		  ASTNodeExpressionPtr obj, daw::string_view member_name )

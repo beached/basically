@@ -55,6 +55,9 @@ namespace daw::basically::ast {
 		std::optional<std::size_t> embedded_file{ };
 		/// True for std.make_dispatch_table( ... )
 		bool is_dispatch_table_create = false;
+		/// True for an implicit memberwise constructor call on a class with no
+		/// declared constructors and all-public members
+		bool is_memberwise = false;
 		/// For std.assert and std.ensure: the source text of the condition
 		std::string condition_text{ };
 		/// Set by the checking pass when the name is a variable whose class has

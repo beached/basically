@@ -42,6 +42,8 @@ namespace daw::basically::ast {
 		std::size_t enum_index = 0;
 		/// 0-based index of this item in the reflected list
 		std::size_t index = 0;
+		/// True when yielded by std.refl.all_members (allows std.refl.member on PRIVATE fields)
+		bool allow_private = false;
 		/// Underlying declaration for annotation queries
 		annotation_target target{ };
 	};
