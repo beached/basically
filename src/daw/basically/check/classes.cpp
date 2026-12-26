@@ -210,6 +210,7 @@ namespace daw::basically::check::detail {
 		copy->file = generic.file;
 		copy->layout = generic.layout;
 		copy->is_sendable = generic.is_sendable;
+		copy->alignment = clone_node( generic.alignment );
 		copy->generic = &generic;
 		for( auto const &a : generic.annotations ) {
 			copy->annotations.push_back( clone_node( a ) );
@@ -610,10 +611,17 @@ namespace daw::basically::check::detail {
 		++checking_members;
 		fail_if( ci.decl->layout == ClassLayout::Union and ci.members.empty( ),
 		         std::format( "CLASS {} is LAYOUT UNION, so it needs a member variable", ci.decl->name ) );
+		if( ci.decl->alignment ) {
+			ci.requested_alignment = check_alignment( *ci.decl->alignment, "Class alignment" );
+		}
+		std::uint64_t max_member_align = 1;
 		for( auto *m : ci.members ) {
 			auto const what = std::format( "In CLASS {}: the member variable {}",
 			                               ci.decl->name, m->identifier->identifier_name );
 			TypePtr t = m->type ? resolve_type( *m->type ) : nullptr;
+			if( m->alignment ) {
+				m->requested_alignment = check_alignment( *m->alignment, "Member alignment" );
+			}
 			if( m->rhs ) {
 				auto r = check_expr( *m->rhs, t );
 				if( t ) {
@@ -649,6 +657,21 @@ namespace daw::basically::check::detail {
 			                      "of them",
 			                      what, type_name( t ), ci.decl->name ) );
 			m->checked_type = t;
+			if( m->requested_alignment != 0 or ci.requested_alignment != 0 ) {
+				auto const elem_align = ci.is_boxed ? type_alignment( prog.types.get( "Handle" ) )
+				                                    : type_alignment( t );
+				if( m->requested_alignment != 0 ) {
+					fail_if( m->requested_alignment < elem_align,
+					         std::format( "Member alignment {} is less than the type alignment {}",
+					                      m->requested_alignment, elem_align ) );
+				}
+				max_member_align = std::max( max_member_align, std::max( elem_align, m->requested_alignment ) );
+			}
+		}
+		if( ci.requested_alignment != 0 ) {
+			fail_if( ci.requested_alignment < max_member_align,
+			         std::format( "Class alignment {} is less than the natural alignment {}",
+			                      ci.requested_alignment, max_member_align ) );
 		}
 		ctx = saved;
 		const_owner = std::move( saved_owner );

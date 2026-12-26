@@ -5,7 +5,7 @@
 ' ----------------------------------------------------------------------------
 
 namespace std.__zmij
-	class FixedEntry
+	class FixedEntry align( 64 )
 		var shuffle as UInt128[const 2]
 		var end_pos as UInt8[const 18]
 		var last_delta as UInt8[const 2]
@@ -26,13 +26,19 @@ namespace std.__zmij
 		endfunction
 	endclass
 
-	class StaticData
+	class StaticData align( 64 )
 		var pow10 as UInt128[const 649]
 		var exp_strings as UInt64[const 634]
 		var exp_shift as UInt8[const 2048]
 		var fixed_data as std.__zmij.FixedEntry[const 21]
 		var digit_offsets as UInt64[const 16]
 		var float_digit_offsets as UInt32[const 16]
+		' Float32 layouts, indexed by slot * 18 + sig_index * 2 + extra.  slot is
+		' dec_exp + 4 for fixed notation and 13 for scientific.  sig_index is the
+		' BCD length less one, or 8 with a last digit.  Each entry picks the output
+		' bytes from: lanes 0-7 the reversed digits, 8-11 the exponent, 12 the last
+		' digit, 13 '.', 14 '0'.  Byte 15 is the length of the text
+		var float_shuffles as UInt128[const 252]
 
 		function StaticData( )
 			self.pow10 = {
@@ -278,6 +284,71 @@ namespace std.__zmij
 		&Hd3333333u, &Hd0000000u, &Hc9999999u, &Hc0000000u,
 		&Hc0000000u, &Hb6666666u, &Hb0000000u, &Hacccccccu
 	} as UInt32[const 16]
+			self.float_shuffles = {
+		&H06000000000000000000060e0e0e0d0eu, &H06000000000000000000070e0e0e0d0eu, &H06000000000000000000060e0e0e0d0eu, &H07000000000000000006070e0e0e0d0eu,
+		&H07000000000000000005060e0e0e0d0eu, &H08000000000000000506070e0e0e0d0eu, &H08000000000000000405060e0e0e0d0eu, &H09000000000000040506070e0e0e0d0eu,
+		&H09000000000000030405060e0e0e0d0eu, &H0a000000000003040506070e0e0e0d0eu, &H0a000000000002030405060e0e0e0d0eu, &H0b000000000203040506070e0e0e0d0eu,
+		&H0b000000000102030405060e0e0e0d0eu, &H0c000000010203040506070e0e0e0d0eu, &H0c000000000102030405060e0e0e0d0eu, &H0d000000010203040506070e0e0e0d0eu,
+		&H0d00000c000102030405060e0e0e0d0eu, &H0e000c00010203040506070e0e0e0d0eu, &H0500000000000000000000060e0e0d0eu, &H0500000000000000000000070e0e0d0eu,
+		&H0500000000000000000000060e0e0d0eu, &H0600000000000000000006070e0e0d0eu, &H0600000000000000000005060e0e0d0eu, &H0700000000000000000506070e0e0d0eu,
+		&H0700000000000000000405060e0e0d0eu, &H0800000000000000040506070e0e0d0eu, &H0800000000000000030405060e0e0d0eu, &H0900000000000003040506070e0e0d0eu,
+		&H0900000000000002030405060e0e0d0eu, &H0a00000000000203040506070e0e0d0eu, &H0a00000000000102030405060e0e0d0eu, &H0b00000000010203040506070e0e0d0eu,
+		&H0b00000000000102030405060e0e0d0eu, &H0c00000000010203040506070e0e0d0eu, &H0c0000000c000102030405060e0e0d0eu, &H0d00000c00010203040506070e0e0d0eu,
+		&H040000000000000000000000060e0d0eu, &H040000000000000000000000070e0d0eu, &H040000000000000000000000060e0d0eu, &H050000000000000000000006070e0d0eu,
+		&H050000000000000000000005060e0d0eu, &H060000000000000000000506070e0d0eu, &H060000000000000000000405060e0d0eu, &H070000000000000000040506070e0d0eu,
+		&H070000000000000000030405060e0d0eu, &H080000000000000003040506070e0d0eu, &H080000000000000002030405060e0d0eu, &H090000000000000203040506070e0d0eu,
+		&H090000000000000102030405060e0d0eu, &H0a0000000000010203040506070e0d0eu, &H0a0000000000000102030405060e0d0eu, &H0b0000000000010203040506070e0d0eu,
+		&H0b000000000c000102030405060e0d0eu, &H0c0000000c00010203040506070e0d0eu, &H03000000000000000000000000060d0eu, &H03000000000000000000000000070d0eu,
+		&H03000000000000000000000000060d0eu, &H04000000000000000000000006070d0eu, &H04000000000000000000000005060d0eu, &H05000000000000000000000506070d0eu,
+		&H05000000000000000000000405060d0eu, &H06000000000000000000040506070d0eu, &H06000000000000000000030405060d0eu, &H07000000000000000003040506070d0eu,
+		&H07000000000000000002030405060d0eu, &H08000000000000000203040506070d0eu, &H08000000000000000102030405060d0eu, &H09000000000000010203040506070d0eu,
+		&H09000000000000000102030405060d0eu, &H0a000000000000010203040506070d0eu, &H0a00000000000c000102030405060d0eu, &H0b000000000c00010203040506070d0eu,
+		&H01000000000000000000000000000006u, &H01000000000000000000000000000007u, &H01000000000000000000000000000006u, &H03000000000000000000000000060d07u,
+		&H03000000000000000000000000050d06u, &H04000000000000000000000005060d07u, &H04000000000000000000000004050d06u, &H05000000000000000000000405060d07u,
+		&H05000000000000000000000304050d06u, &H06000000000000000000030405060d07u, &H06000000000000000000020304050d06u, &H07000000000000000002030405060d07u,
+		&H07000000000000000001020304050d06u, &H08000000000000000102030405060d07u, &H08000000000000000001020304050d06u, &H09000000000000000102030405060d07u,
+		&H090000000000000c0001020304050d06u, &H0a00000000000c000102030405060d07u, &H02000000000000000000000000000e06u, &H02000000000000000000000000000e07u,
+		&H02000000000000000000000000000e06u, &H02000000000000000000000000000607u, &H02000000000000000000000000000506u, &H040000000000000000000000050d0607u,
+		&H040000000000000000000000040d0506u, &H050000000000000000000004050d0607u, &H050000000000000000000003040d0506u, &H060000000000000000000304050d0607u,
+		&H060000000000000000000203040d0506u, &H070000000000000000020304050d0607u, &H070000000000000000010203040d0506u, &H080000000000000001020304050d0607u,
+		&H080000000000000000010203040d0506u, &H090000000000000001020304050d0607u, &H090000000000000c00010203040d0506u, &H0a00000000000c0001020304050d0607u,
+		&H030000000000000000000000000e0e06u, &H030000000000000000000000000e0e07u, &H030000000000000000000000000e0e06u, &H030000000000000000000000000e0607u,
+		&H030000000000000000000000000e0506u, &H03000000000000000000000000050607u, &H03000000000000000000000000040506u, &H0500000000000000000000040d050607u,
+		&H0500000000000000000000030d040506u, &H0600000000000000000003040d050607u, &H0600000000000000000002030d040506u, &H0700000000000000000203040d050607u,
+		&H0700000000000000000102030d040506u, &H0800000000000000010203040d050607u, &H0800000000000000000102030d040506u, &H0900000000000000010203040d050607u,
+		&H090000000000000c000102030d040506u, &H0a00000000000c00010203040d050607u, &H0400000000000000000000000e0e0e06u, &H0400000000000000000000000e0e0e07u,
+		&H0400000000000000000000000e0e0e06u, &H0400000000000000000000000e0e0607u, &H0400000000000000000000000e0e0506u, &H0400000000000000000000000e050607u,
+		&H0400000000000000000000000e040506u, &H04000000000000000000000004050607u, &H04000000000000000000000003040506u, &H06000000000000000000030d04050607u,
+		&H06000000000000000000020d03040506u, &H07000000000000000002030d04050607u, &H07000000000000000001020d03040506u, &H08000000000000000102030d04050607u,
+		&H08000000000000000001020d03040506u, &H09000000000000000102030d04050607u, &H090000000000000c0001020d03040506u, &H0a00000000000c000102030d04050607u,
+		&H05000000000000000000000e0e0e0e06u, &H05000000000000000000000e0e0e0e07u, &H05000000000000000000000e0e0e0e06u, &H05000000000000000000000e0e0e0607u,
+		&H05000000000000000000000e0e0e0506u, &H05000000000000000000000e0e050607u, &H05000000000000000000000e0e040506u, &H05000000000000000000000e04050607u,
+		&H05000000000000000000000e03040506u, &H05000000000000000000000304050607u, &H05000000000000000000000203040506u, &H070000000000000000020d0304050607u,
+		&H070000000000000000010d0203040506u, &H080000000000000001020d0304050607u, &H080000000000000000010d0203040506u, &H090000000000000001020d0304050607u,
+		&H090000000000000c00010d0203040506u, &H0a00000000000c0001020d0304050607u, &H060000000000000000000e0e0e0e0e06u, &H060000000000000000000e0e0e0e0e07u,
+		&H060000000000000000000e0e0e0e0e06u, &H060000000000000000000e0e0e0e0607u, &H060000000000000000000e0e0e0e0506u, &H060000000000000000000e0e0e050607u,
+		&H060000000000000000000e0e0e040506u, &H060000000000000000000e0e04050607u, &H060000000000000000000e0e03040506u, &H060000000000000000000e0304050607u,
+		&H060000000000000000000e0203040506u, &H06000000000000000000020304050607u, &H06000000000000000000010203040506u, &H0800000000000000010d020304050607u,
+		&H0800000000000000000d010203040506u, &H0900000000000000010d020304050607u, &H090000000000000c000d010203040506u, &H0a00000000000c00010d020304050607u,
+		&H0700000000000000000e0e0e0e0e0e06u, &H0700000000000000000e0e0e0e0e0e07u, &H0700000000000000000e0e0e0e0e0e06u, &H0700000000000000000e0e0e0e0e0607u,
+		&H0700000000000000000e0e0e0e0e0506u, &H0700000000000000000e0e0e0e050607u, &H0700000000000000000e0e0e0e040506u, &H0700000000000000000e0e0e04050607u,
+		&H0700000000000000000e0e0e03040506u, &H0700000000000000000e0e0304050607u, &H0700000000000000000e0e0203040506u, &H0700000000000000000e020304050607u,
+		&H0700000000000000000e010203040506u, &H07000000000000000001020304050607u, &H07000000000000000000010203040506u, &H09000000000000000d01020304050607u,
+		&H090000000000000c0d00010203040506u, &H0a00000000000c000d01020304050607u, &H05000000000000000000000b0a090806u, &H05000000000000000000000b0a090807u,
+		&H05000000000000000000000b0a090806u, &H0700000000000000000b0a0908060d07u, &H0700000000000000000b0a0908050d06u, &H08000000000000000b0a090805060d07u,
+		&H08000000000000000b0a090804050d06u, &H090000000000000b0a09080405060d07u, &H090000000000000b0a09080304050d06u, &H0a00000000000b0a0908030405060d07u,
+		&H0a00000000000b0a0908020304050d06u, &H0b000000000b0a090802030405060d07u, &H0b000000000b0a090801020304050d06u, &H0c0000000b0a09080102030405060d07u,
+		&H0c0000000b0a09080001020304050d06u, &H08000000000000000001020304050607u, &H08000000000000000c00010203040506u, &H0a00000000000c0d0001020304050607u,
+		&H05000000000000000000000b0a090806u, &H05000000000000000000000b0a090807u, &H05000000000000000000000b0a090806u, &H0700000000000000000b0a0908060d07u,
+		&H0700000000000000000b0a0908050d06u, &H08000000000000000b0a090805060d07u, &H08000000000000000b0a090804050d06u, &H090000000000000b0a09080405060d07u,
+		&H090000000000000b0a09080304050d06u, &H0a00000000000b0a0908030405060d07u, &H0a00000000000b0a0908020304050d06u, &H0b000000000b0a090802030405060d07u,
+		&H0b000000000b0a090801020304050d06u, &H0c0000000b0a09080102030405060d07u, &H0c0000000b0a09080001020304050d06u, &H0d00000b0a0908000102030405060d07u,
+		&H0d00000b0a09080c0001020304050d06u, &H090000000000000c0001020304050607u, &H05000000000000000000000b0a090806u, &H05000000000000000000000b0a090807u,
+		&H05000000000000000000000b0a090806u, &H0700000000000000000b0a0908060d07u, &H0700000000000000000b0a0908050d06u, &H08000000000000000b0a090805060d07u,
+		&H08000000000000000b0a090804050d06u, &H090000000000000b0a09080405060d07u, &H090000000000000b0a09080304050d06u, &H0a00000000000b0a0908030405060d07u,
+		&H0a00000000000b0a0908020304050d06u, &H0b000000000b0a090802030405060d07u, &H0b000000000b0a090801020304050d06u, &H0c0000000b0a09080102030405060d07u,
+		&H0c0000000b0a09080001020304050d06u, &H0d00000b0a0908000102030405060d07u, &H0d00000b0a09080c0001020304050d06u, &H0e000b0a09080c000102030405060d07u
+	} as UInt128[const 252]
 			self.exp_strings = {
 		&H05302e3532332d65u, &H05302e3432332d65u, &H05302e3332332d65u, &H05302e3232332d65u, &H05302e3132332d65u, &H05302e3032332d65u, &H05302e3931332d65u, &H05302e3831332d65u,
 		&H05302e3731332d65u, &H05302e3631332d65u, &H05302e3531332d65u, &H05302e3431332d65u, &H05302e3331332d65u, &H05302e3231332d65u, &H05302e3131332d65u, &H05302e3031332d65u,
@@ -386,7 +457,7 @@ namespace std.__zmij
 		endfunction
 	endclass
 
-	const data = std.__zmij.StaticData( )
+	const data align( 64 ) = std.__zmij.StaticData( )
 
 	const digits2 = {
 		&H3030u, &H3130u, &H3230u, &H3330u, &H3430u, &H3530u, &H3630u, &H3730u, &H3830u, &H3930u,
@@ -452,19 +523,6 @@ namespace std.__zmij
 			self.exp = exp
 			self.last_digit = last_digit
 			self.has_last_digit = has_last_digit
-		endfunction
-	endclass
-
-	class Bcd8
-		var ascii = 0u
-		var len = 0
-
-		function Bcd8( )
-		endfunction
-
-		function Bcd8( ascii as UInt64, len as Int64 )
-			self.ascii = ascii
-			self.len = len
 		endfunction
 	endclass
 
@@ -604,17 +662,17 @@ namespace std.__zmij
 		return std.__zmij.Bcd16( ordered, raw.len )
 	endfunction
 
-	' SIMD 8-digit BCD conversion: reversed byte order (byte 7 = first digit, byte 0 = last digit)
-	function to_bcd8_raw( abcdefgh as UInt64 ) as std.__zmij.Bcd8
+	' SIMD 8-digit BCD conversion: reversed byte order (lane 7 = first digit, lane 0 = last digit)
+	function to_bcd8_raw( abcdefgh as UInt64 ) as std.__zmij.Bcd16
 		var abcd_efgh = abcdefgh.add_wrapped( &Hffffd8f0u.mul_wrapped( ( abcdefgh.mul_wrapped( 109951163u ) ) >> 40 ) )
 		var y32 = std.bit_cast( std.simd.UInt32x4, std.simd.UInt64x2( abcd_efgh, 0u ) )
 		var div100 = std.simd.UInt16x8( 5243, 0, 5243, 0, 5243, 0, 5243, 0 )
 		var q100 = std.bit_cast( std.simd.UInt32x4, std.simd.mul_high( std.bit_cast( std.simd.UInt16x8, y32 ), div100 ) ) >> 3
 		var z16 = std.bit_cast( std.simd.UInt16x8, y32.add_wrapped( q100.mul_wrapped( 65436 as UInt32 ) ) )
 		var q10 = std.simd.mul_high( z16, std.simd.UInt16x8( 6554 ) )
-		var bcd = std.bit_cast( std.simd.UInt64x2, z16.add_wrapped( q10.mul_wrapped( 246 as UInt16 ) ) )[0]
-		var len = 8 - ( ( bcd.count_trailing_zeros( ) as Int64 ) >> 3 )
-		return std.__zmij.Bcd8( bcd | &H3030303030303030u, len )
+		var bcd = std.bit_cast( std.simd.UInt8x16, z16.add_wrapped( q10.mul_wrapped( 246 as UInt16 ) ) )
+		var len = 8 - ( ( std.bit_cast( std.simd.UInt64x2, bcd )[0].count_trailing_zeros( ) as Int64 ) >> 3 )
+		return std.__zmij.Bcd16( bcd | std.simd.UInt8x16( 48 ), len )
 	endfunction
 
 	' Writes 'e', sign, and 2-3 exponent digits to dst at pos; returns bytes written
@@ -761,38 +819,21 @@ namespace std.__zmij
 		return exp_pos + ( ( exp_data >> 56 ) as Int64 )
 	endfunction
 
-	' Writes 8-9 ASCII digits (bcd_rev + last_ch) into dst (size >= 23), returning bytes written
-	function format_float_digits( dst as MutableView( of Char8[] ), bcd_rev as UInt64, last_ch as Char8, num_digits as Int64, dec_exp as Int64, extra as Int64, force_sci as Boolean ) as Int64
+	' Writes 8-9 ASCII digits (bcd + last_digit) into dst (size >= 23) with one
+	' shuffle and one store, returning bytes written
+	function format_float_digits( dst as MutableView( of Char8[] ), bcd as std.__zmij.Bcd16, last_digit as Int64, has_last_digit as Boolean, dec_exp as Int64, extra as Int64, force_sci as Boolean ) as Int64
 		if dst.size( ) < 23 then
 			return -1
 		endif
-		var lo64 = ( ( last_ch as UInt8 as UInt64 ) << 56 ) | &H0030303030303030u
-		var raw_vec = std.bit_cast( std.simd.UInt8x16, std.simd.UInt64x2( lo64, bcd_rev ) )
-		var max_exp = std.simd.select( num_digits > 7, num_digits, 7 )
-		var idx = dec_exp + 4
-		if not force_sci and UInt64.from_wrapped( idx ) < UInt64.from_wrapped( max_exp + 4 ) then
-			std.__zmij.store8_mv( dst, 0, &H3030303030303030u )
-			var sp = ( std.__zmij.data.fixed_data[idx].start_pos & ( 7 as UInt8 ) ) as Int64
-			var tbl = std.bit_cast( std.simd.UInt8x16, std.__zmij.data.fixed_data[idx].shuffle[extra] )
-			var out = std.simd.lookup16( raw_vec, tbl )
-			std.simd.store( out, dst, sp )
-			dst[( std.__zmij.data.fixed_data[idx].point_pos & ( 15 as UInt8 ) ) as Int64] = 46 as Char8
-			var di = std.simd.select( num_digits > 1, num_digits - 1, 0 )
-			di = std.simd.select( di > 16, 16, di )
-			return sp + ( std.__zmij.data.fixed_data[idx].end_pos[di] as Int64 )
-		endif
-
-		' Scientific: reverse raw_vec and store at dst + extra so first digit lands at dst[1]
-		var ordered = std.simd.shuffle( raw_vec, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0 )
-		std.simd.store( ordered, dst, extra )
-		var lead_ch = std.simd.select( extra = 0, raw_vec[14], raw_vec[15] ) as Char8
-		dst[0] = lead_ch
-		dst[1] = 46 as Char8
-		var exp_pos = num_digits + std.simd.select( num_digits > 1, 1, 0 )
-		exp_pos = std.simd.select( exp_pos < 0, 0, std.simd.select( exp_pos > 12, 12, exp_pos ) )
-		var exp_data = std.__zmij.data.exp_strings[dec_exp + 325]
-		std.__zmij.store8_mv( dst, exp_pos, exp_data )
-		return exp_pos + ( ( exp_data >> 56 ) as Int64 )
+		var src = std.bit_cast( std.simd.UInt64x2, bcd.ascii )
+		src[1] = std.__zmij.data.exp_strings[dec_exp + 325].add_wrapped( UInt64.from_wrapped( last_digit ) << 32 )
+		var rel = UInt64.from_wrapped( dec_exp + 4 )
+		var slot = std.simd.select( force_sci or rel >= 13u, 13, Int64.from_wrapped( rel ) )
+		var sig_index = std.simd.select( has_last_digit, 8, bcd.len - 1 )
+		var entry = std.__zmij.data.float_shuffles[slot * 18 + sig_index * 2 + extra]
+		var out = std.simd.lookup16( std.bit_cast( std.simd.UInt8x16, src ), std.bit_cast( std.simd.UInt8x16, entry ) )
+		std.simd.store( out, dst, 0 )
+		return ( entry >> 120 ) as Int64
 	endfunction
 
 	noinline function write_double_subnormal( start as MutableView( of Char8[] ), bin_sig as UInt64, pos as Int64, force_sci as Boolean ) as Int64
@@ -969,9 +1010,7 @@ namespace std.__zmij
 			dec_exp -= 1
 		endif
 		var dig = std.__zmij.to_bcd8_raw( dec.sig )
-		var num_digits = std.simd.select( dec.has_last_digit, 8 + extra, dig.len - ( 1 - extra ) )
-		var last_ch = UInt8.from_wrapped( 48 + std.simd.select( dec.has_last_digit, dec.last_digit, 0 ) ) as Char8
-		return pos + std.__zmij.format_float_digits( start, dig.ascii, last_ch, num_digits, dec_exp, extra, force_sci )
+		return pos + std.__zmij.format_float_digits( start, dig, dec.last_digit, dec.has_last_digit, dec_exp, extra, force_sci )
 	endfunction
 
 	noinline function write_float_special( dst as MutableView( of Char8[] ), bits as UInt64, force_sci as Boolean ) as Int64
@@ -1021,9 +1060,7 @@ namespace std.__zmij
 			dec_exp -= 1
 		endif
 		var dig = std.__zmij.to_bcd8_raw( dec.sig )
-		var num_digits = std.simd.select( dec.has_last_digit, 8 + extra, dig.len - ( 1 - extra ) )
-		var last_ch = UInt8.from_wrapped( 48 + std.simd.select( dec.has_last_digit, dec.last_digit, 0 ) ) as Char8
-		return pos + std.__zmij.format_float_digits( start, dig.ascii, last_ch, num_digits, dec_exp, extra, force_sci )
+		return pos + std.__zmij.format_float_digits( start, dig, dec.last_digit, dec.has_last_digit, dec_exp, extra, force_sci )
 	endfunction
 
 	function write_float_shortest_gen( dst as MutableView( of Char8[] ), value as Float32 ) as Int64
@@ -1061,10 +1098,8 @@ namespace std.__zmij
 		endif
 
 		var dig = std.__zmij.to_bcd8_raw( dec.sig )
-		var num_digits = std.simd.select( dec.has_last_digit, 8 + extra, dig.len - ( 1 - extra ) )
-		var last_ch = UInt8.from_wrapped( 48 + std.simd.select( dec.has_last_digit, dec.last_digit, 0 ) ) as Char8
 
-		return pos + std.optimization.inline( std.__zmij.format_float_digits( start, dig.ascii, last_ch, num_digits, dec_exp, extra, false ) )
+		return pos + std.optimization.inline( std.__zmij.format_float_digits( start, dig, dec.last_digit, dec.has_last_digit, dec_exp, extra, false ) )
 	endfunction
 
 	function write_float_shortest( dst as MutableView( of Char8[] ), value as Float32, force_sci as Boolean ) as Int64
@@ -1105,10 +1140,8 @@ namespace std.__zmij
 		endif
 
 		var dig = std.__zmij.to_bcd8_raw( dec.sig )
-		var num_digits = std.simd.select( dec.has_last_digit, 8 + extra, dig.len - ( 1 - extra ) )
-		var last_ch = UInt8.from_wrapped( 48 + std.simd.select( dec.has_last_digit, dec.last_digit, 0 ) ) as Char8
 
-		return pos + std.optimization.inline( std.__zmij.format_float_digits( start, dig.ascii, last_ch, num_digits, dec_exp, extra, true ) )
+		return pos + std.optimization.inline( std.__zmij.format_float_digits( start, dig, dec.last_digit, dec.has_last_digit, dec_exp, extra, true ) )
 	endfunction
 
 	function scale( bin_sig as UInt64, bin_exp as Int64, dec_exp as Int64, digits_bits as Int64 ) as std.__zmij.ScaledValue

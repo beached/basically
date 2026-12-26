@@ -137,8 +137,7 @@ namespace daw::basically::compile {
 	}
 
 	llvm::Value *generate_code_state::default_array_alignment( check::TypePtr t ) {
-		auto const natural =
-		  module->getDataLayout( ).getABITypeAlign( llvm_type( element_of( t ) ) ).value( );
+		auto const natural = type_align( element_of( t ) );
 		return builder.getInt8( static_cast<std::uint8_t>( natural > 16U ? std::countr_zero( natural ) : 0 ) );
 	}
 
@@ -157,7 +156,7 @@ namespace daw::basically::compile {
 
 	llvm::Value *generate_code_state::buffer_alignment( check::TypePtr t, llvm::Value *array ) {
 		auto *alignment = array_alignment( array );
-		auto const natural = module->getDataLayout( ).getABITypeAlign( llvm_type( element_of( t ) ) ).value( );
+		auto const natural = type_align( element_of( t ) );
 		auto *element_alignment = builder.getInt64( natural );
 		auto *ordinary = builder.CreateBinaryIntrinsic( llvm::Intrinsic::umax, element_alignment,
 		                                                malloc_alignment( ) );

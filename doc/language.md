@@ -214,8 +214,10 @@ endfunction
 * Recursive data uses arrays, such as a tree node's children, or [`std.Box( of T )`](stdlib.md#boxes) for a single optional value on the heap.  A value that may be absent uses the prelude's [`Optional`](stdlib.md#optional-values), which holds it in place, so a class cannot hold an `Optional` of itself
 * The compiler always sees the whole program.  [Libraries](classes-and-modules.md#libraries) are distributed as source, and compiled with each program that imports them.
 
-### Local Storage Alignment
+### Storage Alignment
 
-`var foo as UInt8 align(8)` aligns the scalar's local storage. `var scratch as UInt8[const 64] align(64)` aligns the inline elements of a fixed array. The argument must be a positive constant power of two in bytes, at least the type's ABI alignment, and within `--stack-limit`. It can depend on compile-time parameters of a generic class or method. `align(N)` applies only to typed local `var` declarations (not `var x = value` or class member variables).
+`align(N)` requests a stronger alignment in bytes (a positive constant power of two, at least the type's natural alignment, and within `--stack-limit` for locals). It can depend on compile-time parameters of a generic class or method:
 
-The requested alignment applies to the local's storage. When the value moves to a different slot, as with a return or a lambda that captures a copy, the destination determines the alignment guarantee. For `var bytes as Byte[] align(64)`, the declaration aligns the array descriptor. Use `var bytes = Byte[count] align(64)` to align the heap buffer.
+* **Locals:** `var foo as UInt8 align(8)` aligns the scalar's local storage; `var scratch as UInt8[const 64] align(64)` aligns the inline elements of a fixed array. When a local value moves to a different slot, as with a return or a lambda that captures a copy, the destination determines the alignment guarantee. For `var bytes as Byte[] align(64)`, the declaration aligns the array descriptor; use `var bytes = Byte[count] align(64)` to align the heap buffer.
+* **Classes and members:** `class CacheLine align(64)` aligns every object of the class (on the stack, in fixed or dynamic arrays, and in read-only constants) and pads its size to a multiple of `N`. `var field as T align(64)` on a class member aligns that member within the class and raises the enclosing class's alignment accordingly.
+* **Constants:** `const table align(64) = ...` aligns read-only constant storage (fixed arrays and pure-value constant objects) to `N` bytes.

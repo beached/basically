@@ -29,6 +29,29 @@ namespace daw::basically::compile {
 		return prog->classes.at( t );
 	}
 
+	std::uint64_t generate_code_state::type_align( check::TypePtr t ) {
+		if( check::is_fixed_array( t ) ) {
+			return type_align( element_of( t ) );
+		}
+		if( check::is_class( t ) ) {
+			if( auto it = class_alignments.find( t ); it != class_alignments.end( ) ) {
+				return it->second;
+			}
+			auto const &ci = class_info( t );
+			auto const &layout = module->getDataLayout( );
+			auto align = layout.getABITypeAlign( class_type( t ) ).value( );
+			align = std::max( align, ci.requested_alignment );
+			if( not ci.is_boxed and not ci.is_lambda ) {
+				for( auto const *m : ci.members ) {
+					align = std::max( align, std::max( type_align( m->checked_type ), m->requested_alignment ) );
+				}
+			}
+			class_alignments[t] = align;
+			return align;
+		}
+		return module->getDataLayout( ).getABITypeAlign( llvm_type( t ) ).value( );
+	}
+
 	llvm::StructType *generate_code_state::class_type( check::TypePtr t ) {
 		if( auto it = class_types.find( t ); it != class_types.end( ) ) {
 			return it->second;
@@ -42,21 +65,36 @@ namespace daw::basically::compile {
 			st->setBody( std::vector<llvm::Type *>( ci.captures.size( ) * 2, llvm::PointerType::getUnqual( ctx ) ) );
 			return st;
 		}
+		auto const &layout = module->getDataLayout( );
 		struct field {
 			llvm::Type *type;
 			ast::ASTNode const *member;
+			std::uint64_t align;
 		};
 		auto fields = std::vector<field>( );
+		bool has_overalign = ci.requested_alignment != 0;
+		std::uint64_t max_align = std::max<std::uint64_t>( 1U, ci.requested_alignment );
 		for( auto const *m : ci.members ) {
-			fields.push_back( { ci.is_boxed ? builder.getPtrTy( ) : llvm_type( m->checked_type ), m } );
+			auto *ft = ci.is_boxed ? static_cast<llvm::Type *>( builder.getPtrTy( ) ) : llvm_type( m->checked_type );
+			auto const nat = layout.getABITypeAlign( ft ).value( );
+			auto const fa =
+			  ci.is_boxed ? nat : std::max( std::max( nat, type_align( m->checked_type ) ), m->requested_alignment );
+			if( fa > nat ) {
+				has_overalign = true;
+			}
+			max_align = std::max( max_align, fa );
+			fields.push_back( { ft, m, fa } );
 		}
 		switch( ci.decl->layout ) {
 		case ast::ClassLayout::Compiler: {
-			// Largest to smallest, to minimize padding.  Equal sizes keep their
+			// Largest to smallest, to minimize padding.  When any member is
+			// over-aligned, put higher alignments first.  Equal keys keep their
 			// declaration order
-			auto const &layout = module->getDataLayout( );
 			std::stable_sort( fields.begin( ), fields.end( ),
 			                  [&]( field const &a, field const &b ) {
+				                  if( has_overalign and a.align != b.align ) {
+					                  return a.align > b.align;
+				                  }
 				                  return layout.getTypeAllocSize( a.type ) >
 				                         layout.getTypeAllocSize( b.type );
 			                  } );
@@ -68,25 +106,48 @@ namespace daw::basically::compile {
 			break;
 		case ast::ClassLayout::Union: {
 			// Integers with the alignment that is needed, and enough of them
-			auto const &layout = module->getDataLayout( );
 			auto size = std::uint64_t{ 1 };
-			auto align = std::uint64_t{ 1 };
+			auto align = std::max<std::uint64_t>( 1U, ci.requested_alignment );
 			for( auto const &f : fields ) {
 				member_index[f.member] = 0;
 				size = std::max( size, layout.getTypeAllocSize( f.type ).getFixedValue( ) );
-				align = std::max( align, layout.getABITypeAlign( f.type ).value( ) );
+				align = std::max( align, f.align );
 			}
-			st->setBody( llvm::ArrayType::get( builder.getIntNTy( static_cast<unsigned>( align * 8U ) ),
-			                                   ( size + align - 1U ) / align ) );
+			auto const padded_size = ( ( size + align - 1U ) / align ) * align;
+			auto const elem_align = std::min<std::uint64_t>( align, 16U );
+			st->setBody( llvm::ArrayType::get( builder.getIntNTy( static_cast<unsigned>( elem_align * 8U ) ),
+			                                   padded_size / elem_align ) );
+			class_alignments[t] = align;
 			return st;
 		}
 		}
 		auto body = std::vector<llvm::Type *>( );
-		for( auto const &f : fields ) {
-			member_index[f.member] = static_cast<unsigned>( body.size( ) );
-			body.push_back( f.type );
+		if( not has_overalign ) {
+			for( auto const &f : fields ) {
+				member_index[f.member] = static_cast<unsigned>( body.size( ) );
+				body.push_back( f.type );
+			}
+		} else {
+			std::uint64_t offset = 0;
+			for( auto const &f : fields ) {
+				if( auto const rem = offset % f.align; rem != 0 ) {
+					auto const pad = f.align - rem;
+					body.push_back( llvm::ArrayType::get( builder.getInt8Ty( ), pad ) );
+					offset += pad;
+				}
+				member_index[f.member] = static_cast<unsigned>( body.size( ) );
+				body.push_back( f.type );
+				offset += layout.getTypeAllocSize( f.type ).getFixedValue( );
+			}
+			if( offset != 0 ) {
+				if( auto const rem = offset % max_align; rem != 0 ) {
+					auto const pad = max_align - rem;
+					body.push_back( llvm::ArrayType::get( builder.getInt8Ty( ), pad ) );
+				}
+			}
 		}
 		st->setBody( body );
+		class_alignments[t] = max_align;
 		return st;
 	}
 
@@ -634,7 +695,7 @@ namespace daw::basically::compile {
 			store_array( slot, data, count, builder.getInt64( static_cast<std::uint64_t>( -1 ) ) );
 			return slot;
 		}
-		auto *slot = create_local( llvm_type( e.checked_type ), "temporary" );
+		auto *slot = create_local( llvm_type( e.checked_type ), "temporary", type_align( e.checked_type ) );
 		generate_into( e, slot );
 		temporaries.push_back( { slot, e.checked_type, nullptr } );
 		return slot;

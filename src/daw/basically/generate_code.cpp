@@ -526,7 +526,7 @@ namespace daw::basically::compile {
 		auto state = generate_code_state( );
 		state.prog = &prog;
 		state.module->setDataLayout( data_layout );
-		return state.module->getDataLayout( ).getABITypeAlign( state.llvm_type( type ) ).value( );
+		return state.type_align( type );
 	}
 
 	std::string compile( check::program const &prog, compile_options const &options ) {

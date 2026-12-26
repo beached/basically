@@ -69,17 +69,20 @@ namespace daw::basically::parser::detail {
 		note_local( state, name, token, lex_parts, false );
 		return result;
 	}
-	/// CONST ident = expression.  CONST has been consumed
+	/// CONST ident [ALIGN(N)] = expression.  CONST has been consumed
 	[[nodiscard]] ast::ASTNodeStatementConstPtr
 	parse_statement_const( lexer_range &lex_parts, parser_state &state ) {
 		auto name = expect_identifier( lex_parts, "Expected identifier after CONST" );
+		auto alignment = parse_alignment( lex_parts, state );
 		expect( lex_parts, LexTypes::Equal, "Expected = in CONST statement" );
 		auto value = parse_expression<LexTypes::EndOfLine, LexTypes::EndOfFile>(
 		  lex_parts, state );
 		expect_end_of_statement( lex_parts );
 		state.add_local( std::string( name ) );
-		return daw::make_unique<ast::ASTNodeStatementConst>( name,
-		                                                     std::move( value ) );
+		auto result = daw::make_unique<ast::ASTNodeStatementConst>( name,
+		                                                            std::move( value ) );
+		result->alignment = std::move( alignment );
+		return result;
 	}
 	/// ALIAS identifier = Type, or ALIAS identifier = TYPEOF( expression ).
 	/// ALIAS has been consumed

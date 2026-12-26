@@ -42,6 +42,8 @@ namespace daw::basically::ast {
 		bool is_sendable = false;
 		/// EXPORT: explicitly exported in generated C headers
 		bool is_exported = false;
+		/// Optional ALIGN(N) on a CLASS declaration
+		ASTNodeExpressionPtr alignment{ };
 		daw::vector<ASTNodeStatementVarPtr> variables{ };
 		daw::vector<ASTNodeStatementFunctionPtr> functions{ };
 		/// The [] and []= index operators

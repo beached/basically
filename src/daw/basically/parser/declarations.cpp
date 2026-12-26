@@ -533,6 +533,7 @@ namespace daw::basically::parser::detail {
 		daw_fail_if( is_word( lex_parts[0], "SENDABLE" ),
 		             "Write UNSAFE SENDABLE, as the compiler cannot check that several threads can use what "
 		             "the class's Handles refer to" );
+		auto alignment = parse_alignment( lex_parts, state );
 		auto where = ast::ASTNodeExpressionPtr( );
 		parse_where( lex_parts, state, where );
 		daw_fail_if( where and type_params.empty( ),
@@ -544,6 +545,7 @@ namespace daw::basically::parser::detail {
 		result->where = std::move( where );
 		result->layout = layout;
 		result->is_sendable = is_sendable;
+		result->alignment = std::move( alignment );
 		while( not accept( lex_parts, LexTypes::EndClass ) ) {
 			if( accept( lex_parts, LexTypes::EndOfLine ) ) {
 				continue;
@@ -610,7 +612,6 @@ namespace daw::basically::parser::detail {
 				auto const line = lex_parts[0].line;
 				auto var = parse_statement_var( lex_parts, state );
 				locate( var, line, state );
-				daw_fail_if( var->alignment, "ALIGN on a VAR declaration is only supported for locals" );
 				var->access = access;
 				var->is_cache = is_cache;
 				var->is_readonly = is_readonly;

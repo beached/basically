@@ -41,6 +41,8 @@ namespace daw::basically::check {
 	struct class_info {
 		ast::ASTNodeStatementClass const *decl = nullptr;
 		TypePtr type = nullptr;
+		/// Requested ALIGN(N) on the CLASS declaration, or 0 if none
+		std::uint64_t requested_alignment = 0;
 		/// The member variables, in declaration order
 		std::vector<ast::ASTNodeStatementVar *> members{ };
 		/// For the prelude's __Maybe( of T ): the member that says whether there

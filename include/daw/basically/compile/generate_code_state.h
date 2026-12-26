@@ -238,6 +238,9 @@ namespace daw::basically::compile {
 		/// Adds a place to the stack trace of the error in a slot
 		llvm::Function *error_trace = nullptr;
 		std::map<check::TypePtr, llvm::StructType *> class_types{ };
+		std::map<check::TypePtr, std::uint64_t> class_alignments{ };
+		/// Guaranteed alignment in bytes of a type (including CLASS and member ALIGN(N))
+		[[nodiscard]] std::uint64_t type_align( check::TypePtr t );
 		/// The field of each member variable in its class's struct
 		std::map<ast::ASTNode const *, unsigned> member_index{ };
 		/// The objects to destroy at the end of each open block, innermost last

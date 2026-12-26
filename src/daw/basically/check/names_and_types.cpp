@@ -929,9 +929,16 @@ namespace daw::basically::check::detail {
 			} else {
 				auto alignment = type_alignment( is_array( t ) ? prog.types.element_of( t ) : t );
 				if( not named ) {
-					if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( strip_brackets( &arg ) ); id ) {
+					auto const *inner = strip_brackets( &arg );
+					if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( inner ); id ) {
 						if( auto const *var = dynamic_cast<ASTNodeStatementVar const *>( id->declaration ); var ) {
 							alignment = std::max( alignment, var->requested_alignment );
+						} else if( auto const *c = dynamic_cast<ASTNodeStatementConst const *>( id->declaration ); c ) {
+							alignment = std::max( alignment, c->requested_alignment );
+						}
+					} else if( auto const *ma = dynamic_cast<ASTNodeExpressionMemberAccess const *>( inner ); ma ) {
+						if( ma->declaration ) {
+							alignment = std::max( alignment, ma->declaration->requested_alignment );
 						}
 					}
 				}

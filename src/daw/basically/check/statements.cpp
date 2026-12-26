@@ -1092,9 +1092,18 @@ namespace daw::basically::check::detail {
 		if( auto *p = dynamic_cast<ASTNodeStatementConst *>( &n ); p ) {
 			// A class's CONST can use the class's others by name
 			auto saved_owner = std::exchange( const_owner, p->owner.empty( ) ? const_owner : p->owner );
+			if( p->alignment ) {
+				p->requested_alignment = check_alignment( *p->alignment, "Constant alignment" );
+			}
 			auto t = check_expr( *p->value, nullptr );
 			const_owner = std::move( saved_owner );
 			fail_if( not t, std::format( "CONST {} needs a value", p->name ) );
+			if( p->requested_alignment != 0 ) {
+				auto const natural = type_alignment( is_array( t ) ? prog.types.element_of( t ) : t );
+				fail_if( p->requested_alignment < natural,
+				         std::format( "Constant alignment {} is less than the type alignment {}",
+				                      p->requested_alignment, natural ) );
+			}
 			if( t == prog.types.get( "Int64" ) and not plain_constant( *p->value ) ) {
 				if( auto const known = constant_extent( *p->value ); known ) {
 					// Simple enough to not need code

@@ -261,13 +261,18 @@ namespace daw::basically::compile {
 				auto const &o = dynamic_cast<ast::ASTNodeExpressionConstantObject const &>( *expr );
 				auto const &ci = class_info( t );
 				auto *struct_t = llvm::cast<llvm::StructType>( llvm_type( t ) );
-				auto fields = std::vector<llvm::Constant *>( ci.members.size( ), nullptr );
+				auto fields = std::vector<llvm::Constant *>( struct_t->getNumElements( ), nullptr );
 				for( std::size_t n = 0; n < o.values.size( ); ++n ) {
 					auto *v = self( self, o.values[n].get( ), ci.members[n]->checked_type );
 					if( not v ) {
 						return nullptr;
 					}
 					fields[member_index.at( ci.members[n] )] = v;
+				}
+				for( unsigned i = 0; i < struct_t->getNumElements( ); ++i ) {
+					if( not fields[i] ) {
+						fields[i] = llvm::Constant::getNullValue( struct_t->getElementType( i ) );
+					}
 				}
 				return llvm::ConstantStruct::get( struct_t, fields );
 			}
@@ -281,6 +286,10 @@ namespace daw::basically::compile {
 		auto *global = new llvm::GlobalVariable( *module, init->getType( ), true, llvm::GlobalValue::PrivateLinkage,
 		                                         init, c.name );
 		global->setUnnamedAddr( llvm::GlobalValue::UnnamedAddr::Global );
+		auto const align = std::max( type_align( root_t ), c.requested_alignment );
+		if( align > 1U ) {
+			global->setAlignment( llvm::Align( align ) );
+		}
 		constant_arrays[&c] = global;
 		return global;
 	}
@@ -467,7 +476,7 @@ namespace daw::basically::compile {
 
 			begin( grow_storage );
 			auto *old_storage = grow_storage->getArg( 0 );
-			auto const align = module->getDataLayout( ).getABITypeAlign( llvm_type( element ) ).value( );
+			auto const align = type_align( element );
 			if( align <= 16U ) {
 				// Storage of its own can often grow where it is, and moving elements
 				// only copies their bytes, which realloc does when it cannot
@@ -554,7 +563,7 @@ namespace daw::basically::compile {
 		auto *count = checked_count( extents );
 		auto *alignment = default_array_alignment( t );
 		if( create.requested_alignment != 0 ) {
-			auto const natural = module->getDataLayout( ).getABITypeAlign( llvm_type( element ) ).value( );
+			auto const natural = type_align( element );
 			if( create.requested_alignment < natural ) {
 				impl::do_error( std::format( "Array alignment {} is less than the element alignment {}",
 				                             create.requested_alignment, natural ) );
