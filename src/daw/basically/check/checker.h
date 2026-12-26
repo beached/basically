@@ -652,6 +652,7 @@ namespace daw::basically::check::detail {
 		/// argument when it names a type
 		[[nodiscard]] TypePtr reflected_type( ASTNodeExpression &arg, std::string_view query );
 		[[nodiscard]] std::uint64_t type_alignment( TypePtr t );
+		[[nodiscard]] std::uint64_t type_size( TypePtr t );
 		/// Whether a type has a member variable or member function, or an
 		/// array a method, of that name that can be used here
 		[[nodiscard]] bool has_reflected_member( TypePtr t, std::string_view name );

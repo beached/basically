@@ -416,7 +416,7 @@ namespace daw::basically::parser::detail {
 					    lex_parts[1].type == LexTypes::LeftSquareBracket and
 					    ( lex_parts[2].type == LexTypes::RightSquareBracket or
 					      lex_parts[2].type == LexTypes::Comma ) ) or
-					  query == "typeof" or query == "elementtype";
+					  query == "typeof" or query == "elementtype" or query == "underlying_type";
 					auto first =
 					  array_type
 					    ? ast::ASTNodeExpressionPtr( parse_type( lex_parts, state ) )

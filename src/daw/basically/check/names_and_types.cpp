@@ -683,6 +683,11 @@ namespace daw::basically::check::detail {
 			auto const asked = unevaluated_scope( *this );
 			result = check_expr( *r.params[0], nullptr );
 			fail_if( not result, "std.refl.typeof needs an expression with a value" );
+		} else if( r.query == "underlying_type" ) {
+			auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
+			fail_if( not is_enum( t ) or is_array( t ) or is_fixed_array( t ),
+			         std::format( "std.refl.underlying_type needs an ENUM, not {}", type_name( t ) ) );
+			result = prog.types.get( t->enum_decl->underlying );
 		} else {
 			auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
 			fail_if( not is_array( t ) and not is_fixed_array( t ),
@@ -712,6 +717,13 @@ namespace daw::basically::check::detail {
 		}
 		fail_if( not options->abi_alignment, "The target's ABI alignment is unavailable" );
 		return options->abi_alignment( prog, t );
+	}
+	std::uint64_t checker::type_size( TypePtr t ) {
+		if( auto *ci = class_of( prog.types.in_place( t ) ) ) {
+			ensure_members( *ci );
+		}
+		fail_if( not options->abi_size, "The target's ABI size is unavailable" );
+		return options->abi_size( prog, t );
 	}
 	/// Whether a type has a member variable or member function, or an
 	/// array a method, of that name that can be used here
@@ -763,7 +775,7 @@ namespace daw::basically::check::detail {
 			         "be used in what std.refl.valid or std.refl.typeof asks about" );
 			return resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
 		}
-		if( q == "typeof" or q == "elementtype" ) {
+		if( q == "typeof" or q == "elementtype" or q == "underlying_type" ) {
 			fail( std::format( "std.refl.{} gives a type, so it is used where a type is written, "
 			                   "e.g. var x as std.refl.typeof( y )",
 			                   q ) );
@@ -814,6 +826,10 @@ namespace daw::basically::check::detail {
 			// m.name in a FOREACH over std.refl.members
 			r.value = daw::make_unique<ASTNodeExpressionValueString>(
 			  dynamic_cast<ASTNodeExpressionValueString const &>( *r.params[0] ).value );
+		} else if( q == "index" ) {
+			// m.index in a FOREACH over std.refl.members, member_functions or enumerators
+			r.value = daw::make_unique<ASTNodeExpressionValueInt64>(
+			  dynamic_cast<ASTNodeExpressionValueInt64 const &>( *r.params[0] ).value );
 		} else if( q == "typename" ) {
 			r.value = daw::make_unique<ASTNodeExpressionValueString>(
 			  type_name( reflected_type( *r.params[0], q ) ) );
@@ -826,8 +842,43 @@ namespace daw::basically::check::detail {
 			  has_reflected_member( t, name->value ) );
 		} else if( q == "isclass" ) {
 			auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
-			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( class_of( t ) != nullptr and
-			                                                           not is_array( t ) );
+			auto *ci = class_of( t );
+			bool const is_union = ci != nullptr and ci->decl != nullptr and ci->decl->layout == ast::ClassLayout::Union;
+			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( ci != nullptr and not is_array( t ) and
+			                                                           not is_fixed_array( t ) and not is_union );
+		} else if( q == "isunion" ) {
+			auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
+			auto *ci = class_of( t );
+			bool const is_union = ci != nullptr and ci->decl != nullptr and ci->decl->layout == ast::ClassLayout::Union;
+			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( is_union and not is_array( t ) and
+			                                                           not is_fixed_array( t ) );
+		} else if( q == "isfixedarray" ) {
+			auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
+			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( is_fixed_array( t ) );
+		} else if( q == "is_instantiation_of" ) {
+			auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
+			auto const &gname = dynamic_cast<ASTNodeExpressionTypeName const &>( *r.params[1] ).identifier;
+			auto const found = generic_classes.find( gname );
+			fail_if( found == generic_classes.end( ),
+			         std::format( "std.refl.is_instantiation_of: {} is not a generic CLASS", gname ) );
+			auto *ci = class_of( t );
+			bool const match = ci != nullptr and not is_array( t ) and not is_fixed_array( t ) and
+			                   ci->decl != nullptr and ci->decl->generic == found->second;
+			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( match );
+		} else if( q == "member_count" ) {
+			auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
+			auto *ci = class_of( t );
+			fail_if( not ci or is_array( t ) or is_fixed_array( t ),
+			         std::format( "std.refl.member_count needs a CLASS, not {}", type_name( t ) ) );
+			ensure_members( *ci );
+			bool const inside = ctx and ctx->function->owner == ci->decl;
+			std::int64_t count = 0;
+			for( auto const *m : ci->members ) {
+				if( inside or m->access != Access::Private ) {
+					++count;
+				}
+			}
+			r.value = daw::make_unique<ASTNodeExpressionValueInt64>( count );
 		} else if( q == "isenum" ) {
 			auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
 			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( is_enum( t ) and not is_array( t ) );
@@ -944,6 +995,25 @@ namespace daw::basically::check::detail {
 				}
 				r.value = daw::make_unique<ASTNodeExpressionValueInt64>( static_cast<std::int64_t>( alignment ) );
 			}
+		} else if( q == "sizeof" ) {
+			auto const t = reflected_type( *r.params[0], q );
+			r.value = daw::make_unique<ASTNodeExpressionValueInt64>( static_cast<std::int64_t>( type_size( t ) ) );
+		} else if( q == "extent" ) {
+			auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
+			fail_if( not is_fixed_array( t ),
+			         std::format( "std.refl.extent needs a fixed array type, not {}", type_name( t ) ) );
+			std::int64_t dim = 0;
+			if( r.params.size( ) == 2 ) {
+				auto const dt = check_expr( *r.params[1], prog.types.get( "Int64" ) );
+				fail_if( not is_integer( dt ), "std.refl.extent's dimension must be an integer constant" );
+				auto const v = constant_extent( *r.params[1] );
+				fail_if( not v, "std.refl.extent's dimension must be an integer constant" );
+				dim = static_cast<std::int64_t>( *v );
+			}
+			fail_if( dim < 0 or static_cast<std::size_t>( dim ) >= t->extents.size( ),
+			         std::format( "std.refl.extent: dimension {} is out of range for {} (rank {})",
+			                      dim, type_name( t ), t->extents.size( ) ) );
+			r.value = daw::make_unique<ASTNodeExpressionValueInt64>( t->extents[static_cast<std::size_t>( dim )] );
 		} else if( q == "bits" ) {
 			auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
 			auto const bits = is_vector( t ) ? 0U : get_type_info( t ).bits;
@@ -996,6 +1066,7 @@ namespace daw::basically::check::detail {
 				auto item = ast::reflected_member{ t->enum_decl->values[i].name };
 				item.enum_name = t->identifier;
 				item.enum_index = i;
+				item.index = i;
 				item.target.enum_decl = t->enum_decl;
 				item.target.enum_index = i;
 				item.target.bound = true;
@@ -1020,6 +1091,7 @@ namespace daw::basically::check::detail {
 				if( inside or m->access != Access::Private ) {
 					auto item = ast::reflected_member{ m->identifier->identifier_name, m->checked_type->identifier,
 					                                   m->checked_type->rank, m->checked_type->extents };
+					item.index = list.size( );
 					item.target.owner_class = ci->decl;
 					item.target.var_decl = m;
 					item.target.bound = true;
@@ -1041,6 +1113,7 @@ namespace daw::basically::check::detail {
 					it->target.func_decls.push_back( f );
 				} else {
 					auto item = ast::reflected_member{ f->name };
+					item.index = list.size( );
 					item.target.owner_class = ci->decl;
 					item.target.func_decls.push_back( f );
 					item.target.bound = true;

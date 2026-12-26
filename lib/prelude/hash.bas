@@ -65,7 +65,7 @@ function __HasHash( T as Type const ) as Boolean
 endfunction
 
 function __IsEnum( T as Type const ) as Boolean
-	return not __IsWhole( T ) and not T is Boolean and not T is Byte and not T is Char8 and not T is CodePoint and not T is Int128 and not T is UInt128 and not T is Float32 and not T is Float64 and not std.refl.isclass( T ) and std.refl.valid( std.refl.value( T ) as Int64 )
+	return std.refl.isenum( T )
 endfunction
 
 namespace std

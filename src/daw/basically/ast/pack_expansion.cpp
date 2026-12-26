@@ -311,14 +311,19 @@ namespace daw::basically::ast {
 			if( current_expansion->kind == member_loop_kind::enumerators and member == "value" ) {
 				return daw::make_unique<ASTNodeExpressionValueEnum>( m->enum_name, m->enum_index );
 			}
+			if( member == "index" ) {
+				auto args = daw::vector<ASTNodeExpressionPtr>( );
+				args.push_back( daw::make_unique<ASTNodeExpressionValueInt64>( static_cast<std::int64_t>( m->index ) ) );
+				return daw::make_unique<ASTNodeExpressionReflection>( "index", std::move( args ) );
+			}
 			if( member != "name" ) {
 				if( current_expansion->kind == member_loop_kind::enumerators ) {
 					impl::do_error( std::format( "An enumerator that a FOREACH over std.refl.enumerators "
-					                             "stands for has only .name and .value, not .{}",
+					                             "stands for has only .name, .value and .index, not .{}",
 					                             member ) );
 				}
 				impl::do_error( std::format( "A member that a FOREACH over std.refl.members or "
-				                             "std.refl.member_functions stands for has only .name, not .{}",
+				                             "std.refl.member_functions stands for has only .name and .index, not .{}",
 				                             member ) );
 			}
 			// A query whose answer is the name, so that an IF on it is decided by

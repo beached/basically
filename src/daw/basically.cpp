@@ -413,6 +413,10 @@ int main( int argc, char **argv ) {
 		                                  daw::basically::check::TypePtr type ) {
 			return daw::basically::compile::abi_alignment( prog, type, compile_options.data_layout );
 		};
+		check_options.abi_size = [&]( daw::basically::check::program const &prog,
+		                              daw::basically::check::TypePtr type ) {
+			return daw::basically::compile::abi_size( prog, type, compile_options.data_layout );
+		};
 		if( compile_options.triple == llvm::sys::getDefaultTargetTriple( ) ) {
 			check_options.malloc_alignment = alignof( std::max_align_t );
 		}

@@ -588,6 +588,14 @@ namespace daw::basically::compile {
 		return state.type_align( type );
 	}
 
+	std::uint64_t abi_size( check::program const &prog, check::TypePtr type,
+	                        std::string const &data_layout ) {
+		auto state = generate_code_state( );
+		state.prog = &prog;
+		state.module->setDataLayout( data_layout );
+		return state.module->getDataLayout( ).getTypeAllocSize( state.llvm_type( type ) ).getFixedValue( );
+	}
+
 	std::string compile( check::program const &prog, compile_options const &options ) {
 		auto state = generate_code_state( );
 		state.prog = &prog;

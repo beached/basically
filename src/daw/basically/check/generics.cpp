@@ -18,7 +18,7 @@ namespace daw::basically::check::detail {
 			return resolve_type( *tn );
 		}
 		if( auto *r = dynamic_cast<ASTNodeExpressionReflection *>( &arg );
-		    r and is_one_of( r->query, { "typeof", "elementtype" } ) ) {
+		    r and is_one_of( r->query, { "typeof", "elementtype", "underlying_type" } ) ) {
 			return computed_type( *r, 0 );
 		}
 		if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( &arg ); m ) {

@@ -52,6 +52,8 @@ namespace std
 	' group with room of those its hash gives, so looking for one ends at a group
 	' that nothing like it was too much for.  Taking a key out leaves nothing behind
 	class HashMap( of K, V ) where std.is_hashable( K ) and __has_equals( K )
+		alias Key = K
+		alias Value = V
 		private var tags as UInt8[]
 		private var slots as std.refl.typeof( __NewSlot( K, V ) )[]
 		private var count = 0
@@ -514,6 +516,8 @@ namespace std
 
 	' Different values, in no order.  See HashMap
 	class HashSet( of T ) where std.is_hashable( T ) and __has_equals( T )
+		alias Key = T
+		alias Value = T
 		private var map as std.HashMap( of T, __Nothing )
 
 		function size( ) as Int64

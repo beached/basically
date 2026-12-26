@@ -32,7 +32,7 @@ endfunction
 
 ' Whether a T is only its bytes, so that copying one is fast
 function __is_plain( T as Type const ) as Boolean
-	return not std.refl.isclass( T ) and not std.refl.valid( std.refl.rank( T ) )
+	return not std.refl.isclass( T ) and not std.refl.isunion( T ) and not std.refl.valid( std.refl.rank( T ) )
 endfunction
 
 function __is_float( T as Type const ) as Boolean

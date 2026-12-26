@@ -270,6 +270,7 @@ namespace daw::basically::check {
 		/// all
 		std::function<std::optional<bool>( std::string const & )> has_feature{ };
 		std::function<std::uint64_t( program const &, TypePtr )> abi_alignment{ };
+		std::function<std::uint64_t( program const &, TypePtr )> abi_size{ };
 		std::optional<std::uint64_t> malloc_alignment{ };
 		/// Directories searched by std.compile.read_file after the source file's
 		/// directory, as with --embed-dir

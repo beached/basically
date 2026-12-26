@@ -299,7 +299,7 @@ endfunction
 ```
 
 ### Reflection and FFI
-* `layout c` and `layout union` classes written in Basically work with reflection queries the same as other classes
+* `layout c` and `layout union` classes written in Basically work with reflection queries (`members`, `member_functions`, `member_count`, `annotations`, `sizeof`, `alignof`, etc.).  `std.refl.isclass( T )` is `true` for `layout c` and normal classes and `false` for `layout union`; `std.refl.isunion( T )` is `true` for `layout union`
 * Planned: reading C headers directly via clang to generate `declare`s and matching `layout c` classes, and generating conversions between Basically classes and C structs from their members
 
 ### Exporting to C

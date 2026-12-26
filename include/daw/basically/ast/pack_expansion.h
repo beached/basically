@@ -40,6 +40,8 @@ namespace daw::basically::ast {
 		/// For an enumerator, the enum's name and index
 		std::string enum_name{ };
 		std::size_t enum_index = 0;
+		/// 0-based index of this item in the reflected list
+		std::size_t index = 0;
 		/// Underlying declaration for annotation queries
 		annotation_target target{ };
 	};

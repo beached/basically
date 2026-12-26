@@ -318,7 +318,7 @@ endfunction
 declare function __Swap intrinsic "swap" ( a mutable, b mutable )
 
 function __HasCustomSwap( T as Type const ) as Boolean
-	return std.refl.isclass( T ) and std.refl.valid( std.refl.value( T ).swap( std.refl.value( T ) ) )
+	return ( std.refl.isclass( T ) or std.refl.isunion( T ) ) and std.refl.valid( std.refl.value( T ).swap( std.refl.value( T ) ) )
 endfunction
 
 namespace std

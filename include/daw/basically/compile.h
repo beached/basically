@@ -65,6 +65,8 @@ namespace daw::basically::compile {
 	                                   compile_options const &options = { } );
 	[[nodiscard]] std::uint64_t abi_alignment( check::program const &prog, check::TypePtr type,
 	                                           std::string const &data_layout );
+	[[nodiscard]] std::uint64_t abi_size( check::program const &prog, check::TypePtr type,
+	                                      std::string const &data_layout );
 
 	/// Generates a C/C++ header (.h) declaring all exported LAYOUT C / LAYOUT UNION
 	/// classes, ENUMs, and EXPORT FUNCTION prototypes
