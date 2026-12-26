@@ -6,11 +6,11 @@
 
 namespace std.__zmij
 	class FixedEntry align( 64 )
-		var shuffle as UInt128[const 2]
-		var end_pos as UInt8[const 18]
-		var last_delta as UInt8[const 2]
-		var start_pos as UInt8
-		var point_pos as UInt8
+		readonly var shuffle as UInt128[const 2]
+		readonly var end_pos as UInt8[const 18]
+		readonly var last_delta as UInt8[const 2]
+		readonly var start_pos as UInt8
+		readonly var point_pos as UInt8
 
 		function FixedEntry( )
 		endfunction
@@ -27,18 +27,18 @@ namespace std.__zmij
 	endclass
 
 	class StaticData align( 64 )
-		var pow10 as UInt128[const 649]
-		var exp_strings as UInt64[const 634]
-		var exp_shift as UInt8[const 2048]
-		var fixed_data as std.__zmij.FixedEntry[const 21]
-		var digit_offsets as UInt64[const 16]
-		var float_digit_offsets as UInt32[const 16]
+		readonly var pow10 as UInt128[const 649]
+		readonly var exp_strings as UInt64[const 634]
+		readonly var exp_shift as UInt8[const 2048]
+		readonly var fixed_data as std.__zmij.FixedEntry[const 21]
+		readonly var digit_offsets as UInt64[const 16]
+		readonly var float_digit_offsets as UInt32[const 16]
 		' Float32 layouts, indexed by slot * 18 + sig_index * 2 + extra.  slot is
 		' 0 for scientific and dec_exp + 5 for fixed notation.  sig_index is the
 		' BCD length less one, or 8 with a last digit.  Each entry picks the output
 		' bytes from: lanes 0-7 the reversed digits, 8-11 the exponent, 12 the last
 		' digit, 13 '.', 14 '0'.  Byte 15 is the length of the text
-		var float_shuffles as UInt128[const 252]
+		readonly var float_shuffles as UInt128[const 252]
 
 		function StaticData( )
 			self.pow10 = {
@@ -527,9 +527,9 @@ namespace std.__zmij
 	endclass
 
 	class ScaledValue
-		var integral = 0u
-		var fraction = 0u
-		var fraction_tail = 0u
+		readonly var integral = 0u
+		readonly var fraction = 0u
+		readonly var fraction_tail = 0u
 
 		function ScaledValue( )
 		endfunction
@@ -593,14 +593,14 @@ namespace std.__zmij
 				abs_exp = -dec_exp
 			endif
 			if abs_exp >= 100 then
-				var hi = abs_exp / 100
+				readonly var hi = abs_exp / 100
 				if hi >= 10 then
 					put_char( dst, ( 48 + hi / 10 ) as Char8 )
 				endif
 				put_char( dst, ( 48 + hi % 10 ) as Char8 )
 				abs_exp = abs_exp - hi * 100
 			endif
-			var pair = std.__zmij.digits2[abs_exp]
+			readonly var pair = std.__zmij.digits2[abs_exp]
 			put_char( dst, UInt8.from_wrapped( pair ) as Char8 )
 			put_char( dst, UInt8.from_wrapped( pair >> 8 ) as Char8 )
 		endfunction
@@ -614,7 +614,7 @@ namespace std.__zmij
 	endfunction
 
 	function compute_exp_shift( bin_exp as Int64, dec_exp as Int64 ) as Int64
-		var pow10_bin_exp = ( -dec_exp * 217707 ) >> 16
+		readonly var pow10_bin_exp = ( -dec_exp * 217707 ) >> 16
 		return bin_exp + pow10_bin_exp + 1
 	endfunction
 
@@ -623,8 +623,8 @@ namespace std.__zmij
 	endfunction
 
 	class Bcd16
-		var ascii as std.simd.UInt8x16
-		var len = 0
+		readonly var ascii as std.simd.UInt8x16
+		readonly var len = 0
 
 		function Bcd16( )
 		endfunction
@@ -637,17 +637,17 @@ namespace std.__zmij
 
 	' SIMD 16-digit BCD conversion (reversed byte order: lane 15 = first digit, lane 0 = last digit)
 	function to_digits16_raw( value as UInt64 ) as std.__zmij.Bcd16
-		var hi = value / 100000000u
-		var lo = value - hi * 100000000u
-		var x = std.simd.UInt64x2( lo, hi ) & std.simd.UInt64x2( &Hffff_ffffu )
-		var q10000 = ( x.mul_wrapped( 109951163u ) ) >> 40
-		var y32 = std.bit_cast( std.simd.UInt32x4, x.add_wrapped( q10000.mul_wrapped( &Hffffd8f0u ) ) )
-		var div100 = std.simd.UInt16x8( 5243, 0, 5243, 0, 5243, 0, 5243, 0 )
-		var q100 = std.bit_cast( std.simd.UInt32x4, std.simd.mul_high( std.bit_cast( std.simd.UInt16x8, y32 ), div100 ) ) >> 3
-		var z16 = std.bit_cast( std.simd.UInt16x8, y32.add_wrapped( q100.mul_wrapped( 65436 as UInt32 ) ) )
-		var q10 = std.simd.mul_high( z16, std.simd.UInt16x8( 6554 ) )
-		var bcd = std.bit_cast( std.simd.UInt8x16, z16.add_wrapped( q10.mul_wrapped( 246 as UInt16 ) ) )
-		var mask = std.simd.bits( bcd > std.simd.UInt8x16( 0 ) ) as UInt64
+		readonly var hi = value / 100000000u
+		readonly var lo = value - hi * 100000000u
+		readonly var x = std.simd.UInt64x2( lo, hi ) & std.simd.UInt64x2( &Hffff_ffffu )
+		readonly var q10000 = ( x.mul_wrapped( 109951163u ) ) >> 40
+		readonly var y32 = std.bit_cast( std.simd.UInt32x4, x.add_wrapped( q10000.mul_wrapped( &Hffffd8f0u ) ) )
+		readonly var div100 = std.simd.UInt16x8( 5243, 0, 5243, 0, 5243, 0, 5243, 0 )
+		readonly var q100 = std.bit_cast( std.simd.UInt32x4, std.simd.mul_high( std.bit_cast( std.simd.UInt16x8, y32 ), div100 ) ) >> 3
+		readonly var z16 = std.bit_cast( std.simd.UInt16x8, y32.add_wrapped( q100.mul_wrapped( 65436 as UInt32 ) ) )
+		readonly var q10 = std.simd.mul_high( z16, std.simd.UInt16x8( 6554 ) )
+		readonly var bcd = std.bit_cast( std.simd.UInt8x16, z16.add_wrapped( q10.mul_wrapped( 246 as UInt16 ) ) )
+		readonly var mask = std.simd.bits( bcd > std.simd.UInt8x16( 0 ) ) as UInt64
 		var dig_len = 0
 		if mask <> 0u then
 			dig_len = 16 - ( mask.count_trailing_zeros( ) as Int64 )
@@ -657,47 +657,47 @@ namespace std.__zmij
 
 	' SIMD 16-digit BCD conversion in left-to-right ASCII order
 	function to_digits16( value as UInt64 ) as std.__zmij.Bcd16
-		var raw = std.__zmij.to_digits16_raw( value )
-		var ordered = std.simd.shuffle( raw.ascii, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0 )
+		readonly var raw = std.__zmij.to_digits16_raw( value )
+		readonly var ordered = std.simd.shuffle( raw.ascii, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0 )
 		return std.__zmij.Bcd16( ordered, raw.len )
 	endfunction
 
 	' SIMD 8-digit BCD conversion: reversed byte order (lane 7 = first digit, lane 0 = last digit)
 	function to_bcd8_raw( abcdefgh as UInt64 ) as std.__zmij.Bcd16
-		var abcd_efgh = abcdefgh.add_wrapped( &Hffffd8f0u.mul_wrapped( ( abcdefgh.mul_wrapped( 109951163u ) ) >> 40 ) )
-		var y32 = std.bit_cast( std.simd.UInt32x4, std.simd.UInt64x2( abcd_efgh, 0u ) )
-		var div100 = std.simd.UInt16x8( 5243, 0, 5243, 0, 5243, 0, 5243, 0 )
-		var q100 = std.bit_cast( std.simd.UInt32x4, std.simd.mul_high( std.bit_cast( std.simd.UInt16x8, y32 ), div100 ) ) >> 3
-		var z16 = std.bit_cast( std.simd.UInt16x8, y32.add_wrapped( q100.mul_wrapped( 65436 as UInt32 ) ) )
-		var q10 = std.simd.mul_high( z16, std.simd.UInt16x8( 6554 ) )
-		var bcd = std.bit_cast( std.simd.UInt8x16, z16.add_wrapped( q10.mul_wrapped( 246 as UInt16 ) ) )
-		var len = 8 - ( ( std.bit_cast( std.simd.UInt64x2, bcd )[0].count_trailing_zeros( ) as Int64 ) >> 3 )
+		readonly var abcd_efgh = abcdefgh.add_wrapped( &Hffffd8f0u.mul_wrapped( ( abcdefgh.mul_wrapped( 109951163u ) ) >> 40 ) )
+		readonly var y32 = std.bit_cast( std.simd.UInt32x4, std.simd.UInt64x2( abcd_efgh, 0u ) )
+		readonly var div100 = std.simd.UInt16x8( 5243, 0, 5243, 0, 5243, 0, 5243, 0 )
+		readonly var q100 = std.bit_cast( std.simd.UInt32x4, std.simd.mul_high( std.bit_cast( std.simd.UInt16x8, y32 ), div100 ) ) >> 3
+		readonly var z16 = std.bit_cast( std.simd.UInt16x8, y32.add_wrapped( q100.mul_wrapped( 65436 as UInt32 ) ) )
+		readonly var q10 = std.simd.mul_high( z16, std.simd.UInt16x8( 6554 ) )
+		readonly var bcd = std.bit_cast( std.simd.UInt8x16, z16.add_wrapped( q10.mul_wrapped( 246 as UInt16 ) ) )
+		readonly var len = 8 - ( ( std.bit_cast( std.simd.UInt64x2, bcd )[0].count_trailing_zeros( ) as Int64 ) >> 3 )
 		return std.__zmij.Bcd16( bcd | std.simd.UInt8x16( 48 ), len )
 	endfunction
 
 	' Writes 'e', sign, and 2-3 exponent digits to dst at pos; returns bytes written
 	function write_exp( dst as MutableView( of Char8[] ), pos as Int64, dec_exp as Int64 ) as Int64
-		var abs_exp = std.simd.select( dec_exp < 0, -dec_exp, dec_exp )
-		var sign = std.simd.select( dec_exp < 0, 45 as UInt16, 43 as UInt16 )
+		readonly var abs_exp = std.simd.select( dec_exp < 0, -dec_exp, dec_exp )
+		readonly var sign = std.simd.select( dec_exp < 0, 45 as UInt16, 43 as UInt16 )
 		std.__zmij.store2_mv( dst, pos, ( sign << 8 ) | ( 101 as UInt16 ) )
-		var hi = ( abs_exp * 5243 ) >> 19
+		readonly var hi = ( abs_exp * 5243 ) >> 19
 		dst[pos + 2] = UInt8.from_wrapped( 48 + hi ) as Char8
-		var off = 2 + std.simd.select( abs_exp >= 100, 1, 0 )
+		readonly var off = 2 + std.simd.select( abs_exp >= 100, 1, 0 )
 		std.__zmij.store2_mv( dst, pos + off, std.__zmij.digits2[abs_exp - hi * 100] )
 		return off + 2
 	endfunction
 
 	' Fast shortest-decimal conversion for Float64 (xjb 10**(-k-1) scaling)
 	function to_decimal_double( bin_sig as UInt64, raw_exp as Int64, regular as Boolean ) as std.__zmij.ShortestDec
-		var bin_exp = raw_exp - 1075
+		readonly var bin_exp = raw_exp - 1075
 		if not regular then
 			var dec_exp = std.__zmij.compute_dec_exp( bin_exp, false )
-			var exp_shift = std.__zmij.compute_exp_shift( bin_exp, dec_exp + 1 )
+			readonly var exp_shift = std.__zmij.compute_exp_shift( bin_exp, dec_exp + 1 )
 			var idx = -dec_exp - 1 + 307
 			var p = std.__zmij.data.pow10[idx]
 			var p_hi = ( p >> 64 ) as UInt64
 			var p_lo = UInt64.from_wrapped( p )
-			var frac_shift = exp_shift + 52
+			readonly var frac_shift = exp_shift + 52
 			var fractional = ( p_hi << frac_shift ) | ( p_lo >> ( 64 - frac_shift ) )
 			var half_ulp = p_hi >> ( 1 - exp_shift )
 			var integral = half_ulp >> 11
@@ -705,41 +705,41 @@ namespace std.__zmij
 			var round_down = ( half_ulp >> 1 ) > fractional
 			integral += std.simd.select( round_up, 1u, 0u )
 			var digit = ( ( ( fractional as UInt128 ) * 10u + ( ( 1u << 63 ) - 1u ) as UInt128 ) >> 64 ) as Int64
-			var lo = ( ( ( fractional.sub_wrapped( half_ulp >> 1 ) as UInt128 ) * 10u ) >> 64 ) as Int64 + 1
+			readonly var lo = ( ( ( fractional.sub_wrapped( half_ulp >> 1 ) as UInt128 ) * 10u ) >> 64 ) as Int64 + 1
 			if digit < lo then
 				digit = lo
 			endif
 			return std.__zmij.ShortestDec( integral, dec_exp, digit, not round_up and not round_down )
 		endif
 
-		var dec_exp = ( bin_exp * 315653 ) >> 20
-		var shift = std.__zmij.data.exp_shift[raw_exp] as Int64
-		var idx = -dec_exp - 1 + 307
-		var p = std.__zmij.data.pow10[idx]
-		var p_hi = ( p >> 64 ) as UInt64
-		var p_lo = UInt64.from_wrapped( p )
-		var prod = std.__zmij.umul192_hi128( p_hi, p_lo, bin_sig.shl_wrapped( shift ) )
-		var prod_hi = ( prod >> 64 ) as UInt64
-		var prod_lo = UInt64.from_wrapped( prod )
+		readonly var dec_exp = ( bin_exp * 315653 ) >> 20
+		readonly var shift = std.__zmij.data.exp_shift[raw_exp] as Int64
+		readonly var idx = -dec_exp - 1 + 307
+		readonly var p = std.__zmij.data.pow10[idx]
+		readonly var p_hi = ( p >> 64 ) as UInt64
+		readonly var p_lo = UInt64.from_wrapped( p )
+		readonly var prod = std.__zmij.umul192_hi128( p_hi, p_lo, bin_sig.shl_wrapped( shift ) )
+		readonly var prod_hi = ( prod >> 64 ) as UInt64
+		readonly var prod_lo = UInt64.from_wrapped( prod )
 
 		var integral = prod_hi >> 9
-		var fractional = ( prod_hi << 55 ) | ( prod_lo >> 9 )
-		var even = 1u - ( bin_sig & 1u )
-		var half_ulp = p_hi.shr_wrapped( 10 - shift ) + even
-		var round_up = fractional.add_wrapped( half_ulp ) < fractional
-		var round_down = half_ulp > fractional
+		readonly var fractional = ( prod_hi << 55 ) | ( prod_lo >> 9 )
+		readonly var even = 1u - ( bin_sig & 1u )
+		readonly var half_ulp = p_hi.shr_wrapped( 10 - shift ) + even
+		readonly var round_up = fractional.add_wrapped( half_ulp ) < fractional
+		readonly var round_down = half_ulp > fractional
 		integral += std.simd.select( round_up, 1u, 0u )
-		var offset = std.__zmij.data.digit_offsets[( ( prod_hi >> 5 ) & 15u ) as Int64]
-		var digit = ( fractional.add_wrapped( offset ) >> 60 ) as Int64
+		readonly var offset = std.__zmij.data.digit_offsets[( ( prod_hi >> 5 ) & 15u ) as Int64]
+		readonly var digit = ( fractional.add_wrapped( offset ) >> 60 ) as Int64
 		return std.__zmij.ShortestDec( integral, dec_exp, digit, not round_up and not round_down )
 	endfunction
 
 	' Fast shortest-decimal conversion for Float32 (64-bit multiply path)
 	function to_decimal_float( bin_sig as UInt64, raw_exp as Int64, regular as Boolean ) as std.__zmij.ShortestDec
-		var bin_exp = raw_exp - 150
+		readonly var bin_exp = raw_exp - 150
 		if not regular then
 			var dec_exp = std.__zmij.compute_dec_exp( bin_exp, false )
-			var exp_shift = std.__zmij.compute_exp_shift( bin_exp, dec_exp + 1 )
+			readonly var exp_shift = std.__zmij.compute_exp_shift( bin_exp, dec_exp + 1 )
 			var p_hi = ( std.__zmij.data.pow10[-dec_exp - 1 + 307] >> 64 ) as UInt64
 			var fractional = p_hi << ( exp_shift + 23 )
 			var half_ulp = p_hi >> ( 1 - exp_shift )
@@ -748,27 +748,27 @@ namespace std.__zmij
 			var round_down = ( half_ulp >> 1 ) > fractional
 			integral += std.simd.select( round_up, 1u, 0u )
 			var digit = ( ( ( fractional as UInt128 ) * 10u + ( ( 1u << 63 ) - 1u ) as UInt128 ) >> 64 ) as Int64
-			var lo = ( ( ( fractional.sub_wrapped( half_ulp >> 1 ) as UInt128 ) * 10u ) >> 64 ) as Int64 + 1
+			readonly var lo = ( ( ( fractional.sub_wrapped( half_ulp >> 1 ) as UInt128 ) * 10u ) >> 64 ) as Int64 + 1
 			if digit < lo then
 				digit = lo
 			endif
 			return std.__zmij.ShortestDec( integral, dec_exp, digit, not round_up and not round_down )
 		endif
 
-		var dec_exp = ( bin_exp * 315653 ) >> 20
-		var shift = ( std.__zmij.data.exp_shift[raw_exp + 925] as Int64 ) + 23
-		var p_hi = ( std.__zmij.data.pow10[-dec_exp - 1 + 307] >> 64 ) as UInt64
-		var prod = ( ( ( p_hi as UInt128 ) * ( bin_sig.shl_wrapped( shift ) as UInt128 ) ) >> 64 ) as UInt64
+		readonly var dec_exp = ( bin_exp * 315653 ) >> 20
+		readonly var shift = ( std.__zmij.data.exp_shift[raw_exp + 925] as Int64 ) + 23
+		readonly var p_hi = ( std.__zmij.data.pow10[-dec_exp - 1 + 307] >> 64 ) as UInt64
+		readonly var prod = ( ( ( p_hi as UInt128 ) * ( bin_sig.shl_wrapped( shift ) as UInt128 ) ) >> 64 ) as UInt64
 
 		var integral = prod >> 32
-		var fractional = UInt32.from_wrapped( prod )
-		var even = 1u - ( bin_sig & 1u )
-		var half_ulp = UInt32.from_wrapped( p_hi.shr_wrapped( 65 - shift ) + even )
-		var round_up = fractional.add_wrapped( half_ulp ) < fractional
-		var round_down = half_ulp > fractional
+		readonly var fractional = UInt32.from_wrapped( prod )
+		readonly var even = 1u - ( bin_sig & 1u )
+		readonly var half_ulp = UInt32.from_wrapped( p_hi.shr_wrapped( 65 - shift ) + even )
+		readonly var round_up = fractional.add_wrapped( half_ulp ) < fractional
+		readonly var round_down = half_ulp > fractional
 		integral += std.simd.select( round_up, 1u, 0u )
-		var offset = std.__zmij.data.float_digit_offsets[( fractional >> 28 ) as Int64]
-		var digit = ( fractional.add_wrapped( offset ) >> 28 ) as Int64
+		readonly var offset = std.__zmij.data.float_digit_offsets[( fractional >> 28 ) as Int64]
+		readonly var digit = ( fractional.add_wrapped( offset ) >> 28 ) as Int64
 		return std.__zmij.ShortestDec( integral, dec_exp, digit, not round_up and not round_down )
 	endfunction
 
@@ -789,13 +789,13 @@ namespace std.__zmij
 		if dst.size( ) < 32 then
 			return -1
 		endif
-		var fixed_limit = 20 + std.simd.select( num_digits > 16, 1, 0 )
-		var idx = dec_exp + 4
+		readonly var fixed_limit = 20 + std.simd.select( num_digits > 16, 1, 0 )
+		readonly var idx = dec_exp + 4
 		if not force_sci and UInt64.from_wrapped( idx ) < UInt64.from_wrapped( fixed_limit ) then
 			std.__zmij.store8_mv( dst, 0, &H3030303030303030u )
-			var sp = ( std.__zmij.data.fixed_data[idx].start_pos & ( 7 as UInt8 ) ) as Int64
-			var tbl = std.bit_cast( std.simd.UInt8x16, std.__zmij.data.fixed_data[idx].shuffle[extra] )
-			var out = std.simd.lookup16( raw_vec, tbl )
+			readonly var sp = ( std.__zmij.data.fixed_data[idx].start_pos & ( 7 as UInt8 ) ) as Int64
+			readonly var tbl = std.bit_cast( std.simd.UInt8x16, std.__zmij.data.fixed_data[idx].shuffle[extra] )
+			readonly var out = std.simd.lookup16( raw_vec, tbl )
 			std.simd.store( out, dst, sp )
 			dst[sp + 16] = raw_vec[0] as Char8
 			dst[( std.__zmij.data.fixed_data[idx].point_pos & ( 31 as UInt8 ) ) as Int64] = 46 as Char8
@@ -806,15 +806,15 @@ namespace std.__zmij
 		endif
 
 		' Scientific: reverse raw_vec and store at dst + extra so first digit always lands at dst[1]
-		var ordered = std.simd.shuffle( raw_vec, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0 )
+		readonly var ordered = std.simd.shuffle( raw_vec, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0 )
 		std.simd.store( ordered, dst, extra )
 		dst[extra + 16] = last_ch
-		var lead_ch = std.simd.select( extra = 0, raw_vec[14], raw_vec[15] ) as Char8
+		readonly var lead_ch = std.simd.select( extra = 0, raw_vec[14], raw_vec[15] ) as Char8
 		dst[0] = lead_ch
 		dst[1] = 46 as Char8
 		var exp_pos = num_digits + std.simd.select( num_digits > 1, 1, 0 )
 		exp_pos = std.simd.select( exp_pos < 0, 0, std.simd.select( exp_pos > 20, 20, exp_pos ) )
-		var exp_data = std.__zmij.data.exp_strings[dec_exp + 325]
+		readonly var exp_data = std.__zmij.data.exp_strings[dec_exp + 325]
 		std.__zmij.store8_mv( dst, exp_pos, exp_data )
 		return exp_pos + ( ( exp_data >> 56 ) as Int64 )
 	endfunction
@@ -827,18 +827,18 @@ namespace std.__zmij
 		endif
 		var src = std.bit_cast( std.simd.UInt64x2, bcd.ascii )
 		src[1] = std.__zmij.data.exp_strings[dec_exp + 325].add_wrapped( UInt64.from_wrapped( last_digit ) << 32 )
-		var rel = UInt64.from_wrapped( dec_exp + 4 )
-		var slot = std.simd.select( force_sci or rel >= 13u, 0, Int64.from_wrapped( rel ) + 1 )
-		var sig_index = std.simd.select( has_last_digit, 8, bcd.len - 1 )
-		var entry = std.__zmij.data.float_shuffles[slot * 18 + sig_index * 2 + extra]
-		var out = std.simd.lookup16( std.bit_cast( std.simd.UInt8x16, src ), std.bit_cast( std.simd.UInt8x16, entry ) )
+		readonly var rel = UInt64.from_wrapped( dec_exp + 4 )
+		readonly var slot = std.simd.select( force_sci or rel >= 13u, 0, Int64.from_wrapped( rel ) + 1 )
+		readonly var sig_index = std.simd.select( has_last_digit, 8, bcd.len - 1 )
+		readonly var entry = std.__zmij.data.float_shuffles[slot * 18 + sig_index * 2 + extra]
+		readonly var out = std.simd.lookup16( std.bit_cast( std.simd.UInt8x16, src ), std.bit_cast( std.simd.UInt8x16, entry ) )
 		std.simd.store( out, dst, 0 )
 		return ( entry >> 120 ) as Int64
 	endfunction
 
 	noinline function write_double_subnormal( start as MutableView( of Char8[] ), bin_sig as UInt64, pos as Int64, force_sci as Boolean ) as Int64
 		var dec = std.__zmij.to_decimal_double( bin_sig, 1, true )
-		var lz = ( dec.sig | 1u ).count_leading_zeros( ) as Int64
+		readonly var lz = ( dec.sig | 1u ).count_leading_zeros( ) as Int64
 		var nd = ( ( 63 - lz ) * 315653 ) >> 20
 		if dec.sig <> 0u then
 			nd += 1
@@ -846,23 +846,23 @@ namespace std.__zmij
 		if dec.sig >= std.__zmij.pow10_table[nd] then
 			nd += 1
 		endif
-		var num_zeros = 14 - nd
+		readonly var num_zeros = 14 - nd
 		if num_zeros >= 0 then
 			var ld = 0u
 			if dec.has_last_digit then
 				ld = dec.last_digit as UInt64
 			endif
-			var dec_sig = dec.sig * 10u + ld
+			readonly var dec_sig = dec.sig * 10u + ld
 			dec = std.__zmij.ShortestDec( dec_sig * std.__zmij.pow10_table[num_zeros], dec.exp - num_zeros - 1, 0, false )
 		endif
 		var extra = 0
 		if dec.sig >= 1000000000000000u then
 			extra = 1
 		endif
-		var dec_exp = dec.exp + 15 + extra
-		var dig = std.__zmij.to_digits16_raw( dec.sig )
-		var num_digits = std.simd.select( dec.has_last_digit, 16 + extra, dig.len - ( 1 - extra ) )
-		var last_ch = UInt8.from_wrapped( 48 + std.simd.select( dec.has_last_digit, dec.last_digit, 0 ) ) as Char8
+		readonly var dec_exp = dec.exp + 15 + extra
+		readonly var dig = std.__zmij.to_digits16_raw( dec.sig )
+		readonly var num_digits = std.simd.select( dec.has_last_digit, 16 + extra, dig.len - ( 1 - extra ) )
+		readonly var last_ch = UInt8.from_wrapped( 48 + std.simd.select( dec.has_last_digit, dec.last_digit, 0 ) ) as Char8
 		return pos + std.__zmij.format_double_digits( start, dig.ascii, last_ch, num_digits, dec_exp, extra, force_sci )
 	endfunction
 
@@ -872,7 +872,7 @@ namespace std.__zmij
 		endif
 		var raw_exp = ( ( bits >> 52 ) & &H7ffu ) as Int64
 		var bin_sig = bits & &Hfffffffffffffu
-		var neg_int = ( bits >> 63 ) as Int64
+		readonly var neg_int = ( bits >> 63 ) as Int64
 		if raw_exp = 2047 then
 			if bin_sig <> 0u then
 				std.__zmij.store4_mv( dst, 0, &H006e616eu as UInt32 )
@@ -883,7 +883,7 @@ namespace std.__zmij
 			return neg_int + 3
 		endif
 		dst[0] = 45 as Char8
-		var pos = neg_int
+		readonly var pos = neg_int
 		var start = dst.mutable_view( pos )
 		if bin_sig = 0u then
 			start[0] = 48 as Char8
@@ -897,15 +897,15 @@ namespace std.__zmij
 	endfunction
 
 	noinline function write_double_irregular( start as MutableView( of Char8[] ), raw_exp as Int64, pos as Int64, force_sci as Boolean ) as Int64
-		var dec = std.__zmij.to_decimal_double( 1u << 52, raw_exp, false )
+		readonly var dec = std.__zmij.to_decimal_double( 1u << 52, raw_exp, false )
 		var extra = 0
 		if dec.sig >= 1000000000000000u then
 			extra = 1
 		endif
-		var dec_exp = dec.exp + 15 + extra
-		var dig = std.__zmij.to_digits16_raw( dec.sig )
-		var num_digits = std.simd.select( dec.has_last_digit, 16 + extra, dig.len - ( 1 - extra ) )
-		var last_ch = UInt8.from_wrapped( 48 + std.simd.select( dec.has_last_digit, dec.last_digit, 0 ) ) as Char8
+		readonly var dec_exp = dec.exp + 15 + extra
+		readonly var dig = std.__zmij.to_digits16_raw( dec.sig )
+		readonly var num_digits = std.simd.select( dec.has_last_digit, 16 + extra, dig.len - ( 1 - extra ) )
+		readonly var last_ch = UInt8.from_wrapped( 48 + std.simd.select( dec.has_last_digit, dec.last_digit, 0 ) ) as Char8
 		return pos + std.__zmij.format_double_digits( start, dig.ascii, last_ch, num_digits, dec_exp, extra, force_sci )
 	endfunction
 
@@ -913,30 +913,30 @@ namespace std.__zmij
 		if dst.size( ) < 33 then
 			return -1
 		endif
-		var bits = std.bit_cast( UInt64, value )
-		var raw_exp = ( ( bits >> 52 ) & &H7ffu ) as Int64
+		readonly var bits = std.bit_cast( UInt64, value )
+		readonly var raw_exp = ( ( bits >> 52 ) & &H7ffu ) as Int64
 		var bin_sig = bits & &Hfffffffffffffu
 		if UInt64.from_wrapped( raw_exp - 1 ) >= 2046u then
 			return std.__zmij.write_double_special( dst, bits, false )
 		endif
 
 		dst[0] = 45 as Char8
-		var pos = ( bits >> 63 ) as Int64
+		readonly var pos = ( bits >> 63 ) as Int64
 		var start = dst.mutable_view( pos )
 		if bin_sig = 0u then
 			return std.__zmij.write_double_irregular( start, raw_exp, pos, false )
 		endif
 
-		var dec = std.optimization.inline( std.__zmij.to_decimal_double( bin_sig | ( 1u << 52 ), raw_exp, true ) )
+		readonly var dec = std.optimization.inline( std.__zmij.to_decimal_double( bin_sig | ( 1u << 52 ), raw_exp, true ) )
 		var extra = 0
 		if dec.sig >= 1000000000000000u then
 			extra = 1
 		endif
-		var dec_exp = dec.exp + 15 + extra
+		readonly var dec_exp = dec.exp + 15 + extra
 
-		var dig = std.__zmij.to_digits16_raw( dec.sig )
-		var num_digits = std.simd.select( dec.has_last_digit, 16 + extra, dig.len - ( 1 - extra ) )
-		var last_ch = UInt8.from_wrapped( 48 + std.simd.select( dec.has_last_digit, dec.last_digit, 0 ) ) as Char8
+		readonly var dig = std.__zmij.to_digits16_raw( dec.sig )
+		readonly var num_digits = std.simd.select( dec.has_last_digit, 16 + extra, dig.len - ( 1 - extra ) )
+		readonly var last_ch = UInt8.from_wrapped( 48 + std.simd.select( dec.has_last_digit, dec.last_digit, 0 ) ) as Char8
 
 		return pos + std.optimization.inline( std.__zmij.format_double_digits( start, dig.ascii, last_ch, num_digits, dec_exp, extra, false ) )
 	endfunction
@@ -948,37 +948,37 @@ namespace std.__zmij
 		if dst.size( ) < 33 then
 			return -1
 		endif
-		var bits = std.bit_cast( UInt64, value )
-		var raw_exp = ( ( bits >> 52 ) & &H7ffu ) as Int64
+		readonly var bits = std.bit_cast( UInt64, value )
+		readonly var raw_exp = ( ( bits >> 52 ) & &H7ffu ) as Int64
 		var bin_sig = bits & &Hfffffffffffffu
 		if UInt64.from_wrapped( raw_exp - 1 ) >= 2046u then
 			return std.__zmij.write_double_special( dst, bits, true )
 		endif
 
 		dst[0] = 45 as Char8
-		var pos = ( bits >> 63 ) as Int64
+		readonly var pos = ( bits >> 63 ) as Int64
 		var start = dst.mutable_view( pos )
 		if bin_sig = 0u then
 			return std.__zmij.write_double_irregular( start, raw_exp, pos, true )
 		endif
 
-		var dec = std.optimization.inline( std.__zmij.to_decimal_double( bin_sig | ( 1u << 52 ), raw_exp, true ) )
+		readonly var dec = std.optimization.inline( std.__zmij.to_decimal_double( bin_sig | ( 1u << 52 ), raw_exp, true ) )
 		var extra = 0
 		if dec.sig >= 1000000000000000u then
 			extra = 1
 		endif
-		var dec_exp = dec.exp + 15 + extra
+		readonly var dec_exp = dec.exp + 15 + extra
 
-		var dig = std.__zmij.to_digits16_raw( dec.sig )
-		var num_digits = std.simd.select( dec.has_last_digit, 16 + extra, dig.len - ( 1 - extra ) )
-		var last_ch = UInt8.from_wrapped( 48 + std.simd.select( dec.has_last_digit, dec.last_digit, 0 ) ) as Char8
+		readonly var dig = std.__zmij.to_digits16_raw( dec.sig )
+		readonly var num_digits = std.simd.select( dec.has_last_digit, 16 + extra, dig.len - ( 1 - extra ) )
+		readonly var last_ch = UInt8.from_wrapped( 48 + std.simd.select( dec.has_last_digit, dec.last_digit, 0 ) ) as Char8
 
 		return pos + std.optimization.inline( std.__zmij.format_double_digits( start, dig.ascii, last_ch, num_digits, dec_exp, extra, true ) )
 	endfunction
 
 	noinline function write_float_subnormal( start as MutableView( of Char8[] ), bin_sig as UInt64, pos as Int64, force_sci as Boolean ) as Int64
 		var dec = std.__zmij.to_decimal_float( bin_sig, 1, true )
-		var lz = ( dec.sig | 1u ).count_leading_zeros( ) as Int64
+		readonly var lz = ( dec.sig | 1u ).count_leading_zeros( ) as Int64
 		var nd = ( ( 63 - lz ) * 315653 ) >> 20
 		if dec.sig <> 0u then
 			nd += 1
@@ -986,13 +986,13 @@ namespace std.__zmij
 		if dec.sig >= std.__zmij.pow10_table[nd] then
 			nd += 1
 		endif
-		var num_zeros = 6 - nd
+		readonly var num_zeros = 6 - nd
 		if num_zeros >= 0 then
 			var ld = 0u
 			if dec.has_last_digit then
 				ld = dec.last_digit as UInt64
 			endif
-			var dec_sig = dec.sig * 10u + ld
+			readonly var dec_sig = dec.sig * 10u + ld
 			dec = std.__zmij.ShortestDec( dec_sig * std.__zmij.pow10_table[num_zeros], dec.exp - num_zeros - 1, 0, false )
 		endif
 		var extra = 0
@@ -1009,7 +1009,7 @@ namespace std.__zmij
 			dec.has_last_digit = false
 			dec_exp -= 1
 		endif
-		var dig = std.__zmij.to_bcd8_raw( dec.sig )
+		readonly var dig = std.__zmij.to_bcd8_raw( dec.sig )
 		return pos + std.__zmij.format_float_digits( start, dig, dec.last_digit, dec.has_last_digit, dec_exp, extra, force_sci )
 	endfunction
 
@@ -1019,7 +1019,7 @@ namespace std.__zmij
 		endif
 		var raw_exp = ( ( bits >> 23 ) & &Hffu ) as Int64
 		var bin_sig = bits & &H7fffffu
-		var neg_int = ( bits >> 31 ) as Int64
+		readonly var neg_int = ( bits >> 31 ) as Int64
 		if raw_exp = 255 then
 			if bin_sig <> 0u then
 				std.__zmij.store4_mv( dst, 0, &H006e616eu as UInt32 )
@@ -1030,7 +1030,7 @@ namespace std.__zmij
 			return neg_int + 3
 		endif
 		dst[0] = 45 as Char8
-		var pos = neg_int
+		readonly var pos = neg_int
 		var start = dst.mutable_view( pos )
 		if bin_sig = 0u then
 			start[0] = 48 as Char8
@@ -1059,7 +1059,7 @@ namespace std.__zmij
 			dec.has_last_digit = false
 			dec_exp -= 1
 		endif
-		var dig = std.__zmij.to_bcd8_raw( dec.sig )
+		readonly var dig = std.__zmij.to_bcd8_raw( dec.sig )
 		return pos + std.__zmij.format_float_digits( start, dig, dec.last_digit, dec.has_last_digit, dec_exp, extra, force_sci )
 	endfunction
 
@@ -1067,15 +1067,15 @@ namespace std.__zmij
 		if dst.size( ) < 24 then
 			return -1
 		endif
-		var bits = std.bit_cast( UInt32, value ) as UInt64
-		var raw_exp = ( ( bits >> 23 ) & &Hffu ) as Int64
+		readonly var bits = std.bit_cast( UInt32, value ) as UInt64
+		readonly var raw_exp = ( ( bits >> 23 ) & &Hffu ) as Int64
 		var bin_sig = bits & &H7fffffu
 		if UInt64.from_wrapped( raw_exp - 1 ) >= 254u then
 			return std.__zmij.write_float_special( dst, bits, false )
 		endif
 
 		dst[0] = 45 as Char8
-		var pos = ( bits >> 31 ) as Int64
+		readonly var pos = ( bits >> 31 ) as Int64
 		var start = dst.mutable_view( pos )
 		if bin_sig = 0u then
 			return std.__zmij.write_float_irregular( start, raw_exp, pos, false )
@@ -1097,7 +1097,7 @@ namespace std.__zmij
 			dec_exp -= 1
 		endif
 
-		var dig = std.__zmij.to_bcd8_raw( dec.sig )
+		readonly var dig = std.__zmij.to_bcd8_raw( dec.sig )
 
 		return pos + std.optimization.inline( std.__zmij.format_float_digits( start, dig, dec.last_digit, dec.has_last_digit, dec_exp, extra, false ) )
 	endfunction
@@ -1109,15 +1109,15 @@ namespace std.__zmij
 		if dst.size( ) < 24 then
 			return -1
 		endif
-		var bits = std.bit_cast( UInt32, value ) as UInt64
-		var raw_exp = ( ( bits >> 23 ) & &Hffu ) as Int64
+		readonly var bits = std.bit_cast( UInt32, value ) as UInt64
+		readonly var raw_exp = ( ( bits >> 23 ) & &Hffu ) as Int64
 		var bin_sig = bits & &H7fffffu
 		if UInt64.from_wrapped( raw_exp - 1 ) >= 254u then
 			return std.__zmij.write_float_special( dst, bits, true )
 		endif
 
 		dst[0] = 45 as Char8
-		var pos = ( bits >> 31 ) as Int64
+		readonly var pos = ( bits >> 31 ) as Int64
 		var start = dst.mutable_view( pos )
 		if bin_sig = 0u then
 			return std.__zmij.write_float_irregular( start, raw_exp, pos, true )
@@ -1139,28 +1139,28 @@ namespace std.__zmij
 			dec_exp -= 1
 		endif
 
-		var dig = std.__zmij.to_bcd8_raw( dec.sig )
+		readonly var dig = std.__zmij.to_bcd8_raw( dec.sig )
 
 		return pos + std.optimization.inline( std.__zmij.format_float_digits( start, dig, dec.last_digit, dec.has_last_digit, dec_exp, extra, true ) )
 	endfunction
 
 	function scale( bin_sig as UInt64, bin_exp as Int64, dec_exp as Int64, digits_bits as Int64 ) as std.__zmij.ScaledValue
-		var shift = 64 - digits_bits
-		var point_shift = shift - std.__zmij.compute_exp_shift( bin_exp, dec_exp )
-		var idx = -dec_exp + 307
-		var p10 = std.__zmij.data.pow10[idx]
-		var p_hi = ( p10 >> 64 ) as UInt64
-		var p_lo = UInt64.from_wrapped( p10 )
-		var p = std.__zmij.umul192_hi128( p_hi, p_lo.add_wrapped( 1u ), bin_sig << shift )
-		var prod_hi = ( p >> 64 ) as UInt64
-		var prod_lo = UInt64.from_wrapped( p )
+		readonly var shift = 64 - digits_bits
+		readonly var point_shift = shift - std.__zmij.compute_exp_shift( bin_exp, dec_exp )
+		readonly var idx = -dec_exp + 307
+		readonly var p10 = std.__zmij.data.pow10[idx]
+		readonly var p_hi = ( p10 >> 64 ) as UInt64
+		readonly var p_lo = UInt64.from_wrapped( p10 )
+		readonly var p = std.__zmij.umul192_hi128( p_hi, p_lo.add_wrapped( 1u ), bin_sig << shift )
+		readonly var prod_hi = ( p >> 64 ) as UInt64
+		readonly var prod_lo = UInt64.from_wrapped( p )
 		return std.__zmij.ScaledValue( prod_hi >> point_shift, prod_hi << ( 64 - point_shift ), prod_lo )
 	endfunction
 
 	function round_even( value as std.__zmij.ScaledValue ) as UInt64
-		var tie_up = ( value.integral & 1u ) | std.simd.select( value.fraction_tail <> 0u, 1u, 0u )
-		var half_minus_1 = ( 1u << 63 ) - 1u
-		var sum = value.fraction.add_wrapped( half_minus_1 + tie_up )
+		readonly var tie_up = ( value.integral & 1u ) | std.simd.select( value.fraction_tail <> 0u, 1u, 0u )
+		const half_minus_1 = ( 1u << 63 ) - 1u
+		readonly var sum = value.fraction.add_wrapped( half_minus_1 + tie_up )
 		return value.integral + std.simd.select( sum < value.fraction, 1u, 0u )
 	endfunction
 
@@ -1169,27 +1169,27 @@ namespace std.__zmij
 		if dst.size( ) < 32 then
 			return -1
 		endif
-		var sig_digits = precision + 1
+		readonly var sig_digits = precision + 1
 		var dec_exp = std.__zmij.compute_dec_exp( bin_exp + num_sig_bits, true ) - ( sig_digits - 1 )
-		var scaled = std.__zmij.scale( bin_sig, bin_exp, dec_exp, digits_bits )
+		readonly var scaled = std.__zmij.scale( bin_sig, bin_exp, dec_exp, digits_bits )
 		var dec_sig = std.__zmij.round_even( scaled )
 		if dec_sig >= std.__zmij.pow10_table[sig_digits] then
 			dec_sig = scaled.integral / 10u
-			var last_digit = scaled.integral - dec_sig * 10u
-			var tie_up = ( dec_sig & 1u ) | std.simd.select( ( scaled.fraction | scaled.fraction_tail ) <> 0u, 1u, 0u )
+			readonly var last_digit = scaled.integral - dec_sig * 10u
+			readonly var tie_up = ( dec_sig & 1u ) | std.simd.select( ( scaled.fraction | scaled.fraction_tail ) <> 0u, 1u, 0u )
 			dec_sig += std.simd.select( last_digit + tie_up > 5u, 1u, 0u )
 			dec_exp += 1
 		endif
-		var lead_exp = dec_exp + sig_digits - 1
-		var padded = dec_sig * std.__zmij.pow10_table[18 - sig_digits]
-		var top16 = padded / 100u
-		var lo2 = ( padded - top16 * 100u ) as Int64
-		var d_vec = std.__zmij.to_digits16( top16 ).ascii
+		readonly var lead_exp = dec_exp + sig_digits - 1
+		readonly var padded = dec_sig * std.__zmij.pow10_table[18 - sig_digits]
+		readonly var top16 = padded / 100u
+		readonly var lo2 = ( padded - top16 * 100u ) as Int64
+		readonly var d_vec = std.__zmij.to_digits16( top16 ).ascii
 		std.simd.store( d_vec, dst, 1 )
 		std.__zmij.store2_mv( dst, 17, std.__zmij.digits2[lo2] )
 		dst[0] = d_vec[0] as Char8
 		dst[1] = 46 as Char8
-		var exp_pos = sig_digits + std.simd.select( sig_digits > 1, 1, 0 )
+		readonly var exp_pos = sig_digits + std.simd.select( sig_digits > 1, 1, 0 )
 		return exp_pos + std.__zmij.write_exp( dst, exp_pos, lead_exp )
 	endfunction
 
@@ -1199,18 +1199,18 @@ namespace std.__zmij
 		if dst.size( ) < 40 then
 			return -1
 		endif
-		var dec_exp = std.__zmij.compute_dec_exp( bin_exp + num_sig_bits, true ) - 17
-		var scaled = std.__zmij.scale( bin_sig, bin_exp, dec_exp, digits_bits )
-		var integral = scaled.integral
-		var has_fraction = ( scaled.fraction | scaled.fraction_tail ) <> 0u
+		readonly var dec_exp = std.__zmij.compute_dec_exp( bin_exp + num_sig_bits, true ) - 17
+		readonly var scaled = std.__zmij.scale( bin_sig, bin_exp, dec_exp, digits_bits )
+		readonly var integral = scaled.integral
+		readonly var has_fraction = ( scaled.fraction | scaled.fraction_tail ) <> 0u
 		var num_scaled_digits = 18 + std.simd.select( integral >= std.__zmij.pow10_table[18], 1, 0 )
 		var lead_exp = dec_exp + num_scaled_digits - 1
-		var num_digits = lead_exp + 1 + precision
+		readonly var num_digits = lead_exp + 1 + precision
 
 		if num_digits <= 0 then
 			var half = 5u * std.__zmij.pow10_table[17]
-			var round_up = num_scaled_digits = 18 and lead_exp = -precision - 1 and ( integral + std.simd.select( has_fraction, 1u, 0u ) > half )
-			var last_ch = ( 48 + std.simd.select( round_up, 1, 0 ) ) as Char8
+			readonly var round_up = num_scaled_digits = 18 and lead_exp = -precision - 1 and ( integral + std.simd.select( has_fraction, 1u, 0u ) > half )
+			readonly var last_ch = ( 48 + std.simd.select( round_up, 1, 0 ) ) as Char8
 			if precision = 0 then
 				dst[0] = last_ch
 				return 1
@@ -1231,11 +1231,11 @@ namespace std.__zmij
 
 		var dec_sig = 0u
 		if num_digits < num_scaled_digits then
-			var pow = std.__zmij.pow10_table[num_scaled_digits - num_digits]
+			readonly var pow = std.__zmij.pow10_table[num_scaled_digits - num_digits]
 			dec_sig = integral / pow
-			var remainder = integral - dec_sig * pow
-			var half = pow / 2u
-			var tie_up = ( dec_sig & 1u ) | std.simd.select( has_fraction, 1u, 0u )
+			readonly var remainder = integral - dec_sig * pow
+			readonly var half = pow / 2u
+			readonly var tie_up = ( dec_sig & 1u ) | std.simd.select( has_fraction, 1u, 0u )
 			dec_sig += std.simd.select( remainder + tie_up > half, 1u, 0u )
 		else
 			dec_sig = std.__zmij.round_even( scaled )
@@ -1245,23 +1245,23 @@ namespace std.__zmij
 			dec_sig = dec_sig / 10u
 		endif
 
-		var padded = dec_sig * std.__zmij.pow10_table[18 - num_digits]
-		var top16 = padded / 100u
-		var lo2 = ( padded - top16 * 100u ) as Int64
-		var d_vec = std.__zmij.to_digits16( top16 ).ascii
+		readonly var padded = dec_sig * std.__zmij.pow10_table[18 - num_digits]
+		readonly var top16 = padded / 100u
+		readonly var lo2 = ( padded - top16 * 100u ) as Int64
+		readonly var d_vec = std.__zmij.to_digits16( top16 ).ascii
 
 		var num_int_digits = lead_exp + 1
-		var total = num_int_digits + precision
+		readonly var total = num_int_digits + precision
 
 		if num_int_digits <= 0 then
 			std.__zmij.store2_mv( dst, 0, &H2e30u as UInt16 )
-			var lead_zeros = -num_int_digits
+			readonly var lead_zeros = -num_int_digits
 			var z = 0
 			while z < lead_zeros
 				dst[2 + z] = 48 as Char8
 				z += 1
 			wend
-			var d_start = 2 + lead_zeros
+			readonly var d_start = 2 + lead_zeros
 			std.simd.store( d_vec, dst, d_start )
 			std.__zmij.store2_mv( dst, d_start + 16, std.__zmij.digits2[lo2] )
 			return d_start + total
@@ -1276,7 +1276,7 @@ namespace std.__zmij
 
 		' Write integer part, '.', then fractional part (total <= 19)
 		if num_int_digits < 16 then
-			var dotted = std.simd.swizzle( d_vec, std.bit_cast( std.simd.UInt8x16, std.__zmij.dot_swizzle[num_int_digits] ) )
+			readonly var dotted = std.simd.swizzle( d_vec, std.bit_cast( std.simd.UInt8x16, std.__zmij.dot_swizzle[num_int_digits] ) )
 			std.simd.store( dotted, dst, 0 )
 			dst[16] = d_vec[15] as Char8
 			std.__zmij.store2_mv( dst, 17, std.__zmij.digits2[lo2] )
@@ -1304,20 +1304,20 @@ namespace std.__zmij
 			return -1
 		endif
 		var dec_exp = std.__zmij.compute_dec_exp( bin_exp + num_sig_bits, true ) - ( precision - 1 )
-		var scaled = std.__zmij.scale( bin_sig, bin_exp, dec_exp, digits_bits )
+		readonly var scaled = std.__zmij.scale( bin_sig, bin_exp, dec_exp, digits_bits )
 		var dec_sig = std.__zmij.round_even( scaled )
 		if dec_sig >= std.__zmij.pow10_table[precision] then
 			dec_sig = scaled.integral / 10u
-			var last_digit = scaled.integral - dec_sig * 10u
-			var tie_up = ( dec_sig & 1u ) | std.simd.select( ( scaled.fraction | scaled.fraction_tail ) <> 0u, 1u, 0u )
+			readonly var last_digit = scaled.integral - dec_sig * 10u
+			readonly var tie_up = ( dec_sig & 1u ) | std.simd.select( ( scaled.fraction | scaled.fraction_tail ) <> 0u, 1u, 0u )
 			dec_sig += std.simd.select( last_digit + tie_up > 5u, 1u, 0u )
 			dec_exp += 1
 		endif
-		var lead_exp = dec_exp + precision - 1
-		var padded = dec_sig * std.__zmij.pow10_table[18 - precision]
-		var top16 = padded / 100u
-		var lo2 = ( padded - top16 * 100u ) as Int64
-		var dig = std.__zmij.to_digits16( top16 )
+		readonly var lead_exp = dec_exp + precision - 1
+		readonly var padded = dec_sig * std.__zmij.pow10_table[18 - precision]
+		readonly var top16 = padded / 100u
+		readonly var lo2 = ( padded - top16 * 100u ) as Int64
+		readonly var dig = std.__zmij.to_digits16( top16 )
 		var num_digits = dig.len
 		if lo2 <> 0 then
 			num_digits = 18 - std.simd.select( lo2 % 10 = 0, 1, 0 )
@@ -1328,14 +1328,14 @@ namespace std.__zmij
 			std.__zmij.store2_mv( dst, 17, std.__zmij.digits2[lo2] )
 			dst[0] = dig.ascii[0] as Char8
 			dst[1] = 46 as Char8
-			var exp_pos = num_digits + std.simd.select( num_digits > 1, 1, 0 )
+			readonly var exp_pos = num_digits + std.simd.select( num_digits > 1, 1, 0 )
 			return exp_pos + std.__zmij.write_exp( dst, exp_pos, lead_exp )
 		endif
 
 		if lead_exp < 0 then
 			std.__zmij.store8_mv( dst, 0, &H3030303030303030u )
 			dst[1] = 46 as Char8
-			var start = 1 - lead_exp
+			readonly var start = 1 - lead_exp
 			std.simd.store( dig.ascii, dst, start )
 			std.__zmij.store2_mv( dst, start + 16, std.__zmij.digits2[lo2] )
 			return start + num_digits
@@ -1348,7 +1348,7 @@ namespace std.__zmij
 			return point_pos
 		endif
 		if point_pos < 16 then
-			var dotted = std.simd.swizzle( dig.ascii, std.bit_cast( std.simd.UInt8x16, std.__zmij.dot_swizzle[point_pos] ) )
+			readonly var dotted = std.simd.swizzle( dig.ascii, std.bit_cast( std.simd.UInt8x16, std.__zmij.dot_swizzle[point_pos] ) )
 			std.simd.store( dotted, dst, 0 )
 			dst[16] = dig.ascii[15] as Char8
 			std.__zmij.store2_mv( dst, 17, std.__zmij.digits2[lo2] )
@@ -1357,7 +1357,7 @@ namespace std.__zmij
 			std.__zmij.store2_mv( dst, 17, std.__zmij.digits2[lo2] )
 		else
 			std.simd.store( dig.ascii, dst, 0 )
-			var pair = std.__zmij.digits2[lo2]
+			readonly var pair = std.__zmij.digits2[lo2]
 			dst[16] = UInt8.from_wrapped( pair ) as Char8
 			dst[18] = UInt8.from_wrapped( pair >> 8 ) as Char8
 		endif
@@ -1377,7 +1377,7 @@ namespace std.__zmij
 			return
 		endif
 
-		var point_pos = lead_exp + 1
+		readonly var point_pos = lead_exp + 1
 		var num_int_digits = 0
 		if point_pos <= 0 then
 			w.put_char( dst, 48 as Char8 )
@@ -1399,7 +1399,7 @@ namespace std.__zmij
 			num_lead_zeros = -point_pos
 		endif
 		w.put_zeros( dst, num_lead_zeros )
-		var num_frac_digits = num_digits - num_int_digits
+		readonly var num_frac_digits = num_digits - num_int_digits
 		w.put_digits_big( dst, digits, first + num_int_digits, num_frac_digits )
 		w.put_zeros( dst, decimal_places - num_lead_zeros - num_frac_digits )
 	endfunction
@@ -1427,7 +1427,7 @@ namespace std.__zmij
 			if num_limbs = 0 or n = 0 then
 				return
 			endif
-			var limb_shift = n >> 5
+			readonly var limb_shift = n >> 5
 			var bit_shift = n & 31
 			if bit_shift = 0 then
 				var i = num_limbs - 1
@@ -1458,7 +1458,7 @@ namespace std.__zmij
 			var remainder = 0u
 			var i = num_limbs - 1
 			while i >= 0
-				var div = ( remainder << 32 ) | ( limbs[i] as UInt64 )
+				readonly var div = ( remainder << 32 ) | ( limbs[i] as UInt64 )
 				limbs[i] = UInt32.from_wrapped( div / 1000000000u )
 				remainder = div % 1000000000u
 				i -= 1
@@ -1471,7 +1471,7 @@ namespace std.__zmij
 			var carry = 0u
 			var i = 0
 			while i < num_limbs
-				var product = ( limbs[i] as UInt64 ) * ( factor as UInt64 ) + carry
+				readonly var product = ( limbs[i] as UInt64 ) * ( factor as UInt64 ) + carry
 				limbs[i] = UInt32.from_wrapped( product )
 				carry = product >> 32
 				i += 1
@@ -1507,7 +1507,7 @@ namespace std.__zmij
 
 	' fmt_kind: 0 = general, 1 = fixed, 2 = scientific
 	function write_big_core( dst as MutableView( of Char8[] ), w as std.__zmij.WriterState mutable, bin_sig as UInt64, bin_exp as Int64, precision as Int64, fmt_kind as Int64 )
-		var general = fmt_kind = 0
+		readonly var general = fmt_kind = 0
 		var fixed = fmt_kind = 1
 		var digits as Char8[const 805]
 		var num = std.__zmij.BigInt( bin_sig )
@@ -1570,7 +1570,7 @@ namespace std.__zmij
 			var dropped = digits[first + max_digits]
 			var round_up = dropped > 53 as Char8
 			if dropped = 53 as Char8 then
-				var prev_odd = ( ( ( digits[first + max_digits - 1] as UInt8 ) - ( 48 as UInt8 ) ) & ( 1 as UInt8 ) ) <> ( 0 as UInt8 )
+				readonly var prev_odd = ( ( ( digits[first + max_digits - 1] as UInt8 ) - ( 48 as UInt8 ) ) & ( 1 as UInt8 ) ) <> ( 0 as UInt8 )
 				round_up = prev_odd or std.__zmij.any_nonzero_big( digits, first + max_digits + 1, first + num_digits )
 			endif
 			num_digits = max_digits
@@ -1606,7 +1606,7 @@ namespace std.__zmij
 
 	' fmt_kind: 0 = general, 1 = fixed, 2 = scientific; precision >= 0
 	function write_precise( dst as MutableView( of Char8[] ), negative as Boolean, raw_exp as Int64, bin_sig as UInt64, exp_mask as Int64, exp_offset as Int64, num_sig_bits as Int64, implicit_bit as UInt64, precision as Int64, fmt_kind as Int64 ) as Int64
-		var limit = dst.size( )
+		readonly var limit = dst.size( )
 		var eff_prec = precision
 		if fmt_kind = 0 and eff_prec = 0 then
 			eff_prec = 1
@@ -1651,7 +1651,7 @@ namespace std.__zmij
 			return w.count
 		endif
 
-		var digits_bits = num_sig_bits + 1
+		readonly var digits_bits = num_sig_bits + 1
 		var max_fast = 18
 		if fmt_kind = 2 then
 			max_fast = 17
@@ -1660,15 +1660,15 @@ namespace std.__zmij
 			var norm_sig = bin_sig
 			var norm_exp = raw_exp
 			if raw_exp = 0 then
-				var lz = norm_sig.count_leading_zeros( ) as Int64
-				var shift = lz - ( 63 - num_sig_bits )
+				readonly var lz = norm_sig.count_leading_zeros( ) as Int64
+				readonly var shift = lz - ( 63 - num_sig_bits )
 				norm_sig = norm_sig << shift
 				norm_exp = 1 - shift
 			else
 				norm_sig = norm_sig | implicit_bit
 			endif
 			var bin_exp = norm_exp - exp_offset
-			var need = 42
+			const need = 42
 			if limit >= need then
 				var pos = 0
 				if negative then
@@ -1708,7 +1708,7 @@ namespace std.__zmij
 					endif
 				endscope
 				if wrote >= 0 then
-					var total = pos + wrote
+					readonly var total = pos + wrote
 					if total > limit then
 						return -1
 					endif
@@ -1777,8 +1777,8 @@ namespace std.__zmij
 			digits[first] = ( 48u + s % 10u ) as Char8
 			s = s / 10u
 		until s = 0u
-		var num_digits = 24 - first
-		var lead_exp = exp + num_digits - 1
+		readonly var num_digits = 24 - first
+		readonly var lead_exp = exp + num_digits - 1
 		if lead_exp >= num_digits - 1 then
 			return std.__zmij.write_precise( dst, negative, raw_exp, bin_sig, exp_mask, exp_offset, num_sig_bits, implicit_bit, 0, 1 )
 		endif
@@ -1786,7 +1786,7 @@ namespace std.__zmij
 		if negative then
 			w.put_char( dst, 45 as Char8 )
 		endif
-		var point_pos = lead_exp + 1
+		readonly var point_pos = lead_exp + 1
 		var num_int_digits = 0
 		if point_pos <= 0 then
 			w.put_char( dst, 48 as Char8 )
@@ -1814,7 +1814,7 @@ namespace std.__zmij
 	endfunction
 
 	function write_double( dst as MutableView( of Char8[] ), value as Float64, fmt_kind as Int64, precision as Int64 ) as Int64
-		var limit = dst.size( )
+		readonly var limit = dst.size( )
 		if precision < 0 then
 			if fmt_kind = 1 then
 				var bits = std.bit_cast( UInt64, value )
@@ -1851,12 +1851,12 @@ namespace std.__zmij
 			wend
 			return total
 		endif
-		var bits = std.bit_cast( UInt64, value )
+		readonly var bits = std.bit_cast( UInt64, value )
 		return std.__zmij.write_precise( dst, ( bits >> 63 ) <> 0u, ( ( bits >> 52 ) & &H7ffu ) as Int64, bits & &Hfffffffffffffu, 2047, 1075, 52, 1u << 52, precision, fmt_kind )
 	endfunction
 
 	function write_float( dst as MutableView( of Char8[] ), value as Float32, fmt_kind as Int64, precision as Int64 ) as Int64
-		var limit = dst.size( )
+		readonly var limit = dst.size( )
 		if precision < 0 then
 			if fmt_kind = 1 then
 				var bits = std.bit_cast( UInt32, value ) as UInt64
@@ -1893,7 +1893,7 @@ namespace std.__zmij
 			wend
 			return total
 		endif
-		var bits = std.bit_cast( UInt32, value ) as UInt64
+		readonly var bits = std.bit_cast( UInt32, value ) as UInt64
 		return std.__zmij.write_precise( dst, ( bits >> 31 ) <> 0u, ( ( bits >> 23 ) & &Hffu ) as Int64, bits & &H7fffffu, 255, 150, 23, 1u << 23, precision, fmt_kind )
 	endfunction
 
