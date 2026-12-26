@@ -45,6 +45,12 @@ namespace daw::basically::check::detail {
 		}
 		if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( e );
 		    ix and not ix->created_element ) {
+			if( ix->target->checked_type ) {
+				if( auto const it = prog.classes.find( ix->target->checked_type );
+				    it != prog.classes.end( ) and it->second.is_mutable_view ) {
+					return nullptr;
+				}
+			}
 			return changed_root( ix->target.get( ), self );
 		}
 		if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( e ); b ) {

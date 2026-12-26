@@ -1318,6 +1318,10 @@ namespace daw::basically::check::detail {
 		if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
 			return lvalue_root( *b->expression );
 		}
+		if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( &e );
+		    r and r->query == "value" ) {
+			return r;
+		}
 		return nullptr;
 	}
 	/// The CONST that an assignable expression is part of, through the

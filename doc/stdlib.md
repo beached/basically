@@ -10,6 +10,7 @@
   - [Boxes](#boxes)
   - [Bitsets](#bitsets)
   - [Hash Maps](#hash-maps)
+  - [Algorithms](#algorithms)
   - [Numbers from Text](#numbers-from-text)
   - [Numbers to Text and Decimal](#numbers-to-text-and-decimal)
   - [Files](#files)
@@ -22,7 +23,7 @@
 * The compiler sees the whole program, so code in the prelude is inlined and optimized like any other code
 * Input and output, such as printing and files, are written in Basically in the prelude, using FFI
 * What is easier to get from C++ than to write in Basically, such as mapping files into memory, tasks, or time zones, is in a small runtime library, `basically_runtime`.  The prelude calls it with `lib`, so only programs that use it need it
-  * `take( value mutable )` moves a value out of a variable, member or element, leaving the default value of its type, e.g. an empty array or a null `Handle`.  `swap( a mutable, b mutable )` exchanges two values.  Both move, so they work for classes that cannot be copied
+  * `take( value mutable )` moves a value out of a variable, member or element, leaving the default value of its type, e.g. an empty array or a null `Handle`.  `std.swap( a mutable, b mutable )` (also available as `swap( a, b )`) exchanges two values: if a class defines `function swap( other as T mutable )`, `std.swap` calls `a.swap( b )`; otherwise it moves their storage without copying, so it works for classes that cannot be copied and for elements of a `MutableView`
   * `std.io.print( value )` writes the text of a value to standard output as it is, and `std.io.println( value )` follows it with a new line.  `std.io.println( )` writes just a new line.  They do not keep anything in a buffer, so nothing is lost if the program ends abruptly
   * With more than one argument, the first is a format: `std.io.print( format, ... )` writes `std.format( format, ... )`, and `std.io.println` the same with a new line (see [Formatting](#formatting)).  With one argument nothing is formatted, so printing text that has `{` in it prints it as it is
   * `std.io.print_error( text as String )` writes `text` and a new line to standard error.  `std.io.read_line( )` gives the next line of standard input; it reads one unit at a time, so it never takes more than the line
@@ -277,6 +278,23 @@ endoperator
 * Values that can only be moved can be put in, changed with `update` and moved out with `take`
 * Hashes are the same each time a program runs, so someone who chooses the keys can choose ones that are slow to find
 * The design is that of Boost's `unordered_flat_map`: keys and values are in one array, in groups of 15 whose hashes are compared at once, and removing a key leaves no marker behind
+
+### Algorithms
+After `import std.algorithm`, `std.algorithm` provides generic sequence algorithms that work across dynamic arrays, fixed arrays, `View`, `MutableView` (including subranges and multidimensional row views), `String`, and user containers with `size( )` and `operator []` (plus `operator []=` for mutating algorithms).  In-place algorithms accept either a `MutableView` directly (including rvalues like `a.mutable_view( 1, 4 )`) or a `mutable` container, and use `std.swap` when reordering elements so they support move-only types and custom `.swap( other )` methods.
+
+| Category | Functions |
+|----------|-----------|
+| Predicates & counting | `all_of( r, pred )`, `any_of( r, pred )`, `none_of( r, pred )`, `count( r, value )`, `count_if( r, pred )` |
+| Searching | `find( r, value [, start] )`, `find_if( r, pred [, start] )`, `find_if_not( r, pred [, start] )`, `contains( r, value )`, `contains_if( r, pred )`, `adjacent_find( r [, eq] )`, `search( haystack, needle [, eq] )`, `starts_with( r, prefix )`, `ends_with( r, suffix )` |
+| Comparisons & extrema | `equal( a, b [, eq] )`, `mismatch( a, b [, eq] )`, `lexicographical_compare( a, b [, before] )`, `min_element( r [, before] )`, `max_element( r [, before] )`, `minmax_element( r [, before] )` |
+| Sorted ranges | `is_sorted( r [, before] )`, `is_sorted_until( r [, before] )`, `lower_bound( r, value [, before] )`, `upper_bound( r, value [, before] )`, `equal_range( r, value [, before] )`, `binary_search( r, value [, before] )` |
+| Partitioning | `is_partitioned( r, pred )`, `partition_point( r, pred )`, `partition( dest, pred )` |
+| Writing & copying | `fill( dest, value )`, `iota( dest, start )`, `generate( dest, gen )`, `transform( dest, fn )`, `transform( src, dest, fn )`, `copy( src, dest )`, `copy_if( src, dest, pred )`, `swap_ranges( a, b )`, `replace( dest, old, new )`, `replace_if( dest, pred, new )` |
+| Reordering & compaction | `reverse( dest )`, `rotate_left( dest, n )`, `rotate_right( dest, n )`, `remove( dest, value )`, `remove_if( dest, pred )`, `unique( dest [, eq] )` |
+| Sorting | `sort( dest [, before] )`, `unstable_sort( dest [, before] )` |
+
+* `minmax_element` and `equal_range` return `std.algorithm.IndexPair` (`first`, `second`).
+* `remove`, `remove_if`, `unique`, and `partition` return the new logical length / split index as `Int64`.
 
 ### Numbers from Text
 `std.numeric.from_chars( text, value mutable, start = 0 ) as std.numeric.ParseResult` reads the number that starts at `start`, as C++'s `std::from_chars` does.  The type of `value`, any integer or floating point type, is the type of number that is read

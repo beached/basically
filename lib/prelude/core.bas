@@ -315,7 +315,27 @@ endfunction
 
 ' Exchanges two values, moving them, so it works for objects that cannot be
 ' copied
-declare function swap intrinsic "swap" ( a mutable, b mutable )
+declare function __Swap intrinsic "swap" ( a mutable, b mutable )
+
+function __HasCustomSwap( T as Type const ) as Boolean
+	return std.refl.isclass( T ) and std.refl.valid( std.refl.value( T ).swap( std.refl.value( T ) ) )
+endfunction
+
+namespace std
+	' Exchanges two values.  Calls a.swap( b ) when the class defines one,
+	' otherwise moves their storage without copying
+	function swap( of T )( a as T mutable, b as T mutable ) where __HasCustomSwap( T )
+		a.swap( b )
+	endfunction
+
+	function swap( of T )( a as T mutable, b as T mutable ) where not __HasCustomSwap( T )
+		__Swap( a, b )
+	endfunction
+endnamespace
+
+function swap( of T )( a as T mutable, b as T mutable )
+	std.swap( a, b )
+endfunction
 
 ' Moves the value out of value, which is left with the default value of its
 ' type, e.g. a null Handle or an empty array.  It moves out of what is never

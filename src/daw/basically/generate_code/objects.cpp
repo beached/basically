@@ -249,6 +249,21 @@ namespace daw::basically::compile {
 		}
 		if( auto const *ix = dynamic_cast<ast::ASTNodeExpressionIndex const *>( &e );
 		    ix and ix->getter ) {
+			if( check::is_class( ix->target->checked_type ) ) {
+				auto const &vci = class_info( ix->target->checked_type );
+				if( vci.is_view and vci.is_contiguous_view ) {
+					auto *view_slot = address_of( *ix->target );
+					auto *target_ptr =
+					  builder.CreateLoad( llvm::PointerType::getUnqual( ctx ),
+					                      member_address( view_slot, vci.members[0] ), "view.target" );
+					auto *count = builder.CreateLoad( builder.getInt64Ty( ),
+					                                  member_address( view_slot, vci.members[1] ), "view.count" );
+					auto *idx = generate_as( *ix->indices[0], int64_type( ) );
+					trap_if( builder.CreateICmpUGE( idx, count ), "index.range",
+					         "view index out of range" );
+					return element_at( vci.viewed_type, target_ptr, idx );
+				}
+			}
 			// An element of a class is a temporary copy, written back when changed
 			auto *object = address_of( *ix->target );
 			auto indices = std::vector<ast::ASTNodeExpression const *>( );
@@ -582,6 +597,14 @@ namespace daw::basically::compile {
 		}
 		if( auto const *ix = dynamic_cast<ast::ASTNodeExpressionIndex const *>( &e );
 		    ix and ix->getter ) {
+			if( check::is_class( ix->target->checked_type ) ) {
+				auto const &vci = class_info( ix->target->checked_type );
+				if( vci.is_view and vci.is_contiguous_view ) {
+					require_copyable( ix->checked_type, ix );
+					copy_object( ix->checked_type, dest, address_of( *ix ) );
+					return;
+				}
+			}
 			(void)call( *ix->getter, arguments( ix->indices ), address_of( *ix->target ), dest );
 			return;
 		}

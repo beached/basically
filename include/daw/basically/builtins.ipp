@@ -106,6 +106,10 @@ namespace daw::basically::builtins {
 #embed <std/char8_view.bas>
 		};
 
+		inline constexpr char algorithm_source[] = {
+#embed <std/algorithm.bas>
+		};
+
 		struct system_library {
 			std::string_view name;
 			std::string_view file;
@@ -130,7 +134,9 @@ namespace daw::basically::builtins {
 		                  { "std.Bitset", "std.is_unsigned_integer", "std.DynamicBitset", "std.BitView",
 		                    "std.MutableBitView" } },
 		  system_library{ "std.char8_view", "char8_view.bas", { char8_view_source, sizeof( char8_view_source ) },
-		                  { "std.Char8View", { }, { }, { }, { } } } };
+		                  { "std.Char8View", { }, { }, { }, { } } },
+		  system_library{ "std.algorithm", "algorithm.bas", { algorithm_source, sizeof( algorithm_source ) },
+		                  { "std.algorithm", { }, { }, { }, { } } } };
 		static_assert( system_libraries.size( ) == ast::system_library_count );
 	} // namespace
 } // namespace daw::basically::builtins

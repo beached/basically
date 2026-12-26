@@ -987,7 +987,8 @@ namespace daw::basically::check::detail {
 				}
 				auto const *ci = self.class_of( t );
 				if( not ci or not ci->decl->generic or ci->decl->generic->name != pattern.identifier or
-				    ci->decl->type_bindings.size( ) != pattern.type_args.size( ) ) {
+				    ci->decl->generic->type_params.size( ) != pattern.type_args.size( ) or
+				    ci->decl->type_bindings.size( ) < pattern.type_args.size( ) ) {
 					return false;
 				}
 				for( std::size_t n = 0; n < pattern.type_args.size( ); ++n ) {
@@ -2032,8 +2033,12 @@ namespace daw::basically::check::detail {
 						  dynamic_cast<ASTNodeExpressionIndex const *>( strip_brackets( &*args[n] ) ) != nullptr;
 						for( auto const &prev : mutated ) {
 							if( expressions_may_alias( prev.root, prev.expr, r, &*args[n] ) ) {
-								// swap( a[i], a[j] ) is an intrinsic that only swaps two elements in place
-								if( target->intrinsic == "swap" and is_index and prev.is_index and not prev.is_self ) {
+								// swap( a[i], a[j] ) and std.swap( a[i], a[j] ) swap two elements in place
+								bool const is_swap_fn =
+								  target->intrinsic == "swap" or
+								  ( ast::is_prelude( target->file ) and
+								    ( target->name == "std.swap" or target->name == "swap" ) );
+								if( is_swap_fn and is_index and prev.is_index and not prev.is_self ) {
 									continue;
 								}
 								fail( prev.is_self

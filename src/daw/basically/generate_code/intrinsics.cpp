@@ -1345,6 +1345,11 @@ namespace daw::basically::ast {
 			if( vci.is_contiguous_view ) {
 				auto *elem_ptr = state.element_at( vci.viewed_type, target_ptr, idx );
 				if( check::is_object( elem_t ) ) {
+					if( not state.copyable( elem_t ) ) {
+						b.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+						b.CreateUnreachable( );
+						return;
+					}
 					state.copy_object( elem_t, state.current_sret, elem_ptr );
 					b.CreateRetVoid( );
 				} else {
@@ -1373,6 +1378,11 @@ namespace daw::basically::ast {
 			if( vci.is_contiguous_view ) {
 				auto *elem_ptr = state.element_at( vci.viewed_type, target_ptr, idx );
 				if( check::is_object( elem_t ) ) {
+					if( not state.copyable( elem_t ) ) {
+						b.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+						b.CreateUnreachable( );
+						return;
+					}
 					state.destroy_object( elem_t, elem_ptr );
 					state.copy_object( elem_t, elem_ptr, val_slot );
 				} else {
