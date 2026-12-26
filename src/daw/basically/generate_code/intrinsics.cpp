@@ -670,7 +670,12 @@ namespace daw::basically::ast {
 				return intrinsic( llvm::Intrinsic::fma, { arg( 0 ), arg( 1 ), arg( 2 ) } );
 			}
 			if( name == "select" ) {
-				return give( b.CreateSelect( arg( 0 ), arg( 1 ), arg( 2 ) ) );
+				auto *sel = b.CreateSelect( arg( 0 ), arg( 1 ), arg( 2 ) );
+				if( auto *inst = llvm::dyn_cast<llvm::Instruction>( sel );
+				    inst and not sel->getType( )->isVectorTy( ) ) {
+					inst->setMetadata( llvm::LLVMContext::MD_unpredictable, llvm::MDNode::get( state.ctx, { } ) );
+				}
+				return give( sel );
 			}
 			if( name == "any" ) {
 				return give( b.CreateOrReduce( arg( 0 ) ) );
