@@ -992,6 +992,16 @@ namespace daw::basically::check::detail {
 			auto *saved = std::exchange( ast::collecting_names, &names );
 			try {
 				(void)l.function->body->clone( );
+				for( auto const &c : l.function->contracts ) {
+					if( c.condition ) {
+						(void)c.condition->clone( );
+					}
+					for( auto const &a : c.message_args ) {
+						if( a ) {
+							(void)a->clone( );
+						}
+					}
+				}
 			} catch( ... ) {
 				ast::collecting_names = saved;
 				throw;

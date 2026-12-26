@@ -1758,8 +1758,8 @@ namespace daw::basically::check::detail {
 				continue;
 			}
 			auto const here = impl::location_scope( c.condition->line, c.condition->file );
-			fail_if( not is_invariant and ( f.is_destructor or lambda_class_of( f ) ),
-			         "Contracts require a named function, method, constructor or operator" );
+			fail_if( not is_invariant and ( f.is_destructor or ( lambda_class_of( f ) and not f.is_macro ) ),
+			         "Contracts require a named function, method, constructor, operator or MACRO" );
 			ctx->scopes.emplace_back( );
 			// Constant specializations rename the argument and put a CONST
 			// in the body. Contracts still refer to the actual argument.
