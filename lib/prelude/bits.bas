@@ -5,6 +5,9 @@
 declare function __ByteSwap intrinsic "llvm.bswap" ( value as UInt64 ) as UInt64
 declare function __TrailingZeros intrinsic "llvm.cttz" ( value as UInt64, zero_is_poison as Boolean ) as UInt64
 declare function __PopCount intrinsic "llvm.ctpop" ( value as UInt64 ) as UInt64
+declare function __Pclmulqdq intrinsic "llvm.x86.pclmulqdq" ( a as std.simd.Int64x2, b as std.simd.Int64x2, imm as Int8 ) as std.simd.Int64x2
+declare function __Pext64 intrinsic "llvm.x86.bmi.pext.64" ( values as UInt64, selection as UInt64 ) as UInt64
+declare function __CompressB512 intrinsic "llvm.x86.avx512.mask.compress" ( values as std.simd.UInt8x64, passthru as std.simd.UInt8x64, mask as std.simd.Booleanx64 ) as std.simd.UInt8x64
 
 ' The methods of arrays that are written here: a.find( x ) is a call of
 ' __array_find( a, x ), and so on.  values is untyped so that it can be a fixed
@@ -408,5 +411,177 @@ namespace std
 	' The same, on the heap
 	function box( of T )( value as T ) as std.Box( of T )
 		return std.Box( of T )( value )
+	endfunction
+endnamespace
+
+namespace std.simd
+	' Maximum entries written by flatten_bits / flatten_bits_dense
+	const flatten_bits_capacity = 64
+
+	' Native byte-vector width for the target CPU (64 on AVX-512BW, 32 on AVX2, 16 otherwise)
+	function native_byte_lanes( ) as Int64
+		if std.target.has( "avx512bw" ) then
+			return 64
+		elseif std.target.has( "avx2" ) then
+			return 32
+		endif
+		return 16
+	endfunction
+
+	' Bit n of the result is the xor of bits 0 through n.  Uses carry-less
+	' multiply (PCLMULQDQ) on x86-64 when available, otherwise a shift ladder
+	unsafe function prefix_xor( bits as UInt64 ) as UInt64
+		if std.target.arch = "x86_64" and std.target.has( "pclmul" ) then
+			var a = std.simd.Int64x2( bits.as_signed( ), 0 )
+			var all_ones = std.simd.Int64x2( -1, -1 )
+			return __Pclmulqdq( a, all_ones, 0 as Int8 )[0].as_unsigned( )
+		endif
+		var b = bits
+		b = b ^ ( b << 1u )
+		b = b ^ ( b << 2u )
+		b = b ^ ( b << 4u )
+		b = b ^ ( b << 8u )
+		b = b ^ ( b << 16u )
+		b = b ^ ( b << 32u )
+		return b
+	endfunction
+
+	' Packs the bits of values selected by selection into the low bits of the
+	' result in ascending bit order (BMI2 PEXT on x86-64 when available)
+	unsafe function compress_bits( values as UInt64, selection as UInt64 ) as UInt64
+		if std.target.arch = "x86_64" and std.target.has( "bmi2" ) then
+			return __Pext64( values, selection )
+		endif
+		var result = 0u
+		var out_bit = 1u
+		var sel = selection
+		while sel <> 0u
+			var lowest = sel & ( ( !sel ).add_wrapped( 1u ) )
+			if ( values & lowest ) <> 0u then
+				result = result | out_bit
+			endif
+			sel = sel & sel.sub_wrapped( 1u )
+			out_bit = out_bit << 1u
+		wend
+		return result
+	endfunction
+
+	function compress_bits( values, selection as UInt64 ) as UInt64 where std.refl.valid( std.simd.bits( values ) )
+		return std.simd.compress_bits( std.simd.bits( values ), selection )
+	endfunction
+
+	function compress_bits( values, selection ) as UInt64 where std.refl.valid( std.simd.bits( values ) ) and std.refl.valid( std.simd.bits( selection ) )
+		return std.simd.compress_bits( std.simd.bits( values ), std.simd.bits( selection ) )
+	endfunction
+
+	' Writes base + n for each set bit n of bits (lowest bit first) into
+	' output[start..], returning the number of set bits.  output must have at
+	' least 64 entries from start on (entries past count have unspecified values)
+	unsafe function flatten_bits( bits as UInt64, base as UInt32, output as MutableView( of UInt32[] ), start as Int64 = 0 ) as Int64
+		Pre( start >= 0 and output.size( ) - start >= 64, "flatten_bits needs room for 64 entries from start {}", start )
+		var count = bits.count_ones( )
+		if std.target.arch = "x86_64" and std.target.has( "avx512vbmi2" ) then
+			var lanes = std.simd.UInt8x64( 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63 )
+			var packed = __CompressB512( lanes, std.simd.UInt8x64( 0 ), std.simd.from_bits( std.simd.Booleanx64, bits ) )
+			var off = std.simd.UInt32x16( base )
+			var q0 = std.simd.shuffle( packed, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 ) as std.simd.UInt32x16
+			std.simd.store( q0.add_wrapped( off ), output, start )
+			if count > 16 then
+				var q1 = std.simd.shuffle( packed, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31 ) as std.simd.UInt32x16
+				std.simd.store( q1.add_wrapped( off ), output, start + 16 )
+				var q2 = std.simd.shuffle( packed, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47 ) as std.simd.UInt32x16
+				std.simd.store( q2.add_wrapped( off ), output, start + 32 )
+				var q3 = std.simd.shuffle( packed, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63 ) as std.simd.UInt32x16
+				std.simd.store( q3.add_wrapped( off ), output, start + 48 )
+			endif
+			return count
+		endif
+		if std.target.arch = "aarch64" then
+			var rev = bits.reverse_bits( )
+			var entry = 0
+			while entry < count
+				var k = 0
+				while k < 4
+					var lane = rev.count_leading_zeros( )
+					output[start + entry + k] = base.add_wrapped( lane as UInt32 )
+					rev = rev & !( ( 1u << 63u ).shr_wrapped( lane ) )
+					k = k + 1
+				wend
+				entry = entry + 4
+			wend
+			return count
+		endif
+		var b = bits
+		var entry = 0
+		var group = 8
+		if std.target.has( "avx2" ) then
+			group = 4
+		endif
+		while entry < count
+			var k = 0
+			while k < group
+				var lane = b.count_trailing_zeros( )
+				output[start + entry + k] = base.add_wrapped( lane as UInt32 )
+				b = b & b.sub_wrapped( 1u )
+				k = k + 1
+			wend
+			entry = entry + group
+		wend
+		return count
+	endfunction
+
+	function flatten_bits( bits as UInt64, base as UInt32, output as UInt32[] mutable, start as Int64 = 0 ) as Int64
+		return std.simd.flatten_bits( bits, base, output.mutable_view( ), start )
+	endfunction
+
+	' Variant of flatten_bits for blocks with many events: writes the first 12
+	' entries unconditionally on AArch64 before looping in groups of 4
+	unsafe function flatten_bits_dense( bits as UInt64, base as UInt32, output as MutableView( of UInt32[] ), start as Int64 = 0 ) as Int64
+		Pre( start >= 0 and output.size( ) - start >= 64, "flatten_bits_dense needs room for 64 entries from start {}", start )
+		if std.target.arch = "aarch64" then
+			var count = bits.count_ones( )
+			var rev = bits.reverse_bits( )
+			var entry = 0
+			while entry < 12
+				var lane = rev.count_leading_zeros( )
+				output[start + entry] = base.add_wrapped( lane as UInt32 )
+				rev = rev & !( ( 1u << 63u ).shr_wrapped( lane ) )
+				entry = entry + 1
+			wend
+			while entry < count
+				var k = 0
+				while k < 4
+					var lane = rev.count_leading_zeros( )
+					output[start + entry + k] = base.add_wrapped( lane as UInt32 )
+					rev = rev & !( ( 1u << 63u ).shr_wrapped( lane ) )
+					k = k + 1
+				wend
+				entry = entry + 4
+			wend
+			return count
+		endif
+		return std.simd.flatten_bits( bits, base, output, start )
+	endfunction
+
+	function flatten_bits_dense( bits as UInt64, base as UInt32, output as UInt32[] mutable, start as Int64 = 0 ) as Int64
+		return std.simd.flatten_bits_dense( bits, base, output.mutable_view( ), start )
+	endfunction
+
+	' Writes each set bit position n (0..63) of bits into output[start..] as UInt8,
+	' returning the number of set bits
+	function flatten_mask( bits as UInt64, output as MutableView( of UInt8[] ), start as Int64 = 0 ) as Int64
+		Pre( start >= 0 and output.size( ) - start >= bits.count_ones( ), "flatten_mask needs room for {} entries from start {}", bits.count_ones( ), start )
+		var b = bits
+		var count = 0
+		while b <> 0u
+			output[start + count] = b.count_trailing_zeros( ) as UInt8
+			b = b & b.sub_wrapped( 1u )
+			count = count + 1
+		wend
+		return count
+	endfunction
+
+	function flatten_mask( bits as UInt64, output as UInt8[] mutable, start as Int64 = 0 ) as Int64
+		return std.simd.flatten_mask( bits, output.mutable_view( ), start )
 	endfunction
 endnamespace

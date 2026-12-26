@@ -27,6 +27,8 @@ namespace daw::basically::compile {
 		/// Whether the CPU has AVX, for the intrinsics that have a wider
 		/// instruction with it
 		bool has_avx = false;
+		bool has_avx2 = false;
+		bool has_avx512bw = false;
 		bool has_ssse3 = false;
 		bool has_simd128 = false;
 		/// The most bytes one variable or temporary can have on the stack, so

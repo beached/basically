@@ -223,12 +223,26 @@ namespace daw::basically::compile {
 	                                                 llvm::Value *index, unsigned lanes ) {
 		auto *i64 = llvm::Type::getInt64Ty( ctx );
 		auto *count = llvm::ConstantInt::get( i64, lanes );
-		auto *size = array_size( t, array );
+		llvm::Value *size = nullptr;
+		llvm::Value *data = nullptr;
+		llvm::Type *elem_ty = nullptr;
+		if( t and prog->classes.contains( t ) and
+		    prog->classes.at( t ).is_view and
+		    prog->classes.at( t ).is_contiguous_view ) {
+			auto const &vci = class_info( t );
+			data = builder.CreateLoad( builder.getPtrTy( ), member_address( array, vci.members[0] ), "view.data" );
+			size = builder.CreateLoad( i64, member_address( array, vci.members[1] ), "view.count" );
+			elem_ty = llvm_type( vci.view_element_type );
+		} else {
+			size = array_size( t, array );
+			data = array_data( t, array );
+			elem_ty = llvm_type( element_of( t ) );
+		}
 		auto *last = builder.CreateSub( size, count );
 		trap_if( builder.CreateOr( builder.CreateICmpSLT( index, llvm::ConstantInt::get( i64, 0 ) ),
 		                           builder.CreateICmpSGT( index, last ) ),
 		         "lanes.range", "%lld lanes from index %lld out of range for size %lld", { count, index, size } );
-		return builder.CreateGEP( llvm_type( element_of( t ) ), array_data( t, array ), index );
+		return builder.CreateGEP( elem_ty, data, index );
 	}
 
 	llvm::Value *generate_code_state::load_lanes( check::TypePtr t, llvm::Value *array,
@@ -240,10 +254,84 @@ namespace daw::basically::compile {
 		                                  module->getDataLayout( ).getABITypeAlign( vector->getElementType( ) ) );
 	}
 
+	llvm::Value *generate_code_state::load_partial_lanes( check::TypePtr t, llvm::Value *array,
+	                                                      llvm::Value *index, llvm::Value *count,
+	                                                      llvm::FixedVectorType *vector ) {
+		auto *i64 = llvm::Type::getInt64Ty( ctx );
+		auto *zero = llvm::ConstantInt::get( i64, 0 );
+		auto const lanes = vector->getNumElements( );
+		auto *lanes_val = llvm::ConstantInt::get( i64, lanes );
+		llvm::Value *size = nullptr;
+		llvm::Value *data = nullptr;
+		llvm::Type *elem_ty = nullptr;
+		if( t and prog->classes.contains( t ) and
+		    prog->classes.at( t ).is_view and
+		    prog->classes.at( t ).is_contiguous_view ) {
+			auto const &vci = class_info( t );
+			data = builder.CreateLoad( builder.getPtrTy( ), member_address( array, vci.members[0] ), "view.data" );
+			size = builder.CreateLoad( i64, member_address( array, vci.members[1] ), "view.count" );
+			elem_ty = llvm_type( vci.view_element_type );
+		} else {
+			size = array_size( t, array );
+			data = array_data( t, array );
+			elem_ty = llvm_type( element_of( t ) );
+		}
+		trap_if( builder.CreateOr( builder.CreateICmpSLT( count, zero ),
+		                           builder.CreateICmpSGT( count, lanes_val ) ),
+		         "lanes.count", "partial load count %lld out of range for %lld lanes", { count, lanes_val } );
+		auto *last = builder.CreateSub( size, count );
+		trap_if( builder.CreateOr( builder.CreateICmpSLT( index, zero ),
+		                           builder.CreateICmpSGT( index, last ) ),
+		         "lanes.range", "%lld lanes from index %lld out of range for size %lld", { count, index, size } );
+		auto *src = builder.CreateGEP( elem_ty, data, index );
+		auto const elem_align = module->getDataLayout( ).getABITypeAlign( vector->getElementType( ) );
+		auto *func = builder.GetInsertBlock( )->getParent( );
+		auto *full_bb = llvm::BasicBlock::Create( ctx, "load_partial.full", func );
+		auto *tail_bb = llvm::BasicBlock::Create( ctx, "load_partial.tail", func );
+		auto *done_bb = llvm::BasicBlock::Create( ctx, "load_partial.done", func );
+		builder.CreateCondBr( builder.CreateICmpEQ( count, lanes_val ), full_bb, tail_bb );
+
+		builder.SetInsertPoint( full_bb );
+		auto *full_val = builder.CreateAlignedLoad( vector, src, elem_align );
+		builder.CreateBr( done_bb );
+
+		builder.SetInsertPoint( tail_bb );
+		auto *slot = create_local( vector, "load_partial.buf" );
+		builder.CreateStore( llvm::ConstantAggregateZero::get( vector ), slot );
+		auto const elem_bytes = module->getDataLayout( ).getTypeAllocSize( vector->getElementType( ) ).getFixedValue( );
+		auto *bytes = elem_bytes == 1 ? count : builder.CreateMul( count, llvm::ConstantInt::get( i64, elem_bytes ) );
+		builder.CreateMemCpy( slot, llvm::Align( 1 ), src, elem_align, bytes );
+		auto *tail_val = builder.CreateLoad( vector, slot );
+		builder.CreateBr( done_bb );
+
+		builder.SetInsertPoint( done_bb );
+		auto *phi = builder.CreatePHI( vector, 2, "load_partial.res" );
+		phi->addIncoming( full_val, full_bb );
+		phi->addIncoming( tail_val, tail_bb );
+		return phi;
+	}
+
+	llvm::Value *generate_code_state::load_low_lanes( check::TypePtr t, llvm::Value *array,
+	                                                  llvm::Value *index,
+	                                                  llvm::FixedVectorType *vector ) {
+		auto const half_lanes = vector->getNumElements( ) / 2U;
+		auto *address = lanes_address( t, array, index, half_lanes );
+		auto const elem_align = module->getDataLayout( ).getABITypeAlign( vector->getElementType( ) );
+		auto *lo = builder.CreateAlignedLoad( builder.getInt64Ty( ), address, elem_align );
+		auto *v2i64 = llvm::FixedVectorType::get( builder.getInt64Ty( ), 2 );
+		auto *zero = llvm::ConstantAggregateZero::get( v2i64 );
+		auto *pair = builder.CreateInsertElement( zero, lo, builder.getInt32( 0 ) );
+		return builder.CreateBitCast( pair, vector );
+	}
+
 	void generate_code_state::store_lanes( check::TypePtr t, llvm::Value *array,
 	                                       llvm::Value *index, llvm::Value *value ) {
 		auto *vector = llvm::cast<llvm::FixedVectorType>( value->getType( ) );
-		own_elements( t, array );
+		bool const is_view = t and prog->classes.contains( t ) and
+		                     prog->classes.at( t ).is_view;
+		if( not is_view ) {
+			own_elements( t, array );
+		}
 		auto *address = lanes_address( t, array, index, vector->getNumElements( ) );
 		(void)builder.CreateAlignedStore( value, address,
 		                                  module->getDataLayout( ).getABITypeAlign( vector->getElementType( ) ) );

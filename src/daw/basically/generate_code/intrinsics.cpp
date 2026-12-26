@@ -260,8 +260,9 @@ namespace daw::basically::ast {
 			auto *vec_ty = llvm::cast<llvm::FixedVectorType>( table->getType( ) );
 			unsigned const lanes = vec_ty->getNumElements( );
 			auto const arch = llvm::Triple( state.module->getTargetTriple( ) ).getArch( );
+			bool const is_x86 = arch == llvm::Triple::x86_64 or arch == llvm::Triple::x86;
 			if( lanes == 16U ) {
-				if( ( arch == llvm::Triple::x86_64 or arch == llvm::Triple::x86 ) and state.has_ssse3 ) {
+				if( is_x86 and state.has_ssse3 ) {
 					// pshufb zeroes when bit 7 is set; map any index >= 16 to >= 128
 					auto *oob = b.CreateICmpUGE( indices, llvm::ConstantInt::get( vec_ty, 16 ) );
 					auto *mask = b.CreateOr( indices, b.CreateSExt( oob, vec_ty ) );
@@ -272,6 +273,95 @@ namespace daw::basically::ast {
 				}
 				if( ( arch == llvm::Triple::wasm32 or arch == llvm::Triple::wasm64 ) and state.has_simd128 ) {
 					return b.CreateIntrinsic( llvm::Intrinsic::wasm_swizzle, { }, { table, indices } );
+				}
+			}
+			if( lanes == 32U ) {
+				if( is_x86 and state.has_avx2 ) {
+					auto broadcast16 = [&]( int base ) {
+						int mask_arr[32];
+						for( int i = 0; i < 32; ++i ) {
+							mask_arr[i] = base + ( i & 15 );
+						}
+						return b.CreateShuffleVector( table, mask_arr );
+					};
+					auto *sixteen = llvm::ConstantInt::get( vec_ty, 16 );
+					auto *lo_mask = b.CreateOr( indices, b.CreateSExt( b.CreateICmpUGE( indices, sixteen ), vec_ty ) );
+					auto *lo_res = b.CreateIntrinsic( llvm::Intrinsic::x86_avx2_pshuf_b, { },
+					                                  { broadcast16( 0 ), lo_mask } );
+					auto *hi_idx = b.CreateSub( indices, sixteen );
+					auto *hi_mask = b.CreateOr( hi_idx, b.CreateSExt( b.CreateICmpUGE( hi_idx, sixteen ), vec_ty ) );
+					auto *hi_res = b.CreateIntrinsic( llvm::Intrinsic::x86_avx2_pshuf_b, { },
+					                                  { broadcast16( 16 ), hi_mask } );
+					return b.CreateOr( lo_res, hi_res );
+				}
+				if( arch == llvm::Triple::aarch64 ) {
+					int m0[16], m1[16], cat[32];
+					for( int i = 0; i < 16; ++i ) {
+						m0[i] = i;
+						m1[i] = 16 + i;
+						cat[i] = i;
+						cat[16 + i] = 16 + i;
+					}
+					auto *v16 = llvm::FixedVectorType::get( b.getInt8Ty( ), 16 );
+					auto *t0 = b.CreateShuffleVector( table, m0 );
+					auto *t1 = b.CreateShuffleVector( table, m1 );
+					auto *i0 = b.CreateShuffleVector( indices, m0 );
+					auto *i1 = b.CreateShuffleVector( indices, m1 );
+					auto *r0 = b.CreateIntrinsic( llvm::Intrinsic::aarch64_neon_tbl2, { v16 }, { t0, t1, i0 } );
+					auto *r1 = b.CreateIntrinsic( llvm::Intrinsic::aarch64_neon_tbl2, { v16 }, { t0, t1, i1 } );
+					return b.CreateShuffleVector( r0, r1, cat );
+				}
+			}
+			if( lanes == 64U ) {
+				if( is_x86 and state.has_avx512bw ) {
+					auto broadcast16 = [&]( int base ) {
+						int mask_arr[64];
+						for( int i = 0; i < 64; ++i ) {
+							mask_arr[i] = base + ( i & 15 );
+						}
+						return b.CreateShuffleVector( table, mask_arr );
+					};
+					auto *sixteen = llvm::ConstantInt::get( vec_ty, 16 );
+					llvm::Value *acc = nullptr;
+					for( int q = 0; q < 4; ++q ) {
+						auto *shifted =
+						  q == 0 ? indices
+						         : b.CreateSub( indices, llvm::ConstantInt::get( vec_ty, static_cast<std::uint64_t>( q * 16 ) ) );
+						auto *mask = b.CreateOr( shifted, b.CreateSExt( b.CreateICmpUGE( shifted, sixteen ), vec_ty ) );
+						auto *part = b.CreateIntrinsic( llvm::Intrinsic::x86_avx512_pshuf_b_512, { },
+						                                { broadcast16( q * 16 ), mask } );
+						acc = acc ? b.CreateOr( acc, part ) : part;
+					}
+					return acc;
+				}
+				if( arch == llvm::Triple::aarch64 ) {
+					auto slice16 = [&]( llvm::Value *v, int base ) {
+						int m[16];
+						for( int i = 0; i < 16; ++i ) {
+							m[i] = base + i;
+						}
+						return b.CreateShuffleVector( v, m );
+					};
+					auto *v16 = llvm::FixedVectorType::get( b.getInt8Ty( ), 16 );
+					auto *t0 = slice16( table, 0 );
+					auto *t1 = slice16( table, 16 );
+					auto *t2 = slice16( table, 32 );
+					auto *t3 = slice16( table, 48 );
+					llvm::Value *r[4];
+					for( int q = 0; q < 4; ++q ) {
+						r[q] = b.CreateIntrinsic( llvm::Intrinsic::aarch64_neon_tbl4, { v16 },
+						                          { t0, t1, t2, t3, slice16( indices, q * 16 ) } );
+					}
+					int cat32[32], cat64[64];
+					for( int i = 0; i < 32; ++i ) {
+						cat32[i] = i;
+					}
+					for( int i = 0; i < 64; ++i ) {
+						cat64[i] = i;
+					}
+					auto *lo = b.CreateShuffleVector( r[0], r[1], cat32 );
+					auto *hi = b.CreateShuffleVector( r[2], r[3], cat32 );
+					return b.CreateShuffleVector( lo, hi, cat64 );
 				}
 			}
 			// Portable fallback for any target or width
@@ -290,6 +380,86 @@ namespace daw::basically::ast {
 				  arr_ty, slot, { b.getInt32( 0 ), b.CreateZExt( clamped, b.getInt32Ty( ) ) } );
 				auto *val = b.CreateSelect( in_range, b.CreateLoad( i8, ptr ), zero_i8 );
 				result = b.CreateInsertElement( result, val, i );
+			}
+			return result;
+		}
+
+		/// std.simd.lookup16: lane i is table16[indices[i] & 0x0F], for 16, 32 or 64 lanes
+		[[nodiscard]] llvm::Value *lookup16_bytes( compile::generate_code_state &state,
+		                                           llvm::Value *table16, llvm::Value *indices ) {
+			auto &b = state.builder;
+			auto *idx_ty = llvm::cast<llvm::FixedVectorType>( indices->getType( ) );
+			unsigned const lanes = idx_ty->getNumElements( );
+			auto *masked = b.CreateAnd( indices, llvm::ConstantInt::get( idx_ty, 0x0F ) );
+			auto const arch = llvm::Triple( state.module->getTargetTriple( ) ).getArch( );
+			bool const is_x86 = arch == llvm::Triple::x86_64 or arch == llvm::Triple::x86;
+			if( lanes == 16U ) {
+				if( is_x86 and state.has_ssse3 ) {
+					return b.CreateIntrinsic( llvm::Intrinsic::x86_ssse3_pshuf_b_128, { }, { table16, masked } );
+				}
+				if( arch == llvm::Triple::aarch64 ) {
+					return b.CreateIntrinsic( llvm::Intrinsic::aarch64_neon_tbl1, { idx_ty }, { table16, masked } );
+				}
+				if( ( arch == llvm::Triple::wasm32 or arch == llvm::Triple::wasm64 ) and state.has_simd128 ) {
+					return b.CreateIntrinsic( llvm::Intrinsic::wasm_swizzle, { }, { table16, masked } );
+				}
+			}
+			if( lanes == 32U and is_x86 and state.has_avx2 ) {
+				int rep[32];
+				for( int i = 0; i < 32; ++i ) {
+					rep[i] = i & 15;
+				}
+				auto *tbl32 = b.CreateShuffleVector( table16, rep );
+				return b.CreateIntrinsic( llvm::Intrinsic::x86_avx2_pshuf_b, { }, { tbl32, masked } );
+			}
+			if( lanes == 64U and is_x86 and state.has_avx512bw ) {
+				int rep[64];
+				for( int i = 0; i < 64; ++i ) {
+					rep[i] = i & 15;
+				}
+				auto *tbl64 = b.CreateShuffleVector( table16, rep );
+				return b.CreateIntrinsic( llvm::Intrinsic::x86_avx512_pshuf_b_512, { }, { tbl64, masked } );
+			}
+			// Split into 16-byte chunks so NEON, SSE4.2/SSSE3, and Wasm all use 16B hardware lookup
+			if( lanes > 16U ) {
+				auto slice16 = [&]( int base ) {
+					int m[16];
+					for( int i = 0; i < 16; ++i ) {
+						m[i] = base + i;
+					}
+					return b.CreateShuffleVector( masked, m );
+				};
+				unsigned const chunks = lanes / 16U;
+				llvm::Value *parts[4];
+				for( unsigned q = 0; q < chunks; ++q ) {
+					parts[q] = lookup16_bytes( state, table16, slice16( static_cast<int>( q * 16U ) ) );
+				}
+				int cat32[32];
+				for( int i = 0; i < 32; ++i ) {
+					cat32[i] = i;
+				}
+				auto *lo = b.CreateShuffleVector( parts[0], parts[1], cat32 );
+				if( chunks == 2U ) {
+					return lo;
+				}
+				auto *hi = b.CreateShuffleVector( parts[2], parts[3], cat32 );
+				int cat64[64];
+				for( int i = 0; i < 64; ++i ) {
+					cat64[i] = i;
+				}
+				return b.CreateShuffleVector( lo, hi, cat64 );
+			}
+			// Portable 16-byte fallback
+			auto *i8 = b.getInt8Ty( );
+			auto *arr_ty = llvm::ArrayType::get( i8, 16 );
+			auto *slot = state.create_local( arr_ty, "lookup16.table" );
+			b.CreateAlignedStore( table16, slot, llvm::Align( 1 ) );
+			llvm::Value *result = llvm::PoisonValue::get( idx_ty );
+			for( unsigned i = 0; i < 16U; ++i ) {
+				auto *idx = b.CreateExtractElement( masked, i );
+				auto *ptr = b.CreateInBoundsGEP(
+				  arr_ty, slot, { b.getInt32( 0 ), b.CreateZExt( idx, b.getInt32Ty( ) ) } );
+				result = b.CreateInsertElement( result, b.CreateLoad( i8, ptr ), i );
 			}
 			return result;
 		}
@@ -517,14 +687,155 @@ namespace daw::basically::ast {
 				}
 				return give( b.CreateZExt( b.CreateBitCast( mask, b.getIntNTy( lanes ) ), b.getInt64Ty( ) ) );
 			}
+			if( name == "from_bits" ) {
+				auto *mask_ty = llvm::cast<llvm::FixedVectorType>( state.llvm_type( f.checked_result_type ) );
+				auto const lanes = mask_ty->getNumElements( );
+				auto *truncated = b.CreateTrunc( arg( 0 ), b.getIntNTy( lanes ) );
+				llvm::Value *mask = b.CreateBitCast( truncated, mask_ty );
+				if( state.module->getDataLayout( ).isBigEndian( ) ) {
+					mask = b.CreateVectorReverse( mask );
+				}
+				return give( mask );
+			}
+			if( name == "pack_bits" ) {
+				auto const arch = llvm::Triple( state.module->getTargetTriple( ) ).getArch( );
+				if( f.params.size( ) == 4 and arch == llvm::Triple::aarch64 ) {
+					// 4-way NEON vpaddq_u8 reduction: ~1/4 the instructions of 4 separate bitmasks
+					auto *v16i8 = llvm::FixedVectorType::get( b.getInt8Ty( ), 16 );
+					llvm::Constant *w_elems[16] = {
+					  b.getInt8( 0x01 ), b.getInt8( 0x02 ), b.getInt8( 0x04 ), b.getInt8( 0x08 ),
+					  b.getInt8( 0x10 ), b.getInt8( 0x20 ), b.getInt8( 0x40 ), b.getInt8( 0x80 ),
+					  b.getInt8( 0x01 ), b.getInt8( 0x02 ), b.getInt8( 0x04 ), b.getInt8( 0x08 ),
+					  b.getInt8( 0x10 ), b.getInt8( 0x20 ), b.getInt8( 0x40 ), b.getInt8( 0x80 ) };
+					auto *weights = llvm::ConstantVector::get( w_elems );
+					auto masked_w = [&]( unsigned i ) {
+						return b.CreateAnd( b.CreateSExt( arg( i ), v16i8 ), weights );
+					};
+					auto *s01 = b.CreateIntrinsic( llvm::Intrinsic::aarch64_neon_addp, { v16i8 },
+					                               { masked_w( 0 ), masked_w( 1 ) } );
+					auto *s23 = b.CreateIntrinsic( llvm::Intrinsic::aarch64_neon_addp, { v16i8 },
+					                               { masked_w( 2 ), masked_w( 3 ) } );
+					auto *s0123 = b.CreateIntrinsic( llvm::Intrinsic::aarch64_neon_addp, { v16i8 }, { s01, s23 } );
+					auto *final_v = b.CreateIntrinsic( llvm::Intrinsic::aarch64_neon_addp, { v16i8 },
+					                                   { s0123, s0123 } );
+					auto *v2i64 = llvm::FixedVectorType::get( b.getInt64Ty( ), 2 );
+					return give( b.CreateExtractElement( b.CreateBitCast( final_v, v2i64 ), b.getInt32( 0 ) ) );
+				}
+				llvm::Value *combined = nullptr;
+				int cat64[64];
+				for( int i = 0; i < 64; ++i ) {
+					cat64[i] = i;
+				}
+				if( f.params.size( ) == 2 ) {
+					combined = b.CreateShuffleVector( arg( 0 ), arg( 1 ), cat64 );
+				} else {
+					int cat32[32];
+					for( int i = 0; i < 32; ++i ) {
+						cat32[i] = i;
+					}
+					auto *lo = b.CreateShuffleVector( arg( 0 ), arg( 1 ), cat32 );
+					auto *hi = b.CreateShuffleVector( arg( 2 ), arg( 3 ), cat32 );
+					combined = b.CreateShuffleVector( lo, hi, cat64 );
+				}
+				if( state.module->getDataLayout( ).isBigEndian( ) ) {
+					combined = b.CreateVectorReverse( combined );
+				}
+				return give( b.CreateBitCast( combined, b.getInt64Ty( ) ) );
+			}
+			if( name == "is_zero" ) {
+				auto *v = arg( 0 );
+				auto *reduced = b.CreateOrReduce( v );
+				return give( b.CreateICmpEQ( reduced, llvm::ConstantInt::get( reduced->getType( ), 0 ) ) );
+			}
 			if( name == "swizzle" ) {
 				return give( swizzle_bytes( state, arg( 0 ), arg( 1 ) ) );
 			}
+			if( name == "lookup16" ) {
+				return give( lookup16_bytes( state, arg( 0 ), arg( 1 ) ) );
+			}
+			if( name == "mul_add_pairs" ) {
+				auto *v = arg( 0 );
+				auto *w = arg( 1 );
+				auto *in_ty = llvm::cast<llvm::FixedVectorType>( v->getType( ) );
+				auto const in_lanes = in_ty->getNumElements( );
+				auto const arch = llvm::Triple( state.module->getTargetTriple( ) ).getArch( );
+				bool const is_x86 = arch == llvm::Triple::x86_64 or arch == llvm::Triple::x86;
+				if( in_lanes == 16U ) {
+					if( is_x86 and state.has_ssse3 ) {
+						return give( b.CreateIntrinsic( llvm::Intrinsic::x86_ssse3_pmadd_ub_sw_128, { }, { v, w } ) );
+					}
+					auto *w16 = llvm::FixedVectorType::get( b.getInt16Ty( ), 16 );
+					auto *prod = b.CreateMul( b.CreateZExt( v, w16 ), b.CreateZExt( w, w16 ) );
+					int evens[8] = { 0, 2, 4, 6, 8, 10, 12, 14 };
+					int odds[8] = { 1, 3, 5, 7, 9, 11, 13, 15 };
+					return give( b.CreateAdd( b.CreateShuffleVector( prod, evens ),
+					                          b.CreateShuffleVector( prod, odds ) ) );
+				}
+				// 8 x i16 -> 4 x i32
+				if( arch == llvm::Triple::x86_64 ) {
+					return give( b.CreateIntrinsic( llvm::Intrinsic::x86_sse2_pmadd_wd, { }, { v, w } ) );
+				}
+				auto *w32 = llvm::FixedVectorType::get( b.getInt32Ty( ), 8 );
+				auto *ext_v = is_signed ? b.CreateSExt( v, w32 ) : b.CreateZExt( v, w32 );
+				auto *ext_w = is_signed ? b.CreateSExt( w, w32 ) : b.CreateZExt( w, w32 );
+				auto *prod = b.CreateMul( ext_v, ext_w );
+				int evens[4] = { 0, 2, 4, 6 };
+				int odds[4] = { 1, 3, 5, 7 };
+				return give( b.CreateAdd( b.CreateShuffleVector( prod, evens ),
+				                          b.CreateShuffleVector( prod, odds ) ) );
+			}
+			if( name == "pack_saturated" ) {
+				auto *a = arg( 0 );
+				auto *b_val = arg( 1 );
+				auto *in_ty = llvm::cast<llvm::FixedVectorType>( a->getType( ) );
+				auto const in_lanes = in_ty->getNumElements( );
+				auto const out_lanes = in_lanes * 2U;
+				auto *out_ty = llvm::cast<llvm::FixedVectorType>( state.llvm_type( f.checked_result_type ) );
+				auto const out_bits = out_ty->getElementType( )->getIntegerBitWidth( );
+				llvm::SmallVector<int, 16> cat;
+				for( unsigned i = 0; i < out_lanes; ++i ) {
+					cat.push_back( static_cast<int>( i ) );
+				}
+				auto *wide = b.CreateShuffleVector( a, b_val, cat );
+				auto *wide_ty = wide->getType( );
+				llvm::Value *clamped = nullptr;
+				if( is_signed ) {
+					auto const lo_bound = -( std::int64_t{ 1 } << ( out_bits - 1U ) );
+					auto const hi_bound = ( std::int64_t{ 1 } << ( out_bits - 1U ) ) - 1;
+					clamped = b.CreateIntrinsic(
+					  llvm::Intrinsic::smax, { wide_ty },
+					  { b.CreateIntrinsic( llvm::Intrinsic::smin, { wide_ty },
+					                       { wide, llvm::ConstantInt::getSigned( wide_ty, hi_bound ) } ),
+					    llvm::ConstantInt::getSigned( wide_ty, lo_bound ) } );
+				} else {
+					auto const hi_bound = ( std::uint64_t{ 1 } << out_bits ) - 1U;
+					clamped = b.CreateIntrinsic( llvm::Intrinsic::umin, { wide_ty },
+					                             { wide, llvm::ConstantInt::get( wide_ty, hi_bound ) } );
+				}
+				return give( b.CreateTrunc( clamped, out_ty ) );
+			}
 			if( name == "store" ) {
 				auto const array_t = f.params[1]->checked_type;
-				state.store_lanes( array_t, state.storage.at( f.params[1].get( ) ), arg( 2 ), arg( 0 ) );
+				auto *vec_val = b.CreateLoad( state.llvm_type( f.params[0]->checked_type ),
+				                              state.storage.at( f.params[0].get( ) ) );
+				auto *idx_val = b.CreateLoad( b.getInt64Ty( ), state.storage.at( f.params[2].get( ) ) );
+				state.store_lanes( array_t, state.storage.at( f.params[1].get( ) ), idx_val, vec_val );
 				b.CreateRetVoid( );
 				return true;
+			}
+			if( name == "load_partial" ) {
+				auto const src_t = f.params[0]->checked_type;
+				auto *vec_ty = llvm::cast<llvm::FixedVectorType>( state.llvm_type( f.checked_result_type ) );
+				auto *idx_val = b.CreateLoad( b.getInt64Ty( ), state.storage.at( f.params[1].get( ) ) );
+				auto *cnt_val = b.CreateLoad( b.getInt64Ty( ), state.storage.at( f.params[2].get( ) ) );
+				return give( state.load_partial_lanes( src_t, state.storage.at( f.params[0].get( ) ), idx_val,
+				                                       cnt_val, vec_ty ) );
+			}
+			if( name == "load_low" ) {
+				auto const src_t = f.params[0]->checked_type;
+				auto *vec_ty = llvm::cast<llvm::FixedVectorType>( state.llvm_type( f.checked_result_type ) );
+				auto *idx_val = b.CreateLoad( b.getInt64Ty( ), state.storage.at( f.params[1].get( ) ) );
+				return give( state.load_low_lanes( src_t, state.storage.at( f.params[0].get( ) ), idx_val, vec_ty ) );
 			}
 			return false;
 		}
@@ -1068,6 +1379,27 @@ namespace daw::basically::ast {
 			auto *count = b.CreateLoad( b.getInt64Ty( ), state.storage.at( f.params[2].get( ) ), "view.count" );
 			auto *start_ptr = state.element_at( vci.viewed_type, data, start );
 			b.CreateStore( start_ptr, state.member_address( state.current_sret, vci.members[0] ) );
+			b.CreateStore( count, state.member_address( state.current_sret, vci.members[1] ) );
+			b.CreateRetVoid( );
+			return;
+		}
+		if( name == "sys_mutable_view" or name == "sys_readonly_view" ) {
+			auto const &vci = state.class_info( f.checked_result_type );
+			auto *data = b.CreateLoad( b.getPtrTy( ), state.storage.at( f.params[0].get( ) ), "view.base" );
+			auto *count = b.CreateLoad( b.getInt64Ty( ), state.storage.at( f.params[1].get( ) ), "view.count" );
+			auto *zero = b.getInt64( 0 );
+			state.trap_if( b.CreateICmpSLT( count, zero ), "view.count", "count %lld is negative", { count } );
+			auto *non_empty = b.CreateICmpSGT( count, zero );
+			state.trap_if( b.CreateAnd( non_empty, b.CreateIsNull( data ) ), "view.null",
+			               "null Handle with count %lld", { count } );
+			auto const align = state.module->getDataLayout( ).getABITypeAlign( state.llvm_type( vci.view_element_type ) ).value( );
+			if( align > 1 ) {
+				auto *addr = b.CreatePtrToInt( data, b.getInt64Ty( ) );
+				auto *misaligned = b.CreateICmpNE( b.CreateAnd( addr, b.getInt64( align - 1 ) ), zero );
+				state.trap_if( b.CreateAnd( non_empty, misaligned ), "view.align",
+				               "Handle is not %lld-byte aligned", { b.getInt64( align ) } );
+			}
+			b.CreateStore( data, state.member_address( state.current_sret, vci.members[0] ) );
 			b.CreateStore( count, state.member_address( state.current_sret, vci.members[1] ) );
 			b.CreateRetVoid( );
 			return;

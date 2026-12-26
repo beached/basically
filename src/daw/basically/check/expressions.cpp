@@ -532,6 +532,21 @@ namespace daw::basically::check::detail {
 	bool checker::holds_lanes( TypePtr t ) {
 		return ( is_array( t ) and t->rank == 1 ) or ( is_fixed_array( t ) and t->extents.size( ) == 1 );
 	}
+	TypePtr checker::lane_source_element( TypePtr t, bool for_store ) {
+		if( not t ) {
+			return nullptr;
+		}
+		if( holds_lanes( t ) ) {
+			return prog.types.element_of( t );
+		}
+		if( auto const *ci = class_of( t ); ci and ci->is_view and ci->is_contiguous_view ) {
+			if( for_store and not ci->is_mutable_view ) {
+				return nullptr;
+			}
+			return ci->view_element_type;
+		}
+		return nullptr;
+	}
 	TypePtr checker::check_vector_construct( ASTNodeExpressionFunctionCall &call, TypePtr t ) {
 		auto const lanes = get_type_info( t ).lanes;
 		auto const lane = lane_type( t );
@@ -540,16 +555,23 @@ namespace daw::basically::check::detail {
 			return t;
 		}
 		if( call.params.size( ) == 2 ) {
-			if( auto from = check_expr( *call.params[0], nullptr ); from and ( is_array( from ) or is_fixed_array( from ) ) ) {
-				// Text and bytes load as the numbers they hold
-				bool const bytes = lane == prog.types.get( "UInt8" );
-				auto const element = get_type_info( prog.types.element_of( from ) ).kind;
-				bool const holds_bytes = element == TypeKind::Char8 or element == TypeKind::Byte;
-				fail_if( ( prog.types.element_of( from ) != lane and not( bytes and holds_bytes ) ) or not holds_lanes( from ),
-				         std::format( "{}( values, index ) needs a {}[]{}, not a {}", name, type_name( lane ),
-				                      bytes ? ", Char8[] or Byte[]" : "", type_name( from ) ) );
-				check_int64( *call.params[1], "The index" );
-				return t;
+			if( auto from = check_expr( *call.params[0], nullptr ); from ) {
+				auto const *ci = class_of( from );
+				bool const is_container = is_array( from ) or is_fixed_array( from ) or ( ci and ci->is_view );
+				if( is_container ) {
+					auto const elem = lane_source_element( from, false );
+					// Text and bytes load as the numbers they hold
+					bool const bytes = lane == prog.types.get( "UInt8" );
+					bool const holds_bytes =
+					  elem and ( get_type_info( elem ).kind == TypeKind::Char8 or
+					             get_type_info( elem ).kind == TypeKind::Byte );
+					fail_if( not elem or ( elem != lane and not( bytes and holds_bytes ) ),
+					         std::format( "{}( values, index ) needs a 1-D array or contiguous view of {}{}, not a {}",
+					                      name, type_name( lane ), bytes ? ", Char8 or Byte" : "",
+					                      type_name( from ) ) );
+					check_int64( *call.params[1], "The index" );
+					return t;
+				}
 			}
 		}
 		if( call.params.size( ) == 1 ) {

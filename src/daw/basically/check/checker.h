@@ -1175,6 +1175,10 @@ namespace daw::basically::check::detail {
 		/// Whether lanes can be loaded from and stored to t: an array or a fixed
 		/// array with one size
 		[[nodiscard]] static bool holds_lanes( TypePtr t );
+		/// Element type of a 1-D array, 1-D fixed array, or contiguous view that
+		/// can supply (or, when for_store is true, receive) SIMD lanes; nullptr
+		/// otherwise
+		[[nodiscard]] TypePtr lane_source_element( TypePtr t, bool for_store );
 		TypePtr check_vector_construct( ASTNodeExpressionFunctionCall &call, TypePtr t );
 		/// std.simd.shuffle( v, lanes... ) or shuffle( a, b, lanes... ): a vector of
 		/// the given lanes, which are constants

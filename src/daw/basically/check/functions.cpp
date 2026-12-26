@@ -411,20 +411,159 @@ namespace daw::basically::check::detail {
 			                      f.name, shown( 0 ), shown( 1 ) ) );
 			return give( table );
 		}
+		if( name == "lookup16" ) {
+			count( 2, "a 16-byte table vector and an index vector" );
+			auto const table = type_of( 0 );
+			auto const indices = type_of( 1 );
+			auto const u8 = prog.types.get( "UInt8" );
+			auto const i8 = prog.types.get( "Int8" );
+			bool const table_ok = table and is_vector( table ) and not is_mask( table ) and
+			                      ( lane_type( table ) == u8 or lane_type( table ) == i8 ) and
+			                      get_type_info( table ).lanes == 16U;
+			bool const indices_ok = indices and is_vector( indices ) and not is_mask( indices ) and
+			                        lane_type( indices ) == u8 and
+			                        ( get_type_info( indices ).lanes == 16U or
+			                          get_type_info( indices ).lanes == 32U or
+			                          get_type_info( indices ).lanes == 64U );
+			fail_if( not( table_ok and indices_ok ),
+			         std::format( "{} needs a 16-byte UInt8/Int8 table and a UInt8x16, UInt8x32 or "
+			                      "UInt8x64 index vector, not a {} and a {}",
+			                      f.name, shown( 0 ), shown( 1 ) ) );
+			auto const out_lanes = get_type_info( indices ).lanes;
+			auto const out_name = std::format( "std.simd.{}x{}", lane_type( table ) == u8 ? "UInt8" : "Int8", out_lanes );
+			return give( prog.types.get( out_name ) );
+		}
+		if( name == "is_zero" ) {
+			count( 1, "an integer vector" );
+			auto const v = type_of( 0 );
+			fail_if( not v or not is_vector( v ) or is_mask( v ) or not lane_is_integer( v ),
+			         std::format( "{} needs an integer vector, not a {}", f.name, shown( 0 ) ) );
+			return give( prog.types.get( "Boolean" ) );
+		}
+		if( name == "from_bits" ) {
+			count( 1, "a UInt64 bitmask" );
+			auto const mask = f.checked_result_type;
+			fail_if( not mask or not is_mask( mask ),
+			         std::format( "{} needs a mask vector type, not {}", f.name, type_name( mask ) ) );
+			fail_if( type_of( 0 ) != prog.types.get( "UInt64" ),
+			         std::format( "{} needs a UInt64, not a {}", f.name, shown( 0 ) ) );
+			return give( mask );
+		}
+		if( name == "pack_bits" ) {
+			auto const n = f.params.size( );
+			fail_if( n != 2 and n != 4, std::format( "{} needs 2 or 4 masks", f.name ) );
+			unsigned const expected_lanes = n == 2 ? 32U : 16U;
+			for( std::size_t i = 0; i < n; ++i ) {
+				auto const m = type_of( i );
+				fail_if( not m or not is_mask( m ) or get_type_info( m ).lanes != expected_lanes,
+				         std::format( "{} with {} arguments needs Booleanx{} masks, not a {}", f.name, n,
+				                      expected_lanes, shown( i ) ) );
+			}
+			return give( prog.types.get( "UInt64" ) );
+		}
+		if( name == "mul_add_pairs" ) {
+			count( 2, "two 128-bit integer vectors" );
+			auto const v = type_of( 0 );
+			auto const w = type_of( 1 );
+			fail_if( not v or v != w,
+			         std::format( "{} needs two vectors of the same type, not a {} and a {}", f.name, shown( 0 ),
+			                      shown( 1 ) ) );
+			if( v == prog.types.get( "std.simd.UInt8x16" ) ) {
+				return give( prog.types.get( "std.simd.UInt16x8" ) );
+			}
+			if( v == prog.types.get( "std.simd.UInt16x8" ) ) {
+				return give( prog.types.get( "std.simd.UInt32x4" ) );
+			}
+			if( v == prog.types.get( "std.simd.Int16x8" ) ) {
+				return give( prog.types.get( "std.simd.Int32x4" ) );
+			}
+			fail( std::format( "{} supports UInt8x16, UInt16x8 and Int16x8, not {}", f.name, shown( 0 ) ) );
+		}
+		if( name == "pack_saturated" ) {
+			count( 2, "two 128-bit integer vectors" );
+			auto const a = type_of( 0 );
+			auto const b = type_of( 1 );
+			fail_if( not a or a != b,
+			         std::format( "{} needs two vectors of the same type, not a {} and a {}", f.name, shown( 0 ),
+			                      shown( 1 ) ) );
+			if( a == prog.types.get( "std.simd.UInt32x4" ) ) {
+				return give( prog.types.get( "std.simd.UInt16x8" ) );
+			}
+			if( a == prog.types.get( "std.simd.UInt16x8" ) ) {
+				return give( prog.types.get( "std.simd.UInt8x16" ) );
+			}
+			if( a == prog.types.get( "std.simd.Int32x4" ) ) {
+				return give( prog.types.get( "std.simd.Int16x8" ) );
+			}
+			if( a == prog.types.get( "std.simd.Int16x8" ) ) {
+				return give( prog.types.get( "std.simd.Int8x16" ) );
+			}
+			fail( std::format( "{} supports UInt32x4, UInt16x8, Int32x4 and Int16x8, not {}", f.name, shown( 0 ) ) );
+		}
 		if( name == "store" ) {
-			count( 3, "a vector, an array and an index" );
+			count( 3, "a vector, an array or MutableView, and an index" );
 			auto const value = type_of( 0 );
 			auto const into = type_of( 1 );
-			fail_if( not value or not is_vector( value ) or is_mask( value ) or not into or
-			           not holds_lanes( into ) or
-			           prog.types.element_of( into ) != lane_type( value ) or
-			           not f.params[1]->is_mutable,
-			         std::format( "{} needs a vector of numbers and a MUTABLE array of its lanes' "
-			                      "type, not a {} and a {}",
-			                      f.name, shown( 0 ), shown( 1 ) ) );
+			auto const elem = lane_source_element( into, true );
+			auto const lane = value and is_vector( value ) ? lane_type( value ) : nullptr;
+			bool const bytes = lane == prog.types.get( "UInt8" );
+			bool const holds_bytes =
+			  elem and ( get_type_info( elem ).kind == TypeKind::Char8 or
+			             get_type_info( elem ).kind == TypeKind::Byte );
+			auto const *ci = class_of( into );
+			bool const is_mv = ci and ci->is_mutable_view and ci->is_contiguous_view;
+			fail_if( not value or not is_vector( value ) or is_mask( value ) or not elem or
+			           ( elem != lane and not( bytes and holds_bytes ) ) or
+			           ( not is_mv and not f.params[1]->is_mutable ),
+			         std::format( "{} needs a vector of numbers and a MUTABLE array or MutableView of its "
+			                      "lanes' type{}, not a {} and a {}",
+			                      f.name, bytes ? " (or Char8/Byte)" : "", shown( 0 ), shown( 1 ) ) );
 			fail_if( type_of( 2 ) != prog.types.get( "Int64" ),
 			         std::format( "The index of {} needs an Int64, not a {}", f.name, shown( 2 ) ) );
 			return give( nullptr );
+		}
+		if( name == "load_partial" ) {
+			count( 3, "a source, an index and a count" );
+			auto const vec = f.checked_result_type;
+			fail_if( not vec or not is_vector( vec ) or is_mask( vec ),
+			         std::format( "{} needs a numeric vector type, not {}", f.name, type_name( vec ) ) );
+			auto const src = type_of( 0 );
+			auto const elem = lane_source_element( src, false );
+			auto const lane = lane_type( vec );
+			bool const bytes = lane == prog.types.get( "UInt8" );
+			bool const holds_bytes =
+			  elem and ( get_type_info( elem ).kind == TypeKind::Char8 or
+			             get_type_info( elem ).kind == TypeKind::Byte );
+			fail_if( not elem or ( elem != lane and not( bytes and holds_bytes ) ),
+			         std::format( "{} needs a 1-D array or contiguous view of {}{}, not a {}", f.name,
+			                      type_name( lane ), bytes ? ", Char8 or Byte" : "", shown( 0 ) ) );
+			fail_if( type_of( 1 ) != prog.types.get( "Int64" ) or type_of( 2 ) != prog.types.get( "Int64" ),
+			         std::format( "{} needs Int64 index and count", f.name ) );
+			return give( vec );
+		}
+		if( name == "load_low" ) {
+			count( 2, "a source and an index" );
+			auto const vec = f.checked_result_type;
+			fail_if( not vec or not is_vector( vec ) or is_mask( vec ),
+			         std::format( "{} needs a 128-bit numeric vector type, not {}", f.name, type_name( vec ) ) );
+			auto const info = get_type_info( vec );
+			auto const lane_bits = get_type_info( lane_type( vec ) ).bits;
+			fail_if( info.lanes * lane_bits != 128U or info.lanes < 2U,
+			         std::format( "{} needs a 128-bit vector type with at least 2 lanes, not {}", f.name,
+			                      type_name( vec ) ) );
+			auto const src = type_of( 0 );
+			auto const elem = lane_source_element( src, false );
+			auto const lane = lane_type( vec );
+			bool const bytes = lane == prog.types.get( "UInt8" );
+			bool const holds_bytes =
+			  elem and ( get_type_info( elem ).kind == TypeKind::Char8 or
+			             get_type_info( elem ).kind == TypeKind::Byte );
+			fail_if( not elem or ( elem != lane and not( bytes and holds_bytes ) ),
+			         std::format( "{} needs a 1-D array or contiguous view of {}{}, not a {}", f.name,
+			                      type_name( lane ), bytes ? ", Char8 or Byte" : "", shown( 0 ) ) );
+			fail_if( type_of( 1 ) != prog.types.get( "Int64" ),
+			         std::format( "The index of {} needs an Int64, not a {}", f.name, shown( 1 ) ) );
+			return give( vec );
 		}
 		return false;
 	}
@@ -509,10 +648,10 @@ namespace daw::basically::check::detail {
 		}
 		if( name == "handle_store" ) {
 			auto const t = f.params.size( ) == 2 ? f.params[1]->checked_type : nullptr;
-			fail_if( not t or not is_c_value( t ) or not is_handle( f.params[0]->checked_type ) or
-			           f.checked_result_type,
-			         std::format( "{} takes a Handle, and a number, Boolean, Char8, Byte, Handle or LAYOUT C "
-			                      "object, and has no result.  It was given a {}",
+			fail_if( not t or not( is_c_value( t ) or ( is_vector( t ) and not is_mask( t ) ) ) or
+			           not is_handle( f.params[0]->checked_type ) or f.checked_result_type,
+			         std::format( "{} takes a Handle, and a number, Boolean, Char8, Byte, Handle, numeric "
+			                      "vector or LAYOUT C object, and has no result.  It was given a {}",
 			                      describe, type_name( t ) ) );
 			return;
 		}
@@ -649,6 +788,20 @@ namespace daw::basically::check::detail {
 			           f.params.size( ) != 3 or not is_handle( f.params[0]->checked_type ) or
 			           f.params[1]->checked_type != int64 or f.params[2]->checked_type != int64,
 			         describe + " takes a Handle and two Int64s, and gives a contiguous MutableView" );
+			return;
+		}
+		if( name == "sys_mutable_view" or name == "sys_readonly_view" ) {
+			auto const *vci = class_of( f.checked_result_type );
+			bool const want_mutable = name == "sys_mutable_view";
+			fail_if( not vci or not vci->is_view or not vci->is_contiguous_view or
+			           vci->is_mutable_view != want_mutable or f.params.size( ) != 2 or
+			           not is_handle( f.params[0]->checked_type ) or f.params[1]->checked_type != int64,
+			         describe + " takes a type, a Handle and an Int64, and gives a contiguous " +
+			           ( want_mutable ? "MutableView" : "View" ) );
+			auto const elem_t = vci->view_element_type;
+			fail_if( not elem_t or not( is_c_value( elem_t ) or is_numeric( elem_t ) or
+			                            ( is_vector( elem_t ) and not is_mask( elem_t ) ) ),
+			         std::format( "{} needs a plain element type, not {}", describe, type_name( elem_t ) ) );
 			return;
 		}
 		if( name == "view_advance" ) {
@@ -1513,7 +1666,7 @@ namespace daw::basically::check::detail {
 			return true;
 		}
 		if( auto const *m = dynamic_cast<ASTNodeExpressionMethodCall const *>( &e );
-		    m and m->object->checked_type == prog.string_type and m->method == "size" and m->params.empty( ) ) {
+		    m and m->object and m->object->checked_type == prog.string_type and m->method == "size" and m->params.empty( ) ) {
 			uses_string_size = true;
 			return is_assumable_contract_expr( *m->object, uses_string_size, scope_fn, visiting );
 		}

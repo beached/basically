@@ -181,6 +181,8 @@ namespace daw::basically::compile {
 		bool trap_overflow = true;
 		/// See compile_options
 		bool has_avx = false;
+		bool has_avx2 = false;
+		bool has_avx512bw = false;
 		bool has_ssse3 = false;
 		bool has_simd128 = false;
 		/// Whether Post conditions in prelude/std functions are checked in the callee
@@ -468,6 +470,11 @@ namespace daw::basically::compile {
 		/// lanes there.  The elements must exist
 		[[nodiscard]] llvm::Value *load_lanes( check::TypePtr t, llvm::Value *array,
 		                                       llvm::Value *index, llvm::FixedVectorType *vector );
+		[[nodiscard]] llvm::Value *load_partial_lanes( check::TypePtr t, llvm::Value *array,
+		                                               llvm::Value *index, llvm::Value *count,
+		                                               llvm::FixedVectorType *vector );
+		[[nodiscard]] llvm::Value *load_low_lanes( check::TypePtr t, llvm::Value *array,
+		                                           llvm::Value *index, llvm::FixedVectorType *vector );
 		void store_lanes( check::TypePtr t, llvm::Value *array, llvm::Value *index,
 		                  llvm::Value *value );
 		/// The storage pointer it owns or borrows, which is null when it has none

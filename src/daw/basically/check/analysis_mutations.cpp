@@ -328,7 +328,9 @@ namespace daw::basically::check::detail {
 		if( not c.target ) {
 			return false;
 		}
-		auto const is_store = c.target->intrinsic == "handle_store";
+		auto const is_store = c.target->intrinsic == "handle_store" or
+		                      c.target->intrinsic == "sys_mutable_view" or
+		                      c.target->intrinsic == "make_mutable_view";
 		auto const is_copy = c.target->intrinsic == "copy_to_handle";
 		if( is_store or is_copy ) {
 			auto const dest = is_store ? 0UL : 1UL;

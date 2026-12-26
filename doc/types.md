@@ -222,7 +222,7 @@ SIMD vectors are built in: several lanes of one number type, worked on together.
 * A mask, the result of comparing vectors, has `Boolean` lanes, e.g. `simd.Booleanx4`
 * Vectors are values, like numbers: they are copied, have no lifetime of their own, and can be members, array elements and `mutable` parameters.  `var v as simd.Float32x4` is all zeros
 * `simd.Float32x4( 1.0, 2.0, 3.0, 4.0 )` gives each lane, and `simd.Float32x4( 0.5 )` gives every lane the same value
-* `simd.Float32x4( values, index )` loads `values[index]` to `values[index + 3]` from a `Float32[]` or a one-dimensional fixed array such as `Float32[const 8]`.  A vector of `UInt8` lanes also loads from a `Char8[]` or `Byte[]`.  `std.simd.store( v, values, index )` writes the lanes back to an array of the vector's lane type (not `Char8[]` or `Byte[]`).  The whole range is checked once: an element that does not exist is a precondition violation
+* `simd.Float32x4( values, index )` loads `values[index]` to `values[index + 3]` from a 1-D `Float32[]`, fixed array (`Float32[const 8]`), or contiguous `View` / `MutableView`.  A vector of `UInt8` lanes also loads from `Char8[]`, `Byte[]`, contiguous views of them, or `std.Char8View`.  `std.simd.store( v, values, index )` writes the lanes back to a `mutable` 1-D array or a contiguous `MutableView` of the vector's lane type (or `Char8` / `Byte` for `UInt8` vectors).  The whole range is checked once: an element that does not exist is a precondition violation
 * `v[lane]` reads a lane and `v[lane] = x` writes one.  A lane that does not exist is a compile error when the lane is a constant, and a precondition violation otherwise.  A mask's lanes can only be read
 * Operators work lane by lane: `+`, `-`, `*`, `/`, `%`, negation, comparisons, which give a mask, and for integer lanes `&`, `|`, `^`, `!`, `<<` and `>>`.  They follow the rules for numbers: what does not fit in an integer lane stops the program or wraps (see [Arithmetic](#arithmetic)), and a division by zero or a shift that is too large in any lane is a precondition violation
 * A number combines with every lane, e.g. `v * 2.0`, when its type widens to the lanes' type.  Vectors combine only with their own type: `simd.Float32x4 + simd.Float64x4` is an error, and `as simd.Float64x4` converts
@@ -243,9 +243,22 @@ The functions for them are in two namespaces:
 | `std.simd.smallest( v )`, `largest( v )` | The smallest or largest lane.  For floating point, NaN when any lane is NaN |
 | `std.simd.select( mask, a, b )` | Each lane of `a` where the mask is `true`, otherwise of `b`.  With a `Boolean` and two numbers, one of them |
 | `std.simd.any( mask )`, `all( mask )` | Whether any lane, or every lane, is `true` |
+| `std.simd.is_zero( v )` | Whether every lane of an integer vector is 0 |
 | `std.simd.bits( mask )` | The lanes of a mask as the bits of a `UInt64`, 1 where one is `true`.  Lane 0 is the lowest bit, so `std.math.count_trailing_zeros` of it is the first `true` lane |
+| `std.simd.from_bits( MaskType, bits )` | The inverse of `bits`: a mask of `MaskType` whose lane `n` is bit `n` of `bits` |
+| `std.simd.pack_bits( m0, m1 )`, `pack_bits( m0, m1, m2, m3 )` | Packs two `Booleanx32` or four `Booleanx16` masks into one `UInt64` (`m0` in the lowest bits) |
 | `std.simd.shuffle( v, lanes... )`, `shuffle( a, b, lanes... )` | A vector of the numbered lanes, which are constants: `a`'s lanes are numbered first, then `b`'s.  There can be more or fewer lanes than `v` has, e.g. `shuffle( v, 3, 2, 1, 0 )` reverses a `simd.Float32x4`, and `shuffle( v, 0, 1 )` is a `simd.Float32x2` of its first half |
-| `std.simd.store( v, values mutable, index )` | Writes the lanes to `values[index]` on |
+| `std.simd.swizzle( table, indices )` | Dynamic byte lookup: lane `n` is `table[indices[n]]` when `indices[n] < lanes`, else 0 (`UInt8`/`Int8` table, `UInt8` indices, hardware lowered for 16, 32 and 64 bytes) |
+| `std.simd.lookup16( table16, indices )` | 16-byte table lookup per 128-bit lane: lane `n` is `table16[indices[n] & 15]` for `UInt8x16`, `UInt8x32` or `UInt8x64` |
+| `std.simd.mul_add_pairs( v, w )` | Widening pairwise multiply-add: `result[n] = v[2n] * w[2n] + v[2n + 1] * w[2n + 1]` (`UInt8x16 -> UInt16x8`, `UInt16x8 -> UInt32x4`, `Int16x8 -> Int32x4`) |
+| `std.simd.pack_saturated( low, high )` | Narrowing saturating pack of two 128-bit integer vectors into one (`UInt32x4 -> UInt16x8`, `UInt16x8 -> UInt8x16`, `Int32x4 -> Int16x8`, `Int16x8 -> Int8x16`) |
+| `std.simd.load_partial( T, values, index, count )` | Loads `count` lanes (`0 <= count <= lanes( T )`) from `values[index]` on into `T`, zeroing the remaining lanes |
+| `std.simd.load_low( T, values, index )` | Loads 64 bits (half the lanes) from `values[index]` on into the low half of a 128-bit vector `T`, zeroing the high half |
+| `std.simd.store( v, values mutable, index )` | Writes the lanes to `values[index]` on (1-D array or contiguous `MutableView`) |
+| `std.simd.prefix_xor( bits )` | Bit `n` of the result is the XOR of bits `0..n` of `bits` (carry-less multiply when available, shift ladder otherwise) |
+| `std.simd.compress_bits( values, selection )` | Packs the bits of `values` selected by `selection` into the low bits (`PEXT` on BMI2, scalar loop otherwise; also accepts masks) |
+| `std.simd.flatten_bits( bits, base, out, start )`, `flatten_bits_dense`, `flatten_mask` | Writes `base + n` (as `UInt32`) or `n` (as `UInt8`) for each set bit `n` in `bits`, returning the count; `flatten_bits` requires room for `std.simd.flatten_bits_capacity` (64) entries |
+| `std.simd.native_byte_lanes( )` | Native byte-vector width for the target CPU: 64 on AVX-512BW, 32 on AVX2, 16 otherwise |
 | `std.math.min( a, b )`, `max( a, b )` | The smaller or larger, of numbers or of each lane.  For floating point, NaN when either is NaN, on every target |
 | `std.math.abs( x )` | The magnitude, of signed integers and floating point.  The minimum value of an integer type stays itself |
 | `std.math.sqrt`, `floor`, `ceil`, `round` | The square root, and rounding to a whole number down, up, or to the nearest with halves away from zero.  Floating point only |

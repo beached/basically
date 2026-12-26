@@ -524,8 +524,9 @@ namespace daw::basically::check::detail {
 				}
 			}
 			auto const here = impl::location_scope( cf->line, cf->file );
-			if( not cf->is_constructor and cf->intrinsic != "make_mutable_view" and cf->checked_result_type and
-			    is_non_escaping( cf->checked_result_type ) ) {
+			if( not cf->is_constructor and
+			    not is_one_of( cf->intrinsic, { "make_mutable_view", "sys_mutable_view", "sys_readonly_view" } ) and
+			    cf->checked_result_type and is_non_escaping( cf->checked_result_type ) ) {
 				fail( "A View or a value that holds one cannot be returned from a function" );
 			}
 			for( auto const &p : cf->params ) {

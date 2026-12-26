@@ -536,6 +536,8 @@ namespace daw::basically::compile {
 		// A constant is the same however the program is compiled
 		state.trap_overflow = options.trap_overflow or not options.evaluate.empty( );
 		state.has_avx = options.has_avx;
+		state.has_avx2 = options.has_avx2;
+		state.has_avx512bw = options.has_avx512bw;
 		state.has_ssse3 = options.has_ssse3;
 		state.has_simd128 = options.has_simd128;
 		state.check_std_post = options.check_std_post or not options.evaluate.empty( );
