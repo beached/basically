@@ -929,7 +929,12 @@ namespace daw::basically::check::detail {
 					check_enclosing( v, vname, roots, *v );
 					if( exclusive ) {
 						// If derived from an existing MutableView var, also exclusively lock it
-						if( auto const *mc = dynamic_cast<ASTNodeExpressionMethodCall const *>( strip_brackets( v->rhs.get( ) ) );
+						auto const *rhs_e = strip_brackets( v->rhs.get( ) );
+						if( auto const *fc = dynamic_cast<ASTNodeExpressionFunctionCall const *>( rhs_e );
+						    fc and fc->object_call ) {
+							rhs_e = strip_brackets( fc->object_call.get( ) );
+						}
+						if( auto const *mc = dynamic_cast<ASTNodeExpressionMethodCall const *>( rhs_e );
 						    mc and mc->is_view_create and is_view_type( mc->object->checked_type ) ) {
 							if( auto const *src_mv = original_root( *mc->object ); src_mv ) {
 								roots.insert( src_mv );

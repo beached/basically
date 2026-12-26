@@ -810,6 +810,18 @@ namespace daw::basically::check::detail {
 			ci.viewed_type = prog.types.get( "Byte", 1 );
 			ci.view_element_type = prog.types.get( "Byte" );
 		}
+		if( c.name == "std.BitView" and ast::is_system( c.file ) ) {
+			ci.is_view = true;
+			ci.is_mutable_view = false;
+			ci.is_contiguous_view = false;
+			ci.view_element_type = prog.types.get( "Boolean" );
+		}
+		if( c.name == "std.MutableBitView" and ast::is_system( c.file ) ) {
+			ci.is_view = true;
+			ci.is_mutable_view = true;
+			ci.is_contiguous_view = false;
+			ci.view_element_type = prog.types.get( "Boolean" );
+		}
 	}
 	// ************************************************************
 	// Enums

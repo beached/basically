@@ -326,6 +326,101 @@ namespace daw::basically::check::detail {
 						return check_expr( *call.object_call, hint );
 					}
 				}
+				if( ( ci->decl->name == "std.BitView" or ci->decl->name == "std.MutableBitView" ) and
+				    ast::is_system( ci->decl->file ) and not call.params.empty( ) and call.params.size( ) <= 3 ) {
+					bool const is_mut_req = ci->decl->name == "std.MutableBitView";
+					auto const first_t = check_expr( *call.params[0], nullptr );
+					if( first_t and not is_handle( first_t ) ) {
+						auto const is_bit_elem = [&]( TypePtr et ) {
+							return et and ( is_integer( et ) or et == prog.types.get( "Byte" ) or
+							                et == prog.types.get( "Char8" ) );
+						};
+						auto *first_ci = class_of( first_t );
+						bool const is_already_bit_view =
+						  first_ci and ast::is_system( first_ci->decl->file ) and
+						  ( first_ci->decl->name == "std.BitView" or first_ci->decl->name == "std.MutableBitView" );
+						bool const is_dynamic_bitset =
+						  first_ci and ast::is_system( first_ci->decl->file ) and
+						  first_ci->decl->name == "std.DynamicBitset";
+						bool const is_fixed_bitset =
+						  first_ci and ast::is_system( first_ci->decl->file ) and
+						  first_ci->decl->name.starts_with( "std.Bitset(" );
+						bool const is_contiguous_view_src =
+						  first_ci and first_ci->is_view and first_ci->is_contiguous_view and
+						  is_bit_elem( first_ci->view_element_type );
+						bool const is_1d_array_src =
+						  ( is_array( first_t ) and first_t->rank == 1 and
+						    is_bit_elem( prog.types.element_of( first_t ) ) ) or
+						  ( is_fixed_array( first_t ) and first_t->extents.size( ) == 1 and
+						    is_bit_elem( prog.types.element_of( first_t ) ) );
+						bool const is_scalar_src = is_bit_elem( first_t );
+						if( not( is_already_bit_view or is_dynamic_bitset or is_fixed_bitset or
+						         is_contiguous_view_src or is_1d_array_src or is_scalar_src ) ) {
+							fail( std::format( "{} cannot view a value of type {}", ci->decl->name,
+							                   type_name( first_t ) ) );
+						}
+						auto const int64 = prog.types.get( "Int64" );
+						for( std::size_t i = 1; i < call.params.size( ); ++i ) {
+							require_convertible( check_expr( *call.params[i], int64 ), int64, ci->decl->name );
+						}
+						if( is_already_bit_view or is_contiguous_view_src ) {
+							fail_if( is_mut_req and not first_ci->is_mutable_view,
+							         "Cannot make a MutableBitView from a read-only view" );
+						} else {
+							fail_if( not is_lasting( call.params[0].get( ) ),
+							         std::format( "Cannot make a {} of a temporary value; store it in a VAR first",
+							                      ci->decl->name ) );
+							if( is_mut_req ) {
+								auto const *root = lvalue_root( *call.params[0] );
+								fail_if( not root or dynamic_cast<ASTNodeStatementConst const *>( root ) or
+								           constant_root( *call.params[0] ),
+								         "Cannot make a MutableBitView of a CONST value" );
+								if( auto const *param = dynamic_cast<ASTNodeStatementFunctionParam const *>( root );
+								    param and not param->is_mutable ) {
+									fail( std::format( "Cannot make a MutableBitView of read-only parameter {}",
+									                   param->name ) );
+								}
+								fail_if( view_call( call.params[0].get( ) ),
+								         "Cannot make a MutableBitView of std.sys.view" );
+							}
+							auto const *cur = strip_brackets( call.params[0].get( ) );
+							while( cur ) {
+								if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( cur ); id ) {
+									if( auto const *vd = dynamic_cast<ASTNodeStatementVar const *>( id->declaration );
+									    vd and vd->is_cache ) {
+										fail( std::format( "Cannot make a {} of a CACHE VAR", ci->decl->name ) );
+									}
+									break;
+								}
+								if( auto const *ma = dynamic_cast<ASTNodeExpressionMemberAccess const *>( cur ); ma ) {
+									if( ma->declaration and ma->declaration->is_cache ) {
+										fail( std::format( "Cannot make a {} of a CACHE VAR", ci->decl->name ) );
+									}
+									cur = strip_brackets( ma->object.get( ) );
+								} else if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( cur ); ix ) {
+									cur = strip_brackets( ix->target.get( ) );
+								} else {
+									break;
+								}
+							}
+						}
+						auto rest = daw::vector<ASTNodeExpressionPtr>( );
+						for( std::size_t i = 1; i < call.params.size( ); ++i ) {
+							rest.push_back( std::move( call.params[i] ) );
+						}
+						auto mc = daw::make_unique<ASTNodeExpressionMethodCall>(
+						  std::move( call.params[0] ), is_mut_req ? "__mutable_bit_view" : "__bit_view",
+						  std::move( rest ) );
+						mc->line = call.line;
+						mc->file = call.file;
+						mc->is_view_create = true;
+						mc->is_mutable_view_create = is_mut_req;
+						mc->checked_type = t;
+						call.params.clear( );
+						call.object_call = std::move( mc );
+						return t;
+					}
+				}
 				return check_construct( call, *ci );
 			}
 			if( is_vector( t ) ) {

@@ -321,6 +321,77 @@ namespace daw::basically::compile {
 				if( m->is_mutable_view_create and check::is_array( obj_t ) ) {
 					own_elements( obj_t, obj_ptr );
 				}
+				if( ( vci.decl->name == "std.BitView" or vci.decl->name == "std.MutableBitView" ) and
+				    ast::is_system( vci.decl->file ) ) {
+					llvm::Value *base_ptr = nullptr;
+					llvm::Value *base_bit_offset = builder.getInt64( 0 );
+					llvm::Value *total_bits = nullptr;
+					auto const type_bits = [&]( check::TypePtr et ) -> std::uint64_t {
+						return module->getDataLayout( ).getTypeAllocSize( llvm_type( et ) ).getFixedValue( ) * 8U;
+					};
+					if( oci and ast::is_system( oci->decl->file ) and
+					    ( oci->decl->name == "std.BitView" or oci->decl->name == "std.MutableBitView" ) ) {
+						base_ptr = builder.CreateLoad( ptr_ty, member_address( obj_ptr, oci->members[0] ), "bview.data" );
+						base_bit_offset =
+						  builder.CreateLoad( builder.getInt64Ty( ), member_address( obj_ptr, oci->members[1] ), "bview.off" );
+						total_bits =
+						  builder.CreateLoad( builder.getInt64Ty( ), member_address( obj_ptr, oci->members[2] ), "bview.cnt" );
+					} else if( oci and ast::is_system( oci->decl->file ) and oci->decl->name == "std.DynamicBitset" ) {
+						ast::ASTNodeStatementFunctionUser const *data_fn = nullptr;
+						ast::ASTNodeStatementFunctionUser const *size_fn = nullptr;
+						std::string_view const wanted_data = m->is_mutable_view_create ? "__DataMut" : "__Data";
+						for( auto const *mf : oci->methods ) {
+							if( mf->name == wanted_data and mf->params.empty( ) ) {
+								data_fn = mf;
+							} else if( mf->name == "size" and mf->params.empty( ) ) {
+								size_fn = mf;
+							}
+						}
+						base_ptr = call( *data_fn, { }, obj_ptr );
+						total_bits = call( *size_fn, { }, obj_ptr );
+					} else if( oci and ast::is_system( oci->decl->file ) and
+					           oci->decl->name.starts_with( "std.Bitset(" ) ) {
+						base_ptr = member_address( obj_ptr, oci->members[0] );
+						total_bits = builder.getInt64( type_bits( oci->members[0]->checked_type ) );
+					} else if( oci and oci->is_view and oci->is_contiguous_view ) {
+						base_ptr = builder.CreateLoad( ptr_ty, member_address( obj_ptr, oci->members[0] ), "view.data" );
+						auto *elem_count =
+						  builder.CreateLoad( builder.getInt64Ty( ), member_address( obj_ptr, oci->members[1] ), "view.total" );
+						total_bits = builder.CreateMul( elem_count, builder.getInt64( type_bits( oci->view_element_type ) ) );
+					} else if( check::is_array( obj_t ) or check::is_fixed_array( obj_t ) ) {
+						base_ptr = array_data( obj_t, obj_ptr );
+						auto *elem_count = array_size( obj_t, obj_ptr );
+						auto const elem_t = prog->types.element_of( obj_t );
+						total_bits = builder.CreateMul( elem_count, builder.getInt64( type_bits( elem_t ) ) );
+					} else {
+						base_ptr = obj_ptr;
+						total_bits = builder.getInt64( type_bits( obj_t ) );
+					}
+					auto *start = m->params.empty( ) ? builder.getInt64( 0 )
+					                                 : generate_as( *m->params[0], int64_type( ) );
+					trap_if( builder.CreateICmpUGT( start, total_bits ), "view.range",
+					         "bit view from %lld out of range for size %lld", { start, total_bits } );
+					auto *rest = builder.CreateSub( total_bits, start );
+					auto *count = m->params.size( ) < 2 ? rest
+					                                    : generate_as( *m->params[1], int64_type( ) );
+					if( m->params.size( ) >= 2 ) {
+						trap_if( builder.CreateICmpUGT( count, rest ), "view.range",
+						         "bit view of %lld bits from %lld out of range for size %lld",
+						         { count, start, total_bits } );
+					}
+					auto *abs_bit = builder.CreateAdd( base_bit_offset, start );
+					auto *byte_shift = builder.CreateLShr( abs_bit, builder.getInt64( 3 ) );
+					auto *norm_off = builder.CreateAnd( abs_bit, builder.getInt64( 7 ) );
+					auto *is_empty = builder.CreateICmpEQ( count, builder.getInt64( 0 ) );
+					auto *shifted_ptr = builder.CreateGEP( builder.getInt8Ty( ), base_ptr, byte_shift );
+					auto *final_ptr = builder.CreateSelect(
+					  is_empty, llvm::ConstantPointerNull::get( ptr_ty ), shifted_ptr );
+					auto *final_off = builder.CreateSelect( is_empty, builder.getInt64( 0 ), norm_off );
+					builder.CreateStore( final_ptr, member_address( dest, vci.members[0] ) );
+					builder.CreateStore( final_off, member_address( dest, vci.members[1] ) );
+					builder.CreateStore( count, member_address( dest, vci.members[2] ) );
+					return;
+				}
 				if( vci.is_contiguous_view ) {
 					// 16-byte { data_ptr, count } layout (fits in 2 registers)
 					if( not( oci and oci->is_view ) and arr_rank >= 2 ) {

@@ -175,6 +175,48 @@ endfunction
 * A bit that does not exist is a precondition violation
 * `std.is_unsigned_integer( T )` is the condition on `T`, and can be used in other classes and functions
 
+#### Dynamic Bitsets and Bit Views
+`import std.bitset` also provides `std.DynamicBitset` (a dynamically sized bit container), `std.BitView` (a read-only, non-escaping view over an arbitrary bit range), and `std.MutableBitView` (an exclusive writable, non-escaping view over an arbitrary bit range). Bit `0` is the machine LSB of byte/word `0`, and `as String` formats bits in sequence order (bit `0` first).
+
+```basic
+import std.bitset
+
+function Main( ) as Int32
+	var bs = std.DynamicBitset( "1011001" )
+	bs.append_field( 4, &HB as UInt64 )
+	std.io.println( "{} ones={}", bs, bs.count_ones( ) )
+
+	var word = &H00FF00FFu
+	scope
+		var mv = std.MutableBitView( word, 4, 12 )
+		mv.flip( )
+	endscope
+	std.io.println( "{:#x}", word )
+	return 0
+endfunction
+```
+
+* **Explicit view construction only** (no implicit conversions and no methods added to other types):
+  * `std.BitView( src [, start [, count]] )` and `std.MutableBitView( src [, start [, count]] )`
+  * Qualifying sources: `std.DynamicBitset`, `std.Bitset( of T )`, individual scalars or 1-D arrays/fixed arrays/views (`T`, `T[]`, `T[const N]`, `View( of T[] )`, `MutableView( of T[] )`) where `T` is `Int8`..`Int128`, `UInt8`..`UInt128`, `Byte`, or `Char8`, plus `std.Char8View` (read-only) and existing `BitView` / `MutableBitView`. For `String`, construct a `Char8View` or `Char8[]` first.
+  * `BitView` and `MutableBitView` follow the same compile-time non-escaping and borrow-locking rules as `View` and `MutableView`.
+* **Container operations (`std.DynamicBitset`)**:
+  * Constructors: `DynamicBitset()`, `DynamicBitset( count, initial = false )`, `DynamicBitset( bit_view )`, `DynamicBitset( binary_string )`, `std.dynamic_bitset_from_bytes_le( bytes )`, `std.dynamic_bitset_from_bytes_be( bytes )`
+  * Sizing & sequence: `size()`, `is_empty()`, `capacity()`, `reserve( bits )`, `resize( count, fill = false )`, `clear()`, `append( bit )`, `pop()`, `append_bits( src )`, `append_field( count, value )`, `insert( index, bit )`, `remove( index, count = 1 )`, `to_bytes_le()`, `to_bytes_be()`
+  * Value bitwise operators: `&`, `|`, `^`, `!`, `<<`, `>>`
+* **View slicing (`BitView`, `MutableBitView`)**: `sub_view( pos [, count] )`, `remove_prefix( n = 1 )`, `remove_suffix( n = 1 )`, `pop_front()`, `pop_back()`
+* **Shared read operations & algorithms** (`DynamicBitset`, `BitView`, `MutableBitView`):
+  * Access & fields: `b[i]`, `front()`, `back()`, `get_field( first, count )`, `get_field_le( first, count )`, `get_field_be( first, count )`
+  * Counts & predicates: `count()` / `count_ones()`, `count_zeros()`, `any()`, `none()`, `all()`, `count_leading_zeros()`, `count_leading_ones()`, `count_trailing_zeros()`, `count_trailing_ones()`
+  * Searching & iteration: `find_first_one( start = 0 )`, `find_first_zero( start = 0 )`, `find_last_one()`, `find_last_zero()`, `find_run_of_ones( len, start = 0 )`, `find_run_of_zeros( len, start = 0 )`, `find_pattern( pat, start = 0 )`, `each_one( work )`, `each_zero( work )`, `foreach`
+  * Succinct indexing: `rank_ones( pos )`, `rank_zeros( pos )`, `select_one( k )`, `select_zero( k )`
+  * Set queries & fused popcount: `is_subset_of`, `is_proper_subset_of`, `is_superset_of`, `intersects`, `is_disjoint`, `hamming_distance`, `count_and`, `count_or`, `count_xor`, `count_and_not`, `mismatch`
+  * Comparison & hashing: `=`, `<>`, `<=>`, `<`, `<=`, `>`, `>=`, `compare`, `hash()`, `as String`
+* **Shared in-place mutations** (`DynamicBitset`, `MutableBitView`):
+  * `b[i] = val`, `set( i )`, `reset( i )`, `flip( i )`, `set_bits( ... )`, `set()`, `reset()`, `flip()`, `fill( val )`
+  * `set_field( first, count, value )`, `set_field_le( first, count, value )`, `set_field_be( first, count, value )`, `reverse_bytes()`, `reverse_bits_in_bytes()`
+  * `and_with`, `or_with`, `xor_with`, `and_not_with`, `copy_from`, `swap_ranges`, `reverse()`, `rotate_left( n )`, `rotate_right( n )`, `shift_left( n )`, `shift_right( n )`, `next_combination()`
+
 ### Hash Maps
 After `import std.hash_map`, `std.HashMap( of K, V )` finds a value by its key.  `std.HashSet( of T )` is only the keys.  Neither has an order
 
