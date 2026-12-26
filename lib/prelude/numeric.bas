@@ -508,48 +508,50 @@ namespace std.numeric
 		return 0
 	endfunction
 
+	unsafe function __WriteDoubleShortestGenHandle( dst as Handle, limit as Int64, value as Float64 ) as std.numeric.FormatResult
+		if limit >= 33 then
+			return std.numeric.FormatResult( std.__zmij.write_double_shortest_gen( std.sys.mutable_view( Char8, dst, limit ), value ), std.numeric.FormatResult.written )
+		endif
+		var n = std.__zmij.write_double_shortest_small( std.sys.mutable_view( Char8, dst, limit ), value, false )
+		if n < 0 then
+			return std.numeric.FormatResult( 0, std.numeric.FormatResult.buffer_too_small )
+		endif
+		return std.numeric.FormatResult( n, std.numeric.FormatResult.written )
+	endfunction
+
+	unsafe function __WriteFloatShortestGenHandle( dst as Handle, limit as Int64, value as Float32 ) as std.numeric.FormatResult
+		if limit >= 24 then
+			return std.numeric.FormatResult( std.__zmij.write_float_shortest_gen( std.sys.mutable_view( Char8, dst, limit ), value ), std.numeric.FormatResult.written )
+		endif
+		var n = std.__zmij.write_float_shortest_small( std.sys.mutable_view( Char8, dst, limit ), value, false )
+		if n < 0 then
+			return std.numeric.FormatResult( 0, std.numeric.FormatResult.buffer_too_small )
+		endif
+		return std.numeric.FormatResult( n, std.numeric.FormatResult.written )
+	endfunction
+
 	' Writes value into units (or bytes) starting at start, without using the
 	' locale.  A start past the end is a precondition violation.  When the
 	' result does not fit in the remaining elements, ok() is false and status is
 	' buffer_too_small
 	unsafe function to_chars( units as Char8[] mutable, value as Float64, start as Int64 = 0 ) as std.numeric.FormatResult
 		Pre( start >= 0 and start <= units.size( ), "start {} out of range for size {}", start, units.size( ) )
-		var limit = units.size( ) - start
-		var n = std.__zmij.write_double_to_handle( std.sys.offset( std.sys.handle_to( units ), start ), limit, value, 0, -1 )
-		if n < 0 then
-			return std.numeric.FormatResult( 0, std.numeric.FormatResult.buffer_too_small )
-		endif
-		return std.numeric.FormatResult( n, std.numeric.FormatResult.written )
+		return std.numeric.__WriteDoubleShortestGenHandle( std.sys.offset( std.sys.handle_to( units ), start ), units.size( ) - start, value )
 	endfunction
 
 	unsafe function to_chars( units as Char8[] mutable, value as Float32, start as Int64 = 0 ) as std.numeric.FormatResult
 		Pre( start >= 0 and start <= units.size( ), "start {} out of range for size {}", start, units.size( ) )
-		var limit = units.size( ) - start
-		var n = std.__zmij.write_float_to_handle( std.sys.offset( std.sys.handle_to( units ), start ), limit, value, 0, -1 )
-		if n < 0 then
-			return std.numeric.FormatResult( 0, std.numeric.FormatResult.buffer_too_small )
-		endif
-		return std.numeric.FormatResult( n, std.numeric.FormatResult.written )
+		return std.numeric.__WriteFloatShortestGenHandle( std.sys.offset( std.sys.handle_to( units ), start ), units.size( ) - start, value )
 	endfunction
 
 	unsafe function to_chars( bytes as Byte[] mutable, value as Float64, start as Int64 = 0 ) as std.numeric.FormatResult
 		Pre( start >= 0 and start <= bytes.size( ), "start {} out of range for size {}", start, bytes.size( ) )
-		var limit = bytes.size( ) - start
-		var n = std.__zmij.write_double_to_handle( std.sys.offset( std.sys.handle_to( bytes ), start ), limit, value, 0, -1 )
-		if n < 0 then
-			return std.numeric.FormatResult( 0, std.numeric.FormatResult.buffer_too_small )
-		endif
-		return std.numeric.FormatResult( n, std.numeric.FormatResult.written )
+		return std.numeric.__WriteDoubleShortestGenHandle( std.sys.offset( std.sys.handle_to( bytes ), start ), bytes.size( ) - start, value )
 	endfunction
 
 	unsafe function to_chars( bytes as Byte[] mutable, value as Float32, start as Int64 = 0 ) as std.numeric.FormatResult
 		Pre( start >= 0 and start <= bytes.size( ), "start {} out of range for size {}", start, bytes.size( ) )
-		var limit = bytes.size( ) - start
-		var n = std.__zmij.write_float_to_handle( std.sys.offset( std.sys.handle_to( bytes ), start ), limit, value, 0, -1 )
-		if n < 0 then
-			return std.numeric.FormatResult( 0, std.numeric.FormatResult.buffer_too_small )
-		endif
-		return std.numeric.FormatResult( n, std.numeric.FormatResult.written )
+		return std.numeric.__WriteFloatShortestGenHandle( std.sys.offset( std.sys.handle_to( bytes ), start ), bytes.size( ) - start, value )
 	endfunction
 
 	unsafe function to_chars( units as Char8[] mutable, value as Float64, format as std.numeric.CharsFormat, precision as Int64 = -1, start as Int64 = 0 ) as std.numeric.FormatResult
@@ -846,42 +848,22 @@ namespace std.numeric
 	' MutableView overloads (Char8[] and Byte[])
 	unsafe function to_chars( view as MutableView( of Char8[] ), value as Float64, start as Int64 = 0 ) as std.numeric.FormatResult
 		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
-		var limit = view.size( ) - start
-		var n = std.__zmij.write_double_to_handle( std.sys.offset( view.__Data( ), start ), limit, value, 0, -1 )
-		if n < 0 then
-			return std.numeric.FormatResult( 0, std.numeric.FormatResult.buffer_too_small )
-		endif
-		return std.numeric.FormatResult( n, std.numeric.FormatResult.written )
+		return std.numeric.__WriteDoubleShortestGenHandle( std.sys.offset( view.__Data( ), start ), view.size( ) - start, value )
 	endfunction
 
 	unsafe function to_chars( view as MutableView( of Char8[] ), value as Float32, start as Int64 = 0 ) as std.numeric.FormatResult
 		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
-		var limit = view.size( ) - start
-		var n = std.__zmij.write_float_to_handle( std.sys.offset( view.__Data( ), start ), limit, value, 0, -1 )
-		if n < 0 then
-			return std.numeric.FormatResult( 0, std.numeric.FormatResult.buffer_too_small )
-		endif
-		return std.numeric.FormatResult( n, std.numeric.FormatResult.written )
+		return std.numeric.__WriteFloatShortestGenHandle( std.sys.offset( view.__Data( ), start ), view.size( ) - start, value )
 	endfunction
 
 	unsafe function to_chars( view as MutableView( of Byte[] ), value as Float64, start as Int64 = 0 ) as std.numeric.FormatResult
 		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
-		var limit = view.size( ) - start
-		var n = std.__zmij.write_double_to_handle( std.sys.offset( view.__Data( ), start ), limit, value, 0, -1 )
-		if n < 0 then
-			return std.numeric.FormatResult( 0, std.numeric.FormatResult.buffer_too_small )
-		endif
-		return std.numeric.FormatResult( n, std.numeric.FormatResult.written )
+		return std.numeric.__WriteDoubleShortestGenHandle( std.sys.offset( view.__Data( ), start ), view.size( ) - start, value )
 	endfunction
 
 	unsafe function to_chars( view as MutableView( of Byte[] ), value as Float32, start as Int64 = 0 ) as std.numeric.FormatResult
 		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
-		var limit = view.size( ) - start
-		var n = std.__zmij.write_float_to_handle( std.sys.offset( view.__Data( ), start ), limit, value, 0, -1 )
-		if n < 0 then
-			return std.numeric.FormatResult( 0, std.numeric.FormatResult.buffer_too_small )
-		endif
-		return std.numeric.FormatResult( n, std.numeric.FormatResult.written )
+		return std.numeric.__WriteFloatShortestGenHandle( std.sys.offset( view.__Data( ), start ), view.size( ) - start, value )
 	endfunction
 
 	unsafe function to_chars( view as MutableView( of Char8[] ), value as Float64, format as std.numeric.CharsFormat, precision as Int64 = -1, start as Int64 = 0 ) as std.numeric.FormatResult

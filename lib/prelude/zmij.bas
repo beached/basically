@@ -648,10 +648,7 @@ namespace std.__zmij
 		readonly var q10 = std.simd.mul_high( z16, std.simd.UInt16x8( 6554 ) )
 		readonly var bcd = std.bit_cast( std.simd.UInt8x16, z16.add_wrapped( q10.mul_wrapped( 246 as UInt16 ) ) )
 		readonly var mask = std.simd.bits( bcd > std.simd.UInt8x16( 0 ) ) as UInt64
-		var dig_len = 0
-		if mask <> 0u then
-			dig_len = 16 - ( mask.count_trailing_zeros( ) as Int64 )
-		endif
+		readonly var dig_len = 16 - ( ( mask | 65536u ).count_trailing_zeros( ) as Int64 )
 		return std.__zmij.Bcd16( bcd | std.simd.UInt8x16( 48 ), dig_len )
 	endfunction
 
@@ -782,9 +779,8 @@ namespace std.__zmij
 
 	' Writes 16-17 ASCII digits (raw unshifted UInt8x16 + last_ch) into dst (size >= 32), returning bytes written
 	function format_double_digits( dst as MutableView( of Char8[] ), raw_vec as std.simd.UInt8x16, last_ch as Char8, num_digits as Int64, dec_exp as Int64, extra as Int64, force_sci as Boolean ) as Int64
-		if dst.size( ) < 32 then
-			return -1
-		endif
+		Pre( dst.size( ) >= 32 )
+		Pre( num_digits >= 1 and num_digits <= 17 )
 		readonly var fixed_limit = 20 + std.simd.select( num_digits > 16, 1, 0 )
 		readonly var idx = dec_exp + 4
 		if not force_sci and UInt64.from_wrapped( idx ) < UInt64.from_wrapped( fixed_limit ) then
@@ -796,20 +792,16 @@ namespace std.__zmij
 			dst[sp + 16] = raw_vec[0] as Char8
 			dst[( std.__zmij.data.fixed_data[idx].point_pos & ( 31 as UInt8 ) ) as Int64] = 46 as Char8
 			dst[sp + 15 + ( ( std.__zmij.data.fixed_data[idx].last_delta[extra] & ( 3 as UInt8 ) ) as Int64 )] = last_ch
-			var di = std.simd.select( num_digits > 1, num_digits - 1, 0 )
-			di = std.simd.select( di > 16, 16, di )
-			return sp + ( std.__zmij.data.fixed_data[idx].end_pos[di] as Int64 )
+			return sp + ( std.__zmij.data.fixed_data[idx].end_pos[num_digits - 1] as Int64 )
 		endif
 
 		' Scientific: reverse raw_vec and store at dst + extra so first digit always lands at dst[1]
 		readonly var ordered = std.simd.shuffle( raw_vec, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0 )
 		std.simd.store( ordered, dst, extra )
 		dst[extra + 16] = last_ch
-		readonly var lead_ch = std.simd.select( extra = 0, raw_vec[14], raw_vec[15] ) as Char8
-		dst[0] = lead_ch
+		dst[0] = dst[1]
 		dst[1] = 46 as Char8
-		var exp_pos = num_digits + std.simd.select( num_digits > 1, 1, 0 )
-		exp_pos = std.simd.select( exp_pos < 0, 0, std.simd.select( exp_pos > 20, 20, exp_pos ) )
+		readonly var exp_pos = num_digits + std.simd.select( num_digits > 1, 1, 0 )
 		readonly var exp_data = std.__zmij.data.exp_strings[dec_exp + 325]
 		std.__zmij.store8_mv( dst, exp_pos, exp_data )
 		return exp_pos + ( ( exp_data >> 56 ) as Int64 )
@@ -906,9 +898,7 @@ namespace std.__zmij
 	endfunction
 
 	function write_double_shortest_gen( dst as MutableView( of Char8[] ), value as Float64 ) as Int64
-		if dst.size( ) < 33 then
-			return -1
-		endif
+		Pre( dst.size( ) >= 33 )
 		readonly var bits = std.bit_cast( UInt64, value )
 		readonly var raw_exp = ( ( bits >> 52 ) & &H7ffu ) as Int64
 		var bin_sig = bits & &Hfffffffffffffu
@@ -1060,9 +1050,7 @@ namespace std.__zmij
 	endfunction
 
 	function write_float_shortest_gen( dst as MutableView( of Char8[] ), value as Float32 ) as Int64
-		if dst.size( ) < 24 then
-			return -1
-		endif
+		Pre( dst.size( ) >= 24 )
 		readonly var bits = std.bit_cast( UInt32, value ) as UInt64
 		readonly var raw_exp = ( ( bits >> 23 ) & &Hffu ) as Int64
 		var bin_sig = bits & &H7fffffu
@@ -1809,6 +1797,46 @@ namespace std.__zmij
 		return w.count
 	endfunction
 
+	noinline function write_double_shortest_small( dst as MutableView( of Char8[] ), value as Float64, force_sci as Boolean ) as Int64
+		readonly var limit = dst.size( )
+		var tmp as Char8[const 36]
+		var total as Int64
+		if force_sci then
+			total = std.__zmij.write_double_shortest( tmp.mutable_view( 0, 36 ), value, true )
+		else
+			total = std.__zmij.write_double_shortest_gen( tmp.mutable_view( 0, 36 ), value )
+		endif
+		if total > limit then
+			return -1
+		endif
+		var i = 0
+		while i < total
+			dst[i] = tmp[i]
+			i += 1
+		wend
+		return total
+	endfunction
+
+	noinline function write_float_shortest_small( dst as MutableView( of Char8[] ), value as Float32, force_sci as Boolean ) as Int64
+		readonly var limit = dst.size( )
+		var tmp as Char8[const 24]
+		var total as Int64
+		if force_sci then
+			total = std.__zmij.write_float_shortest( tmp.mutable_view( 0, 24 ), value, true )
+		else
+			total = std.__zmij.write_float_shortest_gen( tmp.mutable_view( 0, 24 ), value )
+		endif
+		if total > limit then
+			return -1
+		endif
+		var i = 0
+		while i < total
+			dst[i] = tmp[i]
+			i += 1
+		wend
+		return total
+	endfunction
+
 	function write_double( dst as MutableView( of Char8[] ), value as Float64, fmt_kind as Int64, precision as Int64 ) as Int64
 		readonly var limit = dst.size( )
 		if precision < 0 then
@@ -1820,32 +1848,12 @@ namespace std.__zmij
 				if limit >= 33 then
 					return std.__zmij.write_double_shortest_gen( dst, value )
 				endif
-				var tmp as Char8[const 36]
-				var total = std.__zmij.write_double_shortest_gen( tmp.mutable_view( 0, 36 ), value )
-				if total > limit then
-					return -1
-				endif
-				var i = 0
-				while i < total
-					dst[i] = tmp[i]
-					i += 1
-				wend
-				return total
+				return std.__zmij.write_double_shortest_small( dst, value, false )
 			endif
 			if limit >= 33 then
 				return std.__zmij.write_double_shortest( dst, value, true )
 			endif
-			var tmp as Char8[const 36]
-			var total = std.__zmij.write_double_shortest( tmp.mutable_view( 0, 36 ), value, true )
-			if total > limit then
-				return -1
-			endif
-			var i = 0
-			while i < total
-				dst[i] = tmp[i]
-				i += 1
-			wend
-			return total
+			return std.__zmij.write_double_shortest_small( dst, value, true )
 		endif
 		readonly var bits = std.bit_cast( UInt64, value )
 		return std.__zmij.write_precise( dst, ( bits >> 63 ) <> 0u, ( ( bits >> 52 ) & &H7ffu ) as Int64, bits & &Hfffffffffffffu, 2047, 1075, 52, 1u << 52, precision, fmt_kind )
@@ -1862,32 +1870,12 @@ namespace std.__zmij
 				if limit >= 24 then
 					return std.__zmij.write_float_shortest_gen( dst, value )
 				endif
-				var tmp as Char8[const 24]
-				var total = std.__zmij.write_float_shortest_gen( tmp.mutable_view( 0, 24 ), value )
-				if total > limit then
-					return -1
-				endif
-				var i = 0
-				while i < total
-					dst[i] = tmp[i]
-					i += 1
-				wend
-				return total
+				return std.__zmij.write_float_shortest_small( dst, value, false )
 			endif
 			if limit >= 24 then
 				return std.__zmij.write_float_shortest( dst, value, true )
 			endif
-			var tmp as Char8[const 24]
-			var total = std.__zmij.write_float_shortest( tmp.mutable_view( 0, 24 ), value, true )
-			if total > limit then
-				return -1
-			endif
-			var i = 0
-			while i < total
-				dst[i] = tmp[i]
-				i += 1
-			wend
-			return total
+			return std.__zmij.write_float_shortest_small( dst, value, true )
 		endif
 		readonly var bits = std.bit_cast( UInt32, value ) as UInt64
 		return std.__zmij.write_precise( dst, ( bits >> 31 ) <> 0u, ( ( bits >> 23 ) & &Hffu ) as Int64, bits & &H7fffffu, 255, 150, 23, 1u << 23, precision, fmt_kind )
