@@ -119,6 +119,7 @@ x86/
 [Bb]in/
 [Bb]uild[Ll]og.*
 [Dd]ebug*/
+!/tests/debugger/
 [Dd]ebug/
 [Dd]ebugPS/
 [Dd]ebugPublic/
