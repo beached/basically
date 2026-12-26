@@ -127,6 +127,20 @@ namespace daw::basically::check::detail {
 		}
 		if( auto const *m = dynamic_cast<ASTNodeExpressionMethodCall const *>( n ); m ) {
 			find_uses( m->object.get( ), false, moving, uses, defined );
+			if( not m->dispatch_targets.empty( ) ) {
+				each( m->params, [&]( std::size_t i ) {
+					if( i == 0 ) {
+						return false;
+					}
+					for( auto const *t : m->dispatch_targets ) {
+						if( not copied_into( t, i - 1 ) ) {
+							return false;
+						}
+					}
+					return true;
+				} );
+				return;
+			}
 			switch( m->array_method ) {
 			case ArrayMethod::None:
 				each( m->params, [&]( std::size_t i ) { return copied_into( m->target, i ); } );
@@ -598,6 +612,9 @@ namespace daw::basically::check::detail {
 			each( m->params );
 			add_calls( m->target, out );
 			defaults( m->target, m->params.size( ) );
+			for( auto const *t : m->dispatch_targets ) {
+				add_calls( t, out );
+			}
 			return;
 		}
 		if( auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( n ); op ) {

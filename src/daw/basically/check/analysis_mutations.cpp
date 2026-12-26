@@ -402,6 +402,22 @@ namespace daw::basically::check::detail {
 						}
 					}
 				}
+			} else if( e->checked_type ) {
+				if( auto const dt_it = prog.classes.find( e->checked_type );
+				    dt_it != prog.classes.end( ) and dt_it->second.is_dispatch_table ) {
+					for( auto const *hlc : prog.lambdas_in( e->checked_type ) ) {
+						auto const it = lambda_made_in.find( hlc->decl );
+						if( it != lambda_made_in.end( ) and it->second == &self ) {
+							for( auto const &c : hlc->captures ) {
+								auto const is_of_root = of_memory ? handle_of( c.source.get( ), root, self )
+								                                  : changed_root( c.source.get( ), self ) == root;
+								if( is_of_root and lambda_changes( *hlc, c.decl.get( ) ) ) {
+									return true;
+								}
+							}
+						}
+					}
+				}
 			}
 		}
 		auto any = [&]( auto const &nodes ) {
@@ -487,6 +503,17 @@ namespace daw::basically::check::detail {
 			       passes_mutable( c->target, c->params, root, self );
 		}
 		if( auto const *c = dynamic_cast<ASTNodeExpressionMethodCall const *>( n ); c ) {
+			if( not c->dispatch_targets.empty( ) ) {
+				auto forwarded = std::vector<ASTNodeExpression const *>( );
+				for( std::size_t i = 1; i < c->params.size( ); ++i ) {
+					forwarded.push_back( c->params[i].get( ) );
+				}
+				for( auto const *t : c->dispatch_targets ) {
+					if( passes_mutable( t, forwarded, root, self ) ) {
+						return true;
+					}
+				}
+			}
 			bool const changes_object =
 			  changes_self( c->target ) or ( not of_memory and changes_array( c->array_method ) );
 			auto const on_root = [&] {

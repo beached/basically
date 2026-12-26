@@ -353,6 +353,15 @@ namespace daw::basically::compile {
 		void define_lambda_functions( check::TypePtr t );
 		/// Makes a lambda in dest: where each variable it captures is
 		void build_lambda( ast::ASTNodeExpressionLambda const &l, llvm::Value *dest );
+		/// Makes a dispatch table in dest: each handler macro in place
+		void build_dispatch_table( ast::ASTNodeExpressionFunctionCall const &c, llvm::Value *dest );
+		/// Emits an indirectbr dispatch call d( index, args... )
+		[[nodiscard]] llvm::Value *emit_dispatch_call( ast::ASTNodeExpressionMethodCall const &m,
+		                                               llvm::Value *sret = nullptr );
+		/// Emits a loop-threaded indirectbr dispatch loop (one indirectbr per handler)
+		void emit_dispatch_loop( ast::ASTNodeExpressionMethodCall const &m,
+		                         ast::ASTNodeExpression const *break_cond,
+		                         bool cond_is_dispatch_result );
 		/// In a lambda's function: each capture refers to where its object says
 		void load_captures( ast::ASTNodeStatementFunctionUser const &f );
 		/// Whether a value of the type refers to variables: a lambda that captures

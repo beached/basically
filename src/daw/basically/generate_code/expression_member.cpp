@@ -34,6 +34,9 @@ namespace daw::basically::ast {
 		if( checked_type and check::is_object( checked_type ) ) {
 			return state.object_temporary( *this );
 		}
+		if( not dispatch_targets.empty( ) ) {
+			return state.emit_dispatch_call( *this, nullptr );
+		}
 		if( array_method != ArrayMethod::None ) {
 			return state.array_method( *this, nullptr );
 		}

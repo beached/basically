@@ -455,6 +455,9 @@ namespace daw::basically::check::detail {
 		if( function_alias( call.identifier ) == "std.compile.read_file" ) {
 			return check_compile_read_file( call );
 		}
+		if( function_alias( call.identifier ) == "std.make_dispatch_table" ) {
+			return check_make_dispatch_table( call );
+		}
 		if( function_alias( call.identifier ) == "std.target.has" ) {
 			auto const *feature = call.params.size( ) == 1
 			                        ? dynamic_cast<ASTNodeExpressionValueString *>( call.params[0].get( ) )
@@ -870,10 +873,72 @@ namespace daw::basically::check::detail {
 	}
 	/// Whether a name refers to a variable, parameter, CONST or member, which
 	/// hides a type of the same name
-	/// Whether a class's objects can be called: it has an OPERATOR ()
+	/// Whether a class's objects can be called: it has an OPERATOR () or is a
+	/// dispatch table
 	bool checker::has_call_operator( class_info const &ci ) {
-		return std::any_of( ci.methods.begin( ), ci.methods.end( ),
+		return ci.is_dispatch_table or
+		       std::any_of( ci.methods.begin( ), ci.methods.end( ),
 		                    []( auto const *f ) { return f->name == "()"; } );
+	}
+	/// std.make_dispatch_table( h0, h1, ... ): creates a non-escaping local
+	/// dispatch table of macro lambdas
+	TypePtr checker::check_make_dispatch_table( ASTNodeExpressionFunctionCall &call ) {
+		fail_if( not ctx, "std.make_dispatch_table can only be used inside a function" );
+		fail_if( call.params.empty( ), "std.make_dispatch_table needs at least one MACRO handler" );
+		auto handler_types = std::vector<TypePtr>( );
+		handler_types.reserve( call.params.size( ) );
+		for( std::size_t i = 0; i < call.params.size( ); ++i ) {
+			auto const t = check_expr( *call.params[i], nullptr );
+			auto const *hci = t ? class_of( t ) : nullptr;
+			fail_if( not hci or not hci->is_lambda or hci->methods.empty( ) or
+			           not hci->methods.front( )->is_macro,
+			         std::format( "std.make_dispatch_table handler {} must be a MACRO lambda, not {}",
+			                      i, t ? type_name( t ) : std::string( "void" ) ) );
+			handler_types.push_back( t );
+		}
+		auto const loc_line = call.line ? call.line : impl::error_location.line;
+		auto const loc_file = call.line ? call.file : impl::error_location.file;
+		auto name = ast::is_prelude( loc_file )
+		              ? std::format( "dispatch table at prelude line {}", loc_line )
+		            : ast::is_system( loc_file )
+		              ? std::format( "dispatch table at {} line {}",
+		                             options->files->unit_of( loc_file ).name, loc_line )
+		              : "dispatch table at " + line_name( loc_line, loc_file );
+		auto const count = ++lambdas_on_line[name];
+		if( count > 1 ) {
+			name += std::format( " #{}", count );
+		}
+		auto c = daw::make_unique<ASTNodeStatementClass>( name );
+		c->line = call.line;
+		c->file = call.file;
+		c->enclosing = class_around( );
+		for( std::size_t i = 0; i < handler_types.size( ); ++i ) {
+			auto m = daw::make_unique<ASTNodeStatementVar>(
+			  daw::make_unique<ASTNodeIdentifier>( std::format( "_h{}", i ) ),
+			  ASTNodeExpressionTypeNamePtr( ) );
+			m->line = call.line;
+			m->file = call.file;
+			m->checked_type = handler_types[i];
+			c->append_variable( std::move( m ) );
+		}
+		auto &decl = *c;
+		prog.function_classes.push_back( std::move( c ) );
+		register_class( decl );
+		auto const t = find_type( decl.name, 0 );
+		auto &ci = prog.classes.at( t );
+		ci.is_dispatch_table = true;
+		collect_class( ci );
+		member_states[&ci] = CheckState::Done;
+		for( std::size_t i = 0; i < ci.members.size( ); ++i ) {
+			ci.members[i]->checked_type = handler_types[i];
+			ensure_lifetime( *class_of( handler_types[i] ), false );
+		}
+		ci.has_default_constructor = false;
+		(void)compute_needs_destroy( ci );
+		ci.copyable = false;
+		ci.not_copyable_reason = "a dispatch table cannot be copied";
+		call.is_dispatch_table_create = true;
+		return t;
 	}
 	/// The lambda class a function belongs to, or null
 	class_info const *checker::lambda_class_of( ASTNodeStatementFunctionUser const &f ) const {

@@ -157,6 +157,9 @@ namespace daw::basically::ast {
 		/// True for an implicit view conversion in a call argument, where a
 		/// temporary lives for the duration of the call and cannot escape
 		bool allow_temp_view = false;
+		/// For a call of a dispatch table d( index, args... ): the resolved
+		/// handler macro functions, one per table entry
+		std::vector<ASTNodeStatementFunctionUser const *> dispatch_targets{ };
 		/// For a method of an array that is written in the prelude, such as
 		/// sort( ), the call of its function, set by the checking pass.  It has
 		/// the object and the arguments, and everything after checking uses it in

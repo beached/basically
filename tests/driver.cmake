@@ -371,6 +371,20 @@ if( content MATCHES "@\"(square[(]|lambda at line [0-9]+[.][(][)])" )
 	message( FATAL_ERROR "A macro remains callable in the IR" )
 endif()
 
+# Dispatch tables lower to indirectbr jump tables and expand all macro handlers.
+execute_process( COMMAND "${COMPILER}" --emit-llvm -O2 -o dispatch_table.ll
+                         "${CMAKE_CURRENT_LIST_DIR}/programs/dispatch_table.bas"
+                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "Could not compile dispatch_table.bas" )
+endif()
+expect_in( dispatch_table.ll "indirectbr ptr" )
+expect_in( dispatch_table.ll "blockaddress(" )
+file( READ "${WORK_DIR}/dispatch_table.ll" content )
+if( content MATCHES "@\"lambda at line [0-9]+[.][(][)]" )
+	message( FATAL_ERROR "A dispatch table macro handler remains callable in the IR" )
+endif()
+
 # Contracts keep a real check on one side and a bare unreachable on the other.
 foreach( level IN ITEMS 0 2 )
 	execute_process( COMMAND "${COMPILER}" --emit-llvm -O${level} -fno-inline -o contracts.ll

@@ -1295,6 +1295,9 @@ namespace daw::basically::check::detail {
 			fail_if( p->method == "()" and not has_call_operator( *ci ),
 			         std::format( "A {} cannot be called, as CLASS {} has no OPERATOR ()", type_name( t ),
 			                      ci->decl->name ) );
+			if( p->method == "()" and ci->is_dispatch_table ) {
+				return check_dispatch_call( *ci, *p );
+			}
 			take_type_args( p->params, p->type_args );
 			auto args = std::vector<ASTNodeExpression *>( );
 			for( auto &a : p->params ) {
@@ -1447,6 +1450,56 @@ namespace daw::basically::check::detail {
 			check_musttail_call( e );
 		}
 		return t;
+	}
+	/// d( index, args... ): checks a dispatch table call
+	TypePtr checker::check_dispatch_call( class_info &ci, ASTNodeExpressionMethodCall &m ) {
+		fail_if( m.params.empty( ), "A dispatch table call needs an index as its first argument" );
+		auto const idx_t = check_expr( *m.params[0], nullptr );
+		auto const table_size = ci.members.size( );
+		if( is_enum( idx_t ) ) {
+			number_enum( *idx_t->enum_decl );
+			auto const &values = idx_t->enum_decl->values;
+			auto seen = std::vector<bool>( values.size( ), false );
+			for( auto const &v : values ) {
+				fail_if( v.number < 0 or static_cast<std::size_t>( v.number ) >= values.size( ) or
+				           seen[static_cast<std::size_t>( v.number )],
+				         std::format( "Dispatch table index ENUM {} must have contiguous values 0..{}",
+				                      type_name( idx_t ), values.size( ) - 1 ) );
+				seen[static_cast<std::size_t>( v.number )] = true;
+			}
+			fail_if( values.size( ) > table_size,
+			         std::format( "ENUM {} has {} values, but dispatch table only has {} handlers",
+			                      type_name( idx_t ), values.size( ), table_size ) );
+		} else {
+			fail_if( not is_integer( idx_t ),
+			         std::format( "Dispatch table index must be an integer or contiguous ENUM, not {}",
+			                      idx_t ? type_name( idx_t ) : std::string( "void" ) ) );
+		}
+		auto args = std::vector<ASTNodeExpression *>( );
+		for( std::size_t i = 1; i < m.params.size( ); ++i ) {
+			args.push_back( m.params[i].get( ) );
+		}
+		m.dispatch_targets.clear( );
+		m.dispatch_targets.reserve( table_size );
+		TypePtr result_t = nullptr;
+		for( std::size_t i = 0; i < table_size; ++i ) {
+			auto *hci = class_of( ci.members[i]->checked_type );
+			auto const *target = resolve_method( *hci, "()", args, m.type_args );
+			fail_if( not target->is_macro,
+			         std::format( "Dispatch table handler {} must be a MACRO", i ) );
+			m.dispatch_targets.push_back( target );
+			if( i == 0 ) {
+				result_t = target->checked_result_type;
+			} else {
+				fail_if( target->checked_result_type != result_t,
+				         std::format( "Dispatch table handler {} returns {}, expected {}",
+				                      i,
+				                      target->checked_result_type ? type_name( target->checked_result_type )
+				                                                  : std::string( "void" ),
+				                      result_t ? type_name( result_t ) : std::string( "void" ) ) );
+			}
+		}
+		return result_t;
 	}
 	/// std.optimization.noinline( e ) / std.optimization.inline( e ): e has to
 	/// call a function, and the mark moves to the node that makes the call

@@ -309,7 +309,8 @@ namespace daw::basically::compile {
 				return false;
 			}
 			auto const &ci = it->second;
-			if( ci.is_mutable_view or ( ci.is_lambda and not ci.captures.empty( ) ) ) {
+			if( ci.is_mutable_view or ci.is_dispatch_table or
+			    ( ci.is_lambda and not ci.captures.empty( ) ) ) {
 				return false;
 			}
 			return std::all_of( ci.members.begin( ), ci.members.end( ), [&]( auto const *m ) {

@@ -472,7 +472,7 @@ namespace daw::basically::check::detail {
 			return is_non_escaping( prog.types.element_of( t ), seen );
 		}
 		if( auto const *ci = class_of( t ); ci ) {
-			if( ci->is_view ) {
+			if( ci->is_view or ci->is_dispatch_table ) {
 				return true;
 			}
 			if( ci->is_lambda ) {

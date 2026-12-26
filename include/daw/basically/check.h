@@ -96,6 +96,9 @@ namespace daw::basically::check {
 		/// The local CONSTs its function names.  They have no storage, so there is
 		/// nothing to capture
 		std::vector<ast::ASTNodeStatementConst const *> constants{ };
+		/// For a dispatch table made by std.make_dispatch_table: non-escaping
+		/// local class whose members are the macro handlers
+		bool is_dispatch_table = false;
 	};
 
 	/// Something that compiles but is likely a mistake, and where it is

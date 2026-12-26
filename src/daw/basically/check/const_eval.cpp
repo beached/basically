@@ -575,6 +575,9 @@ namespace daw::basically::check::detail {
 			if( ci.is_lambda ) {
 				return "a lambda cannot be a constant";
 			}
+			if( ci.is_dispatch_table ) {
+				return "a dispatch table cannot be a constant";
+			}
 			if( ci.decl->layout == ClassLayout::Union ) {
 				return std::format( "CLASS {} is LAYOUT UNION, which cannot be a constant", type_name( t ) );
 			}

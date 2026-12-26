@@ -342,6 +342,10 @@ namespace daw::basically::compile {
 			return;
 		}
 		if( auto const *c = dynamic_cast<ast::ASTNodeExpressionFunctionCall const *>( &e ); c ) {
+			if( c->is_dispatch_table_create ) {
+				build_dispatch_table( *c, dest );
+				return;
+			}
 			if( c->embedded_file ) {
 				build_embedded_file( *c->embedded_file, dest );
 				return;
@@ -389,6 +393,10 @@ namespace daw::basically::compile {
 		if( auto const *m = dynamic_cast<ast::ASTNodeExpressionMethodCall const *>( &e ); m ) {
 			if( m->object_call ) {
 				generate_into( *m->object_call, dest );
+				return;
+			}
+			if( not m->dispatch_targets.empty( ) ) {
+				(void)emit_dispatch_call( *m, dest );
 				return;
 			}
 			if( m->is_view_create ) {
