@@ -27,10 +27,52 @@ namespace daw::basically::check::detail {
 		}
 		if( not ctx->infer_result ) {
 			auto r_t = check_expr( *r.expression, f.checked_result_type );
+			if( r.is_tail_return ) {
+				if( not r_t and not f.checked_result_type ) {
+					r.gives_nothing = true;
+					ctx->saw_return_without_value = true;
+					return;
+				}
+				fail_if( r_t != f.checked_result_type,
+				         std::format( "TAIL_RETURN requires exact return type match: "
+				                      "caller returns {} but callee returns {}",
+				                      type_name( f.checked_result_type ), type_name( r_t ) ) );
+				return;
+			}
 			if( apply_implicit_conversion( r.expression, f.checked_result_type, false ) ) {
 				r_t = r.expression->checked_type;
 			}
 			require_convertible( r_t, f.checked_result_type, "RETURN" );
+			return;
+		}
+		if( r.is_tail_return ) {
+			auto t = check_expr( *r.expression, f.checked_result_type );
+			if( not t ) {
+				fail_if( f.checked_result_type != nullptr,
+				         "Some RETURN statements give a value and others do not" );
+				r.gives_nothing = true;
+				ctx->saw_return_without_value = true;
+				return;
+			}
+			fail_if( ctx->saw_return_without_value,
+			         "Some RETURN statements give a value and others do not" );
+			if( not f.owner and f.name == "Main" ) {
+				auto const int32 = prog.types.get( "Int32" );
+				fail_if( t != int32,
+				         std::format( "TAIL_RETURN requires exact return type match: "
+				                      "Main returns Int32 but callee returns {}",
+				                      type_name( t ) ) );
+				f.checked_result_type = int32;
+				return;
+			}
+			if( not f.checked_result_type ) {
+				f.checked_result_type = t;
+				return;
+			}
+			fail_if( t != f.checked_result_type,
+			         std::format( "Without a result type, every RETURN must give the same "
+			                      "type: {} and {}",
+			                      type_name( f.checked_result_type ), type_name( t ) ) );
 			return;
 		}
 		fail_if( ctx->saw_return_without_value,
@@ -831,7 +873,13 @@ namespace daw::basically::check::detail {
 		return false;
 	}
 	void checker::check_try( ASTNodeStatementTry &t ) {
+		if( ctx ) {
+			++ctx->try_depth;
+		}
 		check_stmt( *t.body );
+		if( ctx ) {
+			--ctx->try_depth;
+		}
 		auto seen = std::set<TypePtr>( );
 		bool catches_all = false;
 		for( auto &c : t.catches ) {

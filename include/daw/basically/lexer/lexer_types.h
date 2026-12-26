@@ -88,6 +88,7 @@ namespace daw::basically {
 		Step,
 		String,
 		Switch,
+		TailReturn,
 		Then,
 		Throw,
 		To,

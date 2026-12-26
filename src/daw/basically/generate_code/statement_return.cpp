@@ -16,6 +16,15 @@
 namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *ast::ASTNodeStatementReturn::generate_code(
 	  compile::generate_code_state &state ) const {
+		if( is_tail_return ) {
+			auto const t = state.current_function->checked_result_type;
+			if( t and check::is_object( t ) ) {
+				state.generate_into( *expression, state.current_sret );
+			} else {
+				(void)expression->generate_code( state );
+			}
+			return nullptr;
+		}
 		if( gives_nothing ) {
 			(void)expression->generate_code( state );
 		}

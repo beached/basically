@@ -52,6 +52,7 @@ namespace daw::basically::ast {
 			return state.inline_contract_getter( *target, args, state.object_address( *object, false ) );
 		}
 		return state.call( *target, args, state.object_address( *object, target->mutates_me ), nullptr,
-		                   state.root_of( *object ), is_noinline_call, is_always_inline_call );
+		                   state.root_of( *object ), is_noinline_call, is_always_inline_call,
+		                   is_musttail_call );
 	}
 } // namespace daw::basically::ast

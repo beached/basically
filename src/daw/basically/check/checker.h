@@ -79,6 +79,8 @@ namespace daw::basically::check::detail {
 		/// The CATCH blocks being checked, innermost last, for THROW without a
 		/// value
 		std::vector<ASTNodeCatch const *> catches{ };
+		/// Depth of enclosing TRY bodies, where musttail cannot bypass CATCH
+		std::size_t try_depth = 0;
 	};
 
 	[[nodiscard]] inline bool is_one_of( std::string_view name,
@@ -1476,9 +1478,18 @@ namespace daw::basically::check::detail {
 		};
 		std::map<std::pair<ASTNodeExpression const *, TypePtr>, checked_expression> checked_expressions{ };
 		TypePtr check_expr( ASTNodeExpression &e, TypePtr hint );
-		/// std.optimization.noinline( e ): e has to call a function, and the
-		/// mark moves to the node that makes the call
+		/// std.optimization.noinline( e ) / std.optimization.inline( e ): e has to
+		/// call a function, and the mark moves to the node that makes the call
 		void mark_noinline_call( ASTNodeExpression &e );
+		/// TAIL_RETURN call: verifies caller/callee compatibility and moves the
+		/// musttail mark to the call node
+		void check_musttail_call( ASTNodeExpression &e );
+		struct musttail_call_site {
+			ASTNodeStatementFunctionUser const *caller;
+			ASTNodeStatementFunctionUser const *callee;
+			impl::source_location where;
+		};
+		std::vector<musttail_call_site> musttail_calls{ };
 		/// A Handle is unsafe: it can only be used in an UNSAFE function
 		void require_unsafe_for( TypePtr t ) const;
 		// ************************************************************

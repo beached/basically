@@ -741,6 +741,16 @@ namespace daw::basically::check::detail {
 				                      type_name( *thrown.begin( ) ) ) );
 			}
 		}
+		for( auto const &site : musttail_calls ) {
+			bool const caller_throws = prog.throws.contains( site.caller );
+			bool const callee_throws = prog.throws.contains( site.callee );
+			if( caller_throws != callee_throws ) {
+				auto const here = impl::location_scope( site.where.line, site.where.file );
+				fail( std::format( "TAIL_RETURN requires caller ({}) and callee ({}) "
+				                   "to both throw or neither throw",
+				                   site.caller->name, site.callee->name ) );
+			}
+		}
 	}
 	/// Finds the moves of one function.  Gives whether it made a parameter
 	/// owned, which can make more moves in the functions that call it

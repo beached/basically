@@ -41,7 +41,8 @@ namespace daw::basically::compile {
 	llvm::Value *generate_code_state::call_with( ast::ASTNodeStatementFunctionUser const &f,
 	                                             std::vector<llvm::Value *> const &arguments,
 	                                             llvm::Value *me, llvm::Value *sret,
-	                                             bool owned, bool never_inline, bool always_inline ) {
+	                                             bool owned, bool never_inline, bool always_inline,
+	                                             bool must_tail ) {
 		if( std::string_view( f.intrinsic ).starts_with( "llvm." ) ) {
 			// Called where it is used, so that arguments LLVM needs as constants
 			// are constants
@@ -136,6 +137,19 @@ namespace daw::basically::compile {
 			            ? llvm_type( f.checked_result_type )
 			            : nullptr;
 			return t ? llvm::PoisonValue::get( t ) : nullptr;
+		}
+		if( must_tail ) {
+			auto *made = builder.CreateCall( functions.at( &f ), values );
+			made->setTailCallKind( llvm::CallInst::TCK_MustTail );
+			if( never_inline ) {
+				made->addFnAttr( llvm::Attribute::NoInline );
+			}
+			if( made->getType( )->isVoidTy( ) ) {
+				builder.CreateRetVoid( );
+			} else {
+				builder.CreateRet( made );
+			}
+			return nullptr;
 		}
 		auto const saved_old = capture_contract_old( f, &arguments, me );
 		auto *made = builder.CreateCall( functions.at( &f ), values );

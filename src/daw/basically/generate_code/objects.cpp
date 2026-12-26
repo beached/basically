@@ -383,7 +383,7 @@ namespace daw::basically::compile {
 			}
 			(void)call( *c->target, arguments( c->params ),
 			            c->target->owner ? current_me : nullptr, dest, current_function, c->is_noinline_call,
-			            c->is_always_inline_call );
+			            c->is_always_inline_call, c->is_musttail_call );
 			return;
 		}
 		if( auto const *m = dynamic_cast<ast::ASTNodeExpressionMethodCall const *>( &e ); m ) {
@@ -587,7 +587,8 @@ namespace daw::basically::compile {
 			}
 			(void)call( *m->target, arguments( m->params ),
 			            object_address( *m->object, m->target->mutates_me ), dest,
-			            root_of( *m->object ), m->is_noinline_call, m->is_always_inline_call );
+			            root_of( *m->object ), m->is_noinline_call, m->is_always_inline_call,
+			            m->is_musttail_call );
 			return;
 		}
 		if( auto const *ix = dynamic_cast<ast::ASTNodeExpressionIndex const *>( &e );

@@ -1443,6 +1443,9 @@ namespace daw::basically::check::detail {
 		if( e.is_noinline_call or e.is_always_inline_call ) {
 			mark_noinline_call( e );
 		}
+		if( e.is_musttail_call ) {
+			check_musttail_call( e );
+		}
 		return t;
 	}
 	/// std.optimization.noinline( e ) / std.optimization.inline( e ): e has to
@@ -1488,6 +1491,98 @@ namespace daw::basically::check::detail {
 		} else {
 			node->is_noinline_call = true;
 		}
+	}
+	/// TAIL_RETURN e: verifies caller/callee compatibility and moves the
+	/// musttail mark to the call node
+	void checker::check_musttail_call( ASTNodeExpression &e ) {
+		fail_if( e.is_always_inline_call,
+		         "TAIL_RETURN cannot be combined with std.optimization.inline" );
+		fail_if( not ctx, "TAIL_RETURN can only be used inside a function" );
+		auto &caller = *ctx->function;
+		fail_if( caller.is_constructor or caller.is_destructor,
+		         "TAIL_RETURN cannot be used in a constructor or destructor" );
+		fail_if( ctx->try_depth > 0, "TAIL_RETURN cannot be used inside a TRY block" );
+		fail_if( std::ranges::any_of( caller.contracts, []( auto const &c ) { return c.post; } ),
+		         "TAIL_RETURN cannot be used in a function with a Post contract" );
+		fail_if( caller.owner and caller.owner->invariant_fn and
+		           not caller.is_destructor and caller.access != Access::Private and caller.mutates_me,
+		         "TAIL_RETURN cannot be used in a method that checks class invariants on exit" );
+		auto *node = &e;
+		ASTNodeStatementFunction const *target = nullptr;
+		ASTNodeExpressionFunctionCall *fn_call = nullptr;
+		ASTNodeExpressionMethodCall *meth_call = nullptr;
+		while( node ) {
+			if( auto *b = dynamic_cast<ASTNodeExpressionBracketed *>( node ); b ) {
+				node = b->expression.get( );
+			} else if( auto *f = dynamic_cast<ASTNodeExpressionFunctionCall *>( node ); f ) {
+				if( not f->object_call ) {
+					fn_call = f;
+					target = f->is_contract_old ? nullptr : f->target;
+					break;
+				}
+				node = f->object_call.get( );
+			} else if( auto *m = dynamic_cast<ASTNodeExpressionMethodCall *>( node ); m ) {
+				if( not m->object_call ) {
+					meth_call = m;
+					target = m->target;
+					break;
+				}
+				node = m->object_call.get( );
+			} else if( auto *call = dynamic_cast<ASTNodeExpressionCall *>( node ); call ) {
+				node = call->object_call.get( );
+			} else {
+				break;
+			}
+		}
+		auto const *user_target = dynamic_cast<ASTNodeStatementFunctionUser const *>( target );
+		fail_if( not user_target or not user_target->intrinsic.empty( ),
+		         "TAIL_RETURN needs a call of a Basically function or method" );
+		fail_if( user_target->is_macro,
+		         "TAIL_RETURN cannot call a MACRO, which is always expanded" );
+		fail_if( user_target->is_constructor or user_target->is_destructor,
+		         "TAIL_RETURN cannot call a constructor or destructor" );
+		// Check live locals in scope for non-trivial destructors
+		for( auto const &sc : ctx->scopes ) {
+			for( auto const &[name, decl] : sc.names ) {
+				if( auto const *v = dynamic_cast<ASTNodeStatementVar const *>( decl ); v ) {
+					fail_if( v->checked_type and has_lifetime( v->checked_type ),
+					         std::format( "TAIL_RETURN cannot be used while local '{}' "
+					                      "(of type {}) needs destruction before returning",
+					                      name, type_name( v->checked_type ) ) );
+				}
+			}
+		}
+		// Check that no caller local is passed to a mutable (by-ref) parameter
+		auto is_caller_local = [&]( ASTNode const *root ) -> bool {
+			if( not root ) {
+				return false;
+			}
+			if( dynamic_cast<ASTNodeStatementVar const *>( root ) or
+			    dynamic_cast<ASTNodeStatementLoopForEach const *>( root ) ) {
+				return true;
+			}
+			if( auto const *param = dynamic_cast<ASTNodeStatementFunctionParam const *>( root );
+			    param and not param->is_mutable ) {
+				return true;
+			}
+			return false;
+		};
+		auto const &call_args = fn_call ? fn_call->params : meth_call->params;
+		for( std::size_t i = 0; i < call_args.size( ) and i < user_target->params.size( ); ++i ) {
+			auto const &param = *user_target->params[i];
+			if( param.is_mutable ) {
+				fail_if( is_caller_local( lvalue_root( *call_args[i] ) ),
+				         std::format( "TAIL_RETURN cannot pass a local variable to "
+				                      "mutable parameter '{}'",
+				                      param.name ) );
+			}
+		}
+		if( meth_call and user_target->mutates_me ) {
+			fail_if( is_caller_local( lvalue_root( *meth_call->object ) ),
+			         "TAIL_RETURN cannot call a mutating method on a local variable" );
+		}
+		node->is_musttail_call = true;
+		musttail_calls.push_back( musttail_call_site{ ctx->function, user_target, impl::error_location } );
 	}
 	/// A Handle is unsafe: it can only be used in an UNSAFE function
 	void checker::require_unsafe_for( TypePtr t ) const {

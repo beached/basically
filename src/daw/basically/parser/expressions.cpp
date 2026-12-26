@@ -636,6 +636,7 @@ namespace daw::basically::parser::detail {
 		case LexTypes::StartOfFile:
 		case LexTypes::Step:
 		case LexTypes::Switch:
+		case LexTypes::TailReturn:
 		case LexTypes::Then:
 		case LexTypes::Throw:
 		case LexTypes::To:
@@ -790,6 +791,7 @@ namespace daw::basically::parser::detail {
 			case LexTypes::Step:
 			case LexTypes::String:
 			case LexTypes::Switch:
+			case LexTypes::TailReturn:
 			case LexTypes::Then:
 			case LexTypes::Throw:
 			case LexTypes::To:

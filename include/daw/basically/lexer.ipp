@@ -124,6 +124,7 @@ namespace daw::basically::lexer {
 		  { "RETURN", LexTypes::Return },
 		  { "STEP", LexTypes::Step },
 		  { "SWITCH", LexTypes::Switch },
+		  { "TAIL_RETURN", LexTypes::TailReturn },
 		  { "THEN", LexTypes::Then },
 		  { "THROW", LexTypes::Throw },
 		  { "TO", LexTypes::To },

@@ -529,6 +529,18 @@ namespace daw::basically::parser::detail {
 		expect_end_of_statement( lex_parts );
 		return daw::make_unique<ast::ASTNodeStatementReturn>( std::move( value ) );
 	}
+	/// TAIL_RETURN call.  TAIL_RETURN has been consumed
+	[[nodiscard]] ast::ASTNodePtr
+	parse_statement_tail_return( lexer_range &lex_parts, parser_state &state ) {
+		daw_fail_if( lex_parts[0].type == LexTypes::EndOfLine or
+		               lex_parts[0].type == LexTypes::EndOfFile,
+		             "TAIL_RETURN needs a call expression" );
+		auto value = parse_expression<LexTypes::EndOfLine, LexTypes::EndOfFile>(
+		  lex_parts, state );
+		expect_end_of_statement( lex_parts );
+		value->is_musttail_call = true;
+		return daw::make_unique<ast::ASTNodeStatementReturn>( std::move( value ), true );
+	}
 	/// An assignment, target = expression, or an expression such as a call
 	[[nodiscard]] ast::ASTNodePtr
 	parse_statement_expression( lexer_range &lex_parts, parser_state &state ) {
@@ -747,6 +759,9 @@ namespace daw::basically::parser::detail {
 		case LexTypes::Return:
 			lex_parts.remove_prefix( );
 			return parse_statement_return( lex_parts, state );
+		case LexTypes::TailReturn:
+			lex_parts.remove_prefix( );
+			return parse_statement_tail_return( lex_parts, state );
 		case LexTypes::Switch:
 			lex_parts.remove_prefix( );
 			return parse_statement_switch( lex_parts, state );

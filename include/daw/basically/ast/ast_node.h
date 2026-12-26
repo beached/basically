@@ -50,9 +50,11 @@ namespace daw::basically::ast {
 		/// ignored
 		bool is_discarded = false;
 		/// For a call written std.optimization.noinline( call ), which is never
-		/// inlined, or std.optimization.inline( call ), which is always inlined
+		/// inlined, std.optimization.inline( call ), which is always inlined, or
+		/// std.optimization.musttail( call ), which must be a tail call
 		bool is_noinline_call = false;
 		bool is_always_inline_call = false;
+		bool is_musttail_call = false;
 
 		explicit ASTNode( ) = default;
 		constexpr virtual ~ASTNode( ) = default;
@@ -111,6 +113,7 @@ namespace daw::basically::ast {
 		copy->is_discarded = p->is_discarded;
 		copy->is_noinline_call = p->is_noinline_call;
 		copy->is_always_inline_call = p->is_always_inline_call;
+		copy->is_musttail_call = p->is_musttail_call;
 		auto *typed = dynamic_cast<T *>( copy.get( ) );
 		daw_fail_if( not typed, "Clone produced a different kind of node" );
 		(void)copy.release( );

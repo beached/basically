@@ -715,6 +715,52 @@ namespace daw::basically::compile {
 			}
 			return true;
 		};
+		// Collect functions connected by musttail calls so caller and callee
+		// always share the same calling convention (required by LLVM verifier).
+		auto musttail_adj = std::map<llvm::Function *, std::vector<llvm::Function *>>( );
+		for( auto &f : *module ) {
+			if( f.isDeclaration( ) ) {
+				continue;
+			}
+			for( auto &bb : f ) {
+				for( auto &inst : bb ) {
+					if( auto *ci = llvm::dyn_cast<llvm::CallInst>( &inst );
+					    ci and ci->isMustTailCall( ) ) {
+						if( auto *callee = ci->getCalledFunction( ); callee ) {
+							musttail_adj[&f].push_back( callee );
+							musttail_adj[callee].push_back( &f );
+						}
+					}
+				}
+			}
+		}
+		auto musttail_force_c = std::set<llvm::Function *>( );
+		auto musttail_visited = std::set<llvm::Function *>( );
+		for( auto const &[start, _] : musttail_adj ) {
+			if( musttail_visited.contains( start ) ) {
+				continue;
+			}
+			auto component = std::vector<llvm::Function *>{ start };
+			musttail_visited.insert( start );
+			bool needs_c = false;
+			for( std::size_t idx = 0; idx < component.size( ); ++idx ) {
+				auto *cur = component[idx];
+				if( cur->isDeclaration( ) or not cur->hasLocalLinkage( ) or
+				    not direct_calls_only( *cur ) ) {
+					needs_c = true;
+				}
+				for( auto *next : musttail_adj[cur] ) {
+					if( musttail_visited.insert( next ).second ) {
+						component.push_back( next );
+					}
+				}
+			}
+			if( needs_c ) {
+				for( auto *cur : component ) {
+					musttail_force_c.insert( cur );
+				}
+			}
+		}
 		for( auto &f : *module ) {
 			if( f.isIntrinsic( ) ) {
 				continue;
@@ -734,8 +780,11 @@ namespace daw::basically::compile {
 			// Internal functions that are only ever called directly do not need the
 			// C ABI.  Cold returning helpers preserve most registers so hot callers
 			// do not spill around slow paths; other internal functions use fastcc
-			if( f.hasLocalLinkage( ) and direct_calls_only( f ) ) {
-				auto const cc = ( preserve_most_ok and f.hasFnAttribute( llvm::Attribute::Cold ) and
+			if( f.hasLocalLinkage( ) and direct_calls_only( f ) and
+			    not musttail_force_c.contains( &f ) ) {
+				bool const in_musttail = musttail_adj.contains( &f );
+				auto const cc = ( not in_musttail and preserve_most_ok and
+				                  f.hasFnAttribute( llvm::Attribute::Cold ) and
 				                  not f.doesNotReturn( ) )
 				                  ? llvm::CallingConv::PreserveMost
 				                  : llvm::CallingConv::Fast;
