@@ -691,19 +691,18 @@ namespace std.__zmij
 	function to_decimal_double( bin_sig as UInt64, raw_exp as Int64, regular as Boolean ) as std.__zmij.ShortestDec
 		readonly var bin_exp = raw_exp - 1075
 		if not regular then
-			var dec_exp = std.__zmij.compute_dec_exp( bin_exp, false )
+			readonly var dec_exp = std.__zmij.compute_dec_exp( bin_exp, false )
 			readonly var exp_shift = std.__zmij.compute_exp_shift( bin_exp, dec_exp + 1 )
-			var idx = -dec_exp - 1 + 307
-			var p = std.__zmij.data.pow10[idx]
-			var p_hi = ( p >> 64 ) as UInt64
-			var p_lo = UInt64.from_wrapped( p )
+			readonly var idx = -dec_exp - 1 + 307
+			readonly var p = std.__zmij.data.pow10[idx]
+			readonly var p_hi = ( p >> 64 ) as UInt64
+			readonly var p_lo = UInt64.from_wrapped( p )
 			readonly var frac_shift = exp_shift + 52
-			var fractional = ( p_hi << frac_shift ) | ( p_lo >> ( 64 - frac_shift ) )
-			var half_ulp = p_hi >> ( 1 - exp_shift )
-			var integral = half_ulp >> 11
-			var round_up = half_ulp > ( UInt64.Max - fractional )
-			var round_down = ( half_ulp >> 1 ) > fractional
-			integral += std.simd.select( round_up, 1u, 0u )
+			readonly var fractional = ( p_hi << frac_shift ) | ( p_lo >> ( 64 - frac_shift ) )
+			readonly var half_ulp = p_hi >> ( 1 - exp_shift )
+			readonly var round_up = half_ulp > ( UInt64.Max - fractional )
+			readonly var round_down = ( half_ulp >> 1 ) > fractional
+			readonly var integral = ( half_ulp >> 11 ) + std.simd.select( round_up, 1u, 0u )
 			var digit = ( ( ( fractional as UInt128 ) * 10u + ( ( 1u << 63 ) - 1u ) as UInt128 ) >> 64 ) as Int64
 			readonly var lo = ( ( ( fractional.sub_wrapped( half_ulp >> 1 ) as UInt128 ) * 10u ) >> 64 ) as Int64 + 1
 			if digit < lo then
@@ -722,13 +721,12 @@ namespace std.__zmij
 		readonly var prod_hi = ( prod >> 64 ) as UInt64
 		readonly var prod_lo = UInt64.from_wrapped( prod )
 
-		var integral = prod_hi >> 9
 		readonly var fractional = ( prod_hi << 55 ) | ( prod_lo >> 9 )
 		readonly var even = 1u - ( bin_sig & 1u )
 		readonly var half_ulp = p_hi.shr_wrapped( 10 - shift ) + even
 		readonly var round_up = fractional.add_wrapped( half_ulp ) < fractional
 		readonly var round_down = half_ulp > fractional
-		integral += std.simd.select( round_up, 1u, 0u )
+		readonly var integral = ( prod_hi >> 9 ) + std.simd.select( round_up, 1u, 0u )
 		readonly var offset = std.__zmij.data.digit_offsets[( ( prod_hi >> 5 ) & 15u ) as Int64]
 		readonly var digit = ( fractional.add_wrapped( offset ) >> 60 ) as Int64
 		return std.__zmij.ShortestDec( integral, dec_exp, digit, not round_up and not round_down )
@@ -738,15 +736,14 @@ namespace std.__zmij
 	function to_decimal_float( bin_sig as UInt64, raw_exp as Int64, regular as Boolean ) as std.__zmij.ShortestDec
 		readonly var bin_exp = raw_exp - 150
 		if not regular then
-			var dec_exp = std.__zmij.compute_dec_exp( bin_exp, false )
+			readonly var dec_exp = std.__zmij.compute_dec_exp( bin_exp, false )
 			readonly var exp_shift = std.__zmij.compute_exp_shift( bin_exp, dec_exp + 1 )
-			var p_hi = ( std.__zmij.data.pow10[-dec_exp - 1 + 307] >> 64 ) as UInt64
-			var fractional = p_hi << ( exp_shift + 23 )
-			var half_ulp = p_hi >> ( 1 - exp_shift )
-			var integral = half_ulp >> 40
-			var round_up = half_ulp > ( UInt64.Max - fractional )
-			var round_down = ( half_ulp >> 1 ) > fractional
-			integral += std.simd.select( round_up, 1u, 0u )
+			readonly var p_hi = ( std.__zmij.data.pow10[-dec_exp - 1 + 307] >> 64 ) as UInt64
+			readonly var fractional = p_hi << ( exp_shift + 23 )
+			readonly var half_ulp = p_hi >> ( 1 - exp_shift )
+			readonly var round_up = half_ulp > ( UInt64.Max - fractional )
+			readonly var round_down = ( half_ulp >> 1 ) > fractional
+			readonly var integral = ( half_ulp >> 40 ) + std.simd.select( round_up, 1u, 0u )
 			var digit = ( ( ( fractional as UInt128 ) * 10u + ( ( 1u << 63 ) - 1u ) as UInt128 ) >> 64 ) as Int64
 			readonly var lo = ( ( ( fractional.sub_wrapped( half_ulp >> 1 ) as UInt128 ) * 10u ) >> 64 ) as Int64 + 1
 			if digit < lo then
@@ -760,13 +757,12 @@ namespace std.__zmij
 		readonly var p_hi = ( std.__zmij.data.pow10[-dec_exp - 1 + 307] >> 64 ) as UInt64
 		readonly var prod = ( ( ( p_hi as UInt128 ) * ( bin_sig.shl_wrapped( shift ) as UInt128 ) ) >> 64 ) as UInt64
 
-		var integral = prod >> 32
 		readonly var fractional = UInt32.from_wrapped( prod )
 		readonly var even = 1u - ( bin_sig & 1u )
 		readonly var half_ulp = UInt32.from_wrapped( p_hi.shr_wrapped( 65 - shift ) + even )
 		readonly var round_up = fractional.add_wrapped( half_ulp ) < fractional
 		readonly var round_down = half_ulp > fractional
-		integral += std.simd.select( round_up, 1u, 0u )
+		readonly var integral = ( prod >> 32 ) + std.simd.select( round_up, 1u, 0u )
 		readonly var offset = std.__zmij.data.float_digit_offsets[( fractional >> 28 ) as Int64]
 		readonly var digit = ( fractional.add_wrapped( offset ) >> 28 ) as Int64
 		return std.__zmij.ShortestDec( integral, dec_exp, digit, not round_up and not round_down )
