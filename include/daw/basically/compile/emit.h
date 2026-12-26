@@ -25,6 +25,26 @@ namespace daw::basically::compile {
 	/// How x86 assembly is written, as with -fasm=att and -fasm=intel
 	enum class AsmSyntax { ATT, Intel };
 
+	/// Which register spills to warn about, as with --warn-spills
+	enum class WarnSpills { None, Loops, All };
+
+	/// A register spill remark from LLVM's register allocator
+	struct register_spill {
+		/// Source file and line of the loop or function, when known
+		std::string path{ };
+		std::uint32_t line = 0;
+		/// Enclosing function's source file, line, and display name, when known
+		std::string function_path{ };
+		std::uint32_t function_line = 0;
+		std::string function_name{ };
+		/// True when the spills are inside a loop rather than function-wide
+		bool in_loop = false;
+		std::uint64_t spills = 0;
+		std::uint64_t reloads = 0;
+		std::uint64_t folded_spills = 0;
+		std::uint64_t folded_reloads = 0;
+	};
+
 	struct emit_options {
 		OutputKind kind = OutputKind::Executable;
 		OptimizeLevel optimize = OptimizeLevel::O0;
@@ -63,6 +83,10 @@ namespace daw::basically::compile {
 		/// Called when the optimized program always stops at a precondition
 		/// violation or an uncaught error, before anything is written
 		std::function<void( certain_violation const & )> on_certain_violation{ };
+		/// Whether to warn about register spills during code generation
+		WarnSpills warn_spills = WarnSpills::None;
+		/// Called for each register spill remark when warn_spills is not None
+		std::function<void( register_spill const & )> on_register_spill{ };
 	};
 
 	/// The target's CPU and operating system, for std.target.arch and

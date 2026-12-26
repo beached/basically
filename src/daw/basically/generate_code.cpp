@@ -561,8 +561,8 @@ namespace daw::basically::compile {
 		if( not options.data_layout.empty( ) ) {
 			state.module->setDataLayout( options.data_layout );
 		}
-		if( options.debug ) {
-			state.debug_begin( options.source_paths );
+		if( options.debug or options.debug_locations ) {
+			state.debug_begin( options.source_paths, not options.debug );
 		}
 		// Declare every function first, so that calls can come before
 		// definitions and functions can be recursive

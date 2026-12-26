@@ -133,18 +133,21 @@ namespace daw::basically::compile {
 		std::vector<llvm::DIFile *> debug_files{ };
 		/// The function being generated, when it has debug information
 		llvm::DISubprogram *debug_function = nullptr;
+		/// True when only source locations are emitted for backend diagnostics
+		bool debug_locations_only = false;
 		std::map<check::TypePtr, llvm::DIType *> debug_types{ };
 
 		/// Starts debug information for the program in path
-		void debug_begin( std::vector<std::string> const &paths );
+		void debug_begin( std::vector<std::string> const &paths, bool locations_only = false );
 		/// Gives a function debug information, and makes it the current one
 		void debug_begin_function( ast::ASTNodeStatementFunctionUser const &f,
 		                           llvm::Function *func );
 		/// Code generated after this has no source location, as in a function
 		/// the compiler makes
 		void debug_end_function( );
-		/// Starts the debug information of C's main, at Main's line
-		void debug_begin_entry( llvm::Function *func, std::uint32_t line );
+		/// Starts the debug information of C's main or an export wrapper
+		void debug_begin_entry( llvm::Function *func, std::uint32_t line,
+		                        ast::SourceFile file = ast::SourceFile::Program );
 		/// Code generated after this is at node's line
 		void debug_location( ast::ASTNode const &node );
 		void debug_line( std::uint32_t line );

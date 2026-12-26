@@ -18,6 +18,9 @@ namespace daw::basically::compile {
 	struct compile_options {
 		/// Debug information, as with -g
 		bool debug = false;
+		/// Source locations in IR for backend diagnostics (e.g. --warn-spills),
+		/// without emitting DWARF debug information
+		bool debug_locations = false;
 		/// The source files, numbered by ast::SourceFile, for debug information
 		std::vector<std::string> source_paths{ };
 		/// The target's triple and data layout, so that sizes and the layout of

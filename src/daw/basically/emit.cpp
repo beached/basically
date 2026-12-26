@@ -13,6 +13,9 @@
 #include <llvm/MC/MCSubtargetInfo.h>
 #include <set>
 #include <llvm/Support/ErrorHandling.h>
+#include <llvm/IR/DebugInfoMetadata.h>
+#include <llvm/IR/DiagnosticHandler.h>
+#include <llvm/IR/DiagnosticInfo.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/LegacyPassManager.h>
 #include <llvm/IR/Metadata.h>
@@ -151,6 +154,83 @@ namespace daw::basically::compile {
 				unused.run( module, modules );
 			}
 		}
+
+		class spill_diagnostic_handler final : public llvm::DiagnosticHandler {
+			WarnSpills mode;
+			std::function<void( register_spill const & )> const &callback;
+
+			static std::uint64_t parse_u64( llvm::StringRef text ) {
+				auto value = std::uint64_t{ 0 };
+				(void)text.getAsInteger( 10, value );
+				return value;
+			}
+
+		public:
+			spill_diagnostic_handler( WarnSpills m,
+			                          std::function<void( register_spill const & )> const &cb )
+			  : mode( m )
+			  , callback( cb ) {}
+
+			bool isMissedOptRemarkEnabled( llvm::StringRef pass_name ) const override {
+				return pass_name == "regalloc";
+			}
+
+			bool isAnyRemarkEnabled( ) const override {
+				return true;
+			}
+
+			bool handleDiagnostics( llvm::DiagnosticInfo const &di ) override {
+				auto const *remark = llvm::dyn_cast<llvm::DiagnosticInfoOptimizationBase>( &di );
+				if( not remark or not remark->isMissed( ) or remark->getPassName( ) != "regalloc" ) {
+					return false;
+				}
+				auto const name = remark->getRemarkName( );
+				bool const in_loop = name == "LoopSpillReloadCopies";
+				bool const in_func = name == "SpillReloadCopies";
+				if( not in_loop and not in_func ) {
+					return true;
+				}
+				if( mode == WarnSpills::Loops and not in_loop ) {
+					return true;
+				}
+				auto spill = register_spill( );
+				spill.in_loop = in_loop;
+				for( auto const &arg : remark->getArgs( ) ) {
+					if( arg.Key == "NumSpills" ) {
+						spill.spills = parse_u64( arg.Val );
+					} else if( arg.Key == "NumReloads" ) {
+						spill.reloads = parse_u64( arg.Val );
+					} else if( arg.Key == "NumFoldedSpills" ) {
+						spill.folded_spills = parse_u64( arg.Val );
+					} else if( arg.Key == "NumFoldedReloads" ) {
+						spill.folded_reloads = parse_u64( arg.Val );
+					}
+				}
+				if( spill.spills == 0 and spill.reloads == 0 and
+				    spill.folded_spills == 0 and spill.folded_reloads == 0 ) {
+					return true;
+				}
+				if( auto const loc = remark->getLocation( ); loc.isValid( ) ) {
+					spill.path = loc.getAbsolutePath( );
+					spill.line = loc.getLine( );
+				}
+				auto const &fn = remark->getFunction( );
+				if( auto const *sp = fn.getSubprogram( ); sp ) {
+					spill.function_name = sp->getName( ).str( );
+					spill.function_line = sp->getLine( );
+					auto const fn_loc = llvm::DiagnosticLocation( sp );
+					if( fn_loc.isValid( ) ) {
+						spill.function_path = fn_loc.getAbsolutePath( );
+					}
+				} else {
+					spill.function_name = fn.getName( ).str( );
+				}
+				if( callback ) {
+					callback( spill );
+				}
+				return true;
+			}
+		};
 
 		/// Writes the module as an object file or assembly to path
 		[[nodiscard]] bool write_code( llvm::Module &module, llvm::TargetMachine &machine,
@@ -666,6 +746,12 @@ namespace daw::basically::compile {
 			}
 		}
 		optimize( *module, *machine, options );
+
+		if( options.warn_spills != WarnSpills::None ) {
+			ctx.setDiagnosticHandler(
+			  std::make_unique<spill_diagnostic_handler>( options.warn_spills,
+			                                              options.on_register_spill ) );
+		}
 
 		switch( options.kind ) {
 		case OutputKind::IR: {

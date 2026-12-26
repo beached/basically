@@ -34,6 +34,7 @@
 | `-march=cpu`, `-mcpu=cpu` | The CPU, such as `znver4`.  `native` is the machine the compiler runs on, with all of its features.  It is the default without `--target`, when LLVM knows the CPU, as it does for x86 and most AArch64.  `generic` makes code that runs on any CPU of the target, for programs that are run elsewhere |
 | `-mattr=features` | Target features, such as `+avx2,-sse4.1` |
 | `--no-trap-messages` | A precondition violation stops the program without printing what it was and where (see [Errors](errors.md#errors)), which makes the program smaller |
+| `--warn-spills`, `--warn-spills=loops`, `--warn-spills=all` | Warns when LLVM's register allocator spills registers in user functions.  `loops` (the default) reports spills inside loops; `all` also reports function-level spills.  Requires `-O1` or higher and machine-code output (not `--emit-llvm`) |
 | `--stack-limit=bytes` | The most bytes one variable or temporary can have on the stack; more is a compile error.  The default is 65536, and 0 is no limit |
 | `--const-eval-limit=seconds` | The longest working out one constant while compiling can take; more is a compile error.  The default is 10 |
 | `--linker=program` | Links with `program` instead of `cc` |

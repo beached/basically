@@ -27,8 +27,10 @@ namespace daw::basically::compile {
 		}
 	} // namespace
 
-	void generate_code_state::debug_begin( std::vector<std::string> const &paths ) {
+	void generate_code_state::debug_begin( std::vector<std::string> const &paths,
+	                                       bool locations_only ) {
 		debug = std::make_unique<llvm::DIBuilder>( *module );
+		debug_locations_only = locations_only;
 		for( auto const &path : paths ) {
 			debug_files.push_back( make_file( *debug, path ) );
 		}
@@ -38,9 +40,12 @@ namespace daw::basically::compile {
 		// No name index, as with clang for gdb, which does not read LLVM's.  The
 		// producer starts with clang, as rustc's does, so that gdb trusts the
 		// line table to say where a function's prologue ends
+		auto const emission_kind = locations_only
+		                             ? llvm::DICompileUnit::DebugEmissionKind::NoDebug
+		                             : llvm::DICompileUnit::DebugEmissionKind::FullDebug;
 		debug_unit = debug->createCompileUnit(
 		  llvm::dwarf::DW_LANG_C11, debug_program_file, "clang LLVM (basically)", false, "", 0, { },
-		  llvm::DICompileUnit::DebugEmissionKind::FullDebug, 0, true, false,
+		  emission_kind, 0, true, false,
 		  llvm::DICompileUnit::DebugNameTableKind::None );
 		module->addModuleFlag( llvm::Module::Warning, "Debug Info Version",
 		                       llvm::DEBUG_METADATA_VERSION );
@@ -68,16 +73,18 @@ namespace daw::basically::compile {
 		builder.SetCurrentDebugLocation( llvm::DebugLoc( ) );
 	}
 
-	void generate_code_state::debug_begin_entry( llvm::Function *func, std::uint32_t line ) {
+	void generate_code_state::debug_begin_entry( llvm::Function *func, std::uint32_t line,
+	                                             ast::SourceFile file_id ) {
 		if( not debug ) {
 			return;
 		}
-		// Every instruction of C's main is at Main's line.  The functions the
-		// compiler makes otherwise, such as the copy and destroy functions, have
-		// no debug information, so a debugger steps over them
+		// Every instruction of C's main or an export wrapper is at the function's
+		// line.  The functions the compiler makes otherwise, such as the copy and
+		// destroy functions, have no debug information, so a debugger steps over them
+		auto *file = debug_files.at( static_cast<std::size_t>( file_id ) );
 		auto *type = debug->createSubroutineType( debug->getOrCreateTypeArray( { } ) );
 		debug_function = debug->createFunction(
-		  debug_program_file, func->getName( ), { }, debug_program_file, line, type, line,
+		  file, func->getName( ), { }, file, line, type, line,
 		  llvm::DINode::FlagArtificial | llvm::DINode::FlagPrototyped,
 		  llvm::DISubprogram::SPFlagDefinition );
 		func->setSubprogram( debug_function );
@@ -106,7 +113,7 @@ namespace daw::basically::compile {
 	void generate_code_state::debug_variable( ast::ASTNode const &decl, std::string const &name,
 	                                          check::TypePtr t, llvm::Value *address,
 	                                          unsigned arg ) {
-		if( not debug_function ) {
+		if( not debug_function or debug_locations_only ) {
 			return;
 		}
 		auto const line = decl.line != 0 ? decl.line : debug_function->getLine( );
