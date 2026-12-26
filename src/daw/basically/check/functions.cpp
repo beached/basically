@@ -461,6 +461,17 @@ namespace daw::basically::check::detail {
 			}
 			return give( prog.types.get( "UInt64" ) );
 		}
+		if( name == "mul_high" ) {
+			count( 2, "two integer vectors" );
+			auto const a = type_of( 0 );
+			auto const b = type_of( 1 );
+			fail_if( not a or a != b or not is_vector( a ) or is_mask( a ) or not lane_is_integer( a ) or
+			           get_type_info( lane_type( a ) ).bits > 32U,
+			         std::format( "{} needs two integer vectors of the same type with 8-, 16- or 32-bit "
+			                      "lanes, not a {} and a {}",
+			                      f.name, shown( 0 ), shown( 1 ) ) );
+			return give( a );
+		}
 		if( name == "mul_add_pairs" ) {
 			count( 2, "two 128-bit integer vectors" );
 			auto const v = type_of( 0 );

@@ -250,6 +250,7 @@ The functions for them are in two namespaces:
 | `std.simd.shuffle( v, lanes... )`, `shuffle( a, b, lanes... )` | A vector of the numbered lanes, which are constants: `a`'s lanes are numbered first, then `b`'s.  There can be more or fewer lanes than `v` has, e.g. `shuffle( v, 3, 2, 1, 0 )` reverses a `simd.Float32x4`, and `shuffle( v, 0, 1 )` is a `simd.Float32x2` of its first half |
 | `std.simd.swizzle( table, indices )` | Dynamic byte lookup: lane `n` is `table[indices[n]]` when `indices[n] < lanes`, else 0 (`UInt8`/`Int8` table, `UInt8` indices, hardware lowered for 16, 32 and 64 bytes) |
 | `std.simd.lookup16( table16, indices )` | 16-byte table lookup per 128-bit lane: lane `n` is `table16[indices[n] & 15]` for `UInt8x16`, `UInt8x32` or `UInt8x64` |
+| `std.simd.mul_high( a, b )` | Upper half of lane-by-lane widening integer multiply `(a * b) >> bits` for 8-, 16- or 32-bit integer vectors (`vpmulhuw`/`vpmulhw` on x86-64) |
 | `std.simd.mul_add_pairs( v, w )` | Widening pairwise multiply-add: `result[n] = v[2n] * w[2n] + v[2n + 1] * w[2n + 1]` (`UInt8x16 -> UInt16x8`, `UInt16x8 -> UInt32x4`, `Int16x8 -> Int32x4`) |
 | `std.simd.pack_saturated( low, high )` | Narrowing saturating pack of two 128-bit integer vectors into one (`UInt32x4 -> UInt16x8`, `UInt16x8 -> UInt8x16`, `Int32x4 -> Int16x8`, `Int16x8 -> Int8x16`) |
 | `std.simd.load_partial( T, values, index, count )` | Loads `count` lanes (`0 <= count <= lanes( T )`) from `values[index]` on into `T`, zeroing the remaining lanes |

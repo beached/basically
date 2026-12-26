@@ -753,6 +753,19 @@ namespace daw::basically::ast {
 			if( name == "lookup16" ) {
 				return give( lookup16_bytes( state, arg( 0 ), arg( 1 ) ) );
 			}
+			if( name == "mul_high" ) {
+				auto *a = arg( 0 );
+				auto *b_val = arg( 1 );
+				auto *vec_ty = llvm::cast<llvm::FixedVectorType>( a->getType( ) );
+				auto const lane_bits = vec_ty->getElementType( )->getIntegerBitWidth( );
+				auto *wide_ty =
+				  llvm::FixedVectorType::get( b.getIntNTy( lane_bits * 2U ), vec_ty->getNumElements( ) );
+				auto *ea = is_signed ? b.CreateSExt( a, wide_ty ) : b.CreateZExt( a, wide_ty );
+				auto *eb = is_signed ? b.CreateSExt( b_val, wide_ty ) : b.CreateZExt( b_val, wide_ty );
+				auto *prod = b.CreateMul( ea, eb );
+				auto *shifted = b.CreateLShr( prod, llvm::ConstantInt::get( wide_ty, lane_bits ) );
+				return give( b.CreateTrunc( shifted, vec_ty ) );
+			}
 			if( name == "mul_add_pairs" ) {
 				auto *v = arg( 0 );
 				auto *w = arg( 1 );

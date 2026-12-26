@@ -271,6 +271,10 @@ namespace std.simd
 	declare function pack_bits intrinsic "pack_bits" ( m0, m1 ) as UInt64
 	declare function pack_bits intrinsic "pack_bits" ( m0, m1, m2, m3 ) as UInt64
 
+	' Upper half of lane-by-lane widening integer multiply: (a * b) >> bits.
+	' Lowers to vpmulhuw / vpmulhw for 16-bit lanes on x86-64
+	declare function mul_high intrinsic "mul_high" ( a, b )
+
 	' Widening pairwise multiply-add: result[n] = v[2n] * w[2n] + v[2n + 1] * w[2n + 1].
 	' Supports UInt8x16 -> UInt16x8 (w lanes < 128, sums <= 32767) and
 	' UInt16x8 -> UInt32x4 (lanes < 32768) or Int16x8 -> Int32x4

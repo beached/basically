@@ -234,6 +234,16 @@ function TestDigitsAndLoads( ) as Boolean
 		std.io.println( "FAIL native_byte_lanes: {}", nl )
 		return false
 	endif
+
+	' mul_high (vpmulhuw / vpmulhw): (a * b) >> 16
+	var mh_a = simd.UInt16x8( 1000, 9999, 65535, 0, 12345, 50000, 32768, 7 )
+	var mh_b = simd.UInt16x8( 6554, 6554, 65535, 6554, 5243, 6554, 2, 6554 )
+	var mh = simd.mul_high( mh_a, mh_b )
+	var mh_want = simd.UInt16x8( 100, 999, 65534, 0, 987, 5000, 1, 0 )
+	if not simd.all( mh = mh_want ) then
+		std.io.println( "FAIL mul_high: {} vs {}", mh, mh_want )
+		return false
+	endif
 	return true
 endfunction
 
