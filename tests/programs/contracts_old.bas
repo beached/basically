@@ -45,7 +45,7 @@ function ResizeAndRead( n as Int64 ) as Int64
 	Pre( n >= 8 )
 	var bytes as Byte[]
 	bytes.resize( n )
-	std.write_as( Int64( 12345 ), bytes, 0 )
+	std.write_as( 12345i64, bytes, 0 )
 	return std.read_as( Int64, bytes, 0 )
 endfunction
 

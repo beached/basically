@@ -46,7 +46,7 @@ unsafe function Main( ) as Int32
 	endscope
 
 	' Non-UTF-8 bytes in CString
-	var bad_bytes = { 255 as UInt8 as Byte, 65 as UInt8 as Byte } as Byte[]
+	var bad_bytes = { 255u8 as Byte, 65u8 as Byte } as Byte[]
 	var raw_cs = CString( bad_bytes )
 	std.io.println( not raw_cs.try_to_string( ).has_value( ) )
 

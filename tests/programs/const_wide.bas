@@ -11,24 +11,24 @@ function Five( ) as Int128
 endfunction
 
 function Power( n as Int64 ) as Int128
-	var result = 1 as Int128
+	var result = 1i128
 	for i = 0 to n
-		result = result * 2 as Int128
+		result = result * 2i128
 	next
 	return result
 endfunction
 
 ' The highest and lowest Int128, and the highest UInt128
 function Highest( ) as Int128
-	return Power( 126 ) - 1 as Int128 + Power( 126 )
+	return Power( 126 ) - 1i128 + Power( 126 )
 endfunction
 
 function Lowest( ) as Int128
-	return -Highest( ) - 1 as Int128
+	return -Highest( ) - 1i128
 endfunction
 
 function AllBits( ) as UInt128
-	return ( 0 as UInt128 ).sub_wrapped( 1 )
+	return ( 0u128 ).sub_wrapped( 1 )
 endfunction
 
 function Powers( ) as Int128[]
@@ -40,8 +40,8 @@ function Powers( ) as Int128[]
 endfunction
 
 class Pair
-	var low = 0 as Int128
-	var high = 0 as UInt128
+	var low = 0i128
+	var high = 0u128
 endclass
 
 function MakePair( ) as Pair
@@ -71,12 +71,12 @@ function Main( args as String[] ) as Int32
 	std.io.println( "{} {}", five as Int64, minus as Int64 )
 	' Compared with values worked out when the program runs
 	var n = args.size( ) - 1
-	std.io.println( "{} {} {} {}", highest = Power( 126 + n ) - 1 as Int128 + Power( 126 + n ), lowest = Highest( ).add_wrapped( Power( n ) ), all = AllBits( ), two64 = Power( 64 + n ) )
+	std.io.println( "{} {} {} {}", highest = Power( 126 + n ) - 1i128 + Power( 126 + n ), lowest = Highest( ).add_wrapped( Power( n ) ), all = AllBits( ), two64 = Power( 64 + n ) )
 	std.io.println( "{} {} {}", powers.size( ), powers[1] = Power( 64 + n ), powers[2] = -Power( 100 + n ) )
 	std.io.println( "{} {}", pair.low = Lowest( ), pair.high = AllBits( ) )
 	var running = Power( 90 + n )
 	std.io.println( "{}, {}, {}, {}", Same( -18446744073709551616, -Power( 64 + n ) ), Same( Lowest( ), lowest ), Same( Power( 90 ), running ), Same( running, Power( 90 ) ) )
-	if two64 = Int128( 18446744073709551616 ) then
+	if two64 = 18446744073709551616i128 then
 		std.io.println( "wide" )
 	else
 		std.io.println( "not wide" )

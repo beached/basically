@@ -12,7 +12,7 @@ function Main(_ as String[]) as Int32
     std.io.println("{} {} {} {}",
         a.algebraic_add(b), a.algebraic_subtract(b), a.algebraic_multiply(b), a.algebraic_divide(b))
 
-    var c = 3.5 as Float32
+    var c = 3.5fp32
     std.io.println("{} {}", c.algebraic_add(c), c.algebraic_multiply(4.0))
 
     var v = simd.Float64x2(4.0, -2.0)

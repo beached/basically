@@ -1,8 +1,8 @@
 ' EXPECT: exit 0
 ' <=> and cmp bind tighter than the comparisons, on either side
 function Main( ) as Int32
-	var a = Int32( 1 )
-	var b = Int32( 2 )
+	var a = 1i32
+	var b = 2i32
 	if b cmp a <> 1 then
 		return 1
 	endif

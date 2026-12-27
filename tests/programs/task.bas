@@ -14,7 +14,7 @@ import std.task
 ' Tasks give results and errors, and own what they are given
 class Res
 	private var h as Handle
-	var id = 0 as Int32
+	var id = 0i32
 
 	unsafe function Res( n as Int32 )
 		id = n
@@ -28,7 +28,7 @@ class Res
 endclass
 
 class NotEven
-	var n = 0 as Int64
+	var n = 0i64
 	var why = ""
 
 	function NotEven( n as Int64 )

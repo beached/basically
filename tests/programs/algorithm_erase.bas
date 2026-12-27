@@ -18,7 +18,7 @@ endclass
 
 class CustomBag
 	var items = { 1, 2, 3, 4, 5 } as Int64[]
-	var custom_calls = 0 as Int64
+	var custom_calls = 0i64
 
 	function erase_if( of F )( pred as F ) as Int64
 		custom_calls = custom_calls + 1

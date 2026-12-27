@@ -15,7 +15,7 @@ unsafe function Main( ) as Int32
 	' The longest numbers
 	var low = -9223372036854775807 - 1
 	var high = 9223372036854775807
-	var top = UInt64( 18446744073709551615 )
+	var top = 18446744073709551615u64
 	std.io.println( "{} {} {}", low, high, top )
 	var a as Char8[]
 	var sizes = ""

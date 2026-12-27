@@ -10,7 +10,7 @@ function Small( ) as Int8
 endfunction
 
 function Tenth( ) as Float32
-	return 0.1 as Float32
+	return 0.1fp32
 endfunction
 
 function Most( ) as UInt64
@@ -33,7 +33,7 @@ function Show( n as UInt64 const ) as String
 	return n as String + " running"
 endfunction
 
-const size = Int32( 4 )
+const size = 4i32
 
 function Main( ) as Int32
 	std.io.println( Describe( Small( ), Tenth( ) ) )

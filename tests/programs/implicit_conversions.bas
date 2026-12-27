@@ -8,7 +8,7 @@
 import std.char8_view
 
 class Meters
-	var value = 0 as Int64
+	var value = 0i64
 
 	function Meters( v as Int64 )
 		value = v
@@ -20,7 +20,7 @@ class Meters
 endclass
 
 class BoxedInt
-	var n = 0 as Int64
+	var n = 0i64
 
 	implicit function BoxedInt( v as Int64 )
 		n = v
@@ -61,7 +61,7 @@ function Main( ) as Int32
 	var a as Int64
 	a = m
 	var b = TakeInt( Meters( 20 ) )
-	var c = 0 as Int64
+	var c = 0i64
 	c = Meters( 30 )
 	var d = ReturnInt( Meters( 40 ) )
 	std.io.println( "op_as={},{},{},{}", a, b, c, d )

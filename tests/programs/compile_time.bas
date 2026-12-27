@@ -108,7 +108,7 @@ function Letter( ) as Char8
 endfunction
 
 function Half( ) as Float32
-	return 2.5 as Float32
+	return 2.5fp32
 endfunction
 
 ' An error caught inside is fine
@@ -166,7 +166,7 @@ function Main( ) as Int32
 	const letter = Letter( )
 	const half = Half( )
 	const code = 65 + 0 * negative
-	std.io.println( "{} {} {} {} {} {}", negative, small, code, letter as UInt8, half, half - 3.0 as Float32 )
+	std.io.println( "{} {} {} {} {} {}", negative, small, code, letter as UInt8, half, half - 3.0fp32 )
 	var three = 3
 	std.io.println( "{} {}", Scale( 5, 2 ), Scale( three, 2 ) )
 	std.io.println( Describe( "lit" ) )

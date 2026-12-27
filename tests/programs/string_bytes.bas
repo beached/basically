@@ -43,7 +43,7 @@ function Main( ) as Int32
 	' The bytes are a copy
 	var text = "hello"
 	var changed = text as Byte[]
-	changed[0] = 74 as UInt8 as Byte
+	changed[0] = 74u8 as Byte
 	std.io.println( "{} {} {}", text, "world", changed as String )
 	' Alone, cut short, a surrogate, and too long for its code point
 	std.io.println( "{} {} {} {} {}", Decodes( { 255 } ), Decodes( { 104, 195 } ), Decodes( { 237, 160, 128 } ), Decodes( { 192, 128 } ), Decodes( { 104, 195, 169 } ) )

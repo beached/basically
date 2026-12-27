@@ -36,11 +36,11 @@ function Main( ) as Int32
 	std.io.println( WrongNarrow( Int8 ) + WrongNarrow( UInt8 ) )
 	Show( Int8, 200 )
 	Show( UInt8, -1 )
-	Show( UInt64, -5 as Int8 )
-	Show( Int128, 5 as UInt8 )
+	Show( UInt64, -5i8 )
+	Show( Int128, 5u8 )
 	Show( Int64, UInt64.Max )
-	var bytes = { 1 as UInt8 as Byte, 2 as UInt8 as Byte, 3 as UInt8 as Byte, 255 as UInt8 as Byte }
-	std.io.println( "{:x} {:x} {} {} {}", UInt32.from_bytes_le( bytes ), UInt32.from_bytes_be( bytes ), Small.from_bytes_le( bytes, 3 ), Int16.from_bytes_be( bytes, 2 ), Int32.from_bytes_le( { 1 as UInt8 as Byte, 255 as UInt8 as Byte, 255 as UInt8 as Byte, 255 as UInt8 as Byte } ) )
+	var bytes = { 1u8 as Byte, 2u8 as Byte, 3u8 as Byte, 255u8 as Byte }
+	std.io.println( "{:x} {:x} {} {} {}", UInt32.from_bytes_le( bytes ), UInt32.from_bytes_be( bytes ), Small.from_bytes_le( bytes, 3 ), Int16.from_bytes_be( bytes, 2 ), Int32.from_bytes_le( { 1u8 as Byte, 255u8 as Byte, 255u8 as Byte, 255u8 as Byte } ) )
 	const kept = UInt8.from_wrapped( 456 )
 	std.io.println( "{} {}", kept, Small.from_wrapped( kept ) )
 	return 0

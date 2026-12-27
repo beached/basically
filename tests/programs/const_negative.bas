@@ -12,7 +12,7 @@
 ' Negative constants are worked out when compiling, as positive ones are: what
 ' an IF or SWITCH decides, CONST parameters, and sizes that use them
 const seven = -7
-const low8 = -128 as Int8
+const low8 = -128i8
 const low64 = -9223372036854775808
 
 function Version( n as Int64 const ) as String
@@ -23,7 +23,7 @@ function Version( n as Int64 const ) as String
 endfunction
 
 function Below( n as Int128 const ) as Boolean
-	return n < -9223372036854775808 as Int128
+	return n < -9223372036854775808i128
 endfunction
 
 function Main( ) as Int32
@@ -39,7 +39,7 @@ function Main( ) as Int32
 	else
 		text = text + " not taken 2"
 	endif
-	if low64 < -9223372036854775807 and low8 = -128 as Int8 then
+	if low64 < -9223372036854775807 and low8 = -128i8 then
 		text = text + " lowest"
 	else
 		text = text + " not taken 3"

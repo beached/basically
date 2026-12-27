@@ -6,9 +6,9 @@
 ' OUTPUT: 200 -7 44
 ' An integer constant AS another integer type is a constant too, as is a CONST
 ' parameter: a fixed array's size, and what an IF decides when compiling
-const width = 5 as Int64
-const small = 3 as Int8
-const letter = 200 as UInt8
+const width = 5i64
+const small = 3i8
+const letter = 200u8
 
 class Grid
 	var cells as Int64[const width]
@@ -54,14 +54,14 @@ endfunction
 function Main( ) as Int32
 	var g as Grid
 	var both as Int64[const width + small]
-	var inline as Int64[const 4 as Int64]
+	var inline as Int64[const 4i64]
 	std.io.println( "{} {} {} {}", g.cells.size( ), g.sums.size( ), both.size( ), inline.size( ) )
 	var m as Maker
 	var n = 5
 	std.io.println( "{} {} {}", Buffer( 5 ), m.Buffer( 4 ), Buffer( n ) )
 	std.io.println( "{} {}", Narrow( 3 ), Narrow( n as Int32 ) )
 	std.io.println( "{} {} {}", Which( 3 ), Which( 4 ), Which( n ) )
-	const negative = -7 as Int8
+	const negative = -7i8
 	const wrapped = letter.add_wrapped( 100 )
 	std.io.println( "{} {} {}", letter, negative, wrapped )
 	return 0

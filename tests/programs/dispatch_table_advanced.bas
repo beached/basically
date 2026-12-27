@@ -199,7 +199,7 @@ function GenericAndWidening( )
 			return x + y
 		endmacro
 	)
-	var small = 4 as Int32
+	var small = 4i32
 	var w = d_wide( 0, small, 10 )
 	std.io.println( "{} {} {}", i, f, w )
 endfunction
@@ -244,16 +244,16 @@ endfunction
 
 function Main( ) as Int32
 	std.io.println( "{} {} {} {}", StandaloneDefault( 0 ), StandaloneDefault( 1 ), StandaloneDefault( -5 ), StandaloneDefault( 99 ) )
-	var def_code = { 0 as UInt8, 1 as UInt8, 77 as UInt8 }
+	var def_code = { 0u8, 1u8, 77u8 }
 	std.io.println( "{}", LoopWithDefault( def_code ) )
 	var vm as VM
-	var vm_code = { 0 as UInt8, 1 as UInt8, 2 as UInt8 }
+	var vm_code = { 0u8, 1u8, 2u8 }
 	std.io.println( "{}", vm.Run( vm_code ) )
 	std.io.println( "{}", ThrowStandalone( 1 ) )
-	var throw_code = { 0 as UInt8, 0 as UInt8, 1 as UInt8 }
+	var throw_code = { 0u8, 0u8, 1u8 }
 	std.io.println( "{}", ThrowInLoop( throw_code ) )
-	var o_code = { 0 as UInt8, 1 as UInt8, 2 as UInt8 }
-	var i_code = { 0 as UInt8, 1 as UInt8, 1 as UInt8, 2 as UInt8 }
+	var o_code = { 0u8, 1u8, 2u8 }
+	var i_code = { 0u8, 1u8, 1u8, 2u8 }
 	std.io.println( "{}", NestedLoops( o_code, i_code ) )
 	std.io.println( "{} {}", MacroCallerA( 0 ), MacroCallerB( 1 ) )
 	GenericAndWidening( )

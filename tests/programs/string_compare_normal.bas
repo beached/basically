@@ -6,7 +6,7 @@
 ' OUTPUT: b é true 日本 日語
 ' Whether a String is normalized is remembered, and forgotten when it changes
 function combined( ) as String
-	return "e" + Char( 769 as UInt32 as CodePoint )
+	return "e" + Char( 769u32 as CodePoint )
 endfunction
 
 function Main( ) as Int32
@@ -22,7 +22,7 @@ function Main( ) as Int32
 	var letter = "ée"
 	var other = "éé"
 	var before = letter = other
-	letter.append( Char( 769 as UInt32 as CodePoint ) as String )
+	letter.append( Char( 769u32 as CodePoint ) as String )
 	var after = letter = other
 	letter[0] = "a"[0]
 	other[0] = "a"[0]

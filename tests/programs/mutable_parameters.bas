@@ -17,8 +17,8 @@ function Twice( value as Int32 mutable )
 endfunction
 
 function Main( ) as Int32
-	var n = Int32( 1 )
-	var by = Int32( 4 )
+	var n = 1i32
+	var by = 4i32
 	Bump( n, by )
 	if n <> 5 or by <> 4 then
 		return 1

@@ -106,22 +106,22 @@ function Main( ) as Int32
 	Show( "-", 99 )
 	Show( "12", 99, 2 )
 	' The limits of each type, and one past them
-	std.io.println( "{} {} {} {}", Parsed( "127", 5 as Int8 ), Parsed( "-128", 5 as Int8 ), Parsed( "255", 5 as UInt8 ), Parsed( "0", 5 as UInt16 ) )
-	Show( "128", 5 as Int8 )
-	Show( "-129", 5 as Int8 )
-	Show( "256", 5 as UInt8 )
-	Show( "-1", 5 as UInt8 )
-	std.io.println( "{} {} {}", Parsed( "9223372036854775807", 5 ), Parsed( "-9223372036854775808", 5 ), Parsed( "18446744073709551615", 5 as UInt64 ) )
+	std.io.println( "{} {} {} {}", Parsed( "127", 5i8 ), Parsed( "-128", 5i8 ), Parsed( "255", 5u8 ), Parsed( "0", 5u16 ) )
+	Show( "128", 5i8 )
+	Show( "-129", 5i8 )
+	Show( "256", 5u8 )
+	Show( "-1", 5u8 )
+	std.io.println( "{} {} {}", Parsed( "9223372036854775807", 5 ), Parsed( "-9223372036854775808", 5 ), Parsed( "18446744073709551615", 5u64 ) )
 	Show( "9223372036854775808", 5 )
-	Show( "18446744073709551616", 5 as UInt64 )
+	Show( "18446744073709551616", 5u64 )
 	Show( "100000000000000000000000000000x", 5 )
 	' Floats
 	Show( "2.5", 1.5 )
 	Show( "-1.25e-3", 1.5 )
-	Show( "0.1", 1.5 as Float32 )
+	Show( "0.1", 1.5fp32 )
 	Show( "inf", 1.5 )
 	Show( "1e999", 1.5 )
-	Show( "1e99", 1.5 as Float32 )
+	Show( "1e99", 1.5fp32 )
 	Show( "x", 1.5 )
 	' One number after another
 	var width = 0
@@ -132,9 +132,9 @@ function Main( ) as Int32
 	' Units and bytes, which do not have to be UTF-8 after the number
 	Show( "42;".code_units( ), 99 )
 	Show( "x2.5".code_units( ), 1.5, 1 )
-	Show( Bytes( "0.5" ), 1.5 as Float32 )
+	Show( Bytes( "0.5" ), 1.5fp32 )
 	var bytes = Bytes( "12" )
-	bytes.append( 255 as UInt8 as Byte )
+	bytes.append( 255u8 as Byte )
 	Show( bytes, 99 )
 	' In a String, a digit with an accent is not a digit.  In its units it is
 	Show( "15\u0301", 99 )
@@ -165,12 +165,12 @@ function Main( ) as Int32
 	Show( "1234567890123456", 0 )
 	Show( "12345678901234567", 0 )
 	Show( "000000000000000000000042", 0 )
-	Show( "20000000000000000000", 5 as UInt64 )
-	Show( "170141183460469231731687303715884105727", 0 as Int128 )
-	Show( "340282366920938463463374607431768211455", 0 as UInt128 )
-	Show( "-170141183460469231731687303715884105728", 0 as Int128 )
-	Show( "170141183460469231731687303715884105728", 5 as Int128 )
-	Show( "340282366920938463463374607431768211456", 5 as UInt128 )
+	Show( "20000000000000000000", 5u64 )
+	Show( "170141183460469231731687303715884105727", 0i128 )
+	Show( "340282366920938463463374607431768211455", 0u128 )
+	Show( "-170141183460469231731687303715884105728", 0i128 )
+	Show( "170141183460469231731687303715884105728", 5i128 )
+	Show( "340282366920938463463374607431768211456", 5u128 )
 	' Bases 2..36
 	var h1 = 0
 	var rh1 = num.from_chars( "ffg", h1, 0, 16 )
@@ -190,13 +190,13 @@ function Main( ) as Int32
 	var imin = 0
 	var rimin = num.from_chars( "-8000000000000000", imin, 0, 16 )
 	std.io.println( "{} {} {}", imin, rimin.count, rimin.status )
-	var u128h = 0 as UInt128
+	var u128h = 0u128
 	var ru128h = num.from_chars( "ffffffffffffffffffffffffffffffff", u128h, 0, 16 )
 	std.io.println( "{} {} {}", u128h, ru128h.count, ru128h.status )
 	var badb = 99
 	var rbadb = num.from_chars( "2", badb, 0, 2 )
 	std.io.println( "{} {} {}", badb, rbadb.count, rbadb.status )
-	var ovb = 99 as UInt8
+	var ovb = 99u8
 	var rovb = num.from_chars( "100", ovb, 0, 16 )
 	std.io.println( "{} {} {}", ovb, rovb.count, rovb.status )
 	return 0

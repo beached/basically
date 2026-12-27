@@ -42,7 +42,7 @@ function RunVoidLoop( code as UInt8[] ) as Int64
 		endmacro
 	)
 	while running
-		d( code[pc] & ( 3 as UInt8 ) )
+		d( code[pc] & ( 3u8 ) )
 	wend
 	return acc
 endfunction
@@ -159,7 +159,7 @@ function NestedDispatch( op as Int64, sub_op as Int64 ) as Int64
 endfunction
 
 function Main( ) as Int32
-	var code = { 0 as UInt8, 0 as UInt8, 2 as UInt8, 1 as UInt8, 2 as UInt8, 3 as UInt8 }
+	var code = { 0u8, 0u8, 2u8, 1u8, 2u8, 3u8 }
 	std.io.println( "{}", RunVoidLoop( code ) )
 	var ops = { Op.Inc, Op.Inc, Op.Add2, Op.Dec, Op.Add2, Op.Halt }
 	std.io.println( "{}", RunBoolLoop( ops ) )

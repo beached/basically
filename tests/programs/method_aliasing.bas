@@ -1,8 +1,8 @@
 ' EXPECT: exit 0
 ' An object passed to its own member function that changes it is a copy
 class Pair
-	var a = Int64( 1 )
-	var b = Int64( 0 )
+	var a = 1i64
+	var b = 0i64
 
 	function take( other as Pair )
 		a = 5

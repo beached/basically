@@ -37,7 +37,7 @@ function SumBuffer( n as Int64 ) as Int32
 		b[i] = ( i + 1 ) as Int32
 	next
 	var copy = b
-	var total = Int32( 0 )
+	var total = 0i32
 	for i = 0 to n
 		total = total + copy[i]
 	next
@@ -64,13 +64,13 @@ function Main( ) as Int32
 	if SumBuffer( 4 ) <> 10 then
 		return 1
 	endif
-	if CountBits( &B10110 as UInt32 ) <> 3 then
+	if CountBits( &B10110u32 ) <> 3 then
 		return 2
 	endif
 	if AlwaysSome( 42 ) <> 42 then
 		return 3
 	endif
-	if std.math.gcd( 12, 8 ) <> 4 or std.math.lcm( 12, 8 ) <> 24 or Int64( 2 ).pow( 5 ) <> 32 then
+	if std.math.gcd( 12, 8 ) <> 4 or std.math.lcm( 12, 8 ) <> 24 or 2i64.pow( 5 ) <> 32 then
 		return 4
 	endif
 	return 0

@@ -3,7 +3,7 @@
 ' each exactly once.  A Guard that is still armed when destroyed traps
 class Guard
 	var armed = false
-	var id = Int64( 0 )
+	var id = 0i64
 
 	function Guard( a as Boolean, n as Int64 )
 		armed = a
@@ -22,8 +22,8 @@ class Guard
 endclass
 
 class Point
-	var x = Int64( 0 )
-	var y = Int64( 0 )
+	var x = 0i64
+	var y = 0i64
 
 	function Point( )
 	endfunction

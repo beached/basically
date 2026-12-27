@@ -6,8 +6,8 @@ import std.algorithm
 alias algo = std.algorithm
 
 class KeyVal
-	var key = 0 as Int64
-	var order = 0 as Int64
+	var key = 0i64
+	var order = 0i64
 
 	function KeyVal( )
 	endfunction
@@ -19,7 +19,7 @@ class KeyVal
 endclass
 
 class MoveItem
-	var key = 0 as Int64
+	var key = 0i64
 	private var tag as Handle
 
 	function MoveItem( )
@@ -31,8 +31,8 @@ class MoveItem
 endclass
 
 class TrackedSwap
-	var key = 0 as Int64
-	var swaps = 0 as Int64
+	var key = 0i64
+	var swaps = 0i64
 
 	function TrackedSwap( )
 	endfunction
@@ -191,7 +191,7 @@ function Main( ) as Int32
 		return 36
 	endif
 
-	var next_v = 1 as Int64
+	var next_v = 1i64
 	algo.generate( buf.mutable_view( 0, 3 ), function( ) as Int64
 		var out = next_v
 		next_v = next_v * 2

@@ -5,7 +5,7 @@ function Twice( value )
 endfunction
 
 function Main( ) as Int32
-	var small = Twice( Int8( 10 ) )
+	var small = Twice( 10i8 )
 	var big = Twice( 11 )
 	return ( small + big ) as Int32
 endfunction

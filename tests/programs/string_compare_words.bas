@@ -14,7 +14,7 @@ const other = "abc" = "abcd"
 function Order( a as Char8[], b as Char8[] ) as Int32
 	for i = 0 to a.size( )
 		if i >= b.size( ) then
-			return 1 as Int32
+			return 1i32
 		elseif a[i] <> b[i] then
 			return a[i] <=> b[i]
 		endif

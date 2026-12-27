@@ -24,7 +24,7 @@ unsafe function Check( ) as Int32
 	if atof( "2.5" ) <> 2.5 or ToInt( "-42" ) <> -42 then
 		return 3
 	endif
-	var exponent = 0 as Int32
+	var exponent = 0i32
 	if frexp( 12.0, exponent ) <> 0.75 or exponent <> 4 then
 		return 4
 	endif
@@ -35,8 +35,8 @@ unsafe function Check( ) as Int32
 	if String( units ) <> "xxxd" or String( original ) <> "abcd" then
 		return 5
 	endif
-	var a = { 1 as Int8 as Byte, 2 as Int8 as Byte }
-	var b = { 1 as Int8 as Byte, 3 as Int8 as Byte }
+	var a = { 1i8 as Byte, 2i8 as Byte }
+	var b = { 1i8 as Byte, 3i8 as Byte }
 	if CompareBytes( a, b, 1 ) <> 0 or CompareBytes( a, b, 2 ) >= 0 then
 		return 6
 	endif

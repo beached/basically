@@ -34,7 +34,7 @@ function Pixels( cr as simd.Float64x8, ci as Float64, checkEscape as Boolean con
 			ii = zi * zi
 		next
 		if checkEscape and not simd.any( rr + ii <= 4.0 ) then
-			return 0 as UInt8 as Byte
+			return 0u8 as Byte
 		endif
 	next
 	for m = 0 to ( iterations - 1 ) % batch

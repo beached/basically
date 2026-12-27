@@ -54,7 +54,7 @@ class Flag
 	var after as Nested
 
 	function Flag( )
-		x = 1 as UInt8
+		x = 1u8
 	endfunction
 endclass
 

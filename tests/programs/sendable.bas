@@ -5,7 +5,7 @@
 ' What can be given to another thread
 class Res
 	private var h as Handle
-	var id = 0 as Int32
+	var id = 0i32
 
 	unsafe function Res( n as Int32 )
 		id = n

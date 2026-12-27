@@ -33,7 +33,7 @@ function Check( actual as String, expected as String, code as Int32 ) as Int32
 endfunction
 
 function Main( ) as Int32
-	var err = 0 as Int32
+	var err = 0i32
 
 	' 1. std.numeric.to_decimal (Float64)
 	var d0 = num.to_decimal( 0.0 )
@@ -78,11 +78,11 @@ function Main( ) as Int32
 	endif
 
 	' 2. std.numeric.to_decimal (Float32)
-	var f01 = num.to_decimal( 0.1 as Float32 )
+	var f01 = num.to_decimal( 0.1fp32 )
 	if not f01.is_finite( ) or f01.significand <> 1u or f01.exponent <> -1 or f01.negative then
 		return 11
 	endif
-	var f_sub = num.to_decimal( std.bit_cast( Float32, 1 as UInt32 ) )
+	var f_sub = num.to_decimal( std.bit_cast( Float32, 1u32 ) )
 	if not f_sub.is_finite( ) or f_sub.significand <> 1u or f_sub.exponent <> -45 then
 		return 12
 	endif
@@ -182,8 +182,8 @@ function Main( ) as Int32
 	if not r1.ok( ) then
 		return 40
 	endif
-	bytes[r1.count] = 44 as UInt8 as Byte
-	var r2 = num.to_chars( bytes, -2.25 as Float32, num.CharsFormat.fixed, 2, r1.count + 1 )
+	bytes[r1.count] = 44u8 as Byte
+	var r2 = num.to_chars( bytes, -2.25fp32, num.CharsFormat.fixed, 2, r1.count + 1 )
 	if not r2.ok( ) then
 		return 41
 	endif
@@ -192,10 +192,10 @@ function Main( ) as Int32
 		return err
 	endif
 	var p1 = 0.0
-	var p2 = 0.0 as Float32
+	var p2 = 0.0fp32
 	var pr1 = num.from_chars( bytes, p1, 0 )
 	var pr2 = num.from_chars( bytes, p2, r1.count + 1 )
-	if not pr1.ok( ) or not pr2.ok( ) or p1 <> 1.5 or p2 <> ( -2.25 as Float32 ) then
+	if not pr1.ok( ) or not pr2.ok( ) or p1 <> 1.5 or p2 <> ( -2.25fp32 ) then
 		return 43
 	endif
 
@@ -321,8 +321,8 @@ function Main( ) as Int32
 	' Byte[] with start offset and buffer_too_small
 	var ib = Byte[16]
 	var br1 = num.to_chars( ib, 12345, 0 )
-	ib[br1.count] = 58 as UInt8 as Byte
-	var br2 = num.to_chars( ib, 255 as UInt16, br1.count + 1, 16 )
+	ib[br1.count] = 58u8 as Byte
+	var br2 = num.to_chars( ib, 255u16, br1.count + 1, 16 )
 	err = Check( BytesText( ib, 0, br1.count + 1 + br2.count ), "12345:ff", 78 )
 	if err <> 0 then
 		return err
@@ -369,7 +369,7 @@ function Main( ) as Int32
 	var blen = 0
 	if true then
 		var bmv = bbuf.mutable_view( 2, 16 )
-		var bvr = num.to_chars( bmv, 2.5 as Float32, num.CharsFormat.fixed, 2 )
+		var bvr = num.to_chars( bmv, 2.5fp32, num.CharsFormat.fixed, 2 )
 		if not bvr.ok( ) or bvr.count <> 4 then
 			return 83
 		endif
@@ -377,9 +377,9 @@ function Main( ) as Int32
 	endif
 	if true then
 		var brv = bbuf.view( 2, blen )
-		var bf = 0.0 as Float32
+		var bf = 0.0fp32
 		var bfr = num.from_chars( brv, bf )
-		if not bfr.ok( ) or bf <> ( 2.5 as Float32 ) then
+		if not bfr.ok( ) or bf <> ( 2.5fp32 ) then
 			return 84
 		endif
 	endif

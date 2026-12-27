@@ -34,7 +34,7 @@ function Identity( n as Int32 const ) as Int32
 endfunction
 
 function Main( ) as Int32
-	var x = Int32( 0 )
+	var x = 0i32
 	SetOne( x )
 	var y = StepUp( NextValue( x ) )
 	if x <> 2 or y <> 3 then

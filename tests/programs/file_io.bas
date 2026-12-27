@@ -46,7 +46,7 @@ unsafe function Main( ) as Int32
 	endif
 
 	' Bytes go through exactly, even ones that are not UTF-8, or 0
-	var bytes = { 104 as UInt8 as Byte, 255 as UInt8 as Byte, 0 as UInt8 as Byte, 105 as UInt8 as Byte }
+	var bytes = { 104u8 as Byte, 255u8 as Byte, 0u8 as Byte, 105u8 as Byte }
 	io.write_bytes( path, bytes )
 	var back = io.read_bytes( path )
 	if back.size( ) <> 4 or back[1] as UInt8 <> 255 or back[2] as UInt8 <> 0 or back[3] as UInt8 <> 105 then

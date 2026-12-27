@@ -86,7 +86,7 @@ endfunction
 function Main( ) as Int32
 	std.io.println( "{} {}", Start( Has ), Start( Int64 ) )
 	std.io.println( "{} {} {}", std.refl.valid( Zero( Has ) ), std.refl.valid( Zero( Point ) ), std.refl.valid( Zero( Int64[] ) ) )
-	std.io.println( "{} {}", Kind( Has( ), 1 as Int32 ), Kind( Point( ), 1 as Int32 ) )
+	std.io.println( "{} {}", Kind( Has( ), 1i32 ), Kind( Point( ), 1i32 ) )
 	std.io.println( "{} {}", Unit( Has( ) ), Unit( Point( ) ) )
 	var p as Holder( of Point )
 	std.io.println( "{} {}", p.count, std.refl.valid( Holder( of Point )( 1, 2 ) ) )

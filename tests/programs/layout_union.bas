@@ -54,16 +54,16 @@ endclass
 
 function Store( n mutable, value as UInt32 )
 	n.whole = value
-	n.bytes[1] = ( 66 as UInt8 ) as Byte
+	n.bytes[1] = ( 66u8 ) as Byte
 endfunction
 
 unsafe function Main( ) as Int32
 	var n as Number
 	std.io.println( "{} {} {}", n.whole, n.real as Int64, n.bytes[3] as UInt8 )
-	n.real = 1.0 as Float32
+	n.real = 1.0fp32
 	std.io.println( "{} {} {}", n.whole, n.bytes[3] as UInt8, n.bytes[2] as UInt8 )
 
-	var other = Number( 1.5 as Float32 )
+	var other = Number( 1.5fp32 )
 	var copy = other
 	other.whole = 0
 	std.io.println( "{} {} {}", copy.real, ( copy ).real, other.whole )
@@ -81,7 +81,7 @@ unsafe function Main( ) as Int32
 	std.io.println( "{} {} {}", e.pair.a, e.both >> 32, e.pair.b )
 
 	var w as Wide
-	w.words[2] = !( 0 as UInt64 )
+	w.words[2] = !( 0u64 )
 	w.bytes[23] = 128
 	var ws as Wide[]
 	ws.append( w )

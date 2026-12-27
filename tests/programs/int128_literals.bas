@@ -47,7 +47,7 @@ function Main( ) as Int32
 	if not ( u128_over is UInt128 ) or not ( max_u128 is UInt128 ) or not ( max_u128_hex is UInt128 ) then
 		return 7
 	endif
-	if not ( u64_add is UInt64 ) or u64_add <> 129u or u64 <> u64_upper or u64_hex <> 255u or u64_bin <> 10u or u8 <> UInt8( 128 ) then
+	if not ( u64_add is UInt64 ) or u64_add <> 129u or u64 <> u64_upper or u64_hex <> 255u or u64_bin <> 10u or u8 <> 128u8 then
 		return 8
 	endif
 	if u64_max <> UInt64.Max or max_u128 <> UInt128.Max or max_u128_hex <> UInt128.Max then

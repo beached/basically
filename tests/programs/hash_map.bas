@@ -116,7 +116,7 @@ function CompareWithArray( range as Int64, steps as Int64 ) as Boolean
 	var map as std.HashMap( of Int64, Int64 )
 	var model = Int64[range]
 	var size = 0
-	var seed = 7 as UInt64
+	var seed = 7u64
 	model.fill( -1 )
 	for step_number = 0 to steps
 		var key = Rand( seed ) % range

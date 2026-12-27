@@ -106,8 +106,8 @@ unsafe function Main( ) as Int32
 
 	' Memory used as other types
 	var memory = calloc( 1, 16 )
-	std.sys.store( memory, 2 as UInt8 )
-	std.sys.store( std.sys.offset( memory, 1 ), 1 as UInt8 )
+	std.sys.store( memory, 2u8 )
+	std.sys.store( std.sys.offset( memory, 1 ), 1u8 )
 	std.sys.store( std.sys.offset( memory, 3 ), 1.5 )
 	std.io.println( "{} {}", std.sys.view( UInt16, memory, 1 )[0], std.sys.view( Float64, std.sys.offset( memory, 3 ), 1 )[0] )
 	free( memory )

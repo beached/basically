@@ -38,7 +38,7 @@ endclass
 
 class Tagged
 	var name = "tag"
-	var count = 3 as Int32
+	var count = 3i32
 	var values = { 1, 2 } as Int64[]
 endclass
 

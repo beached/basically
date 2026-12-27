@@ -62,7 +62,7 @@ function Main( ) as Int32
 
 	' Copy-on-write on var Byte[]
 	var mutable_bytes = raw_bytes
-	mutable_bytes[0] = 0 as UInt8 as Byte
+	mutable_bytes[0] = 0u8 as Byte
 	if raw_bytes[0] as UInt8 <> 255 or mutable_bytes[0] as UInt8 <> 0 then
 		return 4
 	endif

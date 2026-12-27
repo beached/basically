@@ -34,7 +34,7 @@ function Fail( kind as Int64 )
 	case 1
 		throw ErrorType( "bad input" )
 	case 2
-		throw 42 as Int16
+		throw 42i16
 	case 3
 		throw Failure( 7 )
 	case 4

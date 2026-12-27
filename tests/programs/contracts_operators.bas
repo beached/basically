@@ -1,7 +1,7 @@
 ' EXPECT: exit 0
 ' FLAGS: -fno-inline
 class BoxedInt
-	var value = Int32( 0 )
+	var value = 0i32
 endclass
 
 class Ring
@@ -38,7 +38,7 @@ operator SAFEDIV( lhs as Int32, rhs as Int32 ) as Int32
 endoperator
 
 function SumRing( r as Ring ) as Int32
-	var total = Int32( 0 )
+	var total = 0i32
 	for i = 0 to r.items.size( )
 		total = total + r[i].value
 	next
@@ -53,7 +53,7 @@ function Main( ) as Int32
 	if SumRing( r ) <> 6 or r( 2 ) <> 3 or ( r as Int64 ) <> 3 then
 		return 1
 	endif
-	if ( Int32( 12 ) SAFEDIV Int32( 3 ) ) <> 4 then
+	if ( 12i32 SAFEDIV 3i32 ) <> 4 then
 		return 2
 	endif
 	return 0

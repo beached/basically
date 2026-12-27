@@ -73,7 +73,7 @@ function TestSequenceAndString( )
 	var suffix = std.DynamicBitset( "110" )
 	bs.append_bits( suffix )
 	Assert( bs as String = "101001110", "append_bits" )
-	bs.append_field( 4, &HB as UInt64 )
+	bs.append_field( 4, &HBu64 )
 	Assert( bs as String = "1010011101101", "append_field" )
 
 	' foreach over DynamicBitset
@@ -88,19 +88,19 @@ endfunction
 
 function TestEndianAndFields( )
 	var bs = std.DynamicBitset( 130, false )
-	bs.set_field_le( 60, 12, &HABC as UInt64 )
-	Assert( bs.get_field_le( 60, 12 ) = &HABC as UInt64, "cross-word get_field_le" )
-	Assert( bs.get_field( 60, 12 ) = &HABC as UInt64, "cross-word get_field" )
+	bs.set_field_le( 60, 12, &HABCu64 )
+	Assert( bs.get_field_le( 60, 12 ) = &HABCu64, "cross-word get_field_le" )
+	Assert( bs.get_field( 60, 12 ) = &HABCu64, "cross-word get_field" )
 
 	' Big-endian bitfield: 0b10110100 (8 bits) => bit 0 is MSB (1), bit 7 is LSB (0)
 	var be = std.DynamicBitset( 16, false )
-	be.set_field_be( 3, 8, &HB4 as UInt64 )
-	Assert( be.get_field_be( 3, 8 ) = &HB4 as UInt64, "get_field_be roundtrip" )
+	be.set_field_be( 3, 8, &HB4u64 )
+	Assert( be.get_field_be( 3, 8 ) = &HB4u64, "get_field_be roundtrip" )
 	' 0xB4 = 10110100 MSB-first -> in sequence order at [3..10]: 1,0,1,1,0,1,0,0
 	Assert( be[3] and not be[4] and be[5] and be[6] and not be[7] and be[8] and not be[9] and not be[10], "set_field_be bit positions" )
 
 	' Byte conversions & byte reversal
-	var bytes = { &H12 as UInt8 as Byte, &H34 as UInt8 as Byte, &H56 as UInt8 as Byte }
+	var bytes = { &H12u8 as Byte, &H34u8 as Byte, &H56u8 as Byte }
 	var le_bs = std.dynamic_bitset_from_bytes_le( bytes )
 	var be_bs = std.dynamic_bitset_from_bytes_be( bytes )
 	Assert( le_bs.size( ) = 24 and be_bs.size( ) = 24, "from_bytes size" )
@@ -112,7 +112,7 @@ function TestEndianAndFields( )
 	le_bs.reverse_bytes( )
 	Assert( le_bs = be_bs, "reverse_bytes matches be" )
 
-	var rbib = std.dynamic_bitset_from_bytes_le( { &H81 as UInt8 as Byte, &H0F as UInt8 as Byte } )
+	var rbib = std.dynamic_bitset_from_bytes_le( { &H81u8 as Byte, &H0Fu8 as Byte } )
 	rbib.reverse_bits_in_bytes( )
 	var rbib_bytes = rbib.to_bytes_le( )
 	Assert( ( rbib_bytes[0] as UInt8 ) = &H81 and ( rbib_bytes[1] as UInt8 ) = &HF0, "reverse_bits_in_bytes" )

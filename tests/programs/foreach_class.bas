@@ -2,7 +2,7 @@
 ' FOREACH over a CLASS with size( ) and OPERATOR [].  The element is
 ' read-only unless the class has the matching OPERATOR []=
 class Counter
-	var n = Int64( 0 )
+	var n = 0i64
 
 	function Bump( )
 		n = n + 1
@@ -31,8 +31,8 @@ endclass
 
 ' Elements that are computed: there is nothing to change
 class Range
-	var first = Int64( 0 )
-	var count = Int64( 0 )
+	var first = 0i64
+	var count = 0i64
 
 	function Range( f as Int64, c as Int64 )
 		first = f

@@ -24,7 +24,7 @@ macro replace_text( text as String ) as String
 endmacro
 
 function Main( args as String[] ) as Int32
-	var n = Int32( 2 )
+	var n = 2i32
 	var x = twice_square( bump( n ) )
 	adjust( n, x )
 	if x <> 18 or n <> 21 then

@@ -8,7 +8,7 @@
 ' ASM statements.  Each target has its own assembly, chosen by an IF on
 ' std.target.arch, so only the branch for the target is compiled
 unsafe function Add( a as Int32, b as Int32 ) as Int32
-	var sum = 0 as Int32
+	var sum = 0i32
 	if std.target.arch = "x86_64" then
 		' The input tied to output 0 starts in its register
 		asm "addl $2, $0" outputs( sum = "=r" ) inputs( "0" = a, "r" = b ) clobbers( "cc" )
@@ -32,12 +32,12 @@ endfunction
 ' The time stamp counter, in two named registers
 unsafe function Ticks( ) as UInt64
 	if std.target.arch = "x86_64" then
-	    var low = 0 as UInt32
-	    var high = 0 as UInt32
+	    var low = 0u32
+	    var high = 0u32
 		asm "rdtsc" outputs( low = "={eax}", high = "={edx}" )
 	    return ( high as UInt64 << 32 ) | low as UInt64
 	elseif std.target.arch = "aarch64" then
-		var ticks = 0 as UInt64
+		var ticks = 0u64
 		asm "mrs $0, cntvct_el0" outputs( ticks = "=r" )
 		return ticks
 	endif

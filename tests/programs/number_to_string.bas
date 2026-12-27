@@ -20,17 +20,17 @@ function Main( ) as Int32
 	var big = 9223372036854775807
 	var small = -big - 1
 	std.io.println( Join( { 0 as String, 7 as String, -42 as String, big as String, small as String } ) )
-	var most = UInt64( 18446744073709551615 )
-	var b = 255 as UInt8
-	var c = -128 as Int8
-	var d = 4000000000 as UInt32
+	var most = 18446744073709551615u64
+	var b = 255u8
+	var c = -128i8
+	var d = 4000000000u32
 	std.io.println( Join( { most as String, b as String, c as String, d as String } ) )
 	var zero = 0.0
 	std.io.println( Join( { 0.1 as String, 2.0 as String, ( -zero ) as String, 0.5 as String, 1e16 as String, 1e300 as String, 5e-324 as String, 123456.789 as String, -1.25 as String } ) )
 	std.io.println( Join( { ( 1.0 / zero ) as String, ( -1.0 / zero ) as String, ( zero / zero ) as String } ) )
-	var f = 0.1 as Float32
-	var g = 16777216.0 as Float32
-	var h = 3.4028235e38 as Float32
+	var f = 0.1fp32
+	var g = 16777216.0fp32
+	var h = 3.4028235e38fp32
 	std.io.println( Join( { f as String, g as String, h as String } ) )
 	std.io.println( Join( { true as String, ( 1 > 2 ) as String } ) )
 	' The text reads back as the same value

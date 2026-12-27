@@ -72,7 +72,7 @@ function WrongPairs( T as Type const ) as Int64
 	var wrong = 0
 	for a = T.Min as Int64 to T.Max as Int64 + 1
 		for b = T.Min as Int64 to T.Max as Int64 + 1
-			wrong = wrong + WrongPair( a as T, b as T, 0 as Int32 )
+			wrong = wrong + WrongPair( a as T, b as T, 0i32 )
 		next
 	next
 	return wrong
@@ -91,7 +91,7 @@ function WrongEdges( T as Type const ) as Int64
 	var wrong = 0
 	foreach a in edges
 		foreach b in edges
-			wrong = wrong + WrongPair( a, b, 0 as Int128 )
+			wrong = wrong + WrongPair( a, b, 0i128 )
 		next
 	next
 	return wrong
@@ -107,11 +107,11 @@ function Main( ) as Int32
 	std.io.println( "{} {} {} {}", biggest.add_wrapped( 1 ), biggest.add_saturated( 1 ), biggest.add_overflowing( 1 ).overflowed, biggest.try_add( 1 ).has_value( ) )
 	std.io.println( "{} {} {} {}", big.mul_wrapped( big ), big.mul_saturated( big ), big.mul_overflowing( 2 ).overflowed, big.try_mul( 2 ).has_value( ) )
 	var low = Int32.Min
-	std.io.println( "{} {} {} {} {}", Int32( 3 ).try_add( 4 ), low.try_negate( ), low.try_div( -1 ), low.try_rem( 0 ), low.add_checked( Int32.Max ) + Int32( 1 ) )
-	var values = simd.Int32x2( Int32.Max, Int32( 1 ) )
-	std.io.println( "{} {} {}", values.add_wrapped( 1 ), values.add_saturated( 1 ), simd.Int32x2( Int32( 1 ), Int32( 10 ) ).negate_checked( ) )
-	const wrapped = UInt8( 200 ).add_wrapped( 100 )
+	std.io.println( "{} {} {} {} {}", 3i32.try_add( 4 ), low.try_negate( ), low.try_div( -1 ), low.try_rem( 0 ), low.add_checked( Int32.Max ) + 1i32 )
+	var values = simd.Int32x2( Int32.Max, 1i32 )
+	std.io.println( "{} {} {}", values.add_wrapped( 1 ), values.add_saturated( 1 ), simd.Int32x2( 1i32, 10i32 ).negate_checked( ) )
+	const wrapped = 200u8.add_wrapped( 100 )
 	const lowest = Int8.Min.negate_overflowing( )
-	std.io.println( "{} {} {}", wrapped, UInt8( 100 ).add_checked( 100 ), lowest.overflowed )
+	std.io.println( "{} {} {}", wrapped, 100u8.add_checked( 100 ), lowest.overflowed )
 	return 0
 endfunction

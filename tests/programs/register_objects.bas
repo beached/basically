@@ -87,10 +87,10 @@ function Main( ) as Int32
 	var s2 = p.Sum( )
 
 	var c = Color( )
-	c.r = 1 as UInt8
-	c.g = 2 as UInt8
-	c.b = 3 as UInt8
-	c.a = 9 as UInt8
+	c.r = 1u8
+	c.g = 2u8
+	c.b = 3u8
+	c.a = 9u8
 	var cs = SumColor( c )
 
 	var b = Big( )

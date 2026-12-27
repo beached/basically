@@ -17,7 +17,7 @@ function TestSwizzleWide( ) as Boolean
 	var r32 = simd.swizzle( t32, i32 )
 	for k = 0 to 32
 		var idx = ( k * 7 ) % 40
-		var want = 0 as UInt8
+		var want = 0u8
 		if idx < 32 then
 			want = ( 100 + idx ) as UInt8
 		endif
@@ -37,7 +37,7 @@ function TestSwizzleWide( ) as Boolean
 	var r64 = simd.swizzle( t64, i64 )
 	for k = 0 to 64
 		var idx = ( k * 11 ) % 72
-		var want = 0 as UInt8
+		var want = 0u8
 		if idx < 64 then
 			want = ( 150 + idx ) as UInt8
 		endif
@@ -58,7 +58,7 @@ function TestLookup16( ) as Boolean
 
 	' 16-byte lookup16 from Char8View
 	var v16 = simd.UInt8x16( cv, 0 )
-	var m16 = simd.bits( simd.lookup16( table, v16 ) = ( v16 | ( 32 as UInt8 ) ) )
+	var m16 = simd.bits( simd.lookup16( table, v16 ) = ( v16 | ( 32u8 ) ) )
 	' Positions in `{"a":[1,2],"b":t`: 0='{', 4=':', 5='[', 7=',', 9=']', 10=',', 14=':'
 	var want16 = ( 1u << 0u ) | ( 1u << 4u ) | ( 1u << 5u ) | ( 1u << 7u ) | ( 1u << 9u ) | ( 1u << 10u ) | ( 1u << 14u )
 	if m16 <> want16 then
@@ -68,7 +68,7 @@ function TestLookup16( ) as Boolean
 
 	' 32-byte and 64-byte lookup16
 	var v32 = simd.UInt8x32( cv, 0 )
-	var m32 = simd.bits( simd.lookup16( table, v32 ) = ( v32 | ( 32 as UInt8 ) ) )
+	var m32 = simd.bits( simd.lookup16( table, v32 ) = ( v32 | ( 32u8 ) ) )
 	var want32 = want16 | ( 1u << 19u )
 	if m32 <> want32 then
 		std.io.println( "FAIL lookup16(32): {:x} vs {:x}", m32, want32 )
@@ -76,7 +76,7 @@ function TestLookup16( ) as Boolean
 	endif
 
 	var v64 = simd.UInt8x64( cv, 0 )
-	var m64 = simd.bits( simd.lookup16( table, v64 ) = ( v64 | ( 32 as UInt8 ) ) )
+	var m64 = simd.bits( simd.lookup16( table, v64 ) = ( v64 | ( 32u8 ) ) )
 	var want64 = want32 | ( want32 << 32u )
 	if m64 <> want64 then
 		std.io.println( "FAIL lookup16(64): {:x} vs {:x}", m64, want64 )
@@ -113,7 +113,7 @@ function TestMasksAndBits( ) as Boolean
 		std.io.println( "FAIL is_zero(0)" )
 		return false
 	endif
-	z[31] = 1 as UInt8
+	z[31] = 1u8
 	if simd.is_zero( z ) then
 		std.io.println( "FAIL is_zero(nonzero)" )
 		return false
@@ -144,12 +144,12 @@ function TestMasksAndBits( ) as Boolean
 	' flatten_bits / flatten_bits_dense / flatten_mask
 	var out = UInt32[80]
 	var mask = ( 1u << 0u ) | ( 1u << 3u ) | ( 1u << 17u ) | ( 1u << 63u )
-	var cnt = simd.flatten_bits( mask, 1000 as UInt32, out, 4 )
+	var cnt = simd.flatten_bits( mask, 1000u32, out, 4 )
 	if cnt <> 4 or out[4] <> 1000u or out[5] <> 1003u or out[6] <> 1017u or out[7] <> 1063u then
 		std.io.println( "FAIL flatten_bits: cnt={} vals={},{},{},{}", cnt, out[4], out[5], out[6], out[7] )
 		return false
 	endif
-	var dense_cnt = simd.flatten_bits_dense( mask, 2000 as UInt32, out, 0 )
+	var dense_cnt = simd.flatten_bits_dense( mask, 2000u32, out, 0 )
 	if dense_cnt <> 4 or out[0] <> 2000u or out[1] <> 2003u or out[2] <> 2017u or out[3] <> 2063u then
 		std.io.println( "FAIL flatten_bits_dense" )
 		return false
@@ -167,8 +167,8 @@ function TestDigitsAndLoads( ) as Boolean
 	' 16-digit SIMD parse using mul_add_pairs + pack_saturated (daw_json_simd_digits.h)
 	var text = "1234567890123456"
 	var cv = text.char8_view( )
-	var digits = simd.UInt8x16( cv, 0 ).sub_wrapped( 48 as UInt8 )
-	if not simd.is_zero( digits.sub_saturated( 9 as UInt8 ) ) then
+	var digits = simd.UInt8x16( cv, 0 ).sub_wrapped( 48u8 )
+	if not simd.is_zero( digits.sub_saturated( 9u8 ) ) then
 		std.io.println( "FAIL digit check" )
 		return false
 	endif
@@ -187,11 +187,11 @@ function TestDigitsAndLoads( ) as Boolean
 
 	' load_low for 8-digit parse
 	var low8 = simd.load_low( simd.UInt8x16, cv, 8 )
-	var d8 = low8.sub_wrapped( 48 as UInt8 )
+	var d8 = low8.sub_wrapped( 48u8 )
 	var p8 = simd.mul_add_pairs( d8, w8 )
 	var q8 = simd.mul_add_pairs( p8, w16_100 )
 	var e8 = simd.mul_add_pairs( simd.pack_saturated( q8, q8 ), w16_10000 )
-	if e8[0] <> ( 90123456 as UInt32 ) then
+	if e8[0] <> ( 90123456u32 ) then
 		std.io.println( "FAIL 8-digit load_low parse: {}", e8[0] )
 		return false
 	endif
@@ -223,7 +223,7 @@ function TestDigitsAndLoads( ) as Boolean
 		var cmv = cbuf.mutable_view( )
 		simd.store( full_p, cmv, 4 )
 	endscope
-	if cbuf[2] <> ( 49 as Char8 ) or cbuf[4] <> ( 49 as Char8 ) or ( bbuf[1] as UInt8 ) <> ( 49 as UInt8 ) then
+	if cbuf[2] <> ( 49 as Char8 ) or cbuf[4] <> ( 49 as Char8 ) or ( bbuf[1] as UInt8 ) <> ( 49u8 ) then
 		std.io.println( "FAIL store Char8/Byte/MutableView" )
 		return false
 	endif

@@ -18,15 +18,15 @@ function Wrong( ) as Int64
 	var wrong = 0
 	for first = 0 to 16
 		for count = 1 to 17 - first
-			var b = std.Bitset( of UInt16 )( 42435 as UInt16 )
-			var scale = ( 1 as UInt64 ) << first
-			var room = ( 1 as UInt64 ) << count
+			var b = std.Bitset( of UInt16 )( 42435u16 )
+			var scale = ( 1u64 ) << first
+			var room = ( 1u64 ) << count
 			var before = ( b.bits( ) as UInt64 / scale ) % room
 			if b.get_field( first, count ) as UInt64 <> before then
 				wrong = wrong + 1
 			endif
 			b.set_field( first, count, ( room - 1 ) as UInt16 )
-			if b.bits( ) as UInt64 <> 42435 as UInt64 + ( room - 1 - before ) * scale then
+			if b.bits( ) as UInt64 <> 42435u64 + ( room - 1 - before ) * scale then
 				wrong = wrong + 1
 			endif
 		next
@@ -50,7 +50,7 @@ function Main( ) as Int32
 	std.io.println( "{} {} {}", b = b, b = c, b <> c )
 
 	var wide as std.Bitset( of UInt64 )
-	wide.set_field( 0, 64, !( 0 as UInt64 ) )
+	wide.set_field( 0, 64, !( 0u64 ) )
 	std.io.println( "{} {} {}", wide.get_field( 0, 64 ), wide.count( ), wide.all( ) )
 
 	var widest as std.Bitset( of UInt128 )

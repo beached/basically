@@ -45,7 +45,7 @@ function Main( args as String[] ) as Int32
 	d.append( "w" )
 	std.io.println( "{} {}", c, d )
 	std.io.println( "{} {}", c.code_units( ).size( ), d.code_units( ).size( ) )
-	std.io.println( "{} {}", ( -9223372036854775807 - 1 ) as String, ( 9223372036854775807 as UInt64 * 2 + 1 ) as String )
+	std.io.println( "{} {}", ( -9223372036854775807 - 1 ) as String, ( 9223372036854775807u64 * 2 + 1 ) as String )
 
 	' Replacing a Char with a longer one moves it to the heap
 	var e = "日本日本日本日z"

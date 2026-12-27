@@ -1,6 +1,6 @@
 ' EXPECT: exit 0
 ' Constant CASE values: a jump table, with lists, ranges and DEFAULT
-const Seven = Int32( 7 )
+const Seven = 7i32
 
 function Classify( n as Int32 ) as Int32
 	switch n

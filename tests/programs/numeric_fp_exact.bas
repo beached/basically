@@ -7,7 +7,7 @@ class BigDec
 	var digits as UInt8[]
 
 	function BigDec( )
-		digits.append( 0 as UInt8 )
+		digits.append( 0u8 )
 	endfunction
 
 	function from_u64( value as UInt64 )
@@ -15,7 +15,7 @@ class BigDec
 		var v = value
 		var rev as UInt8[]
 		if v = 0u then
-			digits.append( 0 as UInt8 )
+			digits.append( 0u8 )
 			return
 		endif
 		while v <> 0u
@@ -62,14 +62,14 @@ class BigDec
 	function decrement( )
 		var i = digits.size( ) - 1
 		while i >= 0
-			if digits[i] <> ( 0 as UInt8 ) then
-				digits[i] = digits[i] - ( 1 as UInt8 )
+			if digits[i] <> ( 0u8 ) then
+				digits[i] = digits[i] - ( 1u8 )
 				break
 			endif
-			digits[i] = 9 as UInt8
+			digits[i] = 9u8
 			i -= 1
 		wend
-		if digits.size( ) > 1 and digits[0] = ( 0 as UInt8 ) then
+		if digits.size( ) > 1 and digits[0] = ( 0u8 ) then
 			var trimmed as UInt8[]
 			var j = 1
 			while j < digits.size( )
@@ -173,7 +173,7 @@ function CheckF64( text as String, expected as Float64 ) as Boolean
 endfunction
 
 function CheckF32( text as String, expected as Float32 ) as Boolean
-	var v = 0.0 as Float32
+	var v = 0.0fp32
 	var r = num.from_chars( text, v )
 	var exp_bits = std.bit_cast( UInt32, expected )
 	var exp_field = ( exp_bits >> 23 ) & ( &Hffu as UInt32 )
@@ -206,9 +206,9 @@ function CheckF64OutOfRange( text as String ) as Boolean
 endfunction
 
 function CheckF32OutOfRange( text as String ) as Boolean
-	var v = 1.5 as Float32
+	var v = 1.5fp32
 	var r = num.from_chars( text, v )
-	if r.status <> num.ParseResult.out_of_range or r.count <> text.size( ) or v <> ( 1.5 as Float32 ) then
+	if r.status <> num.ParseResult.out_of_range or r.count <> text.size( ) or v <> ( 1.5fp32 ) then
 		std.io.println( "FAIL F32 oor status={} count={} text={}", r.status, r.count, text )
 		return false
 	endif
@@ -243,7 +243,7 @@ function BelowHalfway( halfway as String, has_dot as Boolean ) as String
 	bd.digits.clear( )
 	var i = 0
 	while i < u.size( )
-		bd.digits.append( ( ( u[i] as UInt8 ) - ( 48 as UInt8 ) ) )
+		bd.digits.append( ( ( u[i] as UInt8 ) - ( 48u8 ) ) )
 		i += 1
 	wend
 	bd.decrement( )
@@ -313,9 +313,9 @@ function CheckHalfwayF32( value as Float32, zeros900 as String ) as Boolean
 		sig = mantissa | ( 1u << 23 )
 		power2 = exp_field - 127 - 23
 	endif
-	var next_val = std.bit_cast( Float32, bits + ( 1 as UInt32 ) )
+	var next_val = std.bit_cast( Float32, bits + ( 1u32 ) )
 	var even_val = next_val
-	if ( bits & ( 1 as UInt32 ) ) = ( 0 as UInt32 ) then
+	if ( bits & ( 1u32 ) ) = ( 0u32 ) then
 		even_val = value
 	endif
 	var halfway = ExactText( 2u * sig + 1u, power2 - 1 )
@@ -380,7 +380,7 @@ function CheckRoundTripF32( value as Float32 ) as Boolean
 	if not r1.ok( ) then
 		return false
 	endif
-	var parsed = 0.0 as Float32
+	var parsed = 0.0fp32
 	var p1 = num.from_chars( buf.view( 0, r1.count ), parsed )
 	if not p1.ok( ) or p1.count <> r1.count or std.bit_cast( UInt32, parsed ) <> std.bit_cast( UInt32, value ) then
 		std.io.println( "FAIL RT32 gen bits={:x} got={:x}", std.bit_cast( UInt32, value ), std.bit_cast( UInt32, parsed ) )
@@ -443,21 +443,21 @@ function Main( ) as Int32
 
 	' 2. Halfway points for Float32
 	var f32_cases = {
-		std.bit_cast( Float32, 1 as UInt32 ),
-		std.bit_cast( Float32, 2 as UInt32 ),
-		std.bit_cast( Float32, 3 as UInt32 ),
-		std.bit_cast( Float32, ( ( 1 as UInt32 ) << 23 ) - ( 1 as UInt32 ) ),
-		std.bit_cast( Float32, ( 1 as UInt32 ) << 23 ),
-		1.0 as Float32,
-		0.1 as Float32,
-		1.5 as Float32,
-		( 1.0 as Float32 ) / ( 3.0 as Float32 ),
+		std.bit_cast( Float32, 1u32 ),
+		std.bit_cast( Float32, 2u32 ),
+		std.bit_cast( Float32, 3u32 ),
+		std.bit_cast( Float32, ( ( 1u32 ) << 23 ) - ( 1u32 ) ),
+		std.bit_cast( Float32, ( 1u32 ) << 23 ),
+		1.0fp32,
+		0.1fp32,
+		1.5fp32,
+		( 1.0fp32 ) / ( 3.0fp32 ),
 		( 1u << 24 ) as Float32,
-		( ( 1u << 24 ) as Float32 ) + ( 2.0 as Float32 ),
-		1e20 as Float32,
-		1e-20 as Float32,
+		( ( 1u << 24 ) as Float32 ) + ( 2.0fp32 ),
+		1e20fp32,
+		1e-20fp32,
 		std.bit_cast( Float32, &H7f7ffffeu as UInt32 ),
-		std.bit_cast( Float32, std.bit_cast( UInt32, 1.0 as Float32 ) - ( 1 as UInt32 ) ),
+		std.bit_cast( Float32, std.bit_cast( UInt32, 1.0fp32 ) - ( 1u32 ) ),
 		std.bit_cast( Float32, &H7f7fffffu as UInt32 )
 	} as Float32[]
 	i = 0
@@ -483,13 +483,13 @@ function Main( ) as Int32
 	if not CheckF64( "0", 0.0 ) or not CheckF64( "0.0", 0.0 ) or not CheckF64( "0.000000", 0.0 ) or not CheckF64( "0e5", 0.0 ) or not CheckF64( "0e-99999999999999999999", 0.0 ) or not CheckF64( "0.0e99999999999999999999", 0.0 ) or not CheckF64( "-0.0", -0.0 ) then
 		return 1
 	endif
-	if not CheckF32( "0", 0.0 as Float32 ) or not CheckF32( "0.0", 0.0 as Float32 ) or not CheckF32( "0e-99999999999999999999", 0.0 as Float32 ) or not CheckF32( "-0.0", -( 0.0 as Float32 ) ) then
+	if not CheckF32( "0", 0.0fp32 ) or not CheckF32( "0.0", 0.0fp32 ) or not CheckF32( "0e-99999999999999999999", 0.0fp32 ) or not CheckF32( "-0.0", -( 0.0fp32 ) ) then
 		return 1
 	endif
 	if not CheckF64( "1" + zeros2100 + "e-2100", 1.0 ) or not CheckF64( "0." + zeros2100 + "1e2101", 1.0 ) then
 		return 1
 	endif
-	if not CheckF32( "1" + zeros2100 + "e-2100", 1.0 as Float32 ) or not CheckF32( "0." + zeros2100 + "1e2101", 1.0 as Float32 ) then
+	if not CheckF32( "1" + zeros2100 + "e-2100", 1.0fp32 ) or not CheckF32( "0." + zeros2100 + "1e2101", 1.0fp32 ) then
 		return 1
 	endif
 	if not CheckF64OutOfRange( "1e99999999999999999999" ) or not CheckF64OutOfRange( "-1e99999999999999999999" ) or not CheckF64OutOfRange( "1e-99999999999999999999" ) or not CheckF64OutOfRange( "1e-9223372036854775808" ) or not CheckF64OutOfRange( "1e9223372036854775807" ) or not CheckF64OutOfRange( "1e+3000" ) or not CheckF64OutOfRange( "1E-3000" ) or not CheckF64OutOfRange( "1e309" ) then
@@ -525,17 +525,17 @@ function Main( ) as Int32
 		endif
 		b64 += 1
 	wend
-	var e32 = 1 as UInt32
-	while e32 <= ( 254 as UInt32 )
+	var e32 = 1u32
+	while e32 <= ( 254u32 )
 		var v = std.bit_cast( Float32, e32 << 23 )
 		if not CheckRoundTripF32( v ) or not CheckRoundTripF32( -v ) then
 			return 1
 		endif
-		e32 += ( 1 as UInt32 )
+		e32 += ( 1u32 )
 	wend
 	var b32 = 0
 	while b32 < 23
-		if not CheckRoundTripF32( std.bit_cast( Float32, ( 1 as UInt32 ) << b32 ) ) then
+		if not CheckRoundTripF32( std.bit_cast( Float32, ( 1u32 ) << b32 ) ) then
 			return 1
 		endif
 		b32 += 1

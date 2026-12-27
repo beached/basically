@@ -2,7 +2,7 @@
 ' A class can hold an array of itself, as the elements are on the heap.
 ' Copies are deep, and destroying a tree destroys every node once
 class Node
-	var value = Int64( 0 )
+	var value = 0i64
 	var children = Node[0]
 	var armed = false
 

@@ -41,7 +41,7 @@ function FillAndSum( n as Int64 ) as Int32
 	for i = 0 to n
 		b[i] = ( i + 1 ) as Int32
 	next
-	var total = Int32( 0 )
+	var total = 0i32
 	for i = 0 to n
 		total = total + b[i]
 	next
@@ -56,7 +56,7 @@ function Main( ) as Int32
 	if FillAndSum( 4 ) <> 10 then
 		return 2
 	endif
-	var opt = std.some( Int32( 7 ) )
+	var opt = std.some( 7i32 )
 	if Unwrap( opt ) <> 7 then
 		return 3
 	endif

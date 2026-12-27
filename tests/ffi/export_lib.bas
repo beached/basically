@@ -37,7 +37,7 @@ namespace math
 		Err = 1
 	endenum
 
-	export const VERSION = 3 as Int32
+	export const VERSION = 3i32
 	export const PI_APPROX = 3.14159
 	export const ENABLED = true
 	export const DEFAULT_STATUS = Status.Ok
@@ -86,7 +86,7 @@ namespace math
 	export function make_mixed( i as Int32 ) as Mixed
 		var r as Mixed
 		r.i = i
-		r.f = i as Float32 + 0.5 as Float32
+		r.f = i as Float32 + 0.5fp32
 		r.d = i as Float64 * 3.0
 		return r
 	endfunction
@@ -98,8 +98,8 @@ namespace math
 	export function make_small3( a as UInt8 ) as Small3
 		var r as Small3
 		r.a = a
-		r.b = a + 1 as UInt8
-		r.c = a + 2 as UInt8
+		r.b = a + 1u8
+		r.c = a + 2u8
 		return r
 	endfunction
 
@@ -141,7 +141,7 @@ namespace math
 	endfunction
 
 	export function sum_view( values as View( of Int32[] ) ) as Int64
-		var total = 0 as Int64
+		var total = 0i64
 		foreach v in values
 			total = total + v as Int64
 		next

@@ -17,8 +17,8 @@ function Main( ) as Int32
 	if Sum( {1, 2, 3} ) <> 6 or Sum( {1.5, 2.5} ) <> 4.0 then
 		return 1
 	endif
-	var p = Pair( Int32( 3 ), Int32( 4 ) )
-	if not( p is Int32[] ) or Sum( p ) <> Int32( 7 ) then
+	var p = Pair( 3i32, 4i32 )
+	if not( p is Int32[] ) or Sum( p ) <> 7i32 then
 		return 2
 	endif
 	return 0

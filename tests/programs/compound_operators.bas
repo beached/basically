@@ -61,12 +61,12 @@ function Main( ) as Int32
 	endif
 
 	' Bitwise and shift operators
-	var bits = UInt32( 1 )
+	var bits = 1u32
 	bits <<= 4
 	if bits <> 16 then
 		return 7
 	endif
-	bits |= UInt32( 1 ) << 1
+	bits |= 1u32 << 1
 	if bits <> 18 then
 		return 8
 	endif
@@ -84,7 +84,7 @@ function Main( ) as Int32
 	endif
 
 	' Smaller integer width with untyped literal
-	var small = UInt8( 10 )
+	var small = 10u8
 	small += 5
 	small -= 3
 	small *= 2

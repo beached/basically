@@ -4,7 +4,7 @@
 ' OUTPUT: 47
 ' A program's functions and CONSTs can have the names the prelude's code uses
 const size = 5
-const count = 3 as Int32
+const count = 3i32
 const text = "t"
 
 function swap( _ as Int64 mutable, _ as Int64 mutable )

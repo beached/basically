@@ -29,8 +29,8 @@ function Main( ) as Int32
 	if Band( 0.25 ) <> 1 or Band( 1.0 ) <> 2 or Band( 0.75 ) <> 3 then
 		return 2
 	endif
-	var total = Int32( 0 )
-	for i = Int32( 0 ) to 4
+	var total = 0i32
+	for i = 0i32 to 4
 		switch i
 		case 2
 			continue

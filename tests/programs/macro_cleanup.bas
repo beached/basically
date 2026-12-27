@@ -13,7 +13,7 @@
 ' OUTPUT: end
 ' What a macro declares is cleaned up when it ends, as a function's is
 class Res
-	var id = 0 as Int64
+	var id = 0i64
 
 	function Res( n as Int64 )
 		id = n

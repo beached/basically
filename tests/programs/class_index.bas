@@ -3,8 +3,8 @@
 ' calls the set, and changing an element in place calls the get, changes the
 ' copy, then calls the set
 class Point
-	var x = Int64( 0 )
-	var y = Int64( 0 )
+	var x = 0i64
+	var y = 0i64
 
 	function Move( d as Int64 )
 		x = x + d
@@ -13,7 +13,7 @@ endclass
 
 class Points
 	private var items as Point[]
-	var sets = Int64( 0 )
+	var sets = 0i64
 
 	function size( ) as Int64
 		return items.size( )
@@ -36,7 +36,7 @@ endclass
 ' Two indices, and elements that are numbers
 class Grid
 	private var cells as Int64[]
-	private var width = Int64( 0 )
+	private var width = 0i64
 
 	function Grid( w as Int64, h as Int64 )
 		width = w

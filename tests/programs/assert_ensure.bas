@@ -10,8 +10,8 @@ function CountCall( calls as Int32 mutable ) as Int32
 endfunction
 
 function Main( args as String[] ) as Int32
-	var cond_calls = 0 as Int32
-	var msg_calls = 0 as Int32
+	var cond_calls = 0i32
+	var msg_calls = 0i32
 
 	std.assert( CountCall( cond_calls ) = 52 )
 	std.assert( CountCall( cond_calls ) = 52, MakeMessage( msg_calls ) )
@@ -22,7 +22,7 @@ function Main( args as String[] ) as Int32
 	endif
 	std.ensure( msg_calls = 0 )
 
-	var ensure_calls = 0 as Int32
+	var ensure_calls = 0i32
 	std.ensure( CountCall( ensure_calls ) = 52 )
 	std.ensure( CountCall( ensure_calls ) = 52, MakeMessage( msg_calls ) )
 	std.ensure( ensure_calls = 2 )

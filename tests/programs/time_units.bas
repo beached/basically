@@ -53,7 +53,7 @@ function Main( ) as Int32
 	' Other representations
 	alias Unsigned = std.time.BasicDuration( of UInt64, std.Nano )
 	alias Large = std.time.BasicDuration( of Int128, std.Ratio( of 1, 1000000000000 ) )
-	std.io.println( "{} {} {}", std.time.Milliseconds( 200 ).cast( Frames ).count( ), Frames( 12 ).cast( std.time.Milliseconds ).count( ), Unsigned( UInt64( 18446744073709551615 ) ) )
+	std.io.println( "{} {} {}", std.time.Milliseconds( 200 ).cast( Frames ).count( ), Frames( 12 ).cast( std.time.Milliseconds ).count( ), Unsigned( 18446744073709551615u64 ) )
 	var large = std.time.Seconds( 10000000000 ) as Large
 	std.io.println( "{} {}", large, large.cast( std.time.Seconds ) )
 	alias Halves = std.time.BasicDuration( of Int64, std.Ratio( of 1, 2 ) )

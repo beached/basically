@@ -22,7 +22,7 @@ function Main( ) as Int32
 	io.out.println( )
 	io.out.write( "é" )
 	io.out.write_line( " line" )
-	io.out.write_bytes( { 104 as UInt8 as Byte, 105 as UInt8 as Byte, 10 as UInt8 as Byte } )
+	io.out.write_bytes( { 104u8 as Byte, 105u8 as Byte, 10u8 as Byte } )
 	io.error.println( "to {}", "stderr" )
 	var out = io.out
 	Save( out, "x" )

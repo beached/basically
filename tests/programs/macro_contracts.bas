@@ -45,7 +45,7 @@ function Main( ) as Int32
 			return false
 		endmacro
 	)
-	var code = { 0 as UInt8, 1 as UInt8, 2 as UInt8 }
+	var code = { 0u8, 1u8, 2u8 }
 	while d( code[pc] )
 	wend
 	std.io.println( "{}", acc )
