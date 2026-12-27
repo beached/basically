@@ -2,6 +2,9 @@
 ' Floating-point to text (Żmij)
 ' Ported from Żmij (https://github.com/vitaut/zmij), Boost Software License 1.0 / MIT License,
 ' Copyright (c) 2025 - present, Victor Zverovich
+' Upstream checkout used: de5750a87bd280fe3c68720861bfb007029a46c7 (main,
+' 2026-12-26).  Includes the work of https://github.com/vitaut/zmij/pull/198,
+' "Round precision output without branches", by Tobias Schlüter
 ' ----------------------------------------------------------------------------
 
 namespace std.__zmij

@@ -890,6 +890,13 @@ namespace daw::basically::check::detail {
 		[[nodiscard]] ASTNodeStatementFunctionUser *task_adapter( TypePtr t );
 		void check_foreign( ASTNodeStatementFunctionUser &f );
 		void check_exports( ASTNodeBlock &root );
+		/// An assignment evaluates left to right.  The value is built before
+		/// the place it goes is found, as building it can move an array's
+		/// elements, so what the place's indices are is kept in hidden VARs
+		/// first, in a block that replaces the assignment
+		void order_assignment( ASTNodePtr &statement );
+		/// How many of those VARs have been made, for their names
+		std::size_t ordered_indices = 0;
 		// Collects parameter references from any contract expression and enforces
 		// constructor-Pre self rules and direct no-mutation rules.
 		void collect_contract_expr( std::vector<ASTNodeStatementFunctionParam const *> &parameters,
@@ -2030,6 +2037,90 @@ namespace daw::basically::check::detail {
 		member_path( ASTNodeExpression const *e );
 		[[nodiscard]] bool expressions_may_alias( ASTNode const *root_a, ASTNodeExpression const *expr_a,
 		                                          ASTNode const *root_b, ASTNodeExpression const *expr_b ) const;
+		/// What the calls seen so far take as MUTABLE or change, for
+		/// check_held_element
+		struct mutable_use {
+			ASTNode const *root;
+			ASTNodeExpression const *expr;
+		};
+		std::vector<mutable_use> mutable_uses{ };
+		/// When a statement or call changes place, and it is an element or part
+		/// of one, nothing nested in it, from mutable_uses[first], can change the
+		/// same variable: that could move the element.  They are MUTABLE uses of
+		/// one variable, as passing it twice is
+		void check_held_element( ASTNode const &at, ASTNodeExpression const &place, std::size_t first ) {
+			// An element of a class, one of OPERATOR [], counts as an array's does
+			auto const *part = &place;
+			while( true ) {
+				if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( part ); b ) {
+					part = b->expression.get( );
+				} else if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( part ); m ) {
+					part = m->object.get( );
+				} else {
+					break;
+				}
+			}
+			auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( part );
+			bool const is_element = ( ix and not ix->created_element ) or through_index( place );
+			auto const *root = is_element ? original_root( place ) : nullptr;
+			if( not root ) {
+				return;
+			}
+			for( auto n = first; n < mutable_uses.size( ); ++n ) {
+				if( expressions_may_alias( root, &place, mutable_uses[n].root, mutable_uses[n].expr ) ) {
+					auto const here = impl::location_scope( at.line, at.file );
+					fail( "A statement that changes an element of a variable cannot also pass that "
+					      "variable as MUTABLE, as that could move the element.  Do that in a "
+					      "statement before" );
+				}
+			}
+		}
+		/// check_held_element for what a call changes, then adds that to
+		/// mutable_uses for what the call is nested in
+		template<typename Args>
+		void note_mutable_uses( ASTNode const &call, ASTNodeStatementFunctionUser const *target,
+		                        ASTNodeExpression const *object, bool changes_object, Args const &args,
+		                        std::size_t first ) {
+			auto places = std::vector<ASTNodeExpression const *>( );
+			if( object and ( changes_object or ( target and target->mutates_me ) ) ) {
+				places.push_back( object );
+			}
+			for( std::size_t n = 0; target and n < args.size( ) and n < target->params.size( ); ++n ) {
+				if( target->params[n]->is_mutable ) {
+					places.push_back( &*args[n] );
+				}
+			}
+			for( auto const *place : places ) {
+				check_held_element( call, *place, first );
+			}
+			for( auto const *place : places ) {
+				if( auto const *root = original_root( *place ); root ) {
+					mutable_uses.push_back( { root, place } );
+				}
+			}
+			// A lambda that changes what it captured, called or passed on
+			auto const note_captures = [&]( ASTNodeExpression const *e ) {
+				auto const *ci = e and e->checked_type ? class_of( e->checked_type ) : nullptr;
+				if( not ci or not ci->is_lambda ) {
+					return;
+				}
+				for( auto const &c : ci->captures ) {
+					if( c.changed ) {
+						if( auto const *root = original_root( *c.source ); root ) {
+							mutable_uses.push_back( { root, &*c.source } );
+						}
+					}
+				}
+			};
+			note_captures( object );
+			for( auto const &arg : args ) {
+				note_captures( &*arg );
+			}
+			// A member function's call of another, on self
+			if( not object and target and target->owner and not target->is_constructor and target->mutates_me ) {
+				mutable_uses.push_back( { target, nullptr } );
+			}
+		}
 		/// Two MUTABLE arguments (or a MUTABLE argument and the object of a
 		/// member function that changes it) cannot refer to the same variable
 		template<typename Args>

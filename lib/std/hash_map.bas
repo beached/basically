@@ -505,9 +505,11 @@ namespace std
 			for from = 0 to const old_slots.size( )
 				if old_tags[( from / 15 ) * 16 + from % 15] <> ( 0 as UInt8 ) then
 					if __HasDefault( K ) and __HasDefault( V ) then
-						swap( slots[__take_free( std.hash( old_slots[from].key ) )], old_slots[from] )
+						var slot = __take_free( std.hash( old_slots[from].key ) )
+						swap( slots[slot], old_slots[from] )
 					else
-						swap( slots[__take_free( std.hash( old_slots[from].key.value ) )], old_slots[from] )
+						var slot = __take_free( std.hash( old_slots[from].key.value ) )
+						swap( slots[slot], old_slots[from] )
 					endif
 				endif
 			next

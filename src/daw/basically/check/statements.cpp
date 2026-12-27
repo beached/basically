@@ -1104,6 +1104,109 @@ namespace daw::basically::check::detail {
 		}
 		create->deferred_initialization = true;
 	}
+	void checker::order_assignment( ASTNodePtr &statement ) {
+		auto *a = dynamic_cast<ASTNodeExpressionOperatorBuiltinAssignment *>( statement.get( ) );
+		if( not a or a->is_loop_step or a->is_ordered ) {
+			return;
+		}
+		auto const unbracketed = []( ASTNodeExpression *e ) {
+			while( auto *b = dynamic_cast<ASTNodeExpressionBracketed *>( e ) ) {
+				e = b->expression.get( );
+			}
+			return e;
+		};
+		/// A literal or a name, which calls nothing
+		auto const is_simple = [&]( ASTNodeExpression *e ) {
+			e = unbracketed( e );
+			return is_untyped_literal( *e ) or dynamic_cast<ASTNodeIdentifier const *>( e );
+		};
+		// The type of what is indexed, or null for Type[count]
+		auto const target_type = [&]( ASTNodeExpressionIndex &ix ) -> TypePtr {
+			if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( ix.target.get( ) );
+			    id and not names_a_value( id->identifier_name ) and
+			    find_type( id->identifier_name, 0 ) ) {
+				return nullptr;
+			}
+			return check_expr( *ix.target, nullptr );
+		};
+		// Checking the target's parts here is for writing to it, not reading it
+		note_assigned( a->left.get( ) );
+		auto *place = unbracketed( a->left.get( ) );
+		if( auto *ix = dynamic_cast<ASTNodeExpressionIndex *>( place ); ix ) {
+			auto const t = target_type( *ix );
+			if( not t or class_of( t ) ) {
+				// OPERATOR []= takes the indices and then the value
+				return;
+			}
+		}
+		auto const right_is_simple = is_simple( a->right.get( ) );
+		auto found = std::vector<ASTNodeExpressionPtr *>( );
+		auto const find = [&]( auto const &self, ASTNodeExpression *e ) -> void {
+			e = unbracketed( e );
+			if( auto *m = dynamic_cast<ASTNodeExpressionMemberAccess *>( e ); m ) {
+				self( self, m->object.get( ) );
+				return;
+			}
+			if( auto *m = dynamic_cast<ASTNodeExpressionMethodCall *>( e ); m ) {
+				self( self, m->object.get( ) );
+				if( m->method == "view" or m->method == "mutable_view" ) {
+					for( auto &p : m->params ) {
+						found.push_back( &p );
+					}
+				}
+				return;
+			}
+			auto *ix = dynamic_cast<ASTNodeExpressionIndex *>( e );
+			if( not ix ) {
+				return;
+			}
+			self( self, ix->target.get( ) );
+			auto const t = target_type( *ix );
+			if( not t or is_vector( t ) ) {
+				// A lane's number is a constant
+				return;
+			}
+			for( auto &i : ix->indices ) {
+				found.push_back( &i );
+			}
+		};
+		find( find, place );
+		auto block = daw::make_unique<ASTNodeBlock>( );
+		for( auto *slot : found ) {
+			auto *index = unbracketed( slot->get( ) );
+			if( is_untyped_literal( *index ) or ( right_is_simple and is_simple( index ) ) ) {
+				continue;
+			}
+			// A CONST cannot change, and stays a constant
+			if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( index ); id ) {
+				(void)check_expr( *index, nullptr );
+				if( dynamic_cast<ASTNodeStatementConst const *>( id->declaration ) ) {
+					continue;
+				}
+			}
+			// A name a program cannot write
+			auto const name = std::format( "index.{}", ordered_indices++ );
+			auto const line = ( *slot )->line;
+			auto const file = ( *slot )->file;
+			auto use = daw::make_unique<ASTNodeIdentifier>( name );
+			use->line = line;
+			use->file = file;
+			auto var = daw::make_unique<ASTNodeStatementVar>(
+			  daw::make_unique<ASTNodeIdentifier>( name ), std::move( *slot ) );
+			var->line = statement->line;
+			var->file = statement->file;
+			*slot = std::move( use );
+			block->append( std::move( var ) );
+		}
+		if( block->body.empty( ) ) {
+			return;
+		}
+		a->is_ordered = true;
+		block->line = statement->line;
+		block->file = statement->file;
+		block->append( std::move( statement ) );
+		statement = std::move( block );
+	}
 	void checker::check_stmt( ASTNode &n, ASTNode const *preceding) {
 		checked_expressions.clear( );
 		auto const here = impl::location_scope( n.line, n.file );
@@ -1138,6 +1241,7 @@ namespace daw::basically::check::detail {
 					                   "can never run",
 					                   node_kind( *item ) ) );
 				}
+				order_assignment( item );
 				check_stmt( *item, previous );
 				previous = item.get( );
 			}
