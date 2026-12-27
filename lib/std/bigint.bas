@@ -951,7 +951,7 @@ endfunction
 ' and the upper one is multiplied by 2 ** ( 64 * 64 * 2 ** t ) in decimal and
 ' added to the lower one.  So there is only multiplication, in radix 10 ** 8,
 ' with Karatsuba's method above this many limbs
-const __BigDecimalKaratsubaFrom = 160
+const __BigDecimalKaratsubaFrom = 320
 
 ' Adding and subtracting go eight limbs at a time.  A lane either makes a
 ' carry, or passes on the one it gets, and one integer addition of those two
