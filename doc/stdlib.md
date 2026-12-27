@@ -11,6 +11,7 @@
   - [Bitsets](#bitsets)
   - [Hash Maps](#hash-maps)
   - [Algorithms](#algorithms)
+  - [Big Integers](#big-integers)
   - [Numbers from Text](#numbers-from-text)
   - [Numbers to Text and Decimal](#numbers-to-text-and-decimal)
   - [Files](#files)
@@ -301,6 +302,31 @@ After `import std.algorithm`, `std.algorithm` provides generic sequence algorith
 
 * `minmax_element` and `equal_range` return `std.algorithm.IndexPair` (`first`, `second`).
 * `remove`, `remove_if`, `unique`, and `partition` return the new logical length / split index as `Int64`.
+
+### Big Integers
+After `import std.bigint`, `std.BigInt` is a signed integer of any size.  It is made from any integer type, and is used much like one:
+
+```basic
+import std.bigint
+
+function Main( )
+	var factorial = std.BigInt( 1 )
+	for n = 1 to 51
+		factorial *= n
+	next
+	std.io.println( "{}", factorial )     ' 50!, which has 65 digits
+endfunction
+```
+
+* `+ - * / %` and the comparisons work between `BigInt`s, and with any integer on either side.  `**`, `pow( e )` and `try_pow( e )` are powers, and `pow_mod( e, m )` is `( n ** e ) rem_euclid m` without making the whole power, where `e` is not negative and `m` is more than 0
+* `/` rounds toward zero, and `div_euclid` and `rem_euclid` so that the remainder is not negative.  Dividing by zero is a precondition violation, and nothing from the `try_` forms: `try_div`, `try_rem`, `try_div_euclid` and `try_rem_euclid`
+* `<<`, `>>`, `&`, `|`, `^` and `!` treat a negative number as two's complement with 1 bits without end, so `!n` is `-n - 1` and `>>` rounds down.  `count_ones( )` of a negative number and `count_trailing_zeros( )` of zero are precondition violations
+* `abs`, `abs_diff`, `signum`, `is_positive` and `is_negative` are as for integers, and there are `std.math.min`, `max`, `abs`, `gcd` and `lcm`
+* `n as Int64`, or another integer type, is a precondition violation when the number does not fit, and `n.try_to( Int64 )` is nothing
+* `n as String` and `{}` give it in base 10, and it is read with [`std.numeric.from_chars`](#your-own-number-types)
+* It can be a key of a `HashMap`
+
+Copies are separate numbers, and each one that is not zero is on the heap.  Its methods do not take constant time, so it is not for secrets such as private keys
 
 ### Numbers from Text
 `std.numeric.from_chars( text, value mutable, start = 0 ) as std.numeric.ParseResult` reads the number that starts at `start`, as C++'s `std::from_chars` does.  The type of `value`, any integer or floating point type, is the type of number that is read

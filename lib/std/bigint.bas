@@ -717,6 +717,42 @@ namespace std
 			return __FromBits( bits )
 		endfunction
 
+		' ( self ** exponent ) rem_euclid modulus, without making the whole power.
+		' exponent cannot be negative, and modulus has to be more than zero
+		function pow_mod( exponent as std.BigInt, modulus as std.BigInt ) as std.BigInt
+			Pre( not exponent.negative, "negative exponent" )
+			Pre( modulus.is_positive( ), "the modulus must be more than zero" )
+			' 0 when modulus is 1
+			var result = std.BigInt( 1 ).__Remainder( modulus )
+			readonly var base = rem_euclid( modulus )
+			' From the highest bit of the exponent down
+			var limb = exponent.magnitude.size( ) - 1
+			while limb >= 0
+				var bit = 63
+				while bit >= 0
+					result = result.__Multiply( result ).__Remainder( modulus )
+					if ( ( exponent.magnitude[limb] >> bit ) & 1u ) <> 0u then
+						result = result.__Multiply( base ).__Remainder( modulus )
+					endif
+					bit -= 1
+				wend
+				limb -= 1
+			wend
+			return result
+		endfunction
+
+		function pow_mod( of E, M )( exponent as E, modulus as M ) as std.BigInt where __IsBigSource( E ) and __IsBigSource( M )
+			return pow_mod( std.BigInt( exponent ), std.BigInt( modulus ) )
+		endfunction
+
+		function pow_mod( of E )( exponent as E, modulus as std.BigInt ) as std.BigInt where __IsBigSource( E )
+			return pow_mod( std.BigInt( exponent ), modulus )
+		endfunction
+
+		function pow_mod( of M )( exponent as std.BigInt, modulus as M ) as std.BigInt where __IsBigSource( M )
+			return pow_mod( exponent, std.BigInt( modulus ) )
+		endfunction
+
 		' The operators are outside the class, so these are what they call
 
 		function __Compare( other as std.BigInt ) as Int32
@@ -1193,3 +1229,44 @@ endoperator
 operator >=( of T )( lhs as T, rhs as std.BigInt ) precedence 10 as Boolean where __IsBigSource( T )
 	return std.BigInt( lhs ).__Compare( rhs ) >= 0
 endoperator
+
+namespace std.math
+	function min( a as std.BigInt, b as std.BigInt ) as std.BigInt
+		if b < a then
+			return b
+		endif
+		return a
+	endfunction
+
+	function max( a as std.BigInt, b as std.BigInt ) as std.BigInt
+		if a < b then
+			return b
+		endif
+		return a
+	endfunction
+
+	function abs( value as std.BigInt ) as std.BigInt
+		return value.abs( )
+	endfunction
+
+	' The largest number that divides both, which is not negative.  It is 0 when
+	' both are
+	function gcd( a as std.BigInt, b as std.BigInt ) as std.BigInt
+		var larger = a.abs( )
+		var smaller = b.abs( )
+		while smaller <> 0
+			readonly var rest = larger % smaller
+			larger = smaller
+			smaller = rest
+		wend
+		return larger
+	endfunction
+
+	' The smallest number that both divide, which is not negative
+	function lcm( a as std.BigInt, b as std.BigInt ) as std.BigInt
+		if a = 0 or b = 0 then
+			return std.BigInt( )
+		endif
+		return ( a / std.math.gcd( a, b ) * b ).abs( )
+	endfunction
+endnamespace

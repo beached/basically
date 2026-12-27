@@ -96,6 +96,14 @@
 ' OUTPUT: -18446744073709551616 -1 -1 -18446744073709551616 0 -340282366920938463463374607431768211455 340282366920938463463374607431768211455
 ' OUTPUT: 2 100 3 0
 ' OUTPUT: 590295810358705651714
+' OUTPUT: 12 18 12 6 36
+' OUTPUT: -12 18 12 6 36
+' OUTPUT: -5 0 0 5 0
+' OUTPUT: 0 0 0 0 0
+' OUTPUT: -7 7 7 7 7
+' OUTPUT: 1125899906842624 15050460856003445253967416883354036354022375424
+' OUTPUT: 445 3 1 0 1
+' OUTPUT: 1 154345368912201178109425541818297590387 154345368912201178109425541818297590387 401
 import std.hash_map
 import std.bigint
 
@@ -255,4 +263,13 @@ function Main( )
 	bits ^= 1
 	bits >>= 1
 	std.io.println( "{}", bits )
+	std.io.println( "{} {} {} {} {}", std.math.min( std.BigInt( 12 ), std.BigInt( 18 ) ), std.math.max( std.BigInt( 12 ), std.BigInt( 18 ) ), std.math.abs( std.BigInt( 12 ) ), std.math.gcd( std.BigInt( 12 ), std.BigInt( 18 ) ), std.math.lcm( std.BigInt( 12 ), std.BigInt( 18 ) ) )
+	std.io.println( "{} {} {} {} {}", std.math.min( std.BigInt( -12 ), std.BigInt( 18 ) ), std.math.max( std.BigInt( -12 ), std.BigInt( 18 ) ), std.math.abs( std.BigInt( -12 ) ), std.math.gcd( std.BigInt( -12 ), std.BigInt( 18 ) ), std.math.lcm( std.BigInt( -12 ), std.BigInt( 18 ) ) )
+	std.io.println( "{} {} {} {} {}", std.math.min( std.BigInt( 0 ), std.BigInt( -5 ) ), std.math.max( std.BigInt( 0 ), std.BigInt( -5 ) ), std.math.abs( std.BigInt( 0 ) ), std.math.gcd( std.BigInt( 0 ), std.BigInt( -5 ) ), std.math.lcm( std.BigInt( 0 ), std.BigInt( -5 ) ) )
+	std.io.println( "{} {} {} {} {}", std.math.min( std.BigInt( 0 ), std.BigInt( 0 ) ), std.math.max( std.BigInt( 0 ), std.BigInt( 0 ) ), std.math.abs( std.BigInt( 0 ) ), std.math.gcd( std.BigInt( 0 ), std.BigInt( 0 ) ), std.math.lcm( std.BigInt( 0 ), std.BigInt( 0 ) ) )
+	std.io.println( "{} {} {} {} {}", std.math.min( std.BigInt( 7 ), std.BigInt( -7 ) ), std.math.max( std.BigInt( 7 ), std.BigInt( -7 ) ), std.math.abs( std.BigInt( 7 ) ), std.math.gcd( std.BigInt( 7 ), std.BigInt( -7 ) ), std.math.lcm( std.BigInt( 7 ), std.BigInt( -7 ) ) )
+	std.io.println( "{} {}", std.math.gcd( std.BigInt( 6 ).pow( 80 ), std.BigInt( 10 ).pow( 50 ) ), std.math.lcm( std.BigInt( 2 ).pow( 90 ), std.BigInt( 6 ).pow( 40 ) ) )
+	std.io.println( "{} {} {} {} {}", std.BigInt( 4 ).pow_mod( 13, 497 ), std.BigInt( -3 ).pow_mod( 3, 10 ), std.BigInt( 5 ).pow_mod( 0, 7 ), std.BigInt( 5 ).pow_mod( 100, 1 ), std.BigInt( 0 ).pow_mod( 0, 9 ) )
+	readonly var prime = std.BigInt( Int128.Max )
+	std.io.println( "{} {} {} {}", std.BigInt( 3 ).pow_mod( prime - 1, prime ), std.BigInt( 3 ).pow_mod( std.BigInt( 1000 ), prime ), std.BigInt( 3 ).pow_mod( 1000, prime ), std.BigInt( 3 ).pow_mod( std.BigInt( 20 ), 1000 ) )
 endfunction
