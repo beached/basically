@@ -17,7 +17,7 @@ class Money
 		var at = start
 		var total = 0
 		while at < units.size( )
-			var digit = ( units[at] as UInt8 ) as Int64 - 48
+			readonly var digit = ( units[at] as UInt8 ) as Int64 - 48
 			if digit < 0 or digit > 9 then
 				break
 			endif
@@ -32,7 +32,7 @@ class Money
 	endfunction
 
 	function to_chars( units mutable, start as Int64 = 0 ) as std.numeric.FormatResult
-		var text = ( "$" + amount as String ).code_units( )
+		readonly var text = ( "$" + amount as String ).code_units( )
 		if text.size( ) > units.size( ) - start then
 			return std.numeric.FormatResult( 0, std.numeric.FormatResult.buffer_too_small )
 		endif
@@ -46,46 +46,46 @@ endclass
 
 function Main( )
 	var money = Money( )
-	var result = std.numeric.from_chars( "123", money )
+	readonly var result = std.numeric.from_chars( "123", money )
 	std.io.println( "{} {} {}", result.count, result.ok( ), money.amount )
 
 	' start is in Chars, also of text that is not ASCII
-	var ascii = std.numeric.from_chars( "123", money, 1 )
+	readonly var ascii = std.numeric.from_chars( "123", money, 1 )
 	std.io.print( "{} {} ", ascii.count, money.amount )
-	var accented = std.numeric.from_chars( "é23é", money, 1 )
+	readonly var accented = std.numeric.from_chars( "é23é", money, 1 )
 	std.io.println( "{} {}", accented.count, money.amount )
 
-	var units = "123".code_units( )
-	var bytes = "123" as Byte[]
-	var a = std.numeric.from_chars( units, money )
+	readonly var units = "123".code_units( )
+	readonly var bytes = "123" as Byte[]
+	readonly var a = std.numeric.from_chars( units, money )
 	std.io.print( "{} {} ", a.count, money.amount )
-	var b = std.numeric.from_chars( bytes, money )
+	readonly var b = std.numeric.from_chars( bytes, money )
 	std.io.print( "{} {} ", b.count, money.amount )
 	scope
-		var view = units.view( 0, 3 )
-		var c = std.numeric.from_chars( view, money )
+		readonly var view = units.view( 0, 3 )
+		readonly var c = std.numeric.from_chars( view, money )
 		std.io.print( "{} {} ", c.count, money.amount )
 	endscope
-	var d = std.numeric.from_chars( units.char8_view( ), money )
+	readonly var d = std.numeric.from_chars( units.char8_view( ), money )
 	std.io.println( "{} {}", d.count, money.amount )
 
-	var e = std.numeric.from_chars( "x45", money, 1 )
+	readonly var e = std.numeric.from_chars( "x45", money, 1 )
 	std.io.println( "{} {}", e.count, money.amount )
-	var more = "78".code_units( )
-	var f = std.numeric.from_chars( more.char8_view( ), money )
+	readonly var more = "78".code_units( )
+	readonly var f = std.numeric.from_chars( more.char8_view( ), money )
 	std.io.println( "{} {}", f.count, money.amount )
 
 	' Further arguments go to the method
-	var g = std.numeric.from_chars( "123", money, 0, 10 )
+	readonly var g = std.numeric.from_chars( "123", money, 0, 10 )
 	std.io.println( "{} {}", g.count, money.amount )
 
 	money.amount = 123
 	var out = Char8[8]
 	var bytes_out = Byte[8]
-	var written = std.numeric.to_chars( out, money )
+	readonly var written = std.numeric.to_chars( out, money )
 	_ = std.numeric.to_chars( bytes_out, money, 2 )
 	std.io.println( "{} {} {} {}", written.count, written.ok( ), String( out.slice( 0, 4 ) ), bytes_out.slice( 2, 4 ) as String )
 	var small = Char8[2]
-	var refused = std.numeric.to_chars( small, money )
+	readonly var refused = std.numeric.to_chars( small, money )
 	std.io.println( "{} {}", refused.ok( ), refused.count )
 endfunction

@@ -790,7 +790,7 @@ class String unsafe sendable
 		endif
 		var number as Char8[]
 		for n = start to size( )
-			var unit = self[n].code_units( )
+			readonly var unit = self[n].code_units( )
 			if unit.size( ) <> 1 then
 				break
 			endif

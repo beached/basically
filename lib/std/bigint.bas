@@ -38,7 +38,7 @@ function __BigCompare( lhs as UInt64[], rhs as UInt64[] ) as Int32
 endfunction
 
 function __BigAdd( lhs as UInt64[], rhs as UInt64[] ) as UInt64[]
-	var size = std.math.max( lhs.size( ), rhs.size( ) )
+	readonly var size = std.math.max( lhs.size( ), rhs.size( ) )
 	var result as UInt64[]
 	result.reserve( size + 1 )
 	var carry = 0u
@@ -69,7 +69,7 @@ function __BigSubtract( lhs as UInt64[], rhs as UInt64[] ) as UInt64[]
 		if at < rhs.size( ) then
 			other = rhs[at]
 		endif
-		var difference = lhs[at].sub_wrapped( other )
+		readonly var difference = lhs[at].sub_wrapped( other )
 		result.append( difference.sub_wrapped( borrow ) )
 		if lhs[at] < other or difference < borrow then
 			borrow = 1u
@@ -105,11 +105,11 @@ const __BigKaratsubaFrom = 32
 ' zeros of result at at
 function __BigMultiplyBasic( result as UInt64[] mutable, at as Int64, lhs as UInt64[], lhsFrom as Int64, lhsCount as Int64, rhs as UInt64[], rhsFrom as Int64, rhsCount as Int64 )
 	for i = 0 to lhsCount
-		var factor = lhs[lhsFrom + i] as UInt128
+		readonly var factor = lhs[lhsFrom + i] as UInt128
 		var carry = 0u
 		for j = 0 to rhsCount
 			' At most ( 2 ** 64 - 1 ) ** 2 + 2 * ( 2 ** 64 - 1 ), which just fits
-			var sum = factor * ( rhs[rhsFrom + j] as UInt128 ) + ( result[at + i + j] as UInt128 ) + ( carry as UInt128 )
+			readonly var sum = factor * ( rhs[rhsFrom + j] as UInt128 ) + ( result[at + i + j] as UInt128 ) + ( carry as UInt128 )
 			result[at + i + j] = UInt64.from_wrapped( sum )
 			carry = UInt64.from_wrapped( sum >> 64 )
 		next
@@ -127,8 +127,8 @@ function __BigKaratsuba( result as UInt64[] mutable, at as Int64, lhs as UInt64[
 		__BigMultiplyBasic( result, at, lhs, lhsFrom, count, rhs, rhsFrom, count )
 		return
 	endif
-	var low = count / 2
-	var high = count - low
+	readonly var low = count / 2
+	readonly var high = count - low
 	__BigKaratsuba( result, at, lhs, lhsFrom, rhs, rhsFrom, low )
 	__BigKaratsuba( result, at + 2 * low, lhs, lhsFrom + low, rhs, rhsFrom + low, high )
 
@@ -157,8 +157,8 @@ function __BigSubtractAt( target as UInt64[] mutable, source as UInt64[], source
 		if i < count then
 			other = source[sourceFrom + i]
 		endif
-		var limb = target[i]
-		var difference = limb.sub_wrapped( other )
+		readonly var limb = target[i]
+		readonly var difference = limb.sub_wrapped( other )
 		target[i] = difference.sub_wrapped( borrow )
 		if limb < other or difference < borrow then
 			borrow = 1u
@@ -183,7 +183,7 @@ function __BigMultiplyInto( result as UInt64[] mutable, at as Int64, lhs as UInt
 	endif
 	var done = 0
 	while done < rhsCount
-		var size = std.math.min( lhsCount, rhsCount - done )
+		readonly var size = std.math.min( lhsCount, rhsCount - done )
 		var piece = UInt64[lhsCount + size]
 		if size = lhsCount then
 			__BigKaratsuba( piece, 0, lhs, lhsFrom, rhs, rhsFrom + done, size )
@@ -197,8 +197,7 @@ endfunction
 
 function __BigMultiply( lhs as UInt64[], rhs as UInt64[] ) as UInt64[]
 	if lhs.size( ) = 0 or rhs.size( ) = 0 then
-		var nothing as UInt64[]
-		return nothing
+		return UInt64[0]
 	endif
 	var result = UInt64[lhs.size( ) + rhs.size( )]
 	__BigMultiplyInto( result, 0, lhs, 0, lhs.size( ), rhs, 0, rhs.size( ) )
@@ -210,7 +209,7 @@ endfunction
 function __BigMultiplyAdd( limbs as UInt64[] mutable, factor as UInt64, addend as UInt64 )
 	var carry = addend
 	for i = 0 to limbs.size( )
-		var sum = ( limbs[i] as UInt128 ) * ( factor as UInt128 ) + ( carry as UInt128 )
+		readonly var sum = ( limbs[i] as UInt128 ) * ( factor as UInt128 ) + ( carry as UInt128 )
 		limbs[i] = UInt64.from_wrapped( sum )
 		carry = UInt64.from_wrapped( sum >> 64 )
 	next
@@ -221,8 +220,8 @@ endfunction
 
 ' A quotient and remainder of one limb each
 class __BigLimbDivision
-	var quotient = 0u
-	var remainder = 0u
+	readonly var quotient = 0u
+	readonly var remainder = 0u
 
 	function __BigLimbDivision( quotient as UInt64, remainder as UInt64 )
 		self.quotient = quotient
@@ -241,7 +240,7 @@ endfunction
 ' ( high * 2 ** 64 + low ) divided by divisor, whose highest bit is 1 and which
 ' is more than high
 function __BigDivideLimb( high as UInt64, low as UInt64, divisor as UInt64, reciprocal as UInt64 ) as __BigLimbDivision
-	var estimate = ( ( reciprocal as UInt128 ) * ( high as UInt128 ) ).add_wrapped( ( ( high as UInt128 ) << 64 ) | ( low as UInt128 ) )
+	readonly var estimate = ( ( reciprocal as UInt128 ) * ( high as UInt128 ) ).add_wrapped( ( ( high as UInt128 ) << 64 ) | ( low as UInt128 ) )
 	var quotient = UInt64.from_wrapped( estimate >> 64 ).add_wrapped( 1u )
 	var remainder = low.sub_wrapped( quotient.mul_wrapped( divisor ) )
 	if remainder > UInt64.from_wrapped( estimate ) then
@@ -263,10 +262,10 @@ endfunction
 
 ' Divides limbs by one limb, which is not zero, in place.  Gives the remainder
 function __BigDivideInPlace( limbs as UInt64[] mutable, divisor as UInt64 ) as UInt64
-	var shift = divisor.count_leading_zeros( ) as Int64
-	var normal = divisor << shift
-	var reciprocal = __BigReciprocal( normal )
-	var size = limbs.size( )
+	readonly var shift = divisor.count_leading_zeros( ) as Int64
+	readonly var normal = divisor << shift
+	readonly var reciprocal = __BigReciprocal( normal )
+	readonly var size = limbs.size( )
 	var remainder = 0u
 	if size > 0 then
 		remainder = __BigBitsFromBelow( limbs[size - 1], shift )
@@ -277,7 +276,7 @@ function __BigDivideInPlace( limbs as UInt64[] mutable, divisor as UInt64 ) as U
 		if at > 0 then
 			low = low | __BigBitsFromBelow( limbs[at - 1], shift )
 		endif
-		var division = __BigDivideLimb( remainder, low, normal, reciprocal )
+		readonly var division = __BigDivideLimb( remainder, low, normal, reciprocal )
 		limbs[at] = division.quotient
 		remainder = division.remainder
 		at -= 1
@@ -291,9 +290,9 @@ endfunction
 ' divisor is 1, which makes a quotient limb estimated from the highest limbs at
 ' most 2 too large
 function __BigDivideLong( quotient as UInt64[] mutable, remainder as UInt64[] mutable, dividend as UInt64[], divisor as UInt64[] )
-	var count = divisor.size( )
-	var size = dividend.size( )
-	var shift = divisor[count - 1].count_leading_zeros( ) as Int64
+	readonly var count = divisor.size( )
+	readonly var size = dividend.size( )
+	readonly var shift = divisor[count - 1].count_leading_zeros( ) as Int64
 
 	var d = UInt64[count]
 	for i = 0 to count
@@ -312,19 +311,19 @@ function __BigDivideLong( quotient as UInt64[] mutable, remainder as UInt64[] mu
 	next
 	rest[size] = __BigBitsFromBelow( dividend[size - 1], shift )
 
-	var first = d[count - 1]
-	var second = d[count - 2]
-	var reciprocal = __BigReciprocal( first )
+	readonly var first = d[count - 1]
+	readonly var second = d[count - 2]
+	readonly var reciprocal = __BigReciprocal( first )
 	quotient.resize( size - count + 1 )
 	var at = size - count
 	while at >= 0
-		var high = rest[at + count]
-		var middle = rest[at + count - 1]
+		readonly var high = rest[at + count]
+		readonly var middle = rest[at + count - 1]
 		var estimate = UInt64.Max
 		var left = 0 as UInt128
 		' high is at most first, and when they are equal the quotient does not fit
 		if high < first then
-			var division = __BigDivideLimb( high, middle, first, reciprocal )
+			readonly var division = __BigDivideLimb( high, middle, first, reciprocal )
 			estimate = division.quotient
 			left = division.remainder as UInt128
 		else
@@ -338,22 +337,22 @@ function __BigDivideLong( quotient as UInt64[] mutable, remainder as UInt64[] mu
 
 		var borrow = 0u
 		for i = 0 to count
-			var product = ( estimate as UInt128 ) * ( d[i] as UInt128 ) + ( borrow as UInt128 )
-			var low = UInt64.from_wrapped( product )
+			readonly var product = ( estimate as UInt128 ) * ( d[i] as UInt128 ) + ( borrow as UInt128 )
+			readonly var low = UInt64.from_wrapped( product )
 			borrow = UInt64.from_wrapped( product >> 64 )
 			if rest[at + i] < low then
 				borrow += 1u
 			endif
 			rest[at + i] = rest[at + i].sub_wrapped( low )
 		next
-		var negative = high < borrow
+		readonly var negative = high < borrow
 		rest[at + count] = high.sub_wrapped( borrow )
 		if negative then
 			' It was still 1 too large, which is rare: add one divisor back
 			estimate -= 1u
 			var carry = 0u
 			for i = 0 to count
-				var sum = ( rest[at + i] as UInt128 ) + ( d[i] as UInt128 ) + ( carry as UInt128 )
+				readonly var sum = ( rest[at + i] as UInt128 ) + ( d[i] as UInt128 ) + ( carry as UInt128 )
 				rest[at + i] = UInt64.from_wrapped( sum )
 				carry = UInt64.from_wrapped( sum >> 64 )
 			next
@@ -366,7 +365,7 @@ function __BigDivideLong( quotient as UInt64[] mutable, remainder as UInt64[] mu
 
 	remainder.resize( count )
 	for i = 0 to count
-		var above = rest[i + 1]
+		readonly var above = rest[i + 1]
 		remainder[i] = ( rest[i] >> shift ) | ( ( above << 1 ) << ( 63 - shift ) )
 	next
 	__BigTrim( remainder )
@@ -379,7 +378,7 @@ function __BigDivide( quotient as UInt64[] mutable, remainder as UInt64[] mutabl
 		remainder = dividend
 	elseif divisor.size( ) = 1 then
 		quotient = dividend
-		var rest = __BigDivideInPlace( quotient, divisor[0] )
+		readonly var rest = __BigDivideInPlace( quotient, divisor[0] )
 		if rest <> 0u then
 			remainder.append( rest )
 		endif
@@ -420,7 +419,7 @@ endfunction
 function __BigNegateBits( bits as UInt64[] mutable )
 	var carry = 1u
 	for i = 0 to bits.size( )
-		var limb = !( bits[i] )
+		readonly var limb = !( bits[i] )
 		bits[i] = limb.add_wrapped( carry )
 		if bits[i] >= limb then
 			carry = 0u
@@ -430,11 +429,10 @@ endfunction
 
 function __BigShiftLeft( magnitude as UInt64[], count as Int64 ) as UInt64[]
 	if magnitude.size( ) = 0 then
-		var nothing as UInt64[]
-		return nothing
+		return UInt64[0]
 	endif
-	var limbs = count >> 6
-	var bits = count & 63
+	readonly var limbs = count >> 6
+	readonly var bits = count & 63
 	var result = UInt64[magnitude.size( ) + limbs + 1]
 	for i = 0 to magnitude.size( )
 		result[i + limbs] = result[i + limbs] | ( magnitude[i] << bits )
@@ -446,15 +444,15 @@ endfunction
 
 ' Rounds toward zero.  lost is set when a 1 bit was shifted out
 function __BigShiftRight( magnitude as UInt64[], count as Int64, lost as Boolean mutable ) as UInt64[]
-	var limbs = std.math.min( count >> 6, magnitude.size( ) )
-	var bits = count & 63
+	readonly var limbs = std.math.min( count >> 6, magnitude.size( ) )
+	readonly var bits = count & 63
 	lost = false
 	for i = 0 to limbs
 		if magnitude[i] <> 0u then
 			lost = true
 		endif
 	next
-	var size = magnitude.size( ) - limbs
+	readonly var size = magnitude.size( ) - limbs
 	var result = UInt64[size]
 	for i = 0 to size
 		result[i] = magnitude[i + limbs] >> bits
@@ -483,7 +481,7 @@ namespace std
 			if T is UInt128 then
 				rest = value as UInt128
 			else
-				var wide = value as Int128
+				readonly var wide = value as Int128
 				negative = wide < ( 0 as Int128 )
 				if negative then
 					' The lowest value has no positive Int128, but wide + 1 does
@@ -573,7 +571,7 @@ namespace std
 
 		function rem_euclid( other as std.BigInt ) as std.BigInt
 			Pre( other.signum( ) <> 0, "division by zero" )
-			var remainder = __Remainder( other )
+			readonly var remainder = __Remainder( other )
 			if remainder.negative then
 				if other.negative then
 					return remainder.__Subtract( other )
@@ -688,9 +686,9 @@ namespace std
 
 		function __And( other as std.BigInt ) as std.BigInt
 			' A limb more than either has, which is only the sign
-			var size = std.math.max( magnitude.size( ), other.magnitude.size( ) ) + 1
+			readonly var size = std.math.max( magnitude.size( ), other.magnitude.size( ) ) + 1
 			var bits = __BigToBits( magnitude, negative, size )
-			var more = __BigToBits( other.magnitude, other.negative, size )
+			readonly var more = __BigToBits( other.magnitude, other.negative, size )
 			for i = 0 to size
 				bits[i] = bits[i] & more[i]
 			next
@@ -699,9 +697,9 @@ namespace std
 
 		function __Or( other as std.BigInt ) as std.BigInt
 			' A limb more than either has, which is only the sign
-			var size = std.math.max( magnitude.size( ), other.magnitude.size( ) ) + 1
+			readonly var size = std.math.max( magnitude.size( ), other.magnitude.size( ) ) + 1
 			var bits = __BigToBits( magnitude, negative, size )
-			var more = __BigToBits( other.magnitude, other.negative, size )
+			readonly var more = __BigToBits( other.magnitude, other.negative, size )
 			for i = 0 to size
 				bits[i] = bits[i] | more[i]
 			next
@@ -710,9 +708,9 @@ namespace std
 
 		function __Xor( other as std.BigInt ) as std.BigInt
 			' A limb more than either has, which is only the sign
-			var size = std.math.max( magnitude.size( ), other.magnitude.size( ) ) + 1
+			readonly var size = std.math.max( magnitude.size( ), other.magnitude.size( ) ) + 1
 			var bits = __BigToBits( magnitude, negative, size )
-			var more = __BigToBits( other.magnitude, other.negative, size )
+			readonly var more = __BigToBits( other.magnitude, other.negative, size )
 			for i = 0 to size
 				bits[i] = bits[i] ^ more[i]
 			next
@@ -829,7 +827,7 @@ namespace std
 			endif
 			var last = first
 			while last < units.size( )
-				var unit = units[last] as UInt8
+				readonly var unit = units[last] as UInt8
 				if unit < ( 48 as UInt8 ) or unit > ( 57 as UInt8 ) then
 					break
 				endif
@@ -847,7 +845,7 @@ namespace std
 			while at < last
 				var part = 0u
 				var scale = 1u
-				var end_of_part = std.math.min( at + 19, last )
+				readonly var end_of_part = std.math.min( at + 19, last )
 				while at < end_of_part
 					part = part * 10u + ( ( units[at] as UInt8 ) - ( 48 as UInt8 ) ) as UInt64
 					scale = scale * 10u
@@ -864,7 +862,7 @@ namespace std
 		function to_chars( units mutable, start as Int64 = 0 ) as std.numeric.FormatResult
 			Pre( start >= 0 and start <= units.size( ), "start {} out of range for size {}", start, units.size( ) )
 			alias Unit = std.refl.elementtype( std.refl.typeof( units ) )
-			var text = ( self as String ).code_units( )
+			readonly var text = ( self as String ).code_units( )
 			if text.size( ) > units.size( ) - start then
 				return std.numeric.FormatResult( 0, std.numeric.FormatResult.buffer_too_small )
 			endif

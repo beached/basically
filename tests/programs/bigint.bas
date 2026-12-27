@@ -133,13 +133,13 @@ function Main( )
 	var a = std.BigInt( 0 )
 	var b = std.BigInt( 1 )
 	for n = 0 to 300
-		var next_one = a + b
+		readonly var next_one = a + b
 		a = b
 		b = next_one
 	next
 	std.io.println( "{}", a )
 	for n = 0 to 300
-		var before = b - a
+		readonly var before = b - a
 		b = a
 		a = before
 	next
@@ -163,8 +163,8 @@ function Main( )
 	std.io.println( "{}", squared )
 	std.io.println( "{} {} {} {}", std.BigInt( 2 ).pow( 200 ), std.BigInt( -3 ) ** 41, std.BigInt( 0 ).pow( 0 ), std.BigInt( 7 ) ** -1 )
 	std.io.println( "{} {}", std.BigInt( 5 ).try_pow( 3 ).value( ), std.BigInt( 5 ).try_pow( -1 ).has_value( ) )
-	var big = std.BigInt( 3 ).pow( 4000 )
-	var small = std.BigInt( 7 ).pow( 900 )
+	readonly var big = std.BigInt( 3 ).pow( 4000 )
+	readonly var small = std.BigInt( 7 ).pow( 900 )
 	std.io.println( "{} {} {}", big * big = std.BigInt( 9 ).pow( 4000 ), big * small = small * big, ( big + 1 ) * ( big - 1 ) = big * big - 1 )
 	std.io.println( "{} {} {} {}", std.BigInt( 47 ) / std.BigInt( 5 ), std.BigInt( 47 ) % std.BigInt( 5 ), std.BigInt( 47 ).div_euclid( std.BigInt( 5 ) ), std.BigInt( 47 ).rem_euclid( std.BigInt( 5 ) ) )
 	std.io.println( "{} {} {} {}", std.BigInt( 47 ) / std.BigInt( -5 ), std.BigInt( 47 ) % std.BigInt( -5 ), std.BigInt( 47 ).div_euclid( std.BigInt( -5 ) ), std.BigInt( 47 ).rem_euclid( std.BigInt( -5 ) ) )
@@ -183,7 +183,7 @@ function Main( )
 	std.io.println( "{} {}", std.BigInt( 3 ).pow( 500 ) / 9223372036854775808u, std.BigInt( 3 ).pow( 500 ) % 9223372036854775808u )
 	std.io.println( "{} {}", std.BigInt( 3 ).pow( 500 ) / 18446744073709551615u, std.BigInt( 3 ).pow( 500 ) % 18446744073709551615u )
 	std.io.println( "{} {}", std.BigInt( 3 ).pow( 500 ) / 18446744073709551557u, std.BigInt( 3 ).pow( 500 ) % 18446744073709551557u )
-	var two64 = std.BigInt( UInt64.Max ) + 1
+	readonly var two64 = std.BigInt( UInt64.Max ) + 1
 	std.io.println( "{} {}", ( ( std.BigInt( 18446744073709551614u ) * two64 + 2u ) * two64 + 2u ) / ( ( std.BigInt( 9223372036854775807u ) * two64 + 1u ) * two64 + 9223372036854775807u ), ( ( std.BigInt( 18446744073709551614u ) * two64 + 2u ) * two64 + 2u ) % ( ( std.BigInt( 9223372036854775807u ) * two64 + 1u ) * two64 + 9223372036854775807u ) )
 	std.io.println( "{} {}", ( ( ( std.BigInt( 9223372036854775808u ) * two64 + 18446744073709551615u ) * two64 + 1u ) * two64 + 2u ) / ( ( std.BigInt( 18446744073709551615u ) * two64 + 18446744073709551614u ) * two64 + 9223372036854775807u ), ( ( ( std.BigInt( 9223372036854775808u ) * two64 + 18446744073709551615u ) * two64 + 1u ) * two64 + 2u ) % ( ( std.BigInt( 18446744073709551615u ) * two64 + 18446744073709551614u ) * two64 + 9223372036854775807u ) )
 	std.io.println( "{} {}", ( ( std.BigInt( 18446744073709551614u ) * two64 + 2u ) * two64 + 9223372036854775809u ) / ( std.BigInt( 9223372036854775807u ) * two64 + 2u ), ( ( std.BigInt( 18446744073709551614u ) * two64 + 2u ) * two64 + 9223372036854775809u ) % ( std.BigInt( 9223372036854775807u ) * two64 + 2u ) )
@@ -191,30 +191,30 @@ function Main( )
 	std.io.println( "{} {}", ( std.BigInt( 18446744073709551615u ) * two64 + 2u ) / ( std.BigInt( 1u ) * two64 + 18446744073709551615u ), ( std.BigInt( 18446744073709551615u ) * two64 + 2u ) % ( std.BigInt( 1u ) * two64 + 18446744073709551615u ) )
 	std.io.println( "{} {}", ( ( std.BigInt( 9223372036854775807u ) * two64 + 9223372036854775809u ) * two64 + 18446744073709551615u ) / ( std.BigInt( 9223372036854775808u ) * two64 + 18446744073709551614u ), ( ( std.BigInt( 9223372036854775807u ) * two64 + 9223372036854775809u ) * two64 + 18446744073709551615u ) % ( std.BigInt( 9223372036854775808u ) * two64 + 18446744073709551614u ) )
 	var parsed = std.BigInt( )
-	var all = std.numeric.from_chars( "-5817092933824343165432524003391691164919859649719340532627567207607656859034356995566589707894210757866827613621721127496191249", parsed )
+	readonly var all = std.numeric.from_chars( "-5817092933824343165432524003391691164919859649719340532627567207607656859034356995566589707894210757866827613621721127496191249", parsed )
 	std.io.println( "{} {} {}", all.count, all.ok( ), parsed )
 	parsed = std.BigInt( 42 )
-	var none = std.numeric.from_chars( "-x", parsed )
-	var plus = std.numeric.from_chars( "+5", parsed )
+	readonly var none = std.numeric.from_chars( "-x", parsed )
+	readonly var plus = std.numeric.from_chars( "+5", parsed )
 	std.io.println( "{} {} {} {}", plus.count + 2, none.ok( ), none.status = std.numeric.ParseResult.not_a_number, parsed )
-	var limited = std.numeric.from_chars( "123", parsed, 0, 2 )
+	readonly var limited = std.numeric.from_chars( "123", parsed, 0, 2 )
 	std.io.println( "{} {} {} {}", limited.count - 3, limited.status - 1, limited.ok( ), parsed )
-	var part = std.numeric.from_chars( "a-12b", parsed, 1 )
+	readonly var part = std.numeric.from_chars( "a-12b", parsed, 1 )
 	std.io.println( "{} {} 42 {} {} {}", part.count, part.count - 1, part.count, part.ok( ), parsed )
 	var zero = std.BigInt( 5 )
-	var minus_zero = std.numeric.from_chars( "-000", zero )
+	readonly var minus_zero = std.numeric.from_chars( "-000", zero )
 	std.io.println( "{} {} {}", minus_zero.ok( ), zero, zero.signum( ) )
 	var units = Char8[4]
-	var wrote = std.numeric.to_chars( units, parsed, 1 )
+	readonly var wrote = std.numeric.to_chars( units, parsed, 1 )
 	var tiny = Byte[2]
-	var refused = std.numeric.to_chars( tiny, parsed )
+	readonly var refused = std.numeric.to_chars( tiny, parsed )
 	std.io.println( "{} {} {} {} {}", wrote.ok( ), wrote.count - 1, refused.ok( ), tiny.size( ), String( units.slice( 1, 3 ) ) )
 	var long = Char8[100001]
 	for i = 0 to long.size( )
 		long[i] = 57 as Char8
 	next
-	var too_long = std.numeric.from_chars( long, parsed )
-	var allowed = std.numeric.from_chars( long, parsed, 0, 200000 )
+	readonly var too_long = std.numeric.from_chars( long, parsed )
+	readonly var allowed = std.numeric.from_chars( long, parsed, 0, 200000 )
 	std.io.println( "{} {} {}", too_long.count, too_long.ok( ), allowed.ok( ) )
 	std.io.println( "{}", parsed = std.BigInt( 10 ).pow( 100001 ) - 1 )
 	std.io.println( "{} {} {} {} {} {}", std.BigInt( Int8.Min ) as Int8, std.BigInt( Int8.Max ) as Int8, ( std.BigInt( Int8.Min ) - 1 ).try_to( Int8 ).has_value( ), ( std.BigInt( Int8.Max ) + 1 ).try_to( Int8 ).has_value( ), std.BigInt( Int8.Min ).try_to( Int8 ).value( ), std.BigInt( Int8.Max ).try_to( Int8 ).value( ) )
