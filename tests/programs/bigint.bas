@@ -81,6 +81,21 @@
 ' OUTPUT: false false -7
 ' OUTPUT: 10000000000000000000 99999999999999999999999999999999999999 -1000000000000000000000000000000000000000000000000000000000
 ' OUTPUT: 3 1 2 3 false
+' OUTPUT: 0 0 0 0 0 0 -1
+' OUTPUT: 0 3 3
+' OUTPUT: 0 -3 -3
+' OUTPUT: 5 10 92233720368547758080 5 2 0 -6
+' OUTPUT: 1 7 6
+' OUTPUT: 5 -3 -8
+' OUTPUT: -5 -10 -92233720368547758080 -5 -3 -1 4
+' OUTPUT: 3 -5 -8
+' OUTPUT: -7 -1 6
+' OUTPUT: -1 -2 -18446744073709551616 -1 -1 -1 0
+' OUTPUT: 3 -1 -4
+' OUTPUT: -3 -1 2
+' OUTPUT: -18446744073709551616 -1 -1 -18446744073709551616 0 -340282366920938463463374607431768211455 340282366920938463463374607431768211455
+' OUTPUT: 2 100 3 0
+' OUTPUT: 590295810358705651714
 import std.hash_map
 import std.bigint
 
@@ -219,4 +234,25 @@ function Main( )
 	seen[-std.BigInt( 2 ).pow( 100 )] = 2
 	seen[std.BigInt( )] = 3
 	std.io.println( "{} {} {} {} {}", seen.size( ), seen[std.BigInt( 4 ).pow( 50 )], seen[std.BigInt( 0 ) - std.BigInt( 4 ).pow( 50 )], seen[std.BigInt( 5 ) - 5], seen.contains( std.BigInt( 1 ) ) )
+	std.io.println( "{} {} {} {} {} {} {}", std.BigInt( 0 ) << 0, std.BigInt( 0 ) << 1, std.BigInt( 0 ) << 64, std.BigInt( 0 ) >> 0, std.BigInt( 0 ) >> 1, std.BigInt( 0 ) >> 200, !std.BigInt( 0 ) )
+	std.io.println( "{} {} {}", std.BigInt( 0 ) & 3, std.BigInt( 0 ) | std.BigInt( 3 ), 3 ^ std.BigInt( 0 ) )
+	std.io.println( "{} {} {}", std.BigInt( 0 ) & -3, std.BigInt( 0 ) | std.BigInt( -3 ), -3 ^ std.BigInt( 0 ) )
+	std.io.println( "{} {} {} {} {} {} {}", std.BigInt( 5 ) << 0, std.BigInt( 5 ) << 1, std.BigInt( 5 ) << 64, std.BigInt( 5 ) >> 0, std.BigInt( 5 ) >> 1, std.BigInt( 5 ) >> 200, !std.BigInt( 5 ) )
+	std.io.println( "{} {} {}", std.BigInt( 5 ) & 3, std.BigInt( 5 ) | std.BigInt( 3 ), 3 ^ std.BigInt( 5 ) )
+	std.io.println( "{} {} {}", std.BigInt( 5 ) & -3, std.BigInt( 5 ) | std.BigInt( -3 ), -3 ^ std.BigInt( 5 ) )
+	std.io.println( "{} {} {} {} {} {} {}", std.BigInt( -5 ) << 0, std.BigInt( -5 ) << 1, std.BigInt( -5 ) << 64, std.BigInt( -5 ) >> 0, std.BigInt( -5 ) >> 1, std.BigInt( -5 ) >> 200, !std.BigInt( -5 ) )
+	std.io.println( "{} {} {}", std.BigInt( -5 ) & 3, std.BigInt( -5 ) | std.BigInt( 3 ), 3 ^ std.BigInt( -5 ) )
+	std.io.println( "{} {} {}", std.BigInt( -5 ) & -3, std.BigInt( -5 ) | std.BigInt( -3 ), -3 ^ std.BigInt( -5 ) )
+	std.io.println( "{} {} {} {} {} {} {}", std.BigInt( -1 ) << 0, std.BigInt( -1 ) << 1, std.BigInt( -1 ) << 64, std.BigInt( -1 ) >> 0, std.BigInt( -1 ) >> 1, std.BigInt( -1 ) >> 200, !std.BigInt( -1 ) )
+	std.io.println( "{} {} {}", std.BigInt( -1 ) & 3, std.BigInt( -1 ) | std.BigInt( 3 ), 3 ^ std.BigInt( -1 ) )
+	std.io.println( "{} {} {}", std.BigInt( -1 ) & -3, std.BigInt( -1 ) | std.BigInt( -3 ), -3 ^ std.BigInt( -1 ) )
+	std.io.println( "{} {} {} {} {} {} {}", ( -( std.BigInt( 1 ) << 128 ) ) >> 64, ( -( std.BigInt( 1 ) << 128 ) ) >> 128, ( -( std.BigInt( 1 ) << 128 ) ) >> 129, ( ( -( std.BigInt( 1 ) << 128 ) ) + 1 ) >> 64, ( -( std.BigInt( 1 ) << 128 ) ) & UInt64.Max, ( -( std.BigInt( 1 ) << 128 ) ) | 1, ( -( std.BigInt( 1 ) << 128 ) ) ^ -1 )
+	std.io.println( "{} {} {} {}", ( std.BigInt( 3 ) << 100 ).count_ones( ), ( std.BigInt( 3 ) << 100 ).count_trailing_zeros( ), std.BigInt( -8 ).count_trailing_zeros( ), std.BigInt( ).count_ones( ) )
+	var bits = std.BigInt( 1 )
+	bits <<= 70
+	bits |= 5
+	bits &= -2
+	bits ^= 1
+	bits >>= 1
+	std.io.println( "{}", bits )
 endfunction

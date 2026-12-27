@@ -388,6 +388,87 @@ function __BigDivide( quotient as UInt64[] mutable, remainder as UInt64[] mutabl
 	endif
 endfunction
 
+' The bit operations are of numbers as two's complement, a negative one having
+' ones without end above its highest limb
+
+' The size lowest limbs of a number in two's complement
+function __BigToBits( magnitude as UInt64[], negative as Boolean, size as Int64 ) as UInt64[]
+	var bits = UInt64[size]
+	' -magnitude is !( magnitude - 1 )
+	var borrow = 0u
+	if negative then
+		borrow = 1u
+	endif
+	for i = 0 to size
+		var limb = 0u
+		if i < magnitude.size( ) then
+			limb = magnitude[i]
+		endif
+		if negative then
+			bits[i] = !( limb.sub_wrapped( borrow ) )
+			if limb >= borrow then
+				borrow = 0u
+			endif
+		else
+			bits[i] = limb
+		endif
+	next
+	return bits
+endfunction
+
+' Turns the two's complement of a negative number into its magnitude, in place
+function __BigNegateBits( bits as UInt64[] mutable )
+	var carry = 1u
+	for i = 0 to bits.size( )
+		var limb = !( bits[i] )
+		bits[i] = limb.add_wrapped( carry )
+		if bits[i] >= limb then
+			carry = 0u
+		endif
+	next
+endfunction
+
+function __BigShiftLeft( magnitude as UInt64[], count as Int64 ) as UInt64[]
+	if magnitude.size( ) = 0 then
+		var nothing as UInt64[]
+		return nothing
+	endif
+	var limbs = count >> 6
+	var bits = count & 63
+	var result = UInt64[magnitude.size( ) + limbs + 1]
+	for i = 0 to magnitude.size( )
+		result[i + limbs] = result[i + limbs] | ( magnitude[i] << bits )
+		result[i + limbs + 1] = __BigBitsFromBelow( magnitude[i], bits )
+	next
+	__BigTrim( result )
+	return result
+endfunction
+
+' Rounds toward zero.  lost is set when a 1 bit was shifted out
+function __BigShiftRight( magnitude as UInt64[], count as Int64, lost as Boolean mutable ) as UInt64[]
+	var limbs = std.math.min( count >> 6, magnitude.size( ) )
+	var bits = count & 63
+	lost = false
+	for i = 0 to limbs
+		if magnitude[i] <> 0u then
+			lost = true
+		endif
+	next
+	var size = magnitude.size( ) - limbs
+	var result = UInt64[size]
+	for i = 0 to size
+		result[i] = magnitude[i + limbs] >> bits
+		if i + 1 < size then
+			result[i] = result[i] | ( ( magnitude[i + limbs + 1] << 1 ) << ( 63 - bits ) )
+		endif
+	next
+	if size > 0 and ( magnitude[limbs] & ( ( 1u << bits ) - 1u ) ) <> 0u then
+		lost = true
+	endif
+	__BigTrim( result )
+	return result
+endfunction
+
 namespace std
 	class BigInt
 		private var magnitude as UInt64[]
@@ -558,6 +639,86 @@ namespace std
 			return try_rem_euclid( std.BigInt( other ) )
 		endfunction
 
+		' How many bits are 1.  A negative number has them without end, so it is a
+		' precondition violation
+		function count_ones( ) as Int64
+			Pre( not negative, "a negative BigInt has 1 bits without end" )
+			var total = 0
+			for i = 0 to magnitude.size( )
+				total += magnitude[i].count_ones( ) as Int64
+			next
+			return total
+		endfunction
+
+		' How many bits are 0 below the lowest 1.  Zero has no 1, so it is a
+		' precondition violation
+		function count_trailing_zeros( ) as Int64
+			Pre( magnitude.size( ) > 0, "zero has 0 bits without end" )
+			var at = 0
+			while magnitude[at] = 0u
+				at += 1
+			wend
+			return at * 64 + magnitude[at].count_trailing_zeros( ) as Int64
+		endfunction
+
+		function __ShiftLeft( count as Int64 ) as std.BigInt
+			Pre( count >= 0, "negative shift count" )
+			var result as std.BigInt
+			result.magnitude = __BigShiftLeft( magnitude, count )
+			result.negative = negative
+			return result
+		endfunction
+
+		' Rounds down, as for the other integers
+		function __ShiftRight( count as Int64 ) as std.BigInt
+			Pre( count >= 0, "negative shift count" )
+			var lost = false
+			var result as std.BigInt
+			result.magnitude = __BigShiftRight( magnitude, count, lost )
+			if negative then
+				if lost then
+					var one = UInt64[1]
+					one[0] = 1u
+					result.magnitude = __BigAdd( result.magnitude, one )
+				endif
+				result.negative = true
+			endif
+			return result
+		endfunction
+
+		function __And( other as std.BigInt ) as std.BigInt
+			' A limb more than either has, which is only the sign
+			var size = std.math.max( magnitude.size( ), other.magnitude.size( ) ) + 1
+			var bits = __BigToBits( magnitude, negative, size )
+			var more = __BigToBits( other.magnitude, other.negative, size )
+			for i = 0 to size
+				bits[i] = bits[i] & more[i]
+			next
+			return __FromBits( bits )
+		endfunction
+
+		function __Or( other as std.BigInt ) as std.BigInt
+			' A limb more than either has, which is only the sign
+			var size = std.math.max( magnitude.size( ), other.magnitude.size( ) ) + 1
+			var bits = __BigToBits( magnitude, negative, size )
+			var more = __BigToBits( other.magnitude, other.negative, size )
+			for i = 0 to size
+				bits[i] = bits[i] | more[i]
+			next
+			return __FromBits( bits )
+		endfunction
+
+		function __Xor( other as std.BigInt ) as std.BigInt
+			' A limb more than either has, which is only the sign
+			var size = std.math.max( magnitude.size( ), other.magnitude.size( ) ) + 1
+			var bits = __BigToBits( magnitude, negative, size )
+			var more = __BigToBits( other.magnitude, other.negative, size )
+			for i = 0 to size
+				bits[i] = bits[i] ^ more[i]
+			next
+			return __FromBits( bits )
+		endfunction
+
 		' The operators are outside the class, so these are what they call
 
 		function __Compare( other as std.BigInt ) as Int32
@@ -616,6 +777,17 @@ namespace std
 			__BigDivide( quotient.magnitude, remainder.magnitude, magnitude, other.magnitude )
 			quotient.negative = negative <> other.negative and quotient.magnitude.size( ) > 0
 			remainder.negative = negative and remainder.magnitude.size( ) > 0
+		endfunction
+
+		private function __FromBits( bits as UInt64[] mutable ) as std.BigInt
+			var result as std.BigInt
+			result.negative = ( bits[bits.size( ) - 1] >> 63 ) <> 0u
+			if result.negative then
+				__BigNegateBits( bits )
+			endif
+			__BigTrim( bits )
+			result.magnitude = bits
+			return result
 		endfunction
 
 		private function __Copy( ) as std.BigInt
@@ -889,6 +1061,55 @@ endoperator
 
 operator %( of T )( lhs as T, rhs as std.BigInt ) as std.BigInt where __IsBigSource( T )
 	return std.BigInt( lhs ).__Remainder( rhs )
+endoperator
+
+operator <<( lhs as std.BigInt, count as Int64 ) as std.BigInt
+	return lhs.__ShiftLeft( count )
+endoperator
+
+operator >>( lhs as std.BigInt, count as Int64 ) as std.BigInt
+	return lhs.__ShiftRight( count )
+endoperator
+
+' The same as -value - 1
+operator !( value as std.BigInt ) as std.BigInt
+	return value.__Negated( ).__Subtract( std.BigInt( 1 ) )
+endoperator
+
+operator &( lhs as std.BigInt, rhs as std.BigInt ) as std.BigInt
+	return lhs.__And( rhs )
+endoperator
+
+operator &( of T )( lhs as std.BigInt, rhs as T ) as std.BigInt where __IsBigSource( T )
+	return lhs.__And( std.BigInt( rhs ) )
+endoperator
+
+operator &( of T )( lhs as T, rhs as std.BigInt ) as std.BigInt where __IsBigSource( T )
+	return std.BigInt( lhs ).__And( rhs )
+endoperator
+
+operator |( lhs as std.BigInt, rhs as std.BigInt ) as std.BigInt
+	return lhs.__Or( rhs )
+endoperator
+
+operator |( of T )( lhs as std.BigInt, rhs as T ) as std.BigInt where __IsBigSource( T )
+	return lhs.__Or( std.BigInt( rhs ) )
+endoperator
+
+operator |( of T )( lhs as T, rhs as std.BigInt ) as std.BigInt where __IsBigSource( T )
+	return std.BigInt( lhs ).__Or( rhs )
+endoperator
+
+operator ^( lhs as std.BigInt, rhs as std.BigInt ) as std.BigInt
+	return lhs.__Xor( rhs )
+endoperator
+
+operator ^( of T )( lhs as std.BigInt, rhs as T ) as std.BigInt where __IsBigSource( T )
+	return lhs.__Xor( std.BigInt( rhs ) )
+endoperator
+
+operator ^( of T )( lhs as T, rhs as std.BigInt ) as std.BigInt where __IsBigSource( T )
+	return std.BigInt( lhs ).__Xor( rhs )
 endoperator
 
 operator <=>( lhs as std.BigInt, rhs as std.BigInt ) precedence 9 as Int32
