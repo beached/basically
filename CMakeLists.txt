@@ -1,6 +1,6 @@
 cmake_minimum_required( VERSION 4.4 )
 project( basically
-				 VERSION "0.1.0"
+				 VERSION "0.2.0"
 				 DESCRIPTION "Basic Language Compiler"
 				 HOMEPAGE_URL "https://github.com/beached/basically"
 				 LANGUAGES C CXX
