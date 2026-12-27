@@ -690,11 +690,13 @@ endfunction
 ' Printing.  A number's decimal digits are kept here eight at a time, as limbs
 ' of radix 10 ** 8.  For a number of up to 64 limbs they are a matrix times the
 ' 32 bit chunks of the number: weight i of column j is decimal limb j of
-' 2 ** ( 32 * i ).  Each column is added up and its carry goes to the next, so
+' 2 ** ( 32 * i ).  The columns are added up eight at a time, a tile, with the
+' eight sums in the lanes of a vector, and then carried from one to the next, so
 ' there is no division of the number itself
 const __BigTenToThe8 = 100000000u
 const __BigMatrixRows = 128
 const __BigMatrixColumns = 155
+const __BigTiles = ( __BigMatrixColumns + 7 ) / 8
 ' Below this many limbs, dividing by 10 ** 19 is as fast
 const __BigMatrixFrom = 4
 
@@ -751,48 +753,57 @@ function __BigBuildSizes( ) as Int32[]
 	return sizes
 endfunction
 
-' Where each column starts in __BigWeights, and then where the last one ends
+' Where each tile starts in __BigWeights, and then where the last one ends.  A
+' tile starts at the first row of its first column, as the columns after it have
+' no weights above that
 function __BigBuildStarts( ) as Int32[]
 	readonly var first = __BigBuildFirstRows( )
-	var starts = Int32[__BigMatrixColumns + 1]
-	for j = 0 to __BigMatrixColumns
-		starts[j + 1] = starts[j] + ( __BigMatrixRows as Int32 - first[j] )
+	var starts = Int32[__BigTiles + 1]
+	for t = 0 to __BigTiles
+		starts[t + 1] = starts[t] + ( __BigMatrixRows as Int32 - first[t * 8] ) * 8
 	next
 	return starts
 endfunction
 
-' The weights by columns, without the zeros above each one
+' The weights by tiles, a row of eight columns after another, without the rows of
+' zeros above each tile.  Columns beyond the last one are zeros
 function __BigBuildWeights( ) as UInt32[]
 	readonly var rows = __BigBuildRows( )
 	readonly var first = __BigBuildFirstRows( )
 	var weights as UInt32[]
-	for j = 0 to __BigMatrixColumns
-		for i = first[j] as Int64 to __BigMatrixRows
-			weights.append( rows[i * __BigMatrixColumns + j] )
+	for t = 0 to __BigTiles
+		for i = first[t * 8] as Int64 to __BigMatrixRows
+			for j = t * 8 to t * 8 + 8
+				var weight = 0u as UInt32
+				if j < __BigMatrixColumns then
+					weight = rows[i * __BigMatrixColumns + j]
+				endif
+				weights.append( weight )
+			next
 		next
 	next
 	return weights
 endfunction
 
 const __BigWeights = __BigBuildWeights( )
-const __BigWeightStarts = __BigBuildStarts( )
+const __BigTileStarts = __BigBuildStarts( )
 const __BigFirstRows = __BigBuildFirstRows( )
 const __BigDecimalSizes = __BigBuildSizes( )
 
-' Column column of the matrix times the chunks, from row first up to last.  Both
-' sides of each product are 32 bits, which the masks tell the compiler, so that
-' it can multiply several at once
-function __BigColumn( column as Int64, chunks as UInt64[], first as Int64, last as Int64 ) as UInt64
-	var sum = 0u
-	if first < last then
-		readonly var at = __BigWeightStarts[column] as Int64 + first - __BigFirstRows[column] as Int64
-		readonly var weights = __BigWeights.view( at, last - first )
-		readonly var rows = chunks.view( first, last - first )
-		for i = 0 to weights.size( )
-			sum = sum.add_wrapped( ( weights[i] as UInt64 ).mul_wrapped( rows[i] & 4294967295u ) )
-		next
-	endif
-	return sum
+' The columns of tile times the chunks, from row first up to last.  Both sides of
+' each product are 32 bits, which the widening of the weights and the mask of
+' the chunk tell the compiler, so that it multiplies 32 by 32 bits
+function __BigTile( tile as Int64, chunks as UInt64[], first as Int64, last as Int64 ) as std.simd.UInt64x8
+	var sums = std.simd.UInt64x8( 0u )
+	readonly var top = __BigFirstRows[tile * 8] as Int64
+	readonly var from = std.math.max( first, top )
+	var at = __BigTileStarts[tile] as Int64 + ( from - top ) * 8
+	for i = from to last
+		readonly var weights = std.simd.UInt32x8( __BigWeights, at ) as std.simd.UInt64x8
+		sums = sums.add_wrapped( weights.mul_wrapped( std.simd.UInt64x8( chunks[i] & 4294967295u ) ) )
+		at += 8
+	next
+	return sums
 endfunction
 
 ' The decimal limbs of the chunks into out, which has __BigDecimalSizes[n] of
@@ -802,21 +813,28 @@ endfunction
 function __BigToDecimal( out as MutableView( of UInt64[] ), chunks as UInt64[] )
 	readonly var n = chunks.size( )
 	var carry = 0u
-	if n <= 83 then
-		for j = 0 to out.size( )
-			readonly var value = carry.add_wrapped( __BigColumn( j, chunks, __BigFirstRows[j] as Int64, n ) )
-			out[j] = value % __BigTenToThe8
-			carry = value / __BigTenToThe8
-		next
-	else
-		for j = 0 to out.size( )
-			readonly var first = __BigFirstRows[j] as Int64
-			readonly var low = carry.add_wrapped( __BigColumn( j, chunks, first, 64 ) )
-			readonly var high = ( low % __BigTenToThe8 ).add_wrapped( __BigColumn( j, chunks, std.math.max( first, 64 ), n ) )
-			out[j] = high % __BigTenToThe8
-			carry = low / __BigTenToThe8 + high / __BigTenToThe8
-		next
-	endif
+	var at = 0
+	for tile = 0 to ( out.size( ) + 7 ) / 8
+		readonly var count = std.math.min( 8, out.size( ) - at )
+		if n <= 83 then
+			readonly var sums = __BigTile( tile, chunks, 0, n )
+			for lane = 0 to count
+				readonly var value = carry.add_wrapped( sums[lane] )
+				out[at + lane] = value % __BigTenToThe8
+				carry = value / __BigTenToThe8
+			next
+		else
+			readonly var lows = __BigTile( tile, chunks, 0, 64 )
+			readonly var highs = __BigTile( tile, chunks, 64, n )
+			for lane = 0 to count
+				readonly var low = carry.add_wrapped( lows[lane] )
+				readonly var high = ( low % __BigTenToThe8 ).add_wrapped( highs[lane] )
+				out[at + lane] = high % __BigTenToThe8
+				carry = low / __BigTenToThe8 + high / __BigTenToThe8
+			next
+		endif
+		at += 8
+	next
 endfunction
 
 ' The eight digits of a number below 10 ** 8, one in each byte with the first in
@@ -851,6 +869,206 @@ unsafe function __BigWriteDigits( data as Handle, at as Int64, value as UInt64, 
 		rest /= 10u
 		i -= 1
 	wend
+endfunction
+
+' The decimal limbs of count binary limbs from from on, up to 64 of them, into
+' out, which has room for __BigMatrixColumns.  Gives how many there are without
+' zeros at the top
+unsafe function __BigMatrixDecimal( limbs as UInt64[], from as Int64, count as Int64, out as MutableView( of UInt64[] ) ) as Int64
+	var chunks as UInt64[const __BigMatrixRows]
+	var n = 0
+	for i = from to from + count
+		chunks[n] = limbs[i] & 4294967295u
+		chunks[n + 1] = limbs[i] >> 32
+		n += 2
+	next
+	while n > 0 and chunks[n - 1] = 0u
+		n -= 1
+	wend
+	if n = 0 then
+		return 0
+	endif
+	var used = __BigDecimalSizes[n] as Int64
+	__BigToDecimal( out.mutable_view( 0, used ), std.sys.view( UInt64, std.sys.handle_of( chunks ), n ) )
+	while out[used - 1] = 0u
+		used -= 1
+	wend
+	return used
+endfunction
+
+' Above 64 limbs a number is split at 64 * 2 ** t limbs, both parts are printed,
+' and the upper one is multiplied by 2 ** ( 64 * 64 * 2 ** t ) in decimal and
+' added to the lower one.  So there is only multiplication, in radix 10 ** 8,
+' with Karatsuba's method above this many limbs
+const __BigDecimalKaratsubaFrom = 160
+
+' Adds count decimal limbs of source, from sourceFrom on, into target at at
+function __BigDecimalAddAt( target as MutableView( of UInt64[] ), at as Int64, source as UInt64[], sourceFrom as Int64, count as Int64 )
+	var carry = 0u
+	var i = 0
+	while i < count or carry <> 0u
+		var sum = target[at + i] + carry
+		if i < count then
+			sum += source[sourceFrom + i]
+		endif
+		carry = 0u
+		if sum >= __BigTenToThe8 then
+			sum -= __BigTenToThe8
+			carry = 1u
+		endif
+		target[at + i] = sum
+		i += 1
+	wend
+endfunction
+
+' Takes count decimal limbs of source from target, which is at least as much
+function __BigDecimalSubtractAt( target as MutableView( of UInt64[] ), source, sourceFrom as Int64, count as Int64 )
+	var borrow = 0u
+	var i = 0
+	while i < count or borrow <> 0u
+		var taken = borrow
+		if i < count then
+			taken += source[sourceFrom + i]
+		endif
+		var limb = target[i]
+		borrow = 0u
+		if limb < taken then
+			limb += __BigTenToThe8
+			borrow = 1u
+		endif
+		target[i] = limb - taken
+		i += 1
+	wend
+endfunction
+
+' The product of two ranges into the zeros of result at at.  The products are
+' added up without carrying, which up to 1800 of them can be, and then carried
+' once.  Both sides of each are below 2 ** 32, which the masks say
+function __BigDecimalBasic( result as MutableView( of UInt64[] ), at as Int64, lhs as UInt64[], lhsFrom as Int64, lhsCount as Int64, rhs as UInt64[], rhsFrom as Int64, rhsCount as Int64 )
+	for i = 0 to lhsCount
+		readonly var factor = lhs[lhsFrom + i] & 4294967295u
+		var row = result.mutable_view( at + i, rhsCount )
+		for j = 0 to row.size( )
+			row[j] = row[j].add_wrapped( factor.mul_wrapped( rhs[rhsFrom + j] & 4294967295u ) )
+		next
+	next
+	var carry = 0u
+	for k = at to at + lhsCount + rhsCount
+		readonly var value = result[k] + carry
+		result[k] = value % __BigTenToThe8
+		carry = value / __BigTenToThe8
+	next
+endfunction
+
+' Karatsuba's multiplication of two ranges of count limbs, as __BigKaratsuba
+function __BigDecimalKaratsuba( result as MutableView( of UInt64[] ), at as Int64, lhs as UInt64[], lhsFrom as Int64, rhs as UInt64[], rhsFrom as Int64, count as Int64 )
+	if count < __BigDecimalKaratsubaFrom then
+		__BigDecimalBasic( result, at, lhs, lhsFrom, count, rhs, rhsFrom, count )
+		return
+	endif
+	readonly var low = count / 2
+	readonly var high = count - low
+	__BigDecimalKaratsuba( result, at, lhs, lhsFrom, rhs, rhsFrom, low )
+	__BigDecimalKaratsuba( result, at + 2 * low, lhs, lhsFrom + low, rhs, rhsFrom + low, high )
+
+	var lhsSum = UInt64[high + 1]
+	__BigDecimalAddAt( lhsSum.mutable_view( ), 0, lhs, lhsFrom + low, high )
+	__BigDecimalAddAt( lhsSum.mutable_view( ), 0, lhs, lhsFrom, low )
+	var rhsSum = UInt64[high + 1]
+	__BigDecimalAddAt( rhsSum.mutable_view( ), 0, rhs, rhsFrom + low, high )
+	__BigDecimalAddAt( rhsSum.mutable_view( ), 0, rhs, rhsFrom, low )
+
+	var middle = UInt64[2 * high + 2]
+	__BigDecimalKaratsuba( middle.mutable_view( ), 0, lhsSum, 0, rhsSum, 0, high + 1 )
+	__BigDecimalSubtractAt( middle.mutable_view( ), result, at, 2 * low )
+	__BigDecimalSubtractAt( middle.mutable_view( ), result, at + 2 * low, 2 * high )
+	__BigDecimalAddAt( result, at + low, middle, 0, std.math.min( middle.size( ), 2 * count - low ) )
+endfunction
+
+' The product of two ranges, neither empty, into the zeros of result at at, the
+' longer one in pieces the size of the shorter one
+function __BigDecimalMultiplyInto( result as MutableView( of UInt64[] ), at as Int64, lhs as UInt64[], lhsFrom as Int64, lhsCount as Int64, rhs as UInt64[], rhsFrom as Int64, rhsCount as Int64 )
+	if lhsCount > rhsCount then
+		__BigDecimalMultiplyInto( result, at, rhs, rhsFrom, rhsCount, lhs, lhsFrom, lhsCount )
+		return
+	endif
+	if lhsCount < __BigDecimalKaratsubaFrom then
+		__BigDecimalBasic( result, at, lhs, lhsFrom, lhsCount, rhs, rhsFrom, rhsCount )
+		return
+	endif
+	var done = 0
+	while done < rhsCount
+		readonly var size = std.math.min( lhsCount, rhsCount - done )
+		var piece = UInt64[lhsCount + size]
+		if size = lhsCount then
+			__BigDecimalKaratsuba( piece.mutable_view( ), 0, lhs, lhsFrom, rhs, rhsFrom + done, size )
+		else
+			__BigDecimalMultiplyInto( piece.mutable_view( ), 0, lhs, lhsFrom, lhsCount, rhs, rhsFrom + done, size )
+		endif
+		__BigDecimalAddAt( result, at + done, piece, 0, piece.size( ) )
+		done += size
+	wend
+endfunction
+
+' The product of two numbers in decimal limbs, with room limbs to spare
+function __BigDecimalMultiply( lhs as UInt64[], rhs as UInt64[], room as Int64 ) as UInt64[]
+	var result = UInt64[lhs.size( ) + rhs.size( ) + room]
+	__BigDecimalMultiplyInto( result.mutable_view( ), 0, lhs, 0, lhs.size( ), rhs, 0, rhs.size( ) )
+	return result
+endfunction
+
+' Takes the zeros off the top
+function __BigDecimalTrim( limbs as UInt64[] mutable )
+	while limbs.size( ) > 0 and limbs[limbs.size( ) - 1] = 0u
+		_ = limbs.pop( )
+	wend
+endfunction
+
+' The decimal limbs of 2 ** 4096, which is where the first split is
+function __BigBuildPower( ) as UInt64[]
+	var power as UInt64[]
+	power.append( 1u )
+	for i = 0 to 4096
+		var carry = 0u
+		for j = 0 to power.size( )
+			readonly var value = power[j] * 2u + carry
+			power[j] = value % __BigTenToThe8
+			carry = value / __BigTenToThe8
+		next
+		if carry <> 0u then
+			power.append( carry )
+		endif
+	next
+	return power
+endfunction
+
+const __BigPower4096 = __BigBuildPower( )
+
+' The decimal limbs of count binary limbs from from on.  powers[t] is
+' 2 ** ( 4096 * 2 ** t ) in decimal limbs
+unsafe function __BigDecimalOf( limbs as UInt64[], from as Int64, count as Int64, powers as UInt64[][] ) as UInt64[]
+	if count <= 64 then
+		var out = UInt64[__BigMatrixColumns]
+		readonly var used = __BigMatrixDecimal( limbs, from, count, out.mutable_view( ) )
+		while out.size( ) > used
+			_ = out.pop( )
+		wend
+		return out
+	endif
+	var t = 0
+	while ( 128 << t ) < count
+		t += 1
+	wend
+	readonly var split = 64 << t
+	var low = __BigDecimalOf( limbs, from, split, powers )
+	readonly var high = __BigDecimalOf( limbs, from + split, count - split, powers )
+	if high.size( ) = 0 then
+		return low
+	endif
+	var result = __BigDecimalMultiply( high, powers[t], 1 )
+	__BigDecimalAddAt( result.mutable_view( ), 0, low, 0, low.size( ) )
+	__BigDecimalTrim( result )
+	return result
 endfunction
 
 namespace std
@@ -1673,31 +1891,39 @@ namespace std
 				return "0"
 			endif
 			readonly var size = __Size( )
-			if size >= __BigMatrixFrom and size <= __BigMatrixRows / 2 then
-				return __MatrixString( )
+			if size < __BigMatrixFrom then
+				return __DivisionString( )
 			endif
-			return __DivisionString( )
+			return __MatrixString( )
 		endoperator
 
-		' The text from the matrix, in the String's own memory
+		' The text from the matrix, split first when this is longer than it takes
 		private unsafe function __MatrixString( ) as String
-			var chunks as UInt64[const __BigMatrixRows]
-			var n = 0
-			for i = 0 to __Size( )
-				readonly var limb = __Limb( i )
-				chunks[n] = limb & 4294967295u
-				chunks[n + 1] = limb >> 32
-				n += 2
+			var binary = UInt64[__Size( )]
+			for i = 0 to binary.size( )
+				binary[i] = __Limb( i )
 			next
-			if chunks[n - 1] = 0u then
-				n -= 1
+			var limbs as UInt64[]
+			var used = 0
+			if binary.size( ) <= 64 then
+				limbs = UInt64[__BigMatrixColumns]
+				used = __BigMatrixDecimal( binary, 0, binary.size( ), limbs.mutable_view( ) )
+			else
+				var powers as UInt64[][]
+				var first = UInt64[__BigPower4096.size( )]
+				for i = 0 to first.size( )
+					first[i] = __BigPower4096[i]
+				next
+				powers.append( first )
+				while ( 64 << powers.size( ) ) < binary.size( )
+					readonly var last = powers.size( ) - 1
+					var square = __BigDecimalMultiply( powers[last], powers[last], 0 )
+					__BigDecimalTrim( square )
+					powers.append( square )
+				wend
+				limbs = __BigDecimalOf( binary, 0, binary.size( ), powers )
+				used = limbs.size( )
 			endif
-			var limbs as UInt64[const __BigMatrixColumns]
-			var used = __BigDecimalSizes[n] as Int64
-			__BigToDecimal( std.sys.mutable_view( UInt64, std.sys.handle_to( limbs ), used ), std.sys.view( UInt64, std.sys.handle_of( chunks ), n ) )
-			while limbs[used - 1] = 0u
-				used -= 1
-			wend
 
 			' The length is now known, the first limb being the only short one
 			readonly var head = __BigDigitCount( limbs[used - 1] )

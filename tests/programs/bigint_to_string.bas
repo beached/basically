@@ -1,6 +1,7 @@
 ' EXPECT: exit 0
 ' OUTPUT: powers of ten: 1400
 ' OUTPUT: round trips: 438
+' OUTPUT: large: 24
 
 import std.bigint
 
@@ -69,7 +70,31 @@ function RoundTrips( )
 	std.io.println( "round trips: {}", checked )
 endfunction
 
+' Above 64 limbs the number is split at 64 limbs times a power of two, so these
+' are on both sides of several splits.  A power of two times a small number has a
+' lower part that is all zeros
+function LargeAt( limbs as Int64, checked as Int64 mutable )
+	readonly var top = std.BigInt( 1 ) << ( limbs * 64 )
+	RoundTrip( top - 1, checked )
+	RoundTrip( top >> 1, checked )
+	RoundTrip( ( std.BigInt( 3 ) << ( limbs * 64 - 4 ) ) + 1, checked )
+endfunction
+
+function Large( )
+	var checked = 0
+	LargeAt( 65, checked )
+	LargeAt( 127, checked )
+	LargeAt( 128, checked )
+	LargeAt( 129, checked )
+	LargeAt( 257, checked )
+	LargeAt( 512, checked )
+	LargeAt( 513, checked )
+	LargeAt( 1500, checked )
+	std.io.println( "large: {}", checked )
+endfunction
+
 function Main( )
 	PowersOfTen( )
 	RoundTrips( )
+	Large( )
 endfunction
