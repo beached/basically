@@ -32,6 +32,14 @@
 ' OUTPUT: 222232244629420445529739893461909967206666939096499764990979600
 ' OUTPUT: 0 1
 ' OUTPUT: 18446744073709551614 18446744073709551616
+' OUTPUT: 0 0 -1 1
+' OUTPUT: 42 -42 -42 42
+' OUTPUT: 340282366920938463426481119284349108225 115792089237316195423570985008687907852589419931798687112530834793049593217025
+' OUTPUT: 93326215443944152681699238856266700490715968264381621468592963895217599993229915608941463976156518286253697920827223758251185210916864000000000000000000000000
+' OUTPUT: 729
+' OUTPUT: 1606938044258990275541962092341162602522202993782792835301376 -36472996377170786403 1 0
+' OUTPUT: 125 false
+' OUTPUT: true true true
 import std.bigint
 
 function Main( )
@@ -84,4 +92,21 @@ function Main( )
 	copy += 1
 	original -= 1
 	std.io.println( "{} {}", original, copy )
+	std.io.println( "{} {} {} {}", std.BigInt( 0 ) * 5, std.BigInt( -5 ) * 0, std.BigInt( 1 ) * -1, -1 * std.BigInt( -1 ) )
+	std.io.println( "{} {} {} {}", std.BigInt( 6 ) * std.BigInt( 7 ), std.BigInt( -6 ) * 7, 6 * std.BigInt( -7 ), std.BigInt( -6 ) * std.BigInt( -7 ) )
+	std.io.println( "{} {}", std.BigInt( UInt64.Max ) * UInt64.Max, std.BigInt( UInt128.Max ) * UInt128.Max )
+	var factorial = std.BigInt( 1 )
+	for n = 1 to 101
+		factorial *= n
+	next
+	std.io.println( "{}", factorial )
+	var squared = std.BigInt( -3 )
+	squared *= squared
+	squared **= 3
+	std.io.println( "{}", squared )
+	std.io.println( "{} {} {} {}", std.BigInt( 2 ).pow( 200 ), std.BigInt( -3 ) ** 41, std.BigInt( 0 ).pow( 0 ), std.BigInt( 7 ) ** -1 )
+	std.io.println( "{} {}", std.BigInt( 5 ).try_pow( 3 ).value( ), std.BigInt( 5 ).try_pow( -1 ).has_value( ) )
+	var big = std.BigInt( 3 ).pow( 4000 )
+	var small = std.BigInt( 7 ).pow( 900 )
+	std.io.println( "{} {} {}", big * big = std.BigInt( 9 ).pow( 4000 ), big * small = small * big, ( big + 1 ) * ( big - 1 ) = big * big - 1 )
 endfunction

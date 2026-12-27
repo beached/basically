@@ -14,7 +14,7 @@ function __BigTrim( limbs as UInt64[] mutable )
 		if limbs[limbs.size( ) - 1] <> 0u then
 			return
 		endif
-		limbs.pop( )
+		_ = limbs.pop( )
 	wend
 endfunction
 
@@ -77,6 +77,131 @@ function __BigSubtract( lhs as UInt64[], rhs as UInt64[] ) as UInt64[]
 			borrow = 0u
 		endif
 	next
+	__BigTrim( result )
+	return result
+endfunction
+
+' Adds count limbs of source, from sourceFrom on, into target at at, carrying as
+' far as it goes
+function __BigAddAt( target as UInt64[] mutable, at as Int64, source as UInt64[], sourceFrom as Int64, count as Int64 )
+	var carry = 0u
+	var i = 0
+	while i < count or carry <> 0u
+		var sum = ( target[at + i] as UInt128 ) + ( carry as UInt128 )
+		if i < count then
+			sum += source[sourceFrom + i] as UInt128
+		endif
+		target[at + i] = UInt64.from_wrapped( sum )
+		carry = UInt64.from_wrapped( sum >> 64 )
+		i += 1
+	wend
+endfunction
+
+' Below this many limbs, Karatsuba is slower than multiplying each limb of one
+' by each of the other.  It must be at least 4, so that the halves get shorter
+const __BigKaratsubaFrom = 32
+
+' Multiplies each limb of a range of lhs by each of a range of rhs, into the
+' zeros of result at at
+function __BigMultiplyBasic( result as UInt64[] mutable, at as Int64, lhs as UInt64[], lhsFrom as Int64, lhsCount as Int64, rhs as UInt64[], rhsFrom as Int64, rhsCount as Int64 )
+	for i = 0 to lhsCount
+		var factor = lhs[lhsFrom + i] as UInt128
+		var carry = 0u
+		for j = 0 to rhsCount
+			' At most ( 2 ** 64 - 1 ) ** 2 + 2 * ( 2 ** 64 - 1 ), which just fits
+			var sum = factor * ( rhs[rhsFrom + j] as UInt128 ) + ( result[at + i + j] as UInt128 ) + ( carry as UInt128 )
+			result[at + i + j] = UInt64.from_wrapped( sum )
+			carry = UInt64.from_wrapped( sum >> 64 )
+		next
+		result[at + i + rhsCount] = carry
+	next
+endfunction
+
+' Karatsuba's multiplication of two ranges of count limbs, into the 2 * count
+' zeros of result at at.  With each number as a high and a low half, it takes
+' three multiplications of half the size instead of four, as
+' low * high + high * low is
+' ( low + high ) * ( low + high ) - low * low - high * high
+function __BigKaratsuba( result as UInt64[] mutable, at as Int64, lhs as UInt64[], lhsFrom as Int64, rhs as UInt64[], rhsFrom as Int64, count as Int64 )
+	if count < __BigKaratsubaFrom then
+		__BigMultiplyBasic( result, at, lhs, lhsFrom, count, rhs, rhsFrom, count )
+		return
+	endif
+	var low = count / 2
+	var high = count - low
+	__BigKaratsuba( result, at, lhs, lhsFrom, rhs, rhsFrom, low )
+	__BigKaratsuba( result, at + 2 * low, lhs, lhsFrom + low, rhs, rhsFrom + low, high )
+
+	var lhsSum = UInt64[high + 1]
+	__BigAddAt( lhsSum, 0, lhs, lhsFrom + low, high )
+	__BigAddAt( lhsSum, 0, lhs, lhsFrom, low )
+	var rhsSum = UInt64[high + 1]
+	__BigAddAt( rhsSum, 0, rhs, rhsFrom + low, high )
+	__BigAddAt( rhsSum, 0, rhs, rhsFrom, low )
+
+	var middle = UInt64[2 * high + 2]
+	__BigKaratsuba( middle, 0, lhsSum, 0, rhsSum, 0, high + 1 )
+	__BigSubtractAt( middle, result, at, 2 * low )
+	__BigSubtractAt( middle, result, at + 2 * low, 2 * high )
+	' The limbs of middle that are beyond the end of the result are zeros
+	__BigAddAt( result, at + low, middle, 0, std.math.min( middle.size( ), 2 * count - low ) )
+endfunction
+
+' Takes count limbs of source, from sourceFrom on, from target, which is at
+' least as much
+function __BigSubtractAt( target as UInt64[] mutable, source as UInt64[], sourceFrom as Int64, count as Int64 )
+	var borrow = 0u
+	var i = 0
+	while i < count or borrow <> 0u
+		var other = 0u
+		if i < count then
+			other = source[sourceFrom + i]
+		endif
+		var limb = target[i]
+		var difference = limb.sub_wrapped( other )
+		target[i] = difference.sub_wrapped( borrow )
+		if limb < other or difference < borrow then
+			borrow = 1u
+		else
+			borrow = 0u
+		endif
+		i += 1
+	wend
+endfunction
+
+' The product of two ranges, neither of them empty, into the zeros of result at
+' at.  The longer one is cut into pieces the size of the shorter one, as
+' Karatsuba needs two of the same size
+function __BigMultiplyInto( result as UInt64[] mutable, at as Int64, lhs as UInt64[], lhsFrom as Int64, lhsCount as Int64, rhs as UInt64[], rhsFrom as Int64, rhsCount as Int64 )
+	if lhsCount > rhsCount then
+		__BigMultiplyInto( result, at, rhs, rhsFrom, rhsCount, lhs, lhsFrom, lhsCount )
+		return
+	endif
+	if lhsCount < __BigKaratsubaFrom then
+		__BigMultiplyBasic( result, at, lhs, lhsFrom, lhsCount, rhs, rhsFrom, rhsCount )
+		return
+	endif
+	var done = 0
+	while done < rhsCount
+		var size = std.math.min( lhsCount, rhsCount - done )
+		var piece = UInt64[lhsCount + size]
+		if size = lhsCount then
+			__BigKaratsuba( piece, 0, lhs, lhsFrom, rhs, rhsFrom + done, size )
+		else
+			__BigMultiplyInto( piece, 0, lhs, lhsFrom, lhsCount, rhs, rhsFrom + done, size )
+		endif
+		__BigAddAt( result, at + done, piece, 0, piece.size( ) )
+		done += size
+	wend
+endfunction
+
+function __BigMultiply( lhs as UInt64[], rhs as UInt64[] ) as UInt64[]
+	if lhs.size( ) = 0 or rhs.size( ) = 0 then
+		var nothing as UInt64[]
+		return nothing
+	endif
+	var result = UInt64[lhs.size( ) + rhs.size( )]
+	__BigMultiplyInto( result, 0, lhs, 0, lhs.size( ), rhs, 0, rhs.size( ) )
 	__BigTrim( result )
 	return result
 endfunction
@@ -158,6 +283,32 @@ namespace std
 			return result
 		endfunction
 
+		' To the power of exponent, which is not negative.  0 ** 0 is 1
+		function pow( exponent as Int64 ) as std.BigInt
+			Pre( exponent >= 0, "negative exponent" )
+			var result = std.BigInt( 1 )
+			var power = __Copy( )
+			var remaining = exponent
+			while remaining > 0
+				if ( remaining & 1 ) = 1 then
+					result = result.__Multiply( power )
+				endif
+				remaining = remaining >> 1
+				if remaining > 0 then
+					power = power.__Multiply( power )
+				endif
+			wend
+			return result
+		endfunction
+
+		' The same, or nothing when exponent is negative
+		function try_pow( exponent as Int64 ) as Optional( of std.BigInt )
+			if exponent < 0 then
+				return Optional( of std.BigInt )( )
+			endif
+			return std.some( pow( exponent ) )
+		endfunction
+
 		' The operators are outside the class, so these are what they call
 
 		function __Compare( other as std.BigInt ) as Int32
@@ -186,6 +337,20 @@ namespace std
 
 		function __Subtract( other as std.BigInt ) as std.BigInt
 			return __Plus( other, not other.negative )
+		endfunction
+
+		function __Multiply( other as std.BigInt ) as std.BigInt
+			var result as std.BigInt
+			result.magnitude = __BigMultiply( magnitude, other.magnitude )
+			result.negative = negative <> other.negative and result.magnitude.size( ) > 0
+			return result
+		endfunction
+
+		private function __Copy( ) as std.BigInt
+			var result as std.BigInt
+			result.magnitude = magnitude
+			result.negative = negative
+			return result
 		endfunction
 
 		' Adds other's magnitude with the given sign
@@ -258,6 +423,18 @@ endoperator
 
 operator -( of T )( lhs as T, rhs as std.BigInt ) as std.BigInt where __IsBigSource( T )
 	return std.BigInt( lhs ).__Subtract( rhs )
+endoperator
+
+operator *( lhs as std.BigInt, rhs as std.BigInt ) as std.BigInt
+	return lhs.__Multiply( rhs )
+endoperator
+
+operator *( of T )( lhs as std.BigInt, rhs as T ) as std.BigInt where __IsBigSource( T )
+	return lhs.__Multiply( std.BigInt( rhs ) )
+endoperator
+
+operator *( of T )( lhs as T, rhs as std.BigInt ) as std.BigInt where __IsBigSource( T )
+	return std.BigInt( lhs ).__Multiply( rhs )
 endoperator
 
 operator <=>( lhs as std.BigInt, rhs as std.BigInt ) precedence 9 as Int32
