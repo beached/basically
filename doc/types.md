@@ -23,6 +23,9 @@
 * `Float32` `Float64`
 
 * An integer literal is an `Int64`, or an `Int128` when it is outside `Int64`'s range, unless the context gives it another type, e.g. `UInt64(18446744073709551615)`.  A `u` or `U` suffix makes it unsigned (`UInt64`, or `UInt128` above `UInt64.Max`), e.g. `128u` or `&HFFU`.  A literal that does not fit its type is a compile error
+* A suffix can give a literal its type, in either case: `i8`, `i16`, `i32`, `i64`, `i128`, `u8`, `u16`, `u32`, `u64`, `u128`, `fp32` or `fp64`, e.g. `100i8`, `&HFFu8` or `0.5fp32`.  It has that type wherever it is, as a variable does: it widens where that is allowed, e.g. `5i32` can be used as an `Int64`, but not as an `Int8`.  `5i32` is like `5 as Int32`, except that it is a compile error when it does not fit
+  * A negative number's minus is part of the literal, so `-128i8` is the lowest `Int8`
+  * A whole number can have `fp32` or `fp64`, e.g. `10fp32`.  A number with a `.` or an exponent can have only those.  `&H` and `&B` numbers cannot have them
 * A floating point literal is a `Float64` unless the context gives it another type
 * All numeric types default to 0 in their representation
 
@@ -285,6 +288,7 @@ endfunction
 
 ## Literals
 * Integers can be written in decimal, hexadecimal `&H1F`, or binary `&B1010`.  `_` can be used as a digit separator, e.g. `1_000_000`
+* A number can have a suffix that gives its type, e.g. `42u8` or `1.5fp32`, see [Numeric Types](#numeric-types)
 * Floating point literals support decimal digits, scientific notation such as `1e+16` or `1.5e-3`, and the special values `inf`, `-inf`, and `nan`
 * String literals use C style escapes, e.g. `"Line\n"`: `\a` `\b` `\f` `\n` `\r` `\t` `\v` `\\` `\"` `\'` `\?`, a UTF-8 code unit as `\xHH` or up to three octal digits, and a code point as `\uHHHH` or `\UHHHHHHHH`.  Any other escape, or a literal that is not valid UTF-8, is a compile error
 * There are no character literals; use `Char( "a" )` or `CodePoint( "a" )`.  The string must hold exactly one `Char` or code point

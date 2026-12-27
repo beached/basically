@@ -174,7 +174,9 @@ namespace daw::basically::check::detail {
 				hint = lane_type( hint );
 				auto const magnitude = literal->raw_value( );
 				auto t = TypePtr( );
-				if( literal->explicit_unsigned ) {
+				if( auto const suffix_name = suffix_type_name( literal->suffix ); not suffix_name.empty( ) ) {
+					t = prog.types.get( std::string( suffix_name ) );
+				} else if( literal->suffix == NumericSuffix::U ) {
 					if( hint and is_integer( hint ) and
 					    get_type_info( hint ).kind == TypeKind::UnsignedInteger ) {
 						t = hint;

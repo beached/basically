@@ -10,6 +10,7 @@
 #include "daw/basically/errors.h"
 #include "daw/basically/lexer.h"
 #include "daw/basically/lexer/lexer_types.h"
+#include "daw/basically/numeric_suffix.h"
 
 #include <daw/daw_attributes.h>
 #include <daw/daw_contiguous_view.h>
@@ -291,14 +292,64 @@ namespace daw::basically::lexer {
 			}
 		}
 
-		/// Optional u/U suffix on integer literals for unsigned types
-		constexpr void append_unsigned_suffix( daw::string_view &source,
-		                                       std::string &out ) {
-			if( not source.empty( ) and to_upper( source.front( ) ) == 'U' and
-			    ( source.size( ) == 1 or not is_identifier_char( source[1] ) ) ) {
-				out.push_back( 'u' );
-				source.remove_prefix( );
+		/// Whether word is a letter and then a width, such as i7 or FP16, so it
+		/// was meant to be a suffix
+		constexpr bool is_suffix_shaped( daw::string_view word ) {
+			if( word.empty( ) ) {
+				return false;
 			}
+			char const first = to_upper( word.front( ) );
+			if( first == 'F' ) {
+				word.remove_prefix( );
+				if( word.empty( ) or to_upper( word.front( ) ) != 'P' ) {
+					return false;
+				}
+			} else if( first != 'I' and first != 'U' ) {
+				return false;
+			}
+			word.remove_prefix( );
+			if( word.empty( ) ) {
+				return false;
+			}
+			for( char const c : word ) {
+				if( not is_digit( c ) ) {
+					return false;
+				}
+			}
+			return true;
+		}
+
+		/// The suffix after a number, if it has one, e.g. u, i32 or fp64.  Other
+		/// text that follows a number is left for the next token
+		constexpr NumericSuffix lex_numeric_suffix( daw::string_view &source,
+		                                            std::string &out ) {
+			std::size_t length = 0;
+			while( length < source.size( ) and is_identifier_char( source[length] ) ) {
+				++length;
+			}
+			auto const word = source.substr( 0, length );
+			for( auto const &s : numeric_suffixes ) {
+				if( word.size( ) != s.text.size( ) ) {
+					continue;
+				}
+				bool matches = true;
+				for( std::size_t n = 0; n < word.size( ); ++n ) {
+					matches = matches and to_upper( word[n] ) == to_upper( s.text[n] );
+				}
+				if( matches ) {
+					out.append( s.text.data( ), s.text.size( ) );
+					source.remove_prefix( length );
+					return s.suffix;
+				}
+			}
+			daw_fail_if( is_suffix_shaped( word ),
+			             "Unknown suffix on a number.  The suffixes are u, i8, i16, i32, i64, i128, "
+			             "u8, u16, u32, u64, u128, fp32 and fp64" );
+			return NumericSuffix::None;
+		}
+
+		[[nodiscard]] constexpr bool is_float_suffix( NumericSuffix suffix ) {
+			return suffix == NumericSuffix::F32 or suffix == NumericSuffix::F64;
 		}
 
 		/// The token keeps the prefix, in upper case, without digit separators
@@ -311,7 +362,11 @@ namespace daw::basically::lexer {
 			} else {
 				append_digits( source, result, is_binary_digit );
 			}
-			append_unsigned_suffix( source, result );
+			// The f of fp32 is a hexadecimal digit, which leaves p32
+			bool const ends_in_fp = is_hex and to_upper( result.back( ) ) == 'F' and source.size( ) >= 2 and
+			                        to_upper( source[0] ) == 'P' and is_digit( source[1] );
+			daw_fail_if( is_float_suffix( lex_numeric_suffix( source, result ) ) or ends_in_fp,
+			             "A &H or &B number cannot have the suffix fp32 or fp64" );
 			return LexValue( LexTypes::Integer, std::move( result ) );
 		}
 
@@ -343,9 +398,10 @@ namespace daw::basically::lexer {
 					append_digits( source, result, is_digit );
 				}
 			}
-			if( not is_float ) {
-				append_unsigned_suffix( source, result );
-			}
+			auto const suffix = lex_numeric_suffix( source, result );
+			daw_fail_if( is_float and suffix != NumericSuffix::None and not is_float_suffix( suffix ),
+			             "A number with a . or an exponent can only have the suffix fp32 or fp64" );
+			is_float = is_float or is_float_suffix( suffix );
 			return LexValue( is_float ? LexTypes::Number : LexTypes::Integer,
 			                 std::move( result ) );
 		}

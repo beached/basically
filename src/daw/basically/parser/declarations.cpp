@@ -389,6 +389,9 @@ namespace daw::basically::parser::detail {
 				daw_fail_if( is_index or is_call, "Index and call operators do not have a precedence" );
 				daw_fail_if( lex_parts[0].type != LexTypes::Integer,
 				             "Expected a number after PRECEDENCE" );
+				auto digits = daw::string_view( lex_parts[0].part );
+				daw_fail_if( split_numeric_suffix( digits ) != NumericSuffix::None,
+				             "The number after PRECEDENCE cannot have a suffix" );
 				return daw::parser::parse_unsigned_int<unsigned>(
 				  daw::string_view( lex_parts.pop_front( ).part ) );
 			}

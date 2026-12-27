@@ -936,7 +936,9 @@ namespace daw::basically::check::detail {
 			hint = lane_type( hint );
 			auto const raw = p->raw_value( );
 			auto t = TypePtr( );
-			if( p->explicit_unsigned ) {
+			if( auto const name = suffix_type_name( p->suffix ); not name.empty( ) ) {
+				t = prog.types.get( std::string( name ) );
+			} else if( p->suffix == NumericSuffix::U ) {
 				if( hint and is_integer( hint ) and
 				    get_type_info( hint ).kind == TypeKind::UnsignedInteger ) {
 					t = hint;
@@ -957,7 +959,10 @@ namespace daw::basically::check::detail {
 			         std::format( "The literal does not fit in {}", type_name( t ) ) );
 			return t;
 		}
-		if( dynamic_cast<ASTNodeExpressionValueFloat *>( &e ) ) {
+		if( auto const *p = dynamic_cast<ASTNodeExpressionValueFloat *>( &e ); p ) {
+			if( auto const name = suffix_type_name( p->suffix ); not name.empty( ) ) {
+				return prog.types.get( std::string( name ) );
+			}
 			hint = lane_type( hint );
 			return hint and is_float( hint ) ? hint : prog.types.get( "Float64" );
 		}

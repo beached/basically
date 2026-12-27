@@ -97,10 +97,10 @@ namespace daw::basically::check::detail {
 		if( auto const *i =
 		      dynamic_cast<ASTNodeExpressionValueInteger const *>( &e );
 		    i ) {
-			return not i->explicit_unsigned;
+			return i->suffix == NumericSuffix::None;
 		}
-		if( dynamic_cast<ASTNodeExpressionValueFloat const *>( &e ) ) {
-			return true;
+		if( auto const *f = dynamic_cast<ASTNodeExpressionValueFloat const *>( &e ); f ) {
+			return f->suffix == NumericSuffix::None;
 		}
 		if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e );
 		    b ) {

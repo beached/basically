@@ -408,9 +408,9 @@ namespace daw::basically::parser::detail {
 		return result;
 	}
 	[[nodiscard]] ast::ASTNodeExpressionPtr
-	make_unsigned_literal( daw::uint128_t u, bool explicit_unsigned ) {
+	make_unsigned_literal( daw::uint128_t u, NumericSuffix suffix ) {
 		auto make = [&]( auto node ) -> ast::ASTNodeExpressionPtr {
-			node->explicit_unsigned = explicit_unsigned;
+			node->suffix = suffix;
 			return node;
 		};
 		if( u <= 4294967295U ) {
@@ -426,21 +426,16 @@ namespace daw::basically::parser::detail {
 	}
 	[[nodiscard]] ast::ASTNodeExpressionPtr
 	parse_integer_literal( daw::string_view num_str ) {
-		bool const explicit_unsigned =
-		  not num_str.empty( ) and num_str.back( ) == 'u';
-		if( explicit_unsigned ) {
-			num_str.remove_suffix( 1 );
-		}
+		auto const suffix = split_numeric_suffix( num_str );
 		if( num_str.starts_with( '&' ) ) {
 			// &H1F or &B1010.  The lexer has removed digit separators
-			return make_unsigned_literal( parse_prefixed_integer( num_str ),
-			                              explicit_unsigned );
+			return make_unsigned_literal( parse_prefixed_integer( num_str ), suffix );
 		}
 		auto u64 = std::uint64_t{ };
 		auto const [end, ec] =
 		  std::from_chars( num_str.data( ), daw::data_end( num_str ), u64 );
 		if( ec == std::errc{ } and end == daw::data_end( num_str ) ) {
-			return make_unsigned_literal( u64, explicit_unsigned );
+			return make_unsigned_literal( u64, suffix );
 		}
 		constexpr auto max_u128 = ~daw::uint128_t{ 0 };
 		constexpr auto max_div_10 = max_u128 / daw::uint128_t{ 10 };
@@ -454,7 +449,28 @@ namespace daw::basically::parser::detail {
 			             "Integer literal is too big" );
 			result = result * daw::uint128_t{ 10 } + digit;
 		}
-		return make_unsigned_literal( result, explicit_unsigned );
+		return make_unsigned_literal( result, suffix );
+	}
+	[[nodiscard]] ast::ASTNodeExpressionPtr
+	parse_float_literal( daw::string_view num_str ) {
+		auto const suffix = split_numeric_suffix( num_str );
+		auto value = 0.0;
+		if( suffix == NumericSuffix::F32 ) {
+			// Straight from the text, so it is only rounded once
+			auto narrow = 0.0F;
+			auto const [end, ec] =
+			  std::from_chars( num_str.data( ), daw::data_end( num_str ), narrow );
+			daw_fail_if( ec == std::errc::result_out_of_range,
+			             "Floating point literal is out of range for Float32" );
+			daw_fail_if( ec != std::errc{ } or end != daw::data_end( num_str ),
+			             "Invalid floating point literal" );
+			value = static_cast<double>( narrow );
+		} else {
+			value = details::parse_float( num_str );
+		}
+		auto result = daw::make_unique<ast::ASTNodeExpressionValueFloat>( value, ast::IsConstant::Yes );
+		result->suffix = suffix;
+		return result;
 	}
 	/// ( {expression{, expression...}} ).  The ( is at the front
 	[[nodiscard]] daw::vector<ast::ASTNodeExpressionPtr>
@@ -523,9 +539,7 @@ namespace daw::basically::parser::detail {
 		case LexTypes::Integer:
 			return parse_integer_literal( lex_parts.pop_front( ).part );
 		case LexTypes::Number:
-			return daw::make_unique<ast::ASTNodeExpressionValueFloat>(
-			  details::parse_float( lex_parts.pop_front( ).part ),
-			  ast::IsConstant::Yes );
+			return parse_float_literal( lex_parts.pop_front( ).part );
 		case LexTypes::NaN:
 			lex_parts.remove_prefix( );
 			return daw::make_unique<ast::ASTNodeExpressionValueFloat>(
