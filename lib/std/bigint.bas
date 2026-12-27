@@ -202,6 +202,66 @@ function __BigMultiplyInto( result as MutableView( of UInt64[] ), at as Int64, l
 	wend
 endfunction
 
+' Squaring takes about half the limb products of a multiplication, as each pair
+' of different limbs is there twice.  Below this many limbs, Karatsuba is slower
+' than doing that limb by limb.  It must be at least 4
+const __BigSquareKaratsubaFrom = 64
+
+' The square of a range of count limbs, into the 2 * count zeros of result at at
+function __BigSquareBasic( result as MutableView( of UInt64[] ), at as Int64, source as UInt64[], sourceFrom as Int64, count as Int64 )
+	' Each limb times those above it
+	for i = 0 to count - 1
+		readonly var factor = source[sourceFrom + i] as UInt128
+		var carry = 0u
+		scope
+			var row = result.mutable_view( at + 2 * i + 1, count - i - 1 )
+			for j = 0 to row.size( )
+				readonly var sum = factor * ( source[sourceFrom + i + 1 + j] as UInt128 ) + ( row[j] as UInt128 ) + ( carry as UInt128 )
+				row[j] = UInt64.from_wrapped( sum )
+				carry = UInt64.from_wrapped( sum >> 64 )
+			next
+		endscope
+		result[at + i + count] = carry
+	next
+	' Twice that, and the square of each limb
+	var shifted = 0u
+	var carry = 0u
+	for i = 0 to count
+		readonly var limb = source[sourceFrom + i] as UInt128
+		readonly var square = limb * limb
+		readonly var low = result[at + 2 * i]
+		readonly var high = result[at + 2 * i + 1]
+		var sum = ( ( ( low << 1 ) | shifted ) as UInt128 ) + ( UInt64.from_wrapped( square ) as UInt128 ) + ( carry as UInt128 )
+		result[at + 2 * i] = UInt64.from_wrapped( sum )
+		sum = ( ( ( high << 1 ) | ( low >> 63 ) ) as UInt128 ) + ( ( square >> 64 ) as UInt128 ) + ( sum >> 64 )
+		result[at + 2 * i + 1] = UInt64.from_wrapped( sum )
+		carry = UInt64.from_wrapped( sum >> 64 )
+		shifted = high >> 63
+	next
+endfunction
+
+' Karatsuba's squaring of a range, into the 2 * count zeros of result at at
+function __BigSquareInto( result as MutableView( of UInt64[] ), at as Int64, source as UInt64[], sourceFrom as Int64, count as Int64 )
+	if count < __BigSquareKaratsubaFrom then
+		__BigSquareBasic( result, at, source, sourceFrom, count )
+		return
+	endif
+	readonly var low = count / 2
+	readonly var high = count - low
+	__BigSquareInto( result, at, source, sourceFrom, low )
+	__BigSquareInto( result, at + 2 * low, source, sourceFrom + low, high )
+
+	var sum = UInt64[high + 1]
+	__BigAddAt( sum.mutable_view( ), 0, source, sourceFrom + low, high )
+	__BigAddAt( sum.mutable_view( ), 0, source, sourceFrom, low )
+
+	var middle = UInt64[2 * high + 2]
+	__BigSquareInto( middle.mutable_view( ), 0, sum, 0, high + 1 )
+	__BigSubtractAt( middle.mutable_view( ), result, at, 2 * low )
+	__BigSubtractAt( middle.mutable_view( ), result, at + 2 * low, 2 * high )
+	__BigAddAt( result, at + low, middle, 0, std.math.min( middle.size( ), 2 * count - low ) )
+endfunction
+
 ' out has room for as many limbs as lhs and rhs together
 function __BigMultiply( out as MutableView( of UInt64[] ), lhs as UInt64[], rhs as UInt64[] ) as Int64
 	if lhs.size( ) = 0 or rhs.size( ) = 0 then
@@ -211,7 +271,12 @@ function __BigMultiply( out as MutableView( of UInt64[] ), lhs as UInt64[], rhs 
 	for i = 0 to size
 		out[i] = 0u
 	next
-	__BigMultiplyInto( out, 0, lhs, 0, lhs.size( ), rhs, 0, rhs.size( ) )
+	' Comparing stops at the first limb from the top that differs
+	if lhs.size( ) = rhs.size( ) and __BigCompare( lhs, rhs ) = 0 then
+		__BigSquareInto( out, 0, lhs, 0, lhs.size( ) )
+	else
+		__BigMultiplyInto( out, 0, lhs, 0, lhs.size( ), rhs, 0, rhs.size( ) )
+	endif
 	return __BigLength( out, size )
 endfunction
 
@@ -523,6 +588,104 @@ endclass
 
 ' The most limbs that a result is worked out in without the heap
 const __BigScratch = 4
+
+' Montgomery's reduction divides by R = 2 ** ( 64 * size ) instead of by an odd
+' modulus of size limbs, which takes multiplications only.  A number x is kept
+' as x * R % modulus, as the reduced product of two of those is again one
+
+' -1 / low % 2 ** 64, for low odd.  Each step doubles how many bits are right
+function __BigMontgomeryFactor( low as UInt64 ) as UInt64
+	var inverse = low
+	for i = 0 to 5
+		inverse = inverse.mul_wrapped( 2u.sub_wrapped( low.mul_wrapped( inverse ) ) )
+	next
+	return 0u.sub_wrapped( inverse )
+endfunction
+
+' out = product / R % modulus.  product has 2 * size limbs, is less than
+' modulus * R, and is used up
+function __BigReduce( out as MutableView( of UInt64[] ), product as MutableView( of UInt64[] ), modulus as UInt64[], factor as UInt64 )
+	readonly var size = modulus.size( )
+	' What the sum has beyond the limb that the last step carried into
+	var above = 0u
+	for i = 0 to size
+		' Adding this multiple of modulus makes limb i zero
+		readonly var times = product[i].mul_wrapped( factor ) as UInt128
+		var carry = 0u
+		scope
+			var row = product.mutable_view( i, size )
+			for j = 0 to row.size( )
+				readonly var sum = times * ( modulus[j] as UInt128 ) + ( row[j] as UInt128 ) + ( carry as UInt128 )
+				row[j] = UInt64.from_wrapped( sum )
+				carry = UInt64.from_wrapped( sum >> 64 )
+			next
+		endscope
+		readonly var sum = ( product[i + size] as UInt128 ) + ( carry as UInt128 ) + ( above as UInt128 )
+		product[i + size] = UInt64.from_wrapped( sum )
+		above = UInt64.from_wrapped( sum >> 64 )
+	next
+	' The high half is less than 2 * modulus
+	var large = above <> 0u
+	if not large then
+		large = true
+		var i = size - 1
+		while i >= 0
+			if product[size + i] <> modulus[i] then
+				large = product[size + i] > modulus[i]
+				break
+			endif
+			i -= 1
+		wend
+	endif
+	var borrow = 0u
+	for i = 0 to size
+		var taken = 0u
+		if large then
+			taken = modulus[i]
+		endif
+		readonly var limb = product[size + i]
+		readonly var difference = limb.sub_wrapped( taken )
+		out[i] = difference.sub_wrapped( borrow )
+		if limb < taken or difference < borrow then
+			borrow = 1u
+		else
+			borrow = 0u
+		endif
+	next
+endfunction
+
+' x = x * x / R % modulus, using product, of 2 * size limbs
+function __BigMontgomerySquare( x as UInt64[] mutable, product as UInt64[] mutable, modulus as UInt64[], factor as UInt64 )
+	for i = 0 to product.size( )
+		product[i] = 0u
+	next
+	__BigSquareInto( product.mutable_view( ), 0, x, 0, modulus.size( ) )
+	__BigReduce( x.mutable_view( ), product.mutable_view( ), modulus, factor )
+endfunction
+
+' x = x * y / R % modulus, with y the limbs of values from yFrom on
+function __BigMontgomeryMultiply( x as UInt64[] mutable, values as UInt64[], yFrom as Int64, product as UInt64[] mutable, modulus as UInt64[], factor as UInt64 )
+	for i = 0 to product.size( )
+		product[i] = 0u
+	next
+	__BigMultiplyInto( product.mutable_view( ), 0, x, 0, modulus.size( ), values, yFrom, modulus.size( ) )
+	__BigReduce( x.mutable_view( ), product.mutable_view( ), modulus, factor )
+endfunction
+
+' How many bits of an exponent to take at a time.  A wider window needs fewer
+' multiplications, but more of them ahead of time
+function __BigWindow( bits as Int64 ) as Int64
+	if bits <= 24 then
+		return 1
+	elseif bits <= 80 then
+		return 3
+	elseif bits <= 240 then
+		return 4
+	elseif bits <= 768 then
+		return 5
+	endif
+	return 6
+endfunction
 
 namespace std
 	' It is 16 bytes.  A number of one limb is in the object, and a longer one on
@@ -954,6 +1117,9 @@ namespace std
 		unsafe function pow_mod( exponent as std.BigInt, modulus as std.BigInt ) as std.BigInt
 			Pre( not exponent.is_negative( ), "negative exponent" )
 			Pre( modulus.is_positive( ), "the modulus must be more than zero" )
+			if ( modulus.__Limb( 0 ) & 1u ) <> 0u and exponent.count <> 0 then
+				return __PowModOdd( exponent, modulus )
+			endif
 			' 0 when modulus is 1
 			var result = std.BigInt( 1 ).__Remainder( modulus )
 			readonly var base = rem_euclid( modulus )
@@ -970,6 +1136,84 @@ namespace std
 				wend
 				limb -= 1
 			wend
+			return result
+		endfunction
+
+		' The limbs of this, which is from 0 up to 2 ** ( 64 * size ), with zeros
+		' above them
+		private unsafe function __Padded( size as Int64 ) as UInt64[]
+			var limbs = UInt64[size]
+			for i = 0 to __Size( )
+				limbs[i] = __Limb( i )
+			next
+			return limbs
+		endfunction
+
+		' pow_mod for an odd modulus and an exponent that is more than zero, with
+		' a sliding window over the exponent
+		private unsafe function __PowModOdd( exponent as std.BigInt, modulus as std.BigInt ) as std.BigInt
+			readonly var size = modulus.__Size( )
+			readonly var limbs = modulus.__Padded( size )
+			readonly var factor = __BigMontgomeryFactor( limbs[0] )
+			var product = UInt64[2 * size]
+
+			var top = exponent.__Size( ) - 1
+			readonly var bits = top * 64 + 64 - exponent.__Limb( top ).count_leading_zeros( ) as Int64
+			readonly var window = __BigWindow( bits )
+
+			' The odd powers of the base up to 2 ** window - 1, one after another
+			var x = rem_euclid( modulus ).__ShiftLeft( 64 * size ).__Remainder( modulus ).__Padded( size )
+			var powers = UInt64[( 1 << ( window - 1 ) ) * size]
+			for i = 0 to size
+				powers[i] = x[i]
+			next
+			if window > 1 then
+				__BigMontgomerySquare( x, product, limbs, factor )
+				var next_power = UInt64[size]
+				for i = 0 to size
+					next_power[i] = powers[i]
+				next
+				for k = 1 to 1 << ( window - 1 )
+					__BigMontgomeryMultiply( next_power, x, 0, product, limbs, factor )
+					for i = 0 to size
+						powers[k * size + i] = next_power[i]
+					next
+				next
+			endif
+
+			' One, which is R % modulus
+			x = std.BigInt( 1 ).__ShiftLeft( 64 * size ).__Remainder( modulus ).__Padded( size )
+			var at = bits - 1
+			while at >= 0
+				if ( ( exponent.__Limb( at >> 6 ) >> ( at & 63 ) ) & 1u ) = 0u then
+					__BigMontgomerySquare( x, product, limbs, factor )
+					at -= 1
+					continue
+				endif
+				' The longest run of up to window bits from here that ends in a 1
+				var low = std.math.max( at - window + 1, 0 )
+				while ( ( exponent.__Limb( low >> 6 ) >> ( low & 63 ) ) & 1u ) = 0u
+					low += 1
+				wend
+				var value = 0
+				while at >= low
+					value = value * 2 + ( ( exponent.__Limb( at >> 6 ) >> ( at & 63 ) ) & 1u ) as Int64
+					__BigMontgomerySquare( x, product, limbs, factor )
+					at -= 1
+				wend
+				__BigMontgomeryMultiply( x, powers, value / 2 * size, product, limbs, factor )
+			wend
+
+			' Dividing by R once more gives the number itself
+			for i = 0 to 2 * size
+				product[i] = 0u
+			next
+			for i = 0 to size
+				product[i] = x[i]
+			next
+			__BigReduce( x.mutable_view( ), product.mutable_view( ), limbs, factor )
+			var result as std.BigInt
+			result.__Finish( std.sys.handle_to( x ), __BigLength( x, size ), false )
 			return result
 		endfunction
 
