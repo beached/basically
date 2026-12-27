@@ -798,41 +798,92 @@ function __BigTile( tile as Int64, chunks as UInt64[], first as Int64, last as I
 	readonly var top = __BigFirstRows[tile * 8] as Int64
 	readonly var from = std.math.max( first, top )
 	var at = __BigTileStarts[tile] as Int64 + ( from - top ) * 8
-	for i = from to last
-		readonly var weights = std.simd.UInt32x8( __BigWeights, at ) as std.simd.UInt64x8
-		sums = sums.add_wrapped( weights.mul_wrapped( std.simd.UInt64x8( chunks[i] & 4294967295u ) ) )
+	var others = std.simd.UInt64x8( 0u )
+	var i = from
+	' Four rows each time round, into two sums that do not wait for each other
+	while i + 4 <= last
+		sums = sums.add_wrapped( ( std.simd.UInt32x8( __BigWeights, at ) as std.simd.UInt64x8 ).mul_wrapped( std.simd.UInt64x8( chunks[i] & 4294967295u ) ) )
+		others = others.add_wrapped( ( std.simd.UInt32x8( __BigWeights, at + 8 ) as std.simd.UInt64x8 ).mul_wrapped( std.simd.UInt64x8( chunks[i + 1] & 4294967295u ) ) )
+		sums = sums.add_wrapped( ( std.simd.UInt32x8( __BigWeights, at + 16 ) as std.simd.UInt64x8 ).mul_wrapped( std.simd.UInt64x8( chunks[i + 2] & 4294967295u ) ) )
+		others = others.add_wrapped( ( std.simd.UInt32x8( __BigWeights, at + 24 ) as std.simd.UInt64x8 ).mul_wrapped( std.simd.UInt64x8( chunks[i + 3] & 4294967295u ) ) )
+		at += 32
+		i += 4
+	wend
+	while i < last
+		sums = sums.add_wrapped( ( std.simd.UInt32x8( __BigWeights, at ) as std.simd.UInt64x8 ).mul_wrapped( std.simd.UInt64x8( chunks[i] & 4294967295u ) ) )
 		at += 8
-	next
-	return sums
+		i += 1
+	wend
+	return sums.add_wrapped( others )
+endfunction
+
+' The upper 64 bits of each lane of x times 0xABCC77118461CF, from the 32 bit
+' halves of both
+function __BigMulHigh( x as std.simd.UInt64x8 ) as std.simd.UInt64x8
+	readonly var mask = std.simd.UInt64x8( 4294967295u )
+	readonly var factorLow = std.simd.UInt64x8( 293888463u )
+	readonly var factorHigh = std.simd.UInt64x8( 11258999u )
+	readonly var low = x & mask
+	readonly var high = x >> 32
+	readonly var first = high.mul_wrapped( factorLow ).add_wrapped( low.mul_wrapped( factorLow ) >> 32 )
+	readonly var second = low.mul_wrapped( factorHigh ).add_wrapped( first & mask )
+	return high.mul_wrapped( factorHigh ).add_wrapped( first >> 32 ).add_wrapped( second >> 32 )
 endfunction
 
 ' The decimal limbs of the chunks into out, which has __BigDecimalSizes[n] of
-' them for n chunks.  Nothing overflows: with every bit of every chunk set, a
-' column and its carry reach 99.6% of a UInt64 at 83 chunks, and above that the
-' rows are added in two parts, which reach 87% at 128
+' them for n chunks.  A column's sum is split, eight columns at a time, into
+' three digits of its own column and the two above, which leaves a carry that is
+' only a few compares and subtractions.  A sum fits in a UInt64 for 83 chunks,
+' and above that the rows are added in two parts, each of which fits.
+'
+' The divisions by 10 ** 8 are multiplications: x / 10 ** 8 is the upper half of
+' ( x >> 8 ) * ceil( 2 ** 74 / 390625 ), shifted right by 10, and for the
+' quotient q, which is below 2 ** 38, q / 10 ** 8 is
+' ( ( q >> 8 ) * ceil( 2 ** 49 / 390625 ) ) >> 49.  Both are exact
 function __BigToDecimal( out as MutableView( of UInt64[] ), chunks as UInt64[] )
 	readonly var n = chunks.size( )
+	var parts = 1
+	var rows = n
+	if n > 83 then
+		parts = 2
+		rows = 64
+	endif
+	readonly var base = std.simd.UInt64x8( 100000000u )
+	' The digits that the eight columns below have for this eight and the next
+	var below1 = std.simd.UInt64x8( 0u )
+	var below2 = std.simd.UInt64x8( 0u )
 	var carry = 0u
 	var at = 0
 	for tile = 0 to ( out.size( ) + 7 ) / 8
-		readonly var count = std.math.min( 8, out.size( ) - at )
-		if n <= 83 then
-			readonly var sums = __BigTile( tile, chunks, 0, n )
-			for lane = 0 to count
-				readonly var value = carry.add_wrapped( sums[lane] )
-				out[at + lane] = value % __BigTenToThe8
-				carry = value / __BigTenToThe8
-			next
-		else
-			readonly var lows = __BigTile( tile, chunks, 0, 64 )
-			readonly var highs = __BigTile( tile, chunks, 64, n )
-			for lane = 0 to count
-				readonly var low = carry.add_wrapped( lows[lane] )
-				readonly var high = ( low % __BigTenToThe8 ).add_wrapped( highs[lane] )
-				out[at + lane] = high % __BigTenToThe8
-				carry = low / __BigTenToThe8 + high / __BigTenToThe8
-			next
-		endif
+		var digit0 = std.simd.UInt64x8( 0u )
+		var digit1 = std.simd.UInt64x8( 0u )
+		var digit2 = std.simd.UInt64x8( 0u )
+		for part = 0 to parts
+			var first = 0
+			var last = rows
+			if part = 1 then
+				first = rows
+				last = n
+			endif
+			readonly var sums = __BigTile( tile, chunks, first, last )
+			readonly var up = __BigMulHigh( sums >> 8 ) >> 10
+			readonly var top = ( up >> 8 ).mul_wrapped( std.simd.UInt64x8( 1441151881u ) ) >> 49
+			digit0 = digit0.add_wrapped( sums.sub_wrapped( up.mul_wrapped( base ) ) )
+			digit1 = digit1.add_wrapped( up.sub_wrapped( top.mul_wrapped( base ) ) )
+			digit2 = digit2.add_wrapped( top )
+		next
+		readonly var column = digit0.add_wrapped( std.simd.shuffle( below1, digit1, 7, 8, 9, 10, 11, 12, 13, 14 ) ).add_wrapped( std.simd.shuffle( below2, digit2, 6, 7, 8, 9, 10, 11, 12, 13 ) )
+		below1 = digit1
+		below2 = digit2
+		for lane = 0 to std.math.min( 8, out.size( ) - at )
+			var value = column[lane] + carry
+			carry = 0u
+			while value >= __BigTenToThe8
+				value -= __BigTenToThe8
+				carry += 1u
+			wend
+			out[at + lane] = value
+		next
 		at += 8
 	next
 endfunction
@@ -905,31 +956,32 @@ const __BigDecimalKaratsubaFrom = 160
 ' Adds count decimal limbs of source, from sourceFrom on, into target at at
 function __BigDecimalAddAt( target as MutableView( of UInt64[] ), at as Int64, source as UInt64[], sourceFrom as Int64, count as Int64 )
 	var carry = 0u
-	var i = 0
-	while i < count or carry <> 0u
-		var sum = target[at + i] + carry
-		if i < count then
-			sum += source[sourceFrom + i]
-		endif
+	for i = 0 to count
+		var sum = target[at + i] + source[sourceFrom + i] + carry
 		carry = 0u
 		if sum >= __BigTenToThe8 then
 			sum -= __BigTenToThe8
 			carry = 1u
 		endif
 		target[at + i] = sum
-		i += 1
+	next
+	var i = at + count
+	while carry <> 0u
+		if target[i] = __BigTenToThe8 - 1u then
+			target[i] = 0u
+			i += 1
+		else
+			target[i] += 1u
+			carry = 0u
+		endif
 	wend
 endfunction
 
 ' Takes count decimal limbs of source from target, which is at least as much
 function __BigDecimalSubtractAt( target as MutableView( of UInt64[] ), source, sourceFrom as Int64, count as Int64 )
 	var borrow = 0u
-	var i = 0
-	while i < count or borrow <> 0u
-		var taken = borrow
-		if i < count then
-			taken += source[sourceFrom + i]
-		endif
+	for i = 0 to count
+		readonly var taken = source[sourceFrom + i] + borrow
 		var limb = target[i]
 		borrow = 0u
 		if limb < taken then
@@ -937,25 +989,65 @@ function __BigDecimalSubtractAt( target as MutableView( of UInt64[] ), source, s
 			borrow = 1u
 		endif
 		target[i] = limb - taken
-		i += 1
+	next
+	var i = count
+	while borrow <> 0u
+		if target[i] = 0u then
+			target[i] = __BigTenToThe8 - 1u
+			i += 1
+		else
+			target[i] -= 1u
+			borrow = 0u
+		endif
 	wend
 endfunction
 
-' The product of two ranges into the zeros of result at at.  The products are
-' added up without carrying, which up to 1800 of them can be, and then carried
-' once.  Both sides of each are below 2 ** 32, which the masks say
-function __BigDecimalBasic( result as MutableView( of UInt64[] ), at as Int64, lhs as UInt64[], lhsFrom as Int64, lhsCount as Int64, rhs as UInt64[], rhsFrom as Int64, rhsCount as Int64 )
-	for i = 0 to lhsCount
-		readonly var factor = lhs[lhsFrom + i] & 4294967295u
-		var row = result.mutable_view( at + i, rhsCount )
-		for j = 0 to row.size( )
-			row[j] = row[j].add_wrapped( factor.mul_wrapped( rhs[rhsFrom + j] & 4294967295u ) )
-		next
+' Stores the eight column sums of a tile at at, up to end
+function __BigDecimalStore( sums as std.simd.UInt64x8, result as MutableView( of UInt64[] ), at as Int64, end as Int64 )
+	if at + 8 <= end then
+		std.simd.store( sums, result, at )
+		return
+	endif
+	for lane = 0 to end - at
+		result[at + lane] = sums[lane]
 	next
+endfunction
+
+' The product of two ranges into the zeros of result at at, the first of them
+' the shorter and below __BigDecimalKaratsubaFrom limbs.  The products of a
+' column are added up without carrying, which up to 1800 of them can be, 24
+' columns at a time in three vectors, and then carried once.  Both sides of each
+' product are below 2 ** 32, which the masks say
+function __BigDecimalBasic( result as MutableView( of UInt64[] ), at as Int64, lhs as UInt64[], lhsFrom as Int64, lhsCount as Int64, rhs as UInt64[], rhsFrom as Int64, rhsCount as Int64 )
+	' The shorter one with 24 zeros either side, so that no column has to check
+	' where it starts or ends
+	var padded as UInt64[const __BigDecimalKaratsubaFrom + 48]
+	for j = 0 to lhsCount
+		padded[24 + j] = lhs[lhsFrom + j]
+	next
+	readonly var low = std.simd.UInt64x8( 4294967295u )
+	readonly var end = at + lhsCount + rhsCount
+	var k = 0
+	while k < lhsCount + rhsCount - 1
+		var first = std.simd.UInt64x8( 0u )
+		var second = std.simd.UInt64x8( 0u )
+		var third = std.simd.UInt64x8( 0u )
+		for i = std.math.max( 0, k - lhsCount + 1 ) to std.math.min( rhsCount, k + 24 )
+			readonly var factor = std.simd.UInt64x8( rhs[rhsFrom + i] ) & low
+			readonly var from = k - i + 24
+			first = first.add_wrapped( ( std.simd.UInt64x8( padded, from ) & low ).mul_wrapped( factor ) )
+			second = second.add_wrapped( ( std.simd.UInt64x8( padded, from + 8 ) & low ).mul_wrapped( factor ) )
+			third = third.add_wrapped( ( std.simd.UInt64x8( padded, from + 16 ) & low ).mul_wrapped( factor ) )
+		next
+		__BigDecimalStore( first, result, at + k, end )
+		__BigDecimalStore( second, result, at + k + 8, end )
+		__BigDecimalStore( third, result, at + k + 16, end )
+		k += 24
+	wend
 	var carry = 0u
-	for k = at to at + lhsCount + rhsCount
-		readonly var value = result[k] + carry
-		result[k] = value % __BigTenToThe8
+	for j = at to end
+		readonly var value = result[j] + carry
+		result[j] = value % __BigTenToThe8
 		carry = value / __BigTenToThe8
 	next
 endfunction
