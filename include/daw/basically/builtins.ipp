@@ -110,6 +110,10 @@ namespace daw::basically::builtins {
 #embed <std/algorithm.bas>
 		};
 
+		inline constexpr char bigint_source[] = {
+#embed <std/bigint.bas>
+		};
+
 		struct system_library {
 			std::string_view name;
 			std::string_view file;
@@ -136,7 +140,9 @@ namespace daw::basically::builtins {
 		  system_library{ "std.char8_view", "char8_view.bas", { char8_view_source, sizeof( char8_view_source ) },
 		                  { "std.Char8View", { }, { }, { }, { } } },
 		  system_library{ "std.algorithm", "algorithm.bas", { algorithm_source, sizeof( algorithm_source ) },
-		                  { "std.algorithm", { }, { }, { }, { } } } };
+		                  { "std.algorithm", { }, { }, { }, { } } },
+		  system_library{ "std.bigint", "bigint.bas", { bigint_source, sizeof( bigint_source ) },
+		                  { "std.BigInt", { }, { }, { }, { } } } };
 		static_assert( system_libraries.size( ) == ast::system_library_count );
 	} // namespace
 } // namespace daw::basically::builtins

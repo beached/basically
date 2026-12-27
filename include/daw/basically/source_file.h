@@ -20,7 +20,7 @@ namespace daw::basically::ast {
 
 	/// How many libraries come with the compiler, such as std.hash_map.  Their
 	/// files have the places after the prelude's, also when they are not imported
-	inline constexpr std::uint32_t system_library_count = 8;
+	inline constexpr std::uint32_t system_library_count = 9;
 
 	/// Whether a file is one of the prelude files
 	[[nodiscard]] constexpr bool is_prelude( SourceFile f ) {
