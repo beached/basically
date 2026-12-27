@@ -953,10 +953,30 @@ endfunction
 ' with Karatsuba's method above this many limbs
 const __BigDecimalKaratsubaFrom = 160
 
+' Adding and subtracting go eight limbs at a time.  A lane either makes a
+' carry, or passes on the one it gets, and one integer addition of those two
+' masks finds the carry into every lane at once: bit i of into is the carry into
+' lane i, and bit 8 the carry out of the eight
+
 ' Adds count decimal limbs of source, from sourceFrom on, into target at at
 function __BigDecimalAddAt( target as MutableView( of UInt64[] ), at as Int64, source as UInt64[], sourceFrom as Int64, count as Int64 )
+	readonly var radix = std.simd.UInt64x8( __BigTenToThe8 )
+	readonly var full = std.simd.UInt64x8( __BigTenToThe8 - 1u )
+	readonly var one = std.simd.UInt64x8( 1u )
+	readonly var none = std.simd.UInt64x8( 0u )
 	var carry = 0u
-	for i = 0 to count
+	var i = 0
+	while i + 8 <= count
+		readonly var sums = std.simd.UInt64x8( target, at + i ).add_wrapped( std.simd.UInt64x8( source, sourceFrom + i ) )
+		readonly var makes = std.simd.bits( sums >= radix )
+		readonly var passes = std.simd.bits( sums = full )
+		readonly var into = ( ( makes << 1 ) | carry ).add_wrapped( passes ) ^ passes
+		readonly var values = sums.add_wrapped( std.simd.select( std.simd.from_bits( std.simd.Booleanx8, into ), one, none ) )
+		std.simd.store( values.sub_wrapped( std.simd.select( values >= radix, radix, none ) ), target, at + i )
+		carry = ( into >> 8 ) & 1u
+		i += 8
+	wend
+	while i < count
 		var sum = target[at + i] + source[sourceFrom + i] + carry
 		carry = 0u
 		if sum >= __BigTenToThe8 then
@@ -964,23 +984,40 @@ function __BigDecimalAddAt( target as MutableView( of UInt64[] ), at as Int64, s
 			carry = 1u
 		endif
 		target[at + i] = sum
-	next
-	var i = at + count
+		i += 1
+	wend
+	var k = at + count
 	while carry <> 0u
-		if target[i] = __BigTenToThe8 - 1u then
-			target[i] = 0u
-			i += 1
+		if target[k] = __BigTenToThe8 - 1u then
+			target[k] = 0u
+			k += 1
 		else
-			target[i] += 1u
+			target[k] += 1u
 			carry = 0u
 		endif
 	wend
 endfunction
 
-' Takes count decimal limbs of source from target, which is at least as much
+' Takes count decimal limbs of source from target, which is at least as much.
+' A lane that ends below zero has its top bit set
 function __BigDecimalSubtractAt( target as MutableView( of UInt64[] ), source, sourceFrom as Int64, count as Int64 )
+	readonly var radix = std.simd.UInt64x8( __BigTenToThe8 )
+	readonly var one = std.simd.UInt64x8( 1u )
+	readonly var none = std.simd.UInt64x8( 0u )
 	var borrow = 0u
-	for i = 0 to count
+	var i = 0
+	while i + 8 <= count
+		readonly var left = std.simd.UInt64x8( target, i )
+		readonly var right = std.simd.UInt64x8( source, sourceFrom + i )
+		readonly var makes = std.simd.bits( left < right )
+		readonly var passes = std.simd.bits( left = right )
+		readonly var into = ( ( makes << 1 ) | borrow ).add_wrapped( passes ) ^ passes
+		readonly var values = left.sub_wrapped( right ).sub_wrapped( std.simd.select( std.simd.from_bits( std.simd.Booleanx8, into ), one, none ) )
+		std.simd.store( values.add_wrapped( std.simd.select( ( values >> 63 ) = one, radix, none ) ), target, i )
+		borrow = ( into >> 8 ) & 1u
+		i += 8
+	wend
+	while i < count
 		readonly var taken = source[sourceFrom + i] + borrow
 		var limb = target[i]
 		borrow = 0u
@@ -989,8 +1026,8 @@ function __BigDecimalSubtractAt( target as MutableView( of UInt64[] ), source, s
 			borrow = 1u
 		endif
 		target[i] = limb - taken
-	next
-	var i = count
+		i += 1
+	wend
 	while borrow <> 0u
 		if target[i] = 0u then
 			target[i] = __BigTenToThe8 - 1u
