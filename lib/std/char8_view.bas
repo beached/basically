@@ -1103,7 +1103,14 @@ operator >=( lhs as String, rhs as std.Char8View ) precedence 10 as Boolean
 endoperator
 
 namespace std.numeric
-	unsafe function from_chars( view as std.Char8View, value mutable, start as Int64 = 0 ) as std.numeric.ParseResult
+	unsafe function from_chars( view as std.Char8View, value mutable, ...args ) as std.numeric.ParseResult where std.numeric.__ParsesItself( std.refl.typeof( value ), Char8[] )
+		if view.is_empty( ) then
+			return value.from_chars( Char8[0], ...args )
+		endif
+		return value.from_chars( std.sys.view( Char8, view.__Data( ), view.size( ) ), ...args )
+	endfunction
+
+	unsafe function from_chars( view as std.Char8View, value mutable, start as Int64 = 0 ) as std.numeric.ParseResult where not std.numeric.__ParsesItself( std.refl.typeof( value ), Char8[] )
 		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
 		if view.is_empty( ) then
 			return std.numeric.__FromUnits( Char8[0], value, 0 )

@@ -206,6 +206,19 @@ function __BigMultiply( lhs as UInt64[], rhs as UInt64[] ) as UInt64[]
 	return result
 endfunction
 
+' limbs * factor + addend, in place
+function __BigMultiplyAdd( limbs as UInt64[] mutable, factor as UInt64, addend as UInt64 )
+	var carry = addend
+	for i = 0 to limbs.size( )
+		var sum = ( limbs[i] as UInt128 ) * ( factor as UInt128 ) + ( carry as UInt128 )
+		limbs[i] = UInt64.from_wrapped( sum )
+		carry = UInt64.from_wrapped( sum >> 64 )
+	next
+	if carry <> 0u then
+		limbs.append( carry )
+	endif
+endfunction
+
 ' Divides by a number that is less than 2 ** 32, giving the remainder.  A half
 ' of a limb is divided at a time, so that a UInt64 is enough
 function __BigDivideSmall( limbs as UInt64[] mutable, divisor as UInt64 ) as UInt64
@@ -643,6 +656,67 @@ namespace std
 			endif
 			result.negative = sign and result.magnitude.size( ) > 0
 			return result
+		endfunction
+
+		' Reads a number in base 10, with a - when it is negative, that starts at
+		' units[start], as std.numeric.from_chars does.  One with more than
+		' max_digits digits is out_of_range, as reading takes time that grows with
+		' the square of them.  self is only changed when the number is parsed
+		function from_chars( units, start as Int64 = 0, max_digits as Int64 = 100000 ) as std.numeric.ParseResult
+			Pre( start >= 0 and start <= units.size( ), "start {} out of range for size {}", start, units.size( ) )
+			var first = start
+			var minus = false
+			if first < units.size( ) then
+				if ( units[first] as UInt8 ) = ( 45 as UInt8 ) then
+					minus = true
+					first += 1
+				endif
+			endif
+			var last = first
+			while last < units.size( )
+				var unit = units[last] as UInt8
+				if unit < ( 48 as UInt8 ) or unit > ( 57 as UInt8 ) then
+					break
+				endif
+				last += 1
+			wend
+			if last = first then
+				return std.numeric.ParseResult( 0, std.numeric.ParseResult.not_a_number )
+			endif
+			if last - first > max_digits then
+				return std.numeric.ParseResult( last - start, std.numeric.ParseResult.out_of_range )
+			endif
+			' 19 digits at a time, as many as always fit in a UInt64
+			var result as UInt64[]
+			var at = first
+			while at < last
+				var part = 0u
+				var scale = 1u
+				var end_of_part = std.math.min( at + 19, last )
+				while at < end_of_part
+					part = part * 10u + ( ( units[at] as UInt8 ) - ( 48 as UInt8 ) ) as UInt64
+					scale = scale * 10u
+					at += 1
+				wend
+				__BigMultiplyAdd( result, scale, part )
+			wend
+			magnitude = result
+			negative = minus and magnitude.size( ) > 0
+			return std.numeric.ParseResult( last - start, std.numeric.ParseResult.parsed )
+		endfunction
+
+		' Writes the number into units, from start on, as std.numeric.to_chars does
+		function to_chars( units mutable, start as Int64 = 0 ) as std.numeric.FormatResult
+			Pre( start >= 0 and start <= units.size( ), "start {} out of range for size {}", start, units.size( ) )
+			alias Unit = std.refl.elementtype( std.refl.typeof( units ) )
+			var text = ( self as String ).code_units( )
+			if text.size( ) > units.size( ) - start then
+				return std.numeric.FormatResult( 0, std.numeric.FormatResult.buffer_too_small )
+			endif
+			for i = 0 to text.size( )
+				units[start + i] = ( text[i] as UInt8 ) as Unit
+			next
+			return std.numeric.FormatResult( text.size( ), std.numeric.FormatResult.written )
 		endfunction
 
 		operator as String

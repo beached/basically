@@ -338,6 +338,26 @@ endfunction
 
 `std.numeric.to_decimal( value ) as std.numeric.Decimal` returns the shortest correctly rounded decimal representation of a `Float64` or `Float32` as `(negative ? -1 : 1) * significand * 10**exponent` (with trailing zeros removed from `significand`), useful for JSON serializers and custom formatters.  `is_finite( )`, `is_infinite( )`, and `is_nan( )` inspect non-finite values.
 
+### Your Own Number Types
+A class can be read and written by `std.numeric.from_chars` and `to_chars` by having methods of its own:
+
+```basic
+function from_chars( units, start as Int64 = 0 ) as std.numeric.ParseResult
+function to_chars( units mutable, start as Int64 = 0 ) as std.numeric.FormatResult
+```
+
+* A method has to work both with and without `start`, so `std.numeric.from_chars( text, value )` and `std.numeric.from_chars( text, value, start )` work for every number type
+* It can take more parameters after `start`, which `from_chars` and `to_chars` pass on.  Arguments are by position, so giving one means giving `start` too
+* `units` is a `Char8[]`, a `Byte[]` or a view of one.  For a `String`, `start` and the result's `count` are in `Char`s as for the built-in types.  When the `String` is not all ASCII, the method is given only the text from `start` to the first `Char` of more than one code unit
+* A `from_chars` should only change its object when the result is `parsed`
+
+`std.BigInt`, from `import std.bigint`, does this.  It reads and writes base 10, and its `from_chars` takes a third parameter, `max_digits`, 100,000 unless given.  A longer number is `out_of_range`, as reading takes time that grows with the square of the number of digits:
+
+```basic
+var n = std.BigInt( )
+var result = std.numeric.from_chars( text, n, 0, 1000000 )
+```
+
 ### Files
 Files are written in the prelude on C's `FILE *`, in the namespace `std.io`, e.g. `std.io.read_text( path )`, or `io.read_text( path )` after `alias io = std.io`.  A file is a `std.io.File` object, which closes it when it ends.  It holds a `Handle`, so it can be moved, e.g. returned or passed `mutable`, but not copied
 

@@ -60,6 +60,14 @@
 ' OUTPUT: 18446744073709551615 170141183460469231777804163900157984769
 ' OUTPUT: 9223372036854775807 27670116110564327425
 ' OUTPUT: 18446744073709551613 129127208515966861305
+' OUTPUT: 128 true -5817092933824343165432524003391691164919859649719340532627567207607656859034356995566589707894210757866827613621721127496191249
+' OUTPUT: 2 false true 42
+' OUTPUT: 0 1 false 42
+' OUTPUT: 3 2 42 3 true -12
+' OUTPUT: true 0 0
+' OUTPUT: true 2 false 2 -12
+' OUTPUT: 100001 false true
+' OUTPUT: true
 import std.bigint
 
 function Main( )
@@ -153,4 +161,31 @@ function Main( )
 	std.io.println( "{} {}", ( ( std.BigInt( 18446744073709551614u ) * two64 + 3u ) * two64 + 2u ) / ( std.BigInt( 18446744073709551614u ) * two64 + 9223372036854775807u ), ( ( std.BigInt( 18446744073709551614u ) * two64 + 3u ) * two64 + 2u ) % ( std.BigInt( 18446744073709551614u ) * two64 + 9223372036854775807u ) )
 	std.io.println( "{} {}", ( std.BigInt( 18446744073709551615u ) * two64 + 2u ) / ( std.BigInt( 1u ) * two64 + 18446744073709551615u ), ( std.BigInt( 18446744073709551615u ) * two64 + 2u ) % ( std.BigInt( 1u ) * two64 + 18446744073709551615u ) )
 	std.io.println( "{} {}", ( ( std.BigInt( 9223372036854775807u ) * two64 + 9223372036854775809u ) * two64 + 18446744073709551615u ) / ( std.BigInt( 9223372036854775808u ) * two64 + 18446744073709551614u ), ( ( std.BigInt( 9223372036854775807u ) * two64 + 9223372036854775809u ) * two64 + 18446744073709551615u ) % ( std.BigInt( 9223372036854775808u ) * two64 + 18446744073709551614u ) )
+	var parsed = std.BigInt( )
+	var all = std.numeric.from_chars( "-5817092933824343165432524003391691164919859649719340532627567207607656859034356995566589707894210757866827613621721127496191249", parsed )
+	std.io.println( "{} {} {}", all.count, all.ok( ), parsed )
+	parsed = std.BigInt( 42 )
+	var none = std.numeric.from_chars( "-x", parsed )
+	var plus = std.numeric.from_chars( "+5", parsed )
+	std.io.println( "{} {} {} {}", plus.count + 2, none.ok( ), none.status = std.numeric.ParseResult.not_a_number, parsed )
+	var limited = std.numeric.from_chars( "123", parsed, 0, 2 )
+	std.io.println( "{} {} {} {}", limited.count - 3, limited.status - 1, limited.ok( ), parsed )
+	var part = std.numeric.from_chars( "a-12b", parsed, 1 )
+	std.io.println( "{} {} 42 {} {} {}", part.count, part.count - 1, part.count, part.ok( ), parsed )
+	var zero = std.BigInt( 5 )
+	var minus_zero = std.numeric.from_chars( "-000", zero )
+	std.io.println( "{} {} {}", minus_zero.ok( ), zero, zero.signum( ) )
+	var units = Char8[4]
+	var wrote = std.numeric.to_chars( units, parsed, 1 )
+	var tiny = Byte[2]
+	var refused = std.numeric.to_chars( tiny, parsed )
+	std.io.println( "{} {} {} {} {}", wrote.ok( ), wrote.count - 1, refused.ok( ), tiny.size( ), String( units.slice( 1, 3 ) ) )
+	var long = Char8[100001]
+	for i = 0 to long.size( )
+		long[i] = 57 as Char8
+	next
+	var too_long = std.numeric.from_chars( long, parsed )
+	var allowed = std.numeric.from_chars( long, parsed, 0, 200000 )
+	std.io.println( "{} {} {}", too_long.count, too_long.ok( ), allowed.ok( ) )
+	std.io.println( "{}", parsed = std.BigInt( 10 ).pow( 100001 ) - 1 )
 endfunction

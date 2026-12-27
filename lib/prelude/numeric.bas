@@ -135,6 +135,99 @@ namespace std.numeric
 		return std.numeric.__FromUnits( std.sys.view( Byte, view.__Data( ), view.size( ) ), value, start, base )
 	endfunction
 
+	' A class reads and writes itself as a number with methods of its own:
+	'
+	'   function from_chars( units, start as Int64 = 0 ) as std.numeric.ParseResult
+	'   function to_chars( units mutable, start as Int64 = 0 ) as std.numeric.FormatResult
+	'
+	' from_chars and to_chars call them when they work with those arguments, and
+	' pass them any further ones
+
+	' Whether a T has a from_chars for units of type U
+	function __ParsesItself( T as Type const, U as Type const ) as Boolean
+		return std.refl.valid( std.refl.value( T ).from_chars( std.refl.value( U ) ) ) and std.refl.valid( std.refl.value( T ).from_chars( std.refl.value( U ), 0 ) )
+	endfunction
+
+	function from_chars( text as String, value mutable ) as std.numeric.ParseResult where std.numeric.__ParsesItself( std.refl.typeof( value ), Char8[] )
+		return text.__FromCharsHook( value, 0 )
+	endfunction
+
+	' start is in Chars
+	function from_chars( text as String, value mutable, start as Int64, ...args ) as std.numeric.ParseResult where std.numeric.__ParsesItself( std.refl.typeof( value ), Char8[] )
+		return text.__FromCharsHook( value, start, ...args )
+	endfunction
+
+	function from_chars( units as Char8[], value mutable, ...args ) as std.numeric.ParseResult where std.numeric.__ParsesItself( std.refl.typeof( value ), Char8[] )
+		return value.from_chars( units, ...args )
+	endfunction
+
+	function from_chars( bytes as Byte[], value mutable, ...args ) as std.numeric.ParseResult where std.numeric.__ParsesItself( std.refl.typeof( value ), Byte[] )
+		return value.from_chars( bytes, ...args )
+	endfunction
+
+	unsafe function from_chars( view as View( of Char8[] ), value mutable, ...args ) as std.numeric.ParseResult where std.numeric.__ParsesItself( std.refl.typeof( value ), Char8[] )
+		if view.is_empty( ) then
+			return value.from_chars( Char8[0], ...args )
+		endif
+		return value.from_chars( std.sys.view( Char8, view.__Data( ), view.size( ) ), ...args )
+	endfunction
+
+	unsafe function from_chars( view as MutableView( of Char8[] ), value mutable, ...args ) as std.numeric.ParseResult where std.numeric.__ParsesItself( std.refl.typeof( value ), Char8[] )
+		if view.is_empty( ) then
+			return value.from_chars( Char8[0], ...args )
+		endif
+		return value.from_chars( std.sys.view( Char8, view.__Data( ), view.size( ) ), ...args )
+	endfunction
+
+	unsafe function from_chars( view as View( of Byte[] ), value mutable, ...args ) as std.numeric.ParseResult where std.numeric.__ParsesItself( std.refl.typeof( value ), Byte[] )
+		if view.is_empty( ) then
+			return value.from_chars( Byte[0], ...args )
+		endif
+		return value.from_chars( std.sys.view( Byte, view.__Data( ), view.size( ) ), ...args )
+	endfunction
+
+	unsafe function from_chars( view as MutableView( of Byte[] ), value mutable, ...args ) as std.numeric.ParseResult where std.numeric.__ParsesItself( std.refl.typeof( value ), Byte[] )
+		if view.is_empty( ) then
+			return value.from_chars( Byte[0], ...args )
+		endif
+		return value.from_chars( std.sys.view( Byte, view.__Data( ), view.size( ) ), ...args )
+	endfunction
+
+	function to_chars( units as Char8[] mutable, value, ...args ) as std.numeric.FormatResult where std.refl.valid( value.to_chars( units ) ) and std.refl.valid( value.to_chars( units, 0 ) )
+		return value.to_chars( units, ...args )
+	endfunction
+
+	function to_chars( bytes as Byte[] mutable, value, ...args ) as std.numeric.FormatResult where std.refl.valid( value.to_chars( bytes ) ) and std.refl.valid( value.to_chars( bytes, 0 ) )
+		return value.to_chars( bytes, ...args )
+	endfunction
+
+	function to_chars( view as MutableView( of Char8[] ), value, ...args ) as std.numeric.FormatResult where std.refl.valid( value.to_chars( view ) ) and std.refl.valid( value.to_chars( view, 0 ) )
+		return value.to_chars( view, ...args )
+	endfunction
+
+	function to_chars( view as MutableView( of Byte[] ), value, ...args ) as std.numeric.FormatResult where std.refl.valid( value.to_chars( view ) ) and std.refl.valid( value.to_chars( view, 0 ) )
+		return value.to_chars( view, ...args )
+	endfunction
+
+	function __RefuseHook( name as String, type_name as String ) as Boolean
+		std.compile_error( "std.numeric." + name + " needs " + type_name + "." + name + " to work as " + name + "( units ) and as " + name + "( units, start ).  Give start a default value" )
+		return true
+	endfunction
+
+	' A class with only one of the two ways to call its method is told what is
+	' missing
+	function from_chars( input, value mutable, ...args ) as std.numeric.ParseResult where ( std.refl.valid( value.from_chars( Char8[0] ) ) or std.refl.valid( value.from_chars( Char8[0], 0 ) ) ) and not std.numeric.__ParsesItself( std.refl.typeof( value ), Char8[] )
+		alias Kind = std.refl.typeof( value )
+		const refused = std.numeric.__RefuseHook( "from_chars", std.refl.typename( Kind ) )
+		return std.numeric.ParseResult( )
+	endfunction
+
+	function to_chars( units mutable, value, ...args ) as std.numeric.FormatResult where ( std.refl.valid( value.to_chars( units ) ) or std.refl.valid( value.to_chars( units, 0 ) ) ) and not ( std.refl.valid( value.to_chars( units ) ) and std.refl.valid( value.to_chars( units, 0 ) ) )
+		alias Kind = std.refl.typeof( value )
+		const refused = std.numeric.__RefuseHook( "to_chars", std.refl.typename( Kind ) )
+		return std.numeric.FormatResult( 0, std.numeric.FormatResult.buffer_too_small )
+	endfunction
+
 	' Whether unit can be in a number, including inf, nan and nan(1)
 	function __InNumber( unit as Char8 ) as Boolean
 		var c = unit as UInt8 as Int64

@@ -780,6 +780,25 @@ class String unsafe sendable
 		return std.numeric.__FromUnits( number, value, 0, base )
 	endfunction
 
+	' The same for a class with a from_chars of its own.  Of text that is not all
+	' ASCII, it is given the units from start up to the first Char that is more
+	' than one
+	unsafe function __FromCharsHook( value mutable, start as Int64, ...args ) as std.numeric.ParseResult
+		Pre( start >= 0 and start <= size( ), "start {} out of range for size {}", start, size( ) )
+		if text_state( ) = 0 then
+			return value.from_chars( std.sys.view( Char8, first_unit( ), unit_count( ) ), start, ...args )
+		endif
+		var number as Char8[]
+		for n = start to size( )
+			var unit = self[n].code_units( )
+			if unit.size( ) <> 1 then
+				break
+			endif
+			number.append( unit[0] )
+		next
+		return value.from_chars( number, 0, ...args )
+	endfunction
+
 	' Where the units are, until the text changes or ends, and how many
 	unsafe function __FirstUnit( ) as Handle
 		return first_unit( )
