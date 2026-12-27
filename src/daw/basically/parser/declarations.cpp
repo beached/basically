@@ -511,7 +511,11 @@ namespace daw::basically::parser::detail {
 	[[nodiscard]] ast::ASTNodeStatementClassPtr
 	parse_statement_variant( lexer_range &lex_parts, parser_state &state ) {
 		auto const scope_of_locals = locals_scope( state );
-		auto name = expect_identifier( lex_parts, "Expected variant name" );
+		// The prelude's std.Function has a keyword's name
+		auto name = ( ast::is_system( state.file ) or state.allow_reserved ) and lex_parts[0].type == LexTypes::Function and
+		                lex_parts[0].part == "Function"
+		              ? state.in_namespace( std::string( lex_parts.pop_front( ).part ) )
+		              : expect_identifier( lex_parts, "Expected variant name" );
 		state.enter_class( name );
 		auto number_params = std::vector<std::string>( );
 		auto type_params = parse_type_names( lex_parts, state, number_params );

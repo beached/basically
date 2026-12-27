@@ -121,6 +121,9 @@ namespace daw::basically::check::detail {
 		if( not from or not to or from == to ) {
 			return false;
 		}
+		if( is_function_conversion( from, to ) ) {
+			return true;
+		}
 		if( auto *dst = class_of( to ); dst ) {
 			if( dst->decl->name == "std.Char8View" and ast::is_system( dst->decl->file ) and
 			    is_char8_view_source( from ) ) {
@@ -160,6 +163,10 @@ namespace daw::basically::check::detail {
 		}
 		if( not can_user_implicitly_convert( from, to ) ) {
 			return false;
+		}
+		if( is_function_conversion( from, to ) ) {
+			make_function_value( expr, to );
+			return true;
 		}
 		auto const line = expr->line;
 		auto const file = expr->file;
@@ -759,8 +766,8 @@ namespace daw::basically::check::detail {
 		auto what = [&]( std::string_view arg ) {
 			return std::format( "The {} of {}()", arg, m.method );
 		};
-		auto check_element = [&]( ASTNodeExpression &e ) {
-			require_convertible( check_expr( e, element ), element, what( "value" ) );
+		auto check_element = [&]( ASTNodeExpressionPtr &e ) {
+			require_convertible( check_function_value( e, element ), element, what( "value" ) );
 		};
 		switch( info->method ) {
 		case ArrayMethod::Size:
@@ -791,14 +798,14 @@ namespace daw::basically::check::detail {
 		switch( info->method ) {
 		case ArrayMethod::Append:
 		case ArrayMethod::Fill:
-			check_element( *m.params[0] );
+			check_element( m.params[0] );
 			return nullptr;
 		case ArrayMethod::AppendAll:
 			require_convertible( check_expr( *m.params[0], t ), t, what( "values" ) );
 			return nullptr;
 		case ArrayMethod::Insert:
 			check_int64( *m.params[0], what( "index" ) );
-			check_element( *m.params[1] );
+			check_element( m.params[1] );
 			return nullptr;
 		case ArrayMethod::Remove:
 			check_int64( *m.params[0], what( "index" ) );

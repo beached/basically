@@ -182,6 +182,11 @@ namespace daw::basically::check::detail {
 				full += ( n == 0 ? "" : ", " ) + t->identifier;
 				continue;
 			}
+			if( signatures.contains( t ) ) {
+				// Not a type of values, so nothing else asks what it is
+				full += ( n == 0 ? "" : ", " ) + t->identifier;
+				continue;
+			}
 			fail_if( is_any( t ), "Any can only be the type of a CATCH variable" );
 			full += ( n == 0 ? "" : ", " ) + type_name( t );
 			auto const element = prog.types.innermost( t );
@@ -263,6 +268,10 @@ namespace daw::basically::check::detail {
 			}
 			copy->invariant_fn = std::move( cloned );
 		}
+		bool const is_function = generic.name == "std.Function" and ast::is_prelude( generic.file );
+		if( is_function ) {
+			declare_function_call( *copy, types[0] );
+		}
 		auto const &decl = *copy;
 		prog.function_classes.push_back( std::move( copy ) );
 		auto const t = prog.types.get_class( decl, full );
@@ -273,6 +282,15 @@ namespace daw::basically::check::detail {
 		class_instances.push_back( class_instance{ t, depth, impl::error_location, false } );
 		use_instance( class_instances.size( ) - 1U );
 		collect_class( ci );
+		if( is_function ) {
+			auto &fv = function_values[t];
+			fv.signature = types[0];
+			auto const call = std::find_if( ci.methods.begin( ), ci.methods.end( ),
+			                                []( auto const *f ) { return f->name == "()"; } );
+			daw_fail_if( call == ci.methods.end( ), "std.Function has no OPERATOR ()" );
+			fv.call = *call;
+			unfilled_functions.insert( fv.call );
+		}
 		if( generic.name == "__Maybe" and ast::is_prelude( generic.file ) ) {
 			daw_fail_if( ci.members.size( ) != 2, "Unexpected members of __Maybe" );
 			ci.present = ci.members[0];
@@ -1249,6 +1267,10 @@ namespace daw::basically::check::detail {
 		}
 		if( ci->is_view ) {
 			return "a View cannot leave the function that made it";
+		}
+		if( function_values.contains( t ) ) {
+			// Which callables it can hold is not known until checking is done
+			return "a std.Function cannot be sent to another thread";
 		}
 		ensure_members_for_construction( *ci );
 		// UNSAFE SENDABLE speaks for the class's own Handles.  Its other members,

@@ -409,7 +409,8 @@ namespace daw::basically::compile {
 			// Gives the system every argument it has
 			return false;
 		}
-		return trap_messages and not evaluating and ast::is_system( f.file ) and f.foreign_name.empty( ) and
+		return trap_messages and not evaluating and
+		       ( ast::is_system( f.file ) or f.passes_caller_place ) and f.foreign_name.empty( ) and
 		       not std::string_view( f.intrinsic ).starts_with( "llvm." ) and not called_directly.contains( &f );
 	}
 

@@ -582,7 +582,8 @@ namespace daw::basically::check::detail {
 		auto not_deduced = std::string( );
 		// Making a copy for types can add to callables, so they are found first
 		for( auto const &c : callables ) {
-			if( not want_operator and is_hidden( *c.function ) ) {
+			// The prelude's std.Function calls the program's callables
+			if( not want_operator and is_hidden( *c.function ) and not function_adapters.contains( c.function ) ) {
 				continue;
 			}
 			if( c.name == name and c.is_operator == want_operator and
@@ -826,6 +827,10 @@ namespace daw::basically::check::detail {
 	}
 	bool
 	checker::is_instance( ASTNodeStatementFunctionUser const &f ) const {
+		// What calls a std.Function's target is called by its name
+		if( function_adapters.contains( &f ) ) {
+			return false;
+		}
 		for( auto const &i : prog.instances ) {
 			if( i.get( ) == &f ) {
 				return true;

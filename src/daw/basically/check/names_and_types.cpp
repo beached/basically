@@ -432,6 +432,9 @@ namespace daw::basically::check::detail {
 		if( not name->extent_exprs.empty( ) or not name->extents.empty( ) ) {
 			return resolve_fixed_type( *name );
 		}
+		if( name->is_signature ) {
+			return signature_type( *name );
+		}
 		if( name->element ) {
 			return prog.types.array_of( resolve_type( *name->element ) );
 		}
@@ -517,6 +520,15 @@ namespace daw::basically::check::detail {
 			           ? std::format( "{} is not a generic CLASS, so it takes no ( of ... )", name.identifier )
 			           : std::format( "CLASS {} takes a type there, not a number", name.identifier ) );
 			types.push_back( resolve_type( a ) );
+		}
+		if( name.identifier == "std.Function" ) {
+			fail_if( types.size( ) != 1 or not signatures.contains( types[0] ),
+			         "std.Function takes a signature: std.Function( of function( Int64 ) as Int64 )" );
+		} else {
+			for( auto const t : types ) {
+				fail_if( signatures.contains( t ),
+				         std::format( "Only std.Function takes a signature such as {}", type_name( t ) ) );
+			}
 		}
 		return instantiate_class( name.identifier, types );
 	}

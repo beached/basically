@@ -578,6 +578,9 @@ namespace daw::basically::check::detail {
 				}
 				return { };
 			}
+			if( function_values.contains( t ) ) {
+				return "a std.Function cannot be a constant";
+			}
 			if( ci.is_dispatch_table ) {
 				return "a dispatch table cannot be a constant";
 			}

@@ -62,6 +62,7 @@ set( SOURCE_FILES
 		 src/daw/basically/check/classes.cpp
 		 src/daw/basically/check/const_eval.cpp
 		 src/daw/basically/check/expressions.cpp
+		 src/daw/basically/check/function_values.cpp
 		 src/daw/basically/check/functions.cpp
 		 src/daw/basically/check/generics.cpp
 		 src/daw/basically/check/methods.cpp

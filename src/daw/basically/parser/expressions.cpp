@@ -238,6 +238,37 @@ namespace daw::basically::parser::detail {
 		       ( lex_parts[1].type == LexTypes::RightSquareBracket or
 		         lex_parts[1].type == LexTypes::Comma or lex_parts[1].type == LexTypes::Const );
 	}
+	/// Whether a signature's function is next.  A MACRO is not one
+	[[nodiscard]] static bool is_signature_start( LexValue const &token ) {
+		return token.type == LexTypes::Function and not is_macro_keyword( token );
+	}
+	/// function( Type {mutable}, ... ) {as Type}
+	[[nodiscard]] static ast::ASTNodeExpressionTypeNamePtr
+	parse_signature( lexer_range &lex_parts, parser_state &state ) {
+		lex_parts.remove_prefix( );
+		auto result = daw::make_unique<ast::ASTNodeExpressionTypeName>( "function" );
+		result->is_signature = true;
+		expect( lex_parts, LexTypes::LeftBracket, "Expected ( after function in a signature" );
+		{
+			auto const in_brackets = bracket_scope( state );
+			skip_newlines( lex_parts );
+			if( not accept( lex_parts, LexTypes::RightBracket ) ) {
+				do {
+					skip_newlines( lex_parts );
+					result->signature_params.push_back( parse_type( lex_parts, state ) );
+					skip_newlines( lex_parts );
+					result->signature_mutable.push_back( accept( lex_parts, LexTypes::Mutable ) );
+					skip_newlines( lex_parts );
+				} while( accept( lex_parts, LexTypes::Comma ) );
+				expect( lex_parts, LexTypes::RightBracket,
+				        "Expected , or ) after a type in a signature, which has no parameter names" );
+			}
+		}
+		if( accept( lex_parts, LexTypes::As ) ) {
+			result->signature_result = parse_type( lex_parts, state );
+		}
+		return result;
+	}
 	/// Whether ( of Type is next, which only follows a generic class's name.
 	/// OF is only a keyword there
 	[[nodiscard]] bool starts_type_arguments( lexer_range const &lex_parts ) {
@@ -256,7 +287,8 @@ namespace daw::basically::parser::detail {
 			++n;
 		}
 		return n < lex_parts.size( ) and
-		       ( lex_parts[n].type == LexTypes::Identifier or lex_parts[n].type == LexTypes::Integer );
+		       ( lex_parts[n].type == LexTypes::Identifier or lex_parts[n].type == LexTypes::Integer or
+		         is_signature_start( lex_parts[n] ) );
 	}
 	/// Whether what is next in ( of ... ) can only be a number.  A name on its
 	/// own can be either, which the checking pass knows
@@ -287,7 +319,9 @@ namespace daw::basically::parser::detail {
 		auto result = daw::vector<ast::ASTNodeExpressionTypeNamePtr>( );
 		do {
 			skip_newlines( lex_parts );
-			if( starts_number_argument( lex_parts ) ) {
+			if( is_signature_start( lex_parts[0] ) ) {
+				result.push_back( parse_signature( lex_parts, state ) );
+			} else if( starts_number_argument( lex_parts ) ) {
 				auto number = daw::make_unique<ast::ASTNodeExpressionTypeName>( "" );
 				number->value =
 				  parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );

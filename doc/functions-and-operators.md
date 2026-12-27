@@ -12,6 +12,7 @@
 - [Indexing](#indexing)
 - [Callable Objects](#callable-objects)
 - [Lambdas](#lambdas)
+- [std.Function](#stdfunction)
 - [Dispatch Tables](#dispatch-tables)
 
 ---
@@ -283,6 +284,37 @@ function Main( ) as Int32
 	return 0
 endfunction
 ```
+
+## std.Function
+Each lambda has a type of its own, so two different ones cannot be in the same array.  `std.Function( of function( parameters ) {as Type} )` holds any callable of one signature: a lambda, a function's name, or an object of a class with `operator ()`.
+
+```basic
+alias Handler = std.Function( of function( Int64 ) as Int64 )
+
+function Half( x as Int64 ) as Int64
+	return x / 2
+endfunction
+
+function Main( ) as Int32
+	var offset = 100
+	var handlers as Handler[]
+	handlers.append( function( x ) x + offset )
+	handlers.append( Half )
+
+	foreach handler in handlers
+		std.io.println( "{}", handler( 8 ) )                 ' 108, then 4
+	next
+	return 0
+endfunction
+```
+
+* A signature gives types without names, and `mutable` after one that the callable changes: `function( String mutable )`.  As in a call, a parameter of the callable can be wider than the signature's, and its result narrower: `function( Int8 ) as Int64` can hold a function that takes an `Int64` and gives an `Int8`.  A `mutable` parameter must be the signature's type exactly, and `mutable` in both
+* A callable is made into a `std.Function` where one is wanted: a variable, parameter or result of that type, an array's element, or `Handler( callable )`
+* It owns what it holds.  A lambda takes its variables with it, as when a function keeps one, and copying a `std.Function` copies what it holds
+* One made with nothing, such as `var f as Handler`, is empty.  `has_value( )` is `false`, and calling it stops the program
+* Calling one checks the `Pre` of what it holds, and a failure says where the `std.Function` was called
+* What calling one can change or throw is what any callable made into its signature can, so the rules for lambdas still apply: one that changes an array cannot be called through while the array is in use
+* It cannot hold a lambda that cannot be copied, or an object whose `operator ()` changes it.  It cannot be a constant, or be sent to a task
 
 ## Dispatch Tables
 `std.make_dispatch_table( h0, h1, ... )` and `std.make_dispatch_table_with_default( fallback, h0, h1, ... )` build a local, hygienic computed-goto dispatch table from `macro(...) ... endmacro` lambdas.  Calling `d( index )` or `d( index, args... )` lowers to a static `blockaddress` jump table and LLVM `indirectbr` with every handler macro expanded inline into its own basic block:

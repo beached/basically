@@ -165,6 +165,10 @@ namespace daw::basically::check {
 			             "Unknown type " + t->enum_decl->underlying );
 			return { TypeKind::Enum, held.bits, 0, held.kind };
 		}
+		if( t->is_signature ) {
+			// What std.Function is given, which no value has
+			return { TypeKind::Boolean, 1 };
+		}
 		auto result = type_info{ TypeKind::Boolean, 0 };
 		daw_fail_if( not builtin_type_info( t->identifier, result ),
 		             "Unknown type " + t->identifier );

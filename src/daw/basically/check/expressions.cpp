@@ -322,6 +322,26 @@ namespace daw::basically::check::detail {
 			                      call.constructed->identifier, call.constructed->identifier ) );
 			call.identifier = resolve_type( *call.constructed )->identifier;
 		}
+		if( auto const t = find_type( call.identifier, 0 ); t and function_values.contains( t ) ) {
+			// std.Function( of Signature )( callable ), or with nothing, an empty one
+			fail_if( call.params.size( ) > 1U,
+			         std::format( "{} takes a callable, or nothing", type_name( t ) ) );
+			if( call.params.empty( ) ) {
+				call.constructed = daw::make_unique<ASTNodeExpressionTypeName>( t->identifier );
+				call.variant_index = 0;
+				return check_call( call, hint );
+			}
+			auto const from = check_expr( *call.params[0], t );
+			if( from != t ) {
+				fail_if( not is_function_conversion( from, t ),
+				         std::format( "{} cannot hold a {}, which cannot be called with its parameters",
+				                      type_name( t ), type_name( from ) ) );
+				make_function_value( call.params[0], t );
+			}
+			call.object_call = std::move( call.params[0] );
+			call.params.clear( );
+			return t;
+		}
 		if( not made and names_a_value( call.identifier ) ) {
 			// A variable whose class has an OPERATOR () is called
 			auto id = daw::make_unique<ASTNodeIdentifier>( call.identifier );
@@ -1491,7 +1511,7 @@ namespace daw::basically::check::detail {
 		};
 		for( auto &e : a.elements ) {
 			if( not takes_type( *e ) ) {
-				merge( check_expr( *e, element_hint ) );
+				merge( element_hint ? check_function_value( e, element_hint ) : check_expr( *e, nullptr ) );
 			}
 		}
 		for( auto &e : a.elements ) {
@@ -1530,7 +1550,7 @@ namespace daw::basically::check::detail {
 			a.shape[dimension] = count;
 			for( auto &e : part.elements ) {
 				if( dimension + 1 == rank ) {
-					require_convertible( check_expr( *e, element ), element, "An element of the array literal" );
+					require_convertible( check_function_value( e, element ), element, "An element of the array literal" );
 					continue;
 				}
 				auto *row = dynamic_cast<ASTNodeExpressionArrayLiteral *>( e.get( ) );
@@ -1562,7 +1582,7 @@ namespace daw::basically::check::detail {
 		         std::format( "A {} needs {} element{}, but the array literal has {}", type_name( t ),
 		                      count, count == 1 ? "" : "s", a.elements.size( ) ) );
 		for( auto &e : a.elements ) {
-			require_convertible( check_expr( *e, element ), element,
+			require_convertible( check_function_value( e, element ), element,
 			                     "An element of the array literal" );
 		}
 		auto const kind = get_type_info( element ).kind;

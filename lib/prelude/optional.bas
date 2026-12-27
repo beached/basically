@@ -234,7 +234,29 @@ class MutableView( of T )
 	endfunction
 endclass
 
+' What a std.Function holds: the callable, on the heap
+class __Held( of T )
+	var boxed as __Boxed( of T )
+
+	function __Held( value as T )
+		boxed.value = value
+	endfunction
+endclass
+
 namespace std
+	' Any callable of one signature: std.Function( of function( Int64 ) as Int64 ).
+	' The compiler adds an alternative for each type of callable made into one, and
+	' an operator () that calls the one it holds
+	variant Function( of Signature )
+		__empty
+		__shape as __Boxed( of Int8 )
+
+		' Whether it has a callable to call
+		function has_value( ) as Boolean
+			return not ( self is std.Function( of Signature ).__empty )
+		endfunction
+	endvariant
+
 	' A T, or nothing, as Optional is.  The value is on the heap, so a class can have a
 	' Box of itself, and one with no value is only a pointer
 	class Box( of T )

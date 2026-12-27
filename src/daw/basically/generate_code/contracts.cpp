@@ -97,6 +97,11 @@ namespace daw::basically::compile {
 	                                          llvm::Value *result, std::vector<llvm::Value *> const *arguments,
 	                                          llvm::Value *me ) {
 		bool const caller = arguments != nullptr;
+		// While compiling, one that is still being checked cannot be called, which
+		// is reported instead, and its contracts are not ready either
+		if( caller and evaluating and not functions.contains( &f ) ) {
+			return;
+		}
 		if( std::ranges::none_of( f.contracts, [&]( auto const &c ) { return c.post == post; } ) ) {
 			return;
 		}

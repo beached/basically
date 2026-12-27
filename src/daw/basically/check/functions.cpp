@@ -228,6 +228,9 @@ namespace daw::basically::check::detail {
 		ctx = saved;
 	}
 	void checker::ensure_checked( ASTNodeStatementFunctionUser &f ) {
+		if( unfilled_functions.contains( &f ) ) {
+			return;
+		}
 		switch( states[&f] ) {
 		case CheckState::Done:
 			return;

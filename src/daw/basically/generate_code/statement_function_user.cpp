@@ -174,7 +174,7 @@ namespace daw::basically::ast {
 			if( not checked_result_type ) {
 				state.emit_cleanups( 0 );
 				state.give_result( nullptr );
-			} else if( last != entry and llvm::pred_empty( last ) ) {
+			} else if( end_unreachable or ( last != entry and llvm::pred_empty( last ) ) ) {
 				b.CreateUnreachable( );
 			} else {
 				impl::do_error( "FUNCTION " + name +

@@ -340,6 +340,56 @@ namespace daw::basically::check::detail {
 		std::map<std::string, ASTNodeStatementFunctionUser *> callback_adapters{ };
 		/// By the callable's type
 		std::map<TypePtr, ASTNodeStatementFunctionUser *> task_adapters{ };
+		// ************************************************************
+		// std.Function
+		// ************************************************************
+		/// What function( Type, ... ) as Type says
+		struct signature_info {
+			std::vector<TypePtr> params{ };
+			std::vector<bool> is_mutable{ };
+			TypePtr result = nullptr;
+		};
+		/// A callable's type that is made into a std.Function: the alternative
+		/// that holds it, and the function that calls it
+		struct function_target {
+			std::size_t alternative = 0;
+			ASTNodeStatementFunctionUser *adapter = nullptr;
+			/// Whether the alternative holds it.  One that holds nothing is made
+			/// where it is called
+			bool held = true;
+			/// Where the first one is made, for errors
+			impl::source_location where{ };
+		};
+		/// One std.Function( of Signature )
+		struct function_value {
+			TypePtr signature = nullptr;
+			/// Its operator (), whose body is made once all of its targets are known
+			ASTNodeStatementFunctionUser *call = nullptr;
+			std::map<TypePtr, function_target> targets{ };
+			bool filled = false;
+		};
+		std::map<std::string, TypePtr> signature_types{ };
+		std::map<TypePtr, signature_info> signatures{ };
+		std::map<TypePtr, function_value> function_values{ };
+		/// Functions that are not checked until their bodies are made
+		std::set<ASTNodeStatementFunctionUser const *> unfilled_functions{ };
+		std::set<ASTNodeStatementFunctionUser const *> function_adapters{ };
+		std::size_t function_adapter_count = 0;
+		[[nodiscard]] TypePtr signature_type( ASTNodeExpressionTypeName &name );
+		/// Adds the operator () of a new std.Function( of Signature )
+		void declare_function_call( ASTNodeStatementClass &copy, TypePtr signature );
+		/// Whether a from can be made into the std.Function to
+		[[nodiscard]] bool is_function_conversion( TypePtr from, TypePtr to );
+		/// The type of expr where a to is wanted.  A callable where a std.Function
+		/// is wanted is made into one
+		[[nodiscard]] TypePtr check_function_value( ASTNodeExpressionPtr &expr, TypePtr to );
+		/// Replaces expr with the std.Function( of to ) that holds it
+		void make_function_value( ASTNodeExpressionPtr &expr, TypePtr to );
+		[[nodiscard]] function_target const &add_function_target( class_info &ci, TypePtr from );
+		void fill_function_values( );
+		/// A std.Function is called without being changed, so what it holds cannot
+		/// change itself when called
+		void check_function_targets( );
 		[[nodiscard]] class_info *class_of( TypePtr t );
 		// ************************************************************
 		// Generic classes

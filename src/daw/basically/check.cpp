@@ -159,6 +159,7 @@ namespace daw::basically::check::detail {
 			}
 		}
 		finish_class_instances( );
+		fill_function_values( );
 		for( auto &[t, ci] : prog.classes ) {
 			(void)compute_needs_destroy( ci );
 		}
@@ -176,6 +177,7 @@ namespace daw::basically::check::detail {
 		check_all_invariants( );
 		analyse_throws( );
 		analyse_changes( );
+		check_function_targets( );
 		restrict_lambda_copies( );
 		validate_contracts( );
 		analyse_moves( );

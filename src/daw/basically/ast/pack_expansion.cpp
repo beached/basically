@@ -509,6 +509,12 @@ namespace daw::basically::ast {
 		result->element = clone_node( element );
 		result->outer = clone_node( outer );
 		result->value = clone_node( value );
+		result->is_signature = is_signature;
+		for( auto const &t : signature_params ) {
+			result->signature_params.push_back( clone_node( t ) );
+		}
+		result->signature_mutable = signature_mutable;
+		result->signature_result = clone_node( signature_result );
 		for( auto const &t : type_args ) {
 			result->type_args.push_back( clone_node( t ) );
 		}
