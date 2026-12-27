@@ -224,6 +224,28 @@ namespace daw::basically::parser::detail {
 		return v.type == LexTypes::Identifier and
 		       to_upper_ascii( v.part ) == upper_word;
 	}
+	/// Whether a WHEN starts here.  when is only a keyword on a line that ends
+	/// with THEN, so it can also be a name
+	[[nodiscard]] constexpr bool is_when_start( lexer_range const &lex_parts,
+	                                            daw::string_view upper_word = "WHEN" ) {
+		if( lex_parts.empty( ) or not is_word( lex_parts[0], upper_word ) ) {
+			return false;
+		}
+		auto depth = 0;
+		for( std::size_t n = 1; n < lex_parts.size( ); ++n ) {
+			auto const type = lex_parts[n].type;
+			if( type == LexTypes::LeftBracket or type == LexTypes::LeftSquareBracket or
+			    type == LexTypes::LeftCurlyBracket ) {
+				++depth;
+			} else if( type == LexTypes::RightBracket or type == LexTypes::RightSquareBracket or
+			           type == LexTypes::RightCurlyBracket ) {
+				--depth;
+			} else if( depth <= 0 and ( type == LexTypes::EndOfLine or type == LexTypes::EndOfFile ) ) {
+				return lex_parts[n - 1].type == LexTypes::Then;
+			}
+		}
+		return false;
+	}
 	[[nodiscard]] constexpr bool accept( lexer_range &lex_parts, LexTypes t ) {
 		if( lex_parts[0].type == t ) {
 			lex_parts.remove_prefix( );

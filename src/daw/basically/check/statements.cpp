@@ -1213,7 +1213,24 @@ namespace daw::basically::check::detail {
 		if( auto *p = dynamic_cast<ASTNodeBlock *>( &n ); p ) {
 			ctx->scopes.emplace_back( );
 			ASTNode const *previous = nullptr;
-			for( auto &item : p->body ) {
+			// Which WHEN each statement that one put here came from
+			auto from_when = std::map<ASTNode const *, std::size_t>( );
+			auto when_count = std::size_t{ 0 };
+			// Where the statements start that follow a WHEN's RETURN, BREAK or
+			// CONTINUE.  They are checked, as after an IF, and then left out
+			auto dead_from = std::optional<std::size_t>( );
+			for( std::size_t at = 0; at < p->body.size( ); ++at ) {
+				while( at < p->body.size( ) and dynamic_cast<ASTNodeStatementWhen const *>( p->body[at].get( ) ) ) {
+					auto const found = from_when.find( p->body[at].get( ) );
+					auto const id = found == from_when.end( ) ? ++when_count : found->second;
+					for( auto const *added : expand_when( *p, at ) ) {
+						from_when[added] = id;
+					}
+				}
+				if( at >= p->body.size( ) ) {
+					break;
+				}
+				auto &item = p->body[at];
 				auto const at_item = impl::location_scope( item->line, item->file );
 				if( auto *fe = dynamic_cast<ASTNodeStatementLoopForEach *>( item.get( ) ); fe ) {
 					if( auto *r = dynamic_cast<ASTNodeExpressionReflection *>( fe->group.get( ) );
@@ -1231,8 +1248,17 @@ namespace daw::basically::check::detail {
 				if( previous and ( dynamic_cast<ASTNodeStatementReturn const *>( previous ) or
 				                   dynamic_cast<ASTNodeStatementBreak const *>( previous ) or
 				                   dynamic_cast<ASTNodeStatementContinue const *>( previous ) ) ) {
-					fail( std::format( "This {} comes after a {} and can never run",
-					                   node_kind( *item ), node_kind( *previous ) ) );
+					auto const jump = from_when.find( previous );
+					auto const here_from = from_when.find( item.get( ) );
+					if( jump != from_when.end( ) and
+					    ( here_from == from_when.end( ) or here_from->second != jump->second ) ) {
+						if( not dead_from ) {
+							dead_from = at;
+						}
+					} else {
+						fail( std::format( "This {} comes after a {} and can never run",
+						                   node_kind( *item ), node_kind( *previous ) ) );
+					}
 				}
 				if( auto const *l =
 				      dynamic_cast<ASTNodeStatementLoopLoopEndLoop const *>( previous );
@@ -1244,6 +1270,11 @@ namespace daw::basically::check::detail {
 				order_assignment( item );
 				check_stmt( *item, previous );
 				previous = item.get( );
+			}
+			if( dead_from ) {
+				while( p->body.size( ) > *dead_from ) {
+					p->body.pop_back( );
+				}
 			}
 			ctx->scopes.pop_back( );
 			return;

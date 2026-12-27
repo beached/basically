@@ -29,7 +29,10 @@ namespace daw::basically::check::detail {
 			}
 		}
 		for( auto &[t, ci] : prog.classes ) {
-			collect_class( ci );
+			// One with a WHEN waits until its conditions can be worked out
+			if( ci.decl->whens.empty( ) ) {
+				collect_class( ci );
+			}
 		}
 		prog.string_type = find_type( "String", 0 );
 		fail_if( not prog.string_type, "The prelude has no CLASS String" );
@@ -92,12 +95,11 @@ namespace daw::basically::check::detail {
 				// Checked as they are needed
 				continue;
 			}
-			for( auto *f : class_functions( ci ) ) {
-				prepare_signature( *f );
+			if( not ci.decl->whens.empty( ) ) {
+				unsigned_classes.insert( &ci );
+				continue;
 			}
-			classify_constructors( ci );
-			check_index_operators( ci );
-			check_conversion_operators( ci );
+			sign_class( ci );
 		}
 		for( auto const &c : callables ) {
 			if( c.is_operator ) {
@@ -120,6 +122,7 @@ namespace daw::basically::check::detail {
 		defer_evaluation = false;
 		for( auto &[t, ci] : prog.classes ) {
 			if( not ci.decl->generic ) {
+				resolve_whens( ci );
 				ensure_members( ci );
 			}
 		}

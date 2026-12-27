@@ -19,6 +19,7 @@
 #include "ast_node_statement_function_builtin.h"
 #include "ast_node_statement_function_user.h"
 #include "ast_node_statement_if_else_endif.h"
+#include "ast_node_statement_when.h"
 #include "ast_node_statement_loops.h"
 #include "ast_node_statement_operator.h"
 #include "ast_node_statement_return.h"

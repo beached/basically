@@ -225,9 +225,6 @@ namespace daw::basically::check::detail {
 		for( std::size_t n = 0; n < types.size( ); ++n ) {
 			copy->type_bindings.emplace_back( generic.type_params[n], types[n] );
 		}
-		for( auto const &v : generic.variables ) {
-			copy->append_variable( clone_node( v ) );
-		}
 		auto prepare = [&]( ASTNodeStatementFunction &f ) {
 			if( f.name == generic.name ) {
 				f.name = full;
@@ -237,17 +234,45 @@ namespace daw::basically::check::detail {
 			// use one made for it
 			f.is_unsafe = f.is_unsafe or of_handle;
 		};
-		for( auto const &f : generic.functions ) {
-			copy->append_function( clone_node( f ) );
-			prepare( *copy->functions.back( ) );
-		}
-		for( auto const &op : generic.operators ) {
-			auto o = daw::make_unique<ASTNodeStatementOperator>( clone_node( op->m_func ), op->m_precedence );
-			o->line = op->line;
-			o->file = op->file;
-			prepare( *o->m_func );
-			copy->append_operator( std::move( o ) );
-		}
+		auto const copy_members = [&]( this auto const &self, ASTNodeStatementClass const &from,
+		                               ASTNodeStatementClass &to ) -> void {
+			for( auto const &v : from.variables ) {
+				to.append_variable( clone_node( v ) );
+			}
+			for( auto const &f : from.functions ) {
+				to.append_function( clone_node( f ) );
+				prepare( *to.functions.back( ) );
+			}
+			for( auto const &op : from.operators ) {
+				auto o = daw::make_unique<ASTNodeStatementOperator>( clone_node( op->m_func ), op->m_precedence );
+				o->line = op->line;
+				o->file = op->file;
+				prepare( *o->m_func );
+				to.append_operator( std::move( o ) );
+			}
+			for( auto const &when : from.whens ) {
+				auto part = [&]( daw::unique_ptr<ASTNodeStatementClass> const &p ) {
+					auto result = daw::unique_ptr<ASTNodeStatementClass>( );
+					if( p ) {
+						result = daw::make_unique<ASTNodeStatementClass>( to.name );
+						result->layout = to.layout;
+						self( *p, *result );
+					}
+					return result;
+				};
+				auto w = class_when{ };
+				w.condition = clone_node( when.condition );
+				w.true_part = part( when.true_part );
+				w.false_part = part( when.false_part );
+				w.variable_at = when.variable_at;
+				w.function_at = when.function_at;
+				w.operator_at = when.operator_at;
+				w.line = when.line;
+				w.file = when.file;
+				to.whens.push_back( std::move( w ) );
+			}
+		};
+		copy_members( generic, *copy );
 		if( generic.invariant_fn ) {
 			auto cloned = daw::make_unique<ASTNodeStatementFunctionUser>( "$invariant" );
 			cloned->access = ast::Access::Private;
@@ -281,7 +306,11 @@ namespace daw::basically::check::detail {
 		class_instance_of[full] = class_instances.size( );
 		class_instances.push_back( class_instance{ t, depth, impl::error_location, false } );
 		use_instance( class_instances.size( ) - 1U );
-		collect_class( ci );
+		if( ci.decl->whens.empty( ) ) {
+			collect_class( ci );
+		} else if( signatures_ready ) {
+			resolve_whens( ci );
+		}
 		if( is_function ) {
 			auto &fv = function_values[t];
 			fv.signature = types[0];
@@ -398,6 +427,9 @@ namespace daw::basically::check::detail {
 	}
 	/// Resolves the signatures of an instance's functions, the first time
 	void checker::ensure_signed( class_info &ci ) {
+		if( signatures_ready and not resolving_whens.contains( &ci ) ) {
+			resolve_whens( ci );
+		}
 		if( not ci.decl->generic or not signatures_ready ) {
 			return;
 		}
@@ -520,6 +552,9 @@ namespace daw::basically::check::detail {
 	/// Whether code can be generated for a class now
 	bool checker::is_complete( class_info const &ci ) {
 		auto const members = member_states[&ci];
+		if( not ci.decl->whens.empty( ) ) {
+			return false;
+		}
 		if( not ci.decl->generic ) {
 			return members != CheckState::InProgress;
 		}
@@ -617,6 +652,7 @@ namespace daw::basically::check::detail {
 	/// initializers.  A class cannot contain itself.  An array of it is not
 	/// containing it, as the elements are on the heap
 	void checker::ensure_members( class_info &ci ) {
+		resolve_whens( ci );
 		auto &st = member_states[&ci];
 		if( st == CheckState::Done ) {
 			return;

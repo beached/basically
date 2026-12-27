@@ -130,6 +130,64 @@ namespace daw::basically::parser::detail {
 		  std::move( condition ), std::move( block_true ),
 		  std::move( block_false ) );
 	}
+	/// The statements of one branch of a WHEN.  They are not a block of their
+	/// own, so what they declare is looked for in the block around the WHEN
+	[[nodiscard]] ast::ASTNodeBlockPtr parse_when_branch( lexer_range &lex_parts, parser_state &state,
+	                                                      std::uint32_t start ) {
+		auto block = daw::make_unique<ast::ASTNodeBlock>( );
+		// So that a word that ends another block says that endwhen is missing
+		state.open_blocks.emplace_back( "endwhen", start );
+		while( lex_parts[0].type != LexTypes::Else and not is_word( lex_parts[0], "ENDWHEN" ) and
+		       not is_when_start( lex_parts, "ELSEWHEN" ) ) {
+			if( lex_parts[0].type == LexTypes::EndOfFile ) {
+				auto error = impl::compile_error( "This block is not ended: the file ends before its endwhen",
+				                                  impl::source_location{ start, 0, state.file } );
+				error.located = true;
+				throw error;
+			}
+			if( accept( lex_parts, LexTypes::EndOfLine ) ) {
+				continue;
+			}
+			auto const line = lex_parts[0].line;
+			state.statement_line = line;
+			auto statement = parse_statement( lex_parts, state );
+			locate( statement, line, state );
+			block->append( std::move( statement ) );
+		}
+		state.open_blocks.pop_back( );
+		return block;
+	}
+	/// WHEN expression THEN ... {ELSEWHEN expression THEN ...} {ELSE ...}
+	/// ENDWHEN.  WHEN or ELSEWHEN has been consumed
+	[[nodiscard]] ast::ASTNodePtr parse_statement_when( lexer_range &lex_parts, parser_state &state ) {
+		auto const start = state.statement_line;
+		auto condition = parse_expression<LexTypes::Then>( lex_parts, state );
+		expect( lex_parts, LexTypes::Then, "Expected THEN in WHEN statement" );
+		expect( lex_parts, LexTypes::EndOfLine, "Expected end of line after THEN" );
+		auto block_true = parse_when_branch( lex_parts, state, start );
+		auto block_false = ast::ASTNodeBlockPtr( );
+		if( is_word( lex_parts[0], "ELSEWHEN" ) ) {
+			auto const line = lex_parts[0].line;
+			lex_parts.remove_prefix( );
+			state.statement_line = line;
+			// The nested WHEN consumes the ENDWHEN
+			auto nested = parse_statement_when( lex_parts, state );
+			locate( nested, line, state );
+			block_false = daw::make_unique<ast::ASTNodeBlock>( );
+			locate( block_false, line, state );
+			block_false->append( std::move( nested ) );
+		} else {
+			if( accept( lex_parts, LexTypes::Else ) ) {
+				expect( lex_parts, LexTypes::EndOfLine, "Expected end of line after ELSE" );
+				block_false = parse_when_branch( lex_parts, state, start );
+			}
+			daw_fail_if( not is_word( lex_parts[0], "ENDWHEN" ), "Expected ENDWHEN" );
+			lex_parts.remove_prefix( );
+			expect_end_of_statement( lex_parts );
+		}
+		return daw::make_unique<ast::ASTNodeStatementWhen>( std::move( condition ), std::move( block_true ),
+		                                                    std::move( block_false ) );
+	}
 	/// A block followed by IF condition THEN BREAK, for loops that test at the
 	/// start or end
 	[[nodiscard]] ast::ASTNodePtr
@@ -732,6 +790,14 @@ namespace daw::basically::parser::detail {
 			expect_end_of_statement( lex_parts );
 			return block;
 		}
+		if( is_when_start( lex_parts ) ) {
+			lex_parts.remove_prefix( );
+			return parse_statement_when( lex_parts, state );
+		}
+		daw_fail_if( is_when_start( lex_parts, "ELSEWHEN" ), "ELSEWHEN without a WHEN" );
+		daw_fail_if( is_word( lex_parts[0], "ENDWHEN" ) and
+		               ( lex_parts[1].type == LexTypes::EndOfLine or lex_parts[1].type == LexTypes::EndOfFile ),
+		             "ENDWHEN without a WHEN" );
 		switch( lex_parts[0].type ) {
 		case LexTypes::Alias:
 			lex_parts.remove_prefix( );

@@ -626,6 +626,225 @@ namespace daw::basically::parser::detail {
 		state.exit_class( name );
 		return result;
 	}
+	/// One member of a CLASS, added to result
+	void parse_class_member( lexer_range &lex_parts, parser_state &state, daw::string_view name,
+	                         ast::ASTNodeStatementClass &result ) {
+		auto annotations = parse_annotations( lex_parts, state );
+		daw_fail_if( not annotations.empty( ) and
+		               ( lex_parts[0].type == LexTypes::EndClass or lex_parts[0].type == LexTypes::EndOfFile ),
+		             "An @annotation in a CLASS must be followed by a member declaration" );
+		state.statement_line = lex_parts[0].line;
+		auto access = ast::Access::Default;
+		if( accept( lex_parts, LexTypes::Private ) ) {
+			access = ast::Access::Private;
+		} else if( accept( lex_parts, LexTypes::Public ) ) {
+			access = ast::Access::Public;
+		}
+		if( lex_parts[0].type == LexTypes::At ) {
+			for( auto &a : parse_annotations( lex_parts, state ) ) {
+				annotations.push_back( std::move( a ) );
+			}
+		}
+		bool is_cache = accept( lex_parts, LexTypes::Cache );
+		bool const is_readonly = accept( lex_parts, LexTypes::ReadOnly );
+		if( not is_cache ) {
+			is_cache = accept( lex_parts, LexTypes::Cache );
+		}
+		daw_fail_if( is_cache and is_readonly,
+		             "A member variable cannot be both CACHE and READONLY" );
+		// A prelude function that is rarely called
+		bool const is_cold = ( ast::is_system( state.file ) or state.allow_reserved ) and is_word( lex_parts[0], "COLD" );
+		if( is_cold ) {
+			lex_parts.remove_prefix( );
+		}
+		bool const is_noinline = is_word( lex_parts[0], "NOINLINE" );
+		if( is_noinline ) {
+			lex_parts.remove_prefix( );
+		}
+		bool const is_implicit = is_word( lex_parts[0], "IMPLICIT" );
+		if( is_implicit ) {
+			lex_parts.remove_prefix( );
+		}
+		bool const is_unsafe = accept( lex_parts, LexTypes::Unsafe );
+		daw_fail_if( is_noinline and lex_parts[0].type != LexTypes::Function and
+		               lex_parts[0].type != LexTypes::Operator,
+		             "NOINLINE is only for a FUNCTION or an OPERATOR with a body" );
+		daw_fail_if( is_noinline and is_macro_keyword( lex_parts[0] ),
+		             "A MACRO cannot be NOINLINE, as it is always expanded" );
+		daw_fail_if( is_implicit and lex_parts[0].type != LexTypes::Function and
+		               lex_parts[0].type != LexTypes::Operator,
+		             "IMPLICIT is only for a constructor or OPERATOR AS" );
+		daw_fail_if( is_implicit and is_macro_keyword( lex_parts[0] ),
+		             "A MACRO cannot be IMPLICIT" );
+		daw_fail_if( lex_parts[0].type == LexTypes::Let,
+		             "LET is reserved.  Use VAR to declare a variable" );
+		daw_fail_if( is_cache and lex_parts[0].type != LexTypes::Var,
+		             "CACHE only applies to member variables: PRIVATE CACHE VAR" );
+		daw_fail_if( is_readonly and lex_parts[0].type != LexTypes::Var,
+		             "READONLY only applies to VAR declarations: READONLY VAR" );
+		if( accept( lex_parts, LexTypes::Var ) ) {
+			daw_fail_if( is_unsafe, "UNSAFE only applies to functions" );
+			daw_fail_if( is_cache and access != ast::Access::Private,
+			             "A CACHE VAR must be PRIVATE: PRIVATE CACHE VAR" );
+			auto const line = lex_parts[0].line;
+			auto var = parse_statement_var( lex_parts, state );
+			locate( var, line, state );
+			var->access = access;
+			var->is_cache = is_cache;
+			var->is_readonly = is_readonly;
+			var->annotations = std::move( annotations );
+			expect_end_of_statement( lex_parts );
+			result.append_variable( std::move( var ) );
+		} else if( lex_parts[0].type == LexTypes::Function ) {
+			bool const is_macro = is_macro_keyword( lex_parts.pop_front( ) );
+			auto func =
+			  parse_statement_function( lex_parts, state, access, is_unsafe, is_macro );
+			func->is_cold = is_cold;
+			func->is_noinline = is_noinline;
+			func->is_implicit = is_implicit;
+			func->annotations = std::move( annotations );
+			if( func->name.starts_with( '~' ) ) {
+				daw_fail_if( is_implicit, "A destructor cannot be IMPLICIT" );
+				daw_fail_if( daw::string_view( func->name ).substr( 1 ) != name,
+				             "A destructor must be named after its class" );
+				daw_fail_if( not func->params.empty( ),
+				             "A destructor has no parameters" );
+			}
+			result.append_function( std::move( func ) );
+		} else if( accept( lex_parts, LexTypes::Operator ) ) {
+			auto op =
+			  parse_statement_operator( lex_parts, state, false, is_unsafe, true );
+			op->m_func->access = access;
+			op->m_func->is_noinline = is_noinline;
+			op->m_func->is_implicit = is_implicit;
+			if( auto *user_fn = dynamic_cast<ast::ASTNodeStatementFunctionUser *>( op->m_func.get( ) ); user_fn ) {
+				user_fn->annotations = std::move( annotations );
+			}
+			daw_fail_if( is_implicit and op->m_func->name != "AS",
+			             "IMPLICIT on an OPERATOR is only for OPERATOR AS" );
+			result.append_operator( std::move( op ) );
+		} else if( lex_parts[0].type == LexTypes::Const ) {
+			daw_fail_if( not annotations.empty( ), "@annotations are not supported on CONST" );
+			daw_fail_if( is_unsafe, "UNSAFE only applies to functions" );
+			auto const line = lex_parts[0].line;
+			lex_parts.remove_prefix( );
+			auto constant = parse_statement_const( lex_parts, state );
+			locate( constant, line, state );
+			constant->access = access;
+			result.constants.push_back( std::move( constant ) );
+		} else if( lex_parts[0].type == LexTypes::Alias ) {
+			daw_fail_if( not annotations.empty( ), "@annotations are not supported on ALIAS" );
+			daw_fail_if( is_unsafe, "UNSAFE only applies to functions" );
+			auto const line = lex_parts[0].line;
+			lex_parts.remove_prefix( );
+			auto alias = parse_statement_alias( lex_parts, state );
+			locate( alias, line, state );
+			alias->access = access;
+			result.aliases.push_back( std::move( alias ) );
+		} else if( is_word( lex_parts[0], "INVARIANT" ) and lex_parts[1].type == LexTypes::LeftBracket ) {
+			daw_fail_if( not annotations.empty( ), "@annotations are not supported on INVARIANT" );
+			daw_fail_if( access != ast::Access::Default or is_cache or is_unsafe or is_cold,
+			             "Invariant does not take access, CACHE, COLD or UNSAFE modifiers" );
+			auto const line = lex_parts[0].line;
+			lex_parts.remove_prefix( 2 );
+			ast::ASTNodeExpressionPtr condition{ };
+			std::string cond_text{ };
+			ast::ASTNodeExpressionPtr message{ };
+			std::vector<ast::ASTNodeExpressionPtr> message_args{ };
+			{
+				auto const in_brackets = bracket_scope( state );
+				skip_newlines( lex_parts );
+				auto const before_cond = lex_parts;
+				condition = parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
+				cond_text = tokens_text( before_cond, lex_parts );
+				locate( condition, line, state );
+				if( accept( lex_parts, LexTypes::Comma ) ) {
+					skip_newlines( lex_parts );
+					message = parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
+					locate( message, line, state );
+					while( accept( lex_parts, LexTypes::Comma ) ) {
+						skip_newlines( lex_parts );
+						auto arg = parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
+						locate( arg, line, state );
+						message_args.push_back( std::move( arg ) );
+					}
+				}
+				expect( lex_parts, LexTypes::RightBracket, "Expected ) after invariant condition" );
+			}
+			expect_end_of_statement( lex_parts );
+			if( not result.invariant_fn ) {
+				result.invariant_fn = daw::make_unique<ast::ASTNodeStatementFunctionUser>( "$invariant" );
+				result.invariant_fn->access = ast::Access::Private;
+				result.invariant_fn->line = line;
+				result.invariant_fn->file = state.file;
+			}
+			result.invariant_fn->contracts.push_back(
+			  { std::move( condition ), true, std::move( message ), std::move( message_args ),
+			    std::move( cond_text ) } );
+		} else {
+			impl::do_error(
+			  "Only VAR, CONST, ALIAS, FUNCTION, OPERATOR and INVARIANT are allowed in a CLASS" );
+		}
+		}
+	void parse_class_member_or_when( lexer_range &lex_parts, parser_state &state, daw::string_view name,
+	                                 ast::ASTNodeStatementClass &result );
+	/// A WHEN among a CLASS's members.  WHEN or ELSEWHEN has been consumed
+	void parse_class_when( lexer_range &lex_parts, parser_state &state, daw::string_view name,
+	                       ast::ASTNodeStatementClass &result, std::uint32_t line ) {
+		auto when = ast::class_when{ };
+		when.line = line;
+		when.file = state.file;
+		when.variable_at = result.variables.size( );
+		when.function_at = result.functions.size( );
+		when.operator_at = result.operators.size( );
+		when.condition = parse_expression<LexTypes::Then>( lex_parts, state );
+		expect( lex_parts, LexTypes::Then, "Expected THEN in WHEN statement" );
+		expect( lex_parts, LexTypes::EndOfLine, "Expected end of line after THEN" );
+		auto branch = [&]( ) {
+			auto part = daw::make_unique<ast::ASTNodeStatementClass>( name );
+			part->layout = result.layout;
+			while( lex_parts[0].type != LexTypes::Else and not is_word( lex_parts[0], "ENDWHEN" ) and
+			       not is_when_start( lex_parts, "ELSEWHEN" ) ) {
+				if( accept( lex_parts, LexTypes::EndOfLine ) ) {
+					continue;
+				}
+				daw_fail_if( lex_parts[0].type == LexTypes::EndOfFile or lex_parts[0].type == LexTypes::EndClass,
+				             "Expected ENDWHEN" );
+				parse_class_member_or_when( lex_parts, state, name, *part );
+				daw_fail_if( not part->constants.empty( ) or not part->aliases.empty( ) or part->invariant_fn,
+				             "A WHEN in a CLASS can only have VARs, FUNCTIONs and OPERATORs so far" );
+			}
+			return part;
+		};
+		when.true_part = branch( );
+		if( is_word( lex_parts[0], "ELSEWHEN" ) ) {
+			auto const nested_line = lex_parts[0].line;
+			lex_parts.remove_prefix( );
+			when.false_part = daw::make_unique<ast::ASTNodeStatementClass>( name );
+			when.false_part->layout = result.layout;
+			// The nested WHEN consumes the ENDWHEN
+			parse_class_when( lex_parts, state, name, *when.false_part, nested_line );
+		} else {
+			if( accept( lex_parts, LexTypes::Else ) ) {
+				expect( lex_parts, LexTypes::EndOfLine, "Expected end of line after ELSE" );
+				when.false_part = branch( );
+			}
+			daw_fail_if( not is_word( lex_parts[0], "ENDWHEN" ), "Expected ENDWHEN" );
+			lex_parts.remove_prefix( );
+			expect_end_of_statement( lex_parts );
+		}
+		result.whens.push_back( std::move( when ) );
+	}
+	void parse_class_member_or_when( lexer_range &lex_parts, parser_state &state, daw::string_view name,
+	                                 ast::ASTNodeStatementClass &result ) {
+		if( is_when_start( lex_parts ) ) {
+			auto const line = lex_parts[0].line;
+			lex_parts.remove_prefix( );
+			parse_class_when( lex_parts, state, name, result, line );
+			return;
+		}
+		parse_class_member( lex_parts, state, name, result );
+	}
 	/// CLASS name ... ENDCLASS.  CLASS has been consumed
 	[[nodiscard]] ast::ASTNodeStatementClassPtr
 	parse_statement_class( lexer_range &lex_parts, parser_state &state ) {
@@ -674,162 +893,7 @@ namespace daw::basically::parser::detail {
 			}
 			daw_fail_if( lex_parts[0].type == LexTypes::EndOfFile,
 			             "This CLASS is not ended: the file ends before its endclass" );
-			auto annotations = parse_annotations( lex_parts, state );
-			daw_fail_if( not annotations.empty( ) and
-			               ( lex_parts[0].type == LexTypes::EndClass or lex_parts[0].type == LexTypes::EndOfFile ),
-			             "An @annotation in a CLASS must be followed by a member declaration" );
-			state.statement_line = lex_parts[0].line;
-			auto access = ast::Access::Default;
-			if( accept( lex_parts, LexTypes::Private ) ) {
-				access = ast::Access::Private;
-			} else if( accept( lex_parts, LexTypes::Public ) ) {
-				access = ast::Access::Public;
-			}
-			if( lex_parts[0].type == LexTypes::At ) {
-				for( auto &a : parse_annotations( lex_parts, state ) ) {
-					annotations.push_back( std::move( a ) );
-				}
-			}
-			bool is_cache = accept( lex_parts, LexTypes::Cache );
-			bool const is_readonly = accept( lex_parts, LexTypes::ReadOnly );
-			if( not is_cache ) {
-				is_cache = accept( lex_parts, LexTypes::Cache );
-			}
-			daw_fail_if( is_cache and is_readonly,
-			             "A member variable cannot be both CACHE and READONLY" );
-			// A prelude function that is rarely called
-			bool const is_cold = ( ast::is_system( state.file ) or state.allow_reserved ) and is_word( lex_parts[0], "COLD" );
-			if( is_cold ) {
-				lex_parts.remove_prefix( );
-			}
-			bool const is_noinline = is_word( lex_parts[0], "NOINLINE" );
-			if( is_noinline ) {
-				lex_parts.remove_prefix( );
-			}
-			bool const is_implicit = is_word( lex_parts[0], "IMPLICIT" );
-			if( is_implicit ) {
-				lex_parts.remove_prefix( );
-			}
-			bool const is_unsafe = accept( lex_parts, LexTypes::Unsafe );
-			daw_fail_if( is_noinline and lex_parts[0].type != LexTypes::Function and
-			               lex_parts[0].type != LexTypes::Operator,
-			             "NOINLINE is only for a FUNCTION or an OPERATOR with a body" );
-			daw_fail_if( is_noinline and is_macro_keyword( lex_parts[0] ),
-			             "A MACRO cannot be NOINLINE, as it is always expanded" );
-			daw_fail_if( is_implicit and lex_parts[0].type != LexTypes::Function and
-			               lex_parts[0].type != LexTypes::Operator,
-			             "IMPLICIT is only for a constructor or OPERATOR AS" );
-			daw_fail_if( is_implicit and is_macro_keyword( lex_parts[0] ),
-			             "A MACRO cannot be IMPLICIT" );
-			daw_fail_if( lex_parts[0].type == LexTypes::Let,
-			             "LET is reserved.  Use VAR to declare a variable" );
-			daw_fail_if( is_cache and lex_parts[0].type != LexTypes::Var,
-			             "CACHE only applies to member variables: PRIVATE CACHE VAR" );
-			daw_fail_if( is_readonly and lex_parts[0].type != LexTypes::Var,
-			             "READONLY only applies to VAR declarations: READONLY VAR" );
-			if( accept( lex_parts, LexTypes::Var ) ) {
-				daw_fail_if( is_unsafe, "UNSAFE only applies to functions" );
-				daw_fail_if( is_cache and access != ast::Access::Private,
-				             "A CACHE VAR must be PRIVATE: PRIVATE CACHE VAR" );
-				auto const line = lex_parts[0].line;
-				auto var = parse_statement_var( lex_parts, state );
-				locate( var, line, state );
-				var->access = access;
-				var->is_cache = is_cache;
-				var->is_readonly = is_readonly;
-				var->annotations = std::move( annotations );
-				expect_end_of_statement( lex_parts );
-				result->append_variable( std::move( var ) );
-			} else if( lex_parts[0].type == LexTypes::Function ) {
-				bool const is_macro = is_macro_keyword( lex_parts.pop_front( ) );
-				auto func =
-				  parse_statement_function( lex_parts, state, access, is_unsafe, is_macro );
-				func->is_cold = is_cold;
-				func->is_noinline = is_noinline;
-				func->is_implicit = is_implicit;
-				func->annotations = std::move( annotations );
-				if( func->name.starts_with( '~' ) ) {
-					daw_fail_if( is_implicit, "A destructor cannot be IMPLICIT" );
-					daw_fail_if( daw::string_view( func->name ).substr( 1 ) != name,
-					             "A destructor must be named after its class" );
-					daw_fail_if( not func->params.empty( ),
-					             "A destructor has no parameters" );
-				}
-				result->append_function( std::move( func ) );
-			} else if( accept( lex_parts, LexTypes::Operator ) ) {
-				auto op =
-				  parse_statement_operator( lex_parts, state, false, is_unsafe, true );
-				op->m_func->access = access;
-				op->m_func->is_noinline = is_noinline;
-				op->m_func->is_implicit = is_implicit;
-				if( auto *user_fn = dynamic_cast<ast::ASTNodeStatementFunctionUser *>( op->m_func.get( ) ); user_fn ) {
-					user_fn->annotations = std::move( annotations );
-				}
-				daw_fail_if( is_implicit and op->m_func->name != "AS",
-				             "IMPLICIT on an OPERATOR is only for OPERATOR AS" );
-				result->append_operator( std::move( op ) );
-			} else if( lex_parts[0].type == LexTypes::Const ) {
-				daw_fail_if( not annotations.empty( ), "@annotations are not supported on CONST" );
-				daw_fail_if( is_unsafe, "UNSAFE only applies to functions" );
-				auto const line = lex_parts[0].line;
-				lex_parts.remove_prefix( );
-				auto constant = parse_statement_const( lex_parts, state );
-				locate( constant, line, state );
-				constant->access = access;
-				result->constants.push_back( std::move( constant ) );
-			} else if( lex_parts[0].type == LexTypes::Alias ) {
-				daw_fail_if( not annotations.empty( ), "@annotations are not supported on ALIAS" );
-				daw_fail_if( is_unsafe, "UNSAFE only applies to functions" );
-				auto const line = lex_parts[0].line;
-				lex_parts.remove_prefix( );
-				auto alias = parse_statement_alias( lex_parts, state );
-				locate( alias, line, state );
-				alias->access = access;
-				result->aliases.push_back( std::move( alias ) );
-			} else if( is_word( lex_parts[0], "INVARIANT" ) and lex_parts[1].type == LexTypes::LeftBracket ) {
-				daw_fail_if( not annotations.empty( ), "@annotations are not supported on INVARIANT" );
-				daw_fail_if( access != ast::Access::Default or is_cache or is_unsafe or is_cold,
-				             "Invariant does not take access, CACHE, COLD or UNSAFE modifiers" );
-				auto const line = lex_parts[0].line;
-				lex_parts.remove_prefix( 2 );
-				ast::ASTNodeExpressionPtr condition{ };
-				std::string cond_text{ };
-				ast::ASTNodeExpressionPtr message{ };
-				std::vector<ast::ASTNodeExpressionPtr> message_args{ };
-				{
-					auto const in_brackets = bracket_scope( state );
-					skip_newlines( lex_parts );
-					auto const before_cond = lex_parts;
-					condition = parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
-					cond_text = tokens_text( before_cond, lex_parts );
-					locate( condition, line, state );
-					if( accept( lex_parts, LexTypes::Comma ) ) {
-						skip_newlines( lex_parts );
-						message = parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
-						locate( message, line, state );
-						while( accept( lex_parts, LexTypes::Comma ) ) {
-							skip_newlines( lex_parts );
-							auto arg = parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
-							locate( arg, line, state );
-							message_args.push_back( std::move( arg ) );
-						}
-					}
-					expect( lex_parts, LexTypes::RightBracket, "Expected ) after invariant condition" );
-				}
-				expect_end_of_statement( lex_parts );
-				if( not result->invariant_fn ) {
-					result->invariant_fn = daw::make_unique<ast::ASTNodeStatementFunctionUser>( "$invariant" );
-					result->invariant_fn->access = ast::Access::Private;
-					result->invariant_fn->line = line;
-					result->invariant_fn->file = state.file;
-				}
-				result->invariant_fn->contracts.push_back(
-				  { std::move( condition ), true, std::move( message ), std::move( message_args ),
-				    std::move( cond_text ) } );
-			} else {
-				impl::do_error(
-				  "Only VAR, CONST, ALIAS, FUNCTION, OPERATOR and INVARIANT are allowed in a CLASS" );
-			}
+			parse_class_member_or_when( lex_parts, state, name, *result );
 		}
 		expect_end_of_statement( lex_parts );
 		check_class_aliases( *result );

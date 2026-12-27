@@ -12,6 +12,11 @@
 #include <llvm/IR/CFG.h>
 
 namespace daw::basically::ast {
+	[[nodiscard]] llvm::Value *ast::ASTNodeStatementWhen::generate_code( compile::generate_code_state & ) const {
+		// Checking puts the branch taken in its place
+		impl::do_error( "Unexpected WHEN" );
+	}
+
 	[[nodiscard]] llvm::Value *ast::ASTNodeStatementIfElseEndIf::generate_code(
 	  compile::generate_code_state &state ) const {
 		if( static_condition ) {

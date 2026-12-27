@@ -489,6 +489,24 @@ namespace daw::basically::check::detail {
 		/// initializers.  A class cannot contain itself.  An array of it is not
 		/// containing it, as the elements are on the heap
 		void ensure_members( class_info &ci );
+		// ************************************************************
+		// WHEN
+		// ************************************************************
+		/// Which branch of a WHEN is taken
+		[[nodiscard]] bool when_condition( ASTNodeExpression &condition );
+		/// Puts the statements of the branch taken by the WHEN that is statement
+		/// n of a block in its place, and returns them
+		std::vector<ASTNode const *> expand_when( ASTNodeBlock &block, std::size_t n );
+		/// Adds the members of the branches taken by a class's WHENs, and then
+		/// sorts its members, which waits for that
+		void resolve_whens( class_info &ci );
+		/// Resolves the signatures of a class's functions and sorts them
+		void sign_class( class_info &ci );
+		/// The classes whose WHENs are being worked out
+		std::set<class_info const *> resolving_whens{ };
+		/// Those whose signatures were passed over, as their WHENs were not yet
+		/// worked out
+		std::set<class_info const *> unsigned_classes{ };
 		/// Whether test is true of a type or anything it holds.  A class can hold
 		/// an array of itself, so each class is only looked at once
 		template<typename Test>

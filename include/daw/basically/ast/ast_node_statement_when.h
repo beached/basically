@@ -1,0 +1,52 @@
+// Copyright (c) Darrell Wright
+//
+// Distributed under the Boost Software License, Version 1.0. (See accompanying
+// file LICENSE or copy at http://www.boost.org/LICENSE_1_0.txt)
+//
+// Official repository: https://github.com/beached/basically
+//
+
+#pragma once
+
+#include "ast_node.h"
+#include "ast_node_block.h"
+#include "ast_node_expression.h"
+
+#include <daw/daw_unique_ptr.h>
+
+#include <utility>
+
+namespace daw::basically::ast {
+	/// WHEN condition THEN ... {ELSEWHEN condition THEN ...} {ELSE ...} ENDWHEN
+	/// in a function.  The checking pass puts the statements of the branch taken
+	/// in its place, in the block around it, so it makes no scope and nothing
+	/// after checking sees it.  ELSEWHEN is a WHEN alone in false_block
+	struct ASTNodeStatementWhen : ASTNode {
+		ASTNodeExpressionPtr condition;
+		ASTNodeBlockPtr true_block;
+		ASTNodeBlockPtr false_block{ };
+
+		explicit constexpr ASTNodeStatementWhen( ASTNodeExpressionPtr when_cond, ASTNodeBlockPtr when_true,
+		                                         ASTNodeBlockPtr when_false ) noexcept
+		  : condition( std::move( when_cond ) )
+		  , true_block( std::move( when_true ) )
+		  , false_block( std::move( when_false ) ) {}
+
+		[[nodiscard]] inline std::string to_json( ) const override {
+			if( false_block ) {
+				return std::format( R"({{"type":"when statement","condition":{},"if_true":{},"else":{}}})",
+				                    ast::to_json( condition ), ast::to_json( true_block ),
+				                    ast::to_json( false_block ) );
+			}
+			return std::format( R"({{"type":"when statement","condition":{},"if_true":{}}})", ast::to_json( condition ),
+			                    ast::to_json( true_block ) );
+		}
+
+		[[nodiscard]] llvm::Value *generate_code( compile::generate_code_state &state ) const override;
+
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
+			return daw::make_unique<ASTNodeStatementWhen>( clone_node( condition ), clone_node( true_block ),
+			                                               clone_node( false_block ) );
+		}
+	};
+} // namespace daw::basically::ast

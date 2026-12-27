@@ -303,11 +303,21 @@ namespace daw::basically::parser::detail {
 			return;
 		}
 		if( auto *c = dynamic_cast<ast::ASTNodeStatementClass *>( &node ); c ) {
-			for( auto &f : c->functions ) {
-				if( f->name == c->name ) {
-					f->name = prefix + f->name;
+			// Constructors, including those in a WHEN
+			auto const name_members = [&]( this auto const &self, ast::ASTNodeStatementClass &part ) -> void {
+				for( auto &f : part.functions ) {
+					if( f->name == c->name ) {
+						f->name = prefix + f->name;
+					}
 				}
-			}
+				for( auto &when : part.whens ) {
+					self( *when.true_part );
+					if( when.false_part ) {
+						self( *when.false_part );
+					}
+				}
+			};
+			name_members( *c );
 			c->name = prefix + c->name;
 		} else if( auto *f = dynamic_cast<ast::ASTNodeStatementFunction *>( &node ); f ) {
 			f->name = prefix + f->name;
@@ -394,6 +404,9 @@ namespace daw::basically::parser::detail {
 			state.statement_line = line;
 			state.locals.clear( );
 			state.type_names.clear( );
+			daw_fail_if( is_when_start( lex_parts ),
+			             "WHEN is only supported in a FUNCTION or a CLASS so far, not at the top level or in a "
+			             "NAMESPACE" );
 			auto annotations = parse_annotations( lex_parts, state );
 			bool is_private = false;
 			if( lex_parts[0].type == LexTypes::Private or lex_parts[0].type == LexTypes::Public ) {
