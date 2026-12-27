@@ -2,6 +2,8 @@
 ' OUTPUT: powers of ten: 1400
 ' OUTPUT: round trips: 438
 ' OUTPUT: large: 24
+' OUTPUT: toom: 4
+' OUTPUT: to_chars: 6
 
 import std.bigint
 
@@ -93,8 +95,79 @@ function Large( )
 	std.io.println( "large: {}", checked )
 endfunction
 
+' Large enough for Toom's method, and above 10 ** 80000 for the Toom square that
+' makes the powers of two
+function Toom( )
+	var checked = 0
+	var nines = ""
+	while nines.code_units( ).size( ) < 90000
+		nines += "9999999999"
+	wend
+	readonly var zeros = std.BigInt( 10 ).pow( 90000 )
+	Check( zeros - 1, nines )
+	Check( 1 - zeros, "-" + nines )
+	checked += 2
+	' The square of 99..9 is 99..9800..01, through a multiply of equal halves
+	readonly var half = std.BigInt( 10 ).pow( 45000 ) - 1
+	readonly var text = ( half * half ) as String
+	readonly var units = text.code_units( )
+	if units.size( ) <> 90000 or units[0] <> 57 as Char8 or units[44999] <> 56 as Char8 or units[45000] <> 48 as Char8 or units[89999] <> 49 as Char8 then
+		precondition_violation( "square" )
+	endif
+	checked += 1
+	Check( std.BigInt( 10 ).pow( 60000 ) - 1, Nines( 60000 ) )
+	checked += 1
+	std.io.println( "toom: {}", checked )
+endfunction
+
+function Nines( count as Int64 ) as String
+	var units = Char8[count]
+	for i = 0 to count
+		units[i] = 57 as Char8
+	next
+	return String( units )
+endfunction
+
+' Writing into a caller's array, from any place in it
+function ToChars( )
+	var checked = 0
+	var chars = Char8[64]
+	var bytes = Byte[64]
+	readonly var negative = -( std.BigInt( 10 ).pow( 30 ) )
+
+	var result = std.numeric.to_chars( chars, std.BigInt( 0 ), 63 )
+	if result.count = 1 and chars[63] = 48 as Char8 then
+		checked += 1
+	endif
+	' Exactly the room there is, and one short of it
+	result = std.numeric.to_chars( chars, negative, 32 )
+	if result.count = 32 and chars[32] = 45 as Char8 and chars[33] = 49 as Char8 and chars[63] = 48 as Char8 then
+		checked += 1
+	endif
+	chars[33] = 120 as Char8
+	result = std.numeric.to_chars( chars, negative, 33 )
+	if result.count = 0 and chars[33] = 120 as Char8 then
+		checked += 1
+	endif
+	result = std.numeric.to_chars( bytes, std.BigInt( 2 ).pow( 100 ), 1 )
+	if result.count = 31 and bytes[1] as UInt8 = 49u8 and bytes[31] as UInt8 = 54u8 then
+		checked += 1
+	endif
+	result = std.numeric.to_chars( chars.mutable_view( 2, 10 ), std.BigInt( 12345 ), 3 )
+	if result.count = 5 and chars[5] = 49 as Char8 and chars[9] = 53 as Char8 then
+		checked += 1
+	endif
+	result = std.numeric.to_chars( chars.mutable_view( 2, 10 ), std.BigInt( 12345 ), 6 )
+	if result.count = 0 then
+		checked += 1
+	endif
+	std.io.println( "to_chars: {}", checked )
+endfunction
+
 function Main( )
 	PowersOfTen( )
 	RoundTrips( )
 	Large( )
+	Toom( )
+	ToChars( )
 endfunction

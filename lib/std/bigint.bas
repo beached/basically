@@ -952,6 +952,8 @@ endfunction
 ' added to the lower one.  So there is only multiplication, in radix 10 ** 8,
 ' with Karatsuba's method above this many limbs
 const __BigDecimalKaratsubaFrom = 320
+' Toom's method with three parts from this many
+const __BigDecimalToomFrom = 1600
 
 ' Adding and subtracting go eight limbs at a time.  A lane either makes a
 ' carry, or passes on the one it gets, and one integer addition of those two
@@ -1091,14 +1093,10 @@ endfunction
 
 ' Karatsuba's multiplication of two ranges of count limbs, as __BigKaratsuba
 function __BigDecimalKaratsuba( result as MutableView( of UInt64[] ), at as Int64, lhs as UInt64[], lhsFrom as Int64, rhs as UInt64[], rhsFrom as Int64, count as Int64 )
-	if count < __BigDecimalKaratsubaFrom then
-		__BigDecimalBasic( result, at, lhs, lhsFrom, count, rhs, rhsFrom, count )
-		return
-	endif
 	readonly var low = count / 2
 	readonly var high = count - low
-	__BigDecimalKaratsuba( result, at, lhs, lhsFrom, rhs, rhsFrom, low )
-	__BigDecimalKaratsuba( result, at + 2 * low, lhs, lhsFrom + low, rhs, rhsFrom + low, high )
+	__BigDecimalSame( result, at, lhs, lhsFrom, rhs, rhsFrom, low )
+	__BigDecimalSame( result, at + 2 * low, lhs, lhsFrom + low, rhs, rhsFrom + low, high )
 
 	var lhsSum = UInt64[high + 1]
 	__BigDecimalAddAt( lhsSum.mutable_view( ), 0, lhs, lhsFrom + low, high )
@@ -1108,7 +1106,323 @@ function __BigDecimalKaratsuba( result as MutableView( of UInt64[] ), at as Int6
 	__BigDecimalAddAt( rhsSum.mutable_view( ), 0, rhs, rhsFrom, low )
 
 	var middle = UInt64[2 * high + 2]
-	__BigDecimalKaratsuba( middle.mutable_view( ), 0, lhsSum, 0, rhsSum, 0, high + 1 )
+	__BigDecimalSame( middle.mutable_view( ), 0, lhsSum, 0, rhsSum, 0, high + 1 )
+	__BigDecimalSubtractAt( middle.mutable_view( ), result, at, 2 * low )
+	__BigDecimalSubtractAt( middle.mutable_view( ), result, at + 2 * low, 2 * high )
+	__BigDecimalAddAt( result, at + low, middle, 0, std.math.min( middle.size( ), 2 * count - low ) )
+endfunction
+
+' The product of two ranges of count limbs into the zeros of result at at, by
+' whichever method is quickest for that many
+function __BigDecimalSame( result as MutableView( of UInt64[] ), at as Int64, lhs as UInt64[], lhsFrom as Int64, rhs as UInt64[], rhsFrom as Int64, count as Int64 )
+	if count < __BigDecimalKaratsubaFrom then
+		__BigDecimalBasic( result, at, lhs, lhsFrom, count, rhs, rhsFrom, count )
+	elseif count < __BigDecimalToomFrom then
+		__BigDecimalKaratsuba( result, at, lhs, lhsFrom, rhs, rhsFrom, count )
+	else
+		__BigDecimalToom( result, at, lhs, lhsFrom, rhs, rhsFrom, count, false )
+	endif
+endfunction
+
+' Toom's method with three parts.  A number a0 + a1 * R + a2 * R ** 2, with R
+' being D ** k, is a polynomial in R, and the product of two of them is one of
+' degree four.  Its five coefficients follow from its values at 0, 1, -1, 2 and
+' infinity, each a product a third of the size, so there are five products in
+' place of nine.  Every step of finding the coefficients stays at zero or above,
+' so only the value at -1 has a sign
+
+' A number's values at 1, -1 and 2
+class __BigDecimalValues
+	var one as UInt64[]
+	var minus as UInt64[]
+	var negative = false
+	var two as UInt64[]
+endclass
+
+' Whether left is below right, both of count limbs
+function __BigDecimalIsBelow( left as UInt64[], right as UInt64[], count as Int64 ) as Boolean
+	var i = count - 1
+	while i >= 0
+		if left[i] <> right[i] then
+			return left[i] < right[i]
+		endif
+		i -= 1
+	wend
+	return false
+endfunction
+
+function __BigDecimalEvaluate( x as UInt64[], from as Int64, k as Int64, top as Int64 ) as __BigDecimalValues
+	var values = __BigDecimalValues( )
+	var outer = UInt64[k + 1]
+	__BigDecimalCopy( outer.mutable_view( ), x, from, k )
+	__BigDecimalAddAt( outer.mutable_view( ), 0, x, from + 2 * k, top )
+	var middle = UInt64[k + 1]
+	__BigDecimalCopy( middle.mutable_view( ), x, from + k, k )
+
+	var one = UInt64[k + 1]
+	__BigDecimalCopy( one.mutable_view( ), outer, 0, k + 1 )
+	__BigDecimalAddAt( one.mutable_view( ), 0, middle, 0, k + 1 )
+	values.one = one
+
+	if __BigDecimalIsBelow( outer, middle, k + 1 ) then
+		__BigDecimalSubtractAt( middle.mutable_view( ), outer, 0, k + 1 )
+		values.minus = middle
+		values.negative = true
+	else
+		__BigDecimalSubtractAt( outer.mutable_view( ), middle, 0, k + 1 )
+		values.minus = outer
+	endif
+
+	var two = UInt64[k + 1]
+	var carry = 0u
+	for i = 0 to k + 1
+		var value = carry
+		if i < k then
+			value += x[from + i] + 2u * x[from + k + i]
+		endif
+		if i < top then
+			value += 4u * x[from + 2 * k + i]
+		endif
+		carry = value / __BigTenToThe8
+		two[i] = value - carry * __BigTenToThe8
+	next
+	values.two = two
+	return values
+endfunction
+
+' Half of an even number.  A limb gets half of its own and, when the limb above
+' is odd, half of the radix, so no limb waits for another
+function __BigDecimalHalve( limbs as MutableView( of UInt64[] ) )
+	readonly var size = limbs.size( )
+	for i = 0 to size - 1
+		limbs[i] = ( limbs[i] >> 1 ) + ( limbs[i + 1] & 1u ) * ( __BigTenToThe8 / 2u )
+	next
+	if size > 0 then
+		limbs[size - 1] >>= 1
+	endif
+endfunction
+
+' A third of a number that three divides.  The radix is one more than a
+' multiple of three, so what the limbs above a limb leave over is the sum of
+' their own remainders, and no limb waits for the division of another: eight are
+' divided at once.  ( x * 2863311531 ) >> 33 is x / 3 for every x below 2 ** 32
+function __BigDecimalThird( limbs as MutableView( of UInt64[] ) )
+	readonly var third = std.simd.UInt64x8( 2863311531u )
+	readonly var three = std.simd.UInt64x8( 3u )
+	readonly var radix = std.simd.UInt64x8( __BigTenToThe8 )
+	readonly var none = std.simd.UInt64x8( 0u )
+	' What is left over above the limbs still to do
+	var remainder = 0u
+	var i = limbs.size( )
+	while i >= 8
+		i -= 8
+		readonly var values = std.simd.UInt64x8( limbs, i )
+		readonly var own = values.sub_wrapped( ( values.mul_wrapped( third ) >> 33 ).mul_wrapped( three ) )
+		' Lane n gets the remainders of the lanes above it
+		var above = std.simd.shuffle( own, none, 1, 2, 3, 4, 5, 6, 7, 8 )
+		above = above.add_wrapped( std.simd.shuffle( above, none, 1, 2, 3, 4, 5, 6, 7, 8 ) )
+		above = above.add_wrapped( std.simd.shuffle( above, none, 2, 3, 4, 5, 6, 7, 8, 9 ) )
+		above = above.add_wrapped( std.simd.shuffle( above, none, 4, 5, 6, 7, 8, 9, 10, 11 ) )
+		var over = above.add_wrapped( std.simd.UInt64x8( remainder ) )
+		' Below 10, so this takes it below 3
+		over = over.sub_wrapped( ( over.mul_wrapped( third ) >> 33 ).mul_wrapped( three ) )
+		readonly var whole = over.mul_wrapped( radix ).add_wrapped( values )
+		std.simd.store( whole.mul_wrapped( third ) >> 33, limbs, i )
+		remainder = ( over[0] + own[0] ) % 3u
+	wend
+	while i > 0
+		i -= 1
+		readonly var value = remainder * __BigTenToThe8 + limbs[i]
+		limbs[i] = value / 3u
+		remainder = value % 3u
+	wend
+endfunction
+
+' Copies count limbs of source, from sourceFrom on, to the start of target
+function __BigDecimalCopy( target as MutableView( of UInt64[] ), source as UInt64[], sourceFrom as Int64, count as Int64 )
+	for i = 0 to count
+		target[i] = source[sourceFrom + i]
+	next
+endfunction
+
+' The product, or with square the square of the first, whose range the second is
+function __BigDecimalToom( result as MutableView( of UInt64[] ), at as Int64, lhs as UInt64[], lhsFrom as Int64, rhs as UInt64[], rhsFrom as Int64, count as Int64, square as Boolean )
+	readonly var k = ( count + 2 ) / 3
+	readonly var top = count - 2 * k
+	readonly var width = 2 * k + 2
+
+	var atZero = UInt64[2 * k]
+	var atInfinity = UInt64[2 * top]
+	var atOne = UInt64[width]
+	var atMinus = UInt64[width]
+	var atTwo = UInt64[width]
+	var negative = false
+
+	readonly var a = __BigDecimalEvaluate( lhs, lhsFrom, k, top )
+	if square then
+		__BigDecimalSquareInto( atZero.mutable_view( ), 0, lhs, lhsFrom, k )
+		__BigDecimalSquareInto( atInfinity.mutable_view( ), 0, lhs, lhsFrom + 2 * k, top )
+		__BigDecimalSquareInto( atOne.mutable_view( ), 0, a.one, 0, k + 1 )
+		__BigDecimalSquareInto( atMinus.mutable_view( ), 0, a.minus, 0, k + 1 )
+		__BigDecimalSquareInto( atTwo.mutable_view( ), 0, a.two, 0, k + 1 )
+	else
+		readonly var b = __BigDecimalEvaluate( rhs, rhsFrom, k, top )
+		__BigDecimalSame( atZero.mutable_view( ), 0, lhs, lhsFrom, rhs, rhsFrom, k )
+		__BigDecimalSame( atInfinity.mutable_view( ), 0, lhs, lhsFrom + 2 * k, rhs, rhsFrom + 2 * k, top )
+		__BigDecimalSame( atOne.mutable_view( ), 0, a.one, 0, b.one, 0, k + 1 )
+		__BigDecimalSame( atMinus.mutable_view( ), 0, a.minus, 0, b.minus, 0, k + 1 )
+		__BigDecimalSame( atTwo.mutable_view( ), 0, a.two, 0, b.two, 0, k + 1 )
+		negative = a.negative <> b.negative
+	endif
+
+	' odd = c1 + c3 and even = c0 + c2 + c4, half the difference and half the
+	' sum of the values at 1 and -1
+	var sum = UInt64[width]
+	__BigDecimalCopy( sum.mutable_view( ), atOne, 0, width )
+	__BigDecimalAddAt( sum.mutable_view( ), 0, atMinus, 0, width )
+	var difference = UInt64[width]
+	__BigDecimalCopy( difference.mutable_view( ), atOne, 0, width )
+	__BigDecimalSubtractAt( difference.mutable_view( ), atMinus, 0, width )
+	__BigDecimalHalve( sum.mutable_view( ) )
+	__BigDecimalHalve( difference.mutable_view( ) )
+	var even = sum
+	var odd = difference
+	if negative then
+		even = difference
+		odd = sum
+	endif
+
+	' c2 = even - c0 - c4
+	__BigDecimalSubtractAt( even.mutable_view( ), atZero, 0, 2 * k )
+	__BigDecimalSubtractAt( even.mutable_view( ), atInfinity, 0, 2 * top )
+
+	' ( value at 2 - c0 - 4 c2 - 16 c4 ) / 2 = c1 + 4 c3, so less c1 + c3 it is
+	' three times c3
+	__BigDecimalSubtractAt( atTwo.mutable_view( ), atZero, 0, 2 * k )
+	' less four times c2 + 4 c4
+	var scaled = UInt64[width]
+	__BigDecimalCopy( scaled.mutable_view( ), atInfinity, 0, 2 * top )
+	for times = 0 to 2
+		var twice = UInt64[width]
+		__BigDecimalCopy( twice.mutable_view( ), scaled, 0, width )
+		__BigDecimalAddAt( scaled.mutable_view( ), 0, twice, 0, width )
+	next
+	__BigDecimalAddAt( scaled.mutable_view( ), 0, even, 0, width )
+	for times = 0 to 4
+		__BigDecimalSubtractAt( atTwo.mutable_view( ), scaled, 0, width )
+	next
+	__BigDecimalHalve( atTwo.mutable_view( ) )
+	__BigDecimalSubtractAt( atTwo.mutable_view( ), odd, 0, width )
+	__BigDecimalThird( atTwo.mutable_view( ) )
+	__BigDecimalSubtractAt( odd.mutable_view( ), atTwo, 0, width )
+
+	' The coefficients at their places.  Their limbs beyond the end are zeros
+	__BigDecimalAddAt( result, at, atZero, 0, 2 * k )
+	__BigDecimalAddAt( result, at + 4 * k, atInfinity, 0, 2 * top )
+	__BigDecimalAddAt( result, at + k, odd, 0, std.math.min( width, 2 * count - k ) )
+	__BigDecimalAddAt( result, at + 2 * k, even, 0, std.math.min( width, 2 * count - 2 * k ) )
+	__BigDecimalAddAt( result, at + 3 * k, atTwo, 0, std.math.min( width, 2 * count - 3 * k ) )
+endfunction
+
+' Which lane each lane of a vector is
+function __BigBuildLanes( ) as UInt64[]
+	var lanes = UInt64[8]
+	for i = 0 to 8
+		lanes[i] = i as UInt64
+	next
+	return lanes
+endfunction
+
+const __BigLanes = __BigBuildLanes( )
+
+' The square of count limbs from from on into the zeros of result at at, below
+' __BigDecimalKaratsubaFrom limbs.  Column k is twice the products x[i] * x[k - i]
+' with i below k - i, and the square of x[k / 2], so only half the rows are
+' needed.  Those near the middle of a tile count in some lanes only
+function __BigDecimalSquareBasic( result as MutableView( of UInt64[] ), at as Int64, x as UInt64[], from as Int64, count as Int64 )
+	var padded as UInt64[const __BigDecimalKaratsubaFrom + 48]
+	for j = 0 to count
+		padded[24 + j] = x[from + j]
+	next
+	readonly var low = std.simd.UInt64x8( 4294967295u )
+	readonly var none = std.simd.UInt64x8( 0u )
+	readonly var lanes = std.simd.UInt64x8( __BigLanes, 0 )
+	readonly var end = at + 2 * count
+	var k = 0
+	while k < 2 * count - 1
+		var first = none
+		var second = none
+		var third = none
+		var firstSquare = none
+		var secondSquare = none
+		var thirdSquare = none
+		var i = std.math.max( 0, k - count + 1 )
+		' Rows below the middle of every column of the tile
+		while 2 * i < k
+			readonly var factor = std.simd.UInt64x8( x[from + i] ) & low
+			readonly var j = k - i + 24
+			first = first.add_wrapped( ( std.simd.UInt64x8( padded, j ) & low ).mul_wrapped( factor ) )
+			second = second.add_wrapped( ( std.simd.UInt64x8( padded, j + 8 ) & low ).mul_wrapped( factor ) )
+			third = third.add_wrapped( ( std.simd.UInt64x8( padded, j + 16 ) & low ).mul_wrapped( factor ) )
+			i += 1
+		wend
+		' Rows at the middle of some column: lane n of the vector at offset t is
+		' column k + t + n, which counts row i twice when 2 * i < k + t + n, and
+		' once when they are equal
+		while i < count and 2 * i <= k + 23
+			readonly var factor = std.simd.UInt64x8( x[from + i] ) & low
+			readonly var j = k - i + 24
+			readonly var middle = 2 * i - k
+			readonly var one = ( std.simd.UInt64x8( padded, j ) & low ).mul_wrapped( factor )
+			readonly var two = ( std.simd.UInt64x8( padded, j + 8 ) & low ).mul_wrapped( factor )
+			readonly var three = ( std.simd.UInt64x8( padded, j + 16 ) & low ).mul_wrapped( factor )
+			readonly var column0 = lanes
+			readonly var column1 = lanes.add_wrapped( std.simd.UInt64x8( 8u ) )
+			readonly var column2 = lanes.add_wrapped( std.simd.UInt64x8( 16u ) )
+			if middle >= 0 then
+				readonly var here = std.simd.UInt64x8( middle as UInt64 )
+				first = first.add_wrapped( std.simd.select( column0 > here, one, none ) )
+				second = second.add_wrapped( std.simd.select( column1 > here, two, none ) )
+				third = third.add_wrapped( std.simd.select( column2 > here, three, none ) )
+				firstSquare = firstSquare.add_wrapped( std.simd.select( column0 = here, one, none ) )
+				secondSquare = secondSquare.add_wrapped( std.simd.select( column1 = here, two, none ) )
+				thirdSquare = thirdSquare.add_wrapped( std.simd.select( column2 = here, three, none ) )
+			endif
+			i += 1
+		wend
+		__BigDecimalStore( first.add_wrapped( first ).add_wrapped( firstSquare ), result, at + k, end )
+		__BigDecimalStore( second.add_wrapped( second ).add_wrapped( secondSquare ), result, at + k + 8, end )
+		__BigDecimalStore( third.add_wrapped( third ).add_wrapped( thirdSquare ), result, at + k + 16, end )
+		k += 24
+	wend
+	var carry = 0u
+	for j = at to end
+		readonly var value = result[j] + carry
+		result[j] = value % __BigTenToThe8
+		carry = value / __BigTenToThe8
+	next
+endfunction
+
+' The square of count limbs into the zeros of result at at
+function __BigDecimalSquareInto( result as MutableView( of UInt64[] ), at as Int64, x as UInt64[], from as Int64, count as Int64 )
+	if count < __BigDecimalKaratsubaFrom then
+		__BigDecimalSquareBasic( result, at, x, from, count )
+		return
+	endif
+	if count >= __BigDecimalToomFrom then
+		__BigDecimalToom( result, at, x, from, x, from, count, true )
+		return
+	endif
+	' Karatsuba's method, with three squares
+	readonly var low = count / 2
+	readonly var high = count - low
+	__BigDecimalSquareInto( result, at, x, from, low )
+	__BigDecimalSquareInto( result, at + 2 * low, x, from + low, high )
+	var sum = UInt64[high + 1]
+	__BigDecimalAddAt( sum.mutable_view( ), 0, x, from + low, high )
+	__BigDecimalAddAt( sum.mutable_view( ), 0, x, from, low )
+	var middle = UInt64[2 * high + 2]
+	__BigDecimalSquareInto( middle.mutable_view( ), 0, sum, 0, high + 1 )
 	__BigDecimalSubtractAt( middle.mutable_view( ), result, at, 2 * low )
 	__BigDecimalSubtractAt( middle.mutable_view( ), result, at + 2 * low, 2 * high )
 	__BigDecimalAddAt( result, at + low, middle, 0, std.math.min( middle.size( ), 2 * count - low ) )
@@ -1130,7 +1444,7 @@ function __BigDecimalMultiplyInto( result as MutableView( of UInt64[] ), at as I
 		readonly var size = std.math.min( lhsCount, rhsCount - done )
 		var piece = UInt64[lhsCount + size]
 		if size = lhsCount then
-			__BigDecimalKaratsuba( piece.mutable_view( ), 0, lhs, lhsFrom, rhs, rhsFrom + done, size )
+			__BigDecimalSame( piece.mutable_view( ), 0, lhs, lhsFrom, rhs, rhsFrom + done, size )
 		else
 			__BigDecimalMultiplyInto( piece.mutable_view( ), 0, lhs, lhsFrom, lhsCount, rhs, rhsFrom + done, size )
 		endif
@@ -1199,6 +1513,54 @@ unsafe function __BigDecimalOf( limbs as UInt64[], from as Int64, count as Int64
 	__BigDecimalTrim( result )
 	return result
 endfunction
+
+' A number's decimal digits, ready to be written: used limbs of width digits
+' each, lowest first, of which only the top one can be short
+class __BigDecimalText
+	var limbs as UInt64[]
+	var used = 0
+	' 8 for limbs of radix 10 ** 8, or 19
+	var width = 8
+	var negative = false
+
+	' How many characters there are
+	function size( ) as Int64
+		var sign = 0
+		if negative then
+			sign = 1
+		endif
+		return sign + __BigDigitCount( limbs[used - 1] ) + ( used - 1 ) * width
+	endfunction
+
+	' Writes size( ) bytes at data
+	unsafe function write( data as Handle )
+		var at = 0
+		if negative then
+			std.sys.store( data, 45 as UInt8 )
+			at = 1
+		endif
+		readonly var head = __BigDigitCount( limbs[used - 1] )
+		__BigWriteDigits( data, at, limbs[used - 1], head )
+		at += head
+		var k = used - 2
+		if width = 8 then
+			while k >= 0
+				std.sys.store( std.sys.offset( data, at ), __BigEightDigits( limbs[k] ) )
+				at += 8
+				k -= 1
+			wend
+			return
+		endif
+		while k >= 0
+			readonly var part = limbs[k]
+			__BigWriteDigits( data, at, part / 10000000000000000u, 3 )
+			std.sys.store( std.sys.offset( data, at + 3 ), __BigEightDigits( part / __BigTenToThe8 % __BigTenToThe8 ) )
+			std.sys.store( std.sys.offset( data, at + 11 ), __BigEightDigits( part % __BigTenToThe8 ) )
+			at += 19
+			k -= 1
+		wend
+	endfunction
+endclass
 
 namespace std
 	' It is 16 bytes.  A number of one limb is in the object, and a longer one on
@@ -1904,18 +2266,28 @@ namespace std
 			return std.numeric.ParseResult( last - start, std.numeric.ParseResult.parsed )
 		endfunction
 
-		' Writes the number into units, from start on, as std.numeric.to_chars does
-		function to_chars( units mutable, start as Int64 = 0 ) as std.numeric.FormatResult
+		' Writes the number into units, from start on, as std.numeric.to_chars does.
+		' Into an array the digits are written where they go, with no String in
+		' between
+		unsafe function to_chars( units mutable, start as Int64 = 0 ) as std.numeric.FormatResult
 			Pre( start >= 0 and start <= units.size( ), "start {} out of range for size {}", start, units.size( ) )
-			alias Unit = std.refl.elementtype( std.refl.typeof( units ) )
-			readonly var text = ( self as String ).code_units( )
-			if text.size( ) > units.size( ) - start then
+			readonly var text = __Digits( )
+			readonly var size = text.size( )
+			if size > units.size( ) - start then
 				return std.numeric.FormatResult( 0, std.numeric.FormatResult.buffer_too_small )
 			endif
-			for i = 0 to text.size( )
-				units[start + i] = ( text[i] as UInt8 ) as Unit
-			next
-			return std.numeric.FormatResult( text.size( ), std.numeric.FormatResult.written )
+			when std.refl.valid( std.sys.handle_of( units ) ) then
+				text.write( std.sys.offset( std.sys.handle_of( units ), start ) )
+			else
+				' A view has no address to give, so its units are set one by one
+				var bytes = UInt8[size]
+				text.write( std.sys.handle_of( bytes ) )
+				alias Unit = std.refl.typeof( units[0] )
+				for i = 0 to size
+					units[start + i] = bytes[i] as Unit
+				next
+			endwhen
+			return std.numeric.FormatResult( size, std.numeric.FormatResult.written )
 		endfunction
 
 		' Equal numbers have equal hashes, so a BigInt can be a key
@@ -2016,18 +2388,14 @@ namespace std
 		endoperator
 
 		unsafe operator as String
-			if count = 0 then
-				return "0"
-			endif
-			readonly var size = __Size( )
-			if size < __BigMatrixFrom then
-				return __DivisionString( )
-			endif
-			return __MatrixString( )
+			readonly var text = __Digits( )
+			var result = String( )
+			text.write( result.__FillAscii( text.size( ) ) )
+			return result
 		endoperator
 
-		' The text from the matrix, split first when this is longer than it takes
-		private unsafe function __MatrixString( ) as String
+		' The digits from the matrix, split first when this is longer than it takes
+		private unsafe function __MatrixDigits( text as __BigDecimalText mutable )
 			var binary = UInt64[__Size( )]
 			for i = 0 to binary.size( )
 				binary[i] = __Limb( i )
@@ -2046,7 +2414,8 @@ namespace std
 				powers.append( first )
 				while ( 64 << powers.size( ) ) < binary.size( )
 					readonly var last = powers.size( ) - 1
-					var square = __BigDecimalMultiply( powers[last], powers[last], 0 )
+					var square = UInt64[2 * powers[last].size( )]
+					__BigDecimalSquareInto( square.mutable_view( ), 0, powers[last], 0, powers[last].size( ) )
 					__BigDecimalTrim( square )
 					powers.append( square )
 				wend
@@ -2054,31 +2423,14 @@ namespace std
 				used = limbs.size( )
 			endif
 
-			' The length is now known, the first limb being the only short one
-			readonly var head = __BigDigitCount( limbs[used - 1] )
-			var sign = 0
-			if count < 0 then
-				sign = 1
-			endif
-			var result = String( )
-			readonly var data = result.__FillAscii( sign + head + ( used - 1 ) * 8 )
-			if sign = 1 then
-				std.sys.store( data, 45 as UInt8 )
-			endif
-			__BigWriteDigits( data, sign, limbs[used - 1], head )
-			var at = sign + head
-			var k = used - 2
-			while k >= 0
-				std.sys.store( std.sys.offset( data, at ), __BigEightDigits( limbs[k] ) )
-				at += 8
-				k -= 1
-			wend
-			return result
+			text.limbs = limbs
+			text.used = used
+			text.width = 8
 		endfunction
 
-		' For numbers that are short, or longer than the matrix: 19 digits at a
-		' time, by dividing by 10 ** 19 until nothing is left
-		private unsafe function __DivisionString( ) as String
+		' For short numbers: 19 digits at a time, by dividing by 10 ** 19 until
+		' nothing is left
+		private unsafe function __DivisionDigits( text as __BigDecimalText mutable )
 			var rest = UInt64[__Size( )]
 			for i = 0 to rest.size( )
 				rest[i] = __Limb( i )
@@ -2094,28 +2446,25 @@ namespace std
 				used += 1
 			wend
 
-			readonly var head = __BigDigitCount( parts[used - 1] )
-			var sign = 0
-			if count < 0 then
-				sign = 1
+			text.limbs = parts
+			text.used = used
+			text.width = 19
+		endfunction
+
+		' The number's decimal digits, from which its text can be written
+		private unsafe function __Digits( ) as __BigDecimalText
+			var text = __BigDecimalText( )
+			text.negative = count < 0
+			if count = 0 then
+				text.limbs = UInt64[1]
+				text.used = 1
+				text.width = 19
+			elseif __Size( ) < __BigMatrixFrom then
+				__DivisionDigits( text )
+			else
+				__MatrixDigits( text )
 			endif
-			var result = String( )
-			readonly var data = result.__FillAscii( sign + head + ( used - 1 ) * 19 )
-			if sign = 1 then
-				std.sys.store( data, 45 as UInt8 )
-			endif
-			__BigWriteDigits( data, sign, parts[used - 1], head )
-			var at = sign + head
-			var k = used - 2
-			while k >= 0
-				readonly var part = parts[k]
-				__BigWriteDigits( data, at, part / 10000000000000000u, 3 )
-				std.sys.store( std.sys.offset( data, at + 3 ), __BigEightDigits( part / __BigTenToThe8 % __BigTenToThe8 ) )
-				std.sys.store( std.sys.offset( data, at + 11 ), __BigEightDigits( part % __BigTenToThe8 ) )
-				at += 19
-				k -= 1
-			wend
-			return result
+			return text
 		endfunction
 	endclass
 endnamespace
