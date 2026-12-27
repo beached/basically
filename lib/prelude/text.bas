@@ -625,6 +625,25 @@ class String unsafe sendable
 	endfunction
 
 	' For a new String, which gets no more room than it needs
+	' Makes this new, empty String one of count units, and gives where to write
+	' them, for text that needs no checking: they must all be ASCII, without
+	' "\r\n".  Every one has to be written
+	unsafe function __FillAscii( count as Int64 ) as Handle
+		if count <= 22 then
+			store.bytes[23] = ( count * 2 ) as UInt8
+			return std.sys.handle_to( store.bytes )
+		endif
+		var data = __Malloc( count as UInt64 + 1 )
+		if is_null( data ) then
+			precondition_violation( "out of memory" )
+		endif
+		std.sys.store( std.sys.offset( data, count ), 0 as Char8 )
+		store.heap.set_data( data )
+		store.heap.count = count
+		store.heap.room = count as UInt64 + ( 1u << 56 )
+		return data
+	endfunction
+
 	private unsafe function set_units( units as Char8[], state as Int64 )
 		var count = units.size( )
 		if count <= 22 then

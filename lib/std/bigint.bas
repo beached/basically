@@ -687,6 +687,172 @@ function __BigWindow( bits as Int64 ) as Int64
 	return 6
 endfunction
 
+' Printing.  A number's decimal digits are kept here eight at a time, as limbs
+' of radix 10 ** 8.  For a number of up to 64 limbs they are a matrix times the
+' 32 bit chunks of the number: weight i of column j is decimal limb j of
+' 2 ** ( 32 * i ).  Each column is added up and its carry goes to the next, so
+' there is no division of the number itself
+const __BigTenToThe8 = 100000000u
+const __BigMatrixRows = 128
+const __BigMatrixColumns = 155
+' Below this many limbs, dividing by 10 ** 19 is as fast
+const __BigMatrixFrom = 4
+
+' Every weight, a row of __BigMatrixColumns decimal limbs for each chunk
+function __BigBuildRows( ) as UInt32[]
+	var rows = UInt32[__BigMatrixRows * __BigMatrixColumns]
+	var power = UInt64[__BigMatrixColumns + 1]
+	power[0] = 1u
+	var size = 1
+	for i = 0 to __BigMatrixRows
+		for j = 0 to size
+			rows[i * __BigMatrixColumns + j] = power[j] as UInt32
+		next
+		var carry = 0u
+		var j = 0
+		while j < size or carry <> 0u
+			readonly var value = power[j] * 4294967296u + carry
+			power[j] = value % __BigTenToThe8
+			carry = value / __BigTenToThe8
+			j += 1
+		wend
+		size = j
+	next
+	return rows
+endfunction
+
+' The first row that each column has a weight in, __BigMatrixRows when none
+function __BigBuildFirstRows( ) as Int32[]
+	readonly var rows = __BigBuildRows( )
+	var first = Int32[__BigMatrixColumns]
+	for j = 0 to __BigMatrixColumns
+		var i = 0
+		while i < __BigMatrixRows and rows[i * __BigMatrixColumns + j] = 0u
+			i += 1
+		wend
+		first[j] = i as Int32
+	next
+	return first
+endfunction
+
+' How many decimal limbs n chunks can need, as many as 2 ** ( 32 * n ) has
+function __BigBuildSizes( ) as Int32[]
+	readonly var rows = __BigBuildRows( )
+	var sizes = Int32[__BigMatrixRows + 1]
+	for n = 1 to __BigMatrixRows
+		var size = __BigMatrixColumns
+		while rows[n * __BigMatrixColumns + size - 1] = 0u
+			size -= 1
+		wend
+		sizes[n] = size as Int32
+	next
+	' One past the last row, so it is not in rows
+	sizes[__BigMatrixRows] = __BigMatrixColumns as Int32
+	return sizes
+endfunction
+
+' Where each column starts in __BigWeights, and then where the last one ends
+function __BigBuildStarts( ) as Int32[]
+	readonly var first = __BigBuildFirstRows( )
+	var starts = Int32[__BigMatrixColumns + 1]
+	for j = 0 to __BigMatrixColumns
+		starts[j + 1] = starts[j] + ( __BigMatrixRows as Int32 - first[j] )
+	next
+	return starts
+endfunction
+
+' The weights by columns, without the zeros above each one
+function __BigBuildWeights( ) as UInt32[]
+	readonly var rows = __BigBuildRows( )
+	readonly var first = __BigBuildFirstRows( )
+	var weights as UInt32[]
+	for j = 0 to __BigMatrixColumns
+		for i = first[j] as Int64 to __BigMatrixRows
+			weights.append( rows[i * __BigMatrixColumns + j] )
+		next
+	next
+	return weights
+endfunction
+
+const __BigWeights = __BigBuildWeights( )
+const __BigWeightStarts = __BigBuildStarts( )
+const __BigFirstRows = __BigBuildFirstRows( )
+const __BigDecimalSizes = __BigBuildSizes( )
+
+' Column column of the matrix times the chunks, from row first up to last.  Both
+' sides of each product are 32 bits, which the masks tell the compiler, so that
+' it can multiply several at once
+function __BigColumn( column as Int64, chunks as UInt64[], first as Int64, last as Int64 ) as UInt64
+	var sum = 0u
+	if first < last then
+		readonly var at = __BigWeightStarts[column] as Int64 + first - __BigFirstRows[column] as Int64
+		readonly var weights = __BigWeights.view( at, last - first )
+		readonly var rows = chunks.view( first, last - first )
+		for i = 0 to weights.size( )
+			sum = sum.add_wrapped( ( weights[i] as UInt64 ).mul_wrapped( rows[i] & 4294967295u ) )
+		next
+	endif
+	return sum
+endfunction
+
+' The decimal limbs of the chunks into out, which has __BigDecimalSizes[n] of
+' them for n chunks.  Nothing overflows: with every bit of every chunk set, a
+' column and its carry reach 99.6% of a UInt64 at 83 chunks, and above that the
+' rows are added in two parts, which reach 87% at 128
+function __BigToDecimal( out as MutableView( of UInt64[] ), chunks as UInt64[] )
+	readonly var n = chunks.size( )
+	var carry = 0u
+	if n <= 83 then
+		for j = 0 to out.size( )
+			readonly var value = carry.add_wrapped( __BigColumn( j, chunks, __BigFirstRows[j] as Int64, n ) )
+			out[j] = value % __BigTenToThe8
+			carry = value / __BigTenToThe8
+		next
+	else
+		for j = 0 to out.size( )
+			readonly var first = __BigFirstRows[j] as Int64
+			readonly var low = carry.add_wrapped( __BigColumn( j, chunks, first, 64 ) )
+			readonly var high = ( low % __BigTenToThe8 ).add_wrapped( __BigColumn( j, chunks, std.math.max( first, 64 ), n ) )
+			out[j] = high % __BigTenToThe8
+			carry = low / __BigTenToThe8 + high / __BigTenToThe8
+		next
+	endif
+endfunction
+
+' The eight digits of a number below 10 ** 8, one in each byte with the first in
+' the lowest, so that storing it writes them in order on a little endian
+' machine.  The number is split into two halves of four digits, those into
+' pairs, and those into digits, all halves and pairs at once
+function __BigEightDigits( value as UInt64 ) as UInt64
+	var x = ( value / 10000u ) | ( ( value % 10000u ) << 32 )
+	var q = ( ( x * 10486u ) >> 20 ) & 545460846719u
+	x = q | ( ( x - q * 100u ) << 16 )
+	q = ( ( x * 103u ) >> 10 ) & 4222189076152335u
+	x = q | ( ( x - q * 10u ) << 8 )
+	return x | 3472328296227680304u
+endfunction
+
+function __BigDigitCount( value as UInt64 ) as Int64
+	var digits = 1
+	var rest = value
+	while rest >= 10u
+		rest /= 10u
+		digits += 1
+	wend
+	return digits
+endfunction
+
+' The last count digits of value, to the count bytes at at
+unsafe function __BigWriteDigits( data as Handle, at as Int64, value as UInt64, count as Int64 )
+	var rest = value
+	var i = count - 1
+	while i >= 0
+		std.sys.store( std.sys.offset( data, at + i ), ( rest % 10u + 48u ) as UInt8 )
+		rest /= 10u
+		i -= 1
+	wend
+endfunction
+
 namespace std
 	' It is 16 bytes.  A number of one limb is in the object, and a longer one on
 	' the heap, which only this object has, so it can go to another task
@@ -1502,36 +1668,100 @@ namespace std
 			return __Value( UInt128 )
 		endoperator
 
-		operator as String
+		unsafe operator as String
 			if count = 0 then
 				return "0"
 			endif
-			' A limb has at most 20 digits, and there may be a -
-			var units = Char8[__Size( ) * 20 + 1]
-			var at = units.size( )
+			readonly var size = __Size( )
+			if size >= __BigMatrixFrom and size <= __BigMatrixRows / 2 then
+				return __MatrixString( )
+			endif
+			return __DivisionString( )
+		endoperator
+
+		' The text from the matrix, in the String's own memory
+		private unsafe function __MatrixString( ) as String
+			var chunks as UInt64[const __BigMatrixRows]
+			var n = 0
+			for i = 0 to __Size( )
+				readonly var limb = __Limb( i )
+				chunks[n] = limb & 4294967295u
+				chunks[n + 1] = limb >> 32
+				n += 2
+			next
+			if chunks[n - 1] = 0u then
+				n -= 1
+			endif
+			var limbs as UInt64[const __BigMatrixColumns]
+			var used = __BigDecimalSizes[n] as Int64
+			__BigToDecimal( std.sys.mutable_view( UInt64, std.sys.handle_to( limbs ), used ), std.sys.view( UInt64, std.sys.handle_of( chunks ), n ) )
+			while limbs[used - 1] = 0u
+				used -= 1
+			wend
+
+			' The length is now known, the first limb being the only short one
+			readonly var head = __BigDigitCount( limbs[used - 1] )
+			var sign = 0
+			if count < 0 then
+				sign = 1
+			endif
+			var result = String( )
+			readonly var data = result.__FillAscii( sign + head + ( used - 1 ) * 8 )
+			if sign = 1 then
+				std.sys.store( data, 45 as UInt8 )
+			endif
+			__BigWriteDigits( data, sign, limbs[used - 1], head )
+			var at = sign + head
+			var k = used - 2
+			while k >= 0
+				std.sys.store( std.sys.offset( data, at ), __BigEightDigits( limbs[k] ) )
+				at += 8
+				k -= 1
+			wend
+			return result
+		endfunction
+
+		' For numbers that are short, or longer than the matrix: 19 digits at a
+		' time, by dividing by 10 ** 19 until nothing is left
+		private unsafe function __DivisionString( ) as String
 			var rest = UInt64[__Size( )]
 			for i = 0 to rest.size( )
 				rest[i] = __Limb( i )
 			next
+			' A limb is less than 20 digits, so there is at most one part more
+			' than there are limbs for every 63 of them
+			var parts = UInt64[rest.size( ) + rest.size( ) / 63 + 1]
+			var used = 0
 			var left = rest.size( )
 			while left > 0
-				' 19 digits at a time, all of them unless these are the first
-				var part = __BigDivideInPlace( rest.mutable_view( 0, left ), 10000000000000000000u )
+				parts[used] = __BigDivideInPlace( rest.mutable_view( 0, left ), 10000000000000000000u )
 				left = __BigLength( rest, left )
-				var digits = 0
-				repeat
-					at -= 1
-					units[at] = ( part % 10u + 48u ) as Char8
-					part = part / 10u
-					digits += 1
-				until part = 0u and ( digits = 19 or left = 0 )
+				used += 1
 			wend
+
+			readonly var head = __BigDigitCount( parts[used - 1] )
+			var sign = 0
 			if count < 0 then
-				at -= 1
-				units[at] = 45 as Char8
+				sign = 1
 			endif
-			return String( units.slice( at ) )
-		endoperator
+			var result = String( )
+			readonly var data = result.__FillAscii( sign + head + ( used - 1 ) * 19 )
+			if sign = 1 then
+				std.sys.store( data, 45 as UInt8 )
+			endif
+			__BigWriteDigits( data, sign, parts[used - 1], head )
+			var at = sign + head
+			var k = used - 2
+			while k >= 0
+				readonly var part = parts[k]
+				__BigWriteDigits( data, at, part / 10000000000000000u, 3 )
+				std.sys.store( std.sys.offset( data, at + 3 ), __BigEightDigits( part / __BigTenToThe8 % __BigTenToThe8 ) )
+				std.sys.store( std.sys.offset( data, at + 11 ), __BigEightDigits( part % __BigTenToThe8 ) )
+				at += 19
+				k -= 1
+			wend
+			return result
+		endfunction
 	endclass
 endnamespace
 
