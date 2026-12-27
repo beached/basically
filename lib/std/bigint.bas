@@ -645,6 +645,73 @@ namespace std
 			endif
 		endfunction
 
+		' Room for capacity limbs on the heap, for a number that is already there.
+		' It grows by at least half, so that adding to a total over and over does
+		' not move it each time
+		private unsafe function __Reserve( capacity as Int64 )
+			Pre( capacity <= Int32.Max as Int64, "the BigInt is too large" )
+			if capacity <= room then
+				return
+			endif
+			readonly var larger = std.math.max( capacity, std.math.min( room as Int64 + room as Int64 / 2, Int32.Max as Int64 ) )
+			readonly var old = store.heap.data( )
+			readonly var data = __Allocate( larger )
+			copy_to_handle( std.sys.view( UInt64, old, __Size( ) ), data )
+			__Free( old )
+		endfunction
+
+		' The in place forms of add, subtract and multiply.  Each is FALSE, having
+		' changed nothing, when the result has to be a new number.  other is never
+		' self: the compiler gives an operator a copy when both sides are the same
+
+		unsafe function __TryAddInPlace( other as std.BigInt, other_negative as Boolean ) as Boolean
+			if room = 0 then
+				return false
+			endif
+			readonly var minus = count < 0
+			if minus = other_negative then
+				readonly var size = __Size( )
+				readonly var capacity = std.math.max( size, other.__Size( ) ) + 1
+				__Reserve( capacity )
+				var limbs = std.sys.mutable_view( UInt64, store.heap.data( ), capacity )
+				for i = size to capacity
+					limbs[i] = 0u
+				next
+				__BigAddAt( limbs, 0, std.sys.view( UInt64, other.__Data( ), other.__Size( ) ), 0, other.__Size( ) )
+				__Finish( store.heap.data( ), __BigLength( std.sys.view( UInt64, store.heap.data( ), capacity ), capacity ), minus )
+				return true
+			endif
+			' The larger magnitude is taken from, so it has to be this one
+			if __BigCompare( std.sys.view( UInt64, __Data( ), __Size( ) ), std.sys.view( UInt64, other.__Data( ), other.__Size( ) ) ) < 0 then
+				return false
+			endif
+			readonly var size = __Size( )
+			__BigSubtractAt( std.sys.mutable_view( UInt64, store.heap.data( ), size ), std.sys.view( UInt64, other.__Data( ), other.__Size( ) ), 0, other.__Size( ) )
+			readonly var length = __BigLength( std.sys.view( UInt64, store.heap.data( ), size ), size )
+			__Finish( store.heap.data( ), length, minus and length > 0 )
+			return true
+		endfunction
+
+		' Only for a factor of one limb, as a longer one cannot be done in place
+		unsafe function __TryMultiplyInPlace( other as std.BigInt ) as Boolean
+			if room = 0 or other.__Size( ) <> 1 then
+				return false
+			endif
+			readonly var minus = ( count < 0 ) <> ( other.count < 0 )
+			readonly var factor = other.__Limb( 0 )
+			readonly var size = __Size( )
+			__Reserve( size + 1 )
+			readonly var carry = __BigMultiplyAdd( std.sys.mutable_view( UInt64, store.heap.data( ), size ), factor, 0u )
+			var length = size
+			if carry <> 0u then
+				var limbs = std.sys.mutable_view( UInt64, store.heap.data( ), size + 1 )
+				limbs[size] = carry
+				length += 1
+			endif
+			__Finish( store.heap.data( ), length, minus )
+			return true
+		endfunction
+
 		function is_positive( ) as Boolean
 			return count > 0
 		endfunction
@@ -1262,6 +1329,48 @@ endoperator
 
 operator *( of T )( lhs as T, rhs as std.BigInt ) as std.BigInt where __IsBigSource( T )
 	return std.BigInt( lhs ).__Multiply( rhs )
+endoperator
+
+' These replace the prelude's, which always build a new number, to reuse the
+' room that the left side has
+
+operator +=( lhs as std.BigInt mutable, rhs as std.BigInt ) precedence 15
+	if not lhs.__TryAddInPlace( rhs, rhs.is_negative( ) ) then
+		lhs = lhs + rhs
+	endif
+endoperator
+
+operator +=( of T )( lhs as std.BigInt mutable, rhs as T ) precedence 15 where __IsBigSource( T )
+	readonly var other = std.BigInt( rhs )
+	if not lhs.__TryAddInPlace( other, other.is_negative( ) ) then
+		lhs = lhs + other
+	endif
+endoperator
+
+operator -=( lhs as std.BigInt mutable, rhs as std.BigInt ) precedence 15
+	if not lhs.__TryAddInPlace( rhs, not rhs.is_negative( ) ) then
+		lhs = lhs - rhs
+	endif
+endoperator
+
+operator -=( of T )( lhs as std.BigInt mutable, rhs as T ) precedence 15 where __IsBigSource( T )
+	readonly var other = std.BigInt( rhs )
+	if not lhs.__TryAddInPlace( other, not other.is_negative( ) ) then
+		lhs = lhs - other
+	endif
+endoperator
+
+operator *=( lhs as std.BigInt mutable, rhs as std.BigInt ) precedence 15
+	if not lhs.__TryMultiplyInPlace( rhs ) then
+		lhs = lhs * rhs
+	endif
+endoperator
+
+operator *=( of T )( lhs as std.BigInt mutable, rhs as T ) precedence 15 where __IsBigSource( T )
+	readonly var other = std.BigInt( rhs )
+	if not lhs.__TryMultiplyInPlace( other ) then
+		lhs = lhs * other
+	endif
 endoperator
 
 operator /( lhs as std.BigInt, rhs as std.BigInt ) as std.BigInt
