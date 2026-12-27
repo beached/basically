@@ -470,12 +470,17 @@ namespace daw::basically::parser::detail {
 		while( true ) {
 			skip_newlines( lex_parts );
 			auto const before_arg = lex_parts;
-			// ...name passes a pack's arguments on
+			// ...name passes a pack's arguments on, and ...expression is the
+			// expression for each of them
 			if( lex_parts.size( ) > 3 and lex_parts[0].type == LexTypes::Dot and
 			    lex_parts[1].type == LexTypes::Dot and lex_parts[2].type == LexTypes::Dot ) {
 				lex_parts.remove_prefix( 3 );
-				args.push_back( daw::make_unique<ast::ASTNodeExpressionPackForward>(
-				  expect_identifier( lex_parts, "Expected a pack's name after ..." ) ) );
+				auto expr = parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
+				if( auto const *id = dynamic_cast<ast::ASTNodeIdentifier const *>( expr.get( ) ); id ) {
+					args.push_back( daw::make_unique<ast::ASTNodeExpressionPackForward>( id->identifier_name ) );
+				} else {
+					args.push_back( daw::make_unique<ast::ASTNodeExpressionPackExpand>( std::move( expr ) ) );
+				}
 			} else {
 				args.push_back(
 				  parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state ) );

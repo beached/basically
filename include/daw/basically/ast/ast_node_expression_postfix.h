@@ -228,14 +228,9 @@ namespace daw::basically::ast {
 			                    ast::to_json( callee ), ast::to_json( params ) );
 		}
 
-		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			if( object_call ) {
-				// Checking moved the callee and the arguments to it
-				return object_call->clone( );
-			}
-			return daw::make_unique<ASTNodeExpressionCall>( clone_node( callee ),
-			                                                postfix_impl::clone_all( params ) );
-		}
+		/// In src/daw/basically/ast/pack_expansion.cpp, as passing a pack on
+		/// changes the arguments
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override;
 
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;

@@ -77,6 +77,9 @@ namespace daw::basically::ast {
 		/// Whether a FOREACH uses the pack, so its arguments are values in the
 		/// function
 		bool has_foreach = false;
+		/// How many times the pack's name has been replaced by an argument, to
+		/// find a ...expression that does not use it
+		std::size_t element_uses = 0;
 		/// For a pack that is only passed on or counted: the arguments that are
 		/// literals, by position, and null for the others.  Passing the pack on
 		/// passes a literal itself, so the function that takes it gives it its

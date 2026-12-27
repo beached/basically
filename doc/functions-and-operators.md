@@ -120,6 +120,7 @@ endfunction
 * `foreach value in name` runs its body for each argument in order, with `value` having that argument's type.  The body is copied for each argument when compiling, so each copy can use what its argument's type has, e.g. with `switch typeof( value )`
 * `name.size( )` is the number of arguments
 * `...name` as an argument passes the pack on: its arguments become the call's, each with its own type
+* `...expression` as an argument, where the expression uses the pack's name, is an argument for each of the pack's, in order, with the name standing for that one.  For a pack of `a` and `b`, `T( ...Parse( state, args ) )` is `T( Parse( state, a ), Parse( state, b ) )`.  They are arguments like any others, so they are evaluated left to right.  `args.size( )` in the expression is still the number of them, and a numeric literal in the pack is a value with its own type, as in a `foreach`
 * A numeric literal in a pack that is only passed on or counted stays a literal, so the function that finally takes it gives it its type, as if it were written in that call: `1` passed on to an `Int32` parameter is an `Int32`, and `300` passed on to a `UInt8` one does not fit.  The function is made for each such literal's value.  When a `foreach` uses the pack, its arguments are values with their own types, so `1` is an `Int64` there
 * `break` and `continue` work in a `foreach` over a pack as in any loop: `continue` goes on to the next argument and `break` skips the rest
 * Member functions and constructors can have packs

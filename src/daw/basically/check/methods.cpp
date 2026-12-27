@@ -924,6 +924,10 @@ namespace daw::basically::check::detail {
 			                   "function",
 			                   p->pack, p->pack ) );
 		}
+		if( dynamic_cast<ASTNodeExpressionPackExpand *>( &e ) ) {
+			// Copying a function with a pack for a call replaces its own
+			fail( "...expression expands a pack, but this function has none" );
+		}
 		if( auto *p = dynamic_cast<ASTNodeExpressionBracketed *>( &e ); p ) {
 			return check_expr( *p->expression, hint );
 		}

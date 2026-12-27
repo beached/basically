@@ -12,6 +12,7 @@
 #include "daw/basically/ast/ast_node_block.h"
 #include "daw/basically/ast/ast_node_expression_function_call.h"
 #include "daw/basically/ast/ast_node_expression_operator_builtin_assignment.h"
+#include "daw/basically/ast/ast_node_expression_pack_expand.h"
 #include "daw/basically/ast/ast_node_expression_pack_forward.h"
 #include "daw/basically/ast/ast_node_expression_postfix.h"
 #include "daw/basically/ast/ast_node_expression_type_ops.h"
@@ -54,11 +55,30 @@ namespace daw::basically::ast {
 		}
 
 		/// The arguments of a call, with ...pack replaced by the pack's arguments
+		/// and ...expression by a copy of the expression for each, in order
 		[[nodiscard]] daw::vector<ASTNodeExpressionPtr>
 		clone_arguments( daw::vector<ASTNodeExpressionPtr> const &params ) {
 			auto result = daw::vector<ASTNodeExpressionPtr>( );
-			auto const *x = current_expansion;
+			auto *x = current_expansion;
 			for( auto const &p : params ) {
+				auto const *expand = dynamic_cast<ASTNodeExpressionPackExpand const *>( p.get( ) );
+				if( expand and x and not x->pack.empty( ) ) {
+					// The arguments are values in the function, as in a FOREACH
+					x->has_foreach = true;
+					auto saved_variable = std::exchange( x->variable, x->pack );
+					auto saved_element = std::move( x->element );
+					for( std::size_t n = 0; n < x->count; ++n ) {
+						x->element = pack_element( x->pack, n );
+						auto const uses = x->element_uses;
+						result.push_back( clone_node( expand->expression ) );
+						if( x->element_uses == uses ) {
+							impl::do_error( std::format( "An argument ...expression has to use the pack {}", x->pack ) );
+						}
+					}
+					x->variable = std::move( saved_variable );
+					x->element = std::move( saved_element );
+					continue;
+				}
 				auto const *forward = dynamic_cast<ASTNodeExpressionPackForward const *>( p.get( ) );
 				if( forward and x and forward->pack == x->pack ) {
 					for( std::size_t n = 0; n < x->count; ++n ) {
@@ -252,6 +272,7 @@ namespace daw::basically::ast {
 		if( auto const *x = current_expansion; x ) {
 			// In a FOREACH body copied for the pack, its variable is the argument
 			if( not x->variable.empty( ) and identifier_name == x->variable ) {
+				++current_expansion->element_uses;
 				return daw::make_unique<ASTNodeIdentifier>( x->element );
 			}
 			if( identifier_name == x->pack ) {
@@ -261,6 +282,14 @@ namespace daw::basically::ast {
 			}
 		}
 		return daw::make_unique<ASTNodeIdentifier>( identifier_name );
+	}
+
+	daw::unique_ptr<ASTNode> ASTNodeExpressionCall::clone( ) const {
+		if( object_call ) {
+			// Checking moved the callee and the arguments to it
+			return object_call->clone( );
+		}
+		return daw::make_unique<ASTNodeExpressionCall>( clone_node( callee ), clone_arguments( params ) );
 	}
 
 	daw::unique_ptr<ASTNode> ASTNodeExpressionMethodCall::clone( ) const {
@@ -526,6 +555,11 @@ namespace daw::basically::ast {
 		auto *block = dynamic_cast<ASTNodeBlock *>( result.get( ) );
 		(void)result.release( );
 		return daw::unique_ptr<ASTNodeBlock>( block );
+	}
+
+	llvm::Value *ASTNodeExpressionPackExpand::generate_code( compile::generate_code_state & ) const {
+		// The checking pass does not allow one that copying did not replace
+		impl::do_error( "...expression was not replaced" );
 	}
 
 	llvm::Value *ASTNodeExpressionPackForward::generate_code( compile::generate_code_state & ) const {
