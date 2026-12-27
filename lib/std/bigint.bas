@@ -88,15 +88,18 @@ endfunction
 ' far as it goes
 function __BigAddAt( target as MutableView( of UInt64[] ), at as Int64, source as UInt64[], sourceFrom as Int64, count as Int64 )
 	var carry = 0u
-	var i = 0
-	while i < count or carry <> 0u
-		var sum = ( target[at + i] as UInt128 ) + ( carry as UInt128 )
-		if i < count then
-			sum += source[sourceFrom + i] as UInt128
-		endif
+	for i = 0 to count
+		readonly var sum = ( target[at + i] as UInt128 ) + ( source[sourceFrom + i] as UInt128 ) + ( carry as UInt128 )
 		target[at + i] = UInt64.from_wrapped( sum )
 		carry = UInt64.from_wrapped( sum >> 64 )
-		i += 1
+	next
+	var k = at + count
+	while carry <> 0u
+		target[k] = target[k].add_wrapped( 1u )
+		if target[k] <> 0u then
+			carry = 0u
+		endif
+		k += 1
 	wend
 endfunction
 
@@ -1514,6 +1517,118 @@ unsafe function __BigDecimalOf( limbs as UInt64[], from as Int64, count as Int64
 	return result
 endfunction
 
+' Reading.  The digits are first put into chunks of 19, each a UInt64, and a
+' long number is split into two runs of chunks: its value is
+' high * 10 ** s + low, s being the digits of the low run, which is
+' ( ( high * 5 ** s ) << s ) + low.  So only multiplying is needed, and by a
+' number 30% shorter than 10 ** s.  The powers of 5 that are needed come by
+' squaring this one, of this many chunks
+const __BigParseSplitFrom = 128
+' Up to this many chunks, about 19,000 digits, are read one at a time, which is
+' quicker than splitting while the multiply is what it is
+const __BigParseBasicUpTo = 1024
+' 5 ** 19, the largest power of 5 to the 19 that a limb holds
+const __BigFiveTo19 = 19073486328125u
+
+' 5 ** ( 19 * __BigParseSplitFrom ), which is where the first power is
+function __BigBuildParsePower( ) as UInt64[]
+	var power as UInt64[]
+	power.append( 1u )
+	for i = 0 to __BigParseSplitFrom
+		var carry = 0u
+		for j = 0 to power.size( )
+			readonly var value = ( power[j] as UInt128 ) * ( __BigFiveTo19 as UInt128 ) + ( carry as UInt128 )
+			power[j] = UInt64.from_wrapped( value )
+			carry = UInt64.from_wrapped( value >> 64 )
+		next
+		if carry <> 0u then
+			power.append( carry )
+		endif
+	next
+	return power
+endfunction
+
+const __BigParsePower = __BigBuildParsePower( )
+
+' The value of count chunks from from on, lowest first, one chunk at a time
+function __BigParseBasic( chunks as UInt64[], from as Int64, count as Int64 ) as UInt64[]
+	' Each chunk adds at most one limb
+	var result = UInt64[count]
+	var used = 0
+	var i = count - 1
+	while i >= 0
+		readonly var carry = __BigMultiplyAdd( result.mutable_view( 0, used ), 10000000000000000000u, chunks[from + i] )
+		if carry <> 0u then
+			result[used] = carry
+			used += 1
+		endif
+		i -= 1
+	wend
+	while result.size( ) > used
+		_ = result.pop( )
+	wend
+	return result
+endfunction
+
+' The value of count chunks from from on.  powers[t] is
+' 5 ** ( 19 * __BigParseSplitFrom * 2 ** t )
+function __BigParseOf( chunks as UInt64[], from as Int64, count as Int64, powers as UInt64[][] ) as UInt64[]
+	if count <= __BigParseBasicUpTo then
+		return __BigParseBasic( chunks, from, count )
+	endif
+	var t = 0
+	while ( ( __BigParseSplitFrom * 2 ) << t ) < count
+		t += 1
+	wend
+	readonly var split = __BigParseSplitFrom << t
+	readonly var low = __BigParseOf( chunks, from, split, powers )
+	readonly var high = __BigParseOf( chunks, from + split, count - split, powers )
+	if high.size( ) = 0 then
+		return low
+	endif
+
+	var product = UInt64[high.size( ) + powers[t].size( )]
+	readonly var length = __BigMultiply( product.mutable_view( ), high, powers[t] )
+	' Shifted left by the digits of the low run, which the low run is below
+	readonly var shift = split * 19
+	readonly var whole = shift / 64
+	readonly var bits = shift % 64
+	var result = UInt64[length + whole + 2]
+	for i = 0 to length
+		result[i + whole] |= product[i] << bits
+		if bits <> 0 then
+			result[i + whole + 1] = product[i] >> ( 64 - bits )
+		endif
+	next
+	__BigAddAt( result.mutable_view( ), 0, low, 0, low.size( ) )
+	while result.size( ) > 0 and result[result.size( ) - 1] = 0u
+		_ = result.pop( )
+	wend
+	return result
+endfunction
+
+' The value of the chunks, lowest first
+function __BigParse( chunks as UInt64[] ) as UInt64[]
+	var powers as UInt64[][]
+	if chunks.size( ) > __BigParseBasicUpTo then
+		var first = UInt64[__BigParsePower.size( )]
+		for i = 0 to first.size( )
+			first[i] = __BigParsePower[i]
+		next
+		powers.append( first )
+		while ( __BigParseSplitFrom << powers.size( ) ) < chunks.size( )
+			readonly var last = powers.size( ) - 1
+			var square = UInt64[2 * powers[last].size( )]
+			__BigSquareInto( square.mutable_view( ), 0, powers[last], 0, powers[last].size( ) )
+			while square[square.size( ) - 1] = 0u
+				_ = square.pop( )
+			wend
+			powers.append( square )
+		wend
+	endif
+	return __BigParseOf( chunks, 0, chunks.size( ), powers )
+endfunction
+
 ' A number's decimal digits, ready to be written: used limbs of width digits
 ' each, lowest first, of which only the top one can be short
 class __BigDecimalText
@@ -2212,8 +2327,8 @@ namespace std
 
 		' Reads a number in base 10, with a - when it is negative, that starts at
 		' units[start], as std.numeric.from_chars does.  One with more than
-		' max_digits digits is out_of_range, as reading takes time that grows with
-		' the square of them.  self is only changed when the number is parsed
+		' max_digits digits is out_of_range, as reading takes time that grows
+		' faster than their number.  self is only changed when the number is parsed
 		unsafe function from_chars( units, start as Int64 = 0, max_digits as Int64 = 100000 ) as std.numeric.ParseResult
 			Pre( start >= 0 and start <= units.size( ), "start {} out of range for size {}", start, units.size( ) )
 			var first = start
@@ -2238,31 +2353,26 @@ namespace std
 			if last - first > max_digits then
 				return std.numeric.ParseResult( last - start, std.numeric.ParseResult.out_of_range )
 			endif
-			' 19 digits at a time, as many as always fit in a UInt64
-			' Each part adds at most one limb
-			var result = UInt64[( last - first ) / 19 + 1]
-			var used = 0
-			var at = first
-			while at < last
+			' 19 digits at a time, as many as always fit in a UInt64, from the
+			' end, so that only the highest chunk is short
+			var chunks = UInt64[( last - first + 18 ) / 19]
+			var end_of_chunk = last
+			for i = 0 to chunks.size( )
 				var part = 0u
-				var scale = 1u
-				readonly var end_of_part = std.math.min( at + 19, last )
-				while at < end_of_part
+				for at = std.math.max( end_of_chunk - 19, first ) to end_of_chunk
 					part = part * 10u + ( ( units[at] as UInt8 ) - ( 48 as UInt8 ) ) as UInt64
-					scale = scale * 10u
-					at += 1
-				wend
-				readonly var carry = __BigMultiplyAdd( result.mutable_view( 0, used ), scale, part )
-				if carry <> 0u then
-					result[used] = carry
-					used += 1
-				endif
-			wend
+				next
+				chunks[i] = part
+				end_of_chunk -= 19
+			next
+			readonly var result = __BigParse( chunks )
+			' Leading zeros leave chunks that are not limbs
+			readonly var used = __BigLength( result, result.size( ) )
 			if room <> 0 then
 				__Free( store.heap.data( ) )
 				room = 0
 			endif
-			__Finish( std.sys.handle_to( result ), used, minus and used > 0 )
+			__Finish( std.sys.handle_of( result ), used, minus and used > 0 )
 			return std.numeric.ParseResult( last - start, std.numeric.ParseResult.parsed )
 		endfunction
 

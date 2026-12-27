@@ -4,6 +4,7 @@
 ' OUTPUT: large: 24
 ' OUTPUT: toom: 4
 ' OUTPUT: to_chars: 6
+' OUTPUT: parsed: 4
 
 import std.bigint
 
@@ -164,10 +165,45 @@ function ToChars( )
 	std.io.println( "to_chars: {}", checked )
 endfunction
 
+' Long enough to be read by splitting: all nines, zeros in the lower part, and
+' zeros in front
+function Parsed( )
+	var checked = 0
+	var value = std.BigInt( )
+	readonly var power = std.BigInt( 10 ).pow( 60000 )
+
+	_ = std.numeric.from_chars( Nines( 60000 ), value )
+	if value = power - 1 then
+		checked += 1
+	endif
+	var units = Char8[60001]
+	for i = 0 to units.size( )
+		units[i] = 48 as Char8
+	next
+	units[0] = 49 as Char8
+	_ = std.numeric.from_chars( units, value )
+	if value = power then
+		checked += 1
+	endif
+	units[0] = 48 as Char8
+	units[60000] = 55 as Char8
+	_ = std.numeric.from_chars( units, value )
+	if value = 7 then
+		checked += 1
+	endif
+	units[60000] = 48 as Char8
+	_ = std.numeric.from_chars( units, value )
+	if value = 0 then
+		checked += 1
+	endif
+	std.io.println( "parsed: {}", checked )
+endfunction
+
 function Main( )
 	PowersOfTen( )
 	RoundTrips( )
 	Large( )
 	Toom( )
 	ToChars( )
+	Parsed( )
 endfunction
