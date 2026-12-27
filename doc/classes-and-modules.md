@@ -20,7 +20,7 @@
 * A class can also have `const`s and [`alias`es](#aliases-in-classes)
 * Class functions with the same identifier as the type are constructors
   * `Point( 1, 2 )` makes a `Point`.  The member variables' initializers run first, in declaration order, then the constructor
-  * A class that declares no constructors gets an implicit one that takes no arguments.  A class that declares any has only those
+  * A class that declares no constructors gets an implicit constructor that takes no arguments.  If it is not a `layout union`, has at least one member variable, and all of its member variables are `public`, it also gets an implicit memberwise constructor taking one argument per member in declaration order (initializing `readonly` members as well).  This implicit memberwise constructor does not participate in `as` conversions.  A class that declares any constructor has only those
   * `var p as Point`, and a member variable with no initializer, use the constructor that takes no arguments; it is an error when there is none
   * Copying always copies each member variable, and runs no other code, so `Point( p )` is always a copy.  Moving an object copies its bytes and runs no code
   * A class that holds a `Handle`, or a member or array of a class that cannot be copied, can only be moved (see [Value and Lifetime Model](language.md#value-and-lifetime-model)).  A copy that is not a move is a compile error that says why the value is not moved, e.g. it is used again later, or it is a member.  Read-only and `mutable` parameters, `foreach` over an array of them, `pop` and `take` need no copy

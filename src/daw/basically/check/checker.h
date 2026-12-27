@@ -79,6 +79,8 @@ namespace daw::basically::check::detail {
 		/// The CATCH blocks being checked, innermost last, for THROW without a
 		/// value
 		std::vector<ASTNodeCatch const *> catches{ };
+		/// Depth of enclosing TRY bodies, where musttail cannot bypass CATCH
+		std::size_t try_depth = 0;
 	};
 
 	[[nodiscard]] inline bool is_one_of( std::string_view name,
@@ -545,7 +547,8 @@ namespace daw::basically::check::detail {
 		bool resolve_constructor( class_info &ci,
 		                          std::vector<ASTNodeExpression *> const &args,
 		                          ASTNodeStatementFunctionUser const *&target,
-		                          daw::vector<ast::TypeArgument> const &type_args = daw::vector<ast::TypeArgument>( ) );
+		                          daw::vector<ast::TypeArgument> const &type_args = daw::vector<ast::TypeArgument>( ),
+		                          bool *memberwise = nullptr );
 		/// A call of a member function, on an object or on self
 		[[nodiscard]] ASTNodeStatementFunctionUser *
 		resolve_method( class_info &ci, std::string const &name,
@@ -650,6 +653,7 @@ namespace daw::basically::check::detail {
 		/// argument when it names a type
 		[[nodiscard]] TypePtr reflected_type( ASTNodeExpression &arg, std::string_view query );
 		[[nodiscard]] std::uint64_t type_alignment( TypePtr t );
+		[[nodiscard]] std::uint64_t type_size( TypePtr t );
 		/// Whether a type has a member variable or member function, or an
 		/// array a method, of that name that can be used here
 		[[nodiscard]] bool has_reflected_member( TypePtr t, std::string_view name );
@@ -987,7 +991,8 @@ namespace daw::basically::check::detail {
 				}
 				auto const *ci = self.class_of( t );
 				if( not ci or not ci->decl->generic or ci->decl->generic->name != pattern.identifier or
-				    ci->decl->type_bindings.size( ) != pattern.type_args.size( ) ) {
+				    ci->decl->generic->type_params.size( ) != pattern.type_args.size( ) or
+				    ci->decl->type_bindings.size( ) < pattern.type_args.size( ) ) {
 					return false;
 				}
 				for( std::size_t n = 0; n < pattern.type_args.size( ); ++n ) {
@@ -1175,6 +1180,10 @@ namespace daw::basically::check::detail {
 		/// Whether lanes can be loaded from and stored to t: an array or a fixed
 		/// array with one size
 		[[nodiscard]] static bool holds_lanes( TypePtr t );
+		/// Element type of a 1-D array, 1-D fixed array, or contiguous view that
+		/// can supply (or, when for_store is true, receive) SIMD lanes; nullptr
+		/// otherwise
+		[[nodiscard]] TypePtr lane_source_element( TypePtr t, bool for_store );
 		TypePtr check_vector_construct( ASTNodeExpressionFunctionCall &call, TypePtr t );
 		/// std.simd.shuffle( v, lanes... ) or shuffle( a, b, lanes... ): a vector of
 		/// the given lanes, which are constants
@@ -1182,6 +1191,12 @@ namespace daw::basically::check::detail {
 		/// std.compile.read_file( T, path {, endian} ): embeds a file's contents
 		/// at compile time into read-only data
 		TypePtr check_compile_read_file( ASTNodeExpressionFunctionCall &call );
+		/// std.make_dispatch_table( h0, h1, ... ) /
+		/// std.make_dispatch_table_with_default( fallback, h0, h1, ... ):
+		/// creates a non-escaping local dispatch table of macro lambdas
+		TypePtr check_make_dispatch_table( ASTNodeExpressionFunctionCall &call, bool with_default );
+		/// d( index, args... ): checks a dispatch table call
+		TypePtr check_dispatch_call( class_info &ci, ASTNodeExpressionMethodCall &m );
 		/// Whether an expression is a std.compile.read_file call
 		[[nodiscard]] static bool is_embedded_file( ASTNodeExpression const &e );
 		/// An operator with a vector operand: each lane is combined with the
@@ -1451,6 +1466,9 @@ namespace daw::basically::check::detail {
 		[[nodiscard]] ASTNodeExpressionPtr integer_type_call( TypePtr t, std::string_view name,
 		                                                      daw::vector<ASTNodeExpressionPtr> &params,
 		                                                      ASTNode const &where );
+		[[nodiscard]] ASTNodeExpressionPtr enum_try_from_call( TypePtr t,
+		                                                       daw::vector<ASTNodeExpressionPtr> &params,
+		                                                       ASTNode const &where );
 		/// x.algebraic_add( y ), and so on, of floating point numbers and vectors
 		/// of them, which are functions of the prelude called with x and y
 		TypePtr check_float_method( ASTNodeExpressionMethodCall &m, TypePtr t );
@@ -1471,9 +1489,18 @@ namespace daw::basically::check::detail {
 		};
 		std::map<std::pair<ASTNodeExpression const *, TypePtr>, checked_expression> checked_expressions{ };
 		TypePtr check_expr( ASTNodeExpression &e, TypePtr hint );
-		/// std.optimization.noinline( e ): e has to call a function, and the
-		/// mark moves to the node that makes the call
+		/// std.optimization.noinline( e ) / std.optimization.inline( e ): e has to
+		/// call a function, and the mark moves to the node that makes the call
 		void mark_noinline_call( ASTNodeExpression &e );
+		/// TAIL_RETURN call: verifies caller/callee compatibility and moves the
+		/// musttail mark to the call node
+		void check_musttail_call( ASTNodeExpression &e );
+		struct musttail_call_site {
+			ASTNodeStatementFunctionUser const *caller;
+			ASTNodeStatementFunctionUser const *callee;
+			impl::source_location where;
+		};
+		std::vector<musttail_call_site> musttail_calls{ };
 		/// A Handle is unsafe: it can only be used in an UNSAFE function
 		void require_unsafe_for( TypePtr t ) const;
 		// ************************************************************
@@ -1534,6 +1561,11 @@ namespace daw::basically::check::detail {
 		/// SWITCH on an ENUM: without a DEFAULT, the CASEs must have all of its
 		/// values, so that adding one shows each SWITCH that needs it
 		void check_switch_enum( ASTNodeStatementSwitch &sw, TypePtr t );
+		void check_switch_variant( ASTNodeStatementSwitch &sw, class_info &ci );
+		/// The IS that is the whole condition of an IF, the only place where
+		/// it can bind a payload
+		ASTNodeExpression const *binding_allowed = nullptr;
+		[[nodiscard]] std::optional<std::size_t> find_alternative( class_info &ci, std::string_view name );
 		void check_switch( ASTNodeStatementSwitch &sw );
 		/// A SWITCH on a constant whose CASEs are all constants: the CASE is
 		/// chosen when compiling, after all of them are checked, and only it is
@@ -2028,8 +2060,12 @@ namespace daw::basically::check::detail {
 						  dynamic_cast<ASTNodeExpressionIndex const *>( strip_brackets( &*args[n] ) ) != nullptr;
 						for( auto const &prev : mutated ) {
 							if( expressions_may_alias( prev.root, prev.expr, r, &*args[n] ) ) {
-								// swap( a[i], a[j] ) is an intrinsic that only swaps two elements in place
-								if( target->intrinsic == "swap" and is_index and prev.is_index and not prev.is_self ) {
+								// swap( a[i], a[j] ) and std.swap( a[i], a[j] ) swap two elements in place
+								bool const is_swap_fn =
+								  target->intrinsic == "swap" or
+								  ( ast::is_prelude( target->file ) and
+								    ( target->name == "std.swap" or target->name == "swap" ) );
+								if( is_swap_fn and is_index and prev.is_index and not prev.is_self ) {
 									continue;
 								}
 								fail( prev.is_self

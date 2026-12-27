@@ -12,12 +12,15 @@
 - [Indexing](#indexing)
 - [Callable Objects](#callable-objects)
 - [Lambdas](#lambdas)
+- [Dispatch Tables](#dispatch-tables)
 
 ---
 
 ## Functions
+* Function and constructor arguments are evaluated left to right, in parameter order
 * `noinline function` keeps a function from being inlined into its callers, at every `-O` level.  It applies to functions, methods, constructors, destructors and `operator`s, after `private` or `public` and before `unsafe`: `private noinline unsafe function f( )`.  It cannot be used on a `macro`, which is always expanded, or on a `declare function`, which has no body
-* `std.optimization.noinline( f( x ) )` keeps one call from being inlined, and gives its result.  It is built into the compiler, not a function, and takes one call of a function, method, constructor or lambda.  Calls within its arguments are not affected.  An `alias opt = std.optimization` shortens it
+* `std.optimization.noinline( f( x ) )` keeps one call from being inlined, and `std.optimization.inline( f( x ) )` forces one call to be inlined, giving its result.  Both are built into the compiler, not functions, and take one call of a function, method, constructor or lambda.  Calls within their arguments are not affected, and `std.optimization.inline` cannot call a `noinline` function.  An `alias opt = std.optimization` shortens them
+* `tail_return f( x )` guarantees a tail call (LLVM `musttail`) at every `-O` level, including `-O0`, so deep tail recursion and dispatch loops do not grow the stack even in debug builds.  It works for both value-returning and void functions or methods: caller and callee must have the exact same return type and throwing behavior, and the caller cannot have a `Post` contract, an enclosing `try` block, live locals with destructors, or pass a local variable to a `mutable` parameter.  `tail_return` cannot be combined with `std.optimization.inline` or call a `macro`.  `tail_return` is a keyword, so it cannot be a name
 * Neither makes a call happen: the optimizer can still remove a call whose result is not used, or work out one whose arguments are constants
 * `macro square( x as Int32 ) as Int32` … `endmacro` expands the checked body at every call, even with `-O0` or `-fno-inline`.  Methods can also use `macro`.  Normal parameter rules apply, including `mutable`.  Arguments are evaluated once, and what is declared inside is private to the macro and is cleaned up when it ends, as with a function.  Put `private`, `public` and `unsafe` before `macro`.  A cycle of calls through only macros cannot be expanded.  `Main` cannot be a macro.  `macro` and `endmacro` are keywords, so they cannot be names
 * The library's functions and methods have snake_case names, e.g. `std.io.read_text`.  Its types have PascalCase names, e.g. `Optional`, `std.io.File` and `std.numeric.ParseResult`.  `Main` starts with a capital too
@@ -277,3 +280,48 @@ function Main( ) as Int32
 	return 0
 endfunction
 ```
+
+## Dispatch Tables
+`std.make_dispatch_table( h0, h1, ... )` and `std.make_dispatch_table_with_default( fallback, h0, h1, ... )` build a local, hygienic computed-goto dispatch table from `macro(...) ... endmacro` lambdas.  Calling `d( index )` or `d( index, args... )` lowers to a static `blockaddress` jump table and LLVM `indirectbr` with every handler macro expanded inline into its own basic block:
+
+```basic
+function RunVM( code as UInt8[] ) as Int64
+	var pc = 0
+	var acc = 0
+	var d = std.make_dispatch_table_with_default(
+		macro( ) as Boolean
+			return false          ' unknown opcode halts
+		endmacro,
+		macro( ) as Boolean
+			acc = acc + 1
+			pc = pc + 1
+			return true
+		endmacro,
+		macro( ) as Boolean
+			acc = acc - 1
+			pc = pc + 1
+			return true
+		endmacro
+	)
+	while d( code[pc] )
+	wend
+	return acc
+endfunction
+```
+
+### What Is Supported
+* **Positional `0..N-1` indexing**: `index` may be any signed or unsigned integer (`Int8`..`Int128`, `UInt8`..`UInt128`) or a contiguous `enum` whose enumerators are `0..M-1`.  Without a default handler, `M` must be `<= N`.
+* **Bounds checking and fallback**:
+  * `std.make_dispatch_table` traps with a precondition violation (`dispatch.index`) when `index < 0` or `index >= N`.  The check lives in the caller's context, so LLVM elides it when provably in range (e.g., `code[pc] & ( 3 as UInt8 )` for 4 handlers, or `UInt8` for 256 handlers).
+  * `std.make_dispatch_table_with_default( fallback, h0, h1, ... )` branches out-of-range indices to `fallback` instead of trapping.  `fallback` takes the same forwarded arguments and returns the same type as the positional handlers.
+* **Uniform handler signatures**: All handlers in a dispatch call (including the default handler, if any) must resolve to the exact same parameter types, `mutable` qualifiers, and return type (all void, or all the same scalar or object type `T`).  `return` inside a handler exits only that handler invocation, preserving macro hygiene; locals created inside a handler are destroyed before dispatching to the next handler.
+* **Forwarded arguments**: `d( index, arg1, arg2, ... )` evaluates `arg1, arg2, ...` once before branching (applying built-in widening and user-defined implicit `operator as` conversions once) and forwards them to the selected handler.  `mutable` parameters and untyped/generic macro parameters are supported.
+* **Per-handler `indirectbr` loop lowering**: When `d( ... )` is the sole body statement of `while cond ... wend` or `loop ... endloop`, or the condition of an empty-body `while d( ... ) wend` (with `Boolean`-returning handlers), the compiler emits an independent `indirectbr` at the end of every handler block — matching GCC's computed-goto codegen so each opcode gets its own indirect branch predictor slot.  A halt arm (`running = false` or `return false`) constant-folds directly to the loop exit.
+* **Captures, `self`, exceptions, and nesting**: Handlers capture enclosing locals and `self` by reference without heap allocation.  Throwing from a handler inside `try`..`catch` runs normal RAII cleanup.  Dispatch tables may be nested (including nested dispatch loops), placed inside named `macro` functions, or passed as read-only parameters to non-escaping generic helper functions.
+
+### Boundaries and What Is Not Supported
+* **`macro` lambdas only**: Every handler must be a `macro(...) ... endmacro` lambda (inline or a local macro variable).  Regular `function(...)` lambdas, named functions, and callable class objects are rejected.  `std.make_dispatch_table` requires at least 1 handler; `std.make_dispatch_table_with_default` requires a fallback plus at least 1 positional handler.
+* **Non-escaping and non-copyable**: Because jump tables hold function-local `blockaddress` targets and borrow captured locals, a dispatch table cannot be copied, returned from a function, declared `const`, thrown, or stored in a `std.Box`, array, or escaping class.  It can only be created inside a function.
+* **No sparse/non-contiguous `enum` keys**: Enum indices must have contiguous values `0..M-1` (use `switch` for sparse keys or strings).
+* **No `tail_return` or `std.optimization.inline`/`noinline`**: `tail_return d( ... )` and `std.optimization.inline( d( ... ) )` / `noinline( d( ... ) )` are compile errors, since a dispatch table expands via `indirectbr` rather than a call.
+* **Very large tables (`N >= 256`) in loops**: Per-handler `indirectbr` creates $O(N^2)$ CFG edges in LLVM IR inside a dispatch loop; for very large handler counts, keep handler bodies lean or prefer `tail_return` if compile time becomes noticeable.

@@ -701,6 +701,7 @@ namespace daw::basically::ast {
 		auto *entry = llvm::BasicBlock::Create( ctx, "entry", fn );
 		b.SetInsertPoint( entry );
 		b.SetCurrentDebugLocation( llvm::DebugLoc( ) );
+		state.debug_begin_entry( fn, f.line, f.file );
 
 		auto call_args = std::vector<llvm::Value *>( );
 		auto contract_args = std::vector<llvm::Value *>( );
@@ -843,6 +844,7 @@ namespace daw::basically::ast {
 		} else {
 			b.CreateRetVoid( );
 		}
+		state.debug_end_function( );
 	}
 } // namespace daw::basically::ast
 

@@ -6,6 +6,7 @@
 // Official repository: https://github.com/beached/basically
 //
 
+#include "daw/basically/ast/payload_binding.h"
 #include "daw/basically/ast/ast_node_statement_const.h"
 #include "daw/basically/ast.h"
 #include "daw/basically/compile.h"
@@ -158,6 +159,12 @@ namespace daw::basically::compile {
 				if( dynamic_cast<ast::ASTNodeStatementConst const *>( id->declaration ) ) {
 					return nullptr;
 				}
+				// A payload binding is part of the VARIANT
+				if( auto const binding = ast::as_payload_binding( id->declaration ); binding.source ) {
+					if( auto const *root = root_variable( *binding.source ); root ) {
+						return root;
+					}
+				}
 				return id->declaration;
 			}
 			if( auto const *ix = dynamic_cast<ast::ASTNodeExpressionIndex const *>( &e );
@@ -309,7 +316,8 @@ namespace daw::basically::compile {
 				return false;
 			}
 			auto const &ci = it->second;
-			if( ci.is_mutable_view or ( ci.is_lambda and not ci.captures.empty( ) ) ) {
+			if( ci.is_mutable_view or ci.is_dispatch_table or
+			    ( ci.is_lambda and not ci.captures.empty( ) ) ) {
 				return false;
 			}
 			return std::all_of( ci.members.begin( ), ci.members.end( ), [&]( auto const *m ) {
@@ -420,8 +428,10 @@ namespace daw::basically::compile {
 	llvm::Value *generate_code_state::call(
 	  ast::ASTNodeStatementFunctionUser const &f,
 	  std::vector<ast::ASTNodeExpression const *> const &args, llvm::Value *me,
-	  llvm::Value *sret, ast::ASTNode const *me_root, bool never_inline ) {
-		return call_with( f, argument_values( f, args, me_root, true, me ), me, sret, true, never_inline );
+	  llvm::Value *sret, ast::ASTNode const *me_root, bool never_inline, bool always_inline,
+	  bool must_tail ) {
+		return call_with( f, argument_values( f, args, me_root, true, me ), me, sret, true, never_inline,
+		                  always_inline, must_tail );
 	}
 
 	llvm::Value *generate_code_state::llvm_intrinsic( ast::ASTNodeStatementFunctionUser const &f,

@@ -13,6 +13,9 @@
 #include <llvm/MC/MCSubtargetInfo.h>
 #include <set>
 #include <llvm/Support/ErrorHandling.h>
+#include <llvm/IR/DebugInfoMetadata.h>
+#include <llvm/IR/DiagnosticHandler.h>
+#include <llvm/IR/DiagnosticInfo.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/LegacyPassManager.h>
 #include <llvm/IR/Metadata.h>
@@ -151,6 +154,83 @@ namespace daw::basically::compile {
 				unused.run( module, modules );
 			}
 		}
+
+		class spill_diagnostic_handler final : public llvm::DiagnosticHandler {
+			WarnSpills mode;
+			std::function<void( register_spill const & )> const &callback;
+
+			static std::uint64_t parse_u64( llvm::StringRef text ) {
+				auto value = std::uint64_t{ 0 };
+				(void)text.getAsInteger( 10, value );
+				return value;
+			}
+
+		public:
+			spill_diagnostic_handler( WarnSpills m,
+			                          std::function<void( register_spill const & )> const &cb )
+			  : mode( m )
+			  , callback( cb ) {}
+
+			bool isMissedOptRemarkEnabled( llvm::StringRef pass_name ) const override {
+				return pass_name == "regalloc";
+			}
+
+			bool isAnyRemarkEnabled( ) const override {
+				return true;
+			}
+
+			bool handleDiagnostics( llvm::DiagnosticInfo const &di ) override {
+				auto const *remark = llvm::dyn_cast<llvm::DiagnosticInfoOptimizationBase>( &di );
+				if( not remark or not remark->isMissed( ) or remark->getPassName( ) != "regalloc" ) {
+					return false;
+				}
+				auto const name = remark->getRemarkName( );
+				bool const in_loop = name == "LoopSpillReloadCopies";
+				bool const in_func = name == "SpillReloadCopies";
+				if( not in_loop and not in_func ) {
+					return true;
+				}
+				if( mode == WarnSpills::Loops and not in_loop ) {
+					return true;
+				}
+				auto spill = register_spill( );
+				spill.in_loop = in_loop;
+				for( auto const &arg : remark->getArgs( ) ) {
+					if( arg.Key == "NumSpills" ) {
+						spill.spills = parse_u64( arg.Val );
+					} else if( arg.Key == "NumReloads" ) {
+						spill.reloads = parse_u64( arg.Val );
+					} else if( arg.Key == "NumFoldedSpills" ) {
+						spill.folded_spills = parse_u64( arg.Val );
+					} else if( arg.Key == "NumFoldedReloads" ) {
+						spill.folded_reloads = parse_u64( arg.Val );
+					}
+				}
+				if( spill.spills == 0 and spill.reloads == 0 and
+				    spill.folded_spills == 0 and spill.folded_reloads == 0 ) {
+					return true;
+				}
+				if( auto const loc = remark->getLocation( ); loc.isValid( ) ) {
+					spill.path = loc.getAbsolutePath( );
+					spill.line = loc.getLine( );
+				}
+				auto const &fn = remark->getFunction( );
+				if( auto const *sp = fn.getSubprogram( ); sp ) {
+					spill.function_name = sp->getName( ).str( );
+					spill.function_line = sp->getLine( );
+					auto const fn_loc = llvm::DiagnosticLocation( sp );
+					if( fn_loc.isValid( ) ) {
+						spill.function_path = fn_loc.getAbsolutePath( );
+					}
+				} else {
+					spill.function_name = fn.getName( ).str( );
+				}
+				if( callback ) {
+					callback( spill );
+				}
+				return true;
+			}
+		};
 
 		/// Writes the module as an object file or assembly to path
 		[[nodiscard]] bool write_code( llvm::Module &module, llvm::TargetMachine &machine,
@@ -635,6 +715,52 @@ namespace daw::basically::compile {
 			}
 			return true;
 		};
+		// Collect functions connected by musttail calls so caller and callee
+		// always share the same calling convention (required by LLVM verifier).
+		auto musttail_adj = std::map<llvm::Function *, std::vector<llvm::Function *>>( );
+		for( auto &f : *module ) {
+			if( f.isDeclaration( ) ) {
+				continue;
+			}
+			for( auto &bb : f ) {
+				for( auto &inst : bb ) {
+					if( auto *ci = llvm::dyn_cast<llvm::CallInst>( &inst );
+					    ci and ci->isMustTailCall( ) ) {
+						if( auto *callee = ci->getCalledFunction( ); callee ) {
+							musttail_adj[&f].push_back( callee );
+							musttail_adj[callee].push_back( &f );
+						}
+					}
+				}
+			}
+		}
+		auto musttail_force_c = std::set<llvm::Function *>( );
+		auto musttail_visited = std::set<llvm::Function *>( );
+		for( auto const &[start, _] : musttail_adj ) {
+			if( musttail_visited.contains( start ) ) {
+				continue;
+			}
+			auto component = std::vector<llvm::Function *>{ start };
+			musttail_visited.insert( start );
+			bool needs_c = false;
+			for( std::size_t idx = 0; idx < component.size( ); ++idx ) {
+				auto *cur = component[idx];
+				if( cur->isDeclaration( ) or not cur->hasLocalLinkage( ) or
+				    not direct_calls_only( *cur ) ) {
+					needs_c = true;
+				}
+				for( auto *next : musttail_adj[cur] ) {
+					if( musttail_visited.insert( next ).second ) {
+						component.push_back( next );
+					}
+				}
+			}
+			if( needs_c ) {
+				for( auto *cur : component ) {
+					musttail_force_c.insert( cur );
+				}
+			}
+		}
 		for( auto &f : *module ) {
 			if( f.isIntrinsic( ) ) {
 				continue;
@@ -654,8 +780,11 @@ namespace daw::basically::compile {
 			// Internal functions that are only ever called directly do not need the
 			// C ABI.  Cold returning helpers preserve most registers so hot callers
 			// do not spill around slow paths; other internal functions use fastcc
-			if( f.hasLocalLinkage( ) and direct_calls_only( f ) ) {
-				auto const cc = ( preserve_most_ok and f.hasFnAttribute( llvm::Attribute::Cold ) and
+			if( f.hasLocalLinkage( ) and direct_calls_only( f ) and
+			    not musttail_force_c.contains( &f ) ) {
+				bool const in_musttail = musttail_adj.contains( &f );
+				auto const cc = ( not in_musttail and preserve_most_ok and
+				                  f.hasFnAttribute( llvm::Attribute::Cold ) and
 				                  not f.doesNotReturn( ) )
 				                  ? llvm::CallingConv::PreserveMost
 				                  : llvm::CallingConv::Fast;
@@ -666,6 +795,12 @@ namespace daw::basically::compile {
 			}
 		}
 		optimize( *module, *machine, options );
+
+		if( options.warn_spills != WarnSpills::None ) {
+			ctx.setDiagnosticHandler(
+			  std::make_unique<spill_diagnostic_handler>( options.warn_spills,
+			                                              options.on_register_spill ) );
+		}
 
 		switch( options.kind ) {
 		case OutputKind::IR: {

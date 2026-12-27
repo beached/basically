@@ -8,6 +8,8 @@
 
 #include "checker.h"
 
+#include "daw/basically/ast/payload_binding.h"
+
 namespace daw::basically::check::detail {
 	// ************************************************************
 	// Elements of classes that are changed
@@ -49,6 +51,13 @@ namespace daw::basically::check::detail {
 			return;
 		}
 		if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( cur ); id ) {
+			if( auto const binding = ast::as_payload_binding( id->declaration ); binding.source ) {
+				fail_if( not binding.is_mutable,
+				         std::format( "The payload binding {0} is read-only; bind it with ( {0} mutable ) to change it",
+				                      *binding.name ) );
+				check_not_readonly( *binding.source );
+				return;
+			}
 			if( auto const *v = dynamic_cast<ASTNodeStatementVar const *>( id->declaration );
 			    v and v->is_readonly ) {
 				if( prog.member_of.contains( v ) ) {
@@ -116,6 +125,10 @@ namespace daw::basically::check::detail {
 			return;
 		}
 		if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &e ); id ) {
+			if( auto const binding = ast::as_payload_binding( id->declaration ); binding.source ) {
+				mark_changed_place( *binding.source, false );
+				return;
+			}
 			auto const *fe = dynamic_cast<ASTNodeStatementLoopForEach const *>( id->declaration );
 			if( not fe ) {
 				return;
@@ -472,7 +485,7 @@ namespace daw::basically::check::detail {
 			return is_non_escaping( prog.types.element_of( t ), seen );
 		}
 		if( auto const *ci = class_of( t ); ci ) {
-			if( ci->is_view ) {
+			if( ci->is_view or ci->is_dispatch_table ) {
 				return true;
 			}
 			if( ci->is_lambda ) {
@@ -511,6 +524,17 @@ namespace daw::basically::check::detail {
 				}
 			}
 		}
+		for( auto const &[t, ci] : prog.classes ) {
+			if( ci.decl->layout != ClassLayout::Variant ) {
+				continue;
+			}
+			for( auto const *m : ci.members ) {
+				if( m->checked_type and is_non_escaping( m->checked_type ) ) {
+					auto const here = impl::location_scope( m->line, m->file );
+					fail( "A VARIANT cannot hold a View or a non-escaping value" );
+				}
+			}
+		}
 		// 2. Functions cannot return non-escaping values or take arrays of them
 		for( auto const *cf : prog.functions ) {
 			if( cf->owner ) {
@@ -524,8 +548,9 @@ namespace daw::basically::check::detail {
 				}
 			}
 			auto const here = impl::location_scope( cf->line, cf->file );
-			if( not cf->is_constructor and cf->intrinsic != "make_mutable_view" and cf->checked_result_type and
-			    is_non_escaping( cf->checked_result_type ) ) {
+			if( not cf->is_constructor and
+			    not is_one_of( cf->intrinsic, { "make_mutable_view", "sys_mutable_view", "sys_readonly_view" } ) and
+			    cf->checked_result_type and is_non_escaping( cf->checked_result_type ) ) {
 				fail( "A View or a value that holds one cannot be returned from a function" );
 			}
 			for( auto const &p : cf->params ) {
@@ -586,6 +611,9 @@ namespace daw::basically::check::detail {
 			}
 			if( dynamic_cast<ASTNodeStatementFunctionUser const *>( root ) ) {
 				return "self";
+			}
+			if( auto const binding = ast::as_payload_binding( root ); binding.source ) {
+				return *binding.name;
 			}
 			return "the viewed variable";
 		};
@@ -698,11 +726,28 @@ namespace daw::basically::check::detail {
 			return nullptr;
 		};
 
+		auto lock_kind = []( view_lock const &lock ) {
+			if( ast::as_payload_binding( lock.view_var ).source ) {
+				return lock.exclusive ? "mutable payload binding" : "payload binding";
+			}
+			return lock.exclusive ? "mutable view" : "view";
+		};
+
 		auto check_not_locked = [&]( ASTNode const *root, ASTNode const &site, ASTNode const *ignore_view = nullptr ) {
-			if( auto const *lock = is_locked( root, ignore_view ); lock ) {
-				auto const here = impl::location_scope( site.line, site.file );
-				fail( std::format( "Cannot change {} while {} {} is active", name_of_root( root ),
-				                   lock->exclusive ? "mutable view" : "view", lock->view_name ) );
+			// Changing a payload binding changes what it is part of, which others
+			// may also be looking at
+			while( root ) {
+				if( auto const *lock = is_locked( root, ignore_view ); lock ) {
+					auto const here = impl::location_scope( site.line, site.file );
+					fail( std::format( "Cannot change {} while {} {} is active", name_of_root( root ),
+					                   lock_kind( *lock ), lock->view_name ) );
+				}
+				auto const binding = ast::as_payload_binding( root );
+				if( not binding.source ) {
+					break;
+				}
+				ignore_view = root;
+				root = original_root( *binding.source );
 			}
 		};
 
@@ -710,8 +755,8 @@ namespace daw::basically::check::detail {
 		                                         ASTNode const *ignore_view = nullptr ) {
 			if( auto const *lock = is_exclusively_locked( root, ignore_view ); lock ) {
 				auto const here = impl::location_scope( site.line, site.file );
-				fail( std::format( "Cannot access {} while mutable view {} is active", name_of_root( root ),
-				                   lock->view_name ) );
+				fail( std::format( "Cannot access {} while {} {} is active", name_of_root( root ),
+				                   lock_kind( *lock ), lock->view_name ) );
 			}
 		};
 
@@ -895,6 +940,19 @@ namespace daw::basically::check::detail {
 			}
 		};
 
+		// The variant cannot change while a payload binding is another name for
+		// part of it
+		auto lock_binding = [&]( ASTNode const &decl ) {
+			auto const binding = ast::as_payload_binding( &decl );
+			decl_depth[&decl] = scope_depth;
+			if( auto const *root = original_root( *binding.source ); root ) {
+				if( binding.is_mutable ) {
+					check_not_locked( root, decl );
+				}
+				active_locks.back( ).push_back( { &decl, *binding.name, { root }, binding.is_mutable } );
+			}
+		};
+
 		std::function<void( ASTNode const * )> walk = [&]( ASTNode const *n ) {
 			if( not n ) {
 				return;
@@ -929,7 +987,12 @@ namespace daw::basically::check::detail {
 					check_enclosing( v, vname, roots, *v );
 					if( exclusive ) {
 						// If derived from an existing MutableView var, also exclusively lock it
-						if( auto const *mc = dynamic_cast<ASTNodeExpressionMethodCall const *>( strip_brackets( v->rhs.get( ) ) );
+						auto const *rhs_e = strip_brackets( v->rhs.get( ) );
+						if( auto const *fc = dynamic_cast<ASTNodeExpressionFunctionCall const *>( rhs_e );
+						    fc and fc->object_call ) {
+							rhs_e = strip_brackets( fc->object_call.get( ) );
+						}
+						if( auto const *mc = dynamic_cast<ASTNodeExpressionMethodCall const *>( rhs_e );
 						    mc and mc->is_view_create and is_view_type( mc->object->checked_type ) ) {
 							if( auto const *src_mv = original_root( *mc->object ); src_mv ) {
 								roots.insert( src_mv );
@@ -996,6 +1059,16 @@ namespace daw::basically::check::detail {
 			}
 			if( auto const *i = dynamic_cast<ASTNodeStatementIfElseEndIf const *>( n ); i ) {
 				walk( i->condition.get( ) );
+				if( i->variant_binding_expr ) {
+					++scope_depth;
+					active_locks.emplace_back( );
+					lock_binding( *i );
+					walk( i->true_block.get( ) );
+					active_locks.pop_back( );
+					--scope_depth;
+					walk( i->false_block.get( ) );
+					return;
+				}
 				if( i->static_condition ) {
 					walk( *i->static_condition ? i->true_block.get( ) : i->false_block.get( ) );
 				} else {
@@ -1036,7 +1109,16 @@ namespace daw::basically::check::detail {
 						walk( v2->first.get( ) );
 						walk( v2->last.get( ) );
 					}
-					walk( c->body.get( ) );
+					if( c->binding_source ) {
+						++scope_depth;
+						active_locks.emplace_back( );
+						lock_binding( *c );
+						walk( c->body.get( ) );
+						active_locks.pop_back( );
+						--scope_depth;
+					} else {
+						walk( c->body.get( ) );
+					}
 				}
 				walk( sw->default_body.get( ) );
 				return;
@@ -1103,6 +1185,10 @@ namespace daw::basically::check::detail {
 					args.push_back( p.get( ) );
 				}
 				check_call_views( *ac, ac->constructor, nullptr, args, ArrayMethod::None );
+				return;
+			}
+			if( auto const *is = dynamic_cast<ASTNodeExpressionIsType const *>( n ); is ) {
+				walk( is->expression.get( ) );
 				return;
 			}
 			if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( n ); m ) {

@@ -118,6 +118,10 @@ namespace daw::basically::check::detail {
 		}
 		if( auto const *c = dynamic_cast<ASTNodeExpressionFunctionCall const *>( n ); c ) {
 			if( c->constructs and not c->target ) {
+				if( c->is_memberwise or c->variant_index ) {
+					each( c->params, []( std::size_t ) { return true; } );
+					return;
+				}
 				// The implicit copy, Point( p ), or a default
 				each( c->params, none );
 				return;
@@ -127,6 +131,23 @@ namespace daw::basically::check::detail {
 		}
 		if( auto const *m = dynamic_cast<ASTNodeExpressionMethodCall const *>( n ); m ) {
 			find_uses( m->object.get( ), false, moving, uses, defined );
+			if( not m->dispatch_targets.empty( ) ) {
+				each( m->params, [&]( std::size_t i ) {
+					if( i == 0 ) {
+						return false;
+					}
+					for( auto const *t : m->dispatch_targets ) {
+						if( not copied_into( t, i - 1 ) ) {
+							return false;
+						}
+					}
+					if( m->dispatch_default_target and not copied_into( m->dispatch_default_target, i - 1 ) ) {
+						return false;
+					}
+					return true;
+				} );
+				return;
+			}
 			switch( m->array_method ) {
 			case ArrayMethod::None:
 				each( m->params, [&]( std::size_t i ) { return copied_into( m->target, i ); } );
@@ -598,6 +619,12 @@ namespace daw::basically::check::detail {
 			each( m->params );
 			add_calls( m->target, out );
 			defaults( m->target, m->params.size( ) );
+			for( auto const *t : m->dispatch_targets ) {
+				add_calls( t, out );
+			}
+			if( m->dispatch_default_target ) {
+				add_calls( m->dispatch_default_target, out );
+			}
 			return;
 		}
 		if( auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( n ); op ) {
@@ -739,6 +766,16 @@ namespace daw::basically::check::detail {
 				                      "{}, which is not supported yet",
 				                      name, m->identifier->identifier_name,
 				                      type_name( *thrown.begin( ) ) ) );
+			}
+		}
+		for( auto const &site : musttail_calls ) {
+			bool const caller_throws = prog.throws.contains( site.caller );
+			bool const callee_throws = prog.throws.contains( site.callee );
+			if( caller_throws != callee_throws ) {
+				auto const here = impl::location_scope( site.where.line, site.where.file );
+				fail( std::format( "TAIL_RETURN requires caller ({}) and callee ({}) "
+				                   "to both throw or neither throw",
+				                   site.caller->name, site.callee->name ) );
 			}
 		}
 	}

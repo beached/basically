@@ -27,10 +27,16 @@ namespace daw::basically::ast {
 				// the function returns is built where the caller wants the result
 				auto const result_var = prog.result_vars.find( state.current_function );
 				is_result_var = result_var != prog.result_vars.end( ) and result_var->second == this;
+				auto const natural_align = state.type_align( checked_type );
+				if( requested_alignment != 0 and requested_alignment < natural_align ) {
+					impl::do_error( std::format( "Local alignment {} is less than the type alignment {}",
+					                             requested_alignment, natural_align ) );
+				}
+				auto const local_align = requested_alignment != 0 ? requested_alignment : natural_align;
 				object = is_result_var
 				           ? state.current_sret
 				           : state.create_local( state.llvm_type( checked_type ),
-				                                 identifier->identifier_name, requested_alignment );
+				                                 identifier->identifier_name, local_align );
 				if( rhs ) {
 					state.generate_into( *rhs, object );
 				} else {
@@ -56,8 +62,14 @@ namespace daw::basically::ast {
 		}
 		auto *value = rhs ? state.generate_as( *rhs, checked_type )
 		                  : state.default_value( checked_type );
+		auto const natural_align = state.type_align( checked_type );
+		if( requested_alignment != 0 and requested_alignment < natural_align ) {
+			impl::do_error( std::format( "Local alignment {} is less than the type alignment {}",
+			                             requested_alignment, natural_align ) );
+		}
+		auto const local_align = requested_alignment != 0 ? requested_alignment : natural_align;
 		auto *slot = state.create_local( state.llvm_type( checked_type ),
-		                                 identifier->identifier_name, requested_alignment );
+		                                 identifier->identifier_name, local_align );
 		state.builder.CreateStore( value, slot );
 		state.storage[this] = slot;
 		state.debug_variable( *this, identifier->identifier_name, checked_type, slot, 0 );

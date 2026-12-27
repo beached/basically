@@ -29,6 +29,9 @@ namespace daw::basically::ast {
 		Access access = Access::Default;
 		/// EXPORT: explicitly exported in generated C headers
 		bool is_exported = false;
+		/// Optional ALIGN(N) on a CONST declaration
+		ASTNodeExpressionPtr alignment{ };
+		std::uint64_t requested_alignment = 0;
 
 		explicit constexpr ASTNodeStatementConst( daw::string_view const_name,
 		                                          ASTNodeExpressionPtr expr )
@@ -45,6 +48,7 @@ namespace daw::basically::ast {
 			result->owner = owner;
 			result->access = access;
 			result->is_exported = is_exported;
+			result->alignment = clone_node( alignment );
 			return result;
 		}
 

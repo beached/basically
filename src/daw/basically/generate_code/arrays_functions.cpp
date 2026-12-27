@@ -164,34 +164,134 @@ namespace daw::basically::compile {
 		return slot;
 	}
 
-	llvm::GlobalVariable *generate_code_state::constant_array( ast::ASTNodeStatementConst const &c ) {
-		auto &global = constant_arrays[&c];
-		if( global ) {
-			return global;
-		}
-		auto const *literal = c.value.get( );
-		while( true ) {
-			if( auto const *b = dynamic_cast<ast::ASTNodeExpressionBracketed const *>( literal ); b ) {
-				literal = b->expression.get( );
-			} else if( auto const *cv = dynamic_cast<ast::ASTNodeExpressionConvert const *>( literal ); cv ) {
-				literal = cv->expression.get( );
-			} else {
-				break;
+	namespace {
+		ast::ASTNodeExpression const *unwrap_const_expr( ast::ASTNodeExpression const *expr ) {
+			while( expr ) {
+				if( auto const *b = dynamic_cast<ast::ASTNodeExpressionBracketed const *>( expr ); b ) {
+					expr = b->expression.get( );
+				} else if( auto const *cv = dynamic_cast<ast::ASTNodeExpressionConvert const *>( expr );
+				           cv and not cv->target and not cv->function and not cv->constructor and
+				           ( check::is_fixed_array( cv->checked_type ) or
+				             cv->expression->checked_type == cv->checked_type ) ) {
+					expr = cv->expression.get( );
+				} else {
+					break;
+				}
 			}
+			return expr;
 		}
-		auto const &a = dynamic_cast<ast::ASTNodeExpressionArrayLiteral const &>( *literal );
-		auto const t = a.checked_type;
-		auto const element = element_of( t );
-		auto values = std::vector<llvm::Constant *>( );
-		for( auto const *e : a.leaves( ) ) {
-			auto *v = llvm::dyn_cast<llvm::Constant>( generate_as( *e, element ) );
-			daw_fail_if( not v, "Expected a constant element of an array CONST" );
-			values.push_back( v );
+	} // namespace
+
+	llvm::GlobalVariable *generate_code_state::constant_array( ast::ASTNodeStatementConst const &c ) {
+		auto *g = constant_object( c );
+		daw_fail_if( not g, "Expected a constant element of an array CONST" );
+		return g;
+	}
+
+	llvm::GlobalVariable *generate_code_state::constant_object( ast::ASTNodeStatementConst const &c ) {
+		if( auto it = constant_arrays.find( &c ); it != constant_arrays.end( ) ) {
+			return it->second;
 		}
-		auto *array_t = llvm::cast<llvm::ArrayType>( llvm_type( t ) );
-		global = new llvm::GlobalVariable( *module, array_t, true, llvm::GlobalValue::PrivateLinkage,
-		                                   llvm::ConstantArray::get( array_t, values ), c.name );
+		auto const is_rodata = [&]( auto &self, ast::ASTNodeExpression const *expr, check::TypePtr t ) -> bool {
+			expr = unwrap_const_expr( expr );
+			if( not expr or not t ) {
+				return false;
+			}
+			if( check::is_fixed_array( t ) ) {
+				auto const *a = dynamic_cast<ast::ASTNodeExpressionArrayLiteral const *>( expr );
+				if( not a ) {
+					return false;
+				}
+				auto const elem = element_of( t );
+				for( auto const *leaf : a->leaves( ) ) {
+					if( not self( self, leaf, elem ) ) {
+						return false;
+					}
+				}
+				return true;
+			}
+			if( check::is_class( t ) ) {
+				auto const *o = dynamic_cast<ast::ASTNodeExpressionConstantObject const *>( expr );
+				if( not o ) {
+					return false;
+				}
+				auto const &ci = class_info( t );
+				if( ci.is_boxed or ci.is_lambda or ci.is_view or ci.decl->layout == ast::ClassLayout::Union or
+				    ci.decl->layout == ast::ClassLayout::Variant or
+				    o->values.size( ) != ci.members.size( ) ) {
+					return false;
+				}
+				for( std::size_t n = 0; n < o->values.size( ); ++n ) {
+					if( not self( self, o->values[n].get( ), ci.members[n]->checked_type ) ) {
+						return false;
+					}
+				}
+				return true;
+			}
+			if( check::is_object( t ) ) {
+				return false;
+			}
+			// Non-object leaf inside a CONST is already checked to be a compile-time constant
+			return true;
+		};
+		auto const root_t = c.value ? c.value->checked_type : nullptr;
+		if( not is_rodata( is_rodata, c.value.get( ), root_t ) ) {
+			constant_arrays[&c] = nullptr;
+			return nullptr;
+		}
+		auto const build_rodata = [&]( auto &self, ast::ASTNodeExpression const *expr,
+		                               check::TypePtr t ) -> llvm::Constant * {
+			expr = unwrap_const_expr( expr );
+			if( check::is_fixed_array( t ) ) {
+				auto const &a = dynamic_cast<ast::ASTNodeExpressionArrayLiteral const &>( *expr );
+				auto const elem = element_of( t );
+				auto values = std::vector<llvm::Constant *>( );
+				auto const leaves = a.leaves( );
+				values.reserve( leaves.size( ) );
+				for( auto const *leaf : leaves ) {
+					auto *v = self( self, leaf, elem );
+					if( not v ) {
+						return nullptr;
+					}
+					values.push_back( v );
+				}
+				auto *array_t = llvm::cast<llvm::ArrayType>( llvm_type( t ) );
+				return llvm::ConstantArray::get( array_t, values );
+			}
+			if( check::is_class( t ) ) {
+				auto const &o = dynamic_cast<ast::ASTNodeExpressionConstantObject const &>( *expr );
+				auto const &ci = class_info( t );
+				auto *struct_t = llvm::cast<llvm::StructType>( llvm_type( t ) );
+				auto fields = std::vector<llvm::Constant *>( struct_t->getNumElements( ), nullptr );
+				for( std::size_t n = 0; n < o.values.size( ); ++n ) {
+					auto *v = self( self, o.values[n].get( ), ci.members[n]->checked_type );
+					if( not v ) {
+						return nullptr;
+					}
+					fields[member_index.at( ci.members[n] )] = v;
+				}
+				for( unsigned i = 0; i < struct_t->getNumElements( ); ++i ) {
+					if( not fields[i] ) {
+						fields[i] = llvm::Constant::getNullValue( struct_t->getElementType( i ) );
+					}
+				}
+				return llvm::ConstantStruct::get( struct_t, fields );
+			}
+			return llvm::dyn_cast<llvm::Constant>( generate_as( *expr, t ) );
+		};
+		auto *init = build_rodata( build_rodata, c.value.get( ), root_t );
+		if( not init ) {
+			constant_arrays[&c] = nullptr;
+			return nullptr;
+		}
+		auto *global = new llvm::GlobalVariable( *module, init->getType( ), true, llvm::GlobalValue::PrivateLinkage,
+		                                         init, c.name );
 		global->setUnnamedAddr( llvm::GlobalValue::UnnamedAddr::Global );
+		auto const align = std::max( type_align( root_t ), c.requested_alignment );
+		if( align > 1U ) {
+			global->setAlignment( llvm::Align( align ) );
+		}
+		constant_arrays[&c] = global;
 		return global;
 	}
 
@@ -377,7 +477,7 @@ namespace daw::basically::compile {
 
 			begin( grow_storage );
 			auto *old_storage = grow_storage->getArg( 0 );
-			auto const align = module->getDataLayout( ).getABITypeAlign( llvm_type( element ) ).value( );
+			auto const align = type_align( element );
 			if( align <= 16U ) {
 				// Storage of its own can often grow where it is, and moving elements
 				// only copies their bytes, which realloc does when it cannot
@@ -464,7 +564,7 @@ namespace daw::basically::compile {
 		auto *count = checked_count( extents );
 		auto *alignment = default_array_alignment( t );
 		if( create.requested_alignment != 0 ) {
-			auto const natural = module->getDataLayout( ).getABITypeAlign( llvm_type( element ) ).value( );
+			auto const natural = type_align( element );
 			if( create.requested_alignment < natural ) {
 				impl::do_error( std::format( "Array alignment {} is less than the element alignment {}",
 				                             create.requested_alignment, natural ) );

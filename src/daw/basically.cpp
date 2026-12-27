@@ -17,6 +17,8 @@
 #include "daw/basically/unicode_text.h"
 
 #include <daw/daw_string_view.h>
+#include <llvm/ADT/SmallString.h>
+#include <llvm/Support/FileSystem.h>
 #include <llvm/TargetParser/Host.h>
 #include <llvm/TargetParser/Triple.h>
 
@@ -82,6 +84,9 @@ namespace {
 		     "  -mattr=features     target features, such as +avx2,-sse4.1\n"
 		     "  --no-trap-messages  a precondition violation stops the program without\n"
 		     "                      printing what it was and where, for smaller programs\n"
+		     "  --warn-spills[=loops|all]\n"
+		     "                      warns when LLVM's register allocator spills registers\n"
+		     "                      (default: loops; requires -O1 or higher)\n"
 		     "  --stack-limit=bytes the most bytes one variable can have on the stack;\n"
 		     "                      more is a compile error.  The default is 65536,\n"
 		     "                      and 0 is no limit\n"
@@ -202,6 +207,7 @@ int main( int argc, char **argv ) {
 	using daw::basically::compile::AsmSyntax;
 	using daw::basically::compile::OptimizeLevel;
 	using daw::basically::compile::OutputKind;
+	using daw::basically::compile::WarnSpills;
 	bool show_ast = false;
 	bool allow_reserved = false;
 	bool shared = false;
@@ -295,6 +301,14 @@ int main( int argc, char **argv ) {
 			options.features = value( arg, "-mattr=" );
 		} else if( arg == "--no-trap-messages" ) {
 			compile_options.trap_messages = false;
+		} else if( arg == "--warn-spills" or arg == "--warn-spills=loops" ) {
+			options.warn_spills = WarnSpills::Loops;
+		} else if( arg == "--warn-spills=all" ) {
+			options.warn_spills = WarnSpills::All;
+		} else if( arg.starts_with( "--warn-spills=" ) ) {
+			std::cerr << "basically: error: --warn-spills is loops or all, not "
+			          << value( arg, "--warn-spills=" ) << '\n';
+			return 2;
 		} else if( arg.starts_with( "--stack-limit=" ) ) {
 			auto const text = value( arg, "--stack-limit=" );
 			auto limit = std::uint64_t{ 0 };
@@ -391,11 +405,17 @@ int main( int argc, char **argv ) {
 		                                       check_options.target_os );
 		check_options.has_feature = daw::basically::compile::feature_test( options );
 		compile_options.has_avx = check_options.has_feature( "avx" ).value_or( false );
+		compile_options.has_avx2 = check_options.has_feature( "avx2" ).value_or( false );
+		compile_options.has_avx512bw = check_options.has_feature( "avx512bw" ).value_or( false );
 		compile_options.has_ssse3 = check_options.has_feature( "ssse3" ).value_or( false );
 		compile_options.has_simd128 = check_options.has_feature( "simd128" ).value_or( false );
 		check_options.abi_alignment = [&]( daw::basically::check::program const &prog,
 		                                  daw::basically::check::TypePtr type ) {
 			return daw::basically::compile::abi_alignment( prog, type, compile_options.data_layout );
+		};
+		check_options.abi_size = [&]( daw::basically::check::program const &prog,
+		                              daw::basically::check::TypePtr type ) {
+			return daw::basically::compile::abi_size( prog, type, compile_options.data_layout );
 		};
 		if( compile_options.triple == llvm::sys::getDefaultTargetTriple( ) ) {
 			check_options.malloc_alignment = alignof( std::max_align_t );
@@ -441,6 +461,78 @@ int main( int argc, char **argv ) {
 		for( auto const &file : files.files ) {
 			compile_options.source_paths.push_back( file.path );
 		}
+		if( options.warn_spills != WarnSpills::None ) {
+			if( options.kind == OutputKind::IR ) {
+				std::cerr << "basically: warning: --warn-spills has no effect with --emit-llvm\n";
+			} else if( options.optimize == OptimizeLevel::O0 ) {
+				std::cerr << "basically: warning: --warn-spills has no effect at -O0; use -O1 or higher\n";
+			} else {
+				compile_options.debug_locations = true;
+			}
+		}
+		auto abs_source_paths = std::vector<std::string>( );
+		if( options.warn_spills != WarnSpills::None ) {
+			abs_source_paths.reserve( files.files.size( ) );
+			for( auto const &file : files.files ) {
+				auto abs = llvm::SmallString<256>( file.path );
+				(void)llvm::sys::fs::make_absolute( abs );
+				abs_source_paths.emplace_back( abs.str( ) );
+			}
+		}
+		auto find_source_file = [&]( std::string const &p ) -> std::optional<daw::basically::ast::SourceFile> {
+			if( p.empty( ) ) {
+				return std::nullopt;
+			}
+			for( std::size_t n = 0; n < abs_source_paths.size( ); ++n ) {
+				if( abs_source_paths[n] == p or files.files[n].path == p ) {
+					return static_cast<daw::basically::ast::SourceFile>( n );
+				}
+			}
+			return std::nullopt;
+		};
+		options.on_register_spill = [&]( daw::basically::compile::register_spill const &found ) {
+			auto const func_file = find_source_file( found.function_path );
+			auto const loc_file = find_source_file( found.path );
+			if( func_file and daw::basically::ast::is_system( *func_file ) ) {
+				return;
+			}
+			auto where = daw::basically::impl::source_location( );
+			if( loc_file and not daw::basically::ast::is_system( *loc_file ) and found.line != 0 ) {
+				where.file = *loc_file;
+				where.line = found.line;
+			} else if( func_file ) {
+				where.file = *func_file;
+				where.line = found.function_line;
+			} else {
+				return;
+			}
+			auto const total_spills = found.spills + found.folded_spills;
+			auto const total_reloads = found.reloads + found.folded_reloads;
+			auto message = std::string( );
+			if( total_spills > 0 ) {
+				message += std::to_string( total_spills ) +
+				           ( total_spills == 1 ? " register spill" : " register spills" );
+				if( total_reloads > 0 ) {
+					message += ", " + std::to_string( total_reloads ) +
+					           ( total_reloads == 1 ? " reload" : " reloads" );
+				}
+			} else if( total_reloads > 0 ) {
+				message += std::to_string( total_reloads ) +
+				           ( total_reloads == 1 ? " register reload" : " register reloads" );
+			}
+			if( found.in_loop ) {
+				message += " in loop";
+				if( not found.function_name.empty( ) ) {
+					message += " (in function '" + found.function_name + "')";
+				}
+			} else {
+				message += " in function";
+				if( not found.function_name.empty( ) ) {
+					message += " '" + found.function_name + "'";
+				}
+			}
+			report( "warning", message, where, files );
+		};
 		options.on_certain_violation = [&]( daw::basically::compile::certain_violation const &found ) {
 			auto message = std::string( found.is_error ? "the program always ends with an error that nothing catches"
 			                                           : "the program always stops at a precondition violation" );

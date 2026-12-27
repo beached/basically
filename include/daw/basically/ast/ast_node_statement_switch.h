@@ -34,6 +34,8 @@ namespace daw::basically::ast {
 		ASTNodeStatementFunctionUser const *at_most = nullptr;
 		/// In a SWITCH on types, the type
 		ASTNodeExpressionTypeName const *type = nullptr;
+		/// In a SWITCH on a VARIANT, the matched alternative's 0-based tag index
+		std::size_t variant_index = 0;
 
 		explicit constexpr ASTNodeSwitchCaseValue( ASTNodeExpressionPtr value )
 		  : first( std::move( value ) ) {}
@@ -65,6 +67,14 @@ namespace daw::basically::ast {
 		/// In a SWITCH on an Any with one type, the type its variable has in the
 		/// body, where the CASE is its declaration.  Set by the checking pass
 		ASTNodeExpressionTypeName const *narrowed = nullptr;
+		/// In a SWITCH on a VARIANT with payload binding, e.g. CASE V.Text( s {mutable} )
+		std::string binding_name{ };
+		bool binding_mutable = false;
+		ASTNodeExpressionTypeName const *binding_type = nullptr;
+		std::size_t variant_index = 0;
+		/// What a payload binding is part of: the SWITCH's expression.  Set by
+		/// the checking pass
+		ASTNodeExpression const *binding_source = nullptr;
 
 		explicit constexpr ASTNodeSwitchCase(
 		  daw::vector<ASTNodeSwitchCaseValuePtr> case_values,
@@ -82,8 +92,11 @@ namespace daw::basically::ast {
 			for( auto const &v : values ) {
 				copies.push_back( clone_node( v ) );
 			}
-			return daw::make_unique<ASTNodeSwitchCase>( std::move( copies ),
-			                                            clone_node( body ) );
+			auto copy = daw::make_unique<ASTNodeSwitchCase>( std::move( copies ),
+			                                                 clone_node( body ) );
+			copy->binding_name = binding_name;
+			copy->binding_mutable = binding_mutable;
+			return copy;
 		}
 	};
 	using ASTNodeSwitchCasePtr = daw::unique_ptr<ASTNodeSwitchCase>;
@@ -110,6 +123,11 @@ namespace daw::basically::ast {
 		/// A SWITCH on an Any, the CATCH that declares it: the CASEs are types,
 		/// chosen by the type of the error.  Set by the checking pass
 		ASTNode const *any_variable = nullptr;
+		/// True when switching on a VARIANT value
+		bool on_variant = false;
+		/// A SWITCH on a VARIANT that binds a payload of an element of a class,
+		/// which it has to keep a copy of
+		bool keeps_copy = false;
 
 		explicit constexpr ASTNodeStatementSwitch( ASTNodeExpressionPtr expr )
 		  : expression( std::move( expr ) ) {}

@@ -41,7 +41,8 @@ namespace daw::basically::compile {
 	llvm::Value *generate_code_state::call_with( ast::ASTNodeStatementFunctionUser const &f,
 	                                             std::vector<llvm::Value *> const &arguments,
 	                                             llvm::Value *me, llvm::Value *sret,
-	                                             bool owned, bool never_inline ) {
+	                                             bool owned, bool never_inline, bool always_inline,
+	                                             bool must_tail ) {
 		if( std::string_view( f.intrinsic ).starts_with( "llvm." ) ) {
 			// Called where it is used, so that arguments LLVM needs as constants
 			// are constants
@@ -63,7 +64,9 @@ namespace daw::basically::compile {
 		llvm::Value *result_slot = nullptr;
 		if( object_result ) {
 			result_slot =
-			  sret ? sret : create_local( llvm_type( f.checked_result_type ), "result" );
+			  sret ? sret
+			       : create_local( llvm_type( f.checked_result_type ), "result",
+			                       type_align( f.checked_result_type ) );
 			if( passes_result( f ) ) {
 				values.push_back( result_slot );
 			}
@@ -108,7 +111,8 @@ namespace daw::basically::compile {
 				values.push_back( loaded_args[n] );
 			} else if( param.is_owned and not owned ) {
 				// The function destroys what it is given
-				auto *copy = create_local( llvm_type( param.checked_type ), "owned" );
+				auto *copy = create_local( llvm_type( param.checked_type ), "owned",
+				                           type_align( param.checked_type ) );
 				copy_object( param.checked_type, copy, arguments[n] );
 				values.push_back( copy );
 			} else {
@@ -134,10 +138,25 @@ namespace daw::basically::compile {
 			            : nullptr;
 			return t ? llvm::PoisonValue::get( t ) : nullptr;
 		}
+		if( must_tail ) {
+			auto *made = builder.CreateCall( functions.at( &f ), values );
+			made->setTailCallKind( llvm::CallInst::TCK_MustTail );
+			if( never_inline ) {
+				made->addFnAttr( llvm::Attribute::NoInline );
+			}
+			if( made->getType( )->isVoidTy( ) ) {
+				builder.CreateRetVoid( );
+			} else {
+				builder.CreateRet( made );
+			}
+			return nullptr;
+		}
 		auto const saved_old = capture_contract_old( f, &arguments, me );
 		auto *made = builder.CreateCall( functions.at( &f ), values );
 		if( never_inline ) {
 			made->addFnAttr( llvm::Attribute::NoInline );
+		} else if( always_inline ) {
+			made->addFnAttr( llvm::Attribute::AlwaysInline );
 		}
 		llvm::Value *result = made;
 		if( throws ) {
@@ -247,7 +266,8 @@ namespace daw::basically::compile {
 					values.push_back( moved );
 					continue;
 				}
-				auto *copy = create_local( llvm_type( param.checked_type ), "owned" );
+				auto *copy = create_local( llvm_type( param.checked_type ), "owned",
+				                           type_align( param.checked_type ) );
 				if( root_of( arg ) ) {
 					require_copyable( param.checked_type, &arg );
 					deferred.emplace_back( param.checked_type, copy, address_of( arg ) );
@@ -272,7 +292,8 @@ namespace daw::basically::compile {
 				}
 				if( aliased ) {
 					require_copyable( param.checked_type, &arg );
-					auto *copy = create_local( llvm_type( param.checked_type ), "copy" );
+					auto *copy = create_local( llvm_type( param.checked_type ), "copy",
+					                           type_align( param.checked_type ) );
 					copy_object( param.checked_type, copy, address_of( arg ) );
 					temporaries.push_back( { copy, param.checked_type, nullptr } );
 					values.push_back( copy );

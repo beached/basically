@@ -41,6 +41,8 @@ namespace daw::basically::check {
 	struct class_info {
 		ast::ASTNodeStatementClass const *decl = nullptr;
 		TypePtr type = nullptr;
+		/// Requested ALIGN(N) on the CLASS declaration, or 0 if none
+		std::uint64_t requested_alignment = 0;
 		/// The member variables, in declaration order
 		std::vector<ast::ASTNodeStatementVar *> members{ };
 		/// For the prelude's __Maybe( of T ): the member that says whether there
@@ -65,6 +67,8 @@ namespace daw::basically::check {
 		ast::ASTNodeStatementFunctionUser const *view_getter = nullptr;
 		ast::ASTNodeStatementFunctionUser const *view_setter = nullptr;
 		std::vector<ast::ASTNodeStatementFunctionUser *> constructors{ };
+		/// For ClassLayout::Variant: the named alternatives in declaration order
+		std::vector<ast::ASTNodeStatementVar *> alternatives{ };
 		std::vector<ast::ASTNodeStatementFunctionUser *> methods{ };
 		/// OPERATOR AS Type, each converting to a different type
 		std::vector<ast::ASTNodeStatementFunctionUser *> conversions{ };
@@ -94,6 +98,12 @@ namespace daw::basically::check {
 		/// The local CONSTs its function names.  They have no storage, so there is
 		/// nothing to capture
 		std::vector<ast::ASTNodeStatementConst const *> constants{ };
+		/// For a dispatch table made by std.make_dispatch_table: non-escaping
+		/// local class whose members are the macro handlers
+		bool is_dispatch_table = false;
+		/// True when made by std.make_dispatch_table_with_default: members[0]
+		/// is the fallback handler and members[1..] are positional 0..N-1
+		bool has_dispatch_default = false;
 	};
 
 	/// Something that compiles but is likely a mistake, and where it is
@@ -262,6 +272,7 @@ namespace daw::basically::check {
 		/// all
 		std::function<std::optional<bool>( std::string const & )> has_feature{ };
 		std::function<std::uint64_t( program const &, TypePtr )> abi_alignment{ };
+		std::function<std::uint64_t( program const &, TypePtr )> abi_size{ };
 		std::optional<std::uint64_t> malloc_alignment{ };
 		/// Directories searched by std.compile.read_file after the source file's
 		/// directory, as with --embed-dir

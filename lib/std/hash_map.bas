@@ -52,6 +52,8 @@ namespace std
 	' group with room of those its hash gives, so looking for one ends at a group
 	' that nothing like it was too much for.  Taking a key out leaves nothing behind
 	class HashMap( of K, V ) where std.is_hashable( K ) and __has_equals( K )
+		alias Key = K
+		alias Value = V
 		private var tags as UInt8[]
 		private var slots as std.refl.typeof( __NewSlot( K, V ) )[]
 		private var count = 0
@@ -174,6 +176,27 @@ namespace std
 			endif
 			__free( at )
 			return true
+		endfunction
+
+		' Removes every entry where pred( key, value ) is true, returning how many
+		' were removed
+		function erase_if( of F )( pred as F ) as Int64 where std.refl.valid( not std.refl.value( F )( std.refl.value( K ), std.refl.value( V ) ) )
+			var removed = 0 as Int64
+			for at = 0 to slots.size( )
+				if __foreach_has( at ) then
+					var drop = false
+					if __HasDefault( K ) and __HasDefault( V ) then
+						drop = pred( slots[at].key, slots[at].value )
+					else
+						drop = pred( slots[at].key.value, slots[at].value.value )
+					endif
+					if drop then
+						__free( at )
+						removed = removed + 1
+					endif
+				endif
+			next
+			return removed
 		endfunction
 
 		' Removes the key and gives its value, which is moved.  With no such key, a
@@ -493,6 +516,8 @@ namespace std
 
 	' Different values, in no order.  See HashMap
 	class HashSet( of T ) where std.is_hashable( T ) and __has_equals( T )
+		alias Key = T
+		alias Value = T
 		private var map as std.HashMap( of T, __Nothing )
 
 		function size( ) as Int64
@@ -520,6 +545,12 @@ namespace std
 		' Gives whether it was there
 		function remove( value as T ) as Boolean
 			return map.remove( value )
+		endfunction
+
+		' Removes every value where pred( value ) is true, returning how many were
+		' removed
+		function erase_if( of F )( pred as F ) as Int64 where __tests( F, T )
+			return map.erase_if( function( value, _ ) pred( value ) )
 		endfunction
 
 		function clear( )

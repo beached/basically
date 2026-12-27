@@ -243,12 +243,66 @@ namespace daw::basically::check::detail {
 			call.is_contract_old = true;
 			return t;
 		}
+		if( call.variant_index ) {
+			auto const vt = resolve_type( *call.constructed );
+			auto *vci = vt ? class_of( vt ) : nullptr;
+			fail_if( not vci or not vci->decl or vci->decl->layout != ClassLayout::Variant,
+			         std::format( "Expected a VARIANT type, not {}", type_name( vt ) ) );
+			if( not call.variant_owner.empty( ) and call.variant_owner != vt->identifier ) {
+				auto const owner_t = find_type( call.variant_owner, 0 );
+				fail( std::format( "std.refl.make_alternative: {}.{} is not an alternative of {}",
+				                   owner_t ? type_name( owner_t ) : call.variant_owner, call.identifier,
+				                   type_name( vt ) ) );
+			}
+			ensure_members( *vci );
+			auto const idx = *call.variant_index;
+			fail_if( idx >= vci->alternatives.size( ), "Invalid variant alternative index" );
+			auto const *alt = vci->alternatives[idx];
+			if( alt->is_unit_alternative ) {
+				fail_if( not call.params.empty( ),
+				         std::format( "{}.{} has no payload and takes no arguments",
+				                      vci->decl->name, alt->identifier->identifier_name ) );
+			} else {
+				fail_if( call.params.size( ) != 1U,
+				         std::format( "{}.{}() takes 1 argument, not {}",
+				                      vci->decl->name, alt->identifier->identifier_name, call.params.size( ) ) );
+				auto const mt = alt->checked_type;
+				auto const given = check_expr( *call.params[0], mt );
+				if( not implicitly_convertible( given, mt ) and not views_as( given, mt ) and
+				    not can_user_implicitly_convert( given, mt ) ) {
+					require_convertible( given, mt,
+					                     std::format( "The payload of {}.{}", vci->decl->name,
+					                                  alt->identifier->identifier_name ) );
+				}
+				(void)apply_implicit_conversion( call.params[0], mt, false );
+			}
+			call.constructs = true;
+			ensure_lifetime( *vci, false );
+			return vci->type;
+		}
+		if( auto const dot = call.identifier.rfind( '.' ); dot != std::string::npos ) {
+			if( auto const vt = find_type( call.identifier.substr( 0, dot ), 0 ); vt ) {
+				if( auto *vci = class_of( vt ); vci and vci->decl and vci->decl->layout == ClassLayout::Variant ) {
+					auto const alt_name = call.identifier.substr( dot + 1 );
+					if( auto const idx = find_alternative( *vci, alt_name ); idx ) {
+						call.constructed = daw::make_unique<ASTNodeExpressionTypeName>( call.identifier.substr( 0, dot ) );
+						call.variant_index = *idx;
+						return check_call( call, hint );
+					}
+				}
+			}
+		}
 		if( auto const dot = call.identifier.rfind( '.' );
 		    dot != std::string::npos and is_integer_type_function( std::string_view( call.identifier ).substr( dot + 1 ) ) ) {
-			// T.try_from( n ), of a type that T stands for
+			// T.try_from( n ), of a type that T stands for (integer or enum)
+			auto const fn_name = std::string_view( call.identifier ).substr( dot + 1 );
 			if( auto const type = find_type( call.identifier.substr( 0, dot ), 0 ); has_integer_functions( type ) ) {
 				call.object_call =
-				  integer_type_call( type, std::string( call.identifier.substr( dot + 1 ) ), call.params, call );
+				  integer_type_call( type, std::string( fn_name ), call.params, call );
+				return check_expr( *call.object_call, hint );
+			} else if( fn_name == "try_from" and type and is_enum( type ) and not is_array( type ) and
+			           not is_fixed_array( type ) ) {
+				call.object_call = enum_try_from_call( type, call.params, call );
 				return check_expr( *call.object_call, hint );
 			}
 		}
@@ -326,6 +380,101 @@ namespace daw::basically::check::detail {
 						return check_expr( *call.object_call, hint );
 					}
 				}
+				if( ( ci->decl->name == "std.BitView" or ci->decl->name == "std.MutableBitView" ) and
+				    ast::is_system( ci->decl->file ) and not call.params.empty( ) and call.params.size( ) <= 3 ) {
+					bool const is_mut_req = ci->decl->name == "std.MutableBitView";
+					auto const first_t = check_expr( *call.params[0], nullptr );
+					if( first_t and not is_handle( first_t ) ) {
+						auto const is_bit_elem = [&]( TypePtr et ) {
+							return et and ( is_integer( et ) or et == prog.types.get( "Byte" ) or
+							                et == prog.types.get( "Char8" ) );
+						};
+						auto *first_ci = class_of( first_t );
+						bool const is_already_bit_view =
+						  first_ci and ast::is_system( first_ci->decl->file ) and
+						  ( first_ci->decl->name == "std.BitView" or first_ci->decl->name == "std.MutableBitView" );
+						bool const is_dynamic_bitset =
+						  first_ci and ast::is_system( first_ci->decl->file ) and
+						  first_ci->decl->name == "std.DynamicBitset";
+						bool const is_fixed_bitset =
+						  first_ci and ast::is_system( first_ci->decl->file ) and
+						  first_ci->decl->name.starts_with( "std.Bitset(" );
+						bool const is_contiguous_view_src =
+						  first_ci and first_ci->is_view and first_ci->is_contiguous_view and
+						  is_bit_elem( first_ci->view_element_type );
+						bool const is_1d_array_src =
+						  ( is_array( first_t ) and first_t->rank == 1 and
+						    is_bit_elem( prog.types.element_of( first_t ) ) ) or
+						  ( is_fixed_array( first_t ) and first_t->extents.size( ) == 1 and
+						    is_bit_elem( prog.types.element_of( first_t ) ) );
+						bool const is_scalar_src = is_bit_elem( first_t );
+						if( not( is_already_bit_view or is_dynamic_bitset or is_fixed_bitset or
+						         is_contiguous_view_src or is_1d_array_src or is_scalar_src ) ) {
+							fail( std::format( "{} cannot view a value of type {}", ci->decl->name,
+							                   type_name( first_t ) ) );
+						}
+						auto const int64 = prog.types.get( "Int64" );
+						for( std::size_t i = 1; i < call.params.size( ); ++i ) {
+							require_convertible( check_expr( *call.params[i], int64 ), int64, ci->decl->name );
+						}
+						if( is_already_bit_view or is_contiguous_view_src ) {
+							fail_if( is_mut_req and not first_ci->is_mutable_view,
+							         "Cannot make a MutableBitView from a read-only view" );
+						} else {
+							fail_if( not is_lasting( call.params[0].get( ) ),
+							         std::format( "Cannot make a {} of a temporary value; store it in a VAR first",
+							                      ci->decl->name ) );
+							if( is_mut_req ) {
+								auto const *root = lvalue_root( *call.params[0] );
+								fail_if( not root or dynamic_cast<ASTNodeStatementConst const *>( root ) or
+								           constant_root( *call.params[0] ),
+								         "Cannot make a MutableBitView of a CONST value" );
+								if( auto const *param = dynamic_cast<ASTNodeStatementFunctionParam const *>( root );
+								    param and not param->is_mutable ) {
+									fail( std::format( "Cannot make a MutableBitView of read-only parameter {}",
+									                   param->name ) );
+								}
+								fail_if( view_call( call.params[0].get( ) ),
+								         "Cannot make a MutableBitView of std.sys.view" );
+							}
+							auto const *cur = strip_brackets( call.params[0].get( ) );
+							while( cur ) {
+								if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( cur ); id ) {
+									if( auto const *vd = dynamic_cast<ASTNodeStatementVar const *>( id->declaration );
+									    vd and vd->is_cache ) {
+										fail( std::format( "Cannot make a {} of a CACHE VAR", ci->decl->name ) );
+									}
+									break;
+								}
+								if( auto const *ma = dynamic_cast<ASTNodeExpressionMemberAccess const *>( cur ); ma ) {
+									if( ma->declaration and ma->declaration->is_cache ) {
+										fail( std::format( "Cannot make a {} of a CACHE VAR", ci->decl->name ) );
+									}
+									cur = strip_brackets( ma->object.get( ) );
+								} else if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( cur ); ix ) {
+									cur = strip_brackets( ix->target.get( ) );
+								} else {
+									break;
+								}
+							}
+						}
+						auto rest = daw::vector<ASTNodeExpressionPtr>( );
+						for( std::size_t i = 1; i < call.params.size( ); ++i ) {
+							rest.push_back( std::move( call.params[i] ) );
+						}
+						auto mc = daw::make_unique<ASTNodeExpressionMethodCall>(
+						  std::move( call.params[0] ), is_mut_req ? "__mutable_bit_view" : "__bit_view",
+						  std::move( rest ) );
+						mc->line = call.line;
+						mc->file = call.file;
+						mc->is_view_create = true;
+						mc->is_mutable_view_create = is_mut_req;
+						mc->checked_type = t;
+						call.params.clear( );
+						call.object_call = std::move( mc );
+						return t;
+					}
+				}
 				return check_construct( call, *ci );
 			}
 			if( is_vector( t ) ) {
@@ -359,6 +508,12 @@ namespace daw::basically::check::detail {
 		}
 		if( function_alias( call.identifier ) == "std.compile.read_file" ) {
 			return check_compile_read_file( call );
+		}
+		if( function_alias( call.identifier ) == "std.make_dispatch_table" ) {
+			return check_make_dispatch_table( call, false );
+		}
+		if( function_alias( call.identifier ) == "std.make_dispatch_table_with_default" ) {
+			return check_make_dispatch_table( call, true );
 		}
 		if( function_alias( call.identifier ) == "std.target.has" ) {
 			auto const *feature = call.params.size( ) == 1
@@ -437,6 +592,21 @@ namespace daw::basically::check::detail {
 	bool checker::holds_lanes( TypePtr t ) {
 		return ( is_array( t ) and t->rank == 1 ) or ( is_fixed_array( t ) and t->extents.size( ) == 1 );
 	}
+	TypePtr checker::lane_source_element( TypePtr t, bool for_store ) {
+		if( not t ) {
+			return nullptr;
+		}
+		if( holds_lanes( t ) ) {
+			return prog.types.element_of( t );
+		}
+		if( auto const *ci = class_of( t ); ci and ci->is_view and ci->is_contiguous_view ) {
+			if( for_store and not ci->is_mutable_view ) {
+				return nullptr;
+			}
+			return ci->view_element_type;
+		}
+		return nullptr;
+	}
 	TypePtr checker::check_vector_construct( ASTNodeExpressionFunctionCall &call, TypePtr t ) {
 		auto const lanes = get_type_info( t ).lanes;
 		auto const lane = lane_type( t );
@@ -445,16 +615,23 @@ namespace daw::basically::check::detail {
 			return t;
 		}
 		if( call.params.size( ) == 2 ) {
-			if( auto from = check_expr( *call.params[0], nullptr ); from and ( is_array( from ) or is_fixed_array( from ) ) ) {
-				// Text and bytes load as the numbers they hold
-				bool const bytes = lane == prog.types.get( "UInt8" );
-				auto const element = get_type_info( prog.types.element_of( from ) ).kind;
-				bool const holds_bytes = element == TypeKind::Char8 or element == TypeKind::Byte;
-				fail_if( ( prog.types.element_of( from ) != lane and not( bytes and holds_bytes ) ) or not holds_lanes( from ),
-				         std::format( "{}( values, index ) needs a {}[]{}, not a {}", name, type_name( lane ),
-				                      bytes ? ", Char8[] or Byte[]" : "", type_name( from ) ) );
-				check_int64( *call.params[1], "The index" );
-				return t;
+			if( auto from = check_expr( *call.params[0], nullptr ); from ) {
+				auto const *ci = class_of( from );
+				bool const is_container = is_array( from ) or is_fixed_array( from ) or ( ci and ci->is_view );
+				if( is_container ) {
+					auto const elem = lane_source_element( from, false );
+					// Text and bytes load as the numbers they hold
+					bool const bytes = lane == prog.types.get( "UInt8" );
+					bool const holds_bytes =
+					  elem and ( get_type_info( elem ).kind == TypeKind::Char8 or
+					             get_type_info( elem ).kind == TypeKind::Byte );
+					fail_if( not elem or ( elem != lane and not( bytes and holds_bytes ) ),
+					         std::format( "{}( values, index ) needs a 1-D array or contiguous view of {}{}, not a {}",
+					                      name, type_name( lane ), bytes ? ", Char8 or Byte" : "",
+					                      type_name( from ) ) );
+					check_int64( *call.params[1], "The index" );
+					return t;
+				}
 			}
 		}
 		if( call.params.size( ) == 1 ) {
@@ -753,10 +930,79 @@ namespace daw::basically::check::detail {
 	}
 	/// Whether a name refers to a variable, parameter, CONST or member, which
 	/// hides a type of the same name
-	/// Whether a class's objects can be called: it has an OPERATOR ()
+	/// Whether a class's objects can be called: it has an OPERATOR () or is a
+	/// dispatch table
 	bool checker::has_call_operator( class_info const &ci ) {
-		return std::any_of( ci.methods.begin( ), ci.methods.end( ),
+		return ci.is_dispatch_table or
+		       std::any_of( ci.methods.begin( ), ci.methods.end( ),
 		                    []( auto const *f ) { return f->name == "()"; } );
+	}
+	/// std.make_dispatch_table( h0, h1, ... ) /
+	/// std.make_dispatch_table_with_default( fallback, h0, h1, ... ): creates a
+	/// non-escaping local dispatch table of macro lambdas
+	TypePtr checker::check_make_dispatch_table( ASTNodeExpressionFunctionCall &call, bool with_default ) {
+		auto const *fn_name =
+		  with_default ? "std.make_dispatch_table_with_default" : "std.make_dispatch_table";
+		fail_if( not ctx, std::format( "{} can only be used inside a function", fn_name ) );
+		fail_if( with_default ? call.params.size( ) < 2U : call.params.empty( ),
+		         with_default
+		           ? "std.make_dispatch_table_with_default needs a default MACRO handler and at least one positional MACRO handler"
+		           : "std.make_dispatch_table needs at least one MACRO handler" );
+		auto handler_types = std::vector<TypePtr>( );
+		handler_types.reserve( call.params.size( ) );
+		for( std::size_t i = 0; i < call.params.size( ); ++i ) {
+			auto const t = check_expr( *call.params[i], nullptr );
+			auto const *hci = t ? class_of( t ) : nullptr;
+			fail_if( not hci or not hci->is_lambda or hci->methods.empty( ) or
+			           not hci->methods.front( )->is_macro,
+			         std::format( "{} handler {} must be a MACRO lambda, not {}",
+			                      fn_name, i, t ? type_name( t ) : std::string( "void" ) ) );
+			handler_types.push_back( t );
+		}
+		auto const loc_line = call.line ? call.line : impl::error_location.line;
+		auto const loc_file = call.line ? call.file : impl::error_location.file;
+		auto name = ast::is_prelude( loc_file )
+		              ? std::format( "dispatch table at prelude line {}", loc_line )
+		            : ast::is_system( loc_file )
+		              ? std::format( "dispatch table at {} line {}",
+		                             options->files->unit_of( loc_file ).name, loc_line )
+		              : "dispatch table at " + line_name( loc_line, loc_file );
+		auto const count = ++lambdas_on_line[name];
+		if( count > 1 ) {
+			name += std::format( " #{}", count );
+		}
+		auto c = daw::make_unique<ASTNodeStatementClass>( name );
+		c->line = call.line;
+		c->file = call.file;
+		c->enclosing = class_around( );
+		for( std::size_t i = 0; i < handler_types.size( ); ++i ) {
+			auto m = daw::make_unique<ASTNodeStatementVar>(
+			  daw::make_unique<ASTNodeIdentifier>( std::format( "_h{}", i ) ),
+			  ASTNodeExpressionTypeNamePtr( ) );
+			m->line = call.line;
+			m->file = call.file;
+			m->checked_type = handler_types[i];
+			c->append_variable( std::move( m ) );
+		}
+		auto &decl = *c;
+		prog.function_classes.push_back( std::move( c ) );
+		register_class( decl );
+		auto const t = find_type( decl.name, 0 );
+		auto &ci = prog.classes.at( t );
+		ci.is_dispatch_table = true;
+		ci.has_dispatch_default = with_default;
+		collect_class( ci );
+		member_states[&ci] = CheckState::Done;
+		for( std::size_t i = 0; i < ci.members.size( ); ++i ) {
+			ci.members[i]->checked_type = handler_types[i];
+			ensure_lifetime( *class_of( handler_types[i] ), false );
+		}
+		ci.has_default_constructor = false;
+		(void)compute_needs_destroy( ci );
+		ci.copyable = false;
+		ci.not_copyable_reason = "a dispatch table cannot be copied";
+		call.is_dispatch_table_create = true;
+		return t;
 	}
 	/// The lambda class a function belongs to, or null
 	class_info const *checker::lambda_class_of( ASTNodeStatementFunctionUser const &f ) const {
@@ -800,6 +1046,16 @@ namespace daw::basically::check::detail {
 			auto *saved = std::exchange( ast::collecting_names, &names );
 			try {
 				(void)l.function->body->clone( );
+				for( auto const &c : l.function->contracts ) {
+					if( c.condition ) {
+						(void)c.condition->clone( );
+					}
+					for( auto const &a : c.message_args ) {
+						if( a ) {
+							(void)a->clone( );
+						}
+					}
+				}
 			} catch( ... ) {
 				ast::collecting_names = saved;
 				throw;

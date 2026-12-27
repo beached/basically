@@ -21,7 +21,7 @@ namespace daw::basically::parser::detail {
 		bool in_function = false;
 		for( std::size_t n = 0; n < lex_parts.size( ); ++n ) {
 			auto const type = lex_parts[n].type;
-			if( type == LexTypes::Class and n + 1 < lex_parts.size( ) and
+			if( ( type == LexTypes::Class or type == LexTypes::Variant ) and n + 1 < lex_parts.size( ) and
 			    lex_parts[n + 1].type == LexTypes::Identifier ) {
 				in_class = ( stack.empty( ) ? std::string( ) : stack.back( ) + "." ) +
 				           std::string( lex_parts[n + 1].part );
@@ -30,7 +30,7 @@ namespace daw::basically::parser::detail {
 				}
 				continue;
 			}
-			if( type == LexTypes::EndClass ) {
+			if( type == LexTypes::EndClass or type == LexTypes::EndVariant ) {
 				in_class.clear( );
 				continue;
 			}
@@ -250,7 +250,8 @@ namespace daw::basically::parser::detail {
 			if( is_declare and n + 1 < size ) {
 				++n;
 			}
-			if( not is_declare and type != LexTypes::Function and type != LexTypes::Class and type != LexTypes::Const and
+			if( not is_declare and type != LexTypes::Function and type != LexTypes::Class and
+			    type != LexTypes::Variant and type != LexTypes::Const and
 			    type != LexTypes::Alias and type != LexTypes::Enum ) {
 				continue;
 			}
@@ -270,6 +271,8 @@ namespace daw::basically::parser::detail {
 				n = after_function( lex_parts, n + 1 ) - 1;
 			} else if( type == LexTypes::Class ) {
 				n = skip_to( n, LexTypes::EndClass );
+			} else if( type == LexTypes::Variant ) {
+				n = skip_to( n, LexTypes::EndVariant );
 			} else if( type == LexTypes::Enum ) {
 				n = skip_to( n, LexTypes::EndEnum );
 			}
@@ -279,7 +282,8 @@ namespace daw::basically::parser::detail {
 	/// CLASS has been consumed
 	void add_class_locals( lexer_range lex_parts, parser_state &state ) {
 		auto const own = lex_parts[0].part;
-		for( std::size_t n = 1; n + 1 < lex_parts.size( ) and lex_parts[n].type != LexTypes::EndClass; ++n ) {
+		for( std::size_t n = 1; n + 1 < lex_parts.size( ) and lex_parts[n].type != LexTypes::EndClass and
+		                        lex_parts[n].type != LexTypes::EndVariant; ++n ) {
 			auto const type = lex_parts[n].type;
 			if( ( type == LexTypes::Var or type == LexTypes::Function or type == LexTypes::Const ) and
 			    lex_parts[n + 1].type == LexTypes::Identifier and lex_parts[n + 1].part != own ) {
@@ -402,11 +406,11 @@ namespace daw::basically::parser::detail {
 					}
 				}
 				auto const next = lex_parts[0].type;
-				daw_fail_if( next != LexTypes::Class and next != LexTypes::Const and next != LexTypes::Declare and
-				               next != LexTypes::Function and next != LexTypes::Unsafe and next != LexTypes::Alias and
-				               next != LexTypes::Enum and not is_word( lex_parts[0], "NOINLINE" ) and
-				               not is_word( lex_parts[0], "EXPORT" ),
-				             "PRIVATE and PUBLIC only apply to a CLASS, ENUM, FUNCTION, CONST, ALIAS or DECLARE here" );
+				daw_fail_if( next != LexTypes::Class and next != LexTypes::Variant and next != LexTypes::Const and
+				               next != LexTypes::Declare and next != LexTypes::Function and next != LexTypes::Unsafe and
+				               next != LexTypes::Alias and next != LexTypes::Enum and
+				               not is_word( lex_parts[0], "NOINLINE" ) and not is_word( lex_parts[0], "EXPORT" ),
+				             "PRIVATE and PUBLIC only apply to a CLASS, VARIANT, ENUM, FUNCTION, CONST, ALIAS or DECLARE here" );
 			}
 			bool is_exported = false;
 			if( is_word( lex_parts[0], "EXPORT" ) ) {
@@ -420,8 +424,8 @@ namespace daw::basically::parser::detail {
 				             "EXPORT only applies to a FUNCTION, CLASS, ENUM or CONST" );
 			}
 			daw_fail_if( not annotations.empty( ) and lex_parts[0].type != LexTypes::Class and
-			               lex_parts[0].type != LexTypes::Enum,
-			             "@annotations at top level are only supported on CLASS and ENUM declarations" );
+			               lex_parts[0].type != LexTypes::Variant and lex_parts[0].type != LexTypes::Enum,
+			             "@annotations at top level are only supported on CLASS, VARIANT and ENUM declarations" );
 			if( is_word( lex_parts[0], "IMPORT" ) ) {
 				daw_fail_if( in_namespace or state.imports_ended,
 				             "An IMPORT has to be before everything else in its file" );
@@ -489,10 +493,12 @@ namespace daw::basically::parser::detail {
 					add( parse_statement_alias( lex_parts, state ) );
 				}
 				break;
-			case LexTypes::Class: {
+			case LexTypes::Class:
+			case LexTypes::Variant: {
 				check_place( );
 				add_class_locals( lex_parts, state );
-				auto c = parse_statement_class( lex_parts, state );
+				auto c = keyword.type == LexTypes::Variant ? parse_statement_variant( lex_parts, state )
+				                                           : parse_statement_class( lex_parts, state );
 				c->is_exported = is_exported;
 				c->annotations = std::move( annotations );
 				auto constants = std::move( c->constants );
@@ -591,6 +597,7 @@ namespace daw::basically::parser::detail {
 			case LexTypes::ElseIf:
 			case LexTypes::EndBlock:
 			case LexTypes::EndClass:
+			case LexTypes::EndVariant:
 			case LexTypes::EndEnum:
 			case LexTypes::EndFunction:
 			case LexTypes::EndIf:
@@ -632,6 +639,7 @@ namespace daw::basically::parser::detail {
 			case LexTypes::Step:
 			case LexTypes::String:
 			case LexTypes::Switch:
+			case LexTypes::TailReturn:
 			case LexTypes::Then:
 			case LexTypes::Throw:
 			case LexTypes::To:

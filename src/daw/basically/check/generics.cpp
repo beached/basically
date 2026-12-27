@@ -18,7 +18,7 @@ namespace daw::basically::check::detail {
 			return resolve_type( *tn );
 		}
 		if( auto *r = dynamic_cast<ASTNodeExpressionReflection *>( &arg );
-		    r and is_one_of( r->query, { "typeof", "elementtype" } ) ) {
+		    r and is_one_of( r->query, { "typeof", "elementtype", "underlying_type" } ) ) {
 			return computed_type( *r, 0 );
 		}
 		if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( &arg ); m ) {
@@ -790,7 +790,7 @@ namespace daw::basically::check::detail {
 		           chosen->intrinsic.starts_with( "llvm." ) or
 		           is_one_of( chosen->intrinsic,
 		                      { "handle_store", "copy_to_handle", "array_handle", "array_own_handle",
-		                        "make_mutable_view" } ) or
+		                        "make_mutable_view", "sys_mutable_view", "sys_readonly_view" } ) or
 		           is_view_function( chosen ) ) and
 		           not( ctx and ctx->function->is_unsafe ),
 		         std::format( "Calling {} is an unsafe operation, so it can only be done in an "

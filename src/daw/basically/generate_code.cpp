@@ -356,6 +356,9 @@ namespace daw::basically::compile {
 		auto give_float = handler( "basically_ctfe_float", { builder.getDoubleTy( ) } );
 		auto give_text = handler( "basically_ctfe_text", { ptr, i64 } );
 		auto begin = handler( "basically_ctfe_begin", { i64 } );
+		// The function that passes out a value of a class, by class.  One class can
+		// hold more of itself, in an array, so this is not all done in place
+		auto readers = std::map<check::TypePtr, llvm::Function *>( );
 		// Passes the value at place out, by its type
 		auto give = [&]( auto &self, check::TypePtr type, llvm::Value *at ) -> void {
 			auto const info = check::get_type_info( type );
@@ -427,31 +430,54 @@ namespace daw::basically::compile {
 					builder.CreateCall( give_text, { units.data, units.size } );
 					return;
 				}
+			{
+				auto &reader = readers[type];
+				if( reader ) {
+					builder.CreateCall( reader, { at } );
+					return;
+				}
+				reader = llvm::Function::Create( llvm::FunctionType::get( void_t, { ptr }, false ),
+				                                 llvm::Function::InternalLinkage, "basically_ctfe_give", module.get( ) );
+				builder.CreateCall( reader, { at } );
+				auto const back_to_caller = llvm::IRBuilderBase::InsertPointGuard( builder );
+				builder.SetCurrentDebugLocation( llvm::DebugLoc( ) );
+				builder.SetInsertPoint( llvm::BasicBlock::Create( ctx, "entry", reader ) );
+				auto *object = reader->getArg( 0 );
 				// Each member, in order
 				builder.CreateCall( handler( "basically_ctfe_object", { } ), { } );
-				{
-					auto const &ci = prog->classes.at( type );
-					for( auto const *m : ci.members ) {
-						if( m != ci.maybe ) {
-							self( self, m->checked_type, member_address( at, m ) );
-							continue;
-						}
-						auto *f = builder.GetInsertBlock( )->getParent( );
-						auto *has_value = llvm::BasicBlock::Create( ctx, "has_value", f );
-						auto *done = llvm::BasicBlock::Create( ctx, "value.done", f );
-						auto *present = has_maybe( ci, at );
-						if( ci.is_boxed ) {
-							// It has no member that says so
-							builder.CreateCall( give_int, { builder.CreateZExt( present, i64 ), builder.getInt1( false ) } );
-						}
-						builder.CreateCondBr( present, has_value, done );
-						builder.SetInsertPoint( has_value );
-						self( self, m->checked_type, member_address( at, m ) );
-						builder.CreateBr( done );
-						builder.SetInsertPoint( done );
-					}
+				auto const &ci = prog->classes.at( type );
+				if( ci.decl->layout == ast::ClassLayout::Variant ) {
+					// Which alternative, then its payload
+					builder.CreateCall( give_int, { builder.CreateZExt( variant_tag( ci, object ), i64 ),
+					                                builder.getInt1( false ) } );
+					for_held_payload(
+					  ci, object, []( auto const & ) { return true; },
+					  [&]( auto const &alt ) { self( self, alt.checked_type, member_address( object, &alt ) ); } );
+					builder.CreateRetVoid( );
+					return;
 				}
+				for( auto const *m : ci.members ) {
+					if( m != ci.maybe ) {
+						self( self, m->checked_type, member_address( object, m ) );
+						continue;
+					}
+					auto *f = builder.GetInsertBlock( )->getParent( );
+					auto *has_value = llvm::BasicBlock::Create( ctx, "has_value", f );
+					auto *done = llvm::BasicBlock::Create( ctx, "value.done", f );
+					auto *present = has_maybe( ci, object );
+					if( ci.is_boxed ) {
+						// It has no member that says so
+						builder.CreateCall( give_int, { builder.CreateZExt( present, i64 ), builder.getInt1( false ) } );
+					}
+					builder.CreateCondBr( present, has_value, done );
+					builder.SetInsertPoint( has_value );
+					self( self, m->checked_type, member_address( object, m ) );
+					builder.CreateBr( done );
+					builder.SetInsertPoint( done );
+				}
+				builder.CreateRetVoid( );
 				return;
+			}
 			case check::TypeKind::Handle:
 			case check::TypeKind::Any:
 			case check::TypeKind::Vector:
@@ -521,12 +547,79 @@ namespace daw::basically::compile {
 		}
 	}
 
+	// Lower marked dispatch switches to static blockaddress jump tables +
+	// indirectbr after all macros have been expanded into their host functions,
+	// so nested dispatch tables and dispatch tables inside macros work cleanly.
+	static void lower_dispatch_tables( llvm::Module &module ) {
+		auto &ctx = module.getContext( );
+		auto *ptr_ty = llvm::PointerType::getUnqual( ctx );
+		auto tables = std::map<std::pair<llvm::Function *, std::vector<llvm::BasicBlock *>>,
+		                       llvm::GlobalVariable *>( );
+		auto dead_defaults = std::vector<llvm::BasicBlock *>( );
+		for( auto &fn : module ) {
+			if( fn.isDeclaration( ) ) {
+				continue;
+			}
+			auto switches = std::vector<llvm::SwitchInst *>( );
+			for( auto &bb : fn ) {
+				if( auto *sw = llvm::dyn_cast<llvm::SwitchInst>( bb.getTerminator( ) );
+				    sw and sw->getMetadata( "basically.dispatch" ) ) {
+					switches.push_back( sw );
+				}
+			}
+			for( auto *sw : switches ) {
+				auto const n = sw->getNumCases( );
+				auto arms = std::vector<llvm::BasicBlock *>( n, nullptr );
+				for( auto const &c : sw->cases( ) ) {
+					auto const idx = c.getCaseValue( )->getZExtValue( );
+					arms[idx] = c.getCaseSuccessor( );
+				}
+				auto *arr_ty = llvm::ArrayType::get( ptr_ty, n );
+				auto key = std::make_pair( &fn, arms );
+				auto *&table_gv = tables[key];
+				if( not table_gv ) {
+					auto addrs = std::vector<llvm::Constant *>( n, nullptr );
+					for( std::size_t i = 0; i < n; ++i ) {
+						addrs[i] = llvm::BlockAddress::get( &fn, arms[i] );
+					}
+					table_gv = new llvm::GlobalVariable(
+					  module, arr_ty, true, llvm::GlobalValue::InternalLinkage,
+					  llvm::ConstantArray::get( arr_ty, addrs ), "dispatch.table" );
+				}
+				auto *def = sw->getDefaultDest( );
+				llvm::IRBuilder<> b( sw );
+				auto *gep =
+				  b.CreateInBoundsGEP( arr_ty, table_gv, { b.getInt64( 0 ), sw->getCondition( ) } );
+				auto *dest_addr = b.CreateLoad( ptr_ty, gep, "dispatch.target" );
+				auto *ibr = b.CreateIndirectBr( dest_addr, n );
+				for( auto *arm : arms ) {
+					ibr->addDestination( arm );
+				}
+				sw->eraseFromParent( );
+				dead_defaults.push_back( def );
+			}
+		}
+		for( auto *bb : dead_defaults ) {
+			if( bb->getParent( ) and llvm::pred_empty( bb ) ) {
+				bb->eraseFromParent( );
+			}
+		}
+	}
+
 	std::uint64_t abi_alignment( check::program const &prog, check::TypePtr type,
 	                            std::string const &data_layout ) {
 		auto state = generate_code_state( );
 		state.prog = &prog;
 		state.module->setDataLayout( data_layout );
-		return state.module->getDataLayout( ).getABITypeAlign( state.llvm_type( type ) ).value( );
+		return state.type_align( type );
+	}
+
+	std::uint64_t abi_size( check::program const &prog, check::TypePtr type,
+	                        std::string const &data_layout ) {
+		auto state = generate_code_state( );
+		state.prog = &prog;
+		state.module->setDataLayout( data_layout );
+		return state.module->getDataLayout( ).getTypeAllocSize( state.llvm_type( type ) ).getFixedValue( );
 	}
 
 	std::string compile( check::program const &prog, compile_options const &options ) {
@@ -536,6 +629,8 @@ namespace daw::basically::compile {
 		// A constant is the same however the program is compiled
 		state.trap_overflow = options.trap_overflow or not options.evaluate.empty( );
 		state.has_avx = options.has_avx;
+		state.has_avx2 = options.has_avx2;
+		state.has_avx512bw = options.has_avx512bw;
 		state.has_ssse3 = options.has_ssse3;
 		state.has_simd128 = options.has_simd128;
 		state.check_std_post = options.check_std_post or not options.evaluate.empty( );
@@ -559,8 +654,8 @@ namespace daw::basically::compile {
 		if( not options.data_layout.empty( ) ) {
 			state.module->setDataLayout( options.data_layout );
 		}
-		if( options.debug ) {
-			state.debug_begin( options.source_paths );
+		if( options.debug or options.debug_locations ) {
+			state.debug_begin( options.source_paths, not options.debug );
 		}
 		// Declare every function first, so that calls can come before
 		// definitions and functions can be recursive
@@ -789,6 +884,7 @@ namespace daw::basically::compile {
 		}
 		state.debug_finish( );
 		expand_macros( *state.module );
+		lower_dispatch_tables( *state.module );
 		auto result = std::string( );
 		auto os = llvm::raw_string_ostream( result );
 		state.module->print( os, nullptr );

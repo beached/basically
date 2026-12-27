@@ -123,7 +123,8 @@ namespace daw::basically::ast {
 			}
 			// A member function called by name runs on self
 			return state.call( *target, args, target->owner ? state.current_me : nullptr, nullptr,
-			                   state.current_function, is_noinline_call );
+			                   state.current_function, is_noinline_call, is_always_inline_call,
+			                   is_musttail_call );
 		}
 		// The name is a type: Type() is its default value, and Type( value )
 		// converts value implicitly
@@ -134,13 +135,19 @@ namespace daw::basically::ast {
 			auto &b = state.builder;
 			auto *vector = llvm::cast<llvm::FixedVectorType>( state.llvm_type( checked_type ) );
 			auto const lanes = vector->getNumElements( );
-			if( params.size( ) == 2 and
-			    ( check::is_array( params[0]->checked_type ) or check::is_fixed_array( params[0]->checked_type ) ) ) {
-				// The lanes from values[index] on, all of which must exist
-				auto const array_t = params[0]->checked_type;
-				auto *array = state.address_of( *params[0] );
-				auto *index = state.generate_as( *params[1], state.int64_type( ) );
-				return state.load_lanes( array_t, array, index, vector );
+			if( params.size( ) == 2 ) {
+				auto const src_t = params[0]->checked_type;
+				bool const is_lane_src =
+				  check::is_array( src_t ) or check::is_fixed_array( src_t ) or
+				  ( src_t and state.prog->classes.contains( src_t ) and
+				    state.prog->classes.at( src_t ).is_view and
+				    state.prog->classes.at( src_t ).is_contiguous_view );
+				if( is_lane_src ) {
+					// The lanes from values[index] on, all of which must exist
+					auto *array = state.address_of( *params[0] );
+					auto *index = state.generate_as( *params[1], state.int64_type( ) );
+					return state.load_lanes( src_t, array, index, vector );
+				}
 			}
 			if( params.size( ) == lanes and lanes > 1 ) {
 				auto const lane_t = state.prog->types.find( check::vector_element_name( checked_type ), 0 );

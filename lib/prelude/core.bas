@@ -126,8 +126,16 @@ namespace std.sys
 	' The memory some bytes after what h refers to, or before it when negative
 	declare function offset intrinsic "handle_offset" ( h as Handle, bytes as Int64 ) as Handle
 
-	' Writes a number, Boolean, Char8, Byte, Handle or LAYOUT C object to memory
+	' Writes a number, Boolean, Char8, Byte, Handle, numeric vector or LAYOUT C object to memory
 	declare function store intrinsic "handle_store" ( dest as Handle, value )
+
+	' A writable, non-escaping MutableView( of T[] ) of the count Ts at from.
+	' from must be aligned for T and valid for count elements while the view is used
+	declare function mutable_view intrinsic "sys_mutable_view" ( T as Type const, from as Handle, count as Int64 ) as MutableView( of T[] )
+
+	' A read-only, non-escaping View( of T[] ) of the count Ts at from.
+	' from must be aligned for T and valid for count elements while the view is used
+	declare function readonly_view intrinsic "sys_readonly_view" ( T as Type const, from as Handle, count as Int64 ) as View( of T[] )
 
 	' An array of the count Ts that are at from, without copying them, for as
 	' long as it is a read-only argument, the group of a FOREACH, or what a
@@ -241,17 +249,56 @@ namespace std.simd
 	' vector with the same number of lanes
 	declare function swizzle intrinsic "swizzle" ( table, indices )
 
+	' For each lane of indices (16, 32 or 64 bytes), table[indices[lane] & 15],
+	' using a 16-byte table broadcast across every 128-bit lane
+	declare function lookup16 intrinsic "lookup16" ( table, indices )
+
 	' Whether any lane, or every lane, of a mask is TRUE
 	declare function any intrinsic "any" ( choice )
 	declare function all intrinsic "all" ( choice )
+
+	' Whether every lane of an integer vector is 0
+	declare function is_zero intrinsic "is_zero" ( values ) as Boolean
 
 	' The lanes of a mask as the bits of a number, 1 where one is TRUE.  Lane 0 is
 	' the lowest bit
 	declare function bits intrinsic "bits" ( choice )
 
+	' A mask of type MaskType whose lane n is bit n of bits
+	declare function from_bits intrinsic "from_bits" ( MaskType as Type const, bits as UInt64 ) as MaskType
+
+	' Packs 2 x 32-lane or 4 x 16-lane masks into one UInt64 (m0 in the lowest bits)
+	declare function pack_bits intrinsic "pack_bits" ( m0, m1 ) as UInt64
+	declare function pack_bits intrinsic "pack_bits" ( m0, m1, m2, m3 ) as UInt64
+
+	' Upper half of lane-by-lane widening integer multiply: (a * b) >> bits.
+	' Lowers to vpmulhuw / vpmulhw for 16-bit lanes on x86-64
+	declare function mul_high intrinsic "mul_high" ( a, b )
+
+	' Widening pairwise multiply-add: result[n] = v[2n] * w[2n] + v[2n + 1] * w[2n + 1].
+	' Supports UInt8x16 -> UInt16x8 (w lanes < 128, sums <= 32767) and
+	' UInt16x8 -> UInt32x4 (lanes < 32768) or Int16x8 -> Int32x4
+	declare function mul_add_pairs intrinsic "mul_add_pairs" ( values, weights )
+
+	' Narrowing saturating pack of two 128-bit integer vectors into one:
+	' UInt32x4 -> UInt16x8, UInt16x8 -> UInt8x16, Int32x4 -> Int16x8, Int16x8 -> Int8x16
+	declare function pack_saturated intrinsic "pack_saturated" ( low, high )
+
 	' Writes the lanes of a vector to values[index] on.  The elements must
 	' exist: index to index + lanes( value ) - 1 must be valid indices
 	declare function store intrinsic "store" ( value, values mutable, index as Int64 )
+	declare function __store_view intrinsic "store" ( value, values, index as Int64 )
+	function store( of T )( value, values as MutableView( of T ), index as Int64 )
+		std.simd.__store_view( value, values, index )
+	endfunction
+
+	' Loads count lanes (0 <= count <= lanes( T )) from values[index] on,
+	' zeroing the remaining lanes
+	declare function load_partial intrinsic "load_partial" ( T as Type const, values, index as Int64, count as Int64 ) as T
+
+	' Loads half the lanes (64 bits) from values[index] on into the low half
+	' of a 128-bit vector, zeroing the high half
+	declare function load_low intrinsic "load_low" ( T as Type const, values, index as Int64 ) as T
 endnamespace
 
 ' The text of a vector, its lanes in brackets: (1.0, 2.0)
@@ -268,7 +315,27 @@ endfunction
 
 ' Exchanges two values, moving them, so it works for objects that cannot be
 ' copied
-declare function swap intrinsic "swap" ( a mutable, b mutable )
+declare function __Swap intrinsic "swap" ( a mutable, b mutable )
+
+function __HasCustomSwap( T as Type const ) as Boolean
+	return ( std.refl.isclass( T ) or std.refl.isunion( T ) ) and std.refl.valid( std.refl.value( T ).swap( std.refl.value( T ) ) )
+endfunction
+
+namespace std
+	' Exchanges two values.  Calls a.swap( b ) when the class defines one,
+	' otherwise moves their storage without copying
+	function swap( of T )( a as T mutable, b as T mutable ) where __HasCustomSwap( T )
+		a.swap( b )
+	endfunction
+
+	function swap( of T )( a as T mutable, b as T mutable ) where not __HasCustomSwap( T )
+		__Swap( a, b )
+	endfunction
+endnamespace
+
+function swap( of T )( a as T mutable, b as T mutable )
+	std.swap( a, b )
+endfunction
 
 ' Moves the value out of value, which is left with the default value of its
 ' type, e.g. a null Handle or an empty array.  It moves out of what is never

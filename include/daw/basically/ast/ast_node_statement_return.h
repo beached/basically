@@ -20,13 +20,18 @@ namespace daw::basically::ast {
 		/// value, in a function that gives none: the call runs, then the
 		/// function returns
 		bool gives_nothing = false;
+		/// Set by the parser for TAIL_RETURN Call( ), which emits an LLVM
+		/// musttail call
+		bool is_tail_return = false;
 
 		explicit constexpr ASTNodeStatementReturn(
-		  ASTNodeExpressionPtr return_result )
-		  : expression( std::move( return_result ) ) {}
+		  ASTNodeExpressionPtr return_result, bool tail_return = false )
+		  : expression( std::move( return_result ) )
+		  , is_tail_return( tail_return ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return std::format( R"({{"type":"return","expression":{}}})",
+			return std::format( R"({{"type":"{}","expression":{}}})",
+			                    is_tail_return ? "tail_return" : "return",
 			                    ast::to_json( expression ) );
 		}
 
@@ -34,7 +39,8 @@ namespace daw::basically::ast {
 		generate_code( compile::generate_code_state &state ) const override;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			auto result = daw::make_unique<ASTNodeStatementReturn>( clone_node( expression ) );
+			auto result = daw::make_unique<ASTNodeStatementReturn>(
+			  clone_node( expression ), is_tail_return );
 			result->line = line;
 			result->file = file;
 			return result;

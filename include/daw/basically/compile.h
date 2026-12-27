@@ -18,6 +18,9 @@ namespace daw::basically::compile {
 	struct compile_options {
 		/// Debug information, as with -g
 		bool debug = false;
+		/// Source locations in IR for backend diagnostics (e.g. --warn-spills),
+		/// without emitting DWARF debug information
+		bool debug_locations = false;
 		/// The source files, numbered by ast::SourceFile, for debug information
 		std::vector<std::string> source_paths{ };
 		/// The target's triple and data layout, so that sizes and the layout of
@@ -27,6 +30,8 @@ namespace daw::basically::compile {
 		/// Whether the CPU has AVX, for the intrinsics that have a wider
 		/// instruction with it
 		bool has_avx = false;
+		bool has_avx2 = false;
+		bool has_avx512bw = false;
 		bool has_ssse3 = false;
 		bool has_simd128 = false;
 		/// The most bytes one variable or temporary can have on the stack, so
@@ -60,6 +65,8 @@ namespace daw::basically::compile {
 	                                   compile_options const &options = { } );
 	[[nodiscard]] std::uint64_t abi_alignment( check::program const &prog, check::TypePtr type,
 	                                           std::string const &data_layout );
+	[[nodiscard]] std::uint64_t abi_size( check::program const &prog, check::TypePtr type,
+	                                      std::string const &data_layout );
 
 	/// Generates a C/C++ header (.h) declaring all exported LAYOUT C / LAYOUT UNION
 	/// classes, ENUMs, and EXPORT FUNCTION prototypes

@@ -504,6 +504,121 @@ namespace daw::basically::parser::detail {
 			fail_if( declared, std::format( "CLASS {}: {} is declared twice", c.name, name ) );
 		}
 	}
+	/// VARIANT name ... ENDVARIANT.  VARIANT has been consumed
+	[[nodiscard]] ast::ASTNodeStatementClassPtr
+	parse_statement_variant( lexer_range &lex_parts, parser_state &state ) {
+		auto const scope_of_locals = locals_scope( state );
+		auto name = expect_identifier( lex_parts, "Expected variant name" );
+		state.enter_class( name );
+		auto number_params = std::vector<std::string>( );
+		auto type_params = parse_type_names( lex_parts, state, number_params );
+		daw_fail_if( type_params.empty( ) and lex_parts[0].type == LexTypes::LeftBracket,
+		             "Expected of and a name for a type after ( in a VARIANT declaration, e.g. VARIANT " +
+		               std::string( name ) + "( of T )" );
+		auto alignment = parse_alignment( lex_parts, state );
+		auto where = ast::ASTNodeExpressionPtr( );
+		parse_where( lex_parts, state, where );
+		daw_fail_if( where and type_params.empty( ),
+		             "Only a generic VARIANT can have a WHERE, as it is about the variant's types" );
+		expect( lex_parts, LexTypes::EndOfLine, "Expected end of line after VARIANT" );
+		auto result = daw::make_unique<ast::ASTNodeStatementClass>( name );
+		result->type_params = std::move( type_params );
+		result->number_params = std::move( number_params );
+		result->where = std::move( where );
+		result->layout = ast::ClassLayout::Variant;
+		result->alignment = std::move( alignment );
+		while( not accept( lex_parts, LexTypes::EndVariant ) ) {
+			if( accept( lex_parts, LexTypes::EndOfLine ) ) {
+				continue;
+			}
+			daw_fail_if( lex_parts[0].type == LexTypes::EndOfFile,
+			             "This VARIANT is not ended: the file ends before its endvariant" );
+			auto annotations = parse_annotations( lex_parts, state );
+			daw_fail_if( not annotations.empty( ) and
+			               ( lex_parts[0].type == LexTypes::EndVariant or lex_parts[0].type == LexTypes::EndOfFile ),
+			             "An @annotation in a VARIANT must be followed by an alternative or member declaration" );
+			state.statement_line = lex_parts[0].line;
+			auto access = ast::Access::Default;
+			if( accept( lex_parts, LexTypes::Private ) ) {
+				access = ast::Access::Private;
+			} else if( accept( lex_parts, LexTypes::Public ) ) {
+				access = ast::Access::Public;
+			}
+			if( lex_parts[0].type == LexTypes::At ) {
+				for( auto &a : parse_annotations( lex_parts, state ) ) {
+					annotations.push_back( std::move( a ) );
+				}
+			}
+			bool const is_noinline = is_word( lex_parts[0], "NOINLINE" );
+			if( is_noinline ) {
+				lex_parts.remove_prefix( );
+			}
+			bool const is_implicit = is_word( lex_parts[0], "IMPLICIT" );
+			if( is_implicit ) {
+				lex_parts.remove_prefix( );
+			}
+			bool const is_unsafe = accept( lex_parts, LexTypes::Unsafe );
+			if( lex_parts[0].type == LexTypes::Function ) {
+				bool const is_macro = is_macro_keyword( lex_parts.pop_front( ) );
+				auto func = parse_statement_function( lex_parts, state, access, is_unsafe, is_macro );
+				func->is_noinline = is_noinline;
+				func->is_implicit = is_implicit;
+				func->annotations = std::move( annotations );
+				result->append_function( std::move( func ) );
+			} else if( accept( lex_parts, LexTypes::Operator ) ) {
+				auto op = parse_statement_operator( lex_parts, state, false, is_unsafe, true );
+				op->m_func->access = access;
+				op->m_func->is_noinline = is_noinline;
+				op->m_func->is_implicit = is_implicit;
+				if( auto *user_fn = dynamic_cast<ast::ASTNodeStatementFunctionUser *>( op->m_func.get( ) ); user_fn ) {
+					user_fn->annotations = std::move( annotations );
+				}
+				daw_fail_if( is_implicit and op->m_func->name != "AS", "IMPLICIT on an OPERATOR is only for OPERATOR AS" );
+				result->append_operator( std::move( op ) );
+			} else if( lex_parts[0].type == LexTypes::Const or lex_parts[0].type == LexTypes::Alias ) {
+				daw_fail_if( not annotations.empty( ), "@annotations are not supported on CONST or ALIAS" );
+				daw_fail_if( is_unsafe, "UNSAFE only applies to functions" );
+				auto const line = lex_parts[0].line;
+				if( lex_parts.pop_front( ).type == LexTypes::Const ) {
+					auto constant = parse_statement_const( lex_parts, state );
+					locate( constant, line, state );
+					constant->access = access;
+					result->constants.push_back( std::move( constant ) );
+				} else {
+					auto alias = parse_statement_alias( lex_parts, state );
+					locate( alias, line, state );
+					alias->access = access;
+					result->aliases.push_back( std::move( alias ) );
+				}
+			} else if( lex_parts[0].type == LexTypes::Identifier ) {
+				daw_fail_if( is_unsafe or is_noinline or is_implicit or access != ast::Access::Default,
+				             "A VARIANT alternative cannot have access or function modifiers" );
+				auto const line = lex_parts[0].line;
+				auto alt_name = expect_identifier( lex_parts, "Expected alternative name" );
+				auto alt_type = ast::ASTNodeExpressionTypeNamePtr( );
+				bool is_unit = true;
+				if( accept( lex_parts, LexTypes::As ) ) {
+					alt_type = parse_type( lex_parts, state );
+					is_unit = false;
+				}
+				auto var = daw::make_unique<ast::ASTNodeStatementVar>(
+				  daw::make_unique<ast::ASTNodeIdentifier>( alt_name ), std::move( alt_type ) );
+				locate( var, line, state );
+				var->is_unit_alternative = is_unit;
+				var->annotations = std::move( annotations );
+				expect_end_of_statement( lex_parts );
+				result->append_variable( std::move( var ) );
+			} else {
+				impl::do_error( "Expected an alternative (Name or Name AS Type), FUNCTION, OPERATOR, CONST, ALIAS or ENDVARIANT" );
+			}
+		}
+		daw_fail_if( result->variables.empty( ),
+		             std::format( "VARIANT {} needs at least one alternative", result->name ) );
+		check_class_aliases( *result );
+		expect_end_of_statement( lex_parts );
+		state.exit_class( name );
+		return result;
+	}
 	/// CLASS name ... ENDCLASS.  CLASS has been consumed
 	[[nodiscard]] ast::ASTNodeStatementClassPtr
 	parse_statement_class( lexer_range &lex_parts, parser_state &state ) {
@@ -533,6 +648,7 @@ namespace daw::basically::parser::detail {
 		daw_fail_if( is_word( lex_parts[0], "SENDABLE" ),
 		             "Write UNSAFE SENDABLE, as the compiler cannot check that several threads can use what "
 		             "the class's Handles refer to" );
+		auto alignment = parse_alignment( lex_parts, state );
 		auto where = ast::ASTNodeExpressionPtr( );
 		parse_where( lex_parts, state, where );
 		daw_fail_if( where and type_params.empty( ),
@@ -544,6 +660,7 @@ namespace daw::basically::parser::detail {
 		result->where = std::move( where );
 		result->layout = layout;
 		result->is_sendable = is_sendable;
+		result->alignment = std::move( alignment );
 		while( not accept( lex_parts, LexTypes::EndClass ) ) {
 			if( accept( lex_parts, LexTypes::EndOfLine ) ) {
 				continue;
@@ -610,7 +727,6 @@ namespace daw::basically::parser::detail {
 				auto const line = lex_parts[0].line;
 				auto var = parse_statement_var( lex_parts, state );
 				locate( var, line, state );
-				daw_fail_if( var->alignment, "ALIGN on a VAR declaration is only supported for locals" );
 				var->access = access;
 				var->is_cache = is_cache;
 				var->is_readonly = is_readonly;
@@ -849,7 +965,8 @@ namespace daw::basically::parser::detail {
 	[[nodiscard]] std::vector<std::string> names_of_class_aliases( lexer_range lex_parts, std::size_t n ) {
 		auto result = std::vector<std::string>( );
 		bool at_start = false;
-		while( n + 1 < lex_parts.size( ) and lex_parts[n].type != LexTypes::EndClass ) {
+		while( n + 1 < lex_parts.size( ) and lex_parts[n].type != LexTypes::EndClass and
+		       lex_parts[n].type != LexTypes::EndVariant ) {
 			auto const type = lex_parts[n].type;
 			if( type == LexTypes::EndOfLine ) {
 				at_start = true;

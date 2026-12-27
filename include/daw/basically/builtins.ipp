@@ -106,30 +106,37 @@ namespace daw::basically::builtins {
 #embed <std/char8_view.bas>
 		};
 
+		inline constexpr char algorithm_source[] = {
+#embed <std/algorithm.bas>
+		};
+
 		struct system_library {
 			std::string_view name;
 			std::string_view file;
 			std::string_view source;
 			/// The names in it that a program uses, for the error when it is not
 			/// imported.  Those of a namespace or class are part of it
-			std::array<std::string_view, 3> has;
+			std::array<std::string_view, 5> has;
 		};
 
 		inline constexpr auto system_libraries = std::array{
 		  system_library{ "std.hash_map", "hash_map.bas", { hash_map_source, sizeof( hash_map_source ) },
-		                  { "std.HashMap", "std.HashSet", "std.Entry" } },
+		                  { "std.HashMap", "std.HashSet", "std.Entry", { }, { } } },
 		  system_library{ "std.task", "task.bas", { task_source, sizeof( task_source ) },
-		                  { "std.task", { }, { } } },
+		                  { "std.task", { }, { }, { }, { } } },
 		  system_library{ "std.time", "time.bas", { time_source, sizeof( time_source ) },
-		                  { "std.time", { }, { } } },
+		                  { "std.time", { }, { }, { }, { } } },
 		  system_library{ "std.calendar", "calendar.bas", { calendar_source, sizeof( calendar_source ) },
-		                  { "std.calendar", { }, { } } },
+		                  { "std.calendar", { }, { }, { }, { } } },
 		  system_library{ "std.time_zone", "time_zone.bas", { time_zone_source, sizeof( time_zone_source ) },
-		                  { "std.time_zone", { }, { } } },
+		                  { "std.time_zone", { }, { }, { }, { } } },
 		  system_library{ "std.bitset", "bitset.bas", { bitset_source, sizeof( bitset_source ) },
-		                  { "std.Bitset", "std.is_unsigned_integer", { } } },
+		                  { "std.Bitset", "std.is_unsigned_integer", "std.DynamicBitset", "std.BitView",
+		                    "std.MutableBitView" } },
 		  system_library{ "std.char8_view", "char8_view.bas", { char8_view_source, sizeof( char8_view_source ) },
-		                  { "std.Char8View", { }, { } } } };
+		                  { "std.Char8View", { }, { }, { }, { } } },
+		  system_library{ "std.algorithm", "algorithm.bas", { algorithm_source, sizeof( algorithm_source ) },
+		                  { "std.algorithm", { }, { }, { }, { } } } };
 		static_assert( system_libraries.size( ) == ast::system_library_count );
 	} // namespace
 } // namespace daw::basically::builtins

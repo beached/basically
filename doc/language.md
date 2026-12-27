@@ -9,6 +9,7 @@
 - [Statements](#statements)
   - [Constants](#constants)
   - [Enums](#enums)
+  - [Variants](#variants)
 - [Loops](#loops)
 - [Flow Control](#flow-control)
 - [Comments](#comments)
@@ -87,6 +88,7 @@ private var n as Int64    ' a private class member
 * `as` converts a value to its number, and a number to a value.  A number that is not one of the values is a precondition violation, or a compile error when it is a constant.  So a variable always holds one of the listed values
 * `as String` gives a value's name, which is also how it is printed and formatted
 * A variable, member or array element made without a value is the first one listed
+* `E.try_from( n )` converts any integer `n` to an `Optional( of E )`, holding the matching enumerator value if `n` equals one of `E`'s values, or nothing otherwise (never traps).  It also works on an `alias` of `E` and on a `Type const` parameter in a generic function
 * A `switch` on an `enum` without a `default` has to have a `case` for every value, or it is a compile error that lists those that are missing.  Adding a value then shows every `switch` to change.  When each `case` returns, nothing is needed after `endswitch`
 * A LIB function can take an `enum`, or an array of one, that is not `mutable`, and can return one.  What it returns is checked, as `as` is.  Where C could write any number, in a `mutable` parameter or a `layout c` class, use the integer type and convert it
 
@@ -103,6 +105,42 @@ function Describe( kind as TokenKind ) as String
     return "a number"
   case TokenKind.plus, TokenKind.comma
     return std.format( "the symbol {}", kind )
+  endswitch
+endfunction
+```
+
+### Variants
+* `variant Name`, then a line for each alternative, `name {as Type}`, and `endvariant`.  A `variant` holds exactly one of its alternatives at a time, and knows which: a tagged union.  An alternative without a type has no payload
+* The names tell alternatives apart, so two can have the same type, as in `Result( of String, String )`
+* A value is made by naming its alternative, `Shape.Empty` or `Shape.Circle( 1.5 )`.  A variable, member or array element made without one is the first alternative, when that has no payload or its type has a default value.  Otherwise it needs a value
+* It can be generic, `variant Result( of T, E )`, and can have functions, operators, `const`s and `alias`es, but no constructors or destructor.  It can hold more of itself in an array or a `std.Box`, not directly
+* It takes the room of its largest payload, plus a tag of 1 byte when there are up to 256 alternatives, and padding.  Copying, assigning and destroying it do so for the payload it holds
+* An alternative cannot be a `Handle`, or a `View` or anything that holds one
+* `switch` on a `variant` has `case Name.alternative`, or `case Name.alternative( x )`, which names its payload `x`.  Without a `default`, every alternative needs a `case`
+* `if v is Name.alternative then` tests which it is, and `if v is Name.alternative( x ) then` also names the payload in the true branch.  A binding has to be the whole condition
+* A binding is not a copy: it is the payload, where it is.  `x mutable` changes it in place.  So while a binding is in scope the value cannot be changed any other way, and while a `mutable` one is, it cannot be used any other way
+* A generic `variant` is written with its types, e.g. `case Result( of Int64, String ).Ok( n )`
+* A function that takes a parameter which is not `mutable` and changes its payload changes its own copy, as with other objects
+
+```basic
+variant Json
+  Null
+  Text as String
+  Items as Json[]
+endvariant
+
+function Count( value as Json ) as Int64
+  switch value
+  case Json.Null
+    return 0
+  case Json.Text( s )
+    return 1
+  case Json.Items( items )
+    var total = 0
+    foreach item in items
+      total = total + Count( item )
+    next
+    return total
   endswitch
 endfunction
 ```
@@ -153,6 +191,7 @@ endfunction
   * A range includes both ends.  A constant range whose first value is larger than its last, such as `case 5 to 1`, matches nothing and is a compile error
   * A duplicate constant value in more than one `case` is a compile error for `enum`s, type switches, and integer switches that use a jump table
   * On an `enum`, every value needs a `case` unless there is a `default`.  See [Enums](#enums)
+  * On a `variant`, the `case`s name its alternatives and can name their payloads.  See [Variants](#variants)
   * There is no fallthrough.  An empty `case` is a compile error; list the values together instead
   * When every `case` value is a constant integer and every range spans fewer than 256 values, `switch` compiles to a jump table; otherwise it is lowered to an `if`...`elseif` chain
   * A value that is not a number or a `Boolean`, such as a `String`, is compared with its `operator =`, and a range with `operator <=`, in the order the `case`s are written.  A value that is made, such as a function's result, is made once and kept until the `switch` ends
@@ -214,8 +253,10 @@ endfunction
 * Recursive data uses arrays, such as a tree node's children, or [`std.Box( of T )`](stdlib.md#boxes) for a single optional value on the heap.  A value that may be absent uses the prelude's [`Optional`](stdlib.md#optional-values), which holds it in place, so a class cannot hold an `Optional` of itself
 * The compiler always sees the whole program.  [Libraries](classes-and-modules.md#libraries) are distributed as source, and compiled with each program that imports them.
 
-### Local Storage Alignment
+### Storage Alignment
 
-`var foo as UInt8 align(8)` aligns the scalar's local storage. `var scratch as UInt8[const 64] align(64)` aligns the inline elements of a fixed array. The argument must be a positive constant power of two in bytes, at least the type's ABI alignment, and within `--stack-limit`. It can depend on compile-time parameters of a generic class or method. `align(N)` applies only to typed local `var` declarations (not `var x = value` or class member variables).
+`align(N)` requests a stronger alignment in bytes (a positive constant power of two, at least the type's natural alignment, and within `--stack-limit` for locals). It can depend on compile-time parameters of a generic class or method:
 
-The requested alignment applies to the local's storage. When the value moves to a different slot, as with a return or a lambda that captures a copy, the destination determines the alignment guarantee. For `var bytes as Byte[] align(64)`, the declaration aligns the array descriptor. Use `var bytes = Byte[count] align(64)` to align the heap buffer.
+* **Locals:** `var foo as UInt8 align(8)` aligns the scalar's local storage; `var scratch as UInt8[const 64] align(64)` aligns the inline elements of a fixed array. When a local value moves to a different slot, as with a return or a lambda that captures a copy, the destination determines the alignment guarantee. For `var bytes as Byte[] align(64)`, the declaration aligns the array descriptor; use `var bytes = Byte[count] align(64)` to align the heap buffer.
+* **Classes and members:** `class CacheLine align(64)` aligns every object of the class (on the stack, in fixed or dynamic arrays, and in read-only constants) and pads its size to a multiple of `N`. `var field as T align(64)` on a class member aligns that member within the class and raises the enclosing class's alignment accordingly.
+* **Constants:** `const table align(64) = ...` aligns read-only constant storage (fixed arrays and pure-value constant objects) to `N` bytes.

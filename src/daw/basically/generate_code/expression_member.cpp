@@ -34,6 +34,9 @@ namespace daw::basically::ast {
 		if( checked_type and check::is_object( checked_type ) ) {
 			return state.object_temporary( *this );
 		}
+		if( not dispatch_targets.empty( ) ) {
+			return state.emit_dispatch_call( *this, nullptr );
+		}
 		if( array_method != ArrayMethod::None ) {
 			return state.array_method( *this, nullptr );
 		}
@@ -52,6 +55,7 @@ namespace daw::basically::ast {
 			return state.inline_contract_getter( *target, args, state.object_address( *object, false ) );
 		}
 		return state.call( *target, args, state.object_address( *object, target->mutates_me ), nullptr,
-		                   state.root_of( *object ), is_noinline_call );
+		                   state.root_of( *object ), is_noinline_call, is_always_inline_call,
+		                   is_musttail_call );
 	}
 } // namespace daw::basically::ast

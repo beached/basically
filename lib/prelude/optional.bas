@@ -24,6 +24,7 @@ declare function __TakeValue intrinsic "take_value" ( from mutable )
 
 ' A T, or nothing.  The value is held in place, not on the heap
 class Optional( of T )
+	alias Value = T
 	private var held as __Maybe( of T )
 
 	' Nothing
@@ -237,6 +238,7 @@ namespace std
 	' A T, or nothing, as Optional is.  The value is on the heap, so a class can have a
 	' Box of itself, and one with no value is only a pointer
 	class Box( of T )
+		alias Value = T
 		private var held as __Boxed( of T )
 
 		' Nothing

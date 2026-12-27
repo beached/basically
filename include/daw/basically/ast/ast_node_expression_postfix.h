@@ -95,6 +95,14 @@ namespace daw::basically::ast {
 		std::string member;
 		/// The member variable, set by the checking pass
 		ASTNodeStatementVar const *declaration = nullptr;
+		/// True when expanded from std.refl.member on an item from std.refl.all_members
+		bool allow_private = false;
+		/// When accessing a unit VARIANT alternative (V.Null): its 0-based tag index
+		std::optional<std::size_t> variant_index{ };
+		/// True for std.refl.payload( v, alt ): checks variant tag and returns payload lvalue
+		bool is_variant_payload = false;
+		/// Resolved VARIANT type identifier that owns the reflected alternative
+		std::string variant_owner{ };
 
 		explicit constexpr ASTNodeExpressionMemberAccess(
 		  ASTNodeExpressionPtr obj, daw::string_view member_name )
@@ -157,6 +165,11 @@ namespace daw::basically::ast {
 		/// True for an implicit view conversion in a call argument, where a
 		/// temporary lives for the duration of the call and cannot escape
 		bool allow_temp_view = false;
+		/// For a call of a dispatch table d( index, args... ): the resolved
+		/// handler macro functions, one per table entry (0..N-1), plus optional
+		/// fallback handler for out-of-range indices
+		std::vector<ASTNodeStatementFunctionUser const *> dispatch_targets{ };
+		ASTNodeStatementFunctionUser const *dispatch_default_target = nullptr;
 		/// For a method of an array that is written in the prelude, such as
 		/// sort( ), the call of its function, set by the checking pass.  It has
 		/// the object and the arguments, and everything after checking uses it in

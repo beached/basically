@@ -15,6 +15,14 @@ namespace daw::basically::ast {
 	/// tested by the type of the error it holds
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionIsType::generate_code(
 	  compile::generate_code_state &state ) const {
+		if( variant_index ) {
+			auto &b = state.builder;
+			auto const &ci = state.class_info( expression->checked_type );
+			auto const mark = state.temporaries.size( );
+			auto *tag = state.variant_tag( ci, state.address_of( *expression ) );
+			state.flush_temporaries( mark );
+			return b.CreateICmpEQ( tag, llvm::ConstantInt::get( state.variant_tag_type( ci ), *variant_index ) );
+		}
 		if( any_variable ) {
 			auto &b = state.builder;
 			auto const &types = state.prog->thrown_types;

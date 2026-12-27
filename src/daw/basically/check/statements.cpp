@@ -27,10 +27,52 @@ namespace daw::basically::check::detail {
 		}
 		if( not ctx->infer_result ) {
 			auto r_t = check_expr( *r.expression, f.checked_result_type );
+			if( r.is_tail_return ) {
+				if( not r_t and not f.checked_result_type ) {
+					r.gives_nothing = true;
+					ctx->saw_return_without_value = true;
+					return;
+				}
+				fail_if( r_t != f.checked_result_type,
+				         std::format( "TAIL_RETURN requires exact return type match: "
+				                      "caller returns {} but callee returns {}",
+				                      type_name( f.checked_result_type ), type_name( r_t ) ) );
+				return;
+			}
 			if( apply_implicit_conversion( r.expression, f.checked_result_type, false ) ) {
 				r_t = r.expression->checked_type;
 			}
 			require_convertible( r_t, f.checked_result_type, "RETURN" );
+			return;
+		}
+		if( r.is_tail_return ) {
+			auto t = check_expr( *r.expression, f.checked_result_type );
+			if( not t ) {
+				fail_if( f.checked_result_type != nullptr,
+				         "Some RETURN statements give a value and others do not" );
+				r.gives_nothing = true;
+				ctx->saw_return_without_value = true;
+				return;
+			}
+			fail_if( ctx->saw_return_without_value,
+			         "Some RETURN statements give a value and others do not" );
+			if( not f.owner and f.name == "Main" ) {
+				auto const int32 = prog.types.get( "Int32" );
+				fail_if( t != int32,
+				         std::format( "TAIL_RETURN requires exact return type match: "
+				                      "Main returns Int32 but callee returns {}",
+				                      type_name( t ) ) );
+				f.checked_result_type = int32;
+				return;
+			}
+			if( not f.checked_result_type ) {
+				f.checked_result_type = t;
+				return;
+			}
+			fail_if( t != f.checked_result_type,
+			         std::format( "Without a result type, every RETURN must give the same "
+			                      "type: {} and {}",
+			                      type_name( f.checked_result_type ), type_name( t ) ) );
 			return;
 		}
 		fail_if( ctx->saw_return_without_value,
@@ -118,7 +160,7 @@ namespace daw::basically::check::detail {
 	std::optional<bool>
 	checker::known_from_types( ASTNodeExpression const &e ) {
 		if( auto const *is = dynamic_cast<ASTNodeExpressionIsType const *>( &e ); is ) {
-			if( is->any_variable ) {
+			if( is->any_variable or is->variant_index ) {
 				return std::nullopt;
 			}
 			return is->result;
@@ -611,6 +653,133 @@ namespace daw::basically::check::detail {
 		sw.constant_cases = all_constant;
 		choose_constant_case( sw );
 	}
+	std::optional<std::size_t> checker::find_alternative( class_info &ci, std::string_view name ) {
+		ensure_members( ci );
+		for( std::size_t i = 0; i < ci.alternatives.size( ); ++i ) {
+			if( ci.alternatives[i]->identifier->identifier_name == name ) {
+				return i;
+			}
+		}
+		return std::nullopt;
+	}
+	void checker::check_switch_variant( ASTNodeStatementSwitch &sw, class_info &ci ) {
+		ensure_members( ci );
+		sw.on_variant = true;
+		auto seen = std::vector<bool>( ci.alternatives.size( ), false );
+		// CASE V.Alt, or CASE V.Alt( x ), which the parser read as a call
+		auto resolve_alt = [&]( ASTNodeExpression &expr, std::string &binding ) -> std::size_t {
+			std::string alt_name;
+			TypePtr owner_type = nullptr;
+			daw::vector<ASTNodeExpressionPtr> const *arguments = nullptr;
+			auto of_object = [&]( ASTNodeExpression &object ) {
+				if( auto *tn = dynamic_cast<ASTNodeExpressionTypeName *>( &object ); tn ) {
+					owner_type = resolve_type( *tn );
+				} else if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &object ); id ) {
+					owner_type = find_type( id->identifier_name, 0 );
+				}
+			};
+			auto of_name = [&]( std::string const &name ) {
+				if( auto const dot = name.rfind( '.' ); dot != std::string::npos ) {
+					owner_type = find_type( name.substr( 0, dot ), 0 );
+					alt_name = name.substr( dot + 1 );
+				}
+			};
+			if( auto *tn = dynamic_cast<ASTNodeExpressionTypeName *>( &expr ); tn ) {
+				if( tn->outer ) {
+					owner_type = resolve_type( *tn->outer );
+					alt_name = tn->identifier;
+				} else {
+					of_name( tn->identifier );
+				}
+			} else if( auto *ma = dynamic_cast<ASTNodeExpressionMemberAccess *>( &expr ); ma ) {
+				of_object( *ma->object );
+				alt_name = ma->member;
+			} else if( auto *mc = dynamic_cast<ASTNodeExpressionMethodCall *>( &expr ); mc ) {
+				of_object( *mc->object );
+				alt_name = mc->method;
+				arguments = &mc->params;
+			} else if( auto *fc = dynamic_cast<ASTNodeExpressionFunctionCall *>( &expr ); fc ) {
+				of_name( fc->identifier );
+				arguments = &fc->params;
+			} else if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &expr ); id ) {
+				of_name( id->identifier_name );
+			}
+			fail_if( owner_type != ci.type or alt_name.empty( ),
+			         std::format( "A CASE of SWITCH on VARIANT {} must name an alternative like {}.Name",
+			                      ci.decl->name, ci.decl->name ) );
+			auto const idx = find_alternative( ci, alt_name );
+			fail_if( not idx, std::format( "VARIANT {} has no alternative {}", ci.decl->name, alt_name ) );
+			fail_if( seen[*idx], std::format( "{}.{} is in more than one CASE", ci.decl->name, alt_name ) );
+			seen[*idx] = true;
+			if( arguments ) {
+				auto const *id = arguments->size( ) == 1U
+				                   ? dynamic_cast<ASTNodeIdentifier const *>( ( *arguments )[0].get( ) )
+				                   : nullptr;
+				fail_if( not id or not binding.empty( ),
+				         std::format( "CASE {}.{}( ... ) takes only the name to bind its payload to",
+				                      ci.decl->name, alt_name ) );
+				binding = id->identifier_name;
+			}
+			return *idx;
+		};
+		for( auto &c : sw.cases ) {
+			auto binding = c->binding_name;
+			std::size_t idx = 0;
+			for( auto &v : c->values ) {
+				fail_if( static_cast<bool>( v->last ), "A CASE on a VARIANT cannot use a TO range" );
+				idx = resolve_alt( *v->first, binding );
+				v->variant_index = idx;
+				// Only the index is needed from here on
+				auto const line = v->first->line;
+				auto const file = v->first->file;
+				v->first = daw::make_unique<ASTNodeExpressionValueUInt64>( idx );
+				v->first->line = line;
+				v->first->file = file;
+				v->first->checked_type = prog.types.get( "UInt64" );
+			}
+			if( binding.empty( ) ) {
+				check_stmt( *c->body );
+				continue;
+			}
+			fail_if( c->values.size( ) != 1U, "A CASE with a payload binding can only match one alternative" );
+			auto const *alt = ci.alternatives[idx];
+			fail_if( alt->is_unit_alternative,
+			         std::format( "{}.{} has no payload to bind to {}", ci.decl->name,
+			                      alt->identifier->identifier_name, binding ) );
+			if( c->binding_mutable ) {
+				fail_if( constant_root( *sw.expression ), "A CONST cannot be assigned to" );
+				fail_if( not lvalue_root( *sw.expression ),
+				         "A MUTABLE binding in SWITCH requires switching on a mutable variable" );
+				fail_if( through_class_element( *sw.expression ),
+				         "A MUTABLE binding cannot be of an element of a class, which is a copy" );
+			}
+			sw.keeps_copy = sw.keeps_copy or through_class_element( *sw.expression );
+			c->binding_name = binding;
+			c->variant_index = idx;
+			c->binding_type = alt->checked_type;
+			c->binding_source = sw.expression.get( );
+			ctx->scopes.emplace_back( );
+			declare( c->binding_name, c.get( ) );
+			check_stmt( *c->body );
+			ctx->scopes.pop_back( );
+		}
+		if( sw.default_body ) {
+			check_stmt( *sw.default_body );
+		} else {
+			auto missing = std::string( );
+			for( std::size_t n = 0; n < seen.size( ); ++n ) {
+				if( not seen[n] ) {
+					missing += std::format( "{}{}.{}", missing.empty( ) ? "" : ", ",
+					                        ci.decl->name, ci.alternatives[n]->identifier->identifier_name );
+				}
+			}
+			fail_if( not missing.empty( ),
+			         std::format( "SWITCH on VARIANT {} has no CASE for {}.  Add {}, or a DEFAULT",
+			                      ci.decl->name, missing,
+			                      std::count( seen.begin( ), seen.end( ), false ) == 1 ? "it" : "them" ) );
+			sw.exhaustive = true;
+		}
+	}
 	void checker::check_switch( ASTNodeStatementSwitch &sw ) {
 		if( sw.on_type ) {
 			check_switch_typeof( sw );
@@ -625,6 +794,10 @@ namespace daw::basically::check::detail {
 		}
 		if( is_enum( t ) ) {
 			check_switch_enum( sw, t );
+			return;
+		}
+		if( auto *vci = class_of( t ); vci and vci->decl and vci->decl->layout == ClassLayout::Variant ) {
+			check_switch_variant( sw, *vci );
 			return;
 		}
 		if( not is_numeric( t ) and not is_boolean( t ) ) {
@@ -831,7 +1004,13 @@ namespace daw::basically::check::detail {
 		return false;
 	}
 	void checker::check_try( ASTNodeStatementTry &t ) {
+		if( ctx ) {
+			++ctx->try_depth;
+		}
 		check_stmt( *t.body );
+		if( ctx ) {
+			--ctx->try_depth;
+		}
 		auto seen = std::set<TypePtr>( );
 		bool catches_all = false;
 		for( auto &c : t.catches ) {
@@ -935,8 +1114,10 @@ namespace daw::basically::check::detail {
 				auto const at_item = impl::location_scope( item->line, item->file );
 				if( auto *fe = dynamic_cast<ASTNodeStatementLoopForEach *>( item.get( ) ); fe ) {
 					if( auto *r = dynamic_cast<ASTNodeExpressionReflection *>( fe->group.get( ) );
-					    r and ( r->query == "members" or r->query == "member_functions" or
-					            r->query == "enumerators" or r->query == "annotations" ) ) {
+					    r and ( r->query == "members" or r->query == "all_members" or
+					            r->query == "member_functions" or r->query == "all_member_functions" or
+					            r->query == "enumerators" or r->query == "alternatives" or
+					            r->query == "annotations" ) ) {
 						// Copies of the body, one per member, replace the loop
 						auto copies = unroll_reflection( *fe, *r );
 						copies->line = item->line;
@@ -969,6 +1150,10 @@ namespace daw::basically::check::detail {
 		}
 		if( auto *p = dynamic_cast<ASTNodeStatementIfElseEndIf *>( &n ); p ) {
 			auto const boolean = prog.types.get( "Boolean" );
+			binding_allowed = p->condition.get( );
+			while( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( binding_allowed ) ) {
+				binding_allowed = b->expression.get( );
+			}
 			auto c = check_expr( *p->condition, boolean );
 			fail_if( c != boolean, std::format( "An IF condition must be a Boolean, "
 			                                    "not {}{}",
@@ -979,6 +1164,30 @@ namespace daw::basically::check::detail {
 			auto const *test = p->condition.get( );
 			while( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( test ) ) {
 				test = b->expression.get( );
+			}
+			if( auto const *is = dynamic_cast<ASTNodeExpressionIsType const *>( test );
+			    is and is->variant_index and not is->binding_name.empty( ) ) {
+				if( is->binding_mutable ) {
+					fail_if( constant_root( *is->expression ), "A CONST cannot be assigned to" );
+					fail_if( not lvalue_root( *is->expression ),
+					         "A MUTABLE binding in IS requires testing a mutable variable" );
+					fail_if( through_class_element( *is->expression ),
+					         "A MUTABLE binding cannot be of an element of a class, which is a copy" );
+				}
+				p->keeps_copy = through_class_element( *is->expression );
+				p->variant_binding_name = is->binding_name;
+				p->variant_binding_mutable = is->binding_mutable;
+				p->variant_binding_expr = is->expression.get( );
+				p->variant_binding_index = *is->variant_index;
+				p->narrowed = is->binding_type;
+				ctx->scopes.emplace_back( );
+				declare( p->variant_binding_name, p );
+				check_stmt( *p->true_block );
+				ctx->scopes.pop_back( );
+				if( p->false_block ) {
+					check_stmt( *p->false_block );
+				}
+				return;
 			}
 			if( auto const *is = dynamic_cast<ASTNodeExpressionIsType const *>( test );
 			    is and is->any_variable ) {
@@ -1092,9 +1301,18 @@ namespace daw::basically::check::detail {
 		if( auto *p = dynamic_cast<ASTNodeStatementConst *>( &n ); p ) {
 			// A class's CONST can use the class's others by name
 			auto saved_owner = std::exchange( const_owner, p->owner.empty( ) ? const_owner : p->owner );
+			if( p->alignment ) {
+				p->requested_alignment = check_alignment( *p->alignment, "Constant alignment" );
+			}
 			auto t = check_expr( *p->value, nullptr );
 			const_owner = std::move( saved_owner );
 			fail_if( not t, std::format( "CONST {} needs a value", p->name ) );
+			if( p->requested_alignment != 0 ) {
+				auto const natural = type_alignment( is_array( t ) ? prog.types.element_of( t ) : t );
+				fail_if( p->requested_alignment < natural,
+				         std::format( "Constant alignment {} is less than the type alignment {}",
+				                      p->requested_alignment, natural ) );
+			}
 			if( t == prog.types.get( "Int64" ) and not plain_constant( *p->value ) ) {
 				if( auto const known = constant_extent( *p->value ); known ) {
 					// Simple enough to not need code

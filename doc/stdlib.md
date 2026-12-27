@@ -10,6 +10,7 @@
   - [Boxes](#boxes)
   - [Bitsets](#bitsets)
   - [Hash Maps](#hash-maps)
+  - [Algorithms](#algorithms)
   - [Numbers from Text](#numbers-from-text)
   - [Numbers to Text and Decimal](#numbers-to-text-and-decimal)
   - [Files](#files)
@@ -22,7 +23,8 @@
 * The compiler sees the whole program, so code in the prelude is inlined and optimized like any other code
 * Input and output, such as printing and files, are written in Basically in the prelude, using FFI
 * What is easier to get from C++ than to write in Basically, such as mapping files into memory, tasks, or time zones, is in a small runtime library, `basically_runtime`.  The prelude calls it with `lib`, so only programs that use it need it
-  * `take( value mutable )` moves a value out of a variable, member or element, leaving the default value of its type, e.g. an empty array or a null `Handle`.  `swap( a mutable, b mutable )` exchanges two values.  Both move, so they work for classes that cannot be copied
+  * `take( value mutable )` moves a value out of a variable, member or element, leaving the default value of its type, e.g. an empty array or a null `Handle`.  `std.swap( a mutable, b mutable )` (also available as `swap( a, b )`) exchanges two values: if a class defines `function swap( other as T mutable )`, `std.swap` calls `a.swap( b )`; otherwise it moves their storage without copying, so it works for classes that cannot be copied and for elements of a `MutableView`
+  * `std.make_dispatch_table( h0, h1, ... )` and `std.make_dispatch_table_with_default( fallback, h0, h1, ... )` build a local, non-escaping computed-goto (`indirectbr`) dispatch table from `macro(...) ... endmacro` lambdas, indexed by integer or contiguous `enum` (`0..N-1`) with optional forwarded arguments and per-handler dispatch in `while`/`loop` loops (see [Dispatch Tables](functions-and-operators.md#dispatch-tables))
   * `std.io.print( value )` writes the text of a value to standard output as it is, and `std.io.println( value )` follows it with a new line.  `std.io.println( )` writes just a new line.  They do not keep anything in a buffer, so nothing is lost if the program ends abruptly
   * With more than one argument, the first is a format: `std.io.print( format, ... )` writes `std.format( format, ... )`, and `std.io.println` the same with a new line (see [Formatting](#formatting)).  With one argument nothing is formatted, so printing text that has `{` in it prints it as it is
   * `std.io.print_error( text as String )` writes `text` and a new line to standard error.  `std.io.read_line( )` gives the next line of standard input; it reads one unit at a time, so it never takes more than the line
@@ -175,6 +177,48 @@ endfunction
 * A bit that does not exist is a precondition violation
 * `std.is_unsigned_integer( T )` is the condition on `T`, and can be used in other classes and functions
 
+#### Dynamic Bitsets and Bit Views
+`import std.bitset` also provides `std.DynamicBitset` (a dynamically sized bit container), `std.BitView` (a read-only, non-escaping view over an arbitrary bit range), and `std.MutableBitView` (an exclusive writable, non-escaping view over an arbitrary bit range). Bit `0` is the machine LSB of byte/word `0`, and `as String` formats bits in sequence order (bit `0` first).
+
+```basic
+import std.bitset
+
+function Main( ) as Int32
+	var bs = std.DynamicBitset( "1011001" )
+	bs.append_field( 4, &HB as UInt64 )
+	std.io.println( "{} ones={}", bs, bs.count_ones( ) )
+
+	var word = &H00FF00FFu
+	scope
+		var mv = std.MutableBitView( word, 4, 12 )
+		mv.flip( )
+	endscope
+	std.io.println( "{:#x}", word )
+	return 0
+endfunction
+```
+
+* **Explicit view construction only** (no implicit conversions and no methods added to other types):
+  * `std.BitView( src [, start [, count]] )` and `std.MutableBitView( src [, start [, count]] )`
+  * Qualifying sources: `std.DynamicBitset`, `std.Bitset( of T )`, individual scalars or 1-D arrays/fixed arrays/views (`T`, `T[]`, `T[const N]`, `View( of T[] )`, `MutableView( of T[] )`) where `T` is `Int8`..`Int128`, `UInt8`..`UInt128`, `Byte`, or `Char8`, plus `std.Char8View` (read-only) and existing `BitView` / `MutableBitView`. For `String`, construct a `Char8View` or `Char8[]` first.
+  * `BitView` and `MutableBitView` follow the same compile-time non-escaping and borrow-locking rules as `View` and `MutableView`.
+* **Container operations (`std.DynamicBitset`)**:
+  * Constructors: `DynamicBitset()`, `DynamicBitset( count, initial = false )`, `DynamicBitset( bit_view )`, `DynamicBitset( binary_string )`, `std.dynamic_bitset_from_bytes_le( bytes )`, `std.dynamic_bitset_from_bytes_be( bytes )`
+  * Sizing & sequence: `size()`, `is_empty()`, `capacity()`, `reserve( bits )`, `resize( count, fill = false )`, `clear()`, `append( bit )`, `pop()`, `append_bits( src )`, `append_field( count, value )`, `insert( index, bit )`, `remove( index, count = 1 )`, `to_bytes_le()`, `to_bytes_be()`
+  * Value bitwise operators: `&`, `|`, `^`, `!`, `<<`, `>>`
+* **View slicing (`BitView`, `MutableBitView`)**: `sub_view( pos [, count] )`, `remove_prefix( n = 1 )`, `remove_suffix( n = 1 )`, `pop_front()`, `pop_back()`
+* **Shared read operations & algorithms** (`DynamicBitset`, `BitView`, `MutableBitView`):
+  * Access & fields: `b[i]`, `front()`, `back()`, `get_field( first, count )`, `get_field_le( first, count )`, `get_field_be( first, count )`
+  * Counts & predicates: `count()` / `count_ones()`, `count_zeros()`, `any()`, `none()`, `all()`, `count_leading_zeros()`, `count_leading_ones()`, `count_trailing_zeros()`, `count_trailing_ones()`
+  * Searching & iteration: `find_first_one( start = 0 )`, `find_first_zero( start = 0 )`, `find_last_one()`, `find_last_zero()`, `find_run_of_ones( len, start = 0 )`, `find_run_of_zeros( len, start = 0 )`, `find_pattern( pat, start = 0 )`, `each_one( work )`, `each_zero( work )`, `foreach`
+  * Succinct indexing: `rank_ones( pos )`, `rank_zeros( pos )`, `select_one( k )`, `select_zero( k )`
+  * Set queries & fused popcount: `is_subset_of`, `is_proper_subset_of`, `is_superset_of`, `intersects`, `is_disjoint`, `hamming_distance`, `count_and`, `count_or`, `count_xor`, `count_and_not`, `mismatch`
+  * Comparison & hashing: `=`, `<>`, `<=>`, `<`, `<=`, `>`, `>=`, `compare`, `hash()`, `as String`
+* **Shared in-place mutations** (`DynamicBitset`, `MutableBitView`):
+  * `b[i] = val`, `set( i )`, `reset( i )`, `flip( i )`, `set_bits( ... )`, `set()`, `reset()`, `flip()`, `fill( val )`
+  * `set_field( first, count, value )`, `set_field_le( first, count, value )`, `set_field_be( first, count, value )`, `reverse_bytes()`, `reverse_bits_in_bytes()`
+  * `and_with`, `or_with`, `xor_with`, `and_not_with`, `copy_from`, `swap_ranges`, `reverse()`, `rotate_left( n )`, `rotate_right( n )`, `shift_left( n )`, `shift_right( n )`, `next_combination()`
+
 ### Hash Maps
 After `import std.hash_map`, `std.HashMap( of K, V )` finds a value by its key.  `std.HashSet( of T )` is only the keys.  Neither has an order
 
@@ -203,7 +247,7 @@ endfunction
 | `m.insert( key, value )` | Adds the key unless it is there already.  Gives whether it was added |
 | `m.update( key, work )` | Calls `work` with the value, which it can change in place when its parameter is `mutable`.  Gives whether the key is there |
 | `m.update_or_insert( key, initial, work )` | The same, after adding the key with `initial` when it is not there |
-| `m.remove( key )`, `m.take( key )` | Removes the key.  `remove` gives whether it was there, and `take` moves its value out, or is a precondition violation |
+| `m.remove( key )`, `m.take( key )`, `m.erase_if( pred )` | Removes the key (`remove` gives whether it was there, `take` moves its value out or is a precondition violation). `erase_if` removes every entry where `pred( key, value )` is `true` and returns how many were removed |
 | `m.each( work )` | Calls `work` with each key and value, without copying them |
 | `m.keys( )`, `m.values( )` | Copies of all of them, as arrays |
 | `m.size( )`, `m.is_empty( )`, `m.clear( )` | |
@@ -211,7 +255,7 @@ endfunction
 | `=` `<>` | Whether both have the same keys with equal values |
 | `as String` | Formats as `{k: v, ...}` (or `{v, ...}` for `HashSet`) |
 
-* A `HashSet` has `insert( value )`, `contains`, `remove`, `each`, `values`, `size`, `is_empty`, `clear`, `reserve`, `=`, `<>`, `as String` and `foreach`
+* A `HashSet` has `insert( value )`, `contains`, `remove`, `erase_if`, `each`, `values`, `size`, `is_empty`, `clear`, `reserve`, `=`, `<>`, `as String` and `foreach`
 * With `String` keys, `contains`, `find`, `value_or` and `update_or_insert` also take the code units, a `Char8[]` or `Byte[]`, such as a [slice](arrays.md#slices) of a file.  ASCII units are not made into a `String` to look for them, and `update_or_insert` only makes one for a new key.  Units that are not valid UTF-8 are a precondition violation
 * A key can be an integer, `Boolean`, `Byte`, `Char8`, `CodePoint`, `Char`, `String`, an `enum`, or a class with an `operator =` and a `hash( ) as UInt64`.  Floats cannot, as `0.0` and `-0.0` are equal and a NaN does not equal itself.  `std.is_hashable( K )` says whether a type has a hash
 * Values that are equal must have the same hash.  `std.hash( value )` is the hash of any of those types, or of an array of them, and `std.hash( a, b, … )` of several together:
@@ -235,6 +279,28 @@ endoperator
 * Values that can only be moved can be put in, changed with `update` and moved out with `take`
 * Hashes are the same each time a program runs, so someone who chooses the keys can choose ones that are slow to find
 * The design is that of Boost's `unordered_flat_map`: keys and values are in one array, in groups of 15 whose hashes are compared at once, and removing a key leaves no marker behind
+
+### Algorithms
+After `import std.algorithm`, `std.algorithm` provides generic sequence algorithms that work across dynamic arrays, fixed arrays, `View`, `MutableView` (including subranges and multidimensional row views), `String`, and user containers with `size( )` and `operator []` (plus `operator []=` for mutating algorithms).  In-place algorithms accept either a `MutableView` directly (including rvalues like `a.mutable_view( 1, 4 )`) or a `mutable` container, and use `std.swap` when reordering elements so they support move-only types and custom `.swap( other )` methods.
+
+| Category | Functions |
+|----------|-----------|
+| Predicates & counting | `all_of( r, pred )`, `any_of( r, pred )`, `none_of( r, pred )`, `count( r, value )`, `count_if( r, pred )` |
+| Searching | `find( r, value [, start] )`, `find_if( r, pred [, start] )`, `find_if_not( r, pred [, start] )`, `find_last( r, value )`, `find_last_if( r, pred )`, `find_last_if_not( r, pred )`, `find_first_of( r, needles [, eq] [, start] )`, `contains( r, value )`, `contains_if( r, pred )`, `adjacent_find( r [, eq] )`, `search( haystack, needle [, eq] )`, `find_end( haystack, needle [, eq] )`, `starts_with( r, prefix )`, `ends_with( r, suffix )` |
+| Comparisons & extrema | `equal( a, b [, eq] )`, `mismatch( a, b [, eq] )`, `lexicographical_compare( a, b [, before] )`, `min_element( r [, before] )`, `max_element( r [, before] )`, `minmax_element( r [, before] )`, `clamp( value, lo, hi [, before] )` |
+| Sorted ranges | `is_sorted( r [, before] )`, `is_sorted_until( r [, before] )`, `lower_bound( r, value [, before] )`, `upper_bound( r, value [, before] )`, `equal_range( r, value [, before] )`, `binary_search( r, value [, before] )` |
+| Partitioning | `is_partitioned( r, pred )`, `partition_point( r, pred )`, `partition( dest, pred )`, `stable_partition( dest, pred )` |
+| Writing & copying | `fill( dest, value )`, `iota( dest, start )`, `generate( dest, gen )`, `transform( dest, fn )`, `transform( src, dest, fn )`, `copy( src, dest )`, `copy_backward( src, dest )`, `copy_if( src, dest, pred )`, `swap_ranges( a, b )`, `replace( dest, old, new )`, `replace_if( dest, pred, new )` |
+| Reordering & compaction | `reverse( dest )`, `rotate_left( dest, n )`, `rotate_right( dest, n )`, `shift_left( dest, n )`, `shift_right( dest, n )`, `remove( dest, value )`, `remove_if( dest, pred )`, `unique( dest [, eq] )` |
+| Container erasing | `erase( c, value )`, `erase_if( c, pred )`, `dedup( c [, eq] )` (shrinks dynamic arrays / resizable containers; `erase_if` also dispatches to `c.erase_if( pred )` for `HashMap`, `HashSet`, and custom containers) |
+| Permutations | `next_permutation( dest [, before] )`, `prev_permutation( dest [, before] )`, `is_permutation( a, b [, eq] )` |
+| Sorting & selection | `sort( dest [, before] )`, `unstable_sort( dest [, before] )`, `partial_sort( dest, middle [, before] )`, `nth_element( dest, n [, before] )` |
+| Heaps | `is_heap( r [, before] )`, `is_heap_until( r [, before] )`, `make_heap( dest [, before] )`, `push_heap( dest [, before] )`, `pop_heap( dest [, before] )`, `sort_heap( dest [, before] )` |
+| Merging & sorted sets | `includes( a, b [, before] )`, `merge( a, b, dest [, before] )`, `inplace_merge( dest, middle [, before] )`, `set_union( a, b, dest [, before] )`, `set_intersection( a, b, dest [, before] )`, `set_difference( a, b, dest [, before] )`, `set_symmetric_difference( a, b, dest [, before] )` |
+| Numeric & scans | `fold( r, init, fn )`, `fold_right( r, init, fn )`, `sum( r [, init] )`, `product( r [, init] )`, `inner_product( a, b, init [, combine, multiply] )`, `inclusive_scan( [src,] dest [, op] )`, `exclusive_scan( [src,] dest, init [, op] )`, `adjacent_difference( [src,] dest [, op] )` |
+
+* `minmax_element` and `equal_range` return `std.algorithm.IndexPair` (`first`, `second`).
+* `remove`, `remove_if`, `unique`, and `partition` return the new logical length / split index as `Int64`.
 
 ### Numbers from Text
 `std.numeric.from_chars( text, value mutable, start = 0 ) as std.numeric.ParseResult` reads the number that starts at `start`, as C++'s `std::from_chars` does.  The type of `value`, any integer or floating point type, is the type of number that is read

@@ -133,18 +133,21 @@ namespace daw::basically::compile {
 		std::vector<llvm::DIFile *> debug_files{ };
 		/// The function being generated, when it has debug information
 		llvm::DISubprogram *debug_function = nullptr;
+		/// True when only source locations are emitted for backend diagnostics
+		bool debug_locations_only = false;
 		std::map<check::TypePtr, llvm::DIType *> debug_types{ };
 
 		/// Starts debug information for the program in path
-		void debug_begin( std::vector<std::string> const &paths );
+		void debug_begin( std::vector<std::string> const &paths, bool locations_only = false );
 		/// Gives a function debug information, and makes it the current one
 		void debug_begin_function( ast::ASTNodeStatementFunctionUser const &f,
 		                           llvm::Function *func );
 		/// Code generated after this has no source location, as in a function
 		/// the compiler makes
 		void debug_end_function( );
-		/// Starts the debug information of C's main, at Main's line
-		void debug_begin_entry( llvm::Function *func, std::uint32_t line );
+		/// Starts the debug information of C's main or an export wrapper
+		void debug_begin_entry( llvm::Function *func, std::uint32_t line,
+		                        ast::SourceFile file = ast::SourceFile::Program );
 		/// Code generated after this is at node's line
 		void debug_location( ast::ASTNode const &node );
 		void debug_line( std::uint32_t line );
@@ -181,6 +184,8 @@ namespace daw::basically::compile {
 		bool trap_overflow = true;
 		/// See compile_options
 		bool has_avx = false;
+		bool has_avx2 = false;
+		bool has_avx512bw = false;
 		bool has_ssse3 = false;
 		bool has_simd128 = false;
 		/// Whether Post conditions in prelude/std functions are checked in the callee
@@ -236,6 +241,9 @@ namespace daw::basically::compile {
 		/// Adds a place to the stack trace of the error in a slot
 		llvm::Function *error_trace = nullptr;
 		std::map<check::TypePtr, llvm::StructType *> class_types{ };
+		std::map<check::TypePtr, std::uint64_t> class_alignments{ };
+		/// Guaranteed alignment in bytes of a type (including CLASS and member ALIGN(N))
+		[[nodiscard]] std::uint64_t type_align( check::TypePtr t );
 		/// The field of each member variable in its class's struct
 		std::map<ast::ASTNode const *, unsigned> member_index{ };
 		/// The objects to destroy at the end of each open block, innermost last
@@ -265,6 +273,20 @@ namespace daw::basically::compile {
 		/// The address of a member variable of the object at object
 		[[nodiscard]] llvm::Value *member_address( llvm::Value *object,
 		                                           ast::ASTNode const *member );
+
+		/// The integer that says which alternative a VARIANT holds
+		[[nodiscard]] llvm::IntegerType *variant_tag_type( check::class_info const &ci );
+		/// The tag of the VARIANT at object, which is the first thing in it
+		[[nodiscard]] llvm::Value *variant_tag( check::class_info const &ci, llvm::Value *object );
+		/// Makes the alternative of VARIANT t in dest, from payload, which is
+		/// null for one without a payload
+		void build_variant( check::TypePtr t, std::size_t index, ast::ASTNodeExpression const *payload,
+		                    llvm::Value *dest );
+		/// Runs emit for the payload that the VARIANT at object holds, when it is
+		/// one that wanted accepts
+		void for_held_payload( check::class_info const &ci, llvm::Value *object,
+		                       std::function<bool( ast::ASTNodeStatementVar const & )> const &wanted,
+		                       std::function<void( ast::ASTNodeStatementVar const & )> const &emit );
 
 		/// Whether a __Maybe or a __Boxed has a value
 		[[nodiscard]] llvm::Value *has_maybe( check::class_info const &ci, llvm::Value *object );
@@ -345,6 +367,15 @@ namespace daw::basically::compile {
 		void define_lambda_functions( check::TypePtr t );
 		/// Makes a lambda in dest: where each variable it captures is
 		void build_lambda( ast::ASTNodeExpressionLambda const &l, llvm::Value *dest );
+		/// Makes a dispatch table in dest: each handler macro in place
+		void build_dispatch_table( ast::ASTNodeExpressionFunctionCall const &c, llvm::Value *dest );
+		/// Emits an indirectbr dispatch call d( index, args... )
+		[[nodiscard]] llvm::Value *emit_dispatch_call( ast::ASTNodeExpressionMethodCall const &m,
+		                                               llvm::Value *sret = nullptr );
+		/// Emits a loop-threaded indirectbr dispatch loop (one indirectbr per handler)
+		void emit_dispatch_loop( ast::ASTNodeExpressionMethodCall const &m,
+		                         ast::ASTNodeExpression const *break_cond,
+		                         bool cond_is_dispatch_result );
 		/// In a lambda's function: each capture refers to where its object says
 		void load_captures( ast::ASTNodeStatementFunctionUser const &f );
 		/// Whether a value of the type refers to variables: a lambda that captures
@@ -396,6 +427,9 @@ namespace daw::basically::compile {
 		std::map<ast::ASTNodeStatementClass const *, std::vector<check::class_info const *>> owner_lambdas{ };
 		/// The read-only data of an array CONST, made once
 		[[nodiscard]] llvm::GlobalVariable *constant_array( ast::ASTNodeStatementConst const &c );
+		/// The read-only data of a pure-value object CONST (e.g. a class of constants/fixed arrays), made once;
+		/// returns nullptr if the CONST cannot live in read-only data
+		[[nodiscard]] llvm::GlobalVariable *constant_object( ast::ASTNodeStatementConst const &c );
 		std::map<ast::ASTNodeStatementConst const *, llvm::GlobalVariable *> constant_arrays{ };
 		/// The read-only data of a std.compile.read_file array, made once
 		std::map<std::size_t, llvm::GlobalVariable *> embedded_globals{ };
@@ -468,6 +502,11 @@ namespace daw::basically::compile {
 		/// lanes there.  The elements must exist
 		[[nodiscard]] llvm::Value *load_lanes( check::TypePtr t, llvm::Value *array,
 		                                       llvm::Value *index, llvm::FixedVectorType *vector );
+		[[nodiscard]] llvm::Value *load_partial_lanes( check::TypePtr t, llvm::Value *array,
+		                                               llvm::Value *index, llvm::Value *count,
+		                                               llvm::FixedVectorType *vector );
+		[[nodiscard]] llvm::Value *load_low_lanes( check::TypePtr t, llvm::Value *array,
+		                                           llvm::Value *index, llvm::FixedVectorType *vector );
 		void store_lanes( check::TypePtr t, llvm::Value *array, llvm::Value *index,
 		                  llvm::Value *value );
 		/// The storage pointer it owns or borrows, which is null when it has none
@@ -657,7 +696,8 @@ namespace daw::basically::compile {
 		call( ast::ASTNodeStatementFunctionUser const &f,
 		      std::vector<ast::ASTNodeExpression const *> const &args,
 		      llvm::Value *me = nullptr, llvm::Value *sret = nullptr,
-		      ast::ASTNode const *me_root = nullptr, bool never_inline = false );
+		      ast::ASTNode const *me_root = nullptr, bool never_inline = false,
+		      bool always_inline = false, bool must_tail = false );
 		/// The variable an assignable expression refers to, or null.  For a
 		/// member's name in a member function, and self, it is the function
 		[[nodiscard]] ast::ASTNode const *root_of( ast::ASTNodeExpression const &e ) const;
@@ -675,7 +715,8 @@ namespace daw::basically::compile {
 		[[nodiscard]] llvm::Value *call_with( ast::ASTNodeStatementFunctionUser const &f,
 		                                      std::vector<llvm::Value *> const &arguments,
 		                                      llvm::Value *me, llvm::Value *sret,
-		                                      bool owned = false, bool never_inline = false );
+		                                      bool owned = false, bool never_inline = false,
+		                                      bool always_inline = false, bool must_tail = false );
 
 		/// Generates an expression and converts it implicitly to type to
 		[[nodiscard]] llvm::Value *generate_as( ast::ASTNodeExpression const &e,

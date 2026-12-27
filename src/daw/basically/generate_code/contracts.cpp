@@ -115,6 +115,22 @@ namespace daw::basically::compile {
 			current_me = me;
 			if( me ) {
 				saved.emplace_back( &f, std::exchange( storage[&f], me ) );
+				if( f.owner ) {
+					if( auto const t = prog->types.find( f.owner->name, 0 ); t ) {
+						if( auto const it = prog->classes.find( t );
+						    it != prog->classes.end( ) and it->second.is_lambda ) {
+							auto *st = class_type( t );
+							auto *ptr = llvm::PointerType::getUnqual( ctx );
+							for( std::size_t n = 0; n < it->second.captures.size( ); ++n ) {
+								auto const &decl = *it->second.captures[n].decl;
+								auto *place = builder.CreateLoad(
+								  ptr, builder.CreateStructGEP( st, me, static_cast<unsigned>( 2 * n ) ),
+								  decl.name );
+								saved.emplace_back( &decl, std::exchange( storage[&decl], place ) );
+							}
+						}
+					}
+				}
 			}
 			for( std::size_t i = 0; i < f.params.size( ); ++i ) {
 				bind( *f.params[i], arguments->at( i ) );
@@ -247,6 +263,22 @@ namespace daw::basically::compile {
 			current_me = me;
 			if( me ) {
 				saved.emplace_back( &f, std::exchange( storage[&f], me ) );
+				if( f.owner ) {
+					if( auto const t = prog->types.find( f.owner->name, 0 ); t ) {
+						if( auto const it = prog->classes.find( t );
+						    it != prog->classes.end( ) and it->second.is_lambda ) {
+							auto *st = class_type( t );
+							auto *ptr = llvm::PointerType::getUnqual( ctx );
+							for( std::size_t n = 0; n < it->second.captures.size( ); ++n ) {
+								auto const &decl = *it->second.captures[n].decl;
+								auto *place = builder.CreateLoad(
+								  ptr, builder.CreateStructGEP( st, me, static_cast<unsigned>( 2 * n ) ),
+								  decl.name );
+								saved.emplace_back( &decl, std::exchange( storage[&decl], place ) );
+							}
+						}
+					}
+				}
 			}
 			for( std::size_t i = 0; i < f.params.size( ); ++i ) {
 				bind( *f.params[i], arguments->at( i ) );

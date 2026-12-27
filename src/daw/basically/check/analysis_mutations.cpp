@@ -8,6 +8,8 @@
 
 #include "checker.h"
 
+#include "daw/basically/ast/payload_binding.h"
+
 namespace daw::basically::check::detail {
 	// ************************************************************
 	// What functions change
@@ -35,6 +37,10 @@ namespace daw::basically::check::detail {
 			    fe and fe->group_is_variable ) {
 				return changed_root( fe->group.get( ), self );
 			}
+			// Changing a payload binding changes the variant
+			if( auto const binding = ast::as_payload_binding( id->declaration ); binding.source ) {
+				return changed_root( binding.source, self );
+			}
 			return id->declaration;
 		}
 		if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( e ); m ) {
@@ -45,6 +51,12 @@ namespace daw::basically::check::detail {
 		}
 		if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( e );
 		    ix and not ix->created_element ) {
+			if( ix->target->checked_type ) {
+				if( auto const it = prog.classes.find( ix->target->checked_type );
+				    it != prog.classes.end( ) and it->second.is_mutable_view ) {
+					return nullptr;
+				}
+			}
 			return changed_root( ix->target.get( ), self );
 		}
 		if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( e ); b ) {
@@ -70,6 +82,14 @@ namespace daw::basically::check::detail {
 				return handle_roots( c->object_call.get( ), self );
 			}
 			if( c->constructs and not c->target ) {
+				if( c->is_memberwise or c->variant_index ) {
+					auto out = node_set{ };
+					for( auto const &p : c->params ) {
+						auto r = copied_roots( p.get( ), self );
+						out.insert( r.begin( ), r.end( ) );
+					}
+					return out;
+				}
 				// The implicit copy
 				return c->params.size( ) == 1 ? copied_roots( c->params.front( ).get( ), self ) : node_set{ };
 			}
@@ -328,7 +348,9 @@ namespace daw::basically::check::detail {
 		if( not c.target ) {
 			return false;
 		}
-		auto const is_store = c.target->intrinsic == "handle_store";
+		auto const is_store = c.target->intrinsic == "handle_store" or
+		                      c.target->intrinsic == "sys_mutable_view" or
+		                      c.target->intrinsic == "make_mutable_view";
 		auto const is_copy = c.target->intrinsic == "copy_to_handle";
 		if( is_store or is_copy ) {
 			auto const dest = is_store ? 0UL : 1UL;
@@ -391,6 +413,22 @@ namespace daw::basically::check::detail {
 						                                  : changed_root( c.source.get( ), self ) == root;
 						if( is_of_root and lambda_changes( *lc, c.decl.get( ) ) ) {
 							return true;
+						}
+					}
+				}
+			} else if( e->checked_type ) {
+				if( auto const dt_it = prog.classes.find( e->checked_type );
+				    dt_it != prog.classes.end( ) and dt_it->second.is_dispatch_table ) {
+					for( auto const *hlc : prog.lambdas_in( e->checked_type ) ) {
+						auto const it = lambda_made_in.find( hlc->decl );
+						if( it != lambda_made_in.end( ) and it->second == &self ) {
+							for( auto const &c : hlc->captures ) {
+								auto const is_of_root = of_memory ? handle_of( c.source.get( ), root, self )
+								                                  : changed_root( c.source.get( ), self ) == root;
+								if( is_of_root and lambda_changes( *hlc, c.decl.get( ) ) ) {
+									return true;
+								}
+							}
 						}
 					}
 				}
@@ -479,6 +517,21 @@ namespace daw::basically::check::detail {
 			       passes_mutable( c->target, c->params, root, self );
 		}
 		if( auto const *c = dynamic_cast<ASTNodeExpressionMethodCall const *>( n ); c ) {
+			if( not c->dispatch_targets.empty( ) ) {
+				auto forwarded = std::vector<ASTNodeExpression const *>( );
+				for( std::size_t i = 1; i < c->params.size( ); ++i ) {
+					forwarded.push_back( c->params[i].get( ) );
+				}
+				for( auto const *t : c->dispatch_targets ) {
+					if( passes_mutable( t, forwarded, root, self ) ) {
+						return true;
+					}
+				}
+				if( c->dispatch_default_target and
+				    passes_mutable( c->dispatch_default_target, forwarded, root, self ) ) {
+					return true;
+				}
+			}
 			bool const changes_object =
 			  changes_self( c->target ) or ( not of_memory and changes_array( c->array_method ) );
 			auto const on_root = [&] {

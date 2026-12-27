@@ -31,7 +31,8 @@ namespace daw::basically::compile {
 		[[nodiscard]] std::vector<ast::ASTNodeStatementVar const *> traces_in( generate_code_state const &state,
 		                                                                       check::TypePtr t ) {
 			auto result = std::vector<ast::ASTNodeStatementVar const *>( );
-			if( check::is_class( t ) ) {
+			// A VARIANT's payloads are not all there, so none is looked at
+			if( check::is_class( t ) and state.class_info( t ).decl->layout != ast::ClassLayout::Variant ) {
 				for( auto const *m : state.class_info( t ).members ) {
 					if( is_stack_trace( m->checked_type ) ) {
 						result.push_back( m );

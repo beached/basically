@@ -221,6 +221,30 @@ namespace daw::basically::ast {
 			}
 		}
 
+		/// A SWITCH on a VARIANT: an LLVM switch on its tag.  A binding is another
+		/// name for the payload, where it is
+		void generate_variant( compile::generate_code_state &state, ASTNodeStatementSwitch const &sw,
+		                       llvm::Value *value, llvm::BasicBlock *otherwise, llvm::BasicBlock *end ) {
+			auto &b = state.builder;
+			auto *f = b.GetInsertBlock( )->getParent( );
+			auto const &ci = state.class_info( sw.expression->checked_type );
+			auto *instruction = b.CreateSwitch( state.variant_tag( ci, value ), otherwise );
+			for( auto const &c : sw.cases ) {
+				auto *body = llvm::BasicBlock::Create( state.ctx, "case", f );
+				for( auto const &v : c->values ) {
+					instruction->addCase( llvm::ConstantInt::get( state.variant_tag_type( ci ), v->variant_index ), body );
+				}
+				b.SetInsertPoint( body );
+				if( c->binding_source ) {
+					state.storage[c.get( )] = state.member_address( value, ci.alternatives.at( c->variant_index ) );
+				}
+				(void)c->body->generate_code( state );
+				if( not state.block_terminated( ) ) {
+					b.CreateBr( end );
+				}
+			}
+		}
+
 		/// Otherwise each CASE value is compared in order, and the first match
 		/// runs its CASE
 		void generate_comparisons( compile::generate_code_state &state,
@@ -266,7 +290,8 @@ namespace daw::basically::ast {
 		llvm::Value *value = nullptr;
 		// A value that is an object is kept until the SWITCH ends, as the CASEs
 		// compare it.  A variable is used where it is
-		bool const kept_object = not any_variable and check::is_object( t ) and not state.root_of( *expression );
+		bool const kept_object =
+		  not any_variable and check::is_object( t ) and ( keeps_copy or not state.root_of( *expression ) );
 		if( kept_object ) {
 			state.push_scope( );
 			value = state.create_local( state.llvm_type( t ), "switch.value" );
@@ -292,6 +317,8 @@ namespace daw::basically::ast {
 		}
 		if( any_variable ) {
 			generate_any( state, *this, otherwise, end );
+		} else if( on_variant ) {
+			generate_variant( state, *this, value, otherwise, end );
 		} else if( constant_cases and
 		    ranges_fit_jump_table( state, *this, expression->checked_type ) ) {
 			generate_jump_table( state, *this, value, otherwise, end );

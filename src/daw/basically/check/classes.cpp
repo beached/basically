@@ -8,6 +8,8 @@
 
 #include "checker.h"
 
+#include "daw/basically/ast/payload_binding.h"
+
 namespace daw::basically::check::detail {
 	// ************************************************************
 	// Errors
@@ -210,6 +212,7 @@ namespace daw::basically::check::detail {
 		copy->file = generic.file;
 		copy->layout = generic.layout;
 		copy->is_sendable = generic.is_sendable;
+		copy->alignment = clone_node( generic.alignment );
 		copy->generic = &generic;
 		for( auto const &a : generic.annotations ) {
 			copy->annotations.push_back( clone_node( a ) );
@@ -567,6 +570,9 @@ namespace daw::basically::check::detail {
 	}
 	ASTNodeStatementVar *checker::find_member( class_info const &ci,
 	                                                       std::string_view name ) {
+		if( ci.decl->layout == ClassLayout::Variant ) {
+			return nullptr;
+		}
 		for( auto *m : ci.members ) {
 			if( m->identifier->identifier_name == name ) {
 				return m;
@@ -610,10 +616,63 @@ namespace daw::basically::check::detail {
 		++checking_members;
 		fail_if( ci.decl->layout == ClassLayout::Union and ci.members.empty( ),
 		         std::format( "CLASS {} is LAYOUT UNION, so it needs a member variable", ci.decl->name ) );
+		if( ci.decl->alignment ) {
+			ci.requested_alignment = check_alignment( *ci.decl->alignment, "Class alignment" );
+		}
+		std::uint64_t max_member_align = 1;
+		if( ci.decl->layout == ClassLayout::Variant ) {
+			bool first_defaultable = false;
+			for( std::size_t idx = 0; idx < ci.alternatives.size( ); ++idx ) {
+				auto *alt = ci.alternatives[idx];
+				auto const what = std::format( "In VARIANT {}: the alternative {}",
+				                               ci.decl->name, alt->identifier->identifier_name );
+				if( alt->is_unit_alternative ) {
+					if( idx == 0 ) {
+						first_defaultable = true;
+					}
+					continue;
+				}
+				TypePtr t = resolve_type( *alt->type );
+				fail_if( not t, what + " needs a type" );
+				if( auto *mc = class_of( prog.types.in_place( t ) ); mc ) {
+					ensure_members( *mc );
+					if( idx == 0 ) {
+						first_defaultable = mc->has_default_constructor;
+					}
+					ensure_lifetime( *mc, idx == 0 and mc->has_default_constructor );
+				} else if( idx == 0 ) {
+					first_defaultable = true;
+				}
+				fail_if( is_handle( prog.types.innermost( t ) ),
+				         what + " is a Handle, which is unsafe, so it cannot be an alternative" );
+				alt->checked_type = t;
+				if( ci.requested_alignment != 0 ) {
+					auto const elem_align = type_alignment( t );
+					max_member_align = std::max( max_member_align, elem_align );
+				}
+			}
+			ci.has_default_constructor = first_defaultable;
+			if( ci.requested_alignment != 0 ) {
+				fail_if( ci.requested_alignment < max_member_align,
+				         std::format( "Variant alignment {} is less than the natural alignment {}",
+				                      ci.requested_alignment, max_member_align ) );
+			}
+			ctx = saved;
+			const_owner = std::move( saved_owner );
+			outer_bindings = saved_bindings;
+			outer_class = saved_class;
+			--checking_members;
+			st = CheckState::Done;
+			check_pending_functions( );
+			return;
+		}
 		for( auto *m : ci.members ) {
 			auto const what = std::format( "In CLASS {}: the member variable {}",
 			                               ci.decl->name, m->identifier->identifier_name );
 			TypePtr t = m->type ? resolve_type( *m->type ) : nullptr;
+			if( m->alignment ) {
+				m->requested_alignment = check_alignment( *m->alignment, "Member alignment" );
+			}
 			if( m->rhs ) {
 				auto r = check_expr( *m->rhs, t );
 				if( t ) {
@@ -649,6 +708,21 @@ namespace daw::basically::check::detail {
 			                      "of them",
 			                      what, type_name( t ), ci.decl->name ) );
 			m->checked_type = t;
+			if( m->requested_alignment != 0 or ci.requested_alignment != 0 ) {
+				auto const elem_align = ci.is_boxed ? type_alignment( prog.types.get( "Handle" ) )
+				                                    : type_alignment( t );
+				if( m->requested_alignment != 0 ) {
+					fail_if( m->requested_alignment < elem_align,
+					         std::format( "Member alignment {} is less than the type alignment {}",
+					                      m->requested_alignment, elem_align ) );
+				}
+				max_member_align = std::max( max_member_align, std::max( elem_align, m->requested_alignment ) );
+			}
+		}
+		if( ci.requested_alignment != 0 ) {
+			fail_if( ci.requested_alignment < max_member_align,
+			         std::format( "Class alignment {} is less than the natural alignment {}",
+			                      ci.requested_alignment, max_member_align ) );
 		}
 		ctx = saved;
 		const_owner = std::move( saved_owner );
@@ -700,6 +774,9 @@ namespace daw::basically::check::detail {
 		}
 		if( ci->decl->layout == ClassLayout::Union ) {
 			return std::format( "{} is LAYOUT UNION, and nothing says which member it holds", type_name( t ) );
+		}
+		if( ci->decl->layout == ClassLayout::Variant ) {
+			return std::format( "{} is a VARIANT, not plain bits", type_name( t ) );
 		}
 		if( ci->members.empty( ) ) {
 			return std::format( "{} has no member variables", type_name( t ) );
@@ -809,6 +886,18 @@ namespace daw::basically::check::detail {
 			ci.is_contiguous_view = true;
 			ci.viewed_type = prog.types.get( "Byte", 1 );
 			ci.view_element_type = prog.types.get( "Byte" );
+		}
+		if( c.name == "std.BitView" and ast::is_system( c.file ) ) {
+			ci.is_view = true;
+			ci.is_mutable_view = false;
+			ci.is_contiguous_view = false;
+			ci.view_element_type = prog.types.get( "Boolean" );
+		}
+		if( c.name == "std.MutableBitView" and ast::is_system( c.file ) ) {
+			ci.is_view = true;
+			ci.is_mutable_view = true;
+			ci.is_contiguous_view = false;
+			ci.view_element_type = prog.types.get( "Boolean" );
 		}
 	}
 	// ************************************************************
@@ -1022,6 +1111,20 @@ namespace daw::basically::check::detail {
 		}
 		for( auto const &v : c.variables ) {
 			auto const &name = v->identifier->identifier_name;
+			if( c.layout == ClassLayout::Variant ) {
+				bool const dup = std::any_of( ci.alternatives.begin( ), ci.alternatives.end( ),
+				                              [&]( auto const *a ) { return a->identifier->identifier_name == name; } );
+				fail_if( dup, std::format( "VARIANT {}: alternative {} is declared twice", c.name, name ) );
+				fail_if( is_me( name ), std::format( "VARIANT {}: self cannot be an alternative name", c.name ) );
+				ci.alternatives.push_back( v.get( ) );
+				prog.member_of[v.get( )] = &ci;
+				if( not v->is_unit_alternative ) {
+					// So that copying, destroying and the analyses see the payloads.
+					// find_member does not, as only one of them is there at a time
+					ci.members.push_back( v.get( ) );
+				}
+				continue;
+			}
 			fail_if( find_member( ci, name ) != nullptr,
 			         std::format( "CLASS {}: {} is declared twice", c.name, name ) );
 			fail_if( is_me( name ), std::format( "CLASS {}: self cannot be a member name",
@@ -1045,11 +1148,16 @@ namespace daw::basically::check::detail {
 			fail_if( not f, "Unexpected member function" );
 			f->owner = &c;
 			if( f->name == c.name ) {
+				fail_if( c.layout == ClassLayout::Variant,
+				         std::format( "VARIANT {} cannot declare constructors; construct alternatives with {}.Name",
+				                      c.name, c.name ) );
 				f->is_constructor = true;
 				fail_if( static_cast<bool>( f->result_type ),
 				         std::format( "CLASS {}: a constructor has no result type", c.name ) );
 				ci.constructors.push_back( f );
 			} else if( f->name.starts_with( '~' ) ) {
+				fail_if( c.layout == ClassLayout::Variant,
+				         std::format( "VARIANT {} cannot declare a destructor", c.name ) );
 				f->is_destructor = true;
 				fail_if( ci.destructor != nullptr,
 				         std::format( "CLASS {} has more than one destructor", c.name ) );
@@ -1060,6 +1168,9 @@ namespace daw::basically::check::detail {
 				fail_if( f->is_implicit,
 				         std::format( "CLASS {}: IMPLICIT only applies to a constructor or OPERATOR AS, not FUNCTION {}",
 				                      c.name, f->name ) );
+				fail_if( std::any_of( ci.alternatives.begin( ), ci.alternatives.end( ),
+				                      [&]( auto const *a ) { return a->identifier->identifier_name == f->name; } ),
+				         std::format( "VARIANT {}: {} is both an alternative and a function", c.name, f->name ) );
 				fail_if( find_member( ci, f->name ) != nullptr,
 				         std::format( "CLASS {}: {} is both a member variable and a "
 				                      "member function",
@@ -1283,6 +1394,10 @@ namespace daw::basically::check::detail {
 		if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ); b ) {
 			return lvalue_root( *b->expression );
 		}
+		if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( &e );
+		    r and r->query == "value" ) {
+			return r;
+		}
 		return nullptr;
 	}
 	/// The CONST that an assignable expression is part of, through the
@@ -1298,6 +1413,9 @@ namespace daw::basically::check::detail {
 	/// member of one, whose storage moves when the array changes size
 	bool checker::through_index( ASTNodeExpression const &e ) {
 		if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &e ); id ) {
+			if( auto const binding = ast::as_payload_binding( id->declaration ); binding.source ) {
+				return through_index( *binding.source );
+			}
 			// The element of a class is a copy that is written back, so only
 			// array elements refer into storage
 			auto const *fe = dynamic_cast<ASTNodeStatementLoopForEach const *>( id->declaration );
@@ -1322,9 +1440,15 @@ namespace daw::basically::check::detail {
 		for( auto &p : call.params ) {
 			args.push_back( p.get( ) );
 		}
-		(void)resolve_constructor( ci, args, call.target, call.type_args );
+		bool memberwise = false;
+		(void)resolve_constructor( ci, args, call.target, call.type_args, &memberwise );
+		call.is_memberwise = memberwise;
 		if( call.target ) {
 			apply_implicit_conversions( call.params, *call.target );
+		} else if( call.is_memberwise ) {
+			for( std::size_t n = 0; n < ci.members.size( ); ++n ) {
+				(void)apply_implicit_conversion( call.params[n], ci.members[n]->checked_type, false );
+			}
 		}
 		return ci.type;
 	}
@@ -1334,15 +1458,49 @@ namespace daw::basically::check::detail {
 	bool checker::resolve_constructor( class_info &ci,
 	                          std::vector<ASTNodeExpression *> const &args,
 	                          ASTNodeStatementFunctionUser const *&target,
-	                          daw::vector<ast::TypeArgument> const &type_args) {
+	                          daw::vector<ast::TypeArgument> const &type_args,
+	                          bool *memberwise ) {
 		ensure_members_for_construction( ci );
 		target = nullptr;
+		if( memberwise ) {
+			*memberwise = false;
+		}
 		if( args.size( ) == 1 and type_args.empty( ) and not is_untyped_literal( *args[0] ) and
 		    check_expr( *args[0], nullptr ) == ci.type ) {
 			// The implicit copy
 			return true;
 		}
+		if( ci.decl != nullptr and ci.decl->layout == ClassLayout::Variant ) {
+			ensure_members( ci );
+			fail_if( not args.empty( ) or not type_args.empty( ),
+			         std::format( "A VARIANT is made by naming an alternative: {}.Name or {}.Name( value )",
+			                      ci.decl->name, ci.decl->name ) );
+			fail_if( not ci.has_default_constructor,
+			         std::format( "VARIANT {} needs an alternative, as its first one, {}, has no default value",
+			                      ci.decl->name, ci.alternatives.front( )->identifier->identifier_name ) );
+			return false;
+		}
 		if( ci.constructors.empty( ) ) {
+			if( memberwise and not args.empty( ) and type_args.empty( ) and not ci.is_lambda and
+			    not ci.is_dispatch_table and not ci.maybe and not ci.is_boxed and ci.decl != nullptr and
+			    ci.decl->layout != ClassLayout::Union and not ci.members.empty( ) and
+			    args.size( ) == ci.members.size( ) and
+			    std::all_of( ci.members.begin( ), ci.members.end( ),
+			                 []( ASTNodeStatementVar const *m ) { return m->access != Access::Private; } ) ) {
+				for( std::size_t n = 0; n < ci.members.size( ); ++n ) {
+					auto const mt = ci.members[n]->checked_type;
+					auto const given = check_expr( *args[n], mt );
+					if( not implicitly_convertible( given, mt ) and not views_as( given, mt ) and
+					    not can_user_implicitly_convert( given, mt ) ) {
+						require_convertible(
+						  given, mt,
+						  std::format( "Argument {} ({}) of {}()", n + 1,
+						               ci.members[n]->identifier->identifier_name, ci.decl->name ) );
+					}
+				}
+				*memberwise = true;
+				return false;
+			}
 			fail_if( not args.empty( ) or not type_args.empty( ),
 			         std::format( "CLASS {} declares no constructors, so it is made with "
 			                      "no arguments",

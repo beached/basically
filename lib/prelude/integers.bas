@@ -612,6 +612,21 @@ function __integer_to_bytes_be( value )
 	return result
 endfunction
 
+function __enum_try_from( E as Type const, value ) as Optional( of E )
+	alias U = std.refl.underlying_type( E )
+	var converted = U.try_from( value )
+	if not converted.has_value( ) then
+		return Optional( of E )( )
+	endif
+	var raw = converted.value( )
+	foreach item in std.refl.enumerators( E )
+		if ( item.value as U ) = raw then
+			return Optional( of E )( item.value )
+		endif
+	next
+	return Optional( of E )( )
+endfunction
+
 namespace std
 	' The T with the same bits as value, which has the same size.  Both are types
 	' that are only their bits: numbers, Booleans, enums and so on, vectors, and

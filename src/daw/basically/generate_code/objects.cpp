@@ -29,6 +29,29 @@ namespace daw::basically::compile {
 		return prog->classes.at( t );
 	}
 
+	std::uint64_t generate_code_state::type_align( check::TypePtr t ) {
+		if( check::is_fixed_array( t ) ) {
+			return type_align( element_of( t ) );
+		}
+		if( check::is_class( t ) ) {
+			if( auto it = class_alignments.find( t ); it != class_alignments.end( ) ) {
+				return it->second;
+			}
+			auto const &ci = class_info( t );
+			auto const &layout = module->getDataLayout( );
+			auto align = layout.getABITypeAlign( class_type( t ) ).value( );
+			align = std::max( align, ci.requested_alignment );
+			if( not ci.is_boxed and not ci.is_lambda ) {
+				for( auto const *m : ci.members ) {
+					align = std::max( align, std::max( type_align( m->checked_type ), m->requested_alignment ) );
+				}
+			}
+			class_alignments[t] = align;
+			return align;
+		}
+		return module->getDataLayout( ).getABITypeAlign( llvm_type( t ) ).value( );
+	}
+
 	llvm::StructType *generate_code_state::class_type( check::TypePtr t ) {
 		if( auto it = class_types.find( t ); it != class_types.end( ) ) {
 			return it->second;
@@ -42,21 +65,36 @@ namespace daw::basically::compile {
 			st->setBody( std::vector<llvm::Type *>( ci.captures.size( ) * 2, llvm::PointerType::getUnqual( ctx ) ) );
 			return st;
 		}
+		auto const &layout = module->getDataLayout( );
 		struct field {
 			llvm::Type *type;
 			ast::ASTNode const *member;
+			std::uint64_t align;
 		};
 		auto fields = std::vector<field>( );
+		bool has_overalign = ci.requested_alignment != 0;
+		std::uint64_t max_align = std::max<std::uint64_t>( 1U, ci.requested_alignment );
 		for( auto const *m : ci.members ) {
-			fields.push_back( { ci.is_boxed ? builder.getPtrTy( ) : llvm_type( m->checked_type ), m } );
+			auto *ft = ci.is_boxed ? static_cast<llvm::Type *>( builder.getPtrTy( ) ) : llvm_type( m->checked_type );
+			auto const nat = layout.getABITypeAlign( ft ).value( );
+			auto const fa =
+			  ci.is_boxed ? nat : std::max( std::max( nat, type_align( m->checked_type ) ), m->requested_alignment );
+			if( fa > nat ) {
+				has_overalign = true;
+			}
+			max_align = std::max( max_align, fa );
+			fields.push_back( { ft, m, fa } );
 		}
 		switch( ci.decl->layout ) {
 		case ast::ClassLayout::Compiler: {
-			// Largest to smallest, to minimize padding.  Equal sizes keep their
+			// Largest to smallest, to minimize padding.  When any member is
+			// over-aligned, put higher alignments first.  Equal keys keep their
 			// declaration order
-			auto const &layout = module->getDataLayout( );
 			std::stable_sort( fields.begin( ), fields.end( ),
 			                  [&]( field const &a, field const &b ) {
+				                  if( has_overalign and a.align != b.align ) {
+					                  return a.align > b.align;
+				                  }
 				                  return layout.getTypeAllocSize( a.type ) >
 				                         layout.getTypeAllocSize( b.type );
 			                  } );
@@ -68,25 +106,76 @@ namespace daw::basically::compile {
 			break;
 		case ast::ClassLayout::Union: {
 			// Integers with the alignment that is needed, and enough of them
-			auto const &layout = module->getDataLayout( );
 			auto size = std::uint64_t{ 1 };
-			auto align = std::uint64_t{ 1 };
+			auto align = std::max<std::uint64_t>( 1U, ci.requested_alignment );
 			for( auto const &f : fields ) {
 				member_index[f.member] = 0;
 				size = std::max( size, layout.getTypeAllocSize( f.type ).getFixedValue( ) );
-				align = std::max( align, layout.getABITypeAlign( f.type ).value( ) );
+				align = std::max( align, f.align );
 			}
-			st->setBody( llvm::ArrayType::get( builder.getIntNTy( static_cast<unsigned>( align * 8U ) ),
-			                                   ( size + align - 1U ) / align ) );
+			auto const padded_size = ( ( size + align - 1U ) / align ) * align;
+			auto const elem_align = std::min<std::uint64_t>( align, 16U );
+			st->setBody( llvm::ArrayType::get( builder.getIntNTy( static_cast<unsigned>( elem_align * 8U ) ),
+			                                   padded_size / elem_align ) );
+			class_alignments[t] = align;
+			return st;
+		}
+		case ast::ClassLayout::Variant: {
+			// The tag, then room for the largest payload.  Every byte is in a
+			// field, so that copying the value copies all of them
+			auto *tag = variant_tag_type( ci );
+			auto const tag_size = layout.getTypeAllocSize( tag ).getFixedValue( );
+			auto size = std::uint64_t{ 0 };
+			auto align = std::max<std::uint64_t>( tag_size, ci.requested_alignment );
+			for( auto const &f : fields ) {
+				size = std::max( size, layout.getTypeAllocSize( f.type ).getFixedValue( ) );
+				align = std::max( align, f.align );
+			}
+			auto const offset = ( ( tag_size + align - 1U ) / align ) * align;
+			auto const elem_align = std::min<std::uint64_t>( align, 16U );
+			auto body = std::vector<llvm::Type *>{ tag };
+			if( offset > tag_size ) {
+				body.push_back( llvm::ArrayType::get( builder.getInt8Ty( ), offset - tag_size ) );
+			}
+			auto const payload_index = static_cast<unsigned>( body.size( ) );
+			auto const padded_size = ( ( size + align - 1U ) / align ) * align;
+			body.push_back( llvm::ArrayType::get( builder.getIntNTy( static_cast<unsigned>( elem_align * 8U ) ),
+			                                      padded_size / elem_align ) );
+			for( auto const &f : fields ) {
+				member_index[f.member] = payload_index;
+			}
+			st->setBody( body );
+			class_alignments[t] = align;
 			return st;
 		}
 		}
 		auto body = std::vector<llvm::Type *>( );
-		for( auto const &f : fields ) {
-			member_index[f.member] = static_cast<unsigned>( body.size( ) );
-			body.push_back( f.type );
+		if( not has_overalign ) {
+			for( auto const &f : fields ) {
+				member_index[f.member] = static_cast<unsigned>( body.size( ) );
+				body.push_back( f.type );
+			}
+		} else {
+			std::uint64_t offset = 0;
+			for( auto const &f : fields ) {
+				if( auto const rem = offset % f.align; rem != 0 ) {
+					auto const pad = f.align - rem;
+					body.push_back( llvm::ArrayType::get( builder.getInt8Ty( ), pad ) );
+					offset += pad;
+				}
+				member_index[f.member] = static_cast<unsigned>( body.size( ) );
+				body.push_back( f.type );
+				offset += layout.getTypeAllocSize( f.type ).getFixedValue( );
+			}
+			if( offset != 0 ) {
+				if( auto const rem = offset % max_align; rem != 0 ) {
+					auto const pad = max_align - rem;
+					body.push_back( llvm::ArrayType::get( builder.getInt8Ty( ), pad ) );
+				}
+			}
 		}
 		st->setBody( body );
+		class_alignments[t] = max_align;
 		return st;
 	}
 
@@ -104,6 +193,65 @@ namespace daw::basically::compile {
 			return builder.CreateLoad( builder.getPtrTy( ), at, "boxed" );
 		}
 		return at;
+	}
+
+	llvm::IntegerType *generate_code_state::variant_tag_type( check::class_info const &ci ) {
+		auto const count = ci.alternatives.size( );
+		return count <= 0x100U ? builder.getInt8Ty( ) : count <= 0x1'0000U ? builder.getInt16Ty( ) : builder.getInt32Ty( );
+	}
+
+	llvm::Value *generate_code_state::variant_tag( check::class_info const &ci, llvm::Value *object ) {
+		return builder.CreateLoad( variant_tag_type( ci ), object, "tag" );
+	}
+
+	void generate_code_state::build_variant( check::TypePtr t, std::size_t index,
+	                                         ast::ASTNodeExpression const *payload, llvm::Value *dest ) {
+		auto const &ci = class_info( t );
+		auto const *alt = ci.alternatives.at( index );
+		// Zero first, so the bytes the payload does not use are not left as whatever
+		// was there
+		builder.CreateMemSet( dest, builder.getInt8( 0 ), object_size( t ), llvm::MaybeAlign( ) );
+		builder.CreateStore( llvm::ConstantInt::get( variant_tag_type( ci ), index ), dest );
+		if( not payload ) {
+			return;
+		}
+		auto const mt = alt->checked_type;
+		auto *field = member_address( dest, alt );
+		auto const mark = temporaries.size( );
+		if( check::is_object( mt ) ) {
+			generate_into( *payload, field );
+		} else {
+			builder.CreateStore( generate_as( *payload, mt ), field );
+		}
+		flush_temporaries( mark );
+	}
+
+	void generate_code_state::for_held_payload(
+	  check::class_info const &ci, llvm::Value *object,
+	  std::function<bool( ast::ASTNodeStatementVar const & )> const &wanted,
+	  std::function<void( ast::ASTNodeStatementVar const & )> const &emit ) {
+		auto chosen = std::vector<std::size_t>( );
+		for( std::size_t n = 0; n < ci.alternatives.size( ); ++n ) {
+			auto const *alt = ci.alternatives[n];
+			if( not alt->is_unit_alternative and wanted( *alt ) ) {
+				chosen.push_back( n );
+			}
+		}
+		if( chosen.empty( ) ) {
+			return;
+		}
+		auto *f = builder.GetInsertBlock( )->getParent( );
+		auto *done = llvm::BasicBlock::Create( ctx, "variant.done", f );
+		auto *which = builder.CreateSwitch( variant_tag( ci, object ), done,
+		                                    static_cast<unsigned>( chosen.size( ) ) );
+		for( auto const n : chosen ) {
+			auto *block = llvm::BasicBlock::Create( ctx, "variant.payload", f, done );
+			which->addCase( llvm::ConstantInt::get( variant_tag_type( ci ), n ), block );
+			builder.SetInsertPoint( block );
+			emit( *ci.alternatives[n] );
+			builder.CreateBr( done );
+		}
+		builder.SetInsertPoint( done );
 	}
 
 	llvm::Value *generate_code_state::has_maybe( check::class_info const &ci, llvm::Value *object ) {
@@ -151,6 +299,9 @@ namespace daw::basically::compile {
 					// An array CONST is in read-only data, which nothing changes
 					return constant_array( *c );
 				}
+				if( auto *g = constant_object( *c ); g ) {
+					return g;
+				}
 				// A CONST object, such as a String, is made where it is used
 				return object_temporary( e );
 			}
@@ -181,10 +332,37 @@ namespace daw::basically::compile {
 		}
 		if( auto const *m = dynamic_cast<ast::ASTNodeExpressionMemberAccess const *>( &e );
 		    m ) {
+			if( m->is_variant_payload ) {
+				auto const &ci = class_info( m->object->checked_type );
+				auto *object = address_of( *m->object );
+				trap_if( builder.CreateICmpNE( variant_tag( ci, object ),
+				                               llvm::ConstantInt::get( variant_tag_type( ci ), *m->variant_index ) ),
+				         "variant.payload", "std.refl.payload: the VARIANT holds another alternative" );
+				return member_address( object, m->declaration );
+			}
+			if( m->variant_index ) {
+				// V.Name, an alternative without a payload, is a new value
+				return object_temporary( e );
+			}
 			return member_address( address_of( *m->object ), m->declaration );
 		}
 		if( auto const *ix = dynamic_cast<ast::ASTNodeExpressionIndex const *>( &e );
 		    ix and ix->getter ) {
+			if( check::is_class( ix->target->checked_type ) ) {
+				auto const &vci = class_info( ix->target->checked_type );
+				if( vci.is_view and vci.is_contiguous_view ) {
+					auto *view_slot = address_of( *ix->target );
+					auto *target_ptr =
+					  builder.CreateLoad( llvm::PointerType::getUnqual( ctx ),
+					                      member_address( view_slot, vci.members[0] ), "view.target" );
+					auto *count = builder.CreateLoad( builder.getInt64Ty( ),
+					                                  member_address( view_slot, vci.members[1] ), "view.count" );
+					auto *idx = generate_as( *ix->indices[0], int64_type( ) );
+					trap_if( builder.CreateICmpUGE( idx, count ), "index.range",
+					         "view index out of range" );
+					return element_at( vci.viewed_type, target_ptr, idx );
+				}
+			}
 			// An element of a class is a temporary copy, written back when changed
 			auto *object = address_of( *ix->target );
 			auto indices = std::vector<ast::ASTNodeExpression const *>( );
@@ -262,7 +440,16 @@ namespace daw::basically::compile {
 			generate_into( *c->object_call, dest );
 			return;
 		}
+		if( auto const *m = dynamic_cast<ast::ASTNodeExpressionMemberAccess const *>( &e );
+		    m and m->variant_index and not m->is_variant_payload ) {
+			build_variant( t, *m->variant_index, nullptr, dest );
+			return;
+		}
 		if( auto const *c = dynamic_cast<ast::ASTNodeExpressionFunctionCall const *>( &e ); c ) {
+			if( c->is_dispatch_table_create ) {
+				build_dispatch_table( *c, dest );
+				return;
+			}
 			if( c->embedded_file ) {
 				build_embedded_file( *c->embedded_file, dest );
 				return;
@@ -272,6 +459,30 @@ namespace daw::basically::compile {
 				return;
 			}
 			if( c->constructs ) {
+				if( c->variant_index ) {
+					build_variant( t, *c->variant_index, c->params.empty( ) ? nullptr : c->params[0].get( ), dest );
+					return;
+				}
+				if( c->is_memberwise ) {
+					auto const &ci = class_info( t );
+					auto const mark = temporaries.size( );
+					for( std::size_t n = 0; n < ci.members.size( ); ++n ) {
+						auto const *m = ci.members[n];
+						auto *field = member_address( dest, m );
+						auto const mt = m->checked_type;
+						auto const arg_mark = temporaries.size( );
+						if( check::is_object( mt ) ) {
+							generate_into( *c->params[n], field );
+							flush_temporaries( arg_mark );
+							temporaries.push_back( { field, mt, nullptr } );
+						} else {
+							builder.CreateStore( generate_as( *c->params[n], mt ), field );
+							flush_temporaries( arg_mark );
+						}
+					}
+					temporaries.resize( mark );
+					return;
+				}
 				if( not c->target and c->params.size( ) == 1 ) {
 					// The implicit copy
 					copy_object( t, dest, address_of( *c->params[0] ) );
@@ -280,7 +491,8 @@ namespace daw::basically::compile {
 				// Member initializers run first, then the constructor
 				builder.CreateCall( init_functions.at( t ), { dest } );
 				if( c->target ) {
-					(void)call( *c->target, arguments( c->params ), dest, nullptr, nullptr, c->is_noinline_call );
+					(void)call( *c->target, arguments( c->params ), dest, nullptr, nullptr, c->is_noinline_call,
+					            c->is_always_inline_call );
 				} else if( auto const &ci = class_info( t ); ci.decl->invariant_fn ) {
 					emit_invariants( *ci.decl, dest, false );
 				}
@@ -302,12 +514,17 @@ namespace daw::basically::compile {
 				return;
 			}
 			(void)call( *c->target, arguments( c->params ),
-			            c->target->owner ? current_me : nullptr, dest, current_function, c->is_noinline_call );
+			            c->target->owner ? current_me : nullptr, dest, current_function, c->is_noinline_call,
+			            c->is_always_inline_call, c->is_musttail_call );
 			return;
 		}
 		if( auto const *m = dynamic_cast<ast::ASTNodeExpressionMethodCall const *>( &e ); m ) {
 			if( m->object_call ) {
 				generate_into( *m->object_call, dest );
+				return;
+			}
+			if( not m->dispatch_targets.empty( ) ) {
+				(void)emit_dispatch_call( *m, dest );
 				return;
 			}
 			if( m->is_view_create ) {
@@ -320,6 +537,77 @@ namespace daw::basically::compile {
 				  check::is_array( obj_t ) ? obj_t->rank : check::is_fixed_array( obj_t ) ? obj_t->extents.size( ) : 0U;
 				if( m->is_mutable_view_create and check::is_array( obj_t ) ) {
 					own_elements( obj_t, obj_ptr );
+				}
+				if( ( vci.decl->name == "std.BitView" or vci.decl->name == "std.MutableBitView" ) and
+				    ast::is_system( vci.decl->file ) ) {
+					llvm::Value *base_ptr = nullptr;
+					llvm::Value *base_bit_offset = builder.getInt64( 0 );
+					llvm::Value *total_bits = nullptr;
+					auto const type_bits = [&]( check::TypePtr et ) -> std::uint64_t {
+						return module->getDataLayout( ).getTypeAllocSize( llvm_type( et ) ).getFixedValue( ) * 8U;
+					};
+					if( oci and ast::is_system( oci->decl->file ) and
+					    ( oci->decl->name == "std.BitView" or oci->decl->name == "std.MutableBitView" ) ) {
+						base_ptr = builder.CreateLoad( ptr_ty, member_address( obj_ptr, oci->members[0] ), "bview.data" );
+						base_bit_offset =
+						  builder.CreateLoad( builder.getInt64Ty( ), member_address( obj_ptr, oci->members[1] ), "bview.off" );
+						total_bits =
+						  builder.CreateLoad( builder.getInt64Ty( ), member_address( obj_ptr, oci->members[2] ), "bview.cnt" );
+					} else if( oci and ast::is_system( oci->decl->file ) and oci->decl->name == "std.DynamicBitset" ) {
+						ast::ASTNodeStatementFunctionUser const *data_fn = nullptr;
+						ast::ASTNodeStatementFunctionUser const *size_fn = nullptr;
+						std::string_view const wanted_data = m->is_mutable_view_create ? "__DataMut" : "__Data";
+						for( auto const *mf : oci->methods ) {
+							if( mf->name == wanted_data and mf->params.empty( ) ) {
+								data_fn = mf;
+							} else if( mf->name == "size" and mf->params.empty( ) ) {
+								size_fn = mf;
+							}
+						}
+						base_ptr = call( *data_fn, { }, obj_ptr );
+						total_bits = call( *size_fn, { }, obj_ptr );
+					} else if( oci and ast::is_system( oci->decl->file ) and
+					           oci->decl->name.starts_with( "std.Bitset(" ) ) {
+						base_ptr = member_address( obj_ptr, oci->members[0] );
+						total_bits = builder.getInt64( type_bits( oci->members[0]->checked_type ) );
+					} else if( oci and oci->is_view and oci->is_contiguous_view ) {
+						base_ptr = builder.CreateLoad( ptr_ty, member_address( obj_ptr, oci->members[0] ), "view.data" );
+						auto *elem_count =
+						  builder.CreateLoad( builder.getInt64Ty( ), member_address( obj_ptr, oci->members[1] ), "view.total" );
+						total_bits = builder.CreateMul( elem_count, builder.getInt64( type_bits( oci->view_element_type ) ) );
+					} else if( check::is_array( obj_t ) or check::is_fixed_array( obj_t ) ) {
+						base_ptr = array_data( obj_t, obj_ptr );
+						auto *elem_count = array_size( obj_t, obj_ptr );
+						auto const elem_t = prog->types.element_of( obj_t );
+						total_bits = builder.CreateMul( elem_count, builder.getInt64( type_bits( elem_t ) ) );
+					} else {
+						base_ptr = obj_ptr;
+						total_bits = builder.getInt64( type_bits( obj_t ) );
+					}
+					auto *start = m->params.empty( ) ? builder.getInt64( 0 )
+					                                 : generate_as( *m->params[0], int64_type( ) );
+					trap_if( builder.CreateICmpUGT( start, total_bits ), "view.range",
+					         "bit view from %lld out of range for size %lld", { start, total_bits } );
+					auto *rest = builder.CreateSub( total_bits, start );
+					auto *count = m->params.size( ) < 2 ? rest
+					                                    : generate_as( *m->params[1], int64_type( ) );
+					if( m->params.size( ) >= 2 ) {
+						trap_if( builder.CreateICmpUGT( count, rest ), "view.range",
+						         "bit view of %lld bits from %lld out of range for size %lld",
+						         { count, start, total_bits } );
+					}
+					auto *abs_bit = builder.CreateAdd( base_bit_offset, start );
+					auto *byte_shift = builder.CreateLShr( abs_bit, builder.getInt64( 3 ) );
+					auto *norm_off = builder.CreateAnd( abs_bit, builder.getInt64( 7 ) );
+					auto *is_empty = builder.CreateICmpEQ( count, builder.getInt64( 0 ) );
+					auto *shifted_ptr = builder.CreateGEP( builder.getInt8Ty( ), base_ptr, byte_shift );
+					auto *final_ptr = builder.CreateSelect(
+					  is_empty, llvm::ConstantPointerNull::get( ptr_ty ), shifted_ptr );
+					auto *final_off = builder.CreateSelect( is_empty, builder.getInt64( 0 ), norm_off );
+					builder.CreateStore( final_ptr, member_address( dest, vci.members[0] ) );
+					builder.CreateStore( final_off, member_address( dest, vci.members[1] ) );
+					builder.CreateStore( count, member_address( dest, vci.members[2] ) );
+					return;
 				}
 				if( vci.is_contiguous_view ) {
 					// 16-byte { data_ptr, count } layout (fits in 2 registers)
@@ -435,7 +723,8 @@ namespace daw::basically::compile {
 			}
 			(void)call( *m->target, arguments( m->params ),
 			            object_address( *m->object, m->target->mutates_me ), dest,
-			            root_of( *m->object ), m->is_noinline_call );
+			            root_of( *m->object ), m->is_noinline_call, m->is_always_inline_call,
+			            m->is_musttail_call );
 			return;
 		}
 		if( auto const *ix = dynamic_cast<ast::ASTNodeExpressionIndex const *>( &e );
@@ -445,6 +734,14 @@ namespace daw::basically::compile {
 		}
 		if( auto const *ix = dynamic_cast<ast::ASTNodeExpressionIndex const *>( &e );
 		    ix and ix->getter ) {
+			if( check::is_class( ix->target->checked_type ) ) {
+				auto const &vci = class_info( ix->target->checked_type );
+				if( vci.is_view and vci.is_contiguous_view ) {
+					require_copyable( ix->checked_type, ix );
+					copy_object( ix->checked_type, dest, address_of( *ix ) );
+					return;
+				}
+			}
 			(void)call( *ix->getter, arguments( ix->indices ), address_of( *ix->target ), dest );
 			return;
 		}
@@ -529,6 +826,10 @@ namespace daw::basically::compile {
 					copy_object( e.checked_type, dest, constant_array( *c ) );
 					return;
 				}
+				if( auto *g = constant_object( *c ); g ) {
+					copy_object( e.checked_type, dest, g );
+					return;
+				}
 				generate_into( *c->value, dest );
 				return;
 			}
@@ -554,7 +855,7 @@ namespace daw::basically::compile {
 			store_array( slot, data, count, builder.getInt64( static_cast<std::uint64_t>( -1 ) ) );
 			return slot;
 		}
-		auto *slot = create_local( llvm_type( e.checked_type ), "temporary" );
+		auto *slot = create_local( llvm_type( e.checked_type ), "temporary", type_align( e.checked_type ) );
 		generate_into( e, slot );
 		temporaries.push_back( { slot, e.checked_type, nullptr } );
 		return slot;
@@ -704,6 +1005,11 @@ namespace daw::basically::compile {
 		if( check::is_fixed_array( t ) ) {
 			// Moving copies the bytes, as for any object, without loading a large
 			// array as one value
+			builder.CreateMemCpy( dest, llvm::MaybeAlign( ), src, llvm::MaybeAlign( ), object_size( t ) );
+			return;
+		}
+		if( check::is_class( t ) and class_info( t ).decl->layout == ast::ClassLayout::Variant ) {
+			// The bytes, without loading the payload's room as integers
 			builder.CreateMemCpy( dest, llvm::MaybeAlign( ), src, llvm::MaybeAlign( ), object_size( t ) );
 			return;
 		}

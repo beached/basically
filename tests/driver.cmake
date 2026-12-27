@@ -371,6 +371,20 @@ if( content MATCHES "@\"(square[(]|lambda at line [0-9]+[.][(][)])" )
 	message( FATAL_ERROR "A macro remains callable in the IR" )
 endif()
 
+# Dispatch tables lower to indirectbr jump tables and expand all macro handlers.
+execute_process( COMMAND "${COMPILER}" --emit-llvm -O2 -o dispatch_table.ll
+                         "${CMAKE_CURRENT_LIST_DIR}/programs/dispatch_table.bas"
+                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "Could not compile dispatch_table.bas" )
+endif()
+expect_in( dispatch_table.ll "indirectbr ptr" )
+expect_in( dispatch_table.ll "blockaddress(" )
+file( READ "${WORK_DIR}/dispatch_table.ll" content )
+if( content MATCHES "@\"lambda at line [0-9]+[.][(][)]" )
+	message( FATAL_ERROR "A dispatch table macro handler remains callable in the IR" )
+endif()
+
 # Contracts keep a real check on one side and a bare unreachable on the other.
 foreach( level IN ITEMS 0 2 )
 	execute_process( COMMAND "${COMPILER}" --emit-llvm -O${level} -fno-inline -o contracts.ll
@@ -989,4 +1003,108 @@ endif()
 string( FIND "${errors}" "--embed-no-absolute" found )
 if( found EQUAL -1 )
 	message( FATAL_ERROR "Expected --embed-no-absolute error, got:\n${errors}" )
+endif()
+
+# --warn-spills: reports register spills in loops (default) or all functions
+file( WRITE "${WORK_DIR}/register_spills.bas" [=[
+export function SpillLoop( a as View( of Int64[] ), n as Int64 ) as Int64
+	var x0 = a[0]
+	var x1 = a[1]
+	var x2 = a[2]
+	var x3 = a[3]
+	var x4 = a[4]
+	var x5 = a[5]
+	var x6 = a[6]
+	var x7 = a[7]
+	var x8 = a[8]
+	var x9 = a[9]
+	var x10 = a[10]
+	var x11 = a[11]
+	var x12 = a[12]
+	var x13 = a[13]
+	var x14 = a[14]
+	var x15 = a[15]
+	var x16 = a[16]
+	var x17 = a[17]
+	var x18 = a[18]
+	var x19 = a[19]
+	for i = 0 to n
+		var v = a[i]
+		x0 = x0 * 3 + v
+		x1 = x1 + x0
+		x2 = x2 * 5 + x1
+		x3 = x3 + x2
+		x4 = x4 * 7 + x3
+		x5 = x5 + x4
+		x6 = x6 * 11 + x5
+		x7 = x7 + x6
+		x8 = x8 * 13 + x7
+		x9 = x9 + x8
+		x10 = x10 * 17 + x9
+		x11 = x11 + x10
+		x12 = x12 * 19 + x11
+		x13 = x13 + x12
+		x14 = x14 * 23 + x13
+		x15 = x15 + x14
+		x16 = x16 * 29 + x15
+		x17 = x17 + x16
+		x18 = x18 * 31 + x17
+		x19 = x19 + x18
+	next
+	return x0 + x1 + x2 + x3 + x4 + x5 + x6 + x7 + x8 + x9 + x10 + x11 + x12 + x13 + x14 + x15 + x16 + x17 + x18 + x19
+endfunction
+]=] )
+
+# Default (--warn-spills == loops): reports loop spills, omits function-wide summary, no DWARF .loc
+execute_process( COMMAND "${COMPILER}" -O2 -S --warn-spills -o spills_loops.s register_spills.bas
+                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "register_spills.bas failed with --warn-spills:\n${errors}" )
+endif()
+if( NOT errors MATCHES "register_spills\\.bas:[0-9]+: warning: .*in loop \\(in function 'SpillLoop'\\)" )
+	message( FATAL_ERROR "Expected loop spill warning for SpillLoop, got:\n${errors}" )
+endif()
+if( errors MATCHES "register_spills\\.bas:1: warning: .*in function 'SpillLoop'" )
+	message( FATAL_ERROR "--warn-spills (loops) should not emit function-wide spill warning:\n${errors}" )
+endif()
+file( READ "${WORK_DIR}/spills_loops.s" spills_asm )
+if( spills_asm MATCHES "\t\\.loc " )
+	message( FATAL_ERROR "--warn-spills without -g should not emit .loc directives" )
+endif()
+
+# --warn-spills=all: reports both loop and function-wide spills
+execute_process( COMMAND "${COMPILER}" -O2 -S --warn-spills=all -o spills_all.s register_spills.bas
+                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "register_spills.bas failed with --warn-spills=all:\n${errors}" )
+endif()
+if( NOT errors MATCHES "register_spills\\.bas:[0-9]+: warning: .*in loop \\(in function 'SpillLoop'\\)" OR
+    NOT errors MATCHES "register_spills\\.bas:1: warning: .*in function 'SpillLoop'" )
+	message( FATAL_ERROR "Expected loop and function spill warnings for SpillLoop, got:\n${errors}" )
+endif()
+
+# Without --warn-spills: no warnings
+execute_process( COMMAND "${COMPILER}" -O2 -S -o spills_none.s register_spills.bas
+                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+if( NOT result EQUAL 0 OR NOT errors STREQUAL "" )
+	message( FATAL_ERROR "register_spills.bas without --warn-spills should be silent, got:\n${errors}" )
+endif()
+
+# -O0 and --emit-llvm warn that --warn-spills has no effect
+execute_process( COMMAND "${COMPILER}" -O0 -S --warn-spills -o spills_o0.s register_spills.bas
+                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+if( NOT result EQUAL 0 OR NOT errors MATCHES "--warn-spills has no effect at -O0" )
+	message( FATAL_ERROR "Expected -O0 warning for --warn-spills, got:\n${errors}" )
+endif()
+execute_process( COMMAND "${COMPILER}" -O2 --emit-llvm --warn-spills -o spills.ll register_spills.bas
+                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+if( NOT result EQUAL 0 OR NOT errors MATCHES "--warn-spills has no effect with --emit-llvm" )
+	message( FATAL_ERROR "Expected --emit-llvm warning for --warn-spills, got:\n${errors}" )
+endif()
+
+# Invalid --warn-spills value is an error
+execute_process( COMMAND "${COMPILER}" -O2 -S --warn-spills=bogus -o spills_bad.s register_spills.bas
+                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+if( result EQUAL 0 OR NOT errors MATCHES "--warn-spills is loops or all, not bogus" )
+	message( FATAL_ERROR "Expected error for --warn-spills=bogus, got (rc=${result}):\n${errors}" )
 endif()

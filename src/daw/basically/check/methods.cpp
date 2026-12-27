@@ -582,6 +582,23 @@ namespace daw::basically::check::detail {
 		result->file = where.file;
 		return result;
 	}
+	ASTNodeExpressionPtr checker::enum_try_from_call( TypePtr t,
+	                                                  daw::vector<ASTNodeExpressionPtr> &params,
+	                                                  ASTNode const &where ) {
+		fail_if( params.size( ) != 1U,
+		         std::format( "{}.try_from() takes 1 argument, not {}", type_name( t ), params.size( ) ) );
+		auto const given = check_expr( *params[0], nullptr );
+		fail_if( not is_integer( given ),
+		         std::format( "{}.try_from() needs an integer, not a {}", type_name( t ), type_name( given ) ) );
+		auto args = daw::vector<ASTNodeExpressionPtr>( );
+		args.push_back( daw::make_unique<ASTNodeExpressionTypeName>( t->display_name( ) ) );
+		args.push_back( std::move( params[0] ) );
+		params = daw::vector<ASTNodeExpressionPtr>( );
+		auto result = daw::make_unique<ASTNodeExpressionFunctionCall>( "__enum_try_from", std::move( args ) );
+		result->line = where.line;
+		result->file = where.file;
+		return result;
+	}
 	/// x.algebraic_add( y ), and so on, of floating point numbers and vectors
 	/// of them, which are functions of the prelude called with x and y
 	TypePtr checker::check_float_method( ASTNodeExpressionMethodCall &m, TypePtr t ) {
@@ -1046,6 +1063,60 @@ namespace daw::basically::check::detail {
 			return t;
 		}
 		if( auto *p = dynamic_cast<ASTNodeExpressionMemberAccess *>( &e ); p ) {
+			if( p->is_variant_payload ) {
+				auto t = check_expr( *p->object, nullptr );
+				auto *ci = t ? class_of( t ) : nullptr;
+				fail_if( not ci or not ci->decl or ci->decl->layout != ClassLayout::Variant,
+				         std::format( "std.refl.payload needs a VARIANT value, not {}", type_name( t ) ) );
+				if( p->variant_owner != t->identifier ) {
+					auto const owner_t = find_type( p->variant_owner, 0 );
+					fail( std::format( "std.refl.payload: {}.{} is not an alternative of {}",
+					                   owner_t ? type_name( owner_t ) : p->variant_owner, p->member,
+					                   type_name( t ) ) );
+				}
+				ensure_members( *ci );
+				auto const idx = *p->variant_index;
+				fail_if( idx >= ci->alternatives.size( ) or ci->alternatives[idx]->is_unit_alternative,
+				         std::format( "std.refl.payload: alternative {} has no payload", p->member ) );
+				fail_if( ci->alternatives[idx]->identifier->identifier_name != p->member,
+				         std::format( "std.refl.payload: the alternative {} is not of VARIANT {}", p->member,
+				                      ci->decl->name ) );
+				p->declaration = ci->alternatives[idx];
+				return ci->alternatives[idx]->checked_type;
+			}
+			if( auto *tn = dynamic_cast<ASTNodeExpressionTypeName *>( p->object.get( ) ); tn ) {
+				auto const vt = resolve_type( *tn );
+				if( auto *vci = vt ? class_of( vt ) : nullptr;
+				    vci and vci->decl and vci->decl->layout == ClassLayout::Variant ) {
+					if( auto const idx = find_alternative( *vci, p->member ); idx ) {
+						auto const *alt = vci->alternatives[*idx];
+						fail_if( not alt->is_unit_alternative,
+						         std::format( "{}.{} needs a {} payload: {}.{} ( value )",
+						                      vci->decl->name, p->member, type_name( alt->checked_type ),
+						                      vci->decl->name, p->member ) );
+						p->variant_index = *idx;
+						ensure_lifetime( *vci, false );
+						return vci->type;
+					}
+				}
+			}
+			if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( p->object.get( ) );
+			    id and not names_a_value( id->identifier_name ) ) {
+				auto const t = find_type( id->identifier_name, 0 );
+				if( auto *vci = t ? class_of( t ) : nullptr;
+				    vci and vci->decl and vci->decl->layout == ClassLayout::Variant ) {
+					if( auto const idx = find_alternative( *vci, p->member ); idx ) {
+						auto const *alt = vci->alternatives[*idx];
+						fail_if( not alt->is_unit_alternative,
+						         std::format( "{}.{} needs a {} payload: {}.{} ( value )",
+						                      vci->decl->name, p->member, type_name( alt->checked_type ),
+						                      vci->decl->name, p->member ) );
+						p->variant_index = *idx;
+						ensure_lifetime( *vci, false );
+						return vci->type;
+					}
+				}
+			}
 			if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( p->object.get( ) );
 			    id and not find_local( id->identifier_name ) and not find_global( id->identifier_name ) and
 			    not( current_class( ) and find_member( *current_class( ), id->identifier_name ) ) ) {
@@ -1069,6 +1140,10 @@ namespace daw::basically::check::detail {
 			                              type_name( t ), p->member ) );
 			ensure_members( *ci );
 			auto *m = find_member( *ci, p->member );
+			fail_if( not m and ci->decl->layout == ClassLayout::Variant and not has_method( *ci, p->member ),
+			         std::format( "VARIANT {0} has no member {1}.  A payload is reached with SWITCH or IS, "
+			                      "e.g. CASE {0}.{1}( x )",
+			                      ci->decl->name, p->member ) );
 			fail_if( not m and has_method( *ci, p->member ),
 			         std::format( "{} is a member function of CLASS {}; call it with ( )",
 			                      p->member, ci->decl->name ) );
@@ -1077,9 +1152,11 @@ namespace daw::basically::check::detail {
 			                      p->member, constants_of( *ci->decl ) ) );
 			fail_if( not m, std::format( "CLASS {} has no member {}", ci->decl->name,
 			                             p->member ) );
-			check_access( m->access, *ci,
-			              std::format( "The member variable {}.{}", ci->decl->name,
-			                           p->member ) );
+			if( not p->allow_private ) {
+				check_access( m->access, *ci,
+				              std::format( "The member variable {}.{}", ci->decl->name,
+				                           p->member ) );
+			}
 			p->declaration = m;
 			check_union_access( *ci, e, p->member );
 			return m->checked_type;
@@ -1103,11 +1180,47 @@ namespace daw::basically::check::detail {
 					return check_expr( *p->object_call, hint );
 				}
 			}
+			if( auto *tn = dynamic_cast<ASTNodeExpressionTypeName *>( p->object.get( ) ); tn ) {
+				auto const vt = resolve_type( *tn );
+				if( auto *vci = vt ? class_of( vt ) : nullptr;
+				    vci and vci->decl and vci->decl->layout == ClassLayout::Variant ) {
+					if( auto const idx = find_alternative( *vci, p->method ); idx ) {
+						auto call = daw::make_unique<ASTNodeExpressionFunctionCall>( p->method, std::move( p->params ) );
+						call->constructed = daw::unique_ptr<ASTNodeExpressionTypeName>(
+						  static_cast<ASTNodeExpressionTypeName *>( p->object->clone( ).release( ) ) );
+						call->variant_index = *idx;
+						call->line = p->line;
+						call->file = p->file;
+						p->object_call = std::move( call );
+						return check_expr( *p->object_call, hint );
+					}
+				}
+			}
+			if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( p->object.get( ) );
+			    id and not names_a_value( id->identifier_name ) ) {
+				if( auto const vt = find_type( id->identifier_name, 0 ); vt ) {
+					if( auto *vci = class_of( vt ); vci and vci->decl and vci->decl->layout == ClassLayout::Variant ) {
+						if( auto const idx = find_alternative( *vci, p->method ); idx ) {
+							auto call = daw::make_unique<ASTNodeExpressionFunctionCall>( p->method, std::move( p->params ) );
+							call->constructed = daw::make_unique<ASTNodeExpressionTypeName>( id->identifier_name );
+							call->variant_index = *idx;
+							call->line = p->line;
+							call->file = p->file;
+							p->object_call = std::move( call );
+							return check_expr( *p->object_call, hint );
+						}
+					}
+				}
+			}
 			if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( p->object.get( ) );
 			    id and is_integer_type_function( p->method ) and not names_a_value( id->identifier_name ) ) {
-				// Int32.try_from( n ), or that of an ALIAS of it
+				// Int32.try_from( n ), E.try_from( n ), or that of an ALIAS of it
 				if( auto const type = find_type( id->identifier_name, 0 ); has_integer_functions( type ) ) {
 					p->object_call = integer_type_call( type, p->method, p->params, *p );
+					return check_expr( *p->object_call, hint );
+				} else if( p->method == "try_from" and type and is_enum( type ) and not is_array( type ) and
+				           not is_fixed_array( type ) ) {
+					p->object_call = enum_try_from_call( type, p->params, *p );
 					return check_expr( *p->object_call, hint );
 				}
 			}
@@ -1254,7 +1367,9 @@ namespace daw::basically::check::detail {
 							}
 						}
 					}
-					auto const viewed_t = is_already_view ? obj_ci->viewed_type : t;
+					auto const viewed_t = is_already_view ? obj_ci->viewed_type
+					                      : ( is_fixed_array( t ) and t->extents.size( ) == 1 ) ? prog.types.dynamic_of( t )
+					                                                                             : t;
 					auto const result_type = instantiate_class( is_mut_req ? "MutableView" : "View", { viewed_t } );
 					p->is_view_create = true;
 					p->is_mutable_view_create = is_mut_req;
@@ -1293,6 +1408,9 @@ namespace daw::basically::check::detail {
 			fail_if( p->method == "()" and not has_call_operator( *ci ),
 			         std::format( "A {} cannot be called, as CLASS {} has no OPERATOR ()", type_name( t ),
 			                      ci->decl->name ) );
+			if( p->method == "()" and ci->is_dispatch_table ) {
+				return check_dispatch_call( *ci, *p );
+			}
 			take_type_args( p->params, p->type_args );
 			auto args = std::vector<ASTNodeExpression *>( );
 			for( auto &a : p->params ) {
@@ -1332,6 +1450,45 @@ namespace daw::basically::check::detail {
 			                  : check_expr( *p->expression, nullptr );
 			p->expression->checked_type = t;
 			fail_if( not t, "IS needs an expression with a value" );
+			if( auto *vci = class_of( t ); vci and vci->decl and vci->decl->layout == ClassLayout::Variant ) {
+				// Variant tag test: v IS V.Alt or v IS V.Alt( x {mutable} ), or std.refl.is_alternative
+				fail_if( not p->binding_name.empty( ) and &e != binding_allowed,
+				         "A payload binding in IS has to be the whole IF condition" );
+				if( p->variant_index ) {
+					auto const &written = p->type->identifier;
+					fail_if( written.substr( 0, written.rfind( '.' ) ) != t->identifier,
+					         std::format( "std.refl.is_alternative: {} is not an alternative of {}", written,
+					                      type_name( t ) ) );
+					ensure_members( *vci );
+					fail_if( *p->variant_index >= vci->alternatives.size( ), "Invalid variant alternative index" );
+					return prog.types.get( "Boolean" );
+				}
+				std::string alt_name;
+				TypePtr rhs_variant = nullptr;
+				if( p->type->outer ) {
+					rhs_variant = resolve_type( *p->type->outer );
+					alt_name = p->type->identifier;
+				} else if( auto const dot = p->type->identifier.rfind( '.' ); dot != std::string::npos ) {
+					rhs_variant = find_type( p->type->identifier.substr( 0, dot ), 0 );
+					alt_name = p->type->identifier.substr( dot + 1 );
+				}
+				if( rhs_variant == t ) {
+					auto const idx = find_alternative( *vci, alt_name );
+					fail_if( not idx, std::format( "VARIANT {} has no alternative {}", vci->decl->name, alt_name ) );
+					auto const *alt = vci->alternatives[*idx];
+					if( not p->binding_name.empty( ) ) {
+						fail_if( alt->is_unit_alternative,
+						         std::format( "{}.{} has no payload to bind to {}",
+						                      vci->decl->name, alt_name, p->binding_name ) );
+						p->binding_type = alt->checked_type;
+					}
+					p->variant_index = *idx;
+					return prog.types.get( "Boolean" );
+				}
+			}
+			fail_if( p->variant_index.has_value( ),
+			         std::format( "std.refl.is_alternative needs a VARIANT value, not {}", type_name( t ) ) );
+			fail_if( not p->binding_name.empty( ), "A binding in IS is only allowed when matching a VARIANT alternative" );
 			auto const tested = resolve_type( *p->type );
 			if( is_any( t ) ) {
 				// Tested when the program runs, by the error's type
@@ -1438,14 +1595,107 @@ namespace daw::basically::check::detail {
 		         "value of a SWITCH whose CASEs are types" );
 		e.checked_type = t;
 		require_unsafe_for( t );
-		if( e.is_noinline_call ) {
+		if( e.is_noinline_call or e.is_always_inline_call ) {
 			mark_noinline_call( e );
+		}
+		if( e.is_musttail_call ) {
+			check_musttail_call( e );
 		}
 		return t;
 	}
-	/// std.optimization.noinline( e ): e has to call a function, and the
-	/// mark moves to the node that makes the call
+	/// d( index, args... ): checks a dispatch table call
+	TypePtr checker::check_dispatch_call( class_info &ci, ASTNodeExpressionMethodCall &m ) {
+		fail_if( m.params.empty( ), "A dispatch table call needs an index as its first argument" );
+		auto const idx_t = check_expr( *m.params[0], nullptr );
+		std::size_t const first_handler = ci.has_dispatch_default ? 1U : 0U;
+		auto const table_size = ci.members.size( ) - first_handler;
+		if( is_enum( idx_t ) ) {
+			number_enum( *idx_t->enum_decl );
+			auto const &values = idx_t->enum_decl->values;
+			auto seen = std::vector<bool>( values.size( ), false );
+			for( auto const &v : values ) {
+				fail_if( v.number < 0 or static_cast<std::size_t>( v.number ) >= values.size( ) or
+				           seen[static_cast<std::size_t>( v.number )],
+				         std::format( "Dispatch table index ENUM {} must have contiguous values 0..{}",
+				                      type_name( idx_t ), values.size( ) - 1 ) );
+				seen[static_cast<std::size_t>( v.number )] = true;
+			}
+			fail_if( not ci.has_dispatch_default and values.size( ) > table_size,
+			         std::format( "ENUM {} has {} values, but dispatch table only has {} handlers",
+			                      type_name( idx_t ), values.size( ), table_size ) );
+		} else {
+			fail_if( not is_integer( idx_t ),
+			         std::format( "Dispatch table index must be an integer or contiguous ENUM, not {}",
+			                      idx_t ? type_name( idx_t ) : std::string( "void" ) ) );
+		}
+		auto args = std::vector<ASTNodeExpression *>( );
+		for( std::size_t i = 1; i < m.params.size( ); ++i ) {
+			args.push_back( m.params[i].get( ) );
+		}
+		m.dispatch_targets.clear( );
+		m.dispatch_targets.reserve( table_size );
+		m.dispatch_default_target = nullptr;
+		TypePtr result_t = nullptr;
+		auto verify_signature = [&]( ASTNodeStatementFunctionUser const *first,
+		                             ASTNodeStatementFunctionUser const *other,
+		                             std::string_view label ) {
+			fail_if( other->checked_result_type != first->checked_result_type,
+			         std::format( "Dispatch table {} returns {}, expected {}",
+			                      label,
+			                      other->checked_result_type ? type_name( other->checked_result_type )
+			                                                 : std::string( "void" ),
+			                      first->checked_result_type ? type_name( first->checked_result_type )
+			                                                 : std::string( "void" ) ) );
+			fail_if( other->params.size( ) != first->params.size( ),
+			         std::format( "Dispatch table {} takes {} parameters, expected {}",
+			                      label, other->params.size( ), first->params.size( ) ) );
+			for( std::size_t k = 0; k < first->params.size( ); ++k ) {
+				auto const &fp = *first->params[k];
+				auto const &op = *other->params[k];
+				fail_if( op.checked_type != fp.checked_type or op.is_mutable != fp.is_mutable,
+				         std::format( "Dispatch table {} parameter {} has type {}{}, expected {}{}",
+				                      label, k + 1U,
+				                      type_name( op.checked_type ), op.is_mutable ? " MUTABLE" : "",
+				                      type_name( fp.checked_type ), fp.is_mutable ? " MUTABLE" : "" ) );
+			}
+		};
+		for( std::size_t i = 0; i < table_size; ++i ) {
+			auto *hci = class_of( ci.members[first_handler + i]->checked_type );
+			auto const *target = resolve_method( *hci, "()", args, m.type_args );
+			fail_if( not target->is_macro,
+			         std::format( "Dispatch table handler {} must be a MACRO", i ) );
+			m.dispatch_targets.push_back( target );
+			if( i == 0 ) {
+				result_t = target->checked_result_type;
+			} else {
+				verify_signature( m.dispatch_targets[0], target, std::format( "handler {}", i ) );
+			}
+		}
+		if( ci.has_dispatch_default ) {
+			auto *dci = class_of( ci.members[0]->checked_type );
+			auto const *dtarget = resolve_method( *dci, "()", args, m.type_args );
+			fail_if( not dtarget->is_macro, "Dispatch table default handler must be a MACRO" );
+			verify_signature( m.dispatch_targets[0], dtarget, "default handler" );
+			m.dispatch_default_target = dtarget;
+		}
+		// All handlers share the exact same parameter signature, so apply any
+		// implicit conversions once before dispatch.
+		auto const *sig = m.dispatch_targets[0];
+		for( std::size_t k = 0; k < sig->params.size( ) and k + 1U < m.params.size( ); ++k ) {
+			if( sig->params[k]->type and not sig->params[k]->is_mutable ) {
+				(void)apply_implicit_conversion( m.params[k + 1U], sig->params[k]->checked_type, true );
+			}
+		}
+		return result_t;
+	}
+	/// std.optimization.noinline( e ) / std.optimization.inline( e ): e has to
+	/// call a function, and the mark moves to the node that makes the call
 	void checker::mark_noinline_call( ASTNodeExpression &e ) {
+		bool const want_inline = e.is_always_inline_call;
+		bool const want_noinline = e.is_noinline_call;
+		fail_if( want_inline and want_noinline,
+		         "A call cannot be marked with both std.optimization.inline and std.optimization.noinline" );
+		auto const label = want_inline ? "std.optimization.inline" : "std.optimization.noinline";
 		auto *node = &e;
 		ASTNodeStatementFunction const *target = nullptr;
 		while( node ) {
@@ -1470,10 +1720,109 @@ namespace daw::basically::check::detail {
 			}
 		}
 		fail_if( not target or target->intrinsic.starts_with( "llvm." ),
-		         "std.optimization.noinline needs a call of a function or a lambda.  This is not one, "
-		         "or is built into the compiler" );
-		fail_if( target->is_macro, "std.optimization.noinline cannot call a MACRO, which is always expanded" );
-		node->is_noinline_call = true;
+		         std::format( "{} needs a call of a function or a lambda.  This is not one, "
+		                      "or is built into the compiler",
+		                      label ) );
+		fail_if( target->is_macro, std::format( "{} cannot call a MACRO, which is always expanded", label ) );
+		if( want_inline ) {
+			fail_if( target->is_noinline,
+			         std::format( "std.optimization.inline cannot call {}, which is declared NOINLINE", target->name ) );
+			node->is_always_inline_call = true;
+		} else {
+			node->is_noinline_call = true;
+		}
+	}
+	/// TAIL_RETURN e: verifies caller/callee compatibility and moves the
+	/// musttail mark to the call node
+	void checker::check_musttail_call( ASTNodeExpression &e ) {
+		fail_if( e.is_always_inline_call,
+		         "TAIL_RETURN cannot be combined with std.optimization.inline" );
+		fail_if( not ctx, "TAIL_RETURN can only be used inside a function" );
+		auto &caller = *ctx->function;
+		fail_if( caller.is_constructor or caller.is_destructor,
+		         "TAIL_RETURN cannot be used in a constructor or destructor" );
+		fail_if( ctx->try_depth > 0, "TAIL_RETURN cannot be used inside a TRY block" );
+		fail_if( std::ranges::any_of( caller.contracts, []( auto const &c ) { return c.post; } ),
+		         "TAIL_RETURN cannot be used in a function with a Post contract" );
+		fail_if( caller.owner and caller.owner->invariant_fn and
+		           not caller.is_destructor and caller.access != Access::Private and caller.mutates_me,
+		         "TAIL_RETURN cannot be used in a method that checks class invariants on exit" );
+		auto *node = &e;
+		ASTNodeStatementFunction const *target = nullptr;
+		ASTNodeExpressionFunctionCall *fn_call = nullptr;
+		ASTNodeExpressionMethodCall *meth_call = nullptr;
+		while( node ) {
+			if( auto *b = dynamic_cast<ASTNodeExpressionBracketed *>( node ); b ) {
+				node = b->expression.get( );
+			} else if( auto *f = dynamic_cast<ASTNodeExpressionFunctionCall *>( node ); f ) {
+				if( not f->object_call ) {
+					fn_call = f;
+					target = f->is_contract_old ? nullptr : f->target;
+					break;
+				}
+				node = f->object_call.get( );
+			} else if( auto *m = dynamic_cast<ASTNodeExpressionMethodCall *>( node ); m ) {
+				if( not m->object_call ) {
+					meth_call = m;
+					target = m->target;
+					break;
+				}
+				node = m->object_call.get( );
+			} else if( auto *call = dynamic_cast<ASTNodeExpressionCall *>( node ); call ) {
+				node = call->object_call.get( );
+			} else {
+				break;
+			}
+		}
+		auto const *user_target = dynamic_cast<ASTNodeStatementFunctionUser const *>( target );
+		fail_if( not user_target or not user_target->intrinsic.empty( ),
+		         "TAIL_RETURN needs a call of a Basically function or method" );
+		fail_if( user_target->is_macro,
+		         "TAIL_RETURN cannot call a MACRO, which is always expanded" );
+		fail_if( user_target->is_constructor or user_target->is_destructor,
+		         "TAIL_RETURN cannot call a constructor or destructor" );
+		// Check live locals in scope for non-trivial destructors
+		for( auto const &sc : ctx->scopes ) {
+			for( auto const &[name, decl] : sc.names ) {
+				if( auto const *v = dynamic_cast<ASTNodeStatementVar const *>( decl ); v ) {
+					fail_if( v->checked_type and has_lifetime( v->checked_type ),
+					         std::format( "TAIL_RETURN cannot be used while local '{}' "
+					                      "(of type {}) needs destruction before returning",
+					                      name, type_name( v->checked_type ) ) );
+				}
+			}
+		}
+		// Check that no caller local is passed to a mutable (by-ref) parameter
+		auto is_caller_local = [&]( ASTNode const *root ) -> bool {
+			if( not root ) {
+				return false;
+			}
+			if( dynamic_cast<ASTNodeStatementVar const *>( root ) or
+			    dynamic_cast<ASTNodeStatementLoopForEach const *>( root ) ) {
+				return true;
+			}
+			if( auto const *param = dynamic_cast<ASTNodeStatementFunctionParam const *>( root );
+			    param and not param->is_mutable ) {
+				return true;
+			}
+			return false;
+		};
+		auto const &call_args = fn_call ? fn_call->params : meth_call->params;
+		for( std::size_t i = 0; i < call_args.size( ) and i < user_target->params.size( ); ++i ) {
+			auto const &param = *user_target->params[i];
+			if( param.is_mutable ) {
+				fail_if( is_caller_local( lvalue_root( *call_args[i] ) ),
+				         std::format( "TAIL_RETURN cannot pass a local variable to "
+				                      "mutable parameter '{}'",
+				                      param.name ) );
+			}
+		}
+		if( meth_call and user_target->mutates_me ) {
+			fail_if( is_caller_local( lvalue_root( *meth_call->object ) ),
+			         "TAIL_RETURN cannot call a mutating method on a local variable" );
+		}
+		node->is_musttail_call = true;
+		musttail_calls.push_back( musttail_call_site{ ctx->function, user_target, impl::error_location } );
 	}
 	/// A Handle is unsafe: it can only be used in an UNSAFE function
 	void checker::require_unsafe_for( TypePtr t ) const {
