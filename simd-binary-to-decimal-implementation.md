@@ -1,7 +1,90 @@
 # SIMD Binary-to-Decimal Conversion: As Implemented in `std.BigInt`
 
-## Summary
+## ELI5 Explanation
 
+The traditional approach is to repeatedly divide the number by 10, taking off one digit at a time. Each division has to wait for the previous one to finish. More optimized versions extract several digits at once.
+
+This algorithm does something different.
+
+**It already knows how much each position in the binary number is worth in decimal.**
+
+## 1. Look up what each position is worth
+
+Imagine converting the binary number `1101`.
+
+Each position has a known value:
+
+| Binary position | Decimal value | Binary digit |
+| ---: | ---: | ---: |
+| 3 | 8 | 1 |
+| 2 | 4 | 1 |
+| 1 | 2 | 0 |
+| 0 | 1 | 1 |
+
+Multiply each digit by what its position is worth and add them:
+
+```text
+8 + 4 + 0 + 1 = 13
+```
+
+That's essentially what the algorithm does, except it handles **32 binary digits at a time** instead of one.
+
+## 2. Break the decimal values into columns
+
+Imagine adding these decimal numbers:
+
+```text
+    1234
+    5678
+  + 9012
+  ------
+```
+
+Instead of adding them from right to left and carrying as you go, add every column independently:
+
+```text
+    15    8   11   14
+```
+
+These aren't valid decimal digits yet, but they represent the correct total.
+
+**Because the columns are independent, the processor can calculate them all at once using SIMD.**
+
+The algorithm does this using groups of eight decimal digits rather than individual digits.
+
+## 3. Clean up the carries
+
+Now move the excess value from each column into the neighbouring columns:
+
+```text
+    15    8   11   14
+
+           ↓
+
+     1    5    9    2    4
+```
+
+The result is `15924`.
+
+The algorithm breaks up the large carries in parallel, leaving only very small carries to clean up at the end.
+
+## 4. Write the digits
+
+Since everything is now stored in groups of eight decimal digits, each group can be turned directly into eight text characters and written to the output. The highest group is written without unnecessary leading zeros.
+
+## 5. For really large numbers, divide the work
+
+If the number is too large, cut it into smaller pieces, convert each piece independently, and put them back together using multiplication and addition.
+
+This avoids having to build an enormous conversion table.
+
+## Why it is fast
+
+The traditional repeated-division approach is like having one person repeatedly peel digits off a number.
+
+This approach is like giving several people different columns of an addition problem, having them calculate their columns simultaneously, and then performing a quick cleanup at the end.
+
+## Summary
 A number is stored in binary, and printing it needs decimal digits. The usual method divides the whole number by a power of ten over and over, and each division waits for the one before. This implementation multiplies instead.
 
 1. **Cut** the binary number into 32-bit chunks.
