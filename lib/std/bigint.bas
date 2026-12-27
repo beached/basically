@@ -223,6 +223,175 @@ function __BigDivideSmall( limbs as UInt64[] mutable, divisor as UInt64 ) as UIn
 	return remainder
 endfunction
 
+' A quotient and remainder of one limb each
+class __BigLimbDivision
+	var quotient = 0u
+	var remainder = 0u
+
+	function __BigLimbDivision( quotient as UInt64, remainder as UInt64 )
+		self.quotient = quotient
+		self.remainder = remainder
+	endfunction
+endclass
+
+' Dividing 128 bits by 64 is slow, so a divisor whose highest bit is 1 is
+' divided by once, to get its reciprocal, and after that dividing by it is
+' multiplying.  This is Moller and Granlund's "Improved division by invariant
+' integers"
+function __BigReciprocal( divisor as UInt64 ) as UInt64
+	return UInt64.from_wrapped( UInt128.Max / ( divisor as UInt128 ) )
+endfunction
+
+' ( high * 2 ** 64 + low ) divided by divisor, whose highest bit is 1 and which
+' is more than high
+function __BigDivideLimb( high as UInt64, low as UInt64, divisor as UInt64, reciprocal as UInt64 ) as __BigLimbDivision
+	var estimate = ( ( reciprocal as UInt128 ) * ( high as UInt128 ) ).add_wrapped( ( ( high as UInt128 ) << 64 ) | ( low as UInt128 ) )
+	var quotient = UInt64.from_wrapped( estimate >> 64 ).add_wrapped( 1u )
+	var remainder = low.sub_wrapped( quotient.mul_wrapped( divisor ) )
+	if remainder > UInt64.from_wrapped( estimate ) then
+		quotient = quotient.sub_wrapped( 1u )
+		remainder = remainder.add_wrapped( divisor )
+	endif
+	if remainder >= divisor then
+		quotient = quotient.add_wrapped( 1u )
+		remainder = remainder.sub_wrapped( divisor )
+	endif
+	return __BigLimbDivision( quotient, remainder )
+endfunction
+
+' The bits of the limb below that move into a limb shifted left by shift, which
+' is from 0 to 63
+function __BigBitsFromBelow( below as UInt64, shift as Int64 ) as UInt64
+	return ( below >> 1 ) >> ( 63 - shift )
+endfunction
+
+' Division by one limb, which is not zero.  Gives the remainder
+function __BigDivideByLimb( quotient as UInt64[] mutable, dividend as UInt64[], divisor as UInt64 ) as UInt64
+	var shift = divisor.count_leading_zeros( ) as Int64
+	var normal = divisor << shift
+	var reciprocal = __BigReciprocal( normal )
+	var size = dividend.size( )
+	quotient.resize( size )
+	var remainder = 0u
+	if size > 0 then
+		remainder = __BigBitsFromBelow( dividend[size - 1], shift )
+	endif
+	var at = size - 1
+	while at >= 0
+		var low = dividend[at] << shift
+		if at > 0 then
+			low = low | __BigBitsFromBelow( dividend[at - 1], shift )
+		endif
+		var division = __BigDivideLimb( remainder, low, normal, reciprocal )
+		quotient[at] = division.quotient
+		remainder = division.remainder
+		at -= 1
+	wend
+	__BigTrim( quotient )
+	return remainder >> shift
+endfunction
+
+' Long division by two or more limbs, Knuth's Algorithm D.  dividend has at
+' least as many limbs as divisor.  Both are shifted until the highest bit of the
+' divisor is 1, which makes a quotient limb estimated from the highest limbs at
+' most 2 too large
+function __BigDivideLong( quotient as UInt64[] mutable, remainder as UInt64[] mutable, dividend as UInt64[], divisor as UInt64[] )
+	var count = divisor.size( )
+	var size = dividend.size( )
+	var shift = divisor[count - 1].count_leading_zeros( ) as Int64
+
+	var d = UInt64[count]
+	for i = 0 to count
+		d[i] = divisor[i] << shift
+		if i > 0 then
+			d[i] = d[i] | __BigBitsFromBelow( divisor[i - 1], shift )
+		endif
+	next
+	' What is left of the dividend, with room for the bits shifted out of it
+	var rest = UInt64[size + 1]
+	for i = 0 to size
+		rest[i] = dividend[i] << shift
+		if i > 0 then
+			rest[i] = rest[i] | __BigBitsFromBelow( dividend[i - 1], shift )
+		endif
+	next
+	rest[size] = __BigBitsFromBelow( dividend[size - 1], shift )
+
+	var first = d[count - 1]
+	var second = d[count - 2]
+	var reciprocal = __BigReciprocal( first )
+	quotient.resize( size - count + 1 )
+	var at = size - count
+	while at >= 0
+		var high = rest[at + count]
+		var middle = rest[at + count - 1]
+		var estimate = UInt64.Max
+		var left = 0 as UInt128
+		' high is at most first, and when they are equal the quotient does not fit
+		if high < first then
+			var division = __BigDivideLimb( high, middle, first, reciprocal )
+			estimate = division.quotient
+			left = division.remainder as UInt128
+		else
+			left = ( middle as UInt128 ) + ( first as UInt128 )
+		endif
+		' With the next limb of each, the estimate is at most 1 too large
+		while left <= ( UInt64.Max as UInt128 ) and ( estimate as UInt128 ) * ( second as UInt128 ) > ( ( left << 64 ) | ( rest[at + count - 2] as UInt128 ) )
+			estimate -= 1u
+			left += first as UInt128
+		wend
+
+		var borrow = 0u
+		for i = 0 to count
+			var product = ( estimate as UInt128 ) * ( d[i] as UInt128 ) + ( borrow as UInt128 )
+			var low = UInt64.from_wrapped( product )
+			borrow = UInt64.from_wrapped( product >> 64 )
+			if rest[at + i] < low then
+				borrow += 1u
+			endif
+			rest[at + i] = rest[at + i].sub_wrapped( low )
+		next
+		var negative = high < borrow
+		rest[at + count] = high.sub_wrapped( borrow )
+		if negative then
+			' It was still 1 too large, which is rare: add one divisor back
+			estimate -= 1u
+			var carry = 0u
+			for i = 0 to count
+				var sum = ( rest[at + i] as UInt128 ) + ( d[i] as UInt128 ) + ( carry as UInt128 )
+				rest[at + i] = UInt64.from_wrapped( sum )
+				carry = UInt64.from_wrapped( sum >> 64 )
+			next
+			rest[at + count] = rest[at + count].add_wrapped( carry )
+		endif
+		quotient[at] = estimate
+		at -= 1
+	wend
+	__BigTrim( quotient )
+
+	remainder.resize( count )
+	for i = 0 to count
+		var above = rest[i + 1]
+		remainder[i] = ( rest[i] >> shift ) | ( ( above << 1 ) << ( 63 - shift ) )
+	next
+	__BigTrim( remainder )
+endfunction
+
+' The quotient, rounded toward zero, and remainder of dividend by divisor, which
+' is not zero
+function __BigDivide( quotient as UInt64[] mutable, remainder as UInt64[] mutable, dividend as UInt64[], divisor as UInt64[] )
+	if __BigCompare( dividend, divisor ) < 0 then
+		remainder = dividend
+	elseif divisor.size( ) = 1 then
+		var rest = __BigDivideByLimb( quotient, dividend, divisor[0] )
+		if rest <> 0u then
+			remainder.append( rest )
+		endif
+	else
+		__BigDivideLong( quotient, remainder, dividend, divisor )
+	endif
+endfunction
+
 namespace std
 	class BigInt
 		private var magnitude as UInt64[]
@@ -309,6 +478,90 @@ namespace std
 			return std.some( pow( exponent ) )
 		endfunction
 
+		' Division that rounds so that the remainder is not negative.  Dividing by
+		' zero is a precondition violation
+		function div_euclid( other as std.BigInt ) as std.BigInt
+			Pre( other.signum( ) <> 0, "division by zero" )
+			var quotient as std.BigInt
+			var remainder as std.BigInt
+			__DivideInto( other, quotient, remainder )
+			if remainder.negative then
+				if other.negative then
+					return quotient.__Add( std.BigInt( 1 ) )
+				endif
+				return quotient.__Subtract( std.BigInt( 1 ) )
+			endif
+			return quotient
+		endfunction
+
+		function rem_euclid( other as std.BigInt ) as std.BigInt
+			Pre( other.signum( ) <> 0, "division by zero" )
+			var remainder = __Remainder( other )
+			if remainder.negative then
+				if other.negative then
+					return remainder.__Subtract( other )
+				endif
+				return remainder.__Add( other )
+			endif
+			return remainder
+		endfunction
+
+		' Nothing when other is zero
+		function try_div( other as std.BigInt ) as Optional( of std.BigInt )
+			if other.magnitude.size( ) = 0 then
+				return Optional( of std.BigInt )( )
+			endif
+			return std.some( __Divide( other ) )
+		endfunction
+
+		' Nothing when other is zero
+		function try_rem( other as std.BigInt ) as Optional( of std.BigInt )
+			if other.magnitude.size( ) = 0 then
+				return Optional( of std.BigInt )( )
+			endif
+			return std.some( __Remainder( other ) )
+		endfunction
+
+		' Nothing when other is zero
+		function try_div_euclid( other as std.BigInt ) as Optional( of std.BigInt )
+			if other.magnitude.size( ) = 0 then
+				return Optional( of std.BigInt )( )
+			endif
+			return std.some( div_euclid( other ) )
+		endfunction
+
+		' Nothing when other is zero
+		function try_rem_euclid( other as std.BigInt ) as Optional( of std.BigInt )
+			if other.magnitude.size( ) = 0 then
+				return Optional( of std.BigInt )( )
+			endif
+			return std.some( rem_euclid( other ) )
+		endfunction
+
+		function div_euclid( of T )( other as T ) as std.BigInt where __IsBigSource( T )
+			return div_euclid( std.BigInt( other ) )
+		endfunction
+
+		function rem_euclid( of T )( other as T ) as std.BigInt where __IsBigSource( T )
+			return rem_euclid( std.BigInt( other ) )
+		endfunction
+
+		function try_div( of T )( other as T ) as Optional( of std.BigInt ) where __IsBigSource( T )
+			return try_div( std.BigInt( other ) )
+		endfunction
+
+		function try_rem( of T )( other as T ) as Optional( of std.BigInt ) where __IsBigSource( T )
+			return try_rem( std.BigInt( other ) )
+		endfunction
+
+		function try_div_euclid( of T )( other as T ) as Optional( of std.BigInt ) where __IsBigSource( T )
+			return try_div_euclid( std.BigInt( other ) )
+		endfunction
+
+		function try_rem_euclid( of T )( other as T ) as Optional( of std.BigInt ) where __IsBigSource( T )
+			return try_rem_euclid( std.BigInt( other ) )
+		endfunction
+
 		' The operators are outside the class, so these are what they call
 
 		function __Compare( other as std.BigInt ) as Int32
@@ -344,6 +597,29 @@ namespace std
 			result.magnitude = __BigMultiply( magnitude, other.magnitude )
 			result.negative = negative <> other.negative and result.magnitude.size( ) > 0
 			return result
+		endfunction
+
+		function __Divide( other as std.BigInt ) as std.BigInt
+			Pre( other.magnitude.size( ) > 0, "division by zero" )
+			var quotient as std.BigInt
+			var remainder as std.BigInt
+			__DivideInto( other, quotient, remainder )
+			return quotient
+		endfunction
+
+		function __Remainder( other as std.BigInt ) as std.BigInt
+			Pre( other.magnitude.size( ) > 0, "division by zero" )
+			var quotient as std.BigInt
+			var remainder as std.BigInt
+			__DivideInto( other, quotient, remainder )
+			return remainder
+		endfunction
+
+		' Rounds toward zero, so the remainder has the sign of this number
+		private function __DivideInto( other as std.BigInt, quotient as std.BigInt mutable, remainder as std.BigInt mutable )
+			__BigDivide( quotient.magnitude, remainder.magnitude, magnitude, other.magnitude )
+			quotient.negative = negative <> other.negative and quotient.magnitude.size( ) > 0
+			remainder.negative = negative and remainder.magnitude.size( ) > 0
 		endfunction
 
 		private function __Copy( ) as std.BigInt
@@ -435,6 +711,30 @@ endoperator
 
 operator *( of T )( lhs as T, rhs as std.BigInt ) as std.BigInt where __IsBigSource( T )
 	return std.BigInt( lhs ).__Multiply( rhs )
+endoperator
+
+operator /( lhs as std.BigInt, rhs as std.BigInt ) as std.BigInt
+	return lhs.__Divide( rhs )
+endoperator
+
+operator /( of T )( lhs as std.BigInt, rhs as T ) as std.BigInt where __IsBigSource( T )
+	return lhs.__Divide( std.BigInt( rhs ) )
+endoperator
+
+operator /( of T )( lhs as T, rhs as std.BigInt ) as std.BigInt where __IsBigSource( T )
+	return std.BigInt( lhs ).__Divide( rhs )
+endoperator
+
+operator %( lhs as std.BigInt, rhs as std.BigInt ) as std.BigInt
+	return lhs.__Remainder( rhs )
+endoperator
+
+operator %( of T )( lhs as std.BigInt, rhs as T ) as std.BigInt where __IsBigSource( T )
+	return lhs.__Remainder( std.BigInt( rhs ) )
+endoperator
+
+operator %( of T )( lhs as T, rhs as std.BigInt ) as std.BigInt where __IsBigSource( T )
+	return std.BigInt( lhs ).__Remainder( rhs )
 endoperator
 
 operator <=>( lhs as std.BigInt, rhs as std.BigInt ) precedence 9 as Int32
