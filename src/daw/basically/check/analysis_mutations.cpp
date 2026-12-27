@@ -8,6 +8,8 @@
 
 #include "checker.h"
 
+#include "daw/basically/ast/payload_binding.h"
+
 namespace daw::basically::check::detail {
 	// ************************************************************
 	// What functions change
@@ -34,6 +36,10 @@ namespace daw::basically::check::detail {
 			      id->declaration );
 			    fe and fe->group_is_variable ) {
 				return changed_root( fe->group.get( ), self );
+			}
+			// Changing a payload binding changes the variant
+			if( auto const binding = ast::as_payload_binding( id->declaration ); binding.source ) {
+				return changed_root( binding.source, self );
 			}
 			return id->declaration;
 		}
@@ -76,7 +82,7 @@ namespace daw::basically::check::detail {
 				return handle_roots( c->object_call.get( ), self );
 			}
 			if( c->constructs and not c->target ) {
-				if( c->is_memberwise ) {
+				if( c->is_memberwise or c->variant_index ) {
 					auto out = node_set{ };
 					for( auto const &p : c->params ) {
 						auto r = copied_roots( p.get( ), self );

@@ -727,6 +727,25 @@ namespace daw::basically::check::detail {
 				token( 'o' );
 				auto values = daw::vector<ASTNodeExpressionPtr>( );
 				auto const &ci = prog.classes.at( t );
+				if( ci.decl->layout == ClassLayout::Variant ) {
+					auto const tag = decode_constant( data, at, prog.types.get( "UInt64" ), where );
+					auto const index = constant_value( *tag );
+					daw_fail_if( not index, "Unexpected tag of a VARIANT" );
+					auto const n = static_cast<std::size_t>( std::get<__int128>( *index ) );
+					daw_fail_if( n >= ci.alternatives.size( ), "Unexpected tag of a VARIANT" );
+					auto const *alt = ci.alternatives[n];
+					auto payload = daw::vector<ASTNodeExpressionPtr>( );
+					if( not alt->is_unit_alternative ) {
+						payload.push_back( decode_constant( data, at, alt->checked_type, where ) );
+					}
+					auto made = daw::make_unique<ASTNodeExpressionFunctionCall>( alt->identifier->identifier_name,
+					                                                             std::move( payload ) );
+					made->constructs = true;
+					made->constructed = daw::make_unique<ASTNodeExpressionTypeName>( t->identifier, 0U );
+					made->variant_index = n;
+					made->checked_type = t;
+					return locate( std::move( made ) );
+				}
 				for( auto const *m : ci.members ) {
 					if( ci.is_boxed ) {
 						// Whether there is a value comes first
@@ -933,7 +952,12 @@ namespace daw::basically::check::detail {
 			if( not ci.decl->annotations.empty( ) ) {
 				(void)evaluate_annotations( ci.decl, ci.decl->annotations, ci.decl, "CLASS " + ci.decl->name );
 			}
-			for( auto const *m : ci.members ) {
+			// A VARIANT's alternatives include those without a payload
+			auto const variables =
+			  ci.decl->layout == ClassLayout::Variant
+			    ? std::vector<ASTNodeStatementVar const *>( ci.alternatives.begin( ), ci.alternatives.end( ) )
+			    : std::vector<ASTNodeStatementVar const *>( ci.members.begin( ), ci.members.end( ) );
+			for( auto const *m : variables ) {
 				if( not m->annotations.empty( ) ) {
 					(void)evaluate_annotations( m, m->annotations, ci.decl,
 					                            "member " + ci.decl->name + "." + m->identifier->identifier_name );

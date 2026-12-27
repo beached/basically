@@ -264,6 +264,13 @@ endfunction
 | `std.refl.isclass( T )` | A `Boolean` constant: `true` if `T` is a non-union class |
 | `std.refl.isunion( T )` | A `Boolean` constant: `true` if `T` is a `layout union` class |
 | `std.refl.isenum( T )` | A `Boolean` constant: `true` if `T` is an `enum` |
+| `std.refl.isvariant( T )` | A `Boolean` constant: `true` if `T` is a [`variant`](language.md#variants), for which `isclass` is `false` |
+| `std.refl.alternative_count( V )` | The number of alternatives of a `variant` `V` |
+| `std.refl.alternatives( V )` | The alternatives of a `variant` `V`, in declaration order, for use in `foreach`.  In each copy, `alt.name` and `alt.index` are constants, `std.refl.typeof( alt )` and `std.refl.typename( alt )` are of its payload's type, and `std.refl.annotations( alt )` are its annotations |
+| `std.refl.has_payload( alt )` | A `Boolean` constant: whether the alternative has a payload.  Guard what needs one with `if std.refl.has_payload( alt ) then` |
+| `std.refl.is_alternative( v, alt )` | Whether `v` holds that alternative |
+| `std.refl.payload( v, alt )` | The payload, to read or change.  It is a precondition violation when `v` holds another alternative |
+| `std.refl.make_alternative( V, alt )`, `std.refl.make_alternative( V, alt, value )` | A `V` holding that alternative |
 | `std.refl.is_instantiation_of( T, Generic )` | A `Boolean` constant: `true` if `T` is an instantiation of the generic class `Generic` (e.g. `Optional`, `std.HashMap`) |
 | `std.refl.isreadonly( x )` | A `Boolean` constant: `true` if `x` (a variable, member, constant, expression, `Main`'s `args`, or a reflected member `m` from `std.refl.members` / `std.refl.all_members`) is read-only.  `x` is not evaluated |
 | `std.refl.isprivate( m )` | A `Boolean` constant: `true` if a reflected member `m` (from `std.refl.members` or `std.refl.all_members`) is `private` |

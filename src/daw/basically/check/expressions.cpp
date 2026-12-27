@@ -243,6 +243,55 @@ namespace daw::basically::check::detail {
 			call.is_contract_old = true;
 			return t;
 		}
+		if( call.variant_index ) {
+			auto const vt = resolve_type( *call.constructed );
+			auto *vci = vt ? class_of( vt ) : nullptr;
+			fail_if( not vci or not vci->decl or vci->decl->layout != ClassLayout::Variant,
+			         std::format( "Expected a VARIANT type, not {}", type_name( vt ) ) );
+			if( not call.variant_owner.empty( ) and call.variant_owner != vt->identifier ) {
+				auto const owner_t = find_type( call.variant_owner, 0 );
+				fail( std::format( "std.refl.make_alternative: {}.{} is not an alternative of {}",
+				                   owner_t ? type_name( owner_t ) : call.variant_owner, call.identifier,
+				                   type_name( vt ) ) );
+			}
+			ensure_members( *vci );
+			auto const idx = *call.variant_index;
+			fail_if( idx >= vci->alternatives.size( ), "Invalid variant alternative index" );
+			auto const *alt = vci->alternatives[idx];
+			if( alt->is_unit_alternative ) {
+				fail_if( not call.params.empty( ),
+				         std::format( "{}.{} has no payload and takes no arguments",
+				                      vci->decl->name, alt->identifier->identifier_name ) );
+			} else {
+				fail_if( call.params.size( ) != 1U,
+				         std::format( "{}.{}() takes 1 argument, not {}",
+				                      vci->decl->name, alt->identifier->identifier_name, call.params.size( ) ) );
+				auto const mt = alt->checked_type;
+				auto const given = check_expr( *call.params[0], mt );
+				if( not implicitly_convertible( given, mt ) and not views_as( given, mt ) and
+				    not can_user_implicitly_convert( given, mt ) ) {
+					require_convertible( given, mt,
+					                     std::format( "The payload of {}.{}", vci->decl->name,
+					                                  alt->identifier->identifier_name ) );
+				}
+				(void)apply_implicit_conversion( call.params[0], mt, false );
+			}
+			call.constructs = true;
+			ensure_lifetime( *vci, false );
+			return vci->type;
+		}
+		if( auto const dot = call.identifier.rfind( '.' ); dot != std::string::npos ) {
+			if( auto const vt = find_type( call.identifier.substr( 0, dot ), 0 ); vt ) {
+				if( auto *vci = class_of( vt ); vci and vci->decl and vci->decl->layout == ClassLayout::Variant ) {
+					auto const alt_name = call.identifier.substr( dot + 1 );
+					if( auto const idx = find_alternative( *vci, alt_name ); idx ) {
+						call.constructed = daw::make_unique<ASTNodeExpressionTypeName>( call.identifier.substr( 0, dot ) );
+						call.variant_index = *idx;
+						return check_call( call, hint );
+					}
+				}
+			}
+		}
 		if( auto const dot = call.identifier.rfind( '.' );
 		    dot != std::string::npos and is_integer_type_function( std::string_view( call.identifier ).substr( dot + 1 ) ) ) {
 			// T.try_from( n ), of a type that T stands for (integer or enum)

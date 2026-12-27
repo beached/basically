@@ -127,11 +127,13 @@ namespace daw::basically::parser::detail {
 		  { "underlying_type", 1, true },      { "annotations", 1, false },     { "has_annotation", 2, false },
 		  { "annotation", 2, false },          { "elementtype", 1, true },      { "rank", 1, true },
 		  { "extent", 2, false },              { "isfixedarray", 1, true },     { "valid", 1, false },
-		  { "isclass", 1, true },              { "isunion", 1, true },          { "is_instantiation_of", 2, false },
-		  { "evaluate", 1, false },            { "can_evaluate", 1, false },    { "value", 1, true },
-		  { "copyable", 1, true },             { "bits", 1, true },             { "sizeof", 1, false },
-		  { "alignof", 1, false },             { "sendable", 1, true },         { "isreadonly", 1, false },
-		  { "isprivate", 1, false } };
+		  { "isclass", 1, true },              { "isunion", 1, true },          { "isvariant", 1, true },
+		  { "alternatives", 1, true },         { "alternative_count", 1, true },{ "has_payload", 1, false },
+		  { "is_alternative", 2, false },      { "payload", 2, false },         { "make_alternative", 3, false },
+		  { "is_instantiation_of", 2, false }, { "evaluate", 1, false },        { "can_evaluate", 1, false },
+		  { "value", 1, true },                { "copyable", 1, true },         { "bits", 1, true },
+		  { "sizeof", 1, false },              { "alignof", 1, false },         { "sendable", 1, true },
+		  { "isreadonly", 1, false },          { "isprivate", 1, false } };
 		auto const *q = std::find_if( std::begin( queries ), std::end( queries ),
 		                              [&]( known const &k ) { return k.name == query; } );
 		daw_fail_if( q == std::end( queries ),
@@ -140,6 +142,7 @@ namespace daw::basically::parser::detail {
 		                          "member, member_count, all_member_count, enumerators, "
 		                          "underlying_type, annotations, has_annotation, annotation, "
 		                          "elementtype, rank, extent, isfixedarray, bits, sizeof, alignof, isclass, isunion, "
+		                          "isvariant, alternatives, alternative_count, has_payload, is_alternative, payload, make_alternative, "
 		                          "isenum, is_instantiation_of, isreadonly, isprivate, copyable, sendable, valid, value, evaluate and can_evaluate",
 		                          query ) );
 		auto args = daw::vector<ast::ASTNodeExpressionPtr>( );
@@ -191,6 +194,24 @@ namespace daw::basically::parser::detail {
 			skip_newlines( lex_parts );
 			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::RightBracket,
 			             "Expected ) at end of std.refl.is_instantiation_of" );
+		} else if( query == "make_alternative" ) {
+			expect( lex_parts, LexTypes::LeftBracket, "Expected (" );
+			auto const in_brackets = bracket_scope( state );
+			skip_newlines( lex_parts );
+			args.push_back( parse_type( lex_parts, state ) );
+			skip_newlines( lex_parts );
+			expect( lex_parts, LexTypes::Comma,
+			        "std.refl.make_alternative takes 2 or 3 arguments: ( VariantType, alt ) or ( VariantType, alt, value )" );
+			skip_newlines( lex_parts );
+			args.push_back( parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state ) );
+			skip_newlines( lex_parts );
+			if( accept( lex_parts, LexTypes::Comma ) ) {
+				skip_newlines( lex_parts );
+				args.push_back( parse_expression<LexTypes::RightBracket>( lex_parts, state ) );
+				skip_newlines( lex_parts );
+			}
+			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::RightBracket,
+			             "Expected ) at end of std.refl.make_alternative" );
 		} else if( q->takes_type ) {
 			expect( lex_parts, LexTypes::LeftBracket, "Expected (" );
 			auto const in_brackets = bracket_scope( state );
@@ -618,6 +639,7 @@ namespace daw::basically::parser::detail {
 		case LexTypes::Case:
 		case LexTypes::Catch:
 		case LexTypes::Class:
+		case LexTypes::Variant:
 		case LexTypes::Comma:
 		case LexTypes::Const:
 		case LexTypes::Continue:
@@ -628,6 +650,7 @@ namespace daw::basically::parser::detail {
 		case LexTypes::ElseIf:
 		case LexTypes::EndBlock:
 		case LexTypes::EndClass:
+		case LexTypes::EndVariant:
 		case LexTypes::EndEnum:
 		case LexTypes::Enum:
 		case LexTypes::EndFunction:
@@ -766,6 +789,7 @@ namespace daw::basically::parser::detail {
 			case LexTypes::Case:
 			case LexTypes::Catch:
 			case LexTypes::Class:
+		case LexTypes::Variant:
 			case LexTypes::Comma:
 			case LexTypes::Const:
 			case LexTypes::Continue:
@@ -775,6 +799,7 @@ namespace daw::basically::parser::detail {
 			case LexTypes::ElseIf:
 			case LexTypes::EndBlock:
 			case LexTypes::EndClass:
+		case LexTypes::EndVariant:
 			case LexTypes::EndEnum:
 			case LexTypes::Enum:
 			case LexTypes::EndFunction:
@@ -886,8 +911,18 @@ namespace daw::basically::parser::detail {
 				if( state.bracket_depth > 0 ) {
 					skip_newlines( lex_parts );
 				}
-				lhs = daw::make_unique<ast::ASTNodeExpressionIsType>(
+				auto is_node = daw::make_unique<ast::ASTNodeExpressionIsType>(
 				  std::move( lhs ), parse_type( lex_parts, state ) );
+				if( accept( lex_parts, LexTypes::LeftBracket ) ) {
+					auto const in_brackets = bracket_scope( state );
+					skip_newlines( lex_parts );
+					is_node->binding_name = expect_identifier( lex_parts, "Expected binding variable name" );
+					skip_newlines( lex_parts );
+					is_node->binding_mutable = accept( lex_parts, LexTypes::Mutable );
+					skip_newlines( lex_parts );
+					expect( lex_parts, LexTypes::RightBracket, "Expected ) after binding in IS" );
+				}
+				lhs = std::move( is_node );
 				continue;
 			}
 			auto op = peek_operator( lex_parts, state, operator_type::Infix );
@@ -923,7 +958,7 @@ namespace daw::basically::parser::detail {
 		       // makes a member
 		       [&] {
 			       auto const *r = dynamic_cast<ast::ASTNodeExpressionReflection const *>( expr );
-			       return r and r->query == "member";
+			       return r and ( r->query == "member" or r->query == "payload" );
 		       }( );
 	}
 	[[nodiscard]] ast::ASTNodeExpressionPtr

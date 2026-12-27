@@ -1,0 +1,15 @@
+' EXPECT: error std.refl.make_alternative: Result( of Int64, String ).Ok is not an alternative of Result( of Int64, Boolean )
+variant Result( of T, E )
+	Ok as T
+	Err as E
+endvariant
+
+function Main( ) as Int32
+	foreach alt in std.refl.alternatives( Result( of Int64, String ) )
+		if alt.name = "Ok" then
+			var r = std.refl.make_alternative( Result( of Int64, Boolean ), alt, 7 )
+			_ = r
+		endif
+	next
+	return 0
+endfunction

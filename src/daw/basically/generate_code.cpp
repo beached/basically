@@ -356,6 +356,9 @@ namespace daw::basically::compile {
 		auto give_float = handler( "basically_ctfe_float", { builder.getDoubleTy( ) } );
 		auto give_text = handler( "basically_ctfe_text", { ptr, i64 } );
 		auto begin = handler( "basically_ctfe_begin", { i64 } );
+		// The function that passes out a value of a class, by class.  One class can
+		// hold more of itself, in an array, so this is not all done in place
+		auto readers = std::map<check::TypePtr, llvm::Function *>( );
 		// Passes the value at place out, by its type
 		auto give = [&]( auto &self, check::TypePtr type, llvm::Value *at ) -> void {
 			auto const info = check::get_type_info( type );
@@ -427,31 +430,54 @@ namespace daw::basically::compile {
 					builder.CreateCall( give_text, { units.data, units.size } );
 					return;
 				}
+			{
+				auto &reader = readers[type];
+				if( reader ) {
+					builder.CreateCall( reader, { at } );
+					return;
+				}
+				reader = llvm::Function::Create( llvm::FunctionType::get( void_t, { ptr }, false ),
+				                                 llvm::Function::InternalLinkage, "basically_ctfe_give", module.get( ) );
+				builder.CreateCall( reader, { at } );
+				auto const back_to_caller = llvm::IRBuilderBase::InsertPointGuard( builder );
+				builder.SetCurrentDebugLocation( llvm::DebugLoc( ) );
+				builder.SetInsertPoint( llvm::BasicBlock::Create( ctx, "entry", reader ) );
+				auto *object = reader->getArg( 0 );
 				// Each member, in order
 				builder.CreateCall( handler( "basically_ctfe_object", { } ), { } );
-				{
-					auto const &ci = prog->classes.at( type );
-					for( auto const *m : ci.members ) {
-						if( m != ci.maybe ) {
-							self( self, m->checked_type, member_address( at, m ) );
-							continue;
-						}
-						auto *f = builder.GetInsertBlock( )->getParent( );
-						auto *has_value = llvm::BasicBlock::Create( ctx, "has_value", f );
-						auto *done = llvm::BasicBlock::Create( ctx, "value.done", f );
-						auto *present = has_maybe( ci, at );
-						if( ci.is_boxed ) {
-							// It has no member that says so
-							builder.CreateCall( give_int, { builder.CreateZExt( present, i64 ), builder.getInt1( false ) } );
-						}
-						builder.CreateCondBr( present, has_value, done );
-						builder.SetInsertPoint( has_value );
-						self( self, m->checked_type, member_address( at, m ) );
-						builder.CreateBr( done );
-						builder.SetInsertPoint( done );
-					}
+				auto const &ci = prog->classes.at( type );
+				if( ci.decl->layout == ast::ClassLayout::Variant ) {
+					// Which alternative, then its payload
+					builder.CreateCall( give_int, { builder.CreateZExt( variant_tag( ci, object ), i64 ),
+					                                builder.getInt1( false ) } );
+					for_held_payload(
+					  ci, object, []( auto const & ) { return true; },
+					  [&]( auto const &alt ) { self( self, alt.checked_type, member_address( object, &alt ) ); } );
+					builder.CreateRetVoid( );
+					return;
 				}
+				for( auto const *m : ci.members ) {
+					if( m != ci.maybe ) {
+						self( self, m->checked_type, member_address( object, m ) );
+						continue;
+					}
+					auto *f = builder.GetInsertBlock( )->getParent( );
+					auto *has_value = llvm::BasicBlock::Create( ctx, "has_value", f );
+					auto *done = llvm::BasicBlock::Create( ctx, "value.done", f );
+					auto *present = has_maybe( ci, object );
+					if( ci.is_boxed ) {
+						// It has no member that says so
+						builder.CreateCall( give_int, { builder.CreateZExt( present, i64 ), builder.getInt1( false ) } );
+					}
+					builder.CreateCondBr( present, has_value, done );
+					builder.SetInsertPoint( has_value );
+					self( self, m->checked_type, member_address( object, m ) );
+					builder.CreateBr( done );
+					builder.SetInsertPoint( done );
+				}
+				builder.CreateRetVoid( );
 				return;
+			}
 			case check::TypeKind::Handle:
 			case check::TypeKind::Any:
 			case check::TypeKind::Vector:

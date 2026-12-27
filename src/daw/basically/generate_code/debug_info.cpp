@@ -260,6 +260,18 @@ namespace daw::basically::compile {
 				          bits_of( extents ), static_cast<std::uint32_t>( layout.getABITypeAlign( extents ).value( ) * 8U ),
 				          debug_type( int64 ), debug->getOrCreateArray( { debug->getOrCreateSubrange( 0, t->rank ) } ) ) );
 			}
+		} else if( class_info( t ).decl->layout == ast::ClassLayout::Variant ) {
+			// The tag, and each payload at the same place
+			auto const &ci = class_info( t );
+			member( "tag", 0, debug_type( prog->types.find( "UInt8", 0 ) ) );
+			for( auto const *m : ci.members ) {
+				auto *held = llvm_type( m->checked_type );
+				members.push_back( debug->createMemberType(
+				  composite, m->identifier->identifier_name, debug_program_file, 0, bits_of( held ),
+				  static_cast<std::uint32_t>( layout.getABITypeAlign( held ).value( ) * 8U ),
+				  struct_layout->getElementOffsetInBits( member_index.at( m ) ), llvm::DINode::FlagZero,
+				  debug_type( m->checked_type ) ) );
+			}
 		} else {
 			for( auto const *m : class_info( t ).members ) {
 				auto *type = debug_type( m->checked_type );

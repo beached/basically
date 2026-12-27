@@ -1063,6 +1063,60 @@ namespace daw::basically::check::detail {
 			return t;
 		}
 		if( auto *p = dynamic_cast<ASTNodeExpressionMemberAccess *>( &e ); p ) {
+			if( p->is_variant_payload ) {
+				auto t = check_expr( *p->object, nullptr );
+				auto *ci = t ? class_of( t ) : nullptr;
+				fail_if( not ci or not ci->decl or ci->decl->layout != ClassLayout::Variant,
+				         std::format( "std.refl.payload needs a VARIANT value, not {}", type_name( t ) ) );
+				if( p->variant_owner != t->identifier ) {
+					auto const owner_t = find_type( p->variant_owner, 0 );
+					fail( std::format( "std.refl.payload: {}.{} is not an alternative of {}",
+					                   owner_t ? type_name( owner_t ) : p->variant_owner, p->member,
+					                   type_name( t ) ) );
+				}
+				ensure_members( *ci );
+				auto const idx = *p->variant_index;
+				fail_if( idx >= ci->alternatives.size( ) or ci->alternatives[idx]->is_unit_alternative,
+				         std::format( "std.refl.payload: alternative {} has no payload", p->member ) );
+				fail_if( ci->alternatives[idx]->identifier->identifier_name != p->member,
+				         std::format( "std.refl.payload: the alternative {} is not of VARIANT {}", p->member,
+				                      ci->decl->name ) );
+				p->declaration = ci->alternatives[idx];
+				return ci->alternatives[idx]->checked_type;
+			}
+			if( auto *tn = dynamic_cast<ASTNodeExpressionTypeName *>( p->object.get( ) ); tn ) {
+				auto const vt = resolve_type( *tn );
+				if( auto *vci = vt ? class_of( vt ) : nullptr;
+				    vci and vci->decl and vci->decl->layout == ClassLayout::Variant ) {
+					if( auto const idx = find_alternative( *vci, p->member ); idx ) {
+						auto const *alt = vci->alternatives[*idx];
+						fail_if( not alt->is_unit_alternative,
+						         std::format( "{}.{} needs a {} payload: {}.{} ( value )",
+						                      vci->decl->name, p->member, type_name( alt->checked_type ),
+						                      vci->decl->name, p->member ) );
+						p->variant_index = *idx;
+						ensure_lifetime( *vci, false );
+						return vci->type;
+					}
+				}
+			}
+			if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( p->object.get( ) );
+			    id and not names_a_value( id->identifier_name ) ) {
+				auto const t = find_type( id->identifier_name, 0 );
+				if( auto *vci = t ? class_of( t ) : nullptr;
+				    vci and vci->decl and vci->decl->layout == ClassLayout::Variant ) {
+					if( auto const idx = find_alternative( *vci, p->member ); idx ) {
+						auto const *alt = vci->alternatives[*idx];
+						fail_if( not alt->is_unit_alternative,
+						         std::format( "{}.{} needs a {} payload: {}.{} ( value )",
+						                      vci->decl->name, p->member, type_name( alt->checked_type ),
+						                      vci->decl->name, p->member ) );
+						p->variant_index = *idx;
+						ensure_lifetime( *vci, false );
+						return vci->type;
+					}
+				}
+			}
 			if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( p->object.get( ) );
 			    id and not find_local( id->identifier_name ) and not find_global( id->identifier_name ) and
 			    not( current_class( ) and find_member( *current_class( ), id->identifier_name ) ) ) {
@@ -1086,6 +1140,10 @@ namespace daw::basically::check::detail {
 			                              type_name( t ), p->member ) );
 			ensure_members( *ci );
 			auto *m = find_member( *ci, p->member );
+			fail_if( not m and ci->decl->layout == ClassLayout::Variant and not has_method( *ci, p->member ),
+			         std::format( "VARIANT {0} has no member {1}.  A payload is reached with SWITCH or IS, "
+			                      "e.g. CASE {0}.{1}( x )",
+			                      ci->decl->name, p->member ) );
 			fail_if( not m and has_method( *ci, p->member ),
 			         std::format( "{} is a member function of CLASS {}; call it with ( )",
 			                      p->member, ci->decl->name ) );
@@ -1120,6 +1178,38 @@ namespace daw::basically::check::detail {
 					call->file = p->file;
 					p->object_call = std::move( call );
 					return check_expr( *p->object_call, hint );
+				}
+			}
+			if( auto *tn = dynamic_cast<ASTNodeExpressionTypeName *>( p->object.get( ) ); tn ) {
+				auto const vt = resolve_type( *tn );
+				if( auto *vci = vt ? class_of( vt ) : nullptr;
+				    vci and vci->decl and vci->decl->layout == ClassLayout::Variant ) {
+					if( auto const idx = find_alternative( *vci, p->method ); idx ) {
+						auto call = daw::make_unique<ASTNodeExpressionFunctionCall>( p->method, std::move( p->params ) );
+						call->constructed = daw::unique_ptr<ASTNodeExpressionTypeName>(
+						  static_cast<ASTNodeExpressionTypeName *>( p->object->clone( ).release( ) ) );
+						call->variant_index = *idx;
+						call->line = p->line;
+						call->file = p->file;
+						p->object_call = std::move( call );
+						return check_expr( *p->object_call, hint );
+					}
+				}
+			}
+			if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( p->object.get( ) );
+			    id and not names_a_value( id->identifier_name ) ) {
+				if( auto const vt = find_type( id->identifier_name, 0 ); vt ) {
+					if( auto *vci = class_of( vt ); vci and vci->decl and vci->decl->layout == ClassLayout::Variant ) {
+						if( auto const idx = find_alternative( *vci, p->method ); idx ) {
+							auto call = daw::make_unique<ASTNodeExpressionFunctionCall>( p->method, std::move( p->params ) );
+							call->constructed = daw::make_unique<ASTNodeExpressionTypeName>( id->identifier_name );
+							call->variant_index = *idx;
+							call->line = p->line;
+							call->file = p->file;
+							p->object_call = std::move( call );
+							return check_expr( *p->object_call, hint );
+						}
+					}
 				}
 			}
 			if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( p->object.get( ) );
@@ -1360,6 +1450,45 @@ namespace daw::basically::check::detail {
 			                  : check_expr( *p->expression, nullptr );
 			p->expression->checked_type = t;
 			fail_if( not t, "IS needs an expression with a value" );
+			if( auto *vci = class_of( t ); vci and vci->decl and vci->decl->layout == ClassLayout::Variant ) {
+				// Variant tag test: v IS V.Alt or v IS V.Alt( x {mutable} ), or std.refl.is_alternative
+				fail_if( not p->binding_name.empty( ) and &e != binding_allowed,
+				         "A payload binding in IS has to be the whole IF condition" );
+				if( p->variant_index ) {
+					auto const &written = p->type->identifier;
+					fail_if( written.substr( 0, written.rfind( '.' ) ) != t->identifier,
+					         std::format( "std.refl.is_alternative: {} is not an alternative of {}", written,
+					                      type_name( t ) ) );
+					ensure_members( *vci );
+					fail_if( *p->variant_index >= vci->alternatives.size( ), "Invalid variant alternative index" );
+					return prog.types.get( "Boolean" );
+				}
+				std::string alt_name;
+				TypePtr rhs_variant = nullptr;
+				if( p->type->outer ) {
+					rhs_variant = resolve_type( *p->type->outer );
+					alt_name = p->type->identifier;
+				} else if( auto const dot = p->type->identifier.rfind( '.' ); dot != std::string::npos ) {
+					rhs_variant = find_type( p->type->identifier.substr( 0, dot ), 0 );
+					alt_name = p->type->identifier.substr( dot + 1 );
+				}
+				if( rhs_variant == t ) {
+					auto const idx = find_alternative( *vci, alt_name );
+					fail_if( not idx, std::format( "VARIANT {} has no alternative {}", vci->decl->name, alt_name ) );
+					auto const *alt = vci->alternatives[*idx];
+					if( not p->binding_name.empty( ) ) {
+						fail_if( alt->is_unit_alternative,
+						         std::format( "{}.{} has no payload to bind to {}",
+						                      vci->decl->name, alt_name, p->binding_name ) );
+						p->binding_type = alt->checked_type;
+					}
+					p->variant_index = *idx;
+					return prog.types.get( "Boolean" );
+				}
+			}
+			fail_if( p->variant_index.has_value( ),
+			         std::format( "std.refl.is_alternative needs a VARIANT value, not {}", type_name( t ) ) );
+			fail_if( not p->binding_name.empty( ), "A binding in IS is only allowed when matching a VARIANT alternative" );
 			auto const tested = resolve_type( *p->type );
 			if( is_any( t ) ) {
 				// Tested when the program runs, by the error's type

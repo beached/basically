@@ -176,6 +176,8 @@ namespace daw::basically::parser::detail {
 	void check_class_aliases( ast::ASTNodeStatementClass const &c );
 	[[nodiscard]] ast::ASTNodeStatementClassPtr
 	parse_statement_class( lexer_range &lex_parts, parser_state &state );
+	[[nodiscard]] ast::ASTNodeStatementClassPtr
+	parse_statement_variant( lexer_range &lex_parts, parser_state &state );
 	[[nodiscard]] ast::ASTNodeStatementDeclarePtr
 	parse_statement_declare( lexer_range &lex_parts, parser_state &state );
 	[[nodiscard]] std::vector<std::string> names_of_class_aliases( lexer_range lex_parts, std::size_t n );
@@ -404,6 +406,7 @@ namespace daw::basically::parser::detail {
 		case LexTypes::Case:
 		case LexTypes::Catch:
 		case LexTypes::Class:
+		case LexTypes::Variant:
 		case LexTypes::Comma:
 		case LexTypes::Const:
 		case LexTypes::Continue:
@@ -414,6 +417,7 @@ namespace daw::basically::parser::detail {
 		case LexTypes::ElseIf:
 		case LexTypes::EndBlock:
 		case LexTypes::EndClass:
+		case LexTypes::EndVariant:
 		case LexTypes::EndEnum:
 		case LexTypes::Enum:
 		case LexTypes::EndFunction:

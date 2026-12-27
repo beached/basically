@@ -38,6 +38,8 @@ namespace daw::basically::ast {
 		/// A FOR loop counter: may be mutated by the loop's own step assignment
 		/// even when is_readonly is true
 		bool is_loop_counter = false;
+		/// True for a unit alternative (no payload type) in a VARIANT declaration
+		bool is_unit_alternative = false;
 		/// The variable's type, set by the checking pass
 		ASTNodeExpressionTypeName const *checked_type = nullptr;
 		/// Compile-time @expr annotations on this member variable
@@ -81,6 +83,7 @@ namespace daw::basically::ast {
 			result->is_cache = is_cache;
 			result->is_readonly = is_readonly;
 			result->is_loop_counter = is_loop_counter;
+			result->is_unit_alternative = is_unit_alternative;
 			for( auto const &a : annotations ) {
 				result->annotations.push_back( clone_node( a ) );
 			}

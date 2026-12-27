@@ -408,11 +408,26 @@ namespace daw::basically::compile {
 			auto *init = init_functions.at( t );
 			begin( init );
 			bool const is_union = not ci.is_lambda and ci.decl->layout == ast::ClassLayout::Union;
+			bool const is_variant = not ci.is_lambda and ci.decl->layout == ast::ClassLayout::Variant;
 			if( is_union ) {
 				(void)mark_number( builder.CreateStore( default_value( t ), init->getArg( 0 ) ) );
 			}
+			if( is_variant ) {
+				// The first alternative, when it has a default value
+				builder.CreateMemSet( init->getArg( 0 ), builder.getInt8( 0 ), object_size( t ), llvm::MaybeAlign( ) );
+				auto const *first = ci.alternatives.front( );
+				if( ci.has_default_constructor and not first->is_unit_alternative ) {
+					auto *field = member_address( init->getArg( 0 ), first );
+					if( check::is_object( first->checked_type ) ) {
+						construct_default( first->checked_type, field );
+					} else {
+						builder.CreateStore( default_value( first->checked_type ), field );
+					}
+					flush_temporaries( 0 );
+				}
+			}
 			for( auto const *m : ci.members ) {
-				if( is_union ) {
+				if( is_union or is_variant ) {
 					break;
 				}
 				if( m == ci.maybe ) {
@@ -474,6 +489,15 @@ namespace daw::basically::compile {
 				// The bytes, whatever they are
 				(void)mark_number( builder.CreateStore( mark_number( builder.CreateLoad( class_type( t ), src ) ), dest ) );
 				builder.CreateRetVoid( );
+			} else if( is_variant ) {
+				// The bytes, then a copy of its own of the payload that is held
+				builder.CreateMemCpy( dest, llvm::MaybeAlign( ), src, llvm::MaybeAlign( ), object_size( t ) );
+				for_held_payload(
+				  ci, src, []( auto const &alt ) { return check::is_object( alt.checked_type ); },
+				  [&]( auto const &alt ) {
+					  copy_object( alt.checked_type, member_address( dest, &alt ), member_address( src, &alt ) );
+				  } );
+				builder.CreateRetVoid( );
 			}
 			for( auto const *m : ci.members ) {
 				if( block_terminated( ) ) {
@@ -510,6 +534,13 @@ namespace daw::basically::compile {
 			}
 			if( ci.maybe ) {
 				when_present( object );
+			}
+			if( is_variant ) {
+				for_held_payload(
+				  ci, object, [&]( auto const &alt ) { return needs_destroy( alt.checked_type ); },
+				  [&]( auto const &alt ) { destroy_object( alt.checked_type, member_address( object, &alt ) ); } );
+				builder.CreateRetVoid( );
+				continue;
 			}
 			for( auto it = ci.members.rbegin( ); it != ci.members.rend( ); ++it ) {
 				if( check::is_object( ( *it )->checked_type ) ) {

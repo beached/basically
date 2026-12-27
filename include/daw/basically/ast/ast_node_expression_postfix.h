@@ -97,6 +97,12 @@ namespace daw::basically::ast {
 		ASTNodeStatementVar const *declaration = nullptr;
 		/// True when expanded from std.refl.member on an item from std.refl.all_members
 		bool allow_private = false;
+		/// When accessing a unit VARIANT alternative (V.Null): its 0-based tag index
+		std::optional<std::size_t> variant_index{ };
+		/// True for std.refl.payload( v, alt ): checks variant tag and returns payload lvalue
+		bool is_variant_payload = false;
+		/// Resolved VARIANT type identifier that owns the reflected alternative
+		std::string variant_owner{ };
 
 		explicit constexpr ASTNodeExpressionMemberAccess(
 		  ASTNodeExpressionPtr obj, daw::string_view member_name )

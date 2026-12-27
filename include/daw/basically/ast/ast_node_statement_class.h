@@ -31,7 +31,9 @@ namespace daw::basically::ast {
 		/// LAYOUT C: as the platform's C compiler would, for foreign code
 		C,
 		/// LAYOUT UNION: all at the same place, as a C union
-		Union
+		Union,
+		/// VARIANT: a tagged union with named alternatives
+		Variant
 	};
 
 	struct ASTNodeStatementClass : ASTNode {
@@ -91,7 +93,12 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"type":"class","identifier":"{}","layout":"{}","variables":{},"functions":{},"operators":{}}})",
-			  name, layout == ClassLayout::C ? "c" : layout == ClassLayout::Union ? "union" : "compiler", ast::to_json( variables ),
+			  name,
+			  layout == ClassLayout::C       ? "c"
+			  : layout == ClassLayout::Union ? "union"
+			  : layout == ClassLayout::Variant ? "variant"
+			                                   : "compiler",
+			  ast::to_json( variables ),
 			  ast::to_json( functions ),
 			  ast::to_json( operators ) );
 		}

@@ -9,6 +9,7 @@
 - [Statements](#statements)
   - [Constants](#constants)
   - [Enums](#enums)
+  - [Variants](#variants)
 - [Loops](#loops)
 - [Flow Control](#flow-control)
 - [Comments](#comments)
@@ -108,6 +109,42 @@ function Describe( kind as TokenKind ) as String
 endfunction
 ```
 
+### Variants
+* `variant Name`, then a line for each alternative, `name {as Type}`, and `endvariant`.  A `variant` holds exactly one of its alternatives at a time, and knows which: a tagged union.  An alternative without a type has no payload
+* The names tell alternatives apart, so two can have the same type, as in `Result( of String, String )`
+* A value is made by naming its alternative, `Shape.Empty` or `Shape.Circle( 1.5 )`.  A variable, member or array element made without one is the first alternative, when that has no payload or its type has a default value.  Otherwise it needs a value
+* It can be generic, `variant Result( of T, E )`, and can have functions, operators, `const`s and `alias`es, but no constructors or destructor.  It can hold more of itself in an array or a `std.Box`, not directly
+* It takes the room of its largest payload, plus a tag of 1 byte when there are up to 256 alternatives, and padding.  Copying, assigning and destroying it do so for the payload it holds
+* An alternative cannot be a `Handle`, or a `View` or anything that holds one
+* `switch` on a `variant` has `case Name.alternative`, or `case Name.alternative( x )`, which names its payload `x`.  Without a `default`, every alternative needs a `case`
+* `if v is Name.alternative then` tests which it is, and `if v is Name.alternative( x ) then` also names the payload in the true branch.  A binding has to be the whole condition
+* A binding is not a copy: it is the payload, where it is.  `x mutable` changes it in place.  So while a binding is in scope the value cannot be changed any other way, and while a `mutable` one is, it cannot be used any other way
+* A generic `variant` is written with its types, e.g. `case Result( of Int64, String ).Ok( n )`
+* A function that takes a parameter which is not `mutable` and changes its payload changes its own copy, as with other objects
+
+```basic
+variant Json
+  Null
+  Text as String
+  Items as Json[]
+endvariant
+
+function Count( value as Json ) as Int64
+  switch value
+  case Json.Null
+    return 0
+  case Json.Text( s )
+    return 1
+  case Json.Items( items )
+    var total = 0
+    foreach item in items
+      total = total + Count( item )
+    next
+    return total
+  endswitch
+endfunction
+```
+
 ## Loops
 * `for {readonly} counter = start_expr to {const} last_expr {step {const} step_expr}`...`next`
   * With `readonly`, only the loop itself may advance `counter`; mutating `counter` in the loop body is a compile error
@@ -154,6 +191,7 @@ endfunction
   * A range includes both ends.  A constant range whose first value is larger than its last, such as `case 5 to 1`, matches nothing and is a compile error
   * A duplicate constant value in more than one `case` is a compile error for `enum`s, type switches, and integer switches that use a jump table
   * On an `enum`, every value needs a `case` unless there is a `default`.  See [Enums](#enums)
+  * On a `variant`, the `case`s name its alternatives and can name their payloads.  See [Variants](#variants)
   * There is no fallthrough.  An empty `case` is a compile error; list the values together instead
   * When every `case` value is a constant integer and every range spans fewer than 256 values, `switch` compiles to a jump table; otherwise it is lowered to an `if`...`elseif` chain
   * A value that is not a number or a `Boolean`, such as a `String`, is compared with its `operator =`, and a range with `operator <=`, in the order the `case`s are written.  A value that is made, such as a function's result, is made once and kept until the `switch` ends

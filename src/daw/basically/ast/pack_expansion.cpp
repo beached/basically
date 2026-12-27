@@ -210,6 +210,8 @@ namespace daw::basically::ast {
 		auto result = daw::make_unique<ASTNodeExpressionFunctionCall>( identifier, clone_arguments( params ) );
 		result->type_args = clone_type_arguments( type_args );
 		result->constructed = clone_node( constructed );
+		result->variant_index = variant_index;
+		result->variant_owner = variant_owner;
 		result->condition_text = condition_text;
 		return result;
 	}
@@ -322,6 +324,11 @@ namespace daw::basically::ast {
 					                             "stands for has only .name, .value and .index, not .{}",
 					                             member ) );
 				}
+				if( current_expansion->kind == member_loop_kind::alternatives ) {
+					impl::do_error( std::format( "An alternative that a FOREACH over std.refl.alternatives "
+					                             "stands for has only .name and .index, not .{}",
+					                             member ) );
+				}
 				impl::do_error( std::format( "A member that a FOREACH over std.refl.members or "
 				                             "std.refl.member_functions stands for has only .name and .index, not .{}",
 				                             member ) );
@@ -334,6 +341,9 @@ namespace daw::basically::ast {
 		}
 		auto result = daw::make_unique<ASTNodeExpressionMemberAccess>( clone_node( object ), member );
 		result->allow_private = allow_private;
+		result->variant_index = variant_index;
+		result->is_variant_payload = is_variant_payload;
+		result->variant_owner = variant_owner;
 		return result;
 	}
 
@@ -363,6 +373,57 @@ namespace daw::basically::ast {
 			}
 		}
 		auto const *m = params.empty( ) ? nullptr : member_of( params.back( ).get( ) );
+		if( query == "has_payload" and not params.empty( ) ) {
+			if( auto const *alt = member_of( params[0].get( ) ); alt ) {
+				if( current_expansion->kind != member_loop_kind::alternatives ) {
+					impl::do_error( "std.refl.has_payload requires an alternative from a FOREACH over std.refl.alternatives" );
+				}
+				auto args = daw::vector<ASTNodeExpressionPtr>( );
+				args.push_back( daw::make_unique<ASTNodeExpressionValueBoolean>( not alt->is_unit_alternative ) );
+				return daw::make_unique<ASTNodeExpressionReflection>( "has_payload", std::move( args ) );
+			}
+		}
+		if( query == "is_alternative" and params.size( ) == 2 ) {
+			if( auto const *alt = member_of( params[1].get( ) ); alt ) {
+				if( current_expansion->kind != member_loop_kind::alternatives ) {
+					impl::do_error( "std.refl.is_alternative requires an alternative from a FOREACH over std.refl.alternatives" );
+				}
+				auto is_node = daw::make_unique<ASTNodeExpressionIsType>(
+				  clone_node( params[0] ),
+				  daw::make_unique<ASTNodeExpressionTypeName>( alt->enum_name + "." + alt->name ) );
+				is_node->variant_index = alt->index;
+				return is_node;
+			}
+		}
+		if( query == "payload" and params.size( ) == 2 ) {
+			if( auto const *alt = member_of( params[1].get( ) ); alt ) {
+				if( current_expansion->kind != member_loop_kind::alternatives ) {
+					impl::do_error( "std.refl.payload requires an alternative from a FOREACH over std.refl.alternatives" );
+				}
+				auto access = daw::make_unique<ASTNodeExpressionMemberAccess>( clone_node( params[0] ), alt->name );
+				access->is_variant_payload = true;
+				access->variant_index = alt->index;
+				access->variant_owner = alt->enum_name;
+				return access;
+			}
+		}
+		if( query == "make_alternative" and params.size( ) >= 2 ) {
+			if( auto const *alt = member_of( params[1].get( ) ); alt ) {
+				if( current_expansion->kind != member_loop_kind::alternatives ) {
+					impl::do_error( "std.refl.make_alternative requires an alternative from a FOREACH over std.refl.alternatives" );
+				}
+				auto call_args = daw::vector<ASTNodeExpressionPtr>( );
+				if( params.size( ) == 3 ) {
+					call_args.push_back( clone_node( params[2] ) );
+				}
+				auto call = daw::make_unique<ASTNodeExpressionFunctionCall>( alt->name, std::move( call_args ) );
+				call->constructed = daw::unique_ptr<ASTNodeExpressionTypeName>(
+				  static_cast<ASTNodeExpressionTypeName *>( params[0]->clone( ).release( ) ) );
+				call->variant_index = alt->index;
+				call->variant_owner = alt->enum_name;
+				return call;
+			}
+		}
 		if( m and query == "member" ) {
 			if( current_expansion->kind != member_loop_kind::variables ) {
 				impl::do_error( "std.refl.member gives a member variable of a FOREACH over std.refl.members or std.refl.all_members" );
@@ -371,8 +432,10 @@ namespace daw::basically::ast {
 			access->allow_private = m->allow_private;
 			return access;
 		}
-		if( m and query == "typename" and current_expansion->kind == member_loop_kind::variables ) {
-			// The name of the member's type
+		if( m and query == "typename" and
+		    ( current_expansion->kind == member_loop_kind::variables or
+		      current_expansion->kind == member_loop_kind::alternatives ) ) {
+			// The name of the member's or alternative's payload type
 			auto args = daw::vector<ASTNodeExpressionPtr>( );
 			auto type = daw::make_unique<ASTNodeExpressionTypeName>( m->type, m->rank );
 			type->extents = m->extents;
@@ -391,8 +454,14 @@ namespace daw::basically::ast {
 	daw::unique_ptr<ASTNode> ASTNodeExpressionTypeName::clone( ) const {
 		auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( computed.get( ) );
 		if( auto const *m = r and r->query == "typeof" ? member_of( r->params[0].get( ) ) : nullptr;
-		    m and current_expansion->kind == member_loop_kind::variables ) {
-			// std.refl.typeof( m ) is the member's type
+		    m and ( current_expansion->kind == member_loop_kind::variables or
+		            current_expansion->kind == member_loop_kind::alternatives ) ) {
+			if( current_expansion->kind == member_loop_kind::alternatives and m->is_unit_alternative ) {
+				// No type has this name, so it is an error only where it is used
+				return daw::make_unique<ASTNodeExpressionTypeName>(
+				  std::format( "the payload of {}, which has none", m->name ), 0U );
+			}
+			// std.refl.typeof( m ) is the member's or alternative's payload type
 			auto type = daw::make_unique<ASTNodeExpressionTypeName>( m->type, m->rank );
 			type->extents = m->extents;
 			if( rank == 0 and extent_exprs.empty( ) ) {

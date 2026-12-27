@@ -28,6 +28,13 @@ namespace daw::basically::ast {
 		/// which e has in the true branch
 		ASTNode const *any_variable = nullptr;
 		ASTNodeExpressionTypeName const *narrowed = nullptr;
+		/// For IF v IS V.Alt( x {mutable} ): payload binding in the true branch
+		std::string variant_binding_name{ };
+		bool variant_binding_mutable = false;
+		ASTNodeExpression const *variant_binding_expr = nullptr;
+		std::size_t variant_binding_index = 0;
+		/// The bound value is an element of a class, so a copy of it is kept
+		bool keeps_copy = false;
 
 		explicit constexpr ASTNodeStatementIfElseEndIf(
 		  ASTNodeExpressionPtr if_cond, ASTNodeBlockPtr if_true ) noexcept

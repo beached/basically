@@ -118,7 +118,7 @@ namespace daw::basically::check::detail {
 		}
 		if( auto const *c = dynamic_cast<ASTNodeExpressionFunctionCall const *>( n ); c ) {
 			if( c->constructs and not c->target ) {
-				if( c->is_memberwise ) {
+				if( c->is_memberwise or c->variant_index ) {
 					each( c->params, []( std::size_t ) { return true; } );
 					return;
 				}

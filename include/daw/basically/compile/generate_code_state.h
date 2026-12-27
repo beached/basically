@@ -274,6 +274,20 @@ namespace daw::basically::compile {
 		[[nodiscard]] llvm::Value *member_address( llvm::Value *object,
 		                                           ast::ASTNode const *member );
 
+		/// The integer that says which alternative a VARIANT holds
+		[[nodiscard]] llvm::IntegerType *variant_tag_type( check::class_info const &ci );
+		/// The tag of the VARIANT at object, which is the first thing in it
+		[[nodiscard]] llvm::Value *variant_tag( check::class_info const &ci, llvm::Value *object );
+		/// Makes the alternative of VARIANT t in dest, from payload, which is
+		/// null for one without a payload
+		void build_variant( check::TypePtr t, std::size_t index, ast::ASTNodeExpression const *payload,
+		                    llvm::Value *dest );
+		/// Runs emit for the payload that the VARIANT at object holds, when it is
+		/// one that wanted accepts
+		void for_held_payload( check::class_info const &ci, llvm::Value *object,
+		                       std::function<bool( ast::ASTNodeStatementVar const & )> const &wanted,
+		                       std::function<void( ast::ASTNodeStatementVar const & )> const &emit );
+
 		/// Whether a __Maybe or a __Boxed has a value
 		[[nodiscard]] llvm::Value *has_maybe( check::class_info const &ci, llvm::Value *object );
 

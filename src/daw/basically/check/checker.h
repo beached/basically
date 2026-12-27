@@ -1561,6 +1561,11 @@ namespace daw::basically::check::detail {
 		/// SWITCH on an ENUM: without a DEFAULT, the CASEs must have all of its
 		/// values, so that adding one shows each SWITCH that needs it
 		void check_switch_enum( ASTNodeStatementSwitch &sw, TypePtr t );
+		void check_switch_variant( ASTNodeStatementSwitch &sw, class_info &ci );
+		/// The IS that is the whole condition of an IF, the only place where
+		/// it can bind a payload
+		ASTNodeExpression const *binding_allowed = nullptr;
+		[[nodiscard]] std::optional<std::size_t> find_alternative( class_info &ci, std::string_view name );
 		void check_switch( ASTNodeStatementSwitch &sw );
 		/// A SWITCH on a constant whose CASEs are all constants: the CASE is
 		/// chosen when compiling, after all of them are checked, and only it is

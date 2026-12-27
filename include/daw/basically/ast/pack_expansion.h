@@ -25,7 +25,8 @@ namespace daw::basically::ast {
 	enum class member_loop_kind {
 		variables,
 		functions,
-		enumerators
+		enumerators,
+		alternatives
 	};
 
 	/// A member or enumerator that a FOREACH over std.refl.members,
@@ -44,6 +45,8 @@ namespace daw::basically::ast {
 		std::size_t index = 0;
 		/// True when yielded by std.refl.all_members (allows std.refl.member on PRIVATE fields)
 		bool allow_private = false;
+		/// True for a unit alternative (no payload type) in std.refl.alternatives
+		bool is_unit_alternative = false;
 		/// Underlying declaration for annotation queries
 		annotation_target target{ };
 	};

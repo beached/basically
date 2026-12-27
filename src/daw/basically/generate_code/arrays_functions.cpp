@@ -217,6 +217,7 @@ namespace daw::basically::compile {
 				}
 				auto const &ci = class_info( t );
 				if( ci.is_boxed or ci.is_lambda or ci.is_view or ci.decl->layout == ast::ClassLayout::Union or
+				    ci.decl->layout == ast::ClassLayout::Variant or
 				    o->values.size( ) != ci.members.size( ) ) {
 					return false;
 				}

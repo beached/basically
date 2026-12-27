@@ -781,10 +781,13 @@ namespace daw::basically::check::detail {
 			                   q ) );
 		}
 		if( q == "members" or q == "all_members" or q == "member_functions" or q == "all_member_functions" or
-		    q == "enumerators" or q == "annotations" ) {
+		    q == "enumerators" or q == "alternatives" or q == "annotations" ) {
 			fail( std::format( "std.refl.{0} can only be what a FOREACH loops over: foreach x in "
 			                   "std.refl.{0}( ... )",
 			                   q ) );
+		}
+		if( q == "is_alternative" or q == "payload" or q == "make_alternative" ) {
+			fail( std::format( "std.refl.{} requires an alternative from a FOREACH over std.refl.alternatives", q ) );
 		}
 		if( q == "member" ) {
 			fail( "std.refl.member( value, m ) needs m to be the variable of a FOREACH over "
@@ -841,18 +844,40 @@ namespace daw::basically::check::detail {
 			                   "std.refl.hasmember( x, \"Length\" )" );
 			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>(
 			  has_reflected_member( t, name->value ) );
+		} else if( q == "has_payload" ) {
+			// std.refl.has_payload( alt ) in a FOREACH over std.refl.alternatives
+			auto const *b = dynamic_cast<ASTNodeExpressionValueBoolean const *>( r.params[0].get( ) );
+			fail_if( not b, "std.refl.has_payload requires an alternative from a FOREACH over std.refl.alternatives" );
+			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( b->value );
 		} else if( q == "isclass" ) {
 			auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
 			auto *ci = class_of( t );
-			bool const is_union = ci != nullptr and ci->decl != nullptr and ci->decl->layout == ast::ClassLayout::Union;
+			bool const is_union_or_variant = ci != nullptr and ci->decl != nullptr and
+			                                 ( ci->decl->layout == ast::ClassLayout::Union or
+			                                   ci->decl->layout == ast::ClassLayout::Variant );
 			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( ci != nullptr and not is_array( t ) and
-			                                                           not is_fixed_array( t ) and not is_union );
+			                                                           not is_fixed_array( t ) and
+			                                                           not is_union_or_variant );
 		} else if( q == "isunion" ) {
 			auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
 			auto *ci = class_of( t );
 			bool const is_union = ci != nullptr and ci->decl != nullptr and ci->decl->layout == ast::ClassLayout::Union;
 			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( is_union and not is_array( t ) and
 			                                                           not is_fixed_array( t ) );
+		} else if( q == "isvariant" ) {
+			auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
+			auto *ci = class_of( t );
+			bool const is_var = ci != nullptr and ci->decl != nullptr and ci->decl->layout == ast::ClassLayout::Variant;
+			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( is_var and not is_array( t ) and
+			                                                           not is_fixed_array( t ) );
+		} else if( q == "alternative_count" ) {
+			auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
+			auto *ci = class_of( t );
+			fail_if( not ci or is_array( t ) or is_fixed_array( t ) or not ci->decl or
+			           ci->decl->layout != ast::ClassLayout::Variant,
+			         std::format( "std.refl.alternative_count needs a VARIANT, not {}", type_name( t ) ) );
+			ensure_members( *ci );
+			r.value = daw::make_unique<ASTNodeExpressionValueInt64>( static_cast<std::int64_t>( ci->alternatives.size( ) ) );
 		} else if( q == "isfixedarray" ) {
 			auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
 			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( is_fixed_array( t ) );
@@ -871,6 +896,9 @@ namespace daw::basically::check::detail {
 			auto *ci = class_of( t );
 			fail_if( not ci or is_array( t ) or is_fixed_array( t ),
 			         std::format( "std.refl.{} needs a CLASS, not {}", q, type_name( t ) ) );
+			fail_if( ci->decl and ci->decl->layout == ast::ClassLayout::Variant,
+			         std::format( "std.refl.{} needs a CLASS, not VARIANT {}; use std.refl.alternative_count",
+			                      q, type_name( t ) ) );
 			ensure_members( *ci );
 			bool const include_private = q == "all_member_count" or ( ctx and ctx->function->owner == ci->decl );
 			std::int64_t count = 0;
@@ -1083,6 +1111,34 @@ namespace daw::basically::check::detail {
 				fail( e.message );
 			}
 		}
+		if( r.query == "alternatives" ) {
+			auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
+			auto *ci = class_of( t );
+			fail_if( not ci or is_array( t ) or is_fixed_array( t ) or not ci->decl or
+			           ci->decl->layout != ast::ClassLayout::Variant,
+			         std::format( "std.refl.alternatives needs a VARIANT, not {}", type_name( t ) ) );
+			ensure_members( *ci );
+			auto list = std::vector<ast::reflected_member>( );
+			for( std::size_t i = 0; i < ci->alternatives.size( ); ++i ) {
+				auto const *alt = ci->alternatives[i];
+				auto item = alt->is_unit_alternative
+				              ? ast::reflected_member{ alt->identifier->identifier_name }
+				              : ast::reflected_member{ alt->identifier->identifier_name, alt->checked_type->identifier,
+				                                       alt->checked_type->rank, alt->checked_type->extents };
+				item.enum_name = t->identifier;
+				item.index = i;
+				item.is_unit_alternative = alt->is_unit_alternative;
+				item.target.owner_class = ci->decl;
+				item.target.var_decl = alt;
+				item.target.bound = true;
+				list.push_back( std::move( item ) );
+			}
+			try {
+				return ast::unroll_members( fe, list, ast::member_loop_kind::alternatives );
+			} catch( impl::compile_error const &e ) {
+				fail( e.message );
+			}
+		}
 		auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
 		auto *ci = class_of( t );
 		fail_if( not ci or is_array( t ),
@@ -1091,6 +1147,9 @@ namespace daw::basically::check::detail {
 		bool const inside = all or ( ctx and ctx->function->owner == ci->decl );
 		auto list = std::vector<ast::reflected_member>( );
 		bool const functions = r.query == "member_functions" or r.query == "all_member_functions";
+		fail_if( not functions and ci->decl and ci->decl->layout == ast::ClassLayout::Variant,
+		         std::format( "std.refl.{} needs a CLASS, not VARIANT {}; use std.refl.alternatives",
+		                      r.query, type_name( t ) ) );
 		if( not functions ) {
 			ensure_members( *ci );
 			for( auto const *m : ci->members ) {
@@ -1166,7 +1225,7 @@ namespace daw::basically::check::detail {
 			return c->variable_type;
 		}
 		if( auto const *c = dynamic_cast<ASTNodeSwitchCase const *>( decl ); c ) {
-			return c->narrowed;
+			return c->binding_type ? c->binding_type : c->narrowed;
 		}
 		if( auto const *c = dynamic_cast<ASTNodeStatementIfElseEndIf const *>( decl ); c ) {
 			return c->narrowed;

@@ -93,6 +93,7 @@ namespace daw::basically::lexer {
 		  { "ENDOPERATOR", LexTypes::EndOperator },
 		  { "ENDSCOPE", LexTypes::EndScope },
 		  { "ENDSWITCH", LexTypes::EndSwitch },
+		  { "ENDVARIANT", LexTypes::EndVariant },
 		  { "ENDTRY", LexTypes::EndTry },
 		  { "ENDNAMESPACE", LexTypes::EndNamespace },
 		  { "NAMESPACE", LexTypes::Namespace },
@@ -133,6 +134,7 @@ namespace daw::basically::lexer {
 		  { "UNSAFE", LexTypes::Unsafe },
 		  { "UNTIL", LexTypes::Until },
 		  { "VAR", LexTypes::Var },
+		  { "VARIANT", LexTypes::Variant },
 		  { "WEND", LexTypes::WEnd },
 		  { "WHILE", LexTypes::While },
 		};

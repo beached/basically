@@ -48,6 +48,7 @@ namespace daw::basically {
 		EndScope,
 		EndSwitch,
 		EndTry,
+		EndVariant,
 		Enum,
 		Equal,
 		False,
@@ -97,6 +98,7 @@ namespace daw::basically {
 		Unsafe,
 		Until,
 		Var,
+		Variant,
 		WEnd,
 		While,
 	};

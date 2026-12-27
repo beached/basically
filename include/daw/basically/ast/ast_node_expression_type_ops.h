@@ -83,6 +83,11 @@ namespace daw::basically::ast {
 		/// tested when the program runs, and the type it is tested for
 		ASTNode const *any_variable = nullptr;
 		ASTNodeExpressionTypeName const *tested = nullptr;
+		/// For a VARIANT tag test: v IS V.Alt or v IS V.Alt( x {mutable} )
+		std::optional<std::size_t> variant_index{ };
+		std::string binding_name{ };
+		bool binding_mutable = false;
+		ASTNodeExpressionTypeName const *binding_type = nullptr;
 
 		explicit constexpr ASTNodeExpressionIsType(
 		  ASTNodeExpressionPtr expr, ASTNodeExpressionTypeNamePtr test_type )
@@ -99,8 +104,11 @@ namespace daw::basically::ast {
 		}
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeExpressionIsType>( clone_node( expression ),
-			                                                  clone_node( type ) );
+			auto copy = daw::make_unique<ASTNodeExpressionIsType>( clone_node( expression ),
+			                                                       clone_node( type ) );
+			copy->binding_name = binding_name;
+			copy->binding_mutable = binding_mutable;
+			return copy;
 		}
 
 		[[nodiscard]] llvm::Value *

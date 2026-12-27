@@ -67,6 +67,8 @@ namespace daw::basically::check {
 		ast::ASTNodeStatementFunctionUser const *view_getter = nullptr;
 		ast::ASTNodeStatementFunctionUser const *view_setter = nullptr;
 		std::vector<ast::ASTNodeStatementFunctionUser *> constructors{ };
+		/// For ClassLayout::Variant: the named alternatives in declaration order
+		std::vector<ast::ASTNodeStatementVar *> alternatives{ };
 		std::vector<ast::ASTNodeStatementFunctionUser *> methods{ };
 		/// OPERATOR AS Type, each converting to a different type
 		std::vector<ast::ASTNodeStatementFunctionUser *> conversions{ };

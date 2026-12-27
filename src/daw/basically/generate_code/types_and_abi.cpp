@@ -6,6 +6,7 @@
 // Official repository: https://github.com/beached/basically
 //
 
+#include "daw/basically/ast/payload_binding.h"
 #include "daw/basically/ast/ast_node_statement_const.h"
 #include "daw/basically/ast.h"
 #include "daw/basically/compile.h"
@@ -157,6 +158,12 @@ namespace daw::basically::compile {
 				// variable
 				if( dynamic_cast<ast::ASTNodeStatementConst const *>( id->declaration ) ) {
 					return nullptr;
+				}
+				// A payload binding is part of the VARIANT
+				if( auto const binding = ast::as_payload_binding( id->declaration ); binding.source ) {
+					if( auto const *root = root_variable( *binding.source ); root ) {
+						return root;
+					}
 				}
 				return id->declaration;
 			}

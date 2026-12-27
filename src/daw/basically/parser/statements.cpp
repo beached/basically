@@ -17,7 +17,7 @@ namespace daw::basically::parser::detail {
 		};
 		constexpr entry words[] = {
 		  { LexTypes::Else, "else" },       { LexTypes::ElseIf, "elseif" },
-		  { LexTypes::EndClass, "endclass" }, { LexTypes::EndEnum, "endenum" },
+		  { LexTypes::EndClass, "endclass" }, { LexTypes::EndVariant, "endvariant" }, { LexTypes::EndEnum, "endenum" },
 		  { LexTypes::EndFunction, "endfunction" },
 		  { LexTypes::EndIf, "endif" },     { LexTypes::EndLoop, "endloop" },
 		  { LexTypes::EndOperator, "endoperator" }, { LexTypes::EndScope, "endscope" },
@@ -407,6 +407,8 @@ namespace daw::basically::parser::detail {
 			}
 			if( accept( lex_parts, LexTypes::Case ) ) {
 				auto values = daw::vector<ast::ASTNodeSwitchCaseValuePtr>( );
+				std::string binding_name{ };
+				bool binding_mutable = false;
 				while( true ) {
 					// An array type, e.g. Int64[], in a SWITCH on types.  Other types
 					// are names, which parse as identifiers
@@ -417,11 +419,31 @@ namespace daw::basically::parser::detail {
 					    ( lex_parts[2].type == LexTypes::RightSquareBracket or
 					      lex_parts[2].type == LexTypes::Comma ) ) or
 					  query == "typeof" or query == "elementtype" or query == "underlying_type";
-					auto first =
-					  array_type
-					    ? ast::ASTNodeExpressionPtr( parse_type( lex_parts, state ) )
-					    : parse_expression<LexTypes::Comma, LexTypes::To, LexTypes::EndOfLine>(
-					        lex_parts, state );
+					auto first = ast::ASTNodeExpressionPtr( );
+					// CASE V.Alt( x mutable ) is not an expression.  CASE V.Alt( x ) reads
+					// as a call, which the checking pass takes apart for a VARIANT
+					auto const is_mutable_binding = [&]( ) -> bool {
+						for( std::size_t k = 0; k + 3 < lex_parts.size( ) and lex_parts[k].type != LexTypes::EndOfLine; ++k ) {
+							if( lex_parts[k].type == LexTypes::LeftBracket and lex_parts[k + 1].type == LexTypes::Identifier and
+							    lex_parts[k + 2].type == LexTypes::Mutable and lex_parts[k + 3].type == LexTypes::RightBracket ) {
+								return true;
+							}
+						}
+						return false;
+					};
+					if( array_type ) {
+						first = ast::ASTNodeExpressionPtr( parse_type( lex_parts, state ) );
+					} else if( values.empty( ) and is_mutable_binding( ) ) {
+						first = ast::ASTNodeExpressionPtr( parse_type( lex_parts, state ) );
+						expect( lex_parts, LexTypes::LeftBracket, "Expected (" );
+						binding_name = expect_identifier( lex_parts, "Expected binding variable name" );
+						expect( lex_parts, LexTypes::Mutable, "Expected mutable" );
+						binding_mutable = true;
+						expect( lex_parts, LexTypes::RightBracket, "Expected ) after binding in CASE" );
+					} else {
+						first = parse_expression<LexTypes::Comma, LexTypes::To, LexTypes::EndOfLine>(
+						  lex_parts, state );
+					}
 					if( accept( lex_parts, LexTypes::To ) ) {
 						values.push_back( daw::make_unique<ast::ASTNodeSwitchCaseValue>(
 						  std::move( first ),
@@ -443,8 +465,11 @@ namespace daw::basically::parser::detail {
 				daw_fail_if( body->body.empty( ),
 				             "An empty CASE is not allowed.  There is no fallthrough; "
 				             "list the values together in one CASE" );
-				result->cases.push_back( daw::make_unique<ast::ASTNodeSwitchCase>(
-				  std::move( values ), std::move( body ) ) );
+				auto sw_case = daw::make_unique<ast::ASTNodeSwitchCase>(
+				  std::move( values ), std::move( body ) );
+				sw_case->binding_name = std::move( binding_name );
+				sw_case->binding_mutable = binding_mutable;
+				result->cases.push_back( std::move( sw_case ) );
 				continue;
 			}
 			if( accept( lex_parts, LexTypes::Default ) ) {
@@ -775,6 +800,7 @@ namespace daw::basically::parser::detail {
 			lex_parts.remove_prefix( );
 			return parse_statement_loop_while_wend( lex_parts, state );
 		case LexTypes::Class:
+		case LexTypes::Variant:
 		case LexTypes::Declare:
 		case LexTypes::Function:
 		case LexTypes::Operator:
@@ -788,6 +814,7 @@ namespace daw::basically::parser::detail {
 		case LexTypes::Else:
 		case LexTypes::ElseIf:
 		case LexTypes::EndClass:
+		case LexTypes::EndVariant:
 		case LexTypes::EndEnum:
 		case LexTypes::EndFunction:
 		case LexTypes::EndIf:

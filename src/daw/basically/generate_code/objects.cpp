@@ -120,6 +120,34 @@ namespace daw::basically::compile {
 			class_alignments[t] = align;
 			return st;
 		}
+		case ast::ClassLayout::Variant: {
+			// The tag, then room for the largest payload.  Every byte is in a
+			// field, so that copying the value copies all of them
+			auto *tag = variant_tag_type( ci );
+			auto const tag_size = layout.getTypeAllocSize( tag ).getFixedValue( );
+			auto size = std::uint64_t{ 0 };
+			auto align = std::max<std::uint64_t>( tag_size, ci.requested_alignment );
+			for( auto const &f : fields ) {
+				size = std::max( size, layout.getTypeAllocSize( f.type ).getFixedValue( ) );
+				align = std::max( align, f.align );
+			}
+			auto const offset = ( ( tag_size + align - 1U ) / align ) * align;
+			auto const elem_align = std::min<std::uint64_t>( align, 16U );
+			auto body = std::vector<llvm::Type *>{ tag };
+			if( offset > tag_size ) {
+				body.push_back( llvm::ArrayType::get( builder.getInt8Ty( ), offset - tag_size ) );
+			}
+			auto const payload_index = static_cast<unsigned>( body.size( ) );
+			auto const padded_size = ( ( size + align - 1U ) / align ) * align;
+			body.push_back( llvm::ArrayType::get( builder.getIntNTy( static_cast<unsigned>( elem_align * 8U ) ),
+			                                      padded_size / elem_align ) );
+			for( auto const &f : fields ) {
+				member_index[f.member] = payload_index;
+			}
+			st->setBody( body );
+			class_alignments[t] = align;
+			return st;
+		}
 		}
 		auto body = std::vector<llvm::Type *>( );
 		if( not has_overalign ) {
@@ -165,6 +193,65 @@ namespace daw::basically::compile {
 			return builder.CreateLoad( builder.getPtrTy( ), at, "boxed" );
 		}
 		return at;
+	}
+
+	llvm::IntegerType *generate_code_state::variant_tag_type( check::class_info const &ci ) {
+		auto const count = ci.alternatives.size( );
+		return count <= 0x100U ? builder.getInt8Ty( ) : count <= 0x1'0000U ? builder.getInt16Ty( ) : builder.getInt32Ty( );
+	}
+
+	llvm::Value *generate_code_state::variant_tag( check::class_info const &ci, llvm::Value *object ) {
+		return builder.CreateLoad( variant_tag_type( ci ), object, "tag" );
+	}
+
+	void generate_code_state::build_variant( check::TypePtr t, std::size_t index,
+	                                         ast::ASTNodeExpression const *payload, llvm::Value *dest ) {
+		auto const &ci = class_info( t );
+		auto const *alt = ci.alternatives.at( index );
+		// Zero first, so the bytes the payload does not use are not left as whatever
+		// was there
+		builder.CreateMemSet( dest, builder.getInt8( 0 ), object_size( t ), llvm::MaybeAlign( ) );
+		builder.CreateStore( llvm::ConstantInt::get( variant_tag_type( ci ), index ), dest );
+		if( not payload ) {
+			return;
+		}
+		auto const mt = alt->checked_type;
+		auto *field = member_address( dest, alt );
+		auto const mark = temporaries.size( );
+		if( check::is_object( mt ) ) {
+			generate_into( *payload, field );
+		} else {
+			builder.CreateStore( generate_as( *payload, mt ), field );
+		}
+		flush_temporaries( mark );
+	}
+
+	void generate_code_state::for_held_payload(
+	  check::class_info const &ci, llvm::Value *object,
+	  std::function<bool( ast::ASTNodeStatementVar const & )> const &wanted,
+	  std::function<void( ast::ASTNodeStatementVar const & )> const &emit ) {
+		auto chosen = std::vector<std::size_t>( );
+		for( std::size_t n = 0; n < ci.alternatives.size( ); ++n ) {
+			auto const *alt = ci.alternatives[n];
+			if( not alt->is_unit_alternative and wanted( *alt ) ) {
+				chosen.push_back( n );
+			}
+		}
+		if( chosen.empty( ) ) {
+			return;
+		}
+		auto *f = builder.GetInsertBlock( )->getParent( );
+		auto *done = llvm::BasicBlock::Create( ctx, "variant.done", f );
+		auto *which = builder.CreateSwitch( variant_tag( ci, object ), done,
+		                                    static_cast<unsigned>( chosen.size( ) ) );
+		for( auto const n : chosen ) {
+			auto *block = llvm::BasicBlock::Create( ctx, "variant.payload", f, done );
+			which->addCase( llvm::ConstantInt::get( variant_tag_type( ci ), n ), block );
+			builder.SetInsertPoint( block );
+			emit( *ci.alternatives[n] );
+			builder.CreateBr( done );
+		}
+		builder.SetInsertPoint( done );
 	}
 
 	llvm::Value *generate_code_state::has_maybe( check::class_info const &ci, llvm::Value *object ) {
@@ -245,6 +332,18 @@ namespace daw::basically::compile {
 		}
 		if( auto const *m = dynamic_cast<ast::ASTNodeExpressionMemberAccess const *>( &e );
 		    m ) {
+			if( m->is_variant_payload ) {
+				auto const &ci = class_info( m->object->checked_type );
+				auto *object = address_of( *m->object );
+				trap_if( builder.CreateICmpNE( variant_tag( ci, object ),
+				                               llvm::ConstantInt::get( variant_tag_type( ci ), *m->variant_index ) ),
+				         "variant.payload", "std.refl.payload: the VARIANT holds another alternative" );
+				return member_address( object, m->declaration );
+			}
+			if( m->variant_index ) {
+				// V.Name, an alternative without a payload, is a new value
+				return object_temporary( e );
+			}
 			return member_address( address_of( *m->object ), m->declaration );
 		}
 		if( auto const *ix = dynamic_cast<ast::ASTNodeExpressionIndex const *>( &e );
@@ -341,6 +440,11 @@ namespace daw::basically::compile {
 			generate_into( *c->object_call, dest );
 			return;
 		}
+		if( auto const *m = dynamic_cast<ast::ASTNodeExpressionMemberAccess const *>( &e );
+		    m and m->variant_index and not m->is_variant_payload ) {
+			build_variant( t, *m->variant_index, nullptr, dest );
+			return;
+		}
 		if( auto const *c = dynamic_cast<ast::ASTNodeExpressionFunctionCall const *>( &e ); c ) {
 			if( c->is_dispatch_table_create ) {
 				build_dispatch_table( *c, dest );
@@ -355,6 +459,10 @@ namespace daw::basically::compile {
 				return;
 			}
 			if( c->constructs ) {
+				if( c->variant_index ) {
+					build_variant( t, *c->variant_index, c->params.empty( ) ? nullptr : c->params[0].get( ), dest );
+					return;
+				}
 				if( c->is_memberwise ) {
 					auto const &ci = class_info( t );
 					auto const mark = temporaries.size( );
@@ -897,6 +1005,11 @@ namespace daw::basically::compile {
 		if( check::is_fixed_array( t ) ) {
 			// Moving copies the bytes, as for any object, without loading a large
 			// array as one value
+			builder.CreateMemCpy( dest, llvm::MaybeAlign( ), src, llvm::MaybeAlign( ), object_size( t ) );
+			return;
+		}
+		if( check::is_class( t ) and class_info( t ).decl->layout == ast::ClassLayout::Variant ) {
+			// The bytes, without loading the payload's room as integers
 			builder.CreateMemCpy( dest, llvm::MaybeAlign( ), src, llvm::MaybeAlign( ), object_size( t ) );
 			return;
 		}

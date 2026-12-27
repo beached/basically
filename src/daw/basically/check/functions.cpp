@@ -988,7 +988,7 @@ namespace daw::basically::check::detail {
 			return is_c_value( prog.types.element_of( t ) );
 		}
 		auto const *ci = class_of( t );
-		return ci and ci->decl->layout != ClassLayout::Compiler;
+		return ci and ( ci->decl->layout == ClassLayout::C or ci->decl->layout == ClassLayout::Union );
 	}
 	/// The function a C function pointer for a CFUNCTION parameter points
 	/// to: a C function that makes the callable, which holds nothing, and
@@ -1264,7 +1264,8 @@ namespace daw::basically::check::detail {
 				}
 				return;
 			}
-			if( auto const *ci = class_of( t ); ci and ci->decl->layout != ClassLayout::Compiler ) {
+			if( auto const *ci = class_of( t );
+			    ci and ( ci->decl->layout == ClassLayout::C or ci->decl->layout == ClassLayout::Union ) ) {
 				if( exported_type_set.contains( t ) ) {
 					return;
 				}
@@ -1302,7 +1303,7 @@ namespace daw::basically::check::detail {
 				auto const here = impl::location_scope( c->line, c->file );
 				fail_if( not c->type_params.empty( ),
 				         std::format( "EXPORT CLASS {} cannot be generic", c->name ) );
-				fail_if( c->layout == ClassLayout::Compiler,
+				fail_if( c->layout != ClassLayout::C and c->layout != ClassLayout::Union,
 				         std::format( "EXPORT CLASS {} must have LAYOUT C or LAYOUT UNION", c->name ) );
 				add_exported_type( add_exported_type, prog.types.find( c->name, 0 ) );
 			} else if( auto *e = dynamic_cast<ASTNodeStatementEnum *>( item.get( ) ); e and e->is_exported ) {
