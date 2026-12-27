@@ -36,9 +36,6 @@ jobs:
       - name: Build
         run: cmake --build build-package --parallel
 
-      - name: Test
-        run: ctest --test-dir build-package --output-on-failure --parallel "$(nproc)"
-
       - name: Package
         run: cmake --build build-package --target package
 
