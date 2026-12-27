@@ -219,23 +219,6 @@ function __BigMultiplyAdd( limbs as UInt64[] mutable, factor as UInt64, addend a
 	endif
 endfunction
 
-' Divides by a number that is less than 2 ** 32, giving the remainder.  A half
-' of a limb is divided at a time, so that a UInt64 is enough
-function __BigDivideSmall( limbs as UInt64[] mutable, divisor as UInt64 ) as UInt64
-	var remainder = 0u
-	var at = limbs.size( ) - 1
-	while at >= 0
-		var high = ( remainder << 32 ) | ( limbs[at] >> 32 )
-		remainder = high % divisor
-		var low = ( remainder << 32 ) | ( limbs[at] & &HFFFFFFFFu )
-		remainder = low % divisor
-		limbs[at] = ( ( high / divisor ) << 32 ) | ( low / divisor )
-		at -= 1
-	wend
-	__BigTrim( limbs )
-	return remainder
-endfunction
-
 ' A quotient and remainder of one limb each
 class __BigLimbDivision
 	var quotient = 0u
@@ -278,29 +261,28 @@ function __BigBitsFromBelow( below as UInt64, shift as Int64 ) as UInt64
 	return ( below >> 1 ) >> ( 63 - shift )
 endfunction
 
-' Division by one limb, which is not zero.  Gives the remainder
-function __BigDivideByLimb( quotient as UInt64[] mutable, dividend as UInt64[], divisor as UInt64 ) as UInt64
+' Divides limbs by one limb, which is not zero, in place.  Gives the remainder
+function __BigDivideInPlace( limbs as UInt64[] mutable, divisor as UInt64 ) as UInt64
 	var shift = divisor.count_leading_zeros( ) as Int64
 	var normal = divisor << shift
 	var reciprocal = __BigReciprocal( normal )
-	var size = dividend.size( )
-	quotient.resize( size )
+	var size = limbs.size( )
 	var remainder = 0u
 	if size > 0 then
-		remainder = __BigBitsFromBelow( dividend[size - 1], shift )
+		remainder = __BigBitsFromBelow( limbs[size - 1], shift )
 	endif
 	var at = size - 1
 	while at >= 0
-		var low = dividend[at] << shift
+		var low = limbs[at] << shift
 		if at > 0 then
-			low = low | __BigBitsFromBelow( dividend[at - 1], shift )
+			low = low | __BigBitsFromBelow( limbs[at - 1], shift )
 		endif
 		var division = __BigDivideLimb( remainder, low, normal, reciprocal )
-		quotient[at] = division.quotient
+		limbs[at] = division.quotient
 		remainder = division.remainder
 		at -= 1
 	wend
-	__BigTrim( quotient )
+	__BigTrim( limbs )
 	return remainder >> shift
 endfunction
 
@@ -396,7 +378,8 @@ function __BigDivide( quotient as UInt64[] mutable, remainder as UInt64[] mutabl
 	if __BigCompare( dividend, divisor ) < 0 then
 		remainder = dividend
 	elseif divisor.size( ) = 1 then
-		var rest = __BigDivideByLimb( quotient, dividend, divisor[0] )
+		quotient = dividend
+		var rest = __BigDivideInPlace( quotient, divisor[0] )
 		if rest <> 0u then
 			remainder.append( rest )
 		endif
@@ -719,6 +702,103 @@ namespace std
 			return std.numeric.FormatResult( text.size( ), std.numeric.FormatResult.written )
 		endfunction
 
+		' Equal numbers have equal hashes, so a BigInt can be a key
+		function hash( ) as UInt64
+			return std.hash( std.hash( magnitude ), negative )
+		endfunction
+
+		' The number as a T, or nothing when a T cannot hold it
+		function try_to( T as Type const ) as Optional( of T ) where __IsBigSource( T )
+			if not __Fits( T ) then
+				return Optional( of T )( )
+			endif
+			return std.some( __Value( T ) )
+		endfunction
+
+		private function __Low( ) as UInt128
+			var low = 0 as UInt128
+			if magnitude.size( ) > 1 then
+				low = ( magnitude[1] as UInt128 ) << 64
+			endif
+			if magnitude.size( ) > 0 then
+				low = low | ( magnitude[0] as UInt128 )
+			endif
+			return low
+		endfunction
+
+		private function __Fits( T as Type const ) as Boolean
+			if magnitude.size( ) > 2 then
+				return false
+			endif
+			if negative then
+				if T.Min < ( 0 as T ) then
+					' The magnitude of the lowest value, which has no positive T
+					return __Low( ) <= ( -( ( T.Min as Int128 ) + ( 1 as Int128 ) ) ) as UInt128 + ( 1 as UInt128 )
+				endif
+				return false
+			endif
+			return __Low( ) <= T.Max as UInt128
+		endfunction
+
+		' The number as a T that holds it
+		private function __Value( T as Type const ) as T
+			if negative then
+				return ( -( ( __Low( ) - ( 1 as UInt128 ) ) as Int128 ) - ( 1 as Int128 ) ) as T
+			endif
+			return __Low( ) as T
+		endfunction
+
+		' A number that the type cannot hold is a precondition violation
+		operator as Int8
+			Pre( __Fits( Int8 ), "the BigInt does not fit in an Int8" )
+			return __Value( Int8 )
+		endoperator
+
+		operator as Int16
+			Pre( __Fits( Int16 ), "the BigInt does not fit in an Int16" )
+			return __Value( Int16 )
+		endoperator
+
+		operator as Int32
+			Pre( __Fits( Int32 ), "the BigInt does not fit in an Int32" )
+			return __Value( Int32 )
+		endoperator
+
+		operator as Int64
+			Pre( __Fits( Int64 ), "the BigInt does not fit in an Int64" )
+			return __Value( Int64 )
+		endoperator
+
+		operator as Int128
+			Pre( __Fits( Int128 ), "the BigInt does not fit in an Int128" )
+			return __Value( Int128 )
+		endoperator
+
+		operator as UInt8
+			Pre( __Fits( UInt8 ), "the BigInt does not fit in a UInt8" )
+			return __Value( UInt8 )
+		endoperator
+
+		operator as UInt16
+			Pre( __Fits( UInt16 ), "the BigInt does not fit in a UInt16" )
+			return __Value( UInt16 )
+		endoperator
+
+		operator as UInt32
+			Pre( __Fits( UInt32 ), "the BigInt does not fit in a UInt32" )
+			return __Value( UInt32 )
+		endoperator
+
+		operator as UInt64
+			Pre( __Fits( UInt64 ), "the BigInt does not fit in a UInt64" )
+			return __Value( UInt64 )
+		endoperator
+
+		operator as UInt128
+			Pre( __Fits( UInt128 ), "the BigInt does not fit in a UInt128" )
+			return __Value( UInt128 )
+		endoperator
+
 		operator as String
 			if magnitude.size( ) = 0 then
 				return "0"
@@ -728,15 +808,15 @@ namespace std
 			var at = units.size( )
 			var rest = magnitude
 			while rest.size( ) > 0
-				' 9 digits at a time, all of them unless these are the first
-				var part = __BigDivideSmall( rest, 1000000000u )
+				' 19 digits at a time, all of them unless these are the first
+				var part = __BigDivideInPlace( rest, 10000000000000000000u )
 				var digits = 0
 				repeat
 					at -= 1
 					units[at] = ( part % 10u + 48u ) as Char8
 					part = part / 10u
 					digits += 1
-				until part = 0u and ( digits = 9 or rest.size( ) = 0 )
+				until part = 0u and ( digits = 19 or rest.size( ) = 0 )
 			wend
 			if negative then
 				at -= 1

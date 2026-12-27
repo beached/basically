@@ -68,6 +68,20 @@
 ' OUTPUT: true 2 false 2 -12
 ' OUTPUT: 100001 false true
 ' OUTPUT: true
+' OUTPUT: -128 127 false false -128 127
+' OUTPUT: -32768 32767 false false -32768 32767
+' OUTPUT: -2147483648 2147483647 false false -2147483648 2147483647
+' OUTPUT: -9223372036854775808 9223372036854775807 false false -9223372036854775808 9223372036854775807
+' OUTPUT: -170141183460469231731687303715884105728 170141183460469231731687303715884105727 false false -170141183460469231731687303715884105728 170141183460469231731687303715884105727
+' OUTPUT: 0 255 false false 0 255
+' OUTPUT: 0 65535 false false 0 65535
+' OUTPUT: 0 4294967295 false false 0 4294967295
+' OUTPUT: 0 18446744073709551615 false false 0 18446744073709551615
+' OUTPUT: 0 340282366920938463463374607431768211455 false false 0 340282366920938463463374607431768211455
+' OUTPUT: false false -7
+' OUTPUT: 10000000000000000000 99999999999999999999999999999999999999 -1000000000000000000000000000000000000000000000000000000000
+' OUTPUT: 3 1 2 3 false
+import std.hash_map
 import std.bigint
 
 function Main( )
@@ -188,4 +202,21 @@ function Main( )
 	var allowed = std.numeric.from_chars( long, parsed, 0, 200000 )
 	std.io.println( "{} {} {}", too_long.count, too_long.ok( ), allowed.ok( ) )
 	std.io.println( "{}", parsed = std.BigInt( 10 ).pow( 100001 ) - 1 )
+	std.io.println( "{} {} {} {} {} {}", std.BigInt( Int8.Min ) as Int8, std.BigInt( Int8.Max ) as Int8, ( std.BigInt( Int8.Min ) - 1 ).try_to( Int8 ).has_value( ), ( std.BigInt( Int8.Max ) + 1 ).try_to( Int8 ).has_value( ), std.BigInt( Int8.Min ).try_to( Int8 ).value( ), std.BigInt( Int8.Max ).try_to( Int8 ).value( ) )
+	std.io.println( "{} {} {} {} {} {}", std.BigInt( Int16.Min ) as Int16, std.BigInt( Int16.Max ) as Int16, ( std.BigInt( Int16.Min ) - 1 ).try_to( Int16 ).has_value( ), ( std.BigInt( Int16.Max ) + 1 ).try_to( Int16 ).has_value( ), std.BigInt( Int16.Min ).try_to( Int16 ).value( ), std.BigInt( Int16.Max ).try_to( Int16 ).value( ) )
+	std.io.println( "{} {} {} {} {} {}", std.BigInt( Int32.Min ) as Int32, std.BigInt( Int32.Max ) as Int32, ( std.BigInt( Int32.Min ) - 1 ).try_to( Int32 ).has_value( ), ( std.BigInt( Int32.Max ) + 1 ).try_to( Int32 ).has_value( ), std.BigInt( Int32.Min ).try_to( Int32 ).value( ), std.BigInt( Int32.Max ).try_to( Int32 ).value( ) )
+	std.io.println( "{} {} {} {} {} {}", std.BigInt( Int64.Min ) as Int64, std.BigInt( Int64.Max ) as Int64, ( std.BigInt( Int64.Min ) - 1 ).try_to( Int64 ).has_value( ), ( std.BigInt( Int64.Max ) + 1 ).try_to( Int64 ).has_value( ), std.BigInt( Int64.Min ).try_to( Int64 ).value( ), std.BigInt( Int64.Max ).try_to( Int64 ).value( ) )
+	std.io.println( "{} {} {} {} {} {}", std.BigInt( Int128.Min ) as Int128, std.BigInt( Int128.Max ) as Int128, ( std.BigInt( Int128.Min ) - 1 ).try_to( Int128 ).has_value( ), ( std.BigInt( Int128.Max ) + 1 ).try_to( Int128 ).has_value( ), std.BigInt( Int128.Min ).try_to( Int128 ).value( ), std.BigInt( Int128.Max ).try_to( Int128 ).value( ) )
+	std.io.println( "{} {} {} {} {} {}", std.BigInt( UInt8.Min ) as UInt8, std.BigInt( UInt8.Max ) as UInt8, ( std.BigInt( UInt8.Min ) - 1 ).try_to( UInt8 ).has_value( ), ( std.BigInt( UInt8.Max ) + 1 ).try_to( UInt8 ).has_value( ), std.BigInt( UInt8.Min ).try_to( UInt8 ).value( ), std.BigInt( UInt8.Max ).try_to( UInt8 ).value( ) )
+	std.io.println( "{} {} {} {} {} {}", std.BigInt( UInt16.Min ) as UInt16, std.BigInt( UInt16.Max ) as UInt16, ( std.BigInt( UInt16.Min ) - 1 ).try_to( UInt16 ).has_value( ), ( std.BigInt( UInt16.Max ) + 1 ).try_to( UInt16 ).has_value( ), std.BigInt( UInt16.Min ).try_to( UInt16 ).value( ), std.BigInt( UInt16.Max ).try_to( UInt16 ).value( ) )
+	std.io.println( "{} {} {} {} {} {}", std.BigInt( UInt32.Min ) as UInt32, std.BigInt( UInt32.Max ) as UInt32, ( std.BigInt( UInt32.Min ) - 1 ).try_to( UInt32 ).has_value( ), ( std.BigInt( UInt32.Max ) + 1 ).try_to( UInt32 ).has_value( ), std.BigInt( UInt32.Min ).try_to( UInt32 ).value( ), std.BigInt( UInt32.Max ).try_to( UInt32 ).value( ) )
+	std.io.println( "{} {} {} {} {} {}", std.BigInt( UInt64.Min ) as UInt64, std.BigInt( UInt64.Max ) as UInt64, ( std.BigInt( UInt64.Min ) - 1 ).try_to( UInt64 ).has_value( ), ( std.BigInt( UInt64.Max ) + 1 ).try_to( UInt64 ).has_value( ), std.BigInt( UInt64.Min ).try_to( UInt64 ).value( ), std.BigInt( UInt64.Max ).try_to( UInt64 ).value( ) )
+	std.io.println( "{} {} {} {} {} {}", std.BigInt( UInt128.Min ) as UInt128, std.BigInt( UInt128.Max ) as UInt128, ( std.BigInt( UInt128.Min ) - 1 ).try_to( UInt128 ).has_value( ), ( std.BigInt( UInt128.Max ) + 1 ).try_to( UInt128 ).has_value( ), std.BigInt( UInt128.Min ).try_to( UInt128 ).value( ), std.BigInt( UInt128.Max ).try_to( UInt128 ).value( ) )
+	std.io.println( "{} {} {}", std.BigInt( -1 ).try_to( UInt8 ).has_value( ), std.BigInt( 2 ).pow( 200 ).try_to( UInt128 ).has_value( ), std.BigInt( -7 ) as Int64 )
+	std.io.println( "{} {} {}", std.BigInt( 10 ).pow( 19 ), std.BigInt( 10 ).pow( 38 ) - 1, -std.BigInt( 10 ).pow( 57 ) )
+	var seen as std.HashMap( of std.BigInt, Int64 )
+	seen[std.BigInt( 2 ).pow( 100 )] = 1
+	seen[-std.BigInt( 2 ).pow( 100 )] = 2
+	seen[std.BigInt( )] = 3
+	std.io.println( "{} {} {} {} {}", seen.size( ), seen[std.BigInt( 4 ).pow( 50 )], seen[std.BigInt( 0 ) - std.BigInt( 4 ).pow( 50 )], seen[std.BigInt( 5 ) - 5], seen.contains( std.BigInt( 1 ) ) )
 endfunction
