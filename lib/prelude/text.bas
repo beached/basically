@@ -316,14 +316,20 @@ class __CharPlaces
 	var offset = 0
 endclass
 
+' __utf8proc_iterate, but never less than a unit on, so that even text that is
+' not valid UTF-8, from a broken promise_valid_data, is stepped through
+function __UnitStep( units as Char8[], offset as Int64, value as CodePoint mutable ) as Int64
+	return std.math.max( __utf8proc_iterate( units, offset, value ), 1 )
+endfunction
+
 ' The offset after the Char that starts at offset
 function __CharStop( units as Char8[], offset as Int64 ) as Int64
 	var state = 0 as Int32
 	var previous as CodePoint
-	var stop = offset + __utf8proc_iterate( units, offset, previous )
+	var stop = offset + __UnitStep( units, offset, previous )
 	while stop < units.size( )
 		var value as CodePoint
-		var length = __utf8proc_iterate( units, stop, value )
+		var length = __UnitStep( units, stop, value )
 		if __utf8proc_grapheme_break_stateful( previous, value, state ) then
 			break
 		endif
@@ -365,18 +371,39 @@ endfunction
 function __UnitsState( units as Char8[] ) as Int64
 	var state = 0
 	var offset = 0
-	var previous as CodePoint
+	var previous = 0u8
 	while offset < units.size( )
-		var value as CodePoint
-		var length = __utf8proc_iterate( units, offset, value )
-		if length < 1 then
-			return -1
-		endif
-		if length > 1 or ( previous = 13 as CodePoint and value = 10 as CodePoint ) then
+		' 32 units at a time while they are ASCII without "\r", which leaves
+		' nothing to check.  Not after a "\r", as the block may start with "\n"
+		while previous <> 13u8 and offset + 32 <= units.size( )
+			readonly var block = std.simd.UInt8x32( units, offset )
+			if std.simd.any( ( block > std.simd.UInt8x32( 127u8 ) ) or ( block = std.simd.UInt8x32( 13u8 ) ) ) then
+				break
+			endif
+			previous = block[31]
+			offset += 32
+		wend
+		' One Char at a time through what stopped that, or the end
+		readonly var stop = std.math.min( offset + 32, units.size( ) )
+		while offset < stop
+			readonly var unit = units[offset] as UInt8
+			if unit < 128u8 then
+				if previous = 13u8 and unit = 10u8 then
+					state = 3
+				endif
+				previous = unit
+				offset += 1
+				continue
+			endif
+			var value as CodePoint
+			var length = __utf8proc_iterate( units, offset, value )
+			if length < 1 then
+				return -1
+			endif
 			state = 3
-		endif
-		previous = value
-		offset = offset + length
+			previous = unit
+			offset += length
+		wend
 	wend
 	return state
 endfunction
@@ -391,13 +418,40 @@ function __CheckUnits( units as Char8[] ) as Boolean
 	return state = 0
 endfunction
 
+' __UnitsState for units that are promised to be valid UTF-8, so that only
+' whether they are ASCII without "\r\n" has to be found, which is 0 or 3
+function __TrustedState( units as Char8[] ) as Int64
+	var offset = 0
+	var previous = 0u8
+	while offset < units.size( )
+		while previous <> 13u8 and offset + 32 <= units.size( )
+			readonly var block = std.simd.UInt8x32( units, offset )
+			if std.simd.any( ( block > std.simd.UInt8x32( 127u8 ) ) or ( block = std.simd.UInt8x32( 13u8 ) ) ) then
+				break
+			endif
+			previous = block[31]
+			offset += 32
+		wend
+		readonly var stop = std.math.min( offset + 32, units.size( ) )
+		while offset < stop
+			readonly var unit = units[offset] as UInt8
+			if unit >= 128u8 or ( previous = 13u8 and unit = 10u8 ) then
+				return 3
+			endif
+			previous = unit
+			offset += 1
+		wend
+	wend
+	return 0
+endfunction
+
 ' The Char that the units are
 function __CharOf( units as Char8[] ) as Char
 	var value as CodePoint
-	var offset = __utf8proc_iterate( units, 0, value )
+	var offset = __UnitStep( units, 0, value )
 	var result = Char( value )
 	while offset < units.size( )
-		offset = offset + __utf8proc_iterate( units, offset, value )
+		offset = offset + __UnitStep( units, offset, value )
 		result.__Append( value )
 	wend
 	return result
@@ -408,7 +462,7 @@ function __CodePointsOf( units as Char8[] ) as CodePoint[]
 	var offset = 0
 	while offset < units.size( )
 		var value as CodePoint
-		offset = offset + __utf8proc_iterate( units, offset, value )
+		offset = offset + __UnitStep( units, offset, value )
 		result.append( value )
 	wend
 	return result
@@ -577,6 +631,34 @@ class String unsafe sendable
 		else
 			set_units( units, 3 )
 		endif
+	endfunction
+
+	' The text of units that the caller promises are valid UTF-8, which a debug
+	' build checks
+	unsafe function String( units as Char8[], promise as std.optimization.PromiseValidData )
+		if std.target.is_debug then
+			set_units( units, if_ascii( __CheckUnits( units ) ) )
+		else
+			set_units( units, __TrustedState( units ) )
+		endif
+	endfunction
+
+	' The same, of the bytes of UTF-8
+	unsafe function String( bytes as Byte[], promise as std.optimization.PromiseValidData )
+		var units = std.sys.view( Char8, std.sys.handle_of( bytes ), bytes.size( ) )
+		if std.target.is_debug then
+			set_units( units, if_ascii( __CheckUnits( units ) ) )
+		else
+			set_units( units, __TrustedState( units ) )
+		endif
+	endfunction
+
+	' The text_state of text that __CheckUnits gave ascii for
+	private function if_ascii( ascii as Boolean ) as Int64
+		if ascii then
+			return 0
+		endif
+		return 3
 	endfunction
 
 	' The text whose UTF-8 is the bytes.  Bytes that are not valid UTF-8 are a

@@ -168,6 +168,7 @@ total = total alg_add x alg_mul y
   * Foreign strings are converted to and from `String` at the FFI boundary (see [Strings](ffi-and-unsafe.md#strings))
   * `String` is a class in the prelude, written with a [union](ffi-and-unsafe.md#unions) and [raw memory](ffi-and-unsafe.md#raw-memory-and-views), though the compiler knows its layout, as it makes the `String`s of literals.  It is 32 bytes, and text of up to 22 code units is kept inside it, without using the heap.  That is enough for any integer.  Longer text is on the heap.  `code_units()` gives a copy
   * `String( units as Char8[] )` makes a string from UTF-8 units.  Units that are not valid UTF-8 are a precondition violation
+  * `String( units, std.optimization.promise_valid_data )` is the same for units, or bytes, that the caller promises are valid UTF-8.  Only a debug build checks them.  It is the one exception to an `unsafe` function being safe whatever it is given: a broken promise gives a `String` of wrong `Char`s, or a later precondition violation, though never a read outside the text
   * Numbers and `Boolean`s convert to `String` with `as`, e.g. `5 as String`:
     * Integers are written in decimal, e.g. `-42`, up to `Int128` and `UInt128`
     * Floats are written as the shortest text that reads back as the same value, e.g. `0.1`, `1e+16` or `0.30000000000000004`.  A whole number keeps `.0`, e.g. `2.0`, so it still reads as a float.  The others are `inf`, `-inf` and `nan`.  The locale is never used

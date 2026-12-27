@@ -70,6 +70,17 @@ namespace std.optimization
 	' Immediately after VAR values = T[n].  The caller must write each element
 	' from first up to but excluding limit before anything reads it.
 	declare function will_write_promise intrinsic "will_write_promise" ( values mutable, first as Int64, limit as Int64 )
+
+	' Passed to a constructor to promise that its data is valid, so that it need
+	' not be checked, e.g. String( units, std.optimization.promise_valid_data ).
+	' A broken promise is a precondition violation in a debug build.  Otherwise it
+	' gives wrong results, or a later precondition violation
+	class PromiseValidData
+		function PromiseValidData( )
+		endfunction
+	endclass
+
+	const promise_valid_data = std.optimization.PromiseValidData( )
 endnamespace
 
 namespace std.refl
