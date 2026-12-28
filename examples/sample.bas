@@ -2,7 +2,7 @@
 rem comment again
 
 function foo( i as Int32, x as Int32 ) as Int64
-	var e = i ** x
+	readonly var e = i ** x
 	return e + i + x * -42
 endfunction
 

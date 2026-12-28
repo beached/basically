@@ -148,7 +148,7 @@ namespace std
 	endfunction
 
 	' The hash of several values together, for the hash( ) of a class
-	function hash( first, second, ...others ) as UInt64
+	function hash( readonly first, readonly second, readonly ...others ) as UInt64
 		var result = __Mix( std.hash( first ), UInt64( 11400714819323198485 ) ) ^ std.hash( second )
 		foreach other in others
 			result = __Mix( result, UInt64( 11400714819323198485 ) ) ^ std.hash( other )

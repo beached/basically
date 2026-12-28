@@ -110,7 +110,7 @@ namespace std
 			return __Found( __FindUnit( __target, __count, __IsUnit( c as UInt8 ), pos ) )
 		endfunction
 
-		unsafe function find( v as std.Char8View, pos as Int64 = 0 ) as Optional( of Int64 )
+		unsafe function find( readonly v as std.Char8View, pos as Int64 = 0 ) as Optional( of Int64 )
 			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			if pos > __count or v.__count > __count - pos then
 				return Optional( of Int64 )( )
@@ -121,7 +121,7 @@ namespace std
 			return __Found( __FindText( __target, __count, v.__target, v.__count, pos ) )
 		endfunction
 
-		unsafe function find( text as String, pos as Int64 = 0 ) as Optional( of Int64 )
+		unsafe function find( readonly text as String, pos as Int64 = 0 ) as Optional( of Int64 )
 			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			return find( std.Char8View( text.__FirstUnit( ), text.__UnitCount( ) ), pos )
 		endfunction
@@ -145,11 +145,11 @@ namespace std
 			return Optional( of Int64 )( )
 		endfunction
 
-		unsafe function rfind( v as std.Char8View ) as Optional( of Int64 )
+		unsafe function rfind( readonly v as std.Char8View ) as Optional( of Int64 )
 			return rfind( v, __count )
 		endfunction
 
-		unsafe function rfind( v as std.Char8View, pos as Int64 ) as Optional( of Int64 )
+		unsafe function rfind( readonly v as std.Char8View, pos as Int64 ) as Optional( of Int64 )
 			if pos < 0 or v.__count > __count then
 				return Optional( of Int64 )( )
 			endif
@@ -166,11 +166,11 @@ namespace std
 			return Optional( of Int64 )( )
 		endfunction
 
-		unsafe function rfind( text as String ) as Optional( of Int64 )
+		unsafe function rfind( readonly text as String ) as Optional( of Int64 )
 			return rfind( std.Char8View( text.__FirstUnit( ), text.__UnitCount( ) ), __count )
 		endfunction
 
-		unsafe function rfind( text as String, pos as Int64 ) as Optional( of Int64 )
+		unsafe function rfind( readonly text as String, pos as Int64 ) as Optional( of Int64 )
 			return rfind( std.Char8View( text.__FirstUnit( ), text.__UnitCount( ) ), pos )
 		endfunction
 
@@ -179,7 +179,7 @@ namespace std
 			return find( c, pos )
 		endfunction
 
-		unsafe function find_first_of( v as std.Char8View, pos as Int64 = 0 ) as Optional( of Int64 )
+		unsafe function find_first_of( readonly v as std.Char8View, pos as Int64 = 0 ) as Optional( of Int64 )
 			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			if pos >= __count or v.__count = 0 then
 				return Optional( of Int64 )( )
@@ -187,7 +187,7 @@ namespace std
 			return __Found( __FindUnit( __target, __count, __IsAnyUnit( v.__target, v.__count ), pos ) )
 		endfunction
 
-		unsafe function find_first_of( text as String, pos as Int64 = 0 ) as Optional( of Int64 )
+		unsafe function find_first_of( readonly text as String, pos as Int64 = 0 ) as Optional( of Int64 )
 			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			return find_first_of( std.Char8View( text.__FirstUnit( ), text.__UnitCount( ) ), pos )
 		endfunction
@@ -213,7 +213,7 @@ namespace std
 			return Optional( of Int64 )( )
 		endfunction
 
-		unsafe function find_first_not_of( v as std.Char8View, pos as Int64 = 0 ) as Optional( of Int64 )
+		unsafe function find_first_not_of( readonly v as std.Char8View, pos as Int64 = 0 ) as Optional( of Int64 )
 			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			if pos >= __count then
 				return Optional( of Int64 )( )
@@ -229,7 +229,7 @@ namespace std
 			return Optional( of Int64 )( )
 		endfunction
 
-		unsafe function find_first_not_of( text as String, pos as Int64 = 0 ) as Optional( of Int64 )
+		unsafe function find_first_not_of( readonly text as String, pos as Int64 = 0 ) as Optional( of Int64 )
 			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			return find_first_not_of( std.Char8View( text.__FirstUnit( ), text.__UnitCount( ) ), pos )
 		endfunction
@@ -252,11 +252,11 @@ namespace std
 			return rfind( c, pos )
 		endfunction
 
-		unsafe function find_last_of( v as std.Char8View ) as Optional( of Int64 )
+		unsafe function find_last_of( readonly v as std.Char8View ) as Optional( of Int64 )
 			return find_last_of( v, __count )
 		endfunction
 
-		unsafe function find_last_of( v as std.Char8View, pos as Int64 ) as Optional( of Int64 )
+		unsafe function find_last_of( readonly v as std.Char8View, pos as Int64 ) as Optional( of Int64 )
 			if pos < 0 or __count = 0 or v.__count = 0 then
 				return Optional( of Int64 )( )
 			endif
@@ -270,15 +270,15 @@ namespace std
 			return Optional( of Int64 )( )
 		endfunction
 
-		unsafe function find_last_of( text as String ) as Optional( of Int64 )
+		unsafe function find_last_of( readonly text as String ) as Optional( of Int64 )
 			return find_last_of( std.Char8View( text.__FirstUnit( ), text.__UnitCount( ) ), __count )
 		endfunction
 
-		unsafe function find_last_of( text as String, pos as Int64 ) as Optional( of Int64 )
+		unsafe function find_last_of( readonly text as String, pos as Int64 ) as Optional( of Int64 )
 			return find_last_of( std.Char8View( text.__FirstUnit( ), text.__UnitCount( ) ), pos )
 		endfunction
 
-		function find_last_of_if( of F )( pred as F ) as Optional( of Int64 ) where __tests( F, Char8 )
+		function find_last_of_if( of F )( readonly pred as F ) as Optional( of Int64 ) where __tests( F, Char8 )
 			return find_last_of_if( pred, __count )
 		endfunction
 
@@ -315,11 +315,11 @@ namespace std
 			return Optional( of Int64 )( )
 		endfunction
 
-		unsafe function find_last_not_of( v as std.Char8View ) as Optional( of Int64 )
+		unsafe function find_last_not_of( readonly v as std.Char8View ) as Optional( of Int64 )
 			return find_last_not_of( v, __count )
 		endfunction
 
-		unsafe function find_last_not_of( v as std.Char8View, pos as Int64 ) as Optional( of Int64 )
+		unsafe function find_last_not_of( readonly v as std.Char8View, pos as Int64 ) as Optional( of Int64 )
 			if pos < 0 or __count = 0 then
 				return Optional( of Int64 )( )
 			endif
@@ -336,15 +336,15 @@ namespace std
 			return Optional( of Int64 )( )
 		endfunction
 
-		unsafe function find_last_not_of( text as String ) as Optional( of Int64 )
+		unsafe function find_last_not_of( readonly text as String ) as Optional( of Int64 )
 			return find_last_not_of( std.Char8View( text.__FirstUnit( ), text.__UnitCount( ) ), __count )
 		endfunction
 
-		unsafe function find_last_not_of( text as String, pos as Int64 ) as Optional( of Int64 )
+		unsafe function find_last_not_of( readonly text as String, pos as Int64 ) as Optional( of Int64 )
 			return find_last_not_of( std.Char8View( text.__FirstUnit( ), text.__UnitCount( ) ), pos )
 		endfunction
 
-		function find_last_not_of_if( of F )( pred as F ) as Optional( of Int64 ) where __tests( F, Char8 )
+		function find_last_not_of_if( of F )( readonly pred as F ) as Optional( of Int64 ) where __tests( F, Char8 )
 			return find_last_not_of_if( pred, __count )
 		endfunction
 
@@ -370,11 +370,11 @@ namespace std
 			return __count > 0 and self[0] = c
 		endfunction
 
-		unsafe function starts_with( v as std.Char8View ) as Boolean
+		unsafe function starts_with( readonly v as std.Char8View ) as Boolean
 			return v.__count <= __count and ( v.__count = 0 or __SameUnits( __target, v.__target, v.__count ) )
 		endfunction
 
-		unsafe function starts_with( text as String ) as Boolean
+		unsafe function starts_with( readonly text as String ) as Boolean
 			return starts_with( std.Char8View( text.__FirstUnit( ), text.__UnitCount( ) ) )
 		endfunction
 
@@ -382,11 +382,11 @@ namespace std
 			return __count > 0 and self[__count - 1] = c
 		endfunction
 
-		unsafe function ends_with( v as std.Char8View ) as Boolean
+		unsafe function ends_with( readonly v as std.Char8View ) as Boolean
 			return v.__count <= __count and ( v.__count = 0 or __SameUnits( std.sys.offset( __target, __count - v.__count ), v.__target, v.__count ) )
 		endfunction
 
-		unsafe function ends_with( text as String ) as Boolean
+		unsafe function ends_with( readonly text as String ) as Boolean
 			return ends_with( std.Char8View( text.__FirstUnit( ), text.__UnitCount( ) ) )
 		endfunction
 
@@ -394,11 +394,11 @@ namespace std
 			return find( c ).has_value( )
 		endfunction
 
-		function contains( v as std.Char8View ) as Boolean
+		function contains( readonly v as std.Char8View ) as Boolean
 			return find( v ).has_value( )
 		endfunction
 
-		function contains( text as String ) as Boolean
+		function contains( readonly text as String ) as Boolean
 			return find( text ).has_value( )
 		endfunction
 
@@ -407,17 +407,17 @@ namespace std
 			return not find_first_not_of( c, pos ).has_value( )
 		endfunction
 
-		function all_of( v as std.Char8View, pos as Int64 = 0 ) as Boolean
+		function all_of( readonly v as std.Char8View, pos as Int64 = 0 ) as Boolean
 			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			return not find_first_not_of( v, pos ).has_value( )
 		endfunction
 
-		function all_of( text as String, pos as Int64 = 0 ) as Boolean
+		function all_of( readonly text as String, pos as Int64 = 0 ) as Boolean
 			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			return not find_first_not_of( text, pos ).has_value( )
 		endfunction
 
-		function all_of_if( of F )( pred as F, pos as Int64 = 0 ) as Boolean where __tests( F, Char8 )
+		function all_of_if( of F )( readonly pred as F, pos as Int64 = 0 ) as Boolean where __tests( F, Char8 )
 			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			return not find_first_not_of_if( pred, pos ).has_value( )
 		endfunction
@@ -473,7 +473,7 @@ namespace std
 			return result
 		endfunction
 
-		function pop_front_until( delim as std.Char8View, discard as Boolean = true ) as std.Char8View
+		function pop_front_until( readonly delim as std.Char8View, discard as Boolean = true ) as std.Char8View
 			var found = find( delim )
 			if not found.has_value( ) then
 				var result = self
@@ -490,11 +490,11 @@ namespace std
 			return result
 		endfunction
 
-		unsafe function pop_front_until( delim as String, discard as Boolean = true ) as std.Char8View
+		unsafe function pop_front_until( readonly delim as String, discard as Boolean = true ) as std.Char8View
 			return pop_front_until( std.Char8View( delim.__FirstUnit( ), delim.__UnitCount( ) ), discard )
 		endfunction
 
-		function pop_front_until_if( of F )( pred as F, discard as Boolean = true ) as std.Char8View where __tests( F, Char8 )
+		function pop_front_until_if( of F )( readonly pred as F, discard as Boolean = true ) as std.Char8View where __tests( F, Char8 )
 			var found = find_first_of_if( pred )
 			if not found.has_value( ) then
 				var result = self
@@ -511,7 +511,7 @@ namespace std
 			return result
 		endfunction
 
-		function pop_front_until_any( chars as std.Char8View, discard as Boolean = true ) as std.Char8View
+		function pop_front_until_any( readonly chars as std.Char8View, discard as Boolean = true ) as std.Char8View
 			var found = find_first_of( chars )
 			if not found.has_value( ) then
 				var result = self
@@ -528,7 +528,7 @@ namespace std
 			return result
 		endfunction
 
-		unsafe function pop_front_until_any( chars as String, discard as Boolean = true ) as std.Char8View
+		unsafe function pop_front_until_any( readonly chars as String, discard as Boolean = true ) as std.Char8View
 			return pop_front_until_any( std.Char8View( chars.__FirstUnit( ), chars.__UnitCount( ) ), discard )
 		endfunction
 
@@ -547,7 +547,7 @@ namespace std
 			return Optional( of std.Char8View )( result )
 		endfunction
 
-		function try_pop_front_until( delim as std.Char8View, discard as Boolean = true ) as Optional( of std.Char8View )
+		function try_pop_front_until( readonly delim as std.Char8View, discard as Boolean = true ) as Optional( of std.Char8View )
 			var found = find( delim )
 			if not found.has_value( ) then
 				return Optional( of std.Char8View )( )
@@ -562,11 +562,11 @@ namespace std
 			return Optional( of std.Char8View )( result )
 		endfunction
 
-		unsafe function try_pop_front_until( delim as String, discard as Boolean = true ) as Optional( of std.Char8View )
+		unsafe function try_pop_front_until( readonly delim as String, discard as Boolean = true ) as Optional( of std.Char8View )
 			return try_pop_front_until( std.Char8View( delim.__FirstUnit( ), delim.__UnitCount( ) ), discard )
 		endfunction
 
-		function try_pop_front_until_if( of F )( pred as F, discard as Boolean = true ) as Optional( of std.Char8View ) where __tests( F, Char8 )
+		function try_pop_front_until_if( of F )( readonly pred as F, discard as Boolean = true ) as Optional( of std.Char8View ) where __tests( F, Char8 )
 			var found = find_first_of_if( pred )
 			if not found.has_value( ) then
 				return Optional( of std.Char8View )( )
@@ -581,7 +581,7 @@ namespace std
 			return Optional( of std.Char8View )( result )
 		endfunction
 
-		function try_pop_front_until_any( chars as std.Char8View, discard as Boolean = true ) as Optional( of std.Char8View )
+		function try_pop_front_until_any( readonly chars as std.Char8View, discard as Boolean = true ) as Optional( of std.Char8View )
 			var found = find_first_of( chars )
 			if not found.has_value( ) then
 				return Optional( of std.Char8View )( )
@@ -596,7 +596,7 @@ namespace std
 			return Optional( of std.Char8View )( result )
 		endfunction
 
-		unsafe function try_pop_front_until_any( chars as String, discard as Boolean = true ) as Optional( of std.Char8View )
+		unsafe function try_pop_front_until_any( readonly chars as String, discard as Boolean = true ) as Optional( of std.Char8View )
 			return try_pop_front_until_any( std.Char8View( chars.__FirstUnit( ), chars.__UnitCount( ) ), discard )
 		endfunction
 
@@ -610,7 +610,7 @@ namespace std
 			return pop_front( found.value( ) )
 		endfunction
 
-		function pop_front_while( chars as std.Char8View ) as std.Char8View
+		function pop_front_while( readonly chars as std.Char8View ) as std.Char8View
 			var found = find_first_not_of( chars )
 			if not found.has_value( ) then
 				var result = self
@@ -620,11 +620,11 @@ namespace std
 			return pop_front( found.value( ) )
 		endfunction
 
-		unsafe function pop_front_while( chars as String ) as std.Char8View
+		unsafe function pop_front_while( readonly chars as String ) as std.Char8View
 			return pop_front_while( std.Char8View( chars.__FirstUnit( ), chars.__UnitCount( ) ) )
 		endfunction
 
-		function pop_front_while_if( of F )( pred as F ) as std.Char8View where __tests( F, Char8 )
+		function pop_front_while_if( of F )( readonly pred as F ) as std.Char8View where __tests( F, Char8 )
 			var found = find_first_not_of_if( pred )
 			if not found.has_value( ) then
 				var result = self
@@ -651,7 +651,7 @@ namespace std
 			return result
 		endfunction
 
-		function pop_back_until( delim as std.Char8View, discard as Boolean = true ) as std.Char8View
+		function pop_back_until( readonly delim as std.Char8View, discard as Boolean = true ) as std.Char8View
 			var found = rfind( delim )
 			if not found.has_value( ) then
 				var result = self
@@ -668,11 +668,11 @@ namespace std
 			return result
 		endfunction
 
-		unsafe function pop_back_until( delim as String, discard as Boolean = true ) as std.Char8View
+		unsafe function pop_back_until( readonly delim as String, discard as Boolean = true ) as std.Char8View
 			return pop_back_until( std.Char8View( delim.__FirstUnit( ), delim.__UnitCount( ) ), discard )
 		endfunction
 
-		function pop_back_until_if( of F )( pred as F, discard as Boolean = true ) as std.Char8View where __tests( F, Char8 )
+		function pop_back_until_if( of F )( readonly pred as F, discard as Boolean = true ) as std.Char8View where __tests( F, Char8 )
 			var found = find_last_of_if( pred )
 			if not found.has_value( ) then
 				var result = self
@@ -689,7 +689,7 @@ namespace std
 			return result
 		endfunction
 
-		function pop_back_until_any( chars as std.Char8View, discard as Boolean = true ) as std.Char8View
+		function pop_back_until_any( readonly chars as std.Char8View, discard as Boolean = true ) as std.Char8View
 			var found = find_last_of( chars )
 			if not found.has_value( ) then
 				var result = self
@@ -706,7 +706,7 @@ namespace std
 			return result
 		endfunction
 
-		unsafe function pop_back_until_any( chars as String, discard as Boolean = true ) as std.Char8View
+		unsafe function pop_back_until_any( readonly chars as String, discard as Boolean = true ) as std.Char8View
 			return pop_back_until_any( std.Char8View( chars.__FirstUnit( ), chars.__UnitCount( ) ), discard )
 		endfunction
 
@@ -725,7 +725,7 @@ namespace std
 			return Optional( of std.Char8View )( result )
 		endfunction
 
-		function try_pop_back_until( delim as std.Char8View, discard as Boolean = true ) as Optional( of std.Char8View )
+		function try_pop_back_until( readonly delim as std.Char8View, discard as Boolean = true ) as Optional( of std.Char8View )
 			var found = rfind( delim )
 			if not found.has_value( ) then
 				return Optional( of std.Char8View )( )
@@ -740,11 +740,11 @@ namespace std
 			return Optional( of std.Char8View )( result )
 		endfunction
 
-		unsafe function try_pop_back_until( delim as String, discard as Boolean = true ) as Optional( of std.Char8View )
+		unsafe function try_pop_back_until( readonly delim as String, discard as Boolean = true ) as Optional( of std.Char8View )
 			return try_pop_back_until( std.Char8View( delim.__FirstUnit( ), delim.__UnitCount( ) ), discard )
 		endfunction
 
-		function try_pop_back_until_if( of F )( pred as F, discard as Boolean = true ) as Optional( of std.Char8View ) where __tests( F, Char8 )
+		function try_pop_back_until_if( of F )( readonly pred as F, discard as Boolean = true ) as Optional( of std.Char8View ) where __tests( F, Char8 )
 			var found = find_last_of_if( pred )
 			if not found.has_value( ) then
 				return Optional( of std.Char8View )( )
@@ -759,7 +759,7 @@ namespace std
 			return Optional( of std.Char8View )( result )
 		endfunction
 
-		function try_pop_back_until_any( chars as std.Char8View, discard as Boolean = true ) as Optional( of std.Char8View )
+		function try_pop_back_until_any( readonly chars as std.Char8View, discard as Boolean = true ) as Optional( of std.Char8View )
 			var found = find_last_of( chars )
 			if not found.has_value( ) then
 				return Optional( of std.Char8View )( )
@@ -774,7 +774,7 @@ namespace std
 			return Optional( of std.Char8View )( result )
 		endfunction
 
-		unsafe function try_pop_back_until_any( chars as String, discard as Boolean = true ) as Optional( of std.Char8View )
+		unsafe function try_pop_back_until_any( readonly chars as String, discard as Boolean = true ) as Optional( of std.Char8View )
 			return try_pop_back_until_any( std.Char8View( chars.__FirstUnit( ), chars.__UnitCount( ) ), discard )
 		endfunction
 
@@ -788,7 +788,7 @@ namespace std
 			return pop_back( __count - ( found.value( ) + 1 ) )
 		endfunction
 
-		function pop_back_while( chars as std.Char8View ) as std.Char8View
+		function pop_back_while( readonly chars as std.Char8View ) as std.Char8View
 			var found = find_last_not_of( chars )
 			if not found.has_value( ) then
 				var result = self
@@ -798,11 +798,11 @@ namespace std
 			return pop_back( __count - ( found.value( ) + 1 ) )
 		endfunction
 
-		unsafe function pop_back_while( chars as String ) as std.Char8View
+		unsafe function pop_back_while( readonly chars as String ) as std.Char8View
 			return pop_back_while( std.Char8View( chars.__FirstUnit( ), chars.__UnitCount( ) ) )
 		endfunction
 
-		function pop_back_while_if( of F )( pred as F ) as std.Char8View where __tests( F, Char8 )
+		function pop_back_while_if( of F )( readonly pred as F ) as std.Char8View where __tests( F, Char8 )
 			var found = find_last_not_of_if( pred )
 			if not found.has_value( ) then
 				var result = self
@@ -820,15 +820,15 @@ namespace std
 			_ = pop_front_until( delim, discard )
 		endfunction
 
-		function remove_prefix_until( delim as std.Char8View, discard as Boolean = true )
+		function remove_prefix_until( readonly delim as std.Char8View, discard as Boolean = true )
 			_ = pop_front_until( delim, discard )
 		endfunction
 
-		function remove_prefix_until( delim as String, discard as Boolean = true )
+		function remove_prefix_until( readonly delim as String, discard as Boolean = true )
 			_ = pop_front_until( delim, discard )
 		endfunction
 
-		function remove_prefix_until_if( of F )( pred as F, discard as Boolean = true ) where __tests( F, Char8 )
+		function remove_prefix_until_if( of F )( readonly pred as F, discard as Boolean = true ) where __tests( F, Char8 )
 			_ = pop_front_until_if( pred, discard )
 		endfunction
 
@@ -841,7 +841,7 @@ namespace std
 			endif
 		endfunction
 
-		function remove_prefix_while( chars as std.Char8View )
+		function remove_prefix_while( readonly chars as std.Char8View )
 			var found = find_first_not_of( chars )
 			if not found.has_value( ) then
 				clear( )
@@ -850,11 +850,11 @@ namespace std
 			endif
 		endfunction
 
-		unsafe function remove_prefix_while( chars as String )
+		unsafe function remove_prefix_while( readonly chars as String )
 			remove_prefix_while( std.Char8View( chars.__FirstUnit( ), chars.__UnitCount( ) ) )
 		endfunction
 
-		function remove_prefix_while_if( of F )( pred as F ) where __tests( F, Char8 )
+		function remove_prefix_while_if( of F )( readonly pred as F ) where __tests( F, Char8 )
 			var found = find_first_not_of_if( pred )
 			if not found.has_value( ) then
 				clear( )
@@ -867,15 +867,15 @@ namespace std
 			_ = pop_back_until( delim, discard )
 		endfunction
 
-		function remove_suffix_until( delim as std.Char8View, discard as Boolean = true )
+		function remove_suffix_until( readonly delim as std.Char8View, discard as Boolean = true )
 			_ = pop_back_until( delim, discard )
 		endfunction
 
-		function remove_suffix_until( delim as String, discard as Boolean = true )
+		function remove_suffix_until( readonly delim as String, discard as Boolean = true )
 			_ = pop_back_until( delim, discard )
 		endfunction
 
-		function remove_suffix_until_if( of F )( pred as F, discard as Boolean = true ) where __tests( F, Char8 )
+		function remove_suffix_until_if( of F )( readonly pred as F, discard as Boolean = true ) where __tests( F, Char8 )
 			_ = pop_back_until_if( pred, discard )
 		endfunction
 
@@ -888,7 +888,7 @@ namespace std
 			endif
 		endfunction
 
-		function remove_suffix_while( chars as std.Char8View )
+		function remove_suffix_while( readonly chars as std.Char8View )
 			var found = find_last_not_of( chars )
 			if not found.has_value( ) then
 				clear( )
@@ -897,11 +897,11 @@ namespace std
 			endif
 		endfunction
 
-		unsafe function remove_suffix_while( chars as String )
+		unsafe function remove_suffix_while( readonly chars as String )
 			remove_suffix_while( std.Char8View( chars.__FirstUnit( ), chars.__UnitCount( ) ) )
 		endfunction
 
-		function remove_suffix_while_if( of F )( pred as F ) where __tests( F, Char8 )
+		function remove_suffix_while_if( of F )( readonly pred as F ) where __tests( F, Char8 )
 			var found = find_last_not_of_if( pred )
 			if not found.has_value( ) then
 				clear( )
@@ -941,12 +941,12 @@ namespace std
 			trim_suffix( )
 		endfunction
 
-		function trim( chars as std.Char8View )
+		function trim( readonly chars as std.Char8View )
 			remove_prefix_while( chars )
 			remove_suffix_while( chars )
 		endfunction
 
-		unsafe function trim( chars as String )
+		unsafe function trim( readonly chars as String )
 			trim( std.Char8View( chars.__FirstUnit( ), chars.__UnitCount( ) ) )
 		endfunction
 
@@ -956,13 +956,13 @@ namespace std
 			return result
 		endfunction
 
-		function trim_copy( chars as std.Char8View ) as std.Char8View
+		function trim_copy( readonly chars as std.Char8View ) as std.Char8View
 			var result = self
 			result.trim( chars )
 			return result
 		endfunction
 
-		function trim_copy( chars as String ) as std.Char8View
+		function trim_copy( readonly chars as String ) as std.Char8View
 			var result = self
 			result.trim( chars )
 			return result
@@ -972,19 +972,19 @@ namespace std
 		' Comparison, Hashing & Conversions
 		' --------------------------------------------------------------------
 
-		unsafe function compare( other as std.Char8View ) as Int32
+		unsafe function compare( readonly other as std.Char8View ) as Int32
 			return __CompareAt( __target, __count, other.__target, other.__count )
 		endfunction
 
-		unsafe function compare( text as String ) as Int32
+		unsafe function compare( readonly text as String ) as Int32
 			return __CompareAt( __target, __count, text.__FirstUnit( ), text.__UnitCount( ) )
 		endfunction
 
-		unsafe function __Same( other as std.Char8View ) as Boolean
+		unsafe function __Same( readonly other as std.Char8View ) as Boolean
 			return __count = other.__count and ( __count = 0 or __SameUnits( __target, other.__target, __count ) )
 		endfunction
 
-		unsafe function __SameText( text as String ) as Boolean
+		unsafe function __SameText( readonly text as String ) as Boolean
 			var count = text.__UnitCount( )
 			return __count = count and ( __count = 0 or __SameUnits( __target, text.__FirstUnit( ), __count ) )
 		endfunction
@@ -1018,99 +1018,99 @@ namespace std
 	endclass
 endnamespace
 
-operator <=>( lhs as std.Char8View, rhs as std.Char8View ) precedence 9 as Int32
+operator <=>( readonly lhs as std.Char8View, readonly rhs as std.Char8View ) precedence 9 as Int32
 	return lhs.compare( rhs )
 endoperator
 
-operator =( lhs as std.Char8View, rhs as std.Char8View ) precedence 10 as Boolean
+operator =( readonly lhs as std.Char8View, readonly rhs as std.Char8View ) precedence 10 as Boolean
 	return lhs.__Same( rhs )
 endoperator
 
-operator <>( lhs as std.Char8View, rhs as std.Char8View ) precedence 10 as Boolean
+operator <>( readonly lhs as std.Char8View, readonly rhs as std.Char8View ) precedence 10 as Boolean
 	return not lhs.__Same( rhs )
 endoperator
 
-operator <( lhs as std.Char8View, rhs as std.Char8View ) precedence 10 as Boolean
+operator <( readonly lhs as std.Char8View, readonly rhs as std.Char8View ) precedence 10 as Boolean
 	return lhs.compare( rhs ) < 0
 endoperator
 
-operator <=( lhs as std.Char8View, rhs as std.Char8View ) precedence 10 as Boolean
+operator <=( readonly lhs as std.Char8View, readonly rhs as std.Char8View ) precedence 10 as Boolean
 	return lhs.compare( rhs ) <= 0
 endoperator
 
-operator >( lhs as std.Char8View, rhs as std.Char8View ) precedence 10 as Boolean
+operator >( readonly lhs as std.Char8View, readonly rhs as std.Char8View ) precedence 10 as Boolean
 	return lhs.compare( rhs ) > 0
 endoperator
 
-operator >=( lhs as std.Char8View, rhs as std.Char8View ) precedence 10 as Boolean
+operator >=( readonly lhs as std.Char8View, readonly rhs as std.Char8View ) precedence 10 as Boolean
 	return lhs.compare( rhs ) >= 0
 endoperator
 
-operator <=>( lhs as std.Char8View, rhs as String ) precedence 9 as Int32
+operator <=>( readonly lhs as std.Char8View, readonly rhs as String ) precedence 9 as Int32
 	return lhs.compare( rhs )
 endoperator
 
-operator =( lhs as std.Char8View, rhs as String ) precedence 10 as Boolean
+operator =( readonly lhs as std.Char8View, readonly rhs as String ) precedence 10 as Boolean
 	return lhs.__SameText( rhs )
 endoperator
 
-operator <>( lhs as std.Char8View, rhs as String ) precedence 10 as Boolean
+operator <>( readonly lhs as std.Char8View, readonly rhs as String ) precedence 10 as Boolean
 	return not lhs.__SameText( rhs )
 endoperator
 
-operator <( lhs as std.Char8View, rhs as String ) precedence 10 as Boolean
+operator <( readonly lhs as std.Char8View, readonly rhs as String ) precedence 10 as Boolean
 	return lhs.compare( rhs ) < 0
 endoperator
 
-operator <=( lhs as std.Char8View, rhs as String ) precedence 10 as Boolean
+operator <=( readonly lhs as std.Char8View, readonly rhs as String ) precedence 10 as Boolean
 	return lhs.compare( rhs ) <= 0
 endoperator
 
-operator >( lhs as std.Char8View, rhs as String ) precedence 10 as Boolean
+operator >( readonly lhs as std.Char8View, readonly rhs as String ) precedence 10 as Boolean
 	return lhs.compare( rhs ) > 0
 endoperator
 
-operator >=( lhs as std.Char8View, rhs as String ) precedence 10 as Boolean
+operator >=( readonly lhs as std.Char8View, readonly rhs as String ) precedence 10 as Boolean
 	return lhs.compare( rhs ) >= 0
 endoperator
 
-operator <=>( lhs as String, rhs as std.Char8View ) precedence 9 as Int32
+operator <=>( readonly lhs as String, readonly rhs as std.Char8View ) precedence 9 as Int32
 	return -rhs.compare( lhs )
 endoperator
 
-operator =( lhs as String, rhs as std.Char8View ) precedence 10 as Boolean
+operator =( readonly lhs as String, readonly rhs as std.Char8View ) precedence 10 as Boolean
 	return rhs.__SameText( lhs )
 endoperator
 
-operator <>( lhs as String, rhs as std.Char8View ) precedence 10 as Boolean
+operator <>( readonly lhs as String, readonly rhs as std.Char8View ) precedence 10 as Boolean
 	return not rhs.__SameText( lhs )
 endoperator
 
-operator <( lhs as String, rhs as std.Char8View ) precedence 10 as Boolean
+operator <( readonly lhs as String, readonly rhs as std.Char8View ) precedence 10 as Boolean
 	return rhs.compare( lhs ) > 0
 endoperator
 
-operator <=( lhs as String, rhs as std.Char8View ) precedence 10 as Boolean
+operator <=( readonly lhs as String, readonly rhs as std.Char8View ) precedence 10 as Boolean
 	return rhs.compare( lhs ) >= 0
 endoperator
 
-operator >( lhs as String, rhs as std.Char8View ) precedence 10 as Boolean
+operator >( readonly lhs as String, readonly rhs as std.Char8View ) precedence 10 as Boolean
 	return rhs.compare( lhs ) < 0
 endoperator
 
-operator >=( lhs as String, rhs as std.Char8View ) precedence 10 as Boolean
+operator >=( readonly lhs as String, readonly rhs as std.Char8View ) precedence 10 as Boolean
 	return rhs.compare( lhs ) <= 0
 endoperator
 
 namespace std.numeric
-	unsafe function from_chars( view as std.Char8View, value mutable, ...args ) as std.numeric.ParseResult where std.numeric.__ParsesItself( std.refl.typeof( value ), Char8[] )
+	unsafe function from_chars( readonly view as std.Char8View, value mutable, readonly ...args ) as std.numeric.ParseResult where std.numeric.__ParsesItself( std.refl.typeof( value ), Char8[] )
 		if view.is_empty( ) then
 			return value.from_chars( Char8[0], ...args )
 		endif
 		return value.from_chars( std.sys.view( Char8, view.__Data( ), view.size( ) ), ...args )
 	endfunction
 
-	unsafe function from_chars( view as std.Char8View, value mutable, start as Int64 = 0 ) as std.numeric.ParseResult where not std.numeric.__ParsesItself( std.refl.typeof( value ), Char8[] )
+	unsafe function from_chars( readonly view as std.Char8View, value mutable, start as Int64 = 0 ) as std.numeric.ParseResult where not std.numeric.__ParsesItself( std.refl.typeof( value ), Char8[] )
 		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
 		if view.is_empty( ) then
 			return std.numeric.__FromUnits( Char8[0], value, 0 )

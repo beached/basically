@@ -24,7 +24,7 @@ declare function __FileUnmap lib "basically_runtime" alias "basically_file_unmap
 
 ' Throws an ErrorType for what failed on path, with C's errno and reason.
 ' errno is read first, as other calls can change it
-unsafe function __FileFailed( what as String, path as String )
+unsafe function __FileFailed( readonly what as String, readonly path as String )
 	var code as Int32[]
 	copy_from_handle( __ErrnoLocation( ), 1, code )
 	var reason = __StrError( code[0] )
@@ -41,7 +41,7 @@ unsafe function __TextAt( text as Handle ) as String
 endfunction
 
 ' The units as bytes, without looking at them
-unsafe function __AsBytes( units as Char8[] ) as Byte[]
+unsafe function __AsBytes( readonly units as Char8[] ) as Byte[]
 	var bytes as Byte[]
 	bytes.resize( units.size( ) )
 	if units.size( ) > 0 then
@@ -67,7 +67,7 @@ namespace std.io
 		function File( )
 		endfunction
 
-		unsafe function File( path as CStringView, mode as String )
+		unsafe function File( readonly path as CStringView, readonly mode as String )
 			Pre( not path.is_null( ), "file path cannot be null" )
 			self.path = path.to_string_lossy( )
 			file = __FOpen( path, mode )
@@ -204,7 +204,7 @@ namespace std.io
 			return units
 		endfunction
 
-		unsafe function write( text as String )
+		unsafe function write( readonly text as String )
 			if is_null( file ) then
 				precondition_violation( "file is closed" )
 			endif
@@ -214,28 +214,28 @@ namespace std.io
 		endfunction
 
 		' Writes text and a new line
-		unsafe function write_line( text as String )
+		unsafe function write_line( readonly text as String )
 			write( text )
 			write( "\n" )
 		endfunction
 
 		' Writes the text of a value, as std.io.print does, but to the file, which
 		' keeps it in its buffer
-		function print( value )
+		function print( readonly value )
 			write( std.__Text( value ) )
 		endfunction
 
 		' Writes std.format( format, ... )
-		function print( format as String const, first, ...rest )
+		function print( format as String const, readonly first, readonly ...rest )
 			write( std.__Format( "std.io.File.print", format, first, ...rest ) )
 		endfunction
 
 		' The same, followed by a new line
-		function println( value )
+		function println( readonly value )
 			write_line( std.__Text( value ) )
 		endfunction
 
-		function println( format as String const, first, ...rest )
+		function println( format as String const, readonly first, readonly ...rest )
 			write_line( std.__Format( "std.io.File.println", format, first, ...rest ) )
 		endfunction
 
@@ -245,16 +245,16 @@ namespace std.io
 		endfunction
 
 		' Writes the texts of args with sep between them, as std.io.dump does
-		function dump( sep as String const, ...args )
+		function dump( sep as String const, readonly ...args )
 			write( std.__Joined( sep, ...args ) )
 		endfunction
 
 		' The same, followed by a new line
-		function dumpln( sep as String const, ...args )
+		function dumpln( sep as String const, readonly ...args )
 			write_line( std.__Joined( sep, ...args ) )
 		endfunction
 
-		unsafe function write_bytes( bytes as Byte[] )
+		unsafe function write_bytes( readonly bytes as Byte[] )
 			if is_null( file ) then
 				precondition_violation( "file is closed" )
 			endif
@@ -285,7 +285,7 @@ namespace std.io
 		function MappedFile( )
 		endfunction
 
-		unsafe function MappedFile( path as CStringView )
+		unsafe function MappedFile( readonly path as CStringView )
 			Pre( not path.is_null( ), "file path cannot be null" )
 			file = __FileMap( path, memory, count )
 			if is_null( file ) then
@@ -359,35 +359,35 @@ namespace std.io
 			__FileFailed( "Cannot write", "standard error" )
 		endfunction
 
-		function write( text as String )
+		function write( readonly text as String )
 			if not text.__Write( number ) then
 				failed( )
 			endif
 		endfunction
 
 		' Writes text and a new line
-		function write_line( text as String )
+		function write_line( readonly text as String )
 			if not text.__WriteLine( number ) then
 				failed( )
 			endif
 		endfunction
 
 		' Writes the text of a value
-		function print( value )
+		function print( readonly value )
 			write( std.__Text( value ) )
 		endfunction
 
 		' Writes std.format( format, ... )
-		function print( format as String const, first, ...rest )
+		function print( format as String const, readonly first, readonly ...rest )
 			write( std.__Format( "std.io.StandardStream.print", format, first, ...rest ) )
 		endfunction
 
 		' The same, followed by a new line
-		function println( value )
+		function println( readonly value )
 			write_line( std.__Text( value ) )
 		endfunction
 
-		function println( format as String const, first, ...rest )
+		function println( format as String const, readonly first, readonly ...rest )
 			write_line( std.__Format( "std.io.StandardStream.println", format, first, ...rest ) )
 		endfunction
 
@@ -397,17 +397,17 @@ namespace std.io
 		endfunction
 
 		' Writes the texts of args with sep between them, as std.io.dump does
-		function dump( sep as String const, ...args )
+		function dump( sep as String const, readonly ...args )
 			write( std.__Joined( sep, ...args ) )
 		endfunction
 
 		' The same, followed by a new line
-		function dumpln( sep as String const, ...args )
+		function dumpln( sep as String const, readonly ...args )
 			write_line( std.__Joined( sep, ...args ) )
 		endfunction
 
 		' Writes the bytes exactly as they are
-		unsafe function write_bytes( bytes as Byte[] )
+		unsafe function write_bytes( readonly bytes as Byte[] )
 			if bytes.size( ) = 0 then
 				return
 			endif
@@ -436,42 +436,42 @@ namespace std.io
 	const error = std.io.StandardStream( 2 )
 
 	' Opens a file to read it from the start
-	function open_read( path as CStringView ) as std.io.File
+	function open_read( readonly path as CStringView ) as std.io.File
 		Pre( not path.is_null( ), "file path cannot be null" )
 		var f = std.io.File( path, "rb" )
 		return f
 	endfunction
 
 	' Opens a file to write, which makes it empty, or makes it if there is none
-	function open_write( path as CStringView ) as std.io.File
+	function open_write( readonly path as CStringView ) as std.io.File
 		Pre( not path.is_null( ), "file path cannot be null" )
 		var f = std.io.File( path, "wb" )
 		return f
 	endfunction
 
 	' Opens a file to write at its end, or makes it if there is none
-	function open_append( path as CStringView ) as std.io.File
+	function open_append( readonly path as CStringView ) as std.io.File
 		Pre( not path.is_null( ), "file path cannot be null" )
 		var f = std.io.File( path, "ab" )
 		return f
 	endfunction
 
 	' The whole of a file as text.  Units that are not valid UTF-8 become U+FFFD
-	function read_text( path as CStringView ) as String
+	function read_text( readonly path as CStringView ) as String
 		Pre( not path.is_null( ), "file path cannot be null" )
 		var f = std.io.open_read( path )
 		return f.read_text( )
 	endfunction
 
 	' The whole of a file, exactly as it is
-	function read_bytes( path as CStringView ) as Byte[]
+	function read_bytes( readonly path as CStringView ) as Byte[]
 		Pre( not path.is_null( ), "file path cannot be null" )
 		var f = std.io.open_read( path )
 		return f.read_bytes( )
 	endfunction
 
 	' Makes the file hold just text
-	function write_text( path as CStringView, text as String )
+	function write_text( readonly path as CStringView, readonly text as String )
 		Pre( not path.is_null( ), "file path cannot be null" )
 		var f = std.io.open_write( path )
 		f.write( text )
@@ -479,7 +479,7 @@ namespace std.io
 	endfunction
 
 	' Makes the file hold just bytes
-	function write_bytes( path as CStringView, bytes as Byte[] )
+	function write_bytes( readonly path as CStringView, readonly bytes as Byte[] )
 		Pre( not path.is_null( ), "file path cannot be null" )
 		var f = std.io.open_write( path )
 		f.write_bytes( bytes )
@@ -487,7 +487,7 @@ namespace std.io
 	endfunction
 
 	' Adds text to the end of the file
-	function append_text( path as CStringView, text as String )
+	function append_text( readonly path as CStringView, readonly text as String )
 		Pre( not path.is_null( ), "file path cannot be null" )
 		var f = std.io.open_append( path )
 		f.write( text )
@@ -495,7 +495,7 @@ namespace std.io
 	endfunction
 
 	' TRUE when the file exists and can be read
-	unsafe function file_exists( path as CStringView ) as Boolean
+	unsafe function file_exists( readonly path as CStringView ) as Boolean
 		Pre( not path.is_null( ), "file path cannot be null" )
 		var h = __FOpen( path, "rb" )
 		if is_null( h ) then
@@ -505,7 +505,7 @@ namespace std.io
 		return true
 	endfunction
 
-	unsafe function delete_file( path as CStringView )
+	unsafe function delete_file( readonly path as CStringView )
 		Pre( not path.is_null( ), "file path cannot be null" )
 		if __Remove( path ) <> 0 then
 			__FileFailed( "Cannot delete", path.to_string_lossy( ) )

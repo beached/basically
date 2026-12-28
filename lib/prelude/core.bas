@@ -2,13 +2,13 @@
 ' Parsed before user code.  As much of the language as possible is defined here,
 ' in Basically, rather than in the compiler.
 
-operator +( value ) precedence 2
+operator +( readonly value ) precedence 2
 	return value
 endoperator
 
 ' Integers wrap, as 0 - value does.  The sign of a float always flips, even for
 ' 0.0 and NaN
-operator -( value ) precedence 2
+operator -( readonly value ) precedence 2
 	__Negate( value )
 	return value
 endoperator
@@ -159,7 +159,7 @@ namespace std.sys
 	endfunction
 
 	' The same, of the first count elements of an array or fixed array
-	unsafe function view( of T )( values as T[], count as Int64 ) as T[]
+	unsafe function view( of T )( readonly values as T[], count as Int64 ) as T[]
 		Pre( count >= 0 and count <= values.size( ), "count is negative or more than the array has" )
 		var result as T[]
 		for i = 0 to count
@@ -299,7 +299,7 @@ namespace std.simd
 	' exist: index to index + lanes( value ) - 1 must be valid indices
 	declare function store intrinsic "store" ( value, values mutable, index as Int64 )
 	declare function __store_view intrinsic "store" ( value, values, index as Int64 )
-	function store( of T )( value, values as MutableView( of T ), index as Int64 )
+	function store( of T )( readonly value, readonly values as MutableView( of T ), index as Int64 )
 		std.simd.__store_view( value, values, index )
 	endfunction
 
@@ -313,7 +313,7 @@ namespace std.simd
 endnamespace
 
 ' The text of a vector, its lanes in brackets: (1.0, 2.0)
-function __VectorText( values ) as String
+function __VectorText( readonly values ) as String
 	var text = "("
 	for lane = 0 to std.simd.lanes( values )
 		if lane > 0 then
@@ -359,7 +359,7 @@ function take( value mutable )
 endfunction
 
 ' Integer exponentiation by squaring.  A negative exponent gives 0
-operator **( base, exponent ) precedence 1
+operator **( readonly base, readonly exponent ) precedence 1
 	alias Arithmetic = std.refl.typeof( base )
 	if exponent < 0 then
 		return Arithmetic()
@@ -379,7 +379,7 @@ operator **( base, exponent ) precedence 1
 	endloop
 endoperator
 
-operator <=>( lhs, rhs ) precedence 9 as Int32
+operator <=>( readonly lhs, readonly rhs ) precedence 9 as Int32
 	if lhs < rhs then
 		return -1
 	elseif rhs < lhs then
@@ -388,87 +388,87 @@ operator <=>( lhs, rhs ) precedence 9 as Int32
 	return 0
 endoperator
 
-operator cmp( lhs, rhs ) precedence 9 as Int32
+operator cmp( readonly lhs, readonly rhs ) precedence 9 as Int32
 	return lhs <=> rhs
 endoperator
 
 ' Compound assignment operators.  The typed ( of T ) overloads let an untyped
 ' literal on the right take lhs's type (e.g. UInt8 += 5); the untyped overloads
 ' handle mixed-type operations (e.g. String += Char, or user operators)
-operator +=( of T )( lhs as T mutable, rhs as T ) precedence 15
+operator +=( of T )( lhs as T mutable, readonly rhs as T ) precedence 15
 	lhs = lhs + rhs
 endoperator
-operator +=( lhs mutable, rhs ) precedence 15
+operator +=( lhs mutable, readonly rhs ) precedence 15
 	lhs = lhs + rhs
 endoperator
 
-operator -=( of T )( lhs as T mutable, rhs as T ) precedence 15
+operator -=( of T )( lhs as T mutable, readonly rhs as T ) precedence 15
 	lhs = lhs - rhs
 endoperator
-operator -=( lhs mutable, rhs ) precedence 15
+operator -=( lhs mutable, readonly rhs ) precedence 15
 	lhs = lhs - rhs
 endoperator
 
-operator *=( of T )( lhs as T mutable, rhs as T ) precedence 15
+operator *=( of T )( lhs as T mutable, readonly rhs as T ) precedence 15
 	lhs = lhs * rhs
 endoperator
-operator *=( lhs mutable, rhs ) precedence 15
+operator *=( lhs mutable, readonly rhs ) precedence 15
 	lhs = lhs * rhs
 endoperator
 
-operator /=( of T )( lhs as T mutable, rhs as T ) precedence 15
+operator /=( of T )( lhs as T mutable, readonly rhs as T ) precedence 15
 	lhs = lhs / rhs
 endoperator
-operator /=( lhs mutable, rhs ) precedence 15
+operator /=( lhs mutable, readonly rhs ) precedence 15
 	lhs = lhs / rhs
 endoperator
 
-operator %=( of T )( lhs as T mutable, rhs as T ) precedence 15
+operator %=( of T )( lhs as T mutable, readonly rhs as T ) precedence 15
 	lhs = lhs % rhs
 endoperator
-operator %=( lhs mutable, rhs ) precedence 15
+operator %=( lhs mutable, readonly rhs ) precedence 15
 	lhs = lhs % rhs
 endoperator
 
-operator **=( of T )( lhs as T mutable, rhs as T ) precedence 15
+operator **=( of T )( lhs as T mutable, readonly rhs as T ) precedence 15
 	lhs = lhs ** rhs
 endoperator
-operator **=( lhs mutable, rhs ) precedence 15
+operator **=( lhs mutable, readonly rhs ) precedence 15
 	lhs = lhs ** rhs
 endoperator
 
-operator <<=( of T )( lhs as T mutable, rhs as T ) precedence 15
+operator <<=( of T )( lhs as T mutable, readonly rhs as T ) precedence 15
 	lhs = lhs << rhs
 endoperator
-operator <<=( lhs mutable, rhs ) precedence 15
+operator <<=( lhs mutable, readonly rhs ) precedence 15
 	lhs = lhs << rhs
 endoperator
 
-operator >>=( of T )( lhs as T mutable, rhs as T ) precedence 15
+operator >>=( of T )( lhs as T mutable, readonly rhs as T ) precedence 15
 	lhs = lhs >> rhs
 endoperator
-operator >>=( lhs mutable, rhs ) precedence 15
+operator >>=( lhs mutable, readonly rhs ) precedence 15
 	lhs = lhs >> rhs
 endoperator
 
-operator &=( of T )( lhs as T mutable, rhs as T ) precedence 15
+operator &=( of T )( lhs as T mutable, readonly rhs as T ) precedence 15
 	lhs = lhs & rhs
 endoperator
-operator &=( lhs mutable, rhs ) precedence 15
+operator &=( lhs mutable, readonly rhs ) precedence 15
 	lhs = lhs & rhs
 endoperator
 
-operator ^=( of T )( lhs as T mutable, rhs as T ) precedence 15
+operator ^=( of T )( lhs as T mutable, readonly rhs as T ) precedence 15
 	lhs = lhs ^ rhs
 endoperator
-operator ^=( lhs mutable, rhs ) precedence 15
+operator ^=( lhs mutable, readonly rhs ) precedence 15
 	lhs = lhs ^ rhs
 endoperator
 
-operator |=( of T )( lhs as T mutable, rhs as T ) precedence 15
+operator |=( of T )( lhs as T mutable, readonly rhs as T ) precedence 15
 	lhs = lhs | rhs
 endoperator
-operator |=( lhs mutable, rhs ) precedence 15
+operator |=( lhs mutable, readonly rhs ) precedence 15
 	lhs = lhs | rhs
 endoperator
 
@@ -508,7 +508,7 @@ declare function div_overflows intrinsic "div_overflows" ( lhs, rhs ) as Boolean
 ' FOR loop support.  FOR i = first TO bound STEP increment runs while i has
 ' not reached bound, which is exclusive in both directions.  A negative
 ' increment counts down.  An increment of 0 is a precondition violation
-function __WithinBoundary( counter, bound, increment ) as Boolean
+function __WithinBoundary( readonly counter, readonly bound, readonly increment ) as Boolean
 	if increment = 0 then
 		precondition_violation( "STEP of a FOR is 0" )
 	endif
@@ -520,7 +520,7 @@ endfunction
 
 ' Compare before stepping.  If bound - increment saturates, every counter
 ' reaches or passes the bound in that direction.  Only add when strictly short.
-function __CrossesBoundary( counter, bound, increment ) as Boolean
+function __CrossesBoundary( readonly counter, readonly bound, readonly increment ) as Boolean
 	if increment = 0 then
 		precondition_violation( "STEP of a FOR is 0" )
 	endif

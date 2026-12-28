@@ -21,7 +21,7 @@ const batch = 5
 ' The 8 pixels at cr + ci * i, the first in the highest bit.  Pixels that
 ' escape never come back, so testing them at the end is enough
 function Pixels( cr as simd.Float64x8, ci as Float64, checkEscape as Boolean const ) as Byte
-	var ci_v = simd.Float64x8( ci )
+	readonly var ci_v = simd.Float64x8( ci )
 	var zr = cr
 	var zi = ci_v
 	var rr = zr * zr
@@ -46,13 +46,13 @@ function Pixels( cr as simd.Float64x8, ci as Float64, checkEscape as Boolean con
 	return simd.bits( rr + ii <= 4.0 ) as UInt8 as Byte
 endfunction
 
-function Row( y as Int64, scale as Float64, xs as simd.Float64x8[], row as MutableView( of Byte[] ) )
+function Row( y as Int64, scale as Float64, readonly xs as simd.Float64x8[], row as MutableView( of Byte[] ) )
 	Pre( row.size( ) = xs.size( ) )
-	var ci = y as Float64 * scale - 1.0
+	readonly var ci = y as Float64 * scale - 1.0
 	' Skip early escape tests when the previous byte had pixels in the set
 	var checkEscape = true
 	for n = 0 to row.size( )
-		var cr = xs[n]
+		readonly var cr = xs[n]
 		var pixels as Byte
 		if checkEscape then
 			pixels = Pixels( cr, ci, true )
@@ -64,9 +64,9 @@ function Row( y as Int64, scale as Float64, xs as simd.Float64x8[], row as Mutab
 	next
 endfunction
 
-function Rows( first as Int64, scale as Float64, xs as simd.Float64x8[], block as MutableView( of Byte[] ) )
-	var width = xs.size( )
-	var count = block.size( ) / width
+function Rows( first as Int64, scale as Float64, readonly xs as simd.Float64x8[], block as MutableView( of Byte[] ) )
+	readonly var width = xs.size( )
+	readonly var count = block.size( ) / width
 	for n = 0 to count
 		Row( first + n, scale, xs, block.mutable_view( n * width, width ) )
 	next
@@ -75,7 +75,7 @@ endfunction
 function Main( args as String[] ) as Int32
 	var size = 200
 	if args.size( ) > 1 then
-		var parsed = std.numeric.from_chars( args[1], size )
+		readonly var parsed = std.numeric.from_chars( args[1], size )
 		if not parsed.ok( ) or parsed.count <> args[1].size( ) then
 			size = 0
 		endif
@@ -86,14 +86,14 @@ function Main( args as String[] ) as Int32
 	endif
 
 	' Lane 0 is the low bit of simd.bits, but PBM puts the leftmost pixel in the high bit
-	var lanes = simd.Float64x8( 7.0, 6.0, 5.0, 4.0, 3.0, 2.0, 1.0, 0.0 )
-	var scale = 2.0 / size as Float64
+	readonly var lanes = simd.Float64x8( 7.0, 6.0, 5.0, 4.0, 3.0, 2.0, 1.0, 0.0 )
+	readonly var scale = 2.0 / size as Float64
 	var xs = simd.Float64x8[( size + 7 ) / 8]
 	for n = 0 to xs.size( )
 		xs[n] = ( lanes + ( n * 8 ) as Float64 ) * scale - 1.5
 	next
 
-	var width = xs.size( )
+	readonly var width = xs.size( )
 	var image = Byte[size * width]
 	' the compiler cannot tell the image is always fully written in the parallel loop
 	std.optimization.will_write_promise( image, 0, image.size( ) )

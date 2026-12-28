@@ -674,17 +674,18 @@ namespace daw::basically::check::detail {
 					}
 					// A parameter whose type was worked out from the argument is a
 					// worse match than one declared with the type, but better than
-					// an untyped one.  T[] is better than T
+					// one the argument has to be converted for, and than an
+					// untyped one.  T[] is better than T
 					auto const at_most = [&] {
 						switch( param->deduced ) {
 						case ast::Deduced::No:
-							return 8;
+							return 16;
 						case ast::Deduced::Part:
-							return 3;
+							return 6;
 						case ast::Deduced::Whole:
-							return 2;
+							return 4;
 						}
-						return 8;
+						return 16;
 					}( );
 					if( param->checked_type == arg_types[n] ) {
 						score += at_most;
@@ -693,10 +694,15 @@ namespace daw::basically::check::detail {
 					           implicitly_convertible( arg_types[n],
 					                                   param->checked_type ) or
 					           literal_can_be( *args[n], arg_types[n], param->checked_type ) ) {
-						score += std::min( at_most, 4 );
+						// A literal and a view are not conversions, so they rank above
+						// an exact generic match, which widening ranks below
+						bool const widened = param->deduced == ast::Deduced::No and
+						                     not literal_can_be( *args[n], arg_types[n], param->checked_type ) and
+						                     not views_as( arg_types[n], param->checked_type );
+						score += widened ? 3 : std::min( at_most, 8 );
 					} else if( not param->is_mutable and param->deduced == ast::Deduced::No and
 					           can_user_implicitly_convert( arg_types[n], param->checked_type ) ) {
-						score += 1;
+						score += 2;
 					} else {
 						score = -1;
 					}

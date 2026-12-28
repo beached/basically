@@ -33,41 +33,41 @@ namespace std.numeric
 	' locale is never used.  value is only changed when there is a number that
 	' fits its type.  A start past the end is a precondition violation.  For
 	' integers, base is 2 to 36 (default 10)
-	function from_chars( of T )( text as String, value as T mutable, start as Int64 = 0 ) as std.numeric.ParseResult where T is Float64 or T is Float32
+	function from_chars( of T )( readonly text as String, value as T mutable, start as Int64 = 0 ) as std.numeric.ParseResult where T is Float64 or T is Float32
 		Pre( start >= 0 and start <= text.size( ), "start {} out of range for size {}", start, text.size( ) )
 		return text.__FromChars( value, start )
 	endfunction
 
-	function from_chars( of T )( text as String, value as T mutable, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.ParseResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
+	function from_chars( of T )( readonly text as String, value as T mutable, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.ParseResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
 		Pre( start >= 0 and start <= text.size( ), "start {} out of range for size {}", start, text.size( ) )
 		Pre( base >= 2 and base <= 36, "base {} out of range (2 to 36)", base )
 		return text.__FromChars( value, start, base )
 	endfunction
 
-	function from_chars( of T )( units as Char8[], value as T mutable, start as Int64 = 0 ) as std.numeric.ParseResult where T is Float64 or T is Float32
+	function from_chars( of T )( readonly units as Char8[], value as T mutable, start as Int64 = 0 ) as std.numeric.ParseResult where T is Float64 or T is Float32
 		Pre( start >= 0 and start <= units.size( ), "start {} out of range for size {}", start, units.size( ) )
 		return std.numeric.__FromUnits( units, value, start )
 	endfunction
 
-	function from_chars( of T )( units as Char8[], value as T mutable, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.ParseResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
+	function from_chars( of T )( readonly units as Char8[], value as T mutable, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.ParseResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
 		Pre( start >= 0 and start <= units.size( ), "start {} out of range for size {}", start, units.size( ) )
 		Pre( base >= 2 and base <= 36, "base {} out of range (2 to 36)", base )
 		return std.numeric.__FromUnits( units, value, start, base )
 	endfunction
 
 	' The bytes are ASCII text
-	function from_chars( of T )( bytes as Byte[], value as T mutable, start as Int64 = 0 ) as std.numeric.ParseResult where T is Float64 or T is Float32
+	function from_chars( of T )( readonly bytes as Byte[], value as T mutable, start as Int64 = 0 ) as std.numeric.ParseResult where T is Float64 or T is Float32
 		Pre( start >= 0 and start <= bytes.size( ), "start {} out of range for size {}", start, bytes.size( ) )
 		return std.numeric.__FromUnits( bytes, value, start )
 	endfunction
 
-	function from_chars( of T )( bytes as Byte[], value as T mutable, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.ParseResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
+	function from_chars( of T )( readonly bytes as Byte[], value as T mutable, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.ParseResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
 		Pre( start >= 0 and start <= bytes.size( ), "start {} out of range for size {}", start, bytes.size( ) )
 		Pre( base >= 2 and base <= 36, "base {} out of range (2 to 36)", base )
 		return std.numeric.__FromUnits( bytes, value, start, base )
 	endfunction
 
-	unsafe function from_chars( of T )( view as View( of Char8[] ), value as T mutable, start as Int64 = 0 ) as std.numeric.ParseResult where T is Float64 or T is Float32
+	unsafe function from_chars( of T )( readonly view as View( of Char8[] ), value as T mutable, start as Int64 = 0 ) as std.numeric.ParseResult where T is Float64 or T is Float32
 		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
 		if view.is_empty( ) then
 			return std.numeric.__FromUnits( Char8[0], value, 0 )
@@ -75,7 +75,7 @@ namespace std.numeric
 		return std.numeric.__FromUnits( std.sys.view( Char8, view.__Data( ), view.size( ) ), value, start )
 	endfunction
 
-	unsafe function from_chars( of T )( view as View( of Char8[] ), value as T mutable, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.ParseResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
+	unsafe function from_chars( of T )( readonly view as View( of Char8[] ), value as T mutable, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.ParseResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
 		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
 		Pre( base >= 2 and base <= 36, "base {} out of range (2 to 36)", base )
 		if view.is_empty( ) then
@@ -84,7 +84,7 @@ namespace std.numeric
 		return std.numeric.__FromUnits( std.sys.view( Char8, view.__Data( ), view.size( ) ), value, start, base )
 	endfunction
 
-	unsafe function from_chars( of T )( view as MutableView( of Char8[] ), value as T mutable, start as Int64 = 0 ) as std.numeric.ParseResult where T is Float64 or T is Float32
+	unsafe function from_chars( of T )( readonly view as MutableView( of Char8[] ), value as T mutable, start as Int64 = 0 ) as std.numeric.ParseResult where T is Float64 or T is Float32
 		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
 		if view.is_empty( ) then
 			return std.numeric.__FromUnits( Char8[0], value, 0 )
@@ -92,7 +92,7 @@ namespace std.numeric
 		return std.numeric.__FromUnits( std.sys.view( Char8, view.__Data( ), view.size( ) ), value, start )
 	endfunction
 
-	unsafe function from_chars( of T )( view as MutableView( of Char8[] ), value as T mutable, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.ParseResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
+	unsafe function from_chars( of T )( readonly view as MutableView( of Char8[] ), value as T mutable, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.ParseResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
 		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
 		Pre( base >= 2 and base <= 36, "base {} out of range (2 to 36)", base )
 		if view.is_empty( ) then
@@ -101,7 +101,7 @@ namespace std.numeric
 		return std.numeric.__FromUnits( std.sys.view( Char8, view.__Data( ), view.size( ) ), value, start, base )
 	endfunction
 
-	unsafe function from_chars( of T )( view as View( of Byte[] ), value as T mutable, start as Int64 = 0 ) as std.numeric.ParseResult where T is Float64 or T is Float32
+	unsafe function from_chars( of T )( readonly view as View( of Byte[] ), value as T mutable, start as Int64 = 0 ) as std.numeric.ParseResult where T is Float64 or T is Float32
 		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
 		if view.is_empty( ) then
 			return std.numeric.__FromUnits( Byte[0], value, 0 )
@@ -109,7 +109,7 @@ namespace std.numeric
 		return std.numeric.__FromUnits( std.sys.view( Byte, view.__Data( ), view.size( ) ), value, start )
 	endfunction
 
-	unsafe function from_chars( of T )( view as View( of Byte[] ), value as T mutable, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.ParseResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
+	unsafe function from_chars( of T )( readonly view as View( of Byte[] ), value as T mutable, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.ParseResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
 		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
 		Pre( base >= 2 and base <= 36, "base {} out of range (2 to 36)", base )
 		if view.is_empty( ) then
@@ -118,7 +118,7 @@ namespace std.numeric
 		return std.numeric.__FromUnits( std.sys.view( Byte, view.__Data( ), view.size( ) ), value, start, base )
 	endfunction
 
-	unsafe function from_chars( of T )( view as MutableView( of Byte[] ), value as T mutable, start as Int64 = 0 ) as std.numeric.ParseResult where T is Float64 or T is Float32
+	unsafe function from_chars( of T )( readonly view as MutableView( of Byte[] ), value as T mutable, start as Int64 = 0 ) as std.numeric.ParseResult where T is Float64 or T is Float32
 		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
 		if view.is_empty( ) then
 			return std.numeric.__FromUnits( Byte[0], value, 0 )
@@ -126,7 +126,7 @@ namespace std.numeric
 		return std.numeric.__FromUnits( std.sys.view( Byte, view.__Data( ), view.size( ) ), value, start )
 	endfunction
 
-	unsafe function from_chars( of T )( view as MutableView( of Byte[] ), value as T mutable, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.ParseResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
+	unsafe function from_chars( of T )( readonly view as MutableView( of Byte[] ), value as T mutable, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.ParseResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
 		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
 		Pre( base >= 2 and base <= 36, "base {} out of range (2 to 36)", base )
 		if view.is_empty( ) then
@@ -148,81 +148,81 @@ namespace std.numeric
 		return std.refl.valid( std.refl.value( T ).from_chars( std.refl.value( U ) ) ) and std.refl.valid( std.refl.value( T ).from_chars( std.refl.value( U ), 0 ) )
 	endfunction
 
-	function from_chars( text as String, value mutable ) as std.numeric.ParseResult where std.numeric.__ParsesItself( std.refl.typeof( value ), Char8[] )
+	function from_chars( readonly text as String, value mutable ) as std.numeric.ParseResult where std.numeric.__ParsesItself( std.refl.typeof( value ), Char8[] )
 		return text.__FromCharsHook( value, 0 )
 	endfunction
 
 	' start is in Chars
-	function from_chars( text as String, value mutable, start as Int64, ...args ) as std.numeric.ParseResult where std.numeric.__ParsesItself( std.refl.typeof( value ), Char8[] )
+	function from_chars( readonly text as String, value mutable, start as Int64, readonly ...args ) as std.numeric.ParseResult where std.numeric.__ParsesItself( std.refl.typeof( value ), Char8[] )
 		return text.__FromCharsHook( value, start, ...args )
 	endfunction
 
-	function from_chars( units as Char8[], value mutable, ...args ) as std.numeric.ParseResult where std.numeric.__ParsesItself( std.refl.typeof( value ), Char8[] )
+	function from_chars( readonly units as Char8[], value mutable, readonly ...args ) as std.numeric.ParseResult where std.numeric.__ParsesItself( std.refl.typeof( value ), Char8[] )
 		return value.from_chars( units, ...args )
 	endfunction
 
-	function from_chars( bytes as Byte[], value mutable, ...args ) as std.numeric.ParseResult where std.numeric.__ParsesItself( std.refl.typeof( value ), Byte[] )
+	function from_chars( readonly bytes as Byte[], value mutable, readonly ...args ) as std.numeric.ParseResult where std.numeric.__ParsesItself( std.refl.typeof( value ), Byte[] )
 		return value.from_chars( bytes, ...args )
 	endfunction
 
-	unsafe function from_chars( view as View( of Char8[] ), value mutable, ...args ) as std.numeric.ParseResult where std.numeric.__ParsesItself( std.refl.typeof( value ), Char8[] )
+	unsafe function from_chars( readonly view as View( of Char8[] ), value mutable, readonly ...args ) as std.numeric.ParseResult where std.numeric.__ParsesItself( std.refl.typeof( value ), Char8[] )
 		if view.is_empty( ) then
 			return value.from_chars( Char8[0], ...args )
 		endif
 		return value.from_chars( std.sys.view( Char8, view.__Data( ), view.size( ) ), ...args )
 	endfunction
 
-	unsafe function from_chars( view as MutableView( of Char8[] ), value mutable, ...args ) as std.numeric.ParseResult where std.numeric.__ParsesItself( std.refl.typeof( value ), Char8[] )
+	unsafe function from_chars( readonly view as MutableView( of Char8[] ), value mutable, ...args ) as std.numeric.ParseResult where std.numeric.__ParsesItself( std.refl.typeof( value ), Char8[] )
 		if view.is_empty( ) then
 			return value.from_chars( Char8[0], ...args )
 		endif
 		return value.from_chars( std.sys.view( Char8, view.__Data( ), view.size( ) ), ...args )
 	endfunction
 
-	unsafe function from_chars( view as View( of Byte[] ), value mutable, ...args ) as std.numeric.ParseResult where std.numeric.__ParsesItself( std.refl.typeof( value ), Byte[] )
+	unsafe function from_chars( readonly view as View( of Byte[] ), value mutable, ...args ) as std.numeric.ParseResult where std.numeric.__ParsesItself( std.refl.typeof( value ), Byte[] )
 		if view.is_empty( ) then
 			return value.from_chars( Byte[0], ...args )
 		endif
 		return value.from_chars( std.sys.view( Byte, view.__Data( ), view.size( ) ), ...args )
 	endfunction
 
-	unsafe function from_chars( view as MutableView( of Byte[] ), value mutable, ...args ) as std.numeric.ParseResult where std.numeric.__ParsesItself( std.refl.typeof( value ), Byte[] )
+	unsafe function from_chars( readonly view as MutableView( of Byte[] ), value mutable, ...args ) as std.numeric.ParseResult where std.numeric.__ParsesItself( std.refl.typeof( value ), Byte[] )
 		if view.is_empty( ) then
 			return value.from_chars( Byte[0], ...args )
 		endif
 		return value.from_chars( std.sys.view( Byte, view.__Data( ), view.size( ) ), ...args )
 	endfunction
 
-	function to_chars( units as Char8[] mutable, value, ...args ) as std.numeric.FormatResult where std.refl.valid( value.to_chars( units ) ) and std.refl.valid( value.to_chars( units, 0 ) )
+	function to_chars( units as Char8[] mutable, value, readonly ...args ) as std.numeric.FormatResult where std.refl.valid( value.to_chars( units ) ) and std.refl.valid( value.to_chars( units, 0 ) )
 		return value.to_chars( units, ...args )
 	endfunction
 
-	function to_chars( bytes as Byte[] mutable, value, ...args ) as std.numeric.FormatResult where std.refl.valid( value.to_chars( bytes ) ) and std.refl.valid( value.to_chars( bytes, 0 ) )
+	function to_chars( bytes as Byte[] mutable, value, readonly ...args ) as std.numeric.FormatResult where std.refl.valid( value.to_chars( bytes ) ) and std.refl.valid( value.to_chars( bytes, 0 ) )
 		return value.to_chars( bytes, ...args )
 	endfunction
 
-	function to_chars( view as MutableView( of Char8[] ), value, ...args ) as std.numeric.FormatResult where std.refl.valid( value.to_chars( view ) ) and std.refl.valid( value.to_chars( view, 0 ) )
+	function to_chars( view as MutableView( of Char8[] ), value, readonly ...args ) as std.numeric.FormatResult where std.refl.valid( value.to_chars( view ) ) and std.refl.valid( value.to_chars( view, 0 ) )
 		return value.to_chars( view, ...args )
 	endfunction
 
-	function to_chars( view as MutableView( of Byte[] ), value, ...args ) as std.numeric.FormatResult where std.refl.valid( value.to_chars( view ) ) and std.refl.valid( value.to_chars( view, 0 ) )
+	function to_chars( readonly view as MutableView( of Byte[] ), value, ...args ) as std.numeric.FormatResult where std.refl.valid( value.to_chars( view ) ) and std.refl.valid( value.to_chars( view, 0 ) )
 		return value.to_chars( view, ...args )
 	endfunction
 
-	function __RefuseHook( name as String, type_name as String ) as Boolean
+	function __RefuseHook( readonly name as String, readonly type_name as String ) as Boolean
 		std.compile_error( "std.numeric." + name + " needs " + type_name + "." + name + " to work as " + name + "( units ) and as " + name + "( units, start ).  Give start a default value" )
 		return true
 	endfunction
 
 	' A class with only one of the two ways to call its method is told what is
 	' missing
-	function from_chars( input, value mutable, ...args ) as std.numeric.ParseResult where ( std.refl.valid( value.from_chars( Char8[0] ) ) or std.refl.valid( value.from_chars( Char8[0], 0 ) ) ) and not std.numeric.__ParsesItself( std.refl.typeof( value ), Char8[] )
+	function from_chars( readonly input, value mutable, readonly ...args ) as std.numeric.ParseResult where ( std.refl.valid( value.from_chars( Char8[0] ) ) or std.refl.valid( value.from_chars( Char8[0], 0 ) ) ) and not std.numeric.__ParsesItself( std.refl.typeof( value ), Char8[] )
 		alias Kind = std.refl.typeof( value )
 		const refused = std.numeric.__RefuseHook( "from_chars", std.refl.typename( Kind ) )
 		return std.numeric.ParseResult( )
 	endfunction
 
-	function to_chars( units mutable, value, ...args ) as std.numeric.FormatResult where ( std.refl.valid( value.to_chars( units ) ) or std.refl.valid( value.to_chars( units, 0 ) ) ) and not ( std.refl.valid( value.to_chars( units ) ) and std.refl.valid( value.to_chars( units, 0 ) ) )
+	function to_chars( units mutable, readonly value, readonly ...args ) as std.numeric.FormatResult where ( std.refl.valid( value.to_chars( units ) ) or std.refl.valid( value.to_chars( units, 0 ) ) ) and not ( std.refl.valid( value.to_chars( units ) ) and std.refl.valid( value.to_chars( units, 0 ) ) )
 		alias Kind = std.refl.typeof( value )
 		const refused = std.numeric.__RefuseHook( "to_chars", std.refl.typename( Kind ) )
 		return std.numeric.FormatResult( 0, std.numeric.FormatResult.buffer_too_small )
@@ -235,24 +235,24 @@ namespace std.numeric
 	endfunction
 
 	' units is a Char8[] or a Byte[]
-	function __FromUnits( units, value mutable, start as Int64, base as Int64 = 10 ) as std.numeric.ParseResult
+	function __FromUnits( readonly units, value mutable, start as Int64, base as Int64 = 10 ) as std.numeric.ParseResult
 		Pre( start >= 0 and start <= units.size( ), "start {} out of range for size {}", start, units.size( ) )
 		return std.numeric.__ParseNumber( units, value, start, base )
 	endfunction
 
-	unsafe function __ParseNumber( units as Char8[], value as Float64 mutable, start as Int64, base as Int64 = 10 ) as std.numeric.ParseResult
+	unsafe function __ParseNumber( readonly units as Char8[], value as Float64 mutable, start as Int64, base as Int64 = 10 ) as std.numeric.ParseResult
 		return std.__from_chars_fp.parse_float( std.sys.handle_of( units ), units.size( ), start, value )
 	endfunction
 
-	unsafe function __ParseNumber( units as Char8[], value as Float32 mutable, start as Int64, base as Int64 = 10 ) as std.numeric.ParseResult
+	unsafe function __ParseNumber( readonly units as Char8[], value as Float32 mutable, start as Int64, base as Int64 = 10 ) as std.numeric.ParseResult
 		return std.__from_chars_fp.parse_float( std.sys.handle_of( units ), units.size( ), start, value )
 	endfunction
 
-	unsafe function __ParseNumber( units as Byte[], value as Float64 mutable, start as Int64, base as Int64 = 10 ) as std.numeric.ParseResult
+	unsafe function __ParseNumber( readonly units as Byte[], value as Float64 mutable, start as Int64, base as Int64 = 10 ) as std.numeric.ParseResult
 		return std.__from_chars_fp.parse_float( std.sys.handle_of( units ), units.size( ), start, value )
 	endfunction
 
-	unsafe function __ParseNumber( units as Byte[], value as Float32 mutable, start as Int64, base as Int64 = 10 ) as std.numeric.ParseResult
+	unsafe function __ParseNumber( readonly units as Byte[], value as Float32 mutable, start as Int64, base as Int64 = 10 ) as std.numeric.ParseResult
 		return std.__from_chars_fp.parse_float( std.sys.handle_of( units ), units.size( ), start, value )
 	endfunction
 
@@ -369,7 +369,7 @@ namespace std.numeric
 	endfunction
 
 	' Integers
-	unsafe function __ParseNumber( units, value mutable, start as Int64, base as Int64 = 10 ) as std.numeric.ParseResult
+	unsafe function __ParseNumber( readonly units, value mutable, start as Int64, base as Int64 = 10 ) as std.numeric.ParseResult
 		alias Kind = std.refl.typeof( value )
 		var size = units.size( )
 		var raw = std.sys.handle_of( units )
@@ -911,7 +911,7 @@ namespace std.numeric
 		return std.numeric.__WriteUInt64Handle( dst, limit, false, value as UInt64, base )
 	endfunction
 
-	unsafe function __WriteIntHandle( of T )( dst as Handle, limit as Int64, value as T, base as Int64 ) as std.numeric.FormatResult where T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64
+	unsafe function __WriteIntHandle( of T )( dst as Handle, limit as Int64, readonly value as T, base as Int64 ) as std.numeric.FormatResult where T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64
 		return std.numeric.__WriteUInt64Handle( dst, limit, false, value as UInt64, base )
 	endfunction
 
@@ -926,40 +926,40 @@ namespace std.numeric
 		return std.numeric.__WriteUInt128Handle( dst, limit, false, value, base )
 	endfunction
 
-	unsafe function to_chars( of T )( units as Char8[] mutable, value as T, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.FormatResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
+	unsafe function to_chars( of T )( units as Char8[] mutable, readonly value as T, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.FormatResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
 		Pre( start >= 0 and start <= units.size( ), "start {} out of range for size {}", start, units.size( ) )
 		Pre( base >= 2 and base <= 36, "base {} out of range (2 to 36)", base )
 		return std.numeric.__WriteIntHandle( std.sys.offset( std.sys.handle_to( units ), start ), units.size( ) - start, value, base )
 	endfunction
 
-	unsafe function to_chars( of T )( bytes as Byte[] mutable, value as T, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.FormatResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
+	unsafe function to_chars( of T )( bytes as Byte[] mutable, readonly value as T, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.FormatResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
 		Pre( start >= 0 and start <= bytes.size( ), "start {} out of range for size {}", start, bytes.size( ) )
 		Pre( base >= 2 and base <= 36, "base {} out of range (2 to 36)", base )
 		return std.numeric.__WriteIntHandle( std.sys.offset( std.sys.handle_to( bytes ), start ), bytes.size( ) - start, value, base )
 	endfunction
 
 	' MutableView overloads (Char8[] and Byte[])
-	unsafe function to_chars( view as MutableView( of Char8[] ), value as Float64, start as Int64 = 0 ) as std.numeric.FormatResult
+	unsafe function to_chars( readonly view as MutableView( of Char8[] ), value as Float64, start as Int64 = 0 ) as std.numeric.FormatResult
 		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
 		return std.numeric.__WriteDoubleShortestGenHandle( std.sys.offset( view.__Data( ), start ), view.size( ) - start, value )
 	endfunction
 
-	unsafe function to_chars( view as MutableView( of Char8[] ), value as Float32, start as Int64 = 0 ) as std.numeric.FormatResult
+	unsafe function to_chars( readonly view as MutableView( of Char8[] ), value as Float32, start as Int64 = 0 ) as std.numeric.FormatResult
 		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
 		return std.numeric.__WriteFloatShortestGenHandle( std.sys.offset( view.__Data( ), start ), view.size( ) - start, value )
 	endfunction
 
-	unsafe function to_chars( view as MutableView( of Byte[] ), value as Float64, start as Int64 = 0 ) as std.numeric.FormatResult
+	unsafe function to_chars( readonly view as MutableView( of Byte[] ), value as Float64, start as Int64 = 0 ) as std.numeric.FormatResult
 		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
 		return std.numeric.__WriteDoubleShortestGenHandle( std.sys.offset( view.__Data( ), start ), view.size( ) - start, value )
 	endfunction
 
-	unsafe function to_chars( view as MutableView( of Byte[] ), value as Float32, start as Int64 = 0 ) as std.numeric.FormatResult
+	unsafe function to_chars( readonly view as MutableView( of Byte[] ), value as Float32, start as Int64 = 0 ) as std.numeric.FormatResult
 		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
 		return std.numeric.__WriteFloatShortestGenHandle( std.sys.offset( view.__Data( ), start ), view.size( ) - start, value )
 	endfunction
 
-	unsafe function to_chars( view as MutableView( of Char8[] ), value as Float64, format as std.numeric.CharsFormat, precision as Int64 = -1, start as Int64 = 0 ) as std.numeric.FormatResult
+	unsafe function to_chars( readonly view as MutableView( of Char8[] ), value as Float64, format as std.numeric.CharsFormat, precision as Int64 = -1, start as Int64 = 0 ) as std.numeric.FormatResult
 		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
 		var limit = view.size( ) - start
 		var n = std.__zmij.write_double_to_handle( std.sys.offset( view.__Data( ), start ), limit, value, std.numeric.__FormatKind( format ), precision )
@@ -969,7 +969,7 @@ namespace std.numeric
 		return std.numeric.FormatResult( n, std.numeric.FormatResult.written )
 	endfunction
 
-	unsafe function to_chars( view as MutableView( of Char8[] ), value as Float32, format as std.numeric.CharsFormat, precision as Int64 = -1, start as Int64 = 0 ) as std.numeric.FormatResult
+	unsafe function to_chars( readonly view as MutableView( of Char8[] ), value as Float32, format as std.numeric.CharsFormat, precision as Int64 = -1, start as Int64 = 0 ) as std.numeric.FormatResult
 		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
 		var limit = view.size( ) - start
 		var n = std.__zmij.write_float_to_handle( std.sys.offset( view.__Data( ), start ), limit, value, std.numeric.__FormatKind( format ), precision )
@@ -979,7 +979,7 @@ namespace std.numeric
 		return std.numeric.FormatResult( n, std.numeric.FormatResult.written )
 	endfunction
 
-	unsafe function to_chars( view as MutableView( of Byte[] ), value as Float64, format as std.numeric.CharsFormat, precision as Int64 = -1, start as Int64 = 0 ) as std.numeric.FormatResult
+	unsafe function to_chars( readonly view as MutableView( of Byte[] ), value as Float64, format as std.numeric.CharsFormat, precision as Int64 = -1, start as Int64 = 0 ) as std.numeric.FormatResult
 		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
 		var limit = view.size( ) - start
 		var n = std.__zmij.write_double_to_handle( std.sys.offset( view.__Data( ), start ), limit, value, std.numeric.__FormatKind( format ), precision )
@@ -989,7 +989,7 @@ namespace std.numeric
 		return std.numeric.FormatResult( n, std.numeric.FormatResult.written )
 	endfunction
 
-	unsafe function to_chars( view as MutableView( of Byte[] ), value as Float32, format as std.numeric.CharsFormat, precision as Int64 = -1, start as Int64 = 0 ) as std.numeric.FormatResult
+	unsafe function to_chars( readonly view as MutableView( of Byte[] ), value as Float32, format as std.numeric.CharsFormat, precision as Int64 = -1, start as Int64 = 0 ) as std.numeric.FormatResult
 		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
 		var limit = view.size( ) - start
 		var n = std.__zmij.write_float_to_handle( std.sys.offset( view.__Data( ), start ), limit, value, std.numeric.__FormatKind( format ), precision )
@@ -999,13 +999,13 @@ namespace std.numeric
 		return std.numeric.FormatResult( n, std.numeric.FormatResult.written )
 	endfunction
 
-	unsafe function to_chars( of T )( view as MutableView( of Char8[] ), value as T, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.FormatResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
+	unsafe function to_chars( of T )( readonly view as MutableView( of Char8[] ), readonly value as T, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.FormatResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
 		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
 		Pre( base >= 2 and base <= 36, "base {} out of range (2 to 36)", base )
 		return std.numeric.__WriteIntHandle( std.sys.offset( view.__Data( ), start ), view.size( ) - start, value, base )
 	endfunction
 
-	unsafe function to_chars( of T )( view as MutableView( of Byte[] ), value as T, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.FormatResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
+	unsafe function to_chars( of T )( readonly view as MutableView( of Byte[] ), readonly value as T, start as Int64 = 0, base as Int64 = 10 ) as std.numeric.FormatResult where T is Int8 or T is Int16 or T is Int32 or T is Int64 or T is Int128 or T is UInt8 or T is UInt16 or T is UInt32 or T is UInt64 or T is UInt128
 		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
 		Pre( base >= 2 and base <= 36, "base {} out of range (2 to 36)", base )
 		return std.numeric.__WriteIntHandle( std.sys.offset( view.__Data( ), start ), view.size( ) - start, value, base )

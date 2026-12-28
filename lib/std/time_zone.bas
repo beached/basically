@@ -10,11 +10,11 @@ declare function __ZoneNameAt lib "basically_runtime" alias "basically_zone_name
 declare function __ZoneVersion lib "basically_runtime" alias "basically_zone_version" ( units as Char8[] mutable, capacity as Int64 ) as Int64
 
 ' The first count of units, which are ASCII
-function __ZoneText( units as Char8[], count as Int64 ) as String
+function __ZoneText( readonly units as Char8[], count as Int64 ) as String
 	return String( units.slice( 0, count ) )
 endfunction
 
-function __ZoneProblem( status as Int32, name as String )
+function __ZoneProblem( status as Int32, readonly name as String )
 	if status = 1 as Int32 then
 		throw ErrorType( "There is no time zone " + name )
 	endif
@@ -67,12 +67,12 @@ namespace std.time_zone
 		function TimeZone( )
 		endfunction
 
-		unsafe function TimeZone( other as std.time_zone.TimeZone )
+		unsafe function TimeZone( readonly other as std.time_zone.TimeZone )
 			zone = other.zone
 		endfunction
 
 		' Throws an ErrorType when there is none
-		unsafe function TimeZone( name as String )
+		unsafe function TimeZone( readonly name as String )
 			__ZoneProblem( __ZoneFind( name, zone ), name )
 		endfunction
 
@@ -94,7 +94,7 @@ namespace std.time_zone
 		endfunction
 
 		' What it does at a time
-		unsafe function info( time as std.time.SysSeconds ) as std.time_zone.ZoneInfo
+		unsafe function info( readonly time as std.time.SysSeconds ) as std.time_zone.ZoneInfo
 			var result = std.time_zone.ZoneInfo( )
 			var first = -Int64.Max
 			var last = Int64.Max
@@ -118,22 +118,22 @@ namespace std.time_zone
 		endfunction
 
 		' What it does around a local time
-		function local_info( of D )( time as std.time.BasicTimePoint( of std.time.LocalClock, D ) ) as std.time_zone.LocalInfo
+		function local_info( of D )( readonly time as std.time.BasicTimePoint( of std.time.LocalClock, D ) ) as std.time_zone.LocalInfo
 			return std.time_zone.local_info( self, time )
 		endfunction
 
 		' The local time at a time
-		function to_local( of D )( time as std.time.BasicTimePoint( of std.time.SystemClock, D ) ) as std.time.BasicTimePoint( of std.time.LocalClock, std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) ) )
+		function to_local( of D )( readonly time as std.time.BasicTimePoint( of std.time.SystemClock, D ) ) as std.time.BasicTimePoint( of std.time.LocalClock, std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) ) )
 			return std.time_zone.to_local( self, time )
 		endfunction
 
 		' The time at a local time.  Without a Choose, one that happens twice or
 		' never throws an ErrorType.  One that never does is the time of the change
-		function to_sys( of D )( time as std.time.BasicTimePoint( of std.time.LocalClock, D ) ) as std.time.BasicTimePoint( of std.time.SystemClock, std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) ) )
+		function to_sys( of D )( readonly time as std.time.BasicTimePoint( of std.time.LocalClock, D ) ) as std.time.BasicTimePoint( of std.time.SystemClock, std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) ) )
 			return std.time_zone.to_sys( self, time )
 		endfunction
 
-		function to_sys( of D )( time as std.time.BasicTimePoint( of std.time.LocalClock, D ), choose as std.time_zone.Choose ) as std.time.BasicTimePoint( of std.time.SystemClock, std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) ) )
+		function to_sys( of D )( readonly time as std.time.BasicTimePoint( of std.time.LocalClock, D ), choose as std.time_zone.Choose ) as std.time.BasicTimePoint( of std.time.SystemClock, std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) ) )
 			return std.time_zone.to_sys( self, time, choose )
 		endfunction
 
@@ -144,7 +144,7 @@ namespace std.time_zone
 
 	' The zone of a name such as America/New_York.  Throws an ErrorType when there
 	' is none
-	function locate_zone( name as String ) as std.time_zone.TimeZone
+	function locate_zone( readonly name as String ) as std.time_zone.TimeZone
 		return std.time_zone.TimeZone( name )
 	endfunction
 
@@ -239,7 +239,7 @@ namespace std.time_zone
 		endswitch
 	endfunction
 
-	function to_sys( of Zone, D )( zone as Zone, time as std.time.BasicTimePoint( of std.time.LocalClock, D ), choose as std.time_zone.Choose ) as std.time.BasicTimePoint( of std.time.SystemClock, std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) ) )
+	function to_sys( of Zone, D )( readonly zone as Zone, time as std.time.BasicTimePoint( of std.time.LocalClock, D ), choose as std.time_zone.Choose ) as std.time.BasicTimePoint( of std.time.SystemClock, std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) ) )
 		alias Result = std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) )
 		var info = std.time_zone.local_info( zone, time )
 		if info.kind = std.time_zone.LocalKind.never then
@@ -260,11 +260,11 @@ namespace std.time_zone
 		function BasicZonedTime( )
 		endfunction
 
-		function BasicZonedTime( zone as Zone )
+		function BasicZonedTime( readonly zone as Zone )
 			place = zone
 		endfunction
 
-		function BasicZonedTime( zone as Zone, time as std.time.BasicTimePoint( of std.time.SystemClock, D ) )
+		function BasicZonedTime( readonly zone as Zone, readonly time as std.time.BasicTimePoint( of std.time.SystemClock, D ) )
 			place = zone
 			self.time = time
 		endfunction
@@ -287,7 +287,7 @@ namespace std.time_zone
 		endfunction
 
 		' The same time in another zone
-		function to_zone( of Other )( zone as Other ) as std.time_zone.BasicZonedTime( of D, Other )
+		function to_zone( of Other )( readonly zone as Other ) as std.time_zone.BasicZonedTime( of D, Other )
 			return std.time_zone.BasicZonedTime( of D, Other )( zone, time )
 		endfunction
 
@@ -306,7 +306,7 @@ namespace std.time_zone
 		endoperator
 
 		' As a pattern of % and letters says, such as %F %T %z
-		function format( pattern as String ) as String
+		function format( readonly pattern as String ) as String
 			var info = info( )
 			var fields = __TimeFields( )
 			std.time.BasicTimePoint( of std.time.LocalClock, D )( time.time_since_epoch( ) + info.offset ).__Fill( fields )
@@ -323,27 +323,27 @@ namespace std.time_zone
 
 	' A time, or a local time, in a zone.  A local time that happens twice or
 	' never needs a Choose, or throws an ErrorType
-	function zoned_time( of Zone, D )( zone as Zone, time as std.time.BasicTimePoint( of std.time.SystemClock, D ) ) as std.time_zone.BasicZonedTime( of std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) ), Zone )
+	function zoned_time( of Zone, D )( readonly zone as Zone, readonly time as std.time.BasicTimePoint( of std.time.SystemClock, D ) ) as std.time_zone.BasicZonedTime( of std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) ), Zone )
 		alias Result = std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) )
 		return std.time_zone.BasicZonedTime( of Result, Zone )( zone, std.time.BasicTimePoint( of std.time.SystemClock, Result )( time ) )
 	endfunction
 
-	function zoned_time( of Zone, D )( zone as Zone, time as std.time.BasicTimePoint( of std.time.LocalClock, D ) ) as std.time_zone.BasicZonedTime( of std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) ), Zone )
+	function zoned_time( of Zone, D )( readonly zone as Zone, readonly time as std.time.BasicTimePoint( of std.time.LocalClock, D ) ) as std.time_zone.BasicZonedTime( of std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) ), Zone )
 		alias Result = std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) )
 		return std.time_zone.BasicZonedTime( of Result, Zone )( zone, std.time_zone.to_sys( zone, time ) )
 	endfunction
 
-	function zoned_time( of Zone, D )( zone as Zone, time as std.time.BasicTimePoint( of std.time.LocalClock, D ), choose as std.time_zone.Choose ) as std.time_zone.BasicZonedTime( of std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) ), Zone )
+	function zoned_time( of Zone, D )( readonly zone as Zone, readonly time as std.time.BasicTimePoint( of std.time.LocalClock, D ), choose as std.time_zone.Choose ) as std.time_zone.BasicZonedTime( of std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) ), Zone )
 		alias Result = std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) )
 		return std.time_zone.BasicZonedTime( of Result, Zone )( zone, std.time_zone.to_sys( zone, time, choose ) )
 	endfunction
 endnamespace
 
-operator =( lhs as std.time_zone.TimeZone, rhs as std.time_zone.TimeZone ) precedence 10 as Boolean
+operator =( readonly lhs as std.time_zone.TimeZone, readonly rhs as std.time_zone.TimeZone ) precedence 10 as Boolean
 	return lhs.name( ) = rhs.name( )
 endoperator
 
-operator <>( lhs as std.time_zone.TimeZone, rhs as std.time_zone.TimeZone ) precedence 10 as Boolean
+operator <>( readonly lhs as std.time_zone.TimeZone, readonly rhs as std.time_zone.TimeZone ) precedence 10 as Boolean
 	return not ( lhs = rhs )
 endoperator
 
@@ -352,6 +352,6 @@ operator =( of D, E, Zone )( lhs as std.time_zone.BasicZonedTime( of D, Zone ), 
 	return lhs.sys_time( ) = rhs.sys_time( ) and lhs.zone( ) = rhs.zone( )
 endoperator
 
-operator <>( of D, E, Zone )( lhs as std.time_zone.BasicZonedTime( of D, Zone ), rhs as std.time_zone.BasicZonedTime( of E, Zone ) ) precedence 10 as Boolean
+operator <>( of D, E, Zone )( readonly lhs as std.time_zone.BasicZonedTime( of D, Zone ), readonly rhs as std.time_zone.BasicZonedTime( of E, Zone ) ) precedence 10 as Boolean
 	return not ( lhs = rhs )
 endoperator

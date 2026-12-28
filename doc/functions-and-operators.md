@@ -92,6 +92,19 @@ The precedence, from tightest to loosest
 * A `readonly` parameter cannot be changed: assigning to it or a part of it, calling a method that changes it, or passing it to a `mutable` parameter is a compile error, also in a lambda that captures it.  To change a copy, copy it into a `var` first, e.g. `var local = values`.  It cannot also be `mutable`
 * An element of an array cannot be passed to a `mutable` parameter when the same call passes the array itself to another `mutable` parameter, as changing the array's size would move the element.  This is a compile error
 * If the parameter is untyped, it will act like a generic that matches the type passed to it.  The validity of the syntax depends on the type passed and the operations it requires.
+* When several functions of one name take a call, those whose parameters cannot take the arguments, or whose `where` is `false`, are left out.  Each argument of the rest gets a score for how well it matches, and the function with the highest total is chosen:
+
+| Match of one argument | Score |
+|---|---|
+| The parameter's declared type | 16 |
+| A number literal that fits the declared type, or an argument passed as a view, e.g. a fixed array as `T[]` | 8 |
+| A generic type such as `T[]`, then `T`, that matches exactly | 6, 4 |
+| A built-in widening | 3 |
+| A user-defined `operator as` | 2 |
+| An untyped parameter | 0 |
+
+* So an exact match beats an implicit conversion of the same argument: `F( of T )( x as T )` is chosen over `F( x as Int128 )` for an `Int64`.  As the scores are added, several conversions can outweigh one exact match, e.g. `F( x as Int128, y as Int128 )` (3 + 3) is chosen over `F( of T )( x as T, y )` (4 + 0) for two `Int64`s
+* With equal totals, a program's own function is chosen over one of the prelude's (this does not apply to operators), and otherwise one with a `where` over one without.  If neither settles it, the call is ambiguous, which is a compile error
 
 ```basic
 function foo( value as String mutable, count as Int64 = 1 )

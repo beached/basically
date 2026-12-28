@@ -23,7 +23,7 @@ endfunction
 ' return how many limbs of it are used.  An input cannot be in that buffer
 
 ' How many of the first count limbs there are without the zeros at the top
-function __BigLength( limbs, count as Int64 ) as Int64
+function __BigLength( readonly limbs, count as Int64 ) as Int64
 	var length = count
 	while length > 0
 		if limbs[length - 1] <> 0u then
@@ -35,7 +35,7 @@ function __BigLength( limbs, count as Int64 ) as Int64
 endfunction
 
 ' -1, 0 or 1 as lhs is less than, equal to or more than rhs
-function __BigCompare( lhs as UInt64[], rhs as UInt64[] ) as Int32
+function __BigCompare( readonly lhs as UInt64[], readonly rhs as UInt64[] ) as Int32
 	if lhs.size( ) < rhs.size( ) then
 		return -1
 	elseif lhs.size( ) > rhs.size( ) then
@@ -53,7 +53,7 @@ function __BigCompare( lhs as UInt64[], rhs as UInt64[] ) as Int32
 	return 0
 endfunction
 
-function __BigAdd( out as MutableView( of UInt64[] ), lhs as UInt64[], rhs as UInt64[] ) as Int64
+function __BigAdd( out as MutableView( of UInt64[] ), readonly lhs as UInt64[], readonly rhs as UInt64[] ) as Int64
 	readonly var size = std.math.max( lhs.size( ), rhs.size( ) )
 	var carry = 0u
 	for at = 0 to size
@@ -75,7 +75,7 @@ function __BigAdd( out as MutableView( of UInt64[] ), lhs as UInt64[], rhs as UI
 endfunction
 
 ' lhs - rhs, where lhs is at least rhs.  out has room for as many as lhs
-function __BigSubtract( out as MutableView( of UInt64[] ), lhs as UInt64[], rhs as UInt64[] ) as Int64
+function __BigSubtract( out as MutableView( of UInt64[] ), readonly lhs as UInt64[], readonly rhs as UInt64[] ) as Int64
 	var borrow = false
 	for at = 0 to lhs.size( )
 		var other = 0u
@@ -91,7 +91,7 @@ endfunction
 
 ' Adds count limbs of source, from sourceFrom on, into target at at, carrying as
 ' far as it goes
-function __BigAddAt( target as MutableView( of UInt64[] ), at as Int64, source as UInt64[], sourceFrom as Int64, count as Int64 )
+function __BigAddAt( target as MutableView( of UInt64[] ), at as Int64, readonly source as UInt64[], sourceFrom as Int64, count as Int64 )
 	var carry = 0u
 	for i = 0 to count
 		readonly var sum = ( target[at + i] as UInt128 ) + ( source[sourceFrom + i] as UInt128 ) + ( carry as UInt128 )
@@ -168,14 +168,14 @@ endfunction
 declare function __BigMadd52LowOf intrinsic "llvm.x86.avx512.vpmadd52l.uq.512" ( sums as std.simd.UInt64x8, x as std.simd.UInt64x8, y as std.simd.UInt64x8 ) as std.simd.UInt64x8
 declare function __BigMadd52HighOf intrinsic "llvm.x86.avx512.vpmadd52h.uq.512" ( sums as std.simd.UInt64x8, x as std.simd.UInt64x8, y as std.simd.UInt64x8 ) as std.simd.UInt64x8
 
-unsafe function __BigMadd52Low( sums as std.simd.UInt64x8, x as std.simd.UInt64x8, y as std.simd.UInt64x8 ) as std.simd.UInt64x8
+unsafe function __BigMadd52Low( readonly sums as std.simd.UInt64x8, readonly x as std.simd.UInt64x8, readonly y as std.simd.UInt64x8 ) as std.simd.UInt64x8
 	if std.target.has( "avx512ifma" ) then
 		return __BigMadd52LowOf( sums, x, y )
 	endif
 	return sums
 endfunction
 
-unsafe function __BigMadd52High( sums as std.simd.UInt64x8, x as std.simd.UInt64x8, y as std.simd.UInt64x8 ) as std.simd.UInt64x8
+unsafe function __BigMadd52High( readonly sums as std.simd.UInt64x8, readonly x as std.simd.UInt64x8, readonly y as std.simd.UInt64x8 ) as std.simd.UInt64x8
 	if std.target.has( "avx512ifma" ) then
 		return __BigMadd52HighOf( sums, x, y )
 	endif
@@ -194,7 +194,7 @@ const __BigIfmaDigits = 320
 const __BigMask52 = 4503599627370495u
 
 ' 52-bit digits to and from 64-bit limbs, 16 digits and 13 limbs a time
-function __BigPackEight( low as std.simd.UInt64x8, high as std.simd.UInt64x8, shift as std.simd.UInt64x8 ) as std.simd.UInt64x8
+function __BigPackEight( readonly low as std.simd.UInt64x8, readonly high as std.simd.UInt64x8, readonly shift as std.simd.UInt64x8 ) as std.simd.UInt64x8
 	' A digit is the bits of one limb from shift up, and of the next below that
 	readonly var above = ( high << 1 ) << ( std.simd.UInt64x8( 63u ) - shift )
 	return ( ( low >> shift ) | above ) & std.simd.UInt64x8( 4503599627370495u )
@@ -202,7 +202,7 @@ endfunction
 
 ' The limbs of source as 52-bit digits, into digits from at on, a multiple of 16
 ' of them, those past the number being 0.  Gives how many the number has
-function __BigToDigits52( digits as MutableView( of UInt64[] ), at as Int64, source as UInt64[], sourceFrom as Int64, count as Int64 ) as Int64
+function __BigToDigits52( readonly digits as MutableView( of UInt64[] ), at as Int64, readonly source as UInt64[], sourceFrom as Int64, count as Int64 ) as Int64
 	readonly var size = ( count * 64 + 51 ) / 52
 	readonly var first_shift = std.simd.UInt64x8( 0u, 52u, 40u, 28u, 16u, 4u, 56u, 44u )
 	readonly var second_shift = std.simd.UInt64x8( 32u, 20u, 8u, 60u, 48u, 36u, 24u, 12u )
@@ -224,7 +224,7 @@ function __BigToDigits52( digits as MutableView( of UInt64[] ), at as Int64, sou
 endfunction
 
 ' Each limb is the bits of a digit from shift up, and of the two above it
-function __BigUnpackEight( low as std.simd.UInt64x8, middle as std.simd.UInt64x8, high as std.simd.UInt64x8, shift as std.simd.UInt64x8 ) as std.simd.UInt64x8
+function __BigUnpackEight( readonly low as std.simd.UInt64x8, readonly middle as std.simd.UInt64x8, readonly high as std.simd.UInt64x8, readonly shift as std.simd.UInt64x8 ) as std.simd.UInt64x8
 	readonly var up = std.simd.UInt64x8( 52u ) - shift
 	' The third can be 64 or more up, so it is moved in two steps
 	return ( low >> shift ) | ( middle << up ) | ( ( high << 52 ) << up )
@@ -232,7 +232,7 @@ endfunction
 
 ' The number whose 52-bit digits are in digits, into all the limbs of result.
 ' digits has 16 to read from each multiple of 16 that is used
-function __BigFromDigits52( result as MutableView( of UInt64[] ), digits as MutableView( of UInt64[] ) )
+function __BigFromDigits52( result as MutableView( of UInt64[] ), readonly digits as MutableView( of UInt64[] ) )
 	readonly var first_shift = std.simd.UInt64x8( 0u, 12u, 24u, 36u, 48u, 8u, 20u, 32u )
 	readonly var second_shift = std.simd.UInt64x8( 44u, 4u, 16u, 28u, 40u, 0u, 0u, 0u )
 	readonly var total = result.size( )
@@ -262,7 +262,7 @@ endfunction
 ' The product of two ranges, neither longer than __BigIfmaUpTo, into result,
 ' which has room for both.  Each column of the product of the 52-bit digits is summed without
 ' carrying, 16 columns at a time, and then carried into the next
-unsafe function __BigMultiplyIfmaIn( x as MutableView( of UInt64[] ), y as MutableView( of UInt64[] ), out as MutableView( of UInt64[] ), result as MutableView( of UInt64[] ), lhs as UInt64[], lhsFrom as Int64, lhsCount as Int64, rhs as UInt64[], rhsFrom as Int64, rhsCount as Int64 )
+unsafe function __BigMultiplyIfmaIn( readonly x as MutableView( of UInt64[] ), readonly y as MutableView( of UInt64[] ), readonly out as MutableView( of UInt64[] ), result as MutableView( of UInt64[] ), readonly lhs as UInt64[], lhsFrom as Int64, lhsCount as Int64, readonly rhs as UInt64[], rhsFrom as Int64, rhsCount as Int64 )
 	readonly var n = __BigToDigits52( x, 0, lhs, lhsFrom, lhsCount )
 	readonly var m = __BigToDigits52( y, 16, rhs, rhsFrom, rhsCount )
 	readonly var columns = n + m
@@ -315,7 +315,7 @@ unsafe function __BigMultiplyIfmaIn( x as MutableView( of UInt64[] ), y as Mutab
 endfunction
 
 ' Each of the two ranges has at most __BigIfmaUpTo limbs
-unsafe function __BigMultiplyIfma( result as MutableView( of UInt64[] ), lhs as UInt64[], lhsFrom as Int64, lhsCount as Int64, rhs as UInt64[], rhsFrom as Int64, rhsCount as Int64 )
+unsafe function __BigMultiplyIfma( readonly result as MutableView( of UInt64[] ), readonly lhs as UInt64[], lhsFrom as Int64, lhsCount as Int64, readonly rhs as UInt64[], rhsFrom as Int64, rhsCount as Int64 )
 	' y has 16 zeros on each side, which the columns at the ends read
 	if std.math.max( lhsCount, rhsCount ) <= __BigIfmaShortUpTo then
 		var x as UInt64[const __BigIfmaShortDigits]
@@ -333,7 +333,7 @@ endfunction
 ' The square of a range, into result, which has room for twice it.  The product
 ' of two different digits is in a column twice, so it is made once and the sums
 ' are doubled, and then the square of each digit is added
-unsafe function __BigSquareIfmaIn( y as MutableView( of UInt64[] ), out as MutableView( of UInt64[] ), result as MutableView( of UInt64[] ), source as UInt64[], sourceFrom as Int64, count as Int64 )
+unsafe function __BigSquareIfmaIn( readonly y as MutableView( of UInt64[] ), readonly out as MutableView( of UInt64[] ), result as MutableView( of UInt64[] ), readonly source as UInt64[], sourceFrom as Int64, count as Int64 )
 	readonly var n = __BigToDigits52( y, 16, source, sourceFrom, count )
 	readonly var columns = 2 * n
 	readonly var zero = std.simd.UInt64x8( 0u )
@@ -407,7 +407,7 @@ unsafe function __BigSquareIfmaIn( y as MutableView( of UInt64[] ), out as Mutab
 endfunction
 
 ' The range has at most __BigIfmaUpTo limbs
-unsafe function __BigSquareIfma( result as MutableView( of UInt64[] ), source as UInt64[], sourceFrom as Int64, count as Int64 )
+unsafe function __BigSquareIfma( readonly result as MutableView( of UInt64[] ), readonly source as UInt64[], sourceFrom as Int64, count as Int64 )
 	if count <= __BigIfmaShortUpTo then
 		var y as UInt64[const __BigIfmaShortDigits + 32]
 		var out as UInt64[const 2 * __BigIfmaShortDigits + 16]
@@ -421,7 +421,7 @@ endfunction
 
 ' Multiplies each limb of a range of lhs by each of a range of rhs, into the
 ' zeros of result at at
-unsafe function __BigMultiplyBasic( target as Handle, at as Int64, lhs as UInt64[], lhsFrom as Int64, lhsCount as Int64, rhs as UInt64[], rhsFrom as Int64, rhsCount as Int64 )
+unsafe function __BigMultiplyBasic( target as Handle, at as Int64, readonly lhs as UInt64[], lhsFrom as Int64, lhsCount as Int64, readonly rhs as UInt64[], rhsFrom as Int64, rhsCount as Int64 )
 	var result = std.sys.mutable_view( UInt64, std.sys.offset( target, at * 8 ), lhsCount + rhsCount )
 	if __BigIfma and std.math.min( lhsCount, rhsCount ) >= __BigIfmaFrom and std.math.max( lhsCount, rhsCount ) <= __BigIfmaUpTo then
 		__BigMultiplyIfma( result, lhs, lhsFrom, lhsCount, rhs, rhsFrom, rhsCount )
@@ -520,7 +520,7 @@ endfunction
 ' The values at 1, -1 and 2 of a number cut into three parts, the first two of
 ' part limbs and the last of top.  Gives whether the value at -1 is negative,
 ' and at_minus its magnitude
-function __BigToomValues( source as UInt64[], from as Int64, part as Int64, top as Int64, at_one as UInt64[] mutable, at_minus as UInt64[] mutable, at_two as UInt64[] mutable ) as Boolean
+function __BigToomValues( readonly source as UInt64[], from as Int64, part as Int64, top as Int64, at_one as UInt64[] mutable, at_minus as UInt64[] mutable, at_two as UInt64[] mutable ) as Boolean
 	var outer = UInt64[part + 1]
 	__BigAddAt( outer.mutable_view( ), 0, source, from, part )
 	__BigAddAt( outer.mutable_view( ), 0, source, from + 2 * part, top )
@@ -550,7 +550,7 @@ endfunction
 
 ' The product of two ranges of count limbs, into the 2 * count zeros of the
 ' result at at.  With square, the two are the same range
-unsafe function __BigToom( target as Handle, at as Int64, lhs as UInt64[], lhsFrom as Int64, rhs as UInt64[], rhsFrom as Int64, count as Int64, square as Boolean )
+unsafe function __BigToom( target as Handle, at as Int64, readonly lhs as UInt64[], lhsFrom as Int64, readonly rhs as UInt64[], rhsFrom as Int64, count as Int64, square as Boolean )
 	readonly var part = ( count + 2 ) / 3
 	readonly var top = count - 2 * part
 	readonly var width = 2 * part + 2
@@ -640,7 +640,7 @@ endfunction
 ' three multiplications of half the size instead of four, as
 ' low * high + high * low is
 ' ( low + high ) * ( low + high ) - low * low - high * high
-unsafe function __BigKaratsuba( target as Handle, at as Int64, lhs as UInt64[], lhsFrom as Int64, rhs as UInt64[], rhsFrom as Int64, count as Int64 )
+unsafe function __BigKaratsuba( target as Handle, at as Int64, readonly lhs as UInt64[], lhsFrom as Int64, readonly rhs as UInt64[], rhsFrom as Int64, count as Int64 )
 	if count >= __BigToomFrom then
 		__BigToom( target, at, lhs, lhsFrom, rhs, rhsFrom, count, false )
 		return
@@ -672,7 +672,7 @@ endfunction
 
 ' Takes count limbs of source, from sourceFrom on, from target, which is at
 ' least as much
-function __BigSubtractAt( target as MutableView( of UInt64[] ), source, sourceFrom as Int64, count as Int64 )
+function __BigSubtractAt( target as MutableView( of UInt64[] ), readonly source, sourceFrom as Int64, count as Int64 )
 	var borrow = 0u
 	var i = 0
 	while i < count or borrow <> 0u
@@ -695,7 +695,7 @@ endfunction
 ' The product of two ranges, neither of them empty, into the zeros of result at
 ' at.  The longer one is cut into pieces the size of the shorter one, as
 ' Karatsuba needs two of the same size
-unsafe function __BigMultiplyInto( target as Handle, at as Int64, lhs as UInt64[], lhsFrom as Int64, lhsCount as Int64, rhs as UInt64[], rhsFrom as Int64, rhsCount as Int64 )
+unsafe function __BigMultiplyInto( target as Handle, at as Int64, readonly lhs as UInt64[], lhsFrom as Int64, lhsCount as Int64, readonly rhs as UInt64[], rhsFrom as Int64, rhsCount as Int64 )
 	if lhsCount > rhsCount then
 		__BigMultiplyInto( target, at, rhs, rhsFrom, rhsCount, lhs, lhsFrom, lhsCount )
 		return
@@ -736,7 +736,7 @@ const __BigSquareKaratsubaFrom = __BigSquareCutoff( )
 const __BigIfmaSquareFrom = 12
 
 ' The square of a range of count limbs, into the 2 * count zeros of result at at
-unsafe function __BigSquareBasic( target as Handle, at as Int64, source as UInt64[], sourceFrom as Int64, count as Int64 )
+unsafe function __BigSquareBasic( target as Handle, at as Int64, readonly source as UInt64[], sourceFrom as Int64, count as Int64 )
 	var result = std.sys.mutable_view( UInt64, std.sys.offset( target, at * 8 ), 2 * count )
 	if __BigIfma and count >= __BigIfmaSquareFrom and count <= __BigIfmaUpTo then
 		__BigSquareIfma( result, source, sourceFrom, count )
@@ -777,7 +777,7 @@ unsafe function __BigSquareBasic( target as Handle, at as Int64, source as UInt6
 endfunction
 
 ' Karatsuba's squaring of a range, into the 2 * count zeros of result at at
-unsafe function __BigSquareInto( target as Handle, at as Int64, source as UInt64[], sourceFrom as Int64, count as Int64 )
+unsafe function __BigSquareInto( target as Handle, at as Int64, readonly source as UInt64[], sourceFrom as Int64, count as Int64 )
 	if count >= __BigSquareToomFrom then
 		__BigToom( target, at, source, sourceFrom, source, sourceFrom, count, true )
 		return
@@ -804,7 +804,7 @@ unsafe function __BigSquareInto( target as Handle, at as Int64, source as UInt64
 endfunction
 
 ' out has room for as many limbs as lhs and rhs together
-unsafe function __BigMultiply( target as Handle, lhs as UInt64[], rhs as UInt64[] ) as Int64
+unsafe function __BigMultiply( target as Handle, readonly lhs as UInt64[], readonly rhs as UInt64[] ) as Int64
 	if lhs.size( ) = 0 or rhs.size( ) = 0 then
 		return 0
 	endif
@@ -876,7 +876,7 @@ function __BigBitsFromBelow( below as UInt64, shift as Int64 ) as UInt64
 endfunction
 
 ' The remainder of limbs divided by one limb, which is not zero
-function __BigRemainderOf( limbs as UInt64[], divisor as UInt64 ) as UInt64
+function __BigRemainderOf( readonly limbs as UInt64[], divisor as UInt64 ) as UInt64
 	readonly var shift = divisor.count_leading_zeros( ) as Int64
 	readonly var normal = divisor << shift
 	readonly var reciprocal = __BigReciprocal( normal )
@@ -958,7 +958,7 @@ endfunction
 ' Divides dividend by two limbs, the higher of which is not 0, and gives the
 ' remainder.  As many limbs of the quotient are written as quotient has room
 ' for: all of them, or none when only the remainder is wanted
-function __BigDivideByTwo( quotient as MutableView( of UInt64[] ), dividend as UInt64[], divisor as UInt128 ) as UInt128
+function __BigDivideByTwo( quotient as MutableView( of UInt64[] ), readonly dividend as UInt64[], divisor as UInt128 ) as UInt128
 	readonly var shift = UInt64.from_wrapped( divisor >> 64 ).count_leading_zeros( ) as Int64
 	readonly var normal = divisor.shl_wrapped( shift )
 	readonly var high = UInt64.from_wrapped( normal >> 64 )
@@ -1033,7 +1033,7 @@ const __BigDivideRecursiveFrom = 24
 
 ' Takes count limbs of source, from sourceFrom on, from those of target at at.
 ' Gives the borrow from the limb above them, which is left alone
-function __BigSubtractRange( target as MutableView( of UInt64[] ), at as Int64, source as UInt64[], sourceFrom as Int64, count as Int64 ) as UInt64
+function __BigSubtractRange( target as MutableView( of UInt64[] ), at as Int64, readonly source as UInt64[], sourceFrom as Int64, count as Int64 ) as UInt64
 	var borrow = false
 	for i = 0 to count
 		readonly var difference = target[at + i].sub_borrowing( source[sourceFrom + i], borrow )
@@ -1047,7 +1047,7 @@ function __BigSubtractRange( target as MutableView( of UInt64[] ), at as Int64, 
 endfunction
 
 ' Adds, and gives the carry into the limb above, which is left alone
-function __BigAddRange( target as MutableView( of UInt64[] ), at as Int64, source as UInt64[], sourceFrom as Int64, count as Int64 ) as UInt64
+function __BigAddRange( target as MutableView( of UInt64[] ), at as Int64, readonly source as UInt64[], sourceFrom as Int64, count as Int64 ) as UInt64
 	var carry = false
 	for i = 0 to count
 		readonly var sum = target[at + i].add_carrying( source[sourceFrom + i], carry )
@@ -1062,7 +1062,7 @@ endfunction
 
 ' Takes factor times source from target, which is as long, and gives what is
 ' still to take from the limb above
-function __BigSubtractRow( target as MutableView( of UInt64[] ), source as View( of UInt64[] ), factor as UInt64 ) as UInt64
+function __BigSubtractRow( target as MutableView( of UInt64[] ), readonly source as View( of UInt64[] ), factor as UInt64 ) as UInt64
 	var borrow = 0u
 	for i = 0 to target.size( )
 		readonly var product = ( factor as UInt128 ) * ( source[i] as UInt128 ) + ( borrow as UInt128 )
@@ -1079,7 +1079,7 @@ endfunction
 ' Long division, a quotient limb at a time, each from the highest three limbs
 ' of what is left and the highest two of the divisor, which is at most 1 too
 ' large
-function __BigDivideBasic( q as UInt64[] mutable, q_at as Int64, rest as UInt64[] mutable, at as Int64, d as UInt64[], from as Int64, count as Int64, size as Int64, reciprocal as UInt64 ) as UInt64
+function __BigDivideBasic( q as UInt64[] mutable, q_at as Int64, rest as UInt64[] mutable, at as Int64, readonly d as UInt64[], from as Int64, count as Int64, size as Int64, reciprocal as UInt64 ) as UInt64
 	var above = 0u
 	var large = true
 	var i = count - 1
@@ -1139,7 +1139,7 @@ endfunction
 ' the divisor is worked out a half at a time.  A shorter one is found from as
 ' many of the highest limbs of the divisor, and then what it and the limbs below
 ' them come to is taken off, which leaves it at most 2 too large
-function __BigDivideStep( q as UInt64[] mutable, q_at as Int64, rest as UInt64[] mutable, at as Int64, d as UInt64[], from as Int64, count as Int64, size as Int64, reciprocal as UInt64 ) as UInt64
+function __BigDivideStep( q as UInt64[] mutable, q_at as Int64, rest as UInt64[] mutable, at as Int64, readonly d as UInt64[], from as Int64, count as Int64, size as Int64, reciprocal as UInt64 ) as UInt64
 	if size < __BigDivideRecursiveFrom then
 		return __BigDivideBasic( q, q_at, rest, at, d, from, count, size, reciprocal )
 	endif
@@ -1176,12 +1176,12 @@ function __BigDivideStep( q as UInt64[] mutable, q_at as Int64, rest as UInt64[]
 	return above
 endfunction
 
-unsafe function __BigMultiplyQuotient( product as UInt64[] mutable, q as UInt64[], q_at as Int64, size as Int64, d as UInt64[], from as Int64, count as Int64 )
+unsafe function __BigMultiplyQuotient( product as UInt64[] mutable, readonly q as UInt64[], q_at as Int64, size as Int64, readonly d as UInt64[], from as Int64, count as Int64 )
 	__BigMultiplyInto( std.sys.handle_to( product ), 0, q, q_at, size, d, from, count )
 endfunction
 
 ' Divides by three limbs or more.  dividend is at least divisor
-function __BigDivideLong( quotient as MutableView( of UInt64[] ), remainder as MutableView( of UInt64[] ), dividend as UInt64[], divisor as UInt64[] ) as __BigLengths
+function __BigDivideLong( quotient as MutableView( of UInt64[] ), remainder as MutableView( of UInt64[] ), readonly dividend as UInt64[], readonly divisor as UInt64[] ) as __BigLengths
 	readonly var count = divisor.size( )
 	readonly var size = dividend.size( )
 	readonly var shift = divisor[count - 1].count_leading_zeros( ) as Int64
@@ -1233,7 +1233,7 @@ endfunction
 ' The quotient, rounded toward zero, and remainder of dividend by divisor, which
 ' is not zero.  With n and m limbs in them, quotient has room for n - m + 1,
 ' none when that is less than 0, and remainder for m
-function __BigDivide( quotient as MutableView( of UInt64[] ), remainder as MutableView( of UInt64[] ), dividend as UInt64[], divisor as UInt64[] ) as __BigLengths
+function __BigDivide( quotient as MutableView( of UInt64[] ), remainder as MutableView( of UInt64[] ), readonly dividend as UInt64[], readonly divisor as UInt64[] ) as __BigLengths
 	readonly var size = dividend.size( )
 	if __BigCompare( dividend, divisor ) < 0 then
 		for i = 0 to size
@@ -1262,7 +1262,7 @@ endfunction
 ' ones without end above its highest limb
 
 ' The lowest limbs of a number in two's complement, as many as out has
-function __BigToBits( out as MutableView( of UInt64[] ), magnitude as UInt64[], negative as Boolean )
+function __BigToBits( out as MutableView( of UInt64[] ), readonly magnitude as UInt64[], negative as Boolean )
 	' -magnitude is !( magnitude - 1 )
 	var borrow = 0u
 	if negative then
@@ -1297,7 +1297,7 @@ function __BigNegateBits( bits as MutableView( of UInt64[] ) )
 endfunction
 
 ' out has room for the limbs of magnitude, count / 64 more, and one more
-function __BigShiftLeft( out as MutableView( of UInt64[] ), magnitude as UInt64[], count as Int64 ) as Int64
+function __BigShiftLeft( out as MutableView( of UInt64[] ), readonly magnitude as UInt64[], count as Int64 ) as Int64
 	readonly var size = magnitude.size( )
 	if size = 0 then
 		return 0
@@ -1318,7 +1318,7 @@ endfunction
 
 ' Rounds toward zero.  lost is set when a 1 bit was shifted out.  out has room
 ' for the limbs of magnitude less count / 64
-function __BigShiftRight( out as MutableView( of UInt64[] ), magnitude as UInt64[], count as Int64, lost as Boolean mutable ) as Int64
+function __BigShiftRight( out as MutableView( of UInt64[] ), readonly magnitude as UInt64[], count as Int64, lost as Boolean mutable ) as Int64
 	readonly var limbs = std.math.min( count >> 6, magnitude.size( ) )
 	readonly var bits = count & 63
 	lost = false
@@ -1390,7 +1390,7 @@ endfunction
 
 ' out = product / R % modulus.  product has 2 * size limbs, is less than
 ' modulus * R, and is used up
-unsafe function __BigReduce( out as MutableView( of UInt64[] ), product as UInt64[] mutable, modulus as UInt64[], factor as UInt64 )
+unsafe function __BigReduce( out as MutableView( of UInt64[] ), product as UInt64[] mutable, readonly modulus as UInt64[], factor as UInt64 )
 	readonly var size = modulus.size( )
 	' What the sum has beyond the limb that the last step carried into
 	var above = false
@@ -1438,7 +1438,7 @@ unsafe function __BigReduce( out as MutableView( of UInt64[] ), product as UInt6
 endfunction
 
 ' x = x * x / R % modulus, using product, of 2 * size limbs
-unsafe function __BigMontgomerySquare( x as UInt64[] mutable, product as UInt64[] mutable, modulus as UInt64[], factor as UInt64 )
+unsafe function __BigMontgomerySquare( x as UInt64[] mutable, product as UInt64[] mutable, readonly modulus as UInt64[], factor as UInt64 )
 	for i = 0 to product.size( )
 		product[i] = 0u
 	next
@@ -1447,7 +1447,7 @@ unsafe function __BigMontgomerySquare( x as UInt64[] mutable, product as UInt64[
 endfunction
 
 ' x = x * y / R % modulus, with y the limbs of values from yFrom on
-unsafe function __BigMontgomeryMultiply( x as UInt64[] mutable, values as UInt64[], yFrom as Int64, product as UInt64[] mutable, modulus as UInt64[], factor as UInt64 )
+unsafe function __BigMontgomeryMultiply( x as UInt64[] mutable, readonly values as UInt64[], yFrom as Int64, product as UInt64[] mutable, readonly modulus as UInt64[], factor as UInt64 )
 	for i = 0 to product.size( )
 		product[i] = 0u
 	next
@@ -1576,7 +1576,7 @@ const __BigDecimalSizes = __BigBuildSizes( )
 ' The columns of tile times the chunks, from row first up to last.  Both sides of
 ' each product are 32 bits, which the widening of the weights and the mask of
 ' the chunk tell the compiler, so that it multiplies 32 by 32 bits
-function __BigTile( tile as Int64, chunks as UInt64[], first as Int64, last as Int64 ) as std.simd.UInt64x8
+function __BigTile( tile as Int64, readonly chunks as UInt64[], first as Int64, last as Int64 ) as std.simd.UInt64x8
 	var sums = std.simd.UInt64x8( 0u )
 	readonly var top = __BigFirstRows[tile * 8] as Int64
 	readonly var from = std.math.max( first, top )
@@ -1602,7 +1602,7 @@ endfunction
 
 ' The upper 64 bits of each lane of x times 0xABCC77118461CF, from the 32 bit
 ' halves of both
-function __BigMulHigh( x as std.simd.UInt64x8 ) as std.simd.UInt64x8
+function __BigMulHigh( readonly x as std.simd.UInt64x8 ) as std.simd.UInt64x8
 	readonly var mask = std.simd.UInt64x8( 4294967295u )
 	readonly var factorLow = std.simd.UInt64x8( 293888463u )
 	readonly var factorHigh = std.simd.UInt64x8( 11258999u )
@@ -1623,7 +1623,7 @@ endfunction
 ' ( x >> 8 ) * ceil( 2 ** 74 / 390625 ), shifted right by 10, and for the
 ' quotient q, which is below 2 ** 38, q / 10 ** 8 is
 ' ( ( q >> 8 ) * ceil( 2 ** 49 / 390625 ) ) >> 49.  Both are exact
-function __BigToDecimal( out as MutableView( of UInt64[] ), chunks as UInt64[] )
+function __BigToDecimal( out as MutableView( of UInt64[] ), readonly chunks as UInt64[] )
 	readonly var n = chunks.size( )
 	var parts = 1
 	var rows = n
@@ -1708,7 +1708,7 @@ endfunction
 ' The decimal limbs of count binary limbs from from on, up to 64 of them, into
 ' out, which has room for __BigMatrixColumns.  Gives how many there are without
 ' zeros at the top
-unsafe function __BigMatrixDecimal( limbs as UInt64[], from as Int64, count as Int64, out as MutableView( of UInt64[] ) ) as Int64
+unsafe function __BigMatrixDecimal( readonly limbs as UInt64[], from as Int64, count as Int64, out as MutableView( of UInt64[] ) ) as Int64
 	var chunks as UInt64[const __BigMatrixRows]
 	var n = 0
 	for i = from to from + count
@@ -1744,7 +1744,7 @@ const __BigDecimalToomFrom = 1600
 ' lane i, and bit 8 the carry out of the eight
 
 ' Adds count decimal limbs of source, from sourceFrom on, into target at at
-function __BigDecimalAddAt( target as MutableView( of UInt64[] ), at as Int64, source as UInt64[], sourceFrom as Int64, count as Int64 )
+function __BigDecimalAddAt( target as MutableView( of UInt64[] ), at as Int64, readonly source as UInt64[], sourceFrom as Int64, count as Int64 )
 	readonly var radix = std.simd.UInt64x8( __BigTenToThe8 )
 	readonly var full = std.simd.UInt64x8( __BigTenToThe8 - 1u )
 	readonly var one = std.simd.UInt64x8( 1u )
@@ -1785,7 +1785,7 @@ endfunction
 
 ' Takes count decimal limbs of source from target, which is at least as much.
 ' A lane that ends below zero has its top bit set
-function __BigDecimalSubtractAt( target as MutableView( of UInt64[] ), source, sourceFrom as Int64, count as Int64 )
+function __BigDecimalSubtractAt( target as MutableView( of UInt64[] ), readonly source, sourceFrom as Int64, count as Int64 )
 	readonly var radix = std.simd.UInt64x8( __BigTenToThe8 )
 	readonly var one = std.simd.UInt64x8( 1u )
 	readonly var none = std.simd.UInt64x8( 0u )
@@ -1825,7 +1825,7 @@ function __BigDecimalSubtractAt( target as MutableView( of UInt64[] ), source, s
 endfunction
 
 ' Stores the eight column sums of a tile at at, up to end
-function __BigDecimalStore( sums as std.simd.UInt64x8, result as MutableView( of UInt64[] ), at as Int64, end as Int64 )
+function __BigDecimalStore( readonly sums as std.simd.UInt64x8, result as MutableView( of UInt64[] ), at as Int64, end as Int64 )
 	if at + 8 <= end then
 		std.simd.store( sums, result, at )
 		return
@@ -1840,7 +1840,7 @@ endfunction
 ' column are added up without carrying, which up to 1800 of them can be, 24
 ' columns at a time in three vectors, and then carried once.  Both sides of each
 ' product are below 2 ** 32, which the masks say
-function __BigDecimalBasic( result as MutableView( of UInt64[] ), at as Int64, lhs as UInt64[], lhsFrom as Int64, lhsCount as Int64, rhs as UInt64[], rhsFrom as Int64, rhsCount as Int64 )
+function __BigDecimalBasic( result as MutableView( of UInt64[] ), at as Int64, readonly lhs as UInt64[], lhsFrom as Int64, lhsCount as Int64, readonly rhs as UInt64[], rhsFrom as Int64, rhsCount as Int64 )
 	' The shorter one with 24 zeros either side, so that no column has to check
 	' where it starts or ends
 	var padded as UInt64[const __BigDecimalKaratsubaFrom + 48]
@@ -1875,7 +1875,7 @@ function __BigDecimalBasic( result as MutableView( of UInt64[] ), at as Int64, l
 endfunction
 
 ' Karatsuba's multiplication of two ranges of count limbs, as __BigKaratsuba
-function __BigDecimalKaratsuba( result as MutableView( of UInt64[] ), at as Int64, lhs as UInt64[], lhsFrom as Int64, rhs as UInt64[], rhsFrom as Int64, count as Int64 )
+function __BigDecimalKaratsuba( readonly result as MutableView( of UInt64[] ), at as Int64, readonly lhs as UInt64[], lhsFrom as Int64, readonly rhs as UInt64[], rhsFrom as Int64, count as Int64 )
 	readonly var low = count / 2
 	readonly var high = count - low
 	__BigDecimalSame( result, at, lhs, lhsFrom, rhs, rhsFrom, low )
@@ -1897,7 +1897,7 @@ endfunction
 
 ' The product of two ranges of count limbs into the zeros of result at at, by
 ' whichever method is quickest for that many
-function __BigDecimalSame( result as MutableView( of UInt64[] ), at as Int64, lhs as UInt64[], lhsFrom as Int64, rhs as UInt64[], rhsFrom as Int64, count as Int64 )
+function __BigDecimalSame( readonly result as MutableView( of UInt64[] ), at as Int64, readonly lhs as UInt64[], lhsFrom as Int64, readonly rhs as UInt64[], rhsFrom as Int64, count as Int64 )
 	if count < __BigDecimalKaratsubaFrom then
 		__BigDecimalBasic( result, at, lhs, lhsFrom, count, rhs, rhsFrom, count )
 	elseif count < __BigDecimalToomFrom then
@@ -1923,7 +1923,7 @@ class __BigDecimalValues
 endclass
 
 ' Whether left is below right, both of count limbs
-function __BigDecimalIsBelow( left as UInt64[], right as UInt64[], count as Int64 ) as Boolean
+function __BigDecimalIsBelow( readonly left as UInt64[], readonly right as UInt64[], count as Int64 ) as Boolean
 	var i = count - 1
 	while i >= 0
 		if left[i] <> right[i] then
@@ -1934,7 +1934,7 @@ function __BigDecimalIsBelow( left as UInt64[], right as UInt64[], count as Int6
 	return false
 endfunction
 
-function __BigDecimalEvaluate( x as UInt64[], from as Int64, k as Int64, top as Int64 ) as __BigDecimalValues
+function __BigDecimalEvaluate( readonly x as UInt64[], from as Int64, k as Int64, top as Int64 ) as __BigDecimalValues
 	var values = __BigDecimalValues( )
 	var outer = UInt64[k + 1]
 	__BigDecimalCopy( outer.mutable_view( ), x, from, k )
@@ -2022,14 +2022,14 @@ function __BigDecimalThird( limbs as MutableView( of UInt64[] ) )
 endfunction
 
 ' Copies count limbs of source, from sourceFrom on, to the start of target
-function __BigDecimalCopy( target as MutableView( of UInt64[] ), source as UInt64[], sourceFrom as Int64, count as Int64 )
+function __BigDecimalCopy( target as MutableView( of UInt64[] ), readonly source as UInt64[], sourceFrom as Int64, count as Int64 )
 	for i = 0 to count
 		target[i] = source[sourceFrom + i]
 	next
 endfunction
 
 ' The product, or with square the square of the first, whose range the second is
-function __BigDecimalToom( result as MutableView( of UInt64[] ), at as Int64, lhs as UInt64[], lhsFrom as Int64, rhs as UInt64[], rhsFrom as Int64, count as Int64, square as Boolean )
+function __BigDecimalToom( readonly result as MutableView( of UInt64[] ), at as Int64, readonly lhs as UInt64[], lhsFrom as Int64, readonly rhs as UInt64[], rhsFrom as Int64, count as Int64, square as Boolean )
 	readonly var k = ( count + 2 ) / 3
 	readonly var top = count - 2 * k
 	readonly var width = 2 * k + 2
@@ -2122,7 +2122,7 @@ const __BigLanes = __BigBuildLanes( )
 ' __BigDecimalKaratsubaFrom limbs.  Column k is twice the products x[i] * x[k - i]
 ' with i below k - i, and the square of x[k / 2], so only half the rows are
 ' needed.  Those near the middle of a tile count in some lanes only
-function __BigDecimalSquareBasic( result as MutableView( of UInt64[] ), at as Int64, x as UInt64[], from as Int64, count as Int64 )
+function __BigDecimalSquareBasic( result as MutableView( of UInt64[] ), at as Int64, readonly x as UInt64[], from as Int64, count as Int64 )
 	var padded as UInt64[const __BigDecimalKaratsubaFrom + 48]
 	for j = 0 to count
 		padded[24 + j] = x[from + j]
@@ -2187,7 +2187,7 @@ function __BigDecimalSquareBasic( result as MutableView( of UInt64[] ), at as In
 endfunction
 
 ' The square of count limbs into the zeros of result at at
-function __BigDecimalSquareInto( result as MutableView( of UInt64[] ), at as Int64, x as UInt64[], from as Int64, count as Int64 )
+function __BigDecimalSquareInto( readonly result as MutableView( of UInt64[] ), at as Int64, readonly x as UInt64[], from as Int64, count as Int64 )
 	if count < __BigDecimalKaratsubaFrom then
 		__BigDecimalSquareBasic( result, at, x, from, count )
 		return
@@ -2213,7 +2213,7 @@ endfunction
 
 ' The product of two ranges, neither empty, into the zeros of result at at, the
 ' longer one in pieces the size of the shorter one
-function __BigDecimalMultiplyInto( result as MutableView( of UInt64[] ), at as Int64, lhs as UInt64[], lhsFrom as Int64, lhsCount as Int64, rhs as UInt64[], rhsFrom as Int64, rhsCount as Int64 )
+function __BigDecimalMultiplyInto( readonly result as MutableView( of UInt64[] ), at as Int64, readonly lhs as UInt64[], lhsFrom as Int64, lhsCount as Int64, readonly rhs as UInt64[], rhsFrom as Int64, rhsCount as Int64 )
 	if lhsCount > rhsCount then
 		__BigDecimalMultiplyInto( result, at, rhs, rhsFrom, rhsCount, lhs, lhsFrom, lhsCount )
 		return
@@ -2237,7 +2237,7 @@ function __BigDecimalMultiplyInto( result as MutableView( of UInt64[] ), at as I
 endfunction
 
 ' The product of two numbers in decimal limbs, with room limbs to spare
-function __BigDecimalMultiply( lhs as UInt64[], rhs as UInt64[], room as Int64 ) as UInt64[]
+function __BigDecimalMultiply( readonly lhs as UInt64[], readonly rhs as UInt64[], room as Int64 ) as UInt64[]
 	var result = UInt64[lhs.size( ) + rhs.size( ) + room]
 	__BigDecimalMultiplyInto( result.mutable_view( ), 0, lhs, 0, lhs.size( ), rhs, 0, rhs.size( ) )
 	return result
@@ -2272,7 +2272,7 @@ const __BigPower4096 = __BigBuildPower( )
 
 ' The decimal limbs of count binary limbs from from on.  powers[t] is
 ' 2 ** ( 4096 * 2 ** t ) in decimal limbs
-unsafe function __BigDecimalOf( limbs as UInt64[], from as Int64, count as Int64, powers as UInt64[][] ) as UInt64[]
+unsafe function __BigDecimalOf( readonly limbs as UInt64[], from as Int64, count as Int64, readonly powers as UInt64[][] ) as UInt64[]
 	if count <= 64 then
 		var out = UInt64[__BigMatrixColumns]
 		readonly var used = __BigMatrixDecimal( limbs, from, count, out.mutable_view( ) )
@@ -2340,7 +2340,7 @@ endfunction
 const __BigParsePower = __BigBuildParsePower( )
 
 ' The value of count chunks from from on, lowest first, one chunk at a time
-function __BigParseBasic( chunks as UInt64[], from as Int64, count as Int64 ) as UInt64[]
+function __BigParseBasic( readonly chunks as UInt64[], from as Int64, count as Int64 ) as UInt64[]
 	' Each chunk adds at most one limb
 	var result = UInt64[count]
 	var used = 0
@@ -2361,7 +2361,7 @@ endfunction
 
 ' The value of count chunks from from on.  powers[t] is
 ' 5 ** ( 19 * __BigParseSplitFrom * 2 ** t )
-unsafe function __BigParseOf( chunks as UInt64[], from as Int64, count as Int64, powers as UInt64[][] ) as UInt64[]
+unsafe function __BigParseOf( readonly chunks as UInt64[], from as Int64, count as Int64, readonly powers as UInt64[][] ) as UInt64[]
 	if count <= __BigParseBasicUpTo then
 		return __BigParseBasic( chunks, from, count )
 	endif
@@ -2397,7 +2397,7 @@ unsafe function __BigParseOf( chunks as UInt64[], from as Int64, count as Int64,
 endfunction
 
 ' The value of the chunks, lowest first
-unsafe function __BigParse( chunks as UInt64[] ) as UInt64[]
+unsafe function __BigParse( readonly chunks as UInt64[] ) as UInt64[]
 	var powers as UInt64[][]
 	if chunks.size( ) > __BigParseBasicUpTo then
 		var first = UInt64[__BigParsePower.size( )]
@@ -2486,7 +2486,7 @@ namespace std
 		function BigInt( )
 		endfunction
 
-		unsafe function BigInt( of T )( value as T ) where __IsBigSource( T )
+		unsafe function BigInt( of T )( readonly value as T ) where __IsBigSource( T )
 			var rest = 0 as UInt128
 			var minus = false
 			if T is UInt128 then
@@ -2513,7 +2513,7 @@ namespace std
 			__Finish( std.sys.handle_to( limbs ), length, minus )
 		endfunction
 
-		unsafe function BigInt( other as std.BigInt )
+		unsafe function BigInt( readonly other as std.BigInt )
 			count = other.count
 			if other.room = 0 then
 				store.inline[0] = other.store.inline[0]
@@ -2612,7 +2612,7 @@ namespace std
 		' changed nothing, when the result has to be a new number.  other is never
 		' self: the compiler gives an operator a copy when both sides are the same
 
-		unsafe function __TryAddInPlace( other as std.BigInt, other_negative as Boolean ) as Boolean
+		unsafe function __TryAddInPlace( readonly other as std.BigInt, other_negative as Boolean ) as Boolean
 			if room = 0 then
 				return false
 			endif
@@ -2641,7 +2641,7 @@ namespace std
 		endfunction
 
 		' Only for a factor of one limb, as a longer one cannot be done in place
-		unsafe function __TryMultiplyInPlace( other as std.BigInt ) as Boolean
+		unsafe function __TryMultiplyInPlace( readonly other as std.BigInt ) as Boolean
 			if room = 0 or other.__Size( ) <> 1 then
 				return false
 			endif
@@ -2687,7 +2687,7 @@ namespace std
 		endfunction
 
 		' The distance between two numbers
-		function abs_diff( other as std.BigInt ) as std.BigInt
+		function abs_diff( readonly other as std.BigInt ) as std.BigInt
 			var result = __Plus( other, not other.is_negative( ) )
 			if result.count < 0 then
 				result.count = -result.count
@@ -2723,7 +2723,7 @@ namespace std
 
 		' Division that rounds so that the remainder is not negative.  Dividing by
 		' zero is a precondition violation
-		unsafe function div_euclid( other as std.BigInt ) as std.BigInt
+		unsafe function div_euclid( readonly other as std.BigInt ) as std.BigInt
 			Pre( other.signum( ) <> 0, "division by zero" )
 			var quotient as std.BigInt
 			var remainder as std.BigInt
@@ -2737,7 +2737,7 @@ namespace std
 			return quotient
 		endfunction
 
-		unsafe function rem_euclid( other as std.BigInt ) as std.BigInt
+		unsafe function rem_euclid( readonly other as std.BigInt ) as std.BigInt
 			Pre( other.signum( ) <> 0, "division by zero" )
 			readonly var remainder = __Remainder( other )
 			if remainder.is_negative( ) then
@@ -2750,19 +2750,19 @@ namespace std
 		endfunction
 
 		' The quotient of /, and the remainder of %, from one division
-		unsafe function div_rem( other as std.BigInt ) as std.DivRem( of std.BigInt )
+		unsafe function div_rem( readonly other as std.BigInt ) as std.DivRem( of std.BigInt )
 			Pre( other.count <> 0, "division by zero" )
 			var result as std.DivRem( of std.BigInt )
 			__DivideInto( other, result.quotient, result.remainder )
 			return result
 		endfunction
 
-		unsafe function div_rem( of T )( other as T ) as std.DivRem( of std.BigInt ) where __IsBigSource( T )
+		unsafe function div_rem( of T )( readonly other as T ) as std.DivRem( of std.BigInt ) where __IsBigSource( T )
 			return div_rem( std.BigInt( other ) )
 		endfunction
 
 		' Nothing when other is zero
-		function try_div( other as std.BigInt ) as Optional( of std.BigInt )
+		function try_div( readonly other as std.BigInt ) as Optional( of std.BigInt )
 			if other.count = 0 then
 				return Optional( of std.BigInt )( )
 			endif
@@ -2770,7 +2770,7 @@ namespace std
 		endfunction
 
 		' Nothing when other is zero
-		function try_rem( other as std.BigInt ) as Optional( of std.BigInt )
+		function try_rem( readonly other as std.BigInt ) as Optional( of std.BigInt )
 			if other.count = 0 then
 				return Optional( of std.BigInt )( )
 			endif
@@ -2778,7 +2778,7 @@ namespace std
 		endfunction
 
 		' Nothing when other is zero
-		function try_div_euclid( other as std.BigInt ) as Optional( of std.BigInt )
+		function try_div_euclid( readonly other as std.BigInt ) as Optional( of std.BigInt )
 			if other.count = 0 then
 				return Optional( of std.BigInt )( )
 			endif
@@ -2786,34 +2786,34 @@ namespace std
 		endfunction
 
 		' Nothing when other is zero
-		function try_rem_euclid( other as std.BigInt ) as Optional( of std.BigInt )
+		function try_rem_euclid( readonly other as std.BigInt ) as Optional( of std.BigInt )
 			if other.count = 0 then
 				return Optional( of std.BigInt )( )
 			endif
 			return std.some( rem_euclid( other ) )
 		endfunction
 
-		unsafe function div_euclid( of T )( other as T ) as std.BigInt where __IsBigSource( T )
+		unsafe function div_euclid( of T )( readonly other as T ) as std.BigInt where __IsBigSource( T )
 			return div_euclid( std.BigInt( other ) )
 		endfunction
 
-		unsafe function rem_euclid( of T )( other as T ) as std.BigInt where __IsBigSource( T )
+		unsafe function rem_euclid( of T )( readonly other as T ) as std.BigInt where __IsBigSource( T )
 			return rem_euclid( std.BigInt( other ) )
 		endfunction
 
-		function try_div( of T )( other as T ) as Optional( of std.BigInt ) where __IsBigSource( T )
+		function try_div( of T )( readonly other as T ) as Optional( of std.BigInt ) where __IsBigSource( T )
 			return try_div( std.BigInt( other ) )
 		endfunction
 
-		function try_rem( of T )( other as T ) as Optional( of std.BigInt ) where __IsBigSource( T )
+		function try_rem( of T )( readonly other as T ) as Optional( of std.BigInt ) where __IsBigSource( T )
 			return try_rem( std.BigInt( other ) )
 		endfunction
 
-		function try_div_euclid( of T )( other as T ) as Optional( of std.BigInt ) where __IsBigSource( T )
+		function try_div_euclid( of T )( readonly other as T ) as Optional( of std.BigInt ) where __IsBigSource( T )
 			return try_div_euclid( std.BigInt( other ) )
 		endfunction
 
-		function try_rem_euclid( of T )( other as T ) as Optional( of std.BigInt ) where __IsBigSource( T )
+		function try_rem_euclid( of T )( readonly other as T ) as Optional( of std.BigInt ) where __IsBigSource( T )
 			return try_rem_euclid( std.BigInt( other ) )
 		endfunction
 
@@ -2913,7 +2913,7 @@ namespace std
 			return result
 		endfunction
 
-		unsafe function __And( other as std.BigInt ) as std.BigInt
+		unsafe function __And( readonly other as std.BigInt ) as std.BigInt
 			' A limb more than either has, which is only the sign
 			readonly var size = std.math.max( __Size( ), other.__Size( ) ) + 1
 			var bits = UInt64[size]
@@ -2926,7 +2926,7 @@ namespace std
 			return __FromBits( bits )
 		endfunction
 
-		unsafe function __Or( other as std.BigInt ) as std.BigInt
+		unsafe function __Or( readonly other as std.BigInt ) as std.BigInt
 			' A limb more than either has, which is only the sign
 			readonly var size = std.math.max( __Size( ), other.__Size( ) ) + 1
 			var bits = UInt64[size]
@@ -2939,7 +2939,7 @@ namespace std
 			return __FromBits( bits )
 		endfunction
 
-		unsafe function __Xor( other as std.BigInt ) as std.BigInt
+		unsafe function __Xor( readonly other as std.BigInt ) as std.BigInt
 			' A limb more than either has, which is only the sign
 			readonly var size = std.math.max( __Size( ), other.__Size( ) ) + 1
 			var bits = UInt64[size]
@@ -2954,7 +2954,7 @@ namespace std
 
 		' ( self ** exponent ) rem_euclid modulus, without making the whole power.
 		' exponent cannot be negative, and modulus has to be more than zero
-		unsafe function pow_mod( exponent as std.BigInt, modulus as std.BigInt ) as std.BigInt
+		unsafe function pow_mod( readonly exponent as std.BigInt, readonly modulus as std.BigInt ) as std.BigInt
 			Pre( not exponent.is_negative( ), "negative exponent" )
 			Pre( modulus.is_positive( ), "the modulus must be more than zero" )
 			if ( modulus.__Limb( 0 ) & 1u ) <> 0u and exponent.count <> 0 then
@@ -2991,7 +2991,7 @@ namespace std
 
 		' pow_mod for an odd modulus and an exponent that is more than zero, with
 		' a sliding window over the exponent
-		private unsafe function __PowModOdd( exponent as std.BigInt, modulus as std.BigInt ) as std.BigInt
+		private unsafe function __PowModOdd( readonly exponent as std.BigInt, readonly modulus as std.BigInt ) as std.BigInt
 			readonly var size = modulus.__Size( )
 			readonly var limbs = modulus.__Padded( size )
 			readonly var factor = __BigMontgomeryFactor( limbs[0] )
@@ -3057,21 +3057,21 @@ namespace std
 			return result
 		endfunction
 
-		function pow_mod( of E, M )( exponent as E, modulus as M ) as std.BigInt where __IsBigSource( E ) and __IsBigSource( M )
+		function pow_mod( of E, M )( readonly exponent as E, readonly modulus as M ) as std.BigInt where __IsBigSource( E ) and __IsBigSource( M )
 			return pow_mod( std.BigInt( exponent ), std.BigInt( modulus ) )
 		endfunction
 
-		function pow_mod( of E )( exponent as E, modulus as std.BigInt ) as std.BigInt where __IsBigSource( E )
+		function pow_mod( of E )( readonly exponent as E, readonly modulus as std.BigInt ) as std.BigInt where __IsBigSource( E )
 			return pow_mod( std.BigInt( exponent ), modulus )
 		endfunction
 
-		function pow_mod( of M )( exponent as std.BigInt, modulus as M ) as std.BigInt where __IsBigSource( M )
+		function pow_mod( of M )( readonly exponent as std.BigInt, readonly modulus as M ) as std.BigInt where __IsBigSource( M )
 			return pow_mod( exponent, std.BigInt( modulus ) )
 		endfunction
 
 		' The operators are outside the class, so these are what they call
 
-		unsafe function __Compare( other as std.BigInt ) as Int32
+		unsafe function __Compare( readonly other as std.BigInt ) as Int32
 			if ( count < 0 ) <> ( other.count < 0 ) then
 				if count < 0 then
 					return -1
@@ -3090,15 +3090,15 @@ namespace std
 			return result
 		endfunction
 
-		function __Add( other as std.BigInt ) as std.BigInt
+		function __Add( readonly other as std.BigInt ) as std.BigInt
 			return __Plus( other, other.is_negative( ) )
 		endfunction
 
-		function __Subtract( other as std.BigInt ) as std.BigInt
+		function __Subtract( readonly other as std.BigInt ) as std.BigInt
 			return __Plus( other, not other.is_negative( ) )
 		endfunction
 
-		unsafe function __Multiply( other as std.BigInt ) as std.BigInt
+		unsafe function __Multiply( readonly other as std.BigInt ) as std.BigInt
 			var result as std.BigInt
 			if count = 0 or other.count = 0 then
 				return result
@@ -3111,7 +3111,7 @@ namespace std
 			return result
 		endfunction
 
-		unsafe function __Divide( other as std.BigInt ) as std.BigInt
+		unsafe function __Divide( readonly other as std.BigInt ) as std.BigInt
 			Pre( other.count <> 0, "division by zero" )
 			if other.__Size( ) <= 2 then
 				return __DivideByShort( other.__Low( ), other.count < 0 )
@@ -3181,7 +3181,7 @@ namespace std
 			return result
 		endfunction
 
-		unsafe function __Remainder( other as std.BigInt ) as std.BigInt
+		unsafe function __Remainder( readonly other as std.BigInt ) as std.BigInt
 			Pre( other.count <> 0, "division by zero" )
 			if other.__Size( ) <= 2 then
 				return __RemainderByShort( other.__Low( ) )
@@ -3193,7 +3193,7 @@ namespace std
 		endfunction
 
 		' Rounds toward zero, so the remainder has the sign of this number
-		private unsafe function __DivideInto( other as std.BigInt, quotient as std.BigInt mutable, remainder as std.BigInt mutable )
+		private unsafe function __DivideInto( readonly other as std.BigInt, quotient as std.BigInt mutable, remainder as std.BigInt mutable )
 			var quotient_scratch as UInt64[const __BigScratch]
 			var remainder_scratch as UInt64[const __BigScratch]
 			readonly var quotient_capacity = std.math.max( __Size( ) - other.__Size( ) + 1, 0 )
@@ -3218,7 +3218,7 @@ namespace std
 
 
 		' Adds other's magnitude with the given sign
-		private unsafe function __Plus( other as std.BigInt, other_negative as Boolean ) as std.BigInt
+		private unsafe function __Plus( readonly other as std.BigInt, other_negative as Boolean ) as std.BigInt
 			var result as std.BigInt
 			var scratch as UInt64[const __BigScratch]
 			var sign = count < 0
@@ -3244,7 +3244,7 @@ namespace std
 		' units[start], as std.numeric.from_chars does.  One with more than
 		' max_digits digits is out_of_range, as reading takes time that grows
 		' faster than their number.  self is only changed when the number is parsed
-		unsafe function from_chars( units, start as Int64 = 0, max_digits as Int64 = 100000 ) as std.numeric.ParseResult
+		unsafe function from_chars( readonly units, start as Int64 = 0, max_digits as Int64 = 100000 ) as std.numeric.ParseResult
 			Pre( start >= 0 and start <= units.size( ), "start {} out of range for size {}", start, units.size( ) )
 			var first = start
 			var minus = false
@@ -3384,11 +3384,11 @@ namespace std
 
 		' The number whose two's complement the bytes are, of any length.  No
 		' bytes are zero
-		unsafe function from_bytes_le( bytes )
+		unsafe function from_bytes_le( readonly bytes )
 			__FromBytes( bytes, false )
 		endfunction
 
-		unsafe function from_bytes_be( bytes )
+		unsafe function from_bytes_be( readonly bytes )
 			__FromBytes( bytes, true )
 		endfunction
 
@@ -3432,7 +3432,7 @@ namespace std
 			return result
 		endfunction
 
-		private unsafe function __FromBytes( bytes, from_highest as Boolean )
+		private unsafe function __FromBytes( readonly bytes, from_highest as Boolean )
 			readonly var length = bytes.size( )
 			var minus = false
 			if length > 0 then
@@ -3484,7 +3484,7 @@ namespace std
 		endfunction
 
 		' Makes this the number whose two's complement bits are, which it changes
-		private unsafe function __SetBits( bits as MutableView( of UInt64[] ), minus as Boolean )
+		private unsafe function __SetBits( readonly bits as MutableView( of UInt64[] ), minus as Boolean )
 			if minus then
 				__BigNegateBits( bits )
 			endif
@@ -3681,93 +3681,93 @@ namespace std
 	endclass
 endnamespace
 
-operator -( value as std.BigInt ) as std.BigInt
+operator -( readonly value as std.BigInt ) as std.BigInt
 	return value.__Negated( )
 endoperator
 
-operator +( lhs as std.BigInt, rhs as std.BigInt ) as std.BigInt
+operator +( readonly lhs as std.BigInt, readonly rhs as std.BigInt ) as std.BigInt
 	return lhs.__Add( rhs )
 endoperator
 
-operator +( of T )( lhs as std.BigInt, rhs as T ) as std.BigInt where __IsBigSource( T )
+operator +( of T )( readonly lhs as std.BigInt, readonly rhs as T ) as std.BigInt where __IsBigSource( T )
 	return lhs.__Add( std.BigInt( rhs ) )
 endoperator
 
-operator +( of T )( lhs as T, rhs as std.BigInt ) as std.BigInt where __IsBigSource( T )
+operator +( of T )( readonly lhs as T, readonly rhs as std.BigInt ) as std.BigInt where __IsBigSource( T )
 	return std.BigInt( lhs ).__Add( rhs )
 endoperator
 
-operator -( lhs as std.BigInt, rhs as std.BigInt ) as std.BigInt
+operator -( readonly lhs as std.BigInt, readonly rhs as std.BigInt ) as std.BigInt
 	return lhs.__Subtract( rhs )
 endoperator
 
-operator -( of T )( lhs as std.BigInt, rhs as T ) as std.BigInt where __IsBigSource( T )
+operator -( of T )( readonly lhs as std.BigInt, readonly rhs as T ) as std.BigInt where __IsBigSource( T )
 	return lhs.__Subtract( std.BigInt( rhs ) )
 endoperator
 
-operator -( of T )( lhs as T, rhs as std.BigInt ) as std.BigInt where __IsBigSource( T )
+operator -( of T )( readonly lhs as T, readonly rhs as std.BigInt ) as std.BigInt where __IsBigSource( T )
 	return std.BigInt( lhs ).__Subtract( rhs )
 endoperator
 
-operator *( lhs as std.BigInt, rhs as std.BigInt ) as std.BigInt
+operator *( readonly lhs as std.BigInt, readonly rhs as std.BigInt ) as std.BigInt
 	return lhs.__Multiply( rhs )
 endoperator
 
-operator *( of T )( lhs as std.BigInt, rhs as T ) as std.BigInt where __IsBigSource( T )
+operator *( of T )( readonly lhs as std.BigInt, readonly rhs as T ) as std.BigInt where __IsBigSource( T )
 	return lhs.__Multiply( std.BigInt( rhs ) )
 endoperator
 
-operator *( of T )( lhs as T, rhs as std.BigInt ) as std.BigInt where __IsBigSource( T )
+operator *( of T )( readonly lhs as T, readonly rhs as std.BigInt ) as std.BigInt where __IsBigSource( T )
 	return std.BigInt( lhs ).__Multiply( rhs )
 endoperator
 
 ' These replace the prelude's, which always build a new number, to reuse the
 ' room that the left side has
 
-operator +=( lhs as std.BigInt mutable, rhs as std.BigInt ) precedence 15
+operator +=( lhs as std.BigInt mutable, readonly rhs as std.BigInt ) precedence 15
 	if not lhs.__TryAddInPlace( rhs, rhs.is_negative( ) ) then
 		lhs = lhs + rhs
 	endif
 endoperator
 
-operator +=( of T )( lhs as std.BigInt mutable, rhs as T ) precedence 15 where __IsBigSource( T )
+operator +=( of T )( lhs as std.BigInt mutable, readonly rhs as T ) precedence 15 where __IsBigSource( T )
 	readonly var other = std.BigInt( rhs )
 	if not lhs.__TryAddInPlace( other, other.is_negative( ) ) then
 		lhs = lhs + other
 	endif
 endoperator
 
-operator -=( lhs as std.BigInt mutable, rhs as std.BigInt ) precedence 15
+operator -=( lhs as std.BigInt mutable, readonly rhs as std.BigInt ) precedence 15
 	if not lhs.__TryAddInPlace( rhs, not rhs.is_negative( ) ) then
 		lhs = lhs - rhs
 	endif
 endoperator
 
-operator -=( of T )( lhs as std.BigInt mutable, rhs as T ) precedence 15 where __IsBigSource( T )
+operator -=( of T )( lhs as std.BigInt mutable, readonly rhs as T ) precedence 15 where __IsBigSource( T )
 	readonly var other = std.BigInt( rhs )
 	if not lhs.__TryAddInPlace( other, not other.is_negative( ) ) then
 		lhs = lhs - other
 	endif
 endoperator
 
-operator *=( lhs as std.BigInt mutable, rhs as std.BigInt ) precedence 15
+operator *=( lhs as std.BigInt mutable, readonly rhs as std.BigInt ) precedence 15
 	if not lhs.__TryMultiplyInPlace( rhs ) then
 		lhs = lhs * rhs
 	endif
 endoperator
 
-operator *=( of T )( lhs as std.BigInt mutable, rhs as T ) precedence 15 where __IsBigSource( T )
+operator *=( of T )( lhs as std.BigInt mutable, readonly rhs as T ) precedence 15 where __IsBigSource( T )
 	readonly var other = std.BigInt( rhs )
 	if not lhs.__TryMultiplyInPlace( other ) then
 		lhs = lhs * other
 	endif
 endoperator
 
-operator /( lhs as std.BigInt, rhs as std.BigInt ) as std.BigInt
+operator /( readonly lhs as std.BigInt, readonly rhs as std.BigInt ) as std.BigInt
 	return lhs.__Divide( rhs )
 endoperator
 
-operator /( of T )( lhs as std.BigInt, rhs as T ) as std.BigInt where __IsBigSource( T )
+operator /( of T )( readonly lhs as std.BigInt, readonly rhs as T ) as std.BigInt where __IsBigSource( T )
 	when T is UInt128 then
 		return lhs.__DivideByShort( rhs as UInt128, false )
 	else
@@ -3776,15 +3776,15 @@ operator /( of T )( lhs as std.BigInt, rhs as T ) as std.BigInt where __IsBigSou
 	endwhen
 endoperator
 
-operator /( of T )( lhs as T, rhs as std.BigInt ) as std.BigInt where __IsBigSource( T )
+operator /( of T )( readonly lhs as T, readonly rhs as std.BigInt ) as std.BigInt where __IsBigSource( T )
 	return std.BigInt( lhs ).__Divide( rhs )
 endoperator
 
-operator %( lhs as std.BigInt, rhs as std.BigInt ) as std.BigInt
+operator %( readonly lhs as std.BigInt, readonly rhs as std.BigInt ) as std.BigInt
 	return lhs.__Remainder( rhs )
 endoperator
 
-operator %( of T )( lhs as std.BigInt, rhs as T ) as std.BigInt where __IsBigSource( T )
+operator %( of T )( readonly lhs as std.BigInt, readonly rhs as T ) as std.BigInt where __IsBigSource( T )
 	when T is UInt128 then
 		return lhs.__RemainderByShort( rhs as UInt128 )
 	else
@@ -3792,165 +3792,165 @@ operator %( of T )( lhs as std.BigInt, rhs as T ) as std.BigInt where __IsBigSou
 	endwhen
 endoperator
 
-operator %( of T )( lhs as T, rhs as std.BigInt ) as std.BigInt where __IsBigSource( T )
+operator %( of T )( readonly lhs as T, readonly rhs as std.BigInt ) as std.BigInt where __IsBigSource( T )
 	return std.BigInt( lhs ).__Remainder( rhs )
 endoperator
 
-operator <<( lhs as std.BigInt, count as Int64 ) as std.BigInt
+operator <<( readonly lhs as std.BigInt, count as Int64 ) as std.BigInt
 	return lhs.__ShiftLeft( count )
 endoperator
 
-operator >>( lhs as std.BigInt, count as Int64 ) as std.BigInt
+operator >>( readonly lhs as std.BigInt, count as Int64 ) as std.BigInt
 	return lhs.__ShiftRight( count )
 endoperator
 
 ' The same as -value - 1
-operator !( value as std.BigInt ) as std.BigInt
+operator !( readonly value as std.BigInt ) as std.BigInt
 	return value.__Negated( ).__Subtract( std.BigInt( 1 ) )
 endoperator
 
-operator &( lhs as std.BigInt, rhs as std.BigInt ) as std.BigInt
+operator &( readonly lhs as std.BigInt, readonly rhs as std.BigInt ) as std.BigInt
 	return lhs.__And( rhs )
 endoperator
 
-operator &( of T )( lhs as std.BigInt, rhs as T ) as std.BigInt where __IsBigSource( T )
+operator &( of T )( readonly lhs as std.BigInt, readonly rhs as T ) as std.BigInt where __IsBigSource( T )
 	return lhs.__And( std.BigInt( rhs ) )
 endoperator
 
-operator &( of T )( lhs as T, rhs as std.BigInt ) as std.BigInt where __IsBigSource( T )
+operator &( of T )( readonly lhs as T, readonly rhs as std.BigInt ) as std.BigInt where __IsBigSource( T )
 	return std.BigInt( lhs ).__And( rhs )
 endoperator
 
-operator |( lhs as std.BigInt, rhs as std.BigInt ) as std.BigInt
+operator |( readonly lhs as std.BigInt, readonly rhs as std.BigInt ) as std.BigInt
 	return lhs.__Or( rhs )
 endoperator
 
-operator |( of T )( lhs as std.BigInt, rhs as T ) as std.BigInt where __IsBigSource( T )
+operator |( of T )( readonly lhs as std.BigInt, readonly rhs as T ) as std.BigInt where __IsBigSource( T )
 	return lhs.__Or( std.BigInt( rhs ) )
 endoperator
 
-operator |( of T )( lhs as T, rhs as std.BigInt ) as std.BigInt where __IsBigSource( T )
+operator |( of T )( readonly lhs as T, readonly rhs as std.BigInt ) as std.BigInt where __IsBigSource( T )
 	return std.BigInt( lhs ).__Or( rhs )
 endoperator
 
-operator ^( lhs as std.BigInt, rhs as std.BigInt ) as std.BigInt
+operator ^( readonly lhs as std.BigInt, readonly rhs as std.BigInt ) as std.BigInt
 	return lhs.__Xor( rhs )
 endoperator
 
-operator ^( of T )( lhs as std.BigInt, rhs as T ) as std.BigInt where __IsBigSource( T )
+operator ^( of T )( readonly lhs as std.BigInt, readonly rhs as T ) as std.BigInt where __IsBigSource( T )
 	return lhs.__Xor( std.BigInt( rhs ) )
 endoperator
 
-operator ^( of T )( lhs as T, rhs as std.BigInt ) as std.BigInt where __IsBigSource( T )
+operator ^( of T )( readonly lhs as T, readonly rhs as std.BigInt ) as std.BigInt where __IsBigSource( T )
 	return std.BigInt( lhs ).__Xor( rhs )
 endoperator
 
-operator <=>( lhs as std.BigInt, rhs as std.BigInt ) precedence 9 as Int32
+operator <=>( readonly lhs as std.BigInt, readonly rhs as std.BigInt ) precedence 9 as Int32
 	return lhs.__Compare( rhs )
 endoperator
 
-operator <=>( of T )( lhs as std.BigInt, rhs as T ) precedence 9 as Int32 where __IsBigSource( T )
+operator <=>( of T )( readonly lhs as std.BigInt, readonly rhs as T ) precedence 9 as Int32 where __IsBigSource( T )
 	return lhs.__Compare( std.BigInt( rhs ) )
 endoperator
 
-operator <=>( of T )( lhs as T, rhs as std.BigInt ) precedence 9 as Int32 where __IsBigSource( T )
+operator <=>( of T )( readonly lhs as T, readonly rhs as std.BigInt ) precedence 9 as Int32 where __IsBigSource( T )
 	return std.BigInt( lhs ).__Compare( rhs )
 endoperator
 
-operator =( lhs as std.BigInt, rhs as std.BigInt ) precedence 10 as Boolean
+operator =( readonly lhs as std.BigInt, readonly rhs as std.BigInt ) precedence 10 as Boolean
 	return lhs.__Compare( rhs ) = 0
 endoperator
 
-operator =( of T )( lhs as std.BigInt, rhs as T ) precedence 10 as Boolean where __IsBigSource( T )
+operator =( of T )( readonly lhs as std.BigInt, readonly rhs as T ) precedence 10 as Boolean where __IsBigSource( T )
 	return lhs.__Compare( std.BigInt( rhs ) ) = 0
 endoperator
 
-operator =( of T )( lhs as T, rhs as std.BigInt ) precedence 10 as Boolean where __IsBigSource( T )
+operator =( of T )( readonly lhs as T, readonly rhs as std.BigInt ) precedence 10 as Boolean where __IsBigSource( T )
 	return std.BigInt( lhs ).__Compare( rhs ) = 0
 endoperator
 
-operator <>( lhs as std.BigInt, rhs as std.BigInt ) precedence 10 as Boolean
+operator <>( readonly lhs as std.BigInt, readonly rhs as std.BigInt ) precedence 10 as Boolean
 	return lhs.__Compare( rhs ) <> 0
 endoperator
 
-operator <>( of T )( lhs as std.BigInt, rhs as T ) precedence 10 as Boolean where __IsBigSource( T )
+operator <>( of T )( readonly lhs as std.BigInt, readonly rhs as T ) precedence 10 as Boolean where __IsBigSource( T )
 	return lhs.__Compare( std.BigInt( rhs ) ) <> 0
 endoperator
 
-operator <>( of T )( lhs as T, rhs as std.BigInt ) precedence 10 as Boolean where __IsBigSource( T )
+operator <>( of T )( readonly lhs as T, readonly rhs as std.BigInt ) precedence 10 as Boolean where __IsBigSource( T )
 	return std.BigInt( lhs ).__Compare( rhs ) <> 0
 endoperator
 
-operator <( lhs as std.BigInt, rhs as std.BigInt ) precedence 10 as Boolean
+operator <( readonly lhs as std.BigInt, readonly rhs as std.BigInt ) precedence 10 as Boolean
 	return lhs.__Compare( rhs ) < 0
 endoperator
 
-operator <( of T )( lhs as std.BigInt, rhs as T ) precedence 10 as Boolean where __IsBigSource( T )
+operator <( of T )( readonly lhs as std.BigInt, readonly rhs as T ) precedence 10 as Boolean where __IsBigSource( T )
 	return lhs.__Compare( std.BigInt( rhs ) ) < 0
 endoperator
 
-operator <( of T )( lhs as T, rhs as std.BigInt ) precedence 10 as Boolean where __IsBigSource( T )
+operator <( of T )( readonly lhs as T, readonly rhs as std.BigInt ) precedence 10 as Boolean where __IsBigSource( T )
 	return std.BigInt( lhs ).__Compare( rhs ) < 0
 endoperator
 
-operator <=( lhs as std.BigInt, rhs as std.BigInt ) precedence 10 as Boolean
+operator <=( readonly lhs as std.BigInt, readonly rhs as std.BigInt ) precedence 10 as Boolean
 	return lhs.__Compare( rhs ) <= 0
 endoperator
 
-operator <=( of T )( lhs as std.BigInt, rhs as T ) precedence 10 as Boolean where __IsBigSource( T )
+operator <=( of T )( readonly lhs as std.BigInt, readonly rhs as T ) precedence 10 as Boolean where __IsBigSource( T )
 	return lhs.__Compare( std.BigInt( rhs ) ) <= 0
 endoperator
 
-operator <=( of T )( lhs as T, rhs as std.BigInt ) precedence 10 as Boolean where __IsBigSource( T )
+operator <=( of T )( readonly lhs as T, readonly rhs as std.BigInt ) precedence 10 as Boolean where __IsBigSource( T )
 	return std.BigInt( lhs ).__Compare( rhs ) <= 0
 endoperator
 
-operator >( lhs as std.BigInt, rhs as std.BigInt ) precedence 10 as Boolean
+operator >( readonly lhs as std.BigInt, readonly rhs as std.BigInt ) precedence 10 as Boolean
 	return lhs.__Compare( rhs ) > 0
 endoperator
 
-operator >( of T )( lhs as std.BigInt, rhs as T ) precedence 10 as Boolean where __IsBigSource( T )
+operator >( of T )( readonly lhs as std.BigInt, readonly rhs as T ) precedence 10 as Boolean where __IsBigSource( T )
 	return lhs.__Compare( std.BigInt( rhs ) ) > 0
 endoperator
 
-operator >( of T )( lhs as T, rhs as std.BigInt ) precedence 10 as Boolean where __IsBigSource( T )
+operator >( of T )( readonly lhs as T, readonly rhs as std.BigInt ) precedence 10 as Boolean where __IsBigSource( T )
 	return std.BigInt( lhs ).__Compare( rhs ) > 0
 endoperator
 
-operator >=( lhs as std.BigInt, rhs as std.BigInt ) precedence 10 as Boolean
+operator >=( readonly lhs as std.BigInt, readonly rhs as std.BigInt ) precedence 10 as Boolean
 	return lhs.__Compare( rhs ) >= 0
 endoperator
 
-operator >=( of T )( lhs as std.BigInt, rhs as T ) precedence 10 as Boolean where __IsBigSource( T )
+operator >=( of T )( readonly lhs as std.BigInt, readonly rhs as T ) precedence 10 as Boolean where __IsBigSource( T )
 	return lhs.__Compare( std.BigInt( rhs ) ) >= 0
 endoperator
 
-operator >=( of T )( lhs as T, rhs as std.BigInt ) precedence 10 as Boolean where __IsBigSource( T )
+operator >=( of T )( readonly lhs as T, readonly rhs as std.BigInt ) precedence 10 as Boolean where __IsBigSource( T )
 	return std.BigInt( lhs ).__Compare( rhs ) >= 0
 endoperator
 
 namespace std.math
-	function min( a as std.BigInt, b as std.BigInt ) as std.BigInt
+	function min( readonly a as std.BigInt, readonly b as std.BigInt ) as std.BigInt
 		if b < a then
 			return b
 		endif
 		return a
 	endfunction
 
-	function max( a as std.BigInt, b as std.BigInt ) as std.BigInt
+	function max( readonly a as std.BigInt, readonly b as std.BigInt ) as std.BigInt
 		if a < b then
 			return b
 		endif
 		return a
 	endfunction
 
-	function abs( value as std.BigInt ) as std.BigInt
+	function abs( readonly value as std.BigInt ) as std.BigInt
 		return value.abs( )
 	endfunction
 
 	' The largest number that divides both, which is not negative.  It is 0 when
 	' both are
-	function gcd( a as std.BigInt, b as std.BigInt ) as std.BigInt
+	function gcd( readonly a as std.BigInt, readonly b as std.BigInt ) as std.BigInt
 		var larger = a.abs( )
 		var smaller = b.abs( )
 		while smaller <> 0
@@ -3962,7 +3962,7 @@ namespace std.math
 	endfunction
 
 	' The smallest number that both divide, which is not negative
-	function lcm( a as std.BigInt, b as std.BigInt ) as std.BigInt
+	function lcm( readonly a as std.BigInt, readonly b as std.BigInt ) as std.BigInt
 		if a = 0 or b = 0 then
 			return std.BigInt( )
 		endif
