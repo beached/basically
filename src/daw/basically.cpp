@@ -78,6 +78,14 @@ namespace {
 		     "                      page of it, so that running out of stack cannot\n"
 		     "                      write past the guard page into other memory; the\n"
 		     "                      default is to\n"
+		     "  -fstack-protector-strong, -fno-stack-protector\n"
+		     "                      whether a function with local arrays checks on\n"
+		     "                      return that its return address was not written\n"
+		     "                      over; the default is not to\n"
+		     "  -fhardened, -fno-hardened\n"
+		     "                      turns both of the above and --check-std-post on,\n"
+		     "                      or off.  The last option given for a check is the\n"
+		     "                      one used\n"
 		     "  -ftrapv, -fwrapv    whether integer arithmetic that overflows stops the\n"
 		     "                      program or wraps; the default is to stop it with\n"
 		     "                      -O0 and to wrap otherwise.  -fno-trapv is -fwrapv\n"
@@ -368,6 +376,18 @@ int main( int argc, char **argv ) {
 			options.stack_probes = true;
 		} else if( arg == "-fno-stack-clash-protection" ) {
 			options.stack_probes = false;
+		} else if( arg == "-fstack-protector-strong" ) {
+			options.stack_protector = true;
+		} else if( arg == "-fno-stack-protector" ) {
+			options.stack_protector = false;
+		} else if( arg == "-fhardened" ) {
+			options.stack_probes = true;
+			options.stack_protector = true;
+			check_std_post = true;
+		} else if( arg == "-fno-hardened" ) {
+			options.stack_probes = false;
+			options.stack_protector = false;
+			check_std_post = false;
 		} else if( arg == "-fno-inline" ) {
 			compile_options.no_inline = true;
 		} else if( arg == "-ftrapv" ) {

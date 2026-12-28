@@ -88,6 +88,48 @@ if( NOT found EQUAL -1 )
 	message( FATAL_ERROR "-fno-stack-clash-protection left stack probes" )
 endif()
 
+# Canaries are only on when asked for, and the last option for a check wins
+function( check_hardening canaries probes )
+	compile( --emit-llvm -O0 ${ARGN} -o hardening.ll )
+	file( READ "${WORK_DIR}/hardening.ll" content )
+	foreach( pair "sspstrong;${canaries}" "probe-stack;${probes}" )
+		list( GET pair 0 attribute )
+		list( GET pair 1 wanted )
+		string( FIND "${content}" "${attribute}" found )
+		if( ( found EQUAL -1 AND wanted ) OR ( NOT found EQUAL -1 AND NOT wanted ) )
+			message( FATAL_ERROR "With '${ARGN}', expected ${attribute} to be ${wanted}" )
+		endif()
+	endforeach()
+endfunction()
+check_hardening( OFF ON )
+check_hardening( ON ON -fstack-protector-strong )
+check_hardening( ON ON -fhardened )
+check_hardening( OFF ON -fhardened -fno-stack-protector )
+check_hardening( ON OFF -fhardened -fno-stack-clash-protection )
+check_hardening( OFF OFF -fno-hardened )
+check_hardening( ON OFF -fno-hardened -fstack-protector-strong )
+check_hardening( OFF ON -fstack-protector-strong -fno-hardened -fstack-clash-protection )
+
+# Hardened also checks what the library otherwise only assumes when optimizing
+file( WRITE "${WORK_DIR}/is_debug.bas" "function Main( _ as String[] ) as Int32
+	std.io.println( \"{}\", std.target.is_debug )
+	return 0
+endfunction
+" )
+function( check_is_debug wanted )
+	execute_process( COMMAND "${COMPILER}" -O2 ${ARGN} -o is_debug is_debug.bas
+	                 WORKING_DIRECTORY "${WORK_DIR}" COMMAND_ERROR_IS_FATAL ANY )
+	execute_process( COMMAND "${WORK_DIR}/is_debug" OUTPUT_VARIABLE output COMMAND_ERROR_IS_FATAL ANY )
+	string( STRIP "${output}" output )
+	if( NOT output STREQUAL wanted )
+		message( FATAL_ERROR "With '${ARGN}', expected is_debug to be ${wanted}, got ${output}" )
+	endif()
+endfunction()
+check_is_debug( false )
+check_is_debug( true -fhardened )
+check_is_debug( false -fhardened --no-check-std-post )
+check_is_debug( true -fno-hardened -fhardened )
+
 # No implicit zero fill before an opaque producer that promises a full write.
 execute_process( COMMAND "${COMPILER}" --emit-llvm -O3 -o promise.ll "${CMAKE_CURRENT_LIST_DIR}/driver/will_write_promise.bas"
                  WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )

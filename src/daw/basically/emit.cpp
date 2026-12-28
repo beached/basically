@@ -709,6 +709,8 @@ namespace daw::basically::compile {
 		// others
 		bool const stack_probes = options.stack_probes and not triple.isOSWindows( ) and
 		                          ( triple.isX86( ) or triple.isAArch64( ) or triple.isRISCV( ) );
+		// WebAssembly's return addresses are not in memory the program can write
+		bool const stack_protector = options.stack_protector and not triple.isWasm( );
 		bool const preserve_most_ok =
 		  ( triple.isX86( ) and triple.isArch64Bit( ) ) or triple.isAArch64( );
 		auto direct_calls_only = []( llvm::Function const &fn ) {
@@ -778,6 +780,9 @@ namespace daw::basically::compile {
 			if( stack_probes ) {
 				// As clang's -fstack-clash-protection does
 				f.addFnAttr( "probe-stack", "inline-asm" );
+			}
+			if( stack_protector ) {
+				f.addFnAttr( llvm::Attribute::StackProtectStrong );
 			}
 			// As clang does, so that IR and objects say what they were made for
 			if( not cpu.empty( ) ) {

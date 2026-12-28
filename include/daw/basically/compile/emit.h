@@ -56,6 +56,10 @@ namespace daw::basically::compile {
 		/// Whether a function with a frame larger than a page touches each page of
 		/// it in order, so that it cannot step over the stack's guard page
 		bool stack_probes = true;
+		/// Whether a function with a local array, or a local whose address is
+		/// used, puts a canary before its return address and checks it, as with
+		/// -fstack-protector-strong
+		bool stack_protector = false;
 		/// The target triple, or empty for the machine the compiler runs on
 		std::string target{ };
 		/// The CPU.  "native" is the CPU the compiler runs on, with all of its
