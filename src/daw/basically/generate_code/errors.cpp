@@ -26,6 +26,213 @@
 
 namespace daw::basically::compile {
 	namespace {
+		[[nodiscard]] bool is_plain_element( check::TypePtr t ) {
+			return check::is_numeric( t ) or check::is_boolean( t );
+		}
+
+		/// Fixed array members that need not be given their default value, as
+		/// every constructor writes all of their elements before anything else
+		/// can read them.  Only what is plainly safe is recognised: the writes
+		/// come first in the constructor, and nothing before or inside them reads
+		/// the object, calls anything or throws
+		class constructor_writes {
+			check::class_info const &ci;
+
+			[[nodiscard]] static bool is_plain( check::TypePtr t ) {
+				return t and ( check::is_numeric( t ) or check::is_boolean( t ) );
+			}
+
+			[[nodiscard]] static ast::ASTNode const *peel( ast::ASTNode const *n ) {
+				while( auto const *b = dynamic_cast<ast::ASTNodeExpressionBracketed const *>( n ) ) {
+					n = b->expression.get( );
+				}
+				// The conversion to the type of a FOR's counter
+				if( auto const *c = dynamic_cast<ast::ASTNodeExpressionFunctionCall const *>( n );
+				    c and c->identifier == "$Counter" and c->params.size( ) == 1 ) {
+					return peel( c->params[0].get( ) );
+				}
+				return n;
+			}
+
+			[[nodiscard]] static std::optional<daw::uint128_t> literal( ast::ASTNode const *n ) {
+				auto const *i = dynamic_cast<ast::ASTNodeExpressionValueInteger const *>( peel( n ) );
+				return i ? std::optional( i->raw_value( ) ) : std::nullopt;
+			}
+
+			[[nodiscard]] ast::ASTNodeStatementVar const *member( ast::ASTNode const *n ) const {
+				ast::ASTNode const *declaration = nullptr;
+				if( auto const *id = dynamic_cast<ast::ASTNodeIdentifier const *>( n ) ) {
+					declaration = id->declaration;
+				} else if( auto const *ma = dynamic_cast<ast::ASTNodeExpressionMemberAccess const *>( n ) ) {
+					auto const *self = dynamic_cast<ast::ASTNodeIdentifier const *>( ma->object.get( ) );
+					declaration = self and self->identifier_name == "self" ? ma->declaration : nullptr;
+				}
+				auto const it = std::ranges::find( ci.members, declaration );
+				return it == ci.members.end( ) ? nullptr : *it;
+			}
+
+			/// Made from literals, numeric parameters and counter, with arithmetic
+			[[nodiscard]] static bool is_simple( ast::ASTNode const *n, ast::ASTNode const *counter ) {
+				n = peel( n );
+				if( dynamic_cast<ast::ASTNodeExpressionValueInteger const *>( n ) or
+				    dynamic_cast<ast::ASTNodeExpressionValueFloat const *>( n ) or
+				    dynamic_cast<ast::ASTNodeExpressionValueBoolean const *>( n ) ) {
+					return true;
+				}
+				auto const *e = dynamic_cast<ast::ASTNodeExpression const *>( n );
+				if( not e or not is_plain( e->checked_type ) ) {
+					return false;
+				}
+				if( auto const *id = dynamic_cast<ast::ASTNodeIdentifier const *>( n ) ) {
+					return ( counter and id->declaration == counter ) or
+					       dynamic_cast<ast::ASTNodeStatementFunctionParam const *>( id->declaration ) or
+					       dynamic_cast<ast::ASTNodeStatementConst const *>( id->declaration );
+				}
+				if( auto const *op = dynamic_cast<ast::ASTNodeExpressionOperatorBuiltin const *>( n ) ) {
+					return ( op->identifier == "+" or op->identifier == "-" or op->identifier == "*" ) and
+					       op->left and is_simple( op->left.get( ), counter ) and op->right and
+					       is_simple( op->right.get( ), counter );
+				}
+				// An operator that is built in, or the standard library's
+				if( auto const *op = dynamic_cast<ast::ASTNodeExpressionOperatorCall const *>( n ) ) {
+					return ( op->identifier == "+" or op->identifier == "-" or op->identifier == "*" ) and
+					       ( not op->target or ast::is_system( op->target->file ) ) and op->left and
+					       is_simple( op->left.get( ), counter ) and op->right and
+					       is_simple( op->right.get( ), counter );
+				}
+				if( auto const *c = dynamic_cast<ast::ASTNodeExpressionConvert const *>( n ) ) {
+					return not c->target and not c->function and not c->constructor and
+					       is_simple( c->expression.get( ), counter );
+				}
+				return false;
+			}
+
+			/// The member that n fills, when it is FOR i = 0 TO size, with nothing
+			/// but member[i] = value in it
+			[[nodiscard]] ast::ASTNodeStatementVar const *filled_by( ast::ASTNode const *n ) const {
+				auto const *scope = dynamic_cast<ast::ASTNodeBlock const *>( n );
+				if( not scope or scope->body.empty( ) ) {
+					return nullptr;
+				}
+				auto const *entry =
+				  dynamic_cast<ast::ASTNodeStatementIfElseEndIf const *>( scope->body.back( ).get( ) );
+				if( not entry or entry->false_block or not entry->true_block or
+				    entry->true_block->body.size( ) != 1 ) {
+					return nullptr;
+				}
+				auto const *loop = dynamic_cast<ast::ASTNodeStatementLoopLoopEndLoop const *>(
+				  entry->true_block->body[0].get( ) );
+				auto const *within =
+				  dynamic_cast<ast::ASTNodeExpressionFunctionCall const *>( entry->condition.get( ) );
+				if( not loop or not within or within->identifier != "__WithinBoundary" or
+				    within->params.size( ) != 3 ) {
+					return nullptr;
+				}
+				ast::ASTNodeStatementVar const *counter = nullptr;
+				ast::ASTNode const *last = within->params[1].get( );
+				ast::ASTNode const *step = within->params[2].get( );
+				for( std::size_t k = 0; k + 1 < scope->body.size( ); ++k ) {
+					auto const *v = dynamic_cast<ast::ASTNodeStatementVar const *>( scope->body[k].get( ) );
+					if( not v ) {
+						continue;
+					}
+					auto const &name = v->identifier->identifier_name;
+					if( v->is_loop_counter ) {
+						counter = v;
+					} else if( name == "$last" ) {
+						last = v->rhs.get( );
+					} else if( name == "$step" ) {
+						step = v->rhs.get( );
+					} else {
+						return nullptr;
+					}
+				}
+				if( not counter or literal( counter->rhs.get( ) ) != daw::uint128_t{ 0U } or
+				    literal( step ) != daw::uint128_t{ 1U } or loop->loop_body->body.empty( ) ) {
+					return nullptr;
+				}
+				ast::ASTNodeStatementVar const *result = nullptr;
+				for( auto const &item : loop->loop_body->body ) {
+					ast::ASTNode const *statement = item.get( );
+					ast::ASTNodeStatementVar const *index = nullptr;
+					// The checking pass may put the index in a VAR before the write
+					if( auto const *block = dynamic_cast<ast::ASTNodeBlock const *>( statement );
+					    block and block->body.size( ) == 2 ) {
+						index = dynamic_cast<ast::ASTNodeStatementVar const *>( block->body[0].get( ) );
+						auto const *from =
+						  index ? dynamic_cast<ast::ASTNodeIdentifier const *>( index->rhs.get( ) ) : nullptr;
+						if( not from or from->declaration != counter ) {
+							return nullptr;
+						}
+						statement = block->body[1].get( );
+					}
+					auto const *a =
+					  dynamic_cast<ast::ASTNodeExpressionOperatorBuiltinAssignment const *>( statement );
+					auto const *ix =
+					  a ? dynamic_cast<ast::ASTNodeExpressionIndex const *>( a->left.get( ) ) : nullptr;
+					if( not ix or ix->indices.size( ) != 1 or ix->created_element or
+					    not is_simple( a->right.get( ), counter ) ) {
+						return nullptr;
+					}
+					auto const *m = member( ix->target.get( ) );
+					auto const *at =
+					  dynamic_cast<ast::ASTNodeIdentifier const *>( ix->indices[0].get( ) );
+					if( not m or ( result and m != result ) or not at or
+					    at->declaration != ( index ? static_cast<ast::ASTNode const *>( index ) : counter ) or
+					    not check::is_fixed_array( m->checked_type ) or
+					    not is_count_of( last, m ) ) {
+						return nullptr;
+					}
+					result = m;
+				}
+				return result;
+			}
+
+			/// Whether n is m's number of elements, as a literal or m.size( )
+			[[nodiscard]] bool is_count_of( ast::ASTNode const *n,
+			                                ast::ASTNodeStatementVar const *m ) const {
+				if( auto const *call = dynamic_cast<ast::ASTNodeExpressionMethodCall const *>( peel( n ) ) ) {
+					return call->method == "size" and call->params.empty( ) and
+					       member( call->object.get( ) ) == m;
+				}
+				return literal( n ) == daw::uint128_t{ static_cast<std::uint64_t>(
+				                         check::fixed_count( m->checked_type ) ) };
+			}
+
+			[[nodiscard]] bool writes_first( ast::ASTNodeStatementFunctionUser const &f,
+			                                 ast::ASTNodeStatementVar const *wanted ) const {
+				// A contract may read the object before the constructor runs
+				if( not f.contracts.empty( ) or not f.body ) {
+					return false;
+				}
+				for( auto const &statement : f.body->body ) {
+					if( auto const *filled = filled_by( statement.get( ) ); filled ) {
+						if( filled == wanted ) {
+							return true;
+						}
+						continue;
+					}
+					auto const *a =
+					  dynamic_cast<ast::ASTNodeExpressionOperatorBuiltinAssignment const *>( statement.get( ) );
+					if( not a or not member( a->left.get( ) ) or not is_simple( a->right.get( ), nullptr ) ) {
+						return false;
+					}
+				}
+				return false;
+			}
+
+		public:
+			explicit constructor_writes( check::class_info const &info )
+			  : ci( info ) {}
+
+			[[nodiscard]] bool every_constructor_fills( ast::ASTNodeStatementVar const *m ) const {
+				return not ci.constructors.empty( ) and
+				       std::ranges::all_of( ci.constructors,
+				                            [&]( auto const *f ) { return writes_first( *f, m ); } ) and
+				       ( not ci.copy_constructor or writes_first( *ci.copy_constructor, m ) );
+			}
+		};
+
 		// Sizes come from the default layout, where pointers are at most 64 bits,
 		// so that they are big enough on any target
 		[[nodiscard]] std::uint64_t value_size( llvm::Type *t ) {
@@ -484,8 +691,14 @@ namespace daw::basically::compile {
 					}
 					continue;
 				}
-				auto *field = member_address( init->getArg( 0 ), m );
 				auto const mt = m->checked_type;
+				// Constant evaluation never sees memory that was not written
+				if( not evaluating and not ci.is_lambda and not m->rhs and check::is_fixed_array( mt ) and
+				    is_plain_element( prog->types.element_of( mt ) ) and
+				    constructor_writes( ci ).every_constructor_fills( m ) ) {
+					continue;
+				}
+				auto *field = member_address( init->getArg( 0 ), m );
 				if( check::is_object( mt ) ) {
 					if( m->rhs ) {
 						generate_into( *m->rhs, field );
