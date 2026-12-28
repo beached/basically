@@ -5,6 +5,7 @@
 ' OUTPUT: toom: 4
 ' OUTPUT: to_chars: 6
 ' OUTPUT: parsed: 4
+' OUTPUT: short: 36
 
 import std.bigint
 
@@ -199,6 +200,33 @@ function Parsed( )
 	std.io.println( "parsed: {}", checked )
 endfunction
 
+' Up to two limbs are read and written on a path of their own, so numbers on each
+' side of its limits are checked, against arithmetic
+function Short( )
+	var checked = 0
+	readonly var one = std.BigInt( 1 )
+	readonly var powers = { 0, 63, 64, 126, 127, 128 } as Int64[]
+	for i = 0 to powers.size( )
+		for offset = -1 to 2
+			readonly var above = ( one << powers[i] ) + offset
+			for sign = 0 to 2
+				var value = above
+				if sign = 1 then
+					value = -above
+				endif
+				var units = Char8[45]
+				readonly var written = std.numeric.to_chars( units, value )
+				var back = std.BigInt( 7 )
+				readonly var read = std.numeric.from_chars( units.view( 0, written.count ), back )
+				if back = value and read.count = written.count and value as String = back as String then
+					checked += 1
+				endif
+			next
+		next
+	next
+	std.io.println( "short: {}", checked )
+endfunction
+
 function Main( )
 	PowersOfTen( )
 	RoundTrips( )
@@ -206,4 +234,5 @@ function Main( )
 	Toom( )
 	ToChars( )
 	Parsed( )
+	Short( )
 endfunction

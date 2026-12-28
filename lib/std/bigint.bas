@@ -105,25 +105,222 @@ endfunction
 
 ' Below this many limbs, Karatsuba is slower than multiplying each limb of one
 ' by each of the other.  It must be at least 4, so that the halves get shorter
-const __BigKaratsubaFrom = 32
+function __BigKaratsubaCutoff( ) as Int64
+	if std.target.has( "avx512ifma" ) then
+		return 257
+	elseif std.target.arch = "x86_64" and std.target.has( "adx" ) then
+		return 64
+	endif
+	return 32
+endfunction
+
+const __BigKaratsubaFrom = __BigKaratsubaCutoff( )
+
+' Whether a row of limbs is multiplied by one limb in assembly.  x86-64 needs
+' MULX, and ADCX and ADOX for two carry chains at once
+function __BigHasRowAssembly( ) as Boolean
+	if std.target.arch = "x86_64" then
+		return std.target.has( "adx" ) and std.target.has( "bmi2" )
+	endif
+	return std.target.arch = "aarch64"
+endfunction
+
+const __BigRowAssembly = __BigHasRowAssembly( )
+' Shorter rows are quicker in the plain loop, which has less to set up
+const __BigRowAssemblyFrom = 12
+
+' Adds source * factor into the count limbs at target, and gives what does not
+' fit, a limb above them.  Only when __BigRowAssembly
+unsafe function __BigMulAddRow( target as Handle, source as Handle, count as Int64, factor as UInt64 ) as UInt64
+	if std.target.arch = "x86_64" then
+		if std.target.has( "adx" ) and std.target.has( "bmi2" ) then
+			' MULX leaves the flags alone, so ADCX can carry the high half of
+			' one product into the next in CF, while ADOX adds the target in OF.
+			' LEA and JRCXZ count without touching either
+			var carry = 0u
+			var output = target
+			var input = source
+			var rest = count % 4
+			asm "xorl %eax, %eax\n2:\n\tjrcxz 3f\n\tmulxq ($2), %r8, %r9\n\tadcxq %rax, %r8\n\tadoxq ($1), %r8\n\tmovq %r8, ($1)\n\tmovq %r9, %rax\n\tleaq 8($2), $2\n\tleaq 8($1), $1\n\tleaq -1(%rcx), %rcx\n\tjmp 2b\n3:\n\tmovq $8, %rcx\n4:\n\tjrcxz 5f\n\tmulxq ($2), %r8, %r9\n\tadcxq %rax, %r8\n\tadoxq ($1), %r8\n\tmovq %r8, ($1)\n\tmulxq 8($2), %r10, %rax\n\tadcxq %r9, %r10\n\tadoxq 8($1), %r10\n\tmovq %r10, 8($1)\n\tmulxq 16($2), %r8, %r9\n\tadcxq %rax, %r8\n\tadoxq 16($1), %r8\n\tmovq %r8, 16($1)\n\tmulxq 24($2), %r10, %rax\n\tadcxq %r9, %r10\n\tadoxq 24($1), %r10\n\tmovq %r10, 24($1)\n\tleaq 32($2), $2\n\tleaq 32($1), $1\n\tleaq -1(%rcx), %rcx\n\tjmp 4b\n5:\n\tmovl $$0, %r8d\n\tadcxq %r8, %rax\n\tadoxq %r8, %rax" outputs( carry = "=&{rax}", output = "=&r", input = "=&r", rest = "=&{rcx}" ) inputs( "1" = target, "2" = source, "3" = count % 4, "{rdx}" = factor, "r" = count / 4 ) clobbers( "r8", "r9", "r10", "cc", "memory" )
+			return carry
+		endif
+	elseif std.target.arch = "aarch64" then
+		' One carry flag, so the two additions of each limb are one after the
+		' other.  Counting with SUB and CBNZ leaves the flags alone
+		var carry = 0u
+		var output = target
+		var input = source
+		var left = count
+		asm "mov $0, xzr\n\tcbz $3, 3f\n2:\n\tldr x9, [$2], #8\n\tmul x10, x9, $7\n\tumulh x11, x9, $7\n\tadds x10, x10, $0\n\tadc x11, x11, xzr\n\tldr x12, [$1]\n\tadds x10, x10, x12\n\tadc $0, x11, xzr\n\tstr x10, [$1], #8\n\tsub $3, $3, #1\n\tcbnz $3, 2b\n3:" outputs( carry = "=&r", output = "=&r", input = "=&r", left = "=&r" ) inputs( "1" = target, "2" = source, "3" = count, "r" = factor ) clobbers( "x9", "x10", "x11", "x12", "cc", "memory" )
+		return carry
+	endif
+	return 0u
+endfunction
+
+' AVX-512 IFMA multiplies eight pairs of 52-bit numbers at once, and adds the
+' low or the high 52 bits of each product to a sum.  Without it these two are
+' never called, but are still compiled
+declare function __BigMadd52LowOf intrinsic "llvm.x86.avx512.vpmadd52l.uq.512" ( sums as std.simd.UInt64x8, x as std.simd.UInt64x8, y as std.simd.UInt64x8 ) as std.simd.UInt64x8
+declare function __BigMadd52HighOf intrinsic "llvm.x86.avx512.vpmadd52h.uq.512" ( sums as std.simd.UInt64x8, x as std.simd.UInt64x8, y as std.simd.UInt64x8 ) as std.simd.UInt64x8
+
+unsafe function __BigMadd52Low( sums as std.simd.UInt64x8, x as std.simd.UInt64x8, y as std.simd.UInt64x8 ) as std.simd.UInt64x8
+	if std.target.has( "avx512ifma" ) then
+		return __BigMadd52LowOf( sums, x, y )
+	endif
+	return sums
+endfunction
+
+unsafe function __BigMadd52High( sums as std.simd.UInt64x8, x as std.simd.UInt64x8, y as std.simd.UInt64x8 ) as std.simd.UInt64x8
+	if std.target.has( "avx512ifma" ) then
+		return __BigMadd52HighOf( sums, x, y )
+	endif
+	return sums
+endfunction
+
+' Whether the IFMA kernel is used, and from and to how many limbs.  Its digits
+' are on the stack, which is filled with zeros first, so short numbers have
+' buffers of their own that cost less
+const __BigIfma = std.target.has( "avx512ifma" )
+const __BigIfmaFrom = 14
+const __BigIfmaShortUpTo = 64
+const __BigIfmaShortDigits = 80
+const __BigIfmaUpTo = 256
+const __BigIfmaDigits = 316
+const __BigMask52 = 4503599627370495u
+
+' The limbs of source as 52-bit digits, from at on.  Gives how many
+function __BigToDigits52( digits as MutableView( of UInt64[] ), at as Int64, source as UInt64[], sourceFrom as Int64, count as Int64 ) as Int64
+	readonly var size = ( count * 64 + 51 ) / 52
+	var held = 0u
+	var bits = 0
+	var next_limb = 0
+	for i = 0 to size
+		var digit = held
+		if bits < 52 and next_limb < count then
+			readonly var limb = source[sourceFrom + next_limb]
+			next_limb += 1
+			digit |= limb << bits
+			held = limb >> ( 52 - bits )
+			bits += 12
+		else
+			held = held >> 52
+			bits -= 52
+		endif
+		digits[at + i] = digit & __BigMask52
+	next
+	return size
+endfunction
+
+' The product of two ranges, neither longer than __BigIfmaUpTo, into result,
+' which has room for both.  Each column of the product of the 52-bit digits is summed without
+' carrying, 16 columns at a time, and then carried into the next
+unsafe function __BigMultiplyIfmaIn( x as MutableView( of UInt64[] ), y as MutableView( of UInt64[] ), out as MutableView( of UInt64[] ), result as MutableView( of UInt64[] ), lhs as UInt64[], lhsFrom as Int64, lhsCount as Int64, rhs as UInt64[], rhsFrom as Int64, rhsCount as Int64 )
+	readonly var n = __BigToDigits52( x, 0, lhs, lhsFrom, lhsCount )
+	readonly var m = __BigToDigits52( y, 16, rhs, rhsFrom, rhsCount )
+	readonly var columns = n + m
+	readonly var zero = std.simd.UInt64x8( 0u )
+	readonly var one = std.simd.UInt64x8( 1u )
+	readonly var mask = std.simd.UInt64x8( __BigMask52 )
+	var high_before = zero
+	var carry_before = zero
+	var bit = 0u
+	var column = 0
+	while column < columns
+		var low0 = zero
+		var low1 = zero
+		var high0 = zero
+		var high1 = zero
+		for i = std.math.max( column - ( m - 1 ), 0 ) to std.math.min( column + 16, n )
+			readonly var digit = std.simd.UInt64x8( x[i] )
+			readonly var first = std.simd.UInt64x8( y, 16 + column - i )
+			readonly var second = std.simd.UInt64x8( y, 24 + column - i )
+			low0 = __BigMadd52Low( low0, digit, first )
+			high0 = __BigMadd52High( high0, digit, first )
+			low1 = __BigMadd52Low( low1, digit, second )
+			high1 = __BigMadd52High( high1, digit, second )
+		next
+		' The high half of a product belongs to the column above
+		var sums = low0 + std.simd.shuffle( high_before, high0, 7, 8, 9, 10, 11, 12, 13, 14 )
+		var carries = sums >> 52
+		var t = ( sums & mask ) + std.simd.shuffle( carry_before, carries, 7, 8, 9, 10, 11, 12, 13, 14 )
+		' What is left to carry is one bit, which the masks take across the lanes
+		var generate = std.simd.bits( t > mask )
+		var propagate = std.simd.bits( t = mask )
+		var into = ( ( ( generate << 1 ) | bit ) + propagate ) ^ propagate
+		t += std.simd.select( std.simd.from_bits( std.simd.Booleanx8, into ), one, zero )
+		bit = ( into >> 8 ) & 1u
+		std.simd.store( t & mask, out, column )
+
+		sums = low1 + std.simd.shuffle( high0, high1, 7, 8, 9, 10, 11, 12, 13, 14 )
+		carry_before = sums >> 52
+		t = ( sums & mask ) + std.simd.shuffle( carries, carry_before, 7, 8, 9, 10, 11, 12, 13, 14 )
+		generate = std.simd.bits( t > mask )
+		propagate = std.simd.bits( t = mask )
+		into = ( ( ( generate << 1 ) | bit ) + propagate ) ^ propagate
+		t += std.simd.select( std.simd.from_bits( std.simd.Booleanx8, into ), one, zero )
+		bit = ( into >> 8 ) & 1u
+		std.simd.store( t & mask, out, column + 8 )
+		high_before = high1
+		column += 16
+	wend
+	' Back to 64-bit limbs
+	var held = 0u
+	var bits = 0
+	var digit = 0
+	for i = 0 to lhsCount + rhsCount
+		var limb = held
+		while bits < 64
+			readonly var next_digit = out[digit]
+			digit += 1
+			limb |= next_digit << bits
+			held = ( next_digit >> 1 ) >> ( 63 - bits )
+			bits += 52
+		wend
+		result[i] = limb
+		bits -= 64
+	next
+endfunction
+
+' Each of the two ranges has at most __BigIfmaUpTo limbs
+unsafe function __BigMultiplyIfma( result as MutableView( of UInt64[] ), lhs as UInt64[], lhsFrom as Int64, lhsCount as Int64, rhs as UInt64[], rhsFrom as Int64, rhsCount as Int64 )
+	' y has 16 zeros on each side, which the columns at the ends read
+	if std.math.max( lhsCount, rhsCount ) <= __BigIfmaShortUpTo then
+		var x as UInt64[const __BigIfmaShortDigits]
+		var y as UInt64[const __BigIfmaShortDigits + 32]
+		var out as UInt64[const 2 * __BigIfmaShortDigits + 16]
+		__BigMultiplyIfmaIn( x.mutable_view( ), y.mutable_view( ), out.mutable_view( ), result, lhs, lhsFrom, lhsCount, rhs, rhsFrom, rhsCount )
+		return
+	endif
+	var x as UInt64[const __BigIfmaDigits]
+	var y as UInt64[const __BigIfmaDigits + 32]
+	var out as UInt64[const 2 * __BigIfmaDigits + 16]
+	__BigMultiplyIfmaIn( x.mutable_view( ), y.mutable_view( ), out.mutable_view( ), result, lhs, lhsFrom, lhsCount, rhs, rhsFrom, rhsCount )
+endfunction
 
 ' Multiplies each limb of a range of lhs by each of a range of rhs, into the
 ' zeros of result at at
-function __BigMultiplyBasic( result as MutableView( of UInt64[] ), at as Int64, lhs as UInt64[], lhsFrom as Int64, lhsCount as Int64, rhs as UInt64[], rhsFrom as Int64, rhsCount as Int64 )
+unsafe function __BigMultiplyBasic( target as Handle, at as Int64, lhs as UInt64[], lhsFrom as Int64, lhsCount as Int64, rhs as UInt64[], rhsFrom as Int64, rhsCount as Int64 )
+	var result = std.sys.mutable_view( UInt64, std.sys.offset( target, at * 8 ), lhsCount + rhsCount )
+	if __BigIfma and std.math.min( lhsCount, rhsCount ) >= __BigIfmaFrom and std.math.max( lhsCount, rhsCount ) <= __BigIfmaUpTo then
+		__BigMultiplyIfma( result, lhs, lhsFrom, lhsCount, rhs, rhsFrom, rhsCount )
+		return
+	endif
 	for i = 0 to lhsCount
-		readonly var factor = lhs[lhsFrom + i] as UInt128
 		var carry = 0u
-		scope
+		if __BigRowAssembly and rhsCount >= __BigRowAssemblyFrom then
+			carry = __BigMulAddRow( std.sys.offset( target, ( at + i ) * 8 ), std.sys.offset( std.sys.handle_of( rhs ), rhsFrom * 8 ), rhsCount, lhs[lhsFrom + i] )
+		else
 			' Just the limbs that this one adds to
-			var row = result.mutable_view( at + i, rhsCount )
+			readonly var factor = lhs[lhsFrom + i] as UInt128
+			var row = result.mutable_view( i, rhsCount )
 			for j = 0 to row.size( )
 				' At most ( 2 ** 64 - 1 ) ** 2 + 2 * ( 2 ** 64 - 1 ), which just fits
 				readonly var sum = factor * ( rhs[rhsFrom + j] as UInt128 ) + ( row[j] as UInt128 ) + ( carry as UInt128 )
 				row[j] = UInt64.from_wrapped( sum )
 				carry = UInt64.from_wrapped( sum >> 64 )
 			next
-		endscope
-		result[at + i + rhsCount] = carry
+		endif
+		result[i + rhsCount] = carry
 	next
 endfunction
 
@@ -132,15 +329,15 @@ endfunction
 ' three multiplications of half the size instead of four, as
 ' low * high + high * low is
 ' ( low + high ) * ( low + high ) - low * low - high * high
-function __BigKaratsuba( result as MutableView( of UInt64[] ), at as Int64, lhs as UInt64[], lhsFrom as Int64, rhs as UInt64[], rhsFrom as Int64, count as Int64 )
+unsafe function __BigKaratsuba( target as Handle, at as Int64, lhs as UInt64[], lhsFrom as Int64, rhs as UInt64[], rhsFrom as Int64, count as Int64 )
 	if count < __BigKaratsubaFrom then
-		__BigMultiplyBasic( result, at, lhs, lhsFrom, count, rhs, rhsFrom, count )
+		__BigMultiplyBasic( target, at, lhs, lhsFrom, count, rhs, rhsFrom, count )
 		return
 	endif
 	readonly var low = count / 2
 	readonly var high = count - low
-	__BigKaratsuba( result, at, lhs, lhsFrom, rhs, rhsFrom, low )
-	__BigKaratsuba( result, at + 2 * low, lhs, lhsFrom + low, rhs, rhsFrom + low, high )
+	__BigKaratsuba( target, at, lhs, lhsFrom, rhs, rhsFrom, low )
+	__BigKaratsuba( target, at + 2 * low, lhs, lhsFrom + low, rhs, rhsFrom + low, high )
 
 	var lhsSum = UInt64[high + 1]
 	__BigAddAt( lhsSum.mutable_view( ), 0, lhs, lhsFrom + low, high )
@@ -150,11 +347,12 @@ function __BigKaratsuba( result as MutableView( of UInt64[] ), at as Int64, lhs 
 	__BigAddAt( rhsSum.mutable_view( ), 0, rhs, rhsFrom, low )
 
 	var middle = UInt64[2 * high + 2]
-	__BigKaratsuba( middle.mutable_view( ), 0, lhsSum, 0, rhsSum, 0, high + 1 )
-	__BigSubtractAt( middle.mutable_view( ), result, at, 2 * low )
-	__BigSubtractAt( middle.mutable_view( ), result, at + 2 * low, 2 * high )
+	__BigKaratsuba( std.sys.handle_to( middle ), 0, lhsSum, 0, rhsSum, 0, high + 1 )
+	var result = std.sys.mutable_view( UInt64, std.sys.offset( target, at * 8 ), 2 * count )
+	__BigSubtractAt( middle.mutable_view( ), result, 0, 2 * low )
+	__BigSubtractAt( middle.mutable_view( ), result, 2 * low, 2 * high )
 	' The limbs of middle that are beyond the end of the result are zeros
-	__BigAddAt( result, at + low, middle, 0, std.math.min( middle.size( ), 2 * count - low ) )
+	__BigAddAt( result, low, middle, 0, std.math.min( middle.size( ), 2 * count - low ) )
 endfunction
 
 ' Takes count limbs of source, from sourceFrom on, from target, which is at
@@ -182,25 +380,26 @@ endfunction
 ' The product of two ranges, neither of them empty, into the zeros of result at
 ' at.  The longer one is cut into pieces the size of the shorter one, as
 ' Karatsuba needs two of the same size
-function __BigMultiplyInto( result as MutableView( of UInt64[] ), at as Int64, lhs as UInt64[], lhsFrom as Int64, lhsCount as Int64, rhs as UInt64[], rhsFrom as Int64, rhsCount as Int64 )
+unsafe function __BigMultiplyInto( target as Handle, at as Int64, lhs as UInt64[], lhsFrom as Int64, lhsCount as Int64, rhs as UInt64[], rhsFrom as Int64, rhsCount as Int64 )
 	if lhsCount > rhsCount then
-		__BigMultiplyInto( result, at, rhs, rhsFrom, rhsCount, lhs, lhsFrom, lhsCount )
+		__BigMultiplyInto( target, at, rhs, rhsFrom, rhsCount, lhs, lhsFrom, lhsCount )
 		return
 	endif
 	if lhsCount < __BigKaratsubaFrom then
-		__BigMultiplyBasic( result, at, lhs, lhsFrom, lhsCount, rhs, rhsFrom, rhsCount )
+		__BigMultiplyBasic( target, at, lhs, lhsFrom, lhsCount, rhs, rhsFrom, rhsCount )
 		return
 	endif
+	var result = std.sys.mutable_view( UInt64, std.sys.offset( target, at * 8 ), lhsCount + rhsCount )
 	var done = 0
 	while done < rhsCount
 		readonly var size = std.math.min( lhsCount, rhsCount - done )
 		var piece = UInt64[lhsCount + size]
 		if size = lhsCount then
-			__BigKaratsuba( piece.mutable_view( ), 0, lhs, lhsFrom, rhs, rhsFrom + done, size )
+			__BigKaratsuba( std.sys.handle_to( piece ), 0, lhs, lhsFrom, rhs, rhsFrom + done, size )
 		else
-			__BigMultiplyInto( piece.mutable_view( ), 0, lhs, lhsFrom, lhsCount, rhs, rhsFrom + done, size )
+			__BigMultiplyInto( std.sys.handle_to( piece ), 0, lhs, lhsFrom, lhsCount, rhs, rhsFrom + done, size )
 		endif
-		__BigAddAt( result, at + done, piece, 0, piece.size( ) )
+		__BigAddAt( result, done, piece, 0, piece.size( ) )
 		done += size
 	wend
 endfunction
@@ -208,23 +407,42 @@ endfunction
 ' Squaring takes about half the limb products of a multiplication, as each pair
 ' of different limbs is there twice.  Below this many limbs, Karatsuba is slower
 ' than doing that limb by limb.  It must be at least 4
-const __BigSquareKaratsubaFrom = 64
+function __BigSquareCutoff( ) as Int64
+	if std.target.has( "avx512ifma" ) then
+		return 257
+	elseif std.target.arch = "x86_64" and std.target.has( "adx" ) then
+		return 96
+	endif
+	return 64
+endfunction
+
+const __BigSquareKaratsubaFrom = __BigSquareCutoff( )
+' Shorter ones are squared quicker a limb at a time
+const __BigIfmaSquareFrom = 24
 
 ' The square of a range of count limbs, into the 2 * count zeros of result at at
-function __BigSquareBasic( result as MutableView( of UInt64[] ), at as Int64, source as UInt64[], sourceFrom as Int64, count as Int64 )
+unsafe function __BigSquareBasic( target as Handle, at as Int64, source as UInt64[], sourceFrom as Int64, count as Int64 )
+	var result = std.sys.mutable_view( UInt64, std.sys.offset( target, at * 8 ), 2 * count )
+	if __BigIfma and count >= __BigIfmaSquareFrom and count <= __BigIfmaUpTo then
+		__BigMultiplyIfma( result, source, sourceFrom, count, source, sourceFrom, count )
+		return
+	endif
 	' Each limb times those above it
 	for i = 0 to count - 1
-		readonly var factor = source[sourceFrom + i] as UInt128
+		readonly var size = count - i - 1
 		var carry = 0u
-		scope
-			var row = result.mutable_view( at + 2 * i + 1, count - i - 1 )
+		if __BigRowAssembly and size >= __BigRowAssemblyFrom then
+			carry = __BigMulAddRow( std.sys.offset( target, ( at + 2 * i + 1 ) * 8 ), std.sys.offset( std.sys.handle_of( source ), ( sourceFrom + i + 1 ) * 8 ), size, source[sourceFrom + i] )
+		else
+			readonly var factor = source[sourceFrom + i] as UInt128
+			var row = result.mutable_view( 2 * i + 1, size )
 			for j = 0 to row.size( )
 				readonly var sum = factor * ( source[sourceFrom + i + 1 + j] as UInt128 ) + ( row[j] as UInt128 ) + ( carry as UInt128 )
 				row[j] = UInt64.from_wrapped( sum )
 				carry = UInt64.from_wrapped( sum >> 64 )
 			next
-		endscope
-		result[at + i + count] = carry
+		endif
+		result[i + count] = carry
 	next
 	' Twice that, and the square of each limb
 	var shifted = 0u
@@ -232,53 +450,55 @@ function __BigSquareBasic( result as MutableView( of UInt64[] ), at as Int64, so
 	for i = 0 to count
 		readonly var limb = source[sourceFrom + i] as UInt128
 		readonly var square = limb * limb
-		readonly var low = result[at + 2 * i]
-		readonly var high = result[at + 2 * i + 1]
+		readonly var low = result[2 * i]
+		readonly var high = result[2 * i + 1]
 		var sum = ( ( ( low << 1 ) | shifted ) as UInt128 ) + ( UInt64.from_wrapped( square ) as UInt128 ) + ( carry as UInt128 )
-		result[at + 2 * i] = UInt64.from_wrapped( sum )
+		result[2 * i] = UInt64.from_wrapped( sum )
 		sum = ( ( ( high << 1 ) | ( low >> 63 ) ) as UInt128 ) + ( ( square >> 64 ) as UInt128 ) + ( sum >> 64 )
-		result[at + 2 * i + 1] = UInt64.from_wrapped( sum )
+		result[2 * i + 1] = UInt64.from_wrapped( sum )
 		carry = UInt64.from_wrapped( sum >> 64 )
 		shifted = high >> 63
 	next
 endfunction
 
 ' Karatsuba's squaring of a range, into the 2 * count zeros of result at at
-function __BigSquareInto( result as MutableView( of UInt64[] ), at as Int64, source as UInt64[], sourceFrom as Int64, count as Int64 )
+unsafe function __BigSquareInto( target as Handle, at as Int64, source as UInt64[], sourceFrom as Int64, count as Int64 )
 	if count < __BigSquareKaratsubaFrom then
-		__BigSquareBasic( result, at, source, sourceFrom, count )
+		__BigSquareBasic( target, at, source, sourceFrom, count )
 		return
 	endif
 	readonly var low = count / 2
 	readonly var high = count - low
-	__BigSquareInto( result, at, source, sourceFrom, low )
-	__BigSquareInto( result, at + 2 * low, source, sourceFrom + low, high )
+	__BigSquareInto( target, at, source, sourceFrom, low )
+	__BigSquareInto( target, at + 2 * low, source, sourceFrom + low, high )
 
 	var sum = UInt64[high + 1]
 	__BigAddAt( sum.mutable_view( ), 0, source, sourceFrom + low, high )
 	__BigAddAt( sum.mutable_view( ), 0, source, sourceFrom, low )
 
 	var middle = UInt64[2 * high + 2]
-	__BigSquareInto( middle.mutable_view( ), 0, sum, 0, high + 1 )
-	__BigSubtractAt( middle.mutable_view( ), result, at, 2 * low )
-	__BigSubtractAt( middle.mutable_view( ), result, at + 2 * low, 2 * high )
-	__BigAddAt( result, at + low, middle, 0, std.math.min( middle.size( ), 2 * count - low ) )
+	__BigSquareInto( std.sys.handle_to( middle ), 0, sum, 0, high + 1 )
+	var result = std.sys.mutable_view( UInt64, std.sys.offset( target, at * 8 ), 2 * count )
+	__BigSubtractAt( middle.mutable_view( ), result, 0, 2 * low )
+	__BigSubtractAt( middle.mutable_view( ), result, 2 * low, 2 * high )
+	__BigAddAt( result, low, middle, 0, std.math.min( middle.size( ), 2 * count - low ) )
 endfunction
 
 ' out has room for as many limbs as lhs and rhs together
-function __BigMultiply( out as MutableView( of UInt64[] ), lhs as UInt64[], rhs as UInt64[] ) as Int64
+unsafe function __BigMultiply( target as Handle, lhs as UInt64[], rhs as UInt64[] ) as Int64
 	if lhs.size( ) = 0 or rhs.size( ) = 0 then
 		return 0
 	endif
 	readonly var size = lhs.size( ) + rhs.size( )
+	var out = std.sys.mutable_view( UInt64, target, size )
 	for i = 0 to size
 		out[i] = 0u
 	next
 	' Comparing stops at the first limb from the top that differs
 	if lhs.size( ) = rhs.size( ) and __BigCompare( lhs, rhs ) = 0 then
-		__BigSquareInto( out, 0, lhs, 0, lhs.size( ) )
+		__BigSquareInto( target, 0, lhs, 0, lhs.size( ) )
 	else
-		__BigMultiplyInto( out, 0, lhs, 0, lhs.size( ), rhs, 0, rhs.size( ) )
+		__BigMultiplyInto( target, 0, lhs, 0, lhs.size( ), rhs, 0, rhs.size( ) )
 	endif
 	return __BigLength( out, size )
 endfunction
@@ -607,22 +827,25 @@ endfunction
 
 ' out = product / R % modulus.  product has 2 * size limbs, is less than
 ' modulus * R, and is used up
-function __BigReduce( out as MutableView( of UInt64[] ), product as MutableView( of UInt64[] ), modulus as UInt64[], factor as UInt64 )
+unsafe function __BigReduce( out as MutableView( of UInt64[] ), product as UInt64[] mutable, modulus as UInt64[], factor as UInt64 )
 	readonly var size = modulus.size( )
 	' What the sum has beyond the limb that the last step carried into
 	var above = 0u
 	for i = 0 to size
 		' Adding this multiple of modulus makes limb i zero
-		readonly var times = product[i].mul_wrapped( factor ) as UInt128
+		readonly var limb = product[i].mul_wrapped( factor )
 		var carry = 0u
-		scope
+		if __BigRowAssembly and size >= __BigRowAssemblyFrom then
+			carry = __BigMulAddRow( std.sys.offset( std.sys.handle_to( product ), i * 8 ), std.sys.handle_of( modulus ), size, limb )
+		else
+			readonly var times = limb as UInt128
 			var row = product.mutable_view( i, size )
 			for j = 0 to row.size( )
 				readonly var sum = times * ( modulus[j] as UInt128 ) + ( row[j] as UInt128 ) + ( carry as UInt128 )
 				row[j] = UInt64.from_wrapped( sum )
 				carry = UInt64.from_wrapped( sum >> 64 )
 			next
-		endscope
+		endif
 		readonly var sum = ( product[i + size] as UInt128 ) + ( carry as UInt128 ) + ( above as UInt128 )
 		product[i + size] = UInt64.from_wrapped( sum )
 		above = UInt64.from_wrapped( sum >> 64 )
@@ -658,21 +881,21 @@ function __BigReduce( out as MutableView( of UInt64[] ), product as MutableView(
 endfunction
 
 ' x = x * x / R % modulus, using product, of 2 * size limbs
-function __BigMontgomerySquare( x as UInt64[] mutable, product as UInt64[] mutable, modulus as UInt64[], factor as UInt64 )
+unsafe function __BigMontgomerySquare( x as UInt64[] mutable, product as UInt64[] mutable, modulus as UInt64[], factor as UInt64 )
 	for i = 0 to product.size( )
 		product[i] = 0u
 	next
-	__BigSquareInto( product.mutable_view( ), 0, x, 0, modulus.size( ) )
-	__BigReduce( x.mutable_view( ), product.mutable_view( ), modulus, factor )
+	__BigSquareInto( std.sys.handle_to( product ), 0, x, 0, modulus.size( ) )
+	__BigReduce( x.mutable_view( ), product, modulus, factor )
 endfunction
 
 ' x = x * y / R % modulus, with y the limbs of values from yFrom on
-function __BigMontgomeryMultiply( x as UInt64[] mutable, values as UInt64[], yFrom as Int64, product as UInt64[] mutable, modulus as UInt64[], factor as UInt64 )
+unsafe function __BigMontgomeryMultiply( x as UInt64[] mutable, values as UInt64[], yFrom as Int64, product as UInt64[] mutable, modulus as UInt64[], factor as UInt64 )
 	for i = 0 to product.size( )
 		product[i] = 0u
 	next
-	__BigMultiplyInto( product.mutable_view( ), 0, x, 0, modulus.size( ), values, yFrom, modulus.size( ) )
-	__BigReduce( x.mutable_view( ), product.mutable_view( ), modulus, factor )
+	__BigMultiplyInto( std.sys.handle_to( product ), 0, x, 0, modulus.size( ), values, yFrom, modulus.size( ) )
+	__BigReduce( x.mutable_view( ), product, modulus, factor )
 endfunction
 
 ' How many bits of an exponent to take at a time.  A wider window needs fewer
@@ -1524,9 +1747,18 @@ endfunction
 ' number 30% shorter than 10 ** s.  The powers of 5 that are needed come by
 ' squaring this one, of this many chunks
 const __BigParseSplitFrom = 128
-' Up to this many chunks, about 19,000 digits, are read one at a time, which is
-' quicker than splitting while the multiply is what it is
-const __BigParseBasicUpTo = 1024
+' Up to this many chunks are read one at a time, which is quicker than splitting
+' while the multiply is what it is.  A faster multiply pays sooner
+function __BigParseCutoff( ) as Int64
+	if std.target.has( "avx512ifma" ) then
+		return 256
+	elseif std.target.arch = "x86_64" and std.target.has( "adx" ) then
+		return 256
+	endif
+	return 1024
+endfunction
+
+const __BigParseBasicUpTo = __BigParseCutoff( )
 ' 5 ** 19, the largest power of 5 to the 19 that a limb holds
 const __BigFiveTo19 = 19073486328125u
 
@@ -1572,7 +1804,7 @@ endfunction
 
 ' The value of count chunks from from on.  powers[t] is
 ' 5 ** ( 19 * __BigParseSplitFrom * 2 ** t )
-function __BigParseOf( chunks as UInt64[], from as Int64, count as Int64, powers as UInt64[][] ) as UInt64[]
+unsafe function __BigParseOf( chunks as UInt64[], from as Int64, count as Int64, powers as UInt64[][] ) as UInt64[]
 	if count <= __BigParseBasicUpTo then
 		return __BigParseBasic( chunks, from, count )
 	endif
@@ -1588,7 +1820,7 @@ function __BigParseOf( chunks as UInt64[], from as Int64, count as Int64, powers
 	endif
 
 	var product = UInt64[high.size( ) + powers[t].size( )]
-	readonly var length = __BigMultiply( product.mutable_view( ), high, powers[t] )
+	readonly var length = __BigMultiply( std.sys.handle_to( product ), high, powers[t] )
 	' Shifted left by the digits of the low run, which the low run is below
 	readonly var shift = split * 19
 	readonly var whole = shift / 64
@@ -1608,7 +1840,7 @@ function __BigParseOf( chunks as UInt64[], from as Int64, count as Int64, powers
 endfunction
 
 ' The value of the chunks, lowest first
-function __BigParse( chunks as UInt64[] ) as UInt64[]
+unsafe function __BigParse( chunks as UInt64[] ) as UInt64[]
 	var powers as UInt64[][]
 	if chunks.size( ) > __BigParseBasicUpTo then
 		var first = UInt64[__BigParsePower.size( )]
@@ -1619,7 +1851,7 @@ function __BigParse( chunks as UInt64[] ) as UInt64[]
 		while ( __BigParseSplitFrom << powers.size( ) ) < chunks.size( )
 			readonly var last = powers.size( ) - 1
 			var square = UInt64[2 * powers[last].size( )]
-			__BigSquareInto( square.mutable_view( ), 0, powers[last], 0, powers[last].size( ) )
+			__BigSquareInto( std.sys.handle_to( square ), 0, powers[last], 0, powers[last].size( ) )
 			while square[square.size( ) - 1] = 0u
 				_ = square.pop( )
 			wend
@@ -2201,7 +2433,7 @@ namespace std
 			for i = 0 to size
 				product[i] = x[i]
 			next
-			__BigReduce( x.mutable_view( ), product.mutable_view( ), limbs, factor )
+			__BigReduce( x.mutable_view( ), product, limbs, factor )
 			var result as std.BigInt
 			result.__Finish( std.sys.handle_to( x ), __BigLength( x, size ), false )
 			return result
@@ -2256,7 +2488,7 @@ namespace std
 			var scratch as UInt64[const __BigScratch]
 			readonly var capacity = __Size( ) + other.__Size( )
 			readonly var data = result.__Output( capacity, scratch )
-			readonly var length = __BigMultiply( std.sys.mutable_view( UInt64, data, capacity ), std.sys.view( UInt64, __Data( ), __Size( ) ), std.sys.view( UInt64, other.__Data( ), other.__Size( ) ) )
+			readonly var length = __BigMultiply( data, std.sys.view( UInt64, __Data( ), __Size( ) ), std.sys.view( UInt64, other.__Data( ), other.__Size( ) ) )
 			result.__Finish( data, length, ( count < 0 ) <> ( other.count < 0 ) )
 			return result
 		endfunction
@@ -2353,6 +2585,35 @@ namespace std
 			if last - first > max_digits then
 				return std.numeric.ParseResult( last - start, std.numeric.ParseResult.out_of_range )
 			endif
+			' Up to 38 digits fit in two limbs, and need nothing allocated
+			if last - first <= 38 then
+				readonly var split = std.math.max( last - 19, first )
+				var high = 0u
+				for at = first to split
+					high = high * 10u + ( ( units[at] as UInt8 ) - ( 48 as UInt8 ) ) as UInt64
+				next
+				var low = 0u
+				for at = split to last
+					low = low * 10u + ( ( units[at] as UInt8 ) - ( 48 as UInt8 ) ) as UInt64
+				next
+				readonly var value = ( high as UInt128 ) * ( 10000000000000000000u as UInt128 ) + ( low as UInt128 )
+				var limbs as UInt64[const 2]
+				limbs[0] = UInt64.from_wrapped( value )
+				limbs[1] = UInt64.from_wrapped( value >> 64 )
+				var used = 2
+				if limbs[1] = 0u then
+					used = 1
+					if limbs[0] = 0u then
+						used = 0
+					endif
+				endif
+				if room <> 0 then
+					__Free( store.heap.data( ) )
+					room = 0
+				endif
+				__Finish( std.sys.handle_of( limbs ), used, minus and used > 0 )
+				return std.numeric.ParseResult( last - start, std.numeric.ParseResult.parsed )
+			endif
 			' 19 digits at a time, as many as always fit in a UInt64, from the
 			' end, so that only the highest chunk is short
 			var chunks = UInt64[( last - first + 18 ) / 19]
@@ -2381,6 +2642,18 @@ namespace std
 		' between
 		unsafe function to_chars( units mutable, start as Int64 = 0 ) as std.numeric.FormatResult
 			Pre( start >= 0 and start <= units.size( ), "start {} out of range for size {}", start, units.size( ) )
+			' Up to two limbs are written as the built in integers are, which
+			' allocates nothing
+			if __Size( ) <= 2 then
+				readonly var low = __Low( )
+				if count >= 0 or low <= ( 1 as UInt128 ) << 127 then
+					when std.refl.valid( std.sys.handle_of( units ) ) then
+						return __WriteShort( std.sys.offset( std.sys.handle_to( units ), start ), units.size( ) - start, low )
+					else
+						return __WriteShort( std.sys.offset( units.__Data( ), start ), units.size( ) - start, low )
+					endwhen
+				endif
+			endif
 			readonly var text = __Digits( )
 			readonly var size = text.size( )
 			if size > units.size( ) - start then
@@ -2398,6 +2671,22 @@ namespace std
 				next
 			endwhen
 			return std.numeric.FormatResult( size, std.numeric.FormatResult.written )
+		endfunction
+
+		' Writes a number whose magnitude is low, and which Int128 holds when it
+		' is negative
+		private unsafe function __WriteShort( target as Handle, capacity as Int64, low as UInt128 ) as std.numeric.FormatResult
+			if count >= 0 then
+				if __Size( ) <= 1 then
+					return std.numeric.__WriteIntHandle( target, capacity, UInt64.from_wrapped( low ), 10 )
+				endif
+				return std.numeric.__WriteIntHandle( target, capacity, low, 10 )
+			endif
+			readonly var negated = ( 0 as UInt128 ).sub_wrapped( low )
+			if low <= ( 1 as UInt128 ) << 63 then
+				return std.numeric.__WriteIntHandle( target, capacity, Int64.from_wrapped( negated ), 10 )
+			endif
+			return std.numeric.__WriteIntHandle( target, capacity, Int128.from_wrapped( negated ), 10 )
 		endfunction
 
 		' Equal numbers have equal hashes, so a BigInt can be a key
