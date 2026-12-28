@@ -1491,6 +1491,10 @@ namespace daw::basically::check::detail {
 		         std::pair<impl::source_location, ASTNodeStatementFunctionUser const *>>
 		  specialized_at{ };
 		std::map<std::string, ASTNodeStatementFunctionUser *> specializations{ };
+		/// Functions with CONST parameters as they were before they were
+		/// checked, which replaces each WHEN with the branch it takes.  A
+		/// version for constants is copied from these, to take its own
+		std::map<ASTNodeStatementFunctionUser const *, ast::ASTNodePtr> unchecked_functions{ };
 		/// A literal of a constant argument, which can be a CONST's value in
 		/// another function, or empty when the argument is not a constant
 		[[nodiscard]] std::optional<ASTNodeExpressionPtr> constant_argument( ASTNodeExpression const &e, TypePtr t );

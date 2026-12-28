@@ -528,7 +528,8 @@ namespace daw::basically::check::detail {
 		if( auto it = specializations.find( key ); it != specializations.end( ) ) {
 			return it->second;
 		}
-		auto cloned = f.clone( );
+		auto const unchecked = unchecked_functions.find( &f );
+		auto cloned = unchecked == unchecked_functions.end( ) ? f.clone( ) : unchecked->second->clone( );
 		auto *typed = dynamic_cast<ASTNodeStatementFunctionUser *>( cloned.get( ) );
 		daw_fail_if( not typed, "Unexpected function clone" );
 		(void)cloned.release( );

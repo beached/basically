@@ -1860,6 +1860,11 @@ namespace daw::basically::check::detail {
 			return;
 		}
 		states[&f] = CheckState::InProgress;
+		// Only the first time, as checking it again finds it already changed
+		if( not unchecked_functions.contains( &f ) and
+		    std::ranges::any_of( f.params, []( auto const &p ) { return p->is_const; } ) ) {
+			unchecked_functions.emplace( &f, f.clone( ) );
+		}
 		auto context = function_context{
 		  &f, not f.result_type and not f.is_constructor and not f.is_destructor };
 		auto *saved = std::exchange( ctx, &context );
