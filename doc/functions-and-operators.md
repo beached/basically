@@ -113,7 +113,7 @@ endfunction
 ```
 
 ### Contracts
-A named function, method, constructor or operator can start with one or more `Pre` and `Post` conditions. A constructor's `Pre` runs before `self` is initialized and can only read its parameters and constants; its `Post` can read `self` and its members.
+A named function, method, constructor or operator can start with one or more `Pre` and `Post` conditions. A constructor's `Pre` runs before `self` is initialized and can only read its parameters and constants; its `Post` can read `self` and its members. A destructor cannot have a `Pre` or a `Post`.
 
 ```basic
 function First( values as Int32[] ) as Int32
@@ -162,6 +162,7 @@ endclass
 
 * The `var` members that the condition uses, also through the functions that it calls, must be `private`.  The class's other `var` members can be `public`, and changing one from outside the class is not checked
 * A constructor checks it when it returns.  One that throws is not checked, as the object is never made
+* A destructor does not check it, when it is entered or left, at any `-O` level.  It can leave the invariant false, as no code outside can see the object afterwards
 * A public method that changes the object checks it when a call from outside the class is left, whether it returns or an error leaves it, after its `finally` blocks and destructors have run.  Making a `MutableView` of a member counts as changing the object
 * A call that a method makes on its own object, such as `set_low( value )` above, is inside the class: nothing is checked or assumed.  A call on another object, also of the same class, is from outside
 * Code outside the class assumes it: after a constructor or a method that changes the object returns, and on entry to a public method that is called from outside.  Calls inside the class assume nothing
