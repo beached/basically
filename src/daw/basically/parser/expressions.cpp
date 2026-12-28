@@ -574,9 +574,13 @@ namespace daw::basically::parser::detail {
 			return daw::make_unique<ast::ASTNodeExpressionBracketed>(
 			  std::move( result ) );
 		}
-		case LexTypes::String:
-			return daw::make_unique<ast::ASTNodeExpressionValueString>(
+		case LexTypes::String: {
+			auto const raw = is_raw_string( lex_parts[0] );
+			auto result = daw::make_unique<ast::ASTNodeExpressionValueString>(
 			  expect_string( lex_parts, "Expected string" ), ast::IsConstant::Yes );
+			result->escaped = not raw;
+			return result;
+		}
 		case LexTypes::Integer:
 			return parse_integer_literal( lex_parts.pop_front( ).part );
 		case LexTypes::Number:

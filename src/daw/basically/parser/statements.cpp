@@ -682,13 +682,14 @@ namespace daw::basically::parser::detail {
 	[[nodiscard]] ast::ASTNodePtr parse_statement_asm( lexer_range &lex_parts,
 	                                                   parser_state &state ) {
 		lex_parts.remove_prefix( );
+		auto const raw = is_raw_string( lex_parts[0] );
 		auto const text = expect_string( lex_parts, "Expected the assembly after ASM" );
 		auto const name = std::format( "__asm.{}", state.asm_count++ );
 		auto declare =
 		  daw::make_unique<ast::ASTNodeStatementDeclare>( name, ast::DeclareSource::Intrinsic, "asm" );
-		// The escapes that separate instructions, and quotes
+		// The escapes that separate instructions, and quotes.  Raw text has none
 		for( std::size_t n = 0; n < text.size( ); ++n ) {
-			if( text[n] == '\\' and n + 1 < text.size( ) ) {
+			if( not raw and text[n] == '\\' and n + 1 < text.size( ) ) {
 				switch( text[++n] ) {
 				case 'n':
 					declare->asm_template += '\n';

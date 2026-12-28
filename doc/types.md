@@ -296,3 +296,13 @@ endfunction
 * Floating point literals support decimal digits, scientific notation such as `1e+16` or `1.5e-3`, and the special values `inf`, `-inf`, and `nan`
 * String literals use C style escapes, e.g. `"Line\n"`: `\a` `\b` `\f` `\n` `\r` `\t` `\v` `\\` `\"` `\'` `\?`, a UTF-8 code unit as `\xHH` or up to three octal digits, and a code point as `\uHHHH` or `\UHHHHHHHH`.  Any other escape, or a literal that is not valid UTF-8, is a compile error
 * There are no character literals; use `Char( "a" )` or `CodePoint( "a" )`.  The string must hold exactly one `Char` or code point
+* A raw string literal, as in C++, is `R"(` ... `)"`, and has its text exactly as written: there are no escapes, it can span lines, and line endings are not changed, so a CRLF stays a CRLF
+  * A tag between the `"` and the `(` must be repeated after the `)`, as in `R"sql(` ... `)sql"`.  The literal ends only there, so its text can have `)"` in it.  A tag can also say what the text is; it has no other meaning
+  * A tag is at most 16 ASCII characters, without spaces, `(`, `)`, `\` or control characters.  The `R` is upper case, directly before the `"`
+
+```basic
+var path = R"(C:\new\table)"
+var query = R"sql(
+    select "name" from users
+)sql"
+```

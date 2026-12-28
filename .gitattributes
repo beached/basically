@@ -1,0 +1,2 @@
+# Tests of the bytes of raw string literals, whose line endings must not change
+tests/programs/raw_string*.bas -text

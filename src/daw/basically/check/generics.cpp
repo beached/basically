@@ -267,7 +267,15 @@ namespace daw::basically::check::detail {
 			return v->value ? "true" : "false";
 		}
 		if( auto const *v = dynamic_cast<ASTNodeExpressionValueString const *>( &e ); v ) {
-			return '"' + v->value + '"';
+			if( v->escaped or v->value.find_first_of( "\\\"" ) == std::string::npos ) {
+				return '"' + v->value + '"';
+			}
+			// A raw literal, with a tag that the text does not end early
+			auto tag = std::string( );
+			while( v->value.find( ")" + tag + "\"" ) != std::string::npos ) {
+				tag += 'x';
+			}
+			return std::format( "R\"{}({}){}\"", tag, v->value, tag );
 		}
 		if( auto const *v = dynamic_cast<ASTNodeExpressionValueInteger const *>( &e );
 		    v and v->raw_value( ) <= std::numeric_limits<std::uint64_t>::max( ) ) {

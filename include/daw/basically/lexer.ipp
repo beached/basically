@@ -264,6 +264,40 @@ namespace daw::basically::lexer {
 			impl::do_error( "Unclosed string literal" );
 		}
 
+		constexpr bool is_raw_string_start( daw::string_view source ) noexcept {
+			return source.size( ) >= 2 and source[0] == 'R' and source[1] == '"';
+		}
+
+		/// As C++ has it, a tag is printable ASCII without spaces, brackets or
+		/// backslashes
+		constexpr bool is_raw_tag_char( char c ) noexcept {
+			return c > ' ' and c < '\x7F' and not any_of<'(', ')', '\\'>( c );
+		}
+
+		/// R"tag(text)tag", which ends at the first )tag" and has no escapes.
+		/// The token is all of it
+		constexpr daw::string_view skip_raw_string( daw::string_view &source ) {
+			assert( is_raw_string_start( source ) );
+			char const *const first = source.data( );
+			source.remove_prefix( 2 );
+			auto const tag = source.pop_front_while( is_raw_tag_char );
+			daw_fail_if( source.empty( ) or source.front( ) != '(',
+			             "A raw string literal starts with R\"tag(, where the tag has no spaces, ), "
+			             "\\ or characters that are not ASCII" );
+			daw_fail_if( tag.size( ) > 16,
+			             "The tag of a raw string literal has at most 16 characters" );
+			source.remove_prefix( );
+			while( not source.empty( ) ) {
+				if( source.front( ) == ')' and source.size( ) >= tag.size( ) + 2 and
+				    source.substr( 1, tag.size( ) ) == tag and source[tag.size( ) + 1] == '"' ) {
+					source.remove_prefix( tag.size( ) + 2 );
+					return { first, std::data( source ) };
+				}
+				source.remove_prefix( );
+			}
+			impl::do_error( "Unclosed raw string literal" );
+		}
+
 		/// Appends the digits matching is_valid, skipping _ digit separators
 		template<typename Predicate>
 		constexpr void append_digits( daw::string_view &source, std::string &out,
@@ -476,6 +510,9 @@ namespace daw::basically::lexer {
 				if( is_rem( source ) ) {
 					skip_to_end_of_line( source );
 					continue;
+				}
+				if( is_raw_string_start( source ) ) {
+					return LexValue( LexTypes::String, skip_raw_string( source ) );
 				}
 				auto const word = source.pop_front_while( is_identifier_char );
 				if( previous == LexTypes::Dot ) {

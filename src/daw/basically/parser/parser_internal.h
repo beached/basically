@@ -281,11 +281,23 @@ namespace daw::basically::parser::detail {
 		daw_fail_if( lex_parts[0].type != LexTypes::Identifier, message );
 		return lex_parts.pop_front( ).part;
 	}
-	/// The contents of a string literal token, without its quotes
+	/// Whether a token is a raw string literal, R"tag(text)tag"
+	[[nodiscard]] constexpr bool is_raw_string( LexValue const &token ) {
+		return token.type == LexTypes::String and token.part.starts_with( 'R' );
+	}
+	/// The contents of a string literal token, without its quotes and, for a
+	/// raw one, its R, tags and brackets
 	[[nodiscard]] constexpr std::string expect_string( lexer_range &lex_parts,
 	                                                   char const *message ) {
 		daw_fail_if( lex_parts[0].type != LexTypes::String, message );
+		auto const raw = is_raw_string( lex_parts[0] );
 		auto s = lex_parts.pop_front( ).part;
+		if( raw ) {
+			// The text is between R"tag( and )tag"
+			auto const open = s.find( '(' );
+			auto const tag_size = open - 2;
+			return s.substr( open + 1, s.size( ) - open - tag_size - 3 );
+		}
 		return s.substr( 1, s.size( ) - 2 );
 	}
 	[[nodiscard]] constexpr bool is_all_symbols( daw::string_view s ) {
