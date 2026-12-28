@@ -684,6 +684,8 @@ namespace daw::basically::check::detail {
 		fail_if( is_vector( t ) and not info->of_vectors,
 		         std::format( "{} needs a number, not the vector {}", m.method, type_name( t ) ) );
 		auto const n = m.params.size( );
+		fail_if( m.method == "mul_carrying" and t == prog.types.get( "UInt128" ),
+		         "mul_carrying needs an integer of at most 64 bits, as there is none twice as wide as UInt128" );
 		if( info->argument == IntegerArgument::AndCarry or info->argument == IntegerArgument::ThreeOfSameType ) {
 			std::size_t const takes = info->argument == IntegerArgument::AndCarry ? 2U : 3U;
 			fail_if( n != takes,

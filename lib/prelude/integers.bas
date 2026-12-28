@@ -141,9 +141,6 @@ endfunction
 ' a * b + addend + carry, which twice the width of a always holds
 function __integer_mul_carrying( lhs, rhs, addend, carry )
 	alias Kind = std.refl.typeof( lhs )
-	if std.refl.sizeof( Kind ) > 8 then
-		std.compile_error( "mul_carrying needs an integer of at most 64 bits, as there is none twice as wide as {}", std.refl.typename( Kind ) )
-	endif
 	readonly var sum = ( lhs as UInt128 ) * ( rhs as UInt128 ) + ( addend as UInt128 ) + ( carry as UInt128 )
 	return std.Multiplying( of Kind )( Kind.from_wrapped( sum ), Kind.from_wrapped( sum >> std.refl.bits( Kind ) ) )
 endfunction
