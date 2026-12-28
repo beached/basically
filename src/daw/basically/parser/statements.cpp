@@ -84,21 +84,40 @@ namespace daw::basically::parser::detail {
 		result->alignment = std::move( alignment );
 		return result;
 	}
-	/// ALIAS identifier = Type, or ALIAS identifier = TYPEOF( expression ).
-	/// ALIAS has been consumed
+	/// ALIAS identifier {( of T{, U...} )} = Type, or ALIAS identifier =
+	/// TYPEOF( expression ).  ALIAS has been consumed
 	[[nodiscard]] ast::ASTNodeStatementAliasPtr
-	parse_statement_alias( lexer_range &lex_parts, parser_state &state ) {
+	parse_statement_alias( lexer_range &lex_parts, parser_state &state, bool can_be_generic ) {
 		auto name = daw::make_unique<ast::ASTNodeExpressionTypeName>(
 		  expect_identifier( lex_parts, "Expected identifier after ALIAS" ) );
+		auto number_params = std::vector<std::string>( );
+		auto type_params = parse_type_names( lex_parts, state, number_params );
+		daw_fail_if( not type_params.empty( ) and not can_be_generic,
+		             std::format( "ALIAS {}: only one at the top level or in a NAMESPACE can have ( of ... )",
+		                          name->identifier ) );
 		expect( lex_parts, LexTypes::Equal, "Expected = in ALIAS statement" );
-		auto aliased_to = [&]( ) -> ast::ASTNodeExpressionTypeIdPtr {
-			return parse_type( lex_parts, state );
-		}( );
+		// Each name in ( of ... ) has to be used, or it could never be worked out
+		// from a type made with the ALIAS
+		for( auto const &param : type_params ) {
+			bool used = false;
+			for( std::size_t n = 0; n < lex_parts.size( ) and lex_parts[n].type != LexTypes::EndOfLine and
+			                        lex_parts[n].type != LexTypes::EndOfFile;
+			     ++n ) {
+				used = used or ( lex_parts[n].type == LexTypes::Identifier and lex_parts[n].part == param and
+				                 ( n == 0 or lex_parts[n - 1].type != LexTypes::Dot ) );
+			}
+			daw_fail_if( not used, std::format( "ALIAS {}: {} is not used in what it stands for",
+			                                    name->identifier, param ) );
+		}
+		auto aliased_to = parse_type( lex_parts, state );
 		expect_end_of_statement( lex_parts );
 		state.alias_names.insert( state.prefix( ) + name->identifier );
 		state.alias_names.insert( name->identifier );
-		return daw::make_unique<ast::ASTNodeStatementAlias>(
+		auto result = daw::make_unique<ast::ASTNodeStatementAlias>(
 		  std::move( name ), std::move( aliased_to ) );
+		result->type_params = std::move( type_params );
+		result->number_params = std::move( number_params );
+		return result;
 	}
 	/// IF expression THEN ... {ELSEIF expression THEN ...} {ELSE ...} ENDIF.
 	/// IF or ELSEIF has been consumed

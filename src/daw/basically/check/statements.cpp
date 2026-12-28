@@ -1418,6 +1418,13 @@ namespace daw::basically::check::detail {
 			return;
 		}
 		if( auto *p = dynamic_cast<ASTNodeStatementAlias *>( &n ); p ) {
+			if( not p->type_params.empty( ) ) {
+				// Registered before anything, and checked where it is used
+				return;
+			}
+			fail_if( generic_aliases.contains( p->identifier->identifier ),
+			         std::format( "ALIAS {}: {} is already a type", p->identifier->identifier,
+			                      p->identifier->identifier ) );
 			auto &s = ctx ? ctx->scopes.back( ) : globals;
 			auto const *named = dynamic_cast<ASTNodeExpressionTypeName const *>( p->aliased_to.get( ) );
 			if( named and named->rank == 0 and not named->element and not named->outer and not named->computed and named->type_args.empty( ) and

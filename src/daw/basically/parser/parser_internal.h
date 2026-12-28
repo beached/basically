@@ -112,7 +112,7 @@ namespace daw::basically::parser::detail {
 	[[nodiscard]] ast::ASTNodeStatementConstPtr
 	parse_statement_const( lexer_range &lex_parts, parser_state &state );
 	[[nodiscard]] ast::ASTNodeStatementAliasPtr
-	parse_statement_alias( lexer_range &lex_parts, parser_state &state );
+	parse_statement_alias( lexer_range &lex_parts, parser_state &state, bool can_be_generic = false );
 	[[nodiscard]] ast::ASTNodePtr
 	parse_statement_if( lexer_range &lex_parts, parser_state &state );
 	[[nodiscard]] ast::ASTNodePtr

@@ -503,7 +503,7 @@ namespace daw::basically::parser::detail {
 			case LexTypes::Alias:
 				if( not parse_namespace_alias( lex_parts, state ) ) {
 					check_place( );
-					add( parse_statement_alias( lex_parts, state ) );
+					add( parse_statement_alias( lex_parts, state, true ) );
 				}
 				break;
 			case LexTypes::Class:

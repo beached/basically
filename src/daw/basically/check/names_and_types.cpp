@@ -411,12 +411,18 @@ namespace daw::basically::check::detail {
 			                      "cannot use {}",
 			                      const_owner, name ) );
 		}
-		if( auto it = generic_classes.find( name ); it != generic_classes.end( ) ) {
+		auto const needs_types = [&]( std::string_view kind, std::vector<std::string> const &names ) {
 			auto params = std::string( );
-			for( auto const &p : it->second->type_params ) {
+			for( auto const &p : names ) {
 				params += ( params.empty( ) ? "" : ", " ) + p;
 			}
-			fail( std::format( "{0} is a generic CLASS, so it needs its types: {0}( of {1} )", name, params ) );
+			fail( std::format( "{0} is a generic {1}, so it needs its types: {0}( of {2} )", name, kind, params ) );
+		};
+		if( auto it = generic_classes.find( name ); it != generic_classes.end( ) ) {
+			needs_types( "CLASS", it->second->type_params );
+		}
+		if( auto it = generic_aliases.find( name ); it != generic_aliases.end( ) ) {
+			needs_types( "ALIAS", it->second->type_params );
 		}
 		return nullptr;
 	}
@@ -444,7 +450,8 @@ namespace daw::basically::check::detail {
 		}
 		if( not name->type_args.empty( ) ) {
 			auto const made = generic_type( *name );
-			return name->rank == 0 ? made : prog.types.get( made->identifier, name->rank );
+			// An ALIAS can stand for an array
+			return name->rank == 0 ? made : prog.types.get( made->display_name( ), name->rank );
 		}
 		if( auto *r = dynamic_cast<ASTNodeExpressionReflection *>( name->computed.get( ) ); r ) {
 			return computed_type( *r, name->rank );
@@ -505,6 +512,9 @@ namespace daw::basically::check::detail {
 	}
 	/// Name( of Type, ... ), without the array dimensions after it
 	TypePtr checker::generic_type( ASTNodeExpressionTypeName &name ) {
+		if( auto const it = generic_aliases.find( name.identifier ); it != generic_aliases.end( ) ) {
+			return generic_alias_type( *it->second, name );
+		}
 		auto types = std::vector<TypePtr>( );
 		auto const found = generic_classes.find( name.identifier );
 		for( std::size_t n = 0; n < name.type_args.size( ); ++n ) {
@@ -531,6 +541,119 @@ namespace daw::basically::check::detail {
 			}
 		}
 		return instantiate_class( name.identifier, types );
+	}
+	void checker::register_generic_alias( ASTNodeStatementAlias const &a ) {
+		auto const here = impl::location_scope( a.line, a.file );
+		auto const &name = a.identifier->identifier;
+		fail_if( generic_aliases.contains( name ) or generic_classes.contains( name ) or find_type( name, 0 ) != nullptr,
+		         std::format( "ALIAS {}: {} is already a type", name, name ) );
+		check_type_names( std::format( "ALIAS {}", name ), a.type_params );
+		generic_aliases.emplace( name, &a );
+	}
+	/// Name( of Type, ... ) for a generic ALIAS.  The types are those of where it
+	/// is used, and the rest of what it stands for is that of where it is declared
+	TypePtr checker::generic_alias_type( ASTNodeStatementAlias const &a, ASTNodeExpressionTypeName &name ) {
+		auto const &alias_name = a.identifier->identifier;
+		fail_if( name.type_args.size( ) != a.type_params.size( ),
+		         std::format( "ALIAS {} takes {} type{}, not {}", alias_name, a.type_params.size( ),
+		                      a.type_params.size( ) == 1 ? "" : "s", name.type_args.size( ) ) );
+		auto bindings = std::vector<std::pair<std::string, TypePtr>>( );
+		auto types = std::vector<TypePtr>( );
+		for( std::size_t n = 0; n < name.type_args.size( ); ++n ) {
+			auto &arg = *name.type_args[n];
+			auto const &param = a.type_params[n];
+			auto t = TypePtr( );
+			if( is_number_param( a.number_params, param ) ) {
+				t = number_argument( arg, std::format( "{} of ALIAS {}", param, alias_name ) );
+			} else {
+				fail_if( static_cast<bool>( arg.value ),
+				         std::format( "ALIAS {} takes a type there, not a number", alias_name ) );
+				t = resolve_type( arg );
+			}
+			bindings.emplace_back( param, t );
+			types.push_back( t );
+		}
+		auto const key = alias_key( &a, std::move( types ) );
+		if( auto const it = generic_alias_types.find( key ); it != generic_alias_types.end( ) ) {
+			return it->second;
+		}
+		auto const here = impl::location_scope( a.line, a.file );
+		fail_if( generic_aliases_in_progress.contains( key ),
+		         std::format( "ALIAS {} stands for itself", alias_name ) );
+		fail_if( generic_aliases_in_progress.size( ) >= 16U,
+		         std::format( "ALIAS {} uses itself with ever more types", alias_name ) );
+		struct state_scope {
+			checker &self;
+			alias_key const &which;
+			function_context *context;
+			std::vector<std::pair<std::string, TypePtr>> const *bindings;
+			ASTNodeStatementClass const *in_class;
+			std::string owner;
+			bool any;
+
+			~state_scope( ) {
+				self.generic_aliases_in_progress.erase( which );
+				self.ctx = context;
+				self.outer_bindings = bindings;
+				self.outer_class = in_class;
+				self.const_owner = std::move( owner );
+				self.allow_any = any;
+			}
+		};
+		generic_aliases_in_progress.insert( key );
+		auto const saved = state_scope{ *this, key, ctx, outer_bindings, outer_class, const_owner, allow_any };
+		ctx = nullptr;
+		outer_bindings = &bindings;
+		outer_class = nullptr;
+		const_owner.clear( );
+		allow_any = false;
+		alias_nodes.push_back( clone_node( a.aliased_to ) );
+		auto const result = resolve_type( *alias_nodes.back( ) );
+		if( attempts == 0 ) {
+			// What std.refl.valid asks about can be forgotten, with what it uses
+			generic_alias_types.emplace( key, result );
+		}
+		return result;
+	}
+	ASTNodeExpressionTypeNamePtr checker::substitute_alias( ASTNodeExpressionTypeName const &body,
+	                                                        std::vector<std::string> const &params,
+	                                                        ASTNodeExpressionTypeName const &use ) {
+		auto const copy_of = []( ASTNodeExpressionTypeName const &type ) {
+			return ASTNodeExpressionTypeNamePtr( static_cast<ASTNodeExpressionTypeName *>( type.clone( ).release( ) ) );
+		};
+		auto result = copy_of( body );
+		auto const replace = [&]( this auto const &self, ASTNodeExpressionTypeNamePtr &type ) -> void {
+			if( not type or type->computed ) {
+				return;
+			}
+			for( auto &p : type->signature_params ) {
+				self( p );
+			}
+			self( type->signature_result );
+			if( type->is_signature ) {
+				return;
+			}
+			if( type->outer ) {
+				self( type->outer );
+			} else if( type->element ) {
+				self( type->element );
+			} else if( not type->type_args.empty( ) ) {
+				for( auto &arg : type->type_args ) {
+					self( arg );
+				}
+			} else if( auto const it = std::find( params.begin( ), params.end( ), type->identifier ); it != params.end( ) ) {
+				auto given = copy_of( *use.type_args[static_cast<std::size_t>( it - params.begin( ) )] );
+				if( type->rank == 0 and type->extents.empty( ) and type->extent_exprs.empty( ) ) {
+					type = std::move( given );
+				} else {
+					// T[] or T[const 3]: an array of what was given
+					type->identifier.clear( );
+					type->element = std::move( given );
+				}
+			}
+		};
+		replace( result );
+		return result;
 	}
 	/// The type a node in an expression names when it is not a value, such
 	/// as the element type in Type[count], or null

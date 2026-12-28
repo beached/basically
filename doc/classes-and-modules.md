@@ -6,6 +6,7 @@
 
 - [Classes](#classes)
 - [Identifier aliases](#identifier-aliases)
+  - [Generic aliases](#generic-aliases)
   - [Aliases in classes](#aliases-in-classes)
 - [Namespaces](#namespaces)
 - [Libraries](#libraries)
@@ -74,6 +75,23 @@ Here is a class with 2 members `x` and `y`. The constructor is generic and tries
 One can create an alias of a type, a function or a namespace via the `alias` keyword
 * `alias new_name = old_name`, e.g. `alias File = std.io.File`, `alias read_text = std.io.read_text` or `alias io = std.io`
 * An alias of a type or a function lasts to the end of the block it is in, or is global at the top level.  An alias of a namespace can only be at the top level, and lasts to the end of the source
+
+### Generic aliases
+An alias of a type can take types, and numbers, in `( of ... )`, as a generic class does:
+
+```
+alias Grid( of T ) = T[][]
+alias Table( of V ) = std.HashMap( of String, V )
+alias Vector( of N as Int64 const ) = Float64[const N]
+
+function total( of T )( grid as Grid( of T ) ) as T
+```
+
+* `Grid( of Int64 )` is the same type as `Int64[][]`, not a new one, and can be used wherever a type is written, including to make one: `Table( of Int64 )( )`
+* A function's types are worked out through it: `total` takes any `T[][]`, and `T` is its element type
+* Every name in `( of ... )` has to be used on the right side
+* It has to be at the top level or in a namespace, not in a block or a class, and it can only be an alias of a type
+* The right side is checked where it is used, so a mistake in one that is never used is not found
 
 ### Aliases in classes
 A class can have aliases of types.  They are for what else the class is used with, so that generic code can ask a type for it:

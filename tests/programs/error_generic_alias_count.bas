@@ -1,0 +1,9 @@
+' EXPECT: error ALIAS X takes 2 types, not 1
+import std.hash_map
+alias X( of K, V ) = std.HashMap( of K, V )
+
+function Main( ) as Int32
+	var value as X( of Int64 )
+	_ = value
+	return 0
+endfunction

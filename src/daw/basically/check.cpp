@@ -28,6 +28,13 @@ namespace daw::basically::check::detail {
 				register_enum( *e );
 			}
 		}
+		// Generic ALIASes are only looked through where they are used, so they can
+		// be in any order
+		for( auto &item : root.body ) {
+			if( auto *a = dynamic_cast<ASTNodeStatementAlias *>( item.get( ) ); a and not a->type_params.empty( ) ) {
+				register_generic_alias( *a );
+			}
+		}
 		for( auto &[t, ci] : prog.classes ) {
 			// One with a WHEN waits until its conditions can be worked out
 			if( ci.decl->whens.empty( ) ) {

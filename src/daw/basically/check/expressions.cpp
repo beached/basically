@@ -320,7 +320,13 @@ namespace daw::basically::check::detail {
 			         std::format( "The types of FUNCTION {} are worked out from its arguments, so they are not given: "
 			                      "{}( ... )",
 			                      call.constructed->identifier, call.constructed->identifier ) );
-			call.identifier = resolve_type( *call.constructed )->identifier;
+			bool const is_alias = generic_aliases.contains( call.constructed->identifier );
+			auto const type = resolve_type( *call.constructed );
+			if( is_alias ) {
+				// It can stand for any type, such as an array
+				made = type;
+			}
+			call.identifier = type->identifier;
 		}
 		if( auto const t = find_type( call.identifier, 0 ); t and function_values.contains( t ) ) {
 			// std.Function( of Signature )( callable ), or with nothing, an empty one

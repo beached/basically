@@ -438,6 +438,20 @@ namespace daw::basically::check::detail {
 		std::map<std::int64_t, TypePtr> number_types{ };
 		/// How many copies of each generic class were made that have numbers
 		std::map<std::string, unsigned> number_copies{ };
+		/// The top level ALIAS Name( of ... )s
+		std::map<std::string, ASTNodeStatementAlias const *, std::less<>> generic_aliases{ };
+		/// What one stands for with those types, for those worked out already
+		using alias_key = std::pair<ASTNodeStatementAlias const *, std::vector<TypePtr>>;
+		std::map<alias_key, TypePtr> generic_alias_types{ };
+		std::set<alias_key> generic_aliases_in_progress{ };
+		void register_generic_alias( ASTNodeStatementAlias const &a );
+		/// Name( of Type, ... ) for a generic ALIAS
+		[[nodiscard]] TypePtr generic_alias_type( ASTNodeStatementAlias const &a, ASTNodeExpressionTypeName &name );
+		/// What a generic ALIAS stands for, with what was given to it, as written,
+		/// in place of its names
+		[[nodiscard]] static ASTNodeExpressionTypeNamePtr
+		substitute_alias( ASTNodeExpressionTypeName const &body, std::vector<std::string> const &params,
+		                  ASTNodeExpressionTypeName const &use );
 		/// What stands for a number where a generic class has its types
 		[[nodiscard]] TypePtr number_type( std::int64_t value );
 		/// An argument for a number of a generic class
@@ -1014,6 +1028,8 @@ namespace daw::basically::check::detail {
 			std::vector<TypePtr> types;
 			/// Why there are none
 			std::string why{ };
+			/// How many generic ALIASes are being looked through
+			unsigned alias_depth = 0;
 
 			[[nodiscard]] std::optional<std::size_t> index_of( std::string const &name ) const {
 				auto const it = std::find( f.type_params.begin( ), f.type_params.end( ), name );
@@ -1062,6 +1078,20 @@ namespace daw::basically::check::detail {
 				}
 				if( pattern.element ) {
 					return match( *pattern.element, t );
+				}
+				if( auto const found = self.generic_aliases.find( pattern.identifier );
+				    found != self.generic_aliases.end( ) and not pattern.type_args.empty( ) and not pattern.outer ) {
+					// A generic ALIAS is matched as what it stands for
+					auto const &alias = *found->second;
+					auto const *body = dynamic_cast<ASTNodeExpressionTypeName const *>( alias.aliased_to.get( ) );
+					if( not body or alias.type_params.size( ) != pattern.type_args.size( ) or alias_depth >= 16U ) {
+						return false;
+					}
+					auto const expanded = substitute_alias( *body, alias.type_params, pattern );
+					++alias_depth;
+					auto const result = match( *expanded, t );
+					--alias_depth;
+					return result;
 				}
 				if( pattern.type_args.empty( ) ) {
 					auto const n = *index_of( pattern.identifier );
