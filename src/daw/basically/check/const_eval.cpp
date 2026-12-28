@@ -131,6 +131,32 @@ namespace daw::basically::check::detail {
 			}
 		}
 	}
+	/// Code is generated for every checked function, which needs the members of
+	/// the classes it takes and gives.  A generic class that is only named, not
+	/// made, does not have them yet
+	void checker::ensure_signature_members( ) {
+		auto ensure = [&]( TypePtr t ) {
+			if( not t ) {
+				return;
+			}
+			auto const it = prog.classes.find( prog.types.innermost( t ) );
+			if( it == prog.classes.end( ) ) {
+				return;
+			}
+			if( auto const st = member_states.find( &it->second );
+			    st == member_states.end( ) or st->second == CheckState::NotStarted ) {
+				ensure_members( it->second );
+			}
+		};
+		// By index, as this can check more functions
+		for( std::size_t n = 0; n < prog.functions.size( ); ++n ) {
+			auto const *f = prog.functions[n];
+			ensure( f->checked_result_type );
+			for( auto const &p : f->params ) {
+				ensure( p->checked_type );
+			}
+		}
+	}
 	/// What code generation needs of the program so far, so that what has
 	/// been checked can run: every class complete, and the analyses of the
 	/// functions checked.  They run again, on the whole program, at the end
@@ -150,6 +176,7 @@ namespace daw::basically::check::detail {
 		// need the same
 		for( auto known = std::size_t{ 0 }; known != prog.classes.size( ); ) {
 			known = prog.classes.size( );
+			ensure_signature_members( );
 			find_incomplete( );
 			for( auto &[t, ci] : prog.classes ) {
 				if( complete( t ) ) {

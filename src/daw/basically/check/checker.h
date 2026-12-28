@@ -485,6 +485,9 @@ namespace daw::basically::check::detail {
 		void drop_class( TypePtr t );
 		/// Whether code can be generated for a class now
 		[[nodiscard]] bool is_complete( class_info const &ci );
+		/// Works out the members of the classes that checked functions take and
+		/// give
+		void ensure_signature_members( );
 		[[nodiscard]] class_info &class_of( ASTNodeStatementClass const *decl );
 		/// The class whose member function is being checked, if any
 		[[nodiscard]] class_info *current_class( );
