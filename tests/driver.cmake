@@ -1173,3 +1173,23 @@ endif()
 
 compile_deps( -c -MD -MF named.dep -MT "a target" -o with_deps.o )
 expect_in( named.dep "a\\ target: \\" )
+
+# --std-dir reads the prelude and std libraries from a directory, and those that
+# come with the compiler for the files it does not have
+file( WRITE "${WORK_DIR}/own_std/std/bitset.bas" "not Basically\n" )
+file( WRITE "${WORK_DIR}/uses_bitset.bas" "import std.bitset\n\nfunction Main( ) as Int32\n\treturn 0\nendfunction\n" )
+
+function( compile_std_dir expected_result expected_error )
+	execute_process( COMMAND "${COMPILER}" ${ARGN} -o uses_bitset uses_bitset.bas
+	                 WORKING_DIRECTORY "${WORK_DIR}"
+	                 ERROR_VARIABLE errors
+	                 RESULT_VARIABLE result )
+	if( NOT result EQUAL expected_result OR NOT errors MATCHES "${expected_error}" )
+		message( FATAL_ERROR "basically ${ARGN} exited with ${result}:\n${errors}" )
+	endif()
+endfunction()
+
+compile_std_dir( 0 "^$" )
+compile_std_dir( 1 "own_std/std/bitset.bas:1" --std-dir own_std )
+compile_std_dir( 1 "own_std/std/bitset.bas:1" --std-dir=own_std )
+compile_std_dir( 2 "no prelude or std directory" --std-dir missing )

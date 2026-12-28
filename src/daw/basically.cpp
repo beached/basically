@@ -103,6 +103,9 @@ namespace {
 		     "                      is 10\n"
 		     "Libraries:\n"
 		     "  -I dir              also searches dir for libraries to import\n"
+		     "  --std-dir dir       reads the prelude and the std libraries from dir/prelude\n"
+		     "                      and dir/std.  A file that is not there is read\n"
+		     "                      from those that come with the compiler\n"
 		     "  --embed-dir dir     also searches dir for std.compile.read_file\n"
 		     "  --embed-no-absolute rejects absolute paths in std.compile.read_file\n"
 		     "Linking:\n"
@@ -294,6 +297,7 @@ int main( int argc, char **argv ) {
 	char const *path = nullptr;
 	auto import_dirs = std::vector<std::string>( );
 	auto embed_dirs = std::vector<std::string>( );
+	auto std_dir = std::string( );
 	bool embed_no_absolute = false;
 	auto value = []( std::string_view arg, std::string_view prefix ) {
 		return std::string( arg.substr( prefix.size( ) ) );
@@ -411,6 +415,10 @@ int main( int argc, char **argv ) {
 			import_dirs.emplace_back( argv[++n] );
 		} else if( arg.starts_with( "-I" ) and arg.size( ) > 2 ) {
 			import_dirs.push_back( value( arg, "-I" ) );
+		} else if( arg == "--std-dir" and n + 1 < argc ) {
+			std_dir = argv[++n];
+		} else if( arg.starts_with( "--std-dir=" ) ) {
+			std_dir = value( arg, "--std-dir=" );
 		} else if( arg == "--embed-dir" and n + 1 < argc ) {
 			embed_dirs.emplace_back( argv[++n] );
 		} else if( arg.starts_with( "--embed-dir=" ) ) {
@@ -472,11 +480,19 @@ int main( int argc, char **argv ) {
 	if( emit_header and header_output.empty( ) ) {
 		header_output = default_output( source_base, OutputKind::Executable ) + ".h";
 	}
+	auto const std_dir_has = [&]( char const *name ) {
+		return std::filesystem::is_directory( std::filesystem::path( std_dir ) / name, error_fs );
+	};
+	if( not std_dir.empty( ) and not std_dir_has( "prelude" ) and not std_dir_has( "std" ) ) {
+		std::cerr << "basically: error: --std-dir " << std_dir << " has no prelude or std directory\n";
+		return 2;
+	}
 	import_dirs.push_back( daw::basically::compile::installed_files( ).libraries );
 	auto files = daw::basically::sources( );
 
 	try {
-		daw::basically::load_sources( path, import_dirs, daw::basically::compile::installed_files( ).prelude, files );
+		auto const &installation = daw::basically::compile::installed_files( );
+		daw::basically::load_sources( path, import_dirs, installation.prelude, std_dir, files );
 		auto ast = daw::basically::parser::parse( files, allow_reserved );
 		if( show_ast ) {
 			std::cout << daw::basically::ast::to_json( ast ) << '\n';

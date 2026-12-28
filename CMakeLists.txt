@@ -7,7 +7,7 @@ project( basically
 				 )
 
 option( BASICALLY_GENERIC_X64 "Compile for generic x86-64 (-march=x86-64 -mtune=generic)" OFF )
-option( BASICALLY_STATIC_LIBS "Statically link all non-C/C++-stdlib dependencies (zlib, zstd, etc.)" OFF )
+option( BASICALLY_STATIC_LIBS "Statically link all non-C/C++-stdlib dependencies (LLVM, zlib, zstd, etc.)" OFF )
 option( BASICALLY_USE_CLANG_MODULES "Use Clang implicit modules when available, falling back to PCH" ON )
 option( BASICALLY_USE_PCH "Use precompiled headers when Clang modules are not used" ON )
 
@@ -127,12 +127,15 @@ set( SOURCE_FILES
 
 add_executable( ${PROJECT_NAME} ${SOURCE_FILES} )
 target_compile_features( ${PROJECT_NAME} PRIVATE cxx_std_26 )
-# lib/ holds Basically source, such as the prelude, that is #embed'ed into the compiler
-target_compile_options( ${PROJECT_NAME} PRIVATE "--embed-dir=${CMAKE_SOURCE_DIR}/lib" )
 target_include_directories( ${PROJECT_NAME} SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS} )
-llvm_map_components_to_libnames( llvm_libs Support Core IRReader Passes Target MC Object ObjCopy OrcJIT
-                                  AllTargetsCodeGens AllTargetsAsmParsers AllTargetsDescs
-                                  AllTargetsInfos )
+# The shared libLLVM, when LLVM has one, unless static libraries are asked for
+if( TARGET LLVM AND NOT BASICALLY_STATIC_LIBS )
+	set( llvm_libs LLVM )
+else()
+	llvm_map_components_to_libnames( llvm_libs Support Core IRReader Passes Target MC Object ObjCopy OrcJIT
+	                                  AllTargetsCodeGens AllTargetsAsmParsers AllTargetsDescs
+	                                  AllTargetsInfos )
+endif()
 # The C++ library the runtime library needs, which cc does not link with by
 # itself
 if( "c++" IN_LIST CMAKE_CXX_IMPLICIT_LINK_LIBRARIES )

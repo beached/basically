@@ -21,8 +21,7 @@ namespace daw::basically::compile {
 		std::string static_runtime{ };
 		/// What the static runtime library is linked with, such as -lstdc++ or -lc++
 		std::string cxx_library{ };
-		/// The prelude's source, for errors and debuggers.  The compiler has its
-		/// own copy
+		/// The directory of the prelude's source.  lib/std is in std beside it
 		std::string prelude{ };
 		/// The directory of the libraries that any program can import
 		std::string libraries{ };

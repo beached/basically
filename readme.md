@@ -25,7 +25,7 @@ basically -O2 -g hello.bas
 basically --shared --emit-header math.bas
 ```
 
-See [Compiling and Installing](doc/compiling.md) for all compiler flags, debugger support, [building from source](doc/compiling.md#building-from-source) (CMake 4.4+, a C++26 compiler with `#embed`, LLVM — developed with LLVM 22 — and `cc`), and installation details.
+See [Compiling and Installing](doc/compiling.md) for all compiler flags, debugger support, [building from source](doc/compiling.md#building-from-source) (CMake 4.4+, a C++26 compiler, LLVM — developed with LLVM 22 — and `cc`), and installation details.
 
 ## Why Basically?
 

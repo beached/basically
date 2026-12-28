@@ -39,6 +39,7 @@
 | `--const-eval-limit=seconds` | The longest working out one constant while compiling can take; more is a compile error.  The default is 10 |
 | `--linker=program` | Links with `program` instead of `cc` |
 | `-I dir` | Also searches `dir` for [libraries](classes-and-modules.md#libraries) to `import` |
+| `--std-dir dir`, `--std-dir=dir` | Reads the prelude and the [standard libraries](classes-and-modules.md#standard-library) from `dir/prelude` and `dir/std`.  A file that is not there is read from those that come with the compiler |
 | `--embed-dir dir`, `--embed-dir=dir` | Also searches `dir` for files read by `std.compile.read_file` (repeatable) |
 | `--embed-no-absolute` | Rejects absolute paths in `std.compile.read_file` |
 | `-L dir` | Also searches `dir` for `lib` libraries |
@@ -71,7 +72,7 @@
 
 ### Requirements
 * **CMake** 4.4 or newer
-* **C++26 compiler** with `#embed` and `--embed-dir` support (e.g., Clang 19+ / 22 or GCC 15+)
+* **C++26 compiler** (e.g., Clang 19+ / 22 or GCC 15+)
 * **C compiler (`cc`)** — required at build time and at runtime to link compiled Basically executables
 * **LLVM** — developed with **LLVM 22** (older versions such as LLVM 21 may also work). Requires LLVM development headers, CMake package files (`LLVMConfig.cmake`), target backends, and `lli` (used by the test suite)
 * **Git** — used by CMake `FetchContent` to download `utf8proc` (`v2.12.0`) and, if not already installed, `daw-header-libraries` (`v2`)
@@ -103,7 +104,7 @@ Useful CMake options:
 | `bin/basically` | The compiler |
 | `lib/basically/*.a` | utf8proc and the runtime library, which are linked into programs |
 | `lib/basically/*.so` | utf8proc and the runtime library, for working out constants while compiling and for `--shared-runtime` |
-| `lib/basically/prelude`, `lib/basically/std` | The source of the prelude and of the [libraries that come with the compiler](classes-and-modules.md#standard-library), for debuggers |
+| `lib/basically/prelude`, `lib/basically/std` | The source of the prelude and of the [libraries that come with the compiler](classes-and-modules.md#standard-library), which the compiler reads, as do debuggers |
 | `lib/basically/libraries` | Not made by installing.  [Libraries](classes-and-modules.md#libraries) put here can be imported by any program |
 | `share/doc/basically` | `readme.md`, `doc/`, `licenses/`, and `LICENSE` |
 | `share/basically` | `examples/` and `tests/` |

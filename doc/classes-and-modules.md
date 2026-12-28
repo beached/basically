@@ -191,5 +191,5 @@ endfunction
 | `import std.bitset` | [`std.Bitset`](stdlib.md#bitsets) and `std.is_unsigned_integer` |
 
 * Names do not change: after `import std.hash_map` it is `std.HashMap`.  Using one without the import is a compile error that says what to import
-* They are part of the compiler, so a file or `-I` cannot replace them
+* They come with the compiler, so a file or `-I` cannot replace them.  `--std-dir` [reads them from another directory](compiling.md)
 * Only the standard library can add names to `namespace std`, use names that start with `__`, or use the compiler's own intrinsics.  Any program can `declare` [LLVM's](ffi-and-unsafe.md#llvm-intrinsics)

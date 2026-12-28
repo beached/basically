@@ -32,6 +32,9 @@ namespace daw::basically {
 		struct loader {
 			sources &result;
 			std::vector<std::string> const &import_dirs;
+			/// Where the prelude is, and std is beside it
+			fs::path prelude_dir;
+			std::string const &std_dir;
 			/// The units being loaded, each imported by the one before
 			std::vector<std::size_t> loading{ };
 
@@ -46,6 +49,28 @@ namespace daw::basically {
 				// npos + 1 is 0, for the first line
 				auto const column = before.size( ) - ( before.rfind( '\n' ) + 1 ) + 1;
 				fail_at( { static_cast<std::uint32_t>( line ), static_cast<std::uint32_t>( column ), id }, wrong->message );
+			}
+
+			struct system_file {
+				std::string path;
+				std::string text;
+			};
+
+			/// Reads a file that comes with the compiler, such as std/task.bas
+			[[nodiscard]] system_file read_system_file( fs::path const &directory, std::string_view file,
+			                                            impl::source_location where ) const {
+				auto path = ( directory == "prelude" ? prelude_dir : prelude_dir.parent_path( ) / directory ) / file;
+				if( auto error = std::error_code( );
+				    not std_dir.empty( ) and fs::is_regular_file( fs::path( std_dir ) / directory / file, error ) ) {
+					path = fs::path( std_dir ) / directory / file;
+				}
+				auto stream = std::ifstream( path, std::ios::binary );
+				if( not stream ) {
+					fail_at( where, std::format( "cannot open {}, which comes with the compiler", path.string( ) ) );
+				}
+				auto text = std::stringstream( );
+				text << stream.rdbuf( );
+				return { path.string( ), std::move( text ).str( ) };
 			}
 
 			/// Splits a file into tokens, and finds its IMPORTs
@@ -231,8 +256,8 @@ namespace daw::basically {
 				return names;
 			}
 
-			/// A library that comes with the compiler, which is part of it, so that
-			/// nothing else can take its place
+			/// A library that comes with the compiler.  No library of the program's or
+			/// in import_dirs can take its place
 			[[nodiscard]] std::size_t load_system_library( import_statement const &import ) {
 				for( std::size_t n = 0; n < builtins::system_libraries.size( ); ++n ) {
 					auto const &library = builtins::system_libraries[n];
@@ -244,11 +269,11 @@ namespace daw::basically {
 						return unit;
 					}
 					auto const id = result.units.size( );
-					auto const path = fs::path( result.units[sources::prelude_unit].path ).parent_path( ) / "std" / library.file;
+					auto source = read_system_file( "std", library.file, import.where );
 					result.units.push_back(
-					  source_unit{ import.name, path.string( ), { static_cast<ast::SourceFile>( file ) }, true } );
-					result.files[file].path = path.string( );
-					result.files[file].text = library.source;
+					  source_unit{ import.name, source.path, { static_cast<ast::SourceFile>( file ) }, true } );
+					result.files[file].path = std::move( source.path );
+					result.files[file].text = std::move( source.text );
 					result.files[file].unit = id;
 					load_imports( id );
 					result.libraries.push_back( id );
@@ -312,8 +337,8 @@ namespace daw::basically {
 	}
 
 	void load_sources( std::string const &path, std::vector<std::string> const &import_dirs,
-	                   std::string const &prelude_path, sources &result ) {
-		auto load = loader{ result, import_dirs };
+	                   std::string const &prelude_path, std::string const &std_dir, sources &result ) {
+		auto load = loader{ result, import_dirs, prelude_path, std_dir };
 		auto program = path;
 		while( program.size( ) > 1 and program.ends_with( '/' ) ) {
 			// Or its parent would be itself
@@ -323,11 +348,9 @@ namespace daw::basically {
 		result.units.push_back( source_unit{ { }, prelude_path, { }, true } );
 		result.files.emplace_back( );
 		result.files.front( ).path = path;
-		auto const prelude_dir = fs::path( prelude_path );
 		for( auto const &entry : builtins::prelude_files ) {
-			auto const id = load.add_file(
-			  sources::prelude_unit, ( prelude_dir / entry.file ).string( ),
-			  std::string( entry.source.data( ), entry.source.size( ) ) );
+			auto source = load.read_system_file( "prelude", entry, { } );
+			auto const id = load.add_file( sources::prelude_unit, std::move( source.path ), std::move( source.text ) );
 			load.read( id );
 		}
 		// Places for the files that are only used when they are imported

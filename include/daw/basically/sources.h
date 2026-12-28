@@ -93,8 +93,10 @@ namespace daw::basically {
 
 	/// Reads the program at path, a file or a directory of them, and the
 	/// libraries it imports.  They are looked for beside what imports them, and
-	/// then in import_dirs.  An error is an impl::compile_error, whose place is
+	/// then in import_dirs.  The prelude is read from prelude_path, and lib/std
+	/// from std beside it.  A file that is in std_dir, which holds prelude and std
+	/// directories, is read from there instead.  An error is an impl::compile_error, whose place is
 	/// in result
 	void load_sources( std::string const &path, std::vector<std::string> const &import_dirs,
-	                   std::string const &prelude_path, sources &result );
+	                   std::string const &prelude_path, std::string const &std_dir, sources &result );
 } // namespace daw::basically
