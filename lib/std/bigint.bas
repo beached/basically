@@ -177,34 +177,77 @@ endfunction
 ' are on the stack, which is filled with zeros first, so short numbers have
 ' buffers of their own that cost less
 const __BigIfma = std.target.has( "avx512ifma" )
-const __BigIfmaFrom = 14
+const __BigIfmaFrom = 12
 const __BigIfmaShortUpTo = 64
 const __BigIfmaShortDigits = 80
 const __BigIfmaUpTo = 256
-const __BigIfmaDigits = 316
+const __BigIfmaDigits = 320
 const __BigMask52 = 4503599627370495u
 
-' The limbs of source as 52-bit digits, from at on.  Gives how many
+' 52-bit digits to and from 64-bit limbs, 16 digits and 13 limbs a time
+function __BigPackEight( low as std.simd.UInt64x8, high as std.simd.UInt64x8, shift as std.simd.UInt64x8 ) as std.simd.UInt64x8
+	' A digit is the bits of one limb from shift up, and of the next below that
+	readonly var above = ( high << 1 ) << ( std.simd.UInt64x8( 63u ) - shift )
+	return ( ( low >> shift ) | above ) & std.simd.UInt64x8( 4503599627370495u )
+endfunction
+
+' The limbs of source as 52-bit digits, into digits from at on, a multiple of 16
+' of them, those past the number being 0.  Gives how many the number has
 function __BigToDigits52( digits as MutableView( of UInt64[] ), at as Int64, source as UInt64[], sourceFrom as Int64, count as Int64 ) as Int64
 	readonly var size = ( count * 64 + 51 ) / 52
-	var held = 0u
-	var bits = 0
-	var next_limb = 0
-	for i = 0 to size
-		var digit = held
-		if bits < 52 and next_limb < count then
-			readonly var limb = source[sourceFrom + next_limb]
-			next_limb += 1
-			digit |= limb << bits
-			held = limb >> ( 52 - bits )
-			bits += 12
-		else
-			held = held >> 52
-			bits -= 52
+	readonly var first_shift = std.simd.UInt64x8( 0u, 52u, 40u, 28u, 16u, 4u, 56u, 44u )
+	readonly var second_shift = std.simd.UInt64x8( 32u, 20u, 8u, 60u, 48u, 36u, 24u, 12u )
+	var limb = 0
+	var digit = at
+	while limb < count
+		' The second eight digits start half way into the seventh limb
+		readonly var first = std.simd.load_partial( std.simd.UInt64x8, source, sourceFrom + limb, std.math.min( count - limb, 8 ) )
+		var second = std.simd.UInt64x8( 0u )
+		if limb + 6 < count then
+			second = std.simd.load_partial( std.simd.UInt64x8, source, sourceFrom + limb + 6, std.math.min( count - limb - 6, 8 ) )
 		endif
-		digits[at + i] = digit & __BigMask52
-	next
+		std.simd.store( __BigPackEight( std.simd.shuffle( first, 0, 0, 1, 2, 3, 4, 4, 5 ), std.simd.shuffle( first, 1, 1, 2, 3, 4, 5, 5, 6 ), first_shift ), digits, digit )
+		std.simd.store( __BigPackEight( std.simd.shuffle( second, 0, 1, 2, 2, 3, 4, 5, 6 ), std.simd.shuffle( second, 1, 2, 3, 3, 4, 5, 6, 7 ), second_shift ), digits, digit + 8 )
+		limb += 13
+		digit += 16
+	wend
 	return size
+endfunction
+
+' Each limb is the bits of a digit from shift up, and of the two above it
+function __BigUnpackEight( low as std.simd.UInt64x8, middle as std.simd.UInt64x8, high as std.simd.UInt64x8, shift as std.simd.UInt64x8 ) as std.simd.UInt64x8
+	readonly var up = std.simd.UInt64x8( 52u ) - shift
+	' The third can be 64 or more up, so it is moved in two steps
+	return ( low >> shift ) | ( middle << up ) | ( ( high << 52 ) << up )
+endfunction
+
+' The number whose 52-bit digits are in digits, into all the limbs of result.
+' digits has 16 to read from each multiple of 16 that is used
+function __BigFromDigits52( result as MutableView( of UInt64[] ), digits as MutableView( of UInt64[] ) )
+	readonly var first_shift = std.simd.UInt64x8( 0u, 12u, 24u, 36u, 48u, 8u, 20u, 32u )
+	readonly var second_shift = std.simd.UInt64x8( 44u, 4u, 16u, 28u, 40u, 0u, 0u, 0u )
+	readonly var total = result.size( )
+	var limb = 0
+	var digit = 0
+	while limb < total
+		readonly var a = std.simd.UInt64x8( digits, digit )
+		readonly var b = std.simd.UInt64x8( digits, digit + 8 )
+		readonly var first = __BigUnpackEight( std.simd.shuffle( a, b, 0, 1, 2, 3, 4, 6, 7, 8 ), std.simd.shuffle( a, b, 1, 2, 3, 4, 5, 7, 8, 9 ), std.simd.shuffle( a, b, 2, 3, 4, 5, 6, 8, 9, 10 ), first_shift )
+		readonly var second = __BigUnpackEight( std.simd.shuffle( a, b, 9, 11, 12, 13, 14, 15, 15, 15 ), std.simd.shuffle( a, b, 10, 12, 13, 14, 15, 15, 15, 15 ), std.simd.shuffle( a, b, 11, 13, 14, 15, 15, 15, 15, 15 ), second_shift )
+		if limb + 16 <= total then
+			std.simd.store( first, result, limb )
+			std.simd.store( second, result, limb + 8 )
+		else
+			var rest as UInt64[const 16]
+			std.simd.store( first, rest.mutable_view( ), 0 )
+			std.simd.store( second, rest.mutable_view( ), 8 )
+			for i = 0 to std.math.min( total - limb, 13 )
+				result[limb + i] = rest[i]
+			next
+		endif
+		limb += 13
+		digit += 16
+	wend
 endfunction
 
 ' The product of two ranges, neither longer than __BigIfmaUpTo, into result,
@@ -259,22 +302,7 @@ unsafe function __BigMultiplyIfmaIn( x as MutableView( of UInt64[] ), y as Mutab
 		high_before = high1
 		column += 16
 	wend
-	' Back to 64-bit limbs
-	var held = 0u
-	var bits = 0
-	var digit = 0
-	for i = 0 to lhsCount + rhsCount
-		var limb = held
-		while bits < 64
-			readonly var next_digit = out[digit]
-			digit += 1
-			limb |= next_digit << bits
-			held = ( next_digit >> 1 ) >> ( 63 - bits )
-			bits += 52
-		wend
-		result[i] = limb
-		bits -= 64
-	next
+	__BigFromDigits52( result.mutable_view( 0, lhsCount + rhsCount ), out )
 endfunction
 
 ' Each of the two ranges has at most __BigIfmaUpTo limbs
@@ -604,7 +632,7 @@ endfunction
 
 const __BigSquareKaratsubaFrom = __BigSquareCutoff( )
 ' Shorter ones are squared quicker a limb at a time
-const __BigIfmaSquareFrom = 24
+const __BigIfmaSquareFrom = 16
 
 ' The square of a range of count limbs, into the 2 * count zeros of result at at
 unsafe function __BigSquareBasic( target as Handle, at as Int64, source as UInt64[], sourceFrom as Int64, count as Int64 )
