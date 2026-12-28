@@ -1140,7 +1140,7 @@ endif()
 # of the compiler.  Spaces are escaped
 file( MAKE_DIRECTORY "${WORK_DIR}/deps/my lib" )
 file( WRITE "${WORK_DIR}/deps/data.txt" "data" )
-file( WRITE "${WORK_DIR}/deps/my lib/part.bas" "function Twice( n as Int32 ) as Int32\n\treturn n * 2\nendfunction\n" )
+file( WRITE "${WORK_DIR}/deps/my lib/part.bas" "namespace Maths\n\nfunction Twice( n as Int32 ) as Int32\n\treturn n * 2\nendfunction\n\nendnamespace\n" )
 file( RENAME "${WORK_DIR}/deps/my lib" "${WORK_DIR}/deps/Maths" )
 file( WRITE "${WORK_DIR}/deps/main file.bas" [=[
 import Maths
@@ -1148,7 +1148,7 @@ import std.bitset
 
 function Main( ) as Int32
 	readonly var text = std.compile.read_file( String, "data.txt" )
-	std.io.dumpln( Maths.Twice( 1 ), text )
+	std.io.println( "{} {}", Maths.Twice( 1 ), text )
 	return 0
 endfunction
 ]=] )
