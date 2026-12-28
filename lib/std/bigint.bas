@@ -2467,6 +2467,12 @@ class __BigDecimalText
 endclass
 
 namespace std
+	' What BigInt.div_rem gives
+	class DivRem( of T )
+		var quotient as T
+		var remainder as T
+	endclass
+
 	' It is 16 bytes.  A number of one limb is in the object, and a longer one on
 	' the heap, which only this object has, so it can go to another task
 	class BigInt unsafe sendable
@@ -2743,6 +2749,18 @@ namespace std
 			return remainder
 		endfunction
 
+		' The quotient of /, and the remainder of %, from one division
+		unsafe function div_rem( other as std.BigInt ) as std.DivRem( of std.BigInt )
+			Pre( other.count <> 0, "division by zero" )
+			var result as std.DivRem( of std.BigInt )
+			__DivideInto( other, result.quotient, result.remainder )
+			return result
+		endfunction
+
+		unsafe function div_rem( of T )( other as T ) as std.DivRem( of std.BigInt ) where __IsBigSource( T )
+			return div_rem( std.BigInt( other ) )
+		endfunction
+
 		' Nothing when other is zero
 		function try_div( other as std.BigInt ) as Optional( of std.BigInt )
 			if other.count = 0 then
@@ -2819,6 +2837,49 @@ namespace std
 				at += 1
 			wend
 			return at * 64 + __Limb( at ).count_trailing_zeros( ) as Int64
+		endfunction
+
+		' The logarithm of base 2, rounded down, which is the position of the
+		' highest 1 bit.  A number that is not more than 0 is a precondition
+		' violation
+		unsafe function ilog2( ) as Int64
+			Pre( count > 0, "ilog2 needs a number more than 0" )
+			readonly var top = __Size( ) - 1
+			return top * 64 + 63 - __Limb( top ).count_leading_zeros( ) as Int64
+		endfunction
+
+		' Nothing when the number is not more than 0
+		unsafe function try_ilog2( ) as Optional( of Int64 )
+			if count <= 0 then
+				return Optional( of Int64 )( )
+			endif
+			return std.some( ilog2( ) )
+		endfunction
+
+		unsafe function is_power_of_two( ) as Boolean
+			if count <= 0 then
+				return false
+			endif
+			readonly var top = __Size( ) - 1
+			for i = 0 to top
+				if __Limb( i ) <> 0u then
+					return false
+				endif
+			next
+			return __Limb( top ).is_power_of_two( )
+		endfunction
+
+		' The smallest power of 2 that is not less, which is 1 for any number
+		' below 1
+		unsafe function next_power_of_two( ) as std.BigInt
+			if count <= 0 then
+				return std.BigInt( 1 )
+			endif
+			var bits = ilog2( )
+			if not is_power_of_two( ) then
+				bits += 1
+			endif
+			return std.BigInt( 1 ).__ShiftLeft( bits )
 		endfunction
 
 		unsafe function __ShiftLeft( bits as Int64 ) as std.BigInt

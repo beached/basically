@@ -321,6 +321,8 @@ endfunction
 * `+ - * / %` and the comparisons work between `BigInt`s, and with any integer on either side.  `**`, `pow( e )` and `try_pow( e )` are powers, and `pow_mod( e, m )` is `( n ** e ) rem_euclid m` without making the whole power, where `e` is not negative and `m` is more than 0
 * `/` rounds toward zero, and `div_euclid` and `rem_euclid` so that the remainder is not negative.  Dividing by zero is a precondition violation, and nothing from the `try_` forms: `try_div`, `try_rem`, `try_div_euclid` and `try_rem_euclid`
 * `<<`, `>>`, `&`, `|`, `^` and `!` treat a negative number as two's complement with 1 bits without end, so `!n` is `-n - 1` and `>>` rounds down.  `count_ones( )` of a negative number and `count_trailing_zeros( )` of zero are precondition violations
+* `n.div_rem( d )` gives both `.quotient` and `.remainder`, those of `/` and `%`, from one division
+* `ilog2` and `try_ilog2` are as for integers, so `n.ilog2( ) + 1` is how many bits a number more than 0 has.  `is_power_of_two( )` is false below 1, and `next_power_of_two( )` is 1 there
 * `abs`, `abs_diff`, `signum`, `is_positive` and `is_negative` are as for integers, and there are `std.math.min`, `max`, `abs`, `gcd` and `lcm`
 * `n as Int64`, or another integer type, is a precondition violation when the number does not fit, and `n.try_to( Int64 )` is nothing
 * `n as String` and `{}` give it in base 10, and it is read with [`std.numeric.from_chars`](#your-own-number-types)
@@ -377,7 +379,7 @@ function to_chars( units mutable, start as Int64 = 0 ) as std.numeric.FormatResu
 * `units` is a `Char8[]`, a `Byte[]` or a view of one.  For a `String`, `start` and the result's `count` are in `Char`s as for the built-in types.  When the `String` is not all ASCII, the method is given only the text from `start` to the first `Char` of more than one code unit
 * A `from_chars` should only change its object when the result is `parsed`
 
-`std.BigInt`, from `import std.bigint`, does this.  It reads and writes base 10, and its `from_chars` takes a third parameter, `max_digits`, 100,000 unless given.  A longer number is `out_of_range`, as reading takes time that grows with the square of the number of digits:
+`std.BigInt`, from `import std.bigint`, does this.  It reads and writes base 10, and its `from_chars` takes a third parameter, `max_digits`, 100,000 unless given.  A longer number is `out_of_range`, as reading takes time that grows faster than the number of digits:
 
 ```basic
 var n = std.BigInt( )
