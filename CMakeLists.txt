@@ -285,17 +285,24 @@ file( GLOB PROGRAM_TESTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/tests/programs/*
       "${CMAKE_SOURCE_DIR}/tests/libraries/*.bas" )
 foreach( test_source ${PROGRAM_TESTS} )
 	get_filename_component( test_name "${test_source}" NAME_WE )
-	add_test( NAME program.${test_name}
-	          COMMAND "${CMAKE_COMMAND}"
-	                  "-DCOMPILER=$<TARGET_FILE:${PROJECT_NAME}>"
-	                  "-DLLI=${LLI_EXECUTABLE}"
-	                  "-DUTF8PROC=$<TARGET_FILE:basically_utf8proc>"
-	                  "-DRUNTIME=$<TARGET_FILE:basically_runtime>"
-	                  "-DTEST_LIB=$<TARGET_FILE:basically_test_abi>"
-	                  "-DSOURCE=${test_source}"
-	                  "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests"
-	                  -DMODE=lli
-	                  -P "${CMAKE_SOURCE_DIR}/tests/run_program.cmake" )
+	file( STRINGS "${test_source}" header_lines LIMIT_COUNT 2 )
+	set( native_only OFF )
+	if( header_lines MATCHES "' NATIVE ONLY" )
+		set( native_only ON )
+	endif()
+	if( NOT native_only )
+		add_test( NAME program.${test_name}
+		          COMMAND "${CMAKE_COMMAND}"
+		                  "-DCOMPILER=$<TARGET_FILE:${PROJECT_NAME}>"
+		                  "-DLLI=${LLI_EXECUTABLE}"
+		                  "-DUTF8PROC=$<TARGET_FILE:basically_utf8proc>"
+		                  "-DRUNTIME=$<TARGET_FILE:basically_runtime>"
+		                  "-DTEST_LIB=$<TARGET_FILE:basically_test_abi>"
+		                  "-DSOURCE=${test_source}"
+		                  "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests"
+		                  -DMODE=lli
+		                  -P "${CMAKE_SOURCE_DIR}/tests/run_program.cmake" )
+	endif()
 	file( STRINGS "${test_source}" first_line LIMIT_COUNT 1 )
 	if( NOT first_line MATCHES "^' EXPECT: error" )
 		add_test( NAME native.${test_name}

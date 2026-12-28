@@ -209,6 +209,7 @@ endfunction
 | `import std.calendar` | [`std.calendar`](time.md#calendar) |
 | `import std.time_zone` | [`std.time_zone`](time.md#time-zones) |
 | `import std.bitset` | [`std.Bitset`](stdlib.md#bitsets) and `std.is_unsigned_integer` |
+| `import std.signal` | [`std.signal`](signals.md) |
 
 * Names do not change: after `import std.hash_map` it is `std.HashMap`.  Using one without the import is a compile error that says what to import
 * They come with the compiler, so a file or `-I` cannot replace them.  `--std-dir` [reads them from another directory](compiling.md)

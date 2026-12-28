@@ -60,7 +60,9 @@ namespace daw::basically::builtins {
 		  system_library{ "std.algorithm", "algorithm.bas",
 		                  { "std.algorithm", { }, { }, { }, { } } },
 		  system_library{ "std.bigint", "bigint.bas",
-		                  { "std.BigInt", { }, { }, { }, { } } } };
+		                  { "std.BigInt", { }, { }, { }, { } } },
+		  system_library{ "std.signal", "signal.bas",
+		                  { "std.signal", { }, { }, { }, { } } } };
 		static_assert( system_libraries.size( ) == ast::system_library_count );
 	} // namespace
 } // namespace daw::basically::builtins

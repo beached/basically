@@ -11,6 +11,8 @@
 // A token is the only thing that threads share.  Each has a parent, whose
 // cancellation cancels it too, and a time after which it is cancelled.
 
+#include "basically_tasks.h"
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -595,16 +597,27 @@ BASICALLY_EXPORT bool basically_token_is_cancelled( void *handle ) {
 	return is_cancelled( static_cast<token *>( handle ) );
 }
 
-// Sleeps, unless the token is cancelled, which wakes it.  A null token never is
-BASICALLY_EXPORT void basically_token_sleep( void *handle, std::int64_t duration ) {
+void basically_runtime::wait_for_event( void *handle, std::int64_t time, bool ( *ready )( void * ), void *context ) {
 	auto *const c = static_cast<token *>( handle );
-	auto const end = time_after( duration );
+	auto const is_over = [&] { return is_cancelled( c ) or ( ready and ready( context ) ); };
+	if( is_over( ) or ( time != never and now( ) >= time ) ) {
+		return;
+	}
 	the_pool( ).begin_blocked( );
-	while( not is_cancelled( c ) and now( ) < end ) {
-		auto const until = std::min( end, cancel_time( c ) );
-		(void)sleepers( ).wait_until( until, [&] { return is_cancelled( c ) or cancel_time( c ) < until; } );
+	while( not is_over( ) and now( ) < time ) {
+		auto const until = std::min( time, cancel_time( c ) );
+		(void)sleepers( ).wait_until( until, [&] { return is_over( ) or cancel_time( c ) < until; } );
 	}
 	the_pool( ).end_blocked( );
+}
+
+void basically_runtime::wake_waiters( ) {
+	sleepers( ).notify( );
+}
+
+// Sleeps, unless the token is cancelled, which wakes it.  A null token never is
+BASICALLY_EXPORT void basically_token_sleep( void *handle, std::int64_t duration ) {
+	basically_runtime::wait_for_event( handle, time_after( duration ), nullptr, nullptr );
 }
 
 BASICALLY_EXPORT std::int64_t basically_time_after( std::int64_t duration ) {

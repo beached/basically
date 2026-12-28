@@ -14,6 +14,8 @@
 #                               has <text> in it
 #   ' OUTPUT: <text>            a line the program prints.  All of them together
 #                               must be all it prints
+#   ' NATIVE ONLY               as the second line, does not run it with lli,
+#                               e.g. as lli has signal handlers of its own
 # Arguments: COMPILER, LLI, UTF8PROC, RUNTIME, TEST_LIB (the FFI tests' C
 # library, LIB "basically_test_abi"), SOURCE, WORK_DIR, and MODE: lli
 # runs the IR with lli, native compiles it with -O2 into an executable and runs
