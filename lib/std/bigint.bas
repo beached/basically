@@ -589,7 +589,10 @@ unsafe function __BigToom( target as Handle, at as Int64, lhs as UInt64[], lhsFr
 
 	var result = std.sys.mutable_view( UInt64, std.sys.offset( target, at * 8 ), 2 * count )
 	scope
-		' Copies, as they are read before anything else is added into the result
+		' c0 and c4, the lowest and highest parts of the product.  Keeping a
+		' std.sys.view in a variable copies it, which is not needed here, as they
+		' are only read before anything is added into the result, but costs little
+		' beside the multiplications
 		readonly var lowest = std.sys.view( UInt64, std.sys.offset( target, at * 8 ), 2 * part )
 		readonly var highest = std.sys.view( UInt64, std.sys.offset( target, ( at + 4 * part ) * 8 ), 2 * top )
 
@@ -919,6 +922,39 @@ function __BigReciprocalTwo( high as UInt64, low as UInt64 ) as UInt64
 	return v
 endfunction
 
+class __BigTwoDivision
+	var quotient = 0u
+	var rest = 0 as UInt128
+
+	function __BigTwoDivision( q as UInt64, r as UInt128 )
+		quotient = q
+		rest = r
+	endfunction
+endclass
+
+' ( left * 2 ** 64 + next_limb ) divided by divisor, whose highest bit is 1 and
+' which is more than left.  high and low are its limbs.  The quotient limb is
+' estimated with the reciprocal and put right at most twice (Moller and
+' Granlund's division of three limbs by two)
+function __BigDivideThree( left as UInt128, next_limb as UInt64, divisor as UInt128, high as UInt64, low as UInt64, reciprocal as UInt64 ) as __BigTwoDivision
+	readonly var upper = UInt64.from_wrapped( left >> 64 )
+	readonly var estimate = ( ( reciprocal as UInt128 ) * ( upper as UInt128 ) ).add_wrapped( left )
+	var q = UInt64.from_wrapped( estimate >> 64 )
+	readonly var first = UInt64.from_wrapped( left ).sub_wrapped( q.mul_wrapped( high ) )
+	var rest = ( ( first as UInt128 ) << 64 ) | ( next_limb as UInt128 )
+	rest = rest.sub_wrapped( ( low as UInt128 ) * ( q as UInt128 ) ).sub_wrapped( divisor )
+	q = q.add_wrapped( 1u )
+	if UInt64.from_wrapped( rest >> 64 ) >= UInt64.from_wrapped( estimate ) then
+		q = q.sub_wrapped( 1u )
+		rest = rest.add_wrapped( divisor )
+	endif
+	if rest >= divisor then
+		q = q.add_wrapped( 1u )
+		rest = rest.sub_wrapped( divisor )
+	endif
+	return __BigTwoDivision( q, rest )
+endfunction
+
 ' Divides dividend by two limbs, the higher of which is not 0, and gives the
 ' remainder.  As many limbs of the quotient are written as quotient has room
 ' for: all of them, or none when only the remainder is wanted
@@ -940,27 +976,10 @@ function __BigDivideByTwo( quotient as MutableView( of UInt64[] ), dividend as U
 		if at > 0 then
 			next_limb = next_limb | __BigBitsFromBelow( dividend[at - 1], shift )
 		endif
-		' One limb of the quotient from the three limbs left and next_limb,
-		' estimated with the reciprocal and put right at most twice (Moller and
-		' Granlund's division of three limbs by two)
-		readonly var upper = UInt64.from_wrapped( left >> 64 )
-		readonly var estimate = ( ( reciprocal as UInt128 ) * ( upper as UInt128 ) ).add_wrapped( left )
-		var q = UInt64.from_wrapped( estimate >> 64 )
-		readonly var first = UInt64.from_wrapped( left ).sub_wrapped( q.mul_wrapped( high ) )
-		var rest = ( ( first as UInt128 ) << 64 ) | ( next_limb as UInt128 )
-		rest = rest.sub_wrapped( ( low as UInt128 ) * ( q as UInt128 ) ).sub_wrapped( normal )
-		q = q.add_wrapped( 1u )
-		if UInt64.from_wrapped( rest >> 64 ) >= UInt64.from_wrapped( estimate ) then
-			q = q.sub_wrapped( 1u )
-			rest = rest.add_wrapped( normal )
-		endif
-		if rest >= normal then
-			q = q.add_wrapped( 1u )
-			rest = rest.sub_wrapped( normal )
-		endif
-		left = rest
+		readonly var division = __BigDivideThree( left, next_limb, normal, high, low, reciprocal )
+		left = division.rest
 		if at < quotient.size( ) then
-			quotient[at] = q
+			quotient[at] = division.quotient
 		endif
 		at -= 1
 	wend
@@ -1002,10 +1021,166 @@ class __BigLengths
 	endfunction
 endclass
 
-' Long division by two or more limbs, Knuth's Algorithm D.  dividend has at
-' least as many limbs as divisor.  Both are shifted until the highest bit of the
-' divisor is 1, which makes a quotient limb estimated from the highest limbs at
-' most 2 too large
+' A quotient shorter than this is worked out a limb at a time
+const __BigDivideRecursiveFrom = 24
+
+' Long and recursive division work on the dividend where it is, in rest, with a
+' divisor d whose highest bit is 1.  A window of count + size limbs of rest,
+' from at, is divided by the count limbs of d from "from" on, which are always
+' the highest ones of d.  size limbs of the quotient go into q from q_at on, the
+' count limbs at at become the remainder, and the result is the 1 above the
+' quotient when the window was that large
+
+' Takes count limbs of source, from sourceFrom on, from those of target at at.
+' Gives the borrow from the limb above them, which is left alone
+function __BigSubtractRange( target as MutableView( of UInt64[] ), at as Int64, source as UInt64[], sourceFrom as Int64, count as Int64 ) as UInt64
+	var borrow = false
+	for i = 0 to count
+		readonly var difference = target[at + i].sub_borrowing( source[sourceFrom + i], borrow )
+		target[at + i] = difference.value
+		borrow = difference.borrow
+	next
+	if borrow then
+		return 1u
+	endif
+	return 0u
+endfunction
+
+' Adds, and gives the carry into the limb above, which is left alone
+function __BigAddRange( target as MutableView( of UInt64[] ), at as Int64, source as UInt64[], sourceFrom as Int64, count as Int64 ) as UInt64
+	var carry = false
+	for i = 0 to count
+		readonly var sum = target[at + i].add_carrying( source[sourceFrom + i], carry )
+		target[at + i] = sum.value
+		carry = sum.carry
+	next
+	if carry then
+		return 1u
+	endif
+	return 0u
+endfunction
+
+' Takes factor times source from target, which is as long, and gives what is
+' still to take from the limb above
+function __BigSubtractRow( target as MutableView( of UInt64[] ), source as View( of UInt64[] ), factor as UInt64 ) as UInt64
+	var borrow = 0u
+	for i = 0 to target.size( )
+		readonly var product = ( factor as UInt128 ) * ( source[i] as UInt128 ) + ( borrow as UInt128 )
+		readonly var low = UInt64.from_wrapped( product )
+		borrow = UInt64.from_wrapped( product >> 64 )
+		if target[i] < low then
+			borrow += 1u
+		endif
+		target[i] = target[i].sub_wrapped( low )
+	next
+	return borrow
+endfunction
+
+' Long division, a quotient limb at a time, each from the highest three limbs
+' of what is left and the highest two of the divisor, which is at most 1 too
+' large
+function __BigDivideBasic( q as UInt64[] mutable, q_at as Int64, rest as UInt64[] mutable, at as Int64, d as UInt64[], from as Int64, count as Int64, size as Int64, reciprocal as UInt64 ) as UInt64
+	var above = 0u
+	var large = true
+	var i = count - 1
+	while i >= 0
+		if rest[at + size + i] <> d[from + i] then
+			large = rest[at + size + i] > d[from + i]
+			break
+		endif
+		i -= 1
+	wend
+	if large then
+		_ = __BigSubtractRange( rest.mutable_view( ), at + size, d, from, count )
+		above = 1u
+	endif
+	readonly var high = d[from + count - 1]
+	readonly var low = d[from + count - 2]
+	readonly var two = ( ( high as UInt128 ) << 64 ) | ( low as UInt128 )
+	var j = size - 1
+	while j >= 0
+		readonly var window = at + j
+		readonly var top = ( ( rest[window + count] as UInt128 ) << 64 ) | ( rest[window + count - 1] as UInt128 )
+		var estimate = UInt64.Max
+		' What is left of the highest limbs, when the estimate is from them
+		var left = 0 as UInt128
+		readonly var from_two = top < two
+		var length = count
+		if from_two then
+			readonly var division = __BigDivideThree( top, rest[window + count - 2], two, high, low, reciprocal )
+			estimate = division.quotient
+			left = division.rest
+			' Those two limbs of the divisor are taken care of
+			length = count - 2
+		endif
+		readonly var borrow = __BigSubtractRow( rest.mutable_view( window, length ), d.view( from, length ), estimate )
+		var negative = false
+		if from_two then
+			negative = left < ( borrow as UInt128 )
+			left = left.sub_wrapped( borrow as UInt128 )
+			rest[window + count - 2] = UInt64.from_wrapped( left )
+			rest[window + count - 1] = UInt64.from_wrapped( left >> 64 )
+		else
+			negative = rest[window + count] < borrow
+		endif
+		if negative then
+			' It was 1 too large, which is rare: add one divisor back
+			estimate -= 1u
+			_ = __BigAddRange( rest.mutable_view( ), window, d, from, count )
+		endif
+		rest[window + count] = 0u
+		q[q_at + j] = estimate
+		j -= 1
+	wend
+	return above
+endfunction
+
+' The same by halves (Burnikel and Ziegler's division).  A quotient as long as
+' the divisor is worked out a half at a time.  A shorter one is found from as
+' many of the highest limbs of the divisor, and then what it and the limbs below
+' them come to is taken off, which leaves it at most 2 too large
+function __BigDivideStep( q as UInt64[] mutable, q_at as Int64, rest as UInt64[] mutable, at as Int64, d as UInt64[], from as Int64, count as Int64, size as Int64, reciprocal as UInt64 ) as UInt64
+	if size < __BigDivideRecursiveFrom then
+		return __BigDivideBasic( q, q_at, rest, at, d, from, count, size, reciprocal )
+	endif
+	if size = count then
+		readonly var lower = count / 2
+		readonly var above = __BigDivideStep( q, q_at + lower, rest, at + lower, d, from, count, count - lower, reciprocal )
+		' What is left is less than the divisor, so nothing is above this half
+		_ = __BigDivideStep( q, q_at, rest, at, d, from, count, lower, reciprocal )
+		return above
+	endif
+	readonly var below = count - size
+	var above = __BigDivideStep( q, q_at, rest, at + below, d, from + below, size, size, reciprocal )
+	var product = UInt64[count]
+	__BigMultiplyQuotient( product, q, q_at, size, d, from, below )
+	var borrow = __BigSubtractRange( rest.mutable_view( ), at, product, 0, count )
+	if above <> 0u then
+		borrow += __BigSubtractRange( rest.mutable_view( ), at + size, d, from, below )
+	endif
+	while borrow <> 0u
+		var i = 0
+		while i < size
+			readonly var limb = q[q_at + i]
+			q[q_at + i] = limb.sub_wrapped( 1u )
+			if limb <> 0u then
+				break
+			endif
+			i += 1
+		wend
+		if i = size then
+			above -= 1u
+		endif
+		borrow -= __BigAddRange( rest.mutable_view( ), at, d, from, count )
+	wend
+	return above
+endfunction
+
+unsafe function __BigMultiplyQuotient( product as UInt64[] mutable, q as UInt64[], q_at as Int64, size as Int64, d as UInt64[], from as Int64, count as Int64 )
+	__BigMultiplyInto( std.sys.handle_to( product ), 0, q, q_at, size, d, from, count )
+endfunction
+
+' Divides by three limbs or more.  dividend is at least divisor
 function __BigDivideLong( quotient as MutableView( of UInt64[] ), remainder as MutableView( of UInt64[] ), dividend as UInt64[], divisor as UInt64[] ) as __BigLengths
 	readonly var count = divisor.size( )
 	readonly var size = dividend.size( )
@@ -1028,61 +1203,31 @@ function __BigDivideLong( quotient as MutableView( of UInt64[] ), remainder as M
 	next
 	rest[size] = __BigBitsFromBelow( dividend[size - 1], shift )
 
-	readonly var first = d[count - 1]
-	readonly var second = d[count - 2]
-	readonly var reciprocal = __BigReciprocal( first )
-	var at = size - count
+	readonly var reciprocal = __BigReciprocalTwo( d[count - 1], d[count - 2] )
+	' The quotient in pieces as long as the divisor, from the top, where the
+	' highest is what is over.  Above the bits shifted out there is nothing, so
+	' no piece has a 1 above it
+	readonly var total = size - count + 1
+	var q = UInt64[total]
+	var piece = total % count
+	if piece = 0 then
+		piece = count
+	endif
+	var at = total - piece
 	while at >= 0
-		readonly var high = rest[at + count]
-		readonly var middle = rest[at + count - 1]
-		var estimate = UInt64.Max
-		var left = 0 as UInt128
-		' high is at most first, and when they are equal the quotient does not fit
-		if high < first then
-			readonly var division = __BigDivideLimb( high, middle, first, reciprocal )
-			estimate = division.quotient
-			left = division.remainder as UInt128
-		else
-			left = ( middle as UInt128 ) + ( first as UInt128 )
-		endif
-		' With the next limb of each, the estimate is at most 1 too large
-		while left <= ( UInt64.Max as UInt128 ) and ( estimate as UInt128 ) * ( second as UInt128 ) > ( ( left << 64 ) | ( rest[at + count - 2] as UInt128 ) )
-			estimate -= 1u
-			left += first as UInt128
-		wend
-
-		var borrow = 0u
-		for i = 0 to count
-			readonly var product = ( estimate as UInt128 ) * ( d[i] as UInt128 ) + ( borrow as UInt128 )
-			readonly var low = UInt64.from_wrapped( product )
-			borrow = UInt64.from_wrapped( product >> 64 )
-			if rest[at + i] < low then
-				borrow += 1u
-			endif
-			rest[at + i] = rest[at + i].sub_wrapped( low )
-		next
-		readonly var negative = high < borrow
-		rest[at + count] = high.sub_wrapped( borrow )
-		if negative then
-			' It was still 1 too large, which is rare: add one divisor back
-			estimate -= 1u
-			var carry = 0u
-			for i = 0 to count
-				readonly var sum = ( rest[at + i] as UInt128 ) + ( d[i] as UInt128 ) + ( carry as UInt128 )
-				rest[at + i] = UInt64.from_wrapped( sum )
-				carry = UInt64.from_wrapped( sum >> 64 )
-			next
-			rest[at + count] = rest[at + count].add_wrapped( carry )
-		endif
-		quotient[at] = estimate
-		at -= 1
+		_ = __BigDivideStep( q, at, rest, at, d, 0, count, piece, reciprocal )
+		piece = count
+		at -= count
 	wend
 
+	for i = 0 to total
+		quotient[i] = q[i]
+	next
 	for i = 0 to count
 		readonly var above = rest[i + 1]
 		remainder[i] = ( rest[i] >> shift ) | ( ( above << 1 ) << ( 63 - shift ) )
 	next
-	return __BigLengths( __BigLength( quotient, size - count + 1 ), __BigLength( remainder, count ) )
+	return __BigLengths( __BigLength( quotient, total ), __BigLength( remainder, count ) )
 endfunction
 
 ' The quotient, rounded toward zero, and remainder of dividend by divisor, which
@@ -2925,16 +3070,24 @@ namespace std
 			var scratch as UInt64[const __BigScratch]
 			readonly var data = result.__Output( size, scratch )
 			var out = std.sys.mutable_view( UInt64, data, size )
-			readonly var limbs = std.sys.view( UInt64, __Data( ), size )
-			if UInt64.from_wrapped( divisor >> 64 ) = 0u then
-				for i = 0 to size
-					out[i] = limbs[i]
-				next
-				_ = __BigDivideInPlace( out, UInt64.from_wrapped( divisor ) )
+			' The limbs are read through a view where each is needed, as a variable
+			' holding one is a copy of them
+			var length = 0
+			if divisor.is_power_of_two( ) then
+				' A shift of the magnitude, which rounds toward zero as division does
+				var lost = false
+				length = __BigShiftRight( out, std.sys.view( UInt64, __Data( ), size ), divisor.count_trailing_zeros( ) as Int64, lost )
 			else
-				_ = __BigDivideByTwo( out, limbs, divisor )
+				if UInt64.from_wrapped( divisor >> 64 ) = 0u then
+					if size > 0 then
+						copy_to_handle( std.sys.view( UInt64, __Data( ), size ), data )
+					endif
+					_ = __BigDivideInPlace( out, UInt64.from_wrapped( divisor ) )
+				else
+					_ = __BigDivideByTwo( out, std.sys.view( UInt64, __Data( ), size ), divisor )
+				endif
+				length = __BigLength( std.sys.view( UInt64, data, size ), size )
 			endif
-			readonly var length = __BigLength( std.sys.view( UInt64, data, size ), size )
 			result.__Finish( data, length, length > 0 and ( ( count < 0 ) <> minus ) )
 			return result
 		endfunction
@@ -2942,13 +3095,15 @@ namespace std
 		' No quotient is worked out to be thrown away
 		unsafe function __RemainderByShort( divisor as UInt128 ) as std.BigInt
 			Pre( divisor <> UInt128( 0 ), "division by zero" )
-			readonly var limbs = std.sys.view( UInt64, __Data( ), __Size( ) )
 			var rest = 0 as UInt128
-			if UInt64.from_wrapped( divisor >> 64 ) = 0u then
-				rest = __BigRemainderOf( limbs, UInt64.from_wrapped( divisor ) ) as UInt128
+			if divisor.is_power_of_two( ) then
+				' The lowest bits, however long the number is
+				rest = __Low( ) & ( divisor - UInt128( 1 ) )
+			elseif UInt64.from_wrapped( divisor >> 64 ) = 0u then
+				rest = __BigRemainderOf( std.sys.view( UInt64, __Data( ), __Size( ) ), UInt64.from_wrapped( divisor ) ) as UInt128
 			else
 				var none as UInt64[const 1]
-				rest = __BigDivideByTwo( none.mutable_view( 0, 0 ), limbs, divisor )
+				rest = __BigDivideByTwo( none.mutable_view( 0, 0 ), std.sys.view( UInt64, __Data( ), __Size( ) ), divisor )
 			endif
 			var out as UInt64[const 2]
 			out[0] = UInt64.from_wrapped( rest )
