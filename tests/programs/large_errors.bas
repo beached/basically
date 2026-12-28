@@ -28,6 +28,11 @@
 ' OUTPUT:   outer caught big 7
 ' OUTPUT:   end big 7
 ' OUTPUT:   small here
+' OUTPUT: shared:
+' OUTPUT:   caught medium 29
+' OUTPUT:   passed on small
+' OUTPUT:   changed medium 30
+' OUTPUT:   again medium 29
 ' OUTPUT: recursion: 500500
 ' OUTPUT: task:
 ' OUTPUT:   caught big 8 4095
@@ -195,6 +200,61 @@ function Mixed( big as Boolean )
 	endtry
 endfunction
 
+' Just small enough to be in a slot
+class Medium
+	var values as Int64[const 30]
+
+	function Medium( )
+		values[29] = 29
+	endfunction
+endclass
+
+' Throws only ErrorType, but its caller's slot has to hold a Medium, which is
+' put there before it is caught
+function CatchesMedium( medium as Boolean )
+	try
+		if medium then
+			throw Medium( )
+		endif
+		ThrowSmall( )
+	catch( e as Medium )
+		std.io.println( "  caught medium {}", e.values[29] )
+	endtry
+endfunction
+
+function ChangesMedium( )
+	try
+		throw Medium( )
+	catch( e as Medium )
+		e.values[29] = e.values[29] + 1
+		throw
+	endtry
+endfunction
+
+function Shared( )
+	try
+		CatchesMedium( true )
+		CatchesMedium( false )
+	catch( _ as ErrorType )
+		std.io.println( "  passed on small" )
+	endtry
+	try
+		ChangesMedium( )
+	catch( e as Medium )
+		std.io.println( "  changed medium {}", e.values[29] )
+	endtry
+	' Thrown again, and caught before it leaves the CATCH
+	try
+		throw Medium( )
+	catch( _ as Medium )
+		try
+			throw
+		catch( again as Medium )
+			std.io.println( "  again medium {}", again.values[29] )
+		endtry
+	endtry
+endfunction
+
 ' A large error elsewhere does not make this function's frame large
 function Down( n as Int64 ) as Int64
 	if n = 0 then
@@ -244,6 +304,8 @@ function Main( _ as String[] ) as Int32
 	std.io.println( "  inner passes on big 7" )
 	Mixed( true )
 	Mixed( false )
+	std.io.println( "shared:" )
+	Shared( )
 	std.io.println( "recursion: {}", Down( 1000 ) )
 	std.io.println( "task:" )
 	Tasks( )

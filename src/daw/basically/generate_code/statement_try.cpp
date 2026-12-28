@@ -116,14 +116,22 @@ namespace daw::basically::ast {
 		auto *handler = llvm::BasicBlock::Create( state.ctx, "catch", f );
 		auto *done = llvm::BasicBlock::Create( state.ctx, "try.done", f );
 		// Absent when the program throws nothing
-		auto sets = check::try_throws{ };
+		auto sets = check::try_slot{ };
 		if( auto it = state.prog->tries.find( this ); it != state.prog->tries.end( ) ) {
 			sets = it->second;
 		}
-		auto const payload = state.error_payload( sets.body );
-		auto *slot = state.create_local( state.error_type( payload ), "error" );
-		llvm::cast<llvm::AllocaInst>( slot )->setAlignment( llvm::Align( 16 ) );
-		b.CreateLifetimeStart( slot );
+		// An error that can leave is put where it ends up to begin with
+		llvm::Value *slot = nullptr;
+		std::uint64_t payload = 0;
+		if( sets.shared ) {
+			slot = state.current_error_slot( );
+			payload = state.current_error_payload( );
+		} else {
+			payload = state.error_payload( sets.types );
+			slot = state.create_local( state.error_type( payload ), "error" );
+			llvm::cast<llvm::AllocaInst>( slot )->setAlignment( llvm::Align( 16 ) );
+			b.CreateLifetimeStart( slot );
+		}
 		state.try_targets.push_back( { state.scopes.size( ), handler, slot, payload } );
 		(void)body->generate_code( state );
 		state.try_targets.pop_back( );
@@ -209,24 +217,22 @@ namespace daw::basically::ast {
 				}
 			}
 			if( not caught_all ) {
-				if( sets.uncaught.empty( ) ) {
+				if( not sets.uncaught ) {
 					// The checking pass found that the CATCH blocks are for everything
 					// that can reach them
 					b.CreateUnreachable( );
 				} else {
-					// No CATCH is for it, so it goes on to the slot outside, through
-					// the FINALLY.  That only has room for what can get this far
-					auto *outer = state.current_error_slot( );
-					auto *type = state.error_type( std::min( payload, state.current_error_payload( ) ) );
-					b.CreateMemCpy( outer, llvm::Align( 8 ), slot, llvm::Align( 8 ),
-					                llvm::ConstantExpr::getSizeOf( type ) );
+					// No CATCH is for it, so it goes on, through the FINALLY.  It is
+					// already in the slot outside
 					state.propagate( );
 				}
 			}
 		}
 
 		b.SetInsertPoint( done );
-		b.CreateLifetimeEnd( slot );
+		if( not sets.shared ) {
+			b.CreateLifetimeEnd( slot );
+		}
 		if( finally_body ) {
 			state.emit_cleanups( outer_depth );
 			state.pop_scope( );

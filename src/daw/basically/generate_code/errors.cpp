@@ -52,8 +52,8 @@ namespace daw::basically::compile {
 	}
 
 	std::uint64_t generate_code_state::error_payload( ast::ASTNodeStatementFunctionUser const &f ) {
-		auto const it = prog->throws.find( &f );
-		return it == prog->throws.end( ) ? 8 : error_payload( it->second );
+		auto const it = prog->slots.find( &f );
+		return it == prog->slots.end( ) ? 8 : error_payload( it->second );
 	}
 
 	llvm::StructType *generate_code_state::error_type( std::uint64_t payload ) {
@@ -110,9 +110,7 @@ namespace daw::basically::compile {
 	}
 
 	llvm::Value *generate_code_state::new_error_block( check::TypePtr t ) {
-		auto *block = capture_storage( t );
-		trap_if( builder.CreateIsNull( block ), "alloc.failed" );
-		return block;
+		return capture_storage( t );
 	}
 
 	unsigned generate_code_state::tag_of( check::TypePtr t ) const {

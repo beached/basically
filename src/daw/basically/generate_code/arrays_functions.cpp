@@ -502,7 +502,8 @@ namespace daw::basically::compile {
 				}
 				auto realloc_fn = module->getOrInsertFunction( "realloc", llvm::FunctionType::get( ptr, { ptr, i64 }, false ) );
 				auto *moved = builder.CreateCall( realloc_fn, { old_storage, bytes }, "moved" );
-				trap_if( builder.CreateIsNull( moved ), "alloc.failed" );
+				trap_if( builder.CreateIsNull( moved ), "alloc.failed",
+				         std::format( "out of memory allocating %llu bytes for {}", t->display_name( ) ), { bytes } );
 				builder.CreateRet( moved );
 				builder.SetInsertPoint( borrowed );
 			}

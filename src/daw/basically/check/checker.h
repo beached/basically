@@ -2040,8 +2040,14 @@ namespace daw::basically::check::detail {
 			type_set result{ };
 			/// Calls that make several objects with a constructor that throws
 			std::vector<std::string> problems{ };
+			/// What is put in the slot that errors currently go to
+			type_set *slot = nullptr;
+			/// The CATCH blocks whose error is thrown again
+			std::set<ASTNode const *> rethrown{ };
 		};
-		void add_calls( ASTNodeStatementFunctionUser const *f, type_set &out ) const;
+		/// Adds what a call of f can throw to out, and what it puts in the slot
+		/// it is given to the current slot
+		void add_calls( ASTNodeStatementFunctionUser const *f, type_set &out, throw_walk &walk ) const;
 		/// The types n can throw, out of it.  current is the CATCH n is in, for
 		/// THROW without a value
 		void throws_of( ASTNode const *n, type_set &out, throw_walk &walk );

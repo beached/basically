@@ -390,7 +390,8 @@ namespace daw::basically::compile {
 		/// Whether a value of the type refers to variables: a lambda that captures
 		/// some, or an array of them.  It is copied rather than moved
 		[[nodiscard]] bool holds_captures( check::TypePtr t ) const;
-		/// Room on the heap for a variable that a lambda owns
+		/// A new heap block for a value of type t.  It is never null, as the program
+		/// stops when there is no memory for it
 		[[nodiscard]] llvm::Value *capture_storage( check::TypePtr t );
 		/// An error when a lambda that is moved refers to a variable that it can
 		/// neither copy nor has been given
@@ -617,7 +618,7 @@ namespace daw::basically::compile {
 		[[nodiscard]] std::uint64_t error_payload( std::set<check::TypePtr> const &types );
 		/// The same, for every type the program throws
 		[[nodiscard]] std::uint64_t error_payload( );
-		/// The same, for what can leave a function
+		/// The same, for the slot a function is given
 		[[nodiscard]] std::uint64_t error_payload( ast::ASTNodeStatementFunctionUser const &f );
 		/// The bytes current_error_slot( ) has for the value
 		[[nodiscard]] std::uint64_t current_error_payload( );

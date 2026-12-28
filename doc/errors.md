@@ -85,7 +85,7 @@ When an error is thrown, in order:
 * A `finally` runs however its `try` is left: at its end, by an error, or by `return`, `break` or `continue`.  The objects of the `try` are destroyed before it runs.  It cannot itself throw, `return`, or `break` or `continue` out of it, as it also runs while an error leaves
 * What runs while an error leaves, or what the compiler calls on its own, cannot throw: destructors and copy constructors.  An error in them must be caught inside them.  So far the same goes for default constructors and the values of member variables, which arrays and classes use to make objects
 * A constructor that throws has not made its object: its destructor does not run, but its member variables are destroyed
-* A thrown value is an ordinary value.  A small one is kept in the stack frame that catches it.  A [large one](#large-errors) is kept on the heap.  Throwing a `mutable` parameter throws a copy
+* A thrown value is an ordinary value.  A small one is put, when it is thrown, in the frame furthest up the stack that it can reach (see [Where an error is put](#where-an-error-is-put)).  A [large one](#large-errors) is kept on the heap.  Throwing a `mutable` parameter throws a copy
 * Bugs and precondition violations, such as an out of range index, `pop()` on an empty array, or running out of memory, are not exceptions.  They stop the program where they happen, with a trap instruction, so no `catch`, `finally` or destructor runs.  What it was and where is printed to standard error first, e.g. `orders.bas:4: Int32 overflow in Total`:
   * One about a range has the numbers, e.g. `orders.bas:7: index 10 out of range for size 3 in Main`.  In a compile error, when it is reached while working out a constant, it does not
   * One in the library, such as `value( )` of an `Optional` with nothing, names the line of the program that called the library: `orders.bas:9: no value in Optional( of Int64 ).value`
@@ -184,12 +184,20 @@ ok:
 ```
 * **The flag** is the only thing a caller looks at.  It is an `i1`, usually in a register next to the result, so a call that does not throw reads and writes no memory for errors.  A function without a result, or whose result is an object, which is returned through a pointer, returns just the flag
 * When the flag is set the result means nothing.  The caller destroys its variables, then goes to its `catch`, or returns with its own flag set
-* **The error slot** holds the error and a number for its type, its tag.  It is only as big as the largest error that can be put in it, so a large type that is thrown in one part of a program does not make frames larger in others.  Each `try` has its own slot, for what its block can throw, in the frame of its function.  A function that can throw is given a slot for what can leave it, and `main` has the one for what escapes `Main`
+* **The error slot** holds the error and a number for its type, its tag.  It is only as big as the largest error that can be put in it, so a large type that is thrown in one part of a program does not make frames larger in others
 * The slot is only written by a `throw`, and only read where an error is caught.  It is not cleared, so it can still have an error that was caught before.  The flag says whether there is one, not the tag
-* The functions between the `throw` and the `catch` pass the pointer on, and never move or look at the error.  A `try` that the error passes through, having no `catch` for it, copies it from its own slot to the one outside
+* The functions between the `throw` and the `catch` pass the pointer on.  They never move or look at the error
 * A `catch` compares the tag with its type's, and moves the error out of the slot into its variable.  An `Any` is a copy of the whole slot, with the tag, which is what `is` and `switch` test
 * The branch on the flag is marked as unlikely, so the code for errors is out of the way of the rest
 * A `catch` for a type that nothing in its `try` throws makes no code
+
+#### Where an error is put
+**An error is put at the furthest place it can reach, when it is thrown**, so it is not copied on the way there.  The slot is in the frame of the last `try` that it can get to, or in `main` for one that can escape `Main`.
+
+* A `try` that nothing can leave has a slot of its own: its `catch`es are for everything that can reach them, and none of them throws its error out of the `try` again
+* Any other `try` uses the slot outside it, its function's or that of an enclosing `try`.  An error that it does not catch is already where it is going, and one that it rethrows goes back there
+* A slot has to hold everything that is put in it, including errors that a `try` using it catches.  A function that catches a 240 byte error, and lets an `ErrorType` leave, is given a slot with room for 240 bytes, and so is every function whose own slot is passed on to it
+* A `catch` for a class moves the error out of the slot into its variable.  A large error is not moved: the `catch` takes its block
 
 #### Large errors
 An error of more than 256 bytes, or one that needs more than 16 byte alignment, is not kept in a slot.  The `throw` allocates a block on the heap for it, and the slot holds the address of the block.  So no slot has more than 256 bytes for an error.
@@ -197,7 +205,7 @@ An error of more than 256 bytes, or one that needs more than 16 byte alignment, 
 * The value is made in the block, so it is not on the stack on the way there
 * A `catch` for a class takes the block: the error is not copied, and `throw` with no value hands the same block on.  The block is freed with the `catch`
 * A large value that is not of a class, such as a wide SIMD vector, is copied into the `catch`'s variable, so throwing it again allocates again
-* When there is no memory for the block, the program stops with `out of memory`
+* When there is no memory for the block, the program stops and says what it was for, e.g. `orders.bas:4: out of memory allocating Huge (1024 bytes) in Parse`
 
 Only throwing allocates.  Code that does not fail never does.
 

@@ -414,8 +414,8 @@ namespace daw::basically::compile {
 			selected->addIncoming( overaligned_data, aligned_end );
 			data = selected;
 		}
-		trap_if( builder.CreateICmpEQ( data, llvm::ConstantPointerNull::get( ptr ) ),
-		         "alloc.failed" );
+		trap_if( builder.CreateICmpEQ( data, llvm::ConstantPointerNull::get( ptr ) ), "alloc.failed",
+		         std::format( "out of memory allocating %llu bytes for {}", t->display_name( ) ), { bytes } );
 		auto *allocated = builder.GetInsertBlock( );
 		builder.CreateBr( done );
 		builder.SetInsertPoint( done );
