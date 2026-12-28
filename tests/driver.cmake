@@ -1237,22 +1237,58 @@ endif()
 compile_deps( -c -MD -MF named.dep -MT "a target" -o with_deps.o )
 expect_in( named.dep "a\\ target: \\" )
 
-# --std-dir reads the prelude and std libraries from a directory, and those that
-# come with the compiler for the files it does not have
+# --std-dir reads the prelude and std libraries from a directory, instead of
+# those that come with the compiler.  The libraries are the files of its std
+get_filename_component( lib_dir "${SOURCE}/../../../lib" ABSOLUTE )
+file( REMOVE_RECURSE "${WORK_DIR}/own_std" )
+file( COPY "${lib_dir}/prelude" "${lib_dir}/std" DESTINATION "${WORK_DIR}/own_std" )
 file( WRITE "${WORK_DIR}/own_std/std/bitset.bas" "not Basically\n" )
+file( WRITE "${WORK_DIR}/own_std/std/added.bas" "' PROVIDES: std.Added\nnamespace std\n\tclass Added\n\tendclass\nendnamespace\n" )
+file( MAKE_DIRECTORY "${WORK_DIR}/no_std/prelude" )
 file( WRITE "${WORK_DIR}/uses_bitset.bas" "import std.bitset\n\nfunction Main( ) as Int32\n\treturn 0\nendfunction\n" )
+file( WRITE "${WORK_DIR}/uses_added.bas" "import std.added\n\nfunction Main( ) as Int32\n\tvar a = std.Added( )\n\t_ = a\n\treturn 0\nendfunction\n" )
+file( WRITE "${WORK_DIR}/forgets_added.bas" "function Main( ) as Int32\n\tvar a = std.Added( )\n\t_ = a\n\treturn 0\nendfunction\n" )
 
-function( compile_std_dir expected_result expected_error )
-	execute_process( COMMAND "${COMPILER}" ${ARGN} -o uses_bitset uses_bitset.bas
+function( compile_std_dir source expected_result expected_error )
+	execute_process( COMMAND "${COMPILER}" ${ARGN} -o std_dir_program ${source}
 	                 WORKING_DIRECTORY "${WORK_DIR}"
 	                 ERROR_VARIABLE errors
 	                 RESULT_VARIABLE result )
 	if( NOT result EQUAL expected_result OR NOT errors MATCHES "${expected_error}" )
-		message( FATAL_ERROR "basically ${ARGN} exited with ${result}:\n${errors}" )
+		message( FATAL_ERROR "basically ${ARGN} ${source} exited with ${result}:\n${errors}" )
 	endif()
 endfunction()
 
-compile_std_dir( 0 "^$" )
-compile_std_dir( 1 "own_std/std/bitset.bas:1" --std-dir own_std )
-compile_std_dir( 1 "own_std/std/bitset.bas:1" --std-dir=own_std )
-compile_std_dir( 2 "no prelude or std directory" --std-dir missing )
+compile_std_dir( uses_bitset.bas 0 "^$" )
+compile_std_dir( uses_bitset.bas 1 "own_std/std/bitset.bas:1" --std-dir own_std )
+compile_std_dir( uses_bitset.bas 1 "own_std/std/bitset.bas:1" --std-dir=own_std )
+compile_std_dir( uses_added.bas 0 "^$" --std-dir own_std )
+compile_std_dir( uses_added.bas 1 "There is no library std.added" )
+compile_std_dir( forgets_added.bas 1 "std.Added is in std.added, which this file does not import" --std-dir own_std )
+# A library can be a directory, whose files and subdirectories' files see each
+# other, and any of them can say what it provides
+file( WRITE "${WORK_DIR}/own_std/std/foo/answer.bas" "namespace std.foo\n\tfunction answer( ) as Int64\n\t\treturn std.foo.extra( ) * 6\n\tendfunction\nendnamespace\n" )
+file( WRITE "${WORK_DIR}/own_std/std/foo/sub/extra.bas" "' PROVIDES: std.foo std.Extra\nnamespace std.foo\n\tfunction extra( ) as Int64\n\t\treturn 7\n\tendfunction\nendnamespace\n\nnamespace std\n\tclass Extra\n\tendclass\nendnamespace\n" )
+file( WRITE "${WORK_DIR}/uses_folder.bas" "import std.foo\n\nfunction Main( ) as Int32\n\tvar e = std.Extra( )\n\t_ = e\n\tif std.foo.answer( ) = 42 then\n\t\treturn 0\n\tendif\n\treturn 1\nendfunction\n" )
+file( WRITE "${WORK_DIR}/forgets_extra.bas" "function Main( ) as Int32\n\tvar e = std.Extra( )\n\t_ = e\n\treturn 0\nendfunction\n" )
+compile_std_dir( uses_folder.bas 0 "^$" --std-dir own_std )
+execute_process( COMMAND "${WORK_DIR}/std_dir_program" RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "The program that uses a directory library exited with ${result}" )
+endif()
+compile_std_dir( forgets_extra.bas 1 "std.Extra is in std.foo, which this file does not import" --std-dir own_std )
+file( WRITE "${WORK_DIR}/own_std/std/foo.bas" "namespace std.foo\nendnamespace\n" )
+compile_std_dir( uses_folder.bas 1 "std.foo is both a file and a directory" --std-dir own_std )
+file( RENAME "${WORK_DIR}/own_std/std/foo.bas" "${WORK_DIR}/own_std/std/foo.impl.bas" )
+compile_std_dir( uses_folder.bas 1 "cannot have a dot" --std-dir own_std )
+file( REMOVE "${WORK_DIR}/own_std/std/foo.impl.bas" )
+
+# The prelude is the files that its prelude.txt lists, which can be in folders
+file( WRITE "${WORK_DIR}/own_std/prelude/added/more.bas" "namespace std\n\tfunction added_to_prelude( ) as Int64\n\t\treturn 1\n\tendfunction\nendnamespace\n" )
+file( APPEND "${WORK_DIR}/own_std/prelude/prelude.txt" "added/more.bas\n" )
+file( WRITE "${WORK_DIR}/uses_prelude.bas" "function Main( ) as Int32\n\t_ = std.added_to_prelude( )\n\treturn 0\nendfunction\n" )
+compile_std_dir( uses_prelude.bas 0 "^$" --std-dir own_std )
+file( APPEND "${WORK_DIR}/own_std/prelude/prelude.txt" "not_there.bas\n" )
+compile_std_dir( uses_prelude.bas 1 "cannot open .*not_there.bas" --std-dir own_std )
+compile_std_dir( uses_bitset.bas 2 "needs a prelude and a std directory" --std-dir missing )
+compile_std_dir( uses_bitset.bas 2 "needs a prelude and a std directory" --std-dir no_std )

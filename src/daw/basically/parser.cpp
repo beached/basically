@@ -165,6 +165,67 @@ namespace daw::basically::parser::detail {
 		}
 		return n;
 	}
+	/// The operator that OPERATOR, at n, declares, when it is one that changes
+	/// how an expression is parsed.  Mistakes are left for the parser to find
+	std::optional<operator_declaration> find_operator( lexer_range const &lex_parts, std::size_t n ) {
+		auto const size = lex_parts.size( );
+		auto const type_at = [&]( std::size_t at ) {
+			return at < size ? lex_parts[at].type : LexTypes::EndOfFile;
+		};
+		// OPERATOR [], () and AS are not between operands
+		if( type_at( n + 1 ) != LexTypes::Identifier and type_at( n + 1 ) != LexTypes::Equal ) {
+			return std::nullopt;
+		}
+		auto name = type_at( n + 1 ) == LexTypes::Equal ? std::string( "=" )
+		                                                : std::string( canonical_operator_name( lex_parts[n + 1].part ) );
+		auto at = n + 2;
+		// Gives how many there are between the brackets at at, and moves past them
+		auto const count_parts = [&] {
+			auto depth = 0;
+			auto commas = 0;
+			auto const first = at;
+			for( ; at < size and lex_parts[at].type != LexTypes::EndOfFile; ++at ) {
+				auto const t = lex_parts[at].type;
+				if( t == LexTypes::LeftBracket or t == LexTypes::LeftSquareBracket or t == LexTypes::LeftCurlyBracket ) {
+					++depth;
+				} else if( t == LexTypes::RightBracket or t == LexTypes::RightSquareBracket or
+				           t == LexTypes::RightCurlyBracket ) {
+					if( --depth <= 0 ) {
+						++at;
+						break;
+					}
+				} else if( t == LexTypes::Comma and depth == 1 ) {
+					++commas;
+				}
+			}
+			return at - first > 2 ? commas + 1 : 0;
+		};
+		if( type_at( at ) != LexTypes::LeftBracket ) {
+			return std::nullopt;
+		}
+		// ( of T ) comes before the parameters
+		if( at + 1 < size and is_word( lex_parts[at + 1], "OF" ) ) {
+			(void)count_parts( );
+			if( type_at( at ) != LexTypes::LeftBracket ) {
+				return std::nullopt;
+			}
+		}
+		auto const params = count_parts( );
+		if( params != 1 and params != 2 ) {
+			return std::nullopt;
+		}
+		auto precedence = std::optional<unsigned>( );
+		if( type_at( at ) == LexTypes::OperatorPrecedence and type_at( at + 1 ) == LexTypes::Integer ) {
+			auto const digits = std::string_view( lex_parts[at + 1].part );
+			auto value = 0U;
+			if( std::from_chars( digits.data( ), digits.data( ) + digits.size( ), value ).ec == std::errc( ) ) {
+				precedence = value;
+			}
+		}
+		return operator_declaration{ std::move( name ), params == 1 ? operator_type::Prefix : operator_type::Infix,
+		                             precedence };
+	}
+
 	/// Finds the names a file declares before it is parsed, so that they can
 	/// be used first and in the other files compiled with it.  Mistakes are
 	/// left for the parser to find
@@ -199,7 +260,8 @@ namespace daw::basically::parser::detail {
 						if( depth == 0 and ( t == LexTypes::At or t == LexTypes::Private or t == LexTypes::Public or
 						                     t == LexTypes::Class or t == LexTypes::Enum or t == LexTypes::Function or
 						                     t == LexTypes::Const or t == LexTypes::Alias or t == LexTypes::Declare or
-						                     t == LexTypes::Unsafe or is_word( lex_parts[n], "EXPORT" ) ) ) {
+						                     t == LexTypes::Unsafe or t == LexTypes::Operator or
+						                     is_word( lex_parts[n], "EXPORT" ) ) ) {
 							break;
 						}
 						if( t == LexTypes::LeftBracket or t == LexTypes::LeftSquareBracket or
@@ -243,6 +305,9 @@ namespace daw::basically::parser::detail {
 				continue;
 			}
 			if( type == LexTypes::Operator ) {
+				if( auto op = find_operator( lex_parts, n ); op ) {
+					result.operators.push_back( std::move( *op ) );
+				}
 				n = skip_to( n, LexTypes::EndOperator );
 				continue;
 			}
@@ -703,6 +768,27 @@ namespace daw::basically::parser::detail {
 		if( is_prelude ) {
 			state.own_namespaces.clear( );
 		}
+		// Operators are known before any file is parsed, so that one can be used
+		// above its declaration and in the other files.  Those that are imported
+		// come first, as they have their precedence already
+		if( unit != sources::prelude_unit ) {
+			add_operators( state, parsed.at( sources::prelude_unit ).operators );
+		}
+		for( auto const f : files ) {
+			for( auto const &import : all.file( f ).imports ) {
+				add_operators( state, parsed.at( import.unit ).operators );
+			}
+		}
+		// A definition without a precedence takes that of another
+		for( bool const with_precedence : { true, false } ) {
+			for( auto const &op : own.names.operators ) {
+				if( op.precedence.has_value( ) != with_precedence or state.find_op( op.name, op.type ) ) {
+					continue;
+				}
+				auto const otherwise = op.type == operator_type::Prefix ? prefix_precedence : default_infix_precedence;
+				state.register_operator_def( op.name, op.type, op.precedence.value_or( otherwise ) );
+			}
+		}
 		for( auto const f : files ) {
 			// Each file sees what it imports
 			state.namespaces = own.namespaces;
@@ -798,6 +884,7 @@ namespace daw::basically::parser {
 			// Its own state, so that it only sees what it imports
 			auto state = parser::parser_state( );
 			state.allow_reserved = allow_reserved;
+			state.sources = &all;
 			state.asm_count = asm_count;
 			detail::register_builtin_operators( state );
 			detail::parse_unit( all, unit, parsed, state, *result );

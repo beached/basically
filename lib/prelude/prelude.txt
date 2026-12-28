@@ -1,0 +1,15 @@
+# The prelude: the files that are part of every program, in the order they are
+# loaded, as paths from this directory.  An operator has to be declared before
+# it is used, so the order matters
+core.bas
+text.bas
+zmij.bas
+eisel_lemire.bas
+io.bas
+numeric.bas
+files.bas
+optional.bas
+integers.bas
+bits.bas
+hash.bas
+errors.bas

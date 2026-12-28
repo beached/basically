@@ -1,3 +1,4 @@
+' PROVIDES: std.Char8View
 ' import std.char8_view: std.Char8View
 
 function __IsAsciiSpace( c as Char8 ) as Boolean

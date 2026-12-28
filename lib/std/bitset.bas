@@ -1,3 +1,4 @@
+' PROVIDES: std.Bitset std.is_unsigned_integer std.DynamicBitset std.BitView std.MutableBitView
 ' import std.bitset: std.Bitset, std.DynamicBitset, std.BitView, std.MutableBitView
 
 ' ----------------------------------------------------------------------------

@@ -447,6 +447,10 @@ namespace daw::basically::parser::detail {
 			return op_type == operator_type::Prefix ? prefix_precedence
 			                                        : default_infix_precedence;
 		}( );
+		// Here, so that a mistake is reported at the declaration
+		if( not is_builtin and not is_index and not is_call ) {
+			state.register_operator_def( name, op_type, precedence );
+		}
 		daw_fail_if( not is_builtin and op_type == operator_type::Prefix and name.starts_with( '|' ),
 		             "A prefix operator cannot start with |, which starts a |x| lambda" );
 		if( accept( lex_parts, LexTypes::As ) ) {
@@ -461,9 +465,6 @@ namespace daw::basically::parser::detail {
 		func->end_line = lex_parts[0].line;
 		expect( lex_parts, LexTypes::EndOperator, "Expected ENDOPERATOR" );
 		expect_end_of_statement( lex_parts );
-		if( not is_builtin and not is_index and not is_call ) {
-			state.register_operator_def( name, op_type, precedence );
-		}
 		return daw::make_unique<ast::ASTNodeStatementOperator>( std::move( func ),
 		                                                        precedence );
 	}

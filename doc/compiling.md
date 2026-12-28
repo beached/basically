@@ -42,7 +42,7 @@
 | `--const-eval-limit=seconds` | The longest working out one constant while compiling can take; more is a compile error.  The default is 10 |
 | `--linker=program` | Links with `program` instead of `cc` |
 | `-I dir` | Also searches `dir` for [libraries](classes-and-modules.md#libraries) to `import` |
-| `--std-dir dir`, `--std-dir=dir` | Reads the prelude and the [standard libraries](classes-and-modules.md#standard-library) from `dir/prelude` and `dir/std`.  A file that is not there is read from those that come with the compiler |
+| `--std-dir dir`, `--std-dir=dir` | Reads the prelude and the [standard libraries](classes-and-modules.md#standard-library) from `dir/prelude` and `dir/std`, which replace those that come with the compiler.  `dir/prelude/prelude.txt` lists the prelude's files, and the libraries are the `.bas` files and directories in `dir/std` |
 | `--embed-dir dir`, `--embed-dir=dir` | Also searches `dir` for files read by `std.compile.read_file` (repeatable) |
 | `--embed-no-absolute` | Rejects absolute paths in `std.compile.read_file` |
 | `-L dir` | Also searches `dir` for `lib` libraries |
@@ -95,6 +95,7 @@ ctest --test-dir build --output-on-failure
 
 Useful CMake options:
 * `-DLLVM_DIR=/path/to/lib/cmake/llvm` — select a specific LLVM installation
+* `-DBASICALLY_DEFAULT_PRELUDE_DIR=/path/to/prelude` — where a compiler that is not installed reads the prelude from (default `lib/prelude` of the source).  The standard libraries are read from `std` beside it.  An installed compiler uses its own `lib/basically`
 * `-DBASICALLY_USE_CLANG_MODULES=ON|OFF` — use Clang implicit modules when available (default `ON`, falls back to PCH)
 * `-DBASICALLY_USE_PCH=ON|OFF` — use precompiled headers when Clang modules are not used (default `ON`)
 * `-DBASICALLY_GENERIC_X64=ON` / `-DBASICALLY_STATIC_LIBS=ON` — see [packaging.md](../packaging.md)

@@ -1,3 +1,4 @@
+' PROVIDES: std.HashMap std.HashSet std.Entry
 ' import std.hash_map: std.HashMap and std.HashSet
 
 ' Whether an array can make Ts by itself

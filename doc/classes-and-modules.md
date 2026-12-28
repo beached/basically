@@ -189,6 +189,7 @@ endfunction
 ```
 
 * `import shapes` finds `shapes.bas`, or a directory `shapes` whose `.bas` files are all part of the library.  It looks beside what has the `import`, then in each directory given with `-I`, and then in `lib/basically/libraries` where the compiler is installed.  A program can be a directory too: `basically my_program/`, which makes `my_program`, or `my_program.out` when that is the directory itself
+* A library's file or directory is named as it is imported, so its name has to be a [name](language.md): letters, digits, combining marks and `_` of any script, not starting with a digit or a mark, and not a keyword in any case.  `my_lib` and `café` can be imported, `my-lib`, `my lib`, `1st` and `if` cannot.  Names are case sensitive, and should be written in composed (NFC) form, as they are in source.  The files inside a directory can have any name that ends in `.bas`
 * The files of a program or library that is a directory see all of each other's names.  An `import` and an `alias` of a namespace are only for the file they are in
 * Everything in library `shapes` is in `namespace shapes`, or in a namespace inside it, so libraries' names never clash.  Only an `operator`, or an `alias` of a namespace, can be outside.  A program that imports a library cannot add to its namespace
 * `private` before a `function`, `class`, `enum`, `const`, `alias` or `declare` at the top level keeps it to the library.  Functions of one name are either all `private` or none are
@@ -210,7 +211,12 @@ endfunction
 | `import std.time_zone` | [`std.time_zone`](time.md#time-zones) |
 | `import std.bitset` | [`std.Bitset`](stdlib.md#bitsets) and `std.is_unsigned_integer` |
 | `import std.signal` | [`std.signal`](signals.md) |
+| `import std.char8_view` | `std.Char8View` |
+| `import std.algorithm` | [`std.algorithm`](stdlib.md#algorithms) |
+| `import std.bigint` | [`std.BigInt`](stdlib.md#big-integers) |
 
 * Names do not change: after `import std.hash_map` it is `std.HashMap`.  Using one without the import is a compile error that says what to import
 * They come with the compiler, so a file or `-I` cannot replace them.  `--std-dir` [reads them from another directory](compiling.md)
+* They are the `.bas` files and the directories of that directory: `name.bas`, or `name/`, is `import std.name`.  A directory's library is all the `.bas` files in it and in its subdirectories, which see each other.  A name cannot have a dot
+* For the error when one is not imported, a library whose names are not under `std.name` says what it has in one of the first comments of a file, `' PROVIDES: std.HashMap std.HashSet`
 * Only the standard library can add names to `namespace std`, use names that start with `__`, or use the compiler's own intrinsics.  Any program can `declare` [LLVM's](ffi-and-unsafe.md#llvm-intrinsics)

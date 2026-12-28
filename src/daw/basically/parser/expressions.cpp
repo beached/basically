@@ -32,7 +32,7 @@ namespace daw::basically::parser::detail {
 			if( ast::is_system( state.file ) ) {
 				return;
 			}
-			auto const library = std::string( system_library_of( first ) );
+			auto const library = std::string( state.sources->system_library_of( first ) );
 			if( library.empty( ) ) {
 				return;
 			}

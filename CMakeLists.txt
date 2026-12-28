@@ -157,12 +157,15 @@ else()
 endif()
 # Where the files that come with the compiler are when it runs from the build
 # directory.  Installed, it finds them from where it is; see install.cpp
+set( BASICALLY_DEFAULT_PRELUDE_DIR "${CMAKE_SOURCE_DIR}/lib/prelude" CACHE PATH
+     "The prelude of a compiler that is not installed.  The std libraries are in std beside it" )
+get_filename_component( basically_prelude_dir "${BASICALLY_DEFAULT_PRELUDE_DIR}" ABSOLUTE )
 file( GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/basically_build_paths.h" CONTENT
 "#define BASICALLY_BUILD_UTF8PROC_DIR R\"($<TARGET_FILE_DIR:basically_utf8proc>)\"
 #define BASICALLY_BUILD_RUNTIME_DIR R\"($<TARGET_FILE_DIR:basically_runtime>)\"
 #define BASICALLY_BUILD_STATIC_UTF8PROC R\"($<TARGET_FILE:basically_utf8proc_static>)\"
 #define BASICALLY_BUILD_STATIC_RUNTIME R\"($<TARGET_FILE:basically_runtime_static>)\"
-#define BASICALLY_BUILD_PRELUDE R\"(${CMAKE_SOURCE_DIR}/lib/prelude)\"
+#define BASICALLY_BUILD_PRELUDE R\"(${basically_prelude_dir})\"
 #define BASICALLY_BUILD_LIBRARIES R\"(${CMAKE_SOURCE_DIR}/lib/libraries)\"
 #define BASICALLY_CXX_LIBRARY R\"(${basically_cxx_library})\"
 " )
@@ -255,7 +258,7 @@ install( TARGETS basically_utf8proc basically_runtime LIBRARY DESTINATION lib/ba
 install( FILES "$<TARGET_FILE:basically_utf8proc_static>" DESTINATION lib/basically RENAME libutf8proc.a )
 install( FILES "$<TARGET_FILE:basically_runtime_static>" DESTINATION lib/basically RENAME libbasically_runtime.a )
 install( FILES LICENSE DESTINATION lib/basically )
-install( DIRECTORY lib/prelude lib/std DESTINATION lib/basically FILES_MATCHING PATTERN "*.bas" )
+install( DIRECTORY lib/prelude lib/std DESTINATION lib/basically FILES_MATCHING PATTERN "*.bas" PATTERN "prelude.txt" )
 install( FILES readme.md LICENSE DESTINATION share/doc/basically )
 install( DIRECTORY licenses DESTINATION share/doc/basically )
 install( DIRECTORY doc DESTINATION share/doc/basically FILES_MATCHING PATTERN "*.md" )

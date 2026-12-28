@@ -7,7 +7,6 @@
 //
 
 #include "daw/basically/sources.h"
-#include "daw/basically/builtins.ipp"
 #include "daw/basically/lexer.h"
 #include "daw/basically/unicode_text.h"
 
@@ -15,6 +14,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 #include <string_view>
 #include <system_error>
@@ -32,9 +32,7 @@ namespace daw::basically {
 		struct loader {
 			sources &result;
 			std::vector<std::string> const &import_dirs;
-			/// Where the prelude is, and std is beside it
 			fs::path prelude_dir;
-			std::string const &std_dir;
 			/// The units being loaded, each imported by the one before
 			std::vector<std::size_t> loading{ };
 
@@ -56,14 +54,8 @@ namespace daw::basically {
 				std::string text;
 			};
 
-			/// Reads a file that comes with the compiler, such as std/task.bas
-			[[nodiscard]] system_file read_system_file( fs::path const &directory, std::string_view file,
-			                                            impl::source_location where ) const {
-				auto path = ( directory == "prelude" ? prelude_dir : prelude_dir.parent_path( ) / directory ) / file;
-				if( auto error = std::error_code( );
-				    not std_dir.empty( ) and fs::is_regular_file( fs::path( std_dir ) / directory / file, error ) ) {
-					path = fs::path( std_dir ) / directory / file;
-				}
+			/// Reads a file that comes with the compiler
+			[[nodiscard]] static system_file read_system_file( fs::path const &path, impl::source_location where ) {
 				auto stream = std::ifstream( path, std::ios::binary );
 				if( not stream ) {
 					fail_at( where, std::format( "cannot open {}, which comes with the compiler", path.string( ) ) );
@@ -248,9 +240,9 @@ namespace daw::basically {
 				loading.pop_back( );
 			}
 
-			[[nodiscard]] static std::string system_library_names( ) {
+			[[nodiscard]] std::string system_library_names( ) const {
 				auto names = std::string( );
-				for( auto const &library : builtins::system_libraries ) {
+				for( auto const &library : result.system_libraries ) {
 					names += std::format( "{}{}", names.empty( ) ? "" : ", ", library.name );
 				}
 				return names;
@@ -259,22 +251,23 @@ namespace daw::basically {
 			/// A library that comes with the compiler.  No library of the program's or
 			/// in import_dirs can take its place
 			[[nodiscard]] std::size_t load_system_library( import_statement const &import ) {
-				for( std::size_t n = 0; n < builtins::system_libraries.size( ); ++n ) {
-					auto const &library = builtins::system_libraries[n];
+				for( auto const &library : result.system_libraries ) {
 					if( library.name != import.name ) {
 						continue;
 					}
-					auto const file = sources::first_system_library + n;
-					if( auto const unit = result.files[file].unit; unit != sources::program_unit ) {
+					if( auto const unit = result.files[library.first_file].unit; unit != sources::program_unit ) {
 						return unit;
 					}
 					auto const id = result.units.size( );
-					auto source = read_system_file( "std", library.file, import.where );
-					result.units.push_back(
-					  source_unit{ import.name, source.path, { static_cast<ast::SourceFile>( file ) }, true } );
-					result.files[file].path = std::move( source.path );
-					result.files[file].text = std::move( source.text );
-					result.files[file].unit = id;
+					result.units.push_back( source_unit{ import.name, library.paths.front( ), { }, true } );
+					for( std::size_t n = 0; n < library.paths.size( ); ++n ) {
+						auto const file = library.first_file + n;
+						auto source = read_system_file( library.paths[n], import.where );
+						result.files[file].path = std::move( source.path );
+						result.files[file].text = std::move( source.text );
+						result.files[file].unit = id;
+						result.units[id].files.push_back( static_cast<ast::SourceFile>( file ) );
+					}
 					load_imports( id );
 					result.libraries.push_back( id );
 					return id;
@@ -324,11 +317,10 @@ namespace daw::basically {
 		};
 	} // namespace
 
-	std::string_view system_library_of( std::string_view name ) {
-		for( auto const &library : builtins::system_libraries ) {
-			for( auto const &has : library.has ) {
-				if( not has.empty( ) and name.starts_with( has ) and
-				    ( name.size( ) == has.size( ) or name[has.size( )] == '.' ) ) {
+	std::string_view sources::system_library_of( std::string_view name ) const {
+		for( auto const &library : system_libraries ) {
+			for( std::string_view has : library.provides ) {
+				if( name.starts_with( has ) and ( name.size( ) == has.size( ) or name[has.size( )] == '.' ) ) {
 					return library.name;
 				}
 			}
@@ -336,25 +328,140 @@ namespace daw::basically {
 		return { };
 	}
 
+	namespace {
+		/// The prelude's files, as prelude.txt in directory lists them: a path
+		/// from directory on each line, but for empty ones and # comments
+		std::vector<fs::path> read_prelude_list( fs::path const &directory ) {
+			auto const list = directory / "prelude.txt";
+			auto stream = std::ifstream( list );
+			if( not stream ) {
+				fail_at( { }, std::format( "cannot open {}, which comes with the compiler", list.string( ) ) );
+			}
+			auto result = std::vector<fs::path>( );
+			for( auto line = std::string( ); std::getline( stream, line ); ) {
+				while( not line.empty( ) and ( line.back( ) == ' ' or line.back( ) == '\t' or line.back( ) == '\r' ) ) {
+					line.pop_back( );
+				}
+				if( not line.empty( ) and not line.starts_with( '#' ) ) {
+					result.push_back( directory / line );
+				}
+			}
+			if( result.empty( ) or result.size( ) > ast::prelude_file_capacity ) {
+				fail_at( { }, std::format( "{} has to list from 1 to {} files", list.string( ),
+				                           ast::prelude_file_capacity ) );
+			}
+			return result;
+		}
+
+		/// Adds the names of the PROVIDES lines of a file's first comments
+		void add_provided_names( fs::path const &path, std::vector<std::string> &result ) {
+			constexpr auto marker = std::string_view( "' PROVIDES:" );
+			auto stream = std::ifstream( path );
+			auto line = std::string( );
+			while( std::getline( stream, line ) and ( line.empty( ) or line.starts_with( "'" ) or
+			                                          line.starts_with( "\xEF\xBB\xBF'" ) ) ) {
+				if( auto const at = line.find( marker ); at != std::string::npos ) {
+					auto words = std::istringstream( line.substr( at + marker.size( ) ) );
+					for( auto word = std::string( ); words >> word; ) {
+						result.push_back( word );
+					}
+				}
+			}
+		}
+
+		/// Each .bas file in directory, and each directory in it that has some,
+		/// in order of name
+		std::vector<system_library> find_system_libraries( fs::path const &directory ) {
+			auto error = std::error_code( );
+			auto const check = [&] {
+				if( error ) {
+					fail_at( { }, std::format( "cannot read {}, which comes with the compiler", directory.string( ) ) );
+				}
+			};
+			auto const is_source = []( fs::directory_entry const &entry ) {
+				auto ignored = std::error_code( );
+				return entry.path( ).extension( ) == ".bas" and entry.is_regular_file( ignored );
+			};
+			auto result = std::vector<system_library>( );
+			for( auto it = fs::directory_iterator( directory, error ); not error and it != fs::directory_iterator( );
+			     it.increment( error ) ) {
+				auto const &path = it->path( );
+				auto paths = std::vector<std::string>( );
+				auto name = std::string( );
+				if( it->is_directory( error ) ) {
+					for( auto file = fs::recursive_directory_iterator( path, error );
+					     not error and file != fs::recursive_directory_iterator( ); file.increment( error ) ) {
+						if( is_source( *file ) ) {
+							paths.push_back( file->path( ).string( ) );
+						}
+					}
+					name = path.filename( ).string( );
+				} else if( is_source( *it ) ) {
+					paths.push_back( path.string( ) );
+					name = path.stem( ).string( );
+				}
+				check( );
+				if( paths.empty( ) ) {
+					continue;
+				}
+				if( name.find( '.' ) != std::string::npos ) {
+					fail_at( { }, std::format( "{}: the name of a library that comes with the compiler cannot have a dot",
+					                           path.string( ) ) );
+				}
+				std::ranges::sort( paths );
+				result.push_back( system_library{ "std." + name, std::move( paths ), 0, { } } );
+			}
+			check( );
+			std::ranges::sort( result, { }, &system_library::name );
+			auto next_file = sources::first_system_library;
+			for( std::size_t n = 0; n < result.size( ); ++n ) {
+				auto &library = result[n];
+				if( n > 0 and result[n - 1].name == library.name ) {
+					fail_at( { }, std::format( "{} is both a file and a directory in {}", library.name,
+					                           directory.string( ) ) );
+				}
+				for( auto const &path : library.paths ) {
+					add_provided_names( path, library.provides );
+				}
+				if( library.provides.empty( ) ) {
+					library.provides.push_back( library.name );
+				}
+				library.first_file = next_file;
+				next_file += library.paths.size( );
+			}
+			if( next_file - sources::first_system_library > ast::system_library_capacity ) {
+				fail_at( { }, std::format( "{} has more than {} files", directory.string( ),
+				                           ast::system_library_capacity ) );
+			}
+			return result;
+		}
+	} // namespace
+
 	void load_sources( std::string const &path, std::vector<std::string> const &import_dirs,
 	                   std::string const &prelude_path, std::string const &std_dir, sources &result ) {
-		auto load = loader{ result, import_dirs, prelude_path, std_dir };
+		auto const prelude_dir = std_dir.empty( ) ? fs::path( prelude_path ) : fs::path( std_dir ) / "prelude";
+		auto const std_library_dir =
+		  std_dir.empty( ) ? fs::path( prelude_path ).parent_path( ) / "std" : fs::path( std_dir ) / "std";
+		auto load = loader{ result, import_dirs, prelude_dir };
 		auto program = path;
 		while( program.size( ) > 1 and program.ends_with( '/' ) ) {
 			// Or its parent would be itself
 			program.pop_back( );
 		}
 		result.units.push_back( source_unit{ { }, program, { }, false } );
-		result.units.push_back( source_unit{ { }, prelude_path, { }, true } );
+		result.units.push_back( source_unit{ { }, prelude_dir.string( ), { }, true } );
 		result.files.emplace_back( );
 		result.files.front( ).path = path;
-		for( auto const &entry : builtins::prelude_files ) {
-			auto source = load.read_system_file( "prelude", entry, { } );
+		for( auto const &entry : read_prelude_list( prelude_dir ) ) {
+			auto source = load.read_system_file( entry, { } );
 			auto const id = load.add_file( sources::prelude_unit, std::move( source.path ), std::move( source.text ) );
 			load.read( id );
 		}
-		// Places for the files that are only used when they are imported
-		result.files.resize( result.files.size( ) + ast::system_library_count );
+		// The places the prelude does not use, then those for the files that are
+		// only used when they are imported
+		result.files.resize( sources::first_system_library );
+		result.system_libraries = find_system_libraries( std_library_dir );
+		result.files.resize( result.files.size( ) + ast::system_library_capacity );
 		load.add_files( sources::program_unit, { } );
 		load.load_imports( sources::program_unit );
 	}

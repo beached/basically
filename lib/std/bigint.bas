@@ -1,3 +1,4 @@
+' PROVIDES: std.BigInt
 ' import std.bigint: std.BigInt, a signed integer of any size.
 ' Text is base 10
 

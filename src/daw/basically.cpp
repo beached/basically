@@ -117,8 +117,8 @@ namespace {
 		     "Libraries:\n"
 		     "  -I dir              also searches dir for libraries to import\n"
 		     "  --std-dir dir       reads the prelude and the std libraries from dir/prelude\n"
-		     "                      and dir/std.  A file that is not there is read\n"
-		     "                      from those that come with the compiler\n"
+		     "                      and dir/std, instead of those that come with the\n"
+		     "                      compiler\n"
 		     "  --embed-dir dir     also searches dir for std.compile.read_file\n"
 		     "  --embed-no-absolute rejects absolute paths in std.compile.read_file\n"
 		     "Linking:\n"
@@ -512,8 +512,8 @@ int main( int argc, char **argv ) {
 	auto const std_dir_has = [&]( char const *name ) {
 		return std::filesystem::is_directory( std::filesystem::path( std_dir ) / name, error_fs );
 	};
-	if( not std_dir.empty( ) and not std_dir_has( "prelude" ) and not std_dir_has( "std" ) ) {
-		std::cerr << "basically: error: --std-dir " << std_dir << " has no prelude or std directory\n";
+	if( not std_dir.empty( ) and not( std_dir_has( "prelude" ) and std_dir_has( "std" ) ) ) {
+		std::cerr << "basically: error: --std-dir " << std_dir << " needs a prelude and a std directory\n";
 		return 2;
 	}
 	import_dirs.push_back( daw::basically::compile::installed_files( ).libraries );

@@ -45,9 +45,16 @@ namespace daw::basically::parser::detail {
 	};
 	inline constexpr std::string_view reflection_prefix = "std.refl.";
 	inline constexpr std::string_view stack_trace_function = "std.refl.stack_trace";
+	/// An OPERATOR of a file, as far as is needed to parse what uses it
+	struct operator_declaration {
+		std::string name;
+		operator_type type;
+		std::optional<unsigned> precedence;
+	};
 	struct file_names {
 		std::set<std::string> declared{ };
 		std::set<std::string> private_names{ };
+		std::vector<operator_declaration> operators{ };
 	};
 	struct unit_names {
 		std::set<std::string> namespaces{ };

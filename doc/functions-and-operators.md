@@ -35,6 +35,7 @@
 * Basically supports infix/prefix functions 
 * Either a prefix unary op or a binary infix op
 * `operator identifier( parameter{, parameter} ) {precedence N} {as ReturnType}` ... `endoperator`
+* An operator can be used above its declaration, and in any file of the program or library that declares it.  Its definitions have the same precedence, and one without a `precedence` takes that of the others.  A file can also use the operators of what it imports, including those that a library it imports has from its own imports
 * `precedence N` places a user operator at any level of the table below.  Without it, a binary operator has the precedence of binary `+` and `-`, and a prefix operator that of unary `+` and `-`
 * Operators group left to right, except `**`, which groups right to left
 * Classes can define the builtin operators, e.g. `+` for a `Point`
