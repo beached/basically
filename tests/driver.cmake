@@ -98,6 +98,32 @@ if( NOT result EQUAL 0 OR NOT errors STREQUAL "" )
 	message( FATAL_ERROR "endless.bas should compile without a warning:\n${errors}" )
 endif()
 
+# A READONLY VAR that is moved from is not invariant, as its storage can change
+execute_process( COMMAND "${COMPILER}" --emit-llvm -O0 -o readonly_moved.ll "${CMAKE_CURRENT_LIST_DIR}/driver/readonly_moved.bas"
+                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "readonly_moved.bas did not compile:\n${errors}" )
+endif()
+file( READ "${WORK_DIR}/readonly_moved.ll" content )
+function( function_ir name out )
+	string( FIND "${content}" "@\"${name}()\"() " start )
+	if( start EQUAL -1 )
+		message( FATAL_ERROR "readonly_moved.ll has no function ${name}" )
+	endif()
+	string( SUBSTRING "${content}" ${start} -1 rest )
+	string( FIND "${rest}" "\n}" length )
+	string( SUBSTRING "${rest}" 0 ${length} body )
+	set( ${out} "${body}" PARENT_SCOPE )
+endfunction()
+function_ir( Moved moved_ir )
+function_ir( Kept kept_ir )
+if( moved_ir MATCHES "llvm.invariant.start" )
+	message( FATAL_ERROR "A READONLY VAR that is moved from is marked invariant:\n${moved_ir}" )
+endif()
+if( NOT kept_ir MATCHES "llvm.invariant.start" )
+	message( FATAL_ERROR "A READONLY VAR that is not moved from is not marked invariant:\n${kept_ir}" )
+endif()
+
 # An empty object is in the function's name but is not passed: no parameter
 # for an empty argument, self or result.  One with a destructor is passed
 set( programs_dir "${CMAKE_CURRENT_LIST_DIR}/programs" )

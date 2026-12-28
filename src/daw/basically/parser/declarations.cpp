@@ -40,7 +40,7 @@ namespace daw::basically::parser::detail {
 		expect( lex_parts, LexTypes::RightBracket, "Expected , or ) after a type's name in ( of ... )" );
 		return result;
 	}
-	/// ( {ident {AS Type} {MUTABLE} {= default}{, ...}} )
+	/// ( {{READONLY} ident {AS Type} {MUTABLE} {= default}{, ...}} )
 	[[nodiscard]] daw::vector<ast::ASTNodeStatementFunctionParamPtr>
 	parse_parameters( lexer_range &lex_parts, parser_state &state, bool allow_by_value ) {
 		expect( lex_parts, LexTypes::LeftBracket, "Expected ( before parameters" );
@@ -53,6 +53,7 @@ namespace daw::basically::parser::detail {
 		while( true ) {
 			skip_newlines( lex_parts );
 			auto const param_line = lex_parts[0].line;
+			bool const is_readonly = accept( lex_parts, LexTypes::ReadOnly );
 			// ...name is a pack: the rest of the arguments
 			bool const is_pack = lex_parts.size( ) > 3 and lex_parts[0].type == LexTypes::Dot and
 			                     lex_parts[1].type == LexTypes::Dot and
@@ -67,6 +68,7 @@ namespace daw::basically::parser::detail {
 			state.add_local( param->name );
 			note_local( state, param->name, token, lex_parts, true );
 			param->is_pack = is_pack;
+			param->is_readonly = is_readonly;
 			skip_newlines( lex_parts );
 			if( accept( lex_parts, LexTypes::As ) ) {
 				skip_newlines( lex_parts );
@@ -74,6 +76,7 @@ namespace daw::basically::parser::detail {
 				skip_newlines( lex_parts );
 			}
 			if( accept( lex_parts, LexTypes::Mutable ) ) {
+				daw_fail_if( is_readonly, "A READONLY parameter cannot be MUTABLE" );
 				param->is_mutable = true;
 				skip_newlines( lex_parts );
 			}

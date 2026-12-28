@@ -86,9 +86,10 @@ The precedence, from tightest to loosest
 * `<=>` and `cmp` bind tighter than the comparisons, so `a <=> b < 0` and `0 > a <=> b` both compare the result of `<=>`
 
 ## Parameters
-* A parameter is written `ident {as Type} {mutable} {= default_value}`
+* A parameter is written `{readonly} ident {as Type} {mutable} {= default_value}`
 * Parameters to functions and operators behave as if they were copies and never mutate the original argument (see [Value and Lifetime Model](language.md#value-and-lifetime-model)).  A function that changes a parameter, or stores it, e.g. in a member, owns it, so an argument that is not used again is moved into it rather than copied
 * If mutation of the passed argument is needed, mark the parameter `mutable`; it is then a mutable reference to the argument
+* A `readonly` parameter cannot be changed: assigning to it or a part of it, calling a method that changes it, or passing it to a `mutable` parameter is a compile error, also in a lambda that captures it.  To change a copy, copy it into a `var` first, e.g. `var local = values`.  It cannot also be `mutable`
 * An element of an array cannot be passed to a `mutable` parameter when the same call passes the array itself to another `mutable` parameter, as changing the array's size would move the element.  This is a compile error
 * If the parameter is untyped, it will act like a generic that matches the type passed to it.  The validity of the syntax depends on the type passed and the operations it requires.
 

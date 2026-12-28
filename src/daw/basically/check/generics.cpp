@@ -383,6 +383,7 @@ namespace daw::basically::check::detail {
 			auto const &p = *f.params[n];
 			auto param = daw::make_unique<ASTNodeStatementFunctionParam>( p.name );
 			param->is_mutable = p.is_mutable;
+			param->is_readonly = p.is_readonly;
 			param->checked_type = p.type ? p.checked_type : n < arg_types.size( ) ? arg_types[n] : nullptr;
 			param->line = f.line;
 			param->file = f.file;

@@ -76,6 +76,9 @@ namespace daw::basically::ast {
 		/// name AS Type CONST: the argument is a type.  The function is made for
 		/// each one, with name standing for it, and without this parameter
 		bool is_type = false;
+		/// READONLY name AS Type: the function cannot change it, so it never
+		/// becomes a copy of its own by being changed
+		bool is_readonly = false;
 		/// Set by the checking pass
 		Deduced deduced = Deduced::No;
 		/// For a LIB function: CFUNCTION( params ) {AS Type}, a C function
@@ -92,14 +95,15 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
-			  R"({{"identifier":"{}","type":{},"mutable":{},"default":{}}})", name,
-			  ast::to_json( type ), is_mutable, ast::to_json( default_value ) );
+			  R"({{"identifier":"{}","type":{},"mutable":{},"readonly":{},"default":{}}})", name,
+			  ast::to_json( type ), is_mutable, is_readonly, ast::to_json( default_value ) );
 		}
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
 			auto result = daw::make_unique<ASTNodeStatementFunctionParam>( name );
 			result->type = clone_node( type );
 			result->is_mutable = is_mutable;
+			result->is_readonly = is_readonly;
 			result->is_c_string = is_c_string;
 			result->capacity = capacity;
 			result->by_value = by_value;

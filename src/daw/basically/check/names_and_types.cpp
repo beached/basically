@@ -963,7 +963,8 @@ namespace daw::basically::check::detail {
 							return v->is_readonly;
 						}
 						if( auto const *p = dynamic_cast<ASTNodeStatementFunctionParam const *>( id->declaration ); p ) {
-							if( prog.main and not prog.main->params.empty( ) and p == prog.main->params[0].get( ) ) {
+							if( p->is_readonly or ( prog.main and not prog.main->params.empty( ) and
+							                        p == prog.main->params[0].get( ) ) ) {
 								return true;
 							}
 							find_capture_sources( );

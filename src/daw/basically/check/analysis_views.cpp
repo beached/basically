@@ -72,10 +72,11 @@ namespace daw::basically::check::detail {
 				}
 				return;
 			}
-			if( auto const *p = dynamic_cast<ASTNodeStatementFunctionParam const *>( id->declaration );
-			    p and prog.main and not prog.main->params.empty( ) and
-			    p == prog.main->params[0].get( ) ) {
-				fail( std::format( "Main's parameter {} is READONLY and cannot be mutated", p->name ) );
+			if( auto const *p = dynamic_cast<ASTNodeStatementFunctionParam const *>( id->declaration ); p ) {
+				fail_if( prog.main and not prog.main->params.empty( ) and p == prog.main->params[0].get( ),
+				         std::format( "Main's parameter {} is READONLY and cannot be mutated", p->name ) );
+				fail_if( p->is_readonly,
+				         std::format( "READONLY parameter {} cannot be mutated", p->name ) );
 			}
 			if( auto const *fe = dynamic_cast<ASTNodeStatementLoopForEach const *>( id->declaration ); fe ) {
 				if( fe->is_readonly ) {
