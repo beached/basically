@@ -28,6 +28,7 @@
   * `std.make_dispatch_table( h0, h1, ... )` and `std.make_dispatch_table_with_default( fallback, h0, h1, ... )` build a local, non-escaping computed-goto (`indirectbr`) dispatch table from `macro(...) ... endmacro` lambdas, indexed by integer or contiguous `enum` (`0..N-1`) with optional forwarded arguments and per-handler dispatch in `while`/`loop` loops (see [Dispatch Tables](functions-and-operators.md#dispatch-tables))
   * `std.io.print( value )` writes the text of a value to standard output as it is, and `std.io.println( value )` follows it with a new line.  `std.io.println( )` writes just a new line.  They do not keep anything in a buffer, so nothing is lost if the program ends abruptly
   * With more than one argument, the first is a format: `std.io.print( format, ... )` writes `std.format( format, ... )`, and `std.io.println` the same with a new line (see [Formatting](#formatting)).  With one argument nothing is formatted, so printing text that has `{` in it prints it as it is
+  * `std.io.dump( sep, ...args )` writes the text of each of `args`, as `{}` gives it, with `sep`, a `String`, between them, and `std.io.dumpln` follows that with a new line.  `sep` is not a format.  `std.io.dumpln( ", ", 1, 2, 3 )` writes `1, 2, 3`.  With no `args`, nothing is written but `dumpln`'s new line
   * `std.io.print_error( text as String )` writes `text` and a new line to standard error.  `std.io.read_line( )` gives the next line of standard input; it reads one unit at a time, so it never takes more than the line
 
 ### Formatting
@@ -406,6 +407,7 @@ Files are written in the prelude on C's `FILE *`, in the namespace `std.io`, e.g
 | `f.write( text )`, `f.write_line( text )`, `f.write_bytes( bytes )` | Write to the file |
 | `f.print( value )`, `f.println( value )`, `f.println( )` | Write the text of any value, as `std.io.print` and `std.io.println` do, but to the file |
 | `f.print( format, ... )`, `f.println( format, ... )` | Write `std.format( format, ... )` (see [Formatting](#formatting)).  A format known when compiling is checked then |
+| `f.dump( sep, ...args )`, `f.dumpln( sep, ...args )` | Write the texts of `args` with `sep` between them, as `std.io.dump` and `std.io.dumpln` do |
 | `f.flush( )`, `f.close( )`, `f.is_open( )` | Write what is buffered now; close it before it ends |
 | `read_text( path )`, `read_bytes( path )` | The whole of a file |
 | `write_text( path, text )`, `write_bytes( path, bytes )`, `append_text( path, text )` | Replace or add to the whole of a file |
@@ -478,5 +480,5 @@ endfunction
 ```
 
 * Nothing is kept in a buffer, so what they write is in order with `std.io.print`, and `flush` does nothing.  Many small writes are slower than to a `File`
-* A failure, such as a full disk, throws an `ErrorType`, as a `File`'s does.  `std.io.print` and `std.io.println` ignore it
+* A failure, such as a full disk, throws an `ErrorType`, as a `File`'s does.  `std.io.print`, `println`, `dump` and `dumpln` ignore it
 * They are constants of the class `std.io.StandardStream`, which can be copied.  They cannot be closed or read

@@ -244,6 +244,16 @@ namespace std.io
 			write( "\n" )
 		endfunction
 
+		' Writes the texts of args with sep between them, as std.io.dump does
+		function dump( sep as String const, ...args )
+			write( std.__Joined( sep, ...args ) )
+		endfunction
+
+		' The same, followed by a new line
+		function dumpln( sep as String const, ...args )
+			write_line( std.__Joined( sep, ...args ) )
+		endfunction
+
 		unsafe function write_bytes( bytes as Byte[] )
 			if is_null( file ) then
 				precondition_violation( "file is closed" )
@@ -384,6 +394,16 @@ namespace std.io
 		' A new line
 		function println( )
 			write_line( "" )
+		endfunction
+
+		' Writes the texts of args with sep between them, as std.io.dump does
+		function dump( sep as String const, ...args )
+			write( std.__Joined( sep, ...args ) )
+		endfunction
+
+		' The same, followed by a new line
+		function dumpln( sep as String const, ...args )
+			write_line( std.__Joined( sep, ...args ) )
 		endfunction
 
 		' Writes the bytes exactly as they are

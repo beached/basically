@@ -616,6 +616,20 @@ namespace std
 	function format( format as String const, ...args ) as String
 		return std.__Format( "std.format", format, ...args )
 	endfunction
+
+	' The text of each of args, as a {} gives it, with sep between them
+	function __Joined( sep as String const, ...args ) as String
+		var text = ""
+		var first = true
+		foreach value in args
+			if not first then
+				text.append( sep )
+			endif
+			first = false
+			text.append( std.__Text( value ) )
+		next
+		return text
+	endfunction
 endnamespace
 
 namespace std.io
@@ -651,6 +665,17 @@ namespace std.io
 	' A new line
 	function println( )
 		"".__WriteLine( 1 )
+	endfunction
+
+	' Writes the texts of args with sep between them.  sep is written as it is;
+	' it is not a format
+	function dump( sep as String const, ...args )
+		std.__Joined( sep, ...args ).__Write( 1 )
+	endfunction
+
+	' The same, followed by a new line
+	function dumpln( sep as String const, ...args )
+		std.__Joined( sep, ...args ).__WriteLine( 1 )
 	endfunction
 
 	' Writes text and a new line to standard error, directly, as Print does
