@@ -354,3 +354,21 @@ add_test( NAME install
 # built before they run
 add_dependencies( ${PROJECT_NAME} basically_utf8proc basically_runtime basically_utf8proc_static
                   basically_runtime_static basically_test_abi )
+
+# A target for each example, example_name, which compiles it into
+# examples/name in the build directory, and examples for all of them.  They
+# are not part of the default build.  Debug builds compile them for debugging
+add_custom_target( examples )
+file( GLOB EXAMPLE_PROGRAMS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/examples/*.bas" )
+foreach( example_source ${EXAMPLE_PROGRAMS} )
+	get_filename_component( example_name "${example_source}" NAME_WE )
+	add_custom_target( example_${example_name}
+	                   COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_BINARY_DIR}/examples"
+	                   COMMAND ${PROJECT_NAME} "$<IF:$<CONFIG:Debug>,-O0;-g,-O2>"
+	                           -o "${CMAKE_BINARY_DIR}/examples/${example_name}" "${example_source}"
+	                   COMMENT "Compiling examples/${example_name}.bas"
+	                   COMMAND_EXPAND_LISTS
+	                   VERBATIM )
+	add_dependencies( example_${example_name} ${PROJECT_NAME} )
+	add_dependencies( examples example_${example_name} )
+endforeach()
