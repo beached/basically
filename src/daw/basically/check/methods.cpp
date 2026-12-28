@@ -482,6 +482,9 @@ namespace daw::basically::check::detail {
 		                                        { "shr", Checked | Wrapped | Overflowing | Try, Count, Either },
 		                                        { "unsigned_abs", Plain, None, Signed },
 		                                        { "abs_diff", Plain, SameType, Either },
+		                                        { "add_carrying", Plain, AndCarry, Unsigned, true },
+		                                        { "sub_borrowing", Plain, AndCarry, Unsigned, true },
+		                                        { "mul_carrying", Plain, ThreeOfSameType, Unsigned, true },
 		                                        { "signum", Plain, None, Signed },
 		                                        { "is_positive", Plain, None, Signed },
 		                                        { "is_negative", Plain, None, Signed },
@@ -681,6 +684,33 @@ namespace daw::basically::check::detail {
 		fail_if( is_vector( t ) and not info->of_vectors,
 		         std::format( "{} needs a number, not the vector {}", m.method, type_name( t ) ) );
 		auto const n = m.params.size( );
+		if( info->argument == IntegerArgument::AndCarry or info->argument == IntegerArgument::ThreeOfSameType ) {
+			std::size_t const takes = info->argument == IntegerArgument::AndCarry ? 2U : 3U;
+			fail_if( n != takes,
+			         std::format( "{}() of a {} takes {} arguments, not {}", m.method, type_name( t ), takes, n ) );
+			auto both = daw::vector<ASTNodeExpressionPtr>( );
+			both.push_back( std::move( m.object ) );
+			for( std::size_t i = 0; i < takes; ++i ) {
+				auto &p = m.params[i];
+				auto const wanted = i == 1U and info->argument == IntegerArgument::AndCarry ? prog.types.get( "Boolean" ) : t;
+				auto const given = check_expr( *p, wanted );
+				require_convertible( given, wanted, std::format( "Argument {} of {}()", i + 1U, m.method ) );
+				if( given != wanted or is_untyped_literal( *p ) ) {
+					auto const line = p->line;
+					auto const file = p->file;
+					p = daw::make_unique<ASTNodeExpressionConvert>(
+					  std::move( p ), daw::make_unique<ASTNodeExpressionTypeName>( wanted->display_name( ) ) );
+					p->line = line;
+					p->file = file;
+				}
+				both.push_back( std::move( p ) );
+			}
+			m.params = daw::vector<ASTNodeExpressionPtr>( );
+			m.object_call = daw::make_unique<ASTNodeExpressionFunctionCall>( "__integer_" + m.method, std::move( both ) );
+			m.object_call->line = m.line;
+			m.object_call->file = m.file;
+			return check_expr( *m.object_call, nullptr );
+		}
 		bool const takes_one = info->argument != IntegerArgument::None;
 		fail_if( n != ( takes_one ? 1U : 0U ),
 		         std::format( "{}() of a {} takes {}, not {}", m.method, type_name( t ),

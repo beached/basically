@@ -67,19 +67,15 @@ endfunction
 
 ' lhs - rhs, where lhs is at least rhs.  out has room for as many as lhs
 function __BigSubtract( out as MutableView( of UInt64[] ), lhs as UInt64[], rhs as UInt64[] ) as Int64
-	var borrow = 0u
+	var borrow = false
 	for at = 0 to lhs.size( )
 		var other = 0u
 		if at < rhs.size( ) then
 			other = rhs[at]
 		endif
-		readonly var difference = lhs[at].sub_wrapped( other )
-		out[at] = difference.sub_wrapped( borrow )
-		if lhs[at] < other or difference < borrow then
-			borrow = 1u
-		else
-			borrow = 0u
-		endif
+		readonly var difference = lhs[at].sub_borrowing( other, borrow )
+		out[at] = difference.value
+		borrow = difference.borrow
 	next
 	return __BigLength( out, lhs.size( ) )
 endfunction
@@ -624,29 +620,29 @@ unsafe function __BigSquareBasic( target as Handle, at as Int64, source as UInt6
 		if __BigRowAssembly and size >= __BigRowAssemblyFrom then
 			carry = __BigMulAddRow( std.sys.offset( target, ( at + 2 * i + 1 ) * 8 ), std.sys.offset( std.sys.handle_of( source ), ( sourceFrom + i + 1 ) * 8 ), size, source[sourceFrom + i] )
 		else
-			readonly var factor = source[sourceFrom + i] as UInt128
+			readonly var factor = source[sourceFrom + i]
 			var row = result.mutable_view( 2 * i + 1, size )
 			for j = 0 to row.size( )
-				readonly var sum = factor * ( source[sourceFrom + i + 1 + j] as UInt128 ) + ( row[j] as UInt128 ) + ( carry as UInt128 )
-				row[j] = UInt64.from_wrapped( sum )
-				carry = UInt64.from_wrapped( sum >> 64 )
+				readonly var product = factor.mul_carrying( source[sourceFrom + i + 1 + j], row[j], carry )
+				row[j] = product.value
+				carry = product.carry
 			next
 		endif
 		result[i + count] = carry
 	next
 	' Twice that, and the square of each limb
 	var shifted = 0u
-	var carry = 0u
+	var carry = false
 	for i = 0 to count
-		readonly var limb = source[sourceFrom + i] as UInt128
-		readonly var square = limb * limb
+		readonly var limb = source[sourceFrom + i]
+		readonly var square = limb.mul_carrying( limb, 0u, 0u )
 		readonly var low = result[2 * i]
 		readonly var high = result[2 * i + 1]
-		var sum = ( ( ( low << 1 ) | shifted ) as UInt128 ) + ( UInt64.from_wrapped( square ) as UInt128 ) + ( carry as UInt128 )
-		result[2 * i] = UInt64.from_wrapped( sum )
-		sum = ( ( ( high << 1 ) | ( low >> 63 ) ) as UInt128 ) + ( ( square >> 64 ) as UInt128 ) + ( sum >> 64 )
-		result[2 * i + 1] = UInt64.from_wrapped( sum )
-		carry = UInt64.from_wrapped( sum >> 64 )
+		readonly var lower = ( ( low << 1 ) | shifted ).add_carrying( square.value, carry )
+		result[2 * i] = lower.value
+		readonly var upper = ( ( high << 1 ) | ( low >> 63 ) ).add_carrying( square.carry, lower.carry )
+		result[2 * i + 1] = upper.value
+		carry = upper.carry
 		shifted = high >> 63
 	next
 endfunction
@@ -701,9 +697,9 @@ endfunction
 function __BigMultiplyAdd( limbs as MutableView( of UInt64[] ), factor as UInt64, addend as UInt64 ) as UInt64
 	var carry = addend
 	for i = 0 to limbs.size( )
-		readonly var sum = ( limbs[i] as UInt128 ) * ( factor as UInt128 ) + ( carry as UInt128 )
-		limbs[i] = UInt64.from_wrapped( sum )
-		carry = UInt64.from_wrapped( sum >> 64 )
+		readonly var product = limbs[i].mul_carrying( factor, 0u, carry )
+		limbs[i] = product.value
+		carry = product.carry
 	next
 	return carry
 endfunction
@@ -1024,7 +1020,7 @@ endfunction
 unsafe function __BigReduce( out as MutableView( of UInt64[] ), product as UInt64[] mutable, modulus as UInt64[], factor as UInt64 )
 	readonly var size = modulus.size( )
 	' What the sum has beyond the limb that the last step carried into
-	var above = 0u
+	var above = false
 	for i = 0 to size
 		' Adding this multiple of modulus makes limb i zero
 		readonly var limb = product[i].mul_wrapped( factor )
@@ -1032,20 +1028,19 @@ unsafe function __BigReduce( out as MutableView( of UInt64[] ), product as UInt6
 		if __BigRowAssembly and size >= __BigRowAssemblyFrom then
 			carry = __BigMulAddRow( std.sys.offset( std.sys.handle_to( product ), i * 8 ), std.sys.handle_of( modulus ), size, limb )
 		else
-			readonly var times = limb as UInt128
 			var row = product.mutable_view( i, size )
 			for j = 0 to row.size( )
-				readonly var sum = times * ( modulus[j] as UInt128 ) + ( row[j] as UInt128 ) + ( carry as UInt128 )
-				row[j] = UInt64.from_wrapped( sum )
-				carry = UInt64.from_wrapped( sum >> 64 )
+				readonly var term = limb.mul_carrying( modulus[j], row[j], carry )
+				row[j] = term.value
+				carry = term.carry
 			next
 		endif
-		readonly var sum = ( product[i + size] as UInt128 ) + ( carry as UInt128 ) + ( above as UInt128 )
-		product[i + size] = UInt64.from_wrapped( sum )
-		above = UInt64.from_wrapped( sum >> 64 )
+		readonly var sum = product[i + size].add_carrying( carry, above )
+		product[i + size] = sum.value
+		above = sum.carry
 	next
 	' The high half is less than 2 * modulus
-	var large = above <> 0u
+	var large = above
 	if not large then
 		large = true
 		var i = size - 1
@@ -1057,20 +1052,15 @@ unsafe function __BigReduce( out as MutableView( of UInt64[] ), product as UInt6
 			i -= 1
 		wend
 	endif
-	var borrow = 0u
+	var borrow = false
 	for i = 0 to size
 		var taken = 0u
 		if large then
 			taken = modulus[i]
 		endif
-		readonly var limb = product[size + i]
-		readonly var difference = limb.sub_wrapped( taken )
-		out[i] = difference.sub_wrapped( borrow )
-		if limb < taken or difference < borrow then
-			borrow = 1u
-		else
-			borrow = 0u
-		endif
+		readonly var difference = product[size + i].sub_borrowing( taken, borrow )
+		out[i] = difference.value
+		borrow = difference.borrow
 	next
 endfunction
 
@@ -1963,9 +1953,9 @@ function __BigBuildParsePower( ) as UInt64[]
 	for i = 0 to __BigParseSplitFrom
 		var carry = 0u
 		for j = 0 to power.size( )
-			readonly var value = ( power[j] as UInt128 ) * ( __BigFiveTo19 as UInt128 ) + ( carry as UInt128 )
-			power[j] = UInt64.from_wrapped( value )
-			carry = UInt64.from_wrapped( value >> 64 )
+			readonly var product = power[j].mul_carrying( __BigFiveTo19, 0u, carry )
+			power[j] = product.value
+			carry = product.carry
 		next
 		if carry <> 0u then
 			power.append( carry )

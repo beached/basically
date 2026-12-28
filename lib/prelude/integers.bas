@@ -56,11 +56,96 @@ namespace std
 			overflowed = did_overflow
 		endfunction
 	endclass
+
+	' A sum, wrapped, and the 1 to add to the limb above
+	class Carrying( of T )
+		var value as T
+		var carry = false
+
+		function Carrying( result as T, carried as Boolean )
+			value = result
+			carry = carried
+		endfunction
+	endclass
+
+	' A difference, wrapped, and the 1 to take from the limb above
+	class Borrowing( of T )
+		var value as T
+		var borrow = false
+
+		function Borrowing( result as T, borrowed as Boolean )
+			value = result
+			borrow = borrowed
+		endfunction
+	endclass
+
+	' The low half of a product, and the high half, which is to be carried into
+	' the limb above
+	class Multiplying( of T )
+		var value as T
+		var carry as T
+
+		function Multiplying( low as T, high as T )
+			value = low
+			carry = high
+		endfunction
+	endclass
 endnamespace
 
 function __integer_add_overflowing( lhs, rhs )
 	alias Kind = std.refl.typeof( lhs )
 	return std.Overflowing( of Kind )( lhs.add_wrapped( rhs ), add_overflows( lhs, rhs ) )
+endfunction
+
+' The limbs of numbers too long for one integer are added, subtracted and
+' multiplied with these.  a.add_carrying( b, carry ) is a + b + carry
+function __integer_add_carrying( lhs, rhs, carry as Boolean )
+	alias Kind = std.refl.typeof( lhs )
+	if std.refl.sizeof( Kind ) <= 8 then
+		' The carry is what the sum has above the width, which the CPU adds with
+		' its carry flag
+		var sum = ( lhs as UInt128 ) + ( rhs as UInt128 )
+		if carry then
+			sum += UInt128( 1 )
+		endif
+		return std.Carrying( of Kind )( Kind.from_wrapped( sum ), ( sum >> std.refl.bits( Kind ) ) <> 0 )
+	else
+		readonly var sum = lhs.add_wrapped( rhs )
+		var one = Kind( 0 )
+		if carry then
+			one = Kind( 1 )
+		endif
+		return std.Carrying( of Kind )( sum.add_wrapped( one ), add_overflows( lhs, rhs ) or add_overflows( sum, one ) )
+	endif
+endfunction
+
+' a - b - borrow
+function __integer_sub_borrowing( lhs, rhs, borrow as Boolean )
+	alias Kind = std.refl.typeof( lhs )
+	if std.refl.sizeof( Kind ) <= 8 then
+		var difference = ( lhs as UInt128 ).sub_wrapped( rhs as UInt128 )
+		if borrow then
+			difference = difference.sub_wrapped( UInt128( 1 ) )
+		endif
+		return std.Borrowing( of Kind )( Kind.from_wrapped( difference ), ( difference >> std.refl.bits( Kind ) ) <> 0 )
+	else
+		readonly var difference = lhs.sub_wrapped( rhs )
+		var one = Kind( 0 )
+		if borrow then
+			one = Kind( 1 )
+		endif
+		return std.Borrowing( of Kind )( difference.sub_wrapped( one ), sub_overflows( lhs, rhs ) or sub_overflows( difference, one ) )
+	endif
+endfunction
+
+' a * b + addend + carry, which twice the width of a always holds
+function __integer_mul_carrying( lhs, rhs, addend, carry )
+	alias Kind = std.refl.typeof( lhs )
+	if std.refl.sizeof( Kind ) > 8 then
+		std.compile_error( "mul_carrying needs an integer of at most 64 bits, as there is none twice as wide as {}", std.refl.typename( Kind ) )
+	endif
+	readonly var sum = ( lhs as UInt128 ) * ( rhs as UInt128 ) + ( addend as UInt128 ) + ( carry as UInt128 )
+	return std.Multiplying( of Kind )( Kind.from_wrapped( sum ), Kind.from_wrapped( sum >> std.refl.bits( Kind ) ) )
 endfunction
 
 function __integer_sub_overflowing( lhs, rhs )

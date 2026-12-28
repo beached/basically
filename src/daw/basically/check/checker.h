@@ -1515,8 +1515,9 @@ namespace daw::basically::check::detail {
 		/// What a predicate of the prelude says about types
 		[[nodiscard]] bool prelude_predicate( std::string_view name, std::initializer_list<TypePtr> types );
 		TypePtr check_prelude_array_method( ASTNodeExpressionMethodCall &m, TypePtr t );
-		/// What a member function of an integer is given
-		enum class IntegerArgument { None, SameType, Count };
+		/// What a member function of an integer is given.  AndCarry is another of
+		/// its type and a Boolean, and ThreeOfSameType three of its type
+		enum class IntegerArgument { None, SameType, Count, AndCarry, ThreeOfSameType };
 		/// The integers that have it
 		enum class IntegerSign { Either, Signed, Unsigned };
 		struct integer_method_info {

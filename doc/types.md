@@ -86,6 +86,9 @@ endfunction
 | `n.add_wrapped( m )` | The result modulo 2<sup>N</sup> |
 | `n.add_saturated( m )` | The nearest value of the type, its `Min` or `Max` |
 | `n.add_overflowing( m )` | A `std.Overflowing( of T )`, whose `value` is the wrapped result and whose `overflowed` is whether it did not fit |
+| `n.add_carrying( m, carry )` | `n + m + carry`, for unsigned integers, with a `Boolean` carry: a `std.Carrying( of T )`, whose `value` is the wrapped sum and whose `carry` is what to add to the next limb up |
+| `n.sub_borrowing( m, borrow )` | `n - m - borrow`: a `std.Borrowing( of T )`, whose `value` is the wrapped difference and whose `borrow` is what to take from the next limb up |
+| `n.mul_carrying( m, addend, carry )` | `n * m + addend + carry`, of up to 64 bits, which twice the width of `n` always holds: a `std.Multiplying( of T )`, whose `value` is the low half and whose `carry` is the high half |
 | `n.try_add( m )` | An [`Optional`](stdlib.md#optional-values) with nothing |
 
 ```basic
@@ -110,7 +113,7 @@ endfunction
 * A form without an ending, such as `n.pow( e )`, does what the operators do when the result does not fit
 * A number that does not fit is a bug where it always should, so it is a precondition violation and not an error that is thrown.  Where it might not, such as with numbers from input, use a `try_` form, and `value_or_throw` to throw an error: `price.try_mul( count ).value_or_throw( ErrorType( "The order is too large" ) )`
 * Dividing by zero is a precondition violation in all of them, except that the `try_` ones give nothing
-* [Vectors](#vectors) of integers have them too, except the `_overflowing` and `try_` forms, and work lane by lane
+* [Vectors](#vectors) of integers have them too, except the `_overflowing` and `try_` forms and the carrying ones, and work lane by lane
 * `add_overflows( a, b )`, `sub_overflows`, `mul_overflows` and `div_overflows` only ask whether an operation would overflow
 
 The other member functions of integers.  Those about bits use two's complement, and counts are `Int64`:
