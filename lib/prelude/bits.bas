@@ -39,6 +39,12 @@ function __is_float( T as Type const ) as Boolean
 	return T is Float32 or T is Float64
 endfunction
 
+' Whether a < alone does not order two Ts: a floating point number can be NaN,
+' and the < of vectors compares each lane
+function __is_lanewise_ordered( T as Type const ) as Boolean
+	return __is_float( T ) or std.refl.valid( std.simd.lanes( std.refl.value( T ) ) )
+endfunction
+
 function __is_integer( T as Type const ) as Boolean
 	return __is_plain( T ) and std.refl.valid( std.refl.value( T ) & std.refl.value( T ) )
 endfunction

@@ -175,10 +175,33 @@ namespace std.sys
 endnamespace
 
 namespace std.math
-	' The smaller and the larger of two numbers, or of each lane of two vectors.
-	' For floating point, the result is NaN when either value is NaN
-	declare function min intrinsic "min" ( a, b )
-	declare function max intrinsic "max" ( a, b )
+	' The smaller and the larger of two values that have a <, or of each lane of
+	' two vectors.  Of two equal values that < orders, the first is given.  For
+	' floating point, the result is NaN when either value is NaN
+	declare function __min intrinsic "min" ( a, b )
+	declare function __max intrinsic "max" ( a, b )
+
+	function min( of T )( readonly a as T, readonly b as T ) as T where __has_less( T )
+		when __is_lanewise_ordered( T ) then
+			return std.math.__min( a, b )
+		else
+			if b < a then
+				return b
+			endif
+			return a
+		endwhen
+	endfunction
+
+	function max( of T )( readonly a as T, readonly b as T ) as T where __has_less( T )
+		when __is_lanewise_ordered( T ) then
+			return std.math.__max( a, b )
+		else
+			if a < b then
+				return b
+			endif
+			return a
+		endwhen
+	endfunction
 
 	' The magnitude of a signed number or each lane.  The minimum value of an
 	' integer type stays itself, as negating it wraps

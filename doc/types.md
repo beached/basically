@@ -267,7 +267,7 @@ The functions for them are in two namespaces:
 | `std.simd.compress_bits( values, selection )` | Packs the bits of `values` selected by `selection` into the low bits (`PEXT` on BMI2, scalar loop otherwise; also accepts masks) |
 | `std.simd.flatten_bits( bits, base, out, start )`, `flatten_bits_dense`, `flatten_mask` | Writes `base + n` (as `UInt32`) or `n` (as `UInt8`) for each set bit `n` in `bits`, returning the count; `flatten_bits` requires room for `std.simd.flatten_bits_capacity` (64) entries |
 | `std.simd.native_byte_lanes( )` | Native byte-vector width for the target CPU: 64 on AVX-512BW, 32 on AVX2, 16 otherwise |
-| `std.math.min( a, b )`, `max( a, b )` | The smaller or larger, of numbers or of each lane.  For floating point, NaN when either is NaN, on every target |
+| `std.math.min( a, b )`, `max( a, b )` | The smaller or larger of two values of one type that has a `<`, such as numbers, `String`s or a class with its own `operator <`, or of each lane of two vectors.  Of two equal integers, `String`s or objects, the first.  For floating point, NaN when either is NaN, on every target |
 | `std.math.abs( x )` | The magnitude, of signed integers and floating point.  The minimum value of an integer type stays itself |
 | `std.math.sqrt`, `floor`, `ceil`, `round` | The square root, and rounding to a whole number down, up, or to the nearest with halves away from zero.  Floating point only |
 | `std.math.reciprocal_sqrt_estimate( x )` | A fast estimate of `1 / sqrt( x )`, for `Float32` and vectors of it.  On x86-64 and AArch64 it is the CPU's estimate, good to about 8 to 12 bits, so results differ between CPUs; refine it, e.g. with Newton's method.  Elsewhere it is `1 / sqrt( x )` |
@@ -275,7 +275,7 @@ The functions for them are in two namespaces:
 | `std.math.multiply_add( a, b, c )` | `a * b + c`, rounded once |
 | `std.math.count_trailing_zeros( bits )`, `count_ones( bits )` | Of a `UInt64`, not a vector: the position of the lowest bit that is 1, which is 64 when there is none, and how many are 1 |
 
-The other `std.math` functions take numbers as well as vectors, e.g. `std.math.sqrt( 2.0 )`.  Their arguments must have the same type, so `std.math.min( x, 3 )` with an `Int32` `x` needs `3 as Int32`.  Passing vectors to C is not implemented yet
+The other `std.math` functions take numbers as well as vectors, e.g. `std.math.sqrt( 2.0 )`.  Their arguments must have the same type, so `std.math.min( x, y )` with an `Int32` `x` and an `Int64` `y` needs `y as Int32`.  Passing vectors to C is not implemented yet
 
 ```basic
 alias simd = std.simd
