@@ -279,6 +279,11 @@ endfunction
 | `std.refl.all_members( T )` | All member variables of a class `T` (including `private` members), in declaration order, for use in `foreach`.  `std.refl.member( value, m )` on an item from `all_members` can read and write `private` members |
 | `std.refl.member_functions( T )` | The names of the member functions of a class `T`, each once, for use in `foreach` (`private` functions only inside `T`) |
 | `std.refl.all_member_functions( T )` | The names of all member functions of a class `T` (including `private` functions), each once, for use in `foreach` |
+| `std.refl.constructors( T )` | The constructors a class `T` declares, in declaration order, for use in `foreach` (`private` ones only inside `T`).  `std.refl.all_constructors( T )` has the `private` ones too |
+| `std.refl.overloads( f )` | Each `function` named `f`, such as `Parse` or `app.Area`, or each member function of an item `m` from `std.refl.member_functions`, for use in `foreach` |
+| `std.refl.parameters( c )` | The parameters of a function `c` from `std.refl.constructors` or `std.refl.overloads`, in order, for use in `foreach`.  `std.refl.parameter_count( c )` is how many there are |
+| `std.refl.has_result( c )`, `std.refl.result_type( c )` | Whether the function `c` has a result, and its type, used where a type is written |
+| `std.refl.has_type( p )`, `std.refl.ismutable( p )`, `std.refl.has_default( p )` | `Boolean` constants about a parameter `p`: whether it has a type, which a generic one does not, is `mutable`, and has a default value |
 | `std.refl.member( value, m )` | In a `foreach` over `std.refl.members` or `std.refl.all_members`, the member of `value` that `m` stands for.  It can be read, assigned to and passed as `mutable` |
 | `std.refl.member_count( T )` | The number of visible member variables of a class or `layout union` `T`, as an `Int64` constant (respecting `private` visibility like `std.refl.members`) |
 | `std.refl.all_member_count( T )` | The total number of member variables of a class or `layout union` `T` (including `private` members), as an `Int64` constant |
@@ -316,6 +321,15 @@ endfunction
 | `x is T` | `true` if `x` is of type `T`.  `x` can also be a type, such as a `Type` parameter.  When `x` is an `Any`, inside the `if` branch `x` has type `T` |
 
 * `foreach m in std.refl.members( T )` copies its body for each member when compiling, as a `foreach` over a pack does.  In each copy, `m.name` is the member's name, `m.index` is its 0-based `Int64` constant index, `std.refl.typeof( m )` its type and `std.refl.typename( m )` its type's name.  `break` and `continue` work as in any loop.  `std.refl.member_functions` gives `.name` and `.index`
+* In a `foreach` over `std.refl.constructors`, `std.refl.overloads` or `std.refl.parameters`, the item has `.name` and `.index`.  `std.refl.typeof( p )` and `std.refl.typename( p )` are a parameter's type, `std.refl.isreadonly( p )` is whether it is `readonly`, and `std.refl.isprivate( c )` and `std.refl.annotations( c )` work on a function.  A class that declares no constructors has none to loop over
+
+```basic
+foreach c in std.refl.constructors( Shape )
+	foreach p in std.refl.parameters( c )
+		std.io.println( "{}: {}", p.name, std.refl.typename( p ) )
+	next
+next
+```
 * `std.refl.valid( a + b )` asks whether an operator, call, conversion or member exists for the types at hand, e.g. `valid( x.Length( ) )` or `valid( Describe( x ) )`.  An error anywhere in checking it, including in the body of a generic function it calls, makes it `false`, and calling that function for real still reports the error
 * `typename`, `hasmember`, `rank`, `isclass`, `valid` and `m.name` are answered when compiling, so an `if` on them, or on a comparison of them with a constant, is decided by types: the branch not taken is not checked
 * For a dynamic array value, `alignof` reports the allocation alignment of an owned buffer. An empty array reports the alignment it will use for allocation. A borrowed buffer, such as a slice, reports the element type's ABI alignment.

@@ -255,6 +255,20 @@ namespace daw::basically::ast {
 					  "so it can only be used as {0}.name or in std.refl.annotations/has_annotation/annotation",
 					  v ) );
 				}
+				if( x->kind == member_loop_kind::signatures ) {
+					impl::do_error( std::format(
+					  "{0} stands for each function of a FOREACH over std.refl.constructors or "
+					  "std.refl.overloads, so it can only be used as {0}.name, {0}.index or in a std.refl query "
+					  "about a function, such as std.refl.parameters( {0} )",
+					  v ) );
+				}
+				if( x->kind == member_loop_kind::parameters ) {
+					impl::do_error( std::format(
+					  "{0} stands for each parameter of a FOREACH over std.refl.parameters, so it can only be "
+					  "used as {0}.name, {0}.index or in a std.refl query about a parameter, such as "
+					  "std.refl.typeof( {0} )",
+					  v ) );
+				}
 				if( x->kind == member_loop_kind::enumerators ) {
 					impl::do_error( std::format(
 					  "{0} stands for each enumerator of a FOREACH over std.refl.enumerators, "
@@ -358,6 +372,14 @@ namespace daw::basically::ast {
 					                             "stands for has only .name and .index, not .{}",
 					                             member ) );
 				}
+				if( current_expansion->kind == member_loop_kind::signatures or
+				    current_expansion->kind == member_loop_kind::parameters ) {
+					impl::do_error( std::format( "A {} that a FOREACH stands for has only .name and .index, not .{}",
+					                             current_expansion->kind == member_loop_kind::signatures
+					                               ? "function"
+					                               : "parameter",
+					                             member ) );
+				}
 				impl::do_error( std::format( "A member that a FOREACH over std.refl.members or "
 				                             "std.refl.member_functions stands for has only .name and .index, not .{}",
 				                             member ) );
@@ -376,7 +398,85 @@ namespace daw::basically::ast {
 		return result;
 	}
 
+	namespace {
+		/// A std.refl query whose answer is already known
+		[[nodiscard]] daw::unique_ptr<ASTNode> known_answer( std::string const &query,
+		                                                     ASTNodeExpressionPtr answer ) {
+			auto args = daw::vector<ASTNodeExpressionPtr>( );
+			args.push_back( std::move( answer ) );
+			return daw::make_unique<ASTNodeExpressionReflection>( query, std::move( args ) );
+		}
+
+		[[nodiscard]] daw::unique_ptr<ASTNode> known_flag( bool value ) {
+			return known_answer( "flag", daw::make_unique<ASTNodeExpressionValueBoolean>( value ) );
+		}
+
+		/// The answer of a query about an item that stands for a function or a
+		/// parameter, or null when it is not one
+		[[nodiscard]] daw::unique_ptr<ASTNode> signature_query( std::string const &query,
+		                                                        reflected_member const &m ) {
+			auto const kind = current_expansion->kind;
+			auto const needs = [&]( member_loop_kind wanted, std::string_view what ) {
+				if( kind != wanted ) {
+					impl::do_error( std::format( "std.refl.{} requires {}", query, what ) );
+				}
+			};
+			auto const need_function = [&] {
+				needs( member_loop_kind::signatures,
+				       "a function from a FOREACH over std.refl.constructors or std.refl.overloads" );
+			};
+			auto const need_parameter = [&] {
+				needs( member_loop_kind::parameters, "a parameter from a FOREACH over std.refl.parameters" );
+			};
+			// These give a type or a list, so they keep the function they are about
+			if( query == "parameters" or query == "result_type" or query == "has_result" or
+			    query == "overloads" ) {
+				if( query == "overloads" ) {
+					needs( member_loop_kind::functions, "an item from a FOREACH over std.refl.member_functions" );
+				} else {
+					need_function( );
+				}
+				auto args = daw::vector<ASTNodeExpressionPtr>( );
+				args.push_back( text_literal( m.name ) );
+				auto result = daw::make_unique<ASTNodeExpressionReflection>( query, std::move( args ) );
+				result->target = m.target;
+				return result;
+			}
+			if( query == "parameter_count" ) {
+				need_function( );
+				return known_answer( "index", daw::make_unique<ASTNodeExpressionValueInt64>( static_cast<std::int64_t>(
+				                                m.target.func_decls.front( )->params.size( ) ) ) );
+			}
+			if( query == "ismutable" ) {
+				need_parameter( );
+				return known_flag( m.is_mutable );
+			}
+			if( query == "has_default" ) {
+				need_parameter( );
+				return known_flag( m.has_default );
+			}
+			if( query == "has_type" ) {
+				need_parameter( );
+				return known_flag( m.has_type );
+			}
+			if( query == "isreadonly" and kind == member_loop_kind::parameters ) {
+				return known_flag( m.is_readonly );
+			}
+			if( query == "isprivate" and kind == member_loop_kind::signatures ) {
+				return known_flag( m.target.func_decls.front( )->access == Access::Private );
+			}
+			return nullptr;
+		}
+	} // namespace
+
 	daw::unique_ptr<ASTNode> ASTNodeExpressionReflection::clone( ) const {
+		if( not target.bound and params.size( ) == 1 ) {
+			if( auto const *item = member_of( params[0].get( ) ); item ) {
+				if( auto result = signature_query( query, *item ); result ) {
+					return result;
+				}
+			}
+		}
 		if( collecting_names and query == "value" ) {
 			// It has no value, so what uses it cannot be worked out while compiling
 			collecting_names->used.push_back( "std.refl.value" );
@@ -463,10 +563,14 @@ namespace daw::basically::ast {
 		}
 		if( m and query == "typename" and
 		    ( current_expansion->kind == member_loop_kind::variables or
-		      current_expansion->kind == member_loop_kind::alternatives ) ) {
-			// The name of the member's or alternative's payload type
+		      current_expansion->kind == member_loop_kind::alternatives or
+		      current_expansion->kind == member_loop_kind::parameters ) ) {
+			// The name of the member's, parameter's or alternative's payload type
 			auto args = daw::vector<ASTNodeExpressionPtr>( );
-			auto type = daw::make_unique<ASTNodeExpressionTypeName>( m->type, m->rank );
+			// A generic parameter has none, which is an error only where it is used
+			auto type = m->has_type ? daw::make_unique<ASTNodeExpressionTypeName>( m->type, m->rank )
+			                        : daw::make_unique<ASTNodeExpressionTypeName>(
+			                            std::format( "the type of {}, which is generic", m->name ), 0U );
 			type->extents = m->extents;
 			args.push_back( std::move( type ) );
 			return daw::make_unique<ASTNodeExpressionReflection>( query, std::move( args ) );
@@ -484,7 +588,13 @@ namespace daw::basically::ast {
 		auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( computed.get( ) );
 		if( auto const *m = r and r->query == "typeof" ? member_of( r->params[0].get( ) ) : nullptr;
 		    m and ( current_expansion->kind == member_loop_kind::variables or
-		            current_expansion->kind == member_loop_kind::alternatives ) ) {
+		            current_expansion->kind == member_loop_kind::alternatives or
+		            current_expansion->kind == member_loop_kind::parameters ) ) {
+			if( not m->has_type ) {
+				// No type has this name, so it is an error only where it is used
+				return daw::make_unique<ASTNodeExpressionTypeName>(
+				  std::format( "the type of {}, which is generic", m->name ), 0U );
+			}
 			if( current_expansion->kind == member_loop_kind::alternatives and m->is_unit_alternative ) {
 				// No type has this name, so it is an error only where it is used
 				return daw::make_unique<ASTNodeExpressionTypeName>(

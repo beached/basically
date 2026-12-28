@@ -695,6 +695,12 @@ namespace daw::basically::check::detail {
 			auto const asked = unevaluated_scope( *this );
 			result = check_expr( *r.params[0], nullptr );
 			fail_if( not result, "std.refl.typeof needs an expression with a value" );
+		} else if( r.query == "result_type" ) {
+			auto &f = reflected_function( r );
+			result = reflected_result( f );
+			fail_if( not result, std::format( "std.refl.result_type: {} has no result; test with "
+			                                  "std.refl.has_result",
+			                                  function_label( f ) ) );
 		} else if( r.query == "underlying_type" ) {
 			auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
 			fail_if( not is_enum( t ) or is_array( t ) or is_fixed_array( t ),
@@ -787,19 +793,25 @@ namespace daw::basically::check::detail {
 			         "be used in what std.refl.valid or std.refl.typeof asks about" );
 			return resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
 		}
-		if( q == "typeof" or q == "elementtype" or q == "underlying_type" ) {
+		if( q == "typeof" or q == "elementtype" or q == "underlying_type" or q == "result_type" ) {
 			fail( std::format( "std.refl.{} gives a type, so it is used where a type is written, "
 			                   "e.g. var x as std.refl.typeof( y )",
 			                   q ) );
 		}
 		if( q == "members" or q == "all_members" or q == "member_functions" or q == "all_member_functions" or
-		    q == "enumerators" or q == "alternatives" or q == "annotations" ) {
+		    q == "enumerators" or q == "alternatives" or q == "annotations" or q == "constructors" or
+		    q == "all_constructors" or q == "overloads" or q == "parameters" ) {
 			fail( std::format( "std.refl.{0} can only be what a FOREACH loops over: foreach x in "
 			                   "std.refl.{0}( ... )",
 			                   q ) );
 		}
 		if( q == "is_alternative" or q == "payload" or q == "make_alternative" ) {
 			fail( std::format( "std.refl.{} requires an alternative from a FOREACH over std.refl.alternatives", q ) );
+		}
+		if( q == "parameter_count" or q == "ismutable" or q == "has_default" or q == "has_type" ) {
+			fail( std::format( "std.refl.{} requires {} from a FOREACH over std.refl.{}", q,
+			                   q == "parameter_count" ? "a function" : "a parameter",
+			                   q == "parameter_count" ? "constructors or std.refl.overloads" : "parameters" ) );
 		}
 		if( q == "member" ) {
 			fail( "std.refl.member( value, m ) needs m to be the variable of a FOREACH over "
@@ -856,6 +868,12 @@ namespace daw::basically::check::detail {
 			                   "std.refl.hasmember( x, \"Length\" )" );
 			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>(
 			  has_reflected_member( t, name->value ) );
+		} else if( q == "has_result" ) {
+			auto &f = reflected_function( r );
+			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( f.result_type or reflected_result( f ) );
+		} else if( q == "flag" ) {
+			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>(
+			  dynamic_cast<ASTNodeExpressionValueBoolean const &>( *r.params[0] ).value );
 		} else if( q == "has_payload" ) {
 			// std.refl.has_payload( alt ) in a FOREACH over std.refl.alternatives
 			auto const *b = dynamic_cast<ASTNodeExpressionValueBoolean const *>( r.params[0].get( ) );
@@ -1102,6 +1120,10 @@ namespace daw::basically::check::detail {
 				fail( e.message );
 			}
 		}
+		if( r.query == "constructors" or r.query == "all_constructors" or r.query == "overloads" or
+		    r.query == "parameters" ) {
+			return unroll_functions( fe, r );
+		}
 		if( r.query == "enumerators" ) {
 			auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
 			fail_if( not is_enum( t ) or is_array( t ),
@@ -1205,6 +1227,100 @@ namespace daw::basically::check::detail {
 			                            functions ? ast::member_loop_kind::functions : ast::member_loop_kind::variables );
 		} catch( impl::compile_error const &e ) {
 			// Copying the body found the mistake; say which function it is in
+			fail( e.message );
+		}
+	}
+	/// The function a std.refl query about one is for
+	ASTNodeStatementFunctionUser &checker::reflected_function( ASTNodeExpressionReflection const &r ) const {
+		fail_if( not r.target.bound or r.target.func_decls.size( ) != 1,
+		         std::format( "std.refl.{} requires a function from a FOREACH over std.refl.constructors or "
+		                      "std.refl.overloads",
+		                      r.query ) );
+		return const_cast<ASTNodeStatementFunctionUser &>( *r.target.func_decls.front( ) );
+	}
+	/// A reflected function's result type, or null when it has none
+	TypePtr checker::reflected_result( ASTNodeStatementFunctionUser &f ) {
+		if( f.is_constructor ) {
+			return nullptr;
+		}
+		if( not f.checked_result_type ) {
+			fail_if( f.is_generic( ),
+			         std::format( "The result type of the generic FUNCTION {} depends on the call",
+			                      function_label( f ) ) );
+			// One without AS takes it from what it returns
+			fail_if( states[&f] == CheckState::InProgress,
+			         std::format( "The result type of {} is asked for while checking it; give it one with AS",
+			                      function_label( f ) ) );
+			ensure_checked( f );
+		}
+		return f.checked_result_type;
+	}
+	/// A FOREACH over std.refl.constructors( T ), std.refl.overloads( f ) or
+	/// std.refl.parameters( c )
+	ASTNodePtr checker::unroll_functions( ASTNodeStatementLoopForEach const &fe,
+	                                      ASTNodeExpressionReflection &r ) {
+		auto list = std::vector<ast::reflected_member>( );
+		auto kind = ast::member_loop_kind::signatures;
+		auto add_function = [&]( ASTNodeStatementFunctionUser const *f, std::string const &name,
+		                         ASTNodeStatementClass const *owner ) {
+			auto item = ast::reflected_member{ name };
+			item.index = list.size( );
+			item.target.owner_class = owner;
+			item.target.func_decls.push_back( f );
+			item.target.bound = true;
+			list.push_back( std::move( item ) );
+		};
+		if( r.query == "parameters" ) {
+			kind = ast::member_loop_kind::parameters;
+			auto &f = reflected_function( r );
+			for( auto const &p : f.params ) {
+				auto const *t = p->checked_type;
+				auto item = t ? ast::reflected_member{ p->name, t->identifier, t->rank, t->extents }
+				              : ast::reflected_member{ p->name };
+				item.index = list.size( );
+				item.has_type = t != nullptr;
+				item.is_mutable = p->is_mutable;
+				item.is_readonly = p->is_readonly;
+				item.has_default = static_cast<bool>( p->default_value );
+				list.push_back( std::move( item ) );
+			}
+		} else if( r.query == "overloads" ) {
+			if( r.target.bound ) {
+				// The name is one of a class's member functions
+				for( auto const *f : r.target.func_decls ) {
+					if( not is_excluded( *f ) ) {
+						add_function( f, f->name, r.target.owner_class );
+					}
+				}
+			} else {
+				auto const *id = dynamic_cast<ASTNodeIdentifier const *>( r.params[0].get( ) );
+				fail_if( not id, "std.refl.overloads needs the name of a FUNCTION, or an item from "
+				                 "std.refl.member_functions" );
+				auto const name = function_alias( id->identifier_name );
+				for( auto const &c : callables ) {
+					if( c.name == name and not c.is_operator and not is_hidden( *c.function ) and
+					    not is_instance( *c.function ) and not is_excluded( *c.function ) ) {
+						add_function( c.function, c.name, nullptr );
+					}
+				}
+				fail_if( list.empty( ), std::format( "std.refl.overloads: there is no FUNCTION {}", name ) );
+			}
+		} else {
+			auto const t = resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
+			auto *ci = class_of( t );
+			fail_if( not ci or is_array( t ) or is_fixed_array( t ),
+			         std::format( "std.refl.{} needs a CLASS, not {}", r.query, type_name( t ) ) );
+			ensure_members( *ci );
+			bool const inside = r.query == "all_constructors" or ( ctx and ctx->function->owner == ci->decl );
+			for( auto const *f : ci->constructors ) {
+				if( ( inside or f->access != Access::Private ) and not is_excluded( *f ) ) {
+					add_function( f, ci->decl->name, ci->decl );
+				}
+			}
+		}
+		try {
+			return ast::unroll_members( fe, list, kind );
+		} catch( impl::compile_error const &e ) {
 			fail( e.message );
 		}
 	}

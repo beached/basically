@@ -899,6 +899,15 @@ namespace daw::basically::check::detail {
 		/// as a copy of its body for each item that can be used here
 		[[nodiscard]] ASTNodePtr unroll_reflection( ASTNodeStatementLoopForEach const &fe,
 		                                            ASTNodeExpressionReflection &r );
+		/// The function a std.refl query about one is for
+		[[nodiscard]] ASTNodeStatementFunctionUser &
+		reflected_function( ASTNodeExpressionReflection const &r ) const;
+		/// A reflected function's result type, or null when it has none
+		[[nodiscard]] TypePtr reflected_result( ASTNodeStatementFunctionUser &f );
+		/// A FOREACH over std.refl.constructors( T ), std.refl.overloads( f ) or
+		/// std.refl.parameters( c )
+		[[nodiscard]] ASTNodePtr unroll_functions( ASTNodeStatementLoopForEach const &fe,
+		                                           ASTNodeExpressionReflection &r );
 		[[nodiscard]] static bool is_any( TypePtr t );
 		/// The CATCH an Any expression names
 		[[nodiscard]] static ASTNode const *any_variable( ASTNodeExpression const &e );

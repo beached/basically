@@ -1237,7 +1237,9 @@ namespace daw::basically::check::detail {
 					    r and ( r->query == "members" or r->query == "all_members" or
 					            r->query == "member_functions" or r->query == "all_member_functions" or
 					            r->query == "enumerators" or r->query == "alternatives" or
-					            r->query == "annotations" ) ) {
+					            r->query == "annotations" or r->query == "constructors" or
+					            r->query == "all_constructors" or r->query == "overloads" or
+					            r->query == "parameters" ) ) {
 						// Copies of the body, one per member, replace the loop
 						auto copies = unroll_reflection( *fe, *r );
 						copies->line = item->line;

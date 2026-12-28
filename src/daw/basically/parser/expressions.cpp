@@ -133,7 +133,10 @@ namespace daw::basically::parser::detail {
 		  { "is_instantiation_of", 2, false }, { "evaluate", 1, false },        { "can_evaluate", 1, false },
 		  { "value", 1, true },                { "copyable", 1, true },         { "bits", 1, true },
 		  { "sizeof", 1, false },              { "alignof", 1, false },         { "sendable", 1, true },
-		  { "isreadonly", 1, false },          { "isprivate", 1, false } };
+		  { "isreadonly", 1, false },          { "isprivate", 1, false },       { "constructors", 1, true },
+		  { "all_constructors", 1, true },     { "overloads", 1, false },       { "parameters", 1, false },
+		  { "parameter_count", 1, false },     { "result_type", 1, false },     { "has_result", 1, false },
+		  { "ismutable", 1, false },           { "has_default", 1, false },     { "has_type", 1, false } };
 		auto const *q = std::find_if( std::begin( queries ), std::end( queries ),
 		                              [&]( known const &k ) { return k.name == query; } );
 		daw_fail_if( q == std::end( queries ),
@@ -143,7 +146,9 @@ namespace daw::basically::parser::detail {
 		                          "underlying_type, annotations, has_annotation, annotation, "
 		                          "elementtype, rank, extent, isfixedarray, bits, sizeof, alignof, isclass, isunion, "
 		                          "isvariant, alternatives, alternative_count, has_payload, is_alternative, payload, make_alternative, "
-		                          "isenum, is_instantiation_of, isreadonly, isprivate, copyable, sendable, valid, value, evaluate and can_evaluate",
+		                          "isenum, is_instantiation_of, isreadonly, isprivate, copyable, sendable, constructors, "
+		                          "all_constructors, overloads, parameters, parameter_count, result_type, has_result, "
+		                          "ismutable, has_default, has_type, valid, value, evaluate and can_evaluate",
 		                          query ) );
 		auto args = daw::vector<ast::ASTNodeExpressionPtr>( );
 		if( query == "annotations" or query == "has_annotation" or query == "annotation" ) {
@@ -304,7 +309,8 @@ namespace daw::basically::parser::detail {
 		auto const next = lex_parts[n + 1].type;
 		if( next == LexTypes::LeftBracket ) {
 			return not is_word( lex_parts[n + 2], "OF" ) and lex_parts[n].part != "typeof" and
-			       lex_parts[n].part != "elementtype" and lex_parts[n].part != "underlying_type";
+			       lex_parts[n].part != "elementtype" and lex_parts[n].part != "underlying_type" and
+			       lex_parts[n].part != "result_type";
 		}
 		return next != LexTypes::Comma and next != LexTypes::RightBracket and
 		       next != LexTypes::LeftSquareBracket and next != LexTypes::EndOfLine;
@@ -389,9 +395,10 @@ namespace daw::basically::parser::detail {
 		auto computed = ast::ASTNodeExpressionReflectionPtr( );
 		if( name.starts_with( reflection_prefix ) and lex_parts[0].type == LexTypes::LeftBracket ) {
 			auto const query = name.substr( reflection_prefix.size( ) );
-			daw_fail_if( query != "typeof" and query != "elementtype" and query != "underlying_type",
-			             std::format( "{} is not a type.  std.refl.typeof, std.refl.elementtype and "
-			                          "std.refl.underlying_type give types",
+			daw_fail_if( query != "typeof" and query != "elementtype" and query != "underlying_type" and
+			               query != "result_type",
+			             std::format( "{} is not a type.  std.refl.typeof, std.refl.elementtype, "
+			                          "std.refl.underlying_type and std.refl.result_type give types",
 			                          name ) );
 			computed = parse_reflection( lex_parts, state, query );
 			name += "( ... )";
@@ -643,7 +650,8 @@ namespace daw::basically::parser::detail {
 			    lex_parts[0].type == LexTypes::LeftBracket ) {
 				auto const query = name.substr( reflection_prefix.size( ) );
 				auto result = parse_reflection( lex_parts, state, query );
-				if( ( query == "typeof" or query == "elementtype" or query == "underlying_type" ) and
+				if( ( query == "typeof" or query == "elementtype" or query == "underlying_type" or
+				      query == "result_type" ) and
 				    starts_array_type( lex_parts ) ) {
 					auto type = daw::make_unique<ast::ASTNodeExpressionTypeName>( name + "( ... )" );
 					type->computed = std::move( result );

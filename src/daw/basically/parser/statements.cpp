@@ -476,7 +476,8 @@ namespace daw::basically::parser::detail {
 					    lex_parts[1].type == LexTypes::LeftSquareBracket and
 					    ( lex_parts[2].type == LexTypes::RightSquareBracket or
 					      lex_parts[2].type == LexTypes::Comma ) ) or
-					  query == "typeof" or query == "elementtype" or query == "underlying_type";
+					  query == "typeof" or query == "elementtype" or query == "underlying_type" or
+					  query == "result_type";
 					auto first = ast::ASTNodeExpressionPtr( );
 					// CASE V.Alt( x mutable ) is not an expression.  CASE V.Alt( x ) reads
 					// as a call, which the checking pass takes apart for a VARIANT

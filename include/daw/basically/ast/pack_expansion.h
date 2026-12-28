@@ -26,7 +26,9 @@ namespace daw::basically::ast {
 		variables,
 		functions,
 		enumerators,
-		alternatives
+		alternatives,
+		signatures,
+		parameters
 	};
 
 	/// A member or enumerator that a FOREACH over std.refl.members,
@@ -47,6 +49,11 @@ namespace daw::basically::ast {
 		bool allow_private = false;
 		/// True for a unit alternative (no payload type) in std.refl.alternatives
 		bool is_unit_alternative = false;
+		/// For a parameter from std.refl.parameters.  A generic one has no type
+		bool has_type = true;
+		bool is_mutable = false;
+		bool is_readonly = false;
+		bool has_default = false;
 		/// Underlying declaration for annotation queries
 		annotation_target target{ };
 	};
@@ -97,8 +104,8 @@ namespace daw::basically::ast {
 		ASTNodeExpression const *annotation = nullptr;
 	};
 
-	/// A FOREACH over std.refl.members( T ), std.refl.member_functions( T ) or
-	/// std.refl.enumerators( E ), as a copy of its body for each item, in order
+	/// A FOREACH over std.refl.members( T ), std.refl.member_functions( T ),
+	/// std.refl.enumerators( E ), std.refl.constructors( T ) and the like, as a copy of its body for each item, in order
 	[[nodiscard]] daw::unique_ptr<ASTNodeBlock> unroll_members( ASTNodeStatementLoopForEach const &loop,
 	                                                            std::vector<reflected_member> const &list,
 	                                                            member_loop_kind kind );
