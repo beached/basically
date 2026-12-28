@@ -2990,6 +2990,136 @@ namespace std
 			return std.numeric.__WriteIntHandle( target, capacity, Int128.from_wrapped( negated ), 10 )
 		endfunction
 
+		' The bytes of the number in two's complement, as few as hold it with its
+		' sign, from the lowest or the highest.  Zero is one byte
+		unsafe function to_bytes_le( ) as Byte[]
+			return __ToBytes( false )
+		endfunction
+
+		unsafe function to_bytes_be( ) as Byte[]
+			return __ToBytes( true )
+		endfunction
+
+		' The number whose two's complement the bytes are, of any length.  No
+		' bytes are zero
+		unsafe function from_bytes_le( bytes )
+			__FromBytes( bytes, false )
+		endfunction
+
+		unsafe function from_bytes_be( bytes )
+			__FromBytes( bytes, true )
+		endfunction
+
+		private unsafe function __ToBytes( from_highest as Boolean ) as Byte[]
+			readonly var size = __Size( )
+			' How many bits there are below the sign
+			var bits = 0
+			if size > 0 then
+				readonly var top = __Limb( size - 1 )
+				bits = size * 64 - top.count_leading_zeros( ) as Int64
+				' A negative power of two fits in one bit less
+				if count < 0 and top.is_power_of_two( ) and count_trailing_zeros( ) = bits - 1 then
+					bits -= 1
+				endif
+			endif
+			readonly var length = bits / 8 + 1
+			var result = Byte[length]
+			var borrow = 1u
+			var limb = 0u
+			for i = 0 to length
+				if i % 8 = 0 then
+					limb = 0u
+					if i / 8 < size then
+						limb = __Limb( i / 8 )
+					endif
+					' -magnitude is !( magnitude - 1 )
+					if count < 0 then
+						readonly var magnitude = limb
+						limb = !( magnitude.sub_wrapped( borrow ) )
+						if magnitude >= borrow then
+							borrow = 0u
+						endif
+					endif
+				endif
+				var at = i
+				if from_highest then
+					at = length - 1 - i
+				endif
+				result[at] = UInt8.from_wrapped( limb >> ( 8 * ( i % 8 ) ) ) as Byte
+			next
+			return result
+		endfunction
+
+		private unsafe function __FromBytes( bytes, from_highest as Boolean )
+			readonly var length = bytes.size( )
+			var minus = false
+			if length > 0 then
+				var highest = length - 1
+				if from_highest then
+					highest = 0
+				endif
+				minus = ( bytes[highest] as UInt8 ) >= ( 128 as UInt8 )
+			endif
+			' Two limbs need nothing allocated
+			var small as UInt64[const 2]
+			var limbs as UInt64[]
+			readonly var size = ( length + 7 ) / 8
+			if size > 2 then
+				limbs = UInt64[size]
+			endif
+			var limb = 0u
+			' A negative number has ones above its highest byte
+			if minus then
+				limb = UInt64.Max
+			endif
+			var i = size * 8 - 1
+			while i >= 0
+				if i < length then
+					var at = i
+					if from_highest then
+						at = length - 1 - i
+					endif
+					limb = ( limb << 8 ) | ( bytes[at] as UInt8 ) as UInt64
+				endif
+				if i % 8 = 0 then
+					if size > 2 then
+						limbs[i / 8] = limb
+					else
+						small[i / 8] = limb
+					endif
+					limb = 0u
+					if minus then
+						limb = UInt64.Max
+					endif
+				endif
+				i -= 1
+			wend
+			if size > 2 then
+				__SetBits( limbs.mutable_view( ), minus )
+			else
+				__SetBits( small.mutable_view( 0, size ), minus )
+			endif
+		endfunction
+
+		' Makes this the number whose two's complement bits are, which it changes
+		private unsafe function __SetBits( bits as MutableView( of UInt64[] ), minus as Boolean )
+			if minus then
+				__BigNegateBits( bits )
+			endif
+			var used = bits.size( )
+			while used > 0
+				if bits[used - 1] <> 0u then
+					break
+				endif
+				used -= 1
+			wend
+			if room <> 0 then
+				__Free( store.heap.data( ) )
+				room = 0
+			endif
+			__Finish( bits.__Data( ), used, minus )
+		endfunction
+
 		' Equal numbers have equal hashes, so a BigInt can be a key
 		unsafe function hash( ) as UInt64
 			return std.hash( std.hash( std.sys.view( UInt64, __Data( ), __Size( ) ) ), count < 0 )

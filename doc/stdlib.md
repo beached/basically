@@ -384,6 +384,14 @@ var n = std.BigInt( )
 var result = std.numeric.from_chars( text, n, 0, 1000000 )
 ```
 
+For binary formats, `n.to_bytes_le( )` and `n.to_bytes_be( )` give the number in two's complement as a `Byte[]`, from the lowest byte or the highest, with as few bytes as hold it and its sign.  Zero is one byte.  `n.from_bytes_le( bytes )` and `n.from_bytes_be( bytes )` make `n` the number that bytes of any length hold; no bytes are zero:
+
+```basic
+var bytes = std.BigInt( -129 ).to_bytes_le( )    ' 7f ff
+var n = std.BigInt( )
+n.from_bytes_le( bytes )                         ' -129
+```
+
 ### Files
 Files are written in the prelude on C's `FILE *`, in the namespace `std.io`, e.g. `std.io.read_text( path )`, or `io.read_text( path )` after `alias io = std.io`.  A file is a `std.io.File` object, which closes it when it ends.  It holds a `Handle`, so it can be moved, e.g. returned or passed `mutable`, but not copied
 
