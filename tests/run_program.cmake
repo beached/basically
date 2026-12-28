@@ -95,7 +95,11 @@ else()
 	# A trap kills lli with a signal.  Without this, lli spends seconds
 	# symbolizing a stack trace of itself
 	# Programs that use Unicode call utf8proc, and some call the runtime library
-	execute_process( COMMAND env LLVM_DISABLE_SYMBOLIZATION=1 "${LLI}" "--dlopen=${UTF8PROC}" "--dlopen=${RUNTIME}" "--dlopen=${TEST_LIB}" "${output}"
+	# Detached tasks can still be running when main returns, and lli then frees
+	# their code.  lli_entry.ll exits from the program instead, as a native one
+	# does
+	execute_process( COMMAND env LLVM_DISABLE_SYMBOLIZATION=1 "${LLI}" "--dlopen=${UTF8PROC}" "--dlopen=${RUNTIME}" "--dlopen=${TEST_LIB}"
+	                         "--extra-module=${CMAKE_CURRENT_LIST_DIR}/lli_entry.ll" --entry-function=lli_entry "${output}"
 	                 RESULT_VARIABLE run_result
 	                 OUTPUT_VARIABLE run_output
 	                 ERROR_VARIABLE run_errors )
