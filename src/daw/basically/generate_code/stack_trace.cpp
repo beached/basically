@@ -129,7 +129,7 @@ namespace daw::basically::compile {
 				auto *block = llvm::BasicBlock::Create( ctx, "trace", error_trace );
 				sw->addCase( builder.getInt64( tag_of( t ) ), block );
 				builder.SetInsertPoint( block );
-				auto *value = error_value( error );
+				auto *value = error_value( error, t );
 				if( is_stack_trace( t ) ) {
 					add( t, value );
 				} else {

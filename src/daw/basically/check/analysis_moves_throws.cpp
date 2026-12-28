@@ -557,6 +557,8 @@ namespace daw::basically::check::detail {
 		if( auto const *t = dynamic_cast<ASTNodeStatementTry const *>( n ); t ) {
 			auto remaining = type_set( );
 			throws_of( t->body.get( ), remaining, walk );
+			auto &sets = prog.tries[t];
+			sets.body = remaining;
 			for( auto const &c : t->catches ) {
 				if( c->checked_type ) {
 					remaining.erase( c->checked_type );
@@ -564,6 +566,7 @@ namespace daw::basically::check::detail {
 					prog.caught[c.get( )] = std::exchange( remaining, { } );
 				}
 			}
+			sets.uncaught = remaining;
 			out.insert( remaining.begin( ), remaining.end( ) );
 			for( auto const &c : t->catches ) {
 				throws_of( c->body.get( ), out, walk );

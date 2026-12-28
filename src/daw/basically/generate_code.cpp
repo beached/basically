@@ -73,7 +73,7 @@ namespace daw::basically::compile {
 					if( not method ) {
 						return;
 					}
-					auto *text = state.call_with( *method, { }, state.error_value( slot ), nullptr );
+					auto *text = state.call_with( *method, { }, state.error_value( slot, t ), nullptr );
 					auto const units = state.units_of( text );
 					auto *size = b.getInt64( before.size( ) );
 					write_error( state, state.text_constant( before ),
@@ -340,7 +340,10 @@ namespace daw::basically::compile {
 		push_scope( );
 		// An error that is not caught ends the evaluation
 		auto *uncaught = llvm::BasicBlock::Create( ctx, "uncaught", entry );
-		try_targets.push_back( { scopes.size( ), uncaught } );
+		auto const payload = error_payload( );
+		auto *slot = create_local( error_type( payload ), "error" );
+		llvm::cast<llvm::AllocaInst>( slot )->setAlignment( llvm::Align( 16 ) );
+		try_targets.push_back( { scopes.size( ), uncaught, slot, payload } );
 		auto const t = e.checked_type;
 		auto *place = create_local( llvm_type( t ), "value" );
 		if( check::is_object( t ) ) {
@@ -772,7 +775,7 @@ namespace daw::basically::compile {
 			}
 			if( state.can_throw( *f ) ) {
 				fn->addParamAttr( arg, llvm::Attribute::NoAlias );
-				mark_object_ptr( arg, state.error_type( ), true );
+				mark_object_ptr( arg, state.error_type( state.error_payload( *f ) ), true );
 			}
 			if( result->isIntegerTy( ) or result->isFloatingPointTy( ) ) {
 				fn->addRetAttr( llvm::Attribute::NoUndef );

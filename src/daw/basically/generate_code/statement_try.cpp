@@ -16,36 +16,82 @@ namespace daw::basically::ast {
 	ASTNodeStatementThrow::generate_code( compile::generate_code_state &state ) const {
 		auto &b = state.builder;
 		auto *slot = state.current_error_slot( );
-		auto *thrown = state.error_value( slot );
+		// Puts a value that is already made into the slot, or its heap block
+		auto const put = [&]( check::TypePtr t, llvm::Value *made ) {
+			if( state.is_boxed_error( t ) ) {
+				b.CreateStore( made, state.error_storage( slot ) );
+			} else if( check::is_object( t ) ) {
+				state.move_object( t, state.error_storage( slot ), made );
+			} else {
+				b.CreateStore( made, state.error_storage( slot ) );
+			}
+			b.CreateStore( b.getInt64( state.tag_of( t ) ), state.error_tag( slot ) );
+		};
+		// A large value goes into a new block
+		auto const boxed = [&]( check::TypePtr t, llvm::Value *value_or_object ) {
+			auto *block = state.new_error_block( t );
+			if( check::is_object( t ) ) {
+				state.move_object( t, block, value_or_object );
+			} else {
+				b.CreateStore( value_or_object, block );
+			}
+			put( t, block );
+		};
 		if( value and not rethrows ) {
 			auto const t = value->checked_type;
-			if( check::is_object( t ) ) {
-				// Made aside first, as making it can throw into the slot too, then
-				// its bytes are moved in
+			if( not check::is_object( t ) ) {
+				auto *given = state.generate_as( *value, t );
+				if( state.is_boxed_error( t ) ) {
+					boxed( t, given );
+				} else {
+					put( t, given );
+				}
+			} else if( state.is_boxed_error( t ) ) {
+				// Made in its block, which is freed if making it fails
+				auto *block = state.new_error_block( t );
+				if( auto *moved = state.take_moved( *value ); moved ) {
+					state.move_object( t, block, moved );
+				} else {
+					auto pending = compile::cleanup{ block, nullptr, nullptr };
+					pending.free_block = true;
+					state.temporaries.push_back( std::move( pending ) );
+					state.generate_into( *value, block );
+					state.temporaries.pop_back( );
+				}
+				put( t, block );
+			} else {
+				// Made aside first, as making it can throw, then its bytes are
+				// moved in
 				auto *made = state.create_local( state.llvm_type( t ), "thrown" );
 				if( auto *moved = state.take_moved( *value ); moved ) {
 					state.move_object( t, made, moved );
 				} else {
 					state.generate_into( *value, made );
 				}
-				state.move_object( t, thrown, made );
-			} else {
-				b.CreateStore( state.generate_as( *value, t ), thrown );
+				put( t, made );
 			}
-			b.CreateStore( b.getInt64( state.tag_of( t ) ), state.error_tag( slot ) );
 		} else {
 			// The CATCH's error, which it no longer holds
 			auto const *c = rethrows;
 			auto *held = state.storage.at( c );
-			if( not c->checked_type ) {
-				b.CreateMemCpy( slot, llvm::Align( 16 ), held, llvm::Align( 16 ),
-				                llvm::ConstantExpr::getSizeOf( state.error_type( ) ) );
-			} else if( check::is_object( c->checked_type ) ) {
-				state.move_object( c->checked_type, thrown, held );
-				b.CreateStore( b.getInt64( state.tag_of( c->checked_type ) ), state.error_tag( slot ) );
+			auto const t = c->checked_type;
+			if( not t ) {
+				b.CreateMemCpy( slot, llvm::Align( 8 ), held, llvm::Align( 8 ),
+				                llvm::ConstantExpr::getSizeOf(
+				                  state.error_type( state.error_payload( state.prog->caught.at( c ) ) ) ) );
+			} else if( check::is_object( t ) ) {
+				put( t, held );
+				if( auto it = state.error_blocks.find( c ); it != state.error_blocks.end( ) ) {
+					// The slot owns the block again
+					b.CreateStore( b.getFalse( ), it->second );
+				}
 			} else {
-				b.CreateStore( b.CreateLoad( state.llvm_type( c->checked_type ), held ), thrown );
-				b.CreateStore( b.getInt64( state.tag_of( c->checked_type ) ), state.error_tag( slot ) );
+				auto *given = b.CreateLoad( state.llvm_type( t ), held );
+				if( state.is_boxed_error( t ) ) {
+					boxed( t, given );
+				} else {
+					put( t, given );
+				}
 			}
 			state.set_holds( c, false );
 		}
@@ -69,7 +115,16 @@ namespace daw::basically::ast {
 		}
 		auto *handler = llvm::BasicBlock::Create( state.ctx, "catch", f );
 		auto *done = llvm::BasicBlock::Create( state.ctx, "try.done", f );
-		state.try_targets.push_back( { state.scopes.size( ), handler } );
+		// Absent when the program throws nothing
+		auto sets = check::try_throws{ };
+		if( auto it = state.prog->tries.find( this ); it != state.prog->tries.end( ) ) {
+			sets = it->second;
+		}
+		auto const payload = state.error_payload( sets.body );
+		auto *slot = state.create_local( state.error_type( payload ), "error" );
+		llvm::cast<llvm::AllocaInst>( slot )->setAlignment( llvm::Align( 16 ) );
+		b.CreateLifetimeStart( slot );
+		state.try_targets.push_back( { state.scopes.size( ), handler, slot, payload } );
 		(void)body->generate_code( state );
 		state.try_targets.pop_back( );
 		if( not state.block_terminated( ) ) {
@@ -81,15 +136,12 @@ namespace daw::basically::ast {
 			// Nothing in it can throw
 			b.CreateUnreachable( );
 		} else {
-			auto *slot = state.current_error_slot( );
-			auto *thrown = state.error_value( slot );
 			auto *tag = b.CreateLoad( b.getInt64Ty( ), state.error_tag( slot ) );
 			bool caught_all = false;
 			for( auto const &c : catches ) {
 				auto const t = c->checked_type;
-				auto const &types = state.prog->thrown_types;
-				if( t and std::find( types.begin( ), types.end( ), t ) == types.end( ) ) {
-					// Nothing throws it
+				if( t and not sets.body.contains( t ) ) {
+					// Nothing in the TRY throws it
 					continue;
 				}
 				auto *next = llvm::BasicBlock::Create( state.ctx, "catch.next", f );
@@ -105,20 +157,37 @@ namespace daw::basically::ast {
 				b.CreateStore( b.getTrue( ), flag );
 				state.drop_flags[c.get( )] = flag;
 				if( not t ) {
-					held = state.create_local( state.error_type( ), "caught" );
+					auto *type = state.error_type( state.error_payload( state.prog->caught.at( c.get( ) ) ) );
+					held = state.create_local( type, "caught" );
 					llvm::cast<llvm::AllocaInst>( held )->setAlignment( llvm::Align( 16 ) );
 					b.CreateMemCpy( held, llvm::Align( 16 ), slot, llvm::Align( 16 ),
-					                llvm::ConstantExpr::getSizeOf( state.error_type( ) ) );
+					                llvm::ConstantExpr::getSizeOf( type ) );
 					auto cl = compile::cleanup{ held, nullptr, c.get( ) };
 					cl.error_value = true;
 					cl.flag = flag;
 					state.scopes.back( ).push_back( std::move( cl ) );
+				} else if( check::is_object( t ) and state.is_boxed_error( t ) ) {
+					// The CATCH takes the block.  It is freed even when the object is
+					// moved out of it
+					held = state.error_value( slot, t );
+					auto *owns = state.create_local( b.getInt1Ty( ), "owns.block" );
+					b.CreateStore( b.getTrue( ), owns );
+					state.error_blocks[c.get( )] = owns;
+					auto cl = compile::cleanup{ held, nullptr, nullptr };
+					cl.free_block = true;
+					cl.flag = owns;
+					state.scopes.back( ).push_back( std::move( cl ) );
+					state.add_cleanup( held, t, c.get( ) );
 				} else {
 					held = state.create_local( state.llvm_type( t ), "caught" );
+					auto *thrown = state.error_value( slot, t );
 					if( check::is_object( t ) ) {
 						state.move_object( t, held, thrown );
 					} else {
 						b.CreateStore( b.CreateLoad( state.llvm_type( t ), thrown ), held );
+						if( state.is_boxed_error( t ) ) {
+							state.free_boxed( thrown );
+						}
 					}
 					state.add_cleanup( held, t, c.get( ) );
 				}
@@ -140,18 +209,24 @@ namespace daw::basically::ast {
 				}
 			}
 			if( not caught_all ) {
-				if( state.try_targets.empty( ) and not state.can_throw( *state.current_function ) ) {
+				if( sets.uncaught.empty( ) ) {
 					// The checking pass found that the CATCH blocks are for everything
 					// that can reach them
 					b.CreateUnreachable( );
 				} else {
-					// No CATCH is for it, so it goes on, through the FINALLY
+					// No CATCH is for it, so it goes on to the slot outside, through
+					// the FINALLY.  That only has room for what can get this far
+					auto *outer = state.current_error_slot( );
+					auto *type = state.error_type( std::min( payload, state.current_error_payload( ) ) );
+					b.CreateMemCpy( outer, llvm::Align( 8 ), slot, llvm::Align( 8 ),
+					                llvm::ConstantExpr::getSizeOf( type ) );
 					state.propagate( );
 				}
 			}
 		}
 
 		b.SetInsertPoint( done );
+		b.CreateLifetimeEnd( slot );
 		if( finally_body ) {
 			state.emit_cleanups( outer_depth );
 			state.pop_scope( );

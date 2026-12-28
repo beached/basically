@@ -957,7 +957,7 @@ namespace daw::basically::ast {
 		/// The start of a task's block: the error it threw, whose tag is 0 for
 		/// none, and its result.  The callable is after them
 		[[nodiscard]] llvm::StructType *task_outcome( compile::generate_code_state &state, check::TypePtr result ) {
-			return llvm::StructType::get( state.ctx, { state.error_type( ), state.llvm_type( result ) } );
+			return llvm::StructType::get( state.ctx, { state.error_type( state.error_payload( ) ), state.llvm_type( result ) } );
 		}
 
 		/// The function the runtime library calls for a task.  Its second argument
@@ -1061,7 +1061,7 @@ namespace daw::basically::ast {
 			auto *from = state.storage.at( &param );
 			auto const callable = ci.maybe->checked_type;
 			auto *block_type = llvm::StructType::get(
-			  state.ctx, { state.error_type( ), state.llvm_type( adapter.checked_result_type ),
+			  state.ctx, { state.error_type( state.error_payload( ) ), state.llvm_type( adapter.checked_result_type ),
 			               state.llvm_type( callable ) } );
 			auto const *outcome = state.module->getDataLayout( ).getStructLayout(
 			  task_outcome( state, adapter.checked_result_type ) );
@@ -1117,7 +1117,7 @@ namespace daw::basically::ast {
 				                ok );
 				b.SetInsertPoint( failed );
 				b.CreateMemCpy( state.current_error_slot( ), llvm::Align( 8 ), error, llvm::Align( 8 ),
-				                llvm::ConstantExpr::getSizeOf( state.error_type( ) ) );
+				                llvm::ConstantExpr::getSizeOf( state.error_type( state.error_payload( f ) ) ) );
 				b.CreateCall( free_task, { task } );
 				state.give_error( );
 				b.SetInsertPoint( ok );

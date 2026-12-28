@@ -133,6 +133,13 @@ namespace daw::basically::check {
 		bool is_ascii = false;
 	};
 
+	/// The types that can be thrown in a TRY's body, and those of them that none
+	/// of its CATCH blocks are for
+	struct try_throws {
+		std::set<TypePtr> body{ };
+		std::set<TypePtr> uncaught{ };
+	};
+
 	struct program {
 		/// While working out a CONST during checking: the classes whose members
 		/// are still being checked, which code generation leaves out
@@ -206,6 +213,8 @@ namespace daw::basically::check {
 		std::map<ast::ASTNode const *, std::set<TypePtr>> throws{ };
 		/// For each CATCH that catches anything, the types that can reach it
 		std::map<ast::ASTNode const *, std::set<TypePtr>> caught{ };
+		/// For each TRY, what its error slot has to hold, and what leaves it uncaught
+		std::map<ast::ASTNode const *, try_throws> tries{ };
 		/// The entry point.  Null when the source has no Main and is a library
 		ast::ASTNodeStatementFunctionUser const *main = nullptr;
 		/// EXPORT FUNCTIONs of this compilation unit, in declaration order

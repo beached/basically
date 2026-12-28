@@ -73,6 +73,11 @@ namespace {
 		     "  -O0 -O1 -O2 -O3 -Os -Oz\n"
 		     "                      how much to optimize; the default is -O0\n"
 		     "  -fno-inline         prevents inlining of user functions\n"
+		     "  -fstack-clash-protection, -fno-stack-clash-protection\n"
+		     "                      whether a function with a large frame touches each\n"
+		     "                      page of it, so that running out of stack cannot\n"
+		     "                      write past the guard page into other memory; the\n"
+		     "                      default is to\n"
 		     "  -ftrapv, -fwrapv    whether integer arithmetic that overflows stops the\n"
 		     "                      program or wraps; the default is to stop it with\n"
 		     "                      -O0 and to wrap otherwise.  -fno-trapv is -fwrapv\n"
@@ -359,6 +364,10 @@ int main( int argc, char **argv ) {
 			options.verbose_asm = true;
 		} else if( arg == "-fno-verbose-asm" ) {
 			options.verbose_asm = false;
+		} else if( arg == "-fstack-clash-protection" ) {
+			options.stack_probes = true;
+		} else if( arg == "-fno-stack-clash-protection" ) {
+			options.stack_probes = false;
 		} else if( arg == "-fno-inline" ) {
 			compile_options.no_inline = true;
 		} else if( arg == "-ftrapv" ) {

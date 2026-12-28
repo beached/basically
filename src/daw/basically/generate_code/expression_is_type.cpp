@@ -25,9 +25,9 @@ namespace daw::basically::ast {
 		}
 		if( any_variable ) {
 			auto &b = state.builder;
-			auto const &types = state.prog->thrown_types;
-			if( std::find( types.begin( ), types.end( ), tested ) == types.end( ) ) {
-				// Nothing throws it
+			auto const reaching = state.prog->caught.find( any_variable );
+			if( reaching == state.prog->caught.end( ) or not reaching->second.contains( tested ) ) {
+				// Nothing that reaches the CATCH throws it
 				return b.getFalse( );
 			}
 			auto *tag = b.CreateLoad( b.getInt64Ty( ), state.error_tag( state.storage.at( any_variable ) ) );

@@ -25,34 +25,68 @@
 #include <string>
 
 namespace daw::basically::compile {
-	llvm::StructType *generate_code_state::error_type( ) {
-		if( error_struct ) {
-			return error_struct;
+	namespace {
+		// Sizes come from the default layout, where pointers are at most 64 bits,
+		// so that they are big enough on any target
+		[[nodiscard]] std::uint64_t value_size( llvm::Type *t ) {
+			return llvm::DataLayout( "" ).getTypeAllocSize( t ).getFixedValue( );
 		}
-		// Big enough for any thrown type on any target: pointers are at most 64
-		// bits, which the default layout has
-		auto const layout = llvm::DataLayout( "" );
-		std::uint64_t size = 8;
-		for( auto const t : prog->thrown_types ) {
-			size = std::max<std::uint64_t>( size, layout.getTypeAllocSize( llvm_type( t ) ) );
+	} // namespace
+
+	bool generate_code_state::is_boxed_error( check::TypePtr t ) {
+		return value_size( llvm_type( t ) ) > error_inline_limit or type_align( t ) > 16;
+	}
+
+	std::uint64_t generate_code_state::error_payload( std::set<check::TypePtr> const &types ) {
+		std::uint64_t result = 8;
+		for( auto const t : types ) {
+			if( not is_boxed_error( t ) ) {
+				result = std::max( result, value_size( llvm_type( t ) ) );
+			}
 		}
-		auto *i64 = llvm::Type::getInt64Ty( ctx );
-		error_struct = llvm::StructType::create(
-		  ctx, { i64, i64, llvm::ArrayType::get( llvm::Type::getInt8Ty( ctx ), size ) }, "Error" );
-		return error_struct;
+		return result;
+	}
+
+	std::uint64_t generate_code_state::error_payload( ) {
+		return error_payload( std::set<check::TypePtr>( prog->thrown_types.begin( ), prog->thrown_types.end( ) ) );
+	}
+
+	std::uint64_t generate_code_state::error_payload( ast::ASTNodeStatementFunctionUser const &f ) {
+		auto const it = prog->throws.find( &f );
+		return it == prog->throws.end( ) ? 8 : error_payload( it->second );
+	}
+
+	llvm::StructType *generate_code_state::error_type( std::uint64_t payload ) {
+		auto &result = error_structs[payload];
+		if( not result ) {
+			auto *i64 = llvm::Type::getInt64Ty( ctx );
+			result = llvm::StructType::create(
+			  ctx, { i64, i64, llvm::ArrayType::get( llvm::Type::getInt8Ty( ctx ), payload ) }, "Error" );
+		}
+		return result;
 	}
 
 	bool generate_code_state::can_throw( ast::ASTNodeStatementFunctionUser const &f ) const {
 		return prog->throws.contains( &f );
 	}
 
+	std::uint64_t generate_code_state::current_error_payload( ) {
+		if( not try_targets.empty( ) ) {
+			return try_targets.back( ).payload;
+		}
+		// Without a function this is main, which reports what Main throws
+		return error_payload( current_function ? *current_function : *prog->main );
+	}
+
 	llvm::Value *generate_code_state::current_error_slot( ) {
+		if( not try_targets.empty( ) ) {
+			return try_targets.back( ).slot;
+		}
 		if( not error_slot ) {
-			// A function that cannot throw, but calls one inside a TRY
 			auto *f = builder.GetInsertBlock( )->getParent( );
 			auto &entry = f->getEntryBlock( );
 			auto entry_builder = llvm::IRBuilder<>( &entry, entry.begin( ) );
-			auto *slot = entry_builder.CreateAlloca( error_type( ), nullptr, "error" );
+			auto *slot = entry_builder.CreateAlloca( error_type( current_error_payload( ) ), nullptr, "error" );
 			slot->setAlignment( llvm::Align( 16 ) );
 			error_slot = slot;
 		}
@@ -63,8 +97,22 @@ namespace daw::basically::compile {
 		return builder.CreateStructGEP( error_type( ), slot, 0, "tag" );
 	}
 
-	llvm::Value *generate_code_state::error_value( llvm::Value *slot ) {
+	llvm::Value *generate_code_state::error_storage( llvm::Value *slot ) {
 		return builder.CreateStructGEP( error_type( ), slot, 2, "thrown" );
+	}
+
+	llvm::Value *generate_code_state::error_value( llvm::Value *slot, check::TypePtr t ) {
+		auto *storage_address = error_storage( slot );
+		if( not is_boxed_error( t ) ) {
+			return storage_address;
+		}
+		return builder.CreateLoad( builder.getPtrTy( ), storage_address, "thrown.block" );
+	}
+
+	llvm::Value *generate_code_state::new_error_block( check::TypePtr t ) {
+		auto *block = capture_storage( t );
+		trap_if( builder.CreateIsNull( block ), "alloc.failed" );
+		return block;
 	}
 
 	unsigned generate_code_state::tag_of( check::TypePtr t ) const {
@@ -90,13 +138,19 @@ namespace daw::basically::compile {
 			auto *sw = builder.CreateSwitch( builder.CreateLoad( builder.getInt64Ty( ), error_tag( arg ) ),
 			                                 done );
 			for( auto const t : prog->thrown_types ) {
-				if( not needs_destroy( t ) ) {
+				if( not needs_destroy( t ) and not is_boxed_error( t ) ) {
 					continue;
 				}
 				auto *block = llvm::BasicBlock::Create( ctx, "destroy", error_destroy );
 				sw->addCase( builder.getInt64( tag_of( t ) ), block );
 				builder.SetInsertPoint( block );
-				destroy_object( t, error_value( arg ) );
+				auto *value = error_value( arg, t );
+				if( needs_destroy( t ) ) {
+					destroy_object( t, value );
+				}
+				if( is_boxed_error( t ) ) {
+					free_boxed( value );
+				}
 				builder.CreateBr( done );
 			}
 			builder.SetInsertPoint( done );
@@ -169,11 +223,15 @@ namespace daw::basically::compile {
 		// The temporaries made so far, which are not written back
 		for( auto n = temporaries.size( ); n > 0; --n ) {
 			auto const &c = temporaries[n - 1];
-			destroy_object( c.type, c.object );
+			if( c.free_block ) {
+				free_boxed( c.object );
+			} else {
+				destroy_object( c.type, c.object );
+			}
 		}
 		if( not try_targets.empty( ) ) {
 			auto const target = try_targets.back( );
-			emit_cleanups( target.depth, nullptr, true );
+			emit_cleanups( target.depth );
 			builder.CreateBr( target.handler );
 			return;
 		}
@@ -181,7 +239,7 @@ namespace daw::basically::compile {
 		             "Unexpected error in " +
 		               ( current_function ? mangled_name( *current_function ) : std::string( "main" ) ) +
 		               ", which cannot throw" );
-		emit_cleanups( 0, nullptr, true );
+		emit_cleanups( 0 );
 		if( current_function->is_constructor ) {
 			// The object was never made, so its destructor does not run, but its
 			// member variables were
@@ -200,7 +258,7 @@ namespace daw::basically::compile {
 	}
 
 	void generate_code_state::generate_finally( ast::ASTNodeStatementTry const &t,
-	                                            std::size_t depth, bool unwinding ) {
+	                                            std::size_t depth ) {
 		// It runs outside the TRY, so an error in it, which it catches itself,
 		// does not come back here
 		auto saved_scopes = scopes;
@@ -208,18 +266,9 @@ namespace daw::basically::compile {
 		auto saved_temporaries = std::exchange( temporaries, { } );
 		scopes.resize( depth );
 		std::erase_if( try_targets, [&]( try_target const &target ) { return target.depth > depth; } );
-		llvm::Value *kept = nullptr;
-		auto *slot = unwinding ? current_error_slot( ) : nullptr;
-		auto *size = llvm::ConstantExpr::getSizeOf( error_type( ) );
-		if( unwinding ) {
-			kept = create_local( error_type( ), "kept" );
-			llvm::cast<llvm::AllocaInst>( kept )->setAlignment( llvm::Align( 16 ) );
-			builder.CreateMemCpy( kept, llvm::Align( 16 ), slot, llvm::Align( 16 ), size );
-		}
+		// The error that is leaving stays where it is: nothing in a FINALLY can
+		// throw out of it, and its TRY blocks have their own slots
 		(void)t.finally_body->generate_code( *this );
-		if( unwinding and not block_terminated( ) ) {
-			builder.CreateMemCpy( slot, llvm::Align( 16 ), kept, llvm::Align( 16 ), size );
-		}
 		scopes = std::move( saved_scopes );
 		try_targets = std::move( saved_targets );
 		temporaries = std::move( saved_temporaries );

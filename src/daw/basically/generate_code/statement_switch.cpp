@@ -212,7 +212,7 @@ namespace daw::basically::ast {
 				b.SetInsertPoint( body );
 				if( c->narrowed ) {
 					// The error itself, which the CATCH still holds
-					state.storage[c.get( )] = state.error_value( held );
+					state.storage[c.get( )] = state.error_value( held, c->values.front( )->type );
 				}
 				(void)c->body->generate_code( state );
 				if( not state.block_terminated( ) ) {

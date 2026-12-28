@@ -53,6 +53,9 @@ namespace daw::basically::compile {
 		/// Whether -S writes LLVM's verbose assembly comments (basic blocks,
 		/// loops, spills, constant values), as with -fverbose-asm
 		bool verbose_asm = false;
+		/// Whether a function with a frame larger than a page touches each page of
+		/// it in order, so that it cannot step over the stack's guard page
+		bool stack_probes = true;
 		/// The target triple, or empty for the machine the compiler runs on
 		std::string target{ };
 		/// The CPU.  "native" is the CPU the compiler runs on, with all of its

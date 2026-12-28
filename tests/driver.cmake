@@ -79,6 +79,15 @@ endforeach()
 expect_in( attributes.ll "nounwind uwtable" )
 expect_in( hello_world.s ".cfi_startproc" )
 
+# A large frame is probed a page at a time, unless that is turned off
+expect_in( attributes.ll "\"probe-stack\"=\"inline-asm\"" )
+compile( --emit-llvm -O0 -fno-stack-clash-protection -o no_probes.ll )
+file( READ "${WORK_DIR}/no_probes.ll" content )
+string( FIND "${content}" "probe-stack" found )
+if( NOT found EQUAL -1 )
+	message( FATAL_ERROR "-fno-stack-clash-protection left stack probes" )
+endif()
+
 # No implicit zero fill before an opaque producer that promises a full write.
 execute_process( COMMAND "${COMPILER}" --emit-llvm -O3 -o promise.ll "${CMAKE_CURRENT_LIST_DIR}/driver/will_write_promise.bas"
                  WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )

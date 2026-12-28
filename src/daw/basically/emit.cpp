@@ -704,6 +704,11 @@ namespace daw::basically::compile {
 		// A foreign exception that reaches Basically code then stops the program,
 		// as it would skip destructors.  Functions defined here keep unwind tables,
 		// as clang's do, for debuggers, profilers and stack traces
+		// Windows always probes, its own way.  LLVM only knows how to probe in
+		// line for these targets, and takes the name as a function to call on
+		// others
+		bool const stack_probes = options.stack_probes and not triple.isOSWindows( ) and
+		                          ( triple.isX86( ) or triple.isAArch64( ) or triple.isRISCV( ) );
 		bool const preserve_most_ok =
 		  ( triple.isX86( ) and triple.isArch64Bit( ) ) or triple.isAArch64( );
 		auto direct_calls_only = []( llvm::Function const &fn ) {
@@ -770,6 +775,10 @@ namespace daw::basically::compile {
 				continue;
 			}
 			f.setUWTableKind( llvm::UWTableKind::Async );
+			if( stack_probes ) {
+				// As clang's -fstack-clash-protection does
+				f.addFnAttr( "probe-stack", "inline-asm" );
+			}
 			// As clang does, so that IR and objects say what they were made for
 			if( not cpu.empty( ) ) {
 				f.addFnAttr( "target-cpu", cpu );

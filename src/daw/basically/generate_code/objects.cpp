@@ -1091,14 +1091,13 @@ namespace daw::basically::compile {
 		scopes.pop_back( );
 	}
 
-	void generate_code_state::emit_cleanups( std::size_t depth, ast::ASTNode const *skip,
-	                                         bool unwinding ) {
+	void generate_code_state::emit_cleanups( std::size_t depth, ast::ASTNode const *skip ) {
 		for( auto s = scopes.size( ); s > depth; --s ) {
 			// A copy, as running a FINALLY changes the scopes for a while
 			auto const objects = scopes[s - 1];
 			for( auto it = objects.rbegin( ); it != objects.rend( ); ++it ) {
 				if( it->finally ) {
-					generate_finally( *it->finally, s - 1, unwinding );
+					generate_finally( *it->finally, s - 1 );
 					continue;
 				}
 				if( it->decl != nullptr and it->decl == skip ) {
@@ -1114,7 +1113,9 @@ namespace daw::basically::compile {
 					}
 				}
 				auto const destroy_it = [&] {
-					if( it->error_value ) {
+					if( it->free_block ) {
+						free_boxed( it->object );
+					} else if( it->error_value ) {
 						destroy_error( it->object );
 					} else {
 						destroy_object( it->type, it->object );

@@ -125,6 +125,8 @@ namespace daw::basically::compile {
 		} );
 		bool const throws = can_throw( f );
 		if( throws ) {
+			// A slot that was too small would be written past
+			daw_fail_if( error_payload( f ) > current_error_payload( ), "The error slot is too small" );
 			values.push_back( current_error_slot( ) );
 		}
 		if( passes_place( f ) ) {
