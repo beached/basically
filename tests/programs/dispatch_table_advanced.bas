@@ -201,7 +201,7 @@ function GenericAndWidening( )
 	)
 	var small = 4i32
 	var w = d_wide( 0, small, 10 )
-	std.io.println( "{} {} {}", i, f, w )
+	std.io.dumpln( " ", i, f, w )
 endfunction
 
 ' 7. Passing dispatch table to a non-escaping helper function
@@ -243,7 +243,7 @@ function ImplicitConvertAgree( op as Int64, m as Meters ) as Int64
 endfunction
 
 function Main( ) as Int32
-	std.io.println( "{} {} {} {}", StandaloneDefault( 0 ), StandaloneDefault( 1 ), StandaloneDefault( -5 ), StandaloneDefault( 99 ) )
+	std.io.dumpln( " ", StandaloneDefault( 0 ), StandaloneDefault( 1 ), StandaloneDefault( -5 ), StandaloneDefault( 99 ) )
 	var def_code = { 0u8, 1u8, 77u8 }
 	std.io.println( "{}", LoopWithDefault( def_code ) )
 	var vm as VM
@@ -255,9 +255,9 @@ function Main( ) as Int32
 	var o_code = { 0u8, 1u8, 2u8 }
 	var i_code = { 0u8, 1u8, 1u8, 2u8 }
 	std.io.println( "{}", NestedLoops( o_code, i_code ) )
-	std.io.println( "{} {}", MacroCallerA( 0 ), MacroCallerB( 1 ) )
+	std.io.dumpln( " ", MacroCallerA( 0 ), MacroCallerB( 1 ) )
 	GenericAndWidening( )
 	std.io.println( "{}", PassToHelper( ) )
-	std.io.println( "{} {}", ImplicitConvertAgree( 0, Meters( 10 ) ), ImplicitConvertAgree( 1, Meters( 10 ) ) )
+	std.io.dumpln( " ", ImplicitConvertAgree( 0, Meters( 10 ) ), ImplicitConvertAgree( 1, Meters( 10 ) ) )
 	return 0
 endfunction

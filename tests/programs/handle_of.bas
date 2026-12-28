@@ -23,10 +23,10 @@ unsafe function Main( ) as Int32
 	var s as Small
 	s.set( 1, 7 )
 	s.set( 2, 3 )
-	std.io.println( "{} {}", s.first( ), 3 )
+	std.io.dumpln( " ", s.first( ), 3 )
 	var copy = s
 	copy.set( 0, 9 )
-	s.read( function( v ) std.io.println( "{} {} {}", v[0], v[1], v[2] ) )
+	s.read( function( v ) std.io.dumpln( " ", v[0], v[1], v[2] ) )
 
 	var numbers = { 4, 5, 6 } as Int64[]
 	std.io.println( std.sys.view( Int64, std.sys.offset( std.sys.handle_of( numbers ), 8 ), 1 )[0] )

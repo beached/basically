@@ -101,23 +101,23 @@ function Basics( )
 	var a as Int64[const 4]
 	a[0] = 5
 	a[3] = 7
-	std.io.println( "{} {} {} {}", a[0], a[1], a[3], a.size( ) )
+	std.io.dumpln( " ", a[0], a[1], a[3], a.size( ) )
 	var b = a
 	b[1] = 9
-	std.io.println( "{} {} {}", Total( a ), Total( b ), Total( Squares( ) ) )
+	std.io.dumpln( " ", Total( a ), Total( b ), Total( Squares( ) ) )
 	var g = Grid( )
 	g.cells[1, 2] = 42
 	g.names[1] = "second"
 	var h = g
 	h.names[0] = "first"
 	std.io.println( "{} {} [{}] {}", g.cells[1, 2], g.names[1], g.names[0], h.names[0] )
-	std.io.println( "{} {} {} {}", g.cells.size( ), g.cells.size( 0 ), g.cells.size( 1 ), g.cells.rank( ) )
+	std.io.dumpln( " ", g.cells.size( ), g.cells.size( 0 ), g.cells.size( 1 ), g.cells.rank( ) )
 	var lit = { 1, 2, 3, 4, 5, 6 } as Int32[const 2, 3]
 	var text = ""
 	foreach v in lit
 		text = text + v as String
 	next
-	std.io.println( "{} {}", text, lit[1, 0] )
+	std.io.dumpln( " ", text, lit[1, 0] )
 	var words as String[const 3]
 	words.fill( "x" )
 	words[2] = "y"
@@ -129,7 +129,7 @@ function Basics( )
 	s.reverse( )
 	var part = s.slice( 1, 2 )
 	part.append( 100 )
-	std.io.println( "{} {} {} {} {}", s[0], part.size( ), Total( part ), std.refl.typename( s ), std.refl.rank( Int32[const 2, 3] ) )
+	std.io.dumpln( " ", s[0], part.size( ), Total( part ), std.refl.typename( s ), std.refl.rank( Int32[const 2, 3] ) )
 endfunction
 
 function Passing( )
@@ -139,17 +139,17 @@ function Passing( )
 	parts[2] = "c"
 	var kept = Keep( parts )
 	parts[0] = "changed"
-	std.io.println( "{} {}", Join( parts ), Join( kept ) )
+	std.io.dumpln( " ", Join( parts ), Join( kept ) )
 	var n as Int64[const 2]
 	n[0] = 1
-	std.io.println( "{} {}", Changed( n ), n[0] )
+	std.io.dumpln( " ", Changed( n ), n[0] )
 	var units = { 104 as Char8, 105 as Char8 } as Char8[const 2]
 	var w = Word( units )
 	units[0] = 120 as Char8
-	std.io.println( "{} {}", String( w ), w.size( ) )
+	std.io.dumpln( " ", String( w ), w.size( ) )
 	var m as Int64[const 2]
 	m[0] = 7
-	std.io.println( "{} {}", Twice( m, m ), m[0] )
+	std.io.dumpln( " ", Twice( m, m ), m[0] )
 endfunction
 
 function Reflecting( )
@@ -159,7 +159,7 @@ function Reflecting( )
 	var f = { 3, 8, 2 } as Int64[const 3]
 	alias Element = refl.elementtype( refl.typeof( f ) )
 	var e as Element
-	std.io.println( "{} {} {} {} {} {}", Largest( f ), refl.typename( f ), refl.typename( e ), refl.rank( refl.typeof( b.cells ) ), refl.valid( f.append( 1 ) ), refl.valid( f.fill( 1 ) ) )
+	std.io.dumpln( " ", Largest( f ), refl.typename( f ), refl.typename( e ), refl.rank( refl.typeof( b.cells ) ), refl.valid( f.append( 1 ) ), refl.valid( f.fill( 1 ) ) )
 endfunction
 
 function Converting( )
@@ -168,7 +168,7 @@ function Converting( )
 	var b = a as Int32[]
 	b.append( 4 )
 	a[0] = 9
-	std.io.println( "{} {} {} {}", b.size( ), b[0], b[1], b[3] )
+	std.io.dumpln( " ", b.size( ), b[0], b[1], b[3] )
 endfunction
 
 function Moving( )

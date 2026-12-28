@@ -11,9 +11,9 @@ class Packet
 endclass
 
 function Main( ) as Int32
-	std.io.println( "{} {}", 10u8 as Byte, 255u8 as Byte )
+	std.io.dumpln( " ", 10u8 as Byte, 255u8 as Byte )
 	var none as Byte[]
-	std.io.println( "{} {}", "h\u00E9" as Byte[], none )
+	std.io.dumpln( " ", "h\u00E9" as Byte[], none )
 	var few as Byte[const 3]
 	few[1] = 15u8 as Byte
 	few[2] = 16u8 as Byte

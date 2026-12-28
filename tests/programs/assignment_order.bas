@@ -55,10 +55,10 @@ function Main( ) as Int32
 	var out = Int64[3]
 	var position = 2
 	out[position] = Advance( position )
-	std.io.println( "{} {} {}", out[0], out[1], out[2] )
+	std.io.dumpln( " ", out[0], out[1], out[2] )
 	var names = String[4]
 	var name = "two"
 	names[Take( name )] = name
-	std.io.println( "{} {}", names[3], names[3].size( ) )
+	std.io.dumpln( " ", names[3], names[3].size( ) )
 	return 0
 endfunction

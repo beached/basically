@@ -29,10 +29,10 @@ endclass
 
 function Main( ) as Int32
 	var p as geo.Point
-	std.io.println( "{} {} {}", geo.Point.origin_name, geo.Point.title, geo.Point.scale )
+	std.io.dumpln( " ", geo.Point.origin_name, geo.Point.title, geo.Point.scale )
 	std.io.println( p.Describe( ) )
 	var g as Grid
-	std.io.println( "{} {}", g.cells.size( ), Grid.width )
+	std.io.dumpln( " ", g.cells.size( ), Grid.width )
 	if geo.Point.origin_name = "origin" then
 		std.io.println( "folded" )
 	endif

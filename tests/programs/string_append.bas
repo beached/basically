@@ -62,6 +62,6 @@ function Main( ) as Int32
 	' Text that stops being ASCII
 	b = forty
 	b.append( "é"[0] )
-	std.io.println( "{} {}", b.size( ), b[40] )
+	std.io.dumpln( " ", b.size( ), b[40] )
 	return 0
 endfunction

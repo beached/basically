@@ -10,13 +10,13 @@ import std.time
 function Main( ) as Int32
 	var long = std.time.seconds( 1.5 )
 	var short = std.time.milliseconds( 20 )
-	std.io.println( "{} {} {} {} {}", long, short, std.time.microseconds( 5 ), std.time.Duration( 7 ), std.time.Duration( ) )
-	std.io.println( "{} {} {} {} {}", std.time.Duration( 12400000 ), std.time.milliseconds( 1005 ), std.time.Duration( 999999 ), std.time.seconds( -1.25 ), std.time.Duration( -3 ) )
-	std.io.println( "{} {} {} {} {}", long + short, long - short, short * 3, short / 2, std.time.milliseconds( 250 ).seconds( ) )
-	std.io.println( "{} {} {} {}", short < long, short = long, short <> long, std.time.seconds( 2 ) = std.time.milliseconds( 2000 ) )
+	std.io.dumpln( " ", long, short, std.time.microseconds( 5 ), std.time.Duration( 7 ), std.time.Duration( ) )
+	std.io.dumpln( " ", std.time.Duration( 12400000 ), std.time.milliseconds( 1005 ), std.time.Duration( 999999 ), std.time.seconds( -1.25 ), std.time.Duration( -3 ) )
+	std.io.dumpln( " ", long + short, long - short, short * 3, short / 2, std.time.milliseconds( 250 ).seconds( ) )
+	std.io.dumpln( " ", short < long, short = long, short <> long, std.time.seconds( 2 ) = std.time.milliseconds( 2000 ) )
 	var start = std.time.now( )
 	std.time.sleep( short )
 	var took = std.time.now( ) - start
-	std.io.println( "{} {} {}", took >= short, start + took > start, ( start + took ) - took = start )
+	std.io.dumpln( " ", took >= short, start + took > start, ( start + took ) - took = start )
 	return 0
 endfunction

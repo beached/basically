@@ -3,7 +3,7 @@
 ' A minus sign before a number is part of the literal, so AS converts the
 ' negative value
 function Main( ) as Int32
-	std.io.println( "{} {} {}", -42, -1.25, -inf )
+	std.io.dumpln( " ", -42, -1.25, -inf )
 	var a = -128i8
 	var b = -9223372036854775808
 	var c = -&H80i8

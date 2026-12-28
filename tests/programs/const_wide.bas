@@ -68,12 +68,12 @@ function Same( n as Int128 const, other as Int128 ) as String
 endfunction
 
 function Main( args as String[] ) as Int32
-	std.io.println( "{} {}", five as Int64, minus as Int64 )
+	std.io.dumpln( " ", five as Int64, minus as Int64 )
 	' Compared with values worked out when the program runs
 	var n = args.size( ) - 1
-	std.io.println( "{} {} {} {}", highest = Power( 126 + n ) - 1i128 + Power( 126 + n ), lowest = Highest( ).add_wrapped( Power( n ) ), all = AllBits( ), two64 = Power( 64 + n ) )
-	std.io.println( "{} {} {}", powers.size( ), powers[1] = Power( 64 + n ), powers[2] = -Power( 100 + n ) )
-	std.io.println( "{} {}", pair.low = Lowest( ), pair.high = AllBits( ) )
+	std.io.dumpln( " ", highest = Power( 126 + n ) - 1i128 + Power( 126 + n ), lowest = Highest( ).add_wrapped( Power( n ) ), all = AllBits( ), two64 = Power( 64 + n ) )
+	std.io.dumpln( " ", powers.size( ), powers[1] = Power( 64 + n ), powers[2] = -Power( 100 + n ) )
+	std.io.dumpln( " ", pair.low = Lowest( ), pair.high = AllBits( ) )
 	var running = Power( 90 + n )
 	std.io.println( "{}, {}, {}, {}", Same( -18446744073709551616, -Power( 64 + n ) ), Same( Lowest( ), lowest ), Same( Power( 90 ), running ), Same( running, Power( 90 ) ) )
 	if two64 = 18446744073709551616i128 then

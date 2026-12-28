@@ -51,15 +51,15 @@ function Main( ) as Int32
 		text.append( "abcdefghij"[size % 10] )
 	next
 	std.io.println( wrong )
-	std.io.println( "{} {} {} {}", less, longer, same, other )
+	std.io.dumpln( " ", less, longer, same, other )
 
 	' What a longer Char left does not count
 	var a = "日b"
 	a[0] = "a"[0]
-	std.io.println( "{} {} {}", a = "ab", "ab" + "é" <=> a, a < "ac" )
+	std.io.dumpln( " ", a = "ab", "ab" + "é" <=> a, a < "ac" )
 	' The same text in two forms, and an order of the units as unsigned numbers
 	var accent = "e" + Char( 769 as CodePoint ) as String
-	std.io.println( "{} {} {}", accent = "é", "z" <=> accent, accent < "z" )
+	std.io.dumpln( " ", accent = "é", "z" <=> accent, accent < "z" )
 
 	' read lends the units, and does not copy them
 	var count = 0

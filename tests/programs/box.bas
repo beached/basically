@@ -106,10 +106,10 @@ function Main( ) as Int32
 	var five = std.box( 5 )
 	var other = five
 	other = std.box( 7 )
-	std.io.println( "{} {} {}", empty, five, other )
-	std.io.println( "{} {} {} {}", five = std.box( 5 ), five = other, five <> empty, empty.has_value( ) )
+	std.io.dumpln( " ", empty, five, other )
+	std.io.dumpln( " ", five = std.box( 5 ), five = other, five <> empty, empty.has_value( ) )
 	other = five
-	std.io.println( "{} {}", other.take( ), other.value_or( 0 ) )
+	std.io.dumpln( " ", other.take( ), other.value_or( 0 ) )
 
 	var noisy = std.box( Noisy( 1 ) )
 	noisy.clear( )
@@ -137,14 +137,14 @@ function Main( ) as Int32
 	var tree = Grown( 3 )
 	var copy = tree
 	copy.left.clear( )
-	std.io.println( "{} {} {}", Total( tree ), Total( copy ), Total( Grown( 3 ) ) )
+	std.io.dumpln( " ", Total( tree ), Total( copy ), Total( Grown( 3 ) ) )
 
-	std.io.println( "{} {} {}", answer, unknown, answer = Answer( ) )
-	std.io.println( "{} {}", known, unknown )
+	std.io.dumpln( " ", answer, unknown, answer = Answer( ) )
+	std.io.dumpln( " ", known, unknown )
 
 	var chain as Chain
 	chain.owner = std.box( Owner( 9 ) )
-	std.io.println( "{} {}", 1, std.refl.copyable( Chain ) or std.refl.copyable( std.Box( of Chain ) ) or std.refl.copyable( std.Box( of Owner ) ) )
+	std.io.dumpln( " ", 1, std.refl.copyable( Chain ) or std.refl.copyable( std.Box( of Chain ) ) or std.refl.copyable( std.Box( of Owner ) ) )
 	chain.owner.clear( )
 
 	var texts = std.box( { "a", "b" } )
@@ -152,6 +152,6 @@ function Main( ) as Int32
 	var boxes as std.Box( of Int64 )[]
 	boxes.append( std.box( 2 ) )
 	boxes.append( std.box( 4 ) )
-	std.io.println( "{} {}", boxes[0], boxes[1] )
+	std.io.dumpln( " ", boxes[0], boxes[1] )
 	return 0
 endfunction

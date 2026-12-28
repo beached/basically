@@ -95,7 +95,7 @@ function Main( ) as Int32
 	b[0][1] = 5
 	b[1].append( 6 )
 	Grow( b )
-	std.io.println( "{} {}", Show( a ), Show( b ) )
+	std.io.dumpln( " ", Show( a ), Show( b ) )
 	var row = a as Row[]
 	std.io.println( Show( row ) + std.refl.typename( std.refl.typeof( row ) ) + std.refl.typename( std.refl.elementtype( Int32[][][] ) ) )
 	' Literals, constants and creation

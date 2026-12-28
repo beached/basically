@@ -106,6 +106,6 @@ function Main( ) as Int32
 	' An Int64 of these is less than 10 seconds, and of nanoseconds 292 years
 	var first = std.time.TimePoint( )
 	_ = std.time.parse_iso8601( "1677-09-21T00:12:43.145224192Z", first )
-	std.io.println( "{} {} {}", std.time.parse_iso8601( "1970-01-01T00:00:10Z", atto ).ok( ), first, first.time_since_epoch( ).count( ) = -9223372036854775808 )
+	std.io.dumpln( " ", std.time.parse_iso8601( "1970-01-01T00:00:10Z", atto ).ok( ), first, first.time_since_epoch( ).count( ) = -9223372036854775808 )
 	return 0
 endfunction

@@ -54,6 +54,6 @@ function Main( ) as Int32
 		return 9
 	endif
 
-	std.io.println( "{} {} {} {}", max_i128, min_i128, max_u128, u64 )
+	std.io.dumpln( " ", max_i128, min_i128, max_u128, u64 )
 	return 0
 endfunction

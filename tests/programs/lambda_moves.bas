@@ -99,7 +99,7 @@ function Main( args as String[] ) as Int32
 		return words.size( ) as Int32
 	endfunction
 	_ = add( )
-	std.io.println( "{} {} {}", add( ), total, words.size( ) )
+	std.io.dumpln( " ", add( ), total, words.size( ) )
 	var t = Res( 6 )
 	var later = function( ) as Int32
 		return t.id

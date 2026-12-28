@@ -26,7 +26,7 @@ function Main( ) as Int32
 	try
 		std.io.println( std.task.wait( failing ) )
 	catch( e as std.TracedError )
-		std.io.println( "{} {}", e.message( ), Lines( e.stack_trace( ) ) )
+		std.io.dumpln( " ", e.message( ), Lines( e.stack_trace( ) ) )
 	endtry
 	return 0
 endfunction

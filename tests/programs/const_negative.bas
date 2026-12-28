@@ -27,7 +27,7 @@ function Below( n as Int128 const ) as Boolean
 endfunction
 
 function Main( ) as Int32
-	std.io.println( "{} {} {}", seven, low8, low64 )
+	std.io.dumpln( " ", seven, low8, low64 )
 	var text = ""
 	if seven = -7 then
 		text = "equal"
@@ -64,10 +64,10 @@ function Main( ) as Int32
 	endswitch
 	var a as Int64[const 10 + -3]
 	var b as Int64[const -seven]
-	std.io.println( "{} {}", a.size( ), b.size( ) )
+	std.io.dumpln( " ", a.size( ), b.size( ) )
 	' The lowest value has no positive one, and a value
 	' below Int64's is not cut short
 	const wrapped = low8.negate_wrapped( )
-	std.io.println( "{} {}", wrapped, Below( -18446744073709551615 ) )
+	std.io.dumpln( " ", wrapped, Below( -18446744073709551615 ) )
 	return 0
 endfunction

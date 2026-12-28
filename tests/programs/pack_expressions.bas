@@ -45,7 +45,7 @@ endfunction
 
 function Main( ) as Int32
 	var parsed = Make( 10, 100 )
-	std.io.println( "{} {} {}", parsed.a, parsed.b, parsed.count )
+	std.io.dumpln( " ", parsed.a, parsed.b, parsed.count )
 	std.io.println( Twice( 1, 2 ) )
 	std.io.println( "[{}]", Nothing( ) )
 	return 0

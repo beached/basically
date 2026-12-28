@@ -116,10 +116,10 @@ function Main( ) as Int32
 	var fixed as Int64[const 3]
 	fixed[0] = 2
 	fixed[2] = 3
-	std.io.println( "{} {} {}", Total( a.slice( 1, 2 ) ), Total( a.slice( 3 ) ), Total( a.slice( 1 ) ) )
-	std.io.println( "{} {} {} {}", a.slice( 1, 3 )[2], Total( fixed.slice( 0 ) ), a.slice( 2 ).size( ), a.slice( 1 ).contains( 5 ) )
+	std.io.dumpln( " ", Total( a.slice( 1, 2 ) ), Total( a.slice( 3 ) ), Total( a.slice( 1 ) ) )
+	std.io.dumpln( " ", a.slice( 1, 3 )[2], Total( fixed.slice( 0 ) ), a.slice( 2 ).size( ), a.slice( 1 ).contains( 5 ) )
 	' A slice of a slice
-	std.io.println( "{} {}", a.slice( 1 ).slice( 1, 3 )[1], Show( a.slice( 1 ).slice( 1 ) ) )
+	std.io.dumpln( " ", a.slice( 1 ).slice( 1, 3 )[1], Show( a.slice( 1 ).slice( 1 ) ) )
 	' What is kept is a copy
 	var kept = a.slice( 1, 2 )
 	var same = Keep( a.slice( 0, 2 ) )
@@ -128,7 +128,7 @@ function Main( ) as Int32
 	std.io.println( "{}{}", Show( kept ), Show( same ) )
 	' Changed by the function, through another argument
 	var b = { 1, 2 } as Int64[]
-	std.io.println( "{} {}", Grow( b.slice( 0 ), b ), b.size( ) )
+	std.io.dumpln( " ", Grow( b.slice( 0 ), b ), b.size( ) )
 	' Changed while a later argument is worked out
 	var c = { 1, 2, 3 } as Int64[]
 	std.io.println( Pair( c.slice( 0, 2 ), Replace( c ) ) )
@@ -137,7 +137,7 @@ function Main( ) as Int32
 	std.io.println( "{}{}", Run( d.slice( 0 ), function( ) d = Int64[99] ), d.size( ) )
 	' Changed by a member function, on self
 	var items = Items( )
-	std.io.println( "{} {}", items.test( ), items.values.size( ) )
+	std.io.dumpln( " ", items.test( ), items.values.size( ) )
 	items = Items( )
 	items.each( )
 	' Changed or moved by the loop over it
@@ -150,7 +150,7 @@ function Main( ) as Int32
 	foreach v in e.slice( 1, 2 )
 		var taken = e
 		taken.append( v )
-		std.io.println( "{} {}", v, Show( taken ) )
+		std.io.dumpln( " ", v, Show( taken ) )
 		break
 	next
 	' Changed by a lambda inside an array the loop uses
@@ -172,10 +172,10 @@ function Main( ) as Int32
 	g.append_all( g.slice( 0, 2 ) )
 	std.io.println( Show( g ) )
 	' A parameter the function owns
-	std.io.println( "{} {}", Take( g.slice( 1, 2 ) ), Show( g ) )
+	std.io.dumpln( " ", Take( g.slice( 1, 2 ) ), Show( g ) )
 	' Elements that own memory
 	var texts = { "a", "a text that is long enough to be on the heap", "c" } as String[]
-	std.io.println( "{} {}", Show( texts.slice( 1, 2 ) ), texts.slice( 1, 2 )[1] )
+	std.io.dumpln( " ", Show( texts.slice( 1, 2 ) ), texts.slice( 1, 2 )[1] )
 	foreach text in texts.slice( 0, 2 )
 		text = text + "!"
 	next
@@ -189,8 +189,8 @@ function Main( ) as Int32
 	std.io.println( "{}", rows[1].size( ) )
 	' C is given text that ends in a 0
 	var units = "hello, world".code_units( )
-	std.io.println( "{} {} {}", String( units.slice( 0, 5 ) ), Length( units.slice( 7, 3 ) ), Length( units ) )
-	std.io.println( "{} {}", Show( a.slice( 5, 0 ) ), a.slice( 5, 0 ).is_empty( ) )
+	std.io.dumpln( " ", String( units.slice( 0, 5 ) ), Length( units.slice( 7, 3 ) ), Length( units ) )
+	std.io.dumpln( " ", Show( a.slice( 5, 0 ) ), a.slice( 5, 0 ).is_empty( ) )
 	' Changed by another lambda, which a lambda using the slice calls
 	var h = { 1, 2 } as Int64[]
 	var change = function( )

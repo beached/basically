@@ -170,6 +170,6 @@ function Main( ) as Int32
 	std.io.println( "{}", total )
 	std.io.println( "{}", FormatOp( 0, 10, 5 ) )
 	std.io.println( "{}", LocalMacroVar( ) )
-	std.io.println( "{} {} {} {}", NestedDispatch( 0, 0 ), NestedDispatch( 1, 0 ), NestedDispatch( 1, 1 ), NestedDispatch( 2, 1 ) )
+	std.io.dumpln( " ", NestedDispatch( 0, 0 ), NestedDispatch( 1, 0 ), NestedDispatch( 1, 1 ), NestedDispatch( 2, 1 ) )
 	return 0
 endfunction

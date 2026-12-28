@@ -34,7 +34,7 @@ function Main( )
 	next
 	std.io.println( "{}", total )
 	total -= total
-	std.io.println( "{} {} {}", total, total.is_positive( ), total.is_negative( ) )
+	std.io.dumpln( " ", total, total.is_positive( ), total.is_negative( ) )
 
 	var product = std.BigInt( 1 )
 	for i = 1 to 61

@@ -43,6 +43,6 @@ function Main( ) as Int32
 	' Type( x ) of a constant is a constant too
 	var a as Int64[const Int64( 4 )]
 	var b as Int64[const size + 2]
-	std.io.println( "{} {}", a.size( ), b.size( ) )
+	std.io.dumpln( " ", a.size( ), b.size( ) )
 	return 0
 endfunction

@@ -156,7 +156,7 @@ class Log
 endclass
 
 function Main( ) as Int32
-	std.io.println( "{} {} {}", Sum( 1, 2, 3 ), Sum( ), Count( 1, "x", 2.5 ) )
+	std.io.dumpln( " ", Sum( 1, 2, 3 ), Sum( ), Count( 1, "x", 2.5 ) )
 	std.io.println( Labelled( { "x", "y", "z", "w" }, 1, "two", 3.5, true ) )
 	std.io.println( "[{}] {}", Describe( ), Count( ) )
 	std.io.println( Listed( 1, 2, 3 ) )

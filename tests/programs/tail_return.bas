@@ -60,7 +60,7 @@ function Main( ) as Int32
 	set_void_outer( 500000, total )
 	std.io.println( "{}", total )
 	var p = make_pair_outer( 10, 20 )
-	std.io.println( "{} {}", p.a, p.b )
+	std.io.dumpln( " ", p.a, p.b )
 	var b = Box( 42 )
 	std.io.println( "{}", b.outer( ) )
 	return 0

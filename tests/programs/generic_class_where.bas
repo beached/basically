@@ -45,7 +45,7 @@ endclass
 
 function Main( ) as Int32
 	var s = Sorted( of Int32 )( 7 )
-	std.io.println( "{} {} {} {}", s[0], s.max( ), s.Zero( ), Sorted.Limit )
+	std.io.dumpln( " ", s[0], s.max( ), s.Zero( ), Sorted.Limit )
 	std.io.println( ( std.refl.valid( Sorted( of P )( ) ) ) as String )
 	std.io.println( ( std.refl.valid( Sorted( of String )( ) ) ) as String )
 	return 0

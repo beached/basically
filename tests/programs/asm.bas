@@ -74,6 +74,6 @@ unsafe function Main( ) as Int32
 	std.io.println( ( second >= first and first > 0 ) as String )
 	std.io.println( Same( std.sys.to_handle( 4096 ) ) as String )
 	std.io.println( ( Add( -5, 5 ) = 0 ) as String )
-	std.io.println( "{} {}", Same( std.sys.to_handle( 64 ) ), Fence( ) )
+	std.io.dumpln( " ", Same( std.sys.to_handle( 64 ) ), Fence( ) )
 	return 0
 endfunction

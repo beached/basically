@@ -13,6 +13,6 @@ function Main( ) as Int32
     var values as Float64[const Size]
     Fill(values)
     std.io.println("{}", std.simd.sum(Float64x4(values, 1)))
-    std.io.println("{} {} {} {} {}", values[0], values[1], values[2], values[3], values[4])
+    std.io.dumpln( " ", values[0], values[1], values[2], values[3], values[4])
     return 0
 endfunction

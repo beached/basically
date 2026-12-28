@@ -49,12 +49,12 @@ function Main( ) as Int32
 	var r as Rope
 	var p as Plain
 	std.io.println( "{}, {}, {}", Total( 1, 2 ), Total( "a", "b" ), Total( r, p ) )
-	std.io.println( "{} {}", refl.valid( Doubled( 2 ) ), refl.valid( Doubled( p ) ) )
-	std.io.println( "{} {}", Doubled( 21 ), Doubled( "ab" ) )
-	std.io.println( "{} {}", refl.valid( r.Length( ) ), refl.valid( p.Length( ) ) )
-	std.io.println( "{} {} {}", refl.valid( nothing_here ), refl.valid( p as String ), refl.valid( 1 as String ) )
+	std.io.dumpln( " ", refl.valid( Doubled( 2 ) ), refl.valid( Doubled( p ) ) )
+	std.io.dumpln( " ", Doubled( 21 ), Doubled( "ab" ) )
+	std.io.dumpln( " ", refl.valid( r.Length( ) ), refl.valid( p.Length( ) ) )
+	std.io.dumpln( " ", refl.valid( nothing_here ), refl.valid( p as String ), refl.valid( 1 as String ) )
 	std.io.println( "{}, {}", Measure( r ), Measure( p ) )
 	' A valid inside a function that a valid checks
-	std.io.println( "{} {} {}", refl.valid( Inner( p ) ), Inner( p ), Inner( r ) )
+	std.io.dumpln( " ", refl.valid( Inner( p ) ), Inner( p ), Inner( r ) )
 	return 0
 endfunction

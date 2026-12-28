@@ -23,14 +23,14 @@ endclass
 
 function Main( ) as Int32
 	var c = Circle( 2.0 )
-	std.io.println( "{} {} {}", shapes.area( shapes.unit ), c.area( ), c.twice( ).area( ) )
-	std.io.println( "{} {} {}", shapes.answer( ), shapes.scopes( ), shapes.nested( ) )
-	std.io.println( "{} {}", shapes.boxed( "x" ).value, shapes.apply( square, 3 ) )
+	std.io.dumpln( " ", shapes.area( shapes.unit ), c.area( ), c.twice( ).area( ) )
+	std.io.dumpln( " ", shapes.answer( ), shapes.scopes( ), shapes.nested( ) )
+	std.io.dumpln( " ", shapes.boxed( "x" ).value, shapes.apply( square, 3 ) )
 	std.io.println( ( c + Circle( 3.0 ) ).area( ) )
 	std.io.println( std.refl.typename( shapes.boxed( c ) ) )
 	std.io.println( "{}", shapes.corners( Triangle ) )
-	std.io.println( "{} {}", shapes.side( Triangle ), std.refl.typename( shapes.side( Triangle ) ) )
+	std.io.dumpln( " ", shapes.side( Triangle ), std.refl.typename( shapes.side( Triangle ) ) )
 	var tile as shapes.Tile
-	std.io.println( "{} {} {} {}", std.refl.typename( tile.edge ), std.refl.typename( shapes.Tile.Edge ), std.refl.typename( shapes.Tile.Size ), std.refl.typename( shapes.Box( of String ).Value ) )
+	std.io.dumpln( " ", std.refl.typename( tile.edge ), std.refl.typename( shapes.Tile.Edge ), std.refl.typename( shapes.Tile.Size ), std.refl.typename( shapes.Box( of String ).Value ) )
 	return 0
 endfunction

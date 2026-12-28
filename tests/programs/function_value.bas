@@ -76,10 +76,10 @@ function Main( ) as Int32
 	handlers.append( function( x as Int64 ) x + offset )
 	handlers.append( Half )
 	handlers.append( function( x ) x * x )
-	std.io.println( "{} {} {}", handlers[0]( 8 ), handlers[1]( 8 ), handlers[2]( 8 ) )
+	std.io.dumpln( " ", handlers[0]( 8 ), handlers[1]( 8 ), handlers[2]( 8 ) )
 
 	var empty as Handler
-	std.io.println( "{} {}", empty.has_value( ), handlers[0].has_value( ) )
+	std.io.dumpln( " ", empty.has_value( ), handlers[0].has_value( ) )
 
 	var holder = Holder( )
 	var counter = Counter( )
@@ -89,21 +89,21 @@ function Main( ) as Int32
 	holder.other = Bump
 	var value = 41 as Int64
 	holder.other( value )
-	std.io.println( "{} {}", value, Times( 3 )( 14 ) )
+	std.io.dumpln( " ", value, Times( 3 )( 14 ) )
 	var copy = holder
 	copy.on( 2 )
 
 	var list = { Times( 2 ), function( x ) x + 1 } as Handler[]
-	std.io.println( "{} {}", list[0]( 5 ), list[1]( 5 ) )
+	std.io.dumpln( " ", list[0]( 5 ), list[1]( 5 ) )
 
 	var add = Handler( function( x ) x + 1 )
 	var both = Compose( add, add )
 	both = Compose( both, both )
-	std.io.println( "{} {}", both( 0 ), both( 10 ) )
+	std.io.dumpln( " ", both( 0 ), both( 10 ) )
 
 	var doubled = Twice( std.Function( of function( Int64 ) as Int64 )( function( x ) x + 1 ), 19 )
 	var shout = std.Function( of function( String ) as String )( function( s ) s + "!" )
-	std.io.println( "{} {}", doubled, Twice( shout, "hi" ) )
+	std.io.dumpln( " ", doubled, Twice( shout, "hi" ) )
 
 	var failing = Handler( Fail )
 	try
@@ -117,6 +117,6 @@ function Main( ) as Int32
 	alias Widen = std.Function( of function( Int8 ) as Int64 )
 	var twice = 2
 	var widened = { Widen( Narrow ), function( x as Int64 ) ( x * twice ) as Int8, function( x ) x } as Widen[]
-	std.io.println( "{} {} {}", widened[0]( -5i8 ), widened[1]( -5i8 ), widened[2]( 12i8 ) )
+	std.io.dumpln( " ", widened[0]( -5i8 ), widened[1]( -5i8 ), widened[2]( 12i8 ) )
 	return 0
 endfunction

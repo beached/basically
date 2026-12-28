@@ -19,7 +19,7 @@ import std.calendar
 function Show( count as Int64 )
 	var t = std.time.TimePoint( std.time.Nanoseconds( count ) )
 	std.io.println( "{} | {:%F %T} | {:%a %j %H:%M} | {:%FT%TZ}", t, t, t, t )
-	std.io.println( "{} {}", t.floor( std.time.Seconds ), t.time_since_epoch( ) )
+	std.io.dumpln( " ", t.floor( std.time.Seconds ), t.time_since_epoch( ) )
 endfunction
 
 function Main( ) as Int32
@@ -28,7 +28,7 @@ function Main( ) as Int32
 	Show( -1 )
 	Show( 0 )
 	Show( Int64.Max )
-	std.io.println( "{} {}", std.time.Nanoseconds( Int64.Max ), std.time.Nanoseconds( Int64.Min + 1 ) )
-	std.io.println( "{} {}", std.time.TimePoint( std.time.Nanoseconds( Int64.Min ) ) < std.time.TimePoint( ), std.time.Nanoseconds( Int64.Min ).floor( std.time.Days ) )
+	std.io.dumpln( " ", std.time.Nanoseconds( Int64.Max ), std.time.Nanoseconds( Int64.Min + 1 ) )
+	std.io.dumpln( " ", std.time.TimePoint( std.time.Nanoseconds( Int64.Min ) ) < std.time.TimePoint( ), std.time.Nanoseconds( Int64.Min ).floor( std.time.Days ) )
 	return 0
 endfunction

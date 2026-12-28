@@ -56,7 +56,7 @@ function Main( ) as Int32
 	endif
 
 	' Arbitrary binary Byte[] (non-UTF-8) and empty file
-	std.io.println( "{} {} {} {} {}", raw_bytes.size( ), raw_bytes[0] as UInt8,
+	std.io.dumpln( " ", raw_bytes.size( ), raw_bytes[0] as UInt8,
 	                raw_bytes[1] as UInt8, raw_bytes[2] as UInt8, raw_bytes[3] as UInt8 )
 	std.io.println( "{}", empty_bytes.size( ) )
 
@@ -68,13 +68,13 @@ function Main( ) as Int32
 	endif
 
 	' Little-endian and big-endian Int32[]
-	std.io.println( "{} {} {}", ints_le[0], ints_le[1], ints_le[2] )
-	std.io.println( "{} {} {}", ints_be[0], ints_be[1], ints_be[2] )
+	std.io.dumpln( " ", ints_le[0], ints_le[1], ints_le[2] )
+	std.io.dumpln( " ", ints_be[0], ints_be[1], ints_be[2] )
 
 	' Int64[], Int128[], Float64[]
-	std.io.println( "{} {}", i64s[0], i64s[1] )
+	std.io.dumpln( " ", i64s[0], i64s[1] )
 	std.io.println( "{}", i128s[0] )
-	std.io.println( "{} {}", f64s[0], f64s[1] )
+	std.io.dumpln( " ", f64s[0], f64s[1] )
 
 	' CTFE over embedded data
 	std.io.println( "{}", ctfe_sum )

@@ -65,10 +65,10 @@ function Fixed( kind as Kind const ) as String
 endfunction
 
 function Main( ) as Int32
-	std.io.println( "{} {}", Text( Kind.plus ), Binding( Kind.minus ) )
-	std.io.println( "{} {}", Text( Kind.comma ), Binding( Kind.last ) )
+	std.io.dumpln( " ", Text( Kind.plus ), Binding( Kind.minus ) )
+	std.io.dumpln( " ", Text( Kind.comma ), Binding( Kind.last ) )
 	std.io.println( "{}", Describe( Kind.last ) )
-	std.io.println( "{} {} {}", Matches( Kind.plus, Kind.last ), Matches( Kind.last, Kind.last ), Matches( Kind.comma, Kind.comma ) )
+	std.io.dumpln( " ", Matches( Kind.plus, Kind.last ), Matches( Kind.last, Kind.last ), Matches( Kind.comma, Kind.comma ) )
 	std.io.println( "{}", Fixed( Kind.plus ) )
 	return 0
 endfunction

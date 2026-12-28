@@ -17,7 +17,7 @@ const divided = low.div_wrapped( -1 )
 const remainder = low.rem_wrapped( -1 )
 
 function Show( value, by )
-	std.io.println( "{} {}", value / by, value % by )
+	std.io.dumpln( " ", value / by, value % by )
 endfunction
 
 function Main( ) as Int32
@@ -26,12 +26,12 @@ function Main( ) as Int32
 	Show( low, -1i32 )
 	Show( -9223372036854775808, -1 )
 	Show( ( 1i128 ) << 127, -1i128 )
-	std.io.println( "{} {}", divided, remainder )
+	std.io.dumpln( " ", divided, remainder )
 	var seven = 7
 	var by = -1
-	std.io.println( "{} {} {} {}", seven / by, seven % by, seven / ( by * 2 ), seven % ( by * 2 ) )
+	std.io.dumpln( " ", seven / by, seven % by, seven / ( by * 2 ), seven % ( by * 2 ) )
 	var values = simd.Int32x4( low, 7i32, 7i32, 8i32 )
 	var divisors = simd.Int32x4( -1i32, -1i32, -2i32, 2i32 )
-	std.io.println( "{} {}", values / divisors, values % divisors )
+	std.io.dumpln( " ", values / divisors, values % divisors )
 	return 0
 endfunction

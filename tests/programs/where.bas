@@ -120,14 +120,14 @@ function Host( ) as String where std.target.os <> "nowhere"
 endfunction
 
 function Main( ) as Int32
-	std.io.println( "{} {}", Largest( Int32, 3, 7 ), Largest( String, "a", "b" ) )
+	std.io.dumpln( " ", Largest( Int32, 3, 7 ), Largest( String, "a", "b" ) )
 	var p as Point
 	var s as Slot
 	std.io.println( "{}, {}, {}", Describe( 3 ), Describe( p ), Describe( s ) )
 	std.io.println( "{}, {}, {}", Kind( UInt8 ), Kind( Point ), Kind( Int64 ) )
 	var b = Box( 1 )
-	std.io.println( "{} {} {}", refl.valid( b.Only( 1 ) ), refl.valid( b.Only( p ) ), refl.valid( Largest( Point, p, p ) ) )
-	std.io.println( "{} {} {} {}", refl.copyable( Point[] ), refl.copyable( Slot ), refl.copyable( Handle ), refl.copyable( Slot[const 2] ) )
+	std.io.dumpln( " ", refl.valid( b.Only( 1 ) ), refl.valid( b.Only( p ) ), refl.valid( Largest( Point, p, p ) ) )
+	std.io.dumpln( " ", refl.copyable( Point[] ), refl.copyable( Slot ), refl.copyable( Handle ), refl.copyable( Slot[const 2] ) )
 	std.io.println( "{}, {}", Join( 1, 2, 3 ), Join( 1, "a" ) )
 	var q as Point
 	q.x = 2.5

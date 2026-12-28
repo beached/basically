@@ -40,32 +40,32 @@ function Main( ) as Int32
 	var b as std.Bitset( of UInt8 )
 	b[7] = true
 	b.set_field( 1, 2, 3 )
-	std.io.println( "{} {} {}", b, b.count( ), b.size( ) )
-	std.io.println( "{} {} {} {}", b.get_field( 1, 2 ), b.bits( ), b[7], b[0] )
+	std.io.dumpln( " ", b, b.count( ), b.size( ) )
+	std.io.dumpln( " ", b.get_field( 1, 2 ), b.bits( ), b[7], b[0] )
 	b[7] = false
-	std.io.println( "{} {} {} {}", b, b.any( ), b.none( ), b.all( ) )
+	std.io.dumpln( " ", b, b.any( ), b.none( ), b.all( ) )
 
 	var c = std.Bitset( of UInt8 )( 3 )
-	std.io.println( "{} {} {} {}", !b, b & c, b | c, b ^ c )
-	std.io.println( "{} {} {}", b = b, b = c, b <> c )
+	std.io.dumpln( " ", !b, b & c, b | c, b ^ c )
+	std.io.dumpln( " ", b = b, b = c, b <> c )
 
 	var wide as std.Bitset( of UInt64 )
 	wide.set_field( 0, 64, !( 0u64 ) )
-	std.io.println( "{} {} {}", wide.get_field( 0, 64 ), wide.count( ), wide.all( ) )
+	std.io.dumpln( " ", wide.get_field( 0, 64 ), wide.count( ), wide.all( ) )
 
 	var widest as std.Bitset( of UInt128 )
 	widest[127] = true
 	widest[64] = true
 	widest[0] = true
-	std.io.println( "{} {} {} {}", widest.count( ), widest[127], widest[64], widest.size( ) )
+	std.io.dumpln( " ", widest.count( ), widest[127], widest[64], widest.size( ) )
 	widest.clear( )
-	std.io.println( "{} {}", widest.count( ), widest.none( ) )
+	std.io.dumpln( " ", widest.count( ), widest.none( ) )
 
-	std.io.println( "{} {}", flags.bits( ), flags.count( ) )
-	std.io.println( "{} {} {}", std.refl.bits( Byte ), std.refl.bits( Float32 ), std.refl.bits( UInt128 ) )
+	std.io.dumpln( " ", flags.bits( ), flags.count( ) )
+	std.io.dumpln( " ", std.refl.bits( Byte ), std.refl.bits( Float32 ), std.refl.bits( UInt128 ) )
 	std.io.println( "{} wrong", Wrong( ) )
 	var some as std.Bitset( of UInt8 )
 	some.set_bits( 1, 2, 4 )
-	std.io.println( "{} {}", some.bits( ), some )
+	std.io.dumpln( " ", some.bits( ), some )
 	return 0
 endfunction

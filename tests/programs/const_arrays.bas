@@ -38,10 +38,10 @@ function Main( args as String[] ) as Int32
 		text = text + p as String + " "
 	next
 	std.io.println( "{}{} {} {}", text, primes.size( ), buffer.size( ), three )
-	std.io.println( "{} {} {} {}", Total( primes ), Total( copy ), Total( growing ), primes[0] )
-	std.io.println( "{} {} {} {} {} {}", std.refl.typename( primes ), std.refl.typename( small ), std.refl.typename( grid ), grid[1, 2], flags[2], local[1] )
+	std.io.dumpln( " ", Total( primes ), Total( copy ), Total( growing ), primes[0] )
+	std.io.dumpln( " ", std.refl.typename( primes ), std.refl.typename( small ), std.refl.typename( grid ), grid[1, 2], flags[2], local[1] )
 	var t = Table( )
-	std.io.println( "{} {}", t.cells.size( ), Table.sizes[0] )
+	std.io.dumpln( " ", t.cells.size( ), Table.sizes[0] )
 	if primes[4] = 11 then
 		std.io.println( "decided" )
 	endif

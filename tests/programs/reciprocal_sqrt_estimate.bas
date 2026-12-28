@@ -27,6 +27,6 @@ function Main( ) as Int32
     const Third = std.math.reciprocal_sqrt_estimate(9.0fp32)
     var constant_ok = Close(Third, 9.0fp32)
 
-    std.io.println("{} {} {} {} {} {}", one, two_ok, four_ok, eight_ok, sixteen_ok, constant_ok)
+    std.io.dumpln( " ", one, two_ok, four_ok, eight_ok, sixteen_ok, constant_ok)
     return 0
 endfunction

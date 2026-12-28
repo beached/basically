@@ -47,13 +47,13 @@ endclass
 function Main( )
 	var money = Money( )
 	readonly var result = std.numeric.from_chars( "123", money )
-	std.io.println( "{} {} {}", result.count, result.ok( ), money.amount )
+	std.io.dumpln( " ", result.count, result.ok( ), money.amount )
 
 	' start is in Chars, also of text that is not ASCII
 	readonly var ascii = std.numeric.from_chars( "123", money, 1 )
 	std.io.print( "{} {} ", ascii.count, money.amount )
 	readonly var accented = std.numeric.from_chars( "é23é", money, 1 )
-	std.io.println( "{} {}", accented.count, money.amount )
+	std.io.dumpln( " ", accented.count, money.amount )
 
 	readonly var units = "123".code_units( )
 	readonly var bytes = "123" as Byte[]
@@ -67,25 +67,25 @@ function Main( )
 		std.io.print( "{} {} ", c.count, money.amount )
 	endscope
 	readonly var d = std.numeric.from_chars( units.char8_view( ), money )
-	std.io.println( "{} {}", d.count, money.amount )
+	std.io.dumpln( " ", d.count, money.amount )
 
 	readonly var e = std.numeric.from_chars( "x45", money, 1 )
-	std.io.println( "{} {}", e.count, money.amount )
+	std.io.dumpln( " ", e.count, money.amount )
 	readonly var more = "78".code_units( )
 	readonly var f = std.numeric.from_chars( more.char8_view( ), money )
-	std.io.println( "{} {}", f.count, money.amount )
+	std.io.dumpln( " ", f.count, money.amount )
 
 	' Further arguments go to the method
 	readonly var g = std.numeric.from_chars( "123", money, 0, 10 )
-	std.io.println( "{} {}", g.count, money.amount )
+	std.io.dumpln( " ", g.count, money.amount )
 
 	money.amount = 123
 	var out = Char8[8]
 	var bytes_out = Byte[8]
 	readonly var written = std.numeric.to_chars( out, money )
 	_ = std.numeric.to_chars( bytes_out, money, 2 )
-	std.io.println( "{} {} {} {}", written.count, written.ok( ), String( out.slice( 0, 4 ) ), bytes_out.slice( 2, 4 ) as String )
+	std.io.dumpln( " ", written.count, written.ok( ), String( out.slice( 0, 4 ) ), bytes_out.slice( 2, 4 ) as String )
 	var small = Char8[2]
 	readonly var refused = std.numeric.to_chars( small, money )
-	std.io.println( "{} {}", refused.ok( ), refused.count )
+	std.io.dumpln( " ", refused.ok( ), refused.count )
 endfunction

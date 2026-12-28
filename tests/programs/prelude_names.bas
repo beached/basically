@@ -33,7 +33,7 @@ function Main( ) as Int32
 	swap( a, b )
 	var ns = { 3, 1, 2 }
 	ns.sort( )
-	std.io.println( "{} {} {} {}", ns[0], ns[1], ns[2], "日本".size( ) )
+	std.io.dumpln( " ", ns[0], ns[1], ns[2], "日本".size( ) )
 	var o = std.some( 4 )
 	std.io.println( "{}{}", o.take( ), take( a ) )
 	return 0

@@ -67,7 +67,7 @@ alias num = std.numeric
 function Show( text, value, start as Int64 = 0 )
 	var v = value
 	var r = num.from_chars( text, v, start )
-	std.io.println( "{} {} {}", v, r.count, r.status )
+	std.io.dumpln( " ", v, r.count, r.status )
 endfunction
 
 function Parsed( text as String, value )
@@ -106,12 +106,12 @@ function Main( ) as Int32
 	Show( "-", 99 )
 	Show( "12", 99, 2 )
 	' The limits of each type, and one past them
-	std.io.println( "{} {} {} {}", Parsed( "127", 5i8 ), Parsed( "-128", 5i8 ), Parsed( "255", 5u8 ), Parsed( "0", 5u16 ) )
+	std.io.dumpln( " ", Parsed( "127", 5i8 ), Parsed( "-128", 5i8 ), Parsed( "255", 5u8 ), Parsed( "0", 5u16 ) )
 	Show( "128", 5i8 )
 	Show( "-129", 5i8 )
 	Show( "256", 5u8 )
 	Show( "-1", 5u8 )
-	std.io.println( "{} {} {}", Parsed( "9223372036854775807", 5 ), Parsed( "-9223372036854775808", 5 ), Parsed( "18446744073709551615", 5u64 ) )
+	std.io.dumpln( " ", Parsed( "9223372036854775807", 5 ), Parsed( "-9223372036854775808", 5 ), Parsed( "18446744073709551615", 5u64 ) )
 	Show( "9223372036854775808", 5 )
 	Show( "18446744073709551616", 5u64 )
 	Show( "100000000000000000000000000000x", 5 )
@@ -128,7 +128,7 @@ function Main( ) as Int32
 	var height = 0.0
 	var first = num.from_chars( "640x2.5", width )
 	_ = num.from_chars( "640x2.5", height, first.count + 1 )
-	std.io.println( "{} {}", width, height )
+	std.io.dumpln( " ", width, height )
 	' Units and bytes, which do not have to be UTF-8 after the number
 	Show( "42;".code_units( ), 99 )
 	Show( "x2.5".code_units( ), 1.5, 1 )
@@ -150,7 +150,7 @@ function Main( ) as Int32
 	_ = num.from_chars( lines, a )
 	_ = num.from_chars( lines, b, 3 )
 	_ = num.from_chars( lines, c, 6 )
-	std.io.println( "{} {} {}", a, b, c )
+	std.io.dumpln( " ", a, b, c )
 	std.io.println( known )
 	' SWAR length boundaries (1..9, 16, 17), long leading zeros, 20-digit overflow, 128-bit
 	Show( "1", 0 )
@@ -174,30 +174,30 @@ function Main( ) as Int32
 	' Bases 2..36
 	var h1 = 0
 	var rh1 = num.from_chars( "ffg", h1, 0, 16 )
-	std.io.println( "{} {} {}", h1, rh1.count, rh1.status )
+	std.io.dumpln( " ", h1, rh1.count, rh1.status )
 	var h2 = 0
 	var rh2 = num.from_chars( "-FF", h2, 0, 16 )
-	std.io.println( "{} {} {}", h2, rh2.count, rh2.status )
+	std.io.dumpln( " ", h2, rh2.count, rh2.status )
 	var b1 = 0
 	var rb1 = num.from_chars( "10102", b1, 0, 2 )
-	std.io.println( "{} {} {}", b1, rb1.count, rb1.status )
+	std.io.dumpln( " ", b1, rb1.count, rb1.status )
 	var o1 = 0
 	var ro1 = num.from_chars( "7558", o1, 0, 8 )
-	std.io.println( "{} {} {}", o1, ro1.count, ro1.status )
+	std.io.dumpln( " ", o1, ro1.count, ro1.status )
 	var z1 = 0
 	var rz1 = num.from_chars( "zZ!", z1, 0, 36 )
-	std.io.println( "{} {} {}", z1, rz1.count, rz1.status )
+	std.io.dumpln( " ", z1, rz1.count, rz1.status )
 	var imin = 0
 	var rimin = num.from_chars( "-8000000000000000", imin, 0, 16 )
-	std.io.println( "{} {} {}", imin, rimin.count, rimin.status )
+	std.io.dumpln( " ", imin, rimin.count, rimin.status )
 	var u128h = 0u128
 	var ru128h = num.from_chars( "ffffffffffffffffffffffffffffffff", u128h, 0, 16 )
-	std.io.println( "{} {} {}", u128h, ru128h.count, ru128h.status )
+	std.io.dumpln( " ", u128h, ru128h.count, ru128h.status )
 	var badb = 99
 	var rbadb = num.from_chars( "2", badb, 0, 2 )
-	std.io.println( "{} {} {}", badb, rbadb.count, rbadb.status )
+	std.io.dumpln( " ", badb, rbadb.count, rbadb.status )
 	var ovb = 99u8
 	var rovb = num.from_chars( "100", ovb, 0, 16 )
-	std.io.println( "{} {} {}", ovb, rovb.count, rovb.status )
+	std.io.dumpln( " ", ovb, rovb.count, rovb.status )
 	return 0
 endfunction

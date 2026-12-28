@@ -14,6 +14,6 @@ function Kind( _ as String ) as String
 endfunction
 
 function Main( ) as Int32
-	std.io.println( "{} {} {}", Kind( 1 ), Kind( 1.5 ), Kind( -2 ) )
+	std.io.dumpln( " ", Kind( 1 ), Kind( 1.5 ), Kind( -2 ) )
 	return 0
 endfunction

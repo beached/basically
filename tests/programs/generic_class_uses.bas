@@ -111,9 +111,9 @@ const Answer = Box( of Int32 )( 42 ).Get( )
 
 function Main( ) as Int32
 	var b = Box( of Int32 )( 5 )
-	std.io.println( "{} {} {}", b.Name( ), b.Get( ), b.Same( Box( of Int32 )( 5 ) ) )
+	std.io.dumpln( " ", b.Name( ), b.Get( ), b.Same( Box( of Int32 )( 5 ) ) )
 	var c = b.Convert( Float64 )
-	std.io.println( "{} {}", std.refl.typename( c ), b as Int32 )
+	std.io.dumpln( " ", std.refl.typename( c ), b as Int32 )
 	var pb = Box( of Plain )( Plain( ) )
 	std.io.println( std.refl.valid( pb.Same( pb ) ) as String )
 	var f as Fixed( of String )

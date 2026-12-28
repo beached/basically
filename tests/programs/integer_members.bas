@@ -102,16 +102,16 @@ function Main( ) as Int32
 	std.io.println( "{}", WrongEdges( Int16 ) + WrongEdges( Int32 ) + WrongEdges( Int64 ) )
 	std.io.println( "{}", WrongEdges( UInt16 ) + WrongEdges( UInt32 ) )
 	var big = Int128.Max
-	std.io.println( "{} {} {} {}", big.add_wrapped( 1 ), big.add_saturated( 1 ), big.add_overflowing( 1 ).overflowed, big.try_add( 1 ).has_value( ) )
+	std.io.dumpln( " ", big.add_wrapped( 1 ), big.add_saturated( 1 ), big.add_overflowing( 1 ).overflowed, big.try_add( 1 ).has_value( ) )
 	var biggest = UInt128.Max
-	std.io.println( "{} {} {} {}", biggest.add_wrapped( 1 ), biggest.add_saturated( 1 ), biggest.add_overflowing( 1 ).overflowed, biggest.try_add( 1 ).has_value( ) )
-	std.io.println( "{} {} {} {}", big.mul_wrapped( big ), big.mul_saturated( big ), big.mul_overflowing( 2 ).overflowed, big.try_mul( 2 ).has_value( ) )
+	std.io.dumpln( " ", biggest.add_wrapped( 1 ), biggest.add_saturated( 1 ), biggest.add_overflowing( 1 ).overflowed, biggest.try_add( 1 ).has_value( ) )
+	std.io.dumpln( " ", big.mul_wrapped( big ), big.mul_saturated( big ), big.mul_overflowing( 2 ).overflowed, big.try_mul( 2 ).has_value( ) )
 	var low = Int32.Min
-	std.io.println( "{} {} {} {} {}", 3i32.try_add( 4 ), low.try_negate( ), low.try_div( -1 ), low.try_rem( 0 ), low.add_checked( Int32.Max ) + 1i32 )
+	std.io.dumpln( " ", 3i32.try_add( 4 ), low.try_negate( ), low.try_div( -1 ), low.try_rem( 0 ), low.add_checked( Int32.Max ) + 1i32 )
 	var values = simd.Int32x2( Int32.Max, 1i32 )
-	std.io.println( "{} {} {}", values.add_wrapped( 1 ), values.add_saturated( 1 ), simd.Int32x2( 1i32, 10i32 ).negate_checked( ) )
+	std.io.dumpln( " ", values.add_wrapped( 1 ), values.add_saturated( 1 ), simd.Int32x2( 1i32, 10i32 ).negate_checked( ) )
 	const wrapped = 200u8.add_wrapped( 100 )
 	const lowest = Int8.Min.negate_overflowing( )
-	std.io.println( "{} {} {}", wrapped, 100u8.add_checked( 100 ), lowest.overflowed )
+	std.io.dumpln( " ", wrapped, 100u8.add_checked( 100 ), lowest.overflowed )
 	return 0
 endfunction

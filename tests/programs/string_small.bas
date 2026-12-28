@@ -24,7 +24,7 @@ unsafe function Lengths( _ as String[] )
 		if n > 21 then
 			std.io.print( " " )
 		endif
-		std.io.print( "{} {}", n, strlen( text ) = n as UInt64 )
+		std.io.dump( " ", n, strlen( text ) = n as UInt64 )
 	next
 	std.io.println( )
 endfunction
@@ -40,33 +40,33 @@ function Main( args as String[] ) as Int32
 	c.append( "v" )
 	var d = c
 	d.append( "wxy" )
-	std.io.println( "{} {} {} {}", a.size( ), b.size( ), c.size( ), d.size( ) )
+	std.io.dumpln( " ", a.size( ), b.size( ), c.size( ), d.size( ) )
 	d = c
 	d.append( "w" )
-	std.io.println( "{} {}", c, d )
-	std.io.println( "{} {}", c.code_units( ).size( ), d.code_units( ).size( ) )
-	std.io.println( "{} {}", ( -9223372036854775807 - 1 ) as String, ( 9223372036854775807u64 * 2 + 1 ) as String )
+	std.io.dumpln( " ", c, d )
+	std.io.dumpln( " ", c.code_units( ).size( ), d.code_units( ).size( ) )
+	std.io.dumpln( " ", ( -9223372036854775807 - 1 ) as String, ( 9223372036854775807u64 * 2 + 1 ) as String )
 
 	' Replacing a Char with a longer one moves it to the heap
 	var e = "日本日本日本日z"
-	std.io.println( "{} {} {}", e.size( ), e.code_units( ).size( ), a + "日"[0] )
+	std.io.dumpln( " ", e.size( ), e.code_units( ).size( ), a + "日"[0] )
 	c = a + "u"
 	c[0] = "日"[0]
 	c[1] = "é"[0]
-	std.io.println( "{} {}", c.size( ), c.code_units( ).size( ) )
+	std.io.dumpln( " ", c.size( ), c.code_units( ).size( ) )
 
 	' A change of a borrowed literal does not change others
 	var f = outside
 	f.append( "!" )
-	std.io.println( "{} {}", outside, f )
+	std.io.dumpln( " ", outside, f )
 
 	' Appending to itself
 	c = "abcdefghijklmnopqrstuvw"
 	c.append( c )
 	d = "abcdefghijklmnopqrstuvw"
 	d = d + d
-	std.io.println( "{} {}", c.size( ), d.size( ) )
+	std.io.dumpln( " ", c.size( ), d.size( ) )
 	c = ""
-	std.io.println( "{} {}", c.size( ), inside = "abcd" )
+	std.io.dumpln( " ", c.size( ), inside = "abcd" )
 	return 0
 endfunction

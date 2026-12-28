@@ -15,31 +15,31 @@ declare function my_strlen lib "c" alias "strlen" ( s as CStringView ) as UInt64
 unsafe function Main( ) as Int32
 	' Default CString is empty and non-null
 	var empty_cs as CString
-	std.io.println( "{} {}", empty_cs.size( ), empty_cs.is_empty( ) )
+	std.io.dumpln( " ", empty_cs.size( ), empty_cs.is_empty( ) )
 
 	' CString from String
 	var cs = CString( "hello" )
-	std.io.println( "{} {} {} {}", cs.size( ), cs.is_empty( ), cs[0] as UInt8, cs[4] as UInt8 )
+	std.io.dumpln( " ", cs.size( ), cs.is_empty( ), cs[0] as UInt8, cs[4] as UInt8 )
 	std.io.println( cs.try_to_string( ).value_or( "bad" ) )
 
 	' Default CStringView is null and empty
 	var null_v as CStringView
-	std.io.println( "{} {} {}", null_v.is_null( ), null_v.size( ), null_v.is_empty( ) )
+	std.io.dumpln( " ", null_v.is_null( ), null_v.size( ), null_v.is_empty( ) )
 
 	' Empty string view is non-null and empty
 	var empty_str = ""
 	scope
 		var ev = empty_str.c_string_view( )
-		std.io.println( "{} {} {}", ev.is_null( ), ev.size( ), ev.is_empty( ) )
+		std.io.dumpln( " ", ev.is_null( ), ev.size( ), ev.is_empty( ) )
 	endscope
 
 	' Non-empty CStringView from CString, pop_front and remove_prefix
 	scope
 		var v = cs.c_string_view( )
 		var first = v.pop_front( )
-		std.io.println( "{} {} {} {}", v.is_null( ), v.size( ) + 1, v.front( ) as UInt8, v.size( ) )
+		std.io.dumpln( " ", v.is_null( ), v.size( ) + 1, v.front( ) as UInt8, v.size( ) )
 		v.remove_prefix( 1 )
-		std.io.println( "{} {} {}", v.size( ), v.front( ) as UInt8, v.back( ) as UInt8 )
+		std.io.dumpln( " ", v.size( ), v.front( ) as UInt8, v.back( ) as UInt8 )
 		var from_v = CString( v )
 		std.io.println( from_v = cs )
 		_ = first

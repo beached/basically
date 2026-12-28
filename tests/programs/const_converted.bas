@@ -55,14 +55,14 @@ function Main( ) as Int32
 	var g as Grid
 	var both as Int64[const width + small]
 	var inline as Int64[const 4i64]
-	std.io.println( "{} {} {} {}", g.cells.size( ), g.sums.size( ), both.size( ), inline.size( ) )
+	std.io.dumpln( " ", g.cells.size( ), g.sums.size( ), both.size( ), inline.size( ) )
 	var m as Maker
 	var n = 5
-	std.io.println( "{} {} {}", Buffer( 5 ), m.Buffer( 4 ), Buffer( n ) )
-	std.io.println( "{} {}", Narrow( 3 ), Narrow( n as Int32 ) )
-	std.io.println( "{} {} {}", Which( 3 ), Which( 4 ), Which( n ) )
+	std.io.dumpln( " ", Buffer( 5 ), m.Buffer( 4 ), Buffer( n ) )
+	std.io.dumpln( " ", Narrow( 3 ), Narrow( n as Int32 ) )
+	std.io.dumpln( " ", Which( 3 ), Which( 4 ), Which( n ) )
 	const negative = -7i8
 	const wrapped = letter.add_wrapped( 100 )
-	std.io.println( "{} {} {}", letter, negative, wrapped )
+	std.io.dumpln( " ", letter, negative, wrapped )
 	return 0
 endfunction

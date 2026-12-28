@@ -63,8 +63,8 @@ endfunction
 
 function Main( ) as Int32
 	var names = { "Zoë", "ann", "Bob", "Al" }
-	std.io.println( "{} {} {} {}", names.find( "Bob" ).value( ), names.find( "x" ), names.find( "Zoë", 1 ), names.contains( "ann" ) )
-	std.io.println( "{} {}", names.find( function( n ) n.size( ) = 3, 1 ), names.contains( function( n ) n.size( ) > 3 ) )
+	std.io.dumpln( " ", names.find( "Bob" ).value( ), names.find( "x" ), names.find( "Zoë", 1 ), names.contains( "ann" ) )
+	std.io.dumpln( " ", names.find( function( n ) n.size( ) = 3, 1 ), names.contains( function( n ) n.size( ) > 3 ) )
 	names.sort( )
 	Show( names )
 	names.sort( function( a, b ) a.size( ) < b.size( ) )

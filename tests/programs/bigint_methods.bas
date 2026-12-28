@@ -37,10 +37,10 @@ function Main( )
 		next
 	next
 	readonly var big = std.BigInt( 1 ) << 100
-	std.io.println( "{} {} {} {}", big.ilog2( ), std.BigInt( 255 ).ilog2( ), std.BigInt( 0 ).try_ilog2( ).has_value( ), std.BigInt( 65 ).next_power_of_two( ) )
-	std.io.println( "{} {} {} {} {} {}", std.BigInt( 0 ).is_power_of_two( ), std.BigInt( -8 ).is_power_of_two( ), big.is_power_of_two( ), std.BigInt( 0 ).next_power_of_two( ), std.BigInt( -100 ).next_power_of_two( ), std.BigInt( 1 ).next_power_of_two( ) )
+	std.io.dumpln( " ", big.ilog2( ), std.BigInt( 255 ).ilog2( ), std.BigInt( 0 ).try_ilog2( ).has_value( ), std.BigInt( 65 ).next_power_of_two( ) )
+	std.io.dumpln( " ", std.BigInt( 0 ).is_power_of_two( ), std.BigInt( -8 ).is_power_of_two( ), big.is_power_of_two( ), std.BigInt( 0 ).next_power_of_two( ), std.BigInt( -100 ).next_power_of_two( ), std.BigInt( 1 ).next_power_of_two( ) )
 	readonly var small = std.BigInt( -100 ).div_rem( 7 )
-	std.io.println( "{} {}", small.quotient, small.remainder )
+	std.io.dumpln( " ", small.quotient, small.remainder )
 	std.io.println( "checked {}, {} wrong", checked, wrong )
 endfunction
 

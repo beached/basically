@@ -94,34 +94,34 @@ function Main( )
 	' Squares, which have their own multiplication, below and above Karatsuba
 	scope
 		readonly var x = std.BigInt( 2 ).pow( 63 ) - 1
-		std.io.println( "{} {}", ( x * x ) % prime, ( x * -x ) % prime )
+		std.io.dumpln( " ", ( x * x ) % prime, ( x * -x ) % prime )
 	endscope
 	scope
 		readonly var x = std.BigInt( 2 ).pow( 64 ) - 1
-		std.io.println( "{} {}", ( x * x ) % prime, ( x * -x ) % prime )
+		std.io.dumpln( " ", ( x * x ) % prime, ( x * -x ) % prime )
 	endscope
 	scope
 		readonly var x = std.BigInt( 2 ).pow( 128 ) - 1
-		std.io.println( "{} {}", ( x * x ) % prime, ( x * -x ) % prime )
+		std.io.dumpln( " ", ( x * x ) % prime, ( x * -x ) % prime )
 	endscope
 	scope
 		readonly var x = std.BigInt( 2 ).pow( 4032 ) - 1
-		std.io.println( "{} {}", ( x * x ) % prime, ( x * -x ) % prime )
+		std.io.dumpln( " ", ( x * x ) % prime, ( x * -x ) % prime )
 	endscope
 	scope
 		readonly var x = std.BigInt( 2 ).pow( 4096 ) - 1
-		std.io.println( "{} {}", ( x * x ) % prime, ( x * -x ) % prime )
+		std.io.dumpln( " ", ( x * x ) % prime, ( x * -x ) % prime )
 	endscope
 	scope
 		readonly var x = std.BigInt( 2 ).pow( 4160 ) - 1
-		std.io.println( "{} {}", ( x * x ) % prime, ( x * -x ) % prime )
+		std.io.dumpln( " ", ( x * x ) % prime, ( x * -x ) % prime )
 	endscope
 	scope
 		readonly var x = std.BigInt( 2 ).pow( 8192 ) - 1
-		std.io.println( "{} {}", ( x * x ) % prime, ( x * -x ) % prime )
+		std.io.dumpln( " ", ( x * x ) % prime, ( x * -x ) % prime )
 	endscope
 	scope
 		readonly var x = std.BigInt( 2 ).pow( 20000 ) - 1
-		std.io.println( "{} {}", ( x * x ) % prime, ( x * -x ) % prime )
+		std.io.dumpln( " ", ( x * x ) % prime, ( x * -x ) % prime )
 	endscope
 endfunction

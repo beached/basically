@@ -76,7 +76,7 @@ unsafe function Main( ) as Int32
 	var ar1 = list[0].tag
 	var ar2 = list2[0].tag
 
-	std.io.println( "{} {} {} {} {} {} {} {} {} {} {} {} {}",
+	std.io.dumpln( " ",
 	                r0, b.tag, c.tag, d.tag, e.tag,
 	                ReadTag( Tracked( 10 ) ), a.tag,
 	                aliased_src - 1, aliased_src, hr1, hr2, ar1, ar2 )

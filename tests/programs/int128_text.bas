@@ -31,7 +31,7 @@ const known = Highest( ) as String
 
 function Main( ) as Int32
 	var one = 1u128
-	std.io.println( "{} {} {} {} {}", 0i128, 0u128, 5u128, -5i128, -42i128 )
+	std.io.dumpln( " ", 0i128, 0u128, 5u128, -5i128, -42i128 )
 	std.io.println( highest as String )
 	var lowest = -highest - ( 1i128 )
 	std.io.println( "{}", lowest )
@@ -39,15 +39,15 @@ function Main( ) as Int32
 	std.io.println( all )
 	' Where the digits are split
 	var split = Power( 10, 19 )
-	std.io.println( "{} {} {} {}", split - one, split, split + one, -( split as Int128 ) )
-	std.io.println( "{} {}", Power( 2, 64 ) - one, Power( 2, 64 ) )
-	std.io.println( "{} {}", Power( 10, 38 ), Power( 10, 38 ) - one )
+	std.io.dumpln( " ", split - one, split, split + one, -( split as Int128 ) )
+	std.io.dumpln( " ", Power( 2, 64 ) - one, Power( 2, 64 ) )
+	std.io.dumpln( " ", Power( 10, 38 ), Power( 10, 38 ) - one )
 	std.io.println( "{:x} {:#X} {:x} {:b}", all, highest, lowest, 10u128 )
 	std.io.println( "[{:37}] [{:+}] [{:05}] [{:<4}]", Power( 2, 100 ), 7i128, -7i128, 7u128 )
 	var some = { 1i128, -2i128 }
 	std.io.println( "{} known {}", some, known )
 	' The smaller integers still use Int64's
-	std.io.println( "{} {} {}", 7i8 as String, 7u32 as String, 7u64 as String )
+	std.io.dumpln( " ", 7i8 as String, 7u32 as String, 7u64 as String )
 	std.io.println( "{}", std.time.Seconds( 31536000000 ).cast( std.time.BasicDuration( of Int128, std.Ratio( of 1, 1000000000000 ) ) ) )
 	return 0
 endfunction

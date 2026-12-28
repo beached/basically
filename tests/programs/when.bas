@@ -86,12 +86,12 @@ endfunction
 function Main( ) as Int32
 	var small as Buffer( of Int32, 2 )
 	var large as Buffer( of Int32, 100 )
-	std.io.println( "{} {}", small.Kind( ), large.Kind( ) )
+	std.io.dumpln( " ", small.Kind( ), large.Kind( ) )
 	var info as Info
 	var sized = Sized( )
-	std.io.println( "{} {}", std.refl.sizeof( info ), sized.value )
-	std.io.println( "{} {} {}", Describe( sized ), Describe( 5 ), Describe( 1.5 ) )
-	std.io.println( "{} {}", Early( Int64, 1 ), Early( Int32, 2 ) )
+	std.io.dumpln( " ", std.refl.sizeof( info ), sized.value )
+	std.io.dumpln( " ", Describe( sized ), Describe( 5 ), Describe( 1.5 ) )
+	std.io.dumpln( " ", Early( Int64, 1 ), Early( Int32, 2 ) )
 	foreach m in std.refl.members( Nested )
 		std.io.print( m.name )
 		when m.name = "c" then
@@ -111,6 +111,6 @@ function Main( ) as Int32
 		endwhen
 		return v
 	endfunction
-	std.io.println( "{} {}", twice( 4 ), total )
+	std.io.dumpln( " ", twice( 4 ), total )
 	return 0
 endfunction

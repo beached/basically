@@ -86,21 +86,21 @@ function Broken( n as Int64 const ) as Int64
 endfunction
 
 function Main( args as String[] ) as Int32
-	std.io.println( "{} {} {}", IsOrdered( Int32 ), IsOrdered( String ), IsOrdered( Point ) )
-	std.io.println( "{} {}", HasHeavier( Weight ), HasHeavier( Point ) )
+	std.io.dumpln( " ", IsOrdered( Int32 ), IsOrdered( String ), IsOrdered( Point ) )
+	std.io.dumpln( " ", HasHeavier( Weight ), HasHeavier( Point ) )
 	var p as Point
 	std.io.println( "{}, {}", Smaller( 2, 1 ), Smaller( p, p ) )
-	std.io.println( "{} {} {}", OrderedAndSame( Int32, Int32 ), OrderedAndSame( Int32, Int64 ), OrderedAndSame( String, String ) )
-	std.io.println( "{} {} {}", Kind( 1 ), Kind( "a" ), Kind( p ) )
+	std.io.dumpln( " ", OrderedAndSame( Int32, Int32 ), OrderedAndSame( Int32, Int64 ), OrderedAndSame( String, String ) )
+	std.io.dumpln( " ", Kind( 1 ), Kind( "a" ), Kind( p ) )
 	' A constant, so it can be a fixed array's size
 	const size = refl.evaluate( IsOrdered( Int8 ) )
 	var chosen as Int32[const 8]
-	std.io.println( "{} {}", chosen.size( ), if_true( size ) )
+	std.io.dumpln( " ", chosen.size( ), if_true( size ) )
 	' A function made for a constant that does not check, asked about twice
-	std.io.println( "{} {} {}", refl.valid( Broken( 5 ) ), refl.valid( Broken( 5 ) ), refl.valid( Broken( args.size( ) ) ) )
+	std.io.dumpln( " ", refl.valid( Broken( 5 ) ), refl.valid( Broken( 5 ) ), refl.valid( Broken( args.size( ) ) ) )
 	const long = HasLongName( Float64 )
 	const short = HasLongName( Int8 )
-	std.io.println( "{} {}", long, short )
+	std.io.dumpln( " ", long, short )
 	return 0
 endfunction
 

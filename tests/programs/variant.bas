@@ -95,10 +95,10 @@ function Main( ) as Int32
 	std.io.println( "{}", v as String )
 	var copy = v
 	v = Json.Flag( true )
-	std.io.println( "{} {}", v as String, copy as String )
+	std.io.dumpln( " ", v as String, copy as String )
 
 	var list = Json.Items( {Json.Number( 1.5 ), Json.Text( "two" + "!" ), Json.Null} )
-	std.io.println( "{} {}", list as String, list.size() )
+	std.io.dumpln( " ", list as String, list.size() )
 	switch list
 	case Json.Items( items mutable )
 		items.append( Json.Items( {Json.Text( "deep" + "er" )} ) )
@@ -177,6 +177,6 @@ function Main( ) as Int32
 	default
 		std.io.println( "wrong" )
 	endswitch
-	std.io.println( "{} {}", nothing as String, greeting as String )
+	std.io.dumpln( " ", nothing as String, greeting as String )
 	return 0
 endfunction

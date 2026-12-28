@@ -104,25 +104,25 @@ endfunction
 
 function Main( ) as Int32
 	var units = "alpha,beta\ngamma, true and a longer line,\r\nend".code_units( )
-	std.io.println( "{} {} {} {}", units.find( "," ), units.find( ",", 6 ), units.find( "\r\n" ), units.find( "endless" ) )
-	std.io.println( "{} {} {}", units.find_any( ",\n" ), units.find_any( ",\n", 6 ), units.find_any( "" ) )
-	std.io.println( "{} {} {} {}", units.matches_at( 18, "true" ), units.matches_at( 19, "true" ), units.matches_at( units.size( ), "x" ), units.matches_at( units.size( ), "" ) )
-	std.io.println( "{} {} {}", units.contains( "longer" ), units.contains( "longest" ), units.contains( "" ) )
-	std.io.println( "{} {} {} {}", units.slice( 11 ).find( "," ), units.slice( 11, 3 ).find( "," ), units.find( "" ), units.find( "a", 99 ) )
+	std.io.dumpln( " ", units.find( "," ), units.find( ",", 6 ), units.find( "\r\n" ), units.find( "endless" ) )
+	std.io.dumpln( " ", units.find_any( ",\n" ), units.find_any( ",\n", 6 ), units.find_any( "" ) )
+	std.io.dumpln( " ", units.matches_at( 18, "true" ), units.matches_at( 19, "true" ), units.matches_at( units.size( ), "x" ), units.matches_at( units.size( ), "" ) )
+	std.io.dumpln( " ", units.contains( "longer" ), units.contains( "longest" ), units.contains( "" ) )
+	std.io.dumpln( " ", units.slice( 11 ).find( "," ), units.slice( 11, 3 ).find( "," ), units.find( "" ), units.find( "a", 99 ) )
 	' Bytes
 	var bytes = { ( 1u8 ) as Byte, ( 44u8 ) as Byte, ( 10u8 ) as Byte }
-	std.io.println( "{} {} {}", bytes.find( ( 44u8 ) as Byte ), bytes.find( "\n" ), bytes.contains( "," ) )
+	std.io.dumpln( " ", bytes.find( ( 44u8 ) as Byte ), bytes.find( "\n" ), bytes.contains( "," ) )
 	' Other arrays
 	var numbers = { 5, 6, 7 } as Int64[]
-	std.io.println( "{} {} {} {}", numbers.find_any( { 7, 6 } ), numbers.find_any( { 8 } ), numbers.matches_at( 1, { 6, 7 } ), numbers.matches_at( 2, { 7, 8 } ) )
+	std.io.dumpln( " ", numbers.find_any( { 7, 6 } ), numbers.find_any( { 8 } ), numbers.matches_at( 1, { 6, 7 } ), numbers.matches_at( 2, { 7, 8 } ) )
 	var names = { "Ann", "Bob" } as String[]
-	std.io.println( "{} {} {}", names.find_any( { "x", "Bob" } ), names.matches_at( 0, { "Ann" } ), names.find( "A" ) )
+	std.io.dumpln( " ", names.find_any( { "x", "Bob" } ), names.matches_at( 0, { "Ann" } ), names.find( "A" ) )
 	var fixed as UInt8[const 40]
 	fixed[3] = 9u8
 	fixed[5] = 8u8
-	std.io.println( "{} {}", fixed.find( 9u8 ), fixed.find_any( { 8u8 } ) )
-	std.io.println( "{} {} {} {}", std.math.count_trailing_zeros( 1u64 ), std.math.count_trailing_zeros( 0u64 ), std.math.count_trailing_zeros( ( 1u64 ) << 40 ), std.math.count_ones( 7u64 ) )
-	std.io.println( "{} {}", std.simd.bits( std.simd.UInt8x16( units, 0 ) = 97u8 ), std.simd.bits( std.simd.Int64x2( numbers, 0 ) = 5 ) )
+	std.io.dumpln( " ", fixed.find( 9u8 ), fixed.find_any( { 8u8 } ) )
+	std.io.dumpln( " ", std.math.count_trailing_zeros( 1u64 ), std.math.count_trailing_zeros( 0u64 ), std.math.count_trailing_zeros( ( 1u64 ) << 40 ), std.math.count_ones( 7u64 ) )
+	std.io.dumpln( " ", std.simd.bits( std.simd.UInt8x16( units, 0 ) = 97u8 ), std.simd.bits( std.simd.Int64x2( numbers, 0 ) = 5 ) )
 	if Same( ) then
 		std.io.println( "same" )
 	endif

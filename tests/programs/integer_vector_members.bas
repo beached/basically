@@ -173,7 +173,7 @@ function Same( V as Type const ) as Int64
 endfunction
 
 function Main( ) as Int32
-	std.io.println( "{} {}", Same( simd.Int8x16 ), Same( simd.UInt8x16 ) )
+	std.io.dumpln( " ", Same( simd.Int8x16 ), Same( simd.UInt8x16 ) )
 	var wrong = 0
 	for first = 0 to 256 step 16
 		wrong = wrong + Signed( From( simd.Int8x16, first ) )
@@ -182,15 +182,15 @@ function Main( ) as Int32
 	for first = 0 to 128 step 16
 		wrong_unsigned = wrong_unsigned + Unsigned( From( simd.UInt8x16, first ) )
 	next
-	std.io.println( "{} {}", wrong, wrong_unsigned )
+	std.io.dumpln( " ", wrong, wrong_unsigned )
 	var v = simd.Int32x4( -7, 7, 8, -2147483647 )
-	std.io.println( "{} {}", v.div_euclid( 2 ), v.rem_euclid( simd.Int32x4( 2, -2, 3, 5 ) ) )
-	std.io.println( "{} {}", simd.Int32x4( 1, 2, -3, 4 ).pow( 3 ), v.abs( ) )
-	std.io.println( "{} {}", v.as_unsigned( ), v.abs_diff( 7 ) )
+	std.io.dumpln( " ", v.div_euclid( 2 ), v.rem_euclid( simd.Int32x4( 2, -2, 3, 5 ) ) )
+	std.io.dumpln( " ", simd.Int32x4( 1, 2, -3, 4 ).pow( 3 ), v.abs( ) )
+	std.io.dumpln( " ", v.as_unsigned( ), v.abs_diff( 7 ) )
 	var wide = simd.Int64x2( Int64.Max, 1 )
 	_ = wide
-	std.io.println( "{} {} {}", simd.UInt64x2( 1, 1 ).shl_wrapped( simd.UInt64x2( 0, 63 ) ).ilog2( ), simd.Int64x2( 1, 2 ).rotate_left( 63 ), simd.UInt64x2( 1, 2 ).rotate_right( 1 ) )
-	std.io.println( "{} {} {}", simd.Int8x4.from_saturated( v ), simd.UInt8x4.from_wrapped( v ), simd.Int64x4.from_checked( v ) )
-	std.io.println( "{} {} {}", simd.UInt8x4.from_saturated( simd.Int64x4( -5, 256, 8, Int64.Min ) ), std.refl.hasmember( v, "pow" ), std.refl.hasmember( v, "try_pow" ) )
+	std.io.dumpln( " ", simd.UInt64x2( 1, 1 ).shl_wrapped( simd.UInt64x2( 0, 63 ) ).ilog2( ), simd.Int64x2( 1, 2 ).rotate_left( 63 ), simd.UInt64x2( 1, 2 ).rotate_right( 1 ) )
+	std.io.dumpln( " ", simd.Int8x4.from_saturated( v ), simd.UInt8x4.from_wrapped( v ), simd.Int64x4.from_checked( v ) )
+	std.io.dumpln( " ", simd.UInt8x4.from_saturated( simd.Int64x4( -5, 256, 8, Int64.Min ) ), std.refl.hasmember( v, "pow" ), std.refl.hasmember( v, "try_pow" ) )
 	return 0
 endfunction

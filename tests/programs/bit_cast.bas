@@ -58,13 +58,13 @@ endfunction
 
 function Main( ) as Int32
 	var bits = std.bit_cast( UInt64, 1.5 )
-	std.io.println( "{} {} {}", bits, std.bit_cast( Float64, bits ), std.bit_cast( Float32, 1065353216i32 ) as Int32 )
+	std.io.dumpln( " ", bits, std.bit_cast( Float64, bits ), std.bit_cast( Float32, 1065353216i32 ) as Int32 )
 	var parts = std.bit_cast( UInt8[const 4], std.bit_cast( Int32, { 1u8, 2u8, 3u8, 4u8 } as UInt8[const 4] ) )
-	std.io.println( "{} {} {} {} {}", parts[0], parts[1], parts[2], parts[3], std.bit_cast( Int8, 255u8 ) )
+	std.io.dumpln( " ", parts[0], parts[1], parts[2], parts[3], std.bit_cast( Int8, 255u8 ) )
 	var loose as Loose
 	loose.pair[1] = 2i8
 	var same = std.bit_cast( Loose, std.bit_cast( Int32[const 2], loose ) )
-	std.io.println( "{} {} {} {}", 1, same.number, same.pair[1], same.flag )
+	std.io.dumpln( " ", 1, same.number, same.pair[1], same.flag )
 	' Padding is zeros
 	var mixed as Mixed
 	mixed.small = 7u8
@@ -72,10 +72,10 @@ function Main( ) as Int32
 	mixed.level = Level.High
 	var raw = std.bit_cast( UInt8[const 12], mixed )
 	var back = std.bit_cast( Mixed, raw )
-	std.io.println( "{} {} {} {} {} {}", raw[8], raw[9], raw[10], raw[11], back.large, back.level )
+	std.io.dumpln( " ", raw[8], raw[9], raw[10], raw[11], back.large, back.level )
 	std.io.println( std.bit_cast( Boolean, 1u8 ) )
 	var point = std.bit_cast( Point, simd.Float32x2( 1.0, 2.0 ) )
-	std.io.println( "{} {} {}", std.bit_cast( simd.Float32x2, point ), std.bit_cast( Int128, simd.Int64x2( 3, 0 ) ), Char( std.bit_cast( CodePoint, 233u32 ) ) as String )
+	std.io.dumpln( " ", std.bit_cast( simd.Float32x2, point ), std.bit_cast( Int128, simd.Int64x2( 3, 0 ) ), Char( std.bit_cast( CodePoint, 233u32 ) ) as String )
 	' In an array of bytes, at any place
 	var bytes = Byte[7]
 	if Little( ) then

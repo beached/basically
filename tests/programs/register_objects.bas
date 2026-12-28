@@ -103,6 +103,6 @@ function Main( ) as Int32
 	g.id = 100
 	var gs = ReadGuard( g )
 
-	std.io.println( "{} {} {} {} {} {} {} {}", r1, r2, s1, s2 + 8, cs, bs, gs * 2, gs )
+	std.io.dumpln( " ", r1, r2, s1, s2 + 8, cs, bs, gs * 2, gs )
 	return 0
 endfunction

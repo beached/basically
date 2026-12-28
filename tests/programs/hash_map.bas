@@ -172,7 +172,7 @@ unsafe function Moved( )
 	_ = map.update( "b", function( r as Res mutable ) r.id = 20 )
 	var taken = map.take( "b" )
 	std.io.println( "took {}, {} left", taken.id, map.size( ) )
-	map.each( function( key, r ) std.io.println( "{} {}", key, r.id ) )
+	map.each( function( key, r ) std.io.dumpln( " ", key, r.id ) )
 	var other = map
 	std.io.println( "moved {}", other.size( ) )
 endfunction
@@ -182,11 +182,11 @@ function Main( ) as Int32
 	ages["Ann"] = 41
 	ages["Bob"] = 27
 	ages["Ann"] = 42
-	std.io.println( "{} {} {}", ages.size( ), ages["Ann"], ages.contains( "Cy" ) )
-	std.io.println( "{} {} {}", ages.find( "Bob" ), ages.find( "Cy" ), ages.value_or( "Cy", 0 ) )
-	std.io.println( "{} {}", ages.insert( "Bob", 1 ), ages.insert( "Cy", 9 ) )
+	std.io.dumpln( " ", ages.size( ), ages["Ann"], ages.contains( "Cy" ) )
+	std.io.dumpln( " ", ages.find( "Bob" ), ages.find( "Cy" ), ages.value_or( "Cy", 0 ) )
+	std.io.dumpln( " ", ages.insert( "Bob", 1 ), ages.insert( "Cy", 9 ) )
 	ages["Cy"] = ages["Cy"] + 1
-	std.io.println( "{} {}", ages["Cy"], ages.update( "Dee", function( n as Int64 mutable ) n = 0 ) )
+	std.io.dumpln( " ", ages["Cy"], ages.update( "Dee", function( n as Int64 mutable ) n = 0 ) )
 
 	' Found by units, which are part of a longer text
 	var counts as std.HashMap( of String, Int64 )
@@ -197,23 +197,23 @@ function Main( ) as Int32
 		counts.update_or_insert( text.slice( start, stop - start ), 0, function( n as Int64 mutable ) n = n + 1 )
 		start = stop + 1
 	wend
-	std.io.println( "{} {} {} {}", counts.size( ), counts["the"], counts["and"], counts["dog"] )
-	std.io.println( "{} {}", counts.contains( text.slice( 0, 3 ) ), counts.find( text.slice( 1, 3 ) ) )
+	std.io.dumpln( " ", counts.size( ), counts["the"], counts["and"], counts["dog"] )
+	std.io.dumpln( " ", counts.contains( text.slice( 0, 3 ) ), counts.find( text.slice( 1, 3 ) ) )
 
 	' Text that is equal but not written the same way
 	var accents as std.HashMap( of String, Int64 )
 	accents["e\u0301"] = 1
 	accents["\u212A"] = 2
-	std.io.println( "{} {} {}", accents["é"], accents["K"], accents.find( "K".code_units( ) ) )
+	std.io.dumpln( " ", accents["é"], accents["K"], accents.find( "K".code_units( ) ) )
 	std.io.println( accents.find( "é".code_units( ) ) )
 
 	' Kinds of keys
 	var kinds as std.HashMap( of Kind, String )
 	kinds[Kind.number] = "a number"
-	std.io.println( "{} {}", kinds, kinds.contains( Kind.name ) )
+	std.io.dumpln( " ", kinds, kinds.contains( Kind.name ) )
 	var points as std.HashMap( of Point, String )
 	points[Point( 1, 2 )] = "x"
-	std.io.println( "{} {}", points[Point( 1, 2 )], points.contains( Point( 2, 1 ) ) )
+	std.io.dumpln( " ", points[Point( 1, 2 )], points.contains( Point( 2, 1 ) ) )
 	var tags as std.HashMap( of Tag, Tag )
 	for i = 0 to 40
 		tags[Tag( i as String )] = Tag( "value " + ( i * i ) as String )
@@ -223,18 +223,18 @@ function Main( ) as Int32
 			_ = tags.remove( Tag( i as String ) )
 		endif
 	next
-	std.io.println( "{} {} {}", tags.size( ), tags[Tag( "12" )].text, tags.take( Tag( "8" ) ).text )
+	std.io.dumpln( " ", tags.size( ), tags[Tag( "12" )].text, tags.take( Tag( "8" ) ).text )
 	var copy = tags
 	_ = copy.remove( Tag( "12" ) )
-	std.io.println( "{} {}", tags.contains( Tag( "12" ) ), copy.size( ) )
+	std.io.dumpln( " ", tags.contains( Tag( "12" ) ), copy.size( ) )
 	var a = Int32[2]
 	var b = a
 	b[0] = 1
-	std.io.println( "{} {}", std.hash( a ) = std.hash( a ), std.hash( a ) = std.hash( b ) )
+	std.io.dumpln( " ", std.hash( a ) = std.hash( a ), std.hash( a ) = std.hash( b ) )
 	var wide as std.HashMap( of Int128, Int64 )
 	wide[-1] = 5
 	wide[1] = 6
-	std.io.println( "{} {}", wide[-1], wide[1] )
+	std.io.dumpln( " ", wide[-1], wide[1] )
 
 	' foreach, with a break and continue
 	var total = 0
@@ -253,7 +253,7 @@ function Main( ) as Int32
 	names.sort( )
 	var numbers = ages.values( )
 	numbers.sort( )
-	std.io.println( "{} {}", names, numbers )
+	std.io.dumpln( " ", names, numbers )
 
 	' Equality does not depend on the order things were added in
 	var up as std.HashMap( of Int64, Int64 )
@@ -265,32 +265,32 @@ function Main( ) as Int32
 	next
 	std.io.println( up = down )
 	down[5] = 6
-	std.io.println( "{} {}", up = down, up <> down )
+	std.io.dumpln( " ", up = down, up <> down )
 	up.clear( )
-	std.io.println( "{} {} {}", up, up.is_empty( ), up.contains( 5 ) )
+	std.io.dumpln( " ", up, up.is_empty( ), up.contains( 5 ) )
 	up[1] = 2
 	std.io.println( up )
 
 	var primes as std.HashSet( of Int64 )
-	std.io.println( "{} {}", primes.insert( 2 ), primes.insert( 2 ) )
+	std.io.dumpln( " ", primes.insert( 2 ), primes.insert( 2 ) )
 	_ = primes.insert( 3 )
 	total = 0
 	foreach p in primes
 		total = total + p
 	next
-	std.io.println( "{} {} {} {}", primes.size( ), total, primes.contains( 3 ), primes.remove( 4 ) )
+	std.io.dumpln( " ", primes.size( ), total, primes.contains( 3 ), primes.remove( 4 ) )
 	var same = primes
 	std.io.println( same = primes )
 	_ = same.remove( 2 )
-	std.io.println( "{} {}", same, same = primes )
+	std.io.dumpln( " ", same, same = primes )
 	var words as std.HashSet( of String )
 	_ = words.insert( "yes" )
-	std.io.println( "{} {}", words.contains( "yes".code_units( ) ), words.values( ) )
+	std.io.dumpln( " ", words.contains( "yes".code_units( ) ), words.values( ) )
 
 	var holder as Holder
 	holder.add( 0, "zero" )
-	std.io.println( "{} {}", holder.text( 0 ), holder.text( 1 ) )
+	std.io.dumpln( " ", holder.text( 0 ), holder.text( 1 ) )
 	Moved( )
-	std.io.println( "{} {} {}", CompareWithArray( 10, 4000 ), CompareWithArray( 300, 20000 ), CompareWithArray( 5000, 40000 ) )
+	std.io.dumpln( " ", CompareWithArray( 10, 4000 ), CompareWithArray( 300, 20000 ), CompareWithArray( 5000, 40000 ) )
 	return 0
 endfunction
