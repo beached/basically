@@ -376,6 +376,26 @@ namespace daw::basically::compile {
 		return result ? static_cast<llvm::Type *>( llvm::StructType::get( ctx, { result, failed } ) ) : failed;
 	}
 
+	namespace {
+		/// The flag to return for success.  Just after a call's error check, it is
+		/// that call's flag, which is known to be false and is already where it has
+		/// to be returned.  check_error freezes it so that LLVM does not see that,
+		/// and write false over it
+		[[nodiscard]] llvm::Value *success_flag( llvm::IRBuilder<> &builder ) {
+			auto *block = builder.GetInsertBlock( );
+			if( auto *from = block->getSinglePredecessor( ); from ) {
+				auto *br = llvm::dyn_cast<llvm::BranchInst>( from->getTerminator( ) );
+				if( br and br->isConditional( ) and br->getSuccessor( 1 ) == block ) {
+					auto *kept = llvm::dyn_cast_or_null<llvm::FreezeInst>( br->getPrevNode( ) );
+					if( kept and kept->getOperand( 0 ) == br->getCondition( ) ) {
+						return kept;
+					}
+				}
+			}
+			return builder.getFalse( );
+		}
+	} // namespace
+
 	void generate_code_state::give_result( llvm::Value *result ) {
 		if( not current_function or not can_throw( *current_function ) ) {
 			if( result ) {
@@ -386,12 +406,12 @@ namespace daw::basically::compile {
 			return;
 		}
 		if( not result ) {
-			builder.CreateRet( builder.getFalse( ) );
+			builder.CreateRet( success_flag( builder ) );
 			return;
 		}
 		auto *given = builder.GetInsertBlock( )->getParent( )->getReturnType( );
 		auto *both = builder.CreateInsertValue( llvm::PoisonValue::get( given ), result, 0 );
-		builder.CreateRet( builder.CreateInsertValue( both, builder.getFalse( ), 1 ) );
+		builder.CreateRet( builder.CreateInsertValue( both, success_flag( builder ), 1 ) );
 	}
 
 	void generate_code_state::give_error( ) {
@@ -414,6 +434,8 @@ namespace daw::basically::compile {
 		auto *f = builder.GetInsertBlock( )->getParent( );
 		auto *failed = llvm::BasicBlock::Create( ctx, "failed", f );
 		auto *ok = llvm::BasicBlock::Create( ctx, "ok", f );
+		// Must be just before the branch, for success_flag to find it
+		builder.CreateFreeze( has_failed, "passed" );
 		builder.CreateCondBr( has_failed, failed, ok,
 		                      llvm::MDBuilder( ctx ).createUnlikelyBranchWeights( ) );
 		builder.SetInsertPoint( failed );
