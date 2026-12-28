@@ -695,6 +695,9 @@ namespace daw::basically::parser::detail {
 			case LexTypes::In:
 			case LexTypes::Inf:
 			case LexTypes::Integer:
+			case LexTypes::InterpolatedString:
+			case LexTypes::InterpolationEnd:
+			case LexTypes::InterpolationHole:
 			case LexTypes::Intrinsic:
 			case LexTypes::Is:
 			case LexTypes::LeftBracket:

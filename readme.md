@@ -31,7 +31,7 @@ See [Compiling and Installing](doc/compiling.md) for all compiler flags, debugge
 
 ### Familiar and approachable (especially if you know BASIC)
 * **Reads like BASIC** — Line-oriented statements, case-insensitive keywords (`if`/`then`/`endif`, `for`/`to`/`next`, `while`/`wend`, `function`/`endfunction`), and `' ` or `rem` comments, with no line numbers, `GOTO`, or global variables.
-* **Simple to start, batteries included** — Type inference with `var`, UTF-8 `String`s, dynamic arrays, `HashMap`/`HashSet`, `Optional`, `std.time`/`std.calendar`/`std.time_zone`, compile-time checked `std.format`, and file/memory-mapped I/O out of the box.
+* **Simple to start, batteries included** — Type inference with `var`, UTF-8 `String`s, dynamic arrays, `HashMap`/`HashSet`, `Optional`, `std.time`/`std.calendar`/`std.time_zone`, compile-time checked `std.format` and `$"..."` string interpolation, and file/memory-mapped I/O out of the box.
 * **Grows with you** — Write straightforward scripts and tools using just `var`, functions, and arrays, and reach for generics, concurrency, SIMD, or C FFI only when you need them.
 
 ### Fast and safe without the ceremony (if you're coming from C++ or Rust)
@@ -62,10 +62,10 @@ function Main( ) as Int32
 	var cart = { Item( "Coffee", 4.50 ), Item( "Muffin", 3.25 ) }
 	var total = 0.0
 	foreach item in cart
-		std.io.println( "{:<10} ${:.2}", item.name, item.price )
+		std.io.println( $"{item.name:<10} ${item.price:.2}" )
 		total = total + item.price
 	next
-	std.io.println( "Total:     ${:.2}", total )
+	std.io.println( $"Total:     ${total:.2}" )
 	return 0
 endfunction
 ```

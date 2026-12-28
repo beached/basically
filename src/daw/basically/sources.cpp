@@ -76,9 +76,9 @@ namespace daw::basically {
 				}
 				check_unicode( file, id );
 				auto const text = daw::string_view( file.text.data( ), file.text.size( ) );
-				for( auto it = lexer::lex_iter( text ); it != lexer::lex_iter{ }; ++it ) {
-					file.tokens.push_back( *it );
-					auto const &token = file.tokens.back( );
+				auto const lexed = lexer::lexer( text );
+				file.tokens.assign( lexed.data( ), lexed.data( ) + lexed.size( ) );
+				for( auto const &token : file.tokens ) {
 					if( token.type != LexTypes::Identifier ) {
 						continue;
 					}

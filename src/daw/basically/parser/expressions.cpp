@@ -581,6 +581,26 @@ namespace daw::basically::parser::detail {
 			result->escaped = not raw;
 			return result;
 		}
+		case LexTypes::InterpolatedString: {
+			// $"a {x:>3}" is std.format( "a {:>3}", x ), with the text as written
+			// for its errors
+			auto name = daw::make_unique<ast::ASTNodeExpressionValueString>(
+			  lex_parts.pop_front( ).part, ast::IsConstant::Yes );
+			name->escaped = false;
+			auto args = daw::vector<ast::ASTNodeExpressionPtr>( );
+			args.push_back( std::move( name ) );
+			args.push_back( daw::make_unique<ast::ASTNodeExpressionValueString>(
+			  expect_string( lex_parts, "Expected string" ), ast::IsConstant::Yes ) );
+			auto const in_brackets = bracket_scope( state );
+			while( accept( lex_parts, LexTypes::InterpolationHole ) ) {
+				args.push_back( parse_expression<LexTypes::InterpolationHole, LexTypes::InterpolationEnd>(
+				  lex_parts, state ) );
+			}
+			expect( lex_parts, LexTypes::InterpolationEnd, "Unexpected token after expression in $\"...\"" );
+			auto call = make_call( "std.__Format", std::move( args ), state );
+			locate( call, state.statement_line, state );
+			return call;
+		}
 		case LexTypes::Integer:
 			return parse_integer_literal( lex_parts.pop_front( ).part );
 		case LexTypes::Number:
@@ -892,6 +912,9 @@ namespace daw::basically::parser::detail {
 			case LexTypes::In:
 			case LexTypes::Inf:
 			case LexTypes::Integer:
+			case LexTypes::InterpolatedString:
+			case LexTypes::InterpolationEnd:
+			case LexTypes::InterpolationHole:
 			case LexTypes::Intrinsic:
 			case LexTypes::Is:
 			case LexTypes::LeftCurlyBracket:

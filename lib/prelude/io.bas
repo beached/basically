@@ -505,8 +505,17 @@ namespace std
 	function __CheckFormat( readonly name as String, readonly format as String, readonly kinds as String ) as std.__ParsedFormat
 		var known as std.__ParsedFormat
 		var problem = std.__ParseFormat( format, known.pieces, known.specs )
+		' The name of a $"..." is all of it, which says more than its format does
+		var interpolated = name.code_units( ).size( ) > 0 and name.code_units( )[0] = 36 as Char8
 		var start = "The format \"" + format + "\" of " + name + ": "
+		if interpolated then
+			start = name + ": "
+		endif
 		if problem <> "" then
+			' A position in the format of a $"..." is not one in what was written
+			if interpolated and problem.code_units( ).size( ) > 11 and String( problem.code_units( ).slice( 0, 11 ) ) = "the spec of" then
+				problem = "the spec of the {...} number " + ( known.specs.size( ) + 1 ) as String + " is not one.  Specs are [[fill]align][+][#][0][width][.precision][type] or [[fill]align][width]%pattern"
+			endif
 			std.compile_error( start + problem )
 		endif
 		var types as String[]
@@ -538,6 +547,9 @@ namespace std
 			var integer = std.__IsIntegerName( type_name )
 			var floating = std.__IsFloatName( type_name )
 			var described = start + spec.text + " is for argument " + spec.index as String + ", whose type is " + type_name + ", but "
+			if interpolated then
+				described = start + "the {...} number " + ( spec.index + 1 ) as String + " is a " + type_name + ", but "
+			endif
 			if spec.pattern <> "" then
 				if letters = "" then
 					std.compile_error( described + "a % pattern is for dates, times and classes with a format( pattern )" )

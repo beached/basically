@@ -177,6 +177,17 @@ namespace daw::basically::parser::detail {
 			}
 			text += tok.part;
 			prev = &tok;
+			if( tok.type == LexTypes::InterpolatedString ) {
+				// Its text has all of it, so skip what it was expanded to
+				for( std::size_t depth = 1; depth > 0; ) {
+					auto const type = before[++i].type;
+					if( type == LexTypes::InterpolatedString ) {
+						++depth;
+					} else if( type == LexTypes::InterpolationEnd ) {
+						--depth;
+					}
+				}
+			}
 		}
 		return text;
 	}
@@ -366,6 +377,9 @@ namespace daw::basically::parser::detail {
 			// A conversion, OPERATOR AS Type
 			return "AS";
 		}
+		daw_fail_if( lex_parts[0].type == LexTypes::InterpolatedString or
+		               ( lex_parts[0].type == LexTypes::Identifier and lex_parts[0].part.find( '$' ) != std::string::npos ),
+		             "An OPERATOR cannot have a $ in its name, as $ starts an interpolated string, $\"...\"" );
 		return canonical_operator_name(
 		  expect_identifier( lex_parts, "Expected operator name" ) );
 	}

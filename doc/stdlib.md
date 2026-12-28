@@ -78,6 +78,36 @@ function Main( ) as Int32
 endfunction
 ```
 
+### Interpolated Strings
+`$"..."` is a `String` with expressions written where their text goes.  It is `std.format`, so `$"{name} is {age:>3}"` is `std.format( "{} is {:>3}", name, age )`
+
+```basic
+var name = "Ann"
+var total = 10.0
+var count = 4
+std.io.println( $"{name} averages {total / count as Float64:.3}" )
+std.io.println( $"{{braces}} and {{{count}}}" )      ' {braces} and {4}
+```
+
+* Each `{}` has an expression, any expression, including string literals and other `$"..."`, without escaping their quotes: `$"{ages["Ann"]}"`
+* A `:` that is not inside brackets or quotes ends the expression and starts its spec, as in [Formatting](#formatting).  Put an expression that uses an operator with a `:` in parentheses, e.g. `{(a : b):>8}`
+* `{{` and `}}` are `{` and `}`.  So a `{}` whose expression starts with a `{`, as an array literal does, needs a space: `{ {1, 2}[0] }`
+* The expressions are evaluated from left to right, once each
+* A `{}` and its spec are on one line, and cannot have a comment, as a `'` would hide the `}`.  Comments after the code, and a `'` in the text or in a string inside the braces, are as usual:
+
+  ```basic
+  std.io.println( $"{name}" )          ' fine
+  std.io.println( $"it's {name}" )     ' fine
+  std.io.println( $"{"it's"}" )        ' fine
+  std.io.println( $"{name ' who}" )    ' error: A {...} in $"..." cannot have a comment
+  ```
+* The spec is checked when compiling.  An empty `{}`, or a `}` on its own, is a compile error
+* `std.io.println( $"..." )` prints the result as it is, so a `{` in one of the values is not read as a format
+* `$` directly before a `"` always starts an interpolated string, so an `OPERATOR` cannot have a `$` in its name
+* There is no raw form of an interpolated string
+
+See [examples/interpolated_strings.bas](../examples/interpolated_strings.bas) for a whole program.
+
 ### Optional Values
 `Optional( of T )` holds a `T`, or nothing.  It is in the prelude, and an ordinary [generic class](compile-time-and-generics.md#generic-classes) to a program:
 ```basic

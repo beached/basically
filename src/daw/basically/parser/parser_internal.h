@@ -449,6 +449,9 @@ namespace daw::basically::parser::detail {
 		}
 		switch( lex_parts[1].type ) {
 		case LexTypes::Integer:
+		case LexTypes::InterpolatedString:
+		case LexTypes::InterpolationEnd:
+		case LexTypes::InterpolationHole:
 		case LexTypes::Number:
 		case LexTypes::Inf:
 			break;
