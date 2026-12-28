@@ -1422,10 +1422,14 @@ namespace daw::basically::check::detail {
 				// Registered before anything, and checked where it is used
 				return;
 			}
-			fail_if( generic_aliases.contains( p->identifier->identifier ),
-			         std::format( "ALIAS {}: {} is already a type", p->identifier->identifier,
-			                      p->identifier->identifier ) );
+			auto const &name = p->identifier->identifier;
 			auto &s = ctx ? ctx->scopes.back( ) : globals;
+			fail_if( s.find_name( name ) != nullptr or s.has_alias( name ),
+			         std::format( "{} is already declared in this scope", name ) );
+			// In a block, it can have the name of something outside it
+			fail_if( not ctx and ( generic_aliases.contains( name ) or generic_classes.contains( name ) or
+			                       find_type( name, 0 ) != nullptr ),
+			         std::format( "ALIAS {}: {} is already a type", name, name ) );
 			auto const *named = dynamic_cast<ASTNodeExpressionTypeName const *>( p->aliased_to.get( ) );
 			if( named and named->rank == 0 and not named->element and not named->outer and not named->computed and named->type_args.empty( ) and
 			    not find_type( named->identifier, 0 ) ) {

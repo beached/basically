@@ -48,6 +48,13 @@ namespace daw::basically::check::detail {
 		/// ALIAS name = a function, by its name
 		std::vector<std::pair<std::string, std::string>> function_aliases{ };
 
+		/// Whether an ALIAS of a type or a function here has a name
+		[[nodiscard]] bool has_alias( std::string_view name ) const {
+			auto const is_name = [&]( auto const &a ) { return a.first == name; };
+			return std::any_of( aliases.begin( ), aliases.end( ), is_name ) or
+			       std::any_of( function_aliases.begin( ), function_aliases.end( ), is_name );
+		}
+
 		[[nodiscard]] ASTNode const *find_name( std::string_view name ) const {
 			for( auto const &[n, decl] : names ) {
 				if( n == name ) {
@@ -445,6 +452,9 @@ namespace daw::basically::check::detail {
 		std::map<alias_key, TypePtr> generic_alias_types{ };
 		std::set<alias_key> generic_aliases_in_progress{ };
 		void register_generic_alias( ASTNodeStatementAlias const &a );
+		/// The top level ALIASes can name only those written before them in the
+		/// same file, or those of an imported library or the prelude
+		void check_alias_order( std::vector<ASTNodeStatementAlias const *> const &declared ) const;
 		/// Name( of Type, ... ) for a generic ALIAS
 		[[nodiscard]] TypePtr generic_alias_type( ASTNodeStatementAlias const &a, ASTNodeExpressionTypeName &name );
 		/// What a generic ALIAS stands for, with what was given to it, as written,

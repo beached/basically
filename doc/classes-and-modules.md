@@ -75,6 +75,8 @@ Here is a class with 2 members `x` and `y`. The constructor is generic and tries
 One can create an alias of a type, a function or a namespace via the `alias` keyword
 * `alias new_name = old_name`, e.g. `alias File = std.io.File`, `alias read_text = std.io.read_text` or `alias io = std.io`
 * An alias of a type or a function lasts to the end of the block it is in, or is global at the top level.  An alias of a namespace can only be at the top level, and lasts to the end of the source
+* A name can only be declared once in a block or at the top level, so an alias cannot have the name of another alias, variable, `const`, type or function there.  A block inside can declare the name again
+* At the top level, an alias can name another only when that one is written before it in the same file, or is in an imported library or the prelude.  It cannot name one in another file of the same program or library
 
 ### Generic aliases
 An alias of a type can take types, and numbers, in `( of ... )`, as a generic class does:

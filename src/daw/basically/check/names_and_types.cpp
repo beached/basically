@@ -18,7 +18,8 @@ namespace daw::basically::check::detail {
 			return;
 		}
 		auto &s = ctx ? ctx->scopes.back( ) : globals;
-		fail_if( s.find_name( name ) != nullptr,
+		fail_if( s.find_name( name ) != nullptr or s.has_alias( name ) or
+		           ( not ctx and generic_aliases.contains( name ) ),
 		         std::format( "{} is already declared in this scope", name ) );
 		s.names.emplace_back( name, decl );
 	}
@@ -549,6 +550,67 @@ namespace daw::basically::check::detail {
 		         std::format( "ALIAS {}: {} is already a type", name, name ) );
 		check_type_names( std::format( "ALIAS {}", name ), a.type_params );
 		generic_aliases.emplace( name, &a );
+	}
+	void checker::check_alias_order( std::vector<ASTNodeStatementAlias const *> const &declared ) const {
+		auto plain = std::map<std::string_view, ASTNodeStatementAlias const *>( );
+		for( auto const *a : declared ) {
+			if( a->type_params.empty( ) ) {
+				plain.emplace( a->identifier->identifier, a );
+			}
+		}
+		auto const unit_of = [&]( ASTNode const &node ) { return options->files->file( node.file ).unit; };
+		for( auto const *a : declared ) {
+			auto const here = impl::location_scope( a->line, a->file );
+			auto const &name = a->identifier->identifier;
+			if( not a->type_params.empty( ) ) {
+				// Looked through where they are used, so order does not matter
+				continue;
+			}
+			auto const use = [&]( std::string_view used ) {
+				auto const found = plain.find( used );
+				if( found == plain.end( ) ) {
+					return;
+				}
+				auto const &other = *found->second;
+				if( unit_of( other ) != unit_of( *a ) ) {
+					return;
+				}
+				if( other.file != a->file ) {
+					auto const &path = options->files->file( other.file ).path;
+					fail( std::format( "ALIAS {}: {} is an ALIAS in {}.  An ALIAS can only name one from its own file, "
+					                   "or from an imported library",
+					                   name, used, path.substr( path.find_last_of( '/' ) + 1U ) ) );
+				}
+				fail_if( &other == a, std::format( "ALIAS {} stands for itself", name ) );
+				fail_if( other.line > a->line,
+				         std::format( "ALIAS {}: {} is an ALIAS declared after it, on line {}", name, used, other.line ) );
+			};
+			auto const walk = [&]( this auto const &self, ASTNodeExpressionTypeName const *type ) -> void {
+				if( not type ) {
+					return;
+				}
+				if( type->outer ) {
+					self( type->outer.get( ) );
+				} else if( type->element ) {
+					self( type->element.get( ) );
+				} else if( not type->computed and not type->is_signature ) {
+					// B, or B.Name
+					auto const full = std::string_view( type->identifier );
+					for( auto dot = full.find( '.' ); dot != std::string_view::npos; dot = full.find( '.', dot + 1U ) ) {
+						use( full.substr( 0, dot ) );
+					}
+					use( full );
+				}
+				for( auto const &arg : type->type_args ) {
+					self( arg.get( ) );
+				}
+				for( auto const &param : type->signature_params ) {
+					self( param.get( ) );
+				}
+				self( type->signature_result.get( ) );
+			};
+			walk( dynamic_cast<ASTNodeExpressionTypeName const *>( a->aliased_to.get( ) ) );
+		}
 	}
 	/// Name( of Type, ... ) for a generic ALIAS.  The types are those of where it
 	/// is used, and the rest of what it stands for is that of where it is declared

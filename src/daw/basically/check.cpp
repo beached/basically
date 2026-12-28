@@ -50,6 +50,13 @@ namespace daw::basically::check::detail {
 		}
 		early_limit = top_constants.size( );
 		// Top level ALIASes next, as signatures can use them
+		auto top_aliases = std::vector<ASTNodeStatementAlias const *>( );
+		for( auto &item : root.body ) {
+			if( auto *a = dynamic_cast<ASTNodeStatementAlias *>( item.get( ) ); a ) {
+				top_aliases.push_back( a );
+			}
+		}
+		check_alias_order( top_aliases );
 		for( auto &item : root.body ) {
 			if( auto *a = dynamic_cast<ASTNodeStatementAlias *>( item.get( ) ); a ) {
 				check_stmt( *a );
@@ -88,6 +95,17 @@ namespace daw::basically::check::detail {
 				fail( std::format( "A top level {} is not supported yet",
 				                   node_kind( *node ) ) );
 			}
+		}
+		for( auto const *a : top_aliases ) {
+			auto const here = impl::location_scope( a->line, a->file );
+			auto const &name = a->identifier->identifier;
+			auto const unit = options->files->file( a->file ).unit;
+			fail_if( std::any_of( callables.begin( ), callables.end( ),
+			                      [&]( callable const &f ) {
+				                      return not f.is_operator and f.name == name and
+				                             options->files->file( f.function->file ).unit == unit;
+			                      } ),
+			         std::format( "ALIAS {}: {} is already a FUNCTION", name, name ) );
 		}
 		for( auto const &[alias, target] : globals.function_aliases ) {
 			check_function_alias( alias, target );
