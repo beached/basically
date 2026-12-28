@@ -140,8 +140,14 @@ namespace daw::basically::compile {
 			            : nullptr;
 			return t ? llvm::PoisonValue::get( t ) : nullptr;
 		}
+		// A call on the object of the method making it is inside the class, which
+		// the Invariant is not a contract with
+		bool const inside = me and me == current_me and current_function and
+		                    current_function->owner == f.owner;
+		auto *callee = inside and has_invariant_boundary( f ) ? method_bodies.at( &f )
+		                                                            : functions.at( &f );
 		if( must_tail ) {
-			auto *made = builder.CreateCall( functions.at( &f ), values );
+			auto *made = builder.CreateCall( callee, values );
 			made->setTailCallKind( llvm::CallInst::TCK_MustTail );
 			if( never_inline ) {
 				made->addFnAttr( llvm::Attribute::NoInline );
@@ -154,7 +160,7 @@ namespace daw::basically::compile {
 			return nullptr;
 		}
 		auto const saved_old = capture_contract_old( f, &arguments, me );
-		auto *made = builder.CreateCall( functions.at( &f ), values );
+		auto *made = builder.CreateCall( callee, values );
 		if( never_inline ) {
 			made->addFnAttr( llvm::Attribute::NoInline );
 		} else if( always_inline ) {
@@ -191,8 +197,7 @@ namespace daw::basically::compile {
 		}
 		restore_contract_old( saved_old );
 		if( f.owner and f.owner->invariant_fn and
-		    ( f.is_constructor or
-		      ( not f.is_destructor and f.access != ast::Access::Private and f.mutates_me ) ) ) {
+		    ( f.is_constructor or ( not inside and f.mutates_me and has_invariant_boundary( f ) ) ) ) {
 			emit_invariants( *f.owner, me, true, true );
 		}
 		if( not object_result ) {

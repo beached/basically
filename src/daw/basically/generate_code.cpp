@@ -780,6 +780,12 @@ namespace daw::basically::compile {
 			if( result->isIntegerTy( ) or result->isFloatingPointTy( ) ) {
 				fn->addRetAttr( llvm::Attribute::NoUndef );
 			}
+			if( state.has_invariant_boundary( *f ) ) {
+				auto *body = llvm::Function::Create( fn->getFunctionType( ), llvm::Function::InternalLinkage,
+				                                     fn->getName( ) + ".body", state.module.get( ) );
+				body->setAttributes( fn->getAttributes( ) );
+				state.method_bodies[f] = body;
+			}
 		}
 		state.generate_object_functions( );
 		for( auto const *f : prog.functions ) {
@@ -790,12 +796,17 @@ namespace daw::basically::compile {
 			// A function that uses a class that is still being checked cannot be
 			// part of what is worked out now
 			auto leave_out = [&] {
-				auto *fn = state.functions.at( f );
-				fn->deleteBody( );
-				fn->setLinkage( llvm::Function::InternalLinkage );
-				state.builder.SetInsertPoint( llvm::BasicBlock::Create( fn->getContext( ), "entry", fn ) );
-				state.builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
-				state.builder.CreateUnreachable( );
+				auto const trap_body = [&]( llvm::Function *fn ) {
+					fn->deleteBody( );
+					fn->setLinkage( llvm::Function::InternalLinkage );
+					state.builder.SetInsertPoint( llvm::BasicBlock::Create( fn->getContext( ), "entry", fn ) );
+					state.builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+					state.builder.CreateUnreachable( );
+				};
+				trap_body( state.functions.at( f ) );
+				if( auto it = state.method_bodies.find( f ); it != state.method_bodies.end( ) ) {
+					trap_body( it->second );
+				}
 			};
 			try {
 				(void)f->generate_code( state );

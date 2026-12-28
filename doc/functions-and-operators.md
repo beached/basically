@@ -123,13 +123,49 @@ function First( values as Int32[] ) as Int32
 endfunction
 ```
 
+Each kind of condition is checked by one side and assumed by the other:
+
+| Condition | Checked by | Assumed by |
+|---|---|---|
+| `Pre` | the caller, before the call | the function |
+| `Post` | the function, when it returns normally | the caller |
+| `Invariant` | the class, when it gives an object back to code outside it | the code outside the class |
+
 * The caller checks each `Pre` in order after evaluating and converting the arguments. The function can assume these conditions on entry.
-* On a successful return the function checks each `Post` in order, after computing `Result` and before destroying locals and parameters. A function without a result also checks its postconditions when it reaches `endfunction`. Throwing out of the function skips these checks. For prelude and `std` functions, callee-side `Post` checks run by default at `-O0` and are assumed-only at `-O1` and higher (overridable with `--check-std-post` / `--no-check-std-post`).
+* On a successful return the function checks each `Post` in order, after computing `Result` and before destroying locals and parameters. A function without a result also checks its postconditions when it reaches `endfunction`. `Post` is checked only when the function exits normally: throwing out of the function skips these checks. For prelude and `std` functions, callee-side `Post` checks run by default at `-O0` and are assumed-only at `-O1` and higher (overridable with `--check-std-post` / `--no-check-std-post`).
 * A `Post` condition or message argument can use `old( expr )` to refer to a copyable value captured at function entry (before the body runs). `old( )` cannot be nested, cannot appear in `Pre` or `Invariant`, and cannot read `Result`.
-* A `class` (other than `layout union`) can declare one or more `Invariant( condition [, message [, args...]] )` clauses when all of its `var` members are `private`. Invariants are checked after constructors and at normal exit of public mutating methods, and assumed at entry of public methods and destructors (private methods are skipped so mutating methods can use private helpers while restoring the invariant).
+* A `class` (other than `layout c` and `layout union`) can declare one or more `Invariant( condition [, message [, args...]] )` clauses, see [Class Invariants](#class-invariants)
 * Parameters in a `Post` have their final values, including changes to private copies. A pending `finally` can still change those values during cleanup. The caller only assumes conditions that remain valid after cleanup.
 * A false condition is a precondition violation, including in optimized code and during constant evaluation. A clause can end with a string literal message, and up to three signed integer arguments (up to 64 bits) for `{}` placeholders in it, e.g. `Pre( index >= 0 and index < values.size( ), "index {} out of range for size {}", index, values.size( ) )`.
 * Conditions and message arguments must be read-only, non-throwing expressions. They can call any read-only, non-throwing function, method, constructor or overloaded operator that does not mutate parameters or objects, perform I/O, system calls, inline assembly, task operations, or foreign `lib` calls (other than `String`'s internal allocator), and does not recursively invoke the same function's contract. Simple read-only expressions (built-in operations, numeric conversions, constants, parameters, fields, array indexing and queries, `String.size( )`, single-return read-only getters, and scalar `old( )` values) are also assumed by the optimizer on the other side of the call; general pure calls and object `old( )` captures run only on the check side.
+
+#### Class Invariants
+An invariant is a contract between a class and the code outside it: whenever that code can see an object, the condition holds.  Inside the class it can be false, while a method is changing the object.
+
+```basic
+class Range
+    private var low = 0
+    private var high = 0
+
+    Invariant( low <= high, "low {} is above high {}", low, high )
+
+    function move_to( value as Int64 )
+        set_low( value )            ' can be false here: low is above high
+        high = value
+    endfunction                     ' checked here
+
+    function set_low( value as Int64 )
+        low = value
+    endfunction
+endclass
+```
+
+* The `var` members that the condition uses, also through the functions that it calls, must be `private`.  The class's other `var` members can be `public`, and changing one from outside the class is not checked
+* A constructor checks it when it returns.  One that throws is not checked, as the object is never made
+* A public method that changes the object checks it when a call from outside the class is left, whether it returns or an error leaves it, after its `finally` blocks and destructors have run.  Making a `MutableView` of a member counts as changing the object
+* A call that a method makes on its own object, such as `set_low( value )` above, is inside the class: nothing is checked or assumed.  A call on another object, also of the same class, is from outside
+* Code outside the class assumes it: after a constructor or a method that changes the object returns, and on entry to a public method that is called from outside.  Calls inside the class assume nothing
+* With `-O0`, `--check-std-post` or `-fhardened`, entry from outside checks the invariant and does not assume it, so that an object broken in a way that was not checked, such as by `unsafe` code, stops the program
 
 ### Packs
 * `...name` as the last parameter is a pack: the rest of a call's arguments, which can be none

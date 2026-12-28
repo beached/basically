@@ -87,6 +87,7 @@ endfunction
   * Using a `Handle` in any way outside an `unsafe` function is a compile error
   * Wrap it in a `private` member of a class whose `unsafe` methods and destructor use and release it.  The class can then only be moved, so the handle is released once
 * Arrays are passed as a pointer to the first element; the length is passed as a separate parameter.  A fixed array is passed as a pointer to its first element too, and C cannot give one as a result.  `values as Int32[] length count` names the parameter that has it, which the compiler then fills in, so callers do not pass it.  It must be an integer that the number of elements fits in.  After a call with a `mutable` `Char8[]`, the 0 that follows its units is put back, as foreign code may have written over it
+* A `layout c` class cannot have an `Invariant`, as C code can write its members where nothing checks them
 * A class can only be passed to foreign code when it is declared `layout c`.  Its member variables are then in declaration order, with the padding and alignment of the platform's C compiler
   * Its member variables can only be numeric types up to 64 bits, `Boolean` (a C `bool`), `Char8`, `Byte`, `Handle`, other `layout c` classes, and fixed arrays of them, which are C arrays: `var name as Char8[const 65]` is C's `char name[65]`.  A `String` or an array whose size can change has no C equivalent.  A pointer in a C struct is a `Handle`
   * It can still have member functions, constructors and a destructor.  The layout is only its memory

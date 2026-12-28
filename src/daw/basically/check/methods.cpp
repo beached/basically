@@ -1049,6 +1049,7 @@ namespace daw::basically::check::detail {
 				if( auto *m = find_member( *ci, name ); m ) {
 					ensure_members( *ci );
 					p->declaration = m;
+					members_used[ctx->function].insert( m );
 					check_union_access( *ci, e, name );
 					return m->checked_type;
 				}
@@ -1206,6 +1207,9 @@ namespace daw::basically::check::detail {
 				                           p->member ) );
 			}
 			p->declaration = m;
+			if( ctx ) {
+				members_used[ctx->function].insert( m );
+			}
 			check_union_access( *ci, e, p->member );
 			return m->checked_type;
 		}

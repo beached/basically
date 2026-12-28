@@ -172,6 +172,9 @@ namespace daw::basically::compile {
 		std::map<ast::ASTNode const *, llvm::Value *> drop_flags{ };
 		std::map<ast::ASTNodeStatementFunctionUser const *, llvm::Function *>
 		  functions{ };
+		/// The bodies of the methods that checks_invariant_at_boundary
+		std::map<ast::ASTNodeStatementFunctionUser const *, llvm::Function *>
+		  method_bodies{ };
 		std::vector<loop_targets> loops{ };
 		ast::ASTNodeStatementFunctionUser const *current_function = nullptr;
 		/// Non-null while emitting a contract assumption that reads String.size(),
@@ -657,6 +660,18 @@ namespace daw::basically::compile {
 		                     llvm::Value *result = nullptr,
 		                     std::vector<llvm::Value *> const *arguments = nullptr,
 		                     llvm::Value *me = nullptr );
+		/// Whether f is a method that callers outside its class reach through its
+		/// class's Invariant( ... ).  It is made of its body, which calls on its
+		/// own object go to, and a function around that, which every other call
+		/// goes to.  On entry that assumes the Invariant, or checks it when
+		/// check_std_post, and on exit checks it if f changes the object
+		[[nodiscard]] static bool
+		has_invariant_boundary( ast::ASTNodeStatementFunctionUser const &f );
+		/// Makes the function around the body of such a method
+		void generate_invariant_boundary( ast::ASTNodeStatementFunctionUser const &f );
+		/// Checks the class Invariant( ... ) as a constructor is left.  Goes after
+		/// the cleanups, so that a FINALLY or a destructor can restore it
+		void emit_constructor_invariants( );
 		/// Emits class Invariant( ... ) checks (assume == false) or assumptions
 		/// (assume == true) for object me of class cls.
 		void emit_invariants( ast::ASTNodeStatementClass const &cls, llvm::Value *me, bool assume,

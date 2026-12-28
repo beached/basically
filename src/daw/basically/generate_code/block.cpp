@@ -7,7 +7,6 @@
 //
 
 #include "daw/basically/ast/ast_node_block.h"
-#include "daw/basically/ast/ast_node_statement_class.h"
 #include "daw/basically/ast/ast_node_statement_function_user.h"
 #include "daw/basically/compile/generate_code_state.h"
 
@@ -42,11 +41,6 @@ namespace daw::basically::ast {
 		if( not state.block_terminated( ) ) {
 			if( auto const *f = state.current_function; f and f->body.get( ) == this and not f->checked_result_type ) {
 				state.emit_contracts( *f, true );
-				if( f->owner and f->owner->invariant_fn and
-				    ( f->is_constructor or
-				      ( not f->is_destructor and f->access != ast::Access::Private and f->mutates_me ) ) ) {
-					state.emit_invariants( *f->owner, state.current_me, false );
-				}
 			}
 			// The block's objects, in reverse order of declaration
 			state.emit_cleanups( state.scopes.size( ) - 1 );

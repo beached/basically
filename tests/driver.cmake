@@ -620,8 +620,9 @@ foreach( level IN ITEMS 0 2 )
 	endif()
 endforeach()
 
-# Class Invariant() is assumed on public method entry, eliminating internal
-# array bounds checks in BoundedList.last() at -O2 -fno-inline.
+# A call from outside a class reaches a method through a function which, when
+# optimizing, assumes the class Invariant(), eliminating internal array bounds
+# checks in BoundedList.last() even with -fno-inline.  With -O0 it checks it
 execute_process( COMMAND "${COMPILER}" --emit-llvm -O2 -fno-inline -o contracts_invariant.ll
                          "${CMAKE_CURRENT_LIST_DIR}/programs/contracts_invariant.bas"
                  WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
@@ -635,6 +636,17 @@ if( NOT last_def )
 endif()
 if( last_def MATCHES "basically\\.violation" )
 	message( FATAL_ERROR "Redundant bounds check survived inside BoundedList.last despite Invariant" )
+endif()
+execute_process( COMMAND "${COMPILER}" --emit-llvm -O0 -o contracts_invariant_checked.ll
+                         "${CMAKE_CURRENT_LIST_DIR}/programs/contracts_invariant.bas"
+                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "Could not compile contracts_invariant.bas at -O0" )
+endif()
+file( READ "${WORK_DIR}/contracts_invariant_checked.ll" content )
+string( REGEX MATCH "define[^\n]*@\"BoundedList\\.last\\(\\)\"[^\n]*\n([^}]*)}" last_def "${content}" )
+if( NOT last_def MATCHES "\nInvariant:" )
+	message( FATAL_ERROR "BoundedList.last does not check the Invariant on entry at -O0:\n${last_def}" )
 endif()
 
 # --check-std-post / --no-check-std-post controls callee-side Post checks in

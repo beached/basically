@@ -39,7 +39,8 @@ namespace daw::basically::ast {
 		// Generic functions have no code of their own; their typed instances do
 		daw_fail_if( is_generic( ), "Unexpected generic function" );
 		auto const here = impl::location_scope( line, file );
-		auto *func = state.functions.at( this );
+		bool const has_boundary = state.has_invariant_boundary( *this );
+		auto *func = has_boundary ? state.method_bodies.at( this ) : state.functions.at( this );
 		auto &b = state.builder;
 		auto *entry = llvm::BasicBlock::Create( state.ctx, "entry", func );
 		b.SetInsertPoint( entry );
@@ -162,10 +163,6 @@ namespace daw::basically::ast {
 		// at its ENDFUNCTION
 		state.debug_line( end_line );
 		state.emit_contracts( *this, false );
-		if( owner and owner->invariant_fn and not is_constructor and
-		    ( is_destructor or access != ast::Access::Private ) ) {
-			state.emit_invariants( *owner, state.current_me, true );
-		}
 		auto const saved_old = state.capture_contract_old( *this );
 		(void)body->generate_code( state );
 
@@ -173,6 +170,7 @@ namespace daw::basically::ast {
 			auto *last = b.GetInsertBlock( );
 			if( not checked_result_type ) {
 				state.emit_cleanups( 0 );
+				state.emit_constructor_invariants( );
 				state.give_result( nullptr );
 			} else if( end_unreachable or ( last != entry and llvm::pred_empty( last ) ) ) {
 				b.CreateUnreachable( );
@@ -187,6 +185,9 @@ namespace daw::basically::ast {
 		state.current_me = nullptr;
 		state.current_sret = nullptr;
 		state.debug_end_function( );
+		if( has_boundary ) {
+			state.generate_invariant_boundary( *this );
+		}
 		return nullptr;
 	}
 } // namespace daw::basically::ast

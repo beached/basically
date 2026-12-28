@@ -499,6 +499,11 @@ namespace daw::basically::check::detail {
 		bool in_contract_post = false;
 		bool in_contract_old = false;
 		std::set<ASTNodeStatementClass const *> invariant_checked{ };
+		/// The member variables that each function uses by name
+		std::map<ASTNodeStatementFunctionUser const *, std::set<ASTNode const *>> members_used{ };
+		/// The members that an Invariant uses, also through the functions that it
+		/// calls, can only be changed by their class, so they are PRIVATE
+		void check_invariant_members( class_info const &ci );
 		[[nodiscard]] static ASTNodeStatementVar *find_member( class_info const &ci,
 		                                                       std::string_view name );
 		[[nodiscard]] static bool has_method( class_info const &ci,

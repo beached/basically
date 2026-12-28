@@ -1191,11 +1191,9 @@ namespace daw::basically::check::detail {
 			auto const here = impl::location_scope( c.invariant_fn->line, c.invariant_fn->file );
 			fail_if( c.layout == ClassLayout::Union,
 			         std::format( "CLASS {}: a LAYOUT UNION class cannot have an Invariant", c.name ) );
-			for( auto const &v : c.variables ) {
-				fail_if( v->access != Access::Private,
-				         std::format( "CLASS {}: Invariant requires member VAR {} to be PRIVATE",
-				                      c.name, v->identifier->identifier_name ) );
-			}
+			// C code writes their memory, where nothing checks it
+			fail_if( c.layout == ClassLayout::C,
+			         std::format( "CLASS {}: a LAYOUT C class cannot have an Invariant", c.name ) );
 		}
 		for( auto const &fn : c.functions ) {
 			auto *f = dynamic_cast<ASTNodeStatementFunctionUser *>( fn.get( ) );

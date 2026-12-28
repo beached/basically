@@ -532,8 +532,11 @@ namespace daw::basically::check::detail {
 					return true;
 				}
 			}
+			// What is written through a mutable view is not traced back to what it
+			// is of, so making one counts as changing that
 			bool const changes_object =
-			  changes_self( c->target ) or ( not of_memory and changes_array( c->array_method ) );
+			  changes_self( c->target ) or
+			  ( not of_memory and ( changes_array( c->array_method ) or c->is_mutable_view_create ) );
 			auto const on_root = [&] {
 				return of_memory ? handle_of( c->object.get( ), root, self )
 				                 : changed_root( c->object.get( ), self ) == root;
@@ -907,6 +910,35 @@ namespace daw::basically::check::detail {
 			}
 		}
 	}
+	void checker::check_invariant_members( class_info const &ci ) {
+		auto const *inv = ci.decl->invariant_fn.get( );
+		std::set<ASTNodeStatementFunctionUser const *> visited{ inv };
+		auto worklist = std::vector<ASTNodeStatementFunctionUser const *>{ inv };
+		auto enqueue = [&]( ASTNodeStatementFunctionUser const *callee ) {
+			if( callee and visited.insert( callee ).second ) {
+				worklist.push_back( callee );
+			}
+		};
+		while( not worklist.empty( ) ) {
+			auto const *cur = worklist.back( );
+			worklist.pop_back( );
+			if( auto const used = members_used.find( cur ); used != members_used.end( ) ) {
+				for( auto const &v : ci.decl->variables ) {
+					auto const here = impl::location_scope( inv->line, inv->file );
+					fail_if( v->access != Access::Private and used->second.contains( v.get( ) ),
+					         std::format( "CLASS {}: Invariant requires member VAR {} to be PRIVATE", ci.decl->name,
+					                      v->identifier->identifier_name ) );
+				}
+			}
+			for_each_called_function( cur->body.get( ), enqueue );
+			for( auto const &cc : cur->contracts ) {
+				for_each_called_function( cc.condition.get( ), enqueue );
+				for( auto const &arg : cc.message_args ) {
+					for_each_called_function( arg.get( ), enqueue );
+				}
+			}
+		}
+	}
 	void checker::validate_contracts( ) {
 		std::set<ASTNodeStatementFunctionUser const *> pure_ok{ };
 		std::set<ASTNodeStatementFunctionUser const *> pure_visiting{ };
@@ -948,6 +980,7 @@ namespace daw::basically::check::detail {
 				}
 			}
 			check_contract_cycles( ci.decl->invariant_fn.get( ) );
+			check_invariant_members( ci );
 		}
 	}
 } // namespace daw::basically::check::detail
