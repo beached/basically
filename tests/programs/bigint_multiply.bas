@@ -1,6 +1,7 @@
 ' EXPECT: exit 0
 ' OUTPUT: products: 576
 ' OUTPUT: squares: 24
+' OUTPUT: long: 14
 
 ' Multiplication changes method with the length of the numbers, and uses what
 ' the CPU has, so lengths on each side of where it changes are checked
@@ -22,6 +23,28 @@ function Mixed( count as Int64, seed as UInt64 ) as std.BigInt
 		result = ( result << 64 ) + std.BigInt( state | 1u )
 	next
 	return result
+endfunction
+
+' Long enough to be cut into three, on any CPU, with parts of each remainder by
+' three, and with the value at -1 of either sign
+function Long( )
+	var checked = 0
+	readonly var sizes = { 799, 800, 801, 802, 1203, 2500, 4000 } as Int64[]
+	for i = 0 to sizes.size( )
+		readonly var bits = sizes[i] * 64
+		readonly var one = std.BigInt( 1 )
+		if Ones( bits ) * Ones( bits - 64 ) = ( one << ( 2 * bits - 64 ) ) - ( one << bits ) - ( one << ( bits - 64 ) ) + 1 then
+			checked += 1
+		endif
+		' Only the middle part has anything in it, so the value at -1 is negative
+		' for the one and positive for the other
+		readonly var x = Ones( bits / 3 ) << ( bits / 3 )
+		readonly var y = x + Ones( bits / 3 )
+		if ( x + y ) * ( x - y ) = x * x - y * y then
+			checked += 1
+		endif
+	next
+	std.io.println( "long: {}", checked )
 endfunction
 
 function Main( )
@@ -47,4 +70,5 @@ function Main( )
 	next
 	std.io.println( "products: {}", products )
 	std.io.println( "squares: {}", squares )
+	Long( )
 endfunction

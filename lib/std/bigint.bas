@@ -324,12 +324,202 @@ unsafe function __BigMultiplyBasic( target as Handle, at as Int64, lhs as UInt64
 	next
 endfunction
 
+' Toom-3 cuts each number into three parts, the coefficients of a polynomial in
+' x = 2 ** ( 64 * part ), and takes five multiplications of a third of the size,
+' where Karatsuba takes three of half the size twice, which is nine.  The
+' product is a polynomial with five coefficients, found from its values at 0, 1,
+' -1, 2 and infinity
+' Its additions and divisions cost more than Karatsuba's, so it pays only from
+' the length where the smaller multiplications make up for them.  The faster a
+' multiplication of short numbers, the longer that is
+function __BigToomCutoff( ) as Int64
+	if std.target.has( "avx512ifma" ) then
+		return 800
+	elseif std.target.arch = "x86_64" and std.target.has( "adx" ) then
+		return 300
+	endif
+	return 200
+endfunction
+
+function __BigSquareToomCutoff( ) as Int64
+	if std.target.has( "avx512ifma" ) then
+		return 800
+	elseif std.target.arch = "x86_64" and std.target.has( "adx" ) then
+		return 400
+	endif
+	return 200
+endfunction
+
+const __BigToomFrom = __BigToomCutoff( )
+const __BigSquareToomFrom = __BigSquareToomCutoff( )
+
+' limbs shifted up by bits, from 1 to 63, within its length
+function __BigShiftUp( limbs as MutableView( of UInt64[] ), bits as UInt64 )
+	var below = 0u
+	for i = 0 to limbs.size( )
+		readonly var limb = limbs[i]
+		limbs[i] = ( limb << bits ) | below
+		below = limb >> ( 64u - bits )
+	next
+endfunction
+
+' Half of limbs, which is even
+function __BigHalve( limbs as MutableView( of UInt64[] ) )
+	readonly var size = limbs.size( )
+	for i = 0 to size - 1
+		limbs[i] = ( limbs[i] >> 1 ) | ( limbs[i + 1] << 63 )
+	next
+	limbs[size - 1] = limbs[size - 1] >> 1
+endfunction
+
+' A third of limbs, which three divides.  Multiplying by the inverse of 3 gives
+' each limb of the quotient, and what that limb times 3 has above the limb is
+' still to be taken from those above
+function __BigDivideByThree( limbs as MutableView( of UInt64[] ) )
+	var borrow = 0u
+	for i = 0 to limbs.size( )
+		readonly var limb = limbs[i]
+		readonly var rest = limb.sub_wrapped( borrow )
+		readonly var quotient = rest.mul_wrapped( 12297829382473034411u )
+		limbs[i] = quotient
+		borrow = 0u
+		if limb < rest then
+			borrow = 1u
+		endif
+		if quotient > 6148914691236517205u then
+			borrow += 1u
+		endif
+		if quotient > 12297829382473034410u then
+			borrow += 1u
+		endif
+	next
+endfunction
+
+' The values at 1, -1 and 2 of a number cut into three parts, the first two of
+' part limbs and the last of top.  Gives whether the value at -1 is negative,
+' and at_minus its magnitude
+function __BigToomValues( source as UInt64[], from as Int64, part as Int64, top as Int64, at_one as UInt64[] mutable, at_minus as UInt64[] mutable, at_two as UInt64[] mutable ) as Boolean
+	var outer = UInt64[part + 1]
+	__BigAddAt( outer.mutable_view( ), 0, source, from, part )
+	__BigAddAt( outer.mutable_view( ), 0, source, from + 2 * part, top )
+	var middle = UInt64[part + 1]
+	__BigAddAt( middle.mutable_view( ), 0, source, from + part, part )
+
+	__BigAddAt( at_one.mutable_view( ), 0, outer, 0, part + 1 )
+	__BigAddAt( at_one.mutable_view( ), 0, middle, 0, part + 1 )
+
+	readonly var negative = __BigCompare( outer, middle ) < 0
+	if negative then
+		__BigAddAt( at_minus.mutable_view( ), 0, middle, 0, part + 1 )
+		__BigSubtractAt( at_minus.mutable_view( ), outer, 0, part + 1 )
+	else
+		__BigAddAt( at_minus.mutable_view( ), 0, outer, 0, part + 1 )
+		__BigSubtractAt( at_minus.mutable_view( ), middle, 0, part + 1 )
+	endif
+
+	' ( 2 * high + middle ) * 2 + low
+	__BigAddAt( at_two.mutable_view( ), 0, source, from + 2 * part, top )
+	__BigShiftUp( at_two.mutable_view( ), 1u )
+	__BigAddAt( at_two.mutable_view( ), 0, middle, 0, part + 1 )
+	__BigShiftUp( at_two.mutable_view( ), 1u )
+	__BigAddAt( at_two.mutable_view( ), 0, source, from, part )
+	return negative
+endfunction
+
+' The product of two ranges of count limbs, into the 2 * count zeros of the
+' result at at.  With square, the two are the same range
+unsafe function __BigToom( target as Handle, at as Int64, lhs as UInt64[], lhsFrom as Int64, rhs as UInt64[], rhsFrom as Int64, count as Int64, square as Boolean )
+	readonly var part = ( count + 2 ) / 3
+	readonly var top = count - 2 * part
+	readonly var width = 2 * part + 2
+
+	var lhs_one = UInt64[part + 1]
+	var lhs_minus = UInt64[part + 1]
+	var lhs_two = UInt64[part + 1]
+	var negative = __BigToomValues( lhs, lhsFrom, part, top, lhs_one, lhs_minus, lhs_two )
+
+	var at_one = UInt64[width]
+	var at_minus = UInt64[width]
+	var at_two = UInt64[width]
+	' The values at 0 and at infinity are the lowest and highest coefficients,
+	' which are where they belong in the result
+	if square then
+		' A square is never negative
+		negative = false
+		__BigSquareInto( target, at, lhs, lhsFrom, part )
+		__BigSquareInto( target, at + 4 * part, lhs, lhsFrom + 2 * part, top )
+		__BigSquareInto( std.sys.handle_to( at_one ), 0, lhs_one, 0, part + 1 )
+		__BigSquareInto( std.sys.handle_to( at_minus ), 0, lhs_minus, 0, part + 1 )
+		__BigSquareInto( std.sys.handle_to( at_two ), 0, lhs_two, 0, part + 1 )
+	else
+		var rhs_one = UInt64[part + 1]
+		var rhs_minus = UInt64[part + 1]
+		var rhs_two = UInt64[part + 1]
+		if __BigToomValues( rhs, rhsFrom, part, top, rhs_one, rhs_minus, rhs_two ) then
+			negative = not negative
+		endif
+		__BigKaratsuba( target, at, lhs, lhsFrom, rhs, rhsFrom, part )
+		__BigKaratsuba( target, at + 4 * part, lhs, lhsFrom + 2 * part, rhs, rhsFrom + 2 * part, top )
+		__BigKaratsuba( std.sys.handle_to( at_one ), 0, lhs_one, 0, rhs_one, 0, part + 1 )
+		__BigKaratsuba( std.sys.handle_to( at_minus ), 0, lhs_minus, 0, rhs_minus, 0, part + 1 )
+		__BigKaratsuba( std.sys.handle_to( at_two ), 0, lhs_two, 0, rhs_two, 0, part + 1 )
+	endif
+
+	var result = std.sys.mutable_view( UInt64, std.sys.offset( target, at * 8 ), 2 * count )
+	scope
+		' Copies, as they are read before anything else is added into the result
+		readonly var lowest = std.sys.view( UInt64, std.sys.offset( target, at * 8 ), 2 * part )
+		readonly var highest = std.sys.view( UInt64, std.sys.offset( target, ( at + 4 * part ) * 8 ), 2 * top )
+
+		' c1 + c3 = ( v( 1 ) - v( -1 ) ) / 2
+		var odd = UInt64[width]
+		__BigAddAt( odd.mutable_view( ), 0, at_one, 0, width )
+		' c2 = ( v( 1 ) + v( -1 ) ) / 2 - c0 - c4, in at_one
+		if negative then
+			__BigAddAt( odd.mutable_view( ), 0, at_minus, 0, width )
+			__BigSubtractAt( at_one.mutable_view( ), at_minus, 0, width )
+		else
+			__BigSubtractAt( odd.mutable_view( ), at_minus, 0, width )
+			__BigAddAt( at_one.mutable_view( ), 0, at_minus, 0, width )
+		endif
+		__BigHalve( odd.mutable_view( ) )
+		__BigHalve( at_one.mutable_view( ) )
+		__BigSubtractAt( at_one.mutable_view( ), lowest, 0, 2 * part )
+		__BigSubtractAt( at_one.mutable_view( ), highest, 0, 2 * top )
+
+		' v( 2 ) - c0 - 4 * ( c2 + 4 * c4 ) = 2 * ( c1 + 4 * c3 )
+		var known = UInt64[width]
+		for i = 0 to 2 * top
+			known[i] = highest[i]
+		next
+		__BigShiftUp( known.mutable_view( ), 2u )
+		__BigAddAt( known.mutable_view( ), 0, at_one, 0, width )
+		__BigShiftUp( known.mutable_view( ), 2u )
+		__BigSubtractAt( at_two.mutable_view( ), lowest, 0, 2 * part )
+		__BigSubtractAt( at_two.mutable_view( ), known, 0, width )
+		__BigHalve( at_two.mutable_view( ) )
+		' c3 = ( ( c1 + 4 * c3 ) - ( c1 + c3 ) ) / 3, and then c1
+		__BigSubtractAt( at_two.mutable_view( ), odd, 0, width )
+		__BigDivideByThree( at_two.mutable_view( ) )
+		__BigSubtractAt( odd.mutable_view( ), at_two, 0, width )
+
+		' The limbs beyond the end of the result are zeros
+		__BigAddAt( result, part, odd, 0, std.math.min( width, 2 * count - part ) )
+		__BigAddAt( result, 2 * part, at_one, 0, std.math.min( width, 2 * count - 2 * part ) )
+		__BigAddAt( result, 3 * part, at_two, 0, std.math.min( width, 2 * count - 3 * part ) )
+	endscope
+endfunction
+
 ' Karatsuba's multiplication of two ranges of count limbs, into the 2 * count
 ' zeros of result at at.  With each number as a high and a low half, it takes
 ' three multiplications of half the size instead of four, as
 ' low * high + high * low is
 ' ( low + high ) * ( low + high ) - low * low - high * high
 unsafe function __BigKaratsuba( target as Handle, at as Int64, lhs as UInt64[], lhsFrom as Int64, rhs as UInt64[], rhsFrom as Int64, count as Int64 )
+	if count >= __BigToomFrom then
+		__BigToom( target, at, lhs, lhsFrom, rhs, rhsFrom, count, false )
+		return
+	endif
 	if count < __BigKaratsubaFrom then
 		__BigMultiplyBasic( target, at, lhs, lhsFrom, count, rhs, rhsFrom, count )
 		return
@@ -463,6 +653,10 @@ endfunction
 
 ' Karatsuba's squaring of a range, into the 2 * count zeros of result at at
 unsafe function __BigSquareInto( target as Handle, at as Int64, source as UInt64[], sourceFrom as Int64, count as Int64 )
+	if count >= __BigSquareToomFrom then
+		__BigToom( target, at, source, sourceFrom, source, sourceFrom, count, true )
+		return
+	endif
 	if count < __BigSquareKaratsubaFrom then
 		__BigSquareBasic( target, at, source, sourceFrom, count )
 		return
