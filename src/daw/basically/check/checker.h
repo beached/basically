@@ -1209,6 +1209,14 @@ namespace daw::basically::check::detail {
 		[[nodiscard]] ASTNodeStatementFunctionUser *
 		expand_pack( ASTNodeStatementFunctionUser &f,
 		             std::vector<ASTNodeExpression *> const &pack_args );
+		struct default_value_type {
+			decltype( ast::ASTNodeStatementFunctionParam::default_value ) value{ };
+			TypePtr type = nullptr;
+		};
+		std::map<ASTNodeStatementFunctionParam const *, default_value_type> default_types{ };
+		[[nodiscard]] TypePtr default_type( ASTNodeStatementFunctionUser const &f, std::size_t n );
+		[[nodiscard]] std::vector<TypePtr> with_default_types( ASTNodeStatementFunctionUser const &f,
+		                                                       std::vector<TypePtr> arg_types );
 		[[nodiscard]] ASTNodeStatementFunctionUser *
 		instantiate( ASTNodeStatementFunctionUser &generic,
 		             std::vector<TypePtr> const &arg_types );

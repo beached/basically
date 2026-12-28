@@ -43,11 +43,32 @@ namespace daw::basically::parser::detail {
 	/// ( {{READONLY} ident {AS Type} {MUTABLE} {= default}{, ...}} )
 	[[nodiscard]] daw::vector<ast::ASTNodeStatementFunctionParamPtr>
 	parse_parameters( lexer_range &lex_parts, parser_state &state, bool allow_by_value ) {
-		expect( lex_parts, LexTypes::LeftBracket, "Expected ( before parameters" );
+		// ( parameters ), or |parameters| of a short lambda
+		bool const in_bars = is_bar( lex_parts[0] );
+		if( in_bars ) {
+			// || has no parameters
+			if( lex_parts[0].part.starts_with( "||" ) ) {
+				consume_symbols( lex_parts, 2 );
+				return daw::vector<ast::ASTNodeStatementFunctionParamPtr>( );
+			}
+			consume_symbols( lex_parts, 1 );
+		} else {
+			expect( lex_parts, LexTypes::LeftBracket, "Expected ( before parameters" );
+		}
 		auto const in_brackets = bracket_scope( state );
 		auto params = daw::vector<ast::ASTNodeStatementFunctionParamPtr>( );
 		skip_newlines( lex_parts );
-		if( accept( lex_parts, LexTypes::RightBracket ) ) {
+		auto const accept_end = [&] {
+			if( not in_bars ) {
+				return accept( lex_parts, LexTypes::RightBracket );
+			}
+			if( not is_bar( lex_parts[0] ) ) {
+				return false;
+			}
+			consume_symbols( lex_parts, 1 );
+			return true;
+		};
+		if( accept_end( ) ) {
 			return params;
 		}
 		while( true ) {
@@ -107,9 +128,11 @@ namespace daw::basically::parser::detail {
 			             "The CONST parameter " + param->name + " needs a type, and cannot be MUTABLE or a pack" );
 			if( accept( lex_parts, LexTypes::Equal ) ) {
 				skip_newlines( lex_parts );
+				// In |x = 1| the | ends the parameters, so a bitwise or is bracketed
 				param->default_value =
-				  parse_expression<LexTypes::Comma, LexTypes::RightBracket,
-				                   LexTypes::EndOfLine>( lex_parts, state );
+				  in_bars ? parse_binary( lex_parts, state, bitwise_or_precedence - 1 )
+				          : parse_expression<LexTypes::Comma, LexTypes::RightBracket,
+				                             LexTypes::EndOfLine>( lex_parts, state );
 				skip_newlines( lex_parts );
 			}
 			daw_fail_if( is_pack and param->is_mutable,
@@ -123,8 +146,8 @@ namespace daw::basically::parser::detail {
 				                        " must be the last parameter" );
 				continue;
 			}
-			expect( lex_parts, LexTypes::RightBracket,
-			        "Expected , or ) after parameter" );
+			daw_fail_if( not accept_end( ), in_bars ? "Expected , or | after parameter"
+			                                        : "Expected , or ) after parameter" );
 			if( not params.empty( ) and params.back( )->is_pack ) {
 				for( auto const &p : params ) {
 					daw_fail_if( p->default_value,
@@ -211,6 +234,32 @@ namespace daw::basically::parser::detail {
 		             is_macro ? "Expected ENDMACRO" : "Expected ENDFUNCTION" );
 		lex_parts.remove_prefix( );
 	}
+	/// The body of a lambda written on one line
+	static void parse_lambda_expression( lexer_range &lex_parts, parser_state &state,
+	                                     ast::ASTNodeStatementFunctionUser &func ) {
+		auto const body_line = lex_parts[0].line;
+		auto lhs = parse_unary( lex_parts, state );
+		auto statement = ast::ASTNodePtr( );
+		if( lex_parts[0].type == LexTypes::Equal and is_assignable( lhs.get( ) ) ) {
+			// target = value assigns.  A comparison is written in brackets
+			lex_parts.remove_prefix( );
+			if( state.bracket_depth > 0 ) {
+				skip_newlines( lex_parts );
+			}
+			auto rhs = parse_binary( lex_parts, state, max_precedence );
+			statement = daw::make_unique<ast::ASTNodeExpressionOperatorBuiltinAssignment>(
+			  std::move( lhs ), std::move( rhs ) );
+		} else {
+			statement = daw::make_unique<ast::ASTNodeStatementReturn>(
+			  parse_binary_rest( lex_parts, state, std::move( lhs ), max_precedence ) );
+		}
+		statement->line = body_line;
+		statement->file = state.file;
+		func.body = daw::make_unique<ast::ASTNodeBlock>( );
+		func.body->append( std::move( statement ) );
+		func.end_line = body_line;
+	}
+	/// |params| expression, the short form of the one line FUNCTION, or
 	/// FUNCTION( params ) {AS Type} expression, or FUNCTION( params ) {AS
 	/// Type} at the end of a line, then a body and ENDFUNCTION.  In the one
 	/// line form, target = value assigns, as a statement does, and anything
@@ -220,41 +269,31 @@ namespace daw::basically::parser::detail {
 		auto const scope_of_locals = locals_scope( state );
 		auto const scope_of_unused = unused_scope( state, lex_parts );
 		auto const line = lex_parts[0].line;
+		bool const is_short = is_bar( lex_parts[0] );
 		bool const is_macro = is_macro_keyword( lex_parts[0] );
-		expect( lex_parts, LexTypes::Function, "Expected FUNCTION" );
+		if( not is_short ) {
+			expect( lex_parts, LexTypes::Function, "Expected FUNCTION" );
+		}
 		auto func = daw::make_unique<ast::ASTNodeStatementFunctionUser>( "()" );
 		locate( func, line, state );
 		func->is_unsafe = is_unsafe;
 		func->is_macro = is_macro;
 		func->params = parse_parameters( lex_parts, state );
-		if( accept( lex_parts, LexTypes::As ) ) {
-			func->set_result_type( parse_type( lex_parts, state ) );
-		}
-		if( lex_parts[0].type == LexTypes::EndOfLine ) {
-			lex_parts.remove_prefix( );
-			parse_function_body( lex_parts, state, *func, is_macro );
+		if( is_short ) {
+			daw_fail_if( lex_parts[0].type == LexTypes::EndOfLine,
+			             "The expression of a |x| lambda is on the same line.  A longer one is "
+			             "FUNCTION( x ) ... ENDFUNCTION" );
+			parse_lambda_expression( lex_parts, state, *func );
 		} else {
-			auto const body_line = lex_parts[0].line;
-			auto lhs = parse_unary( lex_parts, state );
-			auto statement = ast::ASTNodePtr( );
-			if( lex_parts[0].type == LexTypes::Equal and is_assignable( lhs.get( ) ) ) {
-				// target = value assigns.  A comparison is written in brackets
-				lex_parts.remove_prefix( );
-				if( state.bracket_depth > 0 ) {
-					skip_newlines( lex_parts );
-				}
-				auto rhs = parse_binary( lex_parts, state, max_precedence );
-				statement = daw::make_unique<ast::ASTNodeExpressionOperatorBuiltinAssignment>(
-				  std::move( lhs ), std::move( rhs ) );
-			} else {
-				statement = daw::make_unique<ast::ASTNodeStatementReturn>(
-				  parse_binary_rest( lex_parts, state, std::move( lhs ), max_precedence ) );
+			if( accept( lex_parts, LexTypes::As ) ) {
+				func->set_result_type( parse_type( lex_parts, state ) );
 			}
-			statement->line = body_line;
-			statement->file = state.file;
-			func->body = daw::make_unique<ast::ASTNodeBlock>( );
-			func->body->append( std::move( statement ) );
-			func->end_line = body_line;
+			if( lex_parts[0].type == LexTypes::EndOfLine ) {
+				lex_parts.remove_prefix( );
+				parse_function_body( lex_parts, state, *func, is_macro );
+			} else {
+				parse_lambda_expression( lex_parts, state, *func );
+			}
 		}
 		auto result = daw::make_unique<ast::ASTNodeExpressionLambda>( std::move( func ) );
 		locate( result, line, state );
@@ -408,6 +447,8 @@ namespace daw::basically::parser::detail {
 			return op_type == operator_type::Prefix ? prefix_precedence
 			                                        : default_infix_precedence;
 		}( );
+		daw_fail_if( not is_builtin and op_type == operator_type::Prefix and name.starts_with( '|' ),
+		             "A prefix operator cannot start with |, which starts a |x| lambda" );
 		if( accept( lex_parts, LexTypes::As ) ) {
 			func->set_result_type( parse_type( lex_parts, state ) );
 		}

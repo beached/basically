@@ -494,13 +494,63 @@ namespace daw::basically::check::detail {
 		prepare_signature( *result );
 		return result;
 	}
+	/// The type of an untyped parameter's default value, as VAR name = value
+	/// would have.  The checked copy is kept, as types can refer to it
+	TypePtr checker::default_type( ASTNodeStatementFunctionUser const &f, std::size_t n ) {
+		auto const &param = *f.params[n];
+		auto const [it, is_new] = default_types.try_emplace( &param );
+		if( not is_new ) {
+			fail_if( not it->second.type,
+			         std::format( "The type of the default value of {} in {} depends on itself",
+			                      param.name, f.name ) );
+			return it->second.type;
+		}
+		auto const here = impl::location_scope( f.line, f.file );
+		it->second.value = clone_node( param.default_value );
+		auto *saved = std::exchange( ctx, nullptr );
+		auto const *saved_bindings = std::exchange( outer_bindings, &f.type_bindings );
+		auto const *saved_class = std::exchange( outer_class, f.owner );
+		auto saved_owner = std::exchange( const_owner, f.owner ? constants_of( *f.owner ) : const_owner );
+		auto const t = check_expr( *it->second.value, nullptr );
+		const_owner = std::move( saved_owner );
+		outer_class = saved_class;
+		outer_bindings = saved_bindings;
+		ctx = saved;
+		fail_if( not t, std::format( "The default value of {} in {} has no value", param.name, f.name ) );
+		// Each check of a lambda makes another type
+		fail_if( not prog.lambdas_in( t ).empty( ),
+		         std::format( "The default value of {} in {} is or holds a lambda, so the parameter needs a "
+		                      "type, such as std.Function( of function( Int64 ) as Int64 )",
+		                      param.name, f.name ) );
+		it->second.type = t;
+		return t;
+	}
+	/// The argument types of a call of f, followed by those of the untyped
+	/// parameters that it leaves to their default values.  A typed parameter
+	/// before one of those has no entry, nullptr
+	std::vector<TypePtr> checker::with_default_types( ASTNodeStatementFunctionUser const &f,
+	                                                  std::vector<TypePtr> arg_types ) {
+		for( std::size_t n = arg_types.size( ); n < f.params.size( ); ++n ) {
+			auto const &param = *f.params[n];
+			if( param.type or not param.default_value ) {
+				continue;
+			}
+			fail_if( param.is_mutable,
+			         std::format( "The MUTABLE parameter {} of {} cannot have a default value",
+			                      param.name, f.name ) );
+			auto const t = default_type( f, n );
+			arg_types.resize( n );
+			arg_types.push_back( t );
+		}
+		return arg_types;
+	}
 	ASTNodeStatementFunctionUser *
 	checker::instantiate( ASTNodeStatementFunctionUser &generic,
 	             std::vector<TypePtr> const &arg_types ) {
 		auto key = std::format( "{}:{}(", static_cast<void *>( &generic ),
 		                        generic.name );
 		for( auto t : arg_types ) {
-			key += t->display_name( ) + ",";
+			key += ( t ? t->display_name( ) : std::string( ) ) + ",";
 		}
 		if( auto it = instance_cache.find( key ); it != instance_cache.end( ) ) {
 			return it->second;
@@ -515,6 +565,11 @@ namespace daw::basically::check::detail {
 		for( std::size_t n = 0; n < copy->params.size( ); ++n ) {
 			auto &param = copy->params[n];
 			if( not param->type ) {
+				// An argument of another type than the default value's replaces it
+				// for every call of this instance, so it is not checked against it
+				if( param->default_value and not param->is_mutable and arg_types[n] != default_type( generic, n ) ) {
+					param->default_value.reset( );
+				}
 				param->type = daw::make_unique<ASTNodeExpressionTypeName>(
 				  arg_types[n]->identifier, arg_types[n]->rank );
 				param->type->extents = arg_types[n]->extents;
@@ -655,7 +710,7 @@ namespace daw::basically::check::detail {
 		if( candidates.size( ) == 1 ) {
 			chosen = candidates.front( );
 			check_args_for( *chosen );
-			auto const why = unmet_where( *chosen, arg_types );
+			auto const why = unmet_where( *chosen, with_default_types( *chosen, arg_types ) );
 			fail_if( not why.empty( ), std::format( "{} {} {}", kind, name, why ) );
 		} else {
 			for( std::size_t n = 0; n < args.size( ); ++n ) {
@@ -712,7 +767,7 @@ namespace daw::basically::check::detail {
 				}
 				// A WHERE that is FALSE takes a function out of the choice, and of
 				// two that match as well, one with a WHERE is chosen
-				if( auto why = unmet_where( *c, arg_types ); not why.empty( ) ) {
+				if( auto why = unmet_where( *c, with_default_types( *c, arg_types ) ); not why.empty( ) ) {
 					if( unmet.empty( ) ) {
 						unmet = std::format( ".  One {} {}", kind, why );
 					}
@@ -740,12 +795,6 @@ namespace daw::basically::check::detail {
 			         std::format( "No {} matches the arguments of {}{}", kind, name, unmet ) );
 			fail_if( ambiguous, std::format( "The call of {} is ambiguous", name ) );
 			check_args_for( *chosen );
-		}
-		for( std::size_t n = args.size( ); n < chosen->params.size( ); ++n ) {
-			fail_if( not chosen->params[n]->type,
-			         std::format( "The parameter {} of {} has a default value, so it "
-			                      "needs a type",
-			                      chosen->params[n]->name, name ) );
 		}
 		for( std::size_t n = 0; n < args.size( ); ++n ) {
 			auto const &param = chosen->params[n];
@@ -805,7 +854,7 @@ namespace daw::basically::check::detail {
 		                      "UNSAFE FUNCTION",
 		                      name ) );
 		if( chosen->is_generic( ) ) {
-			return instantiate( *chosen, arg_types );
+			return instantiate( *chosen, with_default_types( *chosen, arg_types ) );
 		}
 		ensure_checked( *chosen );
 		return chosen;

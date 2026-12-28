@@ -622,6 +622,9 @@ namespace daw::basically::parser::detail {
 			  std::move( elements ) );
 		}
 		case LexTypes::Identifier: {
+			if( is_bar( lex_parts[0] ) ) {
+				return parse_lambda( lex_parts, state, false );
+			}
 			daw_fail_if( is_word( lex_parts[0], "_" ), "_ ignores a value, so it cannot be read" );
 			auto name = qualified_name( lex_parts, state, lex_parts.pop_front( ).part );
 			if( ( name == "std.optimization.noinline" or name == "std.optimization.inline" ) and

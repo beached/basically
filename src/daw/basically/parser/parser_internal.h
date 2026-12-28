@@ -28,6 +28,8 @@
 namespace daw::basically::parser::detail {
 	inline constexpr unsigned prefix_precedence = 2;
 	inline constexpr unsigned default_infix_precedence = 4;
+	/// That of the binary |
+	inline constexpr unsigned bitwise_or_precedence = 8;
 	inline constexpr unsigned comparison_precedence = 10;
 	inline constexpr unsigned max_precedence =
 	  std::numeric_limits<unsigned>::max( );
@@ -312,6 +314,19 @@ namespace daw::basically::parser::detail {
 		                         daw::string_view( whole ).substr( 0, length ) );
 		lex_parts[0].line = line;
 		lex_parts[1].part = whole.substr( length );
+	}
+	/// Whether the | that starts or ends the parameters of |x| expression is
+	/// next.  It may be joined to the symbols after it, as in || or |-x
+	[[nodiscard]] constexpr bool is_bar( LexValue const &token ) {
+		return token.type == LexTypes::Identifier and token.part.starts_with( '|' );
+	}
+	/// Uses the first length characters of a run of symbols, leaving the rest
+	constexpr void consume_symbols( lexer_range &lex_parts, std::size_t length ) {
+		if( lex_parts[0].part.size( ) == length ) {
+			lex_parts.remove_prefix( );
+		} else {
+			lex_parts[0].part.erase( 0, length );
+		}
 	}
 	/// The member function that alg_add, alg_sub, alg_mul or alg_div calls,
 	/// or empty

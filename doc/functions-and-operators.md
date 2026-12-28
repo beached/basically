@@ -142,6 +142,7 @@ endfunction
 * `break` and `continue` work in a `foreach` over a pack as in any loop: `continue` goes on to the next argument and `break` skips the rest
 * Member functions and constructors can have packs
 * A pack cannot be `mutable` or have a default value, and a function with a pack cannot have default values
+* An untyped parameter with a default value is still generic.  A call that leaves it out gives it the default's type, as `var y = 1` would, and a call that gives it an argument gives it the argument's type, whatever the default's is.  So with `function Add( x, y = 1 )`, `Add( 5 )` adds an `Int64`, and `Add( 5.0, 2.5 )` uses `Float64`.  Such a default cannot be a lambda, and the parameter cannot be left out when it is `mutable`
 
 ```basic
 function Sum( ...values as Int64 ) as Int64
@@ -248,6 +249,7 @@ endfunction
 * `var square = macro( x as Int32 ) x * x` expands the lambda body at every call, including calls in a function you pass it to.  Captures follow the usual lambda rules.  End a multiline macro with `endmacro`
 * `function( parameters ) {as Type} expression` is a lambda written on one line, whose result is the expression.  In it, `target = value` assigns, as a statement does, so a comparison is written in brackets: `function( v ) ( v = 3 )`
 * When the line ends after the parameters, or after `as Type`, the lambda's body is the lines up to `endfunction`
+* `|parameters| expression` is short for the one line `function( parameters ) expression`, e.g. `values.sort( |a, b| a > b )` or `|| 42`.  It has no `as Type` and no longer form, and is not `unsafe` or a `macro`.  A default value with a bitwise or is bracketed, `|x = ( 1 | 2 )| x`, and a prefix operator cannot start with `|`
 * A lambda is an object of a class of its own, whose `operator ()` is its function (see [Callable Objects](#callable-objects)).  Untyped parameters make it generic, and packs work.  `unsafe function( … )` is an unsafe lambda.  Its type's name is `lambda at line N`
 * A lambda captures the variables of the function it is in that its body names: local variables, parameters, `foreach` elements, `self` and `self`'s members.  It refers to them, so while that function runs, the lambda and the function use the same variable: a change made by either is seen by both
 * While a function uses an object, a lambda it was given cannot change that object: neither the one the function is called on, as in `h.each( f )`, nor a `mutable` argument, as in `Update( h, f )` or `a.sort( f )`.  It could free what the function is using, so it is a compile error, even when the function would not mind.  Note what to change, and change it after the call
