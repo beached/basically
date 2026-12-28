@@ -862,7 +862,8 @@ namespace daw::basically::check::detail {
 			                      type_name( prog.types.element_of( target_type ) ), elem_bytes ) );
 		}
 		call.embedded_file = prog.embedded_files.size( );
-		prog.embedded_files.push_back( embedded_file{ std::move( bytes ), target_type, endian, is_ascii } );
+		prog.embedded_files.push_back( embedded_file{ resolved.string( ), std::move( bytes ),
+		                                      target_type, endian, is_ascii } );
 		if( is_array( target_type ) ) {
 			prog.borrowed_arrays.insert( target_type );
 		}

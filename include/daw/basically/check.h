@@ -123,6 +123,8 @@ namespace daw::basically::check {
 
 	/// A file embedded at compile time by std.compile.read_file
 	struct embedded_file {
+		/// The file that was read, for -MD
+		std::string path{ };
 		std::string bytes{ };
 		TypePtr type = nullptr;
 		/// For multi-byte element types: 0 = little, 1 = big, 2 = native

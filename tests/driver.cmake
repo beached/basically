@@ -1134,3 +1134,42 @@ execute_process( COMMAND "${COMPILER}" -O2 -S --warn-spills=bogus -o spills_bad.
 if( result EQUAL 0 OR NOT errors MATCHES "--warn-spills is loops or all, not bogus" )
 	message( FATAL_ERROR "Expected error for --warn-spills=bogus, got (rc=${result}):\n${errors}" )
 endif()
+
+# -MD writes what the output is made from: the program, the libraries it
+# imports, their directories, and the files it embeds, but nothing that is part
+# of the compiler.  Spaces are escaped
+file( MAKE_DIRECTORY "${WORK_DIR}/deps/my lib" )
+file( WRITE "${WORK_DIR}/deps/data.txt" "data" )
+file( WRITE "${WORK_DIR}/deps/my lib/part.bas" "function Twice( n as Int32 ) as Int32\n\treturn n * 2\nendfunction\n" )
+file( RENAME "${WORK_DIR}/deps/my lib" "${WORK_DIR}/deps/Maths" )
+file( WRITE "${WORK_DIR}/deps/main file.bas" [=[
+import Maths
+import std.bitset
+
+function Main( ) as Int32
+	readonly var text = std.compile.read_file( String, "data.txt" )
+	std.io.dumpln( Maths.Twice( 1 ), text )
+	return 0
+endfunction
+]=] )
+
+function( compile_deps )
+	execute_process( COMMAND "${COMPILER}" ${ARGN} "deps/main file.bas"
+	                 WORKING_DIRECTORY "${WORK_DIR}"
+	                 ERROR_VARIABLE errors
+	                 RESULT_VARIABLE result )
+	if( NOT result EQUAL 0 )
+		message( FATAL_ERROR "basically ${ARGN} failed:\n${errors}" )
+	endif()
+endfunction()
+
+# Beside the output, with its name, for the output
+compile_deps( -c -MD -o with_deps.o )
+file( READ "${WORK_DIR}/with_deps.d" content )
+set( expected "with_deps.o: \\\n  deps/main\\ file.bas \\\n  deps/Maths \\\n  deps/Maths/part.bas \\\n  deps/data.txt\n" )
+if( NOT content STREQUAL expected )
+	message( FATAL_ERROR "with_deps.d holds '${content}', not '${expected}'" )
+endif()
+
+compile_deps( -c -MD -MF named.dep -MT "a target" -o with_deps.o )
+expect_in( named.dep "a\\ target: \\" )

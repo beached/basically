@@ -32,6 +32,7 @@
 
 #include <iostream>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 
@@ -56,6 +57,12 @@ namespace {
 		     "                      is -fno-verbose-asm\n"
 		     "  --emit-llvm         writes LLVM IR, source.ll\n"
 		     "  --ast               prints the syntax tree as JSON\n"
+		     "  -MD                 also writes the files the output is made from, as\n"
+		     "                      a makefile rule, for make and ninja.  It is put\n"
+		     "                      beside the output, with the extension .d\n"
+		     "  -MF file            with -MD, the file to write the rule to\n"
+		     "  -MT name            with -MD, the target of the rule; the default is\n"
+		     "                      the output\n"
 		     "Code generation:\n"
 		     "  -g                  debug information, to run the program in a\n"
 		     "                      debugger such as gdb or lldb.  For a program\n"
@@ -111,6 +118,64 @@ namespace {
 		     "  --allow-reserved    lets the program use the names starting with __\n"
 		     "                      that the prelude uses, to test them\n";
 		return 2;
+	}
+
+	/// A path as it is written in a makefile rule
+	[[nodiscard]] std::string make_escaped( std::string_view path ) {
+		auto result = std::string( );
+		for( auto const c : path ) {
+			if( c == ' ' or c == '#' ) {
+				result += '\\';
+			} else if( c == '$' ) {
+				result += '$';
+			}
+			result += c;
+		}
+		return result;
+	}
+
+	/// The files that what is compiled is made from, other than those that are
+	/// part of the compiler.  A directory of source files is one too, so that a
+	/// file added to it is noticed
+	[[nodiscard]] std::vector<std::string> dependencies_of( daw::basically::sources const &files,
+	                                                        daw::basically::check::program const &program ) {
+		auto result = std::vector<std::string>( );
+		for( auto const &unit : files.units ) {
+			if( unit.is_system ) {
+				continue;
+			}
+			if( auto error = std::error_code( ); std::filesystem::is_directory( unit.path, error ) ) {
+				result.push_back( unit.path );
+			}
+			for( auto const file : unit.files ) {
+				result.push_back( files.file( file ).path );
+			}
+		}
+		for( auto const &embedded : program.embedded_files ) {
+			result.push_back( embedded.path );
+		}
+		// A file can be embedded more than once
+		auto seen = std::set<std::string>( );
+		std::erase_if( result, [&]( std::string const &path ) {
+			return not seen.insert( path ).second;
+		} );
+		return result;
+	}
+
+	[[nodiscard]] bool write_dependencies( std::string const &depfile, std::string_view target,
+	                                       std::vector<std::string> const &dependencies ) {
+		auto out = std::ofstream( depfile, std::ios::binary | std::ios::trunc );
+		out << make_escaped( target ) << ':';
+		for( auto const &dependency : dependencies ) {
+			out << " \\\n  " << make_escaped( dependency );
+		}
+		out << '\n';
+		out.close( );
+		if( not out ) {
+			std::cerr << "basically: error: cannot write " << depfile << '\n';
+			return false;
+		}
+		return true;
 	}
 
 	/// The default output file: the source's name without its directory or
@@ -217,6 +282,9 @@ int main( int argc, char **argv ) {
 	bool ir = false;
 	bool emit_header = false;
 	std::string header_output{ };
+	bool write_depfile = false;
+	std::string depfile{ };
+	std::string dep_target{ };
 	auto options = daw::basically::compile::emit_options( );
 	auto compile_options = daw::basically::compile::compile_options( );
 	// Decided by the optimization level when no option says
@@ -250,6 +318,12 @@ int main( int argc, char **argv ) {
 		} else if( arg.starts_with( "--emit-header=" ) ) {
 			emit_header = true;
 			header_output = value( arg, "--emit-header=" );
+		} else if( arg == "-MD" ) {
+			write_depfile = true;
+		} else if( arg == "-MF" and n + 1 < argc ) {
+			depfile = argv[++n];
+		} else if( arg == "-MT" and n + 1 < argc ) {
+			dep_target = argv[++n];
 		} else if( arg == "-c" ) {
 			object = true;
 		} else if( arg == "-S" ) {
@@ -360,6 +434,10 @@ int main( int argc, char **argv ) {
 	if( path == nullptr ) {
 		return usage( );
 	}
+	if( not write_depfile and ( not depfile.empty( ) or not dep_target.empty( ) ) ) {
+		std::cerr << "basically: error: -MF and -MT need -MD\n";
+		return 2;
+	}
 	compile_options.trap_overflow = trap_overflow.value_or( options.optimize == OptimizeLevel::O0 );
 	compile_options.check_std_post = check_std_post.value_or( options.optimize == OptimizeLevel::O0 );
 	// As with clang, --emit-llvm writes IR whether or not -S or -c is given
@@ -377,6 +455,18 @@ int main( int argc, char **argv ) {
 		if( std::filesystem::is_directory( options.output, error_fs ) ) {
 			// A program in a directory, compiled from beside it
 			options.output += ".out";
+		}
+	}
+	if( write_depfile ) {
+		if( dep_target.empty( ) ) {
+			dep_target = options.output;
+		}
+		if( depfile.empty( ) ) {
+			if( options.output == "-" ) {
+				std::cerr << "basically: error: -MD needs -MF when the output is standard output\n";
+				return 2;
+			}
+			depfile = std::filesystem::path( options.output ).replace_extension( ".d" ).string( );
 		}
 	}
 	if( emit_header and header_output.empty( ) ) {
@@ -432,6 +522,10 @@ int main( int argc, char **argv ) {
 		}
 		for( auto const &warning : program->warnings ) {
 			report( "warning", warning.message, warning.where, files );
+		}
+		if( write_depfile and
+		    not write_dependencies( depfile, dep_target, dependencies_of( files, *program ) ) ) {
+			return 1;
 		}
 		if( emit_header ) {
 			auto const header = daw::basically::compile::emit_c_header( *program );
