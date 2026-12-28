@@ -321,6 +321,95 @@ unsafe function __BigMultiplyIfma( result as MutableView( of UInt64[] ), lhs as 
 	__BigMultiplyIfmaIn( x.mutable_view( ), y.mutable_view( ), out.mutable_view( ), result, lhs, lhsFrom, lhsCount, rhs, rhsFrom, rhsCount )
 endfunction
 
+' The square of a range, into result, which has room for twice it.  The product
+' of two different digits is in a column twice, so it is made once and the sums
+' are doubled, and then the square of each digit is added
+unsafe function __BigSquareIfmaIn( y as MutableView( of UInt64[] ), out as MutableView( of UInt64[] ), result as MutableView( of UInt64[] ), source as UInt64[], sourceFrom as Int64, count as Int64 )
+	readonly var n = __BigToDigits52( y, 16, source, sourceFrom, count )
+	readonly var columns = 2 * n
+	readonly var zero = std.simd.UInt64x8( 0u )
+	readonly var one = std.simd.UInt64x8( 1u )
+	readonly var mask = std.simd.UInt64x8( __BigMask52 )
+	var high_before = zero
+	var carry_before = zero
+	var bit = 0u
+	var column = 0
+	while column < columns
+		var low0 = zero
+		var low1 = zero
+		var high0 = zero
+		var high1 = zero
+		' The digits below every one they meet in these 16 columns
+		readonly var from = std.math.max( column - ( n - 1 ), 0 )
+		readonly var whole = std.math.min( ( column + 1 ) / 2, n )
+		for i = from to whole
+			readonly var digit = std.simd.UInt64x8( y[16 + i] )
+			readonly var first = std.simd.UInt64x8( y, 16 + column - i )
+			readonly var second = std.simd.UInt64x8( y, 24 + column - i )
+			low0 = __BigMadd52Low( low0, digit, first )
+			high0 = __BigMadd52High( high0, digit, first )
+			low1 = __BigMadd52Low( low1, digit, second )
+			high1 = __BigMadd52High( high1, digit, second )
+		next
+		' Those that only meet a digit above them in the later columns
+		for i = std.math.max( from, whole ) to std.math.min( ( column + 14 ) / 2 + 1, n )
+			readonly var digit = std.simd.UInt64x8( y[16 + i] )
+			readonly var lanes = 65535u << ( 2 * i - column + 1 )
+			readonly var first = std.simd.select( std.simd.from_bits( std.simd.Booleanx8, lanes & 255u ), std.simd.UInt64x8( y, 16 + column - i ), zero )
+			readonly var second = std.simd.select( std.simd.from_bits( std.simd.Booleanx8, ( lanes >> 8 ) & 255u ), std.simd.UInt64x8( y, 24 + column - i ), zero )
+			low0 = __BigMadd52Low( low0, digit, first )
+			high0 = __BigMadd52High( high0, digit, first )
+			low1 = __BigMadd52Low( low1, digit, second )
+			high1 = __BigMadd52High( high1, digit, second )
+		next
+		' Digit k squared is in column 2 * k, an even one
+		readonly var middle = std.simd.UInt64x8( y, 16 + column / 2 )
+		readonly var square_low = __BigMadd52Low( zero, middle, middle )
+		readonly var square_high = __BigMadd52High( zero, middle, middle )
+		low0 = low0 + low0 + std.simd.shuffle( square_low, zero, 0, 8, 1, 8, 2, 8, 3, 8 )
+		low1 = low1 + low1 + std.simd.shuffle( square_low, zero, 4, 8, 5, 8, 6, 8, 7, 8 )
+		high0 = high0 + high0 + std.simd.shuffle( square_high, zero, 0, 8, 1, 8, 2, 8, 3, 8 )
+		high1 = high1 + high1 + std.simd.shuffle( square_high, zero, 4, 8, 5, 8, 6, 8, 7, 8 )
+		' The high half of a product belongs to the column above
+		var sums = low0 + std.simd.shuffle( high_before, high0, 7, 8, 9, 10, 11, 12, 13, 14 )
+		var carries = sums >> 52
+		var t = ( sums & mask ) + std.simd.shuffle( carry_before, carries, 7, 8, 9, 10, 11, 12, 13, 14 )
+		' What is left to carry is one bit, which the masks take across the lanes
+		var generate = std.simd.bits( t > mask )
+		var propagate = std.simd.bits( t = mask )
+		var into = ( ( ( generate << 1 ) | bit ) + propagate ) ^ propagate
+		t += std.simd.select( std.simd.from_bits( std.simd.Booleanx8, into ), one, zero )
+		bit = ( into >> 8 ) & 1u
+		std.simd.store( t & mask, out, column )
+
+		sums = low1 + std.simd.shuffle( high0, high1, 7, 8, 9, 10, 11, 12, 13, 14 )
+		carry_before = sums >> 52
+		t = ( sums & mask ) + std.simd.shuffle( carries, carry_before, 7, 8, 9, 10, 11, 12, 13, 14 )
+		generate = std.simd.bits( t > mask )
+		propagate = std.simd.bits( t = mask )
+		into = ( ( ( generate << 1 ) | bit ) + propagate ) ^ propagate
+		t += std.simd.select( std.simd.from_bits( std.simd.Booleanx8, into ), one, zero )
+		bit = ( into >> 8 ) & 1u
+		std.simd.store( t & mask, out, column + 8 )
+		high_before = high1
+		column += 16
+	wend
+	__BigFromDigits52( result.mutable_view( 0, 2 * count ), out )
+endfunction
+
+' The range has at most __BigIfmaUpTo limbs
+unsafe function __BigSquareIfma( result as MutableView( of UInt64[] ), source as UInt64[], sourceFrom as Int64, count as Int64 )
+	if count <= __BigIfmaShortUpTo then
+		var y as UInt64[const __BigIfmaShortDigits + 32]
+		var out as UInt64[const 2 * __BigIfmaShortDigits + 16]
+		__BigSquareIfmaIn( y.mutable_view( ), out.mutable_view( ), result, source, sourceFrom, count )
+		return
+	endif
+	var y as UInt64[const __BigIfmaDigits + 32]
+	var out as UInt64[const 2 * __BigIfmaDigits + 16]
+	__BigSquareIfmaIn( y.mutable_view( ), out.mutable_view( ), result, source, sourceFrom, count )
+endfunction
+
 ' Multiplies each limb of a range of lhs by each of a range of rhs, into the
 ' zeros of result at at
 unsafe function __BigMultiplyBasic( target as Handle, at as Int64, lhs as UInt64[], lhsFrom as Int64, lhsCount as Int64, rhs as UInt64[], rhsFrom as Int64, rhsCount as Int64 )
@@ -367,7 +456,7 @@ endfunction
 
 function __BigSquareToomCutoff( ) as Int64
 	if std.target.has( "avx512ifma" ) then
-		return 800
+		return 1100
 	elseif std.target.arch = "x86_64" and std.target.has( "adx" ) then
 		return 400
 	endif
@@ -632,13 +721,13 @@ endfunction
 
 const __BigSquareKaratsubaFrom = __BigSquareCutoff( )
 ' Shorter ones are squared quicker a limb at a time
-const __BigIfmaSquareFrom = 16
+const __BigIfmaSquareFrom = 12
 
 ' The square of a range of count limbs, into the 2 * count zeros of result at at
 unsafe function __BigSquareBasic( target as Handle, at as Int64, source as UInt64[], sourceFrom as Int64, count as Int64 )
 	var result = std.sys.mutable_view( UInt64, std.sys.offset( target, at * 8 ), 2 * count )
 	if __BigIfma and count >= __BigIfmaSquareFrom and count <= __BigIfmaUpTo then
-		__BigMultiplyIfma( result, source, sourceFrom, count, source, sourceFrom, count )
+		__BigSquareIfma( result, source, sourceFrom, count )
 		return
 	endif
 	' Each limb times those above it
