@@ -569,7 +569,7 @@ Tier selection, size thresholds and early exits depend on public sizes or on dat
 * VPMULUDQ measurements. https://uops.info/html-instr/VPMULUDQ_ZMM_ZMM_ZMM.html
 * Intel instruction reference. https://cdrdv2-public.intel.com/874240/325462-090-sdm-vol-1-2abcd-3abcd-4.pdf
 * GCC x86 options. https://gcc.gnu.org/onlinedocs/gcc/x86-Options.html
-* Basically's binary-to-decimal conversion notes. https://github.com/beached/basically/blob/develop/simd-binary-to-decimal-implementation.md
+* Basically's binary-to-decimal conversion notes. https://github.com/beached/basically/blob/develop/doc/simd-binary-to-decimal-implementation.md
 
 ## 13. Where the implementation differs
 

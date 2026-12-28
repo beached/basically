@@ -6,6 +6,15 @@ function __IsBigSource( T as Type const ) as Boolean
 	return __IsWhole( T ) or T is Int128 or T is UInt128
 endfunction
 
+' The magnitude of a signed value
+function __BigMagnitudeOf( value as Int128 ) as UInt128
+	if value < ( 0 as Int128 ) then
+		' The lowest value has no positive Int128, but value + 1 does
+		return ( -( value + ( 1 as Int128 ) ) ) as UInt128 + ( 1 as UInt128 )
+	endif
+	return value as UInt128
+endfunction
+
 ' A magnitude is limbs of 64 bits, the lowest first, with no zeros at the top,
 ' so zero has none.
 '
@@ -863,6 +872,101 @@ function __BigBitsFromBelow( below as UInt64, shift as Int64 ) as UInt64
 	return ( below >> 1 ) >> ( 63 - shift )
 endfunction
 
+' The remainder of limbs divided by one limb, which is not zero
+function __BigRemainderOf( limbs as UInt64[], divisor as UInt64 ) as UInt64
+	readonly var shift = divisor.count_leading_zeros( ) as Int64
+	readonly var normal = divisor << shift
+	readonly var reciprocal = __BigReciprocal( normal )
+	readonly var size = limbs.size( )
+	var remainder = 0u
+	if size > 0 then
+		remainder = __BigBitsFromBelow( limbs[size - 1], shift )
+	endif
+	var at = size - 1
+	while at >= 0
+		var low = limbs[at] << shift
+		if at > 0 then
+			low = low | __BigBitsFromBelow( limbs[at - 1], shift )
+		endif
+		remainder = __BigDivideLimb( remainder, low, normal, reciprocal ).remainder
+		at -= 1
+	wend
+	return remainder >> shift
+endfunction
+
+' For dividing by two limbs, high and low, the highest bit of high being 1:
+' the limb that stands for one over them, as __BigReciprocal does for one
+function __BigReciprocalTwo( high as UInt64, low as UInt64 ) as UInt64
+	var v = __BigReciprocal( high )
+	var p = high.mul_wrapped( v ).add_wrapped( low )
+	if p < low then
+		v = v.sub_wrapped( 1u )
+		if p >= high then
+			v = v.sub_wrapped( 1u )
+			p = p.sub_wrapped( high )
+		endif
+		p = p.sub_wrapped( high )
+	endif
+	readonly var t = ( v as UInt128 ) * ( low as UInt128 )
+	readonly var above = UInt64.from_wrapped( t >> 64 )
+	p = p.add_wrapped( above )
+	if p < above then
+		v = v.sub_wrapped( 1u )
+		if p > high or ( p = high and UInt64.from_wrapped( t ) >= low ) then
+			v = v.sub_wrapped( 1u )
+		endif
+	endif
+	return v
+endfunction
+
+' Divides dividend by two limbs, the higher of which is not 0, and gives the
+' remainder.  As many limbs of the quotient are written as quotient has room
+' for: all of them, or none when only the remainder is wanted
+function __BigDivideByTwo( quotient as MutableView( of UInt64[] ), dividend as UInt64[], divisor as UInt128 ) as UInt128
+	readonly var shift = UInt64.from_wrapped( divisor >> 64 ).count_leading_zeros( ) as Int64
+	readonly var normal = divisor.shl_wrapped( shift )
+	readonly var high = UInt64.from_wrapped( normal >> 64 )
+	readonly var low = UInt64.from_wrapped( normal )
+	readonly var reciprocal = __BigReciprocalTwo( high, low )
+	readonly var size = dividend.size( )
+	' What is left so far, two limbs that are less than the divisor
+	var left = 0 as UInt128
+	if size > 0 then
+		left = __BigBitsFromBelow( dividend[size - 1], shift ) as UInt128
+	endif
+	var at = size - 1
+	while at >= 0
+		var next_limb = dividend[at] << shift
+		if at > 0 then
+			next_limb = next_limb | __BigBitsFromBelow( dividend[at - 1], shift )
+		endif
+		' One limb of the quotient from the three limbs left and next_limb,
+		' estimated with the reciprocal and put right at most twice (Moller and
+		' Granlund's division of three limbs by two)
+		readonly var upper = UInt64.from_wrapped( left >> 64 )
+		readonly var estimate = ( ( reciprocal as UInt128 ) * ( upper as UInt128 ) ).add_wrapped( left )
+		var q = UInt64.from_wrapped( estimate >> 64 )
+		readonly var first = UInt64.from_wrapped( left ).sub_wrapped( q.mul_wrapped( high ) )
+		var rest = ( ( first as UInt128 ) << 64 ) | ( next_limb as UInt128 )
+		rest = rest.sub_wrapped( ( low as UInt128 ) * ( q as UInt128 ) ).sub_wrapped( normal )
+		q = q.add_wrapped( 1u )
+		if UInt64.from_wrapped( rest >> 64 ) >= UInt64.from_wrapped( estimate ) then
+			q = q.sub_wrapped( 1u )
+			rest = rest.add_wrapped( normal )
+		endif
+		if rest >= normal then
+			q = q.add_wrapped( 1u )
+			rest = rest.sub_wrapped( normal )
+		endif
+		left = rest
+		if at < quotient.size( ) then
+			quotient[at] = q
+		endif
+		at -= 1
+	wend
+	return left >> shift
+endfunction
+
 ' Divides limbs by one limb, which is not zero, in place.  Gives the remainder
 function __BigDivideInPlace( limbs as MutableView( of UInt64[] ), divisor as UInt64 ) as UInt64
 	readonly var shift = divisor.count_leading_zeros( ) as Int64
@@ -998,6 +1102,13 @@ function __BigDivide( quotient as MutableView( of UInt64[] ), remainder as Mutab
 		readonly var rest = __BigDivideInPlace( quotient.mutable_view( 0, size ), divisor[0] )
 		remainder[0] = rest
 		return __BigLengths( __BigLength( quotient, size ), __BigLength( remainder, 1 ) )
+	elseif divisor.size( ) = 2 then
+		readonly var two = ( ( divisor[1] as UInt128 ) << 64 ) | ( divisor[0] as UInt128 )
+		' The quotient has a limb less than the dividend
+		readonly var rest = __BigDivideByTwo( quotient.mutable_view( 0, size - 1 ), dividend, two )
+		remainder[0] = UInt64.from_wrapped( rest )
+		remainder[1] = UInt64.from_wrapped( rest >> 64 )
+		return __BigLengths( __BigLength( quotient, size - 1 ), __BigLength( remainder, 2 ) )
 	endif
 	return __BigDivideLong( quotient, remainder, dividend, divisor )
 endfunction
@@ -2796,14 +2907,69 @@ namespace std
 
 		unsafe function __Divide( other as std.BigInt ) as std.BigInt
 			Pre( other.count <> 0, "division by zero" )
+			if other.__Size( ) <= 2 then
+				return __DivideByShort( other.__Low( ), other.count < 0 )
+			endif
 			var quotient as std.BigInt
 			var remainder as std.BigInt
 			__DivideInto( other, quotient, remainder )
 			return quotient
 		endfunction
 
+		' By a number of one or two limbs, given as its magnitude and sign, which
+		' needs no BigInt to be made of an integer
+		unsafe function __DivideByShort( divisor as UInt128, minus as Boolean ) as std.BigInt
+			Pre( divisor <> UInt128( 0 ), "division by zero" )
+			readonly var size = __Size( )
+			var result as std.BigInt
+			var scratch as UInt64[const __BigScratch]
+			readonly var data = result.__Output( size, scratch )
+			var out = std.sys.mutable_view( UInt64, data, size )
+			readonly var limbs = std.sys.view( UInt64, __Data( ), size )
+			if UInt64.from_wrapped( divisor >> 64 ) = 0u then
+				for i = 0 to size
+					out[i] = limbs[i]
+				next
+				_ = __BigDivideInPlace( out, UInt64.from_wrapped( divisor ) )
+			else
+				_ = __BigDivideByTwo( out, limbs, divisor )
+			endif
+			readonly var length = __BigLength( std.sys.view( UInt64, data, size ), size )
+			result.__Finish( data, length, length > 0 and ( ( count < 0 ) <> minus ) )
+			return result
+		endfunction
+
+		' No quotient is worked out to be thrown away
+		unsafe function __RemainderByShort( divisor as UInt128 ) as std.BigInt
+			Pre( divisor <> UInt128( 0 ), "division by zero" )
+			readonly var limbs = std.sys.view( UInt64, __Data( ), __Size( ) )
+			var rest = 0 as UInt128
+			if UInt64.from_wrapped( divisor >> 64 ) = 0u then
+				rest = __BigRemainderOf( limbs, UInt64.from_wrapped( divisor ) ) as UInt128
+			else
+				var none as UInt64[const 1]
+				rest = __BigDivideByTwo( none.mutable_view( 0, 0 ), limbs, divisor )
+			endif
+			var out as UInt64[const 2]
+			out[0] = UInt64.from_wrapped( rest )
+			out[1] = UInt64.from_wrapped( rest >> 64 )
+			var length = 0
+			if out[1] <> 0u then
+				length = 2
+			elseif out[0] <> 0u then
+				length = 1
+			endif
+			' The remainder has the sign of what is divided
+			var result as std.BigInt
+			result.__Finish( std.sys.handle_of( out ), length, length > 0 and count < 0 )
+			return result
+		endfunction
+
 		unsafe function __Remainder( other as std.BigInt ) as std.BigInt
 			Pre( other.count <> 0, "division by zero" )
+			if other.__Size( ) <= 2 then
+				return __RemainderByShort( other.__Low( ) )
+			endif
 			var quotient as std.BigInt
 			var remainder as std.BigInt
 			__DivideInto( other, quotient, remainder )
@@ -3386,7 +3552,12 @@ operator /( lhs as std.BigInt, rhs as std.BigInt ) as std.BigInt
 endoperator
 
 operator /( of T )( lhs as std.BigInt, rhs as T ) as std.BigInt where __IsBigSource( T )
-	return lhs.__Divide( std.BigInt( rhs ) )
+	when T is UInt128 then
+		return lhs.__DivideByShort( rhs as UInt128, false )
+	else
+		readonly var wide = rhs as Int128
+		return lhs.__DivideByShort( __BigMagnitudeOf( wide ), wide < ( 0 as Int128 ) )
+	endwhen
 endoperator
 
 operator /( of T )( lhs as T, rhs as std.BigInt ) as std.BigInt where __IsBigSource( T )
@@ -3398,7 +3569,11 @@ operator %( lhs as std.BigInt, rhs as std.BigInt ) as std.BigInt
 endoperator
 
 operator %( of T )( lhs as std.BigInt, rhs as T ) as std.BigInt where __IsBigSource( T )
-	return lhs.__Remainder( std.BigInt( rhs ) )
+	when T is UInt128 then
+		return lhs.__RemainderByShort( rhs as UInt128 )
+	else
+		return lhs.__RemainderByShort( __BigMagnitudeOf( rhs as Int128 ) )
+	endwhen
 endoperator
 
 operator %( of T )( lhs as T, rhs as std.BigInt ) as std.BigInt where __IsBigSource( T )
