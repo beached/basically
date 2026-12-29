@@ -13,18 +13,22 @@ declare function __FWriteUnits lib "c" alias "fwrite" ( units as Char8[], size a
 declare function __FWriteBytes lib "c" alias "fwrite" ( bytes as Byte[], size as UInt64, count as UInt64, file as Handle ) as UInt64
 declare function __Remove lib "c" alias "remove" ( path as CStringView ) as Int32
 declare function __PError lib "c" alias "perror" ( text as CString )
-declare function __ErrnoLocation lib "c" alias "__errno_location" ( ) as Handle
 declare function __StrError lib "c" alias "strerror" ( code as Int32 ) as Handle
 declare function __StrLen lib "c" alias "strlen" ( text as Handle ) as UInt64
 declare function __UnitsToBytes lib "c" alias "memcpy" ( bytes as Byte[] mutable, units as Char8[], count as UInt64 ) as Handle
 declare function __WriteFile lib "c" alias "write" ( file as Int32, bytes as Byte[], count as UInt64 ) as Int64
 declare function __ReadStandardInput lib "c" alias "read" ( file as Int32, units as Char8[] mutable, count as UInt64 ) as Int64
-declare function __OpenFile lib "c" alias "open" ( path as CStringView, flags as Int32 ) as Int32
-declare function __CloseFd lib "c" alias "close" ( fd as Int32 ) as Int32
-declare function __ReadFdProbe lib "c" alias "read" ( fd as Int32, bytes as Byte[const 1] mutable, count as UInt64 ) as Int64
-declare function __LSeek lib "c" alias "lseek" ( fd as Int32, offset as Int64, whence as Int32 ) as Int64
-declare function __MMap lib "c" alias "mmap" ( addr as Handle, length as UInt64, prot as Int32, flags as Int32, fd as Int32, offset as Int64 ) as Handle
-declare function __MUnmap lib "c" alias "munmap" ( addr as Handle, length as UInt64 ) as Int32
+
+' Where C's errno is
+unsafe function __ErrnoLocation( ) as Handle
+	when std.target.os = "windows" then
+		return std.platform.windows.errno_address( )
+	elsewhen std.target.os = "macos" then
+		return std.platform.macos.errno_address( )
+	else
+		return std.platform.linux.errno_address( )
+	endwhen
+endfunction
 
 ' Current C errno value
 unsafe function __Errno( ) as Int32
@@ -46,6 +50,50 @@ endfunction
 unsafe function __FileFailed( readonly what as String, readonly path as String )
 	__FileFailedCode( what, path, __Errno( ) )
 endfunction
+
+' The bytes of a file, mapped into memory to read, and unmapped when it ends.
+' It can be moved but not copied
+class __MemoryMap
+	private var memory as Handle
+	private var count = 0
+
+	' No bytes
+	function __MemoryMap( )
+	endfunction
+
+	unsafe function __MemoryMap( readonly path as CStringView )
+		when std.target.os = "windows" then
+			var code = std.platform.windows.map_file( path, memory, count )
+			if code <> 0 as Int32 then
+				throw ErrorType( "Cannot map " + path.to_string_lossy( ) + ": " + std.platform.windows.error_text( code ), code )
+			endif
+		else
+			var code = std.platform.posix.map_file( path, memory, count )
+			if code <> 0 as Int32 then
+				throw ErrorType( "Cannot map " + path.to_string_lossy( ) + ": " + std.platform.posix.error_text( code ), code )
+			endif
+		endwhen
+	endfunction
+
+	unsafe function ~__MemoryMap( )
+		if not is_null( memory ) then
+			when std.target.os = "windows" then
+				std.platform.windows.unmap_file( memory, count )
+			else
+				std.platform.posix.unmap_file( memory, count )
+			endwhen
+		endif
+	endfunction
+
+	' Where the bytes are, which is null when there are none
+	unsafe function data( ) as Handle
+		return memory
+	endfunction
+
+	function size( ) as Int64
+		return count
+	endfunction
+endclass
 
 ' The text of a C string
 unsafe function __TextAt( text as Handle ) as String
@@ -290,9 +338,7 @@ namespace std.io
 	' memory back when it ends.  Nothing checks that other programs do not change
 	' the file, or make it shorter, while it is mapped
 	class MappedFile
-		' Where the bytes are, which is null when the file is closed or empty
-		private var memory as Handle
-		private var count = 0
+		private var map as __MemoryMap
 		private var opened = false
 
 		' A file that is not open, such as what take( ) leaves
@@ -301,44 +347,8 @@ namespace std.io
 
 		unsafe function MappedFile( readonly path as CStringView )
 			Pre( not path.is_null( ), "file path cannot be null" )
-			var fd = __OpenFile( path, 0 as Int32 )
-			if fd < 0 as Int32 then
-				__FileFailed( "Cannot map", path.to_string_lossy( ) )
-			endif
-			var probe as Byte[const 1]
-			var got = __ReadFdProbe( fd, probe, 1 as UInt64 )
-			if got < 0 then
-				var err = __Errno( )
-				_ = __CloseFd( fd )
-				__FileFailedCode( "Cannot map", path.to_string_lossy( ), err )
-			endif
-			if got = 0 then
-				_ = __CloseFd( fd )
-				opened = true
-				return
-			endif
-			var size = __LSeek( fd, 0, 2 as Int32 )
-			if size < 0 then
-				var err = __Errno( )
-				_ = __CloseFd( fd )
-				__FileFailedCode( "Cannot map", path.to_string_lossy( ), err )
-			endif
-			var addr = __MMap( __AddressHandle( 0 ), size as UInt64, 1 as Int32, 2 as Int32, fd, 0 )
-			if std.sys.address( addr ) = -1 then
-				var err = __Errno( )
-				_ = __CloseFd( fd )
-				__FileFailedCode( "Cannot map", path.to_string_lossy( ), err )
-			endif
-			_ = __CloseFd( fd )
-			memory = addr
-			count = size
+			map = __MemoryMap( path )
 			opened = true
-		endfunction
-
-		unsafe function ~MappedFile( )
-			if not is_null( memory ) then
-				_ = __MUnmap( memory, count as UInt64 )
-			endif
 		endfunction
 
 		unsafe function is_open( ) as Boolean
@@ -349,31 +359,27 @@ namespace std.io
 		unsafe function close( )
 			check_open( )
 			opened = false
-			var n = count
-			count = 0
-			var m = take( memory )
-			if not is_null( m ) then
-				_ = __MUnmap( m, n as UInt64 )
-			endif
+			' What is taken ends here
+			_ = take( map )
 		endfunction
 
 		' How many bytes it has
 		function size( ) as Int64
 			check_open( )
-			return count
+			return map.size( )
 		endfunction
 
 		' Calls work with the bytes, which are not copied as those of
 		' read_bytes( ) are
 		unsafe function read( of F )( work as F )
 			check_open( )
-			work( std.sys.view( Byte, memory, count ) )
+			work( std.sys.view( Byte, map.data( ), map.size( ) ) )
 		endfunction
 
 		' The same, with the bytes as Char8s.  They may not be valid UTF-8
 		unsafe function read_units( of F )( work as F )
 			check_open( )
-			work( std.sys.view( Char8, memory, count ) )
+			work( std.sys.view( Char8, map.data( ), map.size( ) ) )
 		endfunction
 
 		private unsafe function check_open( )

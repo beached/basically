@@ -1,47 +1,29 @@
 ' import std.time: lengths of time, clocks, times, and waiting.  The design is
 ' that of C++'s std::chrono, which came from Howard Hinnant's date library
 
-class __Timespec layout c
-	var sec = 0
-	var nsec = 0
-endclass
-
-declare function __ClockGetTime lib "c" alias "clock_gettime" ( clock_id as Int32, ts as __Timespec mutable ) as Int32
-declare function __QueryPerformanceCounter lib "kernel32" alias "QueryPerformanceCounter" ( value as Int64 mutable ) as Int32
-declare function __QueryPerformanceFrequency lib "kernel32" alias "QueryPerformanceFrequency" ( value as Int64 mutable ) as Int32
-declare function __GetSystemTimePreciseAsFileTime lib "kernel32" alias "GetSystemTimePreciseAsFileTime" ( value as UInt64 mutable )
-
 unsafe function __TimeNow( ) as Int64 where std.target.os = "linux"
-	var ts = __Timespec( )
-	_ = __ClockGetTime( 1 as Int32, ts )
-	return ts.sec * 1000000000 + ts.nsec
+	return std.platform.linux.monotonic_nanos( )
 endfunction
 
 unsafe function __TimeNow( ) as Int64 where std.target.os = "macos"
-	var ts = __Timespec( )
-	_ = __ClockGetTime( 6 as Int32, ts )
-	return ts.sec * 1000000000 + ts.nsec
+	return std.platform.macos.monotonic_nanos( )
 endfunction
 
 unsafe function __TimeNow( ) as Int64 where std.target.os = "windows"
-	var counter = 0
-	var freq = 0
-	_ = __QueryPerformanceCounter( counter )
-	_ = __QueryPerformanceFrequency( freq )
-	return ( ( counter as Int128 ) * ( 1000000000 as Int128 ) / ( freq as Int128 ) ) as Int64
+	return std.platform.windows.monotonic_nanos( )
 endfunction
 
-unsafe function __SystemTimeNow( ) as Int64 where std.target.os <> "windows"
-	var ts = __Timespec( )
-	_ = __ClockGetTime( 0 as Int32, ts )
-	return ts.sec * 1000000000 + ts.nsec
+unsafe function __SystemTimeNow( ) as Int64 where std.target.os = "linux"
+	return std.platform.linux.realtime_nanos( )
 endfunction
 
 unsafe function __SystemTimeNow( ) as Int64 where std.target.os = "windows"
-	var ticks = 0 as UInt64
-	__GetSystemTimePreciseAsFileTime( ticks )
-	' Windows FILETIME is 100-ns ticks since 1601-01-01; 1970-01-01 is 11644473600 seconds later
-	return ( ( ticks as Int64 ) - 116444736000000000 ) * 100
+	return std.platform.windows.realtime_nanos( )
+endfunction
+
+' The others are POSIX systems whose CLOCK_REALTIME is that of macOS
+unsafe function __SystemTimeNow( ) as Int64 where std.target.os <> "linux" and std.target.os <> "windows"
+	return std.platform.macos.realtime_nanos( )
 endfunction
 
 declare function __LeapSecondsAt lib "basically_runtime" alias "basically_leap_seconds_at" ( time as Int64 ) as Int64
