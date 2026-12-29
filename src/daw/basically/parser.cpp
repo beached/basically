@@ -767,10 +767,7 @@ namespace daw::basically::parser::detail {
 		own.class_constants = state.class_constants;
 		own.class_aliases = state.class_aliases;
 		state.own_namespaces = own.namespaces;
-		state.declared = is_prelude ? std::set<std::string>( ) : own.names.declared;
-		if( is_prelude ) {
-			state.own_namespaces.clear( );
-		}
+		state.declared = own.names.declared;
 		// Operators are known before any file is parsed, so that one can be used
 		// above its declaration and in the other files.  Those that are imported
 		// come first, as they have their precedence already

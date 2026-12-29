@@ -385,6 +385,14 @@ add_test( NAME channels.intrinsics
                   "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}/tests/channels"
                   "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/channels"
                   -P "${CMAKE_SOURCE_DIR}/tests/channels.cmake" )
+# How a standard library looks up names
+add_test( NAME namespace_lookup
+          COMMAND "${CMAKE_COMMAND}"
+                  "-DCOMPILER=$<TARGET_FILE:${PROJECT_NAME}>"
+                  "-DLIBRARY_DIR=${CMAKE_SOURCE_DIR}/lib"
+                  "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}/tests/namespace_lookup"
+                  "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/namespace_lookup"
+                  -P "${CMAKE_SOURCE_DIR}/tests/namespace_lookup.cmake" )
 # The compiler's output modes and targets
 add_test( NAME driver
           COMMAND "${CMAKE_COMMAND}"

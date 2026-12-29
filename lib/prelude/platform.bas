@@ -15,7 +15,7 @@ namespace std.platform.posix
 		var nsec = 0
 	endclass
 
-	declare function clock_gettime lib "c" ( clock_id as Int32, ts as std.platform.posix.Timespec mutable ) as Int32
+	declare function clock_gettime lib "c" ( clock_id as Int32, ts as Timespec mutable ) as Int32
 	declare function open lib "c" ( path as CStringView, flags as Int32 ) as Int32
 	declare function close lib "c" ( fd as Int32 ) as Int32
 	declare function read lib "c" ( fd as Int32, bytes as Byte[const 1] mutable, count as UInt64 ) as Int64
@@ -25,8 +25,8 @@ namespace std.platform.posix
 
 	' Nanoseconds of a clock
 	unsafe function clock_nanos( clock_id as Int32 ) as Int64
-		var ts = std.platform.posix.Timespec( )
-		_ = std.platform.posix.clock_gettime( clock_id, ts )
+		var ts = Timespec( )
+		_ = clock_gettime( clock_id, ts )
 		return ts.sec * 1000000000 + ts.nsec
 	endfunction
 
@@ -34,43 +34,43 @@ namespace std.platform.posix
 	' or the errno of what failed
 	unsafe function map_file( readonly path as CStringView, memory as Handle mutable, count as Int64 mutable ) as Int32
 		' O_RDONLY
-		var fd = std.platform.posix.open( path, 0 as Int32 )
+		var fd = open( path, 0 as Int32 )
 		if fd < 0 as Int32 then
 			return __Errno( )
 		endif
 		' A directory cannot be read, and an empty file cannot be mapped
 		var probe as Byte[const 1]
-		var got = std.platform.posix.read( fd, probe, 1 as UInt64 )
+		var got = read( fd, probe, 1 as UInt64 )
 		if got <= 0 then
 			var code = 0 as Int32
 			if got < 0 then
 				code = __Errno( )
 			endif
-			_ = std.platform.posix.close( fd )
+			_ = close( fd )
 			return code
 		endif
 		' SEEK_END
-		var size = std.platform.posix.lseek( fd, 0, 2 as Int32 )
+		var size = lseek( fd, 0, 2 as Int32 )
 		if size < 0 then
 			var code = __Errno( )
-			_ = std.platform.posix.close( fd )
+			_ = close( fd )
 			return code
 		endif
 		' PROT_READ, MAP_PRIVATE
-		var address = std.platform.posix.mmap( __AddressHandle( 0 ), size as UInt64, 1 as Int32, 2 as Int32, fd, 0 )
+		var address = mmap( __AddressHandle( 0 ), size as UInt64, 1 as Int32, 2 as Int32, fd, 0 )
 		if std.sys.address( address ) = -1 then
 			var code = __Errno( )
-			_ = std.platform.posix.close( fd )
+			_ = close( fd )
 			return code
 		endif
-		_ = std.platform.posix.close( fd )
+		_ = close( fd )
 		memory = address
 		count = size
 		return 0 as Int32
 	endfunction
 
 	unsafe function unmap_file( memory as Handle, count as Int64 )
-		_ = std.platform.posix.munmap( memory, count as UInt64 )
+		_ = munmap( memory, count as UInt64 )
 	endfunction
 
 	' Why something failed, from its errno
@@ -83,32 +83,32 @@ endnamespace
 namespace std.platform.linux
 
 	declare function errno_location lib "c" alias "__errno_location" ( ) as Handle
-	declare function clock_gettime64 lib "c" alias "__clock_gettime64" ( clock_id as Int32, ts as std.platform.posix.Timespec mutable ) as Int32
+	declare function clock_gettime64 lib "c" alias "__clock_gettime64" ( clock_id as Int32, ts as posix.Timespec mutable ) as Int32
 
 	unsafe function errno_address( ) as Handle
-		return std.platform.linux.errno_location( )
+		return errno_location( )
 	endfunction
 
 	' The 32-bit targets whose time_t is a long have another function for a
 	' 64-bit one
 	unsafe function clock_nanos( clock_id as Int32 ) as Int64
 		when std.target.arch = "arm" or std.target.arch = "armeb" or std.target.arch = "thumb" or std.target.arch = "thumbeb" or std.target.arch = "i386" or std.target.arch = "mips" or std.target.arch = "mipsel" or std.target.arch = "powerpc" or std.target.arch = "powerpcle" or std.target.arch = "sparc" then
-			var ts = std.platform.posix.Timespec( )
-			_ = std.platform.linux.clock_gettime64( clock_id, ts )
+			var ts = posix.Timespec( )
+			_ = clock_gettime64( clock_id, ts )
 			return ts.sec * 1000000000 + ts.nsec
 		else
-			return std.platform.posix.clock_nanos( clock_id )
+			return posix.clock_nanos( clock_id )
 		endwhen
 	endfunction
 
 	' CLOCK_MONOTONIC
 	unsafe function monotonic_nanos( ) as Int64
-		return std.platform.linux.clock_nanos( 1 as Int32 )
+		return clock_nanos( 1 as Int32 )
 	endfunction
 
 	' CLOCK_REALTIME
 	unsafe function realtime_nanos( ) as Int64
-		return std.platform.linux.clock_nanos( 0 as Int32 )
+		return clock_nanos( 0 as Int32 )
 	endfunction
 
 endnamespace
@@ -118,18 +118,18 @@ namespace std.platform.macos
 	declare function errno_location lib "c" alias "__error" ( ) as Handle
 
 	unsafe function errno_address( ) as Handle
-		return std.platform.macos.errno_location( )
+		return errno_location( )
 	endfunction
 
 	' CLOCK_MONOTONIC_RAW, which is what C++'s steady_clock uses, as the task
 	' runtime waits until times of this clock
 	unsafe function monotonic_nanos( ) as Int64
-		return std.platform.posix.clock_nanos( 4 as Int32 )
+		return posix.clock_nanos( 4 as Int32 )
 	endfunction
 
 	' CLOCK_REALTIME
 	unsafe function realtime_nanos( ) as Int64
-		return std.platform.posix.clock_nanos( 0 as Int32 )
+		return posix.clock_nanos( 0 as Int32 )
 	endfunction
 
 endnamespace
@@ -150,14 +150,14 @@ namespace std.platform.windows
 	declare function FormatMessageA lib "kernel32" ( flags as UInt32, source as Handle, code as UInt32, language as UInt32, units as Char8[] mutable, size as UInt32, arguments as Handle ) as UInt32
 
 	unsafe function errno_address( ) as Handle
-		return std.platform.windows.errno_location( )
+		return errno_location( )
 	endfunction
 
 	unsafe function monotonic_nanos( ) as Int64
 		var counter = 0
 		var frequency = 0
-		_ = std.platform.windows.QueryPerformanceCounter( counter )
-		_ = std.platform.windows.QueryPerformanceFrequency( frequency )
+		_ = QueryPerformanceCounter( counter )
+		_ = QueryPerformanceFrequency( frequency )
 		return ( ( counter as Int128 ) * ( 1000000000 as Int128 ) / ( frequency as Int128 ) ) as Int64
 	endfunction
 
@@ -165,7 +165,7 @@ namespace std.platform.windows
 	' 1970-01-01
 	unsafe function realtime_nanos( ) as Int64
 		var ticks = 0 as UInt64
-		std.platform.windows.GetSystemTimePreciseAsFileTime( ticks )
+		GetSystemTimePreciseAsFileTime( ticks )
 		return ( ( ticks as Int64 ) - 116444736000000000 ) * 100
 	endfunction
 
@@ -173,31 +173,31 @@ namespace std.platform.windows
 	' or the error code of what failed
 	unsafe function map_file( readonly path as CStringView, memory as Handle mutable, count as Int64 mutable ) as Int32
 		' GENERIC_READ, shared with all, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL
-		var file = std.platform.windows.CreateFileA( path, 2147483648 as UInt32, 7 as UInt32, __AddressHandle( 0 ), 3 as UInt32, 128 as UInt32, __AddressHandle( 0 ) )
+		var file = CreateFileA( path, 2147483648 as UInt32, 7 as UInt32, __AddressHandle( 0 ), 3 as UInt32, 128 as UInt32, __AddressHandle( 0 ) )
 		if std.sys.address( file ) = -1 then
-			return std.platform.windows.GetLastError( ) as Int32
+			return GetLastError( ) as Int32
 		endif
 		var size = 0
-		if std.platform.windows.GetFileSizeEx( file, size ) = 0 as Int32 then
-			var code = std.platform.windows.GetLastError( ) as Int32
-			_ = std.platform.windows.CloseHandle( file )
+		if GetFileSizeEx( file, size ) = 0 as Int32 then
+			var code = GetLastError( ) as Int32
+			_ = CloseHandle( file )
 			return code
 		endif
 		if size = 0 then
-			_ = std.platform.windows.CloseHandle( file )
+			_ = CloseHandle( file )
 			return 0 as Int32
 		endif
 		' PAGE_READONLY, then FILE_MAP_READ.  The view stays when both are closed
-		var mapping = std.platform.windows.CreateFileMappingA( file, __AddressHandle( 0 ), 2 as UInt32, 0 as UInt32, 0 as UInt32, __AddressHandle( 0 ) )
+		var mapping = CreateFileMappingA( file, __AddressHandle( 0 ), 2 as UInt32, 0 as UInt32, 0 as UInt32, __AddressHandle( 0 ) )
 		if is_null( mapping ) then
-			var code = std.platform.windows.GetLastError( ) as Int32
-			_ = std.platform.windows.CloseHandle( file )
+			var code = GetLastError( ) as Int32
+			_ = CloseHandle( file )
 			return code
 		endif
-		var view = std.platform.windows.MapViewOfFile( mapping, 4 as UInt32, 0 as UInt32, 0 as UInt32, 0 as UInt64 )
-		var code = std.platform.windows.GetLastError( ) as Int32
-		_ = std.platform.windows.CloseHandle( mapping )
-		_ = std.platform.windows.CloseHandle( file )
+		var view = MapViewOfFile( mapping, 4 as UInt32, 0 as UInt32, 0 as UInt32, 0 as UInt64 )
+		var code = GetLastError( ) as Int32
+		_ = CloseHandle( mapping )
+		_ = CloseHandle( file )
 		if is_null( view ) then
 			return code
 		endif
@@ -207,7 +207,7 @@ namespace std.platform.windows
 	endfunction
 
 	unsafe function unmap_file( memory as Handle, count as Int64 )
-		_ = std.platform.windows.UnmapViewOfFile( memory )
+		_ = UnmapViewOfFile( memory )
 	endfunction
 
 	' Why something failed, from its error code
@@ -215,7 +215,7 @@ namespace std.platform.windows
 		var units as Char8[]
 		units.resize( 512 )
 		' From the system, without inserts, on one line
-		var count = std.platform.windows.FormatMessageA( 4863 as UInt32, __AddressHandle( 0 ), code as UInt32, 0 as UInt32, units, 512 as UInt32, __AddressHandle( 0 ) )
+		var count = FormatMessageA( 4863 as UInt32, __AddressHandle( 0 ), code as UInt32, 0 as UInt32, units, 512 as UInt32, __AddressHandle( 0 ) )
 		units.resize( count as Int64 )
 		return __DecodeLossy( units )
 	endfunction
