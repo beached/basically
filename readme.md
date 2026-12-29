@@ -114,7 +114,7 @@ function Main( args as String[] ) as Int32
 	var lengths as Task( of Int64 )[]
 	for i = 1 to args.size( )
 		var path = args[i]
-		lengths.append( std.task.run( function( ) Length( path ) ) )
+		lengths.append( std.task.run( || Length( path ) ) )
 	next
 	while lengths.size( ) > 0
 		std.io.println( std.task.wait( lengths.pop( ) ) )
