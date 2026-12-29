@@ -1250,6 +1250,23 @@ void basically_runtime::wake_waiters( ) {
 	sleepers( ).notify( );
 }
 
+// For std.signal, which is written in Basically.  Waits as wait_for_event does,
+// until the word is not zero
+BASICALLY_EXPORT void basically_wait_for_word( void *token, std::int64_t time, std::int64_t *word ) {
+	auto const set = []( void *context ) {
+		return std::atomic_ref( *static_cast<std::int64_t *>( context ) ).load( ) != 0;
+	};
+	basically_runtime::wait_for_event( token, time, set, word );
+}
+
+BASICALLY_EXPORT void basically_wake_waiters( ) {
+	basically_runtime::wake_waiters( );
+}
+
+BASICALLY_EXPORT void basically_cancelled_externally( void *token ) {
+	basically_runtime::cancelled_externally( token );
+}
+
 // Sleeps, unless the token is cancelled, which wakes it.  A null token never is
 BASICALLY_EXPORT void basically_token_sleep( void *handle, std::int64_t duration ) {
 	basically_runtime::wait_for_event( handle, time_after( duration ), nullptr, nullptr );

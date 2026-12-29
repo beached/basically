@@ -73,6 +73,20 @@ namespace std.platform.posix
 		_ = munmap( memory, count as UInt64 )
 	endfunction
 
+	declare function getenv lib "c" ( name as CStringView ) as Handle
+	declare function readlink lib "c" ( path as CStringView, units as Char8[] mutable, size as UInt64 ) as Int64
+	declare function closedir lib "c" ( dir as Handle ) as Int32
+
+	' The text of an environment variable, and whether it is set
+	unsafe function environment( name as CStringView, value as String mutable ) as Boolean
+		var text = getenv( name )
+		if is_null( text ) then
+			return false
+		endif
+		value = __TextAt( text )
+		return true
+	endfunction
+
 	' Why something failed, from its errno
 	unsafe function error_text( code as Int32 ) as String
 		return __TextAt( __StrError( code ) )
@@ -84,6 +98,26 @@ namespace std.platform.linux
 
 	declare function errno_location lib "c" alias "__errno_location" ( ) as Handle
 	declare function clock_gettime64 lib "c" alias "__clock_gettime64" ( clock_id as Int32, ts as posix.Timespec mutable ) as Int32
+	declare function opendir lib "c" ( path as CStringView ) as Handle
+	declare function readdir lib "c" ( dir as Handle ) as Handle
+	declare function readdir64 lib "c" ( dir as Handle ) as Handle
+
+	' The name of the next entry of an open directory, and whether there is one
+	unsafe function next_name( dir as Handle, name as String mutable ) as Boolean
+		var entry = __AddressHandle( 0 )
+		' The 32-bit targets have another function for entries of 64-bit files
+		when std.target.arch = "arm" or std.target.arch = "armeb" or std.target.arch = "thumb" or std.target.arch = "thumbeb" or std.target.arch = "i386" or std.target.arch = "mips" or std.target.arch = "mipsel" or std.target.arch = "powerpc" or std.target.arch = "powerpcle" or std.target.arch = "sparc" then
+			entry = readdir64( dir )
+		else
+			entry = readdir( dir )
+		endwhen
+		if is_null( entry ) then
+			return false
+		endif
+		' d_name of struct dirent
+		name = __TextAt( std.sys.offset( entry, 19 ) )
+		return true
+	endfunction
 
 	unsafe function errno_address( ) as Handle
 		return errno_location( )
@@ -116,6 +150,34 @@ endnamespace
 namespace std.platform.macos
 
 	declare function errno_location lib "c" alias "__error" ( ) as Handle
+	declare function opendir_arm lib "c" alias "opendir" ( path as CStringView ) as Handle
+	declare function readdir_arm lib "c" alias "readdir" ( dir as Handle ) as Handle
+	' On x86_64 the plain names are those of the old struct dirent
+	declare function opendir_x86 lib "c" alias "opendir$INODE64" ( path as CStringView ) as Handle
+	declare function readdir_x86 lib "c" alias "readdir$INODE64" ( dir as Handle ) as Handle
+
+	unsafe function opendir( path as CStringView ) as Handle
+		when std.target.arch = "x86_64" then
+			return opendir_x86( path )
+		else
+			return opendir_arm( path )
+		endwhen
+	endfunction
+
+	unsafe function next_name( dir as Handle, name as String mutable ) as Boolean
+		var entry = __AddressHandle( 0 )
+		when std.target.arch = "x86_64" then
+			entry = readdir_x86( dir )
+		else
+			entry = readdir_arm( dir )
+		endwhen
+		if is_null( entry ) then
+			return false
+		endif
+		' d_name of struct dirent
+		name = __TextAt( std.sys.offset( entry, 21 ) )
+		return true
+	endfunction
 
 	unsafe function errno_address( ) as Handle
 		return errno_location( )

@@ -1261,6 +1261,8 @@ namespace daw::basically::ast {
 			                 // The standard library's caches say what they are for
 			                 : name == "global_slot" and f.name.starts_with( "__Leap" )
 			                   ? std::string( "it uses leap seconds" )
+			                 : name == "global_slot" and f.name.starts_with( "__Signal" )
+			                   ? std::string( "it uses signals" )
 			                 : name == "global_slot" and f.name.starts_with( "__Zone" )
 			                   ? std::string( "it uses a time zone" )
 			                 : name == "global_slot" or name == "tls_slot"

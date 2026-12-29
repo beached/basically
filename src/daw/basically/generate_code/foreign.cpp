@@ -196,7 +196,6 @@ namespace daw::basically::ast {
 			  is_for( "basically_task" ) or is_for( "basically_token" ) ? std::string( "it uses a task" )
 			  : is_for( "basically_channel" )                           ? std::string( "it uses a channel" )
 			  : is_for( "basically_signal" )                            ? std::string( "it uses signals" )
-			  : is_for( "basically_zone" )                              ? std::string( "it uses a time zone" )
 			  : std::format( "it calls the LIB function {} from \"{}\"", f.foreign_name, f.foreign_library );
 			state.stop_evaluation( why, true, true );
 			b.CreateUnreachable( );

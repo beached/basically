@@ -1,6 +1,8 @@
 # Moving `basically_runtime` from C++ to Basically
 
-**Status:** Phase 1 complete (`basically_allocation`, `basically_time`, and `basically_files` moved out of C++). Phase 2 is done: sanitizers, atomics, global and thread-local words, and moving a `T` to and from a `Handle`. Phase 3, time zones, is next. Phases 3–4 planned.
+**Status:** Phase 1 complete (`basically_allocation`, `basically_time`, and `basically_files` moved out of C++). Phase 2 is done: sanitizers, atomics, global and thread-local words, and moving a `T` to and from a `Handle`. Phase 3 is done: leap seconds and time zones. Phase 4 has started: `time_after` and signals are ported, with their C++ kept.
+
+**Falling back (decided 2026-12-29):** from Phase 4 the C++ stays in the runtime, and the old `declare` lines stay commented out in the `.bas` file, until testing is clear. To go back, uncomment them and comment out the Basically block with the same names (`__TimeAfter` in `lib/std/task.bas`; the `__Signal...` functions in `lib/std/signal.bas`). Signals also has three temporary bridges into the task C++: `basically_wait_for_word`, `basically_wake_waiters` and `basically_cancelled_externally`. On arm64 macOS `fcntl` is called through a nine-parameter declare, which is untested.
 
 ## 1. Goal
 
@@ -45,11 +47,10 @@ std.platform        posix          open, mmap, munmap, clock_gettime, pthread_*
 
 The layer is `lib/prelude/platform.bas`. It has what `__MemoryMap`, the clocks and `errno` need; the rest of the prelude's C calls are still declared where they are used.
 
-## 2. Current C++ Runtime Inventory (46 exported functions)
+## 2. Current C++ Runtime Inventory (40 exported functions)
 
 | File | Exports | Consumers | Main C++ dependency |
 |---|---:|---|---|
-| `runtime/basically_time_zone.cpp` | 6 | `lib/std/time_zone.bas` | `std::map` + `std::mutex` cache, Windows `std::chrono::get_tzdb` |
 | `runtime/basically_signals.cpp` | 5 | `lib/std/signal.bas` | `std::atomic`, `std::mutex`, `std::thread`, `sigaction`, self-pipe |
 | `runtime/basically_tasks.cpp` | 35 | `lib/std/task.bas`, `lib/std/channel.bas`, `lib/std/time.bas` (`sleep`), compiler (`intrinsics.cpp`, `generate_code.cpp`) | `std::atomic`, `std::mutex`, `std::condition_variable`, `std::thread`, `thread_local` |
 
@@ -117,8 +118,8 @@ Steps:
 1. (done) The borrow, `__BorrowAt( T, at, count )`, a read-only view of any type for the standard library. On it, an append-only list in `lib/prelude/published.bas`: `__ListFirst`, `__ListNext`, `__ListValue`, `__ListNode`, `__ListPush` and `__ListDiscard`, on a head word that starts as null.
 2. A baseline from the C++: every zone's changes, offsets and abbreviations over a wide range of years, and the leap seconds.
 3. (done) Leap seconds are in `lib/std/time.bas`, and `basically_leap_seconds.cpp` is deleted. Their output matched the C++'s, with the system's list, with none, and with one that has a later leap second.
-4. Zones: the TZif parser, the yearly rule, lookup and links, the current zone, names and the database version.
-5. Compare against the baseline, test loading zones from several tasks under TSan and ASan, delete the C++.
+4. (done) Zones are in `lib/std/time_zone.bas`, and `basically_time_zone.cpp` is deleted. What `std.platform` gained: `getenv`, `readlink` and directory reading.
+5. (done) The output matched the C++'s for every zone from 1800 to 2200, and for 3,984 damaged files. A damaged abbreviation that is not UTF-8, which stopped a program before, is now read with U+FFFD. Tasks loading zones together are tested under TSan and ASan.
 
 Linux and macOS only. Windows, which the C++ serves with `std::chrono`, is left for later, as its programs cannot link today.
 

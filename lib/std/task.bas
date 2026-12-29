@@ -25,7 +25,21 @@ declare function __TokenRetain lib "basically_runtime" alias "basically_token_re
 declare function __TokenRelease lib "basically_runtime" alias "basically_token_release" ( token as Handle )
 declare function __TokenCancelAt lib "basically_runtime" alias "basically_token_cancel_at" ( token as Handle, time as Int64 )
 declare function __TokenIsCancelled lib "basically_runtime" alias "basically_token_is_cancelled" ( token as Handle ) as Boolean
-declare function __TimeAfter lib "basically_runtime" alias "basically_time_after" ( duration as Int64 ) as Int64
+
+' In the C++ runtime until the port has been tested:
+' declare function __TimeAfter lib "basically_runtime" alias "basically_time_after" ( duration as Int64 ) as Int64
+
+' The time of the steady clock that is a duration from now
+unsafe function __TimeAfter( duration as Int64 ) as Int64
+	var start = __TimeNow( )
+	var never = 9223372036854775807
+	if duration > never - start then
+		return never
+	elseif duration < 0 then
+		return start
+	endif
+	return start + duration
+endfunction
 
 namespace std.task
 	' What token.check( ) throws

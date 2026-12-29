@@ -354,6 +354,19 @@ namespace daw::basically::check::detail {
 				                                generic.name, type_name( viewed ), tci->decl->name,
 				                                is_mut ? " and OPERATOR []=( index AS Int64, value )" : "" );
 				ensure_signed( *tci );
+				// The classes are signed in turn, so this one's turn may not have
+				// come yet
+				for( auto *f : class_functions( *tci ) ) {
+					if( f->name != "size" and f->name != "[]" and f->name != "[]=" ) {
+						continue;
+					}
+					bool const unsigned_param = std::any_of( f->params.begin( ), f->params.end( ), []( auto const &p ) {
+						return p->type and not p->checked_type;
+					} );
+					if( unsigned_param or ( f->result_type and not f->checked_result_type ) ) {
+						prepare_signature( *f );
+					}
+				}
 				ASTNodeStatementFunctionUser *size_fn = nullptr;
 				for( auto *mf : tci->methods ) {
 					if( mf->name == "size" and mf->params.empty( ) ) {

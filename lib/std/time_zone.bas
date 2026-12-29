@@ -2,16 +2,900 @@
 ' database.  The design is that of C++'s std::chrono
 import std.time
 
-declare function __ZoneFind lib "basically_runtime" alias "basically_zone_find" ( name as CString, zone as Handle mutable ) as Int32
-declare function __ZoneCurrent lib "basically_runtime" alias "basically_zone_current" ( zone as Handle mutable ) as Int32
-declare function __ZoneName lib "basically_runtime" alias "basically_zone_name" ( zone as Handle, units as Char8[] mutable, capacity as Int64 ) as Int64
-declare function __ZoneInfo lib "basically_runtime" alias "basically_zone_info" ( zone as Handle, time as Int64, first as Int64 mutable, last as Int64 mutable, offset as Int64 mutable, is_daylight as Int64 mutable, units as Char8[] mutable, capacity as Int64 ) as Int64
-declare function __ZoneNameAt lib "basically_runtime" alias "basically_zone_name_at" ( index as Int64, units as Char8[] mutable, capacity as Int64 ) as Int64
-declare function __ZoneVersion lib "basically_runtime" alias "basically_zone_version" ( units as Char8[] mutable, capacity as Int64 ) as Int64
+' ----------------------------------------------------------------------------
+' The system's compiled zone files (RFC 9636)
+' ----------------------------------------------------------------------------
+' Zones are read once, and kept until the program ends.  They never change after
+' that, so threads can share them
 
-' The first count of units, which are ASCII
-function __ZoneText( readonly units as Char8[], count as Int64 ) as String
-	return String( units.slice( 0, count ) )
+function __ByteValue( byte as Byte ) as Int64
+	return ( byte as UInt8 ) as Int64
+endfunction
+
+function __ByteChar( byte as Byte ) as Char8
+	return ( byte as UInt8 ) as Char8
+endfunction
+
+' A directory of zone files, the zones that have been read, and all their names
+declare function __ZoneDirectoryList intrinsic "global_slot" ( ) as Handle
+declare function __ZoneList intrinsic "global_slot" ( ) as Handle
+declare function __ZoneNameList intrinsic "global_slot" ( ) as Handle
+
+class __LocalType
+	' Seconds ahead of UTC
+	var offset = 0
+	var is_daylight = false
+	var abbreviation = ""
+
+	function Same( readonly other as __LocalType ) as Boolean
+		return offset = other.offset and is_daylight = other.is_daylight and abbreviation = other.abbreviation
+	endfunction
+endclass
+
+' What a zone does from first until just before last
+class __ZoneSpan
+	var first = -Int64.Max
+	var last = Int64.Max
+	var local as __LocalType
+endclass
+
+' Days since 1970 of a year's first day
+function __DaysToYear( year as Int64 ) as Int64
+	var y = year - 1
+	return y * 365 + __FloorDivide( y, 4 ) - __FloorDivide( y, 100 ) + __FloorDivide( y, 400 ) - 719162
+endfunction
+
+function __IsLeapYear( year as Int64 ) as Boolean
+	return year % 4 = 0 and ( year % 100 <> 0 or year % 400 = 0 )
+endfunction
+
+function __YearOf( time as Int64 ) as Int64
+	var year = 1970 + time / 31556952
+	while __DaysToYear( year ) * 86400 > time
+		year = year - 1
+	wend
+	while __DaysToYear( year + 1 ) * 86400 <= time
+		year = year + 1
+	wend
+	return year
+endfunction
+
+' A day of every year, and the local time then, that clocks change
+class __YearlyChange
+	' M: a weekday of a month, J: a day from 1 that never counts 29 February,
+	' and N: a day from 0
+	var kind = 78
+	var month = 0
+	var week = 0
+	var day = 0
+	var time = 7200
+
+	' In seconds since 1970, of the local clock
+	function in_year( year as Int64 ) as Int64
+		var start = __DaysToYear( year )
+		if kind = 78 then
+			return ( start + day ) * 86400 + time
+		endif
+		if kind = 74 then
+			var leap = 0
+			if __IsLeapYear( year ) and day >= 60 then
+				leap = 1
+			endif
+			return ( start + day - 1 + leap ) * 86400 + time
+		endif
+		var first = start + days_before( year, month - 1 )
+		var next_month = start + days_before( year, month )
+		' 1970-01-01 was a Thursday
+		var weekday = ( ( first + 4 ) % 7 + 7 ) % 7
+		var result = first + ( day - weekday + 7 ) % 7 + ( week - 1 ) * 7
+		while result >= next_month
+			result = result - 7
+		wend
+		return result * 86400 + time
+	endfunction
+
+	private function days_before( year as Int64, months as Int64 ) as Int64
+		var before = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365 } as Int64[]
+		if __IsLeapYear( year ) and months >= 2 then
+			return before[months] + 1
+		endif
+		return before[months]
+	endfunction
+endclass
+
+' What a zone does after the changes that its file lists
+class __ZoneRule
+	var standard as __LocalType
+	var daylight as __LocalType
+	var has_daylight = false
+	var to_daylight as __YearlyChange
+	var to_standard as __YearlyChange
+
+	' The span of a time, not limited to when the rule starts
+	function at( time as Int64 ) as __ZoneSpan
+		var result = __ZoneSpan( )
+		result.local = standard
+		if not has_daylight then
+			return result
+		endif
+		var year = __YearOf( time )
+		' In order, except that changes at the same time are in any
+		var times as Int64[]
+		var is_daylight as Boolean[]
+		for y = year - 1 to year + 2
+			insert( times, is_daylight, to_daylight.in_year( y ) - standard.offset, true )
+			insert( times, is_daylight, to_standard.in_year( y ) - daylight.offset, false )
+		next
+		' Daylight saving that ends when the next year's starts never does
+		for n = 1 to times.size( )
+			if times[n] = times[n - 1] then
+				result.local = daylight
+				return result
+			endif
+		next
+		for n = 0 to times.size( )
+			if times[n] > time then
+				result.last = times[n]
+				break
+			endif
+			result.first = times[n]
+			if is_daylight[n] then
+				result.local = daylight
+			else
+				result.local = standard
+			endif
+		next
+		return result
+	endfunction
+
+	' After those at the same time or before
+	private function insert( times as Int64[] mutable, is_daylight as Boolean[] mutable, time as Int64, daylight_starts as Boolean )
+		var at = times.size( )
+		while at > 0 and times[at - 1] > time
+			at = at - 1
+		wend
+		times.insert( at, time )
+		is_daylight.insert( at, daylight_starts )
+	endfunction
+endclass
+
+' Reads a rule such as EST5EDT,M3.2.0,M11.1.0
+class __RuleReader
+	var text as Byte[]
+	var at = 0
+
+	' The next byte, or -1 past the last
+	function peek( ) as Int64
+		if at >= text.size( ) then
+			return -1
+		endif
+		return __ByteValue( text[at] )
+	endfunction
+
+	function skip( wanted as Int64 ) as Boolean
+		if peek( ) <> wanted then
+			return false
+		endif
+		at = at + 1
+		return true
+	endfunction
+
+	function number( result as Int64 mutable ) as Boolean
+		var count = 0
+		result = 0
+		while count < 4 and peek( ) >= 48 and peek( ) <= 57
+			result = result * 10 + ( peek( ) - 48 )
+			at = at + 1
+			count = count + 1
+		wend
+		return count > 0
+	endfunction
+
+	' Letters, or anything between < and >
+	function name( result as String mutable ) as Boolean
+		var quoted = skip( 60 )
+		var units as Char8[]
+		while peek( ) >= 0
+			var c = peek( )
+			if quoted then
+				if c = 62 then
+					break
+				endif
+			elseif not ( ( c >= 65 and c <= 90 ) or ( c >= 97 and c <= 122 ) ) then
+				break
+			endif
+			units.append( __ByteChar( text[at] ) )
+			at = at + 1
+		wend
+		if units.size( ) = 0 then
+			return false
+		endif
+		if quoted then
+			if not skip( 62 ) then
+				return false
+			endif
+		endif
+		result = __DecodeLossy( units )
+		return true
+	endfunction
+
+	' hh, hh:mm or hh:mm:ss, with a sign or not
+	function time( result as Int64 mutable ) as Boolean
+		var negative = skip( 45 )
+		if not negative then
+			_ = skip( 43 )
+		endif
+		var n = 0
+		if not number( n ) then
+			return false
+		endif
+		result = n * 3600
+		var units = { 60, 1 } as Int64[]
+		foreach unit in units
+			if not skip( 58 ) then
+				break
+			endif
+			if not number( n ) then
+				return false
+			endif
+			result = result + n * unit
+		next
+		if negative then
+			result = -result
+		endif
+		return true
+	endfunction
+
+	function change( result as __YearlyChange mutable ) as Boolean
+		if not skip( 44 ) then
+			return false
+		endif
+		if skip( 77 ) then
+			result.kind = 77
+			if not number( result.month ) then
+				return false
+			endif
+			if not skip( 46 ) then
+				return false
+			endif
+			if not number( result.week ) then
+				return false
+			endif
+			if not skip( 46 ) then
+				return false
+			endif
+			if not number( result.day ) then
+				return false
+			endif
+			if result.month < 1 or result.month > 12 or result.week < 1 or result.week > 5 or result.day > 6 then
+				return false
+			endif
+		else
+			result.kind = 78
+			if skip( 74 ) then
+				result.kind = 74
+			endif
+			if not number( result.day ) then
+				return false
+			endif
+			if result.day > 365 or ( result.kind = 74 and result.day < 1 ) then
+				return false
+			endif
+		endif
+		if skip( 47 ) then
+			return time( result.time )
+		endif
+		return true
+	endfunction
+
+	function read( result as __ZoneRule mutable ) as Boolean
+		' These are how far behind UTC it is
+		var behind = 0
+		if not name( result.standard.abbreviation ) then
+			return false
+		endif
+		if not time( behind ) then
+			return false
+		endif
+		result.standard.offset = -behind
+		if peek( ) < 0 then
+			return true
+		endif
+		if not name( result.daylight.abbreviation ) then
+			return false
+		endif
+		result.has_daylight = true
+		result.daylight.is_daylight = true
+		result.daylight.offset = result.standard.offset + 3600
+		if peek( ) >= 0 and peek( ) <> 44 then
+			if not time( behind ) then
+				return false
+			endif
+			result.daylight.offset = -behind
+		endif
+		if not change( result.to_daylight ) then
+			return false
+		endif
+		if not change( result.to_standard ) then
+			return false
+		endif
+		return peek( ) < 0
+	endfunction
+endclass
+
+class __Zone
+	var name = ""
+	' changes[n] is when types[of_change[n]] starts, in order.  Before the first
+	' it is types[0]
+	var types as __LocalType[]
+	var changes as Int64[]
+	var of_change as Int64[]
+	var has_rule = false
+	var rule as __ZoneRule
+
+	function at( time as Int64 ) as __ZoneSpan
+		' The first change after time
+		var low = 0
+		var high = changes.size( )
+		while low < high
+			var middle = ( low + high ) / 2
+			if changes[middle] <= time then
+				low = middle + 1
+			else
+				high = middle
+			endif
+		wend
+		var result = __ZoneSpan( )
+		if low = 0 then
+			result.local = types[0]
+		else
+			result.local = types[of_change[low - 1]]
+			result.first = changes[low - 1]
+		endif
+		if low < changes.size( ) then
+			result.last = changes[low]
+		elseif has_rule then
+			var later = rule.at( time )
+			result.last = later.last
+			result.local = later.local
+			if later.first > result.first then
+				result.first = later.first
+			endif
+		endif
+		return result
+	endfunction
+endclass
+
+' Reads the big endian numbers of a zone file
+class __ZoneFileReader
+	var bytes as Byte[]
+	var at = 0
+	var ok = true
+
+	' Passes over count bytes, and gives where they start
+	function take( count as Int64 ) as Int64
+		if count > bytes.size( ) - at then
+			ok = false
+			at = bytes.size( )
+			return -1
+		endif
+		at = at + count
+		return at - count
+	endfunction
+
+	' A number of size bytes, which has a sign when it is of 4 or 8
+	function number( size as Int64 ) as Int64
+		var start = take( size )
+		if start < 0 then
+			return 0
+		endif
+		var result = __ByteValue( bytes[start] )
+		if size > 1 and result >= 128 then
+			result = result - 256
+		endif
+		for n = 1 to size
+			result = result * 256 + __ByteValue( bytes[start + n] )
+		next
+		return result
+	endfunction
+endclass
+
+class __ZoneHeader
+	var version = 0
+	var utc_count = 0
+	var standard_count = 0
+	var leap_count = 0
+	var change_count = 0
+	var type_count = 0
+	var name_size = 0
+
+	function data_size( time_size as Int64 ) as Int64
+		return change_count * ( time_size + 1 ) + type_count * 6 + name_size + leap_count * ( time_size + 4 ) + standard_count + utc_count
+	endfunction
+
+	function read( file as __ZoneFileReader mutable ) as Boolean
+		var magic = file.take( 4 )
+		' TZif
+		if magic < 0 then
+			return false
+		endif
+		if __ByteValue( file.bytes[magic] ) <> 84 or __ByteValue( file.bytes[magic + 1] ) <> 90 or __ByteValue( file.bytes[magic + 2] ) <> 105 or __ByteValue( file.bytes[magic + 3] ) <> 102 then
+			return false
+		endif
+		var start = file.take( 16 )
+		if start < 0 then
+			return false
+		endif
+		version = __ByteValue( file.bytes[start] )
+		var counts as Int64[]
+		for n = 0 to 6
+			var count = file.number( 4 )
+			' No file is near this, and sizes cannot overflow
+			if count < 0 or count > 1000000 then
+				return false
+			endif
+			counts.append( count )
+		next
+		utc_count = counts[0]
+		standard_count = counts[1]
+		leap_count = counts[2]
+		change_count = counts[3]
+		type_count = counts[4]
+		name_size = counts[5]
+		return file.ok and type_count > 0 and type_count <= 256
+	endfunction
+endclass
+
+' The zone that a file's bytes are of, and whether they are of one
+function __ParseZone( readonly name as String, readonly bytes as Byte[], result as __Zone mutable ) as Boolean
+	var file = __ZoneFileReader( )
+	file.bytes = bytes
+	var header = __ZoneHeader( )
+	if not header.read( file ) then
+		return false
+	endif
+	var time_size = 4
+	if header.version <> 0 then
+		' The same again follows, with 64 bit times
+		_ = file.take( header.data_size( 4 ) )
+		if not header.read( file ) then
+			return false
+		endif
+		time_size = 8
+	endif
+	result.name = name
+	var changes as Int64[]
+	for n = 0 to header.change_count
+		changes.append( file.number( time_size ) )
+	next
+	var of_change = file.take( header.change_count )
+	var offsets as Int64[]
+	var daylight as Boolean[]
+	var name_starts as Int64[]
+	for n = 0 to header.type_count
+		offsets.append( file.number( 4 ) )
+		daylight.append( file.number( 1 ) <> 0 )
+		name_starts.append( file.number( 1 ) )
+	next
+	var names = file.take( header.name_size )
+	_ = file.take( header.leap_count * ( time_size + 4 ) + header.standard_count + header.utc_count )
+	if not file.ok then
+		return false
+	endif
+	for n = 1 to changes.size( )
+		if changes[n] < changes[n - 1] then
+			return false
+		endif
+	next
+	for n = 0 to offsets.size( )
+		if name_starts[n] >= header.name_size or offsets[n] <= -93600 or offsets[n] >= 93600 then
+			return false
+		endif
+		var units as Char8[]
+		for i = name_starts[n] to header.name_size
+			var unit = bytes[names + i]
+			if __ByteValue( unit ) = 0 then
+				break
+			endif
+			units.append( __ByteChar( unit ) )
+		next
+		var local = __LocalType( )
+		local.offset = offsets[n]
+		local.is_daylight = daylight[n]
+		local.abbreviation = __DecodeLossy( units )
+		result.types.append( local )
+	next
+	' Only the changes that change something
+	var current = 0
+	for n = 0 to changes.size( )
+		var type = __ByteValue( bytes[of_change + n] )
+		if type >= result.types.size( ) then
+			return false
+		endif
+		if not result.types[type].Same( result.types[current] ) then
+			result.changes.append( changes[n] )
+			result.of_change.append( type )
+			current = type
+		endif
+	next
+	if time_size = 8 then
+		' The footer is a rule between two new lines.  Without the first there is
+		' none
+		var start = file.at + 1
+		if file.at >= bytes.size( ) or __ByteValue( bytes[file.at] ) <> 10 then
+			start = bytes.size( )
+		endif
+		var reader = __RuleReader( )
+		for n = start to bytes.size( )
+			if __ByteValue( bytes[n] ) = 10 then
+				break
+			endif
+			reader.text.append( bytes[n] )
+		next
+		if reader.text.size( ) > 0 then
+			if not reader.read( result.rule ) then
+				return false
+			endif
+			result.has_rule = true
+		endif
+	endif
+	return true
+endfunction
+
+' The whole of a file, and whether it could be read, as a directory cannot
+unsafe function __ReadZoneFile( readonly path as String, bytes as Byte[] mutable ) as Boolean
+	try
+		bytes = std.io.read_bytes( path )
+		return true
+	catch( e as ErrorType )
+		_ = e
+		return false
+	endtry
+endfunction
+
+' The text of a file up to the first space or new line, or "" when there is none
+unsafe function __ReadZoneWord( readonly path as String ) as String
+	var bytes as Byte[]
+	if not __ReadZoneFile( path, bytes ) then
+		return ""
+	endif
+	var units as Char8[]
+	foreach byte in bytes
+		var c = __ByteValue( byte )
+		if c = 32 or c = 9 or c = 13 or c = 10 then
+			break
+		endif
+		units.append( __ByteChar( byte ) )
+	next
+	return __DecodeLossy( units )
+endfunction
+
+unsafe function __IsDirectory( readonly path as String ) as Boolean
+	var dir = __OpenDirectory( path )
+	if is_null( dir ) then
+		return false
+	endif
+	_ = std.platform.posix.closedir( dir )
+	return true
+endfunction
+
+unsafe function __OpenDirectory( readonly path as String ) as Handle
+	when std.target.os = "macos" then
+		return std.platform.macos.opendir( path )
+	else
+		return std.platform.linux.opendir( path )
+	endwhen
+endfunction
+
+unsafe function __NextName( dir as Handle, name as String mutable ) as Boolean
+	when std.target.os = "macos" then
+		return std.platform.macos.next_name( dir, name )
+	else
+		return std.platform.linux.next_name( dir, name )
+	endwhen
+endfunction
+
+class __ZoneDirectoryName
+	var path = ""
+endclass
+
+' Where the zone files are, or "" when there are none.  TZDIR says so for the C
+' library too
+unsafe function __ZoneDirectory( ) as String
+	var head = __ZoneDirectoryList( )
+	var first = __ListFirst( head )
+	if is_null( first ) then
+		var directories = { "/usr/share/zoneinfo", "/usr/lib/zoneinfo", "/usr/share/lib/zoneinfo", "/etc/zoneinfo" }
+		var chosen = ""
+		if std.platform.posix.environment( "TZDIR", chosen ) then
+			directories.insert( 0, chosen )
+		endif
+		var found = __ZoneDirectoryName( )
+		foreach directory in directories
+			if directory <> "" and __IsDirectory( directory ) then
+				found.path = directory
+				break
+			endif
+		next
+		var node = __ListNode( found )
+		if not __ListPush( head, node, first ) then
+			__ListDiscard( __ZoneDirectoryName, node )
+		endif
+	endif
+	var kept = __BorrowAt( __ZoneDirectoryName, __ListValue( __ListFirst( head ) ), 1 )
+	return kept[0].path
+endfunction
+
+' Whether a name can only be of a file in the directory
+function __IsZoneName( readonly name as String ) as Boolean
+	var units = name.code_units( )
+	if units.size( ) = 0 or units[0] = 47 as Char8 then
+		return false
+	endif
+	var part_starts = true
+	for n = 0 to units.size( )
+		var c = units[n]
+		if c = 0 as Char8 then
+			return false
+		endif
+		if part_starts and ( c = 47 as Char8 or c = 46 as Char8 ) then
+			return false
+		endif
+		part_starts = c = 47 as Char8
+	next
+	return true
+endfunction
+
+' The links in the database's source: for each, the zone and the other name for
+' it.  Some systems have files only for the names in use today, and this has the
+' old ones, such as US/Eastern, too
+unsafe function __ZoneLinks( zones as String[] mutable, links as String[] mutable )
+	var bytes as Byte[]
+	if not __ReadZoneFile( __ZoneDirectory( ) + "/tzdata.zi", bytes ) then
+		return
+	endif
+	var at = 0
+	while at < bytes.size( )
+		var stop = at
+		while stop < bytes.size( ) and __ByteValue( bytes[stop] ) <> 10
+			stop = stop + 1
+		wend
+		' L, a space, the zone, a space, and the link
+		if stop - at >= 2 and __ByteValue( bytes[at] ) = 76 and __ByteValue( bytes[at + 1] ) = 32 then
+			var zone as Char8[]
+			var link as Char8[]
+			var space = false
+			for n = at + 2 to stop
+				if not space and __ByteValue( bytes[n] ) = 32 then
+					space = true
+				elseif space then
+					link.append( __ByteChar( bytes[n] ) )
+				else
+					zone.append( __ByteChar( bytes[n] ) )
+				endif
+			next
+			if space then
+				zones.append( __DecodeLossy( zone ) )
+				links.append( __DecodeLossy( link ) )
+			endif
+		endif
+		at = stop + 1
+	wend
+endfunction
+
+' The zone of a name in the list that starts at node, or null
+unsafe function __ListedZone( node as Handle, readonly name as String ) as Handle
+	var at = node
+	while not is_null( at )
+		var zone = __BorrowAt( __Zone, __ListValue( at ), 1 )
+		if zone[0].name = name then
+			return __ListValue( at )
+		endif
+		at = __ListNext( at )
+	wend
+	return __AddressHandle( 0 )
+endfunction
+
+' Finds a zone, which lasts as long as the program, by its name.  Gives 0, 1
+' when there is none of that name, or 2 when there is no database
+unsafe function __FindZone( readonly name as String, zone as Handle mutable ) as Int32
+	var directory = __ZoneDirectory( )
+	if directory = "" then
+		return 2 as Int32
+	endif
+	var head = __ZoneList( )
+	var first = __ListFirst( head )
+	var found = __ListedZone( first, name )
+	if not is_null( found ) then
+		zone = found
+		return 0 as Int32
+	endif
+	if not __IsZoneName( name ) then
+		return 1 as Int32
+	endif
+	var bytes as Byte[]
+	if not __ReadZoneFile( directory + "/" + name, bytes ) then
+		var zones as String[]
+		var links as String[]
+		__ZoneLinks( zones, links )
+		var target = ""
+		for n = 0 to links.size( )
+			if links[n] = name and __IsZoneName( zones[n] ) then
+				target = zones[n]
+			endif
+		next
+		if target = "" then
+			return 1 as Int32
+		endif
+		if not __ReadZoneFile( directory + "/" + target, bytes ) then
+			return 1 as Int32
+		endif
+	endif
+	var parsed = __Zone( )
+	if not __ParseZone( name, bytes, parsed ) then
+		return 1 as Int32
+	endif
+	var node = __ListNode( parsed )
+	while not __ListPush( head, node, first )
+		' Another thread may have read this one first
+		found = __ListedZone( first, name )
+		if not is_null( found ) then
+			__ListDiscard( __Zone, node )
+			zone = found
+			return 0 as Int32
+		endif
+	wend
+	zone = __ListValue( node )
+	return 0 as Int32
+endfunction
+
+' The name of the zone that this computer, or TZ, is set to, or ""
+unsafe function __CurrentZoneName( ) as String
+	var set = ""
+	if std.platform.posix.environment( "TZ", set ) then
+		var units = set.code_units( )
+		var start = 0
+		if units.size( ) > 0 and units[0] = 58 as Char8 then
+			start = 1
+		endif
+		var rest = __DecodeLossy( units.slice( start, units.size( ) - start ) )
+		var after = __AfterZoneInfo( rest )
+		if after <> "" then
+			rest = after
+		endif
+		' An empty one means UTC to the C library
+		if rest = "" then
+			return "Etc/UTC"
+		endif
+		return rest
+	endif
+	var target = Char8[4096]
+	var size = std.platform.posix.readlink( "/etc/localtime", target, 4096 as UInt64 )
+	if size > 0 then
+		var after = __AfterZoneInfo( __DecodeLossy( target.slice( 0, size ) ) )
+		if after <> "" then
+			return after
+		endif
+	endif
+	return __ReadZoneWord( "/etc/timezone" )
+endfunction
+
+' What follows the first /zoneinfo/ of a path, or ""
+function __AfterZoneInfo( readonly path as String ) as String
+	var units = path.code_units( )
+	var mark = "/zoneinfo/".code_units( )
+	var n = 0
+	while n + mark.size( ) <= units.size( )
+		var same = true
+		for i = 0 to mark.size( )
+			if units[n + i] <> mark[i] then
+				same = false
+				break
+			endif
+		next
+		if same then
+			var start = n + mark.size( )
+			return __DecodeLossy( units.slice( start, units.size( ) - start ) )
+		endif
+		n = n + 1
+	wend
+	return ""
+endfunction
+
+unsafe function __AddZoneNames( readonly directory as String, readonly prefix as String, names as String[] mutable )
+	var path = directory + "/" + prefix
+	var dir = __OpenDirectory( path )
+	if is_null( dir ) then
+		return
+	endif
+	var name = ""
+	while __NextName( dir, name )
+		' The same zones again, and names for the system's own
+		var units = name.code_units( )
+		if units[0] = 46 as Char8 or ( prefix = "" and ( name = "posix" or name = "right" or name = "posixrules" or name = "localtime" ) ) then
+			continue
+		endif
+		if __IsDirectory( path + name ) then
+			__AddZoneNames( directory, prefix + name + "/", names )
+			continue
+		endif
+		var bytes as Byte[]
+		if not __ReadZoneFile( path + name, bytes ) then
+			continue
+		endif
+		if bytes.size( ) >= 4 and __ByteValue( bytes[0] ) = 84 and __ByteValue( bytes[1] ) = 90 and __ByteValue( bytes[2] ) = 105 and __ByteValue( bytes[3] ) = 102 then
+			names.append( prefix + name )
+		endif
+	wend
+	_ = std.platform.posix.closedir( dir )
+endfunction
+
+class __ZoneNames
+	var names as String[]
+endclass
+
+' The names of all zones, in order, without repeats
+unsafe function __AllZoneNames( ) as String[]
+	var head = __ZoneNameList( )
+	var first = __ListFirst( head )
+	if is_null( first ) then
+		var found as String[]
+		var directory = __ZoneDirectory( )
+		if directory <> "" then
+			__AddZoneNames( directory, "", found )
+			var zones as String[]
+			var links as String[]
+			__ZoneLinks( zones, links )
+			foreach link in links
+				found.append( link )
+			next
+		endif
+		found.sort( )
+		var result = __ZoneNames( )
+		foreach name in found
+			if result.names.size( ) = 0 or result.names[result.names.size( ) - 1] <> name then
+				result.names.append( name )
+			endif
+		next
+		var node = __ListNode( result )
+		if not __ListPush( head, node, first ) then
+			__ListDiscard( __ZoneNames, node )
+		endif
+	endif
+	var kept = __BorrowAt( __ZoneNames, __ListValue( __ListFirst( head ) ), 1 )
+	return kept[0].names
+endfunction
+
+' Which release of the database this is, or ""
+unsafe function __ZoneDatabaseVersion( ) as String
+	var directory = __ZoneDirectory( )
+	' Where macOS has it
+	var version = __ReadZoneWord( directory + "/+VERSION" )
+	if version <> "" then
+		return version
+	endif
+	' The first line is such as # version 2026c
+	var bytes as Byte[]
+	if not __ReadZoneFile( directory + "/tzdata.zi", bytes ) then
+		return ""
+	endif
+	var start = "# version ".code_units( )
+	if bytes.size( ) < start.size( ) then
+		return ""
+	endif
+	for n = 0 to start.size( )
+		if __ByteChar( bytes[n] ) <> start[n] then
+			return ""
+		endif
+	next
+	var units as Char8[]
+	for n = start.size( ) to bytes.size( )
+		if __ByteValue( bytes[n] ) = 10 then
+			break
+		endif
+		units.append( __ByteChar( bytes[n] ) )
+	next
+	return __DecodeLossy( units )
 endfunction
 
 function __ZoneProblem( status as Int32, readonly name as String )
@@ -73,47 +957,46 @@ namespace std.time_zone
 
 		' Throws an ErrorType when there is none
 		unsafe function TimeZone( readonly name as String )
-			__ZoneProblem( __ZoneFind( name, zone ), name )
+			__ZoneProblem( __FindZone( name, zone ), name )
 		endfunction
 
 		unsafe function __SetCurrent( )
-			__ZoneProblem( __ZoneCurrent( zone ), "for this system" )
+			_ = __ZoneDirectory( )
+			__ZoneProblem( __FindZone( __CurrentZoneName( ), zone ), "for this system" )
 		endfunction
 
 		unsafe function name( ) as String
 			if is_null( zone ) then
 				return "Etc/UTC"
 			endif
-			var units = Char8[64]
-			var count = __ZoneName( zone, units, units.size( ) )
-			if count > units.size( ) then
-				units.resize( count )
-				count = __ZoneName( zone, units, count )
-			endif
-			return __ZoneText( units, count )
+			var found = __BorrowAt( __Zone, zone, 1 )
+			return found[0].name
 		endfunction
 
 		' What it does at a time
 		unsafe function info( readonly time as std.time.SysSeconds ) as std.time_zone.ZoneInfo
 			var result = std.time_zone.ZoneInfo( )
-			var first = -Int64.Max
-			var last = Int64.Max
-			var offset = 0
-			var daylight = 0
 			if is_null( zone ) then
 				result.abbreviation = "UTC"
-			else
-				var units = Char8[32]
-				var count = __ZoneInfo( zone, time.time_since_epoch( ).count( ), first, last, offset, daylight, units, units.size( ) )
-				if count < 0 or count > units.size( ) then
-					throw ErrorType( "The time zone database has nothing for that time" )
-				endif
-				result.abbreviation = __ZoneText( units, count )
+				result.first = std.time.SysSeconds( std.time.Seconds( -Int64.Max ) )
+				result.last = std.time.SysSeconds( std.time.Seconds( Int64.Max ) )
+				return result
 			endif
-			result.first = std.time.SysSeconds( std.time.Seconds( first ) )
-			result.last = std.time.SysSeconds( std.time.Seconds( last ) )
-			result.offset = std.time.Seconds( offset )
-			result.is_daylight = daylight <> 0
+			' Years past this do not matter, and what is worked out cannot overflow
+			var at = time.time_since_epoch( ).count( )
+			if at > 36028797018963968 then
+				at = 36028797018963968
+			endif
+			if at < -36028797018963968 then
+				at = -36028797018963968
+			endif
+			var found = __BorrowAt( __Zone, zone, 1 )
+			var span = found[0].at( at )
+			result.first = std.time.SysSeconds( std.time.Seconds( span.first ) )
+			result.last = std.time.SysSeconds( std.time.Seconds( span.last ) )
+			result.offset = std.time.Seconds( span.local.offset )
+			result.is_daylight = span.local.is_daylight
+			result.abbreviation = span.local.abbreviation
 			return result
 		endfunction
 
@@ -157,30 +1040,13 @@ namespace std.time_zone
 
 	' The names of all zones, in order
 	unsafe function zone_names( ) as String[]
-		var result as String[]
-		var units = Char8[128]
-		var count = __ZoneNameAt( 0, units, units.size( ) )
-		while count >= 0
-			if count > units.size( ) then
-				units.resize( count )
-				count = __ZoneNameAt( result.size( ), units, count )
-			endif
-			result.append( __ZoneText( units, count ) )
-			count = __ZoneNameAt( result.size( ), units, units.size( ) )
-		wend
-		result.sort( )
-		return result
+		return __AllZoneNames( )
 	endfunction
 
 	' Which release of the database this is, such as 2026c, or "" when that is not
 	' known
 	unsafe function database_version( ) as String
-		var units = Char8[64]
-		var count = __ZoneVersion( units, units.size( ) )
-		if count < 0 or count > units.size( ) then
-			return ""
-		endif
-		return __ZoneText( units, count )
+		return __ZoneDatabaseVersion( )
 	endfunction
 
 	' What follows works with any class that has a name( ) as String and an

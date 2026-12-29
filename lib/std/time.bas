@@ -30,7 +30,6 @@ endfunction
 ' and later ones that the system's leap-seconds.list has.  They are read once,
 ' and kept until the program ends
 declare function __LeapList intrinsic "global_slot" ( ) as Handle
-declare function __LeapGetEnv lib "c" alias "getenv" ( name as CString ) as Handle
 
 class __LeapTable
 	' When each is, in seconds since 1970 without leap seconds: just before it
@@ -79,22 +78,12 @@ class __LeapTable
 	endfunction
 endclass
 
-' Where the system says its zone files are, or ""
-unsafe function __TzDir( ) as String
-	var text = __LeapGetEnv( "TZDIR" )
-	if is_null( text ) then
-		return ""
-	endif
-	var units as Char8[]
-	copy_from_handle( text, __CStrLen( text ) as Int64, units )
-	return String( units )
-endfunction
-
 unsafe function __LoadLeaps( ) as __LeapTable
 	var result = __LeapTable( )
 	var directories = { "/usr/share/zoneinfo", "/usr/lib/zoneinfo", "/usr/share/lib/zoneinfo" }
-	if not is_null( __LeapGetEnv( "TZDIR" ) ) then
-		directories.insert( 0, __TzDir( ) )
+	var chosen = ""
+	if std.platform.posix.environment( "TZDIR", chosen ) then
+		directories.insert( 0, chosen )
 	endif
 	foreach directory in directories
 		try
