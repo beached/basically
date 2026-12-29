@@ -1,4 +1,4 @@
-// What other parts of the runtime library use of tasks
+// What the bridges for std.signal, and the tests, use of tasks
 
 #pragma once
 

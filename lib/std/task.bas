@@ -26,9 +26,6 @@ declare function __TokenRelease lib "basically_runtime" alias "basically_token_r
 declare function __TokenCancelAt lib "basically_runtime" alias "basically_token_cancel_at" ( token as Handle, time as Int64 )
 declare function __TokenIsCancelled lib "basically_runtime" alias "basically_token_is_cancelled" ( token as Handle ) as Boolean
 
-' In the C++ runtime until the port has been tested:
-' declare function __TimeAfter lib "basically_runtime" alias "basically_time_after" ( duration as Int64 ) as Int64
-
 ' The time of the steady clock that is a duration from now
 unsafe function __TimeAfter( duration as Int64 ) as Int64
 	var start = __TimeNow( )

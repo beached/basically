@@ -4,13 +4,6 @@
 import std.task
 import std.time
 
-' In the C++ runtime (basically_signals.cpp) until the port has been tested:
-' declare function __SignalSubscribe lib "basically_runtime" alias "basically_signal_subscribe" ( signals as Int64, override_ignored as Boolean, token as Handle, policy as Int64, status as Int64 mutable, failed as Int64 mutable ) as Handle
-' declare function __SignalUnsubscribe lib "basically_runtime" alias "basically_signal_unsubscribe" ( subscription as Handle )
-' declare function __SignalWait lib "basically_runtime" alias "basically_signal_wait" ( subscription as Handle, token as Handle, time as Int64 ) as Int64
-' declare function __SignalReason lib "basically_runtime" alias "basically_signal_reason" ( subscription as Handle ) as Int64
-' declare function __SignalSendSelf lib "basically_runtime" alias "basically_signal_send_self" ( signal as Int64 ) as Boolean
-
 ' What signals need of the tasks, which are still in the C++ runtime
 declare function __WaitForWord lib "basically_runtime" alias "basically_wait_for_word" ( token as Handle, time as Int64, word as Handle )
 declare function __WakeWaiters lib "basically_runtime" alias "basically_wake_waiters" ( )

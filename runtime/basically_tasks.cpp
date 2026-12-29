@@ -1272,10 +1272,6 @@ BASICALLY_EXPORT void basically_token_sleep( void *handle, std::int64_t duration
 	basically_runtime::wait_for_event( handle, time_after( duration ), nullptr, nullptr );
 }
 
-BASICALLY_EXPORT std::int64_t basically_time_after( std::int64_t duration ) {
-	return time_after( duration );
-}
-
 // How many tasks can run at once
 BASICALLY_EXPORT std::int64_t basically_task_threads( ) {
 	return static_cast<std::int64_t>( the_pool( ).limit( ) );

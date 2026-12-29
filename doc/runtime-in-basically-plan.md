@@ -1,8 +1,8 @@
 # Moving `basically_runtime` from C++ to Basically
 
-**Status:** Phase 1 complete (`basically_allocation`, `basically_time`, and `basically_files` moved out of C++). Phase 2 is done: sanitizers, atomics, global and thread-local words, and moving a `T` to and from a `Handle`. Phase 3 is done: leap seconds and time zones. Phase 4 has started: `time_after` and signals are ported, with their C++ kept.
+**Status:** Phase 1 complete (`basically_allocation`, `basically_time`, and `basically_files` moved out of C++). Phase 2 is done: sanitizers, atomics, global and thread-local words, and moving a `T` to and from a `Handle`. Phase 3 is done: leap seconds and time zones. Phase 4 has started: `time_after` and signals are ported.
 
-**Falling back (decided 2026-12-29):** from Phase 4 the C++ stays in the runtime, and the old `declare` lines stay commented out in the `.bas` file, until testing is clear. To go back, uncomment them and comment out the Basically block with the same names (`__TimeAfter` in `lib/std/task.bas`; the `__Signal...` functions in `lib/std/signal.bas`). Signals also has three temporary bridges into the task C++: `basically_wait_for_word`, `basically_wake_waiters` and `basically_cancelled_externally`. On arm64 macOS `fcntl` is called through a nine-parameter declare, which is untested.
+**Falling back (decided 2026-12-29):** from Phase 4, when a section is ported its C++ stays in the runtime, and the old `declare` lines stay commented out in the `.bas` file, until testing is clear. Both are then removed, as they have been for `time_after` and signals.
 
 ## 1. Goal
 
@@ -47,12 +47,11 @@ std.platform        posix          open, mmap, munmap, clock_gettime, pthread_*
 
 The layer is `lib/prelude/platform.bas`. It has what `__MemoryMap`, the clocks and `errno` need; the rest of the prelude's C calls are still declared where they are used.
 
-## 2. Current C++ Runtime Inventory (40 exported functions)
+## 2. Current C++ Runtime Inventory (37 exported functions)
 
 | File | Exports | Consumers | Main C++ dependency |
 |---|---:|---|---|
-| `runtime/basically_signals.cpp` | 5 | `lib/std/signal.bas` | `std::atomic`, `std::mutex`, `std::thread`, `sigaction`, self-pipe |
-| `runtime/basically_tasks.cpp` | 35 | `lib/std/task.bas`, `lib/std/channel.bas`, `lib/std/time.bas` (`sleep`), compiler (`intrinsics.cpp`, `generate_code.cpp`) | `std::atomic`, `std::mutex`, `std::condition_variable`, `std::thread`, `thread_local` |
+| `runtime/basically_tasks.cpp` | 37 | `lib/std/task.bas`, `lib/std/channel.bas`, `lib/std/signal.bas`, `lib/std/time.bas` (`sleep`), compiler (`intrinsics.cpp`, `generate_code.cpp`) | `std::atomic`, `std::mutex`, `std::condition_variable`, `std::thread`, `thread_local` |
 
 Non-C++ C libraries (`libc`, `-lm`, and `utf8proc`) are outside the scope of this plan.
 
@@ -136,15 +135,15 @@ Add an internal `lib/std/__sync.bas` with the thread, mutex and condition variab
 6. **Channels (`basically_channel_*`, 13 functions) → `lib/std/channel.bas`**
    * Port the Vyukov lock-free MPMC ring directly as generic Basically code using Phase 2 atomics and per-channel slow-path mutex/CVs.
    * Specializing the ring on `T` eliminates cross-TU `memcpy` for `16`/`24`/`32`-byte descriptors (`String`, dynamic arrays) and shrinks compiler channel intrinsics to typed move/placement helpers.
-7. **Tokens & timed sleeps (`basically_token_*`, `basically_time_after`, 8 functions) → `lib/std/task.bas`**
+7. **Tokens & timed sleeps (`basically_token_*`, 7 functions; `time_after` is done) → `lib/std/task.bas`**
    * Atomic refcounted token tree and sleeper `meeting_place`.
 8. **Thread pool, task waits & deadlock detection (`basically_task_*`, `basically_deadlocks_detect`, 14 functions) → `lib/std/task.bas`**
    * Worker pool, replacement-thread spawning outside locks, intrusive global waiter list in a `global_slot`, TLS state in `tls_slot`, and `check_locked` / `report_deadlock`.
    * Update `src/daw/basically/generate_code.cpp` to emit a call to the Basically deadlock-enable hook at `main` entry.
-9. **`basically_signals.cpp` (5 functions) → `lib/std/signal.bas`**
-   * `sigaction`, `pipe`, `fcntl`, `read`, `write`, `kill`, `getpid` via `lib "c"`, lock-free `arrived` bitmask and `wake_pipe` fd in `global_slot`s, stateless `on_signal` handler, and dispatcher thread.
-   * Needs an intrinsic for a function's address, as `sigaction`'s handler is a member of a struct.
-   * **Guardrails:** Verify per-`(os, arch)` `struct sigaction` layouts and audit `on_signal` for strict async-signal-safety (no allocations, locks, or debug trap/postcondition calls).
+9. **Signals: done**, in `lib/std/signal.bas`.
+   * The handler is installed with C's `signal`, which takes a `cfunction`, so no function address or `struct sigaction` layout is needed. `sigaction` only reads what was there before, whose handler is at offset 0 on Linux and macOS, and puts it back.
+   * Until tasks are ported it uses three bridges in the task C++: `basically_wait_for_word`, `basically_wake_waiters` and `basically_cancelled_externally`.
+   * On arm64 macOS `fcntl` is called through a nine-parameter declare. Signals have not been run on macOS.
 10. **Retire `basically_runtime`**
     * Remove `libbasically_runtime` and `needs_cxx` (`libstdc++`/`libc++`) linking from `src/daw/basically/emit.cpp` (keeping `-pthread` only when concurrency is used) and migrate `tests/runtime/task_waits.cpp` cases to Basically white-box tests.
 

@@ -1,6 +1,6 @@
 # Basically: Signals and cooperative shutdown
 
-**Module:** `std.signal` (`lib/std/signal.bas` and `runtime/basically_signals.cpp`)  
+**Module:** `std.signal` (`lib/std/signal.bas`)  
 **Targets:** Linux and macOS
 
 This is how the library is designed.  [signals.md](signals.md) is the guide to using it.
