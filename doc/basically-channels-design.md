@@ -1,7 +1,7 @@
 # Basically: Channels between tasks
 
 **Module:** `std.channel` (`lib/std/channel.bas` and `runtime/basically_tasks.cpp`)  
-**Status:** steps 1 to 3 of [section 9](#9-implementation-steps-and-tests) are built: the runtime and the compiler.  There is no `std.channel` yet, so programs cannot use channels.
+**Status:** steps 1 to 4 of [section 9](#9-implementation-steps-and-tests) are built, so programs can `import std.channel`.  Stress testing, benchmarks, the guide, examples and fuller diagnostics are still to do.
 
 ## 1. Overview
 
@@ -318,7 +318,7 @@ General scoped borrowing tasks are another independent extension. Such tasks mus
 1. Waits in the runtime: unified wait registration, task wait migration, current task's token, worker compensation, and conservative deadlock detection.  **Done.**  The deadlock check is turned on by a call that the compiler puts at the start of `main`, in programs that use tasks.  Until channels exist no program can deadlock this way, so `tests/runtime/task_waits.cpp` tests the waits from C++, and tests of whole programs come with step 2
 2. Channel control block, endpoint lifetime, closure, and bounded ring implementation with boxed payloads.  **Done.**  The ring copies slots of a given size and alignment, so a box is a slot of one pointer, and inline values need nothing more from the runtime.  Tested from C++ by `tests/runtime/task_waits.cpp`
 3. Compiler internal ownership-transfer operations and the inline representation, using the 256-byte/16-byte initial limits.  **Done.**  Tested by `tests/channels.cmake`, with a library of its own until `std.channel` exists
-4. Implement `lib/std/channel.bas` and integrate the compiler's sendability and non-escaping borrow restrictions.
+4. Implement `lib/std/channel.bas` and integrate the compiler's sendability and non-escaping borrow restrictions.  **Done.**  `open` requires `std.refl.sendable( T )`, which already refuses views.  Tested by `tests/programs/*channel*.bas`
 5. Test under normal builds, sanitizers (including ThreadSanitizer), and sustained multi-producer/multi-consumer contention.
 6. Benchmark allocation count, throughput, memory high-water mark, wakeups, and latency. Compare all-boxed, inline/boxed hybrid, and alternative thresholds.
 7. Add the guide in [tasks.md](tasks.md), examples, and deadlock diagnostics.

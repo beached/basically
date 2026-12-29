@@ -11,7 +11,8 @@
 #include <cstdlib>
 #include <string_view>
 
-#define CHECK( ... ) check( static_cast<bool>( __VA_ARGS__ ), #__VA_ARGS__, __LINE__ )
+#define CHECK( ... ) \
+	check( static_cast<bool>( __VA_ARGS__ ), #__VA_ARGS__, __LINE__ )
 
 namespace {
 	// Not assert, which a release build leaves out
@@ -27,9 +28,12 @@ namespace {
 	std::atomic<bool> flag{ false };
 
 	// Waits for the flag, as a wait for a channel will
-	wait_result await_flag( token const *extra = nullptr, std::int64_t time = never ) {
+	wait_result await_flag( token const *extra = nullptr,
+	                        std::int64_t time = never ) {
 		auto lock = std::unique_lock( the_scheduler( ).mutex );
-		return wait_in( lock, &flag, time, { current_token, extra }, [] { return flag.load( ); } );
+		return wait_in( lock, &flag, time, { current_token, extra }, [] {
+			return flag.load( );
+		} );
 	}
 
 	void set_flag( ) {
@@ -50,7 +54,8 @@ namespace {
 
 	// A task with a token of its own, which is not started
 	void *make_task( body_function body ) {
-		auto *const t = basically_task_new( entry, 2 * sizeof( void * ), alignof( void * ) );
+		auto *const t =
+		  basically_task_new( entry, 2 * sizeof( void * ), alignof( void * ) );
 		reinterpret_cast<body_function *>( basically_task_block( t ) )[1] = body;
 		auto *const c = basically_token_new( nullptr );
 		basically_task_set_token( t, c );
@@ -131,7 +136,8 @@ namespace {
 	}
 
 	void time_limit( ) {
-		CHECK( await_flag( nullptr, time_after( short_time ) ) == wait_result::timed_out );
+		CHECK( await_flag( nullptr, time_after( short_time ) ) ==
+		       wait_result::timed_out );
 	}
 
 	void token_deadline( ) {
@@ -150,7 +156,8 @@ namespace {
 			std::this_thread::sleep_for( std::chrono::nanoseconds( short_time ) );
 			basically_token_cancel_at( c, 0 );
 		} );
-		CHECK( await_flag( static_cast<token *>( child ) ) == wait_result::cancelled );
+		CHECK( await_flag( static_cast<token *>( child ) ) ==
+		       wait_result::cancelled );
 		other.join( );
 		basically_token_release( child );
 		basically_token_release( c );
@@ -180,7 +187,9 @@ namespace {
 	// the one before is back after
 	void inline_task_token( ) {
 		static token const *inner = nullptr;
-		auto *const t = make_task( [] { inner = current_token; } );
+		auto *const t = make_task( [] {
+			inner = current_token;
+		} );
 		auto *const expected = basically_task_token( t );
 		basically_task_wait( t );
 		CHECK( inner == expected );
@@ -200,16 +209,19 @@ namespace {
 	void *other_channel = nullptr;
 
 	void *new_channel( std::int64_t capacity ) {
-		auto *const result = basically_channel_new( capacity, sizeof( std::int64_t ), alignof( std::int64_t ) );
+		auto *const result = basically_channel_new(
+		  capacity, sizeof( std::int64_t ), alignof( std::int64_t ) );
 		CHECK( result );
 		return result;
 	}
 
-	std::int64_t send( void *c, std::int64_t value, std::int64_t time = never, void *cancellation = nullptr ) {
+	std::int64_t send( void *c, std::int64_t value, std::int64_t time = never,
+	                   void *cancellation = nullptr ) {
 		return basically_channel_send( c, &value, cancellation, time );
 	}
 
-	std::int64_t receive( void *c, std::int64_t &value, std::int64_t time = never, void *cancellation = nullptr ) {
+	std::int64_t receive( void *c, std::int64_t &value, std::int64_t time = never,
+	                      void *cancellation = nullptr ) {
 		return basically_channel_receive( c, &value, cancellation, time );
 	}
 
@@ -238,10 +250,12 @@ namespace {
 		} );
 		auto value = std::int64_t{ };
 		for( std::int64_t n = 0; n < 100; ++n ) {
-			CHECK( receive( channel_under_test, value ) == code( channel_result::done ) );
+			CHECK( receive( channel_under_test, value ) ==
+			       code( channel_result::done ) );
 			CHECK( value == n );
 		}
-		CHECK( receive( channel_under_test, value ) == code( channel_result::closed ) );
+		CHECK( receive( channel_under_test, value ) ==
+		       code( channel_result::closed ) );
 		CHECK( basically_channel_receiver_is_closed( channel_under_test ) );
 		join( producer );
 		CHECK( release_receiver( channel_under_test ).empty( ) );
@@ -261,7 +275,8 @@ namespace {
 		} );
 		CHECK( release_receiver( channel_under_test ).empty( ) );
 		CHECK( not basically_channel_sender_is_closed( channel_under_test ) );
-		CHECK( release_receiver( channel_under_test ) == std::vector<std::int64_t>{ 1, 2 } );
+		CHECK( release_receiver( channel_under_test ) ==
+		       std::vector<std::int64_t>{ 1, 2 } );
 		join( producer );
 	}
 
@@ -270,27 +285,34 @@ namespace {
 		basically_channel_retain_sender( channel_under_test );
 		basically_channel_release_sender( channel_under_test );
 		auto value = std::int64_t{ };
-		CHECK( receive( channel_under_test, value, 0 ) == code( channel_result::timed_out ) );
+		CHECK( receive( channel_under_test, value, 0 ) ==
+		       code( channel_result::timed_out ) );
 		CHECK( not basically_channel_receiver_is_closed( channel_under_test ) );
 		CHECK( send( channel_under_test, 7 ) == code( channel_result::done ) );
 		basically_channel_release_sender( channel_under_test );
 		// Closed, but not until what is there is received
 		CHECK( not basically_channel_receiver_is_closed( channel_under_test ) );
-		CHECK( receive( channel_under_test, value, 0 ) == code( channel_result::done ) );
+		CHECK( receive( channel_under_test, value, 0 ) ==
+		       code( channel_result::done ) );
 		CHECK( value == 7 );
-		CHECK( receive( channel_under_test, value, 0 ) == code( channel_result::closed ) );
+		CHECK( receive( channel_under_test, value, 0 ) ==
+		       code( channel_result::closed ) );
 		CHECK( release_receiver( channel_under_test ).empty( ) );
 	}
 
 	void channel_time_limits( ) {
 		channel_under_test = new_channel( 1 );
 		auto value = std::int64_t{ };
-		CHECK( receive( channel_under_test, value, time_after( short_time ) ) == code( channel_result::timed_out ) );
+		CHECK( receive( channel_under_test, value, time_after( short_time ) ) ==
+		       code( channel_result::timed_out ) );
 		// With no time, one that can be done still is
 		CHECK( send( channel_under_test, 1, 0 ) == code( channel_result::done ) );
-		CHECK( send( channel_under_test, 2, 0 ) == code( channel_result::timed_out ) );
-		CHECK( send( channel_under_test, 2, time_after( short_time ) ) == code( channel_result::timed_out ) );
-		CHECK( receive( channel_under_test, value, 0 ) == code( channel_result::done ) );
+		CHECK( send( channel_under_test, 2, 0 ) ==
+		       code( channel_result::timed_out ) );
+		CHECK( send( channel_under_test, 2, time_after( short_time ) ) ==
+		       code( channel_result::timed_out ) );
+		CHECK( receive( channel_under_test, value, 0 ) ==
+		       code( channel_result::done ) );
 		CHECK( value == 1 );
 		basically_channel_release_sender( channel_under_test );
 		(void)release_receiver( channel_under_test );
@@ -303,10 +325,13 @@ namespace {
 		CHECK( send( channel_under_test, 1 ) == code( channel_result::done ) );
 		basically_token_cancel_at( c, 0 );
 		auto value = std::int64_t{ };
-		CHECK( send( channel_under_test, 2, never, c ) == code( channel_result::cancelled ) );
-		CHECK( receive( channel_under_test, value, never, c ) == code( channel_result::cancelled ) );
+		CHECK( send( channel_under_test, 2, never, c ) ==
+		       code( channel_result::cancelled ) );
+		CHECK( receive( channel_under_test, value, never, c ) ==
+		       code( channel_result::cancelled ) );
 		basically_channel_release_sender( channel_under_test );
-		CHECK( release_receiver( channel_under_test ) == std::vector<std::int64_t>{ 1 } );
+		CHECK( release_receiver( channel_under_test ) ==
+		       std::vector<std::int64_t>{ 1 } );
 		basically_token_release( c );
 	}
 
@@ -317,7 +342,8 @@ namespace {
 		auto *const t = start_task( [] {
 			running = true;
 			auto value = std::int64_t{ };
-			was_cancelled = receive( channel_under_test, value ) == code( channel_result::cancelled );
+			was_cancelled = receive( channel_under_test, value ) ==
+			                code( channel_result::cancelled );
 		} );
 		while( not running ) {
 			std::this_thread::yield( );
@@ -329,7 +355,7 @@ namespace {
 	}
 
 	std::atomic<std::int64_t> total{ 0 };
-	std::atomic<std::int64_t> producers_left{ 0 };
+	[[maybe_unused]] std::atomic<std::int64_t> producers_left{ 0 };
 
 	// More producers and consumers than threads, and fewer slots than either.
 	// Each value is received once
@@ -343,14 +369,16 @@ namespace {
 			basically_channel_retain_receiver( channel_under_test );
 			tasks.push_back( start_task( [] {
 				auto value = std::int64_t{ };
-				while( receive( channel_under_test, value ) == code( channel_result::done ) ) {
+				while( receive( channel_under_test, value ) ==
+				       code( channel_result::done ) ) {
 					total += value;
 				}
 				(void)release_receiver( channel_under_test );
 			} ) );
 			tasks.push_back( start_task( [] {
 				for( std::int64_t v = 1; v <= each; ++v ) {
-					CHECK( send( channel_under_test, v ) == code( channel_result::done ) );
+					CHECK( send( channel_under_test, v ) ==
+					       code( channel_result::done ) );
 				}
 				basically_channel_release_sender( channel_under_test );
 			} ) );
@@ -368,19 +396,23 @@ namespace {
 		struct alignas( 16 ) large {
 			unsigned char bytes[256];
 		};
-		auto *const c = basically_channel_new( 3, sizeof( large ), alignof( large ) );
+		auto *const c =
+		  basically_channel_new( 3, sizeof( large ), alignof( large ) );
 		CHECK( c );
 		for( int round = 0; round < 4; ++round ) {
 			auto in = large{ };
 			std::memset( in.bytes, round + 1, sizeof( in.bytes ) );
-			CHECK( basically_channel_send( c, &in, nullptr, 0 ) == code( channel_result::done ) );
+			CHECK( basically_channel_send( c, &in, nullptr, 0 ) ==
+			       code( channel_result::done ) );
 			auto out = large{ };
-			CHECK( basically_channel_receive( c, &out, nullptr, 0 ) == code( channel_result::done ) );
+			CHECK( basically_channel_receive( c, &out, nullptr, 0 ) ==
+			       code( channel_result::done ) );
 			CHECK( std::memcmp( in.bytes, out.bytes, sizeof( in.bytes ) ) == 0 );
 		}
 		basically_channel_release_sender( c );
 		(void)release_receiver( c );
-		CHECK( not basically_channel_new( std::numeric_limits<std::int64_t>::max( ) / 2, 8, 8 ) );
+		CHECK( not basically_channel_new(
+		  std::numeric_limits<std::int64_t>::max( ) / 2, 8, 8 ) );
 		CHECK( not basically_channel_new( 0, 8, 8 ) );
 	}
 
@@ -424,28 +456,29 @@ namespace {
 		bool is_deadlock;
 	};
 
-	constexpr test_case cases[] = { { "main_alone", main_alone, true },
-	                                { "task_blocked", task_blocked, true },
-	                                { "many_blocked", many_blocked, true },
-	                                { "detached_blocked", detached_blocked, true },
-	                                { "queued_task_wakes", queued_task_wakes, false },
-	                                { "queued_task_counts", queued_task_counts, false },
-	                                { "time_limit", time_limit, false },
-	                                { "token_deadline", token_deadline, false },
-	                                { "cancelled_from_outside", cancelled_from_outside, false },
-	                                { "drop_cancels_wait", drop_cancels_wait, false },
-	                                { "inline_task_token", inline_task_token, false },
-	                                { "channel_order", channel_order, false },
-	                                { "channel_no_receivers", channel_no_receivers, false },
-	                                { "channel_copied_senders", channel_copied_senders, false },
-	                                { "channel_time_limits", channel_time_limits, false },
-	                                { "channel_cancelled", channel_cancelled, false },
-	                                { "channel_drop_cancels", channel_drop_cancels, false },
-	                                { "channel_many", channel_many, false },
-	                                { "channel_large_slots", channel_large_slots, false },
-	                                { "channel_consumer_blocked", channel_consumer_blocked, true },
-	                                { "channel_sender_blocked", channel_sender_blocked, true },
-	                                { "channels_crossed_blocked", channels_crossed_blocked, true } };
+	constexpr test_case cases[] = {
+	  { "main_alone", main_alone, true },
+	  { "task_blocked", task_blocked, true },
+	  { "many_blocked", many_blocked, true },
+	  { "detached_blocked", detached_blocked, true },
+	  { "queued_task_wakes", queued_task_wakes, false },
+	  { "queued_task_counts", queued_task_counts, false },
+	  { "time_limit", time_limit, false },
+	  { "token_deadline", token_deadline, false },
+	  { "cancelled_from_outside", cancelled_from_outside, false },
+	  { "drop_cancels_wait", drop_cancels_wait, false },
+	  { "inline_task_token", inline_task_token, false },
+	  { "channel_order", channel_order, false },
+	  { "channel_no_receivers", channel_no_receivers, false },
+	  { "channel_copied_senders", channel_copied_senders, false },
+	  { "channel_time_limits", channel_time_limits, false },
+	  { "channel_cancelled", channel_cancelled, false },
+	  { "channel_drop_cancels", channel_drop_cancels, false },
+	  { "channel_many", channel_many, false },
+	  { "channel_large_slots", channel_large_slots, false },
+	  { "channel_consumer_blocked", channel_consumer_blocked, true },
+	  { "channel_sender_blocked", channel_sender_blocked, true },
+	  { "channels_crossed_blocked", channels_crossed_blocked, true } };
 } // namespace
 
 int main( int argc, char **argv ) {
@@ -456,7 +489,9 @@ int main( int argc, char **argv ) {
 		}
 		if( c.is_deadlock ) {
 			// The runtime aborts after its report, which is what CTest looks for
-			(void)std::signal( SIGABRT, []( int ) { std::_Exit( 0 ); } );
+			(void)std::signal( SIGABRT, []( int ) {
+				std::_Exit( 0 );
+			} );
 		}
 		basically_deadlocks_detect( );
 		c.run( );

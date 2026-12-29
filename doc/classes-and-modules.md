@@ -206,6 +206,7 @@ endfunction
 |--------|-------------|
 | `import std.hash_map` | [`std.HashMap`, `std.HashSet`](stdlib.md#hash-maps) and `std.Entry` |
 | `import std.task` | [`std.task`](tasks.md#tasks) and global `Task( of T )` |
+| `import std.channel` | [`std.channel`](basically-channels-design.md): queues that pass values between tasks |
 | `import std.time` | [`std.time`](time.md#time) |
 | `import std.calendar` | [`std.calendar`](time.md#calendar) |
 | `import std.time_zone` | [`std.time_zone`](time.md#time-zones) |
