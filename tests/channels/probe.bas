@@ -1,12 +1,7 @@
-' import std.probe: a test of the channel intrinsics
+' import std.probe: a test of std.channel's operations on the slots, which its
+' intrinsics give the addresses in
 
-declare function __ChannelNew intrinsic "channel_new" ( held mutable, capacity as Int64 ) as Handle
-declare function __ChannelSend intrinsic "channel_send" ( channel as Handle, held mutable, token as Handle, time as Int64 ) as Int64
-declare function __ChannelReceive intrinsic "channel_receive" ( channel as Handle, held mutable, token as Handle, time as Int64 ) as Int64
-declare function __ChannelDiscard intrinsic "channel_discard" ( channel as Handle, held mutable ) as Boolean
-declare function __ReleaseSender lib "basically_runtime" alias "basically_channel_release_sender" ( channel as Handle )
-declare function __ReleaseReceiver lib "basically_runtime" alias "basically_channel_release_receiver" ( channel as Handle ) as Boolean
-declare function __ChannelFree lib "basically_runtime" alias "basically_channel_free" ( channel as Handle )
+import std.channel
 
 namespace std.probe
 	' Sends value through a channel of one slot and back, several times round,
@@ -36,8 +31,8 @@ namespace std.probe
 		if __ChannelSend( channel, second, none, 0 ) <> 3 or not second.full then
 			std.io.println( "full channel took a value" )
 		endif
-		__ReleaseSender( channel )
-		if __ReleaseReceiver( channel ) then
+		__ChannelReleaseSender( channel )
+		if __ChannelReleaseReceiver( channel ) then
 			var rest = __Maybe( of T )( )
 			var count = 0
 			while __ChannelDiscard( channel, rest )

@@ -442,14 +442,6 @@ add_test( NAME namespace_lookup
                   "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}/tests/namespace_lookup"
                   "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/namespace_lookup"
                   -P "${CMAKE_SOURCE_DIR}/tests/namespace_lookup.cmake" )
-# The compiler's calls of a basically_ name go to the standard library's
-# function of that name, when it has one
-add_test( NAME runtime_names
-          COMMAND "${CMAKE_COMMAND}"
-                  "-DCOMPILER=$<TARGET_FILE:${PROJECT_NAME}>"
-                  "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}"
-                  "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/runtime_names"
-                  -P "${CMAKE_SOURCE_DIR}/tests/runtime_names.cmake" )
 # The global and thread local words of the standard library
 add_test( NAME word_slots
           COMMAND "${CMAKE_COMMAND}"

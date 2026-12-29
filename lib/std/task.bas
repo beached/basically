@@ -1,41 +1,73 @@
 ' import std.task: work that other threads do
 
 import std.time
+import std.task_runtime
+
+' What depends on the type of a task's callable and result: the entry that the
+' runtime calls, the size and alignment of its block, moving the callable into
+' the block, and taking the result out of it
+declare function __TaskLayout intrinsic "task_layout" ( work mutable, size as Int64 mutable, align as Int64 mutable ) as Handle
+declare function __TaskMoveIn intrinsic "task_move_in" ( work mutable, block as Handle )
+' Gives the result, or throws the error, of the finished task whose block this
+' is.  from says what type that is
+declare function __TaskResult intrinsic "task_take" ( from mutable, block as Handle )
+' In the C++ runtime until std.task_runtime has been tested:
+' declare function __TaskAllocate lib "basically_runtime" alias "basically_task_new" ( entry as Handle, size as Int64, align as Int64 ) as Handle
+' declare function __TaskBlock lib "basically_runtime" alias "basically_task_block" ( task as Handle ) as Handle
+' declare function __TaskWait lib "basically_runtime" alias "basically_task_wait" ( task as Handle )
+' declare function __TaskFree lib "basically_runtime" alias "basically_task_free" ( task as Handle )
+declare function __ArrayOwnHandle intrinsic "array_own_handle" ( values mutable ) as Handle
+declare function __MakeMutableView intrinsic "make_mutable_view" ( V as Type const, data as Handle, start as Int64, count as Int64 ) as V
+' declare function __TaskStart lib "basically_runtime" alias "basically_task_start" ( task as Handle )
+' declare function __TaskDrop lib "basically_runtime" alias "basically_task_drop" ( task as Handle )
+' declare function __TaskDetach lib "basically_runtime" alias "basically_task_detach" ( task as Handle )
+' declare function __TaskSetToken lib "basically_runtime" alias "basically_task_set_token" ( task as Handle, token as Handle )
+' declare function __TaskToken lib "basically_runtime" alias "basically_task_token" ( task as Handle ) as Handle
+' declare function __TaskWaitUntil lib "basically_runtime" alias "basically_task_wait_until" ( task as Handle, time as Int64 ) as Boolean
+' declare function __TaskStartAfter lib "basically_runtime" alias "basically_task_start_after" ( task as Handle, first as Handle )
+' declare function __TasksWait lib "basically_runtime" alias "basically_tasks_wait" ( tasks as Handle[], count as Int64, until_error as Boolean ) as Int64
+' declare function __TokenOfTasks lib "basically_runtime" alias "basically_token_of_tasks" ( tasks as Handle[], count as Int64 ) as Handle
+' declare function __TaskThreads lib "basically_runtime" alias "basically_task_threads" ( ) as Int64
+' declare function __TokenNew lib "basically_runtime" alias "basically_token_new" ( parent as Handle ) as Handle
+' declare function __TokenRetain lib "basically_runtime" alias "basically_token_retain" ( token as Handle )
+' declare function __TokenRelease lib "basically_runtime" alias "basically_token_release" ( token as Handle )
+' declare function __TokenCancelAt lib "basically_runtime" alias "basically_token_cancel_at" ( token as Handle, time as Int64 )
+' declare function __TokenIsCancelled lib "basically_runtime" alias "basically_token_is_cancelled" ( token as Handle ) as Boolean
 
 ' Makes a task that has the callable, which is moved out of work.  It starts
 ' when it is given to __TaskStart
-declare function __TaskNew intrinsic "task_new" ( work mutable ) as Handle
+unsafe function __TaskNew( work mutable ) as Handle
+	var size = 0
+	var align = 0
+	var entry = __TaskLayout( work, size, align )
+	var task = __TaskAllocate( entry, size, align )
+	__TaskMoveIn( work, __TaskBlock( task ) )
+	return task
+endfunction
+
+' A task that is done, waited for when this is made, and freed when it ends
+class __FinishedTask
+	private var task as Handle
+
+	unsafe function __FinishedTask( task as Handle )
+		self.task = task
+		__TaskWait( task )
+	endfunction
+
+	unsafe function ~__FinishedTask( )
+		__TaskFree( task )
+	endfunction
+
+	unsafe function block( ) as Handle
+		return __TaskBlock( task )
+	endfunction
+endclass
+
 ' Waits for the task, then gives its result or throws its error.  The Task is
 ' left with no task
-declare function __TaskTake intrinsic "task_take" ( from mutable )
-declare function __ArrayOwnHandle intrinsic "array_own_handle" ( values mutable ) as Handle
-declare function __MakeMutableView intrinsic "make_mutable_view" ( V as Type const, data as Handle, start as Int64, count as Int64 ) as V
-declare function __TaskStart lib "basically_runtime" alias "basically_task_start" ( task as Handle )
-declare function __TaskDrop lib "basically_runtime" alias "basically_task_drop" ( task as Handle )
-declare function __TaskDetach lib "basically_runtime" alias "basically_task_detach" ( task as Handle )
-declare function __TaskSetToken lib "basically_runtime" alias "basically_task_set_token" ( task as Handle, token as Handle )
-declare function __TaskToken lib "basically_runtime" alias "basically_task_token" ( task as Handle ) as Handle
-declare function __TaskWaitUntil lib "basically_runtime" alias "basically_task_wait_until" ( task as Handle, time as Int64 ) as Boolean
-declare function __TaskStartAfter lib "basically_runtime" alias "basically_task_start_after" ( task as Handle, first as Handle )
-declare function __TasksWait lib "basically_runtime" alias "basically_tasks_wait" ( tasks as Handle[], count as Int64, until_error as Boolean ) as Int64
-declare function __TokenOfTasks lib "basically_runtime" alias "basically_token_of_tasks" ( tasks as Handle[], count as Int64 ) as Handle
-declare function __TaskThreads lib "basically_runtime" alias "basically_task_threads" ( ) as Int64
-declare function __TokenNew lib "basically_runtime" alias "basically_token_new" ( parent as Handle ) as Handle
-declare function __TokenRetain lib "basically_runtime" alias "basically_token_retain" ( token as Handle )
-declare function __TokenRelease lib "basically_runtime" alias "basically_token_release" ( token as Handle )
-declare function __TokenCancelAt lib "basically_runtime" alias "basically_token_cancel_at" ( token as Handle, time as Int64 )
-declare function __TokenIsCancelled lib "basically_runtime" alias "basically_token_is_cancelled" ( token as Handle ) as Boolean
-
-' The time of the steady clock that is a duration from now
-unsafe function __TimeAfter( duration as Int64 ) as Int64
-	var start = __TimeNow( )
-	var never = 9223372036854775807
-	if duration > never - start then
-		return never
-	elseif duration < 0 then
-		return start
-	endif
-	return start + duration
+unsafe function __TaskTake( from mutable )
+	var finished = __FinishedTask( from.__Release( ) )
+	return __TaskResult( from, finished.block( ) )
 endfunction
 
 namespace std.task
@@ -158,6 +190,13 @@ class Task( of T )
 
 	unsafe function __Handle( ) as Handle
 		return task
+	endfunction
+
+	' The task, which the Task then has no longer
+	unsafe function __Release( ) as Handle
+		var released = task
+		task = __AddressHandle( 0 )
+		return released
 	endfunction
 
 	unsafe function __DoneBy( time as Int64 ) as Boolean

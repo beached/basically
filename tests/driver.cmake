@@ -869,8 +869,8 @@ if( result EQUAL 0 OR NOT errors MATCHES "no_such_library" )
 	message( FATAL_ERROR "-l was not passed to the linker:\n${errors}" )
 endif()
 
-# utf8proc and the runtime library are in the program, unless it is asked to
-# use the shared ones
+# utf8proc is in the program, unless it is asked to use the shared one.  Tasks
+# are Basically code, so they need no library
 find_program( READELF readelf )
 file( WRITE "${WORK_DIR}/runtime.bas" "import std.task\n\nfunction Main( args as String[] ) as Int32\n\tvar text = std.task.wait( std.task.run( function( ) std.format( \"é {}\", 1.5 ) ) )\n\tif text.size( ) = 5 then\n\t\treturn 0\n\tendif\n\treturn 1\nendfunction\n" )
 foreach( mode static shared )
@@ -891,7 +891,7 @@ foreach( mode static shared )
 		execute_process( COMMAND "${READELF}" -d "${WORK_DIR}/runtime_${mode}" OUTPUT_VARIABLE dynamic )
 		if( mode STREQUAL "static" AND dynamic MATCHES "utf8proc|basically|RUNPATH|RPATH" )
 			message( FATAL_ERROR "The program needs the compiler's libraries:\n${dynamic}" )
-		elseif( mode STREQUAL "shared" AND NOT dynamic MATCHES "libbasically_runtime" )
+		elseif( mode STREQUAL "shared" AND NOT dynamic MATCHES "libutf8proc" )
 			message( FATAL_ERROR "--shared-runtime did not use the shared library:\n${dynamic}" )
 		endif()
 	endif()

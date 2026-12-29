@@ -2,19 +2,15 @@
 ' notifications that the program waits for, and cancellation of a token
 
 import std.task
+import std.task_runtime
 import std.time
 
-' What signals need of the tasks, which are still in the C++ runtime
-declare function __WaitForWord lib "basically_runtime" alias "basically_wait_for_word" ( token as Handle, time as Int64, word as Handle )
-declare function __WakeWaiters lib "basically_runtime" alias "basically_wake_waiters" ( )
-declare function __CancelledExternally lib "basically_runtime" alias "basically_cancelled_externally" ( token as Handle )
+' In the C++ runtime until std.task_runtime has been tested:
+' declare function __WaitForWord lib "basically_runtime" alias "basically_wait_for_word" ( token as Handle, time as Int64, word as Handle )
+' declare function __WakeWaiters lib "basically_runtime" alias "basically_wake_waiters" ( )
+' declare function __CancelledExternally lib "basically_runtime" alias "basically_cancelled_externally" ( token as Handle )
 
 namespace std.platform.posix
-	declare function pthread_mutex_init lib "c" ( mutex as Handle, attributes as Handle ) as Int32
-	declare function pthread_mutex_lock lib "c" ( mutex as Handle ) as Int32
-	declare function pthread_mutex_unlock lib "c" ( mutex as Handle ) as Int32
-	declare function pthread_create lib "c" ( thread as Handle mutable, attributes as Handle, start as cfunction( argument as Handle ) as Handle, argument as Handle ) as Int32
-	declare function pthread_detach lib "c" ( thread as Handle ) as Int32
 	declare function pipe lib "c" ( ends as Int32[const 2] mutable ) as Int32
 	declare function write lib "c" ( fd as Int32, bytes as Byte[const 1] mutable, count as UInt64 ) as Int64
 	declare function fcntl lib "c" ( fd as Int32, command as Int32, argument as Int32 ) as Int32
@@ -25,11 +21,7 @@ namespace std.platform.posix
 	declare function signal lib "c" ( number as Int32, handler as cfunction( number as Int32 ) ) as Handle
 	declare function sigaction lib "c" ( number as Int32, action as Handle, previous as Handle ) as Int32
 	declare function kill lib "c" ( pid as Int32, number as Int32 ) as Int32
-	declare function getpid lib "c" ( ) as Int32
 	declare function exit_now lib "c" alias "_exit" ( status as Int32 )
-	declare function abort lib "c" ( )
-	declare function calloc lib "c" ( count as UInt64, size as UInt64 ) as Handle
-	declare function free lib "c" ( memory as Handle )
 
 	unsafe function set_descriptor_option( fd as Int32, command as Int32, value as Int32 ) as Boolean
 		when std.target.os = "macos" and std.target.arch = "aarch64" then

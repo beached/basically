@@ -746,6 +746,19 @@ namespace daw::basically::check::detail {
 			}
 			return;
 		}
+		if( name == "is_program" ) {
+			fail_if( not f.params.empty( ) or f.checked_result_type != prog.types.get( "Boolean" ),
+			         describe + " takes nothing and gives a Boolean" );
+			return;
+		}
+		if( name == "call_task_entry" ) {
+			fail_if( not ast::is_system( f.file ), describe + " is only for standard libraries" );
+			fail_if( f.params.size( ) != 3 or not is_handle( f.params[0]->checked_type ) or
+			           not is_handle( f.params[1]->checked_type ) or
+			           f.params[2]->checked_type != prog.types.get( "Int32" ) or f.checked_result_type,
+			         describe + " takes two Handles and an Int32" );
+			return;
+		}
 		if( name == "handle_address" ) {
 			fail_if( f.params.size( ) != 1 or not is_handle( f.params[0]->checked_type ) or
 			           f.checked_result_type != int64,
@@ -828,50 +841,56 @@ namespace daw::basically::check::detail {
 			         describe + " takes a MUTABLE View and an Int64" );
 			return;
 		}
-		if( name == "task_new" ) {
-			auto const *ci = f.params.size( ) == 1 ? class_of( f.params[0]->checked_type ) : nullptr;
-			fail_if( not ci or not ci->maybe or not f.params[0]->is_mutable or
-			           not is_handle( f.checked_result_type ),
-			         describe + " takes a MUTABLE __Maybe that has a callable, and gives a Handle" );
-			auto const *adapter = task_adapter( ci->maybe->checked_type );
+		if( name == "task_layout" or name == "task_move_in" ) {
+			bool const lays_out = name == "task_layout";
+			auto const *held_class = not f.params.empty( ) ? class_of( f.params[0]->checked_type ) : nullptr;
+			fail_if( not held_class or not held_class->maybe or not f.params[0]->is_mutable,
+			         describe + " needs a MUTABLE __Maybe that has a callable" );
+			if( lays_out ) {
+				fail_if( f.params.size( ) != 3 or not f.params[1]->is_mutable or f.params[1]->checked_type != int64 or
+				           not f.params[2]->is_mutable or f.params[2]->checked_type != int64 or
+				           not is_handle( f.checked_result_type ),
+				         describe + " takes a MUTABLE __Maybe and two MUTABLE Int64s, and gives a Handle" );
+			} else {
+				fail_if( f.params.size( ) != 2 or not is_handle( f.params[1]->checked_type ) or f.checked_result_type,
+				         describe + " takes a MUTABLE __Maybe and a Handle" );
+			}
+			auto const *adapter = task_adapter( held_class->maybe->checked_type );
 			fail_if( not adapter->checked_result_type, describe + " needs a callable with a result" );
 			f.params[0]->callback_adapter = adapter;
 			return;
 		}
 		if( name.starts_with( "channel_" ) ) {
 			fail_if( not ast::is_system( f.file ), describe + " is only for standard libraries" );
-			auto const is_new = name == "channel_new";
-			auto const is_discard = name == "channel_discard";
-			fail_if( not is_new and not is_discard and name != "channel_send" and name != "channel_send_for" and
-			           name != "channel_receive" and name != "channel_receive_for",
+			auto const is_layout = name == "channel_layout";
+			fail_if( not is_layout and name != "channel_offer" and name != "channel_offered" and
+			           name != "channel_slot" and name != "channel_received",
 			         describe + " is not an intrinsic" );
-			auto const held = is_new ? 0U : 1U;
-			auto const *ci = f.params.size( ) > held ? class_of( f.params[held]->checked_type ) : nullptr;
-			fail_if( not ci or not ci->maybe or not f.params[held]->is_mutable,
-			         describe + " needs a MUTABLE __Maybe" );
-			if( is_new ) {
-				fail_if( f.params.size( ) != 2 or f.params[1]->checked_type != int64 or
-				           not is_handle( f.checked_result_type ),
-				         describe + " takes a MUTABLE __Maybe and an Int64, and gives a Handle" );
-			} else if( is_discard ) {
-				fail_if( f.params.size( ) != 2 or not is_handle( f.params[0]->checked_type ) or
-				           f.checked_result_type != prog.types.get( "Boolean" ),
-				         describe + " takes a Handle and a MUTABLE __Maybe, and gives a Boolean" );
+			auto const *held_class = not f.params.empty( ) ? class_of( f.params[0]->checked_type ) : nullptr;
+			fail_if( not held_class or not held_class->maybe or not f.params[0]->is_mutable, describe + " needs a MUTABLE __Maybe" );
+			auto const mutable_handle = [&]( std::size_t n ) {
+				return f.params.size( ) > n and f.params[n]->is_mutable and is_handle( f.params[n]->checked_type );
+			};
+			if( is_layout ) {
+				fail_if( f.params.size( ) != 3 or not f.params[1]->is_mutable or f.params[1]->checked_type != int64 or
+				           not f.params[2]->is_mutable or f.params[2]->checked_type != int64 or f.checked_result_type,
+				         describe + " takes a MUTABLE __Maybe and two MUTABLE Int64s" );
+			} else if( name == "channel_offer" or name == "channel_slot" ) {
+				fail_if( f.params.size( ) != 2 or not mutable_handle( 1 ) or not is_handle( f.checked_result_type ),
+				         describe + " takes a MUTABLE __Maybe and a MUTABLE Handle, and gives a Handle" );
 			} else {
-				fail_if( f.params.size( ) != 4 or not is_handle( f.params[0]->checked_type ) or
-				           not is_handle( f.params[2]->checked_type ) or f.params[3]->checked_type != int64 or
-				           f.checked_result_type != int64,
-				         describe + " takes a Handle, a MUTABLE __Maybe, a Handle and an Int64, and gives an Int64" );
+				fail_if( f.params.size( ) != 3 or not mutable_handle( 1 ) or
+				           f.params[2]->checked_type != prog.types.get( "Boolean" ) or f.checked_result_type,
+				         describe + " takes a MUTABLE __Maybe, a MUTABLE Handle and a Boolean" );
 			}
 			return;
 		}
 		if( name == "task_take" ) {
-			auto const *ci = f.params.size( ) == 1 ? class_of( f.params[0]->checked_type ) : nullptr;
-			fail_if( not ci or ci->decl->type_bindings.size( ) != 1 or ci->members.size( ) != 1 or
-			           not is_handle( ci->members[0]->checked_type ) or not f.params[0]->is_mutable or
-			           f.checked_result_type,
-			         describe + " takes a MUTABLE Task, and its result is the task's" );
-			f.checked_result_type = ci->decl->type_bindings[0].second;
+			auto const *task = f.params.size( ) == 2 ? class_of( f.params[0]->checked_type ) : nullptr;
+			fail_if( not task or task->decl->type_bindings.size( ) != 1 or not f.params[0]->is_mutable or
+			           not is_handle( f.params[1]->checked_type ) or f.checked_result_type,
+			         describe + " takes a MUTABLE Task and the block of its finished task, and its result is the task's" );
+			f.checked_result_type = task->decl->type_bindings[0].second;
 			return;
 		}
 		if( name == "swap" ) {
@@ -1430,13 +1449,6 @@ namespace daw::basically::check::detail {
 				}
 				prog.exported_constants.push_back( k );
 			} else if( auto *f = dynamic_cast<ASTNodeStatementFunctionUser *>( item.get( ) ); f and f->is_exported ) {
-				if( ast::is_system( f->file ) and f->export_name.starts_with( "basically_" ) ) {
-					auto const here = impl::location_scope( f->line, f->file );
-					fail_if( prog.throws.contains( f ) and not prog.throws.at( f ).empty( ),
-					         std::format( "EXPORT FUNCTION {} can throw", f->name ) );
-					prog.runtime_functions.push_back( f );
-					continue;
-				}
 				if( options->files->is_library( f->file ) or ast::is_system( f->file ) ) {
 					continue;
 				}

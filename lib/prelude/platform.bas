@@ -73,6 +73,17 @@ namespace std.platform.posix
 		_ = munmap( memory, count as UInt64 )
 	endfunction
 
+	' For the threads of std.task and std.signal
+	declare function pthread_mutex_init lib "c" ( mutex as Handle, attributes as Handle ) as Int32
+	declare function pthread_mutex_lock lib "c" ( mutex as Handle ) as Int32
+	declare function pthread_mutex_unlock lib "c" ( mutex as Handle ) as Int32
+	declare function pthread_create lib "c" ( thread as Handle mutable, attributes as Handle, start as cfunction( argument as Handle ) as Handle, argument as Handle ) as Int32
+	declare function pthread_detach lib "c" ( thread as Handle ) as Int32
+	declare function getpid lib "c" ( ) as Int32
+	declare function abort lib "c" ( )
+	declare function calloc lib "c" ( count as UInt64, size as UInt64 ) as Handle
+	declare function free lib "c" ( memory as Handle )
+
 	declare function getenv lib "c" ( name as CStringView ) as Handle
 	declare function readlink lib "c" ( path as CStringView, units as Char8[] mutable, size as UInt64 ) as Int64
 	declare function closedir lib "c" ( dir as Handle ) as Int32

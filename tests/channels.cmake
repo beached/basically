@@ -1,5 +1,5 @@
-# The channel intrinsics, which only standard libraries can declare, and no
-# library has yet: a copy of lib with one more, tests/channels/probe.bas
+# The channel operations under std.channel's classes, which only standard
+# libraries can use: a copy of lib with one more, tests/channels/probe.bas
 file( REMOVE_RECURSE "${WORK_DIR}" )
 file( MAKE_DIRECTORY "${WORK_DIR}" )
 file( COPY "${LIBRARY_DIR}/" DESTINATION "${WORK_DIR}/lib" )
@@ -20,22 +20,19 @@ foreach( program intrinsics boundaries )
 	endforeach()
 endforeach()
 # The slots' size and alignment: a value's own, or a pointer's when it is on the
-# heap
-execute_process( COMMAND "${COMPILER}" --allow-reserved --std-dir "${WORK_DIR}/lib" --emit-llvm
+# heap.  channel_layout stores them
+execute_process( COMMAND "${COMPILER}" --allow-reserved --std-dir "${WORK_DIR}/lib" --emit-llvm -O0
                          -o "${WORK_DIR}/boundaries.ll" "${SOURCE_DIR}/boundaries.bas"
                  RESULT_VARIABLE result ERROR_VARIABLE errors )
 if( NOT result EQUAL 0 )
 	message( FATAL_ERROR "boundaries did not compile to LLVM IR:\n${errors}" )
 endif()
 file( READ "${WORK_DIR}/boundaries.ll" ir )
-foreach( slot "255, i64 1" "256, i64 1" "16, i64 16" )
-	if( NOT ir MATCHES "@basically_channel_new\\(i64 [^,]+, i64 ${slot}\\)" )
-		message( FATAL_ERROR "No channel has slots of i64 ${slot}" )
+foreach( slot "Bytes255;255;1" "Bytes256;256;1" "Bytes257;8;8" "Aligned16;16;16" "Aligned32;8;8" )
+	list( GET slot 0 type )
+	list( GET slot 1 size )
+	list( GET slot 2 align )
+	if( NOT ir MATCHES "\"__ChannelLayout\\(__Maybe\\( of ${type} \\),Int64,Int64\\)\"[^}]*store i64 ${size}, ptr %size[^}]*store i64 ${align}, ptr %align" )
+		message( FATAL_ERROR "The channel of ${type} does not have slots of ${size} bytes aligned to ${align}" )
 	endif()
 endforeach()
-# Those of 257 bytes and of 32-byte alignment
-string( REGEX MATCHALL "@basically_channel_new\\(i64 [^,]+, i64 8, i64 8\\)" boxed "${ir}" )
-list( LENGTH boxed boxed_count )
-if( NOT boxed_count EQUAL 2 OR ir MATCHES "@basically_channel_new\\(i64 [^,]+, i64 (257|32), " )
-	message( FATAL_ERROR "Expected two channels of boxed values, found ${boxed_count}" )
-endif()

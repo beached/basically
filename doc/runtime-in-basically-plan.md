@@ -133,8 +133,11 @@ For Windows later: [MSVC's STL](https://devblogs.microsoft.com/cppblog/cpp20s-ex
 Add an internal `lib/std/__sync.bas` with the thread, mutex and condition variable types of section 1, over OS threads and synchronization (`pthread_create`, `pthread_detach`, `pthread_mutex_*`, `pthread_cond_*` with `CLOCK_MONOTONIC`, `sysconf(_SC_NPROCESSORS_ONLN)` on POSIX; `CreateThread`, `SRWLOCK`, `CONDITION_VARIABLE` on Windows), then port in four testable steps:
 
 **Compiler preparation:**
-* (done) The compiler calls some runtime functions by their C names, such as `basically_task_new`. A standard library function written `export function ... alias "basically_..."` now takes such a call over, and is internal to the program. So the compiler's calls move to Basically, and back, along with the library code.
-* (to do) A task is run through a C function pointer that the compiler makes, and Basically cannot call one yet. It needs an intrinsic that does.
+* (done) The compiler calls no task or channel function itself, apart from turning on deadlock detection in `Main`. Its intrinsics do only what depends on types: `task_layout`, `task_move_in` and `task_take`, and `channel_layout`, `channel_offer`, `channel_offered`, `channel_slot` and `channel_received`. `lib/std/task.bas` and `channel.bas` make the calls, so porting them is library code, and going back is the `declare` lines.
+* (done) `call_task_entry` calls the C function pointer that runs a task.
+* (done) `is_program` says whether there is a `Main`, so the Basically code turns deadlock detection on itself, on the main thread. The compiler's call of `basically_deadlocks_detect` only happens while the C++ is in use.
+
+**Ported (2026-12-29), C++ still kept:** steps 6 to 8 are in `lib/std/task_runtime.bas`, one file as their structures are shared. It follows the C++ closely; channels still copy bytes. To go back, uncomment the `declare` lines in `task.bas`, `channel.bas`, `time.bas` and `signal.bas` and remove their `import std.task_runtime` lines. POSIX only: Windows is not ported. Remaining: remove the C++ and its `declare` lines, `needs_cxx`, the compiler's call of `basically_deadlocks_detect`, and `--shared-runtime`'s use of the runtime library.
 
 Tasks, tokens, channels and deadlock detection share their structures, so steps 6 to 8 switch over together.
 

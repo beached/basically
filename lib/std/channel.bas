@@ -1,23 +1,77 @@
 ' import std.channel: queues that pass values between tasks while they run
 
 import std.task
+import std.task_runtime
 import std.time
 
 ' A value goes in from, and comes out to, a __Maybe.  The compiler decides
 ' whether a slot holds the value, or where it is on the heap
-declare function __ChannelNew intrinsic "channel_new" ( held mutable, capacity as Int64 ) as Handle
-declare function __ChannelSend intrinsic "channel_send" ( channel as Handle, held mutable, token as Handle, time as Int64 ) as Int64
-declare function __ChannelSendFor intrinsic "channel_send_for" ( channel as Handle, held mutable, token as Handle, duration as Int64 ) as Int64
-declare function __ChannelReceive intrinsic "channel_receive" ( channel as Handle, held mutable, token as Handle, time as Int64 ) as Int64
-declare function __ChannelReceiveFor intrinsic "channel_receive_for" ( channel as Handle, held mutable, token as Handle, duration as Int64 ) as Int64
-declare function __ChannelDiscard intrinsic "channel_discard" ( channel as Handle, held mutable ) as Boolean
-declare function __ChannelFree lib "basically_runtime" alias "basically_channel_free" ( channel as Handle )
-declare function __ChannelRetainSender lib "basically_runtime" alias "basically_channel_retain_sender" ( channel as Handle )
-declare function __ChannelRetainReceiver lib "basically_runtime" alias "basically_channel_retain_receiver" ( channel as Handle )
-declare function __ChannelReleaseSender lib "basically_runtime" alias "basically_channel_release_sender" ( channel as Handle )
-declare function __ChannelReleaseReceiver lib "basically_runtime" alias "basically_channel_release_receiver" ( channel as Handle ) as Boolean
-declare function __ChannelSenderIsClosed lib "basically_runtime" alias "basically_channel_sender_is_closed" ( channel as Handle ) as Boolean
-declare function __ChannelReceiverIsClosed lib "basically_runtime" alias "basically_channel_receiver_is_closed" ( channel as Handle ) as Boolean
+' What depends on the type of a channel's values.  held is a __Maybe, and box
+' is used for a value that is kept on the heap
+declare function __ChannelLayout intrinsic "channel_layout" ( held mutable, size as Int64 mutable, align as Int64 mutable )
+declare function __ChannelOffer intrinsic "channel_offer" ( held mutable, box as Handle mutable ) as Handle
+declare function __ChannelOffered intrinsic "channel_offered" ( held mutable, box as Handle mutable, sent as Boolean )
+declare function __ChannelSlot intrinsic "channel_slot" ( held mutable, box as Handle mutable ) as Handle
+declare function __ChannelReceived intrinsic "channel_received" ( held mutable, box as Handle mutable, received as Boolean )
+' In the C++ runtime until std.task_runtime has been tested:
+' declare function __ChannelAllocate lib "basically_runtime" alias "basically_channel_new" ( capacity as Int64, size as Int64, align as Int64 ) as Handle
+' declare function __ChannelSendBytes lib "basically_runtime" alias "basically_channel_send" ( channel as Handle, from as Handle, token as Handle, time as Int64 ) as Int64
+' declare function __ChannelSendBytesFor lib "basically_runtime" alias "basically_channel_send_for" ( channel as Handle, from as Handle, token as Handle, duration as Int64 ) as Int64
+' declare function __ChannelReceiveBytes lib "basically_runtime" alias "basically_channel_receive" ( channel as Handle, into as Handle, token as Handle, time as Int64 ) as Int64
+' declare function __ChannelReceiveBytesFor lib "basically_runtime" alias "basically_channel_receive_for" ( channel as Handle, into as Handle, token as Handle, duration as Int64 ) as Int64
+' declare function __ChannelDiscardBytes lib "basically_runtime" alias "basically_channel_discard" ( channel as Handle, into as Handle ) as Boolean
+' declare function __ChannelFree lib "basically_runtime" alias "basically_channel_free" ( channel as Handle )
+' declare function __ChannelRetainSender lib "basically_runtime" alias "basically_channel_retain_sender" ( channel as Handle )
+' declare function __ChannelRetainReceiver lib "basically_runtime" alias "basically_channel_retain_receiver" ( channel as Handle )
+' declare function __ChannelReleaseSender lib "basically_runtime" alias "basically_channel_release_sender" ( channel as Handle )
+' declare function __ChannelReleaseReceiver lib "basically_runtime" alias "basically_channel_release_receiver" ( channel as Handle ) as Boolean
+' declare function __ChannelSenderIsClosed lib "basically_runtime" alias "basically_channel_sender_is_closed" ( channel as Handle ) as Boolean
+' declare function __ChannelReceiverIsClosed lib "basically_runtime" alias "basically_channel_receiver_is_closed" ( channel as Handle ) as Boolean
+
+unsafe function __ChannelNew( held mutable, capacity as Int64 ) as Handle
+	var size = 0
+	var align = 0
+	__ChannelLayout( held, size, align )
+	return __ChannelAllocate( capacity, size, align )
+endfunction
+
+' A status of 0 is that the value was moved, and otherwise held is unchanged
+unsafe function __ChannelSend( channel as Handle, held mutable, token as Handle, time as Int64 ) as Int64
+	var box = __AddressHandle( 0 )
+	var status = __ChannelSendBytes( channel, __ChannelOffer( held, box ), token, time )
+	__ChannelOffered( held, box, status = 0 )
+	return status
+endfunction
+
+unsafe function __ChannelSendFor( channel as Handle, held mutable, token as Handle, duration as Int64 ) as Int64
+	var box = __AddressHandle( 0 )
+	var status = __ChannelSendBytesFor( channel, __ChannelOffer( held, box ), token, duration )
+	__ChannelOffered( held, box, status = 0 )
+	return status
+endfunction
+
+unsafe function __ChannelReceive( channel as Handle, held mutable, token as Handle, time as Int64 ) as Int64
+	var box = __AddressHandle( 0 )
+	var status = __ChannelReceiveBytes( channel, __ChannelSlot( held, box ), token, time )
+	__ChannelReceived( held, box, status = 0 )
+	return status
+endfunction
+
+unsafe function __ChannelReceiveFor( channel as Handle, held mutable, token as Handle, duration as Int64 ) as Int64
+	var box = __AddressHandle( 0 )
+	var status = __ChannelReceiveBytesFor( channel, __ChannelSlot( held, box ), token, duration )
+	__ChannelReceived( held, box, status = 0 )
+	return status
+endfunction
+
+' Moves a value that no Receiver is left for into held, or gives false
+unsafe function __ChannelDiscard( channel as Handle, held mutable ) as Boolean
+	var box = __AddressHandle( 0 )
+	var found = __ChannelDiscardBytes( channel, __ChannelSlot( held, box ) )
+	__ChannelReceived( held, box, found )
+	return found
+endfunction
+
 
 namespace std.channel
 	' What send throws when no Receiver is left

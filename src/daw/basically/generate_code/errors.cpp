@@ -843,7 +843,16 @@ namespace daw::basically::compile {
 			begin( destroy );
 			auto *object = destroy->getArg( 0 );
 			if( ci.destructor ) {
-				builder.CreateCall( functions.at( ci.destructor ), { object } );
+				auto const found = functions.find( ci.destructor );
+				if( found == functions.end( ) ) {
+					// A CONST worked out before the destructor is checked cannot
+					// destroy the object
+					daw_fail_if( prog->incomplete.empty( ), "A destructor was not declared" );
+					builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+					builder.CreateUnreachable( );
+					continue;
+				}
+				builder.CreateCall( found->second, { object } );
 			}
 			if( ci.maybe ) {
 				when_present( object );

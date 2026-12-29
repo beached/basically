@@ -243,6 +243,10 @@ namespace daw::basically {
 			[[nodiscard]] std::string system_library_names( ) const {
 				auto names = std::string( );
 				for( auto const &library : result.system_libraries ) {
+					// Those that only other libraries use are not offered
+					if( library.name.ends_with( "_runtime" ) ) {
+						continue;
+					}
 					names += std::format( "{}{}", names.empty( ) ? "" : ", ", library.name );
 				}
 				return names;
