@@ -1180,7 +1180,7 @@ namespace daw::basically::ast {
 				          b.getInt64( inline_value ? state.type_align( t ) : pointer ) } ) );
 				return;
 			}
-			bool const sends = name == "channel_send";
+			bool const sends = name == "channel_send" or name == "channel_send_for";
 			bool const discards = name == "channel_discard";
 			auto *channel = argument( 0, ptr );
 			auto *held = state.storage.at( &held_param );

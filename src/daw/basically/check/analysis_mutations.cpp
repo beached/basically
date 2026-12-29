@@ -699,7 +699,8 @@ namespace daw::basically::check::detail {
 	bool checker::is_disallowed_contract_intrinsic( ASTNodeStatementFunctionUser const &fn ) {
 		return not fn.asm_template.empty( ) or
 		       is_one_of( fn.intrinsic, { "write_line", "write_units", "syscall", "task_new", "task_take",
-		                                  "channel_new", "channel_send", "channel_receive", "channel_discard" } );
+		                                  "channel_new", "channel_send", "channel_send_for", "channel_receive",
+		                                  "channel_receive_for", "channel_discard" } );
 	}
 	void checker::verify_contract_callee( ASTNodeStatementFunctionUser const *callee,
 	                             std::set<ASTNodeStatementFunctionUser const *> &pure_ok,

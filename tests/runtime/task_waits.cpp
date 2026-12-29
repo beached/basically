@@ -315,6 +315,29 @@ namespace {
 		CHECK( receive( channel_under_test, value, 0 ) ==
 		       code( channel_result::done ) );
 		CHECK( value == 1 );
+		// Relative-duration entry points (lazy deadline on slow path)
+		auto item = std::int64_t{ 42 };
+		CHECK( basically_channel_receive_for( channel_under_test, &value, nullptr,
+		                                      0 ) ==
+		       code( channel_result::timed_out ) );
+		CHECK( basically_channel_receive_for( channel_under_test, &value, nullptr,
+		                                      -10 ) ==
+		       code( channel_result::timed_out ) );
+		CHECK( basically_channel_receive_for( channel_under_test, &value, nullptr,
+		                                      short_time ) ==
+		       code( channel_result::timed_out ) );
+		CHECK( basically_channel_send_for( channel_under_test, &item, nullptr,
+		                                   0 ) == code( channel_result::done ) );
+		CHECK( basically_channel_send_for( channel_under_test, &item, nullptr,
+		                                   -10 ) ==
+		       code( channel_result::timed_out ) );
+		CHECK( basically_channel_send_for( channel_under_test, &item, nullptr,
+		                                   short_time ) ==
+		       code( channel_result::timed_out ) );
+		CHECK( basically_channel_receive_for( channel_under_test, &value, nullptr,
+		                                      short_time ) ==
+		       code( channel_result::done ) );
+		CHECK( value == 42 );
 		basically_channel_release_sender( channel_under_test );
 		(void)release_receiver( channel_under_test );
 	}

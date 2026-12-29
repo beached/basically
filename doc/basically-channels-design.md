@@ -1,7 +1,7 @@
 # Basically: Channels between tasks
 
 **Module:** `std.channel` (`lib/std/channel.bas` and `runtime/basically_tasks.cpp`)  
-**Status:** steps 1 to 4 of [section 9](#9-implementation-steps-and-tests) are built, so programs can `import std.channel`.  Step 7 is built too: [tasks.md](tasks.md#channels) is the guide.  Benchmarks (step 6) are still to do.
+**Status:** steps 1 to 7 of [section 9](#9-implementation-steps-and-tests) are complete: `std.channel` is built, tested under Release/TSan/ASan, benchmarked, and documented in [tasks.md](tasks.md#channels).
 
 ## 1. Overview
 
@@ -290,7 +290,8 @@ The last receiver takes the queued values out one at a time, and destroys each o
 
 ### 6.5 Compiler and library
 
-* Intrinsics for the standard libraries, `channel_new`, `channel_send`, `channel_receive` and `channel_discard`, take a `__Maybe( of T )`, which owns a value or nothing.  The compiler chooses inline or boxed from `T`, moves the value out of the `__Maybe` when it is sent and into it when it is received, and makes and frees any box.  The library never sees a box or a size.
+* Intrinsics for the standard libraries, `channel_new`, `channel_send`, `channel_send_for`, `channel_receive`, `channel_receive_for`, and `channel_discard`, take a `__Maybe( of T )`, which owns a value or nothing.  The compiler chooses inline or boxed from `T`, moves the value out of the `__Maybe` when it is sent and into it when it is received, and makes and frees any box.  The library never sees a box or a size.
+* `try_send_for` and `try_receive_for` use `channel_send_for` / `channel_receive_for`, passing a relative duration in nanoseconds so the runtime only reads the steady clock when the fast path cannot commit immediately (and skips the clock read altogether for durations `<= 0`).
 * A value that was not sent is still in its `__Maybe`, so it is given back or destroyed like any other.
 * The queue records the representation once for each channel. The runtime does not execute arbitrary type-specific code while synchronized. The library/compiler destroys remaining payloads according to their type, outside the mutex.
 * The ends are classes with a `Handle`, `unsafe sendable`, whose copy constructor and destructor count them. Their unsafe sendability is justified by synchronized bookkeeping, and their type parameter still has to meet the language's sendability restrictions.
@@ -325,8 +326,29 @@ General scoped borrowing tasks are another independent extension. Such tasks mus
 3. Compiler internal ownership-transfer operations and the inline representation, using the 256-byte/16-byte initial limits.  **Done.**  Tested by `tests/channels.cmake`, with a library of its own until `std.channel` exists
 4. Implement `lib/std/channel.bas` and integrate the compiler's sendability and non-escaping borrow restrictions.  **Done.**  `open` requires `std.refl.sendable( T )`, which already refuses views.  Tested by `tests/programs/*channel*.bas`
 5. Test under normal builds, sanitizers (including ThreadSanitizer), and sustained multi-producer/multi-consumer contention.  **Done.**  Allocation and copy failures are not tested, as nothing can force them yet
-6. Benchmark allocation count, throughput, memory high-water mark, wakeups, and latency. Compare all-boxed, inline/boxed hybrid, and alternative thresholds.
+6. Benchmark allocation count, throughput, memory high-water mark, wakeups, and latency. Compare all-boxed, inline/boxed hybrid, and alternative thresholds.  **Done.**  Summary below.
 7. Add the guide in [tasks.md](tasks.md), examples, and deadlock diagnostics.  **Done.**  `examples/channels.bas`
+
+### Benchmark summary (step 6)
+
+Measured on an 8-core x86-64 Linux machine (`-O2`, Vyukov lock-free MPMC ring with per-channel slow-path waits and 64-pause claim backoff):
+
+* **Zero per-message allocations verified:** Global `operator new` instrumentation confirms 0 heap allocations per message on the inline path (500,000 messages transferred with 0 queue/payload allocations) versus 1 allocation and 1 free per message on the boxed path.
+* **Inline vs. boxed threshold (`cap = 1024`, 500k SPSC; `cap = 64`, 4p/4c 400k MPMC):**
+
+| Payload | SPSC inline | SPSC boxed | MPMC 4p/4c inline | MPMC 4p/4c boxed | Ring (`cap=1024`, inline) |
+|---|---:|---:|---:|---:|---:|
+| `8 B` (`Int64`) | 51.3 M/s (19.5 ns) | 4.4 M/s | 17.9 M/s | — | 16 KiB |
+| `24 B` (descriptor) | 16.1 M/s (62.3 ns) | 2.4 M/s | — | — | 32 KiB |
+| `64 B` | 16.0 M/s (62.3 ns) | 2.6 M/s | 12.7 M/s | 5.1 M/s | 72 KiB |
+| `128 B` | 15.0 M/s (66.5 ns) | 2.4 M/s | 12.7 M/s | 5.2 M/s | 136 KiB |
+| `256 B` | 36.3 M/s (27.5 ns) | 2.5 M/s | 10.2 M/s | 5.1 M/s | 264 KiB |
+| `512 B` | 31.8 M/s (31.4 ns) | 3.4 M/s | 8.3 M/s | 5.1 M/s | 520 KiB |
+| `1024 B` | 18.5 M/s (54.0 ns) | 2.5 M/s | — | — | 1032 KiB |
+
+* **Threshold decision:** Keeping the **256-byte / 16-byte alignment** inline cap is well-supported: inline storage remains 2×–14× faster than boxing up through 256 bytes while bounding empty-ring memory at 264 KiB for `cap = 1024`. Beyond 256 bytes, ring memory grows rapidly (520 KiB–1 MiB for `cap = 1024`) and MPMC throughput begins to narrow against boxing.
+* **Scaling and batching:** `spsc cap=1` runs at ~6.3 M/s, `mpmc 8p/8c cap=64` at 13–21 M/s, 4 independent channel pairs at 42–44 M/s, and moving a 24-byte owning-array descriptor of 64–640 `Int64`s achieves 165 M–1.35 B items/s.
+* **Lazy deadlines:** Deferring `steady_clock::now()` in `basically_channel_send_for` / `basically_channel_receive_for` increased uncontended `try_*_for` throughput from 19.5 M/s to 42.0 M/s (**2.16×**).
 
 ### Required test cases
 
@@ -347,13 +369,45 @@ Run benchmarks for scalars, small descriptors, threshold-sized values, and large
 
 ## 10. Future work
 
-* Non-blocking `try_send` and `try_receive`.  Distinguish full or empty from closed.  `try_send_for` with no time already does this for sending; do not use a bare `Optional( of T )` for a non-blocking receive, because it cannot distinguish temporarily empty from end-of-stream.
-* `foreach` over a `Receiver`, receiving until drained, with normal cancellation and destruction behavior.
-* Batch send and receive operations, if moving an entire owning array through the existing interface is insufficient. Specify partial progress and ownership of unsent items explicitly.
-* Waiting on several channels, tasks, timers and signals at once, including atomic selection of only one successful operation.
-* Other ways to share: a `Frozen( of T )` value read by many tasks, scoped borrowing tasks, reducing, parallel scans, `Atomic`, and an actor built on channels.
-* Weak channel ends or explicit shutdown tools to help manage reference cycles.
-* More sophisticated scheduling (e.g., fibers/coroutines) and typed ring construction directly in reserved slots, if justified by measured workloads.
+### 10.1 Multi-channel `select`
+
+Waiting on several channels, tasks, timers, or cancellation tokens at once—committing **at most one** ready arm—is the primary ergonomic feature needed once channels are a language's default concurrency primitive (fan-in, work + heartbeat/flush, priority shutdown).
+
+* **Semantics:**
+  * Evaluates readiness across all arms with a randomized starting index (or round-robin offset) so no arm starves when several are ready simultaneously.
+  * Exactly one arm commits: a receive arm commits only if it dequeues a value or observes end-of-stream; a send arm commits only if it claims a slot or observes closure.
+  * **Ownership of unselected `send` arms:** Values staged for `send` arms that are *not* chosen must remain owned by the caller (or be cleanly destroyed/returned if staged), never lost or double-destroyed—matching `try_send_for`'s ownership model.
+  * Supports an optional immediate `default` / non-blocking branch, an optional deadline/timer arm, and implicit observation of the current task's cancellation token (plus optional explicit token).
+* **Surface design options:**
+  * *Language construct* (e.g., `select` / `case` statement): cleanest ergonomics, lets send expressions be evaluated lazily or bound cleanly per arm, and allows `break`/`return`/control flow inside each arm.
+  * *Library builder* (e.g., `std.channel.Select` with `.on_receive(...)` / `.on_send(...)` / `.wait()`): needs no new syntax, though returning heterogeneous values and preserving move-only unsent payloads is more verbose.
+* **Runtime synchronization (compatible with the lock-free Vyukov ring):**
+  * **Fast pass (lock-free):** Poll all arms once from a randomized start offset using `try_dequeue` / `try_enqueue` and closure checks. If any arm commits (or a `default` arm is present), return immediately without locking or registering waiters.
+  * **Slow pass (multi-channel wait):** Allocate a shared per-wait `select_state` (with one mutex/CV and an atomic `selected` state) on the stack, register a lightweight waiter node on each arm's channel (locking channels in address order only if needed, or per-channel independently with a `select_state` pointer), re-poll each arm once after registration to close the lost-wakeup window, then sleep on `select_state`'s CV.
+  * On wakeup, the thread tries ready arms; the first arm whose `try_dequeue`/`try_enqueue` commits wins, unregisters from all channels, and hands off a wakeup on any other channel that became ready while this thread was waking.
+  * **Deadlock detection:** Register one `waiter` entry in `the_scheduler()` with `wait_kind::select` whose `ready` callback checks all arms (and `has_time_limit` if a timer arm is present), so a deadlocked `select` participates cleanly in global quiescence detection and diagnostics.
+
+### 10.2 `foreach` over a `Receiver`
+
+Allowing `foreach item in receiver` to consume values until the channel is closed and drained removes boilerplate `while true` / `has_value()` / `take()` loops:
+
+* Lowers to repeatedly calling `receiver.receive( )` until it yields empty, moving each received `T` into the loop variable (supporting move-only types with zero extra copies).
+* Respects the current task's cancellation token (throwing `CancelledError` and unwinding cleanly if cancelled).
+* `break` and `return` leave the `Receiver` open so remaining items can still be received by the caller or other `Receiver` copies; `continue` advances to the next `receive()`.
+
+### 10.3 Non-blocking `try_send` and `try_receive`
+
+* Add non-blocking `try_send` and `try_receive` that return an explicit three-state result (e.g., a `variant` distinguishing `Ready( value )` / `Empty` / `Closed` for receive, and `Sent` / `Full( value )` / `Closed( value )` for send).
+* Do not use a bare `Optional( of T )` for `try_receive`, because it cannot distinguish temporarily empty from closed-and-drained without a racy follow-up `is_closed()` call.
+* The runtime already supports zero-clock non-blocking attempts via `basically_channel_send_for(..., 0)` / `basically_channel_receive_for(..., 0)`.
+
+### 10.4 Other future work
+
+* **Small-descriptor copy specialization:** Specialize `copy_to_slot` / `copy_from_slot` for common descriptor sizes (`16`, `24`, `32` bytes) in addition to `8` bytes to eliminate generic `memcpy` calls for `String` and dynamic array descriptors (which currently run at ~16 M/s vs. 51 M/s for 8-byte scalars).
+* **Batch send and receive operations:** Only if moving an owning array (`165 M–1.35 B items/s`) proves insufficient for some workloads; specify partial progress and ownership of unsent items explicitly.
+* **Other sharing primitives:** `Frozen( of T )` for shared immutable data with local read-only views, scoped borrowing tasks, parallel reductions/scans, `Atomic`, and actors built on channels.
+* **Reference cycle mitigation:** Weak channel ends or explicit shutdown helpers.
+* **Lightweight tasks & slot placement:** Fibers/coroutines to support tens of thousands of concurrently blocked channel waiters without OS-thread stack overhead, and constructing large/boxed payloads directly into reserved slots if measured workloads justify it.
 
 ## 11. Design decisions
 

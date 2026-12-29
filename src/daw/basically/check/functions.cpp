@@ -839,7 +839,8 @@ namespace daw::basically::check::detail {
 			fail_if( not ast::is_system( f.file ), describe + " is only for standard libraries" );
 			auto const is_new = name == "channel_new";
 			auto const is_discard = name == "channel_discard";
-			fail_if( not is_new and not is_discard and name != "channel_send" and name != "channel_receive",
+			fail_if( not is_new and not is_discard and name != "channel_send" and name != "channel_send_for" and
+			           name != "channel_receive" and name != "channel_receive_for",
 			         describe + " is not an intrinsic" );
 			auto const held = is_new ? 0U : 1U;
 			auto const *ci = f.params.size( ) > held ? class_of( f.params[held]->checked_type ) : nullptr;

@@ -40,15 +40,15 @@
 
 #define BASICALLY_EXPORT extern "C" __attribute__( ( visibility( "default" ) ) )
 
-inline void cpu_relax( ) {
-#if defined( __x86_64__ ) or defined( __i386__ )
-	__builtin_ia32_pause( );
-#elif defined( __aarch64__ )
-	asm volatile( "yield" ::: "memory" );
-#endif
-}
-
 namespace {
+	inline void cpu_relax( ) {
+#if defined( __x86_64__ ) or defined( __i386__ )
+		__builtin_ia32_pause( );
+#elif defined( __aarch64__ )
+		asm volatile( "yield" ::: "memory" );
+#endif
+	}
+
 	// What entry is asked to do.  The compiler's task_new uses the same numbers
 	enum class operation : std::int32_t {
 		// Calls the callable, keeps its result or error, and destroys the callable
@@ -1287,26 +1287,30 @@ BASICALLY_EXPORT void *basically_channel_new( std::int64_t capacity, std::int64_
 	return result;
 }
 
-// Waits for room, then copies the value at item in.  When it gives anything but
-// done, the value is still the caller's
-BASICALLY_EXPORT std::int64_t basically_channel_send( void *handle, void const *item, void *cancellation,
-                                                      std::int64_t time ) {
-	auto *const c = static_cast<channel *>( handle );
-	auto const tokens = std::array<token const *, 2>{ current_token, static_cast<token *>( cancellation ) };
-	if( is_cancelled( tokens[0] ) or is_cancelled( tokens[1] ) ) {
-		return static_cast<std::int64_t>( channel_result::cancelled );
-	}
-	auto status = c->try_enqueue( item );
-	if( status == channel::enqueue_status::ok ) {
-		c->sent( );
-		return static_cast<std::int64_t>( channel_result::done );
-	}
-	if( status == channel::enqueue_status::closed ) {
-		return static_cast<std::int64_t>( channel_result::closed );
-	}
-	if( time != never and now( ) >= time ) {
-		return static_cast<std::int64_t>( channel_result::timed_out );
-	}
+namespace {
+	std::int64_t channel_send_impl( void *handle, void const *item, void *cancellation, std::int64_t time,
+	                                bool is_duration ) {
+		auto *const c = static_cast<channel *>( handle );
+		auto const tokens = std::array<token const *, 2>{ current_token, static_cast<token *>( cancellation ) };
+		if( is_cancelled( tokens[0] ) or is_cancelled( tokens[1] ) ) {
+			return static_cast<std::int64_t>( channel_result::cancelled );
+		}
+		auto status = c->try_enqueue( item );
+		if( status == channel::enqueue_status::ok ) {
+			c->sent( );
+			return static_cast<std::int64_t>( channel_result::done );
+		}
+		if( status == channel::enqueue_status::closed ) {
+			return static_cast<std::int64_t>( channel_result::closed );
+		}
+		if( is_duration ) {
+			if( time <= 0 ) {
+				return static_cast<std::int64_t>( channel_result::timed_out );
+			}
+			time = time_after( time );
+		} else if( time == 0 or ( time != never and now( ) >= time ) ) {
+			return static_cast<std::int64_t>( channel_result::timed_out );
+		}
 	// Brief bounded spin before blocking when no other senders are queued
 	if( c->waiting_senders.load( std::memory_order_relaxed ) == 0 ) {
 		for( int spin = 0; spin < 64; ++spin ) {
@@ -1403,29 +1407,32 @@ BASICALLY_EXPORT std::int64_t basically_channel_send( void *handle, void const *
 	return static_cast<std::int64_t>( result );
 }
 
-// Waits for a value, then moves it to out.  closed when there is none and can be
-// no more
-BASICALLY_EXPORT std::int64_t basically_channel_receive( void *handle, void *out, void *cancellation,
-                                                         std::int64_t time ) {
-	auto *const c = static_cast<channel *>( handle );
-	auto const tokens = std::array<token const *, 2>{ current_token, static_cast<token *>( cancellation ) };
-	if( is_cancelled( tokens[0] ) or is_cancelled( tokens[1] ) ) {
-		return static_cast<std::int64_t>( channel_result::cancelled );
-	}
-	if( c->try_dequeue( out ) ) {
-		c->received( );
-		return static_cast<std::int64_t>( channel_result::done );
-	}
-	if( c->senders.load( std::memory_order_acquire ) == 0 ) {
+	std::int64_t channel_receive_impl( void *handle, void *out, void *cancellation, std::int64_t time,
+	                                   bool is_duration ) {
+		auto *const c = static_cast<channel *>( handle );
+		auto const tokens = std::array<token const *, 2>{ current_token, static_cast<token *>( cancellation ) };
+		if( is_cancelled( tokens[0] ) or is_cancelled( tokens[1] ) ) {
+			return static_cast<std::int64_t>( channel_result::cancelled );
+		}
 		if( c->try_dequeue( out ) ) {
 			c->received( );
 			return static_cast<std::int64_t>( channel_result::done );
 		}
-		return static_cast<std::int64_t>( channel_result::closed );
-	}
-	if( time != never and now( ) >= time ) {
-		return static_cast<std::int64_t>( channel_result::timed_out );
-	}
+		if( c->senders.load( std::memory_order_acquire ) == 0 ) {
+			if( c->try_dequeue( out ) ) {
+				c->received( );
+				return static_cast<std::int64_t>( channel_result::done );
+			}
+			return static_cast<std::int64_t>( channel_result::closed );
+		}
+		if( is_duration ) {
+			if( time <= 0 ) {
+				return static_cast<std::int64_t>( channel_result::timed_out );
+			}
+			time = time_after( time );
+		} else if( time == 0 or ( time != never and now( ) >= time ) ) {
+			return static_cast<std::int64_t>( channel_result::timed_out );
+		}
 	// Brief bounded spin before blocking when no other receivers are queued
 	if( c->waiting_receivers.load( std::memory_order_relaxed ) == 0 ) {
 		for( int spin = 0; spin < 64; ++spin ) {
@@ -1523,6 +1530,35 @@ BASICALLY_EXPORT std::int64_t basically_channel_receive( void *handle, void *out
 	unregister_waiter( self );
 	the_pool( ).end_blocked( );
 	return static_cast<std::int64_t>( result );
+	}
+} // namespace
+
+// Waits for room, then copies the value at item in.  When it gives anything but
+// done, the value is still the caller's
+BASICALLY_EXPORT std::int64_t basically_channel_send( void *handle, void const *item, void *cancellation,
+                                                      std::int64_t time ) {
+	return channel_send_impl( handle, item, cancellation, time, false );
+}
+
+// Same as basically_channel_send, but takes a relative duration in nanoseconds
+// so fast-path hits avoid reading the steady clock
+BASICALLY_EXPORT std::int64_t basically_channel_send_for( void *handle, void const *item, void *cancellation,
+                                                          std::int64_t duration ) {
+	return channel_send_impl( handle, item, cancellation, duration, true );
+}
+
+// Waits for a value, then moves it to out.  closed when there is none and can be
+// no more
+BASICALLY_EXPORT std::int64_t basically_channel_receive( void *handle, void *out, void *cancellation,
+                                                         std::int64_t time ) {
+	return channel_receive_impl( handle, out, cancellation, time, false );
+}
+
+// Same as basically_channel_receive, but takes a relative duration in
+// nanoseconds so fast-path hits avoid reading the steady clock
+BASICALLY_EXPORT std::int64_t basically_channel_receive_for( void *handle, void *out, void *cancellation,
+                                                             std::int64_t duration ) {
+	return channel_receive_impl( handle, out, cancellation, duration, true );
 }
 
 // Whether no Receiver is left

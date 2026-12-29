@@ -856,7 +856,8 @@ namespace daw::basically::check::detail {
 		           is_one_of( chosen->intrinsic,
 		                      { "handle_store", "copy_to_handle", "array_handle", "array_own_handle",
 		                        "make_mutable_view", "sys_mutable_view", "sys_readonly_view", "channel_new",
-		                        "channel_send", "channel_receive", "channel_discard" } ) or
+		                        "channel_send", "channel_send_for", "channel_receive", "channel_receive_for",
+		                        "channel_discard" } ) or
 		           is_view_function( chosen ) ) and
 		           not( ctx and ctx->function->is_unsafe ),
 		         std::format( "Calling {} is an unsafe operation, so it can only be done in an "
