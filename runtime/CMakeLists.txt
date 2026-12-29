@@ -8,7 +8,7 @@ set( basically_header_libraries
 # static library.  The shared one is for what loads it instead: lli in the
 # tests, working out constants, and --shared-runtime.  They become part of
 # programs, so they are optimized even when the compiler is not
-add_library( basically_runtime SHARED basically_tasks.cpp basically_time_zone.cpp basically_leap_seconds.cpp basically_signals.cpp )
+add_library( basically_runtime SHARED basically_tasks.cpp basically_time_zone.cpp basically_signals.cpp )
 find_package( Threads REQUIRED )
 target_link_libraries( basically_runtime PRIVATE Threads::Threads )
 target_include_directories( basically_runtime SYSTEM PRIVATE "${basically_header_libraries}" )
@@ -24,7 +24,7 @@ if( CMAKE_SYSTEM_NAME STREQUAL "Linux" )
 	set_property( TARGET basically_runtime APPEND PROPERTY LINK_OPTIONS "LINKER:-z,nodelete" )
 endif()
 
-add_library( basically_runtime_static STATIC basically_tasks.cpp basically_time_zone.cpp basically_leap_seconds.cpp basically_signals.cpp )
+add_library( basically_runtime_static STATIC basically_tasks.cpp basically_time_zone.cpp basically_signals.cpp )
 target_include_directories( basically_runtime_static SYSTEM PRIVATE "${basically_header_libraries}" )
 target_compile_features( basically_runtime_static PRIVATE cxx_std_20 )
 set_target_properties( basically_runtime_static PROPERTIES CXX_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON )
@@ -40,7 +40,7 @@ if( CMAKE_CXX_COMPILER_ID MATCHES "Clang" )
 			set( sanitize_flag -fsanitize=thread )
 		endif()
 		set( target basically_runtime_${sanitizer} )
-		add_library( ${target} STATIC basically_tasks.cpp basically_time_zone.cpp basically_leap_seconds.cpp basically_signals.cpp )
+		add_library( ${target} STATIC basically_tasks.cpp basically_time_zone.cpp basically_signals.cpp )
 		target_include_directories( ${target} SYSTEM PRIVATE "${basically_header_libraries}" )
 		target_compile_features( ${target} PRIVATE cxx_std_20 )
 		set_target_properties( ${target} PROPERTIES CXX_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON )

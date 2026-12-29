@@ -1258,6 +1258,11 @@ namespace daw::basically::ast {
 			                 : name == "task_new" or name == "task_take" ? std::string( "it uses a task" )
 			                 : name == "syscall" ? std::string( "it makes a system call" )
 			                 : name == "asm"   ? std::string( "it runs assembly" )
+			                 // The standard library's caches say what they are for
+			                 : name == "global_slot" and f.name.starts_with( "__Leap" )
+			                   ? std::string( "it uses leap seconds" )
+			                 : name == "global_slot" and f.name.starts_with( "__Zone" )
+			                   ? std::string( "it uses a time zone" )
 			                 : name == "global_slot" or name == "tls_slot"
 			                   ? std::string( "it uses a global" )
 			                 : name == "array_address"

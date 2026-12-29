@@ -8,6 +8,7 @@ eisel_lemire.bas
 io.bas
 numeric.bas
 atomics.bas
+published.bas
 platform.bas
 files.bas
 optional.bas

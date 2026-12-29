@@ -813,7 +813,10 @@ namespace daw::basically::check::detail {
 			         describe + " takes a type, a Handle and an Int64, and gives a contiguous " +
 			           ( want_mutable ? "MutableView" : "View" ) );
 			auto const elem_t = vci->view_element_type;
-			fail_if( not elem_t or not( is_c_value( elem_t ) or is_numeric( elem_t ) or
+			// The standard library's __BorrowAt reads a value of any type that it
+			// put there, see __MoveToHandle
+			auto const borrows = not want_mutable and f.name == "__BorrowAt" and ast::is_system( f.file );
+			fail_if( not elem_t or not( borrows or is_c_value( elem_t ) or is_numeric( elem_t ) or
 			                            ( is_vector( elem_t ) and not is_mask( elem_t ) ) ),
 			         std::format( "{} needs a plain element type, not {}", describe, type_name( elem_t ) ) );
 			return;

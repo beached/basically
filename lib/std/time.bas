@@ -26,9 +26,153 @@ unsafe function __SystemTimeNow( ) as Int64 where std.target.os <> "linux" and s
 	return std.platform.macos.realtime_nanos( )
 endfunction
 
-declare function __LeapSecondsAt lib "basically_runtime" alias "basically_leap_seconds_at" ( time as Int64 ) as Int64
-declare function __LeapSecondsOfUtc lib "basically_runtime" alias "basically_leap_seconds_of_utc" ( time as Int64, is_leap as Int64 mutable ) as Int64
-declare function __LeapSecondAt lib "basically_runtime" alias "basically_leap_second_at" ( index as Int64, time as Int64 mutable ) as Int64
+' The leap seconds that UtcClock counts: those announced when this was written,
+' and later ones that the system's leap-seconds.list has.  They are read once,
+' and kept until the program ends
+declare function __LeapList intrinsic "global_slot" ( ) as Handle
+declare function __LeapGetEnv lib "c" alias "getenv" ( name as CString ) as Handle
+
+class __LeapTable
+	' When each is, in seconds since 1970 without leap seconds: just before it
+	var times = { 78796800, 94694400, 126230400, 157766400, 189302400, 220924800, 252460800, 283996800, 315532800, 362793600, 394329600, 425865600, 489024000, 567993600, 631152000, 662688000, 709948800, 741484800, 773020800, 820454400, 867715200, 915148800, 1136073600, 1230768000, 1341100800, 1435708800, 1483228800 } as Int64[]
+	' 1, or -1 for a second that is left out, which has never been
+	var values as Int64[]
+
+	function __LeapTable( )
+		for n = 0 to times.size( )
+			values.append( 1 )
+		next
+	endfunction
+
+	' Adds the later ones of a file whose lines have seconds since 1900, and
+	' how far TAI is ahead from then on
+	unsafe function __Read( file as std.io.File mutable )
+		var ahead = 0
+		while not file.at_end( )
+			var line = file.read_line( ).code_units( )
+			var at = 0
+			while at < line.size( ) and ( line[at] = 32 as Char8 or line[at] = 9 as Char8 )
+				at = at + 1
+			wend
+			var time = 0
+			var first = std.numeric.from_chars( line, time, at )
+			if not first.ok( ) then
+				continue
+			endif
+			at = at + first.count
+			while at < line.size( ) and ( line[at] = 32 as Char8 or line[at] = 9 as Char8 )
+				at = at + 1
+			wend
+			var now_ahead = 0
+			if not std.numeric.from_chars( line, now_ahead, at ).ok( ) then
+				continue
+			endif
+			' From 1900 to 1970
+			time = time - 2208988800
+			var value = now_ahead - ahead
+			ahead = now_ahead
+			if time > times[times.size( ) - 1] and ( value = 1 or value = -1 ) then
+				times.append( time )
+				values.append( value )
+			endif
+		wend
+	endfunction
+endclass
+
+' Where the system says its zone files are, or ""
+unsafe function __TzDir( ) as String
+	var text = __LeapGetEnv( "TZDIR" )
+	if is_null( text ) then
+		return ""
+	endif
+	var units as Char8[]
+	copy_from_handle( text, __CStrLen( text ) as Int64, units )
+	return String( units )
+endfunction
+
+unsafe function __LoadLeaps( ) as __LeapTable
+	var result = __LeapTable( )
+	var directories = { "/usr/share/zoneinfo", "/usr/lib/zoneinfo", "/usr/share/lib/zoneinfo" }
+	if not is_null( __LeapGetEnv( "TZDIR" ) ) then
+		directories.insert( 0, __TzDir( ) )
+	endif
+	foreach directory in directories
+		try
+			var file = std.io.File( directory + "/leap-seconds.list", "r" )
+			try
+				result.__Read( file )
+			catch( e as ErrorType )
+				' What was read before stays
+				_ = e
+			endtry
+			break
+		catch( e as ErrorType )
+			_ = e
+		endtry
+	next
+	return result
+endfunction
+
+' Where the table is
+unsafe function __Leaps( ) as Handle
+	var head = __LeapList( )
+	var first = __ListFirst( head )
+	if is_null( first ) then
+		var node = __ListNode( __LoadLeaps( ) )
+		if not __ListPush( head, node, first ) then
+			' Another thread read them first
+			__ListDiscard( __LeapTable, node )
+		endif
+	endif
+	return __ListValue( __ListFirst( head ) )
+endfunction
+
+' How many leap seconds there were at a time that does not count them
+unsafe function __LeapSecondsAt( time as Int64 ) as Int64
+	var leaps = __BorrowAt( __LeapTable, __Leaps( ), 1 )
+	var result = 0
+	for n = 0 to leaps[0].times.size( )
+		if time < leaps[0].times[n] then
+			break
+		endif
+		result = result + leaps[0].values[n]
+	next
+	return result
+endfunction
+
+' The same for a time that counts them.  is_leap is 1 during a leap second,
+' which is then one of them, and otherwise 0
+unsafe function __LeapSecondsOfUtc( time as Int64, is_leap as Int64 mutable ) as Int64
+	var leaps = __BorrowAt( __LeapTable, __Leaps( ), 1 )
+	var result = 0
+	is_leap = 0
+	for n = 0 to leaps[0].times.size( )
+		var value = leaps[0].values[n]
+		var start = leaps[0].times[n] + result
+		if value < 0 then
+			start = start + value
+		endif
+		if time < start then
+			break
+		endif
+		result = result + value
+		is_leap = 0
+		if value > 0 and time = start then
+			is_leap = 1
+		endif
+	next
+	return result
+endfunction
+
+' The leap second at an index: what it adds, or 0 past the last
+unsafe function __LeapSecondAt( index as Int64, time as Int64 mutable ) as Int64
+	var leaps = __BorrowAt( __LeapTable, __Leaps( ), 1 )
+	if index < 0 or index >= leaps[0].times.size( ) then
+		return 0
+	endif
+	time = leaps[0].times[index]
+	return leaps[0].values[index]
+endfunction
 ' Part of tasks, as other tasks can use the thread of one that sleeps
 declare function __TokenSleep lib "basically_runtime" alias "basically_token_sleep" ( token as Handle, duration as Int64 )
 

@@ -358,6 +358,9 @@ declare function __Swap intrinsic "swap" ( a mutable, b mutable )
 ' is never destroyed
 declare function __MoveToHandle intrinsic "move_to_handle" ( at as Handle, value )
 declare function __MoveFromHandle intrinsic "move_from_handle" ( T as Type const, at as Handle ) as T
+' Reads count values of any type that are kept at at, without moving them out.
+' Threads can read one together as long as none changes it or moves it out
+declare function __BorrowAt intrinsic "sys_readonly_view" ( T as Type const, at as Handle, count as Int64 ) as View( of T[] )
 
 function __HasCustomSwap( T as Type const ) as Boolean
 	return ( std.refl.isclass( T ) or std.refl.isunion( T ) ) and std.refl.valid( std.refl.value( T ).swap( std.refl.value( T ) ) )

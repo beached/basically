@@ -45,11 +45,10 @@ std.platform        posix          open, mmap, munmap, clock_gettime, pthread_*
 
 The layer is `lib/prelude/platform.bas`. It has what `__MemoryMap`, the clocks and `errno` need; the rest of the prelude's C calls are still declared where they are used.
 
-## 2. Current C++ Runtime Inventory (49 exported functions)
+## 2. Current C++ Runtime Inventory (46 exported functions)
 
 | File | Exports | Consumers | Main C++ dependency |
 |---|---:|---|---|
-| `runtime/basically_leap_seconds.cpp` | 3 | `lib/std/time.bas` | `static` lazy cache (`std::vector`), Windows `std::chrono::get_tzdb` |
 | `runtime/basically_time_zone.cpp` | 6 | `lib/std/time_zone.bas` | `std::map` + `std::mutex` cache, Windows `std::chrono::get_tzdb` |
 | `runtime/basically_signals.cpp` | 5 | `lib/std/signal.bas` | `std::atomic`, `std::mutex`, `std::thread`, `sigaction`, self-pipe |
 | `runtime/basically_tasks.cpp` | 35 | `lib/std/task.bas`, `lib/std/channel.bas`, `lib/std/time.bas` (`sleep`), compiler (`intrinsics.cpp`, `generate_code.cpp`) | `std::atomic`, `std::mutex`, `std::condition_variable`, `std::thread`, `thread_local` |
@@ -115,17 +114,17 @@ A `const` refuses time zones and leap seconds, as it does every `lib` call: they
 No mutex is needed. Zones and the leap second list are never changed or removed once loaded, so they go in an append-only list published with compare-and-swap. Reading one in shared memory needs a new primitive, a read-only borrow at a `Handle`.
 
 Steps:
-1. The borrow, and a small append-only cache class on it.
+1. (done) The borrow, `__BorrowAt( T, at, count )`, a read-only view of any type for the standard library. On it, an append-only list in `lib/prelude/published.bas`: `__ListFirst`, `__ListNext`, `__ListValue`, `__ListNode`, `__ListPush` and `__ListDiscard`, on a head word that starts as null.
 2. A baseline from the C++: every zone's changes, offsets and abbreviations over a wide range of years, and the leap seconds.
-3. Leap seconds, then delete their C++.
+3. (done) Leap seconds are in `lib/std/time.bas`, and `basically_leap_seconds.cpp` is deleted. Their output matched the C++'s, with the system's list, with none, and with one that has a later leap second.
 4. Zones: the TZif parser, the yearly rule, lookup and links, the current zone, names and the database version.
 5. Compare against the baseline, test loading zones from several tasks under TSan and ASan, delete the C++.
 
 Linux and macOS only. Windows, which the C++ serves with `std::chrono`, is left for later, as its programs cannot link today.
 
-4. **`basically_leap_seconds.cpp` (3 functions) → `lib/std/time.bas`**
-   * Keep the hardcoded `known` table as a `const` array; parse `$TZDIR/leap-seconds.list` once via `libc` `getenv`, and publish it in the cache.
-5. **`basically_time_zone.cpp` (6 functions) → `lib/std/time_zone.bas`**
+For Windows later: [MSVC's STL](https://devblogs.microsoft.com/cppblog/cpp20s-extensions-to-chrono-available-in-visual-studio-2019-version-16-10/) takes time zones from the ICU that ships with Windows 10 19H1 and later, not from zone files, and finds new leap seconds in the registry. ICU's data differs from IANA's in places, so abbreviations in particular need checking. Until then, Windows has only the built-in leap second list. Windows versions without that ICU are not supported.
+
+**`basically_time_zone.cpp` (6 functions) → `lib/std/time_zone.bas`**
    * Port the RFC 9636 TZif binary parser and POSIX TZ rule evaluator directly into Basically, using `libc` `opendir`/`readdir`/`readlink`/`getenv` and the append-only cache.
    * Eliminates the `copy_text` FFI buffer copies between C++ `std::string` and Basically `Char8[]`.
 
