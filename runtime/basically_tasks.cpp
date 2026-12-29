@@ -201,6 +201,8 @@ namespace {
 		wait_kind kind;
 		std::uint64_t task_number;
 		bool is_main;
+		// Woken for a value or a slot of a channel, and has not yet looked
+		bool chosen = false;
 	};
 
 	struct scheduler {
@@ -220,6 +222,19 @@ namespace {
 		for( auto *w : the_scheduler( ).waiting ) {
 			if( w->subject == subject or not w->subject ) {
 				w->wake.notify_one( );
+			}
+		}
+	}
+
+	// With the scheduler's mutex locked, wakes one that waits to send or receive
+	// on a channel, as there is room or a value for one.  When it leaves without
+	// taking that, it wakes the next
+	void wake_one_locked( void const *subject, wait_kind kind ) {
+		for( auto *w : the_scheduler( ).waiting ) {
+			if( w->subject == subject and w->kind == kind and not w->chosen ) {
+				w->chosen = true;
+				w->wake.notify_one( );
+				return;
 			}
 		}
 	}
@@ -550,6 +565,8 @@ namespace {
 		auto found = outcome( );
 		while( not found.first ) {
 			auto const until = std::min( { time, cancel_time( tokens[0] ), cancel_time( tokens[1] ) } );
+			// Anything it was woken for is gone
+			self.chosen = false;
 			if( until == never ) {
 				self.wake.wait( lock );
 			} else {
@@ -560,6 +577,9 @@ namespace {
 		}
 		the_pool( ).end_blocked( );
 		std::erase( waiting, &self );
+		if( self.chosen and found.second != wait_result::ready ) {
+			wake_one_locked( subject, kind );
+		}
 		return found.second;
 	}
 
@@ -983,7 +1003,7 @@ BASICALLY_EXPORT std::int64_t basically_channel_send( void *handle, void const *
 		} else {
 			std::memcpy( c->slot( c->count ), item, c->size );
 			++c->count;
-			wake_locked( c );
+			wake_one_locked( c, wait_kind::receive );
 		}
 	}
 	return static_cast<std::int64_t>( result );
@@ -1003,7 +1023,7 @@ BASICALLY_EXPORT std::int64_t basically_channel_receive( void *handle, void *out
 			result = channel_result::closed;
 		} else {
 			c->take( out );
-			wake_locked( c );
+			wake_one_locked( c, wait_kind::send );
 		}
 	}
 	return static_cast<std::int64_t>( result );

@@ -450,6 +450,107 @@ namespace {
 		join( second );
 	}
 
+	// The one that was woken for a value or a slot can be cancelled before it
+	// looks, and the next has to be woken for it
+
+	std::atomic<bool> second_done{ false };
+
+	std::size_t waiting_count( ) {
+		auto const lock = std::lock_guard( the_scheduler( ).mutex );
+		return the_scheduler( ).waiting.size( );
+	}
+
+	// Starts first, then second when first waits, so that first is woken first.
+	// Then does what gives them something to do, and cancels first, before
+	// either can look
+	template<typename GiveWork>
+	void cancel_the_woken( body_function first, body_function second,
+	                       void *first_token, GiveWork give_work ) {
+		auto *const a = start_task( first );
+		while( waiting_count( ) < 1 ) {
+			std::this_thread::yield( );
+		}
+		auto *const b = start_task( second );
+		while( waiting_count( ) < 2 ) {
+			std::this_thread::yield( );
+		}
+		{
+			auto const lock = std::lock_guard( the_scheduler( ).mutex );
+			static_cast<token *>( first_token )->cancelled_at.store( 0 );
+			give_work( static_cast<channel *>( channel_under_test ) );
+		}
+		// join would run it here, and a lost wake up has to fail, not hang
+		auto const until = time_after( 100 * short_time );
+		while( not second_done and now( ) < until ) {
+			std::this_thread::yield( );
+		}
+		CHECK( second_done );
+		join( a );
+		join( b );
+	}
+
+	void *first_token = nullptr;
+
+	void channel_woken_receiver_cancelled( ) {
+		// Both receivers have to wait at once, which needs two threads
+		if( basically_task_threads( ) < 2 ) {
+			return;
+		}
+		channel_under_test = new_channel( 1 );
+		first_token = basically_token_new( nullptr );
+		cancel_the_woken(
+		  [] {
+			  auto value = std::int64_t{ };
+			  CHECK( receive( channel_under_test, value, never, first_token ) ==
+			         code( channel_result::cancelled ) );
+		  },
+		  [] {
+			  auto value = std::int64_t{ };
+			  CHECK( receive( channel_under_test, value ) ==
+			         code( channel_result::done ) );
+			  CHECK( value == 5 );
+			  second_done = true;
+		  },
+		  first_token,
+		  []( channel *c ) {
+			  auto const value = std::int64_t{ 5 };
+			  std::memcpy( c->slot( c->count ), &value, c->size );
+			  ++c->count;
+			  wake_one_locked( c, wait_kind::receive );
+		  } );
+		basically_token_release( first_token );
+		basically_channel_release_sender( channel_under_test );
+		CHECK( release_receiver( channel_under_test ).empty( ) );
+	}
+
+	void channel_woken_sender_cancelled( ) {
+		if( basically_task_threads( ) < 2 ) {
+			return;
+		}
+		channel_under_test = new_channel( 1 );
+		first_token = basically_token_new( nullptr );
+		CHECK( send( channel_under_test, 1 ) == code( channel_result::done ) );
+		cancel_the_woken(
+		  [] {
+			  CHECK( send( channel_under_test, 2, never, first_token ) ==
+			         code( channel_result::cancelled ) );
+		  },
+		  [] {
+			  CHECK( send( channel_under_test, 3 ) == code( channel_result::done ) );
+			  second_done = true;
+		  },
+		  first_token,
+		  []( channel *c ) {
+			  auto value = std::int64_t{ };
+			  c->take( &value );
+			  wake_one_locked( c, wait_kind::send );
+		  } );
+		basically_token_release( first_token );
+		basically_channel_release_sender( channel_under_test );
+		CHECK( release_receiver( channel_under_test ) ==
+		       std::vector<std::int64_t>{ 3 } );
+	}
+
 	struct test_case {
 		std::string_view name;
 		void ( *run )( );
@@ -476,6 +577,10 @@ namespace {
 	  { "channel_drop_cancels", channel_drop_cancels, false },
 	  { "channel_many", channel_many, false },
 	  { "channel_large_slots", channel_large_slots, false },
+	  { "channel_woken_receiver_cancelled", channel_woken_receiver_cancelled,
+	    false },
+	  { "channel_woken_sender_cancelled", channel_woken_sender_cancelled,
+	    false },
 	  { "channel_consumer_blocked", channel_consumer_blocked, true },
 	  { "channel_sender_blocked", channel_sender_blocked, true },
 	  { "channels_crossed_blocked", channels_crossed_blocked, true } };
