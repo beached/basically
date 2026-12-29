@@ -40,6 +40,14 @@
 
 #define BASICALLY_EXPORT extern "C" __attribute__( ( visibility( "default" ) ) )
 
+inline void cpu_relax( ) {
+#if defined( __x86_64__ ) or defined( __i386__ )
+	__builtin_ia32_pause( );
+#elif defined( __aarch64__ )
+	asm volatile( "yield" ::: "memory" );
+#endif
+}
+
 namespace {
 	// What entry is asked to do.  The compiler's task_new uses the same numbers
 	enum class operation : std::int32_t {
@@ -686,6 +694,13 @@ namespace {
 	// What a channel operation gives.  The library uses the same numbers
 	enum class channel_result : std::int64_t { done = 0, closed = 1, cancelled = 2, timed_out = 3 };
 
+	// Give competing workers time to advance the ring before retrying a lost claim.
+	void pause_after_failed_claim( ) {
+		for( int i = 0; i < 64; ++i ) {
+			cpu_relax( );
+		}
+	}
+
 	// Bounded lock-free MPMC ring (Vyukov sequence-numbered slots) with a
 	// per-channel mutex and condition variables used only when a thread must
 	// block.  The top bit of enqueue_pos records that no Receiver remains, so
@@ -769,6 +784,7 @@ namespace {
 						s.store( expected + 1, std::memory_order_seq_cst );
 						return enqueue_status::ok;
 					}
+					pause_after_failed_claim( );
 				} else if( diff < 0 ) {
 					return enqueue_status::full;
 				} else {
@@ -792,6 +808,7 @@ namespace {
 						s.store( ( pos + capacity ) * 2, std::memory_order_seq_cst );
 						return true;
 					}
+					pause_after_failed_claim( );
 				} else if( diff < 0 ) {
 					return false;
 				} else {
@@ -1268,14 +1285,6 @@ BASICALLY_EXPORT void *basically_channel_new( std::int64_t capacity, std::int64_
 	auto *const result = new channel{ count, mask, bytes, alignment, slots, seqs };
 	result->number = channels_made.fetch_add( 1, std::memory_order_relaxed ) + 1;
 	return result;
-}
-
-inline void cpu_relax( ) {
-#if defined( __x86_64__ ) or defined( __i386__ )
-	__builtin_ia32_pause( );
-#elif defined( __aarch64__ )
-	asm volatile( "yield" ::: "memory" );
-#endif
 }
 
 // Waits for room, then copies the value at item in.  When it gives anything but
