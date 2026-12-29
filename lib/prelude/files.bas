@@ -19,18 +19,32 @@ declare function __StrLen lib "c" alias "strlen" ( text as Handle ) as UInt64
 declare function __UnitsToBytes lib "c" alias "memcpy" ( bytes as Byte[] mutable, units as Char8[], count as UInt64 ) as Handle
 declare function __WriteFile lib "c" alias "write" ( file as Int32, bytes as Byte[], count as UInt64 ) as Int64
 declare function __ReadStandardInput lib "c" alias "read" ( file as Int32, units as Char8[] mutable, count as UInt64 ) as Int64
-declare function __FileMap lib "basically_runtime" alias "basically_file_map" ( path as CStringView, memory as Handle mutable, count as Int64 mutable ) as Handle
-declare function __FileUnmap lib "basically_runtime" alias "basically_file_unmap" ( file as Handle )
+declare function __OpenFile lib "c" alias "open" ( path as CStringView, flags as Int32 ) as Int32
+declare function __CloseFd lib "c" alias "close" ( fd as Int32 ) as Int32
+declare function __ReadFdProbe lib "c" alias "read" ( fd as Int32, bytes as Byte[const 1] mutable, count as UInt64 ) as Int64
+declare function __LSeek lib "c" alias "lseek" ( fd as Int32, offset as Int64, whence as Int32 ) as Int64
+declare function __MMap lib "c" alias "mmap" ( addr as Handle, length as UInt64, prot as Int32, flags as Int32, fd as Int32, offset as Int64 ) as Handle
+declare function __MUnmap lib "c" alias "munmap" ( addr as Handle, length as UInt64 ) as Int32
+
+' Current C errno value
+unsafe function __Errno( ) as Int32
+	var code as Int32[]
+	copy_from_handle( __ErrnoLocation( ), 1, code )
+	return code[0]
+endfunction
+
+' Throws an ErrorType for what failed on path with the given C errno code
+unsafe function __FileFailedCode( readonly what as String, readonly path as String, code as Int32 )
+	var reason = __StrError( code )
+	var units as Char8[]
+	copy_from_handle( reason, __StrLen( reason ) as Int64, units )
+	throw ErrorType( what + " " + path + ": " + __DecodeLossy( units ), code )
+endfunction
 
 ' Throws an ErrorType for what failed on path, with C's errno and reason.
 ' errno is read first, as other calls can change it
 unsafe function __FileFailed( readonly what as String, readonly path as String )
-	var code as Int32[]
-	copy_from_handle( __ErrnoLocation( ), 1, code )
-	var reason = __StrError( code[0] )
-	var units as Char8[]
-	copy_from_handle( reason, __StrLen( reason ) as Int64, units )
-	throw ErrorType( what + " " + path + ": " + __DecodeLossy( units ), code[0] )
+	__FileFailedCode( what, path, __Errno( ) )
 endfunction
 
 ' The text of a C string
@@ -276,10 +290,10 @@ namespace std.io
 	' memory back when it ends.  Nothing checks that other programs do not change
 	' the file, or make it shorter, while it is mapped
 	class MappedFile
-		private var file as Handle
-		' Where the bytes are, which is null when there are none
+		' Where the bytes are, which is null when the file is closed or empty
 		private var memory as Handle
 		private var count = 0
+		private var opened = false
 
 		' A file that is not open, such as what take( ) leaves
 		function MappedFile( )
@@ -287,28 +301,60 @@ namespace std.io
 
 		unsafe function MappedFile( readonly path as CStringView )
 			Pre( not path.is_null( ), "file path cannot be null" )
-			file = __FileMap( path, memory, count )
-			if is_null( file ) then
+			var fd = __OpenFile( path, 0 as Int32 )
+			if fd < 0 as Int32 then
 				__FileFailed( "Cannot map", path.to_string_lossy( ) )
 			endif
+			var probe as Byte[const 1]
+			var got = __ReadFdProbe( fd, probe, 1 as UInt64 )
+			if got < 0 then
+				var err = __Errno( )
+				_ = __CloseFd( fd )
+				__FileFailedCode( "Cannot map", path.to_string_lossy( ), err )
+			endif
+			if got = 0 then
+				_ = __CloseFd( fd )
+				opened = true
+				return
+			endif
+			var size = __LSeek( fd, 0, 2 as Int32 )
+			if size < 0 then
+				var err = __Errno( )
+				_ = __CloseFd( fd )
+				__FileFailedCode( "Cannot map", path.to_string_lossy( ), err )
+			endif
+			var addr = __MMap( __AddressHandle( 0 ), size as UInt64, 1 as Int32, 2 as Int32, fd, 0 )
+			if std.sys.address( addr ) = -1 then
+				var err = __Errno( )
+				_ = __CloseFd( fd )
+				__FileFailedCode( "Cannot map", path.to_string_lossy( ), err )
+			endif
+			_ = __CloseFd( fd )
+			memory = addr
+			count = size
+			opened = true
 		endfunction
 
 		unsafe function ~MappedFile( )
-			if not is_null( file ) then
-				__FileUnmap( file )
+			if not is_null( memory ) then
+				_ = __MUnmap( memory, count as UInt64 )
 			endif
 		endfunction
 
 		unsafe function is_open( ) as Boolean
-			return not is_null( file )
+			return opened
 		endfunction
 
 		' Gives the memory back now, rather than when it ends
 		unsafe function close( )
 			check_open( )
-			take( memory )
+			opened = false
+			var n = count
 			count = 0
-			__FileUnmap( take( file ) )
+			var m = take( memory )
+			if not is_null( m ) then
+				_ = __MUnmap( m, n as UInt64 )
+			endif
 		endfunction
 
 		' How many bytes it has
@@ -331,7 +377,7 @@ namespace std.io
 		endfunction
 
 		private unsafe function check_open( )
-			if is_null( file ) then
+			if not opened then
 				precondition_violation( "file is closed" )
 			endif
 		endfunction

@@ -1,4 +1,4 @@
-' EXPECT: error std.io.MappedFile cannot be copied, as its member file is a Handle
+' EXPECT: error std.io.MappedFile cannot be copied, as its member memory is a Handle
 ' Two objects would give the same memory back
 function Main( args as String[] ) as Int32
 	var f = std.io.MappedFile( "any.txt" )

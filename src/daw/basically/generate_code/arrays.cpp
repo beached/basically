@@ -142,16 +142,11 @@ namespace daw::basically::compile {
 	}
 
 	llvm::Value *generate_code_state::malloc_alignment( ) {
-		auto callee = module->getOrInsertFunction(
-		  "basically_malloc_alignment", llvm::FunctionType::get( builder.getInt64Ty( ), false ) );
-		if( auto *fn = llvm::dyn_cast<llvm::Function>( callee.getCallee( ) ); fn ) {
-			fn->setMemoryEffects( llvm::MemoryEffects::none( ) );
-			fn->addFnAttr( llvm::Attribute::WillReturn );
-			fn->addFnAttr( llvm::Attribute::Speculatable );
-			fn->addRetAttr( llvm::Attribute::NoUndef );
-		}
-		foreign_libraries["basically_malloc_alignment"] = "basically_runtime";
-		return builder.CreateCall( callee );
+		// 64-bit targets (Linux, macOS, Windows) guarantee 16-byte malloc
+		// alignment; 32-bit targets guarantee 8-byte alignment.
+		auto const align =
+		  module->getDataLayout( ).getPointerSize( ) >= 8U ? std::uint64_t{ 16 } : std::uint64_t{ 8 };
+		return builder.getInt64( align );
 	}
 
 	llvm::Value *generate_code_state::buffer_alignment( check::TypePtr t, llvm::Value *array ) {
