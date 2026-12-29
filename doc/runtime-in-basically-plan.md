@@ -1,8 +1,8 @@
 # Moving `basically_runtime` from C++ to Basically
 
-**Status:** Phase 1 complete (`basically_allocation`, `basically_time`, and `basically_files` moved out of C++). Phase 2 is done: sanitizers, atomics, global and thread-local words, and moving a `T` to and from a `Handle`. Phase 3 is done: leap seconds and time zones. Phase 4 has started: `time_after` and signals are ported.
+**Status (2026-12-29): done.** Phases 1 to 4 are complete and `runtime/` is removed: compiled programs no longer link a C++ library. What follows is the plan as it was carried out, and its inventory and descriptions are of the C++ as it was.
 
-**Falling back (decided 2026-12-29):** from Phase 4, when a section is ported its C++ stays in the runtime, and the old `declare` lines stay commented out in the `.bas` file, until testing is clear. Both are then removed, as they have been for `time_after` and signals.
+Left open: channels still copy bytes, as the C++ did, so the ring is not yet specialized for `T`; tasks and channels are POSIX only; and macOS has not been run.
 
 ## 1. Goal
 
@@ -137,7 +137,7 @@ Add an internal `lib/std/__sync.bas` with the thread, mutex and condition variab
 * (done) `call_task_entry` calls the C function pointer that runs a task.
 * (done) `is_program` says whether there is a `Main`, so the Basically code turns deadlock detection on itself, on the main thread. The compiler's call of `basically_deadlocks_detect` only happens while the C++ is in use.
 
-**Ported (2026-12-29), C++ still kept:** steps 6 to 8 are in `lib/std/task_runtime.bas`, one file as their structures are shared. It follows the C++ closely; channels still copy bytes. To go back, uncomment the `declare` lines in `task.bas`, `channel.bas`, `time.bas` and `signal.bas` and remove their `import std.task_runtime` lines. POSIX only: Windows is not ported. Remaining: remove the C++ and its `declare` lines, `needs_cxx`, the compiler's call of `basically_deadlocks_detect`, and `--shared-runtime`'s use of the runtime library.
+**Ported (2026-12-29):** steps 6 to 8 are in `lib/std/task_runtime.bas`, one file as their structures are shared. It follows the C++ closely. The cases of `tests/runtime/task_waits.cpp` are now `tests/task_waits/waits.bas`, and also run under both sanitizers.
 
 Tasks, tokens, channels and deadlock detection share their structures, so steps 6 to 8 switch over together.
 
@@ -153,7 +153,7 @@ Tasks, tokens, channels and deadlock detection share their structures, so steps 
    * The handler is installed with C's `signal`, which takes a `cfunction`, so no function address or `struct sigaction` layout is needed. `sigaction` only reads what was there before, whose handler is at offset 0 on Linux and macOS, and puts it back.
    * Until tasks are ported it uses three bridges in the task C++: `basically_wait_for_word`, `basically_wake_waiters` and `basically_cancelled_externally`.
    * On arm64 macOS `fcntl` is called through a nine-parameter declare. Signals have not been run on macOS.
-10. **Retire `basically_runtime`**
+10. **Retire `basically_runtime`: done**
     * Remove `libbasically_runtime` and `needs_cxx` (`libstdc++`/`libc++`) linking from `src/daw/basically/emit.cpp` (keeping `-pthread` only when concurrency is used) and migrate `tests/runtime/task_waits.cpp` cases to Basically white-box tests.
 
 ## 5. Verification

@@ -5,6 +5,11 @@
 ## Contents
 
 - [unsafe](#unsafe)
+- [Writing unsafe code](#writing-unsafe-code)
+  - [What needs an unsafe function](#what-needs-an-unsafe-function)
+  - [The promise](#the-promise)
+  - [Lambdas](#lambdas)
+  - [Tasks](#tasks)
 - [Intrinsics](#intrinsics)
   - [LLVM intrinsics](#llvm-intrinsics)
 - [Foreign Function Interface](#foreign-function-interface)
@@ -28,6 +33,100 @@
 * `unsafe` is available to any code, not just the prelude, so that uses not yet thought of are possible.  It marks the places where the lifetime guarantees are the programmer's responsibility
 * A class that holds a value of an unsafe type, such as a `Handle`, must keep it from safe code by making that member `private`
 * A generic function's instance for a `Handle` is `unsafe`, as only code that can use a `Handle` can call it
+
+## Writing unsafe code
+`unsafe` does not turn checking off.  It lets a function use what the compiler cannot check, and makes the function answer for it.  The aim is to keep that small: a few `unsafe` functions, usually the methods of one class, that the rest of a program can use without care.
+
+### What needs an unsafe function
+| Operation | See |
+|---|---|
+| Calling a `lib` function | [Foreign Function Interface](#foreign-function-interface) |
+| Using a `Handle`, or calling a function with a parameter or result of an unsafe type | [unsafe](#unsafe) |
+| Reading a member of a union, or anything else with one except assigning to a member | [Unions](#unions) |
+| `std.sys.store`, `copy_to_handle`, `copy_from_handle`, `std.sys.handle_of` and `handle_to` | [Raw Memory and Views](#raw-memory-and-views) |
+| Making a view with `std.sys.view`, `mutable_view` or `readonly_view`.  Reading one does not | [Raw Memory and Views](#raw-memory-and-views) |
+| `std.sys.syscall`, and `std.sys.address( values )` | [System Calls](#system-calls) |
+| `asm` | [Assembly](#assembly) |
+| Calling an LLVM intrinsic | [LLVM intrinsics](#llvm-intrinsics) |
+
+### The promise
+Safe code can call an `unsafe function` with any arguments at any time, so it must not be possible to break memory safety by doing so.  Each way it could go wrong has to end in correct work, a `throw`, or a precondition violation.  Writing `unsafe` on a function is saying that you have checked this.
+
+```basic
+declare function calloc lib "c" ( count as UInt64, size as UInt64 ) as Handle
+declare function free lib "c" ( memory as Handle )
+
+' Zeroed bytes in C's memory
+class Buffer
+	private var memory as Handle
+	private var count = 0
+
+	unsafe function Buffer( count as Int64 )
+		Pre( count >= 0, "a Buffer of {} bytes", count )
+		' At least one byte, so that null only means that there is no memory
+		var bytes = count
+		if bytes = 0 then
+			bytes = 1
+		endif
+		memory = calloc( bytes as UInt64, 1 )
+		if is_null( memory ) then
+			throw ErrorType( "Out of memory" )
+		endif
+		self.count = count
+	endfunction
+
+	unsafe function ~Buffer( )
+		free( memory )
+	endfunction
+
+	function size( ) as Int64
+		return count
+	endfunction
+
+	unsafe function set( index as Int64, value as Byte )
+		Pre( index >= 0 and index < count, "index {} of {} bytes", index, count )
+		std.sys.store( std.sys.offset( memory, index ), value )
+	endfunction
+
+	' work is given an array that refers to the bytes
+	unsafe function read( of F )( work as F )
+		work( std.sys.view( Byte, memory, count ) )
+	endfunction
+endclass
+
+function Main( ) as Int32
+	var buffer = Buffer( 4 )
+	buffer.set( 1, ( 7 as UInt8 ) as Byte )
+	buffer.read( function( bytes ) std.io.println( "{} {}", bytes.size( ), bytes[1] as UInt8 ) )     ' 4 7
+	return 0
+endfunction
+```
+
+`Buffer` shows what to check:
+
+* **Arguments:** `Pre` stops the program on a size or index that would reach outside the memory.  Check before computing an offset, and remember that a product such as `count * 8` can overflow
+* **What C gives back:** a `Handle` can be null, and error codes have to be looked at.  Turn a failure into a `throw`
+* **Keeping the `Handle`:** it is `private`, so no other code can free it, keep it or use it after the object is gone
+* **One owner:** the destructor frees the memory once.  A class with a `Handle` cannot be copied, only moved, so there is no second object to free it again.  To allow copies, write a copy constructor that copies or counts what the `Handle` refers to
+* **State between calls:** every method must be safe after any sequence of the others, including after one that threw.  An [`Invariant`](functions-and-operators.md#class-invariants) can check what has to hold
+* **Lifetimes:** nothing checks how long memory lives.  Hand out elements through a view in a callback, as `read` does, and not as a `Handle`.  A method that can move or free the memory makes earlier addresses wrong
+
+### Lambdas
+A lambda is a function of its own.  One inside an `unsafe function` is not unsafe: write `unsafe function( ... )` for a lambda that uses unsafe operations.  The short form `|parameters| expression` cannot be unsafe.
+
+```basic
+unsafe function Release( handle as Handle )
+	var release = unsafe function( )
+		free( handle )
+	endfunction
+	release( )
+endfunction
+```
+
+### Tasks
+Tasks share nothing, so a class that can only be moved, such as `Buffer`, can be moved into one without more work: only one thread has it at a time.  A class with a copy constructor is not sent to another thread unless it says `unsafe sendable`, which promises that the copies can be used on several threads at once.  See [Sendable Classes](tasks.md#sendable-classes).
+
+A C library can have rules of its own, such as a handle that only the thread that made it can use.  The compiler does not know them.
 
 ## Intrinsics
 * Primitive operations are bound in the prelude via `declare function name intrinsic "intrinsic_name" ( parameters ) {as Type}`.  `intrinsic` says where the body comes from, like `lib`; it is not a restriction

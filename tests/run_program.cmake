@@ -16,7 +16,7 @@
 #                               must be all it prints
 #   ' NATIVE ONLY               as the second line, does not run it with lli,
 #                               e.g. as lli has signal handlers of its own
-# Arguments: COMPILER, LLI, UTF8PROC, RUNTIME, TEST_LIB (the FFI tests' C
+# Arguments: COMPILER, LLI, UTF8PROC, TEST_LIB (the FFI tests' C
 # library, LIB "basically_test_abi"), SOURCE, WORK_DIR, and MODE: lli
 # runs the IR with lli, native compiles it with -O2 into an executable and runs
 # that, so the optimizer and code generation are tested too.  With native,
@@ -99,11 +99,11 @@ if( MODE STREQUAL "native" )
 else()
 	# A trap kills lli with a signal.  Without this, lli spends seconds
 	# symbolizing a stack trace of itself
-	# Programs that use Unicode call utf8proc, and some call the runtime library
+	# Programs that use Unicode call utf8proc
 	# Detached tasks can still be running when main returns, and lli then frees
 	# their code.  lli_entry.ll exits from the program instead, as a native one
 	# does
-	execute_process( COMMAND env LLVM_DISABLE_SYMBOLIZATION=1 "${LLI}" "--dlopen=${UTF8PROC}" "--dlopen=${RUNTIME}" "--dlopen=${TEST_LIB}"
+	execute_process( COMMAND env LLVM_DISABLE_SYMBOLIZATION=1 "${LLI}" "--dlopen=${UTF8PROC}" "--dlopen=${TEST_LIB}"
 	                         "--extra-module=${CMAKE_CURRENT_LIST_DIR}/lli_entry.ll" --entry-function=lli_entry "${output}"
 	                 RESULT_VARIABLE run_result
 	                 OUTPUT_VARIABLE run_output

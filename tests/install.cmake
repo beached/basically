@@ -21,7 +21,7 @@ run( "${CMAKE_COMMAND}" --install "${BUILD_DIR}" --config "${CONFIG}" --prefix "
 file( RENAME "${WORK_DIR}/first" "${WORK_DIR}/moved" )
 set( compiler "${WORK_DIR}/moved/bin/basically" )
 
-# It uses the runtime library and utf8proc, when it runs and for a constant
+# It uses utf8proc, when it runs and for a constant
 file( WRITE "${WORK_DIR}/program.bas" [[
 const text = std.format( "é {}", 1.5 )
 

@@ -13,20 +13,6 @@ declare function __ChannelOffer intrinsic "channel_offer" ( held mutable, box as
 declare function __ChannelOffered intrinsic "channel_offered" ( held mutable, box as Handle mutable, sent as Boolean )
 declare function __ChannelSlot intrinsic "channel_slot" ( held mutable, box as Handle mutable ) as Handle
 declare function __ChannelReceived intrinsic "channel_received" ( held mutable, box as Handle mutable, received as Boolean )
-' In the C++ runtime until std.task_runtime has been tested:
-' declare function __ChannelAllocate lib "basically_runtime" alias "basically_channel_new" ( capacity as Int64, size as Int64, align as Int64 ) as Handle
-' declare function __ChannelSendBytes lib "basically_runtime" alias "basically_channel_send" ( channel as Handle, from as Handle, token as Handle, time as Int64 ) as Int64
-' declare function __ChannelSendBytesFor lib "basically_runtime" alias "basically_channel_send_for" ( channel as Handle, from as Handle, token as Handle, duration as Int64 ) as Int64
-' declare function __ChannelReceiveBytes lib "basically_runtime" alias "basically_channel_receive" ( channel as Handle, into as Handle, token as Handle, time as Int64 ) as Int64
-' declare function __ChannelReceiveBytesFor lib "basically_runtime" alias "basically_channel_receive_for" ( channel as Handle, into as Handle, token as Handle, duration as Int64 ) as Int64
-' declare function __ChannelDiscardBytes lib "basically_runtime" alias "basically_channel_discard" ( channel as Handle, into as Handle ) as Boolean
-' declare function __ChannelFree lib "basically_runtime" alias "basically_channel_free" ( channel as Handle )
-' declare function __ChannelRetainSender lib "basically_runtime" alias "basically_channel_retain_sender" ( channel as Handle )
-' declare function __ChannelRetainReceiver lib "basically_runtime" alias "basically_channel_retain_receiver" ( channel as Handle )
-' declare function __ChannelReleaseSender lib "basically_runtime" alias "basically_channel_release_sender" ( channel as Handle )
-' declare function __ChannelReleaseReceiver lib "basically_runtime" alias "basically_channel_release_receiver" ( channel as Handle ) as Boolean
-' declare function __ChannelSenderIsClosed lib "basically_runtime" alias "basically_channel_sender_is_closed" ( channel as Handle ) as Boolean
-' declare function __ChannelReceiverIsClosed lib "basically_runtime" alias "basically_channel_receiver_is_closed" ( channel as Handle ) as Boolean
 
 unsafe function __ChannelNew( held mutable, capacity as Int64 ) as Handle
 	var size = 0
@@ -71,7 +57,6 @@ unsafe function __ChannelDiscard( channel as Handle, held mutable ) as Boolean
 	__ChannelReceived( held, box, found )
 	return found
 endfunction
-
 
 namespace std.channel
 	' What send throws when no Receiver is left

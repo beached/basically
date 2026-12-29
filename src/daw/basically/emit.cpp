@@ -540,7 +540,7 @@ namespace daw::basically::compile {
 				// Leaves out what the program does not use of the static libraries
 				args.push_back( "-Wl,--gc-sections" );
 				if( options.kind == OutputKind::SharedLibrary ) {
-					// Keep symbols from statically linked runtime archives hidden inside the .so
+					// Keep symbols from statically linked archives hidden inside the .so
 					args.push_back( "-Wl,--exclude-libs,ALL" );
 				}
 			}
@@ -552,29 +552,11 @@ namespace daw::basically::compile {
 			// Before the libraries, so that one such as -Wl,--as-needed applies to
 			// them
 			args.insert( args.end( ), options.linker_args.begin( ), options.linker_args.end( ) );
-			bool needs_cxx = false;
 			for( auto const &library : libraries ) {
 				if( not options.shared_runtime and library == "utf8proc" ) {
 					args.push_back( installed_files( ).static_utf8proc );
-				} else if( not options.shared_runtime and library == "basically_runtime" ) {
-					auto const &files = installed_files( );
-					auto const &runtime = options.sanitize == Sanitizer::Address  ? files.asan_runtime
-					                      : options.sanitize == Sanitizer::Thread ? files.tsan_runtime
-					                                                              : files.static_runtime;
-					if( runtime.empty( ) ) {
-						return fail( "this compiler was built without a sanitized runtime library, which tasks, "
-						             "channels and time zones need" );
-					}
-					args.push_back( runtime );
-					needs_cxx = true;
 				} else {
 					args.push_back( "-l" + library );
-				}
-			}
-			if( needs_cxx ) {
-				args.push_back( installed_files( ).cxx_library );
-				if( not triple.isOSDarwin( ) ) {
-					args.push_back( "-pthread" );
 				}
 			}
 			// The code generator can call C's math library, e.g. roundf for a

@@ -105,13 +105,11 @@ namespace daw::basically::compile {
 		/// Loads the libraries the IR can call, from the first of dirs that has
 		/// each
 		void load_libraries( std::vector<std::string> const &dirs ) {
-			for( auto const *name : { "libutf8proc", "libbasically_runtime" } ) {
-				for( auto const &dir : dirs ) {
-					for( auto const *extension : { ".so", ".dylib" } ) {
-						auto const path = std::format( "{}/{}{}", dir, name, extension );
-						if( llvm::sys::fs::exists( path ) ) {
-							(void)llvm::sys::DynamicLibrary::LoadLibraryPermanently( path.c_str( ) );
-						}
+			for( auto const &dir : dirs ) {
+				for( auto const *extension : { ".so", ".dylib" } ) {
+					auto const path = std::format( "{}/libutf8proc{}", dir, extension );
+					if( llvm::sys::fs::exists( path ) ) {
+						(void)llvm::sys::DynamicLibrary::LoadLibraryPermanently( path.c_str( ) );
 					}
 				}
 			}

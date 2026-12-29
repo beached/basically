@@ -165,8 +165,6 @@ unsafe function __LeapSecondAt( index as Int64, time as Int64 mutable ) as Int64
 	return leaps[0].values[index]
 endfunction
 ' Part of tasks, as other tasks can use the thread of one that sleeps
-' In the C++ runtime until std.task_runtime has been tested:
-' declare function __TokenSleep lib "basically_runtime" alias "basically_token_sleep" ( token as Handle, duration as Int64 )
 
 ' Whether every length of time in units of P, counted with an R, can be counted
 ' with a Rep in units of Period

@@ -5,11 +5,6 @@ import std.task
 import std.task_runtime
 import std.time
 
-' In the C++ runtime until std.task_runtime has been tested:
-' declare function __WaitForWord lib "basically_runtime" alias "basically_wait_for_word" ( token as Handle, time as Int64, word as Handle )
-' declare function __WakeWaiters lib "basically_runtime" alias "basically_wake_waiters" ( )
-' declare function __CancelledExternally lib "basically_runtime" alias "basically_cancelled_externally" ( token as Handle )
-
 namespace std.platform.posix
 	declare function pipe lib "c" ( ends as Int32[const 2] mutable ) as Int32
 	declare function write lib "c" ( fd as Int32, bytes as Byte[const 1] mutable, count as UInt64 ) as Int64

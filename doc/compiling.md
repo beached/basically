@@ -40,7 +40,7 @@
 | `--warn-spills`, `--warn-spills=loops`, `--warn-spills=all` | Warns when LLVM's register allocator spills registers in user functions.  `loops` (the default) reports spills inside loops; `all` also reports function-level spills.  Requires `-O1` or higher and machine-code output (not `--emit-llvm`) |
 | `--stack-limit=bytes` | The most bytes one variable or temporary can have on the stack; more is a compile error.  The default is 65536, and 0 is no limit |
 | `--const-eval-limit=seconds` | The longest working out one constant while compiling can take; more is a compile error.  The default is 10 |
-| `--sanitize=address`, `--sanitize=thread` | Checks the program as it runs with [AddressSanitizer](https://clang.llvm.org/docs/AddressSanitizer.html) or [ThreadSanitizer](https://clang.llvm.org/docs/ThreadSanitizer.html).  Only one at a time.  It is linked with `clang` unless `--linker` says otherwise, and with a sanitized runtime library, which a compiler built with clang has.  If a report is not printed, unset `DEBUGINFOD_URLS`, which can crash `llvm-symbolizer` |
+| `--sanitize=address`, `--sanitize=thread` | Checks the program as it runs with [AddressSanitizer](https://clang.llvm.org/docs/AddressSanitizer.html) or [ThreadSanitizer](https://clang.llvm.org/docs/ThreadSanitizer.html).  Only one at a time.  It is linked with `clang` unless `--linker` says otherwise.  If a report is not printed, unset `DEBUGINFOD_URLS`, which can crash `llvm-symbolizer` |
 | `--linker=program` | Links with `program` instead of `cc` |
 | `-I dir` | Also searches `dir` for [libraries](classes-and-modules.md#libraries) to `import` |
 | `--std-dir dir`, `--std-dir=dir` | Reads the prelude and the [standard libraries](classes-and-modules.md#standard-library) from `dir/prelude` and `dir/std`, which replace those that come with the compiler.  `dir/prelude/prelude.txt` lists the prelude's files, and the libraries are the `.bas` files and directories in `dir/std` |
@@ -49,11 +49,11 @@
 | `-L dir` | Also searches `dir` for `lib` libraries |
 | `-l name` | Also links with a library |
 | `-Wl,args`, `-Xlinker arg` | Passes arguments to the linker, as with `cc`, e.g. `-Wl,-rpath,./lib` |
-| `--shared-runtime` | Uses the shared utf8proc and runtime libraries that come with the compiler, instead of putting what is needed of them in the program |
+| `--shared-runtime` | Uses the shared utf8proc library that comes with the compiler, instead of putting what is needed of it in the program |
 | `--allow-reserved` | Allows user code to declare compiler intrinsics and use `__`-prefixed names (intended for testing) |
 | `--ast` | Prints the syntax tree as JSON |
 
-* Linking adds a library for each `lib` a program uses, and utf8proc and the runtime library when it needs them.  Those two are linked statically, so the executable runs without them.  With `--shared-runtime` it finds them where they are for the compiler instead (see [Installing](#installing))
+* Linking adds a library for each `lib` a program uses, and utf8proc when it needs it.  utf8proc is linked statically, so the executable runs without it.  With `--shared-runtime` it finds it where it is for the compiler instead (see [Installing](#installing))
 * `-l`, `-Wl,` and `-Xlinker` are passed on in the order they are given, before the libraries the program uses.  They have no effect when nothing is linked, e.g. with `-S`
 * Source without a `Main` is a library, which cannot be linked yet, so it needs `-c`, `-S` or `--emit-llvm`
 * An error says where it is, as `file:line:column`, followed by the line of source.  The column is known for errors in the syntax, and marked with `^`; other errors give the line of the statement.  The compiler stops at the first error and exits with 1.  Warnings are written the same way, and compiling goes on
@@ -107,8 +107,8 @@ Useful CMake options:
 | File | Use |
 |------|-----|
 | `bin/basically` | The compiler |
-| `lib/basically/*.a` | utf8proc and the runtime library, which are linked into programs |
-| `lib/basically/*.so` | utf8proc and the runtime library, for working out constants while compiling and for `--shared-runtime` |
+| `lib/basically/*.a` | utf8proc, which is linked into programs |
+| `lib/basically/*.so` | utf8proc, for working out constants while compiling and for `--shared-runtime` |
 | `lib/basically/prelude`, `lib/basically/std` | The source of the prelude and of the [libraries that come with the compiler](classes-and-modules.md#standard-library), which the compiler reads, as do debuggers |
 | `lib/basically/libraries` | Not made by installing.  [Libraries](classes-and-modules.md#libraries) put here can be imported by any program |
 | `share/doc/basically` | `readme.md`, `doc/`, `licenses/`, and `LICENSE` |

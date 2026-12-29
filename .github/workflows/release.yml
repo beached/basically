@@ -51,8 +51,6 @@ jobs:
             echo "$unexpected"
             exit 1
           fi
-          echo "=== ldd libbasically_runtime.so ==="
-          ldd build-package/runtime/libbasically_runtime.so
 
           echo "=== Check debug info ==="
           readelf -S build-package/basically | grep -q debug_info

@@ -1,33 +1,34 @@
 ' EXPECT: exit 66
+' FLAGS: --allow-reserved
 ' MESSAGE: ThreadSanitizer: data race
-' Two tasks write the same memory, with nothing to order them.  They exchange
-' values between writes, so that both are running, on two threads
+' Main and a task write the same memory, with nothing to order them.  They meet
+' first, so that both are running, with relaxed atomics, which order nothing.
+' Anything that did, such as a channel, could by chance order the writes too.
+' Main then writes later, as ThreadSanitizer can miss two writes that happen at
+' the same moment
 import std.task
-import std.channel
 
-unsafe function Write( address as Int64, readonly ready as std.channel.Sender( of Int64 ), readonly other as std.channel.Receiver( of Int64 ) ) as Int64
+declare function usleep lib "c" ( microseconds as UInt32 ) as Int32
+
+unsafe function Write( address as Int64, arrived as Int64, delay as Int64 ) as Int64
 	var value = { 1 } as Int64[]
-	for n = 1 to 200
-		ready.send( n )
-		_ = other.receive( )
-		copy_to_handle( value, std.sys.to_handle( address ) )
-	next
+	var count = std.sys.to_handle( arrived )
+	_ = __AtomicFetchAddAt( count, 1, __MemoryOrder.relaxed )
+	while __AtomicLoadAt( Int64, count, __LoadOrder.relaxed ) < 2
+	wend
+	_ = usleep( delay as UInt32 )
+	copy_to_handle( value, std.sys.to_handle( address ) )
 	return 0
 endfunction
 
 unsafe function Main( ) as Int32
 	var shared = { 0 } as Int64[]
+	var met = { 0 } as Int64[]
 	var address = std.sys.address( shared )
-	var first_sender as std.channel.Sender( of Int64 )
-	var first_receiver as std.channel.Receiver( of Int64 )
-	std.channel.open( first_sender, first_receiver, 1 )
-	var second_sender as std.channel.Sender( of Int64 )
-	var second_receiver as std.channel.Receiver( of Int64 )
-	std.channel.open( second_sender, second_receiver, 1 )
-	var first = std.task.run( function( ) Write( address, first_sender, second_receiver ) )
-	var second = std.task.run( function( ) Write( address, second_sender, first_receiver ) )
-	_ = std.task.wait( first )
-	_ = std.task.wait( second )
+	var arrived = std.sys.address( met )
+	var other = std.task.run( function( ) Write( address, arrived, 0 ) )
+	_ = Write( address, arrived, 10000 )
+	_ = std.task.wait( other )
 	std.io.println( shared[0] )
 	return 0
 endfunction

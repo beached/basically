@@ -29,7 +29,7 @@ if( SANITIZE )
 endif()
 if( LLI )
 	compile( --emit-llvm -o "${WORK_DIR}/main.ll" "${SOURCE_DIR}/main.bas" )
-	run( lli env LLVM_DISABLE_SYMBOLIZATION=1 "${LLI}" "--dlopen=${UTF8PROC}" "--dlopen=${RUNTIME}"
+	run( lli env LLVM_DISABLE_SYMBOLIZATION=1 "${LLI}" "--dlopen=${UTF8PROC}"
 	     "--extra-module=${CMAKE_CURRENT_LIST_DIR}/lli_entry.ll" --entry-function=lli_entry "${WORK_DIR}/main.ll" )
 endif()
 

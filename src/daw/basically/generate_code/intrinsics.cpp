@@ -961,7 +961,7 @@ namespace daw::basically::ast {
 		}
 
 		/// The function the runtime library calls for a task.  Its second argument
-		/// says what to do, see operation in runtime/basically_tasks.cpp
+		/// says what to do, see __RunCallable in lib/std/task_runtime.bas
 		[[nodiscard]] llvm::Function *task_entry( compile::generate_code_state &state,
 		                                          ASTNodeStatementFunctionUser const &adapter,
 		                                          llvm::StructType *block_type ) {

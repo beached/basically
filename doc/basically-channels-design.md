@@ -1,6 +1,6 @@
 # Basically: Channels between tasks
 
-**Module:** `std.channel` (`lib/std/channel.bas` and `runtime/basically_tasks.cpp`)  
+**Module:** `std.channel` (`lib/std/channel.bas` and `lib/std/task_runtime.bas`)  
 **Status:** steps 1 to 7 of [section 9](#9-implementation-steps-and-tests) are complete: `std.channel` is built, tested under Release/TSan/ASan, benchmarked, and documented in [tasks.md](tasks.md#channels).
 
 ## 1. Overview
@@ -296,7 +296,7 @@ The last receiver takes the queued values out one at a time, and destroys each o
 * The queue records the representation once for each channel. The runtime does not execute arbitrary type-specific code while synchronized. The library/compiler destroys remaining payloads according to their type, outside the mutex.
 * The ends are classes with a `Handle`, `unsafe sendable`, whose copy constructor and destructor count them. Their unsafe sendability is justified by synchronized bookkeeping, and their type parameter still has to meet the language's sendability restrictions.
 * A constant cannot use a channel.
-* A program that uses channels is linked with `basically_runtime`, and `--certain-violation` does not take a channel call as sure to return.
+* `--certain-violation` does not take a channel call as sure to return.
 
 ## 7. Interaction with views and shared data
 
@@ -321,7 +321,7 @@ General scoped borrowing tasks are another independent extension. Such tasks mus
 
 ## 9. Implementation steps and tests
 
-1. Waits in the runtime: unified wait registration, task wait migration, current task's token, worker compensation, and conservative deadlock detection.  **Done.**  The deadlock check is turned on by a call that the compiler puts at the start of `main`, in programs that use tasks.  Until channels exist no program can deadlock this way, so `tests/runtime/task_waits.cpp` tests the waits from C++, and tests of whole programs come with step 2
+1. Waits in the runtime (then C++, since 2026-12-29 `lib/std/task_runtime.bas`, and its C++ tests are `tests/task_waits/waits.bas`): unified wait registration, task wait migration, current task's token, worker compensation, and conservative deadlock detection.  **Done.**  The deadlock check is turned on by a call that the compiler puts at the start of `main`, in programs that use tasks.  Until channels exist no program can deadlock this way, so `tests/runtime/task_waits.cpp` tests the waits from C++, and tests of whole programs come with step 2
 2. Channel control block, endpoint lifetime, closure, and bounded ring implementation with boxed payloads.  **Done.**  The ring copies slots of a given size and alignment, so a box is a slot of one pointer, and inline values need nothing more from the runtime.  Tested from C++ by `tests/runtime/task_waits.cpp`
 3. Compiler internal ownership-transfer operations and the inline representation, using the 256-byte/16-byte initial limits.  **Done.**  Tested by `tests/channels.cmake`, with a library of its own until `std.channel` exists
 4. Implement `lib/std/channel.bas` and integrate the compiler's sendability and non-escaping borrow restrictions.  **Done.**  `open` requires `std.refl.sendable( T )`, which already refuses views.  Tested by `tests/programs/*channel*.bas`

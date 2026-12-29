@@ -20,7 +20,7 @@ include( cmake/test_compiler_options.cmake )
 if( BASICALLY_ARCH_FLAGS )
 	add_compile_options( ${BASICALLY_ARCH_FLAGS} )
 endif()
-# The runtime library and utf8proc become part of programs, so they probe large
+# utf8proc becomes part of programs, so it probes large
 # stack frames as the programs' own functions do
 set( BASICALLY_PROGRAM_C_FLAGS "" )
 if( NOT MSVC )
@@ -33,7 +33,6 @@ if( NOT MSVC )
 	endif()
 endif()
 add_subdirectory( extern )
-add_subdirectory( runtime )
 add_subdirectory( tests/ffi )
 
 if( BASICALLY_STATIC_LIBS )
@@ -148,35 +147,16 @@ else()
 	                                  AllTargetsCodeGens AllTargetsAsmParsers AllTargetsDescs
 	                                  AllTargetsInfos )
 endif()
-# The C++ library the runtime library needs, which cc does not link with by
-# itself
-if( "c++" IN_LIST CMAKE_CXX_IMPLICIT_LINK_LIBRARIES )
-	set( basically_cxx_library "-lc++" )
-else()
-	set( basically_cxx_library "-lstdc++" )
-endif()
-# The sanitized runtime libraries, when they are built; see runtime/CMakeLists.txt
-set( basically_asan_runtime "" )
-set( basically_tsan_runtime "" )
-if( TARGET basically_runtime_asan )
-	set( basically_asan_runtime "$<TARGET_FILE:basically_runtime_asan>" )
-	set( basically_tsan_runtime "$<TARGET_FILE:basically_runtime_tsan>" )
-endif()
 # Where the files that come with the compiler are when it runs from the build
 # directory.  Installed, it finds them from where it is; see install.cpp
 set( BASICALLY_DEFAULT_PRELUDE_DIR "${CMAKE_SOURCE_DIR}/lib/prelude" CACHE PATH
      "The prelude of a compiler that is not installed.  The std libraries are in std beside it" )
 get_filename_component( basically_prelude_dir "${BASICALLY_DEFAULT_PRELUDE_DIR}" ABSOLUTE )
 file( GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/basically_build_paths.h" CONTENT
-"#define BASICALLY_BUILD_ASAN_RUNTIME R\"(${basically_asan_runtime})\"
-#define BASICALLY_BUILD_TSAN_RUNTIME R\"(${basically_tsan_runtime})\"
-#define BASICALLY_BUILD_UTF8PROC_DIR R\"($<TARGET_FILE_DIR:basically_utf8proc>)\"
-#define BASICALLY_BUILD_RUNTIME_DIR R\"($<TARGET_FILE_DIR:basically_runtime>)\"
+"#define BASICALLY_BUILD_UTF8PROC_DIR R\"($<TARGET_FILE_DIR:basically_utf8proc>)\"
 #define BASICALLY_BUILD_STATIC_UTF8PROC R\"($<TARGET_FILE:basically_utf8proc_static>)\"
-#define BASICALLY_BUILD_STATIC_RUNTIME R\"($<TARGET_FILE:basically_runtime_static>)\"
 #define BASICALLY_BUILD_PRELUDE R\"(${basically_prelude_dir})\"
 #define BASICALLY_BUILD_LIBRARIES R\"(${CMAKE_SOURCE_DIR}/lib/libraries)\"
-#define BASICALLY_CXX_LIBRARY R\"(${basically_cxx_library})\"
 " )
 target_include_directories( ${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated" )
 target_link_libraries( ${PROJECT_NAME} PRIVATE
@@ -263,13 +243,8 @@ endif()
 # bin/basically and lib/basically, which can be moved together.  The compiler
 # looks for the files by these names, so they are not GNUInstallDirs'
 install( TARGETS ${PROJECT_NAME} RUNTIME DESTINATION bin )
-install( TARGETS basically_utf8proc basically_runtime LIBRARY DESTINATION lib/basically )
+install( TARGETS basically_utf8proc LIBRARY DESTINATION lib/basically )
 install( FILES "$<TARGET_FILE:basically_utf8proc_static>" DESTINATION lib/basically RENAME libutf8proc.a )
-install( FILES "$<TARGET_FILE:basically_runtime_static>" DESTINATION lib/basically RENAME libbasically_runtime.a )
-if( TARGET basically_runtime_asan )
-	install( FILES "$<TARGET_FILE:basically_runtime_asan>" DESTINATION lib/basically RENAME libbasically_runtime_asan.a )
-	install( FILES "$<TARGET_FILE:basically_runtime_tsan>" DESTINATION lib/basically RENAME libbasically_runtime_tsan.a )
-endif()
 install( FILES LICENSE DESTINATION lib/basically )
 install( DIRECTORY lib/prelude lib/std DESTINATION lib/basically FILES_MATCHING PATTERN "*.bas" PATTERN "prelude.txt" )
 install( FILES readme.md LICENSE DESTINATION share/doc/basically )
@@ -296,6 +271,11 @@ include( CPack )
 # says what to expect, see tests/run_program.cmake.  Those that run are also
 # compiled with -O2 into executables, as native.name
 enable_testing( )
+# The sanitized programs are linked by clang, so their tests need it
+set( basically_has_sanitizers OFF )
+if( CMAKE_CXX_COMPILER_ID MATCHES "Clang" )
+	set( basically_has_sanitizers ON )
+endif()
 find_program( LLI_EXECUTABLE lli HINTS "${LLVM_TOOLS_BINARY_DIR}" REQUIRED )
 file( GLOB PROGRAM_TESTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/tests/programs/*.bas"
       "${CMAKE_SOURCE_DIR}/tests/libraries/*.bas" )
@@ -312,7 +292,6 @@ foreach( test_source ${PROGRAM_TESTS} )
 		                  "-DCOMPILER=$<TARGET_FILE:${PROJECT_NAME}>"
 		                  "-DLLI=${LLI_EXECUTABLE}"
 		                  "-DUTF8PROC=$<TARGET_FILE:basically_utf8proc>"
-		                  "-DRUNTIME=$<TARGET_FILE:basically_runtime>"
 		                  "-DTEST_LIB=$<TARGET_FILE:basically_test_abi>"
 		                  "-DSOURCE=${test_source}"
 		                  "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests"
@@ -334,7 +313,7 @@ endforeach( )
 
 # --sanitize: what each sanitizer has to report, and that the programs that use
 # tasks, channels and signals have nothing for either to report
-if( TARGET basically_runtime_asan )
+if( basically_has_sanitizers )
 	file( GLOB CONCURRENT_TESTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/tests/programs/task*.bas"
 	      "${CMAKE_SOURCE_DIR}/tests/programs/channel*.bas" "${CMAKE_SOURCE_DIR}/tests/programs/signal*.bas" )
 	function( add_sanitizer_test test_name sanitizer test_source )
@@ -403,29 +382,46 @@ add_test( NAME ffi.export
                   "-DCC=${CMAKE_C_COMPILER}"
                   "-DCXX=${CMAKE_CXX_COMPILER}"
                   -P "${CMAKE_SOURCE_DIR}/tests/ffi/export.cmake" )
-# The runtime library's waits and channels, from C++
-find_package( Threads REQUIRED )
-add_executable( basically_task_waits_test tests/runtime/task_waits.cpp )
-target_include_directories( basically_task_waits_test PRIVATE "${CMAKE_SOURCE_DIR}/runtime" )
-target_compile_features( basically_task_waits_test PRIVATE cxx_std_20 )
-target_link_libraries( basically_task_waits_test PRIVATE Threads::Threads )
-foreach( wait_case main_alone task_blocked many_blocked detached_blocked queued_task_wakes queued_task_counts
-         time_limit token_deadline cancelled_from_outside drop_cancels_wait inline_task_token
-         channel_order channel_no_receivers channel_copied_senders channel_time_limits
-         channel_cancelled channel_drop_cancels channel_many channel_large_slots
-         channel_woken_receiver_cancelled channel_woken_sender_cancelled
-         channel_unpublished_value channel_unfreed_slot channel_receivers_released
-         channel_consumer_blocked channel_sender_blocked channels_crossed_blocked )
-	add_test( NAME runtime.task_waits.${wait_case}
-	          COMMAND basically_task_waits_test ${wait_case} )
-	if( wait_case MATCHES "_blocked$|^main_alone$" )
-		set( wait_output "deadlock detected" )
-	else()
-		set( wait_output "ok" )
+# The waits for tasks and channels that the classes do not give all of, see
+# tests/task_waits/waits.bas.  Built once, then run for each case
+set( wait_cases main_alone task_blocked many_blocked detached_blocked queued_task_wakes queued_task_counts
+     time_limit token_deadline cancelled_from_outside drop_cancels_wait inline_task_token
+     channel_order channel_no_receivers channel_copied_senders channel_time_limits
+     channel_cancelled channel_drop_cancels channel_many channel_large_slots
+     channel_woken_receiver_cancelled channel_woken_sender_cancelled
+     channel_unpublished_value channel_unfreed_slot channel_receivers_released
+     channel_consumer_blocked channel_sender_blocked channels_crossed_blocked )
+set( wait_builds plain )
+if( basically_has_sanitizers )
+	list( APPEND wait_builds tsan asan )
+endif()
+foreach( wait_build ${wait_builds} )
+	set( wait_prefix task_waits )
+	set( wait_flags "" )
+	if( wait_build STREQUAL "tsan" )
+		set( wait_prefix tsan.task_waits )
+		set( wait_flags --sanitize=thread )
+	elseif( wait_build STREQUAL "asan" )
+		set( wait_prefix asan.task_waits )
+		set( wait_flags --sanitize=address )
 	endif()
-	set_tests_properties( runtime.task_waits.${wait_case} PROPERTIES
-	                      PASS_REGULAR_EXPRESSION "${wait_output}" TIMEOUT 60 )
+	set( wait_program "${CMAKE_CURRENT_BINARY_DIR}/tests/task_waits/${wait_build}" )
+	add_test( NAME ${wait_prefix}.build
+	          COMMAND ${PROJECT_NAME} --allow-reserved -O2 ${wait_flags} -o "${wait_program}"
+	                  "${CMAKE_SOURCE_DIR}/tests/task_waits/waits.bas" )
+	set_tests_properties( ${wait_prefix}.build PROPERTIES FIXTURES_SETUP ${wait_prefix} )
+	foreach( wait_case ${wait_cases} )
+		set( deadlock OFF )
+		if( wait_case MATCHES "_blocked$|^main_alone$" )
+			set( deadlock ON )
+		endif()
+		add_test( NAME ${wait_prefix}.${wait_case}
+		          COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=${wait_program}" "-DCASE=${wait_case}" "-DDEADLOCK=${deadlock}"
+		                  -P "${CMAKE_SOURCE_DIR}/tests/task_waits.cmake" )
+		set_tests_properties( ${wait_prefix}.${wait_case} PROPERTIES FIXTURES_REQUIRED ${wait_prefix} TIMEOUT 60 )
+	endforeach()
 endforeach()
+file( MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tests/task_waits" )
 # How the compiler moves values in and out of channels
 add_test( NAME channels.intrinsics
           COMMAND "${CMAKE_COMMAND}"
@@ -451,8 +447,7 @@ add_test( NAME word_slots
                   "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/word_slots"
                   "-DLLI=${LLI_EXECUTABLE}"
                   "-DUTF8PROC=$<TARGET_FILE:basically_utf8proc>"
-                  "-DRUNTIME=$<TARGET_FILE:basically_runtime>"
-                  "-DSANITIZE=$<TARGET_EXISTS:basically_runtime_tsan>"
+                  "-DSANITIZE=${basically_has_sanitizers}"
                   -P "${CMAKE_SOURCE_DIR}/tests/word_slots.cmake" )
 # The compiler's output modes and targets
 add_test( NAME driver
@@ -475,10 +470,5 @@ add_test( NAME install
                   "-DCONFIG=$<CONFIG>"
                   "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/install"
                   -P "${CMAKE_SOURCE_DIR}/tests/install.cmake" )
-# The tests' programs need utf8proc, the runtime library and the test library
-# built before they run
-if( TARGET basically_runtime_asan )
-	add_dependencies( ${PROJECT_NAME} basically_runtime_asan basically_runtime_tsan )
-endif()
-add_dependencies( ${PROJECT_NAME} basically_utf8proc basically_runtime basically_utf8proc_static
-                  basically_runtime_static basically_test_abi )
+# The tests' programs need utf8proc and the test library built before they run
+add_dependencies( ${PROJECT_NAME} basically_utf8proc basically_utf8proc_static basically_test_abi )
