@@ -230,6 +230,9 @@ namespace daw::basically::check {
 		ast::ASTNodeStatementFunctionUser const *main = nullptr;
 		/// EXPORT FUNCTIONs of this compilation unit, in declaration order
 		std::vector<ast::ASTNodeStatementFunctionUser const *> exported_functions{ };
+		/// The standard library's functions that have a C name the compiler calls,
+		/// such as basically_task_new.  Each is made only where it is called
+		std::vector<ast::ASTNodeStatementFunctionUser const *> runtime_functions{ };
 		/// Exported LAYOUT C / LAYOUT UNION classes and ENUMs, in dependency
 		/// order (explicit EXPORT types plus those referenced by exported functions)
 		std::vector<TypePtr> exported_types{ };

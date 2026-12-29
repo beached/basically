@@ -225,6 +225,43 @@ namespace daw::basically::compile {
 			state.debug_end_function( );
 		}
 
+		/// A program that uses tasks or channels, unlike a library, has them stop it
+		/// when all its threads wait for each other
+		void detect_deadlocks( generate_code_state &state ) {
+			auto const uses = std::any_of( state.module->begin( ), state.module->end( ), []( llvm::Function const &f ) {
+				return f.getName( ).starts_with( "basically_task_" ) or f.getName( ).starts_with( "basically_channel_" );
+			} );
+			auto *entry = state.module->getFunction( "main" );
+			if( not uses or not entry or entry->isDeclaration( ) ) {
+				return;
+			}
+			auto detect = state.module->getOrInsertFunction(
+			  "basically_deadlocks_detect", llvm::FunctionType::get( llvm::Type::getVoidTy( state.ctx ), false ) );
+			auto at = llvm::IRBuilder<>( &*entry->getEntryBlock( ).getFirstNonPHIOrDbgOrAlloca( ) );
+			at.CreateCall( detect );
+		}
+
+		/// Defines, from the standard library, each function that is called by its C
+		/// name.  It is internal, so it does not clash with a library that has one
+		/// of that name
+		void define_runtime_functions( generate_code_state &state, check::program const &prog ) {
+			for( auto const *f : prog.runtime_functions ) {
+				auto *called = state.module->getFunction( f->export_name );
+				if( not called or not called->isDeclaration( ) ) {
+					continue;
+				}
+				called->setName( "" );
+				ast::generate_export_wrapper( state, *f );
+				auto *made = state.module->getFunction( f->export_name );
+				made->setLinkage( llvm::Function::InternalLinkage );
+				made->setDLLStorageClass( llvm::GlobalValue::DefaultStorageClass );
+				daw_fail_if( made->getFunctionType( ) != called->getFunctionType( ),
+				             std::format( "{} is not declared as it is called", f->export_name ) );
+				called->replaceAllUsesWith( made );
+				called->eraseFromParent( );
+			}
+		}
+
 		/// Removes the functions that main never reaches, such as the parts of the
 		/// prelude the program does not use.  What they use, such as utf8proc, is
 		/// then not needed to run it
@@ -849,11 +886,13 @@ namespace daw::basically::compile {
 			if( prog.main ) {
 				generate_c_main( state, *prog.main );
 				roots.push_back( "main" );
+				detect_deadlocks( state );
 			}
 			for( auto const *f : prog.exported_functions ) {
 				ast::generate_export_wrapper( state, *f );
 				roots.push_back( f->export_name );
 			}
+			define_runtime_functions( state, prog );
 			remove_unused_functions( *state.module, roots );
 			for( auto const &[fn, why] : state.unsupported ) {
 				if( std::any_of( state.module->begin( ), state.module->end( ),
@@ -862,6 +901,7 @@ namespace daw::basically::compile {
 				}
 			}
 		} else {
+			define_runtime_functions( state, prog );
 			// A library keeps every function, so the program's own must all be
 			// supported.  The prelude's that are not give a precondition violation
 			for( auto const &[fn, why] : state.unsupported ) {
@@ -886,19 +926,13 @@ namespace daw::basically::compile {
 				break;
 			}
 		}
-		// Tasks and channels call the runtime library.  A program that uses them,
-		// unlike a library, has it stop when all its threads wait for each other
+		// Those of tasks and channels that are not written in Basically are in the
+		// runtime library
 		for( auto const &f : *state.module ) {
 			if( f.isDeclaration( ) and ( f.getName( ).starts_with( "basically_task_" ) or
-			                             f.getName( ).starts_with( "basically_channel_" ) ) ) {
+			                             f.getName( ).starts_with( "basically_channel_" ) or
+			                             f.getName( ) == "basically_deadlocks_detect" ) ) {
 				libraries.insert( "basically_runtime" );
-				if( auto *entry = state.module->getFunction( "main" ); entry and not entry->isDeclaration( ) ) {
-					auto detect = state.module->getOrInsertFunction(
-					  "basically_deadlocks_detect",
-					  llvm::FunctionType::get( llvm::Type::getVoidTy( state.ctx ), false ) );
-					auto at = llvm::IRBuilder<>( &*entry->getEntryBlock( ).getFirstNonPHIOrDbgOrAlloca( ) );
-					at.CreateCall( detect );
-				}
 				break;
 			}
 		}

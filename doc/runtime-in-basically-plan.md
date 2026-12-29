@@ -132,6 +132,12 @@ For Windows later: [MSVC's STL](https://devblogs.microsoft.com/cppblog/cpp20s-ex
 
 Add an internal `lib/std/__sync.bas` with the thread, mutex and condition variable types of section 1, over OS threads and synchronization (`pthread_create`, `pthread_detach`, `pthread_mutex_*`, `pthread_cond_*` with `CLOCK_MONOTONIC`, `sysconf(_SC_NPROCESSORS_ONLN)` on POSIX; `CreateThread`, `SRWLOCK`, `CONDITION_VARIABLE` on Windows), then port in four testable steps:
 
+**Compiler preparation:**
+* (done) The compiler calls some runtime functions by their C names, such as `basically_task_new`. A standard library function written `export function ... alias "basically_..."` now takes such a call over, and is internal to the program. So the compiler's calls move to Basically, and back, along with the library code.
+* (to do) A task is run through a C function pointer that the compiler makes, and Basically cannot call one yet. It needs an intrinsic that does.
+
+Tasks, tokens, channels and deadlock detection share their structures, so steps 6 to 8 switch over together.
+
 6. **Channels (`basically_channel_*`, 13 functions) → `lib/std/channel.bas`**
    * Port the Vyukov lock-free MPMC ring directly as generic Basically code using Phase 2 atomics and per-channel slow-path mutex/CVs.
    * Specializing the ring on `T` eliminates cross-TU `memcpy` for `16`/`24`/`32`-byte descriptors (`String`, dynamic arrays) and shrinks compiler channel intrinsics to typed move/placement helpers.

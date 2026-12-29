@@ -1430,6 +1430,13 @@ namespace daw::basically::check::detail {
 				}
 				prog.exported_constants.push_back( k );
 			} else if( auto *f = dynamic_cast<ASTNodeStatementFunctionUser *>( item.get( ) ); f and f->is_exported ) {
+				if( ast::is_system( f->file ) and f->export_name.starts_with( "basically_" ) ) {
+					auto const here = impl::location_scope( f->line, f->file );
+					fail_if( prog.throws.contains( f ) and not prog.throws.at( f ).empty( ),
+					         std::format( "EXPORT FUNCTION {} can throw", f->name ) );
+					prog.runtime_functions.push_back( f );
+					continue;
+				}
 				if( options->files->is_library( f->file ) or ast::is_system( f->file ) ) {
 					continue;
 				}
