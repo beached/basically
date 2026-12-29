@@ -166,6 +166,7 @@ endclass
 * A constructor checks it when it returns.  One that throws is not checked, as the object is never made
 * A destructor does not check it, when it is entered or left, at any `-O` level.  It can leave the invariant false, as no code outside can see the object afterwards
 * A public method that changes the object checks it when a call from outside the class is left, whether it returns or an error leaves it, after its `finally` blocks and destructors have run.  Making a `MutableView` of a member counts as changing the object
+* Copying `self`, passing it as an argument and swapping it check it first, also inside the class and its lambdas, e.g. `return self`, `throw self`, `var saved = self` or `store( self )`.  What gets it can see it, or keep a copy, after `self` is repaired
 * A call that a method makes on its own object, such as `set_low( value )` above, is inside the class: nothing is checked or assumed.  A call on another object, also of the same class, is from outside
 * Code outside the class assumes it: after a constructor or a method that changes the object returns, and on entry to a public method that is called from outside.  Calls inside the class assume nothing
 * With `-O0`, `--check-std-post` or `-fhardened`, entry from outside checks the invariant and does not assume it, so that an object broken in a way that was not checked, such as by `unsafe` code, stops the program

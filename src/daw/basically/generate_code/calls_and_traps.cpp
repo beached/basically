@@ -225,6 +225,8 @@ namespace daw::basically::compile {
 		for( std::size_t n = 0; n < f.params.size( ); ++n ) {
 			auto const &param = *f.params[n];
 			auto const &arg = argument( n );
+			// What it is given to can see it, or keep a copy
+			check_self_value( arg );
 			if( param.is_mutable ) {
 				// The checking pass made sure the argument is assignable
 				values.push_back( address_of( arg ) );

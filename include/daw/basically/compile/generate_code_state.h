@@ -676,6 +676,9 @@ namespace daw::basically::compile {
 		/// (assume == true) for object me of class cls.
 		void emit_invariants( ast::ASTNodeStatementClass const &cls, llvm::Value *me, bool assume,
 		                      bool is_caller = false );
+		/// When e is self, checks its Invariant, as what e is used by can see the
+		/// object, or keep a copy of it
+		void check_self_value( ast::ASTNodeExpression const &e );
 		/// Evaluates old( expr ) values for Post contracts (at callee entry when
 		/// arguments is null, or on the caller side before the call).
 		[[nodiscard]] std::vector<std::pair<ast::ASTNodeExpressionFunctionCall const *, llvm::Value *>>
