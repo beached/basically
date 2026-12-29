@@ -1136,6 +1136,109 @@ namespace daw::basically::ast {
 			}
 		}
 
+		/// Whether a channel keeps a T in its slots.  A larger one, one that needs
+		/// more alignment, or one whose move can copy what it captures, is on the
+		/// heap, and the slot holds where it is.  As for errors
+		[[nodiscard]] bool is_inline_message( compile::generate_code_state &state, check::TypePtr t ) {
+			auto const size = state.module->getDataLayout( ).getTypeAllocSize( state.llvm_type( t ) ).getFixedValue( );
+			return size <= 256U and state.type_align( t ) <= 16U and not state.holds_captures( t );
+		}
+
+		/// Moves a value of any type, so that src is not destroyed
+		void move_value( compile::generate_code_state &state, check::TypePtr t, llvm::Value *dest, llvm::Value *src ) {
+			if( check::is_object( t ) ) {
+				state.move_object( t, dest, src );
+			} else {
+				state.builder.CreateStore( state.builder.CreateLoad( state.llvm_type( t ), src ), dest );
+			}
+		}
+
+		/// channel_new, channel_send, channel_receive and channel_discard.  A value
+		/// goes in from, and comes out to, a __Maybe, which says whether it is
+		/// there, so that it is destroyed exactly when it is
+		void generate_channel( compile::generate_code_state &state, ASTNodeStatementFunction const &f,
+		                       std::string_view name ) {
+			auto &b = state.builder;
+			auto *ptr = b.getPtrTy( );
+			auto *i64 = b.getInt64Ty( );
+			bool const is_new = name == "channel_new";
+			auto const &held_param = *f.params[is_new ? 0 : 1];
+			auto const &ci = state.class_info( held_param.checked_type );
+			auto const t = ci.maybe->checked_type;
+			auto const inline_value = is_inline_message( state, t );
+			auto const size = state.module->getDataLayout( ).getTypeAllocSize( state.llvm_type( t ) ).getFixedValue( );
+			auto argument = [&]( std::size_t n, llvm::Type *type ) {
+				return b.CreateLoad( type, state.storage.at( f.params[n].get( ) ) );
+			};
+			if( is_new ) {
+				auto const pointer = state.module->getDataLayout( ).getPointerSize( );
+				auto make = state.module->getOrInsertFunction( "basically_channel_new",
+				                                               llvm::FunctionType::get( ptr, { i64, i64, i64 }, false ) );
+				// An empty type still takes a slot
+				b.CreateRet( b.CreateCall(
+				  make, { argument( 1, i64 ), b.getInt64( inline_value ? std::max<std::uint64_t>( size, 1 ) : pointer ),
+				          b.getInt64( inline_value ? state.type_align( t ) : pointer ) } ) );
+				return;
+			}
+			bool const sends = name == "channel_send";
+			bool const discards = name == "channel_discard";
+			auto *channel = argument( 0, ptr );
+			auto *held = state.storage.at( &held_param );
+			auto *value = state.member_address( held, ci.maybe );
+			auto *present = state.member_address( held, ci.present );
+			// What the runtime copies a slot from, or to
+			llvm::Value *slot = value;
+			llvm::Value *box = nullptr;
+			if( not inline_value ) {
+				slot = state.create_local( ptr, "channel.slot" );
+				if( sends ) {
+					box = state.capture_storage( t );
+					move_value( state, t, box, value );
+					b.CreateStore( box, slot );
+				}
+			} else if( size == 0 ) {
+				slot = state.create_local( b.getInt8Ty( ), "channel.empty" );
+				b.CreateStore( b.getInt8( 0 ), slot );
+			}
+			auto *result_type = discards ? static_cast<llvm::Type *>( b.getInt1Ty( ) ) : i64;
+			auto types = std::vector<llvm::Type *>{ ptr, ptr };
+			auto args = std::vector<llvm::Value *>{ channel, slot };
+			if( not discards ) {
+				types.insert( types.end( ), { ptr, i64 } );
+				args.insert( args.end( ), { argument( 2, ptr ), argument( 3, i64 ) } );
+			}
+			auto const runtime_name = std::string( "basically_" ) + std::string( name );
+			auto callee = state.module->getOrInsertFunction( runtime_name,
+			                                                 llvm::FunctionType::get( result_type, types, false ) );
+			auto *result = b.CreateCall( callee, args );
+			if( discards ) {
+				result->addRetAttr( llvm::Attribute::ZExt );
+			}
+			auto *done = discards ? static_cast<llvm::Value *>( result ) : b.CreateIsNull( result );
+			auto *func = b.GetInsertBlock( )->getParent( );
+			auto *moved = llvm::BasicBlock::Create( state.ctx, "moved", func );
+			auto *kept = llvm::BasicBlock::Create( state.ctx, "kept", func );
+			auto *end = llvm::BasicBlock::Create( state.ctx, "end", func );
+			b.CreateCondBr( done, moved, kept );
+			b.SetInsertPoint( moved );
+			if( not sends and not inline_value ) {
+				auto *taken = b.CreateLoad( ptr, slot );
+				move_value( state, t, value, taken );
+				state.free_boxed( taken );
+			}
+			// A value that was sent is the channel's
+			b.CreateStore( b.getInt1( not sends ), present );
+			b.CreateBr( end );
+			b.SetInsertPoint( kept );
+			if( box ) {
+				move_value( state, t, value, box );
+				state.free_boxed( box );
+			}
+			b.CreateBr( end );
+			b.SetInsertPoint( end );
+			b.CreateRet( result );
+		}
+
 	} // namespace
 
 	/// The body of a DECLAREd INTRINSIC.  The checking pass has checked its
@@ -1147,8 +1250,9 @@ namespace daw::basically::ast {
 		std::string_view const name = f.intrinsic;
 		if( state.evaluating and ( name == "write_line" or name == "write_units" or name == "syscall" or
 		                           name == "asm" or name == "array_address" or name == "task_new" or
-		                           name == "task_take" ) ) {
-			state.forbidden( name == "task_new" or name == "task_take" ? std::string( "it uses a task" )
+		                           name == "task_take" or name.starts_with( "channel_" ) ) ) {
+			state.forbidden( name.starts_with( "channel_" ) ? std::string( "it uses a channel" )
+			                 : name == "task_new" or name == "task_take" ? std::string( "it uses a task" )
 			                 : name == "syscall" ? std::string( "it makes a system call" )
 			                 : name == "asm"   ? std::string( "it runs assembly" )
 			                 : name == "array_address"
@@ -1328,6 +1432,10 @@ namespace daw::basically::ast {
 		}
 		if( name == "task_take" ) {
 			generate_task_take( state, dynamic_cast<ASTNodeStatementFunctionUser const &>( f ) );
+			return;
+		}
+		if( name.starts_with( "channel_" ) ) {
+			generate_channel( state, f, name );
 			return;
 		}
 		if( name == "has_boxed" ) {

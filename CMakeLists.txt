@@ -354,6 +354,35 @@ add_test( NAME ffi.export
                   "-DCC=${CMAKE_C_COMPILER}"
                   "-DCXX=${CMAKE_CXX_COMPILER}"
                   -P "${CMAKE_SOURCE_DIR}/tests/ffi/export.cmake" )
+# The runtime library's waits and channels, from C++
+find_package( Threads REQUIRED )
+add_executable( basically_task_waits_test tests/runtime/task_waits.cpp )
+target_include_directories( basically_task_waits_test PRIVATE "${CMAKE_SOURCE_DIR}/runtime" )
+target_compile_features( basically_task_waits_test PRIVATE cxx_std_20 )
+target_link_libraries( basically_task_waits_test PRIVATE Threads::Threads )
+foreach( wait_case main_alone task_blocked many_blocked detached_blocked queued_task_wakes queued_task_counts
+         time_limit token_deadline cancelled_from_outside drop_cancels_wait inline_task_token
+         channel_order channel_no_receivers channel_copied_senders channel_time_limits
+         channel_cancelled channel_drop_cancels channel_many channel_large_slots
+         channel_consumer_blocked channel_sender_blocked channels_crossed_blocked )
+	add_test( NAME runtime.task_waits.${wait_case}
+	          COMMAND basically_task_waits_test ${wait_case} )
+	if( wait_case MATCHES "_blocked$|^main_alone$" )
+		set( wait_output "deadlock detected" )
+	else()
+		set( wait_output "ok" )
+	endif()
+	set_tests_properties( runtime.task_waits.${wait_case} PROPERTIES
+	                      PASS_REGULAR_EXPRESSION "${wait_output}" TIMEOUT 60 )
+endforeach()
+# How the compiler moves values in and out of channels
+add_test( NAME channels.intrinsics
+          COMMAND "${CMAKE_COMMAND}"
+                  "-DCOMPILER=$<TARGET_FILE:${PROJECT_NAME}>"
+                  "-DLIBRARY_DIR=${CMAKE_SOURCE_DIR}/lib"
+                  "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}/tests/channels"
+                  "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/channels"
+                  -P "${CMAKE_SOURCE_DIR}/tests/channels.cmake" )
 # The compiler's output modes and targets
 add_test( NAME driver
           COMMAND "${CMAKE_COMMAND}"

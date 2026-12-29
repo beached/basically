@@ -835,6 +835,32 @@ namespace daw::basically::check::detail {
 			f.params[0]->callback_adapter = adapter;
 			return;
 		}
+		if( name.starts_with( "channel_" ) ) {
+			fail_if( not ast::is_system( f.file ), describe + " is only for standard libraries" );
+			auto const is_new = name == "channel_new";
+			auto const is_discard = name == "channel_discard";
+			fail_if( not is_new and not is_discard and name != "channel_send" and name != "channel_receive",
+			         describe + " is not an intrinsic" );
+			auto const held = is_new ? 0U : 1U;
+			auto const *ci = f.params.size( ) > held ? class_of( f.params[held]->checked_type ) : nullptr;
+			fail_if( not ci or not ci->maybe or not f.params[held]->is_mutable,
+			         describe + " needs a MUTABLE __Maybe" );
+			if( is_new ) {
+				fail_if( f.params.size( ) != 2 or f.params[1]->checked_type != int64 or
+				           not is_handle( f.checked_result_type ),
+				         describe + " takes a MUTABLE __Maybe and an Int64, and gives a Handle" );
+			} else if( is_discard ) {
+				fail_if( f.params.size( ) != 2 or not is_handle( f.params[0]->checked_type ) or
+				           f.checked_result_type != prog.types.get( "Boolean" ),
+				         describe + " takes a Handle and a MUTABLE __Maybe, and gives a Boolean" );
+			} else {
+				fail_if( f.params.size( ) != 4 or not is_handle( f.params[0]->checked_type ) or
+				           not is_handle( f.params[2]->checked_type ) or f.params[3]->checked_type != int64 or
+				           f.checked_result_type != int64,
+				         describe + " takes a Handle, a MUTABLE __Maybe, a Handle and an Int64, and gives an Int64" );
+			}
+			return;
+		}
 		if( name == "task_take" ) {
 			auto const *ci = f.params.size( ) == 1 ? class_of( f.params[0]->checked_type ) : nullptr;
 			fail_if( not ci or ci->decl->type_bindings.size( ) != 1 or ci->members.size( ) != 1 or

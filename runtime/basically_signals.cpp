@@ -321,6 +321,7 @@ BASICALLY_EXPORT void *basically_signal_subscribe( std::int64_t signals, bool ov
 	}
 	if( token ) {
 		basically_token_retain( token );
+		basically_runtime::cancelled_externally( token );
 	}
 	r.subscriptions.push_back( result );
 	*status = static_cast<std::int64_t>( subscribe_status::ok );

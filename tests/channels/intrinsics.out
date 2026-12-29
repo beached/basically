@@ -1,0 +1,21 @@
+discarded=1
+int=1
+discarded=1
+bool=true
+discarded=1
+string=a long heap string 1
+discarded=1
+array=x,a long heap string in an array
+discarded=1
+large=100,139,a long heap string, number 100
+discarded=1
+aligned=7
+discarded=1
+empty done
+destroy 2
+discarded=1
+destroy 3
+owned=1
+destroy 1
+discarded=1
+lambda=6

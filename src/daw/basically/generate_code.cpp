@@ -885,10 +885,19 @@ namespace daw::basically::compile {
 				break;
 			}
 		}
-		// Tasks call the runtime library
+		// Tasks and channels call the runtime library.  A program that uses them,
+		// unlike a library, has it stop when all its threads wait for each other
 		for( auto const &f : *state.module ) {
-			if( f.isDeclaration( ) and f.getName( ).starts_with( "basically_task_" ) ) {
+			if( f.isDeclaration( ) and ( f.getName( ).starts_with( "basically_task_" ) or
+			                             f.getName( ).starts_with( "basically_channel_" ) ) ) {
 				libraries.insert( "basically_runtime" );
+				if( auto *entry = state.module->getFunction( "main" ); entry and not entry->isDeclaration( ) ) {
+					auto detect = state.module->getOrInsertFunction(
+					  "basically_deadlocks_detect",
+					  llvm::FunctionType::get( llvm::Type::getVoidTy( state.ctx ), false ) );
+					auto at = llvm::IRBuilder<>( &*entry->getEntryBlock( ).getFirstNonPHIOrDbgOrAlloca( ) );
+					at.CreateCall( detect );
+				}
 				break;
 			}
 		}
