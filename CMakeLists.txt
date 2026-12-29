@@ -365,6 +365,7 @@ foreach( wait_case main_alone task_blocked many_blocked detached_blocked queued_
          channel_order channel_no_receivers channel_copied_senders channel_time_limits
          channel_cancelled channel_drop_cancels channel_many channel_large_slots
          channel_woken_receiver_cancelled channel_woken_sender_cancelled
+         channel_unpublished_value channel_unfreed_slot channel_receivers_released
          channel_consumer_blocked channel_sender_blocked channels_crossed_blocked )
 	add_test( NAME runtime.task_waits.${wait_case}
 	          COMMAND basically_task_waits_test ${wait_case} )

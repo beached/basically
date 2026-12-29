@@ -272,17 +272,21 @@ The threshold avoids heap allocations for common small messages, while limiting 
 
 ### 6.4 Runtime synchronization
 
-* A channel has one mutex-protected FIFO ring, counts of senders and receivers, storage metadata and wait registration state.
-* Initially all channel and task waits use a common wait function under one runtime mutex, with a condition variable for each waiting thread. A waiting participant records what it waits for and its wake sources, including tokens and deadlines. Wait registration and predicate checking are atomic with sleeping, preventing lost wakeups.
-* Queue updates and notification of waiters occur under the synchronization protocol. A selected waiter is marked runnable/pending wake before the mutex is released. The predicates are rechecked on wake.
-* A value or a free slot wakes one waiter that can use it.  One that leaves without using it, because it was cancelled or timed out, wakes the next.  Closure wakes all on the channel, and cancellation all that watch a token.  (Waking everyone was tried first, and benchmarks showed it to be far too slow with many consumers.)
-* Register and unregister cancellation and timer notifications safely; late notifications cannot access freed waiter or channel state. A wait observing two tokens registers for both.
-* The pool is told of every such wait, so a waiting worker does not prevent queued work from running. The current task's token is recorded in a `thread_local` with scoped restoration.
-* This replaces the meeting places that task waits use now. One mutex is simple and makes global state examination exact. Splitting it is a later performance project.
+* Each channel uses a bounded lock-free MPMC FIFO ring (Vyukov sequence-numbered slots, with `2 * pos` / `2 * pos + 1` sequence encoding so capacities from 1 upward work without special cases) and cache-line-separated `enqueue_pos`, `dequeue_pos`, endpoint/reference counts, and wait state.
+* The top bit of `enqueue_pos` records receiver closure so senders commit atomically with respect to the last receiver closing; `discard` waits for any sender that already claimed a slot to finish copying its bytes before taking and destroying remaining items outside any lock.
+* Uncontended and non-blocking `send`, `receive`, `retain`, `release`, `is_closed`, and `free` operations do not acquire any mutex, except that releasing the last end of a side takes the channel's, to wake those that wait.  A brief bounded spin (when no other waiters are queued on that side) handles short handoffs before falling back to sleeping.
+* Each channel has its own mutex and two condition variables (`send_cv` and `recv_cv`) used only when a thread must sleep or wake a sleeping waiter.  A waiter counts itself in `waiting_senders` or `waiting_receivers` before it reads the slot's sequence, and the other side publishes the sequence before it reads the count, all `seq_cst`, so a fast-path sender or receiver only touches the channel's mutex and calls `notify_one()` (after releasing the mutex, avoiding lock convoying) when a waiter is actually sleeping.
+* A waiter is ready when the slot's sequence says the oldest value can be taken, or the next slot filled.  The positions alone do not say: they move before the bytes are copied, and a waiter that trusted them would spin.
+* Senders, and receivers, can finish out of order, and a later one's wake finds nothing to do while the oldest is unfinished.  So one that sends or receives also wakes the next on its own side, when that one can go on.
+* Each side counts the waiters it has notified that have not looked since (`pending_senders`, `pending_receivers`, under the channel's mutex), and notifies another only when there are more values, or free slots, than that.  A waiter lowers the count whenever it looks again.  One that is still counted looks after whoever skipped a notification, so it sees what was published.  This halves the time per message with 64 receivers.
+* A value or a free slot wakes one waiter that can use it.  One that leaves without using it, because it was cancelled or timed out, checks whether space or a value remains and wakes the next waiter.  Closure wakes all on the channel, and cancellation wakes all waiting tasks and channels.  (Waking everyone on every send/receive was tried first, and a single global scheduler mutex was tried next; both became major bottlenecks under contention and across independent channels.)
+* Only threads that actually block register in the global scheduler's intrusive waiter list (O(1) link/unlink) for cancellation and conservative deadlock detection.  Deadlock detection checks mirrored atomic pool counts (`m_queued_count`, `m_busy_count`) first in O(1) and only scans waiters when no runnable work remains; a waking channel waiter clears its `active` flag before mutating `enqueue_pos`/`dequeue_pos`, and `is_stuck` checks `ready` before `active` to prevent false positives.
+* The pool is told of every blocking wait (`begin_blocked`/`end_blocked`), with replacement OS threads spawned outside both the pool mutex and the scheduler mutex.  The current task's token is recorded in a `thread_local` with scoped restoration.
+* Lock order is strictly `scheduler::mutex` → `channel::mutex` (used only when token cancellation wakes a channel waiter); fast-path channel operations acquire neither, and slow-path channel waits never hold `channel::mutex` while registering or unregistering with the scheduler.
 
-**No user code may execute while the runtime mutex is held.** In particular, payload copy constructors, destructors, potentially allocating or throwing moves, foreign calls, user callbacks, and task joins must run outside it. Internal bounded, non-throwing relocation and bookkeeping are allowed.
+**No user code may execute while any runtime mutex is held.** In particular, payload copy constructors, destructors, potentially allocating or throwing moves, foreign calls, user callbacks, and task joins must run outside it. Internal bounded, non-throwing relocation and bookkeeping are allowed.
 
-The last receiver takes the queued values out one at a time, and destroys each outside the mutex.  Logical closure is visible before cleanup begins.  The runtime never joins a task, invokes cancellation callbacks, or calls a user-defined destructor while holding its synchronization lock.
+The last receiver takes the queued values out one at a time, and destroys each outside any mutex.  Logical closure is visible before cleanup begins.  The runtime never joins a task, invokes cancellation callbacks, or calls a user-defined destructor while holding its synchronization lock.
 
 ### 6.5 Compiler and library
 
@@ -306,7 +310,8 @@ General scoped borrowing tasks are another independent extension. Such tasks mus
 ## 8. Costs and limits
 
 * A waiting task holds an operating system thread, so many waiting tasks can mean many threads. Worker compensation avoids simple pool starvation but adds thread and stack costs. Coroutines or fibers would be a larger project.
-* Every channel operation and awaited task initially takes the same mutex. Highly contended channels can serialize even when unrelated. Measure before introducing per-channel locks or lock-free queues.
+* Independent channels do not share locks on the fast path; blocking waits still register briefly with the global scheduler mutex for cancellation and deadlock detection.
+* Each slot adds one `std::atomic<std::size_t>` sequence number alongside the payload storage.
 * The small-message path avoids a per-message queue allocation. Large or over-aligned values remain boxed.
 * Inline slot storage is reserved according to capacity; a large capacity near the threshold may consume significant memory even if usually empty. Boxed channels reserve small pointer slots but allocate live messages separately.
 * A destructor's `send` cannot propagate an error out of the destructor; in a cancelled task such a send fails if cancellation is observed before commit. Avoid relying on blocking destructor sends for mandatory protocol completion.
@@ -348,7 +353,7 @@ Run benchmarks for scalars, small descriptors, threshold-sized values, and large
 * Waiting on several channels, tasks, timers and signals at once, including atomic selection of only one successful operation.
 * Other ways to share: a `Frozen( of T )` value read by many tasks, scoped borrowing tasks, reducing, parallel scans, `Atomic`, and an actor built on channels.
 * Weak channel ends or explicit shutdown tools to help manage reference cycles.
-* Per-channel mutexes, more sophisticated scheduling, typed ring construction directly in reserved slots, and lock-free specializations only when justified by measured workloads.
+* More sophisticated scheduling (e.g., fibers/coroutines) and typed ring construction directly in reserved slots, if justified by measured workloads.
 
 ## 11. Design decisions
 

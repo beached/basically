@@ -190,24 +190,32 @@ namespace {
 
 	// A thread that waits
 	struct waiter {
-		std::condition_variable wake{ };
+		// Used for task/generic waits; channel waits use the channel's own CVs
+		std::condition_variable *wake = nullptr;
 		// What it waits for, or null when that is several things
-		void const *subject;
-		std::array<token const *, 2> tokens;
-		bool ( *ready )( void const * );
-		void const *context;
-		bool counted;
-		bool has_time_limit;
-		wait_kind kind;
-		std::uint64_t task_number;
-		bool is_main;
-		// Woken for a value or a slot of a channel, and has not yet looked
-		bool chosen = false;
+		void const *subject = nullptr;
+		std::array<token const *, 2> tokens{ };
+		bool ( *ready )( void const * ) = nullptr;
+		void const *context = nullptr;
+		bool counted = false;
+		bool has_time_limit = false;
+		wait_kind kind = wait_kind::other;
+		std::uint64_t task_number = 0;
+		bool is_main = false;
+		// Cleared before a waking channel waiter mutates queue state, so deadlock
+		// detection cannot mistake it for still stuck
+		std::atomic<bool> active{ true };
+		// Intrusive links in scheduler::waiting
+		waiter *prev = nullptr;
+		waiter *next = nullptr;
 	};
 
 	struct scheduler {
 		std::mutex mutex{ };
-		std::vector<waiter *> waiting{ };
+		waiter *waiting_head = nullptr;
+		waiter *waiting_tail = nullptr;
+		std::size_t waiting_count = 0;
+		std::size_t counted_waiting = 0;
 	};
 
 	// Never destroyed, as threads can still use it while the program exits
@@ -216,25 +224,48 @@ namespace {
 		return *result;
 	}
 
-	// With the scheduler's mutex locked, wakes what waits for subject, which looks
-	// again
-	void wake_locked( void const *subject ) {
-		for( auto *w : the_scheduler( ).waiting ) {
-			if( w->subject == subject or not w->subject ) {
-				w->wake.notify_one( );
-			}
+	void link_waiter_locked( waiter &w ) {
+		auto &s = the_scheduler( );
+		w.prev = s.waiting_tail;
+		w.next = nullptr;
+		if( s.waiting_tail ) {
+			s.waiting_tail->next = &w;
+		} else {
+			s.waiting_head = &w;
+		}
+		s.waiting_tail = &w;
+		++s.waiting_count;
+		if( w.counted ) {
+			++s.counted_waiting;
 		}
 	}
 
-	// With the scheduler's mutex locked, wakes one that waits to send or receive
-	// on a channel, as there is room or a value for one.  When it leaves without
-	// taking that, it wakes the next
-	void wake_one_locked( void const *subject, wait_kind kind ) {
-		for( auto *w : the_scheduler( ).waiting ) {
-			if( w->subject == subject and w->kind == kind and not w->chosen ) {
-				w->chosen = true;
-				w->wake.notify_one( );
-				return;
+	void unlink_waiter_locked( waiter &w ) {
+		auto &s = the_scheduler( );
+		if( w.prev ) {
+			w.prev->next = w.next;
+		} else {
+			s.waiting_head = w.next;
+		}
+		if( w.next ) {
+			w.next->prev = w.prev;
+		} else {
+			s.waiting_tail = w.prev;
+		}
+		w.prev = nullptr;
+		w.next = nullptr;
+		--s.waiting_count;
+		if( w.counted ) {
+			--s.counted_waiting;
+		}
+	}
+
+	// With the scheduler's mutex locked, wakes what waits for subject, which looks
+	// again
+	void wake_locked( void const *subject ) {
+		for( auto *w = the_scheduler( ).waiting_head; w; w = w->next ) {
+			if( w->wake and ( w->subject == subject or not w->subject ) ) {
+				w->wake->notify_one( );
 			}
 		}
 	}
@@ -244,12 +275,18 @@ namespace {
 		wake_locked( subject );
 	}
 
+	void wake_channel_waiter( waiter const *w );
+
 	// A token was cancelled, or has a new time to be
 	void wake_all( ) {
 		auto &s = the_scheduler( );
 		auto const lock = std::lock_guard( s.mutex );
-		for( auto *w : s.waiting ) {
-			w->wake.notify_one( );
+		for( auto *w = s.waiting_head; w; w = w->next ) {
+			if( w->wake ) {
+				w->wake->notify_one( );
+			} else {
+				wake_channel_waiter( w );
+			}
 		}
 	}
 
@@ -278,8 +315,13 @@ namespace {
 				return false;
 			}
 		}
-		// It can have been woken, and not have run yet
-		return not w.ready( w.context );
+		// Check ready BEFORE active: a waking channel waiter clears active before
+		// mutating enqueue_pos/dequeue_pos, so reading in reverse order guarantees
+		// we cannot observe old active==true with new ready==false
+		if( w.ready( w.context ) ) {
+			return false;
+		}
+		return w.active.load( std::memory_order_acquire );
 	}
 
 	struct task {
@@ -391,17 +433,33 @@ namespace {
 		// Threads of the pool that wait until a time, so others can take their place
 		std::size_t m_blocked = 0;
 		std::size_t const m_limit = std::max<std::size_t>( 1, std::thread::hardware_concurrency( ) );
+		// Mirrored atomics for O(1) lock-free rejection in check_locked
+		std::atomic<std::size_t> m_queued_count{ 0 };
+		std::atomic<std::size_t> m_busy_count{ 0 };
 
-		// With the mutex locked
-		void add_thread_if_needed( ) {
+		void sync_counts_locked( ) {
+			m_queued_count.store( m_queue.size( ), std::memory_order_release );
+			m_busy_count.store( m_threads - m_idle, std::memory_order_release );
+		}
+
+		// With the mutex locked.  Reserves a thread slot so the OS thread can be
+		// spawned outside the mutex
+		bool reserve_thread_locked( ) {
 			if( m_queue.size( ) <= m_idle or m_threads >= m_limit + m_blocked ) {
-				return;
+				return false;
 			}
+			++m_threads;
+			sync_counts_locked( );
+			return true;
+		}
+
+		void spawn_reserved_thread( ) {
 			try {
 				std::thread( [this] { work( ); } ).detach( );
-				++m_threads;
 			} catch( std::system_error const & ) {
-				// The ones there are do the work
+				auto const lock = std::lock_guard( m_mutex );
+				--m_threads;
+				sync_counts_locked( );
 			}
 		}
 
@@ -414,11 +472,13 @@ namespace {
 					if( m_threads > m_limit + m_blocked ) {
 						// It took the place of one that waited, which is back
 						--m_threads;
+						sync_counts_locked( );
 						lock.unlock( );
 						check_for_deadlock( );
 						return;
 					}
 					++m_idle;
+					sync_counts_locked( );
 					// It no longer counts as busy, so the others can be all stuck
 					lock.unlock( );
 					check_for_deadlock( );
@@ -427,9 +487,11 @@ namespace {
 						m_added.wait( lock );
 					}
 					--m_idle;
+					sync_counts_locked( );
 				}
 				auto *t = m_queue.front( );
 				m_queue.pop_front( );
+				sync_counts_locked( );
 				lock.unlock( );
 				if( claim( t ) ) {
 					run( t );
@@ -444,19 +506,32 @@ namespace {
 		// The system may not make one.  A task still runs then, in the thread that
 		// waits for it
 		void add( task *t ) {
-			auto const lock = std::lock_guard( m_mutex );
-			m_queue.push_back( t );
-			add_thread_if_needed( );
+			bool spawn = false;
+			{
+				auto const lock = std::lock_guard( m_mutex );
+				m_queue.push_back( t );
+				sync_counts_locked( );
+				spawn = reserve_thread_locked( );
+			}
 			m_added.notify_one( );
+			if( spawn ) {
+				spawn_reserved_thread( );
+			}
 		}
 
 		// Around waiting.  A task that has not started can be what ends the wait,
 		// and needs a thread even when every thread of the pool waits
 		void begin_blocked( ) {
 			if( in_pool_thread ) {
-				auto const lock = std::lock_guard( m_mutex );
-				++m_blocked;
-				add_thread_if_needed( );
+				bool spawn = false;
+				{
+					auto const lock = std::lock_guard( m_mutex );
+					++m_blocked;
+					spawn = reserve_thread_locked( );
+				}
+				if( spawn ) {
+					spawn_reserved_thread( );
+				}
 			}
 		}
 
@@ -465,6 +540,14 @@ namespace {
 				auto const lock = std::lock_guard( m_mutex );
 				--m_blocked;
 			}
+		}
+
+		// Quick lock-free check whether deadlock is currently impossible
+		bool can_make_progress( std::size_t counted_waiting ) const {
+			if( m_queued_count.load( std::memory_order_acquire ) > 0 ) {
+				return true;
+			}
+			return counted_waiting < m_busy_count.load( std::memory_order_acquire ) + 1;
 		}
 
 		// How many threads run tasks, or -1 when there are tasks left to run
@@ -501,15 +584,21 @@ namespace {
 		if( not detects_deadlocks.load( std::memory_order_relaxed ) ) {
 			return;
 		}
-		auto const &waiting = the_scheduler( ).waiting;
-		auto const stuck = std::count_if( waiting.begin( ), waiting.end( ), []( waiter const *w ) {
-			return w->counted and is_stuck( *w );
-		} );
-		if( stuck == 0 ) {
+		auto const &s = the_scheduler( );
+		if( s.counted_waiting == 0 or the_pool( ).can_make_progress( s.counted_waiting ) ) {
 			return;
 		}
 		auto const busy = the_pool( ).busy_threads( );
-		if( busy >= 0 and stuck == busy + 1 ) {
+		if( busy < 0 or s.counted_waiting < static_cast<std::size_t>( busy + 1 ) ) {
+			return;
+		}
+		auto stuck = std::size_t{ 0 };
+		for( auto const *w = s.waiting_head; w; w = w->next ) {
+			if( w->counted and is_stuck( *w ) ) {
+				++stuck;
+			}
+		}
+		if( stuck == static_cast<std::size_t>( busy + 1 ) ) {
 			report_deadlock( );
 			std::abort( );
 		}
@@ -520,6 +609,17 @@ namespace {
 			auto const lock = std::lock_guard( the_scheduler( ).mutex );
 			check_locked( );
 		}
+	}
+
+	void register_waiter( waiter &w ) {
+		auto const lock = std::lock_guard( the_scheduler( ).mutex );
+		link_waiter_locked( w );
+		check_locked( );
+	}
+
+	void unregister_waiter( waiter &w ) {
+		auto const lock = std::lock_guard( the_scheduler( ).mutex );
+		unlink_waiter_locked( w );
 	}
 
 	enum class wait_result { ready, cancelled, timed_out };
@@ -546,7 +646,9 @@ namespace {
 		if( auto const [over, result] = outcome( ); over ) {
 			return result;
 		}
-		auto self = waiter{ .subject = subject,
+		auto cv = std::condition_variable{ };
+		auto self = waiter{ .wake = &cv,
+		                    .subject = subject,
 		                    .tokens = tokens,
 		                    .ready =
 		                      []( void const *r ) {
@@ -558,79 +660,248 @@ namespace {
 		                    .kind = kind,
 		                    .task_number = current_task,
 		                    .is_main = main_thread };
-		auto &waiting = the_scheduler( ).waiting;
-		waiting.push_back( &self );
+		lock.unlock( );
 		the_pool( ).begin_blocked( );
+		lock.lock( );
+		link_waiter_locked( self );
 		check_locked( );
 		auto found = outcome( );
 		while( not found.first ) {
 			auto const until = std::min( { time, cancel_time( tokens[0] ), cancel_time( tokens[1] ) } );
-			// Anything it was woken for is gone
-			self.chosen = false;
 			if( until == never ) {
-				self.wake.wait( lock );
+				cv.wait( lock );
 			} else {
-				(void)self.wake.wait_until(
+				(void)cv.wait_until(
 				  lock, std::chrono::steady_clock::time_point( std::chrono::nanoseconds( until ) ) );
 			}
 			found = outcome( );
 		}
+		unlink_waiter_locked( self );
+		lock.unlock( );
 		the_pool( ).end_blocked( );
-		std::erase( waiting, &self );
-		if( self.chosen and found.second != wait_result::ready ) {
-			wake_one_locked( subject, kind );
-		}
+		lock.lock( );
 		return found.second;
 	}
 
 	// What a channel operation gives.  The library uses the same numbers
 	enum class channel_result : std::int64_t { done = 0, closed = 1, cancelled = 2, timed_out = 3 };
 
-	channel_result after_wait( wait_result r ) {
-		switch( r ) {
-		case wait_result::ready:
-			return channel_result::done;
-		case wait_result::cancelled:
-			return channel_result::cancelled;
-		case wait_result::timed_out:
-			return channel_result::timed_out;
-		}
-		std::abort( );
-	}
-
-	// Everything but the sizes is used with the scheduler's mutex locked
+	// Bounded lock-free MPMC ring (Vyukov sequence-numbered slots) with a
+	// per-channel mutex and condition variables used only when a thread must
+	// block.  The top bit of enqueue_pos records that no Receiver remains, so
+	// senders commit atomically with respect to closure.
 	struct channel {
+		static constexpr std::size_t closed_bit = std::size_t{ 1 } << ( sizeof( std::size_t ) * 8 - 1 );
+
 		std::size_t const capacity;
+		std::size_t const mask;
 		std::size_t const size;
 		std::size_t const align;
 		std::byte *const slots;
-		// Where the oldest value is, and how many there are
-		std::size_t first = 0;
-		std::size_t count = 0;
-		std::size_t senders = 1;
-		std::size_t receivers = 1;
-		// The ends, and the last Receiver while it destroys what is left.  The
-		// channel is freed when there are none
-		std::size_t references = 2;
+		std::atomic<std::size_t> *const seqs;
 		std::uint64_t number = 0;
 
-		[[nodiscard]] std::byte *slot( std::size_t n ) const {
-			return slots + ( first + n ) % capacity * size;
+		alignas( 64 ) std::atomic<std::size_t> enqueue_pos{ 0 };
+		alignas( 64 ) std::atomic<std::size_t> dequeue_pos{ 0 };
+
+		alignas( 64 ) std::atomic<std::size_t> senders{ 1 };
+		std::atomic<std::size_t> receivers{ 1 };
+		// The ends, and the last Receiver while it destroys what is left.  The
+		// channel is freed when there are none
+		std::atomic<std::size_t> references{ 2 };
+		std::atomic<std::size_t> waiting_senders{ 0 };
+		std::atomic<std::size_t> waiting_receivers{ 0 };
+
+		alignas( 64 ) std::mutex mutex{ };
+		std::condition_variable send_cv{ };
+		std::condition_variable recv_cv{ };
+		// With the mutex locked: how many were woken and have not looked since.
+		// Each takes a value or a slot when it does, so no more need waking
+		std::size_t pending_senders = 0;
+		std::size_t pending_receivers = 0;
+
+		enum class enqueue_status { ok, full, closed };
+
+		[[nodiscard]] std::size_t slot_index( std::size_t pos ) const {
+			if( capacity == 1 ) {
+				return 0;
+			}
+			return mask != 0 ? ( pos & mask ) : ( pos % capacity );
 		}
 
-		void take( void *out ) {
-			std::memcpy( out, slot( 0 ), size );
-			first = ( first + 1 ) % capacity;
-			--count;
+		[[nodiscard]] std::byte *slot_at( std::size_t index ) const {
+			return slots + index * size;
+		}
+
+		void copy_to_slot( std::size_t index, void const *item ) const {
+			auto *const dst = slot_at( index );
+			if( size == sizeof( std::int64_t ) ) {
+				std::memcpy( dst, item, sizeof( std::int64_t ) );
+			} else {
+				std::memcpy( dst, item, size );
+			}
+		}
+
+		void copy_from_slot( std::size_t index, void *out ) const {
+			auto const *const src = slot_at( index );
+			if( size == sizeof( std::int64_t ) ) {
+				std::memcpy( out, src, sizeof( std::int64_t ) );
+			} else {
+				std::memcpy( out, src, size );
+			}
+		}
+
+		enqueue_status try_enqueue( void const *item ) {
+			auto pos = enqueue_pos.load( std::memory_order_relaxed );
+			while( true ) {
+				if( ( pos & closed_bit ) != 0 ) {
+					return enqueue_status::closed;
+				}
+				auto const index = slot_index( pos );
+				auto &s = seqs[index];
+				auto const seq = s.load( std::memory_order_acquire );
+				auto const expected = pos * 2;
+				auto const diff = static_cast<std::ptrdiff_t>( seq ) - static_cast<std::ptrdiff_t>( expected );
+				if( diff == 0 ) {
+					if( enqueue_pos.compare_exchange_weak( pos, pos + 1, std::memory_order_release,
+					                                       std::memory_order_relaxed ) ) {
+						copy_to_slot( index, item );
+						s.store( expected + 1, std::memory_order_seq_cst );
+						return enqueue_status::ok;
+					}
+				} else if( diff < 0 ) {
+					return enqueue_status::full;
+				} else {
+					pos = enqueue_pos.load( std::memory_order_relaxed );
+				}
+			}
+		}
+
+		bool try_dequeue( void *out ) {
+			auto pos = dequeue_pos.load( std::memory_order_relaxed );
+			while( true ) {
+				auto const index = slot_index( pos );
+				auto &s = seqs[index];
+				auto const seq = s.load( std::memory_order_acquire );
+				auto const expected = pos * 2 + 1;
+				auto const diff = static_cast<std::ptrdiff_t>( seq ) - static_cast<std::ptrdiff_t>( expected );
+				if( diff == 0 ) {
+					if( dequeue_pos.compare_exchange_weak( pos, pos + 1, std::memory_order_release,
+					                                       std::memory_order_relaxed ) ) {
+						copy_from_slot( index, out );
+						s.store( ( pos + capacity ) * 2, std::memory_order_seq_cst );
+						return true;
+					}
+				} else if( diff < 0 ) {
+					return false;
+				} else {
+					pos = dequeue_pos.load( std::memory_order_relaxed );
+				}
+			}
+		}
+
+		// Whether the oldest value, or the next slot to fill, can be used.  A
+		// position is claimed before its value is copied, so the positions alone
+		// do not tell.  The sequence is loaded seq_cst, as a waiter counts itself
+		// before it looks, and the other side publishes before it reads the count
+		[[nodiscard]] bool has_item( ) const {
+			auto const pos = dequeue_pos.load( std::memory_order_acquire );
+			auto const seq = seqs[slot_index( pos )].load( std::memory_order_seq_cst );
+			return static_cast<std::ptrdiff_t>( seq ) - static_cast<std::ptrdiff_t>( pos * 2 + 1 ) >= 0;
+		}
+
+		[[nodiscard]] bool has_space( ) const {
+			auto const pos = enqueue_pos.load( std::memory_order_acquire ) & ~closed_bit;
+			auto const seq = seqs[slot_index( pos )].load( std::memory_order_seq_cst );
+			return static_cast<std::ptrdiff_t>( seq ) - static_cast<std::ptrdiff_t>( pos * 2 ) >= 0;
+		}
+
+		[[nodiscard]] std::size_t queued_count( ) const {
+			auto const enq = enqueue_pos.load( std::memory_order_acquire ) & ~closed_bit;
+			auto const deq = dequeue_pos.load( std::memory_order_acquire );
+			return enq >= deq ? std::min( enq - deq, capacity ) : 0;
+		}
+
+		// With the mutex locked, whether to notify one more that waits.  When it
+		// gives true the caller does
+		[[nodiscard]] bool claim_receiver_wake( ) {
+			if( waiting_receivers.load( std::memory_order_relaxed ) <= pending_receivers or
+			    queued_count( ) <= pending_receivers ) {
+				return false;
+			}
+			++pending_receivers;
+			return true;
+		}
+
+		[[nodiscard]] bool claim_sender_wake( ) {
+			if( waiting_senders.load( std::memory_order_relaxed ) <= pending_senders or
+			    capacity - queued_count( ) <= pending_senders ) {
+				return false;
+			}
+			++pending_senders;
+			return true;
+		}
+
+		void wake_one_receiver( ) {
+			if( waiting_receivers.load( std::memory_order_seq_cst ) > 0 ) {
+				bool notify = false;
+				{
+					auto const lock = std::lock_guard( mutex );
+					notify = claim_receiver_wake( );
+				}
+				if( notify ) {
+					recv_cv.notify_one( );
+				}
+			}
+		}
+
+		void wake_one_sender( ) {
+			if( waiting_senders.load( std::memory_order_seq_cst ) > 0 ) {
+				bool notify = false;
+				{
+					auto const lock = std::lock_guard( mutex );
+					notify = claim_sender_wake( );
+				}
+				if( notify ) {
+					send_cv.notify_one( );
+				}
+			}
+		}
+
+		// After a value is sent or received.  The other side has something to
+		// do, and so can the next on the same side: one that finished before the
+		// oldest woke a waiter that found nothing
+		void sent( ) {
+			wake_one_receiver( );
+			if( waiting_senders.load( std::memory_order_seq_cst ) > 0 and has_space( ) ) {
+				wake_one_sender( );
+			}
+		}
+
+		void received( ) {
+			wake_one_sender( );
+			if( waiting_receivers.load( std::memory_order_seq_cst ) > 0 and has_item( ) ) {
+				wake_one_receiver( );
+			}
 		}
 	};
 
-	// With the scheduler's mutex locked.  Gives whether that was the last
-	bool drop_reference( channel *c ) {
-		return --c->references == 0;
+	// Called with the scheduler's mutex locked.  Locking the channel's mutex
+	// briefly guarantees the waiter is not between checking cancellation and
+	// sleeping on the condition variable
+	void wake_channel_waiter( waiter const *w ) {
+		auto *const c = const_cast<channel *>( static_cast<channel const *>( w->subject ) );
+		if( w->kind == wait_kind::send ) {
+			{ auto const lock = std::lock_guard( c->mutex ); }
+			c->send_cv.notify_all( );
+		} else if( w->kind == wait_kind::receive ) {
+			{ auto const lock = std::lock_guard( c->mutex ); }
+			c->recv_cv.notify_all( );
+		}
 	}
 
 	void destroy( channel *c ) {
+		delete[] c->seqs;
 		::operator delete( static_cast<void *>( c->slots ), std::align_val_t{ c->align } );
 		delete c;
 	}
@@ -639,7 +910,7 @@ namespace {
 		// Enough to find the cause, when thousands of tasks are stuck
 		constexpr std::size_t most_shown = 20;
 		auto stuck = std::vector<waiter const *>( );
-		for( auto const *w : the_scheduler( ).waiting ) {
+		for( auto const *w = the_scheduler( ).waiting_head; w; w = w->next ) {
 			if( w->counted and is_stuck( *w ) ) {
 				stuck.push_back( w );
 			}
@@ -685,9 +956,13 @@ namespace {
 			(void)std::fprintf( stderr, "and %llu more\n", number( stuck.size( ) - most_shown ) );
 		}
 		for( auto const *c : channels ) {
+			auto const queued_count = c->queued_count( );
+			auto const sender_count = c->senders.load( std::memory_order_acquire );
+			auto const receiver_count = c->receivers.load( std::memory_order_acquire );
 			(void)std::fprintf( stderr, "Channel #%llu: %llu/%llu queued; %llu sender%s, %llu receiver%s\n",
-			                    number( c->number ), number( c->count ), number( c->capacity ), number( c->senders ),
-			                    c->senders == 1 ? "" : "s", number( c->receivers ), c->receivers == 1 ? "" : "s" );
+			                    number( c->number ), number( queued_count ), number( c->capacity ),
+			                    number( sender_count ), sender_count == 1 ? "" : "s", number( receiver_count ),
+			                    receiver_count == 1 ? "" : "s" );
 		}
 		(void)std::fputs( "No runnable tasks or independent wake sources remain.\n", stderr );
 	}
@@ -975,16 +1250,32 @@ BASICALLY_EXPORT std::int64_t basically_task_threads( ) {
 // A channel of capacity values of size bytes, with one Sender and one Receiver.
 // Null when the slots would be larger than memory can be
 BASICALLY_EXPORT void *basically_channel_new( std::int64_t capacity, std::int64_t size, std::int64_t align ) {
-	if( capacity < 1 or size < 1 or align < 1 or capacity > std::numeric_limits<std::ptrdiff_t>::max( ) / size ) {
+	auto const max_bytes = static_cast<std::size_t>( std::numeric_limits<std::ptrdiff_t>::max( ) );
+	if( capacity < 1 or size < 1 or align < 1 or
+	    static_cast<std::size_t>( capacity ) > max_bytes / static_cast<std::size_t>( size ) or
+	    static_cast<std::size_t>( capacity ) > max_bytes / sizeof( std::atomic<std::size_t> ) ) {
 		return nullptr;
 	}
 	auto const count = static_cast<std::size_t>( capacity );
+	auto const mask = ( count & ( count - 1 ) ) == 0 ? count - 1 : std::size_t{ 0 };
 	auto const bytes = static_cast<std::size_t>( size );
 	auto const alignment = static_cast<std::size_t>( align );
 	auto *const slots = static_cast<std::byte *>( ::operator new( count * bytes, std::align_val_t{ alignment } ) );
-	auto *const result = new channel{ count, bytes, alignment, slots };
+	auto *const seqs = new std::atomic<std::size_t>[count];
+	for( std::size_t i = 0; i < count; ++i ) {
+		seqs[i].store( i * 2, std::memory_order_relaxed );
+	}
+	auto *const result = new channel{ count, mask, bytes, alignment, slots, seqs };
 	result->number = channels_made.fetch_add( 1, std::memory_order_relaxed ) + 1;
 	return result;
+}
+
+inline void cpu_relax( ) {
+#if defined( __x86_64__ ) or defined( __i386__ )
+	__builtin_ia32_pause( );
+#elif defined( __aarch64__ )
+	asm volatile( "yield" ::: "memory" );
+#endif
 }
 
 // Waits for room, then copies the value at item in.  When it gives anything but
@@ -992,20 +1283,114 @@ BASICALLY_EXPORT void *basically_channel_new( std::int64_t capacity, std::int64_
 BASICALLY_EXPORT std::int64_t basically_channel_send( void *handle, void const *item, void *cancellation,
                                                       std::int64_t time ) {
 	auto *const c = static_cast<channel *>( handle );
-	auto lock = std::unique_lock( the_scheduler( ).mutex );
-	auto const waited =
-	  wait_in( lock, c, time, { current_token, static_cast<token *>( cancellation ) },
-	           [c] { return c->receivers == 0 or c->count < c->capacity; }, wait_kind::send );
-	auto result = after_wait( waited );
-	if( result == channel_result::done ) {
-		if( c->receivers == 0 ) {
-			result = channel_result::closed;
-		} else {
-			std::memcpy( c->slot( c->count ), item, c->size );
-			++c->count;
-			wake_one_locked( c, wait_kind::receive );
+	auto const tokens = std::array<token const *, 2>{ current_token, static_cast<token *>( cancellation ) };
+	if( is_cancelled( tokens[0] ) or is_cancelled( tokens[1] ) ) {
+		return static_cast<std::int64_t>( channel_result::cancelled );
+	}
+	auto status = c->try_enqueue( item );
+	if( status == channel::enqueue_status::ok ) {
+		c->sent( );
+		return static_cast<std::int64_t>( channel_result::done );
+	}
+	if( status == channel::enqueue_status::closed ) {
+		return static_cast<std::int64_t>( channel_result::closed );
+	}
+	if( time != never and now( ) >= time ) {
+		return static_cast<std::int64_t>( channel_result::timed_out );
+	}
+	// Brief bounded spin before blocking when no other senders are queued
+	if( c->waiting_senders.load( std::memory_order_relaxed ) == 0 ) {
+		for( int spin = 0; spin < 64; ++spin ) {
+			cpu_relax( );
+			if( is_cancelled( tokens[0] ) or is_cancelled( tokens[1] ) ) {
+				return static_cast<std::int64_t>( channel_result::cancelled );
+			}
+			status = c->try_enqueue( item );
+			if( status == channel::enqueue_status::ok ) {
+				c->sent( );
+				return static_cast<std::int64_t>( channel_result::done );
+			}
+			if( status == channel::enqueue_status::closed ) {
+				return static_cast<std::int64_t>( channel_result::closed );
+			}
 		}
 	}
+	auto self = waiter{ .subject = c,
+	                    .tokens = tokens,
+	                    .ready =
+	                      []( void const *p ) {
+		                      auto const *ch = static_cast<channel const *>( p );
+		                      return ch->receivers.load( std::memory_order_acquire ) == 0 or ch->has_space( );
+	                      },
+	                    .context = c,
+	                    .counted = counted_thread,
+	                    .has_time_limit = time != never,
+	                    .kind = wait_kind::send,
+	                    .task_number = current_task,
+	                    .is_main = main_thread };
+	the_pool( ).begin_blocked( );
+	register_waiter( self );
+	auto result = channel_result::done;
+	auto lock = std::unique_lock( c->mutex );
+	c->waiting_senders.fetch_add( 1, std::memory_order_seq_cst );
+	while( true ) {
+		if( is_cancelled( tokens[0] ) or is_cancelled( tokens[1] ) ) {
+			result = channel_result::cancelled;
+			break;
+		}
+		if( c->receivers.load( std::memory_order_acquire ) == 0 ) {
+			result = channel_result::closed;
+			break;
+		}
+		if( c->has_space( ) ) {
+			self.active.store( false, std::memory_order_release );
+			status = c->try_enqueue( item );
+			if( status == channel::enqueue_status::ok ) {
+				result = channel_result::done;
+				break;
+			}
+			if( status == channel::enqueue_status::closed ) {
+				result = channel_result::closed;
+				break;
+			}
+			self.active.store( true, std::memory_order_release );
+			lock.unlock( );
+			check_for_deadlock( );
+			lock.lock( );
+			if( c->pending_senders > 0 ) {
+				--c->pending_senders;
+			}
+			continue;
+		}
+		if( time != never and now( ) >= time ) {
+			result = channel_result::timed_out;
+			break;
+		}
+		auto const until = std::min( { time, cancel_time( tokens[0] ), cancel_time( tokens[1] ) } );
+		if( until == never ) {
+			c->send_cv.wait( lock );
+		} else {
+			(void)c->send_cv.wait_until(
+			  lock, std::chrono::steady_clock::time_point( std::chrono::nanoseconds( until ) ) );
+		}
+		if( c->pending_senders > 0 ) {
+			--c->pending_senders;
+		}
+	}
+	self.active.store( false, std::memory_order_release );
+	auto const remaining_senders = c->waiting_senders.fetch_sub( 1, std::memory_order_relaxed ) - 1;
+	bool const wake_receiver = result == channel_result::done and c->claim_receiver_wake( );
+	bool const handoff_sender =
+	  result != channel_result::closed and remaining_senders > 0 and c->has_space( ) and c->claim_sender_wake( );
+	lock.unlock( );
+	if( wake_receiver ) {
+		c->recv_cv.notify_one( );
+	}
+	if( handoff_sender ) {
+		c->send_cv.notify_one( );
+	}
+	unregister_waiter( self );
+	the_pool( ).end_blocked( );
 	return static_cast<std::int64_t>( result );
 }
 
@@ -1014,61 +1399,166 @@ BASICALLY_EXPORT std::int64_t basically_channel_send( void *handle, void const *
 BASICALLY_EXPORT std::int64_t basically_channel_receive( void *handle, void *out, void *cancellation,
                                                          std::int64_t time ) {
 	auto *const c = static_cast<channel *>( handle );
-	auto lock = std::unique_lock( the_scheduler( ).mutex );
-	auto const waited = wait_in( lock, c, time, { current_token, static_cast<token *>( cancellation ) },
-	                             [c] { return c->count > 0 or c->senders == 0; }, wait_kind::receive );
-	auto result = after_wait( waited );
-	if( result == channel_result::done ) {
-		if( c->count == 0 ) {
-			result = channel_result::closed;
-		} else {
-			c->take( out );
-			wake_one_locked( c, wait_kind::send );
+	auto const tokens = std::array<token const *, 2>{ current_token, static_cast<token *>( cancellation ) };
+	if( is_cancelled( tokens[0] ) or is_cancelled( tokens[1] ) ) {
+		return static_cast<std::int64_t>( channel_result::cancelled );
+	}
+	if( c->try_dequeue( out ) ) {
+		c->received( );
+		return static_cast<std::int64_t>( channel_result::done );
+	}
+	if( c->senders.load( std::memory_order_acquire ) == 0 ) {
+		if( c->try_dequeue( out ) ) {
+			c->received( );
+			return static_cast<std::int64_t>( channel_result::done );
+		}
+		return static_cast<std::int64_t>( channel_result::closed );
+	}
+	if( time != never and now( ) >= time ) {
+		return static_cast<std::int64_t>( channel_result::timed_out );
+	}
+	// Brief bounded spin before blocking when no other receivers are queued
+	if( c->waiting_receivers.load( std::memory_order_relaxed ) == 0 ) {
+		for( int spin = 0; spin < 64; ++spin ) {
+			cpu_relax( );
+			if( is_cancelled( tokens[0] ) or is_cancelled( tokens[1] ) ) {
+				return static_cast<std::int64_t>( channel_result::cancelled );
+			}
+			if( c->try_dequeue( out ) ) {
+				c->received( );
+				return static_cast<std::int64_t>( channel_result::done );
+			}
+			if( c->senders.load( std::memory_order_acquire ) == 0 ) {
+				if( c->try_dequeue( out ) ) {
+					c->received( );
+					return static_cast<std::int64_t>( channel_result::done );
+				}
+				return static_cast<std::int64_t>( channel_result::closed );
+			}
 		}
 	}
+	auto self = waiter{ .subject = c,
+	                    .tokens = tokens,
+	                    .ready =
+	                      []( void const *p ) {
+		                      auto const *ch = static_cast<channel const *>( p );
+		                      return ch->has_item( ) or ch->senders.load( std::memory_order_acquire ) == 0;
+	                      },
+	                    .context = c,
+	                    .counted = counted_thread,
+	                    .has_time_limit = time != never,
+	                    .kind = wait_kind::receive,
+	                    .task_number = current_task,
+	                    .is_main = main_thread };
+	the_pool( ).begin_blocked( );
+	register_waiter( self );
+	auto result = channel_result::done;
+	auto lock = std::unique_lock( c->mutex );
+	c->waiting_receivers.fetch_add( 1, std::memory_order_seq_cst );
+	while( true ) {
+		if( is_cancelled( tokens[0] ) or is_cancelled( tokens[1] ) ) {
+			result = channel_result::cancelled;
+			break;
+		}
+		if( c->has_item( ) ) {
+			self.active.store( false, std::memory_order_release );
+			if( c->try_dequeue( out ) ) {
+				result = channel_result::done;
+				break;
+			}
+			self.active.store( true, std::memory_order_release );
+			lock.unlock( );
+			check_for_deadlock( );
+			lock.lock( );
+			if( c->pending_receivers > 0 ) {
+				--c->pending_receivers;
+			}
+			continue;
+		}
+		if( c->senders.load( std::memory_order_acquire ) == 0 ) {
+			self.active.store( false, std::memory_order_release );
+			if( c->try_dequeue( out ) ) {
+				result = channel_result::done;
+			} else {
+				result = channel_result::closed;
+			}
+			break;
+		}
+		if( time != never and now( ) >= time ) {
+			result = channel_result::timed_out;
+			break;
+		}
+		auto const until = std::min( { time, cancel_time( tokens[0] ), cancel_time( tokens[1] ) } );
+		if( until == never ) {
+			c->recv_cv.wait( lock );
+		} else {
+			(void)c->recv_cv.wait_until(
+			  lock, std::chrono::steady_clock::time_point( std::chrono::nanoseconds( until ) ) );
+		}
+		if( c->pending_receivers > 0 ) {
+			--c->pending_receivers;
+		}
+	}
+	self.active.store( false, std::memory_order_release );
+	auto const remaining_receivers = c->waiting_receivers.fetch_sub( 1, std::memory_order_relaxed ) - 1;
+	bool const wake_sender = result == channel_result::done and c->claim_sender_wake( );
+	bool const handoff_receiver =
+	  result != channel_result::closed and remaining_receivers > 0 and c->has_item( ) and c->claim_receiver_wake( );
+	lock.unlock( );
+	if( wake_sender ) {
+		c->send_cv.notify_one( );
+	}
+	if( handoff_receiver ) {
+		c->recv_cv.notify_one( );
+	}
+	unregister_waiter( self );
+	the_pool( ).end_blocked( );
 	return static_cast<std::int64_t>( result );
 }
 
 // Whether no Receiver is left
 BASICALLY_EXPORT bool basically_channel_sender_is_closed( void *handle ) {
 	auto *const c = static_cast<channel *>( handle );
-	auto const lock = std::lock_guard( the_scheduler( ).mutex );
-	return c->receivers == 0;
+	return c->receivers.load( std::memory_order_acquire ) == 0;
 }
 
 // Whether no Sender is left, and nothing is left to receive
 BASICALLY_EXPORT bool basically_channel_receiver_is_closed( void *handle ) {
 	auto *const c = static_cast<channel *>( handle );
-	auto const lock = std::lock_guard( the_scheduler( ).mutex );
-	return c->senders == 0 and c->count == 0;
+	if( c->senders.load( std::memory_order_acquire ) != 0 ) {
+		return false;
+	}
+	return c->queued_count( ) == 0;
 }
 
 // A copy of a Sender
 BASICALLY_EXPORT void basically_channel_retain_sender( void *handle ) {
 	auto *const c = static_cast<channel *>( handle );
-	auto const lock = std::lock_guard( the_scheduler( ).mutex );
-	++c->senders;
-	++c->references;
+	c->senders.fetch_add( 1, std::memory_order_relaxed );
+	c->references.fetch_add( 1, std::memory_order_relaxed );
 }
 
 // A copy of a Receiver
 BASICALLY_EXPORT void basically_channel_retain_receiver( void *handle ) {
 	auto *const c = static_cast<channel *>( handle );
-	auto const lock = std::lock_guard( the_scheduler( ).mutex );
-	++c->receivers;
-	++c->references;
+	c->receivers.fetch_add( 1, std::memory_order_relaxed );
+	c->references.fetch_add( 1, std::memory_order_relaxed );
 }
 
 // A Sender is closed or destroyed
 BASICALLY_EXPORT void basically_channel_release_sender( void *handle ) {
 	auto *const c = static_cast<channel *>( handle );
-	auto lock = std::unique_lock( the_scheduler( ).mutex );
-	if( --c->senders == 0 ) {
-		wake_locked( c );
+	if( c->senders.fetch_sub( 1, std::memory_order_seq_cst ) == 1 ) {
+		bool has_waiters = false;
+		{
+			auto const lock = std::lock_guard( c->mutex );
+			has_waiters = c->waiting_receivers.load( std::memory_order_relaxed ) > 0;
+		}
+		if( has_waiters ) {
+			c->recv_cv.notify_all( );
+		}
 	}
-	auto const is_last = drop_reference( c );
-	lock.unlock( );
-	if( is_last ) {
+	if( c->references.fetch_sub( 1, std::memory_order_acq_rel ) == 1 ) {
 		destroy( c );
 	}
 }
@@ -1078,34 +1568,48 @@ BASICALLY_EXPORT void basically_channel_release_sender( void *handle ) {
 // basically_channel_free
 BASICALLY_EXPORT bool basically_channel_release_receiver( void *handle ) {
 	auto *const c = static_cast<channel *>( handle );
-	auto lock = std::unique_lock( the_scheduler( ).mutex );
-	if( --c->receivers == 0 ) {
-		wake_locked( c );
+	if( c->receivers.fetch_sub( 1, std::memory_order_seq_cst ) == 1 ) {
+		c->enqueue_pos.fetch_or( channel::closed_bit, std::memory_order_seq_cst );
+		bool has_waiters = false;
+		{
+			auto const lock = std::lock_guard( c->mutex );
+			has_waiters = c->waiting_senders.load( std::memory_order_relaxed ) > 0;
+		}
+		if( has_waiters ) {
+			c->send_cv.notify_all( );
+		}
 		return true;
 	}
-	// Another Receiver has a reference, so this cannot be the last
-	(void)drop_reference( c );
+	// The last Receiver can have gone, and freed its reference, since
+	if( c->references.fetch_sub( 1, std::memory_order_acq_rel ) == 1 ) {
+		destroy( c );
+	}
 	return false;
 }
 
 // Moves a value that no Receiver is left for to out, or gives false
 BASICALLY_EXPORT bool basically_channel_discard( void *handle, void *out ) {
 	auto *const c = static_cast<channel *>( handle );
-	auto const lock = std::lock_guard( the_scheduler( ).mutex );
-	if( c->count == 0 ) {
+	auto const final_enq = c->enqueue_pos.load( std::memory_order_acquire ) & ~channel::closed_bit;
+	auto const pos = c->dequeue_pos.load( std::memory_order_relaxed );
+	if( pos >= final_enq ) {
 		return false;
 	}
-	c->take( out );
+	auto const index = c->slot_index( pos );
+	auto &s = c->seqs[index];
+	// Wait for any sender that committed before close to finish copying its slot
+	while( s.load( std::memory_order_acquire ) != pos * 2 + 1 ) {
+		cpu_relax( );
+	}
+	c->copy_from_slot( index, out );
+	c->dequeue_pos.store( pos + 1, std::memory_order_relaxed );
 	return true;
 }
 
 // Ends what the last Receiver does
 BASICALLY_EXPORT void basically_channel_free( void *handle ) {
 	auto *const c = static_cast<channel *>( handle );
-	auto lock = std::unique_lock( the_scheduler( ).mutex );
-	auto const is_last = drop_reference( c );
-	lock.unlock( );
-	if( is_last ) {
+	if( c->references.fetch_sub( 1, std::memory_order_acq_rel ) == 1 ) {
 		destroy( c );
 	}
 }

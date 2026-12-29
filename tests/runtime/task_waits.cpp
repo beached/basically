@@ -9,6 +9,7 @@
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <string_view>
 
 #define CHECK( ... ) \
@@ -455,9 +456,10 @@ namespace {
 
 	std::atomic<bool> second_done{ false };
 
-	std::size_t waiting_count( ) {
-		auto const lock = std::lock_guard( the_scheduler( ).mutex );
-		return the_scheduler( ).waiting.size( );
+	std::size_t channel_waiting_count( channel *c, wait_kind kind ) {
+		auto const lock = std::lock_guard( c->mutex );
+		return kind == wait_kind::send ? c->waiting_senders.load( std::memory_order_relaxed )
+		                               : c->waiting_receivers.load( std::memory_order_relaxed );
 	}
 
 	// Starts first, then second when first waits, so that first is woken first.
@@ -465,19 +467,22 @@ namespace {
 	// either can look
 	template<typename GiveWork>
 	void cancel_the_woken( body_function first, body_function second,
-	                       void *first_token, GiveWork give_work ) {
+	                       void *first_token, wait_kind kind,
+	                       GiveWork give_work ) {
+		auto *const c = static_cast<channel *>( channel_under_test );
 		auto *const a = start_task( first );
-		while( waiting_count( ) < 1 ) {
+		while( channel_waiting_count( c, kind ) < 1 ) {
 			std::this_thread::yield( );
 		}
 		auto *const b = start_task( second );
-		while( waiting_count( ) < 2 ) {
+		while( channel_waiting_count( c, kind ) < 2 ) {
 			std::this_thread::yield( );
 		}
 		{
-			auto const lock = std::lock_guard( the_scheduler( ).mutex );
-			static_cast<token *>( first_token )->cancelled_at.store( 0 );
-			give_work( static_cast<channel *>( channel_under_test ) );
+			auto const lock = std::lock_guard( c->mutex );
+			static_cast<token *>( first_token )
+			  ->cancelled_at.store( 0, std::memory_order_release );
+			give_work( c );
 		}
 		// join would run it here, and a lost wake up has to fail, not hang
 		auto const until = time_after( 100 * short_time );
@@ -485,6 +490,9 @@ namespace {
 			std::this_thread::yield( );
 		}
 		CHECK( second_done );
+		// If the OS woke second first, first is still asleep and needs a wake
+		// for its already-cancelled token
+		basically_token_cancel_at( first_token, 0 );
 		join( a );
 		join( b );
 	}
@@ -511,12 +519,11 @@ namespace {
 			  CHECK( value == 5 );
 			  second_done = true;
 		  },
-		  first_token,
+		  first_token, wait_kind::receive,
 		  []( channel *c ) {
 			  auto const value = std::int64_t{ 5 };
-			  std::memcpy( c->slot( c->count ), &value, c->size );
-			  ++c->count;
-			  wake_one_locked( c, wait_kind::receive );
+			  CHECK( c->try_enqueue( &value ) == channel::enqueue_status::ok );
+			  c->recv_cv.notify_one( );
 		  } );
 		basically_token_release( first_token );
 		basically_channel_release_sender( channel_under_test );
@@ -539,16 +546,121 @@ namespace {
 			  CHECK( send( channel_under_test, 3 ) == code( channel_result::done ) );
 			  second_done = true;
 		  },
-		  first_token,
+		  first_token, wait_kind::send,
 		  []( channel *c ) {
 			  auto value = std::int64_t{ };
-			  c->take( &value );
-			  wake_one_locked( c, wait_kind::send );
+			  CHECK( c->try_dequeue( &value ) );
+			  c->send_cv.notify_one( );
 		  } );
 		basically_token_release( first_token );
 		basically_channel_release_sender( channel_under_test );
 		CHECK( release_receiver( channel_under_test ) ==
 		       std::vector<std::int64_t>{ 3 } );
+	}
+
+	// A position is claimed before its value is copied, so a later one can be
+	// ready first.  Those that wait have to sleep until the oldest is, and then
+	// all of them that can go on have to be woken
+
+	std::atomic<int> finished{ 0 };
+
+	// The processor time the program uses while this thread sleeps
+	std::int64_t busy_time_while_asleep( ) {
+		auto const before = std::clock( );
+		std::this_thread::sleep_for( std::chrono::milliseconds( 200 ) );
+		return static_cast<std::int64_t>( std::clock( ) - before ) * 1000 /
+		       CLOCKS_PER_SEC;
+	}
+
+	bool both_finish( ) {
+		auto const until = time_after( 100 * short_time );
+		while( finished < 2 and now( ) < until ) {
+			std::this_thread::yield( );
+		}
+		return finished == 2;
+	}
+
+	void channel_unpublished_value( ) {
+		if( basically_task_threads( ) < 2 ) {
+			return;
+		}
+		channel_under_test = new_channel( 4 );
+		auto *const c = static_cast<channel *>( channel_under_test );
+		auto const receive_one = [] {
+			auto value = std::int64_t{ };
+			CHECK( receive( channel_under_test, value ) ==
+			       code( channel_result::done ) );
+			++finished;
+		};
+		auto *const a = start_task( receive_one );
+		auto *const b = start_task( receive_one );
+		while( channel_waiting_count( c, wait_kind::receive ) < 2 ) {
+			std::this_thread::yield( );
+		}
+		// The first Sender claims a position, the second sends a whole value
+		c->enqueue_pos.fetch_add( 1 );
+		CHECK( send( channel_under_test, 2 ) == code( channel_result::done ) );
+		CHECK( busy_time_while_asleep( ) < 50 );
+		// and now the first has copied its value
+		auto const value = std::int64_t{ 1 };
+		std::memcpy( c->slot_at( 0 ), &value, c->size );
+		c->seqs[0].store( 1 );
+		c->wake_one_receiver( );
+		CHECK( both_finish( ) );
+		join( a );
+		join( b );
+		basically_channel_release_sender( channel_under_test );
+		CHECK( release_receiver( channel_under_test ).empty( ) );
+	}
+
+	void channel_unfreed_slot( ) {
+		if( basically_task_threads( ) < 2 ) {
+			return;
+		}
+		channel_under_test = new_channel( 2 );
+		auto *const c = static_cast<channel *>( channel_under_test );
+		CHECK( send( channel_under_test, 1 ) == code( channel_result::done ) );
+		CHECK( send( channel_under_test, 2 ) == code( channel_result::done ) );
+		auto const send_one = [] {
+			CHECK( send( channel_under_test, 3 ) == code( channel_result::done ) );
+			++finished;
+		};
+		auto *const a = start_task( send_one );
+		auto *const b = start_task( send_one );
+		while( channel_waiting_count( c, wait_kind::send ) < 2 ) {
+			std::this_thread::yield( );
+		}
+		// The first Receiver claims a value, the second receives a whole one
+		c->dequeue_pos.fetch_add( 1 );
+		auto value = std::int64_t{ };
+		CHECK( receive( channel_under_test, value ) ==
+		       code( channel_result::done ) );
+		CHECK( value == 2 );
+		CHECK( busy_time_while_asleep( ) < 50 );
+		// and now the first has copied its value out
+		c->seqs[0].store( 4 );
+		c->wake_one_sender( );
+		CHECK( both_finish( ) );
+		join( a );
+		join( b );
+		basically_channel_release_sender( channel_under_test );
+		CHECK( release_receiver( channel_under_test ) ==
+		       std::vector<std::int64_t>{ 3, 3 } );
+	}
+
+	// Two Receivers released at once, with no Sender left, free the channel
+	// once.  A leak or a second free is for the sanitizers to see
+	void channel_receivers_released( ) {
+		for( int n = 0; n < 2000; ++n ) {
+			channel_under_test = new_channel( 1 );
+			basically_channel_retain_receiver( channel_under_test );
+			basically_channel_release_sender( channel_under_test );
+			auto *const other = start_task( [] {
+				(void)release_receiver( channel_under_test );
+			} );
+			(void)release_receiver( channel_under_test );
+			join( other );
+		}
 	}
 
 	struct test_case {
@@ -581,6 +693,9 @@ namespace {
 	    false },
 	  { "channel_woken_sender_cancelled", channel_woken_sender_cancelled,
 	    false },
+	  { "channel_unpublished_value", channel_unpublished_value, false },
+	  { "channel_unfreed_slot", channel_unfreed_slot, false },
+	  { "channel_receivers_released", channel_receivers_released, false },
 	  { "channel_consumer_blocked", channel_consumer_blocked, true },
 	  { "channel_sender_blocked", channel_sender_blocked, true },
 	  { "channels_crossed_blocked", channels_crossed_blocked, true } };
