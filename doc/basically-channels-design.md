@@ -1,7 +1,7 @@
 # Basically: Channels between tasks
 
 **Module:** `std.channel` (`lib/std/channel.bas` and `runtime/basically_tasks.cpp`)  
-**Status:** steps 1 to 4 of [section 9](#9-implementation-steps-and-tests) are built, so programs can `import std.channel`.  Stress testing, benchmarks, the guide, examples and fuller diagnostics are still to do.
+**Status:** steps 1 to 4 of [section 9](#9-implementation-steps-and-tests) are built, so programs can `import std.channel`.  Step 7 is built too: [tasks.md](tasks.md#channels) is the guide.  Stress testing and benchmarks are still to do.
 
 ## 1. Overview
 
@@ -215,7 +215,7 @@ Channel #2: 0/16 queued; 1 sender, 1 receiver
 No runnable tasks or independent wake sources remain.
 ```
 
-The first version reports task and channel IDs and what each thread waits for.  Creation and wait locations can be added later.  Diagnostics snapshot state while synchronized, and format and report it after releasing the mutex; no user callbacks are needed.
+The first version reports task and channel IDs and what each thread waits for.  Creation and wait locations can be added later.  The report is written while the mutex is held, as the program then stops; no user code runs.  At most 20 waiting threads are listed.
 
 ## 6. Implementation
 
@@ -321,7 +321,7 @@ General scoped borrowing tasks are another independent extension. Such tasks mus
 4. Implement `lib/std/channel.bas` and integrate the compiler's sendability and non-escaping borrow restrictions.  **Done.**  `open` requires `std.refl.sendable( T )`, which already refuses views.  Tested by `tests/programs/*channel*.bas`
 5. Test under normal builds, sanitizers (including ThreadSanitizer), and sustained multi-producer/multi-consumer contention.
 6. Benchmark allocation count, throughput, memory high-water mark, wakeups, and latency. Compare all-boxed, inline/boxed hybrid, and alternative thresholds.
-7. Add the guide in [tasks.md](tasks.md), examples, and deadlock diagnostics.
+7. Add the guide in [tasks.md](tasks.md), examples, and deadlock diagnostics.  **Done.**  `examples/channels.bas`
 
 ### Required test cases
 

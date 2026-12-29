@@ -1,5 +1,5 @@
 ' EXPECT: trap
-' MESSAGE: deadlock detected
+' MESSAGE: waiting to receive on channel #1
 ' Main waits for a consumer while it still holds the Sender
 import std.channel
 import std.task

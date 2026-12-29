@@ -177,6 +177,17 @@ namespace {
 	// its own, so only its Main turns this on, and a library never does
 	std::atomic<bool> detects_deadlocks{ false };
 
+	// The task that the thread runs, or 0, and whether the thread is Main's
+	thread_local std::uint64_t current_task = 0;
+	thread_local bool main_thread = false;
+
+	// Tasks and channels are numbered as they are made, for what a deadlock says
+	std::atomic<std::uint64_t> tasks_made{ 0 };
+	std::atomic<std::uint64_t> channels_made{ 0 };
+
+	// What a wait is for, which says what its subject is
+	enum class wait_kind { other, task, tasks, send, receive };
+
 	// A thread that waits
 	struct waiter {
 		std::condition_variable wake{ };
@@ -187,6 +198,9 @@ namespace {
 		void const *context;
 		bool counted;
 		bool has_time_limit;
+		wait_kind kind;
+		std::uint64_t task_number;
+		bool is_main;
 	};
 
 	struct scheduler {
@@ -259,6 +273,7 @@ namespace {
 		std::atomic<std::uint32_t> state{ queued };
 		std::atomic<std::uint32_t> references{ 1 };
 		// Set before it starts
+		std::uint64_t number = 0;
 		token *cancellation = nullptr;
 		// Only its owner uses it
 		bool in_pool = false;
@@ -321,8 +336,10 @@ namespace {
 		// Waits for channels watch the token of the task they are in, which can be
 		// inside another when a thread runs what it waits for
 		auto *const outer = std::exchange( current_token, t->cancellation );
+		auto const outer_task = std::exchange( current_task, t->number );
 		call( t, operation::run );
 		current_token = outer;
+		current_task = outer_task;
 		t->finished = now( );
 		auto const before = t->state.fetch_add( done - started, std::memory_order_acq_rel );
 		if( ( before & detached ) != 0 ) {
@@ -460,6 +477,9 @@ namespace {
 		return *result;
 	}
 
+	// With the scheduler's mutex locked, says who waits for what
+	void report_deadlock( );
+
 	// With the scheduler's mutex locked.  Main and every busy thread of the pool
 	// being stuck is a deadlock, as nothing is left that could wake one
 	void check_locked( ) {
@@ -475,7 +495,7 @@ namespace {
 		}
 		auto const busy = the_pool( ).busy_threads( );
 		if( busy >= 0 and stuck == busy + 1 ) {
-			(void)std::fputs( "Fatal error: task deadlock detected: every thread is waiting\n", stderr );
+			report_deadlock( );
 			std::abort( );
 		}
 	}
@@ -494,7 +514,8 @@ namespace {
 	// asked by other threads, with the mutex locked
 	template<typename Ready>
 	wait_result wait_in( std::unique_lock<std::mutex> &lock, void const *subject, std::int64_t time,
-	                     std::array<token const *, 2> tokens, Ready const &ready ) {
+	                     std::array<token const *, 2> tokens, Ready const &ready,
+	                     wait_kind kind = wait_kind::other ) {
 		auto const outcome = [&]( ) -> std::pair<bool, wait_result> {
 			if( is_cancelled( tokens[0] ) or is_cancelled( tokens[1] ) ) {
 				return { true, wait_result::cancelled };
@@ -518,7 +539,10 @@ namespace {
 		                      },
 		                    .context = &ready,
 		                    .counted = counted_thread,
-		                    .has_time_limit = time != never };
+		                    .has_time_limit = time != never,
+		                    .kind = kind,
+		                    .task_number = current_task,
+		                    .is_main = main_thread };
 		auto &waiting = the_scheduler( ).waiting;
 		waiting.push_back( &self );
 		the_pool( ).begin_blocked( );
@@ -568,6 +592,7 @@ namespace {
 		// The ends, and the last Receiver while it destroys what is left.  The
 		// channel is freed when there are none
 		std::size_t references = 2;
+		std::uint64_t number = 0;
 
 		[[nodiscard]] std::byte *slot( std::size_t n ) const {
 			return slots + ( first + n ) % capacity * size;
@@ -590,6 +615,63 @@ namespace {
 		delete c;
 	}
 
+	void report_deadlock( ) {
+		// Enough to find the cause, when thousands of tasks are stuck
+		constexpr std::size_t most_shown = 20;
+		auto stuck = std::vector<waiter const *>( );
+		for( auto const *w : the_scheduler( ).waiting ) {
+			if( w->counted and is_stuck( *w ) ) {
+				stuck.push_back( w );
+			}
+		}
+		// Main first, then in the order the tasks were made
+		std::sort( stuck.begin( ), stuck.end( ), []( waiter const *a, waiter const *b ) {
+			return a->task_number < b->task_number;
+		} );
+		auto const number = []( std::uint64_t n ) { return static_cast<unsigned long long>( n ); };
+		auto channels = std::vector<channel const *>( );
+		(void)std::fputs( "Fatal error: task/channel deadlock detected\n", stderr );
+		for( std::size_t n = 0; n < stuck.size( ) and n < most_shown; ++n ) {
+			auto const &w = *stuck[n];
+			if( w.task_number == 0 ) {
+				(void)std::fputs( "Main", stderr );
+			} else {
+				(void)std::fprintf( stderr, "Task #%llu%s", number( w.task_number ), w.is_main ? ", run by Main" : "" );
+			}
+			switch( w.kind ) {
+			case wait_kind::task:
+				(void)std::fprintf( stderr, ": waiting for task #%llu\n",
+				                    number( static_cast<task const *>( w.subject )->number ) );
+				break;
+			case wait_kind::tasks:
+				(void)std::fputs( ": waiting for one of several tasks\n", stderr );
+				break;
+			case wait_kind::send:
+			case wait_kind::receive: {
+				auto const *const c = static_cast<channel const *>( w.subject );
+				(void)std::fprintf( stderr, ": waiting to %s channel #%llu\n",
+				                    w.kind == wait_kind::send ? "send on" : "receive on", number( c->number ) );
+				if( std::find( channels.begin( ), channels.end( ), c ) == channels.end( ) ) {
+					channels.push_back( c );
+				}
+				break;
+			}
+			case wait_kind::other:
+				(void)std::fputs( ": waiting\n", stderr );
+				break;
+			}
+		}
+		if( stuck.size( ) > most_shown ) {
+			(void)std::fprintf( stderr, "and %llu more\n", number( stuck.size( ) - most_shown ) );
+		}
+		for( auto const *c : channels ) {
+			(void)std::fprintf( stderr, "Channel #%llu: %llu/%llu queued; %llu sender%s, %llu receiver%s\n",
+			                    number( c->number ), number( c->count ), number( c->capacity ), number( c->senders ),
+			                    c->senders == 1 ? "" : "s", number( c->receivers ), c->receivers == 1 ? "" : "s" );
+		}
+		(void)std::fputs( "No runnable tasks or independent wake sources remain.\n", stderr );
+	}
+
 	// With a reference to it, which the pool then has.  A thread that waited for
 	// it can have run it already
 	void add_to_pool( task *t ) {
@@ -608,7 +690,7 @@ namespace {
 		}
 		auto lock = std::unique_lock( the_scheduler( ).mutex );
 		t->state.fetch_or( watched, std::memory_order_acq_rel );
-		return wait_in( lock, t, time, { }, [t] { return is_done( t ); } ) == wait_result::ready;
+		return wait_in( lock, t, time, { }, [t] { return is_done( t ); }, wait_kind::task ) == wait_result::ready;
 	}
 
 	// Gives it to the pool, unless it was already, or something will
@@ -628,7 +710,9 @@ BASICALLY_EXPORT void *basically_task_new( entry_function entry, std::int64_t si
 	  std::max( { static_cast<std::size_t>( align ), alignof( task ), std::size_t{ 16 } } );
 	auto *memory = ::operator new( header_size( alignment ) + static_cast<std::size_t>( size ),
 	                               std::align_val_t{ alignment } );
-	return ::new( memory ) task{ entry, alignment };
+	auto *const result = ::new( memory ) task{ entry, alignment };
+	result->number = tasks_made.fetch_add( 1, std::memory_order_relaxed ) + 1;
+	return result;
 }
 
 BASICALLY_EXPORT void *basically_task_block( void *handle ) {
@@ -737,7 +821,7 @@ BASICALLY_EXPORT std::int64_t basically_tasks_wait( void *const *handles, std::i
 	}
 	if( not ended( ) ) {
 		auto lock = std::unique_lock( the_scheduler( ).mutex );
-		(void)wait_in( lock, nullptr, never, { }, ended );
+		(void)wait_in( lock, nullptr, never, { }, ended, wait_kind::tasks );
 	}
 	return first_to_end( );
 }
@@ -842,6 +926,7 @@ void basically_runtime::wait_for_event( void *handle, std::int64_t time, bool ( 
 // when the program uses tasks
 BASICALLY_EXPORT void basically_deadlocks_detect( ) {
 	counted_thread = true;
+	main_thread = true;
 	detects_deadlocks.store( true, std::memory_order_relaxed );
 }
 
@@ -877,7 +962,9 @@ BASICALLY_EXPORT void *basically_channel_new( std::int64_t capacity, std::int64_
 	auto const bytes = static_cast<std::size_t>( size );
 	auto const alignment = static_cast<std::size_t>( align );
 	auto *const slots = static_cast<std::byte *>( ::operator new( count * bytes, std::align_val_t{ alignment } ) );
-	return new channel{ count, bytes, alignment, slots };
+	auto *const result = new channel{ count, bytes, alignment, slots };
+	result->number = channels_made.fetch_add( 1, std::memory_order_relaxed ) + 1;
+	return result;
 }
 
 // Waits for room, then copies the value at item in.  When it gives anything but
@@ -888,7 +975,7 @@ BASICALLY_EXPORT std::int64_t basically_channel_send( void *handle, void const *
 	auto lock = std::unique_lock( the_scheduler( ).mutex );
 	auto const waited =
 	  wait_in( lock, c, time, { current_token, static_cast<token *>( cancellation ) },
-	           [c] { return c->receivers == 0 or c->count < c->capacity; } );
+	           [c] { return c->receivers == 0 or c->count < c->capacity; }, wait_kind::send );
 	auto result = after_wait( waited );
 	if( result == channel_result::done ) {
 		if( c->receivers == 0 ) {
@@ -909,7 +996,7 @@ BASICALLY_EXPORT std::int64_t basically_channel_receive( void *handle, void *out
 	auto *const c = static_cast<channel *>( handle );
 	auto lock = std::unique_lock( the_scheduler( ).mutex );
 	auto const waited = wait_in( lock, c, time, { current_token, static_cast<token *>( cancellation ) },
-	                             [c] { return c->count > 0 or c->senders == 0; } );
+	                             [c] { return c->count > 0 or c->senders == 0; }, wait_kind::receive );
 	auto result = after_wait( waited );
 	if( result == channel_result::done ) {
 		if( c->count == 0 ) {

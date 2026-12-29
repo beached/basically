@@ -1,5 +1,5 @@
 ' EXPECT: trap
-' MESSAGE: deadlock detected
+' MESSAGE: Main: waiting to send on channel #1
 ' Nothing receives from a full channel, in a program with no tasks
 import std.channel
 
