@@ -349,6 +349,7 @@ namespace daw::basically::check::detail {
 			return false;
 		}
 		auto const is_store = c.target->intrinsic == "handle_store" or
+		                      c.target->intrinsic == "move_to_handle" or
 		                      ( c.target->intrinsic.starts_with( "atomic_" ) and c.target->intrinsic.ends_with( "_at" ) and
 		                        c.target->intrinsic != "atomic_load_at" ) or
 		                      c.target->intrinsic == "sys_mutable_view" or

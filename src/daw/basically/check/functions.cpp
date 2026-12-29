@@ -962,6 +962,20 @@ namespace daw::basically::check::detail {
 			                      describe, type_name( f.checked_result_type ) ) );
 			return;
 		}
+		if( name == "move_to_handle" ) {
+			fail_if( not ast::is_system( f.file ), describe + " is only for standard libraries" );
+			fail_if( f.params.size( ) != 2 or not is_handle( f.params[0]->checked_type ) or
+			           f.params[1]->is_mutable or f.checked_result_type,
+			         describe + " takes a Handle and a value" );
+			return;
+		}
+		if( name == "move_from_handle" ) {
+			fail_if( not ast::is_system( f.file ), describe + " is only for standard libraries" );
+			fail_if( f.params.size( ) != 1 or not is_handle( f.params[0]->checked_type ) or
+			           not f.checked_result_type,
+			         describe + " takes a type and a Handle, and gives a value of the type" );
+			return;
+		}
 		if( name == "global_slot" or name == "tls_slot" ) {
 			fail_if( not ast::is_system( f.file ), describe + " is only for standard libraries" );
 			fail_if( not f.params.empty( ) or not f.checked_result_type or not is_handle( f.checked_result_type ),

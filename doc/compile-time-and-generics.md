@@ -37,7 +37,7 @@ endclass
   * An array of numbers, `Boolean`s, `Char8`s or `Byte`s is a fixed array in read-only data, as an array literal constant is.  An array of `String`s or objects is made where it is used
   * An object is made from the values its members had, without running a constructor.  Each use is its own copy
 * It works out like a literal: an `if` on it is decided when compiling, and it can be a fixed array's size
-* What cannot be done while compiling is a compile error that says what and where: writing to standard output or a file, reading, a `lib` function, a system call, `asm`, and an error nothing catches.  Only the functions of the runtime library that work out values, such as those that format floats, can run
+* What cannot be done while compiling is a compile error that says what and where: writing to standard output or a file, reading, a `lib` function, a system call, `asm`, and an error nothing catches.  A constant cannot depend on where or when the program is compiled, so this includes the time, time zones and leap seconds: `std.time_zone`'s zones, `std.time.leap_seconds( )`, and conversions to and from `UtcClock`, `TaiClock` and `GpsClock`
 * A precondition violation while compiling is a compile error, with its check and line, e.g. `it reached a precondition violation (index.range) in Pick at line 5`.  So `const bad = 10 / 0` does not compile
 * `std.compile_error( message )` makes its message a compile error when it runs while compiling.  When the program runs it is a precondition violation
 * Working out one constant can take at most 10 seconds; `--const-eval-limit=seconds` changes that

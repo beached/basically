@@ -1,6 +1,6 @@
 # Moving `basically_runtime` from C++ to Basically
 
-**Status:** Phase 1 complete (`basically_allocation`, `basically_time`, and `basically_files` moved out of C++). Phase 2 in progress: steps 1 (sanitizers), 2 (atomics) and 3 (global and thread-local words) are done; step 4, moving a `T` to and from a `Handle`, is next. Phases 3–4 planned.
+**Status:** Phase 1 complete (`basically_allocation`, `basically_time`, and `basically_files` moved out of C++). Phase 2 is done: sanitizers, atomics, global and thread-local words, and moving a `T` to and from a `Handle`. Phase 3, time zones, is next. Phases 3–4 planned.
 
 ## 1. Goal
 
@@ -104,22 +104,30 @@ Nothing moves out of C++ here. All primitives are `ast::is_system` only, apart f
    * Both are for the standard library only, and unsafe operations: a word is shared by everything in the program, or by the thread, and nothing checks what is done with it.
    * A `const` cannot use one. This also keeps thread-local storage out of the JIT that works out constants.
    * **For the task port:** a thread-local word belongs to the thread, not the task. `std.task.wait` can run a task on the waiting thread, so a current-task word has to be saved and restored around each task, as the C++ runtime does.
-4. **Moving a `T` to and from a `Handle`**: write moves a value into raw memory and take moves it out, with the compiler's existing object moves. Allocation stays `aligned_alloc`. Channels and task blocks need this.
+4. **Moving a `T` to and from a `Handle`** (done): `__MoveToHandle( at, value )` and `__MoveFromHandle( T, at )`, unsafe, with the compiler's existing object moves. A variable that is not used again is moved in, and otherwise copied, which for a class that cannot be copied is a compile error. The caller provides the memory, of `std.refl.sizeof( T )` bytes aligned to `std.refl.alignof( T )`, and moves each value out once.
 
 A function's address, for `sigaction`, moves to Phase 4, where it can be tested against its use. `pthread_create` can already take a `cfunction` parameter, and the compiler already generates the task entry functions.
 
 ### Phase 3: Port data-heavy runtime modules (`leap_seconds` & `time_zone`)
 
-The caches here need a mutex, so the mutex part of Phase 4's `__sync.bas` is written first.
+A `const` refuses time zones and leap seconds, as it does every `lib` call: they are data of the machine that compiles, and change. Nothing about compile-time evaluation needs to change for the port.
 
-Time zone and leap second functions work in a `const` today. Moving them to `libc` calls stops that unless compile-time evaluation allows them.
+No mutex is needed. Zones and the leap second list are never changed or removed once loaded, so they go in an append-only list published with compare-and-swap. Reading one in shared memory needs a new primitive, a read-only borrow at a `Handle`.
+
+Steps:
+1. The borrow, and a small append-only cache class on it.
+2. A baseline from the C++: every zone's changes, offsets and abbreviations over a wide range of years, and the leap seconds.
+3. Leap seconds, then delete their C++.
+4. Zones: the TZif parser, the yearly rule, lookup and links, the current zone, names and the database version.
+5. Compare against the baseline, test loading zones from several tasks under TSan and ASan, delete the C++.
+
+Linux and macOS only. Windows, which the C++ serves with `std::chrono`, is left for later, as its programs cannot link today.
 
 4. **`basically_leap_seconds.cpp` (3 functions) → `lib/std/time.bas`**
-   * Keep the hardcoded `known` table as a `const` array; lazily parse `$TZDIR/leap-seconds.list` once via `libc` `getenv` and `std.io`, publishing the process-lifetime array with release/acquire atomics into a `global_slot`.
+   * Keep the hardcoded `known` table as a `const` array; parse `$TZDIR/leap-seconds.list` once via `libc` `getenv`, and publish it in the cache.
 5. **`basically_time_zone.cpp` (6 functions) → `lib/std/time_zone.bas`**
-   * Port the RFC 9636 TZif binary parser and POSIX TZ rule evaluator directly into Basically, using `libc` `opendir`/`readdir`/`readlink`/`getenv` and a mutex-guarded cache in a `global_slot`.
+   * Port the RFC 9636 TZif binary parser and POSIX TZ rule evaluator directly into Basically, using `libc` `opendir`/`readdir`/`readlink`/`getenv` and the append-only cache.
    * Eliminates the `copy_text` FFI buffer copies between C++ `std::string` and Basically `Char8[]`.
-   * **Windows note:** Windows currently falls back to `std::chrono::get_tzdb()`. Replacing it on Windows will either call Windows' built-in `icu.dll` (`ucal_*`) or read bundled/system IANA TZif files.
 
 ### Phase 4: Port concurrency and OS signals (`tasks`, `channels`, `signals`)
 

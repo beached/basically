@@ -180,14 +180,26 @@ namespace daw::basically::ast {
 	void generate_foreign( compile::generate_code_state &state,
 	                       ASTNodeStatementFunctionUser const &f ) {
 		auto &b = state.builder;
-		// Only the runtime library's functions, which only work out values, and
-		// those the prelude's String keeps its text with can run while compiling
+		// A constant is the same wherever and whenever it is worked out, so no
+		// LIB function can run while compiling, the runtime library's included:
+		// what they give, such as a time zone's offset, can change.  Those the
+		// prelude's String keeps its text with can
 		bool const for_text = ast::is_system( f.file ) and
 		                      ( f.name == "__Malloc" or f.name == "__Realloc" or f.name == "__Free" );
-		if( state.evaluating and f.foreign_library != "basically_runtime" and not for_text ) {
-			state.stop_evaluation(
-			  std::format( "it calls the LIB function {} from \"{}\"", f.foreign_name, f.foreign_library ), true,
-			  true );
+		if( state.evaluating and not for_text ) {
+			// The runtime library's functions are not names that a program knows,
+			// so these say what they are for
+			auto const is_for = [&]( std::string_view prefix ) {
+				return f.foreign_library == "basically_runtime" and f.foreign_name.starts_with( prefix );
+			};
+			auto const why =
+			  is_for( "basically_task" ) or is_for( "basically_token" ) ? std::string( "it uses a task" )
+			  : is_for( "basically_channel" )                           ? std::string( "it uses a channel" )
+			  : is_for( "basically_signal" )                            ? std::string( "it uses signals" )
+			  : is_for( "basically_zone" )                              ? std::string( "it uses a time zone" )
+			  : is_for( "basically_leap" )                              ? std::string( "it uses leap seconds" )
+			  : std::format( "it calls the LIB function {} from \"{}\"", f.foreign_name, f.foreign_library );
+			state.stop_evaluation( why, true, true );
 			b.CreateUnreachable( );
 			return;
 		}

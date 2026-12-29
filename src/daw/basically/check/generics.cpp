@@ -854,7 +854,7 @@ namespace daw::basically::check::detail {
 		fail_if( ( is_one_of( chosen->intrinsic, { "syscall", "array_address" } ) or
 		           chosen->intrinsic.starts_with( "llvm." ) or chosen->intrinsic.starts_with( "atomic_" ) or
 		           is_one_of( chosen->intrinsic,
-		                      { "handle_store", "copy_to_handle", "global_slot", "tls_slot", "array_handle",
+		                      { "handle_store", "copy_to_handle", "move_to_handle", "move_from_handle", "global_slot", "tls_slot", "array_handle",
 		                        "array_own_handle",
 		                        "make_mutable_view", "sys_mutable_view", "sys_readonly_view", "channel_new",
 		                        "channel_send", "channel_send_for", "channel_receive", "channel_receive_for",

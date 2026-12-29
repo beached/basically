@@ -1579,6 +1579,30 @@ namespace daw::basically::ast {
 			b.CreateRetVoid( );
 			return;
 		}
+		if( name == "move_to_handle" ) {
+			// The parameter is owned and is not destroyed here, so this moves it
+			auto const t = f.params[1]->checked_type;
+			auto *at = b.CreateLoad( b.getPtrTy( ), state.storage.at( f.params[0].get( ) ), "at" );
+			auto *value = state.storage.at( f.params[1].get( ) );
+			if( check::is_object( t ) ) {
+				state.move_object( t, at, value );
+			} else {
+				b.CreateStore( b.CreateLoad( state.llvm_type( t ), value ), at );
+			}
+			b.CreateRetVoid( );
+			return;
+		}
+		if( name == "move_from_handle" ) {
+			auto const t = f.checked_result_type;
+			auto *at = b.CreateLoad( b.getPtrTy( ), state.storage.at( f.params[0].get( ) ), "at" );
+			if( check::is_object( t ) ) {
+				state.move_object( t, state.current_sret, at );
+				b.CreateRetVoid( );
+			} else {
+				b.CreateRet( b.CreateLoad( state.llvm_type( t ), at ) );
+			}
+			return;
+		}
 		if( name == "take_value" ) {
 			// Moves the value out, and leaves none
 			auto const &ci = state.class_info( f.params[0]->checked_type );

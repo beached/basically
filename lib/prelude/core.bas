@@ -351,6 +351,14 @@ endfunction
 ' copied
 declare function __Swap intrinsic "swap" ( a mutable, b mutable )
 
+' Keeping a value in memory the compiler does not manage, as a channel or a task
+' does.  __MoveToHandle moves the value there, and __MoveFromHandle moves it
+' out again.  The memory must hold std.refl.sizeof( T ) bytes, aligned to
+' std.refl.alignof( T ), and each value moved in must be moved out once, or it
+' is never destroyed
+declare function __MoveToHandle intrinsic "move_to_handle" ( at as Handle, value )
+declare function __MoveFromHandle intrinsic "move_from_handle" ( T as Type const, at as Handle ) as T
+
 function __HasCustomSwap( T as Type const ) as Boolean
 	return ( std.refl.isclass( T ) or std.refl.isunion( T ) ) and std.refl.valid( std.refl.value( T ).swap( std.refl.value( T ) ) )
 endfunction

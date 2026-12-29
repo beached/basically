@@ -891,8 +891,13 @@ namespace daw::basically::check::detail {
 	/// parameters become owned
 	void checker::analyse_moves( ) {
 		for( auto const *cf : prog.functions ) {
-			for( auto &p : const_cast<ASTNodeStatementFunctionUser &>( *cf ).params ) {
+			auto &f = const_cast<ASTNodeStatementFunctionUser &>( *cf );
+			for( auto &p : f.params ) {
 				p->is_owned = p->needs_copy;
+			}
+			if( f.intrinsic == "move_to_handle" and object_type( f.params[1]->checked_type ) ) {
+				// The object is the memory's from then on
+				f.params[1]->is_owned = true;
 			}
 		}
 		bool owned_more = true;
