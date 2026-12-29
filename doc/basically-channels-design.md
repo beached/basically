@@ -1,7 +1,7 @@
 # Basically: Channels between tasks
 
 **Module:** `std.channel` (`lib/std/channel.bas` and `runtime/basically_tasks.cpp`)  
-**Status:** steps 1 to 4 of [section 9](#9-implementation-steps-and-tests) are built, so programs can `import std.channel`.  Step 7 is built too: [tasks.md](tasks.md#channels) is the guide.  Stress testing and benchmarks are still to do.
+**Status:** steps 1 to 4 of [section 9](#9-implementation-steps-and-tests) are built, so programs can `import std.channel`.  Step 7 is built too: [tasks.md](tasks.md#channels) is the guide.  Benchmarks (step 6) are still to do.
 
 ## 1. Overview
 
@@ -319,7 +319,7 @@ General scoped borrowing tasks are another independent extension. Such tasks mus
 2. Channel control block, endpoint lifetime, closure, and bounded ring implementation with boxed payloads.  **Done.**  The ring copies slots of a given size and alignment, so a box is a slot of one pointer, and inline values need nothing more from the runtime.  Tested from C++ by `tests/runtime/task_waits.cpp`
 3. Compiler internal ownership-transfer operations and the inline representation, using the 256-byte/16-byte initial limits.  **Done.**  Tested by `tests/channels.cmake`, with a library of its own until `std.channel` exists
 4. Implement `lib/std/channel.bas` and integrate the compiler's sendability and non-escaping borrow restrictions.  **Done.**  `open` requires `std.refl.sendable( T )`, which already refuses views.  Tested by `tests/programs/*channel*.bas`
-5. Test under normal builds, sanitizers (including ThreadSanitizer), and sustained multi-producer/multi-consumer contention.
+5. Test under normal builds, sanitizers (including ThreadSanitizer), and sustained multi-producer/multi-consumer contention.  **Done.**  Allocation and copy failures are not tested, as nothing can force them yet
 6. Benchmark allocation count, throughput, memory high-water mark, wakeups, and latency. Compare all-boxed, inline/boxed hybrid, and alternative thresholds.
 7. Add the guide in [tasks.md](tasks.md), examples, and deadlock diagnostics.  **Done.**  `examples/channels.bas`
 
