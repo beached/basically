@@ -627,6 +627,12 @@ namespace daw::basically::compile {
 		[[nodiscard]] std::uint64_t current_error_payload( );
 		[[nodiscard]] llvm::StructType *error_type( std::uint64_t payload = 8 );
 		[[nodiscard]] llvm::Value *current_error_slot( );
+		/// Around code that makes a CONST's value where it is used.  While
+		/// CONSTs are worked out, the value can still be what calls functions
+		/// that can throw, which the function it is used in was not checked for.
+		/// Gives where an error goes, or null when there can be none
+		[[nodiscard]] llvm::BasicBlock *begin_constant_value( );
+		void end_constant_value( ast::ASTNodeStatementConst const &c, llvm::BasicBlock *handler );
 		[[nodiscard]] bool can_throw( ast::ASTNodeStatementFunctionUser const &f ) const;
 		[[nodiscard]] llvm::Value *error_tag( llvm::Value *slot );
 		/// The payload of a slot: the value, or the address of a large one

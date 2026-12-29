@@ -830,7 +830,9 @@ namespace daw::basically::compile {
 					copy_object( e.checked_type, dest, g );
 					return;
 				}
+				auto *handler = begin_constant_value( );
 				generate_into( *c->value, dest );
+				end_constant_value( *c, handler );
 				return;
 			}
 		}

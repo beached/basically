@@ -300,6 +300,37 @@ namespace daw::basically::compile {
 		return error_slot;
 	}
 
+	llvm::BasicBlock *generate_code_state::begin_constant_value( ) {
+		if( not evaluating ) {
+			return nullptr;
+		}
+		auto *f = builder.GetInsertBlock( )->getParent( );
+		auto &entry = f->getEntryBlock( );
+		auto entry_builder = llvm::IRBuilder<>( &entry, entry.begin( ) );
+		auto const payload = error_payload( );
+		auto *slot = entry_builder.CreateAlloca( error_type( payload ), nullptr, "constant.error" );
+		slot->setAlignment( llvm::Align( 16 ) );
+		auto *handler = llvm::BasicBlock::Create( ctx, "constant.threw", f );
+		try_targets.push_back( { scopes.size( ), handler, slot, payload } );
+		return handler;
+	}
+
+	void generate_code_state::end_constant_value( ast::ASTNodeStatementConst const &c, llvm::BasicBlock *handler ) {
+		if( not handler ) {
+			return;
+		}
+		try_targets.pop_back( );
+		if( llvm::pred_empty( handler ) ) {
+			handler->eraseFromParent( );
+			return;
+		}
+		auto const saved = builder.saveIP( );
+		builder.SetInsertPoint( handler );
+		trap_if( builder.getTrue( ), "constant.threw", std::format( "CONST {} threw an error", c.name ) );
+		builder.CreateUnreachable( );
+		builder.restoreIP( saved );
+	}
+
 	llvm::Value *generate_code_state::error_tag( llvm::Value *slot ) {
 		return builder.CreateStructGEP( error_type( ), slot, 0, "tag" );
 	}
