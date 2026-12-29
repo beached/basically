@@ -28,6 +28,8 @@
 #include <llvm/Object/Binary.h>
 #include <llvm/MC/TargetRegistry.h>
 #include <llvm/Passes/PassBuilder.h>
+#include <llvm/Transforms/Instrumentation/AddressSanitizer.h>
+#include <llvm/Transforms/Instrumentation/ThreadSanitizer.h>
 #include <llvm/Transforms/IPO/GlobalDCE.h>
 #include <llvm/ADT/StringExtras.h>
 #include <llvm/Support/CRC.h>
@@ -137,6 +139,16 @@ namespace daw::basically::compile {
 			builder.registerFunctionAnalyses( functions );
 			builder.registerLoopAnalyses( loops );
 			builder.crossRegisterProxies( loops, functions, cgscc, modules );
+			// Before optimizing, so that inlining keeps what is checked together
+			if( options.sanitize != Sanitizer::None ) {
+				auto const attribute = options.sanitize == Sanitizer::Address ? llvm::Attribute::SanitizeAddress
+				                                                              : llvm::Attribute::SanitizeThread;
+				for( auto &fn : module ) {
+					if( not fn.isDeclaration( ) ) {
+						fn.addFnAttr( attribute );
+					}
+				}
+			}
 			auto const pass = pass_level( level );
 			auto pipeline = level == OptimizeLevel::O0 ? builder.buildO0DefaultPipeline( pass )
 			                                           : builder.buildPerModuleDefaultPipeline( pass );
@@ -152,6 +164,23 @@ namespace daw::basically::compile {
 				auto unused = llvm::ModulePassManager( );
 				unused.addPass( llvm::GlobalDCEPass( ) );
 				unused.run( module, modules );
+			}
+			// Last, so that what looks for certain violations does not see it
+			if( options.sanitize != Sanitizer::None ) {
+				modules.clear( );
+				auto instrument = llvm::ModulePassManager( );
+				switch( options.sanitize ) {
+				case Sanitizer::Address:
+					instrument.addPass( llvm::AddressSanitizerPass( llvm::AddressSanitizerOptions( ) ) );
+					break;
+				case Sanitizer::Thread:
+					instrument.addPass( llvm::ModuleThreadSanitizerPass( ) );
+					instrument.addPass( llvm::createModuleToFunctionPassAdaptor( llvm::ThreadSanitizerPass( ) ) );
+					break;
+				case Sanitizer::None:
+					break;
+				}
+				instrument.run( module, modules );
 			}
 		}
 
@@ -475,11 +504,27 @@ namespace daw::basically::compile {
 		/// Links the object file into an executable or shared library with the linker
 		[[nodiscard]] bool link( llvm::Triple const &triple, std::vector<std::string> const &libraries,
 		                         std::string const &object, emit_options const &options ) {
-			auto linker = llvm::sys::findProgramByName( options.linker );
-			if( not linker ) {
-				return fail( "cannot find the linker " + options.linker );
+			auto name = options.linker;
+			if( name.empty( ) ) {
+				name = "cc";
+				if( options.sanitize != Sanitizer::None ) {
+					// The clang of this LLVM, if there is one
+					name = "clang-" + std::to_string( LLVM_VERSION_MAJOR );
+					if( not llvm::sys::findProgramByName( name ) ) {
+						name = "clang";
+					}
+				}
 			}
-			auto args = std::vector<std::string>{ options.linker };
+			auto linker = llvm::sys::findProgramByName( name );
+			if( not linker ) {
+				return fail( "cannot find the linker " + name );
+			}
+			auto args = std::vector<std::string>{ name };
+			if( options.sanitize == Sanitizer::Address ) {
+				args.push_back( "-fsanitize=address" );
+			} else if( options.sanitize == Sanitizer::Thread ) {
+				args.push_back( "-fsanitize=thread" );
+			}
 			if( options.kind == OutputKind::SharedLibrary ) {
 				args.push_back( triple.isOSDarwin( ) ? "-dynamiclib" : "-shared" );
 			}
@@ -512,7 +557,15 @@ namespace daw::basically::compile {
 				if( not options.shared_runtime and library == "utf8proc" ) {
 					args.push_back( installed_files( ).static_utf8proc );
 				} else if( not options.shared_runtime and library == "basically_runtime" ) {
-					args.push_back( installed_files( ).static_runtime );
+					auto const &files = installed_files( );
+					auto const &runtime = options.sanitize == Sanitizer::Address  ? files.asan_runtime
+					                      : options.sanitize == Sanitizer::Thread ? files.tsan_runtime
+					                                                              : files.static_runtime;
+					if( runtime.empty( ) ) {
+						return fail( "this compiler was built without a sanitized runtime library, which tasks, "
+						             "channels and time zones need" );
+					}
+					args.push_back( runtime );
 					needs_cxx = true;
 				} else {
 					args.push_back( "-l" + library );

@@ -155,13 +155,22 @@ if( "c++" IN_LIST CMAKE_CXX_IMPLICIT_LINK_LIBRARIES )
 else()
 	set( basically_cxx_library "-lstdc++" )
 endif()
+# The sanitized runtime libraries, when they are built; see runtime/CMakeLists.txt
+set( basically_asan_runtime "" )
+set( basically_tsan_runtime "" )
+if( TARGET basically_runtime_asan )
+	set( basically_asan_runtime "$<TARGET_FILE:basically_runtime_asan>" )
+	set( basically_tsan_runtime "$<TARGET_FILE:basically_runtime_tsan>" )
+endif()
 # Where the files that come with the compiler are when it runs from the build
 # directory.  Installed, it finds them from where it is; see install.cpp
 set( BASICALLY_DEFAULT_PRELUDE_DIR "${CMAKE_SOURCE_DIR}/lib/prelude" CACHE PATH
      "The prelude of a compiler that is not installed.  The std libraries are in std beside it" )
 get_filename_component( basically_prelude_dir "${BASICALLY_DEFAULT_PRELUDE_DIR}" ABSOLUTE )
 file( GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/basically_build_paths.h" CONTENT
-"#define BASICALLY_BUILD_UTF8PROC_DIR R\"($<TARGET_FILE_DIR:basically_utf8proc>)\"
+"#define BASICALLY_BUILD_ASAN_RUNTIME R\"(${basically_asan_runtime})\"
+#define BASICALLY_BUILD_TSAN_RUNTIME R\"(${basically_tsan_runtime})\"
+#define BASICALLY_BUILD_UTF8PROC_DIR R\"($<TARGET_FILE_DIR:basically_utf8proc>)\"
 #define BASICALLY_BUILD_RUNTIME_DIR R\"($<TARGET_FILE_DIR:basically_runtime>)\"
 #define BASICALLY_BUILD_STATIC_UTF8PROC R\"($<TARGET_FILE:basically_utf8proc_static>)\"
 #define BASICALLY_BUILD_STATIC_RUNTIME R\"($<TARGET_FILE:basically_runtime_static>)\"
@@ -257,6 +266,10 @@ install( TARGETS ${PROJECT_NAME} RUNTIME DESTINATION bin )
 install( TARGETS basically_utf8proc basically_runtime LIBRARY DESTINATION lib/basically )
 install( FILES "$<TARGET_FILE:basically_utf8proc_static>" DESTINATION lib/basically RENAME libutf8proc.a )
 install( FILES "$<TARGET_FILE:basically_runtime_static>" DESTINATION lib/basically RENAME libbasically_runtime.a )
+if( TARGET basically_runtime_asan )
+	install( FILES "$<TARGET_FILE:basically_runtime_asan>" DESTINATION lib/basically RENAME libbasically_runtime_asan.a )
+	install( FILES "$<TARGET_FILE:basically_runtime_tsan>" DESTINATION lib/basically RENAME libbasically_runtime_tsan.a )
+endif()
 install( FILES LICENSE DESTINATION lib/basically )
 install( DIRECTORY lib/prelude lib/std DESTINATION lib/basically FILES_MATCHING PATTERN "*.bas" PATTERN "prelude.txt" )
 install( FILES readme.md LICENSE DESTINATION share/doc/basically )
@@ -318,6 +331,37 @@ foreach( test_source ${PROGRAM_TESTS} )
 		                  -P "${CMAKE_SOURCE_DIR}/tests/run_program.cmake" )
 	endif()
 endforeach( )
+
+# --sanitize: what each sanitizer has to report, and that the programs that use
+# tasks, channels and signals have nothing for either to report
+if( TARGET basically_runtime_asan )
+	file( GLOB CONCURRENT_TESTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/tests/programs/task*.bas"
+	      "${CMAKE_SOURCE_DIR}/tests/programs/channel*.bas" "${CMAKE_SOURCE_DIR}/tests/programs/signal*.bas" )
+	function( add_sanitizer_test test_name sanitizer test_source )
+		add_test( NAME ${test_name}
+		          COMMAND "${CMAKE_COMMAND}"
+		                  "-DCOMPILER=$<TARGET_FILE:${PROJECT_NAME}>"
+		                  "-DTEST_LIB=$<TARGET_FILE:basically_test_abi>"
+		                  "-DSOURCE=${test_source}"
+		                  "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/${sanitizer}"
+		                  -DMODE=native
+		                  "-DSANITIZE=${sanitizer}"
+		                  -P "${CMAKE_SOURCE_DIR}/tests/run_program.cmake" )
+		# llvm-symbolizer can crash asking a debuginfod server, and the report is
+		# then lost
+		set_tests_properties( ${test_name} PROPERTIES ENVIRONMENT "DEBUGINFOD_URLS=" )
+	endfunction()
+	add_sanitizer_test( asan.out_of_bounds address "${CMAKE_SOURCE_DIR}/tests/sanitize/out_of_bounds.bas" )
+	add_sanitizer_test( tsan.data_race thread "${CMAKE_SOURCE_DIR}/tests/sanitize/data_race.bas" )
+	foreach( test_source ${CONCURRENT_TESTS} )
+		get_filename_component( test_name "${test_source}" NAME_WE )
+		file( STRINGS "${test_source}" first_line LIMIT_COUNT 1 )
+		if( first_line MATCHES "^' EXPECT: exit" )
+			add_sanitizer_test( asan.${test_name} address "${test_source}" )
+			add_sanitizer_test( tsan.${test_name} thread "${test_source}" )
+		endif()
+	endforeach()
+endif()
 # The examples compile, run, and print the same with and without the optimizer
 file( GLOB EXAMPLES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/examples/*.bas" )
 foreach( example_source ${EXAMPLES} )
@@ -416,5 +460,8 @@ add_test( NAME install
                   -P "${CMAKE_SOURCE_DIR}/tests/install.cmake" )
 # The tests' programs need utf8proc, the runtime library and the test library
 # built before they run
+if( TARGET basically_runtime_asan )
+	add_dependencies( ${PROJECT_NAME} basically_runtime_asan basically_runtime_tsan )
+endif()
 add_dependencies( ${PROJECT_NAME} basically_utf8proc basically_runtime basically_utf8proc_static
                   basically_runtime_static basically_test_abi )

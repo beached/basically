@@ -19,7 +19,8 @@
 # Arguments: COMPILER, LLI, UTF8PROC, RUNTIME, TEST_LIB (the FFI tests' C
 # library, LIB "basically_test_abi"), SOURCE, WORK_DIR, and MODE: lli
 # runs the IR with lli, native compiles it with -O2 into an executable and runs
-# that, so the optimizer and code generation are tested too
+# that, so the optimizer and code generation are tested too.  With native,
+# SANITIZE can be address or thread
 file( STRINGS "${SOURCE}" header_lines LIMIT_COUNT 3 )
 list( GET header_lines 0 first_line )
 set( expect_warning "" )
@@ -49,6 +50,10 @@ if( MODE STREQUAL "native" )
 	# With debug information, so that it is checked with the optimizer too
 	get_filename_component( test_lib_dir "${TEST_LIB}" DIRECTORY )
 	set( mode_flags -O2 -g -L "${test_lib_dir}" -o "${output}" )
+	# SANITIZE is address or thread, to run it under that sanitizer
+	if( SANITIZE )
+		list( APPEND mode_flags "--sanitize=${SANITIZE}" )
+	endif()
 else()
 	set( output "${WORK_DIR}/${name}.ll" )
 	set( mode_flags --emit-llvm -o "${output}" )

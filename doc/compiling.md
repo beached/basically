@@ -40,6 +40,7 @@
 | `--warn-spills`, `--warn-spills=loops`, `--warn-spills=all` | Warns when LLVM's register allocator spills registers in user functions.  `loops` (the default) reports spills inside loops; `all` also reports function-level spills.  Requires `-O1` or higher and machine-code output (not `--emit-llvm`) |
 | `--stack-limit=bytes` | The most bytes one variable or temporary can have on the stack; more is a compile error.  The default is 65536, and 0 is no limit |
 | `--const-eval-limit=seconds` | The longest working out one constant while compiling can take; more is a compile error.  The default is 10 |
+| `--sanitize=address`, `--sanitize=thread` | Checks the program as it runs with [AddressSanitizer](https://clang.llvm.org/docs/AddressSanitizer.html) or [ThreadSanitizer](https://clang.llvm.org/docs/ThreadSanitizer.html).  Only one at a time.  It is linked with `clang` unless `--linker` says otherwise, and with a sanitized runtime library, which a compiler built with clang has.  If a report is not printed, unset `DEBUGINFOD_URLS`, which can crash `llvm-symbolizer` |
 | `--linker=program` | Links with `program` instead of `cc` |
 | `-I dir` | Also searches `dir` for [libraries](classes-and-modules.md#libraries) to `import` |
 | `--std-dir dir`, `--std-dir=dir` | Reads the prelude and the [standard libraries](classes-and-modules.md#standard-library) from `dir/prelude` and `dir/std`, which replace those that come with the compiler.  `dir/prelude/prelude.txt` lists the prelude's files, and the libraries are the `.bas` files and directories in `dir/std` |

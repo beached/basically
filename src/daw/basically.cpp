@@ -122,7 +122,11 @@ namespace {
 		     "  --embed-dir dir     also searches dir for std.compile.read_file\n"
 		     "  --embed-no-absolute rejects absolute paths in std.compile.read_file\n"
 		     "Linking:\n"
-		     "  --linker=program    links with program; the default is cc\n"
+		     "  --linker=program    links with program; the default is cc, or clang with\n"
+		     "                      --sanitize\n"
+		     "  --sanitize=address|thread\n"
+		     "                      checks the program as it runs with AddressSanitizer\n"
+		     "                      or ThreadSanitizer\n"
 		     "  -L dir              also searches dir for LIB libraries\n"
 		     "  -l name             also links with a library\n"
 		     "  -Wl,args, -Xlinker arg\n"
@@ -434,6 +438,14 @@ int main( int argc, char **argv ) {
 				return 2;
 			}
 			const_eval_limit = std::chrono::seconds( limit );
+		} else if( arg == "--sanitize=address" or arg == "--sanitize=thread" ) {
+			using daw::basically::compile::Sanitizer;
+			auto const wanted = arg.ends_with( "address" ) ? Sanitizer::Address : Sanitizer::Thread;
+			if( options.sanitize != Sanitizer::None and options.sanitize != wanted ) {
+				std::cerr << "basically: error: --sanitize=address and --sanitize=thread cannot be used together\n";
+				return 2;
+			}
+			options.sanitize = wanted;
 		} else if( arg.starts_with( "--linker=" ) ) {
 			options.linker = value( arg, "--linker=" );
 		} else if( arg == "-L" and n + 1 < argc ) {
@@ -470,6 +482,10 @@ int main( int argc, char **argv ) {
 	}
 	if( path == nullptr ) {
 		return usage( );
+	}
+	if( options.shared_runtime and options.sanitize != daw::basically::compile::Sanitizer::None ) {
+		std::cerr << "basically: error: --shared-runtime cannot be used with --sanitize\n";
+		return 2;
 	}
 	if( not write_depfile and ( not depfile.empty( ) or not dep_target.empty( ) ) ) {
 		std::cerr << "basically: error: -MF and -MT need -MD\n";

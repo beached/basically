@@ -23,6 +23,8 @@ namespace daw::basically::compile {
 		files.shared_dirs = { BASICALLY_BUILD_UTF8PROC_DIR, BASICALLY_BUILD_RUNTIME_DIR };
 		files.static_utf8proc = BASICALLY_BUILD_STATIC_UTF8PROC;
 		files.static_runtime = BASICALLY_BUILD_STATIC_RUNTIME;
+		files.asan_runtime = BASICALLY_BUILD_ASAN_RUNTIME;
+		files.tsan_runtime = BASICALLY_BUILD_TSAN_RUNTIME;
 		files.prelude = BASICALLY_BUILD_PRELUDE;
 		files.libraries = BASICALLY_BUILD_LIBRARIES;
 
@@ -41,6 +43,12 @@ namespace daw::basically::compile {
 			files.shared_dirs = { std::string( directory.str( ) ) };
 			files.static_utf8proc = in_directory( "libutf8proc.a" );
 			files.static_runtime = in_directory( "libbasically_runtime.a" );
+			auto const if_present = [&]( char const *name ) {
+				auto path = in_directory( name );
+				return llvm::sys::fs::exists( path ) ? path : std::string( );
+			};
+			files.asan_runtime = if_present( "libbasically_runtime_asan.a" );
+			files.tsan_runtime = if_present( "libbasically_runtime_tsan.a" );
 			files.prelude = in_directory( "prelude" );
 			files.libraries = in_directory( "libraries" );
 		}

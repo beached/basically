@@ -1,0 +1,143 @@
+# Moving `basically_runtime` from C++ to Basically
+
+**Status:** Phase 1 complete (`basically_allocation`, `basically_time`, and `basically_files` moved out of C++). Phase 2 in progress: step 1, sanitizers, is done; step 2, atomics, is next. Phases 3–4 planned.
+
+## 1. Goal
+
+Compiled Basically programs currently link `basically_runtime` (`libbasically_runtime.a` / `libbasically_runtime.so`), a C++20 static/shared library in `runtime/`. Whenever a compiled program references *any* symbol from `basically_runtime`, [emit.cpp](../src/daw/basically/emit.cpp) also links the host C++ standard library (`libstdc++` or `libc++`) and `-pthread`.
+
+Moving these runtime functions into Basically (calling OS/C APIs directly where needed) has three benefits:
+
+1. **No C++ runtime dependency** in compiled Basically binaries—only `libc`, `-lm`, `utf8proc` (when using Unicode text), and `-pthread` (only when using concurrency).
+2. **Better code generation**: generic runtime structures (like channel rings) can be specialized for `T` instead of crossing a `void *` / `memcpy` FFI boundary, and target constants can be folded at compile time.
+3. **Dogfooding**: the standard library exercises Basically's own FFI, `unsafe`, and systems programming facilities.
+
+The C++ is not only replaced by calls to the OS. **The abstractions it provided are written in Basically**: what the runtime got from the C++ standard library or daw-header-libraries (a memory mapping, a mutex, a thread) becomes a type in the prelude or `lib/std`, which owns its resource and is moved rather than copied. Only that type knows how systems differ, and features are built on the type, not on the OS calls.
+
+| Type | Replaces | Used by | Phase |
+|---|---|---|---|
+| `__MemoryMap` (done) | `daw::filesystem::memory_mapped_file_t` | `std.io.MappedFile` | 1 |
+| Mutex, condition variable | `std::mutex`, `std::condition_variable` | time zone caches, channels, tasks, signals | 3 |
+| Atomic | `std::atomic` | caches, channels, tokens, tasks, signals | 2 |
+| Thread, thread-local word | `std::thread`, `thread_local` | thread pool, signal dispatcher | 4 |
+| Lazy process-wide value | function-local `static` | caches, scheduler, pool, signal registry | 3 |
+
+The names beyond `__MemoryMap`, and which of these become public `std` types, are not decided.
+
+### Platform layering
+
+What differs between operating systems is under `std.platform`, and the types above are built on it:
+
+```
+features            std.io.MappedFile, std.task, channels, signals, time zones
+abstractions        __MemoryMap, mutex, condition variable, thread, atomic
+std.platform        posix          open, mmap, munmap, clock_gettime, pthread_*
+                    linux, macos   only what differs from posix: errno's location, clock ids
+                    windows        CreateFileA, CreateFileMappingA, MapViewOfFile, SRWLOCK, ...
+```
+
+* **Internal**: these are raw, `unsafe` bindings for the standard library, so their signatures can change. A program that needs an OS call declares it itself.
+* **The same functions on each side**: where `posix` and `windows` do the same job, such as `map_file` and `unmap_file`, the names and signatures match. An abstraction only picks one, and holds no flags, error codes or struct layouts.
+* **Choosing**: `when std.target.os = "windows"` in the method that needs it. `when` cannot be at namespace level yet, so there is no single `std.platform.current` alias.
+* **Other targets**: a `declare` that nothing uses is not linked, so the Windows ones do no harm on Linux, and their callers are still type-checked there.
+* **Kinds of memory mapping**: `__MemoryMap` is for files only (`mmap` of a descriptor, `CreateFileMapping` + `MapViewOfFile`). Pages of memory (`MAP_ANONYMOUS`, `VirtualAlloc`), if ever needed, would be a separate type.
+* **Windows paths**: `CreateFileA` reads a path in the ANSI code page, so a UTF-8 path that is not ASCII can fail. `std.platform.windows` should convert to UTF-16 and call `CreateFileW`.
+
+The layer is `lib/prelude/platform.bas`. It has what `__MemoryMap`, the clocks and `errno` need; the rest of the prelude's C calls are still declared where they are used.
+
+## 2. Current C++ Runtime Inventory (49 exported functions)
+
+| File | Exports | Consumers | Main C++ dependency |
+|---|---:|---|---|
+| `runtime/basically_leap_seconds.cpp` | 3 | `lib/std/time.bas` | `static` lazy cache (`std::vector`), Windows `std::chrono::get_tzdb` |
+| `runtime/basically_time_zone.cpp` | 6 | `lib/std/time_zone.bas` | `std::map` + `std::mutex` cache, Windows `std::chrono::get_tzdb` |
+| `runtime/basically_signals.cpp` | 5 | `lib/std/signal.bas` | `std::atomic`, `std::mutex`, `std::thread`, `sigaction`, self-pipe |
+| `runtime/basically_tasks.cpp` | 35 | `lib/std/task.bas`, `lib/std/channel.bas`, `lib/std/time.bas` (`sleep`), compiler (`intrinsics.cpp`, `generate_code.cpp`) | `std::atomic`, `std::mutex`, `std::condition_variable`, `std::thread`, `thread_local` |
+
+Non-C++ C libraries (`libc`, `-lm`, and `utf8proc`) are outside the scope of this plan.
+
+### Platform support today
+
+Only Linux and macOS can link compiled programs. Windows programs reference `dprintf`, `writev` and `aligned_alloc`, which MSVC does not have. On 32-bit targets the prelude declares C's `size_t` and `off_t` as 64-bit, so file I/O is wrong there, and `i386` does not compile (`Unexpected layout of the prelude's String`). Neither is part of this plan, and Windows code written for it can only be checked as far as compiling an object file.
+
+## 3. Guiding Constraints
+
+* **Preserve "no user-facing global variables"**: Basically intentionally forbids mutable globals in user code ([language.md](language.md)). Any internal static or `thread_local` storage needed by the runtime must be gated behind `ast::is_system( f.file )` intrinsics (the same restriction used for `task_*` and `channel_*`).
+* **Don't lose checking**: Basically code is not instrumented by any sanitizer today, so code moved out of C++ loses whatever a sanitizer could have found in it. Instrumentation comes first in Phase 2. There is no ThreadSanitizer build of the C++ runtime either: its targets strip the project's options, and `BASICALLY_USE_SANITIZERS` is AddressSanitizer and UndefinedBehaviorSanitizer only.
+* **Use `pthread` sync primitives on POSIX**: ThreadSanitizer understands `pthread_mutex`/`pthread_cond` and LLVM atomics, but not raw `futex` syscalls, nor C11 `<threads.h>`: a small C program using `mtx_t` crashed under it, where the `pthread` one ran clean.
+* **Compile-time evaluation**: constants may call `basically_runtime` but no other `lib`. A function moved to `libc` can no longer be used in a `const` unless the compiler allows it.
+* **Incremental retirement**: Each phase independently removes C++ files from `runtime/`. A program drops `libstdc++` / `-pthread` once nothing it uses is left in `basically_runtime`.
+
+## 4. Phased Migration Plan
+
+### Phase 1: Immediate moves (done)
+
+1. **`basically_malloc_alignment` → compiler target constant**: 16 on 64-bit targets, 8 on 32-bit, from LLVM `DataLayout`.
+2. **Clocks → `lib/std/time.bas`**: `clock_gettime` on Linux and macOS (`__clock_gettime64` on the 32-bit Linux targets whose `time_t` is a `long`), `QueryPerformanceCounter` and `GetSystemTimePreciseAsFileTime` on Windows. On macOS the monotonic clock is `CLOCK_MONOTONIC_RAW`, the one `std::chrono::steady_clock` uses, as the task runtime still waits until times from `std.time`.
+3. **File mapping → `lib/prelude/files.bas`**: the `__MemoryMap` class, which `std.io.MappedFile` holds. Under it, `std.platform` uses POSIX `open`, `read`, `lseek`, `mmap` and `munmap`, and `CreateFileA`, `CreateFileMappingA` and `MapViewOfFile` on Windows.
+
+Programs that only use array alignment, the clocks and durations, or `std.io.MappedFile` no longer link `basically_runtime`, `libstdc++` or `-pthread`. `std.time.sleep`, UTC and leap seconds, and time zones still do.
+
+### Phase 2: Internal runtime primitives
+
+Nothing moves out of C++ here. All primitives are `ast::is_system` only, apart from the sanitizer option. Each step lands with its own tests, in this order.
+
+1. **Sanitizer instrumentation** (done):
+   * `--sanitize=address` and `--sanitize=thread`, which cannot be combined, or used with `--shared-runtime`.
+   * `emit.cpp` gives each function `sanitize_address` or `sanitize_thread`, and runs LLVM's pass after the optimization pipeline. Sanitized programs are linked with `clang`, as the default linker, `cc`, can be gcc.
+   * `basically_runtime` is also built as `libbasically_runtime_asan.a` and `libbasically_runtime_tsan.a`, when it is built with clang. ThreadSanitizer cannot see the atomics of C++ that is not instrumented: linking the runtime as built for programs gave 1 to 26 false "data race" reports on each channel and task program tried.
+   * Tests: `asan.out_of_bounds` and `tsan.data_race` plant one fault each, and every task, channel and signal program that runs to an exit has an `asan.` and a `tsan.` test.
+   * With `DEBUGINFOD_URLS` set, `llvm-symbolizer` crashed and the report was lost, so the tests clear it.
+   * For planted faults: the optimizer removes accesses whose results are not used, and ThreadSanitizer only sees a race between two threads whose accesses nothing orders, the runtime's own locks included. The race test exchanges values between its writes for that reason.
+   * Allocations go through `malloc`, `aligned_alloc`, `realloc` and `free`, which the sanitizers already replace. Inline `asm` and `std.sys.syscall` are not seen by them.
+2. **LLVM atomic intrinsics**:
+   * Load, store, exchange, compare-exchange and fetch add/sub/or, for integers and `Handle`, lowering directly to LLVM atomic IR.
+   * Two forms with the same code: on a `mutable` place, for the members of an `__Atomic( of T )`, and at a `Handle`, for the words of step 3.
+   * The memory order is a compile-time argument. That an intrinsic can take one is still to be checked.
+   * `Atomic` is internal. A public one would let tasks share mutable state.
+3. **Internal static and thread-local words**:
+   * `global_slot( name ) as Handle` and `tls_slot( name ) as Handle` → the address of one zero-initialized pointer-sized internal LLVM `GlobalVariable`, ordinary or `thread_local`.
+   * One word is enough: larger state is allocated and published with `atomic_cmpxchg`. A mutex cannot be a zeroed global in any case, as macOS's `PTHREAD_MUTEX_INITIALIZER` is not all zeros.
+   * Each program and each shared library has its own, as each has its own copy of the static runtime today.
+   * **Risk, to test first:** the in-process JIT that works out constants may not handle thread-local storage, even in code it never runs.
+4. **Moving a `T` to and from a `Handle`**: write moves a value into raw memory and take moves it out, with the compiler's existing object moves. Allocation stays `aligned_alloc`. Channels and task blocks need this.
+
+A function's address, for `sigaction`, moves to Phase 4, where it can be tested against its use. `pthread_create` can already take a `cfunction` parameter, and the compiler already generates the task entry functions.
+
+### Phase 3: Port data-heavy runtime modules (`leap_seconds` & `time_zone`)
+
+The caches here need a mutex, so the mutex part of Phase 4's `__sync.bas` is written first.
+
+Time zone and leap second functions work in a `const` today. Moving them to `libc` calls stops that unless compile-time evaluation allows them.
+
+4. **`basically_leap_seconds.cpp` (3 functions) → `lib/std/time.bas`**
+   * Keep the hardcoded `known` table as a `const` array; lazily parse `$TZDIR/leap-seconds.list` once via `libc` `getenv` and `std.io`, publishing the process-lifetime array with release/acquire atomics into a `global_slot`.
+5. **`basically_time_zone.cpp` (6 functions) → `lib/std/time_zone.bas`**
+   * Port the RFC 9636 TZif binary parser and POSIX TZ rule evaluator directly into Basically, using `libc` `opendir`/`readdir`/`readlink`/`getenv` and a mutex-guarded cache in a `global_slot`.
+   * Eliminates the `copy_text` FFI buffer copies between C++ `std::string` and Basically `Char8[]`.
+   * **Windows note:** Windows currently falls back to `std::chrono::get_tzdb()`. Replacing it on Windows will either call Windows' built-in `icu.dll` (`ucal_*`) or read bundled/system IANA TZif files.
+
+### Phase 4: Port concurrency and OS signals (`tasks`, `channels`, `signals`)
+
+Add an internal `lib/std/__sync.bas` with the thread, mutex and condition variable types of section 1, over OS threads and synchronization (`pthread_create`, `pthread_detach`, `pthread_mutex_*`, `pthread_cond_*` with `CLOCK_MONOTONIC`, `sysconf(_SC_NPROCESSORS_ONLN)` on POSIX; `CreateThread`, `SRWLOCK`, `CONDITION_VARIABLE` on Windows), then port in four testable steps:
+
+6. **Channels (`basically_channel_*`, 13 functions) → `lib/std/channel.bas`**
+   * Port the Vyukov lock-free MPMC ring directly as generic Basically code using Phase 2 atomics and per-channel slow-path mutex/CVs.
+   * Specializing the ring on `T` eliminates cross-TU `memcpy` for `16`/`24`/`32`-byte descriptors (`String`, dynamic arrays) and shrinks compiler channel intrinsics to typed move/placement helpers.
+7. **Tokens & timed sleeps (`basically_token_*`, `basically_time_after`, 8 functions) → `lib/std/task.bas`**
+   * Atomic refcounted token tree and sleeper `meeting_place`.
+8. **Thread pool, task waits & deadlock detection (`basically_task_*`, `basically_deadlocks_detect`, 14 functions) → `lib/std/task.bas`**
+   * Worker pool, replacement-thread spawning outside locks, intrusive global waiter list in a `global_slot`, TLS state in `tls_slot`, and `check_locked` / `report_deadlock`.
+   * Update `src/daw/basically/generate_code.cpp` to emit a call to the Basically deadlock-enable hook at `main` entry.
+9. **`basically_signals.cpp` (5 functions) → `lib/std/signal.bas`**
+   * `sigaction`, `pipe`, `fcntl`, `read`, `write`, `kill`, `getpid` via `lib "c"`, lock-free `arrived` bitmask and `wake_pipe` fd in `global_slot`s, stateless `on_signal` handler, and dispatcher thread.
+   * Needs an intrinsic for a function's address, as `sigaction`'s handler is a member of a struct.
+   * **Guardrails:** Verify per-`(os, arch)` `struct sigaction` layouts and audit `on_signal` for strict async-signal-safety (no allocations, locks, or debug trap/postcondition calls).
+10. **Retire `basically_runtime`**
+    * Remove `libbasically_runtime` and `needs_cxx` (`libstdc++`/`libc++`) linking from `src/daw/basically/emit.cpp` (keeping `-pthread` only when concurrency is used) and migrate `tests/runtime/task_waits.cpp` cases to Basically white-box tests.
+
+## 5. Verification
+
+* Every phase must keep the full `ctest` suite passing (both JIT/program and native builds).
+* Verify with `ldd` / `readelf -d` (or `otool -L` on macOS) that binaries using only Phase 1 features (array alignment, the clocks of `std.time`, `std.io.MappedFile`) no longer depend on `libstdc++`/`libc++` or `libpthread`.
+* Run the ported code of Phases 3–4 under Phase 2's ThreadSanitizer and AddressSanitizer options.

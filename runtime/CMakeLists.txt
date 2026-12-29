@@ -29,3 +29,21 @@ target_include_directories( basically_runtime_static SYSTEM PRIVATE "${basically
 target_compile_features( basically_runtime_static PRIVATE cxx_std_20 )
 set_target_properties( basically_runtime_static PROPERTIES CXX_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON )
 set_property( TARGET basically_runtime_static PROPERTY COMPILE_OPTIONS -O2 ${BASICALLY_ARCH_FLAGS} ${BASICALLY_PROGRAM_C_FLAGS} -Wall -Wextra -Werror -ffunction-sections -fdata-sections )
+
+# For --sanitize.  ThreadSanitizer cannot see the atomics of code that it has
+# not instrumented, and so reports races that are not there.  Built with clang
+# only, as the programs are instrumented by LLVM and linked by clang
+if( CMAKE_CXX_COMPILER_ID MATCHES "Clang" )
+	foreach( sanitizer asan tsan )
+		set( sanitize_flag -fsanitize=address )
+		if( sanitizer STREQUAL "tsan" )
+			set( sanitize_flag -fsanitize=thread )
+		endif()
+		set( target basically_runtime_${sanitizer} )
+		add_library( ${target} STATIC basically_tasks.cpp basically_time_zone.cpp basically_leap_seconds.cpp basically_signals.cpp )
+		target_include_directories( ${target} SYSTEM PRIVATE "${basically_header_libraries}" )
+		target_compile_features( ${target} PRIVATE cxx_std_20 )
+		set_target_properties( ${target} PROPERTIES CXX_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON )
+		set_property( TARGET ${target} PROPERTY COMPILE_OPTIONS -O1 -g -fno-omit-frame-pointer ${sanitize_flag} ${BASICALLY_ARCH_FLAGS} -Wall -Wextra -Werror )
+	endforeach()
+endif()

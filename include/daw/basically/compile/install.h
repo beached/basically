@@ -19,6 +19,10 @@ namespace daw::basically::compile {
 		/// The static ones
 		std::string static_utf8proc{ };
 		std::string static_runtime{ };
+		/// The static runtime library built with AddressSanitizer and with
+		/// ThreadSanitizer, or empty when the compiler was built without them
+		std::string asan_runtime{ };
+		std::string tsan_runtime{ };
 		/// What the static runtime library is linked with, such as -lstdc++ or -lc++
 		std::string cxx_library{ };
 		/// The directory of the prelude's source.  lib/std is in std beside it
