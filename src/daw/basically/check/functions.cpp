@@ -962,6 +962,12 @@ namespace daw::basically::check::detail {
 			                      describe, type_name( f.checked_result_type ) ) );
 			return;
 		}
+		if( name == "global_slot" or name == "tls_slot" ) {
+			fail_if( not ast::is_system( f.file ), describe + " is only for standard libraries" );
+			fail_if( not f.params.empty( ) or not f.checked_result_type or not is_handle( f.checked_result_type ),
+			         describe + " takes nothing and gives a Handle" );
+			return;
+		}
 		if( name.starts_with( "atomic_" ) ) {
 			fail_if( not ast::is_system( f.file ), describe + " is only for standard libraries" );
 			// The value's type is that of what is stored, or of the variable

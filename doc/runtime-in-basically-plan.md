@@ -1,6 +1,6 @@
 # Moving `basically_runtime` from C++ to Basically
 
-**Status:** Phase 1 complete (`basically_allocation`, `basically_time`, and `basically_files` moved out of C++). Phase 2 in progress: steps 1 (sanitizers) and 2 (atomics) are done; step 3, global and thread-local words, is next. Phases 3–4 planned.
+**Status:** Phase 1 complete (`basically_allocation`, `basically_time`, and `basically_files` moved out of C++). Phase 2 in progress: steps 1 (sanitizers), 2 (atomics) and 3 (global and thread-local words) are done; step 4, moving a `T` to and from a `Handle`, is next. Phases 3–4 planned.
 
 ## 1. Goal
 
@@ -95,13 +95,15 @@ Nothing moves out of C++ here. All primitives are `ast::is_system` only, apart f
    * Two forms: `__AtomicLoad` and so on for a variable, member or element, and `__AtomicLoadAt` and so on at a `Handle`, for the words of step 3. `__Atomic( of T )` is a value with these as methods.
    * Loads take a `__LoadOrder`, stores a `__StoreOrder` and the rest a `__MemoryOrder`, so an order that does not fit cannot be written. Compare-exchange takes a `__MemoryOrder` for success and a `__LoadOrder` for failure.
    * The order is read where the intrinsic is called, so that no version of a function per order is needed. One that is not known when compiling is `seq_cst`, which is only ever stronger.
-   * **Meant for unsafe user code later.** Every atomic is an unsafe operation already, on a variable as well. Giving them out is then a matter of dropping the `__` and documenting them; the first decision then is whether tasks may share an `__Atomic`.
+   * **Meant for unsafe user code later.** The `__Atomic...` functions are unsafe operations, on a variable as well. The methods of `__Atomic( of T )` are `unsafe function`s, which by the language's rules any code can call. Giving them out is then a matter of dropping the `__` and documenting them; the first decision then is whether tasks may share an `__Atomic`.
    * There are no fences, fetch and/xor, or 128-bit atomics.
-3. **Internal static and thread-local words**:
-   * `global_slot( name ) as Handle` and `tls_slot( name ) as Handle` → the address of one zero-initialized pointer-sized internal LLVM `GlobalVariable`, ordinary or `thread_local`.
+3. **Internal static and thread-local words** (done):
+   * `declare function name intrinsic "global_slot" ( ) as Handle`, or `"tls_slot"`, gives the address of one zero-initialized pointer-sized word. Each declaration has a word of its own, named by it, so there is no name argument.
    * One word is enough: larger state is allocated and published with `atomic_cmpxchg`. A mutex cannot be a zeroed global in any case, as macOS's `PTHREAD_MUTEX_INITIALIZER` is not all zeros.
    * Each program and each shared library has its own, as each has its own copy of the static runtime today.
-   * **Risk, to test first:** the in-process JIT that works out constants may not handle thread-local storage, even in code it never runs.
+   * Both are for the standard library only, and unsafe operations: a word is shared by everything in the program, or by the thread, and nothing checks what is done with it.
+   * A `const` cannot use one. This also keeps thread-local storage out of the JIT that works out constants.
+   * **For the task port:** a thread-local word belongs to the thread, not the task. `std.task.wait` can run a task on the waiting thread, so a current-task word has to be saved and restored around each task, as the C++ runtime does.
 4. **Moving a `T` to and from a `Handle`**: write moves a value into raw memory and take moves it out, with the compiler's existing object moves. Allocation stays `aligned_alloc`. Channels and task blocks need this.
 
 A function's address, for `sigaction`, moves to Phase 4, where it can be tested against its use. `pthread_create` can already take a `cfunction` parameter, and the compiler already generates the task entry functions.

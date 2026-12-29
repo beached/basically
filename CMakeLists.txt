@@ -438,6 +438,18 @@ add_test( NAME namespace_lookup
                   "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}/tests/namespace_lookup"
                   "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/namespace_lookup"
                   -P "${CMAKE_SOURCE_DIR}/tests/namespace_lookup.cmake" )
+# The global and thread local words of the standard library
+add_test( NAME word_slots
+          COMMAND "${CMAKE_COMMAND}"
+                  "-DCOMPILER=$<TARGET_FILE:${PROJECT_NAME}>"
+                  "-DLIBRARY_DIR=${CMAKE_SOURCE_DIR}/lib"
+                  "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}/tests/word_slots"
+                  "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/word_slots"
+                  "-DLLI=${LLI_EXECUTABLE}"
+                  "-DUTF8PROC=$<TARGET_FILE:basically_utf8proc>"
+                  "-DRUNTIME=$<TARGET_FILE:basically_runtime>"
+                  "-DSANITIZE=$<TARGET_EXISTS:basically_runtime_tsan>"
+                  -P "${CMAKE_SOURCE_DIR}/tests/word_slots.cmake" )
 # The compiler's output modes and targets
 add_test( NAME driver
           COMMAND "${CMAKE_COMMAND}"

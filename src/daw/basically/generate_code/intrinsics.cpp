@@ -1250,11 +1250,16 @@ namespace daw::basically::ast {
 		std::string_view const name = f.intrinsic;
 		if( state.evaluating and ( name == "write_line" or name == "write_units" or name == "syscall" or
 		                           name == "asm" or name == "array_address" or name == "task_new" or
-		                           name == "task_take" or name.starts_with( "channel_" ) ) ) {
+		                           name == "task_take" or name == "global_slot" or name == "tls_slot" or
+		                           name.starts_with( "channel_" ) ) ) {
+			// Refusing the words here also keeps thread local storage, which the
+			// JIT may not have, out of what it is given
 			state.forbidden( name.starts_with( "channel_" ) ? std::string( "it uses a channel" )
 			                 : name == "task_new" or name == "task_take" ? std::string( "it uses a task" )
 			                 : name == "syscall" ? std::string( "it makes a system call" )
 			                 : name == "asm"   ? std::string( "it runs assembly" )
+			                 : name == "global_slot" or name == "tls_slot"
+			                   ? std::string( "it uses a global" )
 			                 : name == "array_address"
 			                   ? std::string( "it takes the address of an array" )
 			                   : std::string( "it writes to standard output or error" ) );
@@ -1417,6 +1422,16 @@ namespace daw::basically::ast {
 			// The kernel may write to them, so they cannot be borrowed
 			state.own_elements( t, values );
 			b.CreateRet( b.CreatePtrToInt( state.array_data( t, values ), b.getInt64Ty( ) ) );
+			return;
+		}
+		if( name == "global_slot" or name == "tls_slot" ) {
+			// A word of this declaration's own, which starts as null
+			auto const per_thread = name == "tls_slot";
+			auto *word = new llvm::GlobalVariable(
+			  *state.module, b.getPtrTy( ), false, llvm::GlobalValue::InternalLinkage,
+			  llvm::ConstantPointerNull::get( b.getPtrTy( ) ), func.getName( ) + ".word", nullptr,
+			  per_thread ? llvm::GlobalValue::GeneralDynamicTLSModel : llvm::GlobalValue::NotThreadLocal );
+			b.CreateRet( per_thread ? b.CreateThreadLocalAddress( word ) : static_cast<llvm::Value *>( word ) );
 			return;
 		}
 		if( name == "handle_address" ) {
