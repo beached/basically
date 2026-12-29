@@ -1399,7 +1399,8 @@ namespace daw::basically::ast {
 		if( generate_math( state, f, func ) ) {
 			return;
 		}
-		if( name.starts_with( "llvm." ) or name == "target_has" or name == "shuffle" or
+		if( name.starts_with( "llvm." ) or name.starts_with( "atomic_" ) or name == "target_has" or
+		    name == "shuffle" or
 		    name == "compile_read_file" or name == "assert" or name == "ensure" ) {
 			// Their calls are made where they are used, so this is never called
 			b.CreateIntrinsic( llvm::Intrinsic::trap, { } );

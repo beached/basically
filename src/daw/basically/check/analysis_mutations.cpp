@@ -349,6 +349,8 @@ namespace daw::basically::check::detail {
 			return false;
 		}
 		auto const is_store = c.target->intrinsic == "handle_store" or
+		                      ( c.target->intrinsic.starts_with( "atomic_" ) and c.target->intrinsic.ends_with( "_at" ) and
+		                        c.target->intrinsic != "atomic_load_at" ) or
 		                      c.target->intrinsic == "sys_mutable_view" or
 		                      c.target->intrinsic == "make_mutable_view";
 		auto const is_copy = c.target->intrinsic == "copy_to_handle";
@@ -698,6 +700,7 @@ namespace daw::basically::check::detail {
 	}
 	bool checker::is_disallowed_contract_intrinsic( ASTNodeStatementFunctionUser const &fn ) {
 		return not fn.asm_template.empty( ) or
+		       ( fn.intrinsic.starts_with( "atomic_" ) and not fn.intrinsic.starts_with( "atomic_load" ) ) or
 		       is_one_of( fn.intrinsic, { "write_line", "write_units", "syscall", "task_new", "task_take",
 		                                  "channel_new", "channel_send", "channel_send_for", "channel_receive",
 		                                  "channel_receive_for", "channel_discard" } );

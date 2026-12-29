@@ -1292,3 +1292,19 @@ file( APPEND "${WORK_DIR}/own_std/prelude/prelude.txt" "not_there.bas\n" )
 compile_std_dir( uses_prelude.bas 1 "cannot open .*not_there.bas" --std-dir own_std )
 compile_std_dir( uses_bitset.bas 2 "needs a prelude and a std directory" --std-dir missing )
 compile_std_dir( uses_bitset.bas 2 "needs a prelude and a std directory" --std-dir no_std )
+
+# The memory orders of atomics, which running a program cannot show, are those
+# asked for
+execute_process( COMMAND "${COMPILER}" --emit-llvm -O0 --allow-reserved -o atomics.ll
+                         "${CMAKE_CURRENT_LIST_DIR}/programs/atomics.bas"
+                 WORKING_DIRECTORY "${WORK_DIR}"
+                 ERROR_VARIABLE errors
+                 RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "atomics did not compile:\n${errors}" )
+endif()
+expect_match( atomics.ll "load atomic i64, ptr %value acquire" )
+expect_match( atomics.ll "store atomic i64 10, ptr %value release" )
+expect_match( atomics.ll "atomicrmw add ptr %value, i64 2 monotonic" )
+expect_match( atomics.ll "cmpxchg ptr %value, i64 %[0-9]+, i64 20 acq_rel acquire" )
+expect_match( atomics.ll "cmpxchg weak ptr %[^,]+, i64 %[0-9]+, i64 300 monotonic monotonic" )

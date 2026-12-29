@@ -962,6 +962,49 @@ namespace daw::basically::check::detail {
 			                      describe, type_name( f.checked_result_type ) ) );
 			return;
 		}
+		if( name.starts_with( "atomic_" ) ) {
+			fail_if( not ast::is_system( f.file ), describe + " is only for standard libraries" );
+			// The value's type is that of what is stored, or of the variable
+			auto const at = name.ends_with( "_at" );
+			auto const op = std::string_view( name ).substr( 7, name.size( ) - 7 - ( at ? 3 : 0 ) );
+			auto const is_load = op == "load";
+			auto const is_exchange = op.starts_with( "compare_exchange" );
+			auto const is_fetch = op.starts_with( "fetch_" );
+			fail_if( not is_load and not is_exchange and not is_fetch and op != "store" and op != "exchange",
+			         describe + " is not an intrinsic" );
+			auto const count = is_load ? 2UL : is_exchange ? 5UL : 3UL;
+			fail_if( f.params.size( ) != count or ( at and not is_handle( f.params[0]->checked_type ) ) or
+			           ( not at and not f.params[0]->is_mutable ),
+			         describe + " has another signature in the prelude" );
+			auto const value = is_load ? ( at ? f.checked_result_type : f.params[0]->checked_type )
+			                           : f.params[1]->checked_type;
+			auto const is_word = value and ( is_handle( value ) or ( is_integer( value ) and
+			                                                         get_type_info( value ).bits <= 64U ) );
+			fail_if( not is_word or ( is_fetch and is_handle( value ) ),
+			         std::format( "{} needs an integer of up to 64 bits{}, not a {}", describe,
+			                      is_fetch ? "" : " or a Handle", type_name( value ) ) );
+			fail_if( ( not at and f.params[0]->checked_type != value ) or
+			           ( is_exchange and
+			             ( not f.params[1]->is_mutable or f.params[2]->checked_type != value ) ),
+			         std::format( "{} needs values of one type", describe ) );
+			// Code generation reads an order by its place in its ENUM
+			auto const is_order = [&]( std::size_t n, std::string_view wanted ) {
+				return type_name( f.params[n]->checked_type ) == wanted;
+			};
+			auto const orders_fit =
+			  is_exchange ? is_order( 3, "__MemoryOrder" ) and is_order( 4, "__LoadOrder" )
+			              : is_order( count - 1,
+			                          is_load ? "__LoadOrder" : op == "store" ? "__StoreOrder" : "__MemoryOrder" );
+			fail_if( not orders_fit, describe + " has another signature in the prelude" );
+			if( is_exchange ) {
+				fail_if( f.checked_result_type != prog.types.get( "Boolean" ), describe + " gives a Boolean" );
+			} else if( op == "store" ) {
+				fail_if( f.checked_result_type, describe + " has no result" );
+			} else {
+				f.checked_result_type = value;
+			}
+			return;
+		}
 		if( name == "target_has" ) {
 			// Calls are worked out when compiling
 			return;

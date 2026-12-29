@@ -852,7 +852,7 @@ namespace daw::basically::check::detail {
 		         "ASM is an unsafe operation, so it can only be used in an UNSAFE FUNCTION" );
 		// A system call, or an address, can reach any memory
 		fail_if( ( is_one_of( chosen->intrinsic, { "syscall", "array_address" } ) or
-		           chosen->intrinsic.starts_with( "llvm." ) or
+		           chosen->intrinsic.starts_with( "llvm." ) or chosen->intrinsic.starts_with( "atomic_" ) or
 		           is_one_of( chosen->intrinsic,
 		                      { "handle_store", "copy_to_handle", "array_handle", "array_own_handle",
 		                        "make_mutable_view", "sys_mutable_view", "sys_readonly_view", "channel_new",

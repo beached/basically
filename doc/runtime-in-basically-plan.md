@@ -1,6 +1,6 @@
 # Moving `basically_runtime` from C++ to Basically
 
-**Status:** Phase 1 complete (`basically_allocation`, `basically_time`, and `basically_files` moved out of C++). Phase 2 in progress: step 1, sanitizers, is done; step 2, atomics, is next. Phases 3–4 planned.
+**Status:** Phase 1 complete (`basically_allocation`, `basically_time`, and `basically_files` moved out of C++). Phase 2 in progress: steps 1 (sanitizers) and 2 (atomics) are done; step 3, global and thread-local words, is next. Phases 3–4 planned.
 
 ## 1. Goal
 
@@ -90,11 +90,13 @@ Nothing moves out of C++ here. All primitives are `ast::is_system` only, apart f
    * With `DEBUGINFOD_URLS` set, `llvm-symbolizer` crashed and the report was lost, so the tests clear it.
    * For planted faults: the optimizer removes accesses whose results are not used, and ThreadSanitizer only sees a race between two threads whose accesses nothing orders, the runtime's own locks included. The race test exchanges values between its writes for that reason.
    * Allocations go through `malloc`, `aligned_alloc`, `realloc` and `free`, which the sanitizers already replace. Inline `asm` and `std.sys.syscall` are not seen by them.
-2. **LLVM atomic intrinsics**:
-   * Load, store, exchange, compare-exchange and fetch add/sub/or, for integers and `Handle`, lowering directly to LLVM atomic IR.
-   * Two forms with the same code: on a `mutable` place, for the members of an `__Atomic( of T )`, and at a `Handle`, for the words of step 3.
-   * The memory order is a compile-time argument. That an intrinsic can take one is still to be checked.
-   * `Atomic` is internal. A public one would let tasks share mutable state.
+2. **LLVM atomic intrinsics** (done, in `lib/prelude/atomics.bas`):
+   * Load, store, exchange, strong and weak compare-exchange and fetch add/sub/or, on integers of up to 64 bits and `Handle` (no fetch on a `Handle`), as LLVM atomic IR.
+   * Two forms: `__AtomicLoad` and so on for a variable, member or element, and `__AtomicLoadAt` and so on at a `Handle`, for the words of step 3. `__Atomic( of T )` is a value with these as methods.
+   * Loads take a `__LoadOrder`, stores a `__StoreOrder` and the rest a `__MemoryOrder`, so an order that does not fit cannot be written. Compare-exchange takes a `__MemoryOrder` for success and a `__LoadOrder` for failure.
+   * The order is read where the intrinsic is called, so that no version of a function per order is needed. One that is not known when compiling is `seq_cst`, which is only ever stronger.
+   * **Meant for unsafe user code later.** Every atomic is an unsafe operation already, on a variable as well. Giving them out is then a matter of dropping the `__` and documenting them; the first decision then is whether tasks may share an `__Atomic`.
+   * There are no fences, fetch and/xor, or 128-bit atomics.
 3. **Internal static and thread-local words**:
    * `global_slot( name ) as Handle` and `tls_slot( name ) as Handle` → the address of one zero-initialized pointer-sized internal LLVM `GlobalVariable`, ordinary or `thread_local`.
    * One word is enough: larger state is allocated and published with `atomic_cmpxchg`. A mutex cannot be a zeroed global in any case, as macOS's `PTHREAD_MUTEX_INITIALIZER` is not all zeros.

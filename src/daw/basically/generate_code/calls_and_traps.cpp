@@ -48,6 +48,10 @@ namespace daw::basically::compile {
 			// are constants
 			return llvm_intrinsic( f, arguments );
 		}
+		if( std::string_view( f.intrinsic ).starts_with( "atomic_" ) ) {
+			// Where it is used, so that its memory order is a constant
+			return atomic_intrinsic( f, arguments );
+		}
 		if( f.intrinsic == "bit_cast" ) {
 			// Here rather than in the function, so that the error is where it is
 			// used
@@ -420,7 +424,8 @@ namespace daw::basically::compile {
 		}
 		return trap_messages and not evaluating and
 		       ( ast::is_system( f.file ) or f.passes_caller_place ) and f.foreign_name.empty( ) and
-		       not std::string_view( f.intrinsic ).starts_with( "llvm." ) and not called_directly.contains( &f );
+		       not std::string_view( f.intrinsic ).starts_with( "llvm." ) and
+		       not std::string_view( f.intrinsic ).starts_with( "atomic_" ) and not called_directly.contains( &f );
 	}
 
 	llvm::Constant *generate_code_state::text_constant( std::string const &text ) {

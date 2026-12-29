@@ -827,7 +827,8 @@ namespace daw::basically::compile {
 		// Nor are the functions of the declarations of intrinsics whose calls are
 		// made where they are used
 		for( auto const *f : prog.functions ) {
-			if( f->intrinsic.starts_with( "llvm." ) or f->intrinsic == "target_has" or
+			if( f->intrinsic.starts_with( "llvm." ) or f->intrinsic.starts_with( "atomic_" ) or
+			    f->intrinsic == "target_has" or
 			    f->intrinsic == "compile_read_file" or f->intrinsic == "assert" or f->intrinsic == "ensure" ) {
 				if( auto it = state.functions.find( f ); it != state.functions.end( ) and it->second->use_empty( ) ) {
 					it->second->eraseFromParent( );

@@ -499,6 +499,10 @@ namespace daw::basically::compile {
 		[[nodiscard]] llvm::Value *array_data( check::TypePtr t, llvm::Value *array );
 
 		/// A call of one of LLVM's intrinsics, checked against LLVM's signature
+		/// The atomic operation an atomic_ INTRINSIC does, where it is called.
+		/// Gives null when it has no result
+		[[nodiscard]] llvm::Value *atomic_intrinsic( ast::ASTNodeStatementFunctionUser const &f,
+		                                             std::vector<llvm::Value *> const &arguments );
 		[[nodiscard]] llvm::Value *llvm_intrinsic( ast::ASTNodeStatementFunctionUser const &f,
 		                                           std::vector<llvm::Value *> const &arguments );
 
