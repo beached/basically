@@ -17,7 +17,14 @@
 
 namespace daw::basically::compile {
 	/// What the compiler writes
-	enum class OutputKind { Executable, SharedLibrary, StaticLibrary, Object, Assembly, IR };
+	enum class OutputKind {
+		Executable,
+		SharedLibrary,
+		StaticLibrary,
+		Object,
+		Assembly,
+		IR
+	};
 
 	/// How the optimizer is run, as with -O0 to -O3, -Os and -Oz
 	enum class OptimizeLevel { O0, O1, O2, O3, Os, Oz };
@@ -106,7 +113,8 @@ namespace daw::basically::compile {
 
 	/// The target's CPU and operating system, for std.target.arch and
 	/// std.target.os, such as "x86_64" and "linux"
-	void target_names( std::string const &triple, std::string &arch, std::string &os );
+	void target_names( std::string const &triple, std::string &arch,
+	                   std::string &os );
 
 	/// The target's triple and data layout, for compile( ).  Returns false,
 	/// after writing why to standard error, when there is no such target
@@ -116,7 +124,8 @@ namespace daw::basically::compile {
 	[[nodiscard]] std::function<std::optional<bool>( std::string const & )>
 	feature_test( emit_options const &options );
 
-	[[nodiscard]] bool target_layout( emit_options const &options, std::string &triple,
+	[[nodiscard]] bool target_layout( emit_options const &options,
+	                                  std::string &triple,
 	                                  std::string &data_layout );
 
 	/// Optimizes the IR text compile( ) gives, for the target, and writes it in

@@ -142,7 +142,7 @@ namespace daw::basically::parser::details {
 	template<typename Result>
 	inline constexpr int max_exp =
 	  std::is_same_v<Result, float>
-	    ? ( std::min )( max_dbl_exp, std::numeric_limits<float>::max_exponent10 )
+	    ? (std::min)( max_dbl_exp, std::numeric_limits<float>::max_exponent10 )
 	    : max_dbl_exp;
 
 	template<typename Unsigned>
@@ -204,16 +204,18 @@ namespace daw::basically::parser::details {
 		  daw::numeric_limits<double>::max_digits10 + 1 )>;
 		using unsigned_t =
 		  std::conditional_t<max_storage_digits::value >= max_exponent::value,
-		                     std::uint64_t, double>;
+		                     std::uint64_t,
+		                     double>;
 		using signed_t =
 		  std::conditional_t<max_storage_digits::value >= max_exponent::value,
-		                     std::int64_t, double>;
+		                     std::int64_t,
+		                     double>;
 
 		char const *first = number_str.data( );
 		char const *const whole_last =
 		  number_str.data( ) +
-		  ( std::min )( daw::data_end( number_str ) - number_str.data( ),
-		                static_cast<std::ptrdiff_t>( max_exponent::value ) );
+		  (std::min)( daw::data_end( number_str ) - number_str.data( ),
+		              static_cast<std::ptrdiff_t>( max_exponent::value ) );
 
 		unsigned_t significant_digits = 0;
 		char const *last_char =
@@ -247,10 +249,10 @@ namespace daw::basically::parser::details {
 				}
 			} else {
 				char const *fract_last =
-				  first + ( std::min )(
-				            daw::data_end( number_str ) - first,
-				            static_cast<std::ptrdiff_t>(
-				              max_exponent::value - ( first - number_str.data( ) ) ) );
+				  first + (std::min)( daw::data_end( number_str ) - first,
+				                      static_cast<std::ptrdiff_t>(
+				                        max_exponent::value -
+				                        ( first - number_str.data( ) ) ) );
 
 				last_char =
 				  parse_digits_while_number( first, fract_last, significant_digits );

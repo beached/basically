@@ -52,12 +52,14 @@ namespace daw::basically::ast {
 			if( false_block ) {
 				return std::format(
 				  R"({{"type":"if statement","condition":{},"if_true":{},"else":{}}})",
-				  ast::to_json( condition ), ast::to_json( true_block ),
+				  ast::to_json( condition ),
+				  ast::to_json( true_block ),
 				  ast::to_json( false_block ) );
 			}
 			return std::format(
 			  R"({{"type":"if statement","condition":{},"if_true":{}}})",
-			  ast::to_json( condition ), ast::to_json( true_block ) );
+			  ast::to_json( condition ),
+			  ast::to_json( true_block ) );
 		}
 
 		[[nodiscard]] llvm::Value *
@@ -65,7 +67,8 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
 			return daw::make_unique<ASTNodeStatementIfElseEndIf>(
-			  clone_node( condition ), clone_node( true_block ),
+			  clone_node( condition ),
+			  clone_node( true_block ),
 			  clone_node( false_block ) );
 		}
 	};

@@ -49,10 +49,11 @@ namespace daw::basically::compile {
 	bool remove_markers( llvm::Module &module );
 
 	/// Finds whether main always stops at a precondition violation or an uncaught
-	/// error: every way through it reaches one, whatever the program's arguments and input are.
-	/// What cannot be told, such as whether a loop ends or a C function returns,
-	/// counts as not stopping.  How much is seen depends on how much the module
-	/// was optimized
+	/// error: every way through it reaches one, whatever the program's arguments
+	/// and input are. What cannot be told, such as whether a loop ends or a C
+	/// function returns, counts as not stopping.  How much is seen depends on how
+	/// much the module was optimized
 	[[nodiscard]] std::optional<certain_violation>
-	find_certain_violation( llvm::Module &module, llvm::FunctionAnalysisManager &analyses );
+	find_certain_violation( llvm::Module &module,
+	                        llvm::FunctionAnalysisManager &analyses );
 } // namespace daw::basically::compile

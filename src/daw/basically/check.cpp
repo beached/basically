@@ -20,18 +20,21 @@ namespace daw::basically::check::detail {
 				active = nullptr;
 			}
 		} const activated( this );
+		take_customizations( root );
 		// Class types first, as everything else can use them
 		for( auto &item : root.body ) {
 			if( auto *c = dynamic_cast<ASTNodeStatementClass *>( item.get( ) ); c ) {
 				register_class( *c );
-			} else if( auto *e = dynamic_cast<ASTNodeStatementEnum *>( item.get( ) ); e ) {
+			} else if( auto *e = dynamic_cast<ASTNodeStatementEnum *>( item.get( ) );
+			           e ) {
 				register_enum( *e );
 			}
 		}
 		// Generic ALIASes are only looked through where they are used, so they can
 		// be in any order
 		for( auto &item : root.body ) {
-			if( auto *a = dynamic_cast<ASTNodeStatementAlias *>( item.get( ) ); a and not a->type_params.empty( ) ) {
+			if( auto *a = dynamic_cast<ASTNodeStatementAlias *>( item.get( ) );
+			    a and not a->type_params.empty( ) ) {
 				register_generic_alias( *a );
 			}
 		}
@@ -68,7 +71,8 @@ namespace daw::basically::check::detail {
 			return dynamic_cast<ASTNodeExpressionValueEnum *>( c.value.get( ) );
 		};
 		for( auto &item : root.body ) {
-			if( auto *c = dynamic_cast<ASTNodeStatementConst *>( item.get( ) ); c and enum_value( *c ) ) {
+			if( auto *c = dynamic_cast<ASTNodeStatementConst *>( item.get( ) );
+			    c and enum_value( *c ) ) {
 				auto const here = impl::location_scope( c->line, c->file );
 				(void)check_expr( *c->value, nullptr );
 				declare( c->name, c );
@@ -79,12 +83,14 @@ namespace daw::basically::check::detail {
 			ASTNode *node = item.get( );
 			if( auto *f = dynamic_cast<ASTNodeStatementFunctionUser *>( node ); f ) {
 				callables.push_back( callable{ f->name, false, f } );
-			} else if( auto *o = dynamic_cast<ASTNodeStatementOperator *>( node ); o ) {
+			} else if( auto *o = dynamic_cast<ASTNodeStatementOperator *>( node );
+			           o ) {
 				auto *op_fn =
 				  dynamic_cast<ASTNodeStatementFunctionUser *>( o->m_func.get( ) );
 				fail_if( not op_fn, "Unexpected operator definition" );
 				callables.push_back( callable{ op_fn->name, true, op_fn } );
-			} else if( auto *d = dynamic_cast<ASTNodeStatementDeclare *>( node ); d ) {
+			} else if( auto *d = dynamic_cast<ASTNodeStatementDeclare *>( node );
+			           d ) {
 				callables.push_back( callable{ d->name, false, make_declared( *d ) } );
 			} else if( dynamic_cast<ASTNodeStatementAlias *>( node ) or
 			           dynamic_cast<ASTNodeStatementConst *>( node ) or
@@ -100,12 +106,15 @@ namespace daw::basically::check::detail {
 			auto const here = impl::location_scope( a->line, a->file );
 			auto const &name = a->identifier->identifier;
 			auto const unit = options->files->file( a->file ).unit;
-			fail_if( std::any_of( callables.begin( ), callables.end( ),
-			                      [&]( callable const &f ) {
-				                      return not f.is_operator and f.name == name and
-				                             options->files->file( f.function->file ).unit == unit;
-			                      } ),
-			         std::format( "ALIAS {}: {} is already a FUNCTION", name, name ) );
+			fail_if(
+			  std::any_of( callables.begin( ),
+			               callables.end( ),
+			               [&]( callable const &f ) {
+				               return not f.is_operator and f.name == name and
+				                      options->files->file( f.function->file ).unit ==
+				                        unit;
+			               } ),
+			  std::format( "ALIAS {}: {} is already a FUNCTION", name, name ) );
 		}
 		for( auto const &[alias, target] : globals.function_aliases ) {
 			check_function_alias( alias, target );
@@ -157,8 +166,10 @@ namespace daw::basically::check::detail {
 		// Mistakes in the program's ALIASes are found even when they are not used
 		auto declared = std::vector<ASTNodeStatementClass const *>( );
 		for( auto const &[t, ci] : prog.classes ) {
-			if( not ci.decl->generic and not options->files->is_library( ci.decl->file ) and
-			    not ast::is_system( ci.decl->file ) and not ci.decl->aliases.empty( ) ) {
+			if( not ci.decl->generic and
+			    not options->files->is_library( ci.decl->file ) and
+			    not ast::is_system( ci.decl->file ) and
+			    not ci.decl->aliases.empty( ) ) {
 				declared.push_back( ci.decl );
 			}
 		}
@@ -170,12 +181,14 @@ namespace daw::basically::check::detail {
 			outer_class = saved_class;
 		}
 		find_string_functions( );
+		instantiate_customizations( );
 		check_main( );
 		// callables grows as instances are made, so index rather than iterate
 		for( std::size_t n = 0; n < callables.size( ); ++n ) {
 			auto *f = callables[n].function;
 			// A library's functions are checked when they are used
-			if( not f->is_generic( ) and not is_excluded( *f ) and not options->files->is_library( f->file ) ) {
+			if( not f->is_generic( ) and not is_excluded( *f ) and
+			    not options->files->is_library( f->file ) ) {
 				ensure_checked( *f );
 			}
 		}
@@ -189,6 +202,7 @@ namespace daw::basically::check::detail {
 				}
 			}
 		}
+		check_customization_functions( );
 		finish_class_instances( );
 		fill_function_values( );
 		for( auto &[t, ci] : prog.classes ) {
@@ -197,7 +211,8 @@ namespace daw::basically::check::detail {
 		// The prelude's that nothing uses are left, so that a program does not
 		// wait for them.  The program's are worked out, as they can have errors
 		std::erase_if( pending_constants, [&]( pending_constant const &p ) {
-			return not options->files->is_program( p.c->file ) and not p.function and not looked_up.contains( p.c );
+			return not options->files->is_program( p.c->file ) and not p.function and
+			       not looked_up.contains( p.c );
 		} );
 		// The CONSTs whose values nothing needed while checking, all at once
 		evaluate_pending( std::exchange( pending_constants, { } ) );
@@ -215,7 +230,8 @@ namespace daw::basically::check::detail {
 		for( auto const &[t, ci] : prog.classes ) {
 			for( auto const *f : ci.conversions ) {
 				fail_if( f->mutates_me,
-				         std::format( "CLASS {}: OPERATOR AS {} cannot change self", ci.decl->name,
+				         std::format( "CLASS {}: OPERATOR AS {} cannot change self",
+				                      ci.decl->name,
 				                      type_name( f->checked_result_type ) ) );
 			}
 		}
@@ -236,14 +252,17 @@ namespace daw::basically::check::detail {
 			}
 			for( auto &c : ci.captures ) {
 				auto const *source = c.source->declaration;
-				bool const of_self = prog.member_of.contains( source ) or
-				                     dynamic_cast<ASTNodeStatementFunctionUser const *>( source );
+				bool const of_self =
+				  prog.member_of.contains( source ) or
+				  dynamic_cast<ASTNodeStatementFunctionUser const *>( source );
 				c.stays = of_self and c.changed;
 				if( c.stays ) {
 					ci.copyable = false;
 					ci.not_copyable_reason = std::format(
-					  "it changes {}, which is {}, and a copy of a lambda can only read self and its members",
-					  c.decl->name, is_me( c.decl->name ) ? "the object" : "a member of self" );
+					  "it changes {}, which is {}, and a copy of a lambda can only read "
+					  "self and its members",
+					  c.decl->name,
+					  is_me( c.decl->name ) ? "the object" : "a member of self" );
 					break;
 				}
 			}
@@ -255,20 +274,22 @@ namespace daw::basically::check::detail {
 		auto const &name = ci.decl->name;
 		for( auto const *f : ci.getters ) {
 			for( auto const &param : f->params ) {
-				fail_if( param->is_mutable,
-				         std::format( "CLASS {}: the parameters of OPERATOR [] cannot be "
-				                      "MUTABLE",
-				                      name ) );
+				fail_if(
+				  param->is_mutable,
+				  std::format( "CLASS {}: the parameters of OPERATOR [] cannot be "
+				               "MUTABLE",
+				               name ) );
 			}
 		}
 		for( auto const *f : ci.setters ) {
 			fail_if( static_cast<bool>( f->result_type ),
 			         std::format( "CLASS {}: OPERATOR []= has no result", name ) );
 			for( auto const &param : f->params ) {
-				fail_if( param->is_mutable,
-				         std::format( "CLASS {}: the parameters of OPERATOR []= cannot be "
-				                      "MUTABLE",
-				                      name ) );
+				fail_if(
+				  param->is_mutable,
+				  std::format( "CLASS {}: the parameters of OPERATOR []= cannot be "
+				               "MUTABLE",
+				               name ) );
 			}
 		}
 	}
@@ -278,13 +299,16 @@ namespace daw::basically::check::detail {
 		auto const &name = ci.decl->name;
 		for( std::size_t n = 0; n < ci.conversions.size( ); ++n ) {
 			auto const to = ci.conversions[n]->checked_result_type;
-			fail_if( to == ci.type,
-			         std::format( "CLASS {}: OPERATOR AS {} is not needed, as a value "
-			                      "converts to its own type",
-			                      name, name ) );
+			fail_if(
+			  to == ci.type,
+			  std::format( "CLASS {}: OPERATOR AS {} is not needed, as a value "
+			               "converts to its own type",
+			               name,
+			               name ) );
 			for( std::size_t m = 0; m < n; ++m ) {
 				fail_if( ci.conversions[m]->checked_result_type == to,
-				         std::format( "CLASS {} has more than one OPERATOR AS {}", name,
+				         std::format( "CLASS {} has more than one OPERATOR AS {}",
+				                      name,
 				                      type_name( to ) ) );
 			}
 		}
@@ -296,11 +320,14 @@ namespace daw::basically::check {
 		return f and ast::is_prelude( f->file ) and f->name == "std.sys.view";
 	}
 
-	ast::ASTNodeExpressionFunctionCall const *view_call( ast::ASTNodeExpression const *e ) {
-		while( auto const *b = dynamic_cast<ast::ASTNodeExpressionBracketed const *>( e ) ) {
+	ast::ASTNodeExpressionFunctionCall const *
+	view_call( ast::ASTNodeExpression const *e ) {
+		while( auto const *b =
+		         dynamic_cast<ast::ASTNodeExpressionBracketed const *>( e ) ) {
 			e = b->expression.get( );
 		}
-		auto const *c = dynamic_cast<ast::ASTNodeExpressionFunctionCall const *>( e );
+		auto const *c =
+		  dynamic_cast<ast::ASTNodeExpressionFunctionCall const *>( e );
 		return c and is_view_function( c->target ) ? c : nullptr;
 	}
 
@@ -308,13 +335,17 @@ namespace daw::basically::check {
 	                                        check_options const &options ) {
 		// The prelude's std.target constants are the target's
 		for( auto &item : root.body ) {
-			if( auto *c = dynamic_cast<ast::ASTNodeStatementConst *>( item.get( ) ); c ) {
+			if( auto *c = dynamic_cast<ast::ASTNodeStatementConst *>( item.get( ) );
+			    c ) {
 				if( c->name == "std.target.arch" ) {
-					c->value = daw::make_unique<ast::ASTNodeExpressionValueString>( options.target_arch );
+					c->value = daw::make_unique<ast::ASTNodeExpressionValueString>(
+					  options.target_arch );
 				} else if( c->name == "std.target.os" ) {
-					c->value = daw::make_unique<ast::ASTNodeExpressionValueString>( options.target_os );
+					c->value = daw::make_unique<ast::ASTNodeExpressionValueString>(
+					  options.target_os );
 				} else if( c->name == "std.target.is_debug" ) {
-					c->value = daw::make_unique<ast::ASTNodeExpressionValueBoolean>( options.is_debug );
+					c->value = daw::make_unique<ast::ASTNodeExpressionValueBoolean>(
+					  options.is_debug );
 				}
 			}
 		}

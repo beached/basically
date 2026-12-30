@@ -18,7 +18,8 @@ namespace daw::basically::ast {
 	  compile::generate_code_state &state ) const {
 		auto const t = left->checked_type;
 		auto const *place = left.get( );
-		while( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( place ) ) {
+		while( auto const *b =
+		         dynamic_cast<ASTNodeExpressionBracketed const *>( place ) ) {
 			place = b->expression.get( );
 		}
 		if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( place );
@@ -29,10 +30,15 @@ namespace daw::basically::ast {
 				args.push_back( i.get( ) );
 			}
 			args.push_back( right.get( ) );
-			return state.call( *ix->setter, args, state.address_of( *ix->target ), nullptr,
+			return state.call( *ix->setter,
+			                   args,
+			                   state.address_of( *ix->target ),
+			                   nullptr,
 			                   state.root_of( *ix->target ) );
 		}
-		if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( place ); m ) {
+		if( auto const *m =
+		      dynamic_cast<ASTNodeExpressionMemberAccess const *>( place );
+		    m ) {
 			auto const it = state.prog->classes.find( m->object->checked_type );
 			if( it != state.prog->classes.end( ) and it->second.maybe and
 			    it->second.maybe->identifier->identifier_name == m->member ) {
@@ -41,8 +47,9 @@ namespace daw::basically::ast {
 				auto const &ci = it->second;
 				auto &b = state.builder;
 				bool const is_object = check::is_object( t );
-				auto *value = is_object ? state.create_local( state.llvm_type( t ), "assigned" )
-				                        : state.generate_as( *right, t );
+				auto *value = is_object
+				                ? state.create_local( state.llvm_type( t ), "assigned" )
+				                : state.generate_as( *right, t );
 				if( is_object ) {
 					state.generate_into( *right, value );
 				}
@@ -89,7 +96,8 @@ namespace daw::basically::ast {
 				auto *f = b.GetInsertBlock( )->getParent( );
 				auto *destroy = llvm::BasicBlock::Create( state.ctx, "destroy", f );
 				auto *done = llvm::BasicBlock::Create( state.ctx, "destroyed", f );
-				b.CreateCondBr( b.CreateLoad( b.getInt1Ty( ), present ), destroy, done );
+				b.CreateCondBr(
+				  b.CreateLoad( b.getInt1Ty( ), present ), destroy, done );
 				b.SetInsertPoint( destroy );
 				if( check::is_array( t ) ) {
 					state.require_matching_array_alignment( t, target, value );
@@ -120,7 +128,8 @@ namespace daw::basically::ast {
 				auto *destroy = llvm::BasicBlock::Create( state.ctx, "destroy", f );
 				auto *done = llvm::BasicBlock::Create( state.ctx, "destroyed", f );
 				state.builder.CreateCondBr(
-				  state.builder.CreateLoad( state.builder.getInt1Ty( ), flag->second ), destroy,
+				  state.builder.CreateLoad( state.builder.getInt1Ty( ), flag->second ),
+				  destroy,
 				  done );
 				state.builder.SetInsertPoint( destroy );
 				state.destroy_object( t, target );
@@ -134,7 +143,8 @@ namespace daw::basically::ast {
 			return target;
 		}
 		auto *value = state.generate_as( *right, t );
-		(void)state.mark_number( state.builder.CreateStore( value, state.address_of( *left ) ) );
+		(void)state.mark_number(
+		  state.builder.CreateStore( value, state.address_of( *left ) ) );
 		return value;
 	}
 } // namespace daw::basically::ast

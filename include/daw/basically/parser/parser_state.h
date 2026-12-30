@@ -8,15 +8,15 @@
 
 #pragma once
 
-#include "daw/basically/sources.h"
 #include "daw/basically/ast.h"
+#include "daw/basically/sources.h"
 #include "operator_type.h"
 
-#include <string_view>
-#include <format>
 #include <daw/daw_not_null.h>
 #include <daw/daw_string_view.h>
 #include <daw/vector.h>
+#include <format>
+#include <string_view>
 
 #include <algorithm>
 #include <cassert>
@@ -24,8 +24,8 @@
 #include <optional>
 #include <set>
 #include <string>
-#include <vector>
 #include <tuple>
+#include <vector>
 
 namespace daw::basically::parser {
 	struct function_definition_item {
@@ -79,6 +79,11 @@ namespace daw::basically::parser {
 		daw::vector<function_call_item> function_calls{ };
 		daw::vector<function_definition_item> function_definitions{ };
 		std::string current_class{ };
+		/// Whether the class being parsed is a CUSTOMIZABLE CLASS, whose
+		/// functions need no body
+		bool in_point = false;
+		/// The same, for a CUSTOMIZE block
+		bool in_block = false;
 		/// Which source is being parsed, for the lines of nodes
 		ast::SourceFile file = ast::SourceFile::Program;
 		/// Every namespace, by its full name, and each of the names it is inside,
@@ -202,7 +207,8 @@ namespace daw::basically::parser {
 
 		/// The prefix of the names declared in the current namespace, e.g. std.io.
 		[[nodiscard]] std::string prefix( ) const {
-			return namespace_stack.empty( ) ? std::string( ) : namespace_stack.back( ) + ".";
+			return namespace_stack.empty( ) ? std::string( )
+			                                : namespace_stack.back( ) + ".";
 		}
 
 		/// The names of types and numbers of the declaration being parsed, so that
@@ -254,7 +260,8 @@ namespace daw::basically::parser {
 					return full;
 				}
 				auto const dot = space.rfind( '.' );
-				space = dot == std::string::npos ? std::string( ) : space.substr( 0, dot );
+				space =
+				  dot == std::string::npos ? std::string( ) : space.substr( 0, dot );
 			}
 			return name;
 		}
@@ -290,11 +297,15 @@ namespace daw::basically::parser {
 			while( state.unchecked_locals.size( ) > first_local ) {
 				auto const &local = state.unchecked_locals.back( );
 				if( not is_named( local.name, local.first, last ) ) {
-					state.warnings.push_back( parse_warning{
-					  local.is_parameter
-					    ? std::format( "The parameter {0} is never used.  Name it _ if that is meant", local.name )
-					    : std::format( "The variable {0} is never used.  Write _ = {0} if that is meant", local.name ),
-					  local.where } );
+					state.warnings.push_back(
+					  parse_warning{ local.is_parameter
+					                   ? std::format( "The parameter {0} is never used.  "
+					                                  "Name it _ if that is meant",
+					                                  local.name )
+					                   : std::format( "The variable {0} is never used.  "
+					                                  "Write _ = {0} if that is meant",
+					                                  local.name ),
+					                 local.where } );
 				}
 				state.unchecked_locals.pop_back( );
 			}
@@ -304,11 +315,14 @@ namespace daw::basically::parser {
 		unused_scope &operator=( unused_scope const & ) = delete;
 
 	private:
-		[[nodiscard]] static bool is_named( std::string_view name, LexValue const *first, LexValue const *last ) {
+		[[nodiscard]] static bool is_named( std::string_view name,
+		                                    LexValue const *first,
+		                                    LexValue const *last ) {
 			for( auto const *it = first; it < last; ++it ) {
 				// After one . is a member's name; after ... is a pack being passed on.
 				// A declaration has a token before it, so it[-2] exists
-				if( it->type == LexTypes::Identifier and std::string_view( it->part.data( ), it->part.size( ) ) == name and
+				if( it->type == LexTypes::Identifier and
+				    std::string_view( it->part.data( ), it->part.size( ) ) == name and
 				    ( it[-1].type != LexTypes::Dot or it[-2].type == LexTypes::Dot ) ) {
 					return true;
 				}

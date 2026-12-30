@@ -25,7 +25,8 @@ namespace daw::basically::ast {
 	struct ASTNodeStatementFunctionUser;
 	struct ASTNodeStatementVar;
 
-	/// A reflected declaration bound during FOREACH unrolling for annotation queries
+	/// A reflected declaration bound during FOREACH unrolling for annotation
+	/// queries
 	struct annotation_target {
 		ASTNodeStatementClass const *owner_class = nullptr;
 		ASTNodeStatementVar const *var_decl = nullptr;
@@ -55,7 +56,8 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format( R"({{"type":"convert","expression":{},"to":{}}})",
-			                    ast::to_json( expression ), ast::to_json( type ) );
+			                    ast::to_json( expression ),
+			                    ast::to_json( type ) );
 		}
 
 		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
@@ -63,8 +65,8 @@ namespace daw::basically::ast {
 		}
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeExpressionConvert>( clone_node( expression ),
-			                                                   clone_node( type ) );
+			return daw::make_unique<ASTNodeExpressionConvert>(
+			  clone_node( expression ), clone_node( type ) );
 		}
 
 		[[nodiscard]] llvm::Value *
@@ -96,7 +98,8 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format( R"({{"type":"is","expression":{},"is":{}}})",
-			                    ast::to_json( expression ), ast::to_json( type ) );
+			                    ast::to_json( expression ),
+			                    ast::to_json( type ) );
 		}
 
 		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
@@ -104,8 +107,8 @@ namespace daw::basically::ast {
 		}
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			auto copy = daw::make_unique<ASTNodeExpressionIsType>( clone_node( expression ),
-			                                                       clone_node( type ) );
+			auto copy = daw::make_unique<ASTNodeExpressionIsType>(
+			  clone_node( expression ), clone_node( type ) );
 			copy->binding_name = binding_name;
 			copy->binding_mutable = binding_mutable;
 			return copy;
@@ -135,7 +138,8 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format( R"({{"type":"reflection","query":"{}","params":{}}})",
-			                    query, ast::to_json( params ) );
+			                    query,
+			                    ast::to_json( params ) );
 		}
 
 		/// In pack_expansion.cpp, as a FOREACH over std.refl.members replaces

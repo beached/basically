@@ -10,7 +10,8 @@
 #include "daw/basically/compile/generate_code_state.h"
 
 namespace daw::basically::ast {
-	[[nodiscard]] llvm::Value *ast::ASTNodeStatementFunctionBuiltin::generate_code(
+	[[nodiscard]] llvm::Value *
+	ast::ASTNodeStatementFunctionBuiltin::generate_code(
 	  compile::generate_code_state &state ) const {
 		not_implemented( );
 	}

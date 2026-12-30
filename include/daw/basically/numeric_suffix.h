@@ -58,7 +58,8 @@ namespace daw::basically {
 
 	/// The name of the type a suffix gives a literal, or empty when its context
 	/// does
-	[[nodiscard]] constexpr std::string_view suffix_type_name( NumericSuffix suffix ) {
+	[[nodiscard]] constexpr std::string_view
+	suffix_type_name( NumericSuffix suffix ) {
 		for( auto const &s : numeric_suffixes ) {
 			if( s.suffix == suffix ) {
 				return s.type_name;
@@ -69,7 +70,8 @@ namespace daw::basically {
 
 	/// Removes the suffix from the end of a number's token and gives which it
 	/// was.  A &H number's digits can be f, but its suffix cannot be fp32
-	[[nodiscard]] constexpr NumericSuffix split_numeric_suffix( daw::string_view &number ) {
+	[[nodiscard]] constexpr NumericSuffix
+	split_numeric_suffix( daw::string_view &number ) {
 		for( auto const &s : numeric_suffixes ) {
 			if( number.ends_with( s.text ) ) {
 				number.remove_suffix( s.text.size( ) );

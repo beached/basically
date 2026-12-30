@@ -9,10 +9,8 @@
 #include "daw/basically/compile/emit.h"
 #include "daw/basically/compile/install.h"
 
+#include <llvm/ADT/StringExtras.h>
 #include <llvm/Config/llvm-config.h>
-#include <llvm/MC/MCSubtargetInfo.h>
-#include <set>
-#include <llvm/Support/ErrorHandling.h>
 #include <llvm/IR/DebugInfoMetadata.h>
 #include <llvm/IR/DiagnosticHandler.h>
 #include <llvm/IR/DiagnosticInfo.h>
@@ -23,17 +21,15 @@
 #include <llvm/IR/Verifier.h>
 #include <llvm/IRReader/IRReader.h>
 #include <llvm/MC/MCAsmInfo.h>
+#include <llvm/MC/MCSubtargetInfo.h>
+#include <llvm/MC/TargetRegistry.h>
 #include <llvm/ObjCopy/ConfigManager.h>
 #include <llvm/ObjCopy/ObjCopy.h>
 #include <llvm/Object/Binary.h>
-#include <llvm/MC/TargetRegistry.h>
 #include <llvm/Passes/PassBuilder.h>
-#include <llvm/Transforms/Instrumentation/AddressSanitizer.h>
-#include <llvm/Transforms/Instrumentation/ThreadSanitizer.h>
-#include <llvm/Transforms/IPO/GlobalDCE.h>
-#include <llvm/ADT/StringExtras.h>
 #include <llvm/Support/CRC.h>
 #include <llvm/Support/CommandLine.h>
+#include <llvm/Support/ErrorHandling.h>
 #include <llvm/Support/FileSystem.h>
 #include <llvm/Support/MemoryBuffer.h>
 #include <llvm/Support/Path.h>
@@ -45,6 +41,10 @@
 #include <llvm/Target/TargetOptions.h>
 #include <llvm/TargetParser/Host.h>
 #include <llvm/TargetParser/Triple.h>
+#include <llvm/Transforms/IPO/GlobalDCE.h>
+#include <llvm/Transforms/Instrumentation/AddressSanitizer.h>
+#include <llvm/Transforms/Instrumentation/ThreadSanitizer.h>
+#include <set>
 
 #include <cctype>
 #include <iostream>
@@ -53,7 +53,6 @@
 #include <optional>
 #include <string>
 #include <vector>
-
 
 namespace daw::basically::compile {
 	namespace {
@@ -127,7 +126,8 @@ namespace daw::basically::compile {
 
 		/// Optimizes the module, then tells options.on_certain_violation when it
 		/// always stops at a violation or an uncaught error
-		void optimize( llvm::Module &module, llvm::TargetMachine &machine, emit_options const &options ) {
+		void optimize( llvm::Module &module, llvm::TargetMachine &machine,
+		               emit_options const &options ) {
 			auto const level = options.optimize;
 			auto loops = llvm::LoopAnalysisManager( );
 			auto functions = llvm::FunctionAnalysisManager( );
@@ -141,8 +141,9 @@ namespace daw::basically::compile {
 			builder.crossRegisterProxies( loops, functions, cgscc, modules );
 			// Before optimizing, so that inlining keeps what is checked together
 			if( options.sanitize != Sanitizer::None ) {
-				auto const attribute = options.sanitize == Sanitizer::Address ? llvm::Attribute::SanitizeAddress
-				                                                              : llvm::Attribute::SanitizeThread;
+				auto const attribute = options.sanitize == Sanitizer::Address
+				                         ? llvm::Attribute::SanitizeAddress
+				                         : llvm::Attribute::SanitizeThread;
 				for( auto &fn : module ) {
 					if( not fn.isDeclaration( ) ) {
 						fn.addFnAttr( attribute );
@@ -150,11 +151,13 @@ namespace daw::basically::compile {
 				}
 			}
 			auto const pass = pass_level( level );
-			auto pipeline = level == OptimizeLevel::O0 ? builder.buildO0DefaultPipeline( pass )
-			                                           : builder.buildPerModuleDefaultPipeline( pass );
+			auto pipeline = level == OptimizeLevel::O0
+			                  ? builder.buildO0DefaultPipeline( pass )
+			                  : builder.buildPerModuleDefaultPipeline( pass );
 			pipeline.run( module, modules );
 			if( options.on_certain_violation ) {
-				if( auto const found = find_certain_violation( module, functions ); found ) {
+				if( auto const found = find_certain_violation( module, functions );
+				    found ) {
 					options.on_certain_violation( *found );
 				}
 			}
@@ -171,11 +174,13 @@ namespace daw::basically::compile {
 				auto instrument = llvm::ModulePassManager( );
 				switch( options.sanitize ) {
 				case Sanitizer::Address:
-					instrument.addPass( llvm::AddressSanitizerPass( llvm::AddressSanitizerOptions( ) ) );
+					instrument.addPass(
+					  llvm::AddressSanitizerPass( llvm::AddressSanitizerOptions( ) ) );
 					break;
 				case Sanitizer::Thread:
 					instrument.addPass( llvm::ModuleThreadSanitizerPass( ) );
-					instrument.addPass( llvm::createModuleToFunctionPassAdaptor( llvm::ThreadSanitizerPass( ) ) );
+					instrument.addPass( llvm::createModuleToFunctionPassAdaptor(
+					  llvm::ThreadSanitizerPass( ) ) );
 					break;
 				case Sanitizer::None:
 					break;
@@ -195,12 +200,13 @@ namespace daw::basically::compile {
 			}
 
 		public:
-			spill_diagnostic_handler( WarnSpills m,
-			                          std::function<void( register_spill const & )> const &cb )
+			spill_diagnostic_handler(
+			  WarnSpills m, std::function<void( register_spill const & )> const &cb )
 			  : mode( m )
 			  , callback( cb ) {}
 
-			bool isMissedOptRemarkEnabled( llvm::StringRef pass_name ) const override {
+			bool
+			isMissedOptRemarkEnabled( llvm::StringRef pass_name ) const override {
 				return pass_name == "regalloc";
 			}
 
@@ -209,8 +215,10 @@ namespace daw::basically::compile {
 			}
 
 			bool handleDiagnostics( llvm::DiagnosticInfo const &di ) override {
-				auto const *remark = llvm::dyn_cast<llvm::DiagnosticInfoOptimizationBase>( &di );
-				if( not remark or not remark->isMissed( ) or remark->getPassName( ) != "regalloc" ) {
+				auto const *remark =
+				  llvm::dyn_cast<llvm::DiagnosticInfoOptimizationBase>( &di );
+				if( not remark or not remark->isMissed( ) or
+				    remark->getPassName( ) != "regalloc" ) {
 					return false;
 				}
 				auto const name = remark->getRemarkName( );
@@ -262,8 +270,10 @@ namespace daw::basically::compile {
 		};
 
 		/// Writes the module as an object file or assembly to path
-		[[nodiscard]] bool write_code( llvm::Module &module, llvm::TargetMachine &machine,
-		                               llvm::CodeGenFileType type, std::string const &path ) {
+		[[nodiscard]] bool write_code( llvm::Module &module,
+		                               llvm::TargetMachine &machine,
+		                               llvm::CodeGenFileType type,
+		                               std::string const &path ) {
 			auto error = std::error_code( );
 			auto out = llvm::raw_fd_ostream( path, error, llvm::sys::fs::OF_None );
 			if( error ) {
@@ -284,7 +294,8 @@ namespace daw::basically::compile {
 			std::map<std::string, std::vector<std::string>> files{ };
 
 		public:
-			[[nodiscard]] std::string const *line( std::string const &path, unsigned number ) {
+			[[nodiscard]] std::string const *line( std::string const &path,
+			                                       unsigned number ) {
 				auto it = files.find( path );
 				if( it == files.end( ) ) {
 					auto lines = std::vector<std::string>( );
@@ -366,7 +377,8 @@ namespace daw::basically::compile {
 						if( not loc.consumeInteger( 10, number ) and number != 0 and
 						    ( file != shown_file or number != shown_line ) ) {
 							if( auto const it = files.find( file ); it != files.end( ) ) {
-								if( auto const *text = sources.line( it->second, number ); text ) {
+								if( auto const *text = sources.line( it->second, number );
+								    text ) {
 									auto const name = llvm::sys::path::filename( it->second );
 									result += '\t';
 									result += comment;
@@ -392,14 +404,15 @@ namespace daw::basically::compile {
 
 		/// Writes the module as assembly to path, with the source lines as
 		/// comments
-		[[nodiscard]] bool write_assembly( llvm::Module &module, llvm::TargetMachine &machine,
+		[[nodiscard]] bool write_assembly( llvm::Module &module,
+		                                   llvm::TargetMachine &machine,
 		                                   std::string const &path ) {
 			auto assembly = llvm::SmallString<0>( );
 			{
 				auto buffer = llvm::raw_svector_ostream( assembly );
 				auto passes = llvm::legacy::PassManager( );
-				if( machine.addPassesToEmitFile( passes, buffer, nullptr,
-				                                 llvm::CodeGenFileType::AssemblyFile ) ) {
+				if( machine.addPassesToEmitFile(
+				      passes, buffer, nullptr, llvm::CodeGenFileType::AssemblyFile ) ) {
 					return fail( "the target cannot write this kind of file" );
 				}
 				passes.run( module );
@@ -409,7 +422,8 @@ namespace daw::basically::compile {
 			if( error ) {
 				return fail( "cannot write " + path + ": " + error.message( ) );
 			}
-			out << with_source( assembly.str( ), machine.getMCAsmInfo( )->getCommentString( ) );
+			out << with_source( assembly.str( ),
+			                    machine.getMCAsmInfo( )->getCommentString( ) );
 			out.flush( );
 			return not out.has_error( ) or fail( "cannot write " + path );
 		}
@@ -433,12 +447,13 @@ namespace daw::basically::compile {
 				auto copy = [&]( llvm::objcopy::ConfigManager const &config,
 				                 std::string const &path ) {
 					auto error = std::error_code( );
-					auto out = llvm::raw_fd_ostream( path, error, llvm::sys::fs::OF_None );
+					auto out =
+					  llvm::raw_fd_ostream( path, error, llvm::sys::fs::OF_None );
 					if( error ) {
 						return fail( "cannot write " + path + ": " + error.message( ) );
 					}
-					if( auto e = llvm::objcopy::executeObjcopyOnBinary( config, *input->getBinary( ),
-					                                                    out ) ) {
+					if( auto e = llvm::objcopy::executeObjcopyOnBinary(
+					      config, *input->getBinary( ), out ) ) {
 						return fail( "cannot split the debug information: " +
 						             llvm::toString( std::move( e ) ) );
 					}
@@ -454,12 +469,13 @@ namespace daw::basically::compile {
 				if( not debug_file ) {
 					return fail( "cannot read " + debug_path );
 				}
-				auto const name = std::string( llvm::sys::path::filename( debug_path ) );
+				auto const name =
+				  std::string( llvm::sys::path::filename( debug_path ) );
 				auto strip = llvm::objcopy::ConfigManager( );
 				strip.Common.StripDebug = true;
 				strip.Common.AddGnuDebugLink = name;
-				strip.Common.GnuDebugLinkCRC32 =
-				  llvm::crc32( llvm::arrayRefFromStringRef( ( *debug_file )->getBuffer( ) ) );
+				strip.Common.GnuDebugLinkCRC32 = llvm::crc32(
+				  llvm::arrayRefFromStringRef( ( *debug_file )->getBuffer( ) ) );
 				if( not copy( strip, stripped ) ) {
 					return false;
 				}
@@ -481,8 +497,10 @@ namespace daw::basically::compile {
 			}
 			auto const args = std::vector<llvm::StringRef>{ "dsymutil", program };
 			auto message = std::string( );
-			if( llvm::sys::ExecuteAndWait( *dsymutil, args, std::nullopt, { }, 0, 0, &message ) != 0 ) {
-				return fail( "dsymutil failed" + ( message.empty( ) ? std::string( ) : ": " + message ) );
+			if( llvm::sys::ExecuteAndWait(
+			      *dsymutil, args, std::nullopt, { }, 0, 0, &message ) != 0 ) {
+				return fail( "dsymutil failed" +
+				             ( message.empty( ) ? std::string( ) : ": " + message ) );
 			}
 			return true;
 		}
@@ -490,20 +508,27 @@ namespace daw::basically::compile {
 		/// Takes the names of the libraries a program uses out of its module.  An
 		/// object file that is linked here does not need to name them, and lld
 		/// would look for the ones that are linked statically
-		[[nodiscard]] std::vector<std::string> take_libraries( llvm::Module &module ) {
+		[[nodiscard]] std::vector<std::string>
+		take_libraries( llvm::Module &module ) {
 			auto result = std::vector<std::string>( );
-			if( auto *libraries = module.getNamedMetadata( "llvm.dependent-libraries" ) ) {
+			if( auto *libraries =
+			      module.getNamedMetadata( "llvm.dependent-libraries" ) ) {
 				for( auto const *node : libraries->operands( ) ) {
-					result.push_back( llvm::cast<llvm::MDString>( node->getOperand( 0 ) )->getString( ).str( ) );
+					result.push_back( llvm::cast<llvm::MDString>( node->getOperand( 0 ) )
+					                    ->getString( )
+					                    .str( ) );
 				}
 				module.eraseNamedMetadata( libraries );
 			}
 			return result;
 		}
 
-		/// Links the object file into an executable or shared library with the linker
-		[[nodiscard]] bool link( llvm::Triple const &triple, std::vector<std::string> const &libraries,
-		                         std::string const &object, emit_options const &options ) {
+		/// Links the object file into an executable or shared library with the
+		/// linker
+		[[nodiscard]] bool link( llvm::Triple const &triple,
+		                         std::vector<std::string> const &libraries,
+		                         std::string const &object,
+		                         emit_options const &options ) {
 			auto name = options.linker;
 			if( name.empty( ) ) {
 				name = "cc";
@@ -551,7 +576,8 @@ namespace daw::basically::compile {
 			}
 			// Before the libraries, so that one such as -Wl,--as-needed applies to
 			// them
-			args.insert( args.end( ), options.linker_args.begin( ), options.linker_args.end( ) );
+			args.insert(
+			  args.end( ), options.linker_args.begin( ), options.linker_args.end( ) );
 			for( auto const &library : libraries ) {
 				if( not options.shared_runtime and library == "utf8proc" ) {
 					args.push_back( installed_files( ).static_utf8proc );
@@ -564,15 +590,18 @@ namespace daw::basically::compile {
 			args.push_back( "-lm" );
 			auto refs = std::vector<llvm::StringRef>( args.begin( ), args.end( ) );
 			auto message = std::string( );
-			auto result = llvm::sys::ExecuteAndWait( *linker, refs, std::nullopt, { }, 0, 0, &message );
+			auto result = llvm::sys::ExecuteAndWait(
+			  *linker, refs, std::nullopt, { }, 0, 0, &message );
 			if( result != 0 ) {
-				return fail( "linking failed" + ( message.empty( ) ? std::string( ) : ": " + message ) );
+				return fail( "linking failed" +
+				             ( message.empty( ) ? std::string( ) : ": " + message ) );
 			}
 			return true;
 		}
 
 		/// Archives the object file into a static library (.a) with llvm-ar or ar
-		[[nodiscard]] bool archive_static( std::string const &object, std::string const &output ) {
+		[[nodiscard]] bool archive_static( std::string const &object,
+		                                   std::string const &output ) {
 			auto archiver = llvm::sys::findProgramByName( "llvm-ar" );
 			if( not archiver ) {
 				archiver = llvm::sys::findProgramByName( "ar" );
@@ -581,10 +610,13 @@ namespace daw::basically::compile {
 				return fail( "cannot find llvm-ar or ar to build a static library" );
 			}
 			(void)llvm::sys::fs::remove( output );
-			auto const args = std::vector<llvm::StringRef>{ *archiver, "rcs", output, object };
+			auto const args =
+			  std::vector<llvm::StringRef>{ *archiver, "rcs", output, object };
 			auto message = std::string( );
-			if( llvm::sys::ExecuteAndWait( *archiver, args, std::nullopt, { }, 0, 0, &message ) != 0 ) {
-				return fail( "archiving failed" + ( message.empty( ) ? std::string( ) : ": " + message ) );
+			if( llvm::sys::ExecuteAndWait(
+			      *archiver, args, std::nullopt, { }, 0, 0, &message ) != 0 ) {
+				return fail( "archiving failed" +
+				             ( message.empty( ) ? std::string( ) : ": " + message ) );
 			}
 			return true;
 		}
@@ -595,7 +627,8 @@ namespace daw::basically::compile {
 		/// is LLVM's own option that does it, which also writes the .intel_syntax
 		/// directive that assemblers need.  The templates of ASM statements are
 		/// still read as AT&T, and written in the syntax asked for
-		[[nodiscard]] bool set_asm_syntax( AsmSyntax syntax, llvm::Triple const &triple ) {
+		[[nodiscard]] bool set_asm_syntax( AsmSyntax syntax,
+		                                   llvm::Triple const &triple ) {
 			switch( syntax ) {
 			case AsmSyntax::ATT:
 				return true;
@@ -622,8 +655,9 @@ namespace daw::basically::compile {
 			llvm::InitializeAllTargetMCs( );
 			llvm::InitializeAllAsmPrinters( );
 			llvm::InitializeAllAsmParsers( );
-			triple = llvm::Triple( options.target.empty( ) ? llvm::sys::getDefaultTargetTriple( )
-			                                               : llvm::Triple::normalize( options.target ) );
+			triple = llvm::Triple( options.target.empty( )
+			                         ? llvm::sys::getDefaultTargetTriple( )
+			                         : llvm::Triple::normalize( options.target ) );
 			auto error = std::string( );
 			auto const *target = llvm::TargetRegistry::lookupTarget( triple, error );
 			if( not target ) {
@@ -636,9 +670,14 @@ namespace daw::basically::compile {
 			auto const [cpu, features] = cpu_and_features( options );
 			auto target_options = llvm::TargetOptions( );
 			target_options.MCOptions.AsmVerbose = options.verbose_asm;
-			auto machine = std::unique_ptr<llvm::TargetMachine>( target->createTargetMachine(
-			  triple, cpu, features, target_options, llvm::Reloc::PIC_, std::nullopt,
-			  codegen_level( options.optimize ) ) );
+			auto machine = std::unique_ptr<llvm::TargetMachine>(
+			  target->createTargetMachine( triple,
+			                               cpu,
+			                               features,
+			                               target_options,
+			                               llvm::Reloc::PIC_,
+			                               std::nullopt,
+			                               codegen_level( options.optimize ) ) );
 			if( not machine ) {
 				(void)fail( "cannot generate code for " + triple.str( ) );
 			}
@@ -646,7 +685,8 @@ namespace daw::basically::compile {
 		}
 	} // namespace
 
-	void target_names( std::string const &triple, std::string &arch, std::string &os ) {
+	void target_names( std::string const &triple, std::string &arch,
+	                   std::string &os ) {
 		auto const t = llvm::Triple( triple );
 		arch = llvm::Triple::getArchTypeName( t.getArch( ) ).str( );
 		// Apple's names its systems darwin and macosx; macos is what people say
@@ -657,22 +697,34 @@ namespace daw::basically::compile {
 		}
 	}
 
-	std::function<std::optional<bool>( std::string const & )> feature_test( emit_options const &options ) {
+	std::function<std::optional<bool>( std::string const & )>
+	feature_test( emit_options const &options ) {
 		auto triple = llvm::Triple( );
-		auto machine = std::shared_ptr<llvm::TargetMachine>( make_machine( options, triple ) );
+		auto machine =
+		  std::shared_ptr<llvm::TargetMachine>( make_machine( options, triple ) );
 		// The features of the common targets' CPUs, so that a feature of another
 		// target is FALSE, and a misspelled one an error
 		auto known = std::make_shared<std::set<std::string>>( );
-		for( auto const *name : { "x86_64-linux-gnu", "aarch64-linux-gnu", "arm-linux-gnueabihf",
-		                          "riscv64-linux-gnu", "powerpc64le-linux-gnu", "wasm32-unknown-unknown",
-		                          "loongarch64-linux-gnu", "s390x-linux-gnu", "mips64-linux-gnuabi64" } ) {
+		for( auto const *name : { "x86_64-linux-gnu",
+		                          "aarch64-linux-gnu",
+		                          "arm-linux-gnueabihf",
+		                          "riscv64-linux-gnu",
+		                          "powerpc64le-linux-gnu",
+		                          "wasm32-unknown-unknown",
+		                          "loongarch64-linux-gnu",
+		                          "s390x-linux-gnu",
+		                          "mips64-linux-gnuabi64" } ) {
 			auto error = std::string( );
 			auto const other = llvm::Triple( name );
-			if( auto const *target = llvm::TargetRegistry::lookupTarget( other, error ); target ) {
+			if( auto const *target =
+			      llvm::TargetRegistry::lookupTarget( other, error );
+			    target ) {
 #if LLVM_VERSION_MAJOR >= 22
-				auto info = std::unique_ptr<llvm::MCSubtargetInfo>( target->createMCSubtargetInfo( other, "", "" ) );
+				auto info = std::unique_ptr<llvm::MCSubtargetInfo>(
+				  target->createMCSubtargetInfo( other, "", "" ) );
 #else
-				auto info = std::unique_ptr<llvm::MCSubtargetInfo>( target->createMCSubtargetInfo( other.str( ), "", "" ) );
+				auto info = std::unique_ptr<llvm::MCSubtargetInfo>(
+				  target->createMCSubtargetInfo( other.str( ), "", "" ) );
 #endif
 				if( info ) {
 					for( auto const &kv : info->getAllProcessorFeatures( ) ) {
@@ -681,20 +733,22 @@ namespace daw::basically::compile {
 				}
 			}
 		}
-		return [machine, known]( std::string const &feature ) -> std::optional<bool> {
-			if( not machine ) {
-				return std::nullopt;
-			}
-			auto const *info = machine->getMCSubtargetInfo( );
-			bool here = false;
-			for( auto const &kv : info->getAllProcessorFeatures( ) ) {
-				here = here or feature == kv.Key;
-			}
-			if( not here ) {
-				return known->contains( feature ) ? std::optional<bool>( false ) : std::nullopt;
-			}
-			return info->checkFeatures( "+" + feature );
-		};
+		return
+		  [machine, known]( std::string const &feature ) -> std::optional<bool> {
+			  if( not machine ) {
+				  return std::nullopt;
+			  }
+			  auto const *info = machine->getMCSubtargetInfo( );
+			  bool here = false;
+			  for( auto const &kv : info->getAllProcessorFeatures( ) ) {
+				  here = here or feature == kv.Key;
+			  }
+			  if( not here ) {
+				  return known->contains( feature ) ? std::optional<bool>( false )
+				                                    : std::nullopt;
+			  }
+			  return info->checkFeatures( "+" + feature );
+		  };
 	}
 
 	bool target_layout( emit_options const &options, std::string &triple,
@@ -715,7 +769,8 @@ namespace daw::basically::compile {
 		llvm::install_fatal_error_handler( []( void *, char const *reason, bool ) {
 			auto why = llvm::StringRef( reason ).rtrim( " \n!." );
 			llvm::errs( ) << "basically: error: LLVM cannot generate code: " << why
-			              << ".  If an INTRINSIC needs a CPU feature, std.target.has tells whether the CPU "
+			              << ".  If an INTRINSIC needs a CPU feature, std.target.has "
+			                 "tells whether the CPU "
 			                 "being compiled for has it\n";
 			std::exit( 1 );
 		} );
@@ -730,7 +785,8 @@ namespace daw::basically::compile {
 		auto module =
 		  llvm::parseIR( llvm::MemoryBufferRef( ir, "program" ), diagnostic, ctx );
 		if( not module ) {
-			return fail( "the generated IR does not parse: " + diagnostic.getMessage( ).str( ) );
+			return fail( "the generated IR does not parse: " +
+			             diagnostic.getMessage( ).str( ) );
 		}
 		module->setTargetTriple( triple );
 		module->setDataLayout( machine->createDataLayout( ) );
@@ -742,10 +798,12 @@ namespace daw::basically::compile {
 		// Windows always probes, its own way.  LLVM only knows how to probe in
 		// line for these targets, and takes the name as a function to call on
 		// others
-		bool const stack_probes = options.stack_probes and not triple.isOSWindows( ) and
-		                          ( triple.isX86( ) or triple.isAArch64( ) or triple.isRISCV( ) );
+		bool const stack_probes =
+		  options.stack_probes and not triple.isOSWindows( ) and
+		  ( triple.isX86( ) or triple.isAArch64( ) or triple.isRISCV( ) );
 		// WebAssembly's return addresses are not in memory the program can write
-		bool const stack_protector = options.stack_protector and not triple.isWasm( );
+		bool const stack_protector =
+		  options.stack_protector and not triple.isWasm( );
 		bool const preserve_most_ok =
 		  ( triple.isX86( ) and triple.isArch64Bit( ) ) or triple.isAArch64( );
 		auto direct_calls_only = []( llvm::Function const &fn ) {
@@ -759,7 +817,8 @@ namespace daw::basically::compile {
 		};
 		// Collect functions connected by musttail calls so caller and callee
 		// always share the same calling convention (required by LLVM verifier).
-		auto musttail_adj = std::map<llvm::Function *, std::vector<llvm::Function *>>( );
+		auto musttail_adj =
+		  std::map<llvm::Function *, std::vector<llvm::Function *>>( );
 		for( auto &f : *module ) {
 			if( f.isDeclaration( ) ) {
 				continue;
@@ -846,17 +905,18 @@ namespace daw::basically::compile {
 		optimize( *module, *machine, options );
 
 		if( options.warn_spills != WarnSpills::None ) {
-			ctx.setDiagnosticHandler(
-			  std::make_unique<spill_diagnostic_handler>( options.warn_spills,
-			                                              options.on_register_spill ) );
+			ctx.setDiagnosticHandler( std::make_unique<spill_diagnostic_handler>(
+			  options.warn_spills, options.on_register_spill ) );
 		}
 
 		switch( options.kind ) {
 		case OutputKind::IR: {
 			auto error_code = std::error_code( );
-			auto out = llvm::raw_fd_ostream( options.output, error_code, llvm::sys::fs::OF_Text );
+			auto out = llvm::raw_fd_ostream(
+			  options.output, error_code, llvm::sys::fs::OF_Text );
 			if( error_code ) {
-				return fail( "cannot write " + options.output + ": " + error_code.message( ) );
+				return fail( "cannot write " + options.output + ": " +
+				             error_code.message( ) );
 			}
 			module->print( out, nullptr );
 			return true;
@@ -864,16 +924,20 @@ namespace daw::basically::compile {
 		case OutputKind::Assembly:
 			return write_assembly( *module, *machine, options.output );
 		case OutputKind::Object:
-			return write_code( *module, *machine, llvm::CodeGenFileType::ObjectFile,
-			                   options.output );
+			return write_code(
+			  *module, *machine, llvm::CodeGenFileType::ObjectFile, options.output );
 		case OutputKind::StaticLibrary: {
 			auto object = llvm::SmallString<128>( );
-			if( auto ec = llvm::sys::fs::createTemporaryFile( "basically", "o", object ); ec ) {
+			if( auto ec =
+			      llvm::sys::fs::createTemporaryFile( "basically", "o", object );
+			    ec ) {
 				return fail( "cannot make a temporary file: " + ec.message( ) );
 			}
 			auto const path = std::string( object.str( ) );
-			bool const ok = write_code( *module, *machine, llvm::CodeGenFileType::ObjectFile, path ) and
-			                archive_static( path, options.output );
+			bool const ok =
+			  write_code(
+			    *module, *machine, llvm::CodeGenFileType::ObjectFile, path ) and
+			  archive_static( path, options.output );
 			(void)llvm::sys::fs::remove( path );
 			return ok;
 		}
@@ -887,14 +951,18 @@ namespace daw::basically::compile {
 			auto path = options.output + ".o";
 			if( not keep_object ) {
 				auto object = llvm::SmallString<128>( );
-				if( auto ec = llvm::sys::fs::createTemporaryFile( "basically", "o", object ); ec ) {
+				if( auto ec =
+				      llvm::sys::fs::createTemporaryFile( "basically", "o", object );
+				    ec ) {
 					return fail( "cannot make a temporary file: " + ec.message( ) );
 				}
 				path = std::string( object.str( ) );
 			}
 			auto const libraries = take_libraries( *module );
-			bool ok = write_code( *module, *machine, llvm::CodeGenFileType::ObjectFile, path ) and
-			          link( triple, libraries, path, options );
+			bool ok =
+			  write_code(
+			    *module, *machine, llvm::CodeGenFileType::ObjectFile, path ) and
+			  link( triple, libraries, path, options );
 			if( ok and debug and options.split_debug ) {
 				if( darwin ) {
 					ok = make_dsym( options.output );

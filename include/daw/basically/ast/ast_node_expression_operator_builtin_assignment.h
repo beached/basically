@@ -33,15 +33,17 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"type":"assignment","target":{},"expression":{}}})",
-			  ast::to_json( left ), ast::to_json( right ) );
+			  ast::to_json( left ),
+			  ast::to_json( right ) );
 		}
 
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			auto result = daw::make_unique<ASTNodeExpressionOperatorBuiltinAssignment>(
-			  clone_node( left ), clone_node( right ) );
+			auto result =
+			  daw::make_unique<ASTNodeExpressionOperatorBuiltinAssignment>(
+			    clone_node( left ), clone_node( right ) );
 			result->is_loop_step = is_loop_step;
 			result->is_ordered = is_ordered;
 			return result;

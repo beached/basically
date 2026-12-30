@@ -11,8 +11,8 @@
 #include "ast_node.h"
 #include "ast_node_expression.h"
 
-#include <daw/daw_string_view.h>
 #include "ast_node_expression_typeid.h"
+#include <daw/daw_string_view.h>
 
 #include <daw/daw_unique_ptr.h>
 #include <daw/vector.h>
@@ -28,7 +28,8 @@ namespace daw::basically::ast {
 
 	namespace postfix_impl {
 		template<typename Container>
-		[[nodiscard]] daw::vector<ASTNodeExpressionPtr> clone_all( Container const &c ) {
+		[[nodiscard]] daw::vector<ASTNodeExpressionPtr>
+		clone_all( Container const &c ) {
 			auto result = daw::vector<ASTNodeExpressionPtr>( );
 			for( auto const &e : c ) {
 				result.push_back( clone_node( e ) );
@@ -66,16 +67,20 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			if( alignment ) {
-				return std::format( R"({{"type":"index","target":{},"indices":{},"alignment":{}}})",
-				                    ast::to_json( target ), ast::to_json( indices ), ast::to_json( alignment ) );
+				return std::format(
+				  R"({{"type":"index","target":{},"indices":{},"alignment":{}}})",
+				  ast::to_json( target ),
+				  ast::to_json( indices ),
+				  ast::to_json( alignment ) );
 			}
 			return std::format( R"({{"type":"index","target":{},"indices":{}}})",
-			                    ast::to_json( target ), ast::to_json( indices ) );
+			                    ast::to_json( target ),
+			                    ast::to_json( indices ) );
 		}
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			auto result = daw::make_unique<ASTNodeExpressionIndex>( clone_node( target ),
-			                                                        postfix_impl::clone_all( indices ) );
+			auto result = daw::make_unique<ASTNodeExpressionIndex>(
+			  clone_node( target ), postfix_impl::clone_all( indices ) );
 			result->alignment = clone_node( alignment );
 			return result;
 		}
@@ -95,11 +100,16 @@ namespace daw::basically::ast {
 		std::string member;
 		/// The member variable, set by the checking pass
 		ASTNodeStatementVar const *declaration = nullptr;
-		/// True when expanded from std.refl.member on an item from std.refl.all_members
+		/// True when expanded from std.refl.member on an item from
+		/// std.refl.all_members
 		bool allow_private = false;
-		/// When accessing a unit VARIANT alternative (V.Null): its 0-based tag index
+		/// For std.refl.member on a member line: the only member it may reach
+		ASTNodeStatementVar const *named_by_line = nullptr;
+		/// When accessing a unit VARIANT alternative (V.Null): its 0-based tag
+		/// index
 		std::optional<std::size_t> variant_index{ };
-		/// True for std.refl.payload( v, alt ): checks variant tag and returns payload lvalue
+		/// True for std.refl.payload( v, alt ): checks variant tag and returns
+		/// payload lvalue
 		bool is_variant_payload = false;
 		/// Resolved VARIANT type identifier that owns the reflected alternative
 		std::string variant_owner{ };
@@ -112,7 +122,8 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"type":"member access","object":{},"member":"{}"}})",
-			  ast::to_json( object ), member );
+			  ast::to_json( object ),
+			  member );
 		}
 
 		/// In pack_expansion.cpp, as a FOREACH over std.refl.members replaces
@@ -186,7 +197,9 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"type":"method call","object":{},"method":"{}","params":{}}})",
-			  ast::to_json( object ), method, ast::to_json( params ) );
+			  ast::to_json( object ),
+			  method,
+			  ast::to_json( params ) );
 		}
 
 		/// In src/daw/basically/ast/pack_expansion.cpp
@@ -225,7 +238,8 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format( R"({{"type":"call","callee":{},"params":{}}})",
-			                    ast::to_json( callee ), ast::to_json( params ) );
+			                    ast::to_json( callee ),
+			                    ast::to_json( params ) );
 		}
 
 		/// In src/daw/basically/ast/pack_expansion.cpp, as passing a pack on
@@ -285,10 +299,12 @@ namespace daw::basically::ast {
 		}
 
 	private:
-		void add_leaves( std::vector<ASTNodeExpression const *> &result, std::size_t dimensions ) const {
+		void add_leaves( std::vector<ASTNodeExpression const *> &result,
+		                 std::size_t dimensions ) const {
 			for( auto const &e : elements ) {
 				if( dimensions > 1 ) {
-					dynamic_cast<ASTNodeExpressionArrayLiteral const &>( *e ).add_leaves( result, dimensions - 1 );
+					dynamic_cast<ASTNodeExpressionArrayLiteral const &>( *e ).add_leaves(
+					  result, dimensions - 1 );
 				} else {
 					result.push_back( e.get( ) );
 				}
@@ -306,17 +322,21 @@ namespace daw::basically::ast {
 		std::string class_name;
 		daw::vector<ASTNodeExpressionPtr> values;
 
-		explicit ASTNodeExpressionConstantObject( std::string name, daw::vector<ASTNodeExpressionPtr> member_values )
+		explicit ASTNodeExpressionConstantObject(
+		  std::string name, daw::vector<ASTNodeExpressionPtr> member_values )
 		  : class_name( std::move( name ) )
 		  , values( std::move( member_values ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return std::format( R"({{"type":"constant object","class":"{}","values":{}}})", class_name,
-			                    ast::to_json( values ) );
+			return std::format(
+			  R"({{"type":"constant object","class":"{}","values":{}}})",
+			  class_name,
+			  ast::to_json( values ) );
 		}
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeExpressionConstantObject>( class_name, postfix_impl::clone_all( values ) );
+			return daw::make_unique<ASTNodeExpressionConstantObject>(
+			  class_name, postfix_impl::clone_all( values ) );
 		}
 
 		[[nodiscard]] llvm::Value *

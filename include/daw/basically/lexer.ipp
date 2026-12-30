@@ -158,7 +158,8 @@ namespace daw::basically::lexer {
 		}
 
 		constexpr bool is_rem( daw::string_view source ) {
-			if( source.size( ) < 3 or not match_ascii_nc( "REM", source.substr( 0, 3 ) ) ) {
+			if( source.size( ) < 3 or
+			    not match_ascii_nc( "REM", source.substr( 0, 3 ) ) ) {
 				return false;
 			}
 			return source.size( ) == 3 or not is_identifier_char( source[3] );
@@ -283,14 +284,17 @@ namespace daw::basically::lexer {
 			source.remove_prefix( 2 );
 			auto const tag = source.pop_front_while( is_raw_tag_char );
 			daw_fail_if( source.empty( ) or source.front( ) != '(',
-			             "A raw string literal starts with R\"tag(, where the tag has no spaces, ), "
+			             "A raw string literal starts with R\"tag(, where the tag "
+			             "has no spaces, ), "
 			             "\\ or characters that are not ASCII" );
-			daw_fail_if( tag.size( ) > 16,
-			             "The tag of a raw string literal has at most 16 characters" );
+			daw_fail_if(
+			  tag.size( ) > 16,
+			  "The tag of a raw string literal has at most 16 characters" );
 			source.remove_prefix( );
 			while( not source.empty( ) ) {
 				if( source.front( ) == ')' and source.size( ) >= tag.size( ) + 2 and
-				    source.substr( 1, tag.size( ) ) == tag and source[tag.size( ) + 1] == '"' ) {
+				    source.substr( 1, tag.size( ) ) == tag and
+				    source[tag.size( ) + 1] == '"' ) {
 					source.remove_prefix( tag.size( ) + 2 );
 					return { first, std::data( source ) };
 				}
@@ -315,15 +319,16 @@ namespace daw::basically::lexer {
 			std::vector<hole> holes{ };
 		};
 
-		constexpr daw::string_view skip_interpolated_string( daw::string_view &source,
-		                                                     interpolation *parts );
+		constexpr daw::string_view
+		skip_interpolated_string( daw::string_view &source, interpolation *parts );
 
 		/// The expression of a {...}, up to the : of its spec or its }
 		constexpr void skip_hole_expression( daw::string_view &source ) {
 			std::size_t depth = 0;
 			while( true ) {
 				daw_fail_if( source.empty( ) or source.front( ) == '\n',
-				             "A { in $\"...\" must have its } on the same line.  A { on its own is written {{" );
+				             "A { in $\"...\" must have its } on the same line.  A { "
+				             "on its own is written {{" );
 				char const c = source.front( );
 				if( is_raw_string_start( source ) ) {
 					(void)skip_raw_string( source );
@@ -332,7 +337,8 @@ namespace daw::basically::lexer {
 				} else if( c == '"' ) {
 					(void)skip_string( source );
 				} else if( is_identifier_start( c ) ) {
-					daw_fail_if( is_rem( source ), "A {...} in $\"...\" cannot have a comment" );
+					daw_fail_if( is_rem( source ),
+					             "A {...} in $\"...\" cannot have a comment" );
 					(void)source.pop_front_while( is_identifier_char );
 				} else {
 					daw_fail_if( c == '\'' or is_block_comment_start( source ),
@@ -343,7 +349,9 @@ namespace daw::basically::lexer {
 					if( any_of<'(', '[', '{'>( c ) ) {
 						++depth;
 					} else if( any_of<')', ']', '}'>( c ) ) {
-						daw_fail_if( depth == 0, "A {...} in $\"...\" has a bracket that was not opened" );
+						daw_fail_if(
+						  depth == 0,
+						  "A {...} in $\"...\" has a bracket that was not opened" );
 						--depth;
 					}
 					source.remove_prefix( );
@@ -353,8 +361,8 @@ namespace daw::basically::lexer {
 
 		/// $"text {expression:spec} text".  The token is all of it, and its parts
 		/// are added to parts when it is not null
-		constexpr daw::string_view skip_interpolated_string( daw::string_view &source,
-		                                                     interpolation *parts ) {
+		constexpr daw::string_view
+		skip_interpolated_string( daw::string_view &source, interpolation *parts ) {
 			assert( is_interpolation_start( source ) );
 			char const *const first = source.data( );
 			source.remove_prefix( 2 );
@@ -397,7 +405,8 @@ namespace daw::basically::lexer {
 					return ws == ' ' or ws == '\t' or ws == '\r';
 				} );
 				daw_fail_if( text.empty( ),
-				             "A {...} in $\"...\" needs an expression.  A { on its own is written {{" );
+				             "A {...} in $\"...\" needs an expression.  A { on its own "
+				             "is written {{" );
 				if( parts ) {
 					parts->holes.push_back(
 					  { static_cast<std::size_t>( expression - first ), size } );
@@ -405,7 +414,8 @@ namespace daw::basically::lexer {
 				// The spec
 				while( not source.empty( ) and source.front( ) != '}' ) {
 					daw_fail_if( ( any_of<'\n', '{', '"'>( source.front( ) ) ),
-					             "A spec in $\"...\" ends with }, and cannot have a {, \" or new line in it" );
+					             "A spec in $\"...\" ends with }, and cannot have a {, "
+					             "\" or new line in it" );
 					take( source.front( ) == '\\' ? 2 : 1 );
 				}
 				daw_fail_if( source.empty( ), "A { in $\"...\" does not end with }" );
@@ -474,7 +484,8 @@ namespace daw::basically::lexer {
 		constexpr NumericSuffix lex_numeric_suffix( daw::string_view &source,
 		                                            std::string &out ) {
 			std::size_t length = 0;
-			while( length < source.size( ) and is_identifier_char( source[length] ) ) {
+			while( length < source.size( ) and
+			       is_identifier_char( source[length] ) ) {
 				++length;
 			}
 			auto const word = source.substr( 0, length );
@@ -493,7 +504,8 @@ namespace daw::basically::lexer {
 				}
 			}
 			daw_fail_if( is_suffix_shaped( word ),
-			             "Unknown suffix on a number.  The suffixes are u, i8, i16, i32, i64, i128, "
+			             "Unknown suffix on a number.  The suffixes are u, i8, i16, "
+			             "i32, i64, i128, "
 			             "u8, u16, u32, u64, u128, fp32 and fp64" );
 			return NumericSuffix::None;
 		}
@@ -513,9 +525,11 @@ namespace daw::basically::lexer {
 				append_digits( source, result, is_binary_digit );
 			}
 			// The f of fp32 is a hexadecimal digit, which leaves p32
-			bool const ends_in_fp = is_hex and to_upper( result.back( ) ) == 'F' and source.size( ) >= 2 and
-			                        to_upper( source[0] ) == 'P' and is_digit( source[1] );
-			daw_fail_if( is_float_suffix( lex_numeric_suffix( source, result ) ) or ends_in_fp,
+			bool const ends_in_fp =
+			  is_hex and to_upper( result.back( ) ) == 'F' and source.size( ) >= 2 and
+			  to_upper( source[0] ) == 'P' and is_digit( source[1] );
+			daw_fail_if( is_float_suffix( lex_numeric_suffix( source, result ) ) or
+			               ends_in_fp,
 			             "A &H or &B number cannot have the suffix fp32 or fp64" );
 			return LexValue( LexTypes::Integer, std::move( result ) );
 		}
@@ -549,16 +563,19 @@ namespace daw::basically::lexer {
 				}
 			}
 			auto const suffix = lex_numeric_suffix( source, result );
-			daw_fail_if( is_float and suffix != NumericSuffix::None and not is_float_suffix( suffix ),
-			             "A number with a . or an exponent can only have the suffix fp32 or fp64" );
+			daw_fail_if( is_float and suffix != NumericSuffix::None and
+			               not is_float_suffix( suffix ),
+			             "A number with a . or an exponent can only have the suffix "
+			             "fp32 or fp64" );
 			is_float = is_float or is_float_suffix( suffix );
 			return LexValue( is_float ? LexTypes::Number : LexTypes::Integer,
 			                 std::move( result ) );
 		}
 	} // namespace
 
-	[[nodiscard]] DAW_IMPL_CX LexValue
-	get_next_token( char const *&token_start, daw::string_view &source, LexTypes previous ) {
+	[[nodiscard]] DAW_IMPL_CX LexValue get_next_token( char const *&token_start,
+	                                                   daw::string_view &source,
+	                                                   LexTypes previous ) {
 		while( not source.empty( ) ) {
 			// Each pass that does not continue gives a token that starts here
 			token_start = source.data( );
@@ -579,8 +596,9 @@ namespace daw::basically::lexer {
 				return LexValue{ LexTypes::EndOfLine, nl };
 			}
 			case '\\':
-				daw_fail_if( not try_line_continuation( source ),
-				             "A line continuation \\ must be the last thing on a line" );
+				daw_fail_if(
+				  not try_line_continuation( source ),
+				  "A line continuation \\ must be the last thing on a line" );
 				continue;
 			case '(':
 				return LexValue( LexTypes::LeftBracket, source.pop_front( 1 ) );
@@ -652,7 +670,8 @@ namespace daw::basically::lexer {
 			}
 			daw_fail_if( not is_operator_char( c ), "Unexpected character" );
 			// An operator ends before a &H or &B number (so -&H80 is - and &H80),
-			// before a $"..." (so +$"x" is + and a string) and before a /' block comment (so +/'...'/ is + and a comment)
+			// before a $"..." (so +$"x" is + and a string) and before a /' block
+			// comment (so +/'...'/ is + and a comment)
 			auto length = std::size_t{ 1 };
 			while( length < source.size( ) and is_operator_char( source[length] ) and
 			       not is_prefixed_number( source.substr( length ) ) and
@@ -668,7 +687,8 @@ namespace daw::basically::lexer {
 
 	namespace {
 		/// Sets where token, found at offset in the text of outer, is in the file
-		void place_within( LexValue &token, LexValue const &outer, std::size_t offset ) {
+		void place_within( LexValue &token, LexValue const &outer,
+		                   std::size_t offset ) {
 			token.line = outer.line;
 			token.column = outer.column + static_cast<std::uint32_t>( offset );
 			for( std::size_t n = 0; n < offset; ++n ) {
@@ -689,11 +709,12 @@ namespace daw::basically::lexer {
 			auto parts = interpolation( );
 			auto text = daw::string_view( token.part );
 			(void)skip_interpolated_string( text, &parts );
-			auto const add_marker = [&]( LexTypes type, std::string part, std::size_t offset ) {
-				auto marker = LexValue( type, std::move( part ) );
-				place_within( marker, token, offset );
-				result.push_back( std::move( marker ) );
-			};
+			auto const add_marker =
+			  [&]( LexTypes type, std::string part, std::size_t offset ) {
+				  auto marker = LexValue( type, std::move( part ) );
+				  place_within( marker, token, offset );
+				  result.push_back( std::move( marker ) );
+			  };
 			add_marker( LexTypes::String, std::move( parts.format ), 0 );
 			for( auto const &hole : parts.holes ) {
 				add_marker( LexTypes::InterpolationHole, std::string( ), hole.first );
@@ -707,10 +728,13 @@ namespace daw::basically::lexer {
 					line += start.line - 1;
 				};
 				try {
-					auto const expression = daw::string_view( token.part ).substr( hole.first, hole.size );
-					for( auto first = lex_iter( expression ); first != lex_iter( ); ++first ) {
+					auto const expression =
+					  daw::string_view( token.part ).substr( hole.first, hole.size );
+					for( auto first = lex_iter( expression ); first != lex_iter( );
+					     ++first ) {
 						auto part = *first;
-						if( part.type == LexTypes::StartOfFile or part.type == LexTypes::EndOfFile ) {
+						if( part.type == LexTypes::StartOfFile or
+						    part.type == LexTypes::EndOfFile ) {
 							continue;
 						}
 						to_file( part.line, part.column );
@@ -721,7 +745,8 @@ namespace daw::basically::lexer {
 					throw;
 				}
 			}
-			add_marker( LexTypes::InterpolationEnd, std::string( ), token.part.size( ) - 1 );
+			add_marker(
+			  LexTypes::InterpolationEnd, std::string( ), token.part.size( ) - 1 );
 		}
 	} // namespace
 

@@ -28,7 +28,8 @@ namespace daw::basically::ast {
 		[[nodiscard]] constexpr virtual unsigned size( ) const noexcept = 0;
 		[[nodiscard]] constexpr virtual bool is_signed( ) const noexcept = 0;
 		/// The value's bits, sign extended to 128 bits
-		[[nodiscard]] constexpr virtual daw::uint128_t raw_value( ) const noexcept = 0;
+		[[nodiscard]] constexpr virtual daw::uint128_t
+		raw_value( ) const noexcept = 0;
 
 		[[nodiscard]] constexpr ValueType value_type( ) const noexcept override {
 			return ValueType::Integer;
@@ -37,7 +38,8 @@ namespace daw::basically::ast {
 	protected:
 		/// A copy of this literal keeps its suffix
 		template<typename Node>
-		[[nodiscard]] daw::unique_ptr<ASTNode> with_suffix( daw::unique_ptr<Node> copy ) const {
+		[[nodiscard]] daw::unique_ptr<ASTNode>
+		with_suffix( daw::unique_ptr<Node> copy ) const {
 			copy->suffix = suffix;
 			return copy;
 		}
@@ -50,10 +52,12 @@ namespace daw::basically::ast {
 		std::int8_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return with_suffix( daw::make_unique<ASTNodeExpressionValueInt1>( value, m_is_constant ) );
+			return with_suffix(
+			  daw::make_unique<ASTNodeExpressionValueInt1>( value, m_is_constant ) );
 		}
 
-		[[nodiscard]] constexpr daw::uint128_t raw_value( ) const noexcept override {
+		[[nodiscard]] constexpr daw::uint128_t
+		raw_value( ) const noexcept override {
 			return static_cast<daw::uint128_t>( value );
 		}
 
@@ -76,7 +80,8 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"type":"Int1 value","is_constant":{},"value":{}}})",
-			  static_cast<bool>( m_is_constant ), value );
+			  static_cast<bool>( m_is_constant ),
+			  value );
 		}
 
 		[[nodiscard]] llvm::Value *
@@ -97,10 +102,12 @@ namespace daw::basically::ast {
 		std::uint8_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return with_suffix( daw::make_unique<ASTNodeExpressionValueUInt1>( value, m_is_constant ) );
+			return with_suffix(
+			  daw::make_unique<ASTNodeExpressionValueUInt1>( value, m_is_constant ) );
 		}
 
-		[[nodiscard]] constexpr daw::uint128_t raw_value( ) const noexcept override {
+		[[nodiscard]] constexpr daw::uint128_t
+		raw_value( ) const noexcept override {
 			return static_cast<daw::uint128_t>( value );
 		}
 
@@ -123,7 +130,8 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"type":"UInt1 value","is_constant":{},"value":{}}})",
-			  static_cast<bool>( m_is_constant ), value );
+			  static_cast<bool>( m_is_constant ),
+			  value );
 		}
 
 		[[nodiscard]] llvm::Value *
@@ -144,10 +152,12 @@ namespace daw::basically::ast {
 		std::int8_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return with_suffix( daw::make_unique<ASTNodeExpressionValueInt8>( value, m_is_constant ) );
+			return with_suffix(
+			  daw::make_unique<ASTNodeExpressionValueInt8>( value, m_is_constant ) );
 		}
 
-		[[nodiscard]] constexpr daw::uint128_t raw_value( ) const noexcept override {
+		[[nodiscard]] constexpr daw::uint128_t
+		raw_value( ) const noexcept override {
 			return static_cast<daw::uint128_t>( value );
 		}
 
@@ -162,7 +172,8 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"type":"Int8 value","is_constant":{},"value":{}}})",
-			  static_cast<bool>( m_is_constant ), value );
+			  static_cast<bool>( m_is_constant ),
+			  value );
 		}
 
 		[[nodiscard]] llvm::Value *
@@ -183,10 +194,12 @@ namespace daw::basically::ast {
 		std::uint8_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return with_suffix( daw::make_unique<ASTNodeExpressionValueUInt8>( value, m_is_constant ) );
+			return with_suffix(
+			  daw::make_unique<ASTNodeExpressionValueUInt8>( value, m_is_constant ) );
 		}
 
-		[[nodiscard]] constexpr daw::uint128_t raw_value( ) const noexcept override {
+		[[nodiscard]] constexpr daw::uint128_t
+		raw_value( ) const noexcept override {
 			return static_cast<daw::uint128_t>( value );
 		}
 
@@ -201,7 +214,8 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"type":"UInt8 value","is_constant":{},"value":{}}})",
-			  static_cast<bool>( m_is_constant ), value );
+			  static_cast<bool>( m_is_constant ),
+			  value );
 		}
 
 		[[nodiscard]] llvm::Value *
@@ -222,10 +236,12 @@ namespace daw::basically::ast {
 		std::int16_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return with_suffix( daw::make_unique<ASTNodeExpressionValueInt16>( value, m_is_constant ) );
+			return with_suffix(
+			  daw::make_unique<ASTNodeExpressionValueInt16>( value, m_is_constant ) );
 		}
 
-		[[nodiscard]] constexpr daw::uint128_t raw_value( ) const noexcept override {
+		[[nodiscard]] constexpr daw::uint128_t
+		raw_value( ) const noexcept override {
 			return static_cast<daw::uint128_t>( value );
 		}
 
@@ -240,7 +256,8 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"type":"Int16 value","is_constant":{},"value":{}}})",
-			  static_cast<bool>( m_is_constant ), value );
+			  static_cast<bool>( m_is_constant ),
+			  value );
 		}
 
 		[[nodiscard]] llvm::Value *
@@ -261,10 +278,12 @@ namespace daw::basically::ast {
 		std::uint16_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return with_suffix( daw::make_unique<ASTNodeExpressionValueUInt16>( value, m_is_constant ) );
+			return with_suffix( daw::make_unique<ASTNodeExpressionValueUInt16>(
+			  value, m_is_constant ) );
 		}
 
-		[[nodiscard]] constexpr daw::uint128_t raw_value( ) const noexcept override {
+		[[nodiscard]] constexpr daw::uint128_t
+		raw_value( ) const noexcept override {
 			return static_cast<daw::uint128_t>( value );
 		}
 
@@ -279,7 +298,8 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"type":"UInt16 value","is_constant":{},"value":{}}})",
-			  static_cast<bool>( m_is_constant ), value );
+			  static_cast<bool>( m_is_constant ),
+			  value );
 		}
 
 		[[nodiscard]] llvm::Value *
@@ -300,10 +320,12 @@ namespace daw::basically::ast {
 		std::int32_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return with_suffix( daw::make_unique<ASTNodeExpressionValueInt32>( value, m_is_constant ) );
+			return with_suffix(
+			  daw::make_unique<ASTNodeExpressionValueInt32>( value, m_is_constant ) );
 		}
 
-		[[nodiscard]] constexpr daw::uint128_t raw_value( ) const noexcept override {
+		[[nodiscard]] constexpr daw::uint128_t
+		raw_value( ) const noexcept override {
 			return static_cast<daw::uint128_t>( value );
 		}
 
@@ -318,7 +340,8 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"type":"Int32 value","is_constant":{},"value":{}}})",
-			  static_cast<bool>( m_is_constant ), value );
+			  static_cast<bool>( m_is_constant ),
+			  value );
 		}
 
 		[[nodiscard]] llvm::Value *
@@ -339,10 +362,12 @@ namespace daw::basically::ast {
 		std::uint32_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return with_suffix( daw::make_unique<ASTNodeExpressionValueUInt32>( value, m_is_constant ) );
+			return with_suffix( daw::make_unique<ASTNodeExpressionValueUInt32>(
+			  value, m_is_constant ) );
 		}
 
-		[[nodiscard]] constexpr daw::uint128_t raw_value( ) const noexcept override {
+		[[nodiscard]] constexpr daw::uint128_t
+		raw_value( ) const noexcept override {
 			return static_cast<daw::uint128_t>( value );
 		}
 
@@ -357,7 +382,8 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"type":"UInt32 value","is_constant":{},"value":{}}})",
-			  static_cast<bool>( m_is_constant ), value );
+			  static_cast<bool>( m_is_constant ),
+			  value );
 		}
 
 		[[nodiscard]] llvm::Value *
@@ -379,10 +405,12 @@ namespace daw::basically::ast {
 		std::int64_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return with_suffix( daw::make_unique<ASTNodeExpressionValueInt64>( value, m_is_constant ) );
+			return with_suffix(
+			  daw::make_unique<ASTNodeExpressionValueInt64>( value, m_is_constant ) );
 		}
 
-		[[nodiscard]] constexpr daw::uint128_t raw_value( ) const noexcept override {
+		[[nodiscard]] constexpr daw::uint128_t
+		raw_value( ) const noexcept override {
 			return static_cast<daw::uint128_t>( value );
 		}
 
@@ -397,7 +425,8 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"type":"Int64 value","is_constant":{},"value":{}}})",
-			  static_cast<bool>( m_is_constant ), value );
+			  static_cast<bool>( m_is_constant ),
+			  value );
 		}
 
 		[[nodiscard]] llvm::Value *
@@ -419,10 +448,12 @@ namespace daw::basically::ast {
 		std::uint64_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return with_suffix( daw::make_unique<ASTNodeExpressionValueUInt64>( value, m_is_constant ) );
+			return with_suffix( daw::make_unique<ASTNodeExpressionValueUInt64>(
+			  value, m_is_constant ) );
 		}
 
-		[[nodiscard]] constexpr daw::uint128_t raw_value( ) const noexcept override {
+		[[nodiscard]] constexpr daw::uint128_t
+		raw_value( ) const noexcept override {
 			return static_cast<daw::uint128_t>( value );
 		}
 
@@ -437,7 +468,8 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"type":"UInt64 value","is_constant":{},"value":{}}})",
-			  static_cast<bool>( m_is_constant ), value );
+			  static_cast<bool>( m_is_constant ),
+			  value );
 		}
 
 		[[nodiscard]] llvm::Value *
@@ -459,10 +491,12 @@ namespace daw::basically::ast {
 		daw::int128_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return with_suffix( daw::make_unique<ASTNodeExpressionValueInt128>( value, m_is_constant ) );
+			return with_suffix( daw::make_unique<ASTNodeExpressionValueInt128>(
+			  value, m_is_constant ) );
 		}
 
-		[[nodiscard]] constexpr daw::uint128_t raw_value( ) const noexcept override {
+		[[nodiscard]] constexpr daw::uint128_t
+		raw_value( ) const noexcept override {
 			return static_cast<daw::uint128_t>( value );
 		}
 
@@ -477,7 +511,8 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"type":"Int128 value","is_constant":{},"value":{}}})",
-			  static_cast<bool>( m_is_constant ), value );
+			  static_cast<bool>( m_is_constant ),
+			  value );
 		}
 
 		[[nodiscard]] llvm::Value *
@@ -499,10 +534,12 @@ namespace daw::basically::ast {
 		daw::uint128_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return with_suffix( daw::make_unique<ASTNodeExpressionValueUInt128>( value, m_is_constant ) );
+			return with_suffix( daw::make_unique<ASTNodeExpressionValueUInt128>(
+			  value, m_is_constant ) );
 		}
 
-		[[nodiscard]] constexpr daw::uint128_t raw_value( ) const noexcept override {
+		[[nodiscard]] constexpr daw::uint128_t
+		raw_value( ) const noexcept override {
 			return static_cast<daw::uint128_t>( value );
 		}
 
@@ -518,7 +555,8 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"type":"UInt128 value","is_constant":{},"value":{}}})",
-			  static_cast<bool>( m_is_constant ), value );
+			  static_cast<bool>( m_is_constant ),
+			  value );
 		}
 
 		[[nodiscard]] llvm::Value *

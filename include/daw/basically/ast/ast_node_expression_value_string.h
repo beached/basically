@@ -46,7 +46,8 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"type":"String value","is_constant":{},"value":"{}"}})",
-			  static_cast<bool>( m_is_constant ), escaped ? value : json_escaped( value ) );
+			  static_cast<bool>( m_is_constant ),
+			  escaped ? value : json_escaped( value ) );
 		}
 
 		/// Text without escapes, as JSON has it.  Generic instantiations are keyed

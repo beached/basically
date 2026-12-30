@@ -17,9 +17,9 @@
 #include "daw/basically/ast/ast_node_expression_postfix.h"
 #include "daw/basically/ast/ast_node_expression_type_ops.h"
 #include "daw/basically/ast/ast_node_expression_typeid.h"
-#include "daw/basically/ast/ast_node_expression_value_string.h"
 #include "daw/basically/ast/ast_node_expression_value_bool.h"
 #include "daw/basically/ast/ast_node_expression_value_integer.h"
+#include "daw/basically/ast/ast_node_expression_value_string.h"
 #include "daw/basically/ast/ast_node_identifier.h"
 #include "daw/basically/ast/ast_node_statement_break.h"
 #include "daw/basically/ast/ast_node_statement_continue.h"
@@ -51,7 +51,8 @@ namespace daw::basically::ast {
 		/// goes to the step block
 		[[nodiscard]] ASTNodePtr once( ASTNodeBlockPtr body ) {
 			return daw::make_unique<ASTNodeStatementLoopLoopEndLoop>(
-			  std::move( body ), block_of( daw::make_unique<ASTNodeStatementBreak>( ) ) );
+			  std::move( body ),
+			  block_of( daw::make_unique<ASTNodeStatementBreak>( ) ) );
 		}
 
 		/// The arguments of a call, with ...pack replaced by the pack's arguments
@@ -61,7 +62,8 @@ namespace daw::basically::ast {
 			auto result = daw::vector<ASTNodeExpressionPtr>( );
 			auto *x = current_expansion;
 			for( auto const &p : params ) {
-				auto const *expand = dynamic_cast<ASTNodeExpressionPackExpand const *>( p.get( ) );
+				auto const *expand =
+				  dynamic_cast<ASTNodeExpressionPackExpand const *>( p.get( ) );
 				if( expand and x and not x->pack.empty( ) ) {
 					// The arguments are values in the function, as in a FOREACH
 					x->has_foreach = true;
@@ -72,14 +74,16 @@ namespace daw::basically::ast {
 						auto const uses = x->element_uses;
 						result.push_back( clone_node( expand->expression ) );
 						if( x->element_uses == uses ) {
-							impl::do_error( std::format( "An argument ...expression has to use the pack {}", x->pack ) );
+							impl::do_error( std::format(
+							  "An argument ...expression has to use the pack {}", x->pack ) );
 						}
 					}
 					x->variable = std::move( saved_variable );
 					x->element = std::move( saved_element );
 					continue;
 				}
-				auto const *forward = dynamic_cast<ASTNodeExpressionPackForward const *>( p.get( ) );
+				auto const *forward =
+				  dynamic_cast<ASTNodeExpressionPackForward const *>( p.get( ) );
 				if( forward and x and forward->pack == x->pack ) {
 					for( std::size_t n = 0; n < x->count; ++n ) {
 						if( n < x->literals.size( ) and x->literals[n] ) {
@@ -89,7 +93,8 @@ namespace daw::basically::ast {
 							(void)copy.release( );
 							result.push_back( ASTNodeExpressionPtr( e ) );
 						} else {
-							result.push_back( daw::make_unique<ASTNodeIdentifier>( pack_element( x->pack, n ) ) );
+							result.push_back( daw::make_unique<ASTNodeIdentifier>(
+							  pack_element( x->pack, n ) ) );
 						}
 						result.back( )->line = p->line;
 						result.back( )->file = p->file;
@@ -119,17 +124,19 @@ namespace daw::basically::ast {
 		/// set_copy prepares copy n.  BREAK and CONTINUE directly in the body
 		/// work as in a loop
 		template<typename SetCopy>
-		[[nodiscard]] daw::unique_ptr<ASTNode> unroll( pack_expansion &x, std::string const &variable,
-		                                               ASTNode const &body, std::size_t count,
-		                                               SetCopy set_copy ) {
+		[[nodiscard]] daw::unique_ptr<ASTNode>
+		unroll( pack_expansion &x, std::string const &variable, ASTNode const &body,
+		        std::size_t count, SetCopy set_copy ) {
 			auto copies = std::vector<ASTNodeBlockPtr>( );
 			auto saved = std::make_pair( std::exchange( x.variable, variable ),
 			                             std::exchange( x.element, std::string( ) ) );
 			auto const saved_loops = std::exchange( x.loops, 0U );
 			auto const saved_break = std::exchange( x.has_break, false );
 			auto const saved_continue = std::exchange( x.has_continue, false );
-			auto saved_broken =
-			  std::exchange( x.broken, std::format( "{}.broken.{}", x.pack.empty( ) ? "members" : x.pack, x.flags++ ) );
+			auto saved_broken = std::exchange(
+			  x.broken,
+			  std::format(
+			    "{}.broken.{}", x.pack.empty( ) ? "members" : x.pack, x.flags++ ) );
 			++x.unrolled;
 			for( std::size_t n = 0; n < count; ++n ) {
 				set_copy( n );
@@ -174,17 +181,20 @@ namespace daw::basically::ast {
 			}
 			result->append( daw::make_unique<ASTNodeStatementVar>(
 			  daw::make_unique<ASTNodeIdentifier>( broken ),
-			  ASTNodeExpressionPtr( daw::make_unique<ASTNodeExpressionValueBoolean>( false ) ) ) );
+			  ASTNodeExpressionPtr(
+			    daw::make_unique<ASTNodeExpressionValueBoolean>( false ) ) ) );
 			result->append( once( std::move( inner ) ) );
 			return result;
 		}
 
 		/// In a copy of a FOREACH body for a member, the member its variable
 		/// stands for when e is that variable
-		[[nodiscard]] reflected_member const *member_of( ASTNodeExpression const *e ) {
+		[[nodiscard]] reflected_member const *
+		member_of( ASTNodeExpression const *e ) {
 			auto const *x = current_expansion;
 			auto const *id = dynamic_cast<ASTNodeIdentifier const *>( e );
-			if( not x or not x->members or not x->member or not id or id->identifier_name != x->variable ) {
+			if( not x or not x->members or not x->member or not id or
+			    id->identifier_name != x->variable ) {
 				return nullptr;
 			}
 			return x->member;
@@ -202,9 +212,10 @@ namespace daw::basically::ast {
 			auto *x = current_expansion;
 			x->has_break = true;
 			auto result = daw::make_unique<ASTNodeBlock>( );
-			result->append( daw::make_unique<ASTNodeExpressionOperatorBuiltinAssignment>(
-			  daw::make_unique<ASTNodeIdentifier>( x->broken ),
-			  daw::make_unique<ASTNodeExpressionValueBoolean>( true ) ) );
+			result->append(
+			  daw::make_unique<ASTNodeExpressionOperatorBuiltinAssignment>(
+			    daw::make_unique<ASTNodeIdentifier>( x->broken ),
+			    daw::make_unique<ASTNodeExpressionValueBoolean>( true ) ) );
 			result->append( daw::make_unique<ASTNodeStatementBreak>( ) );
 			return result;
 		}
@@ -227,7 +238,8 @@ namespace daw::basically::ast {
 		if( collecting_names ) {
 			collecting_names->used.push_back( identifier );
 		}
-		auto result = daw::make_unique<ASTNodeExpressionFunctionCall>( identifier, clone_arguments( params ) );
+		auto result = daw::make_unique<ASTNodeExpressionFunctionCall>(
+		  renamed_type( identifier ), clone_arguments( params ) );
 		result->type_args = clone_type_arguments( type_args );
 		result->constructed = clone_node( constructed );
 		result->variant_index = variant_index;
@@ -250,35 +262,45 @@ namespace daw::basically::ast {
 			if( identifier_name == x->variable and x->member ) {
 				auto const &v = identifier_name;
 				if( x->kind == member_loop_kind::functions ) {
-					impl::do_error( std::format(
-					  "{0} stands for each member function of a FOREACH over std.refl.member_functions, "
-					  "so it can only be used as {0}.name or in std.refl.annotations/has_annotation/annotation",
-					  v ) );
+					impl::do_error(
+					  std::format( "{0} stands for each member function of a FOREACH "
+					               "over std.refl.member_functions, "
+					               "so it can only be used as {0}.name or in "
+					               "std.refl.annotations/has_annotation/annotation",
+					               v ) );
 				}
 				if( x->kind == member_loop_kind::signatures ) {
-					impl::do_error( std::format(
-					  "{0} stands for each function of a FOREACH over std.refl.constructors or "
-					  "std.refl.overloads, so it can only be used as {0}.name, {0}.index or in a std.refl query "
-					  "about a function, such as std.refl.parameters( {0} )",
-					  v ) );
+					impl::do_error(
+					  std::format( "{0} stands for each function of a FOREACH over "
+					               "std.refl.constructors or "
+					               "std.refl.overloads, so it can only be used as "
+					               "{0}.name, {0}.index or in a std.refl query "
+					               "about a function, such as std.refl.parameters( {0} )",
+					               v ) );
 				}
 				if( x->kind == member_loop_kind::parameters ) {
-					impl::do_error( std::format(
-					  "{0} stands for each parameter of a FOREACH over std.refl.parameters, so it can only be "
-					  "used as {0}.name, {0}.index or in a std.refl query about a parameter, such as "
-					  "std.refl.typeof( {0} )",
-					  v ) );
+					impl::do_error(
+					  std::format( "{0} stands for each parameter of a FOREACH over "
+					               "std.refl.parameters, so it can only be "
+					               "used as {0}.name, {0}.index or in a std.refl query "
+					               "about a parameter, such as "
+					               "std.refl.typeof( {0} )",
+					               v ) );
 				}
 				if( x->kind == member_loop_kind::enumerators ) {
-					impl::do_error( std::format(
-					  "{0} stands for each enumerator of a FOREACH over std.refl.enumerators, "
-					  "so it can only be used as {0}.name, {0}.value or in std.refl.annotations/has_annotation/annotation",
-					  v ) );
+					impl::do_error(
+					  std::format( "{0} stands for each enumerator of a FOREACH over "
+					               "std.refl.enumerators, "
+					               "so it can only be used as {0}.name, {0}.value or in "
+					               "std.refl.annotations/has_annotation/annotation",
+					               v ) );
 				}
 				impl::do_error( std::format(
-				  "{0} stands for each member variable of a FOREACH over std.refl.members, "
+				  "{0} stands for each member variable of a FOREACH over "
+				  "std.refl.members, "
 				  "so it can only be used as {0}.name, std.refl.member( value, {0} ), "
-				  "std.refl.typeof( {0} ), std.refl.typename( {0} ), or in std.refl.annotations/has_annotation/annotation",
+				  "std.refl.typeof( {0} ), std.refl.typename( {0} ), or in "
+				  "std.refl.annotations/has_annotation/annotation",
 				  v ) );
 			}
 			return daw::make_unique<ASTNodeIdentifier>( identifier_name );
@@ -290,12 +312,15 @@ namespace daw::basically::ast {
 				return daw::make_unique<ASTNodeIdentifier>( x->element );
 			}
 			if( identifier_name == x->pack ) {
-				impl::do_error( std::format( "The pack {} can only be used by FOREACH, size( ) and "
-				                             "passing it on as ...{}",
-				                             x->pack, x->pack ) );
+				impl::do_error(
+				  std::format( "The pack {} can only be used by FOREACH, size( ) and "
+				               "passing it on as ...{}",
+				               x->pack,
+				               x->pack ) );
 			}
 		}
-		return daw::make_unique<ASTNodeIdentifier>( identifier_name );
+		return daw::make_unique<ASTNodeIdentifier>(
+		  renamed_type( identifier_name ) );
 	}
 
 	daw::unique_ptr<ASTNode> ASTNodeExpressionCall::clone( ) const {
@@ -303,31 +328,34 @@ namespace daw::basically::ast {
 			// Checking moved the callee and the arguments to it
 			return object_call->clone( );
 		}
-		return daw::make_unique<ASTNodeExpressionCall>( clone_node( callee ), clone_arguments( params ) );
+		return daw::make_unique<ASTNodeExpressionCall>( clone_node( callee ),
+		                                                clone_arguments( params ) );
 	}
 
 	daw::unique_ptr<ASTNode> ASTNodeExpressionMethodCall::clone( ) const {
 		if( object_call ) {
 			return object_call->clone( );
 		}
-		if( auto const *x = current_expansion; x and method == "size" and params.empty( ) ) {
+		if( auto const *x = current_expansion;
+		    x and method == "size" and params.empty( ) ) {
 			// The pack's size( ) is the number of its arguments
-			if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( object.get( ) );
+			if( auto const *id =
+			      dynamic_cast<ASTNodeIdentifier const *>( object.get( ) );
 			    id and id->identifier_name == x->pack ) {
 				return daw::make_unique<ASTNodeExpressionValueInt64>(
 				  static_cast<std::int64_t>( x->count ) );
 			}
 		}
-		auto result = daw::make_unique<ASTNodeExpressionMethodCall>( clone_node( object ), method,
-		                                                             clone_arguments( params ) );
+		auto result = daw::make_unique<ASTNodeExpressionMethodCall>(
+		  clone_node( object ), method, clone_arguments( params ) );
 		result->type_args = clone_type_arguments( type_args );
 		return result;
 	}
 
 	daw::unique_ptr<ASTNode> ASTNodeStatementLoopLoopEndLoop::clone( ) const {
 		return as_loop( [&] {
-			return daw::make_unique<ASTNodeStatementLoopLoopEndLoop>( clone_node( loop_body ),
-			                                                         clone_node( step_body ) );
+			return daw::make_unique<ASTNodeStatementLoopLoopEndLoop>(
+			  clone_node( loop_body ), clone_node( step_body ) );
 		} );
 	}
 
@@ -353,45 +381,57 @@ namespace daw::basically::ast {
 
 	daw::unique_ptr<ASTNode> ASTNodeExpressionMemberAccess::clone( ) const {
 		if( auto const *m = member_of( object.get( ) ); m ) {
-			if( current_expansion->kind == member_loop_kind::enumerators and member == "value" ) {
-				return daw::make_unique<ASTNodeExpressionValueEnum>( m->enum_name, m->enum_index );
+			if( current_expansion->kind == member_loop_kind::enumerators and
+			    member == "value" ) {
+				return daw::make_unique<ASTNodeExpressionValueEnum>( m->enum_name,
+				                                                     m->enum_index );
 			}
 			if( member == "index" ) {
 				auto args = daw::vector<ASTNodeExpressionPtr>( );
-				args.push_back( daw::make_unique<ASTNodeExpressionValueInt64>( static_cast<std::int64_t>( m->index ) ) );
-				return daw::make_unique<ASTNodeExpressionReflection>( "index", std::move( args ) );
+				args.push_back( daw::make_unique<ASTNodeExpressionValueInt64>(
+				  static_cast<std::int64_t>( m->index ) ) );
+				return daw::make_unique<ASTNodeExpressionReflection>(
+				  "index", std::move( args ) );
 			}
 			if( member != "name" ) {
 				if( current_expansion->kind == member_loop_kind::enumerators ) {
-					impl::do_error( std::format( "An enumerator that a FOREACH over std.refl.enumerators "
-					                             "stands for has only .name, .value and .index, not .{}",
-					                             member ) );
+					impl::do_error( std::format(
+					  "An enumerator that a FOREACH over std.refl.enumerators "
+					  "stands for has only .name, .value and .index, not .{}",
+					  member ) );
 				}
 				if( current_expansion->kind == member_loop_kind::alternatives ) {
-					impl::do_error( std::format( "An alternative that a FOREACH over std.refl.alternatives "
-					                             "stands for has only .name and .index, not .{}",
-					                             member ) );
+					impl::do_error( std::format(
+					  "An alternative that a FOREACH over std.refl.alternatives "
+					  "stands for has only .name and .index, not .{}",
+					  member ) );
 				}
 				if( current_expansion->kind == member_loop_kind::signatures or
 				    current_expansion->kind == member_loop_kind::parameters ) {
-					impl::do_error( std::format( "A {} that a FOREACH stands for has only .name and .index, not .{}",
-					                             current_expansion->kind == member_loop_kind::signatures
-					                               ? "function"
-					                               : "parameter",
-					                             member ) );
+					impl::do_error( std::format(
+					  "A {} that a FOREACH stands for has only .name and .index, not .{}",
+					  current_expansion->kind == member_loop_kind::signatures
+					    ? "function"
+					    : "parameter",
+					  member ) );
 				}
-				impl::do_error( std::format( "A member that a FOREACH over std.refl.members or "
-				                             "std.refl.member_functions stands for has only .name and .index, not .{}",
-				                             member ) );
+				impl::do_error(
+				  std::format( "A member that a FOREACH over std.refl.members or "
+				               "std.refl.member_functions stands for has only .name "
+				               "and .index, not .{}",
+				               member ) );
 			}
 			// A query whose answer is the name, so that an IF on it is decided by
 			// types, and the branch not taken is not checked
 			auto args = daw::vector<ASTNodeExpressionPtr>( );
 			args.push_back( text_literal( m->name ) );
-			return daw::make_unique<ASTNodeExpressionReflection>( "name", std::move( args ) );
+			return daw::make_unique<ASTNodeExpressionReflection>( "name",
+			                                                      std::move( args ) );
 		}
-		auto result = daw::make_unique<ASTNodeExpressionMemberAccess>( clone_node( object ), member );
+		auto result = daw::make_unique<ASTNodeExpressionMemberAccess>(
+		  clone_node( object ), member );
 		result->allow_private = allow_private;
+		result->named_by_line = named_by_line;
 		result->variant_index = variant_index;
 		result->is_variant_payload = is_variant_payload;
 		result->variant_owner = variant_owner;
@@ -400,52 +440,62 @@ namespace daw::basically::ast {
 
 	namespace {
 		/// A std.refl query whose answer is already known
-		[[nodiscard]] daw::unique_ptr<ASTNode> known_answer( std::string const &query,
-		                                                     ASTNodeExpressionPtr answer ) {
+		[[nodiscard]] daw::unique_ptr<ASTNode>
+		known_answer( std::string const &query, ASTNodeExpressionPtr answer ) {
 			auto args = daw::vector<ASTNodeExpressionPtr>( );
 			args.push_back( std::move( answer ) );
-			return daw::make_unique<ASTNodeExpressionReflection>( query, std::move( args ) );
+			return daw::make_unique<ASTNodeExpressionReflection>( query,
+			                                                      std::move( args ) );
 		}
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> known_flag( bool value ) {
-			return known_answer( "flag", daw::make_unique<ASTNodeExpressionValueBoolean>( value ) );
+			return known_answer(
+			  "flag", daw::make_unique<ASTNodeExpressionValueBoolean>( value ) );
 		}
 
 		/// The answer of a query about an item that stands for a function or a
 		/// parameter, or null when it is not one
-		[[nodiscard]] daw::unique_ptr<ASTNode> signature_query( std::string const &query,
-		                                                        reflected_member const &m ) {
+		[[nodiscard]] daw::unique_ptr<ASTNode>
+		signature_query( std::string const &query, reflected_member const &m ) {
 			auto const kind = current_expansion->kind;
 			auto const needs = [&]( member_loop_kind wanted, std::string_view what ) {
 				if( kind != wanted ) {
-					impl::do_error( std::format( "std.refl.{} requires {}", query, what ) );
+					impl::do_error(
+					  std::format( "std.refl.{} requires {}", query, what ) );
 				}
 			};
 			auto const need_function = [&] {
 				needs( member_loop_kind::signatures,
-				       "a function from a FOREACH over std.refl.constructors or std.refl.overloads" );
+				       "a function from a FOREACH over std.refl.constructors or "
+				       "std.refl.overloads" );
 			};
 			auto const need_parameter = [&] {
-				needs( member_loop_kind::parameters, "a parameter from a FOREACH over std.refl.parameters" );
+				needs( member_loop_kind::parameters,
+				       "a parameter from a FOREACH over std.refl.parameters" );
 			};
 			// These give a type or a list, so they keep the function they are about
-			if( query == "parameters" or query == "result_type" or query == "has_result" or
-			    query == "overloads" ) {
+			if( query == "parameters" or query == "result_type" or
+			    query == "has_result" or query == "overloads" ) {
 				if( query == "overloads" ) {
-					needs( member_loop_kind::functions, "an item from a FOREACH over std.refl.member_functions" );
+					needs( member_loop_kind::functions,
+					       "an item from a FOREACH over std.refl.member_functions" );
 				} else {
 					need_function( );
 				}
 				auto args = daw::vector<ASTNodeExpressionPtr>( );
 				args.push_back( text_literal( m.name ) );
-				auto result = daw::make_unique<ASTNodeExpressionReflection>( query, std::move( args ) );
+				auto result = daw::make_unique<ASTNodeExpressionReflection>(
+				  query, std::move( args ) );
 				result->target = m.target;
 				return result;
 			}
 			if( query == "parameter_count" ) {
 				need_function( );
-				return known_answer( "index", daw::make_unique<ASTNodeExpressionValueInt64>( static_cast<std::int64_t>(
-				                                m.target.func_decls.front( )->params.size( ) ) ) );
+				return known_answer(
+				  "index",
+				  daw::make_unique<ASTNodeExpressionValueInt64>(
+				    static_cast<std::int64_t>(
+				      m.target.func_decls.front( )->params.size( ) ) ) );
 			}
 			if( query == "ismutable" ) {
 				need_parameter( );
@@ -463,7 +513,8 @@ namespace daw::basically::ast {
 				return known_flag( m.is_readonly );
 			}
 			if( query == "isprivate" and kind == member_loop_kind::signatures ) {
-				return known_flag( m.target.func_decls.front( )->access == Access::Private );
+				return known_flag( m.target.func_decls.front( )->access ==
+				                   Access::Private );
 			}
 			return nullptr;
 		}
@@ -481,14 +532,16 @@ namespace daw::basically::ast {
 			// It has no value, so what uses it cannot be worked out while compiling
 			collecting_names->used.push_back( "std.refl.value" );
 		}
-		if( ( query == "annotations" or query == "has_annotation" or query == "annotation" or
-		      query == "isreadonly" or query == "isprivate" ) and
+		if( ( query == "annotations" or query == "has_annotation" or
+		      query == "annotation" or query == "isreadonly" or
+		      query == "isprivate" ) and
 		    not target.bound and not params.empty( ) ) {
 			if( auto const *m = member_of( params[0].get( ) ); m ) {
 				if( ( query == "isreadonly" or query == "isprivate" ) and
 				    current_expansion->kind != member_loop_kind::variables ) {
 					impl::do_error( std::format(
-					  "std.refl.{} on a reflected item requires a member variable from std.refl.members or std.refl.all_members",
+					  "std.refl.{} on a reflected item requires a member variable from "
+					  "std.refl.members or std.refl.all_members",
 					  query ) );
 				}
 				auto args = daw::vector<ASTNodeExpressionPtr>( );
@@ -496,30 +549,39 @@ namespace daw::basically::ast {
 				for( std::size_t n = 1; n < params.size( ); ++n ) {
 					args.push_back( clone_node( params[n] ) );
 				}
-				auto result = daw::make_unique<ASTNodeExpressionReflection>( query, std::move( args ) );
+				auto result = daw::make_unique<ASTNodeExpressionReflection>(
+				  query, std::move( args ) );
 				result->target = m->target;
 				return result;
 			}
 		}
-		auto const *m = params.empty( ) ? nullptr : member_of( params.back( ).get( ) );
+		auto const *m =
+		  params.empty( ) ? nullptr : member_of( params.back( ).get( ) );
 		if( query == "has_payload" and not params.empty( ) ) {
 			if( auto const *alt = member_of( params[0].get( ) ); alt ) {
 				if( current_expansion->kind != member_loop_kind::alternatives ) {
-					impl::do_error( "std.refl.has_payload requires an alternative from a FOREACH over std.refl.alternatives" );
+					impl::do_error(
+					  "std.refl.has_payload requires an alternative from a FOREACH over "
+					  "std.refl.alternatives" );
 				}
 				auto args = daw::vector<ASTNodeExpressionPtr>( );
-				args.push_back( daw::make_unique<ASTNodeExpressionValueBoolean>( not alt->is_unit_alternative ) );
-				return daw::make_unique<ASTNodeExpressionReflection>( "has_payload", std::move( args ) );
+				args.push_back( daw::make_unique<ASTNodeExpressionValueBoolean>(
+				  not alt->is_unit_alternative ) );
+				return daw::make_unique<ASTNodeExpressionReflection>(
+				  "has_payload", std::move( args ) );
 			}
 		}
 		if( query == "is_alternative" and params.size( ) == 2 ) {
 			if( auto const *alt = member_of( params[1].get( ) ); alt ) {
 				if( current_expansion->kind != member_loop_kind::alternatives ) {
-					impl::do_error( "std.refl.is_alternative requires an alternative from a FOREACH over std.refl.alternatives" );
+					impl::do_error(
+					  "std.refl.is_alternative requires an alternative from a FOREACH "
+					  "over std.refl.alternatives" );
 				}
 				auto is_node = daw::make_unique<ASTNodeExpressionIsType>(
 				  clone_node( params[0] ),
-				  daw::make_unique<ASTNodeExpressionTypeName>( alt->enum_name + "." + alt->name ) );
+				  daw::make_unique<ASTNodeExpressionTypeName>( alt->enum_name + "." +
+				                                               alt->name ) );
 				is_node->variant_index = alt->index;
 				return is_node;
 			}
@@ -527,9 +589,12 @@ namespace daw::basically::ast {
 		if( query == "payload" and params.size( ) == 2 ) {
 			if( auto const *alt = member_of( params[1].get( ) ); alt ) {
 				if( current_expansion->kind != member_loop_kind::alternatives ) {
-					impl::do_error( "std.refl.payload requires an alternative from a FOREACH over std.refl.alternatives" );
+					impl::do_error(
+					  "std.refl.payload requires an alternative from a FOREACH over "
+					  "std.refl.alternatives" );
 				}
-				auto access = daw::make_unique<ASTNodeExpressionMemberAccess>( clone_node( params[0] ), alt->name );
+				auto access = daw::make_unique<ASTNodeExpressionMemberAccess>(
+				  clone_node( params[0] ), alt->name );
 				access->is_variant_payload = true;
 				access->variant_index = alt->index;
 				access->variant_owner = alt->enum_name;
@@ -539,15 +604,19 @@ namespace daw::basically::ast {
 		if( query == "make_alternative" and params.size( ) >= 2 ) {
 			if( auto const *alt = member_of( params[1].get( ) ); alt ) {
 				if( current_expansion->kind != member_loop_kind::alternatives ) {
-					impl::do_error( "std.refl.make_alternative requires an alternative from a FOREACH over std.refl.alternatives" );
+					impl::do_error(
+					  "std.refl.make_alternative requires an alternative from a FOREACH "
+					  "over std.refl.alternatives" );
 				}
 				auto call_args = daw::vector<ASTNodeExpressionPtr>( );
 				if( params.size( ) == 3 ) {
 					call_args.push_back( clone_node( params[2] ) );
 				}
-				auto call = daw::make_unique<ASTNodeExpressionFunctionCall>( alt->name, std::move( call_args ) );
+				auto call = daw::make_unique<ASTNodeExpressionFunctionCall>(
+				  alt->name, std::move( call_args ) );
 				call->constructed = daw::unique_ptr<ASTNodeExpressionTypeName>(
-				  static_cast<ASTNodeExpressionTypeName *>( params[0]->clone( ).release( ) ) );
+				  static_cast<ASTNodeExpressionTypeName *>(
+				    params[0]->clone( ).release( ) ) );
 				call->variant_index = alt->index;
 				call->variant_owner = alt->enum_name;
 				return call;
@@ -555,10 +624,16 @@ namespace daw::basically::ast {
 		}
 		if( m and query == "member" ) {
 			if( current_expansion->kind != member_loop_kind::variables ) {
-				impl::do_error( "std.refl.member gives a member variable of a FOREACH over std.refl.members or std.refl.all_members" );
+				impl::do_error(
+				  "std.refl.member gives a member variable of a FOREACH over "
+				  "std.refl.members or std.refl.all_members" );
 			}
-			auto access = daw::make_unique<ASTNodeExpressionMemberAccess>( clone_node( params[0] ), m->name );
+			auto access = daw::make_unique<ASTNodeExpressionMemberAccess>(
+			  clone_node( params[0] ), m->name );
 			access->allow_private = m->allow_private;
+			if( m->target.var_decl ) {
+				access->named_by_line = m->target.var_decl->refers_to;
+			}
 			return access;
 		}
 		if( m and query == "typename" and
@@ -568,25 +643,32 @@ namespace daw::basically::ast {
 			// The name of the member's, parameter's or alternative's payload type
 			auto args = daw::vector<ASTNodeExpressionPtr>( );
 			// A generic parameter has none, which is an error only where it is used
-			auto type = m->has_type ? daw::make_unique<ASTNodeExpressionTypeName>( m->type, m->rank )
-			                        : daw::make_unique<ASTNodeExpressionTypeName>(
-			                            std::format( "the type of {}, which is generic", m->name ), 0U );
+			auto type =
+			  m->has_type
+			    ? daw::make_unique<ASTNodeExpressionTypeName>( m->type, m->rank )
+			    : daw::make_unique<ASTNodeExpressionTypeName>(
+			        std::format( "the type of {}, which is generic", m->name ), 0U );
 			type->extents = m->extents;
 			args.push_back( std::move( type ) );
-			return daw::make_unique<ASTNodeExpressionReflection>( query, std::move( args ) );
+			return daw::make_unique<ASTNodeExpressionReflection>( query,
+			                                                      std::move( args ) );
 		}
 		auto args = daw::vector<ASTNodeExpressionPtr>( );
 		for( auto const &p : params ) {
 			args.push_back( clone_node( p ) );
 		}
-		auto result = daw::make_unique<ASTNodeExpressionReflection>( query, std::move( args ) );
+		auto result =
+		  daw::make_unique<ASTNodeExpressionReflection>( query, std::move( args ) );
 		result->target = target;
 		return result;
 	}
 
 	daw::unique_ptr<ASTNode> ASTNodeExpressionTypeName::clone( ) const {
-		auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( computed.get( ) );
-		if( auto const *m = r and r->query == "typeof" ? member_of( r->params[0].get( ) ) : nullptr;
+		auto const *r =
+		  dynamic_cast<ASTNodeExpressionReflection const *>( computed.get( ) );
+		if( auto const *m = r and r->query == "typeof"
+		                      ? member_of( r->params[0].get( ) )
+		                      : nullptr;
 		    m and ( current_expansion->kind == member_loop_kind::variables or
 		            current_expansion->kind == member_loop_kind::alternatives or
 		            current_expansion->kind == member_loop_kind::parameters ) ) {
@@ -595,13 +677,15 @@ namespace daw::basically::ast {
 				return daw::make_unique<ASTNodeExpressionTypeName>(
 				  std::format( "the type of {}, which is generic", m->name ), 0U );
 			}
-			if( current_expansion->kind == member_loop_kind::alternatives and m->is_unit_alternative ) {
+			if( current_expansion->kind == member_loop_kind::alternatives and
+			    m->is_unit_alternative ) {
 				// No type has this name, so it is an error only where it is used
 				return daw::make_unique<ASTNodeExpressionTypeName>(
 				  std::format( "the payload of {}, which has none", m->name ), 0U );
 			}
 			// std.refl.typeof( m ) is the member's or alternative's payload type
-			auto type = daw::make_unique<ASTNodeExpressionTypeName>( m->type, m->rank );
+			auto type =
+			  daw::make_unique<ASTNodeExpressionTypeName>( m->type, m->rank );
 			type->extents = m->extents;
 			if( rank == 0 and extent_exprs.empty( ) ) {
 				return type;
@@ -614,7 +698,8 @@ namespace daw::basically::ast {
 			}
 			return result;
 		}
-		auto result = daw::make_unique<ASTNodeExpressionTypeName>( identifier, rank );
+		auto result = daw::make_unique<ASTNodeExpressionTypeName>(
+		  renamed_type( identifier ), rank );
 		result->computed = clone_node( computed );
 		result->element = clone_node( element );
 		result->outer = clone_node( outer );
@@ -635,9 +720,10 @@ namespace daw::basically::ast {
 		return result;
 	}
 
-	daw::unique_ptr<ASTNodeBlock> unroll_members( ASTNodeStatementLoopForEach const &loop,
-	                                              std::vector<reflected_member> const &list,
-	                                              member_loop_kind kind ) {
+	daw::unique_ptr<ASTNodeBlock>
+	unroll_members( ASTNodeStatementLoopForEach const &loop,
+	                std::vector<reflected_member> const &list,
+	                member_loop_kind kind ) {
 		auto x = pack_expansion{ };
 		x.members = true;
 		x.kind = kind;
@@ -648,15 +734,18 @@ namespace daw::basically::ast {
 				current_expansion = saved;
 			}
 		} const restore_it{ saved };
-		auto result = unroll( x, loop.element, *loop.loop_body, list.size( ),
-		                      [&]( std::size_t n ) { x.member = &list[n]; } );
+		auto result = unroll(
+		  x, loop.element, *loop.loop_body, list.size( ), [&]( std::size_t n ) {
+			  x.member = &list[n];
+		  } );
 		auto *block = dynamic_cast<ASTNodeBlock *>( result.get( ) );
 		(void)result.release( );
 		return daw::unique_ptr<ASTNodeBlock>( block );
 	}
 
-	daw::unique_ptr<ASTNodeBlock> unroll_annotations( ASTNodeStatementLoopForEach const &loop,
-	                                                  std::vector<ASTNodeExpression const *> const &values ) {
+	daw::unique_ptr<ASTNodeBlock>
+	unroll_annotations( ASTNodeStatementLoopForEach const &loop,
+	                    std::vector<ASTNodeExpression const *> const &values ) {
 		auto x = pack_expansion{ };
 		x.annotations = true;
 		auto *saved = std::exchange( current_expansion, &x );
@@ -666,19 +755,23 @@ namespace daw::basically::ast {
 				current_expansion = saved;
 			}
 		} const restore_it{ saved };
-		auto result = unroll( x, loop.element, *loop.loop_body, values.size( ),
-		                      [&]( std::size_t n ) { x.annotation = values[n]; } );
+		auto result = unroll(
+		  x, loop.element, *loop.loop_body, values.size( ), [&]( std::size_t n ) {
+			  x.annotation = values[n];
+		  } );
 		auto *block = dynamic_cast<ASTNodeBlock *>( result.get( ) );
 		(void)result.release( );
 		return daw::unique_ptr<ASTNodeBlock>( block );
 	}
 
-	llvm::Value *ASTNodeExpressionPackExpand::generate_code( compile::generate_code_state & ) const {
+	llvm::Value *ASTNodeExpressionPackExpand::generate_code(
+	  compile::generate_code_state & ) const {
 		// The checking pass does not allow one that copying did not replace
 		impl::do_error( "...expression was not replaced" );
 	}
 
-	llvm::Value *ASTNodeExpressionPackForward::generate_code( compile::generate_code_state & ) const {
+	llvm::Value *ASTNodeExpressionPackForward::generate_code(
+	  compile::generate_code_state & ) const {
 		// The checking pass does not allow one that copying did not replace
 		impl::do_error( "...pack was not replaced" );
 	}

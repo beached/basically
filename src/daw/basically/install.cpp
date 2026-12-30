@@ -26,9 +26,10 @@ namespace daw::basically::compile {
 		files.libraries = BASICALLY_BUILD_LIBRARIES;
 
 		// Links to the compiler are followed, so one can be in a directory of PATH
-		auto const executable =
-		  llvm::sys::fs::getMainExecutable( program, reinterpret_cast<void *>( &find_installation ) );
-		auto directory = llvm::SmallString<256>( llvm::sys::path::parent_path( executable ) );
+		auto const executable = llvm::sys::fs::getMainExecutable(
+		  program, reinterpret_cast<void *>( &find_installation ) );
+		auto directory =
+		  llvm::SmallString<256>( llvm::sys::path::parent_path( executable ) );
 		llvm::sys::path::append( directory, "..", "lib", "basically" );
 		llvm::sys::path::remove_dots( directory, true );
 		auto const in_directory = [&]( char const *name ) {
@@ -36,7 +37,8 @@ namespace daw::basically::compile {
 			llvm::sys::path::append( path, name );
 			return std::string( path.str( ) );
 		};
-		if( not executable.empty( ) and llvm::sys::fs::exists( in_directory( "libutf8proc.a" ) ) ) {
+		if( not executable.empty( ) and
+		    llvm::sys::fs::exists( in_directory( "libutf8proc.a" ) ) ) {
 			files.shared_dirs = { std::string( directory.str( ) ) };
 			files.static_utf8proc = in_directory( "libutf8proc.a" );
 			files.prelude = in_directory( "prelude" );

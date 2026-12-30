@@ -65,10 +65,11 @@ namespace daw::basically::check {
 	inline constexpr std::string_view vector_namespace = "std.simd.";
 
 	/// A vector type's name: its element's name and its number of lanes, such
-	/// as Float32 and 4 for std.simd.Float32x4.  The element is a number type up to 64
-	/// bits, or Boolean for a mask.  The lanes are a power of two, at least 2,
-	/// and a number vector is at most 512 bits
-	[[nodiscard]] inline bool vector_parts( std::string_view name, std::string_view &element,
+	/// as Float32 and 4 for std.simd.Float32x4.  The element is a number type up
+	/// to 64 bits, or Boolean for a mask.  The lanes are a power of two, at least
+	/// 2, and a number vector is at most 512 bits
+	[[nodiscard]] inline bool vector_parts( std::string_view name,
+	                                        std::string_view &element,
 	                                        unsigned &lanes ) {
 		if( not name.starts_with( vector_namespace ) ) {
 			return false;
@@ -89,9 +90,18 @@ namespace daw::basically::check {
 		if( lanes < 2 or ( lanes & ( lanes - 1U ) ) != 0 ) {
 			return false;
 		}
-		static constexpr std::string_view numbers[] = {
-		  "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "Float32", "Float64" };
-		static constexpr unsigned widths[] = { 8, 16, 32, 64, 8, 16, 32, 64, 32, 64 };
+		static constexpr std::string_view numbers[] = { "Int8",
+		                                                "Int16",
+		                                                "Int32",
+		                                                "Int64",
+		                                                "UInt8",
+		                                                "UInt16",
+		                                                "UInt32",
+		                                                "UInt64",
+		                                                "Float32",
+		                                                "Float64" };
+		static constexpr unsigned widths[] = {
+		  8, 16, 32, 64, 8, 16, 32, 64, 32, 64 };
 		if( element == "Boolean" ) {
 			return lanes <= 64;
 		}
@@ -137,15 +147,16 @@ namespace daw::basically::check {
 		}
 		auto element = std::string_view( );
 		auto lanes = 0U;
-		if( vector_parts( std::string_view( name.data( ), name.size( ) ), element, lanes ) ) {
+		if( vector_parts(
+		      std::string_view( name.data( ), name.size( ) ), element, lanes ) ) {
 			auto lane = type_info{ TypeKind::Boolean, 0 };
-			(void)builtin_type_info( daw::string_view( element.data( ), element.size( ) ), lane );
+			(void)builtin_type_info(
+			  daw::string_view( element.data( ), element.size( ) ), lane );
 			result = type_info{ TypeKind::Vector, lane.bits, lanes, lane.kind };
 			return true;
 		}
 		return false;
 	}
-
 
 	/// Information about an interned type
 	[[nodiscard]] inline type_info get_type_info( TypePtr t ) {
@@ -194,11 +205,13 @@ namespace daw::basically::check {
 	/// ENUM, is a signed integer
 	[[nodiscard]] inline bool lane_is_signed( TypePtr t ) {
 		auto const info = get_type_info( t );
-		return ( info.kind == TypeKind::Enum ? info.element : lane_kind( t ) ) == TypeKind::SignedInteger;
+		return ( info.kind == TypeKind::Enum ? info.element : lane_kind( t ) ) ==
+		       TypeKind::SignedInteger;
 	}
 
 	[[nodiscard]] inline bool lane_is_integer( TypePtr t ) {
-		return lane_kind( t ) == TypeKind::SignedInteger or lane_kind( t ) == TypeKind::UnsignedInteger;
+		return lane_kind( t ) == TypeKind::SignedInteger or
+		       lane_kind( t ) == TypeKind::UnsignedInteger;
 	}
 
 	/// The name of a vector's element type, such as Float32 for Float32x4
@@ -280,9 +293,9 @@ namespace daw::basically::check {
 	}
 
 	/// The conversions AS makes without a declaration: between numeric types,
-	/// between a text unit or an ENUM and an integer, and between Byte and the other 8 bit
-	/// types.  Each is checked: a value that does not fit is a precondition
-	/// violation
+	/// between a text unit or an ENUM and an integer, and between Byte and the
+	/// other 8 bit types.  Each is checked: a value that does not fit is a
+	/// precondition violation
 	[[nodiscard]] inline bool builtin_conversion( TypePtr from, TypePtr to ) {
 		if( from == to ) {
 			return true;
@@ -301,7 +314,8 @@ namespace daw::basically::check {
 		    ( is_integer( from ) and is_text_unit( to ) ) ) {
 			return true;
 		}
-		if( ( is_enum( from ) and is_integer( to ) ) or ( is_integer( from ) and is_enum( to ) ) ) {
+		if( ( is_enum( from ) and is_integer( to ) ) or
+		    ( is_integer( from ) and is_enum( to ) ) ) {
 			return true;
 		}
 		auto const f = get_type_info( from );
@@ -384,7 +398,8 @@ namespace daw::basically::check {
 		if( t.kind == TypeKind::Vector and f.kind != TypeKind::Vector ) {
 			// A value is copied into every lane of a vector its type widens to
 			bool const numeric = f.kind == TypeKind::SignedInteger or
-			                     f.kind == TypeKind::UnsignedInteger or f.kind == TypeKind::Float;
+			                     f.kind == TypeKind::UnsignedInteger or
+			                     f.kind == TypeKind::Float;
 			return f.kind == t.element and ( not numeric or f.bits <= t.bits );
 		}
 		if( f.kind != t.kind ) {
@@ -438,7 +453,8 @@ namespace daw::basically::check {
 				return nullptr;
 			}
 			for( auto const &t : types ) {
-				if( ( t->rank > 0 or not t->extents.empty( ) ) and name == t->display_name( ) ) {
+				if( ( t->rank > 0 or not t->extents.empty( ) ) and
+				    name == t->display_name( ) ) {
 					return t.get( );
 				}
 			}
@@ -455,7 +471,8 @@ namespace daw::basically::check {
 				(void)get( name, 0 );
 			}
 			for( auto const &t : types ) {
-				if( t->identifier == name and t->rank == rank and t->extents.empty( ) ) {
+				if( t->identifier == name and t->rank == rank and
+				    t->extents.empty( ) ) {
 					return t.get( );
 				}
 			}
@@ -465,12 +482,14 @@ namespace daw::basically::check {
 		}
 
 		/// A type that has been interned
-		[[nodiscard]] TypePtr find( daw::string_view name, unsigned rank = 0 ) const {
+		[[nodiscard]] TypePtr find( daw::string_view name,
+		                            unsigned rank = 0 ) const {
 			if( auto const array = rank == 0 ? find_array( name ) : nullptr; array ) {
 				return array;
 			}
 			for( auto const &t : types ) {
-				if( t->identifier == name and t->rank == rank and t->extents.empty( ) ) {
+				if( t->identifier == name and t->rank == rank and
+				    t->extents.empty( ) ) {
 					return t.get( );
 				}
 			}
@@ -479,14 +498,16 @@ namespace daw::basically::check {
 
 		/// The fixed array type name[const extents...].  Its element type has
 		/// to be interned already
-		[[nodiscard]] TypePtr get_fixed( daw::string_view name,
-		                                 std::vector<std::int64_t> const &extents ) {
+		[[nodiscard]] TypePtr
+		get_fixed( daw::string_view name,
+		           std::vector<std::int64_t> const &extents ) {
 			for( auto const &t : types ) {
 				if( t->identifier == name and t->extents == extents ) {
 					return t.get( );
 				}
 			}
-			auto result = daw::make_unique<ast::ASTNodeExpressionTypeName>( name, 0U );
+			auto result =
+			  daw::make_unique<ast::ASTNodeExpressionTypeName>( name, 0U );
 			result->extents = extents;
 			types.push_back( std::move( result ) );
 			return types.back( ).get( );
@@ -516,26 +537,30 @@ namespace daw::basically::check {
 		/// The array of a fixed array's elements: Type[] for Type[const n], and
 		/// Type[,] for Type[const n, m]
 		[[nodiscard]] TypePtr dynamic_of( TypePtr fixed ) {
-			return get( fixed->identifier, static_cast<unsigned>( fixed->extents.size( ) ) );
+			return get( fixed->identifier,
+			            static_cast<unsigned>( fixed->extents.size( ) ) );
 		}
 
 		/// The element type of an array type
 		[[nodiscard]] TypePtr element_of( TypePtr array ) const {
-			daw_fail_if( array->rank == 0 and array->extents.empty( ), "Expected an array type" );
+			daw_fail_if( array->rank == 0 and array->extents.empty( ),
+			             "Expected an array type" );
 			return find( array->identifier );
 		}
 
 		/// Interns the type of a class
 		[[nodiscard]] TypePtr get_class( ast::ASTNodeStatementClass const &decl,
 		                                 daw::string_view name ) {
-			types.push_back( daw::make_unique<ast::ASTNodeExpressionTypeName>( name ) );
+			types.push_back(
+			  daw::make_unique<ast::ASTNodeExpressionTypeName>( name ) );
 			types.back( )->class_decl = &decl;
 			return types.back( ).get( );
 		}
 
 		/// Interns the type of an ENUM
 		[[nodiscard]] TypePtr get_enum( ast::ASTNodeStatementEnum const &decl ) {
-			types.push_back( daw::make_unique<ast::ASTNodeExpressionTypeName>( decl.name ) );
+			types.push_back(
+			  daw::make_unique<ast::ASTNodeExpressionTypeName>( decl.name ) );
 			types.back( )->enum_decl = &decl;
 			return types.back( ).get( );
 		}

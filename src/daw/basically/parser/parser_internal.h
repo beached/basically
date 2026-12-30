@@ -44,7 +44,8 @@ namespace daw::basically::parser::detail {
 		}
 	};
 	inline constexpr std::string_view reflection_prefix = "std.refl.";
-	inline constexpr std::string_view stack_trace_function = "std.refl.stack_trace";
+	inline constexpr std::string_view stack_trace_function =
+	  "std.refl.stack_trace";
 	/// An OPERATOR of a file, as far as is needed to parse what uses it
 	struct operator_declaration {
 		std::string name;
@@ -65,33 +66,40 @@ namespace daw::basically::parser::detail {
 	};
 
 	[[nodiscard]] bool is_integer_name( std::string_view name );
-	[[nodiscard]] std::string qualified_name( lexer_range &lex_parts, parser_state const &state,
+	[[nodiscard]] std::string qualified_name( lexer_range &lex_parts,
+	                                          parser_state const &state,
 	                                          std::string first );
-	[[nodiscard]] std::string peek_reflection( lexer_range lex_parts, parser_state const &state );
+	[[nodiscard]] std::string peek_reflection( lexer_range lex_parts,
+	                                           parser_state const &state );
 	[[nodiscard]] ast::ASTNodeExpressionReflectionPtr
-	parse_reflection( lexer_range &lex_parts, parser_state &state, std::string const &query );
+	parse_reflection( lexer_range &lex_parts, parser_state &state,
+	                  std::string const &query );
 	[[nodiscard]] bool starts_array_type( lexer_range const &lex_parts );
 	[[nodiscard]] bool starts_type_arguments( lexer_range const &lex_parts );
 	[[nodiscard]] bool starts_number_argument( lexer_range const &lex_parts );
 	[[nodiscard]] daw::vector<ast::ASTNodeExpressionTypeNamePtr>
 	parse_type_arguments( lexer_range &lex_parts, parser_state &state );
 	[[nodiscard]] ast::ASTNodeExpressionTypeNamePtr
-	parse_type_suffix( lexer_range &lex_parts, parser_state &state, ast::ASTNodeExpressionTypeNamePtr type );
+	parse_type_suffix( lexer_range &lex_parts, parser_state &state,
+	                   ast::ASTNodeExpressionTypeNamePtr type );
 	[[nodiscard]] ast::ASTNodeExpressionTypeNamePtr
-	parse_type_members( lexer_range &lex_parts, ast::ASTNodeExpressionTypeNamePtr type );
+	parse_type_members( lexer_range &lex_parts,
+	                    ast::ASTNodeExpressionTypeNamePtr type );
 	[[nodiscard]] ast::ASTNodeExpressionTypeNamePtr
-	parse_type( lexer_range &lex_parts, parser_state &state, bool is_operand = false );
+	parse_type( lexer_range &lex_parts, parser_state &state,
+	            bool is_operand = false );
 	[[nodiscard]] daw::uint128_t
 	parse_prefixed_integer( daw::string_view num_str );
 	[[nodiscard]] ast::ASTNodeExpressionPtr
-	make_unsigned_literal( daw::uint128_t u, NumericSuffix suffix = NumericSuffix::None );
+	make_unsigned_literal( daw::uint128_t u,
+	                       NumericSuffix suffix = NumericSuffix::None );
 	[[nodiscard]] ast::ASTNodeExpressionPtr
 	parse_integer_literal( daw::string_view num_str );
 	[[nodiscard]] daw::vector<ast::ASTNodeExpressionPtr>
 	parse_call_arguments( lexer_range &lex_parts, parser_state &state,
 	                      std::string *first_arg_text = nullptr );
-	[[nodiscard]] ast::ASTNodeExpressionPtr
-	parse_primary( lexer_range &lex_parts, parser_state &state );
+	[[nodiscard]] ast::ASTNodeExpressionPtr parse_primary( lexer_range &lex_parts,
+	                                                       parser_state &state );
 	[[nodiscard]] ast::ASTNodeExpressionPtr
 	parse_alignment( lexer_range &lex_parts, parser_state &state );
 	[[nodiscard]] daw::vector<ast::ASTNodeExpressionPtr>
@@ -100,112 +108,123 @@ namespace daw::basically::parser::detail {
 	parse_postfix( lexer_range &lex_parts, parser_state &state,
 	               ast::ASTNodeExpressionPtr expr );
 	[[nodiscard]] ast::ASTNodeExpressionPtr
-	parse_binary( lexer_range &lex_parts, parser_state &state,
-	              unsigned limit );
-	[[nodiscard]] ast::ASTNodeExpressionPtr
-	parse_unary( lexer_range &lex_parts, parser_state &state );
+	parse_binary( lexer_range &lex_parts, parser_state &state, unsigned limit );
+	[[nodiscard]] ast::ASTNodeExpressionPtr parse_unary( lexer_range &lex_parts,
+	                                                     parser_state &state );
 	[[nodiscard]] ast::ASTNodeExpressionPtr
 	parse_binary_rest( lexer_range &lex_parts, parser_state &state,
 	                   ast::ASTNodeExpressionPtr lhs, unsigned limit );
-	[[nodiscard]] bool
-	is_assignable( ast::ASTNodeExpression const *expr );
+	[[nodiscard]] bool is_assignable( ast::ASTNodeExpression const *expr );
 	[[nodiscard]] ast::ASTNodeExpressionPtr
 	negate_expression( ast::ASTNodeExpressionPtr expr, parser_state &state );
 	[[nodiscard]] std::string_view block_word( LexTypes t );
 	void note_local( parser_state &state, std::string name, LexValue const &token,
-	                           lexer_range const &after, bool is_parameter );
+	                 lexer_range const &after, bool is_parameter );
 	[[nodiscard]] ast::ASTNodeStatementVarPtr
 	parse_statement_var( lexer_range &lex_parts, parser_state &state );
 	[[nodiscard]] ast::ASTNodeStatementConstPtr
 	parse_statement_const( lexer_range &lex_parts, parser_state &state );
 	[[nodiscard]] ast::ASTNodeStatementAliasPtr
-	parse_statement_alias( lexer_range &lex_parts, parser_state &state, bool can_be_generic = false );
-	[[nodiscard]] ast::ASTNodePtr
-	parse_statement_if( lexer_range &lex_parts, parser_state &state );
+	parse_statement_alias( lexer_range &lex_parts, parser_state &state,
+	                       bool can_be_generic = false );
+	[[nodiscard]] ast::ASTNodePtr parse_statement_if( lexer_range &lex_parts,
+	                                                  parser_state &state );
 	[[nodiscard]] ast::ASTNodePtr
 	make_break_if( ast::ASTNodeExpressionPtr condition );
 	[[nodiscard]] ast::ASTNodeExpressionPtr
 	make_infix( daw::string_view name, ast::ASTNodeExpressionPtr lhs,
 	            ast::ASTNodeExpressionPtr rhs, parser_state &state );
 	[[nodiscard]] ast::ASTNodeExpressionPtr
-	make_call( daw::string_view name,
-	           daw::vector<ast::ASTNodeExpressionPtr> args,
+	make_call( daw::string_view name, daw::vector<ast::ASTNodeExpressionPtr> args,
 	           parser_state &state );
 	[[nodiscard]] ast::ASTNodePtr
 	parse_statement_loop_for( lexer_range &lex_parts, parser_state &state );
 	[[nodiscard]] ast::ASTNodePtr
-	parse_statement_loop_for_each( lexer_range &lex_parts,
-	                               parser_state &state );
+	parse_statement_loop_for_each( lexer_range &lex_parts, parser_state &state );
 	[[nodiscard]] ast::ASTNodePtr
 	parse_statement_loop_while_wend( lexer_range &lex_parts,
 	                                 parser_state &state );
 	[[nodiscard]] ast::ASTNodePtr
 	parse_statement_loop_repeat_until( lexer_range &lex_parts,
 	                                   parser_state &state );
-	[[nodiscard]] ast::ASTNodePtr
-	parse_statement_loop( lexer_range &lex_parts, parser_state &state );
-	[[nodiscard]] ast::ASTNodePtr
-	parse_statement_switch( lexer_range &lex_parts, parser_state &state );
-	[[nodiscard]] ast::ASTNodePtr
-	parse_statement_try( lexer_range &lex_parts, parser_state &state );
-	[[nodiscard]] ast::ASTNodePtr
-	parse_statement_throw( lexer_range &lex_parts, parser_state &state );
-	[[nodiscard]] ast::ASTNodePtr
-	parse_statement_return( lexer_range &lex_parts, parser_state &state );
+	[[nodiscard]] ast::ASTNodePtr parse_statement_loop( lexer_range &lex_parts,
+	                                                    parser_state &state );
+	[[nodiscard]] ast::ASTNodePtr parse_statement_switch( lexer_range &lex_parts,
+	                                                      parser_state &state );
+	[[nodiscard]] ast::ASTNodePtr parse_statement_try( lexer_range &lex_parts,
+	                                                   parser_state &state );
+	[[nodiscard]] ast::ASTNodePtr parse_statement_throw( lexer_range &lex_parts,
+	                                                     parser_state &state );
+	[[nodiscard]] ast::ASTNodePtr parse_statement_return( lexer_range &lex_parts,
+	                                                      parser_state &state );
 	[[nodiscard]] ast::ASTNodePtr
 	parse_statement_expression( lexer_range &lex_parts, parser_state &state );
 	[[nodiscard]] ast::ASTNodePtr parse_statement_asm( lexer_range &lex_parts,
 	                                                   parser_state &state );
-	[[nodiscard]] ast::ASTNodePtr
-	parse_statement( lexer_range &lex_parts, parser_state &state );
-	[[nodiscard]] std::vector<std::string> parse_type_names( lexer_range &lex_parts, parser_state &state,
-	                                                                   std::vector<std::string> &numbers );
+	[[nodiscard]] ast::ASTNodePtr parse_statement( lexer_range &lex_parts,
+	                                               parser_state &state );
+	[[nodiscard]] std::vector<std::string>
+	parse_type_names( lexer_range &lex_parts, parser_state &state,
+	                  std::vector<std::string> &numbers );
 	[[nodiscard]] daw::vector<ast::ASTNodeStatementFunctionParamPtr>
-	parse_parameters( lexer_range &lex_parts, parser_state &state, bool allow_by_value = false );
+	parse_parameters( lexer_range &lex_parts, parser_state &state,
+	                  bool allow_by_value = false );
 	[[nodiscard]] bool is_macro_keyword( LexValue const &token );
-	[[nodiscard]] std::string tokens_text( lexer_range const &before, lexer_range const &after );
+	[[nodiscard]] std::string tokens_text( lexer_range const &before,
+	                                       lexer_range const &after );
 	void parse_contracts( lexer_range &lex_parts, parser_state &state,
-	                                ast::ASTNodeStatementFunctionUser &func );
+	                      ast::ASTNodeStatementFunctionUser &func );
 	void parse_function_body( lexer_range &lex_parts, parser_state &state,
-	                                    ast::ASTNodeStatementFunctionUser &func, bool is_macro );
+	                          ast::ASTNodeStatementFunctionUser &func,
+	                          bool is_macro );
 	[[nodiscard]] ast::ASTNodeExpressionPtr
 	parse_lambda( lexer_range &lex_parts, parser_state &state, bool is_unsafe );
 	void parse_where( lexer_range &lex_parts, parser_state &state,
-	                            ast::ASTNodeExpressionPtr &where );
+	                  ast::ASTNodeExpressionPtr &where );
 	[[nodiscard]] ast::ASTNodeStatementFunctionUserPtr
 	parse_statement_function( lexer_range &lex_parts, parser_state &state,
-	                          ast::Access access, bool is_unsafe, bool is_macro = false,
-	                          bool is_exported = false );
-	[[nodiscard]] std::string
-	parse_operator_name( lexer_range &lex_parts );
+	                          ast::Access access, bool is_unsafe,
+	                          bool is_macro = false, bool is_exported = false );
+	[[nodiscard]] std::string parse_operator_name( lexer_range &lex_parts );
 	[[nodiscard]] ast::ASTNodeStatementOperatorPtr
 	parse_statement_operator( lexer_range &lex_parts, parser_state &state,
 	                          bool is_builtin, bool is_unsafe, bool in_class );
-	[[nodiscard]] ast::ASTNodeStatementEnumPtr parse_statement_enum( lexer_range &lex_parts, parser_state &state );
+	[[nodiscard]] ast::ASTNodeStatementEnumPtr
+	parse_statement_enum( lexer_range &lex_parts, parser_state &state );
 	void check_class_aliases( ast::ASTNodeStatementClass const &c );
 	[[nodiscard]] ast::ASTNodeStatementClassPtr
-	parse_statement_class( lexer_range &lex_parts, parser_state &state );
+	parse_statement_class( lexer_range &lex_parts, parser_state &state,
+	                       bool is_customizable = false );
+	/// CUSTOMIZE Point( of Types ) ... ENDCUSTOMIZE.  CUSTOMIZE has been consumed
+	[[nodiscard]] ast::ASTNodeStatementClassPtr
+	parse_statement_customize( lexer_range &lex_parts, parser_state &state,
+	                           std::string const &name );
 	[[nodiscard]] ast::ASTNodeStatementClassPtr
 	parse_statement_variant( lexer_range &lex_parts, parser_state &state );
 	[[nodiscard]] ast::ASTNodeStatementDeclarePtr
 	parse_statement_declare( lexer_range &lex_parts, parser_state &state );
-	[[nodiscard]] std::vector<std::string> names_of_class_aliases( lexer_range lex_parts, std::size_t n );
+	[[nodiscard]] std::vector<std::string>
+	names_of_class_aliases( lexer_range lex_parts, std::size_t n );
 	void collect_namespaces( lexer_range lex_parts, parser_state &state );
-	[[nodiscard]] std::size_t after_function( lexer_range lex_parts, std::size_t n );
+	[[nodiscard]] std::size_t after_function( lexer_range lex_parts,
+	                                          std::size_t n );
 	void collect_names( lexer_range lex_parts, file_names &result );
 	void add_class_locals( lexer_range lex_parts, parser_state &state );
 	void add_prefix( ast::ASTNode &node, parser_state const &state );
 	bool parse_namespace_alias( lexer_range &lex_parts, parser_state &state );
 	void parse_top_level( lexer_range &lex_parts, parser_state &state,
-	                                ast::ASTNodeBlock &result,
-	                                bool is_prelude, bool in_namespace = false );
-	void add_operators( parser_state &state, std::vector<operator_reg_item> const &operators );
-	void parse_unit( sources &all, std::size_t unit, std::map<std::size_t, unit_names> &parsed,
+	                      ast::ASTNodeBlock &result, bool is_prelude,
+	                      bool in_namespace = false );
+	void add_operators( parser_state &state,
+	                    std::vector<operator_reg_item> const &operators );
+	void parse_unit( sources &all, std::size_t unit,
+	                 std::map<std::size_t, unit_names> &parsed,
 	                 parser_state &state, ast::ASTNodeBlock &result );
 	void register_builtin_operators( parser_state &state );
 
 	// ****************************************************************
-	// Precedence.  Lower numbers bind tighter; see the table in doc/functions-and-operators.md
+	// Precedence.  Lower numbers bind tighter; see the table in
+	// doc/functions-and-operators.md
 	// ****************************************************************
 	[[nodiscard]] constexpr bool is_right_associative( daw::string_view name ) {
 		return name == "**";
@@ -235,21 +254,25 @@ namespace daw::basically::parser::detail {
 	}
 	/// Whether a WHEN starts here.  when is only a keyword on a line that ends
 	/// with THEN, so it can also be a name
-	[[nodiscard]] constexpr bool is_when_start( lexer_range const &lex_parts,
-	                                            daw::string_view upper_word = "WHEN" ) {
+	[[nodiscard]] constexpr bool
+	is_when_start( lexer_range const &lex_parts,
+	               daw::string_view upper_word = "WHEN" ) {
 		if( lex_parts.empty( ) or not is_word( lex_parts[0], upper_word ) ) {
 			return false;
 		}
 		auto depth = 0;
 		for( std::size_t n = 1; n < lex_parts.size( ); ++n ) {
 			auto const type = lex_parts[n].type;
-			if( type == LexTypes::LeftBracket or type == LexTypes::LeftSquareBracket or
+			if( type == LexTypes::LeftBracket or
+			    type == LexTypes::LeftSquareBracket or
 			    type == LexTypes::LeftCurlyBracket ) {
 				++depth;
-			} else if( type == LexTypes::RightBracket or type == LexTypes::RightSquareBracket or
+			} else if( type == LexTypes::RightBracket or
+			           type == LexTypes::RightSquareBracket or
 			           type == LexTypes::RightCurlyBracket ) {
 				--depth;
-			} else if( depth <= 0 and ( type == LexTypes::EndOfLine or type == LexTypes::EndOfFile ) ) {
+			} else if( depth <= 0 and ( type == LexTypes::EndOfLine or
+			                            type == LexTypes::EndOfFile ) ) {
 				return lex_parts[n - 1].type == LexTypes::Then;
 			}
 		}
@@ -276,8 +299,8 @@ namespace daw::basically::parser::detail {
 		}
 		expect( lex_parts, LexTypes::EndOfLine, "Expected end of line" );
 	}
-	[[nodiscard]] constexpr std::string
-	expect_identifier( lexer_range &lex_parts, char const *message ) {
+	[[nodiscard]] constexpr std::string expect_identifier( lexer_range &lex_parts,
+	                                                       char const *message ) {
 		daw_fail_if( lex_parts[0].type != LexTypes::Identifier, message );
 		return lex_parts.pop_front( ).part;
 	}
@@ -349,7 +372,8 @@ namespace daw::basically::parser::detail {
 	}
 	/// The member function that alg_add, alg_sub, alg_mul or alg_div calls,
 	/// or empty
-	[[nodiscard]] constexpr std::string_view algebraic_function( std::string_view name ) {
+	[[nodiscard]] constexpr std::string_view
+	algebraic_function( std::string_view name ) {
 		if( name == "alg_add" ) {
 			return "algebraic_add";
 		}
@@ -383,11 +407,14 @@ namespace daw::basically::parser::detail {
 		}
 		// The algebraic operators are only looked for where an infix operator
 		// can be, so a variable can have one of their names
-		if( type == operator_type::Infix and not algebraic_function( tok.part ).empty( ) ) {
+		if( type == operator_type::Infix and
+		    not algebraic_function( tok.part ).empty( ) ) {
 			// As + and - are, and * and /
 			bool const is_additive = tok.part == "alg_add" or tok.part == "alg_sub";
-			return operator_reg_item( daw::string_view( tok.part.data( ), tok.part.size( ) ), operator_type::Infix,
-			                          is_additive ? 4U : 3U );
+			return operator_reg_item(
+			  daw::string_view( tok.part.data( ), tok.part.size( ) ),
+			  operator_type::Infix,
+			  is_additive ? 4U : 3U );
 		}
 		if( auto op = state.find_op( canonical_operator_name( tok.part ), type );
 		    op ) {
@@ -559,7 +586,8 @@ namespace daw::basically::parser::detail {
 	/// The places that can be assigned to
 	/// Records where a node's source is
 	template<typename Node>
-	constexpr void locate( Node &node, std::uint32_t line, parser_state const &state ) {
+	constexpr void locate( Node &node, std::uint32_t line,
+	                       parser_state const &state ) {
 		if( node ) {
 			node->line = line;
 			node->file = state.file;
@@ -589,13 +617,15 @@ namespace daw::basically::parser::detail {
 			block = daw::make_unique<ast::ASTNodeBlock>( );
 		}
 		state.open_blocks.emplace_back( block_ends<EndOfBlock...>( ),
-		                                state.statement_line ? state.statement_line : lex_parts[0].line );
+		                                state.statement_line ? state.statement_line
+		                                                     : lex_parts[0].line );
 		while( ( ( lex_parts[0].type != EndOfBlock ) and ... ) ) {
 			if( lex_parts[0].type == LexTypes::EndOfFile ) {
 				// The mistake is where the block starts
 				auto const &[ends, start] = state.open_blocks.back( );
 				auto error = impl::compile_error(
-				  std::format( "This block is not ended: the file ends before its {}", ends ),
+				  std::format( "This block is not ended: the file ends before its {}",
+				               ends ),
 				  impl::source_location{ start, 0, state.file } );
 				error.located = true;
 				throw error;
@@ -649,8 +679,8 @@ namespace daw::basically::parser::detail {
 	///     ENDLOOP
 	///   ENDIF
 	/// so last and step are evaluated once per iteration and the counter never
-	/// steps past last.  __WithinBoundary and __CrossesBoundary are in the prelude.
-	/// CONST evaluates last or step once, before the loop, into $last or
+	/// steps past last.  __WithinBoundary and __CrossesBoundary are in the
+	/// prelude. CONST evaluates last or step once, before the loop, into $last or
 	/// $step, which the loop then uses.
 	/// Every use of last and step is written $Counter( ... ), where $Counter is
 	/// an ALIAS of the counter's type.  That converts them implicitly to it, and
@@ -727,7 +757,8 @@ namespace daw::basically::parser::detail {
 	/// for the namespace in the rest of the source.  Gives whether it was one
 	/// An error while parsing is at the token parsing stopped at
 	template<typename F>
-	constexpr void at_token( lexer_range const &lex_parts, ast::SourceFile file, F &&parse_them ) {
+	constexpr void at_token( lexer_range const &lex_parts, ast::SourceFile file,
+	                         F &&parse_them ) {
 		try {
 			parse_them( );
 			// Later passes set their own locations
@@ -735,7 +766,8 @@ namespace daw::basically::parser::detail {
 		} catch( impl::compile_error &e ) {
 			if( not e.located ) {
 				if( not lex_parts.empty( ) ) {
-					e.where = impl::source_location{ lex_parts[0].line, lex_parts[0].column, file };
+					e.where = impl::source_location{
+					  lex_parts[0].line, lex_parts[0].column, file };
 				}
 				e.where.file = file;
 				e.located = true;

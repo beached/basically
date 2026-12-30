@@ -11,8 +11,9 @@
 #include <cstdint>
 
 namespace daw::basically::ast {
-	/// Which file a node's source is in: a place in sources::files.  The program's
-	/// first file and the prelude files are always there; the others have no name here
+	/// Which file a node's source is in: a place in sources::files.  The
+	/// program's first file and the prelude files are always there; the others
+	/// have no name here
 	enum class SourceFile : std::uint32_t { Program = 0, Prelude = 1 };
 
 	/// The most files that the prelude can have.  They are those in lib/prelude,
@@ -20,8 +21,8 @@ namespace daw::basically::ast {
 	inline constexpr std::uint32_t prelude_file_capacity = 256;
 
 	/// The most files that the libraries that come with the compiler, such as
-	/// std.hash_map, can have together.  They have the places after the prelude's,
-	/// also when they are not imported
+	/// std.hash_map, can have together.  They have the places after the
+	/// prelude's, also when they are not imported
 	inline constexpr std::uint32_t system_library_capacity = 2048;
 
 	/// Whether a file is one of the prelude files

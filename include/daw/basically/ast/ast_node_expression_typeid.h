@@ -59,9 +59,9 @@ namespace daw::basically::ast {
 		/// identifier instead
 		daw::vector<daw::unique_ptr<ASTNodeExpressionTypeName>> type_args{ };
 		/// For an array of arrays as written, such as Int32[][], the type of its
-		/// elements, Int32[], and then the identifier is empty.  The checking pass's
-		/// interned type of one has the element type's whole name as its identifier
-		/// instead
+		/// elements, Int32[], and then the identifier is empty.  The checking
+		/// pass's interned type of one has the element type's whole name as its
+		/// identifier instead
 		daw::unique_ptr<ASTNodeExpressionTypeName> element{ };
 		/// For a type named through a type that is more than a name, such as
 		/// Stack( of Int64 ).Element, the type before the dot.  The identifier is
@@ -92,8 +92,8 @@ namespace daw::basically::ast {
 		}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return std::format( R"({{"type":"type name","name":"{}","rank":{}}})",
-			                    identifier, rank );
+			return std::format(
+			  R"({{"type":"type name","name":"{}","rank":{}}})", identifier, rank );
 		}
 
 		/// In pack_expansion.cpp, as a FOREACH over std.refl.members replaces
@@ -105,7 +105,8 @@ namespace daw::basically::ast {
 			if( is_signature ) {
 				auto signature = std::string( "function(" );
 				for( std::size_t n = 0; n < signature_params.size( ); ++n ) {
-					signature += ( n == 0 ? " " : ", " ) + signature_params[n]->display_name( );
+					signature +=
+					  ( n == 0 ? " " : ", " ) + signature_params[n]->display_name( );
 					signature += signature_mutable[n] ? " mutable" : "";
 				}
 				signature += " )";
@@ -114,8 +115,10 @@ namespace daw::basically::ast {
 				}
 				return signature;
 			}
-			auto result = value ? std::string( "..." ) : element ? element->display_name( )
-			              : outer ? outer->display_name( ) + "." + identifier : identifier;
+			auto result = value     ? std::string( "..." )
+			              : element ? element->display_name( )
+			              : outer   ? outer->display_name( ) + "." + identifier
+			                        : identifier;
 			if( not type_args.empty( ) ) {
 				result += "( of ";
 				for( std::size_t n = 0; n < type_args.size( ); ++n ) {
@@ -155,7 +158,8 @@ namespace daw::basically::ast {
 	clone_type_arguments( daw::vector<TypeArgument> const &args ) {
 		auto result = daw::vector<TypeArgument>( );
 		for( auto const &a : args ) {
-			result.push_back( TypeArgument{ a.position, clone_node( a.type ), a.checked } );
+			result.push_back(
+			  TypeArgument{ a.position, clone_node( a.type ), a.checked } );
 		}
 		return result;
 	}

@@ -54,7 +54,9 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"type":"Loop ForEach","element":"{}","group":{},"body":{}}})",
-			  element, ast::to_json( group ), ast::to_json( loop_body->body ) );
+			  element,
+			  ast::to_json( group ),
+			  ast::to_json( loop_body->body ) );
 		}
 
 		[[nodiscard]] llvm::Value *
@@ -64,5 +66,6 @@ namespace daw::basically::ast {
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override;
 	};
 
-	using ASTNodeStatementLoopForEachPtr = daw::unique_ptr<ASTNodeStatementLoopForEach>;
+	using ASTNodeStatementLoopForEachPtr =
+	  daw::unique_ptr<ASTNodeStatementLoopForEach>;
 } // namespace daw::basically::ast

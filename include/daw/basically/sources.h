@@ -77,7 +77,8 @@ namespace daw::basically {
 		static constexpr std::size_t program_unit = 0;
 		static constexpr std::size_t prelude_unit = 1;
 		/// The place in files of the first library that comes with the compiler
-		static constexpr std::size_t first_system_library = 1 + ast::prelude_file_capacity;
+		static constexpr std::size_t first_system_library =
+		  1 + ast::prelude_file_capacity;
 
 		/// Numbered by SourceFile
 		std::deque<source_text> files{ };
@@ -91,7 +92,8 @@ namespace daw::basically {
 
 		/// The library that comes with the compiler that has a full name, such as
 		/// std.hash_map for std.HashMap, or empty
-		[[nodiscard]] std::string_view system_library_of( std::string_view name ) const;
+		[[nodiscard]] std::string_view
+		system_library_of( std::string_view name ) const;
 
 		[[nodiscard]] source_text const &file( ast::SourceFile f ) const {
 			return files.at( static_cast<std::size_t>( f ) );
@@ -112,12 +114,13 @@ namespace daw::basically {
 
 	/// Reads the program at path, a file or a directory of them, and the
 	/// libraries it imports.  They are looked for beside what imports them, and
-	/// then in import_dirs.  The prelude is the .bas files in prelude_path and the
-	/// directories in it, and the libraries that come with the compiler are the
-	/// files and directories in std beside it.  When
-	/// std_dir is not empty, both are read from its prelude and std directories
-	/// instead.  An error is an impl::compile_error, whose place is
-	/// in result
-	void load_sources( std::string const &path, std::vector<std::string> const &import_dirs,
-	                   std::string const &prelude_path, std::string const &std_dir, sources &result );
+	/// then in import_dirs.  The prelude is the .bas files in prelude_path and
+	/// the directories in it, and the libraries that come with the compiler are
+	/// the files and directories in std beside it.  When std_dir is not empty,
+	/// both are read from its prelude and std directories instead.  An error is
+	/// an impl::compile_error, whose place is in result
+	void load_sources( std::string const &path,
+	                   std::vector<std::string> const &import_dirs,
+	                   std::string const &prelude_path,
+	                   std::string const &std_dir, sources &result );
 } // namespace daw::basically

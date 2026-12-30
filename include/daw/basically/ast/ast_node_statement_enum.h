@@ -55,15 +55,22 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			auto names = std::string( );
 			for( auto const &v : values ) {
-				names += std::format( R"({}{{"name":"{}","value":{}}})", names.empty( ) ? "" : ",", v.name,
-				                      v.value ? ast::to_json( v.value ) : std::string( "null" ) );
+				names += std::format( R"({}{{"name":"{}","value":{}}})",
+				                      names.empty( ) ? "" : ",",
+				                      v.name,
+				                      v.value ? ast::to_json( v.value )
+				                              : std::string( "null" ) );
 			}
-			return std::format( R"({{"type":"enum","identifier":"{}","underlying":"{}","values":[{}]}})", name,
-			                    underlying, names );
+			return std::format(
+			  R"({{"type":"enum","identifier":"{}","underlying":"{}","values":[{}]}})",
+			  name,
+			  underlying,
+			  names );
 		}
 
 		/// An ENUM has no code of its own
-		[[nodiscard]] llvm::Value *generate_code( compile::generate_code_state & ) const override {
+		[[nodiscard]] llvm::Value *
+		generate_code( compile::generate_code_state & ) const override {
 			return nullptr;
 		}
 	};
@@ -82,7 +89,8 @@ namespace daw::basically::ast {
 		  , index( which ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return std::format( R"({{"type":"enum value","enum":"{}","index":{}}})", enum_name, index );
+			return std::format(
+			  R"({{"type":"enum value","enum":"{}","index":{}}})", enum_name, index );
 		}
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {

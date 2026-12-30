@@ -65,18 +65,18 @@ namespace daw {
 		  std::is_nothrow_move_constructible_v<F> )
 		  : func_t( f ) {}
 
-		constexpr func_t &get_func( ) &noexcept {
+		constexpr func_t &get_func( ) & noexcept {
 			return *this;
 		}
-		constexpr func_t const &get_func( ) const &noexcept {
+		constexpr func_t const &get_func( ) const & noexcept {
 			return *this;
 		}
 
-		constexpr func_t const &&get_func( ) const &&noexcept {
+		constexpr func_t const &&get_func( ) const && noexcept {
 			return std::move( *this );
 		}
 
-		constexpr func_t &&get_func( ) &&noexcept {
+		constexpr func_t &&get_func( ) && noexcept {
 			return std::move( *this );
 		}
 
@@ -104,18 +104,18 @@ namespace daw {
 		  std::is_nothrow_move_constructible_v<F> )
 		  : func_t( f ) {}
 
-		constexpr func_t &get_func( ) &noexcept {
+		constexpr func_t &get_func( ) & noexcept {
 			return *this;
 		}
-		constexpr func_t const &get_func( ) const &noexcept {
+		constexpr func_t const &get_func( ) const & noexcept {
 			return *this;
 		}
 
-		constexpr func_t const &&get_func( ) const &&noexcept {
+		constexpr func_t const &&get_func( ) const && noexcept {
 			return std::move( *this );
 		}
 
-		constexpr func_t &&get_func( ) &&noexcept {
+		constexpr func_t &&get_func( ) && noexcept {
 			return std::move( *this );
 		}
 
@@ -179,57 +179,57 @@ namespace daw {
 		using rfunc_t = pred_details::wrap_pred_t<FRhs>;
 
 		inline constexpr AndPredicate( FLhs const &lhs, FLhs const &rhs ) noexcept(
-		  std::is_nothrow_copy_constructible_v<FLhs>
-		    and std::is_nothrow_copy_constructible_v<FRhs> )
+		  std::is_nothrow_copy_constructible_v<FLhs> and
+		  std::is_nothrow_copy_constructible_v<FRhs> )
 		  : lfunc_t( lhs )
 		  , rfunc_t( rhs ) {}
 
 		inline constexpr AndPredicate( FLhs &&lhs, FLhs const &rhs ) noexcept(
-		  std::is_nothrow_move_constructible_v<FLhs>
-		    and std::is_nothrow_copy_constructible_v<FRhs> )
+		  std::is_nothrow_move_constructible_v<FLhs> and
+		  std::is_nothrow_copy_constructible_v<FRhs> )
 		  : lfunc_t( std::move( lhs ) )
 		  , rfunc_t( rhs ) {}
 
 		inline constexpr AndPredicate( FLhs const &lhs, FLhs &&rhs ) noexcept(
-		  std::is_nothrow_copy_constructible_v<FLhs>
-		    and std::is_nothrow_move_constructible_v<FRhs> )
+		  std::is_nothrow_copy_constructible_v<FLhs> and
+		  std::is_nothrow_move_constructible_v<FRhs> )
 		  : lfunc_t( lhs )
 		  , rfunc_t( std::move( rhs ) ) {}
 
 		inline constexpr AndPredicate( FLhs &&lhs, FLhs &&rhs ) noexcept(
-		  std::is_nothrow_move_constructible_v<FLhs>
-		    and std::is_nothrow_move_constructible_v<FRhs> )
+		  std::is_nothrow_move_constructible_v<FLhs> and
+		  std::is_nothrow_move_constructible_v<FRhs> )
 		  : lfunc_t( std::move( lhs ) )
 		  , rfunc_t( std::move( rhs ) ) {}
 
-		constexpr lfunc_t &get_lfunc( ) &noexcept {
+		constexpr lfunc_t &get_lfunc( ) & noexcept {
 			return *this;
 		}
-		constexpr lfunc_t const &get_lfunc( ) const &noexcept {
+		constexpr lfunc_t const &get_lfunc( ) const & noexcept {
 			return *this;
 		}
 
-		constexpr lfunc_t const &&get_lfunc( ) const &&noexcept {
+		constexpr lfunc_t const &&get_lfunc( ) const && noexcept {
 			return std::move( *this );
 		}
 
-		constexpr lfunc_t &&get_lfunc( ) &&noexcept {
+		constexpr lfunc_t &&get_lfunc( ) && noexcept {
 			return std::move( *this );
 		}
 
-		constexpr rfunc_t &get_rfunc( ) &noexcept {
+		constexpr rfunc_t &get_rfunc( ) & noexcept {
 			return *this;
 		}
 
-		constexpr rfunc_t const &get_rfunc( ) const &noexcept {
+		constexpr rfunc_t const &get_rfunc( ) const & noexcept {
 			return *this;
 		}
 
-		constexpr rfunc_t const &&get_rfunc( ) const &&noexcept {
+		constexpr rfunc_t const &&get_rfunc( ) const && noexcept {
 			return std::move( *this );
 		}
 
-		constexpr rfunc_t &&get_rfunc( ) &&noexcept {
+		constexpr rfunc_t &&get_rfunc( ) && noexcept {
 			return std::move( *this );
 		}
 
@@ -270,57 +270,57 @@ namespace daw {
 		using rfunc_t = pred_details::wrap_pred_t<FRhs>;
 
 		inline constexpr OrPredicate( FLhs const &lhs, FLhs const &rhs ) noexcept(
-		  std::is_nothrow_copy_constructible_v<FLhs>
-		    and std::is_nothrow_copy_constructible_v<FRhs> )
+		  std::is_nothrow_copy_constructible_v<FLhs> and
+		  std::is_nothrow_copy_constructible_v<FRhs> )
 		  : lfunc_t( lhs )
 		  , rfunc_t( rhs ) {}
 
 		inline constexpr OrPredicate( FLhs &&lhs, FLhs const &rhs ) noexcept(
-		  std::is_nothrow_move_constructible_v<FLhs>
-		    and std::is_nothrow_copy_constructible_v<FRhs> )
+		  std::is_nothrow_move_constructible_v<FLhs> and
+		  std::is_nothrow_copy_constructible_v<FRhs> )
 		  : lfunc_t( std::move( lhs ) )
 		  , rfunc_t( rhs ) {}
 
 		inline constexpr OrPredicate( FLhs const &lhs, FLhs &&rhs ) noexcept(
-		  std::is_nothrow_copy_constructible_v<FLhs>
-		    and std::is_nothrow_move_constructible_v<FRhs> )
+		  std::is_nothrow_copy_constructible_v<FLhs> and
+		  std::is_nothrow_move_constructible_v<FRhs> )
 		  : lfunc_t( lhs )
 		  , rfunc_t( std::move( rhs ) ) {}
 
 		inline constexpr OrPredicate( FLhs &&lhs, FLhs &&rhs ) noexcept(
-		  std::is_nothrow_move_constructible_v<FLhs>
-		    and std::is_nothrow_move_constructible_v<FRhs> )
+		  std::is_nothrow_move_constructible_v<FLhs> and
+		  std::is_nothrow_move_constructible_v<FRhs> )
 		  : lfunc_t( std::move( lhs ) )
 		  , rfunc_t( std::move( rhs ) ) {}
 
-		constexpr lfunc_t &get_lfunc( ) &noexcept {
+		constexpr lfunc_t &get_lfunc( ) & noexcept {
 			return *this;
 		}
-		constexpr lfunc_t const &get_lfunc( ) const &noexcept {
+		constexpr lfunc_t const &get_lfunc( ) const & noexcept {
 			return *this;
 		}
 
-		constexpr lfunc_t const &&get_lfunc( ) const &&noexcept {
+		constexpr lfunc_t const &&get_lfunc( ) const && noexcept {
 			return std::move( *this );
 		}
 
-		constexpr lfunc_t &&get_lfunc( ) &&noexcept {
+		constexpr lfunc_t &&get_lfunc( ) && noexcept {
 			return std::move( *this );
 		}
 
-		constexpr rfunc_t &get_rfunc( ) &noexcept {
+		constexpr rfunc_t &get_rfunc( ) & noexcept {
 			return *this;
 		}
 
-		constexpr rfunc_t const &get_rfunc( ) const &noexcept {
+		constexpr rfunc_t const &get_rfunc( ) const & noexcept {
 			return *this;
 		}
 
-		constexpr rfunc_t const &&get_rfunc( ) const &&noexcept {
+		constexpr rfunc_t const &&get_rfunc( ) const && noexcept {
 			return std::move( *this );
 		}
 
-		constexpr rfunc_t &&get_rfunc( ) &&noexcept {
+		constexpr rfunc_t &&get_rfunc( ) && noexcept {
 			return std::move( *this );
 		}
 

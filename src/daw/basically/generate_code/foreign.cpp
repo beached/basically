@@ -6,24 +6,24 @@
 // Official repository: https://github.com/beached/basically
 //
 
-#include "daw/basically/ast/ast_node_statement_class.h"
-#include "daw/basically/ast/ast_node_statement_const.h"
-#include "daw/basically/ast/ast_node_statement_enum.h"
-#include "daw/basically/ast/ast_node_statement_function_user.h"
 #include "daw/basically/ast/ast_node_expression_type_ops.h"
 #include "daw/basically/ast/ast_node_expression_value_bool.h"
 #include "daw/basically/ast/ast_node_expression_value_float.h"
 #include "daw/basically/ast/ast_node_expression_value_integer.h"
 #include "daw/basically/ast/ast_node_identifier.h"
+#include "daw/basically/ast/ast_node_statement_class.h"
+#include "daw/basically/ast/ast_node_statement_const.h"
+#include "daw/basically/ast/ast_node_statement_enum.h"
+#include "daw/basically/ast/ast_node_statement_function_user.h"
 #include "daw/basically/check.h"
 #include "daw/basically/compile/generate_code_state.h"
 
-#include <llvm/IR/IntrinsicsAArch64.h>
-#include <llvm/IR/IntrinsicsX86.h>
 #include <llvm/IR/CFG.h>
 #include <llvm/IR/DataLayout.h>
 #include <llvm/IR/InlineAsm.h>
 #include <llvm/IR/Intrinsics.h>
+#include <llvm/IR/IntrinsicsAArch64.h>
+#include <llvm/IR/IntrinsicsX86.h>
 #include <llvm/TargetParser/Triple.h>
 
 #include <algorithm>
@@ -52,18 +52,22 @@ namespace daw::basically::ast {
 
 		/// The scalar members of a struct, at their offsets, with those of the
 		/// structs in it
-		void struct_leaves( llvm::DataLayout const &layout, llvm::Type *t, std::uint64_t base,
-		                    std::vector<std::pair<std::uint64_t, llvm::Type *>> &leaves ) {
+		void struct_leaves(
+		  llvm::DataLayout const &layout, llvm::Type *t, std::uint64_t base,
+		  std::vector<std::pair<std::uint64_t, llvm::Type *>> &leaves ) {
 			if( auto *st = llvm::dyn_cast<llvm::StructType>( t ); st ) {
 				auto const *sl = layout.getStructLayout( st );
 				for( unsigned n = 0; n < st->getNumElements( ); ++n ) {
-					struct_leaves( layout, st->getElementType( n ), base + sl->getElementOffset( n ),
+					struct_leaves( layout,
+					               st->getElementType( n ),
+					               base + sl->getElementOffset( n ),
 					               leaves );
 				}
 			} else if( auto *at = llvm::dyn_cast<llvm::ArrayType>( t ); at ) {
 				auto const size = layout.getTypeAllocSize( at->getElementType( ) );
 				for( std::uint64_t n = 0; n < at->getNumElements( ); ++n ) {
-					struct_leaves( layout, at->getElementType( ), base + n * size, leaves );
+					struct_leaves(
+					  layout, at->getElementType( ), base + n * size, leaves );
 				}
 			} else {
 				leaves.emplace_back( base, t );
@@ -73,7 +77,8 @@ namespace daw::basically::ast {
 		/// The C rules for a struct passed or given by value, for the targets
 		/// that have them: x86-64 other than Windows, and AArch64
 		[[nodiscard]] std::optional<c_struct_passing>
-		classify_struct( compile::generate_code_state &state, llvm::StructType *st ) {
+		classify_struct( compile::generate_code_state &state,
+		                 llvm::StructType *st ) {
 			auto &ctx = state.ctx;
 			auto const &layout = state.module->getDataLayout( );
 			auto const triple = llvm::Triple( state.module->getTargetTriple( ) );
@@ -81,7 +86,8 @@ namespace daw::basically::ast {
 			auto leaves = std::vector<std::pair<std::uint64_t, llvm::Type *>>( );
 			struct_leaves( layout, st, 0, leaves );
 			auto result = c_struct_passing( );
-			if( triple.getArch( ) == llvm::Triple::x86_64 and not triple.isOSWindows( ) ) {
+			if( triple.getArch( ) == llvm::Triple::x86_64 and
+			    not triple.isOSWindows( ) ) {
 				// Up to 16 bytes go in registers, an 8 bytes at a time: an SSE one
 				// when all of its members are floats, and an integer one otherwise
 				if( size > 16 ) {
@@ -103,12 +109,13 @@ namespace daw::basically::ast {
 						}
 					}
 					if( all_floats and floats.size( ) == 2 ) {
-						result.parts.push_back( llvm::FixedVectorType::get( floats[0], 2 ) );
+						result.parts.push_back(
+						  llvm::FixedVectorType::get( floats[0], 2 ) );
 					} else if( all_floats and floats.size( ) == 1 ) {
 						result.parts.push_back( floats[0] );
 					} else {
-						result.parts.push_back(
-						  llvm::IntegerType::get( ctx, static_cast<unsigned>( bytes * 8 ) ) );
+						result.parts.push_back( llvm::IntegerType::get(
+						  ctx, static_cast<unsigned>( bytes * 8 ) ) );
 					}
 				}
 				return result;
@@ -118,14 +125,17 @@ namespace daw::basically::ast {
 				bool const same_floats =
 				  not leaves.empty( ) and leaves.size( ) <= 4 and
 				  std::all_of( leaves.begin( ), leaves.end( ), [&]( auto const &leaf ) {
-					  return leaf.second->isFloatingPointTy( ) and leaf.second == leaves[0].second;
+					  return leaf.second->isFloatingPointTy( ) and
+					         leaf.second == leaves[0].second;
 				  } );
 				if( same_floats ) {
-					result.parts.push_back( llvm::ArrayType::get( leaves[0].second, leaves.size( ) ) );
+					result.parts.push_back(
+					  llvm::ArrayType::get( leaves[0].second, leaves.size( ) ) );
 				} else if( size <= 8 ) {
 					result.parts.push_back( llvm::Type::getInt64Ty( ctx ) );
 				} else if( size <= 16 ) {
-					result.parts.push_back( llvm::ArrayType::get( llvm::Type::getInt64Ty( ctx ), 2 ) );
+					result.parts.push_back(
+					  llvm::ArrayType::get( llvm::Type::getInt64Ty( ctx ), 2 ) );
 				} else {
 					result.in_memory = true;
 				}
@@ -136,10 +146,11 @@ namespace daw::basically::ast {
 
 		/// Room for a struct's bytes, and the registers that hold them, which
 		/// can be more
-		[[nodiscard]] llvm::Value *register_room( compile::generate_code_state &state,
-		                                          std::uint64_t size ) {
+		[[nodiscard]] llvm::Value *
+		register_room( compile::generate_code_state &state, std::uint64_t size ) {
 			auto *room = state.create_local(
-			  llvm::ArrayType::get( llvm::Type::getInt8Ty( state.ctx ), std::max<std::uint64_t>( size, 16 ) ),
+			  llvm::ArrayType::get( llvm::Type::getInt8Ty( state.ctx ),
+			                        std::max<std::uint64_t>( size, 16 ) ),
 			  "registers" );
 			room->setAlignment( llvm::Align( 16 ) );
 			return room;
@@ -184,16 +195,20 @@ namespace daw::basically::ast {
 		// LIB function can run while compiling: what one gives, such as a time
 		// zone's offset, can change.  Those the prelude's String keeps its text
 		// with can
-		bool const for_text = ast::is_system( f.file ) and
-		                      ( f.name == "__Malloc" or f.name == "__Realloc" or f.name == "__Free" );
+		bool const for_text =
+		  ast::is_system( f.file ) and
+		  ( f.name == "__Malloc" or f.name == "__Realloc" or f.name == "__Free" );
 		if( state.evaluating and not for_text ) {
-			auto const why =
-			  std::format( "it calls the LIB function {} from \"{}\"", f.foreign_name, f.foreign_library );
+			auto const why = std::format( "it calls the LIB function {} from \"{}\"",
+			                              f.foreign_name,
+			                              f.foreign_library );
 			state.stop_evaluation( why, true, true );
 			b.CreateUnreachable( );
 			return;
 		}
-		auto extend = []( check::TypePtr t ) { return c_extend_attr( t ); };
+		auto extend = []( check::TypePtr t ) {
+			return c_extend_attr( t );
+		};
 		auto *i64 = llvm::Type::getInt64Ty( state.ctx );
 		auto *ptr = llvm::PointerType::getUnqual( state.ctx );
 		auto const units_t = state.text_type( );
@@ -203,12 +218,14 @@ namespace daw::basically::ast {
 		/// A size as the integer type t, which it must fit in
 		auto narrow = [&]( llvm::Value *size, check::TypePtr t ) -> llvm::Value * {
 			auto const info = check::get_type_info( t );
-			auto const bits = info.kind == check::TypeKind::SignedInteger ? info.bits - 1U
-			                                                              : info.bits;
+			auto const bits = info.kind == check::TypeKind::SignedInteger
+			                    ? info.bits - 1U
+			                    : info.bits;
 			if( bits < 63U ) {
 				auto const most = ( std::uint64_t{ 1 } << bits ) - 1U;
-				state.trap_if( b.CreateICmpUGT( size, llvm::ConstantInt::get( i64, most ) ),
-				               "length.range" );
+				state.trap_if(
+				  b.CreateICmpUGT( size, llvm::ConstantInt::get( i64, most ) ),
+				  "length.range" );
 			}
 			return b.CreateTrunc( size, state.llvm_type( t ) );
 		};
@@ -234,29 +251,33 @@ namespace daw::basically::ast {
 		// Attributes of C's parameters, by index: byval and sret
 		auto attributes = std::vector<std::pair<unsigned, llvm::Attribute>>( );
 		auto const result_t = f.checked_result_type;
-		// A LAYOUT C class C gives by value.  A CString is a String here, so not one
+		// A LAYOUT C class C gives by value.  A CString is a String here, so not
+		// one
 		auto const *struct_result =
 		  result_t and check::is_class( result_t ) and not f.foreign_c_string_result
 		    ? llvm::cast<llvm::StructType>( state.llvm_type( result_t ) )
 		    : nullptr;
 		auto unsupported_target = [&]( std::string_view what ) {
-			impl::do_error( std::format( "DECLARE FUNCTION {}: {} by value is not supported for {} "
-			                             "yet",
-			                             f.name, what,
-			                             llvm::Triple( state.module->getTargetTriple( ) ).str( ) ) );
+			impl::do_error( std::format(
+			  "DECLARE FUNCTION {}: {} by value is not supported for {} "
+			  "yet",
+			  f.name,
+			  what,
+			  llvm::Triple( state.module->getTargetTriple( ) ).str( ) ) );
 		};
 		auto result_passing = std::optional<c_struct_passing>( );
 		if( struct_result ) {
-			result_passing =
-			  classify_struct( state, const_cast<llvm::StructType *>( struct_result ) );
+			result_passing = classify_struct(
+			  state, const_cast<llvm::StructType *>( struct_result ) );
 			if( not result_passing ) {
 				unsupported_target( "giving a class" );
 			}
 			if( result_passing->in_memory ) {
 				// The caller's storage for the result, which is new
 				attributes.emplace_back(
-				  0U, llvm::Attribute::getWithStructRetType(
-				        state.ctx, const_cast<llvm::StructType *>( struct_result ) ) );
+				  0U,
+				  llvm::Attribute::getWithStructRetType(
+				    state.ctx, const_cast<llvm::StructType *>( struct_result ) ) );
 				values.push_back( state.current_sret );
 				types.push_back( ptr );
 				extensions.push_back( llvm::Attribute::None );
@@ -267,8 +288,10 @@ namespace daw::basically::ast {
 		std::size_t position = 0;
 		auto next_length = f.foreign_lengths.begin( );
 		auto add_lengths = [&] {
-			while( next_length != f.foreign_lengths.end( ) and next_length->position == position ) {
-				values.push_back( narrow( length_of( *next_length->of ), next_length->type ) );
+			while( next_length != f.foreign_lengths.end( ) and
+			       next_length->position == position ) {
+				values.push_back(
+				  narrow( length_of( *next_length->of ), next_length->type ) );
 				types.push_back( values.back( )->getType( ) );
 				extensions.push_back( extend( next_length->type ) );
 				++next_length;
@@ -284,13 +307,17 @@ namespace daw::basically::ast {
 			if( p->callback_adapter ) {
 				// A pointer to the C function that calls the callable, which
 				// holds nothing.  Errors cannot pass through C
-				auto const *user = static_cast<ASTNodeStatementFunctionUser const *>( p->callback_adapter );
+				auto const *user = static_cast<ASTNodeStatementFunctionUser const *>(
+				  p->callback_adapter );
 				auto const &adapter = *user;
 				if( state.can_throw( *user ) ) {
-					impl::do_error( std::format( "DECLARE FUNCTION {}: the {} given for the CFUNCTION {} can "
-					                             "throw, and an error cannot pass through C.  Catch its errors "
-					                             "in the callable",
-					                             f.name, p->checked_type->display_name( ), p->name ) );
+					impl::do_error( std::format(
+					  "DECLARE FUNCTION {}: the {} given for the CFUNCTION {} can "
+					  "throw, and an error cannot pass through C.  Catch its errors "
+					  "in the callable",
+					  f.name,
+					  p->checked_type->display_name( ),
+					  p->name ) );
 				}
 				auto *fn = state.functions.at( user );
 				// C extends narrow integers, and expects them extended
@@ -300,7 +327,8 @@ namespace daw::basically::ast {
 					}
 				}
 				for( unsigned n = 0; n < adapter.params.size( ); ++n ) {
-					if( auto const e = extend( adapter.params[n]->checked_type ); e != llvm::Attribute::None ) {
+					if( auto const e = extend( adapter.params[n]->checked_type );
+					    e != llvm::Attribute::None ) {
 						fn->addParamAttr( n, e );
 					}
 				}
@@ -311,24 +339,30 @@ namespace daw::basically::ast {
 				if( not passing ) {
 					unsupported_target( "passing a class" );
 				}
-				auto const size = state.module->getDataLayout( ).getTypeAllocSize( st ).getFixedValue( );
+				auto const size = state.module->getDataLayout( )
+				                    .getTypeAllocSize( st )
+				                    .getFixedValue( );
 				auto const align = std::max<std::uint64_t>(
 				  8, state.module->getDataLayout( ).getABITypeAlign( st ).value( ) );
 				if( passing->in_memory and passing->byval ) {
 					// The copy on the stack is aligned to at least 8, as clang does
 					auto const index = static_cast<unsigned>( values.size( ) );
-					attributes.emplace_back( index, llvm::Attribute::getWithByValType( state.ctx, st ) );
 					attributes.emplace_back(
-					  index, llvm::Attribute::getWithAlignment( state.ctx, llvm::Align( align ) ) );
+					  index, llvm::Attribute::getWithByValType( state.ctx, st ) );
+					attributes.emplace_back( index,
+					                         llvm::Attribute::getWithAlignment(
+					                           state.ctx, llvm::Align( align ) ) );
 					values.push_back( place );
 				} else if( passing->in_memory ) {
 					auto *copy = state.create_local( st, "copy" );
-					b.CreateMemCpy( copy, llvm::MaybeAlign( ), place, llvm::MaybeAlign( ), size );
+					b.CreateMemCpy(
+					  copy, llvm::MaybeAlign( ), place, llvm::MaybeAlign( ), size );
 					values.push_back( copy );
 				} else {
 					// The bytes are copied first, as the registers can hold more
 					auto *room = register_room( state, size );
-					b.CreateMemCpy( room, llvm::MaybeAlign( 16 ), place, llvm::MaybeAlign( ), size );
+					b.CreateMemCpy(
+					  room, llvm::MaybeAlign( 16 ), place, llvm::MaybeAlign( ), size );
 					std::uint64_t offset = 0;
 					for( std::size_t n = 0; n < passing->parts.size( ); ++n ) {
 						auto *part = passing->parts[n];
@@ -336,12 +370,13 @@ namespace daw::basically::ast {
 						    floats and floats->getElementType( )->isFloatingPointTy( ) ) {
 							// Floats in consecutive registers, which on the stack, when
 							// the registers run out, are aligned to at least 8
-							attributes.emplace_back(
-							  static_cast<unsigned>( values.size( ) ),
-							  llvm::Attribute::getWithStackAlignment( state.ctx, llvm::Align( align ) ) );
+							attributes.emplace_back( static_cast<unsigned>( values.size( ) ),
+							                         llvm::Attribute::getWithStackAlignment(
+							                           state.ctx, llvm::Align( align ) ) );
 						}
 						values.push_back( b.CreateLoad(
-						  part, b.CreateConstInBoundsGEP1_64( b.getInt8Ty( ), room, offset ) ) );
+						  part,
+						  b.CreateConstInBoundsGEP1_64( b.getInt8Ty( ), room, offset ) ) );
 						offset += 8;
 						if( n + 1 < passing->parts.size( ) ) {
 							types.push_back( part );
@@ -351,16 +386,21 @@ namespace daw::basically::ast {
 				}
 			} else if( p->is_c_string and p->is_mutable ) {
 				// New units of the capacity, all 0, for C to write into
-				auto *given = b.CreateLoad( state.llvm_type( p->capacity->checked_type ),
-				                            state.storage.at( p->capacity ) );
+				auto *given =
+				  b.CreateLoad( state.llvm_type( p->capacity->checked_type ),
+				                state.storage.at( p->capacity ) );
 				auto *capacity = check::is_signed_integer( p->capacity->checked_type )
 				                   ? b.CreateSExtOrTrunc( given, i64 )
 				                   : b.CreateZExtOrTrunc( given, i64 );
-				state.trap_if( b.CreateICmpSLT( capacity, llvm::ConstantInt::get( i64, 0 ) ),
-				               "capacity.negative" );
-				auto *units = state.create_local( state.llvm_type( units_t ), "written" );
-				b.CreateStore( llvm::Constant::getNullValue( state.llvm_type( units_t ) ), units );
-				b.CreateCall( state.resize_functions.at( units_t ), { units, capacity } );
+				state.trap_if(
+				  b.CreateICmpSLT( capacity, llvm::ConstantInt::get( i64, 0 ) ),
+				  "capacity.negative" );
+				auto *units =
+				  state.create_local( state.llvm_type( units_t ), "written" );
+				b.CreateStore(
+				  llvm::Constant::getNullValue( state.llvm_type( units_t ) ), units );
+				b.CreateCall( state.resize_functions.at( units_t ),
+				              { units, capacity } );
 				written.push_back( { p.get( ), units, capacity } );
 				values.push_back( state.terminated_data( units ) );
 			} else if( p->is_c_string ) {
@@ -368,31 +408,37 @@ namespace daw::basically::ast {
 				auto const units = state.units_of( place );
 				auto *text = units.data;
 				auto strlen_fn = state.module->getOrInsertFunction(
-				  "strlen", llvm::FunctionType::get( i64, { text->getType( ) }, false ) );
-				state.trap_if( b.CreateICmpNE( b.CreateCall( strlen_fn, { text } ),
-				                               units.size ),
-				               "cstring.zero" );
+				  "strlen",
+				  llvm::FunctionType::get( i64, { text->getType( ) }, false ) );
+				state.trap_if(
+				  b.CreateICmpNE( b.CreateCall( strlen_fn, { text } ), units.size ),
+				  "cstring.zero" );
 				values.push_back( text );
 			} else if( t->identifier == "CStringView" ) {
 				// Already a NUL-terminated pointer (or null) in member 0
 				auto const &vci = state.class_info( t );
-				values.push_back( b.CreateLoad( ptr, state.member_address( place, vci.members[0] ), "cstr.ptr" ) );
+				values.push_back( b.CreateLoad(
+				  ptr, state.member_address( place, vci.members[0] ), "cstr.ptr" ) );
 			} else if( check::is_array( t ) ) {
 				// A pointer to the first element
 				if( p->is_mutable ) {
 					state.own_elements( t, place );
 				}
 				auto *data = state.array_data( t, place );
-				if( not p->is_mutable and t == units_t and not ast::is_system( f.file ) ) {
+				if( not p->is_mutable and t == units_t and
+				    not ast::is_system( f.file ) ) {
 					// C is given text that ends in a 0, which part of an array does
 					// not, so that is copied.  The prelude's give C the size
 					auto *copy = state.create_local( state.llvm_type( units_t ), "copy" );
-					b.CreateStore( llvm::Constant::getNullValue( state.llvm_type( units_t ) ), copy );
+					b.CreateStore(
+					  llvm::Constant::getNullValue( state.llvm_type( units_t ) ), copy );
 					auto *fn = b.GetInsertBlock( )->getParent( );
 					auto *before = b.GetInsertBlock( );
 					auto *is_view = llvm::BasicBlock::Create( state.ctx, "view", fn );
 					auto *ready = llvm::BasicBlock::Create( state.ctx, "units", fn );
-					b.CreateCondBr( b.CreateICmpSLT( state.array_capacity( t, place ), b.getInt64( 0 ) ), is_view,
+					b.CreateCondBr( b.CreateICmpSLT( state.array_capacity( t, place ),
+					                                 b.getInt64( 0 ) ),
+					                is_view,
 					                ready );
 					b.SetInsertPoint( is_view );
 					state.copy_object( t, copy, place );
@@ -407,7 +453,8 @@ namespace daw::basically::ast {
 					copies.push_back( copy );
 				}
 				values.push_back( data );
-			} else if( p->is_mutable or check::is_class( t ) or check::is_fixed_array( t ) ) {
+			} else if( p->is_mutable or check::is_class( t ) or
+			           check::is_fixed_array( t ) ) {
 				// A class is passed as a pointer to it: const T * when read-only.  A
 				// fixed array as a pointer to its first element, as C passes one
 				values.push_back( place );
@@ -425,16 +472,17 @@ namespace daw::basically::ast {
 		llvm::Type *registers_type = nullptr;
 		if( result_passing and not result_passing->in_memory ) {
 			auto const &parts = result_passing->parts;
-			registers_type =
-			  parts.size( ) == 1 ? parts[0] : llvm::StructType::get( state.ctx, parts );
+			registers_type = parts.size( ) == 1
+			                   ? parts[0]
+			                   : llvm::StructType::get( state.ctx, parts );
 		}
 		// For an array, C gives a pointer to its elements, and for a CString a
 		// pointer to its units
-		auto *result_type = registers_type ? registers_type
-		                    : struct_result ? llvm::Type::getVoidTy( state.ctx )
+		auto *result_type = registers_type   ? registers_type
+		                    : struct_result  ? llvm::Type::getVoidTy( state.ctx )
 		                    : pointer_result ? ptr
-		                    : result_t   ? state.llvm_type( result_t )
-		                                 : llvm::Type::getVoidTy( state.ctx );
+		                    : result_t       ? state.llvm_type( result_t )
+		                                     : llvm::Type::getVoidTy( state.ctx );
 		auto callee = state.module->getOrInsertFunction(
 		  f.foreign_name, llvm::FunctionType::get( result_type, types, false ) );
 		state.foreign_libraries[f.foreign_name] = f.foreign_library;
@@ -448,7 +496,9 @@ namespace daw::basically::ast {
 		// them too
 		for( auto const &[index, attribute] : attributes ) {
 			result->addParamAttr( index, attribute );
-			if( auto *declared = llvm::dyn_cast<llvm::Function>( callee.getCallee( ) ); declared ) {
+			if( auto *declared =
+			      llvm::dyn_cast<llvm::Function>( callee.getCallee( ) );
+			    declared ) {
 				declared->addParamAttr( index, attribute );
 			}
 		}
@@ -465,13 +515,15 @@ namespace daw::basically::ast {
 		/// Text from C as a String, made in dest.  Units that are not valid
 		/// UTF-8 become U+FFFD, as they do in command line parameters
 		auto decode = [&]( llvm::Value *units, llvm::Value *dest ) {
-			(void)state.call_with( *state.prog->string_from_argument, { units }, nullptr, dest );
+			(void)state.call_with(
+			  *state.prog->string_from_argument, { units }, nullptr, dest );
 		};
 		for( auto const &w : written ) {
 			// The text C wrote ends at its first 0, or at the capacity
 			auto strnlen_fn = state.module->getOrInsertFunction(
 			  "strnlen", llvm::FunctionType::get( i64, { ptr, i64 }, false ) );
-			auto *size = b.CreateCall( strnlen_fn, { state.terminated_data( w.units ), w.capacity } );
+			auto *size = b.CreateCall(
+			  strnlen_fn, { state.terminated_data( w.units ), w.capacity } );
 			state.set_array_size( units_t, w.units, size );
 			auto *text = state.create_local( state.llvm_type( string_t ), "text" );
 			decode( w.units, text );
@@ -482,7 +534,8 @@ namespace daw::basically::ast {
 		}
 		/// Gives C's memory to the FREE function, unless it is null
 		auto give_to_free = [&]( llvm::Value *memory ) {
-			auto const *freer = dynamic_cast<ASTNodeStatementFunctionUser const *>( f.foreign_free );
+			auto const *freer =
+			  dynamic_cast<ASTNodeStatementFunctionUser const *>( f.foreign_free );
 			if( not freer ) {
 				return;
 			}
@@ -498,15 +551,19 @@ namespace daw::basically::ast {
 		if( struct_result ) {
 			if( registers_type ) {
 				// The registers hold the struct's bytes in order
-				auto const size =
-				  state.module->getDataLayout( ).getTypeAllocSize( registers_type ).getFixedValue( );
+				auto const size = state.module->getDataLayout( )
+				                    .getTypeAllocSize( registers_type )
+				                    .getFixedValue( );
 				auto const struct_size =
 				  state.module->getDataLayout( )
 				    .getTypeAllocSize( const_cast<llvm::StructType *>( struct_result ) )
 				    .getFixedValue( );
 				auto *room = register_room( state, std::max( size, struct_size ) );
 				b.CreateStore( result, room );
-				b.CreateMemCpy( state.current_sret, llvm::MaybeAlign( ), room, llvm::MaybeAlign( 16 ),
+				b.CreateMemCpy( state.current_sret,
+				                llvm::MaybeAlign( ),
+				                room,
+				                llvm::MaybeAlign( 16 ),
 				                struct_size );
 			}
 			b.CreateRetVoid( );
@@ -515,8 +572,10 @@ namespace daw::basically::ast {
 			// pointer is no text
 			auto *fn = b.GetInsertBlock( )->getParent( );
 			auto *before = b.GetInsertBlock( );
-			auto *measure = llvm::BasicBlock::Create( state.ctx, "cstring.measure", fn );
-			auto *measured = llvm::BasicBlock::Create( state.ctx, "cstring.measured", fn );
+			auto *measure =
+			  llvm::BasicBlock::Create( state.ctx, "cstring.measure", fn );
+			auto *measured =
+			  llvm::BasicBlock::Create( state.ctx, "cstring.measured", fn );
 			b.CreateCondBr( b.CreateIsNull( result ), measured, measure );
 			b.SetInsertPoint( measure );
 			auto strlen_fn = state.module->getOrInsertFunction(
@@ -538,8 +597,11 @@ namespace daw::basically::ast {
 			// then C's array is given to the FREE function
 			auto const *length = f.foreign_result_length;
 			auto const length_t = length->checked_type;
-			auto *count = b.CreateLoad( state.llvm_type( length_t ), state.storage.at( length ) );
-			state.fill_from_c( result_t, state.current_sret, result,
+			auto *count =
+			  b.CreateLoad( state.llvm_type( length_t ), state.storage.at( length ) );
+			state.fill_from_c( result_t,
+			                   state.current_sret,
+			                   result,
 			                   check::is_signed_integer( length_t )
 			                     ? b.CreateSExtOrTrunc( count, b.getInt64Ty( ) )
 			                     : b.CreateZExtOrTrunc( count, b.getInt64Ty( ) ) );
@@ -557,7 +619,9 @@ namespace daw::basically::ast {
 		// Last, as what C gives can be part of one, and has been copied by now
 		if( not copies.empty( ) ) {
 			for( auto &block : *b.GetInsertBlock( )->getParent( ) ) {
-				if( auto *ret = llvm::dyn_cast_or_null<llvm::ReturnInst>( block.getTerminator( ) ); ret ) {
+				if( auto *ret = llvm::dyn_cast_or_null<llvm::ReturnInst>(
+				      block.getTerminator( ) );
+				    ret ) {
 					b.SetInsertPoint( ret );
 					for( auto *copy : copies ) {
 						state.destroy_object( units_t, copy );
@@ -582,16 +646,20 @@ namespace daw::basically::ast {
 		auto *inner = state.functions.at( &f );
 
 		auto unsupported_target = [&]( std::string_view what ) {
-			impl::do_error( std::format( "EXPORT FUNCTION {}: {} by value is not supported for {} yet",
-			                             f.name, what, triple.str( ) ) );
+			impl::do_error( std::format(
+			  "EXPORT FUNCTION {}: {} by value is not supported for {} yet",
+			  f.name,
+			  what,
+			  triple.str( ) ) );
 		};
 
 		auto c_param_types = std::vector<llvm::Type *>( );
 		auto c_param_attrs = std::vector<std::pair<unsigned, llvm::Attribute>>( );
 		auto const result_t = f.checked_result_type;
-		auto *struct_result = result_t and check::is_class( result_t )
-		                        ? llvm::cast<llvm::StructType>( state.llvm_type( result_t ) )
-		                        : nullptr;
+		auto *struct_result =
+		  result_t and check::is_class( result_t )
+		    ? llvm::cast<llvm::StructType>( state.llvm_type( result_t ) )
+		    : nullptr;
 		auto result_passing = std::optional<c_struct_passing>( );
 		llvm::Type *registers_type = nullptr;
 		if( struct_result ) {
@@ -620,8 +688,8 @@ namespace daw::basically::ast {
 				return false;
 			}
 			auto const &ci = state.class_info( t );
-			return ci.is_view and ci.is_contiguous_view and ci.viewed_type and check::is_array( ci.viewed_type ) and
-			       ci.viewed_type->rank == 1;
+			return ci.is_view and ci.is_contiguous_view and ci.viewed_type and
+			       check::is_array( ci.viewed_type ) and ci.viewed_type->rank == 1;
 		};
 		for( std::size_t i = 0; i < f.params.size( ); ++i ) {
 			auto const &p = *f.params[i];
@@ -638,12 +706,15 @@ namespace daw::basically::ast {
 				if( not passing ) {
 					unsupported_target( "passing a class" );
 				}
-				auto const align = std::max<std::uint64_t>( 8, layout.getABITypeAlign( st ).value( ) );
+				auto const align =
+				  std::max<std::uint64_t>( 8, layout.getABITypeAlign( st ).value( ) );
 				if( passing->in_memory and passing->byval ) {
 					auto const index = static_cast<unsigned>( c_param_types.size( ) );
-					c_param_attrs.emplace_back( index, llvm::Attribute::getWithByValType( ctx, st ) );
 					c_param_attrs.emplace_back(
-					  index, llvm::Attribute::getWithAlignment( ctx, llvm::Align( align ) ) );
+					  index, llvm::Attribute::getWithByValType( ctx, st ) );
+					c_param_attrs.emplace_back(
+					  index,
+					  llvm::Attribute::getWithAlignment( ctx, llvm::Align( align ) ) );
 					c_param_types.push_back( ptr );
 				} else if( passing->in_memory ) {
 					c_param_types.push_back( ptr );
@@ -653,17 +724,20 @@ namespace daw::basically::ast {
 						    floats and floats->getElementType( )->isFloatingPointTy( ) ) {
 							c_param_attrs.emplace_back(
 							  static_cast<unsigned>( c_param_types.size( ) ),
-							  llvm::Attribute::getWithStackAlignment( ctx, llvm::Align( align ) ) );
+							  llvm::Attribute::getWithStackAlignment(
+							    ctx, llvm::Align( align ) ) );
 						}
 						c_param_types.push_back( part );
 					}
 				}
 				param_abis[i].passing = std::move( passing );
-			} else if( p.is_mutable or check::is_class( t ) or check::is_fixed_array( t ) ) {
+			} else if( p.is_mutable or check::is_class( t ) or
+			           check::is_fixed_array( t ) ) {
 				c_param_types.push_back( ptr );
 			} else {
 				auto const index = static_cast<unsigned>( c_param_types.size( ) );
-				if( auto const ext = c_extend_attr( t ); ext != llvm::Attribute::None ) {
+				if( auto const ext = c_extend_attr( t );
+				    ext != llvm::Attribute::None ) {
 					c_param_attrs.emplace_back( index, llvm::Attribute::get( ctx, ext ) );
 				}
 				c_param_types.push_back( state.llvm_type( t ) );
@@ -676,7 +750,9 @@ namespace daw::basically::ast {
 		                                      : llvm::Type::getVoidTy( ctx );
 		auto *fn = llvm::Function::Create(
 		  llvm::FunctionType::get( c_result_type, c_param_types, false ),
-		  llvm::Function::ExternalLinkage, f.export_name, state.module.get( ) );
+		  llvm::Function::ExternalLinkage,
+		  f.export_name,
+		  state.module.get( ) );
 		fn->setVisibility( llvm::GlobalValue::DefaultVisibility );
 		fn->setCallingConv( llvm::CallingConv::C );
 		if( triple.isOSWindows( ) ) {
@@ -686,7 +762,8 @@ namespace daw::basically::ast {
 			fn->addParamAttr( index, attr );
 		}
 		if( result_t and not struct_result ) {
-			if( auto const ext = c_extend_attr( result_t ); ext != llvm::Attribute::None ) {
+			if( auto const ext = c_extend_attr( result_t );
+			    ext != llvm::Attribute::None ) {
 				fn->addRetAttr( ext );
 			}
 		}
@@ -756,11 +833,18 @@ namespace daw::basically::ast {
 				auto const &vci = state.class_info( t );
 				llvm::Value *c_ptr = fn->getArg( abi.first_arg );
 				llvm::Value *c_count = fn->getArg( abi.first_arg + 1U );
-				state.trap_if( b.CreateICmpSLT( c_count, b.getInt64( 0 ) ), "view.negative",
-				               std::format( "negative count passed for {} to {}", p.name, f.export_name ) );
-				state.trap_if( b.CreateAnd( b.CreateICmpSGT( c_count, b.getInt64( 0 ) ), b.CreateIsNull( c_ptr ) ),
-				               "null.pointer",
-				               std::format( "null pointer with positive count passed for {} to {}", p.name, f.export_name ) );
+				state.trap_if( b.CreateICmpSLT( c_count, b.getInt64( 0 ) ),
+				               "view.negative",
+				               std::format( "negative count passed for {} to {}",
+				                            p.name,
+				                            f.export_name ) );
+				state.trap_if(
+				  b.CreateAnd( b.CreateICmpSGT( c_count, b.getInt64( 0 ) ),
+				               b.CreateIsNull( c_ptr ) ),
+				  "null.pointer",
+				  std::format( "null pointer with positive count passed for {} to {}",
+				               p.name,
+				               f.export_name ) );
 				auto *slot = state.create_local( state.llvm_type( t ), p.name );
 				b.CreateStore( c_ptr, state.member_address( slot, vci.members[0] ) );
 				b.CreateStore( c_count, state.member_address( slot, vci.members[1] ) );
@@ -777,13 +861,15 @@ namespace daw::basically::ast {
 				auto *slot = state.create_local( st, p.name );
 				slot->setAlignment( align );
 				if( abi.passing->in_memory ) {
-					b.CreateMemCpy( slot, align, fn->getArg( abi.first_arg ), align, size );
+					b.CreateMemCpy(
+					  slot, align, fn->getArg( abi.first_arg ), align, size );
 				} else {
 					auto *room = register_room( state, size );
 					std::uint64_t offset = 0;
 					for( std::size_t n = 0; n < abi.passing->parts.size( ); ++n ) {
-						b.CreateStore( fn->getArg( abi.first_arg + static_cast<unsigned>( n ) ),
-						               b.CreateConstInBoundsGEP1_64( b.getInt8Ty( ), room, offset ) );
+						b.CreateStore(
+						  fn->getArg( abi.first_arg + static_cast<unsigned>( n ) ),
+						  b.CreateConstInBoundsGEP1_64( b.getInt8Ty( ), room, offset ) );
 						offset += 8;
 					}
 					b.CreateMemCpy( slot, align, room, llvm::MaybeAlign( 16 ), size );
@@ -794,10 +880,14 @@ namespace daw::basically::ast {
 					                       ? state.load_register_object( t, slot )
 					                       : static_cast<llvm::Value *>( slot ) );
 				}
-			} else if( p.is_mutable or check::is_class( t ) or check::is_fixed_array( t ) ) {
+			} else if( p.is_mutable or check::is_class( t ) or
+			           check::is_fixed_array( t ) ) {
 				llvm::Value *c_ptr = fn->getArg( abi.first_arg );
-				state.trap_if( b.CreateIsNull( c_ptr ), "null.pointer",
-				               std::format( "null pointer passed for {} to {}", p.name, f.export_name ) );
+				state.trap_if( b.CreateIsNull( c_ptr ),
+				               "null.pointer",
+				               std::format( "null pointer passed for {} to {}",
+				                            p.name,
+				                            f.export_name ) );
 				llvm::Value *place = c_ptr;
 				if( not p.is_mutable and check::is_object( t ) and p.is_owned ) {
 					// The Basically function owns/destroys its parameter, so copy from
@@ -832,11 +922,16 @@ namespace daw::basically::ast {
 		auto *call_res = b.CreateCall( inner, call_args );
 		if( struct_result ) {
 			if( registers_type ) {
-				auto const reg_size = layout.getTypeAllocSize( registers_type ).getFixedValue( );
-				auto const struct_size = layout.getTypeAllocSize( struct_result ).getFixedValue( );
+				auto const reg_size =
+				  layout.getTypeAllocSize( registers_type ).getFixedValue( );
+				auto const struct_size =
+				  layout.getTypeAllocSize( struct_result ).getFixedValue( );
 				auto *room = register_room( state, std::max( reg_size, struct_size ) );
-				b.CreateMemCpy( room, llvm::MaybeAlign( 16 ), result_slot,
-				                layout.getABITypeAlign( struct_result ), struct_size );
+				b.CreateMemCpy( room,
+				                llvm::MaybeAlign( 16 ),
+				                result_slot,
+				                layout.getABITypeAlign( struct_result ),
+				                struct_size );
 				b.CreateRet( b.CreateLoad( registers_type, room ) );
 			} else {
 				b.CreateRetVoid( );
@@ -888,7 +983,8 @@ namespace daw::basically::compile {
 			return "void";
 		}
 
-		[[nodiscard]] std::string c_field_decl( check::program const &prog, check::TypePtr t,
+		[[nodiscard]] std::string c_field_decl( check::program const &prog,
+		                                        check::TypePtr t,
 		                                        std::string_view field_name ) {
 			auto dims = std::string( );
 			while( check::is_fixed_array( t ) ) {
@@ -913,7 +1009,8 @@ namespace daw::basically::compile {
 			                          : static_cast<unsigned __int128>( v );
 			auto digits = std::string( );
 			while( u > 0 ) {
-				digits.push_back( static_cast<char>( '0' + static_cast<unsigned>( u % 10U ) ) );
+				digits.push_back(
+				  static_cast<char>( '0' + static_cast<unsigned>( u % 10U ) ) );
 				u /= 10U;
 			}
 			if( neg ) {
@@ -952,39 +1049,51 @@ namespace daw::basically::compile {
 				auto const *e = t->enum_decl;
 				auto const cname = c_ident( e->name );
 				auto const info = check::get_type_info( t );
-				auto const underlying =
-				  check::lane_is_signed( t ) ? std::format( "int{}_t", info.bits )
-				                             : std::format( "uint{}_t", info.bits );
+				auto const underlying = check::lane_is_signed( t )
+				                          ? std::format( "int{}_t", info.bits )
+				                          : std::format( "uint{}_t", info.bits );
 				out += std::format( "typedef {} {};\n", underlying, cname );
-				bool const fits_int = std::all_of( e->values.begin( ), e->values.end( ), []( auto const &v ) {
-					return v.number >= -2147483648LL and v.number <= 2147483647LL;
-				} );
+				bool const fits_int = std::all_of(
+				  e->values.begin( ), e->values.end( ), []( auto const &v ) {
+					  return v.number >= -2147483648LL and v.number <= 2147483647LL;
+				  } );
 				if( fits_int ) {
 					out += "enum {\n";
 					for( std::size_t i = 0; i < e->values.size( ); ++i ) {
 						auto const &v = e->values[i];
 						auto const comma = i + 1 < e->values.size( ) ? "," : "";
-						out += std::format( "    {}_{} = {}{}\n", cname, v.name, format_i128( v.number ), comma );
+						out += std::format( "    {}_{} = {}{}\n",
+						                    cname,
+						                    v.name,
+						                    format_i128( v.number ),
+						                    comma );
 					}
 					out += "};\n";
 				} else {
 					for( auto const &v : e->values ) {
 						auto const suffix = check::lane_is_signed( t ) ? "LL" : "ULL";
-						out += std::format( "#define {}_{} (({}){}{})\n", cname, v.name, underlying,
-						                    format_i128( v.number ), suffix );
+						out += std::format( "#define {}_{} (({}){}{})\n",
+						                    cname,
+						                    v.name,
+						                    underlying,
+						                    format_i128( v.number ),
+						                    suffix );
 					}
 				}
 			} else if( check::is_class( t ) ) {
 				auto const &ci = prog.classes.at( t );
 				auto const cname = c_ident( ci.decl->name );
-				auto const *kind = ci.decl->layout == ast::ClassLayout::Union ? "union" : "struct";
+				auto const *kind =
+				  ci.decl->layout == ast::ClassLayout::Union ? "union" : "struct";
 				out += std::format( "typedef {} {} {{\n", kind, cname );
 				if( ci.members.empty( ) ) {
 					out += "    uint8_t _empty;\n";
 				} else {
 					for( auto const *m : ci.members ) {
-						out += std::format( "    {};\n",
-						                    c_field_decl( prog, m->checked_type, m->identifier->identifier_name ) );
+						out += std::format(
+						  "    {};\n",
+						  c_field_decl(
+						    prog, m->checked_type, m->identifier->identifier_name ) );
 					}
 				}
 				out += std::format( "}} {};\n", cname );
@@ -996,12 +1105,20 @@ namespace daw::basically::compile {
 		}
 		auto unwrap_const = []( ast::ASTNodeExpression const *e ) {
 			while( e ) {
-				if( auto const *br = dynamic_cast<ast::ASTNodeExpressionBracketed const *>( e ); br ) {
+				if( auto const *br =
+				      dynamic_cast<ast::ASTNodeExpressionBracketed const *>( e );
+				    br ) {
 					e = br->expression.get( );
-				} else if( auto const *cv = dynamic_cast<ast::ASTNodeExpressionConvert const *>( e ); cv ) {
+				} else if( auto const *cv =
+				             dynamic_cast<ast::ASTNodeExpressionConvert const *>( e );
+				           cv ) {
 					e = cv->expression.get( );
-				} else if( auto const *id = dynamic_cast<ast::ASTNodeIdentifier const *>( e ); id ) {
-					if( auto const *kc = dynamic_cast<ast::ASTNodeStatementConst const *>( id->declaration ); kc ) {
+				} else if( auto const *id =
+				             dynamic_cast<ast::ASTNodeIdentifier const *>( e );
+				           id ) {
+					if( auto const *kc = dynamic_cast<ast::ASTNodeStatementConst const *>(
+					      id->declaration );
+					    kc ) {
 						e = kc->value.get( );
 					} else {
 						break;
@@ -1017,35 +1134,52 @@ namespace daw::basically::compile {
 			auto const t = k->value->checked_type;
 			auto const ctype = c_scalar_type( t );
 			auto const *val_node = unwrap_const( k->value.get( ) );
-			if( auto const *bv = dynamic_cast<ast::ASTNodeExpressionValueBoolean const *>( val_node ); bv ) {
-				out += std::format( "#define {} {}\n", cname, bv->value ? "true" : "false" );
-			} else if( auto const *fv = dynamic_cast<ast::ASTNodeExpressionValueFloat const *>( val_node ); fv ) {
+			if( auto const *bv =
+			      dynamic_cast<ast::ASTNodeExpressionValueBoolean const *>(
+			        val_node );
+			    bv ) {
+				out +=
+				  std::format( "#define {} {}\n", cname, bv->value ? "true" : "false" );
+			} else if( auto const *fv =
+			             dynamic_cast<ast::ASTNodeExpressionValueFloat const *>(
+			               val_node );
+			           fv ) {
 				auto const info = check::get_type_info( t );
 				if( info.bits == 32U ) {
 					auto text = std::format( "{:.9g}", static_cast<float>( fv->value ) );
-					if( text.find( '.' ) == std::string::npos and text.find( 'e' ) == std::string::npos and
+					if( text.find( '.' ) == std::string::npos and
+					    text.find( 'e' ) == std::string::npos and
 					    text.find( 'E' ) == std::string::npos ) {
 						text += ".0";
 					}
 					out += std::format( "#define {} ((float){}f)\n", cname, text );
 				} else {
 					auto text = std::format( "{:.17g}", fv->value );
-					if( text.find( '.' ) == std::string::npos and text.find( 'e' ) == std::string::npos and
+					if( text.find( '.' ) == std::string::npos and
+					    text.find( 'e' ) == std::string::npos and
 					    text.find( 'E' ) == std::string::npos ) {
 						text += ".0";
 					}
 					out += std::format( "#define {} ((double){})\n", cname, text );
 				}
-			} else if( auto const *ev = dynamic_cast<ast::ASTNodeExpressionValueEnum const *>( val_node ); ev ) {
+			} else if( auto const *ev =
+			             dynamic_cast<ast::ASTNodeExpressionValueEnum const *>(
+			               val_node );
+			           ev ) {
 				auto const val = ev->decl->values[ev->index].number;
 				auto const suffix = check::lane_is_signed( t ) ? "LL" : "ULL";
-				out += std::format( "#define {} (({}){}{})\n", cname, ctype, format_i128( val ), suffix );
-			} else if( auto const *iv = dynamic_cast<ast::ASTNodeExpressionValueInteger const *>( val_node ); iv ) {
+				out += std::format(
+				  "#define {} (({}){}{})\n", cname, ctype, format_i128( val ), suffix );
+			} else if( auto const *iv =
+			             dynamic_cast<ast::ASTNodeExpressionValueInteger const *>(
+			               val_node );
+			           iv ) {
 				auto const info = check::get_type_info( t );
 				if( info.kind == check::TypeKind::SignedInteger ) {
 					auto const sv = static_cast<std::int64_t>( iv->raw_value( ) );
 					if( sv == std::numeric_limits<std::int64_t>::min( ) ) {
-						out += std::format( "#define {} (({})(-9223372036854775807LL - 1))\n", cname, ctype );
+						out += std::format(
+						  "#define {} (({})(-9223372036854775807LL - 1))\n", cname, ctype );
 					} else {
 						out += std::format( "#define {} (({}){}LL)\n", cname, ctype, sv );
 					}
@@ -1060,7 +1194,9 @@ namespace daw::basically::compile {
 			out += "\n";
 		}
 		for( auto const *f : prog.exported_functions ) {
-			auto const ret = f->checked_result_type ? c_scalar_type( f->checked_result_type ) : std::string( "void" );
+			auto const ret = f->checked_result_type
+			                   ? c_scalar_type( f->checked_result_type )
+			                   : std::string( "void" );
 			out += "BASICALLY_EXPORT_API ";
 			out += ret;
 			if( not ret.ends_with( '*' ) ) {
@@ -1085,9 +1221,11 @@ namespace daw::basically::compile {
 						auto const base = c_scalar_type( vci.view_element_type );
 						auto const *qual = vci.is_mutable_view ? "" : "const ";
 						if( base.ends_with( '*' ) ) {
-							out += std::format( "{}{}*{}, int64_t {}_count", base, qual, p.name, p.name );
+							out += std::format(
+							  "{}{}*{}, int64_t {}_count", base, qual, p.name, p.name );
 						} else {
-							out += std::format( "{}{} *{}, int64_t {}_count", qual, base, p.name, p.name );
+							out += std::format(
+							  "{}{} *{}, int64_t {}_count", qual, base, p.name, p.name );
 						}
 					} else if( p.by_value ) {
 						out += std::format( "{} {}", c_scalar_type( t ), p.name );

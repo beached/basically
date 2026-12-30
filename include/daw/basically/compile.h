@@ -63,12 +63,14 @@ namespace daw::basically::compile {
 	/// command line
 	[[nodiscard]] std::string compile( check::program const &prog,
 	                                   compile_options const &options = { } );
-	[[nodiscard]] std::uint64_t abi_alignment( check::program const &prog, check::TypePtr type,
+	[[nodiscard]] std::uint64_t abi_alignment( check::program const &prog,
+	                                           check::TypePtr type,
 	                                           std::string const &data_layout );
-	[[nodiscard]] std::uint64_t abi_size( check::program const &prog, check::TypePtr type,
+	[[nodiscard]] std::uint64_t abi_size( check::program const &prog,
+	                                      check::TypePtr type,
 	                                      std::string const &data_layout );
 
-	/// Generates a C/C++ header (.h) declaring all exported LAYOUT C / LAYOUT UNION
-	/// classes, ENUMs, and EXPORT FUNCTION prototypes
+	/// Generates a C/C++ header (.h) declaring all exported LAYOUT C / LAYOUT
+	/// UNION classes, ENUMs, and EXPORT FUNCTION prototypes
 	[[nodiscard]] std::string emit_c_header( check::program const &prog );
 } // namespace daw::basically::compile

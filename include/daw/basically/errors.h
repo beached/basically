@@ -54,8 +54,9 @@ namespace daw::basically::impl {
 
 	[[noreturn]] DAW_ATTRIB_NOINLINE inline void
 	do_error( daw::string_view error_message ) {
-		throw compile_error( std::string( error_message.data( ), error_message.size( ) ),
-		                     error_location );
+		throw compile_error(
+		  std::string( error_message.data( ), error_message.size( ) ),
+		  error_location );
 	}
 
 	/// Records what is being worked on, and puts back what was before when it

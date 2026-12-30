@@ -6,8 +6,8 @@
 // Official repository: https://github.com/beached/basically
 //
 
-#include "daw/basically/ast/ast_node_statement_const.h"
 #include "daw/basically/ast.h"
+#include "daw/basically/ast/ast_node_statement_const.h"
 #include "daw/basically/compile.h"
 #include "daw/basically/compile/certain_violation.h"
 #include "daw/basically/compile/generate_code_state.h"
@@ -25,7 +25,8 @@
 #include <string>
 
 namespace daw::basically::compile {
-	[[nodiscard]] std::string shown_name( ast::ASTNodeStatementFunctionUser const &f );
+	[[nodiscard]] std::string
+	shown_name( ast::ASTNodeStatementFunctionUser const &f );
 
 	namespace {
 		[[nodiscard]] std::string escape_printf( std::string_view text ) {
@@ -40,9 +41,13 @@ namespace daw::basically::compile {
 			return result;
 		}
 
-		[[nodiscard]] std::string contract_header( char const *kind, std::string const &cond_text,
-		                                           std::string const &owner_name, bool place_has_owner ) {
-			auto const clause = cond_text.empty( ) ? std::string( kind ) : std::format( "{}( {} )", kind, cond_text );
+		[[nodiscard]] std::string contract_header( char const *kind,
+		                                           std::string const &cond_text,
+		                                           std::string const &owner_name,
+		                                           bool place_has_owner ) {
+			auto const clause = cond_text.empty( )
+			                      ? std::string( kind )
+			                      : std::format( "{}( {} )", kind, cond_text );
 			if( place_has_owner ) {
 				return std::format( "{} failed", clause );
 			}
@@ -52,7 +57,8 @@ namespace daw::basically::compile {
 
 	llvm::Value *generate_code_state::inline_contract_getter(
 	  ast::ASTNodeStatementFunctionUser const &getter,
-	  std::vector<ast::ASTNodeExpression const *> const &args, llvm::Value *me, llvm::Value *sret ) {
+	  std::vector<ast::ASTNodeExpression const *> const &args, llvm::Value *me,
+	  llvm::Value *sret ) {
 		auto const values = argument_values( getter, args );
 		std::vector<std::pair<ast::ASTNode const *, llvm::Value *>> saved;
 		auto *saved_me = std::exchange( current_me, me );
@@ -62,18 +68,22 @@ namespace daw::basically::compile {
 		for( std::size_t i = 0; i < getter.params.size( ); ++i ) {
 			auto const &param = *getter.params[i];
 			auto *val = values[i];
-			if( not param.is_mutable and not check::passed_by_pointer( param.checked_type ) ) {
-				auto *slot = create_local( llvm_type( param.checked_type ), param.name );
+			if( not param.is_mutable and
+			    not check::passed_by_pointer( param.checked_type ) ) {
+				auto *slot =
+				  create_local( llvm_type( param.checked_type ), param.name );
 				builder.CreateStore( val, slot );
 				val = slot;
 			}
 			saved.emplace_back( &param, std::exchange( storage[&param], val ) );
 		}
-		auto const &ret = dynamic_cast<ast::ASTNodeStatementReturn const &>( *getter.body->body[0] );
+		auto const &ret = dynamic_cast<ast::ASTNodeStatementReturn const &>(
+		  *getter.body->body[0] );
 		auto const result_t = getter.checked_result_type;
 		llvm::Value *result = nullptr;
 		if( check::is_object( result_t ) ) {
-			auto *slot = sret ? sret : create_local( llvm_type( result_t ), "getter" );
+			auto *slot =
+			  sret ? sret : create_local( llvm_type( result_t ), "getter" );
 			generate_into( *ret.expression, slot );
 			if( not sret ) {
 				temporaries.push_back( { slot, result_t, nullptr } );
@@ -93,23 +103,28 @@ namespace daw::basically::compile {
 		return result;
 	}
 
-	void generate_code_state::emit_contracts( ast::ASTNodeStatementFunctionUser const &f, bool post,
-	                                          llvm::Value *result, std::vector<llvm::Value *> const *arguments,
-	                                          llvm::Value *me ) {
+	void generate_code_state::emit_contracts(
+	  ast::ASTNodeStatementFunctionUser const &f, bool post, llvm::Value *result,
+	  std::vector<llvm::Value *> const *arguments, llvm::Value *me ) {
 		bool const caller = arguments != nullptr;
 		// While compiling, one that is still being checked cannot be called, which
 		// is reported instead, and its contracts are not ready either
 		if( caller and evaluating and not functions.contains( &f ) ) {
 			return;
 		}
-		if( std::ranges::none_of( f.contracts, [&]( auto const &c ) { return c.post == post; } ) ) {
+		if( std::ranges::none_of( f.contracts, [&]( auto const &c ) {
+			    return c.post == post;
+		    } ) ) {
 			return;
 		}
-		// Recursive calls temporarily rebind the very declarations in use by the caller.
+		// Recursive calls temporarily rebind the very declarations in use by the
+		// caller.
 		std::vector<std::pair<ast::ASTNode const *, llvm::Value *>> saved;
 		auto bind = [&]( auto const &param, llvm::Value *value ) {
-			if( not param.is_mutable and not check::passed_by_pointer( param.checked_type ) ) {
-				auto *slot = create_local( llvm_type( param.checked_type ), param.name );
+			if( not param.is_mutable and
+			    not check::passed_by_pointer( param.checked_type ) ) {
+				auto *slot =
+				  create_local( llvm_type( param.checked_type ), param.name );
 				builder.CreateStore( value, slot );
 				value = slot;
 			}
@@ -129,9 +144,12 @@ namespace daw::basically::compile {
 							for( std::size_t n = 0; n < it->second.captures.size( ); ++n ) {
 								auto const &decl = *it->second.captures[n].decl;
 								auto *place = builder.CreateLoad(
-								  ptr, builder.CreateStructGEP( st, me, static_cast<unsigned>( 2 * n ) ),
+								  ptr,
+								  builder.CreateStructGEP(
+								    st, me, static_cast<unsigned>( 2 * n ) ),
 								  decl.name );
-								saved.emplace_back( &decl, std::exchange( storage[&decl], place ) );
+								saved.emplace_back( &decl,
+								                    std::exchange( storage[&decl], place ) );
 							}
 						}
 					}
@@ -147,7 +165,8 @@ namespace daw::basically::compile {
 		for( auto const &c : f.contracts ) {
 			if( c.post != post or ( caller and not c.caller_visible ) or
 			    ( caller == post and not c.assumable ) or
-			    ( not caller and post and ast::is_system( f.file ) and not check_std_post ) ) {
+			    ( not caller and post and ast::is_system( f.file ) and
+			      not check_std_post ) ) {
 				continue;
 			}
 			auto *saved_known_slot = contract_known_slot;
@@ -172,22 +191,31 @@ namespace daw::basically::compile {
 				auto const name = post ? "Post" : "Pre";
 				auto *fn = builder.GetInsertBlock( )->getParent( );
 				auto *stop = llvm::BasicBlock::Create( ctx, name, fn );
-				auto *cont = llvm::BasicBlock::Create( ctx, std::string( name ) + ".ok", fn );
+				auto *cont =
+				  llvm::BasicBlock::Create( ctx, std::string( name ) + ".ok", fn );
 				builder.CreateCondBr( condition, cont, stop );
 				builder.SetInsertPoint( stop );
 				auto const display = shown_name( f );
 				auto const owner = display.empty( ) ? f.name : display;
 				bool const place_has_owner = caller and ast::is_system( f.file );
 				if( evaluating ) {
-					auto const header = contract_header( name, c.condition_text, owner, false );
+					auto const header =
+					  contract_header( name, c.condition_text, owner, false );
 					if( c.message and c.message_args.empty( ) ) {
-						forbidden( std::format( "it reached a precondition violation: {}: {}", header, c.format ), false );
+						forbidden(
+						  std::format( "it reached a precondition violation: {}: {}",
+						               header,
+						               c.format ),
+						  false );
 					} else {
-						forbidden( std::format( "it reached a precondition violation: {}", header ), false );
+						forbidden(
+						  std::format( "it reached a precondition violation: {}", header ),
+						  false );
 					}
 				} else {
 					auto *at = place( place_has_owner ? &f : nullptr );
-					auto const header = contract_header( name, c.condition_text, owner, place_has_owner );
+					auto const header =
+					  contract_header( name, c.condition_text, owner, place_has_owner );
 					if( not c.message_args.empty( ) ) {
 						auto numbers = std::vector<llvm::Value *>( );
 						numbers.reserve( c.message_args.size( ) );
@@ -198,11 +226,15 @@ namespace daw::basically::compile {
 						}
 						in_contract = saved_in_contract;
 						flush_temporaries( arg_mark );
-						auto const fmt = place_has_owner ? c.format
-						                                 : std::format( "{}: {}", escape_printf( header ), c.format );
+						auto const fmt =
+						  place_has_owner
+						    ? c.format
+						    : std::format( "{}: {}", escape_printf( header ), c.format );
 						trap_with( fmt, std::move( numbers ), at );
 					} else if( c.message ) {
-						auto const text = place_has_owner ? c.format : std::format( "{}: {}", header, c.format );
+						auto const text = place_has_owner
+						                    ? c.format
+						                    : std::format( "{}: {}", header, c.format );
 						trap( text, at );
 					} else {
 						trap( header, at );
@@ -212,12 +244,14 @@ namespace daw::basically::compile {
 				builder.SetInsertPoint( cont );
 			} else {
 				if( known_slot ) {
-					auto *known = builder.CreateLoad( builder.getInt1Ty( ), known_slot, "known" );
+					auto *known =
+					  builder.CreateLoad( builder.getInt1Ty( ), known_slot, "known" );
 					condition = builder.CreateOr( builder.CreateNot( known ), condition );
 				}
 				auto *fn = builder.GetInsertBlock( )->getParent( );
 				auto *ok = llvm::BasicBlock::Create( ctx, "contract.ok", fn );
-				auto *impossible = llvm::BasicBlock::Create( ctx, "contract.unreachable", fn );
+				auto *impossible =
+				  llvm::BasicBlock::Create( ctx, "contract.unreachable", fn );
 				builder.CreateCondBr( condition, ok, impossible );
 				builder.SetInsertPoint( impossible );
 				builder.CreateUnreachable( );
@@ -234,30 +268,34 @@ namespace daw::basically::compile {
 		}
 	}
 
-	std::vector<std::pair<ast::ASTNodeExpressionFunctionCall const *, llvm::Value *>>
-	generate_code_state::capture_contract_old( ast::ASTNodeStatementFunctionUser const &f,
-	                                           std::vector<llvm::Value *> const *arguments,
-	                                           llvm::Value *me ) {
+	std::vector<
+	  std::pair<ast::ASTNodeExpressionFunctionCall const *, llvm::Value *>>
+	generate_code_state::capture_contract_old(
+	  ast::ASTNodeStatementFunctionUser const &f,
+	  std::vector<llvm::Value *> const *arguments, llvm::Value *me ) {
 		bool const caller = arguments != nullptr;
 		if( not caller and ast::is_system( f.file ) and not check_std_post ) {
 			return { };
 		}
-		bool const has_any = std::ranges::any_of( f.contracts, [&]( auto const &c ) {
-			if( not c.post ) {
-				return false;
-			}
-			if( caller ) {
-				return c.caller_visible and c.assumable and not c.old_exprs.empty( );
-			}
-			return not c.old_exprs.empty( ) or not c.message_old_exprs.empty( );
-		} );
+		bool const has_any =
+		  std::ranges::any_of( f.contracts, [&]( auto const &c ) {
+			  if( not c.post ) {
+				  return false;
+			  }
+			  if( caller ) {
+				  return c.caller_visible and c.assumable and not c.old_exprs.empty( );
+			  }
+			  return not c.old_exprs.empty( ) or not c.message_old_exprs.empty( );
+		  } );
 		if( not has_any ) {
 			return { };
 		}
 		std::vector<std::pair<ast::ASTNode const *, llvm::Value *>> saved;
 		auto bind = [&]( auto const &param, llvm::Value *value ) {
-			if( not param.is_mutable and not check::passed_by_pointer( param.checked_type ) ) {
-				auto *slot = create_local( llvm_type( param.checked_type ), param.name );
+			if( not param.is_mutable and
+			    not check::passed_by_pointer( param.checked_type ) ) {
+				auto *slot =
+				  create_local( llvm_type( param.checked_type ), param.name );
 				builder.CreateStore( value, slot );
 				value = slot;
 			}
@@ -277,9 +315,12 @@ namespace daw::basically::compile {
 							for( std::size_t n = 0; n < it->second.captures.size( ); ++n ) {
 								auto const &decl = *it->second.captures[n].decl;
 								auto *place = builder.CreateLoad(
-								  ptr, builder.CreateStructGEP( st, me, static_cast<unsigned>( 2 * n ) ),
+								  ptr,
+								  builder.CreateStructGEP(
+								    st, me, static_cast<unsigned>( 2 * n ) ),
 								  decl.name );
-								saved.emplace_back( &decl, std::exchange( storage[&decl], place ) );
+								saved.emplace_back( &decl,
+								                    std::exchange( storage[&decl], place ) );
 							}
 						}
 					}
@@ -289,9 +330,12 @@ namespace daw::basically::compile {
 				bind( *f.params[i], arguments->at( i ) );
 			}
 		}
-		std::vector<std::pair<ast::ASTNodeExpressionFunctionCall const *, llvm::Value *>> saved_old;
+		std::vector<
+		  std::pair<ast::ASTNodeExpressionFunctionCall const *, llvm::Value *>>
+		  saved_old;
 		bool const saved_in_contract = in_contract;
-		auto capture_one = [&]( ast::ASTNodeExpressionFunctionCall const *old_call ) {
+		auto capture_one = [&](
+		                     ast::ASTNodeExpressionFunctionCall const *old_call ) {
 			auto const t = old_call->checked_type;
 			auto *slot = create_local( llvm_type( t ), "old" );
 			in_contract = true;
@@ -306,7 +350,8 @@ namespace daw::basically::compile {
 			flush_temporaries( mark );
 			in_contract = saved_in_contract;
 			auto const it = old_values.find( old_call );
-			saved_old.emplace_back( old_call, it == old_values.end( ) ? nullptr : it->second );
+			saved_old.emplace_back( old_call,
+			                        it == old_values.end( ) ? nullptr : it->second );
 			old_values[old_call] = slot;
 		};
 		for( auto const &c : f.contracts ) {
@@ -341,7 +386,8 @@ namespace daw::basically::compile {
 	}
 
 	void generate_code_state::restore_contract_old(
-	  std::vector<std::pair<ast::ASTNodeExpressionFunctionCall const *, llvm::Value *>> const &saved ) {
+	  std::vector<std::pair<ast::ASTNodeExpressionFunctionCall const *,
+	                        llvm::Value *>> const &saved ) {
 		for( auto const &[node, value] : saved ) {
 			if( value ) {
 				old_values[node] = value;
@@ -351,13 +397,17 @@ namespace daw::basically::compile {
 		}
 	}
 
-	bool generate_code_state::has_invariant_boundary( ast::ASTNodeStatementFunctionUser const &f ) {
-		return f.owner and f.owner->invariant_fn and not f.owner->invariant_fn->contracts.empty( ) and
-		       not f.is_constructor and not f.is_destructor and f.access != ast::Access::Private and
-		       f.intrinsic.empty( ) and f.foreign_name.empty( );
+	bool generate_code_state::has_invariant_boundary(
+	  ast::ASTNodeStatementFunctionUser const &f ) {
+		return f.owner and f.owner->invariant_fn and
+		       not f.owner->invariant_fn->contracts.empty( ) and
+		       not f.is_constructor and not f.is_destructor and
+		       f.access != ast::Access::Private and f.intrinsic.empty( ) and
+		       f.foreign_name.empty( );
 	}
 
-	void generate_code_state::generate_invariant_boundary( ast::ASTNodeStatementFunctionUser const &f ) {
+	void generate_code_state::generate_invariant_boundary(
+	  ast::ASTNodeStatementFunctionUser const &f ) {
 		auto *outer = functions.at( &f );
 		auto *body = method_bodies.at( &f );
 		builder.SetInsertPoint( llvm::BasicBlock::Create( ctx, "entry", outer ) );
@@ -408,8 +458,10 @@ namespace daw::basically::compile {
 		}
 	}
 
-	void generate_code_state::emit_invariants( ast::ASTNodeStatementClass const &cls, llvm::Value *me,
-	                                           bool assume, bool is_caller ) {
+	void
+	generate_code_state::emit_invariants( ast::ASTNodeStatementClass const &cls,
+	                                      llvm::Value *me, bool assume,
+	                                      bool is_caller ) {
 		if( not cls.invariant_fn or cls.invariant_fn->contracts.empty( ) ) {
 			return;
 		}
@@ -419,7 +471,8 @@ namespace daw::basically::compile {
 		auto const &inv = *cls.invariant_fn;
 		auto *saved_me = std::exchange( current_me, me );
 		auto *prev_slot = std::exchange( storage[&inv], me );
-		auto emit_one = [&]( ast::ASTNodeStatementFunctionUser::Contract const &c ) {
+		auto emit_one = [&](
+		                  ast::ASTNodeStatementFunctionUser::Contract const &c ) {
 			auto *saved_known_slot = contract_known_slot;
 			bool const saved_in_contract = in_contract;
 			llvm::Value *known_slot = nullptr;
@@ -446,15 +499,23 @@ namespace daw::basically::compile {
 				builder.SetInsertPoint( stop );
 				bool const place_has_owner = is_caller and ast::is_system( cls.file );
 				if( evaluating ) {
-					auto const header = contract_header( "Invariant", c.condition_text, cls.name, false );
+					auto const header =
+					  contract_header( "Invariant", c.condition_text, cls.name, false );
 					if( c.message and c.message_args.empty( ) ) {
-						forbidden( std::format( "it reached a precondition violation: {}: {}", header, c.format ), false );
+						forbidden(
+						  std::format( "it reached a precondition violation: {}: {}",
+						               header,
+						               c.format ),
+						  false );
 					} else {
-						forbidden( std::format( "it reached a precondition violation: {}", header ), false );
+						forbidden(
+						  std::format( "it reached a precondition violation: {}", header ),
+						  false );
 					}
 				} else {
 					auto *at = place( place_has_owner ? &inv : nullptr );
-					auto const header = contract_header( "Invariant", c.condition_text, cls.name, place_has_owner );
+					auto const header = contract_header(
+					  "Invariant", c.condition_text, cls.name, place_has_owner );
 					if( not c.message_args.empty( ) ) {
 						auto numbers = std::vector<llvm::Value *>( );
 						numbers.reserve( c.message_args.size( ) );
@@ -465,11 +526,15 @@ namespace daw::basically::compile {
 						}
 						in_contract = saved_in_contract;
 						flush_temporaries( arg_mark );
-						auto const fmt = place_has_owner ? c.format
-						                                 : std::format( "{}: {}", escape_printf( header ), c.format );
+						auto const fmt =
+						  place_has_owner
+						    ? c.format
+						    : std::format( "{}: {}", escape_printf( header ), c.format );
 						trap_with( fmt, std::move( numbers ), at );
 					} else if( c.message ) {
-						auto const text = place_has_owner ? c.format : std::format( "{}: {}", header, c.format );
+						auto const text = place_has_owner
+						                    ? c.format
+						                    : std::format( "{}: {}", header, c.format );
 						trap( text, at );
 					} else {
 						trap( header, at );
@@ -479,12 +544,14 @@ namespace daw::basically::compile {
 				builder.SetInsertPoint( cont );
 			} else {
 				if( known_slot ) {
-					auto *known = builder.CreateLoad( builder.getInt1Ty( ), known_slot, "known" );
+					auto *known =
+					  builder.CreateLoad( builder.getInt1Ty( ), known_slot, "known" );
 					condition = builder.CreateOr( builder.CreateNot( known ), condition );
 				}
 				auto *fn = builder.GetInsertBlock( )->getParent( );
 				auto *ok = llvm::BasicBlock::Create( ctx, "invariant.ok", fn );
-				auto *impossible = llvm::BasicBlock::Create( ctx, "invariant.unreachable", fn );
+				auto *impossible =
+				  llvm::BasicBlock::Create( ctx, "invariant.unreachable", fn );
 				builder.CreateCondBr( condition, ok, impossible );
 				builder.SetInsertPoint( impossible );
 				builder.CreateUnreachable( );

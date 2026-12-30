@@ -11,13 +11,13 @@
 #include "daw/basically/check.h"
 #include "daw/basically/compile/generate_code_state.h"
 
-#include <llvm/IR/IntrinsicsAArch64.h>
-#include <llvm/IR/IntrinsicsWebAssembly.h>
-#include <llvm/IR/IntrinsicsX86.h>
 #include <llvm/IR/CFG.h>
 #include <llvm/IR/DataLayout.h>
 #include <llvm/IR/InlineAsm.h>
 #include <llvm/IR/Intrinsics.h>
+#include <llvm/IR/IntrinsicsAArch64.h>
+#include <llvm/IR/IntrinsicsWebAssembly.h>
+#include <llvm/IR/IntrinsicsX86.h>
 #include <llvm/TargetParser/Triple.h>
 
 #include <algorithm>
@@ -33,10 +33,14 @@ namespace daw::basically::ast {
 		/// The units of a Char8[] from offset on, after checking that offset is
 		/// one of its elements
 		[[nodiscard]] llvm::Value *units_from( compile::generate_code_state &state,
-		                                       llvm::Value *units, llvm::Value *offset ) {
+		                                       llvm::Value *units,
+		                                       llvm::Value *offset ) {
 			auto &b = state.builder;
-			state.trap_if( b.CreateICmpUGE( offset, state.array_size( state.text_type( ), units ) ), "utf8.offset" );
-			return b.CreateGEP( llvm::Type::getInt8Ty( state.ctx ), state.terminated_data( units ),
+			state.trap_if( b.CreateICmpUGE(
+			                 offset, state.array_size( state.text_type( ), units ) ),
+			               "utf8.offset" );
+			return b.CreateGEP( llvm::Type::getInt8Ty( state.ctx ),
+			                    state.terminated_data( units ),
 			                    offset );
 		}
 
@@ -54,22 +58,29 @@ namespace daw::basically::ast {
 			auto *ptr = llvm::PointerType::getUnqual( ctx );
 			// A parameter's storage: the argument for one passed by pointer or
 			// MUTABLE, otherwise the local holding its value
-			auto place = [&]( std::size_t n ) { return state.storage.at( f.params[n].get( ) ); };
+			auto place = [&]( std::size_t n ) {
+				return state.storage.at( f.params[n].get( ) );
+			};
 			auto value = [&]( std::size_t n ) {
-				return b.CreateLoad( state.llvm_type( f.params[n]->checked_type ), place( n ) );
+				return b.CreateLoad( state.llvm_type( f.params[n]->checked_type ),
+				                     place( n ) );
 			};
 			if( name == "utf8proc_iterate" ) {
 				auto *units = place( 0 );
 				auto *offset = value( 1 );
 				auto *from = units_from( state, units, offset );
-				auto *remaining = b.CreateSub( state.array_size( state.text_type( ), units ), offset );
+				auto *remaining =
+				  b.CreateSub( state.array_size( state.text_type( ), units ), offset );
 				auto *decoded = state.create_local( i32, "decoded" );
 				auto iterate = state.module->getOrInsertFunction(
-				  "utf8proc_iterate", llvm::FunctionType::get( i64, { ptr, i64, ptr }, false ) );
+				  "utf8proc_iterate",
+				  llvm::FunctionType::get( i64, { ptr, i64, ptr }, false ) );
 				auto *count = b.CreateCall( iterate, { from, remaining, decoded } );
 				// The code point is only stored when the units are valid
-				auto *valid = b.CreateICmpSGT( count, llvm::ConstantInt::get( i64, 0 ) );
-				b.CreateStore( b.CreateSelect( valid, b.CreateLoad( i32, decoded ),
+				auto *valid =
+				  b.CreateICmpSGT( count, llvm::ConstantInt::get( i64, 0 ) );
+				b.CreateStore( b.CreateSelect( valid,
+				                               b.CreateLoad( i32, decoded ),
 				                               b.CreateLoad( i32, place( 2 ) ) ),
 				               place( 2 ) );
 				b.CreateRet( count );
@@ -77,13 +88,15 @@ namespace daw::basically::ast {
 			}
 			if( name == "utf8proc_grapheme_break_stateful" ) {
 				auto *type = llvm::FunctionType::get( i1, { i32, i32, ptr }, false );
-				auto grapheme_break =
-				  state.module->getOrInsertFunction( "utf8proc_grapheme_break_stateful", type );
-				if( auto *callee = llvm::dyn_cast<llvm::Function>( grapheme_break.getCallee( ) ) ) {
+				auto grapheme_break = state.module->getOrInsertFunction(
+				  "utf8proc_grapheme_break_stateful", type );
+				if( auto *callee =
+				      llvm::dyn_cast<llvm::Function>( grapheme_break.getCallee( ) ) ) {
 					// A C bool is returned zero extended
 					callee->addRetAttr( llvm::Attribute::ZExt );
 				}
-				auto *call = b.CreateCall( grapheme_break, { value( 0 ), value( 1 ), place( 2 ) } );
+				auto *call = b.CreateCall( grapheme_break,
+				                           { value( 0 ), value( 1 ), place( 2 ) } );
 				call->addRetAttr( llvm::Attribute::ZExt );
 				b.CreateRet( call );
 				return true;
@@ -95,22 +108,30 @@ namespace daw::basically::ast {
 				auto *func = b.GetInsertBlock( )->getParent( );
 				auto *empty = llvm::BasicBlock::Create( ctx, "nfc.empty", func );
 				auto *map = llvm::BasicBlock::Create( ctx, "nfc.map", func );
-				b.CreateCondBr( b.CreateICmpEQ( size, llvm::ConstantInt::get( i64, 0 ) ), empty, map );
+				b.CreateCondBr(
+				  b.CreateICmpEQ( size, llvm::ConstantInt::get( i64, 0 ) ),
+				  empty,
+				  map );
 				b.SetInsertPoint( empty );
 				auto *zero = llvm::ConstantInt::get( i64, 0 );
-				state.store_array( result, llvm::ConstantPointerNull::get( ptr ), zero, zero );
+				state.store_array(
+				  result, llvm::ConstantPointerNull::get( ptr ), zero, zero );
 				b.CreateRetVoid( );
 				b.SetInsertPoint( map );
 				// utf8proc_map allocates the result with malloc and adds a
 				// terminating 0, as arrays do
 				auto *mapped = state.create_local( ptr, "mapped" );
 				auto map_function = state.module->getOrInsertFunction(
-				  "utf8proc_map", llvm::FunctionType::get( i64, { ptr, i64, ptr, i32 }, false ) );
+				  "utf8proc_map",
+				  llvm::FunctionType::get( i64, { ptr, i64, ptr, i32 }, false ) );
 				constexpr unsigned stable = 1U << 1U;
 				constexpr unsigned compose = 1U << 3U;
 				auto *count =
-				  b.CreateCall( map_function, { state.terminated_data( units ), size, mapped,
-				                                llvm::ConstantInt::get( i32, stable | compose ) } );
+				  b.CreateCall( map_function,
+				                { state.terminated_data( units ),
+				                  size,
+				                  mapped,
+				                  llvm::ConstantInt::get( i32, stable | compose ) } );
 				state.trap_if( b.CreateICmpSLT( count, zero ), "utf8.invalid" );
 				state.store_array( result, b.CreateLoad( ptr, mapped ), count, count );
 				b.CreateRetVoid( );
@@ -121,14 +142,17 @@ namespace daw::basically::ast {
 				auto *units = place( 1 );
 				auto *size = state.array_size( state.text_type( ), units );
 				b.CreateCall( state.reserve_functions.at( f.params[1]->checked_type ),
-				              { units, b.CreateAdd( size, llvm::ConstantInt::get( i64, 4 ) ),
+				              { units,
+				                b.CreateAdd( size, llvm::ConstantInt::get( i64, 4 ) ),
 				                state.first_capacity( f.params[1]->checked_type ) } );
-				auto *end =
-				  b.CreateGEP( llvm::Type::getInt8Ty( ctx ), state.terminated_data( units ), size );
+				auto *end = b.CreateGEP(
+				  llvm::Type::getInt8Ty( ctx ), state.terminated_data( units ), size );
 				auto encode = state.module->getOrInsertFunction(
-				  "utf8proc_encode_char", llvm::FunctionType::get( i64, { i32, ptr }, false ) );
+				  "utf8proc_encode_char",
+				  llvm::FunctionType::get( i64, { i32, ptr }, false ) );
 				auto *count = b.CreateCall( encode, { value( 0 ), end } );
-				state.set_array_size( f.params[1]->checked_type, units, b.CreateAdd( size, count ) );
+				state.set_array_size(
+				  f.params[1]->checked_type, units, b.CreateAdd( size, count ) );
 				b.CreateRetVoid( );
 				return true;
 			}
@@ -141,7 +165,8 @@ namespace daw::basically::ast {
 		/// write can take only some, so it is called until everything is written,
 		/// giving true, or one writes nothing or fails, giving false
 		void generate_write_line( compile::generate_code_state &state,
-		                          ASTNodeStatementFunction const &f, bool new_line ) {
+		                          ASTNodeStatementFunction const &f,
+		                          bool new_line ) {
 			auto &b = state.builder;
 			auto &ctx = state.ctx;
 			auto *i32 = llvm::Type::getInt32Ty( ctx );
@@ -168,14 +193,17 @@ namespace daw::basically::ast {
 			auto *part = llvm::StructType::get( ctx, { ptr, i64 } );
 			auto *parts_type = llvm::ArrayType::get( part, 2 );
 			llvm::Value *parts = nullptr;
-			auto store_part = [&]( unsigned n, llvm::Value *from, llvm::Value *count ) {
-				auto *p = b.CreateConstInBoundsGEP2_32( parts_type, parts, 0, n );
-				b.CreateStore( from, b.CreateStructGEP( part, p, 0 ) );
-				b.CreateStore( count, b.CreateStructGEP( part, p, 1 ) );
-			};
+			auto store_part =
+			  [&]( unsigned n, llvm::Value *from, llvm::Value *count ) {
+				  auto *p = b.CreateConstInBoundsGEP2_32( parts_type, parts, 0, n );
+				  b.CreateStore( from, b.CreateStructGEP( part, p, 0 ) );
+				  b.CreateStore( count, b.CreateStructGEP( part, p, 1 ) );
+			  };
 			if( new_line ) {
 				parts = state.create_local( parts_type, "parts" );
-				store_part( 1, b.CreateGlobalString( "\n", "newline" ), llvm::ConstantInt::get( i64, 1 ) );
+				store_part( 1,
+				            b.CreateGlobalString( "\n", "newline" ),
+				            llvm::ConstantInt::get( i64, 1 ) );
 			}
 			auto *zero = llvm::ConstantInt::get( i64, 0 );
 			auto *start = b.GetInsertBlock( );
@@ -185,7 +213,8 @@ namespace daw::basically::ast {
 			auto *failed = llvm::BasicBlock::Create( ctx, "write.failed", func );
 			// The new line is one more unit, so an offset of size still writes it
 			auto const is_more = [&]( llvm::Value *at ) {
-				return new_line ? b.CreateICmpSLE( at, size ) : b.CreateICmpSLT( at, size );
+				return new_line ? b.CreateICmpSLE( at, size )
+				                : b.CreateICmpSLT( at, size );
 			};
 			b.CreateCondBr( is_more( zero ), write_some, done );
 
@@ -199,14 +228,17 @@ namespace daw::basically::ast {
 				store_part( 0, from, left );
 				auto writev = state.module->getOrInsertFunction(
 				  "writev", llvm::FunctionType::get( i64, { i32, ptr, i32 }, false ) );
-				written = only_reads(
-				  b.CreateCall( writev, { file, parts, llvm::ConstantInt::get( i32, 2 ) } ) );
+				written = only_reads( b.CreateCall(
+				  writev, { file, parts, llvm::ConstantInt::get( i32, 2 ) } ) );
 			} else {
 				auto write = state.module->getOrInsertFunction(
 				  "write", llvm::FunctionType::get( i64, { i32, ptr, i64 }, false ) );
 				written = only_reads( b.CreateCall( write, { file, from, left } ) );
 			}
-			b.CreateCondBr( b.CreateICmpSLT( written, llvm::ConstantInt::get( i64, 1 ) ), failed, wrote );
+			b.CreateCondBr(
+			  b.CreateICmpSLT( written, llvm::ConstantInt::get( i64, 1 ) ),
+			  failed,
+			  wrote );
 
 			b.SetInsertPoint( wrote );
 			auto *after = b.CreateAdd( offset, written );
@@ -229,17 +261,20 @@ namespace daw::basically::ast {
 		};
 
 		/// add_wrapped, div_saturated, and so on, or empty for any other intrinsic
-		[[nodiscard]] std::optional<arithmetic_intrinsic_info> arithmetic_intrinsic( std::string_view name ) {
+		[[nodiscard]] std::optional<arithmetic_intrinsic_info>
+		arithmetic_intrinsic( std::string_view name ) {
 			using compile::ArithmeticOp;
 			using compile::OnOverflow;
-			constexpr std::pair<std::string_view, ArithmeticOp> ops[] = { { "add_", ArithmeticOp::Add },
-			                                                              { "sub_", ArithmeticOp::Subtract },
-			                                                              { "mul_", ArithmeticOp::Multiply },
-			                                                              { "div_", ArithmeticOp::Divide },
-			                                                              { "rem_", ArithmeticOp::Remainder } };
-			constexpr std::pair<std::string_view, OnOverflow> modes[] = { { "checked", OnOverflow::Trap },
-			                                                              { "wrapped", OnOverflow::Wrap },
-			                                                              { "saturated", OnOverflow::Saturate } };
+			constexpr std::pair<std::string_view, ArithmeticOp> ops[] = {
+			  { "add_", ArithmeticOp::Add },
+			  { "sub_", ArithmeticOp::Subtract },
+			  { "mul_", ArithmeticOp::Multiply },
+			  { "div_", ArithmeticOp::Divide },
+			  { "rem_", ArithmeticOp::Remainder } };
+			constexpr std::pair<std::string_view, OnOverflow> modes[] = {
+			  { "checked", OnOverflow::Trap },
+			  { "wrapped", OnOverflow::Wrap },
+			  { "saturated", OnOverflow::Saturate } };
 			for( auto const &[prefix, op] : ops ) {
 				if( not name.starts_with( prefix ) ) {
 					continue;
@@ -253,26 +288,36 @@ namespace daw::basically::ast {
 			return std::nullopt;
 		}
 
-		/// std.simd.swizzle: lane i is table[indices[i]] when indices[i] < lanes, else 0
-		[[nodiscard]] llvm::Value *swizzle_bytes( compile::generate_code_state &state,
-		                                          llvm::Value *table, llvm::Value *indices ) {
+		/// std.simd.swizzle: lane i is table[indices[i]] when indices[i] < lanes,
+		/// else 0
+		[[nodiscard]] llvm::Value *
+		swizzle_bytes( compile::generate_code_state &state, llvm::Value *table,
+		               llvm::Value *indices ) {
 			auto &b = state.builder;
 			auto *vec_ty = llvm::cast<llvm::FixedVectorType>( table->getType( ) );
 			unsigned const lanes = vec_ty->getNumElements( );
-			auto const arch = llvm::Triple( state.module->getTargetTriple( ) ).getArch( );
-			bool const is_x86 = arch == llvm::Triple::x86_64 or arch == llvm::Triple::x86;
+			auto const arch =
+			  llvm::Triple( state.module->getTargetTriple( ) ).getArch( );
+			bool const is_x86 =
+			  arch == llvm::Triple::x86_64 or arch == llvm::Triple::x86;
 			if( lanes == 16U ) {
 				if( is_x86 and state.has_ssse3 ) {
 					// pshufb zeroes when bit 7 is set; map any index >= 16 to >= 128
-					auto *oob = b.CreateICmpUGE( indices, llvm::ConstantInt::get( vec_ty, 16 ) );
+					auto *oob =
+					  b.CreateICmpUGE( indices, llvm::ConstantInt::get( vec_ty, 16 ) );
 					auto *mask = b.CreateOr( indices, b.CreateSExt( oob, vec_ty ) );
-					return b.CreateIntrinsic( llvm::Intrinsic::x86_ssse3_pshuf_b_128, { }, { table, mask } );
+					return b.CreateIntrinsic(
+					  llvm::Intrinsic::x86_ssse3_pshuf_b_128, { }, { table, mask } );
 				}
 				if( arch == llvm::Triple::aarch64 ) {
-					return b.CreateIntrinsic( llvm::Intrinsic::aarch64_neon_tbl1, { vec_ty }, { table, indices } );
+					return b.CreateIntrinsic( llvm::Intrinsic::aarch64_neon_tbl1,
+					                          { vec_ty },
+					                          { table, indices } );
 				}
-				if( ( arch == llvm::Triple::wasm32 or arch == llvm::Triple::wasm64 ) and state.has_simd128 ) {
-					return b.CreateIntrinsic( llvm::Intrinsic::wasm_swizzle, { }, { table, indices } );
+				if( ( arch == llvm::Triple::wasm32 or arch == llvm::Triple::wasm64 ) and
+				    state.has_simd128 ) {
+					return b.CreateIntrinsic(
+					  llvm::Intrinsic::wasm_swizzle, { }, { table, indices } );
 				}
 			}
 			if( lanes == 32U ) {
@@ -285,12 +330,18 @@ namespace daw::basically::ast {
 						return b.CreateShuffleVector( table, mask_arr );
 					};
 					auto *sixteen = llvm::ConstantInt::get( vec_ty, 16 );
-					auto *lo_mask = b.CreateOr( indices, b.CreateSExt( b.CreateICmpUGE( indices, sixteen ), vec_ty ) );
-					auto *lo_res = b.CreateIntrinsic( llvm::Intrinsic::x86_avx2_pshuf_b, { },
+					auto *lo_mask = b.CreateOr(
+					  indices,
+					  b.CreateSExt( b.CreateICmpUGE( indices, sixteen ), vec_ty ) );
+					auto *lo_res = b.CreateIntrinsic( llvm::Intrinsic::x86_avx2_pshuf_b,
+					                                  { },
 					                                  { broadcast16( 0 ), lo_mask } );
 					auto *hi_idx = b.CreateSub( indices, sixteen );
-					auto *hi_mask = b.CreateOr( hi_idx, b.CreateSExt( b.CreateICmpUGE( hi_idx, sixteen ), vec_ty ) );
-					auto *hi_res = b.CreateIntrinsic( llvm::Intrinsic::x86_avx2_pshuf_b, { },
+					auto *hi_mask = b.CreateOr(
+					  hi_idx,
+					  b.CreateSExt( b.CreateICmpUGE( hi_idx, sixteen ), vec_ty ) );
+					auto *hi_res = b.CreateIntrinsic( llvm::Intrinsic::x86_avx2_pshuf_b,
+					                                  { },
 					                                  { broadcast16( 16 ), hi_mask } );
 					return b.CreateOr( lo_res, hi_res );
 				}
@@ -307,8 +358,10 @@ namespace daw::basically::ast {
 					auto *t1 = b.CreateShuffleVector( table, m1 );
 					auto *i0 = b.CreateShuffleVector( indices, m0 );
 					auto *i1 = b.CreateShuffleVector( indices, m1 );
-					auto *r0 = b.CreateIntrinsic( llvm::Intrinsic::aarch64_neon_tbl2, { v16 }, { t0, t1, i0 } );
-					auto *r1 = b.CreateIntrinsic( llvm::Intrinsic::aarch64_neon_tbl2, { v16 }, { t0, t1, i1 } );
+					auto *r0 = b.CreateIntrinsic(
+					  llvm::Intrinsic::aarch64_neon_tbl2, { v16 }, { t0, t1, i0 } );
+					auto *r1 = b.CreateIntrinsic(
+					  llvm::Intrinsic::aarch64_neon_tbl2, { v16 }, { t0, t1, i1 } );
 					return b.CreateShuffleVector( r0, r1, cat );
 				}
 			}
@@ -326,10 +379,17 @@ namespace daw::basically::ast {
 					for( int q = 0; q < 4; ++q ) {
 						auto *shifted =
 						  q == 0 ? indices
-						         : b.CreateSub( indices, llvm::ConstantInt::get( vec_ty, static_cast<std::uint64_t>( q * 16 ) ) );
-						auto *mask = b.CreateOr( shifted, b.CreateSExt( b.CreateICmpUGE( shifted, sixteen ), vec_ty ) );
-						auto *part = b.CreateIntrinsic( llvm::Intrinsic::x86_avx512_pshuf_b_512, { },
-						                                { broadcast16( q * 16 ), mask } );
+						         : b.CreateSub(
+						             indices,
+						             llvm::ConstantInt::get(
+						               vec_ty, static_cast<std::uint64_t>( q * 16 ) ) );
+						auto *mask = b.CreateOr(
+						  shifted,
+						  b.CreateSExt( b.CreateICmpUGE( shifted, sixteen ), vec_ty ) );
+						auto *part =
+						  b.CreateIntrinsic( llvm::Intrinsic::x86_avx512_pshuf_b_512,
+						                     { },
+						                     { broadcast16( q * 16 ), mask } );
 						acc = acc ? b.CreateOr( acc, part ) : part;
 					}
 					return acc;
@@ -349,8 +409,10 @@ namespace daw::basically::ast {
 					auto *t3 = slice16( table, 48 );
 					llvm::Value *r[4];
 					for( int q = 0; q < 4; ++q ) {
-						r[q] = b.CreateIntrinsic( llvm::Intrinsic::aarch64_neon_tbl4, { v16 },
-						                          { t0, t1, t2, t3, slice16( indices, q * 16 ) } );
+						r[q] = b.CreateIntrinsic(
+						  llvm::Intrinsic::aarch64_neon_tbl4,
+						  { v16 },
+						  { t0, t1, t2, t3, slice16( indices, q * 16 ) } );
 					}
 					int cat32[32], cat64[64];
 					for( int i = 0; i < 32; ++i ) {
@@ -377,31 +439,44 @@ namespace daw::basically::ast {
 				auto *in_range = b.CreateICmpULT( idx, limit );
 				auto *clamped = b.CreateSelect( in_range, idx, zero_i8 );
 				auto *ptr = b.CreateInBoundsGEP(
-				  arr_ty, slot, { b.getInt32( 0 ), b.CreateZExt( clamped, b.getInt32Ty( ) ) } );
-				auto *val = b.CreateSelect( in_range, b.CreateLoad( i8, ptr ), zero_i8 );
+				  arr_ty,
+				  slot,
+				  { b.getInt32( 0 ), b.CreateZExt( clamped, b.getInt32Ty( ) ) } );
+				auto *val =
+				  b.CreateSelect( in_range, b.CreateLoad( i8, ptr ), zero_i8 );
 				result = b.CreateInsertElement( result, val, i );
 			}
 			return result;
 		}
 
-		/// std.simd.lookup16: lane i is table16[indices[i] & 0x0F], for 16, 32 or 64 lanes
-		[[nodiscard]] llvm::Value *lookup16_bytes( compile::generate_code_state &state,
-		                                           llvm::Value *table16, llvm::Value *indices ) {
+		/// std.simd.lookup16: lane i is table16[indices[i] & 0x0F], for 16, 32 or
+		/// 64 lanes
+		[[nodiscard]] llvm::Value *
+		lookup16_bytes( compile::generate_code_state &state, llvm::Value *table16,
+		                llvm::Value *indices ) {
 			auto &b = state.builder;
 			auto *idx_ty = llvm::cast<llvm::FixedVectorType>( indices->getType( ) );
 			unsigned const lanes = idx_ty->getNumElements( );
-			auto *masked = b.CreateAnd( indices, llvm::ConstantInt::get( idx_ty, 0x0F ) );
-			auto const arch = llvm::Triple( state.module->getTargetTriple( ) ).getArch( );
-			bool const is_x86 = arch == llvm::Triple::x86_64 or arch == llvm::Triple::x86;
+			auto *masked =
+			  b.CreateAnd( indices, llvm::ConstantInt::get( idx_ty, 0x0F ) );
+			auto const arch =
+			  llvm::Triple( state.module->getTargetTriple( ) ).getArch( );
+			bool const is_x86 =
+			  arch == llvm::Triple::x86_64 or arch == llvm::Triple::x86;
 			if( lanes == 16U ) {
 				if( is_x86 and state.has_ssse3 ) {
-					return b.CreateIntrinsic( llvm::Intrinsic::x86_ssse3_pshuf_b_128, { }, { table16, masked } );
+					return b.CreateIntrinsic(
+					  llvm::Intrinsic::x86_ssse3_pshuf_b_128, { }, { table16, masked } );
 				}
 				if( arch == llvm::Triple::aarch64 ) {
-					return b.CreateIntrinsic( llvm::Intrinsic::aarch64_neon_tbl1, { idx_ty }, { table16, masked } );
+					return b.CreateIntrinsic( llvm::Intrinsic::aarch64_neon_tbl1,
+					                          { idx_ty },
+					                          { table16, masked } );
 				}
-				if( ( arch == llvm::Triple::wasm32 or arch == llvm::Triple::wasm64 ) and state.has_simd128 ) {
-					return b.CreateIntrinsic( llvm::Intrinsic::wasm_swizzle, { }, { table16, masked } );
+				if( ( arch == llvm::Triple::wasm32 or arch == llvm::Triple::wasm64 ) and
+				    state.has_simd128 ) {
+					return b.CreateIntrinsic(
+					  llvm::Intrinsic::wasm_swizzle, { }, { table16, masked } );
 				}
 			}
 			if( lanes == 32U and is_x86 and state.has_avx2 ) {
@@ -410,7 +485,8 @@ namespace daw::basically::ast {
 					rep[i] = i & 15;
 				}
 				auto *tbl32 = b.CreateShuffleVector( table16, rep );
-				return b.CreateIntrinsic( llvm::Intrinsic::x86_avx2_pshuf_b, { }, { tbl32, masked } );
+				return b.CreateIntrinsic(
+				  llvm::Intrinsic::x86_avx2_pshuf_b, { }, { tbl32, masked } );
 			}
 			if( lanes == 64U and is_x86 and state.has_avx512bw ) {
 				int rep[64];
@@ -418,9 +494,11 @@ namespace daw::basically::ast {
 					rep[i] = i & 15;
 				}
 				auto *tbl64 = b.CreateShuffleVector( table16, rep );
-				return b.CreateIntrinsic( llvm::Intrinsic::x86_avx512_pshuf_b_512, { }, { tbl64, masked } );
+				return b.CreateIntrinsic(
+				  llvm::Intrinsic::x86_avx512_pshuf_b_512, { }, { tbl64, masked } );
 			}
-			// Split into 16-byte chunks so NEON, SSE4.2/SSSE3, and Wasm all use 16B hardware lookup
+			// Split into 16-byte chunks so NEON, SSE4.2/SSSE3, and Wasm all use 16B
+			// hardware lookup
 			if( lanes > 16U ) {
 				auto slice16 = [&]( int base ) {
 					int m[16];
@@ -432,7 +510,8 @@ namespace daw::basically::ast {
 				unsigned const chunks = lanes / 16U;
 				llvm::Value *parts[4];
 				for( unsigned q = 0; q < chunks; ++q ) {
-					parts[q] = lookup16_bytes( state, table16, slice16( static_cast<int>( q * 16U ) ) );
+					parts[q] = lookup16_bytes(
+					  state, table16, slice16( static_cast<int>( q * 16U ) ) );
 				}
 				int cat32[32];
 				for( int i = 0; i < 32; ++i ) {
@@ -458,21 +537,27 @@ namespace daw::basically::ast {
 			for( unsigned i = 0; i < 16U; ++i ) {
 				auto *idx = b.CreateExtractElement( masked, i );
 				auto *ptr = b.CreateInBoundsGEP(
-				  arr_ty, slot, { b.getInt32( 0 ), b.CreateZExt( idx, b.getInt32Ty( ) ) } );
+				  arr_ty,
+				  slot,
+				  { b.getInt32( 0 ), b.CreateZExt( idx, b.getInt32Ty( ) ) } );
 				result = b.CreateInsertElement( result, b.CreateLoad( i8, ptr ), i );
 			}
 			return result;
 		}
 
 		/// std.math.reciprocal_sqrt_estimate of a Float32 or a vector of them
-		[[nodiscard]] llvm::Value *reciprocal_sqrt_estimate( compile::generate_code_state &state,
-		                                                     llvm::Value *value ) {
+		[[nodiscard]] llvm::Value *
+		reciprocal_sqrt_estimate( compile::generate_code_state &state,
+		                          llvm::Value *value ) {
 			auto &b = state.builder;
-			auto const arch = llvm::Triple( state.module->getTargetTriple( ) ).getArch( );
+			auto const arch =
+			  llvm::Triple( state.module->getTargetTriple( ) ).getArch( );
 			bool const is_x86 = arch == llvm::Triple::x86_64;
 			if( not is_x86 and arch != llvm::Triple::aarch64 ) {
-				auto *root = b.CreateIntrinsic( llvm::Intrinsic::sqrt, { value->getType( ) }, { value } );
-				return b.CreateFDiv( llvm::ConstantFP::get( value->getType( ), 1.0 ), root );
+				auto *root = b.CreateIntrinsic(
+				  llvm::Intrinsic::sqrt, { value->getType( ) }, { value } );
+				return b.CreateFDiv( llvm::ConstantFP::get( value->getType( ), 1.0 ),
+				                     root );
 			}
 			auto *vector = llvm::dyn_cast<llvm::FixedVectorType>( value->getType( ) );
 			unsigned const lanes = vector ? vector->getNumElements( ) : 1U;
@@ -481,9 +566,11 @@ namespace daw::basically::ast {
 			auto *part_type = llvm::FixedVectorType::get( b.getFloatTy( ), width );
 			auto estimate = [&]( llvm::Value *part ) -> llvm::Value * {
 				if( not is_x86 ) {
-					return b.CreateIntrinsic( llvm::Intrinsic::aarch64_neon_frsqrte, { part_type }, { part } );
+					return b.CreateIntrinsic(
+					  llvm::Intrinsic::aarch64_neon_frsqrte, { part_type }, { part } );
 				}
-				auto const id = width == 8U ? llvm::Intrinsic::x86_avx_rsqrt_ps_256 : llvm::Intrinsic::x86_sse_rsqrt_ps;
+				auto const id = width == 8U ? llvm::Intrinsic::x86_avx_rsqrt_ps_256
+				                            : llvm::Intrinsic::x86_sse_rsqrt_ps;
 				return b.CreateIntrinsic( id, { }, { part } );
 			};
 			if( lanes == width ) {
@@ -502,7 +589,8 @@ namespace daw::basically::ast {
 				}
 				llvm::Value *result = llvm::PoisonValue::get( vector );
 				for( unsigned n = 0; n < lanes; ++n ) {
-					result = b.CreateInsertElement( result, b.CreateExtractElement( part, n ), n );
+					result = b.CreateInsertElement(
+					  result, b.CreateExtractElement( part, n ), n );
 				}
 				return result;
 			}
@@ -515,7 +603,8 @@ namespace daw::basically::ast {
 				}
 				auto *part = estimate( b.CreateShuffleVector( value, mask ) );
 				for( unsigned n = 0; n < width; ++n ) {
-					result = b.CreateInsertElement( result, b.CreateExtractElement( part, n ), first + n );
+					result = b.CreateInsertElement(
+					  result, b.CreateExtractElement( part, n ), first + n );
 				}
 			}
 			return result;
@@ -524,18 +613,22 @@ namespace daw::basically::ast {
 		/// The math and vector intrinsics, on numbers or on each lane of vectors.
 		/// Returns false for any other intrinsic
 		[[nodiscard]] bool generate_math( compile::generate_code_state &state,
-		                                  ASTNodeStatementFunction const &f, llvm::Function &func ) {
+		                                  ASTNodeStatementFunction const &f,
+		                                  llvm::Function &func ) {
 			auto &b = state.builder;
 			auto const &name = f.intrinsic;
 			auto const t = f.params.empty( ) ? nullptr : f.params[0]->checked_type;
-			auto arg = [&]( unsigned n ) -> llvm::Value * { return func.getArg( n ); };
+			auto arg = [&]( unsigned n ) -> llvm::Value * {
+				return func.getArg( n );
+			};
 			auto give = [&]( llvm::Value *v ) {
 				b.CreateRet( v );
 				return true;
 			};
-			auto intrinsic = [&]( llvm::Intrinsic::ID id, std::vector<llvm::Value *> args ) {
-				return give( b.CreateIntrinsic( id, { args[0]->getType( ) }, args ) );
-			};
+			auto intrinsic =
+			  [&]( llvm::Intrinsic::ID id, std::vector<llvm::Value *> args ) {
+				  return give( b.CreateIntrinsic( id, { args[0]->getType( ) }, args ) );
+			  };
 			bool const is_float = t and check::lane_is_float( t );
 			bool const is_signed = t and check::lane_is_signed( t );
 			if( name == "lanes" ) {
@@ -544,12 +637,15 @@ namespace daw::basically::ast {
 			if( name == "reduce_add" or name == "reduce_mul" ) {
 				auto *v = arg( 0 );
 				if( not is_float ) {
-					return give( name == "reduce_add" ? b.CreateAddReduce( v ) : b.CreateMulReduce( v ) );
+					return give( name == "reduce_add" ? b.CreateAddReduce( v )
+					                                  : b.CreateMulReduce( v ) );
 				}
-				auto *lane = llvm::cast<llvm::FixedVectorType>( v->getType( ) )->getElementType( );
-				auto *reduced = name == "reduce_add"
-				                  ? b.CreateFAddReduce( llvm::ConstantFP::getNegativeZero( lane ), v )
-				                  : b.CreateFMulReduce( llvm::ConstantFP::get( lane, 1.0 ), v );
+				auto *lane =
+				  llvm::cast<llvm::FixedVectorType>( v->getType( ) )->getElementType( );
+				auto *reduced =
+				  name == "reduce_add"
+				    ? b.CreateFAddReduce( llvm::ConstantFP::getNegativeZero( lane ), v )
+				    : b.CreateFMulReduce( llvm::ConstantFP::get( lane, 1.0 ), v );
 				// In whatever order suits the target
 				llvm::cast<llvm::Instruction>( reduced )->setHasAllowReassoc( true );
 				return give( reduced );
@@ -558,44 +654,60 @@ namespace daw::basically::ast {
 				auto *v = arg( 0 );
 				if( is_float ) {
 					// NaN when any lane is NaN
-					return give( name == "reduce_min" ? b.CreateFPMinimumReduce( v ) : b.CreateFPMaximumReduce( v ) );
+					return give( name == "reduce_min" ? b.CreateFPMinimumReduce( v )
+					                                  : b.CreateFPMaximumReduce( v ) );
 				}
-				return give( name == "reduce_min" ? b.CreateIntMinReduce( v, is_signed )
-				                                  : b.CreateIntMaxReduce( v, is_signed ) );
+				return give( name == "reduce_min"
+				               ? b.CreateIntMinReduce( v, is_signed )
+				               : b.CreateIntMaxReduce( v, is_signed ) );
 			}
 			if( name == "min" or name == "max" ) {
 				bool const is_min = name == "min";
-				auto const id = is_float  ? ( is_min ? llvm::Intrinsic::minimum : llvm::Intrinsic::maximum )
-				                : is_signed ? ( is_min ? llvm::Intrinsic::smin : llvm::Intrinsic::smax )
-				                            : ( is_min ? llvm::Intrinsic::umin : llvm::Intrinsic::umax );
+				auto const id =
+				  is_float
+				    ? ( is_min ? llvm::Intrinsic::minimum : llvm::Intrinsic::maximum )
+				  : is_signed
+				    ? ( is_min ? llvm::Intrinsic::smin : llvm::Intrinsic::smax )
+				    : ( is_min ? llvm::Intrinsic::umin : llvm::Intrinsic::umax );
 				return intrinsic( id, { arg( 0 ), arg( 1 ) } );
 			}
 			if( auto const known = arithmetic_intrinsic( name ); known ) {
-				return give( state.integer_arithmetic( known->op, known->mode, t, arg( 0 ), arg( 1 ) ) );
+				return give( state.integer_arithmetic(
+				  known->op, known->mode, t, arg( 0 ), arg( 1 ) ) );
 			}
 			if( name == "count_ones" ) {
-				return give( b.CreateZExtOrTrunc( b.CreateUnaryIntrinsic( llvm::Intrinsic::ctpop, arg( 0 ) ), func.getReturnType( ) ) );
+				return give( b.CreateZExtOrTrunc(
+				  b.CreateUnaryIntrinsic( llvm::Intrinsic::ctpop, arg( 0 ) ),
+				  func.getReturnType( ) ) );
 			}
 			if( name == "count_leading_zeros" or name == "count_trailing_zeros" ) {
 				// The width for a 0
-				auto const id = name == "count_leading_zeros" ? llvm::Intrinsic::ctlz : llvm::Intrinsic::cttz;
-				return give( b.CreateZExtOrTrunc( b.CreateBinaryIntrinsic( id, arg( 0 ), b.getFalse( ) ), func.getReturnType( ) ) );
+				auto const id = name == "count_leading_zeros" ? llvm::Intrinsic::ctlz
+				                                              : llvm::Intrinsic::cttz;
+				return give( b.CreateZExtOrTrunc(
+				  b.CreateBinaryIntrinsic( id, arg( 0 ), b.getFalse( ) ),
+				  func.getReturnType( ) ) );
 			}
 			if( name == "reverse_bits" ) {
 				return intrinsic( llvm::Intrinsic::bitreverse, { arg( 0 ) } );
 			}
 			if( name == "swap_bytes" ) {
-				return arg( 0 )->getType( )->getScalarType( )->isIntegerTy( 8 ) ? give( arg( 0 ) ) : intrinsic( llvm::Intrinsic::bswap, { arg( 0 ) } );
+				return arg( 0 )->getType( )->getScalarType( )->isIntegerTy( 8 )
+				         ? give( arg( 0 ) )
+				         : intrinsic( llvm::Intrinsic::bswap, { arg( 0 ) } );
 			}
 			if( name == "as_unsigned" or name == "as_signed" ) {
 				return give( arg( 0 ) );
 			}
-			// How far to move the bits, of the value's type.  A vector's lanes can each
-			// have their own
+			// How far to move the bits, of the value's type.  A vector's lanes can
+			// each have their own
 			auto count_for = [&]( llvm::Value *value ) {
 				auto *type = value->getType( );
-				auto *count = b.CreateSExtOrTrunc( arg( 1 ), arg( 1 )->getType( )->isVectorTy( ) ? type : type->getScalarType( ) );
-				if( auto *vector = llvm::dyn_cast<llvm::FixedVectorType>( type ); vector and not count->getType( )->isVectorTy( ) ) {
+				auto *count = b.CreateSExtOrTrunc(
+				  arg( 1 ),
+				  arg( 1 )->getType( )->isVectorTy( ) ? type : type->getScalarType( ) );
+				if( auto *vector = llvm::dyn_cast<llvm::FixedVectorType>( type );
+				    vector and not count->getType( )->isVectorTy( ) ) {
 					return b.CreateVectorSplat( vector->getNumElements( ), count );
 				}
 				return count;
@@ -603,21 +715,25 @@ namespace daw::basically::ast {
 			if( name == "rotate_left" or name == "rotate_right" ) {
 				// A funnel shift takes the count modulo the width, a power of 2
 				auto *count = count_for( arg( 0 ) );
-				return intrinsic( name == "rotate_left" ? llvm::Intrinsic::fshl : llvm::Intrinsic::fshr,
+				return intrinsic( name == "rotate_left" ? llvm::Intrinsic::fshl
+				                                        : llvm::Intrinsic::fshr,
 				                  { arg( 0 ), arg( 0 ), count } );
 			}
 			if( name == "shl_wrapped" or name == "shr_wrapped" ) {
 				auto *type = arg( 0 )->getType( );
-				auto *count = b.CreateAnd( count_for( arg( 0 ) ),
-				                           llvm::ConstantInt::get( type, type->getScalarSizeInBits( ) - 1U ) );
+				auto *count = b.CreateAnd(
+				  count_for( arg( 0 ) ),
+				  llvm::ConstantInt::get( type, type->getScalarSizeInBits( ) - 1U ) );
 				return give( name == "shl_wrapped" ? b.CreateShl( arg( 0 ), count )
 				             : is_signed           ? b.CreateAShr( arg( 0 ), count )
 				                                   : b.CreateLShr( arg( 0 ), count ) );
 			}
 			if( name == "keep_bits" ) {
 				auto *type = state.llvm_type( f.params[1]->checked_type );
-				auto *from = b.CreateLoad( state.llvm_type( t ), state.storage.at( f.params[0].get( ) ) );
-				b.CreateStore( b.CreateIntCast( from, type, is_signed ), state.storage.at( f.params[1].get( ) ) );
+				auto *from = b.CreateLoad( state.llvm_type( t ),
+				                           state.storage.at( f.params[0].get( ) ) );
+				b.CreateStore( b.CreateIntCast( from, type, is_signed ),
+				               state.storage.at( f.params[1].get( ) ) );
 				b.CreateRetVoid( );
 				return true;
 			}
@@ -667,13 +783,15 @@ namespace daw::basically::ast {
 				return give( b.CreateFDiv( arg( 0 ), arg( 1 ) ) );
 			}
 			if( name == "multiply_add" ) {
-				return intrinsic( llvm::Intrinsic::fma, { arg( 0 ), arg( 1 ), arg( 2 ) } );
+				return intrinsic( llvm::Intrinsic::fma,
+				                  { arg( 0 ), arg( 1 ), arg( 2 ) } );
 			}
 			if( name == "select" ) {
 				auto *sel = b.CreateSelect( arg( 0 ), arg( 1 ), arg( 2 ) );
 				if( auto *inst = llvm::dyn_cast<llvm::Instruction>( sel );
 				    inst and not sel->getType( )->isVectorTy( ) ) {
-					inst->setMetadata( llvm::LLVMContext::MD_unpredictable, llvm::MDNode::get( state.ctx, { } ) );
+					inst->setMetadata( llvm::LLVMContext::MD_unpredictable,
+					                   llvm::MDNode::get( state.ctx, { } ) );
 				}
 				return give( sel );
 			}
@@ -685,15 +803,18 @@ namespace daw::basically::ast {
 			}
 			if( name == "bits" ) {
 				auto *mask = arg( 0 );
-				auto const lanes = llvm::cast<llvm::FixedVectorType>( mask->getType( ) )->getNumElements( );
+				auto const lanes = llvm::cast<llvm::FixedVectorType>( mask->getType( ) )
+				                     ->getNumElements( );
 				if( state.module->getDataLayout( ).isBigEndian( ) ) {
 					// Lane 0 would be the highest bit
 					mask = b.CreateVectorReverse( mask );
 				}
-				return give( b.CreateZExt( b.CreateBitCast( mask, b.getIntNTy( lanes ) ), b.getInt64Ty( ) ) );
+				return give( b.CreateZExt(
+				  b.CreateBitCast( mask, b.getIntNTy( lanes ) ), b.getInt64Ty( ) ) );
 			}
 			if( name == "from_bits" ) {
-				auto *mask_ty = llvm::cast<llvm::FixedVectorType>( state.llvm_type( f.checked_result_type ) );
+				auto *mask_ty = llvm::cast<llvm::FixedVectorType>(
+				  state.llvm_type( f.checked_result_type ) );
 				auto const lanes = mask_ty->getNumElements( );
 				auto *truncated = b.CreateTrunc( arg( 0 ), b.getIntNTy( lanes ) );
 				llvm::Value *mask = b.CreateBitCast( truncated, mask_ty );
@@ -703,28 +824,45 @@ namespace daw::basically::ast {
 				return give( mask );
 			}
 			if( name == "pack_bits" ) {
-				auto const arch = llvm::Triple( state.module->getTargetTriple( ) ).getArch( );
+				auto const arch =
+				  llvm::Triple( state.module->getTargetTriple( ) ).getArch( );
 				if( f.params.size( ) == 4 and arch == llvm::Triple::aarch64 ) {
-					// 4-way NEON vpaddq_u8 reduction: ~1/4 the instructions of 4 separate bitmasks
+					// 4-way NEON vpaddq_u8 reduction: ~1/4 the instructions of 4 separate
+					// bitmasks
 					auto *v16i8 = llvm::FixedVectorType::get( b.getInt8Ty( ), 16 );
-					llvm::Constant *w_elems[16] = {
-					  b.getInt8( 0x01 ), b.getInt8( 0x02 ), b.getInt8( 0x04 ), b.getInt8( 0x08 ),
-					  b.getInt8( 0x10 ), b.getInt8( 0x20 ), b.getInt8( 0x40 ), b.getInt8( 0x80 ),
-					  b.getInt8( 0x01 ), b.getInt8( 0x02 ), b.getInt8( 0x04 ), b.getInt8( 0x08 ),
-					  b.getInt8( 0x10 ), b.getInt8( 0x20 ), b.getInt8( 0x40 ), b.getInt8( 0x80 ) };
+					llvm::Constant *w_elems[16] = { b.getInt8( 0x01 ),
+					                                b.getInt8( 0x02 ),
+					                                b.getInt8( 0x04 ),
+					                                b.getInt8( 0x08 ),
+					                                b.getInt8( 0x10 ),
+					                                b.getInt8( 0x20 ),
+					                                b.getInt8( 0x40 ),
+					                                b.getInt8( 0x80 ),
+					                                b.getInt8( 0x01 ),
+					                                b.getInt8( 0x02 ),
+					                                b.getInt8( 0x04 ),
+					                                b.getInt8( 0x08 ),
+					                                b.getInt8( 0x10 ),
+					                                b.getInt8( 0x20 ),
+					                                b.getInt8( 0x40 ),
+					                                b.getInt8( 0x80 ) };
 					auto *weights = llvm::ConstantVector::get( w_elems );
 					auto masked_w = [&]( unsigned i ) {
 						return b.CreateAnd( b.CreateSExt( arg( i ), v16i8 ), weights );
 					};
-					auto *s01 = b.CreateIntrinsic( llvm::Intrinsic::aarch64_neon_addp, { v16i8 },
+					auto *s01 = b.CreateIntrinsic( llvm::Intrinsic::aarch64_neon_addp,
+					                               { v16i8 },
 					                               { masked_w( 0 ), masked_w( 1 ) } );
-					auto *s23 = b.CreateIntrinsic( llvm::Intrinsic::aarch64_neon_addp, { v16i8 },
+					auto *s23 = b.CreateIntrinsic( llvm::Intrinsic::aarch64_neon_addp,
+					                               { v16i8 },
 					                               { masked_w( 2 ), masked_w( 3 ) } );
-					auto *s0123 = b.CreateIntrinsic( llvm::Intrinsic::aarch64_neon_addp, { v16i8 }, { s01, s23 } );
-					auto *final_v = b.CreateIntrinsic( llvm::Intrinsic::aarch64_neon_addp, { v16i8 },
-					                                   { s0123, s0123 } );
+					auto *s0123 = b.CreateIntrinsic(
+					  llvm::Intrinsic::aarch64_neon_addp, { v16i8 }, { s01, s23 } );
+					auto *final_v = b.CreateIntrinsic(
+					  llvm::Intrinsic::aarch64_neon_addp, { v16i8 }, { s0123, s0123 } );
 					auto *v2i64 = llvm::FixedVectorType::get( b.getInt64Ty( ), 2 );
-					return give( b.CreateExtractElement( b.CreateBitCast( final_v, v2i64 ), b.getInt32( 0 ) ) );
+					return give( b.CreateExtractElement(
+					  b.CreateBitCast( final_v, v2i64 ), b.getInt32( 0 ) ) );
 				}
 				llvm::Value *combined = nullptr;
 				int cat64[64];
@@ -750,7 +888,8 @@ namespace daw::basically::ast {
 			if( name == "is_zero" ) {
 				auto *v = arg( 0 );
 				auto *reduced = b.CreateOrReduce( v );
-				return give( b.CreateICmpEQ( reduced, llvm::ConstantInt::get( reduced->getType( ), 0 ) ) );
+				return give( b.CreateICmpEQ(
+				  reduced, llvm::ConstantInt::get( reduced->getType( ), 0 ) ) );
 			}
 			if( name == "swizzle" ) {
 				return give( swizzle_bytes( state, arg( 0 ), arg( 1 ) ) );
@@ -763,12 +902,15 @@ namespace daw::basically::ast {
 				auto *b_val = arg( 1 );
 				auto *vec_ty = llvm::cast<llvm::FixedVectorType>( a->getType( ) );
 				auto const lane_bits = vec_ty->getElementType( )->getIntegerBitWidth( );
-				auto *wide_ty =
-				  llvm::FixedVectorType::get( b.getIntNTy( lane_bits * 2U ), vec_ty->getNumElements( ) );
-				auto *ea = is_signed ? b.CreateSExt( a, wide_ty ) : b.CreateZExt( a, wide_ty );
-				auto *eb = is_signed ? b.CreateSExt( b_val, wide_ty ) : b.CreateZExt( b_val, wide_ty );
+				auto *wide_ty = llvm::FixedVectorType::get(
+				  b.getIntNTy( lane_bits * 2U ), vec_ty->getNumElements( ) );
+				auto *ea =
+				  is_signed ? b.CreateSExt( a, wide_ty ) : b.CreateZExt( a, wide_ty );
+				auto *eb = is_signed ? b.CreateSExt( b_val, wide_ty )
+				                     : b.CreateZExt( b_val, wide_ty );
 				auto *prod = b.CreateMul( ea, eb );
-				auto *shifted = b.CreateLShr( prod, llvm::ConstantInt::get( wide_ty, lane_bits ) );
+				auto *shifted =
+				  b.CreateLShr( prod, llvm::ConstantInt::get( wide_ty, lane_bits ) );
 				return give( b.CreateTrunc( shifted, vec_ty ) );
 			}
 			if( name == "mul_add_pairs" ) {
@@ -776,14 +918,18 @@ namespace daw::basically::ast {
 				auto *w = arg( 1 );
 				auto *in_ty = llvm::cast<llvm::FixedVectorType>( v->getType( ) );
 				auto const in_lanes = in_ty->getNumElements( );
-				auto const arch = llvm::Triple( state.module->getTargetTriple( ) ).getArch( );
-				bool const is_x86 = arch == llvm::Triple::x86_64 or arch == llvm::Triple::x86;
+				auto const arch =
+				  llvm::Triple( state.module->getTargetTriple( ) ).getArch( );
+				bool const is_x86 =
+				  arch == llvm::Triple::x86_64 or arch == llvm::Triple::x86;
 				if( in_lanes == 16U ) {
 					if( is_x86 and state.has_ssse3 ) {
-						return give( b.CreateIntrinsic( llvm::Intrinsic::x86_ssse3_pmadd_ub_sw_128, { }, { v, w } ) );
+						return give( b.CreateIntrinsic(
+						  llvm::Intrinsic::x86_ssse3_pmadd_ub_sw_128, { }, { v, w } ) );
 					}
 					auto *w16 = llvm::FixedVectorType::get( b.getInt16Ty( ), 16 );
-					auto *prod = b.CreateMul( b.CreateZExt( v, w16 ), b.CreateZExt( w, w16 ) );
+					auto *prod =
+					  b.CreateMul( b.CreateZExt( v, w16 ), b.CreateZExt( w, w16 ) );
 					int evens[8] = { 0, 2, 4, 6, 8, 10, 12, 14 };
 					int odds[8] = { 1, 3, 5, 7, 9, 11, 13, 15 };
 					return give( b.CreateAdd( b.CreateShuffleVector( prod, evens ),
@@ -791,11 +937,14 @@ namespace daw::basically::ast {
 				}
 				// 8 x i16 -> 4 x i32
 				if( arch == llvm::Triple::x86_64 ) {
-					return give( b.CreateIntrinsic( llvm::Intrinsic::x86_sse2_pmadd_wd, { }, { v, w } ) );
+					return give( b.CreateIntrinsic(
+					  llvm::Intrinsic::x86_sse2_pmadd_wd, { }, { v, w } ) );
 				}
 				auto *w32 = llvm::FixedVectorType::get( b.getInt32Ty( ), 8 );
-				auto *ext_v = is_signed ? b.CreateSExt( v, w32 ) : b.CreateZExt( v, w32 );
-				auto *ext_w = is_signed ? b.CreateSExt( w, w32 ) : b.CreateZExt( w, w32 );
+				auto *ext_v =
+				  is_signed ? b.CreateSExt( v, w32 ) : b.CreateZExt( v, w32 );
+				auto *ext_w =
+				  is_signed ? b.CreateSExt( w, w32 ) : b.CreateZExt( w, w32 );
 				auto *prod = b.CreateMul( ext_v, ext_w );
 				int evens[4] = { 0, 2, 4, 6 };
 				int odds[4] = { 1, 3, 5, 7 };
@@ -808,7 +957,8 @@ namespace daw::basically::ast {
 				auto *in_ty = llvm::cast<llvm::FixedVectorType>( a->getType( ) );
 				auto const in_lanes = in_ty->getNumElements( );
 				auto const out_lanes = in_lanes * 2U;
-				auto *out_ty = llvm::cast<llvm::FixedVectorType>( state.llvm_type( f.checked_result_type ) );
+				auto *out_ty = llvm::cast<llvm::FixedVectorType>(
+				  state.llvm_type( f.checked_result_type ) );
 				auto const out_bits = out_ty->getElementType( )->getIntegerBitWidth( );
 				llvm::SmallVector<int, 16> cat;
 				for( unsigned i = 0; i < out_lanes; ++i ) {
@@ -821,45 +971,64 @@ namespace daw::basically::ast {
 					auto const lo_bound = -( std::int64_t{ 1 } << ( out_bits - 1U ) );
 					auto const hi_bound = ( std::int64_t{ 1 } << ( out_bits - 1U ) ) - 1;
 					clamped = b.CreateIntrinsic(
-					  llvm::Intrinsic::smax, { wide_ty },
-					  { b.CreateIntrinsic( llvm::Intrinsic::smin, { wide_ty },
-					                       { wide, llvm::ConstantInt::getSigned( wide_ty, hi_bound ) } ),
+					  llvm::Intrinsic::smax,
+					  { wide_ty },
+					  { b.CreateIntrinsic(
+					      llvm::Intrinsic::smin,
+					      { wide_ty },
+					      { wide, llvm::ConstantInt::getSigned( wide_ty, hi_bound ) } ),
 					    llvm::ConstantInt::getSigned( wide_ty, lo_bound ) } );
 				} else {
 					auto const hi_bound = ( std::uint64_t{ 1 } << out_bits ) - 1U;
-					clamped = b.CreateIntrinsic( llvm::Intrinsic::umin, { wide_ty },
-					                             { wide, llvm::ConstantInt::get( wide_ty, hi_bound ) } );
+					clamped = b.CreateIntrinsic(
+					  llvm::Intrinsic::umin,
+					  { wide_ty },
+					  { wide, llvm::ConstantInt::get( wide_ty, hi_bound ) } );
 				}
 				return give( b.CreateTrunc( clamped, out_ty ) );
 			}
 			if( name == "store" ) {
 				auto const array_t = f.params[1]->checked_type;
-				auto *vec_val = b.CreateLoad( state.llvm_type( f.params[0]->checked_type ),
-				                              state.storage.at( f.params[0].get( ) ) );
-				auto *idx_val = b.CreateLoad( b.getInt64Ty( ), state.storage.at( f.params[2].get( ) ) );
-				state.store_lanes( array_t, state.storage.at( f.params[1].get( ) ), idx_val, vec_val );
+				auto *vec_val =
+				  b.CreateLoad( state.llvm_type( f.params[0]->checked_type ),
+				                state.storage.at( f.params[0].get( ) ) );
+				auto *idx_val = b.CreateLoad( b.getInt64Ty( ),
+				                              state.storage.at( f.params[2].get( ) ) );
+				state.store_lanes(
+				  array_t, state.storage.at( f.params[1].get( ) ), idx_val, vec_val );
 				b.CreateRetVoid( );
 				return true;
 			}
 			if( name == "load_partial" ) {
 				auto const src_t = f.params[0]->checked_type;
-				auto *vec_ty = llvm::cast<llvm::FixedVectorType>( state.llvm_type( f.checked_result_type ) );
-				auto *idx_val = b.CreateLoad( b.getInt64Ty( ), state.storage.at( f.params[1].get( ) ) );
-				auto *cnt_val = b.CreateLoad( b.getInt64Ty( ), state.storage.at( f.params[2].get( ) ) );
-				return give( state.load_partial_lanes( src_t, state.storage.at( f.params[0].get( ) ), idx_val,
-				                                       cnt_val, vec_ty ) );
+				auto *vec_ty = llvm::cast<llvm::FixedVectorType>(
+				  state.llvm_type( f.checked_result_type ) );
+				auto *idx_val = b.CreateLoad( b.getInt64Ty( ),
+				                              state.storage.at( f.params[1].get( ) ) );
+				auto *cnt_val = b.CreateLoad( b.getInt64Ty( ),
+				                              state.storage.at( f.params[2].get( ) ) );
+				return give(
+				  state.load_partial_lanes( src_t,
+				                            state.storage.at( f.params[0].get( ) ),
+				                            idx_val,
+				                            cnt_val,
+				                            vec_ty ) );
 			}
 			if( name == "load_low" ) {
 				auto const src_t = f.params[0]->checked_type;
-				auto *vec_ty = llvm::cast<llvm::FixedVectorType>( state.llvm_type( f.checked_result_type ) );
-				auto *idx_val = b.CreateLoad( b.getInt64Ty( ), state.storage.at( f.params[1].get( ) ) );
-				return give( state.load_low_lanes( src_t, state.storage.at( f.params[0].get( ) ), idx_val, vec_ty ) );
+				auto *vec_ty = llvm::cast<llvm::FixedVectorType>(
+				  state.llvm_type( f.checked_result_type ) );
+				auto *idx_val = b.CreateLoad( b.getInt64Ty( ),
+				                              state.storage.at( f.params[1].get( ) ) );
+				return give( state.load_low_lanes(
+				  src_t, state.storage.at( f.params[0].get( ) ), idx_val, vec_ty ) );
 			}
 			return false;
 		}
 
 		/// kernel reads them from, and the result comes back in one
-		void generate_syscall( compile::generate_code_state &state, llvm::Function &func ) {
+		void generate_syscall( compile::generate_code_state &state,
+		                       llvm::Function &func ) {
 			auto &b = state.builder;
 			auto const triple = llvm::Triple( state.module->getTargetTriple( ) );
 			std::string_view instruction;
@@ -870,28 +1039,34 @@ namespace daw::basically::ast {
 				if( arch == llvm::Triple::x86_64 ) {
 					// The kernel changes rcx and r11
 					instruction = "syscall";
-					constraints = "={rax},{rax},{rdi},{rsi},{rdx},{r10},{r8},{r9},~{rcx},~{r11},~{memory}";
+					constraints =
+					  "={rax},{rax},{rdi},{rsi},{rdx},{r10},{r8},{r9},~{rcx},~{r11},~{"
+					  "memory}";
 				} else if( arch == llvm::Triple::aarch64 ) {
 					instruction = "svc #0";
 					constraints = "={x0},{x8},{x0},{x1},{x2},{x3},{x4},{x5},~{memory}";
 				} else if( arch == llvm::Triple::riscv64 ) {
 					instruction = "ecall";
-					constraints = "={x10},{x17},{x10},{x11},{x12},{x13},{x14},{x15},~{memory}";
+					constraints =
+					  "={x10},{x17},{x10},{x11},{x12},{x13},{x14},{x15},~{memory}";
 				}
 			}
 			if( instruction.empty( ) ) {
 				// Using it is an error, which is found once it is known whether
 				// main reaches it
 				state.unsupported.emplace_back(
-				  &func, std::format( "std.sys.syscall is not supported for {}; it is for Linux on "
-				                      "x86-64, AArch64 and RISC-V 64",
-				                      triple.str( ) ) );
+				  &func,
+				  std::format(
+				    "std.sys.syscall is not supported for {}; it is for Linux on "
+				    "x86-64, AArch64 and RISC-V 64",
+				    triple.str( ) ) );
 				b.CreateIntrinsic( llvm::Intrinsic::trap, { } );
 				b.CreateUnreachable( );
 				return;
 			}
 			auto *i64 = b.getInt64Ty( );
-			auto *type = llvm::FunctionType::get( i64, std::vector<llvm::Type *>( 7, i64 ), false );
+			auto *type = llvm::FunctionType::get(
+			  i64, std::vector<llvm::Type *>( 7, i64 ), false );
 			auto *call = llvm::InlineAsm::get( type, instruction, constraints, true );
 			auto args = std::vector<llvm::Value *>( );
 			for( auto &arg : func.args( ) ) {
@@ -903,7 +1078,8 @@ namespace daw::basically::ast {
 		/// The body made for an ASM statement: the outputs are MUTABLE parameters,
 		/// written from the assembly's results, and the inputs are passed to it.
 		/// A Boolean is a byte to the assembly
-		void generate_asm( compile::generate_code_state &state, ASTNodeStatementFunction const &f,
+		void generate_asm( compile::generate_code_state &state,
+		                   ASTNodeStatementFunction const &f,
 		                   llvm::Function &func ) {
 			auto &b = state.builder;
 			auto operand_type = [&]( check::TypePtr t ) -> llvm::Type * {
@@ -926,15 +1102,20 @@ namespace daw::basically::ast {
 				input_types.push_back( value->getType( ) );
 				inputs.push_back( value );
 			}
-			auto *result_type = output_types.empty( )       ? b.getVoidTy( )
-			                    : output_types.size( ) == 1 ? output_types[0]
-			                                                : llvm::StructType::get( state.ctx, output_types );
+			auto *result_type = output_types.empty( ) ? b.getVoidTy( )
+			                    : output_types.size( ) == 1
+			                      ? output_types[0]
+			                      : llvm::StructType::get( state.ctx, output_types );
 			auto *type = llvm::FunctionType::get( result_type, input_types, false );
-			if( auto error = llvm::InlineAsm::verify( type, f.asm_constraints ); error ) {
-				impl::do_error( std::format( "An ASM statement's constraints \"{}\" are not valid: {}",
-				                             f.asm_constraints, llvm::toString( std::move( error ) ) ) );
+			if( auto error = llvm::InlineAsm::verify( type, f.asm_constraints );
+			    error ) {
+				impl::do_error( std::format(
+				  "An ASM statement's constraints \"{}\" are not valid: {}",
+				  f.asm_constraints,
+				  llvm::toString( std::move( error ) ) ) );
 			}
-			auto *assembly = llvm::InlineAsm::get( type, f.asm_template, f.asm_constraints, true );
+			auto *assembly =
+			  llvm::InlineAsm::get( type, f.asm_template, f.asm_constraints, true );
 			auto *result = b.CreateCall( type, assembly, inputs );
 			std::size_t output = 0;
 			for( auto const &p : f.params ) {
@@ -943,8 +1124,9 @@ namespace daw::basically::ast {
 				}
 				auto const t = p->checked_type;
 				llvm::Value *value =
-				  output_types.size( ) == 1 ? static_cast<llvm::Value *>( result )
-				                            : b.CreateExtractValue( result, static_cast<unsigned>( output ) );
+				  output_types.size( ) == 1
+				    ? static_cast<llvm::Value *>( result )
+				    : b.CreateExtractValue( result, static_cast<unsigned>( output ) );
 				++output;
 				if( check::is_boolean( t ) ) {
 					value = b.CreateICmpNE( value, b.getInt8( 0 ) );
@@ -956,15 +1138,20 @@ namespace daw::basically::ast {
 
 		/// The start of a task's block: the error it threw, whose tag is 0 for
 		/// none, and its result.  The callable is after them
-		[[nodiscard]] llvm::StructType *task_outcome( compile::generate_code_state &state, check::TypePtr result ) {
-			return llvm::StructType::get( state.ctx, { state.error_type( state.error_payload( ) ), state.llvm_type( result ) } );
+		[[nodiscard]] llvm::StructType *
+		task_outcome( compile::generate_code_state &state, check::TypePtr result ) {
+			return llvm::StructType::get(
+			  state.ctx,
+			  { state.error_type( state.error_payload( ) ),
+			    state.llvm_type( result ) } );
 		}
 
 		/// The function the runtime library calls for a task.  Its second argument
 		/// says what to do, see __RunCallable in lib/std/task_runtime.bas
-		[[nodiscard]] llvm::Function *task_entry( compile::generate_code_state &state,
-		                                          ASTNodeStatementFunctionUser const &adapter,
-		                                          llvm::StructType *block_type ) {
+		[[nodiscard]] llvm::Function *
+		task_entry( compile::generate_code_state &state,
+		            ASTNodeStatementFunctionUser const &adapter,
+		            llvm::StructType *block_type ) {
 			auto &b = state.builder;
 			auto &ctx = state.ctx;
 			auto *saved_block = b.GetInsertBlock( );
@@ -974,10 +1161,15 @@ namespace daw::basically::ast {
 			auto const callable = adapter.params[0]->checked_type;
 			auto const result = adapter.checked_result_type;
 			auto *fn = llvm::Function::Create(
-			  llvm::FunctionType::get( b.getVoidTy( ), { b.getPtrTy( ), b.getInt32Ty( ) }, false ),
-			  llvm::Function::InternalLinkage, "task.entry " + callable->display_name( ), state.module.get( ) );
+			  llvm::FunctionType::get(
+			    b.getVoidTy( ), { b.getPtrTy( ), b.getInt32Ty( ) }, false ),
+			  llvm::Function::InternalLinkage,
+			  "task.entry " + callable->display_name( ),
+			  state.module.get( ) );
 			auto *block = fn->getArg( 0 );
-			auto new_block = [&]( char const *name ) { return llvm::BasicBlock::Create( ctx, name, fn ); };
+			auto new_block = [&]( char const *name ) {
+				return llvm::BasicBlock::Create( ctx, name, fn );
+			};
 			auto *entry = new_block( "entry" );
 			auto *run = new_block( "run" );
 			auto *abandon = new_block( "abandon" );
@@ -1001,9 +1193,10 @@ namespace daw::basically::ast {
 				args.push_back( value );
 			}
 			if( state.passes_param( *adapter.params[0] ) ) {
-				args.push_back( state.passes_param_by_value( adapter, *adapter.params[0] )
-				                  ? state.load_register_object( callable, object )
-				                  : object );
+				args.push_back(
+				  state.passes_param_by_value( adapter, *adapter.params[0] )
+				    ? state.load_register_object( callable, object )
+				    : object );
 			}
 			if( state.can_throw( adapter ) ) {
 				args.push_back( error );
@@ -1038,7 +1231,10 @@ namespace daw::basically::ast {
 			b.SetInsertPoint( discard );
 			auto *failed = new_block( "failed" );
 			auto *ok = new_block( "ok" );
-			b.CreateCondBr( b.CreateIsNotNull( b.CreateLoad( b.getInt64Ty( ), state.error_tag( error ) ) ), failed, ok );
+			b.CreateCondBr( b.CreateIsNotNull( b.CreateLoad(
+			                  b.getInt64Ty( ), state.error_tag( error ) ) ),
+			                failed,
+			                ok );
 			b.SetInsertPoint( failed );
 			state.destroy_error( error );
 			b.CreateRetVoid( );
@@ -1054,15 +1250,20 @@ namespace daw::basically::ast {
 
 		/// The layout of the block of a task that runs the adapter's callable: the
 		/// error and result, then the callable
-		[[nodiscard]] llvm::StructType *task_block( compile::generate_code_state &state,
-		                                            ASTNodeStatementFunctionUser const &adapter,
-		                                            check::TypePtr callable ) {
-			auto *block_type = llvm::StructType::get(
-			  state.ctx, { state.error_type( state.error_payload( ) ), state.llvm_type( adapter.checked_result_type ),
-			               state.llvm_type( callable ) } );
+		[[nodiscard]] llvm::StructType *
+		task_block( compile::generate_code_state &state,
+		            ASTNodeStatementFunctionUser const &adapter,
+		            check::TypePtr callable ) {
+			auto *block_type =
+			  llvm::StructType::get( state.ctx,
+			                         { state.error_type( state.error_payload( ) ),
+			                           state.llvm_type( adapter.checked_result_type ),
+			                           state.llvm_type( callable ) } );
 			auto const *outcome = state.module->getDataLayout( ).getStructLayout(
 			  task_outcome( state, adapter.checked_result_type ) );
-			daw_fail_if( state.module->getDataLayout( ).getStructLayout( block_type )->getElementOffset( 1 ) !=
+			daw_fail_if( state.module->getDataLayout( )
+			                 .getStructLayout( block_type )
+			                 ->getElementOffset( 1 ) !=
 			               outcome->getElementOffset( 1 ),
 			             "Unexpected layout of a task" );
 			return block_type;
@@ -1070,30 +1271,36 @@ namespace daw::basically::ast {
 
 		/// task_layout gives the entry of a task for the callable, and the size and
 		/// alignment of its block.  task_move_in moves the callable into a block
-		void generate_task_new( compile::generate_code_state &state, ASTNodeStatementFunction const &f, bool lays_out ) {
+		void generate_task_new( compile::generate_code_state &state,
+		                        ASTNodeStatementFunction const &f, bool lays_out ) {
 			auto &b = state.builder;
 			auto const &param = *f.params[0];
-			auto const &adapter = *static_cast<ASTNodeStatementFunctionUser const *>( param.callback_adapter );
+			auto const &adapter = *static_cast<ASTNodeStatementFunctionUser const *>(
+			  param.callback_adapter );
 			auto const &ci = state.class_info( param.checked_type );
 			auto *from = state.storage.at( &param );
 			auto const callable = ci.maybe->checked_type;
 			auto *block_type = task_block( state, adapter, callable );
 			if( lays_out ) {
 				auto const &layout = state.module->getDataLayout( );
-				b.CreateStore( b.getInt64( layout.getTypeAllocSize( block_type ).getFixedValue( ) ),
-				               state.storage.at( f.params[1].get( ) ) );
-				b.CreateStore( b.getInt64( layout.getABITypeAlign( block_type ).value( ) ),
-				               state.storage.at( f.params[2].get( ) ) );
+				b.CreateStore(
+				  b.getInt64( layout.getTypeAllocSize( block_type ).getFixedValue( ) ),
+				  state.storage.at( f.params[1].get( ) ) );
+				b.CreateStore(
+				  b.getInt64( layout.getABITypeAlign( block_type ).value( ) ),
+				  state.storage.at( f.params[2].get( ) ) );
 				b.CreateRet( task_entry( state, adapter, block_type ) );
 				return;
 			}
-			auto *block = b.CreateLoad( b.getPtrTy( ), state.storage.at( f.params[1].get( ) ) );
+			auto *block =
+			  b.CreateLoad( b.getPtrTy( ), state.storage.at( f.params[1].get( ) ) );
 			auto *object = b.CreateStructGEP( block_type, block, 2 );
 			auto *value = state.member_address( from, ci.maybe );
 			if( check::is_object( callable ) ) {
 				state.move_object( callable, object, value );
 			} else {
-				b.CreateStore( b.CreateLoad( state.llvm_type( callable ), value ), object );
+				b.CreateStore( b.CreateLoad( state.llvm_type( callable ), value ),
+				               object );
 			}
 			b.CreateStore( b.getFalse( ), state.member_address( from, ci.present ) );
 			b.CreateRetVoid( );
@@ -1101,21 +1308,29 @@ namespace daw::basically::ast {
 
 		/// Takes the result of a finished task out of its block, or throws its
 		/// error.  The task is freed by the caller
-		void generate_task_take( compile::generate_code_state &state, ASTNodeStatementFunctionUser const &f ) {
+		void generate_task_take( compile::generate_code_state &state,
+		                         ASTNodeStatementFunctionUser const &f ) {
 			auto &b = state.builder;
 			auto const t = f.checked_result_type;
-			auto *block = b.CreateLoad( b.getPtrTy( ), state.storage.at( f.params[1].get( ) ), "block" );
+			auto *block = b.CreateLoad(
+			  b.getPtrTy( ), state.storage.at( f.params[1].get( ) ), "block" );
 			auto *outcome = task_outcome( state, t );
 			if( state.can_throw( f ) ) {
 				auto *func = b.GetInsertBlock( )->getParent( );
 				auto *failed = llvm::BasicBlock::Create( state.ctx, "failed", func );
 				auto *ok = llvm::BasicBlock::Create( state.ctx, "ok", func );
 				auto *error = b.CreateStructGEP( outcome, block, 0, "error" );
-				b.CreateCondBr( b.CreateIsNotNull( b.CreateLoad( b.getInt64Ty( ), state.error_tag( error ) ) ), failed,
+				b.CreateCondBr( b.CreateIsNotNull( b.CreateLoad(
+				                  b.getInt64Ty( ), state.error_tag( error ) ) ),
+				                failed,
 				                ok );
 				b.SetInsertPoint( failed );
-				b.CreateMemCpy( state.current_error_slot( ), llvm::Align( 8 ), error, llvm::Align( 8 ),
-				                llvm::ConstantExpr::getSizeOf( state.error_type( state.error_payload( f ) ) ) );
+				b.CreateMemCpy( state.current_error_slot( ),
+				                llvm::Align( 8 ),
+				                error,
+				                llvm::Align( 8 ),
+				                llvm::ConstantExpr::getSizeOf(
+				                  state.error_type( state.error_payload( f ) ) ) );
 				state.give_error( );
 				b.SetInsertPoint( ok );
 			}
@@ -1134,26 +1349,33 @@ namespace daw::basically::ast {
 		/// Whether a channel keeps a T in its slots.  A larger one, one that needs
 		/// more alignment, or one whose move can copy what it captures, is on the
 		/// heap, and the slot holds where it is.  As for errors
-		[[nodiscard]] bool is_inline_message( compile::generate_code_state &state, check::TypePtr t ) {
-			auto const size = state.module->getDataLayout( ).getTypeAllocSize( state.llvm_type( t ) ).getFixedValue( );
-			return size <= 256U and state.type_align( t ) <= 16U and not state.holds_captures( t );
+		[[nodiscard]] bool is_inline_message( compile::generate_code_state &state,
+		                                      check::TypePtr t ) {
+			auto const size = state.module->getDataLayout( )
+			                    .getTypeAllocSize( state.llvm_type( t ) )
+			                    .getFixedValue( );
+			return size <= 256U and state.type_align( t ) <= 16U and
+			       not state.holds_captures( t );
 		}
 
 		/// Moves a value of any type, so that src is not destroyed
-		void move_value( compile::generate_code_state &state, check::TypePtr t, llvm::Value *dest, llvm::Value *src ) {
+		void move_value( compile::generate_code_state &state, check::TypePtr t,
+		                 llvm::Value *dest, llvm::Value *src ) {
 			if( check::is_object( t ) ) {
 				state.move_object( t, dest, src );
 			} else {
-				state.builder.CreateStore( state.builder.CreateLoad( state.llvm_type( t ), src ), dest );
+				state.builder.CreateStore(
+				  state.builder.CreateLoad( state.llvm_type( t ), src ), dest );
 			}
 		}
 
 		/// The parts of a channel operation that depend on the type of its values.
 		/// A value goes in from, and comes out to, a __Maybe, which says whether it
-		/// is there, so that it is destroyed exactly when it is.  The runtime copies
-		/// a slot from, or to, what channel_offer and channel_slot give: the value,
-		/// or for one that is on the heap, where it is, which is kept in box
-		void generate_channel( compile::generate_code_state &state, ASTNodeStatementFunction const &f,
+		/// is there, so that it is destroyed exactly when it is.  The runtime
+		/// copies a slot from, or to, what channel_offer and channel_slot give: the
+		/// value, or for one that is on the heap, where it is, which is kept in box
+		void generate_channel( compile::generate_code_state &state,
+		                       ASTNodeStatementFunction const &f,
 		                       std::string_view name ) {
 			auto &b = state.builder;
 			auto *ptr = b.getPtrTy( );
@@ -1161,14 +1383,19 @@ namespace daw::basically::ast {
 			auto const &ci = state.class_info( held_param.checked_type );
 			auto const t = ci.maybe->checked_type;
 			auto const inline_value = is_inline_message( state, t );
-			auto const size = state.module->getDataLayout( ).getTypeAllocSize( state.llvm_type( t ) ).getFixedValue( );
+			auto const size = state.module->getDataLayout( )
+			                    .getTypeAllocSize( state.llvm_type( t ) )
+			                    .getFixedValue( );
 			if( name == "channel_layout" ) {
 				auto const pointer = state.module->getDataLayout( ).getPointerSize( );
 				// An empty type still takes a slot
-				b.CreateStore( b.getInt64( inline_value ? std::max<std::uint64_t>( size, 1 ) : pointer ),
+				b.CreateStore( b.getInt64( inline_value
+				                             ? std::max<std::uint64_t>( size, 1 )
+				                             : pointer ),
 				               state.storage.at( f.params[1].get( ) ) );
-				b.CreateStore( b.getInt64( inline_value ? state.type_align( t ) : pointer ),
-				               state.storage.at( f.params[2].get( ) ) );
+				b.CreateStore(
+				  b.getInt64( inline_value ? state.type_align( t ) : pointer ),
+				  state.storage.at( f.params[2].get( ) ) );
 				b.CreateRetVoid( );
 				return;
 			}
@@ -1194,9 +1421,10 @@ namespace daw::basically::ast {
 				return;
 			}
 			bool const sends = name == "channel_offered";
-			auto *done = b.CreateTrunc( b.CreateLoad( state.llvm_type( f.params[2]->checked_type ),
-			                                          state.storage.at( f.params[2].get( ) ) ),
-			                            b.getInt1Ty( ) );
+			auto *done = b.CreateTrunc(
+			  b.CreateLoad( state.llvm_type( f.params[2]->checked_type ),
+			                state.storage.at( f.params[2].get( ) ) ),
+			  b.getInt1Ty( ) );
 			auto *func = b.GetInsertBlock( )->getParent( );
 			auto *moved = llvm::BasicBlock::Create( state.ctx, "moved", func );
 			auto *kept = llvm::BasicBlock::Create( state.ctx, "kept", func );
@@ -1231,29 +1459,32 @@ namespace daw::basically::ast {
 	                         llvm::Function &func ) {
 		auto &b = state.builder;
 		std::string_view const name = f.intrinsic;
-		if( state.evaluating and ( name == "write_line" or name == "write_units" or name == "syscall" or
-		                           name == "asm" or name == "array_address" or name.starts_with( "task_" ) or name == "global_slot" or name == "tls_slot" or
-		                           name.starts_with( "channel_" ) ) ) {
+		if( state.evaluating and
+		    ( name == "write_line" or name == "write_units" or name == "syscall" or
+		      name == "asm" or name == "array_address" or
+		      name.starts_with( "task_" ) or name == "global_slot" or
+		      name == "tls_slot" or name.starts_with( "channel_" ) ) ) {
 			// Refusing the words here also keeps thread local storage, which the
 			// JIT may not have, out of what it is given
-			state.forbidden( name.starts_with( "channel_" ) ? std::string( "it uses a channel" )
-			                 : name.starts_with( "task_" ) ? std::string( "it uses a task" )
-			                 : name == "syscall" ? std::string( "it makes a system call" )
-			                 : name == "asm"   ? std::string( "it runs assembly" )
-			                 : name == "global_slot" and f.name.starts_with( "__Runtime" )
-			                   ? std::string( "it uses a task" )
-			                 // The standard library's caches say what they are for
-			                 : name == "global_slot" and f.name.starts_with( "__Leap" )
-			                   ? std::string( "it uses leap seconds" )
-			                 : name == "global_slot" and f.name.starts_with( "__Signal" )
-			                   ? std::string( "it uses signals" )
-			                 : name == "global_slot" and f.name.starts_with( "__Zone" )
-			                   ? std::string( "it uses a time zone" )
-			                 : name == "global_slot" or name == "tls_slot"
-			                   ? std::string( "it uses a global" )
-			                 : name == "array_address"
-			                   ? std::string( "it takes the address of an array" )
-			                   : std::string( "it writes to standard output or error" ) );
+			state.forbidden(
+			  name.starts_with( "channel_" ) ? std::string( "it uses a channel" )
+			  : name.starts_with( "task_" )  ? std::string( "it uses a task" )
+			  : name == "syscall"            ? std::string( "it makes a system call" )
+			  : name == "asm"                ? std::string( "it runs assembly" )
+			  : name == "global_slot" and f.name.starts_with( "__Runtime" )
+			    ? std::string( "it uses a task" )
+			  // The standard library's caches say what they are for
+			  : name == "global_slot" and f.name.starts_with( "__Leap" )
+			    ? std::string( "it uses leap seconds" )
+			  : name == "global_slot" and f.name.starts_with( "__Signal" )
+			    ? std::string( "it uses signals" )
+			  : name == "global_slot" and f.name.starts_with( "__Zone" )
+			    ? std::string( "it uses a time zone" )
+			  : name == "global_slot" or name == "tls_slot"
+			    ? std::string( "it uses a global" )
+			  : name == "array_address"
+			    ? std::string( "it takes the address of an array" )
+			    : std::string( "it writes to standard output or error" ) );
 			b.CreateUnreachable( );
 			return;
 		}
@@ -1261,13 +1492,16 @@ namespace daw::basically::ast {
 			// While compiling, the message is a compile error.  When the program
 			// runs, a precondition violation
 			if( state.evaluating ) {
-				auto const units = state.units_of( state.storage.at( f.params[0].get( ) ) );
+				auto const units =
+				  state.units_of( state.storage.at( f.params[0].get( ) ) );
 				auto handler = state.module->getOrInsertFunction(
 				  "basically_ctfe_error",
-				  llvm::FunctionType::get( b.getVoidTy( ), { b.getPtrTy( ), b.getInt64Ty( ) }, false ) );
+				  llvm::FunctionType::get(
+				    b.getVoidTy( ), { b.getPtrTy( ), b.getInt64Ty( ) }, false ) );
 				b.CreateCall( handler, { units.data, units.size } );
 			} else {
-				auto const units = state.units_of( state.storage.at( f.params[0].get( ) ) );
+				auto const units =
+				  state.units_of( state.storage.at( f.params[0].get( ) ) );
 				state.trap( units.data, units.size );
 			}
 			b.CreateUnreachable( );
@@ -1283,8 +1517,9 @@ namespace daw::basically::ast {
 		if( name == "trap_index" or name == "trap_start" ) {
 			func.addFnAttr( llvm::Attribute::NoReturn );
 			func.addFnAttr( llvm::Attribute::Cold );
-			state.trap_with( std::format( "{} %lld out of range for size %lld", name.substr( 5 ) ),
-			                 { func.getArg( 0 ), func.getArg( 1 ) } );
+			state.trap_with(
+			  std::format( "{} %lld out of range for size %lld", name.substr( 5 ) ),
+			  { func.getArg( 0 ), func.getArg( 1 ) } );
 			b.CreateUnreachable( );
 			return;
 		}
@@ -1295,11 +1530,13 @@ namespace daw::basically::ast {
 			if( f.params.empty( ) ) {
 				state.trap( "precondition violation" );
 			} else {
-				auto const units = state.units_of( state.storage.at( f.params[0].get( ) ) );
+				auto const units =
+				  state.units_of( state.storage.at( f.params[0].get( ) ) );
 				if( state.evaluating ) {
 					auto handler = state.module->getOrInsertFunction(
 					  "basically_ctfe_violation",
-					  llvm::FunctionType::get( b.getVoidTy( ), { b.getPtrTy( ), b.getInt64Ty( ) }, false ) );
+					  llvm::FunctionType::get(
+					    b.getVoidTy( ), { b.getPtrTy( ), b.getInt64Ty( ) }, false ) );
 					b.CreateCall( handler, { units.data, units.size } );
 				}
 				state.trap( units.data, units.size );
@@ -1319,21 +1556,28 @@ namespace daw::basically::ast {
 		if( name == "copy_to_handle" ) {
 			auto const t = f.params[0]->checked_type;
 			auto *values = state.storage.at( f.params[0].get( ) );
-			auto *element_size = llvm::ConstantExpr::getSizeOf( state.llvm_type( state.element_of( t ) ) );
-			b.CreateMemMove( func.getArg( 1 ), llvm::MaybeAlign( ), state.array_data( t, values ), llvm::MaybeAlign( ),
-			                 b.CreateMul( state.array_size( t, values ), element_size ) );
+			auto *element_size = llvm::ConstantExpr::getSizeOf(
+			  state.llvm_type( state.element_of( t ) ) );
+			b.CreateMemMove(
+			  func.getArg( 1 ),
+			  llvm::MaybeAlign( ),
+			  state.array_data( t, values ),
+			  llvm::MaybeAlign( ),
+			  b.CreateMul( state.array_size( t, values ), element_size ) );
 			b.CreateRetVoid( );
 			return;
 		}
 		if( name == "bit_cast" or name == "read_as" or name == "write_as" ) {
-			state.generate_plain( static_cast<ASTNodeStatementFunctionUser const &>( f ), func );
+			state.generate_plain(
+			  static_cast<ASTNodeStatementFunctionUser const &>( f ), func );
 			return;
 		}
 		if( name == "handle_store" ) {
 			// The memory need not be aligned, and can be used as any type
 			auto const t = f.params[1]->checked_type;
 			auto *value = check::is_object( t )
-			                ? b.CreateLoad( state.llvm_type( t ), state.storage.at( f.params[1].get( ) ) )
+			                ? b.CreateLoad( state.llvm_type( t ),
+			                                state.storage.at( f.params[1].get( ) ) )
 			                : static_cast<llvm::Value *>( func.getArg( 1 ) );
 			b.CreateAlignedStore( value, func.getArg( 0 ), llvm::Align( 1 ) );
 			b.CreateRetVoid( );
@@ -1346,8 +1590,11 @@ namespace daw::basically::ast {
 			auto *first = func.getArg( 1 );
 			auto *limit = func.getArg( 2 );
 			// Unsigned comparisons also reject either bound being negative.
-			state.trap_if( b.CreateOr( b.CreateICmpUGT( first, limit ), b.CreateICmpUGT( limit, size ) ),
-			               "array.promise", "will_write_promise requires 0 <= first <= limit <= size()" );
+			state.trap_if(
+			  b.CreateOr( b.CreateICmpUGT( first, limit ),
+			              b.CreateICmpUGT( limit, size ) ),
+			  "array.promise",
+			  "will_write_promise requires 0 <= first <= limit <= size()" );
 			auto *data = state.array_data( t, array );
 			auto *value = state.default_value( state.element_of( t ) );
 			auto init = [&]( llvm::Value *i ) {
@@ -1359,7 +1606,8 @@ namespace daw::basically::ast {
 			return;
 		}
 		if( name == "array_handle" ) {
-			b.CreateRet( state.array_data( f.params[0]->checked_type, state.storage.at( f.params[0].get( ) ) ) );
+			b.CreateRet( state.array_data( f.params[0]->checked_type,
+			                               state.storage.at( f.params[0].get( ) ) ) );
 			return;
 		}
 		if( name == "array_own_handle" ) {
@@ -1371,17 +1619,22 @@ namespace daw::basically::ast {
 		}
 		if( name == "array_buffer_alignment" ) {
 			auto const t = f.params[0]->checked_type;
-			b.CreateRet( state.buffer_alignment( t, state.storage.at( f.params[0].get( ) ) ) );
+			b.CreateRet(
+			  state.buffer_alignment( t, state.storage.at( f.params[0].get( ) ) ) );
 			return;
 		}
 		if( name == "borrow_units" ) {
 			// An array with a capacity of 0 owns nothing.  The units are constant
-			state.store_array( state.current_sret, func.getArg( 1 ), func.getArg( 2 ), b.getInt64( 0 ) );
+			state.store_array( state.current_sret,
+			                   func.getArg( 1 ),
+			                   func.getArg( 2 ),
+			                   b.getInt64( 0 ) );
 			b.CreateRetVoid( );
 			return;
 		}
 		if( name == "handle_offset" ) {
-			b.CreateRet( b.CreateGEP( b.getInt8Ty( ), func.getArg( 0 ), func.getArg( 1 ) ) );
+			b.CreateRet(
+			  b.CreateGEP( b.getInt8Ty( ), func.getArg( 0 ), func.getArg( 1 ) ) );
 			return;
 		}
 		if( name == "is_null" ) {
@@ -1395,8 +1648,8 @@ namespace daw::basically::ast {
 		if( generate_math( state, f, func ) ) {
 			return;
 		}
-		if( name.starts_with( "llvm." ) or name.starts_with( "atomic_" ) or name == "target_has" or
-		    name == "shuffle" or
+		if( name.starts_with( "llvm." ) or name.starts_with( "atomic_" ) or
+		    name == "target_has" or name == "shuffle" or
 		    name == "compile_read_file" or name == "assert" or name == "ensure" ) {
 			// Their calls are made where they are used, so this is never called
 			b.CreateIntrinsic( llvm::Intrinsic::trap, { } );
@@ -1412,26 +1665,37 @@ namespace daw::basically::ast {
 			auto *values = state.storage.at( f.params[0].get( ) );
 			// The kernel may write to them, so they cannot be borrowed
 			state.own_elements( t, values );
-			b.CreateRet( b.CreatePtrToInt( state.array_data( t, values ), b.getInt64Ty( ) ) );
+			b.CreateRet(
+			  b.CreatePtrToInt( state.array_data( t, values ), b.getInt64Ty( ) ) );
 			return;
 		}
 		if( name == "global_slot" or name == "tls_slot" ) {
 			// A word of this declaration's own, which starts as null
 			auto const per_thread = name == "tls_slot";
 			auto *word = new llvm::GlobalVariable(
-			  *state.module, b.getPtrTy( ), false, llvm::GlobalValue::InternalLinkage,
-			  llvm::ConstantPointerNull::get( b.getPtrTy( ) ), func.getName( ) + ".word", nullptr,
-			  per_thread ? llvm::GlobalValue::GeneralDynamicTLSModel : llvm::GlobalValue::NotThreadLocal );
-			b.CreateRet( per_thread ? b.CreateThreadLocalAddress( word ) : static_cast<llvm::Value *>( word ) );
+			  *state.module,
+			  b.getPtrTy( ),
+			  false,
+			  llvm::GlobalValue::InternalLinkage,
+			  llvm::ConstantPointerNull::get( b.getPtrTy( ) ),
+			  func.getName( ) + ".word",
+			  nullptr,
+			  per_thread ? llvm::GlobalValue::GeneralDynamicTLSModel
+			             : llvm::GlobalValue::NotThreadLocal );
+			b.CreateRet( per_thread ? b.CreateThreadLocalAddress( word )
+			                        : static_cast<llvm::Value *>( word ) );
 			return;
 		}
 		if( name == "is_program" ) {
-			b.CreateRet( llvm::ConstantInt::get( func.getReturnType( ), state.prog->main ? 1 : 0 ) );
+			b.CreateRet( llvm::ConstantInt::get( func.getReturnType( ),
+			                                     state.prog->main ? 1 : 0 ) );
 			return;
 		}
 		if( name == "call_task_entry" ) {
-			auto *type = llvm::FunctionType::get( b.getVoidTy( ), { b.getPtrTy( ), b.getInt32Ty( ) }, false );
-			b.CreateCall( type, func.getArg( 0 ), { func.getArg( 1 ), func.getArg( 2 ) } );
+			auto *type = llvm::FunctionType::get(
+			  b.getVoidTy( ), { b.getPtrTy( ), b.getInt32Ty( ) }, false );
+			b.CreateCall(
+			  type, func.getArg( 0 ), { func.getArg( 1 ), func.getArg( 2 ) } );
 			b.CreateRetVoid( );
 			return;
 		}
@@ -1448,7 +1712,8 @@ namespace daw::basically::ast {
 			return;
 		}
 		if( name == "task_take" ) {
-			generate_task_take( state, dynamic_cast<ASTNodeStatementFunctionUser const &>( f ) );
+			generate_task_take(
+			  state, dynamic_cast<ASTNodeStatementFunctionUser const &>( f ) );
 			return;
 		}
 		if( name.starts_with( "channel_" ) ) {
@@ -1456,16 +1721,21 @@ namespace daw::basically::ast {
 			return;
 		}
 		if( name == "has_boxed" ) {
-			b.CreateRet( state.has_maybe( state.class_info( f.params[0]->checked_type ),
-			                              state.storage.at( f.params[0].get( ) ) ) );
+			b.CreateRet(
+			  state.has_maybe( state.class_info( f.params[0]->checked_type ),
+			                   state.storage.at( f.params[0].get( ) ) ) );
 			return;
 		}
 		if( name == "view_at" ) {
 			auto const &vci = state.class_info( f.params[0]->checked_type );
 			auto *view_slot = state.storage.at( f.params[0].get( ) );
 			auto *ptr_ty = llvm::PointerType::getUnqual( state.ctx );
-			auto *target_ptr = b.CreateLoad( ptr_ty, state.member_address( view_slot, vci.members[0] ), "view.target" );
-			auto *idx = b.CreateLoad( b.getInt64Ty( ), state.storage.at( f.params[1].get( ) ), "view.idx" );
+			auto *target_ptr =
+			  b.CreateLoad( ptr_ty,
+			                state.member_address( view_slot, vci.members[0] ),
+			                "view.target" );
+			auto *idx = b.CreateLoad(
+			  b.getInt64Ty( ), state.storage.at( f.params[1].get( ) ), "view.idx" );
 			auto const elem_t = vci.view_element_type;
 			if( vci.is_contiguous_view ) {
 				auto *elem_ptr = state.element_at( vci.viewed_type, target_ptr, idx );
@@ -1482,13 +1752,18 @@ namespace daw::basically::ast {
 				}
 				return;
 			}
-			auto *start = b.CreateLoad( b.getInt64Ty( ), state.member_address( view_slot, vci.members[1] ), "view.start" );
+			auto *start =
+			  b.CreateLoad( b.getInt64Ty( ),
+			                state.member_address( view_slot, vci.members[1] ),
+			                "view.start" );
 			auto *abs_idx = b.CreateAdd( start, idx );
 			if( check::is_object( elem_t ) ) {
-				(void)state.call_with( *vci.view_getter, { abs_idx }, target_ptr, state.current_sret );
+				(void)state.call_with(
+				  *vci.view_getter, { abs_idx }, target_ptr, state.current_sret );
 				b.CreateRetVoid( );
 			} else {
-				b.CreateRet( state.call_with( *vci.view_getter, { abs_idx }, target_ptr, nullptr ) );
+				b.CreateRet( state.call_with(
+				  *vci.view_getter, { abs_idx }, target_ptr, nullptr ) );
 			}
 			return;
 		}
@@ -1496,8 +1771,12 @@ namespace daw::basically::ast {
 			auto const &vci = state.class_info( f.params[0]->checked_type );
 			auto *view_slot = state.storage.at( f.params[0].get( ) );
 			auto *ptr_ty = llvm::PointerType::getUnqual( state.ctx );
-			auto *target_ptr = b.CreateLoad( ptr_ty, state.member_address( view_slot, vci.members[0] ), "view.target" );
-			auto *idx = b.CreateLoad( b.getInt64Ty( ), state.storage.at( f.params[1].get( ) ), "view.idx" );
+			auto *target_ptr =
+			  b.CreateLoad( ptr_ty,
+			                state.member_address( view_slot, vci.members[0] ),
+			                "view.target" );
+			auto *idx = b.CreateLoad(
+			  b.getInt64Ty( ), state.storage.at( f.params[1].get( ) ), "view.idx" );
 			auto const elem_t = vci.view_element_type;
 			auto *val_slot = state.storage.at( f.params[2].get( ) );
 			if( vci.is_contiguous_view ) {
@@ -1511,61 +1790,88 @@ namespace daw::basically::ast {
 					state.destroy_object( elem_t, elem_ptr );
 					state.copy_object( elem_t, elem_ptr, val_slot );
 				} else {
-					b.CreateStore( b.CreateLoad( state.llvm_type( elem_t ), val_slot ), elem_ptr );
+					b.CreateStore( b.CreateLoad( state.llvm_type( elem_t ), val_slot ),
+					               elem_ptr );
 				}
 				b.CreateRetVoid( );
 				return;
 			}
-			auto *start = b.CreateLoad( b.getInt64Ty( ), state.member_address( view_slot, vci.members[1] ), "view.start" );
+			auto *start =
+			  b.CreateLoad( b.getInt64Ty( ),
+			                state.member_address( view_slot, vci.members[1] ),
+			                "view.start" );
 			auto *abs_idx = b.CreateAdd( start, idx );
 			auto *val_arg = check::passed_by_pointer( elem_t )
 			                  ? val_slot
 			                  : b.CreateLoad( state.llvm_type( elem_t ), val_slot );
-			(void)state.call_with( *vci.view_setter, { abs_idx, val_arg }, target_ptr, nullptr );
+			(void)state.call_with(
+			  *vci.view_setter, { abs_idx, val_arg }, target_ptr, nullptr );
 			b.CreateRetVoid( );
 			return;
 		}
 		if( name == "make_mutable_view" ) {
 			auto const &vci = state.class_info( f.checked_result_type );
-			auto *data = b.CreateLoad( b.getPtrTy( ), state.storage.at( f.params[0].get( ) ), "view.base" );
-			auto *start = b.CreateLoad( b.getInt64Ty( ), state.storage.at( f.params[1].get( ) ), "view.start" );
-			auto *count = b.CreateLoad( b.getInt64Ty( ), state.storage.at( f.params[2].get( ) ), "view.count" );
+			auto *data = b.CreateLoad(
+			  b.getPtrTy( ), state.storage.at( f.params[0].get( ) ), "view.base" );
+			auto *start = b.CreateLoad(
+			  b.getInt64Ty( ), state.storage.at( f.params[1].get( ) ), "view.start" );
+			auto *count = b.CreateLoad(
+			  b.getInt64Ty( ), state.storage.at( f.params[2].get( ) ), "view.count" );
 			auto *start_ptr = state.element_at( vci.viewed_type, data, start );
-			b.CreateStore( start_ptr, state.member_address( state.current_sret, vci.members[0] ) );
-			b.CreateStore( count, state.member_address( state.current_sret, vci.members[1] ) );
+			b.CreateStore(
+			  start_ptr, state.member_address( state.current_sret, vci.members[0] ) );
+			b.CreateStore(
+			  count, state.member_address( state.current_sret, vci.members[1] ) );
 			b.CreateRetVoid( );
 			return;
 		}
 		if( name == "sys_mutable_view" or name == "sys_readonly_view" ) {
 			auto const &vci = state.class_info( f.checked_result_type );
-			auto *data = b.CreateLoad( b.getPtrTy( ), state.storage.at( f.params[0].get( ) ), "view.base" );
-			auto *count = b.CreateLoad( b.getInt64Ty( ), state.storage.at( f.params[1].get( ) ), "view.count" );
+			auto *data = b.CreateLoad(
+			  b.getPtrTy( ), state.storage.at( f.params[0].get( ) ), "view.base" );
+			auto *count = b.CreateLoad(
+			  b.getInt64Ty( ), state.storage.at( f.params[1].get( ) ), "view.count" );
 			auto *zero = b.getInt64( 0 );
-			state.trap_if( b.CreateICmpSLT( count, zero ), "view.count", "count %lld is negative", { count } );
+			state.trap_if( b.CreateICmpSLT( count, zero ),
+			               "view.count",
+			               "count %lld is negative",
+			               { count } );
 			auto *non_empty = b.CreateICmpSGT( count, zero );
-			state.trap_if( b.CreateAnd( non_empty, b.CreateIsNull( data ) ), "view.null",
-			               "null Handle with count %lld", { count } );
-			auto const align = state.module->getDataLayout( ).getABITypeAlign( state.llvm_type( vci.view_element_type ) ).value( );
+			state.trap_if( b.CreateAnd( non_empty, b.CreateIsNull( data ) ),
+			               "view.null",
+			               "null Handle with count %lld",
+			               { count } );
+			auto const align =
+			  state.module->getDataLayout( )
+			    .getABITypeAlign( state.llvm_type( vci.view_element_type ) )
+			    .value( );
 			if( align > 1 ) {
 				auto *addr = b.CreatePtrToInt( data, b.getInt64Ty( ) );
-				auto *misaligned = b.CreateICmpNE( b.CreateAnd( addr, b.getInt64( align - 1 ) ), zero );
-				state.trap_if( b.CreateAnd( non_empty, misaligned ), "view.align",
-				               "Handle is not %lld-byte aligned", { b.getInt64( align ) } );
+				auto *misaligned =
+				  b.CreateICmpNE( b.CreateAnd( addr, b.getInt64( align - 1 ) ), zero );
+				state.trap_if( b.CreateAnd( non_empty, misaligned ),
+				               "view.align",
+				               "Handle is not %lld-byte aligned",
+				               { b.getInt64( align ) } );
 			}
-			b.CreateStore( data, state.member_address( state.current_sret, vci.members[0] ) );
-			b.CreateStore( count, state.member_address( state.current_sret, vci.members[1] ) );
+			b.CreateStore(
+			  data, state.member_address( state.current_sret, vci.members[0] ) );
+			b.CreateStore(
+			  count, state.member_address( state.current_sret, vci.members[1] ) );
 			b.CreateRetVoid( );
 			return;
 		}
 		if( name == "view_advance" ) {
 			auto const &vci = state.class_info( f.params[0]->checked_type );
 			auto *view_slot = state.storage.at( f.params[0].get( ) );
-			auto *n = b.CreateLoad( b.getInt64Ty( ), state.storage.at( f.params[1].get( ) ), "view.n" );
+			auto *n = b.CreateLoad(
+			  b.getInt64Ty( ), state.storage.at( f.params[1].get( ) ), "view.n" );
 			if( vci.is_contiguous_view ) {
 				auto *ptr_ty = llvm::PointerType::getUnqual( state.ctx );
 				auto *target_slot = state.member_address( view_slot, vci.members[0] );
 				auto *data = b.CreateLoad( ptr_ty, target_slot, "view.data" );
-				b.CreateStore( state.element_at( vci.viewed_type, data, n ), target_slot );
+				b.CreateStore( state.element_at( vci.viewed_type, data, n ),
+				               target_slot );
 				auto *count_slot = state.member_address( view_slot, vci.members[1] );
 				auto *count = b.CreateLoad( b.getInt64Ty( ), count_slot, "view.count" );
 				b.CreateStore( b.CreateSub( count, n ), count_slot );
@@ -1583,7 +1889,8 @@ namespace daw::basically::ast {
 		if( name == "move_to_handle" ) {
 			// The parameter is owned and is not destroyed here, so this moves it
 			auto const t = f.params[1]->checked_type;
-			auto *at = b.CreateLoad( b.getPtrTy( ), state.storage.at( f.params[0].get( ) ), "at" );
+			auto *at = b.CreateLoad(
+			  b.getPtrTy( ), state.storage.at( f.params[0].get( ) ), "at" );
 			auto *value = state.storage.at( f.params[1].get( ) );
 			if( check::is_object( t ) ) {
 				state.move_object( t, at, value );
@@ -1595,7 +1902,8 @@ namespace daw::basically::ast {
 		}
 		if( name == "move_from_handle" ) {
 			auto const t = f.checked_result_type;
-			auto *at = b.CreateLoad( b.getPtrTy( ), state.storage.at( f.params[0].get( ) ), "at" );
+			auto *at = b.CreateLoad(
+			  b.getPtrTy( ), state.storage.at( f.params[0].get( ) ), "at" );
 			if( check::is_object( t ) ) {
 				state.move_object( t, state.current_sret, at );
 				b.CreateRetVoid( );
@@ -1653,7 +1961,8 @@ namespace daw::basically::ast {
 			auto const t = f.params[0]->checked_type;
 			auto *place = state.storage.at( f.params[0].get( ) );
 			auto *value = b.CreateLoad( state.llvm_type( t ), place );
-			b.CreateStore( check::is_float( t ) ? b.CreateFNeg( value ) : b.CreateNeg( value ),
+			b.CreateStore( check::is_float( t ) ? b.CreateFNeg( value )
+			                                    : b.CreateNeg( value ),
 			               place );
 			b.CreateRetVoid( );
 			return;
@@ -1662,7 +1971,7 @@ namespace daw::basically::ast {
 		                : name == "sub_overflows" ? compile::ArithmeticOp::Subtract
 		                : name == "mul_overflows" ? compile::ArithmeticOp::Multiply
 		                                          : compile::ArithmeticOp::Divide;
-		b.CreateRet(
-		  state.arithmetic_overflows( op, f.params[0]->checked_type, func.getArg( 0 ), func.getArg( 1 ) ) );
+		b.CreateRet( state.arithmetic_overflows(
+		  op, f.params[0]->checked_type, func.getArg( 0 ), func.getArg( 1 ) ) );
 	}
 } // namespace daw::basically::ast

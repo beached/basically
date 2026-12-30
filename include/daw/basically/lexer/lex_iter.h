@@ -22,8 +22,8 @@ namespace daw::basically::lexer {
 	/// Get the next token from source.  previous is the type of the token
 	/// before it, as a word directly after a . is always a member name
 	[[nodiscard]] DAW_IMPL_CX LexValue get_next_token( char const *&token_start,
-	                                                  daw::string_view &source,
-	                                                 LexTypes previous );
+	                                                   daw::string_view &source,
+	                                                   LexTypes previous );
 	inline constexpr auto match_ws = any_of<' ', '\t'>;
 
 	struct lex_iter {
@@ -72,7 +72,9 @@ namespace daw::basically::lexer {
 		}
 
 		[[nodiscard]] constexpr std::uint32_t column_at( char const *pos ) const {
-			return m_line_start ? static_cast<std::uint32_t>( pos - m_line_start ) + 1U : 0U;
+			return m_line_start
+			         ? static_cast<std::uint32_t>( pos - m_line_start ) + 1U
+			         : 0U;
 		}
 
 		constexpr lex_iter &operator++( ) {
@@ -89,9 +91,11 @@ namespace daw::basically::lexer {
 			auto const column = column_at( start );
 			if !consteval {
 				// An error in the token is here
-				impl::error_location = impl::source_location{ m_line, column, impl::error_location.file };
+				impl::error_location =
+				  impl::source_location{ m_line, column, impl::error_location.file };
 				try {
-					m_current_value = get_next_token( start, m_source, m_current_value.type );
+					m_current_value =
+					  get_next_token( start, m_source, m_current_value.type );
 				} catch( impl::compile_error &error ) {
 					advance_to( start );
 					error.where.line = m_line;
@@ -99,7 +103,8 @@ namespace daw::basically::lexer {
 					throw;
 				}
 			} else {
-				m_current_value = get_next_token( start, m_source, m_current_value.type );
+				m_current_value =
+				  get_next_token( start, m_source, m_current_value.type );
 			}
 			advance_to( start );
 			m_current_value.line = m_line;

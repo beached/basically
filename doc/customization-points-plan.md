@@ -46,6 +46,21 @@ endcustomize
 
 Naming a private member in a member line lets the library reach that member through the line.  It gives no other access to the type's private members.
 
+### Reading member lines
+
+```basic
+foreach line in std.refl.member_lines( M )          ' M is the point's copy, such as std.json.Mapping( of T )
+	foreach a in std.refl.annotations( line, std.json.name )
+		std.io.println( "{} is {}", line.name, a.value )
+	next
+	std.io.println( std.refl.member( value, line ) )  ' the member itself, private or not
+next
+```
+
+* `line` answers as its member does for `name`, `std.refl.typeof`, `std.refl.isprivate` and `std.refl.isreadonly`.  Its annotations are the line's, not the member's
+* `std.refl.member( value, line )` reaches only the member the line names, so it cannot be used to get at another type's members
+* A line takes only annotations: no `private`, `readonly` or `cache`
+
 ## What a block means to a library
 
 A block can hold anything a class can, and member lines.  The library looks for what it knows, by reflection, and everything it does not require is optional.  So:
@@ -78,7 +93,7 @@ endclass
 * A function with no body is **required**.  A block without it, or with a different signature, is a compile error at the block that says what is missing
 * A function with a body is a **default**.  A block without it gets the library's
 * A block can have other members, such as helpers and member lines
-* A block's function with the name of one in the point has to match its declaration.  Different parameters are a compile error, not a second overload.  Any leeway comes from generics and `where`, and a block for exact types has none
+* A block's function with the name of one in the point has to match its declaration.  Different parameters are a compile error, not a second overload.  Any leeway comes from generics and [`where`](#where)
 * This applies to every block, including alternatives and generic ones
 * A point with a required member does not exist for a type with no block.  Using it is a compile error that says to customize it
 
@@ -88,6 +103,64 @@ endclass
 * Whether a function changes the object is not declared.  It is worked out from the body in each block, when the library's code is compiled for it
 * A `private` member in a point is shared by the defaults and the block.  A `private` required function is supplied by the block and only called inside it
 * A block's own members, with names the point does not have, can be either
+
+### where
+
+A `where` in a point is part of the declaration that every block has.  It is **added to the block's function without being written**, and the block cannot write it, change it or remove it.
+
+```basic
+customizable class Doubler( of T )
+	function twice( of U )( v as U ) as U where is_integer( U )
+	function same( v as T ) as T
+endclass
+```
+
+A block leaves the `where` out.  It still applies:
+
+```basic
+customize Doubler( of Int32 )
+	function twice( of U )( v as U ) as U          ' where is_integer( U ) is added
+		return v + v
+	endfunction
+
+	function same( v as Int32 ) as Int32
+		return v
+	endfunction
+endcustomize
+
+var d as Doubler( of Int32 )
+d.twice( Int64( 4 ) )      ' 8
+d.twice( "a" )             ' error: twice needs is_integer( U ), which is FALSE for U = String
+```
+
+These are errors at the block:
+
+```basic
+' The WHERE written again, even as it is in the point
+function twice( of U )( v as U ) as U where is_integer( U )
+
+' U renamed, when the point's WHERE names it
+function twice( of V )( v as V ) as V
+
+' Narrowed to one type.  The point promises any integer
+function twice( v as Int32 ) as Int32
+```
+
+A block can **add** a `where` to a function that has none in the point.  It limits only that block:
+
+```basic
+customize Doubler( of String )
+	function same( v as String ) as String where is_integer( String )
+		return v                   ' error: is_integer( String ) is FALSE
+	endfunction
+	' ...
+endcustomize
+```
+
+* When all of the types are known at the block, an added `where` is checked there, and a false one is an error, as the function would be missing
+* For a function with types of its own, such as `( of H )`, it can only fail where the function is used.  It has to work: a call from the library that it excludes is an error
+* The names in a point's `where` mean what they mean where the point is written, whatever the program has of the same name
+* A `where` on a default stays with it.  A default that no type can call is not an error until it is called
 
 ### Generic functions in a point
 
@@ -115,7 +188,7 @@ endcustomize
 ```
 
 * A default is added to the block as a generic member function
-* A generic function's body is only checked when it is used, so a required one is checked by comparing declarations: the same number of type parameters, the same parameter and result types up to their names, and the same `where`
+* A generic function's body is only checked when it is used, so a required one is checked by comparing declarations: the same number of type parameters, the same parameter and result types up to their names.  [`where`](#where) has its own rules
 * So a block cannot narrow one, such as by taking only `Sha256 mutable` for `H`
 * A wider one, such as an untyped parameter, would accept every call the point allows.  It is an error too, at least at first
 
@@ -123,18 +196,18 @@ endcustomize
 
 ```basic
 customizable class Counter( of T )
-	private var step as Int64                  ' required
+	private var by as Int64                  ' required
 	private var count = 0                      ' default
 	private var last = Optional( of T )( )     ' default
 
 	function add( value as T )
-		count = count + step
+		count = count + by
 		last = Optional( of T )( value )
 	endfunction
 endclass
 
 customize Counter( of String )
-	private var step = 2
+	private var by = 2
 endcustomize
 ```
 
@@ -206,6 +279,14 @@ var both = Hashing( of Point )( ).hash_pair( a, b )     ' calls the block's hash
 * A name in a default is one of the function's own (a local, parameter or type parameter), one the point declares (its type parameters and members), or one visible where the point is written.  It is never something only a block has, and any other name is a compile error
 * A default is checked for each block that takes it, when it is used
 
+## Contracts
+
+`Pre`, `Post` and `Invariant` are not allowed in a point or a block for now, and are compile errors.  `Post` and `Invariant` are wanted later:
+
+* Those in a point apply to every block
+* A block can add its own on top.  It asks nothing more of the library by doing so
+* A block should not add a `Pre`, as the library cannot know to avoid breaking it
+
 ## Which block is used
 
 A block is filed under the point and the exact types.  No namespaces are searched, so where it is written does not matter, and an alias of a type is the same type.
@@ -227,8 +308,10 @@ customize std.json.Mapping( of Foo ) as ShortFoo
 endcustomize
 ```
 
-* The name is an ordinary one, found by namespace and `import` as a class's is
-* A library takes it as a type, and can ask which type it is for
+* The name is an ordinary one, found by namespace and `import` as a class's is.  It cannot be a name that something else has
+* It is a type of its own.  It has the point's defaults and what its block says, and nothing from the unnamed block
+* A library takes it as a type, `M as Type const`.  `std.refl.customized_type( M )` is the type it is for, and `std.refl.is_instantiation_of( M, std.json.Mapping )` asks which point it is of
+* It does not make `std.refl.is_customized` true for the point's copy
 * How an alternative is chosen, at a call or on a member, is up to the library
 
 ## Generic blocks
@@ -255,6 +338,9 @@ endcustomize
 * A name that is not declared has to be a type, so a misspelled one is an error and does not become a parameter
 * A block for exact types wins over a generic one
 * Two generic blocks that both match, with no exact one, is a compile error where the types are used
+* The block's names are its own, even when the point uses the same one for something else.  In `customize( of T ) H( of Box( of T ) )` the point's `T` is `Box( of Int64 )` in the point's defaults, and the block's is `Int64` in the block
+* A generic block is checked where it is used, as a generic class is.  A missing member or a wrong declaration is not reported until then
+* A generic block cannot have `as Name` yet
 
 ## Annotations
 
@@ -268,15 +354,20 @@ Annotations are how a user tells a library about a type, as `@std.json.name` doe
 Built 2026-12-30:
 
 * `customizable class` and `customize Point( of Types )` for exact types
-* Required and default functions, variables and `alias`es, and index operators as defaults
+* The [`where` rules](#where)
+* Alternatives with `as`, and `std.refl.customized_type( M )`
+* [Generic blocks](#generic-blocks), with `where`
+* Member lines, and the queries `std.refl.member_lines( M )` and `std.refl.is_customized( M )`
+* Required and default functions, variables, `const`s and `alias`es, and index operators as defaults
+* Typed `const`s, `const name as Type`, in a point or block only.  Each copy of a point has its own `const`s, which can use `T`
+* A `const` is read as `T.name` for a type parameter `T`, or `M.name` for an `alias` `M` of a copy
 * The checks on kind, visibility, `readonly`, types and declarations, and one block per point and types
 * Defaults cannot use what only a block has.  This is reported when the point is used with such a block, not at the point itself
 
 Not built yet:
 
-* `const`s in a point or block, typed or not.  Each type needs its own copy, and a generic class's `const` is shared by all its types today.  They are an error that says so
+* [Contracts](#contracts)
 * `when`, constructors and destructors in a point or block
-* The reflection queries, member lines, alternatives with `as` and generic blocks
 * A warning for a misspelled default variable
 * A required function with no result type does not yet stop a block's from returning a value
 
@@ -297,14 +388,14 @@ counter.bas:14: error: In Hashing( of Point ), customized at point.bas:3:
 
 ## What a library can ask
 
-The names are open.  A library needs to know:
+A library needs to know:
 
 | Question | For |
 |---|---|
-| Does this point have a block for these types? | such as whether a type has opted in |
-| Which type is this alternative for? | checking what was passed |
-| Which member lines does a block have, and their annotations? | applying changes |
-| What functions does it have? | converting, and rejecting ones it does not know |
+| Does this point have a block for these types? | such as whether a type has opted in.  `std.refl.is_customized( M )` |
+| Which type is this alternative for?  `std.refl.customized_type( M )` | checking what was passed |
+| Which member lines does a block have, and their annotations? | applying changes.  `std.refl.member_lines( M )` |
+| What functions does it have? | converting, and rejecting ones it does not know.  `std.refl.member_functions( M )` |
 
 A block can hold more than the point's body does, so a misspelled optional function looks like a helper.  A library should reject public functions it does not know, so that helpers have to be `private`.  This needs nothing from the language.
 

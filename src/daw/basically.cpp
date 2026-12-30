@@ -22,13 +22,13 @@
 #include <llvm/TargetParser/Host.h>
 #include <llvm/TargetParser/Triple.h>
 
-#include <filesystem>
-#include <fstream>
-#include <system_error>
 #include <algorithm>
 #include <charconv>
 #include <chrono>
 #include <cstddef>
+#include <filesystem>
+#include <fstream>
+#include <system_error>
 
 #include <iostream>
 #include <optional>
@@ -43,25 +43,32 @@ namespace {
 		     "  Compiles the program into an executable named after the source\n"
 		     "Output:\n"
 		     "  -o file             the file to write; - is standard output\n"
-		     "  --shared            links a shared library (libsource.so / .dylib / .dll)\n"
+		     "  --shared            links a shared library (libsource.so / .dylib "
+		     "/ .dll)\n"
 		     "  --static            archives a static library (libsource.a)\n"
 		     "  --emit-header[=file]\n"
-		     "                      writes a C header for EXPORTed types and functions\n"
+		     "                      writes a C header for EXPORTed types and "
+		     "functions\n"
 		     "  -c                  writes an object file, source.o\n"
 		     "  -S                  writes assembly, source.s\n"
 		     "  -fasm=att, -fasm=intel\n"
-		     "                      the syntax of the assembly -S writes for x86; the\n"
+		     "                      the syntax of the assembly -S writes for x86; "
+		     "the\n"
 		     "                      default is att\n"
 		     "  -fverbose-asm, -fno-verbose-asm\n"
-		     "                      adds comments to the assembly -S writes; the default\n"
+		     "                      adds comments to the assembly -S writes; the "
+		     "default\n"
 		     "                      is -fno-verbose-asm\n"
 		     "  --emit-llvm         writes LLVM IR, source.ll\n"
 		     "  --ast               prints the syntax tree as JSON\n"
-		     "  -MD                 also writes the files the output is made from, as\n"
-		     "                      a makefile rule, for make and ninja.  It is put\n"
+		     "  -MD                 also writes the files the output is made from, "
+		     "as\n"
+		     "                      a makefile rule, for make and ninja.  It is "
+		     "put\n"
 		     "                      beside the output, with the extension .d\n"
 		     "  -MF file            with -MD, the file to write the rule to\n"
-		     "  -MT name            with -MD, the target of the rule; the default is\n"
+		     "  -MT name            with -MD, the target of the rule; the default "
+		     "is\n"
 		     "                      the output\n"
 		     "Code generation:\n"
 		     "  -g                  debug information, to run the program in a\n"
@@ -74,68 +81,100 @@ namespace {
 		     "                      how much to optimize; the default is -O0\n"
 		     "  -fno-inline         prevents inlining of user functions\n"
 		     "  -fstack-clash-protection, -fno-stack-clash-protection\n"
-		     "                      whether a function with a large frame touches each\n"
-		     "                      page of it, so that running out of stack cannot\n"
-		     "                      write past the guard page into other memory; the\n"
+		     "                      whether a function with a large frame touches "
+		     "each\n"
+		     "                      page of it, so that running out of stack "
+		     "cannot\n"
+		     "                      write past the guard page into other memory; "
+		     "the\n"
 		     "                      default is to\n"
 		     "  -fstack-protector-strong, -fno-stack-protector\n"
-		     "                      whether a function with local arrays checks on\n"
-		     "                      return that its return address was not written\n"
+		     "                      whether a function with local arrays checks "
+		     "on\n"
+		     "                      return that its return address was not "
+		     "written\n"
 		     "                      over; the default is not to\n"
 		     "  -fhardened, -fno-hardened\n"
-		     "                      turns both of the above and --check-std-post on,\n"
-		     "                      or off.  The last option given for a check is the\n"
+		     "                      turns both of the above and --check-std-post "
+		     "on,\n"
+		     "                      or off.  The last option given for a check is "
+		     "the\n"
 		     "                      one used\n"
-		     "  -ftrapv, -fwrapv    whether integer arithmetic that overflows stops the\n"
-		     "                      program or wraps; the default is to stop it with\n"
-		     "                      -O0 and to wrap otherwise.  -fno-trapv is -fwrapv\n"
+		     "  -ftrapv, -fwrapv    whether integer arithmetic that overflows "
+		     "stops the\n"
+		     "                      program or wraps; the default is to stop it "
+		     "with\n"
+		     "                      -O0 and to wrap otherwise.  -fno-trapv is "
+		     "-fwrapv\n"
 		     "  --check-std-post, --no-check-std-post\n"
-		     "                      whether Post conditions in prelude/std functions\n"
-		     "                      are checked inside the callee; the default is to\n"
-		     "                      check with -O0 and assume-only otherwise.  It is\n"
+		     "                      whether Post conditions in prelude/std "
+		     "functions\n"
+		     "                      are checked inside the callee; the default is "
+		     "to\n"
+		     "                      check with -O0 and assume-only otherwise.  It "
+		     "is\n"
 		     "                      what std.target.is_debug is\n"
-		     "  --target=triple     the target, such as aarch64-linux-gnu; the default\n"
+		     "  --target=triple     the target, such as aarch64-linux-gnu; the "
+		     "default\n"
 		     "                      is the machine the compiler runs on\n"
 		     "  -march=cpu, -mcpu=cpu\n"
-		     "                      the CPU, such as znver4; native is this machine's,\n"
-		     "                      which is the default without --target when LLVM\n"
-		     "                      knows it.  generic makes code for any CPU of the\n"
+		     "                      the CPU, such as znver4; native is this "
+		     "machine's,\n"
+		     "                      which is the default without --target when "
+		     "LLVM\n"
+		     "                      knows it.  generic makes code for any CPU of "
+		     "the\n"
 		     "                      target\n"
 		     "  -mattr=features     target features, such as +avx2,-sse4.1\n"
-		     "  --no-trap-messages  a precondition violation stops the program without\n"
-		     "                      printing what it was and where, for smaller programs\n"
+		     "  --no-trap-messages  a precondition violation stops the program "
+		     "without\n"
+		     "                      printing what it was and where, for smaller "
+		     "programs\n"
 		     "  --warn-spills[=loops|all]\n"
-		     "                      warns when LLVM's register allocator spills registers\n"
+		     "                      warns when LLVM's register allocator spills "
+		     "registers\n"
 		     "                      (default: loops; requires -O1 or higher)\n"
-		     "  --stack-limit=bytes the most bytes one variable can have on the stack;\n"
-		     "                      more is a compile error.  The default is 65536,\n"
+		     "  --stack-limit=bytes the most bytes one variable can have on the "
+		     "stack;\n"
+		     "                      more is a compile error.  The default is "
+		     "65536,\n"
 		     "                      and 0 is no limit\n"
 		     "  --const-eval-limit=seconds\n"
-		     "                      the longest working out one CONST while compiling\n"
-		     "                      can take; more is a compile error.  The default\n"
+		     "                      the longest working out one CONST while "
+		     "compiling\n"
+		     "                      can take; more is a compile error.  The "
+		     "default\n"
 		     "                      is 10\n"
 		     "Libraries:\n"
 		     "  -I dir              also searches dir for libraries to import\n"
-		     "  --std-dir dir       reads the prelude and the std libraries from dir/prelude\n"
-		     "                      and dir/std, instead of those that come with the\n"
+		     "  --std-dir dir       reads the prelude and the std libraries from "
+		     "dir/prelude\n"
+		     "                      and dir/std, instead of those that come with "
+		     "the\n"
 		     "                      compiler\n"
 		     "  --embed-dir dir     also searches dir for std.compile.read_file\n"
-		     "  --embed-no-absolute rejects absolute paths in std.compile.read_file\n"
+		     "  --embed-no-absolute rejects absolute paths in "
+		     "std.compile.read_file\n"
 		     "Linking:\n"
-		     "  --linker=program    links with program; the default is cc, or clang with\n"
+		     "  --linker=program    links with program; the default is cc, or "
+		     "clang with\n"
 		     "                      --sanitize\n"
 		     "  --sanitize=address|thread\n"
-		     "                      checks the program as it runs with AddressSanitizer\n"
+		     "                      checks the program as it runs with "
+		     "AddressSanitizer\n"
 		     "                      or ThreadSanitizer\n"
 		     "  -L dir              also searches dir for LIB libraries\n"
 		     "  -l name             also links with a library\n"
 		     "  -Wl,args, -Xlinker arg\n"
 		     "                      passes arguments to the linker, as with cc\n"
-		     "  --shared-runtime    uses the shared utf8proc and runtime libraries that\n"
-		     "                      come with the compiler, instead of putting what is\n"
+		     "  --shared-runtime    uses the shared utf8proc and runtime libraries "
+		     "that\n"
+		     "                      come with the compiler, instead of putting "
+		     "what is\n"
 		     "                      needed of them in the program\n"
 		     "Testing:\n"
-		     "  --allow-reserved    lets the program use the names starting with __\n"
+		     "  --allow-reserved    lets the program use the names starting with "
+		     "__\n"
 		     "                      that the prelude uses, to test them\n";
 		return 2;
 	}
@@ -157,14 +196,16 @@ namespace {
 	/// The files that what is compiled is made from, other than those that are
 	/// part of the compiler.  A directory of source files is one too, so that a
 	/// file added to it is noticed
-	[[nodiscard]] std::vector<std::string> dependencies_of( daw::basically::sources const &files,
-	                                                        daw::basically::check::program const &program ) {
+	[[nodiscard]] std::vector<std::string>
+	dependencies_of( daw::basically::sources const &files,
+	                 daw::basically::check::program const &program ) {
 		auto result = std::vector<std::string>( );
 		for( auto const &unit : files.units ) {
 			if( unit.is_system ) {
 				continue;
 			}
-			if( auto error = std::error_code( ); std::filesystem::is_directory( unit.path, error ) ) {
+			if( auto error = std::error_code( );
+			    std::filesystem::is_directory( unit.path, error ) ) {
 				result.push_back( unit.path );
 			}
 			for( auto const file : unit.files ) {
@@ -182,8 +223,9 @@ namespace {
 		return result;
 	}
 
-	[[nodiscard]] bool write_dependencies( std::string const &depfile, std::string_view target,
-	                                       std::vector<std::string> const &dependencies ) {
+	[[nodiscard]] bool
+	write_dependencies( std::string const &depfile, std::string_view target,
+	                    std::vector<std::string> const &dependencies ) {
 		auto out = std::ofstream( depfile, std::ios::binary | std::ios::trunc );
 		out << make_escaped( target ) << ':';
 		for( auto const &dependency : dependencies ) {
@@ -200,17 +242,20 @@ namespace {
 
 	/// The default output file: the source's name without its directory or
 	/// extension, then the extension of the kind of output
-	[[nodiscard]] std::string default_output( std::string_view source,
-	                                          daw::basically::compile::OutputKind kind,
-	                                          std::string const &target = { } ) {
+	[[nodiscard]] std::string
+	default_output( std::string_view source,
+	                daw::basically::compile::OutputKind kind,
+	                std::string const &target = { } ) {
 		using daw::basically::compile::OutputKind;
 		while( source.size( ) > 1 and source.ends_with( '/' ) ) {
 			source.remove_suffix( 1 );
 		}
-		if( auto slash = source.find_last_of( '/' ); slash != std::string_view::npos ) {
+		if( auto slash = source.find_last_of( '/' );
+		    slash != std::string_view::npos ) {
 			source.remove_prefix( slash + 1 );
 		}
-		if( auto dot = source.find_last_of( '.' ); dot != std::string_view::npos and dot > 0 ) {
+		if( auto dot = source.find_last_of( '.' );
+		    dot != std::string_view::npos and dot > 0 ) {
 			source = source.substr( 0, dot );
 		}
 		auto name = std::string( source );
@@ -218,8 +263,9 @@ namespace {
 		case OutputKind::Executable:
 			return name;
 		case OutputKind::SharedLibrary: {
-			auto const triple = llvm::Triple( target.empty( ) ? llvm::sys::getDefaultTargetTriple( )
-			                                                  : llvm::Triple::normalize( target ) );
+			auto const triple =
+			  llvm::Triple( target.empty( ) ? llvm::sys::getDefaultTargetTriple( )
+			                                : llvm::Triple::normalize( target ) );
 			if( triple.isOSDarwin( ) ) {
 				return "lib" + name + ".dylib";
 			}
@@ -245,7 +291,8 @@ namespace {
 	/// Writes an error or warning as compilers do: where it is, what it is, and
 	/// the line of source with a mark under the column when it is known
 	void report( std::string_view kind, std::string const &message,
-	             daw::basically::impl::source_location const &where, daw::basically::sources const &files ) {
+	             daw::basically::impl::source_location const &where,
+	             daw::basically::sources const &files ) {
 		auto const &source = files.file( where.file );
 		auto const &file = source.path;
 		auto const text = std::string_view( source.text );
@@ -260,7 +307,9 @@ namespace {
 		std::cerr << ": " << kind << ": " << message << '\n';
 		// The line itself
 		auto start = std::size_t{ 0 };
-		for( auto n = std::uint32_t{ 1 }; n < where.line and start != std::string_view::npos; ++n ) {
+		for( auto n = std::uint32_t{ 1 };
+		     n < where.line and start != std::string_view::npos;
+		     ++n ) {
 			start = text.find( '\n', start );
 			start = start == std::string_view::npos ? start : start + 1;
 		}
@@ -272,17 +321,20 @@ namespace {
 			line.remove_suffix( 1 );
 		}
 		auto const number = std::to_string( where.line );
-		std::cerr << ' ' << number << " | " << daw::basically::unicode::shown( line ) << '\n';
+		std::cerr << ' ' << number << " | "
+		          << daw::basically::unicode::shown( line ) << '\n';
 		if( where.column != 0 and where.column <= line.size( ) + 1 ) {
 			// Tabs are kept, so that the mark lines up however they are shown
 			auto mark = std::string( );
-			for( auto c : daw::basically::unicode::shown( line.substr( 0, where.column - 1 ) ) ) {
+			for( auto c : daw::basically::unicode::shown(
+			       line.substr( 0, where.column - 1 ) ) ) {
 				// Only the first byte of a character has a place of its own
 				if( ( static_cast<unsigned char>( c ) & 0xC0U ) != 0x80U ) {
 					mark += c == '\t' ? '\t' : ' ';
 				}
 			}
-			std::cerr << ' ' << std::string( number.size( ), ' ' ) << " | " << mark << "^\n";
+			std::cerr << ' ' << std::string( number.size( ), ' ' ) << " | " << mark
+			          << "^\n";
 		}
 	}
 } // namespace
@@ -370,7 +422,8 @@ int main( int argc, char **argv ) {
 		} else if( arg == "-fasm=intel" ) {
 			options.asm_syntax = AsmSyntax::Intel;
 		} else if( arg.starts_with( "-fasm=" ) ) {
-			std::cerr << "basically: error: -fasm is att or intel, not " << value( arg, "-fasm=" ) << '\n';
+			std::cerr << "basically: error: -fasm is att or intel, not "
+			          << value( arg, "-fasm=" ) << '\n';
 			return 2;
 		} else if( arg == "-fverbose-asm" ) {
 			options.verbose_asm = true;
@@ -423,26 +476,35 @@ int main( int argc, char **argv ) {
 		} else if( arg.starts_with( "--stack-limit=" ) ) {
 			auto const text = value( arg, "--stack-limit=" );
 			auto limit = std::uint64_t{ 0 };
-			auto const [end, ec] = std::from_chars( text.data( ), text.data( ) + text.size( ), limit );
+			auto const [end, ec] =
+			  std::from_chars( text.data( ), text.data( ) + text.size( ), limit );
 			if( ec != std::errc( ) or end != text.data( ) + text.size( ) ) {
-				std::cerr << "basically: error: --stack-limit needs a number of bytes, not " << text << '\n';
+				std::cerr
+				  << "basically: error: --stack-limit needs a number of bytes, not "
+				  << text << '\n';
 				return 2;
 			}
 			compile_options.stack_limit = limit;
 		} else if( arg.starts_with( "--const-eval-limit=" ) ) {
 			auto const text = value( arg, "--const-eval-limit=" );
 			auto limit = std::int64_t{ 0 };
-			auto const [end, ec] = std::from_chars( text.data( ), text.data( ) + text.size( ), limit );
-			if( ec != std::errc( ) or end != text.data( ) + text.size( ) or limit <= 0 ) {
-				std::cerr << "basically: error: --const-eval-limit needs a number of seconds, not " << text << '\n';
+			auto const [end, ec] =
+			  std::from_chars( text.data( ), text.data( ) + text.size( ), limit );
+			if( ec != std::errc( ) or end != text.data( ) + text.size( ) or
+			    limit <= 0 ) {
+				std::cerr << "basically: error: --const-eval-limit needs a number of "
+				             "seconds, not "
+				          << text << '\n';
 				return 2;
 			}
 			const_eval_limit = std::chrono::seconds( limit );
 		} else if( arg == "--sanitize=address" or arg == "--sanitize=thread" ) {
 			using daw::basically::compile::Sanitizer;
-			auto const wanted = arg.ends_with( "address" ) ? Sanitizer::Address : Sanitizer::Thread;
+			auto const wanted =
+			  arg.ends_with( "address" ) ? Sanitizer::Address : Sanitizer::Thread;
 			if( options.sanitize != Sanitizer::None and options.sanitize != wanted ) {
-				std::cerr << "basically: error: --sanitize=address and --sanitize=thread cannot be used together\n";
+				std::cerr << "basically: error: --sanitize=address and "
+				             "--sanitize=thread cannot be used together\n";
 				return 2;
 			}
 			options.sanitize = wanted;
@@ -471,7 +533,8 @@ int main( int argc, char **argv ) {
 		} else if( ( arg == "-l" or arg == "-Xlinker" ) and n + 1 < argc ) {
 			options.linker_args.emplace_back( arg );
 			options.linker_args.emplace_back( argv[++n] );
-		} else if( ( arg.starts_with( "-l" ) and arg.size( ) > 2 ) or arg.starts_with( "-Wl," ) ) {
+		} else if( ( arg.starts_with( "-l" ) and arg.size( ) > 2 ) or
+		           arg.starts_with( "-Wl," ) ) {
 			options.linker_args.emplace_back( arg );
 		} else if( path == nullptr and not arg.starts_with( "-" ) ) {
 			path = argv[n];
@@ -483,28 +546,39 @@ int main( int argc, char **argv ) {
 	if( path == nullptr ) {
 		return usage( );
 	}
-	if( options.shared_runtime and options.sanitize != daw::basically::compile::Sanitizer::None ) {
-		std::cerr << "basically: error: --shared-runtime cannot be used with --sanitize\n";
+	if( options.shared_runtime and
+	    options.sanitize != daw::basically::compile::Sanitizer::None ) {
+		std::cerr
+		  << "basically: error: --shared-runtime cannot be used with --sanitize\n";
 		return 2;
 	}
-	if( not write_depfile and ( not depfile.empty( ) or not dep_target.empty( ) ) ) {
+	if( not write_depfile and
+	    ( not depfile.empty( ) or not dep_target.empty( ) ) ) {
 		std::cerr << "basically: error: -MF and -MT need -MD\n";
 		return 2;
 	}
-	compile_options.trap_overflow = trap_overflow.value_or( options.optimize == OptimizeLevel::O0 );
-	compile_options.check_std_post = check_std_post.value_or( options.optimize == OptimizeLevel::O0 );
+	compile_options.trap_overflow =
+	  trap_overflow.value_or( options.optimize == OptimizeLevel::O0 );
+	compile_options.check_std_post =
+	  check_std_post.value_or( options.optimize == OptimizeLevel::O0 );
 	// As with clang, --emit-llvm writes IR whether or not -S or -c is given
-	options.kind = ir ? OutputKind::IR : assembly ? OutputKind::Assembly
-	             : object ? OutputKind::Object : shared ? OutputKind::SharedLibrary
-	             : static_lib ? OutputKind::StaticLibrary : OutputKind::Executable;
+	options.kind = ir           ? OutputKind::IR
+	               : assembly   ? OutputKind::Assembly
+	               : object     ? OutputKind::Object
+	               : shared     ? OutputKind::SharedLibrary
+	               : static_lib ? OutputKind::StaticLibrary
+	                            : OutputKind::Executable;
 	auto error_fs = std::error_code( );
-	auto const directory = std::filesystem::is_directory( path, error_fs )
-	                         ? std::filesystem::canonical( path, error_fs ).string( )
-	                         : std::string( );
-	auto const source_base = directory.empty( ) ? std::string_view( path ) : std::string_view( directory );
+	auto const directory =
+	  std::filesystem::is_directory( path, error_fs )
+	    ? std::filesystem::canonical( path, error_fs ).string( )
+	    : std::string( );
+	auto const source_base = directory.empty( ) ? std::string_view( path )
+	                                            : std::string_view( directory );
 	if( options.output.empty( ) ) {
 		// A directory such as . has its name elsewhere
-		options.output = default_output( source_base, options.kind, options.target );
+		options.output =
+		  default_output( source_base, options.kind, options.target );
 		if( std::filesystem::is_directory( options.output, error_fs ) ) {
 			// A program in a directory, compiled from beside it
 			options.output += ".out";
@@ -516,35 +590,44 @@ int main( int argc, char **argv ) {
 		}
 		if( depfile.empty( ) ) {
 			if( options.output == "-" ) {
-				std::cerr << "basically: error: -MD needs -MF when the output is standard output\n";
+				std::cerr << "basically: error: -MD needs -MF when the output is "
+				             "standard output\n";
 				return 2;
 			}
-			depfile = std::filesystem::path( options.output ).replace_extension( ".d" ).string( );
+			depfile = std::filesystem::path( options.output )
+			            .replace_extension( ".d" )
+			            .string( );
 		}
 	}
 	if( emit_header and header_output.empty( ) ) {
-		header_output = default_output( source_base, OutputKind::Executable ) + ".h";
+		header_output =
+		  default_output( source_base, OutputKind::Executable ) + ".h";
 	}
 	auto const std_dir_has = [&]( char const *name ) {
-		return std::filesystem::is_directory( std::filesystem::path( std_dir ) / name, error_fs );
+		return std::filesystem::is_directory(
+		  std::filesystem::path( std_dir ) / name, error_fs );
 	};
-	if( not std_dir.empty( ) and not( std_dir_has( "prelude" ) and std_dir_has( "std" ) ) ) {
-		std::cerr << "basically: error: --std-dir " << std_dir << " needs a prelude and a std directory\n";
+	if( not std_dir.empty( ) and
+	    not( std_dir_has( "prelude" ) and std_dir_has( "std" ) ) ) {
+		std::cerr << "basically: error: --std-dir " << std_dir
+		          << " needs a prelude and a std directory\n";
 		return 2;
 	}
-	import_dirs.push_back( daw::basically::compile::installed_files( ).libraries );
+	import_dirs.push_back(
+	  daw::basically::compile::installed_files( ).libraries );
 	auto files = daw::basically::sources( );
 
 	try {
 		auto const &installation = daw::basically::compile::installed_files( );
-		daw::basically::load_sources( path, import_dirs, installation.prelude, std_dir, files );
+		daw::basically::load_sources(
+		  path, import_dirs, installation.prelude, std_dir, files );
 		auto ast = daw::basically::parser::parse( files, allow_reserved );
 		if( show_ast ) {
 			std::cout << daw::basically::ast::to_json( ast ) << '\n';
 			return 0;
 		}
-		if( not daw::basically::compile::target_layout( options, compile_options.triple,
-		                                                compile_options.data_layout ) ) {
+		if( not daw::basically::compile::target_layout(
+		      options, compile_options.triple, compile_options.data_layout ) ) {
 			return 1;
 		}
 		auto check_options = daw::basically::check::check_options( );
@@ -552,31 +635,45 @@ int main( int argc, char **argv ) {
 		check_options.embed_dirs = embed_dirs;
 		check_options.embed_no_absolute = embed_no_absolute;
 		check_options.is_debug = compile_options.check_std_post;
-		daw::basically::compile::target_names( compile_options.triple, check_options.target_arch,
+		daw::basically::compile::target_names( compile_options.triple,
+		                                       check_options.target_arch,
 		                                       check_options.target_os );
-		check_options.has_feature = daw::basically::compile::feature_test( options );
-		compile_options.has_avx = check_options.has_feature( "avx" ).value_or( false );
-		compile_options.has_avx2 = check_options.has_feature( "avx2" ).value_or( false );
-		compile_options.has_avx512bw = check_options.has_feature( "avx512bw" ).value_or( false );
-		compile_options.has_ssse3 = check_options.has_feature( "ssse3" ).value_or( false );
-		compile_options.has_simd128 = check_options.has_feature( "simd128" ).value_or( false );
-		check_options.abi_alignment = [&]( daw::basically::check::program const &prog,
-		                                  daw::basically::check::TypePtr type ) {
-			return daw::basically::compile::abi_alignment( prog, type, compile_options.data_layout );
-		};
+		check_options.has_feature =
+		  daw::basically::compile::feature_test( options );
+		compile_options.has_avx =
+		  check_options.has_feature( "avx" ).value_or( false );
+		compile_options.has_avx2 =
+		  check_options.has_feature( "avx2" ).value_or( false );
+		compile_options.has_avx512bw =
+		  check_options.has_feature( "avx512bw" ).value_or( false );
+		compile_options.has_ssse3 =
+		  check_options.has_feature( "ssse3" ).value_or( false );
+		compile_options.has_simd128 =
+		  check_options.has_feature( "simd128" ).value_or( false );
+		check_options.abi_alignment =
+		  [&]( daw::basically::check::program const &prog,
+		       daw::basically::check::TypePtr type ) {
+			  return daw::basically::compile::abi_alignment(
+			    prog, type, compile_options.data_layout );
+		  };
 		check_options.abi_size = [&]( daw::basically::check::program const &prog,
 		                              daw::basically::check::TypePtr type ) {
-			return daw::basically::compile::abi_size( prog, type, compile_options.data_layout );
+			return daw::basically::compile::abi_size(
+			  prog, type, compile_options.data_layout );
 		};
 		if( compile_options.triple == llvm::sys::getDefaultTargetTriple( ) ) {
 			check_options.malloc_alignment = alignof( std::max_align_t );
 		}
-		check_options.evaluate = [&]( daw::basically::check::program const &prog,
-		                              std::vector<daw::basically::ast::ASTNode const *> const &expressions ) {
-			return daw::basically::compile::evaluate( prog, expressions,
-			                                         daw::basically::compile::installed_files( ).shared_dirs,
-			                                         const_eval_limit );
-		};
+		check_options.evaluate =
+		  [&](
+		    daw::basically::check::program const &prog,
+		    std::vector<daw::basically::ast::ASTNode const *> const &expressions ) {
+			  return daw::basically::compile::evaluate(
+			    prog,
+			    expressions,
+			    daw::basically::compile::installed_files( ).shared_dirs,
+			    const_eval_limit );
+		  };
 		auto program = daw::basically::check::check_program( *ast, check_options );
 		for( auto const &warning : files.warnings ) {
 			report( "warning", warning.message, warning.where, files );
@@ -585,7 +682,8 @@ int main( int argc, char **argv ) {
 			report( "warning", warning.message, warning.where, files );
 		}
 		if( write_depfile and
-		    not write_dependencies( depfile, dep_target, dependencies_of( files, *program ) ) ) {
+		    not write_dependencies(
+		      depfile, dep_target, dependencies_of( files, *program ) ) ) {
 			return 1;
 		}
 		if( emit_header ) {
@@ -593,14 +691,17 @@ int main( int argc, char **argv ) {
 			if( header_output == "-" ) {
 				std::cout << header;
 			} else {
-				auto out = std::ofstream( header_output, std::ios::binary | std::ios::trunc );
+				auto out =
+				  std::ofstream( header_output, std::ios::binary | std::ios::trunc );
 				if( not out ) {
-					std::cerr << "basically: error: cannot write " << header_output << '\n';
+					std::cerr << "basically: error: cannot write " << header_output
+					          << '\n';
 					return 1;
 				}
 				out << header;
 				if( not out ) {
-					std::cerr << "basically: error: cannot write " << header_output << '\n';
+					std::cerr << "basically: error: cannot write " << header_output
+					          << '\n';
 					return 1;
 				}
 			}
@@ -609,7 +710,9 @@ int main( int argc, char **argv ) {
 			}
 		}
 		if( not program->main and options.kind == OutputKind::Executable ) {
-			std::cerr << path << ": error: there is no Main, so this is a library.  Use --shared, --static, -c, -S or "
+			std::cerr << path
+			          << ": error: there is no Main, so this is a library.  Use "
+			             "--shared, --static, -c, -S or "
 			             "--emit-llvm\n";
 			return 1;
 		}
@@ -618,9 +721,11 @@ int main( int argc, char **argv ) {
 		}
 		if( options.warn_spills != WarnSpills::None ) {
 			if( options.kind == OutputKind::IR ) {
-				std::cerr << "basically: warning: --warn-spills has no effect with --emit-llvm\n";
+				std::cerr << "basically: warning: --warn-spills has no effect with "
+				             "--emit-llvm\n";
 			} else if( options.optimize == OptimizeLevel::O0 ) {
-				std::cerr << "basically: warning: --warn-spills has no effect at -O0; use -O1 or higher\n";
+				std::cerr << "basically: warning: --warn-spills has no effect at -O0; "
+				             "use -O1 or higher\n";
 			} else {
 				compile_options.debug_locations = true;
 			}
@@ -634,7 +739,8 @@ int main( int argc, char **argv ) {
 				abs_source_paths.emplace_back( abs.str( ) );
 			}
 		}
-		auto find_source_file = [&]( std::string const &p ) -> std::optional<daw::basically::ast::SourceFile> {
+		auto find_source_file = [&]( std::string const &p )
+		  -> std::optional<daw::basically::ast::SourceFile> {
 			if( p.empty( ) ) {
 				return std::nullopt;
 			}
@@ -645,66 +751,74 @@ int main( int argc, char **argv ) {
 			}
 			return std::nullopt;
 		};
-		options.on_register_spill = [&]( daw::basically::compile::register_spill const &found ) {
-			auto const func_file = find_source_file( found.function_path );
-			auto const loc_file = find_source_file( found.path );
-			if( func_file and daw::basically::ast::is_system( *func_file ) ) {
-				return;
-			}
-			auto where = daw::basically::impl::source_location( );
-			if( loc_file and not daw::basically::ast::is_system( *loc_file ) and found.line != 0 ) {
-				where.file = *loc_file;
-				where.line = found.line;
-			} else if( func_file ) {
-				where.file = *func_file;
-				where.line = found.function_line;
-			} else {
-				return;
-			}
-			auto const total_spills = found.spills + found.folded_spills;
-			auto const total_reloads = found.reloads + found.folded_reloads;
-			auto message = std::string( );
-			if( total_spills > 0 ) {
-				message += std::to_string( total_spills ) +
-				           ( total_spills == 1 ? " register spill" : " register spills" );
-				if( total_reloads > 0 ) {
-					message += ", " + std::to_string( total_reloads ) +
-					           ( total_reloads == 1 ? " reload" : " reloads" );
-				}
-			} else if( total_reloads > 0 ) {
-				message += std::to_string( total_reloads ) +
-				           ( total_reloads == 1 ? " register reload" : " register reloads" );
-			}
-			if( found.in_loop ) {
-				message += " in loop";
-				if( not found.function_name.empty( ) ) {
-					message += " (in function '" + found.function_name + "')";
-				}
-			} else {
-				message += " in function";
-				if( not found.function_name.empty( ) ) {
-					message += " '" + found.function_name + "'";
-				}
-			}
-			report( "warning", message, where, files );
-		};
-		options.on_certain_violation = [&]( daw::basically::compile::certain_violation const &found ) {
-			auto message = std::string( found.is_error ? "the program always ends with an error that nothing catches"
-			                                           : "the program always stops at a precondition violation" );
-			if( not found.what.empty( ) ) {
-				message += ": " + found.what;
-			}
-			auto where = daw::basically::impl::source_location( );
-			for( std::size_t n = 0; n < files.files.size( ); ++n ) {
-				if( found.line != 0 and files.files[n].path == found.path ) {
-					where.line = found.line;
-					where.file = static_cast<daw::basically::ast::SourceFile>( n );
-				}
-			}
-			report( "warning", message, where, files );
-		};
+		options.on_register_spill =
+		  [&]( daw::basically::compile::register_spill const &found ) {
+			  auto const func_file = find_source_file( found.function_path );
+			  auto const loc_file = find_source_file( found.path );
+			  if( func_file and daw::basically::ast::is_system( *func_file ) ) {
+				  return;
+			  }
+			  auto where = daw::basically::impl::source_location( );
+			  if( loc_file and not daw::basically::ast::is_system( *loc_file ) and
+			      found.line != 0 ) {
+				  where.file = *loc_file;
+				  where.line = found.line;
+			  } else if( func_file ) {
+				  where.file = *func_file;
+				  where.line = found.function_line;
+			  } else {
+				  return;
+			  }
+			  auto const total_spills = found.spills + found.folded_spills;
+			  auto const total_reloads = found.reloads + found.folded_reloads;
+			  auto message = std::string( );
+			  if( total_spills > 0 ) {
+				  message +=
+				    std::to_string( total_spills ) +
+				    ( total_spills == 1 ? " register spill" : " register spills" );
+				  if( total_reloads > 0 ) {
+					  message += ", " + std::to_string( total_reloads ) +
+					             ( total_reloads == 1 ? " reload" : " reloads" );
+				  }
+			  } else if( total_reloads > 0 ) {
+				  message +=
+				    std::to_string( total_reloads ) +
+				    ( total_reloads == 1 ? " register reload" : " register reloads" );
+			  }
+			  if( found.in_loop ) {
+				  message += " in loop";
+				  if( not found.function_name.empty( ) ) {
+					  message += " (in function '" + found.function_name + "')";
+				  }
+			  } else {
+				  message += " in function";
+				  if( not found.function_name.empty( ) ) {
+					  message += " '" + found.function_name + "'";
+				  }
+			  }
+			  report( "warning", message, where, files );
+		  };
+		options.on_certain_violation =
+		  [&]( daw::basically::compile::certain_violation const &found ) {
+			  auto message = std::string(
+			    found.is_error
+			      ? "the program always ends with an error that nothing catches"
+			      : "the program always stops at a precondition violation" );
+			  if( not found.what.empty( ) ) {
+				  message += ": " + found.what;
+			  }
+			  auto where = daw::basically::impl::source_location( );
+			  for( std::size_t n = 0; n < files.files.size( ); ++n ) {
+				  if( found.line != 0 and files.files[n].path == found.path ) {
+					  where.line = found.line;
+					  where.file = static_cast<daw::basically::ast::SourceFile>( n );
+				  }
+			  }
+			  report( "warning", message, where, files );
+		  };
 		if( not daw::basically::compile::emit(
-		      daw::basically::compile::compile( *program, compile_options ), options ) ) {
+		      daw::basically::compile::compile( *program, compile_options ),
+		      options ) ) {
 			return 1;
 		}
 	} catch( daw::basically::impl::compile_error const &e ) {

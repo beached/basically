@@ -8,9 +8,9 @@
 
 #pragma once
 
+#include "ast_node.h"
 #include "ast_node_statement_alias.h"
 #include "ast_node_statement_const.h"
-#include "ast_node.h"
 #include "ast_node_statement_function.h"
 #include "ast_node_statement_function_user.h"
 #include "ast_node_statement_operator.h"
@@ -92,7 +92,36 @@ namespace daw::basically::ast {
 		/// For a copy of a generic class made for types: the class, and the types
 		/// that its names stand for.  Set by the checking pass
 		ASTNodeStatementClass const *generic = nullptr;
-		std::vector<std::pair<std::string, ASTNodeExpressionTypeName const *>> type_bindings{ };
+		std::vector<std::pair<std::string, ASTNodeExpressionTypeName const *>>
+		  type_bindings{ };
+
+		/// CUSTOMIZABLE CLASS: a customization point, whose members a CUSTOMIZE
+		/// block for the types can replace
+		bool is_customizable = false;
+		/// CUSTOMIZE Point( of Types ): a block, and the point and types it is
+		/// for.  Null for a class
+		ASTNodeExpressionTypeNamePtr customizes{ };
+		/// For a copy of a point made with a block: the block
+		ASTNodeStatementClass const *block = nullptr;
+		/// For that copy: the point's functions and variables that the block
+		/// replaces, to check the block's against
+		std::vector<
+		  std::pair<ASTNodeStatementFunction *, ASTNodeStatementFunctionPtr>>
+		  replaced_functions{ };
+		std::vector<std::pair<ASTNodeStatementVar *, ASTNodeStatementVarPtr>>
+		  replaced_variables{ };
+		/// For that copy: the names only the block has, which the point's
+		/// defaults cannot use
+		std::vector<std::string> block_only{ };
+		/// A CUSTOMIZE block named with AS, an alternative: name is that name,
+		/// and it is the type that the block is for only where it is written
+		bool is_alternative = false;
+		/// On a copy of a point, what its names in ( of ... ) stand for, in a
+		/// generic block, e.g. "E = Int64"
+		std::string block_with{ };
+		/// VAR x with no type, in a CUSTOMIZE block: it names the member x of the
+		/// point's first type, adds no storage, and carries annotations
+		daw::vector<ASTNodeStatementVarPtr> member_lines{ };
 
 		explicit constexpr ASTNodeStatementClass(
 		  daw::string_view class_name ) noexcept
@@ -114,8 +143,8 @@ namespace daw::basically::ast {
 			return std::format(
 			  R"({{"type":"class","identifier":"{}","layout":"{}","variables":{},"functions":{},"operators":{}}})",
 			  name,
-			  layout == ClassLayout::C       ? "c"
-			  : layout == ClassLayout::Union ? "union"
+			  layout == ClassLayout::C         ? "c"
+			  : layout == ClassLayout::Union   ? "union"
 			  : layout == ClassLayout::Variant ? "variant"
 			                                   : "compiler",
 			  ast::to_json( variables ),

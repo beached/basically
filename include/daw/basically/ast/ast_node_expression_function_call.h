@@ -11,8 +11,8 @@
 #include "ast_node.h"
 #include "ast_node_expression.h"
 
-#include <daw/daw_string_view.h>
 #include "ast_node_expression_typeid.h"
+#include <daw/daw_string_view.h>
 
 #include <daw/daw_unique_ptr.h>
 #include <daw/vector.h>
@@ -60,7 +60,8 @@ namespace daw::basically::ast {
 		bool is_memberwise = false;
 		/// When constructing a VARIANT alternative: its 0-based tag index
 		std::optional<std::size_t> variant_index{ };
-		/// Resolved VARIANT type identifier that owns a reflected alternative from std.refl.make_alternative
+		/// Resolved VARIANT type identifier that owns a reflected alternative from
+		/// std.refl.make_alternative
 		std::string variant_owner{ };
 		/// For std.assert and std.ensure: the source text of the condition
 		std::string condition_text{ };
@@ -86,7 +87,8 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"type":"function call","identifier":"{}","params":{}}})",
-			  identifier, ast::to_json( params ) );
+			  identifier,
+			  ast::to_json( params ) );
 		}
 
 		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
