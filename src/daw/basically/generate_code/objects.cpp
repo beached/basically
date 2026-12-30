@@ -639,6 +639,48 @@ namespace daw::basically::compile {
 				if( m->is_mutable_view_create and check::is_array( obj_t ) ) {
 					own_elements( obj_t, obj_ptr );
 				}
+				if( m->method == "__as_bytes" ) {
+					// Where the value is, and how many bytes it takes
+					auto const element_bytes = [&]( check::TypePtr type ) {
+						return builder.getInt64( module->getDataLayout( )
+						                           .getTypeAllocSize( llvm_type( type ) )
+						                           .getFixedValue( ) );
+					};
+					llvm::Value *base = obj_ptr;
+					llvm::Value *size = nullptr;
+					if( oci and oci->decl->name == "std.String" ) {
+						for( auto const *mf : oci->methods ) {
+							if( mf->name == "__FirstUnit" and mf->params.empty( ) ) {
+								base = call( *mf, { }, obj_ptr );
+							} else if( mf->name == "__UnitCount" and mf->params.empty( ) ) {
+								size = call( *mf, { }, obj_ptr );
+							}
+						}
+					} else if( oci ) {
+						// A View, or a std.Char8View, which is laid out as one
+						base = builder.CreateLoad(
+						  ptr_ty, member_address( obj_ptr, oci->members[0] ), "view.data" );
+						size =
+						  builder.CreateLoad( builder.getInt64Ty( ),
+							                    member_address( obj_ptr, oci->members[1] ),
+							                    "view.total" );
+						if( oci->is_view ) {
+							size = builder.CreateMul(
+							  size, element_bytes( oci->view_element_type ) );
+						}
+					} else if( check::is_array( obj_t ) or
+					           check::is_fixed_array( obj_t ) ) {
+						base = array_data( obj_t, obj_ptr );
+						size = builder.CreateMul(
+						  array_size( obj_t, obj_ptr ),
+						  element_bytes( prog->types.element_of( obj_t ) ) );
+					} else {
+						size = element_bytes( obj_t );
+					}
+					builder.CreateStore( base, member_address( dest, vci.members[0] ) );
+					builder.CreateStore( size, member_address( dest, vci.members[1] ) );
+					return;
+				}
 				if( ( vci.decl->name == "std.BitView" or
 				      vci.decl->name == "std.MutableBitView" ) and
 				    ast::is_system( vci.decl->file ) ) {

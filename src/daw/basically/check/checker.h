@@ -785,6 +785,9 @@ namespace daw::basically::check::detail {
 		/// program's, whose names are not in the library's namespace.  Libraries
 		/// can only name each other's when they import them, as the parser checks
 		[[nodiscard]] bool is_hidden( ASTNode const &decl ) const;
+		[[nodiscard]] bool has_plain_bytes( TypePtr t );
+		/// std.as_bytes( value ), with value as the object of p
+		TypePtr check_as_bytes( ASTNodeExpressionMethodCall &p, TypePtr t );
 		/// The top level CONSTs, in the order they are written
 		std::vector<ASTNodeStatementConst *> top_constants{ };
 		std::unordered_set<ASTNodeStatementConst const *>

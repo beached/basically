@@ -1597,19 +1597,29 @@ namespace daw::basically::check::detail {
 				}
 			}
 			auto t = check_expr( *p->object, nullptr );
+			if( p->method == "__as_bytes" ) {
+				// Made from std.as_bytes( value ), so that value is borrowed as the
+				// object of x.view( ) is
+				return check_as_bytes( *p, t );
+			}
 			if( t and p->method == "char8_view" and p->params.size( ) <= 2 ) {
 				auto const char8 = prog.types.get( "Char8" );
+				// Bytes are viewed as units too.  Units need not be valid UTF-8
+				auto const byte = prog.types.get( "Byte" );
+				auto const is_unit = [&]( TypePtr element ) {
+					return element == char8 or element == byte;
+				};
 				auto const string_t = prog.types.get( "std.String" );
 				auto *obj_ci = class_of( t );
 				bool const is_already_view = obj_ci and obj_ci->is_view;
 				bool const is_char8_view_src = is_already_view and
 				                               obj_ci->is_contiguous_view and
-				                               obj_ci->view_element_type == char8;
+				                               is_unit( obj_ci->view_element_type );
 				bool const is_char8_1d =
 				  ( is_array( t ) and t->rank == 1 and
-				    prog.types.element_of( t ) == char8 ) or
+					  is_unit( prog.types.element_of( t ) ) ) or
 				  ( is_fixed_array( t ) and t->extents.size( ) == 1 and
-				    prog.types.element_of( t ) == char8 );
+					  is_unit( prog.types.element_of( t ) ) );
 				bool const is_string_src = t == string_t;
 				if( is_char8_view_src or is_char8_1d or is_string_src ) {
 					auto const int64 = prog.types.get( "Int64" );
@@ -2347,4 +2357,64 @@ namespace daw::basically::check::detail {
 		fail_if( t and is_handle( t ) and ctx and not ctx->function->is_unsafe,
 		         "A Handle can only be used in an UNSAFE FUNCTION" );
 	}
+	/// The types whose bytes are all of their value
+	bool checker::has_plain_bytes( TypePtr t ) {
+		return t and not is_array( t ) and not is_fixed_array( t ) and
+		       not is_vector( t ) and
+		       ( is_integer( t ) or is_float( t ) or
+		         t == prog.types.get( "Boolean" ) or
+		         t == prog.types.get( "Byte" ) or t == prog.types.get( "Char8" ) or
+		         t == prog.types.get( "CodePoint" ) );
+	}
+	TypePtr checker::check_as_bytes( ASTNodeExpressionMethodCall &p, TypePtr t ) {
+		auto *ci = t ? class_of( t ) : nullptr;
+		bool const is_view = ci and ci->is_view and ci->is_contiguous_view and
+		                     has_plain_bytes( ci->view_element_type );
+		bool const is_char8_view = ci and ci->decl->name == "std.Char8View" and
+		                           ast::is_system( ci->decl->file );
+		bool const is_elements = t and ( is_array( t ) or is_fixed_array( t ) ) and
+		                         has_plain_bytes( prog.types.element_of( t ) );
+		fail_if(
+		  not( is_view or is_char8_view or is_elements or t == prog.string_type or
+			     has_plain_bytes( t ) ),
+		  std::format( "std.as_bytes cannot view {}.  It views numbers, "
+			             "Boolean, Byte, Char8 and CodePoint, arrays and views "
+			             "of them, String and std.Char8View",
+			             type_name( t ) ) );
+		if( not is_view and not is_char8_view ) {
+			fail_if( not is_lasting( p.object.get( ) ),
+			         "std.as_bytes cannot view a temporary value; store it in a VAR "
+			         "first" );
+			for( auto const *cur = strip_brackets( p.object.get( ) ); cur; ) {
+				if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( cur );
+				    id ) {
+					auto const *vd =
+					  dynamic_cast<ASTNodeStatementVar const *>( id->declaration );
+					fail_if( vd and vd->is_cache,
+					         "std.as_bytes cannot view a CACHE VAR" );
+					break;
+				}
+				if( auto const *ma =
+				      dynamic_cast<ASTNodeExpressionMemberAccess const *>( cur );
+				    ma ) {
+					fail_if( ma->declaration and ma->declaration->is_cache,
+					         "std.as_bytes cannot view a CACHE VAR" );
+					cur = strip_brackets( ma->object.get( ) );
+				} else if( auto const *ix =
+				             dynamic_cast<ASTNodeExpressionIndex const *>( cur );
+				           ix ) {
+					cur = strip_brackets( ix->target.get( ) );
+				} else {
+					break;
+				}
+			}
+		}
+		auto const result_type = instantiate_class(
+		  "std.View", { prog.types.array_of( prog.types.get( "Byte" ) ) } );
+		p.is_view_create = true;
+		p.is_mutable_view_create = false;
+		p.checked_type = result_type;
+		return result_type;
+	}
+
 } // namespace daw::basically::check::detail

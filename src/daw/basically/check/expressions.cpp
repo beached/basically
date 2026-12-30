@@ -437,6 +437,18 @@ namespace daw::basically::check::detail {
 			                      call.identifier,
 			                      type_name( t ) ) );
 		}
+		if( call.identifier == "std.as_bytes" ) {
+			fail_if( call.params.size( ) != 1, "std.as_bytes takes one value" );
+			auto mc = daw::make_unique<ASTNodeExpressionMethodCall>(
+			  std::move( call.params[0] ),
+			  "__as_bytes",
+			  daw::vector<ASTNodeExpressionPtr>( ) );
+			mc->line = call.line;
+			mc->file = call.file;
+			call.params.clear( );
+			call.object_call = std::move( mc );
+			return check_expr( *call.object_call, hint );
+		}
 		if( auto t = made ? made : find_type( call.identifier, 0 ); t ) {
 			if( auto *ci = class_of( t ); ci ) {
 				if( ci->decl->name == "std.CStringView" and
@@ -459,16 +471,20 @@ namespace daw::basically::check::detail {
 				    call.params.size( ) <= 3 ) {
 					auto const first_t = check_expr( *call.params[0], nullptr );
 					auto const char8 = prog.types.get( "Char8" );
+					auto const byte = prog.types.get( "Byte" );
+					auto const is_unit = [&]( TypePtr element ) {
+						return element == char8 or element == byte;
+					};
 					auto *first_ci = first_t ? class_of( first_t ) : nullptr;
 					bool const is_char8_view_src = first_ci and first_ci->is_view and
 					                               first_ci->is_contiguous_view and
-					                               first_ci->view_element_type == char8;
+					                               is_unit( first_ci->view_element_type );
 					bool const is_char8_1d =
 					  first_t and
 					  ( ( is_array( first_t ) and first_t->rank == 1 and
-					      prog.types.element_of( first_t ) == char8 ) or
-					    ( is_fixed_array( first_t ) and first_t->extents.size( ) == 1 and
-					      prog.types.element_of( first_t ) == char8 ) );
+						    is_unit( prog.types.element_of( first_t ) ) ) or
+						  ( is_fixed_array( first_t ) and first_t->extents.size( ) == 1 and
+						    is_unit( prog.types.element_of( first_t ) ) ) );
 					bool const is_string_src = first_t == prog.string_type;
 					if( is_char8_view_src or is_char8_1d or is_string_src ) {
 						auto rest = daw::vector<ASTNodeExpressionPtr>( );

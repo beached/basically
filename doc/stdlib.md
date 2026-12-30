@@ -7,6 +7,8 @@
 - [Core and Standard Library](#core-and-standard-library)
   - [Formatting](#formatting)
   - [Swapping and Taking Values](#swapping-and-taking-values)
+  - [Char8 Views](#char8-views)
+  - [Views of Bytes](#views-of-bytes)
   - [Optional Values](#optional-values)
   - [Boxes](#boxes)
   - [Bitsets](#bitsets)
@@ -123,6 +125,33 @@ var batch = std.take( pending )   ' pending is left with the default value of it
 * `std.take( value )` gives the value and leaves `value` with its type's default, e.g. an empty array or a null `Handle`. It can move out of what is otherwise never moved, such as a member variable or an element of an array
 * Some types also have a method of their own called `take`, such as [`Optional`](#optional-values)'s, which does this for what they hold
 * The [`swap_and_take` example](../examples/swap_and_take.bas) sorts with one and hands over a batch with the other
+
+### Char8 Views
+
+`import std.char8_view` gives `std.Char8View`, a read only view of `Char8` units, with searching, splitting, trimming and number parsing. It copies nothing
+
+```basic
+var a = std.Char8View( text )         ' or text.char8_view( )
+var b = std.Char8View( bytes )        ' bytes is Byte[] or a View( of Byte[] )
+var c = std.Char8View( bytes, 4, 8 )  ' 8 units, from index 4
+```
+
+* It can be made from a `String`, or from a 1-D array, fixed array or view of `Char8` or `Byte`. A `Byte` is read as the unit with the same value
+* The units need not be valid UTF-8. Converting a view to a `String`, `view as String`, checks them, and units that are not are a precondition violation
+* What it views cannot be changed while it is used, as for other views
+
+### Views of Bytes
+
+`std.as_bytes( value )` gives the bytes a value is made of as a `View( of Byte[] )`, without copying them. It needs no `import`
+
+```basic
+var a = std.as_bytes( text )      ' the UTF-8 of a String
+var b = std.as_bytes( number )    ' the 8 bytes of an Int64
+```
+
+* It takes numbers, `Boolean`, `Byte`, `Char8` and `CodePoint`, arrays and views of them, `String` and `std.Char8View`. A class is not one, as its bytes include what is not part of its value
+* What is wider than a byte is in the machine's own byte order, so it is not a format to write files or send messages in
+* The value has to be stored, not a temporary, and cannot be changed while the view of it is used, as for other views. The view is read only
 
 ### Optional Values
 `Optional( of T )` holds a `T`, or nothing.  It is in the prelude, and an ordinary [generic class](compile-time-and-generics.md#generic-classes) to a program:

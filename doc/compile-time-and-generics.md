@@ -335,7 +335,7 @@ next
 * `std.refl.is_valid( a + b )` asks whether an operator, call, conversion or member exists for the types at hand, e.g. `is_valid( x.Length( ) )` or `is_valid( Describe( x ) )`. An error anywhere in checking it, including in the body of a generic function it calls, makes it `false`, and calling that function for real still reports the error
 * `typename`, `has_member`, `rank`, `is_class`, `is_valid` and `m.name` are answered when compiling, so an `if` on them, or on a comparison of them with a constant, is decided by types: the branch not taken is not checked
 * For a dynamic array value, `alignof` reports the allocation alignment of an owned buffer. An empty array reports the alignment it will use for allocation. A borrowed buffer, such as a slice, reports the element type's ABI alignment.
-* Reflection sees classes, their member variables and their member functions.  `private` members are only visible to reflection inside the class itself
+* Reflection sees classes, their member variables and their member functions.  `members` and `member_functions` give the `private` ones only inside the class itself.  `all_members` and `all_member_functions` give them anywhere, for any class, including those of `std`: asking for them is deliberate, and what they break is on the caller
 
 ```basic
 alias refl = std.refl
