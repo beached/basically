@@ -116,7 +116,7 @@ const table = std.compile.read_file( Int64[], "tables/lut.bin", std.Endian.littl
 function Read( T as Type const, text as String ) as T
 	var value as T
 	if not std.numeric.from_chars( text, value ).ok( ) then
-		throw ErrorType( "Not a " + std.refl.typename( T ), 1 )
+		throw std.ErrorType( "Not a " + std.refl.typename( T ), 1 )
 	endif
 	return value
 endfunction

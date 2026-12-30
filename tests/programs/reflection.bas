@@ -7,7 +7,7 @@
 ' OUTPUT: 3
 ' OUTPUT: function Length
 ' OUTPUT: function Hidden
-' OUTPUT: name as String
+' OUTPUT: name as std.String
 ' OUTPUT: values as Int64[]
 ' OUTPUT: tagtag 6 3
 ' OUTPUT: is a Point

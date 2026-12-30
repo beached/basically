@@ -94,7 +94,7 @@ endnamespace
 
 function __integer_add_overflowing( readonly lhs, readonly rhs )
 	alias Kind = std.refl.typeof( lhs )
-	return std.Overflowing( of Kind )( lhs.add_wrapped( rhs ), add_overflows( lhs, rhs ) )
+	return std.Overflowing( of Kind )( lhs.add_wrapped( rhs ), std.add_overflows( lhs, rhs ) )
 endfunction
 
 ' The limbs of numbers too long for one integer are added, subtracted and
@@ -115,7 +115,7 @@ function __integer_add_carrying( readonly lhs, readonly rhs, carry as Boolean )
 		if carry then
 			one = Kind( 1 )
 		endif
-		return std.Carrying( of Kind )( sum.add_wrapped( one ), add_overflows( lhs, rhs ) or add_overflows( sum, one ) )
+		return std.Carrying( of Kind )( sum.add_wrapped( one ), std.add_overflows( lhs, rhs ) or std.add_overflows( sum, one ) )
 	endif
 endfunction
 
@@ -134,7 +134,7 @@ function __integer_sub_borrowing( readonly lhs, readonly rhs, borrow as Boolean 
 		if borrow then
 			one = Kind( 1 )
 		endif
-		return std.Borrowing( of Kind )( difference.sub_wrapped( one ), sub_overflows( lhs, rhs ) or sub_overflows( difference, one ) )
+		return std.Borrowing( of Kind )( difference.sub_wrapped( one ), std.sub_overflows( lhs, rhs ) or std.sub_overflows( difference, one ) )
 	endif
 endfunction
 
@@ -147,22 +147,22 @@ endfunction
 
 function __integer_sub_overflowing( readonly lhs, readonly rhs )
 	alias Kind = std.refl.typeof( lhs )
-	return std.Overflowing( of Kind )( lhs.sub_wrapped( rhs ), sub_overflows( lhs, rhs ) )
+	return std.Overflowing( of Kind )( lhs.sub_wrapped( rhs ), std.sub_overflows( lhs, rhs ) )
 endfunction
 
 function __integer_mul_overflowing( readonly lhs, readonly rhs )
 	alias Kind = std.refl.typeof( lhs )
-	return std.Overflowing( of Kind )( lhs.mul_wrapped( rhs ), mul_overflows( lhs, rhs ) )
+	return std.Overflowing( of Kind )( lhs.mul_wrapped( rhs ), std.mul_overflows( lhs, rhs ) )
 endfunction
 
 function __integer_div_overflowing( lhs, readonly rhs )
 	alias Kind = std.refl.typeof( lhs )
-	return std.Overflowing( of Kind )( lhs.div_wrapped( rhs ), div_overflows( lhs, rhs ) )
+	return std.Overflowing( of Kind )( lhs.div_wrapped( rhs ), std.div_overflows( lhs, rhs ) )
 endfunction
 
 function __integer_rem_overflowing( lhs, readonly rhs )
 	alias Kind = std.refl.typeof( lhs )
-	return std.Overflowing( of Kind )( lhs.rem_wrapped( rhs ), div_overflows( lhs, rhs ) )
+	return std.Overflowing( of Kind )( lhs.rem_wrapped( rhs ), std.div_overflows( lhs, rhs ) )
 endfunction
 
 function __integer_negate_overflowing( value )
@@ -172,7 +172,7 @@ endfunction
 
 function __integer_try_add( readonly lhs, readonly rhs )
 	alias Kind = std.refl.typeof( lhs )
-	if add_overflows( lhs, rhs ) then
+	if std.add_overflows( lhs, rhs ) then
 		return Optional( of Kind )( )
 	endif
 	return std.some( lhs.add_wrapped( rhs ) )
@@ -180,7 +180,7 @@ endfunction
 
 function __integer_try_sub( readonly lhs, readonly rhs )
 	alias Kind = std.refl.typeof( lhs )
-	if sub_overflows( lhs, rhs ) then
+	if std.sub_overflows( lhs, rhs ) then
 		return Optional( of Kind )( )
 	endif
 	return std.some( lhs.sub_wrapped( rhs ) )
@@ -188,7 +188,7 @@ endfunction
 
 function __integer_try_mul( readonly lhs, readonly rhs )
 	alias Kind = std.refl.typeof( lhs )
-	if mul_overflows( lhs, rhs ) then
+	if std.mul_overflows( lhs, rhs ) then
 		return Optional( of Kind )( )
 	endif
 	return std.some( lhs.mul_wrapped( rhs ) )
@@ -196,7 +196,7 @@ endfunction
 
 function __integer_try_div( lhs, readonly rhs )
 	alias Kind = std.refl.typeof( lhs )
-	if rhs = 0 or div_overflows( lhs, rhs ) then
+	if rhs = 0 or std.div_overflows( lhs, rhs ) then
 		return Optional( of Kind )( )
 	endif
 	return std.some( lhs.div_wrapped( rhs ) )
@@ -204,7 +204,7 @@ endfunction
 
 function __integer_try_rem( lhs, readonly rhs )
 	alias Kind = std.refl.typeof( lhs )
-	if rhs = 0 or div_overflows( lhs, rhs ) then
+	if rhs = 0 or std.div_overflows( lhs, rhs ) then
 		return Optional( of Kind )( )
 	endif
 	return std.some( lhs.rem_wrapped( rhs ) )
@@ -283,12 +283,12 @@ endfunction
 
 function __integer_div_euclid_overflowing( lhs, readonly rhs )
 	alias Kind = std.refl.typeof( lhs )
-	return std.Overflowing( of Kind )( lhs.div_euclid_wrapped( rhs ), div_overflows( lhs, rhs ) )
+	return std.Overflowing( of Kind )( lhs.div_euclid_wrapped( rhs ), std.div_overflows( lhs, rhs ) )
 endfunction
 
 function __integer_try_div_euclid( lhs, readonly rhs )
 	alias Kind = std.refl.typeof( lhs )
-	if rhs = 0 or div_overflows( lhs, rhs ) then
+	if rhs = 0 or std.div_overflows( lhs, rhs ) then
 		return Optional( of Kind )( )
 	endif
 	return std.some( lhs.div_euclid_wrapped( rhs ) )
@@ -296,12 +296,12 @@ endfunction
 
 function __integer_rem_euclid_overflowing( lhs, readonly rhs )
 	alias Kind = std.refl.typeof( lhs )
-	return std.Overflowing( of Kind )( lhs.rem_euclid_wrapped( rhs ), div_overflows( lhs, rhs ) )
+	return std.Overflowing( of Kind )( lhs.rem_euclid_wrapped( rhs ), std.div_overflows( lhs, rhs ) )
 endfunction
 
 function __integer_try_rem_euclid( lhs, readonly rhs )
 	alias Kind = std.refl.typeof( lhs )
-	if rhs = 0 or div_overflows( lhs, rhs ) then
+	if rhs = 0 or std.div_overflows( lhs, rhs ) then
 		return Optional( of Kind )( )
 	endif
 	return std.some( lhs.rem_euclid_wrapped( rhs ) )
@@ -391,14 +391,14 @@ function __integer_pow_overflowing( readonly base, exponent as Int64 )
 	var overflowed = false
 	loop
 		if ( remaining & 1 ) = 1 then
-			overflowed = overflowed or mul_overflows( result, power )
+			overflowed = overflowed or std.mul_overflows( result, power )
 			result = result.mul_wrapped( power )
 		endif
 		remaining = remaining >> 1
 		if remaining = 0 then
 			return std.Overflowing( of Kind )( result, overflowed )
 		endif
-		overflowed = overflowed or mul_overflows( power, power )
+		overflowed = overflowed or std.mul_overflows( power, power )
 		power = power.mul_wrapped( power )
 	endloop
 endfunction

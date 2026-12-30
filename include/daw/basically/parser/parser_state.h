@@ -123,6 +123,16 @@ namespace daw::basically::parser {
 		/// parsed.  In a namespace, they can be used without it.  Empty for the
 		/// prelude, which always uses full names
 		std::set<std::string> declared{ };
+		/// The generic ALIASes that are only another name, ALIAS A( of T ) =
+		/// B( of T ): the B that each A was written with, and A's namespace
+		std::map<std::string, std::pair<std::string, std::string>> type_forwards{ };
+		/// The same for ALIAS A = B, which are other names only when B is a class
+		std::map<std::string, std::pair<std::string, std::string>>
+		  plain_forwards{ };
+		/// The top level names that this file can see, to find the B
+		std::set<std::string> forward_targets{ };
+		/// Those of them that are classes
+		std::set<std::string> forward_classes{ };
 		/// What the libraries this file imports keep to themselves, and which
 		/// library that is
 		std::map<std::string, std::string> private_names{ };
@@ -242,7 +252,8 @@ namespace daw::basically::parser {
 			type_names.erase( name );
 			alias_names.erase( name );
 			// Only names in a namespace are looked up in it
-			if( not declared.empty( ) ) {
+			if( not declared.empty( ) or type_forwards.contains( name ) or
+			    plain_forwards.contains( name ) ) {
 				locals.insert( std::move( name ) );
 			}
 		}
@@ -267,6 +278,61 @@ namespace daw::basically::parser {
 		}
 		/// The namespaces of what is being parsed, without those it imports
 		std::set<std::string> own_namespaces{ };
+
+		/// global.Name is Name at the top level, whatever nearer name hides it
+		static constexpr std::string_view global_prefix = "global.";
+
+		/// The name that a generic ALIAS which is only another name stands for,
+		/// or name itself, so that the class can be used by either in every way
+		[[nodiscard]] std::string forwarded( std::string name,
+		                                     std::size_t depth = 0,
+		                                     bool is_global = false ) const {
+			// Bounded, so that ALIASes of each other are left to the checker
+			if( depth > type_forwards.size( ) + plain_forwards.size( ) or
+			    ( not is_global and locals.contains( name ) ) or
+			    private_names.contains( name ) ) {
+				return name;
+			}
+			auto const generic = type_forwards.find( name );
+			bool const is_generic = generic != type_forwards.end( );
+			auto const plain =
+			  is_generic ? plain_forwards.end( ) : plain_forwards.find( name );
+			if( not is_generic and plain == plain_forwards.end( ) ) {
+				return name;
+			}
+			auto target =
+			  forward_target( is_generic ? generic->second : plain->second );
+			// What this file cannot name is left to the ALIAS itself
+			if( not forward_targets.contains( target ) or
+			    private_names.contains( target ) ) {
+				return name;
+			}
+			target = forwarded( std::move( target ), depth + 1, true );
+			// A plain ALIAS of anything but a class is left as it is
+			if( not is_generic and not forward_classes.contains( target ) ) {
+				return name;
+			}
+			return target;
+		}
+
+		/// The full name of the B of a forward, looked up from A's namespace
+		[[nodiscard]] std::string
+		forward_target( std::pair<std::string, std::string> const &forward ) const {
+			auto const &[written, space] = forward;
+			if( written.starts_with( global_prefix ) ) {
+				return written.substr( global_prefix.size( ) );
+			}
+			for( auto outer = space; not outer.empty( ); ) {
+				if( auto full = outer + "." + written;
+				    forward_targets.contains( full ) ) {
+					return full;
+				}
+				auto const dot = outer.rfind( '.' );
+				outer =
+				  dot == std::string::npos ? std::string( ) : outer.substr( 0, dot );
+			}
+			return written;
+		}
 
 		constexpr void enter_class( daw::string_view name ) {
 			assert( current_class.empty( ) );

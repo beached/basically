@@ -6,7 +6,7 @@ class Counter
 
 	function update( )
 		n = n - 1
-		throw ErrorType( "update failed" )
+		throw std.ErrorType( "update failed" )
 	endfunction
 endclass
 

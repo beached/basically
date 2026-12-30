@@ -414,7 +414,7 @@ namespace daw::basically::ast {
 				  b.CreateICmpNE( b.CreateCall( strlen_fn, { text } ), units.size ),
 				  "cstring.zero" );
 				values.push_back( text );
-			} else if( t->identifier == "CStringView" ) {
+			} else if( t->identifier == "std.CStringView" ) {
 				// Already a NUL-terminated pointer (or null) in member 0
 				auto const &vci = state.class_info( t );
 				values.push_back( b.CreateLoad(
@@ -695,7 +695,7 @@ namespace daw::basically::ast {
 			auto const &p = *f.params[i];
 			auto const t = p.checked_type;
 			param_abis[i].first_arg = static_cast<unsigned>( c_param_types.size( ) );
-			if( t->identifier == "CStringView" ) {
+			if( t->identifier == "std.CStringView" ) {
 				c_param_types.push_back( ptr );
 			} else if( is_array_view( t ) ) {
 				c_param_types.push_back( ptr );
@@ -803,7 +803,7 @@ namespace daw::basically::ast {
 			auto const t = p.checked_type;
 			auto const &abi = param_abis[i];
 			llvm::Value *contract_val = nullptr;
-			if( t->identifier == "CStringView" ) {
+			if( t->identifier == "std.CStringView" ) {
 				auto const &vci = state.class_info( t );
 				llvm::Value *c_ptr = fn->getArg( abi.first_arg );
 				auto *i64 = llvm::Type::getInt64Ty( ctx );
@@ -1213,7 +1213,7 @@ namespace daw::basically::compile {
 					}
 					auto const &p = *f->params[i];
 					auto const t = p.checked_type;
-					if( t->identifier == "CStringView" ) {
+					if( t->identifier == "std.CStringView" ) {
 						out += std::format( "const char *{}", p.name );
 					} else if( check::is_class( t ) and prog.classes.at( t ).is_view and
 					           prog.classes.at( t ).is_contiguous_view ) {

@@ -439,11 +439,11 @@ namespace daw::basically::check::detail {
 		}
 		if( auto t = made ? made : find_type( call.identifier, 0 ); t ) {
 			if( auto *ci = class_of( t ); ci ) {
-				if( ci->decl->name == "CStringView" and
+				if( ci->decl->name == "std.CStringView" and
 				    ast::is_system( ci->decl->file ) and call.params.size( ) == 1 ) {
 					auto const first_t = check_expr( *call.params[0], nullptr );
 					if( first_t == prog.string_type or
-					    first_t == find_type( "CString", 0 ) ) {
+					    first_t == find_type( "std.CString", 0 ) ) {
 						auto mc = daw::make_unique<ASTNodeExpressionMethodCall>(
 						  std::move( call.params[0] ),
 						  "c_string_view",

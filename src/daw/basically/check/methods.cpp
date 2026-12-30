@@ -145,9 +145,10 @@ namespace daw::basically::check::detail {
 			    ast::is_system( dst->decl->file ) and is_char8_view_source( from ) ) {
 				return true;
 			}
-			if( dst->decl->name == "CStringView" and
+			if( dst->decl->name == "std.CStringView" and
 			    ast::is_system( dst->decl->file ) and
-			    ( from == prog.string_type or from == find_type( "CString", 0 ) ) ) {
+			    ( from == prog.string_type or
+			      from == find_type( "std.CString", 0 ) ) ) {
 				return true;
 			}
 			ensure_signed( *dst );
@@ -202,9 +203,10 @@ namespace daw::basically::check::detail {
 			return true;
 		}
 		if( auto *dst = class_of( to );
-		    dst and dst->decl->name == "CStringView" and
+		    dst and dst->decl->name == "std.CStringView" and
 		    ast::is_system( dst->decl->file ) and
-		    ( from == prog.string_type or from == find_type( "CString", 0 ) ) ) {
+		    ( from == prog.string_type or
+		      from == find_type( "std.CString", 0 ) ) ) {
 			auto mc = daw::make_unique<ASTNodeExpressionMethodCall>(
 			  std::move( expr ),
 			  "c_string_view",
@@ -1597,7 +1599,7 @@ namespace daw::basically::check::detail {
 			auto t = check_expr( *p->object, nullptr );
 			if( t and p->method == "char8_view" and p->params.size( ) <= 2 ) {
 				auto const char8 = prog.types.get( "Char8" );
-				auto const string_t = prog.types.get( "String" );
+				auto const string_t = prog.types.get( "std.String" );
 				auto *obj_ci = class_of( t );
 				bool const is_already_view = obj_ci and obj_ci->is_view;
 				bool const is_char8_view_src = is_already_view and
@@ -1659,15 +1661,15 @@ namespace daw::basically::check::detail {
 			if( t and p->method == "c_string_view" ) {
 				fail_if( not p->params.empty( ), "c_string_view takes no arguments" );
 				auto const string_t = prog.string_type;
-				auto const cstring_t = find_type( "CString", 0 );
-				auto const cstring_view_t = find_type( "CStringView", 0 );
+				auto const cstring_t = find_type( "std.CString", 0 );
+				auto const cstring_view_t = find_type( "std.CStringView", 0 );
 				bool const is_already_view = t == cstring_view_t;
 				if( t == string_t or t == cstring_t or is_already_view ) {
 					if( not is_already_view ) {
 						fail_if( not p->allow_temp_view and
 						           not is_lasting( p->object.get( ) ),
-						         "Cannot make a CStringView of a temporary value; store it "
-						         "in a VAR first" );
+						  "Cannot make a std.CStringView of a temporary value; store it "
+						  "in a VAR first" );
 						auto const *cur = strip_brackets( p->object.get( ) );
 						while( cur ) {
 							if( auto const *id =
@@ -1676,7 +1678,7 @@ namespace daw::basically::check::detail {
 								if( auto const *vd = dynamic_cast<ASTNodeStatementVar const *>(
 								      id->declaration );
 								    vd and vd->is_cache ) {
-									fail( "Cannot make a CStringView of a CACHE VAR" );
+									fail( "Cannot make a std.CStringView of a CACHE VAR" );
 								}
 								break;
 							}
@@ -1684,7 +1686,7 @@ namespace daw::basically::check::detail {
 							      dynamic_cast<ASTNodeExpressionMemberAccess const *>( cur );
 							    ma ) {
 								if( ma->declaration and ma->declaration->is_cache ) {
-									fail( "Cannot make a CStringView of a CACHE VAR" );
+									fail( "Cannot make a std.CStringView of a CACHE VAR" );
 								}
 								cur = strip_brackets( ma->object.get( ) );
 							} else if( auto const *ix =
@@ -1784,7 +1786,7 @@ namespace daw::basically::check::detail {
 					    ? prog.types.dynamic_of( t )
 					    : t;
 					auto const result_type = instantiate_class(
-					  is_mut_req ? "MutableView" : "View", { viewed_t } );
+					  is_mut_req ? "std.MutableView" : "std.View", { viewed_t } );
 					p->is_view_create = true;
 					p->is_mutable_view_create = is_mut_req;
 					p->checked_type = result_type;

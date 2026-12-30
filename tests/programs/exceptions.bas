@@ -67,7 +67,7 @@ function Lookup( key as String ) as Int64
 	if key = "missing" then
 		throw NotFound( key )
 	elseif key = "bad" then
-		throw ErrorType( "bad key" )
+		throw std.ErrorType( "bad key" )
 	endif
 	return 1
 endfunction
@@ -92,7 +92,7 @@ function Catching( key as String )
 		std.io.println( "  found {}", key )
 	catch( e as NotFound )
 		std.io.println( "  not found {}", e.key )
-	catch( e as ErrorType )
+	catch( e as std.ErrorType )
 		std.io.println( "  error {}", e.message( ) )
 	endtry
 endfunction
@@ -147,7 +147,7 @@ function Main( ) as Int32
 		finally
 			std.io.println( "  inner finally while leaving" )
 		endtry
-	catch( _ as ErrorType )
+	catch( _ as std.ErrorType )
 		std.io.println( "  caught after finally" )
 	endtry
 

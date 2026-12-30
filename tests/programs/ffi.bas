@@ -2,10 +2,10 @@
 ' OUTPUT: from C: é
 ' Calling C functions, with each kind of parameter and result
 declare function abs lib "c" ( n as Int32 ) as Int32
-declare function CLength lib "c" alias "strlen" ( text as CString ) as UInt64
-declare function puts lib "c" ( text as CString ) as Int32
-declare function atof lib "c" ( text as CString ) as Float64
-declare function ToInt lib "c" alias "atoi" ( text as CString ) as Int32
+declare function CLength lib "c" alias "strlen" ( text as std.CString ) as UInt64
+declare function puts lib "c" ( text as std.CString ) as Int32
+declare function atof lib "c" ( text as std.CString ) as Float64
+declare function ToInt lib "c" alias "atoi" ( text as std.CString ) as Int32
 declare function frexp lib "m" ( value as Float64, exponent as Int32 mutable ) as Float64
 ' Results can be left out, and arrays are pointers to their first element
 declare function FillUnits lib "c" alias "memset" ( units as Char8[] mutable, value as Int32, count as UInt64 )

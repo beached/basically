@@ -10,7 +10,7 @@ class Tracked
 endclass
 
 function Fail( )
-	throw ErrorType( "it went wrong" )
+	throw std.ErrorType( "it went wrong" )
 endfunction
 
 function Main( ) as Int32

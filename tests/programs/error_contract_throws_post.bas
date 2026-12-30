@@ -1,6 +1,6 @@
 ' EXPECT: error cannot call 'MayFail' because it can throw
 function MayFail( ) as Boolean
-	throw ErrorType( "failed" )
+	throw std.ErrorType( "failed" )
 	return true
 endfunction
 

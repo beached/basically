@@ -97,9 +97,16 @@ namespace daw::basically::check::detail {
 			return;
 		}
 	}
+	std::string_view checker::without_global( std::string_view name ) {
+		if( name.starts_with( "global." ) ) {
+			name.remove_prefix( 7 );
+		}
+		return name;
+	}
 	/// A top level CONST
 	ASTNode const *checker::find_global( std::string_view name ) {
 		declare_early( name );
+		name = without_global( name );
 		auto const *result = globals.find_name( name );
 		if( result and is_hidden( *result ) ) {
 			return nullptr;
@@ -432,7 +439,11 @@ namespace daw::basically::check::detail {
 			// The identifier of an array of arrays, which was checked before
 			return prog.types.get( name, rank );
 		}
-		if( auto aliased = find_alias( name ); aliased ) {
+		bool const is_global = name.starts_with( "global." );
+		name = without_global( name );
+		if( auto aliased =
+		      is_global ? globals.find_alias( name ) : find_alias( name );
+		    aliased ) {
 			if( aliased->number ) {
 				return nullptr;
 			}
@@ -655,6 +666,8 @@ namespace daw::basically::check::detail {
 
 	/// Name( of Type, ... ), without the array dimensions after it
 	TypePtr checker::generic_type( ASTNodeExpressionTypeName &name ) {
+		// A generic class or ALIAS is only at the top level or in a NAMESPACE
+		name.identifier = without_global( name.identifier );
 		if( auto const it = generic_aliases.find( name.identifier );
 		    it != generic_aliases.end( ) ) {
 			return generic_alias_type( *it->second, name );

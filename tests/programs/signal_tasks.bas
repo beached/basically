@@ -9,7 +9,7 @@ import std.task
 
 function Main( ) as Int32
 	var stop = std.task.Token( )
-	var waiting as Task( of Int64 )[]
+	var waiting as std.Task( of Int64 )[]
 	for n = 0 to 64
 		var signals = std.signal.watch( std.signal.Signal.hangup )
 		waiting.append( std.task.run( function( token as std.task.Token ) as Int64

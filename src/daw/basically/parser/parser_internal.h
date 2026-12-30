@@ -56,6 +56,11 @@ namespace daw::basically::parser::detail {
 		std::set<std::string> declared{ };
 		std::set<std::string> private_names{ };
 		std::vector<operator_declaration> operators{ };
+		std::set<std::string> classes{ };
+		/// The ALIASes that are only another name, generic and plain
+		std::map<std::string, std::pair<std::string, std::string>> type_forwards{ };
+		std::map<std::string, std::pair<std::string, std::string>>
+		  plain_forwards{ };
 	};
 	struct unit_names {
 		std::set<std::string> namespaces{ };

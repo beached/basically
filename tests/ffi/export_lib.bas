@@ -127,14 +127,14 @@ namespace math
 		return a / b
 	endfunction
 
-	export function cstr_len_opt( s as CStringView ) as Int64
+	export function cstr_len_opt( s as std.CStringView ) as Int64
 		if s.is_null( ) then
 			return -1
 		endif
 		return s.size( )
 	endfunction
 
-	export function cstr_first_byte( s as CStringView ) as Byte
+	export function cstr_first_byte( s as std.CStringView ) as Byte
 		Pre( not s.is_null( ), "s must not be null" )
 		Pre( not s.is_empty( ), "s must not be empty" )
 		return s[0]

@@ -18,7 +18,7 @@ endclass
 ' The values kept for a name, or -1
 unsafe function Find( first as Handle, readonly name as String ) as Int64
 	var node = first
-	while not is_null( node )
+	while not std.is_null( node )
 		var entry = __BorrowAt( Entry, __ListValue( node ), 1 )
 		if entry[0].name = name then
 			return entry[0].values[0]
@@ -63,7 +63,7 @@ endfunction
 unsafe function Count( head as Handle ) as Int64
 	var count = 0
 	var node = __ListFirst( head )
-	while not is_null( node )
+	while not std.is_null( node )
 		count = count + 1
 		node = __ListNext( node )
 	wend
@@ -72,7 +72,7 @@ endfunction
 
 unsafe function Destroy( head as Handle )
 	var node = __ListFirst( head )
-	while not is_null( node )
+	while not std.is_null( node )
 		var next_node = __ListNext( node )
 		__ListDiscard( Entry, node )
 		node = next_node
@@ -82,7 +82,7 @@ endfunction
 
 unsafe function Main( ) as Int32
 	var head = calloc( 1, 8 )
-	std.io.dumpln( " ", "empty", is_null( __ListFirst( head ) ) )
+	std.io.dumpln( " ", "empty", std.is_null( __ListFirst( head ) ) )
 	Add( head, "one", 1 )
 	Add( head, "two", 2 )
 	Add( head, "two", 3 )

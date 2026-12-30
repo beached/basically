@@ -33,7 +33,7 @@ class Samples
 	endfunction
 
 	unsafe function copy_in( values as Float64[] )
-		copy_to_handle( values, elements )
+		std.copy_to_handle( values, elements )
 	endfunction
 
 	unsafe function release( )
@@ -47,7 +47,7 @@ class Samples
 	unsafe function first( ) as Float64
 		var h as Handle
 		h = calloc( 1, 8 )
-		copy_to_handle( std.sys.view( Float64, elements, 1 ), h )
+		std.copy_to_handle( std.sys.view( Float64, elements, 1 ), h )
 		var result = std.sys.view( Float64, h, 1 )[0]
 		free( h )
 		return result

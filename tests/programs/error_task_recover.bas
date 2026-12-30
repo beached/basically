@@ -1,4 +1,4 @@
-' EXPECT: error needs String is T, which is FALSE
+' EXPECT: error needs std.String is T, which is FALSE
 import std.task
 
 ' Recovering gives the same type

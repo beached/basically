@@ -777,7 +777,7 @@ namespace daw::basically::compile {
 						  builder.CreateLoad( builder.getInt64Ty( ),
 						                      member_address( obj_ptr, oci->members[1] ),
 						                      "view.total" );
-					} else if( oci and oci->decl->name == "String" ) {
+					} else if( oci and oci->decl->name == "std.String" ) {
 						ast::ASTNodeStatementFunctionUser const *first_unit_fn = nullptr;
 						ast::ASTNodeStatementFunctionUser const *unit_count_fn = nullptr;
 						for( auto const *mf : oci->methods ) {
@@ -796,9 +796,9 @@ namespace daw::basically::compile {
 							trap_if( builder.CreateICmpNE(
 							           builder.CreateCall( strlen_fn, { base_ptr } ), total ),
 							         "cstring.zero",
-							         "String contains a 0 byte and cannot be a CStringView" );
+							  "String contains a 0 byte and cannot be a std.CStringView" );
 						}
-					} else if( oci and oci->decl->name == "CString" and
+					} else if( oci and oci->decl->name == "std.CString" and
 					           m->method == "c_string_view" ) {
 						ast::ASTNodeStatementFunctionUser const *data_fn = nullptr;
 						ast::ASTNodeStatementFunctionUser const *size_fn = nullptr;

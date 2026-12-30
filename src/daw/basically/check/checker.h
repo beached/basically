@@ -801,6 +801,9 @@ namespace daw::basically::check::detail {
 		/// Signatures and ALIASes can use CONSTs, so one that they ask for is
 		/// checked and declared then, before the others
 		void declare_early( std::string_view name );
+		/// name without global., which only says where to start looking
+		[[nodiscard]] static std::string_view
+		without_global( std::string_view name );
 		/// A top level CONST
 		[[nodiscard]] ASTNode const *find_global( std::string_view name );
 		/// One of a class that T stands for.  A library that was given the class

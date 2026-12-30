@@ -74,8 +74,8 @@ function Many( )
 	var sender as std.channel.Sender( of Int64 )
 	var receiver as std.channel.Receiver( of Int64 )
 	std.channel.open( sender, receiver, 2 )
-	var consumers as Task( of Int64 )[]
-	var producers as Task( of std.task.Done )[]
+	var consumers as std.Task( of Int64 )[]
+	var producers as std.Task( of std.task.Done )[]
 	for n = 0 to 40
 		consumers.append( std.task.run( function( ) Sum( receiver ) ) )
 		producers.append( std.task.run( function( )

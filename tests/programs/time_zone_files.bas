@@ -10,8 +10,8 @@ import std.time
 import std.time_zone
 
 declare function mkdtemp lib "c" ( pattern as Char8[] mutable ) as Handle
-declare function setenv lib "c" ( name as CStringView, value as CStringView, overwrite as Int32 ) as Int32
-declare function remove lib "c" ( path as CStringView ) as Int32
+declare function setenv lib "c" ( name as std.CStringView, value as std.CStringView, overwrite as Int32 ) as Int32
+declare function remove lib "c" ( path as std.CStringView ) as Int32
 
 function Byte4( bytes as Byte[] mutable, value as Int64 )
 	foreach shift in { 16777216, 65536, 256, 1 }
@@ -50,7 +50,7 @@ unsafe function Show( readonly name as String, readonly label as String )
 	try
 		var info = std.time_zone.locate_zone( name ).info( std.time.SysSeconds( std.time.Seconds( 0 ) ) )
 		std.io.dumpln( " ", label, info.offset.count( ), info.abbreviation )
-	catch( e as ErrorType )
+	catch( e as std.ErrorType )
 		std.io.println( e.message( ) )
 	endtry
 endfunction
@@ -58,7 +58,7 @@ endfunction
 unsafe function Main( ) as Int32
 	var pattern = "/tmp/basically_zones_XXXXXX".code_units( )
 	pattern.append( 0 as Char8 )
-	std.ensure( not is_null( mkdtemp( pattern ) ), "a temporary directory" )
+	std.ensure( not std.is_null( mkdtemp( pattern ) ), "a temporary directory" )
 	var directory = String( pattern.slice( 0, pattern.size( ) - 1 ) )
 	_ = setenv( "TZDIR", directory, 1 as Int32 )
 

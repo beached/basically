@@ -138,7 +138,7 @@ namespace daw::basically::check {
 		  { "Char8", { TypeKind::Char8, 8 } },
 		  { "CodePoint", { TypeKind::CodePoint, 32 } },
 		  { "Handle", { TypeKind::Handle, 64 } },
-		  { "Any", { TypeKind::Any, 0 } } };
+		  { "std.Any", { TypeKind::Any, 0 } } };
 		for( auto const &e : entries ) {
 			if( e.name == name ) {
 				result = e.info;

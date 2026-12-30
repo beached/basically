@@ -1,5 +1,5 @@
 ' EXPECT: trap
-' MESSAGE: trap_message_key.bas:9: no such key in std.HashMap( of String, Int64 ).operator []
+' MESSAGE: trap_message_key.bas:9: no such key in std.HashMap( of std.String, Int64 ).operator []
 ' A key that a map does not have
 import std.hash_map
 

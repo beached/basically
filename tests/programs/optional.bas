@@ -14,7 +14,7 @@
 ' OUTPUT: free 3
 ' OUTPUT: cleared
 ' OUTPUT: {one, nothing, nothing}
-' OUTPUT: deep Optional( of Optional( of String ) )
+' OUTPUT: deep std.Optional( of std.Optional( of std.String ) )
 ' OUTPUT: {1, 2}
 ' OUTPUT: free 2
 ' Optional( of T ): a value that can be absent

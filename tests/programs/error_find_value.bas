@@ -1,4 +1,4 @@
-' EXPECT: error The value of find() needs Int64 but has String
+' EXPECT: error The value of find() needs Int64 but has std.String
 ' The value is of the element type
 class Res
 	private var h as Handle

@@ -547,7 +547,7 @@ unsafe function __ReadZoneFile( readonly path as String, bytes as Byte[] mutable
 	try
 		bytes = std.io.read_bytes( path )
 		return true
-	catch( e as ErrorType )
+	catch( e as std.ErrorType )
 		_ = e
 		return false
 	endtry
@@ -572,7 +572,7 @@ endfunction
 
 unsafe function __IsDirectory( readonly path as String ) as Boolean
 	var dir = __OpenDirectory( path )
-	if is_null( dir ) then
+	if std.is_null( dir ) then
 		return false
 	endif
 	_ = std.platform.posix.closedir( dir )
@@ -604,7 +604,7 @@ endclass
 unsafe function __ZoneDirectory( ) as String
 	var head = __ZoneDirectoryList( )
 	var first = __ListFirst( head )
-	if is_null( first ) then
+	if std.is_null( first ) then
 		var directories = { "/usr/share/zoneinfo", "/usr/lib/zoneinfo", "/usr/share/lib/zoneinfo", "/etc/zoneinfo" }
 		var chosen = ""
 		if std.platform.posix.environment( "TZDIR", chosen ) then
@@ -686,7 +686,7 @@ endfunction
 ' The zone of a name in the list that starts at node, or null
 unsafe function __ListedZone( node as Handle, readonly name as String ) as Handle
 	var at = node
-	while not is_null( at )
+	while not std.is_null( at )
 		var zone = __BorrowAt( __Zone, __ListValue( at ), 1 )
 		if zone[0].name = name then
 			return __ListValue( at )
@@ -706,7 +706,7 @@ unsafe function __FindZone( readonly name as String, zone as Handle mutable ) as
 	var head = __ZoneList( )
 	var first = __ListFirst( head )
 	var found = __ListedZone( first, name )
-	if not is_null( found ) then
+	if not std.is_null( found ) then
 		zone = found
 		return 0 as Int32
 	endif
@@ -739,7 +739,7 @@ unsafe function __FindZone( readonly name as String, zone as Handle mutable ) as
 	while not __ListPush( head, node, first )
 		' Another thread may have read this one first
 		found = __ListedZone( first, name )
-		if not is_null( found ) then
+		if not std.is_null( found ) then
 			__ListDiscard( __Zone, node )
 			zone = found
 			return 0 as Int32
@@ -805,7 +805,7 @@ endfunction
 unsafe function __AddZoneNames( readonly directory as String, readonly prefix as String, names as String[] mutable )
 	var path = directory + "/" + prefix
 	var dir = __OpenDirectory( path )
-	if is_null( dir ) then
+	if std.is_null( dir ) then
 		return
 	endif
 	var name = ""
@@ -838,7 +838,7 @@ endclass
 unsafe function __AllZoneNames( ) as String[]
 	var head = __ZoneNameList( )
 	var first = __ListFirst( head )
-	if is_null( first ) then
+	if std.is_null( first ) then
 		var found as String[]
 		var directory = __ZoneDirectory( )
 		if directory <> "" then
@@ -900,10 +900,10 @@ endfunction
 
 function __ZoneProblem( status as Int32, readonly name as String )
 	if status = 1 as Int32 then
-		throw ErrorType( "There is no time zone " + name )
+		throw std.ErrorType( "There is no time zone " + name )
 	endif
 	if status <> 0 as Int32 then
-		throw ErrorType( "The system has no time zone database" )
+		throw std.ErrorType( "The system has no time zone database" )
 	endif
 endfunction
 

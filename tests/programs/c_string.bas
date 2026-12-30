@@ -10,20 +10,20 @@
 ' OUTPUT: true
 ' OUTPUT: 5
 
-declare function my_strlen lib "c" alias "strlen" ( s as CStringView ) as UInt64
+declare function my_strlen lib "c" alias "strlen" ( s as std.CStringView ) as UInt64
 
 unsafe function Main( ) as Int32
 	' Default CString is empty and non-null
-	var empty_cs as CString
+	var empty_cs as std.CString
 	std.io.dumpln( " ", empty_cs.size( ), empty_cs.is_empty( ) )
 
 	' CString from String
-	var cs = CString( "hello" )
+	var cs = std.CString( "hello" )
 	std.io.dumpln( " ", cs.size( ), cs.is_empty( ), cs[0] as UInt8, cs[4] as UInt8 )
 	std.io.println( cs.try_to_string( ).value_or( "bad" ) )
 
 	' Default CStringView is null and empty
-	var null_v as CStringView
+	var null_v as std.CStringView
 	std.io.dumpln( " ", null_v.is_null( ), null_v.size( ), null_v.is_empty( ) )
 
 	' Empty string view is non-null and empty
@@ -40,14 +40,14 @@ unsafe function Main( ) as Int32
 		std.io.dumpln( " ", v.is_null( ), v.size( ) + 1, v.front( ) as UInt8, v.size( ) )
 		v.remove_prefix( 1 )
 		std.io.dumpln( " ", v.size( ), v.front( ) as UInt8, v.back( ) as UInt8 )
-		var from_v = CString( v )
+		var from_v = std.CString( v )
 		std.io.println( from_v = cs )
 		_ = first
 	endscope
 
 	' Non-UTF-8 bytes in CString
 	var bad_bytes = { 255u8 as Byte, 65u8 as Byte } as Byte[]
-	var raw_cs = CString( bad_bytes )
+	var raw_cs = std.CString( bad_bytes )
 	std.io.println( not raw_cs.try_to_string( ).has_value( ) )
 
 	' Pass CStringView directly to a DECLARE LIB function

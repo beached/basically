@@ -6,6 +6,7 @@
 
 - [Core and Standard Library](#core-and-standard-library)
   - [Formatting](#formatting)
+  - [Swapping and Taking Values](#swapping-and-taking-values)
   - [Optional Values](#optional-values)
   - [Boxes](#boxes)
   - [Bitsets](#bitsets)
@@ -108,6 +109,20 @@ std.io.println( $"{{braces}} and {{{count}}}" )      ' {braces} and {4}
 * There is no raw form of an interpolated string
 
 See [examples/interpolated_strings.bas](../examples/interpolated_strings.bas) for a whole program.
+
+### Swapping and Taking Values
+
+Two functions move values without copying them. Both work on any type, including ones that cannot be copied, and need no `import`
+
+```basic
+std.swap( a, b )                  ' a and b exchange values
+var batch = std.take( pending )   ' pending is left with the default value of its type
+```
+
+* `std.swap( a, b )` exchanges two values of the same type. A class with a `swap` method, `a.swap( b )`, is exchanged by that method
+* `std.take( value )` gives the value and leaves `value` with its type's default, e.g. an empty array or a null `Handle`. It can move out of what is otherwise never moved, such as a member variable or an element of an array
+* Some types also have a method of their own called `take`, such as [`Optional`](#optional-values)'s, which does this for what they hold
+* The [`swap_and_take` example](../examples/swap_and_take.bas) sorts with one and hands over a batch with the other
 
 ### Optional Values
 `Optional( of T )` holds a `T`, or nothing.  It is in the prelude, and an ordinary [generic class](compile-time-and-generics.md#generic-classes) to a program:
@@ -446,7 +461,7 @@ Files are written in the prelude on C's `FILE *`, in the namespace `std.io`, e.g
 
 * Text is read as UTF-8.  Units that are not valid UTF-8 become U+FFFD, the replacement character.  Bytes are read and written exactly as they are, so use them when that matters
 * Files are opened in binary mode, so no line endings are changed.  `read_line` accepts both `"\n"` and `"\r\n"`; `write_line` writes `"\n"`
-* A failure, such as a file that does not exist or a full disk, throws an `ErrorType`.  Its code is C's `errno` and its message says what failed and why, e.g. `Cannot open notes.txt: No such file or directory`.  Closing that fails in a `File`'s destructor stops the program, as a destructor cannot throw; call `close( )` to catch it
+* A failure, such as a file that does not exist or a full disk, throws an `std.ErrorType`. Its code is C's `errno` and its message says what failed and why, e.g. `Cannot open notes.txt: No such file or directory`. Closing that fails in a `File`'s destructor stops the program, as a destructor cannot throw; call `close( )` to catch it
 
 ```basic
 function Main( ) as Int32
@@ -490,7 +505,7 @@ endfunction
 * `work` cannot close or change `f`.  What it keeps of the bytes is a copy, so nothing refers to the memory once it is given back (see [Raw Memory and Views](ffi-and-unsafe.md#raw-memory-and-views))
 * As with a `File`, it can be moved but not copied, and closes when it ends.  Reading one that is not open is a precondition violation
 * An empty file has no bytes.  What is not a file, such as a directory, a pipe or a device, cannot be mapped
-* A failure throws an `ErrorType`, as a `File`'s does, e.g. `Cannot map notes.txt: No such file or directory`
+* A failure throws an `std.ErrorType`, as a `File`'s does, e.g. `Cannot map notes.txt: No such file or directory`
 * The file must stay as it is while it is mapped, which nothing can check.  When another program changes it, the bytes change too, and when one makes it shorter, reading past its new end stops the program with a signal rather than an error.  Use `read_bytes` for a file that others write to
 
 #### Standard Output and Error
@@ -511,7 +526,7 @@ endfunction
 ```
 
 * Nothing is kept in a buffer, so what they write is in order with `std.io.print`, and `flush` does nothing.  Many small writes are slower than to a `File`
-* A failure, such as a full disk, throws an `ErrorType`, as a `File`'s does.  `std.io.print`, `println`, `dump` and `dumpln` ignore it
+* A failure, such as a full disk, throws an `std.ErrorType`, as a `File`'s does.  `std.io.print`, `println`, `dump` and `dumpln` ignore it
 * They are constants of the class `std.io.StandardStream`, which can be copied.  They cannot be closed or read
 
 ### Sinks, Sources and Nullable Types

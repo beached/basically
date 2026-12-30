@@ -17,7 +17,8 @@
 ---
 
 ## Tasks
-A task is work that another thread does.  After `import std.task`, `std.task.run( work )` starts one and gives a `Task( of T )`, where `T` is what `work` gives.  `std.task.wait( task )` gives the result
+
+A task is work that another thread does. After `import std.task`, `std.task.run( work )` starts one and gives a `std.Task( of T )`, where `T` is what `work` gives.  `std.task.wait( task )` gives the result
 
 ```basic
 import std.task
@@ -27,7 +28,7 @@ function Length( path as String ) as Int64
 endfunction
 
 function Main( args as String[] ) as Int32
-	var lengths as Task( of Int64 )[]
+	var lengths as std.Task( of Int64 )[]
 	for i = 1 to args.size( )
 		var path = args[i]
 		lengths.append( std.task.run( function( ) Length( path ) ) )
@@ -41,11 +42,11 @@ endfunction
 
 * Tasks share nothing.  `work` is a callable with no parameters, and it has its own copies of the variables it captures, or they are moved into it (see [Lambdas](functions-and-operators.md#lambdas)).  Changing a variable in a task does not change it anywhere else; what a task makes is its result.  So there are no data races, and no locks.  [Channels](#channels) pass values between tasks while they run
 * What goes in and out of a task must be sendable, which `std.refl.is_sendable( T )` tells. That goes for the errors it can throw too. Anything else is a compile error
-* An error that leaves `work` is thrown by `std.task.wait`.  As the compiler does not follow which task is waited for, `std.task.wait` of a `Task( of T )` can throw what any task with a `T` result can
+* An error that leaves `work` is thrown by `std.task.wait`. As the compiler does not follow which task is waited for, `std.task.wait` of a `std.Task( of T )` can throw what any task with a `T` result can
 * A `Task` can only be moved, and `std.task.wait` takes it, so waiting for one twice is a compile error
 * A `Task` that is destroyed without being waited for is not wanted: if it has not started it never does, and otherwise it is cancelled and waited for.  Its result or error is destroyed.  So no work outlives the scope that started it, also when an error leaves
 * `std.task.detach( task )` lets it run on its own instead.  Its result or error is not kept, and it ends when the program does, finished or not
-* When `work` has no result, the task is a `Task( of std.task.Done )`
+* When `work` has no result, the task is a `std.Task( of std.task.Done )`
 * There are as many threads as the computer can run at once, made when they are needed.  `std.task.wait` runs a task that no thread has started yet itself, so tasks can start and wait for others, to any depth, without running out of threads
 * A constant cannot use a task
 
@@ -118,11 +119,11 @@ Each of these takes tasks and gives a new `Task`, so they can be put together in
 import std.task
 
 function Main( args as String[] ) as Int32
-	var pages as Task( of String )[]
+	var pages as std.Task( of String )[]
 	for i = 1 to args.size( )
 		var path = args[i]
 		var text = std.task.run( function( ) std.io.read_text( path ) )
-		pages.append( std.task.recover( text, ErrorType, function( e ) "(" + e.message( ) + ")" ) )
+		pages.append( std.task.recover( text, std.ErrorType, function( e ) "(" + e.message( ) + ")" ) )
 	next
 	var total = std.task.and_then( std.task.all( pages ), function( texts )
 		var size = 0

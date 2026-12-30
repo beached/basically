@@ -143,46 +143,48 @@ namespace std.task
 	endfunction
 endnamespace
 
-' The only owner of work that another thread does, whose result is a T.  When it
-' is destroyed, work that has not started never does, and work that has is
-' cancelled and waited for
-class Task( of T )
-	private var task as Handle
+namespace std
+	' The only owner of work that another thread does, whose result is a T.  When it
+	' is destroyed, work that has not started never does, and work that has is
+	' cancelled and waited for
+	class Task( of T )
+		private var task as Handle
 
-	unsafe function Task( task as Handle )
-		self.task = task
-	endfunction
+		unsafe function Task( task as Handle )
+			self.task = task
+		endfunction
 
-	unsafe function ~Task( )
-		if not is_null( task ) then
-			__TaskDrop( task )
-		endif
-	endfunction
+		unsafe function ~Task( )
+			if not is_null( task ) then
+				__TaskDrop( task )
+			endif
+		endfunction
 
-	unsafe function __Detach( )
-		__TaskDetach( task )
-		task = __AddressHandle( 0 )
-	endfunction
+		unsafe function __Detach( )
+			__TaskDetach( task )
+			task = __AddressHandle( 0 )
+		endfunction
 
-	unsafe function __Token( ) as std.task.Token
-		return std.task.Token( __TaskToken( task ) )
-	endfunction
+		unsafe function __Token( ) as std.task.Token
+			return std.task.Token( __TaskToken( task ) )
+		endfunction
 
-	unsafe function __Handle( ) as Handle
-		return task
-	endfunction
+		unsafe function __Handle( ) as Handle
+			return task
+		endfunction
 
-	' The task, which the Task then has no longer
-	unsafe function __Release( ) as Handle
-		var released = task
-		task = __AddressHandle( 0 )
-		return released
-	endfunction
+		' The task, which the Task then has no longer
+		unsafe function __Release( ) as Handle
+			var released = task
+			task = __AddressHandle( 0 )
+			return released
+		endfunction
 
-	unsafe function __DoneBy( time as Int64 ) as Boolean
-		return __TaskWaitUntil( task, time )
-	endfunction
-endclass
+		unsafe function __DoneBy( time as Int64 ) as Boolean
+			return __TaskWaitUntil( task, time )
+		endfunction
+	endclass
+endnamespace
 
 namespace std.task
 	' The result of a task whose function has none

@@ -297,6 +297,73 @@ namespace daw::basically::parser::detail {
 		                             precedence };
 	}
 
+	/// ALIAS A( of P... ) = B( of P... ) at n, which makes A another name for B.
+	/// and ALIAS A = B does when B is a class
+	static void collect_type_forward( lexer_range lex_parts, std::size_t n,
+	                                  std::string const &space,
+	                                  file_names &result ) {
+		auto const size = lex_parts.size( );
+		auto const is = [&]( LexTypes type ) {
+			return n < size and lex_parts[n].type == type;
+		};
+		// ( of P... ), giving the P, or nothing when it is not just names
+		auto const parameters = [&]( bool declaring ) {
+			auto names = std::vector<std::string>( );
+			if( not is( LexTypes::LeftBracket ) or n + 1 >= size or
+			    not is_word( lex_parts[n + 1], "OF" ) ) {
+				return names;
+			}
+			for( n += 2; is( LexTypes::Identifier ); ) {
+				names.emplace_back( lex_parts[n++].part );
+				// N AS Int64 CONST, where the ALIAS declares its names
+				if( declaring and is( LexTypes::As ) ) {
+					while( n < size and not is( LexTypes::Const ) and
+					       not is( LexTypes::EndOfLine ) ) {
+						++n;
+					}
+					++n;
+				}
+				if( not is( LexTypes::Comma ) ) {
+					break;
+				}
+				++n;
+			}
+			if( not is( LexTypes::RightBracket ) ) {
+				names.clear( );
+			}
+			++n;
+			return names;
+		};
+		if( not is( LexTypes::Identifier ) ) {
+			return;
+		}
+		auto const name = std::string( lex_parts[n++].part );
+		auto const declared = parameters( true );
+		bool const plain = declared.empty( );
+		if( not is( LexTypes::Equal ) ) {
+			return;
+		}
+		++n;
+		if( not is( LexTypes::Identifier ) ) {
+			return;
+		}
+		auto target = std::string( lex_parts[n++].part );
+		while( is( LexTypes::Dot ) and n + 1 < size and
+		       lex_parts[n + 1].type == LexTypes::Identifier ) {
+			target += "." + std::string( lex_parts[n + 1].part );
+			n += 2;
+		}
+		if( parameters( false ) != declared or
+		    ( n < size and not is( LexTypes::EndOfLine ) ) ) {
+			return;
+		}
+		auto full = space.empty( ) ? name : space + "." + name;
+		if( full != target ) {
+			auto &forwards = plain ? result.plain_forwards : result.type_forwards;
+			forwards[std::move( full )] = { std::move( target ), space };
+		}
+	}
+
 	/// Finds the names a file declares before it is parsed, so that they can
 	/// be used first and in the other files compiled with it.  Mistakes are
 	/// left for the parser to find
@@ -439,8 +506,16 @@ namespace daw::basically::parser::detail {
 			if( is_private ) {
 				result.private_names.insert( name );
 			}
+			if( type == LexTypes::Class ) {
+				result.classes.insert( name );
+			}
 			result.declared.insert( std::move( name ) );
-			if( type == LexTypes::Function ) {
+			if( type == LexTypes::Alias ) {
+				collect_type_forward( lex_parts,
+				                      n + 1,
+				                      stack.empty( ) ? std::string( ) : stack.back( ),
+				                      result );
+			} else if( type == LexTypes::Function ) {
 				n = after_function( lex_parts, n + 1 ) - 1;
 			} else if( type == LexTypes::Class ) {
 				n = skip_to( n, LexTypes::EndClass );
@@ -1004,6 +1079,10 @@ namespace daw::basically::parser::detail {
 			state.namespaces = own.namespaces;
 			state.class_constants = own.class_constants;
 			state.class_aliases = own.class_aliases;
+			state.type_forwards = own.names.type_forwards;
+			state.plain_forwards = own.names.plain_forwards;
+			state.forward_targets = own.names.declared;
+			state.forward_classes = own.names.classes;
 			state.namespace_aliases.clear( );
 			state.private_names.clear( );
 			state.libraries.clear( );
@@ -1011,6 +1090,7 @@ namespace daw::basically::parser::detail {
 			for( auto const n : all.libraries ) {
 				state.libraries[all.units[n].name] = false;
 			}
+			state.declared = own.names.declared;
 			auto see = [&]( std::size_t n ) {
 				auto const &other = parsed.at( n );
 				state.namespaces.insert( other.namespaces.begin( ),
@@ -1019,8 +1099,25 @@ namespace daw::basically::parser::detail {
 				                              other.class_constants.end( ) );
 				state.class_aliases.insert( other.class_aliases.begin( ),
 				                            other.class_aliases.end( ) );
+				state.type_forwards.insert( other.names.type_forwards.begin( ),
+				                            other.names.type_forwards.end( ) );
+				state.plain_forwards.insert( other.names.plain_forwards.begin( ),
+				                             other.names.plain_forwards.end( ) );
+				state.forward_classes.insert( other.names.classes.begin( ),
+				                              other.names.classes.end( ) );
+				state.forward_targets.insert( other.names.declared.begin( ),
+				                              other.names.declared.end( ) );
 				for( auto const &name : other.names.private_names ) {
 					state.private_names[name] = all.units[n].name;
+				}
+				// std is spread over the prelude and the std libraries, each of
+				// which uses the others' names in it as it does its own
+				if( is_prelude and all.units[n].is_system ) {
+					for( auto const &name : other.names.declared ) {
+						if( name.starts_with( "std." ) ) {
+							state.declared.insert( name );
+						}
+					}
 				}
 				add_operators( state, other.operators );
 			};

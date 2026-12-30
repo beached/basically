@@ -6,7 +6,7 @@
 ' OUTPUT: shapes.Box( of shapes.Circle )
 ' OUTPUT: 3
 ' OUTPUT: 1 UInt8
-' OUTPUT: Int32 Int32 Float32 String
+' OUTPUT: Int32 Int32 Float32 std.String
 import shapes
 
 alias Circle = shapes.Circle

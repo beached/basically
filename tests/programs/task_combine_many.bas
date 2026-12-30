@@ -14,7 +14,7 @@ function Main( ) as Int32
 	var total = 0
 	var errors = 0
 	for round = 0 to 60
-		var tasks as Task( of Int64 )[]
+		var tasks as std.Task( of Int64 )[]
 		for i = 0 to 30
 			var t = std.task.and_then( std.task.run( function( ) Maybe( i ) ), function( n ) n + 1 )
 			tasks.append( std.task.recover( t, String, function( e ) e.size( ) ) )
@@ -25,8 +25,8 @@ function Main( ) as Int32
 		foreach n in std.task.wait( std.task.all( tasks ) )
 			total = total + n
 		next
-		var racers as Task( of Int64 )[]
-		var some as Task( of Int64 )[]
+		var racers as std.Task( of Int64 )[]
+		var some as std.Task( of Int64 )[]
 		for i = 1 to 9
 			racers.append( std.task.run( function( ) 7 ) )
 			some.append( std.task.run( function( ) Maybe( i * 3 ) ) )

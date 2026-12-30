@@ -48,8 +48,8 @@ function Main( ) as Int32
 	' Alone, cut short, a surrogate, and too long for its code point
 	std.io.dumpln( " ", Decodes( { 255 } ), Decodes( { 104, 195 } ), Decodes( { 237, 160, 128 } ), Decodes( { 192, 128 } ), Decodes( { 104, 195, 169 } ) )
 	try
-		std.io.println( std.try_decode_utf8( Bytes( { 128 } ) ).value_or_throw( ErrorType( "Not UTF-8" ) ) )
-	catch( e as ErrorType )
+		std.io.println( std.try_decode_utf8( Bytes( { 128 } ) ).value_or_throw( std.ErrorType( "Not UTF-8" ) ) )
+	catch( e as std.ErrorType )
 		std.io.println( e.message( ) )
 	endtry
 	' Printing them does not take them to be text

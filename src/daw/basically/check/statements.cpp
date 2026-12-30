@@ -1191,7 +1191,7 @@ namespace daw::basically::check::detail {
 				// Without a type, or AS Any, it catches anything, and its variable
 				// is an Any
 				catches_all = true;
-				c->variable_type = prog.types.get( "Any" );
+				c->variable_type = prog.types.get( "std.Any" );
 			}
 			ctx->scopes.emplace_back( );
 			if( not c->variable.empty( ) ) {
@@ -1753,8 +1753,8 @@ namespace daw::basically::check::detail {
 		fail_if( static_cast<bool>( m.where ), "Main cannot have a WHERE" );
 		fail_if( m.is_macro,
 		         "Main cannot be a MACRO, as it is where the program starts" );
-		auto const string_arr = prog.types.get( "String", 1 );
-		auto const cstring_arr = find_type( "CString", 1 );
+		auto const string_arr = prog.types.get( "std.String", 1 );
+		auto const cstring_arr = find_type( "std.CString", 1 );
 		auto const int32 = prog.types.get( "Int32" );
 		bool const takes_cstrings =
 		  m.params.size( ) == 1 and m.params[0]->type and cstring_arr and
@@ -1769,7 +1769,7 @@ namespace daw::basically::check::detail {
 		    implicitly_convertible( m.checked_result_type, int32 ) );
 		fail_if( not params_ok or not result_ok,
 		         "Main must be FUNCTION Main( ) or FUNCTION Main( args AS String[] "
-		         "/ CString[] ), "
+		         "/ std.CString[] ), "
 		         "returning nothing or a type implicitly convertible to Int32" );
 		if( takes_cstrings ) {
 			prog.borrowed_arrays.insert( prog.types.get( "Byte", 1 ) );
@@ -1787,11 +1787,12 @@ namespace daw::basically::check::detail {
 		auto is_named = []( auto const &type, std::string_view name ) {
 			return type and type->identifier == name;
 		};
-		bool const c_string_result = is_named( d.result_type, "CString" );
+		bool const c_string_result = is_named( d.result_type, "std.CString" );
 		fail_if(
 		  c_string_result and not d.result_length.empty( ),
-		  std::format( "DECLARE FUNCTION {}: a CString result ends at its 0, so it "
-		               "has no LENGTH",
+		         std::format(
+		           "DECLARE FUNCTION {}: a std.CString result ends at its 0, so it "
+		           "has no LENGTH",
 		               d.name ) );
 		fail_if(
 		  d.result_type and d.result_type->rank > 0 and d.result_length.empty( ),
@@ -1803,7 +1804,7 @@ namespace daw::basically::check::detail {
 		           ( not d.result_length.empty( ) or not d.free_function.empty( ) ),
 		         std::format(
 		           "DECLARE FUNCTION {}: LENGTH and FREE only apply to an array "
-		           "or CString result",
+		           "or std.CString result",
 		           d.name ) );
 		auto check_type = [&]( auto const &type ) {
 			unsupported( is_named( type, "WString" ), "WString is" );
@@ -1811,31 +1812,32 @@ namespace daw::basically::check::detail {
 		check_type( d.result_type );
 		for( auto const &p : d.params ) {
 			check_type( p->type );
-			bool const c_string = is_named( p->type, "CString" );
-			unsupported( c_string and p->type->rank > 0, "arrays of CString are" );
+			bool const c_string = is_named( p->type, "std.CString" );
+			unsupported( c_string and p->type->rank > 0,
+			             "arrays of std.CString are" );
 			fail_if( c_string and p->is_mutable and p->capacity_param.empty( ),
 			         std::format(
-			           "DECLARE FUNCTION {}: the MUTABLE CString {} needs CAPACITY "
-			           "and the parameter with the number of units C can write",
+			    "DECLARE FUNCTION {}: the MUTABLE std.CString {} needs CAPACITY "
+			    "and the parameter with the number of units C can write",
 			           d.name,
 			           p->name ) );
 			fail_if(
 			  not p->capacity_param.empty( ) and not( c_string and p->is_mutable ),
 			  std::format( "DECLARE FUNCTION {}: CAPACITY only applies to a MUTABLE "
-			               "CString, not {}",
-			               d.name,
+				             "std.CString, not {}",
+				             d.name,
 			               p->name ) );
 			fail_if( not p->length_param.empty( ) and c_string and p->is_mutable,
 			         std::format(
-			           "DECLARE FUNCTION {}: the MUTABLE CString {} has a CAPACITY, "
-			           "not a LENGTH",
+			    "DECLARE FUNCTION {}: the MUTABLE std.CString {} has a CAPACITY, "
+			    "not a LENGTH",
 			           d.name,
 			           p->name ) );
 			fail_if( not p->length_param.empty( ) and not c_string and
 			           ( not p->type or p->type->rank == 0 ),
 			         std::format(
-			           "DECLARE FUNCTION {}: LENGTH applies to an array or CString, "
-			           "not {}",
+			    "DECLARE FUNCTION {}: LENGTH applies to an array or std.CString, "
+			    "not {}",
 			           d.name,
 			           p->name ) );
 		}
@@ -1908,9 +1910,9 @@ namespace daw::basically::check::detail {
 			           "parameter of a LIB function, not {}",
 			           d.name,
 			           p->name ) );
-			if( is_lib and param->type->identifier == "CString" ) {
+			if( is_lib and param->type->identifier == "std.CString" ) {
 				param->type =
-				  daw::make_unique<ASTNodeExpressionTypeName>( "String", 0U );
+				  daw::make_unique<ASTNodeExpressionTypeName>( "std.String", 0U );
 				param->is_c_string = true;
 			}
 			f->params.push_back( std::move( param ) );
@@ -1924,9 +1926,9 @@ namespace daw::basically::check::detail {
 		           lengths.empty( ) ? "" : lengths.begin( )->second ) );
 		f->result_type = clone_node( d.result_type );
 		if( is_lib and f->result_type and
-		    f->result_type->identifier == "CString" ) {
+		    f->result_type->identifier == "std.CString" ) {
 			f->result_type =
-			  daw::make_unique<ASTNodeExpressionTypeName>( "String", 0U );
+			  daw::make_unique<ASTNodeExpressionTypeName>( "std.String", 0U );
 			f->foreign_c_string_result = true;
 		}
 		if( is_lib ) {

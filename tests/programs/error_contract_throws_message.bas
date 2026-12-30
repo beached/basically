@@ -1,6 +1,6 @@
 ' EXPECT: error cannot call 'Number' because it can throw
 function Number( ) as Int64
-	throw ErrorType( "failed" )
+	throw std.ErrorType( "failed" )
 	return 1
 endfunction
 

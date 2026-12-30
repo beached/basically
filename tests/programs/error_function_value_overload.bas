@@ -1,4 +1,4 @@
-' EXPECT: error In Square, used as a value: Argument 1 of Square needs Int64 but has String
+' EXPECT: error In Square, used as a value: Argument 1 of Square needs Int64 but has std.String
 function Square( x as Int64 ) as Int64
 	return x * x
 endfunction

@@ -23,14 +23,14 @@ class RangeError
 endclass
 
 function Total( price as Int32, count as Int32 ) as Int32
-	return price.try_mul( count ).value_or_throw( ErrorType( "The order is too large" ) )
+	return price.try_mul( count ).value_or_throw( std.ErrorType( "The order is too large" ) )
 endfunction
 
 function Main( ) as Int32
 	std.io.println( Total( 6, 7 ) )
 	try
 		std.io.println( Total( Int32.Max, 2 ) )
-	catch( e as ErrorType )
+	catch( e as std.ErrorType )
 		std.io.println( "caught {}", e.message( ) )
 	endtry
 	try

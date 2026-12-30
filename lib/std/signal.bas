@@ -124,11 +124,11 @@ endfunction
 unsafe function __SignalRegistry( ) as Handle
 	var word = __SignalRegistryWord( )
 	var found = __AtomicLoadAt( Handle, word, __LoadOrder.acquire )
-	if not is_null( found ) then
+	if not std.is_null( found ) then
 		return found
 	endif
 	var made = std.platform.posix.calloc( 1 as UInt64, __SignalRegistryBytes as UInt64 )
-	std.ensure( not is_null( made ), "Out of memory" )
+	std.ensure( not std.is_null( made ), "Out of memory" )
 	std.ensure( std.platform.posix.pthread_mutex_init( made, __AddressHandle( 0 ) ) = 0 as Int32, "a mutex" )
 	if __AtomicCompareExchangeAt( word, found, made, __MemoryOrder.acq_rel, __LoadOrder.acquire ) then
 		return made
@@ -199,10 +199,10 @@ unsafe function __SignalDispatch( )
 	_ = std.platform.posix.pthread_mutex_lock( registry )
 	var observed = __AtomicExchangeAt( __SignalArrivedWord( ), 0, __MemoryOrder.seq_cst )
 	var subscription = __SignalLink( registry, __SignalFirst )
-	while not is_null( subscription )
+	while not std.is_null( subscription )
 		var mine = observed & __SignalGet( subscription, 8 )
 		var token = __SignalLink( subscription, 24 )
-		if mine <> 0 and is_null( token ) then
+		if mine <> 0 and std.is_null( token ) then
 			_ = __AtomicFetchOrAt( std.sys.offset( subscription, 40 ), mine, __MemoryOrder.seq_cst )
 		elseif mine <> 0 then
 			var policy = __SignalGet( subscription, 32 )
@@ -323,7 +323,7 @@ unsafe function __SignalSubscribe( signals as Int64, override_ignored as Boolean
 		var why_id = 0
 		if __SignalStartDispatcher( registry ) then
 			subscription = std.platform.posix.calloc( 1 as UInt64, __SignalSubscriptionBytes as UInt64 )
-			std.ensure( not is_null( subscription ), "Out of memory" )
+			std.ensure( not std.is_null( subscription ), "Out of memory" )
 			__SignalPut( subscription, 8, signals )
 			var overriding = 0
 			if override_ignored then
@@ -349,7 +349,7 @@ unsafe function __SignalSubscribe( signals as Int64, override_ignored as Boolean
 				std.platform.posix.free( subscription )
 				subscription = __AddressHandle( 0 )
 			else
-				if not is_null( token ) then
+				if not std.is_null( token ) then
 					__TokenRetain( token )
 					__CancelledExternally( token )
 				endif
@@ -383,7 +383,7 @@ unsafe function __SignalUnsubscribe( subscription as Handle )
 		__SignalRemove( registry, subscription, __SignalGet( subscription, 8 ) )
 		_ = std.platform.posix.pthread_mutex_unlock( registry )
 		var token = __SignalLink( subscription, 24 )
-		if not is_null( token ) then
+		if not std.is_null( token ) then
 			__TokenRelease( token )
 		endif
 		std.platform.posix.free( subscription )
@@ -397,7 +397,7 @@ unsafe function __SignalWait( subscription as Handle, token as Handle, time as I
 		return -1
 	else
 		__WaitForWord( token, time, std.sys.offset( subscription, 40 ) )
-		if not is_null( token ) and __TokenIsCancelled( token ) then
+		if not std.is_null( token ) and __TokenIsCancelled( token ) then
 			return -2
 		endif
 		return __SignalTake( subscription )

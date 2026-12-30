@@ -44,7 +44,7 @@ namespace daw::basically::check::detail {
 				collect_class( ci );
 			}
 		}
-		prog.string_type = find_type( "String", 0 );
+		prog.string_type = find_type( "std.String", 0 );
 		fail_if( not prog.string_type, "The prelude has no CLASS String" );
 		for( auto &item : root.body ) {
 			if( auto *c = dynamic_cast<ASTNodeStatementConst *>( item.get( ) ); c ) {

@@ -8,6 +8,8 @@
 
 #include "parser_internal.h"
 
+#include "daw/basically/check/types.h"
+
 namespace daw::basically::parser::detail {
 	[[nodiscard]] bool is_integer_name( std::string_view name ) {
 		constexpr std::string_view names[] = { "Int8",
@@ -28,11 +30,29 @@ namespace daw::basically::parser::detail {
 	[[nodiscard]] std::string qualified_name( lexer_range &lex_parts,
 	                                          parser_state const &state,
 	                                          std::string first ) {
+		// global.Name starts at the top level
+		bool const is_global = first == "global" and
+		                       lex_parts[0].type == LexTypes::Dot and
+		                       lex_parts[1].type == LexTypes::Identifier;
+		if( is_global ) {
+			lex_parts.remove_prefix( );
+			first = std::string( lex_parts.pop_front( ).part );
+		}
 		if( auto it = state.namespace_aliases.find( first );
 		    it != state.namespace_aliases.end( ) ) {
 			first = it->second;
+		} else if( is_global ) {
+			first = state.forwarded( std::move( first ), 0, true );
 		} else {
-			first = state.in_namespace( first );
+			first = state.forwarded( state.in_namespace( first ) );
+		}
+		// Unlike the other built in types, Any is only in std
+		if( first == "Any" and not state.locals.contains( first ) and
+		    not state.declared.contains( first ) ) {
+			// The library's own code can leave std. off
+			daw_fail_if( not ast::is_system( state.file ),
+			             "Any is in std: write std.Any" );
+			first = "std.Any";
 		}
 		if( auto it = state.libraries.find( first );
 		    it != state.libraries.end( ) and not it->second and
@@ -69,8 +89,17 @@ namespace daw::basically::parser::detail {
 			             first + " is a namespace.  Use a name in it, e.g. " + first +
 			               ".Name" );
 			lex_parts.remove_prefix( );
-			first += "." + std::string( lex_parts.pop_front( ).part );
+			auto const part = std::string( lex_parts.pop_front( ).part );
+			// The built in types are in std, and are also global
+			auto info = check::type_info{ check::TypeKind::Boolean, 0 };
+			if( first == "std" and check::builtin_type_info( part, info ) ) {
+				first = part;
+			} else {
+				first += "." + part;
+			}
 		}
+		// And ns.Name, for one in a namespace
+		first = state.forwarded( std::move( first ), 0, is_global );
 		check_imported( );
 		auto take_part = [&] {
 			lex_parts.remove_prefix( );
@@ -132,6 +161,10 @@ namespace daw::basically::parser::detail {
 				  it != state.private_names.end( ),
 				  std::format( "{} is PRIVATE to library {}", it->first, it->second ) );
 			}
+		}
+		if( is_global and first.find( '.' ) == std::string::npos and
+		    state.locals.contains( first ) ) {
+			first.insert( 0, parser_state::global_prefix );
 		}
 		return first;
 	}

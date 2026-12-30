@@ -708,6 +708,16 @@ namespace daw::basically::check::detail {
 	/// definition is generic
 	/// The function an ALIAS stands for, or name when it is not one
 	std::string checker::function_alias( std::string const &name ) const {
+		if( name.starts_with( "global." ) ) {
+			// Only an ALIAS at the top level, and not one in a block
+			auto const top = name.substr( 7 );
+			for( auto const &[alias, target] : globals.function_aliases ) {
+				if( alias == top ) {
+					return target;
+				}
+			}
+			return top;
+		}
 		auto find = [&]( scope const &s ) -> std::string const * {
 			for( auto const &[alias, target] : s.function_aliases ) {
 				if( alias == name ) {

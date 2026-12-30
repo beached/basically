@@ -7,14 +7,14 @@
 ' filled in from its array or CString, so callers do not pass it.  A MUTABLE
 ' CString gets new units of its CAPACITY for C to write into, which are then
 ' decoded into the String
-declare function setenv lib "c" ( name as CString, value as CString, overwrite as Int32 ) as Int32
-declare function getenv lib "c" ( name as CString ) as CString
-declare function Duplicate lib "c" alias "strdup" ( text as CString ) as CString free free
-declare function DuplicateUnits lib "c" alias "strdup" ( units as Char8[] ) as CString free free
+declare function setenv lib "c" ( name as std.CString, value as std.CString, overwrite as Int32 ) as Int32
+declare function getenv lib "c" ( name as std.CString ) as std.CString
+declare function Duplicate lib "c" alias "strdup" ( text as std.CString ) as std.CString free free
+declare function DuplicateUnits lib "c" alias "strdup" ( units as Char8[] ) as std.CString free free
 declare function free lib "c" ( memory as Handle )
-declare function Write lib "c" alias "write" ( fd as Int32, text as CString length count, count as UInt64 ) as Int64
+declare function Write lib "c" alias "write" ( fd as Int32, text as std.CString length count, count as UInt64 ) as Int64
 declare function Fill lib "c" alias "memset" ( units as Char8[] mutable length count, value as Int32, count as UInt64 ) as Handle
-declare function Copy lib "c" alias "strncpy" ( into as CString mutable capacity size, text as CString, size as UInt64 ) as Handle
+declare function Copy lib "c" alias "strncpy" ( into as std.CString mutable capacity size, text as std.CString, size as UInt64 ) as Handle
 
 unsafe function Main( ) as Int32
 	if Write( 1, "written by C\n" ) <> 13 then

@@ -4,15 +4,15 @@
 ' Built on C's FILE *.  A failure, such as a file that does not exist or a full
 ' disk, throws an ErrorType with C's errno as its code, and why as its message
 
-declare function __FOpen lib "c" alias "fopen" ( path as CStringView, mode as CString ) as Handle
+declare function __FOpen lib "c" alias "fopen" ( path as std.CStringView, mode as std.CString ) as Handle
 declare function __FClose lib "c" alias "fclose" ( file as Handle ) as Int32
 declare function __FFlush lib "c" alias "fflush" ( file as Handle ) as Int32
 declare function __FError lib "c" alias "ferror" ( file as Handle ) as Int32
 declare function __FReadUnits lib "c" alias "fread" ( units as Char8[] mutable, size as UInt64, count as UInt64, file as Handle ) as UInt64
 declare function __FWriteUnits lib "c" alias "fwrite" ( units as Char8[], size as UInt64, count as UInt64, file as Handle ) as UInt64
 declare function __FWriteBytes lib "c" alias "fwrite" ( bytes as Byte[], size as UInt64, count as UInt64, file as Handle ) as UInt64
-declare function __Remove lib "c" alias "remove" ( path as CStringView ) as Int32
-declare function __PError lib "c" alias "perror" ( text as CString )
+declare function __Remove lib "c" alias "remove" ( path as std.CStringView ) as Int32
+declare function __PError lib "c" alias "perror" ( text as std.CString )
 declare function __StrError lib "c" alias "strerror" ( code as Int32 ) as Handle
 declare function __StrLen lib "c" alias "strlen" ( text as Handle ) as UInt64
 declare function __UnitsToBytes lib "c" alias "memcpy" ( bytes as Byte[] mutable, units as Char8[], count as UInt64 ) as Handle
@@ -33,7 +33,7 @@ endfunction
 ' Current C errno value
 unsafe function __Errno( ) as Int32
 	var code as Int32[]
-	copy_from_handle( __ErrnoLocation( ), 1, code )
+	std.copy_from_handle( __ErrnoLocation( ), 1, code )
 	return code[0]
 endfunction
 
@@ -41,8 +41,8 @@ endfunction
 unsafe function __FileFailedCode( readonly what as String, readonly path as String, code as Int32 )
 	var reason = __StrError( code )
 	var units as Char8[]
-	copy_from_handle( reason, __StrLen( reason ) as Int64, units )
-	throw ErrorType( what + " " + path + ": " + __DecodeLossy( units ), code )
+	std.copy_from_handle( reason, __StrLen( reason ) as Int64, units )
+	throw std.ErrorType( what + " " + path + ": " + __DecodeLossy( units ), code )
 endfunction
 
 ' Throws an ErrorType for what failed on path, with C's errno and reason.
@@ -61,22 +61,22 @@ class __MemoryMap
 	function __MemoryMap( )
 	endfunction
 
-	unsafe function __MemoryMap( readonly path as CStringView )
+	unsafe function __MemoryMap( readonly path as std.CStringView )
 		when std.target.os = "windows" then
 			var code = std.platform.windows.map_file( path, memory, count )
 			if code <> 0 as Int32 then
-				throw ErrorType( "Cannot map " + path.to_string_lossy( ) + ": " + std.platform.windows.error_text( code ), code )
+				throw std.ErrorType( "Cannot map " + path.to_string_lossy( ) + ": " + std.platform.windows.error_text( code ), code )
 			endif
 		else
 			var code = std.platform.posix.map_file( path, memory, count )
 			if code <> 0 as Int32 then
-				throw ErrorType( "Cannot map " + path.to_string_lossy( ) + ": " + std.platform.posix.error_text( code ), code )
+				throw std.ErrorType( "Cannot map " + path.to_string_lossy( ) + ": " + std.platform.posix.error_text( code ), code )
 			endif
 		endwhen
 	endfunction
 
 	unsafe function ~__MemoryMap( )
-		if not is_null( memory ) then
+		if not std.is_null( memory ) then
 			when std.target.os = "windows" then
 				std.platform.windows.unmap_file( memory, count )
 			else
@@ -98,7 +98,7 @@ endclass
 ' The text of a C string
 unsafe function __TextAt( text as Handle ) as String
 	var units as Char8[]
-	copy_from_handle( text, __StrLen( text ) as Int64, units )
+	std.copy_from_handle( text, __StrLen( text ) as Int64, units )
 	return __DecodeLossy( units )
 endfunction
 

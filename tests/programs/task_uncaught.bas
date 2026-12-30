@@ -3,7 +3,7 @@ import std.task
 
 ' An error from a task that nothing catches
 function Bad( ) as Int64
-	throw ErrorType( "from a task", 3 )
+	throw std.ErrorType( "from a task", 3 )
 endfunction
 
 function Main( ) as Int32

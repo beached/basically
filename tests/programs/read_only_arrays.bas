@@ -72,7 +72,7 @@ unsafe function Main( ) as Int32
 	i.resize( 3 )
 	std.io.println( Show( i ) )
 	var j = Fresh( )
-	swap( j[0], j[5] )
+	std.swap( j[0], j[5] )
 	std.io.println( Show( j ) )
 	var k = Fresh( )
 	k.clear( )

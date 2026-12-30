@@ -116,9 +116,10 @@ namespace daw::basically::compile {
 			auto *ptr = llvm::PointerType::getUnqual( ctx );
 			auto const takes_args = not main.params.empty( );
 			auto const args_t = takes_args ? main.params[0]->checked_type
-			                               : state.prog->types.find( "String", 1 );
-			bool const is_cstrings =
-			  takes_args and args_t->identifier == "CString" and args_t->rank == 1;
+			                      : state.prog->types.find( "std.String", 1 );
+			bool const is_cstrings = takes_args and
+			                         args_t->identifier == "std.CString" and
+			                         args_t->rank == 1;
 			auto const units_t = state.prog->types.find( "Char8", 1 );
 			auto *main_function = state.functions.at( &main );
 
@@ -151,7 +152,7 @@ namespace daw::basically::compile {
 				auto *data = state.allocate_elements( args_t, count );
 				if( is_cstrings ) {
 					auto const &cs_ci =
-					  state.class_info( state.prog->types.find( "CString", 0 ) );
+					  state.class_info( state.prog->types.find( "std.CString", 0 ) );
 					state.for_range(
 					  llvm::ConstantInt::get( i64, 0 ),
 					  count,

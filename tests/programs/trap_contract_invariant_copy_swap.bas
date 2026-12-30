@@ -6,7 +6,7 @@ class Counter
 
 	function foo( other as Counter mutable )
 		count = -1
-		swap( self, other )
+		std.swap( self, other )
 		count = 0
 	endfunction
 

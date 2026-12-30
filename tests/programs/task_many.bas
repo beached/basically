@@ -35,7 +35,7 @@ function Main( ) as Int32
 	var texts = 0
 	var numbers = 0
 	for round = 0 to 20
-		var tasks as Task( of String )[]
+		var tasks as std.Task( of String )[]
 		for i = 0 to 100
 			tasks.append( std.task.run( function( ) Work( i ) ) )
 			if i % 10 = 3 then

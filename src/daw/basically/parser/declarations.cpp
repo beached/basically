@@ -31,8 +31,11 @@ namespace daw::basically::parser::detail {
 			skip_newlines( lex_parts );
 			if( accept( lex_parts, LexTypes::As ) ) {
 				skip_newlines( lex_parts );
-				auto const type = expect_identifier(
-				  lex_parts, "Expected Int64 after AS in ( of ... )" );
+				auto const type = qualified_name(
+				  lex_parts,
+				  state,
+				  expect_identifier( lex_parts,
+					                   "Expected Int64 after AS in ( of ... )" ) );
 				skip_newlines( lex_parts );
 				daw_fail_if( type != "Int64" or
 				               not accept( lex_parts, LexTypes::Const ),

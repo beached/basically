@@ -5,10 +5,10 @@ declare function free lib "c" ( memory as Handle )
 
 unsafe function Allocates( ) as Boolean
 	var memory as Handle
-	if not is_null( memory ) then
+	if not std.is_null( memory ) then
 		return false
 	endif
-	if posix_memalign( memory, 64, 256 ) <> 0 or is_null( memory ) then
+	if posix_memalign( memory, 64, 256 ) <> 0 or std.is_null( memory ) then
 		return false
 	endif
 	free( memory )

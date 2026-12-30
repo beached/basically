@@ -1,6 +1,6 @@
 ' EXPECT: exit 0
 ' OUTPUT: ctor Shape(0)
-' OUTPUT: ctor Shape(2) name:String=false,false size:Int64=false,true
+' OUTPUT: ctor Shape(2) name:std.String=false,false size:Int64=false,true
 ' OUTPUT: all 3
 ' OUTPUT: Scale(2) values:Int64[] mutable=true by:Int64 readonly=true -> none
 ' OUTPUT: Scale(1) by:Int64 -> Int64

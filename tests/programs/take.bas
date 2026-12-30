@@ -4,7 +4,7 @@ class Bag
 	var items = { 1, 2, 3 }
 
 	function Empty( ) as Int64[]
-		return take( items )
+		return std.take( items )
 	endfunction
 endclass
 
@@ -15,16 +15,16 @@ function Main( ) as Int32
 		return 1
 	endif
 	var words = { "a", "b" }
-	var first = take( words[0] )
+	var first = std.take( words[0] )
 	if first <> "a" or words[0] <> "" or words[1] <> "b" then
 		return 2
 	endif
 	var x = "x"
 	var y = "y"
-	swap( x, y )
+	std.swap( x, y )
 	var n = 5
 	var m = 7
-	swap( n, m )
+	std.swap( n, m )
 	if x <> "y" or y <> "x" or n <> 7 or m <> 5 then
 		return 3
 	endif

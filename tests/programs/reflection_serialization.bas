@@ -10,7 +10,7 @@
 ' OUTPUT: funcs_idx: 0:Total 1:HiddenCount
 ' OUTPUT: enums_idx: 0:Red(0) 1:Green(2) 2:Blue(3)
 ' OUTPUT: inst: true false true true true true false false
-' OUTPUT: aliases: Int32 String String Int64 Int32 Int32
+' OUTPUT: aliases: Int32 std.String std.String Int64 Int32 Int32
 ' OUTPUT: deser: 0 nothing 0 0
 import std.hash_map
 

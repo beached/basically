@@ -1,7 +1,7 @@
 ' EXPECT: exit 0
 ' OUTPUT: 77
 ' OUTPUT: Int64Int64Float64Int64
-' OUTPUT: Pair( of String, Int64 )a
+' OUTPUT: Pair( of std.String, Int64 )a
 ' OUTPUT: 21
 ' OUTPUT: any, array of Int64, stack of Int64, string
 ' OUTPUT: 7Sorted( of Int64 )

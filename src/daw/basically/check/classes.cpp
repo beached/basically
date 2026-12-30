@@ -435,11 +435,11 @@ namespace daw::basically::check::detail {
 			ci.maybe = ci.members[0];
 			ci.is_boxed = true;
 		}
-		if( ( generic.name == "View" or generic.name == "MutableView" ) and
+		if( ( generic.name == "std.View" or generic.name == "std.MutableView" ) and
 		    ast::is_prelude( generic.file ) ) {
 			daw_fail_if( types.size( ) != 1, "View expects one type argument" );
 			auto const viewed = types[0];
-			bool const is_mut = generic.name == "MutableView";
+			bool const is_mut = generic.name == "std.MutableView";
 			ci.is_view = true;
 			ci.is_mutable_view = is_mut;
 			ci.viewed_type = viewed;
@@ -1149,7 +1149,7 @@ namespace daw::basically::check::detail {
 			ci.viewed_type = prog.types.get( "Char8", 1 );
 			ci.view_element_type = prog.types.get( "Char8" );
 		}
-		if( c.name == "CStringView" and ast::is_system( c.file ) ) {
+		if( c.name == "std.CStringView" and ast::is_system( c.file ) ) {
 			ci.is_view = true;
 			ci.is_contiguous_view = true;
 			ci.viewed_type = prog.types.get( "Byte", 1 );
@@ -1373,7 +1373,7 @@ namespace daw::basically::check::detail {
 		  daw::make_unique<ASTNodeExpressionTypeName>( t->identifier, 0U );
 		f->params.push_back( std::move( param ) );
 		f->result_type =
-		  daw::make_unique<ASTNodeExpressionTypeName>( "String", 0U );
+		  daw::make_unique<ASTNodeExpressionTypeName>( "std.String", 0U );
 		auto choose = locate( daw::make_unique<ASTNodeStatementSwitch>(
 		  locate( daw::make_unique<ASTNodeIdentifier>( "value" ) ) ) );
 		for( std::size_t n = 0; n < decl.values.size( ); ++n ) {

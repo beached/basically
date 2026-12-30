@@ -18,7 +18,7 @@ class Counter
 	function by_error( )
 		try
 			n = -1
-			throw ErrorType( "failed" )
+			throw std.ErrorType( "failed" )
 		finally
 			n = 2
 		endtry

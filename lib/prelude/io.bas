@@ -87,7 +87,7 @@ namespace std
 	endclass
 
 	' A unit of units, or 0 past the end
-	function __UnitAt( readonly units as Char8[], at as Int64 ) as Char8
+	function __CharAt( readonly units as Char8[], at as Int64 ) as Char8
 		if at < 0 or at >= units.size( ) then
 			return 0 as Char8
 		endif
@@ -98,7 +98,7 @@ namespace std
 	' there are none
 	function __FormatNumber( readonly units as Char8[], at as Int64 mutable ) as Int64
 		var result = -1
-		while std.__UnitAt( units, at ) >= 48 as Char8 and std.__UnitAt( units, at ) <= 57 as Char8
+		while std.__CharAt( units, at ) >= 48 as Char8 and std.__CharAt( units, at ) <= 57 as Char8
 			if result < 0 then
 				result = 0
 			endif
@@ -124,7 +124,7 @@ namespace std
 		while at < units.size( )
 			var unit = units[at]
 			if unit = 125 as Char8 then
-				if std.__UnitAt( units, at + 1 ) <> 125 as Char8 then
+				if std.__CharAt( units, at + 1 ) <> 125 as Char8 then
 					return "a } on its own is written }}"
 				endif
 				piece.append( unit )
@@ -136,7 +136,7 @@ namespace std
 				at = at + 1
 				continue
 			endif
-			if std.__UnitAt( units, at + 1 ) = 123 as Char8 then
+			if std.__CharAt( units, at + 1 ) = 123 as Char8 then
 				piece.append( unit )
 				at = at + 2
 				continue
@@ -149,10 +149,10 @@ namespace std
 				spec.index = next_index
 				next_index = next_index + 1
 			endif
-			if std.__UnitAt( units, at ) = 58 as Char8 then
+			if std.__CharAt( units, at ) = 58 as Char8 then
 				at = at + 1
 				' A fill is the one UTF-8 sequence before an alignment
-				var lead = std.__UnitAt( units, at ) as UInt8
+				var lead = std.__CharAt( units, at ) as UInt8
 				var length = 1
 				if lead >= 240 then
 					length = 4
@@ -161,7 +161,7 @@ namespace std
 				elseif lead >= 192 then
 					length = 2
 				endif
-				if lead <> 0 and std.__IsAlign( std.__UnitAt( units, at + length ) ) then
+				if lead <> 0 and std.__IsAlign( std.__CharAt( units, at + length ) ) then
 					var fill as Char8[]
 					for n = 0 to length
 						fill.append( units[at + n] )
@@ -169,31 +169,31 @@ namespace std
 					spec.fill = String( fill )
 					spec.align = units[at + length]
 					at = at + length + 1
-				elseif std.__IsAlign( std.__UnitAt( units, at ) ) then
+				elseif std.__IsAlign( std.__CharAt( units, at ) ) then
 					spec.align = units[at]
 					at = at + 1
 				endif
-				if std.__UnitAt( units, at ) = 43 as Char8 then
+				if std.__CharAt( units, at ) = 43 as Char8 then
 					spec.plus = true
 					at = at + 1
 				endif
-				if std.__UnitAt( units, at ) = 35 as Char8 then
+				if std.__CharAt( units, at ) = 35 as Char8 then
 					spec.alternate = true
 					at = at + 1
 				endif
-				if std.__UnitAt( units, at ) = 48 as Char8 then
+				if std.__CharAt( units, at ) = 48 as Char8 then
 					spec.zero = true
 					at = at + 1
 				endif
 				spec.width = std.__FormatNumber( units, at )
-				if std.__UnitAt( units, at ) = 46 as Char8 then
+				if std.__CharAt( units, at ) = 46 as Char8 then
 					at = at + 1
 					spec.precision = std.__FormatNumber( units, at )
 					if spec.precision < 0 then
 						return "a . in a spec is followed by the precision"
 					endif
 				endif
-				var kind = std.__UnitAt( units, at )
+				var kind = std.__CharAt( units, at )
 				if kind = 120 as Char8 or kind = 88 as Char8 or kind = 111 as Char8 or kind = 98 as Char8 or kind = 101 as Char8 then
 					spec.kind = kind
 					at = at + 1
@@ -459,7 +459,7 @@ namespace std
 					return "a width of 0 leaves nothing to read"
 				endif
 			endif
-			var modifier = std.__UnitAt( units, at ) as UInt8 as Int64
+			var modifier = std.__CharAt( units, at ) as UInt8 as Int64
 			if modifier = 69 or modifier = 79 then
 				at = at + 1
 			endif

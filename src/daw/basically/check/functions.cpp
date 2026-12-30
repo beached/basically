@@ -1085,7 +1085,7 @@ namespace daw::basically::check::detail {
 			           f.params[2]->checked_type != int64,
 			         describe +
 			           " takes a Handle and two Int64s, and gives a contiguous "
-			           "MutableView" );
+			           "std.MutableView" );
 			return;
 		}
 		if( name == "sys_mutable_view" or name == "sys_readonly_view" ) {
@@ -1098,7 +1098,7 @@ namespace daw::basically::check::detail {
 			    f.params[1]->checked_type != int64,
 			  describe +
 			    " takes a type, a Handle and an Int64, and gives a contiguous " +
-			    ( want_mutable ? "MutableView" : "View" ) );
+			    ( want_mutable ? "std.MutableView" : "std.View" ) );
 			auto const elem_t = vci->view_element_type;
 			// The standard library's __BorrowAt reads a value of any type that it
 			// put there, see __MoveToHandle
@@ -1245,6 +1245,9 @@ namespace daw::basically::check::detail {
 				auto type = params[n].substr( 0, params[n].find( ' ' ) );
 				auto const rank = type.ends_with( "[]" ) ? 1U : 0U;
 				type = type.substr( 0, type.size( ) - 2U * rank );
+				if( type == "String" ) {
+					type = "std.String";
+				}
 				matches = p.checked_type == prog.types.get( type, rank ) and
 				          p.is_mutable == mutable_param;
 			}
@@ -1617,8 +1620,9 @@ namespace daw::basically::check::detail {
 			auto const element =
 			  is_array( t ) or is_fixed_array( t ) ? prog.types.element_of( t ) : t;
 			auto const *ci = class_of( element );
-			auto const hint = t == prog.string_type ? std::string( ".  Use CString" )
-			                  : ci                  ? std::format(
+			auto const hint =
+			  t == prog.string_type ? std::string( ".  Use std.CString" )
+				: ci                  ? std::format(
                                  ".  CLASS {} needs LAYOUT C to have "
 			                                            "the memory of a C struct",
                                  ci->decl->name )
@@ -1630,7 +1634,7 @@ namespace daw::basically::check::detail {
 			                    : std::string( );
 			// C only reads one that is not MUTABLE
 			bool const read_enum = is_enum( element ) and not p->is_mutable;
-			bool const c_string_view = t->identifier == "CStringView" and
+			bool const c_string_view = t->identifier == "std.CStringView" and
 			                           not p->is_mutable and not p->by_value;
 			fail_if( not p->is_c_string and not c_string_view and
 			           not is_c_value( element ) and not read_enum,
@@ -1927,10 +1931,10 @@ namespace daw::basically::check::detail {
 					                      "concrete C-compatible type",
 					                      f->name,
 					                      p->name ) );
-					if( t->identifier == "CStringView" ) {
+					if( t->identifier == "std.CStringView" ) {
 						fail_if( p->is_mutable or p->by_value,
-						         std::format( "EXPORT FUNCTION {}: CStringView parameter "
-						                      "{} cannot be MUTABLE or BYVALUE",
+						  std::format( "EXPORT FUNCTION {}: std.CStringView parameter "
+							             "{} cannot be MUTABLE or BYVALUE",
 						                      f->name,
 						                      p->name ) );
 						continue;

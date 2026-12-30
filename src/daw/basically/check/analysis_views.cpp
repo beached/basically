@@ -669,7 +669,7 @@ namespace daw::basically::check::detail {
 					continue;
 				}
 				if( ast::is_prelude( oci.decl->file ) and
-				    oci.decl->name.starts_with( "Optional(" ) ) {
+				    oci.decl->name.starts_with( "std.Optional(" ) ) {
 					continue;
 				}
 			}

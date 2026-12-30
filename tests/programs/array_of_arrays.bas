@@ -126,7 +126,7 @@ function Main( ) as Int32
 	std.io.println( Show( m ) + Show( m.slice( 1, 2 ) ) )
 	m.fill( { 0 } )
 	m.resize( 2 )
-	swap( m[0], m[1] )
+	std.swap( m[0], m[1] )
 	std.io.println( "{}{}", Show( m ), m.pop( ).size( ) )
 	' Generic classes and functions
 	var s as Stack( of String[] )
@@ -166,7 +166,7 @@ function Main( ) as Int32
 	endif
 	std.io.println( "" )
 	' All of tasks that give arrays
-	var tasks as Task( of String[] )[]
+	var tasks as std.Task( of String[] )[]
 	for i = 0 to 3
 		tasks.append( std.task.run( function( ) { i as String, "é" } ) )
 	next

@@ -1,4 +1,4 @@
-' EXPECT: error CONST H( of Int64 ).need needs Int64 but has String
+' EXPECT: error CONST H( of Int64 ).need needs Int64 but has std.String
 customizable class H( of T )
 	const need as Int64
 endclass

@@ -253,7 +253,7 @@ function __merge_sorted( of T, F )( readonly items as T[], before as F, are_valu
 				at = at + 1
 			wend
 		next
-		swap( from, into )
+		std.swap( from, into )
 		width = width * 2
 	wend
 	return from
@@ -285,7 +285,7 @@ function __array_sort_by( of F )( values mutable, before as F ) where __orders( 
 			var at = start
 			while order[at] <> start
 				var from = order[at]
-				swap( values[at], values[from] )
+				std.swap( values[at], values[from] )
 				order[at] = at
 				at = from
 			wend
@@ -335,7 +335,7 @@ function __quick_sort( of F )( values mutable, first as Int64, last as Int64, li
 		var middle = begin + ( finish - begin ) / 2
 		var high = finish - 1
 		if before( values[middle], values[low] ) then
-			swap( low, middle )
+			std.swap( low, middle )
 		endif
 		if before( values[high], values[middle] ) then
 			middle = high
@@ -343,7 +343,7 @@ function __quick_sort( of F )( values mutable, first as Int64, last as Int64, li
 				middle = low
 			endif
 		endif
-		swap( values[begin], values[middle] )
+		std.swap( values[begin], values[middle] )
 		var i = begin + 1
 		var j = finish - 1
 		loop
@@ -356,12 +356,12 @@ function __quick_sort( of F )( values mutable, first as Int64, last as Int64, li
 			if i >= j then
 				break
 			endif
-			swap( values[i], values[j] )
+			std.swap( values[i], values[j] )
 			i = i + 1
 			j = j - 1
 		endloop
 		if j > begin then
-			swap( values[begin], values[j] )
+			std.swap( values[begin], values[j] )
 		endif
 		' The smaller part first, so that few calls are active at once
 		if j - begin < finish - j then
@@ -375,7 +375,7 @@ function __quick_sort( of F )( values mutable, first as Int64, last as Int64, li
 	for i = begin + 1 to finish
 		var at = i
 		while at > begin and before( values[at], values[at - 1] )
-			swap( values[at], values[at - 1] )
+			std.swap( values[at], values[at - 1] )
 			at = at - 1
 		wend
 	next
@@ -387,7 +387,7 @@ function __heap_sort( of F )( values mutable, first as Int64, last as Int64, rea
 		__sift_down( values, first, root, size, before )
 	next
 	for count = size - 1 to 0 step -1
-		swap( values[first], values[first + count] )
+		std.swap( values[first], values[first + count] )
 		__sift_down( values, first, 0, count, before )
 	next
 endfunction
@@ -402,7 +402,7 @@ function __sift_down( of F )( values mutable, first as Int64, start as Int64, si
 		if not before( values[first + root], values[first + child] ) then
 			return
 		endif
-		swap( values[first + root], values[first + child] )
+		std.swap( values[first + root], values[first + child] )
 		root = child
 	wend
 endfunction

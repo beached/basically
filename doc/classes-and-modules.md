@@ -76,6 +76,7 @@ One can create an alias of a type, a function or a namespace via the `alias` key
 * `alias new_name = old_name`, e.g. `alias File = std.io.File`, `alias read_text = std.io.read_text` or `alias io = std.io`
 * An alias of a type or a function lasts to the end of the block it is in, or is global at the top level.  An alias of a namespace can only be at the top level, and lasts to the end of the source
 * A name can only be declared once in a block or at the top level, so an alias cannot have the name of another alias, variable, `const`, type or function there.  A block inside can declare the name again
+* An alias of a class also reads its `const`s: after `alias Flag = shapes.Flag`, `Flag.limit` is `shapes.Flag.limit`
 * At the top level, an alias can name another only when that one is written before it in the same file, or is in an imported library or the prelude.  It cannot name one in another file of the same program or library
 
 ### Generic aliases
@@ -94,6 +95,7 @@ function total( of T )( grid as Grid( of T ) ) as T
 * Every name in `( of ... )` has to be used on the right side
 * It has to be at the top level or in a namespace, not in a block or a class, and it can only be an alias of a type
 * The right side is checked where it is used, so a mistake in one that is never used is not found
+* One that only renames, with the same names in the same order on both sides, such as `alias Holder( of T ) = shapes.Holder( of T )`, is the class by another name. It works everywhere the class does, including `Holder.limit`, `std.refl.is_instantiation_of( x, Holder )` and `customize( of V ) Point( of Holder( of V ) )`, and errors name the class
 
 ### Aliases in classes
 A class can have aliases of types.  They are for what else the class is used with, so that generic code can ask a type for it:
@@ -138,6 +140,8 @@ Namespaces organize code.  A namespace's name is a prefix of the names declared 
 * A namespace can be opened more than once, in more than one place, each adding to it
 * It can hold `class`, `enum`, `function`, `declare`, `const`, `alias` and other namespaces.  An `operator` must be global or in a class, as operators are found by their name and the types they are used with
 * Outside its namespace, a name is used by its full name, e.g. `std.io.File`, unless an `alias` gives it a shorter one.  Inside, it can be used on its own: a name is looked for among the variables and class members, then in the namespace it is used in, then in each one around that, and last outside them all.  There is no lookup of names by the types of the arguments
+* `global.Name` starts at the top level, so it gets past a nearer `Name`, whether that is in a namespace, a class member or a variable.  `global.shapes.Point` follows the path from the top
+* The global types of the standard library, such as `String` and `Optional`, are `std.String` and `std.Optional` with a global alias, so both names work
 * A namespace's name is not a value, and cannot be used on its own
 * A `lib` function declared in a namespace is called by its full name, e.g. `clib.abs( x )`, but the C function it calls keeps its own name, `abs`, or the one given with `alias "c_name"`
 
@@ -202,19 +206,19 @@ endfunction
 ### Standard Library
 `namespace std` is always there, apart from these parts of it, which a file that uses them has to import:
 
-| Import | What it has |
-|--------|-------------|
-| `import std.hash_map` | [`std.HashMap`, `std.HashSet`](stdlib.md#hash-maps) and `std.Entry` |
-| `import std.task` | [`std.task`](tasks.md#tasks) and global `Task( of T )` |
-| `import std.channel` | [`std.channel`](tasks.md#channels): queues that pass values between tasks |
-| `import std.time` | [`std.time`](time.md#time) |
-| `import std.calendar` | [`std.calendar`](time.md#calendar) |
-| `import std.time_zone` | [`std.time_zone`](time.md#time-zones) |
-| `import std.bitset` | [`std.Bitset`](stdlib.md#bitsets) and `std.is_unsigned_integer` |
-| `import std.signal` | [`std.signal`](signals.md) |
-| `import std.char8_view` | `std.Char8View` |
-| `import std.algorithm` | [`std.algorithm`](stdlib.md#algorithms) |
-| `import std.bigint` | [`std.BigInt`](stdlib.md#big-integers) |
+| Import                  | What it has                                                               |
+|-------------------------|---------------------------------------------------------------------------|
+| `import std.hash_map`   | [`std.HashMap`, `std.HashSet`](stdlib.md#hash-maps) and `std.Entry`       |
+| `import std.task`       | [`std.task`](tasks.md#tasks) and global `std.Task( of T )`                |
+| `import std.channel`    | [`std.channel`](tasks.md#channels): queues that pass values between tasks |
+| `import std.time`       | [`std.time`](time.md#time)                                                |
+| `import std.calendar`   | [`std.calendar`](time.md#calendar)                                        |
+| `import std.time_zone`  | [`std.time_zone`](time.md#time-zones)                                     |
+| `import std.bitset`     | [`std.Bitset`](stdlib.md#bitsets) and `std.is_unsigned_integer`           |
+| `import std.signal`     | [`std.signal`](signals.md)                                                |
+| `import std.char8_view` | `std.Char8View`                                                           |
+| `import std.algorithm`  | [`std.algorithm`](stdlib.md#algorithms)                                   |
+| `import std.bigint`     | [`std.BigInt`](stdlib.md#big-integers)                                    |
 
 * Names do not change: after `import std.hash_map` it is `std.HashMap`.  Using one without the import is a compile error that says what to import
 * They come with the compiler, so a file or `-I` cannot replace them.  `--std-dir` [reads them from another directory](compiling.md)

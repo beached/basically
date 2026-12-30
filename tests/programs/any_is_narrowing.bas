@@ -4,7 +4,7 @@
 ' IF e IS T gives an Any the type T in the true branch
 function Fail( which as Int64 )
 	if which = 1 then
-		throw ErrorType( "file gone", 2 )
+		throw std.ErrorType( "file gone", 2 )
 	endif
 	throw "plain text"
 endfunction
@@ -14,7 +14,7 @@ function Main( ) as Int32
 		try
 			Fail( which )
 		catch( e )
-			if e is ErrorType then
+			if e is std.ErrorType then
 				std.io.println( "error {}", e.message( ) )
 			elseif e is String then
 				std.io.println( "text {}", e )

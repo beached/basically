@@ -77,7 +77,7 @@ endfunction
 
 unsafe function __Allocate( size as Int64 ) as Handle
 	var memory = std.platform.posix.calloc( 1 as UInt64, size as UInt64 )
-	std.ensure( not is_null( memory ), "Out of memory" )
+	std.ensure( not std.is_null( memory ), "Out of memory" )
 	return memory
 endfunction
 
@@ -85,7 +85,7 @@ endfunction
 unsafe function __AllocateAligned( alignment as Int64, size as Int64 ) as Handle
 	var rounded = ( size + alignment - 1 ) / alignment * alignment
 	var memory = std.platform.posix.aligned_alloc( alignment as UInt64, rounded as UInt64 )
-	std.ensure( not is_null( memory ), "Out of memory" )
+	std.ensure( not std.is_null( memory ), "Out of memory" )
 	_ = std.platform.posix.memset( memory, 0 as Int32, rounded as UInt64 )
 	return memory
 endfunction
@@ -232,7 +232,7 @@ const __RuntimeBytes = 512
 unsafe function __Runtime( ) as Handle
 	var word = __RuntimeWord( )
 	var found = __AtomicLoadAt( Handle, word, __LoadOrder.acquire )
-	if not is_null( found ) then
+	if not std.is_null( found ) then
 		return found
 	endif
 	var made = __AllocateAligned( 64, __RuntimeBytes )
@@ -325,7 +325,7 @@ const __TokenSources = 32
 const __TokenBytes = 40
 
 unsafe function __TokenRetain( token as Handle )
-	if not is_null( token ) then
+	if not std.is_null( token ) then
 		_ = __AtomicFetchAddAt( __At( token, __TokenReferences ), 1, __MemoryOrder.relaxed )
 	endif
 endfunction
@@ -352,7 +352,7 @@ endfunction
 unsafe function __TokenRelease( token as Handle )
 	var pending as Handle[]
 	var current = token
-	while not is_null( current )
+	while not std.is_null( current )
 		var following = __AddressHandle( 0 )
 		if __AddWord( current, __TokenReferences, -1 ) = 1 then
 			following = __GetHandle( current, __TokenParent )
@@ -362,7 +362,7 @@ unsafe function __TokenRelease( token as Handle )
 			next
 			std.platform.posix.free( current )
 		endif
-		if is_null( following ) and pending.size( ) > 0 then
+		if std.is_null( following ) and pending.size( ) > 0 then
 			following = pending[pending.size( ) - 1]
 			_ = pending.pop( )
 		endif
@@ -374,7 +374,7 @@ endfunction
 unsafe function __CancelTime( token as Handle ) as Int64
 	var result = __Never
 	var current = token
-	while not is_null( current )
+	while not std.is_null( current )
 		var time = __Get( current, __TokenCancelled )
 		if time < result then
 			result = time
@@ -392,7 +392,7 @@ endfunction
 
 unsafe function __IsExternal( token as Handle ) as Boolean
 	var current = token
-	while not is_null( current )
+	while not std.is_null( current )
 		if __Get( current, __TokenExternal ) <> 0 then
 			return true
 		endif
@@ -409,7 +409,7 @@ endfunction
 
 ' Cancels it at a time, or now when that has passed.  The earliest time counts
 unsafe function __TokenCancelAt( token as Handle, time as Int64 )
-	if is_null( token ) then
+	if std.is_null( token ) then
 		return
 	endif
 	var pending as Handle[]
@@ -498,7 +498,7 @@ unsafe function __LinkWaiter( runtime as Handle, waiter as Handle )
 	var tail = __GetHandle( runtime, __WaitingTail )
 	__PutHandle( waiter, __WaiterPrevious, tail )
 	__Put( waiter, __WaiterNext, 0 )
-	if is_null( tail ) then
+	if std.is_null( tail ) then
 		__PutHandle( runtime, __WaitingHead, waiter )
 	else
 		__PutHandle( tail, __WaiterNext, waiter )
@@ -513,12 +513,12 @@ endfunction
 unsafe function __UnlinkWaiter( runtime as Handle, waiter as Handle )
 	var previous = __GetHandle( waiter, __WaiterPrevious )
 	var following = __GetHandle( waiter, __WaiterNext )
-	if is_null( previous ) then
+	if std.is_null( previous ) then
 		__PutHandle( runtime, __WaitingHead, following )
 	else
 		__PutHandle( previous, __WaiterNext, following )
 	endif
-	if is_null( following ) then
+	if std.is_null( following ) then
 		__PutHandle( runtime, __WaitingTail, previous )
 	else
 		__PutHandle( following, __WaiterPrevious, previous )
@@ -533,10 +533,10 @@ unsafe function __Wake( subject as Handle )
 	var runtime = __Runtime( )
 	__Lock( __At( runtime, __SchedulerMutex ) )
 	var waiter = __GetHandle( runtime, __WaitingHead )
-	while not is_null( waiter )
+	while not std.is_null( waiter )
 		var condition = __GetHandle( waiter, __WaiterCondition )
 		var waits_for = __Get( waiter, __WaiterSubject )
-		if not is_null( condition ) and ( waits_for = std.sys.address( subject ) or waits_for = 0 ) then
+		if not std.is_null( condition ) and ( waits_for = std.sys.address( subject ) or waits_for = 0 ) then
 			__ConditionSignal( condition )
 		endif
 		waiter = __GetHandle( waiter, __WaiterNext )
@@ -549,9 +549,9 @@ unsafe function __WakeAll( )
 	var runtime = __Runtime( )
 	__Lock( __At( runtime, __SchedulerMutex ) )
 	var waiter = __GetHandle( runtime, __WaitingHead )
-	while not is_null( waiter )
+	while not std.is_null( waiter )
 		var condition = __GetHandle( waiter, __WaiterCondition )
-		if not is_null( condition ) then
+		if not std.is_null( condition ) then
 			__ConditionSignal( condition )
 		else
 			' Locking the channel's mutex briefly guarantees that the waiter is
@@ -594,7 +594,7 @@ endfunction
 
 ' Says who waits for what, on standard error.  It writes bytes, and makes no
 ' String, as a String brings the Unicode tables into every program with tasks
-unsafe function __PrintError( text as CStringView )
+unsafe function __PrintError( text as std.CStringView )
 	when std.target.os <> "windows" then
 		_ = std.platform.posix.write_view( 2 as Int32, text, text.size( ) as UInt64 )
 	endwhen
@@ -623,7 +623,7 @@ unsafe function __ReportDeadlock( runtime as Handle )
 	var stuck as Handle[]
 	var numbers as Int64[]
 	var waiter = __GetHandle( runtime, __WaitingHead )
-	while not is_null( waiter )
+	while not std.is_null( waiter )
 		if __Get( waiter, __WaiterCounted ) <> 0 and __IsStuck( waiter ) then
 			var number = __Get( waiter, __WaiterNumber )
 			stuck.append( waiter )
@@ -738,7 +738,7 @@ unsafe function __CheckLocked( runtime as Handle )
 	endif
 	var stuck = 0
 	var waiter = __GetHandle( runtime, __WaitingHead )
-	while not is_null( waiter )
+	while not std.is_null( waiter )
 		if __Get( waiter, __WaiterCounted ) <> 0 and __IsStuck( waiter ) then
 			stuck = stuck + 1
 		endif
@@ -820,7 +820,7 @@ endfunction
 ' Whether a wait for an event is over: its token is cancelled, or its word, when
 ' there is one, is not 0
 unsafe function __EventIsOver( token as Handle, word as Handle ) as Boolean
-	return __TokenIsCancelled( token ) or ( not is_null( word ) and __AtomicLoadAt( Int64, word, __LoadOrder.seq_cst ) <> 0 )
+	return __TokenIsCancelled( token ) or ( not std.is_null( word ) and __AtomicLoadAt( Int64, word, __LoadOrder.seq_cst ) <> 0 )
 endfunction
 
 ' Waits until the word is not 0, the token is cancelled, or the time.  A null
@@ -936,7 +936,7 @@ unsafe function __PoolAdd( task as Handle )
 	__Lock( mutex )
 	__Put( task, __TaskQueued, 0 )
 	var tail = __GetHandle( runtime, __QueueTail )
-	if is_null( tail ) then
+	if std.is_null( tail ) then
 		__PutHandle( runtime, __QueueHead, task )
 	else
 		__PutHandle( tail, __TaskQueued, task )
@@ -1054,7 +1054,7 @@ endfunction
 
 unsafe function __TaskReleaseReference( task as Handle )
 	var current = task
-	while not is_null( current ) and __AddWord( current, __TaskReferences, -1 ) = 1
+	while not std.is_null( current ) and __AddWord( current, __TaskReferences, -1 ) = 1
 		__TokenRelease( __GetHandle( current, __TaskCancellation ) )
 		' One that never ran did not start the next
 		var following = __Get( current, __TaskNext )

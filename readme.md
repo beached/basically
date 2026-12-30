@@ -87,7 +87,7 @@ const fib = Fib( 30 )                   ' 832040, computed at compile time
 function Read( T as Type const, text as String ) as T
 	var value as T
 	if not std.numeric.from_chars( text, value ).ok( ) then
-		throw ErrorType( "Not a " + std.refl.typename( T ), 1 )
+		throw std.ErrorType( "Not a " + std.refl.typename( T ), 1 )
 	endif
 	return value
 endfunction
@@ -111,7 +111,7 @@ function Length( path as String ) as Int64
 endfunction
 
 function Main( args as String[] ) as Int32
-	var lengths as Task( of Int64 )[]
+	var lengths as std.Task( of Int64 )[]
 	for i = 1 to args.size( )
 		var path = args[i]
 		lengths.append( std.task.run( || Length( path ) ) )
@@ -185,7 +185,7 @@ More complete programs (including parallel SIMD/FMA Mandelbrot renderers) live i
 * **[Functions, Operators, and Callables](doc/functions-and-operators.md)** — [Functions](doc/functions-and-operators.md#functions), [Operators & precedence](doc/functions-and-operators.md#operators), [Parameters, contracts & packs](doc/functions-and-operators.md#parameters), [Indexing](doc/functions-and-operators.md#indexing), [Callable objects](doc/functions-and-operators.md#callable-objects), [Lambdas](doc/functions-and-operators.md#lambdas), and [std.Function](doc/functions-and-operators.md#stdfunction)
 * **[Classes, Namespaces, and Libraries](doc/classes-and-modules.md)** — [Classes](doc/classes-and-modules.md#classes), [Identifier aliases](doc/classes-and-modules.md#identifier-aliases), [Namespaces](doc/classes-and-modules.md#namespaces), and [Libraries & Standard Library](doc/classes-and-modules.md#libraries)
 * **[Compile-Time Evaluation, Generics, and Reflection](doc/compile-time-and-generics.md)** — [Compile-time evaluation](doc/compile-time-and-generics.md#compile-time-evaluation), [Embedding files](doc/compile-time-and-generics.md#embedding-files), [Type parameters & `where`](doc/compile-time-and-generics.md#type-parameters), [Generic classes](doc/compile-time-and-generics.md#generic-classes), and [Static reflection & annotations](doc/compile-time-and-generics.md#static-reflection)
-* **[Error Handling](doc/errors.md)** — [Errors](doc/errors.md#errors), [Rules](doc/errors.md#rules), [`ErrorType`](doc/errors.md#errortype), [Stack traces](doc/errors.md#stack-traces), and [Implementation](doc/errors.md#implementation)
+* **[Error Handling](doc/errors.md)** — [Errors](doc/errors.md#errors), [Rules](doc/errors.md#rules), [`std.ErrorType`](doc/errors.md#errortype), [Stack traces](doc/errors.md#stack-traces), and [Implementation](doc/errors.md#implementation)
 
 ### Standard Library & Concurrency
 * **[Core and Standard Library](doc/stdlib.md)** — [Prelude & core overview](doc/stdlib.md#core-and-standard-library), [Formatting](doc/stdlib.md#formatting), [Optional values](doc/stdlib.md#optional-values), [Boxes](doc/stdlib.md#boxes), [Bitsets](doc/stdlib.md#bitsets), [Hash maps & sets](doc/stdlib.md#hash-maps), [Number parsing & formatting](doc/stdlib.md#numbers-from-text), and [Files & I/O](doc/stdlib.md#files)

@@ -45,7 +45,7 @@ unsafe function Main( ) as Int32
 	var d = b
 	d.insert( 2, 99 as Char8 )
 	' A move takes the units with it
-	var e = take( d )
+	var e = std.take( d )
 	if not Agrees( b ) or not Agrees( c ) or not Agrees( e ) or d.size( ) <> 0 then
 		return 3
 	endif

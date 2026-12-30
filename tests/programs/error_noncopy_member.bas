@@ -14,7 +14,7 @@ class TempFile
 	endfunction
 
 	unsafe function is_open( ) as Boolean
-		return not is_null( file )
+		return not std.is_null( file )
 	endfunction
 
 

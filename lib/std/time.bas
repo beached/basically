@@ -92,12 +92,12 @@ unsafe function __LoadLeaps( ) as __LeapTable
 			var file = std.io.File( directory + "/leap-seconds.list", "r" )
 			try
 				result.__Read( file )
-			catch( e as ErrorType )
+			catch( e as std.ErrorType )
 				' What was read before stays
 				_ = e
 			endtry
 			break
-		catch( e as ErrorType )
+		catch( e as std.ErrorType )
 			_ = e
 		endtry
 	next
@@ -108,7 +108,7 @@ endfunction
 unsafe function __Leaps( ) as Handle
 	var head = __LeapList( )
 	var first = __ListFirst( head )
-	if is_null( first ) then
+	if std.is_null( first ) then
 		var node = __ListNode( __LoadLeaps( ) )
 		if not __ListPush( head, node, first ) then
 			' Another thread read them first
