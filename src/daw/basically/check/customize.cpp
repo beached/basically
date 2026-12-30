@@ -497,6 +497,16 @@ namespace daw::basically::check::detail {
 					fail_at( *f,
 					         "a destructor in a CUSTOMIZE block is not supported yet" );
 				}
+				// One named as the point is, with or without its namespace, or as the
+				// alternative is, is meant to construct
+				auto const dot = point.name.rfind( '.' );
+				if( f->name == point.name or
+				    ( dot != std::string::npos and
+				      f->name == point.name.substr( dot + 1 ) ) or
+				    ( block->is_alternative and f->name == block->name ) ) {
+					fail_at( *f,
+					         "a constructor in a CUSTOMIZE block is not supported yet" );
+				}
 				same_kind( f->name, "a function", *f );
 			}
 			for( auto const &a : block->aliases ) {
