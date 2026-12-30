@@ -911,7 +911,12 @@ class String unsafe sendable
 
 	' Calls work with the units, which are not copied as those of code_units( ) are
 	unsafe function read( of F )( work as F )
-		work( std.sys.view( Char8, first_unit( ), unit_count( ) ) )
+		return work( std.sys.view( Char8, first_unit( ), unit_count( ) ) )
+	endfunction
+
+	' The same, with a View of the bytes, which std.Source uses
+	unsafe function __ReadView( of F )( work as F )
+		return work( std.sys.readonly_view( Byte, first_unit( ), unit_count( ) ) )
 	endfunction
 
 	unsafe function code_points( ) as CodePoint[]

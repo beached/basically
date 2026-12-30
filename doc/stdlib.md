@@ -15,6 +15,7 @@
   - [Numbers from Text](#numbers-from-text)
   - [Numbers to Text and Decimal](#numbers-to-text-and-decimal)
   - [Files](#files)
+  - [Sinks, Sources and Nullable Types](#sinks-sources-and-nullable-types)
 
 ---
 
@@ -512,3 +513,28 @@ endfunction
 * Nothing is kept in a buffer, so what they write is in order with `std.io.print`, and `flush` does nothing.  Many small writes are slower than to a `File`
 * A failure, such as a full disk, throws an `ErrorType`, as a `File`'s does.  `std.io.print`, `println`, `dump` and `dumpln` ignore it
 * They are constants of the class `std.io.StandardStream`, which can be copied.  They cannot be closed or read
+
+### Sinks, Sources and Nullable Types
+
+Three [customization points](customization-points-plan.md), each with its own `import`, for libraries that write bytes, read them or treat a value as optional. A type of your own needs no block for the first two, only the method
+
+| Point                                          | Ask it to                                                                                      | A type of your own needs | Has blocks for                                                        |
+|------------------------------------------------|------------------------------------------------------------------------------------------------|--------------------------|-----------------------------------------------------------------------|
+| `std.Sink( of T )` (`import std.sink`)         | `write( out, bytes )` a `View( of Byte[] )` to `out`; `reserve( out, count )`, a hint          | `write( bytes )`         | `Byte[]`, `String`.  `std.io.File` and standard output have a `write` |
+| `std.Source( of T )` (`import std.source`)     | `read( from, work )`, which calls `work` once with a view of the bytes and gives what it gives | `read( work )`           | `String`, `Byte[]`, `std.io.MappedFile`, none of them copying         |
+| `std.Nullable( of T )` (`import std.nullable`) | `has_value`, `get_value`, `construct_value`, `construct_empty`, with `alias Value`             | a block                  | `Optional( of V )`                                                    |
+
+```basic
+import std.sink
+import std.source
+
+var source as std.Source( of String )
+var sink as std.Sink( of Byte[] )
+var bytes = Byte[0]
+source.read( "text", function( view ) sink.write( bytes, view ) )
+```
+
+* A sink for a `String` takes UTF-8 one whole write at a time, and throws `std.Utf8Error` for bytes that are not
+* A type is nullable when `std.refl.is_customized( std.Nullable( of T ) )`.  `get_value` gives a copy, so it needs a value that can be copied
+
+`std.is_callable( F, A, B )` asks whether an `F` can be called with values of those types, and `std.is_callable_as( R, F, A, B )` whether it then gives an `R`, or what widens to one. They take up to two arguments, and three for `is_callable`, and need no `import`, for use in `where`

@@ -325,6 +325,13 @@ namespace std.io
 			endif
 		endfunction
 
+		' Writes the bytes of a view, which std.Sink uses
+		unsafe function write( readonly bytes as View( of Byte[] ) )
+			if bytes.size( ) > 0 then
+				write_bytes( std.sys.view( Byte, bytes.__Data( ), bytes.size( ) ) )
+			endif
+		endfunction
+
 		' Writes what the file keeps in its buffer now, rather than later
 		unsafe function flush( )
 			if is_null( file ) or __FFlush( file ) <> 0 then
@@ -373,13 +380,19 @@ namespace std.io
 		' read_bytes( ) are
 		unsafe function read( of F )( work as F )
 			check_open( )
-			work( std.sys.view( Byte, map.data( ), map.size( ) ) )
+			return work( std.sys.view( Byte, map.data( ), map.size( ) ) )
 		endfunction
 
 		' The same, with the bytes as Char8s.  They may not be valid UTF-8
 		unsafe function read_units( of F )( work as F )
 			check_open( )
-			work( std.sys.view( Char8, map.data( ), map.size( ) ) )
+			return work( std.sys.view( Char8, map.data( ), map.size( ) ) )
+		endfunction
+
+		' The same, with a View of the bytes, which std.Source uses
+		unsafe function __ReadView( of F )( work as F )
+			check_open( )
+			return work( std.sys.readonly_view( Byte, map.data( ), map.size( ) ) )
 		endfunction
 
 		private unsafe function check_open( )
@@ -415,6 +428,21 @@ namespace std.io
 			if not text.__Write( number ) then
 				failed( )
 			endif
+		endfunction
+
+		' Writes the bytes of a view, which std.Sink uses.  They are written as
+		' they are, so they need not be text
+		unsafe function write( readonly bytes as View( of Byte[] ) )
+			var from = bytes.__Data( )
+			var left = bytes.size( )
+			while left > 0
+				var written = __WriteFile( number, std.sys.view( Byte, from, left ), left as UInt64 )
+				if written <= 0 then
+					failed( )
+				endif
+				from = std.sys.offset( from, written )
+				left = left - written
+			wend
 		endfunction
 
 		' Writes text and a new line

@@ -604,7 +604,7 @@ Compile-time policy where specialization is useful; avoid multiplying code size 
 
 ## Standard library changes
 
-These changes outside `std.json` can also be reused by other libraries. None of the additions below is built yet.
+These changes outside `std.json` can also be reused by other libraries. Built: `std.Sink`, `std.Source`, `std.Nullable` and their blocks, in `import std.sink`, `std.source` and `std.nullable`; `std.is_callable` and `std.is_callable_as`; and `String.read` and `MappedFile.read` giving what `work` gives.  `std.File` and standard output write a view, so they need no `Sink` block.  `std.as_bytes`, the byte representation point and reflection access protection are not built: the `Source` block for `String` makes its view inside the library
 
 | Change                                                           | What it is                                                       | Step |
 |------------------------------------------------------------------|------------------------------------------------------------------|------|

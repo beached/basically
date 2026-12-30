@@ -564,3 +564,45 @@ function __CrossesBoundary( readonly counter, readonly bound, readonly increment
 	endif
 	return counter >= limit
 endfunction
+
+' ----------------------------------------------------------------------------
+' Predicates for calls, for WHERE
+' ----------------------------------------------------------------------------
+
+function __Accepts( R as Type const, value as R )
+endfunction
+
+namespace std
+	' Whether an F can be called with values of the other types
+	function is_callable( F as Type const ) as Boolean
+		return std.refl.valid( std.refl.value( F )( ) )
+	endfunction
+
+	function is_callable( F as Type const, A as Type const ) as Boolean
+		return std.refl.valid( std.refl.value( F )( std.refl.value( A ) ) )
+	endfunction
+
+	function is_callable( F as Type const, A as Type const, B as Type const ) as Boolean
+		return std.refl.valid( std.refl.value( F )( std.refl.value( A ), std.refl.value( B ) ) )
+	endfunction
+
+	' The same, where the result is an R, or widens to one
+	function is_callable_as( R as Type const, F as Type const ) as Boolean
+		return std.refl.valid( __Accepts( R, std.refl.value( F )( ) ) )
+	endfunction
+
+	function is_callable_as( R as Type const, F as Type const, A as Type const ) as Boolean
+		return std.refl.valid( __Accepts( R, std.refl.value( F )( std.refl.value( A ) ) ) )
+	endfunction
+
+	function is_callable_as( R as Type const, F as Type const, A as Type const, B as Type const ) as Boolean
+		return std.refl.valid( __Accepts( R, std.refl.value( F )( std.refl.value( A ), std.refl.value( B ) ) ) )
+	endfunction
+endnamespace
+
+' Adds the bytes of a view to the end, all at once, which std.Sink uses
+unsafe function __AppendBytes( dest as Byte[] mutable, readonly bytes as View( of Byte[] ) )
+	if bytes.size( ) > 0 then
+		dest.append_all( std.sys.view( Byte, bytes.__Data( ), bytes.size( ) ) )
+	endif
+endfunction
