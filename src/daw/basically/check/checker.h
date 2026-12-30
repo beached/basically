@@ -679,6 +679,9 @@ namespace daw::basically::check::detail {
 		/// How many of top_constants can be asked for by name.  A CONST cannot
 		/// use one written after it
 		std::size_t early_limit = 0;
+		/// Whether all of top_constants are declared, until when one that is
+		/// asked for by name can need declaring first
+		bool constants_declared = false;
 		/// The CONST being checked early.  Its value cannot call anything, as
 		/// there are no signatures to call yet
 		ASTNodeStatementConst const *early_constant = nullptr;

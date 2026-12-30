@@ -1283,13 +1283,10 @@ file( RENAME "${WORK_DIR}/own_std/std/foo.bas" "${WORK_DIR}/own_std/std/foo.impl
 compile_std_dir( uses_folder.bas 1 "cannot have a dot" --std-dir own_std )
 file( REMOVE "${WORK_DIR}/own_std/std/foo.impl.bas" )
 
-# The prelude is the files that its prelude.txt lists, which can be in folders
+# The prelude is its .bas files, which can be in folders
 file( WRITE "${WORK_DIR}/own_std/prelude/added/more.bas" "namespace std\n\tfunction added_to_prelude( ) as Int64\n\t\treturn 1\n\tendfunction\nendnamespace\n" )
-file( APPEND "${WORK_DIR}/own_std/prelude/prelude.txt" "added/more.bas\n" )
 file( WRITE "${WORK_DIR}/uses_prelude.bas" "function Main( ) as Int32\n\t_ = std.added_to_prelude( )\n\treturn 0\nendfunction\n" )
 compile_std_dir( uses_prelude.bas 0 "^$" --std-dir own_std )
-file( APPEND "${WORK_DIR}/own_std/prelude/prelude.txt" "not_there.bas\n" )
-compile_std_dir( uses_prelude.bas 1 "cannot open .*not_there.bas" --std-dir own_std )
 compile_std_dir( uses_bitset.bas 2 "needs a prelude and a std directory" --std-dir missing )
 compile_std_dir( uses_bitset.bas 2 "needs a prelude and a std directory" --std-dir no_std )
 

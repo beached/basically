@@ -66,7 +66,7 @@ namespace daw::basically::check::detail {
 	/// Signatures and ALIASes can use CONSTs, so one that they ask for is
 	/// checked and declared then, before the others
 	void checker::declare_early( std::string_view name ) {
-		if( signatures_ready or globals.find_name( name ) ) {
+		if( constants_declared or globals.find_name( name ) ) {
 			return;
 		}
 		for( std::size_t n = 0; n < early_limit; ++n ) {

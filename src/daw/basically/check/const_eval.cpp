@@ -173,9 +173,13 @@ namespace daw::basically::check::detail {
 			return not prog.incomplete.contains( t );
 		};
 		// Checking functions can make more copies of generic classes, which
-		// need the same
-		for( auto known = std::size_t{ 0 }; known != prog.classes.size( ); ) {
-			known = prog.classes.size( );
+		// need the same, and each newly checked one has a signature whose
+		// classes need their members
+		auto const counts = [&] {
+			return std::pair{ prog.classes.size( ), prog.functions.size( ) };
+		};
+		for( auto known = std::pair<std::size_t, std::size_t>{ }; known != counts( ); ) {
+			known = counts( );
 			ensure_signature_members( );
 			find_incomplete( );
 			for( auto &[t, ci] : prog.classes ) {

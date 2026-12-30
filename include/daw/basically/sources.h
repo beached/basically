@@ -112,9 +112,9 @@ namespace daw::basically {
 
 	/// Reads the program at path, a file or a directory of them, and the
 	/// libraries it imports.  They are looked for beside what imports them, and
-	/// then in import_dirs.  The prelude is the files that prelude.txt in prelude_path lists, and the
-	/// libraries that come with the compiler are the files and directories in std
-	/// beside it.  When
+	/// then in import_dirs.  The prelude is the .bas files in prelude_path and the
+	/// directories in it, and the libraries that come with the compiler are the
+	/// files and directories in std beside it.  When
 	/// std_dir is not empty, both are read from its prelude and std directories
 	/// instead.  An error is an impl::compile_error, whose place is
 	/// in result

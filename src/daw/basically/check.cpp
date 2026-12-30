@@ -135,15 +135,18 @@ namespace daw::basically::check::detail {
 		// The CONSTs worked out while compiling wait until the classes are
 		// complete, as running code needs them
 		defer_evaluation = true;
-		for( auto &item : root.body ) {
-			if( auto *c = dynamic_cast<ASTNodeStatementConst *>( item.get( ) ); c ) {
-				if( auto const *v = enum_value( *c ); v ) {
-					number_enum( *v->decl );
-				} else if( not constants_checked_early.contains( c ) ) {
-					check_stmt( *c );
-				}
+		for( std::size_t n = 0; n < top_constants.size( ); ++n ) {
+			auto *c = top_constants[n];
+			// Its value cannot use a CONST written after it, though the
+			// functions that are checked for it can
+			early_limit = n;
+			if( auto const *v = enum_value( *c ); v ) {
+				number_enum( *v->decl );
+			} else if( constants_checked_early.insert( c ).second ) {
+				check_stmt( *c );
 			}
 		}
+		constants_declared = true;
 		defer_evaluation = false;
 		for( auto &[t, ci] : prog.classes ) {
 			if( not ci.decl->generic ) {

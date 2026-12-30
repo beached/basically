@@ -15,8 +15,8 @@ namespace daw::basically::ast {
 	/// first file and the prelude files are always there; the others have no name here
 	enum class SourceFile : std::uint32_t { Program = 0, Prelude = 1 };
 
-	/// The most files that the prelude can have.  lib/prelude/prelude.txt lists
-	/// them, and they have the first places after the program's first file
+	/// The most files that the prelude can have.  They are those in lib/prelude,
+	/// and they have the first places after the program's first file
 	inline constexpr std::uint32_t prelude_file_capacity = 256;
 
 	/// The most files that the libraries that come with the compiler, such as

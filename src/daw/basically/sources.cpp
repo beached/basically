@@ -333,25 +333,33 @@ namespace daw::basically {
 	}
 
 	namespace {
-		/// The prelude's files, as prelude.txt in directory lists them: a path
-		/// from directory on each line, but for empty ones and # comments
-		std::vector<fs::path> read_prelude_list( fs::path const &directory ) {
-			auto const list = directory / "prelude.txt";
-			auto stream = std::ifstream( list );
-			if( not stream ) {
-				fail_at( { }, std::format( "cannot open {}, which comes with the compiler", list.string( ) ) );
+		bool is_source( fs::directory_entry const &entry ) {
+			auto ignored = std::error_code( );
+			return entry.path( ).extension( ) == ".bas" and entry.is_regular_file( ignored );
+		}
+
+		/// The .bas files in directory and in the directories in it, in order of
+		/// path.  error is set when they cannot be read
+		std::vector<std::string> find_sources( fs::path const &directory, std::error_code &error ) {
+			auto result = std::vector<std::string>( );
+			for( auto it = fs::recursive_directory_iterator( directory, error );
+			     not error and it != fs::recursive_directory_iterator( ); it.increment( error ) ) {
+				if( is_source( *it ) ) {
+					result.push_back( it->path( ).string( ) );
+				}
 			}
-			auto result = std::vector<fs::path>( );
-			for( auto line = std::string( ); std::getline( stream, line ); ) {
-				while( not line.empty( ) and ( line.back( ) == ' ' or line.back( ) == '\t' or line.back( ) == '\r' ) ) {
-					line.pop_back( );
-				}
-				if( not line.empty( ) and not line.starts_with( '#' ) ) {
-					result.push_back( directory / line );
-				}
+			std::ranges::sort( result );
+			return result;
+		}
+
+		std::vector<std::string> find_prelude_files( fs::path const &directory ) {
+			auto error = std::error_code( );
+			auto result = find_sources( directory, error );
+			if( error ) {
+				fail_at( { }, std::format( "cannot read {}, which comes with the compiler", directory.string( ) ) );
 			}
 			if( result.empty( ) or result.size( ) > ast::prelude_file_capacity ) {
-				fail_at( { }, std::format( "{} has to list from 1 to {} files", list.string( ),
+				fail_at( { }, std::format( "{} has to have from 1 to {} .bas files", directory.string( ),
 				                           ast::prelude_file_capacity ) );
 			}
 			return result;
@@ -382,10 +390,6 @@ namespace daw::basically {
 					fail_at( { }, std::format( "cannot read {}, which comes with the compiler", directory.string( ) ) );
 				}
 			};
-			auto const is_source = []( fs::directory_entry const &entry ) {
-				auto ignored = std::error_code( );
-				return entry.path( ).extension( ) == ".bas" and entry.is_regular_file( ignored );
-			};
 			auto result = std::vector<system_library>( );
 			for( auto it = fs::directory_iterator( directory, error ); not error and it != fs::directory_iterator( );
 			     it.increment( error ) ) {
@@ -393,12 +397,7 @@ namespace daw::basically {
 				auto paths = std::vector<std::string>( );
 				auto name = std::string( );
 				if( it->is_directory( error ) ) {
-					for( auto file = fs::recursive_directory_iterator( path, error );
-					     not error and file != fs::recursive_directory_iterator( ); file.increment( error ) ) {
-						if( is_source( *file ) ) {
-							paths.push_back( file->path( ).string( ) );
-						}
-					}
+					paths = find_sources( path, error );
 					name = path.filename( ).string( );
 				} else if( is_source( *it ) ) {
 					paths.push_back( path.string( ) );
@@ -412,7 +411,6 @@ namespace daw::basically {
 					fail_at( { }, std::format( "{}: the name of a library that comes with the compiler cannot have a dot",
 					                           path.string( ) ) );
 				}
-				std::ranges::sort( paths );
 				result.push_back( system_library{ "std." + name, std::move( paths ), 0, { } } );
 			}
 			check( );
@@ -456,7 +454,7 @@ namespace daw::basically {
 		result.units.push_back( source_unit{ { }, prelude_dir.string( ), { }, true } );
 		result.files.emplace_back( );
 		result.files.front( ).path = path;
-		for( auto const &entry : read_prelude_list( prelude_dir ) ) {
+		for( auto const &entry : find_prelude_files( prelude_dir ) ) {
 			auto source = load.read_system_file( entry, { } );
 			auto const id = load.add_file( sources::prelude_unit, std::move( source.path ), std::move( source.text ) );
 			load.read( id );

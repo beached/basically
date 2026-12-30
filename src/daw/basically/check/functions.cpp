@@ -1972,6 +1972,8 @@ namespace daw::basically::check::detail {
 			return;
 		}
 		states[&f] = CheckState::InProgress;
+		// A body sees every CONST, also when it is checked for one of them
+		auto const saved_limit = std::exchange( early_limit, top_constants.size( ) );
 		// Only the first time, as checking it again finds it already changed
 		if( not unchecked_functions.contains( &f ) and
 		    std::ranges::any_of( f.params, []( auto const &p ) { return p->is_const; } ) ) {
@@ -2003,6 +2005,7 @@ namespace daw::basically::check::detail {
 		in_contract_post = saved_post;
 		in_contract_old = saved_old;
 		ctx = saved;
+		early_limit = saved_limit;
 		states[&f] = CheckState::Done;
 		prog.functions.push_back( &f );
 	}

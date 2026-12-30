@@ -43,7 +43,7 @@
 | `--sanitize=address`, `--sanitize=thread` | Checks the program as it runs with [AddressSanitizer](https://clang.llvm.org/docs/AddressSanitizer.html) or [ThreadSanitizer](https://clang.llvm.org/docs/ThreadSanitizer.html).  Only one at a time.  It is linked with `clang` unless `--linker` says otherwise.  If a report is not printed, unset `DEBUGINFOD_URLS`, which can crash `llvm-symbolizer` |
 | `--linker=program` | Links with `program` instead of `cc` |
 | `-I dir` | Also searches `dir` for [libraries](classes-and-modules.md#libraries) to `import` |
-| `--std-dir dir`, `--std-dir=dir` | Reads the prelude and the [standard libraries](classes-and-modules.md#standard-library) from `dir/prelude` and `dir/std`, which replace those that come with the compiler.  `dir/prelude/prelude.txt` lists the prelude's files, and the libraries are the `.bas` files and directories in `dir/std` |
+| `--std-dir dir`, `--std-dir=dir` | Reads the prelude and the [standard libraries](classes-and-modules.md#standard-library) from `dir/prelude` and `dir/std`, which replace those that come with the compiler.  The prelude is the `.bas` files in `dir/prelude`, and the libraries are the `.bas` files and directories in `dir/std` |
 | `--embed-dir dir`, `--embed-dir=dir` | Also searches `dir` for files read by `std.compile.read_file` (repeatable) |
 | `--embed-no-absolute` | Rejects absolute paths in `std.compile.read_file` |
 | `-L dir` | Also searches `dir` for `lib` libraries |
