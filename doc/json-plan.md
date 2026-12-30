@@ -401,14 +401,14 @@ They can be written in Basically now, for a fixed number of arguments:
 
 ```basic
 function is_callable( F as Type const, A as Type const ) as Boolean
-	return std.refl.valid( std.refl.value( F )( std.refl.value( A ) ) )
+	return std.refl.is_valid( std.refl.value( F )( std.refl.value( A ) ) )
 endfunction
 
 function sink( R as Type const, value as R )
 endfunction
 
 function is_callable_as( R as Type const, F as Type const, A as Type const ) as Boolean
-	return std.refl.valid( sink( R, std.refl.value( F )( std.refl.value( A ) ) ) )
+	return std.refl.is_valid( sink( R, std.refl.value( F )( std.refl.value( A ) ) ) )
 endfunction
 ```
 

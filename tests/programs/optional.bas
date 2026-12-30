@@ -45,7 +45,7 @@ class Settings
 	var other as Optional( of NoDefault )
 endclass
 
-function Find( of T )( values as T[], wanted as T ) as Optional( of Int64 ) where std.refl.valid( std.refl.value( T ) = std.refl.value( T ) )
+function Find( of T )( values as T[], wanted as T ) as Optional( of Int64 ) where std.refl.is_valid( std.refl.value( T ) = std.refl.value( T ) )
 	for i = 0 to values.size( )
 		if values[i] = wanted then
 			return std.some( i )
@@ -82,8 +82,8 @@ function Main( ) as Int32
 	s.other = std.some( NoDefault( 9 ) )
 	std.io.println( s.other.value( ).n as String )
 	std.io.println( "{}{}", std.some( 1 ) = std.some( 1 ), std.some( 1 ) <> Optional( of Int64 )( ) )
-	std.io.println( std.refl.valid( std.some( NoDefault( 1 ) ) = std.some( NoDefault( 1 ) ) ) as String )
-	std.io.println( "{}{}", std.refl.copyable( Optional( of Res ) ), std.refl.copyable( Optional( of String ) ) )
+	std.io.println( std.refl.is_valid( std.some( NoDefault( 1 ) ) = std.some( NoDefault( 1 ) ) ) as String )
+	std.io.println( "{}{}", std.refl.is_copyable( Optional( of Res ) ), std.refl.is_copyable( Optional( of String ) ) )
 	var r = Make( 1 )
 	r = Make( 2 )
 	std.io.println( "replaced" )

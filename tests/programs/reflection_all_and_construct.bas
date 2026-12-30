@@ -147,8 +147,8 @@ function Main( ) as Int32
 	var w = Wrapper( 7 )
 	std.io.println( "memberwise: {} {} {} {} {} {} {}",
 		p.x, p.y, rec.id, rec.name, w.value,
-		refl.valid( 7 as Wrapper ),
-		refl.valid( Account( 1, 2, 3 ) ) )
+		refl.is_valid( 7 as Wrapper ),
+		refl.is_valid( Account( 1, 2, 3 ) ) )
 
 	var seq = 0
 	var o = Order3( NextStep( seq ), NextStep( seq ), NextStep( seq ) )

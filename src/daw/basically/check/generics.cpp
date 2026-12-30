@@ -228,7 +228,7 @@ namespace daw::basically::check::detail {
 	}
 	/// What a function made for types, with no other parameters, gives when
 	/// types alone decide it: a predicate such as one that returns
-	/// std.refl.valid( ... ).  Empty when it has to run
+	/// std.refl.is_valid( ... ).  Empty when it has to run
 	std::optional<bool>
 	checker::predicate_result( ASTNodeStatementFunctionUser const &f ) {
 		if( f.type_bindings.empty( ) or not f.params.empty( ) or not f.body or
@@ -390,7 +390,7 @@ namespace daw::basically::check::detail {
 		return e;
 	}
 	/// The error behind a FALSE condition, when it comes from a
-	/// std.refl.valid, in it or in the predicates it calls
+	/// std.refl.is_valid, in it or in the predicates it calls
 	std::string checker::error_behind( ASTNodeExpression const &e ) {
 		auto const &part = false_part( e );
 		if( auto const *r =

@@ -363,7 +363,7 @@ declare function __MoveFromHandle intrinsic "move_from_handle" ( T as Type const
 declare function __BorrowAt intrinsic "sys_readonly_view" ( T as Type const, at as Handle, count as Int64 ) as View( of T[] )
 
 function __HasCustomSwap( T as Type const ) as Boolean
-	return ( std.refl.is_class( T ) or std.refl.is_union( T ) ) and std.refl.valid( std.refl.value( T ).swap( std.refl.value( T ) ) )
+	return ( std.refl.is_class( T ) or std.refl.is_union( T ) ) and std.refl.is_valid( std.refl.value( T ).swap( std.refl.value( T ) ) )
 endfunction
 
 namespace std
@@ -575,28 +575,28 @@ endfunction
 namespace std
 	' Whether an F can be called with values of the other types
 	function is_callable( F as Type const ) as Boolean
-		return std.refl.valid( std.refl.value( F )( ) )
+		return std.refl.is_valid( std.refl.value( F )( ) )
 	endfunction
 
 	function is_callable( F as Type const, A as Type const ) as Boolean
-		return std.refl.valid( std.refl.value( F )( std.refl.value( A ) ) )
+		return std.refl.is_valid( std.refl.value( F )( std.refl.value( A ) ) )
 	endfunction
 
 	function is_callable( F as Type const, A as Type const, B as Type const ) as Boolean
-		return std.refl.valid( std.refl.value( F )( std.refl.value( A ), std.refl.value( B ) ) )
+		return std.refl.is_valid( std.refl.value( F )( std.refl.value( A ), std.refl.value( B ) ) )
 	endfunction
 
 	' The same, where the result is an R, or widens to one
 	function is_callable_as( R as Type const, F as Type const ) as Boolean
-		return std.refl.valid( __Accepts( R, std.refl.value( F )( ) ) )
+		return std.refl.is_valid( __Accepts( R, std.refl.value( F )( ) ) )
 	endfunction
 
 	function is_callable_as( R as Type const, F as Type const, A as Type const ) as Boolean
-		return std.refl.valid( __Accepts( R, std.refl.value( F )( std.refl.value( A ) ) ) )
+		return std.refl.is_valid( __Accepts( R, std.refl.value( F )( std.refl.value( A ) ) ) )
 	endfunction
 
 	function is_callable_as( R as Type const, F as Type const, A as Type const, B as Type const ) as Boolean
-		return std.refl.valid( __Accepts( R, std.refl.value( F )( std.refl.value( A ), std.refl.value( B ) ) ) )
+		return std.refl.is_valid( __Accepts( R, std.refl.value( F )( std.refl.value( A ), std.refl.value( B ) ) ) )
 	endfunction
 endnamespace
 

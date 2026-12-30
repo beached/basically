@@ -190,7 +190,7 @@ namespace daw::basically::parser::detail {
 		                              { "rank", 1, true },
 		                              { "extent", 2, false },
 		                              { "is_fixed_array", 1, true },
-		                              { "valid", 1, false },
+		                              { "is_valid", 1, false },
 		                              { "is_class", 1, true },
 		                              { "is_union", 1, true },
 		                              { "is_variant", 1, true },
@@ -204,11 +204,11 @@ namespace daw::basically::parser::detail {
 		                              { "evaluate", 1, false },
 		                              { "can_evaluate", 1, false },
 		                              { "value", 1, true },
-		                              { "copyable", 1, true },
+		                              { "is_copyable", 1, true },
 		                              { "bits", 1, true },
 		                              { "sizeof", 1, false },
 		                              { "alignof", 1, false },
-		                              { "sendable", 1, true },
+		                              { "is_sendable", 1, true },
 		                              { "is_readonly", 1, false },
 		                              { "is_private", 1, false },
 		                              { "constructors", 1, true },
@@ -241,11 +241,11 @@ namespace daw::basically::parser::detail {
 			             "is_variant, alternatives, alternative_count, has_payload, "
 			             "is_alternative, payload, make_alternative, "
 			             "is_enum, is_instantiation_of, is_readonly, is_private, "
-			             "copyable, sendable, constructors, "
-		               "all_constructors, overloads, parameters, parameter_count, "
+		    "is_copyable, is_sendable, constructors, "
+		    "all_constructors, overloads, parameters, parameter_count, "
 		               "result_type, has_result, "
-			             "is_mutable, has_default, has_type, valid, value, evaluate "
-			             "and can_evaluate",
+		    "is_mutable, has_default, has_type, is_valid, value, evaluate "
+		    "and can_evaluate",
 		               query ) );
 		auto args = daw::vector<ast::ASTNodeExpressionPtr>( );
 		if( query == "annotations" or query == "has_annotation" or

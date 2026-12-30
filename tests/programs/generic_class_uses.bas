@@ -30,7 +30,7 @@ class Box( of T )
 		return log( 1 )
 	endfunction
 
-	function Same( other as Box( of T ) ) as Boolean where std.refl.valid( std.refl.value( T ) = std.refl.value( T ) )
+	function Same( other as Box( of T ) ) as Boolean where std.refl.is_valid( std.refl.value( T ) = std.refl.value( T ) )
 		return item = other.item
 	endfunction
 
@@ -115,7 +115,7 @@ function Main( ) as Int32
 	var c = b.Convert( Float64 )
 	std.io.dumpln( " ", std.refl.typename( c ), b as Int32 )
 	var pb = Box( of Plain )( Plain( ) )
-	std.io.println( std.refl.valid( pb.Same( pb ) ) as String )
+	std.io.println( std.refl.is_valid( pb.Same( pb ) ) as String )
 	var f as Fixed( of String )
 	f[2] = "two"
 	std.io.println( f[2] + f[1] )
@@ -129,8 +129,8 @@ function Main( ) as Int32
 	var arr as Box( of Int32 )[]
 	arr.append( b )
 	std.io.println( "{}{}", arr.size( ), std.refl.typename( arr ) )
-	std.io.println( std.refl.copyable( Box( of Int32 ) ) as String )
-	std.io.println( std.refl.valid( Box( of Int32 )( "x" ) ) as String )
+	std.io.println( std.refl.is_copyable( Box( of Int32 ) ) as String )
+	std.io.println( std.refl.is_valid( Box( of Int32 )( "x" ) ) as String )
 	var of = 3
 	std.io.println( ( of ) as String )
 	return 0

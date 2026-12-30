@@ -779,7 +779,7 @@ unsafe function __BitReverseBitsInBytes( data as Handle, off as Int64, count as 
 endfunction
 
 function __EachBitCallback( F as Type const ) as Boolean
-	return std.refl.valid( std.refl.value( F )( 0 as Int64 ) )
+	return std.refl.is_valid( std.refl.value( F )( 0 as Int64 ) )
 endfunction
 
 namespace std

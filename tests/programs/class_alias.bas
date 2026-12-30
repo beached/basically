@@ -94,7 +94,7 @@ function Last( of S )( stack as S, other as S.Element ) as S.Element
 endfunction
 
 function HasElement( T as Type const ) as Boolean
-	return std.refl.valid( std.refl.value( T.Element ) )
+	return std.refl.is_valid( std.refl.value( T.Element ) )
 endfunction
 
 function Mark( T as Type const ) as T.Rules.Duration

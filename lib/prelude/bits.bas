@@ -13,26 +13,26 @@ declare function __CompressB512 intrinsic "llvm.x86.avx512.mask.compress" ( valu
 ' __array_find( a, x ), and so on.  values is untyped so that it can be a fixed
 ' array too
 function __has_equals( T as Type const ) as Boolean
-	return std.refl.valid( std.refl.value( T ) = std.refl.value( T ) )
+	return std.refl.is_valid( std.refl.value( T ) = std.refl.value( T ) )
 endfunction
 
 function __has_less( T as Type const ) as Boolean
-	return std.refl.valid( std.refl.value( T ) < std.refl.value( T ) )
+	return std.refl.is_valid( std.refl.value( T ) < std.refl.value( T ) )
 endfunction
 
 ' Whether test is a function that takes a T and gives a Boolean
 function __tests( F as Type const, T as Type const ) as Boolean
-	return std.refl.valid( not std.refl.value( F )( std.refl.value( T ) ) )
+	return std.refl.is_valid( not std.refl.value( F )( std.refl.value( T ) ) )
 endfunction
 
 ' Whether before is a function that takes two Ts and gives a Boolean
 function __orders( F as Type const, T as Type const ) as Boolean
-	return std.refl.valid( not std.refl.value( F )( std.refl.value( T ), std.refl.value( T ) ) )
+	return std.refl.is_valid( not std.refl.value( F )( std.refl.value( T ), std.refl.value( T ) ) )
 endfunction
 
 ' Whether a T is only its bytes, so that copying one is fast
 function __is_plain( T as Type const ) as Boolean
-	return not std.refl.is_class( T ) and not std.refl.is_union( T ) and not std.refl.valid( std.refl.rank( T ) )
+	return not std.refl.is_class( T ) and not std.refl.is_union( T ) and not std.refl.is_valid( std.refl.rank( T ) )
 endfunction
 
 function __is_float( T as Type const ) as Boolean
@@ -42,11 +42,11 @@ endfunction
 ' Whether a < alone does not order two Ts: a floating point number can be NaN,
 ' and the < of vectors compares each lane
 function __is_lanewise_ordered( T as Type const ) as Boolean
-	return __is_float( T ) or std.refl.valid( std.simd.lanes( std.refl.value( T ) ) )
+	return __is_float( T ) or std.refl.is_valid( std.simd.lanes( std.refl.value( T ) ) )
 endfunction
 
 function __is_integer( T as Type const ) as Boolean
-	return __is_plain( T ) and std.refl.valid( std.refl.value( T ) & std.refl.value( T ) )
+	return __is_plain( T ) and std.refl.is_valid( std.refl.value( T ) & std.refl.value( T ) )
 endfunction
 
 ' Whether an array of Ts can be searched: its elements have an =, or are Bytes,
@@ -472,11 +472,11 @@ namespace std.simd
 		return result
 	endfunction
 
-	function compress_bits( readonly values, selection as UInt64 ) as UInt64 where std.refl.valid( std.simd.bits( values ) )
+	function compress_bits( readonly values, selection as UInt64 ) as UInt64 where std.refl.is_valid( std.simd.bits( values ) )
 		return std.simd.compress_bits( std.simd.bits( values ), selection )
 	endfunction
 
-	function compress_bits( readonly values, readonly selection ) as UInt64 where std.refl.valid( std.simd.bits( values ) ) and std.refl.valid( std.simd.bits( selection ) )
+	function compress_bits( readonly values, readonly selection ) as UInt64 where std.refl.is_valid( std.simd.bits( values ) ) and std.refl.is_valid( std.simd.bits( selection ) )
 		return std.simd.compress_bits( std.simd.bits( values ), std.simd.bits( selection ) )
 	endfunction
 

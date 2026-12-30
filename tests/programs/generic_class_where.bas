@@ -5,7 +5,7 @@
 ' OUTPUT: bye
 ' A WHERE, a CONST, an operator and a destructor in a generic class
 function IsOrdered( T as Type const ) as Boolean
-	return std.refl.valid( std.refl.value( T ) < std.refl.value( T ) )
+	return std.refl.is_valid( std.refl.value( T ) < std.refl.value( T ) )
 endfunction
 
 class Sorted( of T ) where IsOrdered( T )
@@ -46,7 +46,7 @@ endclass
 function Main( ) as Int32
 	var s = Sorted( of Int32 )( 7 )
 	std.io.dumpln( " ", s[0], s.max( ), s.Zero( ), Sorted.Limit )
-	std.io.println( ( std.refl.valid( Sorted( of P )( ) ) ) as String )
-	std.io.println( ( std.refl.valid( Sorted( of String )( ) ) ) as String )
+	std.io.println( ( std.refl.is_valid( Sorted( of P )( ) ) ) as String )
+	std.io.println( ( std.refl.is_valid( Sorted( of String )( ) ) ) as String )
 	return 0
 endfunction

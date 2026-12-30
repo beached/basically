@@ -42,12 +42,12 @@ class Optional( of T )
 	endfunction
 
 	' A copy of the value.  With no value, a precondition violation
-	function value( ) as T where std.refl.copyable( T )
+	function value( ) as T where std.refl.is_copyable( T )
 		Pre( has_value( ), "no value" )
 		return held.value
 	endfunction
 
-	function value_or( readonly fallback as T ) as T where std.refl.copyable( T )
+	function value_or( readonly fallback as T ) as T where std.refl.is_copyable( T )
 		if held.full then
 			return held.value
 		endif
@@ -55,7 +55,7 @@ class Optional( of T )
 	endfunction
 
 	' A copy of the value.  With no value, throws error
-	function value_or_throw( readonly error ) as T where std.refl.copyable( T )
+	function value_or_throw( readonly error ) as T where std.refl.is_copyable( T )
 		if not held.full then
 			throw error
 		endif
@@ -91,11 +91,11 @@ class Optional( of T )
 endclass
 
 ' Two are equal when both have equal values, or neither has one
-operator =( of T )( lhs as Optional( of T ), readonly rhs as Optional( of T ) ) precedence 10 as Boolean where std.refl.valid( std.refl.value( T ) = std.refl.value( T ) )
+operator =( of T )( lhs as Optional( of T ), readonly rhs as Optional( of T ) ) precedence 10 as Boolean where std.refl.is_valid( std.refl.value( T ) = std.refl.value( T ) )
 	return lhs.__Same( rhs )
 endoperator
 
-operator <>( of T )( lhs as Optional( of T ), readonly rhs as Optional( of T ) ) precedence 10 as Boolean where std.refl.valid( std.refl.value( T ) = std.refl.value( T ) )
+operator <>( of T )( lhs as Optional( of T ), readonly rhs as Optional( of T ) ) precedence 10 as Boolean where std.refl.is_valid( std.refl.value( T ) = std.refl.value( T ) )
 	return not lhs.__Same( rhs )
 endoperator
 
@@ -278,12 +278,12 @@ namespace std
 		endfunction
 
 		' A copy of the value.  With no value, a precondition violation
-		function value( ) as T where std.refl.copyable( T )
+		function value( ) as T where std.refl.is_copyable( T )
 			Pre( has_value( ), "no value" )
 			return held.value
 		endfunction
 
-		function value_or( readonly fallback as T ) as T where std.refl.copyable( T )
+		function value_or( readonly fallback as T ) as T where std.refl.is_copyable( T )
 			if __HasBoxed( held ) then
 				return held.value
 			endif
@@ -320,10 +320,10 @@ namespace std
 endnamespace
 
 ' Two are equal when both have equal values, or neither has one
-operator =( of T )( lhs as std.Box( of T ), readonly rhs as std.Box( of T ) ) precedence 10 as Boolean where std.refl.valid( std.refl.value( T ) = std.refl.value( T ) )
+operator =( of T )( lhs as std.Box( of T ), readonly rhs as std.Box( of T ) ) precedence 10 as Boolean where std.refl.is_valid( std.refl.value( T ) = std.refl.value( T ) )
 	return lhs.__Same( rhs )
 endoperator
 
-operator <>( of T )( lhs as std.Box( of T ), readonly rhs as std.Box( of T ) ) precedence 10 as Boolean where std.refl.valid( std.refl.value( T ) = std.refl.value( T ) )
+operator <>( of T )( lhs as std.Box( of T ), readonly rhs as std.Box( of T ) ) precedence 10 as Boolean where std.refl.is_valid( std.refl.value( T ) = std.refl.value( T ) )
 	return not lhs.__Same( rhs )
 endoperator

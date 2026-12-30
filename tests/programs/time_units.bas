@@ -45,7 +45,7 @@ function Main( ) as Int32
 
 	' Not possible: losing a part of a unit or of a number, and adding an integer
 	' to a floating point number
-	std.io.dumpln( " ", std.refl.valid( minutes as std.time.Seconds ), std.refl.valid( minutes as std.time.Hours ), std.refl.valid( minutes as FloatSeconds ), std.refl.valid( FloatSeconds( 1.0 ) as std.time.Seconds ), std.refl.valid( some + minutes ), std.refl.valid( some + FloatSeconds( 1.0 ) ), std.refl.valid( std.time.BasicDuration( of Int64, std.Ratio( of 0, 1 ) )( ) ) )
+	std.io.dumpln( " ", std.refl.is_valid( minutes as std.time.Seconds ), std.refl.is_valid( minutes as std.time.Hours ), std.refl.is_valid( minutes as FloatSeconds ), std.refl.is_valid( FloatSeconds( 1.0 ) as std.time.Seconds ), std.refl.is_valid( some + minutes ), std.refl.is_valid( some + FloatSeconds( 1.0 ) ), std.refl.is_valid( std.time.BasicDuration( of Int64, std.Ratio( of 0, 1 ) )( ) ) )
 
 	std.io.dumpln( " ", std.time.Seconds( 10 ) / 2, 2 * std.time.Hours( 5 ), -std.time.Minutes( 3 ), std.time.Minutes( -3 ).abs( ), std.time.Minutes( 1 ) % std.time.Seconds( 45 ) + std.time.Seconds( 15 ), std.time.Hours( 2 ) / std.time.Hours( 1 ), std.time.Seconds( 61 ) % std.time.Minutes( 1 ) )
 	std.io.dumpln( " ", std.time.Milliseconds( 500 ).seconds( ), std.time.Seconds( 90 ) as FloatMinutes, FloatMinutes( 1.5 ).cast( std.time.Seconds ).count( ) )

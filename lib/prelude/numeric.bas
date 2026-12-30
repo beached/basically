@@ -145,7 +145,7 @@ namespace std.numeric
 
 	' Whether a T has a from_chars for units of type U
 	function __ParsesItself( T as Type const, U as Type const ) as Boolean
-		return std.refl.valid( std.refl.value( T ).from_chars( std.refl.value( U ) ) ) and std.refl.valid( std.refl.value( T ).from_chars( std.refl.value( U ), 0 ) )
+		return std.refl.is_valid( std.refl.value( T ).from_chars( std.refl.value( U ) ) ) and std.refl.is_valid( std.refl.value( T ).from_chars( std.refl.value( U ), 0 ) )
 	endfunction
 
 	function from_chars( readonly text as String, value mutable ) as std.numeric.ParseResult where std.numeric.__ParsesItself( std.refl.typeof( value ), Char8[] )
@@ -193,19 +193,19 @@ namespace std.numeric
 		return value.from_chars( std.sys.view( Byte, view.__Data( ), view.size( ) ), ...args )
 	endfunction
 
-	function to_chars( units as Char8[] mutable, value, readonly ...args ) as std.numeric.FormatResult where std.refl.valid( value.to_chars( units ) ) and std.refl.valid( value.to_chars( units, 0 ) )
+	function to_chars( units as Char8[] mutable, value, readonly ...args ) as std.numeric.FormatResult where std.refl.is_valid( value.to_chars( units ) ) and std.refl.is_valid( value.to_chars( units, 0 ) )
 		return value.to_chars( units, ...args )
 	endfunction
 
-	function to_chars( bytes as Byte[] mutable, value, readonly ...args ) as std.numeric.FormatResult where std.refl.valid( value.to_chars( bytes ) ) and std.refl.valid( value.to_chars( bytes, 0 ) )
+	function to_chars( bytes as Byte[] mutable, value, readonly ...args ) as std.numeric.FormatResult where std.refl.is_valid( value.to_chars( bytes ) ) and std.refl.is_valid( value.to_chars( bytes, 0 ) )
 		return value.to_chars( bytes, ...args )
 	endfunction
 
-	function to_chars( view as MutableView( of Char8[] ), value, readonly ...args ) as std.numeric.FormatResult where std.refl.valid( value.to_chars( view ) ) and std.refl.valid( value.to_chars( view, 0 ) )
+	function to_chars( view as MutableView( of Char8[] ), value, readonly ...args ) as std.numeric.FormatResult where std.refl.is_valid( value.to_chars( view ) ) and std.refl.is_valid( value.to_chars( view, 0 ) )
 		return value.to_chars( view, ...args )
 	endfunction
 
-	function to_chars( readonly view as MutableView( of Byte[] ), value, ...args ) as std.numeric.FormatResult where std.refl.valid( value.to_chars( view ) ) and std.refl.valid( value.to_chars( view, 0 ) )
+	function to_chars( readonly view as MutableView( of Byte[] ), value, ...args ) as std.numeric.FormatResult where std.refl.is_valid( value.to_chars( view ) ) and std.refl.is_valid( value.to_chars( view, 0 ) )
 		return value.to_chars( view, ...args )
 	endfunction
 
@@ -216,13 +216,13 @@ namespace std.numeric
 
 	' A class with only one of the two ways to call its method is told what is
 	' missing
-	function from_chars( readonly input, value mutable, readonly ...args ) as std.numeric.ParseResult where ( std.refl.valid( value.from_chars( Char8[0] ) ) or std.refl.valid( value.from_chars( Char8[0], 0 ) ) ) and not std.numeric.__ParsesItself( std.refl.typeof( value ), Char8[] )
+	function from_chars( readonly input, value mutable, readonly ...args ) as std.numeric.ParseResult where ( std.refl.is_valid( value.from_chars( Char8[0] ) ) or std.refl.is_valid( value.from_chars( Char8[0], 0 ) ) ) and not std.numeric.__ParsesItself( std.refl.typeof( value ), Char8[] )
 		alias Kind = std.refl.typeof( value )
 		const refused = std.numeric.__RefuseHook( "from_chars", std.refl.typename( Kind ) )
 		return std.numeric.ParseResult( )
 	endfunction
 
-	function to_chars( units mutable, readonly value, readonly ...args ) as std.numeric.FormatResult where ( std.refl.valid( value.to_chars( units ) ) or std.refl.valid( value.to_chars( units, 0 ) ) ) and not ( std.refl.valid( value.to_chars( units ) ) and std.refl.valid( value.to_chars( units, 0 ) ) )
+	function to_chars( units mutable, readonly value, readonly ...args ) as std.numeric.FormatResult where ( std.refl.is_valid( value.to_chars( units ) ) or std.refl.is_valid( value.to_chars( units, 0 ) ) ) and not ( std.refl.is_valid( value.to_chars( units ) ) and std.refl.is_valid( value.to_chars( units, 0 ) ) )
 		alias Kind = std.refl.typeof( value )
 		const refused = std.numeric.__RefuseHook( "to_chars", std.refl.typename( Kind ) )
 		return std.numeric.FormatResult( 0, std.numeric.FormatResult.buffer_too_small )

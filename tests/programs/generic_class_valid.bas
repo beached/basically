@@ -65,7 +65,7 @@ class Two( of T )
 endclass
 
 function HasSum( T as Type const ) as Boolean
-	return std.refl.valid( Bag( of T )( ).sum( ) )
+	return std.refl.is_valid( Bag( of T )( ).sum( ) )
 endfunction
 
 function Best( T as Type const ) as String where HasSum( T )
@@ -80,8 +80,8 @@ const Table = Bag( of Int32 )( ).sum( )
 
 function Main( ) as Int32
 	std.io.println( Best( Int32 ) + Best( Leaf ) + Best( Int32 ) + Best( Leaf ) )
-	std.io.println( "{}{}", std.refl.valid( Bad( of Int32 )( ) ), std.refl.valid( BadDtor( of Int32 )( ) ) )
-	std.io.println( std.refl.valid( Bad( of Int32 )( ) ) as String )
+	std.io.println( "{}{}", std.refl.is_valid( Bad( of Int32 )( ) ), std.refl.is_valid( BadDtor( of Int32 )( ) ) )
+	std.io.println( std.refl.is_valid( Bad( of Int32 )( ) ) as String )
 	var b as Bag( of Leaf )
 	b.Add( Leaf( ) )
 	std.io.println( b( 0 ).x as String )

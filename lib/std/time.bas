@@ -201,7 +201,7 @@ function __CastWithin( of R, P )( time as std.time.BasicDuration( of R, P ), T a
 	const less = ( P.Den / std.math.gcd( P.Den, T.Period.Den ) ).mul_wrapped( T.Period.Num / std.math.gcd( P.Num, T.Period.Num ) )
 	if R is T.Rep and more = 1 and less = 1 then
 		return T( time.count( ) as T.Rep )
-	elseif std.refl.valid( std.refl.value( R ) + std.refl.value( T.Rep ) + std.refl.value( Int64 ) ) then
+	elseif std.refl.is_valid( std.refl.value( R ) + std.refl.value( T.Rep ) + std.refl.value( Int64 ) ) then
 		alias Wide = std.refl.typeof( std.refl.value( R ) + std.refl.value( T.Rep ) + std.refl.value( Int64 ) )
 		return T( ( ( time.count( ) as Wide ) * ( more as Wide ) / ( less as Wide ) ) as T.Rep )
 	endif
@@ -209,7 +209,7 @@ function __CastWithin( of R, P )( time as std.time.BasicDuration( of R, P ), T a
 endfunction
 
 ' Nothing, in the largest unit that both are a whole number of
-function __CommonTime( of R1, P1, R2, P2 )( readonly lhs as std.time.BasicDuration( of R1, P1 ), readonly rhs as std.time.BasicDuration( of R2, P2 ) ) as std.time.BasicDuration( of std.refl.typeof( std.refl.value( R1 ) + std.refl.value( R2 ) ), std.Ratio( of std.math.gcd( P1.Num, P2.Num ), std.math.lcm( P1.Den, P2.Den ) ) ) where std.refl.valid( std.refl.value( R1 ) + std.refl.value( R2 ) )
+function __CommonTime( of R1, P1, R2, P2 )( readonly lhs as std.time.BasicDuration( of R1, P1 ), readonly rhs as std.time.BasicDuration( of R2, P2 ) ) as std.time.BasicDuration( of std.refl.typeof( std.refl.value( R1 ) + std.refl.value( R2 ) ), std.Ratio( of std.math.gcd( P1.Num, P2.Num ), std.math.lcm( P1.Den, P2.Den ) ) ) where std.refl.is_valid( std.refl.value( R1 ) + std.refl.value( R2 ) )
 	var result as std.time.BasicDuration( of std.refl.typeof( std.refl.value( R1 ) + std.refl.value( R2 ) ), std.Ratio( of std.math.gcd( P1.Num, P2.Num ), std.math.lcm( P1.Den, P2.Den ) ) )
 	return result
 endfunction
@@ -217,15 +217,15 @@ endfunction
 ' A length of time counted so that it can be compared to one counted with a U:
 ' itself, or when one of them is floating point or unsigned and the other is
 ' not, with a type for both
-function __LikeTime( of R, P )( readonly time as std.time.BasicDuration( of R, P ), U as Type const ) as std.time.BasicDuration( of R, P ) where std.refl.valid( std.refl.value( R ) + std.refl.value( U ) )
+function __LikeTime( of R, P )( readonly time as std.time.BasicDuration( of R, P ), U as Type const ) as std.time.BasicDuration( of R, P ) where std.refl.is_valid( std.refl.value( R ) + std.refl.value( U ) )
 	return time
 endfunction
 
-function __LikeTime( of R, P )( time as std.time.BasicDuration( of R, P ), U as Type const ) as std.time.BasicDuration( of Float64, P ) where not std.refl.valid( std.refl.value( R ) + std.refl.value( U ) ) and ( __is_float( R ) or __is_float( U ) )
+function __LikeTime( of R, P )( time as std.time.BasicDuration( of R, P ), U as Type const ) as std.time.BasicDuration( of Float64, P ) where not std.refl.is_valid( std.refl.value( R ) + std.refl.value( U ) ) and ( __is_float( R ) or __is_float( U ) )
 	return std.time.BasicDuration( of Float64, P )( time.count( ) as Float64 )
 endfunction
 
-function __LikeTime( of R, P )( time as std.time.BasicDuration( of R, P ), U as Type const ) as std.time.BasicDuration( of Int128, P ) where not std.refl.valid( std.refl.value( R ) + std.refl.value( U ) ) and not __is_float( R ) and not __is_float( U )
+function __LikeTime( of R, P )( time as std.time.BasicDuration( of R, P ), U as Type const ) as std.time.BasicDuration( of Int128, P ) where not std.refl.is_valid( std.refl.value( R ) + std.refl.value( U ) ) and not __is_float( R ) and not __is_float( U )
 	return std.time.BasicDuration( of Int128, P )( time.count( ) as Int128 )
 endfunction
 
@@ -1838,15 +1838,15 @@ namespace std.time
 
 	' Whether it says how to convert, and otherwise only when its epoch was
 	function __has_to_sys( Clock as Type const ) as Boolean
-		return std.refl.valid( Clock( ).to_sys( std.refl.value( std.time.BasicTimePoint( of Clock, std.time.Seconds ) ) ) )
+		return std.refl.is_valid( Clock( ).to_sys( std.refl.value( std.time.BasicTimePoint( of Clock, std.time.Seconds ) ) ) )
 	endfunction
 
 	function __has_utc( Clock as Type const ) as Boolean
-		return Clock is std.time.UtcClock or std.refl.valid( Clock( ).to_utc( std.refl.value( std.time.BasicTimePoint( of Clock, std.time.Seconds ) ) ) )
+		return Clock is std.time.UtcClock or std.refl.is_valid( Clock( ).to_utc( std.refl.value( std.time.BasicTimePoint( of Clock, std.time.Seconds ) ) ) )
 	endfunction
 
 	function __has_only_epoch( Clock as Type const ) as Boolean
-		return not Clock is std.time.SystemClock and not std.time.__has_to_sys( Clock ) and not std.time.__has_utc( Clock ) and std.refl.valid( std.refl.value( std.time.SysSeconds ) - Clock.epoch )
+		return not Clock is std.time.SystemClock and not std.time.__has_to_sys( Clock ) and not std.time.__has_utc( Clock ) and std.refl.is_valid( std.refl.value( std.time.SysSeconds ) - Clock.epoch )
 	endfunction
 
 	function __has_sys( Clock as Type const ) as Boolean
@@ -2072,7 +2072,7 @@ namespace std.time
 	' Reads a date or time that starts at start, as pattern says, into value, which
 	' is only changed when the result is ok( ).  Text after what the pattern says
 	' is left: count( ) tells how much was read
-	function parse( readonly units, pattern as String const, value mutable, start as Int64 = 0 ) as std.time.ParseResult where std.refl.valid( value.__Decimals( ) ) and std.refl.valid( units[0] as UInt8 )
+	function parse( readonly units, pattern as String const, value mutable, start as Int64 = 0 ) as std.time.ParseResult where std.refl.is_valid( value.__Decimals( ) ) and std.refl.is_valid( units[0] as UInt8 )
 		if std.refl.can_evaluate( pattern ) then
 			const checked = __CheckPattern( pattern )
 		else
@@ -2090,7 +2090,7 @@ namespace std.time
 			return std.time.ParseResult( )
 		endif
 		' Only UTC with its leap seconds has a second 60
-		if parsed.second = 60 and not std.refl.valid( value.__TakesLeaps( ) ) then
+		if parsed.second = 60 and not std.refl.is_valid( value.__TakesLeaps( ) ) then
 			return std.time.ParseResult( )
 		endif
 		if not parsed.resolve( ) or not value.__Take( parsed ) then
@@ -2100,7 +2100,7 @@ namespace std.time
 	endfunction
 
 	' start and the count are in Chars
-	function parse( readonly text as String, pattern as String const, value mutable, start as Int64 = 0 ) as std.time.ParseResult where std.refl.valid( value.__Decimals( ) )
+	function parse( readonly text as String, pattern as String const, value mutable, start as Int64 = 0 ) as std.time.ParseResult where std.refl.is_valid( value.__Decimals( ) )
 		var units = text.code_units( )
 		if units.size( ) = text.size( ) then
 			return std.time.parse( units, pattern, value, start )
@@ -2122,7 +2122,7 @@ namespace std.time
 	' Reads all of the text as an ISO 8601 date, or date and time, into value,
 	' which is only changed when the result is ok( ): 2024-02-29,
 	' 2024-02-29T12:34:56.789Z, 20240229T1234+0100
-	function parse_iso8601( readonly units, value mutable ) as std.time.ParseResult where std.refl.valid( value.__Decimals( ) ) and std.refl.valid( units[0] as UInt8 )
+	function parse_iso8601( readonly units, value mutable ) as std.time.ParseResult where std.refl.is_valid( value.__Decimals( ) ) and std.refl.is_valid( units[0] as UInt8 )
 		var parsed = __ParsedTime( )
 		if not __ReadIso( units, parsed ) or not value.__Take( parsed ) then
 			return std.time.ParseResult( )
@@ -2130,7 +2130,7 @@ namespace std.time
 		return std.time.ParseResult( true, units.size( ), parsed.offset, "" )
 	endfunction
 
-	function parse_iso8601( readonly text as String, value mutable ) as std.time.ParseResult where std.refl.valid( value.__Decimals( ) )
+	function parse_iso8601( readonly text as String, value mutable ) as std.time.ParseResult where std.refl.is_valid( value.__Decimals( ) )
 		return std.time.parse_iso8601( text.code_units( ), value )
 	endfunction
 
@@ -2167,23 +2167,23 @@ endnamespace
 
 ' Of two lengths of time in different units, both are first counted in the
 ' largest unit that loses nothing
-operator +( of R1, P1, R2, P2 )( lhs as std.time.BasicDuration( of R1, P1 ), rhs as std.time.BasicDuration( of R2, P2 ) ) precedence 4 where std.refl.valid( __CommonTime( lhs, rhs ) )
+operator +( of R1, P1, R2, P2 )( lhs as std.time.BasicDuration( of R1, P1 ), rhs as std.time.BasicDuration( of R2, P2 ) ) precedence 4 where std.refl.is_valid( __CommonTime( lhs, rhs ) )
 	alias Common = std.refl.typeof( __CommonTime( lhs, rhs ) )
 	return Common( lhs.cast( Common ).count( ) + rhs.cast( Common ).count( ) )
 endoperator
 
-operator -( of R1, P1, R2, P2 )( lhs as std.time.BasicDuration( of R1, P1 ), rhs as std.time.BasicDuration( of R2, P2 ) ) precedence 4 where std.refl.valid( __CommonTime( lhs, rhs ) )
+operator -( of R1, P1, R2, P2 )( lhs as std.time.BasicDuration( of R1, P1 ), rhs as std.time.BasicDuration( of R2, P2 ) ) precedence 4 where std.refl.is_valid( __CommonTime( lhs, rhs ) )
 	alias Common = std.refl.typeof( __CommonTime( lhs, rhs ) )
 	return Common( lhs.cast( Common ).count( ) - rhs.cast( Common ).count( ) )
 endoperator
 
-operator %( of R1, P1, R2, P2 )( lhs as std.time.BasicDuration( of R1, P1 ), rhs as std.time.BasicDuration( of R2, P2 ) ) precedence 3 where std.refl.valid( __CommonTime( lhs, rhs ) )
+operator %( of R1, P1, R2, P2 )( lhs as std.time.BasicDuration( of R1, P1 ), rhs as std.time.BasicDuration( of R2, P2 ) ) precedence 3 where std.refl.is_valid( __CommonTime( lhs, rhs ) )
 	alias Common = std.refl.typeof( __CommonTime( lhs, rhs ) )
 	return Common( lhs.cast( Common ).count( ) % rhs.cast( Common ).count( ) )
 endoperator
 
 ' How many times one fits in the other
-operator /( of R1, P1, R2, P2 )( lhs as std.time.BasicDuration( of R1, P1 ), rhs as std.time.BasicDuration( of R2, P2 ) ) precedence 3 where std.refl.valid( __CommonTime( lhs, rhs ) )
+operator /( of R1, P1, R2, P2 )( lhs as std.time.BasicDuration( of R1, P1 ), rhs as std.time.BasicDuration( of R2, P2 ) ) precedence 3 where std.refl.is_valid( __CommonTime( lhs, rhs ) )
 	alias Common = std.refl.typeof( __CommonTime( lhs, rhs ) )
 	return lhs.cast( Common ).count( ) / rhs.cast( Common ).count( )
 endoperator
@@ -2204,73 +2204,73 @@ operator -( of R, P )( time as std.time.BasicDuration( of R, P ) ) precedence 2 
 	return std.time.BasicDuration( of R, P )( -time.count( ) )
 endoperator
 
-operator =( of R1, P1, R2, P2 )( lhs as std.time.BasicDuration( of R1, P1 ), rhs as std.time.BasicDuration( of R2, P2 ) ) precedence 10 as Boolean where std.refl.valid( __CommonTime( lhs, rhs ) )
+operator =( of R1, P1, R2, P2 )( lhs as std.time.BasicDuration( of R1, P1 ), rhs as std.time.BasicDuration( of R2, P2 ) ) precedence 10 as Boolean where std.refl.is_valid( __CommonTime( lhs, rhs ) )
 	alias Common = std.refl.typeof( __CommonTime( lhs, rhs ) )
 	return lhs.cast( Common ).count( ) = rhs.cast( Common ).count( )
 endoperator
 
-operator <>( of R1, P1, R2, P2 )( lhs as std.time.BasicDuration( of R1, P1 ), rhs as std.time.BasicDuration( of R2, P2 ) ) precedence 10 as Boolean where std.refl.valid( __CommonTime( lhs, rhs ) )
+operator <>( of R1, P1, R2, P2 )( lhs as std.time.BasicDuration( of R1, P1 ), rhs as std.time.BasicDuration( of R2, P2 ) ) precedence 10 as Boolean where std.refl.is_valid( __CommonTime( lhs, rhs ) )
 	alias Common = std.refl.typeof( __CommonTime( lhs, rhs ) )
 	return lhs.cast( Common ).count( ) <> rhs.cast( Common ).count( )
 endoperator
 
-operator <( of R1, P1, R2, P2 )( lhs as std.time.BasicDuration( of R1, P1 ), rhs as std.time.BasicDuration( of R2, P2 ) ) precedence 10 as Boolean where std.refl.valid( __CommonTime( lhs, rhs ) )
+operator <( of R1, P1, R2, P2 )( lhs as std.time.BasicDuration( of R1, P1 ), rhs as std.time.BasicDuration( of R2, P2 ) ) precedence 10 as Boolean where std.refl.is_valid( __CommonTime( lhs, rhs ) )
 	alias Common = std.refl.typeof( __CommonTime( lhs, rhs ) )
 	return lhs.cast( Common ).count( ) < rhs.cast( Common ).count( )
 endoperator
 
-operator <=( of R1, P1, R2, P2 )( lhs as std.time.BasicDuration( of R1, P1 ), rhs as std.time.BasicDuration( of R2, P2 ) ) precedence 10 as Boolean where std.refl.valid( __CommonTime( lhs, rhs ) )
+operator <=( of R1, P1, R2, P2 )( lhs as std.time.BasicDuration( of R1, P1 ), rhs as std.time.BasicDuration( of R2, P2 ) ) precedence 10 as Boolean where std.refl.is_valid( __CommonTime( lhs, rhs ) )
 	alias Common = std.refl.typeof( __CommonTime( lhs, rhs ) )
 	return lhs.cast( Common ).count( ) <= rhs.cast( Common ).count( )
 endoperator
 
-operator >( of R1, P1, R2, P2 )( lhs as std.time.BasicDuration( of R1, P1 ), rhs as std.time.BasicDuration( of R2, P2 ) ) precedence 10 as Boolean where std.refl.valid( __CommonTime( lhs, rhs ) )
+operator >( of R1, P1, R2, P2 )( lhs as std.time.BasicDuration( of R1, P1 ), rhs as std.time.BasicDuration( of R2, P2 ) ) precedence 10 as Boolean where std.refl.is_valid( __CommonTime( lhs, rhs ) )
 	alias Common = std.refl.typeof( __CommonTime( lhs, rhs ) )
 	return lhs.cast( Common ).count( ) > rhs.cast( Common ).count( )
 endoperator
 
-operator >=( of R1, P1, R2, P2 )( lhs as std.time.BasicDuration( of R1, P1 ), rhs as std.time.BasicDuration( of R2, P2 ) ) precedence 10 as Boolean where std.refl.valid( __CommonTime( lhs, rhs ) )
+operator >=( of R1, P1, R2, P2 )( lhs as std.time.BasicDuration( of R1, P1 ), rhs as std.time.BasicDuration( of R2, P2 ) ) precedence 10 as Boolean where std.refl.is_valid( __CommonTime( lhs, rhs ) )
 	alias Common = std.refl.typeof( __CommonTime( lhs, rhs ) )
 	return lhs.cast( Common ).count( ) >= rhs.cast( Common ).count( )
 endoperator
 
 ' The time between two times of a clock
-operator -( of C, D, E )( lhs as std.time.BasicTimePoint( of C, D ), rhs as std.time.BasicTimePoint( of C, E ) ) precedence 4 as std.refl.typeof( std.refl.value( D ) - std.refl.value( E ) ) where std.refl.valid( __CommonTime( std.refl.value( D ), std.refl.value( E ) ) )
+operator -( of C, D, E )( lhs as std.time.BasicTimePoint( of C, D ), rhs as std.time.BasicTimePoint( of C, E ) ) precedence 4 as std.refl.typeof( std.refl.value( D ) - std.refl.value( E ) ) where std.refl.is_valid( __CommonTime( std.refl.value( D ), std.refl.value( E ) ) )
 	return lhs.time_since_epoch( ) - rhs.time_since_epoch( )
 endoperator
 
-operator +( of C, D, R, P )( lhs as std.time.BasicTimePoint( of C, D ), readonly rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.time.BasicTimePoint( of C, std.refl.typeof( __CommonTime( std.refl.value( D ), std.time.BasicDuration( of R, P )( ) ) ) ) where std.refl.valid( __CommonTime( std.refl.value( D ), std.time.BasicDuration( of R, P )( ) ) )
+operator +( of C, D, R, P )( lhs as std.time.BasicTimePoint( of C, D ), readonly rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.time.BasicTimePoint( of C, std.refl.typeof( __CommonTime( std.refl.value( D ), std.time.BasicDuration( of R, P )( ) ) ) ) where std.refl.is_valid( __CommonTime( std.refl.value( D ), std.time.BasicDuration( of R, P )( ) ) )
 	return std.time.BasicTimePoint( of C, std.refl.typeof( __CommonTime( std.refl.value( D ), std.time.BasicDuration( of R, P )( ) ) ) )( lhs.time_since_epoch( ) + rhs )
 endoperator
 
-operator -( of C, D, R, P )( lhs as std.time.BasicTimePoint( of C, D ), readonly rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.time.BasicTimePoint( of C, std.refl.typeof( __CommonTime( std.refl.value( D ), std.time.BasicDuration( of R, P )( ) ) ) ) where std.refl.valid( __CommonTime( std.refl.value( D ), std.time.BasicDuration( of R, P )( ) ) )
+operator -( of C, D, R, P )( lhs as std.time.BasicTimePoint( of C, D ), readonly rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.time.BasicTimePoint( of C, std.refl.typeof( __CommonTime( std.refl.value( D ), std.time.BasicDuration( of R, P )( ) ) ) ) where std.refl.is_valid( __CommonTime( std.refl.value( D ), std.time.BasicDuration( of R, P )( ) ) )
 	return std.time.BasicTimePoint( of C, std.refl.typeof( __CommonTime( std.refl.value( D ), std.time.BasicDuration( of R, P )( ) ) ) )( lhs.time_since_epoch( ) - rhs )
 endoperator
 
-operator +( of C, D, R, P )( readonly lhs as std.time.BasicDuration( of R, P ), readonly rhs as std.time.BasicTimePoint( of C, D ) ) precedence 4 as std.time.BasicTimePoint( of C, std.refl.typeof( __CommonTime( std.refl.value( D ), std.time.BasicDuration( of R, P )( ) ) ) ) where std.refl.valid( __CommonTime( std.refl.value( D ), std.time.BasicDuration( of R, P )( ) ) )
+operator +( of C, D, R, P )( readonly lhs as std.time.BasicDuration( of R, P ), readonly rhs as std.time.BasicTimePoint( of C, D ) ) precedence 4 as std.time.BasicTimePoint( of C, std.refl.typeof( __CommonTime( std.refl.value( D ), std.time.BasicDuration( of R, P )( ) ) ) ) where std.refl.is_valid( __CommonTime( std.refl.value( D ), std.time.BasicDuration( of R, P )( ) ) )
 	return rhs + lhs
 endoperator
 
-operator =( of C, D, E )( lhs as std.time.BasicTimePoint( of C, D ), rhs as std.time.BasicTimePoint( of C, E ) ) precedence 10 as Boolean where std.refl.valid( __CommonTime( std.refl.value( D ), std.refl.value( E ) ) )
+operator =( of C, D, E )( lhs as std.time.BasicTimePoint( of C, D ), rhs as std.time.BasicTimePoint( of C, E ) ) precedence 10 as Boolean where std.refl.is_valid( __CommonTime( std.refl.value( D ), std.refl.value( E ) ) )
 	return lhs.time_since_epoch( ) = rhs.time_since_epoch( )
 endoperator
 
-operator <>( of C, D, E )( lhs as std.time.BasicTimePoint( of C, D ), rhs as std.time.BasicTimePoint( of C, E ) ) precedence 10 as Boolean where std.refl.valid( __CommonTime( std.refl.value( D ), std.refl.value( E ) ) )
+operator <>( of C, D, E )( lhs as std.time.BasicTimePoint( of C, D ), rhs as std.time.BasicTimePoint( of C, E ) ) precedence 10 as Boolean where std.refl.is_valid( __CommonTime( std.refl.value( D ), std.refl.value( E ) ) )
 	return lhs.time_since_epoch( ) <> rhs.time_since_epoch( )
 endoperator
 
-operator <( of C, D, E )( lhs as std.time.BasicTimePoint( of C, D ), rhs as std.time.BasicTimePoint( of C, E ) ) precedence 10 as Boolean where std.refl.valid( __CommonTime( std.refl.value( D ), std.refl.value( E ) ) )
+operator <( of C, D, E )( lhs as std.time.BasicTimePoint( of C, D ), rhs as std.time.BasicTimePoint( of C, E ) ) precedence 10 as Boolean where std.refl.is_valid( __CommonTime( std.refl.value( D ), std.refl.value( E ) ) )
 	return lhs.time_since_epoch( ) < rhs.time_since_epoch( )
 endoperator
 
-operator <=( of C, D, E )( lhs as std.time.BasicTimePoint( of C, D ), rhs as std.time.BasicTimePoint( of C, E ) ) precedence 10 as Boolean where std.refl.valid( __CommonTime( std.refl.value( D ), std.refl.value( E ) ) )
+operator <=( of C, D, E )( lhs as std.time.BasicTimePoint( of C, D ), rhs as std.time.BasicTimePoint( of C, E ) ) precedence 10 as Boolean where std.refl.is_valid( __CommonTime( std.refl.value( D ), std.refl.value( E ) ) )
 	return lhs.time_since_epoch( ) <= rhs.time_since_epoch( )
 endoperator
 
-operator >( of C, D, E )( lhs as std.time.BasicTimePoint( of C, D ), rhs as std.time.BasicTimePoint( of C, E ) ) precedence 10 as Boolean where std.refl.valid( __CommonTime( std.refl.value( D ), std.refl.value( E ) ) )
+operator >( of C, D, E )( lhs as std.time.BasicTimePoint( of C, D ), rhs as std.time.BasicTimePoint( of C, E ) ) precedence 10 as Boolean where std.refl.is_valid( __CommonTime( std.refl.value( D ), std.refl.value( E ) ) )
 	return lhs.time_since_epoch( ) > rhs.time_since_epoch( )
 endoperator
 
-operator >=( of C, D, E )( lhs as std.time.BasicTimePoint( of C, D ), rhs as std.time.BasicTimePoint( of C, E ) ) precedence 10 as Boolean where std.refl.valid( __CommonTime( std.refl.value( D ), std.refl.value( E ) ) )
+operator >=( of C, D, E )( lhs as std.time.BasicTimePoint( of C, D ), rhs as std.time.BasicTimePoint( of C, E ) ) precedence 10 as Boolean where std.refl.is_valid( __CommonTime( std.refl.value( D ), std.refl.value( E ) ) )
 	return lhs.time_since_epoch( ) >= rhs.time_since_epoch( )
 endoperator

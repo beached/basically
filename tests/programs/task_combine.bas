@@ -185,6 +185,6 @@ function Main( ) as Int32
 	var c = Counted( 3 )
 	var shared = std.task.run( function( ) c.n )
 	std.io.println( "counted {}", c.n + std.task.wait( shared ) )
-	std.io.println( std.refl.sendable( Counted ) as String )
+	std.io.println( std.refl.is_sendable( Counted ) as String )
 	return 0
 endfunction

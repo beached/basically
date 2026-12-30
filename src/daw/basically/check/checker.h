@@ -283,19 +283,19 @@ namespace daw::basically::check::detail {
 		/// and the types
 		std::map<std::string, ASTNodeStatementFunctionUser *> bound_types{ };
 		/// Whether the expression being checked is only asked about, by
-		/// std.refl.valid or std.refl.typeof, and the function it is in
+		/// std.refl.is_valid or std.refl.typeof, and the function it is in
 		bool is_unevaluated = false;
 		/// Why a function's WHERE is not met, or empty when it is, by the
 		/// function and the types of its untyped parameters
 		std::map<std::string, std::string> unmet_constraints{ };
 		std::set<std::string> constraints_in_progress{ };
 		/// A WHERE asked about itself, which is an error even in what
-		/// std.refl.valid asks about
+		/// std.refl.is_valid asks about
 		bool constraint_cycle = false;
 		/// The copies of WHERE expressions that were checked, and what they are
 		/// in, kept so that nothing refers to freed memory
 		std::vector<daw::unique_ptr<ASTNode>> constraint_nodes{ };
-		/// The error that the last std.refl.valid found
+		/// The error that the last std.refl.is_valid found
 		std::string invalid_because{ };
 		function_context const *unevaluated_in = nullptr;
 		/// Any can be named only as the type of a CATCH
@@ -303,7 +303,7 @@ namespace daw::basically::check::detail {
 		/// The expression being checked that can be an Any: the value of a
 		/// THROW, IS or SWITCH
 		ASTNodeExpression const *any_allowed = nullptr;
-		/// Typed copies of generic functions that std.refl.valid found do not
+		/// Typed copies of generic functions that std.refl.is_valid found do not
 		/// check, kept so that nothing refers to freed memory, but not generated
 		std::vector<ast::ASTNodeStatementFunctionUserPtr> discarded{ };
 		// ************************************************************
@@ -496,7 +496,7 @@ namespace daw::basically::check::detail {
 			unsigned depth;
 			/// Where it was first used, for errors
 			impl::source_location where;
-			/// Whether it is used other than in what std.refl.valid found not to
+			/// Whether it is used other than in what std.refl.is_valid found not to
 			/// check.  Its errors are then the program's
 			bool used;
 			/// Whether finish_class_instances is done with it
@@ -905,7 +905,7 @@ namespace daw::basically::check::detail {
 				self.unevaluated_in = saved_in;
 			}
 		};
-		/// Whether an expression checks, for std.refl.valid: whether checking
+		/// Whether an expression checks, for std.refl.is_valid: whether checking
 		/// it, and the typed copies of generic functions it needs, finds no
 		/// error.  After an error, what checking it changed is undone: copies
 		/// that did not finish are put aside, and the states of the functions
@@ -1428,7 +1428,7 @@ namespace daw::basically::check::detail {
 		  daw::vector<ast::TypeArgument> const &type_args ) const;
 		/// What a function made for types, with no other parameters, gives when
 		/// types alone decide it: a predicate such as one that returns
-		/// std.refl.valid( ... ).  Empty when it has to run
+		/// std.refl.is_valid( ... ).  Empty when it has to run
 		[[nodiscard]] std::optional<bool>
 		predicate_result( ASTNodeStatementFunctionUser const &f );
 		/// Follows statements that types decide to the RETURN they reach, and
@@ -1445,7 +1445,7 @@ namespace daw::basically::check::detail {
 		[[nodiscard]] static ASTNodeExpression const &
 		false_part( ASTNodeExpression const &e );
 		/// The error behind a FALSE condition, when it comes from a
-		/// std.refl.valid, in it or in the predicates it calls
+		/// std.refl.is_valid, in it or in the predicates it calls
 		[[nodiscard]] static std::string error_behind( ASTNodeExpression const &e );
 		/// Why a call with these argument types cannot choose f because of its
 		/// WHERE, or empty when it can.  arg_types gives the untyped

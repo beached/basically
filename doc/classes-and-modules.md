@@ -130,7 +130,7 @@ endfunction
 * It can use names that are declared after it, but cannot stand for itself
 * `private alias` is only for the class.  Nothing else in the class can have the alias's name
 * It can only be an alias of a type, not of a function or a namespace
-* `std.refl.valid( std.refl.value( T.Element ) )` is whether a type has one
+* `std.refl.is_valid( std.refl.value( T.Element ) )` is whether a type has one
 
 ## Namespaces
 Namespaces organize code.  A namespace's name is a prefix of the names declared in it, separated by `.`

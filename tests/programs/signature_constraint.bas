@@ -31,7 +31,7 @@ function Start( T as Type const ) as T.Element
 	return T.Element( )
 endfunction
 
-function Start( T as Type const ) as T where not std.refl.valid( Zero( T ) )
+function Start( T as Type const ) as T where not std.refl.is_valid( Zero( T ) )
 	return T( ) + 5
 endfunction
 
@@ -85,13 +85,13 @@ endfunction
 
 function Main( ) as Int32
 	std.io.dumpln( " ", Start( Has ), Start( Int64 ) )
-	std.io.dumpln( " ", std.refl.valid( Zero( Has ) ), std.refl.valid( Zero( Point ) ), std.refl.valid( Zero( Int64[] ) ) )
+	std.io.dumpln( " ", std.refl.is_valid( Zero( Has ) ), std.refl.is_valid( Zero( Point ) ), std.refl.is_valid( Zero( Int64[] ) ) )
 	std.io.dumpln( " ", Kind( Has( ), 1i32 ), Kind( Point( ), 1i32 ) )
 	std.io.dumpln( " ", Unit( Has( ) ), Unit( Point( ) ) )
 	var p as Holder( of Point )
-	std.io.dumpln( " ", p.count, std.refl.valid( Holder( of Point )( 1, 2 ) ) )
+	std.io.dumpln( " ", p.count, std.refl.is_valid( Holder( of Point )( 1, 2 ) ) )
 	var h as Holder( of Has )
-	std.io.dumpln( " ", h.first( ), std.refl.valid( h.first( ) ), std.refl.valid( p.first( ) ) )
+	std.io.dumpln( " ", h.first( ), std.refl.is_valid( h.first( ) ), std.refl.is_valid( p.first( ) ) )
 	var m = Holder( of Has )( 1, 2 )
 	std.io.dumpln( " ", m.how, m.count, p.how )
 	std.io.dumpln( " ", Limit( Has, { 1, 2, 3 } ), -1 )

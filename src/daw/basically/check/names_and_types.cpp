@@ -208,7 +208,7 @@ namespace daw::basically::check::detail {
 		alias_nodes.push_back( clone_node( alias.aliased_to ) );
 		auto const result = resolve_type( *alias_nodes.back( ) );
 		if( attempts == 0 ) {
-			// What std.refl.valid asks about can be forgotten, with what it uses
+			// What std.refl.is_valid asks about can be forgotten, with what it uses
 			class_aliases.emplace( key, result );
 		}
 		return result;
@@ -829,7 +829,7 @@ namespace daw::basically::check::detail {
 		alias_nodes.push_back( clone_node( a.aliased_to ) );
 		auto const result = resolve_type( *alias_nodes.back( ) );
 		if( attempts == 0 ) {
-			// What std.refl.valid asks about can be forgotten, with what it uses
+			// What std.refl.is_valid asks about can be forgotten, with what it uses
 			generic_alias_types.emplace( key, result );
 		}
 		return result;
@@ -1182,7 +1182,7 @@ namespace daw::basically::check::detail {
 		}
 		return false;
 	}
-	/// Whether an expression checks, for std.refl.valid: whether checking
+	/// Whether an expression checks, for std.refl.is_valid: whether checking
 	/// it, and the typed copies of generic functions it needs, finds no
 	/// error.  After an error, what checking it changed is undone: copies
 	/// that did not finish are put aside, and the states of the functions
@@ -1201,7 +1201,7 @@ namespace daw::basically::check::detail {
 			fail_if( not is_unevaluated or unevaluated_in != ctx,
 			         "std.refl.value stands for a value of a type without making "
 			         "one, so it can only "
-			         "be used in what std.refl.valid or std.refl.typeof asks about" );
+			  "be used in what std.refl.is_valid or std.refl.typeof asks about" );
 			return resolve_type(
 			  dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
 		}
@@ -1270,15 +1270,15 @@ namespace daw::basically::check::detail {
 			  evaluate_value(
 			    *r.params[0], t, "std.refl.can_evaluate's expression", true );
 			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( can );
-		} else if( q == "valid" ) {
+		} else if( q == "is_valid" ) {
 			bool const ok = checks( *r.params[0] );
 			r.why = ok ? std::string( ) : invalid_because;
 			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( ok );
-		} else if( q == "copyable" ) {
+		} else if( q == "is_copyable" ) {
 			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>(
 			  type_copyable( resolve_type(
 			    dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) ) ) );
-		} else if( q == "sendable" ) {
+		} else if( q == "is_sendable" ) {
 			auto seen = std::set<TypePtr>( );
 			r.why =
 			  not_sendable( resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>(

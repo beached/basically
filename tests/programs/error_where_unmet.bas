@@ -4,10 +4,10 @@ class Point
 endclass
 
 function IsOrdered( T as Type const ) as Boolean
-	return std.refl.valid( std.refl.value( T ) < std.refl.value( T ) )
+	return std.refl.is_valid( std.refl.value( T ) < std.refl.value( T ) )
 endfunction
 
-function Largest( T as Type const, a as T ) as T where std.refl.copyable( T ) and IsOrdered( T )
+function Largest( T as Type const, a as T ) as T where std.refl.is_copyable( T ) and IsOrdered( T )
 	return a
 endfunction
 

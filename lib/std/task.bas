@@ -190,19 +190,19 @@ namespace std.task
 	endclass
 
 	function __TakesNothing( F as Type const ) as Boolean
-		return std.refl.valid( std.refl.value( F )( ) )
+		return std.refl.is_valid( std.refl.value( F )( ) )
 	endfunction
 
 	function __TakesToken( F as Type const ) as Boolean
-		return not std.task.__TakesNothing( F ) and std.refl.valid( std.refl.value( F )( std.refl.value( std.task.Token ) ) )
+		return not std.task.__TakesNothing( F ) and std.refl.is_valid( std.refl.value( F )( std.refl.value( std.task.Token ) ) )
 	endfunction
 
 	function __HasResult( F as Type const ) as Boolean
-		return std.refl.valid( std.refl.sendable( std.refl.typeof( std.refl.value( F )( ) ) ) )
+		return std.refl.is_valid( std.refl.is_sendable( std.refl.typeof( std.refl.value( F )( ) ) ) )
 	endfunction
 
 	function __HasTokenResult( F as Type const ) as Boolean
-		return std.refl.valid( std.refl.sendable( std.refl.typeof( std.refl.value( F )( std.refl.value( std.task.Token ) ) ) ) )
+		return std.refl.is_valid( std.refl.is_sendable( std.refl.typeof( std.refl.value( F )( std.refl.value( std.task.Token ) ) ) ) )
 	endfunction
 
 	' What work has to take
@@ -213,9 +213,9 @@ namespace std.task
 	' The result, if there is one, can be given to the thread that waits
 	function __SendsResult( F as Type const ) as Boolean
 		if std.task.__TakesNothing( F ) then
-			return not std.task.__HasResult( F ) or std.refl.sendable( std.refl.typeof( std.refl.value( F )( ) ) )
+			return not std.task.__HasResult( F ) or std.refl.is_sendable( std.refl.typeof( std.refl.value( F )( ) ) )
 		endif
-		return not std.task.__HasTokenResult( F ) or std.refl.sendable( std.refl.typeof( std.refl.value( F )( std.refl.value( std.task.Token ) ) ) )
+		return not std.task.__HasTokenResult( F ) or std.refl.is_sendable( std.refl.typeof( std.refl.value( F )( std.refl.value( std.task.Token ) ) ) )
 	endfunction
 
 	' A task that dropping cancels token for.  One that is not started runs in the
@@ -235,23 +235,23 @@ namespace std.task
 	' when its result is not wanted any more, which is also when parent is
 	' cancelled.  It has its own copies of the variables it uses, or they are moved
 	' into it
-	function run( of F )( readonly work as F, readonly parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( F ) and std.task.__TakesNothingOrToken( F ) and std.task.__SendsResult( F ) and std.task.__TakesNothing( F ) and std.task.__HasResult( F )
+	function run( of F )( readonly work as F, readonly parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.is_sendable( F ) and std.task.__TakesNothingOrToken( F ) and std.task.__SendsResult( F ) and std.task.__TakesNothing( F ) and std.task.__HasResult( F )
 		return std.task.__Make( work, parent.child( ), true )
 	endfunction
 
-	function run( of F )( work as F, readonly parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( F ) and std.task.__TakesNothingOrToken( F ) and std.task.__SendsResult( F ) and std.task.__TakesNothing( F ) and not std.task.__HasResult( F )
+	function run( of F )( work as F, readonly parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.is_sendable( F ) and std.task.__TakesNothingOrToken( F ) and std.task.__SendsResult( F ) and std.task.__TakesNothing( F ) and not std.task.__HasResult( F )
 		return std.task.__Make( function( ) as std.task.Done
 			work( )
 			return std.task.Done( )
 		endfunction, parent.child( ), true )
 	endfunction
 
-	function run( of F )( work as F, readonly parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( F ) and std.task.__TakesNothingOrToken( F ) and std.task.__SendsResult( F ) and std.task.__TakesToken( F ) and std.task.__HasTokenResult( F )
+	function run( of F )( work as F, readonly parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.is_sendable( F ) and std.task.__TakesNothingOrToken( F ) and std.task.__SendsResult( F ) and std.task.__TakesToken( F ) and std.task.__HasTokenResult( F )
 		var token = parent.child( )
 		return std.task.__Make( function( ) work( token ), token, true )
 	endfunction
 
-	function run( of F )( work as F, readonly parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( F ) and std.task.__TakesNothingOrToken( F ) and std.task.__SendsResult( F ) and std.task.__TakesToken( F ) and not std.task.__HasTokenResult( F )
+	function run( of F )( work as F, readonly parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.is_sendable( F ) and std.task.__TakesNothingOrToken( F ) and std.task.__SendsResult( F ) and std.task.__TakesToken( F ) and not std.task.__HasTokenResult( F )
 		var token = parent.child( )
 		return std.task.__Make( function( ) as std.task.Done
 			work( token )
@@ -322,19 +322,19 @@ namespace std.task
 
 	' Whether work takes a T, and maybe a token, and whether it then has a result
 	function __TakesOne( F as Type const, T as Type const ) as Boolean
-		return std.refl.valid( std.refl.value( F )( std.refl.value( T ) ) )
+		return std.refl.is_valid( std.refl.value( F )( std.refl.value( T ) ) )
 	endfunction
 
 	function __TakesOneAndToken( F as Type const, T as Type const ) as Boolean
-		return not std.task.__TakesOne( F, T ) and std.refl.valid( std.refl.value( F )( std.refl.value( T ), std.refl.value( std.task.Token ) ) )
+		return not std.task.__TakesOne( F, T ) and std.refl.is_valid( std.refl.value( F )( std.refl.value( T ), std.refl.value( std.task.Token ) ) )
 	endfunction
 
 	function __OneHasResult( F as Type const, T as Type const ) as Boolean
-		return std.refl.valid( std.refl.sendable( std.refl.typeof( std.refl.value( F )( std.refl.value( T ) ) ) ) )
+		return std.refl.is_valid( std.refl.is_sendable( std.refl.typeof( std.refl.value( F )( std.refl.value( T ) ) ) ) )
 	endfunction
 
 	function __OneAndTokenHasResult( F as Type const, T as Type const ) as Boolean
-		return std.refl.valid( std.refl.sendable( std.refl.typeof( std.refl.value( F )( std.refl.value( T ), std.refl.value( std.task.Token ) ) ) ) )
+		return std.refl.is_valid( std.refl.is_sendable( std.refl.typeof( std.refl.value( F )( std.refl.value( T ), std.refl.value( std.task.Token ) ) ) ) )
 	endfunction
 
 	' Calls work with the value, and the token when it takes one.  With no result,
@@ -372,13 +372,13 @@ namespace std.task
 	endfunction
 
 	function __SendsApplied( F as Type const, T as Type const ) as Boolean
-		return std.refl.sendable( std.refl.typeof( std.task.__Apply( std.refl.value( F ), std.refl.value( T ), std.refl.value( std.task.Token ) ) ) )
+		return std.refl.is_sendable( std.refl.typeof( std.task.__Apply( std.refl.value( F ), std.refl.value( T ), std.refl.value( std.task.Token ) ) ) )
 	endfunction
 
 	' Calls work with the task's result when it is done, in another thread, and
 	' gives a task for what work gives.  When the task throws, work is not called
 	' and the error is the new task's
-	unsafe function and_then( of T, F )( readonly task as Task( of T ), readonly work as F ) where std.refl.sendable( F ) and std.task.__TakesValue( F, T ) and std.task.__SendsApplied( F, T )
+	unsafe function and_then( of T, F )( readonly task as Task( of T ), readonly work as F ) where std.refl.is_sendable( F ) and std.task.__TakesValue( F, T ) and std.task.__SendsApplied( F, T )
 		var mine = task
 		var first = mine.__Handle( )
 		var token = std.task.__TokenAfter( mine )
@@ -389,7 +389,7 @@ namespace std.task
 
 	' The task, but when it throws an E, the result is what work gives for the
 	' error.  Other errors are the new task's
-	unsafe function recover( of T, F )( readonly task as Task( of T ), E as Type const, readonly work as F ) as Task( of T ) where std.refl.sendable( F ) and std.task.__TakesValue( F, E ) and std.refl.typeof( std.task.__Apply( work, std.refl.value( E ), std.refl.value( std.task.Token ) ) ) is T
+	unsafe function recover( of T, F )( readonly task as Task( of T ), E as Type const, readonly work as F ) as Task( of T ) where std.refl.is_sendable( F ) and std.task.__TakesValue( F, E ) and std.refl.typeof( std.task.__Apply( work, std.refl.value( E ), std.refl.value( std.task.Token ) ) ) is T
 		var mine = task
 		var first = mine.__Handle( )
 		var token = std.task.__TokenAfter( mine )
@@ -408,7 +408,7 @@ namespace std.task
 
 	' The same for any error, which work is not given.  When it is the new task that
 	' was cancelled, nothing wants its result, so work is not called
-	unsafe function recover( of T, F )( readonly task as Task( of T ), readonly work as F ) as Task( of T ) where std.refl.sendable( F ) and std.task.__TakesNothing( F ) and std.refl.typeof( std.task.__Give( work ) ) is T
+	unsafe function recover( of T, F )( readonly task as Task( of T ), readonly work as F ) as Task( of T ) where std.refl.is_sendable( F ) and std.task.__TakesNothing( F ) and std.refl.typeof( std.task.__Give( work ) ) is T
 		var mine = task
 		var first = mine.__Handle( )
 		var token = std.task.__TokenAfter( mine )
@@ -469,7 +469,7 @@ namespace std.task
 
 	' Whether copying a T copies its bytes, which is faster than moving each
 	function __IsPlain( T as Type const ) as Boolean
-		return not std.refl.is_class( T ) and not std.refl.is_union( T ) and not std.refl.valid( std.refl.rank( T ) )
+		return not std.refl.is_class( T ) and not std.refl.is_union( T ) and not std.refl.is_valid( std.refl.rank( T ) )
 	endfunction
 
 	' The results of work for a part of an array.  The part is in order when its
@@ -516,7 +516,7 @@ namespace std.task
 	' What work gives for each value, in the same order.  Each thread has several
 	' parts of the array, so that one slow part does not leave the others waiting.
 	' The first error cancels the rest, and is thrown once they have ended
-	unsafe function parallel_map( of T, F )( readonly values as T[], readonly work as F, readonly parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( T ) and std.refl.sendable( F ) and std.refl.copyable( F ) and std.task.__TakesValue( F, T ) and std.task.__SendsApplied( F, T )
+	unsafe function parallel_map( of T, F )( readonly values as T[], readonly work as F, readonly parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.is_sendable( T ) and std.refl.is_sendable( F ) and std.refl.is_copyable( F ) and std.task.__TakesValue( F, T ) and std.task.__SendsApplied( F, T )
 		var size = values.size( )
 		var count = size
 		var pieces = std.math.min( count, __TaskThreads( ) * 4 )
@@ -576,11 +576,11 @@ namespace std.task
 	endclass
 
 	function __TakesChunk( F as Type const, V as Type const ) as Boolean
-		return std.refl.valid( std.refl.value( F )( std.refl.value( Int64 ), std.refl.value( V ) ) )
+		return std.refl.is_valid( std.refl.value( F )( std.refl.value( Int64 ), std.refl.value( V ) ) )
 	endfunction
 
 	function __TakesChunkAndToken( F as Type const, V as Type const ) as Boolean
-		return not std.task.__TakesChunk( F, V ) and std.refl.valid( std.refl.value( F )( std.refl.value( Int64 ), std.refl.value( V ), std.refl.value( std.task.Token ) ) )
+		return not std.task.__TakesChunk( F, V ) and std.refl.is_valid( std.refl.value( F )( std.refl.value( Int64 ), std.refl.value( V ), std.refl.value( std.task.Token ) ) )
 	endfunction
 
 	function __TakesChunkOrToken( F as Type const, V as Type const ) as Boolean
@@ -617,7 +617,7 @@ namespace std.task
 	' starting element index and a MutableView( of T[] ) of up to chunk_size
 	' elements.  Waits for all tasks to finish before returning; the first error
 	' cancels the rest and is thrown once they have ended
-	unsafe function parallel_for_chunks( of T, F )( target as T[] mutable, chunk_size as Int64, readonly work as F, readonly parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( T ) and std.refl.sendable( F ) and std.refl.copyable( F ) and std.task.__TakesChunkOrToken( F, MutableView( of T[] ) )
+	unsafe function parallel_for_chunks( of T, F )( target as T[] mutable, chunk_size as Int64, readonly work as F, readonly parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.is_sendable( T ) and std.refl.is_sendable( F ) and std.refl.is_copyable( F ) and std.task.__TakesChunkOrToken( F, MutableView( of T[] ) )
 		if chunk_size <= 0 then
 			precondition_violation( "chunk_size must be positive" )
 		endif
@@ -648,7 +648,7 @@ namespace std.task
 	' row index and a MutableView( of T[,] ) of that row.  Waits for all tasks to
 	' finish before returning; the first error cancels the rest and is thrown once
 	' they have ended
-	unsafe function parallel_for_rows( of T, F )( target as T[,] mutable, readonly work as F, readonly parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( T ) and std.refl.sendable( F ) and std.refl.copyable( F ) and std.task.__TakesChunkOrToken( F, MutableView( of T[,] ) )
+	unsafe function parallel_for_rows( of T, F )( target as T[,] mutable, readonly work as F, readonly parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.is_sendable( T ) and std.refl.is_sendable( F ) and std.refl.is_copyable( F ) and std.task.__TakesChunkOrToken( F, MutableView( of T[,] ) )
 		var rows = target.size( 0 )
 		var cols = target.size( 1 )
 		if rows = 0 then

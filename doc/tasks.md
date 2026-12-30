@@ -40,7 +40,7 @@ endfunction
 ```
 
 * Tasks share nothing.  `work` is a callable with no parameters, and it has its own copies of the variables it captures, or they are moved into it (see [Lambdas](functions-and-operators.md#lambdas)).  Changing a variable in a task does not change it anywhere else; what a task makes is its result.  So there are no data races, and no locks.  [Channels](#channels) pass values between tasks while they run
-* What goes in and out of a task must be sendable, which `std.refl.sendable( T )` tells.  That goes for the errors it can throw too.  Anything else is a compile error
+* What goes in and out of a task must be sendable, which `std.refl.is_sendable( T )` tells. That goes for the errors it can throw too. Anything else is a compile error
 * An error that leaves `work` is thrown by `std.task.wait`.  As the compiler does not follow which task is waited for, `std.task.wait` of a `Task( of T )` can throw what any task with a `T` result can
 * A `Task` can only be moved, and `std.task.wait` takes it, so waiting for one twice is a compile error
 * A `Task` that is destroyed without being waited for is not wanted: if it has not started it never does, and otherwise it is cancelled and waited for.  Its result or error is destroyed.  So no work outlives the scope that started it, also when an error leaves

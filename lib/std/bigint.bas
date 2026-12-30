@@ -3331,7 +3331,7 @@ namespace std
 			if __Size( ) <= 2 then
 				readonly var low = __Low( )
 				if count >= 0 or low <= ( 1 as UInt128 ) << 127 then
-					when std.refl.valid( std.sys.handle_of( units ) ) then
+					when std.refl.is_valid( std.sys.handle_of( units ) ) then
 						return __WriteShort( std.sys.offset( std.sys.handle_to( units ), start ), units.size( ) - start, low )
 					else
 						return __WriteShort( std.sys.offset( units.__Data( ), start ), units.size( ) - start, low )
@@ -3343,7 +3343,7 @@ namespace std
 			if size > units.size( ) - start then
 				return std.numeric.FormatResult( 0, std.numeric.FormatResult.buffer_too_small )
 			endif
-			when std.refl.valid( std.sys.handle_of( units ) ) then
+			when std.refl.is_valid( std.sys.handle_of( units ) ) then
 				text.write( std.sys.offset( std.sys.handle_of( units ), start ) )
 			else
 				' A view has no address to give, so its units are set one by one

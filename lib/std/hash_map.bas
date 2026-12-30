@@ -3,7 +3,7 @@
 
 ' Whether an array can make Ts by itself
 function __HasDefault( T as Type const ) as Boolean
-	return std.refl.valid( T[1] )
+	return std.refl.is_valid( T[1] )
 endfunction
 
 ' Room for a key and its value.  Whether it is used is in the map's tags
@@ -82,15 +82,15 @@ namespace std
 		endfunction
 
 		' A copy of the key's value, or nothing
-		function find( readonly key as K ) as Optional( of V ) where std.refl.copyable( V )
+		function find( readonly key as K ) as Optional( of V ) where std.refl.is_copyable( V )
 			return __optional( __find( key, std.hash( key ) ) )
 		endfunction
 
-		function find( readonly units ) as Optional( of V ) where K is String and std.refl.copyable( V ) and __IsUnits( std.refl.typeof( units ) )
+		function find( readonly units ) as Optional( of V ) where K is String and std.refl.is_copyable( V ) and __IsUnits( std.refl.typeof( units ) )
 			return __optional( __find_units( units ) )
 		endfunction
 
-		function value_or( readonly key as K, readonly fallback as V ) as V where std.refl.copyable( V )
+		function value_or( readonly key as K, readonly fallback as V ) as V where std.refl.is_copyable( V )
 			var at = __find( key, std.hash( key ) )
 			if at < 0 then
 				return fallback
@@ -98,7 +98,7 @@ namespace std
 			return __value( at )
 		endfunction
 
-		function value_or( readonly units, readonly fallback as V ) as V where K is String and std.refl.copyable( V ) and __IsUnits( std.refl.typeof( units ) )
+		function value_or( readonly units, readonly fallback as V ) as V where K is String and std.refl.is_copyable( V ) and __IsUnits( std.refl.typeof( units ) )
 			var at = __find_units( units )
 			if at < 0 then
 				return fallback
@@ -181,7 +181,7 @@ namespace std
 
 		' Removes every entry where pred( key, value ) is true, returning how many
 		' were removed
-		function erase_if( of F )( pred as F ) as Int64 where std.refl.valid( not std.refl.value( F )( std.refl.value( K ), std.refl.value( V ) ) )
+		function erase_if( of F )( pred as F ) as Int64 where std.refl.is_valid( not std.refl.value( F )( std.refl.value( K ), std.refl.value( V ) ) )
 			var removed = 0 as Int64
 			for at = 0 to slots.size( )
 				if __foreach_has( at ) then
@@ -247,7 +247,7 @@ namespace std
 			next
 		endfunction
 
-		function keys( ) as K[] where std.refl.copyable( K )
+		function keys( ) as K[] where std.refl.is_copyable( K )
 			var result as K[]
 			result.reserve( count )
 			for at = 0 to slots.size( )
@@ -258,7 +258,7 @@ namespace std
 			return result
 		endfunction
 
-		function values( ) as V[] where std.refl.copyable( V )
+		function values( ) as V[] where std.refl.is_copyable( V )
 			var result as V[]
 			result.reserve( count )
 			for at = 0 to slots.size( )
@@ -570,7 +570,7 @@ namespace std
 			map.each( function( value, nothing ) work( value ) )
 		endfunction
 
-		function values( ) as T[] where std.refl.copyable( T )
+		function values( ) as T[] where std.refl.is_copyable( T )
 			return map.keys( )
 		endfunction
 

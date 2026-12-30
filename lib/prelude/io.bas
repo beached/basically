@@ -6,7 +6,7 @@ namespace std
 	' Whether a value is an array of Byte.  It converts to a String, but might not
 	' be text, and printing it should not end the program
 	function __IsBytes( readonly value ) as Boolean
-		if std.refl.valid( std.refl.rank( std.refl.typeof( value ) ) ) then
+		if std.refl.is_valid( std.refl.rank( std.refl.typeof( value ) ) ) then
 			return std.refl.elementtype( std.refl.typeof( value ) ) is Byte
 		endif
 		return false
@@ -17,13 +17,13 @@ namespace std
 	' array, the two hex digits of a Byte, the public member variables of any other
 	' CLASS, and otherwise its type's name
 	function __Text( readonly value ) as String
-		if std.refl.valid( value as String ) and not std.__IsBytes( value ) then
+		if std.refl.is_valid( value as String ) and not std.__IsBytes( value ) then
 			return value as String
 		elseif std.refl.typeof( value ) is Byte then
 			const digits = "0123456789abcdef"
 			var number = value as UInt8 as Int64
 			return ( digits[number / 16] as String ) + digits[number % 16]
-		elseif std.refl.valid( std.refl.rank( std.refl.typeof( value ) ) ) then
+		elseif std.refl.is_valid( std.refl.rank( std.refl.typeof( value ) ) ) then
 			var text = "{"
 			var first = true
 			foreach element in value
@@ -35,7 +35,7 @@ namespace std
 			next
 			text.append( "}" )
 			return text
-		elseif std.refl.valid( value.size( ) ) and std.refl.valid( value[0] ) then
+		elseif std.refl.is_valid( value.size( ) ) and std.refl.is_valid( value[0] ) then
 			' A container: a CLASS with size( ) and OPERATOR []
 			var text = "{"
 			for n = 0 to value.size( )
@@ -386,7 +386,7 @@ namespace std
 	' The text of a value laid out as a {} says
 	function __Formatted( value, readonly spec as std.__FormatSpec ) as String
 		if spec.pattern <> "" then
-			if std.refl.valid( value.format( spec.pattern ) ) then
+			if std.refl.is_valid( value.format( spec.pattern ) ) then
 				if spec.plus or spec.alternate or spec.zero or spec.precision >= 0 then
 					precondition_violation( "format combines a %pattern with +, #, 0 or a precision" )
 				endif
@@ -394,7 +394,7 @@ namespace std
 			endif
 			precondition_violation( "format gives a %pattern to a type that has none" )
 		endif
-		if std.refl.valid( std.__NumberText( value, spec ) ) then
+		if std.refl.is_valid( std.__NumberText( value, spec ) ) then
 			return std.__NumberText( value, spec )
 		endif
 		' The rest are for numbers
@@ -581,10 +581,10 @@ namespace std
 	' of each argument is added to kinds, then all are checked at once
 	function __KnownFormat( of First )( name as String const, format as String const, kinds as String const, first as First, readonly ...rest ) as std.__ParsedFormat
 		if std.refl.can_evaluate( kinds ) then
-			if std.refl.valid( first.format( "" ) ) then
+			if std.refl.is_valid( first.format( "" ) ) then
 				' The letters of a pattern that the type has something to show for, or
 				' ? when its patterns are its own
-				if std.refl.valid( First.__letters ) then
+				if std.refl.is_valid( First.__letters ) then
 					const with_letters = kinds + std.refl.typename( first ) + "|" + First.__letters + ";"
 					return std.__KnownFormat( name, format, with_letters, ...rest )
 				else

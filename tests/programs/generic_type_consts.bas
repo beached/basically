@@ -33,7 +33,7 @@ function Describe( of T )( _ as T )
 endfunction
 
 function HasSides( of T )( _ as T ) as Boolean
-	return std.refl.valid( T.sides )
+	return std.refl.is_valid( T.sides )
 endfunction
 
 function Main( ) as Int32

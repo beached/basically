@@ -61,7 +61,7 @@ endfunction
 
 ' Whether a class says what its hash is
 function __HasHash( T as Type const ) as Boolean
-	return std.refl.valid( std.refl.value( T ).hash( ) ^ ( 0 as UInt64 ) )
+	return std.refl.is_valid( std.refl.value( T ).hash( ) ^ ( 0 as UInt64 ) )
 endfunction
 
 function __IsEnum( T as Type const ) as Boolean
@@ -96,7 +96,7 @@ namespace std
 			return true
 		elseif __HasHash( T ) or __IsEnum( T ) then
 			return true
-		elseif std.refl.valid( std.refl.rank( T ) ) then
+		elseif std.refl.is_valid( std.refl.rank( T ) ) then
 			return std.is_hashable( std.refl.elementtype( T ) )
 		endif
 		return false

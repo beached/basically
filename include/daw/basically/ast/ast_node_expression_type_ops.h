@@ -126,7 +126,7 @@ namespace daw::basically::ast {
 		daw::vector<ASTNodeExpressionPtr> params;
 		/// The checked answer, generated in place of the query
 		ASTNodeExpressionPtr value{ };
-		/// For std.refl.valid when it is FALSE: the error that makes it so
+		/// For std.refl.is_valid when it is FALSE: the error that makes it so
 		std::string why{ };
 		/// For annotation queries whose first argument was a reflected loop handle
 		annotation_target target{ };

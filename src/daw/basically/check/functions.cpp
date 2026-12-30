@@ -118,8 +118,8 @@ namespace daw::basically::check::detail {
 		} else if( auto const *r =
 		             dynamic_cast<ASTNodeExpressionReflection const *>( e );
 		           r ) {
-			// std.refl.valid( ... ) asks whether there is one
-			if( r->query != "valid" ) {
+			// std.refl.is_valid( ... ) asks whether there is one
+			if( r->query != "is_valid" ) {
 				look_all( r->params );
 			}
 		} else if( auto const *c =

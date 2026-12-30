@@ -96,7 +96,7 @@ function Main( ) as Int32
 		var v as std.refl.typeof( m )[]
 		std.io.print( "{} ", std.refl.typename( std.refl.typeof( v ) ) )
 	next
-	std.io.println( "{}{}", std.refl.sendable( Both[] ), std.refl.copyable( Int32[][] ) )
+	std.io.println( "{}{}", std.refl.is_sendable( Both[] ), std.refl.is_copyable( Int32[][] ) )
 	var k = 3
 	var fs = { { function( ) k + 1 } }
 	std.io.println( fs[0][0]( ) as String )

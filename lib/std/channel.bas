@@ -283,7 +283,7 @@ namespace std.channel
 
 	' Makes a channel that holds up to capacity values, and gives its two ends,
 	' which must not be open
-	unsafe function open( of T )( sender as std.channel.Sender( of T ) mutable, receiver as std.channel.Receiver( of T ) mutable, capacity as Int64 ) where std.refl.sendable( T )
+	unsafe function open( of T )( sender as std.channel.Sender( of T ) mutable, receiver as std.channel.Receiver( of T ) mutable, capacity as Int64 ) where std.refl.is_sendable( T )
 		if capacity < 1 then
 			precondition_violation( "capacity must be positive" )
 		endif

@@ -107,7 +107,7 @@ function Finish( f )
 endfunction
 
 function Callable( f, value )
-	return refl.valid( f( value ) )
+	return refl.is_valid( f( value ) )
 endfunction
 
 function Main( ) as Int32
