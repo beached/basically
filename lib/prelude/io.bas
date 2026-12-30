@@ -46,7 +46,7 @@ namespace std
 			next
 			text.append( "}" )
 			return text
-		elseif std.refl.isclass( std.refl.typeof( value ) ) then
+		elseif std.refl.is_class( std.refl.typeof( value ) ) then
 			var text = std.refl.typename( value ) + " {"
 			var first = true
 			foreach m in std.refl.members( std.refl.typeof( value ) )

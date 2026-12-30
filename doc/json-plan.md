@@ -372,7 +372,7 @@ endnamespace
 * `read` returns what `work` returns, so a parsed value comes straight out, and its type needs no default constructor. `String.read` and `std.io.MappedFile.read` discard it today, and need a `return`
 * On a successful read, the source calls `work` exactly once with a coherent view of its input. The view cannot escape. A callback may throw and may return a move-only owning result.
 * The `where` says that `work` takes a view of bytes. Every block has it too, without writing it. A `work` that does not is an error at the call
-* A point's `where` is about the interface, never about how a default does it.  `where std.refl.hasmember( T, "read" )` would also apply to a block that replaces `read`, and reject it
+* A point's `where` is about the interface, never about how a default does it.  `where std.refl.has_member( T, "read" )` would also apply to a block that replaces `read`, and reject it
 * Your own type needs only `read( work )`. A type you do not own takes a `customize` block
 * The library has `Source` blocks for `String`, `Byte[]` and `std.io.MappedFile`
 
@@ -511,6 +511,53 @@ The type directed reader, mapping, location table and construction sit on this. 
 
 Skipping a value is one walk of the positions. Counting only the depth of brackets is fastest, and is JSON Link's default. Checking the bracket kinds, names, colons, commas, numbers and literals as well is its strict mode. The checked default above asks for the strict one
 
+### Visiting the elements of an array
+
+An array can be processed one element at a time, without making the whole array. Each element is parsed, given to `work` and then destroyed, so the memory used is what one element needs. Sums, counts, searching and filtering cost no array:
+
+```basic
+var total = 0
+std.json.each( Order, text, function( order )
+	total = total + order.price
+endfunction )
+```
+
+* The names and signatures are proposed
+* `each( T, source, work )` takes a JSON array at the top. An array further in is reached by its path or a `ValueLocation`, such as `each( Order, source, work, "result.orders" )`
+* `work` is given each element in order, and can move it or keep it, as it owns it
+* If `work` returns a `Boolean`, `false` stops early. What follows is then not parsed or checked
+* Elements use the type's `Mapping`, or a named alternative, as `parse` does
+* An error in an element is found when it is reached, after `work` has been given the ones before it
+* The same walk gives the members of an object, as a key and a value, for maps and aggregates over them
+* This is for input in memory. With [streaming](#streaming), `work` and its signature stay the same, and only one element needs to be in the buffer
+
+### Ranges over arrays
+
+On top of `each`, a lazy, forward only range that `foreach` can loop over, parsing each element as the loop asks for it:
+
+```basic
+foreach order in std.json.Elements( of Order )( bytes.view( ) )
+	total = total + order.price
+next
+```
+
+* It holds a view of the input. It is made where it is used, or kept in a local variable; a function cannot return it, and the input cannot change while it is alive
+* `break` stops parsing
+* Making one from a `String` without copying may need `std.as_bytes`. Whether a constructor can keep a view of a `String`'s bytes is not checked
+
+It needs `foreach` to take a class of your own:
+
+```basic
+function has_more( ) as Boolean     ' is there another?  It may move forward to find out
+function pull( ) as T               ' the next one.  Only after has_more( ) is true
+```
+
+* `foreach` calls `has_more( )`, then `pull( )`, then the body, strictly in turn, until `has_more( )` is false
+* The value is returned as it is, not wrapped in an `Optional`
+* A source that cannot look ahead, such as a channel, receives in `has_more( )`, keeps the value and hands it over in `pull( )`, so no other consumer can take it in between
+* The same protocol then serves a `foreach` over a `Receiver`, which the channels design proposes, and JSON lines
+* `next` is a keyword, so it is not the name
+
 ### JSON document view
 
 The view is an interface to the same reader operations used to locate, skip and parse values, not a separate DOM parser. A caller can inspect a value's kind, walk object members or array elements, locate a member or element, and parse a located value as a requested type. No values need to be materialized merely to navigate.
@@ -624,6 +671,7 @@ These changes outside `std.json` can also be reused by other libraries. Built: `
 * `...` expansion over members and member lines, to parse each argument of construct, in order, with lifetime-safe forwarding/finalization
 * One list of a block's lines and functions, in the order written
 * A safe compiler-supported as_bytes operation or scoped customization interface, since a normal function cannot return a view
+* `foreach` over a class with `has_more` and `pull`, for [ranges](#ranges-over-arrays)
 * A pack of types, for std.is_callable and std.is_callable_as to take any number of arguments (fixed arities suffice initially)
 * Closing reflection loopholes that let safe code violate the invariants and ownership of private state, for library and user classes
 
@@ -691,7 +739,29 @@ Done when the library can construct types without a default constructor and can 
 * Use low-level reader/skip operations for full validation, no mandatory DOM or full indexing pass
 * Test ordered, reversed and random keys, late errors, missing arguments, nested objects, large skipped values, move-only fields and cleanup on exceptions.
 
+* `each`, to visit the elements of an array one at a time, with early stop. Test that no array is made and that elements before a bad one are given
+
 Done when everything step 3 writes is read back correctly and malformed or incompatible input produces a structured error.
+
+### 6a. `foreach` over your own ranges
+
+A language task, with nothing about JSON in it.
+
+* `foreach` takes a class with `has_more( )` and `pull( )`, calling them in turn
+* Move only values, `break`, `continue`, exceptions and destructors behave as in other loops
+* A range that holds a view keeps what it looks into unchanged for the loop
+* Decide what a class with both this and `size( )` with `[]` uses
+
+Done when stand-in ranges, including one that holds a view and one of values that cannot be copied, loop correctly.
+
+### 6b. `std.json.Elements`
+
+Depends on 6 and 6a.
+
+* A range over the elements of an array, built on the parser that `each` uses
+* A range over the members of an object, as a key and a value
+
+Done when it gives what `each` gives, stops on `break` without reading further, and makes no array.
 
 ### 7. Other types and value mappings
 
@@ -727,6 +797,7 @@ Correctness tests throughout: numeric boundaries (including 128-bit), escapes an
 6. Error type categories, contextual diagnostics, strict-skip definition and validation policy options.
 7. Document view/location association API, and the optional materialized Value's exact number representation.
 8. Chunk size of the structural index, and whether skipped values are checked strictly by default.
+9. How a path to an array further in is written, for `each` and `Elements`.
 
 ## Future work
 

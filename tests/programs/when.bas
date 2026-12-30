@@ -65,7 +65,7 @@ class Nested
 endclass
 
 function Describe( value ) as String
-	when std.refl.isclass( std.refl.typeof( value ) ) then
+	when std.refl.is_class( std.refl.typeof( value ) ) then
 		var kind = "class"
 	elsewhen std.refl.typeof( value ) is Int64 then
 		var kind = "int"

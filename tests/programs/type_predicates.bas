@@ -46,7 +46,7 @@ endfunction
 function IsNumber( T as Type const ) as Boolean
 	if refl.valid( refl.value( T ) * refl.value( T ) ) then
 		return true
-	elseif refl.isclass( T ) then
+	elseif refl.is_class( T ) then
 		return false
 	endif
 	return false

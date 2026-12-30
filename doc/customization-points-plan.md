@@ -57,7 +57,7 @@ foreach line in std.refl.member_lines( M )          ' M is the point's copy, suc
 next
 ```
 
-* `line` answers as its member does for `name`, `std.refl.typeof`, `std.refl.isprivate` and `std.refl.isreadonly`.  Its annotations are the line's, not the member's
+* `line` answers as its member does for `name`, `std.refl.typeof`, `std.refl.is_private` and `std.refl.is_readonly`. Its annotations are the line's, not the member's
 * `std.refl.member( value, line )` reaches only the member the line names, so it cannot be used to get at another type's members
 * A line takes only annotations: no `private`, `readonly` or `cache`
 

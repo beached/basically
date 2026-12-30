@@ -469,7 +469,7 @@ namespace std.task
 
 	' Whether copying a T copies its bytes, which is faster than moving each
 	function __IsPlain( T as Type const ) as Boolean
-		return not std.refl.isclass( T ) and not std.refl.isunion( T ) and not std.refl.valid( std.refl.rank( T ) )
+		return not std.refl.is_class( T ) and not std.refl.is_union( T ) and not std.refl.valid( std.refl.rank( T ) )
 	endfunction
 
 	' The results of work for a part of an array.  The part is in order when its

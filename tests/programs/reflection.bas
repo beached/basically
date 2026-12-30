@@ -12,7 +12,7 @@
 ' OUTPUT: tagtag 6 3
 ' OUTPUT: is a Point
 ' OUTPUT: element Int32
-' std.refl: typename, rank, hasmember (PRIVATE members only inside the class),
+' std.refl: typename, rank, has_member (PRIVATE members only inside the class),
 ' typeof and elementtype as types, members and member_functions loops with
 ' CONTINUE and BREAK, assigning through std.refl.member, and an IF on a
 ' reflection query whose branch not taken is not checked
@@ -51,7 +51,7 @@ function Describe( value ) as String
 endfunction
 
 function Size( value ) as Int64
-	if refl.hasmember( value, "Length" ) then
+	if refl.has_member( value, "Length" ) then
 		return value.Length( ) as Int64
 	endif
 	return -1
@@ -66,7 +66,7 @@ function Main( ) as Int32
 	alias Ints = refl.typeof( a )
 	std.io.dumpln( " ", refl.typename( p ), refl.typename( a ), refl.typename( e ), refl.typename( Int64 ) )
 	std.io.dumpln( " ", refl.rank( Int32[] ), refl.rank( Ints ) )
-	std.io.dumpln( " ", refl.hasmember( p, "x" ), refl.hasmember( p, "Length" ), refl.hasmember( p, "secret" ), refl.hasmember( a, "size" ) )
+	std.io.dumpln( " ", refl.has_member( p, "x" ), refl.has_member( p, "Length" ), refl.has_member( p, "secret" ), refl.has_member( a, "size" ) )
 	std.io.println( Describe( p ) )
 	var tg as Tagged
 	tg.values = { 4, 5 }

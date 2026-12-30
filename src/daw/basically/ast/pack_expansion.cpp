@@ -497,7 +497,7 @@ namespace daw::basically::ast {
 				    static_cast<std::int64_t>(
 				      m.target.func_decls.front( )->params.size( ) ) ) );
 			}
-			if( query == "ismutable" ) {
+			if( query == "is_mutable" ) {
 				need_parameter( );
 				return known_flag( m.is_mutable );
 			}
@@ -509,10 +509,10 @@ namespace daw::basically::ast {
 				need_parameter( );
 				return known_flag( m.has_type );
 			}
-			if( query == "isreadonly" and kind == member_loop_kind::parameters ) {
+			if( query == "is_readonly" and kind == member_loop_kind::parameters ) {
 				return known_flag( m.is_readonly );
 			}
-			if( query == "isprivate" and kind == member_loop_kind::signatures ) {
+			if( query == "is_private" and kind == member_loop_kind::signatures ) {
 				return known_flag( m.target.func_decls.front( )->access ==
 				                   Access::Private );
 			}
@@ -533,11 +533,11 @@ namespace daw::basically::ast {
 			collecting_names->used.push_back( "std.refl.value" );
 		}
 		if( ( query == "annotations" or query == "has_annotation" or
-		      query == "annotation" or query == "isreadonly" or
-		      query == "isprivate" ) and
+		      query == "annotation" or query == "is_readonly" or
+		      query == "is_private" ) and
 		    not target.bound and not params.empty( ) ) {
 			if( auto const *m = member_of( params[0].get( ) ); m ) {
-				if( ( query == "isreadonly" or query == "isprivate" ) and
+				if( ( query == "is_readonly" or query == "is_private" ) and
 				    current_expansion->kind != member_loop_kind::variables ) {
 					impl::do_error( std::format(
 					  "std.refl.{} on a reflected item requires a member variable from "

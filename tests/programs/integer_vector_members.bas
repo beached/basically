@@ -191,6 +191,6 @@ function Main( ) as Int32
 	_ = wide
 	std.io.dumpln( " ", simd.UInt64x2( 1, 1 ).shl_wrapped( simd.UInt64x2( 0, 63 ) ).ilog2( ), simd.Int64x2( 1, 2 ).rotate_left( 63 ), simd.UInt64x2( 1, 2 ).rotate_right( 1 ) )
 	std.io.dumpln( " ", simd.Int8x4.from_saturated( v ), simd.UInt8x4.from_wrapped( v ), simd.Int64x4.from_checked( v ) )
-	std.io.dumpln( " ", simd.UInt8x4.from_saturated( simd.Int64x4( -5, 256, 8, Int64.Min ) ), std.refl.hasmember( v, "pow" ), std.refl.hasmember( v, "try_pow" ) )
+	std.io.dumpln( " ", simd.UInt8x4.from_saturated( simd.Int64x4( -5, 256, 8, Int64.Min ) ), std.refl.has_member( v, "pow" ), std.refl.has_member( v, "try_pow" ) )
 	return 0
 endfunction

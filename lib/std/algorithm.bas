@@ -18,7 +18,7 @@ function __AlgoIsWritableContainer( R as Type const ) as Boolean
 endfunction
 
 function __AlgoHasEraseIf( C as Type const, F as Type const ) as Boolean
-	return std.refl.isclass( C ) and std.refl.valid( std.refl.value( C ).erase_if( std.refl.value( F ) ) )
+	return std.refl.is_class( C ) and std.refl.valid( std.refl.value( C ).erase_if( std.refl.value( F ) ) )
 endfunction
 
 function __AlgoIsErasableSequence( C as Type const ) as Boolean

@@ -195,7 +195,7 @@ namespace daw::basically::check::detail {
 		}
 		if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( &e );
 		    r and r->value ) {
-			// std.refl.hasmember
+			// std.refl.has_member
 			auto const *v =
 			  dynamic_cast<ASTNodeExpressionValueBoolean const *>( r->value.get( ) );
 			return v ? std::optional<bool>( v->value ) : std::nullopt;

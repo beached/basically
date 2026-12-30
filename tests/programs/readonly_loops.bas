@@ -17,7 +17,7 @@ function Main( ) as Int32
 	' FOR READONLY with default step and custom step
 	var sum = 0
 	for readonly i = 0 to 5
-		if not refl.isreadonly( i ) then
+		if not refl.is_readonly( i ) then
 			return 1
 		endif
 		sum += i
@@ -38,7 +38,7 @@ function Main( ) as Int32
 	var nums = { 1, 2, 3, 4 }
 	var total = 0
 	foreach readonly v in nums
-		if not refl.isreadonly( v ) then
+		if not refl.is_readonly( v ) then
 			return 4
 		endif
 		total += v
@@ -49,7 +49,7 @@ function Main( ) as Int32
 
 	' Regular FOREACH over a mutable array is not readonly
 	foreach v in nums
-		if refl.isreadonly( v ) then
+		if refl.is_readonly( v ) then
 			return 6
 		endif
 		v += 10

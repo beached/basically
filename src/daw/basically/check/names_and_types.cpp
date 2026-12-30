@@ -1228,7 +1228,7 @@ namespace daw::basically::check::detail {
 			               "std.refl.alternatives",
 			               q ) );
 		}
-		if( q == "parameter_count" or q == "ismutable" or q == "has_default" or
+		if( q == "parameter_count" or q == "is_mutable" or q == "has_default" or
 		    q == "has_type" ) {
 			fail( std::format(
 			  "std.refl.{} requires {} from a FOREACH over std.refl.{}",
@@ -1300,13 +1300,13 @@ namespace daw::basically::check::detail {
 		} else if( q == "typename" ) {
 			r.value = daw::make_unique<ASTNodeExpressionValueString>(
 			  type_name( reflected_type( *r.params[0], q ) ) );
-		} else if( q == "hasmember" ) {
+		} else if( q == "has_member" ) {
 			auto const t = reflected_type( *r.params[0], q );
 			auto const *name = dynamic_cast<ASTNodeExpressionValueString const *>(
 			  r.params[1].get( ) );
 			fail_if( not name,
-			         "std.refl.hasmember needs the member's name as text, e.g. "
-			         "std.refl.hasmember( x, \"Length\" )" );
+			         "std.refl.has_member needs the member's name as text, e.g. "
+			         "std.refl.has_member( x, \"Length\" )" );
 			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>(
 			  has_reflected_member( t, name->value ) );
 		} else if( q == "has_result" ) {
@@ -1325,7 +1325,7 @@ namespace daw::basically::check::detail {
 			         "std.refl.has_payload requires an alternative from a FOREACH "
 			         "over std.refl.alternatives" );
 			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( b->value );
-		} else if( q == "isclass" ) {
+		} else if( q == "is_class" ) {
 			auto const t = resolve_type(
 			  dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
 			auto *ci = class_of( t );
@@ -1348,7 +1348,7 @@ namespace daw::basically::check::detail {
 				  ci != nullptr and not is_array( t ) and not is_fixed_array( t ) and
 				  ci->decl != nullptr and ci->decl->block != nullptr );
 			}
-		} else if( q == "isunion" ) {
+		} else if( q == "is_union" ) {
 			auto const t = resolve_type(
 			  dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
 			auto *ci = class_of( t );
@@ -1356,7 +1356,7 @@ namespace daw::basically::check::detail {
 			                      ci->decl->layout == ast::ClassLayout::Union;
 			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>(
 			  is_union and not is_array( t ) and not is_fixed_array( t ) );
-		} else if( q == "isvariant" ) {
+		} else if( q == "is_variant" ) {
 			auto const t = resolve_type(
 			  dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
 			auto *ci = class_of( t );
@@ -1376,7 +1376,7 @@ namespace daw::basically::check::detail {
 			ensure_members( *ci );
 			r.value = daw::make_unique<ASTNodeExpressionValueInt64>(
 			  static_cast<std::int64_t>( ci->alternatives.size( ) ) );
-		} else if( q == "isfixedarray" ) {
+		} else if( q == "is_fixed_array" ) {
 			auto const t = resolve_type(
 			  dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
 			r.value =
@@ -1419,18 +1419,18 @@ namespace daw::basically::check::detail {
 				}
 			}
 			r.value = daw::make_unique<ASTNodeExpressionValueInt64>( count );
-		} else if( q == "isprivate" ) {
+		} else if( q == "is_private" ) {
 			fail_if( not r.target.bound or not r.target.var_decl,
-			         "std.refl.isprivate needs a member variable from a FOREACH over "
-			         "std.refl.members or std.refl.all_members" );
+			  "std.refl.is_private needs a member variable from a FOREACH over "
+			  "std.refl.members or std.refl.all_members" );
 			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>(
 			  r.target.var_decl->access == Access::Private );
-		} else if( q == "isenum" ) {
+		} else if( q == "is_enum" ) {
 			auto const t = resolve_type(
 			  dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
 			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>(
 			  is_enum( t ) and not is_array( t ) );
-		} else if( q == "isreadonly" ) {
+		} else if( q == "is_readonly" ) {
 			if( r.target.bound and r.target.var_decl ) {
 				r.value = daw::make_unique<ASTNodeExpressionValueBoolean>(
 				  r.target.var_decl->is_readonly );
@@ -1439,7 +1439,7 @@ namespace daw::basically::check::detail {
 				auto const t = check_expr( *r.params[0], nullptr );
 				fail_if(
 				  not t,
-				  "std.refl.isreadonly needs an expression or reflected member" );
+				  "std.refl.is_readonly needs an expression or reflected member" );
 				auto is_readonly_expr = [&]( auto &self,
 				                             ASTNodeExpression const *expr ) -> bool {
 					expr = strip_brackets( expr );

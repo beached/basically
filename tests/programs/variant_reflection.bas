@@ -112,7 +112,7 @@ function take_number( v as Value ) as Int64
 endfunction
 
 function Main() as Int32
-	std.io.dumpln( " ", std.refl.isvariant( Value ), std.refl.isclass( Value ), std.refl.alternative_count( Value ) )
+	std.io.dumpln( " ", std.refl.is_variant( Value ), std.refl.is_class( Value ), std.refl.alternative_count( Value ) )
 	for i = 0 to 2
 		var v = make( i )
 		std.io.dumpln( " ", describe( v ), take_number( v ) )

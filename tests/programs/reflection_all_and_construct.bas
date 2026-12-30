@@ -115,7 +115,7 @@ function Main( ) as Int32
 	var m_out = "all_members:"
 	foreach m in refl.all_members( Account )
 		m_out.append( " " + ( m.index as String ) + ":" + m.name )
-		if refl.isprivate( m ) then
+		if refl.is_private( m ) then
 			if refl.has_annotation( m, IncludeTag ) then
 				m_out.append( "(priv,inc)" )
 				refl.member( acc, m ) = 99

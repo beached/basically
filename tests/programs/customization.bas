@@ -232,7 +232,7 @@ namespace js
 		next
 		' Private members that the block names
 		foreach line in std.refl.member_lines( M )
-			when std.refl.isprivate( line ) then
+			when std.refl.is_private( line ) then
 				out = out + $"private {line.name}={std.refl.member( value, line )};"
 			endwhen
 		next
@@ -245,7 +245,7 @@ namespace js
 			out = out + $"{js.key( M, m.name )}={std.refl.member( value, m )};"
 		next
 		foreach line in std.refl.member_lines( M )
-			when std.refl.isprivate( line ) then
+			when std.refl.is_private( line ) then
 				out = out + $"private {line.name}={std.refl.member( value, line )};"
 			endwhen
 		next

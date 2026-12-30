@@ -65,7 +65,7 @@ function __HasHash( T as Type const ) as Boolean
 endfunction
 
 function __IsEnum( T as Type const ) as Boolean
-	return std.refl.isenum( T )
+	return std.refl.is_enum( T )
 endfunction
 
 namespace std

@@ -172,7 +172,7 @@ namespace daw::basically::parser::detail {
 		};
 		constexpr known queries[] = { { "typeof", 1, false },
 		                              { "typename", 1, false },
-		                              { "hasmember", 2, false },
+		                              { "has_member", 2, false },
 		                              { "members", 1, true },
 		                              { "all_members", 1, true },
 		                              { "member_functions", 1, true },
@@ -181,7 +181,7 @@ namespace daw::basically::parser::detail {
 		                              { "member_count", 1, true },
 		                              { "all_member_count", 1, true },
 		                              { "enumerators", 1, true },
-		                              { "isenum", 1, true },
+		                              { "is_enum", 1, true },
 		                              { "underlying_type", 1, true },
 		                              { "annotations", 1, false },
 		                              { "has_annotation", 2, false },
@@ -189,11 +189,11 @@ namespace daw::basically::parser::detail {
 		                              { "elementtype", 1, true },
 		                              { "rank", 1, true },
 		                              { "extent", 2, false },
-		                              { "isfixedarray", 1, true },
+		                              { "is_fixed_array", 1, true },
 		                              { "valid", 1, false },
-		                              { "isclass", 1, true },
-		                              { "isunion", 1, true },
-		                              { "isvariant", 1, true },
+		                              { "is_class", 1, true },
+		                              { "is_union", 1, true },
+		                              { "is_variant", 1, true },
 		                              { "alternatives", 1, true },
 		                              { "alternative_count", 1, true },
 		                              { "has_payload", 1, false },
@@ -209,8 +209,8 @@ namespace daw::basically::parser::detail {
 		                              { "sizeof", 1, false },
 		                              { "alignof", 1, false },
 		                              { "sendable", 1, true },
-		                              { "isreadonly", 1, false },
-		                              { "isprivate", 1, false },
+		                              { "is_readonly", 1, false },
+		                              { "is_private", 1, false },
 		                              { "constructors", 1, true },
 		                              { "all_constructors", 1, true },
 		                              { "member_lines", 1, true },
@@ -221,7 +221,7 @@ namespace daw::basically::parser::detail {
 		                              { "parameter_count", 1, false },
 		                              { "result_type", 1, false },
 		                              { "has_result", 1, false },
-		                              { "ismutable", 1, false },
+		                              { "is_mutable", 1, false },
 		                              { "has_default", 1, false },
 		                              { "has_type", 1, false } };
 		auto const *q = std::find_if(
@@ -231,21 +231,21 @@ namespace daw::basically::parser::detail {
 		daw_fail_if(
 		  q == std::end( queries ),
 		  std::format( "std.refl.{} is not a reflection query.  They are typeof, "
-		               "typename, hasmember, members, all_members, "
-		               "member_functions, all_member_functions, "
+			             "typename, has_member, members, all_members, "
+			             "member_functions, all_member_functions, "
 		               "member, member_count, all_member_count, enumerators, "
 		               "member_lines, is_customized, customized_type, "
 		               "underlying_type, annotations, has_annotation, annotation, "
-		               "elementtype, rank, extent, isfixedarray, bits, sizeof, "
-		               "alignof, isclass, isunion, "
-		               "isvariant, alternatives, alternative_count, has_payload, "
-		               "is_alternative, payload, make_alternative, "
-		               "isenum, is_instantiation_of, isreadonly, isprivate, "
-		               "copyable, sendable, constructors, "
+			             "elementtype, rank, extent, is_fixed_array, bits, sizeof, "
+			             "alignof, is_class, is_union, "
+			             "is_variant, alternatives, alternative_count, has_payload, "
+			             "is_alternative, payload, make_alternative, "
+			             "is_enum, is_instantiation_of, is_readonly, is_private, "
+			             "copyable, sendable, constructors, "
 		               "all_constructors, overloads, parameters, parameter_count, "
 		               "result_type, has_result, "
-		               "ismutable, has_default, has_type, valid, value, evaluate "
-		               "and can_evaluate",
+			             "is_mutable, has_default, has_type, valid, value, evaluate "
+			             "and can_evaluate",
 		               query ) );
 		auto args = daw::vector<ast::ASTNodeExpressionPtr>( );
 		if( query == "annotations" or query == "has_annotation" or

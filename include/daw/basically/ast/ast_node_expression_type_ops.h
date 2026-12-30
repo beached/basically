@@ -120,7 +120,7 @@ namespace daw::basically::ast {
 	using ASTNodeExpressionIsTypePtr = daw::unique_ptr<ASTNodeExpressionIsType>;
 
 	/// A compile time reflection query in std.refl, e.g. std.refl.typename( x )
-	/// or std.refl.hasmember( x, "name" ).  query is its name without std.refl.
+	/// or std.refl.has_member( x, "name" ).  query is its name without std.refl.
 	struct ASTNodeExpressionReflection : ASTNodeExpression {
 		std::string query;
 		daw::vector<ASTNodeExpressionPtr> params;
