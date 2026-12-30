@@ -92,6 +92,7 @@ endclass
 
 * A function with no body is **required**.  A block without it, or with a different signature, is a compile error at the block that says what is missing
 * A function with a body is a **default**.  A block without it gets the library's
+* A `macro` follows the same rules, with no body for a required one. A block cannot put a `function` in place of a `macro`, or a `macro` in place of a `function`
 * A block can have other members, such as helpers and member lines
 * A block's function with the name of one in the point has to match its declaration.  Different parameters are a compile error, not a second overload.  Any leeway comes from generics and [`where`](#where)
 * This applies to every block, including alternatives and generic ones

@@ -18,6 +18,7 @@
 ' OUTPUT: w=1;y=2;private secret=s;w=1;y=2;private secret=s;
 ' OUTPUT: 2 3 4 3 8
 ' OUTPUT: true true Foo false
+' OUTPUT: 11 12 2
 
 class Tag
 	var text = ""
@@ -310,6 +311,41 @@ endcustomize
 customize Limit( of Bare ) as BareLimit
 endcustomize
 
+customizable class Scaled( of T )
+	' Required: every block has to have it
+	macro scale( ) as Int64
+
+	macro offset( ) as Int64
+		return 10
+	endmacro
+
+	function get( ) as Int64
+		return self.scale( ) + self.offset( )
+	endfunction
+endclass
+
+customize Scaled( of Int64 )
+	macro scale( ) as Int64
+		return 1
+	endmacro
+endcustomize
+
+customize Scaled( of Int32 )
+	macro scale( ) as Int64
+		return 2
+	endmacro
+endcustomize
+
+customize Scaled( of String )
+	macro scale( ) as Int64
+		return 1
+	endmacro
+
+	macro offset( ) as Int64
+		return 1
+	endmacro
+endcustomize
+
 function Main( ) as Int32
 	var p as Point
 	var hashing as Hashing( of Point )
@@ -364,5 +400,9 @@ function Main( ) as Int32
 	std.io.dumpln( " ", std.refl.is_customized( ShortFoo ), std.refl.is_instantiation_of( ShortFoo, js.Mapping ),
 	               std.refl.typename( std.refl.customized_type( ShortFoo ) ),
 	               std.refl.is_customized( Limit( of Bare ) ) )
+	var scaled_int as Scaled( of Int64 )
+	var scaled_narrow as Scaled( of Int32 )
+	var scaled_text as Scaled( of String )
+	std.io.dumpln( " ", scaled_int.get( ), scaled_narrow.get( ), scaled_text.get( ) )
 	return 0
 endfunction

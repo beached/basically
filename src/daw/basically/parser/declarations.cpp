@@ -364,9 +364,9 @@ namespace daw::basically::parser::detail {
 		where = parse_expression<LexTypes::EndOfLine>( lex_parts, state );
 		locate( where, line, state );
 	}
-	/// Whether what follows a FUNCTION's declaration in a CUSTOMIZABLE CLASS is
-	/// its body.  It is not when another member, or the end of the class, comes
-	/// before an ENDFUNCTION
+	/// Whether what follows a FUNCTION's or MACRO's declaration in a CUSTOMIZABLE
+	/// CLASS is its body.  It is not when another member, or the end of the
+	/// class, comes before an ENDFUNCTION or ENDMACRO
 	static bool has_body( lexer_range const &lex_parts ) {
 		bool at_start = true;
 		for( std::size_t n = 0; n < lex_parts.size( ); ++n ) {
@@ -416,7 +416,7 @@ namespace daw::basically::parser::detail {
 		expect( lex_parts,
 		        LexTypes::EndOfLine,
 		        "Expected end of line after FUNCTION declaration" );
-		if( state.in_point and not is_macro and not has_body( lex_parts ) ) {
+		if( state.in_point and not has_body( lex_parts ) ) {
 			func->is_required = true;
 			func->body = daw::make_unique<ast::ASTNodeBlock>( );
 			func->end_line = line;

@@ -606,7 +606,8 @@ namespace daw::basically::check::detail {
 					                      point.name ) );
 				}
 				if( in_point.is_required ) {
-					missing( "the function " + f->name );
+					missing( ( in_point.is_macro ? "the macro " : "the function " ) +
+					         f->name );
 				}
 				copy.append_function( point_clone( f ) );
 				prepare( *copy.functions.back( ) );
