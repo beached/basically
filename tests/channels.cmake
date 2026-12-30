@@ -3,7 +3,7 @@
 file( REMOVE_RECURSE "${WORK_DIR}" )
 file( MAKE_DIRECTORY "${WORK_DIR}" )
 file( COPY "${LIBRARY_DIR}/" DESTINATION "${WORK_DIR}/lib" )
-file( COPY "${SOURCE_DIR}/probe.bas" DESTINATION "${WORK_DIR}/lib/std" )
+file( COPY "${SOURCE_DIR}/probe.bas" DESTINATION "${WORK_DIR}/lib/std/probe" )
 foreach( program intrinsics boundaries )
 	file( READ "${SOURCE_DIR}/${program}.out" expected )
 	foreach( optimization -O0 -O2 )

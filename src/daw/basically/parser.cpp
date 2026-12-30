@@ -661,9 +661,8 @@ namespace daw::basically::parser::detail {
 		};
 		auto check_place = [&] {
 			daw_fail_if( not state.library.empty( ) and not in_namespace,
-			             std::format( "Everything in library {0} is in NAMESPACE "
-			                          "{0}, except OPERATORs and an "
-			                          "ALIAS of a namespace",
+			             std::format( "Everything in library {} is in a NAMESPACE, "
+			                          "except OPERATORs and an ALIAS of a namespace",
 			                          state.library ) );
 		};
 		while( lex_parts[0].type != LexTypes::EndOfFile ) {
@@ -807,15 +806,6 @@ namespace daw::basically::parser::detail {
 					daw_fail_if( root == "std" and not state.allow_reserved,
 					             "NAMESPACE std is the standard library's, so nothing "
 					             "else can add names to it" );
-					daw_fail_if(
-					  not state.library.empty( ) and root != state.library,
-					  std::format(
-					    "Library {0} can only have names in NAMESPACE {0}, not {1}",
-					    state.library,
-					    root ) );
-					daw_fail_if( root != state.library and
-					               state.libraries.contains( root ),
-					             std::format( "NAMESPACE {0} is library {0}'s", root ) );
 				}
 				expect( lex_parts,
 				        LexTypes::EndOfLine,
@@ -1055,9 +1045,26 @@ namespace daw::basically::parser::detail {
 		if( unit != sources::prelude_unit ) {
 			add_operators( state, parsed.at( sources::prelude_unit ).operators );
 		}
+		// A library, and the libraries that are in its directory
+		auto const for_each_in =
+		  [&]( auto &&self, std::size_t n, auto const &use ) -> void {
+			use( n );
+			for( auto const child : all.units[n].children ) {
+				self( self, child, use );
+			}
+		};
+		auto const for_own_imports = [&]( auto const &use ) {
+			for( auto const child : all.units[unit].children ) {
+				for_each_in( for_each_in, child, use );
+			}
+		};
+		auto const use_operators = [&]( std::size_t n ) {
+			add_operators( state, parsed.at( n ).operators );
+		};
+		for_own_imports( use_operators );
 		for( auto const f : files ) {
 			for( auto const &import : all.file( f ).imports ) {
-				add_operators( state, parsed.at( import.unit ).operators );
+				for_each_in( for_each_in, import.unit, use_operators );
 			}
 		}
 		// A definition without a precedence takes that of another
@@ -1084,11 +1091,11 @@ namespace daw::basically::parser::detail {
 			state.forward_targets = own.names.declared;
 			state.forward_classes = own.names.classes;
 			state.namespace_aliases.clear( );
-			state.private_names.clear( );
+			state.private_names = own.names.private_names;
 			state.libraries.clear( );
 			state.imports_ended = false;
-			for( auto const n : all.libraries ) {
-				state.libraries[all.units[n].name] = false;
+			for( auto const &import : all.file( f ).imports ) {
+				state.libraries[import.name] = true;
 			}
 			state.declared = own.names.declared;
 			auto see = [&]( std::size_t n ) {
@@ -1107,16 +1114,13 @@ namespace daw::basically::parser::detail {
 				                              other.names.classes.end( ) );
 				state.forward_targets.insert( other.names.declared.begin( ),
 				                              other.names.declared.end( ) );
-				for( auto const &name : other.names.private_names ) {
-					state.private_names[name] = all.units[n].name;
-				}
-				// std is spread over the prelude and the std libraries, each of
-				// which uses the others' names in it as it does its own
-				if( is_prelude and all.units[n].is_system ) {
-					for( auto const &name : other.names.declared ) {
-						if( name.starts_with( "std." ) ) {
-							state.declared.insert( name );
-						}
+				state.private_names.insert( other.names.private_names.begin( ),
+				                            other.names.private_names.end( ) );
+				// A namespace can be in many libraries, each of which uses the
+				// others' names in it as it does its own
+				for( auto const &name : other.names.declared ) {
+					if( name.find( '.' ) != std::string::npos ) {
+						state.declared.insert( name );
 					}
 				}
 				add_operators( state, other.operators );
@@ -1124,12 +1128,36 @@ namespace daw::basically::parser::detail {
 			if( unit != sources::prelude_unit ) {
 				see( sources::prelude_unit );
 			}
+			auto seen = std::set<std::size_t>{ unit };
+			auto const use = [&]( std::size_t n ) {
+				if( seen.insert( n ).second ) {
+					see( n );
+				}
+			};
+			for_own_imports( use );
 			for( auto const &import : all.file( f ).imports ) {
-				state.libraries[import.name] = true;
-				see( import.unit );
+				for_each_in( for_each_in, import.unit, use );
 			}
-			if( not state.library.empty( ) ) {
-				state.libraries[state.library] = true;
+			// What the libraries that are not imported have, for the error when it
+			// is used.  A namespace can be in them and in what is imported
+			state.not_imported.clear( );
+			state.not_imported_namespaces.clear( );
+			for( auto const n : all.libraries ) {
+				auto const found = parsed.find( n );
+				if( all.units[n].is_system or seen.contains( n ) or
+				    found == parsed.end( ) ) {
+					continue;
+				}
+				for( auto const &name : found->second.names.declared ) {
+					if( not state.declared.contains( name ) ) {
+						state.not_imported.emplace( name, all.units[n].name );
+					}
+				}
+				for( auto const &name : found->second.namespaces ) {
+					if( not state.namespaces.contains( name ) ) {
+						state.not_imported_namespaces.emplace( name, all.units[n].name );
+					}
+				}
 			}
 			state.file = f;
 			auto lex_parts = tokens_of( f );

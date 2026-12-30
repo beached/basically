@@ -54,14 +54,21 @@ namespace daw::basically::parser::detail {
 			             "Any is in std: write std.Any" );
 			first = "std.Any";
 		}
-		if( auto it = state.libraries.find( first );
-		    it != state.libraries.end( ) and not it->second and
+		auto const not_imported = []( std::string const &name,
+		                              std::string const &library ) {
+			impl::do_error( std::format(
+			  "{} {} this file does not import.  Add: import {}",
+			  name,
+			  name == library ? std::string( "is a library that" )
+				                : std::format( "is in library {}, which", library ),
+			  library ) );
+		};
+		if( auto it = state.not_imported_namespaces.find( first );
+		    it != state.not_imported_namespaces.end( ) and
 		    not state.namespaces.contains( first ) and
 		    not state.locals.contains( first ) and
 		    lex_parts[0].type == LexTypes::Dot ) {
-			impl::do_error( std::format(
-			  "{0} is a library that this file does not import.  Add: import {0}",
-			  first ) );
+			not_imported( first, it->second );
 		}
 		auto check_imported = [&] {
 			if( ast::is_system( state.file ) ) {
@@ -156,10 +163,21 @@ namespace daw::basically::parser::detail {
 			// Also a CONST of a private class
 			for( auto end = first.find( '.' ); end != std::string::npos; ) {
 				end = first.find( '.', end + 1 );
-				auto const it = state.private_names.find( first.substr( 0, end ) );
-				daw_fail_if(
-				  it != state.private_names.end( ),
-				  std::format( "{} is PRIVATE to library {}", it->first, it->second ) );
+				auto const name = first.substr( 0, end );
+				daw_fail_if( state.is_private_here( name ),
+				             std::format( "{} is PRIVATE to namespace {}",
+				                          name,
+				                          name.substr( 0, name.rfind( '.' ) ) ) );
+			}
+		}
+		if( not state.not_imported.empty( ) and
+		    not state.locals.contains( first ) ) {
+			for( auto end = first.find( '.' ); end != std::string::npos; ) {
+				end = first.find( '.', end + 1 );
+				auto const it = state.not_imported.find( first.substr( 0, end ) );
+				if( it != state.not_imported.end( ) ) {
+					not_imported( it->first, it->second );
+				}
 			}
 		}
 		if( is_global and first.find( '.' ) == std::string::npos and

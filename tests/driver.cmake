@@ -913,7 +913,7 @@ endif()
 # names each file
 file( WRITE "${WORK_DIR}/parts/main.bas" "import far\n\nfunction Main( args as String[] ) as Int32\n\treturn helper( ) + far.one( )\nendfunction\n" )
 file( WRITE "${WORK_DIR}/parts/helper.bas" "function helper( ) as Int32\n\treturn 41\nendfunction\n" )
-file( WRITE "${WORK_DIR}/include/far.bas" "namespace far\n\tfunction one( ) as Int32\n\t\treturn 1\n\tendfunction\nendnamespace\n" )
+file( WRITE "${WORK_DIR}/include/far/far.bas" "namespace far\n\tfunction one( ) as Int32\n\t\treturn 1\n\tendfunction\nendnamespace\n" )
 execute_process( COMMAND "${COMPILER}" -I include parts/
                  WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
 if( NOT result EQUAL 0 )
@@ -930,14 +930,14 @@ foreach( file "main.bas" "helper.bas" "far.bas" )
 	expect_in( parts.ll "filename: \"${file}\"" )
 endforeach()
 # From inside it, the libraries beside it are found
-file( COPY "${WORK_DIR}/include/far.bas" DESTINATION "${WORK_DIR}" )
+file( COPY "${WORK_DIR}/include/far" DESTINATION "${WORK_DIR}" )
 execute_process( COMMAND "${COMPILER}" .
                  WORKING_DIRECTORY "${WORK_DIR}/parts" ERROR_VARIABLE errors RESULT_VARIABLE result )
 if( NOT result EQUAL 0 OR NOT EXISTS "${WORK_DIR}/parts/parts" )
 	message( FATAL_ERROR "Compiling the current directory failed:\n${errors}" )
 endif()
 # A library is checked by compiling it
-execute_process( COMMAND "${COMPILER}" -c include/far.bas
+execute_process( COMMAND "${COMPILER}" -c include/far/far.bas
                  WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
 if( NOT result EQUAL 0 )
 	message( FATAL_ERROR "Compiling a library failed" )
@@ -1238,12 +1238,12 @@ compile_deps( -c -MD -MF named.dep -MT "a target" -o with_deps.o )
 expect_in( named.dep "a\\ target: \\" )
 
 # --std-dir reads the prelude and std libraries from a directory, instead of
-# those that come with the compiler.  The libraries are the files of its std
+# those that come with the compiler.  The libraries are the directories of its std
 get_filename_component( lib_dir "${SOURCE}/../../../lib" ABSOLUTE )
 file( REMOVE_RECURSE "${WORK_DIR}/own_std" )
 file( COPY "${lib_dir}/prelude" "${lib_dir}/std" DESTINATION "${WORK_DIR}/own_std" )
-file( WRITE "${WORK_DIR}/own_std/std/bitset.bas" "not Basically\n" )
-file( WRITE "${WORK_DIR}/own_std/std/added.bas" "' PROVIDES: std.Added\nnamespace std\n\tclass Added\n\tendclass\nendnamespace\n" )
+file( WRITE "${WORK_DIR}/own_std/std/bitset/bitset.bas" "not Basically\n" )
+file( WRITE "${WORK_DIR}/own_std/std/added/added.bas" "' PROVIDES: std.Added\nnamespace std\n\tclass Added\n\tendclass\nendnamespace\n" )
 file( MAKE_DIRECTORY "${WORK_DIR}/no_std/prelude" )
 file( WRITE "${WORK_DIR}/uses_bitset.bas" "import std.bitset\n\nfunction Main( ) as Int32\n\treturn 0\nendfunction\n" )
 file( WRITE "${WORK_DIR}/uses_added.bas" "import std.added\n\nfunction Main( ) as Int32\n\tvar a = std.Added( )\n\t_ = a\n\treturn 0\nendfunction\n" )
@@ -1260,13 +1260,13 @@ function( compile_std_dir source expected_result expected_error )
 endfunction()
 
 compile_std_dir( uses_bitset.bas 0 "^$" )
-compile_std_dir( uses_bitset.bas 1 "own_std/std/bitset.bas:1" --std-dir own_std )
-compile_std_dir( uses_bitset.bas 1 "own_std/std/bitset.bas:1" --std-dir=own_std )
+compile_std_dir( uses_bitset.bas 1 "own_std/std/bitset/bitset.bas:1" --std-dir own_std )
+compile_std_dir( uses_bitset.bas 1 "own_std/std/bitset/bitset.bas:1" --std-dir=own_std )
 compile_std_dir( uses_added.bas 0 "^$" --std-dir own_std )
 compile_std_dir( uses_added.bas 1 "There is no library std.added" )
 compile_std_dir( forgets_added.bas 1 "std.Added is in std.added, which this file does not import" --std-dir own_std )
-# A library can be a directory, whose files and subdirectories' files see each
-# other, and any of them can say what it provides
+# A library has the directories in it, whose names it sees, and any of its
+# files can say what it provides
 file( WRITE "${WORK_DIR}/own_std/std/foo/answer.bas" "namespace std.foo\n\tfunction answer( ) as Int64\n\t\treturn std.foo.extra( ) * 6\n\tendfunction\nendnamespace\n" )
 file( WRITE "${WORK_DIR}/own_std/std/foo/sub/extra.bas" "' PROVIDES: std.foo std.Extra\nnamespace std.foo\n\tfunction extra( ) as Int64\n\t\treturn 7\n\tendfunction\nendnamespace\n\nnamespace std\n\tclass Extra\n\tendclass\nendnamespace\n" )
 file( WRITE "${WORK_DIR}/uses_folder.bas" "import std.foo\n\nfunction Main( ) as Int32\n\tvar e = std.Extra( )\n\t_ = e\n\tif std.foo.answer( ) = 42 then\n\t\treturn 0\n\tendif\n\treturn 1\nendfunction\n" )
@@ -1277,11 +1277,13 @@ if( NOT result EQUAL 0 )
 	message( FATAL_ERROR "The program that uses a directory library exited with ${result}" )
 endif()
 compile_std_dir( forgets_extra.bas 1 "std.Extra is in std.foo, which this file does not import" --std-dir own_std )
-file( WRITE "${WORK_DIR}/own_std/std/foo.bas" "namespace std.foo\nendnamespace\n" )
-compile_std_dir( uses_folder.bas 1 "std.foo is both a file and a directory" --std-dir own_std )
-file( RENAME "${WORK_DIR}/own_std/std/foo.bas" "${WORK_DIR}/own_std/std/foo.impl.bas" )
+# A file that is not in a directory is not a library
+file( WRITE "${WORK_DIR}/own_std/std/loose.bas" "namespace std.loose\nendnamespace\n" )
+file( WRITE "${WORK_DIR}/uses_loose.bas" "import std.loose\n\nfunction Main( ) as Int32\n\treturn 0\nendfunction\n" )
+compile_std_dir( uses_loose.bas 1 "There is no library std.loose" --std-dir own_std )
+file( WRITE "${WORK_DIR}/own_std/std/foo.impl/a.bas" "namespace std.foo\nendnamespace\n" )
 compile_std_dir( uses_folder.bas 1 "cannot have a dot" --std-dir own_std )
-file( REMOVE "${WORK_DIR}/own_std/std/foo.impl.bas" )
+file( REMOVE_RECURSE "${WORK_DIR}/own_std/std/foo.impl" )
 
 # The prelude is its .bas files, which can be in folders
 file( WRITE "${WORK_DIR}/own_std/prelude/added/more.bas" "namespace std\n\tfunction added_to_prelude( ) as Int64\n\t\treturn 1\n\tendfunction\nendnamespace\n" )

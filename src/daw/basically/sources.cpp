@@ -30,6 +30,28 @@ namespace daw::basically {
 			throw error;
 		}
 
+		bool is_source( fs::directory_entry const &entry ) {
+			auto ignored = std::error_code( );
+			return entry.path( ).extension( ) == ".bas" and
+			       entry.is_regular_file( ignored );
+		}
+
+		/// The .bas files in directory and in the directories in it, in order of
+		/// path.  error is set when they cannot be read
+		std::vector<std::string> find_sources( fs::path const &directory,
+		                                       std::error_code &error ) {
+			auto result = std::vector<std::string>( );
+			for( auto it = fs::recursive_directory_iterator( directory, error );
+			     not error and it != fs::recursive_directory_iterator( );
+			     it.increment( error ) ) {
+				if( is_source( *it ) ) {
+					result.push_back( it->path( ).string( ) );
+				}
+			}
+			std::ranges::sort( result );
+			return result;
+		}
+
 		struct loader {
 			sources &result;
 			std::vector<std::string> const &import_dirs;
@@ -168,7 +190,8 @@ namespace daw::basically {
 							paths.push_back( it->path( ) );
 						}
 					}
-					if( error or paths.empty( ) ) {
+					// A library can have all of its files in directories in it
+					if( error or ( paths.empty( ) and unit == sources::program_unit ) ) {
 						fail_at(
 						  where,
 						  std::format( "There are no .bas files in {}", path.string( ) ) );
@@ -202,81 +225,105 @@ namespace daw::basically {
 			/// have its name
 			[[nodiscard]] static bool has_sources( fs::path const &directory ) {
 				auto error = std::error_code( );
-				for( auto it = fs::directory_iterator( directory, error );
-				     not error and it != fs::directory_iterator( );
-				     it.increment( error ) ) {
-					if( it->path( ).extension( ) == ".bas" ) {
-						return true;
-					}
-				}
-				return false;
+				return not find_sources( directory, error ).empty( );
 			}
 
-			/// Where the library is: name.bas or the directory name, or empty
-			[[nodiscard]] static std::string find_in( fs::path const &dir,
-			                                          std::string const &name,
-			                                          bool only_directory,
-			                                          impl::source_location where ) {
-				auto error = std::error_code( );
-				auto const file = dir / ( name + ".bas" );
-				auto const directory = dir / name;
-				bool const has_file =
-				  not only_directory and fs::is_regular_file( file, error );
-				bool const has_directory =
-				  fs::is_directory( directory, error ) and has_sources( directory );
-				if( has_file and has_directory ) {
-					fail_at( where,
-					         std::format( "Library {} is both {} and the directory {}",
-					                      name,
-					                      file.string( ),
-					                      directory.string( ) ) );
-				}
-				return has_file        ? file.string( )
-				       : has_directory ? directory.string( )
-				                       : std::string( );
-			}
+			/// Where a library is, and the directory that was looked in
+			struct found_library {
+				std::string path;
+				std::string root;
+			};
 
-			[[nodiscard]] std::string
+			[[nodiscard]] found_library
 			find_library( std::size_t importer,
 			              import_statement const &import ) const {
 				auto const path = fs::path( result.units[importer].path );
+				auto relative = fs::path( );
+				for( auto rest = std::string_view( import.name );; ) {
+					auto const dot = rest.find( '.' );
+					relative /= rest.substr( 0, dot );
+					if( dot == std::string_view::npos ) {
+						break;
+					}
+					rest.remove_prefix( dot + 1 );
+				}
 				auto looked = std::string( );
-				auto look = [&]( fs::path const &dir, bool only_directory ) {
+				auto file_instead = std::string( );
+				auto found = found_library{ };
+				auto look = [&]( fs::path const &dir ) {
 					looked +=
 					  std::format( "{}{}",
 					               looked.empty( ) ? "" : ", ",
 					               dir.empty( ) ? std::string( "." ) : dir.string( ) );
-					return find_in( dir, import.name, only_directory, import.where );
+					auto error = std::error_code( );
+					auto const directory = dir / relative;
+					if( fs::is_directory( directory, error ) and
+					    has_sources( directory ) ) {
+						found = { directory.string( ),
+						          dir.empty( ) ? std::string( "." ) : dir.string( ) };
+						return true;
+					}
+					auto file = directory;
+					file += ".bas";
+					if( file_instead.empty( ) and fs::is_regular_file( file, error ) ) {
+						file_instead = file.string( );
+					}
+					return false;
 				};
 				auto error = std::error_code( );
-				if( fs::is_directory( path, error ) ) {
-					// The .bas files in it are its own, so only a directory in it can be
-					// a library
-					if( auto found = look( path, true ); not found.empty( ) ) {
-						return found;
-					}
+				if( fs::is_directory( path, error ) and look( path ) ) {
+					return found;
 				}
 				// The text of . and .. does not hold their parent's name
 				auto const last = path.filename( );
 				auto const parent =
 				  last == "." or last == ".." ? path / ".." : path.parent_path( );
-				if( auto found = look( parent, false ); not found.empty( ) ) {
+				if( look( parent ) ) {
+					return found;
+				}
+				if( auto const &root = result.units[importer].root;
+				    not root.empty( ) and fs::path( root ) != parent and
+				    look( root ) ) {
 					return found;
 				}
 				for( auto const &dir : import_dirs ) {
-					if( auto found = look( dir, false ); not found.empty( ) ) {
+					if( look( dir ) ) {
 						return found;
 					}
 				}
 				fail_at( import.where,
-				         std::format( "There is no library {0}.  Looked for {0}.bas "
-				                      "and the directory {0} in: {1}",
-				                      import.name,
-				                      looked ) );
+				         std::format(
+				           "There is no library {}.  Looked for the directory {} in: "
+				           "{}{}",
+				           import.name,
+				           relative.string( ),
+				           looked,
+				           file_instead.empty( )
+				             ? std::string( )
+										 : std::format( ".  {} is there, and a library has to be a "
+										                "directory",
+										                file_instead ) ) );
+			}
+
+			/// Fails when unit is one that is being loaded, so imports itself
+			void check_circle( std::size_t unit, std::string_view name,
+			                   impl::source_location where ) const {
+				auto it = std::find( loading.begin( ), loading.end( ), unit );
+				if( it == loading.end( ) ) {
+					return;
+				}
+				auto cycle = std::string( );
+				for( ; it != loading.end( ); ++it ) {
+					cycle += result.units[*it].name + " imports ";
+				}
+				fail_at(
+				  where,
+				  std::format( "Libraries cannot import each other in a circle: {}{}",
+					             cycle,
+					             name ) );
 			}
 
 			void load_imports( std::size_t unit ) {
-				loading.push_back( unit );
 				// Loading adds files and units, so index rather than iterate
 				for( std::size_t f = 0; f < result.units[unit].files.size( ); ++f ) {
 					auto const id =
@@ -288,7 +335,6 @@ namespace daw::basically {
 						result.files[id].imports[n].unit = found;
 					}
 				}
-				loading.pop_back( );
 			}
 
 			[[nodiscard]] std::string system_library_names( ) const {
@@ -296,6 +342,10 @@ namespace daw::basically {
 				for( auto const &library : result.system_libraries ) {
 					// Those that only other libraries use are not offered
 					if( library.name.ends_with( "_runtime" ) ) {
+						continue;
+					}
+					// Those in a library come with it
+					if( library.name.find( '.' ) != library.name.rfind( '.' ) ) {
 						continue;
 					}
 					names +=
@@ -307,36 +357,113 @@ namespace daw::basically {
 			/// A library that comes with the compiler.  No library of the program's
 			/// or in import_dirs can take its place
 			[[nodiscard]] std::size_t
-			load_system_library( import_statement const &import ) {
+			load_system_library( std::string_view name,
+			                     impl::source_location where ) {
+				for( std::size_t n = sources::prelude_unit + 1;
+				     n < result.units.size( );
+				     ++n ) {
+					if( result.units[n].is_system and result.units[n].name == name ) {
+						check_circle( n, name, where );
+						return n;
+					}
+				}
 				for( auto const &library : result.system_libraries ) {
-					if( library.name != import.name ) {
+					if( library.name != name ) {
 						continue;
 					}
-					if( auto const unit = result.files[library.first_file].unit;
-					    unit != sources::program_unit ) {
-						return unit;
-					}
 					auto const id = result.units.size( );
-					result.units.push_back(
-					  source_unit{ import.name, library.paths.front( ), { }, true } );
+					result.units.push_back( source_unit{
+					  library.name,
+					  library.paths.empty( ) ? std::string( ) : library.paths.front( ),
+					  { },
+					  true,
+					  { },
+					  { } } );
 					for( std::size_t n = 0; n < library.paths.size( ); ++n ) {
 						auto const file = library.first_file + n;
-						auto source = read_system_file( library.paths[n], import.where );
+						auto source = read_system_file( library.paths[n], where );
 						result.files[file].path = std::move( source.path );
 						result.files[file].text = std::move( source.text );
 						result.files[file].unit = id;
 						result.units[id].files.push_back(
 						  static_cast<ast::SourceFile>( file ) );
 					}
+					loading.push_back( id );
 					load_imports( id );
+					auto const prefix = library.name + ".";
+					for( auto const &child : result.system_libraries ) {
+						if( child.name.starts_with( prefix ) and
+						    child.name.find( '.', prefix.size( ) ) == std::string::npos ) {
+							auto const unit = load_system_library( child.name, where );
+							result.units[id].children.push_back( unit );
+						}
+					}
+					loading.pop_back( );
 					result.libraries.push_back( id );
 					return id;
 				}
-				fail_at( import.where,
+				fail_at( where,
 				         std::format( "There is no library {}.  Those that come with "
 				                      "the compiler are: {}",
-				                      import.name,
+				                      name,
 				                      system_library_names( ) ) );
+			}
+
+			/// The library in a directory, and those in the directories in it
+			[[nodiscard]] std::size_t load_directory( std::string const &name,
+			                                          std::string const &path,
+			                                          std::string const &root,
+			                                          impl::source_location where ) {
+				for( std::size_t n = sources::prelude_unit + 1;
+				     n < result.units.size( );
+				     ++n ) {
+					auto const &unit = result.units[n];
+					if( unit.is_system ) {
+						continue;
+					}
+					auto error = std::error_code( );
+					if( fs::equivalent( unit.path, path, error ) ) {
+						check_circle( n, name, where );
+						return n;
+					}
+					if( unit.name == name ) {
+						fail_at( where,
+						         std::format( "Two libraries are named {}: {} and {}",
+						                      name,
+						                      unit.path,
+						                      path ) );
+					}
+				}
+				auto const id = result.units.size( );
+				result.units.push_back(
+				  source_unit{ name, path, { }, false, root, { } } );
+				add_files( id, where );
+				loading.push_back( id );
+				load_imports( id );
+				auto directories = std::vector<fs::path>( );
+				auto error = std::error_code( );
+				for( auto it = fs::directory_iterator( path, error );
+				     not error and it != fs::directory_iterator( );
+				     it.increment( error ) ) {
+					// A link can lead back to where it is from
+					if( it->is_directory( error ) and not it->is_symlink( error ) and
+					    not it->path( ).filename( ).string( ).starts_with( '.' ) and
+					    has_sources( it->path( ) ) ) {
+						directories.push_back( it->path( ) );
+					}
+				}
+				std::sort( directories.begin( ), directories.end( ) );
+				for( auto const &directory : directories ) {
+					auto const child =
+					  load_directory( name + "." + directory.filename( ).string( ),
+						                directory.string( ),
+						                root,
+						                where );
+					result.units[id].children.push_back( child );
+				}
+				loading.pop_back( );
+				result.libraries.push_back( id );
+				return id;
 			}
 
 			[[nodiscard]] std::size_t load_library( std::size_t importer,
@@ -347,50 +474,17 @@ namespace daw::basically {
 					                      "These parts of it are: {}",
 					                      system_library_names( ) ) );
 				}
-				if( import.name.find( '.' ) != std::string::npos ) {
-					return load_system_library( import );
+				if( import.name.starts_with( "std." ) ) {
+					return load_system_library( import.name, import.where );
 				}
 				if( import.name == result.units[importer].name ) {
 					fail_at(
 					  import.where,
 					  std::format( "Library {} cannot import itself", import.name ) );
 				}
-				auto const path = find_library( importer, import );
-				for( std::size_t n = sources::prelude_unit + 1;
-				     n < result.units.size( );
-				     ++n ) {
-					auto const &unit = result.units[n];
-					if( unit.name != import.name ) {
-						continue;
-					}
-					if( auto error = std::error_code( );
-					    not fs::equivalent( unit.path, path, error ) ) {
-						fail_at( import.where,
-						         std::format( "Two libraries are named {}: {} and {}",
-						                      import.name,
-						                      unit.path,
-						                      path ) );
-					}
-					if( auto it = std::find( loading.begin( ), loading.end( ), n );
-					    it != loading.end( ) ) {
-						auto cycle = std::string( );
-						for( ; it != loading.end( ); ++it ) {
-							cycle += result.units[*it].name + " imports ";
-						}
-						fail_at( import.where,
-						         std::format(
-						           "Libraries cannot import each other in a circle: {}{}",
-						           cycle,
-						           import.name ) );
-					}
-					return n;
-				}
-				auto const id = result.units.size( );
-				result.units.push_back( source_unit{ import.name, path, { }, false } );
-				add_files( id, import.where );
-				load_imports( id );
-				result.libraries.push_back( id );
-				return id;
+				auto const found = find_library( importer, import );
+				return load_directory(
+				  import.name, found.path, found.root, import.where );
 			}
 		};
 	} // namespace
@@ -408,28 +502,6 @@ namespace daw::basically {
 	}
 
 	namespace {
-		bool is_source( fs::directory_entry const &entry ) {
-			auto ignored = std::error_code( );
-			return entry.path( ).extension( ) == ".bas" and
-			       entry.is_regular_file( ignored );
-		}
-
-		/// The .bas files in directory and in the directories in it, in order of
-		/// path.  error is set when they cannot be read
-		std::vector<std::string> find_sources( fs::path const &directory,
-		                                       std::error_code &error ) {
-			auto result = std::vector<std::string>( );
-			for( auto it = fs::recursive_directory_iterator( directory, error );
-			     not error and it != fs::recursive_directory_iterator( );
-			     it.increment( error ) ) {
-				if( is_source( *it ) ) {
-					result.push_back( it->path( ).string( ) );
-				}
-			}
-			std::ranges::sort( result );
-			return result;
-		}
-
 		std::vector<std::string> find_prelude_files( fs::path const &directory ) {
 			auto error = std::error_code( );
 			auto result = find_sources( directory, error );
@@ -465,8 +537,8 @@ namespace daw::basically {
 			}
 		}
 
-		/// Each .bas file in directory, and each directory in it that has some,
-		/// in order of name
+		/// Each directory in directory, at any depth, that has .bas files in it or
+		/// in one that is in it, in order of name
 		std::vector<system_library>
 		find_system_libraries( fs::path const &directory ) {
 			auto error = std::error_code( );
@@ -478,48 +550,53 @@ namespace daw::basically {
 				}
 			};
 			auto result = std::vector<system_library>( );
-			for( auto it = fs::directory_iterator( directory, error );
-			     not error and it != fs::directory_iterator( );
+			for( auto it = fs::recursive_directory_iterator( directory, error );
+			     not error and it != fs::recursive_directory_iterator( );
 			     it.increment( error ) ) {
-				auto const &path = it->path( );
-				auto paths = std::vector<std::string>( );
-				auto name = std::string( );
-				if( it->is_directory( error ) ) {
-					paths = find_sources( path, error );
-					name = path.filename( ).string( );
-				} else if( is_source( *it ) ) {
-					paths.push_back( path.string( ) );
-					name = path.stem( ).string( );
-				}
-				check( );
-				if( paths.empty( ) ) {
+				if( not it->is_directory( error ) ) {
 					continue;
 				}
-				if( name.find( '.' ) != std::string::npos ) {
-					fail_at( { },
-					         std::format( "{}: the name of a library that comes with the "
-					                      "compiler cannot have a dot",
-					                      path.string( ) ) );
+				auto const &path = it->path( );
+				if( find_sources( path, error ).empty( ) ) {
+					continue;
 				}
+				auto name = std::string( "std" );
+				for( auto const &part : path.lexically_relative( directory ) ) {
+					if( part.string( ).find( '.' ) != std::string::npos ) {
+						fail_at( { },
+						         std::format( "{}: the name of a library that comes with "
+						                      "the compiler cannot have a dot",
+						                      path.string( ) ) );
+					}
+					name += "." + part.string( );
+				}
+				auto paths = std::vector<std::string>( );
+				for( auto file = fs::directory_iterator( path, error );
+				     not error and file != fs::directory_iterator( );
+				     file.increment( error ) ) {
+					if( is_source( *file ) ) {
+						paths.push_back( file->path( ).string( ) );
+					}
+				}
+				check( );
+				std::ranges::sort( paths );
 				result.push_back(
-				  system_library{ "std." + name, std::move( paths ), 0, {} } );
+				  system_library{ std::move( name ), std::move( paths ), 0, { } } );
 			}
 			check( );
 			std::ranges::sort( result, { }, &system_library::name );
 			auto next_file = sources::first_system_library;
-			for( std::size_t n = 0; n < result.size( ); ++n ) {
-				auto &library = result[n];
-				if( n > 0 and result[n - 1].name == library.name ) {
-					fail_at( { },
-					         std::format( "{} is both a file and a directory in {}",
-					                      library.name,
-					                      directory.string( ) ) );
-				}
-				for( auto const &path : library.paths ) {
-					add_provided_names( path, library.provides );
-				}
-				if( library.provides.empty( ) ) {
-					library.provides.push_back( library.name );
+			for( auto &library : result ) {
+				if( library.name.find( '.' ) == library.name.rfind( '.' ) ) {
+					auto const top =
+					  directory / std::string_view( library.name ).substr( 4 );
+					for( auto const &path : find_sources( top, error ) ) {
+						add_provided_names( path, library.provides );
+					}
+					check( );
+					if( library.provides.empty( ) ) {
+						library.provides.push_back( library.name );
+					}
 				}
 				library.first_file = next_file;
 				next_file += library.paths.size( );
@@ -568,6 +645,7 @@ namespace daw::basically {
 		result.system_libraries = find_system_libraries( std_library_dir );
 		result.files.resize( result.files.size( ) + ast::system_library_capacity );
 		load.add_files( sources::program_unit, { } );
+		load.loading.push_back( sources::program_unit );
 		load.load_imports( sources::program_unit );
 	}
 } // namespace daw::basically
