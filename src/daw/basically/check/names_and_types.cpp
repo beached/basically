@@ -605,12 +605,27 @@ namespace daw::basically::check::detail {
 		result->file = e.file;
 		return result;
 	}
-	/// Name( of Type, ... ), without the array dimensions after it
-	TypePtr checker::generic_type( ASTNodeExpressionTypeName &name ) {
-		if( auto const it = generic_aliases.find( name.identifier );
-		    it != generic_aliases.end( ) ) {
-			return generic_alias_type( *it->second, name );
+	/// Whether name is written as a CUSTOMIZABLE CLASS for types that no block
+	/// is for.  The copy for them is not made, as that fails when the point has
+	/// members that a block must have
+	bool checker::lacks_customization( ASTNodeExpressionTypeName &name ) {
+		if( name.type_args.empty( ) or name.element or name.outer or
+		    name.is_signature or name.rank != 0 or not name.extent_exprs.empty( ) or
+		    not name.extents.empty( ) ) {
+			return false;
 		}
+		auto const found = generic_classes.find( name.identifier );
+		if( found == generic_classes.end( ) or not found->second->is_customizable or
+		    name.type_args.size( ) != found->second->type_params.size( ) ) {
+			return false;
+		}
+		return find_customization( *found->second, generic_arguments( name ) ) ==
+		       nullptr;
+	}
+
+	/// The types and numbers written in Name( of ... )
+	std::vector<TypePtr>
+	checker::generic_arguments( ASTNodeExpressionTypeName &name ) {
 		auto types = std::vector<TypePtr>( );
 		auto const found = generic_classes.find( name.identifier );
 		for( std::size_t n = 0; n < name.type_args.size( ); ++n ) {
@@ -635,6 +650,16 @@ namespace daw::basically::check::detail {
 			                   name.identifier ) );
 			types.push_back( resolve_type( a ) );
 		}
+		return types;
+	}
+
+	/// Name( of Type, ... ), without the array dimensions after it
+	TypePtr checker::generic_type( ASTNodeExpressionTypeName &name ) {
+		if( auto const it = generic_aliases.find( name.identifier );
+		    it != generic_aliases.end( ) ) {
+			return generic_alias_type( *it->second, name );
+		}
+		auto const types = generic_arguments( name );
 		if( name.identifier == "std.Function" ) {
 			fail_if( types.size( ) != 1 or not signatures.contains( types[0] ),
 			         "std.Function takes a signature: std.Function( of function( "
@@ -1313,12 +1338,16 @@ namespace daw::basically::check::detail {
 			  not is_union_or_variant );
 		} else if( q == "is_customized" ) {
 			// Whether it is a copy of a point that a CUSTOMIZE block is for
-			auto const t = resolve_type(
-			  dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
-			auto const *ci = class_of( t );
-			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>(
-			  ci != nullptr and not is_array( t ) and not is_fixed_array( t ) and
-			  ci->decl != nullptr and ci->decl->block != nullptr );
+			auto &asked = dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] );
+			if( lacks_customization( asked ) ) {
+				r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( false );
+			} else {
+				auto const t = resolve_type( asked );
+				auto const *ci = class_of( t );
+				r.value = daw::make_unique<ASTNodeExpressionValueBoolean>(
+				  ci != nullptr and not is_array( t ) and not is_fixed_array( t ) and
+				  ci->decl != nullptr and ci->decl->block != nullptr );
+			}
 		} else if( q == "isunion" ) {
 			auto const t = resolve_type(
 			  dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );

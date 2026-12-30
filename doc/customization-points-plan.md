@@ -391,12 +391,12 @@ counter.bas:14: error: In Hashing( of Point ), customized at point.bas:3:
 
 A library needs to know:
 
-| Question | For |
-|---|---|
-| Does this point have a block for these types? | such as whether a type has opted in.  `std.refl.is_customized( M )` |
-| Which type is this alternative for?  `std.refl.customized_type( M )` | checking what was passed |
-| Which member lines does a block have, and their annotations? | applying changes.  `std.refl.member_lines( M )` |
-| What functions does it have? | converting, and rejecting ones it does not know.  `std.refl.member_functions( M )` |
+| Question                                                             | For                                                                                                                                                                                                                 |
+|----------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Does this point have a block for these types?                        | such as whether a type has opted in.  `std.refl.is_customized( M )`.  For `Point( of T )` written out, it answers `false` without naming the type, which is an error for a point with required members and no block |
+| Which type is this alternative for?  `std.refl.customized_type( M )` | checking what was passed                                                                                                                                                                                            |
+| Which member lines does a block have, and their annotations?         | applying changes.  `std.refl.member_lines( M )`                                                                                                                                                                     |
+| What functions does it have?                                         | converting, and rejecting ones it does not know.  `std.refl.member_functions( M )`                                                                                                                                  |
 
 A block can hold more than the point's body does, so a misspelled optional function looks like a helper.  A library should reject public functions it does not know, so that helpers have to be `private`.  This needs nothing from the language.
 

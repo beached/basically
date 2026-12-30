@@ -452,6 +452,10 @@ namespace daw::basically::check::detail {
 		std::map<std::string, std::size_t, std::less<>> alternatives{ };
 		/// The copy of a block's point that the block is in
 		[[nodiscard]] TypePtr instantiate_block( customization &block );
+		[[nodiscard]] bool
+		lacks_customization( ast::ASTNodeExpressionTypeName &name );
+		[[nodiscard]] std::vector<TypePtr>
+		generic_arguments( ast::ASTNodeExpressionTypeName &name );
 		[[nodiscard]] std::string block_label( ASTNodeStatementClass const &block,
 		                                       std::string_view with = { } ) const;
 		void resolve_customization( customization &block );
