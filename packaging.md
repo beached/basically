@@ -2,7 +2,7 @@
 
 This guide describes how to build a redistributable, relocatable package of the `basically` compiler (compiled with `-O3 -g`), its runtime/standard libraries, documentation, examples, and tests using CMake and CPack.
 
-## Quick start (generic x86-64, static zlib/zstd)
+## Quick start (generic x86-64, static LLVM/zlib/zstd)
 
 ```bash
 cmake -B build-package \
@@ -29,8 +29,8 @@ This produces `build-package/basically-<version>-Linux.tar.gz`.
 | Option | Effect |
 | --- | --- |
 | `CMAKE_BUILD_TYPE=RelWithDebInfo` | Compiles `basically` with `-O3 -g -DNDEBUG` (configured in `cmake/test_compiler_options.cmake`). CPack has `CPACK_STRIP_FILES` set to `OFF`, so debug symbols are preserved in the packaged binary. |
-| `BASICALLY_GENERIC_X64=ON` | Passes `-march=x86-64 -mtune=generic` to the compiler, runtime libraries (`basically_runtime`, `basically_runtime_static`), and `utf8proc` so the package runs on any x86-64 CPU. |
-| `BASICALLY_STATIC_LIBS=ON` | Statically links `zlib` and `zstd` into `basically` while keeping the system C/C++ runtime libraries (`libc`, `libm`, `libstdc++`, `libgcc_s`) dynamically linked. Requires static archives (`libz.a`, `libzstd.a`) to be installed. |
+| `BASICALLY_GENERIC_X64=ON` | Passes `-march=x86-64 -mtune=generic` to the compiler and `utf8proc` so the package runs on any x86-64 CPU. |
+| `BASICALLY_STATIC_LIBS=ON` | Statically links LLVM, `zlib` and `zstd` into `basically` while keeping the system C/C++ runtime libraries (`libc`, `libm`, `libstdc++`, `libgcc_s`) dynamically linked. Requires static archives (LLVM's, `libz.a`, `libzstd.a`) to be installed.  Without it, `basically` uses the shared `libLLVM` when LLVM has one, which the machine that runs it then needs. |
 
 ## Package formats
 
@@ -55,8 +55,6 @@ basically-<version>-Linux/
 │   └── basically/
 │       ├── prelude/              # Language prelude (*.bas)
 │       ├── std/                  # Standard library (.bas)
-│       ├── libbasically_runtime.a
-│       ├── libbasically_runtime.so
 │       ├── libutf8proc.a
 │       ├── libutf8proc.so
 │       ├── LICENSE
@@ -79,7 +77,6 @@ Check dynamic dependencies (should only show system runtime libraries and `linux
 
 ```bash
 ldd build-package/basically
-ldd build-package/runtime/libbasically_runtime.so
 ```
 
 Check that debug info is present:

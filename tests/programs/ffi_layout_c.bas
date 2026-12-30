@@ -8,22 +8,22 @@ endclass
 
 ' Without LAYOUT C, b would come first, as it is the largest
 class Mixed layout c
-	var a = 1 as UInt8
-	var b = &H02020202 as Int32
-	var c = 3 as UInt8
+	var a = 1u8
+	var b = &H02020202i32
+	var c = 3u8
 	var flag = true
 endclass
 
 class Point layout c
-	var x = 0 as Int32
-	var y = 0 as Int32
+	var x = 0i32
+	var y = 0i32
 endclass
 
 ' A LAYOUT C class can hold one
 class Line layout c
 	var start as Point
 	var finish as Point
-	var width = 1.5 as Float32
+	var width = 1.5fp32
 endclass
 
 declare function gettimeofday lib "c" ( time as TimeVal mutable, zone as Handle ) as Int32
@@ -58,10 +58,10 @@ unsafe function Main( ) as Int32
 	' char, 3 bytes of padding, int32, char, bool, 2 bytes of padding
 	var m as Mixed
 	var bytes = BytesOf( m )
-	if bytes[0] <> 1 as UInt8 or bytes[4] <> 2 as UInt8 or bytes[7] <> 2 as UInt8 then
+	if bytes[0] <> 1u8 or bytes[4] <> 2u8 or bytes[7] <> 2u8 then
 		return 3
 	endif
-	if bytes[8] <> 3 as UInt8 or bytes[9] <> 1 as UInt8 then
+	if bytes[8] <> 3u8 or bytes[9] <> 1u8 then
 		return 4
 	endif
 
@@ -73,7 +73,7 @@ unsafe function Main( ) as Int32
 	_ = MixedToC( memory, changed, 12 )
 	var copy as Mixed
 	_ = MixedFromC( copy, memory, 12 )
-	if copy.b <> 7 or copy.flag or copy.c <> 3 as UInt8 then
+	if copy.b <> 7 or copy.flag or copy.c <> 3u8 then
 		return 5
 	endif
 	free( memory )

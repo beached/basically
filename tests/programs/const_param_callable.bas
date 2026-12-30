@@ -26,7 +26,7 @@ endfunction
 
 function Main( ) as Int32
 	var add = function( x as Int64 ) x + 1
-	std.io.println( "{} {} {}", typed( add, 1, TRUE ), typed( add, 1, FALSE ), typed( Holder( ), 2, FALSE ) )
-	std.io.println( "{} {} {}", untyped( add, 1, TRUE ), untyped( add, 1, FALSE ), untyped( Holder( ), 2, FALSE ) )
+	std.io.dumpln( " ", typed( add, 1, TRUE ), typed( add, 1, FALSE ), typed( Holder( ), 2, FALSE ) )
+	std.io.dumpln( " ", untyped( add, 1, TRUE ), untyped( add, 1, FALSE ), untyped( Holder( ), 2, FALSE ) )
 	return 0
 endfunction

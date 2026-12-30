@@ -74,6 +74,13 @@ namespace daw::basically::ast {
 		/// interned type of a fixed array has these, and a rank of 0
 		std::vector<std::int64_t> extents{ };
 
+		/// For function( Type, ... ) as Type, which is given to std.Function:
+		/// its parameters' types, which of them are MUTABLE, and its result's
+		bool is_signature = false;
+		daw::vector<daw::unique_ptr<ASTNodeExpressionTypeName>> signature_params{ };
+		std::vector<bool> signature_mutable{ };
+		daw::unique_ptr<ASTNodeExpressionTypeName> signature_result{ };
+
 		explicit constexpr ASTNodeExpressionTypeName( daw::string_view ident,
 		                                              unsigned array_rank = 0 )
 		  : identifier( ident )
@@ -95,6 +102,18 @@ namespace daw::basically::ast {
 
 		/// The name as written in source, e.g. Int32[,] or Int32[const 3, 4]
 		[[nodiscard]] std::string display_name( ) const {
+			if( is_signature ) {
+				auto signature = std::string( "function(" );
+				for( std::size_t n = 0; n < signature_params.size( ); ++n ) {
+					signature += ( n == 0 ? " " : ", " ) + signature_params[n]->display_name( );
+					signature += signature_mutable[n] ? " mutable" : "";
+				}
+				signature += " )";
+				if( signature_result ) {
+					signature += " as " + signature_result->display_name( );
+				}
+				return signature;
+			}
 			auto result = value ? std::string( "..." ) : element ? element->display_name( )
 			              : outer ? outer->display_name( ) + "." + identifier : identifier;
 			if( not type_args.empty( ) ) {

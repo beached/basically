@@ -174,22 +174,22 @@ function WrongUnsigned( ) as Int64
 endfunction
 
 function Main( ) as Int32
-	std.io.println( "{} {}", WrongBits( Int8 ) + WrongPairs( Int8 ), WrongBits( UInt8 ) + WrongPairs( UInt8 ) )
-	std.io.println( "{} {}", WrongSigned( ), WrongUnsigned( ) )
-	var n = -7 as Int32
-	std.io.println( "{} {} {} {}", n.div_euclid( 2 ), n.rem_euclid( 2 ), n.div_euclid( -2 ), n.rem_euclid( -2 ) )
+	std.io.dumpln( " ", WrongBits( Int8 ) + WrongPairs( Int8 ), WrongBits( UInt8 ) + WrongPairs( UInt8 ) )
+	std.io.dumpln( " ", WrongSigned( ), WrongUnsigned( ) )
+	var n = -7i32
+	std.io.dumpln( " ", n.div_euclid( 2 ), n.rem_euclid( 2 ), n.div_euclid( -2 ), n.rem_euclid( -2 ) )
 	' A power, or how far to shift, can be any integer
-	std.io.println( "{} {} {} {} {} {}", 2.pow( 10 as UInt8 ), n.pow( 3 ), n.pow_saturated( 12 ), n.try_pow( 12 ), n.try_pow( -1 ), 0.pow( 0 ) )
+	std.io.dumpln( " ", 2.pow( 10u8 ), n.pow( 3 ), n.pow_saturated( 12 ), n.try_pow( 12 ), n.try_pow( -1 ), 0.pow( 0 ) )
 	var low = Int128.Min
-	std.io.println( "{} {} {} {}", low.unsigned_abs( ), low.abs_diff( Int128.Max ), ( ( 1 as UInt128 ) << 64 ).count_trailing_zeros( ), UInt128.Max.as_signed( ) )
-	var word = UInt32( 305419896 )
-	std.io.println( "{:x} {:x} {:x} {}", word.swap_bytes( ), word.reverse_bits( ), UInt64( 4660 ).swap_bytes( ).rotate_left( 32 ), Int64.Min.rotate_left( 1 ) )
-	std.io.println( "{} {} {} {} {} {}", n.shl_wrapped( 34 ).abs( ) / 7, std.refl.hasmember( n, "pow" ), std.refl.hasmember( n, "as_signed" ), std.refl.hasmember( word, "as_signed" ), std.refl.hasmember( word, "abs" ), std.refl.hasmember( 1.5, "pow" ) )
-	const next_one = UInt32( 65 ).next_power_of_two( )
-	std.io.println( "{} {} {} {} {}", next_one, UInt32.Max.try_next_power_of_two( ), UInt128.Max.count_zeros( ), UInt32( 0 ).next_power_of_two( ), UInt8( 1 ).next_power_of_two( ) )
+	std.io.dumpln( " ", low.unsigned_abs( ), low.abs_diff( Int128.Max ), ( ( 1u128 ) << 64 ).count_trailing_zeros( ), UInt128.Max.as_signed( ) )
+	var word = 305419896u32
+	std.io.println( "{:x} {:x} {:x} {}", word.swap_bytes( ), word.reverse_bits( ), 4660u64.swap_bytes( ).rotate_left( 32 ), Int64.Min.rotate_left( 1 ) )
+	std.io.dumpln( " ", n.shl_wrapped( 34 ).abs( ) / 7, std.refl.hasmember( n, "pow" ), std.refl.hasmember( n, "as_signed" ), std.refl.hasmember( word, "as_signed" ), std.refl.hasmember( word, "abs" ), std.refl.hasmember( 1.5, "pow" ) )
+	const next_one = 65u32.next_power_of_two( )
+	std.io.dumpln( " ", next_one, UInt32.Max.try_next_power_of_two( ), UInt128.Max.count_zeros( ), 0u32.next_power_of_two( ), 1u8.next_power_of_two( ) )
 	' Worked out while compiling
 	const five = 2.pow( 3 ) - 3
-	const twenty_four = Int8( -7 ).div_euclid( 2 ).unsigned_abs( ) * 6
-	std.io.println( "{} {} {}", five, twenty_four, Int8( 4 ).as_exact_unsigned( ) = UInt8( 4 ) )
+	const twenty_four = -7i8.div_euclid( 2 ).unsigned_abs( ) * 6
+	std.io.dumpln( " ", five, twenty_four, 4i8.as_exact_unsigned( ) = 4u8 )
 	return 0
 endfunction

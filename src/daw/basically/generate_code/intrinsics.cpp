@@ -957,11 +957,11 @@ namespace daw::basically::ast {
 		/// The start of a task's block: the error it threw, whose tag is 0 for
 		/// none, and its result.  The callable is after them
 		[[nodiscard]] llvm::StructType *task_outcome( compile::generate_code_state &state, check::TypePtr result ) {
-			return llvm::StructType::get( state.ctx, { state.error_type( ), state.llvm_type( result ) } );
+			return llvm::StructType::get( state.ctx, { state.error_type( state.error_payload( ) ), state.llvm_type( result ) } );
 		}
 
 		/// The function the runtime library calls for a task.  Its second argument
-		/// says what to do, see operation in runtime/basically_tasks.cpp
+		/// says what to do, see __RunCallable in lib/std/task_runtime.bas
 		[[nodiscard]] llvm::Function *task_entry( compile::generate_code_state &state,
 		                                          ASTNodeStatementFunctionUser const &adapter,
 		                                          llvm::StructType *block_type ) {
@@ -1052,33 +1052,42 @@ namespace daw::basically::ast {
 			return fn;
 		}
 
-		/// Moves the callable into a new task, which is not started yet
-		void generate_task_new( compile::generate_code_state &state, ASTNodeStatementFunction const &f ) {
-			auto &b = state.builder;
-			auto const &param = *f.params[0];
-			auto const &adapter = *static_cast<ASTNodeStatementFunctionUser const *>( param.callback_adapter );
-			auto const &ci = state.class_info( param.checked_type );
-			auto *from = state.storage.at( &param );
-			auto const callable = ci.maybe->checked_type;
+		/// The layout of the block of a task that runs the adapter's callable: the
+		/// error and result, then the callable
+		[[nodiscard]] llvm::StructType *task_block( compile::generate_code_state &state,
+		                                            ASTNodeStatementFunctionUser const &adapter,
+		                                            check::TypePtr callable ) {
 			auto *block_type = llvm::StructType::get(
-			  state.ctx, { state.error_type( ), state.llvm_type( adapter.checked_result_type ),
+			  state.ctx, { state.error_type( state.error_payload( ) ), state.llvm_type( adapter.checked_result_type ),
 			               state.llvm_type( callable ) } );
 			auto const *outcome = state.module->getDataLayout( ).getStructLayout(
 			  task_outcome( state, adapter.checked_result_type ) );
 			daw_fail_if( state.module->getDataLayout( ).getStructLayout( block_type )->getElementOffset( 1 ) !=
 			               outcome->getElementOffset( 1 ),
 			             "Unexpected layout of a task" );
-			auto *ptr = b.getPtrTy( );
-			auto *i64 = b.getInt64Ty( );
-			auto make = state.module->getOrInsertFunction( "basically_task_new",
-			                                               llvm::FunctionType::get( ptr, { ptr, i64, i64 }, false ) );
-			auto find = state.module->getOrInsertFunction( "basically_task_block",
-			                                               llvm::FunctionType::get( ptr, { ptr }, false ) );
-			auto const &layout = state.module->getDataLayout( );
-			auto *task = b.CreateCall( make, { task_entry( state, adapter, block_type ),
-			                                   b.getInt64( layout.getTypeAllocSize( block_type ).getFixedValue( ) ),
-			                                   b.getInt64( layout.getABITypeAlign( block_type ).value( ) ) } );
-			auto *block = b.CreateCall( find, { task } );
+			return block_type;
+		}
+
+		/// task_layout gives the entry of a task for the callable, and the size and
+		/// alignment of its block.  task_move_in moves the callable into a block
+		void generate_task_new( compile::generate_code_state &state, ASTNodeStatementFunction const &f, bool lays_out ) {
+			auto &b = state.builder;
+			auto const &param = *f.params[0];
+			auto const &adapter = *static_cast<ASTNodeStatementFunctionUser const *>( param.callback_adapter );
+			auto const &ci = state.class_info( param.checked_type );
+			auto *from = state.storage.at( &param );
+			auto const callable = ci.maybe->checked_type;
+			auto *block_type = task_block( state, adapter, callable );
+			if( lays_out ) {
+				auto const &layout = state.module->getDataLayout( );
+				b.CreateStore( b.getInt64( layout.getTypeAllocSize( block_type ).getFixedValue( ) ),
+				               state.storage.at( f.params[1].get( ) ) );
+				b.CreateStore( b.getInt64( layout.getABITypeAlign( block_type ).value( ) ),
+				               state.storage.at( f.params[2].get( ) ) );
+				b.CreateRet( task_entry( state, adapter, block_type ) );
+				return;
+			}
+			auto *block = b.CreateLoad( b.getPtrTy( ), state.storage.at( f.params[1].get( ) ) );
 			auto *object = b.CreateStructGEP( block_type, block, 2 );
 			auto *value = state.member_address( from, ci.maybe );
 			if( check::is_object( callable ) ) {
@@ -1087,26 +1096,15 @@ namespace daw::basically::ast {
 				b.CreateStore( b.CreateLoad( state.llvm_type( callable ), value ), object );
 			}
 			b.CreateStore( b.getFalse( ), state.member_address( from, ci.present ) );
-			b.CreateRet( task );
+			b.CreateRetVoid( );
 		}
 
-		/// Waits for a task, frees it, and gives its result or throws its error
+		/// Takes the result of a finished task out of its block, or throws its
+		/// error.  The task is freed by the caller
 		void generate_task_take( compile::generate_code_state &state, ASTNodeStatementFunctionUser const &f ) {
 			auto &b = state.builder;
-			auto const &param = *f.params[0];
-			auto const &ci = state.class_info( param.checked_type );
-			auto *place = state.member_address( state.storage.at( &param ), ci.members[0] );
 			auto const t = f.checked_result_type;
-			auto *ptr = b.getPtrTy( );
-			auto runtime = [&]( char const *name, llvm::Type *result ) {
-				return state.module->getOrInsertFunction( name, llvm::FunctionType::get( result, { ptr }, false ) );
-			};
-			auto *task = b.CreateLoad( ptr, place, "task" );
-			// The Task's destructor then has nothing to do
-			b.CreateStore( llvm::ConstantPointerNull::get( ptr ), place );
-			b.CreateCall( runtime( "basically_task_wait", b.getVoidTy( ) ), { task } );
-			auto *block = b.CreateCall( runtime( "basically_task_block", ptr ), { task } );
-			auto free_task = runtime( "basically_task_free", b.getVoidTy( ) );
+			auto *block = b.CreateLoad( b.getPtrTy( ), state.storage.at( f.params[1].get( ) ), "block" );
 			auto *outcome = task_outcome( state, t );
 			if( state.can_throw( f ) ) {
 				auto *func = b.GetInsertBlock( )->getParent( );
@@ -1117,8 +1115,7 @@ namespace daw::basically::ast {
 				                ok );
 				b.SetInsertPoint( failed );
 				b.CreateMemCpy( state.current_error_slot( ), llvm::Align( 8 ), error, llvm::Align( 8 ),
-				                llvm::ConstantExpr::getSizeOf( state.error_type( ) ) );
-				b.CreateCall( free_task, { task } );
+				                llvm::ConstantExpr::getSizeOf( state.error_type( state.error_payload( f ) ) ) );
 				state.give_error( );
 				b.SetInsertPoint( ok );
 			}
@@ -1127,13 +1124,102 @@ namespace daw::basically::ast {
 				if( state.passes_result( f ) ) {
 					state.move_object( t, state.current_sret, value );
 				}
-				b.CreateCall( free_task, { task } );
 				state.give_result( nullptr );
 			} else {
 				auto *result = b.CreateLoad( state.llvm_type( t ), value );
-				b.CreateCall( free_task, { task } );
 				state.give_result( result );
 			}
+		}
+
+		/// Whether a channel keeps a T in its slots.  A larger one, one that needs
+		/// more alignment, or one whose move can copy what it captures, is on the
+		/// heap, and the slot holds where it is.  As for errors
+		[[nodiscard]] bool is_inline_message( compile::generate_code_state &state, check::TypePtr t ) {
+			auto const size = state.module->getDataLayout( ).getTypeAllocSize( state.llvm_type( t ) ).getFixedValue( );
+			return size <= 256U and state.type_align( t ) <= 16U and not state.holds_captures( t );
+		}
+
+		/// Moves a value of any type, so that src is not destroyed
+		void move_value( compile::generate_code_state &state, check::TypePtr t, llvm::Value *dest, llvm::Value *src ) {
+			if( check::is_object( t ) ) {
+				state.move_object( t, dest, src );
+			} else {
+				state.builder.CreateStore( state.builder.CreateLoad( state.llvm_type( t ), src ), dest );
+			}
+		}
+
+		/// The parts of a channel operation that depend on the type of its values.
+		/// A value goes in from, and comes out to, a __Maybe, which says whether it
+		/// is there, so that it is destroyed exactly when it is.  The runtime copies
+		/// a slot from, or to, what channel_offer and channel_slot give: the value,
+		/// or for one that is on the heap, where it is, which is kept in box
+		void generate_channel( compile::generate_code_state &state, ASTNodeStatementFunction const &f,
+		                       std::string_view name ) {
+			auto &b = state.builder;
+			auto *ptr = b.getPtrTy( );
+			auto const &held_param = *f.params[0];
+			auto const &ci = state.class_info( held_param.checked_type );
+			auto const t = ci.maybe->checked_type;
+			auto const inline_value = is_inline_message( state, t );
+			auto const size = state.module->getDataLayout( ).getTypeAllocSize( state.llvm_type( t ) ).getFixedValue( );
+			if( name == "channel_layout" ) {
+				auto const pointer = state.module->getDataLayout( ).getPointerSize( );
+				// An empty type still takes a slot
+				b.CreateStore( b.getInt64( inline_value ? std::max<std::uint64_t>( size, 1 ) : pointer ),
+				               state.storage.at( f.params[1].get( ) ) );
+				b.CreateStore( b.getInt64( inline_value ? state.type_align( t ) : pointer ),
+				               state.storage.at( f.params[2].get( ) ) );
+				b.CreateRetVoid( );
+				return;
+			}
+			auto *held = state.storage.at( &held_param );
+			auto *box = state.storage.at( f.params[1].get( ) );
+			auto *value = state.member_address( held, ci.maybe );
+			auto *present = state.member_address( held, ci.present );
+			if( name == "channel_offer" or name == "channel_slot" ) {
+				if( not inline_value ) {
+					if( name == "channel_offer" ) {
+						auto *made = state.capture_storage( t );
+						move_value( state, t, made, value );
+						b.CreateStore( made, box );
+					}
+					b.CreateRet( box );
+				} else if( size == 0 ) {
+					// Box, which is not used otherwise, is the byte that is copied
+					b.CreateStore( llvm::ConstantPointerNull::get( ptr ), box );
+					b.CreateRet( box );
+				} else {
+					b.CreateRet( value );
+				}
+				return;
+			}
+			bool const sends = name == "channel_offered";
+			auto *done = b.CreateTrunc( b.CreateLoad( state.llvm_type( f.params[2]->checked_type ),
+			                                          state.storage.at( f.params[2].get( ) ) ),
+			                            b.getInt1Ty( ) );
+			auto *func = b.GetInsertBlock( )->getParent( );
+			auto *moved = llvm::BasicBlock::Create( state.ctx, "moved", func );
+			auto *kept = llvm::BasicBlock::Create( state.ctx, "kept", func );
+			auto *end = llvm::BasicBlock::Create( state.ctx, "end", func );
+			b.CreateCondBr( done, moved, kept );
+			b.SetInsertPoint( moved );
+			if( not sends and not inline_value ) {
+				auto *taken = b.CreateLoad( ptr, box );
+				move_value( state, t, value, taken );
+				state.free_boxed( taken );
+			}
+			// A value that was sent is the channel's
+			b.CreateStore( b.getInt1( not sends ), present );
+			b.CreateBr( end );
+			b.SetInsertPoint( kept );
+			if( sends and not inline_value ) {
+				auto *made = b.CreateLoad( ptr, box );
+				move_value( state, t, value, made );
+				state.free_boxed( made );
+			}
+			b.CreateBr( end );
+			b.SetInsertPoint( end );
+			b.CreateRetVoid( );
 		}
 
 	} // namespace
@@ -1146,11 +1232,25 @@ namespace daw::basically::ast {
 		auto &b = state.builder;
 		std::string_view const name = f.intrinsic;
 		if( state.evaluating and ( name == "write_line" or name == "write_units" or name == "syscall" or
-		                           name == "asm" or name == "array_address" or name == "task_new" or
-		                           name == "task_take" ) ) {
-			state.forbidden( name == "task_new" or name == "task_take" ? std::string( "it uses a task" )
+		                           name == "asm" or name == "array_address" or name.starts_with( "task_" ) or name == "global_slot" or name == "tls_slot" or
+		                           name.starts_with( "channel_" ) ) ) {
+			// Refusing the words here also keeps thread local storage, which the
+			// JIT may not have, out of what it is given
+			state.forbidden( name.starts_with( "channel_" ) ? std::string( "it uses a channel" )
+			                 : name.starts_with( "task_" ) ? std::string( "it uses a task" )
 			                 : name == "syscall" ? std::string( "it makes a system call" )
 			                 : name == "asm"   ? std::string( "it runs assembly" )
+			                 : name == "global_slot" and f.name.starts_with( "__Runtime" )
+			                   ? std::string( "it uses a task" )
+			                 // The standard library's caches say what they are for
+			                 : name == "global_slot" and f.name.starts_with( "__Leap" )
+			                   ? std::string( "it uses leap seconds" )
+			                 : name == "global_slot" and f.name.starts_with( "__Signal" )
+			                   ? std::string( "it uses signals" )
+			                 : name == "global_slot" and f.name.starts_with( "__Zone" )
+			                   ? std::string( "it uses a time zone" )
+			                 : name == "global_slot" or name == "tls_slot"
+			                   ? std::string( "it uses a global" )
 			                 : name == "array_address"
 			                   ? std::string( "it takes the address of an array" )
 			                   : std::string( "it writes to standard output or error" ) );
@@ -1295,7 +1395,8 @@ namespace daw::basically::ast {
 		if( generate_math( state, f, func ) ) {
 			return;
 		}
-		if( name.starts_with( "llvm." ) or name == "target_has" or name == "shuffle" or
+		if( name.starts_with( "llvm." ) or name.starts_with( "atomic_" ) or name == "target_has" or
+		    name == "shuffle" or
 		    name == "compile_read_file" or name == "assert" or name == "ensure" ) {
 			// Their calls are made where they are used, so this is never called
 			b.CreateIntrinsic( llvm::Intrinsic::trap, { } );
@@ -1314,6 +1415,26 @@ namespace daw::basically::ast {
 			b.CreateRet( b.CreatePtrToInt( state.array_data( t, values ), b.getInt64Ty( ) ) );
 			return;
 		}
+		if( name == "global_slot" or name == "tls_slot" ) {
+			// A word of this declaration's own, which starts as null
+			auto const per_thread = name == "tls_slot";
+			auto *word = new llvm::GlobalVariable(
+			  *state.module, b.getPtrTy( ), false, llvm::GlobalValue::InternalLinkage,
+			  llvm::ConstantPointerNull::get( b.getPtrTy( ) ), func.getName( ) + ".word", nullptr,
+			  per_thread ? llvm::GlobalValue::GeneralDynamicTLSModel : llvm::GlobalValue::NotThreadLocal );
+			b.CreateRet( per_thread ? b.CreateThreadLocalAddress( word ) : static_cast<llvm::Value *>( word ) );
+			return;
+		}
+		if( name == "is_program" ) {
+			b.CreateRet( llvm::ConstantInt::get( func.getReturnType( ), state.prog->main ? 1 : 0 ) );
+			return;
+		}
+		if( name == "call_task_entry" ) {
+			auto *type = llvm::FunctionType::get( b.getVoidTy( ), { b.getPtrTy( ), b.getInt32Ty( ) }, false );
+			b.CreateCall( type, func.getArg( 0 ), { func.getArg( 1 ), func.getArg( 2 ) } );
+			b.CreateRetVoid( );
+			return;
+		}
 		if( name == "handle_address" ) {
 			b.CreateRet( b.CreatePtrToInt( func.getArg( 0 ), b.getInt64Ty( ) ) );
 			return;
@@ -1322,12 +1443,16 @@ namespace daw::basically::ast {
 			b.CreateRet( b.CreateIntToPtr( func.getArg( 0 ), b.getPtrTy( ) ) );
 			return;
 		}
-		if( name == "task_new" ) {
-			generate_task_new( state, f );
+		if( name == "task_layout" or name == "task_move_in" ) {
+			generate_task_new( state, f, name == "task_layout" );
 			return;
 		}
 		if( name == "task_take" ) {
 			generate_task_take( state, dynamic_cast<ASTNodeStatementFunctionUser const &>( f ) );
+			return;
+		}
+		if( name.starts_with( "channel_" ) ) {
+			generate_channel( state, f, name );
 			return;
 		}
 		if( name == "has_boxed" ) {
@@ -1453,6 +1578,30 @@ namespace daw::basically::ast {
 				b.CreateStore( b.CreateSub( count, n ), count_slot );
 			}
 			b.CreateRetVoid( );
+			return;
+		}
+		if( name == "move_to_handle" ) {
+			// The parameter is owned and is not destroyed here, so this moves it
+			auto const t = f.params[1]->checked_type;
+			auto *at = b.CreateLoad( b.getPtrTy( ), state.storage.at( f.params[0].get( ) ), "at" );
+			auto *value = state.storage.at( f.params[1].get( ) );
+			if( check::is_object( t ) ) {
+				state.move_object( t, at, value );
+			} else {
+				b.CreateStore( b.CreateLoad( state.llvm_type( t ), value ), at );
+			}
+			b.CreateRetVoid( );
+			return;
+		}
+		if( name == "move_from_handle" ) {
+			auto const t = f.checked_result_type;
+			auto *at = b.CreateLoad( b.getPtrTy( ), state.storage.at( f.params[0].get( ) ), "at" );
+			if( check::is_object( t ) ) {
+				state.move_object( t, state.current_sret, at );
+				b.CreateRetVoid( );
+			} else {
+				b.CreateRet( b.CreateLoad( state.llvm_type( t ), at ) );
+			}
 			return;
 		}
 		if( name == "take_value" ) {

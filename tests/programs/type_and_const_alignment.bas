@@ -5,7 +5,7 @@ class CacheLine layout c align( 64 )
 	var value as Int64
 
 	function CacheLine( )
-		tag = 0 as UInt8
+		tag = 0u8
 		value = 0
 	endfunction
 
@@ -26,8 +26,8 @@ class MemberAligned layout c
 	var c as UInt8
 
 	function MemberAligned( )
-		a = 1 as UInt8
-		c = 2 as UInt8
+		a = 1u8
+		c = 2u8
 	endfunction
 endclass
 
@@ -35,12 +35,12 @@ class GenericAligned( of N as Int64 const ) layout c align( N )
 	var x as UInt8
 
 	function GenericAligned( )
-		x = 7 as UInt8
+		x = 7u8
 	endfunction
 endclass
 
 const aligned_table align( 64 ) = { 10, 20, 30, 40 } as Int64[const 4]
-const aligned_obj align( 128 ) = CacheLine( 5 as UInt8, 99 )
+const aligned_obj align( 128 ) = CacheLine( 5u8, 99 )
 
 unsafe function Main( ) as Int32
 	if std.refl.alignof( CacheLine ) <> 64 then
@@ -71,7 +71,7 @@ unsafe function Main( ) as Int32
 	endif
 
 	' Stack local of over-aligned class and fixed array of it
-	var cl = CacheLine( 3 as UInt8, 42 )
+	var cl = CacheLine( 3u8, 42 )
 	var cl_arr as CacheLine[const 1]
 	cl_arr[0] = cl
 	if std.sys.address( std.sys.handle_of( cl_arr ) ) % 64 <> 0 then

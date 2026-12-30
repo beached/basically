@@ -39,6 +39,12 @@ function __is_float( T as Type const ) as Boolean
 	return T is Float32 or T is Float64
 endfunction
 
+' Whether a < alone does not order two Ts: a floating point number can be NaN,
+' and the < of vectors compares each lane
+function __is_lanewise_ordered( T as Type const ) as Boolean
+	return __is_float( T ) or std.refl.valid( std.simd.lanes( std.refl.value( T ) ) )
+endfunction
+
 function __is_integer( T as Type const ) as Boolean
 	return __is_plain( T ) and std.refl.valid( std.refl.value( T ) & std.refl.value( T ) )
 endfunction
@@ -61,7 +67,7 @@ function __Found( index as Int64 ) as Optional( of Int64 )
 	return std.some( index )
 endfunction
 
-unsafe function __array_find( values, value, start as Int64 = 0 ) as Optional( of Int64 ) where __can_find( std.refl.typeof( value ) )
+unsafe function __array_find( readonly values, readonly value, start as Int64 = 0 ) as Optional( of Int64 ) where __can_find( std.refl.typeof( value ) )
 	Pre( start >= 0, "start {} out of range for size {}", start, values.size( ) )
 	if __is_unit( std.refl.elementtype( std.refl.typeof( values ) ) ) then
 		return __Found( __FindUnit( std.sys.handle_of( values ), values.size( ), __IsUnit( value as UInt8 ), start ) )
@@ -75,16 +81,16 @@ unsafe function __array_find( values, value, start as Int64 = 0 ) as Optional( o
 	endif
 endfunction
 
-unsafe function __array_find_text( values, text as String, start as Int64 = 0 ) as Optional( of Int64 )
+unsafe function __array_find_text( readonly values, readonly text as String, start as Int64 = 0 ) as Optional( of Int64 )
 	Pre( start >= 0, "start {} out of range for size {}", start, values.size( ) )
 	return __Found( __FindText( std.sys.handle_of( values ), values.size( ), text.__FirstUnit( ), text.__UnitCount( ), start ) )
 endfunction
 
-unsafe function __array_contains_text( values, text as String ) as Boolean
+unsafe function __array_contains_text( readonly values, readonly text as String ) as Boolean
 	return __FindText( std.sys.handle_of( values ), values.size( ), text.__FirstUnit( ), text.__UnitCount( ), 0 ) >= 0
 endfunction
 
-unsafe function __array_find_any( values, wanted, start as Int64 = 0 ) as Optional( of Int64 ) where __can_find( std.refl.elementtype( std.refl.typeof( values ) ) )
+unsafe function __array_find_any( readonly values, readonly wanted, start as Int64 = 0 ) as Optional( of Int64 ) where __can_find( std.refl.elementtype( std.refl.typeof( values ) ) )
 	Pre( start >= 0, "start {} out of range for size {}", start, values.size( ) )
 	if __is_unit( std.refl.elementtype( std.refl.typeof( values ) ) ) then
 		return __Found( __FindUnit( std.sys.handle_of( values ), values.size( ), __IsAnyUnit( std.sys.handle_of( wanted ), wanted.size( ) ), start ) )
@@ -100,7 +106,7 @@ unsafe function __array_find_any( values, wanted, start as Int64 = 0 ) as Option
 	endif
 endfunction
 
-unsafe function __array_find_any_text( values, wanted as String, start as Int64 = 0 ) as Optional( of Int64 )
+unsafe function __array_find_any_text( readonly values, readonly wanted as String, start as Int64 = 0 ) as Optional( of Int64 )
 	Pre( start >= 0, "start {} out of range for size {}", start, values.size( ) )
 	var from = wanted.__FirstUnit( )
 	var count = wanted.__UnitCount( )
@@ -113,7 +119,7 @@ unsafe function __array_find_any_text( values, wanted as String, start as Int64 
 	return __Found( __FindUnit( std.sys.handle_of( values ), values.size( ), __IsAnyUnit( from, count ), start ) )
 endfunction
 
-unsafe function __array_matches_at( values, index as Int64, other ) as Boolean where __can_find( std.refl.elementtype( std.refl.typeof( values ) ) )
+unsafe function __array_matches_at( readonly values, index as Int64, readonly other ) as Boolean where __can_find( std.refl.elementtype( std.refl.typeof( values ) ) )
 	Pre( index >= 0 and index <= values.size( ), "index {} out of range for size {}", index, values.size( ) )
 	if other.size( ) > values.size( ) - index then
 		return false
@@ -130,13 +136,13 @@ unsafe function __array_matches_at( values, index as Int64, other ) as Boolean w
 	endif
 endfunction
 
-unsafe function __array_matches_at_text( values, index as Int64, text as String ) as Boolean
+unsafe function __array_matches_at_text( readonly values, index as Int64, readonly text as String ) as Boolean
 	Pre( index >= 0 and index <= values.size( ), "index {} out of range for size {}", index, values.size( ) )
 	var count = text.__UnitCount( )
 	return count <= values.size( ) - index and __SameUnits( std.sys.offset( std.sys.handle_of( values ), index ), text.__FirstUnit( ), count )
 endfunction
 
-function __array_find_if( of F )( values, test as F, start as Int64 = 0 ) as Optional( of Int64 ) where __tests( F, std.refl.elementtype( std.refl.typeof( values ) ) )
+function __array_find_if( of F )( readonly values, test as F, start as Int64 = 0 ) as Optional( of Int64 ) where __tests( F, std.refl.elementtype( std.refl.typeof( values ) ) )
 	Pre( start >= 0, "start {} out of range for size {}", start, values.size( ) )
 	for i = start to const values.size( )
 		if test( values[i] ) then
@@ -146,7 +152,7 @@ function __array_find_if( of F )( values, test as F, start as Int64 = 0 ) as Opt
 	return Optional( of Int64 )( )
 endfunction
 
-unsafe function __array_contains( values, value ) as Boolean where __can_find( std.refl.typeof( value ) )
+unsafe function __array_contains( readonly values, readonly value ) as Boolean where __can_find( std.refl.typeof( value ) )
 	if __is_unit( std.refl.elementtype( std.refl.typeof( values ) ) ) then
 		return __FindUnit( std.sys.handle_of( values ), values.size( ), __IsUnit( value as UInt8 ), 0 ) >= 0
 	else
@@ -159,7 +165,7 @@ unsafe function __array_contains( values, value ) as Boolean where __can_find( s
 	endif
 endfunction
 
-function __array_contains_if( of F )( values, test as F ) as Boolean where __tests( F, std.refl.elementtype( std.refl.typeof( values ) ) )
+function __array_contains_if( of F )( readonly values, test as F ) as Boolean where __tests( F, std.refl.elementtype( std.refl.typeof( values ) ) )
 	foreach element in values
 		if test( element ) then
 			return true
@@ -169,7 +175,7 @@ function __array_contains_if( of F )( values, test as F ) as Boolean where __tes
 endfunction
 
 ' The order of sort( ): <, with every NaN after the numbers
-function __sorts_before( of T )( a as T, b as T ) as Boolean
+function __sorts_before( of T )( readonly a as T, readonly b as T ) as Boolean
 	if __is_float( T ) then
 		' As a < b or ( b <> b and a = a ), but as one test and one that nearly
 		' always gives the same, which the CPU guesses
@@ -182,7 +188,7 @@ endfunction
 ' The items in order, those that are equal in the order they were.  Whatever
 ' before gives, the result has each item once.  are_values is whether before
 ' compares the items themselves, and not what they are the indices of
-function __merge_sorted( of T, F )( items as T[], before as F, are_values as Boolean const ) as T[]
+function __merge_sorted( of T, F )( readonly items as T[], before as F, are_values as Boolean const ) as T[]
 	var from = items
 	var into = items
 	var size = from.size( )
@@ -302,7 +308,7 @@ function __array_unstable_sort( values mutable ) where __has_less( std.refl.elem
 endfunction
 
 ' Elements only change places, so all are there when before throws
-function __array_unstable_sort_by( of F )( values mutable, before as F ) where __orders( F, std.refl.elementtype( std.refl.typeof( values ) ) )
+function __array_unstable_sort_by( of F )( values mutable, readonly before as F ) where __orders( F, std.refl.elementtype( std.refl.typeof( values ) ) )
 	var limit = 0
 	var size = values.size( )
 	while size > 0
@@ -375,7 +381,7 @@ function __quick_sort( of F )( values mutable, first as Int64, last as Int64, li
 	next
 endfunction
 
-function __heap_sort( of F )( values mutable, first as Int64, last as Int64, before as F )
+function __heap_sort( of F )( values mutable, first as Int64, last as Int64, readonly before as F )
 	var size = last - first
 	for root = size / 2 - 1 to -1 step -1
 		__sift_down( values, first, root, size, before )
@@ -403,13 +409,13 @@ endfunction
 
 namespace std
 	' An Optional that has the value
-	function some( of T )( value as T ) as Optional( of T )
+	function some( of T )( readonly value as T ) as Optional( of T )
 		Post( Result.has_value( ) )
 		return Optional( of T )( value )
 	endfunction
 
 	' The same, on the heap
-	function box( of T )( value as T ) as std.Box( of T )
+	function box( of T )( readonly value as T ) as std.Box( of T )
 		return std.Box( of T )( value )
 	endfunction
 endnamespace
@@ -466,11 +472,11 @@ namespace std.simd
 		return result
 	endfunction
 
-	function compress_bits( values, selection as UInt64 ) as UInt64 where std.refl.valid( std.simd.bits( values ) )
+	function compress_bits( readonly values, selection as UInt64 ) as UInt64 where std.refl.valid( std.simd.bits( values ) )
 		return std.simd.compress_bits( std.simd.bits( values ), selection )
 	endfunction
 
-	function compress_bits( values, selection ) as UInt64 where std.refl.valid( std.simd.bits( values ) ) and std.refl.valid( std.simd.bits( selection ) )
+	function compress_bits( readonly values, readonly selection ) as UInt64 where std.refl.valid( std.simd.bits( values ) ) and std.refl.valid( std.simd.bits( selection ) )
 		return std.simd.compress_bits( std.simd.bits( values ), std.simd.bits( selection ) )
 	endfunction
 

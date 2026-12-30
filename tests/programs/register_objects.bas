@@ -87,10 +87,10 @@ function Main( ) as Int32
 	var s2 = p.Sum( )
 
 	var c = Color( )
-	c.r = 1 as UInt8
-	c.g = 2 as UInt8
-	c.b = 3 as UInt8
-	c.a = 9 as UInt8
+	c.r = 1u8
+	c.g = 2u8
+	c.b = 3u8
+	c.a = 9u8
 	var cs = SumColor( c )
 
 	var b = Big( )
@@ -103,6 +103,6 @@ function Main( ) as Int32
 	g.id = 100
 	var gs = ReadGuard( g )
 
-	std.io.println( "{} {} {} {} {} {} {} {}", r1, r2, s1, s2 + 8, cs, bs, gs * 2, gs )
+	std.io.dumpln( " ", r1, r2, s1, s2 + 8, cs, bs, gs * 2, gs )
 	return 0
 endfunction

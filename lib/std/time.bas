@@ -1,13 +1,170 @@
 ' import std.time: lengths of time, clocks, times, and waiting.  The design is
 ' that of C++'s std::chrono, which came from Howard Hinnant's date library
 
-declare function __TimeNow lib "basically_runtime" alias "basically_time_now" ( ) as Int64
-declare function __SystemTimeNow lib "basically_runtime" alias "basically_system_time_now" ( ) as Int64
-declare function __LeapSecondsAt lib "basically_runtime" alias "basically_leap_seconds_at" ( time as Int64 ) as Int64
-declare function __LeapSecondsOfUtc lib "basically_runtime" alias "basically_leap_seconds_of_utc" ( time as Int64, is_leap as Int64 mutable ) as Int64
-declare function __LeapSecondAt lib "basically_runtime" alias "basically_leap_second_at" ( index as Int64, time as Int64 mutable ) as Int64
+import std.task_runtime
+
+unsafe function __TimeNow( ) as Int64 where std.target.os = "linux"
+	return std.platform.linux.monotonic_nanos( )
+endfunction
+
+unsafe function __TimeNow( ) as Int64 where std.target.os = "macos"
+	return std.platform.macos.monotonic_nanos( )
+endfunction
+
+unsafe function __TimeNow( ) as Int64 where std.target.os = "windows"
+	return std.platform.windows.monotonic_nanos( )
+endfunction
+
+unsafe function __SystemTimeNow( ) as Int64 where std.target.os = "linux"
+	return std.platform.linux.realtime_nanos( )
+endfunction
+
+unsafe function __SystemTimeNow( ) as Int64 where std.target.os = "windows"
+	return std.platform.windows.realtime_nanos( )
+endfunction
+
+' The others are POSIX systems whose CLOCK_REALTIME is that of macOS
+unsafe function __SystemTimeNow( ) as Int64 where std.target.os <> "linux" and std.target.os <> "windows"
+	return std.platform.macos.realtime_nanos( )
+endfunction
+
+' The leap seconds that UtcClock counts: those announced when this was written,
+' and later ones that the system's leap-seconds.list has.  They are read once,
+' and kept until the program ends
+declare function __LeapList intrinsic "global_slot" ( ) as Handle
+
+class __LeapTable
+	' When each is, in seconds since 1970 without leap seconds: just before it
+	var times = { 78796800, 94694400, 126230400, 157766400, 189302400, 220924800, 252460800, 283996800, 315532800, 362793600, 394329600, 425865600, 489024000, 567993600, 631152000, 662688000, 709948800, 741484800, 773020800, 820454400, 867715200, 915148800, 1136073600, 1230768000, 1341100800, 1435708800, 1483228800 } as Int64[]
+	' 1, or -1 for a second that is left out, which has never been
+	var values as Int64[]
+
+	function __LeapTable( )
+		for n = 0 to times.size( )
+			values.append( 1 )
+		next
+	endfunction
+
+	' Adds the later ones of a file whose lines have seconds since 1900, and
+	' how far TAI is ahead from then on
+	unsafe function __Read( file as std.io.File mutable )
+		var ahead = 0
+		while not file.at_end( )
+			var line = file.read_line( ).code_units( )
+			var at = 0
+			while at < line.size( ) and ( line[at] = 32 as Char8 or line[at] = 9 as Char8 )
+				at = at + 1
+			wend
+			var time = 0
+			var first = std.numeric.from_chars( line, time, at )
+			if not first.ok( ) then
+				continue
+			endif
+			at = at + first.count
+			while at < line.size( ) and ( line[at] = 32 as Char8 or line[at] = 9 as Char8 )
+				at = at + 1
+			wend
+			var now_ahead = 0
+			if not std.numeric.from_chars( line, now_ahead, at ).ok( ) then
+				continue
+			endif
+			' From 1900 to 1970
+			time = time - 2208988800
+			var value = now_ahead - ahead
+			ahead = now_ahead
+			if time > times[times.size( ) - 1] and ( value = 1 or value = -1 ) then
+				times.append( time )
+				values.append( value )
+			endif
+		wend
+	endfunction
+endclass
+
+unsafe function __LoadLeaps( ) as __LeapTable
+	var result = __LeapTable( )
+	var directories = { "/usr/share/zoneinfo", "/usr/lib/zoneinfo", "/usr/share/lib/zoneinfo" }
+	var chosen = ""
+	if std.platform.posix.environment( "TZDIR", chosen ) then
+		directories.insert( 0, chosen )
+	endif
+	foreach directory in directories
+		try
+			var file = std.io.File( directory + "/leap-seconds.list", "r" )
+			try
+				result.__Read( file )
+			catch( e as ErrorType )
+				' What was read before stays
+				_ = e
+			endtry
+			break
+		catch( e as ErrorType )
+			_ = e
+		endtry
+	next
+	return result
+endfunction
+
+' Where the table is
+unsafe function __Leaps( ) as Handle
+	var head = __LeapList( )
+	var first = __ListFirst( head )
+	if is_null( first ) then
+		var node = __ListNode( __LoadLeaps( ) )
+		if not __ListPush( head, node, first ) then
+			' Another thread read them first
+			__ListDiscard( __LeapTable, node )
+		endif
+	endif
+	return __ListValue( __ListFirst( head ) )
+endfunction
+
+' How many leap seconds there were at a time that does not count them
+unsafe function __LeapSecondsAt( time as Int64 ) as Int64
+	var leaps = __BorrowAt( __LeapTable, __Leaps( ), 1 )
+	var result = 0
+	for n = 0 to leaps[0].times.size( )
+		if time < leaps[0].times[n] then
+			break
+		endif
+		result = result + leaps[0].values[n]
+	next
+	return result
+endfunction
+
+' The same for a time that counts them.  is_leap is 1 during a leap second,
+' which is then one of them, and otherwise 0
+unsafe function __LeapSecondsOfUtc( time as Int64, is_leap as Int64 mutable ) as Int64
+	var leaps = __BorrowAt( __LeapTable, __Leaps( ), 1 )
+	var result = 0
+	is_leap = 0
+	for n = 0 to leaps[0].times.size( )
+		var value = leaps[0].values[n]
+		var start = leaps[0].times[n] + result
+		if value < 0 then
+			start = start + value
+		endif
+		if time < start then
+			break
+		endif
+		result = result + value
+		is_leap = 0
+		if value > 0 and time = start then
+			is_leap = 1
+		endif
+	next
+	return result
+endfunction
+
+' The leap second at an index: what it adds, or 0 past the last
+unsafe function __LeapSecondAt( index as Int64, time as Int64 mutable ) as Int64
+	var leaps = __BorrowAt( __LeapTable, __Leaps( ), 1 )
+	if index < 0 or index >= leaps[0].times.size( ) then
+		return 0
+	endif
+	time = leaps[0].times[index]
+	return leaps[0].values[index]
+endfunction
 ' Part of tasks, as other tasks can use the thread of one that sleeps
-declare function __TokenSleep lib "basically_runtime" alias "basically_token_sleep" ( token as Handle, duration as Int64 )
 
 ' Whether every length of time in units of P, counted with an R, can be counted
 ' with a Rep in units of Period
@@ -52,7 +209,7 @@ function __CastWithin( of R, P )( time as std.time.BasicDuration( of R, P ), T a
 endfunction
 
 ' Nothing, in the largest unit that both are a whole number of
-function __CommonTime( of R1, P1, R2, P2 )( lhs as std.time.BasicDuration( of R1, P1 ), rhs as std.time.BasicDuration( of R2, P2 ) ) as std.time.BasicDuration( of std.refl.typeof( std.refl.value( R1 ) + std.refl.value( R2 ) ), std.Ratio( of std.math.gcd( P1.Num, P2.Num ), std.math.lcm( P1.Den, P2.Den ) ) ) where std.refl.valid( std.refl.value( R1 ) + std.refl.value( R2 ) )
+function __CommonTime( of R1, P1, R2, P2 )( readonly lhs as std.time.BasicDuration( of R1, P1 ), readonly rhs as std.time.BasicDuration( of R2, P2 ) ) as std.time.BasicDuration( of std.refl.typeof( std.refl.value( R1 ) + std.refl.value( R2 ) ), std.Ratio( of std.math.gcd( P1.Num, P2.Num ), std.math.lcm( P1.Den, P2.Den ) ) ) where std.refl.valid( std.refl.value( R1 ) + std.refl.value( R2 ) )
 	var result as std.time.BasicDuration( of std.refl.typeof( std.refl.value( R1 ) + std.refl.value( R2 ) ), std.Ratio( of std.math.gcd( P1.Num, P2.Num ), std.math.lcm( P1.Den, P2.Den ) ) )
 	return result
 endfunction
@@ -60,7 +217,7 @@ endfunction
 ' A length of time counted so that it can be compared to one counted with a U:
 ' itself, or when one of them is floating point or unsigned and the other is
 ' not, with a type for both
-function __LikeTime( of R, P )( time as std.time.BasicDuration( of R, P ), U as Type const ) as std.time.BasicDuration( of R, P ) where std.refl.valid( std.refl.value( R ) + std.refl.value( U ) )
+function __LikeTime( of R, P )( readonly time as std.time.BasicDuration( of R, P ), U as Type const ) as std.time.BasicDuration( of R, P ) where std.refl.valid( std.refl.value( R ) + std.refl.value( U ) )
 	return time
 endfunction
 
@@ -200,7 +357,7 @@ endfunction
 ' value with zeros, or fill, before it up to width.  std.format would do, but
 ' each of its formats is checked while compiling, which is slow for as many as
 ' there are here
-function __Digits( value as Int64, width as Int64, fill as String = "0" ) as String
+function __Digits( value as Int64, width as Int64, readonly fill as String = "0" ) as String
 	var text = value as String
 	var result = ""
 	for n = text.size( ) to width
@@ -315,7 +472,7 @@ function __WeekdayName( weekday as Int64 ) as String
 endfunction
 
 ' Its first three letters
-function __ShortName( name as String ) as String
+function __ShortName( readonly name as String ) as String
 	return String( name.code_units( ).slice( 0, 3 ) )
 endfunction
 
@@ -399,7 +556,7 @@ class __TimeFields
 endclass
 
 ' A pattern that is known to be one, with each % and its letter replaced
-function __ShowTime( fields as __TimeFields mutable, pattern as String ) as String
+function __ShowTime( fields as __TimeFields mutable, readonly pattern as String ) as String
 	var units = pattern.code_units( )
 	var result = ""
 	var at = 0
@@ -573,7 +730,7 @@ function __ShowPart( fields as __TimeFields mutable, letter as Int64, modified a
 	return "%"
 endfunction
 
-function __ShownIsoYear( fields as __TimeFields ) as Int64
+function __ShownIsoYear( readonly fields as __TimeFields ) as Int64
 	if not fields.has_days then
 		precondition_violation( "time has no date" )
 	endif
@@ -581,7 +738,7 @@ function __ShownIsoYear( fields as __TimeFields ) as Int64
 endfunction
 
 ' Checks a pattern, then shows fields with it
-function __FormatTime( fields as __TimeFields mutable, letters as String, pattern as String ) as String
+function __FormatTime( fields as __TimeFields mutable, readonly letters as String, readonly pattern as String ) as String
 	var problem = std.__PatternProblem( pattern, letters, false )
 	if problem <> "" then
 		precondition_violation( problem )
@@ -750,7 +907,7 @@ function __ResolveYear( century as Int64, short as Int64, year as Int64 mutable 
 endfunction
 
 ' A unit of a Char8[] or Byte[] as a number, or -1 past the end
-function __UnitOf( units, at as Int64 ) as Int64
+function __UnitOf( readonly units, at as Int64 ) as Int64
 	if at >= units.size( ) then
 		return -1
 	endif
@@ -766,7 +923,7 @@ function __IsSpace( unit as Int64 ) as Boolean
 endfunction
 
 ' Reads a number of 1 to width digits, counting a sign when there can be one
-function __ReadDigits( units, at as Int64 mutable, width as Int64, signed as Boolean, value as Int64 mutable ) as Boolean
+function __ReadDigits( readonly units, at as Int64 mutable, width as Int64, signed as Boolean, value as Int64 mutable ) as Boolean
 	var left = width
 	var negative = false
 	if signed and left > 0 and ( __UnitOf( units, at ) = 45 or __UnitOf( units, at ) = 43 ) then
@@ -794,7 +951,7 @@ function __ReadDigits( units, at as Int64 mutable, width as Int64, signed as Boo
 endfunction
 
 ' Reads a number for a part, which is low to high, and agrees with any before it
-function __ReadPart( units, at as Int64 mutable, width as Int64, signed as Boolean, low as Int64, high as Int64, part as Int64 mutable ) as Boolean
+function __ReadPart( readonly units, at as Int64 mutable, width as Int64, signed as Boolean, low as Int64, high as Int64, part as Int64 mutable ) as Boolean
 	var value = 0
 	if not __ReadDigits( units, at, width, signed, value ) or value < low or value > high then
 		return false
@@ -810,7 +967,7 @@ function __SetPart( part as Int64 mutable, value as Int64 ) as Boolean
 endfunction
 
 ' Whether name, or as much of it as count says, is next, in any case
-function __NextIs( units, at as Int64, name as String, count as Int64 ) as Boolean
+function __NextIs( readonly units, at as Int64, readonly name as String, count as Int64 ) as Boolean
 	var letters = name.code_units( )
 	for n = 0 to count
 		var unit = __UnitOf( units, at + n )
@@ -829,7 +986,7 @@ function __NextIs( units, at as Int64, name as String, count as Int64 ) as Boole
 endfunction
 
 ' Reads a name, or its first three letters
-function __ReadName( units, at as Int64 mutable, name as String ) as Boolean
+function __ReadName( readonly units, at as Int64 mutable, readonly name as String ) as Boolean
 	var size = name.size( )
 	if __NextIs( units, at, name, size ) then
 		at = at + size
@@ -844,7 +1001,7 @@ endfunction
 
 ' Reads the digits of a fraction of a second, at most count and at least 1.
 ' Those past 18 are not used
-function __ReadFraction( units, at as Int64 mutable, count as Int64, fraction as Int64 mutable ) as Boolean
+function __ReadFraction( readonly units, at as Int64 mutable, count as Int64, fraction as Int64 mutable ) as Boolean
 	if not __IsDigit( __UnitOf( units, at ) ) then
 		return false
 	endif
@@ -862,7 +1019,7 @@ endfunction
 
 ' Reads what pattern, which is known to be one, says.  decimals is how many the
 ' seconds can have
-function __ReadTime( units, at as Int64 mutable, pattern as String, decimals as Int64, parsed as __ParsedTime mutable ) as Boolean
+function __ReadTime( readonly units, at as Int64 mutable, readonly pattern as String, decimals as Int64, parsed as __ParsedTime mutable ) as Boolean
 	var letters = pattern.code_units( )
 	var n = 0
 	while n < letters.size( )
@@ -904,7 +1061,7 @@ function __WidthOr( width as Int64, usual as Int64 ) as Int64
 	return width
 endfunction
 
-function __ReadLetter( units, at as Int64 mutable, letter as Int64, width as Int64, modified as Boolean, decimals as Int64, parsed as __ParsedTime mutable ) as Boolean
+function __ReadLetter( readonly units, at as Int64 mutable, letter as Int64, width as Int64, modified as Boolean, decimals as Int64, parsed as __ParsedTime mutable ) as Boolean
 	var two = __WidthOr( width, 2 )
 	switch letter
 	case 97, 65  ' a A
@@ -1027,7 +1184,7 @@ function __ReadLetter( units, at as Int64 mutable, letter as Int64, width as Int
 endfunction
 
 ' Reads +hh or +hhmm, or with a colon +h, +hh, +h:mm or +hh:mm
-function __ReadOffset( units, at as Int64 mutable, colon as Boolean, offset as Int64 mutable ) as Boolean
+function __ReadOffset( readonly units, at as Int64 mutable, colon as Boolean, offset as Int64 mutable ) as Boolean
 	var sign = __UnitOf( units, at )
 	if sign <> 43 and sign <> 45 then
 		return false
@@ -1060,7 +1217,7 @@ function __ReadOffset( units, at as Int64 mutable, colon as Boolean, offset as I
 endfunction
 
 ' Reads a number of exactly two digits
-function __ReadTwo( units, at as Int64 mutable, value as Int64 mutable ) as Boolean
+function __ReadTwo( readonly units, at as Int64 mutable, value as Int64 mutable ) as Boolean
 	if at + 2 > units.size( ) then
 		return false
 	endif
@@ -1075,7 +1232,7 @@ function __ReadTwo( units, at as Int64 mutable, value as Int64 mutable ) as Bool
 endfunction
 
 ' Reads unit when it is next
-function __Skip( units, at as Int64 mutable, unit as Int64 ) as Boolean
+function __Skip( readonly units, at as Int64 mutable, unit as Int64 ) as Boolean
 	if __UnitOf( units, at ) <> unit then
 		return false
 	endif
@@ -1085,7 +1242,7 @@ endfunction
 
 ' Reads all of units as an ISO 8601 date, or date and time, either both with
 ' separators or both without
-function __ReadIso( units, parsed as __ParsedTime mutable ) as Boolean
+function __ReadIso( readonly units, parsed as __ParsedTime mutable ) as Boolean
 	var date_end = 0
 	while date_end < units.size( ) and __UnitOf( units, date_end ) <> 84
 		date_end = date_end + 1
@@ -1226,7 +1383,7 @@ function __ClockLetters( Clock as Type const ) as String
 endfunction
 
 ' Checks a pattern to read with, while compiling when it is known then
-function __CheckPattern( pattern as String ) as Boolean
+function __CheckPattern( readonly pattern as String ) as Boolean
 	var problem = std.__PatternProblem( pattern, "*", true )
 	if problem <> "" then
 		std.compile_error( "The pattern \"" + pattern + "\" of std.time.parse: " + problem )
@@ -1244,11 +1401,11 @@ namespace std.time
 		function BasicDuration( )
 		endfunction
 
-		function BasicDuration( count as Rep )
+		function BasicDuration( readonly count as Rep )
 			units = count
 		endfunction
 
-		function BasicDuration( of R, P )( other as std.time.BasicDuration( of R, P ) ) where __LosesNothing( R, P, Rep, Period )
+		function BasicDuration( of R, P )( readonly other as std.time.BasicDuration( of R, P ) ) where __LosesNothing( R, P, Rep, Period )
 			units = __CastTime( other, std.time.BasicDuration( of Rep, Period ) ).count( )
 		endfunction
 
@@ -1319,7 +1476,7 @@ namespace std.time
 		endoperator
 
 		' As a pattern of % and letters says, such as %H:%M:%S
-		function format( pattern as String ) as String
+		function format( readonly pattern as String ) as String
 			var fields = __TimeFields( )
 			std.time.HhMmSs( of std.time.BasicDuration( of Rep, Period ) )( self ).__Fill( fields )
 			fields.count = abs( ).count( ) as String
@@ -1335,7 +1492,7 @@ namespace std.time
 		endfunction
 
 		' Becomes the time that was read.  false when there is none
-		function __Take( parsed as __ParsedTime ) as Boolean
+		function __Take( readonly parsed as __ParsedTime ) as Boolean
 			var since = parsed.seconds( )
 			if parsed.day_of_year <> __not_read then
 				since = since + parsed.day_of_year * 86400
@@ -1403,7 +1560,7 @@ namespace std.time
 		function BasicTimePoint( )
 		endfunction
 
-		function BasicTimePoint( time_since_epoch as D )
+		function BasicTimePoint( readonly time_since_epoch as D )
 			since = time_since_epoch
 		endfunction
 
@@ -1451,7 +1608,7 @@ namespace std.time
 		endoperator
 
 		' As a pattern of % and letters says, such as %Y-%m-%d %H:%M
-		function format( pattern as String ) as String where __HasDate( Clock )
+		function format( readonly pattern as String ) as String where __HasDate( Clock )
 			var fields = __TimeFields( )
 			__Fill( fields )
 			return __FormatTime( fields, __ClockLetters( Clock ), pattern )
@@ -1493,7 +1650,7 @@ namespace std.time
 
 		' Becomes the time that was read, in UTC unless it is a LocalClock's.  false when
 		' there is no date
-		function __Take( parsed as __ParsedTime ) as Boolean
+		function __Take( readonly parsed as __ParsedTime ) as Boolean
 			if __ClockLetters( Clock ) = "" or parsed.days = __not_read then
 				return false
 			endif
@@ -1696,7 +1853,7 @@ namespace std.time
 		return Clock is std.time.SystemClock or std.time.__has_to_sys( Clock ) or std.time.__has_only_epoch( Clock )
 	endfunction
 
-	function __to_sys( of Clock, D )( time as std.time.BasicTimePoint( of Clock, D ) ) as std.refl.typeof( Clock( ).to_sys( std.refl.value( std.time.BasicTimePoint( of Clock, D ) ) ) ) where std.time.__has_to_sys( Clock )
+	function __to_sys( of Clock, D )( readonly time as std.time.BasicTimePoint( of Clock, D ) ) as std.refl.typeof( Clock( ).to_sys( std.refl.value( std.time.BasicTimePoint( of Clock, D ) ) ) ) where std.time.__has_to_sys( Clock )
 		return Clock( ).to_sys( time )
 	endfunction
 
@@ -1704,11 +1861,11 @@ namespace std.time
 		return Clock.epoch + time.time_since_epoch( )
 	endfunction
 
-	function __from_sys( of D )( time as std.time.BasicTimePoint( of std.time.SystemClock, D ), Clock as Type const ) as std.refl.typeof( Clock( ).from_sys( std.refl.value( std.time.BasicTimePoint( of std.time.SystemClock, D ) ) ) ) where std.time.__has_to_sys( Clock )
+	function __from_sys( of D )( readonly time as std.time.BasicTimePoint( of std.time.SystemClock, D ), Clock as Type const ) as std.refl.typeof( Clock( ).from_sys( std.refl.value( std.time.BasicTimePoint( of std.time.SystemClock, D ) ) ) ) where std.time.__has_to_sys( Clock )
 		return Clock( ).from_sys( time )
 	endfunction
 
-	function __from_sys( of D )( time as std.time.BasicTimePoint( of std.time.SystemClock, D ), Clock as Type const ) as std.time.BasicTimePoint( of Clock, std.refl.typeof( std.refl.value( std.time.BasicTimePoint( of std.time.SystemClock, D ) ) - Clock.epoch ) ) where std.time.__has_only_epoch( Clock )
+	function __from_sys( of D )( readonly time as std.time.BasicTimePoint( of std.time.SystemClock, D ), Clock as Type const ) as std.time.BasicTimePoint( of Clock, std.refl.typeof( std.refl.value( std.time.BasicTimePoint( of std.time.SystemClock, D ) ) - Clock.epoch ) ) where std.time.__has_only_epoch( Clock )
 		return std.time.BasicTimePoint( of Clock, std.refl.typeof( time - Clock.epoch ) )( time - Clock.epoch )
 	endfunction
 
@@ -1716,32 +1873,32 @@ namespace std.time
 	' to_utc( ) and from_utc( ), as a class of the program's own can.  One that is
 	' always as far from the SystemClock needs only a const epoch: when its times
 	' are 0, as a time of the SystemClock
-	function clock_cast( of Clock, D )( time as std.time.BasicTimePoint( of Clock, D ), Dest as Type const ) as std.time.BasicTimePoint( of Clock, D ) where Clock is Dest
+	function clock_cast( of Clock, D )( readonly time as std.time.BasicTimePoint( of Clock, D ), Dest as Type const ) as std.time.BasicTimePoint( of Clock, D ) where Clock is Dest
 		return time
 	endfunction
 
-	function clock_cast( of D )( time as std.time.BasicTimePoint( of std.time.SystemClock, D ), Dest as Type const ) as std.refl.typeof( std.time.__from_sys( std.refl.value( std.time.BasicTimePoint( of std.time.SystemClock, D ) ), Dest ) ) where not Dest is std.time.SystemClock and std.time.__has_sys( Dest )
+	function clock_cast( of D )( readonly time as std.time.BasicTimePoint( of std.time.SystemClock, D ), Dest as Type const ) as std.refl.typeof( std.time.__from_sys( std.refl.value( std.time.BasicTimePoint( of std.time.SystemClock, D ) ), Dest ) ) where not Dest is std.time.SystemClock and std.time.__has_sys( Dest )
 		return std.time.__from_sys( time, Dest )
 	endfunction
 
-	function clock_cast( of D )( time as std.time.BasicTimePoint( of std.time.SystemClock, D ), Dest as Type const ) as std.refl.typeof( Dest( ).from_utc( std.time.UtcClock( ).from_sys( std.refl.value( std.time.BasicTimePoint( of std.time.SystemClock, D ) ) ) ) ) where not std.time.__has_sys( Dest ) and std.time.__has_utc( Dest )
+	function clock_cast( of D )( readonly time as std.time.BasicTimePoint( of std.time.SystemClock, D ), Dest as Type const ) as std.refl.typeof( Dest( ).from_utc( std.time.UtcClock( ).from_sys( std.refl.value( std.time.BasicTimePoint( of std.time.SystemClock, D ) ) ) ) ) where not std.time.__has_sys( Dest ) and std.time.__has_utc( Dest )
 		return Dest( ).from_utc( std.time.UtcClock( ).from_sys( time ) )
 	endfunction
 
-	function clock_cast( of D )( time as std.time.BasicTimePoint( of std.time.UtcClock, D ), Dest as Type const ) as std.refl.typeof( Dest( ).from_utc( std.refl.value( std.time.BasicTimePoint( of std.time.UtcClock, D ) ) ) ) where not Dest is std.time.UtcClock and std.time.__has_utc( Dest )
+	function clock_cast( of D )( readonly time as std.time.BasicTimePoint( of std.time.UtcClock, D ), Dest as Type const ) as std.refl.typeof( Dest( ).from_utc( std.refl.value( std.time.BasicTimePoint( of std.time.UtcClock, D ) ) ) ) where not Dest is std.time.UtcClock and std.time.__has_utc( Dest )
 		return Dest( ).from_utc( time )
 	endfunction
 
-	function clock_cast( of D )( time as std.time.BasicTimePoint( of std.time.UtcClock, D ), Dest as Type const ) as std.refl.typeof( std.time.clock_cast( std.time.UtcClock( ).to_sys( std.refl.value( std.time.BasicTimePoint( of std.time.UtcClock, D ) ) ), Dest ) ) where not std.time.__has_utc( Dest ) and std.time.__has_sys( Dest )
+	function clock_cast( of D )( readonly time as std.time.BasicTimePoint( of std.time.UtcClock, D ), Dest as Type const ) as std.refl.typeof( std.time.clock_cast( std.time.UtcClock( ).to_sys( std.refl.value( std.time.BasicTimePoint( of std.time.UtcClock, D ) ) ), Dest ) ) where not std.time.__has_utc( Dest ) and std.time.__has_sys( Dest )
 		return std.time.clock_cast( std.time.__to_sys( time ), Dest )
 	endfunction
 
 	' From the other clocks, by way of the SystemClock when both know it
-	function clock_cast( of Clock, D )( time as std.time.BasicTimePoint( of Clock, D ), Dest as Type const ) as std.refl.typeof( std.time.clock_cast( std.time.__to_sys( std.refl.value( std.time.BasicTimePoint( of Clock, D ) ) ), Dest ) ) where not Clock is Dest and not Clock is std.time.SystemClock and not Clock is std.time.UtcClock and std.time.__has_sys( Clock ) and ( std.time.__has_sys( Dest ) or std.time.__has_utc( Dest ) )
+	function clock_cast( of Clock, D )( readonly time as std.time.BasicTimePoint( of Clock, D ), Dest as Type const ) as std.refl.typeof( std.time.clock_cast( std.time.__to_sys( std.refl.value( std.time.BasicTimePoint( of Clock, D ) ) ), Dest ) ) where not Clock is Dest and not Clock is std.time.SystemClock and not Clock is std.time.UtcClock and std.time.__has_sys( Clock ) and ( std.time.__has_sys( Dest ) or std.time.__has_utc( Dest ) )
 		return std.time.clock_cast( std.time.__to_sys( time ), Dest )
 	endfunction
 
-	function clock_cast( of Clock, D )( time as std.time.BasicTimePoint( of Clock, D ), Dest as Type const ) as std.refl.typeof( std.time.clock_cast( Clock( ).to_utc( std.refl.value( std.time.BasicTimePoint( of Clock, D ) ) ), Dest ) ) where not Clock is Dest and not Clock is std.time.SystemClock and not Clock is std.time.UtcClock and not std.time.__has_sys( Clock ) and std.time.__has_utc( Clock ) and ( std.time.__has_sys( Dest ) or std.time.__has_utc( Dest ) )
+	function clock_cast( of Clock, D )( readonly time as std.time.BasicTimePoint( of Clock, D ), Dest as Type const ) as std.refl.typeof( std.time.clock_cast( Clock( ).to_utc( std.refl.value( std.time.BasicTimePoint( of Clock, D ) ) ), Dest ) ) where not Clock is Dest and not Clock is std.time.SystemClock and not Clock is std.time.UtcClock and not std.time.__has_sys( Clock ) and std.time.__has_utc( Clock ) and ( std.time.__has_sys( Dest ) or std.time.__has_utc( Dest ) )
 		return std.time.clock_cast( Clock( ).to_utc( time ), Dest )
 	endfunction
 
@@ -1763,7 +1920,7 @@ namespace std.time
 		function HhMmSs( )
 		endfunction
 
-		function HhMmSs( time as D )
+		function HhMmSs( readonly time as D )
 			whole = time
 		endfunction
 
@@ -1830,7 +1987,7 @@ namespace std.time
 		endfunction
 
 		' As a pattern of % and letters says, such as %H:%M
-		function format( pattern as String ) as String
+		function format( readonly pattern as String ) as String
 			var fields = __TimeFields( )
 			__Fill( fields )
 			return __FormatTime( fields, __letters, pattern )
@@ -1842,7 +1999,7 @@ namespace std.time
 			return __DecimalsOf( D.Rep, D.Period )
 		endfunction
 
-		function __Take( parsed as __ParsedTime ) as Boolean
+		function __Take( readonly parsed as __ParsedTime ) as Boolean
 			return whole.__Take( parsed )
 		endfunction
 
@@ -1861,7 +2018,7 @@ namespace std.time
 	endclass
 
 	' The part of a time since an epoch that is after the start of its day
-	function __TimeOfDay( of D )( since as D, days as std.time.Days ) as std.time.HhMmSs( of std.refl.typeof( std.refl.value( D ) - std.refl.value( D ) ) )
+	function __TimeOfDay( of D )( readonly since as D, readonly days as std.time.Days ) as std.time.HhMmSs( of std.refl.typeof( std.refl.value( D ) - std.refl.value( D ) ) )
 		alias Part = std.refl.typeof( std.refl.value( D ) - std.refl.value( D ) )
 		alias Same = std.time.BasicDuration( of D.Rep, D.Period )
 		if days.count( ) < 0 then
@@ -1883,7 +2040,7 @@ namespace std.time
 		function ParseResult( )
 		endfunction
 
-		function ParseResult( parsed as Boolean, count as Int64, offset as Int64, zone as String )
+		function ParseResult( parsed as Boolean, count as Int64, offset as Int64, readonly zone as String )
 			self.parsed = parsed
 			units = count
 			if offset <> __not_read then
@@ -1915,7 +2072,7 @@ namespace std.time
 	' Reads a date or time that starts at start, as pattern says, into value, which
 	' is only changed when the result is ok( ).  Text after what the pattern says
 	' is left: count( ) tells how much was read
-	function parse( units, pattern as String const, value mutable, start as Int64 = 0 ) as std.time.ParseResult where std.refl.valid( value.__Decimals( ) ) and std.refl.valid( units[0] as UInt8 )
+	function parse( readonly units, pattern as String const, value mutable, start as Int64 = 0 ) as std.time.ParseResult where std.refl.valid( value.__Decimals( ) ) and std.refl.valid( units[0] as UInt8 )
 		if std.refl.can_evaluate( pattern ) then
 			const checked = __CheckPattern( pattern )
 		else
@@ -1943,7 +2100,7 @@ namespace std.time
 	endfunction
 
 	' start and the count are in Chars
-	function parse( text as String, pattern as String const, value mutable, start as Int64 = 0 ) as std.time.ParseResult where std.refl.valid( value.__Decimals( ) )
+	function parse( readonly text as String, pattern as String const, value mutable, start as Int64 = 0 ) as std.time.ParseResult where std.refl.valid( value.__Decimals( ) )
 		var units = text.code_units( )
 		if units.size( ) = text.size( ) then
 			return std.time.parse( units, pattern, value, start )
@@ -1965,7 +2122,7 @@ namespace std.time
 	' Reads all of the text as an ISO 8601 date, or date and time, into value,
 	' which is only changed when the result is ok( ): 2024-02-29,
 	' 2024-02-29T12:34:56.789Z, 20240229T1234+0100
-	function parse_iso8601( units, value mutable ) as std.time.ParseResult where std.refl.valid( value.__Decimals( ) ) and std.refl.valid( units[0] as UInt8 )
+	function parse_iso8601( readonly units, value mutable ) as std.time.ParseResult where std.refl.valid( value.__Decimals( ) ) and std.refl.valid( units[0] as UInt8 )
 		var parsed = __ParsedTime( )
 		if not __ReadIso( units, parsed ) or not value.__Take( parsed ) then
 			return std.time.ParseResult( )
@@ -1973,7 +2130,7 @@ namespace std.time
 		return std.time.ParseResult( true, units.size( ), parsed.offset, "" )
 	endfunction
 
-	function parse_iso8601( text as String, value mutable ) as std.time.ParseResult where std.refl.valid( value.__Decimals( ) )
+	function parse_iso8601( readonly text as String, value mutable ) as std.time.ParseResult where std.refl.valid( value.__Decimals( ) )
 		return std.time.parse_iso8601( text.code_units( ), value )
 	endfunction
 
@@ -2031,15 +2188,15 @@ operator /( of R1, P1, R2, P2 )( lhs as std.time.BasicDuration( of R1, P1 ), rhs
 	return lhs.cast( Common ).count( ) / rhs.cast( Common ).count( )
 endoperator
 
-operator *( of R, P )( lhs as std.time.BasicDuration( of R, P ), rhs as R ) precedence 3 as std.time.BasicDuration( of R, P )
+operator *( of R, P )( lhs as std.time.BasicDuration( of R, P ), readonly rhs as R ) precedence 3 as std.time.BasicDuration( of R, P )
 	return std.time.BasicDuration( of R, P )( lhs.count( ) * rhs )
 endoperator
 
-operator *( of R, P )( lhs as R, rhs as std.time.BasicDuration( of R, P ) ) precedence 3 as std.time.BasicDuration( of R, P )
+operator *( of R, P )( readonly lhs as R, rhs as std.time.BasicDuration( of R, P ) ) precedence 3 as std.time.BasicDuration( of R, P )
 	return std.time.BasicDuration( of R, P )( lhs * rhs.count( ) )
 endoperator
 
-operator /( of R, P )( lhs as std.time.BasicDuration( of R, P ), rhs as R ) precedence 3 as std.time.BasicDuration( of R, P )
+operator /( of R, P )( lhs as std.time.BasicDuration( of R, P ), readonly rhs as R ) precedence 3 as std.time.BasicDuration( of R, P )
 	return std.time.BasicDuration( of R, P )( lhs.count( ) / rhs )
 endoperator
 
@@ -2082,15 +2239,15 @@ operator -( of C, D, E )( lhs as std.time.BasicTimePoint( of C, D ), rhs as std.
 	return lhs.time_since_epoch( ) - rhs.time_since_epoch( )
 endoperator
 
-operator +( of C, D, R, P )( lhs as std.time.BasicTimePoint( of C, D ), rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.time.BasicTimePoint( of C, std.refl.typeof( __CommonTime( std.refl.value( D ), std.time.BasicDuration( of R, P )( ) ) ) ) where std.refl.valid( __CommonTime( std.refl.value( D ), std.time.BasicDuration( of R, P )( ) ) )
+operator +( of C, D, R, P )( lhs as std.time.BasicTimePoint( of C, D ), readonly rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.time.BasicTimePoint( of C, std.refl.typeof( __CommonTime( std.refl.value( D ), std.time.BasicDuration( of R, P )( ) ) ) ) where std.refl.valid( __CommonTime( std.refl.value( D ), std.time.BasicDuration( of R, P )( ) ) )
 	return std.time.BasicTimePoint( of C, std.refl.typeof( __CommonTime( std.refl.value( D ), std.time.BasicDuration( of R, P )( ) ) ) )( lhs.time_since_epoch( ) + rhs )
 endoperator
 
-operator -( of C, D, R, P )( lhs as std.time.BasicTimePoint( of C, D ), rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.time.BasicTimePoint( of C, std.refl.typeof( __CommonTime( std.refl.value( D ), std.time.BasicDuration( of R, P )( ) ) ) ) where std.refl.valid( __CommonTime( std.refl.value( D ), std.time.BasicDuration( of R, P )( ) ) )
+operator -( of C, D, R, P )( lhs as std.time.BasicTimePoint( of C, D ), readonly rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.time.BasicTimePoint( of C, std.refl.typeof( __CommonTime( std.refl.value( D ), std.time.BasicDuration( of R, P )( ) ) ) ) where std.refl.valid( __CommonTime( std.refl.value( D ), std.time.BasicDuration( of R, P )( ) ) )
 	return std.time.BasicTimePoint( of C, std.refl.typeof( __CommonTime( std.refl.value( D ), std.time.BasicDuration( of R, P )( ) ) ) )( lhs.time_since_epoch( ) - rhs )
 endoperator
 
-operator +( of C, D, R, P )( lhs as std.time.BasicDuration( of R, P ), rhs as std.time.BasicTimePoint( of C, D ) ) precedence 4 as std.time.BasicTimePoint( of C, std.refl.typeof( __CommonTime( std.refl.value( D ), std.time.BasicDuration( of R, P )( ) ) ) ) where std.refl.valid( __CommonTime( std.refl.value( D ), std.time.BasicDuration( of R, P )( ) ) )
+operator +( of C, D, R, P )( readonly lhs as std.time.BasicDuration( of R, P ), readonly rhs as std.time.BasicTimePoint( of C, D ) ) precedence 4 as std.time.BasicTimePoint( of C, std.refl.typeof( __CommonTime( std.refl.value( D ), std.time.BasicDuration( of R, P )( ) ) ) ) where std.refl.valid( __CommonTime( std.refl.value( D ), std.time.BasicDuration( of R, P )( ) ) )
 	return rhs + lhs
 endoperator
 

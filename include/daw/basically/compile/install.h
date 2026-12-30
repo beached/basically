@@ -14,15 +14,11 @@
 namespace daw::basically::compile {
 	/// Where the files that come with the compiler are
 	struct installation {
-		/// The directories of the shared utf8proc and runtime libraries
+		/// The directories of the shared utf8proc library
 		std::vector<std::string> shared_dirs{ };
-		/// The static ones
+		/// The static one
 		std::string static_utf8proc{ };
-		std::string static_runtime{ };
-		/// What the static runtime library is linked with, such as -lstdc++ or -lc++
-		std::string cxx_library{ };
-		/// The prelude's source, for errors and debuggers.  The compiler has its
-		/// own copy
+		/// The directory of the prelude's source.  lib/std is in std beside it
 		std::string prelude{ };
 		/// The directory of the libraries that any program can import
 		std::string libraries{ };

@@ -60,9 +60,9 @@ endfunction
 
 ' The pack's arguments widen to its type
 function Small( ) as Int64
-	var a = 1 as Int8
-	var b = 2 as Int16
-	var c = 3 as Int32
+	var a = 1i8
+	var b = 2i16
+	var c = 3i32
 	return Sum( a, b, c, 4 )
 endfunction
 
@@ -156,13 +156,13 @@ class Log
 endclass
 
 function Main( ) as Int32
-	std.io.println( "{} {} {}", Sum( 1, 2, 3 ), Sum( ), Count( 1, "x", 2.5 ) )
+	std.io.dumpln( " ", Sum( 1, 2, 3 ), Sum( ), Count( 1, "x", 2.5 ) )
 	std.io.println( Labelled( { "x", "y", "z", "w" }, 1, "two", 3.5, true ) )
 	std.io.println( "[{}] {}", Describe( ), Count( ) )
 	std.io.println( Listed( 1, 2, 3 ) )
 	std.io.println( Small( ) as String )
 	std.io.println( "{}", Pairs( "1", "a" ) )
-	std.io.println( Pass( 1 as Int32, "Hello", 1.1 ) )
+	std.io.println( Pass( 1i32, "Hello", 1.1 ) )
 	std.io.println( PassOn( 1, "Hello", 1.5, 200 ) )
 	std.io.println( Outer( -7, "chain", 2.25, 255 ) )
 	std.io.println( UntilStop( 1, "skip", 2.5, "stop", 3 ) )

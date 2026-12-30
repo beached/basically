@@ -9,6 +9,7 @@
 #pragma once
 
 #include "ast_node_expression_value.h"
+#include "daw/basically/numeric_suffix.h"
 
 #include <daw/daw_cxmath.h>
 #include <daw/daw_unique_ptr.h>
@@ -17,8 +18,7 @@
 
 namespace daw::basically::ast {
 	struct ASTNodeExpressionValueInteger : ASTNodeExpressionValue {
-		/// True when the literal was written with a u/U suffix
-		bool explicit_unsigned = false;
+		NumericSuffix suffix = NumericSuffix::None;
 
 		explicit ASTNodeExpressionValueInteger( ) = default;
 		explicit constexpr ASTNodeExpressionValueInteger(
@@ -33,6 +33,14 @@ namespace daw::basically::ast {
 		[[nodiscard]] constexpr ValueType value_type( ) const noexcept override {
 			return ValueType::Integer;
 		}
+
+	protected:
+		/// A copy of this literal keeps its suffix
+		template<typename Node>
+		[[nodiscard]] daw::unique_ptr<ASTNode> with_suffix( daw::unique_ptr<Node> copy ) const {
+			copy->suffix = suffix;
+			return copy;
+		}
 	};
 
 	using ASTNodeExpressionValueIntegerPtr =
@@ -42,7 +50,7 @@ namespace daw::basically::ast {
 		std::int8_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeExpressionValueInt1>( value, m_is_constant );
+			return with_suffix( daw::make_unique<ASTNodeExpressionValueInt1>( value, m_is_constant ) );
 		}
 
 		[[nodiscard]] constexpr daw::uint128_t raw_value( ) const noexcept override {
@@ -89,7 +97,7 @@ namespace daw::basically::ast {
 		std::uint8_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeExpressionValueUInt1>( value, m_is_constant );
+			return with_suffix( daw::make_unique<ASTNodeExpressionValueUInt1>( value, m_is_constant ) );
 		}
 
 		[[nodiscard]] constexpr daw::uint128_t raw_value( ) const noexcept override {
@@ -136,7 +144,7 @@ namespace daw::basically::ast {
 		std::int8_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeExpressionValueInt8>( value, m_is_constant );
+			return with_suffix( daw::make_unique<ASTNodeExpressionValueInt8>( value, m_is_constant ) );
 		}
 
 		[[nodiscard]] constexpr daw::uint128_t raw_value( ) const noexcept override {
@@ -175,7 +183,7 @@ namespace daw::basically::ast {
 		std::uint8_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeExpressionValueUInt8>( value, m_is_constant );
+			return with_suffix( daw::make_unique<ASTNodeExpressionValueUInt8>( value, m_is_constant ) );
 		}
 
 		[[nodiscard]] constexpr daw::uint128_t raw_value( ) const noexcept override {
@@ -214,7 +222,7 @@ namespace daw::basically::ast {
 		std::int16_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeExpressionValueInt16>( value, m_is_constant );
+			return with_suffix( daw::make_unique<ASTNodeExpressionValueInt16>( value, m_is_constant ) );
 		}
 
 		[[nodiscard]] constexpr daw::uint128_t raw_value( ) const noexcept override {
@@ -253,7 +261,7 @@ namespace daw::basically::ast {
 		std::uint16_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeExpressionValueUInt16>( value, m_is_constant );
+			return with_suffix( daw::make_unique<ASTNodeExpressionValueUInt16>( value, m_is_constant ) );
 		}
 
 		[[nodiscard]] constexpr daw::uint128_t raw_value( ) const noexcept override {
@@ -292,7 +300,7 @@ namespace daw::basically::ast {
 		std::int32_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeExpressionValueInt32>( value, m_is_constant );
+			return with_suffix( daw::make_unique<ASTNodeExpressionValueInt32>( value, m_is_constant ) );
 		}
 
 		[[nodiscard]] constexpr daw::uint128_t raw_value( ) const noexcept override {
@@ -331,10 +339,7 @@ namespace daw::basically::ast {
 		std::uint32_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			auto result =
-			  daw::make_unique<ASTNodeExpressionValueUInt32>( value, m_is_constant );
-			result->explicit_unsigned = explicit_unsigned;
-			return result;
+			return with_suffix( daw::make_unique<ASTNodeExpressionValueUInt32>( value, m_is_constant ) );
 		}
 
 		[[nodiscard]] constexpr daw::uint128_t raw_value( ) const noexcept override {
@@ -374,7 +379,7 @@ namespace daw::basically::ast {
 		std::int64_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeExpressionValueInt64>( value, m_is_constant );
+			return with_suffix( daw::make_unique<ASTNodeExpressionValueInt64>( value, m_is_constant ) );
 		}
 
 		[[nodiscard]] constexpr daw::uint128_t raw_value( ) const noexcept override {
@@ -414,10 +419,7 @@ namespace daw::basically::ast {
 		std::uint64_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			auto result =
-			  daw::make_unique<ASTNodeExpressionValueUInt64>( value, m_is_constant );
-			result->explicit_unsigned = explicit_unsigned;
-			return result;
+			return with_suffix( daw::make_unique<ASTNodeExpressionValueUInt64>( value, m_is_constant ) );
 		}
 
 		[[nodiscard]] constexpr daw::uint128_t raw_value( ) const noexcept override {
@@ -457,7 +459,7 @@ namespace daw::basically::ast {
 		daw::int128_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeExpressionValueInt128>( value, m_is_constant );
+			return with_suffix( daw::make_unique<ASTNodeExpressionValueInt128>( value, m_is_constant ) );
 		}
 
 		[[nodiscard]] constexpr daw::uint128_t raw_value( ) const noexcept override {
@@ -497,10 +499,7 @@ namespace daw::basically::ast {
 		daw::uint128_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			auto result =
-			  daw::make_unique<ASTNodeExpressionValueUInt128>( value, m_is_constant );
-			result->explicit_unsigned = explicit_unsigned;
-			return result;
+			return with_suffix( daw::make_unique<ASTNodeExpressionValueUInt128>( value, m_is_constant ) );
 		}
 
 		[[nodiscard]] constexpr daw::uint128_t raw_value( ) const noexcept override {

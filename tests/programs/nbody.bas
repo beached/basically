@@ -166,7 +166,7 @@ endfunction
 
 function Main(args as String[]) as Int32
     ' The number of steps, 1000 when not given
-    var n = 1000 as Int32
+    var n = 1000i32
     if args.size() > 1 then
         var parsed = std.numeric.from_chars(args[1], n)
         if not parsed.ok() or parsed.count <> args[1].size() then

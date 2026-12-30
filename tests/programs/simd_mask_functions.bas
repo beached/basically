@@ -21,11 +21,11 @@ endfunction
 function Main( ) as Int32
 	var units = "alpha, beta, gamma".code_units( )
 	var v = std.simd.UInt8x16( units, 0 )
-	std.io.println( "{} {} {}", std.simd.bits( Equal( v, 97 as UInt8 ) ) & ( 31 as UInt64 ), std.simd.any( Equal( v, 98 as UInt8 ) ), std.simd.all( Equal( v, 98 as UInt8 ) ) )
+	std.io.dumpln( " ", std.simd.bits( Equal( v, 97u8 ) ) & ( 31u64 ), std.simd.any( Equal( v, 98u8 ) ), std.simd.all( Equal( v, 98u8 ) ) )
 	var numbers = { 1, 5, 1, 7 } as Int64[]
 	var mask = std.simd.Int64x4( numbers, 0 ) = 1
 	try
-		std.io.println( "{} {}", std.simd.bits( Checked( Same( mask ), false ) ), Same( Checked( mask, false ) ) )
+		std.io.dumpln( " ", std.simd.bits( Checked( Same( mask ), false ) ), Same( Checked( mask, false ) ) )
 		std.io.println( "{}", Checked( mask, true ) )
 	catch( _ as Int64 )
 		std.io.println( "caught" )

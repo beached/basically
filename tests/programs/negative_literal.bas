@@ -3,10 +3,10 @@
 ' A minus sign before a number is part of the literal, so AS converts the
 ' negative value
 function Main( ) as Int32
-	std.io.println( "{} {} {}", -42, -1.25, -inf )
-	var a = -128 as Int8
+	std.io.dumpln( " ", -42, -1.25, -inf )
+	var a = -128i8
 	var b = -9223372036854775808
-	var c = -&H80 as Int8
+	var c = -&H80i8
 	if a as Int64 <> -128 or b + 1 <> -9223372036854775807 or c <> a then
 		return 1
 	endif

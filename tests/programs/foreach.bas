@@ -2,7 +2,7 @@
 ' FOREACH: the element acts like group[N], so assigning to it changes the
 ' group, and the size is read before each iteration
 class Counter
-	var n = Int64( 0 )
+	var n = 0i64
 
 	function Bump( )
 		n = n + 1

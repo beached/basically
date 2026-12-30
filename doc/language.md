@@ -185,6 +185,7 @@ unsafe function ProcessId( ) as Int64
   return -1
 endfunction
 ```
+* `when...then...{elsewhen...then}...{else}`...`endwhen` is decided while compiling and makes no scope.  See [When](compile-time-and-generics.md#when)
 * `switch expression`...{`case values`...BLOCK}...{`default`...BLOCK}...`endswitch`
   * `expression` can be of any type that supports `=`, including `String`
   * A `case` can list several values, `case 1, 2, 3`, or a range, `case 1 to 5`

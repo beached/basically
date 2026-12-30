@@ -125,7 +125,7 @@ namespace daw::basically::compile {
 		        debug->createAutoVariable( debug_function, name, file, line, type, true ) )
 		    : debug->createParameterVariable( debug_function, name, arg, file, line, type, true );
 		auto *expression = debug->createExpression( );
-		if( llvm::isa<llvm::Argument>( address ) ) {
+		if( llvm::isa<llvm::Argument>( address ) or llvm::isa<llvm::LoadInst>( address ) ) {
 			// A pointer the function was given, such as self or a parameter passed
 			// by pointer.  It is kept in memory, as its register is soon reused,
 			// and the variable is what it points to

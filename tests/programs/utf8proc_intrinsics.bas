@@ -13,7 +13,7 @@ endfunction
 function Graphemes( units as Char8[] ) as Int64
 	var count = 0
 	var offset = 0
-	var state = 0 as Int32
+	var state = 0i32
 	var previous as CodePoint
 	while offset < units.size( )
 		var cp as CodePoint

@@ -4,9 +4,9 @@
 ' integers
 function Bits( value )
 	if value is Float32 or value is Float64 then
-		return Int32( -1 )
+		return -1i32
 	elseif not value is Int8 then
-		var count = Int32( 0 )
+		var count = 0i32
 		var rest = value
 		while rest <> 0
 			count = count + ( rest & 1 ) as Int32
@@ -14,14 +14,14 @@ function Bits( value )
 		wend
 		return count
 	endif
-	return Int32( 8 )
+	return 8i32
 endfunction
 
 function Main( ) as Int32
-	if Bits( UInt32( 7 ) ) <> 3 or Bits( 2.5 ) <> -1 or Bits( Int8( 1 ) ) <> 8 then
+	if Bits( 7u32 ) <> 3 or Bits( 2.5 ) <> -1 or Bits( 1i8 ) <> 8 then
 		return 1
 	endif
-	var x = Int32( 1 )
+	var x = 1i32
 	if x is Int64 then
 		return 2
 	endif

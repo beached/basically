@@ -112,10 +112,10 @@ function take_number( v as Value ) as Int64
 endfunction
 
 function Main() as Int32
-	std.io.println( "{} {} {}", std.refl.isvariant( Value ), std.refl.isclass( Value ), std.refl.alternative_count( Value ) )
+	std.io.dumpln( " ", std.refl.isvariant( Value ), std.refl.isclass( Value ), std.refl.alternative_count( Value ) )
 	for i = 0 to 2
 		var v = make( i )
-		std.io.println( "{} {}", describe( v ), take_number( v ) )
+		std.io.dumpln( " ", describe( v ), take_number( v ) )
 	next
 	std.io.println( describe( build( "Text" ) ) )
 	std.io.println( describe( build( "Number" ) ) )
@@ -124,7 +124,7 @@ function Main() as Int32
 	var t = Tree.Node( {Tree.Leaf( 1 ), Tree.Node( {Tree.Leaf( 2 ), Tree.Leaf( 3 )} )} )
 	var before = t
 	t.bump()
-	std.io.println( "{} {}", t.sum(), before.sum() )
+	std.io.dumpln( " ", t.sum(), before.sum() )
 
 	var h = Holder()
 	h.value = make( 5 )
@@ -132,7 +132,7 @@ function Main() as Int32
 	h.others.append( make( 6 ) )
 	var h2 = h
 	h.value = Value.Null
-	std.io.println( "{} {} {}", describe( h.value ), describe( h2.value ), h2.others.size() )
+	std.io.dumpln( " ", describe( h.value ), describe( h2.value ), h2.others.size() )
 	switch h.others[1]
 	case Value.Text( s )
 		std.io.println( s )

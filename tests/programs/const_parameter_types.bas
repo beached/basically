@@ -10,7 +10,7 @@ function Small( ) as Int8
 endfunction
 
 function Tenth( ) as Float32
-	return 0.1 as Float32
+	return 0.1fp32
 endfunction
 
 function Most( ) as UInt64
@@ -33,7 +33,7 @@ function Show( n as UInt64 const ) as String
 	return n as String + " running"
 endfunction
 
-const size = Int32( 4 )
+const size = 4i32
 
 function Main( ) as Int32
 	std.io.println( Describe( Small( ), Tenth( ) ) )
@@ -43,6 +43,6 @@ function Main( ) as Int32
 	' Type( x ) of a constant is a constant too
 	var a as Int64[const Int64( 4 )]
 	var b as Int64[const size + 2]
-	std.io.println( "{} {}", a.size( ), b.size( ) )
+	std.io.dumpln( " ", a.size( ), b.size( ) )
 	return 0
 endfunction

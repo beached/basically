@@ -228,6 +228,9 @@ namespace daw::basically::check::detail {
 		ctx = saved;
 	}
 	void checker::ensure_checked( ASTNodeStatementFunctionUser &f ) {
+		if( unfilled_functions.contains( &f ) ) {
+			return;
+		}
 		switch( states[&f] ) {
 		case CheckState::Done:
 			return;
@@ -743,6 +746,19 @@ namespace daw::basically::check::detail {
 			}
 			return;
 		}
+		if( name == "is_program" ) {
+			fail_if( not f.params.empty( ) or f.checked_result_type != prog.types.get( "Boolean" ),
+			         describe + " takes nothing and gives a Boolean" );
+			return;
+		}
+		if( name == "call_task_entry" ) {
+			fail_if( not ast::is_system( f.file ), describe + " is only for standard libraries" );
+			fail_if( f.params.size( ) != 3 or not is_handle( f.params[0]->checked_type ) or
+			           not is_handle( f.params[1]->checked_type ) or
+			           f.params[2]->checked_type != prog.types.get( "Int32" ) or f.checked_result_type,
+			         describe + " takes two Handles and an Int32" );
+			return;
+		}
 		if( name == "handle_address" ) {
 			fail_if( f.params.size( ) != 1 or not is_handle( f.params[0]->checked_type ) or
 			           f.checked_result_type != int64,
@@ -810,7 +826,10 @@ namespace daw::basically::check::detail {
 			         describe + " takes a type, a Handle and an Int64, and gives a contiguous " +
 			           ( want_mutable ? "MutableView" : "View" ) );
 			auto const elem_t = vci->view_element_type;
-			fail_if( not elem_t or not( is_c_value( elem_t ) or is_numeric( elem_t ) or
+			// The standard library's __BorrowAt reads a value of any type that it
+			// put there, see __MoveToHandle
+			auto const borrows = not want_mutable and f.name == "__BorrowAt" and ast::is_system( f.file );
+			fail_if( not elem_t or not( borrows or is_c_value( elem_t ) or is_numeric( elem_t ) or
 			                            ( is_vector( elem_t ) and not is_mask( elem_t ) ) ),
 			         std::format( "{} needs a plain element type, not {}", describe, type_name( elem_t ) ) );
 			return;
@@ -822,23 +841,56 @@ namespace daw::basically::check::detail {
 			         describe + " takes a MUTABLE View and an Int64" );
 			return;
 		}
-		if( name == "task_new" ) {
-			auto const *ci = f.params.size( ) == 1 ? class_of( f.params[0]->checked_type ) : nullptr;
-			fail_if( not ci or not ci->maybe or not f.params[0]->is_mutable or
-			           not is_handle( f.checked_result_type ),
-			         describe + " takes a MUTABLE __Maybe that has a callable, and gives a Handle" );
-			auto const *adapter = task_adapter( ci->maybe->checked_type );
+		if( name == "task_layout" or name == "task_move_in" ) {
+			bool const lays_out = name == "task_layout";
+			auto const *held_class = not f.params.empty( ) ? class_of( f.params[0]->checked_type ) : nullptr;
+			fail_if( not held_class or not held_class->maybe or not f.params[0]->is_mutable,
+			         describe + " needs a MUTABLE __Maybe that has a callable" );
+			if( lays_out ) {
+				fail_if( f.params.size( ) != 3 or not f.params[1]->is_mutable or f.params[1]->checked_type != int64 or
+				           not f.params[2]->is_mutable or f.params[2]->checked_type != int64 or
+				           not is_handle( f.checked_result_type ),
+				         describe + " takes a MUTABLE __Maybe and two MUTABLE Int64s, and gives a Handle" );
+			} else {
+				fail_if( f.params.size( ) != 2 or not is_handle( f.params[1]->checked_type ) or f.checked_result_type,
+				         describe + " takes a MUTABLE __Maybe and a Handle" );
+			}
+			auto const *adapter = task_adapter( held_class->maybe->checked_type );
 			fail_if( not adapter->checked_result_type, describe + " needs a callable with a result" );
 			f.params[0]->callback_adapter = adapter;
 			return;
 		}
+		if( name.starts_with( "channel_" ) ) {
+			fail_if( not ast::is_system( f.file ), describe + " is only for standard libraries" );
+			auto const is_layout = name == "channel_layout";
+			fail_if( not is_layout and name != "channel_offer" and name != "channel_offered" and
+			           name != "channel_slot" and name != "channel_received",
+			         describe + " is not an intrinsic" );
+			auto const *held_class = not f.params.empty( ) ? class_of( f.params[0]->checked_type ) : nullptr;
+			fail_if( not held_class or not held_class->maybe or not f.params[0]->is_mutable, describe + " needs a MUTABLE __Maybe" );
+			auto const mutable_handle = [&]( std::size_t n ) {
+				return f.params.size( ) > n and f.params[n]->is_mutable and is_handle( f.params[n]->checked_type );
+			};
+			if( is_layout ) {
+				fail_if( f.params.size( ) != 3 or not f.params[1]->is_mutable or f.params[1]->checked_type != int64 or
+				           not f.params[2]->is_mutable or f.params[2]->checked_type != int64 or f.checked_result_type,
+				         describe + " takes a MUTABLE __Maybe and two MUTABLE Int64s" );
+			} else if( name == "channel_offer" or name == "channel_slot" ) {
+				fail_if( f.params.size( ) != 2 or not mutable_handle( 1 ) or not is_handle( f.checked_result_type ),
+				         describe + " takes a MUTABLE __Maybe and a MUTABLE Handle, and gives a Handle" );
+			} else {
+				fail_if( f.params.size( ) != 3 or not mutable_handle( 1 ) or
+				           f.params[2]->checked_type != prog.types.get( "Boolean" ) or f.checked_result_type,
+				         describe + " takes a MUTABLE __Maybe, a MUTABLE Handle and a Boolean" );
+			}
+			return;
+		}
 		if( name == "task_take" ) {
-			auto const *ci = f.params.size( ) == 1 ? class_of( f.params[0]->checked_type ) : nullptr;
-			fail_if( not ci or ci->decl->type_bindings.size( ) != 1 or ci->members.size( ) != 1 or
-			           not is_handle( ci->members[0]->checked_type ) or not f.params[0]->is_mutable or
-			           f.checked_result_type,
-			         describe + " takes a MUTABLE Task, and its result is the task's" );
-			f.checked_result_type = ci->decl->type_bindings[0].second;
+			auto const *task = f.params.size( ) == 2 ? class_of( f.params[0]->checked_type ) : nullptr;
+			fail_if( not task or task->decl->type_bindings.size( ) != 1 or not f.params[0]->is_mutable or
+			           not is_handle( f.params[1]->checked_type ) or f.checked_result_type,
+			         describe + " takes a MUTABLE Task and the block of its finished task, and its result is the task's" );
+			f.checked_result_type = task->decl->type_bindings[0].second;
 			return;
 		}
 		if( name == "swap" ) {
@@ -930,6 +982,69 @@ namespace daw::basically::check::detail {
 			         std::format( "{} gives a {}.  An LLVM intrinsic gives a number, a Boolean, a "
 			                      "vector or a Handle",
 			                      describe, type_name( f.checked_result_type ) ) );
+			return;
+		}
+		if( name == "move_to_handle" ) {
+			fail_if( not ast::is_system( f.file ), describe + " is only for standard libraries" );
+			fail_if( f.params.size( ) != 2 or not is_handle( f.params[0]->checked_type ) or
+			           f.params[1]->is_mutable or f.checked_result_type,
+			         describe + " takes a Handle and a value" );
+			return;
+		}
+		if( name == "move_from_handle" ) {
+			fail_if( not ast::is_system( f.file ), describe + " is only for standard libraries" );
+			fail_if( f.params.size( ) != 1 or not is_handle( f.params[0]->checked_type ) or
+			           not f.checked_result_type,
+			         describe + " takes a type and a Handle, and gives a value of the type" );
+			return;
+		}
+		if( name == "global_slot" or name == "tls_slot" ) {
+			fail_if( not ast::is_system( f.file ), describe + " is only for standard libraries" );
+			fail_if( not f.params.empty( ) or not f.checked_result_type or not is_handle( f.checked_result_type ),
+			         describe + " takes nothing and gives a Handle" );
+			return;
+		}
+		if( name.starts_with( "atomic_" ) ) {
+			fail_if( not ast::is_system( f.file ), describe + " is only for standard libraries" );
+			// The value's type is that of what is stored, or of the variable
+			auto const at = name.ends_with( "_at" );
+			auto const op = std::string_view( name ).substr( 7, name.size( ) - 7 - ( at ? 3 : 0 ) );
+			auto const is_load = op == "load";
+			auto const is_exchange = op.starts_with( "compare_exchange" );
+			auto const is_fetch = op.starts_with( "fetch_" );
+			fail_if( not is_load and not is_exchange and not is_fetch and op != "store" and op != "exchange",
+			         describe + " is not an intrinsic" );
+			auto const count = is_load ? 2UL : is_exchange ? 5UL : 3UL;
+			fail_if( f.params.size( ) != count or ( at and not is_handle( f.params[0]->checked_type ) ) or
+			           ( not at and not f.params[0]->is_mutable ),
+			         describe + " has another signature in the prelude" );
+			auto const value = is_load ? ( at ? f.checked_result_type : f.params[0]->checked_type )
+			                           : f.params[1]->checked_type;
+			auto const is_word = value and ( is_handle( value ) or ( is_integer( value ) and
+			                                                         get_type_info( value ).bits <= 64U ) );
+			fail_if( not is_word or ( is_fetch and is_handle( value ) ),
+			         std::format( "{} needs an integer of up to 64 bits{}, not a {}", describe,
+			                      is_fetch ? "" : " or a Handle", type_name( value ) ) );
+			fail_if( ( not at and f.params[0]->checked_type != value ) or
+			           ( is_exchange and
+			             ( not f.params[1]->is_mutable or f.params[2]->checked_type != value ) ),
+			         std::format( "{} needs values of one type", describe ) );
+			// Code generation reads an order by its place in its ENUM
+			auto const is_order = [&]( std::size_t n, std::string_view wanted ) {
+				return type_name( f.params[n]->checked_type ) == wanted;
+			};
+			auto const orders_fit =
+			  is_exchange ? is_order( 3, "__MemoryOrder" ) and is_order( 4, "__LoadOrder" )
+			              : is_order( count - 1,
+			                          is_load ? "__LoadOrder" : op == "store" ? "__StoreOrder" : "__MemoryOrder" );
+			fail_if( not orders_fit, describe + " has another signature in the prelude" );
+			if( is_exchange ) {
+				fail_if( f.checked_result_type != prog.types.get( "Boolean" ), describe + " gives a Boolean" );
+			} else if( op == "store" ) {
+				fail_if( f.checked_result_type, describe + " has no result" );
+			} else {
+				f.checked_result_type = value;
+			}
 			return;
 		}
 		if( name == "target_has" ) {
@@ -1857,6 +1972,13 @@ namespace daw::basically::check::detail {
 			return;
 		}
 		states[&f] = CheckState::InProgress;
+		// A body sees every CONST, also when it is checked for one of them
+		auto const saved_limit = std::exchange( early_limit, top_constants.size( ) );
+		// Only the first time, as checking it again finds it already changed
+		if( not unchecked_functions.contains( &f ) and
+		    std::ranges::any_of( f.params, []( auto const &p ) { return p->is_const; } ) ) {
+			unchecked_functions.emplace( &f, f.clone( ) );
+		}
 		auto context = function_context{
 		  &f, not f.result_type and not f.is_constructor and not f.is_destructor };
 		auto *saved = std::exchange( ctx, &context );
@@ -1883,6 +2005,7 @@ namespace daw::basically::check::detail {
 		in_contract_post = saved_post;
 		in_contract_old = saved_old;
 		ctx = saved;
+		early_limit = saved_limit;
 		states[&f] = CheckState::Done;
 		prog.functions.push_back( &f );
 	}

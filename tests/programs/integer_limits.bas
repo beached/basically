@@ -25,7 +25,7 @@ endenum
 
 function Show( S as Type const, U as Type const )
 	alias Signed = S
-	std.io.println( "{} {} {} {}", Signed.Min, S.Max, Limits( of U )( ).lowest, Limits( of U )( ).highest( ) )
+	std.io.dumpln( " ", Signed.Min, S.Max, Limits( of U )( ).lowest, Limits( of U )( ).highest( ) )
 endfunction
 
 function Main( ) as Int32
@@ -37,10 +37,10 @@ function Main( ) as Int32
 	const most = Int8.Max
 	var cells as Int64[const most]
 	var text = "not taken"
-	switch 2147483647 as Int32
+	switch 2147483647i32
 		case Int32.Max
 			text = "highest"
 	endswitch
-	std.io.println( "{} {} {} {}", cells.size( ), Sizes.Max, Level.Max as UInt8, text )
+	std.io.dumpln( " ", cells.size( ), Sizes.Max, Level.Max as UInt8, text )
 	return 0
 endfunction

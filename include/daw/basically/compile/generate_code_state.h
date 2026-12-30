@@ -88,6 +88,8 @@ namespace daw::basically::compile {
 		/// object is an error value, a tagged union, such as what a CATCH that
 		/// catches anything holds
 		bool error_value = false;
+		/// object is the heap block of a large error, which is only freed
+		bool free_block = false;
 		/// For a READONLY VAR local: the token from llvm.invariant.start.p0,
 		/// ended by llvm.invariant.end.p0 before destruction or scope exit
 		llvm::Value *invariant_token = nullptr;
@@ -99,6 +101,9 @@ namespace daw::basically::compile {
 	struct try_target {
 		std::size_t depth;
 		llvm::BasicBlock *handler;
+		/// Where the TRY's body puts an error, and the bytes it has for the value
+		llvm::Value *slot;
+		std::uint64_t payload;
 	};
 
 	/// The running state of a FOREACH loop, for finding its element
@@ -167,6 +172,9 @@ namespace daw::basically::compile {
 		std::map<ast::ASTNode const *, llvm::Value *> drop_flags{ };
 		std::map<ast::ASTNodeStatementFunctionUser const *, llvm::Function *>
 		  functions{ };
+		/// The bodies of the methods that checks_invariant_at_boundary
+		std::map<ast::ASTNodeStatementFunctionUser const *, llvm::Function *>
+		  method_bodies{ };
 		std::vector<loop_targets> loops{ };
 		ast::ASTNodeStatementFunctionUser const *current_function = nullptr;
 		/// Non-null while emitting a contract assumption that reads String.size(),
@@ -231,12 +239,16 @@ namespace daw::basically::compile {
 		llvm::Value *current_me = nullptr;
 		/// In a function whose result is a class, where to build the result
 		llvm::Value *current_sret = nullptr;
-		/// Where an error is put: the pointer a function that can throw is
-		/// given, or a local made the first time it is needed
+		/// Where an error that leaves is put: the pointer a function that can
+		/// throw is given, or in main a local made the first time it is needed.
+		/// Inside a TRY, the TRY's own slot is used instead
 		llvm::Value *error_slot = nullptr;
 		/// The TRY blocks being generated, innermost last
 		std::vector<try_target> try_targets{ };
-		llvm::StructType *error_struct = nullptr;
+		/// The type of an error slot, by the bytes it has for the value
+		std::map<std::uint64_t, llvm::StructType *> error_structs{ };
+		/// For each CATCH holding a large error, whether it still owns the block
+		std::map<ast::ASTNode const *, llvm::Value *> error_blocks{ };
 		llvm::Function *error_destroy = nullptr;
 		/// Adds a place to the stack trace of the error in a slot
 		llvm::Function *error_trace = nullptr;
@@ -381,7 +393,8 @@ namespace daw::basically::compile {
 		/// Whether a value of the type refers to variables: a lambda that captures
 		/// some, or an array of them.  It is copied rather than moved
 		[[nodiscard]] bool holds_captures( check::TypePtr t ) const;
-		/// Room on the heap for a variable that a lambda owns
+		/// A new heap block for a value of type t.  It is never null, as the program
+		/// stops when there is no memory for it
 		[[nodiscard]] llvm::Value *capture_storage( check::TypePtr t );
 		/// An error when a lambda that is moved refers to a variable that it can
 		/// neither copy nor has been given
@@ -486,6 +499,10 @@ namespace daw::basically::compile {
 		[[nodiscard]] llvm::Value *array_data( check::TypePtr t, llvm::Value *array );
 
 		/// A call of one of LLVM's intrinsics, checked against LLVM's signature
+		/// The atomic operation an atomic_ INTRINSIC does, where it is called.
+		/// Gives null when it has no result
+		[[nodiscard]] llvm::Value *atomic_intrinsic( ast::ASTNodeStatementFunctionUser const &f,
+		                                             std::vector<llvm::Value *> const &arguments );
 		[[nodiscard]] llvm::Value *llvm_intrinsic( ast::ASTNodeStatementFunctionUser const &f,
 		                                           std::vector<llvm::Value *> const &arguments );
 
@@ -597,15 +614,37 @@ namespace daw::basically::compile {
 		void pop_scope( );
 		/// Destroys the objects of the scopes from depth inward, innermost first,
 		/// except skip.  The scopes stay open
-		void emit_cleanups( std::size_t depth, ast::ASTNode const *skip = nullptr,
-		                    bool unwinding = false );
+		void emit_cleanups( std::size_t depth, ast::ASTNode const *skip = nullptr );
 		/// Errors.  The error slot is { tag, padding, value }, with the value 16
-		/// bytes in and big enough for any thrown type
-		[[nodiscard]] llvm::StructType *error_type( );
+		/// bytes in.  Each slot is only big enough for what can reach it.  A value
+		/// larger than error_inline_limit, or that needs more than 16 byte
+		/// alignment, is on the heap and the slot holds its address
+		static constexpr std::uint64_t error_inline_limit = 256;
+		[[nodiscard]] bool is_boxed_error( check::TypePtr t );
+		/// The bytes a slot needs for the value of any of these types
+		[[nodiscard]] std::uint64_t error_payload( std::set<check::TypePtr> const &types );
+		/// The same, for every type the program throws
+		[[nodiscard]] std::uint64_t error_payload( );
+		/// The same, for the slot a function is given
+		[[nodiscard]] std::uint64_t error_payload( ast::ASTNodeStatementFunctionUser const &f );
+		/// The bytes current_error_slot( ) has for the value
+		[[nodiscard]] std::uint64_t current_error_payload( );
+		[[nodiscard]] llvm::StructType *error_type( std::uint64_t payload = 8 );
 		[[nodiscard]] llvm::Value *current_error_slot( );
+		/// Around code that makes a CONST's value where it is used.  While
+		/// CONSTs are worked out, the value can still be what calls functions
+		/// that can throw, which the function it is used in was not checked for.
+		/// Gives where an error goes, or null when there can be none
+		[[nodiscard]] llvm::BasicBlock *begin_constant_value( );
+		void end_constant_value( ast::ASTNodeStatementConst const &c, llvm::BasicBlock *handler );
 		[[nodiscard]] bool can_throw( ast::ASTNodeStatementFunctionUser const &f ) const;
 		[[nodiscard]] llvm::Value *error_tag( llvm::Value *slot );
-		[[nodiscard]] llvm::Value *error_value( llvm::Value *slot );
+		/// The payload of a slot: the value, or the address of a large one
+		[[nodiscard]] llvm::Value *error_storage( llvm::Value *slot );
+		/// Where the value of type t that a slot holds is
+		[[nodiscard]] llvm::Value *error_value( llvm::Value *slot, check::TypePtr t );
+		/// The heap block for a large error of type t
+		[[nodiscard]] llvm::Value *new_error_block( check::TypePtr t );
 		[[nodiscard]] unsigned tag_of( check::TypePtr t ) const;
 		/// Destroys the error value in a slot, whatever its type
 		void destroy_error( llvm::Value *slot );
@@ -631,10 +670,25 @@ namespace daw::basically::compile {
 		                     llvm::Value *result = nullptr,
 		                     std::vector<llvm::Value *> const *arguments = nullptr,
 		                     llvm::Value *me = nullptr );
+		/// Whether f is a method that callers outside its class reach through its
+		/// class's Invariant( ... ).  It is made of its body, which calls on its
+		/// own object go to, and a function around that, which every other call
+		/// goes to.  On entry that assumes the Invariant, or checks it when
+		/// check_std_post, and on exit checks it if f changes the object
+		[[nodiscard]] static bool
+		has_invariant_boundary( ast::ASTNodeStatementFunctionUser const &f );
+		/// Makes the function around the body of such a method
+		void generate_invariant_boundary( ast::ASTNodeStatementFunctionUser const &f );
+		/// Checks the class Invariant( ... ) as a constructor is left.  Goes after
+		/// the cleanups, so that a FINALLY or a destructor can restore it
+		void emit_constructor_invariants( );
 		/// Emits class Invariant( ... ) checks (assume == false) or assumptions
 		/// (assume == true) for object me of class cls.
 		void emit_invariants( ast::ASTNodeStatementClass const &cls, llvm::Value *me, bool assume,
 		                      bool is_caller = false );
+		/// When e is self, checks its Invariant, as what e is used by can see the
+		/// object, or keep a copy of it
+		void check_self_value( ast::ASTNodeExpression const &e );
 		/// Evaluates old( expr ) values for Post contracts (at callee entry when
 		/// arguments is null, or on the caller side before the call).
 		[[nodiscard]] std::vector<std::pair<ast::ASTNodeExpressionFunctionCall const *, llvm::Value *>>
@@ -668,9 +722,8 @@ namespace daw::basically::compile {
 		/// innermost TRY, or returns
 		void propagate( );
 		/// Runs a TRY's FINALLY where a scope ends.  depth is the number of
-		/// scopes outside it.  While an error leaves, it is kept aside meanwhile
-		void generate_finally( ast::ASTNodeStatementTry const &t, std::size_t depth,
-		                       bool unwinding );
+		/// scopes outside it
+		void generate_finally( ast::ASTNodeStatementTry const &t, std::size_t depth );
 		/// Adds an object to destroy at the end of the current scope
 		void add_cleanup( llvm::Value *object, check::TypePtr t, ast::ASTNode const *decl );
 		void add_readonly_cleanup( llvm::Value *object, check::TypePtr t,

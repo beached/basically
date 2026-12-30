@@ -61,6 +61,12 @@ namespace daw::basically {
 		In,
 		Inf,
 		Integer,
+		/// $"..." is this, with the text as written, then a String that is its
+		/// format, then an InterpolationHole and the tokens of each {...}, then
+		/// an InterpolationEnd
+		InterpolatedString,
+		InterpolationEnd,
+		InterpolationHole,
 		Intrinsic,
 		Is,
 		LeftBracket,

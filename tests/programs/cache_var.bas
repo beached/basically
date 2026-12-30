@@ -4,9 +4,9 @@
 ' it cannot otherwise change, and does not make a parameter a copy
 class Numbers
 	private var items as Int64[]
-	private cache var total = Int64( 0 )
+	private cache var total = 0i64
 	private cache var known = false
-	var computed = Int64( 0 )
+	var computed = 0i64
 
 	function Add( n as Int64 )
 		items.append( n )

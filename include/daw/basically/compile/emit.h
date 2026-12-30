@@ -22,6 +22,10 @@ namespace daw::basically::compile {
 	/// How the optimizer is run, as with -O0 to -O3, -Os and -Oz
 	enum class OptimizeLevel { O0, O1, O2, O3, Os, Oz };
 
+	/// What checks a program as it runs, as with --sanitize=address and
+	/// --sanitize=thread
+	enum class Sanitizer { None, Address, Thread };
+
 	/// How x86 assembly is written, as with -fasm=att and -fasm=intel
 	enum class AsmSyntax { ATT, Intel };
 
@@ -53,6 +57,13 @@ namespace daw::basically::compile {
 		/// Whether -S writes LLVM's verbose assembly comments (basic blocks,
 		/// loops, spills, constant values), as with -fverbose-asm
 		bool verbose_asm = false;
+		/// Whether a function with a frame larger than a page touches each page of
+		/// it in order, so that it cannot step over the stack's guard page
+		bool stack_probes = true;
+		/// Whether a function with a local array, or a local whose address is
+		/// used, puts a canary before its return address and checks it, as with
+		/// -fstack-protector-strong
+		bool stack_protector = false;
 		/// The target triple, or empty for the machine the compiler runs on
 		std::string target{ };
 		/// The CPU.  "native" is the CPU the compiler runs on, with all of its
@@ -63,8 +74,12 @@ namespace daw::basically::compile {
 		std::string features{ };
 		/// The file to write, where "-" is standard output
 		std::string output{ };
-		/// For linking: the program that links, which is given the object file
-		std::string linker = "cc";
+		/// Instruments the program, and links it with the sanitizer's runtime
+		Sanitizer sanitize = Sanitizer::None;
+		/// For linking: the program that links, which is given the object file.
+		/// Empty is cc, or clang when sanitizing, as cc can be a compiler whose
+		/// sanitizer runtimes do not match LLVM's instrumentation
+		std::string linker{ };
 		/// For linking: more directories to search for LIB libraries
 		std::vector<std::string> library_dirs{ };
 		/// For linking: arguments passed to the linker as they are, in order,

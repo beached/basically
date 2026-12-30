@@ -32,7 +32,7 @@ namespace daw::basically::parser::detail {
 			if( ast::is_system( state.file ) ) {
 				return;
 			}
-			auto const library = std::string( system_library_of( first ) );
+			auto const library = std::string( state.sources->system_library_of( first ) );
 			if( library.empty( ) ) {
 				return;
 			}
@@ -133,7 +133,10 @@ namespace daw::basically::parser::detail {
 		  { "is_instantiation_of", 2, false }, { "evaluate", 1, false },        { "can_evaluate", 1, false },
 		  { "value", 1, true },                { "copyable", 1, true },         { "bits", 1, true },
 		  { "sizeof", 1, false },              { "alignof", 1, false },         { "sendable", 1, true },
-		  { "isreadonly", 1, false },          { "isprivate", 1, false } };
+		  { "isreadonly", 1, false },          { "isprivate", 1, false },       { "constructors", 1, true },
+		  { "all_constructors", 1, true },     { "overloads", 1, false },       { "parameters", 1, false },
+		  { "parameter_count", 1, false },     { "result_type", 1, false },     { "has_result", 1, false },
+		  { "ismutable", 1, false },           { "has_default", 1, false },     { "has_type", 1, false } };
 		auto const *q = std::find_if( std::begin( queries ), std::end( queries ),
 		                              [&]( known const &k ) { return k.name == query; } );
 		daw_fail_if( q == std::end( queries ),
@@ -143,7 +146,9 @@ namespace daw::basically::parser::detail {
 		                          "underlying_type, annotations, has_annotation, annotation, "
 		                          "elementtype, rank, extent, isfixedarray, bits, sizeof, alignof, isclass, isunion, "
 		                          "isvariant, alternatives, alternative_count, has_payload, is_alternative, payload, make_alternative, "
-		                          "isenum, is_instantiation_of, isreadonly, isprivate, copyable, sendable, valid, value, evaluate and can_evaluate",
+		                          "isenum, is_instantiation_of, isreadonly, isprivate, copyable, sendable, constructors, "
+		                          "all_constructors, overloads, parameters, parameter_count, result_type, has_result, "
+		                          "ismutable, has_default, has_type, valid, value, evaluate and can_evaluate",
 		                          query ) );
 		auto args = daw::vector<ast::ASTNodeExpressionPtr>( );
 		if( query == "annotations" or query == "has_annotation" or query == "annotation" ) {
@@ -238,6 +243,37 @@ namespace daw::basically::parser::detail {
 		       ( lex_parts[1].type == LexTypes::RightSquareBracket or
 		         lex_parts[1].type == LexTypes::Comma or lex_parts[1].type == LexTypes::Const );
 	}
+	/// Whether a signature's function is next.  A MACRO is not one
+	[[nodiscard]] static bool is_signature_start( LexValue const &token ) {
+		return token.type == LexTypes::Function and not is_macro_keyword( token );
+	}
+	/// function( Type {mutable}, ... ) {as Type}
+	[[nodiscard]] static ast::ASTNodeExpressionTypeNamePtr
+	parse_signature( lexer_range &lex_parts, parser_state &state ) {
+		lex_parts.remove_prefix( );
+		auto result = daw::make_unique<ast::ASTNodeExpressionTypeName>( "function" );
+		result->is_signature = true;
+		expect( lex_parts, LexTypes::LeftBracket, "Expected ( after function in a signature" );
+		{
+			auto const in_brackets = bracket_scope( state );
+			skip_newlines( lex_parts );
+			if( not accept( lex_parts, LexTypes::RightBracket ) ) {
+				do {
+					skip_newlines( lex_parts );
+					result->signature_params.push_back( parse_type( lex_parts, state ) );
+					skip_newlines( lex_parts );
+					result->signature_mutable.push_back( accept( lex_parts, LexTypes::Mutable ) );
+					skip_newlines( lex_parts );
+				} while( accept( lex_parts, LexTypes::Comma ) );
+				expect( lex_parts, LexTypes::RightBracket,
+				        "Expected , or ) after a type in a signature, which has no parameter names" );
+			}
+		}
+		if( accept( lex_parts, LexTypes::As ) ) {
+			result->signature_result = parse_type( lex_parts, state );
+		}
+		return result;
+	}
 	/// Whether ( of Type is next, which only follows a generic class's name.
 	/// OF is only a keyword there
 	[[nodiscard]] bool starts_type_arguments( lexer_range const &lex_parts ) {
@@ -256,7 +292,8 @@ namespace daw::basically::parser::detail {
 			++n;
 		}
 		return n < lex_parts.size( ) and
-		       ( lex_parts[n].type == LexTypes::Identifier or lex_parts[n].type == LexTypes::Integer );
+		       ( lex_parts[n].type == LexTypes::Identifier or lex_parts[n].type == LexTypes::Integer or
+		         is_signature_start( lex_parts[n] ) );
 	}
 	/// Whether what is next in ( of ... ) can only be a number.  A name on its
 	/// own can be either, which the checking pass knows
@@ -272,7 +309,8 @@ namespace daw::basically::parser::detail {
 		auto const next = lex_parts[n + 1].type;
 		if( next == LexTypes::LeftBracket ) {
 			return not is_word( lex_parts[n + 2], "OF" ) and lex_parts[n].part != "typeof" and
-			       lex_parts[n].part != "elementtype" and lex_parts[n].part != "underlying_type";
+			       lex_parts[n].part != "elementtype" and lex_parts[n].part != "underlying_type" and
+			       lex_parts[n].part != "result_type";
 		}
 		return next != LexTypes::Comma and next != LexTypes::RightBracket and
 		       next != LexTypes::LeftSquareBracket and next != LexTypes::EndOfLine;
@@ -287,7 +325,9 @@ namespace daw::basically::parser::detail {
 		auto result = daw::vector<ast::ASTNodeExpressionTypeNamePtr>( );
 		do {
 			skip_newlines( lex_parts );
-			if( starts_number_argument( lex_parts ) ) {
+			if( is_signature_start( lex_parts[0] ) ) {
+				result.push_back( parse_signature( lex_parts, state ) );
+			} else if( starts_number_argument( lex_parts ) ) {
 				auto number = daw::make_unique<ast::ASTNodeExpressionTypeName>( "" );
 				number->value =
 				  parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
@@ -355,9 +395,10 @@ namespace daw::basically::parser::detail {
 		auto computed = ast::ASTNodeExpressionReflectionPtr( );
 		if( name.starts_with( reflection_prefix ) and lex_parts[0].type == LexTypes::LeftBracket ) {
 			auto const query = name.substr( reflection_prefix.size( ) );
-			daw_fail_if( query != "typeof" and query != "elementtype" and query != "underlying_type",
-			             std::format( "{} is not a type.  std.refl.typeof, std.refl.elementtype and "
-			                          "std.refl.underlying_type give types",
+			daw_fail_if( query != "typeof" and query != "elementtype" and query != "underlying_type" and
+			               query != "result_type",
+			             std::format( "{} is not a type.  std.refl.typeof, std.refl.elementtype, "
+			                          "std.refl.underlying_type and std.refl.result_type give types",
 			                          name ) );
 			computed = parse_reflection( lex_parts, state, query );
 			name += "( ... )";
@@ -408,9 +449,9 @@ namespace daw::basically::parser::detail {
 		return result;
 	}
 	[[nodiscard]] ast::ASTNodeExpressionPtr
-	make_unsigned_literal( daw::uint128_t u, bool explicit_unsigned ) {
+	make_unsigned_literal( daw::uint128_t u, NumericSuffix suffix ) {
 		auto make = [&]( auto node ) -> ast::ASTNodeExpressionPtr {
-			node->explicit_unsigned = explicit_unsigned;
+			node->suffix = suffix;
 			return node;
 		};
 		if( u <= 4294967295U ) {
@@ -426,21 +467,16 @@ namespace daw::basically::parser::detail {
 	}
 	[[nodiscard]] ast::ASTNodeExpressionPtr
 	parse_integer_literal( daw::string_view num_str ) {
-		bool const explicit_unsigned =
-		  not num_str.empty( ) and num_str.back( ) == 'u';
-		if( explicit_unsigned ) {
-			num_str.remove_suffix( 1 );
-		}
+		auto const suffix = split_numeric_suffix( num_str );
 		if( num_str.starts_with( '&' ) ) {
 			// &H1F or &B1010.  The lexer has removed digit separators
-			return make_unsigned_literal( parse_prefixed_integer( num_str ),
-			                              explicit_unsigned );
+			return make_unsigned_literal( parse_prefixed_integer( num_str ), suffix );
 		}
 		auto u64 = std::uint64_t{ };
 		auto const [end, ec] =
 		  std::from_chars( num_str.data( ), daw::data_end( num_str ), u64 );
 		if( ec == std::errc{ } and end == daw::data_end( num_str ) ) {
-			return make_unsigned_literal( u64, explicit_unsigned );
+			return make_unsigned_literal( u64, suffix );
 		}
 		constexpr auto max_u128 = ~daw::uint128_t{ 0 };
 		constexpr auto max_div_10 = max_u128 / daw::uint128_t{ 10 };
@@ -454,7 +490,28 @@ namespace daw::basically::parser::detail {
 			             "Integer literal is too big" );
 			result = result * daw::uint128_t{ 10 } + digit;
 		}
-		return make_unsigned_literal( result, explicit_unsigned );
+		return make_unsigned_literal( result, suffix );
+	}
+	[[nodiscard]] ast::ASTNodeExpressionPtr
+	parse_float_literal( daw::string_view num_str ) {
+		auto const suffix = split_numeric_suffix( num_str );
+		auto value = 0.0;
+		if( suffix == NumericSuffix::F32 ) {
+			// Straight from the text, so it is only rounded once
+			auto narrow = 0.0F;
+			auto const [end, ec] =
+			  std::from_chars( num_str.data( ), daw::data_end( num_str ), narrow );
+			daw_fail_if( ec == std::errc::result_out_of_range,
+			             "Floating point literal is out of range for Float32" );
+			daw_fail_if( ec != std::errc{ } or end != daw::data_end( num_str ),
+			             "Invalid floating point literal" );
+			value = static_cast<double>( narrow );
+		} else {
+			value = details::parse_float( num_str );
+		}
+		auto result = daw::make_unique<ast::ASTNodeExpressionValueFloat>( value, ast::IsConstant::Yes );
+		result->suffix = suffix;
+		return result;
 	}
 	/// ( {expression{, expression...}} ).  The ( is at the front
 	[[nodiscard]] daw::vector<ast::ASTNodeExpressionPtr>
@@ -470,12 +527,17 @@ namespace daw::basically::parser::detail {
 		while( true ) {
 			skip_newlines( lex_parts );
 			auto const before_arg = lex_parts;
-			// ...name passes a pack's arguments on
+			// ...name passes a pack's arguments on, and ...expression is the
+			// expression for each of them
 			if( lex_parts.size( ) > 3 and lex_parts[0].type == LexTypes::Dot and
 			    lex_parts[1].type == LexTypes::Dot and lex_parts[2].type == LexTypes::Dot ) {
 				lex_parts.remove_prefix( 3 );
-				args.push_back( daw::make_unique<ast::ASTNodeExpressionPackForward>(
-				  expect_identifier( lex_parts, "Expected a pack's name after ..." ) ) );
+				auto expr = parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state );
+				if( auto const *id = dynamic_cast<ast::ASTNodeIdentifier const *>( expr.get( ) ); id ) {
+					args.push_back( daw::make_unique<ast::ASTNodeExpressionPackForward>( id->identifier_name ) );
+				} else {
+					args.push_back( daw::make_unique<ast::ASTNodeExpressionPackExpand>( std::move( expr ) ) );
+				}
 			} else {
 				args.push_back(
 				  parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts, state ) );
@@ -512,15 +574,37 @@ namespace daw::basically::parser::detail {
 			return daw::make_unique<ast::ASTNodeExpressionBracketed>(
 			  std::move( result ) );
 		}
-		case LexTypes::String:
-			return daw::make_unique<ast::ASTNodeExpressionValueString>(
+		case LexTypes::String: {
+			auto const raw = is_raw_string( lex_parts[0] );
+			auto result = daw::make_unique<ast::ASTNodeExpressionValueString>(
 			  expect_string( lex_parts, "Expected string" ), ast::IsConstant::Yes );
+			result->escaped = not raw;
+			return result;
+		}
+		case LexTypes::InterpolatedString: {
+			// $"a {x:>3}" is std.format( "a {:>3}", x ), with the text as written
+			// for its errors
+			auto name = daw::make_unique<ast::ASTNodeExpressionValueString>(
+			  lex_parts.pop_front( ).part, ast::IsConstant::Yes );
+			name->escaped = false;
+			auto args = daw::vector<ast::ASTNodeExpressionPtr>( );
+			args.push_back( std::move( name ) );
+			args.push_back( daw::make_unique<ast::ASTNodeExpressionValueString>(
+			  expect_string( lex_parts, "Expected string" ), ast::IsConstant::Yes ) );
+			auto const in_brackets = bracket_scope( state );
+			while( accept( lex_parts, LexTypes::InterpolationHole ) ) {
+				args.push_back( parse_expression<LexTypes::InterpolationHole, LexTypes::InterpolationEnd>(
+				  lex_parts, state ) );
+			}
+			expect( lex_parts, LexTypes::InterpolationEnd, "Unexpected token after expression in $\"...\"" );
+			auto call = make_call( "std.__Format", std::move( args ), state );
+			locate( call, state.statement_line, state );
+			return call;
+		}
 		case LexTypes::Integer:
 			return parse_integer_literal( lex_parts.pop_front( ).part );
 		case LexTypes::Number:
-			return daw::make_unique<ast::ASTNodeExpressionValueFloat>(
-			  details::parse_float( lex_parts.pop_front( ).part ),
-			  ast::IsConstant::Yes );
+			return parse_float_literal( lex_parts.pop_front( ).part );
 		case LexTypes::NaN:
 			lex_parts.remove_prefix( );
 			return daw::make_unique<ast::ASTNodeExpressionValueFloat>(
@@ -562,6 +646,9 @@ namespace daw::basically::parser::detail {
 			  std::move( elements ) );
 		}
 		case LexTypes::Identifier: {
+			if( is_bar( lex_parts[0] ) ) {
+				return parse_lambda( lex_parts, state, false );
+			}
 			daw_fail_if( is_word( lex_parts[0], "_" ), "_ ignores a value, so it cannot be read" );
 			auto name = qualified_name( lex_parts, state, lex_parts.pop_front( ).part );
 			if( ( name == "std.optimization.noinline" or name == "std.optimization.inline" ) and
@@ -590,7 +677,8 @@ namespace daw::basically::parser::detail {
 			    lex_parts[0].type == LexTypes::LeftBracket ) {
 				auto const query = name.substr( reflection_prefix.size( ) );
 				auto result = parse_reflection( lex_parts, state, query );
-				if( ( query == "typeof" or query == "elementtype" or query == "underlying_type" ) and
+				if( ( query == "typeof" or query == "elementtype" or query == "underlying_type" or
+				      query == "result_type" ) and
 				    starts_array_type( lex_parts ) ) {
 					auto type = daw::make_unique<ast::ASTNodeExpressionTypeName>( name + "( ... )" );
 					type->computed = std::move( result );
@@ -824,6 +912,9 @@ namespace daw::basically::parser::detail {
 			case LexTypes::In:
 			case LexTypes::Inf:
 			case LexTypes::Integer:
+			case LexTypes::InterpolatedString:
+			case LexTypes::InterpolationEnd:
+			case LexTypes::InterpolationHole:
 			case LexTypes::Intrinsic:
 			case LexTypes::Is:
 			case LexTypes::LeftCurlyBracket:

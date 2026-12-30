@@ -29,13 +29,13 @@ function TestScalarAndArraySources( )
 		Assert( CountOnesViaView( bv ) = u64.count_ones( ), "u64 count_ones" )
 	endscope
 
-	var i32 = -1 as Int32
+	var i32 = -1i32
 	scope
 		var bv = std.BitView( i32 )
 		Assert( bv.size( ) = 32 and bv.all( ), "i32 -1 all ones" )
 	endscope
 
-	var u128 = 1 as UInt128
+	var u128 = 1u128
 	scope
 		var mv = std.MutableBitView( u128 )
 		Assert( mv.size( ) = 128, "u128 view size" )
@@ -44,7 +44,7 @@ function TestScalarAndArraySources( )
 	endscope
 	Assert( u128.count_ones( ) = 2, "u128 mutated through view" )
 
-	var b = &HA5 as UInt8 as Byte
+	var b = &HA5u8 as Byte
 	scope
 		var mv = std.MutableBitView( b )
 		Assert( mv.size( ) = 8 and mv.count_ones( ) = 4, "Byte view" )
@@ -76,7 +76,7 @@ function TestScalarAndArraySources( )
 		Assert( bv.size( ) = 32 and bv.count_ones( ) = 16, "fixed array view" )
 	endscope
 
-	var cow = { &H55 as UInt8 as Byte, &HAA as UInt8 as Byte }
+	var cow = { &H55u8 as Byte, &HAAu8 as Byte }
 	scope
 		var mv = std.MutableBitView( cow )
 		mv.reverse_bytes( )

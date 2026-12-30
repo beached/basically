@@ -6,7 +6,7 @@ class Fahrenheit
 endclass
 
 class Text
-	var kind = Int64( 0 )
+	var kind = 0i64
 
 	function Text( _ as Int64 )
 		kind = 1

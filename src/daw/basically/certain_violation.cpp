@@ -66,7 +66,8 @@ namespace daw::basically::compile {
 				return true;
 			}
 			if( name.starts_with( "basically_" ) ) {
-				return not name.starts_with( "basically_task" ) and not name.starts_with( "basically_token" );
+				return not name.starts_with( "basically_task" ) and not name.starts_with( "basically_token" ) and
+				       not name.starts_with( "basically_channel" );
 			}
 			static constexpr std::string_view c_functions[] = {
 			  "malloc", "aligned_alloc", "realloc", "free", "calloc", "memcpy", "memmove", "memset", "memcmp", "bcmp",

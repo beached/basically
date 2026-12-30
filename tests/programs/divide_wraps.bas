@@ -12,26 +12,26 @@
 ' wraps to itself with -fwrapv, as negating it does, and leaves no remainder
 alias simd = std.simd
 
-const low = Int32( -2147483648 )
+const low = -2147483648i32
 const divided = low.div_wrapped( -1 )
 const remainder = low.rem_wrapped( -1 )
 
 function Show( value, by )
-	std.io.println( "{} {}", value / by, value % by )
+	std.io.dumpln( " ", value / by, value % by )
 endfunction
 
 function Main( ) as Int32
-	Show( Int8( -128 ), Int8( -1 ) )
-	Show( Int16( -32768 ), Int16( -1 ) )
-	Show( low, Int32( -1 ) )
+	Show( -128i8, -1i8 )
+	Show( -32768i16, -1i16 )
+	Show( low, -1i32 )
 	Show( -9223372036854775808, -1 )
-	Show( ( 1 as Int128 ) << 127, -1 as Int128 )
-	std.io.println( "{} {}", divided, remainder )
+	Show( ( 1i128 ) << 127, -1i128 )
+	std.io.dumpln( " ", divided, remainder )
 	var seven = 7
 	var by = -1
-	std.io.println( "{} {} {} {}", seven / by, seven % by, seven / ( by * 2 ), seven % ( by * 2 ) )
-	var values = simd.Int32x4( low, Int32( 7 ), Int32( 7 ), Int32( 8 ) )
-	var divisors = simd.Int32x4( Int32( -1 ), Int32( -1 ), Int32( -2 ), Int32( 2 ) )
-	std.io.println( "{} {}", values / divisors, values % divisors )
+	std.io.dumpln( " ", seven / by, seven % by, seven / ( by * 2 ), seven % ( by * 2 ) )
+	var values = simd.Int32x4( low, 7i32, 7i32, 8i32 )
+	var divisors = simd.Int32x4( -1i32, -1i32, -2i32, 2i32 )
+	std.io.dumpln( " ", values / divisors, values % divisors )
 	return 0
 endfunction

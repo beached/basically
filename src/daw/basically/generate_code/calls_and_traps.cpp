@@ -48,6 +48,10 @@ namespace daw::basically::compile {
 			// are constants
 			return llvm_intrinsic( f, arguments );
 		}
+		if( std::string_view( f.intrinsic ).starts_with( "atomic_" ) ) {
+			// Where it is used, so that its memory order is a constant
+			return atomic_intrinsic( f, arguments );
+		}
 		if( f.intrinsic == "bit_cast" ) {
 			// Here rather than in the function, so that the error is where it is
 			// used
@@ -125,6 +129,8 @@ namespace daw::basically::compile {
 		} );
 		bool const throws = can_throw( f );
 		if( throws ) {
+			// A slot that was too small would be written past
+			daw_fail_if( error_payload( f ) > current_error_payload( ), "The error slot is too small" );
 			values.push_back( current_error_slot( ) );
 		}
 		if( passes_place( f ) ) {
@@ -138,8 +144,14 @@ namespace daw::basically::compile {
 			            : nullptr;
 			return t ? llvm::PoisonValue::get( t ) : nullptr;
 		}
+		// A call on the object of the method making it is inside the class, which
+		// the Invariant is not a contract with
+		bool const inside = me and me == current_me and current_function and
+		                    current_function->owner == f.owner;
+		auto *callee = inside and has_invariant_boundary( f ) ? method_bodies.at( &f )
+		                                                            : functions.at( &f );
 		if( must_tail ) {
-			auto *made = builder.CreateCall( functions.at( &f ), values );
+			auto *made = builder.CreateCall( callee, values );
 			made->setTailCallKind( llvm::CallInst::TCK_MustTail );
 			if( never_inline ) {
 				made->addFnAttr( llvm::Attribute::NoInline );
@@ -152,7 +164,7 @@ namespace daw::basically::compile {
 			return nullptr;
 		}
 		auto const saved_old = capture_contract_old( f, &arguments, me );
-		auto *made = builder.CreateCall( functions.at( &f ), values );
+		auto *made = builder.CreateCall( callee, values );
 		if( never_inline ) {
 			made->addFnAttr( llvm::Attribute::NoInline );
 		} else if( always_inline ) {
@@ -189,8 +201,7 @@ namespace daw::basically::compile {
 		}
 		restore_contract_old( saved_old );
 		if( f.owner and f.owner->invariant_fn and
-		    ( f.is_constructor or
-		      ( not f.is_destructor and f.access != ast::Access::Private and f.mutates_me ) ) ) {
+		    ( f.is_constructor or ( not inside and f.mutates_me and has_invariant_boundary( f ) ) ) ) {
 			emit_invariants( *f.owner, me, true, true );
 		}
 		if( not object_result ) {
@@ -218,6 +229,8 @@ namespace daw::basically::compile {
 		for( std::size_t n = 0; n < f.params.size( ); ++n ) {
 			auto const &param = *f.params[n];
 			auto const &arg = argument( n );
+			// What it is given to can see it, or keep a copy
+			check_self_value( arg );
 			if( param.is_mutable ) {
 				// The checking pass made sure the argument is assignable
 				values.push_back( address_of( arg ) );
@@ -409,8 +422,10 @@ namespace daw::basically::compile {
 			// Gives the system every argument it has
 			return false;
 		}
-		return trap_messages and not evaluating and ast::is_system( f.file ) and f.foreign_name.empty( ) and
-		       not std::string_view( f.intrinsic ).starts_with( "llvm." ) and not called_directly.contains( &f );
+		return trap_messages and not evaluating and
+		       ( ast::is_system( f.file ) or f.passes_caller_place ) and f.foreign_name.empty( ) and
+		       not std::string_view( f.intrinsic ).starts_with( "llvm." ) and
+		       not std::string_view( f.intrinsic ).starts_with( "atomic_" ) and not called_directly.contains( &f );
 	}
 
 	llvm::Constant *generate_code_state::text_constant( std::string const &text ) {

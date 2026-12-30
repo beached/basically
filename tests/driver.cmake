@@ -79,6 +79,57 @@ endforeach()
 expect_in( attributes.ll "nounwind uwtable" )
 expect_in( hello_world.s ".cfi_startproc" )
 
+# A large frame is probed a page at a time, unless that is turned off
+expect_in( attributes.ll "\"probe-stack\"=\"inline-asm\"" )
+compile( --emit-llvm -O0 -fno-stack-clash-protection -o no_probes.ll )
+file( READ "${WORK_DIR}/no_probes.ll" content )
+string( FIND "${content}" "probe-stack" found )
+if( NOT found EQUAL -1 )
+	message( FATAL_ERROR "-fno-stack-clash-protection left stack probes" )
+endif()
+
+# Canaries are only on when asked for, and the last option for a check wins
+function( check_hardening canaries probes )
+	compile( --emit-llvm -O0 ${ARGN} -o hardening.ll )
+	file( READ "${WORK_DIR}/hardening.ll" content )
+	foreach( pair "sspstrong;${canaries}" "probe-stack;${probes}" )
+		list( GET pair 0 attribute )
+		list( GET pair 1 wanted )
+		string( FIND "${content}" "${attribute}" found )
+		if( ( found EQUAL -1 AND wanted ) OR ( NOT found EQUAL -1 AND NOT wanted ) )
+			message( FATAL_ERROR "With '${ARGN}', expected ${attribute} to be ${wanted}" )
+		endif()
+	endforeach()
+endfunction()
+check_hardening( OFF ON )
+check_hardening( ON ON -fstack-protector-strong )
+check_hardening( ON ON -fhardened )
+check_hardening( OFF ON -fhardened -fno-stack-protector )
+check_hardening( ON OFF -fhardened -fno-stack-clash-protection )
+check_hardening( OFF OFF -fno-hardened )
+check_hardening( ON OFF -fno-hardened -fstack-protector-strong )
+check_hardening( OFF ON -fstack-protector-strong -fno-hardened -fstack-clash-protection )
+
+# Hardened also checks what the library otherwise only assumes when optimizing
+file( WRITE "${WORK_DIR}/is_debug.bas" "function Main( _ as String[] ) as Int32
+	std.io.println( \"{}\", std.target.is_debug )
+	return 0
+endfunction
+" )
+function( check_is_debug wanted )
+	execute_process( COMMAND "${COMPILER}" -O2 ${ARGN} -o is_debug is_debug.bas
+	                 WORKING_DIRECTORY "${WORK_DIR}" COMMAND_ERROR_IS_FATAL ANY )
+	execute_process( COMMAND "${WORK_DIR}/is_debug" OUTPUT_VARIABLE output COMMAND_ERROR_IS_FATAL ANY )
+	string( STRIP "${output}" output )
+	if( NOT output STREQUAL wanted )
+		message( FATAL_ERROR "With '${ARGN}', expected is_debug to be ${wanted}, got ${output}" )
+	endif()
+endfunction()
+check_is_debug( false )
+check_is_debug( true -fhardened )
+check_is_debug( false -fhardened --no-check-std-post )
+check_is_debug( true -fno-hardened -fhardened )
+
 # No implicit zero fill before an opaque producer that promises a full write.
 execute_process( COMMAND "${COMPILER}" --emit-llvm -O3 -o promise.ll "${CMAKE_CURRENT_LIST_DIR}/driver/will_write_promise.bas"
                  WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
@@ -96,6 +147,32 @@ execute_process( COMMAND "${COMPILER}" --emit-llvm -O2 -o endless.ll "${CMAKE_CU
                  WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
 if( NOT result EQUAL 0 OR NOT errors STREQUAL "" )
 	message( FATAL_ERROR "endless.bas should compile without a warning:\n${errors}" )
+endif()
+
+# A READONLY VAR that is moved from is not invariant, as its storage can change
+execute_process( COMMAND "${COMPILER}" --emit-llvm -O0 -o readonly_moved.ll "${CMAKE_CURRENT_LIST_DIR}/driver/readonly_moved.bas"
+                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "readonly_moved.bas did not compile:\n${errors}" )
+endif()
+file( READ "${WORK_DIR}/readonly_moved.ll" content )
+function( function_ir name out )
+	string( FIND "${content}" "@\"${name}()\"() " start )
+	if( start EQUAL -1 )
+		message( FATAL_ERROR "readonly_moved.ll has no function ${name}" )
+	endif()
+	string( SUBSTRING "${content}" ${start} -1 rest )
+	string( FIND "${rest}" "\n}" length )
+	string( SUBSTRING "${rest}" 0 ${length} body )
+	set( ${out} "${body}" PARENT_SCOPE )
+endfunction()
+function_ir( Moved moved_ir )
+function_ir( Kept kept_ir )
+if( moved_ir MATCHES "llvm.invariant.start" )
+	message( FATAL_ERROR "A READONLY VAR that is moved from is marked invariant:\n${moved_ir}" )
+endif()
+if( NOT kept_ir MATCHES "llvm.invariant.start" )
+	message( FATAL_ERROR "A READONLY VAR that is not moved from is not marked invariant:\n${kept_ir}" )
 endif()
 
 # An empty object is in the function's name but is not passed: no parameter
@@ -543,8 +620,9 @@ foreach( level IN ITEMS 0 2 )
 	endif()
 endforeach()
 
-# Class Invariant() is assumed on public method entry, eliminating internal
-# array bounds checks in BoundedList.last() at -O2 -fno-inline.
+# A call from outside a class reaches a method through a function which, when
+# optimizing, assumes the class Invariant(), eliminating internal array bounds
+# checks in BoundedList.last() even with -fno-inline.  With -O0 it checks it
 execute_process( COMMAND "${COMPILER}" --emit-llvm -O2 -fno-inline -o contracts_invariant.ll
                          "${CMAKE_CURRENT_LIST_DIR}/programs/contracts_invariant.bas"
                  WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
@@ -558,6 +636,17 @@ if( NOT last_def )
 endif()
 if( last_def MATCHES "basically\\.violation" )
 	message( FATAL_ERROR "Redundant bounds check survived inside BoundedList.last despite Invariant" )
+endif()
+execute_process( COMMAND "${COMPILER}" --emit-llvm -O0 -o contracts_invariant_checked.ll
+                         "${CMAKE_CURRENT_LIST_DIR}/programs/contracts_invariant.bas"
+                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "Could not compile contracts_invariant.bas at -O0" )
+endif()
+file( READ "${WORK_DIR}/contracts_invariant_checked.ll" content )
+string( REGEX MATCH "define[^\n]*@\"BoundedList\\.last\\(\\)\"[^\n]*\n([^}]*)}" last_def "${content}" )
+if( NOT last_def MATCHES "\nInvariant:" )
+	message( FATAL_ERROR "BoundedList.last does not check the Invariant on entry at -O0:\n${last_def}" )
 endif()
 
 # --check-std-post / --no-check-std-post controls callee-side Post checks in
@@ -780,8 +869,8 @@ if( result EQUAL 0 OR NOT errors MATCHES "no_such_library" )
 	message( FATAL_ERROR "-l was not passed to the linker:\n${errors}" )
 endif()
 
-# utf8proc and the runtime library are in the program, unless it is asked to
-# use the shared ones
+# utf8proc is in the program, unless it is asked to use the shared one.  Tasks
+# are Basically code, so they need no library
 find_program( READELF readelf )
 file( WRITE "${WORK_DIR}/runtime.bas" "import std.task\n\nfunction Main( args as String[] ) as Int32\n\tvar text = std.task.wait( std.task.run( function( ) std.format( \"é {}\", 1.5 ) ) )\n\tif text.size( ) = 5 then\n\t\treturn 0\n\tendif\n\treturn 1\nendfunction\n" )
 foreach( mode static shared )
@@ -802,7 +891,7 @@ foreach( mode static shared )
 		execute_process( COMMAND "${READELF}" -d "${WORK_DIR}/runtime_${mode}" OUTPUT_VARIABLE dynamic )
 		if( mode STREQUAL "static" AND dynamic MATCHES "utf8proc|basically|RUNPATH|RPATH" )
 			message( FATAL_ERROR "The program needs the compiler's libraries:\n${dynamic}" )
-		elseif( mode STREQUAL "shared" AND NOT dynamic MATCHES "libbasically_runtime" )
+		elseif( mode STREQUAL "shared" AND NOT dynamic MATCHES "libutf8proc" )
 			message( FATAL_ERROR "--shared-runtime did not use the shared library:\n${dynamic}" )
 		endif()
 	endif()
@@ -1108,3 +1197,111 @@ execute_process( COMMAND "${COMPILER}" -O2 -S --warn-spills=bogus -o spills_bad.
 if( result EQUAL 0 OR NOT errors MATCHES "--warn-spills is loops or all, not bogus" )
 	message( FATAL_ERROR "Expected error for --warn-spills=bogus, got (rc=${result}):\n${errors}" )
 endif()
+
+# -MD writes what the output is made from: the program, the libraries it
+# imports, their directories, and the files it embeds, but nothing that is part
+# of the compiler.  Spaces are escaped
+file( MAKE_DIRECTORY "${WORK_DIR}/deps/my lib" )
+file( WRITE "${WORK_DIR}/deps/data.txt" "data" )
+file( WRITE "${WORK_DIR}/deps/my lib/part.bas" "namespace Maths\n\nfunction Twice( n as Int32 ) as Int32\n\treturn n * 2\nendfunction\n\nendnamespace\n" )
+file( RENAME "${WORK_DIR}/deps/my lib" "${WORK_DIR}/deps/Maths" )
+file( WRITE "${WORK_DIR}/deps/main file.bas" [=[
+import Maths
+import std.bitset
+
+function Main( ) as Int32
+	readonly var text = std.compile.read_file( String, "data.txt" )
+	std.io.println( "{} {}", Maths.Twice( 1 ), text )
+	return 0
+endfunction
+]=] )
+
+function( compile_deps )
+	execute_process( COMMAND "${COMPILER}" ${ARGN} "deps/main file.bas"
+	                 WORKING_DIRECTORY "${WORK_DIR}"
+	                 ERROR_VARIABLE errors
+	                 RESULT_VARIABLE result )
+	if( NOT result EQUAL 0 )
+		message( FATAL_ERROR "basically ${ARGN} failed:\n${errors}" )
+	endif()
+endfunction()
+
+# Beside the output, with its name, for the output
+compile_deps( -c -MD -o with_deps.o )
+file( READ "${WORK_DIR}/with_deps.d" content )
+set( expected "with_deps.o: \\\n  deps/main\\ file.bas \\\n  deps/Maths \\\n  deps/Maths/part.bas \\\n  deps/data.txt\n" )
+if( NOT content STREQUAL expected )
+	message( FATAL_ERROR "with_deps.d holds '${content}', not '${expected}'" )
+endif()
+
+compile_deps( -c -MD -MF named.dep -MT "a target" -o with_deps.o )
+expect_in( named.dep "a\\ target: \\" )
+
+# --std-dir reads the prelude and std libraries from a directory, instead of
+# those that come with the compiler.  The libraries are the files of its std
+get_filename_component( lib_dir "${SOURCE}/../../../lib" ABSOLUTE )
+file( REMOVE_RECURSE "${WORK_DIR}/own_std" )
+file( COPY "${lib_dir}/prelude" "${lib_dir}/std" DESTINATION "${WORK_DIR}/own_std" )
+file( WRITE "${WORK_DIR}/own_std/std/bitset.bas" "not Basically\n" )
+file( WRITE "${WORK_DIR}/own_std/std/added.bas" "' PROVIDES: std.Added\nnamespace std\n\tclass Added\n\tendclass\nendnamespace\n" )
+file( MAKE_DIRECTORY "${WORK_DIR}/no_std/prelude" )
+file( WRITE "${WORK_DIR}/uses_bitset.bas" "import std.bitset\n\nfunction Main( ) as Int32\n\treturn 0\nendfunction\n" )
+file( WRITE "${WORK_DIR}/uses_added.bas" "import std.added\n\nfunction Main( ) as Int32\n\tvar a = std.Added( )\n\t_ = a\n\treturn 0\nendfunction\n" )
+file( WRITE "${WORK_DIR}/forgets_added.bas" "function Main( ) as Int32\n\tvar a = std.Added( )\n\t_ = a\n\treturn 0\nendfunction\n" )
+
+function( compile_std_dir source expected_result expected_error )
+	execute_process( COMMAND "${COMPILER}" ${ARGN} -o std_dir_program ${source}
+	                 WORKING_DIRECTORY "${WORK_DIR}"
+	                 ERROR_VARIABLE errors
+	                 RESULT_VARIABLE result )
+	if( NOT result EQUAL expected_result OR NOT errors MATCHES "${expected_error}" )
+		message( FATAL_ERROR "basically ${ARGN} ${source} exited with ${result}:\n${errors}" )
+	endif()
+endfunction()
+
+compile_std_dir( uses_bitset.bas 0 "^$" )
+compile_std_dir( uses_bitset.bas 1 "own_std/std/bitset.bas:1" --std-dir own_std )
+compile_std_dir( uses_bitset.bas 1 "own_std/std/bitset.bas:1" --std-dir=own_std )
+compile_std_dir( uses_added.bas 0 "^$" --std-dir own_std )
+compile_std_dir( uses_added.bas 1 "There is no library std.added" )
+compile_std_dir( forgets_added.bas 1 "std.Added is in std.added, which this file does not import" --std-dir own_std )
+# A library can be a directory, whose files and subdirectories' files see each
+# other, and any of them can say what it provides
+file( WRITE "${WORK_DIR}/own_std/std/foo/answer.bas" "namespace std.foo\n\tfunction answer( ) as Int64\n\t\treturn std.foo.extra( ) * 6\n\tendfunction\nendnamespace\n" )
+file( WRITE "${WORK_DIR}/own_std/std/foo/sub/extra.bas" "' PROVIDES: std.foo std.Extra\nnamespace std.foo\n\tfunction extra( ) as Int64\n\t\treturn 7\n\tendfunction\nendnamespace\n\nnamespace std\n\tclass Extra\n\tendclass\nendnamespace\n" )
+file( WRITE "${WORK_DIR}/uses_folder.bas" "import std.foo\n\nfunction Main( ) as Int32\n\tvar e = std.Extra( )\n\t_ = e\n\tif std.foo.answer( ) = 42 then\n\t\treturn 0\n\tendif\n\treturn 1\nendfunction\n" )
+file( WRITE "${WORK_DIR}/forgets_extra.bas" "function Main( ) as Int32\n\tvar e = std.Extra( )\n\t_ = e\n\treturn 0\nendfunction\n" )
+compile_std_dir( uses_folder.bas 0 "^$" --std-dir own_std )
+execute_process( COMMAND "${WORK_DIR}/std_dir_program" RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "The program that uses a directory library exited with ${result}" )
+endif()
+compile_std_dir( forgets_extra.bas 1 "std.Extra is in std.foo, which this file does not import" --std-dir own_std )
+file( WRITE "${WORK_DIR}/own_std/std/foo.bas" "namespace std.foo\nendnamespace\n" )
+compile_std_dir( uses_folder.bas 1 "std.foo is both a file and a directory" --std-dir own_std )
+file( RENAME "${WORK_DIR}/own_std/std/foo.bas" "${WORK_DIR}/own_std/std/foo.impl.bas" )
+compile_std_dir( uses_folder.bas 1 "cannot have a dot" --std-dir own_std )
+file( REMOVE "${WORK_DIR}/own_std/std/foo.impl.bas" )
+
+# The prelude is its .bas files, which can be in folders
+file( WRITE "${WORK_DIR}/own_std/prelude/added/more.bas" "namespace std\n\tfunction added_to_prelude( ) as Int64\n\t\treturn 1\n\tendfunction\nendnamespace\n" )
+file( WRITE "${WORK_DIR}/uses_prelude.bas" "function Main( ) as Int32\n\t_ = std.added_to_prelude( )\n\treturn 0\nendfunction\n" )
+compile_std_dir( uses_prelude.bas 0 "^$" --std-dir own_std )
+compile_std_dir( uses_bitset.bas 2 "needs a prelude and a std directory" --std-dir missing )
+compile_std_dir( uses_bitset.bas 2 "needs a prelude and a std directory" --std-dir no_std )
+
+# The memory orders of atomics, which running a program cannot show, are those
+# asked for
+execute_process( COMMAND "${COMPILER}" --emit-llvm -O0 --allow-reserved -o atomics.ll
+                         "${CMAKE_CURRENT_LIST_DIR}/programs/atomics.bas"
+                 WORKING_DIRECTORY "${WORK_DIR}"
+                 ERROR_VARIABLE errors
+                 RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "atomics did not compile:\n${errors}" )
+endif()
+expect_match( atomics.ll "load atomic i64, ptr %value acquire" )
+expect_match( atomics.ll "store atomic i64 10, ptr %value release" )
+expect_match( atomics.ll "atomicrmw add ptr %value, i64 2 monotonic" )
+expect_match( atomics.ll "cmpxchg ptr %value, i64 %[0-9]+, i64 20 acq_rel acquire" )
+expect_match( atomics.ll "cmpxchg weak ptr %[^,]+, i64 %[0-9]+, i64 300 monotonic monotonic" )

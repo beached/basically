@@ -3,7 +3,7 @@
 class Point
 	var x = Float64( )
 	var y = 0.0
-	private var moves = Int32( 0 )
+	private var moves = 0i32
 
 	' A generic constructor
 	function Point( a, b )

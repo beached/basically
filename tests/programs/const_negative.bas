@@ -12,7 +12,7 @@
 ' Negative constants are worked out when compiling, as positive ones are: what
 ' an IF or SWITCH decides, CONST parameters, and sizes that use them
 const seven = -7
-const low8 = -128 as Int8
+const low8 = -128i8
 const low64 = -9223372036854775808
 
 function Version( n as Int64 const ) as String
@@ -23,11 +23,11 @@ function Version( n as Int64 const ) as String
 endfunction
 
 function Below( n as Int128 const ) as Boolean
-	return n < -9223372036854775808 as Int128
+	return n < -9223372036854775808i128
 endfunction
 
 function Main( ) as Int32
-	std.io.println( "{} {} {}", seven, low8, low64 )
+	std.io.dumpln( " ", seven, low8, low64 )
 	var text = ""
 	if seven = -7 then
 		text = "equal"
@@ -39,7 +39,7 @@ function Main( ) as Int32
 	else
 		text = text + " not taken 2"
 	endif
-	if low64 < -9223372036854775807 and low8 = -128 as Int8 then
+	if low64 < -9223372036854775807 and low8 = -128i8 then
 		text = text + " lowest"
 	else
 		text = text + " not taken 3"
@@ -64,10 +64,10 @@ function Main( ) as Int32
 	endswitch
 	var a as Int64[const 10 + -3]
 	var b as Int64[const -seven]
-	std.io.println( "{} {}", a.size( ), b.size( ) )
+	std.io.dumpln( " ", a.size( ), b.size( ) )
 	' The lowest value has no positive one, and a value
 	' below Int64's is not cut short
 	const wrapped = low8.negate_wrapped( )
-	std.io.println( "{} {}", wrapped, Below( -18446744073709551615 ) )
+	std.io.dumpln( " ", wrapped, Below( -18446744073709551615 ) )
 	return 0
 endfunction

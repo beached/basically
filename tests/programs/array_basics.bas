@@ -28,7 +28,7 @@ function Main( ) as Int32
 		return 6
 	endif
 	' Elements are widened to the literal's type
-	var small = Int8( 3 )
+	var small = 3i8
 	var g = {small, 4} as Int32[]
 	if g[0] <> 3 or g[1] <> 4 then
 		return 7

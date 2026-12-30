@@ -121,7 +121,7 @@ function Main( ) as Int32
 		U2 is UInt8 )
 
 	var p as Point
-	var i32 = 0 as Int32
+	var i32 = 0i32
 	const sz_cpoint = refl.sizeof( CPoint )
 	std.io.println( "sizeof: {} {} {} {} {} {} {}",
 		refl.sizeof( UInt8 ), refl.sizeof( Int32 ), refl.sizeof( Int64 ),

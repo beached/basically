@@ -24,7 +24,7 @@ function Show(
     text as String = Greeting,
     last as Int64 = Primes[1]
 )
-    std.io.println("{} {} {} {}", row.size(), column.size(), text, last)
+    std.io.dumpln( " ", row.size(), column.size(), text, last)
 endfunction
 
 function Copy(row as Row) as Int64[const Width]

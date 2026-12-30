@@ -1,31 +1,54 @@
 ' import std.task: work that other threads do
 
 import std.time
+import std.task_runtime
+
+' What depends on the type of a task's callable and result: the entry that the
+' runtime calls, the size and alignment of its block, moving the callable into
+' the block, and taking the result out of it
+declare function __TaskLayout intrinsic "task_layout" ( work mutable, size as Int64 mutable, align as Int64 mutable ) as Handle
+declare function __TaskMoveIn intrinsic "task_move_in" ( work mutable, block as Handle )
+' Gives the result, or throws the error, of the finished task whose block this
+' is.  from says what type that is
+declare function __TaskResult intrinsic "task_take" ( from mutable, block as Handle )
+declare function __ArrayOwnHandle intrinsic "array_own_handle" ( values mutable ) as Handle
+declare function __MakeMutableView intrinsic "make_mutable_view" ( V as Type const, data as Handle, start as Int64, count as Int64 ) as V
 
 ' Makes a task that has the callable, which is moved out of work.  It starts
 ' when it is given to __TaskStart
-declare function __TaskNew intrinsic "task_new" ( work mutable ) as Handle
+unsafe function __TaskNew( work mutable ) as Handle
+	var size = 0
+	var align = 0
+	var entry = __TaskLayout( work, size, align )
+	var task = __TaskAllocate( entry, size, align )
+	__TaskMoveIn( work, __TaskBlock( task ) )
+	return task
+endfunction
+
+' A task that is done, waited for when this is made, and freed when it ends
+class __FinishedTask
+	private var task as Handle
+
+	unsafe function __FinishedTask( task as Handle )
+		self.task = task
+		__TaskWait( task )
+	endfunction
+
+	unsafe function ~__FinishedTask( )
+		__TaskFree( task )
+	endfunction
+
+	unsafe function block( ) as Handle
+		return __TaskBlock( task )
+	endfunction
+endclass
+
 ' Waits for the task, then gives its result or throws its error.  The Task is
 ' left with no task
-declare function __TaskTake intrinsic "task_take" ( from mutable )
-declare function __ArrayOwnHandle intrinsic "array_own_handle" ( values mutable ) as Handle
-declare function __MakeMutableView intrinsic "make_mutable_view" ( V as Type const, data as Handle, start as Int64, count as Int64 ) as V
-declare function __TaskStart lib "basically_runtime" alias "basically_task_start" ( task as Handle )
-declare function __TaskDrop lib "basically_runtime" alias "basically_task_drop" ( task as Handle )
-declare function __TaskDetach lib "basically_runtime" alias "basically_task_detach" ( task as Handle )
-declare function __TaskSetToken lib "basically_runtime" alias "basically_task_set_token" ( task as Handle, token as Handle )
-declare function __TaskToken lib "basically_runtime" alias "basically_task_token" ( task as Handle ) as Handle
-declare function __TaskWaitUntil lib "basically_runtime" alias "basically_task_wait_until" ( task as Handle, time as Int64 ) as Boolean
-declare function __TaskStartAfter lib "basically_runtime" alias "basically_task_start_after" ( task as Handle, first as Handle )
-declare function __TasksWait lib "basically_runtime" alias "basically_tasks_wait" ( tasks as Handle[], count as Int64, until_error as Boolean ) as Int64
-declare function __TokenOfTasks lib "basically_runtime" alias "basically_token_of_tasks" ( tasks as Handle[], count as Int64 ) as Handle
-declare function __TaskThreads lib "basically_runtime" alias "basically_task_threads" ( ) as Int64
-declare function __TokenNew lib "basically_runtime" alias "basically_token_new" ( parent as Handle ) as Handle
-declare function __TokenRetain lib "basically_runtime" alias "basically_token_retain" ( token as Handle )
-declare function __TokenRelease lib "basically_runtime" alias "basically_token_release" ( token as Handle )
-declare function __TokenCancelAt lib "basically_runtime" alias "basically_token_cancel_at" ( token as Handle, time as Int64 )
-declare function __TokenIsCancelled lib "basically_runtime" alias "basically_token_is_cancelled" ( token as Handle ) as Boolean
-declare function __TimeAfter lib "basically_runtime" alias "basically_time_after" ( duration as Int64 ) as Int64
+unsafe function __TaskTake( from mutable )
+	var finished = __FinishedTask( from.__Release( ) )
+	return __TaskResult( from, finished.block( ) )
+endfunction
 
 namespace std.task
 	' What token.check( ) throws
@@ -52,7 +75,7 @@ namespace std.task
 			state = __TokenNew( __AddressHandle( 0 ) )
 		endfunction
 
-		unsafe function Token( other as std.task.Token )
+		unsafe function Token( readonly other as std.task.Token )
 			state = other.state
 			if not is_null( state ) then
 				__TokenRetain( state )
@@ -149,6 +172,13 @@ class Task( of T )
 		return task
 	endfunction
 
+	' The task, which the Task then has no longer
+	unsafe function __Release( ) as Handle
+		var released = task
+		task = __AddressHandle( 0 )
+		return released
+	endfunction
+
 	unsafe function __DoneBy( time as Int64 ) as Boolean
 		return __TaskWaitUntil( task, time )
 	endfunction
@@ -190,7 +220,7 @@ namespace std.task
 
 	' A task that dropping cancels token for.  One that is not started runs in the
 	' thread that waits for it
-	unsafe function __Make( of F )( work as F, token as std.task.Token, starts as Boolean )
+	unsafe function __Make( of F )( work as F, readonly token as std.task.Token, starts as Boolean )
 		var held = __Maybe( of F )( )
 		held.value = work
 		var task = __TaskNew( held )
@@ -205,23 +235,23 @@ namespace std.task
 	' when its result is not wanted any more, which is also when parent is
 	' cancelled.  It has its own copies of the variables it uses, or they are moved
 	' into it
-	function run( of F )( work as F, parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( F ) and std.task.__TakesNothingOrToken( F ) and std.task.__SendsResult( F ) and std.task.__TakesNothing( F ) and std.task.__HasResult( F )
+	function run( of F )( readonly work as F, readonly parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( F ) and std.task.__TakesNothingOrToken( F ) and std.task.__SendsResult( F ) and std.task.__TakesNothing( F ) and std.task.__HasResult( F )
 		return std.task.__Make( work, parent.child( ), true )
 	endfunction
 
-	function run( of F )( work as F, parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( F ) and std.task.__TakesNothingOrToken( F ) and std.task.__SendsResult( F ) and std.task.__TakesNothing( F ) and not std.task.__HasResult( F )
+	function run( of F )( work as F, readonly parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( F ) and std.task.__TakesNothingOrToken( F ) and std.task.__SendsResult( F ) and std.task.__TakesNothing( F ) and not std.task.__HasResult( F )
 		return std.task.__Make( function( ) as std.task.Done
 			work( )
 			return std.task.Done( )
 		endfunction, parent.child( ), true )
 	endfunction
 
-	function run( of F )( work as F, parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( F ) and std.task.__TakesNothingOrToken( F ) and std.task.__SendsResult( F ) and std.task.__TakesToken( F ) and std.task.__HasTokenResult( F )
+	function run( of F )( work as F, readonly parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( F ) and std.task.__TakesNothingOrToken( F ) and std.task.__SendsResult( F ) and std.task.__TakesToken( F ) and std.task.__HasTokenResult( F )
 		var token = parent.child( )
 		return std.task.__Make( function( ) work( token ), token, true )
 	endfunction
 
-	function run( of F )( work as F, parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( F ) and std.task.__TakesNothingOrToken( F ) and std.task.__SendsResult( F ) and std.task.__TakesToken( F ) and not std.task.__HasTokenResult( F )
+	function run( of F )( work as F, readonly parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( F ) and std.task.__TakesNothingOrToken( F ) and std.task.__SendsResult( F ) and std.task.__TakesToken( F ) and not std.task.__HasTokenResult( F )
 		var token = parent.child( )
 		return std.task.__Make( function( ) as std.task.Done
 			work( token )
@@ -230,7 +260,7 @@ namespace std.task
 	endfunction
 
 	' Waits for the task, and gives its result or throws the error it threw
-	function wait( of T )( task as Task( of T ) ) as T
+	function wait( of T )( readonly task as Task( of T ) ) as T
 		var mine = task
 		return __TaskTake( mine )
 	endfunction
@@ -249,7 +279,7 @@ namespace std.task
 
 	' The task, but waiting for it throws a TimeoutError when it is not done time
 	' from now.  It is then cancelled, and ends on its own
-	unsafe function timeout( of T, R, P )( task as Task( of T ), time as std.time.BasicDuration( of R, P ) ) as Task( of T )
+	unsafe function timeout( of T, R, P )( readonly task as Task( of T ), time as std.time.BasicDuration( of R, P ) ) as Task( of T )
 		var mine = task
 		var deadline = __TimeAfter( time.ceil( std.time.Duration ).count( ) )
 		var token = mine.__Token( )
@@ -274,7 +304,7 @@ namespace std.task
 	endfunction
 
 	' A token for a task that uses the results of others, and cancels them with it
-	unsafe function __TokenFor( of T )( tasks as Task( of T )[] ) as std.task.Token
+	unsafe function __TokenFor( of T )( readonly tasks as Task( of T )[] ) as std.task.Token
 		return std.task.Token( __TokenOfTasks( std.task.__Handles( tasks ), tasks.size( ) ) )
 	endfunction
 
@@ -286,7 +316,7 @@ namespace std.task
 
 	' Waits until all are done, or a task that ends the wait is: any, or with
 	' until_error one that threw.  Gives its index, or -1
-	unsafe function __FirstOf( of T )( tasks as Task( of T )[], until_error as Boolean ) as Int64
+	unsafe function __FirstOf( of T )( readonly tasks as Task( of T )[], until_error as Boolean ) as Int64
 		return __TasksWait( std.task.__Handles( tasks ), tasks.size( ), until_error )
 	endfunction
 
@@ -309,20 +339,20 @@ namespace std.task
 
 	' Calls work with the value, and the token when it takes one.  With no result,
 	' gives a Done
-	function __Apply( of F, T )( work as F, value as T, token as std.task.Token ) where std.task.__TakesOne( F, T ) and std.task.__OneHasResult( F, T )
+	function __Apply( of F, T )( work as F, readonly value as T, readonly token as std.task.Token ) where std.task.__TakesOne( F, T ) and std.task.__OneHasResult( F, T )
 		return work( value )
 	endfunction
 
-	function __Apply( of F, T )( work as F, value as T, token as std.task.Token ) where std.task.__TakesOne( F, T ) and not std.task.__OneHasResult( F, T )
+	function __Apply( of F, T )( work as F, readonly value as T, readonly token as std.task.Token ) where std.task.__TakesOne( F, T ) and not std.task.__OneHasResult( F, T )
 		work( value )
 		return std.task.Done( )
 	endfunction
 
-	function __Apply( of F, T )( work as F, value as T, token as std.task.Token ) where std.task.__TakesOneAndToken( F, T ) and std.task.__OneAndTokenHasResult( F, T )
+	function __Apply( of F, T )( work as F, readonly value as T, readonly token as std.task.Token ) where std.task.__TakesOneAndToken( F, T ) and std.task.__OneAndTokenHasResult( F, T )
 		return work( value, token )
 	endfunction
 
-	function __Apply( of F, T )( work as F, value as T, token as std.task.Token ) where std.task.__TakesOneAndToken( F, T ) and not std.task.__OneAndTokenHasResult( F, T )
+	function __Apply( of F, T )( work as F, readonly value as T, readonly token as std.task.Token ) where std.task.__TakesOneAndToken( F, T ) and not std.task.__OneAndTokenHasResult( F, T )
 		work( value, token )
 		return std.task.Done( )
 	endfunction
@@ -348,7 +378,7 @@ namespace std.task
 	' Calls work with the task's result when it is done, in another thread, and
 	' gives a task for what work gives.  When the task throws, work is not called
 	' and the error is the new task's
-	unsafe function and_then( of T, F )( task as Task( of T ), work as F ) where std.refl.sendable( F ) and std.task.__TakesValue( F, T ) and std.task.__SendsApplied( F, T )
+	unsafe function and_then( of T, F )( readonly task as Task( of T ), readonly work as F ) where std.refl.sendable( F ) and std.task.__TakesValue( F, T ) and std.task.__SendsApplied( F, T )
 		var mine = task
 		var first = mine.__Handle( )
 		var token = std.task.__TokenAfter( mine )
@@ -359,7 +389,7 @@ namespace std.task
 
 	' The task, but when it throws an E, the result is what work gives for the
 	' error.  Other errors are the new task's
-	unsafe function recover( of T, F )( task as Task( of T ), E as Type const, work as F ) as Task( of T ) where std.refl.sendable( F ) and std.task.__TakesValue( F, E ) and std.refl.typeof( std.task.__Apply( work, std.refl.value( E ), std.refl.value( std.task.Token ) ) ) is T
+	unsafe function recover( of T, F )( readonly task as Task( of T ), E as Type const, readonly work as F ) as Task( of T ) where std.refl.sendable( F ) and std.task.__TakesValue( F, E ) and std.refl.typeof( std.task.__Apply( work, std.refl.value( E ), std.refl.value( std.task.Token ) ) ) is T
 		var mine = task
 		var first = mine.__Handle( )
 		var token = std.task.__TokenAfter( mine )
@@ -378,7 +408,7 @@ namespace std.task
 
 	' The same for any error, which work is not given.  When it is the new task that
 	' was cancelled, nothing wants its result, so work is not called
-	unsafe function recover( of T, F )( task as Task( of T ), work as F ) as Task( of T ) where std.refl.sendable( F ) and std.task.__TakesNothing( F ) and std.refl.typeof( std.task.__Give( work ) ) is T
+	unsafe function recover( of T, F )( readonly task as Task( of T ), readonly work as F ) as Task( of T ) where std.refl.sendable( F ) and std.task.__TakesNothing( F ) and std.refl.typeof( std.task.__Give( work ) ) is T
 		var mine = task
 		var first = mine.__Handle( )
 		var token = std.task.__TokenAfter( mine )
@@ -400,7 +430,7 @@ namespace std.task
 
 	' A task for the results of all, in the same order.  When one throws, waiting
 	' for the new task throws the first error, and the others are cancelled
-	unsafe function all( of T )( tasks as Task( of T )[] ) as Task( of T[] )
+	unsafe function all( of T )( readonly tasks as Task( of T )[] ) as Task( of T[] )
 		var mine = tasks
 		var token = std.task.__TokenFor( mine )
 		return std.task.__Make( function( ) as T[]
@@ -419,7 +449,7 @@ namespace std.task
 
 	' A task for the result, or error, of the first that is done.  The others are
 	' then cancelled, and end on their own.  With no tasks, a precondition violation
-	unsafe function race( of T )( tasks as Task( of T )[] ) as Task( of T )
+	unsafe function race( of T )( readonly tasks as Task( of T )[] ) as Task( of T )
 		if tasks.size( ) = 0 then
 			precondition_violation( "no tasks" )
 		endif
@@ -445,7 +475,7 @@ namespace std.task
 	' The results of work for a part of an array.  The part is in order when its
 	' elements are plain, and otherwise from last to first, so that each can be
 	' moved to work
-	function __MapPiece( of T, F )( piece as T[], work as F, token as std.task.Token )
+	function __MapPiece( of T, F )( readonly piece as T[], readonly work as F, readonly token as std.task.Token )
 		var results as std.refl.typeof( std.task.__Apply( work, std.refl.value( T ), token ) )[]
 		results.reserve( piece.size( ) )
 		if std.task.__IsPlain( T ) then
@@ -464,7 +494,7 @@ namespace std.task
 	endfunction
 
 	' Moves all of values to the end of into
-	function __MoveAll( of T )( into as T[] mutable, values as T[] )
+	function __MoveAll( of T )( into as T[] mutable, readonly values as T[] )
 		if std.task.__IsPlain( T ) then
 			into.append_all( values )
 		else
@@ -486,7 +516,7 @@ namespace std.task
 	' What work gives for each value, in the same order.  Each thread has several
 	' parts of the array, so that one slow part does not leave the others waiting.
 	' The first error cancels the rest, and is thrown once they have ended
-	unsafe function parallel_map( of T, F )( values as T[], work as F, parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( T ) and std.refl.sendable( F ) and std.refl.copyable( F ) and std.task.__TakesValue( F, T ) and std.task.__SendsApplied( F, T )
+	unsafe function parallel_map( of T, F )( readonly values as T[], readonly work as F, readonly parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( T ) and std.refl.sendable( F ) and std.refl.copyable( F ) and std.task.__TakesValue( F, T ) and std.task.__SendsApplied( F, T )
 		var size = values.size( )
 		var count = size
 		var pieces = std.math.min( count, __TaskThreads( ) * 4 )
@@ -526,7 +556,7 @@ namespace std.task
 
 	' Lets the task run on its own.  Its result, or error, is not kept.  It ends
 	' with the program, whether it is finished or not
-	function detach( of T )( task as Task( of T ) )
+	function detach( of T )( readonly task as Task( of T ) )
 		var mine = task
 		mine.__Detach( )
 	endfunction
@@ -557,15 +587,15 @@ namespace std.task
 		return std.task.__TakesChunk( F, V ) or std.task.__TakesChunkAndToken( F, V )
 	endfunction
 
-	function __ApplyChunk( of F, V )( work as F, index as Int64, chunk as V, token as std.task.Token ) where std.task.__TakesChunk( F, V )
+	function __ApplyChunk( of F, V )( work as F, index as Int64, readonly chunk as V, readonly token as std.task.Token ) where std.task.__TakesChunk( F, V )
 		work( index, chunk )
 	endfunction
 
-	function __ApplyChunk( of F, V )( work as F, index as Int64, chunk as V, token as std.task.Token ) where std.task.__TakesChunkAndToken( F, V )
+	function __ApplyChunk( of F, V )( work as F, index as Int64, readonly chunk as V, readonly token as std.task.Token ) where std.task.__TakesChunkAndToken( F, V )
 		work( index, chunk, token )
 	endfunction
 
-	unsafe function __RunChunks( of F )( V as Type const, buf as std.task.__SharedBuffer, size as Int64, chunk_size as Int64, first_chunk as Int64, last_chunk as Int64, work as F, token as std.task.Token )
+	unsafe function __RunChunks( of F )( V as Type const, readonly buf as std.task.__SharedBuffer, size as Int64, chunk_size as Int64, first_chunk as Int64, last_chunk as Int64, readonly work as F, readonly token as std.task.Token )
 		for c = first_chunk to last_chunk
 			token.check( )
 			var start = c * chunk_size
@@ -575,7 +605,7 @@ namespace std.task
 		next
 	endfunction
 
-	unsafe function __RunRows( of F )( V as Type const, buf as std.task.__SharedBuffer, cols as Int64, first_row as Int64, last_row as Int64, work as F, token as std.task.Token )
+	unsafe function __RunRows( of F )( V as Type const, readonly buf as std.task.__SharedBuffer, cols as Int64, first_row as Int64, last_row as Int64, readonly work as F, readonly token as std.task.Token )
 		for y = first_row to last_row
 			token.check( )
 			var row = __MakeMutableView( V, buf.__Base( ), y * cols, cols )
@@ -587,7 +617,7 @@ namespace std.task
 	' starting element index and a MutableView( of T[] ) of up to chunk_size
 	' elements.  Waits for all tasks to finish before returning; the first error
 	' cancels the rest and is thrown once they have ended
-	unsafe function parallel_for_chunks( of T, F )( target as T[] mutable, chunk_size as Int64, work as F, parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( T ) and std.refl.sendable( F ) and std.refl.copyable( F ) and std.task.__TakesChunkOrToken( F, MutableView( of T[] ) )
+	unsafe function parallel_for_chunks( of T, F )( target as T[] mutable, chunk_size as Int64, readonly work as F, readonly parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( T ) and std.refl.sendable( F ) and std.refl.copyable( F ) and std.task.__TakesChunkOrToken( F, MutableView( of T[] ) )
 		if chunk_size <= 0 then
 			precondition_violation( "chunk_size must be positive" )
 		endif
@@ -618,7 +648,7 @@ namespace std.task
 	' row index and a MutableView( of T[,] ) of that row.  Waits for all tasks to
 	' finish before returning; the first error cancels the rest and is thrown once
 	' they have ended
-	unsafe function parallel_for_rows( of T, F )( target as T[,] mutable, work as F, parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( T ) and std.refl.sendable( F ) and std.refl.copyable( F ) and std.task.__TakesChunkOrToken( F, MutableView( of T[,] ) )
+	unsafe function parallel_for_rows( of T, F )( target as T[,] mutable, readonly work as F, readonly parent as std.task.Token = std.task.__NoToken( ) ) where std.refl.sendable( T ) and std.refl.sendable( F ) and std.refl.copyable( F ) and std.task.__TakesChunkOrToken( F, MutableView( of T[,] ) )
 		var rows = target.size( 0 )
 		var cols = target.size( 1 )
 		if rows = 0 then

@@ -13,6 +13,7 @@
 #include "daw/basically/compile/certain_violation.h"
 #include "daw/basically/compile/generate_code_state.h"
 
+#include <array>
 #include <llvm/IR/DataLayout.h>
 #include <llvm/IR/Intrinsics.h>
 #include <llvm/IR/MDBuilder.h>
@@ -432,6 +433,65 @@ namespace daw::basically::compile {
 	  bool must_tail ) {
 		return call_with( f, argument_values( f, args, me_root, true, me ), me, sret, true, never_inline,
 		                  always_inline, must_tail );
+	}
+
+	llvm::Value *generate_code_state::atomic_intrinsic( ast::ASTNodeStatementFunctionUser const &f,
+	                                                    std::vector<llvm::Value *> const &arguments ) {
+		using Ordering = llvm::AtomicOrdering;
+		auto name = std::string_view( f.intrinsic );
+		name.remove_prefix( std::string_view( "atomic_" ).size( ) );
+		if( name.ends_with( "_at" ) ) {
+			name.remove_suffix( 3 );
+		}
+		// The members of each ENUM of orders, in the order they are declared
+		static constexpr auto load_orders = std::array{ Ordering::Monotonic, Ordering::Acquire,
+		                                                Ordering::SequentiallyConsistent };
+		static constexpr auto store_orders = std::array{ Ordering::Monotonic, Ordering::Release,
+		                                                 Ordering::SequentiallyConsistent };
+		static constexpr auto memory_orders =
+		  std::array{ Ordering::Monotonic, Ordering::Acquire, Ordering::Release, Ordering::AcquireRelease,
+		              Ordering::SequentiallyConsistent };
+		auto const order = [&]( std::size_t n, auto const &orders ) {
+			auto const *known = llvm::dyn_cast<llvm::ConstantInt>( arguments[n] );
+			return known ? orders.at( known->getZExtValue( ) ) : Ordering::SequentiallyConsistent;
+		};
+		auto &b = builder;
+		auto *place = arguments[0];
+		auto const &layout = module->getDataLayout( );
+		auto const align_of = [&]( llvm::Type *t ) {
+			return llvm::Align( layout.getTypeStoreSize( t ).getFixedValue( ) );
+		};
+		if( name == "load" ) {
+			auto *type = llvm_type( f.checked_result_type );
+			auto const how = order( 1, load_orders );
+			auto *result = b.CreateAlignedLoad( type, place, align_of( type ) );
+			result->setAtomic( how );
+			return result;
+		}
+		if( name.starts_with( "compare_exchange" ) ) {
+			auto const success = order( 3, memory_orders );
+			auto const failure = order( 4, load_orders );
+			auto *expected = arguments[1];
+			auto *desired = arguments[2];
+			auto *type = desired->getType( );
+			auto *pair = b.CreateAtomicCmpXchg( place, b.CreateLoad( type, expected ), desired, align_of( type ),
+			                                    success, failure );
+			pair->setWeak( name.ends_with( "weak" ) );
+			b.CreateStore( b.CreateExtractValue( pair, 0 ), expected );
+			return b.CreateExtractValue( pair, 1 );
+		}
+		auto *value = arguments[1];
+		auto const align = align_of( value->getType( ) );
+		if( name == "store" ) {
+			b.CreateAlignedStore( value, place, align )->setAtomic( order( 2, store_orders ) );
+			return nullptr;
+		}
+		using Operation = llvm::AtomicRMWInst::BinOp;
+		auto const operation = name == "fetch_add"   ? Operation::Add
+		                       : name == "fetch_sub" ? Operation::Sub
+		                       : name == "fetch_or"  ? Operation::Or
+		                                             : Operation::Xchg;
+		return b.CreateAtomicRMW( operation, place, value, align, order( 2, memory_orders ) );
 	}
 
 	llvm::Value *generate_code_state::llvm_intrinsic( ast::ASTNodeStatementFunctionUser const &f,

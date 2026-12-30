@@ -32,7 +32,7 @@ function AddAll( extra as String[], texts as String[] mutable )
 	for i = 0 to 50
 		texts.append( "more" )
 	next
-	std.io.println( "{} {}", extra[0], texts.size( ) )
+	std.io.dumpln( " ", extra[0], texts.size( ) )
 endfunction
 
 class Buffer
@@ -71,19 +71,19 @@ endclass
 
 unsafe function Main( ) as Int32
 	var numbers = { 1, 2, 3, 4 } as Int64[]
-	std.io.println( "{} {} {}", std.sys.view( numbers, 3 ).size( ), Total( std.sys.view( numbers, 3 ) ), Buffer( ).same( ) )
+	std.io.dumpln( " ", std.sys.view( numbers, 3 ).size( ), Total( std.sys.view( numbers, 3 ) ), Buffer( ).same( ) )
 
 	var b as Buffer
-	b.read( 3, function( v ) std.io.println( "{} {} {}", Total( v ), v[1], v.size( ) ) )
+	b.read( 3, function( v ) std.io.dumpln( " ", Total( v ), v[1], v.size( ) ) )
 
 	' A copy has its own elements, and a view does not
 	var copy = std.sys.view( numbers, 2 )
 	var kept = Kept( std.sys.view( numbers, 2 ) )
 	numbers[0] = 99
-	std.io.println( "{} {} {}", copy[0], std.sys.view( numbers, 1 )[0], kept.size( ) )
+	std.io.dumpln( " ", copy[0], std.sys.view( numbers, 1 )[0], kept.size( ) )
 	copy = std.sys.view( numbers, 4 )
 	copy.append( 5 )
-	std.io.println( "{} {}", copy[0], copy.size( ) )
+	std.io.dumpln( " ", copy[0], copy.size( ) )
 
 	' Text, whose arrays can borrow from literals, and a fixed array
 	var units as Char8[const 5]
@@ -94,22 +94,22 @@ unsafe function Main( ) as Int32
 	next
 	var text = String( std.sys.view( units, 3 ) )
 	units[0] = units[1]
-	std.io.println( "{} {}", text, text.size( ) )
+	std.io.dumpln( " ", text, text.size( ) )
 
 	b.set( 0, 7 )
 	b.set( 1, 8 )
 	b.set( 2, 9 )
 	b.set( 3, 4 )
-	b.read( 4, function( v ) std.io.println( "{} {} {} {}", v[0], v[1], v[2], v[3] ) )
+	b.read( 4, function( v ) std.io.dumpln( " ", v[0], v[1], v[2], v[3] ) )
 	b.shift( )
-	b.read( 4, function( v ) std.io.println( "{} {} {} {}", v[0], v[1], v[2], v[3] ) )
+	b.read( 4, function( v ) std.io.dumpln( " ", v[0], v[1], v[2], v[3] ) )
 
 	' Memory used as other types
 	var memory = calloc( 1, 16 )
-	std.sys.store( memory, 2 as UInt8 )
-	std.sys.store( std.sys.offset( memory, 1 ), 1 as UInt8 )
+	std.sys.store( memory, 2u8 )
+	std.sys.store( std.sys.offset( memory, 1 ), 1u8 )
 	std.sys.store( std.sys.offset( memory, 3 ), 1.5 )
-	std.io.println( "{} {}", std.sys.view( UInt16, memory, 1 )[0], std.sys.view( Float64, std.sys.offset( memory, 3 ), 1 )[0] )
+	std.io.dumpln( " ", std.sys.view( UInt16, memory, 1 )[0], std.sys.view( Float64, std.sys.offset( memory, 3 ), 1 )[0] )
 	free( memory )
 
 	var texts = { "x", "a text that is long enough to be on the heap", "y" } as String[]
@@ -119,11 +119,11 @@ unsafe function Main( ) as Int32
 		count = count + 1
 		last = t
 	next
-	std.io.println( "{} {}", count, last )
-	std.io.println( "{} {}", std.sys.view( numbers, 0 ).size( ), b.copy( ).size( ) + 2 )
+	std.io.dumpln( " ", count, last )
+	std.io.dumpln( " ", std.sys.view( numbers, 0 ).size( ), b.copy( ).size( ) + 2 )
 
 	AddAll( std.sys.view( texts, 2 ), texts )
 	texts.append_all( std.sys.view( texts, 2 ) )
-	std.io.println( "{} {}", texts[53], texts.size( ) )
+	std.io.dumpln( " ", texts[53], texts.size( ) )
 	return 0
 endfunction

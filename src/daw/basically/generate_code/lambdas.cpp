@@ -39,6 +39,12 @@ namespace daw::basically::compile {
 		auto const &layout = module->getDataLayout( );
 		auto const size = layout.getTypeAllocSize( type ).getFixedValue( );
 		auto const align = layout.getABITypeAlign( type ).value( );
+		// No caller sees a null pointer: the program stops here instead
+		auto const checked = [&]( llvm::Value *block ) {
+			trap_if( builder.CreateIsNull( block ), "alloc.failed",
+			         std::format( "out of memory allocating {} ({} bytes)", t->display_name( ), size ) );
+			return block;
+		};
 		if( align > 16 ) {
 			// aligned_alloc wants a size that is a multiple of the alignment
 			auto aligned_fn =
@@ -51,8 +57,8 @@ namespace daw::basically::compile {
 				fn->addFnAttr( llvm::Attribute::getWithAllocSizeArgs( ctx, 1, std::nullopt ) );
 				fn->addFnAttr( "alloc-family", "malloc" );
 			}
-			return builder.CreateCall(
-			  aligned_fn, { builder.getInt64( align ), builder.getInt64( ( size + align - 1 ) / align * align ) } );
+			return checked( builder.CreateCall(
+			  aligned_fn, { builder.getInt64( align ), builder.getInt64( ( size + align - 1 ) / align * align ) } ) );
 		}
 		auto malloc_fn = module->getOrInsertFunction( "malloc", llvm::FunctionType::get( ptr, { i64 }, false ) );
 		if( auto *fn = llvm::dyn_cast<llvm::Function>( malloc_fn.getCallee( ) ); fn ) {
@@ -62,7 +68,7 @@ namespace daw::basically::compile {
 			fn->addFnAttr( llvm::Attribute::getWithAllocSizeArgs( ctx, 0, std::nullopt ) );
 			fn->addFnAttr( "alloc-family", "malloc" );
 		}
-		return builder.CreateCall( malloc_fn, { builder.getInt64( std::max<std::uint64_t>( size, 1 ) ) } );
+		return checked( builder.CreateCall( malloc_fn, { builder.getInt64( std::max<std::uint64_t>( size, 1 ) ) } ) );
 	}
 
 	void generate_code_state::require_leavable( check::TypePtr t ) const {

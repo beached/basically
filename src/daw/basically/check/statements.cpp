@@ -1104,20 +1104,142 @@ namespace daw::basically::check::detail {
 		}
 		create->deferred_initialization = true;
 	}
+	void checker::order_assignment( ASTNodePtr &statement ) {
+		auto *a = dynamic_cast<ASTNodeExpressionOperatorBuiltinAssignment *>( statement.get( ) );
+		if( not a or a->is_loop_step or a->is_ordered ) {
+			return;
+		}
+		auto const unbracketed = []( ASTNodeExpression *e ) {
+			while( auto *b = dynamic_cast<ASTNodeExpressionBracketed *>( e ) ) {
+				e = b->expression.get( );
+			}
+			return e;
+		};
+		/// A literal or a name, which calls nothing
+		auto const is_simple = [&]( ASTNodeExpression *e ) {
+			e = unbracketed( e );
+			return is_untyped_literal( *e ) or dynamic_cast<ASTNodeIdentifier const *>( e );
+		};
+		// The type of what is indexed, or null for Type[count]
+		auto const target_type = [&]( ASTNodeExpressionIndex &ix ) -> TypePtr {
+			if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( ix.target.get( ) );
+			    id and not names_a_value( id->identifier_name ) and
+			    find_type( id->identifier_name, 0 ) ) {
+				return nullptr;
+			}
+			return check_expr( *ix.target, nullptr );
+		};
+		// Checking the target's parts here is for writing to it, not reading it
+		note_assigned( a->left.get( ) );
+		auto *place = unbracketed( a->left.get( ) );
+		if( auto *ix = dynamic_cast<ASTNodeExpressionIndex *>( place ); ix ) {
+			auto const t = target_type( *ix );
+			if( not t or class_of( t ) ) {
+				// OPERATOR []= takes the indices and then the value
+				return;
+			}
+		}
+		auto const right_is_simple = is_simple( a->right.get( ) );
+		auto found = std::vector<ASTNodeExpressionPtr *>( );
+		auto const find = [&]( auto const &self, ASTNodeExpression *e ) -> void {
+			e = unbracketed( e );
+			if( auto *m = dynamic_cast<ASTNodeExpressionMemberAccess *>( e ); m ) {
+				self( self, m->object.get( ) );
+				return;
+			}
+			if( auto *m = dynamic_cast<ASTNodeExpressionMethodCall *>( e ); m ) {
+				self( self, m->object.get( ) );
+				if( m->method == "view" or m->method == "mutable_view" ) {
+					for( auto &p : m->params ) {
+						found.push_back( &p );
+					}
+				}
+				return;
+			}
+			auto *ix = dynamic_cast<ASTNodeExpressionIndex *>( e );
+			if( not ix ) {
+				return;
+			}
+			self( self, ix->target.get( ) );
+			auto const t = target_type( *ix );
+			if( not t or is_vector( t ) ) {
+				// A lane's number is a constant
+				return;
+			}
+			for( auto &i : ix->indices ) {
+				found.push_back( &i );
+			}
+		};
+		find( find, place );
+		auto block = daw::make_unique<ASTNodeBlock>( );
+		for( auto *slot : found ) {
+			auto *index = unbracketed( slot->get( ) );
+			if( is_untyped_literal( *index ) or ( right_is_simple and is_simple( index ) ) ) {
+				continue;
+			}
+			// A CONST cannot change, and stays a constant
+			if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( index ); id ) {
+				(void)check_expr( *index, nullptr );
+				if( dynamic_cast<ASTNodeStatementConst const *>( id->declaration ) ) {
+					continue;
+				}
+			}
+			// A name a program cannot write
+			auto const name = std::format( "index.{}", ordered_indices++ );
+			auto const line = ( *slot )->line;
+			auto const file = ( *slot )->file;
+			auto use = daw::make_unique<ASTNodeIdentifier>( name );
+			use->line = line;
+			use->file = file;
+			auto var = daw::make_unique<ASTNodeStatementVar>(
+			  daw::make_unique<ASTNodeIdentifier>( name ), std::move( *slot ) );
+			var->line = statement->line;
+			var->file = statement->file;
+			*slot = std::move( use );
+			block->append( std::move( var ) );
+		}
+		if( block->body.empty( ) ) {
+			return;
+		}
+		a->is_ordered = true;
+		block->line = statement->line;
+		block->file = statement->file;
+		block->append( std::move( statement ) );
+		statement = std::move( block );
+	}
 	void checker::check_stmt( ASTNode &n, ASTNode const *preceding) {
 		checked_expressions.clear( );
 		auto const here = impl::location_scope( n.line, n.file );
 		if( auto *p = dynamic_cast<ASTNodeBlock *>( &n ); p ) {
 			ctx->scopes.emplace_back( );
 			ASTNode const *previous = nullptr;
-			for( auto &item : p->body ) {
+			// Which WHEN each statement that one put here came from
+			auto from_when = std::map<ASTNode const *, std::size_t>( );
+			auto when_count = std::size_t{ 0 };
+			// Where the statements start that follow a WHEN's RETURN, BREAK or
+			// CONTINUE.  They are checked, as after an IF, and then left out
+			auto dead_from = std::optional<std::size_t>( );
+			for( std::size_t at = 0; at < p->body.size( ); ++at ) {
+				while( at < p->body.size( ) and dynamic_cast<ASTNodeStatementWhen const *>( p->body[at].get( ) ) ) {
+					auto const found = from_when.find( p->body[at].get( ) );
+					auto const id = found == from_when.end( ) ? ++when_count : found->second;
+					for( auto const *added : expand_when( *p, at ) ) {
+						from_when[added] = id;
+					}
+				}
+				if( at >= p->body.size( ) ) {
+					break;
+				}
+				auto &item = p->body[at];
 				auto const at_item = impl::location_scope( item->line, item->file );
 				if( auto *fe = dynamic_cast<ASTNodeStatementLoopForEach *>( item.get( ) ); fe ) {
 					if( auto *r = dynamic_cast<ASTNodeExpressionReflection *>( fe->group.get( ) );
 					    r and ( r->query == "members" or r->query == "all_members" or
 					            r->query == "member_functions" or r->query == "all_member_functions" or
 					            r->query == "enumerators" or r->query == "alternatives" or
-					            r->query == "annotations" ) ) {
+					            r->query == "annotations" or r->query == "constructors" or
+					            r->query == "all_constructors" or r->query == "overloads" or
+					            r->query == "parameters" ) ) {
 						// Copies of the body, one per member, replace the loop
 						auto copies = unroll_reflection( *fe, *r );
 						copies->line = item->line;
@@ -1128,8 +1250,17 @@ namespace daw::basically::check::detail {
 				if( previous and ( dynamic_cast<ASTNodeStatementReturn const *>( previous ) or
 				                   dynamic_cast<ASTNodeStatementBreak const *>( previous ) or
 				                   dynamic_cast<ASTNodeStatementContinue const *>( previous ) ) ) {
-					fail( std::format( "This {} comes after a {} and can never run",
-					                   node_kind( *item ), node_kind( *previous ) ) );
+					auto const jump = from_when.find( previous );
+					auto const here_from = from_when.find( item.get( ) );
+					if( jump != from_when.end( ) and
+					    ( here_from == from_when.end( ) or here_from->second != jump->second ) ) {
+						if( not dead_from ) {
+							dead_from = at;
+						}
+					} else {
+						fail( std::format( "This {} comes after a {} and can never run",
+						                   node_kind( *item ), node_kind( *previous ) ) );
+					}
 				}
 				if( auto const *l =
 				      dynamic_cast<ASTNodeStatementLoopLoopEndLoop const *>( previous );
@@ -1138,8 +1269,14 @@ namespace daw::basically::check::detail {
 					                   "can never run",
 					                   node_kind( *item ) ) );
 				}
+				order_assignment( item );
 				check_stmt( *item, previous );
 				previous = item.get( );
+			}
+			if( dead_from ) {
+				while( p->body.size( ) > *dead_from ) {
+					p->body.pop_back( );
+				}
 			}
 			ctx->scopes.pop_back( );
 			return;
@@ -1281,7 +1418,18 @@ namespace daw::basically::check::detail {
 			return;
 		}
 		if( auto *p = dynamic_cast<ASTNodeStatementAlias *>( &n ); p ) {
+			if( not p->type_params.empty( ) ) {
+				// Registered before anything, and checked where it is used
+				return;
+			}
+			auto const &name = p->identifier->identifier;
 			auto &s = ctx ? ctx->scopes.back( ) : globals;
+			fail_if( s.find_name( name ) != nullptr or s.has_alias( name ),
+			         std::format( "{} is already declared in this scope", name ) );
+			// In a block, it can have the name of something outside it
+			fail_if( not ctx and ( generic_aliases.contains( name ) or generic_classes.contains( name ) or
+			                       find_type( name, 0 ) != nullptr ),
+			         std::format( "ALIAS {}: {} is already a type", name, name ) );
 			auto const *named = dynamic_cast<ASTNodeExpressionTypeName const *>( p->aliased_to.get( ) );
 			if( named and named->rank == 0 and not named->element and not named->outer and not named->computed and named->type_args.empty( ) and
 			    not find_type( named->identifier, 0 ) ) {

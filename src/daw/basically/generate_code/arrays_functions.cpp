@@ -478,7 +478,10 @@ namespace daw::basically::compile {
 			begin( grow_storage );
 			auto *old_storage = grow_storage->getArg( 0 );
 			auto const align = type_align( element );
-			if( align <= 16U ) {
+			auto const element_bytes = module->getDataLayout( ).getTypeAllocSize( llvm_type( element ) ).getFixedValue( );
+			// Zero sized elements have no storage, and realloc of 0 bytes can free
+			// and return null
+			if( align <= 16U and element_bytes != 0 ) {
 				// Storage of its own can often grow where it is, and moving elements
 				// only copies their bytes, which realloc does when it cannot
 				auto *own = llvm::BasicBlock::Create( ctx, "own", grow_storage );
@@ -486,8 +489,7 @@ namespace daw::basically::compile {
 				// malloc and free are quicker than realloc for the small blocks that C
 				// libraries keep lists of
 				constexpr std::uint64_t least_bytes = 1024;
-				auto const element_bytes = module->getDataLayout( ).getTypeAllocSize( llvm_type( element ) ).getFixedValue( );
-				auto const least_elements = least_bytes / ( element_bytes == 0 ? 1U : element_bytes );
+				auto const least_elements = least_bytes / element_bytes;
 				auto *large = builder.CreateICmpSGT( grow_storage->getArg( 2 ), builder.getInt64( least_elements ) );
 				auto *ordinary = builder.CreateIsNull( grow_storage->getArg( 4 ) );
 				builder.CreateCondBr( builder.CreateAnd( large, ordinary ), own, borrowed );
@@ -502,7 +504,8 @@ namespace daw::basically::compile {
 				}
 				auto realloc_fn = module->getOrInsertFunction( "realloc", llvm::FunctionType::get( ptr, { ptr, i64 }, false ) );
 				auto *moved = builder.CreateCall( realloc_fn, { old_storage, bytes }, "moved" );
-				trap_if( builder.CreateIsNull( moved ), "alloc.failed" );
+				trap_if( builder.CreateIsNull( moved ), "alloc.failed",
+				         std::format( "out of memory allocating %llu bytes for {}", t->display_name( ) ), { bytes } );
 				builder.CreateRet( moved );
 				builder.SetInsertPoint( borrowed );
 			}

@@ -22,9 +22,9 @@ function Main( ) as Int32
 	var _é1 = 3
 	var x٣ = 4
 	var हिन्दी = 5
-	std.io.println( "{} {} {} {} {}", café, имя, _é1, x٣, हिन्दी )
+	std.io.dumpln( " ", café, имя, _é1, x٣, हिन्दी )
 	var g as Größe
-	std.io.println( "{} {}", g.höhe, g )
+	std.io.dumpln( " ", g.höhe, g )
 	std.io.println( 面積( 3, 3 ) )
 	std.io.println( "🙂 →" )
 	return 0

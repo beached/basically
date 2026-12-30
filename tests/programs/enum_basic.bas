@@ -56,9 +56,9 @@ endfunction
 
 function Main( ) as Int32
 	var kind = TokenKind.comma
-	std.io.println( "{} {}", kind, kind as String )
-	std.io.println( "{} {} {}", After( kind ) as Int32, Status.big as Int32, Status.failed as Int64 )
-	std.io.println( "{} {} {}", kind = TokenKind.comma, Same( kind, TokenKind.plus ), kind > TokenKind.plus )
+	std.io.dumpln( " ", kind, kind as String )
+	std.io.dumpln( " ", After( kind ) as Int32, Status.big as Int32, Status.failed as Int64 )
+	std.io.dumpln( " ", kind = TokenKind.comma, Same( kind, TokenKind.plus ), kind > TokenKind.plus )
 	' Without a value, a variable is the first one listed
 	var first as TokenKind
 	std.io.println( "{}", first )
@@ -67,8 +67,8 @@ function Main( ) as Int32
 	std.io.println( "{}", kinds )
 	std.io.println( "{}", Token( TokenKind.plus ) )
 	std.io.println( "std.refl {} {}", std.refl.typename( TokenKind ), std.refl.bits( TokenKind ) )
-	std.io.println( "{} {}", TokenKind( ), Status.ok as Int32 = -4 )
+	std.io.dumpln( " ", TokenKind( ), Status.ok as Int32 = -4 )
 	std.io.println( "{}", Defaulted( ) )
-	std.io.println( "{} {}", largest, largest as Int32 )
+	std.io.dumpln( " ", largest, largest as Int32 )
 	return 0
 endfunction

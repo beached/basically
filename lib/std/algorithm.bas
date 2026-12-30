@@ -41,7 +41,7 @@ function __AlgoCanEq( A as Type const, B as Type const ) as Boolean
 	return std.refl.valid( std.refl.value( A ) = std.refl.value( B ) ) or ( A is Byte and B is Byte )
 endfunction
 
-function __AlgoEq( a, b ) as Boolean
+function __AlgoEq( readonly a, readonly b ) as Boolean
 	if std.refl.typeof( a ) is Byte and std.refl.typeof( b ) is Byte then
 		return ( a as UInt8 ) = ( b as UInt8 )
 	else
@@ -49,7 +49,7 @@ function __AlgoEq( a, b ) as Boolean
 	endif
 endfunction
 
-function __AlgoSimdFind( Vec as Type const, r, needle, start as Int64 ) as Optional( of Int64 )
+function __AlgoSimdFind( Vec as Type const, readonly r, readonly needle, start as Int64 ) as Optional( of Int64 )
 	var n = r.size( )
 	var i = start
 	var vneedle = Vec( needle )
@@ -70,7 +70,7 @@ function __AlgoSimdFind( Vec as Type const, r, needle, start as Int64 ) as Optio
 	return Optional( of Int64 )( )
 endfunction
 
-function __AlgoSimdFindBytes( Vec as Type const, r, needle as UInt8, start as Int64 ) as Optional( of Int64 )
+function __AlgoSimdFindBytes( Vec as Type const, readonly r, needle as UInt8, start as Int64 ) as Optional( of Int64 )
 	var n = r.size( )
 	var i = start
 	var vneedle = Vec( needle )
@@ -91,7 +91,7 @@ function __AlgoSimdFindBytes( Vec as Type const, r, needle as UInt8, start as In
 	return Optional( of Int64 )( )
 endfunction
 
-function __AlgoSimdFindLast( Vec as Type const, r, needle, limit as Int64 ) as Optional( of Int64 )
+function __AlgoSimdFindLast( Vec as Type const, readonly r, readonly needle, limit as Int64 ) as Optional( of Int64 )
 	var vneedle = Vec( needle )
 	readonly var w = std.simd.lanes( vneedle )
 	var i = limit - w
@@ -111,7 +111,7 @@ function __AlgoSimdFindLast( Vec as Type const, r, needle, limit as Int64 ) as O
 	return Optional( of Int64 )( )
 endfunction
 
-function __AlgoSimdFindLastBytes( Vec as Type const, r, needle as UInt8, limit as Int64 ) as Optional( of Int64 )
+function __AlgoSimdFindLastBytes( Vec as Type const, readonly r, needle as UInt8, limit as Int64 ) as Optional( of Int64 )
 	var vneedle = Vec( needle )
 	readonly var w = std.simd.lanes( vneedle )
 	var i = limit - w
@@ -131,7 +131,7 @@ function __AlgoSimdFindLastBytes( Vec as Type const, r, needle as UInt8, limit a
 	return Optional( of Int64 )( )
 endfunction
 
-function __AlgoFindLastIn( r, value, limit as Int64 ) as Optional( of Int64 )
+function __AlgoFindLastIn( readonly r, readonly value, limit as Int64 ) as Optional( of Int64 )
 	alias R = std.refl.typeof( r )
 	alias E = std.refl.typeof( r[0] )
 	if std.refl.typeof( value ) is E then
@@ -195,7 +195,7 @@ function __AlgoFindLastIn( r, value, limit as Int64 ) as Optional( of Int64 )
 	return Optional( of Int64 )( )
 endfunction
 
-function __AlgoSimdFindFirstOf( Vec as Type const, r, needles, start as Int64 ) as Optional( of Int64 )
+function __AlgoSimdFindFirstOf( Vec as Type const, readonly r, readonly needles, start as Int64 ) as Optional( of Int64 )
 	var n = r.size( )
 	var nlen = needles.size( )
 	var i = start
@@ -224,7 +224,7 @@ function __AlgoSimdFindFirstOf( Vec as Type const, r, needles, start as Int64 ) 
 	return Optional( of Int64 )( )
 endfunction
 
-function __AlgoSimdFindFirstOfBytes( Vec as Type const, r, needles, start as Int64 ) as Optional( of Int64 )
+function __AlgoSimdFindFirstOfBytes( Vec as Type const, readonly r, readonly needles, start as Int64 ) as Optional( of Int64 )
 	var n = r.size( )
 	var nlen = needles.size( )
 	var i = start
@@ -254,7 +254,7 @@ function __AlgoSimdFindFirstOfBytes( Vec as Type const, r, needles, start as Int
 	return Optional( of Int64 )( )
 endfunction
 
-function __AlgoSimdMismatchAt( Vec as Type const, a, a_off as Int64, b, b_off as Int64, n as Int64 ) as Int64
+function __AlgoSimdMismatchAt( Vec as Type const, readonly a, a_off as Int64, readonly b, b_off as Int64, n as Int64 ) as Int64
 	var i = 0 as Int64
 	var zero as Vec
 	readonly var w = std.simd.lanes( zero )
@@ -274,7 +274,7 @@ function __AlgoSimdMismatchAt( Vec as Type const, a, a_off as Int64, b, b_off as
 	return -1
 endfunction
 
-function __AlgoSimdAdjacentFind( Vec as Type const, r ) as Optional( of Int64 )
+function __AlgoSimdAdjacentFind( Vec as Type const, readonly r ) as Optional( of Int64 )
 	var n = r.size( )
 	if n <= 1 then
 		return Optional( of Int64 )( )
@@ -299,7 +299,7 @@ function __AlgoSimdAdjacentFind( Vec as Type const, r ) as Optional( of Int64 )
 	return Optional( of Int64 )( )
 endfunction
 
-function __AlgoMismatchRangeAt( a, a_off as Int64, b, b_off as Int64, n as Int64 ) as Int64
+function __AlgoMismatchRangeAt( readonly a, a_off as Int64, readonly b, b_off as Int64, n as Int64 ) as Int64
 	alias RA = std.refl.typeof( a )
 	alias RB = std.refl.typeof( b )
 	alias EA = std.refl.typeof( a[0] )
@@ -390,7 +390,7 @@ function __AlgoSiftDown( of T, F )( dest as MutableView( of T ), first as Int64,
 	wend
 endfunction
 
-function __AlgoHeapSort( of T, F )( dest as MutableView( of T ), first as Int64, last as Int64, before as F )
+function __AlgoHeapSort( of T, F )( dest as MutableView( of T ), first as Int64, last as Int64, readonly before as F )
 	var count = last - first
 	for root = count / 2 - 1 to -1 step -1
 		__AlgoSiftDown( dest, first, root, count, before )
@@ -574,7 +574,7 @@ function __AlgoInplaceMerge( of T, F )( dest as MutableView( of T ), first as In
 	__AlgoInplaceMerge( dest, new_middle, second_cut, last, before )
 endfunction
 
-function __AlgoStablePartition( of T, F )( dest as MutableView( of T ), first as Int64, last as Int64, pred as F ) as Int64
+function __AlgoStablePartition( of T, F )( readonly dest as MutableView( of T ), first as Int64, last as Int64, pred as F ) as Int64
 	var len = last - first
 	if len = 0 then
 		return first
@@ -619,7 +619,7 @@ namespace std.algorithm
 	' Predicates and counting
 	' ------------------------------------------------------------------------
 
-	function all_of( of F )( r, pred as F ) as Boolean where __AlgoIsReadable( std.refl.typeof( r ) ) and __tests( F, std.refl.typeof( r[0] ) )
+	function all_of( of F )( readonly r, pred as F ) as Boolean where __AlgoIsReadable( std.refl.typeof( r ) ) and __tests( F, std.refl.typeof( r[0] ) )
 		for i = 0 to r.size( )
 			if not pred( r[i] ) then
 				return false
@@ -628,7 +628,7 @@ namespace std.algorithm
 		return true
 	endfunction
 
-	function any_of( of F )( r, pred as F ) as Boolean where __AlgoIsReadable( std.refl.typeof( r ) ) and __tests( F, std.refl.typeof( r[0] ) )
+	function any_of( of F )( readonly r, pred as F ) as Boolean where __AlgoIsReadable( std.refl.typeof( r ) ) and __tests( F, std.refl.typeof( r[0] ) )
 		for i = 0 to r.size( )
 			if pred( r[i] ) then
 				return true
@@ -637,11 +637,11 @@ namespace std.algorithm
 		return false
 	endfunction
 
-	function none_of( of F )( r, pred as F ) as Boolean where __AlgoIsReadable( std.refl.typeof( r ) ) and __tests( F, std.refl.typeof( r[0] ) )
+	function none_of( of F )( readonly r, readonly pred as F ) as Boolean where __AlgoIsReadable( std.refl.typeof( r ) ) and __tests( F, std.refl.typeof( r[0] ) )
 		return not std.algorithm.any_of( r, pred )
 	endfunction
 
-	function count( r, value ) as Int64 where __AlgoIsReadable( std.refl.typeof( r ) ) and std.refl.valid( r[0] = value )
+	function count( readonly r, readonly value ) as Int64 where __AlgoIsReadable( std.refl.typeof( r ) ) and std.refl.valid( r[0] = value )
 		var total = 0 as Int64
 		for i = 0 to r.size( )
 			if r[i] = value then
@@ -651,7 +651,7 @@ namespace std.algorithm
 		return total
 	endfunction
 
-	function count_if( of F )( r, pred as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( r ) ) and __tests( F, std.refl.typeof( r[0] ) )
+	function count_if( of F )( readonly r, pred as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( r ) ) and __tests( F, std.refl.typeof( r[0] ) )
 		var total = 0 as Int64
 		for i = 0 to r.size( )
 			if pred( r[i] ) then
@@ -665,7 +665,7 @@ namespace std.algorithm
 	' Searching
 	' ------------------------------------------------------------------------
 
-	function find( r, value, start as Int64 = 0 ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __AlgoCanEq( std.refl.typeof( r[0] ), std.refl.typeof( value ) )
+	function find( readonly r, readonly value, start as Int64 = 0 ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __AlgoCanEq( std.refl.typeof( r[0] ), std.refl.typeof( value ) )
 		Pre( start >= 0, "start {} out of range for size {}", start, r.size( ) )
 		alias R = std.refl.typeof( r )
 		alias E = std.refl.typeof( r[0] )
@@ -730,7 +730,7 @@ namespace std.algorithm
 		return Optional( of Int64 )( )
 	endfunction
 
-	function find_if( of F )( r, pred as F, start as Int64 = 0 ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __tests( F, std.refl.typeof( r[0] ) )
+	function find_if( of F )( readonly r, pred as F, start as Int64 = 0 ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __tests( F, std.refl.typeof( r[0] ) )
 		Pre( start >= 0, "start {} out of range for size {}", start, r.size( ) )
 		for i = start to r.size( )
 			if pred( r[i] ) then
@@ -740,7 +740,7 @@ namespace std.algorithm
 		return Optional( of Int64 )( )
 	endfunction
 
-	function find_if_not( of F )( r, pred as F, start as Int64 = 0 ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __tests( F, std.refl.typeof( r[0] ) )
+	function find_if_not( of F )( readonly r, pred as F, start as Int64 = 0 ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __tests( F, std.refl.typeof( r[0] ) )
 		Pre( start >= 0, "start {} out of range for size {}", start, r.size( ) )
 		for i = start to r.size( )
 			if not pred( r[i] ) then
@@ -750,11 +750,11 @@ namespace std.algorithm
 		return Optional( of Int64 )( )
 	endfunction
 
-	function find_last( r, value ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __AlgoCanEq( std.refl.typeof( r[0] ), std.refl.typeof( value ) )
+	function find_last( readonly r, readonly value ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __AlgoCanEq( std.refl.typeof( r[0] ), std.refl.typeof( value ) )
 		return __AlgoFindLastIn( r, value, r.size( ) )
 	endfunction
 
-	function find_last_if( of F )( r, pred as F ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __tests( F, std.refl.typeof( r[0] ) )
+	function find_last_if( of F )( readonly r, pred as F ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __tests( F, std.refl.typeof( r[0] ) )
 		for i = r.size( ) - 1 to -1 step -1
 			if pred( r[i] ) then
 				return std.some( i )
@@ -763,7 +763,7 @@ namespace std.algorithm
 		return Optional( of Int64 )( )
 	endfunction
 
-	function find_last_if_not( of F )( r, pred as F ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __tests( F, std.refl.typeof( r[0] ) )
+	function find_last_if_not( of F )( readonly r, pred as F ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __tests( F, std.refl.typeof( r[0] ) )
 		for i = r.size( ) - 1 to -1 step -1
 			if not pred( r[i] ) then
 				return std.some( i )
@@ -772,7 +772,7 @@ namespace std.algorithm
 		return Optional( of Int64 )( )
 	endfunction
 
-	function find_first_of( r, needles, start as Int64 = 0 ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __AlgoIsReadable( std.refl.typeof( needles ) ) and __AlgoCanEq( std.refl.typeof( r[0] ), std.refl.typeof( needles[0] ) )
+	function find_first_of( readonly r, readonly needles, start as Int64 = 0 ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __AlgoIsReadable( std.refl.typeof( needles ) ) and __AlgoCanEq( std.refl.typeof( r[0] ), std.refl.typeof( needles[0] ) )
 		Pre( start >= 0, "start {} out of range for size {}", start, r.size( ) )
 		var nlen = needles.size( )
 		if nlen = 0 then
@@ -843,7 +843,7 @@ namespace std.algorithm
 		return Optional( of Int64 )( )
 	endfunction
 
-	function find_first_of( of F )( r, needles, eq as F, start as Int64 = 0 ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __AlgoIsReadable( std.refl.typeof( needles ) ) and std.refl.valid( not std.refl.value( F )( r[0], needles[0] ) )
+	function find_first_of( of F )( readonly r, readonly needles, eq as F, start as Int64 = 0 ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __AlgoIsReadable( std.refl.typeof( needles ) ) and std.refl.valid( not std.refl.value( F )( r[0], needles[0] ) )
 		Pre( start >= 0, "start {} out of range for size {}", start, r.size( ) )
 		var nlen = needles.size( )
 		if nlen = 0 then
@@ -859,15 +859,15 @@ namespace std.algorithm
 		return Optional( of Int64 )( )
 	endfunction
 
-	function contains( r, value ) as Boolean where __AlgoIsReadable( std.refl.typeof( r ) ) and __AlgoCanEq( std.refl.typeof( r[0] ), std.refl.typeof( value ) )
+	function contains( readonly r, readonly value ) as Boolean where __AlgoIsReadable( std.refl.typeof( r ) ) and __AlgoCanEq( std.refl.typeof( r[0] ), std.refl.typeof( value ) )
 		return std.algorithm.find( r, value ).has_value( )
 	endfunction
 
-	function contains_if( of F )( r, pred as F ) as Boolean where __AlgoIsReadable( std.refl.typeof( r ) ) and __tests( F, std.refl.typeof( r[0] ) )
+	function contains_if( of F )( readonly r, readonly pred as F ) as Boolean where __AlgoIsReadable( std.refl.typeof( r ) ) and __tests( F, std.refl.typeof( r[0] ) )
 		return std.algorithm.find_if( r, pred ).has_value( )
 	endfunction
 
-	function adjacent_find( r ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __AlgoCanEq( std.refl.typeof( r[0] ), std.refl.typeof( r[0] ) )
+	function adjacent_find( readonly r ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __AlgoCanEq( std.refl.typeof( r[0] ), std.refl.typeof( r[0] ) )
 		alias R = std.refl.typeof( r )
 		alias E = std.refl.typeof( r[0] )
 		if ( E is UInt8 or E is Byte or E is Char8 ) and std.refl.valid( std.simd.UInt8x16( std.refl.value( R ), 0 ) ) then
@@ -930,7 +930,7 @@ namespace std.algorithm
 		return Optional( of Int64 )( )
 	endfunction
 
-	function adjacent_find( of F )( r, eq as F ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __orders( F, std.refl.typeof( r[0] ) )
+	function adjacent_find( of F )( readonly r, eq as F ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __orders( F, std.refl.typeof( r[0] ) )
 		var n = r.size( )
 		for i = 0 to n - 1
 			if eq( r[i], r[i + 1] ) then
@@ -940,7 +940,7 @@ namespace std.algorithm
 		return Optional( of Int64 )( )
 	endfunction
 
-	function search( haystack, needle ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( haystack ) ) and __AlgoIsReadable( std.refl.typeof( needle ) ) and __AlgoCanEq( std.refl.typeof( haystack[0] ), std.refl.typeof( needle[0] ) )
+	function search( readonly haystack, readonly needle ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( haystack ) ) and __AlgoIsReadable( std.refl.typeof( needle ) ) and __AlgoCanEq( std.refl.typeof( haystack[0] ), std.refl.typeof( needle[0] ) )
 		var hlen = haystack.size( )
 		var nlen = needle.size( )
 		if nlen = 0 then
@@ -972,7 +972,7 @@ namespace std.algorithm
 		return Optional( of Int64 )( )
 	endfunction
 
-	function search( of F )( haystack, needle, eq as F ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( haystack ) ) and __AlgoIsReadable( std.refl.typeof( needle ) ) and std.refl.valid( not std.refl.value( F )( haystack[0], needle[0] ) )
+	function search( of F )( readonly haystack, readonly needle, eq as F ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( haystack ) ) and __AlgoIsReadable( std.refl.typeof( needle ) ) and std.refl.valid( not std.refl.value( F )( haystack[0], needle[0] ) )
 		var hlen = haystack.size( )
 		var nlen = needle.size( )
 		if nlen = 0 then
@@ -997,7 +997,7 @@ namespace std.algorithm
 		return Optional( of Int64 )( )
 	endfunction
 
-	function find_end( haystack, needle ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( haystack ) ) and __AlgoIsReadable( std.refl.typeof( needle ) ) and __AlgoCanEq( std.refl.typeof( haystack[0] ), std.refl.typeof( needle[0] ) )
+	function find_end( readonly haystack, readonly needle ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( haystack ) ) and __AlgoIsReadable( std.refl.typeof( needle ) ) and __AlgoCanEq( std.refl.typeof( haystack[0] ), std.refl.typeof( needle[0] ) )
 		var hlen = haystack.size( )
 		var nlen = needle.size( )
 		if nlen = 0 then
@@ -1025,7 +1025,7 @@ namespace std.algorithm
 		return Optional( of Int64 )( )
 	endfunction
 
-	function find_end( of F )( haystack, needle, eq as F ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( haystack ) ) and __AlgoIsReadable( std.refl.typeof( needle ) ) and std.refl.valid( not std.refl.value( F )( haystack[0], needle[0] ) )
+	function find_end( of F )( readonly haystack, readonly needle, eq as F ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( haystack ) ) and __AlgoIsReadable( std.refl.typeof( needle ) ) and std.refl.valid( not std.refl.value( F )( haystack[0], needle[0] ) )
 		var hlen = haystack.size( )
 		var nlen = needle.size( )
 		if nlen = 0 then
@@ -1049,7 +1049,7 @@ namespace std.algorithm
 		return Optional( of Int64 )( )
 	endfunction
 
-	function starts_with( r, prefix ) as Boolean where __AlgoIsReadable( std.refl.typeof( r ) ) and __AlgoIsReadable( std.refl.typeof( prefix ) ) and __AlgoCanEq( std.refl.typeof( r[0] ), std.refl.typeof( prefix[0] ) )
+	function starts_with( readonly r, readonly prefix ) as Boolean where __AlgoIsReadable( std.refl.typeof( r ) ) and __AlgoIsReadable( std.refl.typeof( prefix ) ) and __AlgoCanEq( std.refl.typeof( r[0] ), std.refl.typeof( prefix[0] ) )
 		var plen = prefix.size( )
 		if plen > r.size( ) then
 			return false
@@ -1057,7 +1057,7 @@ namespace std.algorithm
 		return __AlgoMismatchRangeAt( r, 0, prefix, 0, plen ) < 0
 	endfunction
 
-	function ends_with( r, suffix ) as Boolean where __AlgoIsReadable( std.refl.typeof( r ) ) and __AlgoIsReadable( std.refl.typeof( suffix ) ) and __AlgoCanEq( std.refl.typeof( r[0] ), std.refl.typeof( suffix[0] ) )
+	function ends_with( readonly r, readonly suffix ) as Boolean where __AlgoIsReadable( std.refl.typeof( r ) ) and __AlgoIsReadable( std.refl.typeof( suffix ) ) and __AlgoCanEq( std.refl.typeof( r[0] ), std.refl.typeof( suffix[0] ) )
 		var rlen = r.size( )
 		var slen = suffix.size( )
 		if slen > rlen then
@@ -1070,7 +1070,7 @@ namespace std.algorithm
 	' Comparisons and extrema
 	' ------------------------------------------------------------------------
 
-	function equal( a, b ) as Boolean where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and __AlgoCanEq( std.refl.typeof( a[0] ), std.refl.typeof( b[0] ) )
+	function equal( readonly a, readonly b ) as Boolean where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and __AlgoCanEq( std.refl.typeof( a[0] ), std.refl.typeof( b[0] ) )
 		var n = a.size( )
 		if n <> b.size( ) then
 			return false
@@ -1078,7 +1078,7 @@ namespace std.algorithm
 		return __AlgoMismatchRangeAt( a, 0, b, 0, n ) < 0
 	endfunction
 
-	function equal( of F )( a, b, eq as F ) as Boolean where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( not std.refl.value( F )( a[0], b[0] ) )
+	function equal( of F )( readonly a, readonly b, eq as F ) as Boolean where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( not std.refl.value( F )( a[0], b[0] ) )
 		var n = a.size( )
 		if n <> b.size( ) then
 			return false
@@ -1091,7 +1091,7 @@ namespace std.algorithm
 		return true
 	endfunction
 
-	function mismatch( a, b ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and __AlgoCanEq( std.refl.typeof( a[0] ), std.refl.typeof( b[0] ) )
+	function mismatch( readonly a, readonly b ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and __AlgoCanEq( std.refl.typeof( a[0] ), std.refl.typeof( b[0] ) )
 		var n = std.math.min( a.size( ), b.size( ) )
 		var diff = __AlgoMismatchRangeAt( a, 0, b, 0, n )
 		if diff >= 0 then
@@ -1103,7 +1103,7 @@ namespace std.algorithm
 		return Optional( of Int64 )( )
 	endfunction
 
-	function mismatch( of F )( a, b, eq as F ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( not std.refl.value( F )( a[0], b[0] ) )
+	function mismatch( of F )( readonly a, readonly b, eq as F ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( not std.refl.value( F )( a[0], b[0] ) )
 		var n = std.math.min( a.size( ), b.size( ) )
 		for i = 0 to n
 			if not eq( a[i], b[i] ) then
@@ -1116,7 +1116,7 @@ namespace std.algorithm
 		return Optional( of Int64 )( )
 	endfunction
 
-	function lexicographical_compare( a, b ) as Boolean where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( a[0] < b[0] ) and std.refl.valid( b[0] < a[0] )
+	function lexicographical_compare( readonly a, readonly b ) as Boolean where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( a[0] < b[0] ) and std.refl.valid( b[0] < a[0] )
 		var n = std.math.min( a.size( ), b.size( ) )
 		for i = 0 to n
 			if a[i] < b[i] then
@@ -1129,7 +1129,7 @@ namespace std.algorithm
 		return a.size( ) < b.size( )
 	endfunction
 
-	function lexicographical_compare( of F )( a, b, before as F ) as Boolean where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( not std.refl.value( F )( a[0], b[0] ) ) and std.refl.valid( not std.refl.value( F )( b[0], a[0] ) )
+	function lexicographical_compare( of F )( readonly a, readonly b, before as F ) as Boolean where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( not std.refl.value( F )( a[0], b[0] ) ) and std.refl.valid( not std.refl.value( F )( b[0], a[0] ) )
 		var n = std.math.min( a.size( ), b.size( ) )
 		for i = 0 to n
 			if before( a[i], b[i] ) then
@@ -1142,11 +1142,11 @@ namespace std.algorithm
 		return a.size( ) < b.size( )
 	endfunction
 
-	function min_element( r ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __has_less( std.refl.typeof( r[0] ) )
+	function min_element( readonly r ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __has_less( std.refl.typeof( r[0] ) )
 		return std.algorithm.min_element( r, function( a, b ) __sorts_before( a, b ) )
 	endfunction
 
-	function min_element( of F )( r, before as F ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __orders( F, std.refl.typeof( r[0] ) )
+	function min_element( of F )( readonly r, before as F ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __orders( F, std.refl.typeof( r[0] ) )
 		var n = r.size( )
 		if n = 0 then
 			return Optional( of Int64 )( )
@@ -1160,11 +1160,11 @@ namespace std.algorithm
 		return std.some( best )
 	endfunction
 
-	function max_element( r ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __has_less( std.refl.typeof( r[0] ) )
+	function max_element( readonly r ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __has_less( std.refl.typeof( r[0] ) )
 		return std.algorithm.max_element( r, function( a, b ) __sorts_before( a, b ) )
 	endfunction
 
-	function max_element( of F )( r, before as F ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __orders( F, std.refl.typeof( r[0] ) )
+	function max_element( of F )( readonly r, before as F ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __orders( F, std.refl.typeof( r[0] ) )
 		var n = r.size( )
 		if n = 0 then
 			return Optional( of Int64 )( )
@@ -1178,11 +1178,11 @@ namespace std.algorithm
 		return std.some( best )
 	endfunction
 
-	function minmax_element( r ) as Optional( of std.algorithm.IndexPair ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __has_less( std.refl.typeof( r[0] ) )
+	function minmax_element( readonly r ) as Optional( of std.algorithm.IndexPair ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __has_less( std.refl.typeof( r[0] ) )
 		return std.algorithm.minmax_element( r, function( a, b ) __sorts_before( a, b ) )
 	endfunction
 
-	function minmax_element( of F )( r, before as F ) as Optional( of std.algorithm.IndexPair ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __orders( F, std.refl.typeof( r[0] ) )
+	function minmax_element( of F )( readonly r, before as F ) as Optional( of std.algorithm.IndexPair ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __orders( F, std.refl.typeof( r[0] ) )
 		var n = r.size( )
 		if n = 0 then
 			return Optional( of std.algorithm.IndexPair )( )
@@ -1200,7 +1200,7 @@ namespace std.algorithm
 		return std.some( std.algorithm.IndexPair( lo, hi ) )
 	endfunction
 
-	function clamp( of T )( value as T, lo as T, hi as T ) as T where __has_less( T )
+	function clamp( of T )( readonly value as T, readonly lo as T, readonly hi as T ) as T where __has_less( T )
 		Pre( not ( hi < lo ), "clamp high bound is less than low bound" )
 		if value < lo then
 			return lo
@@ -1210,7 +1210,7 @@ namespace std.algorithm
 		return value
 	endfunction
 
-	function clamp( of T, F )( value as T, lo as T, hi as T, before as F ) as T where __orders( F, T )
+	function clamp( of T, F )( readonly value as T, readonly lo as T, readonly hi as T, before as F ) as T where __orders( F, T )
 		Pre( not before( hi, lo ), "clamp high bound is less than low bound" )
 		if before( value, lo ) then
 			return lo
@@ -1224,11 +1224,11 @@ namespace std.algorithm
 	' Sorted-range queries and binary search
 	' ------------------------------------------------------------------------
 
-	function is_sorted_until( r ) as Int64 where __AlgoIsReadable( std.refl.typeof( r ) ) and __has_less( std.refl.typeof( r[0] ) )
+	function is_sorted_until( readonly r ) as Int64 where __AlgoIsReadable( std.refl.typeof( r ) ) and __has_less( std.refl.typeof( r[0] ) )
 		return std.algorithm.is_sorted_until( r, function( a, b ) __sorts_before( a, b ) )
 	endfunction
 
-	function is_sorted_until( of F )( r, before as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( r ) ) and __orders( F, std.refl.typeof( r[0] ) )
+	function is_sorted_until( of F )( readonly r, before as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( r ) ) and __orders( F, std.refl.typeof( r[0] ) )
 		var n = r.size( )
 		for i = 1 to n
 			if before( r[i], r[i - 1] ) then
@@ -1238,15 +1238,15 @@ namespace std.algorithm
 		return n
 	endfunction
 
-	function is_sorted( r ) as Boolean where __AlgoIsReadable( std.refl.typeof( r ) ) and __has_less( std.refl.typeof( r[0] ) )
+	function is_sorted( readonly r ) as Boolean where __AlgoIsReadable( std.refl.typeof( r ) ) and __has_less( std.refl.typeof( r[0] ) )
 		return std.algorithm.is_sorted_until( r ) = r.size( )
 	endfunction
 
-	function is_sorted( of F )( r, before as F ) as Boolean where __AlgoIsReadable( std.refl.typeof( r ) ) and __orders( F, std.refl.typeof( r[0] ) )
+	function is_sorted( of F )( readonly r, readonly before as F ) as Boolean where __AlgoIsReadable( std.refl.typeof( r ) ) and __orders( F, std.refl.typeof( r[0] ) )
 		return std.algorithm.is_sorted_until( r, before ) = r.size( )
 	endfunction
 
-	function lower_bound( r, value ) as Int64 where __AlgoIsReadable( std.refl.typeof( r ) ) and std.refl.valid( r[0] < value )
+	function lower_bound( readonly r, readonly value ) as Int64 where __AlgoIsReadable( std.refl.typeof( r ) ) and std.refl.valid( r[0] < value )
 		var lo = 0 as Int64
 		var count = r.size( )
 		while count > 0
@@ -1262,7 +1262,7 @@ namespace std.algorithm
 		return lo
 	endfunction
 
-	function lower_bound( of F )( r, value, before as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( r ) ) and std.refl.valid( not std.refl.value( F )( r[0], value ) )
+	function lower_bound( of F )( readonly r, readonly value, before as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( r ) ) and std.refl.valid( not std.refl.value( F )( r[0], value ) )
 		var lo = 0 as Int64
 		var count = r.size( )
 		while count > 0
@@ -1278,7 +1278,7 @@ namespace std.algorithm
 		return lo
 	endfunction
 
-	function upper_bound( r, value ) as Int64 where __AlgoIsReadable( std.refl.typeof( r ) ) and std.refl.valid( value < r[0] )
+	function upper_bound( readonly r, readonly value ) as Int64 where __AlgoIsReadable( std.refl.typeof( r ) ) and std.refl.valid( value < r[0] )
 		var lo = 0 as Int64
 		var count = r.size( )
 		while count > 0
@@ -1294,7 +1294,7 @@ namespace std.algorithm
 		return lo
 	endfunction
 
-	function upper_bound( of F )( r, value, before as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( r ) ) and std.refl.valid( not std.refl.value( F )( value, r[0] ) )
+	function upper_bound( of F )( readonly r, readonly value, before as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( r ) ) and std.refl.valid( not std.refl.value( F )( value, r[0] ) )
 		var lo = 0 as Int64
 		var count = r.size( )
 		while count > 0
@@ -1310,20 +1310,20 @@ namespace std.algorithm
 		return lo
 	endfunction
 
-	function equal_range( r, value ) as std.algorithm.IndexPair where __AlgoIsReadable( std.refl.typeof( r ) ) and std.refl.valid( r[0] < value ) and std.refl.valid( value < r[0] )
+	function equal_range( readonly r, readonly value ) as std.algorithm.IndexPair where __AlgoIsReadable( std.refl.typeof( r ) ) and std.refl.valid( r[0] < value ) and std.refl.valid( value < r[0] )
 		return std.algorithm.IndexPair( std.algorithm.lower_bound( r, value ), std.algorithm.upper_bound( r, value ) )
 	endfunction
 
-	function equal_range( of F )( r, value, before as F ) as std.algorithm.IndexPair where __AlgoIsReadable( std.refl.typeof( r ) ) and std.refl.valid( not std.refl.value( F )( r[0], value ) ) and std.refl.valid( not std.refl.value( F )( value, r[0] ) )
+	function equal_range( of F )( readonly r, readonly value, readonly before as F ) as std.algorithm.IndexPair where __AlgoIsReadable( std.refl.typeof( r ) ) and std.refl.valid( not std.refl.value( F )( r[0], value ) ) and std.refl.valid( not std.refl.value( F )( value, r[0] ) )
 		return std.algorithm.IndexPair( std.algorithm.lower_bound( r, value, before ), std.algorithm.upper_bound( r, value, before ) )
 	endfunction
 
-	function binary_search( r, value ) as Boolean where __AlgoIsReadable( std.refl.typeof( r ) ) and std.refl.valid( r[0] < value ) and std.refl.valid( value < r[0] )
+	function binary_search( readonly r, readonly value ) as Boolean where __AlgoIsReadable( std.refl.typeof( r ) ) and std.refl.valid( r[0] < value ) and std.refl.valid( value < r[0] )
 		var pos = std.algorithm.lower_bound( r, value )
 		return pos < r.size( ) and not ( value < r[pos] )
 	endfunction
 
-	function binary_search( of F )( r, value, before as F ) as Boolean where __AlgoIsReadable( std.refl.typeof( r ) ) and std.refl.valid( not std.refl.value( F )( r[0], value ) ) and std.refl.valid( not std.refl.value( F )( value, r[0] ) )
+	function binary_search( of F )( readonly r, readonly value, before as F ) as Boolean where __AlgoIsReadable( std.refl.typeof( r ) ) and std.refl.valid( not std.refl.value( F )( r[0], value ) ) and std.refl.valid( not std.refl.value( F )( value, r[0] ) )
 		var pos = std.algorithm.lower_bound( r, value, before )
 		return pos < r.size( ) and not before( value, r[pos] )
 	endfunction
@@ -1332,7 +1332,7 @@ namespace std.algorithm
 	' Partitioning queries
 	' ------------------------------------------------------------------------
 
-	function is_partitioned( of F )( r, pred as F ) as Boolean where __AlgoIsReadable( std.refl.typeof( r ) ) and __tests( F, std.refl.typeof( r[0] ) )
+	function is_partitioned( of F )( readonly r, pred as F ) as Boolean where __AlgoIsReadable( std.refl.typeof( r ) ) and __tests( F, std.refl.typeof( r[0] ) )
 		var n = r.size( )
 		var i = 0 as Int64
 		while i < n and pred( r[i] )
@@ -1347,7 +1347,7 @@ namespace std.algorithm
 		return true
 	endfunction
 
-	function partition_point( of F )( r, pred as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( r ) ) and __tests( F, std.refl.typeof( r[0] ) )
+	function partition_point( of F )( readonly r, pred as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( r ) ) and __tests( F, std.refl.typeof( r[0] ) )
 		var lo = 0 as Int64
 		var count = r.size( )
 		while count > 0
@@ -1367,17 +1367,17 @@ namespace std.algorithm
 	' In-place mutating and rearranging algorithms
 	' ------------------------------------------------------------------------
 
-	function fill( of T )( dest as MutableView( of T ), value ) where std.refl.valid( dest[0] = value )
+	function fill( of T )( dest as MutableView( of T ), readonly value ) where std.refl.valid( dest[0] = value )
 		for i = 0 to dest.size( )
 			dest[i] = value
 		next
 	endfunction
 
-	function fill( dest mutable, value ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = value )
+	function fill( dest mutable, readonly value ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = value )
 		std.algorithm.fill( dest.mutable_view( ), value )
 	endfunction
 
-	function iota( of T )( dest as MutableView( of T ), start ) where std.refl.valid( dest[0] = start ) and std.refl.valid( start + 1 )
+	function iota( of T )( dest as MutableView( of T ), readonly start ) where std.refl.valid( dest[0] = start ) and std.refl.valid( start + 1 )
 		var cur = start
 		for i = 0 to dest.size( )
 			dest[i] = cur
@@ -1385,7 +1385,7 @@ namespace std.algorithm
 		next
 	endfunction
 
-	function iota( dest mutable, start ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = start ) and std.refl.valid( start + 1 )
+	function iota( dest mutable, readonly start ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = start ) and std.refl.valid( start + 1 )
 		std.algorithm.iota( dest.mutable_view( ), start )
 	endfunction
 
@@ -1395,7 +1395,7 @@ namespace std.algorithm
 		next
 	endfunction
 
-	function generate( of F )( dest mutable, gen as F ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __AlgoGenerates( F, std.refl.typeof( dest[0] ) )
+	function generate( of F )( dest mutable, readonly gen as F ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __AlgoGenerates( F, std.refl.typeof( dest[0] ) )
 		std.algorithm.generate( dest.mutable_view( ), gen )
 	endfunction
 
@@ -1405,11 +1405,11 @@ namespace std.algorithm
 		next
 	endfunction
 
-	function transform( of F )( dest mutable, fn as F ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __AlgoTransforms( F, std.refl.typeof( dest[0] ) )
+	function transform( of F )( dest mutable, readonly fn as F ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __AlgoTransforms( F, std.refl.typeof( dest[0] ) )
 		std.algorithm.transform( dest.mutable_view( ), fn )
 	endfunction
 
-	function transform( of T, F )( src, dest as MutableView( of T ), fn as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and __AlgoTransforms( F, std.refl.typeof( src[0] ) )
+	function transform( of T, F )( readonly src, dest as MutableView( of T ), fn as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and __AlgoTransforms( F, std.refl.typeof( src[0] ) )
 		Pre( dest.size( ) >= src.size( ), "transform destination size {} is smaller than source size {}", dest.size( ), src.size( ) )
 		var n = src.size( )
 		for i = 0 to n
@@ -1418,11 +1418,11 @@ namespace std.algorithm
 		return n
 	endfunction
 
-	function transform( of F )( src, dest mutable, fn as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __AlgoTransforms( F, std.refl.typeof( src[0] ) )
+	function transform( of F )( readonly src, dest mutable, readonly fn as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __AlgoTransforms( F, std.refl.typeof( src[0] ) )
 		return std.algorithm.transform( src, dest.mutable_view( ), fn )
 	endfunction
 
-	function copy( of T )( src, dest as MutableView( of T ) ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and std.refl.valid( dest[0] = src[0] )
+	function copy( of T )( readonly src, dest as MutableView( of T ) ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and std.refl.valid( dest[0] = src[0] )
 		Pre( dest.size( ) >= src.size( ), "copy destination size {} is smaller than source size {}", dest.size( ), src.size( ) )
 		var n = src.size( )
 		for i = 0 to n
@@ -1431,11 +1431,11 @@ namespace std.algorithm
 		return n
 	endfunction
 
-	function copy( src, dest mutable ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = src[0] )
+	function copy( readonly src, dest mutable ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = src[0] )
 		return std.algorithm.copy( src, dest.mutable_view( ) )
 	endfunction
 
-	function copy_backward( of T )( src, dest as MutableView( of T ) ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and std.refl.valid( dest[0] = src[0] )
+	function copy_backward( of T )( readonly src, dest as MutableView( of T ) ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and std.refl.valid( dest[0] = src[0] )
 		Pre( dest.size( ) >= src.size( ), "copy_backward destination size {} is smaller than source size {}", dest.size( ), src.size( ) )
 		var n = src.size( )
 		var offset = dest.size( ) - n
@@ -1445,11 +1445,11 @@ namespace std.algorithm
 		return n
 	endfunction
 
-	function copy_backward( src, dest mutable ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = src[0] )
+	function copy_backward( readonly src, dest mutable ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = src[0] )
 		return std.algorithm.copy_backward( src, dest.mutable_view( ) )
 	endfunction
 
-	function copy_if( of T, F )( src, dest as MutableView( of T ), pred as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and __tests( F, std.refl.typeof( src[0] ) ) and std.refl.valid( dest[0] = src[0] )
+	function copy_if( of T, F )( readonly src, dest as MutableView( of T ), pred as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and __tests( F, std.refl.typeof( src[0] ) ) and std.refl.valid( dest[0] = src[0] )
 		var out = 0 as Int64
 		var cap = dest.size( )
 		for i = 0 to src.size( )
@@ -1464,7 +1464,7 @@ namespace std.algorithm
 		return out
 	endfunction
 
-	function copy_if( of F )( src, dest mutable, pred as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __tests( F, std.refl.typeof( src[0] ) ) and std.refl.valid( dest[0] = src[0] )
+	function copy_if( of F )( readonly src, dest mutable, readonly pred as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __tests( F, std.refl.typeof( src[0] ) ) and std.refl.valid( dest[0] = src[0] )
 		return std.algorithm.copy_if( src, dest.mutable_view( ), pred )
 	endfunction
 
@@ -1475,11 +1475,11 @@ namespace std.algorithm
 		next
 	endfunction
 
-	function swap_ranges( of A )( a as MutableView( of A ), b mutable ) where __AlgoIsWritableContainer( std.refl.typeof( b ) ) and std.refl.typeof( a[0] ) is std.refl.typeof( b[0] )
+	function swap_ranges( of A )( readonly a as MutableView( of A ), b mutable ) where __AlgoIsWritableContainer( std.refl.typeof( b ) ) and std.refl.typeof( a[0] ) is std.refl.typeof( b[0] )
 		std.algorithm.swap_ranges( a, b.mutable_view( ) )
 	endfunction
 
-	function swap_ranges( of B )( a mutable, b as MutableView( of B ) ) where __AlgoIsWritableContainer( std.refl.typeof( a ) ) and std.refl.typeof( a[0] ) is std.refl.typeof( b[0] )
+	function swap_ranges( of B )( a mutable, readonly b as MutableView( of B ) ) where __AlgoIsWritableContainer( std.refl.typeof( a ) ) and std.refl.typeof( a[0] ) is std.refl.typeof( b[0] )
 		std.algorithm.swap_ranges( a.mutable_view( ), b )
 	endfunction
 
@@ -1487,7 +1487,7 @@ namespace std.algorithm
 		std.algorithm.swap_ranges( a.mutable_view( ), b.mutable_view( ) )
 	endfunction
 
-	function replace( of T )( dest as MutableView( of T ), old_val, new_val ) where std.refl.valid( dest[0] = old_val ) and std.refl.valid( dest[0] = new_val )
+	function replace( of T )( dest as MutableView( of T ), readonly old_val, readonly new_val ) where std.refl.valid( dest[0] = old_val ) and std.refl.valid( dest[0] = new_val )
 		for i = 0 to dest.size( )
 			if dest[i] = old_val then
 				dest[i] = new_val
@@ -1495,11 +1495,11 @@ namespace std.algorithm
 		next
 	endfunction
 
-	function replace( dest mutable, old_val, new_val ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = old_val ) and std.refl.valid( dest[0] = new_val )
+	function replace( dest mutable, readonly old_val, readonly new_val ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = old_val ) and std.refl.valid( dest[0] = new_val )
 		std.algorithm.replace( dest.mutable_view( ), old_val, new_val )
 	endfunction
 
-	function replace_if( of T, F )( dest as MutableView( of T ), pred as F, new_val ) where __tests( F, std.refl.typeof( dest[0] ) ) and std.refl.valid( dest[0] = new_val )
+	function replace_if( of T, F )( dest as MutableView( of T ), pred as F, readonly new_val ) where __tests( F, std.refl.typeof( dest[0] ) ) and std.refl.valid( dest[0] = new_val )
 		for i = 0 to dest.size( )
 			if pred( dest[i] ) then
 				dest[i] = new_val
@@ -1507,11 +1507,11 @@ namespace std.algorithm
 		next
 	endfunction
 
-	function replace_if( of F )( dest mutable, pred as F, new_val ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __tests( F, std.refl.typeof( dest[0] ) ) and std.refl.valid( dest[0] = new_val )
+	function replace_if( of F )( dest mutable, readonly pred as F, readonly new_val ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __tests( F, std.refl.typeof( dest[0] ) ) and std.refl.valid( dest[0] = new_val )
 		std.algorithm.replace_if( dest.mutable_view( ), pred, new_val )
 	endfunction
 
-	function reverse( of T )( dest as MutableView( of T ) )
+	function reverse( of T )( readonly dest as MutableView( of T ) )
 		__AlgoReverseRange( dest, 0, dest.size( ) )
 	endfunction
 
@@ -1519,7 +1519,7 @@ namespace std.algorithm
 		std.algorithm.reverse( dest.mutable_view( ) )
 	endfunction
 
-	function rotate_left( of T )( dest as MutableView( of T ), n as Int64 )
+	function rotate_left( of T )( readonly dest as MutableView( of T ), n as Int64 )
 		Pre( n >= 0, "rotate_left count {} is negative", n )
 		var len = dest.size( )
 		if len <= 1 then
@@ -1538,7 +1538,7 @@ namespace std.algorithm
 		std.algorithm.rotate_left( dest.mutable_view( ), n )
 	endfunction
 
-	function rotate_right( of T )( dest as MutableView( of T ), n as Int64 )
+	function rotate_right( of T )( readonly dest as MutableView( of T ), n as Int64 )
 		Pre( n >= 0, "rotate_right count {} is negative", n )
 		var len = dest.size( )
 		if len <= 1 then
@@ -1570,11 +1570,11 @@ namespace std.algorithm
 		return write
 	endfunction
 
-	function partition( of F )( dest mutable, pred as F ) as Int64 where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __tests( F, std.refl.typeof( dest[0] ) )
+	function partition( of F )( dest mutable, readonly pred as F ) as Int64 where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __tests( F, std.refl.typeof( dest[0] ) )
 		return std.algorithm.partition( dest.mutable_view( ), pred )
 	endfunction
 
-	function remove( of T )( dest as MutableView( of T ), value ) as Int64 where std.refl.valid( dest[0] = value )
+	function remove( of T )( dest as MutableView( of T ), readonly value ) as Int64 where std.refl.valid( dest[0] = value )
 		var write = 0 as Int64
 		var n = dest.size( )
 		while write < n and not ( dest[write] = value )
@@ -1589,7 +1589,7 @@ namespace std.algorithm
 		return write
 	endfunction
 
-	function remove( dest mutable, value ) as Int64 where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = value )
+	function remove( dest mutable, readonly value ) as Int64 where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = value )
 		return std.algorithm.remove( dest.mutable_view( ), value )
 	endfunction
 
@@ -1608,7 +1608,7 @@ namespace std.algorithm
 		return write
 	endfunction
 
-	function remove_if( of F )( dest mutable, pred as F ) as Int64 where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __tests( F, std.refl.typeof( dest[0] ) )
+	function remove_if( of F )( dest mutable, readonly pred as F ) as Int64 where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __tests( F, std.refl.typeof( dest[0] ) )
 		return std.algorithm.remove_if( dest.mutable_view( ), pred )
 	endfunction
 
@@ -1650,7 +1650,7 @@ namespace std.algorithm
 		return write + 1
 	endfunction
 
-	function unique( of F )( dest mutable, eq as F ) as Int64 where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __orders( F, std.refl.typeof( dest[0] ) )
+	function unique( of F )( dest mutable, readonly eq as F ) as Int64 where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __orders( F, std.refl.typeof( dest[0] ) )
 		return std.algorithm.unique( dest.mutable_view( ), eq )
 	endfunction
 
@@ -1658,7 +1658,7 @@ namespace std.algorithm
 	' Sorting
 	' ------------------------------------------------------------------------
 
-	function unstable_sort( of T, F )( dest as MutableView( of T ), before as F ) where __orders( F, std.refl.typeof( dest[0] ) )
+	function unstable_sort( of T, F )( readonly dest as MutableView( of T ), readonly before as F ) where __orders( F, std.refl.typeof( dest[0] ) )
 		var limit = 0 as Int64
 		var n = dest.size( )
 		while n > 0
@@ -1668,7 +1668,7 @@ namespace std.algorithm
 		__AlgoQuickSort( dest, 0, dest.size( ), limit, before )
 	endfunction
 
-	function unstable_sort( of T )( dest as MutableView( of T ) ) where __has_less( std.refl.typeof( dest[0] ) )
+	function unstable_sort( of T )( readonly dest as MutableView( of T ) ) where __has_less( std.refl.typeof( dest[0] ) )
 		std.algorithm.unstable_sort( dest, function( a, b ) __sorts_before( a, b ) )
 	endfunction
 
@@ -1676,7 +1676,7 @@ namespace std.algorithm
 		std.algorithm.unstable_sort( dest.mutable_view( ) )
 	endfunction
 
-	function unstable_sort( of F )( dest mutable, before as F ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __orders( F, std.refl.typeof( dest[0] ) )
+	function unstable_sort( of F )( dest mutable, readonly before as F ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __orders( F, std.refl.typeof( dest[0] ) )
 		std.algorithm.unstable_sort( dest.mutable_view( ), before )
 	endfunction
 
@@ -1714,7 +1714,7 @@ namespace std.algorithm
 		endif
 	endfunction
 
-	function sort( of T )( dest as MutableView( of T ) ) where __has_less( std.refl.typeof( dest[0] ) )
+	function sort( of T )( readonly dest as MutableView( of T ) ) where __has_less( std.refl.typeof( dest[0] ) )
 		if __is_integer( std.refl.typeof( dest[0] ) ) then
 			std.algorithm.unstable_sort( dest )
 		else
@@ -1726,7 +1726,7 @@ namespace std.algorithm
 		std.algorithm.sort( dest.mutable_view( ) )
 	endfunction
 
-	function sort( of F )( dest mutable, before as F ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __orders( F, std.refl.typeof( dest[0] ) )
+	function sort( of F )( dest mutable, readonly before as F ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __orders( F, std.refl.typeof( dest[0] ) )
 		std.algorithm.sort( dest.mutable_view( ), before )
 	endfunction
 
@@ -1734,7 +1734,7 @@ namespace std.algorithm
 	' Selection and partial sorting
 	' ------------------------------------------------------------------------
 
-	function nth_element( of T, F )( dest as MutableView( of T ), n as Int64, before as F ) where __orders( F, std.refl.typeof( dest[0] ) )
+	function nth_element( of T, F )( readonly dest as MutableView( of T ), n as Int64, readonly before as F ) where __orders( F, std.refl.typeof( dest[0] ) )
 		Pre( n >= 0 and n <= dest.size( ), "nth_element index {} out of range for size {}", n, dest.size( ) )
 		var len = dest.size( )
 		if len <= 1 or n = len then
@@ -1749,7 +1749,7 @@ namespace std.algorithm
 		__AlgoIntroSelect( dest, 0, n, len, limit, before )
 	endfunction
 
-	function nth_element( of T )( dest as MutableView( of T ), n as Int64 ) where __has_less( std.refl.typeof( dest[0] ) )
+	function nth_element( of T )( readonly dest as MutableView( of T ), n as Int64 ) where __has_less( std.refl.typeof( dest[0] ) )
 		std.algorithm.nth_element( dest, n, function( a, b ) __sorts_before( a, b ) )
 	endfunction
 
@@ -1757,7 +1757,7 @@ namespace std.algorithm
 		std.algorithm.nth_element( dest.mutable_view( ), n )
 	endfunction
 
-	function nth_element( of F )( dest mutable, n as Int64, before as F ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __orders( F, std.refl.typeof( dest[0] ) )
+	function nth_element( of F )( dest mutable, n as Int64, readonly before as F ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __orders( F, std.refl.typeof( dest[0] ) )
 		std.algorithm.nth_element( dest.mutable_view( ), n, before )
 	endfunction
 
@@ -1786,7 +1786,7 @@ namespace std.algorithm
 		next
 	endfunction
 
-	function partial_sort( of T )( dest as MutableView( of T ), middle as Int64 ) where __has_less( std.refl.typeof( dest[0] ) )
+	function partial_sort( of T )( readonly dest as MutableView( of T ), middle as Int64 ) where __has_less( std.refl.typeof( dest[0] ) )
 		std.algorithm.partial_sort( dest, middle, function( a, b ) __sorts_before( a, b ) )
 	endfunction
 
@@ -1794,7 +1794,7 @@ namespace std.algorithm
 		std.algorithm.partial_sort( dest.mutable_view( ), middle )
 	endfunction
 
-	function partial_sort( of F )( dest mutable, middle as Int64, before as F ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __orders( F, std.refl.typeof( dest[0] ) )
+	function partial_sort( of F )( dest mutable, middle as Int64, readonly before as F ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __orders( F, std.refl.typeof( dest[0] ) )
 		std.algorithm.partial_sort( dest.mutable_view( ), middle, before )
 	endfunction
 
@@ -1802,7 +1802,7 @@ namespace std.algorithm
 	' Heap operations
 	' ------------------------------------------------------------------------
 
-	function is_heap_until( of F )( r, before as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( r ) ) and __orders( F, std.refl.typeof( r[0] ) )
+	function is_heap_until( of F )( readonly r, before as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( r ) ) and __orders( F, std.refl.typeof( r[0] ) )
 		var n = r.size( )
 		for child = 1 to n
 			var parent = ( child - 1 ) / 2
@@ -1813,19 +1813,19 @@ namespace std.algorithm
 		return n
 	endfunction
 
-	function is_heap_until( r ) as Int64 where __AlgoIsReadable( std.refl.typeof( r ) ) and __has_less( std.refl.typeof( r[0] ) )
+	function is_heap_until( readonly r ) as Int64 where __AlgoIsReadable( std.refl.typeof( r ) ) and __has_less( std.refl.typeof( r[0] ) )
 		return std.algorithm.is_heap_until( r, function( a, b ) __sorts_before( a, b ) )
 	endfunction
 
-	function is_heap( of F )( r, before as F ) as Boolean where __AlgoIsReadable( std.refl.typeof( r ) ) and __orders( F, std.refl.typeof( r[0] ) )
+	function is_heap( of F )( readonly r, readonly before as F ) as Boolean where __AlgoIsReadable( std.refl.typeof( r ) ) and __orders( F, std.refl.typeof( r[0] ) )
 		return std.algorithm.is_heap_until( r, before ) = r.size( )
 	endfunction
 
-	function is_heap( r ) as Boolean where __AlgoIsReadable( std.refl.typeof( r ) ) and __has_less( std.refl.typeof( r[0] ) )
+	function is_heap( readonly r ) as Boolean where __AlgoIsReadable( std.refl.typeof( r ) ) and __has_less( std.refl.typeof( r[0] ) )
 		return std.algorithm.is_heap_until( r ) = r.size( )
 	endfunction
 
-	function make_heap( of T, F )( dest as MutableView( of T ), before as F ) where __orders( F, std.refl.typeof( dest[0] ) )
+	function make_heap( of T, F )( readonly dest as MutableView( of T ), readonly before as F ) where __orders( F, std.refl.typeof( dest[0] ) )
 		var n = dest.size( )
 		if n <= 1 then
 			return
@@ -1835,7 +1835,7 @@ namespace std.algorithm
 		next
 	endfunction
 
-	function make_heap( of T )( dest as MutableView( of T ) ) where __has_less( std.refl.typeof( dest[0] ) )
+	function make_heap( of T )( readonly dest as MutableView( of T ) ) where __has_less( std.refl.typeof( dest[0] ) )
 		std.algorithm.make_heap( dest, function( a, b ) __sorts_before( a, b ) )
 	endfunction
 
@@ -1843,7 +1843,7 @@ namespace std.algorithm
 		std.algorithm.make_heap( dest.mutable_view( ) )
 	endfunction
 
-	function make_heap( of F )( dest mutable, before as F ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __orders( F, std.refl.typeof( dest[0] ) )
+	function make_heap( of F )( dest mutable, readonly before as F ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __orders( F, std.refl.typeof( dest[0] ) )
 		std.algorithm.make_heap( dest.mutable_view( ), before )
 	endfunction
 
@@ -1863,7 +1863,7 @@ namespace std.algorithm
 		wend
 	endfunction
 
-	function push_heap( of T )( dest as MutableView( of T ) ) where __has_less( std.refl.typeof( dest[0] ) )
+	function push_heap( of T )( readonly dest as MutableView( of T ) ) where __has_less( std.refl.typeof( dest[0] ) )
 		std.algorithm.push_heap( dest, function( a, b ) __sorts_before( a, b ) )
 	endfunction
 
@@ -1871,11 +1871,11 @@ namespace std.algorithm
 		std.algorithm.push_heap( dest.mutable_view( ) )
 	endfunction
 
-	function push_heap( of F )( dest mutable, before as F ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __orders( F, std.refl.typeof( dest[0] ) )
+	function push_heap( of F )( dest mutable, readonly before as F ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __orders( F, std.refl.typeof( dest[0] ) )
 		std.algorithm.push_heap( dest.mutable_view( ), before )
 	endfunction
 
-	function pop_heap( of T, F )( dest as MutableView( of T ), before as F ) where __orders( F, std.refl.typeof( dest[0] ) )
+	function pop_heap( of T, F )( dest as MutableView( of T ), readonly before as F ) where __orders( F, std.refl.typeof( dest[0] ) )
 		var n = dest.size( )
 		if n <= 1 then
 			return
@@ -1884,7 +1884,7 @@ namespace std.algorithm
 		__AlgoSiftDown( dest, 0, 0, n - 1, before )
 	endfunction
 
-	function pop_heap( of T )( dest as MutableView( of T ) ) where __has_less( std.refl.typeof( dest[0] ) )
+	function pop_heap( of T )( readonly dest as MutableView( of T ) ) where __has_less( std.refl.typeof( dest[0] ) )
 		std.algorithm.pop_heap( dest, function( a, b ) __sorts_before( a, b ) )
 	endfunction
 
@@ -1892,11 +1892,11 @@ namespace std.algorithm
 		std.algorithm.pop_heap( dest.mutable_view( ) )
 	endfunction
 
-	function pop_heap( of F )( dest mutable, before as F ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __orders( F, std.refl.typeof( dest[0] ) )
+	function pop_heap( of F )( dest mutable, readonly before as F ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __orders( F, std.refl.typeof( dest[0] ) )
 		std.algorithm.pop_heap( dest.mutable_view( ), before )
 	endfunction
 
-	function sort_heap( of T, F )( dest as MutableView( of T ), before as F ) where __orders( F, std.refl.typeof( dest[0] ) )
+	function sort_heap( of T, F )( dest as MutableView( of T ), readonly before as F ) where __orders( F, std.refl.typeof( dest[0] ) )
 		var n = dest.size( )
 		for last = n - 1 to 0 step -1
 			std.swap( dest[0], dest[last] )
@@ -1904,7 +1904,7 @@ namespace std.algorithm
 		next
 	endfunction
 
-	function sort_heap( of T )( dest as MutableView( of T ) ) where __has_less( std.refl.typeof( dest[0] ) )
+	function sort_heap( of T )( readonly dest as MutableView( of T ) ) where __has_less( std.refl.typeof( dest[0] ) )
 		std.algorithm.sort_heap( dest, function( a, b ) __sorts_before( a, b ) )
 	endfunction
 
@@ -1912,7 +1912,7 @@ namespace std.algorithm
 		std.algorithm.sort_heap( dest.mutable_view( ) )
 	endfunction
 
-	function sort_heap( of F )( dest mutable, before as F ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __orders( F, std.refl.typeof( dest[0] ) )
+	function sort_heap( of F )( dest mutable, readonly before as F ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __orders( F, std.refl.typeof( dest[0] ) )
 		std.algorithm.sort_heap( dest.mutable_view( ), before )
 	endfunction
 
@@ -1920,7 +1920,7 @@ namespace std.algorithm
 	' Sorted merging and set operations
 	' ------------------------------------------------------------------------
 
-	function includes( of F )( a, b, before as F ) as Boolean where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( not std.refl.value( F )( a[0], b[0] ) ) and std.refl.valid( not std.refl.value( F )( b[0], a[0] ) )
+	function includes( of F )( readonly a, readonly b, before as F ) as Boolean where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( not std.refl.value( F )( a[0], b[0] ) ) and std.refl.valid( not std.refl.value( F )( b[0], a[0] ) )
 		var i = 0 as Int64
 		var j = 0 as Int64
 		var alen = a.size( )
@@ -1937,11 +1937,11 @@ namespace std.algorithm
 		return true
 	endfunction
 
-	function includes( a, b ) as Boolean where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( a[0] < b[0] ) and std.refl.valid( b[0] < a[0] )
+	function includes( readonly a, readonly b ) as Boolean where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( a[0] < b[0] ) and std.refl.valid( b[0] < a[0] )
 		return std.algorithm.includes( a, b, function( x, y ) __sorts_before( x, y ) )
 	endfunction
 
-	function merge( of T, F )( a, b, dest as MutableView( of T ), before as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( dest[0] = b[0] ) and std.refl.valid( not std.refl.value( F )( b[0], a[0] ) )
+	function merge( of T, F )( readonly a, readonly b, dest as MutableView( of T ), before as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( dest[0] = b[0] ) and std.refl.valid( not std.refl.value( F )( b[0], a[0] ) )
 		Pre( dest.size( ) >= a.size( ) + b.size( ), "merge destination size {} is smaller than {}", dest.size( ), a.size( ) + b.size( ) )
 		var i = 0 as Int64
 		var j = 0 as Int64
@@ -1971,24 +1971,24 @@ namespace std.algorithm
 		return out
 	endfunction
 
-	function merge( of T )( a, b, dest as MutableView( of T ) ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( dest[0] = b[0] ) and std.refl.valid( b[0] < a[0] )
+	function merge( of T )( readonly a, readonly b, readonly dest as MutableView( of T ) ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( dest[0] = b[0] ) and std.refl.valid( b[0] < a[0] )
 		return std.algorithm.merge( a, b, dest, function( x, y ) __sorts_before( x, y ) )
 	endfunction
 
-	function merge( of F )( a, b, dest mutable, before as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( dest[0] = b[0] ) and std.refl.valid( not std.refl.value( F )( b[0], a[0] ) )
+	function merge( of F )( readonly a, readonly b, dest mutable, readonly before as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( dest[0] = b[0] ) and std.refl.valid( not std.refl.value( F )( b[0], a[0] ) )
 		return std.algorithm.merge( a, b, dest.mutable_view( ), before )
 	endfunction
 
-	function merge( a, b, dest mutable ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( dest[0] = b[0] ) and std.refl.valid( b[0] < a[0] )
+	function merge( readonly a, readonly b, dest mutable ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( dest[0] = b[0] ) and std.refl.valid( b[0] < a[0] )
 		return std.algorithm.merge( a, b, dest.mutable_view( ) )
 	endfunction
 
-	function inplace_merge( of T, F )( dest as MutableView( of T ), middle as Int64, before as F ) where __orders( F, std.refl.typeof( dest[0] ) )
+	function inplace_merge( of T, F )( readonly dest as MutableView( of T ), middle as Int64, readonly before as F ) where __orders( F, std.refl.typeof( dest[0] ) )
 		Pre( middle >= 0 and middle <= dest.size( ), "inplace_merge middle {} out of range for size {}", middle, dest.size( ) )
 		__AlgoInplaceMerge( dest, 0, middle, dest.size( ), before )
 	endfunction
 
-	function inplace_merge( of T )( dest as MutableView( of T ), middle as Int64 ) where __has_less( std.refl.typeof( dest[0] ) )
+	function inplace_merge( of T )( readonly dest as MutableView( of T ), middle as Int64 ) where __has_less( std.refl.typeof( dest[0] ) )
 		std.algorithm.inplace_merge( dest, middle, function( a, b ) __sorts_before( a, b ) )
 	endfunction
 
@@ -1996,11 +1996,11 @@ namespace std.algorithm
 		std.algorithm.inplace_merge( dest.mutable_view( ), middle )
 	endfunction
 
-	function inplace_merge( of F )( dest mutable, middle as Int64, before as F ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __orders( F, std.refl.typeof( dest[0] ) )
+	function inplace_merge( of F )( dest mutable, middle as Int64, readonly before as F ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __orders( F, std.refl.typeof( dest[0] ) )
 		std.algorithm.inplace_merge( dest.mutable_view( ), middle, before )
 	endfunction
 
-	function set_union( of T, F )( a, b, dest as MutableView( of T ), before as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( dest[0] = b[0] ) and std.refl.valid( not std.refl.value( F )( a[0], b[0] ) ) and std.refl.valid( not std.refl.value( F )( b[0], a[0] ) )
+	function set_union( of T, F )( readonly a, readonly b, dest as MutableView( of T ), before as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( dest[0] = b[0] ) and std.refl.valid( not std.refl.value( F )( a[0], b[0] ) ) and std.refl.valid( not std.refl.value( F )( b[0], a[0] ) )
 		var i = 0 as Int64
 		var j = 0 as Int64
 		var out = 0 as Int64
@@ -2043,19 +2043,19 @@ namespace std.algorithm
 		return out
 	endfunction
 
-	function set_union( of T )( a, b, dest as MutableView( of T ) ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( dest[0] = b[0] ) and std.refl.valid( a[0] < b[0] ) and std.refl.valid( b[0] < a[0] )
+	function set_union( of T )( readonly a, readonly b, readonly dest as MutableView( of T ) ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( dest[0] = b[0] ) and std.refl.valid( a[0] < b[0] ) and std.refl.valid( b[0] < a[0] )
 		return std.algorithm.set_union( a, b, dest, function( x, y ) __sorts_before( x, y ) )
 	endfunction
 
-	function set_union( of F )( a, b, dest mutable, before as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( dest[0] = b[0] ) and std.refl.valid( not std.refl.value( F )( a[0], b[0] ) ) and std.refl.valid( not std.refl.value( F )( b[0], a[0] ) )
+	function set_union( of F )( readonly a, readonly b, dest mutable, readonly before as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( dest[0] = b[0] ) and std.refl.valid( not std.refl.value( F )( a[0], b[0] ) ) and std.refl.valid( not std.refl.value( F )( b[0], a[0] ) )
 		return std.algorithm.set_union( a, b, dest.mutable_view( ), before )
 	endfunction
 
-	function set_union( a, b, dest mutable ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( dest[0] = b[0] ) and std.refl.valid( a[0] < b[0] ) and std.refl.valid( b[0] < a[0] )
+	function set_union( readonly a, readonly b, dest mutable ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( dest[0] = b[0] ) and std.refl.valid( a[0] < b[0] ) and std.refl.valid( b[0] < a[0] )
 		return std.algorithm.set_union( a, b, dest.mutable_view( ) )
 	endfunction
 
-	function set_intersection( of T, F )( a, b, dest as MutableView( of T ), before as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( not std.refl.value( F )( a[0], b[0] ) ) and std.refl.valid( not std.refl.value( F )( b[0], a[0] ) )
+	function set_intersection( of T, F )( readonly a, readonly b, dest as MutableView( of T ), before as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( not std.refl.value( F )( a[0], b[0] ) ) and std.refl.valid( not std.refl.value( F )( b[0], a[0] ) )
 		var i = 0 as Int64
 		var j = 0 as Int64
 		var out = 0 as Int64
@@ -2080,19 +2080,19 @@ namespace std.algorithm
 		return out
 	endfunction
 
-	function set_intersection( of T )( a, b, dest as MutableView( of T ) ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( a[0] < b[0] ) and std.refl.valid( b[0] < a[0] )
+	function set_intersection( of T )( readonly a, readonly b, readonly dest as MutableView( of T ) ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( a[0] < b[0] ) and std.refl.valid( b[0] < a[0] )
 		return std.algorithm.set_intersection( a, b, dest, function( x, y ) __sorts_before( x, y ) )
 	endfunction
 
-	function set_intersection( of F )( a, b, dest mutable, before as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( not std.refl.value( F )( a[0], b[0] ) ) and std.refl.valid( not std.refl.value( F )( b[0], a[0] ) )
+	function set_intersection( of F )( readonly a, readonly b, dest mutable, readonly before as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( not std.refl.value( F )( a[0], b[0] ) ) and std.refl.valid( not std.refl.value( F )( b[0], a[0] ) )
 		return std.algorithm.set_intersection( a, b, dest.mutable_view( ), before )
 	endfunction
 
-	function set_intersection( a, b, dest mutable ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( a[0] < b[0] ) and std.refl.valid( b[0] < a[0] )
+	function set_intersection( readonly a, readonly b, dest mutable ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( a[0] < b[0] ) and std.refl.valid( b[0] < a[0] )
 		return std.algorithm.set_intersection( a, b, dest.mutable_view( ) )
 	endfunction
 
-	function set_difference( of T, F )( a, b, dest as MutableView( of T ), before as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( not std.refl.value( F )( a[0], b[0] ) ) and std.refl.valid( not std.refl.value( F )( b[0], a[0] ) )
+	function set_difference( of T, F )( readonly a, readonly b, dest as MutableView( of T ), before as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( not std.refl.value( F )( a[0], b[0] ) ) and std.refl.valid( not std.refl.value( F )( b[0], a[0] ) )
 		var i = 0 as Int64
 		var j = 0 as Int64
 		var out = 0 as Int64
@@ -2125,19 +2125,19 @@ namespace std.algorithm
 		return out
 	endfunction
 
-	function set_difference( of T )( a, b, dest as MutableView( of T ) ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( a[0] < b[0] ) and std.refl.valid( b[0] < a[0] )
+	function set_difference( of T )( readonly a, readonly b, readonly dest as MutableView( of T ) ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( a[0] < b[0] ) and std.refl.valid( b[0] < a[0] )
 		return std.algorithm.set_difference( a, b, dest, function( x, y ) __sorts_before( x, y ) )
 	endfunction
 
-	function set_difference( of F )( a, b, dest mutable, before as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( not std.refl.value( F )( a[0], b[0] ) ) and std.refl.valid( not std.refl.value( F )( b[0], a[0] ) )
+	function set_difference( of F )( readonly a, readonly b, dest mutable, readonly before as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( not std.refl.value( F )( a[0], b[0] ) ) and std.refl.valid( not std.refl.value( F )( b[0], a[0] ) )
 		return std.algorithm.set_difference( a, b, dest.mutable_view( ), before )
 	endfunction
 
-	function set_difference( a, b, dest mutable ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( a[0] < b[0] ) and std.refl.valid( b[0] < a[0] )
+	function set_difference( readonly a, readonly b, dest mutable ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( a[0] < b[0] ) and std.refl.valid( b[0] < a[0] )
 		return std.algorithm.set_difference( a, b, dest.mutable_view( ) )
 	endfunction
 
-	function set_symmetric_difference( of T, F )( a, b, dest as MutableView( of T ), before as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( dest[0] = b[0] ) and std.refl.valid( not std.refl.value( F )( a[0], b[0] ) ) and std.refl.valid( not std.refl.value( F )( b[0], a[0] ) )
+	function set_symmetric_difference( of T, F )( readonly a, readonly b, dest as MutableView( of T ), before as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( dest[0] = b[0] ) and std.refl.valid( not std.refl.value( F )( a[0], b[0] ) ) and std.refl.valid( not std.refl.value( F )( b[0], a[0] ) )
 		var i = 0 as Int64
 		var j = 0 as Int64
 		var out = 0 as Int64
@@ -2183,15 +2183,15 @@ namespace std.algorithm
 		return out
 	endfunction
 
-	function set_symmetric_difference( of T )( a, b, dest as MutableView( of T ) ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( dest[0] = b[0] ) and std.refl.valid( a[0] < b[0] ) and std.refl.valid( b[0] < a[0] )
+	function set_symmetric_difference( of T )( readonly a, readonly b, readonly dest as MutableView( of T ) ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( dest[0] = b[0] ) and std.refl.valid( a[0] < b[0] ) and std.refl.valid( b[0] < a[0] )
 		return std.algorithm.set_symmetric_difference( a, b, dest, function( x, y ) __sorts_before( x, y ) )
 	endfunction
 
-	function set_symmetric_difference( of F )( a, b, dest mutable, before as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( dest[0] = b[0] ) and std.refl.valid( not std.refl.value( F )( a[0], b[0] ) ) and std.refl.valid( not std.refl.value( F )( b[0], a[0] ) )
+	function set_symmetric_difference( of F )( readonly a, readonly b, dest mutable, readonly before as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( dest[0] = b[0] ) and std.refl.valid( not std.refl.value( F )( a[0], b[0] ) ) and std.refl.valid( not std.refl.value( F )( b[0], a[0] ) )
 		return std.algorithm.set_symmetric_difference( a, b, dest.mutable_view( ), before )
 	endfunction
 
-	function set_symmetric_difference( a, b, dest mutable ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( dest[0] = b[0] ) and std.refl.valid( a[0] < b[0] ) and std.refl.valid( b[0] < a[0] )
+	function set_symmetric_difference( readonly a, readonly b, dest mutable ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = a[0] ) and std.refl.valid( dest[0] = b[0] ) and std.refl.valid( a[0] < b[0] ) and std.refl.valid( b[0] < a[0] )
 		return std.algorithm.set_symmetric_difference( a, b, dest.mutable_view( ) )
 	endfunction
 
@@ -2199,7 +2199,7 @@ namespace std.algorithm
 	' Numeric reductions and scans
 	' ------------------------------------------------------------------------
 
-	function fold( of F )( r, init, fn as F ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __AlgoCombines( F, std.refl.typeof( init ), std.refl.typeof( r[0] ) )
+	function fold( of F )( readonly r, readonly init, fn as F ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __AlgoCombines( F, std.refl.typeof( init ), std.refl.typeof( r[0] ) )
 		var acc = init
 		for i = 0 to r.size( )
 			acc = fn( acc, r[i] )
@@ -2207,7 +2207,7 @@ namespace std.algorithm
 		return acc
 	endfunction
 
-	function fold_right( of F )( r, init, fn as F ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __AlgoCombines( F, std.refl.typeof( r[0] ), std.refl.typeof( init ) )
+	function fold_right( of F )( readonly r, readonly init, fn as F ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __AlgoCombines( F, std.refl.typeof( r[0] ), std.refl.typeof( init ) )
 		var acc = init
 		for i = r.size( ) - 1 to -1 step -1
 			acc = fn( r[i], acc )
@@ -2215,7 +2215,7 @@ namespace std.algorithm
 		return acc
 	endfunction
 
-	function sum( r, init ) where __AlgoIsReadable( std.refl.typeof( r ) ) and std.refl.valid( init + r[0] )
+	function sum( readonly r, readonly init ) where __AlgoIsReadable( std.refl.typeof( r ) ) and std.refl.valid( init + r[0] )
 		var acc = init
 		for i = 0 to r.size( )
 			acc = acc + r[i]
@@ -2223,7 +2223,7 @@ namespace std.algorithm
 		return acc
 	endfunction
 
-	function sum( r ) where __AlgoIsReadable( std.refl.typeof( r ) ) and std.refl.valid( r[0] + r[0] )
+	function sum( readonly r ) where __AlgoIsReadable( std.refl.typeof( r ) ) and std.refl.valid( r[0] + r[0] )
 		alias Item = std.refl.typeof( r[0] )
 		var acc as Item
 		for i = 0 to r.size( )
@@ -2232,7 +2232,7 @@ namespace std.algorithm
 		return acc
 	endfunction
 
-	function product( r, init ) where __AlgoIsReadable( std.refl.typeof( r ) ) and std.refl.valid( init * r[0] )
+	function product( readonly r, readonly init ) where __AlgoIsReadable( std.refl.typeof( r ) ) and std.refl.valid( init * r[0] )
 		var acc = init
 		for i = 0 to r.size( )
 			acc = acc * r[i]
@@ -2240,7 +2240,7 @@ namespace std.algorithm
 		return acc
 	endfunction
 
-	function product( r ) where __AlgoIsReadable( std.refl.typeof( r ) ) and std.refl.valid( r[0] * r[0] )
+	function product( readonly r ) where __AlgoIsReadable( std.refl.typeof( r ) ) and std.refl.valid( r[0] * r[0] )
 		alias Item = std.refl.typeof( r[0] )
 		var acc = Item( 1 )
 		for i = 0 to r.size( )
@@ -2249,7 +2249,7 @@ namespace std.algorithm
 		return acc
 	endfunction
 
-	function inner_product( a, b, init ) where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( init + a[0] * b[0] )
+	function inner_product( readonly a, readonly b, readonly init ) where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( init + a[0] * b[0] )
 		Pre( a.size( ) = b.size( ), "inner_product sizes {} and {} do not match", a.size( ), b.size( ) )
 		var acc = init
 		for i = 0 to a.size( )
@@ -2258,7 +2258,7 @@ namespace std.algorithm
 		return acc
 	endfunction
 
-	function inner_product( of F, G )( a, b, init, combine as F, multiply as G ) where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and __AlgoCombines( G, std.refl.typeof( a[0] ), std.refl.typeof( b[0] ) ) and std.refl.valid( std.refl.value( F )( init, std.refl.value( G )( a[0], b[0] ) ) )
+	function inner_product( of F, G )( readonly a, readonly b, readonly init, combine as F, multiply as G ) where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and __AlgoCombines( G, std.refl.typeof( a[0] ), std.refl.typeof( b[0] ) ) and std.refl.valid( std.refl.value( F )( init, std.refl.value( G )( a[0], b[0] ) ) )
 		Pre( a.size( ) = b.size( ), "inner_product sizes {} and {} do not match", a.size( ), b.size( ) )
 		var acc = init
 		for i = 0 to a.size( )
@@ -2283,11 +2283,11 @@ namespace std.algorithm
 		next
 	endfunction
 
-	function inclusive_scan( of F )( dest mutable, op as F ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __AlgoCombines( F, std.refl.typeof( dest[0] ), std.refl.typeof( dest[0] ) )
+	function inclusive_scan( of F )( dest mutable, readonly op as F ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __AlgoCombines( F, std.refl.typeof( dest[0] ), std.refl.typeof( dest[0] ) )
 		std.algorithm.inclusive_scan( dest.mutable_view( ), op )
 	endfunction
 
-	function inclusive_scan( of T )( src, dest as MutableView( of T ) ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and std.refl.valid( dest[0] = src[0] ) and std.refl.valid( dest[0] + src[0] )
+	function inclusive_scan( of T )( readonly src, dest as MutableView( of T ) ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and std.refl.valid( dest[0] = src[0] ) and std.refl.valid( dest[0] + src[0] )
 		Pre( dest.size( ) >= src.size( ), "inclusive_scan destination size {} is smaller than source size {}", dest.size( ), src.size( ) )
 		var n = src.size( )
 		if n = 0 then
@@ -2300,11 +2300,11 @@ namespace std.algorithm
 		return n
 	endfunction
 
-	function inclusive_scan( src, dest mutable ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = src[0] ) and std.refl.valid( dest[0] + src[0] )
+	function inclusive_scan( readonly src, dest mutable ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = src[0] ) and std.refl.valid( dest[0] + src[0] )
 		return std.algorithm.inclusive_scan( src, dest.mutable_view( ) )
 	endfunction
 
-	function inclusive_scan( of T, F )( src, dest as MutableView( of T ), op as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and std.refl.valid( dest[0] = src[0] ) and __AlgoCombines( F, std.refl.typeof( dest[0] ), std.refl.typeof( src[0] ) )
+	function inclusive_scan( of T, F )( readonly src, dest as MutableView( of T ), op as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and std.refl.valid( dest[0] = src[0] ) and __AlgoCombines( F, std.refl.typeof( dest[0] ), std.refl.typeof( src[0] ) )
 		Pre( dest.size( ) >= src.size( ), "inclusive_scan destination size {} is smaller than source size {}", dest.size( ), src.size( ) )
 		var n = src.size( )
 		if n = 0 then
@@ -2317,11 +2317,11 @@ namespace std.algorithm
 		return n
 	endfunction
 
-	function inclusive_scan( of F )( src, dest mutable, op as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = src[0] ) and __AlgoCombines( F, std.refl.typeof( dest[0] ), std.refl.typeof( src[0] ) )
+	function inclusive_scan( of F )( readonly src, dest mutable, readonly op as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = src[0] ) and __AlgoCombines( F, std.refl.typeof( dest[0] ), std.refl.typeof( src[0] ) )
 		return std.algorithm.inclusive_scan( src, dest.mutable_view( ), op )
 	endfunction
 
-	function exclusive_scan( of T )( dest as MutableView( of T ), init ) where std.refl.valid( dest[0] = init ) and std.refl.valid( init + dest[0] )
+	function exclusive_scan( of T )( dest as MutableView( of T ), readonly init ) where std.refl.valid( dest[0] = init ) and std.refl.valid( init + dest[0] )
 		var acc = init
 		for i = 0 to dest.size( )
 			var cur = dest[i]
@@ -2330,11 +2330,11 @@ namespace std.algorithm
 		next
 	endfunction
 
-	function exclusive_scan( dest mutable, init ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = init ) and std.refl.valid( init + dest[0] )
+	function exclusive_scan( dest mutable, readonly init ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = init ) and std.refl.valid( init + dest[0] )
 		std.algorithm.exclusive_scan( dest.mutable_view( ), init )
 	endfunction
 
-	function exclusive_scan( of T, F )( dest as MutableView( of T ), init, op as F ) where std.refl.valid( dest[0] = init ) and __AlgoCombines( F, std.refl.typeof( init ), std.refl.typeof( dest[0] ) )
+	function exclusive_scan( of T, F )( dest as MutableView( of T ), readonly init, op as F ) where std.refl.valid( dest[0] = init ) and __AlgoCombines( F, std.refl.typeof( init ), std.refl.typeof( dest[0] ) )
 		var acc = init
 		for i = 0 to dest.size( )
 			var cur = dest[i]
@@ -2343,11 +2343,11 @@ namespace std.algorithm
 		next
 	endfunction
 
-	function exclusive_scan( of F )( dest mutable, init, op as F ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = init ) and __AlgoCombines( F, std.refl.typeof( init ), std.refl.typeof( dest[0] ) )
+	function exclusive_scan( of F )( dest mutable, readonly init, readonly op as F ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = init ) and __AlgoCombines( F, std.refl.typeof( init ), std.refl.typeof( dest[0] ) )
 		std.algorithm.exclusive_scan( dest.mutable_view( ), init, op )
 	endfunction
 
-	function exclusive_scan( of T )( src, dest as MutableView( of T ), init ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and std.refl.valid( dest[0] = init ) and std.refl.valid( init + src[0] )
+	function exclusive_scan( of T )( readonly src, dest as MutableView( of T ), readonly init ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and std.refl.valid( dest[0] = init ) and std.refl.valid( init + src[0] )
 		Pre( dest.size( ) >= src.size( ), "exclusive_scan destination size {} is smaller than source size {}", dest.size( ), src.size( ) )
 		var n = src.size( )
 		var acc = init
@@ -2358,11 +2358,11 @@ namespace std.algorithm
 		return n
 	endfunction
 
-	function exclusive_scan( src, dest mutable, init ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = init ) and std.refl.valid( init + src[0] )
+	function exclusive_scan( readonly src, dest mutable, readonly init ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = init ) and std.refl.valid( init + src[0] )
 		return std.algorithm.exclusive_scan( src, dest.mutable_view( ), init )
 	endfunction
 
-	function exclusive_scan( of T, F )( src, dest as MutableView( of T ), init, op as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and std.refl.valid( dest[0] = init ) and __AlgoCombines( F, std.refl.typeof( init ), std.refl.typeof( src[0] ) )
+	function exclusive_scan( of T, F )( readonly src, dest as MutableView( of T ), readonly init, op as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and std.refl.valid( dest[0] = init ) and __AlgoCombines( F, std.refl.typeof( init ), std.refl.typeof( src[0] ) )
 		Pre( dest.size( ) >= src.size( ), "exclusive_scan destination size {} is smaller than source size {}", dest.size( ), src.size( ) )
 		var n = src.size( )
 		var acc = init
@@ -2373,7 +2373,7 @@ namespace std.algorithm
 		return n
 	endfunction
 
-	function exclusive_scan( of F )( src, dest mutable, init, op as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = init ) and __AlgoCombines( F, std.refl.typeof( init ), std.refl.typeof( src[0] ) )
+	function exclusive_scan( of F )( readonly src, dest mutable, readonly init, readonly op as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = init ) and __AlgoCombines( F, std.refl.typeof( init ), std.refl.typeof( src[0] ) )
 		return std.algorithm.exclusive_scan( src, dest.mutable_view( ), init, op )
 	endfunction
 
@@ -2407,11 +2407,11 @@ namespace std.algorithm
 		next
 	endfunction
 
-	function adjacent_difference( of F )( dest mutable, op as F ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __AlgoCombines( F, std.refl.typeof( dest[0] ), std.refl.typeof( dest[0] ) )
+	function adjacent_difference( of F )( dest mutable, readonly op as F ) where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __AlgoCombines( F, std.refl.typeof( dest[0] ), std.refl.typeof( dest[0] ) )
 		std.algorithm.adjacent_difference( dest.mutable_view( ), op )
 	endfunction
 
-	function adjacent_difference( of T )( src, dest as MutableView( of T ) ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and std.refl.valid( dest[0] = src[0] ) and std.refl.valid( src[0] - src[0] )
+	function adjacent_difference( of T )( readonly src, dest as MutableView( of T ) ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and std.refl.valid( dest[0] = src[0] ) and std.refl.valid( src[0] - src[0] )
 		Pre( dest.size( ) >= src.size( ), "adjacent_difference destination size {} is smaller than source size {}", dest.size( ), src.size( ) )
 		var n = src.size( )
 		if n = 0 then
@@ -2424,11 +2424,11 @@ namespace std.algorithm
 		return n
 	endfunction
 
-	function adjacent_difference( src, dest mutable ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = src[0] ) and std.refl.valid( src[0] - src[0] )
+	function adjacent_difference( readonly src, dest mutable ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = src[0] ) and std.refl.valid( src[0] - src[0] )
 		return std.algorithm.adjacent_difference( src, dest.mutable_view( ) )
 	endfunction
 
-	function adjacent_difference( of T, F )( src, dest as MutableView( of T ), op as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and std.refl.valid( dest[0] = src[0] ) and __AlgoCombines( F, std.refl.typeof( src[0] ), std.refl.typeof( src[0] ) )
+	function adjacent_difference( of T, F )( readonly src, dest as MutableView( of T ), op as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and std.refl.valid( dest[0] = src[0] ) and __AlgoCombines( F, std.refl.typeof( src[0] ), std.refl.typeof( src[0] ) )
 		Pre( dest.size( ) >= src.size( ), "adjacent_difference destination size {} is smaller than source size {}", dest.size( ), src.size( ) )
 		var n = src.size( )
 		if n = 0 then
@@ -2441,7 +2441,7 @@ namespace std.algorithm
 		return n
 	endfunction
 
-	function adjacent_difference( of F )( src, dest mutable, op as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = src[0] ) and __AlgoCombines( F, std.refl.typeof( src[0] ), std.refl.typeof( src[0] ) )
+	function adjacent_difference( of F )( readonly src, dest mutable, readonly op as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and std.refl.valid( dest[0] = src[0] ) and __AlgoCombines( F, std.refl.typeof( src[0] ), std.refl.typeof( src[0] ) )
 		return std.algorithm.adjacent_difference( src, dest.mutable_view( ), op )
 	endfunction
 
@@ -2471,7 +2471,7 @@ namespace std.algorithm
 		return true
 	endfunction
 
-	function next_permutation( of T )( dest as MutableView( of T ) ) as Boolean where __has_less( std.refl.typeof( dest[0] ) )
+	function next_permutation( of T )( readonly dest as MutableView( of T ) ) as Boolean where __has_less( std.refl.typeof( dest[0] ) )
 		return std.algorithm.next_permutation( dest, function( a, b ) __sorts_before( a, b ) )
 	endfunction
 
@@ -2479,7 +2479,7 @@ namespace std.algorithm
 		return std.algorithm.next_permutation( dest.mutable_view( ) )
 	endfunction
 
-	function next_permutation( of F )( dest mutable, before as F ) as Boolean where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __orders( F, std.refl.typeof( dest[0] ) )
+	function next_permutation( of F )( dest mutable, readonly before as F ) as Boolean where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __orders( F, std.refl.typeof( dest[0] ) )
 		return std.algorithm.next_permutation( dest.mutable_view( ), before )
 	endfunction
 
@@ -2505,7 +2505,7 @@ namespace std.algorithm
 		return true
 	endfunction
 
-	function prev_permutation( of T )( dest as MutableView( of T ) ) as Boolean where __has_less( std.refl.typeof( dest[0] ) )
+	function prev_permutation( of T )( readonly dest as MutableView( of T ) ) as Boolean where __has_less( std.refl.typeof( dest[0] ) )
 		return std.algorithm.prev_permutation( dest, function( a, b ) __sorts_before( a, b ) )
 	endfunction
 
@@ -2513,11 +2513,11 @@ namespace std.algorithm
 		return std.algorithm.prev_permutation( dest.mutable_view( ) )
 	endfunction
 
-	function prev_permutation( of F )( dest mutable, before as F ) as Boolean where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __orders( F, std.refl.typeof( dest[0] ) )
+	function prev_permutation( of F )( dest mutable, readonly before as F ) as Boolean where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __orders( F, std.refl.typeof( dest[0] ) )
 		return std.algorithm.prev_permutation( dest.mutable_view( ), before )
 	endfunction
 
-	function is_permutation( of F )( a, b, eq as F ) as Boolean where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( not std.refl.value( F )( a[0], b[0] ) ) and std.refl.valid( not std.refl.value( F )( a[0], a[0] ) )
+	function is_permutation( of F )( readonly a, readonly b, eq as F ) as Boolean where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( not std.refl.value( F )( a[0], b[0] ) ) and std.refl.valid( not std.refl.value( F )( a[0], a[0] ) )
 		var n = a.size( )
 		if n <> b.size( ) then
 			return false
@@ -2562,7 +2562,7 @@ namespace std.algorithm
 		return true
 	endfunction
 
-	function is_permutation( a, b ) as Boolean where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( a[0] = b[0] ) and std.refl.valid( a[0] = a[0] )
+	function is_permutation( readonly a, readonly b ) as Boolean where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.valid( a[0] = b[0] ) and std.refl.valid( a[0] = a[0] )
 		return std.algorithm.is_permutation( a, b, function( x, y ) ( x = y ) )
 	endfunction
 
@@ -2606,11 +2606,11 @@ namespace std.algorithm
 		return std.algorithm.shift_right( dest.mutable_view( ), n )
 	endfunction
 
-	function stable_partition( of T, F )( dest as MutableView( of T ), pred as F ) as Int64 where __tests( F, std.refl.typeof( dest[0] ) )
+	function stable_partition( of T, F )( readonly dest as MutableView( of T ), readonly pred as F ) as Int64 where __tests( F, std.refl.typeof( dest[0] ) )
 		return __AlgoStablePartition( dest, 0, dest.size( ), pred )
 	endfunction
 
-	function stable_partition( of F )( dest mutable, pred as F ) as Int64 where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __tests( F, std.refl.typeof( dest[0] ) )
+	function stable_partition( of F )( dest mutable, readonly pred as F ) as Int64 where __AlgoIsWritableContainer( std.refl.typeof( dest ) ) and __tests( F, std.refl.typeof( dest[0] ) )
 		return std.algorithm.stable_partition( dest.mutable_view( ), pred )
 	endfunction
 
@@ -2618,11 +2618,11 @@ namespace std.algorithm
 	' Container-erasing algorithms
 	' ------------------------------------------------------------------------
 
-	function erase_if( of F )( container mutable, pred as F ) as Int64 where __AlgoHasEraseIf( std.refl.typeof( container ), F )
+	function erase_if( of F )( container mutable, readonly pred as F ) as Int64 where __AlgoHasEraseIf( std.refl.typeof( container ), F )
 		return container.erase_if( pred )
 	endfunction
 
-	function erase_if( of F )( container mutable, pred as F ) as Int64 where not __AlgoHasEraseIf( std.refl.typeof( container ), F ) and __AlgoIsErasableSequence( std.refl.typeof( container ) ) and __tests( F, std.refl.typeof( container[0] ) )
+	function erase_if( of F )( container mutable, readonly pred as F ) as Int64 where not __AlgoHasEraseIf( std.refl.typeof( container ), F ) and __AlgoIsErasableSequence( std.refl.typeof( container ) ) and __tests( F, std.refl.typeof( container[0] ) )
 		var old_size = container.size( )
 		var new_size = std.algorithm.remove_if( container.mutable_view( ), pred )
 		if new_size < old_size then
@@ -2631,7 +2631,7 @@ namespace std.algorithm
 		return old_size - new_size
 	endfunction
 
-	function erase( container mutable, value ) as Int64 where __AlgoIsErasableSequence( std.refl.typeof( container ) ) and std.refl.valid( container[0] = value )
+	function erase( container mutable, readonly value ) as Int64 where __AlgoIsErasableSequence( std.refl.typeof( container ) ) and std.refl.valid( container[0] = value )
 		var old_size = container.size( )
 		var new_size = std.algorithm.remove( container.mutable_view( ), value )
 		if new_size < old_size then
@@ -2649,7 +2649,7 @@ namespace std.algorithm
 		return old_size - new_size
 	endfunction
 
-	function dedup( of F )( container mutable, eq as F ) as Int64 where __AlgoIsErasableSequence( std.refl.typeof( container ) ) and __orders( F, std.refl.typeof( container[0] ) )
+	function dedup( of F )( container mutable, readonly eq as F ) as Int64 where __AlgoIsErasableSequence( std.refl.typeof( container ) ) and __orders( F, std.refl.typeof( container[0] ) )
 		var old_size = container.size( )
 		var new_size = std.algorithm.unique( container.mutable_view( ), eq )
 		if new_size < old_size then
@@ -2659,10 +2659,10 @@ namespace std.algorithm
 	endfunction
 endnamespace
 
-operator =( lhs as std.algorithm.IndexPair, rhs as std.algorithm.IndexPair ) precedence 10 as Boolean
+operator =( readonly lhs as std.algorithm.IndexPair, readonly rhs as std.algorithm.IndexPair ) precedence 10 as Boolean
 	return lhs.first = rhs.first and lhs.second = rhs.second
 endoperator
 
-operator <>( lhs as std.algorithm.IndexPair, rhs as std.algorithm.IndexPair ) precedence 10 as Boolean
+operator <>( readonly lhs as std.algorithm.IndexPair, readonly rhs as std.algorithm.IndexPair ) precedence 10 as Boolean
 	return not ( lhs = rhs )
 endoperator

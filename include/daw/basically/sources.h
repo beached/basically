@@ -55,12 +55,29 @@ namespace daw::basically {
 		impl::source_location where;
 	};
 
+	/// A library that comes with the compiler, which a program has to import: a
+	/// file of the std directory, or a directory in it
+	struct system_library {
+		/// std. and the file's or directory's name, such as std.hash_map
+		std::string name;
+		/// Its files, in order of path.  Those of a directory include what its
+		/// subdirectories have
+		std::vector<std::string> paths;
+		/// The place in sources::files of the first of them.  The others follow it
+		std::size_t first_file;
+		/// The names in it that a program uses, for the error when it is not
+		/// imported.  Those of a namespace or class are part of it.  They are the
+		/// library's name, or what a line of the file's first comments says:
+		/// ' PROVIDES: std.HashMap std.HashSet.  In a directory, any file can
+		std::vector<std::string> provides;
+	};
+
 	/// Everything that is compiled
 	struct sources {
 		static constexpr std::size_t program_unit = 0;
 		static constexpr std::size_t prelude_unit = 1;
 		/// The place in files of the first library that comes with the compiler
-		static constexpr std::size_t first_system_library = 1 + ast::prelude_file_count;
+		static constexpr std::size_t first_system_library = 1 + ast::prelude_file_capacity;
 
 		/// Numbered by SourceFile
 		std::deque<source_text> files{ };
@@ -69,6 +86,12 @@ namespace daw::basically {
 		std::vector<std::size_t> libraries{ };
 		/// Set by the parser
 		std::vector<parse_warning> warnings{ };
+		/// All that there are, in order of name, imported or not
+		std::vector<system_library> system_libraries{ };
+
+		/// The library that comes with the compiler that has a full name, such as
+		/// std.hash_map for std.HashMap, or empty
+		[[nodiscard]] std::string_view system_library_of( std::string_view name ) const;
 
 		[[nodiscard]] source_text const &file( ast::SourceFile f ) const {
 			return files.at( static_cast<std::size_t>( f ) );
@@ -87,14 +110,14 @@ namespace daw::basically {
 		}
 	};
 
-	/// The library that comes with the compiler that has a full name, such as
-	/// std.hash_map for std.HashMap, or empty
-	[[nodiscard]] std::string_view system_library_of( std::string_view name );
-
 	/// Reads the program at path, a file or a directory of them, and the
 	/// libraries it imports.  They are looked for beside what imports them, and
-	/// then in import_dirs.  An error is an impl::compile_error, whose place is
+	/// then in import_dirs.  The prelude is the .bas files in prelude_path and the
+	/// directories in it, and the libraries that come with the compiler are the
+	/// files and directories in std beside it.  When
+	/// std_dir is not empty, both are read from its prelude and std directories
+	/// instead.  An error is an impl::compile_error, whose place is
 	/// in result
 	void load_sources( std::string const &path, std::vector<std::string> const &import_dirs,
-	                   std::string const &prelude_path, sources &result );
+	                   std::string const &prelude_path, std::string const &std_dir, sources &result );
 } // namespace daw::basically

@@ -8,7 +8,7 @@ function MatrixAt( grid as Int32[,], r as Int64, c as Int64 ) as Int32
 endfunction
 
 function SumMatrix( grid as Int32[,] ) as Int32
-	var total = Int32( 0 )
+	var total = 0i32
 	for r = 0 to grid.size( 0 )
 		for c = 0 to grid.size( 1 )
 			total = total + MatrixAt( grid, r, c )

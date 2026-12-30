@@ -180,14 +180,16 @@ namespace daw::basically::ast {
 	void generate_foreign( compile::generate_code_state &state,
 	                       ASTNodeStatementFunctionUser const &f ) {
 		auto &b = state.builder;
-		// Only the runtime library's functions, which only work out values, and
-		// those the prelude's String keeps its text with can run while compiling
+		// A constant is the same wherever and whenever it is worked out, so no
+		// LIB function can run while compiling: what one gives, such as a time
+		// zone's offset, can change.  Those the prelude's String keeps its text
+		// with can
 		bool const for_text = ast::is_system( f.file ) and
 		                      ( f.name == "__Malloc" or f.name == "__Realloc" or f.name == "__Free" );
-		if( state.evaluating and f.foreign_library != "basically_runtime" and not for_text ) {
-			state.stop_evaluation(
-			  std::format( "it calls the LIB function {} from \"{}\"", f.foreign_name, f.foreign_library ), true,
-			  true );
+		if( state.evaluating and not for_text ) {
+			auto const why =
+			  std::format( "it calls the LIB function {} from \"{}\"", f.foreign_name, f.foreign_library );
+			state.stop_evaluation( why, true, true );
 			b.CreateUnreachable( );
 			return;
 		}

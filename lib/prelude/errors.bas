@@ -69,12 +69,12 @@ class ErrorType
 	function ErrorType( )
 	endfunction
 
-	function ErrorType( message as String, code as Int32 )
+	function ErrorType( readonly message as String, code as Int32 )
 		self.code = code
 		text = message
 	endfunction
 
-	function ErrorType( message as String )
+	function ErrorType( readonly message as String )
 		text = message
 	endfunction
 
@@ -98,7 +98,7 @@ namespace std
 		function TracedError( )
 		endfunction
 
-		function TracedError( message as String, code as Int32 = -1, calls as Int64 const = 128 )
+		function TracedError( readonly message as String, code as Int32 = -1, calls as Int64 const = 128 )
 			self.code = code
 			text = message
 			trace = std.refl.stack_trace( calls )

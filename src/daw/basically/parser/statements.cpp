@@ -84,21 +84,40 @@ namespace daw::basically::parser::detail {
 		result->alignment = std::move( alignment );
 		return result;
 	}
-	/// ALIAS identifier = Type, or ALIAS identifier = TYPEOF( expression ).
-	/// ALIAS has been consumed
+	/// ALIAS identifier {( of T{, U...} )} = Type, or ALIAS identifier =
+	/// TYPEOF( expression ).  ALIAS has been consumed
 	[[nodiscard]] ast::ASTNodeStatementAliasPtr
-	parse_statement_alias( lexer_range &lex_parts, parser_state &state ) {
+	parse_statement_alias( lexer_range &lex_parts, parser_state &state, bool can_be_generic ) {
 		auto name = daw::make_unique<ast::ASTNodeExpressionTypeName>(
 		  expect_identifier( lex_parts, "Expected identifier after ALIAS" ) );
+		auto number_params = std::vector<std::string>( );
+		auto type_params = parse_type_names( lex_parts, state, number_params );
+		daw_fail_if( not type_params.empty( ) and not can_be_generic,
+		             std::format( "ALIAS {}: only one at the top level or in a NAMESPACE can have ( of ... )",
+		                          name->identifier ) );
 		expect( lex_parts, LexTypes::Equal, "Expected = in ALIAS statement" );
-		auto aliased_to = [&]( ) -> ast::ASTNodeExpressionTypeIdPtr {
-			return parse_type( lex_parts, state );
-		}( );
+		// Each name in ( of ... ) has to be used, or it could never be worked out
+		// from a type made with the ALIAS
+		for( auto const &param : type_params ) {
+			bool used = false;
+			for( std::size_t n = 0; n < lex_parts.size( ) and lex_parts[n].type != LexTypes::EndOfLine and
+			                        lex_parts[n].type != LexTypes::EndOfFile;
+			     ++n ) {
+				used = used or ( lex_parts[n].type == LexTypes::Identifier and lex_parts[n].part == param and
+				                 ( n == 0 or lex_parts[n - 1].type != LexTypes::Dot ) );
+			}
+			daw_fail_if( not used, std::format( "ALIAS {}: {} is not used in what it stands for",
+			                                    name->identifier, param ) );
+		}
+		auto aliased_to = parse_type( lex_parts, state );
 		expect_end_of_statement( lex_parts );
 		state.alias_names.insert( state.prefix( ) + name->identifier );
 		state.alias_names.insert( name->identifier );
-		return daw::make_unique<ast::ASTNodeStatementAlias>(
+		auto result = daw::make_unique<ast::ASTNodeStatementAlias>(
 		  std::move( name ), std::move( aliased_to ) );
+		result->type_params = std::move( type_params );
+		result->number_params = std::move( number_params );
+		return result;
 	}
 	/// IF expression THEN ... {ELSEIF expression THEN ...} {ELSE ...} ENDIF.
 	/// IF or ELSEIF has been consumed
@@ -129,6 +148,64 @@ namespace daw::basically::parser::detail {
 		return daw::make_unique<ast::ASTNodeStatementIfElseEndIf>(
 		  std::move( condition ), std::move( block_true ),
 		  std::move( block_false ) );
+	}
+	/// The statements of one branch of a WHEN.  They are not a block of their
+	/// own, so what they declare is looked for in the block around the WHEN
+	[[nodiscard]] ast::ASTNodeBlockPtr parse_when_branch( lexer_range &lex_parts, parser_state &state,
+	                                                      std::uint32_t start ) {
+		auto block = daw::make_unique<ast::ASTNodeBlock>( );
+		// So that a word that ends another block says that endwhen is missing
+		state.open_blocks.emplace_back( "endwhen", start );
+		while( lex_parts[0].type != LexTypes::Else and not is_word( lex_parts[0], "ENDWHEN" ) and
+		       not is_when_start( lex_parts, "ELSEWHEN" ) ) {
+			if( lex_parts[0].type == LexTypes::EndOfFile ) {
+				auto error = impl::compile_error( "This block is not ended: the file ends before its endwhen",
+				                                  impl::source_location{ start, 0, state.file } );
+				error.located = true;
+				throw error;
+			}
+			if( accept( lex_parts, LexTypes::EndOfLine ) ) {
+				continue;
+			}
+			auto const line = lex_parts[0].line;
+			state.statement_line = line;
+			auto statement = parse_statement( lex_parts, state );
+			locate( statement, line, state );
+			block->append( std::move( statement ) );
+		}
+		state.open_blocks.pop_back( );
+		return block;
+	}
+	/// WHEN expression THEN ... {ELSEWHEN expression THEN ...} {ELSE ...}
+	/// ENDWHEN.  WHEN or ELSEWHEN has been consumed
+	[[nodiscard]] ast::ASTNodePtr parse_statement_when( lexer_range &lex_parts, parser_state &state ) {
+		auto const start = state.statement_line;
+		auto condition = parse_expression<LexTypes::Then>( lex_parts, state );
+		expect( lex_parts, LexTypes::Then, "Expected THEN in WHEN statement" );
+		expect( lex_parts, LexTypes::EndOfLine, "Expected end of line after THEN" );
+		auto block_true = parse_when_branch( lex_parts, state, start );
+		auto block_false = ast::ASTNodeBlockPtr( );
+		if( is_word( lex_parts[0], "ELSEWHEN" ) ) {
+			auto const line = lex_parts[0].line;
+			lex_parts.remove_prefix( );
+			state.statement_line = line;
+			// The nested WHEN consumes the ENDWHEN
+			auto nested = parse_statement_when( lex_parts, state );
+			locate( nested, line, state );
+			block_false = daw::make_unique<ast::ASTNodeBlock>( );
+			locate( block_false, line, state );
+			block_false->append( std::move( nested ) );
+		} else {
+			if( accept( lex_parts, LexTypes::Else ) ) {
+				expect( lex_parts, LexTypes::EndOfLine, "Expected end of line after ELSE" );
+				block_false = parse_when_branch( lex_parts, state, start );
+			}
+			daw_fail_if( not is_word( lex_parts[0], "ENDWHEN" ), "Expected ENDWHEN" );
+			lex_parts.remove_prefix( );
+			expect_end_of_statement( lex_parts );
+		}
+		return daw::make_unique<ast::ASTNodeStatementWhen>( std::move( condition ), std::move( block_true ),
+		                                                    std::move( block_false ) );
 	}
 	/// A block followed by IF condition THEN BREAK, for loops that test at the
 	/// start or end
@@ -418,7 +495,8 @@ namespace daw::basically::parser::detail {
 					    lex_parts[1].type == LexTypes::LeftSquareBracket and
 					    ( lex_parts[2].type == LexTypes::RightSquareBracket or
 					      lex_parts[2].type == LexTypes::Comma ) ) or
-					  query == "typeof" or query == "elementtype" or query == "underlying_type";
+					  query == "typeof" or query == "elementtype" or query == "underlying_type" or
+					  query == "result_type";
 					auto first = ast::ASTNodeExpressionPtr( );
 					// CASE V.Alt( x mutable ) is not an expression.  CASE V.Alt( x ) reads
 					// as a call, which the checking pass takes apart for a VARIANT
@@ -604,13 +682,14 @@ namespace daw::basically::parser::detail {
 	[[nodiscard]] ast::ASTNodePtr parse_statement_asm( lexer_range &lex_parts,
 	                                                   parser_state &state ) {
 		lex_parts.remove_prefix( );
+		auto const raw = is_raw_string( lex_parts[0] );
 		auto const text = expect_string( lex_parts, "Expected the assembly after ASM" );
 		auto const name = std::format( "__asm.{}", state.asm_count++ );
 		auto declare =
 		  daw::make_unique<ast::ASTNodeStatementDeclare>( name, ast::DeclareSource::Intrinsic, "asm" );
-		// The escapes that separate instructions, and quotes
+		// The escapes that separate instructions, and quotes.  Raw text has none
 		for( std::size_t n = 0; n < text.size( ); ++n ) {
-			if( text[n] == '\\' and n + 1 < text.size( ) ) {
+			if( not raw and text[n] == '\\' and n + 1 < text.size( ) ) {
 				switch( text[++n] ) {
 				case 'n':
 					declare->asm_template += '\n';
@@ -732,6 +811,14 @@ namespace daw::basically::parser::detail {
 			expect_end_of_statement( lex_parts );
 			return block;
 		}
+		if( is_when_start( lex_parts ) ) {
+			lex_parts.remove_prefix( );
+			return parse_statement_when( lex_parts, state );
+		}
+		daw_fail_if( is_when_start( lex_parts, "ELSEWHEN" ), "ELSEWHEN without a WHEN" );
+		daw_fail_if( is_word( lex_parts[0], "ENDWHEN" ) and
+		               ( lex_parts[1].type == LexTypes::EndOfLine or lex_parts[1].type == LexTypes::EndOfFile ),
+		             "ENDWHEN without a WHEN" );
 		switch( lex_parts[0].type ) {
 		case LexTypes::Alias:
 			lex_parts.remove_prefix( );
@@ -855,6 +942,9 @@ namespace daw::basically::parser::detail {
 		case LexTypes::In:
 		case LexTypes::Inf:
 		case LexTypes::Integer:
+		case LexTypes::InterpolatedString:
+		case LexTypes::InterpolationEnd:
+		case LexTypes::InterpolationHole:
 		case LexTypes::Intrinsic:
 		case LexTypes::Is:
 		case LexTypes::LeftBracket:

@@ -130,7 +130,7 @@ function Retype( of T )( U as Type const, s as Stack( of T ) ) as Stack( of U )
 endfunction
 
 function Map( of T )( xs as T[], f ) as Int64
-	var n = 0 as Int64
+	var n = 0i64
 	foreach x in xs
 		n = n + f( x )
 	next
@@ -166,7 +166,7 @@ function Main( ) as Int32
 	s.Push( 3 )
 	s.Push( 4 )
 	std.io.println( "{}{}", Total( s ), Sum( s ) )
-	var x = 5 as Int64
+	var x = 5i64
 	std.io.println( Same( x, 1 ) + Same( 1, x ) + Same( 1.5, 2.5 ) + Same( 1, 2 ) )
 	var p = MakePair( "a", 2 )
 	std.io.println( std.refl.typename( p ) + p.first )

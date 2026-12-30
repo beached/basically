@@ -13,6 +13,6 @@ function Main( ) as Int32
 
 	' Narrowing rounds, and widening keeps the rounded value
 	var tenth = simd.Float64x2( 0.1 ) as simd.Float32x2
-	std.io.println( "{} {}", ( tenth as simd.Float64x2 )[0], tenth[0] )
+	std.io.dumpln( " ", ( tenth as simd.Float64x2 )[0], tenth[0] )
 	return 0
 endfunction

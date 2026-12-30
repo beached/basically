@@ -6,8 +6,8 @@ import std.algorithm
 alias algo = std.algorithm
 
 class TagItem
-	var key = 0 as Int64
-	var tag = 0 as Int64
+	var key = 0i64
+	var tag = 0i64
 
 	function TagItem( )
 	endfunction
@@ -19,7 +19,7 @@ class TagItem
 endclass
 
 class MoveVal
-	var key = 0 as Int64
+	var key = 0i64
 	private var h as Handle
 
 	function MoveVal( )
@@ -177,13 +177,13 @@ function Main( ) as Int32
 	if algo.product( xs ) <> 120 or algo.product( xs.view( 0, 3 ), 10 ) <> 60 or algo.product( empty ) <> 1 then
 		return 24
 	endif
-	if algo.fold( xs, 0 as Int64, function( acc as Int64, v as Int64 ) acc * 10 + v ) <> 12345 then
+	if algo.fold( xs, 0i64, function( acc as Int64, v as Int64 ) acc * 10 + v ) <> 12345 then
 		return 25
 	endif
-	if algo.inner_product( { 1, 2, 3 } as Int64[], { 4, 5, 6 } as Int64[], 0 as Int64 ) <> 32 then
+	if algo.inner_product( { 1, 2, 3 } as Int64[], { 4, 5, 6 } as Int64[], 0i64 ) <> 32 then
 		return 26
 	endif
-	if algo.inner_product( { 1, 2, 3 } as Int64[], { 1, 2, 4 } as Int64[], 0 as Int64, function( a as Int64, b as Int64 ) a + b, function( a as Int64, b as Int64 ) std.simd.select( a = b, 1 as Int64, 0 as Int64 ) ) <> 2 then
+	if algo.inner_product( { 1, 2, 3 } as Int64[], { 1, 2, 4 } as Int64[], 0i64, function( a as Int64, b as Int64 ) a + b, function( a as Int64, b as Int64 ) std.simd.select( a = b, 1i64, 0i64 ) ) <> 2 then
 		return 27
 	endif
 
@@ -206,12 +206,12 @@ function Main( ) as Int32
 
 	' exclusive_scan (out-of-place and in-place, default and custom op)
 	var ex_out = Int64[5]
-	var ex_n = algo.exclusive_scan( xs.view( ), ex_out.mutable_view( ), 0 as Int64 )
+	var ex_n = algo.exclusive_scan( xs.view( ), ex_out.mutable_view( ), 0i64 )
 	if ex_n <> 5 or not algo.equal( ex_out, { 0, 1, 3, 6, 10 } as Int64[] ) then
 		return 31
 	endif
 	var ip_ex = { 2, 3, 4 } as Int64[]
-	algo.exclusive_scan( ip_ex, 1 as Int64, function( a as Int64, b as Int64 ) a * b )
+	algo.exclusive_scan( ip_ex, 1i64, function( a as Int64, b as Int64 ) a * b )
 	if not algo.equal( ip_ex, { 1, 2, 6 } as Int64[] ) then
 		return 32
 	endif

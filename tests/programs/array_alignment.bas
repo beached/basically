@@ -5,7 +5,7 @@ unsafe function Main( ) as Int32
 	if std.sys.address( std.sys.handle_of( values ) ) % 128 <> 0 then
 		return 1
 	endif
-	values[0] = 42 as UInt8
+	values[0] = 42u8
 	values.resize( 8192 )
 	if std.sys.address( std.sys.handle_of( values ) ) % 128 <> 0 or values[0] <> 42 then
 		return 2
@@ -28,7 +28,7 @@ unsafe function Main( ) as Int32
 	endif
 
 	var shaped = UInt8[2, 3] align( 512 )
-	shaped[1, 2] = 43 as UInt8
+	shaped[1, 2] = 43u8
 	shaped.resize( 3, 4 )
 	if std.sys.address( std.sys.handle_of( shaped ) ) % 512 <> 0 or shaped[1, 2] <> 43 then
 		return 6
@@ -43,7 +43,7 @@ unsafe function Main( ) as Int32
 	endif
 
 	var ordinary = UInt8[2048] align( 16 )
-	ordinary[0] = 44 as UInt8
+	ordinary[0] = 44u8
 	ordinary.resize( 8192 )
 	if std.sys.address( std.sys.handle_of( ordinary ) ) % 16 <> 0 or ordinary[0] <> 44 then
 		return 8

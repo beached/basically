@@ -8,7 +8,7 @@ function DigitsValue( text as String ) as UInt64
 	var result = 0u
 	var i = 0
 	while i < u.size( )
-		result = result * 10u + ( ( ( u[i] as UInt8 ) - ( 48 as UInt8 ) ) as UInt64 )
+		result = result * 10u + ( ( ( u[i] as UInt8 ) - ( 48u8 ) ) as UInt64 )
 		i += 1
 	wend
 	return result
@@ -136,10 +136,10 @@ function Main( ) as Int32
 	endif
 
 	' 3. Range check boundaries and one-past-limit (number_range_check_test)
-	if not CheckIntOk( "142", 142 as UInt8 ) or not CheckIntOk( "255", 255 as UInt8 ) then
+	if not CheckIntOk( "142", 142u8 ) or not CheckIntOk( "255", 255u8 ) then
 		return 1
 	endif
-	if not CheckIntOk( "127", 127 as Int8 ) or not CheckIntOk( "-127", -127 as Int8 ) or not CheckIntOk( "-128", Int8.Min ) then
+	if not CheckIntOk( "127", 127i8 ) or not CheckIntOk( "-127", -127i8 ) or not CheckIntOk( "-128", Int8.Min ) then
 		return 1
 	endif
 	if not CheckIntOk( "65535", UInt16.Max ) or not CheckIntOk( "32767", Int16.Max ) or not CheckIntOk( "-32768", Int16.Min ) then
@@ -148,13 +148,13 @@ function Main( ) as Int32
 	if not CheckIntOk( "4294967295", UInt32.Max ) or not CheckIntOk( "2147483647", Int32.Max ) or not CheckIntOk( "-2147483647", -Int32.Max ) or not CheckIntOk( "-2147483648", Int32.Min ) then
 		return 1
 	endif
-	if not CheckIntOor( "256", 5 as UInt8 ) or not CheckIntOor( "257", 5 as UInt8 ) or not CheckIntOor( "128", 5 as Int8 ) or not CheckIntOor( "-129", 5 as Int8 ) then
+	if not CheckIntOor( "256", 5u8 ) or not CheckIntOor( "257", 5u8 ) or not CheckIntOor( "128", 5i8 ) or not CheckIntOor( "-129", 5i8 ) then
 		return 1
 	endif
-	if not CheckIntOor( "65536", 5 as UInt16 ) or not CheckIntOor( "32768", 5 as Int16 ) or not CheckIntOor( "-32769", 5 as Int16 ) then
+	if not CheckIntOor( "65536", 5u16 ) or not CheckIntOor( "32768", 5i16 ) or not CheckIntOor( "-32769", 5i16 ) then
 		return 1
 	endif
-	if not CheckIntOor( "4294967296", 5 as UInt32 ) or not CheckIntOor( "2147483648", 5 as Int32 ) or not CheckIntOor( "-2147483649", 5 as Int32 ) or not CheckIntOor( "4294967296", 5 as Int32 ) or not CheckIntOor( "18446744073709551617", 5 as Int32 ) then
+	if not CheckIntOor( "4294967296", 5u32 ) or not CheckIntOor( "2147483648", 5i32 ) or not CheckIntOor( "-2147483649", 5i32 ) or not CheckIntOor( "4294967296", 5i32 ) or not CheckIntOor( "18446744073709551617", 5i32 ) then
 		return 1
 	endif
 	if not CheckIntOor( "9223372036854775808", 5 ) or not CheckIntOor( "-9223372036854775809", 5 ) then
@@ -163,12 +163,12 @@ function Main( ) as Int32
 	if not CheckIntOor( "18446744073709551616", 5u ) or not CheckIntOor( "30000000000000000000", 5u ) or not CheckIntOor( "99999999999999999999", 5u ) or not CheckIntOor( "100000000000000000000", 5u ) then
 		return 1
 	endif
-	if not CheckIntOor( "170141183460469231731687303715884105728", 5 as Int128 ) or not CheckIntOor( "-170141183460469231731687303715884105729", 5 as Int128 ) or not CheckIntOor( "340282366920938463463374607431768211456", 5 as UInt128 ) then
+	if not CheckIntOor( "170141183460469231731687303715884105728", 5i128 ) or not CheckIntOor( "-170141183460469231731687303715884105729", 5i128 ) or not CheckIntOor( "340282366920938463463374607431768211456", 5u128 ) then
 		return 1
 	endif
 
 	' 4. Round-trip to_chars -> from_chars across bases 2, 8, 10, 16, 36 for all 10 integer types
-	if not CheckRoundTripInt( Int8.Min ) or not CheckRoundTripInt( Int8.Max ) or not CheckRoundTripInt( 0 as Int8 ) or not CheckRoundTripInt( UInt8.Max ) then
+	if not CheckRoundTripInt( Int8.Min ) or not CheckRoundTripInt( Int8.Max ) or not CheckRoundTripInt( 0i8 ) or not CheckRoundTripInt( UInt8.Max ) then
 		return 1
 	endif
 	if not CheckRoundTripInt( Int16.Min ) or not CheckRoundTripInt( Int16.Max ) or not CheckRoundTripInt( UInt16.Max ) then
@@ -180,7 +180,7 @@ function Main( ) as Int32
 	if not CheckRoundTripInt( Int64.Min ) or not CheckRoundTripInt( Int64.Max ) or not CheckRoundTripInt( UInt64.Max ) then
 		return 1
 	endif
-	if not CheckRoundTripInt( Int128.Min ) or not CheckRoundTripInt( Int128.Max ) or not CheckRoundTripInt( 0 as Int128 ) or not CheckRoundTripInt( UInt128.Max ) then
+	if not CheckRoundTripInt( Int128.Min ) or not CheckRoundTripInt( Int128.Max ) or not CheckRoundTripInt( 0i128 ) or not CheckRoundTripInt( UInt128.Max ) then
 		return 1
 	endif
 

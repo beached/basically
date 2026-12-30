@@ -2,12 +2,12 @@
 ' Copying copies each member, including members of class types, and
 ' Point( p ) is a copy
 class Inner
-	var value = Int32( 1 )
+	var value = 1i32
 endclass
 
 class Outer
 	var inner as Inner
-	var count = Int32( 2 )
+	var count = 2i32
 
 	function Outer( )
 	endfunction

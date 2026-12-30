@@ -68,17 +68,17 @@ function Main( ) as Int32
 	Check( "mf.seconds( ) = std.time.Seconds( 6 )", mf.seconds( ) = std.time.Seconds( 6 ) )
 	Check( "mf.subseconds( ).count( ) = 480", mf.subseconds( ).count( ) = 480 )
 	Check( "mf.to_duration( ) = fine", mf.to_duration( ) = fine )
-	std.io.println( "{} {} {}", Of( std.time.Hours( 13 ) ), ms, mf )
-	std.io.println( "{} {} {} {}", Of( std.time.Seconds( 3 ) ), Of( std.time.Milliseconds( 3000 ) ), Of( std.time.Milliseconds( 3 ) ), Of( MicroFortnights( 3 ) ) )
+	std.io.dumpln( " ", Of( std.time.Hours( 13 ) ), ms, mf )
+	std.io.dumpln( " ", Of( std.time.Seconds( 3 ) ), Of( std.time.Milliseconds( 3000 ) ), Of( std.time.Milliseconds( 3 ) ), Of( MicroFortnights( 3 ) ) )
 	' As many decimals as show the unit, or 6
-	std.io.println( "{} {} {} {} {}", Part( std.Ratio( of 1, 1 )( ) ), Part( std.Ratio( of 1, 2 )( ) ), Part( std.Ratio( of 1, 3 )( ) ), Part( std.Ratio( of 1, 4 )( ) ), Part( std.Ratio( of 1, 8 )( ) ) )
-	std.io.println( "{} {}", Part( std.Ratio( of 1, 10000 )( ) ), Part( std.Ratio( of 1, 1000000000000000000 )( ) ) )
-	std.io.println( "{} {} {}", Of( std.time.Milliseconds( -90061001 ) ), Of( std.time.BasicDuration( of Float64, std.One )( 1.5 ) ), Of( std.time.Minutes( -1 ) ).is_negative( ) )
+	std.io.dumpln( " ", Part( std.Ratio( of 1, 1 )( ) ), Part( std.Ratio( of 1, 2 )( ) ), Part( std.Ratio( of 1, 3 )( ) ), Part( std.Ratio( of 1, 4 )( ) ), Part( std.Ratio( of 1, 8 )( ) ) )
+	std.io.dumpln( " ", Part( std.Ratio( of 1, 10000 )( ) ), Part( std.Ratio( of 1, 1000000000000000000 )( ) ) )
+	std.io.dumpln( " ", Of( std.time.Milliseconds( -90061001 ) ), Of( std.time.BasicDuration( of Float64, std.One )( 1.5 ) ), Of( std.time.Minutes( -1 ) ).is_negative( ) )
 	' Times as a date and a time of day
 	var noon = cal.YearMonthDay( 2024, 2, 29 ) as std.time.SysDays + std.time.Hours( 12 )
 	std.io.println( "{} | {} | {}", noon, noon + std.time.Minutes( 34 ) + std.time.Milliseconds( 56789 ), std.time.SysSeconds( std.time.Seconds( -1 ) ) )
-	std.io.println( "{} {}", ( noon + std.time.Seconds( 1 ) ).floor( std.time.Days ), cal.YearMonthDay( noon.floor( std.time.Days ) ) = cal.YearMonthDay( 2024, 2, 29 ) )
-	std.io.println( "{} {}", std.refl.valid( noon - std.time.now( ) ), cal.YearMonthDay( 2024, 2, 29 ) as std.time.LocalDays )
+	std.io.dumpln( " ", ( noon + std.time.Seconds( 1 ) ).floor( std.time.Days ), cal.YearMonthDay( noon.floor( std.time.Days ) ) = cal.YearMonthDay( 2024, 2, 29 ) )
+	std.io.dumpln( " ", std.refl.valid( noon - std.time.now( ) ), cal.YearMonthDay( 2024, 2, 29 ) as std.time.LocalDays )
 	std.io.println( "{}", std.time.now( std.time.SystemClock ) > noon )
 	return 0
 endfunction

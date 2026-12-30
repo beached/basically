@@ -97,6 +97,11 @@ namespace daw::basically::compile {
 	                                          llvm::Value *result, std::vector<llvm::Value *> const *arguments,
 	                                          llvm::Value *me ) {
 		bool const caller = arguments != nullptr;
+		// While compiling, one that is still being checked cannot be called, which
+		// is reported instead, and its contracts are not ready either
+		if( caller and evaluating and not functions.contains( &f ) ) {
+			return;
+		}
 		if( std::ranges::none_of( f.contracts, [&]( auto const &c ) { return c.post == post; } ) ) {
 			return;
 		}
@@ -343,6 +348,63 @@ namespace daw::basically::compile {
 			} else {
 				old_values.erase( node );
 			}
+		}
+	}
+
+	bool generate_code_state::has_invariant_boundary( ast::ASTNodeStatementFunctionUser const &f ) {
+		return f.owner and f.owner->invariant_fn and not f.owner->invariant_fn->contracts.empty( ) and
+		       not f.is_constructor and not f.is_destructor and f.access != ast::Access::Private and
+		       f.intrinsic.empty( ) and f.foreign_name.empty( );
+	}
+
+	void generate_code_state::generate_invariant_boundary( ast::ASTNodeStatementFunctionUser const &f ) {
+		auto *outer = functions.at( &f );
+		auto *body = method_bodies.at( &f );
+		builder.SetInsertPoint( llvm::BasicBlock::Create( ctx, "entry", outer ) );
+		builder.SetCurrentDebugLocation( llvm::DebugLoc( ) );
+		auto const here = impl::location_scope( f.end_line, f.file );
+		auto arguments = std::vector<llvm::Value *>( );
+		for( auto &arg : outer->args( ) ) {
+			arg.setName( body->getArg( arg.getArgNo( ) )->getName( ) );
+			arguments.push_back( &arg );
+		}
+		current_function = &f;
+		auto const owner_t = prog->types.find( f.owner->name, 0 );
+		if( not passes_me( f ) ) {
+			current_me = create_local( llvm_type( owner_t ), "self" );
+		} else {
+			current_me = outer->getArg( passes_result( f ) ? 1U : 0U );
+			if( passes_me_by_value( f ) ) {
+				auto *slot = create_local( llvm_type( owner_t ), "self" );
+				store_register_object( owner_t, current_me, slot );
+				current_me = slot;
+			}
+		}
+		// Only calls from outside the class come here.  Checking where the
+		// compiler otherwise assumes finds what broke the object unseen
+		emit_invariants( *f.owner, current_me, not check_std_post );
+		auto *result = builder.CreateCall( body, arguments );
+		if( not check_std_post ) {
+			// So that it has what is assumed here, also with -fno-inline
+			result->addFnAttr( llvm::Attribute::AlwaysInline );
+		}
+		if( f.mutates_me ) {
+			// Whether it returned or an error left it
+			emit_invariants( *f.owner, current_me, false );
+		}
+		current_function = nullptr;
+		current_me = nullptr;
+		if( result->getType( )->isVoidTy( ) ) {
+			builder.CreateRetVoid( );
+		} else {
+			builder.CreateRet( result );
+		}
+	}
+
+	void generate_code_state::emit_constructor_invariants( ) {
+		auto const *f = current_function;
+		if( f and f->is_constructor and f->owner and f->owner->invariant_fn ) {
+			emit_invariants( *f->owner, current_me, false );
 		}
 	}
 

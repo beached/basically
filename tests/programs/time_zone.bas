@@ -79,9 +79,9 @@ endfunction
 
 function Main( ) as Int32
 	var utc as tz.ZonedSeconds
-	std.io.println( "{} {}", utc, utc.zone( ) )
+	std.io.dumpln( " ", utc, utc.zone( ) )
 	var ny = tz.locate_zone( "America/New_York" )
-	std.io.println( "{} {}", tz.ZonedSeconds( ny ), ny.name( ) )
+	std.io.dumpln( " ", tz.ZonedSeconds( ny ), ny.name( ) )
 
 	' Local times that happen once, never and twice
 	std.io.println( "{}", tz.zoned_time( ny, Local( 2017, 7, 5 ) ) )
@@ -91,30 +91,30 @@ function Main( ) as Int32
 		std.io.println( "{} | {} | {}", tz.zoned_time( ny, Local( 2017, 7, 5 ) + At( 2, 15 ), choose ).sys_time( ), tz.zoned_time( ny, Local( 2017, 3, 12 ) + At( 2, 15 ), choose ).sys_time( ), tz.zoned_time( ny, Local( 2017, 11, 5 ) + At( 1, 15 ), choose ).sys_time( ) )
 	next
 	' The ends of both are outside
-	std.io.println( "{} {}", ny.local_info( Local( 2017, 3, 12 ) + At( 1, 59, 59 ) ).kind, ny.local_info( Local( 2017, 3, 12 ) + At( 3, 0 ) ).kind )
-	std.io.println( "{} {}", ny.local_info( Local( 2017, 11, 5 ) + At( 0, 59, 59 ) ).kind, ny.local_info( Local( 2017, 11, 5 ) + At( 2, 0 ) ).kind )
+	std.io.dumpln( " ", ny.local_info( Local( 2017, 3, 12 ) + At( 1, 59, 59 ) ).kind, ny.local_info( Local( 2017, 3, 12 ) + At( 3, 0 ) ).kind )
+	std.io.dumpln( " ", ny.local_info( Local( 2017, 11, 5 ) + At( 0, 59, 59 ) ).kind, ny.local_info( Local( 2017, 11, 5 ) + At( 2, 0 ) ).kind )
 
 	var zoned = tz.zoned_time( ny, Sys( 2017, 7, 6 ) + At( 3, 7, 9 ) )
 	var info = zoned.info( )
 	std.io.println( "{} | {} | {}", zoned, zoned.local_time( ), zoned.sys_time( ) )
-	std.io.println( "{} {} {} {} {}", info.first, info.last, info.offset, info.is_daylight, info.abbreviation )
+	std.io.dumpln( " ", info.first, info.last, info.offset, info.is_daylight, info.abbreviation )
 	std.io.println( "{}", zoned as std.time.LocalSeconds = Local( 2017, 7, 5 ) + At( 23, 7, 9 ) )
-	std.io.println( "{} {}", zoned = zoned, zoned = tz.zoned_time( ny, Sys( 2017, 7, 6 ) + At( 3, 7, 10 ) ) )
-	std.io.println( "{} {}", zoned <> zoned, ny = utc.zone( ) )
+	std.io.dumpln( " ", zoned = zoned, zoned = tz.zoned_time( ny, Sys( 2017, 7, 6 ) + At( 3, 7, 10 ) ) )
+	std.io.dumpln( " ", zoned <> zoned, ny = utc.zone( ) )
 
 	' Smaller units are kept, and larger ones become seconds
 	var exact = tz.zoned_time( ny, SysMilliseconds( std.time.Milliseconds( 1499310429250 ) ) )
-	std.io.println( "{} {}", exact, exact.to_zone( tz.locate_zone( "Asia/Kolkata" ) ) )
+	std.io.dumpln( " ", exact, exact.to_zone( tz.locate_zone( "Asia/Kolkata" ) ) )
 	std.io.println( "{:%F %T %z %Ez %Z} [{:>8%H:%M}]", exact, exact )
 	std.io.println( "{:%z %Ez}", tz.zoned_time( tz.locate_zone( "Asia/Kolkata" ), Sys( 2017, 7, 6 ) ), utc )
 
 	' A day that was skipped, half an hour of daylight saving, and before zones
 	std.io.println( "{}", tz.locate_zone( "Pacific/Apia" ).local_info( Local( 2011, 12, 30 ) + At( 12, 0 ) ).kind )
 	var lord_howe = tz.locate_zone( "Australia/Lord_Howe" )
-	std.io.println( "{} {}", tz.zoned_time( lord_howe, Sys( 2017, 1, 1 ) ), tz.zoned_time( lord_howe, Sys( 2017, 7, 1 ) ) )
+	std.io.dumpln( " ", tz.zoned_time( lord_howe, Sys( 2017, 1, 1 ) ), tz.zoned_time( lord_howe, Sys( 2017, 7, 1 ) ) )
 	std.io.println( "{}", tz.zoned_time( ny, Sys( 1800, 1, 1 ) ) )
 	' After what the database lists
-	std.io.println( "{} {}", tz.zoned_time( ny, Sys( 2500, 1, 1 ) ), tz.zoned_time( ny, Sys( 2500, 7, 1 ) ) )
+	std.io.dumpln( " ", tz.zoned_time( ny, Sys( 2500, 1, 1 ) ), tz.zoned_time( ny, Sys( 2500, 7, 1 ) ) )
 
 	foreach name in { "Nowhere/Land", "", "../zoneinfo/UTC", "America" }
 		try
@@ -124,6 +124,6 @@ function Main( ) as Int32
 		endtry
 	next
 	var names = tz.zone_names( )
-	std.io.println( "{} {}", names.contains( "Europe/Paris" ), names.contains( "posix/Europe/Paris" ) )
+	std.io.dumpln( " ", names.contains( "Europe/Paris" ), names.contains( "posix/Europe/Paris" ) )
 	return 0
 endfunction

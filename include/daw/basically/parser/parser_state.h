@@ -121,6 +121,8 @@ namespace daw::basically::parser {
 		/// What the libraries this file imports keep to themselves, and which
 		/// library that is
 		std::map<std::string, std::string> private_names{ };
+		/// For which library that comes with the compiler has a name
+		daw::basically::sources const *sources = nullptr;
 		/// Every library, and whether this file imports it
 		std::map<std::string, bool> libraries{ };
 		/// The variables, parameters and class members of the declaration being

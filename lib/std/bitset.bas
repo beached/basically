@@ -1,3 +1,4 @@
+' PROVIDES: std.Bitset std.is_unsigned_integer std.DynamicBitset std.BitView std.MutableBitView
 ' import std.bitset: std.Bitset, std.DynamicBitset, std.BitView, std.MutableBitView
 
 ' ----------------------------------------------------------------------------
@@ -794,7 +795,7 @@ namespace std
 		function Bitset( )
 		endfunction
 
-		function Bitset( bits as T )
+		function Bitset( readonly bits as T )
 			word = bits
 		endfunction
 
@@ -836,7 +837,7 @@ namespace std
 
 		' Puts a number in the count bits that start at bit first.  One that does
 		' not fit in them is a precondition violation
-		function set_field( first as Int64, count as Int64, value as T )
+		function set_field( first as Int64, count as Int64, readonly value as T )
 			Pre( first >= 0 and count >= 1 and count <= size( ) - first, "bits out of range" )
 			Pre( value <= __mask( count ), "value does not fit in the bits" )
 			word = ( word & !( __mask( count ) << first ) ) | ( value << first )
@@ -1065,15 +1066,15 @@ namespace std
 			return __BitFindRun( __data, __bit_offset, __bit_count, length, false, start )
 		endfunction
 
-		unsafe function find_pattern( pattern as std.BitView, start as Int64 = 0 ) as Optional( of Int64 )
+		unsafe function find_pattern( readonly pattern as std.BitView, start as Int64 = 0 ) as Optional( of Int64 )
 			return __BitFindPattern( __data, __bit_offset, __bit_count, pattern.__Data( ), pattern.__BitOffset( ), pattern.size( ), start )
 		endfunction
 
-		unsafe function find_pattern( pattern as std.MutableBitView, start as Int64 = 0 ) as Optional( of Int64 )
+		unsafe function find_pattern( readonly pattern as std.MutableBitView, start as Int64 = 0 ) as Optional( of Int64 )
 			return __BitFindPattern( __data, __bit_offset, __bit_count, pattern.__Data( ), pattern.__BitOffset( ), pattern.size( ), start )
 		endfunction
 
-		unsafe function find_pattern( pattern as std.DynamicBitset, start as Int64 = 0 ) as Optional( of Int64 )
+		unsafe function find_pattern( readonly pattern as std.DynamicBitset, start as Int64 = 0 ) as Optional( of Int64 )
 			return __BitFindPattern( __data, __bit_offset, __bit_count, pattern.__Data( ), 0, pattern.size( ), start )
 		endfunction
 
@@ -1118,147 +1119,147 @@ namespace std
 			return __BitSelect( __data, __bit_offset, __bit_count, k, false )
 		endfunction
 
-		unsafe function is_subset_of( other as std.BitView ) as Boolean
+		unsafe function is_subset_of( readonly other as std.BitView ) as Boolean
 			return __BitIsSubsetOf( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function is_subset_of( other as std.MutableBitView ) as Boolean
+		unsafe function is_subset_of( readonly other as std.MutableBitView ) as Boolean
 			return __BitIsSubsetOf( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function is_subset_of( other as std.DynamicBitset ) as Boolean
+		unsafe function is_subset_of( readonly other as std.DynamicBitset ) as Boolean
 			return __BitIsSubsetOf( __data, __bit_offset, __bit_count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		unsafe function is_proper_subset_of( other as std.BitView ) as Boolean
+		unsafe function is_proper_subset_of( readonly other as std.BitView ) as Boolean
 			return __BitIsProperSubsetOf( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function is_proper_subset_of( other as std.MutableBitView ) as Boolean
+		unsafe function is_proper_subset_of( readonly other as std.MutableBitView ) as Boolean
 			return __BitIsProperSubsetOf( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function is_proper_subset_of( other as std.DynamicBitset ) as Boolean
+		unsafe function is_proper_subset_of( readonly other as std.DynamicBitset ) as Boolean
 			return __BitIsProperSubsetOf( __data, __bit_offset, __bit_count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		unsafe function is_superset_of( other as std.BitView ) as Boolean
+		unsafe function is_superset_of( readonly other as std.BitView ) as Boolean
 			return __BitIsSubsetOf( other.__Data( ), other.__BitOffset( ), other.size( ), __data, __bit_offset, __bit_count )
 		endfunction
 
-		unsafe function is_superset_of( other as std.MutableBitView ) as Boolean
+		unsafe function is_superset_of( readonly other as std.MutableBitView ) as Boolean
 			return __BitIsSubsetOf( other.__Data( ), other.__BitOffset( ), other.size( ), __data, __bit_offset, __bit_count )
 		endfunction
 
-		unsafe function is_superset_of( other as std.DynamicBitset ) as Boolean
+		unsafe function is_superset_of( readonly other as std.DynamicBitset ) as Boolean
 			return __BitIsSubsetOf( other.__Data( ), 0, other.size( ), __data, __bit_offset, __bit_count )
 		endfunction
 
-		unsafe function intersects( other as std.BitView ) as Boolean
+		unsafe function intersects( readonly other as std.BitView ) as Boolean
 			return __BitIntersects( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function intersects( other as std.MutableBitView ) as Boolean
+		unsafe function intersects( readonly other as std.MutableBitView ) as Boolean
 			return __BitIntersects( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function intersects( other as std.DynamicBitset ) as Boolean
+		unsafe function intersects( readonly other as std.DynamicBitset ) as Boolean
 			return __BitIntersects( __data, __bit_offset, __bit_count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		function is_disjoint( other as std.BitView ) as Boolean
+		function is_disjoint( readonly other as std.BitView ) as Boolean
 			return not intersects( other )
 		endfunction
 
-		function is_disjoint( other as std.MutableBitView ) as Boolean
+		function is_disjoint( readonly other as std.MutableBitView ) as Boolean
 			return not intersects( other )
 		endfunction
 
-		function is_disjoint( other as std.DynamicBitset ) as Boolean
+		function is_disjoint( readonly other as std.DynamicBitset ) as Boolean
 			return not intersects( other )
 		endfunction
 
-		unsafe function hamming_distance( other as std.BitView ) as Int64
+		unsafe function hamming_distance( readonly other as std.BitView ) as Int64
 			return __BitCountXor( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function hamming_distance( other as std.MutableBitView ) as Int64
+		unsafe function hamming_distance( readonly other as std.MutableBitView ) as Int64
 			return __BitCountXor( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function hamming_distance( other as std.DynamicBitset ) as Int64
+		unsafe function hamming_distance( readonly other as std.DynamicBitset ) as Int64
 			return __BitCountXor( __data, __bit_offset, __bit_count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		unsafe function count_and( other as std.BitView ) as Int64
+		unsafe function count_and( readonly other as std.BitView ) as Int64
 			return __BitCountAnd( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function count_and( other as std.MutableBitView ) as Int64
+		unsafe function count_and( readonly other as std.MutableBitView ) as Int64
 			return __BitCountAnd( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function count_and( other as std.DynamicBitset ) as Int64
+		unsafe function count_and( readonly other as std.DynamicBitset ) as Int64
 			return __BitCountAnd( __data, __bit_offset, __bit_count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		unsafe function count_or( other as std.BitView ) as Int64
+		unsafe function count_or( readonly other as std.BitView ) as Int64
 			return __BitCountOr( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function count_or( other as std.MutableBitView ) as Int64
+		unsafe function count_or( readonly other as std.MutableBitView ) as Int64
 			return __BitCountOr( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function count_or( other as std.DynamicBitset ) as Int64
+		unsafe function count_or( readonly other as std.DynamicBitset ) as Int64
 			return __BitCountOr( __data, __bit_offset, __bit_count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		unsafe function count_xor( other as std.BitView ) as Int64
+		unsafe function count_xor( readonly other as std.BitView ) as Int64
 			return __BitCountXor( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function count_xor( other as std.MutableBitView ) as Int64
+		unsafe function count_xor( readonly other as std.MutableBitView ) as Int64
 			return __BitCountXor( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function count_xor( other as std.DynamicBitset ) as Int64
+		unsafe function count_xor( readonly other as std.DynamicBitset ) as Int64
 			return __BitCountXor( __data, __bit_offset, __bit_count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		unsafe function count_and_not( other as std.BitView ) as Int64
+		unsafe function count_and_not( readonly other as std.BitView ) as Int64
 			return __BitCountAndNot( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function count_and_not( other as std.MutableBitView ) as Int64
+		unsafe function count_and_not( readonly other as std.MutableBitView ) as Int64
 			return __BitCountAndNot( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function count_and_not( other as std.DynamicBitset ) as Int64
+		unsafe function count_and_not( readonly other as std.DynamicBitset ) as Int64
 			return __BitCountAndNot( __data, __bit_offset, __bit_count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		unsafe function mismatch( other as std.BitView ) as Optional( of Int64 )
+		unsafe function mismatch( readonly other as std.BitView ) as Optional( of Int64 )
 			return __BitMismatch( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function mismatch( other as std.MutableBitView ) as Optional( of Int64 )
+		unsafe function mismatch( readonly other as std.MutableBitView ) as Optional( of Int64 )
 			return __BitMismatch( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function mismatch( other as std.DynamicBitset ) as Optional( of Int64 )
+		unsafe function mismatch( readonly other as std.DynamicBitset ) as Optional( of Int64 )
 			return __BitMismatch( __data, __bit_offset, __bit_count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		unsafe function compare( other as std.BitView ) as Int32
+		unsafe function compare( readonly other as std.BitView ) as Int32
 			return __BitCompare( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function compare( other as std.MutableBitView ) as Int32
+		unsafe function compare( readonly other as std.MutableBitView ) as Int32
 			return __BitCompare( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function compare( other as std.DynamicBitset ) as Int32
+		unsafe function compare( readonly other as std.DynamicBitset ) as Int32
 			return __BitCompare( __data, __bit_offset, __bit_count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
@@ -1448,71 +1449,71 @@ namespace std
 		endfunction
 
 		' In-place bitwise operations
-		unsafe function and_with( other as std.BitView )
+		unsafe function and_with( readonly other as std.BitView )
 			__BitAndWith( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function and_with( other as std.MutableBitView )
+		unsafe function and_with( readonly other as std.MutableBitView )
 			__BitAndWith( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function and_with( other as std.DynamicBitset )
+		unsafe function and_with( readonly other as std.DynamicBitset )
 			__BitAndWith( __data, __bit_offset, __bit_count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		unsafe function or_with( other as std.BitView )
+		unsafe function or_with( readonly other as std.BitView )
 			__BitOrWith( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function or_with( other as std.MutableBitView )
+		unsafe function or_with( readonly other as std.MutableBitView )
 			__BitOrWith( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function or_with( other as std.DynamicBitset )
+		unsafe function or_with( readonly other as std.DynamicBitset )
 			__BitOrWith( __data, __bit_offset, __bit_count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		unsafe function xor_with( other as std.BitView )
+		unsafe function xor_with( readonly other as std.BitView )
 			__BitXorWith( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function xor_with( other as std.MutableBitView )
+		unsafe function xor_with( readonly other as std.MutableBitView )
 			__BitXorWith( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function xor_with( other as std.DynamicBitset )
+		unsafe function xor_with( readonly other as std.DynamicBitset )
 			__BitXorWith( __data, __bit_offset, __bit_count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		unsafe function and_not_with( other as std.BitView )
+		unsafe function and_not_with( readonly other as std.BitView )
 			__BitAndNotWith( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function and_not_with( other as std.MutableBitView )
+		unsafe function and_not_with( readonly other as std.MutableBitView )
 			__BitAndNotWith( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function and_not_with( other as std.DynamicBitset )
+		unsafe function and_not_with( readonly other as std.DynamicBitset )
 			__BitAndNotWith( __data, __bit_offset, __bit_count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
 		' Sequence & combinatorial mutations
-		unsafe function copy_from( src as std.BitView )
+		unsafe function copy_from( readonly src as std.BitView )
 			Pre( __bit_count = src.size( ), "bit sizes do not match" )
 			__BitCopyForward( __data, __bit_offset, src.__Data( ), src.__BitOffset( ), __bit_count )
 		endfunction
 
-		unsafe function copy_from( src as std.MutableBitView )
+		unsafe function copy_from( readonly src as std.MutableBitView )
 			Pre( __bit_count = src.size( ), "bit sizes do not match" )
 			__BitCopyForward( __data, __bit_offset, src.__Data( ), src.__BitOffset( ), __bit_count )
 		endfunction
 
-		unsafe function copy_from( src as std.DynamicBitset )
+		unsafe function copy_from( readonly src as std.DynamicBitset )
 			Pre( __bit_count = src.size( ), "bit sizes do not match" )
 			__BitCopyForward( __data, __bit_offset, src.__Data( ), 0, __bit_count )
 		endfunction
 
-		unsafe function swap_ranges( other as std.MutableBitView )
+		unsafe function swap_ranges( readonly other as std.MutableBitView )
 			__BitSwapRanges( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
@@ -1609,15 +1610,15 @@ namespace std
 			return __BitFindRun( __data, __bit_offset, __bit_count, length, false, start )
 		endfunction
 
-		unsafe function find_pattern( pattern as std.BitView, start as Int64 = 0 ) as Optional( of Int64 )
+		unsafe function find_pattern( readonly pattern as std.BitView, start as Int64 = 0 ) as Optional( of Int64 )
 			return __BitFindPattern( __data, __bit_offset, __bit_count, pattern.__Data( ), pattern.__BitOffset( ), pattern.size( ), start )
 		endfunction
 
-		unsafe function find_pattern( pattern as std.MutableBitView, start as Int64 = 0 ) as Optional( of Int64 )
+		unsafe function find_pattern( readonly pattern as std.MutableBitView, start as Int64 = 0 ) as Optional( of Int64 )
 			return __BitFindPattern( __data, __bit_offset, __bit_count, pattern.__Data( ), pattern.__BitOffset( ), pattern.size( ), start )
 		endfunction
 
-		unsafe function find_pattern( pattern as std.DynamicBitset, start as Int64 = 0 ) as Optional( of Int64 )
+		unsafe function find_pattern( readonly pattern as std.DynamicBitset, start as Int64 = 0 ) as Optional( of Int64 )
 			return __BitFindPattern( __data, __bit_offset, __bit_count, pattern.__Data( ), 0, pattern.size( ), start )
 		endfunction
 
@@ -1662,147 +1663,147 @@ namespace std
 			return __BitSelect( __data, __bit_offset, __bit_count, k, false )
 		endfunction
 
-		unsafe function is_subset_of( other as std.BitView ) as Boolean
+		unsafe function is_subset_of( readonly other as std.BitView ) as Boolean
 			return __BitIsSubsetOf( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function is_subset_of( other as std.MutableBitView ) as Boolean
+		unsafe function is_subset_of( readonly other as std.MutableBitView ) as Boolean
 			return __BitIsSubsetOf( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function is_subset_of( other as std.DynamicBitset ) as Boolean
+		unsafe function is_subset_of( readonly other as std.DynamicBitset ) as Boolean
 			return __BitIsSubsetOf( __data, __bit_offset, __bit_count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		unsafe function is_proper_subset_of( other as std.BitView ) as Boolean
+		unsafe function is_proper_subset_of( readonly other as std.BitView ) as Boolean
 			return __BitIsProperSubsetOf( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function is_proper_subset_of( other as std.MutableBitView ) as Boolean
+		unsafe function is_proper_subset_of( readonly other as std.MutableBitView ) as Boolean
 			return __BitIsProperSubsetOf( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function is_proper_subset_of( other as std.DynamicBitset ) as Boolean
+		unsafe function is_proper_subset_of( readonly other as std.DynamicBitset ) as Boolean
 			return __BitIsProperSubsetOf( __data, __bit_offset, __bit_count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		unsafe function is_superset_of( other as std.BitView ) as Boolean
+		unsafe function is_superset_of( readonly other as std.BitView ) as Boolean
 			return __BitIsSubsetOf( other.__Data( ), other.__BitOffset( ), other.size( ), __data, __bit_offset, __bit_count )
 		endfunction
 
-		unsafe function is_superset_of( other as std.MutableBitView ) as Boolean
+		unsafe function is_superset_of( readonly other as std.MutableBitView ) as Boolean
 			return __BitIsSubsetOf( other.__Data( ), other.__BitOffset( ), other.size( ), __data, __bit_offset, __bit_count )
 		endfunction
 
-		unsafe function is_superset_of( other as std.DynamicBitset ) as Boolean
+		unsafe function is_superset_of( readonly other as std.DynamicBitset ) as Boolean
 			return __BitIsSubsetOf( other.__Data( ), 0, other.size( ), __data, __bit_offset, __bit_count )
 		endfunction
 
-		unsafe function intersects( other as std.BitView ) as Boolean
+		unsafe function intersects( readonly other as std.BitView ) as Boolean
 			return __BitIntersects( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function intersects( other as std.MutableBitView ) as Boolean
+		unsafe function intersects( readonly other as std.MutableBitView ) as Boolean
 			return __BitIntersects( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function intersects( other as std.DynamicBitset ) as Boolean
+		unsafe function intersects( readonly other as std.DynamicBitset ) as Boolean
 			return __BitIntersects( __data, __bit_offset, __bit_count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		function is_disjoint( other as std.BitView ) as Boolean
+		function is_disjoint( readonly other as std.BitView ) as Boolean
 			return not intersects( other )
 		endfunction
 
-		function is_disjoint( other as std.MutableBitView ) as Boolean
+		function is_disjoint( readonly other as std.MutableBitView ) as Boolean
 			return not intersects( other )
 		endfunction
 
-		function is_disjoint( other as std.DynamicBitset ) as Boolean
+		function is_disjoint( readonly other as std.DynamicBitset ) as Boolean
 			return not intersects( other )
 		endfunction
 
-		unsafe function hamming_distance( other as std.BitView ) as Int64
+		unsafe function hamming_distance( readonly other as std.BitView ) as Int64
 			return __BitCountXor( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function hamming_distance( other as std.MutableBitView ) as Int64
+		unsafe function hamming_distance( readonly other as std.MutableBitView ) as Int64
 			return __BitCountXor( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function hamming_distance( other as std.DynamicBitset ) as Int64
+		unsafe function hamming_distance( readonly other as std.DynamicBitset ) as Int64
 			return __BitCountXor( __data, __bit_offset, __bit_count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		unsafe function count_and( other as std.BitView ) as Int64
+		unsafe function count_and( readonly other as std.BitView ) as Int64
 			return __BitCountAnd( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function count_and( other as std.MutableBitView ) as Int64
+		unsafe function count_and( readonly other as std.MutableBitView ) as Int64
 			return __BitCountAnd( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function count_and( other as std.DynamicBitset ) as Int64
+		unsafe function count_and( readonly other as std.DynamicBitset ) as Int64
 			return __BitCountAnd( __data, __bit_offset, __bit_count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		unsafe function count_or( other as std.BitView ) as Int64
+		unsafe function count_or( readonly other as std.BitView ) as Int64
 			return __BitCountOr( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function count_or( other as std.MutableBitView ) as Int64
+		unsafe function count_or( readonly other as std.MutableBitView ) as Int64
 			return __BitCountOr( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function count_or( other as std.DynamicBitset ) as Int64
+		unsafe function count_or( readonly other as std.DynamicBitset ) as Int64
 			return __BitCountOr( __data, __bit_offset, __bit_count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		unsafe function count_xor( other as std.BitView ) as Int64
+		unsafe function count_xor( readonly other as std.BitView ) as Int64
 			return __BitCountXor( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function count_xor( other as std.MutableBitView ) as Int64
+		unsafe function count_xor( readonly other as std.MutableBitView ) as Int64
 			return __BitCountXor( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function count_xor( other as std.DynamicBitset ) as Int64
+		unsafe function count_xor( readonly other as std.DynamicBitset ) as Int64
 			return __BitCountXor( __data, __bit_offset, __bit_count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		unsafe function count_and_not( other as std.BitView ) as Int64
+		unsafe function count_and_not( readonly other as std.BitView ) as Int64
 			return __BitCountAndNot( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function count_and_not( other as std.MutableBitView ) as Int64
+		unsafe function count_and_not( readonly other as std.MutableBitView ) as Int64
 			return __BitCountAndNot( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function count_and_not( other as std.DynamicBitset ) as Int64
+		unsafe function count_and_not( readonly other as std.DynamicBitset ) as Int64
 			return __BitCountAndNot( __data, __bit_offset, __bit_count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		unsafe function mismatch( other as std.BitView ) as Optional( of Int64 )
+		unsafe function mismatch( readonly other as std.BitView ) as Optional( of Int64 )
 			return __BitMismatch( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function mismatch( other as std.MutableBitView ) as Optional( of Int64 )
+		unsafe function mismatch( readonly other as std.MutableBitView ) as Optional( of Int64 )
 			return __BitMismatch( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function mismatch( other as std.DynamicBitset ) as Optional( of Int64 )
+		unsafe function mismatch( readonly other as std.DynamicBitset ) as Optional( of Int64 )
 			return __BitMismatch( __data, __bit_offset, __bit_count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		unsafe function compare( other as std.BitView ) as Int32
+		unsafe function compare( readonly other as std.BitView ) as Int32
 			return __BitCompare( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function compare( other as std.MutableBitView ) as Int32
+		unsafe function compare( readonly other as std.MutableBitView ) as Int32
 			return __BitCompare( __data, __bit_offset, __bit_count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function compare( other as std.DynamicBitset ) as Int32
+		unsafe function compare( readonly other as std.DynamicBitset ) as Int32
 			return __BitCompare( __data, __bit_offset, __bit_count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
@@ -1839,7 +1840,7 @@ namespace std
 			endif
 		endfunction
 
-		unsafe function DynamicBitset( view as std.BitView )
+		unsafe function DynamicBitset( readonly view as std.BitView )
 			var n = view.size( )
 			if n > 0 then
 				var nw = ( n + 63 ) >> 6
@@ -1849,7 +1850,7 @@ namespace std
 			endif
 		endfunction
 
-		unsafe function DynamicBitset( view as std.MutableBitView )
+		unsafe function DynamicBitset( readonly view as std.MutableBitView )
 			var n = view.size( )
 			if n > 0 then
 				var nw = ( n + 63 ) >> 6
@@ -1859,7 +1860,7 @@ namespace std
 			endif
 		endfunction
 
-		function DynamicBitset( bits as String )
+		function DynamicBitset( readonly bits as String )
 			var units = bits.code_units( )
 			var n = units.size( )
 			if n > 0 then
@@ -1988,7 +1989,7 @@ namespace std
 			return val
 		endfunction
 
-		unsafe function append_bits( view as std.BitView )
+		unsafe function append_bits( readonly view as std.BitView )
 			var n = view.size( )
 			if n = 0 then
 				return
@@ -1999,7 +2000,7 @@ namespace std
 			__BitCopyForward( std.sys.offset( std.sys.handle_to( __words ), abs_dst >> 3 ), abs_dst & 7, view.__Data( ), view.__BitOffset( ), n )
 		endfunction
 
-		unsafe function append_bits( view as std.MutableBitView )
+		unsafe function append_bits( readonly view as std.MutableBitView )
 			var n = view.size( )
 			if n = 0 then
 				return
@@ -2010,7 +2011,7 @@ namespace std
 			__BitCopyForward( std.sys.offset( std.sys.handle_to( __words ), abs_dst >> 3 ), abs_dst & 7, view.__Data( ), view.__BitOffset( ), n )
 		endfunction
 
-		unsafe function append_bits( other as std.DynamicBitset )
+		unsafe function append_bits( readonly other as std.DynamicBitset )
 			var n = other.size( )
 			if n = 0 then
 				return
@@ -2163,60 +2164,60 @@ namespace std
 		endfunction
 
 		' In-place bitwise operations
-		unsafe function and_with( other as std.BitView )
+		unsafe function and_with( readonly other as std.BitView )
 			__BitAndWith( std.sys.handle_to( __words ), 0, __count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function and_with( other as std.MutableBitView )
+		unsafe function and_with( readonly other as std.MutableBitView )
 			__BitAndWith( std.sys.handle_to( __words ), 0, __count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		function and_with( other as std.DynamicBitset )
+		function and_with( readonly other as std.DynamicBitset )
 			Pre( __count = other.__count, "bit sizes do not match" )
 			for i = 0 to __words.size( )
 				__words[i] = __words[i] & other.__words[i]
 			next
 		endfunction
 
-		unsafe function or_with( other as std.BitView )
+		unsafe function or_with( readonly other as std.BitView )
 			__BitOrWith( std.sys.handle_to( __words ), 0, __count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function or_with( other as std.MutableBitView )
+		unsafe function or_with( readonly other as std.MutableBitView )
 			__BitOrWith( std.sys.handle_to( __words ), 0, __count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		function or_with( other as std.DynamicBitset )
+		function or_with( readonly other as std.DynamicBitset )
 			Pre( __count = other.__count, "bit sizes do not match" )
 			for i = 0 to __words.size( )
 				__words[i] = __words[i] | other.__words[i]
 			next
 		endfunction
 
-		unsafe function xor_with( other as std.BitView )
+		unsafe function xor_with( readonly other as std.BitView )
 			__BitXorWith( std.sys.handle_to( __words ), 0, __count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function xor_with( other as std.MutableBitView )
+		unsafe function xor_with( readonly other as std.MutableBitView )
 			__BitXorWith( std.sys.handle_to( __words ), 0, __count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		function xor_with( other as std.DynamicBitset )
+		function xor_with( readonly other as std.DynamicBitset )
 			Pre( __count = other.__count, "bit sizes do not match" )
 			for i = 0 to __words.size( )
 				__words[i] = __words[i] ^ other.__words[i]
 			next
 		endfunction
 
-		unsafe function and_not_with( other as std.BitView )
+		unsafe function and_not_with( readonly other as std.BitView )
 			__BitAndNotWith( std.sys.handle_to( __words ), 0, __count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function and_not_with( other as std.MutableBitView )
+		unsafe function and_not_with( readonly other as std.MutableBitView )
 			__BitAndNotWith( std.sys.handle_to( __words ), 0, __count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		function and_not_with( other as std.DynamicBitset )
+		function and_not_with( readonly other as std.DynamicBitset )
 			Pre( __count = other.__count, "bit sizes do not match" )
 			for i = 0 to __words.size( )
 				__words[i] = __words[i] & !other.__words[i]
@@ -2224,24 +2225,24 @@ namespace std
 		endfunction
 
 		' Sequence & combinatorial mutations
-		unsafe function copy_from( src as std.BitView )
+		unsafe function copy_from( readonly src as std.BitView )
 			Pre( __count = src.size( ), "bit sizes do not match" )
 			__BitCopyForward( std.sys.handle_to( __words ), 0, src.__Data( ), src.__BitOffset( ), __count )
 		endfunction
 
-		unsafe function copy_from( src as std.MutableBitView )
+		unsafe function copy_from( readonly src as std.MutableBitView )
 			Pre( __count = src.size( ), "bit sizes do not match" )
 			__BitCopyForward( std.sys.handle_to( __words ), 0, src.__Data( ), src.__BitOffset( ), __count )
 		endfunction
 
-		function copy_from( src as std.DynamicBitset )
+		function copy_from( readonly src as std.DynamicBitset )
 			Pre( __count = src.__count, "bit sizes do not match" )
 			for i = 0 to __words.size( )
 				__words[i] = src.__words[i]
 			next
 		endfunction
 
-		unsafe function swap_ranges( other as std.MutableBitView )
+		unsafe function swap_ranges( readonly other as std.MutableBitView )
 			__BitSwapRanges( std.sys.handle_to( __words ), 0, __count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
@@ -2361,15 +2362,15 @@ namespace std
 			return __BitFindRun( std.sys.handle_of( __words ), 0, __count, length, false, start )
 		endfunction
 
-		unsafe function find_pattern( pattern as std.BitView, start as Int64 = 0 ) as Optional( of Int64 )
+		unsafe function find_pattern( readonly pattern as std.BitView, start as Int64 = 0 ) as Optional( of Int64 )
 			return __BitFindPattern( std.sys.handle_of( __words ), 0, __count, pattern.__Data( ), pattern.__BitOffset( ), pattern.size( ), start )
 		endfunction
 
-		unsafe function find_pattern( pattern as std.MutableBitView, start as Int64 = 0 ) as Optional( of Int64 )
+		unsafe function find_pattern( readonly pattern as std.MutableBitView, start as Int64 = 0 ) as Optional( of Int64 )
 			return __BitFindPattern( std.sys.handle_of( __words ), 0, __count, pattern.__Data( ), pattern.__BitOffset( ), pattern.size( ), start )
 		endfunction
 
-		unsafe function find_pattern( pattern as std.DynamicBitset, start as Int64 = 0 ) as Optional( of Int64 )
+		unsafe function find_pattern( readonly pattern as std.DynamicBitset, start as Int64 = 0 ) as Optional( of Int64 )
 			return __BitFindPattern( std.sys.handle_of( __words ), 0, __count, pattern.__Data( ), 0, pattern.size( ), start )
 		endfunction
 
@@ -2412,147 +2413,147 @@ namespace std
 			return __BitSelect( std.sys.handle_of( __words ), 0, __count, k, false )
 		endfunction
 
-		unsafe function is_subset_of( other as std.BitView ) as Boolean
+		unsafe function is_subset_of( readonly other as std.BitView ) as Boolean
 			return __BitIsSubsetOf( std.sys.handle_of( __words ), 0, __count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function is_subset_of( other as std.MutableBitView ) as Boolean
+		unsafe function is_subset_of( readonly other as std.MutableBitView ) as Boolean
 			return __BitIsSubsetOf( std.sys.handle_of( __words ), 0, __count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function is_subset_of( other as std.DynamicBitset ) as Boolean
+		unsafe function is_subset_of( readonly other as std.DynamicBitset ) as Boolean
 			return __BitIsSubsetOf( std.sys.handle_of( __words ), 0, __count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		unsafe function is_proper_subset_of( other as std.BitView ) as Boolean
+		unsafe function is_proper_subset_of( readonly other as std.BitView ) as Boolean
 			return __BitIsProperSubsetOf( std.sys.handle_of( __words ), 0, __count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function is_proper_subset_of( other as std.MutableBitView ) as Boolean
+		unsafe function is_proper_subset_of( readonly other as std.MutableBitView ) as Boolean
 			return __BitIsProperSubsetOf( std.sys.handle_of( __words ), 0, __count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function is_proper_subset_of( other as std.DynamicBitset ) as Boolean
+		unsafe function is_proper_subset_of( readonly other as std.DynamicBitset ) as Boolean
 			return __BitIsProperSubsetOf( std.sys.handle_of( __words ), 0, __count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		unsafe function is_superset_of( other as std.BitView ) as Boolean
+		unsafe function is_superset_of( readonly other as std.BitView ) as Boolean
 			return __BitIsSubsetOf( other.__Data( ), other.__BitOffset( ), other.size( ), std.sys.handle_of( __words ), 0, __count )
 		endfunction
 
-		unsafe function is_superset_of( other as std.MutableBitView ) as Boolean
+		unsafe function is_superset_of( readonly other as std.MutableBitView ) as Boolean
 			return __BitIsSubsetOf( other.__Data( ), other.__BitOffset( ), other.size( ), std.sys.handle_of( __words ), 0, __count )
 		endfunction
 
-		unsafe function is_superset_of( other as std.DynamicBitset ) as Boolean
+		unsafe function is_superset_of( readonly other as std.DynamicBitset ) as Boolean
 			return __BitIsSubsetOf( other.__Data( ), 0, other.size( ), std.sys.handle_of( __words ), 0, __count )
 		endfunction
 
-		unsafe function intersects( other as std.BitView ) as Boolean
+		unsafe function intersects( readonly other as std.BitView ) as Boolean
 			return __BitIntersects( std.sys.handle_of( __words ), 0, __count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function intersects( other as std.MutableBitView ) as Boolean
+		unsafe function intersects( readonly other as std.MutableBitView ) as Boolean
 			return __BitIntersects( std.sys.handle_of( __words ), 0, __count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function intersects( other as std.DynamicBitset ) as Boolean
+		unsafe function intersects( readonly other as std.DynamicBitset ) as Boolean
 			return __BitIntersects( std.sys.handle_of( __words ), 0, __count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		function is_disjoint( other as std.BitView ) as Boolean
+		function is_disjoint( readonly other as std.BitView ) as Boolean
 			return not intersects( other )
 		endfunction
 
-		function is_disjoint( other as std.MutableBitView ) as Boolean
+		function is_disjoint( readonly other as std.MutableBitView ) as Boolean
 			return not intersects( other )
 		endfunction
 
-		function is_disjoint( other as std.DynamicBitset ) as Boolean
+		function is_disjoint( readonly other as std.DynamicBitset ) as Boolean
 			return not intersects( other )
 		endfunction
 
-		unsafe function hamming_distance( other as std.BitView ) as Int64
+		unsafe function hamming_distance( readonly other as std.BitView ) as Int64
 			return __BitCountXor( std.sys.handle_of( __words ), 0, __count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function hamming_distance( other as std.MutableBitView ) as Int64
+		unsafe function hamming_distance( readonly other as std.MutableBitView ) as Int64
 			return __BitCountXor( std.sys.handle_of( __words ), 0, __count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function hamming_distance( other as std.DynamicBitset ) as Int64
+		unsafe function hamming_distance( readonly other as std.DynamicBitset ) as Int64
 			return __BitCountXor( std.sys.handle_of( __words ), 0, __count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		unsafe function count_and( other as std.BitView ) as Int64
+		unsafe function count_and( readonly other as std.BitView ) as Int64
 			return __BitCountAnd( std.sys.handle_of( __words ), 0, __count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function count_and( other as std.MutableBitView ) as Int64
+		unsafe function count_and( readonly other as std.MutableBitView ) as Int64
 			return __BitCountAnd( std.sys.handle_of( __words ), 0, __count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function count_and( other as std.DynamicBitset ) as Int64
+		unsafe function count_and( readonly other as std.DynamicBitset ) as Int64
 			return __BitCountAnd( std.sys.handle_of( __words ), 0, __count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		unsafe function count_or( other as std.BitView ) as Int64
+		unsafe function count_or( readonly other as std.BitView ) as Int64
 			return __BitCountOr( std.sys.handle_of( __words ), 0, __count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function count_or( other as std.MutableBitView ) as Int64
+		unsafe function count_or( readonly other as std.MutableBitView ) as Int64
 			return __BitCountOr( std.sys.handle_of( __words ), 0, __count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function count_or( other as std.DynamicBitset ) as Int64
+		unsafe function count_or( readonly other as std.DynamicBitset ) as Int64
 			return __BitCountOr( std.sys.handle_of( __words ), 0, __count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		unsafe function count_xor( other as std.BitView ) as Int64
+		unsafe function count_xor( readonly other as std.BitView ) as Int64
 			return __BitCountXor( std.sys.handle_of( __words ), 0, __count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function count_xor( other as std.MutableBitView ) as Int64
+		unsafe function count_xor( readonly other as std.MutableBitView ) as Int64
 			return __BitCountXor( std.sys.handle_of( __words ), 0, __count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function count_xor( other as std.DynamicBitset ) as Int64
+		unsafe function count_xor( readonly other as std.DynamicBitset ) as Int64
 			return __BitCountXor( std.sys.handle_of( __words ), 0, __count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		unsafe function count_and_not( other as std.BitView ) as Int64
+		unsafe function count_and_not( readonly other as std.BitView ) as Int64
 			return __BitCountAndNot( std.sys.handle_of( __words ), 0, __count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function count_and_not( other as std.MutableBitView ) as Int64
+		unsafe function count_and_not( readonly other as std.MutableBitView ) as Int64
 			return __BitCountAndNot( std.sys.handle_of( __words ), 0, __count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function count_and_not( other as std.DynamicBitset ) as Int64
+		unsafe function count_and_not( readonly other as std.DynamicBitset ) as Int64
 			return __BitCountAndNot( std.sys.handle_of( __words ), 0, __count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		unsafe function mismatch( other as std.BitView ) as Optional( of Int64 )
+		unsafe function mismatch( readonly other as std.BitView ) as Optional( of Int64 )
 			return __BitMismatch( std.sys.handle_of( __words ), 0, __count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function mismatch( other as std.MutableBitView ) as Optional( of Int64 )
+		unsafe function mismatch( readonly other as std.MutableBitView ) as Optional( of Int64 )
 			return __BitMismatch( std.sys.handle_of( __words ), 0, __count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function mismatch( other as std.DynamicBitset ) as Optional( of Int64 )
+		unsafe function mismatch( readonly other as std.DynamicBitset ) as Optional( of Int64 )
 			return __BitMismatch( std.sys.handle_of( __words ), 0, __count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
-		unsafe function compare( other as std.BitView ) as Int32
+		unsafe function compare( readonly other as std.BitView ) as Int32
 			return __BitCompare( std.sys.handle_of( __words ), 0, __count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function compare( other as std.MutableBitView ) as Int32
+		unsafe function compare( readonly other as std.MutableBitView ) as Int32
 			return __BitCompare( std.sys.handle_of( __words ), 0, __count, other.__Data( ), other.__BitOffset( ), other.size( ) )
 		endfunction
 
-		unsafe function compare( other as std.DynamicBitset ) as Int32
+		unsafe function compare( readonly other as std.DynamicBitset ) as Int32
 			return __BitCompare( std.sys.handle_of( __words ), 0, __count, other.__Data( ), 0, other.size( ) )
 		endfunction
 
@@ -2569,7 +2570,7 @@ namespace std
 		endoperator
 	endclass
 
-	function dynamic_bitset_from_bytes_le( bytes as Byte[] ) as std.DynamicBitset
+	function dynamic_bitset_from_bytes_le( readonly bytes as Byte[] ) as std.DynamicBitset
 		var n = bytes.size( )
 		var result = std.DynamicBitset( n * 8, false )
 		for i = 0 to n
@@ -2578,7 +2579,7 @@ namespace std
 		return result
 	endfunction
 
-	function dynamic_bitset_from_bytes_be( bytes as Byte[] ) as std.DynamicBitset
+	function dynamic_bitset_from_bytes_be( readonly bytes as Byte[] ) as std.DynamicBitset
 		var n = bytes.size( )
 		var result = std.DynamicBitset( n * 8, false )
 		for i = 0 to n
@@ -2620,67 +2621,67 @@ endoperator
 ' Operators for std.DynamicBitset
 ' ----------------------------------------------------------------------------
 
-operator &( lhs as std.DynamicBitset, rhs as std.DynamicBitset ) precedence 6 as std.DynamicBitset
+operator &( readonly lhs as std.DynamicBitset, readonly rhs as std.DynamicBitset ) precedence 6 as std.DynamicBitset
 	var result = lhs
 	result.and_with( rhs )
 	return result
 endoperator
 
-operator ^( lhs as std.DynamicBitset, rhs as std.DynamicBitset ) precedence 7 as std.DynamicBitset
+operator ^( readonly lhs as std.DynamicBitset, readonly rhs as std.DynamicBitset ) precedence 7 as std.DynamicBitset
 	var result = lhs
 	result.xor_with( rhs )
 	return result
 endoperator
 
-operator |( lhs as std.DynamicBitset, rhs as std.DynamicBitset ) precedence 8 as std.DynamicBitset
+operator |( readonly lhs as std.DynamicBitset, readonly rhs as std.DynamicBitset ) precedence 8 as std.DynamicBitset
 	var result = lhs
 	result.or_with( rhs )
 	return result
 endoperator
 
-operator !( value as std.DynamicBitset ) precedence 2 as std.DynamicBitset
+operator !( readonly value as std.DynamicBitset ) precedence 2 as std.DynamicBitset
 	var result = value
 	result.flip( )
 	return result
 endoperator
 
-operator <<( lhs as std.DynamicBitset, n as Int64 ) precedence 5 as std.DynamicBitset
+operator <<( readonly lhs as std.DynamicBitset, n as Int64 ) precedence 5 as std.DynamicBitset
 	var result = lhs
 	result.shift_left( n )
 	return result
 endoperator
 
-operator >>( lhs as std.DynamicBitset, n as Int64 ) precedence 5 as std.DynamicBitset
+operator >>( readonly lhs as std.DynamicBitset, n as Int64 ) precedence 5 as std.DynamicBitset
 	var result = lhs
 	result.shift_right( n )
 	return result
 endoperator
 
-operator <=>( lhs as std.DynamicBitset, rhs as std.DynamicBitset ) precedence 9 as Int32
+operator <=>( readonly lhs as std.DynamicBitset, readonly rhs as std.DynamicBitset ) precedence 9 as Int32
 	return lhs.compare( rhs )
 endoperator
 
-unsafe operator =( lhs as std.DynamicBitset, rhs as std.DynamicBitset ) precedence 10 as Boolean
+unsafe operator =( readonly lhs as std.DynamicBitset, readonly rhs as std.DynamicBitset ) precedence 10 as Boolean
 	return __BitEqual( lhs.__Data( ), 0, lhs.size( ), rhs.__Data( ), 0, rhs.size( ) )
 endoperator
 
-unsafe operator <>( lhs as std.DynamicBitset, rhs as std.DynamicBitset ) precedence 10 as Boolean
+unsafe operator <>( readonly lhs as std.DynamicBitset, readonly rhs as std.DynamicBitset ) precedence 10 as Boolean
 	return not __BitEqual( lhs.__Data( ), 0, lhs.size( ), rhs.__Data( ), 0, rhs.size( ) )
 endoperator
 
-operator <( lhs as std.DynamicBitset, rhs as std.DynamicBitset ) precedence 10 as Boolean
+operator <( readonly lhs as std.DynamicBitset, readonly rhs as std.DynamicBitset ) precedence 10 as Boolean
 	return lhs.compare( rhs ) < ( 0 as Int32 )
 endoperator
 
-operator <=( lhs as std.DynamicBitset, rhs as std.DynamicBitset ) precedence 10 as Boolean
+operator <=( readonly lhs as std.DynamicBitset, readonly rhs as std.DynamicBitset ) precedence 10 as Boolean
 	return lhs.compare( rhs ) <= ( 0 as Int32 )
 endoperator
 
-operator >( lhs as std.DynamicBitset, rhs as std.DynamicBitset ) precedence 10 as Boolean
+operator >( readonly lhs as std.DynamicBitset, readonly rhs as std.DynamicBitset ) precedence 10 as Boolean
 	return lhs.compare( rhs ) > ( 0 as Int32 )
 endoperator
 
-operator >=( lhs as std.DynamicBitset, rhs as std.DynamicBitset ) precedence 10 as Boolean
+operator >=( readonly lhs as std.DynamicBitset, readonly rhs as std.DynamicBitset ) precedence 10 as Boolean
 	return lhs.compare( rhs ) >= ( 0 as Int32 )
 endoperator
 
@@ -2688,82 +2689,82 @@ endoperator
 ' Comparison operators for std.BitView and std.MutableBitView
 ' ----------------------------------------------------------------------------
 
-operator <=>( lhs as std.BitView, rhs as std.BitView ) precedence 9 as Int32
+operator <=>( readonly lhs as std.BitView, readonly rhs as std.BitView ) precedence 9 as Int32
 	return lhs.compare( rhs )
 endoperator
 
-unsafe operator =( lhs as std.BitView, rhs as std.BitView ) precedence 10 as Boolean
+unsafe operator =( readonly lhs as std.BitView, readonly rhs as std.BitView ) precedence 10 as Boolean
 	return __BitEqual( lhs.__Data( ), lhs.__BitOffset( ), lhs.size( ), rhs.__Data( ), rhs.__BitOffset( ), rhs.size( ) )
 endoperator
 
-unsafe operator <>( lhs as std.BitView, rhs as std.BitView ) precedence 10 as Boolean
+unsafe operator <>( readonly lhs as std.BitView, readonly rhs as std.BitView ) precedence 10 as Boolean
 	return not __BitEqual( lhs.__Data( ), lhs.__BitOffset( ), lhs.size( ), rhs.__Data( ), rhs.__BitOffset( ), rhs.size( ) )
 endoperator
 
-operator <( lhs as std.BitView, rhs as std.BitView ) precedence 10 as Boolean
+operator <( readonly lhs as std.BitView, readonly rhs as std.BitView ) precedence 10 as Boolean
 	return lhs.compare( rhs ) < ( 0 as Int32 )
 endoperator
 
-operator <=( lhs as std.BitView, rhs as std.BitView ) precedence 10 as Boolean
+operator <=( readonly lhs as std.BitView, readonly rhs as std.BitView ) precedence 10 as Boolean
 	return lhs.compare( rhs ) <= ( 0 as Int32 )
 endoperator
 
-operator >( lhs as std.BitView, rhs as std.BitView ) precedence 10 as Boolean
+operator >( readonly lhs as std.BitView, readonly rhs as std.BitView ) precedence 10 as Boolean
 	return lhs.compare( rhs ) > ( 0 as Int32 )
 endoperator
 
-operator >=( lhs as std.BitView, rhs as std.BitView ) precedence 10 as Boolean
+operator >=( readonly lhs as std.BitView, readonly rhs as std.BitView ) precedence 10 as Boolean
 	return lhs.compare( rhs ) >= ( 0 as Int32 )
 endoperator
 
-operator <=>( lhs as std.MutableBitView, rhs as std.MutableBitView ) precedence 9 as Int32
+operator <=>( readonly lhs as std.MutableBitView, readonly rhs as std.MutableBitView ) precedence 9 as Int32
 	return lhs.compare( rhs )
 endoperator
 
-unsafe operator =( lhs as std.MutableBitView, rhs as std.MutableBitView ) precedence 10 as Boolean
+unsafe operator =( readonly lhs as std.MutableBitView, readonly rhs as std.MutableBitView ) precedence 10 as Boolean
 	return __BitEqual( lhs.__Data( ), lhs.__BitOffset( ), lhs.size( ), rhs.__Data( ), rhs.__BitOffset( ), rhs.size( ) )
 endoperator
 
-unsafe operator <>( lhs as std.MutableBitView, rhs as std.MutableBitView ) precedence 10 as Boolean
+unsafe operator <>( readonly lhs as std.MutableBitView, readonly rhs as std.MutableBitView ) precedence 10 as Boolean
 	return not __BitEqual( lhs.__Data( ), lhs.__BitOffset( ), lhs.size( ), rhs.__Data( ), rhs.__BitOffset( ), rhs.size( ) )
 endoperator
 
-operator <( lhs as std.MutableBitView, rhs as std.MutableBitView ) precedence 10 as Boolean
+operator <( readonly lhs as std.MutableBitView, readonly rhs as std.MutableBitView ) precedence 10 as Boolean
 	return lhs.compare( rhs ) < ( 0 as Int32 )
 endoperator
 
-operator <=( lhs as std.MutableBitView, rhs as std.MutableBitView ) precedence 10 as Boolean
+operator <=( readonly lhs as std.MutableBitView, readonly rhs as std.MutableBitView ) precedence 10 as Boolean
 	return lhs.compare( rhs ) <= ( 0 as Int32 )
 endoperator
 
-operator >( lhs as std.MutableBitView, rhs as std.MutableBitView ) precedence 10 as Boolean
+operator >( readonly lhs as std.MutableBitView, readonly rhs as std.MutableBitView ) precedence 10 as Boolean
 	return lhs.compare( rhs ) > ( 0 as Int32 )
 endoperator
 
-operator >=( lhs as std.MutableBitView, rhs as std.MutableBitView ) precedence 10 as Boolean
+operator >=( readonly lhs as std.MutableBitView, readonly rhs as std.MutableBitView ) precedence 10 as Boolean
 	return lhs.compare( rhs ) >= ( 0 as Int32 )
 endoperator
 
-operator <=>( lhs as std.BitView, rhs as std.MutableBitView ) precedence 9 as Int32
+operator <=>( readonly lhs as std.BitView, readonly rhs as std.MutableBitView ) precedence 9 as Int32
 	return lhs.compare( rhs )
 endoperator
 
-unsafe operator =( lhs as std.BitView, rhs as std.MutableBitView ) precedence 10 as Boolean
+unsafe operator =( readonly lhs as std.BitView, readonly rhs as std.MutableBitView ) precedence 10 as Boolean
 	return __BitEqual( lhs.__Data( ), lhs.__BitOffset( ), lhs.size( ), rhs.__Data( ), rhs.__BitOffset( ), rhs.size( ) )
 endoperator
 
-unsafe operator <>( lhs as std.BitView, rhs as std.MutableBitView ) precedence 10 as Boolean
+unsafe operator <>( readonly lhs as std.BitView, readonly rhs as std.MutableBitView ) precedence 10 as Boolean
 	return not __BitEqual( lhs.__Data( ), lhs.__BitOffset( ), lhs.size( ), rhs.__Data( ), rhs.__BitOffset( ), rhs.size( ) )
 endoperator
 
-operator <=>( lhs as std.MutableBitView, rhs as std.BitView ) precedence 9 as Int32
+operator <=>( readonly lhs as std.MutableBitView, readonly rhs as std.BitView ) precedence 9 as Int32
 	return lhs.compare( rhs )
 endoperator
 
-unsafe operator =( lhs as std.MutableBitView, rhs as std.BitView ) precedence 10 as Boolean
+unsafe operator =( readonly lhs as std.MutableBitView, readonly rhs as std.BitView ) precedence 10 as Boolean
 	return __BitEqual( lhs.__Data( ), lhs.__BitOffset( ), lhs.size( ), rhs.__Data( ), rhs.__BitOffset( ), rhs.size( ) )
 endoperator
 
-unsafe operator <>( lhs as std.MutableBitView, rhs as std.BitView ) precedence 10 as Boolean
+unsafe operator <>( readonly lhs as std.MutableBitView, readonly rhs as std.BitView ) precedence 10 as Boolean
 	return not __BitEqual( lhs.__Data( ), lhs.__BitOffset( ), lhs.size( ), rhs.__Data( ), rhs.__BitOffset( ), rhs.size( ) )
 endoperator

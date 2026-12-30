@@ -1,3 +1,4 @@
+' PROVIDES: std.HashMap std.HashSet std.Entry
 ' import std.hash_map: std.HashMap and std.HashSet
 
 ' Whether an array can make Ts by itself
@@ -37,7 +38,7 @@ namespace std
 		var key as K
 		var value as V
 
-		function Entry( key as K, value as V )
+		function Entry( readonly key as K, readonly value as V )
 			self.key = key
 			self.value = value
 		endfunction
@@ -71,25 +72,25 @@ namespace std
 			return count = 0
 		endfunction
 
-		function contains( key as K ) as Boolean
+		function contains( readonly key as K ) as Boolean
 			return __find( key, std.hash( key ) ) >= 0
 		endfunction
 
 		' The units of a String, which are not copied to look for it
-		function contains( units ) as Boolean where K is String and __IsUnits( std.refl.typeof( units ) )
+		function contains( readonly units ) as Boolean where K is String and __IsUnits( std.refl.typeof( units ) )
 			return __find_units( units ) >= 0
 		endfunction
 
 		' A copy of the key's value, or nothing
-		function find( key as K ) as Optional( of V ) where std.refl.copyable( V )
+		function find( readonly key as K ) as Optional( of V ) where std.refl.copyable( V )
 			return __optional( __find( key, std.hash( key ) ) )
 		endfunction
 
-		function find( units ) as Optional( of V ) where K is String and std.refl.copyable( V ) and __IsUnits( std.refl.typeof( units ) )
+		function find( readonly units ) as Optional( of V ) where K is String and std.refl.copyable( V ) and __IsUnits( std.refl.typeof( units ) )
 			return __optional( __find_units( units ) )
 		endfunction
 
-		function value_or( key as K, fallback as V ) as V where std.refl.copyable( V )
+		function value_or( readonly key as K, readonly fallback as V ) as V where std.refl.copyable( V )
 			var at = __find( key, std.hash( key ) )
 			if at < 0 then
 				return fallback
@@ -97,7 +98,7 @@ namespace std
 			return __value( at )
 		endfunction
 
-		function value_or( units, fallback as V ) as V where K is String and std.refl.copyable( V ) and __IsUnits( std.refl.typeof( units ) )
+		function value_or( readonly units, readonly fallback as V ) as V where K is String and std.refl.copyable( V ) and __IsUnits( std.refl.typeof( units ) )
 			var at = __find_units( units )
 			if at < 0 then
 				return fallback
@@ -106,7 +107,7 @@ namespace std
 		endfunction
 
 		' A copy of the key's value.  With no such key, a precondition violation
-		operator []( key as K ) as V
+		operator []( readonly key as K ) as V
 			var at = __find( key, std.hash( key ) )
 			if at < 0 then
 				precondition_violation( "no such key" )
@@ -115,7 +116,7 @@ namespace std
 		endoperator
 
 		' Adds the key, or replaces its value
-		operator []=( key as K, value as V )
+		operator []=( readonly key as K, readonly value as V )
 			var hashed = std.hash( key )
 			var at = __find( key, hashed )
 			if at < 0 then
@@ -126,7 +127,7 @@ namespace std
 		endoperator
 
 		' Adds the key, unless it is there already.  Gives whether it was added
-		function insert( key as K, value as V ) as Boolean
+		function insert( readonly key as K, readonly value as V ) as Boolean
 			var hashed = std.hash( key )
 			if __find( key, hashed ) >= 0 then
 				return false
@@ -137,7 +138,7 @@ namespace std
 
 		' Calls work with the key's value, which it can change where it is.  Gives
 		' whether there is such a key
-		function update( key as K, work ) as Boolean
+		function update( readonly key as K, readonly work ) as Boolean
 			var at = __find( key, std.hash( key ) )
 			if at < 0 then
 				return false
@@ -147,7 +148,7 @@ namespace std
 		endfunction
 
 		' The same, after adding the key with the value initial when it is not there
-		function update_or_insert( key as K, initial as V, work )
+		function update_or_insert( readonly key as K, readonly initial as V, readonly work )
 			var hashed = std.hash( key )
 			var at = __find( key, hashed )
 			if at < 0 then
@@ -158,7 +159,7 @@ namespace std
 		endfunction
 
 		' Only a key that is not there yet is made into a String
-		function update_or_insert( units, initial as V, work ) where K is String and __IsUnits( std.refl.typeof( units ) )
+		function update_or_insert( readonly units, readonly initial as V, readonly work ) where K is String and __IsUnits( std.refl.typeof( units ) )
 			var at = __find_units( units )
 			if at < 0 then
 				var key = __units_text( units )
@@ -169,7 +170,7 @@ namespace std
 		endfunction
 
 		' Gives whether there was such a key
-		function remove( key as K ) as Boolean
+		function remove( readonly key as K ) as Boolean
 			var at = __find( key, std.hash( key ) )
 			if at < 0 then
 				return false
@@ -201,7 +202,7 @@ namespace std
 
 		' Removes the key and gives its value, which is moved.  With no such key, a
 		' precondition violation
-		function take( key as K ) as V
+		function take( readonly key as K ) as V
 			var at = __find( key, std.hash( key ) )
 			if at < 0 then
 				precondition_violation( "no such key" )
@@ -337,7 +338,7 @@ namespace std
 			endif
 		endfunction
 
-		private function __set_value( at as Int64, value as V )
+		private function __set_value( at as Int64, readonly value as V )
 			if __HasDefault( K ) and __HasDefault( V ) then
 				slots[at].value = value
 			else
@@ -345,7 +346,7 @@ namespace std
 			endif
 		endfunction
 
-		private function __fill( at as Int64, key as K, value as V )
+		private function __fill( at as Int64, readonly key as K, readonly value as V )
 			if __HasDefault( K ) and __HasDefault( V ) then
 				slots[at].key = key
 				slots[at].value = value
@@ -389,7 +390,7 @@ namespace std
 		endfunction
 
 		' The slot a key is in, or -1
-		function __find( key, hashed as UInt64 ) as Int64
+		function __find( readonly key, hashed as UInt64 ) as Int64
 			if count = 0 then
 				return -1
 			endif
@@ -417,7 +418,7 @@ namespace std
 			endloop
 		endfunction
 
-		private unsafe function __is_key( at as Int64, key ) as Boolean
+		private unsafe function __is_key( at as Int64, readonly key ) as Boolean
 			if __IsUnits( std.refl.typeof( key ) ) and K is String then
 				if __HasDefault( V ) then
 					return slots[at].key.__IsText( std.sys.handle_of( key ), key.size( ) )
@@ -431,7 +432,7 @@ namespace std
 			endif
 		endfunction
 
-		private unsafe function __find_units( units ) as Int64
+		private unsafe function __find_units( readonly units ) as Int64
 			if __CheckUnits( std.sys.view( Char8, std.sys.handle_of( units ), units.size( ) ) ) then
 				return __find( units, std.hash( units ) )
 			endif
@@ -440,7 +441,7 @@ namespace std
 			return __find( key, std.hash( key ) )
 		endfunction
 
-		private unsafe function __units_text( units ) as String
+		private unsafe function __units_text( readonly units ) as String
 			return String( std.sys.view( Char8, std.sys.handle_of( units ), units.size( ) ) )
 		endfunction
 
@@ -505,9 +506,11 @@ namespace std
 			for from = 0 to const old_slots.size( )
 				if old_tags[( from / 15 ) * 16 + from % 15] <> ( 0 as UInt8 ) then
 					if __HasDefault( K ) and __HasDefault( V ) then
-						swap( slots[__take_free( std.hash( old_slots[from].key ) )], old_slots[from] )
+						var slot = __take_free( std.hash( old_slots[from].key ) )
+						swap( slots[slot], old_slots[from] )
 					else
-						swap( slots[__take_free( std.hash( old_slots[from].key.value ) )], old_slots[from] )
+						var slot = __take_free( std.hash( old_slots[from].key.value ) )
+						swap( slots[slot], old_slots[from] )
 					endif
 				endif
 			next
@@ -528,22 +531,22 @@ namespace std
 			return map.is_empty( )
 		endfunction
 
-		function contains( value as T ) as Boolean
+		function contains( readonly value as T ) as Boolean
 			return map.contains( value )
 		endfunction
 
 		' The units of a String, which are not copied to look for it
-		function contains( units ) as Boolean where T is String and __IsUnits( std.refl.typeof( units ) )
+		function contains( readonly units ) as Boolean where T is String and __IsUnits( std.refl.typeof( units ) )
 			return map.contains( units )
 		endfunction
 
 		' Gives whether it was added, and not there already
-		function insert( value as T ) as Boolean
+		function insert( readonly value as T ) as Boolean
 			return map.insert( value, __Nothing( ) )
 		endfunction
 
 		' Gives whether it was there
-		function remove( value as T ) as Boolean
+		function remove( readonly value as T ) as Boolean
 			return map.remove( value )
 		endfunction
 
@@ -595,7 +598,7 @@ namespace std
 			return map.__key( at )
 		endfunction
 
-		function __Same( other as std.HashSet( of T ) ) as Boolean
+		function __Same( readonly other as std.HashSet( of T ) ) as Boolean
 			if size( ) <> other.size( ) then
 				return false
 			endif
@@ -607,18 +610,18 @@ namespace std
 endnamespace
 
 ' Two are equal when they have the same keys, with equal values
-operator =( of K, V )( lhs as std.HashMap( of K, V ), rhs as std.HashMap( of K, V ) ) precedence 10 as Boolean where __has_equals( V )
+operator =( of K, V )( lhs as std.HashMap( of K, V ), readonly rhs as std.HashMap( of K, V ) ) precedence 10 as Boolean where __has_equals( V )
 	return lhs.__Same( rhs )
 endoperator
 
-operator <>( of K, V )( lhs as std.HashMap( of K, V ), rhs as std.HashMap( of K, V ) ) precedence 10 as Boolean where __has_equals( V )
+operator <>( of K, V )( lhs as std.HashMap( of K, V ), readonly rhs as std.HashMap( of K, V ) ) precedence 10 as Boolean where __has_equals( V )
 	return not lhs.__Same( rhs )
 endoperator
 
-operator =( of T )( lhs as std.HashSet( of T ), rhs as std.HashSet( of T ) ) precedence 10 as Boolean
+operator =( of T )( lhs as std.HashSet( of T ), readonly rhs as std.HashSet( of T ) ) precedence 10 as Boolean
 	return lhs.__Same( rhs )
 endoperator
 
-operator <>( of T )( lhs as std.HashSet( of T ), rhs as std.HashSet( of T ) ) precedence 10 as Boolean
+operator <>( of T )( lhs as std.HashSet( of T ), readonly rhs as std.HashSet( of T ) ) precedence 10 as Boolean
 	return not lhs.__Same( rhs )
 endoperator

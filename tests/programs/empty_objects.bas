@@ -35,7 +35,7 @@ endfunction
 
 function Main( ) as Int32
 	var twice = function( x as Int64 ) x * 2
-	std.io.println( "{} {} {}", Apply( Square, 3 ), Apply( twice, 4 ), MakeTag( ).Name( ) )
+	std.io.dumpln( " ", Apply( Square, 3 ), Apply( twice, 4 ), MakeTag( ).Name( ) )
 	var n = Noisy( )
 	return ( Keep( n ) - 1 ) as Int32
 endfunction

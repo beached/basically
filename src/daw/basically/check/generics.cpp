@@ -18,7 +18,7 @@ namespace daw::basically::check::detail {
 			return resolve_type( *tn );
 		}
 		if( auto *r = dynamic_cast<ASTNodeExpressionReflection *>( &arg );
-		    r and is_one_of( r->query, { "typeof", "elementtype", "underlying_type" } ) ) {
+		    r and is_one_of( r->query, { "typeof", "elementtype", "underlying_type", "result_type" } ) ) {
 			return computed_type( *r, 0 );
 		}
 		if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( &arg ); m ) {
@@ -267,7 +267,15 @@ namespace daw::basically::check::detail {
 			return v->value ? "true" : "false";
 		}
 		if( auto const *v = dynamic_cast<ASTNodeExpressionValueString const *>( &e ); v ) {
-			return '"' + v->value + '"';
+			if( v->escaped or v->value.find_first_of( "\\\"" ) == std::string::npos ) {
+				return '"' + v->value + '"';
+			}
+			// A raw literal, with a tag that the text does not end early
+			auto tag = std::string( );
+			while( v->value.find( ")" + tag + "\"" ) != std::string::npos ) {
+				tag += 'x';
+			}
+			return std::format( "R\"{}({}){}\"", tag, v->value, tag );
 		}
 		if( auto const *v = dynamic_cast<ASTNodeExpressionValueInteger const *>( &e );
 		    v and v->raw_value( ) <= std::numeric_limits<std::uint64_t>::max( ) ) {
@@ -383,6 +391,7 @@ namespace daw::basically::check::detail {
 			auto const &p = *f.params[n];
 			auto param = daw::make_unique<ASTNodeStatementFunctionParam>( p.name );
 			param->is_mutable = p.is_mutable;
+			param->is_readonly = p.is_readonly;
 			param->checked_type = p.type ? p.checked_type : n < arg_types.size( ) ? arg_types[n] : nullptr;
 			param->line = f.line;
 			param->file = f.file;
@@ -493,13 +502,63 @@ namespace daw::basically::check::detail {
 		prepare_signature( *result );
 		return result;
 	}
+	/// The type of an untyped parameter's default value, as VAR name = value
+	/// would have.  The checked copy is kept, as types can refer to it
+	TypePtr checker::default_type( ASTNodeStatementFunctionUser const &f, std::size_t n ) {
+		auto const &param = *f.params[n];
+		auto const [it, is_new] = default_types.try_emplace( &param );
+		if( not is_new ) {
+			fail_if( not it->second.type,
+			         std::format( "The type of the default value of {} in {} depends on itself",
+			                      param.name, f.name ) );
+			return it->second.type;
+		}
+		auto const here = impl::location_scope( f.line, f.file );
+		it->second.value = clone_node( param.default_value );
+		auto *saved = std::exchange( ctx, nullptr );
+		auto const *saved_bindings = std::exchange( outer_bindings, &f.type_bindings );
+		auto const *saved_class = std::exchange( outer_class, f.owner );
+		auto saved_owner = std::exchange( const_owner, f.owner ? constants_of( *f.owner ) : const_owner );
+		auto const t = check_expr( *it->second.value, nullptr );
+		const_owner = std::move( saved_owner );
+		outer_class = saved_class;
+		outer_bindings = saved_bindings;
+		ctx = saved;
+		fail_if( not t, std::format( "The default value of {} in {} has no value", param.name, f.name ) );
+		// Each check of a lambda makes another type
+		fail_if( not prog.lambdas_in( t ).empty( ),
+		         std::format( "The default value of {} in {} is or holds a lambda, so the parameter needs a "
+		                      "type, such as std.Function( of function( Int64 ) as Int64 )",
+		                      param.name, f.name ) );
+		it->second.type = t;
+		return t;
+	}
+	/// The argument types of a call of f, followed by those of the untyped
+	/// parameters that it leaves to their default values.  A typed parameter
+	/// before one of those has no entry, nullptr
+	std::vector<TypePtr> checker::with_default_types( ASTNodeStatementFunctionUser const &f,
+	                                                  std::vector<TypePtr> arg_types ) {
+		for( std::size_t n = arg_types.size( ); n < f.params.size( ); ++n ) {
+			auto const &param = *f.params[n];
+			if( param.type or not param.default_value ) {
+				continue;
+			}
+			fail_if( param.is_mutable,
+			         std::format( "The MUTABLE parameter {} of {} cannot have a default value",
+			                      param.name, f.name ) );
+			auto const t = default_type( f, n );
+			arg_types.resize( n );
+			arg_types.push_back( t );
+		}
+		return arg_types;
+	}
 	ASTNodeStatementFunctionUser *
 	checker::instantiate( ASTNodeStatementFunctionUser &generic,
 	             std::vector<TypePtr> const &arg_types ) {
 		auto key = std::format( "{}:{}(", static_cast<void *>( &generic ),
 		                        generic.name );
 		for( auto t : arg_types ) {
-			key += t->display_name( ) + ",";
+			key += ( t ? t->display_name( ) : std::string( ) ) + ",";
 		}
 		if( auto it = instance_cache.find( key ); it != instance_cache.end( ) ) {
 			return it->second;
@@ -514,6 +573,11 @@ namespace daw::basically::check::detail {
 		for( std::size_t n = 0; n < copy->params.size( ); ++n ) {
 			auto &param = copy->params[n];
 			if( not param->type ) {
+				// An argument of another type than the default value's replaces it
+				// for every call of this instance, so it is not checked against it
+				if( param->default_value and not param->is_mutable and arg_types[n] != default_type( generic, n ) ) {
+					param->default_value.reset( );
+				}
 				param->type = daw::make_unique<ASTNodeExpressionTypeName>(
 				  arg_types[n]->identifier, arg_types[n]->rank );
 				param->type->extents = arg_types[n]->extents;
@@ -582,7 +646,8 @@ namespace daw::basically::check::detail {
 		auto not_deduced = std::string( );
 		// Making a copy for types can add to callables, so they are found first
 		for( auto const &c : callables ) {
-			if( not want_operator and is_hidden( *c.function ) ) {
+			// The prelude's std.Function calls the program's callables
+			if( not want_operator and is_hidden( *c.function ) and not function_adapters.contains( c.function ) ) {
 				continue;
 			}
 			if( c.name == name and c.is_operator == want_operator and
@@ -653,7 +718,7 @@ namespace daw::basically::check::detail {
 		if( candidates.size( ) == 1 ) {
 			chosen = candidates.front( );
 			check_args_for( *chosen );
-			auto const why = unmet_where( *chosen, arg_types );
+			auto const why = unmet_where( *chosen, with_default_types( *chosen, arg_types ) );
 			fail_if( not why.empty( ), std::format( "{} {} {}", kind, name, why ) );
 		} else {
 			for( std::size_t n = 0; n < args.size( ); ++n ) {
@@ -672,17 +737,18 @@ namespace daw::basically::check::detail {
 					}
 					// A parameter whose type was worked out from the argument is a
 					// worse match than one declared with the type, but better than
-					// an untyped one.  T[] is better than T
+					// one the argument has to be converted for, and than an
+					// untyped one.  T[] is better than T
 					auto const at_most = [&] {
 						switch( param->deduced ) {
 						case ast::Deduced::No:
-							return 8;
+							return 16;
 						case ast::Deduced::Part:
-							return 3;
+							return 6;
 						case ast::Deduced::Whole:
-							return 2;
+							return 4;
 						}
-						return 8;
+						return 16;
 					}( );
 					if( param->checked_type == arg_types[n] ) {
 						score += at_most;
@@ -691,10 +757,15 @@ namespace daw::basically::check::detail {
 					           implicitly_convertible( arg_types[n],
 					                                   param->checked_type ) or
 					           literal_can_be( *args[n], arg_types[n], param->checked_type ) ) {
-						score += std::min( at_most, 4 );
+						// A literal and a view are not conversions, so they rank above
+						// an exact generic match, which widening ranks below
+						bool const widened = param->deduced == ast::Deduced::No and
+						                     not literal_can_be( *args[n], arg_types[n], param->checked_type ) and
+						                     not views_as( arg_types[n], param->checked_type );
+						score += widened ? 3 : std::min( at_most, 8 );
 					} else if( not param->is_mutable and param->deduced == ast::Deduced::No and
 					           can_user_implicitly_convert( arg_types[n], param->checked_type ) ) {
-						score += 1;
+						score += 2;
 					} else {
 						score = -1;
 					}
@@ -704,7 +775,7 @@ namespace daw::basically::check::detail {
 				}
 				// A WHERE that is FALSE takes a function out of the choice, and of
 				// two that match as well, one with a WHERE is chosen
-				if( auto why = unmet_where( *c, arg_types ); not why.empty( ) ) {
+				if( auto why = unmet_where( *c, with_default_types( *c, arg_types ) ); not why.empty( ) ) {
 					if( unmet.empty( ) ) {
 						unmet = std::format( ".  One {} {}", kind, why );
 					}
@@ -732,12 +803,6 @@ namespace daw::basically::check::detail {
 			         std::format( "No {} matches the arguments of {}{}", kind, name, unmet ) );
 			fail_if( ambiguous, std::format( "The call of {} is ambiguous", name ) );
 			check_args_for( *chosen );
-		}
-		for( std::size_t n = args.size( ); n < chosen->params.size( ); ++n ) {
-			fail_if( not chosen->params[n]->type,
-			         std::format( "The parameter {} of {} has a default value, so it "
-			                      "needs a type",
-			                      chosen->params[n]->name, name ) );
 		}
 		for( std::size_t n = 0; n < args.size( ); ++n ) {
 			auto const &param = chosen->params[n];
@@ -787,17 +852,19 @@ namespace daw::basically::check::detail {
 		         "ASM is an unsafe operation, so it can only be used in an UNSAFE FUNCTION" );
 		// A system call, or an address, can reach any memory
 		fail_if( ( is_one_of( chosen->intrinsic, { "syscall", "array_address" } ) or
-		           chosen->intrinsic.starts_with( "llvm." ) or
+		           chosen->intrinsic.starts_with( "llvm." ) or chosen->intrinsic.starts_with( "atomic_" ) or
 		           is_one_of( chosen->intrinsic,
-		                      { "handle_store", "copy_to_handle", "array_handle", "array_own_handle",
-		                        "make_mutable_view", "sys_mutable_view", "sys_readonly_view" } ) or
+		                      { "handle_store", "copy_to_handle", "move_to_handle", "move_from_handle", "global_slot", "tls_slot", "array_handle",
+		                        "array_own_handle",
+		                        "make_mutable_view", "sys_mutable_view", "sys_readonly_view", "task_move_in",
+		                        "call_task_entry", "channel_offer", "channel_offered", "channel_slot", "channel_received" } ) or
 		           is_view_function( chosen ) ) and
 		           not( ctx and ctx->function->is_unsafe ),
 		         std::format( "Calling {} is an unsafe operation, so it can only be done in an "
 		                      "UNSAFE FUNCTION",
 		                      name ) );
 		if( chosen->is_generic( ) ) {
-			return instantiate( *chosen, arg_types );
+			return instantiate( *chosen, with_default_types( *chosen, arg_types ) );
 		}
 		ensure_checked( *chosen );
 		return chosen;
@@ -826,6 +893,10 @@ namespace daw::basically::check::detail {
 	}
 	bool
 	checker::is_instance( ASTNodeStatementFunctionUser const &f ) const {
+		// What calls a std.Function's target is called by its name
+		if( function_adapters.contains( &f ) ) {
+			return false;
+		}
 		for( auto const &i : prog.instances ) {
 			if( i.get( ) == &f ) {
 				return true;

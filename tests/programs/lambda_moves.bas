@@ -23,7 +23,7 @@
 ' Variables that move into a lambda that leaves the function
 class Res
 	private var h as Handle
-	var id = 0 as Int32
+	var id = 0i32
 
 	unsafe function Res( n as Int32 )
 		id = n
@@ -91,7 +91,7 @@ function Main( args as String[] ) as Int32
 		return s.id
 	endfunction ) as String )
 	std.io.println( "s is still here" )
-	var total = 0 as Int32
+	var total = 0i32
 	var words = { "a", "b" }
 	var add = function( ) as Int32
 		total = total + 1
@@ -99,7 +99,7 @@ function Main( args as String[] ) as Int32
 		return words.size( ) as Int32
 	endfunction
 	_ = add( )
-	std.io.println( "{} {} {}", add( ), total, words.size( ) )
+	std.io.dumpln( " ", add( ), total, words.size( ) )
 	var t = Res( 6 )
 	var later = function( ) as Int32
 		return t.id

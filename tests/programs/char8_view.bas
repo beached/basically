@@ -22,12 +22,12 @@ import std.char8_view
 
 function IsDigit( c as Char8 ) as Boolean
 	var b = c as UInt8
-	return b >= 48 as UInt8 and b <= 57 as UInt8
+	return b >= 48u8 and b <= 57u8
 endfunction
 
 function IsAlpha( c as Char8 ) as Boolean
 	var b = c as UInt8
-	return ( b >= 65 as UInt8 and b <= 90 as UInt8 ) or ( b >= 97 as UInt8 and b <= 122 as UInt8 )
+	return ( b >= 65u8 and b <= 90u8 ) or ( b >= 97u8 and b <= 122u8 )
 endfunction
 
 function PopToken( v as std.Char8View mutable ) as String
@@ -64,7 +64,7 @@ function Main( ) as Int32
 	scope
 		var v = hello.char8_view( )
 		var empty_v as std.Char8View
-		var sum = 0 as Int64
+		var sum = 0i64
 		foreach c in v
 			sum = sum + ( c as UInt8 as Int64 )
 		next
@@ -248,7 +248,7 @@ function Main( ) as Int32
 	var num_s = "42px"
 	scope
 		var nv = num_s.char8_view( )
-		var parsed = 0 as Int64
+		var parsed = 0i64
 		var res = std.numeric.from_chars( nv, parsed )
 		std.io.println( "num={},{},{}", res.ok( ), parsed, res.count )
 	endscope

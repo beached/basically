@@ -63,7 +63,7 @@ function Main( ) as Int32
 	var s as Samples
 	s.read( function( v )
 		s.change( )
-		std.io.println( "{} {}", v[1], s.title( ) )
+		std.io.dumpln( " ", v[1], s.title( ) )
 	endfunction )
 	return 0
 endfunction

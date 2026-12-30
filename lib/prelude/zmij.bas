@@ -2,6 +2,9 @@
 ' Floating-point to text (Żmij)
 ' Ported from Żmij (https://github.com/vitaut/zmij), Boost Software License 1.0 / MIT License,
 ' Copyright (c) 2025 - present, Victor Zverovich
+' Upstream checkout used: de5750a87bd280fe3c68720861bfb007029a46c7 (main,
+' 2026-12-26).  Includes the work of https://github.com/vitaut/zmij/pull/198,
+' "Round precision output without branches", by Tobias Schlüter
 ' ----------------------------------------------------------------------------
 
 namespace std.__zmij
@@ -582,7 +585,7 @@ namespace std.__zmij
 			count += n
 		endfunction
 
-		function put_exp( dst as MutableView( of Char8[] ), dec_exp as Int64 )
+		function put_exp( readonly dst as MutableView( of Char8[] ), dec_exp as Int64 )
 			put_char( dst, 101 as Char8 )
 			var abs_exp as Int64
 			if dec_exp >= 0 then
@@ -629,7 +632,7 @@ namespace std.__zmij
 		function Bcd16( )
 		endfunction
 
-		function Bcd16( ascii as std.simd.UInt8x16, len as Int64 )
+		function Bcd16( readonly ascii as std.simd.UInt8x16, len as Int64 )
 			self.ascii = ascii
 			self.len = len
 		endfunction
@@ -765,20 +768,20 @@ namespace std.__zmij
 		return std.__zmij.ShortestDec( integral, dec_exp, digit, not round_up and not round_down )
 	endfunction
 
-	function store2_mv( dst as MutableView( of Char8[] ), pos as Int64, v as UInt16 )
+	function store2_mv( readonly dst as MutableView( of Char8[] ), pos as Int64, v as UInt16 )
 		std.simd.store( std.bit_cast( std.simd.UInt8x2, v ), dst, pos )
 	endfunction
 
-	function store4_mv( dst as MutableView( of Char8[] ), pos as Int64, v as UInt32 )
+	function store4_mv( readonly dst as MutableView( of Char8[] ), pos as Int64, v as UInt32 )
 		std.simd.store( std.bit_cast( std.simd.UInt8x4, v ), dst, pos )
 	endfunction
 
-	function store8_mv( dst as MutableView( of Char8[] ), pos as Int64, v as UInt64 )
+	function store8_mv( readonly dst as MutableView( of Char8[] ), pos as Int64, v as UInt64 )
 		std.simd.store( std.bit_cast( std.simd.UInt8x8, v ), dst, pos )
 	endfunction
 
 	' Writes 16-17 ASCII digits (raw unshifted UInt8x16 + last_ch) into dst (size >= 32), returning bytes written
-	function format_double_digits( dst as MutableView( of Char8[] ), raw_vec as std.simd.UInt8x16, last_ch as Char8, num_digits as Int64, dec_exp as Int64, extra as Int64, force_sci as Boolean ) as Int64
+	function format_double_digits( dst as MutableView( of Char8[] ), readonly raw_vec as std.simd.UInt8x16, last_ch as Char8, num_digits as Int64, dec_exp as Int64, extra as Int64, force_sci as Boolean ) as Int64
 		Pre( dst.size( ) >= 32 )
 		Pre( num_digits >= 1 and num_digits <= 17 )
 		readonly var fixed_limit = 20 + std.simd.select( num_digits > 16, 1, 0 )
@@ -809,7 +812,7 @@ namespace std.__zmij
 
 	' Writes 8-9 ASCII digits (bcd + last_digit) into dst (size >= 23) with one
 	' shuffle and one store, returning bytes written
-	function format_float_digits( dst as MutableView( of Char8[] ), bcd as std.__zmij.Bcd16, last_digit as Int64, has_last_digit as Boolean, dec_exp as Int64, extra as Int64, force_sci as Boolean ) as Int64
+	function format_float_digits( readonly dst as MutableView( of Char8[] ), readonly bcd as std.__zmij.Bcd16, last_digit as Int64, has_last_digit as Boolean, dec_exp as Int64, extra as Int64, force_sci as Boolean ) as Int64
 		if dst.size( ) < 23 then
 			return -1
 		endif
@@ -824,7 +827,7 @@ namespace std.__zmij
 		return ( entry >> 120 ) as Int64
 	endfunction
 
-	noinline function write_double_subnormal( start as MutableView( of Char8[] ), bin_sig as UInt64, pos as Int64, force_sci as Boolean ) as Int64
+	noinline function write_double_subnormal( readonly start as MutableView( of Char8[] ), bin_sig as UInt64, pos as Int64, force_sci as Boolean ) as Int64
 		var dec = std.__zmij.to_decimal_double( bin_sig, 1, true )
 		readonly var lz = ( dec.sig | 1u ).count_leading_zeros( ) as Int64
 		var nd = ( ( 63 - lz ) * 315653 ) >> 20
@@ -884,7 +887,7 @@ namespace std.__zmij
 		return std.__zmij.write_double_subnormal( start, bin_sig, pos, force_sci )
 	endfunction
 
-	noinline function write_double_irregular( start as MutableView( of Char8[] ), raw_exp as Int64, pos as Int64, force_sci as Boolean ) as Int64
+	noinline function write_double_irregular( readonly start as MutableView( of Char8[] ), raw_exp as Int64, pos as Int64, force_sci as Boolean ) as Int64
 		readonly var dec = std.__zmij.to_decimal_double( 1u << 52, raw_exp, false )
 		var extra = 0
 		if dec.sig >= 1000000000000000u then
@@ -962,7 +965,7 @@ namespace std.__zmij
 		return pos + std.optimization.inline( std.__zmij.format_double_digits( start, dig.ascii, last_ch, num_digits, dec_exp, extra, true ) )
 	endfunction
 
-	noinline function write_float_subnormal( start as MutableView( of Char8[] ), bin_sig as UInt64, pos as Int64, force_sci as Boolean ) as Int64
+	noinline function write_float_subnormal( readonly start as MutableView( of Char8[] ), bin_sig as UInt64, pos as Int64, force_sci as Boolean ) as Int64
 		var dec = std.__zmij.to_decimal_float( bin_sig, 1, true )
 		readonly var lz = ( dec.sig | 1u ).count_leading_zeros( ) as Int64
 		var nd = ( ( 63 - lz ) * 315653 ) >> 20
@@ -1029,7 +1032,7 @@ namespace std.__zmij
 		return std.__zmij.write_float_subnormal( start, bin_sig, pos, force_sci )
 	endfunction
 
-	noinline function write_float_irregular( start as MutableView( of Char8[] ), raw_exp as Int64, pos as Int64, force_sci as Boolean ) as Int64
+	noinline function write_float_irregular( readonly start as MutableView( of Char8[] ), raw_exp as Int64, pos as Int64, force_sci as Boolean ) as Int64
 		var dec = std.__zmij.to_decimal_float( 1u << 23, raw_exp, false )
 		var extra = 0
 		if dec.sig >= 10000000u then
@@ -1141,7 +1144,7 @@ namespace std.__zmij
 		return std.__zmij.ScaledValue( prod_hi >> point_shift, prod_hi << ( 64 - point_shift ), prod_lo )
 	endfunction
 
-	function round_even( value as std.__zmij.ScaledValue ) as UInt64
+	function round_even( readonly value as std.__zmij.ScaledValue ) as UInt64
 		readonly var tie_up = ( value.integral & 1u ) | std.simd.select( value.fraction_tail <> 0u, 1u, 0u )
 		const half_minus_1 = ( 1u << 63 ) - 1u
 		readonly var sum = value.fraction.add_wrapped( half_minus_1 + tie_up )
@@ -1349,7 +1352,7 @@ namespace std.__zmij
 		return num_digits + 1
 	endfunction
 
-	function write_number_big( dst as MutableView( of Char8[] ), w as std.__zmij.WriterState mutable, digits as Char8[const 805], first as Int64, num_digits as Int64, lead_exp as Int64, fixed as Boolean, decimal_places as Int64, num_tail_zeros as Int64 )
+	function write_number_big( readonly dst as MutableView( of Char8[] ), w as std.__zmij.WriterState mutable, digits as Char8[const 805], first as Int64, num_digits as Int64, lead_exp as Int64, fixed as Boolean, decimal_places as Int64, num_tail_zeros as Int64 )
 		if not fixed then
 			w.put_char( dst, digits[first] )
 			if num_digits - 1 + num_tail_zeros > 0 then
@@ -1490,7 +1493,7 @@ namespace std.__zmij
 	endfunction
 
 	' fmt_kind: 0 = general, 1 = fixed, 2 = scientific
-	function write_big_core( dst as MutableView( of Char8[] ), w as std.__zmij.WriterState mutable, bin_sig as UInt64, bin_exp as Int64, precision as Int64, fmt_kind as Int64 )
+	function write_big_core( readonly dst as MutableView( of Char8[] ), w as std.__zmij.WriterState mutable, bin_sig as UInt64, bin_exp as Int64, precision as Int64, fmt_kind as Int64 )
 		readonly var general = fmt_kind = 0
 		var fixed = fmt_kind = 1
 		var digits as Char8[const 805]
@@ -1725,7 +1728,7 @@ namespace std.__zmij
 	endfunction
 
 	' Shortest fixed format (precision < 0 with CharsFormat.fixed)
-	function write_shortest_fixed( dst as MutableView( of Char8[] ), negative as Boolean, raw_exp as Int64, bin_sig as UInt64, exp_mask as Int64, exp_offset as Int64, num_sig_bits as Int64, implicit_bit as UInt64, is_f64 as Boolean ) as Int64
+	function write_shortest_fixed( readonly dst as MutableView( of Char8[] ), negative as Boolean, raw_exp as Int64, bin_sig as UInt64, exp_mask as Int64, exp_offset as Int64, num_sig_bits as Int64, implicit_bit as UInt64, is_f64 as Boolean ) as Int64
 		if raw_exp = exp_mask or ( raw_exp = 0 and bin_sig = 0u ) then
 			return std.__zmij.write_precise( dst, negative, raw_exp, bin_sig, exp_mask, exp_offset, num_sig_bits, implicit_bit, 0, 1 )
 		endif
@@ -1837,7 +1840,7 @@ namespace std.__zmij
 		return total
 	endfunction
 
-	function write_double( dst as MutableView( of Char8[] ), value as Float64, fmt_kind as Int64, precision as Int64 ) as Int64
+	function write_double( readonly dst as MutableView( of Char8[] ), value as Float64, fmt_kind as Int64, precision as Int64 ) as Int64
 		readonly var limit = dst.size( )
 		if precision < 0 then
 			if fmt_kind = 1 then
@@ -1859,7 +1862,7 @@ namespace std.__zmij
 		return std.__zmij.write_precise( dst, ( bits >> 63 ) <> 0u, ( ( bits >> 52 ) & &H7ffu ) as Int64, bits & &Hfffffffffffffu, 2047, 1075, 52, 1u << 52, precision, fmt_kind )
 	endfunction
 
-	function write_float( dst as MutableView( of Char8[] ), value as Float32, fmt_kind as Int64, precision as Int64 ) as Int64
+	function write_float( readonly dst as MutableView( of Char8[] ), value as Float32, fmt_kind as Int64, precision as Int64 ) as Int64
 		readonly var limit = dst.size( )
 		if precision < 0 then
 			if fmt_kind = 1 then

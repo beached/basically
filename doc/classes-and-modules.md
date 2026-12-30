@@ -6,6 +6,7 @@
 
 - [Classes](#classes)
 - [Identifier aliases](#identifier-aliases)
+  - [Generic aliases](#generic-aliases)
   - [Aliases in classes](#aliases-in-classes)
 - [Namespaces](#namespaces)
 - [Libraries](#libraries)
@@ -39,7 +40,7 @@ e.g
 * There is no inheritance and there are no static members
 * A class cannot contain itself, directly or through other classes.  An array of it is allowed, e.g. `var children as Node[]` in `class Node`, as the array's elements are on the heap.  Recursive data uses arrays
 * How a class's member variables are put in memory is unspecified, so the compiler can choose what is best with its knowledge of the whole program.  Safe code cannot observe it, and `std.refl.members( T )` gives them in declaration order whatever the memory
-  * A class with no member variables has zero bytes of inline storage. A fixed array of such objects also has zero bytes of element storage. Zero-sized objects have no distinct-address guarantee. An explicitly aligned local can affect stack padding while its type keeps the same size.
+  * A class with no member variables has zero bytes of inline storage. A fixed array of such objects also has zero bytes of element storage. A dynamic array of them, of any size or number of dimensions, allocates no element storage, including when it grows or is copied. The array itself still has its size and other bookkeeping. Zero-sized objects have no distinct-address guarantee. An explicitly aligned local can affect stack padding while its type keeps the same size.
 * `class Name layout c` gives a class the memory of a C struct instead, for foreign code (see [Foreign Function Interface](ffi-and-unsafe.md#foreign-function-interface))
 * `class Name layout union` puts its member variables all at the same place (see [Unions](ffi-and-unsafe.md#unions))
 * Default text formatting for `std.format` and `std.io.print` is written once, in the prelude, using reflection over a class's members unless the class defines `operator as String`.  Classes do not have an automatic `as String` conversion or default `operator =`
@@ -74,6 +75,25 @@ Here is a class with 2 members `x` and `y`. The constructor is generic and tries
 One can create an alias of a type, a function or a namespace via the `alias` keyword
 * `alias new_name = old_name`, e.g. `alias File = std.io.File`, `alias read_text = std.io.read_text` or `alias io = std.io`
 * An alias of a type or a function lasts to the end of the block it is in, or is global at the top level.  An alias of a namespace can only be at the top level, and lasts to the end of the source
+* A name can only be declared once in a block or at the top level, so an alias cannot have the name of another alias, variable, `const`, type or function there.  A block inside can declare the name again
+* At the top level, an alias can name another only when that one is written before it in the same file, or is in an imported library or the prelude.  It cannot name one in another file of the same program or library
+
+### Generic aliases
+An alias of a type can take types, and numbers, in `( of ... )`, as a generic class does:
+
+```
+alias Grid( of T ) = T[][]
+alias Table( of V ) = std.HashMap( of String, V )
+alias Vector( of N as Int64 const ) = Float64[const N]
+
+function total( of T )( grid as Grid( of T ) ) as T
+```
+
+* `Grid( of Int64 )` is the same type as `Int64[][]`, not a new one, and can be used wherever a type is written, including to make one: `Table( of Int64 )( )`
+* A function's types are worked out through it: `total` takes any `T[][]`, and `T` is its element type
+* Every name in `( of ... )` has to be used on the right side
+* It has to be at the top level or in a namespace, not in a block or a class, and it can only be an alias of a type
+* The right side is checked where it is used, so a mistake in one that is never used is not found
 
 ### Aliases in classes
 A class can have aliases of types.  They are for what else the class is used with, so that generic code can ask a type for it:
@@ -169,6 +189,7 @@ endfunction
 ```
 
 * `import shapes` finds `shapes.bas`, or a directory `shapes` whose `.bas` files are all part of the library.  It looks beside what has the `import`, then in each directory given with `-I`, and then in `lib/basically/libraries` where the compiler is installed.  A program can be a directory too: `basically my_program/`, which makes `my_program`, or `my_program.out` when that is the directory itself
+* A library's file or directory is named as it is imported, so its name has to be a [name](language.md): letters, digits, combining marks and `_` of any script, not starting with a digit or a mark, and not a keyword in any case.  `my_lib` and `café` can be imported, `my-lib`, `my lib`, `1st` and `if` cannot.  Names are case sensitive, and should be written in composed (NFC) form, as they are in source.  The files inside a directory can have any name that ends in `.bas`
 * The files of a program or library that is a directory see all of each other's names.  An `import` and an `alias` of a namespace are only for the file they are in
 * Everything in library `shapes` is in `namespace shapes`, or in a namespace inside it, so libraries' names never clash.  Only an `operator`, or an `alias` of a namespace, can be outside.  A program that imports a library cannot add to its namespace
 * `private` before a `function`, `class`, `enum`, `const`, `alias` or `declare` at the top level keeps it to the library.  Functions of one name are either all `private` or none are
@@ -185,11 +206,18 @@ endfunction
 |--------|-------------|
 | `import std.hash_map` | [`std.HashMap`, `std.HashSet`](stdlib.md#hash-maps) and `std.Entry` |
 | `import std.task` | [`std.task`](tasks.md#tasks) and global `Task( of T )` |
+| `import std.channel` | [`std.channel`](tasks.md#channels): queues that pass values between tasks |
 | `import std.time` | [`std.time`](time.md#time) |
 | `import std.calendar` | [`std.calendar`](time.md#calendar) |
 | `import std.time_zone` | [`std.time_zone`](time.md#time-zones) |
 | `import std.bitset` | [`std.Bitset`](stdlib.md#bitsets) and `std.is_unsigned_integer` |
+| `import std.signal` | [`std.signal`](signals.md) |
+| `import std.char8_view` | `std.Char8View` |
+| `import std.algorithm` | [`std.algorithm`](stdlib.md#algorithms) |
+| `import std.bigint` | [`std.BigInt`](stdlib.md#big-integers) |
 
 * Names do not change: after `import std.hash_map` it is `std.HashMap`.  Using one without the import is a compile error that says what to import
-* They are part of the compiler, so a file or `-I` cannot replace them
+* They come with the compiler, so a file or `-I` cannot replace them.  `--std-dir` [reads them from another directory](compiling.md)
+* They are the `.bas` files and the directories of that directory: `name.bas`, or `name/`, is `import std.name`.  A directory's library is all the `.bas` files in it and in its subdirectories, which see each other.  A name cannot have a dot
+* For the error when one is not imported, a library whose names are not under `std.name` says what it has in one of the first comments of a file, `' PROVIDES: std.HashMap std.HashSet`
 * Only the standard library can add names to `namespace std`, use names that start with `__`, or use the compiler's own intrinsics.  Any program can `declare` [LLVM's](ffi-and-unsafe.md#llvm-intrinsics)

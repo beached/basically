@@ -15,7 +15,7 @@
 import std.time
 
 function Power( base as UInt128, n as Int64 ) as UInt128
-	var result = 1 as UInt128
+	var result = 1u128
 	for i = 0 to n
 		result = result * base
 	next
@@ -23,31 +23,31 @@ function Power( base as UInt128, n as Int64 ) as UInt128
 endfunction
 
 function Highest( ) as Int128
-	return ( Power( 2, 127 ) - ( 1 as UInt128 ) ) as Int128
+	return ( Power( 2, 127 ) - ( 1u128 ) ) as Int128
 endfunction
 
 const highest = Highest( )
 const known = Highest( ) as String
 
 function Main( ) as Int32
-	var one = 1 as UInt128
-	std.io.println( "{} {} {} {} {}", 0 as Int128, 0 as UInt128, 5 as UInt128, -5 as Int128, -42 as Int128 )
+	var one = 1u128
+	std.io.dumpln( " ", 0i128, 0u128, 5u128, -5i128, -42i128 )
 	std.io.println( highest as String )
-	var lowest = -highest - ( 1 as Int128 )
+	var lowest = -highest - ( 1i128 )
 	std.io.println( "{}", lowest )
 	var all = Power( 2, 127 ) - one + Power( 2, 127 )
 	std.io.println( all )
 	' Where the digits are split
 	var split = Power( 10, 19 )
-	std.io.println( "{} {} {} {}", split - one, split, split + one, -( split as Int128 ) )
-	std.io.println( "{} {}", Power( 2, 64 ) - one, Power( 2, 64 ) )
-	std.io.println( "{} {}", Power( 10, 38 ), Power( 10, 38 ) - one )
-	std.io.println( "{:x} {:#X} {:x} {:b}", all, highest, lowest, 10 as UInt128 )
-	std.io.println( "[{:37}] [{:+}] [{:05}] [{:<4}]", Power( 2, 100 ), 7 as Int128, -7 as Int128, 7 as UInt128 )
-	var some = { 1 as Int128, -2 as Int128 }
+	std.io.dumpln( " ", split - one, split, split + one, -( split as Int128 ) )
+	std.io.dumpln( " ", Power( 2, 64 ) - one, Power( 2, 64 ) )
+	std.io.dumpln( " ", Power( 10, 38 ), Power( 10, 38 ) - one )
+	std.io.println( "{:x} {:#X} {:x} {:b}", all, highest, lowest, 10u128 )
+	std.io.println( "[{:37}] [{:+}] [{:05}] [{:<4}]", Power( 2, 100 ), 7i128, -7i128, 7u128 )
+	var some = { 1i128, -2i128 }
 	std.io.println( "{} known {}", some, known )
 	' The smaller integers still use Int64's
-	std.io.println( "{} {} {}", 7 as Int8 as String, 7 as UInt32 as String, 7 as UInt64 as String )
+	std.io.dumpln( " ", 7i8 as String, 7u32 as String, 7u64 as String )
 	std.io.println( "{}", std.time.Seconds( 31536000000 ).cast( std.time.BasicDuration( of Int128, std.Ratio( of 1, 1000000000000 ) ) ) )
 	return 0
 endfunction

@@ -21,11 +21,11 @@ function Main( ) as Int32
 	if not Small( 0.25 ) or Small( 0.75 ) then
 		return 1
 	endif
-	if not Small( UInt8( 4 ), 1 ) or Small( UInt8( 3 ), 1 ) or Small( UInt8( 4 ), 0 ) then
+	if not Small( 4u8, 1 ) or Small( 3u8, 1 ) or Small( 4u8, 0 ) then
 		return 2
 	endif
-	var i = Int32( 0 )
-	var calls = Int32( 0 )
+	var i = 0i32
+	var calls = 0i32
 	' The IS decides this is FALSE, but Count( ) still runs first
 	if Count( calls ) and i is Float64 then
 		return 3

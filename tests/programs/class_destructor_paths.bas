@@ -26,7 +26,7 @@ endfunction
 function Early( n as Int32 ) as Int32
 	var g = Guard( false )
 	_ = g
-	for i = Int32( 0 ) to 10
+	for i = 0i32 to 10
 		var inner = Guard( false )
 		_ = inner
 		if i = n then

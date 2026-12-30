@@ -38,6 +38,6 @@ function Main( ) as Int32
 			errors = errors + 1
 		endtry
 	next
-	std.io.println( "{} {}", total, errors )
+	std.io.dumpln( " ", total, errors )
 	return 0
 endfunction

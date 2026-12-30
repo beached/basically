@@ -20,7 +20,7 @@
 ' Optional( of T ): a value that can be absent
 class Res
 	private var h as Handle
-	var id = 0 as Int32
+	var id = 0i32
 
 	unsafe function Res( n as Int32 )
 		id = n
@@ -70,11 +70,11 @@ function Make( n as Int32 ) as Optional( of Res )
 endfunction
 
 function Main( ) as Int32
-	std.io.println( "{} {}", Find( { 4, 5, 6 }, 6 ), Find( { "a" }, "b" ) )
-	std.io.println( "{} {} {}", Known.value( ), Unknown.has_value( ), Words.value( ) )
+	std.io.dumpln( " ", Find( { 4, 5, 6 }, 6 ), Find( { "a" }, "b" ) )
+	std.io.dumpln( " ", Known.value( ), Unknown.has_value( ), Words.value( ) )
 	std.io.println( "{}{}", Half( 8 ).value_or( 0 ), Half( 7 ).value_or( 0 ) )
 	var s as Settings
-	std.io.println( "{} {}", s.name.has_value( ), s.limit.value( ) )
+	std.io.dumpln( " ", s.name.has_value( ), s.limit.value( ) )
 	s.name = std.some( "a long enough name to be on the heap" )
 	var t = s
 	s.name.clear( )
@@ -98,7 +98,7 @@ function Main( ) as Int32
 	many.resize( 3 )
 	std.io.println( "{}", many )
 	var nested = std.some( std.some( "deep" ) )
-	std.io.println( "{} {}", nested.value( ).value( ), std.refl.typename( nested ) )
+	std.io.dumpln( " ", nested.value( ).value( ), std.refl.typename( nested ) )
 	var list = std.some( { 1, 2 } )
 	std.io.println( list as String )
 	return 0

@@ -173,8 +173,8 @@ function Main( ) as Int32
 	var m = { 1, 2, 3, 4 } as Int64[]
 	scope
 		var v1 = m.view( 0, 2 )
-		var s0 = 0 as Int64
-		var s1 = 0 as Int64
+		var s0 = 0i64
+		var s1 = 0i64
 		scope
 			var v2 = m.view( 2, 2 )
 			s0 = v2[0]

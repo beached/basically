@@ -123,7 +123,7 @@ endfunction
 function Main( ) as Int32
 	var m = { { 1, 2 }, { 3, 4 } } as Int64[,]
 	Show( m )
-	std.io.println( "{} {} {} {}", Sum( m ), Trace( m ), m.rank( ), m.size( ) )
+	std.io.dumpln( " ", Sum( m ), Trace( m ), m.rank( ), m.size( ) )
 	var copy = m
 	Bump( copy )
 	Show( copy )
@@ -150,11 +150,11 @@ function Main( ) as Int32
 	var c = Float64[2, 3, 4]( 0.5 )
 	c[1, 2, 3] = 8.0
 	c.resize( 3, 3, 5 )
-	std.io.println( "{} {} {} {} {}", c[1, 2, 3], c[0, 0, 3], c[0, 0, 4], c[2, 0, 0], c.size( 2 ) )
+	std.io.dumpln( " ", c[1, 2, 3], c[0, 0, 3], c[0, 0, 4], c[2, 0, 0], c.size( 2 ) )
 	var cube = { { { 1 }, { 2 } }, { { 3 }, { 4 } }, { { 5 }, { 6 } } } as Int64[,,]
 	std.io.println( "{} {}{}{}", cube[2, 0, 0], cube.size( 0 ), cube.size( 1 ), cube.size( 2 ) )
 	' Constants and fixed arrays
-	std.io.println( "{} {} {}", table[1, 2], table.size( 1 ), std.refl.typename( std.refl.typeof( table ) ) )
+	std.io.dumpln( " ", table[1, 2], table.size( 1 ), std.refl.typename( std.refl.typeof( table ) ) )
 	var wide = table as Int32[,]
 	wide.resize( 2, 4 )
 	std.io.println( "{}{}", wide[1, 2], wide[1, 3] )
@@ -174,7 +174,7 @@ function Main( ) as Int32
 	list.append( Int64[1, 2] )
 	list.append( Int64[3, 4] )
 	list[1][2, 3] = 5
-	std.io.println( "{} {}", list[1][2, 3], std.refl.typename( std.refl.typeof( list ) ) )
+	std.io.dumpln( " ", list[1][2, 3], std.refl.typename( std.refl.typeof( list ) ) )
 	var rows = Int64[][2, 2]
 	rows[1, 0].append( 3 )
 	std.io.println( "{}{}", rows[1, 0].size( ), rows[0, 1].size( ) )

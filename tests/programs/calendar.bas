@@ -194,10 +194,10 @@ function Main( ) as Int32
 	Values( )
 	Dates( )
 	Meaningless( )
-	std.io.println( "{} {} {} {}", cal.Year( 2015 ), cal.Day( 1 ), cal.January, cal.Saturday )
-	std.io.println( "{} {} {} {}", cal.Year( 2015 ) / 8, cal.February / 28, cal.Sunday[1], cal.Sunday[cal.last] )
-	std.io.println( "{} {} {} {}", cal.YearMonthDay( 2015, 8, 9 ), cal.Year( 2015 ) / 8 / cal.last, cal.Friday[2] / 8 / 2015, cal.Friday[cal.last] / 8 / 2015 )
+	std.io.dumpln( " ", cal.Year( 2015 ), cal.Day( 1 ), cal.January, cal.Saturday )
+	std.io.dumpln( " ", cal.Year( 2015 ) / 8, cal.February / 28, cal.Sunday[1], cal.Sunday[cal.last] )
+	std.io.dumpln( " ", cal.YearMonthDay( 2015, 8, 9 ), cal.Year( 2015 ) / 8 / cal.last, cal.Friday[2] / 8 / 2015, cal.Friday[cal.last] / 8 / 2015 )
 	std.io.println( "{}, {}, {}, {}", cal.Month( 13 ), cal.Day( 32 ), cal.Weekday( 8 ), cal.YearMonthDay( 2015, 2, 29 ) )
-	std.io.println( "{} {} {}", cal.YearMonthDay( -5, 1, 2 ), cal.May / cal.last, cal.May / cal.Monday[cal.last] )
+	std.io.dumpln( " ", cal.YearMonthDay( -5, 1, 2 ), cal.May / cal.last, cal.May / cal.Monday[cal.last] )
 	return 0
 endfunction

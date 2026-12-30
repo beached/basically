@@ -37,9 +37,9 @@ function Main( ) as Int32
 	endif
 
 	' Extremes & subnormals (Float32)
-	var f = 0.0 as Float32
+	var f = 0.0fp32
 	r = num.from_chars( "1.4012985e-45", f )
-	if not r.ok( ) or std.bit_cast( UInt32, f ) <> ( 1 as UInt32 ) then
+	if not r.ok( ) or std.bit_cast( UInt32, f ) <> ( 1u32 ) then
 		return 6
 	endif
 	r = num.from_chars( "3.4028235e+38", f )

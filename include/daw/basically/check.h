@@ -123,12 +123,28 @@ namespace daw::basically::check {
 
 	/// A file embedded at compile time by std.compile.read_file
 	struct embedded_file {
+		/// The file that was read, for -MD
+		std::string path{ };
 		std::string bytes{ };
 		TypePtr type = nullptr;
 		/// For multi-byte element types: 0 = little, 1 = big, 2 = native
 		std::int64_t endian = 0;
 		/// For String: true when all ASCII without "\r\n"
 		bool is_ascii = false;
+	};
+
+	/// Where the errors of a TRY's body are put
+	struct try_slot {
+		/// Whether an error can leave the TRY, uncaught or thrown again.  Its
+		/// body then puts errors in the slot outside, where they end up, and
+		/// otherwise in a slot of its own
+		bool shared = false;
+		/// Whether there are errors that none of its CATCH blocks are for
+		bool uncaught = false;
+		/// The types that can be thrown in its body
+		std::set<TypePtr> body{ };
+		/// What can be put in its own slot, when it is not shared
+		std::set<TypePtr> types{ };
 	};
 
 	struct program {
@@ -204,6 +220,12 @@ namespace daw::basically::check {
 		std::map<ast::ASTNode const *, std::set<TypePtr>> throws{ };
 		/// For each CATCH that catches anything, the types that can reach it
 		std::map<ast::ASTNode const *, std::set<TypePtr>> caught{ };
+		/// For each TRY, where its errors are put
+		std::map<ast::ASTNode const *, try_slot> tries{ };
+		/// For each function that can throw, every type that can be put in the
+		/// slot it is given: those it can throw, and those that a TRY which
+		/// shares the slot catches
+		std::map<ast::ASTNode const *, std::set<TypePtr>> slots{ };
 		/// The entry point.  Null when the source has no Main and is a library
 		ast::ASTNodeStatementFunctionUser const *main = nullptr;
 		/// EXPORT FUNCTIONs of this compilation unit, in declaration order

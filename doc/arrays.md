@@ -21,6 +21,7 @@
 * An array is created with `Type[Count{, Count...}]{(...)}`, where each `Count` is the number of elements in that dimension, e.g. `Int32[3,4]`
   * Each element is default constructed unless constructor arguments are given, in which case every element is constructed with them.  The arguments are evaluated once
   * `Type[0]` is an empty array
+* An array of a class with no member variables allocates no element storage, whatever its size. `size()` still counts its elements, and each is still constructed, copied and destroyed as usual (see [Classes](classes-and-modules.md))
 * Use `Type[Count] align(128)` to request alignment for the array's element storage. The alignment is a positive constant power of two in bytes and must meet the element type's alignment. The array keeps its usual type, and the alignment applies to the base address. Copies and growth preserve the request, including growth from an empty array.
 * An assignment must preserve the destination array's allocation alignment. A mismatch known at compile time is an error. Otherwise it is checked before the buffer is replaced. Swapping two dynamic arrays also requires matching allocation alignment.
 * Elements are accessed by index via `array[index{, index...}]`.  Indices start at 0

@@ -46,8 +46,9 @@ namespace daw::basically::ast {
 			state.storage[this] = object;
 			state.debug_variable( *this, identifier->identifier_name, checked_type, object, 0 );
 			state.make_drop_flag( this, checked_type );
+			// What it is moved into can change its storage, so it is not invariant
 			if( is_readonly and not is_loop_counter and not is_shared and not is_result_var and
-			    not state.has_cache_member( checked_type ) ) {
+			    not prog.moved_from.contains( this ) and not state.has_cache_member( checked_type ) ) {
 				if( auto const bytes = state.alloc_size( checked_type ); bytes > 0 ) {
 					auto *ptr = llvm::PointerType::getUnqual( state.ctx );
 					auto *token = state.builder.CreateIntrinsic(

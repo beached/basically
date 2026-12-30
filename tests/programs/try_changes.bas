@@ -48,7 +48,7 @@ function Main( ) as Int32
 	catch
 		a[1] = 9
 	endtry
-	std.io.println( "{} {}", a[0], b[0] )
+	std.io.dumpln( " ", a[0], b[0] )
 
 	var d = { 1, 2, 3 } as Int64[]
 	b = d
@@ -59,7 +59,7 @@ function Main( ) as Int32
 	finally
 		d[2] = 7
 	endtry
-	std.io.println( "{} {} {}", d[0], d[1], d[2] )
-	std.io.println( "{} {} {}", b[0], b[1], b[2] )
+	std.io.dumpln( " ", d[0], d[1], d[2] )
+	std.io.dumpln( " ", b[0], b[1], b[2] )
 	return 0
 endfunction

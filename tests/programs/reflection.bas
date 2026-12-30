@@ -38,7 +38,7 @@ endclass
 
 class Tagged
 	var name = "tag"
-	var count = 3 as Int32
+	var count = 3i32
 	var values = { 1, 2 } as Int64[]
 endclass
 
@@ -64,13 +64,13 @@ function Main( ) as Int32
 	_ = t
 	var e as refl.elementtype( refl.typeof( a ) )
 	alias Ints = refl.typeof( a )
-	std.io.println( "{} {} {} {}", refl.typename( p ), refl.typename( a ), refl.typename( e ), refl.typename( Int64 ) )
-	std.io.println( "{} {}", refl.rank( Int32[] ), refl.rank( Ints ) )
-	std.io.println( "{} {} {} {}", refl.hasmember( p, "x" ), refl.hasmember( p, "Length" ), refl.hasmember( p, "secret" ), refl.hasmember( a, "size" ) )
+	std.io.dumpln( " ", refl.typename( p ), refl.typename( a ), refl.typename( e ), refl.typename( Int64 ) )
+	std.io.dumpln( " ", refl.rank( Int32[] ), refl.rank( Ints ) )
+	std.io.dumpln( " ", refl.hasmember( p, "x" ), refl.hasmember( p, "Length" ), refl.hasmember( p, "secret" ), refl.hasmember( a, "size" ) )
 	std.io.println( Describe( p ) )
 	var tg as Tagged
 	tg.values = { 4, 5 }
-	std.io.println( "{} {}", Size( p ), Size( 5 ) )
+	std.io.dumpln( " ", Size( p ), Size( 5 ) )
 	std.io.println( p.Hidden( ) as String )
 	foreach f in refl.member_functions( Point )
 		std.io.println( "function {}", f.name )
@@ -93,7 +93,7 @@ function Main( ) as Int32
 			refl.member( tg, m ) = refl.member( tg, m ) + refl.member( tg, m )
 		endif
 	next
-	std.io.println( "{} {} {}", tg.name, tg.count, tg.values.size( ) )
+	std.io.dumpln( " ", tg.name, tg.count, tg.values.size( ) )
 	if refl.typename( p ) = "Point" then
 		std.io.println( "is a Point" )
 	else

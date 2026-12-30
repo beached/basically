@@ -2,13 +2,13 @@
 ' Parsed before user code.  As much of the language as possible is defined here,
 ' in Basically, rather than in the compiler.
 
-operator +( value ) precedence 2
+operator +( readonly value ) precedence 2
 	return value
 endoperator
 
 ' Integers wrap, as 0 - value does.  The sign of a float always flips, even for
 ' 0.0 and NaN
-operator -( value ) precedence 2
+operator -( readonly value ) precedence 2
 	__Negate( value )
 	return value
 endoperator
@@ -70,6 +70,17 @@ namespace std.optimization
 	' Immediately after VAR values = T[n].  The caller must write each element
 	' from first up to but excluding limit before anything reads it.
 	declare function will_write_promise intrinsic "will_write_promise" ( values mutable, first as Int64, limit as Int64 )
+
+	' Passed to a constructor to promise that its data is valid, so that it need
+	' not be checked, e.g. String( units, std.optimization.promise_valid_data ).
+	' A broken promise is a precondition violation in a debug build.  Otherwise it
+	' gives wrong results, or a later precondition violation
+	class PromiseValidData
+		function PromiseValidData( )
+		endfunction
+	endclass
+
+	const promise_valid_data = std.optimization.PromiseValidData( )
 endnamespace
 
 namespace std.refl
@@ -148,7 +159,7 @@ namespace std.sys
 	endfunction
 
 	' The same, of the first count elements of an array or fixed array
-	unsafe function view( of T )( values as T[], count as Int64 ) as T[]
+	unsafe function view( of T )( readonly values as T[], count as Int64 ) as T[]
 		Pre( count >= 0 and count <= values.size( ), "count is negative or more than the array has" )
 		var result as T[]
 		for i = 0 to count
@@ -164,10 +175,33 @@ namespace std.sys
 endnamespace
 
 namespace std.math
-	' The smaller and the larger of two numbers, or of each lane of two vectors.
-	' For floating point, the result is NaN when either value is NaN
-	declare function min intrinsic "min" ( a, b )
-	declare function max intrinsic "max" ( a, b )
+	' The smaller and the larger of two values that have a <, or of each lane of
+	' two vectors.  Of two equal values that < orders, the first is given.  For
+	' floating point, the result is NaN when either value is NaN
+	declare function __min intrinsic "min" ( a, b )
+	declare function __max intrinsic "max" ( a, b )
+
+	function min( of T )( readonly a as T, readonly b as T ) as T where __has_less( T )
+		when __is_lanewise_ordered( T ) then
+			return std.math.__min( a, b )
+		else
+			if b < a then
+				return b
+			endif
+			return a
+		endwhen
+	endfunction
+
+	function max( of T )( readonly a as T, readonly b as T ) as T where __has_less( T )
+		when __is_lanewise_ordered( T ) then
+			return std.math.__max( a, b )
+		else
+			if a < b then
+				return b
+			endif
+			return a
+		endwhen
+	endfunction
 
 	' The magnitude of a signed number or each lane.  The minimum value of an
 	' integer type stays itself, as negating it wraps
@@ -288,7 +322,7 @@ namespace std.simd
 	' exist: index to index + lanes( value ) - 1 must be valid indices
 	declare function store intrinsic "store" ( value, values mutable, index as Int64 )
 	declare function __store_view intrinsic "store" ( value, values, index as Int64 )
-	function store( of T )( value, values as MutableView( of T ), index as Int64 )
+	function store( of T )( readonly value, readonly values as MutableView( of T ), index as Int64 )
 		std.simd.__store_view( value, values, index )
 	endfunction
 
@@ -302,7 +336,7 @@ namespace std.simd
 endnamespace
 
 ' The text of a vector, its lanes in brackets: (1.0, 2.0)
-function __VectorText( values ) as String
+function __VectorText( readonly values ) as String
 	var text = "("
 	for lane = 0 to std.simd.lanes( values )
 		if lane > 0 then
@@ -316,6 +350,17 @@ endfunction
 ' Exchanges two values, moving them, so it works for objects that cannot be
 ' copied
 declare function __Swap intrinsic "swap" ( a mutable, b mutable )
+
+' Keeping a value in memory the compiler does not manage, as a channel or a task
+' does.  __MoveToHandle moves the value there, and __MoveFromHandle moves it
+' out again.  The memory must hold std.refl.sizeof( T ) bytes, aligned to
+' std.refl.alignof( T ), and each value moved in must be moved out once, or it
+' is never destroyed
+declare function __MoveToHandle intrinsic "move_to_handle" ( at as Handle, value )
+declare function __MoveFromHandle intrinsic "move_from_handle" ( T as Type const, at as Handle ) as T
+' Reads count values of any type that are kept at at, without moving them out.
+' Threads can read one together as long as none changes it or moves it out
+declare function __BorrowAt intrinsic "sys_readonly_view" ( T as Type const, at as Handle, count as Int64 ) as View( of T[] )
 
 function __HasCustomSwap( T as Type const ) as Boolean
 	return ( std.refl.isclass( T ) or std.refl.isunion( T ) ) and std.refl.valid( std.refl.value( T ).swap( std.refl.value( T ) ) )
@@ -348,7 +393,7 @@ function take( value mutable )
 endfunction
 
 ' Integer exponentiation by squaring.  A negative exponent gives 0
-operator **( base, exponent ) precedence 1
+operator **( readonly base, readonly exponent ) precedence 1
 	alias Arithmetic = std.refl.typeof( base )
 	if exponent < 0 then
 		return Arithmetic()
@@ -368,7 +413,7 @@ operator **( base, exponent ) precedence 1
 	endloop
 endoperator
 
-operator <=>( lhs, rhs ) precedence 9 as Int32
+operator <=>( readonly lhs, readonly rhs ) precedence 9 as Int32
 	if lhs < rhs then
 		return -1
 	elseif rhs < lhs then
@@ -377,87 +422,87 @@ operator <=>( lhs, rhs ) precedence 9 as Int32
 	return 0
 endoperator
 
-operator cmp( lhs, rhs ) precedence 9 as Int32
+operator cmp( readonly lhs, readonly rhs ) precedence 9 as Int32
 	return lhs <=> rhs
 endoperator
 
 ' Compound assignment operators.  The typed ( of T ) overloads let an untyped
 ' literal on the right take lhs's type (e.g. UInt8 += 5); the untyped overloads
 ' handle mixed-type operations (e.g. String += Char, or user operators)
-operator +=( of T )( lhs as T mutable, rhs as T ) precedence 15
+operator +=( of T )( lhs as T mutable, readonly rhs as T ) precedence 15
 	lhs = lhs + rhs
 endoperator
-operator +=( lhs mutable, rhs ) precedence 15
+operator +=( lhs mutable, readonly rhs ) precedence 15
 	lhs = lhs + rhs
 endoperator
 
-operator -=( of T )( lhs as T mutable, rhs as T ) precedence 15
+operator -=( of T )( lhs as T mutable, readonly rhs as T ) precedence 15
 	lhs = lhs - rhs
 endoperator
-operator -=( lhs mutable, rhs ) precedence 15
+operator -=( lhs mutable, readonly rhs ) precedence 15
 	lhs = lhs - rhs
 endoperator
 
-operator *=( of T )( lhs as T mutable, rhs as T ) precedence 15
+operator *=( of T )( lhs as T mutable, readonly rhs as T ) precedence 15
 	lhs = lhs * rhs
 endoperator
-operator *=( lhs mutable, rhs ) precedence 15
+operator *=( lhs mutable, readonly rhs ) precedence 15
 	lhs = lhs * rhs
 endoperator
 
-operator /=( of T )( lhs as T mutable, rhs as T ) precedence 15
+operator /=( of T )( lhs as T mutable, readonly rhs as T ) precedence 15
 	lhs = lhs / rhs
 endoperator
-operator /=( lhs mutable, rhs ) precedence 15
+operator /=( lhs mutable, readonly rhs ) precedence 15
 	lhs = lhs / rhs
 endoperator
 
-operator %=( of T )( lhs as T mutable, rhs as T ) precedence 15
+operator %=( of T )( lhs as T mutable, readonly rhs as T ) precedence 15
 	lhs = lhs % rhs
 endoperator
-operator %=( lhs mutable, rhs ) precedence 15
+operator %=( lhs mutable, readonly rhs ) precedence 15
 	lhs = lhs % rhs
 endoperator
 
-operator **=( of T )( lhs as T mutable, rhs as T ) precedence 15
+operator **=( of T )( lhs as T mutable, readonly rhs as T ) precedence 15
 	lhs = lhs ** rhs
 endoperator
-operator **=( lhs mutable, rhs ) precedence 15
+operator **=( lhs mutable, readonly rhs ) precedence 15
 	lhs = lhs ** rhs
 endoperator
 
-operator <<=( of T )( lhs as T mutable, rhs as T ) precedence 15
+operator <<=( of T )( lhs as T mutable, readonly rhs as T ) precedence 15
 	lhs = lhs << rhs
 endoperator
-operator <<=( lhs mutable, rhs ) precedence 15
+operator <<=( lhs mutable, readonly rhs ) precedence 15
 	lhs = lhs << rhs
 endoperator
 
-operator >>=( of T )( lhs as T mutable, rhs as T ) precedence 15
+operator >>=( of T )( lhs as T mutable, readonly rhs as T ) precedence 15
 	lhs = lhs >> rhs
 endoperator
-operator >>=( lhs mutable, rhs ) precedence 15
+operator >>=( lhs mutable, readonly rhs ) precedence 15
 	lhs = lhs >> rhs
 endoperator
 
-operator &=( of T )( lhs as T mutable, rhs as T ) precedence 15
+operator &=( of T )( lhs as T mutable, readonly rhs as T ) precedence 15
 	lhs = lhs & rhs
 endoperator
-operator &=( lhs mutable, rhs ) precedence 15
+operator &=( lhs mutable, readonly rhs ) precedence 15
 	lhs = lhs & rhs
 endoperator
 
-operator ^=( of T )( lhs as T mutable, rhs as T ) precedence 15
+operator ^=( of T )( lhs as T mutable, readonly rhs as T ) precedence 15
 	lhs = lhs ^ rhs
 endoperator
-operator ^=( lhs mutable, rhs ) precedence 15
+operator ^=( lhs mutable, readonly rhs ) precedence 15
 	lhs = lhs ^ rhs
 endoperator
 
-operator |=( of T )( lhs as T mutable, rhs as T ) precedence 15
+operator |=( of T )( lhs as T mutable, readonly rhs as T ) precedence 15
 	lhs = lhs | rhs
 endoperator
-operator |=( lhs mutable, rhs ) precedence 15
+operator |=( lhs mutable, readonly rhs ) precedence 15
 	lhs = lhs | rhs
 endoperator
 
@@ -497,7 +542,7 @@ declare function div_overflows intrinsic "div_overflows" ( lhs, rhs ) as Boolean
 ' FOR loop support.  FOR i = first TO bound STEP increment runs while i has
 ' not reached bound, which is exclusive in both directions.  A negative
 ' increment counts down.  An increment of 0 is a precondition violation
-function __WithinBoundary( counter, bound, increment ) as Boolean
+function __WithinBoundary( readonly counter, readonly bound, readonly increment ) as Boolean
 	if increment = 0 then
 		precondition_violation( "STEP of a FOR is 0" )
 	endif
@@ -509,7 +554,7 @@ endfunction
 
 ' Compare before stepping.  If bound - increment saturates, every counter
 ' reaches or passes the bound in that direction.  Only add when strictly short.
-function __CrossesBoundary( counter, bound, increment ) as Boolean
+function __CrossesBoundary( readonly counter, readonly bound, readonly increment ) as Boolean
 	if increment = 0 then
 		precondition_violation( "STEP of a FOR is 0" )
 	endif

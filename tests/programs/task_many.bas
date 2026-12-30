@@ -54,7 +54,7 @@ function Main( ) as Int32
 			endtry
 		next
 	next
-	std.io.println( "{} {} {}", good, texts, numbers )
+	std.io.dumpln( " ", good, texts, numbers )
 	std.io.println( Tree( 10 ) as String )
 	return 0
 endfunction

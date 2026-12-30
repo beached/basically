@@ -44,7 +44,7 @@ namespace std.calendar
 		endoperator
 
 		' As a pattern of % and letters says
-		function format( pattern as String ) as String
+		function format( readonly pattern as String ) as String
 			var fields = __TimeFields( )
 			fields.day = number( )
 			return __FormatTime( fields, __letters, pattern )
@@ -56,7 +56,7 @@ namespace std.calendar
 			return 0
 		endfunction
 
-		function __Take( parsed as __ParsedTime ) as Boolean
+		function __Take( readonly parsed as __ParsedTime ) as Boolean
 			if parsed.day = __not_read then
 				return false
 			endif
@@ -116,7 +116,7 @@ namespace std.calendar
 		endoperator
 
 		' As a pattern of % and letters says
-		function format( pattern as String ) as String
+		function format( readonly pattern as String ) as String
 			var fields = __TimeFields( )
 			fields.month = number( )
 			return __FormatTime( fields, __letters, pattern )
@@ -128,7 +128,7 @@ namespace std.calendar
 			return 0
 		endfunction
 
-		function __Take( parsed as __ParsedTime ) as Boolean
+		function __Take( readonly parsed as __ParsedTime ) as Boolean
 			if parsed.month = __not_read then
 				return false
 			endif
@@ -172,7 +172,7 @@ namespace std.calendar
 		endoperator
 
 		' As a pattern of % and letters says
-		function format( pattern as String ) as String
+		function format( readonly pattern as String ) as String
 			var fields = __TimeFields( )
 			fields.year = number( )
 			return __FormatTime( fields, __letters, pattern )
@@ -184,7 +184,7 @@ namespace std.calendar
 			return 0
 		endfunction
 
-		function __Take( parsed as __ParsedTime ) as Boolean
+		function __Take( readonly parsed as __ParsedTime ) as Boolean
 			if parsed.year = __not_read then
 				return false
 			endif
@@ -207,13 +207,13 @@ namespace std.calendar
 			endif
 		endfunction
 
-		function Weekday( days as std.time.SysDays )
+		function Weekday( readonly days as std.time.SysDays )
 			' 1970-01-01 was a Thursday
 			var since = days.time_since_epoch( ).count( ) + 4
 			value = ( since - __FloorDivide( since, 7 ) * 7 ) as UInt8
 		endfunction
 
-		function Weekday( days as std.time.LocalDays )
+		function Weekday( readonly days as std.time.LocalDays )
 			value = std.calendar.Weekday( std.time.SysDays( days.time_since_epoch( ) ) ).number( ) as UInt8
 		endfunction
 
@@ -238,7 +238,7 @@ namespace std.calendar
 			return std.calendar.WeekdayIndexed( self, index )
 		endoperator
 
-		operator []( index as std.calendar.LastSpec ) as std.calendar.WeekdayLast
+		operator []( readonly index as std.calendar.LastSpec ) as std.calendar.WeekdayLast
 			return std.calendar.WeekdayLast( self )
 		endoperator
 
@@ -264,7 +264,7 @@ namespace std.calendar
 		endoperator
 
 		' As a pattern of % and letters says
-		function format( pattern as String ) as String
+		function format( readonly pattern as String ) as String
 			var fields = __TimeFields( )
 			fields.weekday = number( )
 			return __FormatTime( fields, __letters, pattern )
@@ -276,7 +276,7 @@ namespace std.calendar
 			return 0
 		endfunction
 
-		function __Take( parsed as __ParsedTime ) as Boolean
+		function __Take( readonly parsed as __ParsedTime ) as Boolean
 			if parsed.weekday = __not_read then
 				return false
 			endif
@@ -293,7 +293,7 @@ namespace std.calendar
 		function WeekdayIndexed( )
 		endfunction
 
-		function WeekdayIndexed( weekday as std.calendar.Weekday, index as Int64 )
+		function WeekdayIndexed( readonly weekday as std.calendar.Weekday, index as Int64 )
 			weekday_part = weekday
 			index_part = __SmallNumber( index )
 		endfunction
@@ -325,7 +325,7 @@ namespace std.calendar
 		function WeekdayLast( )
 		endfunction
 
-		function WeekdayLast( weekday as std.calendar.Weekday )
+		function WeekdayLast( readonly weekday as std.calendar.Weekday )
 			weekday_part = weekday
 		endfunction
 
@@ -350,7 +350,7 @@ namespace std.calendar
 		function MonthDay( )
 		endfunction
 
-		function MonthDay( month as std.calendar.Month, day as std.calendar.Day )
+		function MonthDay( readonly month as std.calendar.Month, readonly day as std.calendar.Day )
 			month_part = month
 			day_part = day
 		endfunction
@@ -373,7 +373,7 @@ namespace std.calendar
 		endoperator
 
 		' As a pattern of % and letters says
-		function format( pattern as String ) as String
+		function format( readonly pattern as String ) as String
 			var fields = __TimeFields( )
 			fields.month = month_part.number( )
 			fields.day = day_part.number( )
@@ -386,7 +386,7 @@ namespace std.calendar
 			return 0
 		endfunction
 
-		function __Take( parsed as __ParsedTime ) as Boolean
+		function __Take( readonly parsed as __ParsedTime ) as Boolean
 			if parsed.month = __not_read or parsed.day = __not_read then
 				return false
 			endif
@@ -406,7 +406,7 @@ namespace std.calendar
 		function MonthDayLast( )
 		endfunction
 
-		function MonthDayLast( month as std.calendar.Month )
+		function MonthDayLast( readonly month as std.calendar.Month )
 			month_part = month
 		endfunction
 
@@ -431,7 +431,7 @@ namespace std.calendar
 		function MonthWeekday( )
 		endfunction
 
-		function MonthWeekday( month as std.calendar.Month, weekday as std.calendar.WeekdayIndexed )
+		function MonthWeekday( readonly month as std.calendar.Month, readonly weekday as std.calendar.WeekdayIndexed )
 			month_part = month
 			weekday_part = weekday
 		endfunction
@@ -461,7 +461,7 @@ namespace std.calendar
 		function MonthWeekdayLast( )
 		endfunction
 
-		function MonthWeekdayLast( month as std.calendar.Month, weekday as std.calendar.WeekdayLast )
+		function MonthWeekdayLast( readonly month as std.calendar.Month, readonly weekday as std.calendar.WeekdayLast )
 			month_part = month
 			weekday_part = weekday
 		endfunction
@@ -491,7 +491,7 @@ namespace std.calendar
 		function YearMonth( )
 		endfunction
 
-		function YearMonth( year as std.calendar.Year, month as std.calendar.Month )
+		function YearMonth( readonly year as std.calendar.Year, readonly month as std.calendar.Month )
 			year_part = year
 			month_part = month
 		endfunction
@@ -513,7 +513,7 @@ namespace std.calendar
 		endoperator
 
 		' As a pattern of % and letters says
-		function format( pattern as String ) as String
+		function format( readonly pattern as String ) as String
 			var fields = __TimeFields( )
 			fields.year = year_part.number( )
 			fields.month = month_part.number( )
@@ -526,7 +526,7 @@ namespace std.calendar
 			return 0
 		endfunction
 
-		function __Take( parsed as __ParsedTime ) as Boolean
+		function __Take( readonly parsed as __ParsedTime ) as Boolean
 			if parsed.year = __not_read or parsed.month = __not_read then
 				return false
 			endif
@@ -546,7 +546,7 @@ namespace std.calendar
 		function YearMonthDay( )
 		endfunction
 
-		function YearMonthDay( year as std.calendar.Year, month as std.calendar.Month, day as std.calendar.Day )
+		function YearMonthDay( readonly year as std.calendar.Year, readonly month as std.calendar.Month, readonly day as std.calendar.Day )
 			year_part = year
 			month_part = month
 			day_part = day
@@ -558,20 +558,20 @@ namespace std.calendar
 			day_part = std.calendar.Day( day )
 		endfunction
 
-		function YearMonthDay( last as std.calendar.YearMonthDayLast )
+		function YearMonthDay( readonly last as std.calendar.YearMonthDayLast )
 			year_part = last.year( )
 			month_part = last.month( )
 			day_part = last.day( )
 		endfunction
 
-		function YearMonthDay( days as std.time.SysDays )
+		function YearMonthDay( readonly days as std.time.SysDays )
 			var date = __CivilFromDays( days.time_since_epoch( ).count( ) )
 			year_part = std.calendar.Year( date.year )
 			month_part = std.calendar.Month( date.month )
 			day_part = std.calendar.Day( date.day )
 		endfunction
 
-		function YearMonthDay( days as std.time.LocalDays )
+		function YearMonthDay( readonly days as std.time.LocalDays )
 			var date = __CivilFromDays( days.time_since_epoch( ).count( ) )
 			year_part = std.calendar.Year( date.year )
 			month_part = std.calendar.Month( date.month )
@@ -616,7 +616,7 @@ namespace std.calendar
 		endoperator
 
 		' As a pattern of % and letters says
-		function format( pattern as String ) as String
+		function format( readonly pattern as String ) as String
 			var fields = __TimeFields( )
 			fields.year = year_part.number( )
 			fields.month = month_part.number( )
@@ -633,7 +633,7 @@ namespace std.calendar
 			return 0
 		endfunction
 
-		function __Take( parsed as __ParsedTime ) as Boolean
+		function __Take( readonly parsed as __ParsedTime ) as Boolean
 			if parsed.days = __not_read then
 				return false
 			endif
@@ -652,7 +652,7 @@ namespace std.calendar
 		function YearMonthDayLast( )
 		endfunction
 
-		function YearMonthDayLast( year as std.calendar.Year, month as std.calendar.Month )
+		function YearMonthDayLast( readonly year as std.calendar.Year, readonly month as std.calendar.Month )
 			year_part = year
 			month_part = month
 		endfunction
@@ -695,7 +695,7 @@ namespace std.calendar
 		endoperator
 
 		' As a pattern of % and letters says
-		function format( pattern as String ) as String
+		function format( readonly pattern as String ) as String
 			var fields = __TimeFields( )
 			fields.set_days( ( self as std.time.SysDays ).time_since_epoch( ).count( ) )
 			return __FormatTime( fields, __letters, pattern )
@@ -713,13 +713,13 @@ namespace std.calendar
 		function YearMonthWeekday( )
 		endfunction
 
-		function YearMonthWeekday( year as std.calendar.Year, month as std.calendar.Month, weekday as std.calendar.WeekdayIndexed )
+		function YearMonthWeekday( readonly year as std.calendar.Year, readonly month as std.calendar.Month, readonly weekday as std.calendar.WeekdayIndexed )
 			year_part = year
 			month_part = month
 			weekday_part = weekday
 		endfunction
 
-		function YearMonthWeekday( days as std.time.SysDays )
+		function YearMonthWeekday( readonly days as std.time.SysDays )
 			var date = std.calendar.YearMonthDay( days )
 			year_part = date.year( )
 			month_part = date.month( )
@@ -759,7 +759,7 @@ namespace std.calendar
 		endoperator
 
 		' As a pattern of % and letters says
-		function format( pattern as String ) as String
+		function format( readonly pattern as String ) as String
 			var fields = __TimeFields( )
 			fields.set_days( ( self as std.time.SysDays ).time_since_epoch( ).count( ) )
 			return __FormatTime( fields, __letters, pattern )
@@ -777,7 +777,7 @@ namespace std.calendar
 		function YearMonthWeekdayLast( )
 		endfunction
 
-		function YearMonthWeekdayLast( year as std.calendar.Year, month as std.calendar.Month, weekday as std.calendar.WeekdayLast )
+		function YearMonthWeekdayLast( readonly year as std.calendar.Year, readonly month as std.calendar.Month, readonly weekday as std.calendar.WeekdayLast )
 			year_part = year
 			month_part = month
 			weekday_part = weekday
@@ -813,7 +813,7 @@ namespace std.calendar
 		endoperator
 
 		' As a pattern of % and letters says
-		function format( pattern as String ) as String
+		function format( readonly pattern as String ) as String
 			var fields = __TimeFields( )
 			fields.set_days( ( self as std.time.SysDays ).time_since_epoch( ).count( ) )
 			return __FormatTime( fields, __letters, pattern )
@@ -849,272 +849,272 @@ endnamespace
 ' Dates are written with /, starting with a year, a month or a day: Year( 2024 ) /
 ' February / 29, February / 29 / 2024 and Day( 29 ) / February / 2024 are the same.
 ' A year or month that is not first, and a day that is last, can be a number
-operator /( lhs as std.calendar.Year, rhs as std.calendar.Month ) precedence 3 as std.calendar.YearMonth
+operator /( readonly lhs as std.calendar.Year, readonly rhs as std.calendar.Month ) precedence 3 as std.calendar.YearMonth
 	return std.calendar.YearMonth( lhs, rhs )
 endoperator
 
-operator /( lhs as std.calendar.Year, rhs as Int64 ) precedence 3 as std.calendar.YearMonth
+operator /( readonly lhs as std.calendar.Year, rhs as Int64 ) precedence 3 as std.calendar.YearMonth
 	return std.calendar.YearMonth( lhs, std.calendar.Month( rhs ) )
 endoperator
 
-operator /( lhs as std.calendar.YearMonth, rhs as std.calendar.Day ) precedence 3 as std.calendar.YearMonthDay
+operator /( readonly lhs as std.calendar.YearMonth, readonly rhs as std.calendar.Day ) precedence 3 as std.calendar.YearMonthDay
 	return std.calendar.YearMonthDay( lhs.year( ), lhs.month( ), rhs )
 endoperator
 
-operator /( lhs as std.calendar.Month, rhs as std.calendar.Day ) precedence 3 as std.calendar.MonthDay
+operator /( readonly lhs as std.calendar.Month, readonly rhs as std.calendar.Day ) precedence 3 as std.calendar.MonthDay
 	return std.calendar.MonthDay( lhs, rhs )
 endoperator
 
-operator /( lhs as std.calendar.Day, rhs as std.calendar.Month ) precedence 3 as std.calendar.MonthDay
+operator /( readonly lhs as std.calendar.Day, readonly rhs as std.calendar.Month ) precedence 3 as std.calendar.MonthDay
 	return std.calendar.MonthDay( rhs, lhs )
 endoperator
 
-operator /( lhs as std.calendar.MonthDay, rhs as std.calendar.Year ) precedence 3 as std.calendar.YearMonthDay
+operator /( readonly lhs as std.calendar.MonthDay, readonly rhs as std.calendar.Year ) precedence 3 as std.calendar.YearMonthDay
 	return std.calendar.YearMonthDay( rhs, lhs.month( ), lhs.day( ) )
 endoperator
 
-operator /( lhs as std.calendar.MonthDay, rhs as Int64 ) precedence 3 as std.calendar.YearMonthDay
+operator /( readonly lhs as std.calendar.MonthDay, rhs as Int64 ) precedence 3 as std.calendar.YearMonthDay
 	return std.calendar.YearMonthDay( std.calendar.Year( rhs ), lhs.month( ), lhs.day( ) )
 endoperator
 
-operator /( lhs as std.calendar.Year, rhs as std.calendar.MonthDay ) precedence 3 as std.calendar.YearMonthDay
+operator /( readonly lhs as std.calendar.Year, readonly rhs as std.calendar.MonthDay ) precedence 3 as std.calendar.YearMonthDay
 	return std.calendar.YearMonthDay( lhs, rhs.month( ), rhs.day( ) )
 endoperator
 
-operator /( lhs as std.calendar.YearMonth, rhs as std.calendar.LastSpec ) precedence 3 as std.calendar.YearMonthDayLast
+operator /( readonly lhs as std.calendar.YearMonth, readonly rhs as std.calendar.LastSpec ) precedence 3 as std.calendar.YearMonthDayLast
 	return std.calendar.YearMonthDayLast( lhs.year( ), lhs.month( ) )
 endoperator
 
-operator /( lhs as std.calendar.Month, rhs as std.calendar.LastSpec ) precedence 3 as std.calendar.MonthDayLast
+operator /( readonly lhs as std.calendar.Month, readonly rhs as std.calendar.LastSpec ) precedence 3 as std.calendar.MonthDayLast
 	return std.calendar.MonthDayLast( lhs )
 endoperator
 
-operator /( lhs as std.calendar.LastSpec, rhs as std.calendar.Month ) precedence 3 as std.calendar.MonthDayLast
+operator /( readonly lhs as std.calendar.LastSpec, readonly rhs as std.calendar.Month ) precedence 3 as std.calendar.MonthDayLast
 	return std.calendar.MonthDayLast( rhs )
 endoperator
 
-operator /( lhs as std.calendar.LastSpec, rhs as Int64 ) precedence 3 as std.calendar.MonthDayLast
+operator /( readonly lhs as std.calendar.LastSpec, rhs as Int64 ) precedence 3 as std.calendar.MonthDayLast
 	return std.calendar.MonthDayLast( std.calendar.Month( rhs ) )
 endoperator
 
-operator /( lhs as std.calendar.MonthDayLast, rhs as std.calendar.Year ) precedence 3 as std.calendar.YearMonthDayLast
+operator /( readonly lhs as std.calendar.MonthDayLast, readonly rhs as std.calendar.Year ) precedence 3 as std.calendar.YearMonthDayLast
 	return std.calendar.YearMonthDayLast( rhs, lhs.month( ) )
 endoperator
 
-operator /( lhs as std.calendar.MonthDayLast, rhs as Int64 ) precedence 3 as std.calendar.YearMonthDayLast
+operator /( readonly lhs as std.calendar.MonthDayLast, rhs as Int64 ) precedence 3 as std.calendar.YearMonthDayLast
 	return std.calendar.YearMonthDayLast( std.calendar.Year( rhs ), lhs.month( ) )
 endoperator
 
-operator /( lhs as std.calendar.Year, rhs as std.calendar.MonthDayLast ) precedence 3 as std.calendar.YearMonthDayLast
+operator /( readonly lhs as std.calendar.Year, readonly rhs as std.calendar.MonthDayLast ) precedence 3 as std.calendar.YearMonthDayLast
 	return std.calendar.YearMonthDayLast( lhs, rhs.month( ) )
 endoperator
 
-operator /( lhs as std.calendar.YearMonth, rhs as std.calendar.WeekdayIndexed ) precedence 3 as std.calendar.YearMonthWeekday
+operator /( readonly lhs as std.calendar.YearMonth, readonly rhs as std.calendar.WeekdayIndexed ) precedence 3 as std.calendar.YearMonthWeekday
 	return std.calendar.YearMonthWeekday( lhs.year( ), lhs.month( ), rhs )
 endoperator
 
-operator /( lhs as std.calendar.Month, rhs as std.calendar.WeekdayIndexed ) precedence 3 as std.calendar.MonthWeekday
+operator /( readonly lhs as std.calendar.Month, readonly rhs as std.calendar.WeekdayIndexed ) precedence 3 as std.calendar.MonthWeekday
 	return std.calendar.MonthWeekday( lhs, rhs )
 endoperator
 
-operator /( lhs as std.calendar.WeekdayIndexed, rhs as std.calendar.Month ) precedence 3 as std.calendar.MonthWeekday
+operator /( readonly lhs as std.calendar.WeekdayIndexed, readonly rhs as std.calendar.Month ) precedence 3 as std.calendar.MonthWeekday
 	return std.calendar.MonthWeekday( rhs, lhs )
 endoperator
 
-operator /( lhs as std.calendar.WeekdayIndexed, rhs as Int64 ) precedence 3 as std.calendar.MonthWeekday
+operator /( readonly lhs as std.calendar.WeekdayIndexed, rhs as Int64 ) precedence 3 as std.calendar.MonthWeekday
 	return std.calendar.MonthWeekday( std.calendar.Month( rhs ), lhs )
 endoperator
 
-operator /( lhs as std.calendar.MonthWeekday, rhs as std.calendar.Year ) precedence 3 as std.calendar.YearMonthWeekday
+operator /( readonly lhs as std.calendar.MonthWeekday, readonly rhs as std.calendar.Year ) precedence 3 as std.calendar.YearMonthWeekday
 	return std.calendar.YearMonthWeekday( rhs, lhs.month( ), lhs.weekday( ) )
 endoperator
 
-operator /( lhs as std.calendar.MonthWeekday, rhs as Int64 ) precedence 3 as std.calendar.YearMonthWeekday
+operator /( readonly lhs as std.calendar.MonthWeekday, rhs as Int64 ) precedence 3 as std.calendar.YearMonthWeekday
 	return std.calendar.YearMonthWeekday( std.calendar.Year( rhs ), lhs.month( ), lhs.weekday( ) )
 endoperator
 
-operator /( lhs as std.calendar.Year, rhs as std.calendar.MonthWeekday ) precedence 3 as std.calendar.YearMonthWeekday
+operator /( readonly lhs as std.calendar.Year, readonly rhs as std.calendar.MonthWeekday ) precedence 3 as std.calendar.YearMonthWeekday
 	return std.calendar.YearMonthWeekday( lhs, rhs.month( ), rhs.weekday( ) )
 endoperator
 
-operator /( lhs as std.calendar.YearMonth, rhs as std.calendar.WeekdayLast ) precedence 3 as std.calendar.YearMonthWeekdayLast
+operator /( readonly lhs as std.calendar.YearMonth, readonly rhs as std.calendar.WeekdayLast ) precedence 3 as std.calendar.YearMonthWeekdayLast
 	return std.calendar.YearMonthWeekdayLast( lhs.year( ), lhs.month( ), rhs )
 endoperator
 
-operator /( lhs as std.calendar.Month, rhs as std.calendar.WeekdayLast ) precedence 3 as std.calendar.MonthWeekdayLast
+operator /( readonly lhs as std.calendar.Month, readonly rhs as std.calendar.WeekdayLast ) precedence 3 as std.calendar.MonthWeekdayLast
 	return std.calendar.MonthWeekdayLast( lhs, rhs )
 endoperator
 
-operator /( lhs as std.calendar.WeekdayLast, rhs as std.calendar.Month ) precedence 3 as std.calendar.MonthWeekdayLast
+operator /( readonly lhs as std.calendar.WeekdayLast, readonly rhs as std.calendar.Month ) precedence 3 as std.calendar.MonthWeekdayLast
 	return std.calendar.MonthWeekdayLast( rhs, lhs )
 endoperator
 
-operator /( lhs as std.calendar.WeekdayLast, rhs as Int64 ) precedence 3 as std.calendar.MonthWeekdayLast
+operator /( readonly lhs as std.calendar.WeekdayLast, rhs as Int64 ) precedence 3 as std.calendar.MonthWeekdayLast
 	return std.calendar.MonthWeekdayLast( std.calendar.Month( rhs ), lhs )
 endoperator
 
-operator /( lhs as std.calendar.MonthWeekdayLast, rhs as std.calendar.Year ) precedence 3 as std.calendar.YearMonthWeekdayLast
+operator /( readonly lhs as std.calendar.MonthWeekdayLast, readonly rhs as std.calendar.Year ) precedence 3 as std.calendar.YearMonthWeekdayLast
 	return std.calendar.YearMonthWeekdayLast( rhs, lhs.month( ), lhs.weekday( ) )
 endoperator
 
-operator /( lhs as std.calendar.MonthWeekdayLast, rhs as Int64 ) precedence 3 as std.calendar.YearMonthWeekdayLast
+operator /( readonly lhs as std.calendar.MonthWeekdayLast, rhs as Int64 ) precedence 3 as std.calendar.YearMonthWeekdayLast
 	return std.calendar.YearMonthWeekdayLast( std.calendar.Year( rhs ), lhs.month( ), lhs.weekday( ) )
 endoperator
 
-operator /( lhs as std.calendar.Year, rhs as std.calendar.MonthWeekdayLast ) precedence 3 as std.calendar.YearMonthWeekdayLast
+operator /( readonly lhs as std.calendar.Year, readonly rhs as std.calendar.MonthWeekdayLast ) precedence 3 as std.calendar.YearMonthWeekdayLast
 	return std.calendar.YearMonthWeekdayLast( lhs, rhs.month( ), rhs.weekday( ) )
 endoperator
 
-operator /( lhs as std.calendar.YearMonth, rhs as Int64 ) precedence 3 as std.calendar.YearMonthDay
+operator /( readonly lhs as std.calendar.YearMonth, rhs as Int64 ) precedence 3 as std.calendar.YearMonthDay
 	return std.calendar.YearMonthDay( lhs.year( ), lhs.month( ), std.calendar.Day( rhs ) )
 endoperator
 
-operator /( lhs as std.calendar.Month, rhs as Int64 ) precedence 3 as std.calendar.MonthDay
+operator /( readonly lhs as std.calendar.Month, rhs as Int64 ) precedence 3 as std.calendar.MonthDay
 	return std.calendar.MonthDay( lhs, std.calendar.Day( rhs ) )
 endoperator
 
-operator /( lhs as std.calendar.Day, rhs as Int64 ) precedence 3 as std.calendar.MonthDay
+operator /( readonly lhs as std.calendar.Day, rhs as Int64 ) precedence 3 as std.calendar.MonthDay
 	return std.calendar.MonthDay( std.calendar.Month( rhs ), lhs )
 endoperator
 
 ' Months and years are counted, not measured: only the month and year change.
 ' Any unit that is a whole number of months will do
-operator +( of R, P )( lhs as std.calendar.YearMonth, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.YearMonth where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
+operator +( of R, P )( readonly lhs as std.calendar.YearMonth, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.YearMonth where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
 	var count = ( rhs.count( ) as Int64 ) * ( P.Num / 2629746 )
 	var months = lhs.month( ).number( ) - 1 + count
 	var years = __FloorDivide( months, 12 )
 	return std.calendar.YearMonth( std.calendar.Year( lhs.year( ).number( ) + years ), std.calendar.Month( months - years * 12 + 1 ) )
 endoperator
 
-operator +( of R, P )( lhs as std.time.BasicDuration( of R, P ), rhs as std.calendar.YearMonth ) precedence 4 as std.calendar.YearMonth where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
+operator +( of R, P )( readonly lhs as std.time.BasicDuration( of R, P ), readonly rhs as std.calendar.YearMonth ) precedence 4 as std.calendar.YearMonth where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
 	return rhs + lhs
 endoperator
 
-operator +( of R, P )( lhs as std.calendar.YearMonthDay, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.YearMonthDay where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
+operator +( of R, P )( readonly lhs as std.calendar.YearMonthDay, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.YearMonthDay where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
 	var count = ( rhs.count( ) as Int64 ) * ( P.Num / 2629746 )
 	var moved = std.calendar.YearMonth( lhs.year( ), lhs.month( ) ) + std.time.Months( count )
 	return std.calendar.YearMonthDay( moved.year( ), moved.month( ), lhs.day( ) )
 endoperator
 
-operator +( of R, P )( lhs as std.time.BasicDuration( of R, P ), rhs as std.calendar.YearMonthDay ) precedence 4 as std.calendar.YearMonthDay where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
+operator +( of R, P )( readonly lhs as std.time.BasicDuration( of R, P ), readonly rhs as std.calendar.YearMonthDay ) precedence 4 as std.calendar.YearMonthDay where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
 	return rhs + lhs
 endoperator
 
-operator +( of R, P )( lhs as std.calendar.YearMonthDayLast, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.YearMonthDayLast where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
+operator +( of R, P )( readonly lhs as std.calendar.YearMonthDayLast, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.YearMonthDayLast where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
 	var count = ( rhs.count( ) as Int64 ) * ( P.Num / 2629746 )
 	var moved = std.calendar.YearMonth( lhs.year( ), lhs.month( ) ) + std.time.Months( count )
 	return std.calendar.YearMonthDayLast( moved.year( ), moved.month( ) )
 endoperator
 
-operator +( of R, P )( lhs as std.time.BasicDuration( of R, P ), rhs as std.calendar.YearMonthDayLast ) precedence 4 as std.calendar.YearMonthDayLast where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
+operator +( of R, P )( readonly lhs as std.time.BasicDuration( of R, P ), readonly rhs as std.calendar.YearMonthDayLast ) precedence 4 as std.calendar.YearMonthDayLast where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
 	return rhs + lhs
 endoperator
 
-operator +( of R, P )( lhs as std.calendar.YearMonthWeekday, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.YearMonthWeekday where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
+operator +( of R, P )( readonly lhs as std.calendar.YearMonthWeekday, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.YearMonthWeekday where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
 	var count = ( rhs.count( ) as Int64 ) * ( P.Num / 2629746 )
 	var moved = std.calendar.YearMonth( lhs.year( ), lhs.month( ) ) + std.time.Months( count )
 	return std.calendar.YearMonthWeekday( moved.year( ), moved.month( ), lhs.weekday( ) )
 endoperator
 
-operator +( of R, P )( lhs as std.time.BasicDuration( of R, P ), rhs as std.calendar.YearMonthWeekday ) precedence 4 as std.calendar.YearMonthWeekday where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
+operator +( of R, P )( readonly lhs as std.time.BasicDuration( of R, P ), readonly rhs as std.calendar.YearMonthWeekday ) precedence 4 as std.calendar.YearMonthWeekday where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
 	return rhs + lhs
 endoperator
 
-operator +( of R, P )( lhs as std.calendar.YearMonthWeekdayLast, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.YearMonthWeekdayLast where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
+operator +( of R, P )( readonly lhs as std.calendar.YearMonthWeekdayLast, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.YearMonthWeekdayLast where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
 	var count = ( rhs.count( ) as Int64 ) * ( P.Num / 2629746 )
 	var moved = std.calendar.YearMonth( lhs.year( ), lhs.month( ) ) + std.time.Months( count )
 	return std.calendar.YearMonthWeekdayLast( moved.year( ), moved.month( ), lhs.weekday( ) )
 endoperator
 
-operator +( of R, P )( lhs as std.time.BasicDuration( of R, P ), rhs as std.calendar.YearMonthWeekdayLast ) precedence 4 as std.calendar.YearMonthWeekdayLast where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
+operator +( of R, P )( readonly lhs as std.time.BasicDuration( of R, P ), readonly rhs as std.calendar.YearMonthWeekdayLast ) precedence 4 as std.calendar.YearMonthWeekdayLast where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
 	return rhs + lhs
 endoperator
 
-operator -( of R, P )( lhs as std.calendar.YearMonth, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.YearMonth where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
+operator -( of R, P )( readonly lhs as std.calendar.YearMonth, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.YearMonth where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
 	var count = ( rhs.count( ) as Int64 ) * ( P.Num / 2629746 )
 	return lhs + std.time.Months( -count )
 endoperator
 
-operator -( of R, P )( lhs as std.calendar.YearMonthDay, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.YearMonthDay where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
+operator -( of R, P )( readonly lhs as std.calendar.YearMonthDay, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.YearMonthDay where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
 	var count = ( rhs.count( ) as Int64 ) * ( P.Num / 2629746 )
 	return lhs + std.time.Months( -count )
 endoperator
 
-operator -( of R, P )( lhs as std.calendar.YearMonthDayLast, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.YearMonthDayLast where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
+operator -( of R, P )( readonly lhs as std.calendar.YearMonthDayLast, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.YearMonthDayLast where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
 	var count = ( rhs.count( ) as Int64 ) * ( P.Num / 2629746 )
 	return lhs + std.time.Months( -count )
 endoperator
 
-operator -( of R, P )( lhs as std.calendar.YearMonthWeekday, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.YearMonthWeekday where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
+operator -( of R, P )( readonly lhs as std.calendar.YearMonthWeekday, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.YearMonthWeekday where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
 	var count = ( rhs.count( ) as Int64 ) * ( P.Num / 2629746 )
 	return lhs + std.time.Months( -count )
 endoperator
 
-operator -( of R, P )( lhs as std.calendar.YearMonthWeekdayLast, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.YearMonthWeekdayLast where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
+operator -( of R, P )( readonly lhs as std.calendar.YearMonthWeekdayLast, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.YearMonthWeekdayLast where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
 	var count = ( rhs.count( ) as Int64 ) * ( P.Num / 2629746 )
 	return lhs + std.time.Months( -count )
 endoperator
 
 ' The months from one to another
-operator -( lhs as std.calendar.YearMonth, rhs as std.calendar.YearMonth ) precedence 4 as std.time.Months
+operator -( readonly lhs as std.calendar.YearMonth, readonly rhs as std.calendar.YearMonth ) precedence 4 as std.time.Months
 	return std.time.Months( ( lhs.year( ).number( ) - rhs.year( ).number( ) ) * 12 + lhs.month( ).number( ) - rhs.month( ).number( ) )
 endoperator
 
-operator +( of R, P )( lhs as std.calendar.Year, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.Year where P.Den = 1 and P.Num % 31556952 = 0 and not __is_float( R )
+operator +( of R, P )( readonly lhs as std.calendar.Year, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.Year where P.Den = 1 and P.Num % 31556952 = 0 and not __is_float( R )
 	var count = ( rhs.count( ) as Int64 ) * ( P.Num / 31556952 )
 	return std.calendar.Year( lhs.number( ) + count )
 endoperator
 
-operator +( of R, P )( lhs as std.time.BasicDuration( of R, P ), rhs as std.calendar.Year ) precedence 4 as std.calendar.Year where P.Den = 1 and P.Num % 31556952 = 0 and not __is_float( R )
+operator +( of R, P )( readonly lhs as std.time.BasicDuration( of R, P ), readonly rhs as std.calendar.Year ) precedence 4 as std.calendar.Year where P.Den = 1 and P.Num % 31556952 = 0 and not __is_float( R )
 	return rhs + lhs
 endoperator
 
-operator -( of R, P )( lhs as std.calendar.Year, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.Year where P.Den = 1 and P.Num % 31556952 = 0 and not __is_float( R )
+operator -( of R, P )( readonly lhs as std.calendar.Year, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.Year where P.Den = 1 and P.Num % 31556952 = 0 and not __is_float( R )
 	var count = ( rhs.count( ) as Int64 ) * ( P.Num / 31556952 )
 	return std.calendar.Year( lhs.number( ) - count )
 endoperator
 
-operator -( lhs as std.calendar.Year, rhs as std.calendar.Year ) precedence 4 as std.time.Years
+operator -( readonly lhs as std.calendar.Year, readonly rhs as std.calendar.Year ) precedence 4 as std.time.Years
 	return std.time.Years( lhs.number( ) - rhs.number( ) )
 endoperator
 
-operator +( of R, P )( lhs as std.calendar.Day, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.Day where P.Den = 1 and P.Num % 86400 = 0 and not __is_float( R )
+operator +( of R, P )( readonly lhs as std.calendar.Day, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.Day where P.Den = 1 and P.Num % 86400 = 0 and not __is_float( R )
 	var count = ( rhs.count( ) as Int64 ) * ( P.Num / 86400 )
 	return std.calendar.Day( lhs.number( ) + count )
 endoperator
 
-operator +( of R, P )( lhs as std.time.BasicDuration( of R, P ), rhs as std.calendar.Day ) precedence 4 as std.calendar.Day where P.Den = 1 and P.Num % 86400 = 0 and not __is_float( R )
+operator +( of R, P )( readonly lhs as std.time.BasicDuration( of R, P ), readonly rhs as std.calendar.Day ) precedence 4 as std.calendar.Day where P.Den = 1 and P.Num % 86400 = 0 and not __is_float( R )
 	return rhs + lhs
 endoperator
 
-operator -( of R, P )( lhs as std.calendar.Day, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.Day where P.Den = 1 and P.Num % 86400 = 0 and not __is_float( R )
+operator -( of R, P )( readonly lhs as std.calendar.Day, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.Day where P.Den = 1 and P.Num % 86400 = 0 and not __is_float( R )
 	var count = ( rhs.count( ) as Int64 ) * ( P.Num / 86400 )
 	return std.calendar.Day( lhs.number( ) - count )
 endoperator
 
-operator -( lhs as std.calendar.Day, rhs as std.calendar.Day ) precedence 4 as std.time.Days
+operator -( readonly lhs as std.calendar.Day, readonly rhs as std.calendar.Day ) precedence 4 as std.time.Days
 	return std.time.Days( lhs.number( ) - rhs.number( ) )
 endoperator
 
 ' Months and weekdays go around: December + Months( 1 ) is January, and what is
 ' between two is never negative
-operator +( of R, P )( lhs as std.calendar.Month, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.Month where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
+operator +( of R, P )( readonly lhs as std.calendar.Month, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.Month where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
 	var count = ( rhs.count( ) as Int64 ) * ( P.Num / 2629746 )
 	var moved = lhs.number( ) - 1 + count
 	return std.calendar.Month( moved - __FloorDivide( moved, 12 ) * 12 + 1 )
 endoperator
 
-operator +( of R, P )( lhs as std.time.BasicDuration( of R, P ), rhs as std.calendar.Month ) precedence 4 as std.calendar.Month where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
+operator +( of R, P )( readonly lhs as std.time.BasicDuration( of R, P ), readonly rhs as std.calendar.Month ) precedence 4 as std.calendar.Month where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
 	return rhs + lhs
 endoperator
 
-operator -( of R, P )( lhs as std.calendar.Month, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.Month where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
+operator -( of R, P )( readonly lhs as std.calendar.Month, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.Month where P.Den = 1 and P.Num % 2629746 = 0 and not __is_float( R )
 	var count = ( rhs.count( ) as Int64 ) * ( P.Num / 2629746 )
 	var moved = lhs.number( ) - 1 - count
 	return std.calendar.Month( moved - __FloorDivide( moved, 12 ) * 12 + 1 )
 endoperator
 
-operator -( lhs as std.calendar.Month, rhs as std.calendar.Month ) precedence 4 as std.time.Months
+operator -( readonly lhs as std.calendar.Month, readonly rhs as std.calendar.Month ) precedence 4 as std.time.Months
 	var between = lhs.number( ) - rhs.number( )
 	if between < 0 then
 		between = between + 12
@@ -1122,23 +1122,23 @@ operator -( lhs as std.calendar.Month, rhs as std.calendar.Month ) precedence 4 
 	return std.time.Months( between )
 endoperator
 
-operator +( of R, P )( lhs as std.calendar.Weekday, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.Weekday where P.Den = 1 and P.Num % 86400 = 0 and not __is_float( R )
+operator +( of R, P )( readonly lhs as std.calendar.Weekday, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.Weekday where P.Den = 1 and P.Num % 86400 = 0 and not __is_float( R )
 	var count = ( rhs.count( ) as Int64 ) * ( P.Num / 86400 )
 	var moved = lhs.number( ) + count
 	return std.calendar.Weekday( moved - __FloorDivide( moved, 7 ) * 7 )
 endoperator
 
-operator +( of R, P )( lhs as std.time.BasicDuration( of R, P ), rhs as std.calendar.Weekday ) precedence 4 as std.calendar.Weekday where P.Den = 1 and P.Num % 86400 = 0 and not __is_float( R )
+operator +( of R, P )( readonly lhs as std.time.BasicDuration( of R, P ), readonly rhs as std.calendar.Weekday ) precedence 4 as std.calendar.Weekday where P.Den = 1 and P.Num % 86400 = 0 and not __is_float( R )
 	return rhs + lhs
 endoperator
 
-operator -( of R, P )( lhs as std.calendar.Weekday, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.Weekday where P.Den = 1 and P.Num % 86400 = 0 and not __is_float( R )
+operator -( of R, P )( readonly lhs as std.calendar.Weekday, rhs as std.time.BasicDuration( of R, P ) ) precedence 4 as std.calendar.Weekday where P.Den = 1 and P.Num % 86400 = 0 and not __is_float( R )
 	var count = ( rhs.count( ) as Int64 ) * ( P.Num / 86400 )
 	var moved = lhs.number( ) - count
 	return std.calendar.Weekday( moved - __FloorDivide( moved, 7 ) * 7 )
 endoperator
 
-operator -( lhs as std.calendar.Weekday, rhs as std.calendar.Weekday ) precedence 4 as std.time.Days
+operator -( readonly lhs as std.calendar.Weekday, readonly rhs as std.calendar.Weekday ) precedence 4 as std.time.Days
 	var between = lhs.number( ) - rhs.number( )
 	if between < 0 then
 		between = between + 7
@@ -1146,250 +1146,250 @@ operator -( lhs as std.calendar.Weekday, rhs as std.calendar.Weekday ) precedenc
 	return std.time.Days( between )
 endoperator
 
-operator =( lhs as std.calendar.Day, rhs as std.calendar.Day ) precedence 10 as Boolean
+operator =( readonly lhs as std.calendar.Day, readonly rhs as std.calendar.Day ) precedence 10 as Boolean
 	return lhs.number( ) = rhs.number( )
 endoperator
 
-operator <>( lhs as std.calendar.Day, rhs as std.calendar.Day ) precedence 10 as Boolean
+operator <>( readonly lhs as std.calendar.Day, readonly rhs as std.calendar.Day ) precedence 10 as Boolean
 	return lhs.number( ) <> rhs.number( )
 endoperator
 
-operator <( lhs as std.calendar.Day, rhs as std.calendar.Day ) precedence 10 as Boolean
+operator <( readonly lhs as std.calendar.Day, readonly rhs as std.calendar.Day ) precedence 10 as Boolean
 	return lhs.number( ) < rhs.number( )
 endoperator
 
-operator <=( lhs as std.calendar.Day, rhs as std.calendar.Day ) precedence 10 as Boolean
+operator <=( readonly lhs as std.calendar.Day, readonly rhs as std.calendar.Day ) precedence 10 as Boolean
 	return lhs.number( ) <= rhs.number( )
 endoperator
 
-operator >( lhs as std.calendar.Day, rhs as std.calendar.Day ) precedence 10 as Boolean
+operator >( readonly lhs as std.calendar.Day, readonly rhs as std.calendar.Day ) precedence 10 as Boolean
 	return lhs.number( ) > rhs.number( )
 endoperator
 
-operator >=( lhs as std.calendar.Day, rhs as std.calendar.Day ) precedence 10 as Boolean
+operator >=( readonly lhs as std.calendar.Day, readonly rhs as std.calendar.Day ) precedence 10 as Boolean
 	return lhs.number( ) >= rhs.number( )
 endoperator
 
-operator =( lhs as std.calendar.Month, rhs as std.calendar.Month ) precedence 10 as Boolean
+operator =( readonly lhs as std.calendar.Month, readonly rhs as std.calendar.Month ) precedence 10 as Boolean
 	return lhs.number( ) = rhs.number( )
 endoperator
 
-operator <>( lhs as std.calendar.Month, rhs as std.calendar.Month ) precedence 10 as Boolean
+operator <>( readonly lhs as std.calendar.Month, readonly rhs as std.calendar.Month ) precedence 10 as Boolean
 	return lhs.number( ) <> rhs.number( )
 endoperator
 
-operator <( lhs as std.calendar.Month, rhs as std.calendar.Month ) precedence 10 as Boolean
+operator <( readonly lhs as std.calendar.Month, readonly rhs as std.calendar.Month ) precedence 10 as Boolean
 	return lhs.number( ) < rhs.number( )
 endoperator
 
-operator <=( lhs as std.calendar.Month, rhs as std.calendar.Month ) precedence 10 as Boolean
+operator <=( readonly lhs as std.calendar.Month, readonly rhs as std.calendar.Month ) precedence 10 as Boolean
 	return lhs.number( ) <= rhs.number( )
 endoperator
 
-operator >( lhs as std.calendar.Month, rhs as std.calendar.Month ) precedence 10 as Boolean
+operator >( readonly lhs as std.calendar.Month, readonly rhs as std.calendar.Month ) precedence 10 as Boolean
 	return lhs.number( ) > rhs.number( )
 endoperator
 
-operator >=( lhs as std.calendar.Month, rhs as std.calendar.Month ) precedence 10 as Boolean
+operator >=( readonly lhs as std.calendar.Month, readonly rhs as std.calendar.Month ) precedence 10 as Boolean
 	return lhs.number( ) >= rhs.number( )
 endoperator
 
-operator =( lhs as std.calendar.Year, rhs as std.calendar.Year ) precedence 10 as Boolean
+operator =( readonly lhs as std.calendar.Year, readonly rhs as std.calendar.Year ) precedence 10 as Boolean
 	return lhs.number( ) = rhs.number( )
 endoperator
 
-operator <>( lhs as std.calendar.Year, rhs as std.calendar.Year ) precedence 10 as Boolean
+operator <>( readonly lhs as std.calendar.Year, readonly rhs as std.calendar.Year ) precedence 10 as Boolean
 	return lhs.number( ) <> rhs.number( )
 endoperator
 
-operator <( lhs as std.calendar.Year, rhs as std.calendar.Year ) precedence 10 as Boolean
+operator <( readonly lhs as std.calendar.Year, readonly rhs as std.calendar.Year ) precedence 10 as Boolean
 	return lhs.number( ) < rhs.number( )
 endoperator
 
-operator <=( lhs as std.calendar.Year, rhs as std.calendar.Year ) precedence 10 as Boolean
+operator <=( readonly lhs as std.calendar.Year, readonly rhs as std.calendar.Year ) precedence 10 as Boolean
 	return lhs.number( ) <= rhs.number( )
 endoperator
 
-operator >( lhs as std.calendar.Year, rhs as std.calendar.Year ) precedence 10 as Boolean
+operator >( readonly lhs as std.calendar.Year, readonly rhs as std.calendar.Year ) precedence 10 as Boolean
 	return lhs.number( ) > rhs.number( )
 endoperator
 
-operator >=( lhs as std.calendar.Year, rhs as std.calendar.Year ) precedence 10 as Boolean
+operator >=( readonly lhs as std.calendar.Year, readonly rhs as std.calendar.Year ) precedence 10 as Boolean
 	return lhs.number( ) >= rhs.number( )
 endoperator
 
-operator =( lhs as std.calendar.YearMonth, rhs as std.calendar.YearMonth ) precedence 10 as Boolean
+operator =( readonly lhs as std.calendar.YearMonth, readonly rhs as std.calendar.YearMonth ) precedence 10 as Boolean
 	return ( lhs.year( ).number( ) * 256 + lhs.month( ).number( ) ) = ( rhs.year( ).number( ) * 256 + rhs.month( ).number( ) )
 endoperator
 
-operator <>( lhs as std.calendar.YearMonth, rhs as std.calendar.YearMonth ) precedence 10 as Boolean
+operator <>( readonly lhs as std.calendar.YearMonth, readonly rhs as std.calendar.YearMonth ) precedence 10 as Boolean
 	return ( lhs.year( ).number( ) * 256 + lhs.month( ).number( ) ) <> ( rhs.year( ).number( ) * 256 + rhs.month( ).number( ) )
 endoperator
 
-operator <( lhs as std.calendar.YearMonth, rhs as std.calendar.YearMonth ) precedence 10 as Boolean
+operator <( readonly lhs as std.calendar.YearMonth, readonly rhs as std.calendar.YearMonth ) precedence 10 as Boolean
 	return ( lhs.year( ).number( ) * 256 + lhs.month( ).number( ) ) < ( rhs.year( ).number( ) * 256 + rhs.month( ).number( ) )
 endoperator
 
-operator <=( lhs as std.calendar.YearMonth, rhs as std.calendar.YearMonth ) precedence 10 as Boolean
+operator <=( readonly lhs as std.calendar.YearMonth, readonly rhs as std.calendar.YearMonth ) precedence 10 as Boolean
 	return ( lhs.year( ).number( ) * 256 + lhs.month( ).number( ) ) <= ( rhs.year( ).number( ) * 256 + rhs.month( ).number( ) )
 endoperator
 
-operator >( lhs as std.calendar.YearMonth, rhs as std.calendar.YearMonth ) precedence 10 as Boolean
+operator >( readonly lhs as std.calendar.YearMonth, readonly rhs as std.calendar.YearMonth ) precedence 10 as Boolean
 	return ( lhs.year( ).number( ) * 256 + lhs.month( ).number( ) ) > ( rhs.year( ).number( ) * 256 + rhs.month( ).number( ) )
 endoperator
 
-operator >=( lhs as std.calendar.YearMonth, rhs as std.calendar.YearMonth ) precedence 10 as Boolean
+operator >=( readonly lhs as std.calendar.YearMonth, readonly rhs as std.calendar.YearMonth ) precedence 10 as Boolean
 	return ( lhs.year( ).number( ) * 256 + lhs.month( ).number( ) ) >= ( rhs.year( ).number( ) * 256 + rhs.month( ).number( ) )
 endoperator
 
-operator =( lhs as std.calendar.YearMonthDay, rhs as std.calendar.YearMonthDay ) precedence 10 as Boolean
+operator =( readonly lhs as std.calendar.YearMonthDay, readonly rhs as std.calendar.YearMonthDay ) precedence 10 as Boolean
 	return ( ( lhs.year( ).number( ) * 256 + lhs.month( ).number( ) ) * 256 + lhs.day( ).number( ) ) = ( ( rhs.year( ).number( ) * 256 + rhs.month( ).number( ) ) * 256 + rhs.day( ).number( ) )
 endoperator
 
-operator <>( lhs as std.calendar.YearMonthDay, rhs as std.calendar.YearMonthDay ) precedence 10 as Boolean
+operator <>( readonly lhs as std.calendar.YearMonthDay, readonly rhs as std.calendar.YearMonthDay ) precedence 10 as Boolean
 	return ( ( lhs.year( ).number( ) * 256 + lhs.month( ).number( ) ) * 256 + lhs.day( ).number( ) ) <> ( ( rhs.year( ).number( ) * 256 + rhs.month( ).number( ) ) * 256 + rhs.day( ).number( ) )
 endoperator
 
-operator <( lhs as std.calendar.YearMonthDay, rhs as std.calendar.YearMonthDay ) precedence 10 as Boolean
+operator <( readonly lhs as std.calendar.YearMonthDay, readonly rhs as std.calendar.YearMonthDay ) precedence 10 as Boolean
 	return ( ( lhs.year( ).number( ) * 256 + lhs.month( ).number( ) ) * 256 + lhs.day( ).number( ) ) < ( ( rhs.year( ).number( ) * 256 + rhs.month( ).number( ) ) * 256 + rhs.day( ).number( ) )
 endoperator
 
-operator <=( lhs as std.calendar.YearMonthDay, rhs as std.calendar.YearMonthDay ) precedence 10 as Boolean
+operator <=( readonly lhs as std.calendar.YearMonthDay, readonly rhs as std.calendar.YearMonthDay ) precedence 10 as Boolean
 	return ( ( lhs.year( ).number( ) * 256 + lhs.month( ).number( ) ) * 256 + lhs.day( ).number( ) ) <= ( ( rhs.year( ).number( ) * 256 + rhs.month( ).number( ) ) * 256 + rhs.day( ).number( ) )
 endoperator
 
-operator >( lhs as std.calendar.YearMonthDay, rhs as std.calendar.YearMonthDay ) precedence 10 as Boolean
+operator >( readonly lhs as std.calendar.YearMonthDay, readonly rhs as std.calendar.YearMonthDay ) precedence 10 as Boolean
 	return ( ( lhs.year( ).number( ) * 256 + lhs.month( ).number( ) ) * 256 + lhs.day( ).number( ) ) > ( ( rhs.year( ).number( ) * 256 + rhs.month( ).number( ) ) * 256 + rhs.day( ).number( ) )
 endoperator
 
-operator >=( lhs as std.calendar.YearMonthDay, rhs as std.calendar.YearMonthDay ) precedence 10 as Boolean
+operator >=( readonly lhs as std.calendar.YearMonthDay, readonly rhs as std.calendar.YearMonthDay ) precedence 10 as Boolean
 	return ( ( lhs.year( ).number( ) * 256 + lhs.month( ).number( ) ) * 256 + lhs.day( ).number( ) ) >= ( ( rhs.year( ).number( ) * 256 + rhs.month( ).number( ) ) * 256 + rhs.day( ).number( ) )
 endoperator
 
-operator =( lhs as std.calendar.MonthDay, rhs as std.calendar.MonthDay ) precedence 10 as Boolean
+operator =( readonly lhs as std.calendar.MonthDay, readonly rhs as std.calendar.MonthDay ) precedence 10 as Boolean
 	return ( lhs.month( ).number( ) * 256 + lhs.day( ).number( ) ) = ( rhs.month( ).number( ) * 256 + rhs.day( ).number( ) )
 endoperator
 
-operator <>( lhs as std.calendar.MonthDay, rhs as std.calendar.MonthDay ) precedence 10 as Boolean
+operator <>( readonly lhs as std.calendar.MonthDay, readonly rhs as std.calendar.MonthDay ) precedence 10 as Boolean
 	return ( lhs.month( ).number( ) * 256 + lhs.day( ).number( ) ) <> ( rhs.month( ).number( ) * 256 + rhs.day( ).number( ) )
 endoperator
 
-operator <( lhs as std.calendar.MonthDay, rhs as std.calendar.MonthDay ) precedence 10 as Boolean
+operator <( readonly lhs as std.calendar.MonthDay, readonly rhs as std.calendar.MonthDay ) precedence 10 as Boolean
 	return ( lhs.month( ).number( ) * 256 + lhs.day( ).number( ) ) < ( rhs.month( ).number( ) * 256 + rhs.day( ).number( ) )
 endoperator
 
-operator <=( lhs as std.calendar.MonthDay, rhs as std.calendar.MonthDay ) precedence 10 as Boolean
+operator <=( readonly lhs as std.calendar.MonthDay, readonly rhs as std.calendar.MonthDay ) precedence 10 as Boolean
 	return ( lhs.month( ).number( ) * 256 + lhs.day( ).number( ) ) <= ( rhs.month( ).number( ) * 256 + rhs.day( ).number( ) )
 endoperator
 
-operator >( lhs as std.calendar.MonthDay, rhs as std.calendar.MonthDay ) precedence 10 as Boolean
+operator >( readonly lhs as std.calendar.MonthDay, readonly rhs as std.calendar.MonthDay ) precedence 10 as Boolean
 	return ( lhs.month( ).number( ) * 256 + lhs.day( ).number( ) ) > ( rhs.month( ).number( ) * 256 + rhs.day( ).number( ) )
 endoperator
 
-operator >=( lhs as std.calendar.MonthDay, rhs as std.calendar.MonthDay ) precedence 10 as Boolean
+operator >=( readonly lhs as std.calendar.MonthDay, readonly rhs as std.calendar.MonthDay ) precedence 10 as Boolean
 	return ( lhs.month( ).number( ) * 256 + lhs.day( ).number( ) ) >= ( rhs.month( ).number( ) * 256 + rhs.day( ).number( ) )
 endoperator
 
-operator =( lhs as std.calendar.MonthDayLast, rhs as std.calendar.MonthDayLast ) precedence 10 as Boolean
+operator =( readonly lhs as std.calendar.MonthDayLast, readonly rhs as std.calendar.MonthDayLast ) precedence 10 as Boolean
 	return lhs.month( ).number( ) = rhs.month( ).number( )
 endoperator
 
-operator <>( lhs as std.calendar.MonthDayLast, rhs as std.calendar.MonthDayLast ) precedence 10 as Boolean
+operator <>( readonly lhs as std.calendar.MonthDayLast, readonly rhs as std.calendar.MonthDayLast ) precedence 10 as Boolean
 	return lhs.month( ).number( ) <> rhs.month( ).number( )
 endoperator
 
-operator <( lhs as std.calendar.MonthDayLast, rhs as std.calendar.MonthDayLast ) precedence 10 as Boolean
+operator <( readonly lhs as std.calendar.MonthDayLast, readonly rhs as std.calendar.MonthDayLast ) precedence 10 as Boolean
 	return lhs.month( ).number( ) < rhs.month( ).number( )
 endoperator
 
-operator <=( lhs as std.calendar.MonthDayLast, rhs as std.calendar.MonthDayLast ) precedence 10 as Boolean
+operator <=( readonly lhs as std.calendar.MonthDayLast, readonly rhs as std.calendar.MonthDayLast ) precedence 10 as Boolean
 	return lhs.month( ).number( ) <= rhs.month( ).number( )
 endoperator
 
-operator >( lhs as std.calendar.MonthDayLast, rhs as std.calendar.MonthDayLast ) precedence 10 as Boolean
+operator >( readonly lhs as std.calendar.MonthDayLast, readonly rhs as std.calendar.MonthDayLast ) precedence 10 as Boolean
 	return lhs.month( ).number( ) > rhs.month( ).number( )
 endoperator
 
-operator >=( lhs as std.calendar.MonthDayLast, rhs as std.calendar.MonthDayLast ) precedence 10 as Boolean
+operator >=( readonly lhs as std.calendar.MonthDayLast, readonly rhs as std.calendar.MonthDayLast ) precedence 10 as Boolean
 	return lhs.month( ).number( ) >= rhs.month( ).number( )
 endoperator
 
-operator =( lhs as std.calendar.YearMonthDayLast, rhs as std.calendar.YearMonthDayLast ) precedence 10 as Boolean
+operator =( readonly lhs as std.calendar.YearMonthDayLast, readonly rhs as std.calendar.YearMonthDayLast ) precedence 10 as Boolean
 	return ( lhs.year( ).number( ) * 256 + lhs.month( ).number( ) ) = ( rhs.year( ).number( ) * 256 + rhs.month( ).number( ) )
 endoperator
 
-operator <>( lhs as std.calendar.YearMonthDayLast, rhs as std.calendar.YearMonthDayLast ) precedence 10 as Boolean
+operator <>( readonly lhs as std.calendar.YearMonthDayLast, readonly rhs as std.calendar.YearMonthDayLast ) precedence 10 as Boolean
 	return ( lhs.year( ).number( ) * 256 + lhs.month( ).number( ) ) <> ( rhs.year( ).number( ) * 256 + rhs.month( ).number( ) )
 endoperator
 
-operator <( lhs as std.calendar.YearMonthDayLast, rhs as std.calendar.YearMonthDayLast ) precedence 10 as Boolean
+operator <( readonly lhs as std.calendar.YearMonthDayLast, readonly rhs as std.calendar.YearMonthDayLast ) precedence 10 as Boolean
 	return ( lhs.year( ).number( ) * 256 + lhs.month( ).number( ) ) < ( rhs.year( ).number( ) * 256 + rhs.month( ).number( ) )
 endoperator
 
-operator <=( lhs as std.calendar.YearMonthDayLast, rhs as std.calendar.YearMonthDayLast ) precedence 10 as Boolean
+operator <=( readonly lhs as std.calendar.YearMonthDayLast, readonly rhs as std.calendar.YearMonthDayLast ) precedence 10 as Boolean
 	return ( lhs.year( ).number( ) * 256 + lhs.month( ).number( ) ) <= ( rhs.year( ).number( ) * 256 + rhs.month( ).number( ) )
 endoperator
 
-operator >( lhs as std.calendar.YearMonthDayLast, rhs as std.calendar.YearMonthDayLast ) precedence 10 as Boolean
+operator >( readonly lhs as std.calendar.YearMonthDayLast, readonly rhs as std.calendar.YearMonthDayLast ) precedence 10 as Boolean
 	return ( lhs.year( ).number( ) * 256 + lhs.month( ).number( ) ) > ( rhs.year( ).number( ) * 256 + rhs.month( ).number( ) )
 endoperator
 
-operator >=( lhs as std.calendar.YearMonthDayLast, rhs as std.calendar.YearMonthDayLast ) precedence 10 as Boolean
+operator >=( readonly lhs as std.calendar.YearMonthDayLast, readonly rhs as std.calendar.YearMonthDayLast ) precedence 10 as Boolean
 	return ( lhs.year( ).number( ) * 256 + lhs.month( ).number( ) ) >= ( rhs.year( ).number( ) * 256 + rhs.month( ).number( ) )
 endoperator
 
-operator =( lhs as std.calendar.Weekday, rhs as std.calendar.Weekday ) precedence 10 as Boolean
+operator =( readonly lhs as std.calendar.Weekday, readonly rhs as std.calendar.Weekday ) precedence 10 as Boolean
 	return lhs.number( ) = rhs.number( )
 endoperator
 
-operator <>( lhs as std.calendar.Weekday, rhs as std.calendar.Weekday ) precedence 10 as Boolean
+operator <>( readonly lhs as std.calendar.Weekday, readonly rhs as std.calendar.Weekday ) precedence 10 as Boolean
 	return not ( lhs = rhs )
 endoperator
 
-operator =( lhs as std.calendar.WeekdayIndexed, rhs as std.calendar.WeekdayIndexed ) precedence 10 as Boolean
+operator =( readonly lhs as std.calendar.WeekdayIndexed, readonly rhs as std.calendar.WeekdayIndexed ) precedence 10 as Boolean
 	return lhs.weekday( ) = rhs.weekday( ) and lhs.index( ) = rhs.index( )
 endoperator
 
-operator <>( lhs as std.calendar.WeekdayIndexed, rhs as std.calendar.WeekdayIndexed ) precedence 10 as Boolean
+operator <>( readonly lhs as std.calendar.WeekdayIndexed, readonly rhs as std.calendar.WeekdayIndexed ) precedence 10 as Boolean
 	return not ( lhs = rhs )
 endoperator
 
-operator =( lhs as std.calendar.WeekdayLast, rhs as std.calendar.WeekdayLast ) precedence 10 as Boolean
+operator =( readonly lhs as std.calendar.WeekdayLast, readonly rhs as std.calendar.WeekdayLast ) precedence 10 as Boolean
 	return lhs.weekday( ) = rhs.weekday( )
 endoperator
 
-operator <>( lhs as std.calendar.WeekdayLast, rhs as std.calendar.WeekdayLast ) precedence 10 as Boolean
+operator <>( readonly lhs as std.calendar.WeekdayLast, readonly rhs as std.calendar.WeekdayLast ) precedence 10 as Boolean
 	return not ( lhs = rhs )
 endoperator
 
-operator =( lhs as std.calendar.MonthWeekday, rhs as std.calendar.MonthWeekday ) precedence 10 as Boolean
+operator =( readonly lhs as std.calendar.MonthWeekday, readonly rhs as std.calendar.MonthWeekday ) precedence 10 as Boolean
 	return lhs.month( ) = rhs.month( ) and lhs.weekday( ) = rhs.weekday( )
 endoperator
 
-operator <>( lhs as std.calendar.MonthWeekday, rhs as std.calendar.MonthWeekday ) precedence 10 as Boolean
+operator <>( readonly lhs as std.calendar.MonthWeekday, readonly rhs as std.calendar.MonthWeekday ) precedence 10 as Boolean
 	return not ( lhs = rhs )
 endoperator
 
-operator =( lhs as std.calendar.MonthWeekdayLast, rhs as std.calendar.MonthWeekdayLast ) precedence 10 as Boolean
+operator =( readonly lhs as std.calendar.MonthWeekdayLast, readonly rhs as std.calendar.MonthWeekdayLast ) precedence 10 as Boolean
 	return lhs.month( ) = rhs.month( ) and lhs.weekday( ) = rhs.weekday( )
 endoperator
 
-operator <>( lhs as std.calendar.MonthWeekdayLast, rhs as std.calendar.MonthWeekdayLast ) precedence 10 as Boolean
+operator <>( readonly lhs as std.calendar.MonthWeekdayLast, readonly rhs as std.calendar.MonthWeekdayLast ) precedence 10 as Boolean
 	return not ( lhs = rhs )
 endoperator
 
-operator =( lhs as std.calendar.YearMonthWeekday, rhs as std.calendar.YearMonthWeekday ) precedence 10 as Boolean
+operator =( readonly lhs as std.calendar.YearMonthWeekday, readonly rhs as std.calendar.YearMonthWeekday ) precedence 10 as Boolean
 	return lhs.year( ) = rhs.year( ) and lhs.month( ) = rhs.month( ) and lhs.weekday( ) = rhs.weekday( )
 endoperator
 
-operator <>( lhs as std.calendar.YearMonthWeekday, rhs as std.calendar.YearMonthWeekday ) precedence 10 as Boolean
+operator <>( readonly lhs as std.calendar.YearMonthWeekday, readonly rhs as std.calendar.YearMonthWeekday ) precedence 10 as Boolean
 	return not ( lhs = rhs )
 endoperator
 
-operator =( lhs as std.calendar.YearMonthWeekdayLast, rhs as std.calendar.YearMonthWeekdayLast ) precedence 10 as Boolean
+operator =( readonly lhs as std.calendar.YearMonthWeekdayLast, readonly rhs as std.calendar.YearMonthWeekdayLast ) precedence 10 as Boolean
 	return lhs.year( ) = rhs.year( ) and lhs.month( ) = rhs.month( ) and lhs.weekday( ) = rhs.weekday( )
 endoperator
 
-operator <>( lhs as std.calendar.YearMonthWeekdayLast, rhs as std.calendar.YearMonthWeekdayLast ) precedence 10 as Boolean
+operator <>( readonly lhs as std.calendar.YearMonthWeekdayLast, readonly rhs as std.calendar.YearMonthWeekdayLast ) precedence 10 as Boolean
 	return not ( lhs = rhs )
 endoperator

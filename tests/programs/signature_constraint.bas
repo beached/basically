@@ -84,17 +84,17 @@ function Make( T as Type const, n as T.Element ) as T.Element
 endfunction
 
 function Main( ) as Int32
-	std.io.println( "{} {}", Start( Has ), Start( Int64 ) )
-	std.io.println( "{} {} {}", std.refl.valid( Zero( Has ) ), std.refl.valid( Zero( Point ) ), std.refl.valid( Zero( Int64[] ) ) )
-	std.io.println( "{} {}", Kind( Has( ), 1 as Int32 ), Kind( Point( ), 1 as Int32 ) )
-	std.io.println( "{} {}", Unit( Has( ) ), Unit( Point( ) ) )
+	std.io.dumpln( " ", Start( Has ), Start( Int64 ) )
+	std.io.dumpln( " ", std.refl.valid( Zero( Has ) ), std.refl.valid( Zero( Point ) ), std.refl.valid( Zero( Int64[] ) ) )
+	std.io.dumpln( " ", Kind( Has( ), 1i32 ), Kind( Point( ), 1i32 ) )
+	std.io.dumpln( " ", Unit( Has( ) ), Unit( Point( ) ) )
 	var p as Holder( of Point )
-	std.io.println( "{} {}", p.count, std.refl.valid( Holder( of Point )( 1, 2 ) ) )
+	std.io.dumpln( " ", p.count, std.refl.valid( Holder( of Point )( 1, 2 ) ) )
 	var h as Holder( of Has )
-	std.io.println( "{} {} {}", h.first( ), std.refl.valid( h.first( ) ), std.refl.valid( p.first( ) ) )
+	std.io.dumpln( " ", h.first( ), std.refl.valid( h.first( ) ), std.refl.valid( p.first( ) ) )
 	var m = Holder( of Has )( 1, 2 )
-	std.io.println( "{} {} {}", m.how, m.count, p.how )
-	std.io.println( "{} {}", Limit( Has, { 1, 2, 3 } ), -1 )
-	std.io.println( "{} {}", Make( Has, 6 ), Make( Point, "text" ) )
+	std.io.dumpln( " ", m.how, m.count, p.how )
+	std.io.dumpln( " ", Limit( Has, { 1, 2, 3 } ), -1 )
+	std.io.dumpln( " ", Make( Has, 6 ), Make( Point, "text" ) )
 	return 0
 endfunction

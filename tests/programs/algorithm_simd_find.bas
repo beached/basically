@@ -11,19 +11,19 @@ function Main( ) as Int32
 	for len = 0 to 71
 		var arr = UInt8[len]
 		for i = 0 to len
-			arr[i] = 1 as UInt8
+			arr[i] = 1u8
 		next
-		if algo.find( arr.view( ), 9 as UInt8 ).has_value( ) then
+		if algo.find( arr.view( ), 9u8 ).has_value( ) then
 			return 1
 		endif
 		if len > 0 then
 			for pos = 0 to len
-				arr[pos] = 9 as UInt8
-				var got = algo.find( arr.view( ), 9 as UInt8 )
+				arr[pos] = 9u8
+				var got = algo.find( arr.view( ), 9u8 )
 				if not got.has_value( ) or got.value( ) <> pos then
 					return 2
 				endif
-				arr[pos] = 1 as UInt8
+				arr[pos] = 1u8
 			next
 		endif
 	next
@@ -33,19 +33,19 @@ function Main( ) as Int32
 	for i = 0 to 100
 		bytes[i] = ( i % 10 ) as UInt8
 	next
-	bytes[37] = 77 as UInt8
-	bytes[73] = 77 as UInt8
-	if algo.find( bytes.view( 3, 94 ), 77 as UInt8 ).value( ) <> 34 then
+	bytes[37] = 77u8
+	bytes[73] = 77u8
+	if algo.find( bytes.view( 3, 94 ), 77u8 ).value( ) <> 34 then
 		return 3
 	endif
-	if algo.find( bytes.view( 3, 94 ), 77 as UInt8, 35 ).value( ) <> 70 then
+	if algo.find( bytes.view( 3, 94 ), 77u8, 35 ).value( ) <> 70 then
 		return 4
 	endif
 
 	' Byte[] and Char8[]
 	var raw = Byte[40]
-	raw[35] = ( 200 as UInt8 ) as Byte
-	if algo.find( raw.view( ), ( 200 as UInt8 ) as Byte ).value( ) <> 35 then
+	raw[35] = ( 200u8 ) as Byte
+	if algo.find( raw.view( ), ( 200u8 ) as Byte ).value( ) <> 35 then
 		return 5
 	endif
 	var chars = "abcdefghijklmnopqrstuvwxyz0123456789!@#".code_units( )
@@ -55,14 +55,14 @@ function Main( ) as Int32
 
 	' Int16, Int32, Int64, Float32, Float64
 	var i16 = Int16[50]
-	i16[41] = -321 as Int16
-	if algo.find( i16.view( ), -321 as Int16 ).value( ) <> 41 then
+	i16[41] = -321i16
+	if algo.find( i16.view( ), -321i16 ).value( ) <> 41 then
 		return 7
 	endif
 
 	var i32 = Int32[50]
-	i32[33] = 123456 as Int32
-	if algo.find( i32.view( ), 123456 as Int32 ).value( ) <> 33 then
+	i32[33] = 123456i32
+	if algo.find( i32.view( ), 123456i32 ).value( ) <> 33 then
 		return 8
 	endif
 
@@ -103,7 +103,7 @@ function Main( ) as Int32
 	if not algo.equal( a.view( ), b.view( ) ) or algo.mismatch( a.view( ), b.view( ) ).has_value( ) then
 		return 14
 	endif
-	b[65] = -1 as Int32
+	b[65] = -1i32
 	if algo.equal( a.view( ), b.view( ) ) or algo.mismatch( a.view( ), b.view( ) ).value( ) <> 65 then
 		return 15
 	endif
@@ -122,7 +122,7 @@ function Main( ) as Int32
 	if algo.adjacent_find( adj.view( ) ).has_value( ) then
 		return 18
 	endif
-	adj[39] = 38 as Int32
+	adj[39] = 38i32
 	if algo.adjacent_find( adj.view( ) ).value( ) <> 38 then
 		return 19
 	endif
@@ -132,11 +132,11 @@ function Main( ) as Int32
 	for i = 0 to 80
 		hay[i] = ( i % 29 ) as UInt8
 	next
-	hay[58] = 90 as UInt8
-	hay[59] = 91 as UInt8
-	hay[60] = 92 as UInt8
-	hay[61] = 93 as UInt8
-	var ndl = { 90 as UInt8, 91 as UInt8, 92 as UInt8, 93 as UInt8 } as UInt8[]
+	hay[58] = 90u8
+	hay[59] = 91u8
+	hay[60] = 92u8
+	hay[61] = 93u8
+	var ndl = { 90u8, 91u8, 92u8, 93u8 } as UInt8[]
 	if algo.search( hay.view( ), ndl.view( ) ).value( ) <> 58 then
 		return 20
 	endif
@@ -145,31 +145,31 @@ function Main( ) as Int32
 	for len = 0 to 71
 		var arr = UInt8[len]
 		for i = 0 to len
-			arr[i] = 1 as UInt8
+			arr[i] = 1u8
 		next
-		if algo.find_last( arr.view( ), 9 as UInt8 ).has_value( ) then
+		if algo.find_last( arr.view( ), 9u8 ).has_value( ) then
 			return 21
 		endif
 		if len > 0 then
-			arr[0] = 9 as UInt8
+			arr[0] = 9u8
 			for pos = 0 to len
-				arr[pos] = 9 as UInt8
-				var got = algo.find_last( arr.view( ), 9 as UInt8 )
+				arr[pos] = 9u8
+				var got = algo.find_last( arr.view( ), 9u8 )
 				if not got.has_value( ) or got.value( ) <> pos then
 					return 22
 				endif
 				if pos > 0 then
-					arr[pos] = 1 as UInt8
+					arr[pos] = 1u8
 				endif
 			next
 		endif
 	next
 
 	' find_end across vector boundaries (multiple occurrences)
-	hay[5] = 90 as UInt8
-	hay[6] = 91 as UInt8
-	hay[7] = 92 as UInt8
-	hay[8] = 93 as UInt8
+	hay[5] = 90u8
+	hay[6] = 91u8
+	hay[7] = 92u8
+	hay[8] = 93u8
 	if algo.find_end( hay.view( ), ndl.view( ) ).value( ) <> 58 then
 		return 23
 	endif
@@ -180,23 +180,23 @@ function Main( ) as Int32
 	' find_first_of across vector boundaries (UInt8 and Int32)
 	var ffo_u8 = UInt8[75]
 	for i = 0 to 75
-		ffo_u8[i] = 1 as UInt8
+		ffo_u8[i] = 1u8
 	next
-	ffo_u8[67] = 5 as UInt8
-	ffo_u8[42] = 7 as UInt8
-	if algo.find_first_of( ffo_u8.view( ), { 5 as UInt8, 7 as UInt8, 9 as UInt8 } as UInt8[] ).value( ) <> 42 then
+	ffo_u8[67] = 5u8
+	ffo_u8[42] = 7u8
+	if algo.find_first_of( ffo_u8.view( ), { 5u8, 7u8, 9u8 } as UInt8[] ).value( ) <> 42 then
 		return 25
 	endif
-	if algo.find_first_of( ffo_u8.view( ), { 5 as UInt8, 7 as UInt8, 9 as UInt8 } as UInt8[], 43 ).value( ) <> 67 then
+	if algo.find_first_of( ffo_u8.view( ), { 5u8, 7u8, 9u8 } as UInt8[], 43 ).value( ) <> 67 then
 		return 26
 	endif
 
 	var ffo_i32 = Int32[50]
 	for i = 0 to 50
-		ffo_i32[i] = 0 as Int32
+		ffo_i32[i] = 0i32
 	next
-	ffo_i32[37] = -42 as Int32
-	if algo.find_first_of( ffo_i32.view( ), { 11 as Int32, -42 as Int32, 99 as Int32 } as Int32[] ).value( ) <> 37 then
+	ffo_i32[37] = -42i32
+	if algo.find_first_of( ffo_i32.view( ), { 11i32, -42i32, 99i32 } as Int32[] ).value( ) <> 37 then
 		return 27
 	endif
 

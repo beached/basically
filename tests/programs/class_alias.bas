@@ -109,39 +109,39 @@ endfunction
 
 function Main( ) as Int32
 	var v = Counter.Value( 5 )
-	std.io.println( "{} {}", v, std.refl.typename( v ) )
+	std.io.dumpln( " ", v, std.refl.typename( v ) )
 	var c as Counter
 	var h as Counter.History
 	h.append( c.add( 2 ) )
 	h.append( c.add( 2 ) )
-	std.io.println( "{} {} {}", h[0], h[1], Counter.History( { 1, 2, 3 } ).size( ) )
+	std.io.dumpln( " ", h[0], h[1], Counter.History( { 1, 2, 3 } ).size( ) )
 
 	var t as Texts
 	t.push( "a" )
 	var e as Texts.Element
 	e = "a"
-	std.io.println( "{} {} {}", Stack.limit, t.copy( ).top( ), std.refl.typename( Texts.Element ) )
-	std.io.println( "{} {} {}", std.refl.typename( Stack( of Int64 ).Element ), std.refl.typename( e ), std.refl.typename( Stack( of Texts.Element ).Same ) )
+	std.io.dumpln( " ", Stack.limit, t.copy( ).top( ), std.refl.typename( Texts.Element ) )
+	std.io.dumpln( " ", std.refl.typename( Stack( of Int64 ).Element ), std.refl.typename( e ), std.refl.typename( Stack( of Texts.Element ).Same ) )
 	var n as Stack( of Int64 )
 	n.push( 5 )
-	std.io.println( "{} {}", Last( n, 7 ), Zero( Stack( of Int64 ) ) )
+	std.io.dumpln( " ", Last( n, 7 ), Zero( Stack( of Int64 ) ) )
 
 	var a = Ruler.Where( ).x
-	std.io.println( "{} {}", a, std.refl.typename( Ruler.Where.Axis ) )
-	std.io.println( "{} {}", HasElement( Texts ), HasElement( Point ) )
-	std.io.println( "{} {}", Mark( Clock ), std.refl.typename( Mark( Clock ) ) )
+	std.io.dumpln( " ", a, std.refl.typename( Ruler.Where.Axis ) )
+	std.io.dumpln( " ", HasElement( Texts ), HasElement( Point ) )
+	std.io.dumpln( " ", Mark( Clock ), std.refl.typename( Mark( Clock ) ) )
 
 	var zeros = Stack( of Int64 ).Element[3]
-	std.io.println( "{} {} {} {}", zeros[0], Stack( of Int64 ).Pair( )[1], Texts.Element( ).size( ), std.refl.typename( Stack( of Int64 ).Items ) )
+	std.io.dumpln( " ", zeros[0], Stack( of Int64 ).Pair( )[1], Texts.Element( ).size( ), std.refl.typename( Stack( of Int64 ).Items ) )
 	var small = 8 as Counter.Value
-	std.io.println( "{} {}", small, Stack( of Int64 ).Element( 30 ) )
+	std.io.dumpln( " ", small, Stack( of Int64 ).Element( 30 ) )
 	var add = function( x as Counter.Value ) as Counter.Value x + 1
-	std.io.println( "{} {}", add( 40 ), std.refl.typename( add( 1 ) ) )
+	std.io.dumpln( " ", add( 40 ), std.refl.typename( add( 1 ) ) )
 	var made as Clock.Rules.Marks
 	made.push( 6 )
 	var pair as Stack( of Int32 ).Pair
 	pair[1] = made.top( )
-	std.io.println( "{} {}", made.top( ), pair[1] )
+	std.io.dumpln( " ", made.top( ), pair[1] )
 	std.io.println( "{}", Longest( Clock ) )
 	return 0
 endfunction

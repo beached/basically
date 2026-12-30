@@ -1,6 +1,6 @@
 ' EXPECT: exit 0
 class Counter
-	var n = Int32( 0 )
+	var n = 0i32
 
 	function Add( x as Int32 )
 		Pre( self.n >= 0 )
@@ -28,7 +28,7 @@ function Reset( x as Int32 mutable ) as Int32
 endfunction
 
 function Main( ) as Int32
-	var x = Int32( 0 )
+	var x = 0i32
 	var r = Reset( x )
 	if r <> 1 or x <> 2 then
 		return 1

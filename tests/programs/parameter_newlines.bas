@@ -117,40 +117,40 @@ function Main( ) as Int32
 	if Empty( ) <> 7 then
 		return 1
 	endif
-	if AddWithDefaults( Int32( 5 ) ) <> 35 then
+	if AddWithDefaults( 5i32 ) <> 35 then
 		return 2
 	endif
-	if AddWithDefaults( Int32( 1 ), Int32( 2 ), Int32( 3 ) ) <> 6 then
+	if AddWithDefaults( 1i32, 2i32, 3i32 ) <> 6 then
 		return 3
 	endif
-	var acc = Int32( 4 )
-	LeadingComma( Int32( 6 ), acc )
+	var acc = 4i32
+	LeadingComma( 6i32, acc )
 	if acc <> 10 then
 		return 4
 	endif
-	if SumPack( Int32( 1 ), Int32( 2 ), Int32( 3 ), Int32( 4 ) ) <> 10 then
+	if SumPack( 1i32, 2i32, 3i32, 4i32 ) <> 10 then
 		return 5
 	endif
 	if MakeZero( Int32 ) <> 0 then
 		return 6
 	endif
-	if Pick( Int32( 9 ), "hi" ) <> 9 then
+	if Pick( 9i32, "hi" ) <> 9 then
 		return 7
 	endif
-	if DoubleSum( Int32( 3 ), Int32( 4 ) ) <> 14 then
+	if DoubleSum( 3i32, 4i32 ) <> 14 then
 		return 8
 	endif
-	var p = Pair( of Int32, String )( Int32( 5 ), "ok" )
-	if p.Combine( Int32( 3 ) ) <> 8 then
+	var p = Pair( of Int32, String )( 5i32, "ok" )
+	if p.Combine( 3i32 ) <> 8 then
 		return 9
 	endif
-	if p( Int32( 4 ) ) <> 20 then
+	if p( 4i32 ) <> 20 then
 		return 10
 	endif
-	if ( Int32( 2 ) ADD_PAIR Int32( 3 ) ) <> 5 then
+	if ( 2i32 ADD_PAIR 3i32 ) <> 5 then
 		return 11
 	endif
-	if SafeMax( Int32( 3 ), Int32( 8 ) ) <> 8 then
+	if SafeMax( 3i32, 8i32 ) <> 8 then
 		return 12
 	endif
 
@@ -158,7 +158,7 @@ function Main( ) as Int32
 		x as Int32,
 		y as Int32
 	) x * y
-	if one_line( Int32( 3 ), Int32( 4 ) ) <> 12 then
+	if one_line( 3i32, 4i32 ) <> 12 then
 		return 13
 	endif
 
@@ -168,7 +168,7 @@ function Main( ) as Int32
 	) as Int32
 		return x - y
 	endfunction
-	if multi_line( Int32( 10 ), Int32( 3 ) ) <> 7 then
+	if multi_line( 10i32, 3i32 ) <> 7 then
 		return 14
 	endif
 
@@ -203,8 +203,8 @@ function Main( ) as Int32
 			1
 		],
 		(
-			Int32( 2 ) +
-			Int32( 3 )
+			2i32 +
+			3i32
 		)
 	)
 	if call_result <> 17 then
@@ -218,7 +218,7 @@ function Main( ) as Int32
 		function( x as Int32 ) as Int32
 			return x + 1
 		endfunction,
-		Int32( 41 )
+		41i32
 	)
 	if applied_multi <> 42 then
 		return 17
@@ -226,7 +226,7 @@ function Main( ) as Int32
 
 	var applied_single = apply_fn(
 		function( x as Int32 ) x * 2,
-		Int32( 21 )
+		21i32
 	)
 	if applied_single <> 42 then
 		return 18

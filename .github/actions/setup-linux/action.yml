@@ -42,6 +42,7 @@ runs:
           git \
           gdb \
           "clang-${v}" \
+          "libclang-rt-${v}-dev" \
           "llvm-${v}-dev" \
           "llvm-${v}-runtime" \
           zlib1g-dev \

@@ -108,7 +108,7 @@ function Letter( ) as Char8
 endfunction
 
 function Half( ) as Float32
-	return 2.5 as Float32
+	return 2.5fp32
 endfunction
 
 ' An error caught inside is fine
@@ -148,34 +148,34 @@ endfunction
 
 function Main( ) as Int32
 	const local = Fib( 10 ) * 2
-	std.io.println( "{} {} {} {}", fib, line, big, local )
+	std.io.dumpln( " ", fib, line, big, local )
 	if big then
 		std.io.println( "decided" )
 	endif
-	std.io.println( "{} {} {}", squares, squares.size( ), std.refl.typename( squares ) )
+	std.io.dumpln( " ", squares, squares.size( ), std.refl.typename( squares ) )
 	std.io.println( p )
-	std.io.println( "{} {} {}", shape.corners.size( ), shape.origin.name, shape.Secret( ) )
+	std.io.dumpln( " ", shape.corners.size( ), shape.origin.name, shape.Secret( ) )
 	var copy = shape
 	copy.corners[0].name = "changed"
-	std.io.println( "{} {}", copy.corners[0].name, shape.corners[0].name )
+	std.io.dumpln( " ", copy.corners[0].name, shape.corners[0].name )
 	var g as Grid
 	var local_cells as Int64[const five]
-	std.io.println( "{} {}", g.cells.size( ), local_cells.size( ) )
+	std.io.dumpln( " ", g.cells.size( ), local_cells.size( ) )
 	const negative = Negative( )
 	const small = Small( )
 	const letter = Letter( )
 	const half = Half( )
 	const code = 65 + 0 * negative
-	std.io.println( "{} {} {} {} {} {}", negative, small, code, letter as UInt8, half, half - 3.0 as Float32 )
+	std.io.dumpln( " ", negative, small, code, letter as UInt8, half, half - 3.0fp32 )
 	var three = 3
-	std.io.println( "{} {}", Scale( 5, 2 ), Scale( three, 2 ) )
+	std.io.dumpln( " ", Scale( 5, 2 ), Scale( three, 2 ) )
 	std.io.println( Describe( "lit" ) )
 	var s = "var"
 	std.io.println( Describe( s ) )
 	const n = 4
 	std.io.println( Describe( "n is " + n as String ) )
-	std.io.println( "{} {} {} {}", std.refl.evaluate( Square( 12 ) ), std.refl.can_evaluate( Square( 2 ) ), std.refl.can_evaluate( Square( three ) ), std.refl.can_evaluate( Noisy( ) ) )
+	std.io.dumpln( " ", std.refl.evaluate( Square( 12 ) ), std.refl.can_evaluate( Square( 2 ) ), std.refl.can_evaluate( Square( three ) ), std.refl.can_evaluate( Noisy( ) ) )
 	const caught = Caught( )
-	std.io.println( "{} {}", caught, std.refl.can_evaluate( caught ) )
+	std.io.dumpln( " ", caught, std.refl.can_evaluate( caught ) )
 	return 0
 endfunction

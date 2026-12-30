@@ -45,10 +45,10 @@ endfunction
 
 function Main( )
 	var c = Counter( )
-	std.io.println( "{} {} {} {}", twice( 4 ), c[1], c + c, one( 5 ) )
+	std.io.dumpln( " ", twice( 4 ), c[1], c + c, one( 5 ) )
 	var square = function( x as Int64 ) x * x
 	var d = std.optimization.noinline( Counter( ) )
-	std.io.println( "{} {} {} {}", std.optimization.noinline( thrice( 5 ) ), opt.noinline( d.get( ) ),
+	std.io.dumpln( " ", std.optimization.noinline( thrice( 5 ) ), opt.noinline( d.get( ) ),
 	                std.optimization.noinline( square( 6 ) ), std.optimization.noinline( one( 2 ) ) )
 	_ = std.optimization.noinline( thrice( 1 ) )
 endfunction

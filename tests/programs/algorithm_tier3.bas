@@ -6,7 +6,7 @@ import std.algorithm
 alias algo = std.algorithm
 
 class MoveEntry
-	var key = 0 as Int64
+	var key = 0i64
 	private var h as Handle
 
 	function MoveEntry( )
@@ -22,7 +22,7 @@ function Main( ) as Int32
 	' next_permutation and prev_permutation
 	' ------------------------------------------------------------------------
 	var p = { 1, 2, 3 } as Int64[]
-	var count = 1 as Int64
+	var count = 1i64
 	while algo.next_permutation( p )
 		count = count + 1
 	wend
@@ -33,7 +33,7 @@ function Main( ) as Int32
 
 	' Duplicates: {1, 1, 2} has 3 distinct permutations
 	var pd = { 1, 1, 2 } as Int64[]
-	var dcount = 1 as Int64
+	var dcount = 1i64
 	while algo.next_permutation( pd.mutable_view( ) )
 		dcount = dcount + 1
 	wend
@@ -43,7 +43,7 @@ function Main( ) as Int32
 
 	' prev_permutation from {3, 2, 1}
 	var pr = { 3, 2, 1 } as Int64[]
-	var rcount = 1 as Int64
+	var rcount = 1i64
 	while algo.prev_permutation( pr )
 		rcount = rcount + 1
 	wend

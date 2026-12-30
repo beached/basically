@@ -29,7 +29,7 @@ endclass
 
 function Describe( of T )( _ as T )
 	const text = T.label + "!"
-	std.io.println( "{} {} {} {}", T.sides, T.label, Shape( of T )( ).sides( ), text )
+	std.io.dumpln( " ", T.sides, T.label, Shape( of T )( ).sides( ), text )
 endfunction
 
 function HasSides( of T )( _ as T ) as Boolean
@@ -40,6 +40,6 @@ function Main( ) as Int32
 	Describe( Circle( ) )
 	Describe( Square( ) )
 	Describe( Row( of Int64 )( ) )
-	std.io.println( "{} {}", HasSides( Square( ) ), HasSides( "text" ) )
+	std.io.dumpln( " ", HasSides( Square( ) ), HasSides( "text" ) )
 	return 0
 endfunction

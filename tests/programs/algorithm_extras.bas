@@ -79,11 +79,11 @@ function Main( ) as Int32
 	' fold_right (non-commutative op distinguishes left vs right fold)
 	var xs = { 1, 2, 3 } as Int64[]
 	' fold_right: 1 - (2 - (3 - 0)) = 2
-	var fr = algo.fold_right( xs, 0 as Int64, function( elem as Int64, acc as Int64 ) elem - acc )
+	var fr = algo.fold_right( xs, 0i64, function( elem as Int64, acc as Int64 ) elem - acc )
 	if fr <> 2 then
 		return 18
 	endif
-	if algo.fold_right( empty, 42 as Int64, function( elem as Int64, acc as Int64 ) elem + acc ) <> 42 then
+	if algo.fold_right( empty, 42i64, function( elem as Int64, acc as Int64 ) elem + acc ) <> 42 then
 		return 19
 	endif
 

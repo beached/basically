@@ -121,6 +121,9 @@ namespace daw::basically::check::detail {
 		if( not from or not to or from == to ) {
 			return false;
 		}
+		if( is_function_conversion( from, to ) ) {
+			return true;
+		}
 		if( auto *dst = class_of( to ); dst ) {
 			if( dst->decl->name == "std.Char8View" and ast::is_system( dst->decl->file ) and
 			    is_char8_view_source( from ) ) {
@@ -160,6 +163,10 @@ namespace daw::basically::check::detail {
 		}
 		if( not can_user_implicitly_convert( from, to ) ) {
 			return false;
+		}
+		if( is_function_conversion( from, to ) ) {
+			make_function_value( expr, to );
+			return true;
 		}
 		auto const line = expr->line;
 		auto const file = expr->file;
@@ -475,6 +482,9 @@ namespace daw::basically::check::detail {
 		                                        { "shr", Checked | Wrapped | Overflowing | Try, Count, Either },
 		                                        { "unsigned_abs", Plain, None, Signed },
 		                                        { "abs_diff", Plain, SameType, Either },
+		                                        { "add_carrying", Plain, AndCarry, Unsigned, true },
+		                                        { "sub_borrowing", Plain, AndCarry, Unsigned, true },
+		                                        { "mul_carrying", Plain, ThreeOfSameType, Unsigned, true },
 		                                        { "signum", Plain, None, Signed },
 		                                        { "is_positive", Plain, None, Signed },
 		                                        { "is_negative", Plain, None, Signed },
@@ -674,6 +684,35 @@ namespace daw::basically::check::detail {
 		fail_if( is_vector( t ) and not info->of_vectors,
 		         std::format( "{} needs a number, not the vector {}", m.method, type_name( t ) ) );
 		auto const n = m.params.size( );
+		fail_if( m.method == "mul_carrying" and t == prog.types.get( "UInt128" ),
+		         "mul_carrying needs an integer of at most 64 bits, as there is none twice as wide as UInt128" );
+		if( info->argument == IntegerArgument::AndCarry or info->argument == IntegerArgument::ThreeOfSameType ) {
+			std::size_t const takes = info->argument == IntegerArgument::AndCarry ? 2U : 3U;
+			fail_if( n != takes,
+			         std::format( "{}() of a {} takes {} arguments, not {}", m.method, type_name( t ), takes, n ) );
+			auto both = daw::vector<ASTNodeExpressionPtr>( );
+			both.push_back( std::move( m.object ) );
+			for( std::size_t i = 0; i < takes; ++i ) {
+				auto &p = m.params[i];
+				auto const wanted = i == 1U and info->argument == IntegerArgument::AndCarry ? prog.types.get( "Boolean" ) : t;
+				auto const given = check_expr( *p, wanted );
+				require_convertible( given, wanted, std::format( "Argument {} of {}()", i + 1U, m.method ) );
+				if( given != wanted or is_untyped_literal( *p ) ) {
+					auto const line = p->line;
+					auto const file = p->file;
+					p = daw::make_unique<ASTNodeExpressionConvert>(
+					  std::move( p ), daw::make_unique<ASTNodeExpressionTypeName>( wanted->display_name( ) ) );
+					p->line = line;
+					p->file = file;
+				}
+				both.push_back( std::move( p ) );
+			}
+			m.params = daw::vector<ASTNodeExpressionPtr>( );
+			m.object_call = daw::make_unique<ASTNodeExpressionFunctionCall>( "__integer_" + m.method, std::move( both ) );
+			m.object_call->line = m.line;
+			m.object_call->file = m.file;
+			return check_expr( *m.object_call, nullptr );
+		}
 		bool const takes_one = info->argument != IntegerArgument::None;
 		fail_if( n != ( takes_one ? 1U : 0U ),
 		         std::format( "{}() of a {} takes {}, not {}", m.method, type_name( t ),
@@ -759,8 +798,8 @@ namespace daw::basically::check::detail {
 		auto what = [&]( std::string_view arg ) {
 			return std::format( "The {} of {}()", arg, m.method );
 		};
-		auto check_element = [&]( ASTNodeExpression &e ) {
-			require_convertible( check_expr( e, element ), element, what( "value" ) );
+		auto check_element = [&]( ASTNodeExpressionPtr &e ) {
+			require_convertible( check_function_value( e, element ), element, what( "value" ) );
 		};
 		switch( info->method ) {
 		case ArrayMethod::Size:
@@ -791,14 +830,14 @@ namespace daw::basically::check::detail {
 		switch( info->method ) {
 		case ArrayMethod::Append:
 		case ArrayMethod::Fill:
-			check_element( *m.params[0] );
+			check_element( m.params[0] );
 			return nullptr;
 		case ArrayMethod::AppendAll:
 			require_convertible( check_expr( *m.params[0], t ), t, what( "values" ) );
 			return nullptr;
 		case ArrayMethod::Insert:
 			check_int64( *m.params[0], what( "index" ) );
-			check_element( *m.params[1] );
+			check_element( m.params[1] );
 			return nullptr;
 		case ArrayMethod::Remove:
 			check_int64( *m.params[0], what( "index" ) );
@@ -924,6 +963,10 @@ namespace daw::basically::check::detail {
 			                   "function",
 			                   p->pack, p->pack ) );
 		}
+		if( dynamic_cast<ASTNodeExpressionPackExpand *>( &e ) ) {
+			// Copying a function with a pack for a call replaces its own
+			fail( "...expression expands a pack, but this function has none" );
+		}
 		if( auto *p = dynamic_cast<ASTNodeExpressionBracketed *>( &e ); p ) {
 			return check_expr( *p->expression, hint );
 		}
@@ -932,7 +975,9 @@ namespace daw::basically::check::detail {
 			hint = lane_type( hint );
 			auto const raw = p->raw_value( );
 			auto t = TypePtr( );
-			if( p->explicit_unsigned ) {
+			if( auto const name = suffix_type_name( p->suffix ); not name.empty( ) ) {
+				t = prog.types.get( std::string( name ) );
+			} else if( p->suffix == NumericSuffix::U ) {
 				if( hint and is_integer( hint ) and
 				    get_type_info( hint ).kind == TypeKind::UnsignedInteger ) {
 					t = hint;
@@ -953,7 +998,10 @@ namespace daw::basically::check::detail {
 			         std::format( "The literal does not fit in {}", type_name( t ) ) );
 			return t;
 		}
-		if( dynamic_cast<ASTNodeExpressionValueFloat *>( &e ) ) {
+		if( auto const *p = dynamic_cast<ASTNodeExpressionValueFloat *>( &e ); p ) {
+			if( auto const name = suffix_type_name( p->suffix ); not name.empty( ) ) {
+				return prog.types.get( std::string( name ) );
+			}
 			hint = lane_type( hint );
 			return hint and is_float( hint ) ? hint : prog.types.get( "Float64" );
 		}
@@ -1001,6 +1049,7 @@ namespace daw::basically::check::detail {
 				if( auto *m = find_member( *ci, name ); m ) {
 					ensure_members( *ci );
 					p->declaration = m;
+					members_used[ctx->function].insert( m );
 					check_union_access( *ci, e, name );
 					return m->checked_type;
 				}
@@ -1158,6 +1207,9 @@ namespace daw::basically::check::detail {
 				                           p->member ) );
 			}
 			p->declaration = m;
+			if( ctx ) {
+				members_used[ctx->function].insert( m );
+			}
 			check_union_access( *ci, e, p->member );
 			return m->checked_type;
 		}

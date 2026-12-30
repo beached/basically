@@ -32,7 +32,7 @@ class Optional( of T )
 		Post( not has_value( ) )
 	endfunction
 
-	function Optional( value as T )
+	function Optional( readonly value as T )
 		Post( has_value( ) )
 		held.value = value
 	endfunction
@@ -47,7 +47,7 @@ class Optional( of T )
 		return held.value
 	endfunction
 
-	function value_or( fallback as T ) as T where std.refl.copyable( T )
+	function value_or( readonly fallback as T ) as T where std.refl.copyable( T )
 		if held.full then
 			return held.value
 		endif
@@ -55,7 +55,7 @@ class Optional( of T )
 	endfunction
 
 	' A copy of the value.  With no value, throws error
-	function value_or_throw( error ) as T where std.refl.copyable( T )
+	function value_or_throw( readonly error ) as T where std.refl.copyable( T )
 		if not held.full then
 			throw error
 		endif
@@ -75,7 +75,7 @@ class Optional( of T )
 		held = __Maybe( of T )( )
 	endfunction
 
-	function __Same( other as Optional( of T ) ) as Boolean
+	function __Same( readonly other as Optional( of T ) ) as Boolean
 		if held.full and other.held.full then
 			return held.value = other.held.value
 		endif
@@ -91,11 +91,11 @@ class Optional( of T )
 endclass
 
 ' Two are equal when both have equal values, or neither has one
-operator =( of T )( lhs as Optional( of T ), rhs as Optional( of T ) ) precedence 10 as Boolean where std.refl.valid( std.refl.value( T ) = std.refl.value( T ) )
+operator =( of T )( lhs as Optional( of T ), readonly rhs as Optional( of T ) ) precedence 10 as Boolean where std.refl.valid( std.refl.value( T ) = std.refl.value( T ) )
 	return lhs.__Same( rhs )
 endoperator
 
-operator <>( of T )( lhs as Optional( of T ), rhs as Optional( of T ) ) precedence 10 as Boolean where std.refl.valid( std.refl.value( T ) = std.refl.value( T ) )
+operator <>( of T )( lhs as Optional( of T ), readonly rhs as Optional( of T ) ) precedence 10 as Boolean where std.refl.valid( std.refl.value( T ) = std.refl.value( T ) )
 	return not lhs.__Same( rhs )
 endoperator
 
@@ -194,7 +194,7 @@ class MutableView( of T )
 		return __ViewAt( self, index )
 	endoperator
 
-	operator []=( index as Int64, value as __Element )
+	operator []=( index as Int64, readonly value as __Element )
 		Pre( index >= 0 and index < __count, "view index out of range" )
 		__ViewSet( self, index, value )
 	endoperator
@@ -234,7 +234,29 @@ class MutableView( of T )
 	endfunction
 endclass
 
+' What a std.Function holds: the callable, on the heap
+class __Held( of T )
+	var boxed as __Boxed( of T )
+
+	function __Held( readonly value as T )
+		boxed.value = value
+	endfunction
+endclass
+
 namespace std
+	' Any callable of one signature: std.Function( of function( Int64 ) as Int64 ).
+	' The compiler adds an alternative for each type of callable made into one, and
+	' an operator () that calls the one it holds
+	variant Function( of Signature )
+		__empty
+		__shape as __Boxed( of Int8 )
+
+		' Whether it has a callable to call
+		function has_value( ) as Boolean
+			return not ( self is std.Function( of Signature ).__empty )
+		endfunction
+	endvariant
+
 	' A T, or nothing, as Optional is.  The value is on the heap, so a class can have a
 	' Box of itself, and one with no value is only a pointer
 	class Box( of T )
@@ -246,7 +268,7 @@ namespace std
 			Post( not has_value( ) )
 		endfunction
 
-		function Box( value as T )
+		function Box( readonly value as T )
 			Post( has_value( ) )
 			held.value = value
 		endfunction
@@ -261,7 +283,7 @@ namespace std
 			return held.value
 		endfunction
 
-		function value_or( fallback as T ) as T where std.refl.copyable( T )
+		function value_or( readonly fallback as T ) as T where std.refl.copyable( T )
 			if __HasBoxed( held ) then
 				return held.value
 			endif
@@ -281,7 +303,7 @@ namespace std
 			held = __Boxed( of T )( )
 		endfunction
 
-		function __Same( other as std.Box( of T ) ) as Boolean
+		function __Same( readonly other as std.Box( of T ) ) as Boolean
 			if __HasBoxed( held ) and __HasBoxed( other.held ) then
 				return held.value = other.held.value
 			endif
@@ -298,10 +320,10 @@ namespace std
 endnamespace
 
 ' Two are equal when both have equal values, or neither has one
-operator =( of T )( lhs as std.Box( of T ), rhs as std.Box( of T ) ) precedence 10 as Boolean where std.refl.valid( std.refl.value( T ) = std.refl.value( T ) )
+operator =( of T )( lhs as std.Box( of T ), readonly rhs as std.Box( of T ) ) precedence 10 as Boolean where std.refl.valid( std.refl.value( T ) = std.refl.value( T ) )
 	return lhs.__Same( rhs )
 endoperator
 
-operator <>( of T )( lhs as std.Box( of T ), rhs as std.Box( of T ) ) precedence 10 as Boolean where std.refl.valid( std.refl.value( T ) = std.refl.value( T ) )
+operator <>( of T )( lhs as std.Box( of T ), readonly rhs as std.Box( of T ) ) precedence 10 as Boolean where std.refl.valid( std.refl.value( T ) = std.refl.value( T ) )
 	return not lhs.__Same( rhs )
 endoperator

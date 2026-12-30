@@ -32,6 +32,7 @@
 
 #include <iostream>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 
@@ -56,6 +57,12 @@ namespace {
 		     "                      is -fno-verbose-asm\n"
 		     "  --emit-llvm         writes LLVM IR, source.ll\n"
 		     "  --ast               prints the syntax tree as JSON\n"
+		     "  -MD                 also writes the files the output is made from, as\n"
+		     "                      a makefile rule, for make and ninja.  It is put\n"
+		     "                      beside the output, with the extension .d\n"
+		     "  -MF file            with -MD, the file to write the rule to\n"
+		     "  -MT name            with -MD, the target of the rule; the default is\n"
+		     "                      the output\n"
 		     "Code generation:\n"
 		     "  -g                  debug information, to run the program in a\n"
 		     "                      debugger such as gdb or lldb.  For a program\n"
@@ -66,6 +73,19 @@ namespace {
 		     "  -O0 -O1 -O2 -O3 -Os -Oz\n"
 		     "                      how much to optimize; the default is -O0\n"
 		     "  -fno-inline         prevents inlining of user functions\n"
+		     "  -fstack-clash-protection, -fno-stack-clash-protection\n"
+		     "                      whether a function with a large frame touches each\n"
+		     "                      page of it, so that running out of stack cannot\n"
+		     "                      write past the guard page into other memory; the\n"
+		     "                      default is to\n"
+		     "  -fstack-protector-strong, -fno-stack-protector\n"
+		     "                      whether a function with local arrays checks on\n"
+		     "                      return that its return address was not written\n"
+		     "                      over; the default is not to\n"
+		     "  -fhardened, -fno-hardened\n"
+		     "                      turns both of the above and --check-std-post on,\n"
+		     "                      or off.  The last option given for a check is the\n"
+		     "                      one used\n"
 		     "  -ftrapv, -fwrapv    whether integer arithmetic that overflows stops the\n"
 		     "                      program or wraps; the default is to stop it with\n"
 		     "                      -O0 and to wrap otherwise.  -fno-trapv is -fwrapv\n"
@@ -96,10 +116,17 @@ namespace {
 		     "                      is 10\n"
 		     "Libraries:\n"
 		     "  -I dir              also searches dir for libraries to import\n"
+		     "  --std-dir dir       reads the prelude and the std libraries from dir/prelude\n"
+		     "                      and dir/std, instead of those that come with the\n"
+		     "                      compiler\n"
 		     "  --embed-dir dir     also searches dir for std.compile.read_file\n"
 		     "  --embed-no-absolute rejects absolute paths in std.compile.read_file\n"
 		     "Linking:\n"
-		     "  --linker=program    links with program; the default is cc\n"
+		     "  --linker=program    links with program; the default is cc, or clang with\n"
+		     "                      --sanitize\n"
+		     "  --sanitize=address|thread\n"
+		     "                      checks the program as it runs with AddressSanitizer\n"
+		     "                      or ThreadSanitizer\n"
 		     "  -L dir              also searches dir for LIB libraries\n"
 		     "  -l name             also links with a library\n"
 		     "  -Wl,args, -Xlinker arg\n"
@@ -111,6 +138,64 @@ namespace {
 		     "  --allow-reserved    lets the program use the names starting with __\n"
 		     "                      that the prelude uses, to test them\n";
 		return 2;
+	}
+
+	/// A path as it is written in a makefile rule
+	[[nodiscard]] std::string make_escaped( std::string_view path ) {
+		auto result = std::string( );
+		for( auto const c : path ) {
+			if( c == ' ' or c == '#' ) {
+				result += '\\';
+			} else if( c == '$' ) {
+				result += '$';
+			}
+			result += c;
+		}
+		return result;
+	}
+
+	/// The files that what is compiled is made from, other than those that are
+	/// part of the compiler.  A directory of source files is one too, so that a
+	/// file added to it is noticed
+	[[nodiscard]] std::vector<std::string> dependencies_of( daw::basically::sources const &files,
+	                                                        daw::basically::check::program const &program ) {
+		auto result = std::vector<std::string>( );
+		for( auto const &unit : files.units ) {
+			if( unit.is_system ) {
+				continue;
+			}
+			if( auto error = std::error_code( ); std::filesystem::is_directory( unit.path, error ) ) {
+				result.push_back( unit.path );
+			}
+			for( auto const file : unit.files ) {
+				result.push_back( files.file( file ).path );
+			}
+		}
+		for( auto const &embedded : program.embedded_files ) {
+			result.push_back( embedded.path );
+		}
+		// A file can be embedded more than once
+		auto seen = std::set<std::string>( );
+		std::erase_if( result, [&]( std::string const &path ) {
+			return not seen.insert( path ).second;
+		} );
+		return result;
+	}
+
+	[[nodiscard]] bool write_dependencies( std::string const &depfile, std::string_view target,
+	                                       std::vector<std::string> const &dependencies ) {
+		auto out = std::ofstream( depfile, std::ios::binary | std::ios::trunc );
+		out << make_escaped( target ) << ':';
+		for( auto const &dependency : dependencies ) {
+			out << " \\\n  " << make_escaped( dependency );
+		}
+		out << '\n';
+		out.close( );
+		if( not out ) {
+			std::cerr << "basically: error: cannot write " << depfile << '\n';
+			return false;
+		}
+		return true;
 	}
 
 	/// The default output file: the source's name without its directory or
@@ -217,6 +302,9 @@ int main( int argc, char **argv ) {
 	bool ir = false;
 	bool emit_header = false;
 	std::string header_output{ };
+	bool write_depfile = false;
+	std::string depfile{ };
+	std::string dep_target{ };
 	auto options = daw::basically::compile::emit_options( );
 	auto compile_options = daw::basically::compile::compile_options( );
 	// Decided by the optimization level when no option says
@@ -226,6 +314,7 @@ int main( int argc, char **argv ) {
 	char const *path = nullptr;
 	auto import_dirs = std::vector<std::string>( );
 	auto embed_dirs = std::vector<std::string>( );
+	auto std_dir = std::string( );
 	bool embed_no_absolute = false;
 	auto value = []( std::string_view arg, std::string_view prefix ) {
 		return std::string( arg.substr( prefix.size( ) ) );
@@ -250,6 +339,12 @@ int main( int argc, char **argv ) {
 		} else if( arg.starts_with( "--emit-header=" ) ) {
 			emit_header = true;
 			header_output = value( arg, "--emit-header=" );
+		} else if( arg == "-MD" ) {
+			write_depfile = true;
+		} else if( arg == "-MF" and n + 1 < argc ) {
+			depfile = argv[++n];
+		} else if( arg == "-MT" and n + 1 < argc ) {
+			dep_target = argv[++n];
 		} else if( arg == "-c" ) {
 			object = true;
 		} else if( arg == "-S" ) {
@@ -281,6 +376,22 @@ int main( int argc, char **argv ) {
 			options.verbose_asm = true;
 		} else if( arg == "-fno-verbose-asm" ) {
 			options.verbose_asm = false;
+		} else if( arg == "-fstack-clash-protection" ) {
+			options.stack_probes = true;
+		} else if( arg == "-fno-stack-clash-protection" ) {
+			options.stack_probes = false;
+		} else if( arg == "-fstack-protector-strong" ) {
+			options.stack_protector = true;
+		} else if( arg == "-fno-stack-protector" ) {
+			options.stack_protector = false;
+		} else if( arg == "-fhardened" ) {
+			options.stack_probes = true;
+			options.stack_protector = true;
+			check_std_post = true;
+		} else if( arg == "-fno-hardened" ) {
+			options.stack_probes = false;
+			options.stack_protector = false;
+			check_std_post = false;
 		} else if( arg == "-fno-inline" ) {
 			compile_options.no_inline = true;
 		} else if( arg == "-ftrapv" ) {
@@ -327,6 +438,14 @@ int main( int argc, char **argv ) {
 				return 2;
 			}
 			const_eval_limit = std::chrono::seconds( limit );
+		} else if( arg == "--sanitize=address" or arg == "--sanitize=thread" ) {
+			using daw::basically::compile::Sanitizer;
+			auto const wanted = arg.ends_with( "address" ) ? Sanitizer::Address : Sanitizer::Thread;
+			if( options.sanitize != Sanitizer::None and options.sanitize != wanted ) {
+				std::cerr << "basically: error: --sanitize=address and --sanitize=thread cannot be used together\n";
+				return 2;
+			}
+			options.sanitize = wanted;
 		} else if( arg.starts_with( "--linker=" ) ) {
 			options.linker = value( arg, "--linker=" );
 		} else if( arg == "-L" and n + 1 < argc ) {
@@ -337,6 +456,10 @@ int main( int argc, char **argv ) {
 			import_dirs.emplace_back( argv[++n] );
 		} else if( arg.starts_with( "-I" ) and arg.size( ) > 2 ) {
 			import_dirs.push_back( value( arg, "-I" ) );
+		} else if( arg == "--std-dir" and n + 1 < argc ) {
+			std_dir = argv[++n];
+		} else if( arg.starts_with( "--std-dir=" ) ) {
+			std_dir = value( arg, "--std-dir=" );
 		} else if( arg == "--embed-dir" and n + 1 < argc ) {
 			embed_dirs.emplace_back( argv[++n] );
 		} else if( arg.starts_with( "--embed-dir=" ) ) {
@@ -360,6 +483,14 @@ int main( int argc, char **argv ) {
 	if( path == nullptr ) {
 		return usage( );
 	}
+	if( options.shared_runtime and options.sanitize != daw::basically::compile::Sanitizer::None ) {
+		std::cerr << "basically: error: --shared-runtime cannot be used with --sanitize\n";
+		return 2;
+	}
+	if( not write_depfile and ( not depfile.empty( ) or not dep_target.empty( ) ) ) {
+		std::cerr << "basically: error: -MF and -MT need -MD\n";
+		return 2;
+	}
 	compile_options.trap_overflow = trap_overflow.value_or( options.optimize == OptimizeLevel::O0 );
 	compile_options.check_std_post = check_std_post.value_or( options.optimize == OptimizeLevel::O0 );
 	// As with clang, --emit-llvm writes IR whether or not -S or -c is given
@@ -379,14 +510,34 @@ int main( int argc, char **argv ) {
 			options.output += ".out";
 		}
 	}
+	if( write_depfile ) {
+		if( dep_target.empty( ) ) {
+			dep_target = options.output;
+		}
+		if( depfile.empty( ) ) {
+			if( options.output == "-" ) {
+				std::cerr << "basically: error: -MD needs -MF when the output is standard output\n";
+				return 2;
+			}
+			depfile = std::filesystem::path( options.output ).replace_extension( ".d" ).string( );
+		}
+	}
 	if( emit_header and header_output.empty( ) ) {
 		header_output = default_output( source_base, OutputKind::Executable ) + ".h";
+	}
+	auto const std_dir_has = [&]( char const *name ) {
+		return std::filesystem::is_directory( std::filesystem::path( std_dir ) / name, error_fs );
+	};
+	if( not std_dir.empty( ) and not( std_dir_has( "prelude" ) and std_dir_has( "std" ) ) ) {
+		std::cerr << "basically: error: --std-dir " << std_dir << " needs a prelude and a std directory\n";
+		return 2;
 	}
 	import_dirs.push_back( daw::basically::compile::installed_files( ).libraries );
 	auto files = daw::basically::sources( );
 
 	try {
-		daw::basically::load_sources( path, import_dirs, daw::basically::compile::installed_files( ).prelude, files );
+		auto const &installation = daw::basically::compile::installed_files( );
+		daw::basically::load_sources( path, import_dirs, installation.prelude, std_dir, files );
 		auto ast = daw::basically::parser::parse( files, allow_reserved );
 		if( show_ast ) {
 			std::cout << daw::basically::ast::to_json( ast ) << '\n';
@@ -432,6 +583,10 @@ int main( int argc, char **argv ) {
 		}
 		for( auto const &warning : program->warnings ) {
 			report( "warning", warning.message, warning.where, files );
+		}
+		if( write_depfile and
+		    not write_dependencies( depfile, dep_target, dependencies_of( files, *program ) ) ) {
+			return 1;
 		}
 		if( emit_header ) {
 			auto const header = daw::basically::compile::emit_c_header( *program );

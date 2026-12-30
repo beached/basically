@@ -122,7 +122,7 @@ function Main( ) as Int32
 	std.io.println( h.add( 5 ) as String )
 	std.io.println( CountIf( { 1, 2, 3, 4, 6 }, IsEven( ) ) as String )
 	var fresh = Counter( )
-	std.io.println( "{} {}", UseTwice( fresh ), fresh.count )
+	std.io.dumpln( " ", UseTwice( fresh ), fresh.count )
 	' FUNCTION names as values: the call chooses the overload
 	std.io.println( Apply( Square, 3 ) as String )
 	std.io.println( Apply( Square, 1.5 ) as String )
@@ -130,8 +130,8 @@ function Main( ) as Int32
 	std.io.println( Apply( Double, 5 ) as String )
 	Each( { 1, 2 }, Show )
 	var sq = Square
-	std.io.println( "{} {}", sq( 7 ), refl.typename( sq ) )
-	std.io.println( "{} {}", Callable( Square, 2 ), Callable( Square, "text" ) )
+	std.io.dumpln( " ", sq( 7 ), refl.typename( sq ) )
+	std.io.dumpln( " ", Callable( Square, 2 ), Callable( Square, "text" ) )
 	Finish( std.io.println )
 	return 0
 endfunction

@@ -11,6 +11,7 @@
   - [Bitsets](#bitsets)
   - [Hash Maps](#hash-maps)
   - [Algorithms](#algorithms)
+  - [Big Integers](#big-integers)
   - [Numbers from Text](#numbers-from-text)
   - [Numbers to Text and Decimal](#numbers-to-text-and-decimal)
   - [Files](#files)
@@ -22,11 +23,12 @@
 * The core is: the primitive types and their operations, `loop`/`break`/`if`/`return`/`try`/`throw` and calls, object lifetime and destructors, arrays and the heap memory they own, termination on bugs, and reflection.  `String` is written in the prelude on top of arrays.  Other control flow is lowered to the core
 * The compiler sees the whole program, so code in the prelude is inlined and optimized like any other code
 * Input and output, such as printing and files, are written in Basically in the prelude, using FFI
-* What is easier to get from C++ than to write in Basically, such as mapping files into memory, tasks, or time zones, is in a small runtime library, `basically_runtime`.  The prelude calls it with `lib`, so only programs that use it need it
+* Tasks, channels and signals are written in Basically too, over the threads of the operating system, so compiled programs need no C++ library
   * `take( value mutable )` moves a value out of a variable, member or element, leaving the default value of its type, e.g. an empty array or a null `Handle`.  `std.swap( a mutable, b mutable )` (also available as `swap( a, b )`) exchanges two values: if a class defines `function swap( other as T mutable )`, `std.swap` calls `a.swap( b )`; otherwise it moves their storage without copying, so it works for classes that cannot be copied and for elements of a `MutableView`
   * `std.make_dispatch_table( h0, h1, ... )` and `std.make_dispatch_table_with_default( fallback, h0, h1, ... )` build a local, non-escaping computed-goto (`indirectbr`) dispatch table from `macro(...) ... endmacro` lambdas, indexed by integer or contiguous `enum` (`0..N-1`) with optional forwarded arguments and per-handler dispatch in `while`/`loop` loops (see [Dispatch Tables](functions-and-operators.md#dispatch-tables))
   * `std.io.print( value )` writes the text of a value to standard output as it is, and `std.io.println( value )` follows it with a new line.  `std.io.println( )` writes just a new line.  They do not keep anything in a buffer, so nothing is lost if the program ends abruptly
   * With more than one argument, the first is a format: `std.io.print( format, ... )` writes `std.format( format, ... )`, and `std.io.println` the same with a new line (see [Formatting](#formatting)).  With one argument nothing is formatted, so printing text that has `{` in it prints it as it is
+  * `std.io.dump( sep, ...args )` writes the text of each of `args`, as `{}` gives it, with `sep`, a `String`, between them, and `std.io.dumpln` follows that with a new line.  `sep` is not a format.  `std.io.dumpln( ", ", 1, 2, 3 )` writes `1, 2, 3`.  With no `args`, nothing is written but `dumpln`'s new line
   * `std.io.print_error( text as String )` writes `text` and a new line to standard error.  `std.io.read_line( )` gives the next line of standard input; it reads one unit at a time, so it never takes more than the line
 
 ### Formatting
@@ -75,6 +77,36 @@ function Main( ) as Int32
 	return 0
 endfunction
 ```
+
+### Interpolated Strings
+`$"..."` is a `String` with expressions written where their text goes.  It is `std.format`, so `$"{name} is {age:>3}"` is `std.format( "{} is {:>3}", name, age )`
+
+```basic
+var name = "Ann"
+var total = 10.0
+var count = 4
+std.io.println( $"{name} averages {total / count as Float64:.3}" )
+std.io.println( $"{{braces}} and {{{count}}}" )      ' {braces} and {4}
+```
+
+* Each `{}` has an expression, any expression, including string literals and other `$"..."`, without escaping their quotes: `$"{ages["Ann"]}"`
+* A `:` that is not inside brackets or quotes ends the expression and starts its spec, as in [Formatting](#formatting).  Put an expression that uses an operator with a `:` in parentheses, e.g. `{(a : b):>8}`
+* `{{` and `}}` are `{` and `}`.  So a `{}` whose expression starts with a `{`, as an array literal does, needs a space: `{ {1, 2}[0] }`
+* The expressions are evaluated from left to right, once each
+* A `{}` and its spec are on one line, and cannot have a comment, as a `'` would hide the `}`.  Comments after the code, and a `'` in the text or in a string inside the braces, are as usual:
+
+  ```basic
+  std.io.println( $"{name}" )          ' fine
+  std.io.println( $"it's {name}" )     ' fine
+  std.io.println( $"{"it's"}" )        ' fine
+  std.io.println( $"{name ' who}" )    ' error: A {...} in $"..." cannot have a comment
+  ```
+* The spec is checked when compiling.  An empty `{}`, or a `}` on its own, is a compile error
+* `std.io.println( $"..." )` prints the result as it is, so a `{` in one of the values is not read as a format
+* `$` directly before a `"` always starts an interpolated string, so an `OPERATOR` cannot have a `$` in its name
+* There is no raw form of an interpolated string
+
+See [examples/interpolated_strings.bas](../examples/interpolated_strings.bas) for a whole program.
 
 ### Optional Values
 `Optional( of T )` holds a `T`, or nothing.  It is in the prelude, and an ordinary [generic class](compile-time-and-generics.md#generic-classes) to a program:
@@ -302,6 +334,33 @@ After `import std.algorithm`, `std.algorithm` provides generic sequence algorith
 * `minmax_element` and `equal_range` return `std.algorithm.IndexPair` (`first`, `second`).
 * `remove`, `remove_if`, `unique`, and `partition` return the new logical length / split index as `Int64`.
 
+### Big Integers
+After `import std.bigint`, `std.BigInt` is a signed integer of any size.  It is made from any integer type, and is used much like one:
+
+```basic
+import std.bigint
+
+function Main( )
+	var factorial = std.BigInt( 1 )
+	for n = 1 to 51
+		factorial *= n
+	next
+	std.io.println( "{}", factorial )     ' 50!, which has 65 digits
+endfunction
+```
+
+* `+ - * / %` and the comparisons work between `BigInt`s, and with any integer on either side.  `**`, `pow( e )` and `try_pow( e )` are powers, and `pow_mod( e, m )` is `( n ** e ) rem_euclid m` without making the whole power, where `e` is not negative and `m` is more than 0
+* `/` rounds toward zero, and `div_euclid` and `rem_euclid` so that the remainder is not negative.  Dividing by zero is a precondition violation, and nothing from the `try_` forms: `try_div`, `try_rem`, `try_div_euclid` and `try_rem_euclid`
+* `<<`, `>>`, `&`, `|`, `^` and `!` treat a negative number as two's complement with 1 bits without end, so `!n` is `-n - 1` and `>>` rounds down.  `count_ones( )` of a negative number and `count_trailing_zeros( )` of zero are precondition violations
+* `n.div_rem( d )` gives both `.quotient` and `.remainder`, those of `/` and `%`, from one division
+* `ilog2` and `try_ilog2` are as for integers, so `n.ilog2( ) + 1` is how many bits a number more than 0 has.  `is_power_of_two( )` is false below 1, and `next_power_of_two( )` is 1 there
+* `abs`, `abs_diff`, `signum`, `is_positive` and `is_negative` are as for integers, and there are `std.math.min`, `max`, `abs`, `gcd` and `lcm`
+* `n as Int64`, or another integer type, is a precondition violation when the number does not fit, and `n.try_to( Int64 )` is nothing
+* `n as String` and `{}` give it in base 10, and it is read with [`std.numeric.from_chars`](#your-own-number-types)
+* It can be a key of a `HashMap`
+
+Copies are separate numbers, and each one that is not zero is on the heap.  Its methods do not take constant time, so it is not for secrets such as private keys
+
 ### Numbers from Text
 `std.numeric.from_chars( text, value mutable, start = 0 ) as std.numeric.ParseResult` reads the number that starts at `start`, as C++'s `std::from_chars` does.  The type of `value`, any integer or floating point type, is the type of number that is read
 
@@ -338,6 +397,34 @@ endfunction
 
 `std.numeric.to_decimal( value ) as std.numeric.Decimal` returns the shortest correctly rounded decimal representation of a `Float64` or `Float32` as `(negative ? -1 : 1) * significand * 10**exponent` (with trailing zeros removed from `significand`), useful for JSON serializers and custom formatters.  `is_finite( )`, `is_infinite( )`, and `is_nan( )` inspect non-finite values.
 
+### Your Own Number Types
+A class can be read and written by `std.numeric.from_chars` and `to_chars` by having methods of its own:
+
+```basic
+function from_chars( units, start as Int64 = 0 ) as std.numeric.ParseResult
+function to_chars( units mutable, start as Int64 = 0 ) as std.numeric.FormatResult
+```
+
+* A method has to work both with and without `start`, so `std.numeric.from_chars( text, value )` and `std.numeric.from_chars( text, value, start )` work for every number type
+* It can take more parameters after `start`, which `from_chars` and `to_chars` pass on.  Arguments are by position, so giving one means giving `start` too
+* `units` is a `Char8[]`, a `Byte[]` or a view of one.  For a `String`, `start` and the result's `count` are in `Char`s as for the built-in types.  When the `String` is not all ASCII, the method is given only the text from `start` to the first `Char` of more than one code unit
+* A `from_chars` should only change its object when the result is `parsed`
+
+`std.BigInt`, from `import std.bigint`, does this.  It reads and writes base 10, and its `from_chars` takes a third parameter, `max_digits`, 100,000 unless given.  A longer number is `out_of_range`, as reading takes time that grows faster than the number of digits:
+
+```basic
+var n = std.BigInt( )
+var result = std.numeric.from_chars( text, n, 0, 1000000 )
+```
+
+For binary formats, `n.to_bytes_le( )` and `n.to_bytes_be( )` give the number in two's complement as a `Byte[]`, from the lowest byte or the highest, with as few bytes as hold it and its sign.  Zero is one byte.  `n.from_bytes_le( bytes )` and `n.from_bytes_be( bytes )` make `n` the number that bytes of any length hold; no bytes are zero:
+
+```basic
+var bytes = std.BigInt( -129 ).to_bytes_le( )    ' 7f ff
+var n = std.BigInt( )
+n.from_bytes_le( bytes )                         ' -129
+```
+
 ### Files
 Files are written in the prelude on C's `FILE *`, in the namespace `std.io`, e.g. `std.io.read_text( path )`, or `io.read_text( path )` after `alias io = std.io`.  A file is a `std.io.File` object, which closes it when it ends.  It holds a `Handle`, so it can be moved, e.g. returned or passed `mutable`, but not copied
 
@@ -350,6 +437,7 @@ Files are written in the prelude on C's `FILE *`, in the namespace `std.io`, e.g
 | `f.write( text )`, `f.write_line( text )`, `f.write_bytes( bytes )` | Write to the file |
 | `f.print( value )`, `f.println( value )`, `f.println( )` | Write the text of any value, as `std.io.print` and `std.io.println` do, but to the file |
 | `f.print( format, ... )`, `f.println( format, ... )` | Write `std.format( format, ... )` (see [Formatting](#formatting)).  A format known when compiling is checked then |
+| `f.dump( sep, ...args )`, `f.dumpln( sep, ...args )` | Write the texts of `args` with `sep` between them, as `std.io.dump` and `std.io.dumpln` do |
 | `f.flush( )`, `f.close( )`, `f.is_open( )` | Write what is buffered now; close it before it ends |
 | `read_text( path )`, `read_bytes( path )` | The whole of a file |
 | `write_text( path, text )`, `write_bytes( path, bytes )`, `append_text( path, text )` | Replace or add to the whole of a file |
@@ -422,5 +510,5 @@ endfunction
 ```
 
 * Nothing is kept in a buffer, so what they write is in order with `std.io.print`, and `flush` does nothing.  Many small writes are slower than to a `File`
-* A failure, such as a full disk, throws an `ErrorType`, as a `File`'s does.  `std.io.print` and `std.io.println` ignore it
+* A failure, such as a full disk, throws an `ErrorType`, as a `File`'s does.  `std.io.print`, `println`, `dump` and `dumpln` ignore it
 * They are constants of the class `std.io.StandardStream`, which can be copied.  They cannot be closed or read

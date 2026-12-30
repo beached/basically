@@ -9,6 +9,10 @@
   - [Cancelling and Time Limits](#cancelling-and-time-limits)
   - [Combining Tasks](#combining-tasks)
   - [Working on an Array](#working-on-an-array)
+- [Channels](#channels)
+  - [Closing](#closing)
+  - [Waiting with a Limit](#waiting-with-a-limit)
+  - [Deadlocks](#deadlocks)
 
 ---
 
@@ -35,7 +39,7 @@ function Main( args as String[] ) as Int32
 endfunction
 ```
 
-* Tasks share nothing.  `work` is a callable with no parameters, and it has its own copies of the variables it captures, or they are moved into it (see [Lambdas](functions-and-operators.md#lambdas)).  Changing a variable in a task does not change it anywhere else; what a task makes is its result.  So there are no data races, and no locks
+* Tasks share nothing.  `work` is a callable with no parameters, and it has its own copies of the variables it captures, or they are moved into it (see [Lambdas](functions-and-operators.md#lambdas)).  Changing a variable in a task does not change it anywhere else; what a task makes is its result.  So there are no data races, and no locks.  [Channels](#channels) pass values between tasks while they run
 * What goes in and out of a task must be sendable, which `std.refl.sendable( T )` tells.  That goes for the errors it can throw too.  Anything else is a compile error
 * An error that leaves `work` is thrown by `std.task.wait`.  As the compiler does not follow which task is waited for, `std.task.wait` of a `Task( of T )` can throw what any task with a `T` result can
 * A `Task` can only be moved, and `std.task.wait` takes it, so waiting for one twice is a compile error
@@ -168,3 +172,78 @@ endfunction
 * Elements that own memory are moved to `work` when `values` is not used again, so they need not be copyable
 * For little work on each element, such as adding 1, a loop can be faster, as the array is copied to the tasks and the results back
 * For in-place parallel writes without copying the array back, `std.task.parallel_for_chunks( target, chunk_size, work [, token] )` runs `work` over disjoint chunks of a 1D `mutable` array `target`, passing `( start_index, MutableView( of T[] ) [, token] )`, and `std.task.parallel_for_rows( target, work [, token] )` runs `work` over disjoint rows of a 2D `mutable` array `target`, passing `( row_index, MutableView( of T[,] ) [, token] )` (see [Views](arrays.md#views)).  Both require `T` and `work` to be sendable and `work` to be copyable, wait for all tasks to finish, and cancel remaining work on the first error
+
+## Channels
+A channel is a queue that passes values from one task to another while both run.  After `import std.channel`, `std.channel.open( sender, receiver, capacity )` makes one and gives its two ends: a `std.channel.Sender( of T )`, which puts values in, and a `std.channel.Receiver( of T )`, which takes them out:
+
+```basic
+import std.channel
+import std.task
+
+function Total( readonly lines as std.channel.Receiver( of String ) ) as Int64
+	var total = 0
+	while true
+		var line = lines.receive( )
+		if not line.has_value( ) then
+			return total
+		endif
+		total = total + line.take( ).size( )
+	wend
+endfunction
+
+function Main( ) as Int32
+	var sender as std.channel.Sender( of String )
+	var receiver as std.channel.Receiver( of String )
+	std.channel.open( sender, receiver, 16 )
+
+	var total = std.task.run( function( ) Total( receiver ) )
+	sender.send( "hello" )
+	sender.send( "world" )
+	sender.close( )
+	std.io.println( std.task.wait( total ) )    ' 10
+	return 0
+endfunction
+```
+
+* A value is copied into the channel, or moved when the variable is not used after, and moved out, so tasks still share nothing.  `T` must be [sendable](#sendable-classes), and can be a type that can only be moved
+* `capacity` is how many values the channel holds, at least 1.  `send( value )` waits while it is full, and `receive( )` waits while it is empty
+* `receive( )` gives an `Optional( of T )`, which is nothing when the channel is closed and empty
+* Both ends can be copied, which gives several producers and several consumers.  Each value is received once, in the order they were added
+* A wait for a channel in a task ends with a `std.task.CancelledError` when the task is cancelled, as when its `Task` is destroyed.  It needs no token for that.  `send( value, token )` and `receive( token )` also stop when `token` is cancelled, which is how `Main` can be
+
+### Closing
+An end is given up with `close( )`, or when it is destroyed.  After `close( )` it cannot be used.
+
+* A channel closes when its last `Sender` goes.  Receivers get what is left, then nothing.  A `Sender` that is kept, also one whose copy a task has, keeps the channel open
+* When the last `Receiver` goes, what is left is destroyed, and `send` throws a `std.channel.ClosedError`
+* A channel that holds one of its own ends is never freed
+
+### Waiting with a Limit
+
+| Call | Gives |
+|---|---|
+| `sender.try_send_for( value, time )` | Nothing when the value was sent.  The value when there was no room in time, or no `Receiver` is left, so that it is not lost |
+| `receiver.try_receive_for( time )` | A value, or nothing when none came in time, or the channel is closed and empty |
+| `sender.is_closed( )` | Whether no `Receiver` is left |
+| `receiver.is_closed( )` | Whether no `Sender` is left and the channel is empty |
+
+Both calls can take a token too.  A time of zero does not wait.
+
+### Deadlocks
+Tasks and channels can wait for each other so that nothing can go on.  A program stops when `Main` and every task that runs wait, without a time limit, and nothing is left that could end a wait.  It says who waits for what:
+
+```text
+Fatal error: task/channel deadlock detected
+Task #1, run by Main: waiting to receive on channel #1
+Channel #1: 0/16 queued; 1 sender, 1 receiver
+No runnable tasks or independent wake sources remain.
+```
+
+Here `Main` waits for a task that receives until the channel closes, while `Main` still has the `Sender`.  No thread had started the task, so `std.task.wait` ran it in the thread of `Main`.
+
+* It does not find tasks that are stuck while others still run.  A time limit is the way out of that
+* A library built with `--shared` or `--static` does not check, as C can call it from threads it does not know of
+* A waiting task holds a thread, so many tasks that wait at once take many threads
+
+See [`examples/channels.bas`](../examples/channels.bas) for a pipeline of tasks.
+

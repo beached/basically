@@ -28,6 +28,8 @@
 namespace daw::basically::parser::detail {
 	inline constexpr unsigned prefix_precedence = 2;
 	inline constexpr unsigned default_infix_precedence = 4;
+	/// That of the binary |
+	inline constexpr unsigned bitwise_or_precedence = 8;
 	inline constexpr unsigned comparison_precedence = 10;
 	inline constexpr unsigned max_precedence =
 	  std::numeric_limits<unsigned>::max( );
@@ -43,9 +45,16 @@ namespace daw::basically::parser::detail {
 	};
 	inline constexpr std::string_view reflection_prefix = "std.refl.";
 	inline constexpr std::string_view stack_trace_function = "std.refl.stack_trace";
+	/// An OPERATOR of a file, as far as is needed to parse what uses it
+	struct operator_declaration {
+		std::string name;
+		operator_type type;
+		std::optional<unsigned> precedence;
+	};
 	struct file_names {
 		std::set<std::string> declared{ };
 		std::set<std::string> private_names{ };
+		std::vector<operator_declaration> operators{ };
 	};
 	struct unit_names {
 		std::set<std::string> namespaces{ };
@@ -75,7 +84,7 @@ namespace daw::basically::parser::detail {
 	[[nodiscard]] daw::uint128_t
 	parse_prefixed_integer( daw::string_view num_str );
 	[[nodiscard]] ast::ASTNodeExpressionPtr
-	make_unsigned_literal( daw::uint128_t u, bool explicit_unsigned = false );
+	make_unsigned_literal( daw::uint128_t u, NumericSuffix suffix = NumericSuffix::None );
 	[[nodiscard]] ast::ASTNodeExpressionPtr
 	parse_integer_literal( daw::string_view num_str );
 	[[nodiscard]] daw::vector<ast::ASTNodeExpressionPtr>
@@ -110,7 +119,7 @@ namespace daw::basically::parser::detail {
 	[[nodiscard]] ast::ASTNodeStatementConstPtr
 	parse_statement_const( lexer_range &lex_parts, parser_state &state );
 	[[nodiscard]] ast::ASTNodeStatementAliasPtr
-	parse_statement_alias( lexer_range &lex_parts, parser_state &state );
+	parse_statement_alias( lexer_range &lex_parts, parser_state &state, bool can_be_generic = false );
 	[[nodiscard]] ast::ASTNodePtr
 	parse_statement_if( lexer_range &lex_parts, parser_state &state );
 	[[nodiscard]] ast::ASTNodePtr
@@ -224,6 +233,28 @@ namespace daw::basically::parser::detail {
 		return v.type == LexTypes::Identifier and
 		       to_upper_ascii( v.part ) == upper_word;
 	}
+	/// Whether a WHEN starts here.  when is only a keyword on a line that ends
+	/// with THEN, so it can also be a name
+	[[nodiscard]] constexpr bool is_when_start( lexer_range const &lex_parts,
+	                                            daw::string_view upper_word = "WHEN" ) {
+		if( lex_parts.empty( ) or not is_word( lex_parts[0], upper_word ) ) {
+			return false;
+		}
+		auto depth = 0;
+		for( std::size_t n = 1; n < lex_parts.size( ); ++n ) {
+			auto const type = lex_parts[n].type;
+			if( type == LexTypes::LeftBracket or type == LexTypes::LeftSquareBracket or
+			    type == LexTypes::LeftCurlyBracket ) {
+				++depth;
+			} else if( type == LexTypes::RightBracket or type == LexTypes::RightSquareBracket or
+			           type == LexTypes::RightCurlyBracket ) {
+				--depth;
+			} else if( depth <= 0 and ( type == LexTypes::EndOfLine or type == LexTypes::EndOfFile ) ) {
+				return lex_parts[n - 1].type == LexTypes::Then;
+			}
+		}
+		return false;
+	}
 	[[nodiscard]] constexpr bool accept( lexer_range &lex_parts, LexTypes t ) {
 		if( lex_parts[0].type == t ) {
 			lex_parts.remove_prefix( );
@@ -250,11 +281,23 @@ namespace daw::basically::parser::detail {
 		daw_fail_if( lex_parts[0].type != LexTypes::Identifier, message );
 		return lex_parts.pop_front( ).part;
 	}
-	/// The contents of a string literal token, without its quotes
+	/// Whether a token is a raw string literal, R"tag(text)tag"
+	[[nodiscard]] constexpr bool is_raw_string( LexValue const &token ) {
+		return token.type == LexTypes::String and token.part.starts_with( 'R' );
+	}
+	/// The contents of a string literal token, without its quotes and, for a
+	/// raw one, its R, tags and brackets
 	[[nodiscard]] constexpr std::string expect_string( lexer_range &lex_parts,
 	                                                   char const *message ) {
 		daw_fail_if( lex_parts[0].type != LexTypes::String, message );
+		auto const raw = is_raw_string( lex_parts[0] );
 		auto s = lex_parts.pop_front( ).part;
+		if( raw ) {
+			// The text is between R"tag( and )tag"
+			auto const open = s.find( '(' );
+			auto const tag_size = open - 2;
+			return s.substr( open + 1, s.size( ) - open - tag_size - 3 );
+		}
 		return s.substr( 1, s.size( ) - 2 );
 	}
 	[[nodiscard]] constexpr bool is_all_symbols( daw::string_view s ) {
@@ -290,6 +333,19 @@ namespace daw::basically::parser::detail {
 		                         daw::string_view( whole ).substr( 0, length ) );
 		lex_parts[0].line = line;
 		lex_parts[1].part = whole.substr( length );
+	}
+	/// Whether the | that starts or ends the parameters of |x| expression is
+	/// next.  It may be joined to the symbols after it, as in || or |-x
+	[[nodiscard]] constexpr bool is_bar( LexValue const &token ) {
+		return token.type == LexTypes::Identifier and token.part.starts_with( '|' );
+	}
+	/// Uses the first length characters of a run of symbols, leaving the rest
+	constexpr void consume_symbols( lexer_range &lex_parts, std::size_t length ) {
+		if( lex_parts[0].part.size( ) == length ) {
+			lex_parts.remove_prefix( );
+		} else {
+			lex_parts[0].part.erase( 0, length );
+		}
 	}
 	/// The member function that alg_add, alg_sub, alg_mul or alg_div calls,
 	/// or empty
@@ -393,6 +449,9 @@ namespace daw::basically::parser::detail {
 		}
 		switch( lex_parts[1].type ) {
 		case LexTypes::Integer:
+		case LexTypes::InterpolatedString:
+		case LexTypes::InterpolationEnd:
+		case LexTypes::InterpolationHole:
 		case LexTypes::Number:
 		case LexTypes::Inf:
 			break;

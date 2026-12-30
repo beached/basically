@@ -109,7 +109,7 @@ function Main( ) as Int32
 	var c2 = MakeCounter( )
 	_ = c1( )
 	_ = c1( )
-	std.io.println( "{} {}", c1( ), c2( ) )
+	std.io.dumpln( " ", c1( ), c2( ) )
 	' A lambda sees later changes; a copy has its own variables
 	var limit = 3
 	var below = function( v ) v < limit
@@ -117,14 +117,14 @@ function Main( ) as Int32
 	std.io.println( below( 5 ) as String )
 	var copy = below
 	limit = 1
-	std.io.println( "{} {}", below( 5 ), copy( 5 ) )
+	std.io.dumpln( " ", below( 5 ), copy( 5 ) )
 	Each( { "a", "b" }, function( name ) std.io.println( "{}!", name ) )
 	var t = Tally( )
 	t.AddAll( { 1, 2, 3 } )
 	std.io.println( t.sum as String )
 	var sc = t.Scaler( )
 	t.scale = 100
-	std.io.println( "{} {}", sc( 5 ), t.Total( ) )
+	std.io.dumpln( " ", sc( 5 ), t.Total( ) )
 	' The inner lambda changes the outer function's variable
 	var n = 0
 	var outer = function( k )
@@ -137,17 +137,17 @@ function Main( ) as Int32
 	var show = function( x ) x as String + "?"
 	std.io.println( show( 1 ) + show( "a" ) + show( 2.5 ) )
 	var arr = { 1, 2 }
-	std.io.println( "{} {}", AppendNine( arr ), arr.size( ) )
+	std.io.dumpln( " ", AppendNine( arr ), arr.size( ) )
 	foreach w in { 10, 20 }
 		var g = function( ) w + 1
 		std.io.println( g( ) as String )
 	next
 	var s = "a"
-	std.io.println( "{} {}", Use( s, function( ) s = s + "b" ), s )
+	std.io.dumpln( " ", Use( s, function( ) s = s + "b" ), s )
 	var words = { "x", "y" }
 	var size = Sizer( words )
 	words.append( "z" )
-	std.io.println( "{} {}", size( ), words.size( ) )
+	std.io.dumpln( " ", size( ), words.size( ) )
 	var m = 1
 	var f = function( ) m = m + 1
 	var h = f
@@ -159,7 +159,7 @@ function Main( ) as Int32
 	t2.AddEach( { 10, 30 } )
 	var reader = t2.TotalReader( )
 	t2.AddEach( { 5 } )
-	std.io.println( "{} {} {}", reader( ), t2.sum, t2.NextTotal( ) )
+	std.io.dumpln( " ", reader( ), t2.sum, t2.NextTotal( ) )
 	t2.sum = 0
 	std.io.println( ( reader( ) + 5 ) as String )
 	return 0

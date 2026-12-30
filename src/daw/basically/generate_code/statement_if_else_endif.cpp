@@ -12,6 +12,11 @@
 #include <llvm/IR/CFG.h>
 
 namespace daw::basically::ast {
+	[[nodiscard]] llvm::Value *ast::ASTNodeStatementWhen::generate_code( compile::generate_code_state & ) const {
+		// Checking puts the branch taken in its place
+		impl::do_error( "Unexpected WHEN" );
+	}
+
 	[[nodiscard]] llvm::Value *ast::ASTNodeStatementIfElseEndIf::generate_code(
 	  compile::generate_code_state &state ) const {
 		if( static_condition ) {
@@ -66,7 +71,9 @@ namespace daw::basically::ast {
 			state.storage[this] = state.member_address( bound, ci.alternatives.at( variant_binding_index ) );
 		} else if( narrowed ) {
 			// The error itself, which the CATCH still holds
-			state.storage[this] = state.error_value( state.storage.at( any_variable ) );
+			auto const *test = dynamic_cast<ASTNodeExpressionIsType const *>( condition.get( ) );
+			daw_fail_if( not test, "Expected a type test to narrow with" );
+			state.storage[this] = state.error_value( state.storage.at( any_variable ), test->tested );
 		}
 		(void)true_block->generate_code( state );
 		if( not state.block_terminated( ) ) {

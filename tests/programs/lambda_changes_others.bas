@@ -38,17 +38,17 @@ function Main( ) as Int32
 	var c as Counter
 	var other as Counter
 	var texts as String[]
-	std.io.println( "{} {}", c.sorted( )[0], c.count( ) > 0 )
+	std.io.dumpln( " ", c.sorted( )[0], c.count( ) > 0 )
 	' Reading the object, and changing others
 	c.each( function( v )
 		texts.append( v + c.size( ) as String )
 		other = Counter( )
 	endfunction )
-	std.io.println( "{} {}", texts[2], other.size( ) )
+	std.io.dumpln( " ", texts[2], other.size( ) )
 	' A read-only argument is a copy
 	var f = function( v as String )
 		texts.clear( )
-		std.io.println( "{} {}", v, texts.size( ) )
+		std.io.dumpln( " ", v, texts.size( ) )
 	endfunction
 	f( texts[1] )
 	' So is one that a lambda in an array changes

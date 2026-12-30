@@ -47,6 +47,7 @@ disable_warning_if_supported( "-Wswitch-enum" )
 disable_warning_if_supported( "-Wunsafe-buffer-usage" )
 disable_warning_if_supported( "-Wunused-template" )
 disable_warning_if_supported( "-Wweak-vtables" )
+disable_warning_if_supported( "-Wctad-maybe-unsupported" )
 
 if( ${CMAKE_CXX_COMPILER_ID} STREQUAL "Clang" AND MSVC )
 	########################

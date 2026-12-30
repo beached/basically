@@ -1,4 +1,4 @@
-' EXPECT: error std is always there, so it is not imported.  These parts of it are: std.hash_map, std.task, std.time, std.calendar, std.time_zone, std.bitset
+' EXPECT: error std is always there, so it is not imported.  These parts of it are: std.algorithm, std.bigint, std.bitset, std.calendar, std.channel, std.char8_view, std.hash_map, std.signal, std.task, std.time, std.time_zone
 import std
 
 function Main( args as String[] ) as Int32

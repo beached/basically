@@ -21,7 +21,7 @@ function Main( ) as Int32
 	if byte_alignment <> 1 or element_alignment <> 1 or std.refl.alignof( Pair ) <> std.refl.alignof( Int64 ) then
 		return 1
 	endif
-	if LocalAlignment( 0 as UInt8 ) <> 4 then
+	if LocalAlignment( 0u8 ) <> 4 then
 		return 2
 	endif
 	var storage = UInt8[0] align( 128 )

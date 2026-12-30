@@ -44,6 +44,13 @@ namespace daw::basically::ast {
 		/// Compile-time @expr annotations on this function
 		daw::vector<ASTNodeExpressionPtr> annotations{ };
 		ASTNodeBlockPtr body{ };
+		/// For a std.Function's operator (): every way through its body returns or
+		/// stops the program, so its end is never reached
+		bool end_unreachable = false;
+		/// What calls a std.Function's target: it is told where the std.Function
+		/// was called from, as the library's functions are, so that a failed Pre of
+		/// the target can say
+		bool passes_caller_place = false;
 
 		explicit constexpr ASTNodeStatementFunctionUser(
 		  daw::string_view func_name )

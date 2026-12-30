@@ -830,7 +830,9 @@ namespace daw::basically::compile {
 					copy_object( e.checked_type, dest, g );
 					return;
 				}
+				auto *handler = begin_constant_value( );
 				generate_into( *c->value, dest );
+				end_constant_value( *c, handler );
 				return;
 			}
 		}
@@ -841,6 +843,7 @@ namespace daw::basically::compile {
 			return;
 		}
 		require_copyable( t, &e );
+		check_self_value( e );
 		copy_object( t, dest, address_of( e ) );
 	}
 
@@ -943,9 +946,35 @@ namespace daw::basically::compile {
 		}
 	}
 
+	void generate_code_state::check_self_value( ast::ASTNodeExpression const &e ) {
+		auto const *x = &e;
+		while( auto const *b = dynamic_cast<ast::ASTNodeExpressionBracketed const *>( x ) ) {
+			x = b->expression.get( );
+		}
+		auto const *id = dynamic_cast<ast::ASTNodeIdentifier const *>( x );
+		// Like a keyword, its case does not matter
+		if( in_contract or not id or not llvm::StringRef( id->identifier_name ).equals_insensitive( "self" ) or
+		    not check::is_class( x->checked_type ) ) {
+			return;
+		}
+		// In a lambda self is what it captured, so the class is that of its type
+		auto const &ci = class_info( x->checked_type );
+		if( ci.decl->invariant_fn ) {
+			emit_invariants( *ci.decl, address_of( *x ), false );
+		}
+	}
+
 	void generate_code_state::copy_object( check::TypePtr t, llvm::Value *dest,
 	                                       llvm::Value *src ) {
 		require_copyable( t, nullptr );
+		// A copy of self can be seen outside the class after self is repaired, so
+		// the Invariant has to hold when it is made.  A condition that copies self
+		// is checking it already
+		if( src == current_me and not in_contract and current_function and current_function->owner and
+		    current_function->owner->invariant_fn and
+		    t == prog->types.find( current_function->owner->name, 0 ) ) {
+			emit_invariants( *current_function->owner, src, false );
+		}
 		builder.CreateCall( copy_functions.at( t ), { dest, src } );
 	}
 
@@ -1091,14 +1120,13 @@ namespace daw::basically::compile {
 		scopes.pop_back( );
 	}
 
-	void generate_code_state::emit_cleanups( std::size_t depth, ast::ASTNode const *skip,
-	                                         bool unwinding ) {
+	void generate_code_state::emit_cleanups( std::size_t depth, ast::ASTNode const *skip ) {
 		for( auto s = scopes.size( ); s > depth; --s ) {
 			// A copy, as running a FINALLY changes the scopes for a while
 			auto const objects = scopes[s - 1];
 			for( auto it = objects.rbegin( ); it != objects.rend( ); ++it ) {
 				if( it->finally ) {
-					generate_finally( *it->finally, s - 1, unwinding );
+					generate_finally( *it->finally, s - 1 );
 					continue;
 				}
 				if( it->decl != nullptr and it->decl == skip ) {
@@ -1114,7 +1142,9 @@ namespace daw::basically::compile {
 					}
 				}
 				auto const destroy_it = [&] {
-					if( it->error_value ) {
+					if( it->free_block ) {
+						free_boxed( it->object );
+					} else if( it->error_value ) {
 						destroy_error( it->object );
 					} else {
 						destroy_object( it->type, it->object );

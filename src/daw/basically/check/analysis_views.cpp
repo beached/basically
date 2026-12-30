@@ -72,10 +72,11 @@ namespace daw::basically::check::detail {
 				}
 				return;
 			}
-			if( auto const *p = dynamic_cast<ASTNodeStatementFunctionParam const *>( id->declaration );
-			    p and prog.main and not prog.main->params.empty( ) and
-			    p == prog.main->params[0].get( ) ) {
-				fail( std::format( "Main's parameter {} is READONLY and cannot be mutated", p->name ) );
+			if( auto const *p = dynamic_cast<ASTNodeStatementFunctionParam const *>( id->declaration ); p ) {
+				fail_if( prog.main and not prog.main->params.empty( ) and p == prog.main->params[0].get( ),
+				         std::format( "Main's parameter {} is READONLY and cannot be mutated", p->name ) );
+				fail_if( p->is_readonly,
+				         std::format( "READONLY parameter {} cannot be mutated", p->name ) );
 			}
 			if( auto const *fe = dynamic_cast<ASTNodeStatementLoopForEach const *>( id->declaration ); fe ) {
 				if( fe->is_readonly ) {
@@ -313,6 +314,8 @@ namespace daw::basically::check::detail {
 				mark_changed_elements( item.get( ) );
 			}
 		};
+		// Where the uses nested in n start
+		auto const first_use = mutable_uses.size( );
 		if( auto const *b = dynamic_cast<ASTNodeBlock const *>( n ); b ) {
 			all( b->body );
 		} else if( auto const *v = dynamic_cast<ASTNodeStatementVar const *>( n ); v ) {
@@ -351,6 +354,7 @@ namespace daw::basically::check::detail {
 			mark_changed_place( *a->left, not a->is_loop_step );
 			mark_changed_elements( a->left.get( ) );
 			mark_changed_elements( a->right.get( ) );
+			check_held_element( *a, *a->left, first_use );
 		} else if( auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( n ); op ) {
 			auto args = std::vector<ASTNodeExpression const *>( );
 			if( op->left ) {
@@ -362,6 +366,7 @@ namespace daw::basically::check::detail {
 			mark_mutable_arguments( op->target, args );
 			mark_slice_arguments( *op, op->target, args );
 			check_mutable_aliasing( *op, op->target, nullptr, args );
+			note_mutable_uses( *op, op->target, nullptr, false, args, first_use );
 			check_lambda_changes( *op, op->target, nullptr, args );
 		} else if( auto const *fc = dynamic_cast<ASTNodeExpressionFunctionCall const *>( n ); fc and fc->object_call ) {
 			mark_changed_elements( fc->object_call.get( ) );
@@ -374,6 +379,7 @@ namespace daw::basically::check::detail {
 			mark_mutable_arguments( c->target, c->params );
 			mark_slice_arguments( *c, c->target, c->params );
 			check_mutable_aliasing( *c, c->target, nullptr, c->params );
+			note_mutable_uses( *c, c->target, nullptr, false, c->params, first_use );
 			check_lambda_changes( *c, c->target, nullptr, c->params );
 		} else if( auto const *mc = dynamic_cast<ASTNodeExpressionMethodCall const *>( n ); mc ) {
 			mark_changed_elements( mc->object.get( ) );
@@ -389,6 +395,9 @@ namespace daw::basically::check::detail {
 			mark_mutable_arguments( mc->target, mc->params );
 			mark_slice_arguments( *mc, mc->target, mc->params );
 			check_mutable_aliasing( *mc, mc->target, mc->object.get( ), mc->params );
+			note_mutable_uses( *mc, mc->target, mc->object.get( ),
+			                   changes_array( mc->array_method ) or mc->is_mutable_view_create, mc->params,
+			                   first_use );
 			if( mc->array_method == ArrayMethod::AppendAll ) {
 				mark_slice( mc->params[0].get( ), *mc );
 			}
@@ -413,6 +422,7 @@ namespace daw::basically::check::detail {
 			mark_mutable_arguments( ac->constructor, ac->params );
 			mark_slice_arguments( *ac, ac->constructor, ac->params );
 			check_mutable_aliasing( *ac, ac->constructor, nullptr, ac->params );
+			note_mutable_uses( *ac, ac->constructor, nullptr, false, ac->params, first_use );
 			check_lambda_changes( *ac, ac->constructor, nullptr, ac->params );
 		} else if( auto const *al = dynamic_cast<ASTNodeExpressionArrayLiteral const *>( n ); al ) {
 			all( al->elements );

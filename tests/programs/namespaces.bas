@@ -43,6 +43,6 @@ function Main( ) as Int32
 	std.io.println( geometry.Distance( a, b ) as String )
 	var c = Point( 6.0, 8.0 )
 	std.io.println( Distance( a, c ) as String )
-	std.io.println( "{} {}", shapes.Square( 3.0 ), geometry.shapes.Sides )
+	std.io.dumpln( " ", shapes.Square( 3.0 ), geometry.shapes.Sides )
 	return 0
 endfunction

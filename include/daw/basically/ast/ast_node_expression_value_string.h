@@ -46,7 +46,24 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"type":"String value","is_constant":{},"value":"{}"}})",
-			  static_cast<bool>( m_is_constant ), value );
+			  static_cast<bool>( m_is_constant ), escaped ? value : json_escaped( value ) );
+		}
+
+		/// Text without escapes, as JSON has it.  Generic instantiations are keyed
+		/// by to_json, so a raw \n and an escaped one must differ
+		[[nodiscard]] static std::string json_escaped( std::string const &text ) {
+			auto result = std::string( );
+			for( char const c : text ) {
+				if( c == '"' or c == '\\' ) {
+					result += '\\';
+					result += c;
+				} else if( static_cast<unsigned char>( c ) < 0x20U ) {
+					result += std::format( "\\u{:04X}", static_cast<unsigned>( c ) );
+				} else {
+					result += c;
+				}
+			}
+			return result;
 		}
 
 		[[nodiscard]] llvm::Value *

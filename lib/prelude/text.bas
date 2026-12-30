@@ -71,7 +71,7 @@ class __IsUnit
 		return unit = wanted
 	endfunction
 
-	function lanes( units as std.simd.UInt8x16 ) as std.simd.Booleanx16
+	function lanes( readonly units as std.simd.UInt8x16 ) as std.simd.Booleanx16
 		return units = std.simd.UInt8x16( wanted )
 	endfunction
 endclass
@@ -94,7 +94,7 @@ class __IsAnyUnit
 		return false
 	endfunction
 
-	unsafe function lanes( units as std.simd.UInt8x16 ) as std.simd.Booleanx16
+	unsafe function lanes( readonly units as std.simd.UInt8x16 ) as std.simd.Booleanx16
 		var result as std.simd.Booleanx16
 		for i = 0 to count
 			result = result or units = std.simd.UInt8x16( __UnitAt( from, i ) )
@@ -168,7 +168,7 @@ unsafe function __FindText( from as Handle, size as Int64, text as Handle, count
 	endloop
 endfunction
 
-function __CompareUnits( lhs as Char8[], rhs as Char8[] ) as Int32
+function __CompareUnits( readonly lhs as Char8[], readonly rhs as Char8[] ) as Int32
 	var n = 0
 	while n < lhs.size( ) and n < rhs.size( )
 		if lhs[n] < rhs[n] then
@@ -184,7 +184,7 @@ endfunction
 ' The text of a command line parameter.  Each unit that is not part of valid
 ' UTF-8 becomes U+FFFD, the replacement character.  Valid UTF-8 is kept as it
 ' is
-function __DecodeLossy( units as Char8[] ) as String
+function __DecodeLossy( readonly units as Char8[] ) as String
 	var offset = 0
 	while offset < units.size( )
 		var value as CodePoint
@@ -197,7 +197,7 @@ function __DecodeLossy( units as Char8[] ) as String
 	return String( units )
 endfunction
 
-function __ReplaceInvalid( units as Char8[] ) as String
+function __ReplaceInvalid( readonly units as Char8[] ) as String
 	var result as Char8[]
 	result.reserve( units.size( ) )
 	var offset = 0
@@ -215,7 +215,7 @@ function __ReplaceInvalid( units as Char8[] ) as String
 endfunction
 
 ' CodePoint( "a" ).  The string must hold exactly one code point
-function __CodePointOf( text as String ) as CodePoint
+function __CodePointOf( readonly text as String ) as CodePoint
 	var points = text.code_points( )
 	if points.size( ) <> 1 then
 		precondition_violation( "text is not exactly one code point" )
@@ -237,7 +237,7 @@ class Char
 	endfunction
 
 	' The string must hold exactly one Char
-	function Char( text as String )
+	function Char( readonly text as String )
 		Pre( text.size( ) = 1, "text is not exactly one Char" )
 		var points = text.code_points( )
 		first = points[0]
@@ -316,14 +316,20 @@ class __CharPlaces
 	var offset = 0
 endclass
 
+' __utf8proc_iterate, but never less than a unit on, so that even text that is
+' not valid UTF-8, from a broken promise_valid_data, is stepped through
+function __UnitStep( readonly units as Char8[], offset as Int64, value as CodePoint mutable ) as Int64
+	return std.math.max( __utf8proc_iterate( units, offset, value ), 1 )
+endfunction
+
 ' The offset after the Char that starts at offset
-function __CharStop( units as Char8[], offset as Int64 ) as Int64
+function __CharStop( readonly units as Char8[], offset as Int64 ) as Int64
 	var state = 0 as Int32
 	var previous as CodePoint
-	var stop = offset + __utf8proc_iterate( units, offset, previous )
+	var stop = offset + __UnitStep( units, offset, previous )
 	while stop < units.size( )
 		var value as CodePoint
-		var length = __utf8proc_iterate( units, stop, value )
+		var length = __UnitStep( units, stop, value )
 		if __utf8proc_grapheme_break_stateful( previous, value, state ) then
 			break
 		endif
@@ -333,7 +339,7 @@ function __CharStop( units as Char8[], offset as Int64 ) as Int64
 	return stop
 endfunction
 
-function __FindChars( units as Char8[] ) as __CharPlaces
+function __FindChars( readonly units as Char8[] ) as __CharPlaces
 	var result as __CharPlaces
 	var offset = 0
 	while offset < units.size( )
@@ -349,7 +355,7 @@ function __FindChars( units as Char8[] ) as __CharPlaces
 	return result
 endfunction
 
-function __CountChars( units as Char8[] ) as Int64
+function __CountChars( readonly units as Char8[] ) as Int64
 	var count = 0
 	var offset = 0
 	while offset < units.size( )
@@ -362,28 +368,49 @@ endfunction
 ' What a String's text_state is for the units: 0 when they are all ASCII, without
 ' "\r\n", so that each is a Char, and otherwise 3.  -1 when they are not valid
 ' UTF-8
-function __UnitsState( units as Char8[] ) as Int64
+function __UnitsState( readonly units as Char8[] ) as Int64
 	var state = 0
 	var offset = 0
-	var previous as CodePoint
+	var previous = 0u8
 	while offset < units.size( )
-		var value as CodePoint
-		var length = __utf8proc_iterate( units, offset, value )
-		if length < 1 then
-			return -1
-		endif
-		if length > 1 or ( previous = 13 as CodePoint and value = 10 as CodePoint ) then
+		' 32 units at a time while they are ASCII without "\r", which leaves
+		' nothing to check.  Not after a "\r", as the block may start with "\n"
+		while previous <> 13u8 and offset + 32 <= units.size( )
+			readonly var block = std.simd.UInt8x32( units, offset )
+			if std.simd.any( ( block > std.simd.UInt8x32( 127u8 ) ) or ( block = std.simd.UInt8x32( 13u8 ) ) ) then
+				break
+			endif
+			previous = block[31]
+			offset += 32
+		wend
+		' One Char at a time through what stopped that, or the end
+		readonly var stop = std.math.min( offset + 32, units.size( ) )
+		while offset < stop
+			readonly var unit = units[offset] as UInt8
+			if unit < 128u8 then
+				if previous = 13u8 and unit = 10u8 then
+					state = 3
+				endif
+				previous = unit
+				offset += 1
+				continue
+			endif
+			var value as CodePoint
+			var length = __utf8proc_iterate( units, offset, value )
+			if length < 1 then
+				return -1
+			endif
 			state = 3
-		endif
-		previous = value
-		offset = offset + length
+			previous = unit
+			offset += length
+		wend
 	wend
 	return state
 endfunction
 
 ' Whether the units are all ASCII, without "\r\n", so that each is a Char.  Units
 ' that are not valid UTF-8 are a precondition violation
-function __CheckUnits( units as Char8[] ) as Boolean
+function __CheckUnits( readonly units as Char8[] ) as Boolean
 	var state = __UnitsState( units )
 	if state < 0 then
 		precondition_violation( "text is not valid UTF-8" )
@@ -391,31 +418,58 @@ function __CheckUnits( units as Char8[] ) as Boolean
 	return state = 0
 endfunction
 
+' __UnitsState for units that are promised to be valid UTF-8, so that only
+' whether they are ASCII without "\r\n" has to be found, which is 0 or 3
+function __TrustedState( readonly units as Char8[] ) as Int64
+	var offset = 0
+	var previous = 0u8
+	while offset < units.size( )
+		while previous <> 13u8 and offset + 32 <= units.size( )
+			readonly var block = std.simd.UInt8x32( units, offset )
+			if std.simd.any( ( block > std.simd.UInt8x32( 127u8 ) ) or ( block = std.simd.UInt8x32( 13u8 ) ) ) then
+				break
+			endif
+			previous = block[31]
+			offset += 32
+		wend
+		readonly var stop = std.math.min( offset + 32, units.size( ) )
+		while offset < stop
+			readonly var unit = units[offset] as UInt8
+			if unit >= 128u8 or ( previous = 13u8 and unit = 10u8 ) then
+				return 3
+			endif
+			previous = unit
+			offset += 1
+		wend
+	wend
+	return 0
+endfunction
+
 ' The Char that the units are
-function __CharOf( units as Char8[] ) as Char
+function __CharOf( readonly units as Char8[] ) as Char
 	var value as CodePoint
-	var offset = __utf8proc_iterate( units, 0, value )
+	var offset = __UnitStep( units, 0, value )
 	var result = Char( value )
 	while offset < units.size( )
-		offset = offset + __utf8proc_iterate( units, offset, value )
+		offset = offset + __UnitStep( units, offset, value )
 		result.__Append( value )
 	wend
 	return result
 endfunction
 
-function __CodePointsOf( units as Char8[] ) as CodePoint[]
+function __CodePointsOf( readonly units as Char8[] ) as CodePoint[]
 	var result as CodePoint[]
 	var offset = 0
 	while offset < units.size( )
 		var value as CodePoint
-		offset = offset + __utf8proc_iterate( units, offset, value )
+		offset = offset + __UnitStep( units, offset, value )
 		result.append( value )
 	wend
 	return result
 endfunction
 
 ' Whether normalizing the units would leave them as they are
-function __IsNormal( units as Char8[] ) as Boolean
+function __IsNormal( readonly units as Char8[] ) as Boolean
 	return __CompareUnits( units, __utf8proc_NFC( units ) ) = 0
 endfunction
 
@@ -484,7 +538,7 @@ class String unsafe sendable
 	function String( )
 	endfunction
 
-	unsafe function String( other as String )
+	unsafe function String( readonly other as String )
 		var room = other.store.words[2]
 		if ( room >> 56 ) % 2 = 0 or room % 72057594037927936 = 0 then
 			' In the object, or a literal's
@@ -517,7 +571,7 @@ class String unsafe sendable
 		set_decimal( value, 0 )
 	endfunction
 
-	unsafe function String( of T )( value as T ) where T is Int128 or T is UInt128
+	unsafe function String( of T )( readonly value as T ) where T is Int128 or T is UInt128
 		var negative = value < ( 0 as T )
 		var rest = 0 as UInt128
 		if negative then
@@ -571,7 +625,7 @@ class String unsafe sendable
 	endfunction
 
 	' Units that are not valid UTF-8 are a precondition violation
-	unsafe function String( units as Char8[] )
+	unsafe function String( readonly units as Char8[] )
 		if __CheckUnits( units ) then
 			set_units( units, 0 )
 		else
@@ -579,9 +633,37 @@ class String unsafe sendable
 		endif
 	endfunction
 
+	' The text of units that the caller promises are valid UTF-8, which a debug
+	' build checks
+	unsafe function String( readonly units as Char8[], readonly promise as std.optimization.PromiseValidData )
+		if std.target.is_debug then
+			set_units( units, if_ascii( __CheckUnits( units ) ) )
+		else
+			set_units( units, __TrustedState( units ) )
+		endif
+	endfunction
+
+	' The same, of the bytes of UTF-8
+	unsafe function String( readonly bytes as Byte[], readonly promise as std.optimization.PromiseValidData )
+		var units = std.sys.view( Char8, std.sys.handle_of( bytes ), bytes.size( ) )
+		if std.target.is_debug then
+			set_units( units, if_ascii( __CheckUnits( units ) ) )
+		else
+			set_units( units, __TrustedState( units ) )
+		endif
+	endfunction
+
+	' The text_state of text that __CheckUnits gave ascii for
+	private function if_ascii( ascii as Boolean ) as Int64
+		if ascii then
+			return 0
+		endif
+		return 3
+	endfunction
+
 	' The text whose UTF-8 is the bytes.  Bytes that are not valid UTF-8 are a
 	' precondition violation; std.try_decode_utf8 is for those that might not be
-	unsafe function String( bytes as Byte[] )
+	unsafe function String( readonly bytes as Byte[] )
 		var units = std.sys.view( Char8, std.sys.handle_of( bytes ), bytes.size( ) )
 		if __CheckUnits( units ) then
 			set_units( units, 0 )
@@ -591,7 +673,7 @@ class String unsafe sendable
 	endfunction
 
 	' For a new String.  Whether the bytes are valid UTF-8, which it then has
-	unsafe function __Decode( bytes as Byte[] ) as Boolean
+	unsafe function __Decode( readonly bytes as Byte[] ) as Boolean
 		var units = std.sys.view( Char8, std.sys.handle_of( bytes ), bytes.size( ) )
 		var state = __UnitsState( units )
 		if state < 0 then
@@ -625,7 +707,26 @@ class String unsafe sendable
 	endfunction
 
 	' For a new String, which gets no more room than it needs
-	private unsafe function set_units( units as Char8[], state as Int64 )
+	' Makes this new, empty String one of count units, and gives where to write
+	' them, for text that needs no checking: they must all be ASCII, without
+	' "\r\n".  Every one has to be written
+	unsafe function __FillAscii( count as Int64 ) as Handle
+		if count <= 22 then
+			store.bytes[23] = ( count * 2 ) as UInt8
+			return std.sys.handle_to( store.bytes )
+		endif
+		var data = __Malloc( count as UInt64 + 1 )
+		if is_null( data ) then
+			precondition_violation( "out of memory" )
+		endif
+		std.sys.store( std.sys.offset( data, count ), 0 as Char8 )
+		store.heap.set_data( data )
+		store.heap.count = count
+		store.heap.room = count as UInt64 + ( 1u << 56 )
+		return data
+	endfunction
+
+	private unsafe function set_units( readonly units as Char8[], state as Int64 )
 		var count = units.size( )
 		if count <= 22 then
 			copy_to_handle( units, std.sys.handle_to( store.bytes ) )
@@ -644,7 +745,7 @@ class String unsafe sendable
 	endfunction
 
 	' Whether the units of both are in the objects
-	private unsafe function both_here( other as String ) as Boolean
+	private unsafe function both_here( readonly other as String ) as Boolean
 		return ( store.bytes[23] | other.store.bytes[23] ) % 2 = 0
 	endfunction
 
@@ -780,6 +881,25 @@ class String unsafe sendable
 		return std.numeric.__FromUnits( number, value, 0, base )
 	endfunction
 
+	' The same for a class with a from_chars of its own.  Of text that is not all
+	' ASCII, it is given the units from start up to the first Char that is more
+	' than one
+	unsafe function __FromCharsHook( value mutable, start as Int64, readonly ...args ) as std.numeric.ParseResult
+		Pre( start >= 0 and start <= size( ), "start {} out of range for size {}", start, size( ) )
+		if text_state( ) = 0 then
+			return value.from_chars( std.sys.view( Char8, first_unit( ), unit_count( ) ), start, ...args )
+		endif
+		var number as Char8[]
+		for n = start to size( )
+			readonly var unit = self[n].code_units( )
+			if unit.size( ) <> 1 then
+				break
+			endif
+			number.append( unit[0] )
+		next
+		return value.from_chars( number, 0, ...args )
+	endfunction
+
 	' Where the units are, until the text changes or ends, and how many
 	unsafe function __FirstUnit( ) as Handle
 		return first_unit( )
@@ -798,7 +918,7 @@ class String unsafe sendable
 		return __CodePointsOf( std.sys.view( Char8, first_unit( ), unit_count( ) ) )
 	endfunction
 
-	unsafe function append( other as String )
+	unsafe function append( readonly other as String )
 		var count = other.unit_count( )
 		if store.bytes[23] = 1 and other.store.bytes[23] < 64 then
 			' Both are ASCII, and this one is on the heap.  With room for it, only
@@ -987,7 +1107,7 @@ class String unsafe sendable
 	endfunction
 
 	' Whether they are equal, which is quicker to find than their order
-	unsafe function __Same( other as String ) as Boolean
+	unsafe function __Same( readonly other as String ) as Boolean
 		if is_normal( ) and other.is_normal( ) then
 			if both_here( other ) then
 				return ( store.words[0] ^ other.store.words[0] ) | ( store.words[1] ^ other.store.words[1] ) | ( ( store.words[2] ^ other.store.words[2] ) % __WithoutState ) = 0
@@ -1016,7 +1136,7 @@ class String unsafe sendable
 		return __HashUnits( std.sys.handle_of( units ), units.size( ) )
 	endfunction
 
-	unsafe function __Compare( other as String ) as Int32
+	unsafe function __Compare( readonly other as String ) as Int32
 		if is_normal( ) and other.is_normal( ) then
 			if both_here( other ) then
 				' Both are here, with 0 after their units.  As numbers with the first
@@ -1034,43 +1154,43 @@ class String unsafe sendable
 	endfunction
 endclass
 
-operator +( lhs as String, rhs as String ) precedence 4 as String
+operator +( readonly lhs as String, readonly rhs as String ) precedence 4 as String
 	var result = lhs
 	result.append( rhs )
 	return result
 endoperator
 
-operator +( lhs as String, rhs as Char ) precedence 4 as String
+operator +( readonly lhs as String, rhs as Char ) precedence 4 as String
 	var result = lhs
 	result.append( rhs )
 	return result
 endoperator
 
-operator <=>( lhs as String, rhs as String ) precedence 9 as Int32
+operator <=>( readonly lhs as String, readonly rhs as String ) precedence 9 as Int32
 	return lhs.__Compare( rhs )
 endoperator
 
-operator =( lhs as String, rhs as String ) precedence 10 as Boolean
+operator =( readonly lhs as String, readonly rhs as String ) precedence 10 as Boolean
 	return lhs.__Same( rhs )
 endoperator
 
-operator <>( lhs as String, rhs as String ) precedence 10 as Boolean
+operator <>( readonly lhs as String, readonly rhs as String ) precedence 10 as Boolean
 	return not lhs.__Same( rhs )
 endoperator
 
-operator <( lhs as String, rhs as String ) precedence 10 as Boolean
+operator <( readonly lhs as String, readonly rhs as String ) precedence 10 as Boolean
 	return lhs.__Compare( rhs ) < 0
 endoperator
 
-operator <=( lhs as String, rhs as String ) precedence 10 as Boolean
+operator <=( readonly lhs as String, readonly rhs as String ) precedence 10 as Boolean
 	return lhs.__Compare( rhs ) <= 0
 endoperator
 
-operator >( lhs as String, rhs as String ) precedence 10 as Boolean
+operator >( readonly lhs as String, readonly rhs as String ) precedence 10 as Boolean
 	return lhs.__Compare( rhs ) > 0
 endoperator
 
-operator >=( lhs as String, rhs as String ) precedence 10 as Boolean
+operator >=( readonly lhs as String, readonly rhs as String ) precedence 10 as Boolean
 	return lhs.__Compare( rhs ) >= 0
 endoperator
 
@@ -1197,7 +1317,7 @@ class CStringView
 		return __DecodeLossy( units )
 	endfunction
 
-	unsafe function __Same( other as CStringView ) as Boolean
+	unsafe function __Same( readonly other as CStringView ) as Boolean
 		if __count <> other.__count then
 			return false
 		endif
@@ -1207,7 +1327,7 @@ class CStringView
 		return __SameUnits( __target, other.__target, __count )
 	endfunction
 
-	unsafe function __Compare( other as CStringView ) as Int32
+	unsafe function __Compare( readonly other as CStringView ) as Int32
 		if is_null( ) and other.is_null( ) then
 			return 0
 		elseif is_null( ) then
@@ -1228,7 +1348,7 @@ class CString
 	function CString( )
 	endfunction
 
-	unsafe function CString( text as String )
+	unsafe function CString( readonly text as String )
 		var count = text.__UnitCount( )
 		if count > 0 then
 			var src = text.__FirstUnit( )
@@ -1241,7 +1361,7 @@ class CString
 		endif
 	endfunction
 
-	function CString( data as Byte[] )
+	function CString( readonly data as Byte[] )
 		var count = data.size( )
 		if count > 0 then
 			for i = 0 to count
@@ -1255,7 +1375,7 @@ class CString
 		endif
 	endfunction
 
-	unsafe function CString( v as CStringView )
+	unsafe function CString( readonly v as CStringView )
 		Pre( not v.is_null( ), "CString cannot be constructed from a null CStringView" )
 		var count = v.size( )
 		if count > 0 then
@@ -1324,7 +1444,7 @@ class CString
 		return __DecodeLossy( units )
 	endfunction
 
-	unsafe function __Same( other as CString ) as Boolean
+	unsafe function __Same( readonly other as CString ) as Boolean
 		var n = size( )
 		if n <> other.size( ) then
 			return false
@@ -1335,63 +1455,63 @@ class CString
 		return __SameUnits( std.sys.handle_of( bytes ), std.sys.handle_of( other.bytes ), n )
 	endfunction
 
-	unsafe function __Compare( other as CString ) as Int32
+	unsafe function __Compare( readonly other as CString ) as Int32
 		return __CompareAt( __Data( ), size( ), other.__Data( ), other.size( ) )
 	endfunction
 endclass
 
-operator <=>( lhs as CStringView, rhs as CStringView ) precedence 9 as Int32
+operator <=>( readonly lhs as CStringView, readonly rhs as CStringView ) precedence 9 as Int32
 	return lhs.__Compare( rhs )
 endoperator
 
-operator =( lhs as CStringView, rhs as CStringView ) precedence 10 as Boolean
+operator =( readonly lhs as CStringView, readonly rhs as CStringView ) precedence 10 as Boolean
 	return lhs.__Same( rhs )
 endoperator
 
-operator <>( lhs as CStringView, rhs as CStringView ) precedence 10 as Boolean
+operator <>( readonly lhs as CStringView, readonly rhs as CStringView ) precedence 10 as Boolean
 	return not lhs.__Same( rhs )
 endoperator
 
-operator <( lhs as CStringView, rhs as CStringView ) precedence 10 as Boolean
+operator <( readonly lhs as CStringView, readonly rhs as CStringView ) precedence 10 as Boolean
 	return lhs.__Compare( rhs ) < 0
 endoperator
 
-operator <=( lhs as CStringView, rhs as CStringView ) precedence 10 as Boolean
+operator <=( readonly lhs as CStringView, readonly rhs as CStringView ) precedence 10 as Boolean
 	return lhs.__Compare( rhs ) <= 0
 endoperator
 
-operator >( lhs as CStringView, rhs as CStringView ) precedence 10 as Boolean
+operator >( readonly lhs as CStringView, readonly rhs as CStringView ) precedence 10 as Boolean
 	return lhs.__Compare( rhs ) > 0
 endoperator
 
-operator >=( lhs as CStringView, rhs as CStringView ) precedence 10 as Boolean
+operator >=( readonly lhs as CStringView, readonly rhs as CStringView ) precedence 10 as Boolean
 	return lhs.__Compare( rhs ) >= 0
 endoperator
 
-operator <=>( lhs as CString, rhs as CString ) precedence 9 as Int32
+operator <=>( readonly lhs as CString, readonly rhs as CString ) precedence 9 as Int32
 	return lhs.__Compare( rhs )
 endoperator
 
-operator =( lhs as CString, rhs as CString ) precedence 10 as Boolean
+operator =( readonly lhs as CString, readonly rhs as CString ) precedence 10 as Boolean
 	return lhs.__Same( rhs )
 endoperator
 
-operator <>( lhs as CString, rhs as CString ) precedence 10 as Boolean
+operator <>( readonly lhs as CString, readonly rhs as CString ) precedence 10 as Boolean
 	return not lhs.__Same( rhs )
 endoperator
 
-operator <( lhs as CString, rhs as CString ) precedence 10 as Boolean
+operator <( readonly lhs as CString, readonly rhs as CString ) precedence 10 as Boolean
 	return lhs.__Compare( rhs ) < 0
 endoperator
 
-operator <=( lhs as CString, rhs as CString ) precedence 10 as Boolean
+operator <=( readonly lhs as CString, readonly rhs as CString ) precedence 10 as Boolean
 	return lhs.__Compare( rhs ) <= 0
 endoperator
 
-operator >( lhs as CString, rhs as CString ) precedence 10 as Boolean
+operator >( readonly lhs as CString, readonly rhs as CString ) precedence 10 as Boolean
 	return lhs.__Compare( rhs ) > 0
 endoperator
 
-operator >=( lhs as CString, rhs as CString ) precedence 10 as Boolean
+operator >=( readonly lhs as CString, readonly rhs as CString ) precedence 10 as Boolean
 	return lhs.__Compare( rhs ) >= 0
 endoperator

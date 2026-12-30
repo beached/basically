@@ -8,6 +8,6 @@ endclass
 const leaf = Tree( )
 
 function Main( ) as Int32
-	std.io.println( "{} {}", leaf.n, leaf.kids.size( ) )
+	std.io.dumpln( " ", leaf.n, leaf.kids.size( ) )
 	return 0
 endfunction

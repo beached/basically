@@ -36,6 +36,23 @@ namespace daw::basically::ast {
 		Variant
 	};
 
+	struct ASTNodeStatementClass;
+
+	/// A WHEN among a CLASS's members.  Each branch is the members it has, and
+	/// ELSEWHEN is a WHEN alone in false_part
+	struct class_when {
+		ASTNodeExpressionPtr condition;
+		daw::unique_ptr<ASTNodeStatementClass> true_part;
+		daw::unique_ptr<ASTNodeStatementClass> false_part{ };
+		/// How many members of each kind come before it, which keeps the order
+		/// of a LAYOUT C class's members
+		std::size_t variable_at = 0;
+		std::size_t function_at = 0;
+		std::size_t operator_at = 0;
+		std::uint32_t line = 0;
+		SourceFile file{ };
+	};
+
 	struct ASTNodeStatementClass : ASTNode {
 		std::string name;
 		ClassLayout layout = ClassLayout::Compiler;
@@ -50,6 +67,9 @@ namespace daw::basically::ast {
 		daw::vector<ASTNodeStatementFunctionPtr> functions{ };
 		/// The [] and []= index operators
 		daw::vector<ASTNodeStatementOperatorPtr> operators{ };
+		/// Its WHENs, until the checking pass adds the members of the branches
+		/// taken, and empties this
+		std::vector<class_when> whens{ };
 		/// Its CONSTs, which the parser moves to the top level as Class.name
 		daw::vector<ASTNodeStatementConstPtr> constants{ };
 		/// Its ALIASes.  A copy of a generic class uses those of the generic one,

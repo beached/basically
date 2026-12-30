@@ -2,7 +2,7 @@
 ' An ALIAS in a MACRO method is the method's own, and not its class's
 namespace shapes
 	class Thing
-		var v = 5 as Int32
+		var v = 5i32
 	endclass
 
 	class Foo

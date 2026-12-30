@@ -3,8 +3,8 @@
 ' and zero-copy / move-only MutableView element swapping.
 
 class CustomSwap
-	var value = 0 as Int64
-	var swaps = 0 as Int64
+	var value = 0i64
+	var swaps = 0i64
 
 	function CustomSwap( )
 	endfunction
@@ -21,7 +21,7 @@ class CustomSwap
 endclass
 
 class MoveOnly
-	var id = 0 as Int64
+	var id = 0i64
 	private var tag as Handle
 
 	function MoveOnly( )
@@ -33,8 +33,8 @@ class MoveOnly
 endclass
 
 class PairContainer
-	var a = 0 as Int64
-	var b = 0 as Int64
+	var a = 0i64
+	var b = 0i64
 
 	function PairContainer( a as Int64, b as Int64 )
 		self.a = a
@@ -63,8 +63,8 @@ endclass
 
 function Main( ) as Int32
 	' Basic scalars and strings
-	var x = 10 as Int64
-	var y = 20 as Int64
+	var x = 10i64
+	var y = 20i64
 	std.swap( x, y )
 	if x <> 20 or y <> 10 then
 		return 1

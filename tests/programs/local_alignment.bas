@@ -18,7 +18,7 @@ endclass
 
 unsafe function Main( ) as Int32
 	var foo as UInt8 align( 8 )
-	var address = FillByte( foo, 42 as Int32, 1 as UInt64 )
+	var address = FillByte( foo, 42i32, 1u64 )
 	if std.sys.address( address ) % 8 <> 0 or foo <> 42 then
 		return 1
 	endif
@@ -27,7 +27,7 @@ unsafe function Main( ) as Int32
 		return 2
 	endif
 	var workspace as Scratch( of 128 )
-	var items = workspace.make( 43 as UInt8 )
+	var items = workspace.make( 43u8 )
 	if items[0] <> 43 then
 		return 3
 	endif

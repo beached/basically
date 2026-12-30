@@ -54,41 +54,41 @@ endclass
 
 function Store( n mutable, value as UInt32 )
 	n.whole = value
-	n.bytes[1] = ( 66 as UInt8 ) as Byte
+	n.bytes[1] = ( 66u8 ) as Byte
 endfunction
 
 unsafe function Main( ) as Int32
 	var n as Number
-	std.io.println( "{} {} {}", n.whole, n.real as Int64, n.bytes[3] as UInt8 )
-	n.real = 1.0 as Float32
-	std.io.println( "{} {} {}", n.whole, n.bytes[3] as UInt8, n.bytes[2] as UInt8 )
+	std.io.dumpln( " ", n.whole, n.real as Int64, n.bytes[3] as UInt8 )
+	n.real = 1.0fp32
+	std.io.dumpln( " ", n.whole, n.bytes[3] as UInt8, n.bytes[2] as UInt8 )
 
-	var other = Number( 1.5 as Float32 )
+	var other = Number( 1.5fp32 )
 	var copy = other
 	other.whole = 0
-	std.io.println( "{} {} {}", copy.real, ( copy ).real, other.whole )
+	std.io.dumpln( " ", copy.real, ( copy ).real, other.whole )
 	Store( n, 65 )
-	std.io.println( "{} {} {}", n.first( ) as UInt8, n.bytes[1] as UInt8, n.whole )
+	std.io.dumpln( " ", n.first( ) as UInt8, n.bytes[1] as UInt8, n.whole )
 
 	var m as Mixed
 	m.value.whole = 9
 	var moved = m
-	std.io.println( "{} {} {}", moved.id, moved.value.whole, m.id )
+	std.io.dumpln( " ", moved.id, moved.value.whole, m.id )
 
 	var e as Either
 	e.pair.a = 3
 	e.pair.b = 4
-	std.io.println( "{} {} {}", e.pair.a, e.both >> 32, e.pair.b )
+	std.io.dumpln( " ", e.pair.a, e.both >> 32, e.pair.b )
 
 	var w as Wide
-	w.words[2] = !( 0 as UInt64 )
+	w.words[2] = !( 0u64 )
 	w.bytes[23] = 128
 	var ws as Wide[]
 	ws.append( w )
-	std.io.println( "{} {}", ws[0].words[2] >> 56, ws[0].bytes[16] )
+	std.io.dumpln( " ", ws[0].words[2] >> 56, ws[0].bytes[16] )
 
 	var r as Raw( of Int64 )
 	r.value = 42
-	std.io.println( "{} {}", r.bytes[0] as UInt8, r.value - 41 )
+	std.io.dumpln( " ", r.bytes[0] as UInt8, r.value - 41 )
 	return 0
 endfunction

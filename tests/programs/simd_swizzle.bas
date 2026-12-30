@@ -24,7 +24,7 @@ function Main( ) as Int32
 	i = 0
 	while i < 16
 		var k = ( i * 3 ) % 20
-		var want = 0 as UInt8
+		var want = 0u8
 		if k < 16 then
 			want = ( 10 + k ) as UInt8
 		endif

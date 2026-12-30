@@ -12,12 +12,15 @@
 - [Indexing](#indexing)
 - [Callable Objects](#callable-objects)
 - [Lambdas](#lambdas)
+- [std.Function](#stdfunction)
 - [Dispatch Tables](#dispatch-tables)
 
 ---
 
 ## Functions
 * Function and constructor arguments are evaluated left to right, in parameter order
+* An assignment is evaluated left to right too: the target's indices, then the value.  In `out[position] = Parse( position )`, where `Parse` changes `position`, the element is the one `position` named before the call.
+* A statement that changes an element of a variable, or part of one, cannot also pass that variable as `mutable`, as that could move the element, e.g. `values[0] = Grow( values )`, `values[0] += values.pop( )` or `items[0].Set( Grow( items ) )`.  This covers arrays and classes with `operator []`, calls nested anywhere in the statement and lambdas that change what they captured.  Make the value in a statement before: `var value = Grow( values )`.  Reading the variable is allowed, e.g. `values[i] = values[i - 1] + values.size( )`
 * `noinline function` keeps a function from being inlined into its callers, at every `-O` level.  It applies to functions, methods, constructors, destructors and `operator`s, after `private` or `public` and before `unsafe`: `private noinline unsafe function f( )`.  It cannot be used on a `macro`, which is always expanded, or on a `declare function`, which has no body
 * `std.optimization.noinline( f( x ) )` keeps one call from being inlined, and `std.optimization.inline( f( x ) )` forces one call to be inlined, giving its result.  Both are built into the compiler, not functions, and take one call of a function, method, constructor or lambda.  Calls within their arguments are not affected, and `std.optimization.inline` cannot call a `noinline` function.  An `alias opt = std.optimization` shortens them
 * `tail_return f( x )` guarantees a tail call (LLVM `musttail`) at every `-O` level, including `-O0`, so deep tail recursion and dispatch loops do not grow the stack even in debug builds.  It works for both value-returning and void functions or methods: caller and callee must have the exact same return type and throwing behavior, and the caller cannot have a `Post` contract, an enclosing `try` block, live locals with destructors, or pass a local variable to a `mutable` parameter.  `tail_return` cannot be combined with `std.optimization.inline` or call a `macro`.  `tail_return` is a keyword, so it cannot be a name
@@ -32,8 +35,10 @@
 * Basically supports infix/prefix functions 
 * Either a prefix unary op or a binary infix op
 * `operator identifier( parameter{, parameter} ) {precedence N} {as ReturnType}` ... `endoperator`
+* An operator can be used above its declaration, and in any file of the program or library that declares it.  Its definitions have the same precedence, and one without a `precedence` takes that of the others.  A file can also use the operators of what it imports, including those that a library it imports has from its own imports
 * `precedence N` places a user operator at any level of the table below.  Without it, a binary operator has the precedence of binary `+` and `-`, and a prefix operator that of unary `+` and `-`
 * Operators group left to right, except `**`, which groups right to left
+* An operator's name cannot have a `$` in it, such as `$` or `<$>`, which is a compile error: `$` starts an [interpolated string](stdlib.md#interpolated-strings), `$"..."`
 * Classes can define the builtin operators, e.g. `+` for a `Point`
 * Operators are always global, except the index operators `[]` and `[]=` (see [Indexing](#indexing)), `operator ()` (see [Callable Objects](#callable-objects)), and `operator as Type` (see [Conversions](types.md#conversions)), which are declared in a class
 
@@ -83,11 +88,25 @@ The precedence, from tightest to loosest
 * `<=>` and `cmp` bind tighter than the comparisons, so `a <=> b < 0` and `0 > a <=> b` both compare the result of `<=>`
 
 ## Parameters
-* A parameter is written `ident {as Type} {mutable} {= default_value}`
+* A parameter is written `{readonly} ident {as Type} {mutable} {= default_value}`
 * Parameters to functions and operators behave as if they were copies and never mutate the original argument (see [Value and Lifetime Model](language.md#value-and-lifetime-model)).  A function that changes a parameter, or stores it, e.g. in a member, owns it, so an argument that is not used again is moved into it rather than copied
 * If mutation of the passed argument is needed, mark the parameter `mutable`; it is then a mutable reference to the argument
+* A `readonly` parameter cannot be changed: assigning to it or a part of it, calling a method that changes it, or passing it to a `mutable` parameter is a compile error, also in a lambda that captures it.  To change a copy, copy it into a `var` first, e.g. `var local = values`.  It cannot also be `mutable`
 * An element of an array cannot be passed to a `mutable` parameter when the same call passes the array itself to another `mutable` parameter, as changing the array's size would move the element.  This is a compile error
 * If the parameter is untyped, it will act like a generic that matches the type passed to it.  The validity of the syntax depends on the type passed and the operations it requires.
+* When several functions of one name take a call, those whose parameters cannot take the arguments, or whose `where` is `false`, are left out.  Each argument of the rest gets a score for how well it matches, and the function with the highest total is chosen:
+
+| Match of one argument | Score |
+|---|---|
+| The parameter's declared type | 16 |
+| A number literal that fits the declared type, or an argument passed as a view, e.g. a fixed array as `T[]` | 8 |
+| A generic type such as `T[]`, then `T`, that matches exactly | 6, 4 |
+| A built-in widening | 3 |
+| A user-defined `operator as` | 2 |
+| An untyped parameter | 0 |
+
+* So an exact match beats an implicit conversion of the same argument: `F( of T )( x as T )` is chosen over `F( x as Int128 )` for an `Int64`.  As the scores are added, several conversions can outweigh one exact match, e.g. `F( x as Int128, y as Int128 )` (3 + 3) is chosen over `F( of T )( x as T, y )` (4 + 0) for two `Int64`s
+* With equal totals, a program's own function is chosen over one of the prelude's (this does not apply to operators), and otherwise one with a `where` over one without.  If neither settles it, the call is ambiguous, which is a compile error
 
 ```basic
 function foo( value as String mutable, count as Int64 = 1 )
@@ -96,7 +115,7 @@ endfunction
 ```
 
 ### Contracts
-A named function, method, constructor or operator can start with one or more `Pre` and `Post` conditions. A constructor's `Pre` runs before `self` is initialized and can only read its parameters and constants; its `Post` can read `self` and its members.
+A named function, method, constructor or operator can start with one or more `Pre` and `Post` conditions. A constructor's `Pre` runs before `self` is initialized and can only read its parameters and constants; its `Post` can read `self` and its members. A destructor cannot have a `Pre` or a `Post`.
 
 ```basic
 function First( values as Int32[] ) as Int32
@@ -106,13 +125,51 @@ function First( values as Int32[] ) as Int32
 endfunction
 ```
 
+Each kind of condition is checked by one side and assumed by the other:
+
+| Condition | Checked by | Assumed by |
+|---|---|---|
+| `Pre` | the caller, before the call | the function |
+| `Post` | the function, when it returns normally | the caller |
+| `Invariant` | the class, when it gives an object back to code outside it | the code outside the class |
+
 * The caller checks each `Pre` in order after evaluating and converting the arguments. The function can assume these conditions on entry.
-* On a successful return the function checks each `Post` in order, after computing `Result` and before destroying locals and parameters. A function without a result also checks its postconditions when it reaches `endfunction`. Throwing out of the function skips these checks. For prelude and `std` functions, callee-side `Post` checks run by default at `-O0` and are assumed-only at `-O1` and higher (overridable with `--check-std-post` / `--no-check-std-post`).
+* On a successful return the function checks each `Post` in order, after computing `Result` and before destroying locals and parameters. A function without a result also checks its postconditions when it reaches `endfunction`. `Post` is checked only when the function exits normally: throwing out of the function skips these checks. For prelude and `std` functions, callee-side `Post` checks run by default at `-O0` and are assumed-only at `-O1` and higher (overridable with `--check-std-post` / `--no-check-std-post`).
 * A `Post` condition or message argument can use `old( expr )` to refer to a copyable value captured at function entry (before the body runs). `old( )` cannot be nested, cannot appear in `Pre` or `Invariant`, and cannot read `Result`.
-* A `class` (other than `layout union`) can declare one or more `Invariant( condition [, message [, args...]] )` clauses when all of its `var` members are `private`. Invariants are checked after constructors and at normal exit of public mutating methods, and assumed at entry of public methods and destructors (private methods are skipped so mutating methods can use private helpers while restoring the invariant).
+* A `class` (other than `layout c` and `layout union`) can declare one or more `Invariant( condition [, message [, args...]] )` clauses, see [Class Invariants](#class-invariants)
 * Parameters in a `Post` have their final values, including changes to private copies. A pending `finally` can still change those values during cleanup. The caller only assumes conditions that remain valid after cleanup.
 * A false condition is a precondition violation, including in optimized code and during constant evaluation. A clause can end with a string literal message, and up to three signed integer arguments (up to 64 bits) for `{}` placeholders in it, e.g. `Pre( index >= 0 and index < values.size( ), "index {} out of range for size {}", index, values.size( ) )`.
 * Conditions and message arguments must be read-only, non-throwing expressions. They can call any read-only, non-throwing function, method, constructor or overloaded operator that does not mutate parameters or objects, perform I/O, system calls, inline assembly, task operations, or foreign `lib` calls (other than `String`'s internal allocator), and does not recursively invoke the same function's contract. Simple read-only expressions (built-in operations, numeric conversions, constants, parameters, fields, array indexing and queries, `String.size( )`, single-return read-only getters, and scalar `old( )` values) are also assumed by the optimizer on the other side of the call; general pure calls and object `old( )` captures run only on the check side.
+
+#### Class Invariants
+An invariant is a contract between a class and the code outside it: whenever that code can see an object, the condition holds.  Inside the class it can be false, while a method is changing the object.
+
+```basic
+class Range
+    private var low = 0
+    private var high = 0
+
+    Invariant( low <= high, "low {} is above high {}", low, high )
+
+    function move_to( value as Int64 )
+        set_low( value )            ' can be false here: low is above high
+        high = value
+    endfunction                     ' checked here
+
+    function set_low( value as Int64 )
+        low = value
+    endfunction
+endclass
+```
+
+* The `var` members that the condition uses, also through the functions that it calls, must be `private`.  The class's other `var` members can be `public`, and changing one from outside the class is not checked
+* A constructor checks it when it returns.  One that throws is not checked, as the object is never made
+* A destructor does not check it, when it is entered or left, at any `-O` level.  It can leave the invariant false, as no code outside can see the object afterwards
+* A public method that changes the object checks it when a call from outside the class is left, whether it returns or an error leaves it, after its `finally` blocks and destructors have run.  Making a `MutableView` of a member counts as changing the object
+* Copying `self`, passing it as an argument and swapping it check it first, also inside the class and its lambdas, e.g. `return self`, `throw self`, `var saved = self` or `store( self )`.  What gets it can see it, or keep a copy, after `self` is repaired
+* A call that a method makes on its own object, such as `set_low( value )` above, is inside the class: nothing is checked or assumed.  A call on another object, also of the same class, is from outside
+* Code outside the class assumes it: after a constructor or a method that changes the object returns, and on entry to a public method that is called from outside.  Calls inside the class assume nothing
+* With `-O0`, `--check-std-post` or `-fhardened`, entry from outside checks the invariant and does not assume it, so that an object broken in a way that was not checked, such as by `unsafe` code, stops the program
 
 ### Packs
 * `...name` as the last parameter is a pack: the rest of a call's arguments, which can be none
@@ -120,10 +177,12 @@ endfunction
 * `foreach value in name` runs its body for each argument in order, with `value` having that argument's type.  The body is copied for each argument when compiling, so each copy can use what its argument's type has, e.g. with `switch typeof( value )`
 * `name.size( )` is the number of arguments
 * `...name` as an argument passes the pack on: its arguments become the call's, each with its own type
+* `...expression` as an argument, where the expression uses the pack's name, is an argument for each of the pack's, in order, with the name standing for that one.  For a pack of `a` and `b`, `T( ...Parse( state, args ) )` is `T( Parse( state, a ), Parse( state, b ) )`.  They are arguments like any others, so they are evaluated left to right.  `args.size( )` in the expression is still the number of them, and a numeric literal in the pack is a value with its own type, as in a `foreach`
 * A numeric literal in a pack that is only passed on or counted stays a literal, so the function that finally takes it gives it its type, as if it were written in that call: `1` passed on to an `Int32` parameter is an `Int32`, and `300` passed on to a `UInt8` one does not fit.  The function is made for each such literal's value.  When a `foreach` uses the pack, its arguments are values with their own types, so `1` is an `Int64` there
 * `break` and `continue` work in a `foreach` over a pack as in any loop: `continue` goes on to the next argument and `break` skips the rest
 * Member functions and constructors can have packs
 * A pack cannot be `mutable` or have a default value, and a function with a pack cannot have default values
+* An untyped parameter with a default value is still generic.  A call that leaves it out gives it the default's type, as `var y = 1` would, and a call that gives it an argument gives it the argument's type, whatever the default's is.  So with `function Add( x, y = 1 )`, `Add( 5 )` adds an `Int64`, and `Add( 5.0, 2.5 )` uses `Float64`.  Such a default cannot be a lambda, and the parameter cannot be left out when it is `mutable`
 
 ```basic
 function Sum( ...values as Int64 ) as Int64
@@ -230,6 +289,7 @@ endfunction
 * `var square = macro( x as Int32 ) x * x` expands the lambda body at every call, including calls in a function you pass it to.  Captures follow the usual lambda rules.  End a multiline macro with `endmacro`
 * `function( parameters ) {as Type} expression` is a lambda written on one line, whose result is the expression.  In it, `target = value` assigns, as a statement does, so a comparison is written in brackets: `function( v ) ( v = 3 )`
 * When the line ends after the parameters, or after `as Type`, the lambda's body is the lines up to `endfunction`
+* `|parameters| expression` is short for the one line `function( parameters ) expression`, e.g. `values.sort( |a, b| a > b )` or `|| 42`.  It has no `as Type` and no longer form, and is not `unsafe` or a `macro`.  A default value with a bitwise or is bracketed, `|x = ( 1 | 2 )| x`, and a prefix operator cannot start with `|`
 * A lambda is an object of a class of its own, whose `operator ()` is its function (see [Callable Objects](#callable-objects)).  Untyped parameters make it generic, and packs work.  `unsafe function( … )` is an unsafe lambda.  Its type's name is `lambda at line N`
 * A lambda captures the variables of the function it is in that its body names: local variables, parameters, `foreach` elements, `self` and `self`'s members.  It refers to them, so while that function runs, the lambda and the function use the same variable: a change made by either is seen by both
 * While a function uses an object, a lambda it was given cannot change that object: neither the one the function is called on, as in `h.each( f )`, nor a `mutable` argument, as in `Update( h, f )` or `a.sort( f )`.  It could free what the function is using, so it is a compile error, even when the function would not mind.  Note what to change, and change it after the call
@@ -280,6 +340,37 @@ function Main( ) as Int32
 	return 0
 endfunction
 ```
+
+## std.Function
+Each lambda has a type of its own, so two different ones cannot be in the same array.  `std.Function( of function( parameters ) {as Type} )` holds any callable of one signature: a lambda, a function's name, or an object of a class with `operator ()`.
+
+```basic
+alias Handler = std.Function( of function( Int64 ) as Int64 )
+
+function Half( x as Int64 ) as Int64
+	return x / 2
+endfunction
+
+function Main( ) as Int32
+	var offset = 100
+	var handlers as Handler[]
+	handlers.append( function( x ) x + offset )
+	handlers.append( Half )
+
+	foreach handler in handlers
+		std.io.println( "{}", handler( 8 ) )                 ' 108, then 4
+	next
+	return 0
+endfunction
+```
+
+* A signature gives types without names, and `mutable` after one that the callable changes: `function( String mutable )`.  As in a call, a parameter of the callable can be wider than the signature's, and its result narrower: `function( Int8 ) as Int64` can hold a function that takes an `Int64` and gives an `Int8`.  A `mutable` parameter must be the signature's type exactly, and `mutable` in both
+* A callable is made into a `std.Function` where one is wanted: a variable, parameter or result of that type, an array's element, or `Handler( callable )`
+* It owns what it holds.  A lambda takes its variables with it, as when a function keeps one, and copying a `std.Function` copies what it holds
+* One made with nothing, such as `var f as Handler`, is empty.  `has_value( )` is `false`, and calling it stops the program
+* Calling one checks the `Pre` of what it holds, and a failure says where the `std.Function` was called
+* What calling one can change or throw is what any callable made into its signature can, so the rules for lambdas still apply: one that changes an array cannot be called through while the array is in use
+* It cannot hold a lambda that cannot be copied, or an object whose `operator ()` changes it.  It cannot be a constant, or be sent to a task
 
 ## Dispatch Tables
 `std.make_dispatch_table( h0, h1, ... )` and `std.make_dispatch_table_with_default( fallback, h0, h1, ... )` build a local, hygienic computed-goto dispatch table from `macro(...) ... endmacro` lambdas.  Calling `d( index )` or `d( index, args... )` lowers to a static `blockaddress` jump table and LLVM `indirectbr` with every handler macro expanded inline into its own basic block:

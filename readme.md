@@ -25,13 +25,13 @@ basically -O2 -g hello.bas
 basically --shared --emit-header math.bas
 ```
 
-See [Compiling and Installing](doc/compiling.md) for all compiler flags, debugger support, [building from source](doc/compiling.md#building-from-source) (CMake 4.4+, a C++26 compiler with `#embed`, LLVM — developed with LLVM 22 — and `cc`), and installation details.
+See [Compiling and Installing](doc/compiling.md) for all compiler flags, debugger support, [building from source](doc/compiling.md#building-from-source) (CMake 4.4+, a C++26 compiler, LLVM — developed with LLVM 22 — and `cc`), and installation details.
 
 ## Why Basically?
 
 ### Familiar and approachable (especially if you know BASIC)
 * **Reads like BASIC** — Line-oriented statements, case-insensitive keywords (`if`/`then`/`endif`, `for`/`to`/`next`, `while`/`wend`, `function`/`endfunction`), and `' ` or `rem` comments, with no line numbers, `GOTO`, or global variables.
-* **Simple to start, batteries included** — Type inference with `var`, UTF-8 `String`s, dynamic arrays, `HashMap`/`HashSet`, `Optional`, `std.time`/`std.calendar`/`std.time_zone`, compile-time checked `std.format`, and file/memory-mapped I/O out of the box.
+* **Simple to start, batteries included** — Type inference with `var`, UTF-8 `String`s, dynamic arrays, `HashMap`/`HashSet`, `Optional`, `std.time`/`std.calendar`/`std.time_zone`, compile-time checked `std.format` and `$"..."` string interpolation, and file/memory-mapped I/O out of the box.
 * **Grows with you** — Write straightforward scripts and tools using just `var`, functions, and arrays, and reach for generics, concurrency, SIMD, or C FFI only when you need them.
 
 ### Fast and safe without the ceremony (if you're coming from C++ or Rust)
@@ -62,10 +62,10 @@ function Main( ) as Int32
 	var cart = { Item( "Coffee", 4.50 ), Item( "Muffin", 3.25 ) }
 	var total = 0.0
 	foreach item in cart
-		std.io.println( "{:<10} ${:.2}", item.name, item.price )
+		std.io.println( $"{item.name:<10} ${item.price:.2}" )
 		total = total + item.price
 	next
-	std.io.println( "Total:     ${:.2}", total )
+	std.io.println( $"Total:     ${total:.2}" )
 	return 0
 endfunction
 ```
@@ -114,7 +114,7 @@ function Main( args as String[] ) as Int32
 	var lengths as Task( of Int64 )[]
 	for i = 1 to args.size( )
 		var path = args[i]
-		lengths.append( std.task.run( function( ) Length( path ) ) )
+		lengths.append( std.task.run( || Length( path ) ) )
 	next
 	while lengths.size( ) > 0
 		std.io.println( std.task.wait( lengths.pop( ) ) )
@@ -182,7 +182,7 @@ More complete programs (including parallel SIMD/FMA Mandelbrot renderers) live i
 * **[Language Basics](doc/language.md)** — [Lexical rules](doc/language.md#a-new-take-on-basic), [Program entry (`Main`)](doc/language.md#program-entry), [Statements](doc/language.md#statements), [Constants](doc/language.md#constants), [Enums](doc/language.md#enums), [Loops](doc/language.md#loops), [Flow control](doc/language.md#flow-control), [Comments](doc/language.md#comments), and [Value and lifetime model](doc/language.md#value-and-lifetime-model)
 * **[Fundamental Types](doc/types.md)** — [Numeric types](doc/types.md#numeric-types), [Conversions](doc/types.md#conversions), [Arithmetic](doc/types.md#arithmetic), [Other types](doc/types.md#other-types), [Values as bits](doc/types.md#values-as-bits), [Vectors (SIMD)](doc/types.md#vectors), and [Literals](doc/types.md#literals)
 * **[Arrays, Slices, and Views](doc/arrays.md)** — [Arrays](doc/arrays.md#arrays), [Multidimensional arrays](doc/arrays.md#multidimensional-arrays), [Array methods](doc/arrays.md#array-methods), [Slices](doc/arrays.md#slices), [Views](doc/arrays.md#views), and [Fixed arrays](doc/arrays.md#fixed-arrays)
-* **[Functions, Operators, and Callables](doc/functions-and-operators.md)** — [Functions](doc/functions-and-operators.md#functions), [Operators & precedence](doc/functions-and-operators.md#operators), [Parameters, contracts & packs](doc/functions-and-operators.md#parameters), [Indexing](doc/functions-and-operators.md#indexing), [Callable objects](doc/functions-and-operators.md#callable-objects), and [Lambdas](doc/functions-and-operators.md#lambdas)
+* **[Functions, Operators, and Callables](doc/functions-and-operators.md)** — [Functions](doc/functions-and-operators.md#functions), [Operators & precedence](doc/functions-and-operators.md#operators), [Parameters, contracts & packs](doc/functions-and-operators.md#parameters), [Indexing](doc/functions-and-operators.md#indexing), [Callable objects](doc/functions-and-operators.md#callable-objects), [Lambdas](doc/functions-and-operators.md#lambdas), and [std.Function](doc/functions-and-operators.md#stdfunction)
 * **[Classes, Namespaces, and Libraries](doc/classes-and-modules.md)** — [Classes](doc/classes-and-modules.md#classes), [Identifier aliases](doc/classes-and-modules.md#identifier-aliases), [Namespaces](doc/classes-and-modules.md#namespaces), and [Libraries & Standard Library](doc/classes-and-modules.md#libraries)
 * **[Compile-Time Evaluation, Generics, and Reflection](doc/compile-time-and-generics.md)** — [Compile-time evaluation](doc/compile-time-and-generics.md#compile-time-evaluation), [Embedding files](doc/compile-time-and-generics.md#embedding-files), [Type parameters & `where`](doc/compile-time-and-generics.md#type-parameters), [Generic classes](doc/compile-time-and-generics.md#generic-classes), and [Static reflection & annotations](doc/compile-time-and-generics.md#static-reflection)
 * **[Error Handling](doc/errors.md)** — [Errors](doc/errors.md#errors), [Rules](doc/errors.md#rules), [`ErrorType`](doc/errors.md#errortype), [Stack traces](doc/errors.md#stack-traces), and [Implementation](doc/errors.md#implementation)
@@ -191,6 +191,7 @@ More complete programs (including parallel SIMD/FMA Mandelbrot renderers) live i
 * **[Core and Standard Library](doc/stdlib.md)** — [Prelude & core overview](doc/stdlib.md#core-and-standard-library), [Formatting](doc/stdlib.md#formatting), [Optional values](doc/stdlib.md#optional-values), [Boxes](doc/stdlib.md#boxes), [Bitsets](doc/stdlib.md#bitsets), [Hash maps & sets](doc/stdlib.md#hash-maps), [Number parsing & formatting](doc/stdlib.md#numbers-from-text), and [Files & I/O](doc/stdlib.md#files)
 * **[Time, Calendar, and Time Zones](doc/time.md)** — [Units of time & clocks](doc/time.md#time), [Calendar](doc/time.md#calendar), [Date & time patterns](doc/time.md#patterns-for-dates-and-times), and [Time zones](doc/time.md#time-zones)
 * **[Tasks and Concurrency](doc/tasks.md)** — [Tasks](doc/tasks.md#tasks), [Sendable classes](doc/tasks.md#sendable-classes), [Cancelling & time limits](doc/tasks.md#cancelling-and-time-limits), [Combining tasks](doc/tasks.md#combining-tasks), and [Parallel array work](doc/tasks.md#working-on-an-array)
+* **[Signals](doc/signals.md)** — [Stopping cleanly](doc/signals.md#stopping-cleanly), [Waiting for signals](doc/signals.md#waiting-for-signals), and [The signals](doc/signals.md#the-signals)
 
 ### Systems, FFI & Tooling
 * **[Unsafe, Intrinsics, and Foreign Function Interface](doc/ffi-and-unsafe.md)** — [`unsafe`](doc/ffi-and-unsafe.md#unsafe), [Intrinsics & LLVM intrinsics](doc/ffi-and-unsafe.md#intrinsics), [FFI (`declare ... lib`)](doc/ffi-and-unsafe.md#foreign-function-interface), [Unions](doc/ffi-and-unsafe.md#unions), [Raw memory & pointers](doc/ffi-and-unsafe.md#raw-memory-and-views), [C strings](doc/ffi-and-unsafe.md#strings), [System calls](doc/ffi-and-unsafe.md#system-calls), [Inline assembly](doc/ffi-and-unsafe.md#assembly), and [Exporting to C](doc/ffi-and-unsafe.md#exporting-to-c)

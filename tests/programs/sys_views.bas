@@ -3,7 +3,7 @@
 ' Tests for std.sys.mutable_view, std.sys.readonly_view, and vector std.sys.store
 
 function SumView( v as View( of UInt32[] ) ) as UInt32
-	var total = 0 as UInt32
+	var total = 0u32
 	foreach x in v
 		total = total + x
 	next
@@ -12,7 +12,7 @@ endfunction
 
 function DoubleView( mv as MutableView( of UInt32[] ) )
 	for i = 0 to mv.size( )
-		mv[i] = mv[i] * ( 2 as UInt32 )
+		mv[i] = mv[i] * ( 2u32 )
 	next
 endfunction
 
@@ -35,7 +35,7 @@ unsafe function TestSysViews( ) as Boolean
 	var rh = std.sys.handle_of( buf )
 	scope
 		var rv = std.sys.readonly_view( UInt32, rh, 8 )
-		if SumView( rv ) <> ( 1020 as UInt32 ) then
+		if SumView( rv ) <> ( 1020u32 ) then
 			std.io.println( "FAIL sum: {}", SumView( rv ) )
 			return false
 		endif

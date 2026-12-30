@@ -28,8 +28,18 @@ namespace daw::basically::check::detail {
 				register_enum( *e );
 			}
 		}
+		// Generic ALIASes are only looked through where they are used, so they can
+		// be in any order
+		for( auto &item : root.body ) {
+			if( auto *a = dynamic_cast<ASTNodeStatementAlias *>( item.get( ) ); a and not a->type_params.empty( ) ) {
+				register_generic_alias( *a );
+			}
+		}
 		for( auto &[t, ci] : prog.classes ) {
-			collect_class( ci );
+			// One with a WHEN waits until its conditions can be worked out
+			if( ci.decl->whens.empty( ) ) {
+				collect_class( ci );
+			}
 		}
 		prog.string_type = find_type( "String", 0 );
 		fail_if( not prog.string_type, "The prelude has no CLASS String" );
@@ -40,6 +50,13 @@ namespace daw::basically::check::detail {
 		}
 		early_limit = top_constants.size( );
 		// Top level ALIASes next, as signatures can use them
+		auto top_aliases = std::vector<ASTNodeStatementAlias const *>( );
+		for( auto &item : root.body ) {
+			if( auto *a = dynamic_cast<ASTNodeStatementAlias *>( item.get( ) ); a ) {
+				top_aliases.push_back( a );
+			}
+		}
+		check_alias_order( top_aliases );
 		for( auto &item : root.body ) {
 			if( auto *a = dynamic_cast<ASTNodeStatementAlias *>( item.get( ) ); a ) {
 				check_stmt( *a );
@@ -79,6 +96,17 @@ namespace daw::basically::check::detail {
 				                   node_kind( *node ) ) );
 			}
 		}
+		for( auto const *a : top_aliases ) {
+			auto const here = impl::location_scope( a->line, a->file );
+			auto const &name = a->identifier->identifier;
+			auto const unit = options->files->file( a->file ).unit;
+			fail_if( std::any_of( callables.begin( ), callables.end( ),
+			                      [&]( callable const &f ) {
+				                      return not f.is_operator and f.name == name and
+				                             options->files->file( f.function->file ).unit == unit;
+			                      } ),
+			         std::format( "ALIAS {}: {} is already a FUNCTION", name, name ) );
+		}
 		for( auto const &[alias, target] : globals.function_aliases ) {
 			check_function_alias( alias, target );
 		}
@@ -92,12 +120,11 @@ namespace daw::basically::check::detail {
 				// Checked as they are needed
 				continue;
 			}
-			for( auto *f : class_functions( ci ) ) {
-				prepare_signature( *f );
+			if( not ci.decl->whens.empty( ) ) {
+				unsigned_classes.insert( &ci );
+				continue;
 			}
-			classify_constructors( ci );
-			check_index_operators( ci );
-			check_conversion_operators( ci );
+			sign_class( ci );
 		}
 		for( auto const &c : callables ) {
 			if( c.is_operator ) {
@@ -108,18 +135,22 @@ namespace daw::basically::check::detail {
 		// The CONSTs worked out while compiling wait until the classes are
 		// complete, as running code needs them
 		defer_evaluation = true;
-		for( auto &item : root.body ) {
-			if( auto *c = dynamic_cast<ASTNodeStatementConst *>( item.get( ) ); c ) {
-				if( auto const *v = enum_value( *c ); v ) {
-					number_enum( *v->decl );
-				} else if( not constants_checked_early.contains( c ) ) {
-					check_stmt( *c );
-				}
+		for( std::size_t n = 0; n < top_constants.size( ); ++n ) {
+			auto *c = top_constants[n];
+			// Its value cannot use a CONST written after it, though the
+			// functions that are checked for it can
+			early_limit = n;
+			if( auto const *v = enum_value( *c ); v ) {
+				number_enum( *v->decl );
+			} else if( constants_checked_early.insert( c ).second ) {
+				check_stmt( *c );
 			}
 		}
+		constants_declared = true;
 		defer_evaluation = false;
 		for( auto &[t, ci] : prog.classes ) {
 			if( not ci.decl->generic ) {
+				resolve_whens( ci );
 				ensure_members( ci );
 			}
 		}
@@ -159,6 +190,7 @@ namespace daw::basically::check::detail {
 			}
 		}
 		finish_class_instances( );
+		fill_function_values( );
 		for( auto &[t, ci] : prog.classes ) {
 			(void)compute_needs_destroy( ci );
 		}
@@ -176,6 +208,7 @@ namespace daw::basically::check::detail {
 		check_all_invariants( );
 		analyse_throws( );
 		analyse_changes( );
+		check_function_targets( );
 		restrict_lambda_copies( );
 		validate_contracts( );
 		analyse_moves( );

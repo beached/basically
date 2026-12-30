@@ -93,9 +93,9 @@ function Main( ) as Int32
 	std.io.println( "{} +{} {}", local, offset, system )
 	var date = cal.YearMonthDay( )
 	var fine = std.time.TimePoint( )
-	std.io.println( "{} {} {}", ReadDate( date ), date.ok( ), ReadFine( fine ) )
+	std.io.dumpln( " ", ReadDate( date ), date.ok( ), ReadFine( fine ) )
 	' More than Int64 nanoseconds reach, and a date that a Year does not have
-	std.io.println( "{} {}", std.time.parse_iso8601( "3018-01-02", fine ).ok( ), std.time.parse_iso8601( "+32768-01-02", date ).ok( ) )
+	std.io.dumpln( " ", std.time.parse_iso8601( "3018-01-02", fine ).ok( ), std.time.parse_iso8601( "+32768-01-02", date ).ok( ) )
 	return 0
 endfunction
 

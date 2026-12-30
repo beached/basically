@@ -87,8 +87,8 @@ function Main( ) as Int32
 	var utc = t.clock_cast( sys, t.UtcClock )
 	var tai = t.clock_cast( utc, t.TaiClock )
 	var gps = t.clock_cast( utc, t.GpsClock )
-	std.io.println( "{} {} {}", utc, tai, gps )
-	std.io.println( "{} {} {} {} {} {} {} {}", t.clock_cast( utc, t.SystemClock ) = sys, t.clock_cast( tai, t.UtcClock ) = utc, t.clock_cast( sys, t.TaiClock ) = tai, t.clock_cast( tai, t.SystemClock ) = sys, t.clock_cast( gps, t.UtcClock ) = utc, t.clock_cast( gps, t.SystemClock ) = sys, t.clock_cast( tai, t.GpsClock ) = gps, t.clock_cast( gps, t.TaiClock ) = tai )
+	std.io.dumpln( " ", utc, tai, gps )
+	std.io.dumpln( " ", t.clock_cast( utc, t.SystemClock ) = sys, t.clock_cast( tai, t.UtcClock ) = utc, t.clock_cast( sys, t.TaiClock ) = tai, t.clock_cast( tai, t.SystemClock ) = sys, t.clock_cast( gps, t.UtcClock ) = utc, t.clock_cast( gps, t.SystemClock ) = sys, t.clock_cast( tai, t.GpsClock ) = gps, t.clock_cast( gps, t.TaiClock ) = tai )
 
 	' A clock of the program's own, by way of the SystemClock
 	var mil = t.clock_cast( sys, MilClock )
@@ -98,37 +98,37 @@ function Main( ) as Int32
 	var new_year = cal.YearMonthDay( 2017, 1, 1 ) as t.SysDays as t.SysSeconds
 	var leap = t.clock_cast( new_year, t.UtcClock ) - t.Seconds( 1 )
 	var info = t.leap_second_info( leap )
-	std.io.println( "{} {} {}", leap, info.is_leap_second, info.elapsed.count( ) )
-	std.io.println( "{} {}", leap + t.Milliseconds( 250 ), t.clock_cast( leap + t.Milliseconds( 250 ), t.SystemClock ) )
+	std.io.dumpln( " ", leap, info.is_leap_second, info.elapsed.count( ) )
+	std.io.dumpln( " ", leap + t.Milliseconds( 250 ), t.clock_cast( leap + t.Milliseconds( 250 ), t.SystemClock ) )
 	std.io.println( "{:%F %T %Z} | {:%F %T %Z} | {:%z %Z}", t.clock_cast( leap, t.TaiClock ), t.clock_cast( leap, t.GpsClock ), leap )
 	' How long from a second before midnight to midnight
-	std.io.println( "{} {}", t.clock_cast( new_year, t.UtcClock ) - t.clock_cast( new_year - t.Seconds( 1 ), t.UtcClock ), new_year - ( new_year - t.Seconds( 1 ) ) )
-	std.io.println( "{} {} {}", t.UtcSeconds( ), t.TaiSeconds( ), t.GpsSeconds( ) )
+	std.io.dumpln( " ", t.clock_cast( new_year, t.UtcClock ) - t.clock_cast( new_year - t.Seconds( 1 ), t.UtcClock ), new_year - ( new_year - t.Seconds( 1 ) ) )
+	std.io.dumpln( " ", t.UtcSeconds( ), t.TaiSeconds( ), t.GpsSeconds( ) )
 
 	' Reading them
 	var read as t.UtcSeconds
-	std.io.println( "{} {}", t.parse( "2020-01-01 00:00:00", "%F %T", read ).ok( ), read.time_since_epoch( ).count( ) )
+	std.io.dumpln( " ", t.parse( "2020-01-01 00:00:00", "%F %T", read ).ok( ), read.time_since_epoch( ).count( ) )
 	var result = t.parse( "2020-01-01 05:30:00 +0530", "%F %T %z", read )
-	std.io.println( "{} {} {}", result.ok( ), result.offset( ).count( ), read = t.clock_cast( cal.YearMonthDay( 2020, 1, 1 ) as t.SysDays, t.UtcClock ) )
-	std.io.println( "{} {} {}", t.parse( "2016-12-31 23:59:60", "%F %T", read ).ok( ), read, read = leap )
+	std.io.dumpln( " ", result.ok( ), result.offset( ).count( ), read = t.clock_cast( cal.YearMonthDay( 2020, 1, 1 ) as t.SysDays, t.UtcClock ) )
+	std.io.dumpln( " ", t.parse( "2016-12-31 23:59:60", "%F %T", read ).ok( ), read, read = leap )
 	result = t.parse( "2016-12-31 18:59:60 -0500", "%F %T %z", read )
-	std.io.println( "{} {} {}", result.ok( ), result.offset( ).count( ), read )
+	std.io.dumpln( " ", result.ok( ), result.offset( ).count( ), read )
 	' There was none then, and other clocks have none
 	var local as t.LocalSeconds
-	std.io.println( "{} {} {} {}", t.parse( "2015-12-31 23:59:60", "%F %T", read ).ok( ), t.parse( "2016-12-31 23:59:60", "%F %T", sys ).ok( ), t.parse_iso8601( "2016-12-31T23:59:60Z", read ).ok( ), t.parse( "2016-12-31 23:59:60", "%F %T", local ).ok( ) )
-	std.io.println( "{} {} {} {}", t.parse( "2020-01-01 00:00:00", "%F %T", tai ).ok( ), tai, t.parse_iso8601( "2020-01-01T00:00:00Z", gps ).ok( ), gps )
+	std.io.dumpln( " ", t.parse( "2015-12-31 23:59:60", "%F %T", read ).ok( ), t.parse( "2016-12-31 23:59:60", "%F %T", sys ).ok( ), t.parse_iso8601( "2016-12-31T23:59:60Z", read ).ok( ), t.parse( "2016-12-31 23:59:60", "%F %T", local ).ok( ) )
+	std.io.dumpln( " ", t.parse( "2020-01-01 00:00:00", "%F %T", tai ).ok( ), tai, t.parse_iso8601( "2020-01-01T00:00:00Z", gps ).ok( ), gps )
 
 	var leaps = t.leap_seconds( )
-	std.io.println( "{} {} {}", leaps[0].date, leaps[0].value, leaps.size( ) >= 27 )
-	std.io.println( "{} {} {}", Casts( sys, Unrelated ), Casts( utc, t.SteadyClock ), Casts( utc, t.TaiClock ) )
+	std.io.dumpln( " ", leaps[0].date, leaps[0].value, leaps.size( ) >= 27 )
+	std.io.dumpln( " ", Casts( sys, Unrelated ), Casts( utc, t.SteadyClock ), Casts( utc, t.TaiClock ) )
 
 	' Clocks that have only an epoch
 	var own = t.clock_cast( sys, EpochClock )
-	std.io.println( "{} {} {} {} {}", own.time_since_epoch( ) = mil.time_since_epoch( ), t.clock_cast( own, t.SystemClock ) = sys, t.clock_cast( own, t.UtcClock ) = utc and t.clock_cast( utc, EpochClock ) = own, t.clock_cast( own, t.TaiClock ) = t.clock_cast( sys, t.TaiClock ) and t.clock_cast( t.clock_cast( sys, t.GpsClock ), EpochClock ) = own, t.clock_cast( own, MilClock ) = mil and t.clock_cast( mil, EpochClock ) = own )
-	std.io.println( "{} {} {} {}", t.SystemClock.epoch, t.UtcClock.epoch, t.TaiClock.epoch, t.GpsClock.epoch )
-	std.io.println( "{} {} {} {}", EpochIsZero( t.UtcClock ), EpochIsZero( t.TaiClock ), EpochIsZero( t.GpsClock ), EpochIsZero( EpochClock ) )
+	std.io.dumpln( " ", own.time_since_epoch( ) = mil.time_since_epoch( ), t.clock_cast( own, t.SystemClock ) = sys, t.clock_cast( own, t.UtcClock ) = utc and t.clock_cast( utc, EpochClock ) = own, t.clock_cast( own, t.TaiClock ) = t.clock_cast( sys, t.TaiClock ) and t.clock_cast( t.clock_cast( sys, t.GpsClock ), EpochClock ) = own, t.clock_cast( own, MilClock ) = mil and t.clock_cast( mil, EpochClock ) = own )
+	std.io.dumpln( " ", t.SystemClock.epoch, t.UtcClock.epoch, t.TaiClock.epoch, t.GpsClock.epoch )
+	std.io.dumpln( " ", EpochIsZero( t.UtcClock ), EpochIsZero( t.TaiClock ), EpochIsZero( t.GpsClock ), EpochIsZero( EpochClock ) )
 	' Days stay days, and smaller units are kept
-	std.io.println( "{} {} {}", t.clock_cast( EpochClock.epoch, EpochClock ).time_since_epoch( ), t.clock_cast( EpochClock.epoch + t.Hours( 12 ), EpochClock ).time_since_epoch( ), t.clock_cast( t.BasicTimePoint( of EpochClock, t.Days )( ), t.SystemClock ).time_since_epoch( ) )
-	std.io.println( "{} {}", Casts( sys, OddClock ), Casts( t.now( ), EpochClock ) )
+	std.io.dumpln( " ", t.clock_cast( EpochClock.epoch, EpochClock ).time_since_epoch( ), t.clock_cast( EpochClock.epoch + t.Hours( 12 ), EpochClock ).time_since_epoch( ), t.clock_cast( t.BasicTimePoint( of EpochClock, t.Days )( ), t.SystemClock ).time_since_epoch( ) )
+	std.io.dumpln( " ", Casts( sys, OddClock ), Casts( t.now( ), EpochClock ) )
 	return 0
 endfunction

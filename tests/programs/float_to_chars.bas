@@ -27,7 +27,7 @@ endfunction
 
 function RoundTrip32( x as Float32 ) as Boolean
 	var text = x as String
-	var parsed = 0.0 as Float32
+	var parsed = 0.0fp32
 	var r = std.numeric.from_chars( text, parsed )
 	if not r.ok( ) or r.count <> text.size( ) then
 		std.io.println( "RT32 parse fail: '{}' count={} size={}", text, r.count, text.size( ) )
@@ -41,7 +41,7 @@ function RoundTrip32( x as Float32 ) as Boolean
 endfunction
 
 function Main( ) as Int32
-	var err = 0 as Int32
+	var err = 0i32
 
 	' 1. Special values (Float64)
 	var pos_zero = 0.0
@@ -85,7 +85,7 @@ function Main( ) as Int32
 	endif
 
 	' 2. Special values (Float32)
-	var f_neg_zero = std.bit_cast( Float32, ( 1 as UInt32 ) << 31 )
+	var f_neg_zero = std.bit_cast( Float32, ( 1u32 ) << 31 )
 	var f_pos_inf = std.bit_cast( Float32, &H7f800000u as UInt32 )
 	var f_neg_inf = std.bit_cast( Float32, &Hff800000u as UInt32 )
 	var f_neg_nan = std.bit_cast( Float32, &Hffc00000u as UInt32 )
@@ -116,9 +116,9 @@ function Main( ) as Int32
 		return err
 	endif
 
-	var flt_true_min = std.bit_cast( Float32, 1 as UInt32 )
-	var flt_max_sub = std.bit_cast( Float32, ( ( 1 as UInt32 ) << 23 ) - ( 1 as UInt32 ) )
-	var flt_min = std.bit_cast( Float32, ( 1 as UInt32 ) << 23 )
+	var flt_true_min = std.bit_cast( Float32, 1u32 )
+	var flt_max_sub = std.bit_cast( Float32, ( ( 1u32 ) << 23 ) - ( 1u32 ) )
+	var flt_min = std.bit_cast( Float32, ( 1u32 ) << 23 )
 	var flt_max = std.bit_cast( Float32, &H7f7fffffu as UInt32 )
 	err = Check( flt_true_min as String, "1e-45", 14 )
 	if err <> 0 then
@@ -158,11 +158,11 @@ function Main( ) as Int32
 	if err <> 0 then
 		return err
 	endif
-	err = Check( ( 1e6 as Float32 ) as String, "1000000.0", 23 )
+	err = Check( ( 1e6fp32 ) as String, "1000000.0", 23 )
 	if err <> 0 then
 		return err
 	endif
-	err = Check( ( 1e7 as Float32 ) as String, "1e+07", 24 )
+	err = Check( ( 1e7fp32 ) as String, "1e+07", 24 )
 	if err <> 0 then
 		return err
 	endif
@@ -218,11 +218,11 @@ function Main( ) as Int32
 	if err <> 0 then
 		return err
 	endif
-	err = Check( std.format( "{:.2}", 0.1 as Float32 ), "0.10", 37 )
+	err = Check( std.format( "{:.2}", 0.1fp32 ), "0.10", 37 )
 	if err <> 0 then
 		return err
 	endif
-	err = Check( std.format( "{:.20}", 0.1 as Float32 ), "0.10000000149011611938", 38 )
+	err = Check( std.format( "{:.20}", 0.1fp32 ), "0.10000000149011611938", 38 )
 	if err <> 0 then
 		return err
 	endif
@@ -272,10 +272,10 @@ function Main( ) as Int32
 		if not RoundTrip32( std.bit_cast( Float32, base32 ) ) then
 			return 45
 		endif
-		if not RoundTrip32( std.bit_cast( Float32, base32 + ( 1 as UInt32 ) ) ) then
+		if not RoundTrip32( std.bit_cast( Float32, base32 + ( 1u32 ) ) ) then
 			return 46
 		endif
-		if not RoundTrip32( std.bit_cast( Float32, base32 - ( 1 as UInt32 ) ) ) then
+		if not RoundTrip32( std.bit_cast( Float32, base32 - ( 1u32 ) ) ) then
 			return 47
 		endif
 		exp32 += 1

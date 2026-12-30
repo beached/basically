@@ -23,6 +23,9 @@
 * `Float32` `Float64`
 
 * An integer literal is an `Int64`, or an `Int128` when it is outside `Int64`'s range, unless the context gives it another type, e.g. `UInt64(18446744073709551615)`.  A `u` or `U` suffix makes it unsigned (`UInt64`, or `UInt128` above `UInt64.Max`), e.g. `128u` or `&HFFU`.  A literal that does not fit its type is a compile error
+* A suffix can give a literal its type, in either case: `i8`, `i16`, `i32`, `i64`, `i128`, `u8`, `u16`, `u32`, `u64`, `u128`, `fp32` or `fp64`, e.g. `100i8`, `&HFFu8` or `0.5fp32`.  It has that type wherever it is, as a variable does: it widens where that is allowed, e.g. `5i32` can be used as an `Int64`, but not as an `Int8`.  `5i32` is like `5 as Int32`, except that it is a compile error when it does not fit
+  * A negative number's minus is part of the literal, so `-128i8` is the lowest `Int8`
+  * A whole number can have `fp32` or `fp64`, e.g. `10fp32`.  A number with a `.` or an exponent can have only those.  `&H` and `&B` numbers cannot have them
 * A floating point literal is a `Float64` unless the context gives it another type
 * All numeric types default to 0 in their representation
 
@@ -83,6 +86,9 @@ endfunction
 | `n.add_wrapped( m )` | The result modulo 2<sup>N</sup> |
 | `n.add_saturated( m )` | The nearest value of the type, its `Min` or `Max` |
 | `n.add_overflowing( m )` | A `std.Overflowing( of T )`, whose `value` is the wrapped result and whose `overflowed` is whether it did not fit |
+| `n.add_carrying( m, carry )` | `n + m + carry`, for unsigned integers, with a `Boolean` carry: a `std.Carrying( of T )`, whose `value` is the wrapped sum and whose `carry` is what to add to the next limb up |
+| `n.sub_borrowing( m, borrow )` | `n - m - borrow`: a `std.Borrowing( of T )`, whose `value` is the wrapped difference and whose `borrow` is what to take from the next limb up |
+| `n.mul_carrying( m, addend, carry )` | `n * m + addend + carry`, of up to 64 bits, which twice the width of `n` always holds: a `std.Multiplying( of T )`, whose `value` is the low half and whose `carry` is the high half |
 | `n.try_add( m )` | An [`Optional`](stdlib.md#optional-values) with nothing |
 
 ```basic
@@ -107,7 +113,7 @@ endfunction
 * A form without an ending, such as `n.pow( e )`, does what the operators do when the result does not fit
 * A number that does not fit is a bug where it always should, so it is a precondition violation and not an error that is thrown.  Where it might not, such as with numbers from input, use a `try_` form, and `value_or_throw` to throw an error: `price.try_mul( count ).value_or_throw( ErrorType( "The order is too large" ) )`
 * Dividing by zero is a precondition violation in all of them, except that the `try_` ones give nothing
-* [Vectors](#vectors) of integers have them too, except the `_overflowing` and `try_` forms, and work lane by lane
+* [Vectors](#vectors) of integers have them too, except the `_overflowing` and `try_` forms and the carrying ones, and work lane by lane
 * `add_overflows( a, b )`, `sub_overflows`, `mul_overflows` and `div_overflows` only ask whether an operation would overflow
 
 The other member functions of integers.  Those about bits use two's complement, and counts are `Int64`:
@@ -165,6 +171,7 @@ total = total alg_add x alg_mul y
   * Foreign strings are converted to and from `String` at the FFI boundary (see [Strings](ffi-and-unsafe.md#strings))
   * `String` is a class in the prelude, written with a [union](ffi-and-unsafe.md#unions) and [raw memory](ffi-and-unsafe.md#raw-memory-and-views), though the compiler knows its layout, as it makes the `String`s of literals.  It is 32 bytes, and text of up to 22 code units is kept inside it, without using the heap.  That is enough for any integer.  Longer text is on the heap.  `code_units()` gives a copy
   * `String( units as Char8[] )` makes a string from UTF-8 units.  Units that are not valid UTF-8 are a precondition violation
+  * `String( units, std.optimization.promise_valid_data )` is the same for units, or bytes, that the caller promises are valid UTF-8.  Only a debug build checks them.  It is the one exception to an `unsafe` function being safe whatever it is given: a broken promise gives a `String` of wrong `Char`s, or a later precondition violation, though never a read outside the text
   * Numbers and `Boolean`s convert to `String` with `as`, e.g. `5 as String`:
     * Integers are written in decimal, e.g. `-42`, up to `Int128` and `UInt128`
     * Floats are written as the shortest text that reads back as the same value, e.g. `0.1`, `1e+16` or `0.30000000000000004`.  A whole number keeps `.0`, e.g. `2.0`, so it still reads as a float.  The others are `inf`, `-inf` and `nan`.  The locale is never used
@@ -260,7 +267,7 @@ The functions for them are in two namespaces:
 | `std.simd.compress_bits( values, selection )` | Packs the bits of `values` selected by `selection` into the low bits (`PEXT` on BMI2, scalar loop otherwise; also accepts masks) |
 | `std.simd.flatten_bits( bits, base, out, start )`, `flatten_bits_dense`, `flatten_mask` | Writes `base + n` (as `UInt32`) or `n` (as `UInt8`) for each set bit `n` in `bits`, returning the count; `flatten_bits` requires room for `std.simd.flatten_bits_capacity` (64) entries |
 | `std.simd.native_byte_lanes( )` | Native byte-vector width for the target CPU: 64 on AVX-512BW, 32 on AVX2, 16 otherwise |
-| `std.math.min( a, b )`, `max( a, b )` | The smaller or larger, of numbers or of each lane.  For floating point, NaN when either is NaN, on every target |
+| `std.math.min( a, b )`, `max( a, b )` | The smaller or larger of two values of one type that has a `<`, such as numbers, `String`s or a class with its own `operator <`, or of each lane of two vectors.  Of two equal integers, `String`s or objects, the first.  For floating point, NaN when either is NaN, on every target |
 | `std.math.abs( x )` | The magnitude, of signed integers and floating point.  The minimum value of an integer type stays itself |
 | `std.math.sqrt`, `floor`, `ceil`, `round` | The square root, and rounding to a whole number down, up, or to the nearest with halves away from zero.  Floating point only |
 | `std.math.reciprocal_sqrt_estimate( x )` | A fast estimate of `1 / sqrt( x )`, for `Float32` and vectors of it.  On x86-64 and AArch64 it is the CPU's estimate, good to about 8 to 12 bits, so results differ between CPUs; refine it, e.g. with Newton's method.  Elsewhere it is `1 / sqrt( x )` |
@@ -268,7 +275,7 @@ The functions for them are in two namespaces:
 | `std.math.multiply_add( a, b, c )` | `a * b + c`, rounded once |
 | `std.math.count_trailing_zeros( bits )`, `count_ones( bits )` | Of a `UInt64`, not a vector: the position of the lowest bit that is 1, which is 64 when there is none, and how many are 1 |
 
-The other `std.math` functions take numbers as well as vectors, e.g. `std.math.sqrt( 2.0 )`.  Their arguments must have the same type, so `std.math.min( x, 3 )` with an `Int32` `x` needs `3 as Int32`.  Passing vectors to C is not implemented yet
+The other `std.math` functions take numbers as well as vectors, e.g. `std.math.sqrt( 2.0 )`.  Their arguments must have the same type, so `std.math.min( x, y )` with an `Int32` `x` and an `Int64` `y` needs `y as Int32`.  Passing vectors to C is not implemented yet
 
 ```basic
 alias simd = std.simd
@@ -285,6 +292,18 @@ endfunction
 
 ## Literals
 * Integers can be written in decimal, hexadecimal `&H1F`, or binary `&B1010`.  `_` can be used as a digit separator, e.g. `1_000_000`
+* A number can have a suffix that gives its type, e.g. `42u8` or `1.5fp32`, see [Numeric Types](#numeric-types)
 * Floating point literals support decimal digits, scientific notation such as `1e+16` or `1.5e-3`, and the special values `inf`, `-inf`, and `nan`
 * String literals use C style escapes, e.g. `"Line\n"`: `\a` `\b` `\f` `\n` `\r` `\t` `\v` `\\` `\"` `\'` `\?`, a UTF-8 code unit as `\xHH` or up to three octal digits, and a code point as `\uHHHH` or `\UHHHHHHHH`.  Any other escape, or a literal that is not valid UTF-8, is a compile error
 * There are no character literals; use `Char( "a" )` or `CodePoint( "a" )`.  The string must hold exactly one `Char` or code point
+* An interpolated string, as in VB.NET and C#, is `$"..."`, with expressions in `{}` where their text goes, e.g. `$"{name} is {age:>3}"`.  See [Interpolated Strings](stdlib.md#interpolated-strings)
+* A raw string literal, as in C++, is `R"(` ... `)"`, and has its text exactly as written: there are no escapes, it can span lines, and line endings are not changed, so a CRLF stays a CRLF
+  * A tag between the `"` and the `(` must be repeated after the `)`, as in `R"sql(` ... `)sql"`.  The literal ends only there, so its text can have `)"` in it.  A tag can also say what the text is; it has no other meaning
+  * A tag is at most 16 ASCII characters, without spaces, `(`, `)`, `\` or control characters.  The `R` is upper case, directly before the `"`
+
+```basic
+var path = R"(C:\new\table)"
+var query = R"sql(
+    select "name" from users
+)sql"
+```

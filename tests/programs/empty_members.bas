@@ -54,7 +54,7 @@ class Flag
 	var after as Nested
 
 	function Flag( )
-		x = 1 as UInt8
+		x = 1u8
 	endfunction
 endclass
 
@@ -69,8 +69,8 @@ function Main( ) as Int32
 	foreach n in numbers
 		std.io.print( "{} ", n.x )
 	next
-	std.io.println( "{} {}", ended[2].x, flags[2].x )
+	std.io.dumpln( " ", ended[2].x, flags[2].x )
 	numbers[1].x = 7
-	std.io.println( "{} {}", numbers[1].x, numbers[1].nested.b.name( ) )
+	std.io.dumpln( " ", numbers[1].x, numbers[1].nested.b.name( ) )
 	return 0
 endfunction

@@ -73,7 +73,7 @@ namespace daw::basically::compile {
 					if( not method ) {
 						return;
 					}
-					auto *text = state.call_with( *method, { }, state.error_value( slot ), nullptr );
+					auto *text = state.call_with( *method, { }, state.error_value( slot, t ), nullptr );
 					auto const units = state.units_of( text );
 					auto *size = b.getInt64( before.size( ) );
 					write_error( state, state.text_constant( before ),
@@ -340,7 +340,10 @@ namespace daw::basically::compile {
 		push_scope( );
 		// An error that is not caught ends the evaluation
 		auto *uncaught = llvm::BasicBlock::Create( ctx, "uncaught", entry );
-		try_targets.push_back( { scopes.size( ), uncaught } );
+		auto const payload = error_payload( );
+		auto *slot = create_local( error_type( payload ), "error" );
+		llvm::cast<llvm::AllocaInst>( slot )->setAlignment( llvm::Align( 16 ) );
+		try_targets.push_back( { scopes.size( ), uncaught, slot, payload } );
 		auto const t = e.checked_type;
 		auto *place = create_local( llvm_type( t ), "value" );
 		if( check::is_object( t ) ) {
@@ -772,10 +775,16 @@ namespace daw::basically::compile {
 			}
 			if( state.can_throw( *f ) ) {
 				fn->addParamAttr( arg, llvm::Attribute::NoAlias );
-				mark_object_ptr( arg, state.error_type( ), true );
+				mark_object_ptr( arg, state.error_type( state.error_payload( *f ) ), true );
 			}
 			if( result->isIntegerTy( ) or result->isFloatingPointTy( ) ) {
 				fn->addRetAttr( llvm::Attribute::NoUndef );
+			}
+			if( state.has_invariant_boundary( *f ) ) {
+				auto *body = llvm::Function::Create( fn->getFunctionType( ), llvm::Function::InternalLinkage,
+				                                     fn->getName( ) + ".body", state.module.get( ) );
+				body->setAttributes( fn->getAttributes( ) );
+				state.method_bodies[f] = body;
 			}
 		}
 		state.generate_object_functions( );
@@ -787,12 +796,17 @@ namespace daw::basically::compile {
 			// A function that uses a class that is still being checked cannot be
 			// part of what is worked out now
 			auto leave_out = [&] {
-				auto *fn = state.functions.at( f );
-				fn->deleteBody( );
-				fn->setLinkage( llvm::Function::InternalLinkage );
-				state.builder.SetInsertPoint( llvm::BasicBlock::Create( fn->getContext( ), "entry", fn ) );
-				state.builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
-				state.builder.CreateUnreachable( );
+				auto const trap_body = [&]( llvm::Function *fn ) {
+					fn->deleteBody( );
+					fn->setLinkage( llvm::Function::InternalLinkage );
+					state.builder.SetInsertPoint( llvm::BasicBlock::Create( fn->getContext( ), "entry", fn ) );
+					state.builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+					state.builder.CreateUnreachable( );
+				};
+				trap_body( state.functions.at( f ) );
+				if( auto it = state.method_bodies.find( f ); it != state.method_bodies.end( ) ) {
+					trap_body( it->second );
+				}
 			};
 			try {
 				(void)f->generate_code( state );
@@ -813,7 +827,8 @@ namespace daw::basically::compile {
 		// Nor are the functions of the declarations of intrinsics whose calls are
 		// made where they are used
 		for( auto const *f : prog.functions ) {
-			if( f->intrinsic.starts_with( "llvm." ) or f->intrinsic == "target_has" or
+			if( f->intrinsic.starts_with( "llvm." ) or f->intrinsic.starts_with( "atomic_" ) or
+			    f->intrinsic == "target_has" or
 			    f->intrinsic == "compile_read_file" or f->intrinsic == "assert" or f->intrinsic == "ensure" ) {
 				if( auto it = state.functions.find( f ); it != state.functions.end( ) and it->second->use_empty( ) ) {
 					it->second->eraseFromParent( );
@@ -868,13 +883,6 @@ namespace daw::basically::compile {
 		for( auto const &f : *state.module ) {
 			if( f.isDeclaration( ) and f.getName( ).starts_with( "utf8proc_" ) ) {
 				libraries.insert( "utf8proc" );
-				break;
-			}
-		}
-		// Tasks call the runtime library
-		for( auto const &f : *state.module ) {
-			if( f.isDeclaration( ) and f.getName( ).starts_with( "basically_task_" ) ) {
-				libraries.insert( "basically_runtime" );
 				break;
 			}
 		}

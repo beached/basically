@@ -174,7 +174,9 @@ namespace daw::basically::check::detail {
 				hint = lane_type( hint );
 				auto const magnitude = literal->raw_value( );
 				auto t = TypePtr( );
-				if( literal->explicit_unsigned ) {
+				if( auto const suffix_name = suffix_type_name( literal->suffix ); not suffix_name.empty( ) ) {
+					t = prog.types.get( std::string( suffix_name ) );
+				} else if( literal->suffix == NumericSuffix::U ) {
 					if( hint and is_integer( hint ) and
 					    get_type_info( hint ).kind == TypeKind::UnsignedInteger ) {
 						t = hint;
@@ -318,7 +320,33 @@ namespace daw::basically::check::detail {
 			         std::format( "The types of FUNCTION {} are worked out from its arguments, so they are not given: "
 			                      "{}( ... )",
 			                      call.constructed->identifier, call.constructed->identifier ) );
-			call.identifier = resolve_type( *call.constructed )->identifier;
+			bool const is_alias = generic_aliases.contains( call.constructed->identifier );
+			auto const type = resolve_type( *call.constructed );
+			if( is_alias ) {
+				// It can stand for any type, such as an array
+				made = type;
+			}
+			call.identifier = type->identifier;
+		}
+		if( auto const t = find_type( call.identifier, 0 ); t and function_values.contains( t ) ) {
+			// std.Function( of Signature )( callable ), or with nothing, an empty one
+			fail_if( call.params.size( ) > 1U,
+			         std::format( "{} takes a callable, or nothing", type_name( t ) ) );
+			if( call.params.empty( ) ) {
+				call.constructed = daw::make_unique<ASTNodeExpressionTypeName>( t->identifier );
+				call.variant_index = 0;
+				return check_call( call, hint );
+			}
+			auto const from = check_expr( *call.params[0], t );
+			if( from != t ) {
+				fail_if( not is_function_conversion( from, t ),
+				         std::format( "{} cannot hold a {}, which cannot be called with its parameters",
+				                      type_name( t ), type_name( from ) ) );
+				make_function_value( call.params[0], t );
+			}
+			call.object_call = std::move( call.params[0] );
+			call.params.clear( );
+			return t;
 		}
 		if( not made and names_a_value( call.identifier ) ) {
 			// A variable whose class has an OPERATOR () is called
@@ -840,7 +868,8 @@ namespace daw::basically::check::detail {
 			                      type_name( prog.types.element_of( target_type ) ), elem_bytes ) );
 		}
 		call.embedded_file = prog.embedded_files.size( );
-		prog.embedded_files.push_back( embedded_file{ std::move( bytes ), target_type, endian, is_ascii } );
+		prog.embedded_files.push_back( embedded_file{ resolved.string( ), std::move( bytes ),
+		                                      target_type, endian, is_ascii } );
 		if( is_array( target_type ) ) {
 			prog.borrowed_arrays.insert( target_type );
 		}
@@ -1489,7 +1518,7 @@ namespace daw::basically::check::detail {
 		};
 		for( auto &e : a.elements ) {
 			if( not takes_type( *e ) ) {
-				merge( check_expr( *e, element_hint ) );
+				merge( element_hint ? check_function_value( e, element_hint ) : check_expr( *e, nullptr ) );
 			}
 		}
 		for( auto &e : a.elements ) {
@@ -1528,7 +1557,7 @@ namespace daw::basically::check::detail {
 			a.shape[dimension] = count;
 			for( auto &e : part.elements ) {
 				if( dimension + 1 == rank ) {
-					require_convertible( check_expr( *e, element ), element, "An element of the array literal" );
+					require_convertible( check_function_value( e, element ), element, "An element of the array literal" );
 					continue;
 				}
 				auto *row = dynamic_cast<ASTNodeExpressionArrayLiteral *>( e.get( ) );
@@ -1560,7 +1589,7 @@ namespace daw::basically::check::detail {
 		         std::format( "A {} needs {} element{}, but the array literal has {}", type_name( t ),
 		                      count, count == 1 ? "" : "s", a.elements.size( ) ) );
 		for( auto &e : a.elements ) {
-			require_convertible( check_expr( *e, element ), element,
+			require_convertible( check_function_value( e, element ), element,
 			                     "An element of the array literal" );
 		}
 		auto const kind = get_type_info( element ).kind;

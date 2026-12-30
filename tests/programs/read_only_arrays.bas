@@ -82,6 +82,6 @@ unsafe function Main( ) as Int32
 	flags[1] = TRUE
 	var floats = { 1.5, 2.5 }
 	floats.insert( 0, 0.5 )
-	std.io.println( "{} {} {}", flags[1], floats[0], Show( Fresh( ) ) )
+	std.io.dumpln( " ", flags[1], floats[0], Show( Fresh( ) ) )
 	return 0
 endfunction

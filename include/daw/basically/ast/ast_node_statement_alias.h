@@ -22,6 +22,10 @@ namespace daw::basically::ast {
 		ASTNodeExpressionTypeIdPtr aliased_to;
 		/// For one in a class
 		Access access = Access::Default;
+		/// For a generic one, ALIAS Name( of T, N AS Int64 CONST ) = Type, the
+		/// names in ( of ... ), and those of them that are numbers
+		std::vector<std::string> type_params{ };
+		std::vector<std::string> number_params{ };
 
 		explicit constexpr ASTNodeStatementAlias( ASTNodeExpressionTypeNamePtr lhs,
 		                                          ASTNodeExpressionTypeIdPtr rhs )
@@ -38,8 +42,12 @@ namespace daw::basically::ast {
 		generate_code( compile::generate_code_state &state ) const override;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeStatementAlias>( clone_node( identifier ),
-			                                                clone_node( aliased_to ) );
+			auto result = daw::make_unique<ASTNodeStatementAlias>( clone_node( identifier ),
+			                                                       clone_node( aliased_to ) );
+			result->access = access;
+			result->type_params = type_params;
+			result->number_params = number_params;
+			return result;
 		}
 	};
 	using ASTNodeStatementAliasPtr = daw::unique_ptr<ASTNodeStatementAlias>;

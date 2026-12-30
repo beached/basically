@@ -23,7 +23,10 @@ namespace daw::basically::ast {
 					return g;
 				}
 			}
-			return state.generate_as( *c->value, checked_type );
+			auto *handler = state.begin_constant_value( );
+			auto *result = state.generate_as( *c->value, checked_type );
+			state.end_constant_value( *c, handler );
+			return result;
 		}
 		auto *slot = state.address_of( *this );
 		if( check::passed_by_pointer( checked_type ) ) {

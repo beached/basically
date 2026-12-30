@@ -55,9 +55,9 @@ function Paint( ) as Int32
 endfunction
 
 function Main( ) as Int32
-	std.io.println( "{} {} {}", chosen, chosen as Int32, chosen < shapes.Color.blue )
+	std.io.dumpln( " ", chosen, chosen as Int32, chosen < shapes.Color.blue )
 	std.io.println( "{}", both )
-	std.io.println( "{} {}", worked_out, converted )
+	std.io.dumpln( " ", worked_out, converted )
 	' Every place a default is made has the first value listed, not 0
 	var fixed as Color[const 3]
 	std.io.println( "{}", fixed )
@@ -68,8 +68,8 @@ function Main( ) as Int32
 	grown.append( shapes.Pick( 5 ) )
 	grown.append( shapes.Color.blue )
 	std.io.println( "{}", grown )
-	std.io.println( "{} {}", Wide.top as UInt64, UInt64( 18446744073709551615 ) as Wide )
-	std.io.println( "{} {}", Tiny.low as Int32, -128 as Tiny )
+	std.io.dumpln( " ", Wide.top as UInt64, 18446744073709551615u64 as Wide )
+	std.io.dumpln( " ", Tiny.low as Int32, -128 as Tiny )
 	try
 		std.io.println( "{}", Paint( ) )
 	catch( thrown as Color )

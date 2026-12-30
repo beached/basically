@@ -131,6 +131,32 @@ namespace daw::basically::check::detail {
 			}
 		}
 	}
+	/// Code is generated for every checked function, which needs the members of
+	/// the classes it takes and gives.  A generic class that is only named, not
+	/// made, does not have them yet
+	void checker::ensure_signature_members( ) {
+		auto ensure = [&]( TypePtr t ) {
+			if( not t ) {
+				return;
+			}
+			auto const it = prog.classes.find( prog.types.innermost( t ) );
+			if( it == prog.classes.end( ) ) {
+				return;
+			}
+			if( auto const st = member_states.find( &it->second );
+			    st == member_states.end( ) or st->second == CheckState::NotStarted ) {
+				ensure_members( it->second );
+			}
+		};
+		// By index, as this can check more functions
+		for( std::size_t n = 0; n < prog.functions.size( ); ++n ) {
+			auto const *f = prog.functions[n];
+			ensure( f->checked_result_type );
+			for( auto const &p : f->params ) {
+				ensure( p->checked_type );
+			}
+		}
+	}
 	/// What code generation needs of the program so far, so that what has
 	/// been checked can run: every class complete, and the analyses of the
 	/// functions checked.  They run again, on the whole program, at the end
@@ -147,9 +173,14 @@ namespace daw::basically::check::detail {
 			return not prog.incomplete.contains( t );
 		};
 		// Checking functions can make more copies of generic classes, which
-		// need the same
-		for( auto known = std::size_t{ 0 }; known != prog.classes.size( ); ) {
-			known = prog.classes.size( );
+		// need the same, and each newly checked one has a signature whose
+		// classes need their members
+		auto const counts = [&] {
+			return std::pair{ prog.classes.size( ), prog.functions.size( ) };
+		};
+		for( auto known = std::pair<std::size_t, std::size_t>{ }; known != counts( ); ) {
+			known = counts( );
+			ensure_signature_members( );
 			find_incomplete( );
 			for( auto &[t, ci] : prog.classes ) {
 				if( complete( t ) ) {
@@ -501,7 +532,8 @@ namespace daw::basically::check::detail {
 		if( auto it = specializations.find( key ); it != specializations.end( ) ) {
 			return it->second;
 		}
-		auto cloned = f.clone( );
+		auto const unchecked = unchecked_functions.find( &f );
+		auto cloned = unchecked == unchecked_functions.end( ) ? f.clone( ) : unchecked->second->clone( );
 		auto *typed = dynamic_cast<ASTNodeStatementFunctionUser *>( cloned.get( ) );
 		daw_fail_if( not typed, "Unexpected function clone" );
 		(void)cloned.release( );
@@ -577,6 +609,9 @@ namespace daw::basically::check::detail {
 					return "a lambda with captures cannot be a constant";
 				}
 				return { };
+			}
+			if( function_values.contains( t ) ) {
+				return "a std.Function cannot be a constant";
 			}
 			if( ci.is_dispatch_table ) {
 				return "a dispatch table cannot be a constant";

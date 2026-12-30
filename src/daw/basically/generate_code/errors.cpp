@@ -25,46 +25,330 @@
 #include <string>
 
 namespace daw::basically::compile {
-	llvm::StructType *generate_code_state::error_type( ) {
-		if( error_struct ) {
-			return error_struct;
+	namespace {
+		[[nodiscard]] bool is_plain_element( check::TypePtr t ) {
+			return check::is_numeric( t ) or check::is_boolean( t );
 		}
-		// Big enough for any thrown type on any target: pointers are at most 64
-		// bits, which the default layout has
-		auto const layout = llvm::DataLayout( "" );
-		std::uint64_t size = 8;
-		for( auto const t : prog->thrown_types ) {
-			size = std::max<std::uint64_t>( size, layout.getTypeAllocSize( llvm_type( t ) ) );
+
+		/// Fixed array members that need not be given their default value, as
+		/// every constructor writes all of their elements before anything else
+		/// can read them.  Only what is plainly safe is recognised: the writes
+		/// come first in the constructor, and nothing before or inside them reads
+		/// the object, calls anything or throws
+		class constructor_writes {
+			check::class_info const &ci;
+
+			[[nodiscard]] static bool is_plain( check::TypePtr t ) {
+				return t and ( check::is_numeric( t ) or check::is_boolean( t ) );
+			}
+
+			[[nodiscard]] static ast::ASTNode const *peel( ast::ASTNode const *n ) {
+				while( auto const *b = dynamic_cast<ast::ASTNodeExpressionBracketed const *>( n ) ) {
+					n = b->expression.get( );
+				}
+				// The conversion to the type of a FOR's counter
+				if( auto const *c = dynamic_cast<ast::ASTNodeExpressionFunctionCall const *>( n );
+				    c and c->identifier == "$Counter" and c->params.size( ) == 1 ) {
+					return peel( c->params[0].get( ) );
+				}
+				return n;
+			}
+
+			[[nodiscard]] static std::optional<daw::uint128_t> literal( ast::ASTNode const *n ) {
+				auto const *i = dynamic_cast<ast::ASTNodeExpressionValueInteger const *>( peel( n ) );
+				return i ? std::optional( i->raw_value( ) ) : std::nullopt;
+			}
+
+			[[nodiscard]] ast::ASTNodeStatementVar const *member( ast::ASTNode const *n ) const {
+				ast::ASTNode const *declaration = nullptr;
+				if( auto const *id = dynamic_cast<ast::ASTNodeIdentifier const *>( n ) ) {
+					declaration = id->declaration;
+				} else if( auto const *ma = dynamic_cast<ast::ASTNodeExpressionMemberAccess const *>( n ) ) {
+					auto const *self = dynamic_cast<ast::ASTNodeIdentifier const *>( ma->object.get( ) );
+					declaration = self and self->identifier_name == "self" ? ma->declaration : nullptr;
+				}
+				auto const it = std::ranges::find( ci.members, declaration );
+				return it == ci.members.end( ) ? nullptr : *it;
+			}
+
+			/// Made from literals, numeric parameters and counter, with arithmetic
+			[[nodiscard]] static bool is_simple( ast::ASTNode const *n, ast::ASTNode const *counter ) {
+				n = peel( n );
+				if( dynamic_cast<ast::ASTNodeExpressionValueInteger const *>( n ) or
+				    dynamic_cast<ast::ASTNodeExpressionValueFloat const *>( n ) or
+				    dynamic_cast<ast::ASTNodeExpressionValueBoolean const *>( n ) ) {
+					return true;
+				}
+				auto const *e = dynamic_cast<ast::ASTNodeExpression const *>( n );
+				if( not e or not is_plain( e->checked_type ) ) {
+					return false;
+				}
+				if( auto const *id = dynamic_cast<ast::ASTNodeIdentifier const *>( n ) ) {
+					return ( counter and id->declaration == counter ) or
+					       dynamic_cast<ast::ASTNodeStatementFunctionParam const *>( id->declaration ) or
+					       dynamic_cast<ast::ASTNodeStatementConst const *>( id->declaration );
+				}
+				if( auto const *op = dynamic_cast<ast::ASTNodeExpressionOperatorBuiltin const *>( n ) ) {
+					return ( op->identifier == "+" or op->identifier == "-" or op->identifier == "*" ) and
+					       op->left and is_simple( op->left.get( ), counter ) and op->right and
+					       is_simple( op->right.get( ), counter );
+				}
+				// An operator that is built in, or the standard library's
+				if( auto const *op = dynamic_cast<ast::ASTNodeExpressionOperatorCall const *>( n ) ) {
+					return ( op->identifier == "+" or op->identifier == "-" or op->identifier == "*" ) and
+					       ( not op->target or ast::is_system( op->target->file ) ) and op->left and
+					       is_simple( op->left.get( ), counter ) and op->right and
+					       is_simple( op->right.get( ), counter );
+				}
+				if( auto const *c = dynamic_cast<ast::ASTNodeExpressionConvert const *>( n ) ) {
+					return not c->target and not c->function and not c->constructor and
+					       is_simple( c->expression.get( ), counter );
+				}
+				return false;
+			}
+
+			/// The member that n fills, when it is FOR i = 0 TO size, with nothing
+			/// but member[i] = value in it
+			[[nodiscard]] ast::ASTNodeStatementVar const *filled_by( ast::ASTNode const *n ) const {
+				auto const *scope = dynamic_cast<ast::ASTNodeBlock const *>( n );
+				if( not scope or scope->body.empty( ) ) {
+					return nullptr;
+				}
+				auto const *entry =
+				  dynamic_cast<ast::ASTNodeStatementIfElseEndIf const *>( scope->body.back( ).get( ) );
+				if( not entry or entry->false_block or not entry->true_block or
+				    entry->true_block->body.size( ) != 1 ) {
+					return nullptr;
+				}
+				auto const *loop = dynamic_cast<ast::ASTNodeStatementLoopLoopEndLoop const *>(
+				  entry->true_block->body[0].get( ) );
+				auto const *within =
+				  dynamic_cast<ast::ASTNodeExpressionFunctionCall const *>( entry->condition.get( ) );
+				if( not loop or not within or within->identifier != "__WithinBoundary" or
+				    within->params.size( ) != 3 ) {
+					return nullptr;
+				}
+				ast::ASTNodeStatementVar const *counter = nullptr;
+				ast::ASTNode const *last = within->params[1].get( );
+				ast::ASTNode const *step = within->params[2].get( );
+				for( std::size_t k = 0; k + 1 < scope->body.size( ); ++k ) {
+					auto const *v = dynamic_cast<ast::ASTNodeStatementVar const *>( scope->body[k].get( ) );
+					if( not v ) {
+						continue;
+					}
+					auto const &name = v->identifier->identifier_name;
+					if( v->is_loop_counter ) {
+						counter = v;
+					} else if( name == "$last" ) {
+						last = v->rhs.get( );
+					} else if( name == "$step" ) {
+						step = v->rhs.get( );
+					} else {
+						return nullptr;
+					}
+				}
+				if( not counter or literal( counter->rhs.get( ) ) != daw::uint128_t{ 0U } or
+				    literal( step ) != daw::uint128_t{ 1U } or loop->loop_body->body.empty( ) ) {
+					return nullptr;
+				}
+				ast::ASTNodeStatementVar const *result = nullptr;
+				for( auto const &item : loop->loop_body->body ) {
+					ast::ASTNode const *statement = item.get( );
+					ast::ASTNodeStatementVar const *index = nullptr;
+					// The checking pass may put the index in a VAR before the write
+					if( auto const *block = dynamic_cast<ast::ASTNodeBlock const *>( statement );
+					    block and block->body.size( ) == 2 ) {
+						index = dynamic_cast<ast::ASTNodeStatementVar const *>( block->body[0].get( ) );
+						auto const *from =
+						  index ? dynamic_cast<ast::ASTNodeIdentifier const *>( index->rhs.get( ) ) : nullptr;
+						if( not from or from->declaration != counter ) {
+							return nullptr;
+						}
+						statement = block->body[1].get( );
+					}
+					auto const *a =
+					  dynamic_cast<ast::ASTNodeExpressionOperatorBuiltinAssignment const *>( statement );
+					auto const *ix =
+					  a ? dynamic_cast<ast::ASTNodeExpressionIndex const *>( a->left.get( ) ) : nullptr;
+					if( not ix or ix->indices.size( ) != 1 or ix->created_element or
+					    not is_simple( a->right.get( ), counter ) ) {
+						return nullptr;
+					}
+					auto const *m = member( ix->target.get( ) );
+					auto const *at =
+					  dynamic_cast<ast::ASTNodeIdentifier const *>( ix->indices[0].get( ) );
+					if( not m or ( result and m != result ) or not at or
+					    at->declaration != ( index ? static_cast<ast::ASTNode const *>( index ) : counter ) or
+					    not check::is_fixed_array( m->checked_type ) or
+					    not is_count_of( last, m ) ) {
+						return nullptr;
+					}
+					result = m;
+				}
+				return result;
+			}
+
+			/// Whether n is m's number of elements, as a literal or m.size( )
+			[[nodiscard]] bool is_count_of( ast::ASTNode const *n,
+			                                ast::ASTNodeStatementVar const *m ) const {
+				if( auto const *call = dynamic_cast<ast::ASTNodeExpressionMethodCall const *>( peel( n ) ) ) {
+					return call->method == "size" and call->params.empty( ) and
+					       member( call->object.get( ) ) == m;
+				}
+				return literal( n ) == daw::uint128_t{ static_cast<std::uint64_t>(
+				                         check::fixed_count( m->checked_type ) ) };
+			}
+
+			[[nodiscard]] bool writes_first( ast::ASTNodeStatementFunctionUser const &f,
+			                                 ast::ASTNodeStatementVar const *wanted ) const {
+				// A contract may read the object before the constructor runs
+				if( not f.contracts.empty( ) or not f.body ) {
+					return false;
+				}
+				for( auto const &statement : f.body->body ) {
+					if( auto const *filled = filled_by( statement.get( ) ); filled ) {
+						if( filled == wanted ) {
+							return true;
+						}
+						continue;
+					}
+					auto const *a =
+					  dynamic_cast<ast::ASTNodeExpressionOperatorBuiltinAssignment const *>( statement.get( ) );
+					if( not a or not member( a->left.get( ) ) or not is_simple( a->right.get( ), nullptr ) ) {
+						return false;
+					}
+				}
+				return false;
+			}
+
+		public:
+			explicit constructor_writes( check::class_info const &info )
+			  : ci( info ) {}
+
+			[[nodiscard]] bool every_constructor_fills( ast::ASTNodeStatementVar const *m ) const {
+				return not ci.constructors.empty( ) and
+				       std::ranges::all_of( ci.constructors,
+				                            [&]( auto const *f ) { return writes_first( *f, m ); } ) and
+				       ( not ci.copy_constructor or writes_first( *ci.copy_constructor, m ) );
+			}
+		};
+
+		// Sizes come from the default layout, where pointers are at most 64 bits,
+		// so that they are big enough on any target
+		[[nodiscard]] std::uint64_t value_size( llvm::Type *t ) {
+			return llvm::DataLayout( "" ).getTypeAllocSize( t ).getFixedValue( );
 		}
-		auto *i64 = llvm::Type::getInt64Ty( ctx );
-		error_struct = llvm::StructType::create(
-		  ctx, { i64, i64, llvm::ArrayType::get( llvm::Type::getInt8Ty( ctx ), size ) }, "Error" );
-		return error_struct;
+	} // namespace
+
+	bool generate_code_state::is_boxed_error( check::TypePtr t ) {
+		return value_size( llvm_type( t ) ) > error_inline_limit or type_align( t ) > 16;
+	}
+
+	std::uint64_t generate_code_state::error_payload( std::set<check::TypePtr> const &types ) {
+		std::uint64_t result = 8;
+		for( auto const t : types ) {
+			if( not is_boxed_error( t ) ) {
+				result = std::max( result, value_size( llvm_type( t ) ) );
+			}
+		}
+		return result;
+	}
+
+	std::uint64_t generate_code_state::error_payload( ) {
+		return error_payload( std::set<check::TypePtr>( prog->thrown_types.begin( ), prog->thrown_types.end( ) ) );
+	}
+
+	std::uint64_t generate_code_state::error_payload( ast::ASTNodeStatementFunctionUser const &f ) {
+		auto const it = prog->slots.find( &f );
+		return it == prog->slots.end( ) ? 8 : error_payload( it->second );
+	}
+
+	llvm::StructType *generate_code_state::error_type( std::uint64_t payload ) {
+		auto &result = error_structs[payload];
+		if( not result ) {
+			auto *i64 = llvm::Type::getInt64Ty( ctx );
+			result = llvm::StructType::create(
+			  ctx, { i64, i64, llvm::ArrayType::get( llvm::Type::getInt8Ty( ctx ), payload ) }, "Error" );
+		}
+		return result;
 	}
 
 	bool generate_code_state::can_throw( ast::ASTNodeStatementFunctionUser const &f ) const {
 		return prog->throws.contains( &f );
 	}
 
+	std::uint64_t generate_code_state::current_error_payload( ) {
+		if( not try_targets.empty( ) ) {
+			return try_targets.back( ).payload;
+		}
+		// Without a function this is main, which reports what Main throws
+		return error_payload( current_function ? *current_function : *prog->main );
+	}
+
 	llvm::Value *generate_code_state::current_error_slot( ) {
+		if( not try_targets.empty( ) ) {
+			return try_targets.back( ).slot;
+		}
 		if( not error_slot ) {
-			// A function that cannot throw, but calls one inside a TRY
 			auto *f = builder.GetInsertBlock( )->getParent( );
 			auto &entry = f->getEntryBlock( );
 			auto entry_builder = llvm::IRBuilder<>( &entry, entry.begin( ) );
-			auto *slot = entry_builder.CreateAlloca( error_type( ), nullptr, "error" );
+			auto *slot = entry_builder.CreateAlloca( error_type( current_error_payload( ) ), nullptr, "error" );
 			slot->setAlignment( llvm::Align( 16 ) );
 			error_slot = slot;
 		}
 		return error_slot;
 	}
 
+	llvm::BasicBlock *generate_code_state::begin_constant_value( ) {
+		if( not evaluating ) {
+			return nullptr;
+		}
+		auto *f = builder.GetInsertBlock( )->getParent( );
+		auto &entry = f->getEntryBlock( );
+		auto entry_builder = llvm::IRBuilder<>( &entry, entry.begin( ) );
+		auto const payload = error_payload( );
+		auto *slot = entry_builder.CreateAlloca( error_type( payload ), nullptr, "constant.error" );
+		slot->setAlignment( llvm::Align( 16 ) );
+		auto *handler = llvm::BasicBlock::Create( ctx, "constant.threw", f );
+		try_targets.push_back( { scopes.size( ), handler, slot, payload } );
+		return handler;
+	}
+
+	void generate_code_state::end_constant_value( ast::ASTNodeStatementConst const &c, llvm::BasicBlock *handler ) {
+		if( not handler ) {
+			return;
+		}
+		try_targets.pop_back( );
+		if( llvm::pred_empty( handler ) ) {
+			handler->eraseFromParent( );
+			return;
+		}
+		auto const saved = builder.saveIP( );
+		builder.SetInsertPoint( handler );
+		trap_if( builder.getTrue( ), "constant.threw", std::format( "CONST {} threw an error", c.name ) );
+		builder.CreateUnreachable( );
+		builder.restoreIP( saved );
+	}
+
 	llvm::Value *generate_code_state::error_tag( llvm::Value *slot ) {
 		return builder.CreateStructGEP( error_type( ), slot, 0, "tag" );
 	}
 
-	llvm::Value *generate_code_state::error_value( llvm::Value *slot ) {
+	llvm::Value *generate_code_state::error_storage( llvm::Value *slot ) {
 		return builder.CreateStructGEP( error_type( ), slot, 2, "thrown" );
+	}
+
+	llvm::Value *generate_code_state::error_value( llvm::Value *slot, check::TypePtr t ) {
+		auto *storage_address = error_storage( slot );
+		if( not is_boxed_error( t ) ) {
+			return storage_address;
+		}
+		return builder.CreateLoad( builder.getPtrTy( ), storage_address, "thrown.block" );
+	}
+
+	llvm::Value *generate_code_state::new_error_block( check::TypePtr t ) {
+		return capture_storage( t );
 	}
 
 	unsigned generate_code_state::tag_of( check::TypePtr t ) const {
@@ -90,13 +374,19 @@ namespace daw::basically::compile {
 			auto *sw = builder.CreateSwitch( builder.CreateLoad( builder.getInt64Ty( ), error_tag( arg ) ),
 			                                 done );
 			for( auto const t : prog->thrown_types ) {
-				if( not needs_destroy( t ) ) {
+				if( not needs_destroy( t ) and not is_boxed_error( t ) ) {
 					continue;
 				}
 				auto *block = llvm::BasicBlock::Create( ctx, "destroy", error_destroy );
 				sw->addCase( builder.getInt64( tag_of( t ) ), block );
 				builder.SetInsertPoint( block );
-				destroy_object( t, error_value( arg ) );
+				auto *value = error_value( arg, t );
+				if( needs_destroy( t ) ) {
+					destroy_object( t, value );
+				}
+				if( is_boxed_error( t ) ) {
+					free_boxed( value );
+				}
 				builder.CreateBr( done );
 			}
 			builder.SetInsertPoint( done );
@@ -117,6 +407,26 @@ namespace daw::basically::compile {
 		return result ? static_cast<llvm::Type *>( llvm::StructType::get( ctx, { result, failed } ) ) : failed;
 	}
 
+	namespace {
+		/// The flag to return for success.  Just after a call's error check, it is
+		/// that call's flag, which is known to be false and is already where it has
+		/// to be returned.  check_error freezes it so that LLVM does not see that,
+		/// and write false over it
+		[[nodiscard]] llvm::Value *success_flag( llvm::IRBuilder<> &builder ) {
+			auto *block = builder.GetInsertBlock( );
+			if( auto *from = block->getSinglePredecessor( ); from ) {
+				auto *br = llvm::dyn_cast<llvm::BranchInst>( from->getTerminator( ) );
+				if( br and br->isConditional( ) and br->getSuccessor( 1 ) == block ) {
+					auto *kept = llvm::dyn_cast_or_null<llvm::FreezeInst>( br->getPrevNode( ) );
+					if( kept and kept->getOperand( 0 ) == br->getCondition( ) ) {
+						return kept;
+					}
+				}
+			}
+			return builder.getFalse( );
+		}
+	} // namespace
+
 	void generate_code_state::give_result( llvm::Value *result ) {
 		if( not current_function or not can_throw( *current_function ) ) {
 			if( result ) {
@@ -127,12 +437,12 @@ namespace daw::basically::compile {
 			return;
 		}
 		if( not result ) {
-			builder.CreateRet( builder.getFalse( ) );
+			builder.CreateRet( success_flag( builder ) );
 			return;
 		}
 		auto *given = builder.GetInsertBlock( )->getParent( )->getReturnType( );
 		auto *both = builder.CreateInsertValue( llvm::PoisonValue::get( given ), result, 0 );
-		builder.CreateRet( builder.CreateInsertValue( both, builder.getFalse( ), 1 ) );
+		builder.CreateRet( builder.CreateInsertValue( both, success_flag( builder ), 1 ) );
 	}
 
 	void generate_code_state::give_error( ) {
@@ -155,6 +465,8 @@ namespace daw::basically::compile {
 		auto *f = builder.GetInsertBlock( )->getParent( );
 		auto *failed = llvm::BasicBlock::Create( ctx, "failed", f );
 		auto *ok = llvm::BasicBlock::Create( ctx, "ok", f );
+		// Must be just before the branch, for success_flag to find it
+		builder.CreateFreeze( has_failed, "passed" );
 		builder.CreateCondBr( has_failed, failed, ok,
 		                      llvm::MDBuilder( ctx ).createUnlikelyBranchWeights( ) );
 		builder.SetInsertPoint( failed );
@@ -169,11 +481,15 @@ namespace daw::basically::compile {
 		// The temporaries made so far, which are not written back
 		for( auto n = temporaries.size( ); n > 0; --n ) {
 			auto const &c = temporaries[n - 1];
-			destroy_object( c.type, c.object );
+			if( c.free_block ) {
+				free_boxed( c.object );
+			} else {
+				destroy_object( c.type, c.object );
+			}
 		}
 		if( not try_targets.empty( ) ) {
 			auto const target = try_targets.back( );
-			emit_cleanups( target.depth, nullptr, true );
+			emit_cleanups( target.depth );
 			builder.CreateBr( target.handler );
 			return;
 		}
@@ -181,7 +497,7 @@ namespace daw::basically::compile {
 		             "Unexpected error in " +
 		               ( current_function ? mangled_name( *current_function ) : std::string( "main" ) ) +
 		               ", which cannot throw" );
-		emit_cleanups( 0, nullptr, true );
+		emit_cleanups( 0 );
 		if( current_function->is_constructor ) {
 			// The object was never made, so its destructor does not run, but its
 			// member variables were
@@ -200,7 +516,7 @@ namespace daw::basically::compile {
 	}
 
 	void generate_code_state::generate_finally( ast::ASTNodeStatementTry const &t,
-	                                            std::size_t depth, bool unwinding ) {
+	                                            std::size_t depth ) {
 		// It runs outside the TRY, so an error in it, which it catches itself,
 		// does not come back here
 		auto saved_scopes = scopes;
@@ -208,18 +524,9 @@ namespace daw::basically::compile {
 		auto saved_temporaries = std::exchange( temporaries, { } );
 		scopes.resize( depth );
 		std::erase_if( try_targets, [&]( try_target const &target ) { return target.depth > depth; } );
-		llvm::Value *kept = nullptr;
-		auto *slot = unwinding ? current_error_slot( ) : nullptr;
-		auto *size = llvm::ConstantExpr::getSizeOf( error_type( ) );
-		if( unwinding ) {
-			kept = create_local( error_type( ), "kept" );
-			llvm::cast<llvm::AllocaInst>( kept )->setAlignment( llvm::Align( 16 ) );
-			builder.CreateMemCpy( kept, llvm::Align( 16 ), slot, llvm::Align( 16 ), size );
-		}
+		// The error that is leaving stays where it is: nothing in a FINALLY can
+		// throw out of it, and its TRY blocks have their own slots
 		(void)t.finally_body->generate_code( *this );
-		if( unwinding and not block_terminated( ) ) {
-			builder.CreateMemCpy( slot, llvm::Align( 16 ), kept, llvm::Align( 16 ), size );
-		}
 		scopes = std::move( saved_scopes );
 		try_targets = std::move( saved_targets );
 		temporaries = std::move( saved_temporaries );
@@ -437,8 +744,14 @@ namespace daw::basically::compile {
 					}
 					continue;
 				}
-				auto *field = member_address( init->getArg( 0 ), m );
 				auto const mt = m->checked_type;
+				// Constant evaluation never sees memory that was not written
+				if( not evaluating and not ci.is_lambda and not m->rhs and check::is_fixed_array( mt ) and
+				    is_plain_element( prog->types.element_of( mt ) ) and
+				    constructor_writes( ci ).every_constructor_fills( m ) ) {
+					continue;
+				}
+				auto *field = member_address( init->getArg( 0 ), m );
 				if( check::is_object( mt ) ) {
 					if( m->rhs ) {
 						generate_into( *m->rhs, field );
@@ -530,7 +843,16 @@ namespace daw::basically::compile {
 			begin( destroy );
 			auto *object = destroy->getArg( 0 );
 			if( ci.destructor ) {
-				builder.CreateCall( functions.at( ci.destructor ), { object } );
+				auto const found = functions.find( ci.destructor );
+				if( found == functions.end( ) ) {
+					// A CONST worked out before the destructor is checked cannot
+					// destroy the object
+					daw_fail_if( prog->incomplete.empty( ), "A destructor was not declared" );
+					builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+					builder.CreateUnreachable( );
+					continue;
+				}
+				builder.CreateCall( found->second, { object } );
 			}
 			if( ci.maybe ) {
 				when_present( object );
