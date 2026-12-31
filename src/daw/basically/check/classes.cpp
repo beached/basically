@@ -892,6 +892,11 @@ namespace daw::basically::check::detail {
 			                               ci.decl->name,
 			                               m->identifier->identifier_name );
 			TypePtr t = m->type ? resolve_type( *m->type ) : nullptr;
+			// Refused here, before any code is made for the class
+			auto const at_member = impl::location_scope( m->line, m->file );
+			fail_if( t and ( is_array( t ) or is_fixed_array( t ) ) and
+			           is_non_escaping( t ),
+			         "An array cannot hold a View or a lambda that captures one" );
 			if( m->alignment ) {
 				m->requested_alignment =
 				  check_alignment( *m->alignment, "Member alignment" );

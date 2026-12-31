@@ -2,7 +2,7 @@
 
 [← Back to README](../readme.md)
 
-Status: proposed 2026-12-30, revision 3. [Customization points](customization-points-plan.md) are built; `std.json` is not started. The syntax and names of new points, annotations and APIs here are not final.
+Status: proposed 2026-12-30, revision 3. [Customization points](compile-time-and-generics.md#customization-points) are built; `std.json` is not started. The syntax and names of new points, annotations and APIs here are not final.
 
 V3 retains V2's demand-driven object parsing, compile-time-sized member locations, shared typed reader and document view, explicit construction of private classes, and reusable customization points. It makes the value-mapping protocol public and extensible, separates mapping resolution from execution, and specifies explicit nested composition and a reusable conversion adapter. The named-alternative semantics of `std.json.use( of Name )( )` are preserved. Exact syntax of the newly proposed APIs is illustrative, not a claim that new compiler facilities are already implemented.
 
@@ -56,7 +56,7 @@ Permission to reflect is not permission to construct by writing private or reado
 
 ## Mappings
 
-`std.json.Mapping( of T )` is a [customization point](customization-points-plan.md) for resolving a type's representation. It is not the interface that every value mapping must implement: individual value mappings are ordinary composable classes, described below. The point's one default is how to make a `T`:
+`std.json.Mapping( of T )` is a [customization point](compile-time-and-generics.md#customization-points) for resolving a type's representation. It is not the interface that every value mapping must implement: individual value mappings are ordinary composable classes, described below. The point's one default is how to make a `T`:
 
 ```basic
 namespace std.json
@@ -1096,7 +1096,7 @@ Each step ends with something that works and has tests: programs in tests/progra
 
 ### 1. Customization points
 
-Built. See [customization points](customization-points-plan.md).
+Built. See [customization points](compile-time-and-generics.md#customization-points).
 
 ### 2. Mapping protocol, bytes, sinks and value classes
 

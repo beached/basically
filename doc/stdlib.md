@@ -560,7 +560,7 @@ endfunction
 
 ### Sinks, Sources and Nullable Types
 
-Three [customization points](customization-points-plan.md), each with its own `import`, for libraries that write bytes, read them or treat a value as optional. A type of your own needs no block for the first two, only the method
+Three [customization points](compile-time-and-generics.md#customization-points), each with its own `import`, for libraries that write bytes, read them or treat a value as optional. A type of your own needs no block for the first two, only the method
 
 | Point                                          | Ask it to                                                                                      | A type of your own needs | Has blocks for                                                        |
 |------------------------------------------------|------------------------------------------------------------------------------------------------|--------------------------|-----------------------------------------------------------------------|

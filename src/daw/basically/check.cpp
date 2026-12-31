@@ -144,6 +144,10 @@ namespace daw::basically::check::detail {
 		// The CONSTs worked out while compiling wait until the classes are
 		// complete, as running code needs them
 		defer_evaluation = true;
+		for( std::size_t n = 0; n < waiting_defaults.size( ); ++n ) {
+			check_default_values( *waiting_defaults[n] );
+		}
+		waiting_defaults.clear( );
 		for( std::size_t n = 0; n < top_constants.size( ); ++n ) {
 			auto *c = top_constants[n];
 			// Its value cannot use a CONST written after it, though the

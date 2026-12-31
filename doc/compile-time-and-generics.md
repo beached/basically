@@ -13,6 +13,12 @@
   - [Types Worked Out From Arguments](#types-worked-out-from-arguments)
 - [Static Reflection](#static-reflection)
   - [Annotations](#annotations)
+- [Customization Points](#customization-points)
+  - [Required and Default Members](#required-and-default-members)
+  - [`where` on a Point's Function](#where-on-a-points-function)
+  - [Which Block Is Used](#which-block-is-used)
+  - [Alternative Blocks](#alternative-blocks)
+  - [Member Lines and Annotations](#member-lines-and-annotations)
 
 ---
 
@@ -381,3 +387,178 @@ class User
 	var secret = "token"
 endclass
 ```
+
+## Customization Points
+
+A library uses a customization point to ask how it should treat a type, and anyone can answer, including for a type they do not own. The answer is written once. Nothing is registered or passed at the call
+
+It is part of the language because a library sees only itself, what it imports and the prelude. Its generic code calls its own `describe( x )`, not a better one that the program has, so overloading cannot do this, and a generic class cannot be specialized
+
+A library declares a generic class as `customizable`, and a `customize` block takes the place of its body for some types
+
+```basic
+customizable class Describe( of T )
+	function name( ) as String                      ' required: no body
+
+	function text( _ as T ) as String               ' a default: has a body
+		return std.format( "a {}", name( ) )
+	endfunction
+endclass
+
+class Point
+	var x = 0
+endclass
+
+customize Describe( of Point )
+	function name( ) as String
+		return "point"
+	endfunction
+endcustomize
+
+function show( of T )( value as T )
+	std.io.println( Describe( of T )( ).text( value ) )      ' show( Point( ) ) prints a point
+endfunction
+```
+
+* `Describe( of T )` is otherwise an ordinary class. With no block it is the point's own body, so a point with a required member does not exist for that type, and using it is a compile error
+* There are no static members, so a library calls a block's function on an object of it
+* A block can be empty, and a point can have an empty body. Having a block can mean something by itself, such as opting a type in
+
+### Required and Default Members
+
+| In the point                              | In a block                       |
+|-------------------------------------------|----------------------------------|
+| A function with no body                   | required                         |
+| A function with a body                    | replaces it, or gets the point's |
+| A `var`, `const` or `alias` with no value | required                         |
+| A `var`, `const` or `alias` with a value  | replaces it, or gets the point's |
+
+```basic
+customizable class Codec( of T )
+	alias Data                                      ' required: each block names a type
+	alias Source = T                                ' default
+	const version as Int64                          ' required, with its type
+	const limit = 100                               ' default
+	private var count = 0                           ' default
+
+	function encode( value as Source ) as Data
+endclass
+
+customize Codec( of Point )
+	alias Data = String
+	const version = 2
+
+	function encode( value as Point ) as String
+		return std.format( "{}", value.x )
+	endfunction
+endcustomize
+```
+
+* A block's member with the name of one in the point has to match it: the same kind, the same visibility, the same `readonly`, and for a function the same parameters and result. A block is what the library calls, so it cannot narrow or widen what the point promises, and a different function is an error rather than a second overload
+* The exception is an `alias`, which a block can set to any type, as choosing one is what it is for
+* A block can have members of its own, such as helpers. A library that looks for optional functions should reject public ones that it does not know, so that a misspelled one is found
+* A `macro` follows the rules of a function. Neither can take the place of the other
+* A default is a member of each block that takes it, so it calls that block's functions. Its other names are looked for where the point is written, so a block cannot change what a library's own function means to its defaults
+
+### `where` on a Point's Function
+
+A `where` in a point is part of the declaration. A block leaves it out, and it still applies. Writing it again, changing it or narrowing the types is an error
+
+```basic
+function is_whole( T as Type const ) as Boolean
+	return T is Int64 or T is Int32
+endfunction
+
+customizable class Doubler( of T )
+	function twice( of U )( v as U ) as U where is_whole( U )
+endclass
+
+customize Doubler( of Int32 )
+	function twice( of U )( v as U ) as U           ' where is_whole( U ) is added
+		return v + v
+	endfunction
+endcustomize
+```
+
+A block can add a `where` to a function that has none in the point. It limits only that block
+
+### Which Block Is Used
+
+* A block belongs to its point and its types. No namespaces are searched, so where it is written does not matter
+* There is one block for a point and types, in the program and all the libraries it imports. A second is an error that names both. Nothing overrides another, so that what a type means does not depend on what else was imported
+* Only blocks in the program and the libraries it imports exist
+
+A block for many types declares their names, as a generic function does
+
+```basic
+class Box( of T )
+	var item as T
+endclass
+
+customize( of E ) Describe( of Box( of E ) )
+	function name( ) as String
+		return "box"
+	endfunction
+endcustomize
+```
+
+A block for exact types wins over a generic one. Two generic blocks that both match, with no exact one, is an error. A generic block can have a `where`, and is checked where it is used
+
+### Alternative Blocks
+
+A block named with `as` is used only where it is asked for. It has the point's defaults and what it says, and nothing from the unnamed block
+
+```basic
+customize Describe( of Point ) as Terse
+	function name( ) as String
+		return "pt"
+	endfunction
+endcustomize
+
+function name_of( M as Type const ) as String
+	return M( ).name( )
+endfunction
+
+std.io.println( name_of( Terse ) )      ' pt
+```
+
+A generic block cannot be named yet
+
+### Member Lines and Annotations
+
+A **member line**, `var x` with no type, refers to the member `x` of the point's first type and carries annotations. It adds no storage. This is how a library is told about a type that cannot be changed
+
+```basic
+class note
+	var value as String
+endclass
+
+customizable class Names( of T )
+endclass
+
+class Size
+	private var width = 3
+	var height = 4
+endclass
+
+customize Names( of Size )
+	@note( "w" ) var width
+endcustomize
+
+function print_lines( of T )( value as T )
+	foreach line in std.refl.member_lines( Names( of T ) )
+		foreach a in std.refl.annotations( line, note )
+			std.io.println( "{} is {}", line.name, a.value )      ' width is w
+		next
+		std.io.println( std.refl.member( value, line ) )          ' 3, though width is private
+	next
+endfunction
+```
+
+* Naming a member that the type does not have is an error
+* A line reaches a private member, and only the one it names
+* A block and its members can have annotations. A `customizable class` and its members cannot, so what a library reads always came from the user
+
+A library can also ask `std.refl.is_customized( Describe( of T ) )` whether there is a block, which an alternative does not count towards, and `std.refl.customized_type( M )` which type an alternative is for
+
+`Pre`, `Post`, `Invariant`, `when`, constructors and destructors cannot be used in a point or block

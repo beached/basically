@@ -274,18 +274,43 @@ namespace daw::basically::check::detail {
 			                      "default value",
 			                      param->name,
 			                      f.name ) );
-			if( param->default_value ) {
-				require_convertible(
-				  check_expr( *param->default_value, param->checked_type ),
-				  param->checked_type,
-				  std::format( "The default value of {} in {}", param->name, f.name ) );
-			}
+		}
+		// A default value can call functions, whose bodies need every class's
+		// signatures, so those found before then wait
+		if( signatures_ready ) {
+			check_default_values( f );
+		} else {
+			waiting_defaults.push_back( &f );
 		}
 		if( callable and has_result and
 		    ( not wait or unmet_where( f, { } ).empty( ) ) ) {
 			f.checked_result_type = resolve_type( *f.result_type );
 			// Before any call of it is checked, or run at compile time
 			check_view_signature( f );
+		}
+		const_owner = std::move( saved_owner );
+		outer_bindings = saved_bindings;
+		outer_class = saved_class;
+		ctx = saved;
+	}
+	void checker::check_default_values( ASTNodeStatementFunctionUser &f ) {
+		if( not has_signature_names( f ) ) {
+			return;
+		}
+		auto const here = impl::location_scope( f.line, f.file );
+		auto *saved = std::exchange( ctx, nullptr );
+		auto const *saved_bindings =
+		  std::exchange( outer_bindings, &f.type_bindings );
+		auto const *saved_class = std::exchange( outer_class, f.owner );
+		auto saved_owner = std::exchange(
+		  const_owner, f.owner ? constants_of( *f.owner ) : const_owner );
+		for( auto &param : f.params ) {
+			if( param->checked_type and param->default_value ) {
+				require_convertible(
+				  check_expr( *param->default_value, param->checked_type ),
+				  param->checked_type,
+				  std::format( "The default value of {} in {}", param->name, f.name ) );
+			}
 		}
 		const_owner = std::move( saved_owner );
 		outer_bindings = saved_bindings;

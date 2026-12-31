@@ -242,6 +242,8 @@ endfunction
 
 A function or method can return a view, without copying, of what its signature says
 
+The rule is that a view cannot outlive what it views. The signature alone says what that is, so a caller never needs to read the body, and a library can change a body without breaking its callers. There are no lifetime names to declare. Everything is checked when compiling, so nothing is counted or checked when the program runs. Where the compiler cannot tell that something is safe it is an error, as a rule can be loosened later without breaking a program, but not tightened
+
 | Signature                                                            | The result views  |
 |----------------------------------------------------------------------|-------------------|
 | A method                                                             | its object        |
@@ -260,7 +262,10 @@ var v = first_two( values )      ' values cannot be changed while v is used
 * Every `return` has to view what the signature says. A view of a local, or one that cannot be followed back to the signature, is an error
 * What is viewed has to be stored in a variable of the parameter's type, not a temporary, and cannot outlive the view
 * A `MutableView` has to come from a `mutable` parameter or the object
+* A parameter that the result views is passed by reference. A plain parameter is never viewed, as the function may change its own copy
+* A view borrows until the end of its scope, not its last use. A `scope` block ends one sooner
 * An operator, a property, a lambda and a function used as a value cannot return views
+* An object cannot be given a view of what it owns itself, as changing, moving or copying it would leave the view behind. A view of something else, and less of a view it holds, are fine
 
 ### Fixed Arrays
 * `Type[const size{, size...}]` is an array whose size is part of its type, like C's `int v[4]` or C++'s `std::array`.  Its elements are held in place: in its stack frame, or inside the object that has it.  It has no heap storage

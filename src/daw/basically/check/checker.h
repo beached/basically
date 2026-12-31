@@ -508,6 +508,7 @@ namespace daw::basically::check::detail {
 		/// Whether the FUNCTIONs' and other classes' signatures are known, which
 		/// those of the instances wait for
 		bool signatures_ready = false;
+		std::vector<ASTNodeStatementFunctionUser *> waiting_defaults{ };
 		/// How many std.refl.valids are being answered
 		unsigned attempts = 0;
 		/// Destructors and constructors that the compiler calls on its own, to
@@ -1132,6 +1133,7 @@ namespace daw::basically::check::detail {
 		/// Resolves a non-generic function's parameter types and declared
 		/// result type
 		void prepare_signature( ASTNodeStatementFunctionUser &f );
+		void check_default_values( ASTNodeStatementFunctionUser &f );
 		void ensure_checked( ASTNodeStatementFunctionUser &f );
 		/// The math and vector intrinsics.  Their parameters are generic, so each
 		/// instance is checked for the types it was called with, and the result

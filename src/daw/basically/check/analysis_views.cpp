@@ -663,6 +663,19 @@ namespace daw::basically::check::detail {
 				}
 			}
 		}
+		// A member cannot be an array of views, as a local or parameter cannot:
+		// append would put a view in it that nothing follows
+		for( auto const &[t, ci] : prog.classes ) {
+			for( auto const *mv : ci.members ) {
+				if( mv->checked_type and
+				    ( is_array( mv->checked_type ) or
+				      is_fixed_array( mv->checked_type ) ) and
+				    is_non_escaping( mv->checked_type ) ) {
+					auto const here = impl::location_scope( mv->line, mv->file );
+					fail( "An array cannot hold a View or a lambda that captures one" );
+				}
+			}
+		}
 		// Member initializers are in no function
 		for( auto const &[t, ci] : prog.classes ) {
 			auto initializers = std::vector<ASTNodeExpression const *>( );
@@ -1396,6 +1409,105 @@ namespace daw::basically::check::detail {
 			}
 		};
 
+		// The variables whose own storage a variable views, without going
+		// through a view: an object must not be given a view of what it owns,
+		// as changing, moving or copying it would leave the view behind
+		auto owned_by = std::map<ASTNode const *, std::set<ASTNode const *>>( );
+
+		std::function<std::set<ASTNode const *>( ASTNodeExpression const * )>
+		  owned_roots =
+		    [&]( ASTNodeExpression const *e ) -> std::set<ASTNode const *> {
+			auto result = std::set<ASTNode const *>( );
+			e = strip_brackets( e );
+			if( not e ) {
+				return result;
+			}
+			// What a view points into belongs to someone else by the time it is
+			// copied from, and anything else owns what is viewed
+			auto const viewed = [&]( ASTNodeExpression const *source ) {
+				if( not source ) {
+					return;
+				}
+				if( is_any_view( source->checked_type ) ) {
+					result.merge( owned_roots( source ) );
+				} else if( auto const *r = original_root( *source ); r ) {
+					result.insert( r );
+				}
+			};
+			if( auto const *fc =
+			      dynamic_cast<ASTNodeExpressionFunctionCall const *>( e );
+			    fc and fc->object_call ) {
+				return owned_roots( fc->object_call.get( ) );
+			}
+			if( auto const call = as_view_call( e ); call ) {
+				if( call->views_self ) {
+					result.insert( &f );
+				}
+				for( auto const &at : call->viewed ) {
+					viewed( at.expr );
+				}
+				return result;
+			}
+			if( auto const *mc =
+			      dynamic_cast<ASTNodeExpressionMethodCall const *>( e );
+			    mc ) {
+				if( mc->object_call ) {
+					return owned_roots( mc->object_call.get( ) );
+				}
+				if( mc->is_view_create ) {
+					viewed( mc->object.get( ) );
+				}
+				return result;
+			}
+			if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( e ); id ) {
+				if( auto const it = owned_by.find( id->declaration );
+				    it != owned_by.end( ) ) {
+					return it->second;
+				}
+				return result;
+			}
+			if( auto const *ma =
+			      dynamic_cast<ASTNodeExpressionMemberAccess const *>( e );
+			    ma ) {
+				return owned_roots( ma->object.get( ) );
+			}
+			if( auto const *fc =
+			      dynamic_cast<ASTNodeExpressionFunctionCall const *>( e );
+			    fc and fc->target and fc->target->is_constructor ) {
+				for( auto const &p : fc->params ) {
+					if( is_non_escaping( p->checked_type ) ) {
+						result.merge( owned_roots( p.get( ) ) );
+					}
+				}
+			}
+			return result;
+		};
+
+		auto check_not_own_view = [&]( ASTNode const *receiver,
+		                               ASTNodeExpression const *given,
+		                               ASTNode const &site ) {
+			if( not receiver or not given ) {
+				return;
+			}
+			// Inside a method, a member is a part of the object, the same as self
+			auto const is_self = [&]( ASTNode const *n ) {
+				return prog.member_of.contains( n ) or
+				       dynamic_cast<ASTNodeStatementFunctionUser const *>( n ) !=
+				         nullptr;
+			};
+			for( auto const *r : owned_roots( given ) ) {
+				if( same_object( r, receiver ) or
+				    ( is_self( r ) and is_self( receiver ) ) ) {
+					auto const here = impl::location_scope( site.line, site.file );
+					auto const name = name_of_root( receiver );
+					auto const who =
+					  is_self( receiver ) ? std::string( "The object" ) : name;
+					fail( std::format( "{} cannot hold a view of what it owns itself",
+					                   who ) );
+				}
+			}
+		};
+
 		auto check_call_views = [&]( ASTNode const &call,
 		                             ASTNodeStatementFunctionUser const *target,
 		                             ASTNodeExpression const *object,
@@ -1442,6 +1554,7 @@ namespace daw::basically::check::detail {
 				auto incoming = std::set<ASTNode const *>( );
 				for( auto const *a : args ) {
 					if( a != skip_expr and is_non_escaping( a->checked_type ) ) {
+						check_not_own_view( receiver, a, call );
 						auto sub = roots_of_view_expr( a );
 						incoming.insert( sub.begin( ), sub.end( ) );
 					}
@@ -1463,6 +1576,15 @@ namespace daw::basically::check::detail {
 					}
 				}
 			};
+			// A method of the object may keep what it is given
+			if( not object and target and target->owner and
+			    not target->is_constructor and target->mutates_me ) {
+				for( auto const *a : args ) {
+					if( is_non_escaping( a->checked_type ) ) {
+						check_not_own_view( &f, a, call );
+					}
+				}
+			}
 			if( object and target and target->mutates_me and
 			    is_non_escaping( object->checked_type ) and
 			    not is_view_type( object->checked_type ) ) {
@@ -1706,6 +1828,7 @@ namespace daw::basically::check::detail {
 					auto const &vname = v->identifier->identifier_name;
 					check_enclosing( v, vname, roots, *v );
 					record_borrow( v, *v, v->rhs.get( ) );
+					owned_by[v] = owned_roots( v->rhs.get( ) );
 					if( is_any_view( v->checked_type ) and v->rhs ) {
 						view_writes[v].push_back( v->rhs.get( ) );
 					}
@@ -1743,8 +1866,12 @@ namespace daw::basically::check::detail {
 					auto new_roots = roots_of_view_expr( a->right.get( ) );
 					auto const *vdecl = original_root( *a->left );
 					auto const vname = name_of_root( vdecl );
+					check_not_own_view( vdecl, a->right.get( ), *a );
 					check_enclosing( vdecl, vname, new_roots, *a );
 					record_borrow( vdecl, *a, a->right.get( ) );
+					if( vdecl ) {
+						owned_by[vdecl].merge( owned_roots( a->right.get( ) ) );
+					}
 					if( is_any_view( a->left->checked_type ) and vdecl ) {
 						view_writes[vdecl].push_back( a->right.get( ) );
 					}
