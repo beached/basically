@@ -25,7 +25,12 @@ namespace daw::basically::ast {
 
 	struct ASTNodeExpressionTypeId : ASTNodeExpression {
 
-		explicit constexpr ASTNodeExpressionTypeId( ) = default;
+		explicit constexpr ASTNodeExpressionTypeId( NodeKind k ) noexcept
+		  : ASTNodeExpression( k ) {}
+
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind >= NodeKind::TypeName and n->kind <= NodeKind::TypeOf;
+		}
 
 		[[nodiscard]] virtual constexpr daw::string_view
 		type_identifier( ) const noexcept = 0;
@@ -92,8 +97,13 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeExpressionTypeName( daw::string_view ident,
 		                                              unsigned array_rank = 0 )
-		  : identifier( ident )
+		  : ASTNodeExpressionTypeId( NodeKind::TypeName )
+		  , identifier( ident )
 		  , rank( array_rank ) {}
+
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::TypeName;
+		}
 
 		[[nodiscard]] constexpr daw::string_view
 		type_identifier( ) const noexcept override {

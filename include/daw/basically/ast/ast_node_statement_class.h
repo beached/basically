@@ -54,6 +54,10 @@ namespace daw::basically::ast {
 	};
 
 	struct ASTNodeStatementClass : ASTNode {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::StatementClass;
+		}
+
 		std::string name;
 		ClassLayout layout = ClassLayout::Compiler;
 		/// UNSAFE SENDABLE: several threads can use what its Handles refer to, so
@@ -131,7 +135,8 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeStatementClass(
 		  daw::string_view class_name ) noexcept
-		  : name( class_name ) {}
+		  : ASTNode( NodeKind::StatementClass )
+		  , name( class_name ) {}
 
 		constexpr void append_variable( ASTNodeStatementVarPtr node ) {
 			variables.push_back( std::move( node ) );

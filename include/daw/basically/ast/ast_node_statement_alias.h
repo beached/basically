@@ -18,6 +18,10 @@
 
 namespace daw::basically::ast {
 	struct ASTNodeStatementAlias : ASTNode {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::StatementAlias;
+		}
+
 		ASTNodeExpressionTypeNamePtr identifier;
 		ASTNodeExpressionTypeIdPtr aliased_to;
 		/// For one in a class
@@ -29,7 +33,8 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeStatementAlias( ASTNodeExpressionTypeNamePtr lhs,
 		                                          ASTNodeExpressionTypeIdPtr rhs )
-		  : identifier( std::move( lhs ) )
+		  : ASTNode( NodeKind::StatementAlias )
+		  , identifier( std::move( lhs ) )
 		  , aliased_to( std::move( rhs ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {

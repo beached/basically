@@ -24,13 +24,18 @@ namespace daw::basically::ast {
 	/// in ENDFUNCTION.  It makes an object of a class of its own, whose OPERATOR
 	/// () is the function, and which refers to the variables it captures
 	struct ASTNodeExpressionLambda : ASTNodeExpression {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::Lambda;
+		}
+
 		/// The function, named (), as the parser made it
 		ASTNodeStatementFunctionUserPtr function;
 		/// Its class, made by the checking pass
 		ASTNodeStatementClass const *lambda_class = nullptr;
 
 		explicit ASTNodeExpressionLambda( ASTNodeStatementFunctionUserPtr func )
-		  : function( std::move( func ) ) {}
+		  : ASTNodeExpression( NodeKind::Lambda )
+		  , function( std::move( func ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format( R"({{"type":"lambda","function":{}}})",

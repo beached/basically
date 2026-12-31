@@ -205,12 +205,11 @@ namespace daw::basically::compile {
 		unwrap_const_expr( ast::ASTNodeExpression const *expr ) {
 			while( expr ) {
 				if( auto const *b =
-				      dynamic_cast<ast::ASTNodeExpressionBracketed const *>( expr );
+				      ast::dyn_cast<ast::ASTNodeExpressionBracketed>( expr );
 				    b ) {
 					expr = b->expression.get( );
 				} else if( auto const *cv =
-				             dynamic_cast<ast::ASTNodeExpressionConvert const *>(
-				               expr );
+				             ast::dyn_cast<ast::ASTNodeExpressionConvert>( expr );
 				           cv and not cv->target and not cv->function and
 				           not cv->constructor and
 				           ( check::is_fixed_array( cv->checked_type ) or
@@ -245,7 +244,7 @@ namespace daw::basically::compile {
 			}
 			if( check::is_fixed_array( t ) ) {
 				auto const *a =
-				  dynamic_cast<ast::ASTNodeExpressionArrayLiteral const *>( expr );
+				  ast::dyn_cast<ast::ASTNodeExpressionArrayLiteral>( expr );
 				if( not a ) {
 					return false;
 				}
@@ -259,7 +258,7 @@ namespace daw::basically::compile {
 			}
 			if( check::is_class( t ) ) {
 				auto const *o =
-				  dynamic_cast<ast::ASTNodeExpressionConstantObject const *>( expr );
+				  ast::dyn_cast<ast::ASTNodeExpressionConstantObject>( expr );
 				if( not o ) {
 					return false;
 				}

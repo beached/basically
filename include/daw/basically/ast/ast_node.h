@@ -62,11 +62,95 @@ namespace daw::basically::ast {
 		return std::string( name );
 	}
 
+	/// Discriminator for fast AST node checks (ast::isa / ast::dyn_cast)
+	/// without RTTI dynamic_cast overhead.  Intermediate base classes occupy
+	/// contiguous ranges so range checks handle base-class casts in O(1).
+	enum class NodeKind : std::uint8_t {
+		// --- ASTNodeExpression (ValueInt1 .. ValueEnum) ---
+		// ASTNodeExpressionValue (ValueInt1 .. ValueString)
+		// ASTNodeExpressionValueInteger (ValueInt1 .. ValueUInt128)
+		ValueInt1,
+		ValueUInt1,
+		ValueInt8,
+		ValueUInt8,
+		ValueInt16,
+		ValueUInt16,
+		ValueInt32,
+		ValueUInt32,
+		ValueInt64,
+		ValueUInt64,
+		ValueInt128,
+		ValueUInt128,
+		ValueBoolean,
+		ValueFloat,
+		ValueString,
+		// ASTNodeExpressionOperatorBuiltin (OperatorBuiltinAdd ..
+		// OperatorBuiltinMul)
+		OperatorBuiltinAdd,
+		OperatorBuiltinAssignment,
+		OperatorBuiltinExp,
+		OperatorBuiltinMul,
+		// ASTNodeExpressionTypeId (TypeName .. TypeOf)
+		TypeName,
+		TypeOf,
+		// Direct ASTNodeExpression subclasses
+		ArrayLiteral,
+		Bracketed,
+		Call,
+		ConstantObject,
+		Convert,
+		FunctionCall,
+		Identifier,
+		Index,
+		IsType,
+		Lambda,
+		MemberAccess,
+		MethodCall,
+		OperatorCall,
+		PackExpand,
+		PackForward,
+		Reflection,
+		ValueEnum,
+
+		// --- Non-expression statements & helpers ---
+		// ASTNodeStatementFunction (StatementFunctionBuiltin ..
+		// StatementFunctionUser)
+		StatementFunctionBuiltin,
+		StatementFunctionUser,
+		// ASTNodeStatementLoop (StatementLoopForEach .. StatementLoopLoopEndLoop)
+		StatementLoopForEach,
+		StatementLoopLoopEndLoop,
+		// Direct ASTNode subclasses
+		Block,
+		Catch,
+		DeclareParam,
+		FunctionParam,
+		SwitchCase,
+		SwitchCaseValue,
+		StatementAlias,
+		StatementBreak,
+		StatementClass,
+		StatementConst,
+		StatementContinue,
+		StatementDeclare,
+		StatementEnum,
+		StatementIfElseEndIf,
+		StatementOperator,
+		StatementReturn,
+		StatementSwitch,
+		StatementThrow,
+		StatementTry,
+		StatementVar,
+		StatementWhen
+	};
+
 	struct ASTNode {
 		/// The line it starts on, counting from 1, or 0 when it was made by the
 		/// compiler
 		std::uint32_t line = 0;
 		SourceFile file = SourceFile::Program;
+		/// Concrete node discriminator (fits in existing tail padding)
+		NodeKind kind;
 		/// For a statement written _ = expression, whose value is meant to be
 		/// ignored
 		bool is_discarded = false;
@@ -77,8 +161,13 @@ namespace daw::basically::ast {
 		bool is_always_inline_call = false;
 		bool is_musttail_call = false;
 
-		explicit ASTNode( ) = default;
+		explicit constexpr ASTNode( NodeKind k ) noexcept
+		  : kind( k ) {}
 		constexpr virtual ~ASTNode( ) = default;
+
+		[[nodiscard]] static constexpr bool classof( ASTNode const * ) noexcept {
+			return true;
+		}
 
 		[[nodiscard]] virtual llvm::Value *
 		generate_code( compile::generate_code_state &state ) const {
@@ -104,6 +193,23 @@ namespace daw::basically::ast {
 	};
 
 	using ASTNodePtr = daw::unique_ptr<ASTNode>;
+
+	template<typename T>
+	[[nodiscard]] constexpr bool isa( ASTNode const *n ) noexcept {
+		return n != nullptr and T::classof( n );
+	}
+
+	template<typename T>
+	[[nodiscard]] constexpr T *dyn_cast( ASTNode *n ) noexcept {
+		return ( n != nullptr and T::classof( n ) ) ? static_cast<T *>( n )
+		                                            : nullptr;
+	}
+
+	template<typename T>
+	[[nodiscard]] constexpr T const *dyn_cast( ASTNode const *n ) noexcept {
+		return ( n != nullptr and T::classof( n ) ) ? static_cast<T const *>( n )
+		                                            : nullptr;
+	}
 
 	/// The node's kind, the "type" of its JSON, for error messages
 	[[nodiscard]] inline std::string node_kind( ASTNode const &node ) {

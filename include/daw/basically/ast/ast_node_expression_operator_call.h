@@ -19,6 +19,10 @@ namespace daw::basically::ast {
 	struct ASTNodeStatementFunctionUser;
 
 	struct ASTNodeExpressionOperatorCall : ASTNodeExpression {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::OperatorCall;
+		}
+
 		std::string identifier;
 		unsigned op_precedence;
 		ASTNodeExpressionPtr left{ };
@@ -34,7 +38,8 @@ namespace daw::basically::ast {
 		constexpr explicit ASTNodeExpressionOperatorCall(
 		  daw::string_view op_identifier, unsigned preced,
 		  ASTNodeExpressionPtr rhs )
-		  : identifier( op_identifier )
+		  : ASTNodeExpression( NodeKind::OperatorCall )
+		  , identifier( op_identifier )
 		  , op_precedence( preced )
 		  , right( std::move( rhs ) ) {
 			daw_fail_if( identifier.size( ) == 1 and identifier[0] <= ' ', "WTF" );
@@ -43,7 +48,8 @@ namespace daw::basically::ast {
 		constexpr explicit ASTNodeExpressionOperatorCall(
 		  daw::string_view op_identifier, unsigned preced, ASTNodeExpressionPtr lhs,
 		  ASTNodeExpressionPtr rhs )
-		  : identifier( op_identifier )
+		  : ASTNodeExpression( NodeKind::OperatorCall )
+		  , identifier( op_identifier )
 		  , op_precedence( preced )
 		  , left( std::move( lhs ) )
 		  , right( std::move( rhs ) ) {

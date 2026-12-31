@@ -109,7 +109,7 @@ namespace daw::basically::check::detail {
 	void checker::take_customizations( ASTNodeBlock &root ) {
 		auto kept = daw::vector<ast::ASTNodePtr>( );
 		for( auto &item : root.body ) {
-			auto *c = dynamic_cast<ASTNodeStatementClass *>( item.get( ) );
+			auto *c = ast::dyn_cast<ASTNodeStatementClass>( item.get( ) );
 			if( not c or not c->customizes ) {
 				kept.push_back( std::move( item ) );
 				continue;
@@ -133,23 +133,23 @@ namespace daw::basically::check::detail {
 			bool const taken = std::any_of(
 			  root.body.begin( ), root.body.end( ), [&]( auto const &other ) {
 				  if( auto const *k =
-				        dynamic_cast<ASTNodeStatementClass const *>( other.get( ) );
-				      k ) {
+					      ast::dyn_cast<ASTNodeStatementClass>( other.get( ) );
+					    k ) {
 					  return k->name == c.name;
 				  }
 				  if( auto const *e =
-				        dynamic_cast<ASTNodeStatementEnum const *>( other.get( ) );
-				      e ) {
+					      ast::dyn_cast<ASTNodeStatementEnum>( other.get( ) );
+					    e ) {
 					  return e->name == c.name;
 				  }
 				  if( auto const *a =
-				        dynamic_cast<ASTNodeStatementAlias const *>( other.get( ) );
-				      a ) {
+					      ast::dyn_cast<ASTNodeStatementAlias>( other.get( ) );
+					    a ) {
 					  return alias_name( *a ) == c.name;
 				  }
 				  if( auto const *f =
-				        dynamic_cast<ASTNodeStatementFunction const *>( other.get( ) );
-				      f ) {
+					      ast::dyn_cast<ASTNodeStatementFunction>( other.get( ) );
+					    f ) {
 					  return f->name == c.name;
 				  }
 				  return false;

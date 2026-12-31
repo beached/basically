@@ -1008,8 +1008,7 @@ namespace daw::basically::compile {
 					    p->callback_adapter ) );
 				}
 				state.called_directly.insert(
-				  dynamic_cast<ast::ASTNodeStatementFunctionUser const *>(
-				    f->foreign_free ) );
+				  ast::dyn_cast<ast::ASTNodeStatementFunctionUser>( f->foreign_free ) );
 			}
 			for( auto const &[t, ci] : prog.classes ) {
 				state.called_directly.insert( ci.copy_constructor );

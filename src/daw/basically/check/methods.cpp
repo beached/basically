@@ -21,17 +21,15 @@ namespace daw::basically::check::detail {
 	/// CONST of one
 	bool checker::constant_element( ASTNodeExpression const &e ) {
 		if( is_untyped_literal( e ) or
-		    dynamic_cast<ASTNodeExpressionValueBoolean const *>( &e ) or
-		    dynamic_cast<ASTNodeExpressionValueEnum const *>( &e ) ) {
+		    ast::dyn_cast<ASTNodeExpressionValueBoolean>( &e ) or
+		    ast::dyn_cast<ASTNodeExpressionValueEnum>( &e ) ) {
 			return true;
 		}
-		if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e );
-		    b ) {
+		if( auto const *b = ast::dyn_cast<ASTNodeExpressionBracketed>( &e ); b ) {
 			return constant_element( *b->expression );
 		}
-		if( auto const *i = dynamic_cast<ASTNodeIdentifier const *>( &e ); i ) {
-			auto const *c =
-			  dynamic_cast<ASTNodeStatementConst const *>( i->declaration );
+		if( auto const *i = ast::dyn_cast<ASTNodeIdentifier>( &e ); i ) {
+			auto const *c = ast::dyn_cast<ASTNodeStatementConst>( i->declaration );
 			return c and constant_element( value_of( c ) );
 		}
 		return false;
@@ -41,15 +39,14 @@ namespace daw::basically::check::detail {
 	TypePtr checker::check_element_assignment(
 	  ASTNodeExpressionOperatorBuiltinAssignment &a ) {
 		auto *left = a.left.get( );
-		while( auto *b = dynamic_cast<ASTNodeExpressionBracketed *>( left ) ) {
+		while( auto *b = ast::dyn_cast<ASTNodeExpressionBracketed>( left ) ) {
 			left = b->expression.get( );
 		}
-		auto *ix = dynamic_cast<ASTNodeExpressionIndex *>( left );
+		auto *ix = ast::dyn_cast<ASTNodeExpressionIndex>( left );
 		if( not ix ) {
 			return nullptr;
 		}
-		if( auto const *id =
-		      dynamic_cast<ASTNodeIdentifier const *>( ix->target.get( ) );
+		if( auto const *id = ast::dyn_cast<ASTNodeIdentifier>( ix->target.get( ) );
 		    id and not names_a_value( id->identifier_name ) and
 		    find_type( id->identifier_name, 0 ) ) {
 			// Type[count], which is not assignable
@@ -94,7 +91,7 @@ namespace daw::basically::check::detail {
 		auto element = setter->params.back( )->checked_type;
 		for( auto *l = a.left.get( ); l; ) {
 			l->checked_type = element;
-			auto *b = dynamic_cast<ASTNodeExpressionBracketed *>( l );
+			auto *b = ast::dyn_cast<ASTNodeExpressionBracketed>( l );
 			l = b ? b->expression.get( ) : nullptr;
 		}
 		return element;
@@ -1195,10 +1192,10 @@ namespace daw::basically::check::detail {
 		return result;
 	}
 	TypePtr checker::check_expr_impl( ASTNodeExpression &e, TypePtr hint ) {
-		if( auto *p = dynamic_cast<ASTNodeExpressionReflection *>( &e ); p ) {
+		if( auto *p = ast::dyn_cast<ASTNodeExpressionReflection>( &e ); p ) {
 			return check_reflection( *p );
 		}
-		if( auto *p = dynamic_cast<ASTNodeExpressionPackForward *>( &e ); p ) {
+		if( auto *p = ast::dyn_cast<ASTNodeExpressionPackForward>( &e ); p ) {
 			// Copying a function for a call replaces its own pack's
 			fail(
 			  std::format( "...{} passes on a pack, but {} is not the pack of this "
@@ -1206,14 +1203,14 @@ namespace daw::basically::check::detail {
 			               p->pack,
 			               p->pack ) );
 		}
-		if( dynamic_cast<ASTNodeExpressionPackExpand *>( &e ) ) {
+		if( ast::dyn_cast<ASTNodeExpressionPackExpand>( &e ) ) {
 			// Copying a function with a pack for a call replaces its own
 			fail( "...expression expands a pack, but this function has none" );
 		}
-		if( auto *p = dynamic_cast<ASTNodeExpressionBracketed *>( &e ); p ) {
+		if( auto *p = ast::dyn_cast<ASTNodeExpressionBracketed>( &e ); p ) {
 			return check_expr( *p->expression, hint );
 		}
-		if( auto *p = dynamic_cast<ASTNodeExpressionValueInteger *>( &e ); p ) {
+		if( auto *p = ast::dyn_cast<ASTNodeExpressionValueInteger>( &e ); p ) {
 			// A literal for a vector is a value of its lanes' type
 			hint = lane_type( hint );
 			auto const raw = p->raw_value( );
@@ -1242,23 +1239,23 @@ namespace daw::basically::check::detail {
 			  std::format( "The literal does not fit in {}", type_name( t ) ) );
 			return t;
 		}
-		if( auto const *p = dynamic_cast<ASTNodeExpressionValueFloat *>( &e ); p ) {
+		if( auto const *p = ast::dyn_cast<ASTNodeExpressionValueFloat>( &e ); p ) {
 			if( auto const name = suffix_type_name( p->suffix ); not name.empty( ) ) {
 				return prog.types.get( std::string( name ) );
 			}
 			hint = lane_type( hint );
 			return hint and is_float( hint ) ? hint : prog.types.get( "Float64" );
 		}
-		if( dynamic_cast<ASTNodeExpressionValueBoolean *>( &e ) ) {
+		if( ast::dyn_cast<ASTNodeExpressionValueBoolean>( &e ) ) {
 			return prog.types.get( "Boolean" );
 		}
-		if( auto *p = dynamic_cast<ASTNodeExpressionValueEnum *>( &e ); p ) {
+		if( auto *p = ast::dyn_cast<ASTNodeExpressionValueEnum>( &e ); p ) {
 			auto const t = find_type( p->enum_name, 0 );
 			fail_if( not t or not is_enum( t ), "Unexpected ENUM value" );
 			p->decl = t->enum_decl;
 			return t;
 		}
-		if( auto *p = dynamic_cast<ASTNodeExpressionValueString *>( &e ); p ) {
+		if( auto *p = ast::dyn_cast<ASTNodeExpressionValueString>( &e ); p ) {
 			p->units = p->escaped ? literal_units( p->value ) : p->value;
 			p->is_ascii = p->units.find( "\r\n" ) == std::string::npos;
 			for( char c : p->units ) {
@@ -1266,7 +1263,7 @@ namespace daw::basically::check::detail {
 			}
 			return prog.string_type;
 		}
-		if( auto *p = dynamic_cast<ASTNodeIdentifier *>( &e ); p ) {
+		if( auto *p = ast::dyn_cast<ASTNodeIdentifier>( &e ); p ) {
 			auto const &name = p->identifier_name;
 			if( is_me( name ) ) {
 				if( auto const *decl = find_local( name ); decl ) {
@@ -1287,7 +1284,7 @@ namespace daw::basically::check::detail {
 			case Kind::Local:
 				p->declaration = found.decl;
 				if( auto const *param =
-				      dynamic_cast<ASTNodeStatementFunctionParam const *>( found.decl );
+				      ast::dyn_cast<ASTNodeStatementFunctionParam>( found.decl );
 				    param ) {
 					param->is_used = true;
 				}
@@ -1305,8 +1302,7 @@ namespace daw::basically::check::detail {
 				p->declaration = found.decl;
 				return decl_type( found.decl );
 			case Kind::Constant:
-				if( auto const *c =
-				      dynamic_cast<ASTNodeStatementConst const *>( found.decl );
+				if( auto const *c = ast::dyn_cast<ASTNodeStatementConst>( found.decl );
 				    c and c->access == Access::Private ) {
 					fail_if( c->owner != found.owner,
 					         std::format(
@@ -1329,7 +1325,7 @@ namespace daw::basically::check::detail {
 			                    std::format( "{} is not declared", name ) ) );
 		}
 		if( auto *p =
-		      dynamic_cast<ASTNodeExpressionOperatorBuiltinAssignment *>( &e );
+		      ast::dyn_cast<ASTNodeExpressionOperatorBuiltinAssignment>( &e );
 		    p ) {
 			note_assigned( p->left.get( ) );
 			if( auto t = check_element_assignment( *p ); t ) {
@@ -1339,7 +1335,7 @@ namespace daw::basically::check::detail {
 			auto const *root = lvalue_root( *p->left );
 			fail_if( not root,
 			         "Only a variable, or a member of one, can be assigned to" );
-			fail_if( dynamic_cast<ASTNodeStatementConst const *>( root ),
+			fail_if( ast::dyn_cast<ASTNodeStatementConst>( root ),
 			         "A CONST cannot be assigned to" );
 			if( auto const *c = constant_root( *p->left ); c ) {
 				fail( std::format( "The elements of CONST {} cannot be changed",
@@ -1355,7 +1351,7 @@ namespace daw::basically::check::detail {
 			}
 			return t;
 		}
-		if( auto *p = dynamic_cast<ASTNodeExpressionMemberAccess *>( &e ); p ) {
+		if( auto *p = ast::dyn_cast<ASTNodeExpressionMemberAccess>( &e ); p ) {
 			if( p->is_variant_payload ) {
 				auto t = check_expr( *p->object, nullptr );
 				auto *ci = t ? class_of( t ) : nullptr;
@@ -1387,7 +1383,7 @@ namespace daw::basically::check::detail {
 				return ci->alternatives[idx]->checked_type;
 			}
 			if( auto *tn =
-			      dynamic_cast<ASTNodeExpressionTypeName *>( p->object.get( ) );
+			      ast::dyn_cast<ASTNodeExpressionTypeName>( p->object.get( ) );
 			    tn ) {
 				auto const vt = resolve_type( *tn );
 				if( auto *vci = vt ? class_of( vt ) : nullptr;
@@ -1407,8 +1403,7 @@ namespace daw::basically::check::detail {
 					}
 				}
 			}
-			if( auto const *id =
-			      dynamic_cast<ASTNodeIdentifier const *>( p->object.get( ) );
+			if( auto const *id = ast::dyn_cast<ASTNodeIdentifier>( p->object.get( ) );
 			    id and not names_a_value( id->identifier_name ) ) {
 				auto const t = find_type( id->identifier_name, 0 );
 				if( auto *vci = t ? class_of( t ) : nullptr;
@@ -1428,8 +1423,7 @@ namespace daw::basically::check::detail {
 					}
 				}
 			}
-			if( auto const *id =
-			      dynamic_cast<ASTNodeIdentifier const *>( p->object.get( ) );
+			if( auto const *id = ast::dyn_cast<ASTNodeIdentifier>( p->object.get( ) );
 			    id and not find_local( id->identifier_name ) and
 			    not find_global( id->identifier_name ) and
 			    not( current_class( ) and
@@ -1503,7 +1497,7 @@ namespace daw::basically::check::detail {
 			check_union_access( *ci, e, p->member );
 			return m->checked_type;
 		}
-		if( auto *p = dynamic_cast<ASTNodeExpressionMethodCall *>( &e ); p ) {
+		if( auto *p = ast::dyn_cast<ASTNodeExpressionMethodCall>( &e ); p ) {
 			if( p->object_call ) {
 				return check_expr( *p->object_call, hint );
 			}
@@ -1525,7 +1519,7 @@ namespace daw::basically::check::detail {
 				}
 			}
 			if( auto *tn =
-			      dynamic_cast<ASTNodeExpressionTypeName *>( p->object.get( ) );
+			      ast::dyn_cast<ASTNodeExpressionTypeName>( p->object.get( ) );
 			    tn ) {
 				auto const vt = resolve_type( *tn );
 				if( auto *vci = vt ? class_of( vt ) : nullptr;
@@ -1544,8 +1538,7 @@ namespace daw::basically::check::detail {
 					}
 				}
 			}
-			if( auto const *id =
-			      dynamic_cast<ASTNodeIdentifier const *>( p->object.get( ) );
+			if( auto const *id = ast::dyn_cast<ASTNodeIdentifier>( p->object.get( ) );
 			    id and not names_a_value( id->identifier_name ) ) {
 				if( auto const vt = find_type( id->identifier_name, 0 ); vt ) {
 					if( auto *vci = class_of( vt );
@@ -1565,8 +1558,7 @@ namespace daw::basically::check::detail {
 					}
 				}
 			}
-			if( auto const *id =
-			      dynamic_cast<ASTNodeIdentifier const *>( p->object.get( ) );
+			if( auto const *id = ast::dyn_cast<ASTNodeIdentifier>( p->object.get( ) );
 			    id and is_integer_type_function( p->method ) and
 			    not names_a_value( id->identifier_name ) ) {
 				// Int32.try_from( n ), E.try_from( n ), or that of an ALIAS of it
@@ -1617,25 +1609,24 @@ namespace daw::basically::check::detail {
 						         "in a VAR first" );
 						auto const *cur = strip_brackets( p->object.get( ) );
 						while( cur ) {
-							if( auto const *id =
-							      dynamic_cast<ASTNodeIdentifier const *>( cur );
+							if( auto const *id = ast::dyn_cast<ASTNodeIdentifier>( cur );
 							    id ) {
-								if( auto const *vd = dynamic_cast<ASTNodeStatementVar const *>(
-								      id->declaration );
+								if( auto const *vd =
+								      ast::dyn_cast<ASTNodeStatementVar>( id->declaration );
 								    vd and vd->is_cache ) {
 									fail( "Cannot make a Char8View of a CACHE VAR" );
 								}
 								break;
 							}
 							if( auto const *ma =
-							      dynamic_cast<ASTNodeExpressionMemberAccess const *>( cur );
+							      ast::dyn_cast<ASTNodeExpressionMemberAccess>( cur );
 							    ma ) {
 								if( ma->declaration and ma->declaration->is_cache ) {
 									fail( "Cannot make a Char8View of a CACHE VAR" );
 								}
 								cur = strip_brackets( ma->object.get( ) );
 							} else if( auto const *ix =
-							             dynamic_cast<ASTNodeExpressionIndex const *>( cur );
+							             ast::dyn_cast<ASTNodeExpressionIndex>( cur );
 							           ix ) {
 								cur = strip_brackets( ix->target.get( ) );
 							} else {
@@ -1666,25 +1657,24 @@ namespace daw::basically::check::detail {
 						  "in a VAR first" );
 						auto const *cur = strip_brackets( p->object.get( ) );
 						while( cur ) {
-							if( auto const *id =
-							      dynamic_cast<ASTNodeIdentifier const *>( cur );
+							if( auto const *id = ast::dyn_cast<ASTNodeIdentifier>( cur );
 							    id ) {
-								if( auto const *vd = dynamic_cast<ASTNodeStatementVar const *>(
-								      id->declaration );
+								if( auto const *vd =
+								      ast::dyn_cast<ASTNodeStatementVar>( id->declaration );
 								    vd and vd->is_cache ) {
 									fail( "Cannot make a std.CStringView of a CACHE VAR" );
 								}
 								break;
 							}
 							if( auto const *ma =
-							      dynamic_cast<ASTNodeExpressionMemberAccess const *>( cur );
+							      ast::dyn_cast<ASTNodeExpressionMemberAccess>( cur );
 							    ma ) {
 								if( ma->declaration and ma->declaration->is_cache ) {
 									fail( "Cannot make a std.CStringView of a CACHE VAR" );
 								}
 								cur = strip_brackets( ma->object.get( ) );
 							} else if( auto const *ix =
-							             dynamic_cast<ASTNodeExpressionIndex const *>( cur );
+							             ast::dyn_cast<ASTNodeExpressionIndex>( cur );
 							           ix ) {
 								cur = strip_brackets( ix->target.get( ) );
 							} else {
@@ -1732,11 +1722,11 @@ namespace daw::basically::check::detail {
 						if( is_mut_req ) {
 							auto const *root = lvalue_root( *p->object );
 							fail_if( not root or
-							           dynamic_cast<ASTNodeStatementConst const *>( root ) or
+							           ast::dyn_cast<ASTNodeStatementConst>( root ) or
 							           constant_root( *p->object ),
 							         "Cannot make a MutableView of a CONST value" );
 							if( auto const *param =
-							      dynamic_cast<ASTNodeStatementFunctionParam const *>( root );
+							      ast::dyn_cast<ASTNodeStatementFunctionParam>( root );
 							    param and not param->is_mutable ) {
 								fail( std::format(
 								  "Cannot make a MutableView of read-only parameter {}",
@@ -1748,25 +1738,24 @@ namespace daw::basically::check::detail {
 						// Reject viewing a private cache var directly
 						auto const *cur = strip_brackets( p->object.get( ) );
 						while( cur ) {
-							if( auto const *id =
-							      dynamic_cast<ASTNodeIdentifier const *>( cur );
+							if( auto const *id = ast::dyn_cast<ASTNodeIdentifier>( cur );
 							    id ) {
-								if( auto const *vd = dynamic_cast<ASTNodeStatementVar const *>(
-								      id->declaration );
+								if( auto const *vd =
+								      ast::dyn_cast<ASTNodeStatementVar>( id->declaration );
 								    vd and vd->is_cache ) {
 									fail( "Cannot make a View of a CACHE VAR" );
 								}
 								break;
 							}
 							if( auto const *ma =
-							      dynamic_cast<ASTNodeExpressionMemberAccess const *>( cur );
+							      ast::dyn_cast<ASTNodeExpressionMemberAccess>( cur );
 							    ma ) {
 								if( ma->declaration and ma->declaration->is_cache ) {
 									fail( "Cannot make a View of a CACHE VAR" );
 								}
 								cur = strip_brackets( ma->object.get( ) );
 							} else if( auto const *ix =
-							             dynamic_cast<ASTNodeExpressionIndex const *>( cur );
+							             ast::dyn_cast<ASTNodeExpressionIndex>( cur );
 							           ix ) {
 								cur = strip_brackets( ix->target.get( ) );
 							} else {
@@ -1840,15 +1829,15 @@ namespace daw::basically::check::detail {
 			apply_implicit_conversions( p->params, *p->target );
 			return p->target->checked_result_type;
 		}
-		if( auto *p = dynamic_cast<ASTNodeExpressionOperatorCall *>( &e ); p ) {
+		if( auto *p = ast::dyn_cast<ASTNodeExpressionOperatorCall>( &e ); p ) {
 			return check_operator( *p, hint );
 		}
-		if( auto *p = dynamic_cast<ASTNodeExpressionFunctionCall *>( &e ); p ) {
+		if( auto *p = ast::dyn_cast<ASTNodeExpressionFunctionCall>( &e ); p ) {
 			return check_call( *p, hint );
 		}
-		if( auto *p = dynamic_cast<ASTNodeExpressionIsType *>( &e ); p ) {
-			auto const *asked = dynamic_cast<ASTNodeExpressionReflection const *>(
-			  p->expression.get( ) );
+		if( auto *p = ast::dyn_cast<ASTNodeExpressionIsType>( &e ); p ) {
+			auto const *asked =
+			  ast::dyn_cast<ASTNodeExpressionReflection>( p->expression.get( ) );
 			bool is_value = asked and asked->query == "value";
 			if( auto const named =
 			      is_value ? nullptr : type_argument( *p->expression );
@@ -1858,7 +1847,7 @@ namespace daw::basically::check::detail {
 				auto type = daw::make_unique<ASTNodeExpressionTypeName>(
 				  named->identifier, named->rank );
 				if( auto const *id =
-				      dynamic_cast<ASTNodeIdentifier const *>( p->expression.get( ) );
+				      ast::dyn_cast<ASTNodeIdentifier>( p->expression.get( ) );
 				    id ) {
 					type =
 					  daw::make_unique<ASTNodeExpressionTypeName>( id->identifier_name );
@@ -1945,13 +1934,13 @@ namespace daw::basically::check::detail {
 			p->result = t == tested;
 			return prog.types.get( "Boolean" );
 		}
-		if( auto *p = dynamic_cast<ASTNodeExpressionIndex *>( &e ); p ) {
+		if( auto *p = ast::dyn_cast<ASTNodeExpressionIndex>( &e ); p ) {
 			return check_index( *p, false );
 		}
-		if( auto *p = dynamic_cast<ASTNodeExpressionLambda *>( &e ); p ) {
+		if( auto *p = ast::dyn_cast<ASTNodeExpressionLambda>( &e ); p ) {
 			return check_lambda( *p );
 		}
-		if( auto *p = dynamic_cast<ASTNodeExpressionCall *>( &e ); p ) {
+		if( auto *p = ast::dyn_cast<ASTNodeExpressionCall>( &e ); p ) {
 			if( not p->object_call and not creates_array( *p ) ) {
 				// Calling an object: its OPERATOR ()
 				p->object_call = object_call( std::move( p->callee ), p->params, *p );
@@ -1961,10 +1950,10 @@ namespace daw::basically::check::detail {
 			}
 			return check_array_call( *p );
 		}
-		if( auto *p = dynamic_cast<ASTNodeExpressionArrayLiteral *>( &e ); p ) {
+		if( auto *p = ast::dyn_cast<ASTNodeExpressionArrayLiteral>( &e ); p ) {
 			return check_array_literal( *p, hint );
 		}
-		if( auto *p = dynamic_cast<ASTNodeExpressionConstantObject *>( &e ); p ) {
+		if( auto *p = ast::dyn_cast<ASTNodeExpressionConstantObject>( &e ); p ) {
 			// Only made by compile-time evaluation, with a value for each member
 			auto const t = find_type( p->class_name, 0 );
 			auto const &ci = prog.classes.at( t );
@@ -1975,15 +1964,15 @@ namespace daw::basically::check::detail {
 			}
 			return t;
 		}
-		if( auto *p = dynamic_cast<ASTNodeExpressionConvert *>( &e ); p ) {
+		if( auto *p = ast::dyn_cast<ASTNodeExpressionConvert>( &e ); p ) {
 			auto to = resolve_type( *p->type );
 			auto const *inner = p->expression.get( );
 			while( auto const *b =
-			         dynamic_cast<ASTNodeExpressionBracketed const *>( inner ) ) {
+			         ast::dyn_cast<ASTNodeExpressionBracketed>( inner ) ) {
 				inner = b->expression.get( );
 			}
 			if( ( is_array( to ) or is_fixed_array( to ) ) and
-			    dynamic_cast<ASTNodeExpressionArrayLiteral const *>( inner ) ) {
+			    ast::dyn_cast<ASTNodeExpressionArrayLiteral>( inner ) ) {
 				// {...} AS Type[] gives an array literal its type
 				require_convertible(
 				  check_expr( *p->expression, to ), to, "The array literal" );
@@ -2022,8 +2011,7 @@ namespace daw::basically::check::detail {
 			}
 			return check_conversion( *p, from, to );
 		}
-		if( auto const *p = dynamic_cast<ASTNodeExpressionTypeName const *>( &e );
-		    p ) {
+		if( auto const *p = ast::dyn_cast<ASTNodeExpressionTypeName>( &e ); p ) {
 			fail( std::format( "{} is a type, not a value", p->display_name( ) ) );
 		}
 		fail( std::format( "A {} is not supported yet", node_kind( e ) ) );
@@ -2182,24 +2170,23 @@ namespace daw::basically::check::detail {
 		auto *node = &e;
 		ASTNodeStatementFunction const *target = nullptr;
 		while( node ) {
-			if( auto *b = dynamic_cast<ASTNodeExpressionBracketed *>( node ); b ) {
+			if( auto *b = ast::dyn_cast<ASTNodeExpressionBracketed>( node ); b ) {
 				node = b->expression.get( );
-			} else if( auto *f =
-			             dynamic_cast<ASTNodeExpressionFunctionCall *>( node );
+			} else if( auto *f = ast::dyn_cast<ASTNodeExpressionFunctionCall>( node );
 			           f ) {
 				if( not f->object_call ) {
 					target = f->is_contract_old ? nullptr : f->target;
 					break;
 				}
 				node = f->object_call.get( );
-			} else if( auto *m = dynamic_cast<ASTNodeExpressionMethodCall *>( node );
+			} else if( auto *m = ast::dyn_cast<ASTNodeExpressionMethodCall>( node );
 			           m ) {
 				if( not m->object_call ) {
 					target = m->target;
 					break;
 				}
 				node = m->object_call.get( );
-			} else if( auto *call = dynamic_cast<ASTNodeExpressionCall *>( node );
+			} else if( auto *call = ast::dyn_cast<ASTNodeExpressionCall>( node );
 			           call ) {
 				node = call->object_call.get( );
 			} else {
@@ -2251,10 +2238,9 @@ namespace daw::basically::check::detail {
 		ASTNodeExpressionFunctionCall *fn_call = nullptr;
 		ASTNodeExpressionMethodCall *meth_call = nullptr;
 		while( node ) {
-			if( auto *b = dynamic_cast<ASTNodeExpressionBracketed *>( node ); b ) {
+			if( auto *b = ast::dyn_cast<ASTNodeExpressionBracketed>( node ); b ) {
 				node = b->expression.get( );
-			} else if( auto *f =
-			             dynamic_cast<ASTNodeExpressionFunctionCall *>( node );
+			} else if( auto *f = ast::dyn_cast<ASTNodeExpressionFunctionCall>( node );
 			           f ) {
 				if( not f->object_call ) {
 					fn_call = f;
@@ -2262,7 +2248,7 @@ namespace daw::basically::check::detail {
 					break;
 				}
 				node = f->object_call.get( );
-			} else if( auto *m = dynamic_cast<ASTNodeExpressionMethodCall *>( node );
+			} else if( auto *m = ast::dyn_cast<ASTNodeExpressionMethodCall>( node );
 			           m ) {
 				if( not m->object_call ) {
 					meth_call = m;
@@ -2270,7 +2256,7 @@ namespace daw::basically::check::detail {
 					break;
 				}
 				node = m->object_call.get( );
-			} else if( auto *call = dynamic_cast<ASTNodeExpressionCall *>( node );
+			} else if( auto *call = ast::dyn_cast<ASTNodeExpressionCall>( node );
 			           call ) {
 				node = call->object_call.get( );
 			} else {
@@ -2278,7 +2264,7 @@ namespace daw::basically::check::detail {
 			}
 		}
 		auto const *user_target =
-		  dynamic_cast<ASTNodeStatementFunctionUser const *>( target );
+		  ast::dyn_cast<ASTNodeStatementFunctionUser>( target );
 		fail_if( not user_target or not user_target->intrinsic.empty( ),
 		         "TAIL_RETURN needs a call of a Basically function or method" );
 		fail_if( user_target->is_macro,
@@ -2288,8 +2274,7 @@ namespace daw::basically::check::detail {
 		// Check live locals in scope for non-trivial destructors
 		for( auto const &sc : ctx->scopes ) {
 			for( auto const &[name, decl] : sc.names ) {
-				if( auto const *v = dynamic_cast<ASTNodeStatementVar const *>( decl );
-				    v ) {
+				if( auto const *v = ast::dyn_cast<ASTNodeStatementVar>( decl ); v ) {
 					fail_if(
 					  v->checked_type and has_lifetime( v->checked_type ),
 					  std::format( "TAIL_RETURN cannot be used while local '{}' "
@@ -2304,12 +2289,12 @@ namespace daw::basically::check::detail {
 			if( not root ) {
 				return false;
 			}
-			if( dynamic_cast<ASTNodeStatementVar const *>( root ) or
-			    dynamic_cast<ASTNodeStatementLoopForEach const *>( root ) ) {
+			if( ast::dyn_cast<ASTNodeStatementVar>( root ) or
+			    ast::dyn_cast<ASTNodeStatementLoopForEach>( root ) ) {
 				return true;
 			}
 			if( auto const *param =
-			      dynamic_cast<ASTNodeStatementFunctionParam const *>( root );
+			      ast::dyn_cast<ASTNodeStatementFunctionParam>( root );
 			    param and not param->is_mutable ) {
 				return true;
 			}
@@ -2370,22 +2355,21 @@ namespace daw::basically::check::detail {
 			         "std.as_bytes cannot view a temporary value; store it in a VAR "
 			         "first" );
 			for( auto const *cur = strip_brackets( p.object.get( ) ); cur; ) {
-				if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( cur );
-				    id ) {
+				if( auto const *id = ast::dyn_cast<ASTNodeIdentifier>( cur ); id ) {
 					auto const *vd =
-					  dynamic_cast<ASTNodeStatementVar const *>( id->declaration );
+					  ast::dyn_cast<ASTNodeStatementVar>( id->declaration );
 					fail_if( vd and vd->is_cache,
 					         "std.as_bytes cannot view a CACHE VAR" );
 					break;
 				}
 				if( auto const *ma =
-				      dynamic_cast<ASTNodeExpressionMemberAccess const *>( cur );
+				      ast::dyn_cast<ASTNodeExpressionMemberAccess>( cur );
 				    ma ) {
 					fail_if( ma->declaration and ma->declaration->is_cache,
 					         "std.as_bytes cannot view a CACHE VAR" );
 					cur = strip_brackets( ma->object.get( ) );
 				} else if( auto const *ix =
-				             dynamic_cast<ASTNodeExpressionIndex const *>( cur );
+				             ast::dyn_cast<ASTNodeExpressionIndex>( cur );
 				           ix ) {
 					cur = strip_brackets( ix->target.get( ) );
 				} else {

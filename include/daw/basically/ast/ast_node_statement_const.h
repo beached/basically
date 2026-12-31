@@ -22,6 +22,10 @@
 namespace daw::basically::ast {
 	/// CONST name = expression
 	struct ASTNodeStatementConst : ASTNode {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::StatementConst;
+		}
+
 		std::string name;
 		ASTNodeExpressionPtr value;
 		/// CONST name AS Type, in a CUSTOMIZABLE CLASS or a CUSTOMIZE block, or
@@ -40,7 +44,8 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeStatementConst( daw::string_view const_name,
 		                                          ASTNodeExpressionPtr expr )
-		  : name( const_name )
+		  : ASTNode( NodeKind::StatementConst )
+		  , name( const_name )
 		  , value( std::move( expr ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {

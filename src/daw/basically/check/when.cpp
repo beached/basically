@@ -28,9 +28,8 @@ namespace daw::basically::check::detail {
 		auto const value =
 		  evaluate_value( condition, boolean, "A WHEN condition", false );
 		auto const *result =
-		  value
-		    ? dynamic_cast<ASTNodeExpressionValueBoolean const *>( value->get( ) )
-		    : nullptr;
+		  value ? ast::dyn_cast<ASTNodeExpressionValueBoolean>( value->get( ) )
+			      : nullptr;
 		fail_if( not result,
 		         "A WHEN condition must be worked out while compiling" );
 		return result->value;

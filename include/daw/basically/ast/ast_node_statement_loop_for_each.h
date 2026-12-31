@@ -23,6 +23,10 @@ namespace daw::basically::ast {
 
 	/// FOREACH element IN group ... NEXT
 	struct ASTNodeStatementLoopForEach : ASTNodeStatementLoop {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::StatementLoopForEach;
+		}
+
 		std::string element;
 		ASTNodeExpressionPtr group;
 		ASTNodeBlockPtr loop_body;
@@ -47,7 +51,8 @@ namespace daw::basically::ast {
 		explicit constexpr ASTNodeStatementLoopForEach(
 		  daw::string_view element_name, ASTNodeExpressionPtr group_expr,
 		  ASTNodeBlockPtr body )
-		  : element( element_name )
+		  : ASTNodeStatementLoop( NodeKind::StatementLoopForEach )
+		  , element( element_name )
 		  , group( std::move( group_expr ) )
 		  , loop_body( std::move( body ) ) {}
 

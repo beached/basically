@@ -191,8 +191,7 @@ namespace daw::basically::check::detail {
 			// A minus applied to a literal is a negative literal, so that
 			// the minimum value of a signed type can be written
 			if( auto const *literal =
-			      dynamic_cast<ASTNodeExpressionValueInteger const *>(
-			        op.right.get( ) );
+			      ast::dyn_cast<ASTNodeExpressionValueInteger>( op.right.get( ) );
 			    literal and name == "-" ) {
 				hint = lane_type( hint );
 				auto const magnitude = literal->raw_value( );
@@ -557,12 +556,11 @@ namespace daw::basically::check::detail {
 								auto const *root = lvalue_root( *call.params[0] );
 								fail_if(
 								  not root or
-								    dynamic_cast<ASTNodeStatementConst const *>( root ) or
-								    constant_root( *call.params[0] ),
+								           ast::dyn_cast<ASTNodeStatementConst>( root ) or
+								           constant_root( *call.params[0] ),
 								  "Cannot make a MutableBitView of a CONST value" );
 								if( auto const *param =
-								      dynamic_cast<ASTNodeStatementFunctionParam const *>(
-								        root );
+								      ast::dyn_cast<ASTNodeStatementFunctionParam>( root );
 								    param and not param->is_mutable ) {
 									fail( std::format(
 									  "Cannot make a MutableBitView of read-only parameter {}",
@@ -573,12 +571,10 @@ namespace daw::basically::check::detail {
 							}
 							auto const *cur = strip_brackets( call.params[0].get( ) );
 							while( cur ) {
-								if( auto const *id =
-								      dynamic_cast<ASTNodeIdentifier const *>( cur );
+								if( auto const *id = ast::dyn_cast<ASTNodeIdentifier>( cur );
 								    id ) {
 									if( auto const *vd =
-									      dynamic_cast<ASTNodeStatementVar const *>(
-									        id->declaration );
+									      ast::dyn_cast<ASTNodeStatementVar>( id->declaration );
 									    vd and vd->is_cache ) {
 										fail( std::format( "Cannot make a {} of a CACHE VAR",
 										                   ci->decl->name ) );
@@ -586,8 +582,7 @@ namespace daw::basically::check::detail {
 									break;
 								}
 								if( auto const *ma =
-								      dynamic_cast<ASTNodeExpressionMemberAccess const *>(
-								        cur );
+								      ast::dyn_cast<ASTNodeExpressionMemberAccess>( cur );
 								    ma ) {
 									if( ma->declaration and ma->declaration->is_cache ) {
 										fail( std::format( "Cannot make a {} of a CACHE VAR",
@@ -595,8 +590,7 @@ namespace daw::basically::check::detail {
 									}
 									cur = strip_brackets( ma->object.get( ) );
 								} else if( auto const *ix =
-								             dynamic_cast<ASTNodeExpressionIndex const *>(
-								               cur );
+								             ast::dyn_cast<ASTNodeExpressionIndex>( cur );
 								           ix ) {
 									cur = strip_brackets( ix->target.get( ) );
 								} else {
@@ -672,8 +666,7 @@ namespace daw::basically::check::detail {
 		}
 		if( function_alias( call.identifier ) == "std.target.has" ) {
 			auto const *feature = call.params.size( ) == 1
-			                        ? dynamic_cast<ASTNodeExpressionValueString *>(
-			                            call.params[0].get( ) )
+			    ? ast::dyn_cast<ASTNodeExpressionValueString>( call.params[0].get( ) )
 			                        : nullptr;
 			fail_if( not feature,
 			         "std.target.has needs a feature's name, as a string literal" );
@@ -886,11 +879,10 @@ namespace daw::basically::check::detail {
 	bool checker::is_embedded_file( ASTNodeExpression const &e ) {
 		auto const *inner = &e;
 		while( auto const *b =
-		         dynamic_cast<ASTNodeExpressionBracketed const *>( inner ) ) {
+		         ast::dyn_cast<ASTNodeExpressionBracketed>( inner ) ) {
 			inner = b->expression.get( );
 		}
-		auto const *call =
-		  dynamic_cast<ASTNodeExpressionFunctionCall const *>( inner );
+		auto const *call = ast::dyn_cast<ASTNodeExpressionFunctionCall>( inner );
 		return call and call->embedded_file.has_value( );
 	}
 	/// std.compile.read_file( T, path {, endian} ): embeds a file's contents at
@@ -1135,21 +1127,20 @@ namespace daw::basically::check::detail {
 	std::optional<std::uint64_t>
 	checker::array_alignment_request( ASTNodeExpression const &e ) {
 		auto const *arg = strip_brackets( &e );
-		if( auto const *call = dynamic_cast<ASTNodeExpressionCall const *>( arg );
+		if( auto const *call = ast::dyn_cast<ASTNodeExpressionCall>( arg );
 		    call and not call->object_call ) {
 			arg = call->callee.get( );
 		}
-		if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( arg );
+		if( auto const *ix = ast::dyn_cast<ASTNodeExpressionIndex>( arg );
 		    ix and ix->created_element ) {
 			return ix->requested_alignment;
 		}
-		if( dynamic_cast<ASTNodeExpressionArrayLiteral const *>( arg ) ) {
+		if( ast::dyn_cast<ASTNodeExpressionArrayLiteral>( arg ) ) {
 			return 0;
 		}
-		auto const *id = dynamic_cast<ASTNodeIdentifier const *>( arg );
+		auto const *id = ast::dyn_cast<ASTNodeIdentifier>( arg );
 		auto const *var =
-		  id ? dynamic_cast<ASTNodeStatementVar const *>( id->declaration )
-		     : nullptr;
+		  id ? ast::dyn_cast<ASTNodeStatementVar>( id->declaration ) : nullptr;
 		if( var and not prog.member_of.contains( var ) ) {
 			return var->rhs ? array_alignment_request( *var->rhs )
 			                : std::optional<std::uint64_t>( 0 );
@@ -1347,7 +1338,7 @@ namespace daw::basically::check::detail {
 				continue;
 			}
 			if( auto const *constant =
-			      dynamic_cast<ASTNodeStatementConst const *>( find_local( name ) );
+			      ast::dyn_cast<ASTNodeStatementConst>( find_local( name ) );
 			    constant ) {
 				constants.push_back( constant );
 				continue;
@@ -1620,22 +1611,20 @@ namespace daw::basically::check::detail {
 	/// Whether an expression goes through an element of a class, which is a
 	/// copy made by its OPERATOR []
 	bool checker::through_class_element( ASTNodeExpression const &e ) {
-		if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e );
-		    b ) {
+		if( auto const *b = ast::dyn_cast<ASTNodeExpressionBracketed>( &e ); b ) {
 			return through_class_element( *b->expression );
 		}
-		if( auto const *m =
-		      dynamic_cast<ASTNodeExpressionMemberAccess const *>( &e );
+		if( auto const *m = ast::dyn_cast<ASTNodeExpressionMemberAccess>( &e );
 		    m ) {
 			return through_class_element( *m->object );
 		}
-		if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( &e );
+		if( auto const *ix = ast::dyn_cast<ASTNodeExpressionIndex>( &e );
 		    ix and not ix->created_element ) {
 			return ix->getter or through_class_element( *ix->target );
 		}
-		if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &e ); id ) {
-			if( auto const *fe = dynamic_cast<ASTNodeStatementLoopForEach const *>(
-			      id->declaration );
+		if( auto const *id = ast::dyn_cast<ASTNodeIdentifier>( &e ); id ) {
+			if( auto const *fe =
+			      ast::dyn_cast<ASTNodeStatementLoopForEach>( id->declaration );
 			    fe ) {
 				return fe->getter or ( fe->group_is_variable and
 				                       through_class_element( *fe->group ) );
@@ -1668,8 +1657,7 @@ namespace daw::basically::check::detail {
 					ensure_lifetime( *ci, true );
 				}
 				ix.created_element = element;
-				if( dynamic_cast<ASTNodeExpressionTypeName const *>(
-				      ix.target.get( ) ) ) {
+				if( ast::dyn_cast<ASTNodeExpressionTypeName>( ix.target.get( ) ) ) {
 					// A generic class for types, which has the whole as its name
 					ix.target =
 					  daw::make_unique<ASTNodeIdentifier>( element->display_name( ) );
@@ -1749,13 +1737,12 @@ namespace daw::basically::check::detail {
 	/// Whether callee( args ) is Type[count]( args ), which makes an array,
 	/// rather than a call of an object
 	bool checker::creates_array( ASTNodeExpressionCall const &c ) {
-		auto const *ix =
-		  dynamic_cast<ASTNodeExpressionIndex const *>( c.callee.get( ) );
+		auto const *ix = ast::dyn_cast<ASTNodeExpressionIndex>( c.callee.get( ) );
 		return ix and named_type( *ix->target );
 	}
 	/// Type[count]( args ): each element is made with args
 	TypePtr checker::check_array_call( ASTNodeExpressionCall &c ) {
-		auto *ix = dynamic_cast<ASTNodeExpressionIndex *>( c.callee.get( ) );
+		auto *ix = ast::dyn_cast<ASTNodeExpressionIndex>( c.callee.get( ) );
 		fail_if( not ix,
 		         "Only a FUNCTION, a type or an array creation can be called" );
 		auto t = check_index( *ix, true );
@@ -1830,8 +1817,8 @@ namespace daw::basically::check::detail {
 		// Elements that are not literals decide the type literals take, and the
 		// type of an empty array literal
 		auto takes_type = []( ASTNodeExpression const &e ) {
-			auto const *array = dynamic_cast<ASTNodeExpressionArrayLiteral const *>(
-			  strip_brackets( &e ) );
+			auto const *array =
+			  ast::dyn_cast<ASTNodeExpressionArrayLiteral>( strip_brackets( &e ) );
 			return is_untyped_literal( e ) or ( array and array->elements.empty( ) );
 		};
 		for( auto &e : a.elements ) {
@@ -1890,7 +1877,7 @@ namespace daw::basically::check::detail {
 					                     "An element of the array literal" );
 					continue;
 				}
-				auto *row = dynamic_cast<ASTNodeExpressionArrayLiteral *>( e.get( ) );
+				auto *row = ast::dyn_cast<ASTNodeExpressionArrayLiteral>( e.get( ) );
 				fail_if(
 				  not row,
 				  std::format(

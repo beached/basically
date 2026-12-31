@@ -18,12 +18,17 @@
 
 namespace daw::basically::ast {
 	struct ASTNodeStatementOperator : ASTNode {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::StatementOperator;
+		}
+
 		ASTNodeStatementFunctionPtr m_func;
 		unsigned const m_precedence;
 
 		explicit constexpr ASTNodeStatementOperator(
 		  ASTNodeStatementFunctionPtr func, unsigned precedence )
-		  : m_func( std::move( func ) )
+		  : ASTNode( NodeKind::StatementOperator )
+		  , m_func( std::move( func ) )
 		  , m_precedence( precedence ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {

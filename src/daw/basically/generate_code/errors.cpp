@@ -44,12 +44,12 @@ namespace daw::basically::compile {
 
 			[[nodiscard]] static ast::ASTNode const *peel( ast::ASTNode const *n ) {
 				while( auto const *b =
-				         dynamic_cast<ast::ASTNodeExpressionBracketed const *>( n ) ) {
+				         ast::dyn_cast<ast::ASTNodeExpressionBracketed>( n ) ) {
 					n = b->expression.get( );
 				}
 				// The conversion to the type of a FOR's counter
 				if( auto const *c =
-				      dynamic_cast<ast::ASTNodeExpressionFunctionCall const *>( n );
+				      ast::dyn_cast<ast::ASTNodeExpressionFunctionCall>( n );
 				    c and c->identifier == "$Counter" and c->params.size( ) == 1 ) {
 					return peel( c->params[0].get( ) );
 				}
@@ -59,21 +59,19 @@ namespace daw::basically::compile {
 			[[nodiscard]] static std::optional<daw::uint128_t>
 			literal( ast::ASTNode const *n ) {
 				auto const *i =
-				  dynamic_cast<ast::ASTNodeExpressionValueInteger const *>( peel( n ) );
+				  ast::dyn_cast<ast::ASTNodeExpressionValueInteger>( peel( n ) );
 				return i ? std::optional( i->raw_value( ) ) : std::nullopt;
 			}
 
 			[[nodiscard]] ast::ASTNodeStatementVar const *
 			member( ast::ASTNode const *n ) const {
 				ast::ASTNode const *declaration = nullptr;
-				if( auto const *id =
-				      dynamic_cast<ast::ASTNodeIdentifier const *>( n ) ) {
+				if( auto const *id = ast::dyn_cast<ast::ASTNodeIdentifier>( n ) ) {
 					declaration = id->declaration;
 				} else if( auto const *ma =
-				             dynamic_cast<ast::ASTNodeExpressionMemberAccess const *>(
-				               n ) ) {
+				             ast::dyn_cast<ast::ASTNodeExpressionMemberAccess>( n ) ) {
 					auto const *self =
-					  dynamic_cast<ast::ASTNodeIdentifier const *>( ma->object.get( ) );
+					  ast::dyn_cast<ast::ASTNodeIdentifier>( ma->object.get( ) );
 					declaration = self and self->identifier_name == "self"
 					                ? ma->declaration
 					                : nullptr;
@@ -86,26 +84,23 @@ namespace daw::basically::compile {
 			[[nodiscard]] static bool is_simple( ast::ASTNode const *n,
 			                                     ast::ASTNode const *counter ) {
 				n = peel( n );
-				if( dynamic_cast<ast::ASTNodeExpressionValueInteger const *>( n ) or
-				    dynamic_cast<ast::ASTNodeExpressionValueFloat const *>( n ) or
-				    dynamic_cast<ast::ASTNodeExpressionValueBoolean const *>( n ) ) {
+				if( ast::dyn_cast<ast::ASTNodeExpressionValueInteger>( n ) or
+				    ast::dyn_cast<ast::ASTNodeExpressionValueFloat>( n ) or
+				    ast::dyn_cast<ast::ASTNodeExpressionValueBoolean>( n ) ) {
 					return true;
 				}
-				auto const *e = dynamic_cast<ast::ASTNodeExpression const *>( n );
+				auto const *e = ast::dyn_cast<ast::ASTNodeExpression>( n );
 				if( not e or not is_plain( e->checked_type ) ) {
 					return false;
 				}
-				if( auto const *id =
-				      dynamic_cast<ast::ASTNodeIdentifier const *>( n ) ) {
+				if( auto const *id = ast::dyn_cast<ast::ASTNodeIdentifier>( n ) ) {
 					return ( counter and id->declaration == counter ) or
-					       dynamic_cast<ast::ASTNodeStatementFunctionParam const *>(
+					       ast::dyn_cast<ast::ASTNodeStatementFunctionParam>(
 					         id->declaration ) or
-					       dynamic_cast<ast::ASTNodeStatementConst const *>(
-					         id->declaration );
+					       ast::dyn_cast<ast::ASTNodeStatementConst>( id->declaration );
 				}
 				if( auto const *op =
-				      dynamic_cast<ast::ASTNodeExpressionOperatorBuiltin const *>(
-				        n ) ) {
+				      ast::dyn_cast<ast::ASTNodeExpressionOperatorBuiltin>( n ) ) {
 					return ( op->identifier == "+" or op->identifier == "-" or
 					         op->identifier == "*" ) and
 					       op->left and is_simple( op->left.get( ), counter ) and
@@ -113,7 +108,7 @@ namespace daw::basically::compile {
 				}
 				// An operator that is built in, or the standard library's
 				if( auto const *op =
-				      dynamic_cast<ast::ASTNodeExpressionOperatorCall const *>( n ) ) {
+				      ast::dyn_cast<ast::ASTNodeExpressionOperatorCall>( n ) ) {
 					return ( op->identifier == "+" or op->identifier == "-" or
 					         op->identifier == "*" ) and
 					       ( not op->target or ast::is_system( op->target->file ) ) and
@@ -121,7 +116,7 @@ namespace daw::basically::compile {
 					       op->right and is_simple( op->right.get( ), counter );
 				}
 				if( auto const *c =
-				      dynamic_cast<ast::ASTNodeExpressionConvert const *>( n ) ) {
+				      ast::dyn_cast<ast::ASTNodeExpressionConvert>( n ) ) {
 					return not c->target and not c->function and not c->constructor and
 					       is_simple( c->expression.get( ), counter );
 				}
@@ -132,23 +127,20 @@ namespace daw::basically::compile {
 			/// but member[i] = value in it
 			[[nodiscard]] ast::ASTNodeStatementVar const *
 			filled_by( ast::ASTNode const *n ) const {
-				auto const *scope = dynamic_cast<ast::ASTNodeBlock const *>( n );
+				auto const *scope = ast::dyn_cast<ast::ASTNodeBlock>( n );
 				if( not scope or scope->body.empty( ) ) {
 					return nullptr;
 				}
-				auto const *entry =
-				  dynamic_cast<ast::ASTNodeStatementIfElseEndIf const *>(
-				    scope->body.back( ).get( ) );
+				auto const *entry = ast::dyn_cast<ast::ASTNodeStatementIfElseEndIf>(
+				  scope->body.back( ).get( ) );
 				if( not entry or entry->false_block or not entry->true_block or
 				    entry->true_block->body.size( ) != 1 ) {
 					return nullptr;
 				}
-				auto const *loop =
-				  dynamic_cast<ast::ASTNodeStatementLoopLoopEndLoop const *>(
-				    entry->true_block->body[0].get( ) );
-				auto const *within =
-				  dynamic_cast<ast::ASTNodeExpressionFunctionCall const *>(
-				    entry->condition.get( ) );
+				auto const *loop = ast::dyn_cast<ast::ASTNodeStatementLoopLoopEndLoop>(
+				  entry->true_block->body[0].get( ) );
+				auto const *within = ast::dyn_cast<ast::ASTNodeExpressionFunctionCall>(
+				  entry->condition.get( ) );
 				if( not loop or not within or
 				    within->identifier != "__WithinBoundary" or
 				    within->params.size( ) != 3 ) {
@@ -158,8 +150,8 @@ namespace daw::basically::compile {
 				ast::ASTNode const *last = within->params[1].get( );
 				ast::ASTNode const *step = within->params[2].get( );
 				for( std::size_t k = 0; k + 1 < scope->body.size( ); ++k ) {
-					auto const *v = dynamic_cast<ast::ASTNodeStatementVar const *>(
-					  scope->body[k].get( ) );
+					auto const *v =
+					  ast::dyn_cast<ast::ASTNodeStatementVar>( scope->body[k].get( ) );
 					if( not v ) {
 						continue;
 					}
@@ -185,34 +177,30 @@ namespace daw::basically::compile {
 					ast::ASTNode const *statement = item.get( );
 					ast::ASTNodeStatementVar const *index = nullptr;
 					// The checking pass may put the index in a VAR before the write
-					if( auto const *block =
-					      dynamic_cast<ast::ASTNodeBlock const *>( statement );
+					if( auto const *block = ast::dyn_cast<ast::ASTNodeBlock>( statement );
 					    block and block->body.size( ) == 2 ) {
-						index = dynamic_cast<ast::ASTNodeStatementVar const *>(
-						  block->body[0].get( ) );
-						auto const *from = index
-						                     ? dynamic_cast<ast::ASTNodeIdentifier const *>(
-						                         index->rhs.get( ) )
+						index =
+						  ast::dyn_cast<ast::ASTNodeStatementVar>( block->body[0].get( ) );
+						auto const *from = index ? ast::dyn_cast<ast::ASTNodeIdentifier>( index->rhs.get( ) )
 						                     : nullptr;
 						if( not from or from->declaration != counter ) {
 							return nullptr;
 						}
 						statement = block->body[1].get( );
 					}
-					auto const *a = dynamic_cast<
-					  ast::ASTNodeExpressionOperatorBuiltinAssignment const *>(
-					  statement );
+					auto const *a =
+					  ast::dyn_cast<ast::ASTNodeExpressionOperatorBuiltinAssignment>(
+					    statement );
 					auto const *ix =
-					  a ? dynamic_cast<ast::ASTNodeExpressionIndex const *>(
-					        a->left.get( ) )
+					  a ? ast::dyn_cast<ast::ASTNodeExpressionIndex>( a->left.get( ) )
 					    : nullptr;
 					if( not ix or ix->indices.size( ) != 1 or ix->created_element or
 					    not is_simple( a->right.get( ), counter ) ) {
 						return nullptr;
 					}
 					auto const *m = member( ix->target.get( ) );
-					auto const *at = dynamic_cast<ast::ASTNodeIdentifier const *>(
-					  ix->indices[0].get( ) );
+					auto const *at =
+					  ast::dyn_cast<ast::ASTNodeIdentifier>( ix->indices[0].get( ) );
 					if( not m or ( result and m != result ) or not at or
 					    at->declaration !=
 					      ( index ? static_cast<ast::ASTNode const *>( index )
@@ -231,8 +219,7 @@ namespace daw::basically::compile {
 			is_count_of( ast::ASTNode const *n,
 			             ast::ASTNodeStatementVar const *m ) const {
 				if( auto const *call =
-				      dynamic_cast<ast::ASTNodeExpressionMethodCall const *>(
-				        peel( n ) ) ) {
+				      ast::dyn_cast<ast::ASTNodeExpressionMethodCall>( peel( n ) ) ) {
 					return call->method == "size" and call->params.empty( ) and
 					       member( call->object.get( ) ) == m;
 				}
@@ -254,9 +241,9 @@ namespace daw::basically::compile {
 						}
 						continue;
 					}
-					auto const *a = dynamic_cast<
-					  ast::ASTNodeExpressionOperatorBuiltinAssignment const *>(
-					  statement.get( ) );
+					auto const *a =
+					  ast::dyn_cast<ast::ASTNodeExpressionOperatorBuiltinAssignment>(
+					    statement.get( ) );
 					if( not a or not member( a->left.get( ) ) or
 					    not is_simple( a->right.get( ), nullptr ) ) {
 						return false;

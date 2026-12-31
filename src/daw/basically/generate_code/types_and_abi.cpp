@@ -160,19 +160,16 @@ namespace daw::basically::compile {
 		/// object passed both as a MUTABLE argument and a read-only one
 		[[nodiscard]] ast::ASTNode const *
 		root_variable( ast::ASTNodeExpression const &e ) {
-			if( auto const *id = dynamic_cast<ast::ASTNodeIdentifier const *>( &e );
-			    id ) {
+			if( auto const *id = ast::dyn_cast<ast::ASTNodeIdentifier>( &e ); id ) {
 				// A FOREACH element is an element of its group
-				if( auto const *fe =
-				      dynamic_cast<ast::ASTNodeStatementLoopForEach const *>(
-				        id->declaration );
+				if( auto const *fe = ast::dyn_cast<ast::ASTNodeStatementLoopForEach>(
+				      id->declaration );
 				    fe and fe->group_is_variable ) {
 					return root_variable( *fe->group );
 				}
 				// A CONST is made where it is used, as a literal is, so it is not a
 				// variable
-				if( dynamic_cast<ast::ASTNodeStatementConst const *>(
-				      id->declaration ) ) {
+				if( ast::dyn_cast<ast::ASTNodeStatementConst>( id->declaration ) ) {
 					return nullptr;
 				}
 				// A payload binding is part of the VARIANT
@@ -184,18 +181,16 @@ namespace daw::basically::compile {
 				}
 				return id->declaration;
 			}
-			if( auto const *ix =
-			      dynamic_cast<ast::ASTNodeExpressionIndex const *>( &e );
+			if( auto const *ix = ast::dyn_cast<ast::ASTNodeExpressionIndex>( &e );
 			    ix and not ix->created_element ) {
 				return root_variable( *ix->target );
 			}
 			if( auto const *m =
-			      dynamic_cast<ast::ASTNodeExpressionMemberAccess const *>( &e );
+			      ast::dyn_cast<ast::ASTNodeExpressionMemberAccess>( &e );
 			    m ) {
 				return root_variable( *m->object );
 			}
-			if( auto const *b =
-			      dynamic_cast<ast::ASTNodeExpressionBracketed const *>( &e );
+			if( auto const *b = ast::dyn_cast<ast::ASTNodeExpressionBracketed>( &e );
 			    b ) {
 				return root_variable( *b->expression );
 			}

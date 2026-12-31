@@ -25,14 +25,20 @@ namespace daw::basically::ast {
 		ASTNodeExpressionPtr right;
 
 		explicit constexpr ASTNodeExpressionOperatorBuiltin(
-		  daw::string_view op_identifier, parser::operator_type op_type,
+		  NodeKind k, daw::string_view op_identifier, parser::operator_type op_type,
 		  unsigned op_precedence, ASTNodeExpressionPtr lhs,
 		  ASTNodeExpressionPtr rhs ) noexcept
-		  : identifier( op_identifier )
+		  : ASTNodeExpression( k )
+		  , identifier( op_identifier )
 		  , operator_type( op_type )
 		  , operator_precedence( op_precedence )
 		  , left( std::move( lhs ) )
 		  , right( std::move( rhs ) ) {}
+
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind >= NodeKind::OperatorBuiltinAdd and
+			       n->kind <= NodeKind::OperatorBuiltinMul;
+		}
 
 		[[nodiscard]] constexpr unsigned precedence( ) const noexcept override {
 			return operator_precedence;

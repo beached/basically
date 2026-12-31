@@ -38,6 +38,10 @@ namespace daw::basically::ast {
 
 	/// expression AS Type, a checked conversion
 	struct ASTNodeExpressionConvert : ASTNodeExpression {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::Convert;
+		}
+
 		ASTNodeExpressionPtr expression;
 		ASTNodeExpressionTypeNamePtr type;
 		/// For a conversion that is not built in, set by the checking pass: the
@@ -51,7 +55,8 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeExpressionConvert(
 		  ASTNodeExpressionPtr expr, ASTNodeExpressionTypeNamePtr to_type )
-		  : expression( std::move( expr ) )
+		  : ASTNodeExpression( NodeKind::Convert )
+		  , expression( std::move( expr ) )
 		  , type( std::move( to_type ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
@@ -76,6 +81,10 @@ namespace daw::basically::ast {
 
 	/// expression IS Type
 	struct ASTNodeExpressionIsType : ASTNodeExpression {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::IsType;
+		}
+
 		ASTNodeExpressionPtr expression;
 		ASTNodeExpressionTypeNamePtr type;
 		/// Whether the expression has the type, worked out by the checking pass.
@@ -93,7 +102,8 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeExpressionIsType(
 		  ASTNodeExpressionPtr expr, ASTNodeExpressionTypeNamePtr test_type )
-		  : expression( std::move( expr ) )
+		  : ASTNodeExpression( NodeKind::IsType )
+		  , expression( std::move( expr ) )
 		  , type( std::move( test_type ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
@@ -122,6 +132,10 @@ namespace daw::basically::ast {
 	/// A compile time reflection query in std.refl, e.g. std.refl.typename( x )
 	/// or std.refl.has_member( x, "name" ).  query is its name without std.refl.
 	struct ASTNodeExpressionReflection : ASTNodeExpression {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::Reflection;
+		}
+
 		std::string query;
 		daw::vector<ASTNodeExpressionPtr> params;
 		/// The checked answer, generated in place of the query
@@ -133,7 +147,8 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeExpressionReflection(
 		  daw::string_view query_name, daw::vector<ASTNodeExpressionPtr> args )
-		  : query( query_name )
+		  : ASTNodeExpression( NodeKind::Reflection )
+		  , query( query_name )
 		  , params( std::move( args ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {

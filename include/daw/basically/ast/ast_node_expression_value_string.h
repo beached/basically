@@ -20,6 +20,10 @@
 
 namespace daw::basically::ast {
 	struct ASTNodeExpressionValueString : ASTNodeExpressionValue {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::ValueString;
+		}
+
 		/// The literal's text, without its quotes and with its escapes as written
 		std::string value;
 		/// Its UTF-8 units, with the escapes replaced, and whether they are all
@@ -36,11 +40,12 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeExpressionValueString(
 		  daw::string_view v ) noexcept
-		  : value( v ) {}
+		  : ASTNodeExpressionValue( NodeKind::ValueString )
+		  , value( v ) {}
 
 		explicit constexpr ASTNodeExpressionValueString(
 		  daw::string_view v, IsConstant constant ) noexcept
-		  : ASTNodeExpressionValue( constant )
+		  : ASTNodeExpressionValue( NodeKind::ValueString, constant )
 		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {

@@ -18,6 +18,10 @@
 
 namespace daw::basically::ast {
 	struct ASTNodeStatementIfElseEndIf : ASTNode {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::StatementIfElseEndIf;
+		}
+
 		ASTNodeExpressionPtr condition;
 		ASTNodeBlockPtr true_block;
 		ASTNodeBlockPtr false_block{ };
@@ -38,13 +42,15 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeStatementIfElseEndIf(
 		  ASTNodeExpressionPtr if_cond, ASTNodeBlockPtr if_true ) noexcept
-		  : condition( std::move( if_cond ) )
+		  : ASTNode( NodeKind::StatementIfElseEndIf )
+		  , condition( std::move( if_cond ) )
 		  , true_block( std::move( if_true ) ) {}
 
 		explicit constexpr ASTNodeStatementIfElseEndIf(
 		  ASTNodeExpressionPtr if_cond, ASTNodeBlockPtr if_true,
 		  ASTNodeBlockPtr if_false ) noexcept
-		  : condition( std::move( if_cond ) )
+		  : ASTNode( NodeKind::StatementIfElseEndIf )
+		  , condition( std::move( if_cond ) )
 		  , true_block( std::move( if_true ) )
 		  , false_block( std::move( if_false ) ) {}
 

@@ -22,6 +22,10 @@ namespace daw::basically::ast {
 	/// in its place, in the block around it, so it makes no scope and nothing
 	/// after checking sees it.  ELSEWHEN is a WHEN alone in false_block
 	struct ASTNodeStatementWhen : ASTNode {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::StatementWhen;
+		}
+
 		ASTNodeExpressionPtr condition;
 		ASTNodeBlockPtr true_block;
 		ASTNodeBlockPtr false_block{ };
@@ -29,7 +33,8 @@ namespace daw::basically::ast {
 		explicit constexpr ASTNodeStatementWhen(
 		  ASTNodeExpressionPtr when_cond, ASTNodeBlockPtr when_true,
 		  ASTNodeBlockPtr when_false ) noexcept
-		  : condition( std::move( when_cond ) )
+		  : ASTNode( NodeKind::StatementWhen )
+		  , condition( std::move( when_cond ) )
 		  , true_block( std::move( when_true ) )
 		  , false_block( std::move( when_false ) ) {}
 

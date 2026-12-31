@@ -91,8 +91,7 @@ namespace daw::basically::check::detail {
 				look( part.get( ) );
 			}
 		};
-		if( auto const *t = dynamic_cast<ASTNodeExpressionTypeName const *>( e );
-		    t ) {
+		if( auto const *t = ast::dyn_cast<ASTNodeExpressionTypeName>( e ); t ) {
 			look( t->computed.get( ) );
 			look( t->element.get( ) );
 			look( t->outer.get( ) );
@@ -103,54 +102,46 @@ namespace daw::basically::check::detail {
 			    not t->outer ) {
 				why = missing_name( std::string_view( t->identifier ) );
 			}
-		} else if( auto const *i = dynamic_cast<ASTNodeIdentifier const *>( e );
-		           i ) {
+		} else if( auto const *i = ast::dyn_cast<ASTNodeIdentifier>( e ); i ) {
 			why = missing_name( std::string_view( i->identifier_name ) );
-		} else if( auto const *b =
-		             dynamic_cast<ASTNodeExpressionBracketed const *>( e );
+		} else if( auto const *b = ast::dyn_cast<ASTNodeExpressionBracketed>( e );
 		           b ) {
 			look( b->expression.get( ) );
 		} else if( auto const *op =
-		             dynamic_cast<ASTNodeExpressionOperatorCall const *>( e );
+		             ast::dyn_cast<ASTNodeExpressionOperatorCall>( e );
 		           op ) {
 			look( op->left.get( ) );
 			look( op->right.get( ) );
-		} else if( auto const *r =
-		             dynamic_cast<ASTNodeExpressionReflection const *>( e );
+		} else if( auto const *r = ast::dyn_cast<ASTNodeExpressionReflection>( e );
 		           r ) {
 			// std.refl.is_valid( ... ) asks whether there is one
 			if( r->query != "is_valid" ) {
 				look_all( r->params );
 			}
 		} else if( auto const *c =
-		             dynamic_cast<ASTNodeExpressionFunctionCall const *>( e );
+		             ast::dyn_cast<ASTNodeExpressionFunctionCall>( e );
 		           c ) {
 			look( c->constructed.get( ) );
 			look_all( c->params );
 			if( why.empty( ) and not c->constructed ) {
 				why = missing_name( std::string_view( c->identifier ) );
 			}
-		} else if( auto const *m =
-		             dynamic_cast<ASTNodeExpressionMethodCall const *>( e );
+		} else if( auto const *m = ast::dyn_cast<ASTNodeExpressionMethodCall>( e );
 		           m ) {
 			look( m->object.get( ) );
 			look_all( m->params );
 		} else if( auto const *a =
-		             dynamic_cast<ASTNodeExpressionMemberAccess const *>( e );
+		             ast::dyn_cast<ASTNodeExpressionMemberAccess>( e );
 		           a ) {
 			look( a->object.get( ) );
-		} else if( auto const *v =
-		             dynamic_cast<ASTNodeExpressionConvert const *>( e );
+		} else if( auto const *v = ast::dyn_cast<ASTNodeExpressionConvert>( e );
 		           v ) {
 			look( v->expression.get( ) );
 			look( v->type.get( ) );
-		} else if( auto const *x =
-		             dynamic_cast<ASTNodeExpressionIndex const *>( e );
-		           x ) {
+		} else if( auto const *x = ast::dyn_cast<ASTNodeExpressionIndex>( e ); x ) {
 			look( x->target.get( ) );
 			look_all( x->indices );
-		} else if( auto const *k = dynamic_cast<ASTNodeExpressionCall const *>( e );
-		           k ) {
+		} else if( auto const *k = ast::dyn_cast<ASTNodeExpressionCall>( e ); k ) {
 			look( k->callee.get( ) );
 			look_all( k->params );
 		}
@@ -1488,7 +1479,7 @@ namespace daw::basically::check::detail {
 	checker::callback_adapter( ASTNodeStatementFunctionUser const &f,
 	                           ASTNodeStatementFunctionParam const &p ) {
 		auto const *signature =
-		  dynamic_cast<ASTNodeStatementFunctionUser const *>( p.callback.get( ) );
+		  ast::dyn_cast<ASTNodeStatementFunctionUser>( p.callback.get( ) );
 		fail_if( not signature, "Unexpected CFUNCTION" );
 		auto const t = p.checked_type;
 		auto const *ci = class_of( t );
@@ -1860,7 +1851,7 @@ namespace daw::basically::check::detail {
 		auto seen_symbols =
 		  std::map<std::string, ASTNodeStatementFunctionUser const *>( );
 		for( auto &item : root.body ) {
-			if( auto *c = dynamic_cast<ASTNodeStatementClass *>( item.get( ) );
+			if( auto *c = ast::dyn_cast<ASTNodeStatementClass>( item.get( ) );
 			    c and c->is_exported ) {
 				if( options->files->is_library( c->file ) or
 				    ast::is_system( c->file ) ) {
@@ -1874,7 +1865,7 @@ namespace daw::basically::check::detail {
 				  std::format( "EXPORT CLASS {} must have LAYOUT C or LAYOUT UNION",
 				               c->name ) );
 				add_exported_type( add_exported_type, prog.types.find( c->name, 0 ) );
-			} else if( auto *e = dynamic_cast<ASTNodeStatementEnum *>( item.get( ) );
+			} else if( auto *e = ast::dyn_cast<ASTNodeStatementEnum>( item.get( ) );
 			           e and e->is_exported ) {
 				if( options->files->is_library( e->file ) or
 				    ast::is_system( e->file ) ) {
@@ -1888,7 +1879,7 @@ namespace daw::basically::check::detail {
 				                      e->name,
 				                      e->underlying ) );
 				add_exported_type( add_exported_type, t );
-			} else if( auto *k = dynamic_cast<ASTNodeStatementConst *>( item.get( ) );
+			} else if( auto *k = ast::dyn_cast<ASTNodeStatementConst>( item.get( ) );
 			           k and k->is_exported ) {
 				if( options->files->is_library( k->file ) or
 				    ast::is_system( k->file ) ) {
@@ -1910,7 +1901,7 @@ namespace daw::basically::check::detail {
 				}
 				prog.exported_constants.push_back( k );
 			} else if( auto *f =
-			             dynamic_cast<ASTNodeStatementFunctionUser *>( item.get( ) );
+			             ast::dyn_cast<ASTNodeStatementFunctionUser>( item.get( ) );
 			           f and f->is_exported ) {
 				if( options->files->is_library( f->file ) or
 				    ast::is_system( f->file ) ) {
@@ -2083,13 +2074,12 @@ namespace daw::basically::check::detail {
 	  bool allow_self,
 	  std::vector<ASTNodeExpressionFunctionCall const *> *old_exprs,
 	  ASTNodeStatementFunctionParam const *result_param, bool inside_old ) {
-		if( dynamic_cast<ASTNodeExpressionValue const *>( &e ) or
-		    dynamic_cast<ASTNodeExpressionValueEnum const *>( &e ) or
-		    dynamic_cast<ASTNodeExpressionConstantObject const *>( &e ) ) {
+		if( ast::dyn_cast<ASTNodeExpressionValue>( &e ) or
+		    ast::dyn_cast<ASTNodeExpressionValueEnum>( &e ) or
+		    ast::dyn_cast<ASTNodeExpressionConstantObject>( &e ) ) {
 			return;
 		}
-		if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( &e );
-		    r ) {
+		if( auto const *r = ast::dyn_cast<ASTNodeExpressionReflection>( &e ); r ) {
 			if( r->value ) {
 				collect_contract_expr( parameters,
 				                       *r->value,
@@ -2101,12 +2091,12 @@ namespace daw::basically::check::detail {
 			}
 			return;
 		}
-		if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &e ) ) {
+		if( auto const *id = ast::dyn_cast<ASTNodeIdentifier>( &e ) ) {
 			if( inside_old and result_param and id->declaration == result_param ) {
 				fail( "old( ) cannot read Result" );
 			}
-			if( auto const *p = dynamic_cast<ASTNodeStatementFunctionParam const *>(
-			      id->declaration ) ) {
+			if( auto const *p =
+			      ast::dyn_cast<ASTNodeStatementFunctionParam>( id->declaration ) ) {
 				if( not inside_old ) {
 					parameters.push_back( p );
 				}
@@ -2122,12 +2112,10 @@ namespace daw::basically::check::detail {
 			}
 			return;
 		}
-		if( dynamic_cast<ASTNodeExpressionOperatorBuiltinAssignment const *>(
-		      &e ) ) {
+		if( ast::dyn_cast<ASTNodeExpressionOperatorBuiltinAssignment>( &e ) ) {
 			fail( "Pre and Post cannot mutate variables or parameters" );
 		}
-		if( auto const *b =
-		      dynamic_cast<ASTNodeExpressionBracketed const *>( &e ) ) {
+		if( auto const *b = ast::dyn_cast<ASTNodeExpressionBracketed>( &e ) ) {
 			collect_contract_expr( parameters,
 			                       *b->expression,
 			                       scope_fn,
@@ -2137,8 +2125,7 @@ namespace daw::basically::check::detail {
 			                       inside_old );
 			return;
 		}
-		if( auto const *op =
-		      dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e ) ) {
+		if( auto const *op = ast::dyn_cast<ASTNodeExpressionOperatorCall>( &e ) ) {
 			if( op->left ) {
 				collect_contract_expr( parameters,
 				                       *op->left,
@@ -2157,7 +2144,7 @@ namespace daw::basically::check::detail {
 			                       inside_old );
 			return;
 		}
-		if( auto const *c = dynamic_cast<ASTNodeExpressionConvert const *>( &e ) ) {
+		if( auto const *c = ast::dyn_cast<ASTNodeExpressionConvert>( &e ) ) {
 			collect_contract_expr( parameters,
 			                       *c->expression,
 			                       scope_fn,
@@ -2167,8 +2154,7 @@ namespace daw::basically::check::detail {
 			                       inside_old );
 			return;
 		}
-		if( auto const *m =
-		      dynamic_cast<ASTNodeExpressionMemberAccess const *>( &e ) ) {
+		if( auto const *m = ast::dyn_cast<ASTNodeExpressionMemberAccess>( &e ) ) {
 			collect_contract_expr( parameters,
 			                       *m->object,
 			                       scope_fn,
@@ -2178,8 +2164,7 @@ namespace daw::basically::check::detail {
 			                       inside_old );
 			return;
 		}
-		if( auto const *m =
-		      dynamic_cast<ASTNodeExpressionMethodCall const *>( &e ) ) {
+		if( auto const *m = ast::dyn_cast<ASTNodeExpressionMethodCall>( &e ) ) {
 			if( m->object_call ) {
 				collect_contract_expr( parameters,
 				                       *m->object_call,
@@ -2211,8 +2196,7 @@ namespace daw::basically::check::detail {
 			}
 			return;
 		}
-		if( auto const *fc =
-		      dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e ) ) {
+		if( auto const *fc = ast::dyn_cast<ASTNodeExpressionFunctionCall>( &e ) ) {
 			if( fc->is_contract_old ) {
 				if( old_exprs ) {
 					old_exprs->push_back( fc );
@@ -2256,7 +2240,7 @@ namespace daw::basically::check::detail {
 			}
 			return;
 		}
-		if( auto const *c = dynamic_cast<ASTNodeExpressionCall const *>( &e ) ) {
+		if( auto const *c = ast::dyn_cast<ASTNodeExpressionCall>( &e ) ) {
 			if( c->object_call ) {
 				collect_contract_expr( parameters,
 				                       *c->object_call,
@@ -2285,7 +2269,7 @@ namespace daw::basically::check::detail {
 			}
 			return;
 		}
-		if( auto const *i = dynamic_cast<ASTNodeExpressionIndex const *>( &e ) ) {
+		if( auto const *i = ast::dyn_cast<ASTNodeExpressionIndex>( &e ) ) {
 			collect_contract_expr( parameters,
 			                       *i->target,
 			                       scope_fn,
@@ -2304,8 +2288,7 @@ namespace daw::basically::check::detail {
 			}
 			return;
 		}
-		if( auto const *a =
-		      dynamic_cast<ASTNodeExpressionArrayLiteral const *>( &e ) ) {
+		if( auto const *a = ast::dyn_cast<ASTNodeExpressionArrayLiteral>( &e ) ) {
 			for( auto const &elem : a->elements ) {
 				collect_contract_expr( parameters,
 				                       *elem,
@@ -2317,7 +2300,7 @@ namespace daw::basically::check::detail {
 			}
 			return;
 		}
-		if( auto const *t = dynamic_cast<ASTNodeExpressionIsType const *>( &e ) ) {
+		if( auto const *t = ast::dyn_cast<ASTNodeExpressionIsType>( &e ) ) {
 			collect_contract_expr( parameters,
 			                       *t->expression,
 			                       scope_fn,
@@ -2327,7 +2310,7 @@ namespace daw::basically::check::detail {
 			                       inside_old );
 			return;
 		}
-		if( auto const *l = dynamic_cast<ASTNodeExpressionLambda const *>( &e ) ) {
+		if( auto const *l = ast::dyn_cast<ASTNodeExpressionLambda>( &e ) ) {
 			if( auto const *lc = lambda_class_of( l->checked_type ); lc ) {
 				for( auto const &cap : lc->captures ) {
 					if( cap.source ) {
@@ -2369,8 +2352,8 @@ namespace daw::basically::check::detail {
 		    } ) ) {
 			return false;
 		}
-		auto const *ret = dynamic_cast<ASTNodeStatementReturn const *>(
-		  method.body->body[0].get( ) );
+		auto const *ret =
+		  ast::dyn_cast<ASTNodeStatementReturn>( method.body->body[0].get( ) );
 		if( not ret or not ret->expression or ret->gives_nothing ) {
 			return false;
 		}
@@ -2392,26 +2375,24 @@ namespace daw::basically::check::detail {
 	  ASTNodeExpression const &e, bool &uses_string_size,
 	  ASTNodeStatementFunctionUser const *scope_fn,
 	  std::vector<ASTNodeStatementFunctionUser const *> &visiting ) {
-		if( dynamic_cast<ASTNodeExpressionValue const *>( &e ) or
-		    dynamic_cast<ASTNodeExpressionValueEnum const *>( &e ) or
-		    dynamic_cast<ASTNodeExpressionConstantObject const *>( &e ) ) {
+		if( ast::dyn_cast<ASTNodeExpressionValue>( &e ) or
+		    ast::dyn_cast<ASTNodeExpressionValueEnum>( &e ) or
+		    ast::dyn_cast<ASTNodeExpressionConstantObject>( &e ) ) {
 			return true;
 		}
-		if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( &e );
+		if( auto const *r = ast::dyn_cast<ASTNodeExpressionReflection>( &e );
 		    r and r->value ) {
 			return is_assumable_contract_expr(
 			  *r->value, uses_string_size, scope_fn, visiting );
 		}
-		if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &e ) ) {
-			return dynamic_cast<ASTNodeStatementFunctionParam const *>(
-			         id->declaration ) != nullptr or
-			       dynamic_cast<ASTNodeStatementConst const *>( id->declaration ) !=
+		if( auto const *id = ast::dyn_cast<ASTNodeIdentifier>( &e ) ) {
+			return ast::dyn_cast<ASTNodeStatementFunctionParam>( id->declaration ) != nullptr or
+			       ast::dyn_cast<ASTNodeStatementConst>( id->declaration ) !=
 			         nullptr or
 			       id->declaration == scope_fn or
 			       prog.member_of.contains( id->declaration );
 		}
-		if( auto const *op =
-		      dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e );
+		if( auto const *op = ast::dyn_cast<ASTNodeExpressionOperatorCall>( &e );
 		    op and not op->target ) {
 			if( op->left and not is_assumable_contract_expr(
 			                   *op->left, uses_string_size, scope_fn, visiting ) ) {
@@ -2420,24 +2401,22 @@ namespace daw::basically::check::detail {
 			return is_assumable_contract_expr(
 			  *op->right, uses_string_size, scope_fn, visiting );
 		}
-		if( auto const *b =
-		      dynamic_cast<ASTNodeExpressionBracketed const *>( &e ) ) {
+		if( auto const *b = ast::dyn_cast<ASTNodeExpressionBracketed>( &e ) ) {
 			return is_assumable_contract_expr(
 			  *b->expression, uses_string_size, scope_fn, visiting );
 		}
-		if( auto const *c = dynamic_cast<ASTNodeExpressionConvert const *>( &e );
+		if( auto const *c = ast::dyn_cast<ASTNodeExpressionConvert>( &e );
 		    c and not c->target and not c->constructor and not c->function and
 		    is_numeric( c->checked_type ) and
 		    is_numeric( c->expression->checked_type ) ) {
 			return is_assumable_contract_expr(
 			  *c->expression, uses_string_size, scope_fn, visiting );
 		}
-		if( auto const *m =
-		      dynamic_cast<ASTNodeExpressionMemberAccess const *>( &e ) ) {
+		if( auto const *m = ast::dyn_cast<ASTNodeExpressionMemberAccess>( &e ) ) {
 			return is_assumable_contract_expr(
 			  *m->object, uses_string_size, scope_fn, visiting );
 		}
-		if( auto const *m = dynamic_cast<ASTNodeExpressionMethodCall const *>( &e );
+		if( auto const *m = ast::dyn_cast<ASTNodeExpressionMethodCall>( &e );
 		    m and ( m->array_method == ArrayMethod::Size or
 		            ( ( m->array_method == ArrayMethod::IsEmpty or
 		                m->array_method == ArrayMethod::Rank ) and
@@ -2454,23 +2433,21 @@ namespace daw::basically::check::detail {
 			}
 			return true;
 		}
-		if( auto const *m = dynamic_cast<ASTNodeExpressionMethodCall const *>( &e );
+		if( auto const *m = ast::dyn_cast<ASTNodeExpressionMethodCall>( &e );
 		    m and m->object and m->object->checked_type == prog.string_type and
 		    m->method == "size" and m->params.empty( ) ) {
 			uses_string_size = true;
 			return is_assumable_contract_expr(
 			  *m->object, uses_string_size, scope_fn, visiting );
 		}
-		if( auto const *fc =
-		      dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e );
+		if( auto const *fc = ast::dyn_cast<ASTNodeExpressionFunctionCall>( &e );
 		    fc and fc->target and fc->target->owner and
 		    fc->target->name == "size" and fc->params.empty( ) and
 		    fc->target->owner == class_of( prog.string_type )->decl ) {
 			uses_string_size = true;
 			return true;
 		}
-		if( auto const *fc =
-		      dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e );
+		if( auto const *fc = ast::dyn_cast<ASTNodeExpressionFunctionCall>( &e );
 		    fc and fc->is_contract_old and fc->params.size( ) == 1U ) {
 			if( is_object( fc->checked_type ) ) {
 				return false;
@@ -2480,14 +2457,13 @@ namespace daw::basically::check::detail {
 			  *fc->params[0], old_string_size, scope_fn, visiting );
 			return ok and not old_string_size;
 		}
-		if( auto const *fc =
-		      dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e );
+		if( auto const *fc = ast::dyn_cast<ASTNodeExpressionFunctionCall>( &e );
 		    fc and not fc->object_call and fc->target and
 		    fc->target->intrinsic == "has_boxed" and fc->params.size( ) == 1U ) {
 			return is_assumable_contract_expr(
 			  *fc->params[0], uses_string_size, scope_fn, visiting );
 		}
-		if( auto const *m = dynamic_cast<ASTNodeExpressionMethodCall const *>( &e );
+		if( auto const *m = ast::dyn_cast<ASTNodeExpressionMethodCall>( &e );
 		    m and not m->object_call and m->target and
 		    check_contract_getter( *m->target, uses_string_size, visiting ) ) {
 			if( not is_assumable_contract_expr(
@@ -2513,8 +2489,7 @@ namespace daw::basically::check::detail {
 			}
 			return true;
 		}
-		if( auto const *fc =
-		      dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e );
+		if( auto const *fc = ast::dyn_cast<ASTNodeExpressionFunctionCall>( &e );
 		    fc and not fc->object_call and not fc->constructs and fc->target and
 		    check_contract_getter( *fc->target, uses_string_size, visiting ) ) {
 			for( auto const &arg : fc->params ) {
@@ -2536,7 +2511,7 @@ namespace daw::basically::check::detail {
 			}
 			return true;
 		}
-		if( auto const *i = dynamic_cast<ASTNodeExpressionIndex const *>( &e );
+		if( auto const *i = ast::dyn_cast<ASTNodeExpressionIndex>( &e );
 		    i and not i->getter and not i->created_element ) {
 			if( not is_assumable_contract_expr(
 			      *i->target, uses_string_size, scope_fn, visiting ) ) {
@@ -2605,7 +2580,7 @@ namespace daw::basically::check::detail {
 			c.uses_string_size = c.assumable and uses_string_size;
 			if( c.message ) {
 				auto *literal =
-				  dynamic_cast<ASTNodeExpressionValueString *>( c.message.get( ) );
+				  ast::dyn_cast<ASTNodeExpressionValueString>( c.message.get( ) );
 				fail_if( not literal, "Pre and Post message must be a string literal" );
 				fail_if( c.message_args.size( ) > 3U,
 				         "Pre and Post message supports at most 3 integer arguments" );

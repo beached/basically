@@ -23,6 +23,10 @@
 namespace daw::basically::ast {
 	/// VAR ident = expression, or VAR ident AS Type
 	struct ASTNodeStatementVar : ASTNode {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::StatementVar;
+		}
+
 		ASTNodeIdentifierPtr identifier;
 		ASTNodeExpressionPtr rhs{ };
 		ASTNodeExpressionTypeNamePtr type{ };
@@ -52,12 +56,14 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeStatementVar(
 		  ASTNodeIdentifierPtr ident, ASTNodeExpressionPtr rhs_expression )
-		  : identifier( std::move( ident ) )
+		  : ASTNode( NodeKind::StatementVar )
+		  , identifier( std::move( ident ) )
 		  , rhs( std::move( rhs_expression ) ) {}
 
 		explicit constexpr ASTNodeStatementVar( ASTNodeIdentifierPtr ident,
 		                                        ASTNodeExpressionTypeNamePtr t )
-		  : identifier( std::move( ident ) )
+		  : ASTNode( NodeKind::StatementVar )
+		  , identifier( std::move( ident ) )
 		  , type( std::move( t ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {

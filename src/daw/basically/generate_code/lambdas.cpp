@@ -278,7 +278,7 @@ namespace daw::basically::compile {
 		[[nodiscard]] ast::ASTNodeExpression const *
 		strip_brackets_expr( ast::ASTNodeExpression const *e ) {
 			while( auto const *b =
-			         dynamic_cast<ast::ASTNodeExpressionBracketed const *>( e ) ) {
+			         ast::dyn_cast<ast::ASTNodeExpressionBracketed>( e ) ) {
 				e = b->expression.get( );
 			}
 			return e;
@@ -293,7 +293,7 @@ namespace daw::basically::compile {
 		for( std::size_t i = 0; i < ci.members.size( ); ++i ) {
 			auto *slot = member_address( dest, ci.members[i] );
 			auto const *arg = strip_brackets_expr( c.params[i].get( ) );
-			if( dynamic_cast<ast::ASTNodeExpressionLambda const *>( arg ) ) {
+			if( ast::dyn_cast<ast::ASTNodeExpressionLambda>( arg ) ) {
 				generate_into( *arg, slot );
 				continue;
 			}

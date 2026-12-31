@@ -536,7 +536,7 @@ namespace daw::basically::ast {
 		/// Gives C's memory to the FREE function, unless it is null
 		auto give_to_free = [&]( llvm::Value *memory ) {
 			auto const *freer =
-			  dynamic_cast<ASTNodeStatementFunctionUser const *>( f.foreign_free );
+			  ast::dyn_cast<ASTNodeStatementFunctionUser>( f.foreign_free );
 			if( not freer ) {
 				return;
 			}
@@ -1107,18 +1107,17 @@ namespace daw::basically::compile {
 		auto unwrap_const = []( ast::ASTNodeExpression const *e ) {
 			while( e ) {
 				if( auto const *br =
-				      dynamic_cast<ast::ASTNodeExpressionBracketed const *>( e );
+				      ast::dyn_cast<ast::ASTNodeExpressionBracketed>( e );
 				    br ) {
 					e = br->expression.get( );
 				} else if( auto const *cv =
-				             dynamic_cast<ast::ASTNodeExpressionConvert const *>( e );
+				             ast::dyn_cast<ast::ASTNodeExpressionConvert>( e );
 				           cv ) {
 					e = cv->expression.get( );
-				} else if( auto const *id =
-				             dynamic_cast<ast::ASTNodeIdentifier const *>( e );
+				} else if( auto const *id = ast::dyn_cast<ast::ASTNodeIdentifier>( e );
 				           id ) {
-					if( auto const *kc = dynamic_cast<ast::ASTNodeStatementConst const *>(
-					      id->declaration );
+					if( auto const *kc =
+					      ast::dyn_cast<ast::ASTNodeStatementConst>( id->declaration );
 					    kc ) {
 						e = kc->value.get( );
 					} else {
@@ -1136,14 +1135,12 @@ namespace daw::basically::compile {
 			auto const ctype = c_scalar_type( t );
 			auto const *val_node = unwrap_const( k->value.get( ) );
 			if( auto const *bv =
-			      dynamic_cast<ast::ASTNodeExpressionValueBoolean const *>(
-			        val_node );
+			      ast::dyn_cast<ast::ASTNodeExpressionValueBoolean>( val_node );
 			    bv ) {
 				out +=
 				  std::format( "#define {} {}\n", cname, bv->value ? "true" : "false" );
 			} else if( auto const *fv =
-			             dynamic_cast<ast::ASTNodeExpressionValueFloat const *>(
-			               val_node );
+			             ast::dyn_cast<ast::ASTNodeExpressionValueFloat>( val_node );
 			           fv ) {
 				auto const info = check::get_type_info( t );
 				if( info.bits == 32U ) {
@@ -1164,15 +1161,14 @@ namespace daw::basically::compile {
 					out += std::format( "#define {} ((double){})\n", cname, text );
 				}
 			} else if( auto const *ev =
-			             dynamic_cast<ast::ASTNodeExpressionValueEnum const *>(
-			               val_node );
+			             ast::dyn_cast<ast::ASTNodeExpressionValueEnum>( val_node );
 			           ev ) {
 				auto const val = ev->decl->values[ev->index].number;
 				auto const suffix = check::lane_is_signed( t ) ? "LL" : "ULL";
 				out += std::format(
 				  "#define {} (({}){}{})\n", cname, ctype, format_i128( val ), suffix );
 			} else if( auto const *iv =
-			             dynamic_cast<ast::ASTNodeExpressionValueInteger const *>(
+			             ast::dyn_cast<ast::ASTNodeExpressionValueInteger>(
 			               val_node );
 			           iv ) {
 				auto const info = check::get_type_info( t );

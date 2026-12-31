@@ -27,10 +27,18 @@ namespace daw::basically::ast {
 	struct ASTNodeExpressionValue : ASTNodeExpression {
 		IsConstant m_is_constant = IsConstant::No;
 
-		explicit ASTNodeExpressionValue( ) = default;
+		explicit constexpr ASTNodeExpressionValue( NodeKind k ) noexcept
+		  : ASTNodeExpression( k ) {}
 
-		explicit constexpr ASTNodeExpressionValue( IsConstant constant ) noexcept
-		  : m_is_constant( constant ) {}
+		explicit constexpr ASTNodeExpressionValue( NodeKind k,
+		                                           IsConstant constant ) noexcept
+		  : ASTNodeExpression( k )
+		  , m_is_constant( constant ) {}
+
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind >= NodeKind::ValueInt1 and
+			       n->kind <= NodeKind::ValueString;
+		}
 
 		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
 			return m_is_constant;

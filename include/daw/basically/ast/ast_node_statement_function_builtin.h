@@ -20,9 +20,14 @@
 
 namespace daw::basically::ast {
 	struct ASTNodeStatementFunctionBuiltin : ASTNodeStatementFunction {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::StatementFunctionBuiltin;
+		}
+
 		explicit constexpr ASTNodeStatementFunctionBuiltin(
 		  daw::string_view func_name )
-		  : ASTNodeStatementFunction( func_name ) {}
+		  : ASTNodeStatementFunction( NodeKind::StatementFunctionBuiltin,
+			                            func_name ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(

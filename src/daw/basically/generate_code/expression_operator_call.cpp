@@ -166,7 +166,7 @@ namespace daw::basically::ast {
 			// side effects; one that was never reached was not checked
 			for( auto const *operand : { left.get( ), right.get( ) } ) {
 				if( operand and operand->checked_type and
-				    not( dynamic_cast<ASTNodeExpressionIsType const *>( operand ) ) ) {
+				    not( ast::dyn_cast<ASTNodeExpressionIsType>( operand ) ) ) {
 					(void)operand->generate_code( state );
 				}
 			}
@@ -200,8 +200,7 @@ namespace daw::basically::ast {
 				// literal, which was checked, and unsigned negation always wraps
 				if( not state.trap_overflow or
 				    not check::lane_is_signed( checked_type ) or
-				    dynamic_cast<ASTNodeExpressionValueInteger const *>(
-				      right.get( ) ) ) {
+				    ast::dyn_cast<ASTNodeExpressionValueInteger>( right.get( ) ) ) {
 					return b.CreateNeg( value );
 				}
 				return state.integer_arithmetic(

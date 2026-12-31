@@ -23,10 +23,15 @@ namespace daw::basically::ast {
 	/// function for a call replaces it with them, see pack_expansion.h, so the
 	/// checking pass only sees one that is not in a function with a pack
 	struct ASTNodeExpressionPackExpand : ASTNodeExpression {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::PackExpand;
+		}
+
 		ASTNodeExpressionPtr expression;
 
 		explicit constexpr ASTNodeExpressionPackExpand( ASTNodeExpressionPtr expr )
-		  : expression( std::move( expr ) ) {}
+		  : ASTNodeExpression( NodeKind::PackExpand )
+		  , expression( std::move( expr ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format( R"({{"type":"pack expand","expression":{}}})",

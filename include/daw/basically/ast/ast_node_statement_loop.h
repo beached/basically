@@ -14,7 +14,13 @@
 
 namespace daw::basically::ast {
 	struct ASTNodeStatementLoop : ASTNode {
-		explicit ASTNodeStatementLoop( ) = default;
+		explicit constexpr ASTNodeStatementLoop( NodeKind k ) noexcept
+		  : ASTNode( k ) {}
+
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind >= NodeKind::StatementLoopForEach and
+			       n->kind <= NodeKind::StatementLoopLoopEndLoop;
+		}
 	};
 
 	using ASTNodeStatementLoopPtr = daw::unique_ptr<ASTNodeStatementLoop>;

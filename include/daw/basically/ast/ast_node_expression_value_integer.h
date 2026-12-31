@@ -20,10 +20,16 @@ namespace daw::basically::ast {
 	struct ASTNodeExpressionValueInteger : ASTNodeExpressionValue {
 		NumericSuffix suffix = NumericSuffix::None;
 
-		explicit ASTNodeExpressionValueInteger( ) = default;
+		explicit constexpr ASTNodeExpressionValueInteger( NodeKind k ) noexcept
+		  : ASTNodeExpressionValue( k ) {}
 		explicit constexpr ASTNodeExpressionValueInteger(
-		  IsConstant constant ) noexcept
-		  : ASTNodeExpressionValue( constant ) {}
+		  NodeKind k, IsConstant constant ) noexcept
+		  : ASTNodeExpressionValue( k, constant ) {}
+
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind >= NodeKind::ValueInt1 and
+			       n->kind <= NodeKind::ValueUInt128;
+		}
 
 		[[nodiscard]] constexpr virtual unsigned size( ) const noexcept = 0;
 		[[nodiscard]] constexpr virtual bool is_signed( ) const noexcept = 0;
@@ -62,7 +68,8 @@ namespace daw::basically::ast {
 		}
 
 		explicit constexpr ASTNodeExpressionValueInt1( std::int8_t v ) noexcept
-		  : value( v ) {
+		  : ASTNodeExpressionValueInteger( NodeKind::ValueInt1 )
+		  , value( v ) {
 			if( value != 0 and value != -1 ) {
 				impl::do_error( "Int1 values can only be 0 or -1" );
 			}
@@ -70,7 +77,7 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeExpressionValueInt1(
 		  std::int8_t v, IsConstant constant ) noexcept
-		  : ASTNodeExpressionValueInteger( constant )
+		  : ASTNodeExpressionValueInteger( NodeKind::ValueInt1, constant )
 		  , value( v ) {
 			if( value != 0 and value != -1 ) {
 				impl::do_error( "Int1 values can only be 0 or -1" );
@@ -112,7 +119,8 @@ namespace daw::basically::ast {
 		}
 
 		explicit constexpr ASTNodeExpressionValueUInt1( std::uint8_t v ) noexcept
-		  : value( v ) {
+		  : ASTNodeExpressionValueInteger( NodeKind::ValueUInt1 )
+		  , value( v ) {
 			if( value > 1 ) {
 				impl::do_error( "UInt1 values can only be 0 or 1" );
 			}
@@ -120,7 +128,7 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeExpressionValueUInt1(
 		  std::uint8_t v, IsConstant constant ) noexcept
-		  : ASTNodeExpressionValueInteger( constant )
+		  : ASTNodeExpressionValueInteger( NodeKind::ValueUInt1, constant )
 		  , value( v ) {
 			if( value > 1 ) {
 				impl::do_error( "UInt1 values can only be 0 or 1" );
@@ -149,6 +157,10 @@ namespace daw::basically::ast {
 	  daw::unique_ptr<ASTNodeExpressionValueUInt1>;
 
 	struct ASTNodeExpressionValueInt8 : ASTNodeExpressionValueInteger {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::ValueInt8;
+		}
+
 		std::int8_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
@@ -162,11 +174,12 @@ namespace daw::basically::ast {
 		}
 
 		explicit constexpr ASTNodeExpressionValueInt8( std::int8_t v ) noexcept
-		  : value( v ) {}
+		  : ASTNodeExpressionValueInteger( NodeKind::ValueInt8 )
+		  , value( v ) {}
 
 		explicit constexpr ASTNodeExpressionValueInt8(
 		  std::int8_t v, IsConstant constant ) noexcept
-		  : ASTNodeExpressionValueInteger( constant )
+		  : ASTNodeExpressionValueInteger( NodeKind::ValueInt8, constant )
 		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
@@ -191,6 +204,10 @@ namespace daw::basically::ast {
 	  daw::unique_ptr<ASTNodeExpressionValueInt8>;
 
 	struct ASTNodeExpressionValueUInt8 : ASTNodeExpressionValueInteger {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::ValueUInt8;
+		}
+
 		std::uint8_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
@@ -204,11 +221,12 @@ namespace daw::basically::ast {
 		}
 
 		explicit constexpr ASTNodeExpressionValueUInt8( std::uint8_t v ) noexcept
-		  : value( v ) {}
+		  : ASTNodeExpressionValueInteger( NodeKind::ValueUInt8 )
+		  , value( v ) {}
 
 		explicit constexpr ASTNodeExpressionValueUInt8(
 		  std::uint8_t v, IsConstant constant ) noexcept
-		  : ASTNodeExpressionValueInteger( constant )
+		  : ASTNodeExpressionValueInteger( NodeKind::ValueUInt8, constant )
 		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
@@ -233,6 +251,10 @@ namespace daw::basically::ast {
 	  daw::unique_ptr<ASTNodeExpressionValueUInt8>;
 
 	struct ASTNodeExpressionValueInt16 : ASTNodeExpressionValueInteger {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::ValueInt16;
+		}
+
 		std::int16_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
@@ -246,11 +268,12 @@ namespace daw::basically::ast {
 		}
 
 		explicit constexpr ASTNodeExpressionValueInt16( std::int16_t v ) noexcept
-		  : value( v ) {}
+		  : ASTNodeExpressionValueInteger( NodeKind::ValueInt16 )
+		  , value( v ) {}
 
 		explicit constexpr ASTNodeExpressionValueInt16(
 		  std::int16_t v, IsConstant constant ) noexcept
-		  : ASTNodeExpressionValueInteger( constant )
+		  : ASTNodeExpressionValueInteger( NodeKind::ValueInt16, constant )
 		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
@@ -275,6 +298,10 @@ namespace daw::basically::ast {
 	  daw::unique_ptr<ASTNodeExpressionValueInt16>;
 
 	struct ASTNodeExpressionValueUInt16 : ASTNodeExpressionValueInteger {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::ValueUInt16;
+		}
+
 		std::uint16_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
@@ -288,11 +315,12 @@ namespace daw::basically::ast {
 		}
 
 		explicit constexpr ASTNodeExpressionValueUInt16( std::uint16_t v ) noexcept
-		  : value( v ) {}
+		  : ASTNodeExpressionValueInteger( NodeKind::ValueUInt16 )
+		  , value( v ) {}
 
 		explicit constexpr ASTNodeExpressionValueUInt16(
 		  std::uint16_t v, IsConstant constant ) noexcept
-		  : ASTNodeExpressionValueInteger( constant )
+		  : ASTNodeExpressionValueInteger( NodeKind::ValueUInt16, constant )
 		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
@@ -317,6 +345,10 @@ namespace daw::basically::ast {
 	  daw::unique_ptr<ASTNodeExpressionValueUInt16>;
 
 	struct ASTNodeExpressionValueInt32 : ASTNodeExpressionValueInteger {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::ValueInt32;
+		}
+
 		std::int32_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
@@ -330,11 +362,12 @@ namespace daw::basically::ast {
 		}
 
 		explicit constexpr ASTNodeExpressionValueInt32( std::int32_t v ) noexcept
-		  : value( v ) {}
+		  : ASTNodeExpressionValueInteger( NodeKind::ValueInt32 )
+		  , value( v ) {}
 
 		explicit constexpr ASTNodeExpressionValueInt32(
 		  std::int32_t v, IsConstant constant ) noexcept
-		  : ASTNodeExpressionValueInteger( constant )
+		  : ASTNodeExpressionValueInteger( NodeKind::ValueInt32, constant )
 		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
@@ -359,6 +392,10 @@ namespace daw::basically::ast {
 	  daw::unique_ptr<ASTNodeExpressionValueInt32>;
 
 	struct ASTNodeExpressionValueUInt32 : ASTNodeExpressionValueInteger {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::ValueUInt32;
+		}
+
 		std::uint32_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
@@ -372,11 +409,12 @@ namespace daw::basically::ast {
 		}
 
 		explicit constexpr ASTNodeExpressionValueUInt32( std::uint32_t v ) noexcept
-		  : value( v ) {}
+		  : ASTNodeExpressionValueInteger( NodeKind::ValueUInt32 )
+		  , value( v ) {}
 
 		explicit constexpr ASTNodeExpressionValueUInt32(
 		  std::uint32_t v, IsConstant constant ) noexcept
-		  : ASTNodeExpressionValueInteger( constant )
+		  : ASTNodeExpressionValueInteger( NodeKind::ValueUInt32, constant )
 		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
@@ -402,6 +440,10 @@ namespace daw::basically::ast {
 	  daw::unique_ptr<ASTNodeExpressionValueUInt32>;
 
 	struct ASTNodeExpressionValueInt64 : ASTNodeExpressionValueInteger {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::ValueInt64;
+		}
+
 		std::int64_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
@@ -415,11 +457,12 @@ namespace daw::basically::ast {
 		}
 
 		explicit constexpr ASTNodeExpressionValueInt64( std::int64_t v ) noexcept
-		  : value( v ) {}
+		  : ASTNodeExpressionValueInteger( NodeKind::ValueInt64 )
+		  , value( v ) {}
 
 		explicit constexpr ASTNodeExpressionValueInt64(
 		  std::int64_t v, IsConstant constant ) noexcept
-		  : ASTNodeExpressionValueInteger( constant )
+		  : ASTNodeExpressionValueInteger( NodeKind::ValueInt64, constant )
 		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
@@ -445,6 +488,10 @@ namespace daw::basically::ast {
 	  daw::unique_ptr<ASTNodeExpressionValueInt64>;
 
 	struct ASTNodeExpressionValueUInt64 : ASTNodeExpressionValueInteger {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::ValueUInt64;
+		}
+
 		std::uint64_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
@@ -458,11 +505,12 @@ namespace daw::basically::ast {
 		}
 
 		explicit constexpr ASTNodeExpressionValueUInt64( std::uint64_t v ) noexcept
-		  : value( v ) {}
+		  : ASTNodeExpressionValueInteger( NodeKind::ValueUInt64 )
+		  , value( v ) {}
 
 		explicit constexpr ASTNodeExpressionValueUInt64(
 		  std::uint64_t v, IsConstant constant ) noexcept
-		  : ASTNodeExpressionValueInteger( constant )
+		  : ASTNodeExpressionValueInteger( NodeKind::ValueUInt64, constant )
 		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
@@ -488,6 +536,10 @@ namespace daw::basically::ast {
 	  daw::unique_ptr<ASTNodeExpressionValueUInt64>;
 
 	struct ASTNodeExpressionValueInt128 : ASTNodeExpressionValueInteger {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::ValueInt128;
+		}
+
 		daw::int128_t value;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
@@ -501,11 +553,12 @@ namespace daw::basically::ast {
 		}
 
 		explicit constexpr ASTNodeExpressionValueInt128( daw::int128_t v ) noexcept
-		  : value( v ) {}
+		  : ASTNodeExpressionValueInteger( NodeKind::ValueInt128 )
+		  , value( v ) {}
 
 		explicit constexpr ASTNodeExpressionValueInt128(
 		  daw::int128_t v, IsConstant constant ) noexcept
-		  : ASTNodeExpressionValueInteger( constant )
+		  : ASTNodeExpressionValueInteger( NodeKind::ValueInt128, constant )
 		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
@@ -545,11 +598,12 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeExpressionValueUInt128(
 		  daw::uint128_t v ) noexcept
-		  : value( v ) {}
+		  : ASTNodeExpressionValueInteger( NodeKind::ValueUInt128 )
+		  , value( v ) {}
 
 		explicit constexpr ASTNodeExpressionValueUInt128(
 		  daw::uint128_t v, IsConstant constant ) noexcept
-		  : ASTNodeExpressionValueInteger( constant )
+		  : ASTNodeExpressionValueInteger( NodeKind::ValueUInt128, constant )
 		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {

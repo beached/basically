@@ -94,7 +94,12 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeStatementFunctionParam(
 		  daw::string_view param_name ) noexcept
-		  : name( param_name ) {}
+		  : ASTNode( NodeKind::FunctionParam )
+		  , name( param_name ) {}
+
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::FunctionParam;
+		}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
@@ -236,8 +241,15 @@ namespace daw::basically::ast {
 			return false;
 		}
 
-		explicit constexpr ASTNodeStatementFunction( daw::string_view func_name )
-		  : name( func_name ) {}
+		explicit constexpr ASTNodeStatementFunction( NodeKind k,
+		                                             daw::string_view func_name )
+		  : ASTNode( k )
+		  , name( func_name ) {}
+
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind >= NodeKind::StatementFunctionBuiltin and
+			       n->kind <= NodeKind::StatementFunctionUser;
+		}
 
 		constexpr void set_result_type( daw::string_view rtype ) {
 			result_type = daw::make_unique<ASTNodeExpressionTypeName>( rtype );

@@ -599,8 +599,8 @@ namespace daw::basically::check::detail {
 	                               std::string const &member,
 	                               std::size_t count ) {
 		if( std::ranges::any_of( copy.operators, []( auto const &op ) {
-			    auto const *f = dynamic_cast<ASTNodeStatementFunctionUser const *>(
-			      op->m_func.get( ) );
+			    auto const *f =
+			      ast::dyn_cast<ASTNodeStatementFunctionUser>( op->m_func.get( ) );
 			    return f and ( f->name == "[]" or f->name == "[]=" );
 		    } ) ) {
 			return;
@@ -1209,15 +1209,13 @@ namespace daw::basically::check::detail {
 	void checker::note_assigned( ASTNodeExpression const *e ) {
 		while( e ) {
 			assigned_places.insert( e );
-			if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( e );
-			    b ) {
+			if( auto const *b = ast::dyn_cast<ASTNodeExpressionBracketed>( e ); b ) {
 				e = b->expression.get( );
 			} else if( auto const *m =
-			             dynamic_cast<ASTNodeExpressionMemberAccess const *>( e );
+			             ast::dyn_cast<ASTNodeExpressionMemberAccess>( e );
 			           m ) {
 				e = m->object.get( );
-			} else if( auto const *ix =
-			             dynamic_cast<ASTNodeExpressionIndex const *>( e );
+			} else if( auto const *ix = ast::dyn_cast<ASTNodeExpressionIndex>( e );
 			           ix ) {
 				e = ix->target.get( );
 			} else {
@@ -1346,16 +1344,14 @@ namespace daw::basically::check::detail {
 			auto const *v = std::get_if<__int128>( &*c );
 			return v ? in_range( *v ) : std::nullopt;
 		}
-		if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e );
-		    b ) {
+		if( auto const *b = ast::dyn_cast<ASTNodeExpressionBracketed>( &e ); b ) {
 			return enum_number( *b->expression );
 		}
-		if( auto const *i = dynamic_cast<ASTNodeIdentifier const *>( &e ); i ) {
-			auto const *c =
-			  dynamic_cast<ASTNodeStatementConst const *>( i->declaration );
+		if( auto const *i = ast::dyn_cast<ASTNodeIdentifier>( &e ); i ) {
+			auto const *c = ast::dyn_cast<ASTNodeStatementConst>( i->declaration );
 			return c ? enum_number( value_of( c ) ) : std::nullopt;
 		}
-		auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e );
+		auto const *op = ast::dyn_cast<ASTNodeExpressionOperatorCall>( &e );
 		auto const right =
 		  op and op->right ? enum_number( *op->right ) : std::nullopt;
 		if( not right ) {
@@ -1536,7 +1532,7 @@ namespace daw::basically::check::detail {
 		auto const &c = *ci.decl;
 		for( auto const &op : c.operators ) {
 			auto *f =
-			  dynamic_cast<ASTNodeStatementFunctionUser *>( op->m_func.get( ) );
+			  ast::dyn_cast<ASTNodeStatementFunctionUser>( op->m_func.get( ) );
 			fail_if( not f, "Unexpected operator definition" );
 			f->owner = &c;
 			if( f->name == "AS" ) {
@@ -1596,7 +1592,7 @@ namespace daw::basically::check::detail {
 			               c.name ) );
 		}
 		for( auto const &fn : c.functions ) {
-			auto *f = dynamic_cast<ASTNodeStatementFunctionUser *>( fn.get( ) );
+			auto *f = ast::dyn_cast<ASTNodeStatementFunctionUser>( fn.get( ) );
 			fail_if( not f, "Unexpected member function" );
 			f->owner = &c;
 			if( f->name == c.name ) {
@@ -1863,29 +1859,27 @@ namespace daw::basically::check::detail {
 	/// The variable an assignable expression refers to: a variable, a
 	/// parameter, self, or a member of one of them.  Null otherwise
 	ASTNode const *checker::lvalue_root( ASTNodeExpression const &e ) {
-		if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &e ); id ) {
+		if( auto const *id = ast::dyn_cast<ASTNodeIdentifier>( &e ); id ) {
 			// A FOREACH element is an element of the group
-			if( auto const *fe = dynamic_cast<ASTNodeStatementLoopForEach const *>(
-			      id->declaration );
+			if( auto const *fe =
+			      ast::dyn_cast<ASTNodeStatementLoopForEach>( id->declaration );
 			    fe and fe->group_is_variable ) {
 				return lvalue_root( *fe->group );
 			}
 			return id->declaration;
 		}
-		if( auto const *m =
-		      dynamic_cast<ASTNodeExpressionMemberAccess const *>( &e );
+		if( auto const *m = ast::dyn_cast<ASTNodeExpressionMemberAccess>( &e );
 		    m ) {
 			return lvalue_root( *m->object );
 		}
-		if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( &e );
+		if( auto const *ix = ast::dyn_cast<ASTNodeExpressionIndex>( &e );
 		    ix and not ix->created_element ) {
 			return lvalue_root( *ix->target );
 		}
-		if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e );
-		    b ) {
+		if( auto const *b = ast::dyn_cast<ASTNodeExpressionBracketed>( &e ); b ) {
 			return lvalue_root( *b->expression );
 		}
-		if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( &e );
+		if( auto const *r = ast::dyn_cast<ASTNodeExpressionReflection>( &e );
 		    r and r->query == "value" ) {
 			return r;
 		}
@@ -1897,15 +1891,15 @@ namespace daw::basically::check::detail {
 	checker::constant_root( ASTNodeExpression const &e ) {
 		auto const *root = lvalue_root( e );
 		while( auto const *fe =
-		         dynamic_cast<ASTNodeStatementLoopForEach const *>( root ) ) {
+		         ast::dyn_cast<ASTNodeStatementLoopForEach>( root ) ) {
 			root = lvalue_root( *fe->group );
 		}
-		return dynamic_cast<ASTNodeStatementConst const *>( root );
+		return ast::dyn_cast<ASTNodeStatementConst>( root );
 	}
 	/// Whether an assignable expression is an element of an array, or a
 	/// member of one, whose storage moves when the array changes size
 	bool checker::through_index( ASTNodeExpression const &e ) {
-		if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &e ); id ) {
+		if( auto const *id = ast::dyn_cast<ASTNodeIdentifier>( &e ); id ) {
 			if( auto const binding = ast::as_payload_binding( id->declaration );
 			    binding.source ) {
 				return through_index( *binding.source );
@@ -1913,20 +1907,17 @@ namespace daw::basically::check::detail {
 			// The element of a class is a copy that is written back, so only
 			// array elements refer into storage
 			auto const *fe =
-			  dynamic_cast<ASTNodeStatementLoopForEach const *>( id->declaration );
+			  ast::dyn_cast<ASTNodeStatementLoopForEach>( id->declaration );
 			return fe and not fe->getter;
 		}
-		if( auto const *m =
-		      dynamic_cast<ASTNodeExpressionMemberAccess const *>( &e );
+		if( auto const *m = ast::dyn_cast<ASTNodeExpressionMemberAccess>( &e );
 		    m ) {
 			return through_index( *m->object );
 		}
-		if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e );
-		    b ) {
+		if( auto const *b = ast::dyn_cast<ASTNodeExpressionBracketed>( &e ); b ) {
 			return through_index( *b->expression );
 		}
-		if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( &e );
-		    ix ) {
+		if( auto const *ix = ast::dyn_cast<ASTNodeExpressionIndex>( &e ); ix ) {
 			return not ix->created_element and not ix->getter and not ix->assigned;
 		}
 		return false;

@@ -106,20 +106,17 @@ namespace daw::basically::check::detail {
 	}
 
 	[[nodiscard]] inline bool is_untyped_literal( ASTNodeExpression const &e ) {
-		if( auto const *i =
-		      dynamic_cast<ASTNodeExpressionValueInteger const *>( &e );
+		if( auto const *i = ast::dyn_cast<ASTNodeExpressionValueInteger>( &e );
 		    i ) {
 			return i->suffix == NumericSuffix::None;
 		}
-		if( auto const *f = dynamic_cast<ASTNodeExpressionValueFloat const *>( &e );
-		    f ) {
+		if( auto const *f = ast::dyn_cast<ASTNodeExpressionValueFloat>( &e ); f ) {
 			return f->suffix == NumericSuffix::None;
 		}
-		if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e );
-		    b ) {
+		if( auto const *b = ast::dyn_cast<ASTNodeExpressionBracketed>( &e ); b ) {
 			return is_untyped_literal( *b->expression );
 		}
-		auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e );
+		auto const *op = ast::dyn_cast<ASTNodeExpressionOperatorCall>( &e );
 		if( not op ) {
 			return false;
 		}
@@ -1327,8 +1324,8 @@ namespace daw::basically::check::detail {
 				    not pattern.type_args.empty( ) and not pattern.outer ) {
 					// A generic ALIAS is matched as what it stands for
 					auto const &alias = *found->second;
-					auto const *body = dynamic_cast<ASTNodeExpressionTypeName const *>(
-					  alias.aliased_to.get( ) );
+					auto const *body =
+					  ast::dyn_cast<ASTNodeExpressionTypeName>( alias.aliased_to.get( ) );
 					if( not body or
 					    alias.type_params.size( ) != pattern.type_args.size( ) or
 					    alias_depth >= 16U ) {
@@ -1385,8 +1382,7 @@ namespace daw::basically::check::detail {
 				// they are first, then array literals, then numbers
 				auto stage_of = []( ASTNodeExpression const &e ) {
 					return is_untyped_literal( e ) ? 2
-					       : dynamic_cast<ASTNodeExpressionArrayLiteral const *>( &e ) !=
-					           nullptr
+					       : ast::dyn_cast<ASTNodeExpressionArrayLiteral>( &e ) != nullptr
 					         ? 1
 					         : 0;
 				};
@@ -2256,11 +2252,11 @@ namespace daw::basically::check::detail {
 					}
 				}
 			};
-			if( auto const *b = dynamic_cast<ASTNodeBlock const *>( n ); b ) {
+			if( auto const *b = ast::dyn_cast<ASTNodeBlock>( n ); b ) {
 				each( b->body );
 				return;
 			}
-			if( auto const *v = dynamic_cast<ASTNodeStatementVar const *>( n ); v ) {
+			if( auto const *v = ast::dyn_cast<ASTNodeStatementVar>( n ); v ) {
 				if( v->rhs ) {
 					recurse( v->rhs.get( ) );
 				} else if( auto const *ci = class_of( v->checked_type );
@@ -2269,9 +2265,7 @@ namespace daw::basically::check::detail {
 				}
 				return;
 			}
-			if( auto const *i =
-			      dynamic_cast<ASTNodeStatementIfElseEndIf const *>( n );
-			    i ) {
+			if( auto const *i = ast::dyn_cast<ASTNodeStatementIfElseEndIf>( n ); i ) {
 				if( i->static_condition ) {
 					recurse( *i->static_condition ? i->true_block.get( )
 					                              : i->false_block.get( ) );
@@ -2282,15 +2276,13 @@ namespace daw::basically::check::detail {
 				recurse( i->false_block.get( ) );
 				return;
 			}
-			if( auto const *l =
-			      dynamic_cast<ASTNodeStatementLoopLoopEndLoop const *>( n );
+			if( auto const *l = ast::dyn_cast<ASTNodeStatementLoopLoopEndLoop>( n );
 			    l ) {
 				recurse( l->loop_body.get( ) );
 				recurse( l->step_body.get( ) );
 				return;
 			}
-			if( auto const *fe =
-			      dynamic_cast<ASTNodeStatementLoopForEach const *>( n );
+			if( auto const *fe = ast::dyn_cast<ASTNodeStatementLoopForEach>( n );
 			    fe ) {
 				recurse( fe->group.get( ) );
 				on_callee( fe->size_function );
@@ -2300,8 +2292,7 @@ namespace daw::basically::check::detail {
 				recurse( fe->loop_body.get( ) );
 				return;
 			}
-			if( auto const *sw = dynamic_cast<ASTNodeStatementSwitch const *>( n );
-			    sw ) {
+			if( auto const *sw = ast::dyn_cast<ASTNodeStatementSwitch>( n ); sw ) {
 				recurse( sw->expression.get( ) );
 				for( auto const &sc : sw->cases ) {
 					for( auto const &val : sc->values ) {
@@ -2313,22 +2304,19 @@ namespace daw::basically::check::detail {
 				recurse( sw->default_body.get( ) );
 				return;
 			}
-			if( auto const *r = dynamic_cast<ASTNodeStatementReturn const *>( n );
-			    r ) {
+			if( auto const *r = ast::dyn_cast<ASTNodeStatementReturn>( n ); r ) {
 				recurse( r->expression.get( ) );
 				return;
 			}
-			if( auto const *c = dynamic_cast<ASTNodeStatementConst const *>( n );
-			    c ) {
+			if( auto const *c = ast::dyn_cast<ASTNodeStatementConst>( n ); c ) {
 				recurse( c->value.get( ) );
 				return;
 			}
-			if( auto const *t = dynamic_cast<ASTNodeStatementThrow const *>( n );
-			    t ) {
+			if( auto const *t = ast::dyn_cast<ASTNodeStatementThrow>( n ); t ) {
 				recurse( t->value.get( ) );
 				return;
 			}
-			if( auto const *t = dynamic_cast<ASTNodeStatementTry const *>( n ); t ) {
+			if( auto const *t = ast::dyn_cast<ASTNodeStatementTry>( n ); t ) {
 				recurse( t->body.get( ) );
 				for( auto const &cc : t->catches ) {
 					recurse( cc->body.get( ) );
@@ -2336,21 +2324,18 @@ namespace daw::basically::check::detail {
 				recurse( t->finally_body.get( ) );
 				return;
 			}
-			if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( n );
-			    b ) {
+			if( auto const *b = ast::dyn_cast<ASTNodeExpressionBracketed>( n ); b ) {
 				recurse( b->expression.get( ) );
 				return;
 			}
 			if( auto const *a =
-			      dynamic_cast<ASTNodeExpressionOperatorBuiltinAssignment const *>(
-			        n );
+			      ast::dyn_cast<ASTNodeExpressionOperatorBuiltinAssignment>( n );
 			    a ) {
 				recurse( a->left.get( ) );
 				recurse( a->right.get( ) );
 				return;
 			}
-			if( auto const *fc =
-			      dynamic_cast<ASTNodeExpressionFunctionCall const *>( n );
+			if( auto const *fc = ast::dyn_cast<ASTNodeExpressionFunctionCall>( n );
 			    fc ) {
 				if( fc->object_call ) {
 					recurse( fc->object_call.get( ) );
@@ -2368,9 +2353,7 @@ namespace daw::basically::check::detail {
 				}
 				return;
 			}
-			if( auto const *m =
-			      dynamic_cast<ASTNodeExpressionMethodCall const *>( n );
-			    m ) {
+			if( auto const *m = ast::dyn_cast<ASTNodeExpressionMethodCall>( n ); m ) {
 				if( m->object_call ) {
 					recurse( m->object_call.get( ) );
 					return;
@@ -2383,38 +2366,33 @@ namespace daw::basically::check::detail {
 				}
 				return;
 			}
-			if( auto const *op =
-			      dynamic_cast<ASTNodeExpressionOperatorCall const *>( n );
+			if( auto const *op = ast::dyn_cast<ASTNodeExpressionOperatorCall>( n );
 			    op ) {
 				recurse( op->left.get( ) );
 				recurse( op->right.get( ) );
 				on_callee( op->target );
 				return;
 			}
-			if( auto const *m =
-			      dynamic_cast<ASTNodeExpressionMemberAccess const *>( n );
+			if( auto const *m = ast::dyn_cast<ASTNodeExpressionMemberAccess>( n );
 			    m ) {
 				recurse( m->object.get( ) );
 				return;
 			}
-			if( auto const *cv = dynamic_cast<ASTNodeExpressionConvert const *>( n );
-			    cv ) {
+			if( auto const *cv = ast::dyn_cast<ASTNodeExpressionConvert>( n ); cv ) {
 				recurse( cv->expression.get( ) );
 				on_callee( cv->target );
 				on_callee( cv->constructor );
 				on_callee( cv->function );
 				return;
 			}
-			if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( n );
-			    ix ) {
+			if( auto const *ix = ast::dyn_cast<ASTNodeExpressionIndex>( n ); ix ) {
 				recurse( ix->target.get( ) );
 				each( ix->indices );
 				on_callee( ix->getter );
 				on_callee( ix->setter );
 				return;
 			}
-			if( auto const *c = dynamic_cast<ASTNodeExpressionCall const *>( n );
-			    c ) {
+			if( auto const *c = ast::dyn_cast<ASTNodeExpressionCall>( n ); c ) {
 				if( c->object_call ) {
 					recurse( c->object_call.get( ) );
 					return;
@@ -2427,25 +2405,20 @@ namespace daw::basically::check::detail {
 				}
 				return;
 			}
-			if( auto const *a =
-			      dynamic_cast<ASTNodeExpressionArrayLiteral const *>( n );
+			if( auto const *a = ast::dyn_cast<ASTNodeExpressionArrayLiteral>( n );
 			    a ) {
 				each( a->elements );
 				return;
 			}
-			if( auto const *t = dynamic_cast<ASTNodeExpressionIsType const *>( n );
-			    t ) {
+			if( auto const *t = ast::dyn_cast<ASTNodeExpressionIsType>( n ); t ) {
 				recurse( t->expression.get( ) );
 				return;
 			}
-			if( auto const *r =
-			      dynamic_cast<ASTNodeExpressionReflection const *>( n );
-			    r ) {
+			if( auto const *r = ast::dyn_cast<ASTNodeExpressionReflection>( n ); r ) {
 				recurse( r->value.get( ) );
 				return;
 			}
-			if( auto const *l = dynamic_cast<ASTNodeExpressionLambda const *>( n );
-			    l ) {
+			if( auto const *l = ast::dyn_cast<ASTNodeExpressionLambda>( n ); l ) {
 				if( auto const *lc = lambda_class_of( l->checked_type ); lc ) {
 					for( auto const *fn : class_functions( *lc ) ) {
 						on_callee( fn );
@@ -2632,20 +2605,18 @@ namespace daw::basically::check::detail {
 			// An element of a class, one of OPERATOR [], counts as an array's does
 			auto const *part = &place;
 			while( true ) {
-				if( auto const *b =
-				      dynamic_cast<ASTNodeExpressionBracketed const *>( part );
+				if( auto const *b = ast::dyn_cast<ASTNodeExpressionBracketed>( part );
 				    b ) {
 					part = b->expression.get( );
 				} else if( auto const *m =
-				             dynamic_cast<ASTNodeExpressionMemberAccess const *>(
-				               part );
+				             ast::dyn_cast<ASTNodeExpressionMemberAccess>( part );
 				           m ) {
 					part = m->object.get( );
 				} else {
 					break;
 				}
 			}
-			auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( part );
+			auto const *ix = ast::dyn_cast<ASTNodeExpressionIndex>( part );
 			bool const is_element =
 			  ( ix and not ix->created_element ) or through_index( place );
 			auto const *root = is_element ? original_root( place ) : nullptr;
@@ -2747,7 +2718,7 @@ namespace daw::basically::check::detail {
 			     ++n ) {
 				if( target->params[n]->is_mutable ) {
 					if( auto const *r = original_root( *args[n] ); r ) {
-						bool const is_index = dynamic_cast<ASTNodeExpressionIndex const *>(
+						bool const is_index = ast::dyn_cast<ASTNodeExpressionIndex>(
 						                        strip_brackets( &*args[n] ) ) != nullptr;
 						for( auto const &prev : mutated ) {
 							if( expressions_may_alias(

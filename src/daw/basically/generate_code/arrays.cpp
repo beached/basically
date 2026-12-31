@@ -802,11 +802,11 @@ namespace daw::basically::compile {
 	                                     bool is_changed ) {
 		auto const *inner = &e;
 		while( auto const *b =
-		         dynamic_cast<ast::ASTNodeExpressionBracketed const *>( inner ) ) {
+		         ast::dyn_cast<ast::ASTNodeExpressionBracketed>( inner ) ) {
 			inner = b->expression.get( );
 		}
 		if( is_changed and
-		    dynamic_cast<ast::ASTNodeExpressionValueString const *>( inner ) ) {
+		    ast::dyn_cast<ast::ASTNodeExpressionValueString>( inner ) ) {
 			return object_temporary( *inner );
 		}
 		return address_of( e );
