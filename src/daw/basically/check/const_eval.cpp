@@ -170,13 +170,16 @@ namespace daw::basically::check::detail {
 			}
 		};
 		// By index, as this can check more functions
-		for( std::size_t n = 0; n < prog.functions.size( ); ++n ) {
+		for( std::size_t n = ensured_signature_functions;
+		     n < prog.functions.size( );
+		     ++n ) {
 			auto const *f = prog.functions[n];
 			ensure( f->checked_result_type );
 			for( auto const &p : f->params ) {
 				ensure( p->checked_type );
 			}
 		}
+		ensured_signature_functions = prog.functions.size( );
 	}
 	/// A class's object functions copy and destroy its members, so their classes
 	/// have to be made too.  A generic class that is only named, such as the
@@ -234,13 +237,6 @@ namespace daw::basically::check::detail {
 		for( auto const *f : implicitly_called ) {
 			add_calls( f, unused, walk );
 		}
-		for( auto const &[t, ci] : prog.classes ) {
-			add_calls( ci.copy_constructor, unused, walk );
-			add_calls( ci.destructor, unused, walk );
-			for( auto const *m : ci.members ) {
-				look( m->rhs.get( ) );
-			}
-		}
 		while( not pending.empty( ) ) {
 			auto const *f = pending.back( );
 			pending.pop_back( );
@@ -281,7 +277,9 @@ namespace daw::basically::check::detail {
 			// Only an evaluation's own list of these is gone
 			find_incomplete( );
 		} else {
-			analysed.clear( );
+			if( analysed_had_incomplete ) {
+				analysed.clear( );
+			}
 			auto complete = [&]( TypePtr t ) {
 				return not prog.incomplete.contains( t );
 			};
@@ -297,17 +295,23 @@ namespace daw::basically::check::detail {
 				ensure_signature_members( );
 				find_incomplete( );
 				for( auto &[t, ci] : prog.classes ) {
-					if( complete( t ) ) {
+					if( complete( t ) and not prepared_classes.contains( t ) ) {
 						ensure_members( ci );
 						ensure_member_classes( ci );
 					}
 				}
-				find_string_functions( );
+				if( not prog.string_store ) {
+					find_string_functions( );
+				}
 				for( auto &[t, ci] : prog.classes ) {
-					for( auto *f : class_functions( ci ) ) {
-						if( complete( t ) and not ci.decl->generic and
-						    not f->is_generic( ) ) {
-							ensure_checked( *f );
+					if( not complete( t ) or prepared_classes.contains( t ) ) {
+						continue;
+					}
+					if( not ci.decl->generic ) {
+						for( auto *f : class_functions( ci ) ) {
+							if( not f->is_generic( ) ) {
+								ensure_checked( *f );
+							}
 						}
 					}
 				}
@@ -316,13 +320,14 @@ namespace daw::basically::check::detail {
 			// ends with none
 			find_incomplete( );
 			for( auto &[t, ci] : prog.classes ) {
-				if( complete( t ) ) {
+				if( complete( t ) and not prepared_classes.contains( t ) ) {
 					(void)compute_needs_destroy( ci );
 				}
 			}
 			for( auto &[t, ci] : prog.classes ) {
-				if( complete( t ) ) {
+				if( complete( t ) and not prepared_classes.contains( t ) ) {
 					(void)compute_copyable( ci );
+					prepared_classes.insert( t );
 				}
 			}
 			check_all_invariants( );
@@ -346,6 +351,7 @@ namespace daw::basically::check::detail {
 			mark_all_changed_elements( );
 			analysis_scope = nullptr;
 			analysed = std::move( wanted );
+			analysed_had_incomplete = not prog.incomplete.empty( );
 		}
 		ctx = saved;
 		prepared_for = preparation_state( );

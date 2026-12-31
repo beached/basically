@@ -144,7 +144,7 @@ target_include_directories( ${PROJECT_NAME} SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS} 
 if( TARGET LLVM AND NOT BASICALLY_STATIC_LIBS )
 	set( llvm_libs LLVM )
 else()
-	llvm_map_components_to_libnames( llvm_libs Support Core IRReader Passes Target MC Object ObjCopy OrcJIT
+	llvm_map_components_to_libnames( llvm_libs Support Core IRReader BitReader BitWriter Passes Target MC Object ObjCopy OrcJIT
 	                                  AllTargetsCodeGens AllTargetsAsmParsers AllTargetsDescs
 	                                  AllTargetsInfos )
 endif()

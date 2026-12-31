@@ -11,7 +11,13 @@
 #include "check.h"
 
 #include <cstdint>
+#include <memory>
 #include <string>
+
+namespace llvm {
+	class LLVMContext;
+	class Module;
+} // namespace llvm
 
 namespace daw::basically::compile {
 	/// What compile( ) makes, besides the program's code
@@ -57,6 +63,27 @@ namespace daw::basically::compile {
 		/// calls one that says why
 		std::vector<ast::ASTNodeExpression const *> evaluate{ };
 	};
+
+	/// An in-memory LLVM module and the context that owns it, so that emit( )
+	/// and evaluate( ) do not need to print and re-parse LLVM IR text
+	struct compiled_module {
+		std::unique_ptr<llvm::LLVMContext> context{ };
+		std::unique_ptr<llvm::Module> module{ };
+
+		compiled_module( ) = default;
+		compiled_module( std::unique_ptr<llvm::LLVMContext> c,
+		                 std::unique_ptr<llvm::Module> m );
+		~compiled_module( );
+		compiled_module( compiled_module && ) noexcept;
+		compiled_module &operator=( compiled_module && ) noexcept;
+		compiled_module( compiled_module const & ) = delete;
+		compiled_module &operator=( compiled_module const & ) = delete;
+	};
+
+	/// Generates an in-memory LLVM module for a checked program
+	[[nodiscard]] compiled_module
+	compile_module( check::program const &prog,
+	                compile_options const &options = { } );
 
 	/// Generates LLVM IR for a checked program and returns it as text.  When the
 	/// program has a Main, a C main is added that builds its String[] from the

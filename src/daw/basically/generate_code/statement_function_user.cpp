@@ -40,8 +40,8 @@ namespace daw::basically::ast {
 		daw_fail_if( is_generic( ), "Unexpected generic function" );
 		auto const here = impl::location_scope( line, file );
 		bool const has_boundary = state.has_invariant_boundary( *this );
-		auto *func = has_boundary ? state.method_bodies.at( this )
-		                          : state.functions.at( this );
+		auto *func = has_boundary ? state.get_method_body( *this )
+		                          : state.get_function( *this );
 		auto &b = state.builder;
 		auto *entry = llvm::BasicBlock::Create( state.ctx, "entry", func );
 		b.SetInsertPoint( entry );

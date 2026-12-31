@@ -612,6 +612,7 @@ namespace daw::basically::compile {
 			builder.CreateCondBr(
 			  builder.CreateICmpSLT( capacity, size ), borrowed, owned );
 			builder.SetInsertPoint( borrowed );
+			ensure_object_functions_declared( t );
 			builder.CreateCall(
 			  reserve_functions.at( t ),
 			  { array, size, llvm::ConstantInt::get( size->getType( ), 0 ) } );

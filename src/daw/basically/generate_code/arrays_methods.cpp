@@ -103,10 +103,12 @@ namespace daw::basically::compile {
 			set_array_size( t, array, size );
 		};
 		auto reserve = [&]( llvm::Value *count ) {
+			ensure_object_functions_declared( t );
 			builder.CreateCall( reserve_functions.at( t ), { array, count, zero } );
 		};
 		/// Reserve for elements that are added, which others are likely to follow
 		auto make_room = [&]( llvm::Value *count ) {
+			ensure_object_functions_declared( t );
 			builder.CreateCall( reserve_functions.at( t ),
 			                    { array, count, first_capacity( t ) } );
 		};
@@ -288,6 +290,7 @@ namespace daw::basically::compile {
 				args.push_back(
 				  m.array_method == ast::ArrayMethod::Clear ? zero : int_arg( n ) );
 			}
+			ensure_object_functions_declared( t );
 			builder.CreateCall( resize_functions.at( t ), args );
 			auto *fn = builder.GetInsertBlock( )->getParent( );
 			auto assume_eq = [&]( llvm::Value *actual, llvm::Value *expected ) {

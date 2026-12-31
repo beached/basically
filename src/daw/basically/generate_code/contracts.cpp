@@ -109,7 +109,7 @@ namespace daw::basically::compile {
 		bool const caller = arguments != nullptr;
 		// While compiling, one that is still being checked cannot be called, which
 		// is reported instead, and its contracts are not ready either
-		if( caller and evaluating and not functions.contains( &f ) ) {
+		if( caller and evaluating and not has_function( &f ) ) {
 			return;
 		}
 		if( std::ranges::none_of( f.contracts, [&]( auto const &c ) {
@@ -408,8 +408,8 @@ namespace daw::basically::compile {
 
 	void generate_code_state::generate_invariant_boundary(
 	  ast::ASTNodeStatementFunctionUser const &f ) {
-		auto *outer = functions.at( &f );
-		auto *body = method_bodies.at( &f );
+		auto *outer = get_function( f );
+		auto *body = get_method_body( f );
 		builder.SetInsertPoint( llvm::BasicBlock::Create( ctx, "entry", outer ) );
 		builder.SetCurrentDebugLocation( llvm::DebugLoc( ) );
 		auto const here = impl::location_scope( f.end_line, f.file );

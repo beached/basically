@@ -151,7 +151,7 @@ namespace daw::basically::compile {
 		auto const *constructor = check::is_class( element )
 		                            ? class_info( element ).default_constructor
 		                            : nullptr;
-		if( constructor and not functions.contains( constructor ) ) {
+		if( constructor and not has_function( constructor ) ) {
 			// Of a generic class, and nothing makes a default one, so it was not
 			// checked.  The size then never grows here
 			builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
@@ -379,7 +379,7 @@ namespace daw::basically::compile {
 				auto const *constructor = check::is_class( element )
 				                            ? class_info( element ).default_constructor
 				                            : nullptr;
-				if( constructor and not functions.contains( constructor ) ) {
+				if( constructor and not has_function( constructor ) ) {
 					// As for a resize: nothing makes one
 					builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
 					return;
@@ -724,6 +724,7 @@ namespace daw::basically::compile {
 				  copy_object( element, p, copy_from );
 			  } else if( call and call->constructor ) {
 				  // Member initializers run first, then the constructor
+				  ensure_object_functions_declared( element );
 				  builder.CreateCall( init_functions.at( element ), { p } );
 				  (void)call_with( *call->constructor, constructor_args, p, nullptr );
 			  } else {

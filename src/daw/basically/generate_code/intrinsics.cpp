@@ -141,6 +141,7 @@ namespace daw::basically::ast {
 				// A code point has at most 4 units
 				auto *units = place( 1 );
 				auto *size = state.array_size( state.text_type( ), units );
+				state.ensure_object_functions_declared( f.params[1]->checked_type );
 				b.CreateCall( state.reserve_functions.at( f.params[1]->checked_type ),
 				              { units,
 				                b.CreateAdd( size, llvm::ConstantInt::get( i64, 4 ) ),
@@ -1201,7 +1202,7 @@ namespace daw::basically::ast {
 			if( state.can_throw( adapter ) ) {
 				args.push_back( error );
 			}
-			llvm::Value *given = b.CreateCall( state.functions.at( &adapter ), args );
+			llvm::Value *given = b.CreateCall( state.get_function( adapter ), args );
 			// Whether it failed is kept as the tag, which is 0 when it did not.  The
 			// slot can have an error the callable caught
 			llvm::Value *outcome_tag = b.getInt64( 0 );

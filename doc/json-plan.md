@@ -8,7 +8,7 @@ V3 retains V2's demand-driven object parsing, compile-time-sized member location
 
 ## Status and remaining work
 
-As of 2026-12-31. The code is in `lib/std/json`: `json.bas` (writing, value mappings), `reader.bas`, `classes.bas` (classes, `to_string`, `write`, `parse`) and `ascii.bas`. The tests are `tests/programs/json_*.bas` and `error_json_*.bas`. `json_fuzz_reader.bas` compares the reader and `skip` with a simple reference reader on generated input, from a fixed seed.
+As of 2026-12-31. How to use it is in the [user guide](json.md); this section is what is built and what is left. The code is in `lib/std/json`: `json.bas` (writing, value mappings), `reader.bas`, `classes.bas` (classes, `to_string`, `write`, `parse`) and `ascii.bas`. The tests are `tests/programs/json_*.bas` and `error_json_*.bas`. `json_fuzz_reader.bas` compares the reader and `skip` with a simple reference reader on generated input, from a fixed seed.
 
 ### What works
 
@@ -56,7 +56,7 @@ In the order suggested.
 * Fuzz the reading of classes, where keys come in any order and the reader goes back to earlier values. `json_fuzz_reader.bas` covers `skip` and the reading functions, not this
 * Tests of object reading speed against JSON Link
 * Shorter compile errors. A type that cannot be read is reported through the `where` of `std.Source`, with the reason at the end of a long message
-* User documentation. This plan is the only description of `std.json`
+* Keep the [user guide](json.md) in step with the library
 
 **2. Finish `Writer`** ([table](#the-writer-and-reader))
 

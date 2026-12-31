@@ -158,7 +158,7 @@ namespace daw::basically::compile {
 		if( passes_place( f ) ) {
 			values.push_back( place( &f ) );
 		}
-		if( evaluating and not functions.contains( &f ) ) {
+		if( evaluating and not has_function( &f ) ) {
 			// A function that is still being checked, as it has the CONST
 			forbidden(
 			  std::format( "it uses {}, which is still being checked", f.name ) );
@@ -172,9 +172,8 @@ namespace daw::basically::compile {
 		// the Invariant is not a contract with
 		bool const inside = me and me == current_me and current_function and
 		                    current_function->owner == f.owner;
-		auto *callee = inside and has_invariant_boundary( f )
-		                 ? method_bodies.at( &f )
-		                 : functions.at( &f );
+		auto *callee = inside and has_invariant_boundary( f ) ? get_method_body( f )
+		                                                      : get_function( f );
 		if( must_tail ) {
 			auto *made = builder.CreateCall( callee, values );
 			made->setTailCallKind( llvm::CallInst::TCK_MustTail );

@@ -81,6 +81,15 @@ namespace daw::basically::ast {
 		std::vector<bool> signature_mutable{ };
 		daw::unique_ptr<ASTNodeExpressionTypeName> signature_result{ };
 
+		/// Cached element type for interned array / fixed-array types
+		mutable ASTNodeExpressionTypeName const *cached_element_type = nullptr;
+		/// Cached check::type_info fields (populated lazily by get_type_info)
+		mutable std::uint8_t cached_info_valid = 0;
+		mutable std::uint8_t cached_info_kind = 0;
+		mutable std::uint8_t cached_info_element = 0;
+		mutable std::uint16_t cached_info_bits = 0;
+		mutable std::uint16_t cached_info_lanes = 0;
+
 		explicit constexpr ASTNodeExpressionTypeName( daw::string_view ident,
 		                                              unsigned array_rank = 0 )
 		  : identifier( ident )

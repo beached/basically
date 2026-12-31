@@ -573,6 +573,7 @@ namespace daw::basically::compile {
 					return;
 				}
 				// Member initializers run first, then the constructor
+				ensure_object_functions_declared( t );
 				builder.CreateCall( init_functions.at( t ), { dest } );
 				if( c->target ) {
 					(void)call( *c->target,
@@ -1026,6 +1027,7 @@ namespace daw::basically::compile {
 			}
 			if( cv->constructor ) {
 				// A constructor of Type that takes the value
+				ensure_object_functions_declared( t );
 				builder.CreateCall( init_functions.at( t ), { dest } );
 				(void)call( *cv->constructor, { cv->expression.get( ) }, dest );
 				return;
@@ -1180,6 +1182,7 @@ namespace daw::basically::compile {
 	void generate_code_state::construct_default( check::TypePtr t,
 	                                             llvm::Value *dest ) {
 		if( check::is_fixed_array( t ) ) {
+			ensure_object_functions_declared( t );
 			if( auto it = init_functions.find( t ); it != init_functions.end( ) ) {
 				builder.CreateCall( it->second, { dest } );
 			} else if( auto const element = element_of( t );
@@ -1208,6 +1211,7 @@ namespace daw::basically::compile {
 			return;
 		}
 		auto const &ci = class_info( t );
+		ensure_object_functions_declared( t );
 		builder.CreateCall( init_functions.at( t ), { dest } );
 		if( ci.default_constructor ) {
 			(void)call( *ci.default_constructor, { }, dest );
@@ -1249,6 +1253,7 @@ namespace daw::basically::compile {
 		    t == prog->types.find( current_function->owner->name, 0 ) ) {
 			emit_invariants( *current_function->owner, src, false );
 		}
+		ensure_object_functions_declared( t );
 		builder.CreateCall( copy_functions.at( t ), { dest, src } );
 	}
 
@@ -1340,6 +1345,7 @@ namespace daw::basically::compile {
 		}
 		if( not check::is_array( t ) and holds_captures( t ) ) {
 			require_leavable( t );
+			ensure_object_functions_declared( t );
 			builder.CreateCall( leave_functions.at( t ), { dest, src } );
 			return;
 		}
@@ -1408,6 +1414,7 @@ namespace daw::basically::compile {
 
 	void generate_code_state::destroy_object( check::TypePtr t,
 	                                          llvm::Value *object ) {
+		ensure_object_functions_declared( t );
 		if( auto it = destroy_functions.find( t );
 		    it != destroy_functions.end( ) ) {
 			builder.CreateCall( it->second, { object } );

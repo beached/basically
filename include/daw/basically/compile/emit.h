@@ -128,9 +128,15 @@ namespace daw::basically::compile {
 	                                  std::string &triple,
 	                                  std::string &data_layout );
 
+	struct compiled_module;
+
 	/// Optimizes the IR text compile( ) gives, for the target, and writes it in
 	/// the form asked for.  Linking runs options.linker with the object file and
 	/// every library the program uses.  Returns false, after writing why to
 	/// standard error, when it fails
 	[[nodiscard]] bool emit( std::string const &ir, emit_options const &options );
+
+	/// Optimizes an in-memory module from compile_module( ) without printing or
+	/// re-parsing IR text
+	[[nodiscard]] bool emit( compiled_module &&mod, emit_options const &options );
 } // namespace daw::basically::compile

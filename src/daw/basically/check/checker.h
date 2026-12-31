@@ -1743,6 +1743,9 @@ namespace daw::basically::check::detail {
 		}
 		decltype( program::functions ) const *analysis_scope = nullptr;
 		std::set<ASTNodeStatementFunctionUser const *> analysed{ };
+		bool analysed_had_incomplete = false;
+		std::size_t ensured_signature_functions = 0;
+		std::set<TypePtr> prepared_classes{ };
 		/// Functions that code generation calls with no call written, such as
 		/// for String's work, as evaluations have met them
 		std::set<ASTNodeStatementFunctionUser const *> implicitly_called{ };

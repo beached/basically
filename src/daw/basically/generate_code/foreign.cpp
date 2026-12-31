@@ -319,7 +319,7 @@ namespace daw::basically::ast {
 					  p->checked_type->display_name( ),
 					  p->name ) );
 				}
-				auto *fn = state.functions.at( user );
+				auto *fn = state.get_function( *user );
 				// C extends narrow integers, and expects them extended
 				if( auto const r = adapter.checked_result_type; r ) {
 					if( auto const e = extend( r ); e != llvm::Attribute::None ) {
@@ -399,6 +399,7 @@ namespace daw::basically::ast {
 				  state.create_local( state.llvm_type( units_t ), "written" );
 				b.CreateStore(
 				  llvm::Constant::getNullValue( state.llvm_type( units_t ) ), units );
+				state.ensure_object_functions_declared( units_t );
 				b.CreateCall( state.resize_functions.at( units_t ),
 				              { units, capacity } );
 				written.push_back( { p.get( ), units, capacity } );
@@ -544,7 +545,7 @@ namespace daw::basically::ast {
 			auto *done = llvm::BasicBlock::Create( state.ctx, "freed", fn );
 			b.CreateCondBr( b.CreateIsNull( memory ), done, give );
 			b.SetInsertPoint( give );
-			b.CreateCall( state.functions.at( freer ), { memory } );
+			b.CreateCall( state.get_function( *freer ), { memory } );
 			b.CreateBr( done );
 			b.SetInsertPoint( done );
 		};
@@ -643,7 +644,7 @@ namespace daw::basically::ast {
 		auto const &layout = state.module->getDataLayout( );
 		auto const triple = llvm::Triple( state.module->getTargetTriple( ) );
 		auto *ptr = llvm::PointerType::getUnqual( ctx );
-		auto *inner = state.functions.at( &f );
+		auto *inner = state.get_function( f );
 
 		auto unsupported_target = [&]( std::string_view what ) {
 			impl::do_error( std::format(

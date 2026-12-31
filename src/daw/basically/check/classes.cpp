@@ -138,8 +138,7 @@ namespace daw::basically::check::detail {
 			  daw::make_unique<ASTNodeExpressionTypeName>( std::to_string( value ) );
 			type->number = c.get( );
 			prog.number_constants.push_back( std::move( c ) );
-			prog.types.types.push_back( std::move( type ) );
-			result = prog.types.types.back( ).get( );
+			result = prog.types.add( std::move( type ) );
 		}
 		return result;
 	}
@@ -807,15 +806,7 @@ namespace daw::basically::check::detail {
 		signature_states.erase( &ci );
 		prog.classes.erase( t );
 		class_instance_of.erase( name );
-		auto types = daw::vector<ast::ASTNodeExpressionTypeNamePtr>( );
-		for( auto &x : prog.types.types ) {
-			if( x->identifier == name ) {
-				dropped_types.push_back( std::move( x ) );
-			} else {
-				types.push_back( std::move( x ) );
-			}
-		}
-		prog.types.types = std::move( types );
+		prog.types.drop_by_identifier( name, dropped_types );
 	}
 	/// Whether code can be generated for a class now
 	bool checker::is_complete( class_info const &ci ) {

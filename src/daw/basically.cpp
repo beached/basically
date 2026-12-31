@@ -857,7 +857,7 @@ int main( int argc, char **argv ) {
 			  report( "warning", message, where, files );
 		  };
 		if( not daw::basically::compile::emit(
-		      daw::basically::compile::compile( *program, compile_options ),
+		      daw::basically::compile::compile_module( *program, compile_options ),
 		      options ) ) {
 			return 1;
 		}

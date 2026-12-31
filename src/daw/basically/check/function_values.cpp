@@ -86,10 +86,9 @@ namespace daw::basically::check::detail {
 		}
 		auto &result = signature_types[text];
 		if( not result ) {
-			prog.types.types.push_back(
-			  daw::make_unique<ASTNodeExpressionTypeName>( text ) );
-			prog.types.types.back( )->is_signature = true;
-			result = prog.types.types.back( ).get( );
+			auto node = daw::make_unique<ASTNodeExpressionTypeName>( text );
+			node->is_signature = true;
+			result = prog.types.add( std::move( node ) );
 			signatures[result] = std::move( info );
 		}
 		return result;
