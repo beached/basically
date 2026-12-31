@@ -349,7 +349,7 @@ The names are proposed.
 
 * **Separators:** the writer adds commas, newlines and indentation, and `has_element` and `has_member` consume the comma or the closing bracket. No mapping handles punctuation
 * **One value:** a mapping writes or reads exactly one value. The library checks that around each child, and throws if a mapping leaves an array open or writes two values.  `begin` and `end` calls are used, as what a lambda may change is restricted, so a `writer.array( work )` form is not the first choice
-* **Lent text:** a `std.Char8View` cannot be returned or kept past its text, which the compiler checks, so `read_text( work )` calls `work` with it and returns what `work` gives. A `construct` that takes a view is called inside it
+* **Lent text:** a `std.Char8View` cannot outlive its text, which the compiler checks, and text with escapes is built in a local of the reader, so `read_text( work )` calls `work` with it and returns what `work` gives. A `construct` that takes a view is called inside it
 * **By hand:** JSON with no class is written and read with these same two objects
 * **Object mappings:** the library's parser for classes also uses the saved member locations. They are not part of the public reader
 * The writer is generic over its sink, `Writer( of Out )`, and owns it, as Basically has no stored references; a `std.io.File` is swapped in and back out. Text produced by a converter is never silently treated as raw JSON
@@ -544,7 +544,7 @@ endcustomize
 * The view points into the input and cannot be kept, so a class that wants the text copies it
 * With the default checked reader, the library validates JSON grammar (including number grammar, escape syntax and required Unicode checks) before lending a raw lexeme. The class validates its additional domain constraints, such as refusing fractional syntax for an integer. Only an explicitly relaxed/trusted policy may weaken syntactic validation. A custom converter cannot silently widen the checked JSON grammar.
 * When writing, the library checks a number's text, as a mistake there breaks the whole document
-* `from_chars` from a `std.Char8View` into a `std.BigInt` works today. The input is bytes, and there is no safe way to make a `std.Char8View` of them: the library does it with `unsafe`
+* `from_chars` from a `std.Char8View` into a `std.BigInt` works today. The input is bytes, and `std.Char8View( bytes )` views them as text without copying. It does not promise that they are valid UTF-8, so the reader checks them first
 
 ## Annotations
 
@@ -933,9 +933,9 @@ foreach order in std.json.Elements( of Order )( bytes.view( ) )
 next
 ```
 
-* It holds a view of the input. It is made where it is used, or kept in a local variable; a function cannot return it, and the input cannot change while it is alive
+* It holds a view of the input, and the input cannot change while it is alive. It is made where it is used, or kept in a local variable. Returning it from a function, such as `std.json.elements`, needs [objects that hold views](returned-views-plan.md#objects-that-hold-views)
 * `break` stops parsing
-* Making one from a `String` without copying may need `std.as_bytes`. Whether a constructor can keep a view of a `String`'s bytes is not checked
+* `std.as_bytes` makes one from a `String` without copying. A constructor that keeps a view of its argument is [not yet checked](#views-kept-from-a-parameter)
 
 It needs `foreach` to take a class of your own:
 
@@ -954,7 +954,7 @@ function pull( ) as T               ' the next one.  Only after has_more( ) is t
 
 The view is an interface to the same reader operations used to locate, skip and parse values, not a separate DOM parser. A caller can inspect a value's kind, walk object members or array elements, locate a member or element, and parse a located value as a requested type. No values need to be materialized merely to navigate.
 
-The owning source, or a scoped Reader that borrows it, interprets offsets. Since Basically views cannot escape, a navigation operation can return an offset-only `ValueLocation` (optionally a start/end range) rather than returning a borrowed view. Locations must not be used with a different document or after the associated input changes; the API must enforce or explicitly validate that association. A reader can provide callback-based scoped access to raw ranges if needed. An owning document may own a byte buffer and expose the same operations using scoped reads, without keeping self-referential views in movable storage.
+The owning source, or a scoped Reader that borrows it, interprets offsets. A navigation operation can return an offset-only `ValueLocation` (optionally a start/end range), which does not hold the document the way a returned view would. Locations must not be used with a different document or after the associated input changes; the API must enforce or explicitly validate that association. A reader can provide callback-based scoped access to raw ranges if needed. An owning document may own a byte buffer and expose the same operations using scoped reads, without keeping self-referential views in movable storage.
 
 ```text
 source.read(work):
@@ -968,24 +968,11 @@ Expose navigation incrementally as primitive readers and skip operations are imp
 
 ## Views of bytes
 
-Byte representation is a customization point, useful to JSON, binary formats, hashing and other byte-oriented libraries. The intended convenience operation is still `std.as_bytes( value )`, a read-only `View( of Byte[] )` when a stable contiguous representation can be borrowed without copying.
+`std.as_bytes( value )` is built. It gives a read-only `View( of Byte[] )` of a number, `Boolean`, `Char8`, `Byte` or `CodePoint`, of an array or view of those, of a `String` or of a `std.Char8View`, without copying. Classes are not included, so nothing reads an object's memory.  `std.Char8View( bytes )` goes the other way
 
-Built-in types can use a compiler-provided default byte view. Classes opt in through a byte representation customization point (provisional name `std.AsBytes( of T )`), rather than being automatically interpreted as raw object storage. A class can expose its own meaningful byte sequence, such as the 16 canonical bytes of a UUID, without exposing its physical storage layout. It can lend the bytes through a callback if the representation cannot be returned as a view under Basically's borrowing rules.
+**Undecided:** whether a class can say what its bytes are, through a point such as `std.AsBytes( of T )`. A function can now return a view of its parameter, so the point's function could give the bytes back directly. A class that builds them when asked would use `std.Source` and its callback instead.  `std.json` does not need the point to write or read
 
-The precise integration between the point and the compiler-provided borrowing operation remains to be designed. Do not weaken non-escaping view rules: a representation that is generated into a temporary can only be consumed within a scoped callback, not returned as a dangling view. The compiler may provide the common borrowing operation for legal storage-backed sources as it does `.view( )`.
-
-For the built-in raw-storage view, permit only a stable contiguous representation with fully defined bytes that can safely be exposed:
-
-| Type                                                                                         | Raw-storage default                                                         |
-|----------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------|
-| numbers, Char8, Byte, enums, numeric vectors                                                 | yes, where all representation bytes are defined                             |
-| fixed and dynamic arrays of those, and contiguous views of them                              | yes; array elements, not the dynamic-array descriptor                       |
-| class                                                                                        | no automatic object-layout exposure; explicit customization/opt-in required |
-| padding, inaccessible private storage, unions, handles, addresses or unstable internal state | no raw-storage exposure by default                                          |
-
-Padding and unused bytes can leak previous memory. Private storage and addresses can expose implementation details or undermine ownership. A readonly object may still have mutable caches or atomic state. Respect borrow locking and stable representation semantics.
-
-Byte order and layout of native numbers depend on the target; this does not define a portable serialization format. JSON always writes numbers as digits with `std.numeric.to_chars`. Converting arbitrary bytes back into text requires UTF-8 validation. Other libraries may use the customization point without needing to know JSON.
+Padding and unused bytes can leak previous memory, and private storage and addresses can expose how a class works, which is why classes have no default. Byte order and layout of numbers depend on the target, so this is not a portable format. JSON always writes numbers as digits with `std.numeric.to_chars`. Converting bytes back into text requires UTF-8 validation
 
 ## Variants and sum types
 
@@ -1043,19 +1030,11 @@ Compile-time policy where specialization is useful; avoid multiplying code size 
 
 ## Standard library changes
 
-These changes outside `std.json` can also be reused by other libraries. Built: `std.Sink`, `std.Source`, `std.Nullable` and their blocks, in `import std.sink`, `std.source` and `std.nullable`; `std.is_callable` and `std.is_callable_as`; and `String.read` and `MappedFile.read` giving what `work` gives.  `std.File` and standard output write a view, so they need no `Sink` block.  `std.as_bytes` is built for plain values, their arrays and views, `String` and `std.Char8View`; the byte representation point is not: the `Source` block for `String` makes its view inside the library
+These changes outside `std.json` can also be reused by other libraries.
 
-| Change                                                           | What it is                                                     | Step |
-|------------------------------------------------------------------|----------------------------------------------------------------|------|
-| [`std.Sink`](#sinks)                                             | customization point for where bytes go                         | 2    |
-| Sink blocks                                                      | String, std.io.File, stdout and Byte[]                         | 2    |
-| [Byte representation point](#views-of-bytes) and `std.as_bytes`  | safe scoped lending of bytes; classes opt in                   | 2    |
-| [`std.Source`](#sources)                                         | customization point for contiguous input                       | 4    |
-| Source blocks                                                    | String, Byte[] and std.io.MappedFile                           | 4    |
-| String.read, MappedFile.read                                     | return what work returns                                       | 4    |
-| [`std.is_callable`, `std.is_callable_as`](#predicates-for-calls) | predicates for where; Source uses the first                    | 4    |
-| `std.Char8View` from checked bytes                               | unsafe inside the library, for `construct`                     | 7    |
-| [`std.Nullable`](#nullable-customization-point)                  | customization point for empty/populated values; Optional block | 5–7  |
+Built: `std.Sink`, `std.Source`, `std.Nullable` and their blocks, in `import std.sink`, `std.source` and `std.nullable`; `std.is_callable` and `std.is_callable_as`; `String.read` and `MappedFile.read` giving what `work` gives; `std.as_bytes`; and `std.Char8View` from bytes.  `std.File` and standard output write a view, so they need no `Sink` block
+
+Not built, and not needed by `std.json`: the [byte representation point](#views-of-bytes)
 
 ## What is missing from the language
 
@@ -1082,9 +1061,23 @@ With number parameters, these work today: a `const` as an argument, a `customize
 * A block declaring its own parameters for a function that the point declares with a pack, as construct is
 * `...` expansion over members and member lines, to parse each argument of construct, in order, with lifetime-safe forwarding/finalization
 * One list of a block's lines and functions, in the order written
-* A safe compiler-supported as_bytes operation or scoped customization interface, since a normal function cannot return a view
+* [Objects that hold views](returned-views-plan.md#objects-that-hold-views), for returning `std.json.Elements` and for any view type of the library's own
 * `foreach` over a class with `has_more` and `pull`, for [ranges](#ranges-over-arrays)
 * A pack of types, for std.is_callable and std.is_callable_as to take any number of arguments (fixed arities suffice initially)
+
+### Views kept from a parameter
+
+A memory safety hole, to close before `std.json` keeps a view of its input. A constructor or method that stores a view of its parameter in a member compiles, and the caller's variable is not held, so the view can be left pointing at freed memory
+
+```basic
+class R
+	var part as View( of Int64[] )
+
+	function keep( a as Int64[] )
+		part = a.view( )       ' accepted: nothing tells the caller that a is viewed
+	endfunction
+endclass
+```
 
 The plan no longer requires generic assignment into private or readonly fields in order to deserialize. Legal memberwise construction, explicit construction mappings and default arguments cover that use case. If a separate memberwise-initialization language facility is desired later, it must preserve construction semantics and should not exist solely for JSON.
 
@@ -1101,12 +1094,11 @@ Built. See [customization points](compile-time-and-generics.md#customization-poi
 ### 2. Mapping protocol, bytes, sinks and value classes
 
 * Define the minimal public value-mapping protocol, effective configuration and each mapping's one kind, directional support and shared safe execution operations. Design compile-time resolution and composition before adding a long list of built-in mappings.
-* Safe byte representation customization with compiler-provided built-in borrowing, and explicit class opt-in
 * std.Sink and its blocks for String, std.io.File, stdout and Byte[]
 * `Kind`, `std.json.Writer` and its one value check, and the writing side of `boolean`, `signed`, `unsigned`, `real`, `string`, `nullable` and `array`: commas, escaping, numbers with `std.numeric.to_chars`
 * Test sink failures, UTF-8 boundaries, checked raw values, and small-write buffering where needed.
 
-Done when JSON can be written by hand to every library sink and unsupported byte representations are rejected. Demonstrate the writing side of an external mapping (not just a converter) nested in a standard array/nullable mapping, without modifying std.json.
+Done when JSON can be written by hand to every library sink. Demonstrate the writing side of an external mapping (not just a converter) nested in a standard array/nullable mapping, without modifying std.json.
 
 ### 3. Writing classes
 
@@ -1207,7 +1199,7 @@ Correctness tests throughout: numeric boundaries (including 128-bit), escapes an
 
 1. Exact spelling of mapped accessor lines, explicit empty objects and output-only mappings.
 2. Construction opt-in spelling for private classes and user-defined constructors, and pack expansion/finalization lowering.
-3. How `std.Nullable` lends a value that cannot be copied, and the byte representation interface and its borrowing.
+3. How `std.Nullable` lends a value that cannot be copied, and whether there is a byte representation point.
 4. Explicit default annotation spelling for missing keys versus excluded constructor arguments; both are planned.
 5. Variant annotation/tag-value syntax, exact spelling of explicit nested mapping selection, and how null/payload-free alternatives are encoded.
 6. Error type categories, contextual diagnostics, strict-skip definition and validation policy options.
