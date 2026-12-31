@@ -924,6 +924,51 @@ namespace daw::basically::check::detail {
 			}
 		};
 
+		// The MutableView variable that a new mutable view is made from, e.g. w in
+		// w.mutable_view( 2, 4 ), or null
+		auto viewed_view = [&]( ASTNodeExpression const *e ) -> ASTNode const * {
+			e = strip_brackets( e );
+			if( auto const *fc =
+			      dynamic_cast<ASTNodeExpressionFunctionCall const *>( e );
+			    fc and fc->object_call ) {
+				e = strip_brackets( fc->object_call.get( ) );
+			}
+			auto const *mc = dynamic_cast<ASTNodeExpressionMethodCall const *>( e );
+			if( not mc or not mc->is_view_create or
+			    not is_view_type( mc->object->checked_type ) ) {
+				return nullptr;
+			}
+			return original_root( *mc->object );
+		};
+
+		// A mutable view can be made of what parent, a mutable view, is of.  It
+		// borrows from parent, and from what parent borrowed, but from no other
+		// view of the same
+		auto check_not_locked_by_others = [&]( ASTNode const *root,
+		                                       ASTNode const *parent,
+		                                       ASTNode const &site,
+		                                       ASTNode const *self = nullptr ) {
+			auto const of_parent = view_roots.find( parent );
+			for( auto const &frame : active_locks ) {
+				for( auto const &lock : frame ) {
+					if( lock.view_var == parent or lock.view_var == self or
+					    ( of_parent != view_roots.end( ) and
+					      of_parent->second.contains( lock.view_var ) ) ) {
+						continue;
+					}
+					for( auto const *r : lock.roots ) {
+						if( same_object( r, root ) ) {
+							auto const here = impl::location_scope( site.line, site.file );
+							fail( std::format( "Cannot change {} while {} {} is active",
+							                   name_of_root( root ),
+							                   lock_kind( lock ),
+							                   lock.view_name ) );
+						}
+					}
+				}
+			}
+		};
+
 		auto check_enclosing = [&]( ASTNode const *view_var,
 		                            std::string const &view_name,
 		                            std::set<ASTNode const *> const &roots,
@@ -1182,24 +1227,16 @@ namespace daw::basically::check::detail {
 					auto const &vname = v->identifier->identifier_name;
 					check_enclosing( v, vname, roots, *v );
 					if( exclusive ) {
-						// If derived from an existing MutableView var, also exclusively
-						// lock it
-						auto const *rhs_e = strip_brackets( v->rhs.get( ) );
-						if( auto const *fc =
-						      dynamic_cast<ASTNodeExpressionFunctionCall const *>( rhs_e );
-						    fc and fc->object_call ) {
-							rhs_e = strip_brackets( fc->object_call.get( ) );
-						}
-						if( auto const *mc =
-						      dynamic_cast<ASTNodeExpressionMethodCall const *>( rhs_e );
-						    mc and mc->is_view_create and
-						    is_view_type( mc->object->checked_type ) ) {
-							if( auto const *src_mv = original_root( *mc->object ); src_mv ) {
-								roots.insert( src_mv );
+						if( auto const *parent = viewed_view( v->rhs.get( ) ); parent ) {
+							// parent is locked while v is used
+							roots.insert( parent );
+							for( auto const *r : roots ) {
+								check_not_locked_by_others( r, parent, *v );
 							}
-						}
-						for( auto const *r : roots ) {
-							check_not_locked( r, *v );
+						} else {
+							for( auto const *r : roots ) {
+								check_not_locked( r, *v );
+							}
 						}
 					}
 					view_roots[v] = roots;
@@ -1224,8 +1261,16 @@ namespace daw::basically::check::detail {
 					auto const vname = name_of_root( vdecl );
 					check_enclosing( vdecl, vname, new_roots, *a );
 					if( is_mutable_view_type( a->left->checked_type ) ) {
-						for( auto const *r : new_roots ) {
-							check_not_locked( r, *a, vdecl );
+						auto const *parent = viewed_view( a->right.get( ) );
+						if( parent and parent != vdecl ) {
+							new_roots.insert( parent );
+							for( auto const *r : new_roots ) {
+								check_not_locked_by_others( r, parent, *a, vdecl );
+							}
+						} else {
+							for( auto const *r : new_roots ) {
+								check_not_locked( r, *a, vdecl );
+							}
 						}
 					}
 					view_roots[vdecl].insert( new_roots.begin( ), new_roots.end( ) );
@@ -1311,6 +1356,9 @@ namespace daw::basically::check::detail {
 				if( fe->group and fe->group->checked_type and
 				    is_non_escaping( fe->group->checked_type ) ) {
 					auto roots = roots_of_view_expr( fe->group.get( ) );
+					if( auto const *parent = viewed_view( fe->group.get( ) ); parent ) {
+						roots.insert( parent );
+					}
 					active_locks.back( ).push_back(
 					  { fe,
 					    fe->element,

@@ -235,6 +235,7 @@ endfunction
 * Borrowing and lifetime rules are checked at compile time:
   * While a `View` is active, the underlying container cannot be modified (including in a call that also passes it `mutable`)
   * While a `MutableView` is active, access is exclusive: the container cannot be read, modified, or viewed again until the `MutableView` ends.  Use `scope` ... `endscope` to end a view early
+  * A `MutableView` can be made from a `MutableView` and kept, as `var sub = w.mutable_view( 2, 4 )`.  `sub` borrows from `w`: until `sub` ends, only `sub` can be used, and `w` and what `w` borrowed from are locked.  `w` can be used again after that
   * A view cannot be made from a temporary value or a `cache var`, cannot outlive the container it refers to, and cannot be returned from a function, thrown, or stored in an array or `std.Box` (including when held by a class or captured by a lambda)
 
 ### Fixed Arrays
