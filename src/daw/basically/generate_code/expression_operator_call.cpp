@@ -8,15 +8,15 @@
 
 #include "daw/basically/ast/ast_node_expression_operator_builtins.h"
 #include "daw/basically/ast/ast_node_expression_operator_call.h"
-#include "daw/basically/ast/ast_node_statement_function_user.h"
-#include "daw/basically/ast/ast_node_expression_value_integer.h"
 #include "daw/basically/ast/ast_node_expression_type_ops.h"
+#include "daw/basically/ast/ast_node_expression_value_integer.h"
+#include "daw/basically/ast/ast_node_statement_function_user.h"
 #include "daw/basically/compile/generate_code_state.h"
 
 #include <daw/daw_concepts.h>
+#include <daw/daw_cxmath.h>
 #include <initializer_list>
 #include <string_view>
-#include <daw/daw_cxmath.h>
 
 namespace daw::basically::ast {
 	using compile::ArithmeticOp;
@@ -47,8 +47,9 @@ namespace daw::basically::ast {
 	}
 
 	namespace {
-		[[nodiscard]] bool is_one_of( std::string_view name,
-		                              std::initializer_list<std::string_view> names ) {
+		[[nodiscard]] bool
+		is_one_of( std::string_view name,
+		           std::initializer_list<std::string_view> names ) {
 			for( auto n : names ) {
 				if( n == name ) {
 					return true;
@@ -60,13 +61,14 @@ namespace daw::basically::ast {
 		/// AND and OR evaluate their right operand only when it decides the result
 		[[nodiscard]] llvm::Value *
 		short_circuit( compile::generate_code_state &state, bool is_and,
-		               ASTNodeExpression const &left, ASTNodeExpression const &right ) {
+		               ASTNodeExpression const &left,
+		               ASTNodeExpression const &right ) {
 			auto &b = state.builder;
 			auto *f = b.GetInsertBlock( )->getParent( );
 			auto *lhs = left.generate_code( state );
 			auto *lhs_block = b.GetInsertBlock( );
-			auto *rhs_block = llvm::BasicBlock::Create(
-			  state.ctx, is_and ? "and.rhs" : "or.rhs", f );
+			auto *rhs_block =
+			  llvm::BasicBlock::Create( state.ctx, is_and ? "and.rhs" : "or.rhs", f );
 			auto *merge =
 			  llvm::BasicBlock::Create( state.ctx, is_and ? "and.end" : "or.end", f );
 			if( is_and ) {
@@ -83,9 +85,10 @@ namespace daw::basically::ast {
 			b.CreateBr( merge );
 			b.SetInsertPoint( merge );
 			auto *phi = b.CreatePHI( llvm::Type::getInt1Ty( state.ctx ), 2 );
-			phi->addIncoming( llvm::ConstantInt::get( llvm::Type::getInt1Ty( state.ctx ),
-			                                          is_and ? 0U : 1U ),
-			                  lhs_block );
+			phi->addIncoming(
+			  llvm::ConstantInt::get( llvm::Type::getInt1Ty( state.ctx ),
+			                          is_and ? 0U : 1U ),
+			  lhs_block );
 			phi->addIncoming( rhs, rhs_end );
 			return phi;
 		}
@@ -109,16 +112,16 @@ namespace daw::basically::ast {
 				return b.CreateFCmp( pred, l, r );
 			}
 			bool const is_signed = check::lane_is_signed( common );
-			auto pred = name == "="    ? llvm::CmpInst::ICMP_EQ
-			            : name == "<>" ? llvm::CmpInst::ICMP_NE
-			            : name == "<" ? ( is_signed ? llvm::CmpInst::ICMP_SLT
-			                                        : llvm::CmpInst::ICMP_ULT )
-			            : name == "<=" ? ( is_signed ? llvm::CmpInst::ICMP_SLE
-			                                         : llvm::CmpInst::ICMP_ULE )
-			            : name == ">" ? ( is_signed ? llvm::CmpInst::ICMP_SGT
-			                                        : llvm::CmpInst::ICMP_UGT )
-			                          : ( is_signed ? llvm::CmpInst::ICMP_SGE
-			                                        : llvm::CmpInst::ICMP_UGE );
+			auto pred =
+			  name == "="    ? llvm::CmpInst::ICMP_EQ
+			  : name == "<>" ? llvm::CmpInst::ICMP_NE
+			  : name == "<"
+			    ? ( is_signed ? llvm::CmpInst::ICMP_SLT : llvm::CmpInst::ICMP_ULT )
+			  : name == "<="
+			    ? ( is_signed ? llvm::CmpInst::ICMP_SLE : llvm::CmpInst::ICMP_ULE )
+			  : name == ">"
+			    ? ( is_signed ? llvm::CmpInst::ICMP_SGT : llvm::CmpInst::ICMP_UGT )
+			    : ( is_signed ? llvm::CmpInst::ICMP_SGE : llvm::CmpInst::ICMP_UGE );
 			return b.CreateICmp( pred, l, r );
 		}
 
@@ -133,14 +136,16 @@ namespace daw::basically::ast {
 			auto *r = right.generate_code( state );
 			auto const width = check::get_type_info( left.checked_type ).bits;
 			auto *amount_type = r->getType( );
-			state.trap_if( b.CreateICmpUGE( r, llvm::ConstantInt::get( amount_type, width ) ),
-			               "shift.range" );
+			state.trap_if(
+			  b.CreateICmpUGE( r, llvm::ConstantInt::get( amount_type, width ) ),
+			  "shift.range" );
 			llvm::Value *amount = nullptr;
 			if( auto *vector = llvm::dyn_cast<llvm::FixedVectorType>( l->getType( ) );
 			    vector and not r->getType( )->isVectorTy( ) ) {
 				// Each lane shifted by the same amount
-				amount = b.CreateVectorSplat( vector->getNumElements( ),
-				                              b.CreateZExtOrTrunc( r, vector->getElementType( ) ) );
+				amount = b.CreateVectorSplat(
+				  vector->getNumElements( ),
+				  b.CreateZExtOrTrunc( r, vector->getElementType( ) ) );
 			} else {
 				amount = b.CreateZExtOrTrunc( r, l->getType( ) );
 			}
@@ -161,7 +166,7 @@ namespace daw::basically::ast {
 			// side effects; one that was never reached was not checked
 			for( auto const *operand : { left.get( ), right.get( ) } ) {
 				if( operand and operand->checked_type and
-				    not ( dynamic_cast<ASTNodeExpressionIsType const *>( operand ) ) ) {
+				    not( dynamic_cast<ASTNodeExpressionIsType const *>( operand ) ) ) {
 					(void)operand->generate_code( state );
 				}
 			}
@@ -193,18 +198,26 @@ namespace daw::basically::ast {
 				}
 				// The lowest value has no positive one.  A literal is a negative
 				// literal, which was checked, and unsigned negation always wraps
-				if( not state.trap_overflow or not check::lane_is_signed( checked_type ) or
-				    dynamic_cast<ASTNodeExpressionValueInteger const *>( right.get( ) ) ) {
+				if( not state.trap_overflow or
+				    not check::lane_is_signed( checked_type ) or
+				    dynamic_cast<ASTNodeExpressionValueInteger const *>(
+				      right.get( ) ) ) {
 					return b.CreateNeg( value );
 				}
-				return state.integer_arithmetic( ArithmeticOp::Subtract, OnOverflow::Trap, checked_type,
-				                                 llvm::Constant::getNullValue( value->getType( ) ), value );
+				return state.integer_arithmetic(
+				  ArithmeticOp::Subtract,
+				  OnOverflow::Trap,
+				  checked_type,
+				  llvm::Constant::getNullValue( value->getType( ) ),
+				  value );
 			}
 			// NOT is logical and ! is bitwise; both invert every bit
-			daw_fail_if( name != "NOT" and name != "!", "Unexpected prefix operator" );
+			daw_fail_if( name != "NOT" and name != "!",
+			             "Unexpected prefix operator" );
 			return b.CreateNot( value );
 		}
-		if( ( name == "AND" or name == "OR" ) and not check::is_vector( checked_type ) ) {
+		if( ( name == "AND" or name == "OR" ) and
+		    not check::is_vector( checked_type ) ) {
 			return short_circuit( state, name == "AND", *left, *right );
 		}
 		if( name == "AND" or name == "OR" ) {
@@ -233,23 +246,30 @@ namespace daw::basically::ast {
 		}
 		bool const is_float = check::lane_is_float( checked_type );
 		auto const integers = [&]( ArithmeticOp op ) {
-			return state.integer_arithmetic( op, state.trap_overflow ? OnOverflow::Trap : OnOverflow::Wrap,
-			                                 checked_type, l, r );
+			return state.integer_arithmetic( op,
+			                                 state.trap_overflow ? OnOverflow::Trap
+			                                                     : OnOverflow::Wrap,
+			                                 checked_type,
+			                                 l,
+			                                 r );
 		};
 		if( name == "+" ) {
 			return is_float ? b.CreateFAdd( l, r ) : integers( ArithmeticOp::Add );
 		}
 		if( name == "-" ) {
-			return is_float ? b.CreateFSub( l, r ) : integers( ArithmeticOp::Subtract );
+			return is_float ? b.CreateFSub( l, r )
+			                : integers( ArithmeticOp::Subtract );
 		}
 		if( name == "*" ) {
-			return is_float ? b.CreateFMul( l, r ) : integers( ArithmeticOp::Multiply );
+			return is_float ? b.CreateFMul( l, r )
+			                : integers( ArithmeticOp::Multiply );
 		}
 		if( name == "/" ) {
 			return is_float ? b.CreateFDiv( l, r ) : integers( ArithmeticOp::Divide );
 		}
 		if( name == "%" ) {
-			return is_float ? b.CreateFRem( l, r ) : integers( ArithmeticOp::Remainder );
+			return is_float ? b.CreateFRem( l, r )
+			                : integers( ArithmeticOp::Remainder );
 		}
 		impl::do_error( "Unexpected operator " + identifier );
 	}

@@ -31,14 +31,16 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"type":"Bool value","is_constant":{},"value":{}}})",
-			  static_cast<bool>( m_is_constant ), value );
+			  static_cast<bool>( m_is_constant ),
+			  value );
 		}
 
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeExpressionValueBoolean>( value, m_is_constant );
+			return daw::make_unique<ASTNodeExpressionValueBoolean>( value,
+			                                                        m_is_constant );
 		}
 	};
 

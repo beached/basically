@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "daw/basically/source_file.h"
 #include "daw/basically/defines.h"
 #include "daw/basically/errors.h"
+#include "daw/basically/source_file.h"
 
 #include <cstdint>
 #include <daw/daw_formatters.h>
@@ -20,6 +20,7 @@
 #include <iterator>
 #include <limits>
 #include <llvm/IR/Value.h>
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
@@ -40,6 +41,26 @@ namespace daw::basically::ast {
 
 	/// The collector the body being cloned records into, or null
 	inline thread_local name_collector *collecting_names = nullptr;
+
+	/// While the members of a CUSTOMIZABLE CLASS are cloned for a generic
+	/// CUSTOMIZE block that uses one of its names for another type: what the
+	/// point's are called instead
+	inline thread_local std::map<std::string, std::string, std::less<>> const
+	  *renaming_types = nullptr;
+
+	/// name, or what the type that it starts with is called instead
+	[[nodiscard]] inline std::string renamed_type( std::string_view name ) {
+		if( renaming_types ) {
+			auto const dot = name.find( '.' );
+			if( auto const it = renaming_types->find( name.substr( 0, dot ) );
+			    it != renaming_types->end( ) ) {
+				return dot == std::string_view::npos
+				         ? it->second
+				         : it->second + std::string( name.substr( dot ) );
+			}
+		}
+		return std::string( name );
+	}
 
 	struct ASTNode {
 		/// The line it starts on, counting from 1, or 0 when it was made by the
@@ -129,8 +150,8 @@ namespace daw::basically::ast {
 	}
 
 	template<typename T>
-	requires( requires( T const &v ) { v.to_json( ); } ) constexpr std::string
-	  to_json( T const &n ) {
+	requires( requires( T const &v ) { v.to_json( ); } )
+	constexpr std::string to_json( T const &n ) {
 		return n.to_json( );
 	}
 
@@ -138,7 +159,8 @@ namespace daw::basically::ast {
 	requires( requires( Container const &c ) {
 		std::begin( c );
 		std::end( c );
-	} ) constexpr std::string to_json( Container const &c ) {
+	} )
+	constexpr std::string to_json( Container const &c ) {
 		std::string s = "[";
 		bool first = true;
 		for( auto const &elem : c ) {

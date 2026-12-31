@@ -21,16 +21,20 @@ namespace daw::basically::ast {
 			auto const mark = state.temporaries.size( );
 			auto *tag = state.variant_tag( ci, state.address_of( *expression ) );
 			state.flush_temporaries( mark );
-			return b.CreateICmpEQ( tag, llvm::ConstantInt::get( state.variant_tag_type( ci ), *variant_index ) );
+			return b.CreateICmpEQ( tag,
+			                       llvm::ConstantInt::get(
+			                         state.variant_tag_type( ci ), *variant_index ) );
 		}
 		if( any_variable ) {
 			auto &b = state.builder;
 			auto const reaching = state.prog->caught.find( any_variable );
-			if( reaching == state.prog->caught.end( ) or not reaching->second.contains( tested ) ) {
+			if( reaching == state.prog->caught.end( ) or
+			    not reaching->second.contains( tested ) ) {
 				// Nothing that reaches the CATCH throws it
 				return b.getFalse( );
 			}
-			auto *tag = b.CreateLoad( b.getInt64Ty( ), state.error_tag( state.storage.at( any_variable ) ) );
+			auto *tag = b.CreateLoad(
+			  b.getInt64Ty( ), state.error_tag( state.storage.at( any_variable ) ) );
 			return b.CreateICmpEQ( tag, b.getInt64( state.tag_of( tested ) ) );
 		}
 		return llvm::ConstantInt::get( llvm::Type::getInt1Ty( state.ctx ),

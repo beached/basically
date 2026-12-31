@@ -76,7 +76,7 @@ unsafe function Main( ) as Int32
 	next
 	out.close( )
 	var big = io.open_read( path )
-	var moved = take( big )
+	var moved = std.take( big )
 	if big.is_open( ) or Count( moved ) <> 20000 then
 		return 6
 	endif

@@ -13,11 +13,17 @@ namespace daw::basically::check::detail {
 	// Functions
 	// ************************************************************
 	/// The names given to types in a declaration
-	void checker::check_type_names( std::string const &what, std::vector<std::string> const &names ) const {
+	void
+	checker::check_type_names( std::string const &what,
+	                           std::vector<std::string> const &names ) const {
 		for( std::size_t n = 0; n < names.size( ); ++n ) {
 			auto info = type_info{ TypeKind::Boolean, 0 };
-			fail_if( names[n] == "Type" or builtin_type_info( names[n], info ),
-			         std::format( "{}: {} is a type, so it cannot be the name of a type parameter", what, names[n] ) );
+			fail_if(
+			  names[n] == "Type" or builtin_type_info( names[n], info ),
+			  std::format(
+			    "{}: {} is a type, so it cannot be the name of a type parameter",
+			    what,
+			    names[n] ) );
 			auto const before = names.begin( ) + static_cast<std::ptrdiff_t>( n );
 			fail_if( std::find( names.begin( ), before, names[n] ) != before,
 			         std::format( "{} has two types called {}", what, names[n] ) );
@@ -25,7 +31,8 @@ namespace daw::basically::check::detail {
 	}
 	/// Whether a type, as written, uses a name that can be worked out from
 	/// a type that matches it
-	bool checker::mentions( ASTNodeExpressionTypeName const &type, std::string const &name ) {
+	bool checker::mentions( ASTNodeExpressionTypeName const &type,
+	                        std::string const &name ) {
 		if( type.computed or type.outer ) {
 			return false;
 		}
@@ -35,24 +42,33 @@ namespace daw::basically::check::detail {
 		if( type.type_args.empty( ) ) {
 			return type.identifier == name;
 		}
-		return std::any_of( type.type_args.begin( ), type.type_args.end( ),
-		                    [&]( auto const &a ) { return mentions( *a, name ); } );
+		return std::any_of(
+		  type.type_args.begin( ), type.type_args.end( ), [&]( auto const &a ) {
+			  return mentions( *a, name );
+		  } );
 	}
 	/// The part of T.Name or T.U.Name that the type before it does not have,
 	/// as a reason, or empty
 	std::string checker::missing_name( std::string_view name ) {
 		auto dot = name.find( '.' );
-		auto t = dot == std::string_view::npos ? nullptr : bound_type( name.substr( 0, dot ) );
+		auto t = dot == std::string_view::npos
+		           ? nullptr
+		           : bound_type( name.substr( 0, dot ) );
 		while( t and dot != std::string_view::npos ) {
 			auto const next = name.find( '.', dot + 1 );
-			auto const part = name.substr( dot + 1, next == std::string_view::npos ? next : next - dot - 1 );
+			auto const part = name.substr(
+			  dot + 1, next == std::string_view::npos ? next : next - dot - 1 );
 			auto const member = type_member( t, part );
 			if( not member ) {
-				auto const *ci = is_array( t ) or is_fixed_array( t ) ? nullptr : class_of( t );
-				if( ci and find_const_of( constants_of( *ci->decl ), std::string( part ) ) ) {
+				auto const *ci =
+				  is_array( t ) or is_fixed_array( t ) ? nullptr : class_of( t );
+				if( ci and
+				    find_const_of( constants_of( *ci->decl ), std::string( part ) ) ) {
 					return { };
 				}
-				return std::format( "needs {}, which {} does not have", name.substr( 0, next ), type_name( t ) );
+				return std::format( "needs {}, which {} does not have",
+				                    name.substr( 0, next ),
+				                    type_name( t ) );
 			}
 			t = member;
 			dot = next;
@@ -75,46 +91,66 @@ namespace daw::basically::check::detail {
 				look( part.get( ) );
 			}
 		};
-		if( auto const *t = dynamic_cast<ASTNodeExpressionTypeName const *>( e ); t ) {
+		if( auto const *t = dynamic_cast<ASTNodeExpressionTypeName const *>( e );
+		    t ) {
 			look( t->computed.get( ) );
 			look( t->element.get( ) );
 			look( t->outer.get( ) );
 			look( t->value.get( ) );
 			look_all( t->type_args );
 			look_all( t->extent_exprs );
-			if( why.empty( ) and not t->computed and not t->element and not t->outer ) {
+			if( why.empty( ) and not t->computed and not t->element and
+			    not t->outer ) {
 				why = missing_name( std::string_view( t->identifier ) );
 			}
-		} else if( auto const *i = dynamic_cast<ASTNodeIdentifier const *>( e ); i ) {
+		} else if( auto const *i = dynamic_cast<ASTNodeIdentifier const *>( e );
+		           i ) {
 			why = missing_name( std::string_view( i->identifier_name ) );
-		} else if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( e ); b ) {
+		} else if( auto const *b =
+		             dynamic_cast<ASTNodeExpressionBracketed const *>( e );
+		           b ) {
 			look( b->expression.get( ) );
-		} else if( auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( e ); op ) {
+		} else if( auto const *op =
+		             dynamic_cast<ASTNodeExpressionOperatorCall const *>( e );
+		           op ) {
 			look( op->left.get( ) );
 			look( op->right.get( ) );
-		} else if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( e ); r ) {
-			// std.refl.valid( ... ) asks whether there is one
-			if( r->query != "valid" ) {
+		} else if( auto const *r =
+		             dynamic_cast<ASTNodeExpressionReflection const *>( e );
+		           r ) {
+			// std.refl.is_valid( ... ) asks whether there is one
+			if( r->query != "is_valid" ) {
 				look_all( r->params );
 			}
-		} else if( auto const *c = dynamic_cast<ASTNodeExpressionFunctionCall const *>( e ); c ) {
+		} else if( auto const *c =
+		             dynamic_cast<ASTNodeExpressionFunctionCall const *>( e );
+		           c ) {
 			look( c->constructed.get( ) );
 			look_all( c->params );
 			if( why.empty( ) and not c->constructed ) {
 				why = missing_name( std::string_view( c->identifier ) );
 			}
-		} else if( auto const *m = dynamic_cast<ASTNodeExpressionMethodCall const *>( e ); m ) {
+		} else if( auto const *m =
+		             dynamic_cast<ASTNodeExpressionMethodCall const *>( e );
+		           m ) {
 			look( m->object.get( ) );
 			look_all( m->params );
-		} else if( auto const *a = dynamic_cast<ASTNodeExpressionMemberAccess const *>( e ); a ) {
+		} else if( auto const *a =
+		             dynamic_cast<ASTNodeExpressionMemberAccess const *>( e );
+		           a ) {
 			look( a->object.get( ) );
-		} else if( auto const *v = dynamic_cast<ASTNodeExpressionConvert const *>( e ); v ) {
+		} else if( auto const *v =
+		             dynamic_cast<ASTNodeExpressionConvert const *>( e );
+		           v ) {
 			look( v->expression.get( ) );
 			look( v->type.get( ) );
-		} else if( auto const *x = dynamic_cast<ASTNodeExpressionIndex const *>( e ); x ) {
+		} else if( auto const *x =
+		             dynamic_cast<ASTNodeExpressionIndex const *>( e );
+		           x ) {
 			look( x->target.get( ) );
 			look_all( x->indices );
-		} else if( auto const *k = dynamic_cast<ASTNodeExpressionCall const *>( e ); k ) {
+		} else if( auto const *k = dynamic_cast<ASTNodeExpressionCall const *>( e );
+		           k ) {
 			look( k->callee.get( ) );
 			look_all( k->params );
 		}
@@ -123,7 +159,8 @@ namespace daw::basically::check::detail {
 	/// Finds what the signature of a function made for types is missing.  The
 	/// types are those of outer_bindings.  Returns whether it can be called
 	bool checker::has_signature_names( ASTNodeStatementFunctionUser const &f ) {
-		bool const looked_up_by_type = f.owner and is_one_of( f.name, { "[]", "[]=", "AS" } );
+		bool const looked_up_by_type =
+		  f.owner and is_one_of( f.name, { "[]", "[]=", "AS" } );
 		if( f.type_bindings.empty( ) or looked_up_by_type ) {
 			return true;
 		}
@@ -141,16 +178,23 @@ namespace daw::basically::check::detail {
 	}
 	/// Whether a function cannot be called, for that reason.  why is set to it
 	/// when there is no other yet
-	bool checker::misses_name( ASTNodeStatementFunctionUser const &f, std::string &why ) const {
+	bool checker::misses_name( ASTNodeStatementFunctionUser const &f,
+	                           std::string &why ) const {
 		auto const it = missing_names.find( &f );
 		if( it == missing_names.end( ) ) {
 			return false;
 		}
 		if( why.empty( ) ) {
 			bool const constructor = f.owner and f.name == f.owner->name;
-			bool const is_symbol = f.name[0] != '_' and not std::isalpha( static_cast<unsigned char>( f.name[0] ) );
-			why = std::format( "{} {} {}", constructor ? "The constructor" : is_symbol ? "OPERATOR" : "FUNCTION",
-			                   constructor ? "of " + f.name : f.name, it->second );
+			bool const is_symbol =
+			  f.name[0] != '_' and
+			  not std::isalpha( static_cast<unsigned char>( f.name[0] ) );
+			why = std::format( "{} {} {}",
+			                   constructor ? "The constructor"
+			                   : is_symbol ? "OPERATOR"
+			                               : "FUNCTION",
+			                   constructor ? "of " + f.name : f.name,
+			                   it->second );
 		}
 		return true;
 	}
@@ -163,33 +207,48 @@ namespace daw::basically::check::detail {
 			// Its other types can depend on them, so only its copies made for
 			// types have a signature
 			auto names = f.type_params;
-			bool const index_op = f.owner and is_one_of( f.name, { "[]", "[]=", "AS" } );
-			fail_if( index_op and not names.empty( ),
-			         std::format( "OPERATOR {} cannot have types of its own, ( of {} )", f.name, names.empty( ) ? "" : names[0] ) );
+			bool const index_op =
+			  f.owner and is_one_of( f.name, { "[]", "[]=", "AS" } );
+			fail_if(
+			  index_op and not names.empty( ),
+			  std::format( "OPERATOR {} cannot have types of its own, ( of {} )",
+			               f.name,
+			               names.empty( ) ? "" : names[0] ) );
 			for( auto const &p : f.params ) {
 				if( p->is_type ) {
-					fail_if( index_op or ( not f.owner and is_operator( f ) ),
-					         std::format( "OPERATOR {} cannot have a Type parameter", f.name ) );
+					fail_if(
+					  index_op or ( not f.owner and is_operator( f ) ),
+					  std::format( "OPERATOR {} cannot have a Type parameter", f.name ) );
 					names.push_back( p->name );
 				}
 			}
 			check_type_names( std::format( "FUNCTION {}", f.name ), names );
 			for( auto const &n : names ) {
 				for( auto const &[name, t] : f.type_bindings ) {
-					fail_if( n == name, std::format( "{} is already the name of one of the CLASS's types", name ) );
+					fail_if(
+					  n == name,
+					  std::format( "{} is already the name of one of the CLASS's types",
+					               name ) );
 				}
 			}
 			fail_if( f.is_destructor, "A destructor has no types of its own" );
 			for( auto const &n : f.type_params ) {
-				fail_if( not std::any_of( f.params.begin( ), f.params.end( ),
-				                          [&]( auto const &p ) { return p->type and mentions( *p->type, n ); } ),
-				         std::format( "The type {0} of FUNCTION {1} cannot be worked out from a call's arguments, as "
-				                      "no parameter's type uses it.  To give it in the call, make it a parameter: {0} as "
+				fail_if( not std::any_of( f.params.begin( ),
+				                          f.params.end( ),
+				                          [&]( auto const &p ) {
+					                          return p->type and mentions( *p->type, n );
+				                          } ),
+				         std::format( "The type {0} of FUNCTION {1} cannot be worked "
+				                      "out from a call's arguments, as "
+				                      "no parameter's type uses it.  To give it in the "
+				                      "call, make it a parameter: {0} as "
 				                      "Type const",
-				                      n, f.name ) );
+				                      n,
+				                      f.name ) );
 			}
 			fail_if( not f.foreign_name.empty( ),
-			         std::format( "DECLARE FUNCTION {} cannot have a Type parameter", f.name ) );
+			         std::format( "DECLARE FUNCTION {} cannot have a Type parameter",
+			                      f.name ) );
 			return;
 		}
 		// The result's type can need what a WHERE asks for, as Sorted( of T )
@@ -197,10 +256,12 @@ namespace daw::basically::check::detail {
 		bool const has_result = f.result_type and not f.is_generic( );
 		bool const wait = has_result and f.where and not f.type_bindings.empty( );
 		auto *saved = std::exchange( ctx, nullptr );
-		auto const *saved_bindings = std::exchange( outer_bindings, &f.type_bindings );
+		auto const *saved_bindings =
+		  std::exchange( outer_bindings, &f.type_bindings );
 		auto const *saved_class = std::exchange( outer_class, f.owner );
 		// A method's signature can use the class's CONSTs by name
-		auto saved_owner = std::exchange( const_owner, f.owner ? constants_of( *f.owner ) : const_owner );
+		auto saved_owner = std::exchange(
+		  const_owner, f.owner ? constants_of( *f.owner ) : const_owner );
 		bool const callable = has_signature_names( f );
 		for( auto &param : f.params ) {
 			if( not param->type or not callable ) {
@@ -211,16 +272,45 @@ namespace daw::basically::check::detail {
 			fail_if( param->is_mutable and param->default_value,
 			         std::format( "The MUTABLE parameter {} of {} cannot have a "
 			                      "default value",
-			                      param->name, f.name ) );
-			if( param->default_value ) {
+			                      param->name,
+			                      f.name ) );
+		}
+		// A default value can call functions, whose bodies need every class's
+		// signatures, so those found before then wait
+		if( signatures_ready ) {
+			check_default_values( f );
+		} else {
+			waiting_defaults.push_back( &f );
+		}
+		if( callable and has_result and
+		    ( not wait or unmet_where( f, { } ).empty( ) ) ) {
+			f.checked_result_type = resolve_type( *f.result_type );
+			// Before any call of it is checked, or run at compile time
+			check_view_signature( f );
+		}
+		const_owner = std::move( saved_owner );
+		outer_bindings = saved_bindings;
+		outer_class = saved_class;
+		ctx = saved;
+	}
+	void checker::check_default_values( ASTNodeStatementFunctionUser &f ) {
+		if( not has_signature_names( f ) ) {
+			return;
+		}
+		auto const here = impl::location_scope( f.line, f.file );
+		auto *saved = std::exchange( ctx, nullptr );
+		auto const *saved_bindings =
+		  std::exchange( outer_bindings, &f.type_bindings );
+		auto const *saved_class = std::exchange( outer_class, f.owner );
+		auto saved_owner = std::exchange(
+		  const_owner, f.owner ? constants_of( *f.owner ) : const_owner );
+		for( auto &param : f.params ) {
+			if( param->checked_type and param->default_value ) {
 				require_convertible(
 				  check_expr( *param->default_value, param->checked_type ),
 				  param->checked_type,
 				  std::format( "The default value of {} in {}", param->name, f.name ) );
 			}
-		}
-		if( callable and has_result and ( not wait or unmet_where( f, { } ).empty( ) ) ) {
-			f.checked_result_type = resolve_type( *f.result_type );
 		}
 		const_owner = std::move( saved_owner );
 		outer_bindings = saved_bindings;
@@ -236,7 +326,8 @@ namespace daw::basically::check::detail {
 			return;
 		case CheckState::InProgress:
 			// One that never returns a value has no result
-			fail_if( not f.result_type and not f.checked_result_type and leaves( f.body.get( ), true, true ),
+			fail_if( not f.result_type and not f.checked_result_type and
+			           leaves( f.body.get( ), true, true ),
 			         std::format( "{} is called recursively before its result "
 			                      "type is known; give it a result type "
 			                      "with AS",
@@ -251,16 +342,18 @@ namespace daw::basically::check::detail {
 	/// instance is checked for the types it was called with, and the result
 	/// is worked out from them.  Returns false for any other intrinsic
 	bool checker::check_vector_intrinsic( ASTNodeStatementFunctionUser &f,
-	                                           std::string const &describe ) {
+	                                      std::string const &describe ) {
 		auto const &name = f.intrinsic;
 		auto type_of = [&]( std::size_t n ) {
 			return n < f.params.size( ) ? f.params[n]->checked_type : nullptr;
 		};
 		auto count = [&]( std::size_t n, std::string_view what ) {
-			fail_if( f.params.size( ) != n, std::format( "{} takes {}", describe, what ) );
+			fail_if( f.params.size( ) != n,
+			         std::format( "{} takes {}", describe, what ) );
 		};
 		auto numbers = [&]( TypePtr t ) {
-			return t and ( is_numeric( t ) or ( is_vector( t ) and not is_mask( t ) ) );
+			return t and
+			       ( is_numeric( t ) or ( is_vector( t ) and not is_mask( t ) ) );
 		};
 		auto floats = [&]( TypePtr t ) {
 			return numbers( t ) and lane_is_float( t );
@@ -269,107 +362,164 @@ namespace daw::basically::check::detail {
 			f.checked_result_type = t;
 			return true;
 		};
-		auto const shown = [&]( std::size_t n ) { return type_name( type_of( n ) ); };
+		auto const shown = [&]( std::size_t n ) {
+			return type_name( type_of( n ) );
+		};
 		if( name == "lanes" ) {
 			count( 1, "a vector" );
 			fail_if( not is_vector( type_of( 0 ) ),
 			         std::format( "Lanes needs a vector, not a {}", shown( 0 ) ) );
 			return give( prog.types.get( "Int64" ) );
 		}
-		if( is_one_of( name, { "reduce_add", "reduce_mul", "reduce_min", "reduce_max" } ) ) {
+		if( is_one_of(
+		      name, { "reduce_add", "reduce_mul", "reduce_min", "reduce_max" } ) ) {
 			count( 1, "a vector" );
 			fail_if( not is_vector( type_of( 0 ) ) or is_mask( type_of( 0 ) ),
-			         std::format( "{} needs a vector of numbers, not a {}", f.name, shown( 0 ) ) );
+			         std::format( "{} needs a vector of numbers, not a {}",
+			                      f.name,
+			                      shown( 0 ) ) );
 			return give( lane_type( type_of( 0 ) ) );
 		}
 		if( name == "min" or name == "max" ) {
 			count( 2, "two values" );
 			fail_if( not numbers( type_of( 0 ) ) or type_of( 0 ) != type_of( 1 ),
-			         std::format( "{} needs two numbers or two vectors of the same type, not {} "
-			                      "and {}.  Use AS to give them one type",
-			                      f.name, shown( 0 ), shown( 1 ) ) );
+			         std::format(
+			           "{} needs two numbers or two vectors of the same type, not {} "
+			           "and {}.  Use AS to give them one type",
+			           f.name,
+			           shown( 0 ),
+			           shown( 1 ) ) );
 			return give( type_of( 0 ) );
 		}
-		if( name.ends_with( "_checked" ) or name.ends_with( "_wrapped" ) or name.ends_with( "_saturated" ) ) {
-			if( is_one_of( name.substr( 0, 4 ), { "add_", "sub_", "mul_", "div_", "rem_" } ) ) {
+		if( name.ends_with( "_checked" ) or name.ends_with( "_wrapped" ) or
+		    name.ends_with( "_saturated" ) ) {
+			if( is_one_of( name.substr( 0, 4 ),
+			               { "add_", "sub_", "mul_", "div_", "rem_" } ) ) {
 				count( 2, "two values" );
-				fail_if( not numbers( type_of( 0 ) ) or not lane_is_integer( type_of( 0 ) ) or
+				fail_if( not numbers( type_of( 0 ) ) or
+				           not lane_is_integer( type_of( 0 ) ) or
 				           type_of( 0 ) != type_of( 1 ),
-				         std::format( "{} needs two integers or two vectors of them of the same type, not {} and {}",
-				                      f.name, shown( 0 ), shown( 1 ) ) );
+				         std::format( "{} needs two integers or two vectors of them of "
+				                      "the same type, not {} and {}",
+				                      f.name,
+				                      shown( 0 ),
+				                      shown( 1 ) ) );
 				return give( type_of( 0 ) );
 			}
 		}
-		if( is_one_of( name, { "count_ones", "count_leading_zeros", "count_trailing_zeros", "reverse_bits", "swap_bytes",
-		                       "as_unsigned", "as_signed" } ) ) {
+		if( is_one_of( name,
+		               { "count_ones",
+		                 "count_leading_zeros",
+		                 "count_trailing_zeros",
+		                 "reverse_bits",
+		                 "swap_bytes",
+		                 "as_unsigned",
+		                 "as_signed" } ) ) {
 			count( 1, "an integer" );
 			auto const t = type_of( 0 );
 			fail_if( not numbers( t ) or not lane_is_integer( t ),
-			         std::format( "{} needs an integer or a vector of them, not a {}", f.name, shown( 0 ) ) );
+			         std::format( "{} needs an integer or a vector of them, not a {}",
+			                      f.name,
+			                      shown( 0 ) ) );
 			if( name.starts_with( "count_" ) ) {
 				return give( is_vector( t ) ? t : prog.types.get( "Int64" ) );
 			}
 			if( name.starts_with( "as_" ) ) {
-				auto const lane = std::format( "{}Int{}", name == "as_unsigned" ? "U" : "", get_type_info( lane_type( t ) ).bits );
-				return give( is_vector( t )
-				               ? find_type( std::format( "std.simd.{}x{}", lane, get_type_info( t ).lanes ), 0 )
-				               : prog.types.get( lane ) );
+				auto const lane = std::format( "{}Int{}",
+				                               name == "as_unsigned" ? "U" : "",
+				                               get_type_info( lane_type( t ) ).bits );
+				return give(
+				  is_vector( t )
+				    ? find_type(
+				        std::format( "std.simd.{}x{}", lane, get_type_info( t ).lanes ),
+				        0 )
+				    : prog.types.get( lane ) );
 			}
 			return give( t );
 		}
-		if( is_one_of( name, { "rotate_left", "rotate_right", "shl_wrapped", "shr_wrapped" } ) ) {
+		if( is_one_of(
+		      name,
+		      { "rotate_left", "rotate_right", "shl_wrapped", "shr_wrapped" } ) ) {
 			count( 2, "an integer and an Int64" );
 			auto const t = type_of( 0 );
 			fail_if( not numbers( t ) or not lane_is_integer( t ) or
-			           not( type_of( 1 ) == prog.types.get( "Int64" ) or ( is_vector( t ) and type_of( 1 ) == t ) ),
-			         std::format( "{} needs an integer or a vector of them, and an Int64 or a vector of the same type, "
+			           not( type_of( 1 ) == prog.types.get( "Int64" ) or
+			                ( is_vector( t ) and type_of( 1 ) == t ) ),
+			         std::format( "{} needs an integer or a vector of them, and an "
+			                      "Int64 or a vector of the same type, "
 			                      "not {} and {}",
-			                      f.name, shown( 0 ), shown( 1 ) ) );
+			                      f.name,
+			                      shown( 0 ),
+			                      shown( 1 ) ) );
 			return give( type_of( 0 ) );
 		}
 		if( name == "keep_bits" ) {
 			count( 2, "an integer and a MUTABLE one" );
-			auto const whole = [&]( TypePtr t ) { return numbers( t ) and lane_is_integer( t ); };
-			fail_if( not whole( type_of( 0 ) ) or not whole( type_of( 1 ) ) or not f.params[1]->is_mutable or
-			           lanes_of( type_of( 0 ) ) != lanes_of( type_of( 1 ) ),
-			         std::format( "{} needs an integer and a MUTABLE one, not {} and {}", f.name, shown( 0 ), shown( 1 ) ) );
+			auto const whole = [&]( TypePtr t ) {
+				return numbers( t ) and lane_is_integer( t );
+			};
+			fail_if(
+			  not whole( type_of( 0 ) ) or not whole( type_of( 1 ) ) or
+			    not f.params[1]->is_mutable or
+			    lanes_of( type_of( 0 ) ) != lanes_of( type_of( 1 ) ),
+			  std::format( "{} needs an integer and a MUTABLE one, not {} and {}",
+			               f.name,
+			               shown( 0 ),
+			               shown( 1 ) ) );
 			return give( nullptr );
 		}
 		if( name == "abs" ) {
 			count( 1, "a value" );
-			fail_if( not numbers( type_of( 0 ) ) or lane_kind( type_of( 0 ) ) == TypeKind::UnsignedInteger,
-			         std::format( "{} needs a signed integer or floating point number, or a vector "
-			                      "of them, not a {}",
-			                      f.name, shown( 0 ) ) );
+			fail_if(
+			  not numbers( type_of( 0 ) ) or
+			    lane_kind( type_of( 0 ) ) == TypeKind::UnsignedInteger,
+			  std::format(
+			    "{} needs a signed integer or floating point number, or a vector "
+			    "of them, not a {}",
+			    f.name,
+			    shown( 0 ) ) );
 			return give( type_of( 0 ) );
 		}
 		if( name == "reciprocal_sqrt_estimate" ) {
 			count( 1, "a value" );
-			fail_if( not floats( type_of( 0 ) ) or lane_type( type_of( 0 ) ) != prog.types.get( "Float32" ),
-			         std::format( "{} needs a Float32 or a vector of them, not a {}", f.name, shown( 0 ) ) );
+			fail_if( not floats( type_of( 0 ) ) or
+			           lane_type( type_of( 0 ) ) != prog.types.get( "Float32" ),
+			         std::format( "{} needs a Float32 or a vector of them, not a {}",
+			                      f.name,
+			                      shown( 0 ) ) );
 			return give( type_of( 0 ) );
 		}
 		if( is_one_of( name, { "sqrt", "floor", "ceil", "round" } ) ) {
 			count( 1, "a value" );
-			fail_if( not floats( type_of( 0 ) ),
-			         std::format( "{} needs a floating point number or a vector of them, not a {}",
-			                      f.name, shown( 0 ) ) );
+			fail_if(
+			  not floats( type_of( 0 ) ),
+			  std::format(
+			    "{} needs a floating point number or a vector of them, not a {}",
+			    f.name,
+			    shown( 0 ) ) );
 			return give( type_of( 0 ) );
 		}
 		if( name.starts_with( "algebraic_" ) ) {
 			count( 2, "two values" );
 			fail_if( not floats( type_of( 0 ) ) or type_of( 1 ) != type_of( 0 ),
-			         std::format( "{} needs two floating point numbers or vectors of the same type, not {} and {}",
-			                      f.name, shown( 0 ), shown( 1 ) ) );
+			         std::format( "{} needs two floating point numbers or vectors of "
+			                      "the same type, not {} and {}",
+			                      f.name,
+			                      shown( 0 ),
+			                      shown( 1 ) ) );
 			return give( type_of( 0 ) );
 		}
 		if( name == "multiply_add" ) {
 			count( 3, "three values" );
 			fail_if( not floats( type_of( 0 ) ) or type_of( 1 ) != type_of( 0 ) or
 			           type_of( 2 ) != type_of( 0 ),
-			         std::format( "{} needs three floating point numbers or vectors of the same "
-			                      "type, not {}, {} and {}",
-			                      f.name, shown( 0 ), shown( 1 ), shown( 2 ) ) );
+			         std::format(
+			           "{} needs three floating point numbers or vectors of the same "
+			           "type, not {}, {} and {}",
+			           f.name,
+			           shown( 0 ),
+			           shown( 1 ),
+			           shown( 2 ) ) );
 			return give( type_of( 0 ) );
 		}
 		if( name == "select" ) {
@@ -379,22 +529,33 @@ namespace daw::basically::check::detail {
 			bool const lanes_match =
 			  is_mask( choice ) and value and is_vector( value ) and
 			  get_type_info( value ).lanes == get_type_info( choice ).lanes;
-			bool const single = choice == prog.types.get( "Boolean" ) and value and not is_vector( value );
-			fail_if( not( lanes_match or single ) or type_of( 2 ) != value,
-			         std::format( "{} needs a mask and two vectors of the same type with as many "
-			                      "lanes, or a Boolean and two values of the same type, not {}, {} "
-			                      "and {}",
-			                      f.name, shown( 0 ), shown( 1 ), shown( 2 ) ) );
-			fail_if( is_object( value ), std::format( "{} chooses between numbers and vectors, not "
-			                                          "{} values",
-			                                          f.name, shown( 1 ) ) );
+			bool const single = choice == prog.types.get( "Boolean" ) and value and
+			                    not is_vector( value );
+			fail_if(
+			  not( lanes_match or single ) or type_of( 2 ) != value,
+			  std::format(
+			    "{} needs a mask and two vectors of the same type with as many "
+			    "lanes, or a Boolean and two values of the same type, not {}, {} "
+			    "and {}",
+			    f.name,
+			    shown( 0 ),
+			    shown( 1 ),
+			    shown( 2 ) ) );
+			fail_if( is_object( value ),
+			         std::format( "{} chooses between numbers and vectors, not "
+			                      "{} values",
+			                      f.name,
+			                      shown( 1 ) ) );
 			return give( value );
 		}
 		if( is_one_of( name, { "any", "all", "bits" } ) ) {
 			count( 1, "a mask" );
-			fail_if( not is_mask( type_of( 0 ) ),
-			         std::format( "{} needs a mask, such as the result of comparing vectors, not a {}",
-			                      f.name, shown( 0 ) ) );
+			fail_if(
+			  not is_mask( type_of( 0 ) ),
+			  std::format(
+			    "{} needs a mask, such as the result of comparing vectors, not a {}",
+			    f.name,
+			    shown( 0 ) ) );
 			return give( prog.types.get( name == "bits" ? "UInt64" : "Boolean" ) );
 		}
 		if( name == "swizzle" ) {
@@ -403,15 +564,21 @@ namespace daw::basically::check::detail {
 			auto const indices = type_of( 1 );
 			auto const u8 = prog.types.get( "UInt8" );
 			auto const i8 = prog.types.get( "Int8" );
-			bool const table_ok = table and is_vector( table ) and not is_mask( table ) and
-			                      ( lane_type( table ) == u8 or lane_type( table ) == i8 );
-			bool const indices_ok = indices and is_vector( indices ) and not is_mask( indices ) and
-			                        lane_type( indices ) == u8 and table_ok and
-			                        get_type_info( indices ).lanes == get_type_info( table ).lanes;
-			fail_if( not( table_ok and indices_ok ),
-			         std::format( "{} needs a UInt8 or Int8 vector and a UInt8 vector with as many "
-			                      "lanes, not a {} and a {}",
-			                      f.name, shown( 0 ), shown( 1 ) ) );
+			bool const table_ok =
+			  table and is_vector( table ) and not is_mask( table ) and
+			  ( lane_type( table ) == u8 or lane_type( table ) == i8 );
+			bool const indices_ok =
+			  indices and is_vector( indices ) and not is_mask( indices ) and
+			  lane_type( indices ) == u8 and table_ok and
+			  get_type_info( indices ).lanes == get_type_info( table ).lanes;
+			fail_if(
+			  not( table_ok and indices_ok ),
+			  std::format(
+			    "{} needs a UInt8 or Int8 vector and a UInt8 vector with as many "
+			    "lanes, not a {} and a {}",
+			    f.name,
+			    shown( 0 ),
+			    shown( 1 ) ) );
 			return give( table );
 		}
 		if( name == "lookup16" ) {
@@ -420,47 +587,67 @@ namespace daw::basically::check::detail {
 			auto const indices = type_of( 1 );
 			auto const u8 = prog.types.get( "UInt8" );
 			auto const i8 = prog.types.get( "Int8" );
-			bool const table_ok = table and is_vector( table ) and not is_mask( table ) and
-			                      ( lane_type( table ) == u8 or lane_type( table ) == i8 ) and
-			                      get_type_info( table ).lanes == 16U;
-			bool const indices_ok = indices and is_vector( indices ) and not is_mask( indices ) and
+			bool const table_ok =
+			  table and is_vector( table ) and not is_mask( table ) and
+			  ( lane_type( table ) == u8 or lane_type( table ) == i8 ) and
+			  get_type_info( table ).lanes == 16U;
+			bool const indices_ok = indices and is_vector( indices ) and
+			                        not is_mask( indices ) and
 			                        lane_type( indices ) == u8 and
 			                        ( get_type_info( indices ).lanes == 16U or
 			                          get_type_info( indices ).lanes == 32U or
 			                          get_type_info( indices ).lanes == 64U );
-			fail_if( not( table_ok and indices_ok ),
-			         std::format( "{} needs a 16-byte UInt8/Int8 table and a UInt8x16, UInt8x32 or "
-			                      "UInt8x64 index vector, not a {} and a {}",
-			                      f.name, shown( 0 ), shown( 1 ) ) );
+			fail_if(
+			  not( table_ok and indices_ok ),
+			  std::format(
+			    "{} needs a 16-byte UInt8/Int8 table and a UInt8x16, UInt8x32 or "
+			    "UInt8x64 index vector, not a {} and a {}",
+			    f.name,
+			    shown( 0 ),
+			    shown( 1 ) ) );
 			auto const out_lanes = get_type_info( indices ).lanes;
-			auto const out_name = std::format( "std.simd.{}x{}", lane_type( table ) == u8 ? "UInt8" : "Int8", out_lanes );
+			auto const out_name =
+			  std::format( "std.simd.{}x{}",
+			               lane_type( table ) == u8 ? "UInt8" : "Int8",
+			               out_lanes );
 			return give( prog.types.get( out_name ) );
 		}
 		if( name == "is_zero" ) {
 			count( 1, "an integer vector" );
 			auto const v = type_of( 0 );
-			fail_if( not v or not is_vector( v ) or is_mask( v ) or not lane_is_integer( v ),
-			         std::format( "{} needs an integer vector, not a {}", f.name, shown( 0 ) ) );
+			fail_if( not v or not is_vector( v ) or is_mask( v ) or
+			           not lane_is_integer( v ),
+			         std::format(
+			           "{} needs an integer vector, not a {}", f.name, shown( 0 ) ) );
 			return give( prog.types.get( "Boolean" ) );
 		}
 		if( name == "from_bits" ) {
 			count( 1, "a UInt64 bitmask" );
 			auto const mask = f.checked_result_type;
 			fail_if( not mask or not is_mask( mask ),
-			         std::format( "{} needs a mask vector type, not {}", f.name, type_name( mask ) ) );
-			fail_if( type_of( 0 ) != prog.types.get( "UInt64" ),
-			         std::format( "{} needs a UInt64, not a {}", f.name, shown( 0 ) ) );
+			         std::format( "{} needs a mask vector type, not {}",
+			                      f.name,
+			                      type_name( mask ) ) );
+			fail_if(
+			  type_of( 0 ) != prog.types.get( "UInt64" ),
+			  std::format( "{} needs a UInt64, not a {}", f.name, shown( 0 ) ) );
 			return give( mask );
 		}
 		if( name == "pack_bits" ) {
 			auto const n = f.params.size( );
-			fail_if( n != 2 and n != 4, std::format( "{} needs 2 or 4 masks", f.name ) );
+			fail_if( n != 2 and n != 4,
+			         std::format( "{} needs 2 or 4 masks", f.name ) );
 			unsigned const expected_lanes = n == 2 ? 32U : 16U;
 			for( std::size_t i = 0; i < n; ++i ) {
 				auto const m = type_of( i );
-				fail_if( not m or not is_mask( m ) or get_type_info( m ).lanes != expected_lanes,
-				         std::format( "{} with {} arguments needs Booleanx{} masks, not a {}", f.name, n,
-				                      expected_lanes, shown( i ) ) );
+				fail_if(
+				  not m or not is_mask( m ) or
+				    get_type_info( m ).lanes != expected_lanes,
+				  std::format( "{} with {} arguments needs Booleanx{} masks, not a {}",
+				               f.name,
+				               n,
+				               expected_lanes,
+				               shown( i ) ) );
 			}
 			return give( prog.types.get( "UInt64" ) );
 		}
@@ -468,20 +655,27 @@ namespace daw::basically::check::detail {
 			count( 2, "two integer vectors" );
 			auto const a = type_of( 0 );
 			auto const b = type_of( 1 );
-			fail_if( not a or a != b or not is_vector( a ) or is_mask( a ) or not lane_is_integer( a ) or
+			fail_if( not a or a != b or not is_vector( a ) or is_mask( a ) or
+			           not lane_is_integer( a ) or
 			           get_type_info( lane_type( a ) ).bits > 32U,
-			         std::format( "{} needs two integer vectors of the same type with 8-, 16- or 32-bit "
+			         std::format( "{} needs two integer vectors of the same type "
+			                      "with 8-, 16- or 32-bit "
 			                      "lanes, not a {} and a {}",
-			                      f.name, shown( 0 ), shown( 1 ) ) );
+			                      f.name,
+			                      shown( 0 ),
+			                      shown( 1 ) ) );
 			return give( a );
 		}
 		if( name == "mul_add_pairs" ) {
 			count( 2, "two 128-bit integer vectors" );
 			auto const v = type_of( 0 );
 			auto const w = type_of( 1 );
-			fail_if( not v or v != w,
-			         std::format( "{} needs two vectors of the same type, not a {} and a {}", f.name, shown( 0 ),
-			                      shown( 1 ) ) );
+			fail_if(
+			  not v or v != w,
+			  std::format( "{} needs two vectors of the same type, not a {} and a {}",
+			               f.name,
+			               shown( 0 ),
+			               shown( 1 ) ) );
 			if( v == prog.types.get( "std.simd.UInt8x16" ) ) {
 				return give( prog.types.get( "std.simd.UInt16x8" ) );
 			}
@@ -491,15 +685,20 @@ namespace daw::basically::check::detail {
 			if( v == prog.types.get( "std.simd.Int16x8" ) ) {
 				return give( prog.types.get( "std.simd.Int32x4" ) );
 			}
-			fail( std::format( "{} supports UInt8x16, UInt16x8 and Int16x8, not {}", f.name, shown( 0 ) ) );
+			fail( std::format( "{} supports UInt8x16, UInt16x8 and Int16x8, not {}",
+			                   f.name,
+			                   shown( 0 ) ) );
 		}
 		if( name == "pack_saturated" ) {
 			count( 2, "two 128-bit integer vectors" );
 			auto const a = type_of( 0 );
 			auto const b = type_of( 1 );
-			fail_if( not a or a != b,
-			         std::format( "{} needs two vectors of the same type, not a {} and a {}", f.name, shown( 0 ),
-			                      shown( 1 ) ) );
+			fail_if(
+			  not a or a != b,
+			  std::format( "{} needs two vectors of the same type, not a {} and a {}",
+			               f.name,
+			               shown( 0 ),
+			               shown( 1 ) ) );
 			if( a == prog.types.get( "std.simd.UInt32x4" ) ) {
 				return give( prog.types.get( "std.simd.UInt16x8" ) );
 			}
@@ -512,58 +711,47 @@ namespace daw::basically::check::detail {
 			if( a == prog.types.get( "std.simd.Int16x8" ) ) {
 				return give( prog.types.get( "std.simd.Int8x16" ) );
 			}
-			fail( std::format( "{} supports UInt32x4, UInt16x8, Int32x4 and Int16x8, not {}", f.name, shown( 0 ) ) );
+			fail( std::format(
+			  "{} supports UInt32x4, UInt16x8, Int32x4 and Int16x8, not {}",
+			  f.name,
+			  shown( 0 ) ) );
 		}
 		if( name == "store" ) {
 			count( 3, "a vector, an array or MutableView, and an index" );
 			auto const value = type_of( 0 );
 			auto const into = type_of( 1 );
 			auto const elem = lane_source_element( into, true );
-			auto const lane = value and is_vector( value ) ? lane_type( value ) : nullptr;
+			auto const lane =
+			  value and is_vector( value ) ? lane_type( value ) : nullptr;
 			bool const bytes = lane == prog.types.get( "UInt8" );
 			bool const holds_bytes =
 			  elem and ( get_type_info( elem ).kind == TypeKind::Char8 or
 			             get_type_info( elem ).kind == TypeKind::Byte );
 			auto const *ci = class_of( into );
 			bool const is_mv = ci and ci->is_mutable_view and ci->is_contiguous_view;
-			fail_if( not value or not is_vector( value ) or is_mask( value ) or not elem or
+			fail_if( not value or not is_vector( value ) or is_mask( value ) or
+			           not elem or
 			           ( elem != lane and not( bytes and holds_bytes ) ) or
 			           ( not is_mv and not f.params[1]->is_mutable ),
-			         std::format( "{} needs a vector of numbers and a MUTABLE array or MutableView of its "
+			         std::format( "{} needs a vector of numbers and a MUTABLE array "
+			                      "or MutableView of its "
 			                      "lanes' type{}, not a {} and a {}",
-			                      f.name, bytes ? " (or Char8/Byte)" : "", shown( 0 ), shown( 1 ) ) );
+			                      f.name,
+			                      bytes ? " (or Char8/Byte)" : "",
+			                      shown( 0 ),
+			                      shown( 1 ) ) );
 			fail_if( type_of( 2 ) != prog.types.get( "Int64" ),
-			         std::format( "The index of {} needs an Int64, not a {}", f.name, shown( 2 ) ) );
+			         std::format( "The index of {} needs an Int64, not a {}",
+			                      f.name,
+			                      shown( 2 ) ) );
 			return give( nullptr );
 		}
 		if( name == "load_partial" ) {
 			count( 3, "a source, an index and a count" );
 			auto const vec = f.checked_result_type;
 			fail_if( not vec or not is_vector( vec ) or is_mask( vec ),
-			         std::format( "{} needs a numeric vector type, not {}", f.name, type_name( vec ) ) );
-			auto const src = type_of( 0 );
-			auto const elem = lane_source_element( src, false );
-			auto const lane = lane_type( vec );
-			bool const bytes = lane == prog.types.get( "UInt8" );
-			bool const holds_bytes =
-			  elem and ( get_type_info( elem ).kind == TypeKind::Char8 or
-			             get_type_info( elem ).kind == TypeKind::Byte );
-			fail_if( not elem or ( elem != lane and not( bytes and holds_bytes ) ),
-			         std::format( "{} needs a 1-D array or contiguous view of {}{}, not a {}", f.name,
-			                      type_name( lane ), bytes ? ", Char8 or Byte" : "", shown( 0 ) ) );
-			fail_if( type_of( 1 ) != prog.types.get( "Int64" ) or type_of( 2 ) != prog.types.get( "Int64" ),
-			         std::format( "{} needs Int64 index and count", f.name ) );
-			return give( vec );
-		}
-		if( name == "load_low" ) {
-			count( 2, "a source and an index" );
-			auto const vec = f.checked_result_type;
-			fail_if( not vec or not is_vector( vec ) or is_mask( vec ),
-			         std::format( "{} needs a 128-bit numeric vector type, not {}", f.name, type_name( vec ) ) );
-			auto const info = get_type_info( vec );
-			auto const lane_bits = get_type_info( lane_type( vec ) ).bits;
-			fail_if( info.lanes * lane_bits != 128U or info.lanes < 2U,
-			         std::format( "{} needs a 128-bit vector type with at least 2 lanes, not {}", f.name,
+			         std::format( "{} needs a numeric vector type, not {}",
+			                      f.name,
 			                      type_name( vec ) ) );
 			auto const src = type_of( 0 );
 			auto const elem = lane_source_element( src, false );
@@ -573,10 +761,49 @@ namespace daw::basically::check::detail {
 			  elem and ( get_type_info( elem ).kind == TypeKind::Char8 or
 			             get_type_info( elem ).kind == TypeKind::Byte );
 			fail_if( not elem or ( elem != lane and not( bytes and holds_bytes ) ),
-			         std::format( "{} needs a 1-D array or contiguous view of {}{}, not a {}", f.name,
-			                      type_name( lane ), bytes ? ", Char8 or Byte" : "", shown( 0 ) ) );
+			         std::format(
+			           "{} needs a 1-D array or contiguous view of {}{}, not a {}",
+			           f.name,
+			           type_name( lane ),
+			           bytes ? ", Char8 or Byte" : "",
+			           shown( 0 ) ) );
+			fail_if( type_of( 1 ) != prog.types.get( "Int64" ) or
+			           type_of( 2 ) != prog.types.get( "Int64" ),
+			         std::format( "{} needs Int64 index and count", f.name ) );
+			return give( vec );
+		}
+		if( name == "load_low" ) {
+			count( 2, "a source and an index" );
+			auto const vec = f.checked_result_type;
+			fail_if( not vec or not is_vector( vec ) or is_mask( vec ),
+			         std::format( "{} needs a 128-bit numeric vector type, not {}",
+			                      f.name,
+			                      type_name( vec ) ) );
+			auto const info = get_type_info( vec );
+			auto const lane_bits = get_type_info( lane_type( vec ) ).bits;
+			fail_if( info.lanes * lane_bits != 128U or info.lanes < 2U,
+			         std::format(
+			           "{} needs a 128-bit vector type with at least 2 lanes, not {}",
+			           f.name,
+			           type_name( vec ) ) );
+			auto const src = type_of( 0 );
+			auto const elem = lane_source_element( src, false );
+			auto const lane = lane_type( vec );
+			bool const bytes = lane == prog.types.get( "UInt8" );
+			bool const holds_bytes =
+			  elem and ( get_type_info( elem ).kind == TypeKind::Char8 or
+			             get_type_info( elem ).kind == TypeKind::Byte );
+			fail_if( not elem or ( elem != lane and not( bytes and holds_bytes ) ),
+			         std::format(
+			           "{} needs a 1-D array or contiguous view of {}{}, not a {}",
+			           f.name,
+			           type_name( lane ),
+			           bytes ? ", Char8 or Byte" : "",
+			           shown( 0 ) ) );
 			fail_if( type_of( 1 ) != prog.types.get( "Int64" ),
-			         std::format( "The index of {} needs an Int64, not a {}", f.name, shown( 1 ) ) );
+			         std::format( "The index of {} needs an Int64, not a {}",
+			                      f.name,
+			                      shown( 1 ) ) );
 			return give( vec );
 		}
 		return false;
@@ -587,70 +814,97 @@ namespace daw::basically::check::detail {
 		auto const describe = std::format( "INTRINSIC \"{}\" of {}", name, f.name );
 		if( name == "trap_index" or name == "trap_start" ) {
 			auto const int64 = prog.types.get( "Int64" );
-			fail_if( f.params.size( ) != 2 or f.params[0]->checked_type != int64 or f.params[1]->checked_type != int64 or
-			           f.params[0]->is_mutable or f.params[1]->is_mutable or f.checked_result_type,
+			fail_if( f.params.size( ) != 2 or f.params[0]->checked_type != int64 or
+			           f.params[1]->checked_type != int64 or
+			           f.params[0]->is_mutable or f.params[1]->is_mutable or
+			           f.checked_result_type,
 			         describe + " takes two Int64s and has no result" );
 			return;
 		}
 		if( name == "trap" ) {
-			bool const has_message = f.params.size( ) == 1 and f.params[0]->checked_type == prog.string_type and
+			bool const has_message = f.params.size( ) == 1 and
+			                         f.params[0]->checked_type == prog.string_type and
 			                         not f.params[0]->is_mutable;
 			fail_if( not( f.params.empty( ) or has_message ) or f.checked_result_type,
-			         describe + " takes nothing or a message, a String, and has no result" );
+			         describe +
+			           " takes nothing or a message, a String, and has no result" );
 			return;
 		}
 		if( name == "assert" or name == "ensure" ) {
 			auto const boolean = prog.types.get( "Boolean" );
-			bool const one =
-			  f.params.size( ) == 1 and f.params[0]->checked_type == boolean and not f.params[0]->is_mutable;
-			bool const two = f.params.size( ) == 2 and f.params[0]->checked_type == boolean and
-			                 not f.params[0]->is_mutable and f.params[1]->checked_type == prog.string_type and
+			bool const one = f.params.size( ) == 1 and
+			                 f.params[0]->checked_type == boolean and
+			                 not f.params[0]->is_mutable;
+			bool const two = f.params.size( ) == 2 and
+			                 f.params[0]->checked_type == boolean and
+			                 not f.params[0]->is_mutable and
+			                 f.params[1]->checked_type == prog.string_type and
 			                 not f.params[1]->is_mutable;
 			fail_if( not( one or two ) or f.checked_result_type,
-			         describe + " takes a Boolean and an optional String message, and has no result" );
+			         describe +
+			           " takes a Boolean and an optional String message, and has no "
+			           "result" );
 			return;
 		}
 		if( name == "copy_from_handle" ) {
-			fail_if( f.params.size( ) != 3 or not is_handle( f.params[0]->checked_type ) or
-			           f.params[1]->checked_type != prog.types.get( "Int64" ) or
-			           not f.params[2]->is_mutable or not is_array( f.params[2]->checked_type ) or
-			           not is_c_value( prog.types.element_of( f.params[2]->checked_type ) ) or
-			           f.checked_result_type,
-			         std::format( "{} takes a Handle, an Int64 and a MUTABLE array of numbers, "
-			                      "Booleans, Char8s, Bytes, Handles or LAYOUT C classes, and has no "
-			                      "result.  It was given a {}",
-			                      describe, type_name( f.params[2]->checked_type ) ) );
+			fail_if(
+			  f.params.size( ) != 3 or not is_handle( f.params[0]->checked_type ) or
+			    f.params[1]->checked_type != prog.types.get( "Int64" ) or
+			    not f.params[2]->is_mutable or
+			    not is_array( f.params[2]->checked_type ) or
+			    not is_c_value(
+			      prog.types.element_of( f.params[2]->checked_type ) ) or
+			    f.checked_result_type,
+			  std::format(
+			    "{} takes a Handle, an Int64 and a MUTABLE array of numbers, "
+			    "Booleans, Char8s, Bytes, Handles or LAYOUT C classes, and has no "
+			    "result.  It was given a {}",
+			    describe,
+			    type_name( f.params[2]->checked_type ) ) );
 			return;
 		}
 		if( name == "copy_to_handle" ) {
-			auto const t = f.params.size( ) == 2 ? f.params[0]->checked_type : nullptr;
+			auto const t =
+			  f.params.size( ) == 2 ? f.params[0]->checked_type : nullptr;
 			fail_if( not t or not( is_array( t ) or is_fixed_array( t ) ) or
-			           not is_c_value( prog.types.element_of( t ) ) or not is_handle( f.params[1]->checked_type ) or
+			           not is_c_value( prog.types.element_of( t ) ) or
+			           not is_handle( f.params[1]->checked_type ) or
 			           f.checked_result_type,
-			         std::format( "{} takes an array of numbers, Booleans, Char8s, Bytes, Handles or LAYOUT C "
-			                      "classes and a Handle, and has no result.  It was given a {}",
-			                      describe, type_name( t ) ) );
+			         std::format(
+			           "{} takes an array of numbers, Booleans, Char8s, Bytes, "
+			           "Handles or LAYOUT C "
+			           "classes and a Handle, and has no result.  It was given a {}",
+			           describe,
+			           type_name( t ) ) );
 			return;
 		}
 		if( name == "bit_cast" or name == "read_as" or name == "write_as" ) {
 			auto const need_plain = [&]( TypePtr t ) {
 				fail_if( not t, describe + " needs a type" );
 				auto const why = not_plain( t );
-				fail_if( not why.empty( ), std::format( "{} needs types that are only their bits, not {}, as {}", f.name,
-				                                        type_name( t ), why ) );
+				fail_if(
+				  not why.empty( ),
+				  std::format( "{} needs types that are only their bits, not {}, as {}",
+				               f.name,
+				               type_name( t ),
+				               why ) );
 			};
 			auto const is_bytes = [&]( std::size_t n ) {
-				auto const t = n < f.params.size( ) ? f.params[n]->checked_type : nullptr;
+				auto const t =
+				  n < f.params.size( ) ? f.params[n]->checked_type : nullptr;
 				return t and is_array( t ) and t->rank == 1 and
-				       get_type_info( prog.types.element_of( t ) ).kind == TypeKind::Byte;
+				       get_type_info( prog.types.element_of( t ) ).kind ==
+				         TypeKind::Byte;
 			};
 			auto const int64 = prog.types.get( "Int64" );
 			bool const fits =
-			  name == "bit_cast"  ? f.params.size( ) == 1 and f.checked_result_type
-			  : name == "read_as" ? f.params.size( ) == 2 and is_bytes( 0 ) and f.params[1]->checked_type == int64 and
-			                          f.checked_result_type
-			                      : f.params.size( ) == 3 and is_bytes( 1 ) and f.params[1]->is_mutable and
-			                          f.params[2]->checked_type == int64 and not f.checked_result_type;
+			  name == "bit_cast" ? f.params.size( ) == 1 and f.checked_result_type
+			  : name == "read_as"
+			    ? f.params.size( ) == 2 and is_bytes( 0 ) and
+			        f.params[1]->checked_type == int64 and f.checked_result_type
+			    : f.params.size( ) == 3 and is_bytes( 1 ) and
+			        f.params[1]->is_mutable and f.params[2]->checked_type == int64 and
+			        not f.checked_result_type;
 			fail_if( not fits, describe + " has another signature in the prelude" );
 			if( name != "read_as" ) {
 				need_plain( f.params[0]->checked_type );
@@ -661,43 +915,57 @@ namespace daw::basically::check::detail {
 			return;
 		}
 		if( name == "handle_store" ) {
-			auto const t = f.params.size( ) == 2 ? f.params[1]->checked_type : nullptr;
-			fail_if( not t or not( is_c_value( t ) or ( is_vector( t ) and not is_mask( t ) ) ) or
-			           not is_handle( f.params[0]->checked_type ) or f.checked_result_type,
-			         std::format( "{} takes a Handle, and a number, Boolean, Char8, Byte, Handle, numeric "
-			                      "vector or LAYOUT C object, and has no result.  It was given a {}",
-			                      describe, type_name( t ) ) );
+			auto const t =
+			  f.params.size( ) == 2 ? f.params[1]->checked_type : nullptr;
+			fail_if(
+			  not t or
+			    not( is_c_value( t ) or ( is_vector( t ) and not is_mask( t ) ) ) or
+			    not is_handle( f.params[0]->checked_type ) or f.checked_result_type,
+			  std::format(
+			    "{} takes a Handle, and a number, Boolean, Char8, Byte, Handle, "
+			    "numeric "
+			    "vector or LAYOUT C object, and has no result.  It was given a {}",
+			    describe,
+			    type_name( t ) ) );
 			return;
 		}
 		if( name == "array_handle" ) {
-			auto const t = f.params.size( ) == 1 ? f.params[0]->checked_type : nullptr;
+			auto const t =
+			  f.params.size( ) == 1 ? f.params[0]->checked_type : nullptr;
 			fail_if( not t or not( is_array( t ) or is_fixed_array( t ) ) or
-			           not is_c_value( prog.types.element_of( t ) ) or not is_handle( f.checked_result_type ),
-			         std::format( "{} takes an array of numbers, Booleans, Char8s, Bytes, Handles or LAYOUT C "
+			           not is_c_value( prog.types.element_of( t ) ) or
+			           not is_handle( f.checked_result_type ),
+			         std::format( "{} takes an array of numbers, Booleans, Char8s, "
+			                      "Bytes, Handles or LAYOUT C "
 			                      "classes, and gives a Handle.  It was given a {}",
-			                      describe, type_name( t ) ) );
+			                      describe,
+			                      type_name( t ) ) );
 			return;
 		}
 		if( name == "array_buffer_alignment" ) {
 			fail_if( not ast::is_system( f.file ) or f.params.size( ) != 1 or
 			           not is_array( f.params[0]->checked_type ) or
 			           f.checked_result_type != prog.types.get( "Int64" ),
-			         "Buffer alignment requires a dynamic array and is only supported by std.refl.alignof" );
+			         "Buffer alignment requires a dynamic array and is only "
+			         "supported by std.refl.alignof" );
 			return;
 		}
 		if( name == "borrow_units" ) {
-			fail_if( not ast::is_system( f.file ), describe + " is only for the prelude" );
+			fail_if( not ast::is_system( f.file ),
+			         describe + " is only for the prelude" );
 			return;
 		}
 		if( name == "handle_offset" ) {
-			fail_if( f.params.size( ) != 2 or not is_handle( f.params[0]->checked_type ) or
+			fail_if( f.params.size( ) != 2 or
+			           not is_handle( f.params[0]->checked_type ) or
 			           f.params[1]->checked_type != prog.types.get( "Int64" ) or
 			           not is_handle( f.checked_result_type ),
 			         describe + " takes a Handle and an Int64, and gives a Handle" );
 			return;
 		}
 		if( name == "is_null" ) {
-			fail_if( f.params.size( ) != 1 or not is_handle( f.params[0]->checked_type ) or
+			fail_if( f.params.size( ) != 1 or
+			           not is_handle( f.params[0]->checked_type ) or
 			           f.checked_result_type != prog.types.get( "Boolean" ),
 			         describe + " takes a Handle and gives a Boolean" );
 			return;
@@ -705,62 +973,77 @@ namespace daw::basically::check::detail {
 		auto const int64 = prog.types.get( "Int64" );
 		if( name == "syscall" ) {
 			fail_if( f.params.size( ) != 7 or
-			           not std::all_of( f.params.begin( ), f.params.end( ),
+			           not std::all_of( f.params.begin( ),
+			                            f.params.end( ),
 			                            [&]( auto const &p ) {
-				                            return p->checked_type == int64 and not p->is_mutable;
+				                            return p->checked_type == int64 and
+				                                   not p->is_mutable;
 			                            } ) or
 			           f.checked_result_type != int64,
 			         describe + " takes seven Int64s and gives an Int64" );
 			return;
 		}
 		if( name == "will_write_promise" ) {
-			fail_if( not ast::is_system( f.file ), describe + " is only for the prelude" );
+			fail_if( not ast::is_system( f.file ),
+			         describe + " is only for the prelude" );
 			auto const t = f.params[0]->checked_type;
 			auto const element = is_array( t ) ? prog.types.element_of( t ) : nullptr;
 			fail_if( not element or t->rank != 1 or
 			           not( is_numeric( element ) or is_boolean( element ) or
-			                element == prog.types.get( "Byte" ) or element == prog.types.get( "Char8" ) ),
-			         "std.optimization.will_write_promise needs a one-dimensional array of numbers, Booleans, Bytes or Char8s" );
+			                element == prog.types.get( "Byte" ) or
+			                element == prog.types.get( "Char8" ) ),
+			         "std.optimization.will_write_promise needs a one-dimensional "
+			         "array of numbers, Booleans, Bytes or Char8s" );
 			return;
 		}
 		if( name == "array_address" ) {
-			fail_if( f.params.size( ) != 1 or not f.params[0]->is_mutable or
-			           not is_array( f.params[0]->checked_type ) or
-			           not is_c_value( prog.types.element_of( f.params[0]->checked_type ) ) or
-			           f.checked_result_type != int64,
-			         std::format( "{} takes a MUTABLE array of numbers, Booleans, Char8s, Bytes, "
-			                      "Handles or LAYOUT C classes, and gives an Int64.  It was given "
-			                      "a {}",
-			                      describe, type_name( f.params[0]->checked_type ) ) );
+			fail_if(
+			  f.params.size( ) != 1 or not f.params[0]->is_mutable or
+			    not is_array( f.params[0]->checked_type ) or
+			    not is_c_value(
+			      prog.types.element_of( f.params[0]->checked_type ) ) or
+			    f.checked_result_type != int64,
+			  std::format(
+			    "{} takes a MUTABLE array of numbers, Booleans, Char8s, Bytes, "
+			    "Handles or LAYOUT C classes, and gives an Int64.  It was given "
+			    "a {}",
+			    describe,
+			    type_name( f.params[0]->checked_type ) ) );
 			return;
 		}
 		if( name == "asm" ) {
 			// An ASM statement's operands go in registers
 			for( auto const &p : f.params ) {
 				auto const t = p->checked_type;
-				fail_if( not t or not is_c_value( t ) or class_of( t ) or is_array( t ) or
-				           is_fixed_array( t ),
-				         std::format( "An ASM operand is a number, Boolean, Char8, Byte or "
-				                      "Handle, not a {}",
-				                      type_name( t ) ) );
+				fail_if(
+				  not t or not is_c_value( t ) or class_of( t ) or is_array( t ) or
+				    is_fixed_array( t ),
+				  std::format( "An ASM operand is a number, Boolean, Char8, Byte or "
+				               "Handle, not a {}",
+				               type_name( t ) ) );
 			}
 			return;
 		}
 		if( name == "is_program" ) {
-			fail_if( not f.params.empty( ) or f.checked_result_type != prog.types.get( "Boolean" ),
+			fail_if( not f.params.empty( ) or
+			           f.checked_result_type != prog.types.get( "Boolean" ),
 			         describe + " takes nothing and gives a Boolean" );
 			return;
 		}
 		if( name == "call_task_entry" ) {
-			fail_if( not ast::is_system( f.file ), describe + " is only for standard libraries" );
-			fail_if( f.params.size( ) != 3 or not is_handle( f.params[0]->checked_type ) or
+			fail_if( not ast::is_system( f.file ),
+			         describe + " is only for standard libraries" );
+			fail_if( f.params.size( ) != 3 or
+			           not is_handle( f.params[0]->checked_type ) or
 			           not is_handle( f.params[1]->checked_type ) or
-			           f.params[2]->checked_type != prog.types.get( "Int32" ) or f.checked_result_type,
+			           f.params[2]->checked_type != prog.types.get( "Int32" ) or
+			           f.checked_result_type,
 			         describe + " takes two Handles and an Int32" );
 			return;
 		}
 		if( name == "handle_address" ) {
-			fail_if( f.params.size( ) != 1 or not is_handle( f.params[0]->checked_type ) or
+			fail_if( f.params.size( ) != 1 or
+			           not is_handle( f.params[0]->checked_type ) or
 			           f.checked_result_type != int64,
 			         describe + " takes a Handle and gives an Int64" );
 			return;
@@ -772,70 +1055,93 @@ namespace daw::basically::check::detail {
 			return;
 		}
 		if( name == "take_value" ) {
-			auto const *ci = f.params.size( ) == 1 ? class_of( f.params[0]->checked_type ) : nullptr;
-			fail_if( not ci or not ci->maybe or not f.params[0]->is_mutable or f.checked_result_type,
-			         describe + " takes a MUTABLE __Maybe, and its result is the value" );
+			auto const *ci =
+			  f.params.size( ) == 1 ? class_of( f.params[0]->checked_type ) : nullptr;
+			fail_if( not ci or not ci->maybe or not f.params[0]->is_mutable or
+			           f.checked_result_type,
+			         describe +
+			           " takes a MUTABLE __Maybe, and its result is the value" );
 			f.checked_result_type = ci->maybe->checked_type;
 			return;
 		}
 		if( name == "has_boxed" ) {
-			auto const *ci = f.params.size( ) == 1 ? class_of( f.params[0]->checked_type ) : nullptr;
+			auto const *ci =
+			  f.params.size( ) == 1 ? class_of( f.params[0]->checked_type ) : nullptr;
 			fail_if( not ci or not ci->is_boxed or
 			           f.checked_result_type != prog.types.get( "Boolean" ),
 			         describe + " takes a __Boxed, and gives a Boolean" );
 			return;
 		}
 		if( name == "view_at" ) {
-			auto const *ci = f.params.size( ) == 2 ? class_of( f.params[0]->checked_type ) : nullptr;
-			fail_if( not ci or not ci->is_view or f.params[1]->checked_type != int64 or
-			           f.checked_result_type,
+			auto const *ci =
+			  f.params.size( ) == 2 ? class_of( f.params[0]->checked_type ) : nullptr;
+			fail_if( not ci or not ci->is_view or
+			           f.params[1]->checked_type != int64 or f.checked_result_type,
 			         describe + " takes a View and an Int64" );
 			f.checked_result_type = ci->view_element_type;
 			return;
 		}
 		if( name == "view_set" ) {
-			auto const *ci = f.params.size( ) == 3 ? class_of( f.params[0]->checked_type ) : nullptr;
-			fail_if( not ci or not ci->is_mutable_view or f.params[1]->checked_type != int64 or
-			           f.params[2]->checked_type != ci->view_element_type or f.checked_result_type,
+			auto const *ci =
+			  f.params.size( ) == 3 ? class_of( f.params[0]->checked_type ) : nullptr;
+			fail_if( not ci or not ci->is_mutable_view or
+			           f.params[1]->checked_type != int64 or
+			           f.params[2]->checked_type != ci->view_element_type or
+			           f.checked_result_type,
 			         describe + " takes a MutableView, an Int64, and an element" );
 			return;
 		}
 		if( name == "array_own_handle" ) {
-			fail_if( not ast::is_system( f.file ), describe + " is only for standard libraries" );
-			auto const t = f.params.size( ) == 1 ? f.params[0]->checked_type : nullptr;
+			fail_if( not ast::is_system( f.file ),
+			         describe + " is only for standard libraries" );
+			auto const t =
+			  f.params.size( ) == 1 ? f.params[0]->checked_type : nullptr;
 			fail_if( not t or not is_array( t ) or not f.params[0]->is_mutable or
 			           not is_handle( f.checked_result_type ),
 			         describe + " takes a MUTABLE array and gives a Handle" );
 			return;
 		}
 		if( name == "make_mutable_view" ) {
-			fail_if( not ast::is_system( f.file ), describe + " is only for standard libraries" );
+			fail_if( not ast::is_system( f.file ),
+			         describe + " is only for standard libraries" );
 			auto const *vci = class_of( f.checked_result_type );
-			fail_if( not vci or not vci->is_mutable_view or not vci->is_contiguous_view or
-			           f.params.size( ) != 3 or not is_handle( f.params[0]->checked_type ) or
-			           f.params[1]->checked_type != int64 or f.params[2]->checked_type != int64,
-			         describe + " takes a Handle and two Int64s, and gives a contiguous MutableView" );
+			fail_if( not vci or not vci->is_mutable_view or
+			           not vci->is_contiguous_view or f.params.size( ) != 3 or
+			           not is_handle( f.params[0]->checked_type ) or
+			           f.params[1]->checked_type != int64 or
+			           f.params[2]->checked_type != int64,
+			         describe +
+			           " takes a Handle and two Int64s, and gives a contiguous "
+			           "std.MutableView" );
 			return;
 		}
 		if( name == "sys_mutable_view" or name == "sys_readonly_view" ) {
 			auto const *vci = class_of( f.checked_result_type );
 			bool const want_mutable = name == "sys_mutable_view";
-			fail_if( not vci or not vci->is_view or not vci->is_contiguous_view or
-			           vci->is_mutable_view != want_mutable or f.params.size( ) != 2 or
-			           not is_handle( f.params[0]->checked_type ) or f.params[1]->checked_type != int64,
-			         describe + " takes a type, a Handle and an Int64, and gives a contiguous " +
-			           ( want_mutable ? "MutableView" : "View" ) );
+			fail_if(
+			  not vci or not vci->is_view or not vci->is_contiguous_view or
+			    vci->is_mutable_view != want_mutable or f.params.size( ) != 2 or
+			    not is_handle( f.params[0]->checked_type ) or
+			    f.params[1]->checked_type != int64,
+			  describe +
+			    " takes a type, a Handle and an Int64, and gives a contiguous " +
+			    ( want_mutable ? "std.MutableView" : "std.View" ) );
 			auto const elem_t = vci->view_element_type;
 			// The standard library's __BorrowAt reads a value of any type that it
 			// put there, see __MoveToHandle
-			auto const borrows = not want_mutable and f.name == "__BorrowAt" and ast::is_system( f.file );
-			fail_if( not elem_t or not( borrows or is_c_value( elem_t ) or is_numeric( elem_t ) or
-			                            ( is_vector( elem_t ) and not is_mask( elem_t ) ) ),
-			         std::format( "{} needs a plain element type, not {}", describe, type_name( elem_t ) ) );
+			auto const borrows = not want_mutable and f.name == "__BorrowAt" and
+			                     ast::is_system( f.file );
+			fail_if( not elem_t or
+			           not( borrows or is_c_value( elem_t ) or is_numeric( elem_t ) or
+			                ( is_vector( elem_t ) and not is_mask( elem_t ) ) ),
+			         std::format( "{} needs a plain element type, not {}",
+			                      describe,
+			                      type_name( elem_t ) ) );
 			return;
 		}
 		if( name == "view_advance" ) {
-			auto const *ci = f.params.size( ) == 2 ? class_of( f.params[0]->checked_type ) : nullptr;
+			auto const *ci =
+			  f.params.size( ) == 2 ? class_of( f.params[0]->checked_type ) : nullptr;
 			fail_if( not ci or not ci->is_view or not f.params[0]->is_mutable or
 			           f.params[1]->checked_type != int64 or f.checked_result_type,
 			         describe + " takes a MUTABLE View and an Int64" );
@@ -843,62 +1149,91 @@ namespace daw::basically::check::detail {
 		}
 		if( name == "task_layout" or name == "task_move_in" ) {
 			bool const lays_out = name == "task_layout";
-			auto const *held_class = not f.params.empty( ) ? class_of( f.params[0]->checked_type ) : nullptr;
-			fail_if( not held_class or not held_class->maybe or not f.params[0]->is_mutable,
+			auto const *held_class =
+			  not f.params.empty( ) ? class_of( f.params[0]->checked_type ) : nullptr;
+			fail_if( not held_class or not held_class->maybe or
+			           not f.params[0]->is_mutable,
 			         describe + " needs a MUTABLE __Maybe that has a callable" );
 			if( lays_out ) {
-				fail_if( f.params.size( ) != 3 or not f.params[1]->is_mutable or f.params[1]->checked_type != int64 or
-				           not f.params[2]->is_mutable or f.params[2]->checked_type != int64 or
+				fail_if( f.params.size( ) != 3 or not f.params[1]->is_mutable or
+				           f.params[1]->checked_type != int64 or
+				           not f.params[2]->is_mutable or
+				           f.params[2]->checked_type != int64 or
 				           not is_handle( f.checked_result_type ),
-				         describe + " takes a MUTABLE __Maybe and two MUTABLE Int64s, and gives a Handle" );
+				         describe +
+				           " takes a MUTABLE __Maybe and two MUTABLE Int64s, and gives "
+				           "a Handle" );
 			} else {
-				fail_if( f.params.size( ) != 2 or not is_handle( f.params[1]->checked_type ) or f.checked_result_type,
+				fail_if( f.params.size( ) != 2 or
+				           not is_handle( f.params[1]->checked_type ) or
+				           f.checked_result_type,
 				         describe + " takes a MUTABLE __Maybe and a Handle" );
 			}
 			auto const *adapter = task_adapter( held_class->maybe->checked_type );
-			fail_if( not adapter->checked_result_type, describe + " needs a callable with a result" );
+			fail_if( not adapter->checked_result_type,
+			         describe + " needs a callable with a result" );
 			f.params[0]->callback_adapter = adapter;
 			return;
 		}
 		if( name.starts_with( "channel_" ) ) {
-			fail_if( not ast::is_system( f.file ), describe + " is only for standard libraries" );
+			fail_if( not ast::is_system( f.file ),
+			         describe + " is only for standard libraries" );
 			auto const is_layout = name == "channel_layout";
-			fail_if( not is_layout and name != "channel_offer" and name != "channel_offered" and
-			           name != "channel_slot" and name != "channel_received",
+			fail_if( not is_layout and name != "channel_offer" and
+			           name != "channel_offered" and name != "channel_slot" and
+			           name != "channel_received",
 			         describe + " is not an intrinsic" );
-			auto const *held_class = not f.params.empty( ) ? class_of( f.params[0]->checked_type ) : nullptr;
-			fail_if( not held_class or not held_class->maybe or not f.params[0]->is_mutable, describe + " needs a MUTABLE __Maybe" );
+			auto const *held_class =
+			  not f.params.empty( ) ? class_of( f.params[0]->checked_type ) : nullptr;
+			fail_if( not held_class or not held_class->maybe or
+			           not f.params[0]->is_mutable,
+			         describe + " needs a MUTABLE __Maybe" );
 			auto const mutable_handle = [&]( std::size_t n ) {
-				return f.params.size( ) > n and f.params[n]->is_mutable and is_handle( f.params[n]->checked_type );
+				return f.params.size( ) > n and f.params[n]->is_mutable and
+				       is_handle( f.params[n]->checked_type );
 			};
 			if( is_layout ) {
-				fail_if( f.params.size( ) != 3 or not f.params[1]->is_mutable or f.params[1]->checked_type != int64 or
-				           not f.params[2]->is_mutable or f.params[2]->checked_type != int64 or f.checked_result_type,
+				fail_if( f.params.size( ) != 3 or not f.params[1]->is_mutable or
+				           f.params[1]->checked_type != int64 or
+				           not f.params[2]->is_mutable or
+				           f.params[2]->checked_type != int64 or f.checked_result_type,
 				         describe + " takes a MUTABLE __Maybe and two MUTABLE Int64s" );
 			} else if( name == "channel_offer" or name == "channel_slot" ) {
-				fail_if( f.params.size( ) != 2 or not mutable_handle( 1 ) or not is_handle( f.checked_result_type ),
-				         describe + " takes a MUTABLE __Maybe and a MUTABLE Handle, and gives a Handle" );
+				fail_if( f.params.size( ) != 2 or not mutable_handle( 1 ) or
+				           not is_handle( f.checked_result_type ),
+				         describe +
+				           " takes a MUTABLE __Maybe and a MUTABLE Handle, and gives a "
+				           "Handle" );
 			} else {
 				fail_if( f.params.size( ) != 3 or not mutable_handle( 1 ) or
-				           f.params[2]->checked_type != prog.types.get( "Boolean" ) or f.checked_result_type,
-				         describe + " takes a MUTABLE __Maybe, a MUTABLE Handle and a Boolean" );
+				           f.params[2]->checked_type != prog.types.get( "Boolean" ) or
+				           f.checked_result_type,
+				         describe +
+				           " takes a MUTABLE __Maybe, a MUTABLE Handle and a Boolean" );
 			}
 			return;
 		}
 		if( name == "task_take" ) {
-			auto const *task = f.params.size( ) == 2 ? class_of( f.params[0]->checked_type ) : nullptr;
-			fail_if( not task or task->decl->type_bindings.size( ) != 1 or not f.params[0]->is_mutable or
-			           not is_handle( f.params[1]->checked_type ) or f.checked_result_type,
-			         describe + " takes a MUTABLE Task and the block of its finished task, and its result is the task's" );
+			auto const *task =
+			  f.params.size( ) == 2 ? class_of( f.params[0]->checked_type ) : nullptr;
+			fail_if( not task or task->decl->type_bindings.size( ) != 1 or
+			           not f.params[0]->is_mutable or
+			           not is_handle( f.params[1]->checked_type ) or
+			           f.checked_result_type,
+			         describe +
+			           " takes a MUTABLE Task and the block of its finished task, "
+			           "and its result is the task's" );
 			f.checked_result_type = task->decl->type_bindings[0].second;
 			return;
 		}
 		if( name == "swap" ) {
-			fail_if( f.params.size( ) != 2 or not f.params[0]->is_mutable or
-			           not f.params[1]->is_mutable or
-			           f.params[0]->checked_type != f.params[1]->checked_type or
-			           f.checked_result_type,
-			         describe + " takes two MUTABLE values of the same type and has no result" );
+			fail_if(
+			  f.params.size( ) != 2 or not f.params[0]->is_mutable or
+			    not f.params[1]->is_mutable or
+			    f.params[0]->checked_type != f.params[1]->checked_type or
+			    f.checked_result_type,
+			  describe +
+			    " takes two MUTABLE values of the same type and has no result" );
 			return;
 		}
 		if( name == "negate" ) {
@@ -906,18 +1241,25 @@ namespace daw::basically::check::detail {
 			           not( is_integer( f.params[0]->checked_type ) or
 			                is_float( f.params[0]->checked_type ) ) or
 			           f.checked_result_type,
-			         std::format( "{} takes one MUTABLE integer or float and has no result.  It "
-			                      "was given a {}",
-			                      describe, type_name( f.params[0]->checked_type ) ) );
+			         std::format(
+			           "{} takes one MUTABLE integer or float and has no result.  It "
+			           "was given a {}",
+			           describe,
+			           type_name( f.params[0]->checked_type ) ) );
 			return;
 		}
-		if( is_one_of( name, { "add_overflows", "sub_overflows", "mul_overflows", "div_overflows" } ) ) {
+		if( is_one_of( name,
+		               { "add_overflows",
+		                 "sub_overflows",
+		                 "mul_overflows",
+		                 "div_overflows" } ) ) {
 			fail_if( f.params.size( ) != 2 or
 			           f.params[0]->checked_type != f.params[1]->checked_type or
 			           not is_integer( f.params[0]->checked_type ) or
 			           f.checked_result_type != prog.types.get( "Boolean" ),
-			         describe + " takes two integers of the same type and gives a "
-			                    "Boolean" );
+			         describe +
+			           " takes two integers of the same type and gives a "
+			           "Boolean" );
 			return;
 		}
 		// The utf8proc functions and output, for the prelude
@@ -930,13 +1272,17 @@ namespace daw::basically::check::detail {
 				auto type = params[n].substr( 0, params[n].find( ' ' ) );
 				auto const rank = type.ends_with( "[]" ) ? 1U : 0U;
 				type = type.substr( 0, type.size( ) - 2U * rank );
+				if( type == "String" ) {
+					type = "std.String";
+				}
 				matches = p.checked_type == prog.types.get( type, rank ) and
 				          p.is_mutable == mutable_param;
 			}
-			auto const want = result.empty( ) ? nullptr
-			                  : result.ends_with( "[]" )
-			                    ? prog.types.get( result.substr( 0, result.size( ) - 2 ), 1 )
-			                    : prog.types.get( result );
+			auto const want =
+			  result.empty( ) ? nullptr
+			  : result.ends_with( "[]" )
+			    ? prog.types.get( result.substr( 0, result.size( ) - 2 ), 1 )
+			    : prog.types.get( result );
 			auto text = std::string( "( " );
 			for( std::size_t n = 0; n < params.size( ); ++n ) {
 				text += ( n ? ", " : "" ) + std::string( params[n] );
@@ -952,7 +1298,8 @@ namespace daw::basically::check::detail {
 			return signature( { "Char8[]", "Int64", "CodePoint MUTABLE" }, "Int64" );
 		}
 		if( name == "utf8proc_grapheme_break_stateful" ) {
-			return signature( { "CodePoint", "CodePoint", "Int32 MUTABLE" }, "Boolean" );
+			return signature( { "CodePoint", "CodePoint", "Int32 MUTABLE" },
+			                  "Boolean" );
 		}
 		if( name == "write_line" or name == "write_units" ) {
 			return signature( { "Int32", "Char8[]" }, "Boolean" );
@@ -969,77 +1316,105 @@ namespace daw::basically::check::detail {
 		if( name.starts_with( "llvm." ) ) {
 			// LLVM checks the name and signature when it is called
 			auto allowed = [&]( TypePtr t ) {
-				return t and ( is_numeric( t ) or is_boolean( t ) or is_handle( t ) or is_vector( t ) );
+				return t and ( is_numeric( t ) or is_boolean( t ) or is_handle( t ) or
+				               is_vector( t ) );
 			};
 			for( auto const &param : f.params ) {
 				fail_if( param->is_mutable or not allowed( param->checked_type ),
-				         std::format( "{}: the parameter {} is a {}{}.  An LLVM intrinsic takes "
-				                      "numbers, Booleans, vectors and Handles",
-				                      describe, param->name, param->is_mutable ? "MUTABLE " : "",
-				                      type_name( param->checked_type ) ) );
+				         std::format(
+				           "{}: the parameter {} is a {}{}.  An LLVM intrinsic takes "
+				           "numbers, Booleans, vectors and Handles",
+				           describe,
+				           param->name,
+				           param->is_mutable ? "MUTABLE " : "",
+				           type_name( param->checked_type ) ) );
 			}
-			fail_if( f.checked_result_type and not allowed( f.checked_result_type ),
-			         std::format( "{} gives a {}.  An LLVM intrinsic gives a number, a Boolean, a "
-			                      "vector or a Handle",
-			                      describe, type_name( f.checked_result_type ) ) );
+			fail_if(
+			  f.checked_result_type and not allowed( f.checked_result_type ),
+			  std::format(
+			    "{} gives a {}.  An LLVM intrinsic gives a number, a Boolean, a "
+			    "vector or a Handle",
+			    describe,
+			    type_name( f.checked_result_type ) ) );
 			return;
 		}
 		if( name == "move_to_handle" ) {
-			fail_if( not ast::is_system( f.file ), describe + " is only for standard libraries" );
-			fail_if( f.params.size( ) != 2 or not is_handle( f.params[0]->checked_type ) or
+			fail_if( not ast::is_system( f.file ),
+			         describe + " is only for standard libraries" );
+			fail_if( f.params.size( ) != 2 or
+			           not is_handle( f.params[0]->checked_type ) or
 			           f.params[1]->is_mutable or f.checked_result_type,
 			         describe + " takes a Handle and a value" );
 			return;
 		}
 		if( name == "move_from_handle" ) {
-			fail_if( not ast::is_system( f.file ), describe + " is only for standard libraries" );
-			fail_if( f.params.size( ) != 1 or not is_handle( f.params[0]->checked_type ) or
+			fail_if( not ast::is_system( f.file ),
+			         describe + " is only for standard libraries" );
+			fail_if( f.params.size( ) != 1 or
+			           not is_handle( f.params[0]->checked_type ) or
 			           not f.checked_result_type,
-			         describe + " takes a type and a Handle, and gives a value of the type" );
+			         describe +
+			           " takes a type and a Handle, and gives a value of the type" );
 			return;
 		}
 		if( name == "global_slot" or name == "tls_slot" ) {
-			fail_if( not ast::is_system( f.file ), describe + " is only for standard libraries" );
-			fail_if( not f.params.empty( ) or not f.checked_result_type or not is_handle( f.checked_result_type ),
+			fail_if( not ast::is_system( f.file ),
+			         describe + " is only for standard libraries" );
+			fail_if( not f.params.empty( ) or not f.checked_result_type or
+			           not is_handle( f.checked_result_type ),
 			         describe + " takes nothing and gives a Handle" );
 			return;
 		}
 		if( name.starts_with( "atomic_" ) ) {
-			fail_if( not ast::is_system( f.file ), describe + " is only for standard libraries" );
+			fail_if( not ast::is_system( f.file ),
+			         describe + " is only for standard libraries" );
 			// The value's type is that of what is stored, or of the variable
 			auto const at = name.ends_with( "_at" );
-			auto const op = std::string_view( name ).substr( 7, name.size( ) - 7 - ( at ? 3 : 0 ) );
+			auto const op =
+			  std::string_view( name ).substr( 7, name.size( ) - 7 - ( at ? 3 : 0 ) );
 			auto const is_load = op == "load";
 			auto const is_exchange = op.starts_with( "compare_exchange" );
 			auto const is_fetch = op.starts_with( "fetch_" );
-			fail_if( not is_load and not is_exchange and not is_fetch and op != "store" and op != "exchange",
+			fail_if( not is_load and not is_exchange and not is_fetch and
+			           op != "store" and op != "exchange",
 			         describe + " is not an intrinsic" );
 			auto const count = is_load ? 2UL : is_exchange ? 5UL : 3UL;
-			fail_if( f.params.size( ) != count or ( at and not is_handle( f.params[0]->checked_type ) ) or
+			fail_if( f.params.size( ) != count or
+			           ( at and not is_handle( f.params[0]->checked_type ) ) or
 			           ( not at and not f.params[0]->is_mutable ),
 			         describe + " has another signature in the prelude" );
-			auto const value = is_load ? ( at ? f.checked_result_type : f.params[0]->checked_type )
-			                           : f.params[1]->checked_type;
-			auto const is_word = value and ( is_handle( value ) or ( is_integer( value ) and
-			                                                         get_type_info( value ).bits <= 64U ) );
+			auto const value =
+			  is_load ? ( at ? f.checked_result_type : f.params[0]->checked_type )
+			          : f.params[1]->checked_type;
+			auto const is_word =
+			  value and
+			  ( is_handle( value ) or
+			    ( is_integer( value ) and get_type_info( value ).bits <= 64U ) );
 			fail_if( not is_word or ( is_fetch and is_handle( value ) ),
-			         std::format( "{} needs an integer of up to 64 bits{}, not a {}", describe,
-			                      is_fetch ? "" : " or a Handle", type_name( value ) ) );
+			         std::format( "{} needs an integer of up to 64 bits{}, not a {}",
+			                      describe,
+			                      is_fetch ? "" : " or a Handle",
+			                      type_name( value ) ) );
 			fail_if( ( not at and f.params[0]->checked_type != value ) or
-			           ( is_exchange and
-			             ( not f.params[1]->is_mutable or f.params[2]->checked_type != value ) ),
+			           ( is_exchange and ( not f.params[1]->is_mutable or
+			                               f.params[2]->checked_type != value ) ),
 			         std::format( "{} needs values of one type", describe ) );
 			// Code generation reads an order by its place in its ENUM
 			auto const is_order = [&]( std::size_t n, std::string_view wanted ) {
 				return type_name( f.params[n]->checked_type ) == wanted;
 			};
 			auto const orders_fit =
-			  is_exchange ? is_order( 3, "__MemoryOrder" ) and is_order( 4, "__LoadOrder" )
-			              : is_order( count - 1,
-			                          is_load ? "__LoadOrder" : op == "store" ? "__StoreOrder" : "__MemoryOrder" );
-			fail_if( not orders_fit, describe + " has another signature in the prelude" );
+			  is_exchange
+			    ? is_order( 3, "__MemoryOrder" ) and is_order( 4, "__LoadOrder" )
+			    : is_order( count - 1,
+			                is_load         ? "__LoadOrder"
+			                : op == "store" ? "__StoreOrder"
+			                                : "__MemoryOrder" );
+			fail_if( not orders_fit,
+			         describe + " has another signature in the prelude" );
 			if( is_exchange ) {
-				fail_if( f.checked_result_type != prog.types.get( "Boolean" ), describe + " gives a Boolean" );
+				fail_if( f.checked_result_type != prog.types.get( "Boolean" ),
+				         describe + " gives a Boolean" );
 			} else if( op == "store" ) {
 				fail_if( f.checked_result_type, describe + " has no result" );
 			} else {
@@ -1103,43 +1478,64 @@ namespace daw::basically::check::detail {
 			return is_c_value( prog.types.element_of( t ) );
 		}
 		auto const *ci = class_of( t );
-		return ci and ( ci->decl->layout == ClassLayout::C or ci->decl->layout == ClassLayout::Union );
+		return ci and ( ci->decl->layout == ClassLayout::C or
+		                ci->decl->layout == ClassLayout::Union );
 	}
 	/// The function a C function pointer for a CFUNCTION parameter points
 	/// to: a C function that makes the callable, which holds nothing, and
 	/// calls it
 	ASTNodeStatementFunctionUser *
-	checker::callback_adapter( ASTNodeStatementFunctionUser const &f, ASTNodeStatementFunctionParam const &p ) {
-		auto const *signature = dynamic_cast<ASTNodeStatementFunctionUser const *>( p.callback.get( ) );
+	checker::callback_adapter( ASTNodeStatementFunctionUser const &f,
+	                           ASTNodeStatementFunctionParam const &p ) {
+		auto const *signature =
+		  dynamic_cast<ASTNodeStatementFunctionUser const *>( p.callback.get( ) );
 		fail_if( not signature, "Unexpected CFUNCTION" );
 		auto const t = p.checked_type;
 		auto const *ci = class_of( t );
-		fail_if( not ci or not has_call_operator( *ci ),
-		         std::format( "DECLARE FUNCTION {}: the CFUNCTION parameter {} needs a callable: a "
-		                      "FUNCTION's name, a lambda, or an object of a CLASS with OPERATOR (), not "
-		                      "a {}",
-		                      f.name, p.name, type_name( t ) ) );
-		auto const what = not ci->captures.empty( ) ? std::string( "captures variables" )
-		                  : not ci->members.empty( ) ? std::string( "has member variables" )
-		                  : ci->destructor           ? std::string( "has a destructor" )
-		                                             : std::string( );
+		fail_if(
+		  not ci or not has_call_operator( *ci ),
+		  std::format(
+		    "DECLARE FUNCTION {}: the CFUNCTION parameter {} needs a callable: a "
+		    "FUNCTION's name, a lambda, or an object of a CLASS with OPERATOR (), "
+		    "not "
+		    "a {}",
+		    f.name,
+		    p.name,
+		    type_name( t ) ) );
+		auto const what =
+		  not ci->captures.empty( )  ? std::string( "captures variables" )
+		  : not ci->members.empty( ) ? std::string( "has member variables" )
+		  : ci->destructor           ? std::string( "has a destructor" )
+		                             : std::string( );
 		fail_if( not what.empty( ),
-		         std::format( "DECLARE FUNCTION {}: the {} given for {} {}, so it cannot be a C function "
-		                      "pointer.  Only a callable that holds nothing can be, such as a lambda that "
+		         std::format( "DECLARE FUNCTION {}: the {} given for {} {}, so it "
+		                      "cannot be a C function "
+		                      "pointer.  Only a callable that holds nothing can "
+		                      "be, such as a lambda that "
 		                      "captures nothing or a FUNCTION's name",
-		                      f.name, type_name( t ), p.name, what ) );
+		                      f.name,
+		                      type_name( t ),
+		                      p.name,
+		                      what ) );
 		auto key = type_name( t ) + "(";
 		auto separator = std::string_view( );
 		for( auto const &sp : signature->params ) {
-			fail_if( not sp->type or sp->is_mutable or sp->is_pack or sp->default_value,
-			         std::format( "DECLARE FUNCTION {}: each parameter of the CFUNCTION {} needs a type, and "
+			fail_if( not sp->type or sp->is_mutable or sp->is_pack or
+			           sp->default_value,
+			         std::format( "DECLARE FUNCTION {}: each parameter of the "
+			                      "CFUNCTION {} needs a type, and "
 			                      "cannot be MUTABLE, a pack or have a default value",
-			                      f.name, p.name ) );
+			                      f.name,
+			                      p.name ) );
 			auto const st = resolve_type( *sp->type );
-			fail_if( not is_foreign_value( st ),
-			         std::format( "DECLARE FUNCTION {}: C cannot pass a {} to the CFUNCTION {}; its "
-			                      "parameters can be numbers, Boolean, Byte, Char8 and Handle",
-			                      f.name, type_name( st ), p.name ) );
+			fail_if(
+			  not is_foreign_value( st ),
+			  std::format(
+			    "DECLARE FUNCTION {}: C cannot pass a {} to the CFUNCTION {}; its "
+			    "parameters can be numbers, Boolean, Byte, Char8 and Handle",
+			    f.name,
+			    type_name( st ),
+			    p.name ) );
 			key += std::string( separator ) + type_name( st );
 			separator = ",";
 		}
@@ -1147,19 +1543,25 @@ namespace daw::basically::check::detail {
 		if( signature->result_type ) {
 			auto const rt = resolve_type( *signature->result_type );
 			fail_if( not is_foreign_value( rt ) and not is_enum( rt ),
-			         std::format( "DECLARE FUNCTION {}: the CFUNCTION {} cannot give C a {}; it can give "
+			         std::format( "DECLARE FUNCTION {}: the CFUNCTION {} cannot give "
+			                      "C a {}; it can give "
 			                      "numbers, Boolean, Byte, Char8 and Handle",
-			                      f.name, p.name, type_name( rt ) ) );
+			                      f.name,
+			                      p.name,
+			                      type_name( rt ) ) );
 			key += " as " + type_name( rt );
 		}
-		if( auto it = callback_adapters.find( key ); it != callback_adapters.end( ) ) {
+		if( auto it = callback_adapters.find( key );
+		    it != callback_adapters.end( ) ) {
 			return it->second;
 		}
 		// FUNCTION ( params ) {AS Type}
 		//   VAR $callable AS T
 		//   {RETURN} $callable( params )
-		auto adapter = daw::make_unique<ASTNodeStatementFunctionUser>( "cfunction for " + type_name( t ) );
-		auto const line = impl::error_location.line != 0 ? impl::error_location.line : f.line;
+		auto adapter = daw::make_unique<ASTNodeStatementFunctionUser>(
+		  "cfunction for " + type_name( t ) );
+		auto const line =
+		  impl::error_location.line != 0 ? impl::error_location.line : f.line;
 		adapter->line = line;
 		adapter->file = f.file;
 		// It is called by C, which is unsafe, and can be given Handles
@@ -1176,7 +1578,8 @@ namespace daw::basically::check::detail {
 		auto object_name = daw::make_unique<ASTNodeIdentifier>( "$callable" );
 		locate( object_name );
 		auto object = daw::make_unique<ASTNodeStatementVar>(
-		  std::move( object_name ), daw::make_unique<ASTNodeExpressionTypeName>( t->identifier, t->rank ) );
+		  std::move( object_name ),
+		  daw::make_unique<ASTNodeExpressionTypeName>( t->identifier, t->rank ) );
 		locate( object );
 		adapter->body->append( std::move( object ) );
 		auto args = daw::vector<ASTNodeExpressionPtr>( );
@@ -1185,7 +1588,8 @@ namespace daw::basically::check::detail {
 			locate( arg );
 			args.push_back( std::move( arg ) );
 		}
-		auto call = daw::make_unique<ASTNodeExpressionFunctionCall>( "$callable", std::move( args ) );
+		auto call = daw::make_unique<ASTNodeExpressionFunctionCall>(
+		  "$callable", std::move( args ) );
 		locate( call );
 		if( signature->result_type ) {
 			auto ret = daw::make_unique<ASTNodeStatementReturn>( std::move( call ) );
@@ -1208,18 +1612,20 @@ namespace daw::basically::check::detail {
 		if( auto it = task_adapters.find( t ); it != task_adapters.end( ) ) {
 			return it->second;
 		}
-		auto adapter = daw::make_unique<ASTNodeStatementFunctionUser>( "task of " + type_name( t ) );
+		auto adapter = daw::make_unique<ASTNodeStatementFunctionUser>(
+		  "task of " + type_name( t ) );
 		auto locate = [&]( auto &node ) {
 			node->line = impl::error_location.line;
 			node->file = impl::error_location.file;
 		};
 		locate( adapter );
 		auto param = daw::make_unique<ASTNodeStatementFunctionParam>( "$callable" );
-		param->type = daw::make_unique<ASTNodeExpressionTypeName>( t->identifier, t->rank );
+		param->type =
+		  daw::make_unique<ASTNodeExpressionTypeName>( t->identifier, t->rank );
 		locate( param );
 		adapter->params.push_back( std::move( param ) );
-		auto call = daw::make_unique<ASTNodeExpressionFunctionCall>( "$callable",
-		                                                             daw::vector<ASTNodeExpressionPtr>( ) );
+		auto call = daw::make_unique<ASTNodeExpressionFunctionCall>(
+		  "$callable", daw::vector<ASTNodeExpressionPtr>( ) );
 		locate( call );
 		auto ret = daw::make_unique<ASTNodeStatementReturn>( std::move( call ) );
 		locate( ret );
@@ -1241,44 +1647,62 @@ namespace daw::basically::check::detail {
 			auto const element =
 			  is_array( t ) or is_fixed_array( t ) ? prog.types.element_of( t ) : t;
 			auto const *ci = class_of( element );
-			auto const hint = t == prog.string_type ? std::string( ".  Use CString" )
-			                  : ci                  ? std::format( ".  CLASS {} needs LAYOUT C to have "
-			                                                       "the memory of a C struct",
-			                                                       ci->decl->name )
-			                  : is_enum( element )  ? std::string( ", which could give it a number that is "
-			                                                       "not one of its values.  Use the integer "
-			                                                       "type that holds it" )
-			                                        : std::string( );
+			auto const hint =
+			  t == prog.string_type ? std::string( ".  Use std.CString" )
+				: ci                  ? std::format(
+                                 ".  CLASS {} needs LAYOUT C to have "
+			                                            "the memory of a C struct",
+                                 ci->decl->name )
+			                  : is_enum( element )
+			                    ? std::string(
+			                        ", which could give it a number that is "
+			                        "not one of its values.  Use the integer "
+			                        "type that holds it" )
+			                    : std::string( );
 			// C only reads one that is not MUTABLE
 			bool const read_enum = is_enum( element ) and not p->is_mutable;
-			bool const c_string_view =
-			  t->identifier == "CStringView" and not p->is_mutable and not p->by_value;
-			fail_if( not p->is_c_string and not c_string_view and not is_c_value( element ) and not read_enum,
-			         std::format( "DECLARE FUNCTION {}: the parameter {} is a {}, which cannot "
-			                      "be passed to a LIB function{}",
-			                      f.name, p->name, type_name( t ), hint ) );
+			bool const c_string_view = t->identifier == "std.CStringView" and
+			                           not p->is_mutable and not p->by_value;
+			fail_if( not p->is_c_string and not c_string_view and
+			           not is_c_value( element ) and not read_enum,
+			         std::format(
+			           "DECLARE FUNCTION {}: the parameter {} is a {}, which cannot "
+			           "be passed to a LIB function{}",
+			           f.name,
+			           p->name,
+			           type_name( t ),
+			           hint ) );
 			fail_if( p->by_value and not ci,
-			         std::format( "DECLARE FUNCTION {}: BYVALUE applies to a LAYOUT C class, "
-			                      "not the {} {}",
-			                      f.name, type_name( t ), p->name ) );
+			         std::format(
+			           "DECLARE FUNCTION {}: BYVALUE applies to a LAYOUT C class, "
+			           "not the {} {}",
+			           f.name,
+			           type_name( t ),
+			           p->name ) );
 			fail_if( p->by_value and has_float_union( t ),
-			         std::format( "DECLARE FUNCTION {}: {} is a {}, and passing a LAYOUT UNION that has a "
+			         std::format( "DECLARE FUNCTION {}: {} is a {}, and passing a "
+			                      "LAYOUT UNION that has a "
 			                      "Float by value is not supported yet",
-			                      f.name, p->name, type_name( t ) ) );
+			                      f.name,
+			                      p->name,
+			                      type_name( t ) ) );
 		}
 		auto const result = f.checked_result_type;
 		for( auto const &p : f.params ) {
 			if( p->callback ) {
-				auto const where = foreign_call.contains( &f ) ? foreign_call.at( &f ) : impl::error_location;
+				auto const where = foreign_call.contains( &f ) ? foreign_call.at( &f )
+				                                               : impl::error_location;
 				auto const here = impl::location_scope( where.line, where.file );
 				p->callback_adapter = callback_adapter( f, *p );
 			}
 		}
-		auto const *origin = foreign_origin.contains( &f ) ? foreign_origin.at( &f ) : &f;
+		auto const *origin =
+		  foreign_origin.contains( &f ) ? foreign_origin.at( &f ) : &f;
 		auto &extra = declared_extras.at( origin );
 		auto const &length = extra.result_length;
 		auto const &free_name = extra.free_function;
-		auto find_param = [&]( std::string_view name ) -> ASTNodeStatementFunctionParam * {
+		auto find_param =
+		  [&]( std::string_view name ) -> ASTNodeStatementFunctionParam * {
 			for( auto const &p : f.params ) {
 				if( p->name == name ) {
 					return p.get( );
@@ -1289,24 +1713,32 @@ namespace daw::basically::check::detail {
 		f.foreign_lengths.clear( );
 		for( auto &hidden : extra.lengths ) {
 			auto const t = resolve_type( *hidden.type );
-			fail_if( not is_integer( t ),
-			         std::format( "DECLARE FUNCTION {}: the LENGTH parameter {} must be an "
-			                      "integer",
-			                      f.name, hidden.name ) );
+			fail_if(
+			  not is_integer( t ),
+			  std::format( "DECLARE FUNCTION {}: the LENGTH parameter {} must be an "
+			               "integer",
+			               f.name,
+			               hidden.name ) );
 			auto const *of = find_param( hidden.of );
-			fail_if( not of, std::format( "DECLARE FUNCTION {}: {} is the LENGTH of {}, which "
-			                              "is itself a LENGTH",
-			                              f.name, hidden.name, hidden.of ) );
+			fail_if(
+			  not of,
+			  std::format( "DECLARE FUNCTION {}: {} is the LENGTH of {}, which "
+			               "is itself a LENGTH",
+			               f.name,
+			               hidden.name,
+			               hidden.of ) );
 			f.foreign_lengths.push_back( { hidden.position, of, t } );
 		}
 		for( auto const &[name, capacity_name] : extra.capacities ) {
 			auto *p = find_param( name );
 			auto const *capacity = find_param( capacity_name );
-			fail_if( not capacity or not is_integer( capacity->checked_type ) or
-			           capacity->is_mutable,
-			         std::format( "DECLARE FUNCTION {}: CAPACITY {} must name a read-only "
-			                      "integer parameter",
-			                      f.name, capacity_name ) );
+			fail_if(
+			  not capacity or not is_integer( capacity->checked_type ) or
+			    capacity->is_mutable,
+			  std::format( "DECLARE FUNCTION {}: CAPACITY {} must name a read-only "
+			               "integer parameter",
+			               f.name,
+			               capacity_name ) );
 			p->capacity = capacity;
 		}
 		auto find_free = [&] {
@@ -1316,12 +1748,15 @@ namespace daw::basically::check::detail {
 				}
 			}
 			auto const *freer = f.foreign_free;
-			fail_if( not freer or freer->foreign_name.empty( ) or freer->params.size( ) != 1 or
+			fail_if( not freer or freer->foreign_name.empty( ) or
+			           freer->params.size( ) != 1 or
 			           not is_handle( freer->params[0]->checked_type ) or
 			           freer->params[0]->is_mutable,
-			         std::format( "DECLARE FUNCTION {}: FREE {} must name a LIB function that "
-			                      "takes one Handle",
-			                      f.name, free_name ) );
+			         std::format(
+			           "DECLARE FUNCTION {}: FREE {} must name a LIB function that "
+			           "takes one Handle",
+			           f.name,
+			           free_name ) );
 		};
 		if( f.foreign_c_string_result ) {
 			if( not free_name.empty( ) ) {
@@ -1331,23 +1766,30 @@ namespace daw::basically::check::detail {
 		}
 		if( result and is_array( result ) ) {
 			// C gives a pointer to the elements, which are copied into an array
-			fail_if( result->rank > 1,
-			         std::format( "DECLARE FUNCTION {}: a LIB function cannot give a {}, as C gives no "
-			                      "size for each dimension",
-			                      f.name, type_name( result ) ) );
-			fail_if( not is_c_value( prog.types.element_of( result ) ),
-			         std::format( "DECLARE FUNCTION {}: a LIB function cannot give a {}",
-			                      f.name, type_name( result ) ) );
+			fail_if(
+			  result->rank > 1,
+			  std::format(
+			    "DECLARE FUNCTION {}: a LIB function cannot give a {}, as C gives no "
+			    "size for each dimension",
+			    f.name,
+			    type_name( result ) ) );
+			fail_if(
+			  not is_c_value( prog.types.element_of( result ) ),
+			  std::format( "DECLARE FUNCTION {}: a LIB function cannot give a {}",
+			               f.name,
+			               type_name( result ) ) );
 			for( auto const &p : f.params ) {
 				if( p->name == length ) {
 					f.foreign_result_length = p.get( );
 				}
 			}
-			fail_if( not f.foreign_result_length or
-			           not is_integer( f.foreign_result_length->checked_type ),
-			         std::format( "DECLARE FUNCTION {}: LENGTH {} must name an integer "
-			                      "parameter",
-			                      f.name, length ) );
+			fail_if(
+			  not f.foreign_result_length or
+			    not is_integer( f.foreign_result_length->checked_type ),
+			  std::format( "DECLARE FUNCTION {}: LENGTH {} must name an integer "
+			               "parameter",
+			               f.name,
+			               length ) );
 			if( not free_name.empty( ) ) {
 				find_free( );
 			}
@@ -1355,13 +1797,18 @@ namespace daw::basically::check::detail {
 		}
 		// A LAYOUT C class is given by value, as a C struct.  C cannot give
 		// an array
-		fail_if( result and not is_enum( result ) and ( not is_c_value( result ) or is_fixed_array( result ) ),
-		         std::format( "DECLARE FUNCTION {}: a LIB function cannot give a {}", f.name,
-		                      type_name( result ) ) );
+		fail_if(
+		  result and not is_enum( result ) and
+		    ( not is_c_value( result ) or is_fixed_array( result ) ),
+		  std::format( "DECLARE FUNCTION {}: a LIB function cannot give a {}",
+		               f.name,
+		               type_name( result ) ) );
 		fail_if( result and has_float_union( result ),
-		         std::format( "DECLARE FUNCTION {}: it gives a {}, and a LAYOUT UNION that has a Float as "
+		         std::format( "DECLARE FUNCTION {}: it gives a {}, and a LAYOUT "
+		                      "UNION that has a Float as "
 		                      "a result is not supported yet",
-		                      f.name, type_name( result ) ) );
+		                      f.name,
+		                      type_name( result ) ) );
 	}
 	void checker::check_exports( ASTNodeBlock &root ) {
 		auto exported_type_set = std::set<TypePtr>( );
@@ -1380,7 +1827,8 @@ namespace daw::basically::check::detail {
 				return;
 			}
 			if( auto const *ci = class_of( t );
-			    ci and ( ci->decl->layout == ClassLayout::C or ci->decl->layout == ClassLayout::Union ) ) {
+			    ci and ( ci->decl->layout == ClassLayout::C or
+			             ci->decl->layout == ClassLayout::Union ) ) {
 				if( exported_type_set.contains( t ) ) {
 					return;
 				}
@@ -1409,30 +1857,41 @@ namespace daw::basically::check::detail {
 			}
 			return true;
 		};
-		auto seen_symbols = std::map<std::string, ASTNodeStatementFunctionUser const *>( );
+		auto seen_symbols =
+		  std::map<std::string, ASTNodeStatementFunctionUser const *>( );
 		for( auto &item : root.body ) {
-			if( auto *c = dynamic_cast<ASTNodeStatementClass *>( item.get( ) ); c and c->is_exported ) {
-				if( options->files->is_library( c->file ) or ast::is_system( c->file ) ) {
+			if( auto *c = dynamic_cast<ASTNodeStatementClass *>( item.get( ) );
+			    c and c->is_exported ) {
+				if( options->files->is_library( c->file ) or
+				    ast::is_system( c->file ) ) {
 					continue;
 				}
 				auto const here = impl::location_scope( c->line, c->file );
 				fail_if( not c->type_params.empty( ),
 				         std::format( "EXPORT CLASS {} cannot be generic", c->name ) );
-				fail_if( c->layout != ClassLayout::C and c->layout != ClassLayout::Union,
-				         std::format( "EXPORT CLASS {} must have LAYOUT C or LAYOUT UNION", c->name ) );
+				fail_if(
+				  c->layout != ClassLayout::C and c->layout != ClassLayout::Union,
+				  std::format( "EXPORT CLASS {} must have LAYOUT C or LAYOUT UNION",
+				               c->name ) );
 				add_exported_type( add_exported_type, prog.types.find( c->name, 0 ) );
-			} else if( auto *e = dynamic_cast<ASTNodeStatementEnum *>( item.get( ) ); e and e->is_exported ) {
-				if( options->files->is_library( e->file ) or ast::is_system( e->file ) ) {
+			} else if( auto *e = dynamic_cast<ASTNodeStatementEnum *>( item.get( ) );
+			           e and e->is_exported ) {
+				if( options->files->is_library( e->file ) or
+				    ast::is_system( e->file ) ) {
 					continue;
 				}
 				auto const here = impl::location_scope( e->line, e->file );
 				auto const t = prog.types.find( e->name, 0 );
 				fail_if( get_type_info( t ).bits > 64U,
-				         std::format( "EXPORT ENUM {}: underlying type {} is wider than 64 bits and cannot be exported to C",
-				                      e->name, e->underlying ) );
+				         std::format( "EXPORT ENUM {}: underlying type {} is wider "
+				                      "than 64 bits and cannot be exported to C",
+				                      e->name,
+				                      e->underlying ) );
 				add_exported_type( add_exported_type, t );
-			} else if( auto *k = dynamic_cast<ASTNodeStatementConst *>( item.get( ) ); k and k->is_exported ) {
-				if( options->files->is_library( k->file ) or ast::is_system( k->file ) ) {
+			} else if( auto *k = dynamic_cast<ASTNodeStatementConst *>( item.get( ) );
+			           k and k->is_exported ) {
+				if( options->files->is_library( k->file ) or
+				    ast::is_system( k->file ) ) {
 					continue;
 				}
 				auto const here = impl::location_scope( k->line, k->file );
@@ -1441,109 +1900,173 @@ namespace daw::basically::check::detail {
 				  t and ( ( is_foreign_value( t ) and not is_handle( t ) ) or
 				          ( is_enum( t ) and get_type_info( t ).bits <= 64U ) );
 				fail_if( not ok_scalar,
-				         std::format( "EXPORT CONST {}: only numbers (up to 64 bits), Booleans, Char8s, Bytes "
+				         std::format( "EXPORT CONST {}: only numbers (up to 64 bits), "
+				                      "Booleans, Char8s, Bytes "
 				                      "and ENUMs can be exported to C, not {}",
-				                      k->name, t ? type_name( t ) : std::string( "unknown" ) ) );
+				                      k->name,
+				                      t ? type_name( t ) : std::string( "unknown" ) ) );
 				if( is_enum( t ) ) {
 					add_exported_type( add_exported_type, t );
 				}
 				prog.exported_constants.push_back( k );
-			} else if( auto *f = dynamic_cast<ASTNodeStatementFunctionUser *>( item.get( ) ); f and f->is_exported ) {
-				if( options->files->is_library( f->file ) or ast::is_system( f->file ) ) {
+			} else if( auto *f =
+			             dynamic_cast<ASTNodeStatementFunctionUser *>( item.get( ) );
+			           f and f->is_exported ) {
+				if( options->files->is_library( f->file ) or
+				    ast::is_system( f->file ) ) {
 					continue;
 				}
 				auto const here = impl::location_scope( f->line, f->file );
-				fail_if( f->is_generic( ) or f->takes_types( ),
-				         std::format( "EXPORT FUNCTION {} cannot be generic", f->name ) );
+				fail_if(
+				  f->is_generic( ) or f->takes_types( ),
+				  std::format( "EXPORT FUNCTION {} cannot be generic", f->name ) );
 				fail_if( f->name == "Main", "Main cannot be EXPORTed" );
 				fail_if( prog.throws.contains( f ) and not prog.throws.at( f ).empty( ),
-				         std::format( "EXPORT FUNCTION {} can throw, and an error cannot pass through C.  "
+				         std::format( "EXPORT FUNCTION {} can throw, and an error "
+				                      "cannot pass through C.  "
 				                      "Catch its errors in the function",
 				                      f->name ) );
 				if( f->export_name.empty( ) ) {
 					f->export_name = f->name;
-					std::replace( f->export_name.begin( ), f->export_name.end( ), '.', '_' );
+					std::replace(
+					  f->export_name.begin( ), f->export_name.end( ), '.', '_' );
 				}
-				fail_if( not is_valid_c_ident( f->export_name ),
-				         std::format( "EXPORT FUNCTION {}: \"{}\" is not a valid C identifier",
-				                      f->name, f->export_name ) );
+				fail_if(
+				  not is_valid_c_ident( f->export_name ),
+				  std::format( "EXPORT FUNCTION {}: \"{}\" is not a valid C identifier",
+				               f->name,
+				               f->export_name ) );
 				fail_if( f->export_name == "main",
-				         std::format( "EXPORT FUNCTION {}: cannot export the C symbol \"main\"", f->name ) );
-				if( auto const it = seen_symbols.find( f->export_name ); it != seen_symbols.end( ) ) {
-					fail( std::format( "EXPORT FUNCTION {} and EXPORT FUNCTION {} both export the C symbol "
-					                   "\"{}\".  Give one of them a different C name with ALIAS \"...\"",
-					                   it->second->name, f->name, f->export_name ) );
+				         std::format(
+				           "EXPORT FUNCTION {}: cannot export the C symbol \"main\"",
+				           f->name ) );
+				if( auto const it = seen_symbols.find( f->export_name );
+				    it != seen_symbols.end( ) ) {
+					fail( std::format(
+					  "EXPORT FUNCTION {} and EXPORT FUNCTION {} both export the C "
+					  "symbol "
+					  "\"{}\".  Give one of them a different C name with ALIAS \"...\"",
+					  it->second->name,
+					  f->name,
+					  f->export_name ) );
 				}
 				seen_symbols[f->export_name] = f;
 				for( auto const &p : f->params ) {
 					auto const t = p->checked_type;
 					fail_if( not t or p->is_pack or p->is_const or p->is_type,
-					         std::format( "EXPORT FUNCTION {}: parameter {} must have a concrete C-compatible type",
-					                      f->name, p->name ) );
-					if( t->identifier == "CStringView" ) {
+					         std::format( "EXPORT FUNCTION {}: parameter {} must have a "
+					                      "concrete C-compatible type",
+					                      f->name,
+					                      p->name ) );
+					if( t->identifier == "std.CStringView" ) {
 						fail_if( p->is_mutable or p->by_value,
-						         std::format( "EXPORT FUNCTION {}: CStringView parameter {} cannot be MUTABLE or BYVALUE",
-						                      f->name, p->name ) );
+						  std::format( "EXPORT FUNCTION {}: std.CStringView parameter "
+							             "{} cannot be MUTABLE or BYVALUE",
+						                      f->name,
+						                      p->name ) );
 						continue;
 					}
 					if( auto const *vci = class_of( t );
-					    vci and vci->is_view and vci->is_contiguous_view and vci->viewed_type and
-					    is_array( vci->viewed_type ) and vci->viewed_type->rank == 1 ) {
+					    vci and vci->is_view and vci->is_contiguous_view and
+					    vci->viewed_type and is_array( vci->viewed_type ) and
+					    vci->viewed_type->rank == 1 ) {
 						fail_if( p->is_mutable or p->by_value,
-						         std::format( "EXPORT FUNCTION {}: view parameter {} cannot be MUTABLE or BYVALUE",
-						                      f->name, p->name ) );
+						         std::format( "EXPORT FUNCTION {}: view parameter {} "
+						                      "cannot be MUTABLE or BYVALUE",
+						                      f->name,
+						                      p->name ) );
 						auto const elem = vci->view_element_type;
-						bool const valid_enum = is_enum( elem ) and get_type_info( elem ).bits <= 64U;
+						bool const valid_enum =
+						  is_enum( elem ) and get_type_info( elem ).bits <= 64U;
 						fail_if( not is_c_value( elem ) and not valid_enum,
-						         std::format( "EXPORT FUNCTION {}: parameter {} views {}, which cannot be passed across the C ABI",
-						                      f->name, p->name, type_name( elem ) ) );
+						         std::format( "EXPORT FUNCTION {}: parameter {} views {}, "
+						                      "which cannot be passed across the C ABI",
+						                      f->name,
+						                      p->name,
+						                      type_name( elem ) ) );
 						add_exported_type( add_exported_type, elem );
 						continue;
 					}
 					fail_if( is_array( t ),
-					         std::format( "EXPORT FUNCTION {}: parameter {} is a dynamic array ({}), which cannot "
-					                      "be passed across the C ABI directly.  Use View( of {} ) or MutableView( of {} )",
-					                      f->name, p->name, type_name( t ), type_name( t ), type_name( t ) ) );
-					auto const element = is_fixed_array( t ) ? prog.types.element_of( t ) : t;
+					         std::format( "EXPORT FUNCTION {}: parameter {} is a dynamic "
+					                      "array ({}), which cannot "
+					                      "be passed across the C ABI directly.  Use "
+					                      "View( of {} ) or MutableView( of {} )",
+					                      f->name,
+					                      p->name,
+					                      type_name( t ),
+					                      type_name( t ),
+					                      type_name( t ) ) );
+					auto const element =
+					  is_fixed_array( t ) ? prog.types.element_of( t ) : t;
 					auto const *ci = class_of( element );
-					bool const valid_enum = is_enum( element ) and get_type_info( element ).bits <= 64U;
-					auto const hint = ci ? std::format( ".  CLASS {} needs LAYOUT C or LAYOUT UNION", ci->decl->name )
-					                     : std::string( );
-					fail_if( not is_c_value( element ) and not valid_enum,
-					         std::format( "EXPORT FUNCTION {}: parameter {} has type {}, which cannot be "
-					                      "passed across the C ABI{}",
-					                      f->name, p->name, type_name( t ), hint ) );
+					bool const valid_enum =
+					  is_enum( element ) and get_type_info( element ).bits <= 64U;
+					auto const hint =
+					  ci ? std::format( ".  CLASS {} needs LAYOUT C or LAYOUT UNION",
+					                    ci->decl->name )
+					     : std::string( );
+					fail_if(
+					  not is_c_value( element ) and not valid_enum,
+					  std::format(
+					    "EXPORT FUNCTION {}: parameter {} has type {}, which cannot be "
+					    "passed across the C ABI{}",
+					    f->name,
+					    p->name,
+					    type_name( t ),
+					    hint ) );
 					fail_if( p->by_value and not is_class( t ),
-					         std::format( "EXPORT FUNCTION {}: BYVALUE applies to a LAYOUT C or LAYOUT UNION class, "
+					         std::format( "EXPORT FUNCTION {}: BYVALUE applies to a "
+					                      "LAYOUT C or LAYOUT UNION class, "
 					                      "not the {} {}",
-					                      f->name, type_name( t ), p->name ) );
+					                      f->name,
+					                      type_name( t ),
+					                      p->name ) );
 					fail_if( p->by_value and has_float_union( t ),
-					         std::format( "EXPORT FUNCTION {}: {} is a {}, and passing a LAYOUT UNION that has a "
+					         std::format( "EXPORT FUNCTION {}: {} is a {}, and passing a "
+					                      "LAYOUT UNION that has a "
 					                      "Float by value is not supported yet",
-					                      f->name, p->name, type_name( t ) ) );
+					                      f->name,
+					                      p->name,
+					                      type_name( t ) ) );
 					fail_if( p->by_value and ci and not ci->copyable,
-					         std::format( "EXPORT FUNCTION {}: {} is a non-copyable class ({}) and cannot be "
+					         std::format( "EXPORT FUNCTION {}: {} is a non-copyable "
+					                      "class ({}) and cannot be "
 					                      "passed BYVALUE.  Pass it by pointer instead",
-					                      f->name, p->name, type_name( t ) ) );
-					fail_if( not p->is_mutable and p->is_owned and ci and not ci->copyable,
-					         std::format( "EXPORT FUNCTION {}: parameter {} is mutated or moved by the function, "
-					                      "but {} cannot be copied from C's const pointer",
-					                      f->name, p->name, type_name( t ) ) );
+					                      f->name,
+					                      p->name,
+					                      type_name( t ) ) );
+					fail_if(
+					  not p->is_mutable and p->is_owned and ci and not ci->copyable,
+					  std::format( "EXPORT FUNCTION {}: parameter {} is mutated or moved "
+					               "by the function, "
+					               "but {} cannot be copied from C's const pointer",
+					               f->name,
+					               p->name,
+					               type_name( t ) ) );
 					add_exported_type( add_exported_type, element );
 				}
 				if( auto const result = f->checked_result_type; result ) {
-					fail_if( is_array( result ) or is_fixed_array( result ),
-					         std::format( "EXPORT FUNCTION {}: cannot return an array ({}) to C",
-					                      f->name, type_name( result ) ) );
+					fail_if(
+					  is_array( result ) or is_fixed_array( result ),
+					  std::format( "EXPORT FUNCTION {}: cannot return an array ({}) to C",
+					               f->name,
+					               type_name( result ) ) );
 					auto const *ci = class_of( result );
-					bool const valid_enum = is_enum( result ) and get_type_info( result ).bits <= 64U;
-					auto const hint = ci ? std::format( ".  CLASS {} needs LAYOUT C or LAYOUT UNION", ci->decl->name )
-					                     : std::string( );
+					bool const valid_enum =
+					  is_enum( result ) and get_type_info( result ).bits <= 64U;
+					auto const hint =
+					  ci ? std::format( ".  CLASS {} needs LAYOUT C or LAYOUT UNION",
+					                    ci->decl->name )
+					     : std::string( );
 					fail_if( not is_c_value( result ) and not valid_enum,
 					         std::format( "EXPORT FUNCTION {}: cannot return {} to C{}",
-					                      f->name, type_name( result ), hint ) );
+					                      f->name,
+					                      type_name( result ),
+					                      hint ) );
 					fail_if( has_float_union( result ),
-					         std::format( "EXPORT FUNCTION {}: returning a LAYOUT UNION that has a Float by "
+					         std::format( "EXPORT FUNCTION {}: returning a LAYOUT UNION "
+					                      "that has a Float by "
 					                      "value is not supported yet",
 					                      f->name ) );
 					add_exported_type( add_exported_type, result );
@@ -1554,20 +2077,26 @@ namespace daw::basically::check::detail {
 	}
 	// Collects parameter references from any contract expression and enforces
 	// constructor-Pre self rules and direct no-mutation rules.
-	void checker::collect_contract_expr( std::vector<ASTNodeStatementFunctionParam const *> &parameters,
-	                            ASTNodeExpression const &e,
-	                            ASTNodeStatementFunctionUser const *scope_fn, bool allow_self,
-	                            std::vector<ASTNodeExpressionFunctionCall const *> *old_exprs,
-	                            ASTNodeStatementFunctionParam const *result_param,
-	                            bool inside_old) {
+	void checker::collect_contract_expr(
+	  std::vector<ASTNodeStatementFunctionParam const *> &parameters,
+	  ASTNodeExpression const &e, ASTNodeStatementFunctionUser const *scope_fn,
+	  bool allow_self,
+	  std::vector<ASTNodeExpressionFunctionCall const *> *old_exprs,
+	  ASTNodeStatementFunctionParam const *result_param, bool inside_old ) {
 		if( dynamic_cast<ASTNodeExpressionValue const *>( &e ) or
 		    dynamic_cast<ASTNodeExpressionValueEnum const *>( &e ) or
 		    dynamic_cast<ASTNodeExpressionConstantObject const *>( &e ) ) {
 			return;
 		}
-		if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( &e ); r ) {
+		if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( &e );
+		    r ) {
 			if( r->value ) {
-				collect_contract_expr( parameters, *r->value, scope_fn, allow_self, old_exprs, result_param,
+				collect_contract_expr( parameters,
+				                       *r->value,
+				                       scope_fn,
+				                       allow_self,
+				                       old_exprs,
+				                       result_param,
 				                       inside_old );
 			}
 			return;
@@ -1576,120 +2105,225 @@ namespace daw::basically::check::detail {
 			if( inside_old and result_param and id->declaration == result_param ) {
 				fail( "old( ) cannot read Result" );
 			}
-			if( auto const *p = dynamic_cast<ASTNodeStatementFunctionParam const *>( id->declaration ) ) {
+			if( auto const *p = dynamic_cast<ASTNodeStatementFunctionParam const *>(
+			      id->declaration ) ) {
 				if( not inside_old ) {
 					parameters.push_back( p );
 				}
 				return;
 			}
-			if( id->declaration == scope_fn or prog.member_of.contains( id->declaration ) ) {
-				fail_if( not allow_self,
-				         inside_old ? "old( ) in a constructor's Post cannot read self or its members"
-				                    : "A constructor's Pre cannot read self or its members" );
+			if( id->declaration == scope_fn or
+			    prog.member_of.contains( id->declaration ) ) {
+				fail_if(
+				  not allow_self,
+				  inside_old
+				    ? "old( ) in a constructor's Post cannot read self or its members"
+				    : "A constructor's Pre cannot read self or its members" );
 			}
 			return;
 		}
-		if( dynamic_cast<ASTNodeExpressionOperatorBuiltinAssignment const *>( &e ) ) {
+		if( dynamic_cast<ASTNodeExpressionOperatorBuiltinAssignment const *>(
+		      &e ) ) {
 			fail( "Pre and Post cannot mutate variables or parameters" );
 		}
-		if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ) ) {
-			collect_contract_expr( parameters, *b->expression, scope_fn, allow_self, old_exprs, result_param,
+		if( auto const *b =
+		      dynamic_cast<ASTNodeExpressionBracketed const *>( &e ) ) {
+			collect_contract_expr( parameters,
+			                       *b->expression,
+			                       scope_fn,
+			                       allow_self,
+			                       old_exprs,
+			                       result_param,
 			                       inside_old );
 			return;
 		}
-		if( auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e ) ) {
+		if( auto const *op =
+		      dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e ) ) {
 			if( op->left ) {
-				collect_contract_expr( parameters, *op->left, scope_fn, allow_self, old_exprs, result_param,
+				collect_contract_expr( parameters,
+				                       *op->left,
+				                       scope_fn,
+				                       allow_self,
+				                       old_exprs,
+				                       result_param,
 				                       inside_old );
 			}
-			collect_contract_expr( parameters, *op->right, scope_fn, allow_self, old_exprs, result_param,
+			collect_contract_expr( parameters,
+			                       *op->right,
+			                       scope_fn,
+			                       allow_self,
+			                       old_exprs,
+			                       result_param,
 			                       inside_old );
 			return;
 		}
 		if( auto const *c = dynamic_cast<ASTNodeExpressionConvert const *>( &e ) ) {
-			collect_contract_expr( parameters, *c->expression, scope_fn, allow_self, old_exprs, result_param,
+			collect_contract_expr( parameters,
+			                       *c->expression,
+			                       scope_fn,
+			                       allow_self,
+			                       old_exprs,
+			                       result_param,
 			                       inside_old );
 			return;
 		}
-		if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( &e ) ) {
-			collect_contract_expr( parameters, *m->object, scope_fn, allow_self, old_exprs, result_param,
+		if( auto const *m =
+		      dynamic_cast<ASTNodeExpressionMemberAccess const *>( &e ) ) {
+			collect_contract_expr( parameters,
+			                       *m->object,
+			                       scope_fn,
+			                       allow_self,
+			                       old_exprs,
+			                       result_param,
 			                       inside_old );
 			return;
 		}
-		if( auto const *m = dynamic_cast<ASTNodeExpressionMethodCall const *>( &e ) ) {
+		if( auto const *m =
+		      dynamic_cast<ASTNodeExpressionMethodCall const *>( &e ) ) {
 			if( m->object_call ) {
-				collect_contract_expr( parameters, *m->object_call, scope_fn, allow_self, old_exprs,
-				                       result_param, inside_old );
+				collect_contract_expr( parameters,
+				                       *m->object_call,
+				                       scope_fn,
+				                       allow_self,
+				                       old_exprs,
+				                       result_param,
+				                       inside_old );
 				return;
 			}
-			fail_if( m->array_method != ArrayMethod::None and changes_array( m->array_method ),
+			fail_if( m->array_method != ArrayMethod::None and
+			           changes_array( m->array_method ),
 			         "Pre and Post cannot mutate variables or parameters" );
-			collect_contract_expr( parameters, *m->object, scope_fn, allow_self, old_exprs, result_param,
+			collect_contract_expr( parameters,
+			                       *m->object,
+			                       scope_fn,
+			                       allow_self,
+			                       old_exprs,
+			                       result_param,
 			                       inside_old );
 			for( auto const &arg : m->params ) {
-				collect_contract_expr( parameters, *arg, scope_fn, allow_self, old_exprs, result_param,
+				collect_contract_expr( parameters,
+				                       *arg,
+				                       scope_fn,
+				                       allow_self,
+				                       old_exprs,
+				                       result_param,
 				                       inside_old );
 			}
 			return;
 		}
-		if( auto const *fc = dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e ) ) {
+		if( auto const *fc =
+		      dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e ) ) {
 			if( fc->is_contract_old ) {
 				if( old_exprs ) {
 					old_exprs->push_back( fc );
 				}
-				bool const old_allow_self = allow_self and not( scope_fn and scope_fn->is_constructor );
-				collect_contract_expr( parameters, *fc->params[0], scope_fn, old_allow_self, nullptr,
-				                       result_param, true );
+				bool const old_allow_self =
+				  allow_self and not( scope_fn and scope_fn->is_constructor );
+				collect_contract_expr( parameters,
+				                       *fc->params[0],
+				                       scope_fn,
+				                       old_allow_self,
+				                       nullptr,
+				                       result_param,
+				                       true );
 				return;
 			}
 			if( fc->object_call ) {
-				collect_contract_expr( parameters, *fc->object_call, scope_fn, allow_self, old_exprs,
-				                       result_param, inside_old );
+				collect_contract_expr( parameters,
+				                       *fc->object_call,
+				                       scope_fn,
+				                       allow_self,
+				                       old_exprs,
+				                       result_param,
+				                       inside_old );
 				return;
 			}
 			if( fc->target and fc->target->owner and not fc->constructs ) {
-				fail_if( not allow_self,
-				         inside_old ? "old( ) in a constructor's Post cannot read self or its members"
-				                    : "A constructor's Pre cannot read self or its members" );
+				fail_if(
+				  not allow_self,
+				  inside_old
+				    ? "old( ) in a constructor's Post cannot read self or its members"
+				    : "A constructor's Pre cannot read self or its members" );
 			}
 			for( auto const &arg : fc->params ) {
-				collect_contract_expr( parameters, *arg, scope_fn, allow_self, old_exprs, result_param,
+				collect_contract_expr( parameters,
+				                       *arg,
+				                       scope_fn,
+				                       allow_self,
+				                       old_exprs,
+				                       result_param,
 				                       inside_old );
 			}
 			return;
 		}
 		if( auto const *c = dynamic_cast<ASTNodeExpressionCall const *>( &e ) ) {
 			if( c->object_call ) {
-				collect_contract_expr( parameters, *c->object_call, scope_fn, allow_self, old_exprs,
-				                       result_param, inside_old );
+				collect_contract_expr( parameters,
+				                       *c->object_call,
+				                       scope_fn,
+				                       allow_self,
+				                       old_exprs,
+				                       result_param,
+				                       inside_old );
 				return;
 			}
-			collect_contract_expr( parameters, *c->callee, scope_fn, allow_self, old_exprs, result_param,
+			collect_contract_expr( parameters,
+			                       *c->callee,
+			                       scope_fn,
+			                       allow_self,
+			                       old_exprs,
+			                       result_param,
 			                       inside_old );
 			for( auto const &arg : c->params ) {
-				collect_contract_expr( parameters, *arg, scope_fn, allow_self, old_exprs, result_param,
+				collect_contract_expr( parameters,
+				                       *arg,
+				                       scope_fn,
+				                       allow_self,
+				                       old_exprs,
+				                       result_param,
 				                       inside_old );
 			}
 			return;
 		}
 		if( auto const *i = dynamic_cast<ASTNodeExpressionIndex const *>( &e ) ) {
-			collect_contract_expr( parameters, *i->target, scope_fn, allow_self, old_exprs, result_param,
+			collect_contract_expr( parameters,
+			                       *i->target,
+			                       scope_fn,
+			                       allow_self,
+			                       old_exprs,
+			                       result_param,
 			                       inside_old );
 			for( auto const &index : i->indices ) {
-				collect_contract_expr( parameters, *index, scope_fn, allow_self, old_exprs, result_param,
+				collect_contract_expr( parameters,
+				                       *index,
+				                       scope_fn,
+				                       allow_self,
+				                       old_exprs,
+				                       result_param,
 				                       inside_old );
 			}
 			return;
 		}
-		if( auto const *a = dynamic_cast<ASTNodeExpressionArrayLiteral const *>( &e ) ) {
+		if( auto const *a =
+		      dynamic_cast<ASTNodeExpressionArrayLiteral const *>( &e ) ) {
 			for( auto const &elem : a->elements ) {
-				collect_contract_expr( parameters, *elem, scope_fn, allow_self, old_exprs, result_param,
+				collect_contract_expr( parameters,
+				                       *elem,
+				                       scope_fn,
+				                       allow_self,
+				                       old_exprs,
+				                       result_param,
 				                       inside_old );
 			}
 			return;
 		}
 		if( auto const *t = dynamic_cast<ASTNodeExpressionIsType const *>( &e ) ) {
-			collect_contract_expr( parameters, *t->expression, scope_fn, allow_self, old_exprs, result_param,
+			collect_contract_expr( parameters,
+			                       *t->expression,
+			                       scope_fn,
+			                       allow_self,
+			                       old_exprs,
+			                       result_param,
 			                       inside_old );
 			return;
 		}
@@ -1697,8 +2331,13 @@ namespace daw::basically::check::detail {
 			if( auto const *lc = lambda_class_of( l->checked_type ); lc ) {
 				for( auto const &cap : lc->captures ) {
 					if( cap.source ) {
-						collect_contract_expr( parameters, *cap.source, scope_fn, allow_self, old_exprs,
-						                       result_param, inside_old );
+						collect_contract_expr( parameters,
+						                       *cap.source,
+						                       scope_fn,
+						                       allow_self,
+						                       old_exprs,
+						                       result_param,
+						                       inside_old );
 					}
 				}
 			}
@@ -1711,7 +2350,8 @@ namespace daw::basically::check::detail {
 	  ASTNodeStatementFunctionUser const &target, bool &uses_string_size,
 	  std::vector<ASTNodeStatementFunctionUser const *> &visiting ) {
 		if( target.is_unsafe or target.is_constructor or target.is_destructor or
-		    lambda_class_of( target ) or not target.foreign_name.empty( ) or not target.intrinsic.empty( ) or
+		    lambda_class_of( target ) or not target.foreign_name.empty( ) or
+		    not target.intrinsic.empty( ) or
 		    std::ranges::find( visiting, &target ) != visiting.end( ) ) {
 			return false;
 		}
@@ -1720,19 +2360,24 @@ namespace daw::basically::check::detail {
 			check_function( method );
 		}
 		if( states[&method] != CheckState::Done or not method.contracts.empty( ) or
-		    not method.checked_result_type or not method.body or method.body->body.size( ) != 1U ) {
+		    not method.checked_result_type or not method.body or
+		    method.body->body.size( ) != 1U ) {
 			return false;
 		}
-		if( std::ranges::any_of( method.params, []( auto const &p ) { return p->is_mutable; } ) ) {
+		if( std::ranges::any_of( method.params, []( auto const &p ) {
+			    return p->is_mutable;
+		    } ) ) {
 			return false;
 		}
-		auto const *ret = dynamic_cast<ASTNodeStatementReturn const *>( method.body->body[0].get( ) );
+		auto const *ret = dynamic_cast<ASTNodeStatementReturn const *>(
+		  method.body->body[0].get( ) );
 		if( not ret or not ret->expression or ret->gives_nothing ) {
 			return false;
 		}
 		visiting.push_back( &method );
 		bool inner_string_size = false;
-		bool const ok = is_assumable_contract_expr( *ret->expression, inner_string_size, &method, visiting );
+		bool const ok = is_assumable_contract_expr(
+		  *ret->expression, inner_string_size, &method, visiting );
 		visiting.pop_back( );
 		if( not ok ) {
 			return false;
@@ -1752,103 +2397,140 @@ namespace daw::basically::check::detail {
 		    dynamic_cast<ASTNodeExpressionConstantObject const *>( &e ) ) {
 			return true;
 		}
-		if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( &e ); r and r->value ) {
-			return is_assumable_contract_expr( *r->value, uses_string_size, scope_fn, visiting );
+		if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( &e );
+		    r and r->value ) {
+			return is_assumable_contract_expr(
+			  *r->value, uses_string_size, scope_fn, visiting );
 		}
 		if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &e ) ) {
-			return dynamic_cast<ASTNodeStatementFunctionParam const *>( id->declaration ) != nullptr or
-			       dynamic_cast<ASTNodeStatementConst const *>( id->declaration ) != nullptr or
-			       id->declaration == scope_fn or prog.member_of.contains( id->declaration );
+			return dynamic_cast<ASTNodeStatementFunctionParam const *>(
+			         id->declaration ) != nullptr or
+			       dynamic_cast<ASTNodeStatementConst const *>( id->declaration ) !=
+			         nullptr or
+			       id->declaration == scope_fn or
+			       prog.member_of.contains( id->declaration );
 		}
-		if( auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e ); op and not op->target ) {
-			if( op->left and
-			    not is_assumable_contract_expr( *op->left, uses_string_size, scope_fn, visiting ) ) {
+		if( auto const *op =
+		      dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e );
+		    op and not op->target ) {
+			if( op->left and not is_assumable_contract_expr(
+			                   *op->left, uses_string_size, scope_fn, visiting ) ) {
 				return false;
 			}
-			return is_assumable_contract_expr( *op->right, uses_string_size, scope_fn, visiting );
+			return is_assumable_contract_expr(
+			  *op->right, uses_string_size, scope_fn, visiting );
 		}
-		if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e ) ) {
-			return is_assumable_contract_expr( *b->expression, uses_string_size, scope_fn, visiting );
+		if( auto const *b =
+		      dynamic_cast<ASTNodeExpressionBracketed const *>( &e ) ) {
+			return is_assumable_contract_expr(
+			  *b->expression, uses_string_size, scope_fn, visiting );
 		}
 		if( auto const *c = dynamic_cast<ASTNodeExpressionConvert const *>( &e );
 		    c and not c->target and not c->constructor and not c->function and
-		    is_numeric( c->checked_type ) and is_numeric( c->expression->checked_type ) ) {
-			return is_assumable_contract_expr( *c->expression, uses_string_size, scope_fn, visiting );
+		    is_numeric( c->checked_type ) and
+		    is_numeric( c->expression->checked_type ) ) {
+			return is_assumable_contract_expr(
+			  *c->expression, uses_string_size, scope_fn, visiting );
 		}
-		if( auto const *m = dynamic_cast<ASTNodeExpressionMemberAccess const *>( &e ) ) {
-			return is_assumable_contract_expr( *m->object, uses_string_size, scope_fn, visiting );
+		if( auto const *m =
+		      dynamic_cast<ASTNodeExpressionMemberAccess const *>( &e ) ) {
+			return is_assumable_contract_expr(
+			  *m->object, uses_string_size, scope_fn, visiting );
 		}
 		if( auto const *m = dynamic_cast<ASTNodeExpressionMethodCall const *>( &e );
 		    m and ( m->array_method == ArrayMethod::Size or
-		            ( ( m->array_method == ArrayMethod::IsEmpty or m->array_method == ArrayMethod::Rank ) and
+		            ( ( m->array_method == ArrayMethod::IsEmpty or
+		                m->array_method == ArrayMethod::Rank ) and
 		              m->params.empty( ) ) ) ) {
-			if( not is_assumable_contract_expr( *m->object, uses_string_size, scope_fn, visiting ) ) {
+			if( not is_assumable_contract_expr(
+			      *m->object, uses_string_size, scope_fn, visiting ) ) {
 				return false;
 			}
 			for( auto const &arg : m->params ) {
-				if( not is_assumable_contract_expr( *arg, uses_string_size, scope_fn, visiting ) ) {
+				if( not is_assumable_contract_expr(
+				      *arg, uses_string_size, scope_fn, visiting ) ) {
 					return false;
 				}
 			}
 			return true;
 		}
 		if( auto const *m = dynamic_cast<ASTNodeExpressionMethodCall const *>( &e );
-		    m and m->object and m->object->checked_type == prog.string_type and m->method == "size" and m->params.empty( ) ) {
+		    m and m->object and m->object->checked_type == prog.string_type and
+		    m->method == "size" and m->params.empty( ) ) {
 			uses_string_size = true;
-			return is_assumable_contract_expr( *m->object, uses_string_size, scope_fn, visiting );
+			return is_assumable_contract_expr(
+			  *m->object, uses_string_size, scope_fn, visiting );
 		}
-		if( auto const *fc = dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e );
-		    fc and fc->target and fc->target->owner and fc->target->name == "size" and fc->params.empty( ) and
+		if( auto const *fc =
+		      dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e );
+		    fc and fc->target and fc->target->owner and
+		    fc->target->name == "size" and fc->params.empty( ) and
 		    fc->target->owner == class_of( prog.string_type )->decl ) {
 			uses_string_size = true;
 			return true;
 		}
-		if( auto const *fc = dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e );
+		if( auto const *fc =
+		      dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e );
 		    fc and fc->is_contract_old and fc->params.size( ) == 1U ) {
 			if( is_object( fc->checked_type ) ) {
 				return false;
 			}
 			bool old_string_size = false;
-			bool const ok = is_assumable_contract_expr( *fc->params[0], old_string_size, scope_fn, visiting );
+			bool const ok = is_assumable_contract_expr(
+			  *fc->params[0], old_string_size, scope_fn, visiting );
 			return ok and not old_string_size;
 		}
-		if( auto const *fc = dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e );
-		    fc and not fc->object_call and fc->target and fc->target->intrinsic == "has_boxed" and
-		    fc->params.size( ) == 1U ) {
-			return is_assumable_contract_expr( *fc->params[0], uses_string_size, scope_fn, visiting );
+		if( auto const *fc =
+		      dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e );
+		    fc and not fc->object_call and fc->target and
+		    fc->target->intrinsic == "has_boxed" and fc->params.size( ) == 1U ) {
+			return is_assumable_contract_expr(
+			  *fc->params[0], uses_string_size, scope_fn, visiting );
 		}
 		if( auto const *m = dynamic_cast<ASTNodeExpressionMethodCall const *>( &e );
 		    m and not m->object_call and m->target and
 		    check_contract_getter( *m->target, uses_string_size, visiting ) ) {
-			if( not is_assumable_contract_expr( *m->object, uses_string_size, scope_fn, visiting ) ) {
+			if( not is_assumable_contract_expr(
+			      *m->object, uses_string_size, scope_fn, visiting ) ) {
 				return false;
 			}
 			for( auto const &arg : m->params ) {
-				if( not is_assumable_contract_expr( *arg, uses_string_size, scope_fn, visiting ) ) {
+				if( not is_assumable_contract_expr(
+				      *arg, uses_string_size, scope_fn, visiting ) ) {
 					return false;
 				}
 			}
-			for( std::size_t n = m->params.size( ); n < m->target->params.size( ); ++n ) {
+			for( std::size_t n = m->params.size( ); n < m->target->params.size( );
+			     ++n ) {
 				if( m->target->params[n]->default_value and
-				    not is_assumable_contract_expr( *m->target->params[n]->default_value, uses_string_size,
-				                                    m->target, visiting ) ) {
+				    not is_assumable_contract_expr(
+				      *m->target->params[n]->default_value,
+				      uses_string_size,
+				      m->target,
+				      visiting ) ) {
 					return false;
 				}
 			}
 			return true;
 		}
-		if( auto const *fc = dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e );
+		if( auto const *fc =
+		      dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e );
 		    fc and not fc->object_call and not fc->constructs and fc->target and
 		    check_contract_getter( *fc->target, uses_string_size, visiting ) ) {
 			for( auto const &arg : fc->params ) {
-				if( not is_assumable_contract_expr( *arg, uses_string_size, scope_fn, visiting ) ) {
+				if( not is_assumable_contract_expr(
+				      *arg, uses_string_size, scope_fn, visiting ) ) {
 					return false;
 				}
 			}
-			for( std::size_t n = fc->params.size( ); n < fc->target->params.size( ); ++n ) {
+			for( std::size_t n = fc->params.size( ); n < fc->target->params.size( );
+			     ++n ) {
 				if( fc->target->params[n]->default_value and
-				    not is_assumable_contract_expr( *fc->target->params[n]->default_value, uses_string_size,
-				                                    fc->target, visiting ) ) {
+				    not is_assumable_contract_expr(
+				      *fc->target->params[n]->default_value,
+				      uses_string_size,
+				      fc->target,
+				      visiting ) ) {
 					return false;
 				}
 			}
@@ -1856,11 +2538,13 @@ namespace daw::basically::check::detail {
 		}
 		if( auto const *i = dynamic_cast<ASTNodeExpressionIndex const *>( &e );
 		    i and not i->getter and not i->created_element ) {
-			if( not is_assumable_contract_expr( *i->target, uses_string_size, scope_fn, visiting ) ) {
+			if( not is_assumable_contract_expr(
+			      *i->target, uses_string_size, scope_fn, visiting ) ) {
 				return false;
 			}
 			for( auto const &index : i->indices ) {
-				if( not is_assumable_contract_expr( *index, uses_string_size, scope_fn, visiting ) ) {
+				if( not is_assumable_contract_expr(
+				      *index, uses_string_size, scope_fn, visiting ) ) {
 					return false;
 				}
 			}
@@ -1868,14 +2552,19 @@ namespace daw::basically::check::detail {
 		}
 		return false;
 	}
-	void checker::check_contracts( ASTNodeStatementFunctionUser &f, bool post, bool is_invariant) {
+	void checker::check_contracts( ASTNodeStatementFunctionUser &f, bool post,
+	                               bool is_invariant ) {
 		for( auto &c : f.contracts ) {
 			if( c.post != post ) {
 				continue;
 			}
-			auto const here = impl::location_scope( c.condition->line, c.condition->file );
-			fail_if( not is_invariant and ( f.is_destructor or ( lambda_class_of( f ) and not f.is_macro ) ),
-			         "Contracts require a named function, method, constructor, operator or MACRO" );
+			auto const here =
+			  impl::location_scope( c.condition->line, c.condition->file );
+			fail_if(
+			  not is_invariant and
+			    ( f.is_destructor or ( lambda_class_of( f ) and not f.is_macro ) ),
+			  "Contracts require a named function, method, constructor, operator or "
+			  "MACRO" );
 			ctx->scopes.emplace_back( );
 			// Constant specializations rename the argument and put a CONST
 			// in the body. Contracts still refer to the actual argument.
@@ -1887,34 +2576,46 @@ namespace daw::basically::check::detail {
 			}
 			if( post and not is_invariant and f.checked_result_type ) {
 				if( not f.contract_result ) {
-					f.contract_result = daw::make_unique<ASTNodeStatementFunctionParam>( "Result" );
+					f.contract_result =
+					  daw::make_unique<ASTNodeStatementFunctionParam>( "Result" );
 					f.contract_result->checked_type = f.checked_result_type;
 				}
 				declare( f.contract_result->name, f.contract_result.get( ) );
 			}
-			bool const allow_self = is_invariant or not( f.is_constructor and not post );
+			bool const allow_self =
+			  is_invariant or not( f.is_constructor and not post );
 			auto const boolean = prog.types.get( "Boolean" );
 			bool const saved_clause = std::exchange( in_contract_clause, true );
-			bool const saved_post = std::exchange( in_contract_post, post and not is_invariant );
+			bool const saved_post =
+			  std::exchange( in_contract_post, post and not is_invariant );
 			bool const saved_old = std::exchange( in_contract_old, false );
 			fail_if( check_expr( *c.condition, boolean ) != boolean,
-			         is_invariant ? "Invariant requires a Boolean" : "Pre and Post require a Boolean" );
-			collect_contract_expr( c.parameters, *c.condition, &f, allow_self, &c.old_exprs,
+			         is_invariant ? "Invariant requires a Boolean"
+			                      : "Pre and Post require a Boolean" );
+			collect_contract_expr( c.parameters,
+			                       *c.condition,
+			                       &f,
+			                       allow_self,
+			                       &c.old_exprs,
 			                       f.contract_result.get( ) );
 			std::vector<ASTNodeStatementFunctionUser const *> visiting{ &f };
 			bool uses_string_size = false;
-			c.assumable = is_assumable_contract_expr( *c.condition, uses_string_size, &f, visiting );
+			c.assumable = is_assumable_contract_expr(
+			  *c.condition, uses_string_size, &f, visiting );
 			c.uses_string_size = c.assumable and uses_string_size;
 			if( c.message ) {
-				auto *literal = dynamic_cast<ASTNodeExpressionValueString *>( c.message.get( ) );
+				auto *literal =
+				  dynamic_cast<ASTNodeExpressionValueString *>( c.message.get( ) );
 				fail_if( not literal, "Pre and Post message must be a string literal" );
 				fail_if( c.message_args.size( ) > 3U,
 				         "Pre and Post message supports at most 3 integer arguments" );
-				auto const units = literal->escaped ? literal_units( literal->value ) : literal->value;
+				auto const units =
+				  literal->escaped ? literal_units( literal->value ) : literal->value;
 				std::size_t placeholders = 0;
 				std::string format;
 				for( std::size_t i = 0; i < units.size( ); ++i ) {
-					if( i + 1 < units.size( ) and units[i] == '{' and units[i + 1] == '}' ) {
+					if( i + 1 < units.size( ) and units[i] == '{' and
+					    units[i + 1] == '}' ) {
 						++placeholders;
 						format += "%lld";
 						++i;
@@ -1925,12 +2626,18 @@ namespace daw::basically::check::detail {
 					}
 				}
 				fail_if( placeholders != c.message_args.size( ),
-				         std::format( "Pre and Post message has {} placeholders for {} arguments",
-				                      placeholders, c.message_args.size( ) ) );
+				         std::format(
+				           "Pre and Post message has {} placeholders for {} arguments",
+				           placeholders,
+				           c.message_args.size( ) ) );
 				c.format = c.message_args.empty( ) ? units : std::move( format );
 				for( auto const &arg : c.message_args ) {
 					check_int64( *arg, "contract message argument" );
-					collect_contract_expr( c.message_parameters, *arg, &f, allow_self, &c.message_old_exprs,
+					collect_contract_expr( c.message_parameters,
+					                       *arg,
+					                       &f,
+					                       allow_self,
+					                       &c.message_old_exprs,
 					                       f.contract_result.get( ) );
 				}
 			}
@@ -1973,10 +2680,13 @@ namespace daw::basically::check::detail {
 		}
 		states[&f] = CheckState::InProgress;
 		// A body sees every CONST, also when it is checked for one of them
-		auto const saved_limit = std::exchange( early_limit, top_constants.size( ) );
+		auto const saved_limit =
+		  std::exchange( early_limit, top_constants.size( ) );
 		// Only the first time, as checking it again finds it already changed
 		if( not unchecked_functions.contains( &f ) and
-		    std::ranges::any_of( f.params, []( auto const &p ) { return p->is_const; } ) ) {
+		    std::ranges::any_of( f.params, []( auto const &p ) {
+			    return p->is_const;
+		    } ) ) {
 			unchecked_functions.emplace( &f, f.clone( ) );
 		}
 		auto context = function_context{

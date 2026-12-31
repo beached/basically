@@ -1,6 +1,6 @@
 ' EXPECT: exit 0
 ' OUTPUT: ctor Shape(0)
-' OUTPUT: ctor Shape(2) name:String=false,false size:Int64=false,true
+' OUTPUT: ctor Shape(2) name:std.String=false,false size:Int64=false,true
 ' OUTPUT: all 3
 ' OUTPUT: Scale(2) values:Int64[] mutable=true by:Int64 readonly=true -> none
 ' OUTPUT: Scale(1) by:Int64 -> Int64
@@ -63,7 +63,7 @@ function Main( ) as Int32
 	foreach c in std.refl.constructors( Shape )
 		std.io.print( "ctor {}({})", c.name, std.refl.parameter_count( c ) )
 		foreach p in std.refl.parameters( c )
-			std.io.print( " {}:{}={},{}", p.name, std.refl.typename( p ), std.refl.ismutable( p ),
+			std.io.print( " {}:{}={},{}", p.name, std.refl.typename( p ), std.refl.is_mutable( p ),
 			            std.refl.has_default( p ) )
 		next
 		std.io.println( )
@@ -79,10 +79,10 @@ function Main( ) as Int32
 		std.io.print( "{}({})", f.name, std.refl.parameter_count( f ) )
 		foreach p in std.refl.parameters( f )
 			std.io.print( " {}:{}", p.name, std.refl.typename( p ) )
-			if std.refl.ismutable( p ) then
+			if std.refl.is_mutable( p ) then
 				std.io.print( " mutable=true" )
 			endif
-			if std.refl.isreadonly( p ) then
+			if std.refl.is_readonly( p ) then
 				std.io.print( " readonly=true" )
 			endif
 		next
@@ -96,7 +96,7 @@ function Main( ) as Int32
 
 	foreach m in std.refl.member_functions( Shape )
 		foreach f in std.refl.overloads( m )
-			std.io.print( "{} private={}", f.name, std.refl.isprivate( f ) )
+			std.io.print( "{} private={}", f.name, std.refl.is_private( f ) )
 			foreach p in std.refl.parameters( f )
 				var argument as std.refl.typeof( p )
 				std.io.print( " {}:{}", p.name, std.refl.typename( argument ) )

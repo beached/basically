@@ -1,5 +1,5 @@
 ' EXPECT: trap
-' MESSAGE: trap_message_text_index.bas:6: index 9 out of range for size 3 in String.operator []
+' MESSAGE: trap_message_text_index.bas:6: index 9 out of range for size 3 in std.String.operator []
 ' An index of a String, which is in the library
 function Main( ) as Int32
 	var i = 9

@@ -2,7 +2,7 @@
 ' The unit after the last one of a Char8[] is always 0, and is not part of its
 ' size.  C's strlen looks for the 0, so it agrees with size( )
 declare function strlen lib "c" ( units as Char8[] ) as UInt64
-declare function TextLength lib "c" alias "strlen" ( text as CString ) as UInt64
+declare function TextLength lib "c" alias "strlen" ( text as std.CString ) as UInt64
 declare function memset lib "c" ( units as Char8[] mutable, value as Int32, count as UInt64 )
 
 unsafe function Good( units as Char8[], size as Int64 ) as Boolean

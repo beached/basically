@@ -82,7 +82,7 @@ function ThrowBig( n as Int64 )
 endfunction
 
 function ThrowSmall( )
-	throw ErrorType( "small" )
+	throw std.ErrorType( "small" )
 endfunction
 
 function ByType( )
@@ -161,7 +161,7 @@ function Leaving( )
 	finally
 		try
 			ThrowSmall( )
-		catch( e as ErrorType )
+		catch( e as std.ErrorType )
 			std.io.println( "  inner caught {}", e.message( ) )
 		endtry
 		try
@@ -192,7 +192,7 @@ function Mixed( big as Boolean )
 	try
 		try
 			Both( big )
-		catch( _ as ErrorType )
+		catch( _ as std.ErrorType )
 			std.io.println( "  small here" )
 		endtry
 	catch( e as Big )
@@ -235,7 +235,7 @@ function Shared( )
 	try
 		CatchesMedium( true )
 		CatchesMedium( false )
-	catch( _ as ErrorType )
+	catch( _ as std.ErrorType )
 		std.io.println( "  passed on small" )
 	endtry
 	try
@@ -266,7 +266,7 @@ function Down( n as Int64 ) as Int64
 			ThrowSmall( )
 		endif
 		below = Down( n - 1 )
-	catch( _ as ErrorType )
+	catch( _ as std.ErrorType )
 		below = -1
 	endtry
 	return (below + n) % 1000003

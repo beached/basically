@@ -5,7 +5,7 @@ class Counter
 	Invariant( n >= 0, "bad counter {}", n )
 
 	private function fail( )
-		throw ErrorType( "update failed" )
+		throw std.ErrorType( "update failed" )
 	endfunction
 
 	function update( )

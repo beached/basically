@@ -17,8 +17,9 @@ namespace daw::basically::ast {
 		integer_constant( compile::generate_code_state &state,
 		                  ASTNodeExpressionValueInteger const &literal ) {
 			auto const raw = literal.raw_value( );
-			std::uint64_t const words[] = { static_cast<std::uint64_t>( raw ),
-			                                static_cast<std::uint64_t>( raw >> 64U ) };
+			std::uint64_t const words[] = {
+			  static_cast<std::uint64_t>( raw ),
+			  static_cast<std::uint64_t>( raw >> 64U ) };
 			auto *type = state.llvm_type( literal.checked_type );
 			return llvm::ConstantInt::get(
 			  type, llvm::APInt( 128, words ).trunc( type->getIntegerBitWidth( ) ) );

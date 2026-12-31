@@ -32,7 +32,7 @@ endclass
 function Fail( kind as Int64 )
 	switch kind
 	case 1
-		throw ErrorType( "bad input" )
+		throw std.ErrorType( "bad input" )
 	case 2
 		throw 42i16
 	case 3
@@ -52,7 +52,7 @@ function Describe( kind as Int64 ) as String
 		return "Int16 first: " + e as String
 	catch( e )
 		switch e
-		case ErrorType
+		case std.ErrorType
 			return "error: " + e.message( )
 		case Failure
 			return "failure " + e.code as String
@@ -70,7 +70,7 @@ function Rethrow( kind as Int64 ) as String
 	try
 		try
 			Fail( kind )
-		catch( e as Any )
+		catch( e as std.Any )
 			if e is Failure then
 				std.io.println( "  rethrowing a Failure" )
 			endif

@@ -26,27 +26,35 @@ namespace daw::basically::ast {
 		ASTNodeBlockPtr true_block;
 		ASTNodeBlockPtr false_block{ };
 
-		explicit constexpr ASTNodeStatementWhen( ASTNodeExpressionPtr when_cond, ASTNodeBlockPtr when_true,
-		                                         ASTNodeBlockPtr when_false ) noexcept
+		explicit constexpr ASTNodeStatementWhen(
+		  ASTNodeExpressionPtr when_cond, ASTNodeBlockPtr when_true,
+		  ASTNodeBlockPtr when_false ) noexcept
 		  : condition( std::move( when_cond ) )
 		  , true_block( std::move( when_true ) )
 		  , false_block( std::move( when_false ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			if( false_block ) {
-				return std::format( R"({{"type":"when statement","condition":{},"if_true":{},"else":{}}})",
-				                    ast::to_json( condition ), ast::to_json( true_block ),
-				                    ast::to_json( false_block ) );
+				return std::format(
+				  R"({{"type":"when statement","condition":{},"if_true":{},"else":{}}})",
+				  ast::to_json( condition ),
+				  ast::to_json( true_block ),
+				  ast::to_json( false_block ) );
 			}
-			return std::format( R"({{"type":"when statement","condition":{},"if_true":{}}})", ast::to_json( condition ),
-			                    ast::to_json( true_block ) );
+			return std::format(
+			  R"({{"type":"when statement","condition":{},"if_true":{}}})",
+			  ast::to_json( condition ),
+			  ast::to_json( true_block ) );
 		}
 
-		[[nodiscard]] llvm::Value *generate_code( compile::generate_code_state &state ) const override;
+		[[nodiscard]] llvm::Value *
+		generate_code( compile::generate_code_state &state ) const override;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeStatementWhen>( clone_node( condition ), clone_node( true_block ),
-			                                               clone_node( false_block ) );
+			return daw::make_unique<ASTNodeStatementWhen>(
+			  clone_node( condition ),
+			  clone_node( true_block ),
+			  clone_node( false_block ) );
 		}
 	};
 } // namespace daw::basically::ast

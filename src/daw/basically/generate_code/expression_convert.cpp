@@ -14,7 +14,6 @@
 #include <format>
 #include <string>
 
-
 namespace daw::basically::ast {
 	namespace {
 		/// The message for a value that does not fit an integer type
@@ -23,22 +22,26 @@ namespace daw::basically::ast {
 			if( not is_signed and to.kind != check::TypeKind::UnsignedInteger ) {
 				return { };
 			}
-			return std::format( "value does not fit {}Int{}", is_signed ? "" : "U", to.bits );
+			return std::format(
+			  "value does not fit {}Int{}", is_signed ? "" : "U", to.bits );
 		}
 
 		/// Terminates the program unless an integer fits in the target type.  The
 		/// comparison is made one bit wider than both types, where every value of
 		/// either fits
-		void check_integer_range( compile::generate_code_state &state, llvm::Value *v,
-		                          check::type_info from, check::type_info to ) {
+		void check_integer_range( compile::generate_code_state &state,
+		                          llvm::Value *v, check::type_info from,
+		                          check::type_info to ) {
 			auto &b = state.builder;
 			bool const from_signed = from.kind == check::TypeKind::SignedInteger;
 			bool const to_signed = to.kind == check::TypeKind::SignedInteger;
 			auto const wide_bits = ( from.bits > to.bits ? from.bits : to.bits ) + 1U;
 			llvm::Type *wide_type = llvm::Type::getIntNTy( state.ctx, wide_bits );
-			if( auto *vector = llvm::dyn_cast<llvm::FixedVectorType>( v->getType( ) ); vector ) {
+			if( auto *vector = llvm::dyn_cast<llvm::FixedVectorType>( v->getType( ) );
+			    vector ) {
 				// Each lane is checked
-				wide_type = llvm::FixedVectorType::get( wide_type, vector->getNumElements( ) );
+				wide_type =
+				  llvm::FixedVectorType::get( wide_type, vector->getNumElements( ) );
 			}
 			auto *wide = b.CreateIntCast( v, wide_type, from_signed );
 			auto min = to_signed ? llvm::APInt::getSignedMinValue( to.bits )
@@ -49,8 +52,10 @@ namespace daw::basically::ast {
 			max = to_signed ? max.sext( wide_bits ) : max.zext( wide_bits );
 			auto *too_small =
 			  b.CreateICmpSLT( wide, llvm::ConstantInt::get( wide_type, min ) );
-			auto *too_big = b.CreateICmpSGT( wide, llvm::ConstantInt::get( wide_type, max ) );
-			state.trap_if( b.CreateOr( too_small, too_big ), "as.range", does_not_fit( to ) );
+			auto *too_big =
+			  b.CreateICmpSGT( wide, llvm::ConstantInt::get( wide_type, max ) );
+			state.trap_if(
+			  b.CreateOr( too_small, too_big ), "as.range", does_not_fit( to ) );
 		}
 
 		/// Terminates the program unless a floating point value, truncated, fits in
@@ -61,12 +66,15 @@ namespace daw::basically::ast {
 			auto *type = v->getType( );
 			bool const to_signed = to.kind == check::TypeKind::SignedInteger;
 			// Powers of two are exact in floating point, or infinite when too big
-			auto const limit = std::ldexp( 1.0, static_cast<int>( to_signed ? to.bits - 1U
-			                                                                 : to.bits ) );
-			auto *low = to_signed ? b.CreateFCmpOGE( v, llvm::ConstantFP::get( type, -limit ) )
-			                      : b.CreateFCmpOGT( v, llvm::ConstantFP::get( type, -1.0 ) );
+			auto const limit = std::ldexp(
+			  1.0, static_cast<int>( to_signed ? to.bits - 1U : to.bits ) );
+			auto *low =
+			  to_signed ? b.CreateFCmpOGE( v, llvm::ConstantFP::get( type, -limit ) )
+			            : b.CreateFCmpOGT( v, llvm::ConstantFP::get( type, -1.0 ) );
 			auto *high = b.CreateFCmpOLT( v, llvm::ConstantFP::get( type, limit ) );
-			state.trap_if( b.CreateNot( b.CreateAnd( low, high ) ), "as.range", does_not_fit( to ) );
+			state.trap_if( b.CreateNot( b.CreateAnd( low, high ) ),
+			               "as.range",
+			               does_not_fit( to ) );
 		}
 	} // namespace
 
@@ -97,7 +105,8 @@ namespace daw::basically::ast {
 			from = check::type_info{ from.element, from.bits };
 			to = check::type_info{ to.element, to.bits };
 		}
-		if( from.kind == check::TypeKind::Byte or to.kind == check::TypeKind::Byte ) {
+		if( from.kind == check::TypeKind::Byte or
+		    to.kind == check::TypeKind::Byte ) {
 			// Byte and the other 8 bit types have the same bits
 			return v;
 		}
@@ -105,7 +114,8 @@ namespace daw::basically::ast {
 		// is also a Unicode scalar value: at most 0x10FFFF, and not a surrogate
 		bool const to_code_point = to.kind == check::TypeKind::CodePoint;
 		for( auto *info : { &from, &to } ) {
-			if( info->kind == check::TypeKind::Char8 or info->kind == check::TypeKind::CodePoint ) {
+			if( info->kind == check::TypeKind::Char8 or
+			    info->kind == check::TypeKind::CodePoint ) {
 				info->kind = check::TypeKind::UnsignedInteger;
 			} else if( info->kind == check::TypeKind::Enum ) {
 				info->kind = info->element;
@@ -114,13 +124,15 @@ namespace daw::basically::ast {
 		if( check::is_enum( checked_type ) ) {
 			// Only the numbers it lists
 			check_integer_range( state, v, from, to );
-			auto *number = b.CreateIntCast( v, to_llvm, from.kind == check::TypeKind::SignedInteger );
+			auto *number = b.CreateIntCast(
+			  v, to_llvm, from.kind == check::TypeKind::SignedInteger );
 			state.require_enum_value( checked_type, number );
 			return number;
 		}
 		if( to_code_point ) {
 			check_integer_range( state, v, from, to );
-			auto *cp = b.CreateIntCast( v, to_llvm, from.kind == check::TypeKind::SignedInteger );
+			auto *cp = b.CreateIntCast(
+			  v, to_llvm, from.kind == check::TypeKind::SignedInteger );
 			state.require_scalar_value( cp );
 			return cp;
 		}
@@ -133,10 +145,12 @@ namespace daw::basically::ast {
 		}
 		if( from_float ) {
 			check_float_range( state, v, to );
-			return to_signed ? b.CreateFPToSI( v, to_llvm ) : b.CreateFPToUI( v, to_llvm );
+			return to_signed ? b.CreateFPToSI( v, to_llvm )
+			                 : b.CreateFPToUI( v, to_llvm );
 		}
 		if( to_float ) {
-			return from_signed ? b.CreateSIToFP( v, to_llvm ) : b.CreateUIToFP( v, to_llvm );
+			return from_signed ? b.CreateSIToFP( v, to_llvm )
+			                   : b.CreateUIToFP( v, to_llvm );
 		}
 		check_integer_range( state, v, from, to );
 		return b.CreateIntCast( v, to_llvm, from_signed );

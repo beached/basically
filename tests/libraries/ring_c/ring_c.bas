@@ -1,0 +1,2 @@
+namespace ring_c
+endnamespace

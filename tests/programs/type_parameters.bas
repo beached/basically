@@ -1,15 +1,15 @@
 ' EXPECT: exit 0
 ' OUTPUT: Int32 42, Float64 1.5
-' OUTPUT: String[] 2, Int32[const 4] 4
+' OUTPUT: std.String[] 2, Int32[const 4] 4
 ' OUTPUT: 0 0.0 [] 7
 ' OUTPUT: UInt8 255, UInt8 3
 ' OUTPUT: Int16: 1, Int16: a
-' OUTPUT: Point, one type, two types Int32 String
+' OUTPUT: Point, one type, two types Int32 std.String
 ' OUTPUT: 5 as Int8
 ' OUTPUT: Cell of 3 Int32, Cell of 4 Float64
 ' OUTPUT: lambda Int32 6
 ' OUTPUT: 3 UInt8
-' OUTPUT: String, Int64[]
+' OUTPUT: std.String, Int64[]
 ' T as Type const: a parameter that is a type.  It can be used in the later
 ' parameters, the result and the body, by other generic functions, member
 ' functions, constructors, overloads and lambdas

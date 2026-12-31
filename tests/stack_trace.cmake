@@ -26,7 +26,7 @@ endforeach()
 
 # Traces add no parameter to a function
 file( READ "${SOURCE_DIR}/normal.bas" source )
-foreach( type "ErrorType" "std.TracedError" )
+foreach( type "std.ErrorType" "std.TracedError" )
 	string( REPLACE "throw ERROR(" "throw ${type}(" this "${source}" )
 	file( WRITE "${WORK_DIR}/normal.bas" "${this}" )
 	execute_process( COMMAND "${COMPILER}" -O2 --emit-llvm normal.bas -o normal.ll
@@ -38,7 +38,7 @@ foreach( type "ErrorType" "std.TracedError" )
 	if( header STREQUAL "" )
 		message( FATAL_ERROR "There is no Slow in the IR" )
 	endif()
-	if( type STREQUAL "ErrorType" )
+	if( type STREQUAL "std.ErrorType" )
 		set( expected "${parameters}" )
 	elseif( NOT parameters STREQUAL expected )
 		message( FATAL_ERROR "A trace changed the parameters of Slow: ${header}" )

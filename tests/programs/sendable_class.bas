@@ -23,6 +23,6 @@ class Holder( of T ) unsafe sendable
 endclass
 
 function Main( ) as Int32
-	std.io.println( "{}{}", std.refl.sendable( Holder( of Int64 ) ), std.refl.sendable( Holder( of Raw ) ) )
+	std.io.println( "{}{}", std.refl.is_sendable( Holder( of Int64 ) ), std.refl.is_sendable( Holder( of Raw ) ) )
 	return 0
 endfunction

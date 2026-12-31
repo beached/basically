@@ -36,7 +36,7 @@ unsafe function __ListNode( of T )( value as T ) as Handle
 		std.compile_error( "A published list cannot hold a type that needs more than 16 bytes of alignment" )
 	endwhen
 	var node = __Malloc( 16 + std.refl.sizeof( T ) as UInt64 )
-	std.ensure( not is_null( node ), "Out of memory" )
+	std.ensure( not std.is_null( node ), "Out of memory" )
 	__MoveToHandle( __ListValue( node ), value )
 	return node
 endfunction

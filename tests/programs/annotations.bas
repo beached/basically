@@ -97,7 +97,7 @@ endclass
 function Serialize( value ) as String
 	if value is String then
 		return "\"" + value + "\""
-	elseif refl.isclass( refl.typeof( value ) ) then
+	elseif refl.is_class( refl.typeof( value ) ) then
 		var out = "{"
 		var first = true
 		foreach m in refl.members( refl.typeof( value ) )
@@ -115,7 +115,7 @@ function Serialize( value ) as String
 			out.append( "\"" + key + "\": " + Serialize( refl.member( value, m ) ) )
 		next
 		return out + "}"
-	elseif refl.isenum( refl.typeof( value ) ) then
+	elseif refl.is_enum( refl.typeof( value ) ) then
 		foreach e in refl.enumerators( refl.typeof( value ) )
 			if value = e.value then
 				if refl.has_annotation( e, Rename ) then
@@ -132,7 +132,7 @@ endfunction
 
 function Main( ) as Int32
 	std.io.println( "class_ann: {} {}", refl.has_annotation( User, RenameAll ), refl.annotation( User, RenameAll ).style )
-	std.io.println( "enum_ann: {} {} {}", refl.isenum( Color ), refl.has_annotation( Color, FlagsTag ), refl.isenum( User ) )
+	std.io.println( "enum_ann: {} {} {}", refl.is_enum( Color ), refl.has_annotation( Color, FlagsTag ), refl.is_enum( User ) )
 
 	var colors = "Color:"
 	foreach e in refl.enumerators( Color )

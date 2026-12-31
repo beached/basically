@@ -28,11 +28,12 @@ namespace daw::basically::compile {
 		}
 
 		/// The member variables of an error that are traces
-		[[nodiscard]] std::vector<ast::ASTNodeStatementVar const *> traces_in( generate_code_state const &state,
-		                                                                       check::TypePtr t ) {
+		[[nodiscard]] std::vector<ast::ASTNodeStatementVar const *>
+		traces_in( generate_code_state const &state, check::TypePtr t ) {
 			auto result = std::vector<ast::ASTNodeStatementVar const *>( );
 			// A VARIANT's payloads are not all there, so none is looked at
-			if( check::is_class( t ) and state.class_info( t ).decl->layout != ast::ClassLayout::Variant ) {
+			if( check::is_class( t ) and
+			    state.class_info( t ).decl->layout != ast::ClassLayout::Variant ) {
 				for( auto const *m : state.class_info( t ).members ) {
 					if( is_stack_trace( m->checked_type ) ) {
 						result.push_back( m );
@@ -42,25 +43,31 @@ namespace daw::basically::compile {
 			return result;
 		}
 
-		[[nodiscard]] bool has_trace( generate_code_state const &state, check::TypePtr t ) {
+		[[nodiscard]] bool has_trace( generate_code_state const &state,
+		                              check::TypePtr t ) {
 			return is_stack_trace( t ) or not traces_in( state, t ).empty( );
 		}
 	} // namespace
 
-	bool generate_code_state::can_throw_trace( ast::ASTNodeStatementFunctionUser const &f ) const {
+	bool generate_code_state::can_throw_trace(
+	  ast::ASTNodeStatementFunctionUser const &f ) const {
 		auto const it = prog->throws.find( &f );
 		return it != prog->throws.end( ) and
-		       std::any_of( it->second.begin( ), it->second.end( ),
-		                    [&]( check::TypePtr t ) { return has_trace( *this, t ); } );
+		       std::any_of(
+		         it->second.begin( ), it->second.end( ), [&]( check::TypePtr t ) {
+			         return has_trace( *this, t );
+		         } );
 	}
 
-	void generate_code_state::call_marker( char const *marker, std::vector<llvm::Value *> const &args ) {
+	void
+	generate_code_state::call_marker( char const *marker,
+	                                  std::vector<llvm::Value *> const &args ) {
 		auto types = std::vector<llvm::Type *>( );
 		for( auto const *arg : args ) {
 			types.push_back( arg->getType( ) );
 		}
-		auto callee =
-		  module->getOrInsertFunction( marker, llvm::FunctionType::get( builder.getVoidTy( ), types, false ) );
+		auto callee = module->getOrInsertFunction(
+		  marker, llvm::FunctionType::get( builder.getVoidTy( ), types, false ) );
 		auto *f = llvm::cast<llvm::Function>( callee.getCallee( ) );
 		// Kept, but in the way of nothing
 		f->setMemoryEffects( llvm::MemoryEffects::inaccessibleMemOnly( ) );
@@ -77,22 +84,29 @@ namespace daw::basically::compile {
 		}
 		auto const thrown = prog->throws.find( prog->main );
 		if( thrown == prog->throws.end( ) or
-		    ( t and std::find( thrown->second.begin( ), thrown->second.end( ), t ) == thrown->second.end( ) ) ) {
+		    ( t and
+		      std::find( thrown->second.begin( ), thrown->second.end( ), t ) ==
+		        thrown->second.end( ) ) ) {
 			return;
 		}
 		auto const &at = impl::error_location;
 		auto const file = static_cast<std::size_t>( at.file );
-		if( at.line == 0 or file >= source_paths.size( ) or ast::is_system( at.file ) ) {
+		if( at.line == 0 or file >= source_paths.size( ) or
+		    ast::is_system( at.file ) ) {
 			return;
 		}
-		call_marker( throw_marker, { text_constant( std::format( "{}:{}", source_paths[file], at.line ) ),
-		                             text_constant( t ? t->display_name( ) : std::string( ) ) } );
+		call_marker(
+		  throw_marker,
+		  { text_constant( std::format( "{}:{}", source_paths[file], at.line ) ),
+		    text_constant( t ? t->display_name( ) : std::string( ) ) } );
 	}
 
 	void generate_code_state::trace_error( llvm::Value *slot ) {
 		auto const &types = prog->thrown_types;
 		if( evaluating or
-		    std::none_of( types.begin( ), types.end( ), [&]( check::TypePtr t ) { return has_trace( *this, t ); } ) ) {
+		    std::none_of( types.begin( ), types.end( ), [&]( check::TypePtr t ) {
+			    return has_trace( *this, t );
+		    } ) ) {
 			return;
 		}
 		auto *here = known_place( nullptr );
@@ -106,19 +120,26 @@ namespace daw::basically::compile {
 			auto saved_location = builder.getCurrentDebugLocation( );
 			builder.SetCurrentDebugLocation( llvm::DebugLoc( ) );
 			auto *ptr = builder.getPtrTy( );
-			error_trace = llvm::Function::Create( llvm::FunctionType::get( builder.getVoidTy( ), { ptr, ptr }, false ),
-			                                      llvm::Function::InternalLinkage, "error.trace", module.get( ) );
+			error_trace = llvm::Function::Create(
+			  llvm::FunctionType::get( builder.getVoidTy( ), { ptr, ptr }, false ),
+			  llvm::Function::InternalLinkage,
+			  "error.trace",
+			  module.get( ) );
 			error_trace->addFnAttr( llvm::Attribute::NoInline );
 			error_trace->addFnAttr( llvm::Attribute::Cold );
-			builder.SetInsertPoint( llvm::BasicBlock::Create( ctx, "entry", error_trace ) );
+			builder.SetInsertPoint(
+			  llvm::BasicBlock::Create( ctx, "entry", error_trace ) );
 			auto *error = error_trace->getArg( 0 );
 			auto *place = error_trace->getArg( 1 );
 			auto *done = llvm::BasicBlock::Create( ctx, "done", error_trace );
-			auto *sw = builder.CreateSwitch( builder.CreateLoad( builder.getInt64Ty( ), error_tag( error ) ), done );
+			auto *sw = builder.CreateSwitch(
+			  builder.CreateLoad( builder.getInt64Ty( ), error_tag( error ) ), done );
 			auto add = [&]( check::TypePtr trace_type, llvm::Value *trace ) {
 				auto const &methods = class_info( trace_type ).methods;
-				auto const it = std::find_if( methods.begin( ), methods.end( ),
-				                              []( auto const *m ) { return m->name == "__Add"; } );
+				auto const it =
+				  std::find_if( methods.begin( ), methods.end( ), []( auto const *m ) {
+					  return m->name == "__Add";
+				  } );
 				daw_fail_if( it == methods.end( ), "std.StackTrace has no __Add" );
 				(void)call_with( **it, { place }, trace, nullptr );
 			};
@@ -145,7 +166,7 @@ namespace daw::basically::compile {
 			builder.SetCurrentDebugLocation( saved_location );
 		}
 		auto *call = builder.CreateCall( error_trace, { slot, here } );
-		// LLVM counts all of a function's code to choose whether to inline it.  This
+		// LLVM counts all of a function's code to choose whether to inline it. This
 		// only runs when something has failed, so it should not stop that
 		call->addFnAttr( llvm::Attribute::get( ctx, "call-inline-cost", "0" ) );
 	}

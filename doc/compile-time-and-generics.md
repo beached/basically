@@ -13,6 +13,12 @@
   - [Types Worked Out From Arguments](#types-worked-out-from-arguments)
 - [Static Reflection](#static-reflection)
   - [Annotations](#annotations)
+- [Customization Points](#customization-points)
+  - [Required and Default Members](#required-and-default-members)
+  - [`where` on a Point's Function](#where-on-a-points-function)
+  - [Which Block Is Used](#which-block-is-used)
+  - [Alternative Blocks](#alternative-blocks)
+  - [Member Lines and Annotations](#member-lines-and-annotations)
 
 ---
 
@@ -76,7 +82,7 @@ class Buffer( of T, N as Int64 const )
 endclass
 
 function Describe( value ) as String
-	when std.refl.isclass( std.refl.typeof( value ) ) then
+	when std.refl.is_class( std.refl.typeof( value ) ) then
 		var kind = "class"
 	elsewhen std.refl.typeof( value ) is Int64 then
 		var kind = "int"
@@ -116,7 +122,7 @@ const table = std.compile.read_file( Int64[], "tables/lut.bin", std.Endian.littl
 function Read( T as Type const, text as String ) as T
 	var value as T
 	if not std.numeric.from_chars( text, value ).ok( ) then
-		throw ErrorType( "Not a " + std.refl.typename( T ), 1 )
+		throw std.ErrorType( "Not a " + std.refl.typename( T ), 1 )
 	endif
 	return value
 endfunction
@@ -133,7 +139,7 @@ endfunction
 * A function that takes only types and returns a `Boolean` is a predicate, a question about types.  When types alone decide its answer, through `std.refl` queries, `is`, `not`, `and`, `or`, `if` and other predicates, an `if` on a call of it is decided when compiling too, and the branch not taken is not checked.  Otherwise it runs like any other function
 ```basic
 function IsOrdered( T as Type const ) as Boolean
-	return std.refl.valid( std.refl.value( T ) < std.refl.value( T ) )
+	return std.refl.is_valid( std.refl.value( T ) < std.refl.value( T ) )
 endfunction
 ```
 
@@ -141,7 +147,7 @@ endfunction
 `where condition` at the end of a function's declaration says what has to be true of a call's types for the function to be chosen.  The condition is any `Boolean` that can be worked out while compiling, usually a predicate:
 ```basic
 function IsOrdered( T as Type const ) as Boolean
-	return std.refl.valid( std.refl.value( T ) < std.refl.value( T ) )
+	return std.refl.is_valid( std.refl.value( T ) < std.refl.value( T ) )
 endfunction
 
 function Largest( T as Type const, a as T, b as T ) as T where IsOrdered( T )
@@ -166,12 +172,13 @@ function Main( ) as Int32
 	return 0
 endfunction
 ```
-* A function whose condition is `false` is not one the call can choose.  When no function is left, it is a compile error that says which part of the condition is false, and why when that is a `std.refl.valid`
+
+* A function whose condition is `false` is not one the call can choose. When no function is left, it is a compile error that says which part of the condition is false, and why when that is a `std.refl.is_valid`
 * When two functions match the arguments equally well, one with a `where` is chosen over one without.  Two with a `where` are ambiguous, however their conditions are related; add `and not` to one of them
 * Functions, member functions, constructors and operators can have one.  `Main`, destructors, copy constructors, constructors that take no arguments, `operator as`, `operator []`, `operator []=`, lambdas and `declare` cannot
-* The condition can use the parameters only in `std.refl.typeof`, `std.refl.valid` and `is`, as they have no values yet
+* The condition can use the parameters only in `std.refl.typeof`, `std.refl.is_valid` and `is`, as they have no values yet
 * It is about the call only.  What the function's body needs beyond it is an error in the body, as in any generic function
-* A condition that depends on itself, such as one that asks whether the function can be called with the same types, is a compile error, even in `std.refl.valid`
+* A condition that depends on itself, such as one that asks whether the function can be called with the same types, is a compile error, even in `std.refl.is_valid`
 * A function without type parameters or untyped parameters whose condition is `false`, e.g. `where std.target.os = "linux"` on another system, is not checked
 * A signature can need something of a type without a `where`.  When a parameter's type or the result's uses `T.Name`, such as `function Zero( T as Type const ) as T.Element`, the function is only one the call can choose when `T` has a `Name`, an [`alias`](classes-and-modules.md#aliases-in-classes) or a type it was given.  When no function is left, the error says what `T` does not have
   * Only that takes the function out.  Anything else wrong in a signature, such as a misspelled type, is an error, and so is a `T.Name` that only the body uses
@@ -209,7 +216,7 @@ endfunction
 * Each set of types makes its own class, with no conversions between them
 * Constructors and the destructor use the name alone, `function Stack( )` and `function ~Stack( )`.  Everywhere else in the class its own type needs its types too, e.g. `var children as Node( of T )[]`
 * A member function is only checked when it is used, so a class can have ones that only work for some types.  Errors in one say which types the class was made for, and where that was first used.  A generic class that is never used is only parsed
-* `class Sorted( of T ) where IsOrdered( T )` says what has to be true of the types.  Unlike a function's, a `false` one is a compile error, except in `std.refl.valid`, as there is no other class to choose.  Its member functions can have a `where` about `T` as well, and then exist only for the types it is `true` for
+* `class Sorted( of T ) where IsOrdered( T )` says what has to be true of the types. Unlike a function's, a `false` one is a compile error, except in `std.refl.is_valid`, as there is no other class to choose. Its member functions can have a `where` about `T` as well, and then exist only for the types it is `true` for
 * A class can also be given numbers, which are always `Int64`:
   ```basic
   class Matrix( of T, Rows as Int64 const, Columns as Int64 const )
@@ -268,60 +275,60 @@ endfunction
   * The short circuiting `and` and `or` do not check an operand they never reach.  `and_nss` and `or_nss` evaluate both operands, so both are checked
   * The parts of a condition that type information does not decide still run: in `Count( ) and x is Float64`, `Count( )` is called
 * The reflection queries are in `std.refl`.  `alias refl = std.refl` shortens them to `refl.typeof( x )`
-* A query about a type takes a type, such as `Int32[]` or `std.refl.typeof( x )`.  `typename` and `hasmember` take a value or a type
+* A query about a type takes a type, such as `Int32[]` or `std.refl.typeof( x )`.  `typename` and `has_member` take a value or a type
 
-| Query | Description |
-|-------|-------------|
-| `std.refl.typeof( x )` | The type of `x`, used where a type is written: `var y as std.refl.typeof( x )`, `alias T = std.refl.typeof( x )`, `std.refl.typeof( x )[]` or a `case`.  `x` is not evaluated |
-| `std.refl.typename( x )` | The name of the type of `x`, as a `String` constant, such as `"Int32[]"` or `"std.simd.Float32x4"` |
-| `std.refl.hasmember( x, "name" )` | A `Boolean` constant: `true` if the type of `x` has a member variable or member function called `name`, or is a dynamic array, integer, or integer vector with that method (does not match fixed-array methods) |
-| `std.refl.members( T )` | The member variables of a class `T`, in declaration order, for use in `foreach` (`private` members only inside `T`) |
-| `std.refl.all_members( T )` | All member variables of a class `T` (including `private` members), in declaration order, for use in `foreach`.  `std.refl.member( value, m )` on an item from `all_members` can read and write `private` members |
-| `std.refl.member_functions( T )` | The names of the member functions of a class `T`, each once, for use in `foreach` (`private` functions only inside `T`) |
-| `std.refl.all_member_functions( T )` | The names of all member functions of a class `T` (including `private` functions), each once, for use in `foreach` |
-| `std.refl.constructors( T )` | The constructors a class `T` declares, in declaration order, for use in `foreach` (`private` ones only inside `T`).  `std.refl.all_constructors( T )` has the `private` ones too |
-| `std.refl.overloads( f )` | Each `function` named `f`, such as `Parse` or `app.Area`, or each member function of an item `m` from `std.refl.member_functions`, for use in `foreach` |
-| `std.refl.parameters( c )` | The parameters of a function `c` from `std.refl.constructors` or `std.refl.overloads`, in order, for use in `foreach`.  `std.refl.parameter_count( c )` is how many there are |
-| `std.refl.has_result( c )`, `std.refl.result_type( c )` | Whether the function `c` has a result, and its type, used where a type is written |
-| `std.refl.has_type( p )`, `std.refl.ismutable( p )`, `std.refl.has_default( p )` | `Boolean` constants about a parameter `p`: whether it has a type, which a generic one does not, is `mutable`, and has a default value |
-| `std.refl.member( value, m )` | In a `foreach` over `std.refl.members` or `std.refl.all_members`, the member of `value` that `m` stands for.  It can be read, assigned to and passed as `mutable` |
-| `std.refl.member_count( T )` | The number of visible member variables of a class or `layout union` `T`, as an `Int64` constant (respecting `private` visibility like `std.refl.members`) |
-| `std.refl.all_member_count( T )` | The total number of member variables of a class or `layout union` `T` (including `private` members), as an `Int64` constant |
-| `std.refl.enumerators( E )` | The values of an `enum` `E`, in declaration order, for use in `foreach`.  In each copy, `e.name` is the enumerator's name as a `String` constant, `e.value` is its `E` constant value, and `e.index` is its 0-based `Int64` constant index |
-| `std.refl.underlying_type( E )` | The underlying integer type of an `enum` `E`, used where a type is written |
-| `std.refl.annotations( target )`, `std.refl.annotations( target, T )` | The `@` annotations on a class, enum, reflected member, reflected member function, or reflected enumerator, in declaration order, for use in `foreach`.  With a second type argument `T`, yields only annotations of type `T` |
-| `std.refl.has_annotation( target, T )` | A `Boolean` constant: `true` if `target` has at least one annotation of type `T` |
-| `std.refl.annotation( target, T )` | The single annotation value of type `T` on `target` (compile error if absent or if more than one exists) |
-| `std.refl.elementtype( T )` | The element type of an array type, used where a type is written |
-| `std.refl.rank( T )` | The number of dimensions of an array type, as an `Int64` constant |
-| `std.refl.extent( T )`, `std.refl.extent( T, dim )` | The compile-time size of dimension `dim` (default `0`) of a fixed array type `T`, as an `Int64` constant |
-| `std.refl.isfixedarray( T )` | A `Boolean` constant: `true` if `T` is a fixed array type |
-| `std.refl.bits( T )` | How many bits a number, `Boolean`, `Byte`, `Char8`, `CodePoint`, `Handle`, or `enum` type has, as an `Int64` constant |
-| `std.refl.sizeof( T )`, `std.refl.sizeof( x )` | The target ABI allocation size of `T` (or of `x`'s type) in bytes, as an `Int64` constant |
-| `std.refl.alignof( T )`, `std.refl.alignof( x )` | The guaranteed alignment in bytes as an `Int64`. For a type, this is its target ABI alignment. For a local with `align(N)`, it is the local's declared alignment. A dynamic array type gives its element type's ABI alignment, and a dynamic array value queries its buffer at runtime. |
-| `std.refl.isclass( T )` | A `Boolean` constant: `true` if `T` is a non-union class |
-| `std.refl.isunion( T )` | A `Boolean` constant: `true` if `T` is a `layout union` class |
-| `std.refl.isenum( T )` | A `Boolean` constant: `true` if `T` is an `enum` |
-| `std.refl.isvariant( T )` | A `Boolean` constant: `true` if `T` is a [`variant`](language.md#variants), for which `isclass` is `false` |
-| `std.refl.alternative_count( V )` | The number of alternatives of a `variant` `V` |
-| `std.refl.alternatives( V )` | The alternatives of a `variant` `V`, in declaration order, for use in `foreach`.  In each copy, `alt.name` and `alt.index` are constants, `std.refl.typeof( alt )` and `std.refl.typename( alt )` are of its payload's type, and `std.refl.annotations( alt )` are its annotations |
-| `std.refl.has_payload( alt )` | A `Boolean` constant: whether the alternative has a payload.  Guard what needs one with `if std.refl.has_payload( alt ) then` |
-| `std.refl.is_alternative( v, alt )` | Whether `v` holds that alternative |
-| `std.refl.payload( v, alt )` | The payload, to read or change.  It is a precondition violation when `v` holds another alternative |
-| `std.refl.make_alternative( V, alt )`, `std.refl.make_alternative( V, alt, value )` | A `V` holding that alternative |
-| `std.refl.is_instantiation_of( T, Generic )` | A `Boolean` constant: `true` if `T` is an instantiation of the generic class `Generic` (e.g. `Optional`, `std.HashMap`) |
-| `std.refl.isreadonly( x )` | A `Boolean` constant: `true` if `x` (a variable, member, constant, expression, `Main`'s `args`, or a reflected member `m` from `std.refl.members` / `std.refl.all_members`) is read-only.  `x` is not evaluated |
-| `std.refl.isprivate( m )` | A `Boolean` constant: `true` if a reflected member `m` (from `std.refl.members` or `std.refl.all_members`) is `private` |
-| `std.refl.copyable( T )` | A `Boolean` constant: `true` if a `T` can be copied, and not only moved.  `std.refl.valid` does not know this, as whether a use is a copy or a move is decided later |
-| `std.refl.sendable( T )` | A `Boolean` constant: `true` if a `T` can be given to another thread, as nothing it holds can be shared with what stays.  A `Handle` cannot, nor a class with a copy constructor, whose copies can refer to the same thing, nor anything that holds one.  A class that holds a `Handle` and can only be moved is its only owner, so it can.  A class with a copy constructor can say that its copies are safe to use in several threads, see [Sendable Classes](tasks.md#sendable-classes) |
-| `std.refl.valid( expression )` | A `Boolean` constant: `true` if the expression checks, including the generic functions it calls, for these types.  It is not evaluated |
-| `std.refl.value( T )` | Stands for a value of type `T`, without making one, so `T` does not need a constructor that takes no arguments.  It can only be used in what `std.refl.valid` or `std.refl.typeof` asks about, e.g. `std.refl.valid( std.refl.value( T ).Length( ) )` |
-| `std.refl.evaluate( expression )` | The expression's value, worked out while compiling (see [Compile-Time Evaluation](#compile-time-evaluation)) |
-| `std.refl.can_evaluate( expression )` | A `Boolean` constant: `true` if the expression's value can be worked out while compiling |
-| `x is T` | `true` if `x` is of type `T`.  `x` can also be a type, such as a `Type` parameter.  When `x` is an `Any`, inside the `if` branch `x` has type `T` |
+| Query                                                                               | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+|-------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `std.refl.typeof( x )`                                                              | The type of `x`, used where a type is written: `var y as std.refl.typeof( x )`, `alias T = std.refl.typeof( x )`, `std.refl.typeof( x )[]` or a `case`.  `x` is not evaluated                                                                                                                                                                                                                                                                                                              |
+| `std.refl.typename( x )`                                                            | The name of the type of `x`, as a `String` constant, such as `"Int32[]"` or `"std.simd.Float32x4"`                                                                                                                                                                                                                                                                                                                                                                                         |
+| `std.refl.has_member( x, "name" )`                                                  | A `Boolean` constant: `true` if the type of `x` has a member variable or member function called `name`, or is a dynamic array, integer, or integer vector with that method (does not match fixed-array methods)                                                                                                                                                                                                                                                                            |
+| `std.refl.members( T )`                                                             | The member variables of a class `T`, in declaration order, for use in `foreach` (`private` members only inside `T`)                                                                                                                                                                                                                                                                                                                                                                        |
+| `std.refl.all_members( T )`                                                         | All member variables of a class `T` (including `private` members), in declaration order, for use in `foreach`.  `std.refl.member( value, m )` on an item from `all_members` can read and write `private` members                                                                                                                                                                                                                                                                           |
+| `std.refl.member_functions( T )`                                                    | The names of the member functions of a class `T`, each once, for use in `foreach` (`private` functions only inside `T`)                                                                                                                                                                                                                                                                                                                                                                    |
+| `std.refl.all_member_functions( T )`                                                | The names of all member functions of a class `T` (including `private` functions), each once, for use in `foreach`                                                                                                                                                                                                                                                                                                                                                                          |
+| `std.refl.constructors( T )`                                                        | The constructors a class `T` declares, in declaration order, for use in `foreach` (`private` ones only inside `T`).  `std.refl.all_constructors( T )` has the `private` ones too                                                                                                                                                                                                                                                                                                           |
+| `std.refl.overloads( f )`                                                           | Each `function` named `f`, such as `Parse` or `app.Area`, or each member function of an item `m` from `std.refl.member_functions`, for use in `foreach`                                                                                                                                                                                                                                                                                                                                    |
+| `std.refl.parameters( c )`                                                          | The parameters of a function `c` from `std.refl.constructors` or `std.refl.overloads`, in order, for use in `foreach`.  `std.refl.parameter_count( c )` is how many there are                                                                                                                                                                                                                                                                                                              |
+| `std.refl.has_result( c )`, `std.refl.result_type( c )`                             | Whether the function `c` has a result, and its type, used where a type is written                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `std.refl.has_type( p )`, `std.refl.is_mutable( p )`, `std.refl.has_default( p )`   | `Boolean` constants about a parameter `p`: whether it has a type, which a generic one does not, is `mutable`, and has a default value                                                                                                                                                                                                                                                                                                                                                      |
+| `std.refl.member( value, m )`                                                       | In a `foreach` over `std.refl.members` or `std.refl.all_members`, the member of `value` that `m` stands for.  It can be read, assigned to and passed as `mutable`                                                                                                                                                                                                                                                                                                                          |
+| `std.refl.member_count( T )`                                                        | The number of visible member variables of a class or `layout union` `T`, as an `Int64` constant (respecting `private` visibility like `std.refl.members`)                                                                                                                                                                                                                                                                                                                                  |
+| `std.refl.all_member_count( T )`                                                    | The total number of member variables of a class or `layout union` `T` (including `private` members), as an `Int64` constant                                                                                                                                                                                                                                                                                                                                                                |
+| `std.refl.enumerators( E )`                                                         | The values of an `enum` `E`, in declaration order, for use in `foreach`.  In each copy, `e.name` is the enumerator's name as a `String` constant, `e.value` is its `E` constant value, and `e.index` is its 0-based `Int64` constant index                                                                                                                                                                                                                                                 |
+| `std.refl.underlying_type( E )`                                                     | The underlying integer type of an `enum` `E`, used where a type is written                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `std.refl.annotations( target )`, `std.refl.annotations( target, T )`               | The `@` annotations on a class, enum, reflected member, reflected member function, or reflected enumerator, in declaration order, for use in `foreach`.  With a second type argument `T`, yields only annotations of type `T`                                                                                                                                                                                                                                                              |
+| `std.refl.has_annotation( target, T )`                                              | A `Boolean` constant: `true` if `target` has at least one annotation of type `T`                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `std.refl.annotation( target, T )`                                                  | The single annotation value of type `T` on `target` (compile error if absent or if more than one exists)                                                                                                                                                                                                                                                                                                                                                                                   |
+| `std.refl.elementtype( T )`                                                         | The element type of an array type, used where a type is written                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `std.refl.rank( T )`                                                                | The number of dimensions of an array type, as an `Int64` constant                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `std.refl.extent( T )`, `std.refl.extent( T, dim )`                                 | The compile-time size of dimension `dim` (default `0`) of a fixed array type `T`, as an `Int64` constant                                                                                                                                                                                                                                                                                                                                                                                   |
+| `std.refl.is_fixed_array( T )`                                                      | A `Boolean` constant: `true` if `T` is a fixed array type                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `std.refl.bits( T )`                                                                | How many bits a number, `Boolean`, `Byte`, `Char8`, `CodePoint`, `Handle`, or `enum` type has, as an `Int64` constant                                                                                                                                                                                                                                                                                                                                                                      |
+| `std.refl.sizeof( T )`, `std.refl.sizeof( x )`                                      | The target ABI allocation size of `T` (or of `x`'s type) in bytes, as an `Int64` constant                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `std.refl.alignof( T )`, `std.refl.alignof( x )`                                    | The guaranteed alignment in bytes as an `Int64`. For a type, this is its target ABI alignment. For a local with `align(N)`, it is the local's declared alignment. A dynamic array type gives its element type's ABI alignment, and a dynamic array value queries its buffer at runtime.                                                                                                                                                                                                    |
+| `std.refl.is_class( T )`                                                            | A `Boolean` constant: `true` if `T` is a non-union class                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `std.refl.is_union( T )`                                                            | A `Boolean` constant: `true` if `T` is a `layout union` class                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `std.refl.is_enum( T )`                                                             | A `Boolean` constant: `true` if `T` is an `enum`                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `std.refl.is_variant( T )`                                                          | A `Boolean` constant: `true` if `T` is a [`variant`](language.md#variants), for which `is_class` is `false`                                                                                                                                                                                                                                                                                                                                                                                |
+| `std.refl.alternative_count( V )`                                                   | The number of alternatives of a `variant` `V`                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `std.refl.alternatives( V )`                                                        | The alternatives of a `variant` `V`, in declaration order, for use in `foreach`.  In each copy, `alt.name` and `alt.index` are constants, `std.refl.typeof( alt )` and `std.refl.typename( alt )` are of its payload's type, and `std.refl.annotations( alt )` are its annotations                                                                                                                                                                                                         |
+| `std.refl.has_payload( alt )`                                                       | A `Boolean` constant: whether the alternative has a payload.  Guard what needs one with `if std.refl.has_payload( alt ) then`                                                                                                                                                                                                                                                                                                                                                              |
+| `std.refl.is_alternative( v, alt )`                                                 | Whether `v` holds that alternative                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `std.refl.payload( v, alt )`                                                        | The payload, to read or change.  It is a precondition violation when `v` holds another alternative                                                                                                                                                                                                                                                                                                                                                                                         |
+| `std.refl.make_alternative( V, alt )`, `std.refl.make_alternative( V, alt, value )` | A `V` holding that alternative                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `std.refl.is_instantiation_of( T, Generic )`                                        | A `Boolean` constant: `true` if `T` is an instantiation of the generic class `Generic` (e.g. `Optional`, `std.HashMap`)                                                                                                                                                                                                                                                                                                                                                                    |
+| `std.refl.is_readonly( x )`                                                         | A `Boolean` constant: `true` if `x` (a variable, member, constant, expression, `Main`'s `args`, or a reflected member `m` from `std.refl.members` / `std.refl.all_members`) is read-only.  `x` is not evaluated                                                                                                                                                                                                                                                                            |
+| `std.refl.is_private( m )`                                                          | A `Boolean` constant: `true` if a reflected member `m` (from `std.refl.members` or `std.refl.all_members`) is `private`                                                                                                                                                                                                                                                                                                                                                                    |
+| `std.refl.is_copyable( T )`                                                         | A `Boolean` constant: `true` if a `T` can be copied, and not only moved.  `std.refl.is_valid` does not know this, as whether a use is a copy or a move is decided later                                                                                                                                                                                                                                                                                                                    |
+| `std.refl.is_sendable( T )`                                                         | A `Boolean` constant: `true` if a `T` can be given to another thread, as nothing it holds can be shared with what stays.  A `Handle` cannot, nor a class with a copy constructor, whose copies can refer to the same thing, nor anything that holds one.  A class that holds a `Handle` and can only be moved is its only owner, so it can.  A class with a copy constructor can say that its copies are safe to use in several threads, see [Sendable Classes](tasks.md#sendable-classes) |
+| `std.refl.is_valid( expression )`                                                   | A `Boolean` constant: `true` if the expression checks, including the generic functions it calls, for these types.  It is not evaluated                                                                                                                                                                                                                                                                                                                                                     |
+| `std.refl.value( T )`                                                               | Stands for a value of type `T`, without making one, so `T` does not need a constructor that takes no arguments.  It can only be used in what `std.refl.is_valid` or `std.refl.typeof` asks about, e.g. `std.refl.is_valid( std.refl.value( T ).Length( ) )`                                                                                                                                                                                                                                |
+| `std.refl.evaluate( expression )`                                                   | The expression's value, worked out while compiling (see [Compile-Time Evaluation](#compile-time-evaluation))                                                                                                                                                                                                                                                                                                                                                                               |
+| `std.refl.can_evaluate( expression )`                                               | A `Boolean` constant: `true` if the expression's value can be worked out while compiling                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `x is T`                                                                            | `true` if `x` is of type `T`.  `x` can also be a type, such as a `Type` parameter.  When `x` is an `Any`, inside the `if` branch `x` has type `T`                                                                                                                                                                                                                                                                                                                                          |
 
 * `foreach m in std.refl.members( T )` copies its body for each member when compiling, as a `foreach` over a pack does.  In each copy, `m.name` is the member's name, `m.index` is its 0-based `Int64` constant index, `std.refl.typeof( m )` its type and `std.refl.typename( m )` its type's name.  `break` and `continue` work as in any loop.  `std.refl.member_functions` gives `.name` and `.index`
-* In a `foreach` over `std.refl.constructors`, `std.refl.overloads` or `std.refl.parameters`, the item has `.name` and `.index`.  `std.refl.typeof( p )` and `std.refl.typename( p )` are a parameter's type, `std.refl.isreadonly( p )` is whether it is `readonly`, and `std.refl.isprivate( c )` and `std.refl.annotations( c )` work on a function.  A class that declares no constructors has none to loop over
+* In a `foreach` over `std.refl.constructors`, `std.refl.overloads` or `std.refl.parameters`, the item has `.name` and `.index`.  `std.refl.typeof( p )` and `std.refl.typename( p )` are a parameter's type, `std.refl.is_readonly( p )` is whether it is `readonly`, and `std.refl.is_private( c )` and `std.refl.annotations( c )` work on a function. A class that declares no constructors has none to loop over
 
 ```basic
 foreach c in std.refl.constructors( Shape )
@@ -330,10 +337,11 @@ foreach c in std.refl.constructors( Shape )
 	next
 next
 ```
-* `std.refl.valid( a + b )` asks whether an operator, call, conversion or member exists for the types at hand, e.g. `valid( x.Length( ) )` or `valid( Describe( x ) )`.  An error anywhere in checking it, including in the body of a generic function it calls, makes it `false`, and calling that function for real still reports the error
-* `typename`, `hasmember`, `rank`, `isclass`, `valid` and `m.name` are answered when compiling, so an `if` on them, or on a comparison of them with a constant, is decided by types: the branch not taken is not checked
+
+* `std.refl.is_valid( a + b )` asks whether an operator, call, conversion or member exists for the types at hand, e.g. `is_valid( x.Length( ) )` or `is_valid( Describe( x ) )`. An error anywhere in checking it, including in the body of a generic function it calls, makes it `false`, and calling that function for real still reports the error
+* `typename`, `has_member`, `rank`, `is_class`, `is_valid` and `m.name` are answered when compiling, so an `if` on them, or on a comparison of them with a constant, is decided by types: the branch not taken is not checked
 * For a dynamic array value, `alignof` reports the allocation alignment of an owned buffer. An empty array reports the alignment it will use for allocation. A borrowed buffer, such as a slice, reports the element type's ABI alignment.
-* Reflection sees classes, their member variables and their member functions.  `private` members are only visible to reflection inside the class itself
+* Reflection sees classes, their member variables and their member functions.  `members` and `member_functions` give the `private` ones only inside the class itself.  `all_members` and `all_member_functions` give them anywhere, for any class, including those of `std`: asking for them is deliberate, and what they break is on the caller
 
 ```basic
 alias refl = std.refl
@@ -347,7 +355,7 @@ function Describe( value ) as String
 endfunction
 
 function Length( value ) as Int64
-	if refl.hasmember( value, "Length" ) then
+	if refl.has_member( value, "Length" ) then
 		return value.Length( )
 	endif
 	return 0
@@ -379,3 +387,178 @@ class User
 	var secret = "token"
 endclass
 ```
+
+## Customization Points
+
+A library uses a customization point to ask how it should treat a type, and anyone can answer, including for a type they do not own. The answer is written once. Nothing is registered or passed at the call
+
+It is part of the language because a library sees only itself, what it imports and the prelude. Its generic code calls its own `describe( x )`, not a better one that the program has, so overloading cannot do this, and a generic class cannot be specialized
+
+A library declares a generic class as `customizable`, and a `customize` block takes the place of its body for some types
+
+```basic
+customizable class Describe( of T )
+	function name( ) as String                      ' required: no body
+
+	function text( _ as T ) as String               ' a default: has a body
+		return std.format( "a {}", name( ) )
+	endfunction
+endclass
+
+class Point
+	var x = 0
+endclass
+
+customize Describe( of Point )
+	function name( ) as String
+		return "point"
+	endfunction
+endcustomize
+
+function show( of T )( value as T )
+	std.io.println( Describe( of T )( ).text( value ) )      ' show( Point( ) ) prints a point
+endfunction
+```
+
+* `Describe( of T )` is otherwise an ordinary class. With no block it is the point's own body, so a point with a required member does not exist for that type, and using it is a compile error
+* There are no static members, so a library calls a block's function on an object of it
+* A block can be empty, and a point can have an empty body. Having a block can mean something by itself, such as opting a type in
+
+### Required and Default Members
+
+| In the point                              | In a block                       |
+|-------------------------------------------|----------------------------------|
+| A function with no body                   | required                         |
+| A function with a body                    | replaces it, or gets the point's |
+| A `var`, `const` or `alias` with no value | required                         |
+| A `var`, `const` or `alias` with a value  | replaces it, or gets the point's |
+
+```basic
+customizable class Codec( of T )
+	alias Data                                      ' required: each block names a type
+	alias Source = T                                ' default
+	const version as Int64                          ' required, with its type
+	const limit = 100                               ' default
+	private var count = 0                           ' default
+
+	function encode( value as Source ) as Data
+endclass
+
+customize Codec( of Point )
+	alias Data = String
+	const version = 2
+
+	function encode( value as Point ) as String
+		return std.format( "{}", value.x )
+	endfunction
+endcustomize
+```
+
+* A block's member with the name of one in the point has to match it: the same kind, the same visibility, the same `readonly`, and for a function the same parameters and result. A block is what the library calls, so it cannot narrow or widen what the point promises, and a different function is an error rather than a second overload
+* The exception is an `alias`, which a block can set to any type, as choosing one is what it is for
+* A block can have members of its own, such as helpers. A library that looks for optional functions should reject public ones that it does not know, so that a misspelled one is found
+* A `macro` follows the rules of a function. Neither can take the place of the other
+* A default is a member of each block that takes it, so it calls that block's functions. Its other names are looked for where the point is written, so a block cannot change what a library's own function means to its defaults
+
+### `where` on a Point's Function
+
+A `where` in a point is part of the declaration. A block leaves it out, and it still applies. Writing it again, changing it or narrowing the types is an error
+
+```basic
+function is_whole( T as Type const ) as Boolean
+	return T is Int64 or T is Int32
+endfunction
+
+customizable class Doubler( of T )
+	function twice( of U )( v as U ) as U where is_whole( U )
+endclass
+
+customize Doubler( of Int32 )
+	function twice( of U )( v as U ) as U           ' where is_whole( U ) is added
+		return v + v
+	endfunction
+endcustomize
+```
+
+A block can add a `where` to a function that has none in the point. It limits only that block
+
+### Which Block Is Used
+
+* A block belongs to its point and its types. No namespaces are searched, so where it is written does not matter
+* There is one block for a point and types, in the program and all the libraries it imports. A second is an error that names both. Nothing overrides another, so that what a type means does not depend on what else was imported
+* Only blocks in the program and the libraries it imports exist
+
+A block for many types declares their names, as a generic function does
+
+```basic
+class Box( of T )
+	var item as T
+endclass
+
+customize( of E ) Describe( of Box( of E ) )
+	function name( ) as String
+		return "box"
+	endfunction
+endcustomize
+```
+
+A block for exact types wins over a generic one. Two generic blocks that both match, with no exact one, is an error. A generic block can have a `where`, and is checked where it is used
+
+### Alternative Blocks
+
+A block named with `as` is used only where it is asked for. It has the point's defaults and what it says, and nothing from the unnamed block
+
+```basic
+customize Describe( of Point ) as Terse
+	function name( ) as String
+		return "pt"
+	endfunction
+endcustomize
+
+function name_of( M as Type const ) as String
+	return M( ).name( )
+endfunction
+
+std.io.println( name_of( Terse ) )      ' pt
+```
+
+A generic block cannot be named yet
+
+### Member Lines and Annotations
+
+A **member line**, `var x` with no type, refers to the member `x` of the point's first type and carries annotations. It adds no storage. This is how a library is told about a type that cannot be changed
+
+```basic
+class note
+	var value as String
+endclass
+
+customizable class Names( of T )
+endclass
+
+class Size
+	private var width = 3
+	var height = 4
+endclass
+
+customize Names( of Size )
+	@note( "w" ) var width
+endcustomize
+
+function print_lines( of T )( value as T )
+	foreach line in std.refl.member_lines( Names( of T ) )
+		foreach a in std.refl.annotations( line, note )
+			std.io.println( "{} is {}", line.name, a.value )      ' width is w
+		next
+		std.io.println( std.refl.member( value, line ) )          ' 3, though width is private
+	next
+endfunction
+```
+
+* Naming a member that the type does not have is an error
+* A line reaches a private member, and only the one it names
+* A block and its members can have annotations. A `customizable class` and its members cannot, so what a library reads always came from the user
+
+A library can also ask `std.refl.is_customized( Describe( of T ) )` whether there is a block, which an alternative does not count towards, and `std.refl.customized_type( M )` which type an alternative is for
+
+`Pre`, `Post`, `Invariant`, `when`, constructors and destructors cannot be used in a point or block

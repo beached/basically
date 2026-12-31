@@ -8,7 +8,7 @@ import std.signal
 import std.task
 
 ' The shell's child sends the signal to this program, later
-declare function system lib "c" ( command as CString ) as Int32
+declare function system lib "c" ( command as std.CString ) as Int32
 
 unsafe function Main( ) as Int32
 	var shutdown = std.signal.shutdown( )

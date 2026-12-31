@@ -10,7 +10,7 @@
 ' OUTPUT: 103 1
 ' OUTPUT: hi 2
 ' OUTPUT: 7 50
-' OUTPUT: Board { cells as Int32[const 2, 2] = 9 label as String }
+' OUTPUT: Board { cells as Int32[const 2, 2] = 9 label as std.String }
 ' OUTPUT: 8 Int64[const 3] Int64 2 false true
 ' OUTPUT: 4 0 2 4
 ' OUTPUT: [] kept other
@@ -159,7 +159,7 @@ function Reflecting( )
 	var f = { 3, 8, 2 } as Int64[const 3]
 	alias Element = refl.elementtype( refl.typeof( f ) )
 	var e as Element
-	std.io.dumpln( " ", Largest( f ), refl.typename( f ), refl.typename( e ), refl.rank( refl.typeof( b.cells ) ), refl.valid( f.append( 1 ) ), refl.valid( f.fill( 1 ) ) )
+	std.io.dumpln( " ", Largest( f ), refl.typename( f ), refl.typename( e ), refl.rank( refl.typeof( b.cells ) ), refl.is_valid( f.append( 1 ) ), refl.is_valid( f.fill( 1 ) ) )
 endfunction
 
 function Converting( )
@@ -174,10 +174,10 @@ endfunction
 function Moving( )
 	var names as String[const 2]
 	names[0] = "kept"
-	var taken = take( names )
+	var taken = std.take( names )
 	var swapped as String[const 2]
 	swapped[1] = "other"
-	swap( taken, swapped )
+	std.swap( taken, swapped )
 	std.io.println( "[{}] {} {}", names[0], swapped[0], taken[1] )
 endfunction
 

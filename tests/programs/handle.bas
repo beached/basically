@@ -15,7 +15,7 @@
 ' A class holding a Handle can be moved but not copied.  Each file is closed
 ' exactly once
 declare function tmpfile lib "c" ( ) as Handle
-declare function fputs lib "c" ( text as CString, file as Handle ) as Int32
+declare function fputs lib "c" ( text as std.CString, file as Handle ) as Int32
 declare function ftell lib "c" ( file as Handle ) as Int64
 declare function fclose lib "c" ( file as Handle ) as Int32
 
@@ -24,13 +24,13 @@ class TempFile
 
 	unsafe function TempFile( )
 		file = tmpfile( )
-		if is_null( file ) then
+		if std.is_null( file ) then
 			precondition_violation( )
 		endif
 	endfunction
 
 	unsafe function ~TempFile( )
-		if not is_null( file ) then
+		if not std.is_null( file ) then
 			_ = fclose( file )
 			std.io.println( "closed" )
 		endif
@@ -46,7 +46,7 @@ class TempFile
 
 	' Takes the Handle, leaving a null one for the destructor
 	unsafe function close( )
-		var h = take( file )
+		var h = std.take( file )
 		_ = fclose( h )
 		std.io.println( "closed early" )
 	endfunction

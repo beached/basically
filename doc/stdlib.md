@@ -6,6 +6,9 @@
 
 - [Core and Standard Library](#core-and-standard-library)
   - [Formatting](#formatting)
+  - [Swapping and Taking Values](#swapping-and-taking-values)
+  - [Char8 Views](#char8-views)
+  - [Views of Bytes](#views-of-bytes)
   - [Optional Values](#optional-values)
   - [Boxes](#boxes)
   - [Bitsets](#bitsets)
@@ -15,6 +18,7 @@
   - [Numbers from Text](#numbers-from-text)
   - [Numbers to Text and Decimal](#numbers-to-text-and-decimal)
   - [Files](#files)
+  - [Sinks, Sources and Nullable Types](#sinks-sources-and-nullable-types)
 
 ---
 
@@ -107,6 +111,47 @@ std.io.println( $"{{braces}} and {{{count}}}" )      ' {braces} and {4}
 * There is no raw form of an interpolated string
 
 See [examples/interpolated_strings.bas](../examples/interpolated_strings.bas) for a whole program.
+
+### Swapping and Taking Values
+
+Two functions move values without copying them. Both work on any type, including ones that cannot be copied, and need no `import`
+
+```basic
+std.swap( a, b )                  ' a and b exchange values
+var batch = std.take( pending )   ' pending is left with the default value of its type
+```
+
+* `std.swap( a, b )` exchanges two values of the same type. A class with a `swap` method, `a.swap( b )`, is exchanged by that method
+* `std.take( value )` gives the value and leaves `value` with its type's default, e.g. an empty array or a null `Handle`. It can move out of what is otherwise never moved, such as a member variable or an element of an array
+* Some types also have a method of their own called `take`, such as [`Optional`](#optional-values)'s, which does this for what they hold
+* The [`swap_and_take` example](../examples/swap_and_take.bas) sorts with one and hands over a batch with the other
+
+### Char8 Views
+
+`import std.char8_view` gives `std.Char8View`, a read only view of `Char8` units, with searching, splitting, trimming and number parsing. It copies nothing
+
+```basic
+var a = std.Char8View( text )         ' or text.char8_view( )
+var b = std.Char8View( bytes )        ' bytes is Byte[] or a View( of Byte[] )
+var c = std.Char8View( bytes, 4, 8 )  ' 8 units, from index 4
+```
+
+* It can be made from a `String`, or from a 1-D array, fixed array or view of `Char8` or `Byte`. A `Byte` is read as the unit with the same value
+* The units need not be valid UTF-8. Converting a view to a `String`, `view as String`, checks them, and units that are not are a precondition violation
+* What it views cannot be changed while it is used, as for other views
+
+### Views of Bytes
+
+`std.as_bytes( value )` gives the bytes a value is made of as a `View( of Byte[] )`, without copying them. It needs no `import`
+
+```basic
+var a = std.as_bytes( text )      ' the UTF-8 of a String
+var b = std.as_bytes( number )    ' the 8 bytes of an Int64
+```
+
+* It takes numbers, `Boolean`, `Byte`, `Char8` and `CodePoint`, arrays and views of them, `String` and `std.Char8View`. A class is not one, as its bytes include what is not part of its value
+* What is wider than a byte is in the machine's own byte order, so it is not a format to write files or send messages in
+* The value has to be stored, not a temporary, and cannot be changed while the view of it is used, as for other views. The view is read only
 
 ### Optional Values
 `Optional( of T )` holds a `T`, or nothing.  It is in the prelude, and an ordinary [generic class](compile-time-and-generics.md#generic-classes) to a program:
@@ -445,7 +490,7 @@ Files are written in the prelude on C's `FILE *`, in the namespace `std.io`, e.g
 
 * Text is read as UTF-8.  Units that are not valid UTF-8 become U+FFFD, the replacement character.  Bytes are read and written exactly as they are, so use them when that matters
 * Files are opened in binary mode, so no line endings are changed.  `read_line` accepts both `"\n"` and `"\r\n"`; `write_line` writes `"\n"`
-* A failure, such as a file that does not exist or a full disk, throws an `ErrorType`.  Its code is C's `errno` and its message says what failed and why, e.g. `Cannot open notes.txt: No such file or directory`.  Closing that fails in a `File`'s destructor stops the program, as a destructor cannot throw; call `close( )` to catch it
+* A failure, such as a file that does not exist or a full disk, throws an `std.ErrorType`. Its code is C's `errno` and its message says what failed and why, e.g. `Cannot open notes.txt: No such file or directory`. Closing that fails in a `File`'s destructor stops the program, as a destructor cannot throw; call `close( )` to catch it
 
 ```basic
 function Main( ) as Int32
@@ -489,7 +534,7 @@ endfunction
 * `work` cannot close or change `f`.  What it keeps of the bytes is a copy, so nothing refers to the memory once it is given back (see [Raw Memory and Views](ffi-and-unsafe.md#raw-memory-and-views))
 * As with a `File`, it can be moved but not copied, and closes when it ends.  Reading one that is not open is a precondition violation
 * An empty file has no bytes.  What is not a file, such as a directory, a pipe or a device, cannot be mapped
-* A failure throws an `ErrorType`, as a `File`'s does, e.g. `Cannot map notes.txt: No such file or directory`
+* A failure throws an `std.ErrorType`, as a `File`'s does, e.g. `Cannot map notes.txt: No such file or directory`
 * The file must stay as it is while it is mapped, which nothing can check.  When another program changes it, the bytes change too, and when one makes it shorter, reading past its new end stops the program with a signal rather than an error.  Use `read_bytes` for a file that others write to
 
 #### Standard Output and Error
@@ -510,5 +555,30 @@ endfunction
 ```
 
 * Nothing is kept in a buffer, so what they write is in order with `std.io.print`, and `flush` does nothing.  Many small writes are slower than to a `File`
-* A failure, such as a full disk, throws an `ErrorType`, as a `File`'s does.  `std.io.print`, `println`, `dump` and `dumpln` ignore it
+* A failure, such as a full disk, throws an `std.ErrorType`, as a `File`'s does.  `std.io.print`, `println`, `dump` and `dumpln` ignore it
 * They are constants of the class `std.io.StandardStream`, which can be copied.  They cannot be closed or read
+
+### Sinks, Sources and Nullable Types
+
+Three [customization points](compile-time-and-generics.md#customization-points), each with its own `import`, for libraries that write bytes, read them or treat a value as optional. A type of your own needs no block for the first two, only the method
+
+| Point                                          | Ask it to                                                                                      | A type of your own needs | Has blocks for                                                        |
+|------------------------------------------------|------------------------------------------------------------------------------------------------|--------------------------|-----------------------------------------------------------------------|
+| `std.Sink( of T )` (`import std.sink`)         | `write( out, bytes )` a `View( of Byte[] )` to `out`; `reserve( out, count )`, a hint          | `write( bytes )`         | `Byte[]`, `String`.  `std.io.File` and standard output have a `write` |
+| `std.Source( of T )` (`import std.source`)     | `read( from, work )`, which calls `work` once with a view of the bytes and gives what it gives | `read( work )`           | `String`, `Byte[]`, `std.io.MappedFile`, none of them copying         |
+| `std.Nullable( of T )` (`import std.nullable`) | `has_value`, `get_value`, `construct_value`, `construct_empty`, with `alias Value`             | a block                  | `Optional( of V )`                                                    |
+
+```basic
+import std.sink
+import std.source
+
+var source as std.Source( of String )
+var sink as std.Sink( of Byte[] )
+var bytes = Byte[0]
+source.read( "text", function( view ) sink.write( bytes, view ) )
+```
+
+* A sink for a `String` takes UTF-8 one whole write at a time, and throws `std.Utf8Error` for bytes that are not
+* A type is nullable when `std.refl.is_customized( std.Nullable( of T ) )`.  `get_value` gives a copy, so it needs a value that can be copied
+
+`std.is_callable( F, A, B )` asks whether an `F` can be called with values of those types, and `std.is_callable_as( R, F, A, B )` whether it then gives an `R`, or what widens to one. They take up to two arguments, and three for `is_callable`, and need no `import`, for use in `where`

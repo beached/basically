@@ -62,30 +62,32 @@ namespace std.refl
 	endfunction
 endnamespace
 
-class ErrorType
-	var code = -1 as Int32
-	private var text = ""
+namespace std
+	class ErrorType
+		var code = -1 as Int32
+		private var text = ""
 
-	function ErrorType( )
-	endfunction
+		function ErrorType( )
+		endfunction
 
-	function ErrorType( readonly message as String, code as Int32 )
-		self.code = code
-		text = message
-	endfunction
+		function ErrorType( readonly message as String, code as Int32 )
+			self.code = code
+			text = message
+		endfunction
 
-	function ErrorType( readonly message as String )
-		text = message
-	endfunction
+		function ErrorType( readonly message as String )
+			text = message
+		endfunction
 
-	function ErrorType( code as Int32 )
-		self.code = code
-	endfunction
+		function ErrorType( code as Int32 )
+			self.code = code
+		endfunction
 
-	function message( ) as String
-		return text
-	endfunction
-endclass
+		function message( ) as String
+			return text
+		endfunction
+	endclass
+endnamespace
 
 namespace std
 	' An ErrorType that also has a stack trace, which is printed when nothing

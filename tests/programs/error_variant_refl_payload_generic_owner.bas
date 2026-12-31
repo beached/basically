@@ -1,4 +1,4 @@
-' EXPECT: error std.refl.payload: Result( of Int64, String ).Ok is not an alternative of Result( of Int64, Boolean )
+' EXPECT: error std.refl.payload: Result( of Int64, std.String ).Ok is not an alternative of Result( of Int64, Boolean )
 variant Result( of T, E )
 	Ok as T
 	Err as E

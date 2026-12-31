@@ -40,7 +40,7 @@ class Buffer
 
 	unsafe function Buffer( )
 		elements = calloc( 4, 8 )
-		copy_to_handle( { 10, 20, 30, 40 } as Int64[], elements )
+		std.copy_to_handle( { 10, 20, 30, 40 } as Int64[], elements )
 	endfunction
 
 	unsafe function ~Buffer( )
@@ -65,7 +65,7 @@ class Buffer
 	endfunction
 
 	unsafe function shift( )
-		copy_to_handle( std.sys.view( Int64, elements, 3 ), std.sys.offset( elements, 8 ) )
+		std.copy_to_handle( std.sys.view( Int64, elements, 3 ), std.sys.offset( elements, 8 ) )
 	endfunction
 endclass
 

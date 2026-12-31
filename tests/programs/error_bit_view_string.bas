@@ -1,4 +1,4 @@
-' EXPECT: error std.BitView cannot view a value of type String
+' EXPECT: error std.BitView cannot view a value of type std.String
 import std.bitset
 
 function Main( ) as Int32

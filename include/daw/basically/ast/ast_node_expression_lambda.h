@@ -33,17 +33,20 @@ namespace daw::basically::ast {
 		  : function( std::move( func ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return std::format( R"({{"type":"lambda","function":{}}})", function->to_json( ) );
+			return std::format( R"({{"type":"lambda","function":{}}})",
+			                    function->to_json( ) );
 		}
 
 		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {
 			return IsConstant::No;
 		}
 
-		[[nodiscard]] llvm::Value *generate_code( compile::generate_code_state &state ) const override;
+		[[nodiscard]] llvm::Value *
+		generate_code( compile::generate_code_state &state ) const override;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeExpressionLambda>( clone_node( function ) );
+			return daw::make_unique<ASTNodeExpressionLambda>(
+			  clone_node( function ) );
 		}
 	};
 	using ASTNodeExpressionLambdaPtr = daw::unique_ptr<ASTNodeExpressionLambda>;

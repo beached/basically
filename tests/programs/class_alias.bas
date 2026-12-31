@@ -1,8 +1,8 @@
 ' EXPECT: exit 0
 ' OUTPUT: 5 Int64
 ' OUTPUT: 7 9 3
-' OUTPUT: 3 a String
-' OUTPUT: Int64 String Stack( of String )
+' OUTPUT: 3 a std.String
+' OUTPUT: Int64 std.String Stack( of std.String )
 ' OUTPUT: 12 0
 ' OUTPUT: 1.5 Float64
 ' OUTPUT: true false
@@ -94,7 +94,7 @@ function Last( of S )( stack as S, other as S.Element ) as S.Element
 endfunction
 
 function HasElement( T as Type const ) as Boolean
-	return std.refl.valid( std.refl.value( T.Element ) )
+	return std.refl.is_valid( std.refl.value( T.Element ) )
 endfunction
 
 function Mark( T as Type const ) as T.Rules.Duration

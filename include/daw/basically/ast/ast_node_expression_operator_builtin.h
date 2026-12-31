@@ -42,12 +42,16 @@ namespace daw::basically::ast {
 			if( left ) {
 				return std::format(
 				  R"({{"type":"binary expression","identifier":"{}","precedence":{},"left":{},"right":{}}})",
-				  identifier, precedence( ), ast::to_json( left ),
+				  identifier,
+				  precedence( ),
+				  ast::to_json( left ),
 				  ast::to_json( right ) );
 			}
 			return std::format(
 			  R"({{"type":"unary expression","identifier":"{}","precedence":{},"right":{}}})",
-			  identifier, precedence( ), ast::to_json( right ) );
+			  identifier,
+			  precedence( ),
+			  ast::to_json( right ) );
 		}
 
 		[[nodiscard]] constexpr IsConstant is_constant( ) const noexcept override {

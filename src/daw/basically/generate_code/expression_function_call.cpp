@@ -24,7 +24,8 @@ namespace daw::basically::ast {
 			if( check::passed_by_pointer( checked_type ) ) {
 				return slot;
 			}
-			return state.builder.CreateLoad( state.llvm_type( checked_type ), slot, "old" );
+			return state.builder.CreateLoad(
+			  state.llvm_type( checked_type ), slot, "old" );
 		}
 		if( constructs or ( checked_type and check::is_object( checked_type ) ) ) {
 			return state.object_temporary( *this );
@@ -59,24 +60,35 @@ namespace daw::basically::ast {
 				auto const *kind = is_assert ? "assert" : "ensure";
 				auto *fn = state.builder.GetInsertBlock( )->getParent( );
 				auto *stop = llvm::BasicBlock::Create( state.ctx, kind, fn );
-				auto *cont = llvm::BasicBlock::Create( state.ctx, std::string( kind ) + ".ok", fn );
+				auto *cont = llvm::BasicBlock::Create(
+				  state.ctx, std::string( kind ) + ".ok", fn );
 				state.builder.CreateCondBr( condition, cont, stop );
 				state.builder.SetInsertPoint( stop );
-				auto const header = condition_text.empty( )
-				                      ? std::format( "{} failure", kind )
-				                      : std::format( "{} failure: {}", kind, condition_text );
+				auto const header =
+				  condition_text.empty( )
+				    ? std::format( "{} failure", kind )
+				    : std::format( "{} failure: {}", kind, condition_text );
 				if( params.size( ) == 1U ) {
 					if( state.evaluating ) {
-						state.forbidden( std::format( "it reached a precondition violation: {}", header ), false );
+						state.forbidden(
+						  std::format( "it reached a precondition violation: {}", header ),
+						  false );
 					} else {
 						state.trap( header, state.place( ) );
 					}
-				} else if( auto const *lit = dynamic_cast<ASTNodeExpressionValueString const *>( params[1].get( ) ); lit ) {
+				} else if( auto const *lit =
+				             dynamic_cast<ASTNodeExpressionValueString const *>(
+				               params[1].get( ) );
+				           lit ) {
 					if( state.evaluating ) {
-						state.forbidden( std::format( "it reached a precondition violation: {}: {}", header, lit->units ),
-						                 false );
+						state.forbidden(
+						  std::format( "it reached a precondition violation: {}: {}",
+						               header,
+						               lit->units ),
+						  false );
 					} else {
-						state.trap( std::format( "{}: {}", header, lit->units ), state.place( ) );
+						state.trap( std::format( "{}: {}", header, lit->units ),
+						            state.place( ) );
 					}
 				} else {
 					auto const msg_mark = state.temporaries.size( );
@@ -87,12 +99,17 @@ namespace daw::basically::ast {
 							auto &b = state.builder;
 							auto handler = state.module->getOrInsertFunction(
 							  "basically_ctfe_violation_prefixed",
-							  llvm::FunctionType::get( b.getVoidTy( ), { b.getPtrTy( ), b.getPtrTy( ), b.getInt64Ty( ) },
-							                           false ) );
-							b.CreateCall( handler, { state.text_constant( header ), units.data, units.size } );
+							  llvm::FunctionType::get(
+							    b.getVoidTy( ),
+							    { b.getPtrTy( ), b.getPtrTy( ), b.getInt64Ty( ) },
+							    false ) );
+							b.CreateCall(
+							  handler,
+							  { state.text_constant( header ), units.data, units.size } );
 							state.trap( std::string( ) );
 						} else {
-							state.trap_prefixed( header, units.data, units.size, state.place( ) );
+							state.trap_prefixed(
+							  header, units.data, units.size, state.place( ) );
 						}
 					}
 					state.temporaries.resize( msg_mark );
@@ -103,14 +120,18 @@ namespace daw::basically::ast {
 				state.builder.SetInsertPoint( cont );
 				return nullptr;
 			}
-			if( state.contract_known_slot and target->owner and target->name == "size" and params.empty( ) and
+			if( state.contract_known_slot and target->owner and
+			    target->name == "size" and params.empty( ) and
 			    target->owner == state.class_info( state.prog->string_type ).decl ) {
 				auto const [known, size] = state.known_string_size( state.current_me );
-				auto *prev = state.builder.CreateLoad( state.builder.getInt1Ty( ), state.contract_known_slot );
-				state.builder.CreateStore( state.builder.CreateAnd( prev, known ), state.contract_known_slot );
+				auto *prev = state.builder.CreateLoad( state.builder.getInt1Ty( ),
+				                                       state.contract_known_slot );
+				state.builder.CreateStore( state.builder.CreateAnd( prev, known ),
+				                           state.contract_known_slot );
 				return size;
 			}
-			if( state.in_contract and target->intrinsic == "has_boxed" and params.size( ) == 1U ) {
+			if( state.in_contract and target->intrinsic == "has_boxed" and
+			    params.size( ) == 1U ) {
 				return state.has_maybe( state.class_info( params[0]->checked_type ),
 				                        state.object_address( *params[0], false ) );
 			}
@@ -119,11 +140,17 @@ namespace daw::basically::ast {
 				args.push_back( p.get( ) );
 			}
 			if( state.in_contract and target->is_contract_getter ) {
-				return state.inline_contract_getter( *target, args, target->owner ? state.current_me : nullptr );
+				return state.inline_contract_getter(
+				  *target, args, target->owner ? state.current_me : nullptr );
 			}
 			// A member function called by name runs on self
-			return state.call( *target, args, target->owner ? state.current_me : nullptr, nullptr,
-			                   state.current_function, is_noinline_call, is_always_inline_call,
+			return state.call( *target,
+			                   args,
+			                   target->owner ? state.current_me : nullptr,
+			                   nullptr,
+			                   state.current_function,
+			                   is_noinline_call,
+			                   is_always_inline_call,
 			                   is_musttail_call );
 		}
 		// The name is a type: Type() is its default value, and Type( value )
@@ -133,7 +160,8 @@ namespace daw::basically::ast {
 		}
 		if( check::is_vector( checked_type ) ) {
 			auto &b = state.builder;
-			auto *vector = llvm::cast<llvm::FixedVectorType>( state.llvm_type( checked_type ) );
+			auto *vector =
+			  llvm::cast<llvm::FixedVectorType>( state.llvm_type( checked_type ) );
 			auto const lanes = vector->getNumElements( );
 			if( params.size( ) == 2 ) {
 				auto const src_t = params[0]->checked_type;
@@ -150,11 +178,12 @@ namespace daw::basically::ast {
 				}
 			}
 			if( params.size( ) == lanes and lanes > 1 ) {
-				auto const lane_t = state.prog->types.find( check::vector_element_name( checked_type ), 0 );
+				auto const lane_t = state.prog->types.find(
+				  check::vector_element_name( checked_type ), 0 );
 				llvm::Value *result = llvm::PoisonValue::get( vector );
 				for( unsigned n = 0; n < lanes; ++n ) {
-					result = b.CreateInsertElement( result, state.generate_as( *params[n], lane_t ),
-					                                b.getInt64( n ) );
+					result = b.CreateInsertElement(
+					  result, state.generate_as( *params[n], lane_t ), b.getInt64( n ) );
 				}
 				return result;
 			}

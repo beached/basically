@@ -13,7 +13,8 @@
 namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *ast::ASTNodeIdentifier::generate_code(
 	  compile::generate_code_state &state ) const {
-		if( auto const *c = dynamic_cast<ASTNodeStatementConst const *>( declaration );
+		if( auto const *c =
+		      dynamic_cast<ASTNodeStatementConst const *>( declaration );
 		    c ) {
 			if( check::is_fixed_array( checked_type ) ) {
 				return state.constant_array( *c );
@@ -32,7 +33,7 @@ namespace daw::basically::ast {
 		if( check::passed_by_pointer( checked_type ) ) {
 			return slot;
 		}
-		return state.mark_number( state.builder.CreateLoad( state.llvm_type( checked_type ), slot,
-		                                                    identifier_name ) );
+		return state.mark_number( state.builder.CreateLoad(
+		  state.llvm_type( checked_type ), slot, identifier_name ) );
 	}
 } // namespace daw::basically::ast

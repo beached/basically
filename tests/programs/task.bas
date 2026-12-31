@@ -73,7 +73,7 @@ function Main( ) as Int32
 	std.io.println( std.task.wait( std.task.run( Hello ) ) )
 	' Many, with text that each has its own copy of
 	var text = "naïve café"
-	var sizes as Task( of Int64 )[]
+	var sizes as std.Task( of Int64 )[]
 	for i = 0 to 200
 		sizes.append( std.task.run( function( ) text.size( ) + i ) )
 	next

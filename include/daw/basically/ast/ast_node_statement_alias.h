@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "ast_node_access.h"
 #include "ast_node.h"
+#include "ast_node_access.h"
 #include "ast_node_expression.h"
 #include "ast_node_expression_typeid.h"
 #include "ast_node_statement_typeof.h"
@@ -35,15 +35,16 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"type":"alias","identifier":{},"aliased_to":{}}})",
-			  ast::to_json( identifier ), ast::to_json( aliased_to ) );
+			  ast::to_json( identifier ),
+			  ast::to_json( aliased_to ) );
 		}
 
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			auto result = daw::make_unique<ASTNodeStatementAlias>( clone_node( identifier ),
-			                                                       clone_node( aliased_to ) );
+			auto result = daw::make_unique<ASTNodeStatementAlias>(
+			  clone_node( identifier ), clone_node( aliased_to ) );
 			result->access = access;
 			result->type_params = type_params;
 			result->number_params = number_params;

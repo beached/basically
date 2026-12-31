@@ -48,7 +48,8 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			if( last ) {
 				return std::format( R"({{"type":"case range","first":{},"last":{}}})",
-				                    ast::to_json( first ), ast::to_json( last ) );
+				                    ast::to_json( first ),
+				                    ast::to_json( last ) );
 			}
 			return std::format( R"({{"type":"case value","value":{}}})",
 			                    ast::to_json( first ) );
@@ -67,7 +68,8 @@ namespace daw::basically::ast {
 		/// In a SWITCH on an Any with one type, the type its variable has in the
 		/// body, where the CASE is its declaration.  Set by the checking pass
 		ASTNodeExpressionTypeName const *narrowed = nullptr;
-		/// In a SWITCH on a VARIANT with payload binding, e.g. CASE V.Text( s {mutable} )
+		/// In a SWITCH on a VARIANT with payload binding, e.g. CASE V.Text( s
+		/// {mutable} )
 		std::string binding_name{ };
 		bool binding_mutable = false;
 		ASTNodeExpressionTypeName const *binding_type = nullptr;
@@ -84,7 +86,8 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format( R"({{"type":"case","values":{},"body":{}}})",
-			                    ast::to_json( values ), ast::to_json( body ) );
+			                    ast::to_json( values ),
+			                    ast::to_json( body ) );
 		}
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
@@ -135,7 +138,8 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"type":"switch","expression":{},"cases":{},"default":{}}})",
-			  ast::to_json( expression ), ast::to_json( cases ),
+			  ast::to_json( expression ),
+			  ast::to_json( cases ),
 			  ast::to_json( default_body ) );
 		}
 

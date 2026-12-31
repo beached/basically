@@ -35,7 +35,7 @@ endfunction
 
 ' Sets the signal to its default, and gives whether it already was
 unsafe function WasDefault( signal as std.signal.Signal ) as Boolean
-	return is_null( put_handler( Number( signal ), __AddressHandle( 0 ) ) )
+	return std.is_null( put_handler( Number( signal ), __AddressHandle( 0 ) ) )
 endfunction
 
 unsafe function Main( ) as Int32

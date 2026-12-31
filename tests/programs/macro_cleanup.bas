@@ -33,7 +33,7 @@ macro work( n as Int64 ) as Int64
 		return 0
 	endif
 	if n = 30 then
-		throw ErrorType( "bad" )
+		throw std.ErrorType( "bad" )
 	endif
 	std.io.println( "body {}", a.id )
 	return b.id

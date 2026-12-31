@@ -72,7 +72,7 @@ endfunction
 function Problem( zone as tz.TimeZone, time as std.time.LocalSeconds ) as String
 	try
 		return tz.zoned_time( zone, time ) as String
-	catch( e as ErrorType )
+	catch( e as std.ErrorType )
 		return e.message( )
 	endtry
 endfunction
@@ -119,7 +119,7 @@ function Main( ) as Int32
 	foreach name in { "Nowhere/Land", "", "../zoneinfo/UTC", "America" }
 		try
 			std.io.println( "{}", tz.locate_zone( name ) )
-		catch( e as ErrorType )
+		catch( e as std.ErrorType )
 			std.io.println( e.message( ) )
 		endtry
 	next

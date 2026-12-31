@@ -45,15 +45,20 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"identifier":"{}","type":{},"mutable":{},"length":"{}","capacity":"{}"}})",
-			  name, ast::to_json( type ), is_mutable, length_param, capacity_param );
+			  name,
+			  ast::to_json( type ),
+			  is_mutable,
+			  length_param,
+			  capacity_param );
 		}
 	};
 	using ASTNodeDeclareParamPtr = daw::unique_ptr<ASTNodeDeclareParam>;
 
 	enum class DeclareSource { Lib, Intrinsic };
 
-	/// DECLARE FUNCTION name LIB "library" {ALIAS "c_name"} ( params ) {AS Type {LENGTH param} {FREE function}}
-	/// DECLARE FUNCTION name INTRINSIC "intrinsic" ( params ) {AS Type}
+	/// DECLARE FUNCTION name LIB "library" {ALIAS "c_name"} ( params ) {AS Type
+	/// {LENGTH param} {FREE function}} DECLARE FUNCTION name INTRINSIC
+	/// "intrinsic" ( params ) {AS Type}
 	struct ASTNodeStatementDeclare : ASTNode {
 		std::string name;
 		DeclareSource source;
@@ -80,8 +85,12 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"type":"declare","identifier":"{}","source":"{}","source name":"{}","c name":"{}","params":{},"result type":{},"free":"{}"}})",
-			  name, source == DeclareSource::Lib ? "lib" : "intrinsic", source_name,
-			  c_name, ast::to_json( params ), ast::to_json( result_type ),
+			  name,
+			  source == DeclareSource::Lib ? "lib" : "intrinsic",
+			  source_name,
+			  c_name,
+			  ast::to_json( params ),
+			  ast::to_json( result_type ),
 			  free_function );
 		}
 	};

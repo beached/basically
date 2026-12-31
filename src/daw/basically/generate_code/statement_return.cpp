@@ -39,11 +39,13 @@ namespace daw::basically::ast {
 		auto const t = state.current_function->checked_result_type;
 		if( check::is_object( t ) ) {
 			auto const *e = expression.get( );
-			while( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( e ) ) {
+			while( auto const *b =
+			         dynamic_cast<ASTNodeExpressionBracketed const *>( e ) ) {
 				e = b->expression.get( );
 			}
 			auto const *id = dynamic_cast<ASTNodeIdentifier const *>( e );
-			auto const result_var = state.prog->result_vars.find( state.current_function );
+			auto const result_var =
+			  state.prog->result_vars.find( state.current_function );
 			ASTNode const *skip = nullptr;
 			if( id and result_var != state.prog->result_vars.end( ) and
 			    result_var->second == id->declaration ) {

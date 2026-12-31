@@ -17,7 +17,7 @@ unsafe function Write( address as Int64, arrived as Int64, delay as Int64 ) as I
 	while __AtomicLoadAt( Int64, count, __LoadOrder.relaxed ) < 2
 	wend
 	_ = usleep( delay as UInt32 )
-	copy_to_handle( value, std.sys.to_handle( address ) )
+	std.copy_to_handle( value, std.sys.to_handle( address ) )
 	return 0
 endfunction
 

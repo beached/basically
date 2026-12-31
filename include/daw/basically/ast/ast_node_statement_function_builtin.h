@@ -27,7 +27,9 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"type":"builtin function","identifier":"{}","params":{},"result type":"{}"}})",
-			  name, ast::to_json( params ), result_type->to_json() );
+			  name,
+			  ast::to_json( params ),
+			  result_type->to_json( ) );
 		}
 
 		[[nodiscard]] llvm::Value *

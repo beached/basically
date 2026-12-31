@@ -38,7 +38,7 @@ endfunction
 
 unsafe function new_channel( capacity as Int64 ) as Int64
 	var channel = __ChannelAllocate( capacity, 8, 8 )
-	check( not is_null( channel ), "a channel" )
+	check( not std.is_null( channel ), "a channel" )
 	return std.sys.address( channel )
 endfunction
 
@@ -123,7 +123,7 @@ unsafe function yield_until_waiting( channel as Int64, offset as Int64, count as
 endfunction
 
 ' More tasks that receive than there are threads
-unsafe function start_blocked_tasks( channel as Int64, tasks as Task( of Int64 )[] mutable )
+unsafe function start_blocked_tasks( channel as Int64, tasks as std.Task( of Int64 )[] mutable )
 	for n = 0 to 3 * __TaskThreads( )
 		tasks.append( std.task.run( function( ) as Int64
 			await( channel )
@@ -132,7 +132,7 @@ unsafe function start_blocked_tasks( channel as Int64, tasks as Task( of Int64 )
 	next
 endfunction
 
-unsafe function join_all( tasks as Task( of Int64 )[] mutable )
+unsafe function join_all( tasks as std.Task( of Int64 )[] mutable )
 	while tasks.size( ) > 0
 		_ = std.task.wait( tasks.pop( ) )
 	wend
@@ -155,7 +155,7 @@ unsafe function task_blocked( )
 endfunction
 
 unsafe function many_blocked( )
-	var tasks as Task( of Int64 )[]
+	var tasks as std.Task( of Int64 )[]
 	start_blocked_tasks( new_channel( 1 ), tasks )
 	join_all( tasks )
 endfunction
@@ -209,7 +209,7 @@ endfunction
 ' The task that wakes the others is queued behind them
 unsafe function queued_task_wakes( )
 	var channel = new_channel( 1 )
-	var tasks as Task( of Int64 )[]
+	var tasks as std.Task( of Int64 )[]
 	start_blocked_tasks( channel, tasks )
 	var blocked = tasks.size( )
 	tasks.append( std.task.run( function( ) as Int64
@@ -444,8 +444,8 @@ unsafe function channel_many( )
 	const each = 200
 	var workers = 2 * __TaskThreads( )
 	var channel = new_channel( 2 )
-	var consumers as Task( of Int64 )[]
-	var producers as Task( of Int64 )[]
+	var consumers as std.Task( of Int64 )[]
+	var producers as std.Task( of Int64 )[]
 	for n = 0 to workers
 		__ChannelRetainSender( __AddressHandle( channel ) )
 		__ChannelRetainReceiver( __AddressHandle( channel ) )
@@ -479,7 +479,7 @@ endfunction
 ' Slots as large and as aligned as an inline value can be
 unsafe function channel_large_slots( )
 	var channel = __ChannelAllocate( 3, 256, 16 )
-	check( not is_null( channel ), "a channel" )
+	check( not std.is_null( channel ), "a channel" )
 	for round = 0 to 4
 		var sent as Int64[const 32]
 		var got as Int64[const 32]
@@ -494,8 +494,8 @@ unsafe function channel_large_slots( )
 	next
 	__ChannelReleaseSender( channel )
 	_ = release_receiver( std.sys.address( channel ) )
-	check( is_null( __ChannelAllocate( __Never / 2, 8, 8 ) ), "too large" )
-	check( is_null( __ChannelAllocate( 0, 8, 8 ) ), "no capacity" )
+	check( std.is_null( __ChannelAllocate( __Never / 2, 8, 8 ) ), "too large" )
+	check( std.is_null( __ChannelAllocate( 0, 8, 8 ) ), "no capacity" )
 endfunction
 
 ' The one that was woken for a value or a slot can be cancelled before it looks,
@@ -611,7 +611,7 @@ unsafe function channel_unpublished_value( )
 	endif
 	var channel = new_channel( 4 )
 	var finished = new_channel( 2 )
-	var tasks as Task( of Int64 )[]
+	var tasks as std.Task( of Int64 )[]
 	for n = 0 to 2
 		tasks.append( std.task.run( function( ) as Int64
 			var value = 0
@@ -645,7 +645,7 @@ unsafe function channel_unfreed_slot( )
 	var finished = new_channel( 2 )
 	check( send( channel, 1 ) = done, "sent 1" )
 	check( send( channel, 2 ) = done, "sent 2" )
-	var tasks as Task( of Int64 )[]
+	var tasks as std.Task( of Int64 )[]
 	for n = 0 to 2
 		tasks.append( std.task.run( function( ) as Int64
 			check( send( channel, 3 ) = done, "sent 3" )

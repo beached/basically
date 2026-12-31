@@ -61,7 +61,7 @@ function Fails( path as String, with_code as Boolean )
 		var f = io.MappedFile( path )
 		_ = f
 		io.println( "never" )
-	catch( e as ErrorType )
+	catch( e as std.ErrorType )
 		if with_code then
 			io.println( "{} ({})", e.message( ), e.code )
 		else
@@ -94,7 +94,7 @@ unsafe function Main( ) as Int32
 
 	' What is taken is still mapped, and the variable can be used again
 	f = Open( path )
-	var moved = take( f )
+	var moved = std.take( f )
 	if f.is_open( ) or not moved.is_open( ) then
 		return 3
 	endif

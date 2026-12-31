@@ -39,7 +39,7 @@ function Forever( token as std.task.Token ) as Int64
 	wend
 endfunction
 
-function Outcome( of T )( task as Task( of T ) ) as String
+function Outcome( of T )( task as std.Task( of T ) ) as String
 	var mine = task
 	var result = ""
 	try
@@ -86,7 +86,7 @@ function Main( ) as Int32
 	std.io.println( Outcome( parent ) )
 	' A token of one's own, for several tasks
 	var all as std.task.Token
-	var tasks as Task( of Int64 )[]
+	var tasks as std.Task( of Int64 )[]
 	for i = 0 to 20
 		tasks.append( std.task.run( Forever, all ) )
 	next
@@ -102,7 +102,7 @@ function Main( ) as Int32
 	wend
 	std.io.println( "cancelled {}", cancelled )
 	' More timed waits than there are threads, each for a task that needs one
-	var outer as Task( of Int64 )[]
+	var outer as std.Task( of Int64 )[]
 	for i = 0 to 40
 		outer.append( std.task.run( function( )
 			var inner = std.task.run( function( ) i )

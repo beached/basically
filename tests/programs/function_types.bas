@@ -1,7 +1,7 @@
 ' EXPECT: exit 0
 ' OUTPUT: 77
 ' OUTPUT: Int64Int64Float64Int64
-' OUTPUT: Pair( of String, Int64 )a
+' OUTPUT: Pair( of std.String, Int64 )a
 ' OUTPUT: 21
 ' OUTPUT: any, array of Int64, stack of Int64, string
 ' OUTPUT: 7Sorted( of Int64 )
@@ -59,7 +59,7 @@ class Sorted( of T ) where IsOrdered( T )
 endclass
 
 function IsOrdered( T as Type const ) as Boolean
-	return std.refl.valid( std.refl.value( T ) < std.refl.value( T ) )
+	return std.refl.is_valid( std.refl.value( T ) < std.refl.value( T ) )
 endfunction
 
 function Total( of T )( s as Stack( of T ) ) as T
@@ -187,7 +187,7 @@ function Main( ) as Int32
 	std.io.println( "{}{}{}", Fixed( f ), Kind( f ), Count( 1, x ) )
 	std.io.println( "{}{}{}", s = s, Later( "x" ), N.Id( 5 ) )
 	std.io.println( std.refl.typename( s.Zip( Retype( Int8, s ) ) ) )
-	std.io.println( "{}{}", std.refl.valid( Total( 3 ) ), std.refl.valid( Total( s ) ) )
+	std.io.println( "{}{}", std.refl.is_valid( Total( 3 ) ), std.refl.is_valid( Total( s ) ) )
 	std.io.println( std.refl.typename( s as Stack( of Int32 ) ) )
 	return 0
 endfunction

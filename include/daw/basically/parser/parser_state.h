@@ -8,15 +8,15 @@
 
 #pragma once
 
-#include "daw/basically/sources.h"
 #include "daw/basically/ast.h"
+#include "daw/basically/sources.h"
 #include "operator_type.h"
 
-#include <string_view>
-#include <format>
 #include <daw/daw_not_null.h>
 #include <daw/daw_string_view.h>
 #include <daw/vector.h>
+#include <format>
+#include <string_view>
 
 #include <algorithm>
 #include <cassert>
@@ -24,8 +24,8 @@
 #include <optional>
 #include <set>
 #include <string>
-#include <vector>
 #include <tuple>
+#include <vector>
 
 namespace daw::basically::parser {
 	struct function_definition_item {
@@ -79,6 +79,11 @@ namespace daw::basically::parser {
 		daw::vector<function_call_item> function_calls{ };
 		daw::vector<function_definition_item> function_definitions{ };
 		std::string current_class{ };
+		/// Whether the class being parsed is a CUSTOMIZABLE CLASS, whose
+		/// functions need no body
+		bool in_point = false;
+		/// The same, for a CUSTOMIZE block
+		bool in_block = false;
 		/// Which source is being parsed, for the lines of nodes
 		ast::SourceFile file = ast::SourceFile::Program;
 		/// Every namespace, by its full name, and each of the names it is inside,
@@ -118,13 +123,27 @@ namespace daw::basically::parser {
 		/// parsed.  In a namespace, they can be used without it.  Empty for the
 		/// prelude, which always uses full names
 		std::set<std::string> declared{ };
-		/// What the libraries this file imports keep to themselves, and which
-		/// library that is
-		std::map<std::string, std::string> private_names{ };
+		/// The generic ALIASes that are only another name, ALIAS A( of T ) =
+		/// B( of T ): the B that each A was written with, and A's namespace
+		std::map<std::string, std::pair<std::string, std::string>> type_forwards{ };
+		/// The same for ALIAS A = B, which are other names only when B is a class
+		std::map<std::string, std::pair<std::string, std::string>>
+		  plain_forwards{ };
+		/// The top level names that this file can see, to find the B
+		std::set<std::string> forward_targets{ };
+		/// Those of them that are classes
+		std::set<std::string> forward_classes{ };
+		/// The full names that are PRIVATE, which only code in their namespace can
+		/// use, of what is being parsed and what the file imports
+		std::set<std::string> private_names{ };
 		/// For which library that comes with the compiler has a name
 		daw::basically::sources const *sources = nullptr;
-		/// Every library, and whether this file imports it
+		/// The libraries this file imports, for those that come with the compiler
 		std::map<std::string, bool> libraries{ };
+		/// The full names, and the namespaces, that only libraries this file does
+		/// not import have, and one of the libraries
+		std::map<std::string, std::string> not_imported{ };
+		std::map<std::string, std::string> not_imported_namespaces{ };
 		/// The variables, parameters and class members of the declaration being
 		/// parsed, which hide the names in the namespace
 		std::set<std::string> locals{ };
@@ -202,7 +221,8 @@ namespace daw::basically::parser {
 
 		/// The prefix of the names declared in the current namespace, e.g. std.io.
 		[[nodiscard]] std::string prefix( ) const {
-			return namespace_stack.empty( ) ? std::string( ) : namespace_stack.back( ) + ".";
+			return namespace_stack.empty( ) ? std::string( )
+			                                : namespace_stack.back( ) + ".";
 		}
 
 		/// The names of types and numbers of the declaration being parsed, so that
@@ -236,7 +256,8 @@ namespace daw::basically::parser {
 			type_names.erase( name );
 			alias_names.erase( name );
 			// Only names in a namespace are looked up in it
-			if( not declared.empty( ) ) {
+			if( not declared.empty( ) or type_forwards.contains( name ) or
+			    plain_forwards.contains( name ) ) {
 				locals.insert( std::move( name ) );
 			}
 		}
@@ -254,12 +275,85 @@ namespace daw::basically::parser {
 					return full;
 				}
 				auto const dot = space.rfind( '.' );
-				space = dot == std::string::npos ? std::string( ) : space.substr( 0, dot );
+				space =
+				  dot == std::string::npos ? std::string( ) : space.substr( 0, dot );
 			}
 			return name;
 		}
 		/// The namespaces of what is being parsed, without those it imports
 		std::set<std::string> own_namespaces{ };
+
+		/// global.Name is Name at the top level, whatever nearer name hides it
+		static constexpr std::string_view global_prefix = "global.";
+
+		/// Whether name is PRIVATE to a namespace that what is being parsed is not
+		/// in.  Everything is in the top level
+		[[nodiscard]] bool is_private_here( std::string const &name ) const {
+			auto const dot = name.rfind( '.' );
+			if( dot == std::string::npos or not private_names.contains( name ) ) {
+				return false;
+			}
+			if( namespace_stack.empty( ) ) {
+				return true;
+			}
+			auto const space = std::string_view( name ).substr( 0, dot );
+			std::string_view const here = namespace_stack.back( );
+			return not(
+			  here.starts_with( space ) and
+			  ( here.size( ) == space.size( ) or here[space.size( )] == '.' ) );
+		}
+
+		/// The name that a generic ALIAS which is only another name stands for,
+		/// or name itself, so that the class can be used by either in every way
+		[[nodiscard]] std::string forwarded( std::string name,
+		                                     std::size_t depth = 0,
+		                                     bool is_global = false ) const {
+			// Bounded, so that ALIASes of each other are left to the checker
+			if( depth > type_forwards.size( ) + plain_forwards.size( ) or
+			    ( not is_global and locals.contains( name ) ) or
+			    is_private_here( name ) ) {
+				return name;
+			}
+			auto const generic = type_forwards.find( name );
+			bool const is_generic = generic != type_forwards.end( );
+			auto const plain =
+			  is_generic ? plain_forwards.end( ) : plain_forwards.find( name );
+			if( not is_generic and plain == plain_forwards.end( ) ) {
+				return name;
+			}
+			auto target =
+			  forward_target( is_generic ? generic->second : plain->second );
+			// What this file cannot name is left to the ALIAS itself
+			if( not forward_targets.contains( target ) or
+			    is_private_here( target ) ) {
+				return name;
+			}
+			target = forwarded( std::move( target ), depth + 1, true );
+			// A plain ALIAS of anything but a class is left as it is
+			if( not is_generic and not forward_classes.contains( target ) ) {
+				return name;
+			}
+			return target;
+		}
+
+		/// The full name of the B of a forward, looked up from A's namespace
+		[[nodiscard]] std::string
+		forward_target( std::pair<std::string, std::string> const &forward ) const {
+			auto const &[written, space] = forward;
+			if( written.starts_with( global_prefix ) ) {
+				return written.substr( global_prefix.size( ) );
+			}
+			for( auto outer = space; not outer.empty( ); ) {
+				if( auto full = outer + "." + written;
+				    forward_targets.contains( full ) ) {
+					return full;
+				}
+				auto const dot = outer.rfind( '.' );
+				outer =
+				  dot == std::string::npos ? std::string( ) : outer.substr( 0, dot );
+			}
+			return written;
+		}
 
 		constexpr void enter_class( daw::string_view name ) {
 			assert( current_class.empty( ) );
@@ -290,11 +384,15 @@ namespace daw::basically::parser {
 			while( state.unchecked_locals.size( ) > first_local ) {
 				auto const &local = state.unchecked_locals.back( );
 				if( not is_named( local.name, local.first, last ) ) {
-					state.warnings.push_back( parse_warning{
-					  local.is_parameter
-					    ? std::format( "The parameter {0} is never used.  Name it _ if that is meant", local.name )
-					    : std::format( "The variable {0} is never used.  Write _ = {0} if that is meant", local.name ),
-					  local.where } );
+					state.warnings.push_back(
+					  parse_warning{ local.is_parameter
+					                   ? std::format( "The parameter {0} is never used.  "
+					                                  "Name it _ if that is meant",
+					                                  local.name )
+					                   : std::format( "The variable {0} is never used.  "
+					                                  "Write _ = {0} if that is meant",
+					                                  local.name ),
+					                 local.where } );
 				}
 				state.unchecked_locals.pop_back( );
 			}
@@ -304,11 +402,14 @@ namespace daw::basically::parser {
 		unused_scope &operator=( unused_scope const & ) = delete;
 
 	private:
-		[[nodiscard]] static bool is_named( std::string_view name, LexValue const *first, LexValue const *last ) {
+		[[nodiscard]] static bool is_named( std::string_view name,
+		                                    LexValue const *first,
+		                                    LexValue const *last ) {
 			for( auto const *it = first; it < last; ++it ) {
 				// After one . is a member's name; after ... is a pack being passed on.
 				// A declaration has a token before it, so it[-2] exists
-				if( it->type == LexTypes::Identifier and std::string_view( it->part.data( ), it->part.size( ) ) == name and
+				if( it->type == LexTypes::Identifier and
+				    std::string_view( it->part.data( ), it->part.size( ) ) == name and
 				    ( it[-1].type != LexTypes::Dot or it[-2].type == LexTypes::Dot ) ) {
 					return true;
 				}

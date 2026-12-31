@@ -18,7 +18,8 @@ namespace daw::basically::ast {
 		  ASTNodeExpressionPtr expr ) noexcept
 		  : expression( std::move( expr ) ) {}
 
-		[[nodiscard]] /*constexpr*/ daw::string_view type_identifier( ) const noexcept override {
+		[[nodiscard]] /*constexpr*/ daw::string_view
+		type_identifier( ) const noexcept override {
 			not_implemented( );
 		}
 
@@ -28,7 +29,8 @@ namespace daw::basically::ast {
 		}
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeStatementTypeOf>( clone_node( expression ) );
+			return daw::make_unique<ASTNodeStatementTypeOf>(
+			  clone_node( expression ) );
 		}
 	};
 	using ASTNodeStatementTypeOfPtr = daw::unique_ptr<ASTNodeStatementTypeOf>;

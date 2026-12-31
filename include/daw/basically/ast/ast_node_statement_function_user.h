@@ -41,6 +41,16 @@ namespace daw::basically::ast {
 		std::vector<Contract> contracts{ };
 		ASTNodeStatementFunctionParamPtr contract_result{ };
 		bool is_contract_getter = false;
+		/// A function of a CUSTOMIZABLE CLASS with no body, which every block
+		/// has to have
+		bool is_required = false;
+		/// A default of a CUSTOMIZABLE CLASS, in the copy made for types
+		bool from_point = false;
+		/// AS Type FROM a, b: the parameters and members a view result views
+		std::vector<std::string> view_from{ };
+		/// Set by the checking pass when a view result views the object, which
+		/// is then passed by reference
+		bool views_object = false;
 		/// Compile-time @expr annotations on this function
 		daw::vector<ASTNodeExpressionPtr> annotations{ };
 		ASTNodeBlockPtr body{ };
@@ -62,13 +72,21 @@ namespace daw::basically::ast {
 				if( clauses.size( ) > 1 ) {
 					clauses += ",";
 				}
-				clauses += std::format( R"({{"{}":{}}})", c.post ? "Post" : "Pre", ast::to_json( c.condition ) );
+				clauses += std::format( R"({{"{}":{}}})",
+				                        c.post ? "Post" : "Pre",
+				                        ast::to_json( c.condition ) );
 			}
 			clauses += "]";
 			return std::format(
 			  R"({{"type":"user function","identifier":"{}","access":"{}","unsafe":{},"params":{},"result type":{},"where":{},"contracts":{},"body":{}}})",
-			  name, to_string( access ), is_unsafe, ast::to_json( params ),
-			  ast::to_json( result_type ), ast::to_json( where ), clauses, ast::to_json( body->body ) );
+			  name,
+			  to_string( access ),
+			  is_unsafe,
+			  ast::to_json( params ),
+			  ast::to_json( result_type ),
+			  ast::to_json( where ),
+			  clauses,
+			  ast::to_json( body->body ) );
 		}
 
 		[[nodiscard]] llvm::Value *
@@ -77,6 +95,9 @@ namespace daw::basically::ast {
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
 			auto result = daw::make_unique<ASTNodeStatementFunctionUser>( name );
 			result->end_line = end_line;
+			result->is_required = is_required;
+			result->from_point = from_point;
+			result->view_from = view_from;
 			for( auto const &param : params ) {
 				result->params.push_back( clone_node( param ) );
 			}
@@ -111,9 +132,11 @@ namespace daw::basically::ast {
 				for( auto const &arg : c.message_args ) {
 					cloned_args.push_back( clone_node( arg ) );
 				}
-				result->contracts.push_back(
-				  { clone_node( c.condition ), c.post, clone_node( c.message ), std::move( cloned_args ),
-				    c.condition_text } );
+				result->contracts.push_back( { clone_node( c.condition ),
+				                               c.post,
+				                               clone_node( c.message ),
+				                               std::move( cloned_args ),
+				                               c.condition_text } );
 			}
 			for( auto const &a : annotations ) {
 				result->annotations.push_back( clone_node( a ) );

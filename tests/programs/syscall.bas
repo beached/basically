@@ -40,7 +40,7 @@ unsafe function Main( ) as Int32
 	var memory = std.sys.to_handle( page )
 	_ = memset( memory, 120, 4096 )
 	var bytes as UInt8[]
-	copy_from_handle( memory, 3, bytes )
+	std.copy_from_handle( memory, 3, bytes )
 	var unmapped = std.sys.syscall( Number( "munmap" ), std.sys.address( memory ), 4096 )
 	std.io.dumpln( " ", bytes[0], bytes[1], bytes[2], unmapped )
 	return 0

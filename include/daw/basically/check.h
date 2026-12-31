@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "daw/basically/sources.h"
 #include "daw/basically/ast.h"
 #include "daw/basically/check/types.h"
 #include "daw/basically/errors.h"
+#include "daw/basically/sources.h"
 
 #include <daw/daw_unique_ptr.h>
 #include <daw/vector.h>
@@ -58,8 +58,9 @@ namespace daw::basically::check {
 		/// view of a contiguous range of a container T
 		bool is_view = false;
 		bool is_mutable_view = false;
-		/// True when T is an array or fixed array: stored as 16 bytes { data_ptr, count }
-		/// so it passes in 2 registers; classes use 24 bytes { obj_ptr, start, count }
+		/// True when T is an array or fixed array: stored as 16 bytes { data_ptr,
+		/// count } so it passes in 2 registers; classes use 24 bytes { obj_ptr,
+		/// start, count }
 		bool is_contiguous_view = false;
 		TypePtr viewed_type = nullptr;
 		TypePtr view_element_type = nullptr;
@@ -116,10 +117,12 @@ namespace daw::basically::check {
 	/// functions, and what to generate code for
 	/// Whether a function is std.sys.view, whose calls refer to memory without
 	/// copying it where the result is only read
-	[[nodiscard]] bool is_view_function( ast::ASTNodeStatementFunctionUser const *f );
+	[[nodiscard]] bool
+	is_view_function( ast::ASTNodeStatementFunctionUser const *f );
 
 	/// e, when it is a call of std.sys.view, or null
-	[[nodiscard]] ast::ASTNodeExpressionFunctionCall const *view_call( ast::ASTNodeExpression const *e );
+	[[nodiscard]] ast::ASTNodeExpressionFunctionCall const *
+	view_call( ast::ASTNodeExpression const *e );
 
 	/// A file embedded at compile time by std.compile.read_file
 	struct embedded_file {
@@ -171,7 +174,8 @@ namespace daw::basically::check {
 		/// members, and an OPERATOR () that calls the function
 		daw::vector<ast::ASTNodeStatementClassPtr> function_classes{ };
 		/// The CONSTs that numbers given to generic classes stand for
-		std::vector<daw::unique_ptr<ast::ASTNodeStatementConst>> number_constants{ };
+		std::vector<daw::unique_ptr<ast::ASTNodeStatementConst>>
+		  number_constants{ };
 		/// The member variables of every class, so that a declaration can be
 		/// recognized as one
 		std::map<ast::ASTNode const *, class_info const *> member_of{ };
@@ -229,16 +233,19 @@ namespace daw::basically::check {
 		/// The entry point.  Null when the source has no Main and is a library
 		ast::ASTNodeStatementFunctionUser const *main = nullptr;
 		/// EXPORT FUNCTIONs of this compilation unit, in declaration order
-		std::vector<ast::ASTNodeStatementFunctionUser const *> exported_functions{ };
+		std::vector<ast::ASTNodeStatementFunctionUser const *>
+		  exported_functions{ };
 		/// Exported LAYOUT C / LAYOUT UNION classes and ENUMs, in dependency
-		/// order (explicit EXPORT types plus those referenced by exported functions)
+		/// order (explicit EXPORT types plus those referenced by exported
+		/// functions)
 		std::vector<TypePtr> exported_types{ };
 		/// EXPORT CONSTs of this compilation unit, in declaration order
 		std::vector<ast::ASTNodeStatementConst const *> exported_constants{ };
 
 		/// The lambdas that a value of a type can hold: itself, or in its elements,
 		/// its member variables or what it captures
-		[[nodiscard]] std::vector<class_info const *> lambdas_in( TypePtr t ) const {
+		[[nodiscard]] std::vector<class_info const *>
+		lambdas_in( TypePtr t ) const {
 			auto result = std::vector<class_info const *>( );
 			auto seen = std::set<TypePtr>( );
 			auto find = [&]( auto const &self, TypePtr x ) -> void {
@@ -305,10 +312,11 @@ namespace daw::basically::check {
 		/// Works out the values of checked expressions, in order, for CONSTs
 		/// whose values are not literals.  The results stop at the first that is
 		/// not ok.  Without it, such a CONST is an error
-		std::function<std::vector<evaluation>( program const &, std::vector<ast::ASTNode const *> const & )>
+		std::function<std::vector<evaluation>(
+		  program const &, std::vector<ast::ASTNode const *> const & )>
 		  evaluate{ };
 	};
 
-	[[nodiscard]] daw::unique_ptr<program> check_program( ast::ASTNodeBlock &root,
-	                                                      check_options const &options = { } );
+	[[nodiscard]] daw::unique_ptr<program>
+	check_program( ast::ASTNodeBlock &root, check_options const &options = { } );
 } // namespace daw::basically::check

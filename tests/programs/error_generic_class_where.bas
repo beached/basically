@@ -8,6 +8,6 @@ class P
 	var x = 1
 endclass
 
-class Sorted( of T ) where std.refl.valid( std.refl.value( T ) < std.refl.value( T ) )
+class Sorted( of T ) where std.refl.is_valid( std.refl.value( T ) < std.refl.value( T ) )
 	var items as T[]
 endclass

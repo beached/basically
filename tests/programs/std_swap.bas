@@ -92,7 +92,7 @@ function Main( ) as Int32
 	if c1.value <> 200 or c2.value <> 100 or c1.swaps <> 1 or c2.swaps <> 1 then
 		return 4
 	endif
-	swap( c1, c2 )
+	std.swap( c1, c2 )
 	if c1.value <> 100 or c2.value <> 200 or c1.swaps <> 2 or c2.swaps <> 2 then
 		return 5
 	endif

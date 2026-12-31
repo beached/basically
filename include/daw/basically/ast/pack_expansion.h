@@ -45,7 +45,8 @@ namespace daw::basically::ast {
 		std::size_t enum_index = 0;
 		/// 0-based index of this item in the reflected list
 		std::size_t index = 0;
-		/// True when yielded by std.refl.all_members (allows std.refl.member on PRIVATE fields)
+		/// True when yielded by std.refl.all_members (allows std.refl.member on
+		/// PRIVATE fields)
 		bool allow_private = false;
 		/// True for a unit alternative (no payload type) in std.refl.alternatives
 		bool is_unit_alternative = false;
@@ -105,22 +106,26 @@ namespace daw::basically::ast {
 	};
 
 	/// A FOREACH over std.refl.members( T ), std.refl.member_functions( T ),
-	/// std.refl.enumerators( E ), std.refl.constructors( T ) and the like, as a copy of its body for each item, in order
-	[[nodiscard]] daw::unique_ptr<ASTNodeBlock> unroll_members( ASTNodeStatementLoopForEach const &loop,
-	                                                            std::vector<reflected_member> const &list,
-	                                                            member_loop_kind kind );
+	/// std.refl.enumerators( E ), std.refl.constructors( T ) and the like, as a
+	/// copy of its body for each item, in order
+	[[nodiscard]] daw::unique_ptr<ASTNodeBlock>
+	unroll_members( ASTNodeStatementLoopForEach const &loop,
+	                std::vector<reflected_member> const &list,
+	                member_loop_kind kind );
 
 	/// A FOREACH over std.refl.annotations( ... ), as a copy of its body for
 	/// each annotation value, in order
-	[[nodiscard]] daw::unique_ptr<ASTNodeBlock> unroll_annotations( ASTNodeStatementLoopForEach const &loop,
-	                                                                std::vector<ASTNodeExpression const *> const &values );
+	[[nodiscard]] daw::unique_ptr<ASTNodeBlock>
+	unroll_annotations( ASTNodeStatementLoopForEach const &loop,
+	                    std::vector<ASTNodeExpression const *> const &values );
 
 	/// The expansion being made, or null
 	inline thread_local pack_expansion *current_expansion = nullptr;
 
 	/// The name of the parameter for the pack's argument n, which a program
 	/// cannot write
-	[[nodiscard]] inline std::string pack_element( std::string const &pack, std::size_t n ) {
+	[[nodiscard]] inline std::string pack_element( std::string const &pack,
+	                                               std::size_t n ) {
 		return std::format( "{}.{}", pack, n );
 	}
 } // namespace daw::basically::ast

@@ -144,7 +144,7 @@ function Main( ) as Int32
 
 	var chain as Chain
 	chain.owner = std.box( Owner( 9 ) )
-	std.io.dumpln( " ", 1, std.refl.copyable( Chain ) or std.refl.copyable( std.Box( of Chain ) ) or std.refl.copyable( std.Box( of Owner ) ) )
+	std.io.dumpln( " ", 1, std.refl.is_copyable( Chain ) or std.refl.is_copyable( std.Box( of Chain ) ) or std.refl.is_copyable( std.Box( of Owner ) ) )
 	chain.owner.clear( )
 
 	var texts = std.box( { "a", "b" } )

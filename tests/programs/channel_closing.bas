@@ -110,7 +110,7 @@ function Consume( readonly receiver as std.channel.Receiver( of Int64 ) ) as Str
 	wend
 endfunction
 
-function StartPipe( ) as Task( of String )
+function StartPipe( ) as std.Task( of String )
 	var sender as std.channel.Sender( of Int64 )
 	var receiver as std.channel.Receiver( of Int64 )
 	std.channel.open( sender, receiver, 1 )

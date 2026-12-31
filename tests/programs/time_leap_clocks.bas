@@ -79,7 +79,7 @@ function EpochIsZero( Clock as Type const ) as Boolean
 endfunction
 
 function Casts( of Clock, D )( time as t.BasicTimePoint( of Clock, D ), Dest as Type const ) as Boolean
-	return std.refl.valid( t.clock_cast( time, Dest ) )
+	return std.refl.is_valid( t.clock_cast( time, Dest ) )
 endfunction
 
 function Main( ) as Int32

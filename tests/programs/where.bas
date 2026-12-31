@@ -23,11 +23,11 @@ class Slot
 endclass
 
 function IsOrdered( T as Type const ) as Boolean
-	return refl.valid( refl.value( T ) < refl.value( T ) )
+	return refl.is_valid( refl.value( T ) < refl.value( T ) )
 endfunction
 
 function IsInteger( T as Type const ) as Boolean
-	return refl.valid( refl.value( T ) & refl.value( T ) )
+	return refl.is_valid( refl.value( T ) & refl.value( T ) )
 endfunction
 
 function Largest( T as Type const, a as T, b as T ) as T where IsOrdered( T )
@@ -42,7 +42,7 @@ function Describe( value ) as String
 	return "moved " + refl.typename( value )
 endfunction
 
-function Describe( value ) as String where refl.copyable( refl.typeof( value ) ) and not IsOrdered( refl.typeof( value ) )
+function Describe( value ) as String where refl.is_copyable( refl.typeof( value ) ) and not IsOrdered( refl.typeof( value ) )
 	return "copied " + refl.typename( value )
 endfunction
 
@@ -84,7 +84,7 @@ operator +( a, b ) as String where refl.typeof( a ) is Point and refl.typeof( b 
 endoperator
 
 ' With a pack
-function Join( ...values ) as String where refl.valid( Add( ...values ) )
+function Join( ...values ) as String where refl.is_valid( Add( ...values ) )
 	return "sum " + Add( ...values ) as String
 endfunction
 
@@ -126,8 +126,8 @@ function Main( ) as Int32
 	std.io.println( "{}, {}, {}", Describe( 3 ), Describe( p ), Describe( s ) )
 	std.io.println( "{}, {}, {}", Kind( UInt8 ), Kind( Point ), Kind( Int64 ) )
 	var b = Box( 1 )
-	std.io.dumpln( " ", refl.valid( b.Only( 1 ) ), refl.valid( b.Only( p ) ), refl.valid( Largest( Point, p, p ) ) )
-	std.io.dumpln( " ", refl.copyable( Point[] ), refl.copyable( Slot ), refl.copyable( Handle ), refl.copyable( Slot[const 2] ) )
+	std.io.dumpln( " ", refl.is_valid( b.Only( 1 ) ), refl.is_valid( b.Only( p ) ), refl.is_valid( Largest( Point, p, p ) ) )
+	std.io.dumpln( " ", refl.is_copyable( Point[] ), refl.is_copyable( Slot ), refl.is_copyable( Handle ), refl.is_copyable( Slot[const 2] ) )
 	std.io.println( "{}, {}", Join( 1, 2, 3 ), Join( 1, "a" ) )
 	var q as Point
 	q.x = 2.5

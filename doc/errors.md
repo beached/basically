@@ -76,12 +76,12 @@ When an error is thrown, in order:
 * Errors are communicated via exceptions that are thrown via `throw value`.  Any type can be thrown
 * The error is caught via `try`...BLOCK...`catch{( error_variable {as Type} )}`...`finally`...BLOCK...`endtry`
   * There can be multiple `catch` clauses; the first whose type matches the thrown value handles it, so a `catch` for a type before a `catch` for anything handles that type
-  * A `catch` without a type, or with `as Any`, catches anything and must be the last.  The error variable then has the type `Any`, which holds the error with its type.  `Any` can only be used as the type of a `catch` error variable
+  * A `catch` without a type, or with `as std.Any`, catches anything and must be the last. The error variable then has the type `Any`, which holds the error with its type.  `Any` can only be used as the type of a `catch` error variable
   * An `Any` can be thrown again, tested with `e is Type`, or be the value of a `switch` whose `case`s are types (see [Flow Control](language.md#flow-control)).  Nothing else can be done with it, such as giving it to a variable or a function
   * Throwing an `Any`, e.g. `throw e`, is the same as throwing the original value with its original type
 * `throw` with no value inside a `catch` rethrows the caught value
 * The error propagates up the stack until it is caught.  Destructors are run as it leaves each scope
-* An error that escapes `Main` prints the name of its type, and the result of its `message()` function if it has one, to standard error, e.g. `Error: ErrorType: Cannot open notes.txt: No such file or directory`.  A [stack trace](#stack-traces) follows if the type has one.  The program exits with code 1, after the destructors have run
+* An error that escapes `Main` prints the name of its type, and the result of its `message()` function if it has one, to standard error, e.g. `Error: std.ErrorType: Cannot open notes.txt: No such file or directory`. A [stack trace](#stack-traces) follows if the type has one. The program exits with code 1, after the destructors have run
 * A `finally` runs however its `try` is left: at its end, by an error, or by `return`, `break` or `continue`.  The objects of the `try` are destroyed before it runs.  It cannot itself throw, `return`, or `break` or `continue` out of it, as it also runs while an error leaves
 * What runs while an error leaves, or what the compiler calls on its own, cannot throw: destructors and copy constructors.  An error in them must be caught inside them.  So far the same goes for default constructors and the values of member variables, which arrays and classes use to make objects
 * A constructor that throws has not made its object: its destructor does not run, but its member variables are destroyed
@@ -98,26 +98,27 @@ When an error is thrown, in order:
 * An error passes through a lambda or any other callable, as through a function.  One that leaves a task is thrown where the task is [waited for](tasks.md#tasks)
 
 ### ErrorType
-`ErrorType` is a class in the prelude for simple errors.  It is not special to the language.  The prelude's file functions throw it
+
+`std.ErrorType` is a class in the prelude for simple errors. It is not special to the language. The prelude's file functions throw it
 
 ```basic
-class ErrorType
+class std.ErrorType
 	var code = -1 as Int32
 	private var text = ""
 
-	function ErrorType( )
+	function std.ErrorType( )
 	endfunction
 
-	function ErrorType( message as String, code as Int32 )
+	function std.ErrorType( message as String, code as Int32 )
 		self.code = code
 		text = message
 	endfunction
 
-	function ErrorType( message as String )
+	function std.ErrorType( message as String )
 		text = message
 	endfunction
 
-	function ErrorType( code as Int32 )
+	function std.ErrorType( code as Int32 )
 		self.code = code
 	endfunction
 
@@ -157,7 +158,7 @@ Error: std.TracedError: Cannot load orders.txt
 * A class of your own has one with `var trace = std.refl.stack_trace( )`.  A `std.StackTrace` that is not made with `std.refl.stack_trace` stays empty.  An uncaught error prints the result of its `stack_trace( ) as String`, when it has that function, after its `message( )`
 * `calls` can be a `const` of the program, such as `std.TracedError( "Cannot load", 2, trace_calls )`, to choose for all of it.  With 0 there is no trace, and with 1 only the place of the `throw`
 * It has the program's own functions, however the program is optimized, and needs no `-g`.  The library's are left out.  That of an error that leaves a [task](tasks.md#tasks) goes on where the task is waited for
-* Only errors with a trace pay for one.  Each call that the error leaves adds a place, a pointer to a constant.  A function that can pass on such an error also keeps the error's address during the call, which is about a nanosecond for each call even when nothing fails, and its code is larger, so LLVM may not inline a small one that it otherwise would.  Errors without a trace, such as `ErrorType`, cost the same as if there were no traces
+* Only errors with a trace pay for one. Each call that the error leaves adds a place, a pointer to a constant. A function that can pass on such an error also keeps the error's address during the call, which is about a nanosecond for each call even when nothing fails, and its code is larger, so LLVM may not inline a small one that it otherwise would. Errors without a trace, such as `std.ErrorType`, cost the same as if there were no traces
 
 ### Implementation
 Errors are returned, as results are.  Nothing unwinds the stack, and there are no tables that say how to.
@@ -196,7 +197,7 @@ ok:
 
 * A `try` that nothing can leave has a slot of its own: its `catch`es are for everything that can reach them, and none of them throws its error out of the `try` again
 * Any other `try` uses the slot outside it, its function's or that of an enclosing `try`.  An error that it does not catch is already where it is going, and one that it rethrows goes back there
-* A slot has to hold everything that is put in it, including errors that a `try` using it catches.  A function that catches a 240 byte error, and lets an `ErrorType` leave, is given a slot with room for 240 bytes, and so is every function whose own slot is passed on to it
+* A slot has to hold everything that is put in it, including errors that a `try` using it catches. A function that catches a 240 byte error, and lets an `std.ErrorType` leave, is given a slot with room for 240 bytes, and so is every function whose own slot is passed on to it
 * A `catch` for a class moves the error out of the slot into its variable.  A large error is not moved: the `catch` takes its block
 
 #### Large errors

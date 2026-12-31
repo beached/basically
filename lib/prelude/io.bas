@@ -6,7 +6,7 @@ namespace std
 	' Whether a value is an array of Byte.  It converts to a String, but might not
 	' be text, and printing it should not end the program
 	function __IsBytes( readonly value ) as Boolean
-		if std.refl.valid( std.refl.rank( std.refl.typeof( value ) ) ) then
+		if std.refl.is_valid( std.refl.rank( std.refl.typeof( value ) ) ) then
 			return std.refl.elementtype( std.refl.typeof( value ) ) is Byte
 		endif
 		return false
@@ -17,13 +17,13 @@ namespace std
 	' array, the two hex digits of a Byte, the public member variables of any other
 	' CLASS, and otherwise its type's name
 	function __Text( readonly value ) as String
-		if std.refl.valid( value as String ) and not std.__IsBytes( value ) then
+		if std.refl.is_valid( value as String ) and not std.__IsBytes( value ) then
 			return value as String
 		elseif std.refl.typeof( value ) is Byte then
 			const digits = "0123456789abcdef"
 			var number = value as UInt8 as Int64
 			return ( digits[number / 16] as String ) + digits[number % 16]
-		elseif std.refl.valid( std.refl.rank( std.refl.typeof( value ) ) ) then
+		elseif std.refl.is_valid( std.refl.rank( std.refl.typeof( value ) ) ) then
 			var text = "{"
 			var first = true
 			foreach element in value
@@ -35,7 +35,7 @@ namespace std
 			next
 			text.append( "}" )
 			return text
-		elseif std.refl.valid( value.size( ) ) and std.refl.valid( value[0] ) then
+		elseif std.refl.is_valid( value.size( ) ) and std.refl.is_valid( value[0] ) then
 			' A container: a CLASS with size( ) and OPERATOR []
 			var text = "{"
 			for n = 0 to value.size( )
@@ -46,7 +46,7 @@ namespace std
 			next
 			text.append( "}" )
 			return text
-		elseif std.refl.isclass( std.refl.typeof( value ) ) then
+		elseif std.refl.is_class( std.refl.typeof( value ) ) then
 			var text = std.refl.typename( value ) + " {"
 			var first = true
 			foreach m in std.refl.members( std.refl.typeof( value ) )
@@ -87,7 +87,7 @@ namespace std
 	endclass
 
 	' A unit of units, or 0 past the end
-	function __UnitAt( readonly units as Char8[], at as Int64 ) as Char8
+	function __CharAt( readonly units as Char8[], at as Int64 ) as Char8
 		if at < 0 or at >= units.size( ) then
 			return 0 as Char8
 		endif
@@ -98,7 +98,7 @@ namespace std
 	' there are none
 	function __FormatNumber( readonly units as Char8[], at as Int64 mutable ) as Int64
 		var result = -1
-		while std.__UnitAt( units, at ) >= 48 as Char8 and std.__UnitAt( units, at ) <= 57 as Char8
+		while std.__CharAt( units, at ) >= 48 as Char8 and std.__CharAt( units, at ) <= 57 as Char8
 			if result < 0 then
 				result = 0
 			endif
@@ -124,7 +124,7 @@ namespace std
 		while at < units.size( )
 			var unit = units[at]
 			if unit = 125 as Char8 then
-				if std.__UnitAt( units, at + 1 ) <> 125 as Char8 then
+				if std.__CharAt( units, at + 1 ) <> 125 as Char8 then
 					return "a } on its own is written }}"
 				endif
 				piece.append( unit )
@@ -136,7 +136,7 @@ namespace std
 				at = at + 1
 				continue
 			endif
-			if std.__UnitAt( units, at + 1 ) = 123 as Char8 then
+			if std.__CharAt( units, at + 1 ) = 123 as Char8 then
 				piece.append( unit )
 				at = at + 2
 				continue
@@ -149,10 +149,10 @@ namespace std
 				spec.index = next_index
 				next_index = next_index + 1
 			endif
-			if std.__UnitAt( units, at ) = 58 as Char8 then
+			if std.__CharAt( units, at ) = 58 as Char8 then
 				at = at + 1
 				' A fill is the one UTF-8 sequence before an alignment
-				var lead = std.__UnitAt( units, at ) as UInt8
+				var lead = std.__CharAt( units, at ) as UInt8
 				var length = 1
 				if lead >= 240 then
 					length = 4
@@ -161,7 +161,7 @@ namespace std
 				elseif lead >= 192 then
 					length = 2
 				endif
-				if lead <> 0 and std.__IsAlign( std.__UnitAt( units, at + length ) ) then
+				if lead <> 0 and std.__IsAlign( std.__CharAt( units, at + length ) ) then
 					var fill as Char8[]
 					for n = 0 to length
 						fill.append( units[at + n] )
@@ -169,31 +169,31 @@ namespace std
 					spec.fill = String( fill )
 					spec.align = units[at + length]
 					at = at + length + 1
-				elseif std.__IsAlign( std.__UnitAt( units, at ) ) then
+				elseif std.__IsAlign( std.__CharAt( units, at ) ) then
 					spec.align = units[at]
 					at = at + 1
 				endif
-				if std.__UnitAt( units, at ) = 43 as Char8 then
+				if std.__CharAt( units, at ) = 43 as Char8 then
 					spec.plus = true
 					at = at + 1
 				endif
-				if std.__UnitAt( units, at ) = 35 as Char8 then
+				if std.__CharAt( units, at ) = 35 as Char8 then
 					spec.alternate = true
 					at = at + 1
 				endif
-				if std.__UnitAt( units, at ) = 48 as Char8 then
+				if std.__CharAt( units, at ) = 48 as Char8 then
 					spec.zero = true
 					at = at + 1
 				endif
 				spec.width = std.__FormatNumber( units, at )
-				if std.__UnitAt( units, at ) = 46 as Char8 then
+				if std.__CharAt( units, at ) = 46 as Char8 then
 					at = at + 1
 					spec.precision = std.__FormatNumber( units, at )
 					if spec.precision < 0 then
 						return "a . in a spec is followed by the precision"
 					endif
 				endif
-				var kind = std.__UnitAt( units, at )
+				var kind = std.__CharAt( units, at )
 				if kind = 120 as Char8 or kind = 88 as Char8 or kind = 111 as Char8 or kind = 98 as Char8 or kind = 101 as Char8 then
 					spec.kind = kind
 					at = at + 1
@@ -386,7 +386,7 @@ namespace std
 	' The text of a value laid out as a {} says
 	function __Formatted( value, readonly spec as std.__FormatSpec ) as String
 		if spec.pattern <> "" then
-			if std.refl.valid( value.format( spec.pattern ) ) then
+			if std.refl.is_valid( value.format( spec.pattern ) ) then
 				if spec.plus or spec.alternate or spec.zero or spec.precision >= 0 then
 					precondition_violation( "format combines a %pattern with +, #, 0 or a precision" )
 				endif
@@ -394,7 +394,7 @@ namespace std
 			endif
 			precondition_violation( "format gives a %pattern to a type that has none" )
 		endif
-		if std.refl.valid( std.__NumberText( value, spec ) ) then
+		if std.refl.is_valid( std.__NumberText( value, spec ) ) then
 			return std.__NumberText( value, spec )
 		endif
 		' The rest are for numbers
@@ -459,7 +459,7 @@ namespace std
 					return "a width of 0 leaves nothing to read"
 				endif
 			endif
-			var modifier = std.__UnitAt( units, at ) as UInt8 as Int64
+			var modifier = std.__CharAt( units, at ) as UInt8 as Int64
 			if modifier = 69 or modifier = 79 then
 				at = at + 1
 			endif
@@ -581,10 +581,10 @@ namespace std
 	' of each argument is added to kinds, then all are checked at once
 	function __KnownFormat( of First )( name as String const, format as String const, kinds as String const, first as First, readonly ...rest ) as std.__ParsedFormat
 		if std.refl.can_evaluate( kinds ) then
-			if std.refl.valid( first.format( "" ) ) then
+			if std.refl.is_valid( first.format( "" ) ) then
 				' The letters of a pattern that the type has something to show for, or
 				' ? when its patterns are its own
-				if std.refl.valid( First.__letters ) then
+				if std.refl.is_valid( First.__letters ) then
 					const with_letters = kinds + std.refl.typename( first ) + "|" + First.__letters + ";"
 					return std.__KnownFormat( name, format, with_letters, ...rest )
 				else

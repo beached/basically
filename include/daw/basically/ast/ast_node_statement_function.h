@@ -79,6 +79,9 @@ namespace daw::basically::ast {
 		/// READONLY name AS Type: the function cannot change it, so it never
 		/// becomes a copy of its own by being changed
 		bool is_readonly = false;
+		/// Set by the checking pass when a view result views the parameter,
+		/// which is then passed by reference
+		bool is_viewed = false;
 		/// Set by the checking pass
 		Deduced deduced = Deduced::No;
 		/// For a LIB function: CFUNCTION( params ) {AS Type}, a C function
@@ -95,8 +98,12 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
-			  R"({{"identifier":"{}","type":{},"mutable":{},"readonly":{},"default":{}}})", name,
-			  ast::to_json( type ), is_mutable, is_readonly, ast::to_json( default_value ) );
+			  R"({{"identifier":"{}","type":{},"mutable":{},"readonly":{},"default":{}}})",
+			  name,
+			  ast::to_json( type ),
+			  is_mutable,
+			  is_readonly,
+			  ast::to_json( default_value ) );
 		}
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
@@ -195,7 +202,8 @@ namespace daw::basically::ast {
 		std::vector<std::string> number_params{ };
 		/// The types that names stand for in a copy made for types, in its
 		/// signature and its body.  Set by the checking pass
-		std::vector<std::pair<std::string, ASTNodeExpressionTypeName const *>> type_bindings{ };
+		std::vector<std::pair<std::string, ASTNodeExpressionTypeName const *>>
+		  type_bindings{ };
 
 		/// Whether it has a Type CONST parameter, or types worked out from the
 		/// arguments.  Only its copies made for types are checked

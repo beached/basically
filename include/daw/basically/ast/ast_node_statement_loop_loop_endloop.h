@@ -25,17 +25,18 @@ namespace daw::basically::ast {
 		explicit constexpr ASTNodeStatementLoopLoopEndLoop( ASTNodeBlockPtr body )
 		  : loop_body( std::move( body ) ) {}
 
-		explicit constexpr ASTNodeStatementLoopLoopEndLoop(
-		  ASTNodeBlockPtr body, ASTNodeBlockPtr step )
+		explicit constexpr ASTNodeStatementLoopLoopEndLoop( ASTNodeBlockPtr body,
+		                                                    ASTNodeBlockPtr step )
 		  : loop_body( std::move( body ) )
 		  , step_body( std::move( step ) ) {
 			daw_fail_if( not step_body, "Loop step block cannot be null" );
 		}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
-			return std::format( R"({{"type":"Loop LoopEndLoop","body":{},"step":{}}})",
-			                    ast::to_json( loop_body->body ),
-			                    ast::to_json( step_body->body ) );
+			return std::format(
+			  R"({{"type":"Loop LoopEndLoop","body":{},"step":{}}})",
+			  ast::to_json( loop_body->body ),
+			  ast::to_json( step_body->body ) );
 		}
 
 		[[nodiscard]] llvm::Value *

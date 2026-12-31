@@ -51,7 +51,7 @@ function Main( ) as Int32
 	std.channel.open( found, primes, 64 )
 
 	' Each task has its own copy of the ends it uses
-	var tasks as Task( of std.task.Done )[]
+	var tasks as std.Task( of std.task.Done )[]
 	tasks.append( std.task.run( function( ) Numbers( numbers ) ) )
 	for worker = 0 to 4
 		tasks.append( std.task.run( function( ) Sieve( to_test, found ) ) )

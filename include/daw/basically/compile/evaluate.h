@@ -25,8 +25,9 @@ namespace daw::basically::compile {
 	/// library_dirs are where the runtime and utf8proc libraries are, and limit
 	/// is how long each can run.  Several are worked out in order, in one
 	/// process.  The results stop at the first that is not ok
-	[[nodiscard]] std::vector<check::evaluation> evaluate( check::program const &prog,
-	                                                       std::vector<ast::ASTNode const *> const &expressions,
-	                                                       std::vector<std::string> const &library_dirs,
-	                                                       std::chrono::seconds limit );
+	[[nodiscard]] std::vector<check::evaluation>
+	evaluate( check::program const &prog,
+	          std::vector<ast::ASTNode const *> const &expressions,
+	          std::vector<std::string> const &library_dirs,
+	          std::chrono::seconds limit );
 } // namespace daw::basically::compile

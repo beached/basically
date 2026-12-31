@@ -55,7 +55,7 @@ class Grid
 	endoperator
 
 	function check( ) as Boolean
-		throw ErrorType( "method" )
+		throw std.ErrorType( "method" )
 	endfunction
 endclass
 
@@ -69,7 +69,7 @@ endclass
 
 operator +( a as Money, b as Money ) as Money
 	if a.cents + b.cents > 100 then
-		throw ErrorType( "too much" )
+		throw std.ErrorType( "too much" )
 	endif
 	return Money( a.cents + b.cents )
 endoperator
@@ -96,13 +96,13 @@ function Main( ) as Int32
 	try
 		var m = Money( 60 ) + Money( 60 )
 		_ = m
-	catch( e as ErrorType )
+	catch( e as std.ErrorType )
 		std.io.println( "  {}", e.message( ) )
 	endtry
 	var g as Grid
 	try
 		_ = g.check( )
-	catch( e as ErrorType )
+	catch( e as std.ErrorType )
 		std.io.println( "  {}", e.message( ) )
 	endtry
 	try

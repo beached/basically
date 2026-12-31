@@ -11,12 +11,12 @@
 #include "daw/basically/check.h"
 #include "daw/basically/compile/generate_code_state.h"
 
-#include <llvm/IR/IntrinsicsAArch64.h>
-#include <llvm/IR/IntrinsicsX86.h>
 #include <llvm/IR/CFG.h>
 #include <llvm/IR/DataLayout.h>
 #include <llvm/IR/InlineAsm.h>
 #include <llvm/IR/Intrinsics.h>
+#include <llvm/IR/IntrinsicsAArch64.h>
+#include <llvm/IR/IntrinsicsX86.h>
 #include <llvm/TargetParser/Triple.h>
 
 #include <algorithm>
@@ -40,7 +40,8 @@ namespace daw::basically::ast {
 		daw_fail_if( is_generic( ), "Unexpected generic function" );
 		auto const here = impl::location_scope( line, file );
 		bool const has_boundary = state.has_invariant_boundary( *this );
-		auto *func = has_boundary ? state.method_bodies.at( this ) : state.functions.at( this );
+		auto *func = has_boundary ? state.method_bodies.at( this )
+		                          : state.functions.at( this );
 		auto &b = state.builder;
 		auto *entry = llvm::BasicBlock::Create( state.ctx, "entry", func );
 		b.SetInsertPoint( entry );
@@ -52,7 +53,8 @@ namespace daw::basically::ast {
 		state.current_me = nullptr;
 		// An empty object is not passed: the function has a stand-in for it,
 		// see is_empty_object
-		auto stand_in = [&]( check::TypePtr t, std::string const &name ) -> llvm::Value * {
+		auto stand_in = [&]( check::TypePtr t,
+		                     std::string const &name ) -> llvm::Value * {
 			return state.create_local( state.llvm_type( t ), name );
 		};
 		if( checked_result_type and check::is_object( checked_result_type ) ) {
@@ -81,8 +83,11 @@ namespace daw::basically::ast {
 			}
 			state.storage[this] = state.current_me;
 			// Shown as the object, which self points to
-			state.debug_variable( *this, "self", state.prog->classes.at( owner_t ).type,
-			                      state.current_me, state.passes_me( *this ) ? next_arg : 0 );
+			state.debug_variable( *this,
+			                      "self",
+			                      state.prog->classes.at( owner_t ).type,
+			                      state.current_me,
+			                      state.passes_me( *this ) ? next_arg : 0 );
 		}
 		state.scopes.clear( );
 		state.temporaries.clear( );
@@ -104,16 +109,19 @@ namespace daw::basically::ast {
 			auto *arg = func->getArg( next_arg++ );
 			arg->setName( param.name );
 			if( state.passes_param_by_value( *this, param ) ) {
-				auto *slot = state.create_local( state.llvm_type( param.checked_type ), param.name );
+				auto *slot = state.create_local( state.llvm_type( param.checked_type ),
+				                                 param.name );
 				state.store_register_object( param.checked_type, arg, slot );
 				state.storage[&param] = slot;
-				state.debug_variable( param, param.name, param.checked_type, slot, next_arg );
+				state.debug_variable(
+				  param, param.name, param.checked_type, slot, next_arg );
 				continue;
 			}
 			if( check::is_object( param.checked_type ) and param.is_owned ) {
 				// The caller gave it its own object, which it destroys
 				state.storage[&param] = arg;
-				state.debug_variable( param, param.name, param.checked_type, arg, next_arg );
+				state.debug_variable(
+				  param, param.name, param.checked_type, arg, next_arg );
 				state.make_drop_flag( &param, param.checked_type );
 				state.add_cleanup( arg, param.checked_type, &param );
 				continue;
@@ -121,14 +129,16 @@ namespace daw::basically::ast {
 			if( param.is_mutable or check::passed_by_pointer( param.checked_type ) ) {
 				// The argument's storage is used directly
 				state.storage[&param] = arg;
-				state.debug_variable( param, param.name, param.checked_type, arg, next_arg );
+				state.debug_variable(
+				  param, param.name, param.checked_type, arg, next_arg );
 				continue;
 			}
 			auto *slot =
 			  state.create_local( state.llvm_type( param.checked_type ), param.name );
 			b.CreateStore( arg, slot );
 			state.storage[&param] = slot;
-			state.debug_variable( param, param.name, param.checked_type, slot, next_arg );
+			state.debug_variable(
+			  param, param.name, param.checked_type, slot, next_arg );
 		}
 		state.load_captures( *this );
 		state.try_targets.clear( );
@@ -172,7 +182,8 @@ namespace daw::basically::ast {
 				state.emit_cleanups( 0 );
 				state.emit_constructor_invariants( );
 				state.give_result( nullptr );
-			} else if( end_unreachable or ( last != entry and llvm::pred_empty( last ) ) ) {
+			} else if( end_unreachable or
+			           ( last != entry and llvm::pred_empty( last ) ) ) {
 				b.CreateUnreachable( );
 			} else {
 				impl::do_error( "FUNCTION " + name +

@@ -52,7 +52,8 @@ namespace daw::basically::compile {
 		template<typename T>
 		void put( char token, T value ) {
 			result.push_back( token );
-			result.append( reinterpret_cast<char const *>( &value ), sizeof( value ) );
+			result.append( reinterpret_cast<char const *>( &value ),
+			               sizeof( value ) );
 		}
 
 		// The handlers the evaluation's IR calls
@@ -60,7 +61,9 @@ namespace daw::basically::compile {
 			put( is_signed ? 'i' : 'u', value );
 		}
 
-		extern "C" void basically_ctfe_wide_int( std::uint64_t low, std::uint64_t high, bool is_signed ) {
+		extern "C" void basically_ctfe_wide_int( std::uint64_t low,
+		                                         std::uint64_t high,
+		                                         bool is_signed ) {
 			put( is_signed ? 'I' : 'U', low );
 			result.append( reinterpret_cast<char const *>( &high ), sizeof( high ) );
 		}
@@ -69,7 +72,8 @@ namespace daw::basically::compile {
 			put( 'f', value );
 		}
 
-		extern "C" void basically_ctfe_text( char const *units, std::int64_t size ) {
+		extern "C" void basically_ctfe_text( char const *units,
+		                                     std::int64_t size ) {
 			put( 't', static_cast<std::uint64_t>( size ) );
 			result.append( units, static_cast<std::size_t>( size ) );
 		}
@@ -82,23 +86,34 @@ namespace daw::basically::compile {
 			result.push_back( 'o' );
 		}
 
-		extern "C" void basically_ctfe_stop( char const *why, char const *caller, bool cannot ) {
-			fail( caller ? std::format( "{}, reached from {}", why, caller ) : std::string( why ), cannot );
+		extern "C" void basically_ctfe_stop( char const *why, char const *caller,
+		                                     bool cannot ) {
+			fail( caller ? std::format( "{}, reached from {}", why, caller )
+			             : std::string( why ),
+			      cannot );
 		}
 
-		extern "C" void basically_ctfe_error( char const *units, std::int64_t size ) {
+		extern "C" void basically_ctfe_error( char const *units,
+		                                      std::int64_t size ) {
 			// std.compile_error: its message is the error
 			write_all( "C" + std::string( units, static_cast<std::size_t>( size ) ) );
 			::_exit( 1 );
 		}
 
-		extern "C" void basically_ctfe_violation( char const *units, std::int64_t size ) {
-			fail( "it reached a precondition violation: " + std::string( units, static_cast<std::size_t>( size ) ), false );
+		extern "C" void basically_ctfe_violation( char const *units,
+		                                          std::int64_t size ) {
+			fail( "it reached a precondition violation: " +
+			        std::string( units, static_cast<std::size_t>( size ) ),
+			      false );
 		}
 
-		extern "C" void basically_ctfe_violation_prefixed( char const *prefix, char const *units, std::int64_t size ) {
-			fail( std::format( "it reached a precondition violation: {}: {}", prefix,
-			                   std::string_view( units, static_cast<std::size_t>( size ) ) ),
+		extern "C" void basically_ctfe_violation_prefixed( char const *prefix,
+		                                                   char const *units,
+		                                                   std::int64_t size ) {
+			fail( std::format(
+			        "it reached a precondition violation: {}: {}",
+			        prefix,
+			        std::string_view( units, static_cast<std::size_t>( size ) ) ),
 			      false );
 		}
 
@@ -109,18 +124,22 @@ namespace daw::basically::compile {
 				for( auto const *extension : { ".so", ".dylib" } ) {
 					auto const path = std::format( "{}/libutf8proc{}", dir, extension );
 					if( llvm::sys::fs::exists( path ) ) {
-						(void)llvm::sys::DynamicLibrary::LoadLibraryPermanently( path.c_str( ) );
+						(void)llvm::sys::DynamicLibrary::LoadLibraryPermanently(
+						  path.c_str( ) );
 					}
 				}
 			}
 		}
 
-		[[noreturn]] void run_child( std::string const &ir, std::size_t count, std::vector<std::string> const &library_dirs ) {
+		[[noreturn]] void
+		run_child( std::string const &ir, std::size_t count,
+		           std::vector<std::string> const &library_dirs ) {
 			llvm::InitializeNativeTarget( );
 			llvm::InitializeNativeTargetAsmPrinter( );
 			auto context = std::make_unique<llvm::LLVMContext>( );
 			auto diagnostic = llvm::SMDiagnostic( );
-			auto module = llvm::parseIR( llvm::MemoryBufferRef( ir, "evaluation" ), diagnostic, *context );
+			auto module = llvm::parseIR(
+			  llvm::MemoryBufferRef( ir, "evaluation" ), diagnostic, *context );
 			if( not module ) {
 				fail( "its IR could not be read: " + diagnostic.getMessage( ).str( ) );
 			}
@@ -128,22 +147,30 @@ namespace daw::basically::compile {
 			// The code runs once, so it is compiled as quickly as can be
 			auto machine = llvm::orc::JITTargetMachineBuilder::detectHost( );
 			if( not machine ) {
-				fail( "LLVM's JIT could not start: " + llvm::toString( machine.takeError( ) ) );
+				fail( "LLVM's JIT could not start: " +
+				      llvm::toString( machine.takeError( ) ) );
 			}
 			machine->setCodeGenOptLevel( llvm::CodeGenOptLevel::None );
-			auto jit = llvm::orc::LLJITBuilder( ).setJITTargetMachineBuilder( std::move( *machine ) ).create( );
+			auto jit = llvm::orc::LLJITBuilder( )
+			             .setJITTargetMachineBuilder( std::move( *machine ) )
+			             .create( );
 			if( not jit ) {
-				fail( "LLVM's JIT could not start: " + llvm::toString( jit.takeError( ) ) );
+				fail( "LLVM's JIT could not start: " +
+				      llvm::toString( jit.takeError( ) ) );
 			}
 			auto &dylib = ( *jit )->getMainJITDylib( );
 			auto const prefix = ( *jit )->getDataLayout( ).getGlobalPrefix( );
-			if( auto generator = llvm::orc::DynamicLibrarySearchGenerator::GetForCurrentProcess( prefix ); generator ) {
+			if( auto generator =
+			      llvm::orc::DynamicLibrarySearchGenerator::GetForCurrentProcess(
+			        prefix );
+			    generator ) {
 				dylib.addGenerator( std::move( *generator ) );
 			}
 			auto symbols = llvm::orc::SymbolMap( );
 			auto add = [&]( char const *name, auto *function ) {
 				symbols[( *jit )->mangleAndIntern( name )] = {
-				  llvm::orc::ExecutorAddr::fromPtr( reinterpret_cast<void *>( function ) ),
+				  llvm::orc::ExecutorAddr::fromPtr(
+				    reinterpret_cast<void *>( function ) ),
 				  llvm::JITSymbolFlags::Exported };
 			};
 			add( "basically_ctfe_int", &basically_ctfe_int );
@@ -155,17 +182,21 @@ namespace daw::basically::compile {
 			add( "basically_ctfe_stop", &basically_ctfe_stop );
 			add( "basically_ctfe_error", &basically_ctfe_error );
 			add( "basically_ctfe_violation", &basically_ctfe_violation );
-			add( "basically_ctfe_violation_prefixed", &basically_ctfe_violation_prefixed );
-			if( auto error = dylib.define( llvm::orc::absoluteSymbols( std::move( symbols ) ) ) ) {
+			add( "basically_ctfe_violation_prefixed",
+			     &basically_ctfe_violation_prefixed );
+			if( auto error = dylib.define(
+			      llvm::orc::absoluteSymbols( std::move( symbols ) ) ) ) {
 				fail( llvm::toString( std::move( error ) ) );
 			}
-			if( auto error = ( *jit )->addIRModule(
-			      llvm::orc::ThreadSafeModule( std::move( module ), std::move( context ) ) ) ) {
-				fail( "its IR could not be compiled: " + llvm::toString( std::move( error ) ) );
+			if( auto error = ( *jit )->addIRModule( llvm::orc::ThreadSafeModule(
+			      std::move( module ), std::move( context ) ) ) ) {
+				fail( "its IR could not be compiled: " +
+				      llvm::toString( std::move( error ) ) );
 			}
 			// Each value, as O, its length, and it
 			for( std::size_t n = 0; n < count; ++n ) {
-				auto entry = ( *jit )->lookup( std::format( "basically_ctfe_entry_{}", n ) );
+				auto entry =
+				  ( *jit )->lookup( std::format( "basically_ctfe_entry_{}", n ) );
 				if( not entry ) {
 					fail( llvm::toString( entry.takeError( ) ) );
 				}
@@ -173,29 +204,36 @@ namespace daw::basically::compile {
 				entry->toPtr<void( )>( )( );
 				auto const size = static_cast<std::uint64_t>( result.size( ) );
 				write_all( "O" );
-				write_all( std::string_view( reinterpret_cast<char const *>( &size ), sizeof( size ) ) );
+				write_all( std::string_view( reinterpret_cast<char const *>( &size ),
+				                             sizeof( size ) ) );
 				write_all( result );
 			}
 			::_exit( 0 );
 		}
 	} // namespace
 
-	std::vector<check::evaluation> evaluate( check::program const &prog,
-	                                         std::vector<ast::ASTNode const *> const &expressions,
-	                                         std::vector<std::string> const &library_dirs, std::chrono::seconds limit ) {
+	std::vector<check::evaluation>
+	evaluate( check::program const &prog,
+	          std::vector<ast::ASTNode const *> const &expressions,
+	          std::vector<std::string> const &library_dirs,
+	          std::chrono::seconds limit ) {
 		auto failed = [&]( std::string why ) {
-			return std::vector<check::evaluation>{ check::evaluation{ false, { }, std::move( why ) } };
+			return std::vector<check::evaluation>{
+			  check::evaluation{ false, { }, std::move( why ) } };
 		};
 		auto options = compile_options( );
 		for( auto const *expression : expressions ) {
-			auto const *e = dynamic_cast<ast::ASTNodeExpression const *>( expression );
+			auto const *e =
+			  dynamic_cast<ast::ASTNodeExpression const *>( expression );
 			daw_fail_if( not e, "Only an expression can be worked out" );
 			options.evaluate.push_back( e );
 		}
 		options.stack_limit = 0;
 		// For this machine, where it runs
-		if( not target_layout( emit_options( ), options.triple, options.data_layout ) ) {
-			return failed( "the compiler's own machine is not one LLVM can compile for" );
+		if( not target_layout(
+		      emit_options( ), options.triple, options.data_layout ) ) {
+			return failed(
+			  "the compiler's own machine is not one LLVM can compile for" );
 		}
 		auto const ir = compile( prog, options );
 		int fds[2];
@@ -226,14 +264,15 @@ namespace daw::basically::compile {
 				if( output.size( ) < 9 + size ) {
 					return;
 				}
-				results.push_back( { true, output.substr( 9, static_cast<std::size_t>( size ) ), { } } );
+				results.push_back(
+				  { true, output.substr( 9, static_cast<std::size_t>( size ) ), {} } );
 				output.erase( 0, 9 + static_cast<std::size_t>( size ) );
 				deadline = std::chrono::steady_clock::now( ) + limit;
 			}
 		};
 		while( true ) {
-			auto const left =
-			  std::chrono::duration_cast<std::chrono::milliseconds>( deadline - std::chrono::steady_clock::now( ) );
+			auto const left = std::chrono::duration_cast<std::chrono::milliseconds>(
+			  deadline - std::chrono::steady_clock::now( ) );
 			if( left.count( ) <= 0 ) {
 				timed_out = true;
 				break;
@@ -262,8 +301,11 @@ namespace daw::basically::compile {
 		// Why the next did not finish
 		auto why = check::evaluation{ };
 		if( timed_out ) {
-			why.error = std::format( "it did not finish within {} second{}, the limit --const-eval-limit sets",
-			                         limit.count( ), limit.count( ) == 1 ? "" : "s" );
+			why.error = std::format(
+			  "it did not finish within {} second{}, the limit --const-eval-limit "
+			  "sets",
+			  limit.count( ),
+			  limit.count( ) == 1 ? "" : "s" );
 		} else if( not output.empty( ) and output[0] == 'C' ) {
 			// std.compile_error's message, as it is
 			why.error = "\x01" + output.substr( 1 );
@@ -274,8 +316,9 @@ namespace daw::basically::compile {
 			why.error = output.substr( 1 );
 		} else if( WIFSIGNALED( status ) ) {
 			auto const signal = WTERMSIG( status );
-			why.error = signal == SIGILL or signal == SIGTRAP ? std::string( "it reached a precondition violation" )
-			                                                  : std::format( "it crashed (signal {})", signal );
+			why.error = signal == SIGILL or signal == SIGTRAP
+			              ? std::string( "it reached a precondition violation" )
+			              : std::format( "it crashed (signal {})", signal );
 		} else {
 			why.error = "it ended without a value";
 		}

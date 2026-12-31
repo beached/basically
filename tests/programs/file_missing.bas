@@ -7,7 +7,7 @@ function Main( ) as Int32
 		var text = std.io.read_text( "this file does not exist.txt" )
 		_ = text
 		std.io.println( "never" )
-	catch( e as ErrorType )
+	catch( e as std.ErrorType )
 		std.io.println( "{} ({})", e.message( ), e.code )
 	endtry
 	std.io.println( "still running" )

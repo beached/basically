@@ -5,7 +5,7 @@
 ' OUTPUT: 3232
 ' OUTPUT: 23
 ' OUTPUT: 4
-' OUTPUT: Int32[][][] String[const 2][][] truetrue
+' OUTPUT: Int32[][][] std.String[const 2][][] truetrue
 ' OUTPUT: 4
 ' OUTPUT: thrown
 ' Arrays of arrays of objects, recursive classes, constants and rows of the same array
@@ -96,7 +96,7 @@ function Main( ) as Int32
 		var v as std.refl.typeof( m )[]
 		std.io.print( "{} ", std.refl.typename( std.refl.typeof( v ) ) )
 	next
-	std.io.println( "{}{}", std.refl.sendable( Both[] ), std.refl.copyable( Int32[][] ) )
+	std.io.println( "{}{}", std.refl.is_sendable( Both[] ), std.refl.is_copyable( Int32[][] ) )
 	var k = 3
 	var fs = { { function( ) k + 1 } }
 	std.io.println( fs[0][0]( ) as String )

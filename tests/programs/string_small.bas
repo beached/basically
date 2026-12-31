@@ -9,7 +9,7 @@
 ' OUTPUT: a literal of more than 22 units a literal of more than 22 units!
 ' OUTPUT: 46 46
 ' OUTPUT: 0 true
-declare function strlen lib "c" ( text as CString ) as UInt64
+declare function strlen lib "c" ( text as std.CString ) as UInt64
 
 const inside = "ab" + "cd"
 const outside = "a literal of more " + "than 22 units"

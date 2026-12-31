@@ -29,11 +29,11 @@ class Weight
 endclass
 
 function IsOrdered( T as Type const ) as Boolean
-	return refl.valid( refl.value( T ) < refl.value( T ) )
+	return refl.is_valid( refl.value( T ) < refl.value( T ) )
 endfunction
 
 function HasHeavier( T as Type const ) as Boolean
-	return refl.valid( refl.value( T ).Heavier( refl.value( T ) ) )
+	return refl.is_valid( refl.value( T ).Heavier( refl.value( T ) ) )
 endfunction
 
 ' A predicate of predicates, with more than one type
@@ -44,9 +44,9 @@ function OrderedAndSame( T as Type const, U as Type const ) as Boolean
 endfunction
 
 function IsNumber( T as Type const ) as Boolean
-	if refl.valid( refl.value( T ) * refl.value( T ) ) then
+	if refl.is_valid( refl.value( T ) * refl.value( T ) ) then
 		return true
-	elseif refl.isclass( T ) then
+	elseif refl.is_class( T ) then
 		return false
 	endif
 	return false
@@ -97,7 +97,7 @@ function Main( args as String[] ) as Int32
 	var chosen as Int32[const 8]
 	std.io.dumpln( " ", chosen.size( ), if_true( size ) )
 	' A function made for a constant that does not check, asked about twice
-	std.io.dumpln( " ", refl.valid( Broken( 5 ) ), refl.valid( Broken( 5 ) ), refl.valid( Broken( args.size( ) ) ) )
+	std.io.dumpln( " ", refl.is_valid( Broken( 5 ) ), refl.is_valid( Broken( 5 ) ), refl.is_valid( Broken( args.size( ) ) ) )
 	const long = HasLongName( Float64 )
 	const short = HasLongName( Int8 )
 	std.io.dumpln( " ", long, short )

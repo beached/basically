@@ -13,26 +13,26 @@ declare function __CompressB512 intrinsic "llvm.x86.avx512.mask.compress" ( valu
 ' __array_find( a, x ), and so on.  values is untyped so that it can be a fixed
 ' array too
 function __has_equals( T as Type const ) as Boolean
-	return std.refl.valid( std.refl.value( T ) = std.refl.value( T ) )
+	return std.refl.is_valid( std.refl.value( T ) = std.refl.value( T ) )
 endfunction
 
 function __has_less( T as Type const ) as Boolean
-	return std.refl.valid( std.refl.value( T ) < std.refl.value( T ) )
+	return std.refl.is_valid( std.refl.value( T ) < std.refl.value( T ) )
 endfunction
 
 ' Whether test is a function that takes a T and gives a Boolean
 function __tests( F as Type const, T as Type const ) as Boolean
-	return std.refl.valid( not std.refl.value( F )( std.refl.value( T ) ) )
+	return std.refl.is_valid( not std.refl.value( F )( std.refl.value( T ) ) )
 endfunction
 
 ' Whether before is a function that takes two Ts and gives a Boolean
 function __orders( F as Type const, T as Type const ) as Boolean
-	return std.refl.valid( not std.refl.value( F )( std.refl.value( T ), std.refl.value( T ) ) )
+	return std.refl.is_valid( not std.refl.value( F )( std.refl.value( T ), std.refl.value( T ) ) )
 endfunction
 
 ' Whether a T is only its bytes, so that copying one is fast
 function __is_plain( T as Type const ) as Boolean
-	return not std.refl.isclass( T ) and not std.refl.isunion( T ) and not std.refl.valid( std.refl.rank( T ) )
+	return not std.refl.is_class( T ) and not std.refl.is_union( T ) and not std.refl.is_valid( std.refl.rank( T ) )
 endfunction
 
 function __is_float( T as Type const ) as Boolean
@@ -42,11 +42,11 @@ endfunction
 ' Whether a < alone does not order two Ts: a floating point number can be NaN,
 ' and the < of vectors compares each lane
 function __is_lanewise_ordered( T as Type const ) as Boolean
-	return __is_float( T ) or std.refl.valid( std.simd.lanes( std.refl.value( T ) ) )
+	return __is_float( T ) or std.refl.is_valid( std.simd.lanes( std.refl.value( T ) ) )
 endfunction
 
 function __is_integer( T as Type const ) as Boolean
-	return __is_plain( T ) and std.refl.valid( std.refl.value( T ) & std.refl.value( T ) )
+	return __is_plain( T ) and std.refl.is_valid( std.refl.value( T ) & std.refl.value( T ) )
 endfunction
 
 ' Whether an array of Ts can be searched: its elements have an =, or are Bytes,
@@ -253,7 +253,7 @@ function __merge_sorted( of T, F )( readonly items as T[], before as F, are_valu
 				at = at + 1
 			wend
 		next
-		swap( from, into )
+		std.swap( from, into )
 		width = width * 2
 	wend
 	return from
@@ -285,7 +285,7 @@ function __array_sort_by( of F )( values mutable, before as F ) where __orders( 
 			var at = start
 			while order[at] <> start
 				var from = order[at]
-				swap( values[at], values[from] )
+				std.swap( values[at], values[from] )
 				order[at] = at
 				at = from
 			wend
@@ -335,7 +335,7 @@ function __quick_sort( of F )( values mutable, first as Int64, last as Int64, li
 		var middle = begin + ( finish - begin ) / 2
 		var high = finish - 1
 		if before( values[middle], values[low] ) then
-			swap( low, middle )
+			std.swap( low, middle )
 		endif
 		if before( values[high], values[middle] ) then
 			middle = high
@@ -343,7 +343,7 @@ function __quick_sort( of F )( values mutable, first as Int64, last as Int64, li
 				middle = low
 			endif
 		endif
-		swap( values[begin], values[middle] )
+		std.swap( values[begin], values[middle] )
 		var i = begin + 1
 		var j = finish - 1
 		loop
@@ -356,12 +356,12 @@ function __quick_sort( of F )( values mutable, first as Int64, last as Int64, li
 			if i >= j then
 				break
 			endif
-			swap( values[i], values[j] )
+			std.swap( values[i], values[j] )
 			i = i + 1
 			j = j - 1
 		endloop
 		if j > begin then
-			swap( values[begin], values[j] )
+			std.swap( values[begin], values[j] )
 		endif
 		' The smaller part first, so that few calls are active at once
 		if j - begin < finish - j then
@@ -375,7 +375,7 @@ function __quick_sort( of F )( values mutable, first as Int64, last as Int64, li
 	for i = begin + 1 to finish
 		var at = i
 		while at > begin and before( values[at], values[at - 1] )
-			swap( values[at], values[at - 1] )
+			std.swap( values[at], values[at - 1] )
 			at = at - 1
 		wend
 	next
@@ -387,7 +387,7 @@ function __heap_sort( of F )( values mutable, first as Int64, last as Int64, rea
 		__sift_down( values, first, root, size, before )
 	next
 	for count = size - 1 to 0 step -1
-		swap( values[first], values[first + count] )
+		std.swap( values[first], values[first + count] )
 		__sift_down( values, first, 0, count, before )
 	next
 endfunction
@@ -402,7 +402,7 @@ function __sift_down( of F )( values mutable, first as Int64, start as Int64, si
 		if not before( values[first + root], values[first + child] ) then
 			return
 		endif
-		swap( values[first + root], values[first + child] )
+		std.swap( values[first + root], values[first + child] )
 		root = child
 	wend
 endfunction
@@ -472,11 +472,11 @@ namespace std.simd
 		return result
 	endfunction
 
-	function compress_bits( readonly values, selection as UInt64 ) as UInt64 where std.refl.valid( std.simd.bits( values ) )
+	function compress_bits( readonly values, selection as UInt64 ) as UInt64 where std.refl.is_valid( std.simd.bits( values ) )
 		return std.simd.compress_bits( std.simd.bits( values ), selection )
 	endfunction
 
-	function compress_bits( readonly values, readonly selection ) as UInt64 where std.refl.valid( std.simd.bits( values ) ) and std.refl.valid( std.simd.bits( selection ) )
+	function compress_bits( readonly values, readonly selection ) as UInt64 where std.refl.is_valid( std.simd.bits( values ) ) and std.refl.is_valid( std.simd.bits( selection ) )
 		return std.simd.compress_bits( std.simd.bits( values ), std.simd.bits( selection ) )
 	endfunction
 

@@ -1,5 +1,5 @@
 ' EXPECT: trap
-' MESSAGE: trap_message_library.bas:7: no value in Optional( of Int64 ).value
+' MESSAGE: trap_message_library.bas:7: no value in std.Optional( of Int64 ).value
 ' A precondition violation in the library names the program's line that called
 ' it, however many of the library's functions are between them
 

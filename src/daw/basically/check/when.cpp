@@ -13,7 +13,9 @@ namespace daw::basically::check::detail {
 	bool checker::when_condition( ASTNodeExpression &condition ) {
 		auto const boolean = prog.types.get( "Boolean" );
 		auto const t = check_expr( condition, boolean );
-		fail_if( t != boolean, std::format( "A WHEN condition must be a Boolean, not {}", type_name( t ) ) );
+		fail_if( t != boolean,
+		         std::format( "A WHEN condition must be a Boolean, not {}",
+		                      type_name( t ) ) );
 		if( auto const known = known_from_types( condition ); known ) {
 			return *known;
 		}
@@ -21,17 +23,25 @@ namespace daw::basically::check::detail {
 			return *constant;
 		}
 		fail_if( not signatures_ready,
-		         "This WHEN is needed before the program's functions can be run, so its condition cannot call one" );
-		auto const value = evaluate_value( condition, boolean, "A WHEN condition", false );
-		auto const *result = value ? dynamic_cast<ASTNodeExpressionValueBoolean const *>( value->get( ) ) : nullptr;
-		fail_if( not result, "A WHEN condition must be worked out while compiling" );
+		         "This WHEN is needed before the program's functions can be run, "
+		         "so its condition cannot call one" );
+		auto const value =
+		  evaluate_value( condition, boolean, "A WHEN condition", false );
+		auto const *result =
+		  value
+		    ? dynamic_cast<ASTNodeExpressionValueBoolean const *>( value->get( ) )
+		    : nullptr;
+		fail_if( not result,
+		         "A WHEN condition must be worked out while compiling" );
 		return result->value;
 	}
 
-	std::vector<ASTNode const *> checker::expand_when( ASTNodeBlock &block, std::size_t n ) {
+	std::vector<ASTNode const *> checker::expand_when( ASTNodeBlock &block,
+	                                                   std::size_t n ) {
 		auto &when = static_cast<ASTNodeStatementWhen &>( *block.body[n] );
 		auto const here = impl::location_scope( when.line, when.file );
-		auto &taken = when_condition( *when.condition ) ? when.true_block : when.false_block;
+		auto &taken =
+		  when_condition( *when.condition ) ? when.true_block : when.false_block;
 		auto added = std::vector<ASTNode const *>( );
 		auto body = daw::vector<ASTNodePtr>( );
 		for( std::size_t i = 0; i < n; ++i ) {
@@ -57,7 +67,8 @@ namespace daw::basically::check::detail {
 		auto &decl = const_cast<ASTNodeStatementClass &>( *ci.decl );
 		auto const here = impl::location_scope( decl.line, decl.file );
 		fail_if( resolving_whens.contains( &ci ),
-		         std::format( "CLASS {}: the condition of a WHEN in it needs the class's members, which depend on "
+		         std::format( "CLASS {}: the condition of a WHEN in it needs the "
+		                      "class's members, which depend on "
 		                      "the WHEN",
 		                      decl.name ) );
 		struct restore_state {
@@ -65,7 +76,8 @@ namespace daw::basically::check::detail {
 			class_info const *ci;
 			function_context *ctx;
 			std::string owner;
-			std::vector<std::pair<std::string, ASTNodeExpressionTypeName const *>> const *bindings;
+			std::vector<std::pair<std::string,
+			                      ASTNodeExpressionTypeName const *>> const *bindings;
 			ASTNodeStatementClass const *cls;
 			~restore_state( ) {
 				self.resolving_whens.erase( ci );
@@ -77,19 +89,23 @@ namespace daw::basically::check::detail {
 		};
 		{
 			resolving_whens.insert( &ci );
-			auto const restore = restore_state{ *this,
-			                                    &ci,
-			                                    std::exchange( ctx, nullptr ),
-			                                    std::exchange( const_owner, constants_of( decl ) ),
-			                                    std::exchange( outer_bindings, &decl.type_bindings ),
-			                                    std::exchange( outer_class, &decl ) };
-			auto const flatten = [&]( this auto const &self, ASTNodeStatementClass &part ) -> void {
+			auto const restore =
+			  restore_state{ *this,
+			                 &ci,
+			                 std::exchange( ctx, nullptr ),
+			                 std::exchange( const_owner, constants_of( decl ) ),
+			                 std::exchange( outer_bindings, &decl.type_bindings ),
+			                 std::exchange( outer_class, &decl ) };
+			auto const flatten = [&]( this auto const &self,
+			                          ASTNodeStatementClass &part ) -> void {
 				// Every condition first, in order, then the members are moved in,
 				// last first, so that the earlier places stay right
 				auto taken = std::vector<ASTNodeStatementClass *>( );
 				for( auto &when : part.whens ) {
 					auto const at = impl::location_scope( when.line, when.file );
-					auto *chosen = when_condition( *when.condition ) ? when.true_part.get( ) : when.false_part.get( );
+					auto *chosen = when_condition( *when.condition )
+					                 ? when.true_part.get( )
+					                 : when.false_part.get( );
 					if( chosen ) {
 						self( *chosen );
 					}
@@ -110,9 +126,12 @@ namespace daw::basically::check::detail {
 				};
 				for( auto i = part.whens.size( ); i-- > 0; ) {
 					if( auto *chosen = taken[i]; chosen ) {
-						insert( part.variables, chosen->variables, part.whens[i].variable_at );
-						insert( part.functions, chosen->functions, part.whens[i].function_at );
-						insert( part.operators, chosen->operators, part.whens[i].operator_at );
+						insert(
+						  part.variables, chosen->variables, part.whens[i].variable_at );
+						insert(
+						  part.functions, chosen->functions, part.whens[i].function_at );
+						insert(
+						  part.operators, chosen->operators, part.whens[i].operator_at );
 					}
 				}
 				part.whens.clear( );

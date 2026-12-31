@@ -24,7 +24,8 @@ namespace daw::basically::parser::details {
 		auto const [end, ec] = std::from_chars( first, last, result );
 		daw_fail_if( ec == std::errc::result_out_of_range,
 		             "Floating point literal is out of range" );
-		daw_fail_if( ec != std::errc{ } or end != last, "Invalid floating point literal" );
+		daw_fail_if( ec != std::errc{ } or end != last,
+		             "Invalid floating point literal" );
 		return result;
 	}
 } // namespace daw::basically::parser::details

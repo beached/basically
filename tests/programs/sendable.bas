@@ -42,8 +42,8 @@ function Main( ) as Int32
 		var x = s
 		_ = x
 	endfunction
-	std.io.println( "{}{}{}{}{}{}", std.refl.sendable( String ), std.refl.sendable( Res ), std.refl.sendable( Shared ), std.refl.sendable( Has ), std.refl.sendable( Handle ), std.refl.sendable( Optional( of Res )[] ) )
-	std.io.println( "{}{}", std.refl.sendable( std.refl.typeof( a ) ), std.refl.sendable( std.refl.typeof( b ) ) )
-	std.io.println( "{}{}", std.refl.copyable( std.refl.typeof( a ) ), std.refl.copyable( std.refl.typeof( b ) ) )
+	std.io.println( "{}{}{}{}{}{}", std.refl.is_sendable( String ), std.refl.is_sendable( Res ), std.refl.is_sendable( Shared ), std.refl.is_sendable( Has ), std.refl.is_sendable( Handle ), std.refl.is_sendable( Optional( of Res )[] ) )
+	std.io.println( "{}{}", std.refl.is_sendable( std.refl.typeof( a ) ), std.refl.is_sendable( std.refl.typeof( b ) ) )
+	std.io.println( "{}{}", std.refl.is_copyable( std.refl.typeof( a ) ), std.refl.is_copyable( std.refl.typeof( b ) ) )
 	return 0
 endfunction

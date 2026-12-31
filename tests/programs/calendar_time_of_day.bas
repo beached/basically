@@ -78,7 +78,7 @@ function Main( ) as Int32
 	var noon = cal.YearMonthDay( 2024, 2, 29 ) as std.time.SysDays + std.time.Hours( 12 )
 	std.io.println( "{} | {} | {}", noon, noon + std.time.Minutes( 34 ) + std.time.Milliseconds( 56789 ), std.time.SysSeconds( std.time.Seconds( -1 ) ) )
 	std.io.dumpln( " ", ( noon + std.time.Seconds( 1 ) ).floor( std.time.Days ), cal.YearMonthDay( noon.floor( std.time.Days ) ) = cal.YearMonthDay( 2024, 2, 29 ) )
-	std.io.dumpln( " ", std.refl.valid( noon - std.time.now( ) ), cal.YearMonthDay( 2024, 2, 29 ) as std.time.LocalDays )
+	std.io.dumpln( " ", std.refl.is_valid( noon - std.time.now( ) ), cal.YearMonthDay( 2024, 2, 29 ) as std.time.LocalDays )
 	std.io.println( "{}", std.time.now( std.time.SystemClock ) > noon )
 	return 0
 endfunction

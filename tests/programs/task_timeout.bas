@@ -16,7 +16,7 @@ function Slow( token as std.task.Token ) as String
 	return "slow"
 endfunction
 
-function Outcome( task as Task( of String ) ) as String
+function Outcome( task as std.Task( of String ) ) as String
 	var mine = task
 	var result = ""
 	try
@@ -31,7 +31,7 @@ function Outcome( task as Task( of String ) ) as String
 	return result
 endfunction
 
-function Limited( ms as Int64 ) as Task( of String )
+function Limited( ms as Int64 ) as std.Task( of String )
 	return std.task.timeout( std.task.run( Slow ), std.time.milliseconds( ms ) )
 endfunction
 

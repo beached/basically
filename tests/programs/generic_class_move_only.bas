@@ -49,7 +49,7 @@ endclass
 unsafe function Main( ) as Int32
 	var o as Own( of Res )
 	o.items.append( Res( 1 ) )
-	std.io.println( std.refl.copyable( Own( of Res ) ) as String )
+	std.io.println( std.refl.is_copyable( Own( of Res ) ) as String )
 	var t as Two
 	_ = t
 	return 0

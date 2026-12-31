@@ -15,19 +15,21 @@ endoperator
 
 declare function __Negate intrinsic "negate" ( value mutable )
 
-' Whether a Handle is null.  A Handle is unsafe, so only UNSAFE functions can
-' call it
-declare function is_null intrinsic "is_null" ( h as Handle ) as Boolean
+namespace std
+	' Whether a Handle is null.  A Handle is unsafe, so only UNSAFE functions can
+	' call it
+	declare function is_null intrinsic "is_null" ( h as Handle ) as Boolean
 
-' Replaces the elements of into with count elements copied from the C memory
-' at source, such as an int * a C function gives as a Handle.  The caller must
-' make sure that source has count of them, which is why it takes a Handle.  A
-' negative count, or a null source with elements, is a precondition violation
-declare function copy_from_handle intrinsic "copy_from_handle" ( source as Handle, count as Int64, into mutable )
+	' Replaces the elements of into with count elements copied from the C memory
+	' at source, such as an int * a C function gives as a Handle.  The caller must
+	' make sure that source has count of them, which is why it takes a Handle.  A
+	' negative count, or a null source with elements, is a precondition violation
+	declare function copy_from_handle intrinsic "copy_from_handle" ( source as Handle, count as Int64, into mutable )
 
-' Copies the elements of an array of the same types to memory, which can be where
-' some of them are
-declare function copy_to_handle intrinsic "copy_to_handle" ( values, dest as Handle )
+	' Copies the elements of an array of the same types to memory, which can be where
+	' some of them are
+	declare function copy_to_handle intrinsic "copy_to_handle" ( values, dest as Handle )
+endnamespace
 
 
 declare function __HandleAddress intrinsic "handle_address" ( h as Handle ) as Int64
@@ -363,7 +365,7 @@ declare function __MoveFromHandle intrinsic "move_from_handle" ( T as Type const
 declare function __BorrowAt intrinsic "sys_readonly_view" ( T as Type const, at as Handle, count as Int64 ) as View( of T[] )
 
 function __HasCustomSwap( T as Type const ) as Boolean
-	return ( std.refl.isclass( T ) or std.refl.isunion( T ) ) and std.refl.valid( std.refl.value( T ).swap( std.refl.value( T ) ) )
+	return ( std.refl.is_class( T ) or std.refl.is_union( T ) ) and std.refl.is_valid( std.refl.value( T ).swap( std.refl.value( T ) ) )
 endfunction
 
 namespace std
@@ -378,19 +380,17 @@ namespace std
 	endfunction
 endnamespace
 
-function swap( of T )( a as T mutable, b as T mutable )
-	std.swap( a, b )
-endfunction
-
-' Moves the value out of value, which is left with the default value of its
-' type, e.g. a null Handle or an empty array.  It moves out of what is never
-' moved, such as a member variable or an element
-function take( value mutable )
-	alias Kind = std.refl.typeof( value )
-	var result as Kind
-	swap( result, value )
-	return result
-endfunction
+namespace std
+	' Moves the value out of value, which is left with the default value of its
+	' type, e.g. a null Handle or an empty array.  It moves out of what is never
+	' moved, such as a member variable or an element
+	function take( value mutable )
+		alias Kind = std.refl.typeof( value )
+		var result as Kind
+		swap( result, value )
+		return result
+	endfunction
+endnamespace
 
 ' Integer exponentiation by squaring.  A negative exponent gives 0
 operator **( readonly base, readonly exponent ) precedence 1
@@ -533,11 +533,13 @@ declare function __utf8proc_NFC intrinsic "utf8proc_NFC" ( units as Char8[] ) as
 ' Appends the UTF-8 units of cp
 declare function __utf8proc_encode_char intrinsic "utf8proc_encode_char" ( cp as CodePoint, units as Char8[] mutable )
 
-' Whether an integer operation would overflow
-declare function add_overflows intrinsic "add_overflows" ( lhs, rhs ) as Boolean
-declare function sub_overflows intrinsic "sub_overflows" ( lhs, rhs ) as Boolean
-declare function mul_overflows intrinsic "mul_overflows" ( lhs, rhs ) as Boolean
-declare function div_overflows intrinsic "div_overflows" ( lhs, rhs ) as Boolean
+namespace std
+	' Whether an integer operation would overflow
+	declare function add_overflows intrinsic "add_overflows" ( lhs, rhs ) as Boolean
+	declare function sub_overflows intrinsic "sub_overflows" ( lhs, rhs ) as Boolean
+	declare function mul_overflows intrinsic "mul_overflows" ( lhs, rhs ) as Boolean
+	declare function div_overflows intrinsic "div_overflows" ( lhs, rhs ) as Boolean
+endnamespace
 
 ' FOR loop support.  FOR i = first TO bound STEP increment runs while i has
 ' not reached bound, which is exclusive in both directions.  A negative
@@ -563,4 +565,46 @@ function __CrossesBoundary( readonly counter, readonly bound, readonly increment
 		return counter <= limit
 	endif
 	return counter >= limit
+endfunction
+
+' ----------------------------------------------------------------------------
+' Predicates for calls, for WHERE
+' ----------------------------------------------------------------------------
+
+function __Accepts( R as Type const, value as R )
+endfunction
+
+namespace std
+	' Whether an F can be called with values of the other types
+	function is_callable( F as Type const ) as Boolean
+		return std.refl.is_valid( std.refl.value( F )( ) )
+	endfunction
+
+	function is_callable( F as Type const, A as Type const ) as Boolean
+		return std.refl.is_valid( std.refl.value( F )( std.refl.value( A ) ) )
+	endfunction
+
+	function is_callable( F as Type const, A as Type const, B as Type const ) as Boolean
+		return std.refl.is_valid( std.refl.value( F )( std.refl.value( A ), std.refl.value( B ) ) )
+	endfunction
+
+	' The same, where the result is an R, or widens to one
+	function is_callable_as( R as Type const, F as Type const ) as Boolean
+		return std.refl.is_valid( __Accepts( R, std.refl.value( F )( ) ) )
+	endfunction
+
+	function is_callable_as( R as Type const, F as Type const, A as Type const ) as Boolean
+		return std.refl.is_valid( __Accepts( R, std.refl.value( F )( std.refl.value( A ) ) ) )
+	endfunction
+
+	function is_callable_as( R as Type const, F as Type const, A as Type const, B as Type const ) as Boolean
+		return std.refl.is_valid( __Accepts( R, std.refl.value( F )( std.refl.value( A ), std.refl.value( B ) ) ) )
+	endfunction
+endnamespace
+
+' Adds the bytes of a view to the end, all at once, which std.Sink uses
+unsafe function __AppendBytes( dest as Byte[] mutable, readonly bytes as View( of Byte[] ) )
+	if bytes.size( ) > 0 then
+		dest.append_all( std.sys.view( Byte, bytes.__Data( ), bytes.size( ) ) )
+	endif
 endfunction

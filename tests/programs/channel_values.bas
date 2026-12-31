@@ -86,8 +86,8 @@ endfunction
 
 ' A task can be passed to another, which waits for it
 function Tasks( )
-	var sender as std.channel.Sender( of Task( of Int64 ) )
-	var receiver as std.channel.Receiver( of Task( of Int64 ) )
+	var sender as std.channel.Sender( of std.Task( of Int64 ) )
+	var receiver as std.channel.Receiver( of std.Task( of Int64 ) )
 	std.channel.open( sender, receiver, 1 )
 	sender.send( std.task.run( function( ) 42 ) )
 	var got = receiver.receive( )

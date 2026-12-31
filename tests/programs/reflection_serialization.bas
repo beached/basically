@@ -10,7 +10,7 @@
 ' OUTPUT: funcs_idx: 0:Total 1:HiddenCount
 ' OUTPUT: enums_idx: 0:Red(0) 1:Green(2) 2:Blue(3)
 ' OUTPUT: inst: true false true true true true false false
-' OUTPUT: aliases: Int32 String String Int64 Int32 Int32
+' OUTPUT: aliases: Int32 std.String std.String Int64 Int32 Int32
 ' OUTPUT: deser: 0 nothing 0 0
 import std.hash_map
 
@@ -91,11 +91,11 @@ endfunction
 
 function Main( ) as Int32
 	std.io.println( "class_union: {} {} {} {} {}",
-		refl.isclass( Point ), refl.isclass( CPoint ), refl.isclass( Bits ),
-		refl.isclass( Int32 ), refl.isclass( Int32[const 4] ) )
+		refl.is_class( Point ), refl.is_class( CPoint ), refl.is_class( Bits ),
+		refl.is_class( Int32 ), refl.is_class( Int32[const 4] ) )
 	std.io.println( "union_check: {} {} {} {} {}",
-		refl.isunion( Point ), refl.isunion( CPoint ), refl.isunion( Bits ),
-		refl.isunion( Int32 ), refl.isunion( Bits[const 2] ) )
+		refl.is_union( Point ), refl.is_union( CPoint ), refl.is_union( Bits ),
+		refl.is_union( Int32 ), refl.is_union( Bits[const 2] ) )
 
 	var b as Bits
 	std.io.println( "union_print: {}", b )
@@ -107,8 +107,8 @@ function Main( ) as Int32
 	const ext21 = refl.extent( Arr2, 1 )
 	var copy_row as Int32[const refl.extent( Arr2, 1 )]
 	std.io.println( "fixed: {} {} {} {} {} {} {} {}",
-		refl.isfixedarray( Arr1 ), refl.isfixedarray( Arr2 ),
-		refl.isfixedarray( Int32[] ), refl.isfixedarray( Point ),
+		refl.is_fixed_array( Arr1 ), refl.is_fixed_array( Arr2 ),
+		refl.is_fixed_array( Int32[] ), refl.is_fixed_array( Point ),
 		ext1, ext20, ext21, copy_row.size( ) )
 
 	var u1 as refl.underlying_type( DefaultEnum )

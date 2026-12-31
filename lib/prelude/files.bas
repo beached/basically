@@ -4,15 +4,15 @@
 ' Built on C's FILE *.  A failure, such as a file that does not exist or a full
 ' disk, throws an ErrorType with C's errno as its code, and why as its message
 
-declare function __FOpen lib "c" alias "fopen" ( path as CStringView, mode as CString ) as Handle
+declare function __FOpen lib "c" alias "fopen" ( path as std.CStringView, mode as std.CString ) as Handle
 declare function __FClose lib "c" alias "fclose" ( file as Handle ) as Int32
 declare function __FFlush lib "c" alias "fflush" ( file as Handle ) as Int32
 declare function __FError lib "c" alias "ferror" ( file as Handle ) as Int32
 declare function __FReadUnits lib "c" alias "fread" ( units as Char8[] mutable, size as UInt64, count as UInt64, file as Handle ) as UInt64
 declare function __FWriteUnits lib "c" alias "fwrite" ( units as Char8[], size as UInt64, count as UInt64, file as Handle ) as UInt64
 declare function __FWriteBytes lib "c" alias "fwrite" ( bytes as Byte[], size as UInt64, count as UInt64, file as Handle ) as UInt64
-declare function __Remove lib "c" alias "remove" ( path as CStringView ) as Int32
-declare function __PError lib "c" alias "perror" ( text as CString )
+declare function __Remove lib "c" alias "remove" ( path as std.CStringView ) as Int32
+declare function __PError lib "c" alias "perror" ( text as std.CString )
 declare function __StrError lib "c" alias "strerror" ( code as Int32 ) as Handle
 declare function __StrLen lib "c" alias "strlen" ( text as Handle ) as UInt64
 declare function __UnitsToBytes lib "c" alias "memcpy" ( bytes as Byte[] mutable, units as Char8[], count as UInt64 ) as Handle
@@ -33,7 +33,7 @@ endfunction
 ' Current C errno value
 unsafe function __Errno( ) as Int32
 	var code as Int32[]
-	copy_from_handle( __ErrnoLocation( ), 1, code )
+	std.copy_from_handle( __ErrnoLocation( ), 1, code )
 	return code[0]
 endfunction
 
@@ -41,8 +41,8 @@ endfunction
 unsafe function __FileFailedCode( readonly what as String, readonly path as String, code as Int32 )
 	var reason = __StrError( code )
 	var units as Char8[]
-	copy_from_handle( reason, __StrLen( reason ) as Int64, units )
-	throw ErrorType( what + " " + path + ": " + __DecodeLossy( units ), code )
+	std.copy_from_handle( reason, __StrLen( reason ) as Int64, units )
+	throw std.ErrorType( what + " " + path + ": " + __DecodeLossy( units ), code )
 endfunction
 
 ' Throws an ErrorType for what failed on path, with C's errno and reason.
@@ -61,22 +61,22 @@ class __MemoryMap
 	function __MemoryMap( )
 	endfunction
 
-	unsafe function __MemoryMap( readonly path as CStringView )
+	unsafe function __MemoryMap( readonly path as std.CStringView )
 		when std.target.os = "windows" then
 			var code = std.platform.windows.map_file( path, memory, count )
 			if code <> 0 as Int32 then
-				throw ErrorType( "Cannot map " + path.to_string_lossy( ) + ": " + std.platform.windows.error_text( code ), code )
+				throw std.ErrorType( "Cannot map " + path.to_string_lossy( ) + ": " + std.platform.windows.error_text( code ), code )
 			endif
 		else
 			var code = std.platform.posix.map_file( path, memory, count )
 			if code <> 0 as Int32 then
-				throw ErrorType( "Cannot map " + path.to_string_lossy( ) + ": " + std.platform.posix.error_text( code ), code )
+				throw std.ErrorType( "Cannot map " + path.to_string_lossy( ) + ": " + std.platform.posix.error_text( code ), code )
 			endif
 		endwhen
 	endfunction
 
 	unsafe function ~__MemoryMap( )
-		if not is_null( memory ) then
+		if not std.is_null( memory ) then
 			when std.target.os = "windows" then
 				std.platform.windows.unmap_file( memory, count )
 			else
@@ -98,7 +98,7 @@ endclass
 ' The text of a C string
 unsafe function __TextAt( text as Handle ) as String
 	var units as Char8[]
-	copy_from_handle( text, __StrLen( text ) as Int64, units )
+	std.copy_from_handle( text, __StrLen( text ) as Int64, units )
 	return __DecodeLossy( units )
 endfunction
 
@@ -325,6 +325,13 @@ namespace std.io
 			endif
 		endfunction
 
+		' Writes the bytes of a view, which std.Sink uses
+		unsafe function write( readonly bytes as View( of Byte[] ) )
+			if bytes.size( ) > 0 then
+				write_bytes( std.sys.view( Byte, bytes.__Data( ), bytes.size( ) ) )
+			endif
+		endfunction
+
 		' Writes what the file keeps in its buffer now, rather than later
 		unsafe function flush( )
 			if is_null( file ) or __FFlush( file ) <> 0 then
@@ -373,13 +380,19 @@ namespace std.io
 		' read_bytes( ) are
 		unsafe function read( of F )( work as F )
 			check_open( )
-			work( std.sys.view( Byte, map.data( ), map.size( ) ) )
+			return work( std.sys.view( Byte, map.data( ), map.size( ) ) )
 		endfunction
 
 		' The same, with the bytes as Char8s.  They may not be valid UTF-8
 		unsafe function read_units( of F )( work as F )
 			check_open( )
-			work( std.sys.view( Char8, map.data( ), map.size( ) ) )
+			return work( std.sys.view( Char8, map.data( ), map.size( ) ) )
+		endfunction
+
+		' The same, with a View of the bytes, which std.Source uses
+		unsafe function __ReadView( of F )( work as F )
+			check_open( )
+			return work( std.sys.readonly_view( Byte, map.data( ), map.size( ) ) )
 		endfunction
 
 		private unsafe function check_open( )
@@ -415,6 +428,21 @@ namespace std.io
 			if not text.__Write( number ) then
 				failed( )
 			endif
+		endfunction
+
+		' Writes the bytes of a view, which std.Sink uses.  They are written as
+		' they are, so they need not be text
+		unsafe function write( readonly bytes as View( of Byte[] ) )
+			var from = bytes.__Data( )
+			var left = bytes.size( )
+			while left > 0
+				var written = __WriteFile( number, std.sys.view( Byte, from, left ), left as UInt64 )
+				if written <= 0 then
+					failed( )
+				endif
+				from = std.sys.offset( from, written )
+				left = left - written
+			wend
 		endfunction
 
 		' Writes text and a new line

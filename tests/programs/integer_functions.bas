@@ -184,7 +184,7 @@ function Main( ) as Int32
 	std.io.dumpln( " ", low.unsigned_abs( ), low.abs_diff( Int128.Max ), ( ( 1u128 ) << 64 ).count_trailing_zeros( ), UInt128.Max.as_signed( ) )
 	var word = 305419896u32
 	std.io.println( "{:x} {:x} {:x} {}", word.swap_bytes( ), word.reverse_bits( ), 4660u64.swap_bytes( ).rotate_left( 32 ), Int64.Min.rotate_left( 1 ) )
-	std.io.dumpln( " ", n.shl_wrapped( 34 ).abs( ) / 7, std.refl.hasmember( n, "pow" ), std.refl.hasmember( n, "as_signed" ), std.refl.hasmember( word, "as_signed" ), std.refl.hasmember( word, "abs" ), std.refl.hasmember( 1.5, "pow" ) )
+	std.io.dumpln( " ", n.shl_wrapped( 34 ).abs( ) / 7, std.refl.has_member( n, "pow" ), std.refl.has_member( n, "as_signed" ), std.refl.has_member( word, "as_signed" ), std.refl.has_member( word, "abs" ), std.refl.has_member( 1.5, "pow" ) )
 	const next_one = 65u32.next_power_of_two( )
 	std.io.dumpln( " ", next_one, UInt32.Max.try_next_power_of_two( ), UInt128.Max.count_zeros( ), 0u32.next_power_of_two( ), 1u8.next_power_of_two( ) )
 	' Worked out while compiling

@@ -40,6 +40,9 @@ namespace daw::basically::ast {
 		bool is_loop_counter = false;
 		/// True for a unit alternative (no payload type) in a VARIANT declaration
 		bool is_unit_alternative = false;
+		/// For a member line in a CUSTOMIZE block, VAR x with no type, the member
+		/// that it names, set by the checking pass
+		ASTNodeStatementVar const *refers_to = nullptr;
 		/// The variable's type, set by the checking pass
 		ASTNodeExpressionTypeName const *checked_type = nullptr;
 		/// Compile-time @expr annotations on this member variable
@@ -59,12 +62,21 @@ namespace daw::basically::ast {
 			if( alignment ) {
 				return std::format(
 				  R"({{"type":"var statement","identifier":{},"access":"{}","cache":{},"readonly":{},"as":{},"rhs":{},"alignment":{}}})",
-				  ast::to_json( identifier ), to_string( access ), is_cache, is_readonly, ast::to_json( type ),
-				  ast::to_json( rhs ), ast::to_json( alignment ) );
+				  ast::to_json( identifier ),
+				  to_string( access ),
+				  is_cache,
+				  is_readonly,
+				  ast::to_json( type ),
+				  ast::to_json( rhs ),
+				  ast::to_json( alignment ) );
 			}
 			return std::format(
 			  R"({{"type":"var statement","identifier":{},"access":"{}","cache":{},"readonly":{},"as":{},"rhs":{}}})",
-			  ast::to_json( identifier ), to_string( access ), is_cache, is_readonly, ast::to_json( type ),
+			  ast::to_json( identifier ),
+			  to_string( access ),
+			  is_cache,
+			  is_readonly,
+			  ast::to_json( type ),
 			  ast::to_json( rhs ) );
 		}
 

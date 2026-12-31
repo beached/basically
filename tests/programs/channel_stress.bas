@@ -35,11 +35,11 @@ function Unique( )
 	var sender as std.channel.Sender( of Int64 )
 	var receiver as std.channel.Receiver( of Int64 )
 	std.channel.open( sender, receiver, 3 )
-	var consumers as Task( of Int64[] )[]
+	var consumers as std.Task( of Int64[] )[]
 	for i = 0 to 20
 		consumers.append( std.task.run( function( ) Collect( receiver ) ) )
 	next
-	var sending as Task( of std.task.Done )[]
+	var sending as std.Task( of std.task.Done )[]
 	for id = 0 to producers
 		sending.append( std.task.run( function( ) Produce( sender, id ) ) )
 	next
@@ -70,7 +70,7 @@ function Ordered( )
 	var sender as std.channel.Sender( of Int64 )
 	var receiver as std.channel.Receiver( of Int64 )
 	std.channel.open( sender, receiver, 1 )
-	var sending as Task( of std.task.Done )[]
+	var sending as std.Task( of std.task.Done )[]
 	for id = 0 to producers
 		sending.append( std.task.run( function( ) Produce( sender, id ) ) )
 	next
@@ -189,7 +189,7 @@ function Stages( )
 	var sender as std.channel.Sender( of Int64 )
 	var receiver as std.channel.Receiver( of Int64 )
 	std.channel.open( sender, receiver, 1 )
-	var stages as Task( of std.task.Done )[]
+	var stages as std.Task( of std.task.Done )[]
 	for i = 0 to 100
 		var sink as std.channel.Sender( of Int64 )
 		var next_one as std.channel.Receiver( of Int64 )

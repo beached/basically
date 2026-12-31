@@ -235,7 +235,39 @@ endfunction
 * Borrowing and lifetime rules are checked at compile time:
   * While a `View` is active, the underlying container cannot be modified (including in a call that also passes it `mutable`)
   * While a `MutableView` is active, access is exclusive: the container cannot be read, modified, or viewed again until the `MutableView` ends.  Use `scope` ... `endscope` to end a view early
-  * A view cannot be made from a temporary value or a `cache var`, cannot outlive the container it refers to, and cannot be returned from a function, thrown, or stored in an array or `std.Box` (including when held by a class or captured by a lambda)
+  * A `MutableView` can be made from a `MutableView` and kept, as `var sub = w.mutable_view( 2, 4 )`.  `sub` borrows from `w`: until `sub` ends, only `sub` can be used, and `w` and what `w` borrowed from are locked.  `w` can be used again after that
+  * A view cannot be made from a temporary value or a `cache var`, cannot outlive the container it refers to, and can be returned from a function only as its [signature says](#returning-views). It cannot be thrown or stored in an array or `std.Box` (including when held by a class or captured by a lambda)
+
+### Returning Views
+
+A function or method can return a view, without copying, of what its signature says
+
+The rule is that a view cannot outlive what it views. The signature alone says what that is, so a caller never needs to read the body, and a library can change a body without breaking its callers. There are no lifetime names to declare. Everything is checked when compiling, so nothing is counted or checked when the program runs. Where the compiler cannot tell that something is safe it is an error, as a rule can be loosened later without breaking a program, but not tightened
+
+| Signature                                                            | The result views  |
+|----------------------------------------------------------------------|-------------------|
+| A method                                                             | its object        |
+| A function with one `mutable` parameter                              | that parameter    |
+| One with no `mutable` parameter and one `readonly` or view parameter | that parameter    |
+| `as View( of Int64[] ) from a, b`                                    | what `from` names |
+
+```basic
+function first_two( readonly a as Int64[] ) as View( of Int64[] )
+	return a.view( 0, 2 )
+endfunction
+
+var v = first_two( values )      ' values cannot be changed while v is used
+```
+
+* Every `return` has to view what the signature says. A view of a local, or one that cannot be followed back to the signature, is an error
+* What is viewed has to be stored in a variable of the parameter's type, not a temporary, and cannot outlive the view
+* A `MutableView` has to come from a `mutable` parameter or the object
+* A parameter that the result views is passed by reference. A plain parameter is never viewed, as the function may change its own copy
+* A view borrows until the end of its scope, not its last use. A `scope` block ends one sooner
+* An operator, a property, a lambda and a function used as a value cannot return views
+* An object cannot be given a view of what it owns itself, as changing, moving or copying it would leave the view behind. A view of something else, and less of a view it holds, are fine
+* A parameter's storage, and the object's own, are only lent for a call. Nothing that outlives the call, such as a member or a `mutable` parameter, can keep a view of them, as the caller would not know to leave them alone. A function that keeps a view takes a view, as `keep( a as View( of Int64[] ) )`, and the caller's `keep( values.view( ) )` holds `values`
+* A call that can change an object able to hold views, by a method that changes its object or through a `mutable` parameter, keeps a view it is given only if the body can leave it behind, as by storing it in a member. The compiler reads the body to find out, so a method that only reads or copies what it is given holds nothing. Where it cannot see, as through a function value, a lambda that captures a view, a built-in or a function that calls itself, the view is taken to be kept: what it is of stays locked until the object's scope ends, and it cannot outlive what it views
 
 ### Fixed Arrays
 * `Type[const size{, size...}]` is an array whose size is part of its type, like C's `int v[4]` or C++'s `std::array`.  Its elements are held in place: in its stack frame, or inside the object that has it.  It has no heap storage

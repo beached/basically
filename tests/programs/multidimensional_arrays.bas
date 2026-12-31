@@ -134,7 +134,7 @@ function Main( ) as Int32
 	foreach v in m
 		v = v * 2
 	next
-	swap( m[0, 0], m[1, 1] )
+	std.swap( m[0, 0], m[1, 1] )
 	Show( m )
 	m.resize( m.size( 1 ) - 1, m.size( 0 ) + 1 )
 	Show( m )

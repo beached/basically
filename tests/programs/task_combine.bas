@@ -71,7 +71,7 @@ function Find( name as String ) as String
 	return "é" + name
 endfunction
 
-function Outcome( of T )( task as Task( of T ) ) as String
+function Outcome( of T )( task as std.Task( of T ) ) as String
 	var mine = task
 	var result = ""
 	try
@@ -88,14 +88,14 @@ function Outcome( of T )( task as Task( of T ) ) as String
 	return result
 endfunction
 
-function After( n as Int64, ms as Int64 ) as Task( of Int64 )
+function After( n as Int64, ms as Int64 ) as std.Task( of Int64 )
 	return std.task.run( function( token )
 		token.sleep( std.time.milliseconds( ms ) )
 		return n
 	endfunction )
 endfunction
 
-function Fails( name as String ) as Task( of String )
+function Fails( name as String ) as std.Task( of String )
 	return std.task.run( function( ) Find( name ) )
 endfunction
 
@@ -136,7 +136,7 @@ function Main( ) as Int32
 	std.io.println( Outcome( last ) )
 	std.io.println( Outcome( std.task.timeout( std.task.and_then( std.task.run( Forever ), function( n ) n ), std.time.milliseconds( 5 ) ) ) )
 	' All: in order, or the first error, which cancels the rest
-	var tasks as Task( of Int64 )[]
+	var tasks as std.Task( of Int64 )[]
 	for i = 0 to 30
 		tasks.append( After( i, ( 30 - i ) % 4 ) )
 	next
@@ -144,7 +144,7 @@ function Main( ) as Int32
 		std.io.print( "{} ", n )
 	next
 	std.io.println( "" )
-	var some as Task( of Int64 )[]
+	var some as std.Task( of Int64 )[]
 	for i = 0 to 20
 		some.append( After( i, 60000 ) )
 	next
@@ -155,17 +155,17 @@ function Main( ) as Int32
 	catch( e as Missing )
 		std.io.println( "all: missing {}", e.name )
 	endtry
-	var none as Task( of Int64 )[]
+	var none as std.Task( of Int64 )[]
 	std.io.println( std.task.wait( std.task.all( none ) ).size( ) as String )
 	' Race
-	var racers as Task( of Int64 )[]
+	var racers as std.Task( of Int64 )[]
 	for i = 0 to 20
 		racers.append( After( i, 60000 ) )
 	next
 	racers.append( After( 99, 2 ) )
 	std.io.println( "won {}", Outcome( std.task.race( racers ) ) )
 	' Together
-	var parts as Task( of Int64 )[]
+	var parts as std.Task( of Int64 )[]
 	for i = 1 to 5
 		parts.append( After( i, 1 ) )
 	next
@@ -185,6 +185,6 @@ function Main( ) as Int32
 	var c = Counted( 3 )
 	var shared = std.task.run( function( ) c.n )
 	std.io.println( "counted {}", c.n + std.task.wait( shared ) )
-	std.io.println( std.refl.sendable( Counted ) as String )
+	std.io.println( std.refl.is_sendable( Counted ) as String )
 	return 0
 endfunction

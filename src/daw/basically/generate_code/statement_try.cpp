@@ -12,8 +12,8 @@
 #include "daw/basically/compile/generate_code_state.h"
 
 namespace daw::basically::ast {
-	[[nodiscard]] llvm::Value *
-	ASTNodeStatementThrow::generate_code( compile::generate_code_state &state ) const {
+	[[nodiscard]] llvm::Value *ASTNodeStatementThrow::generate_code(
+	  compile::generate_code_state &state ) const {
 		auto &b = state.builder;
 		auto *slot = state.current_error_slot( );
 		// Puts a value that is already made into the slot, or its heap block
@@ -76,12 +76,17 @@ namespace daw::basically::ast {
 			auto *held = state.storage.at( c );
 			auto const t = c->checked_type;
 			if( not t ) {
-				b.CreateMemCpy( slot, llvm::Align( 8 ), held, llvm::Align( 8 ),
-				                llvm::ConstantExpr::getSizeOf(
-				                  state.error_type( state.error_payload( state.prog->caught.at( c ) ) ) ) );
+				b.CreateMemCpy(
+				  slot,
+				  llvm::Align( 8 ),
+				  held,
+				  llvm::Align( 8 ),
+				  llvm::ConstantExpr::getSizeOf( state.error_type(
+				    state.error_payload( state.prog->caught.at( c ) ) ) ) );
 			} else if( check::is_object( t ) ) {
 				put( t, held );
-				if( auto it = state.error_blocks.find( c ); it != state.error_blocks.end( ) ) {
+				if( auto it = state.error_blocks.find( c );
+				    it != state.error_blocks.end( ) ) {
 					// The slot owns the block again
 					b.CreateStore( b.getFalse( ), it->second );
 				}
@@ -101,8 +106,8 @@ namespace daw::basically::ast {
 		return nullptr;
 	}
 
-	[[nodiscard]] llvm::Value *
-	ASTNodeStatementTry::generate_code( compile::generate_code_state &state ) const {
+	[[nodiscard]] llvm::Value *ASTNodeStatementTry::generate_code(
+	  compile::generate_code_state &state ) const {
 		auto &b = state.builder;
 		auto *f = b.GetInsertBlock( )->getParent( );
 		auto const outer_depth = state.scopes.size( );
@@ -117,7 +122,8 @@ namespace daw::basically::ast {
 		auto *done = llvm::BasicBlock::Create( state.ctx, "try.done", f );
 		// Absent when the program throws nothing
 		auto sets = check::try_slot{ };
-		if( auto it = state.prog->tries.find( this ); it != state.prog->tries.end( ) ) {
+		if( auto it = state.prog->tries.find( this );
+		    it != state.prog->tries.end( ) ) {
 			sets = it->second;
 		}
 		// An error that can leave is put where it ends up to begin with
@@ -132,7 +138,8 @@ namespace daw::basically::ast {
 			llvm::cast<llvm::AllocaInst>( slot )->setAlignment( llvm::Align( 16 ) );
 			b.CreateLifetimeStart( slot );
 		}
-		state.try_targets.push_back( { state.scopes.size( ), handler, slot, payload } );
+		state.try_targets.push_back(
+		  { state.scopes.size( ), handler, slot, payload } );
 		(void)body->generate_code( state );
 		state.try_targets.pop_back( );
 		if( not state.block_terminated( ) ) {
@@ -154,8 +161,12 @@ namespace daw::basically::ast {
 				}
 				auto *next = llvm::BasicBlock::Create( state.ctx, "catch.next", f );
 				if( t ) {
-					auto *body_block = llvm::BasicBlock::Create( state.ctx, "catch.body", f );
-					b.CreateCondBr( b.CreateICmpEQ( tag, b.getInt64( state.tag_of( t ) ) ), body_block, next );
+					auto *body_block =
+					  llvm::BasicBlock::Create( state.ctx, "catch.body", f );
+					b.CreateCondBr(
+					  b.CreateICmpEQ( tag, b.getInt64( state.tag_of( t ) ) ),
+					  body_block,
+					  next );
 					b.SetInsertPoint( body_block );
 				}
 				state.push_scope( );
@@ -165,10 +176,15 @@ namespace daw::basically::ast {
 				b.CreateStore( b.getTrue( ), flag );
 				state.drop_flags[c.get( )] = flag;
 				if( not t ) {
-					auto *type = state.error_type( state.error_payload( state.prog->caught.at( c.get( ) ) ) );
+					auto *type = state.error_type(
+					  state.error_payload( state.prog->caught.at( c.get( ) ) ) );
 					held = state.create_local( type, "caught" );
-					llvm::cast<llvm::AllocaInst>( held )->setAlignment( llvm::Align( 16 ) );
-					b.CreateMemCpy( held, llvm::Align( 16 ), slot, llvm::Align( 16 ),
+					llvm::cast<llvm::AllocaInst>( held )->setAlignment(
+					  llvm::Align( 16 ) );
+					b.CreateMemCpy( held,
+					                llvm::Align( 16 ),
+					                slot,
+					                llvm::Align( 16 ),
 					                llvm::ConstantExpr::getSizeOf( type ) );
 					auto cl = compile::cleanup{ held, nullptr, c.get( ) };
 					cl.error_value = true;

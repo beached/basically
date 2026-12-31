@@ -49,7 +49,9 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"type":"catch","variable":"{}","catch type":{},"body":{}}})",
-			  variable, ast::to_json( type ), ast::to_json( body ) );
+			  variable,
+			  ast::to_json( type ),
+			  ast::to_json( body ) );
 		}
 	};
 	using ASTNodeCatchPtr = daw::unique_ptr<ASTNodeCatch>;
@@ -78,7 +80,8 @@ namespace daw::basically::ast {
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
 			  R"({{"type":"try","body":{},"catches":{},"finally":{}}})",
-			  ast::to_json( body ), ast::to_json( catches ),
+			  ast::to_json( body ),
+			  ast::to_json( catches ),
 			  ast::to_json( finally_body ) );
 		}
 	};

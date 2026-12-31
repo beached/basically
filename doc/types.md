@@ -14,6 +14,10 @@
 
 ---
 
+## Built-in types in std
+
+The types built into the language, such as `Int32`, `Float64`, `Boolean`, `Byte` and `Char8`, are in `std` and are also global: `std.Int32` is `Int32`. `std.Any` is the exception, and is only in `std`, as are `std.ErrorType` and `std.Task`. Write the `std` name where a nearer type has the same name, such as inside a namespace with its own `Byte`
+
 ## Numeric Types
 * `Int8` `UInt8`
 * `Int16` `UInt16`
@@ -111,10 +115,10 @@ endfunction
 | `shl`, `shr` | `_checked`, `_wrapped`, `_overflowing` and `try_` | Shifts by any integer.  What must fit is the count, which is from 0 to less than the width; the wrapped value takes it modulo the width.  Bits shifted out are discarded |
 
 * A form without an ending, such as `n.pow( e )`, does what the operators do when the result does not fit
-* A number that does not fit is a bug where it always should, so it is a precondition violation and not an error that is thrown.  Where it might not, such as with numbers from input, use a `try_` form, and `value_or_throw` to throw an error: `price.try_mul( count ).value_or_throw( ErrorType( "The order is too large" ) )`
+* A number that does not fit is a bug where it always should, so it is a precondition violation and not an error that is thrown. Where it might not, such as with numbers from input, use a `try_` form, and `value_or_throw` to throw an error: `price.try_mul( count ).value_or_throw( std.ErrorType( "The order is too large" ) )`
 * Dividing by zero is a precondition violation in all of them, except that the `try_` ones give nothing
 * [Vectors](#vectors) of integers have them too, except the `_overflowing` and `try_` forms and the carrying ones, and work lane by lane
-* `add_overflows( a, b )`, `sub_overflows`, `mul_overflows` and `div_overflows` only ask whether an operation would overflow
+* `std.add_overflows( a, b )`, `std.sub_overflows`, `std.mul_overflows` and `std.div_overflows` only ask whether an operation would overflow
 
 The other member functions of integers.  Those about bits use two's complement, and counts are `Int64`:
 
@@ -178,7 +182,7 @@ total = total alg_add x alg_mul y
     * `Boolean`s are `true` and `false`
     * A `Char8` or `Byte` does not convert, as it is neither a number nor text
   * `text as Byte[]` gives the bytes of its UTF-8, and `String( bytes )` or `bytes as String` makes a string from them.  Bytes that are not valid UTF-8 are a precondition violation
-  * Input, such as from a file or the network, is `Byte[]`, and might not be valid UTF-8.  `std.try_decode_utf8( bytes )` gives an `Optional( of String )`, which is empty when it is not.  To throw instead, use `std.try_decode_utf8( bytes ).value_or_throw( ErrorType( "Not UTF-8" ) )`
+  * Input, such as from a file or the network, is `Byte[]`, and might not be valid UTF-8.  `std.try_decode_utf8( bytes )` gives an `Optional( of String )`, which is empty when it is not. To throw instead, use `std.try_decode_utf8( bytes ).value_or_throw( std.ErrorType( "Not UTF-8" ) )`
   * The units of a string literal that does not fit inside a `String` are in read-only data, which it borrows: copying it copies no units, and the first change copies them to the heap
   * The whole `String` of a literal is a constant.  One that is all ASCII is used in place when it is only read, so passing it to a function builds nothing at run time.  Others are copied first, without their units, as a `String` remembers where its `Char`s are
   * The Unicode rules, for graphemes, normalization and UTF-8, come from [utf8proc](https://github.com/JuliaStrings/utf8proc), which compiled programs that use them are linked with

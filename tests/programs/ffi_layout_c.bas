@@ -39,7 +39,7 @@ unsafe function BytesOf( m as Mixed ) as UInt8[]
 	var memory = calloc( 1, 12 )
 	_ = MixedToC( memory, m, 12 )
 	var result as UInt8[]
-	copy_from_handle( memory, 12, result )
+	std.copy_from_handle( memory, 12, result )
 	free( memory )
 	return result
 endfunction
@@ -85,9 +85,9 @@ unsafe function Main( ) as Int32
 	var raw = calloc( 3, 8 )
 	_ = PointsToC( raw, points, 24 )
 	var ints as Int32[]
-	copy_from_handle( raw, 6, ints )
+	std.copy_from_handle( raw, 6, ints )
 	var back as Point[]
-	copy_from_handle( raw, 3, back )
+	std.copy_from_handle( raw, 3, back )
 	free( raw )
 	if ints[2] <> 10 or ints[5] <> 20 or back[1].x <> 10 or back[2].y <> 20 then
 		return 6
@@ -98,7 +98,7 @@ unsafe function Main( ) as Int32
 	line.finish.y = 9
 	var nested = calloc( 1, 20 )
 	_ = LineToC( nested, line, 20 )
-	copy_from_handle( nested, 5, ints )
+	std.copy_from_handle( nested, 5, ints )
 	free( nested )
 	if ints[3] <> 9 or ints[4] <> &H3FC00000 then
 		return 7

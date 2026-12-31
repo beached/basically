@@ -29,7 +29,7 @@ endclass
 ' Reads the Int32 a Handle points to
 unsafe function At( h as Handle ) as Int32
 	var value = Int32[1]
-	copy_from_handle( h, 1, value )
+	std.copy_from_handle( h, 1, value )
 	return value[0]
 endfunction
 

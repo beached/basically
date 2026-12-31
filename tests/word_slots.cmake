@@ -3,7 +3,7 @@
 file( REMOVE_RECURSE "${WORK_DIR}" )
 file( MAKE_DIRECTORY "${WORK_DIR}" )
 file( COPY "${LIBRARY_DIR}/" DESTINATION "${WORK_DIR}/lib" )
-file( COPY "${SOURCE_DIR}/slot_probe.bas" DESTINATION "${WORK_DIR}/lib/std" )
+file( COPY "${SOURCE_DIR}/slot_probe.bas" DESTINATION "${WORK_DIR}/lib/std/slot_probe" )
 file( READ "${SOURCE_DIR}/main.out" expected )
 
 function( compile )

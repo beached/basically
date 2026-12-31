@@ -33,10 +33,10 @@
 * `Main` is the entry point of the program.
 * A program has exactly one `Main`; more than one is a compile error.  Source without a `Main` is a [library](classes-and-modules.md#libraries), which cannot be made into an executable, only an object file, assembly or LLVM IR
 * There are no global variables.  The top level of a program contains only declarations: `class`, `enum`, `function`, `macro`, `operator`, `alias`, `const`, `declare` and `namespace`, after any `import`s.
-* `function Main( args as String[] )` or `function Main( args as CString[] )` takes the command line parameters.  `args` is implicitly read-only and cannot be mutated inside `Main`.  `CString[]` borrows the original OS bytes directly without copying or UTF-8 replacement
+* `function Main( args as String[] )` or `function Main( args as std.CString[] )` takes the command line parameters.  `args` is implicitly read-only and cannot be mutated inside `Main`.  `std.CString[]` borrows the original OS bytes directly without copying or UTF-8 replacement
 * `function Main( )` is shorthand for a program that does not look at its command line, and the array for it is not made
 * `Main` may omit its return type (exiting with `0` if it returns no value, or inferring `Int32` from `return` statements) or declare any return type that implicitly converts to `Int32` (such as `Int8`, `Int16`, `Int32`, `UInt8`, `UInt16`)
-* For `String[]`, a command line parameter may not be valid UTF-8, such as the name of a file; each byte that is not part of valid UTF-8 becomes U+FFFD, the replacement character.  Use `CString[]` to keep the original bytes (and pass them directly to `std.io` file functions via implicit `CString` → `CStringView` conversion)
+* For `String[]`, a command line parameter may not be valid UTF-8, such as the name of a file; each byte that is not part of valid UTF-8 becomes U+FFFD, the replacement character. Use `std.CString[]` to keep the original bytes (and pass them directly to `std.io` file functions via implicit `std.CString` → `std.CStringView` conversion)
 
 ```basic
 function Main( ) as Int32
@@ -196,7 +196,7 @@ endfunction
   * There is no fallthrough.  An empty `case` is a compile error; list the values together instead
   * When every `case` value is a constant integer and every range spans fewer than 256 values, `switch` compiles to a jump table; otherwise it is lowered to an `if`...`elseif` chain
   * A value that is not a number or a `Boolean`, such as a `String`, is compared with its `operator =`, and a range with `operator <=`, in the order the `case`s are written.  A value that is made, such as a function's result, is made once and kept until the `switch` ends
-* `switch e`, where `e` is an `Any`, has types as its `case` values, and runs the `case` for the type of the error, e.g. `case ErrorType` or `case String, Int64`.  In a `case` with one type, `e` has that type
+* `switch e`, where `e` is an `Any`, has types as its `case` values, and runs the `case` for the type of the error, e.g. `case std.ErrorType` or `case String, Int64`. In a `case` with one type, `e` has that type
 * `switch std.refl.typeof( expression )` also has types as its `case` values.  The `case` for the expression's type is chosen when compiling, and the expression is not evaluated.  The others are not checked, so in a generic function each can use what only its type has
 
 ```basic
@@ -206,7 +206,7 @@ catch( e as Int16 )
   ' Before the catch for anything, so it handles an Int16
 catch( e )
   switch e
-  case ErrorType
+  case std.ErrorType
     std.io.print_error( e.message( ) )
   case String, Int64
     std.io.print_error( "Unexpected text or number" )

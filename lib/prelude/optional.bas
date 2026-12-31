@@ -22,80 +22,84 @@ declare function __HasBoxed intrinsic "has_boxed" ( from ) as Boolean
 ' Moves the value out, and leaves none
 declare function __TakeValue intrinsic "take_value" ( from mutable )
 
-' A T, or nothing.  The value is held in place, not on the heap
-class Optional( of T )
-	alias Value = T
-	private var held as __Maybe( of T )
+namespace std
+	' A T, or nothing.  The value is held in place, not on the heap
+	class Optional( of T )
+		alias Value = T
+		private var held as __Maybe( of T )
 
-	' Nothing
-	function Optional( )
-		Post( not has_value( ) )
-	endfunction
+		' Nothing
+		function Optional( )
+			Post( not has_value( ) )
+		endfunction
 
-	function Optional( readonly value as T )
-		Post( has_value( ) )
-		held.value = value
-	endfunction
+		function Optional( readonly value as T )
+			Post( has_value( ) )
+			held.value = value
+		endfunction
 
-	function has_value( ) as Boolean
-		return held.full
-	endfunction
+		function has_value( ) as Boolean
+			return held.full
+		endfunction
 
-	' A copy of the value.  With no value, a precondition violation
-	function value( ) as T where std.refl.copyable( T )
-		Pre( has_value( ), "no value" )
-		return held.value
-	endfunction
-
-	function value_or( readonly fallback as T ) as T where std.refl.copyable( T )
-		if held.full then
+		' A copy of the value.  With no value, a precondition violation
+		function value( ) as T where std.refl.is_copyable( T )
+			Pre( has_value( ), "no value" )
 			return held.value
-		endif
-		return fallback
-	endfunction
+		endfunction
 
-	' A copy of the value.  With no value, throws error
-	function value_or_throw( readonly error ) as T where std.refl.copyable( T )
-		if not held.full then
-			throw error
-		endif
-		return held.value
-	endfunction
+		function value_or( readonly fallback as T ) as T where std.refl.is_copyable( T )
+			if held.full then
+				return held.value
+			endif
+			return fallback
+		endfunction
 
-	' Moves the value out, which leaves nothing.  With no value, a precondition
-	' violation
-	function take( ) as T
-		Pre( has_value( ), "no value" )
-		Post( not has_value( ) )
-		return __TakeValue( held )
-	endfunction
+		' A copy of the value.  With no value, throws error
+		function value_or_throw( readonly error ) as T where std.refl.is_copyable( T )
+			if not held.full then
+				throw error
+			endif
+			return held.value
+		endfunction
 
-	function clear( )
-		Post( not has_value( ) )
-		held = __Maybe( of T )( )
-	endfunction
+		' Moves the value out, which leaves nothing.  With no value, a precondition
+		' violation
+		function take( ) as T
+			Pre( has_value( ), "no value" )
+			Post( not has_value( ) )
+			return __TakeValue( held )
+		endfunction
 
-	function __Same( readonly other as Optional( of T ) ) as Boolean
-		if held.full and other.held.full then
-			return held.value = other.held.value
-		endif
-		return held.full = other.held.full
-	endfunction
+		function clear( )
+			Post( not has_value( ) )
+			held = __Maybe( of T )( )
+		endfunction
 
-	operator as String
-		if held.full then
-			return std.__Text( held.value )
-		endif
-		return "nothing"
-	endoperator
-endclass
+		function __Same( readonly other as Optional( of T ) ) as Boolean
+			if held.full and other.held.full then
+				return held.value = other.held.value
+			endif
+			return held.full = other.held.full
+		endfunction
+
+		operator as String
+			if held.full then
+				return std.__Text( held.value )
+			endif
+			return "nothing"
+		endoperator
+	endclass
+endnamespace
+
+alias Optional( of T ) = std.Optional( of T )
 
 ' Two are equal when both have equal values, or neither has one
-operator =( of T )( lhs as Optional( of T ), readonly rhs as Optional( of T ) ) precedence 10 as Boolean where std.refl.valid( std.refl.value( T ) = std.refl.value( T ) )
+operator =( of T )( lhs as Optional( of T ), readonly rhs as Optional( of T ) ) precedence 10 as Boolean where std.refl.is_valid( std.refl.value( T ) = std.refl.value( T ) )
 	return lhs.__Same( rhs )
 endoperator
 
-operator <>( of T )( lhs as Optional( of T ), readonly rhs as Optional( of T ) ) precedence 10 as Boolean where std.refl.valid( std.refl.value( T ) = std.refl.value( T ) )
+operator <>( of T )( lhs as Optional( of T ), readonly rhs as Optional( of T ) ) precedence 10 as Boolean where std.refl.is_valid( std.refl.value( T ) = std.refl.value( T ) )
 	return not lhs.__Same( rhs )
 endoperator
 
@@ -103,136 +107,144 @@ declare function __ViewAt intrinsic "view_at" ( from, index as Int64 )
 declare function __ViewSet intrinsic "view_set" ( into, index as Int64, value )
 declare function __ViewAdvance intrinsic "view_advance" ( view mutable, n as Int64 )
 
-' A read-only, non-escaping view of a contiguous range of a container T.
-' Created via x.view( ), x.view( start ), or x.view( start, count ) (or
-' x.view( i, ... ) for a row of a multidimensional array).
-class View( of T )
-	private var __target as Handle
-	private var __start = 0 as Int64
-	private var __count = 0 as Int64
+namespace std
+	' A read-only, non-escaping view of a contiguous range of a container T.
+	' Created via x.view( ), x.view( start ), or x.view( start, count ) (or
+	' x.view( i, ... ) for a row of a multidimensional array).
+	class View( of T )
+		private var __target as Handle
+		private var __start = 0 as Int64
+		private var __count = 0 as Int64
 
-	private function View( )
-	endfunction
+		private function View( )
+		endfunction
 
-	function size( ) as Int64
-		return __count
-	endfunction
+		function size( ) as Int64
+			return __count
+		endfunction
 
-	function is_empty( ) as Boolean
-		return __count = 0
-	endfunction
+		function is_empty( ) as Boolean
+			return __count = 0
+		endfunction
 
-	unsafe function __Data( ) as Handle
-		return __target
-	endfunction
+		unsafe function __Data( ) as Handle
+			return __target
+		endfunction
 
-	operator []( index as Int64 ) as __Element
-		Pre( index >= 0 and index < __count, "view index out of range" )
-		return __ViewAt( self, index )
-	endoperator
+		operator []( index as Int64 ) as __Element
+			Pre( index >= 0 and index < __count, "view index out of range" )
+			return __ViewAt( self, index )
+		endoperator
 
-	function front( ) as __Element
-		Pre( __count > 0, "view is empty" )
-		return self[0]
-	endfunction
+		function front( ) as __Element
+			Pre( __count > 0, "view is empty" )
+			return self[0]
+		endfunction
 
-	function back( ) as __Element
-		Pre( __count > 0, "view is empty" )
-		return self[__count - 1]
-	endfunction
+		function back( ) as __Element
+			Pre( __count > 0, "view is empty" )
+			return self[__count - 1]
+		endfunction
 
-	function pop_front( ) as __Element
-		Pre( __count > 0, "view is empty" )
-		var value = self[0]
-		__ViewAdvance( self, 1 )
-		return value
-	endfunction
+		function pop_front( ) as __Element
+			Pre( __count > 0, "view is empty" )
+			var value = self[0]
+			__ViewAdvance( self, 1 )
+			return value
+		endfunction
 
-	function pop_back( ) as __Element
-		Pre( __count > 0, "view is empty" )
-		var value = self[__count - 1]
-		__count = __count - 1
-		return value
-	endfunction
+		function pop_back( ) as __Element
+			Pre( __count > 0, "view is empty" )
+			var value = self[__count - 1]
+			__count = __count - 1
+			return value
+		endfunction
 
-	function remove_prefix( n as Int64 )
-		Pre( n >= 0 and n <= __count, "view prefix out of range" )
-		__ViewAdvance( self, n )
-	endfunction
+		function remove_prefix( n as Int64 )
+			Pre( n >= 0 and n <= __count, "view prefix out of range" )
+			__ViewAdvance( self, n )
+		endfunction
 
-	function remove_suffix( n as Int64 )
-		Pre( n >= 0 and n <= __count, "view suffix out of range" )
-		__count = __count - n
-	endfunction
-endclass
+		function remove_suffix( n as Int64 )
+			Pre( n >= 0 and n <= __count, "view suffix out of range" )
+			__count = __count - n
+		endfunction
+	endclass
+endnamespace
 
-' A writable, non-escaping, exclusive view of a contiguous range of a container T.
-' Created via x.mutable_view( ), x.mutable_view( start ), or x.mutable_view( start, count )
-' (or x.mutable_view( i, ... ) for a row of a multidimensional array).
-class MutableView( of T )
-	private var __target as Handle
-	private var __start = 0 as Int64
-	private var __count = 0 as Int64
+alias View( of T ) = std.View( of T )
 
-	private function MutableView( )
-	endfunction
+namespace std
+	' A writable, non-escaping, exclusive view of a contiguous range of a container T.
+	' Created via x.mutable_view( ), x.mutable_view( start ), or x.mutable_view( start, count )
+	' (or x.mutable_view( i, ... ) for a row of a multidimensional array).
+	class MutableView( of T )
+		private var __target as Handle
+		private var __start = 0 as Int64
+		private var __count = 0 as Int64
 
-	function size( ) as Int64
-		return __count
-	endfunction
+		private function MutableView( )
+		endfunction
 
-	function is_empty( ) as Boolean
-		return __count = 0
-	endfunction
+		function size( ) as Int64
+			return __count
+		endfunction
 
-	unsafe function __Data( ) as Handle
-		return __target
-	endfunction
+		function is_empty( ) as Boolean
+			return __count = 0
+		endfunction
 
-	operator []( index as Int64 ) as __Element
-		Pre( index >= 0 and index < __count, "view index out of range" )
-		return __ViewAt( self, index )
-	endoperator
+		unsafe function __Data( ) as Handle
+			return __target
+		endfunction
 
-	operator []=( index as Int64, readonly value as __Element )
-		Pre( index >= 0 and index < __count, "view index out of range" )
-		__ViewSet( self, index, value )
-	endoperator
+		operator []( index as Int64 ) as __Element
+			Pre( index >= 0 and index < __count, "view index out of range" )
+			return __ViewAt( self, index )
+		endoperator
 
-	function front( ) as __Element
-		Pre( __count > 0, "view is empty" )
-		return self[0]
-	endfunction
+		operator []=( index as Int64, readonly value as __Element )
+			Pre( index >= 0 and index < __count, "view index out of range" )
+			__ViewSet( self, index, value )
+		endoperator
 
-	function back( ) as __Element
-		Pre( __count > 0, "view is empty" )
-		return self[__count - 1]
-	endfunction
+		function front( ) as __Element
+			Pre( __count > 0, "view is empty" )
+			return self[0]
+		endfunction
 
-	function pop_front( ) as __Element
-		Pre( __count > 0, "view is empty" )
-		var value = self[0]
-		__ViewAdvance( self, 1 )
-		return value
-	endfunction
+		function back( ) as __Element
+			Pre( __count > 0, "view is empty" )
+			return self[__count - 1]
+		endfunction
 
-	function pop_back( ) as __Element
-		Pre( __count > 0, "view is empty" )
-		var value = self[__count - 1]
-		__count = __count - 1
-		return value
-	endfunction
+		function pop_front( ) as __Element
+			Pre( __count > 0, "view is empty" )
+			var value = self[0]
+			__ViewAdvance( self, 1 )
+			return value
+		endfunction
 
-	function remove_prefix( n as Int64 )
-		Pre( n >= 0 and n <= __count, "view prefix out of range" )
-		__ViewAdvance( self, n )
-	endfunction
+		function pop_back( ) as __Element
+			Pre( __count > 0, "view is empty" )
+			var value = self[__count - 1]
+			__count = __count - 1
+			return value
+		endfunction
 
-	function remove_suffix( n as Int64 )
-		Pre( n >= 0 and n <= __count, "view suffix out of range" )
-		__count = __count - n
-	endfunction
-endclass
+		function remove_prefix( n as Int64 )
+			Pre( n >= 0 and n <= __count, "view prefix out of range" )
+			__ViewAdvance( self, n )
+		endfunction
+
+		function remove_suffix( n as Int64 )
+			Pre( n >= 0 and n <= __count, "view suffix out of range" )
+			__count = __count - n
+		endfunction
+	endclass
+endnamespace
+
+alias MutableView( of T ) = std.MutableView( of T )
 
 ' What a std.Function holds: the callable, on the heap
 class __Held( of T )
@@ -278,12 +290,12 @@ namespace std
 		endfunction
 
 		' A copy of the value.  With no value, a precondition violation
-		function value( ) as T where std.refl.copyable( T )
+		function value( ) as T where std.refl.is_copyable( T )
 			Pre( has_value( ), "no value" )
 			return held.value
 		endfunction
 
-		function value_or( readonly fallback as T ) as T where std.refl.copyable( T )
+		function value_or( readonly fallback as T ) as T where std.refl.is_copyable( T )
 			if __HasBoxed( held ) then
 				return held.value
 			endif
@@ -320,10 +332,10 @@ namespace std
 endnamespace
 
 ' Two are equal when both have equal values, or neither has one
-operator =( of T )( lhs as std.Box( of T ), readonly rhs as std.Box( of T ) ) precedence 10 as Boolean where std.refl.valid( std.refl.value( T ) = std.refl.value( T ) )
+operator =( of T )( lhs as std.Box( of T ), readonly rhs as std.Box( of T ) ) precedence 10 as Boolean where std.refl.is_valid( std.refl.value( T ) = std.refl.value( T ) )
 	return lhs.__Same( rhs )
 endoperator
 
-operator <>( of T )( lhs as std.Box( of T ), readonly rhs as std.Box( of T ) ) precedence 10 as Boolean where std.refl.valid( std.refl.value( T ) = std.refl.value( T ) )
+operator <>( of T )( lhs as std.Box( of T ), readonly rhs as std.Box( of T ) ) precedence 10 as Boolean where std.refl.is_valid( std.refl.value( T ) = std.refl.value( T ) )
 	return not lhs.__Same( rhs )
 endoperator

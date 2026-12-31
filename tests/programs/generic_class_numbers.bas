@@ -75,7 +75,7 @@ function Main( ) as Int32
 	var fast as Scaled( of Int64, Milli )
 	var slow as Scaled( of Int64, Ratio( of 1, Twice( 6 ) ) )
 	std.io.dumpln( " ", fast.per_second( ), slow.per_second( ), Den( Ratio( of 5, 6 ) ) )
-	std.io.dumpln( " ", Ratio( of 1, 2 ) is Ratio( of 1, 1 + 1 ), std.refl.valid( Ratio( of 1, 0 )( ) ) )
+	std.io.dumpln( " ", Ratio( of 1, 2 ) is Ratio( of 1, 1 + 1 ), std.refl.is_valid( Ratio( of 1, 0 )( ) ) )
 	std.io.dumpln( " ", fast.size( ), slow.size( ) )
 	var grid as Grid( of 2, 4 )
 	std.io.dumpln( " ", grid.cells( ), std.refl.typename( grid ) )

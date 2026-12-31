@@ -1,4 +1,4 @@
-' EXPECT: error Dispatch table handler 1 returns String, expected Int64
+' EXPECT: error Dispatch table handler 1 returns std.String, expected Int64
 function Main( ) as Int32
 	var d = std.make_dispatch_table(
 		macro( ) as Int64

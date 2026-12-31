@@ -41,7 +41,7 @@ The first version provides bounded, buffered, multi-producer/multi-consumer (MPM
 
 ## 2. Interface
 
-`std.channel.open( sender, receiver, capacity )` makes a channel and gives its two ends. Both output parameters are `mutable` and must not already hold an open end. The capacity is a number of values, at least 1; less is a precondition violation. The capacity and storage arithmetic must be checked for overflow before allocation. `T` must be sendable (`std.refl.sendable( T )`), and cannot contain an escaping borrow.
+`std.channel.open( sender, receiver, capacity )` makes a channel and gives its two ends. Both output parameters are `mutable` and must not already hold an open end. The capacity is a number of values, at least 1; less is a precondition violation. The capacity and storage arithmetic must be checked for overflow before allocation. `T` must be sendable (`std.refl.is_sendable( T )`), and cannot contain an escaping borrow.
 
 Opening does not publish either endpoint until initialization succeeds. Allocation failure follows Basically's existing allocation-failure policy; it must not leave one output open and the other invalid.
 
@@ -324,7 +324,7 @@ General scoped borrowing tasks are another independent extension. Such tasks mus
 1. Waits in the runtime (then C++, since 2026-12-29 `lib/std/task_runtime.bas`, and its C++ tests are `tests/task_waits/waits.bas`): unified wait registration, task wait migration, current task's token, worker compensation, and conservative deadlock detection.  **Done.**  The deadlock check is turned on by a call that the compiler puts at the start of `main`, in programs that use tasks.  Until channels exist no program can deadlock this way, so `tests/runtime/task_waits.cpp` tests the waits from C++, and tests of whole programs come with step 2
 2. Channel control block, endpoint lifetime, closure, and bounded ring implementation with boxed payloads.  **Done.**  The ring copies slots of a given size and alignment, so a box is a slot of one pointer, and inline values need nothing more from the runtime.  Tested from C++ by `tests/runtime/task_waits.cpp`
 3. Compiler internal ownership-transfer operations and the inline representation, using the 256-byte/16-byte initial limits.  **Done.**  Tested by `tests/channels.cmake`, with a library of its own until `std.channel` exists
-4. Implement `lib/std/channel.bas` and integrate the compiler's sendability and non-escaping borrow restrictions.  **Done.**  `open` requires `std.refl.sendable( T )`, which already refuses views.  Tested by `tests/programs/*channel*.bas`
+4. Implement `lib/std/channel.bas` and integrate the compiler's sendability and non-escaping borrow restrictions. **Done.**  `open` requires `std.refl.is_sendable( T )`, which already refuses views. Tested by `tests/programs/*channel*.bas`
 5. Test under normal builds, sanitizers (including ThreadSanitizer), and sustained multi-producer/multi-consumer contention.  **Done.**  Allocation and copy failures are not tested, as nothing can force them yet
 6. Benchmark allocation count, throughput, memory high-water mark, wakeups, and latency. Compare all-boxed, inline/boxed hybrid, and alternative thresholds.  **Done.**  Summary below.
 7. Add the guide in [tasks.md](tasks.md), examples, and deadlock diagnostics.  **Done.**  `examples/channels.bas`

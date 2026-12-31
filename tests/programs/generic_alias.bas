@@ -1,5 +1,5 @@
 ' EXPECT: exit 0
-' OUTPUT: Int64[][] String[] Int64
+' OUTPUT: Int64[][] std.String[] Int64
 ' OUTPUT: 10 6
 ' OUTPUT: 7 2
 ' OUTPUT: 3 4

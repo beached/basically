@@ -120,7 +120,7 @@ function Arrays( )
 	var all as Tracked[]
 	all.append( Make( "x" ) )
 	all.append( Make( "y" ) )
-	var taken = take( all[0] )
+	var taken = std.take( all[0] )
 	taken.name = "x taken"
 	std.io.println( "  left behind {}", all[0].name )
 	Show( taken )

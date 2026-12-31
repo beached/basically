@@ -11,8 +11,8 @@
 #include "daw/basically/compile/generate_code_state.h"
 
 namespace daw::basically::ast {
-	[[nodiscard]] llvm::Value *
-	ast::ASTNodeBlock::generate_code( compile::generate_code_state &state ) const {
+	[[nodiscard]] llvm::Value *ast::ASTNodeBlock::generate_code(
+	  compile::generate_code_state &state ) const {
 		state.push_scope( );
 		// Code after the block, such as its cleanups and a loop's next step, is
 		// the enclosing statement's
@@ -39,7 +39,8 @@ namespace daw::basically::ast {
 			state.builder.SetCurrentDebugLocation( enclosing );
 		}
 		if( not state.block_terminated( ) ) {
-			if( auto const *f = state.current_function; f and f->body.get( ) == this and not f->checked_result_type ) {
+			if( auto const *f = state.current_function;
+			    f and f->body.get( ) == this and not f->checked_result_type ) {
 				state.emit_contracts( *f, true );
 			}
 			// The block's objects, in reverse order of declaration
