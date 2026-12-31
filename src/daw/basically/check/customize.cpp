@@ -325,10 +325,12 @@ namespace daw::basically::check::detail {
 			return;
 		}
 		if( not pattern.type_args.empty( ) ) {
-			fail_if(
-			  not generic_classes.contains( pattern.identifier ),
-			  std::format( "{} is not a generic CLASS, so it takes no ( of ... )",
-			               pattern.identifier ) );
+			if( not generic_classes.contains( pattern.identifier ) ) {
+				fail( unknown_name(
+				  std::string_view( pattern.identifier ),
+				  std::format( "{} is not a generic CLASS, so it takes no ( of ... )",
+					             pattern.identifier ) ) );
+			}
 			for( auto const &a : pattern.type_args ) {
 				check_type_pattern( block, *a, used );
 			}

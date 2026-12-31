@@ -284,6 +284,8 @@ namespace daw::basically::check::detail {
 		if( callable and has_result and
 		    ( not wait or unmet_where( f, { } ).empty( ) ) ) {
 			f.checked_result_type = resolve_type( *f.result_type );
+			// Before any call of it is checked, or run at compile time
+			check_view_signature( f );
 		}
 		const_owner = std::move( saved_owner );
 		outer_bindings = saved_bindings;

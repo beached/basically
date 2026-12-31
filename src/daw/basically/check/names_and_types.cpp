@@ -433,6 +433,27 @@ namespace daw::basically::check::detail {
 		                   type_name( t ),
 		                   name.substr( dot + 1 ) ) );
 	}
+	/// What to say of a name that is not found: that it is in std, when std has
+	/// it, and otherwise what is given
+	std::string checker::unknown_name( std::string_view name,
+	                                   std::string otherwise ) {
+		// A name the program has is not missing: it is used wrongly.  std.name
+		// can also reach it, so this is asked first
+		if( name.contains( '.' ) or name.starts_with( "__" ) or
+		    generic_classes.contains( std::string( name ) ) or
+		    is_function_name( name ) or find_type( name, 0 ) or
+		    find_alias( name ) ) {
+			return otherwise;
+		}
+		auto const in_std = std::format( "std.{}", name );
+		// std.as_bytes is the compiler's, so there is no declaration of it
+		if( in_std == "std.as_bytes" or generic_classes.contains( in_std ) or
+		    is_function_name( in_std ) or find_type( in_std, 0 ) or
+		    find_alias( in_std ) ) {
+			return std::format( "{} is in std: write {}", name, in_std );
+		}
+		return otherwise;
+	}
 	/// The type a name refers to, or null when it is not a type
 	TypePtr checker::find_type( std::string_view name, unsigned rank ) {
 		if( name.ends_with( ']' ) ) {
@@ -552,8 +573,11 @@ namespace daw::basically::check::detail {
 		    alias and alias->number ) {
 			fail( std::format( "{} is a number, not a type", name->identifier ) );
 		}
-		fail_if( not result,
-		         std::format( "Unknown type {}", name->display_name( ) ) );
+		if( not result ) {
+			fail( unknown_name(
+			  std::string_view( name->identifier ),
+			  std::format( "Unknown type {}", name->display_name( ) ) ) );
+		}
 		fail_if(
 		  is_any( result ) and ( result->rank > 0 or not allow_any ),
 		  "Any can only be the type of a CATCH variable: CATCH( e AS Any ), or "
@@ -652,13 +676,16 @@ namespace daw::basically::check::detail {
 				                                name.identifier ) ) );
 				continue;
 			}
-			fail_if(
-			  static_cast<bool>( a.value ),
-			  found == generic_classes.end( )
-			    ? std::format( "{} is not a generic CLASS, so it takes no ( of ... )",
-			                   name.identifier )
-			    : std::format( "CLASS {} takes a type there, not a number",
-			                   name.identifier ) );
+			if( a.value ) {
+				fail( found == generic_classes.end( )
+				        ? unknown_name(
+				            std::string_view( name.identifier ),
+				            std::format(
+				              "{} is not a generic CLASS, so it takes no ( of ... )",
+				              name.identifier ) )
+								: std::format( "CLASS {} takes a type there, not a number",
+								               name.identifier ) );
+			}
 			types.push_back( resolve_type( a ) );
 		}
 		return types;
@@ -927,7 +954,11 @@ namespace daw::basically::check::detail {
 			element = generic_type( name );
 		} else {
 			element = find_type( name.identifier, 0 );
-			fail_if( not element, std::format( "Unknown type {}", name.identifier ) );
+			if( not element ) {
+				fail(
+				  unknown_name( std::string_view( name.identifier ),
+					              std::format( "Unknown type {}", name.identifier ) ) );
+			}
 		}
 		fail_if(
 		  is_fixed_array( element ),

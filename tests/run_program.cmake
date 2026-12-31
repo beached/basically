@@ -70,6 +70,16 @@ if( expect STREQUAL "error" )
 	if( found EQUAL -1 )
 		message( FATAL_ERROR "Expected an error containing '${expect_arg}', got:\n${compile_errors}" )
 	endif()
+	# Each ' ERROR: line is also in what was printed, such as a step of how it
+	# came to be wrong
+	file( STRINGS "${SOURCE}" more_errors REGEX "^' ERROR: " ENCODING UTF-8 )
+	foreach( line IN LISTS more_errors )
+		string( REGEX REPLACE "^' ERROR: " "" line "${line}" )
+		string( FIND "${compile_errors}" "${line}" found )
+		if( found EQUAL -1 )
+			message( FATAL_ERROR "Expected an error containing '${line}', got:\n${compile_errors}" )
+		endif()
+	endforeach()
 	return()
 endif()
 

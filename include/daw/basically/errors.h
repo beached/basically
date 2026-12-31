@@ -17,6 +17,7 @@
 #include <exception>
 #include <iostream>
 #include <string>
+#include <vector>
 
 namespace daw::basically::impl {
 	/// Where in the source an error is: a line and column counting from 1, or 0
@@ -35,6 +36,13 @@ namespace daw::basically::impl {
 	/// an error says where it is
 	inline thread_local source_location error_location{ };
 
+	/// A line printed after an error: text, and the source line it is about when
+	/// where says one
+	struct error_note {
+		std::string text;
+		source_location where{ };
+	};
+
 	/// A program that does not compile: what is wrong, and where
 	struct compile_error : std::exception {
 		std::string message;
@@ -42,6 +50,8 @@ namespace daw::basically::impl {
 		/// Whether where was set by the part of the compiler that knows it best,
 		/// e.g. the parser's token
 		bool located = false;
+		/// How it came to be wrong, one step to a line
+		std::vector<error_note> notes{ };
 
 		compile_error( std::string m, source_location w )
 		  : message( std::move( m ) )

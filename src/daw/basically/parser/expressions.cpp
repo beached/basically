@@ -588,6 +588,9 @@ namespace daw::basically::parser::detail {
 	/// member of a value of the type can follow, as in x as Type.member
 	[[nodiscard]] ast::ASTNodeExpressionTypeNamePtr
 	parse_type( lexer_range &lex_parts, parser_state &state, bool is_operand ) {
+		// FUNCTION is a keyword, so std.Function is the only way to name the type
+		daw_fail_if( lex_parts[0].type == LexTypes::Function,
+		             "Function is in std: write std.Function" );
 		auto name =
 		  qualified_name( lex_parts,
 		                  state,

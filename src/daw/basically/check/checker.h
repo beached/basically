@@ -786,6 +786,12 @@ namespace daw::basically::check::detail {
 		/// can only name each other's when they import them, as the parser checks
 		[[nodiscard]] bool is_hidden( ASTNode const &decl ) const;
 		[[nodiscard]] bool has_plain_bytes( TypePtr t );
+		void check_view_signature( ast::ASTNodeStatementFunctionUser const &f );
+		[[nodiscard]] bool is_any_view( TypePtr t );
+		[[nodiscard]] std::string unknown_name( std::string_view name,
+		                                        std::string otherwise );
+		[[nodiscard]] bool
+		returns_views( ast::ASTNodeStatementFunctionUser const &f );
 		/// std.as_bytes( value ), with value as the object of p
 		TypePtr check_as_bytes( ASTNodeExpressionMethodCall &p, TypePtr t );
 		/// The top level CONSTs, in the order they are written
@@ -2820,7 +2826,9 @@ namespace daw::basically::check::detail {
 		/// locking for View( of T ), MutableView( of T ), and any class or lambda
 		/// that holds one
 		void check_all_views( );
-		void check_function_views( ASTNodeStatementFunctionUser const &f );
+		void check_function_views(
+		  ast::ASTNodeStatementFunctionUser const &f,
+		  std::vector<ast::ASTNodeExpression const *> const &extra = { } );
 		[[nodiscard]] static std::vector<ASTNodeStatementFunctionUser *>
 		class_functions( class_info const &ci );
 	};

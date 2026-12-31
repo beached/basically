@@ -448,7 +448,7 @@ namespace daw::basically::compile {
 	bool generate_code_state::passes_me_by_value(
 	  ast::ASTNodeStatementFunctionUser const &f ) {
 		if( not passes_me( f ) or f.mutates_me or f.is_constructor or
-		    f.is_destructor ) {
+		    f.is_destructor or f.views_object ) {
 			return false;
 		}
 		auto const owner_t = prog->types.find( f.owner->name, 0 );
@@ -466,7 +466,7 @@ namespace daw::basically::compile {
 	bool generate_code_state::passes_param_by_value(
 	  ast::ASTNodeStatementFunctionUser const &f,
 	  ast::ASTNodeStatementFunctionParam const &p ) {
-		if( p.is_mutable or not passes_param( p ) ) {
+		if( p.is_mutable or p.is_viewed or not passes_param( p ) ) {
 			return false;
 		}
 		if( f.is_unsafe and has_fixed_array( p.checked_type ) ) {

@@ -1334,7 +1334,10 @@ namespace daw::basically::check::detail {
 					return t;
 				}
 			}
-			fail_if( not decl, std::format( "{} is not declared", name ) );
+			if( not decl ) {
+				fail( unknown_name( std::string_view( name ),
+				                    std::format( "{} is not declared", name ) ) );
+			}
 			if( auto const *c = dynamic_cast<ASTNodeStatementConst const *>( decl );
 			    c and c->access == Access::Private ) {
 				fail_if(

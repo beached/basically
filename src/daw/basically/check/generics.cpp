@@ -783,12 +783,18 @@ namespace daw::basically::check::detail {
 			explain_type_arguments( name, named, count, type_args );
 			fail_if( not not_deduced.empty( ), not_deduced );
 		}
-		fail_if( candidates.empty( ),
-		         std::format( "There is no {} {} taking {} argument{}",
-		                      kind,
-		                      name,
-		                      count,
-		                      count == 1 ? "" : "s" ) );
+		if( candidates.empty( ) ) {
+			auto message = std::format( "There is no {} {} taking {} argument{}",
+			                            kind,
+			                            name,
+			                            count,
+			                            count == 1 ? "" : "s" );
+			// One of the program's own with other arguments is what was meant
+			fail( named.empty( ) and not want_operator and
+			          not is_function_name( name )
+			        ? unknown_name( name, std::move( message ) )
+							: message );
+		}
 		return resolve_among( name, kind, candidates, args, literal_hint );
 	}
 	/// Whether an argument is a number's literal that can have type to: a

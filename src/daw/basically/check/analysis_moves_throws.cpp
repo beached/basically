@@ -991,6 +991,12 @@ namespace daw::basically::check::detail {
 			if( not is_move ) {
 				continue;
 			}
+			// What a result views is the caller's, and stays where it is
+			if( auto const *p = dynamic_cast<ASTNodeStatementFunctionParam const *>(
+			      id->declaration );
+			    p and p->is_viewed ) {
+				continue;
+			}
 			prog.moves.insert( id );
 			prog.moved_from.insert( id->declaration );
 			for( auto &p : f.params ) {

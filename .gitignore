@@ -139,3 +139,4 @@ _TeamCity*
 _UpgradeReport_Files/
 ~$*
 *.profraw
+/timings.md

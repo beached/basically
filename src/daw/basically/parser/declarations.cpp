@@ -367,6 +367,19 @@ namespace daw::basically::parser::detail {
 		where = parse_expression<LexTypes::EndOfLine>( lex_parts, state );
 		locate( where, line, state );
 	}
+	/// {FROM name, ...} after a result type: what a view result views.  FROM is
+	/// only a keyword there, so it can be a name elsewhere
+	void parse_view_from( lexer_range &lex_parts,
+	                      std::vector<std::string> &view_from ) {
+		if( not is_word( lex_parts[0], "FROM" ) ) {
+			return;
+		}
+		lex_parts.remove_prefix( );
+		do {
+			view_from.push_back( expect_identifier(
+			  lex_parts, "Expected a parameter or member name after FROM" ) );
+		} while( accept( lex_parts, LexTypes::Comma ) );
+	}
 	/// Whether what follows a FUNCTION's or MACRO's declaration in a CUSTOMIZABLE
 	/// CLASS is its body.  It is not when another member, or the end of the
 	/// class, comes before an ENDFUNCTION or ENDMACRO
@@ -414,6 +427,7 @@ namespace daw::basically::parser::detail {
 		func->params = parse_parameters( lex_parts, state, is_exported );
 		if( accept( lex_parts, LexTypes::As ) ) {
 			func->set_result_type( parse_type( lex_parts, state ) );
+			parse_view_from( lex_parts, func->view_from );
 		}
 		parse_where( lex_parts, state, func->where );
 		expect( lex_parts,
@@ -561,6 +575,7 @@ namespace daw::basically::parser::detail {
 		  "A prefix operator cannot start with |, which starts a |x| lambda" );
 		if( accept( lex_parts, LexTypes::As ) ) {
 			func->set_result_type( parse_type( lex_parts, state ) );
+			parse_view_from( lex_parts, func->view_from );
 		}
 		parse_where( lex_parts, state, func->where );
 		daw_fail_if( func->where and is_index,

@@ -290,6 +290,46 @@ namespace {
 namespace {
 	/// Writes an error or warning as compilers do: where it is, what it is, and
 	/// the line of source with a mark under the column when it is known
+	/// The text of a line of source, counting from 1, or nothing past the end
+	std::string_view source_line( std::string_view text, std::uint32_t line ) {
+		auto start = std::size_t{ 0 };
+		for( auto n = std::uint32_t{ 1 };
+		     n < line and start != std::string_view::npos;
+		     ++n ) {
+			start = text.find( '\n', start );
+			start = start == std::string_view::npos ? start : start + 1;
+		}
+		if( start == std::string_view::npos or start >= text.size( ) ) {
+			return { };
+		}
+		auto result = text.substr( start, text.find( '\n', start ) - start );
+		if( result.ends_with( '\r' ) ) {
+			result.remove_suffix( 1 );
+		}
+		return result;
+	}
+
+	void print_notes( std::vector<daw::basically::impl::error_note> const &notes,
+	                  daw::basically::sources const &files ) {
+		for( auto const &note : notes ) {
+			if( note.where.line == 0 ) {
+				std::cerr << "  " << note.text << '\n';
+				continue;
+			}
+			auto const &source = files.file( note.where.file );
+			auto line = source_line( source.text, note.where.line );
+			auto const first = line.find_first_not_of( " \t" );
+			line = first == std::string_view::npos ? std::string_view( )
+			                                       : line.substr( first );
+			std::cerr << "    " << source.path << ':' << note.where.line << "   "
+			          << daw::basically::unicode::shown( line );
+			if( not note.text.empty( ) ) {
+				std::cerr << "    ' " << note.text;
+			}
+			std::cerr << '\n';
+		}
+	}
+
 	void report( std::string_view kind, std::string const &message,
 	             daw::basically::impl::source_location const &where,
 	             daw::basically::sources const &files ) {
@@ -823,6 +863,7 @@ int main( int argc, char **argv ) {
 		}
 	} catch( daw::basically::impl::compile_error const &e ) {
 		report( "error", e.message, e.where, files );
+		print_notes( e.notes, files );
 		return 1;
 	}
 }

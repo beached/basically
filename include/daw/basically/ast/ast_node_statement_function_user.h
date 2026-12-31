@@ -46,6 +46,11 @@ namespace daw::basically::ast {
 		bool is_required = false;
 		/// A default of a CUSTOMIZABLE CLASS, in the copy made for types
 		bool from_point = false;
+		/// AS Type FROM a, b: the parameters and members a view result views
+		std::vector<std::string> view_from{ };
+		/// Set by the checking pass when a view result views the object, which
+		/// is then passed by reference
+		bool views_object = false;
 		/// Compile-time @expr annotations on this function
 		daw::vector<ASTNodeExpressionPtr> annotations{ };
 		ASTNodeBlockPtr body{ };
@@ -92,6 +97,7 @@ namespace daw::basically::ast {
 			result->end_line = end_line;
 			result->is_required = is_required;
 			result->from_point = from_point;
+			result->view_from = view_from;
 			for( auto const &param : params ) {
 				result->params.push_back( clone_node( param ) );
 			}

@@ -79,6 +79,9 @@ namespace daw::basically::ast {
 		/// READONLY name AS Type: the function cannot change it, so it never
 		/// becomes a copy of its own by being changed
 		bool is_readonly = false;
+		/// Set by the checking pass when a view result views the parameter,
+		/// which is then passed by reference
+		bool is_viewed = false;
 		/// Set by the checking pass
 		Deduced deduced = Deduced::No;
 		/// For a LIB function: CFUNCTION( params ) {AS Type}, a C function

@@ -198,9 +198,12 @@ namespace daw::basically::check::detail {
 	                            std::vector<TypePtr> const &types,
 	                            ASTNodeStatementClass const *alternative ) {
 		auto const found = generic_classes.find( name );
-		fail_if( found == generic_classes.end( ),
-		         std::format(
-		           "{} is not a generic CLASS, so it takes no ( of ... )", name ) );
+		if( found == generic_classes.end( ) ) {
+			fail( unknown_name(
+			  name,
+			  std::format( "{} is not a generic CLASS, so it takes no ( of ... )",
+				             name ) ) );
+		}
 		auto const &generic = *found->second;
 		fail_if( types.size( ) != generic.type_params.size( ),
 		         std::format( "CLASS {} takes {} type{}, not {}",

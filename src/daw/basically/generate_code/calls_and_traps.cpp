@@ -343,7 +343,9 @@ namespace daw::basically::compile {
 					  ( f.params[m]->is_mutable and root_of( argument( m ) ) == root ) or
 					  lambda_changes( argument( m ), root );
 				}
-				if( aliased ) {
+				// A view of a copy would end with the call, and what a result views
+				// cannot be changed by the call
+				if( aliased and not param.is_viewed ) {
 					require_copyable( param.checked_type, &arg );
 					auto *copy = create_local( llvm_type( param.checked_type ),
 					                           "copy",

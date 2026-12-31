@@ -236,7 +236,31 @@ endfunction
   * While a `View` is active, the underlying container cannot be modified (including in a call that also passes it `mutable`)
   * While a `MutableView` is active, access is exclusive: the container cannot be read, modified, or viewed again until the `MutableView` ends.  Use `scope` ... `endscope` to end a view early
   * A `MutableView` can be made from a `MutableView` and kept, as `var sub = w.mutable_view( 2, 4 )`.  `sub` borrows from `w`: until `sub` ends, only `sub` can be used, and `w` and what `w` borrowed from are locked.  `w` can be used again after that
-  * A view cannot be made from a temporary value or a `cache var`, cannot outlive the container it refers to, and cannot be returned from a function, thrown, or stored in an array or `std.Box` (including when held by a class or captured by a lambda)
+  * A view cannot be made from a temporary value or a `cache var`, cannot outlive the container it refers to, and can be returned from a function only as its [signature says](#returning-views). It cannot be thrown or stored in an array or `std.Box` (including when held by a class or captured by a lambda)
+
+### Returning Views
+
+A function or method can return a view, without copying, of what its signature says
+
+| Signature                                                            | The result views  |
+|----------------------------------------------------------------------|-------------------|
+| A method                                                             | its object        |
+| A function with one `mutable` parameter                              | that parameter    |
+| One with no `mutable` parameter and one `readonly` or view parameter | that parameter    |
+| `as View( of Int64[] ) from a, b`                                    | what `from` names |
+
+```basic
+function first_two( readonly a as Int64[] ) as View( of Int64[] )
+	return a.view( 0, 2 )
+endfunction
+
+var v = first_two( values )      ' values cannot be changed while v is used
+```
+
+* Every `return` has to view what the signature says. A view of a local, or one that cannot be followed back to the signature, is an error
+* What is viewed has to be stored in a variable of the parameter's type, not a temporary, and cannot outlive the view
+* A `MutableView` has to come from a `mutable` parameter or the object
+* An operator, a property, a lambda and a function used as a value cannot return views
 
 ### Fixed Arrays
 * `Type[const size{, size...}]` is an array whose size is part of its type, like C's `int v[4]` or C++'s `std::array`.  Its elements are held in place: in its stack frame, or inside the object that has it.  It has no heap storage

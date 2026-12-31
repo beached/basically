@@ -10,6 +10,8 @@
 
 #include "daw/basically/ast/payload_binding.h"
 
+#include <ranges>
+
 namespace daw::basically::check::detail {
 	// ************************************************************
 	// Elements of classes that are changed
@@ -661,6 +663,19 @@ namespace daw::basically::check::detail {
 				}
 			}
 		}
+		// Member initializers are in no function
+		for( auto const &[t, ci] : prog.classes ) {
+			auto initializers = std::vector<ASTNodeExpression const *>( );
+			for( auto const *mv : ci.members ) {
+				if( mv->rhs ) {
+					initializers.push_back( mv->rhs.get( ) );
+				}
+			}
+			if( not initializers.empty( ) ) {
+				auto none = ASTNodeStatementFunctionUser( "initializers" );
+				check_function_views( none, initializers );
+			}
+		}
 		// 2. Functions cannot return non-escaping values or take arrays of them
 		for( auto const *cf : prog.functions ) {
 			if( cf->owner ) {
@@ -680,7 +695,8 @@ namespace daw::basically::check::detail {
 			                     "sys_mutable_view",
 			                     "sys_readonly_view" } ) and
 			    cf->checked_result_type and
-			    is_non_escaping( cf->checked_result_type ) ) {
+			    is_non_escaping( cf->checked_result_type ) and
+			    not returns_views( *cf ) ) {
 				fail(
 				  "A View or a value that holds one cannot be returned from a "
 				  "function" );
@@ -698,7 +714,156 @@ namespace daw::basically::check::detail {
 			}
 		}
 	}
-	void checker::check_function_views( ASTNodeStatementFunctionUser const &f ) {
+	/// A View, MutableView or one of the library's views of text or bits
+	bool checker::is_any_view( TypePtr t ) {
+		auto const *ci = t ? class_of( t ) : nullptr;
+		return ci and
+		       ( ci->is_view or ( ast::is_system( ci->decl->file ) and
+		                          is_one_of( std::string_view( ci->decl->name ),
+		                                     { "std.Char8View",
+		                                       "std.CStringView",
+		                                       "std.BitView",
+		                                       "std.MutableBitView" } ) ) );
+	}
+	/// Whether the signature of f gives a view of its object or parameters
+	bool checker::returns_views( ASTNodeStatementFunctionUser const &f ) {
+		return is_any_view( f.checked_result_type ) and
+		       ( f.views_object or
+		         std::ranges::any_of( f.params, []( auto const &p ) {
+			         return p->is_viewed;
+		         } ) );
+	}
+	/// What the result of a function views, as its signature says.  Only the
+	/// signature is used, so that a caller never needs the body
+	void checker::check_view_signature( ASTNodeStatementFunctionUser const &f ) {
+		auto const result = f.checked_result_type;
+		auto const is_view = [&]( TypePtr t ) {
+			return is_any_view( t );
+		};
+		auto const *oci = f.owner ? &class_of( f.owner ) : nullptr;
+		// The library's views and Optional are the compiler's to check
+		if( oci and ( oci->is_view or oci->is_lambda or
+		              ( ast::is_prelude( oci->decl->file ) and
+		                oci->decl->name.starts_with( "std.Optional(" ) ) ) ) {
+			return;
+		}
+		auto const here = impl::location_scope( f.line, f.file );
+		if( not is_view( result ) ) {
+			// A class that holds a view is left for the check that follows
+			fail_if(
+			  not f.view_from.empty( ) and
+			    not( result and is_non_escaping( result ) ),
+			  std::format( "{} has FROM, but its result is not a view", f.name ) );
+			return;
+		}
+		if( f.is_constructor or ast::is_system( f.file ) ) {
+			return;
+		}
+		static constexpr auto refused = std::string_view(
+		  "A View or a value that holds one cannot be returned "
+		  "from a function" );
+		// An operator or property is not called where its result is seen as one
+		// of a function, so what it views would not be locked
+		fail_if( f.is_implicit or f.name == "AS" or
+		           not( std::isalpha( static_cast<unsigned char>( f.name[0] ) ) or
+		                f.name[0] == '_' ),
+		         std::format( "{}: an OPERATOR cannot return one yet", refused ) );
+		auto const param_named =
+		  [&]( std::string_view name ) -> ASTNodeStatementFunctionParam * {
+			for( auto const &p : f.params ) {
+				if( p->name == name ) {
+					return p.get( );
+				}
+			}
+			return nullptr;
+		};
+		auto const has_member = [&]( std::string_view name ) {
+			return oci and std::ranges::any_of( oci->members, [&]( auto const *mv ) {
+				       return mv->identifier->identifier_name == name;
+			       } );
+		};
+		auto sources = std::vector<ASTNodeStatementFunctionParam *>( );
+		bool views_object = false;
+		if( not f.view_from.empty( ) ) {
+			auto seen = std::set<std::string>( );
+			for( auto const &name : f.view_from ) {
+				fail_if( not seen.insert( name ).second,
+				         std::format( "{} names {} twice in FROM", f.name, name ) );
+				if( auto *p = param_named( name ); p ) {
+					fail_if( not( p->is_mutable or p->is_readonly or
+					              is_view( p->checked_type ) ),
+					         std::format( "{} cannot name {} in FROM, as it is a plain "
+					                      "parameter, which may be a copy of its own.  "
+					                      "Make it READONLY or MUTABLE",
+					                      f.name,
+					                      name ) );
+					// What is passed by value would leave a view of a copy
+					fail_if( not( p->is_mutable or is_object( p->checked_type ) ),
+					         std::format( "{} cannot view {}, as a {} is passed by "
+					                      "value.  Make it MUTABLE",
+					                      f.name,
+					                      name,
+					                      type_name( p->checked_type ) ) );
+					sources.push_back( p );
+					continue;
+				}
+				fail_if( not has_member( name ),
+				         std::format( "{} has FROM {}, which is not one of its "
+				                      "parameters or members",
+				                      f.name,
+				                      name ) );
+				views_object = true;
+			}
+		} else if( f.owner ) {
+			views_object = true;
+		} else {
+			for( auto const &p : f.params ) {
+				if( p->is_mutable ) {
+					sources.push_back( p.get( ) );
+				}
+			}
+			if( sources.empty( ) ) {
+				// Plain values, such as a position, are not what a result views
+				for( auto const &p : f.params ) {
+					auto const t = p->checked_type;
+					if( is_view( t ) or ( p->is_readonly and is_object( t ) ) ) {
+						sources.push_back( p.get( ) );
+					}
+				}
+			}
+			fail_if( sources.empty( ),
+			         std::format( "{}: {} has no parameter it can view.  Make one "
+			                      "READONLY or MUTABLE, or a view",
+			                      refused,
+			                      f.name ) );
+			if( sources.size( ) > 1 ) {
+				fail( std::format( "{}: {} could view {} or {}; say which with FROM",
+				                   refused,
+				                   f.name,
+				                   sources[0]->name,
+				                   sources[1]->name ) );
+			}
+		}
+		auto names = std::string( views_object ? "its object" : "" );
+		for( auto const *p : sources ) {
+			if( is_mutable_view_type( result ) ) {
+				auto const t = p->checked_type;
+				fail_if( not( p->is_mutable or is_mutable_view_type( t ) ),
+				         std::format( "{} returns a mutable view, so it cannot view "
+				                      "{}, which is not MUTABLE",
+				                      f.name,
+				                      p->name ) );
+			}
+			names += std::format( "{}{}", names.empty( ) ? "" : ", ", p->name );
+		}
+		for( auto *p : sources ) {
+			p->is_viewed = true;
+		}
+		const_cast<ASTNodeStatementFunctionUser &>( f ).views_object = views_object;
+	}
+	void checker::check_function_views(
+	  ASTNodeStatementFunctionUser const &f,
+	  std::vector<ASTNodeExpression const *> const &extra ) {
 		struct view_lock {
 			ASTNode const *view_var;
 			std::string view_name;
@@ -758,6 +923,112 @@ namespace daw::basically::check::detail {
 			return "the viewed variable";
 		};
 
+		// What each view variable is given, those that may be given more than
+		// that, and what is returned, for the check of a returned view
+		auto view_writes =
+		  std::map<ASTNode const *, std::vector<ASTNodeExpression const *>>( );
+		auto rebound = std::set<ASTNode const *>( );
+		auto returns = std::vector<ASTNodeStatementReturn const *>( );
+
+		/// A call of a function whose signature gives a view, and what of the
+		/// call the view is of
+		struct view_call {
+			struct position {
+				ASTNodeExpression const *expr;
+				/// The parameter, or null for the object
+				ASTNodeStatementFunctionParam const *param;
+			};
+			ASTNodeStatementFunctionUser const *target = nullptr;
+			std::vector<position> viewed{ };
+			/// The object is the one f was called on
+			bool views_self = false;
+		};
+		auto as_view_call =
+		  [&]( ASTNodeExpression const *e ) -> std::optional<view_call> {
+			ASTNodeStatementFunctionUser const *target = nullptr;
+			ASTNodeExpression const *object = nullptr;
+			auto args = std::vector<ASTNodeExpression const *>( );
+			auto const take = [&]( auto const &params ) {
+				for( auto const &p : params ) {
+					args.push_back( p.get( ) );
+				}
+			};
+			if( auto const *fc =
+			      dynamic_cast<ASTNodeExpressionFunctionCall const *>( e );
+			    fc and not fc->object_call ) {
+				target = fc->target;
+				take( fc->params );
+			} else if( auto const *mc =
+			             dynamic_cast<ASTNodeExpressionMethodCall const *>( e );
+			           mc and not mc->object_call and not mc->is_view_create ) {
+				target = mc->target;
+				object = mc->object.get( );
+				take( mc->params );
+			}
+			if( not target or not returns_views( *target ) ) {
+				return std::nullopt;
+			}
+			auto result = view_call{ target };
+			if( target->views_object ) {
+				if( object ) {
+					result.viewed.push_back( { object, nullptr } );
+				} else {
+					result.views_self = true;
+				}
+			}
+			for( std::size_t n = 0; n < target->params.size( ); ++n ) {
+				if( target->params[n]->is_viewed ) {
+					// A default value is a temporary, and has no expression here
+					result.viewed.push_back( { n < args.size( ) ? args[n] : nullptr,
+					                           target->params[n].get( ) } );
+				}
+			}
+			return result;
+		};
+
+		/// The view variables that e is made from.  A mutable view made from
+		/// them borrows from them, and from what they borrowed
+		std::function<std::set<ASTNode const *>( ASTNodeExpression const * )>
+		  parents_of = [&]( ASTNodeExpression const *e ) {
+			  auto result = std::set<ASTNode const *>( );
+			  if( not e ) {
+				  return result;
+			  }
+			  e = strip_brackets( e );
+			  if( auto const *fc =
+				      dynamic_cast<ASTNodeExpressionFunctionCall const *>( e );
+				    fc and fc->object_call ) {
+				  return parents_of( fc->object_call.get( ) );
+			  }
+			  auto const from = [&]( ASTNodeExpression const *source ) {
+				  if( not source ) {
+					  return;
+				  }
+				  if( auto const *r = original_root( *source ); r ) {
+					  if( is_any_view( source->checked_type ) or
+						    view_roots.contains( r ) ) {
+						  result.insert( r );
+					  }
+				  } else {
+					  result.merge( parents_of( source ) );
+				  }
+			  };
+			  if( auto const *mc =
+				      dynamic_cast<ASTNodeExpressionMethodCall const *>( e );
+				    mc and mc->is_view_create ) {
+				  if( is_any_view( mc->object->checked_type ) ) {
+					  from( mc->object.get( ) );
+				  }
+				  return result;
+			  }
+			  if( auto const call = as_view_call( e ); call ) {
+				  for( auto const &at : call->viewed ) {
+					  from( at.expr );
+				  }
+			  }
+			  return result;
+		  };
+
 		std::function<std::set<ASTNode const *>( ASTNodeExpression const * )>
 		  roots_of_view_expr =
 		    [&]( ASTNodeExpression const *e ) -> std::set<ASTNode const *> {
@@ -769,6 +1040,27 @@ namespace daw::basically::check::detail {
 			      dynamic_cast<ASTNodeExpressionFunctionCall const *>( e );
 			    fc and fc->object_call ) {
 				return roots_of_view_expr( fc->object_call.get( ) );
+			}
+			if( auto const call = as_view_call( e ); call ) {
+				auto result = std::set<ASTNode const *>( );
+				if( call->views_self ) {
+					result.insert( &f );
+				}
+				for( auto const &at : call->viewed ) {
+					if( not at.expr ) {
+						continue;
+					}
+					if( is_any_view( at.expr->checked_type ) ) {
+						result.merge( roots_of_view_expr( at.expr ) );
+					} else if( auto const *r = original_root( *at.expr ); r ) {
+						result.insert( r );
+						if( auto const it = view_roots.find( r );
+						    it != view_roots.end( ) ) {
+							result.insert( it->second.begin( ), it->second.end( ) );
+						}
+					}
+				}
+				return result;
 			}
 			if( auto const *mc =
 			      dynamic_cast<ASTNodeExpressionMethodCall const *>( e );
@@ -888,6 +1180,131 @@ namespace daw::basically::check::detail {
 			return lock.exclusive ? "mutable view" : "view";
 		};
 
+		// How each view variable came to borrow: where, and from what
+		struct borrow_step {
+			ASTNode const *site;
+			std::set<ASTNode const *> from;
+			std::string note;
+		};
+		auto borrowed = std::map<ASTNode const *, std::vector<borrow_step>>( );
+
+		/// The variables that e is written as borrowing from, without going
+		/// past them, and what the signatures of its calls say
+		std::function<void(
+		  ASTNodeExpression const *, std::set<ASTNode const *> &, std::string & )>
+		  written_sources = [&]( ASTNodeExpression const *e,
+			                       std::set<ASTNode const *> &from,
+			                       std::string &note ) {
+			  if( not e ) {
+				  return;
+			  }
+			  e = strip_brackets( e );
+			  if( auto const *fc =
+				      dynamic_cast<ASTNodeExpressionFunctionCall const *>( e );
+				    fc and fc->object_call ) {
+				  written_sources( fc->object_call.get( ), from, note );
+				  return;
+			  }
+			  auto const take = [&]( ASTNodeExpression const *source ) {
+				  if( not source ) {
+					  return;
+				  }
+				  if( auto const *r = original_root( *source ); r ) {
+					  from.insert( r );
+				  } else {
+					  written_sources( source, from, note );
+				  }
+			  };
+			  if( auto const *mc =
+				      dynamic_cast<ASTNodeExpressionMethodCall const *>( e );
+				    mc and mc->is_view_create ) {
+				  take( mc->object.get( ) );
+				  return;
+			  }
+			  if( auto const call = as_view_call( e ); call ) {
+				  auto names = std::string( call->views_self ? "its object" : "" );
+				  if( call->views_self ) {
+					  from.insert( &f );
+				  }
+				  for( auto const &at : call->viewed ) {
+					  take( at.expr );
+					  names += std::format( "{}{}",
+						                      names.empty( ) ? "" : " and ",
+						                      at.param ? at.param->name : "its object" );
+				  }
+				  note = std::format( "{} views {}", call->target->name, names );
+				  return;
+			  }
+			  // Not taken apart any further, as take( e ) would come back here
+			  if( auto const *r = original_root( *e ); r ) {
+				  from.insert( r );
+			  } else {
+				  from = roots_of_view_expr( e );
+			  }
+		  };
+
+		auto record_borrow = [&]( ASTNode const *view_var,
+		                          ASTNode const &site,
+		                          ASTNodeExpression const *given ) {
+			auto step = borrow_step{ &site, { }, { } };
+			written_sources( given, step.from, step.note );
+			step.from.erase( view_var );
+			if( not step.from.empty( ) ) {
+				borrowed[view_var].push_back( std::move( step ) );
+			}
+		};
+
+		/// Fails with message, and then how the view of lock reaches root
+		auto fail_borrowed = [&]( std::string const &message,
+		                          view_lock const &lock,
+		                          ASTNode const *root ) {
+			auto steps = std::vector<borrow_step const *>( );
+			auto seen = std::set<ASTNode const *>( );
+			for( auto const *at = lock.view_var; at and seen.insert( at ).second; ) {
+				borrow_step const *step = nullptr;
+				ASTNode const *next = nullptr;
+				for( auto const &candidate : borrowed[at] ) {
+					for( auto const *source : candidate.from ) {
+						if( same_object( source, root ) ) {
+							step = &candidate;
+							next = nullptr;
+							break;
+						}
+						auto const it = view_roots.find( source );
+						if( not step and it != view_roots.end( ) and
+						    std::ranges::any_of( it->second, [&]( auto const *r ) {
+							    return same_object( r, root );
+						    } ) ) {
+							step = &candidate;
+							next = source;
+						}
+					}
+					if( step and not next ) {
+						break;
+					}
+				}
+				if( not step ) {
+					break;
+				}
+				steps.push_back( step );
+				at = next;
+			}
+			auto error = impl::compile_error( message, impl::error_location );
+			if( not steps.empty( ) ) {
+				error.notes.push_back( { std::format(
+				  "{} views {}:", lock.view_name, name_of_root( root ) ) } );
+				for( auto const *step : std::views::reverse( steps ) ) {
+					auto where = impl::source_location{ };
+					where.line = step->site->line;
+					where.file = step->site->file;
+					error.notes.push_back( { step->note, where } );
+				}
+				error.notes.push_back( { std::format(
+				  "{} is in use until the end of its scope", lock.view_name ) } );
+			}
+			throw error;
+		};
+
 		auto check_not_locked = [&]( ASTNode const *root,
 		                             ASTNode const &site,
 		                             ASTNode const *ignore_view = nullptr ) {
@@ -896,10 +1313,12 @@ namespace daw::basically::check::detail {
 			while( root ) {
 				if( auto const *lock = is_locked( root, ignore_view ); lock ) {
 					auto const here = impl::location_scope( site.line, site.file );
-					fail( std::format( "Cannot change {} while {} {} is active",
-					                   name_of_root( root ),
-					                   lock_kind( *lock ),
-					                   lock->view_name ) );
+					fail_borrowed( std::format( "Cannot change {} while {} {} is active",
+					                            name_of_root( root ),
+					                            lock_kind( *lock ),
+					                            lock->view_name ),
+					               *lock,
+					               root );
 				}
 				auto const binding = ast::as_payload_binding( root );
 				if( not binding.source ) {
@@ -917,57 +1336,50 @@ namespace daw::basically::check::detail {
 			if( auto const *lock = is_exclusively_locked( root, ignore_view );
 			    lock ) {
 				auto const here = impl::location_scope( site.line, site.file );
-				fail( std::format( "Cannot access {} while {} {} is active",
-				                   name_of_root( root ),
-				                   lock_kind( *lock ),
-				                   lock->view_name ) );
+				fail_borrowed( std::format( "Cannot access {} while {} {} is active",
+				                            name_of_root( root ),
+				                            lock_kind( *lock ),
+				                            lock->view_name ),
+				               *lock,
+				               root );
 			}
 		};
 
-		// The MutableView variable that a new mutable view is made from, e.g. w in
-		// w.mutable_view( 2, 4 ), or null
-		auto viewed_view = [&]( ASTNodeExpression const *e ) -> ASTNode const * {
-			e = strip_brackets( e );
-			if( auto const *fc =
-			      dynamic_cast<ASTNodeExpressionFunctionCall const *>( e );
-			    fc and fc->object_call ) {
-				e = strip_brackets( fc->object_call.get( ) );
-			}
-			auto const *mc = dynamic_cast<ASTNodeExpressionMethodCall const *>( e );
-			if( not mc or not mc->is_view_create or
-			    not is_view_type( mc->object->checked_type ) ) {
-				return nullptr;
-			}
-			return original_root( *mc->object );
-		};
-
-		// A mutable view can be made of what parent, a mutable view, is of.  It
-		// borrows from parent, and from what parent borrowed, but from no other
+		// A mutable view can be made of what its parents, other views, are of.
+		// It borrows from them, and from what they borrowed, but from no other
 		// view of the same
-		auto check_not_locked_by_others = [&]( ASTNode const *root,
-		                                       ASTNode const *parent,
-		                                       ASTNode const &site,
-		                                       ASTNode const *self = nullptr ) {
-			auto const of_parent = view_roots.find( parent );
-			for( auto const &frame : active_locks ) {
-				for( auto const &lock : frame ) {
-					if( lock.view_var == parent or lock.view_var == self or
-					    ( of_parent != view_roots.end( ) and
-					      of_parent->second.contains( lock.view_var ) ) ) {
-						continue;
-					}
-					for( auto const *r : lock.roots ) {
-						if( same_object( r, root ) ) {
-							auto const here = impl::location_scope( site.line, site.file );
-							fail( std::format( "Cannot change {} while {} {} is active",
-							                   name_of_root( root ),
-							                   lock_kind( lock ),
-							                   lock.view_name ) );
-						}
-					}
-				}
-			}
-		};
+		auto check_not_locked_by_others =
+		  [&]( ASTNode const *root,
+			     std::set<ASTNode const *> const &parents,
+			     ASTNode const &site,
+			     ASTNode const *self = nullptr ) {
+			  auto const of_parents = [&]( ASTNode const *view_var ) {
+				  return std::ranges::any_of( parents, [&]( auto const *parent ) {
+					  auto const it = view_roots.find( parent );
+					  return view_var == parent or ( it != view_roots.end( ) and
+						                               it->second.contains( view_var ) );
+				  } );
+			  };
+			  for( auto const &frame : active_locks ) {
+				  for( auto const &lock : frame ) {
+					  if( lock.view_var == self or of_parents( lock.view_var ) ) {
+						  continue;
+					  }
+					  for( auto const *r : lock.roots ) {
+						  if( same_object( r, root ) ) {
+							  auto const here = impl::location_scope( site.line, site.file );
+							  fail_borrowed(
+							    std::format( "Cannot change {} while {} {} is active",
+									             name_of_root( root ),
+									             lock_kind( lock ),
+									             lock.view_name ),
+							    lock,
+							    root );
+						  }
+					  }
+				  }
+			  }
+		  };
 
 		auto check_enclosing = [&]( ASTNode const *view_var,
 		                            std::string const &view_name,
@@ -1038,6 +1450,10 @@ namespace daw::basically::check::detail {
 					return;
 				}
 				check_enclosing( receiver, name_of_root( receiver ), incoming, call );
+				borrowed[receiver].push_back(
+				  { &call,
+					  incoming,
+					  std::format( "{} may keep a view it is given", target->name ) } );
 				view_roots[receiver].insert( incoming.begin( ), incoming.end( ) );
 				for( auto &frame : active_locks ) {
 					for( auto &lock : frame ) {
@@ -1084,6 +1500,47 @@ namespace daw::basically::check::detail {
 			collect_view_arg( object );
 			for( auto const *a : args ) {
 				collect_view_arg( a );
+			}
+			// What the result views has to stay where it is after the call
+			auto viewed_roots = std::vector<ASTNode const *>( );
+			if( target and returns_views( *target ) ) {
+				auto const here = impl::location_scope( call.line, call.file );
+				auto const viewed = [&]( ASTNodeExpression const *e,
+				                         ASTNodeStatementFunctionParam const *param ) {
+					auto const name = param ? param->name : std::string( "its object" );
+					if( e and is_any_view( e->checked_type ) ) {
+						return;
+					}
+					// A temporary, or a copy made for the call, ends with it
+					if( not e or not is_lasting( e ) or
+					    ( param and e->checked_type != param->checked_type ) ) {
+						fail(
+						  std::format( "The result of {} views {}, so what is "
+							             "given for it has to be stored in a VAR of "
+							             "its type first",
+							             target->name,
+							             name ) );
+					}
+					auto const *r = original_root( *e );
+					if( not r ) {
+						return;
+					}
+					viewed_roots.push_back( r );
+					bool const changed =
+					  param ? param->is_mutable : static_cast<bool>( target->mutates_me );
+					if( not changed ) {
+						view_arg_roots.insert( r );
+					}
+				};
+				if( target->views_object and object ) {
+					viewed( object, nullptr );
+				}
+				for( std::size_t n = 0; n < target->params.size( ); ++n ) {
+					if( target->params[n]->is_viewed ) {
+						viewed( n < args.size( ) ? args[n] : nullptr,
+						        target->params[n].get( ) );
+					}
+				}
 			}
 			// Two MutableView arguments cannot alias each other, nor any other
 			// argument
@@ -1151,7 +1608,17 @@ namespace daw::basically::check::detail {
 			for( auto const *a : args ) {
 				add_lambdas( a->checked_type );
 			}
-			if( not lambdas.empty( ) and not active_locks.empty( ) ) {
+			// A view argument may be given another view by the call
+			for( std::size_t n = 0;
+			     target and n < args.size( ) and n < target->params.size( );
+			     ++n ) {
+				if( target->params[n]->is_mutable and
+				    is_any_view( args[n]->checked_type ) ) {
+					rebound.insert( original_root( *args[n] ) );
+				}
+			}
+			if( not lambdas.empty( ) and
+			    ( not active_locks.empty( ) or not viewed_roots.empty( ) ) ) {
 				if( not memory_analysed ) {
 					memory_analysed = true;
 					analyse_memory_changes( );
@@ -1169,6 +1636,16 @@ namespace daw::basically::check::detail {
 						  of_handles ? handle_sources( { r } ) : node_set{ r };
 						for( auto const *ch : changed ) {
 							check_not_locked( ch, call );
+							for( auto const *seen : viewed_roots ) {
+								if( same_object( ch, seen ) ) {
+									auto const here =
+									  impl::location_scope( call.line, call.file );
+									fail(
+									  std::format( "Cannot pass a view of {} to a call "
+										             "that also changes it",
+										             name_of_root( seen ) ) );
+								}
+							}
 						}
 					}
 				}
@@ -1197,6 +1674,8 @@ namespace daw::basically::check::detail {
 				++scope_depth;
 				active_locks.emplace_back( );
 				for( auto const &item : b->body ) {
+					// A name in the statement has no line of its own
+					auto const here = impl::location_scope( item->line, item->file );
 					walk( item.get( ) );
 				}
 				active_locks.pop_back( );
@@ -1226,12 +1705,17 @@ namespace daw::basically::check::detail {
 					bool const exclusive = is_mutable_view_type( v->checked_type );
 					auto const &vname = v->identifier->identifier_name;
 					check_enclosing( v, vname, roots, *v );
+					record_borrow( v, *v, v->rhs.get( ) );
+					if( is_any_view( v->checked_type ) and v->rhs ) {
+						view_writes[v].push_back( v->rhs.get( ) );
+					}
 					if( exclusive ) {
-						if( auto const *parent = viewed_view( v->rhs.get( ) ); parent ) {
-							// parent is locked while v is used
-							roots.insert( parent );
+						if( auto const parents = parents_of( v->rhs.get( ) );
+						    not parents.empty( ) ) {
+							// They are locked while v is used
+							roots.insert( parents.begin( ), parents.end( ) );
 							for( auto const *r : roots ) {
-								check_not_locked_by_others( r, parent, *v );
+								check_not_locked_by_others( r, parents, *v );
 							}
 						} else {
 							for( auto const *r : roots ) {
@@ -1260,12 +1744,17 @@ namespace daw::basically::check::detail {
 					auto const *vdecl = original_root( *a->left );
 					auto const vname = name_of_root( vdecl );
 					check_enclosing( vdecl, vname, new_roots, *a );
+					record_borrow( vdecl, *a, a->right.get( ) );
+					if( is_any_view( a->left->checked_type ) and vdecl ) {
+						view_writes[vdecl].push_back( a->right.get( ) );
+					}
 					if( is_mutable_view_type( a->left->checked_type ) ) {
-						auto const *parent = viewed_view( a->right.get( ) );
-						if( parent and parent != vdecl ) {
-							new_roots.insert( parent );
+						auto parents = parents_of( a->right.get( ) );
+						parents.erase( vdecl );
+						if( not parents.empty( ) ) {
+							new_roots.insert( parents.begin( ), parents.end( ) );
 							for( auto const *r : new_roots ) {
-								check_not_locked_by_others( r, parent, *a, vdecl );
+								check_not_locked_by_others( r, parents, *a, vdecl );
 							}
 						} else {
 							for( auto const *r : new_roots ) {
@@ -1309,6 +1798,19 @@ namespace daw::basically::check::detail {
 			if( auto const *r = dynamic_cast<ASTNodeStatementReturn const *>( n );
 			    r ) {
 				walk( r->expression.get( ) );
+				returns.push_back( r );
+				return;
+			}
+			if( auto const *lam = dynamic_cast<ASTNodeExpressionLambda const *>( n );
+			    lam ) {
+				// It may give a view variable it captures another view
+				if( auto const *lci = class_of( lam->checked_type ); lci ) {
+					for( auto const &c : lci->captures ) {
+						if( is_any_view( c.decl->checked_type ) ) {
+							rebound.insert( original_root( *c.source ) );
+						}
+					}
+				}
 				return;
 			}
 			if( auto const *i =
@@ -1356,9 +1858,8 @@ namespace daw::basically::check::detail {
 				if( fe->group and fe->group->checked_type and
 				    is_non_escaping( fe->group->checked_type ) ) {
 					auto roots = roots_of_view_expr( fe->group.get( ) );
-					if( auto const *parent = viewed_view( fe->group.get( ) ); parent ) {
-						roots.insert( parent );
-					}
+					auto const parents = parents_of( fe->group.get( ) );
+					roots.insert( parents.begin( ), parents.end( ) );
 					active_locks.back( ).push_back(
 					  { fe,
 					    fe->element,
@@ -1518,7 +2019,172 @@ namespace daw::basically::check::detail {
 			}
 		};
 
+		// Initializers and default values call functions too
+		for( auto const *e : extra ) {
+			walk( e );
+		}
+		for( auto const &p : f.params ) {
+			walk( p->default_value.get( ) );
+		}
 		walk( f.body.get( ) );
+
+		if( not returns_views( f ) ) {
+			return;
+		}
+		// Every RETURN has to view what the signature says.  What cannot be
+		// followed to one of those is refused
+		auto visiting = std::set<ASTNode const *>( );
+		auto const unknown =
+		  std::string( "what it views cannot be followed to the signature" );
+		using problem = std::optional<std::string>;
+		std::function<problem( ASTNodeExpression const * )> origin;
+		std::function<problem( ASTNodeExpression const * )> place;
+
+		auto const self_problem = [&]( ) -> problem {
+			if( f.views_object ) {
+				return std::nullopt;
+			}
+			return std::string( "it views the object, which FROM does not name" );
+		};
+		auto const viewed_param =
+		  [&]( ASTNodeStatementFunctionParam const &p ) -> problem {
+			if( p.is_viewed ) {
+				return std::nullopt;
+			}
+			return std::format(
+			  "it views {}, which the signature does not say; name "
+			  "it with FROM",
+			  p.name );
+		};
+		auto const own_param = [&]( ASTNode const *decl ) {
+			return std::ranges::any_of( f.params, [&]( auto const &p ) {
+				return p.get( ) == decl;
+			} );
+		};
+		auto const from_call = [&]( view_call const &call ) -> problem {
+			if( call.views_self ) {
+				if( auto why = self_problem( ); why ) {
+					return why;
+				}
+			}
+			for( auto const &at : call.viewed ) {
+				if( not at.expr ) {
+					return unknown;
+				}
+				if( auto why = is_any_view( at.expr->checked_type ) ? origin( at.expr )
+				                                                    : place( at.expr );
+				    why ) {
+					return why;
+				}
+			}
+			return std::nullopt;
+		};
+
+		/// e is a view: what it views
+		origin = [&]( ASTNodeExpression const *e ) -> problem {
+			e = strip_brackets( e );
+			if( auto const *fc =
+			      dynamic_cast<ASTNodeExpressionFunctionCall const *>( e );
+			    fc and fc->object_call ) {
+				return origin( fc->object_call.get( ) );
+			}
+			if( auto const *mc =
+			      dynamic_cast<ASTNodeExpressionMethodCall const *>( e );
+			    mc ) {
+				if( mc->object_call ) {
+					return origin( mc->object_call.get( ) );
+				}
+				if( mc->is_view_create ) {
+					return is_any_view( mc->object->checked_type )
+					         ? origin( mc->object.get( ) )
+									 : place( mc->object.get( ) );
+				}
+			}
+			if( auto const call = as_view_call( e ); call ) {
+				return from_call( *call );
+			}
+			if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( e ); id ) {
+				auto const *decl = id->declaration;
+				if( prog.member_of.contains( decl ) ) {
+					return self_problem( );
+				}
+				if( rebound.contains( decl ) ) {
+					return unknown;
+				}
+				if( own_param( decl ) ) {
+					auto const &p =
+					  *static_cast<ASTNodeStatementFunctionParam const *>( decl );
+					if( auto why = viewed_param( p ); why ) {
+						return why;
+					}
+				} else if( not dynamic_cast<ASTNodeStatementVar const *>( decl ) ) {
+					return unknown;
+				}
+				if( not visiting.insert( decl ).second ) {
+					return std::nullopt;
+				}
+				// Everything it is ever given
+				for( auto const *given : view_writes[decl] ) {
+					if( auto why = origin( given ); why ) {
+						return why;
+					}
+				}
+				visiting.erase( decl );
+				return std::nullopt;
+			}
+			if( auto const *m =
+			      dynamic_cast<ASTNodeExpressionMemberAccess const *>( e );
+			    m and m->declaration ) {
+				return place( m->object.get( ) );
+			}
+			return unknown;
+		};
+
+		/// e is something viewed: whose it is
+		place = [&]( ASTNodeExpression const *e ) -> problem {
+			e = strip_brackets( e );
+			if( is_any_view( e->checked_type ) ) {
+				return origin( e );
+			}
+			if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( e ); id ) {
+				auto const *decl = id->declaration;
+				if( prog.member_of.contains( decl ) ) {
+					return self_problem( );
+				}
+				if( own_param( decl ) ) {
+					return viewed_param(
+					  *static_cast<ASTNodeStatementFunctionParam const *>( decl ) );
+				}
+				return std::format( "it views {}, which may end when {} does",
+				                    name_of_root( decl ),
+				                    f.name );
+			}
+			if( auto const *m =
+			      dynamic_cast<ASTNodeExpressionMemberAccess const *>( e );
+			    m and m->declaration ) {
+				return place( m->object.get( ) );
+			}
+			if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( e );
+			    ix and not ix->created_element and not ix->getter ) {
+				return place( ix->target.get( ) );
+			}
+			return unknown;
+		};
+
+		for( auto const *r : returns ) {
+			if( not r->expression ) {
+				continue;
+			}
+			visiting.clear( );
+			if( auto why = origin( r->expression.get( ) ); why ) {
+				auto const here = impl::location_scope( r->line, r->file );
+				fail(
+				  std::format( "A View or a value that holds one cannot be "
+					             "returned from a function: in {}, {}",
+					             f.name,
+					             *why ) );
+			}
+		}
 	}
 	std::vector<ASTNodeStatementFunctionUser *>
 	checker::class_functions( class_info const &ci ) {
