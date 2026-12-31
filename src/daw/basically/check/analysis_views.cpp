@@ -722,10 +722,36 @@ namespace daw::basically::check::detail {
 					fail( "An array cannot hold a View or a lambda that captures one" );
 				}
 			}
-			if( cf->body ) {
+			if( cf->body and not keeps_views_of.contains( cf ) ) {
 				check_function_views( *cf );
 			}
 		}
+	}
+	bool checker::keeps_views( ASTNodeStatementFunctionUser const *f ) {
+		// An indirect call, or one with no body to read: a built-in has an empty
+		// one
+		if( not f or not f->body or not f->intrinsic.empty( ) ) {
+			return true;
+		}
+		if( auto const it = keeps_views_of.find( f );
+		    it != keeps_views_of.end( ) ) {
+			return it->second;
+		}
+		// The library's views and Optional are not checked, and a function that
+		// calls itself is not known yet
+		if( checking_views.contains( f ) ) {
+			return true;
+		}
+		if( f->owner ) {
+			auto const &oci = class_of( f->owner );
+			if( oci.is_view or ( ast::is_prelude( oci.decl->file ) and
+			                     oci.decl->name.starts_with( "std.Optional(" ) ) ) {
+				return true;
+			}
+		}
+		auto const here = impl::location_scope( f->line, f->file );
+		check_function_views( *f );
+		return keeps_views_of.at( f );
 	}
 	/// A View, MutableView or one of the library's views of text or bits
 	bool checker::is_any_view( TypePtr t ) {
@@ -887,6 +913,9 @@ namespace daw::basically::check::detail {
 		std::map<ASTNode const *, std::set<ASTNode const *>> view_roots{ };
 		std::vector<std::vector<view_lock>> active_locks{ };
 		int scope_depth = 0;
+		// Whether anything given to f can be left where it outlives the call
+		bool keeps = false;
+		checking_views.insert( &f );
 
 		// Parameters and self live at depth 0
 		decl_depth[&f] = 0;
@@ -1415,6 +1444,11 @@ namespace daw::basically::check::detail {
 		auto owned_by = std::map<ASTNode const *, std::set<ASTNode const *>>( );
 		// The variables declared in this function, which end with the call
 		auto local_vars = std::set<ASTNode const *>( );
+		auto const ends_with_call = [&]( ASTNode const *n ) {
+			auto const *param =
+			  dynamic_cast<ASTNodeStatementFunctionParam const *>( n );
+			return local_vars.contains( n ) or ( param and not param->is_mutable );
+		};
 
 		std::function<std::set<ASTNode const *>( ASTNodeExpression const * )>
 		  owned_roots =
@@ -1503,15 +1537,12 @@ namespace daw::basically::check::detail {
 				       dynamic_cast<ASTNodeStatementFunctionUser const *>( n ) !=
 				         nullptr;
 			};
-			auto const *param =
-			  dynamic_cast<ASTNodeStatementFunctionParam const *>( receiver );
-			bool const ends_with_call =
-			  local_vars.contains( receiver ) or ( param and not param->is_mutable );
+			bool const short_lived = ends_with_call( receiver );
 			for( auto const *r : owned_roots( given ) ) {
 				bool const own = same_object( r, receiver ) or
 				                 ( is_self( r ) and is_self( receiver ) );
 				bool const lent =
-				  not ends_with_call and
+				  not short_lived and
 				  ( is_self( r ) or
 					  dynamic_cast<ASTNodeStatementFunctionParam const *>( r ) or
 					  dynamic_cast<ASTNodeStatementLoopForEach const *>( r ) or
@@ -1579,6 +1610,16 @@ namespace daw::basically::check::detail {
 					return;
 				}
 				auto incoming = std::set<ASTNode const *>( );
+				// Even when what is given is followed to no variable, as a view
+				// parameter is not
+				if( not ends_with_call( receiver ) and
+				    ( ( skip_expr and object and
+				        is_non_escaping( object->checked_type ) ) or
+				      std::ranges::any_of( args, [&]( auto const *a ) {
+					      return a != skip_expr and is_non_escaping( a->checked_type );
+				      } ) ) ) {
+					keeps = true;
+				}
 				for( auto const *a : args ) {
 					if( a != skip_expr and is_non_escaping( a->checked_type ) ) {
 						check_kept_view( receiver, a, call );
@@ -1609,27 +1650,31 @@ namespace daw::basically::check::detail {
 					}
 				}
 			};
-			// A method of the object may keep what it is given, when its class can
-			// hold a view
+			// A call that cannot be seen into may keep what it is given
+			if( not target and array_method == ArrayMethod::None and
+			    std::ranges::any_of( args, [&]( auto const *e ) {
+				    return is_non_escaping( e->checked_type );
+			    } ) ) {
+				keeps = true;
+			}
+			// A method of the object may keep what it is given
 			if( not object and target and target->owner and
 			    not target->is_constructor and target->mutates_me and
-			    is_non_escaping( prog.types.find( target->owner->name, 0 ) ) ) {
-				for( auto const *a : args ) {
-					if( is_non_escaping( a->checked_type ) ) {
-						check_kept_view( &f, a, call );
-					}
-				}
+			    is_non_escaping( prog.types.find( target->owner->name, 0 ) ) and
+			    keeps_views( target ) ) {
+				propagate_stored_views( &f, nullptr );
 			}
 			if( object and target and target->mutates_me and
 			    is_non_escaping( object->checked_type ) and
-			    not is_view_type( object->checked_type ) ) {
+			    not is_view_type( object->checked_type ) and keeps_views( target ) ) {
 				propagate_stored_views( original_root( *object ), nullptr );
 			}
 			if( target ) {
 				for( std::size_t n = 0; n < args.size( ) and n < target->params.size( );
 				     ++n ) {
 					if( target->params[n]->is_mutable and
-					    is_non_escaping( args[n]->checked_type ) ) {
+					    is_non_escaping( args[n]->checked_type ) and
+					    keeps_views( target ) ) {
 						propagate_stored_views( original_root( *args[n] ), args[n] );
 					}
 				}
@@ -1902,6 +1947,9 @@ namespace daw::basically::check::detail {
 					auto new_roots = roots_of_view_expr( a->right.get( ) );
 					auto const *vdecl = original_root( *a->left );
 					auto const vname = name_of_root( vdecl );
+					if( not vdecl or not ends_with_call( vdecl ) ) {
+						keeps = true;
+					}
 					check_kept_view( vdecl, a->right.get( ), *a );
 					check_enclosing( vdecl, vname, new_roots, *a );
 					record_borrow( vdecl, *a, a->right.get( ) );
@@ -1969,6 +2017,11 @@ namespace daw::basically::check::detail {
 				// It may give a view variable it captures another view
 				if( auto const *lci = class_of( lam->checked_type ); lci ) {
 					for( auto const &c : lci->captures ) {
+						// The lambda may keep a view where this does not see it
+						if( not c.decl->checked_type or
+						    is_non_escaping( c.decl->checked_type ) ) {
+							keeps = true;
+						}
 						if( is_any_view( c.decl->checked_type ) ) {
 							rebound.insert( original_root( *c.source ) );
 						}
@@ -2190,6 +2243,10 @@ namespace daw::basically::check::detail {
 			walk( p->default_value.get( ) );
 		}
 		walk( f.body.get( ) );
+		checking_views.erase( &f );
+		if( f.body ) {
+			keeps_views_of[&f] = keeps;
+		}
 
 		if( not returns_views( f ) ) {
 			return;

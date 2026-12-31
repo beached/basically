@@ -2831,6 +2831,13 @@ namespace daw::basically::check::detail {
 		void check_function_views(
 		  ast::ASTNodeStatementFunctionUser const &f,
 		  std::vector<ast::ASTNodeExpression const *> const &extra = { } );
+		/// Whether calling f can leave a view that it is given somewhere that
+		/// outlives the call.  Its body is checked first, and what cannot be seen
+		/// into is taken to keep
+		[[nodiscard]] bool keeps_views( ASTNodeStatementFunctionUser const *f );
+		/// What keeps_views has found, and the functions being checked now
+		std::map<ASTNodeStatementFunctionUser const *, bool> keeps_views_of{ };
+		std::set<ASTNodeStatementFunctionUser const *> checking_views{ };
 		[[nodiscard]] static std::vector<ASTNodeStatementFunctionUser *>
 		class_functions( class_info const &ci );
 	};
