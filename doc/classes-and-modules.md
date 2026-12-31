@@ -79,6 +79,23 @@ One can create an alias of a type, a function or a namespace via the `alias` key
 * An alias of a class also reads its `const`s: after `alias Flag = shapes.Flag`, `Flag.limit` is `shapes.Flag.limit`
 * At the top level, an alias can name another only when that one is written before it in the same file, or is in an imported library or the prelude.  It cannot name one in another file of the same program or library
 
+### Packs of Types
+
+The last name in a class's `( of ... )` can be `...Ts`, which stands for any number of types, and one member can be written `var items as ...Ts`, a member for each of them:
+
+```basic
+class Tuple( of ...Ts )
+	var items as ...Ts
+endclass
+```
+
+* In the class, `items` is used as a [pack](functions-and-operators.md#packs) is: `foreach item in items`, `items.size( )` and passing it on as `...items`
+* Outside, `t[0]` is the first element. The index has to be a constant, as each element has its own type. Reading one gives a copy, so changing what is read does not change the object; `t[0] = value` and `t[0] += value` do. A class with its own `operator []` has that instead
+* With no constructor, such a class is made with all of its elements: `std.Tuple( of Int64, String )( 1, "a" )`. The types are not worked out from the arguments
+* A `customizable class` cannot have a pack
+
+`import std.tuple` gives `std.Tuple( of ...Ts )`, which also has `size( )`, `get( 0 )`, `set( 0, value )` and a text form such as `(1, a)`. A `get` or `set` with an index that is not a constant stops the program, with a warning when compiling.
+
 ### Generic aliases
 An alias of a type can take types, and numbers, in `( of ... )`, as a generic class does:
 
@@ -209,19 +226,21 @@ The directory says what is loaded, and the code says what it is called. So a lib
 ### Standard Library
 `namespace std` is always there, apart from these parts of it, which a file that uses them has to import:
 
-| Import                  | What it has                                                               |
-|-------------------------|---------------------------------------------------------------------------|
-| `import std.hash_map`   | [`std.HashMap`, `std.HashSet`](stdlib.md#hash-maps) and `std.Entry`       |
-| `import std.task`       | [`std.task`](tasks.md#tasks) and global `std.Task( of T )`                |
-| `import std.channel`    | [`std.channel`](tasks.md#channels): queues that pass values between tasks |
-| `import std.time`       | [`std.time`](time.md#time)                                                |
-| `import std.calendar`   | [`std.calendar`](time.md#calendar)                                        |
-| `import std.time_zone`  | [`std.time_zone`](time.md#time-zones)                                     |
-| `import std.bitset`     | [`std.Bitset`](stdlib.md#bitsets) and `std.is_unsigned_integer`           |
-| `import std.signal`     | [`std.signal`](signals.md)                                                |
-| `import std.char8_view` | `std.Char8View`                                                           |
-| `import std.algorithm`  | [`std.algorithm`](stdlib.md#algorithms)                                   |
-| `import std.bigint`     | [`std.BigInt`](stdlib.md#big-integers)                                    |
+| Import                  | What it has                                                                                               |
+|-------------------------|-----------------------------------------------------------------------------------------------------------|
+| `import std.json`       | [`std.json`](json.md), and `std.json_date`, `std.json_time_zone`, `std.json_bigint` and `std.json_bitset` |
+| `import std.hash_map`   | [`std.HashMap`, `std.HashSet`](stdlib.md#hash-maps) and `std.Entry`                                       |
+| `import std.tuple`      | [`std.Tuple( of ...Ts )`](#packs-of-types), a value of each of any number of types                        |
+| `import std.task`       | [`std.task`](tasks.md#tasks) and global `std.Task( of T )`                                                |
+| `import std.channel`    | [`std.channel`](tasks.md#channels): queues that pass values between tasks                                 |
+| `import std.time`       | [`std.time`](time.md#time)                                                                                |
+| `import std.calendar`   | [`std.calendar`](time.md#calendar)                                                                        |
+| `import std.time_zone`  | [`std.time_zone`](time.md#time-zones)                                                                     |
+| `import std.bitset`     | [`std.Bitset`](stdlib.md#bitsets) and `std.is_unsigned_integer`                                           |
+| `import std.signal`     | [`std.signal`](signals.md)                                                                                |
+| `import std.char8_view` | `std.Char8View`                                                                                           |
+| `import std.algorithm`  | [`std.algorithm`](stdlib.md#algorithms)                                                                   |
+| `import std.bigint`     | [`std.BigInt`](stdlib.md#big-integers)                                                                    |
 
 * Names do not change: after `import std.hash_map` it is `std.HashMap`.  Using one without the import is a compile error that says what to import
 * They come with the compiler, so a file or `-I` cannot replace them.  `--std-dir` [reads them from another directory](compiling.md)

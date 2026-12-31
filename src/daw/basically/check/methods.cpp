@@ -64,10 +64,12 @@ namespace daw::basically::check::detail {
 		for( auto &i : ix->indices ) {
 			args.push_back( i.get( ) );
 		}
+		auto const element_index = pack_index( *ci, args );
 		args.push_back( a.right.get( ) );
 		auto candidates = std::vector<ASTNodeStatementFunctionUser *>( );
 		for( auto *f : ci->setters ) {
-			if( accepts_count( *f, args.size( ) ) ) {
+			if( accepts_count( *f, args.size( ) ) and
+			    ( not element_index or f->pack_index == *element_index ) ) {
 				candidates.push_back( f );
 			}
 		}
@@ -1279,73 +1281,52 @@ namespace daw::basically::check::detail {
 				p->declaration = ctx->function;
 				return ci->type;
 			}
-			if( auto const *decl = find_local( name ); decl ) {
-				p->declaration = decl;
+			using Kind = found_name::Kind;
+			auto const found = lookup( name, NameUse::Value );
+			switch( found.kind ) {
+			case Kind::Local:
+				p->declaration = found.decl;
 				if( auto const *param =
-				      dynamic_cast<ASTNodeStatementFunctionParam const *>( decl );
+				      dynamic_cast<ASTNodeStatementFunctionParam const *>( found.decl );
 				    param ) {
 					param->is_used = true;
 				}
-				return decl_type( decl );
+				return decl_type( found.decl );
+			case Kind::Member: {
+				// Inside a member function, a member's name is self.name
+				ensure_members( *found.cls );
+				auto const *m = find_member( *found.cls, name );
+				p->declaration = m;
+				members_used[ctx->function].insert( m );
+				check_union_access( *found.cls, e, name );
+				return m->checked_type;
 			}
-			// Inside a member function, a member's name is self.name
-			if( auto *ci = current_class( ); ci ) {
-				check_default_can_see( *ci, name );
-				if( auto *m = find_member( *ci, name ); m ) {
-					ensure_members( *ci );
-					p->declaration = m;
-					members_used[ctx->function].insert( m );
-					check_union_access( *ci, e, name );
-					return m->checked_type;
+			case Kind::Number:
+				p->declaration = found.decl;
+				return decl_type( found.decl );
+			case Kind::Constant:
+				if( auto const *c =
+				      dynamic_cast<ASTNodeStatementConst const *>( found.decl );
+				    c and c->access == Access::Private ) {
+					fail_if( c->owner != found.owner,
+					         std::format(
+					           "CONST {} is PRIVATE to CLASS {}", c->name, c->owner ) );
 				}
-			}
-			// A number given to a class or worked out for a function, or T.N for the
-			// N of the class that T is
-			if( auto const *number = number_named( name ); number ) {
-				p->declaration = number;
-				return decl_type( number );
-			}
-			// In a class, or a CONST or member variable of one, its CONSTs by name
-			auto const owner = current_class( )
-			                     ? constants_of( *current_class( )->decl )
-			                     : const_owner;
-			auto const *decl = find_global( name );
-			if( not owner.empty( ) ) {
-				// A library's copy of its point can have a CONST of the program's
-				// block
-				bool const own = current_class( ) and
-				                 instance_constants.contains( owner + "." + name );
-				if( own ) {
-					check_default_can_see( *current_class( ), name );
-				}
-				if( auto const *c = dynamic_cast<ASTNodeStatementConst const *>(
-				      own ? find_const_of( owner, name )
-				          : find_global( owner + "." + name ) );
-				    c ) {
-					decl = c;
-				}
-			}
-			if( not decl ) {
+				p->declaration = found.decl;
+				return decl_type( found.decl );
+			case Kind::Function: {
 				// A FUNCTION's name as a value: an object that calls it
-				if( auto const target = function_alias( name );
-				    is_function_name( target ) ) {
-					auto const t = function_object( target, *p );
-					p->declaration = prog.classes.at( t ).decl;
-					return t;
-				}
+				auto const t = function_object( found.function, *p );
+				p->declaration = prog.classes.at( t ).decl;
+				return t;
 			}
-			if( not decl ) {
-				fail( unknown_name( std::string_view( name ),
-				                    std::format( "{} is not declared", name ) ) );
+			case Kind::Method:
+			case Kind::CapturedMethod:
+			case Kind::Nothing:
+				break;
 			}
-			if( auto const *c = dynamic_cast<ASTNodeStatementConst const *>( decl );
-			    c and c->access == Access::Private ) {
-				fail_if(
-				  c->owner != owner,
-				  std::format( "CONST {} is PRIVATE to CLASS {}", c->name, c->owner ) );
-			}
-			p->declaration = decl;
-			return decl_type( decl );
+			fail( unknown_name( std::string_view( name ),
+			                    std::format( "{} is not declared", name ) ) );
 		}
 		if( auto *p =
 		      dynamic_cast<ASTNodeExpressionOperatorBuiltinAssignment *>( &e );

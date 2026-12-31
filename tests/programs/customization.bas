@@ -276,13 +276,13 @@ class Bare
 endclass
 
 customize js.Mapping( of Foo )
-	@js.Key( "width" ) var x
-	var secret
+	@js.Key( "width" ) member x
+	member secret
 endcustomize
 
 customize js.Mapping( of Foo ) as ShortFoo
-	@js.Key( "w" ) var x
-	var secret
+	@js.Key( "w" ) member x
+	member secret
 endcustomize
 
 customizable class Limit( of T )

@@ -14,7 +14,7 @@ namespace daw::basically::parser::detail {
 	/// ( of T, N AS Int64 CONST ).  numbers gets those that are numbers
 	[[nodiscard]] std::vector<std::string>
 	parse_type_names( lexer_range &lex_parts, parser_state &state,
-	                  std::vector<std::string> &numbers ) {
+	                  std::vector<std::string> &numbers, std::string *pack ) {
 		auto result = std::vector<std::string>( );
 		if( not starts_type_arguments( lex_parts ) ) {
 			return result;
@@ -24,10 +24,18 @@ namespace daw::basically::parser::detail {
 		lex_parts.remove_prefix( );
 		do {
 			skip_newlines( lex_parts );
+			daw_fail_if( pack and not pack->empty( ),
+			             "A ...pack is the last name in ( of ... )" );
+			bool const is_pack = accept_ellipsis( lex_parts );
+			daw_fail_if( is_pack and not pack,
+			             "Only a CLASS can have a pack of types, ( of ...Ts )" );
 			result.emplace_back(
 			  expect_identifier( lex_parts, "Expected a name for a type after of" ) );
 			state.add_local( result.back( ) );
 			state.type_names.insert( result.back( ) );
+			if( is_pack ) {
+				*pack = result.back( );
+			}
 			skip_newlines( lex_parts );
 			if( accept( lex_parts, LexTypes::As ) ) {
 				skip_newlines( lex_parts );
@@ -941,27 +949,41 @@ namespace daw::basically::parser::detail {
 		             "CACHE only applies to member variables: PRIVATE CACHE VAR" );
 		daw_fail_if( is_readonly and lex_parts[0].type != LexTypes::Var,
 		             "READONLY only applies to VAR declarations: READONLY VAR" );
+		// member is only a word here: a line that names a member of the type a
+		// block is for.  It declares nothing
+		if( is_word( lex_parts[0], "MEMBER" ) and
+		    lex_parts[1].type == LexTypes::Identifier and
+		    ( lex_parts[2].type == LexTypes::EndOfLine or
+		      lex_parts[2].type == LexTypes::EndOfFile ) ) {
+			daw_fail_if( not state.in_block,
+			             "A MEMBER line is only for a CUSTOMIZE block" );
+			daw_fail_if( access != ast::Access::Default or is_cache or is_readonly or
+			               is_unsafe,
+			             "A MEMBER line takes only @annotations" );
+			auto const line = lex_parts[0].line;
+			lex_parts.remove_prefix( );
+			auto ident =
+			  daw::make_unique<ast::ASTNodeIdentifier>( lex_parts.pop_front( ).part );
+			auto member = daw::make_unique<ast::ASTNodeStatementVar>(
+			  std::move( ident ), ast::ASTNodeExpressionPtr( ) );
+			locate( member, line, state );
+			member->annotations = std::move( annotations );
+			expect_end_of_statement( lex_parts );
+			result.member_lines.push_back( std::move( member ) );
+			result.member_line_function_at.push_back( result.functions.size( ) );
+			return;
+		}
 		if( accept( lex_parts, LexTypes::Var ) ) {
 			daw_fail_if( is_unsafe, "UNSAFE only applies to functions" );
 			daw_fail_if( is_cache and access != ast::Access::Private,
 			             "A CACHE VAR must be PRIVATE: PRIVATE CACHE VAR" );
 			auto const line = lex_parts[0].line;
-			if( state.in_block and lex_parts[0].type == LexTypes::Identifier and
-			    ( lex_parts[1].type == LexTypes::EndOfLine or
-			      lex_parts[1].type == LexTypes::EndOfFile ) ) {
-				daw_fail_if(
-				  access != ast::Access::Default or is_cache or is_readonly,
-				  "A line that names a member, VAR x, takes only @annotations" );
-				auto ident = daw::make_unique<ast::ASTNodeIdentifier>(
-				  lex_parts.pop_front( ).part );
-				auto member = daw::make_unique<ast::ASTNodeStatementVar>(
-				  std::move( ident ), ast::ASTNodeExpressionPtr( ) );
-				locate( member, line, state );
-				member->annotations = std::move( annotations );
-				expect_end_of_statement( lex_parts );
-				result.member_lines.push_back( std::move( member ) );
-				return;
-			}
+			daw_fail_if( state.in_block and
+			               lex_parts[0].type == LexTypes::Identifier and
+			               ( lex_parts[1].type == LexTypes::EndOfLine or
+			                 lex_parts[1].type == LexTypes::EndOfFile ),
+			             "VAR declares a new field, which needs a type or a value. "
+			             "To name a member of the type, write MEMBER and its name" );
 			auto var = parse_statement_var( lex_parts, state );
 			locate( var, line, state );
 			var->access = access;
@@ -1173,7 +1195,11 @@ namespace daw::basically::parser::detail {
 		auto name = expect_identifier( lex_parts, "Expected class name" );
 		state.enter_class( name );
 		auto number_params = std::vector<std::string>( );
-		auto type_params = parse_type_names( lex_parts, state, number_params );
+		auto pack_type = std::string( );
+		auto type_params =
+		  parse_type_names( lex_parts, state, number_params, &pack_type );
+		daw_fail_if( not pack_type.empty( ) and is_customizable,
+		             "A CUSTOMIZABLE CLASS cannot have a pack of types" );
 		daw_fail_if( type_params.empty( ) and
 		               lex_parts[0].type == LexTypes::LeftBracket,
 		             "Expected of and a name for a type after ( in a CLASS "
@@ -1209,6 +1235,7 @@ namespace daw::basically::parser::detail {
 		  lex_parts, LexTypes::EndOfLine, "Expected end of line after CLASS" );
 		auto result = daw::make_unique<ast::ASTNodeStatementClass>( name );
 		result->type_params = std::move( type_params );
+		result->pack_type = std::move( pack_type );
 		result->number_params = std::move( number_params );
 		result->where = std::move( where );
 		result->layout = layout;

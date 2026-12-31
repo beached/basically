@@ -198,6 +198,9 @@ namespace daw::basically::ast {
 		/// The names of the types that are worked out from a call's arguments:
 		/// FUNCTION Name( of T, U )( ... )
 		std::vector<std::string> type_params{ };
+		/// For the [] or []= of an element of a class's pack member, the element,
+		/// and otherwise -1
+		int pack_index = -1;
 		/// Those that stand for numbers: N AS Int64 CONST
 		std::vector<std::string> number_params{ };
 		/// The types that names stand for in a copy made for types, in its

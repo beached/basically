@@ -170,7 +170,8 @@ namespace daw::basically::parser::detail {
 	                                               parser_state &state );
 	[[nodiscard]] std::vector<std::string>
 	parse_type_names( lexer_range &lex_parts, parser_state &state,
-	                  std::vector<std::string> &numbers );
+	                  std::vector<std::string> &numbers,
+	                  std::string *pack = nullptr );
 	[[nodiscard]] daw::vector<ast::ASTNodeStatementFunctionParamPtr>
 	parse_parameters( lexer_range &lex_parts, parser_state &state,
 	                  bool allow_by_value = false );
@@ -289,6 +290,16 @@ namespace daw::basically::parser::detail {
 			return true;
 		}
 		return false;
+	}
+	/// ... when it is next, before the name of a pack
+	[[nodiscard]] constexpr bool accept_ellipsis( lexer_range &lex_parts ) {
+		if( lex_parts.size( ) < 4 or lex_parts[0].type != LexTypes::Dot or
+		    lex_parts[1].type != LexTypes::Dot or
+		    lex_parts[2].type != LexTypes::Dot ) {
+			return false;
+		}
+		lex_parts.remove_prefix( 3 );
+		return true;
 	}
 	constexpr void skip_newlines( lexer_range &lex_parts ) {
 		while( accept( lex_parts, LexTypes::EndOfLine ) ) {}

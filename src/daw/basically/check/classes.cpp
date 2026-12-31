@@ -182,7 +182,7 @@ namespace daw::basically::check::detail {
 		c->file = name.file;
 		auto *constant = c.get( );
 		prog.number_constants.push_back( std::move( c ) );
-		pending_constants.push_back( pending_constant{
+		add_pending_constant( pending_constant{
 		  constant, int64, ctx ? ctx->function : nullptr, impl::error_location } );
 		auto const worked_out = constant_extent( value_of( constant ) );
 		fail_if(
@@ -205,14 +205,28 @@ namespace daw::basically::check::detail {
 				             name ) ) );
 		}
 		auto const &generic = *found->second;
-		fail_if( types.size( ) != generic.type_params.size( ),
+		// Those before the pack, and how many the pack stands for
+		auto const fixed =
+		  generic.type_params.size( ) - ( generic.pack_type.empty( ) ? 0U : 1U );
+		auto const packed = types.size( ) < fixed ? 0U : types.size( ) - fixed;
+		auto const param_name = [&]( std::size_t n ) {
+			return n < fixed ? generic.type_params[n]
+			                 : ast::pack_element( generic.pack_type, n - fixed );
+		};
+		fail_if( not generic.pack_type.empty( ) and types.size( ) < fixed,
+		         std::format( "CLASS {} takes at least {} type{}, not {}",
+		                      name,
+		                      fixed,
+		                      fixed == 1 ? "" : "s",
+		                      types.size( ) ) );
+		fail_if( generic.pack_type.empty( ) and types.size( ) != fixed,
 		         std::format( "CLASS {} takes {} type{}, not {}",
 		                      name,
 		                      generic.type_params.size( ),
 		                      generic.type_params.size( ) == 1 ? "" : "s",
 		                      types.size( ) ) );
 		for( std::size_t n = 0; n < types.size( ); ++n ) {
-			auto const &param = generic.type_params[n];
+			auto const param = param_name( n );
 			bool const number = is_number_param( generic.number_params, param );
 			fail_if( number and not types[n]->number,
 			         std::format( "{} of CLASS {} is a number, not the type {}",
@@ -286,7 +300,7 @@ namespace daw::basically::check::detail {
 			copy->annotations.push_back( clone_node( a ) );
 		}
 		for( std::size_t n = 0; n < types.size( ); ++n ) {
-			copy->type_bindings.emplace_back( generic.type_params[n], types[n] );
+			copy->type_bindings.emplace_back( param_name( n ), types[n] );
 		}
 		auto prepare = [&]( ASTNodeStatementFunction &f ) {
 			if( f.name == generic.name ) {
@@ -301,7 +315,22 @@ namespace daw::basically::check::detail {
 		                               ASTNodeStatementClass const &from,
 		                               ASTNodeStatementClass &to ) -> void {
 			for( auto const &v : from.variables ) {
-				to.append_variable( clone_node( v ) );
+				if( not v->is_pack ) {
+					to.append_variable( clone_node( v ) );
+					continue;
+				}
+				// One member for each type of the pack
+				for( std::size_t n = 0; n < packed; ++n ) {
+					// Its name is the pack's, which the copy is not to expand
+					auto *saved = std::exchange( ast::current_expansion, nullptr );
+					auto member = clone_node( v );
+					ast::current_expansion = saved;
+					member->is_pack = false;
+					member->identifier->identifier_name =
+					  ast::pack_element( v->identifier->identifier_name, n );
+					member->type->identifier = ast::pack_element( generic.pack_type, n );
+					to.append_variable( std::move( member ) );
+				}
 			}
 			for( auto const &f : from.functions ) {
 				to.append_function( clone_node( f ) );
@@ -369,7 +398,22 @@ namespace daw::basically::check::detail {
 			merge_customization(
 			  generic, copy->block, *copy, full, renames, prepare );
 		} else {
-			copy_members( generic, *copy );
+			// The functions are copied with the pack member standing for its
+			// members, as a function with a pack is for its arguments
+			auto const pack_member =
+			  std::ranges::find_if( generic.variables, []( auto const &v ) {
+				  return v->is_pack;
+			  } );
+			if( pack_member == generic.variables.end( ) ) {
+				copy_members( generic, *copy );
+			} else {
+				auto expansion = ast::pack_expansion{
+				  ( *pack_member )->identifier->identifier_name, packed };
+				auto *saved = std::exchange( ast::current_expansion, &expansion );
+				copy_members( generic, *copy );
+				ast::current_expansion = saved;
+				add_pack_access( *copy, expansion.pack, packed );
+			}
 		}
 		auto const *invariant_from =
 		  generic.invariant_fn or not copy->block ? &generic : copy->block;
@@ -549,6 +593,70 @@ namespace daw::basically::check::detail {
 		}
 		return t;
 	}
+	/// The [] and []= of each element of a class's pack member, which a
+	/// constant index picks among.  A class with its own OPERATOR [] has only
+	/// that
+	void checker::add_pack_access( ASTNodeStatementClass &copy,
+	                               std::string const &member,
+	                               std::size_t count ) {
+		if( std::ranges::any_of( copy.operators, []( auto const &op ) {
+			    auto const *f = dynamic_cast<ASTNodeStatementFunctionUser const *>(
+			      op->m_func.get( ) );
+			    return f and ( f->name == "[]" or f->name == "[]=" );
+		    } ) ) {
+			return;
+		}
+		for( std::size_t n = 0; n < count; ++n ) {
+			auto const element = ast::pack_element( member, n );
+			auto const *v = std::ranges::find_if(
+			                  copy.variables,
+			                  [&]( auto const &m ) {
+				                  return m->identifier->identifier_name == element;
+			                  } )
+			                  ->get( );
+			for( bool const is_set : { false, true } ) {
+				auto f = daw::make_unique<ASTNodeStatementFunctionUser>(
+				  is_set ? "[]=" : "[]" );
+				f->line = v->line;
+				f->file = v->file;
+				f->pack_index = static_cast<int>( n );
+				f->type_bindings = copy.type_bindings;
+				auto index = daw::make_unique<ASTNodeStatementFunctionParam>( "_" );
+				index->type = daw::make_unique<ASTNodeExpressionTypeName>( "Int64" );
+				f->params.push_back( std::move( index ) );
+				auto body = daw::make_unique<ASTNodeBlock>( );
+				auto access = daw::make_unique<ASTNodeIdentifier>( element );
+				access->line = v->line;
+				access->file = v->file;
+				if( is_set ) {
+					auto value =
+					  daw::make_unique<ASTNodeStatementFunctionParam>( "value" );
+					value->type = clone_node( v->type );
+					f->params.push_back( std::move( value ) );
+					auto source = daw::make_unique<ASTNodeIdentifier>( "value" );
+					source->line = v->line;
+					source->file = v->file;
+					auto assignment =
+					  daw::make_unique<ASTNodeExpressionOperatorBuiltinAssignment>(
+					    std::move( access ), std::move( source ) );
+					assignment->line = v->line;
+					assignment->file = v->file;
+					body->append( std::move( assignment ) );
+				} else {
+					f->set_result_type( clone_node( v->type ) );
+					auto result =
+					  daw::make_unique<ASTNodeStatementReturn>( std::move( access ) );
+					result->line = v->line;
+					result->file = v->file;
+					body->append( std::move( result ) );
+				}
+				f->body = std::move( body );
+				f->end_line = v->line;
+				copy.append_operator(
+				  daw::make_unique<ASTNodeStatementOperator>( std::move( f ), 0U ) );
+			}
+		}
+	}
 	/// An error when a generic class's WHERE is FALSE for types
 	void checker::require_class_where( ASTNodeStatementClass const &generic,
 	                                   std::string const &full,
@@ -560,8 +668,13 @@ namespace daw::basically::check::detail {
 		f->line = generic.line;
 		f->file = generic.file;
 		f->where = clone_node( generic.where );
+		auto const fixed =
+		  generic.type_params.size( ) - ( generic.pack_type.empty( ) ? 0U : 1U );
 		for( std::size_t n = 0; n < types.size( ); ++n ) {
-			f->type_bindings.emplace_back( generic.type_params[n], types[n] );
+			f->type_bindings.emplace_back(
+			  n < fixed ? generic.type_params[n]
+				          : ast::pack_element( generic.pack_type, n - fixed ),
+			  types[n] );
 		}
 		auto const why = unmet_where( *f, { }, full );
 		fail_if( not why.empty( ),
@@ -1142,6 +1255,25 @@ namespace daw::basically::check::detail {
 		fail_if( generic_classes.contains( c.name ) or
 		           find_type( c.name, 0 ) != nullptr,
 		         std::format( "CLASS {}: {} is already a type", c.name, c.name ) );
+		auto packs = 0U;
+		for( auto const &v : c.variables ) {
+			if( not v->is_pack ) {
+				continue;
+			}
+			++packs;
+			fail_if( c.pack_type.empty( ) or not v->type or
+			           v->type->identifier != c.pack_type or v->type->rank != 0 or
+			           not v->type->type_args.empty( ),
+			         std::format( "CLASS {}: a member that is a pack is written "
+			                      "AS ...Ts, for the ...Ts in ( of ... )",
+			                      c.name ) );
+			fail_if( static_cast<bool>( v->rhs ),
+			         std::format( "CLASS {}: a member that is a pack has no value",
+			                      c.name ) );
+		}
+		fail_if(
+		  packs > 1U,
+		  std::format( "CLASS {} can have one member that is a pack", c.name ) );
 		if( not c.type_params.empty( ) ) {
 			check_type_names( std::format( "CLASS {}", c.name ), c.type_params );
 			generic_classes.emplace( c.name, &c );

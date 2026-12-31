@@ -557,7 +557,7 @@ namespace daw::basically::check::detail {
 		// A constant object holds only literals
 	}
 	void checker::mark_all_changed_elements( ) {
-		for( auto const *cf : prog.functions ) {
+		for( auto const *cf : analysed_functions( ) ) {
 			auto &f = const_cast<ASTNodeStatementFunctionUser &>( *cf );
 			auto context = function_context{ &f, false };
 			ctx = &context;

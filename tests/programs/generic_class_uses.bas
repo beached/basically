@@ -3,7 +3,7 @@
 ' OUTPUT: Box( of Float64 ) 5
 ' OUTPUT: false
 ' OUTPUT: two
-' OUTPUT: 554
+' OUTPUT: 654
 ' OUTPUT: sBox( of Int64 )
 ' OUTPUT: 42
 ' OUTPUT: truefalse
@@ -64,7 +64,7 @@ class Map( of K, V )
 	private var values as V[]
 
 	function Set( k as K, v as V )
-		for i = 0 to keys.size( ) - 1
+		for i = 0 to keys.size( )
 			if keys[i] = k then
 				values[i] = v
 				return
@@ -75,7 +75,7 @@ class Map( of K, V )
 	endfunction
 
 	function Get( k as K, fallback as V ) as V
-		for i = 0 to keys.size( ) - 1
+		for i = 0 to keys.size( )
 			if keys[i] = k then
 				return values[i]
 			endif

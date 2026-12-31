@@ -780,8 +780,9 @@ namespace daw::basically::check::detail {
 				if( auto const kind = kind_of( point, name ); not kind.empty( ) ) {
 					fail_at(
 					  *line,
-					  std::format( "{} is {} in {}, so VAR {} cannot name a member here",
-					               name,
+					         std::format(
+					           "{} is {} in {}, so MEMBER {} cannot name a member here",
+					           name,
 					               kind,
 					               point.name,
 					               name ) );
@@ -932,7 +933,7 @@ namespace daw::basically::check::detail {
 			  not target or not target->decl or
 			    target->decl->layout == ClassLayout::Variant,
 			  std::format(
-			    "{}: VAR {} names a member, so the first type has to be a CLASS",
+			    "{}: MEMBER {} names a member, so the first type has to be a CLASS",
 			    label,
 			    var_name( *line ) ) );
 			ensure_members( *target );

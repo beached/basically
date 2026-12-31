@@ -35,7 +35,8 @@ namespace std
 			next
 			text.append( "}" )
 			return text
-		elseif std.refl.is_valid( value.size( ) ) and std.refl.is_valid( value[0] ) then
+		elseif std.refl.is_valid( value.size( ) ) and std.refl.is_valid( value[0] ) and std.refl.is_valid( value[value.size( )] ) then
+			' An index that is not a constant, as a std.Tuple's has to be
 			' A container: a CLASS with size( ) and OPERATOR []
 			var text = "{"
 			for n = 0 to value.size( )

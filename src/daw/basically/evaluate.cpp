@@ -236,6 +236,9 @@ namespace daw::basically::compile {
 			  "the compiler's own machine is not one LLVM can compile for" );
 		}
 		auto const ir = compile( prog, options );
+		if( prog.unanalysed ) {
+			return { };
+		}
 		int fds[2];
 		if( ::pipe( fds ) != 0 ) {
 			return failed( "a pipe could not be made" );

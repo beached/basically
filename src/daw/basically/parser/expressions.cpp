@@ -134,8 +134,9 @@ namespace daw::basically::parser::detail {
 		if( is_member and lex_parts[0].type == LexTypes::Dot and
 		    ( lex_parts[1].part == "Max" or lex_parts[1].part == "Min" ) and
 		    lex_parts[2].type != LexTypes::LeftBracket and
-		    not state.locals.contains( first ) and
-		    ( is_integer_name( first ) or state.alias_names.contains( first ) ) ) {
+		    ( state.alias_names.contains( first ) or
+		      ( is_integer_name( first ) and
+		        not state.locals.contains( first ) ) ) ) {
 			take_part( );
 		}
 		// M.name, for a CONST of a CUSTOMIZABLE CLASS, where M is an ALIAS of one
@@ -231,6 +232,7 @@ namespace daw::basically::parser::detail {
 		                              { "member", 2, false },
 		                              { "member_count", 1, true },
 		                              { "all_member_count", 1, true },
+		                              { "member_line_count", 1, true },
 		                              { "enumerators", 1, true },
 		                              { "is_enum", 1, true },
 		                              { "underlying_type", 1, true },
@@ -265,6 +267,8 @@ namespace daw::basically::parser::detail {
 		                              { "constructors", 1, true },
 		                              { "all_constructors", 1, true },
 		                              { "member_lines", 1, true },
+		                              { "block_items", 1, true },
+		                              { "is_member_line", 1, false },
 		                              { "is_customized", 1, true },
 		                              { "customized_type", 1, true },
 		                              { "overloads", 1, false },
@@ -284,9 +288,11 @@ namespace daw::basically::parser::detail {
 		  std::format( "std.refl.{} is not a reflection query.  They are typeof, "
 			             "typename, has_member, members, all_members, "
 			             "member_functions, all_member_functions, "
-		               "member, member_count, all_member_count, enumerators, "
-		               "member_lines, is_customized, customized_type, "
-		               "underlying_type, annotations, has_annotation, annotation, "
+		    "member, member_count, all_member_count, member_line_count, "
+				"enumerators, "
+		    "member_lines, block_items, is_member_line, "
+		    "is_customized, customized_type, "
+		    "underlying_type, annotations, has_annotation, annotation, "
 			             "elementtype, rank, extent, is_fixed_array, bits, sizeof, "
 			             "alignof, is_class, is_union, "
 			             "is_variant, alternatives, alternative_count, has_payload, "
@@ -381,6 +387,22 @@ namespace daw::basically::parser::detail {
 			}
 			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::RightBracket,
 			             "Expected ) at end of std.refl.make_alternative" );
+		} else if( query == "block_items" ) {
+			// A block, and any number of the std.refl.Items wanted
+			expect( lex_parts, LexTypes::LeftBracket, "Expected (" );
+			auto const in_brackets = bracket_scope( state );
+			skip_newlines( lex_parts );
+			args.push_back( parse_type( lex_parts, state ) );
+			skip_newlines( lex_parts );
+			while( accept( lex_parts, LexTypes::Comma ) ) {
+				skip_newlines( lex_parts );
+				args.push_back(
+				  parse_expression<LexTypes::Comma, LexTypes::RightBracket>( lex_parts,
+					                                                           state ) );
+				skip_newlines( lex_parts );
+			}
+			daw_fail_if( lex_parts.pop_front( ).type != LexTypes::RightBracket,
+			             "Expected ) at end of std.refl.block_items" );
 		} else if( q->takes_type ) {
 			expect( lex_parts, LexTypes::LeftBracket, "Expected (" );
 			auto const in_brackets = bracket_scope( state );
@@ -475,6 +497,8 @@ namespace daw::basically::parser::detail {
 		return n < lex_parts.size( ) and
 		       ( lex_parts[n].type == LexTypes::Identifier or
 		         lex_parts[n].type == LexTypes::Integer or
+		         // ...Ts, in the declaration of a class
+		         lex_parts[n].type == LexTypes::Dot or
 		         is_signature_start( lex_parts[n] ) );
 	}
 	/// Whether what is next in ( of ... ) can only be a number.  A name on its

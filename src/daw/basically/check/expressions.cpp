@@ -694,17 +694,15 @@ namespace daw::basically::check::detail {
 		}
 		(void)hint;
 		// Inside a member function, a member function's name calls it on self
-		if( auto *ci = current_class( );
-		    ci and has_method( *ci, call.identifier ) ) {
-			check_default_can_see( *ci, call.identifier );
+		auto const found = lookup( call.identifier, NameUse::Call );
+		if( found.kind == found_name::Kind::Method ) {
 			call.target =
-			  resolve_method( *ci, call.identifier, args, call.type_args );
+			  resolve_method( *found.cls, call.identifier, args, call.type_args );
 			return call.target->checked_result_type;
 		}
 		// In a lambda, on the self it captured
-		if( auto *ci = current_class( ); ci and ci->is_lambda ) {
-			if( auto *sc = self_class( );
-			    sc and has_method( *sc, call.identifier ) ) {
+		{
+			if( found.kind == found_name::Kind::CapturedMethod ) {
 				auto me = daw::make_unique<ASTNodeIdentifier>( "self" );
 				me->line = call.line;
 				me->file = call.file;
@@ -1333,7 +1331,9 @@ namespace daw::basically::check::detail {
 			auto used = std::vector<std::string>( );
 			for( auto const &name : names.used ) {
 				bool const method = sc and not names.declared.contains( name ) and
-				                    not find_local( name ) and has_method( *sc, name );
+				                    not find_local( name ) and
+				                    has_method( *sc, name ) and
+				                    sees_member( *sc, name );
 				used.push_back( method ? std::string( "self" ) : name );
 			}
 			names.used = std::move( used );
@@ -1356,7 +1356,8 @@ namespace daw::basically::check::detail {
 			bool const captured =
 			  is_me( name ) ? ci != nullptr or find_local( name ) != nullptr
 			                : find_local( name ) != nullptr or
-			                    ( ci and find_member( *ci, name ) != nullptr );
+				                  ( ci and find_member( *ci, name ) != nullptr and
+				                    sees_member( *ci, name ) );
 			if( not captured ) {
 				continue;
 			}
@@ -1531,7 +1532,32 @@ namespace daw::basically::check::detail {
 			return true;
 		}
 		auto *ci = current_class( );
-		return ci and find_member( *ci, name ) != nullptr;
+		return ci and find_member( *ci, name ) != nullptr and
+		       sees_member( *ci, name );
+	}
+	/// The element of a class's pack member that an index is for, or nothing
+	/// when the class has no such [].  It has to be a constant, as each element
+	/// has its own type
+	std::optional<__int128>
+	checker::pack_index( class_info &ci,
+	                     std::vector<ASTNodeExpression *> const &indices ) {
+		if( ci.getters.empty( ) or ci.getters.front( )->pack_index < 0 or
+		    indices.size( ) != 1 ) {
+			return std::nullopt;
+		}
+		check_int64( *indices[0], "An index" );
+		auto const k = constant_extent( *indices[0] );
+		fail_if( not k,
+		         std::format( "The index of an element of {} has to be a "
+		                      "constant, as each has its own type",
+		                      ci.decl->name ) );
+		fail_if( *k < 0 or *k >= static_cast<__int128>( ci.getters.size( ) ),
+		         std::format( "Index {} is out of range: {} has {} element{}",
+		                      static_cast<long long>( *k ),
+		                      ci.decl->name,
+		                      ci.getters.size( ),
+		                      ci.getters.size( ) == 1 ? "" : "s" ) );
+		return *k;
 	}
 	/// The OPERATOR [] of a class that obj[indices] calls
 	ASTNodeStatementFunctionUser *
@@ -1540,9 +1566,11 @@ namespace daw::basically::check::detail {
 		for( auto &i : ix.indices ) {
 			args.push_back( i.get( ) );
 		}
+		auto const element = pack_index( ci, args );
 		auto candidates = std::vector<ASTNodeStatementFunctionUser *>( );
 		for( auto *f : ci.getters ) {
-			if( accepts_count( *f, args.size( ) ) ) {
+			if( accepts_count( *f, args.size( ) ) and
+			    ( not element or f->pack_index == *element ) ) {
 				candidates.push_back( f );
 			}
 		}
@@ -1569,7 +1597,8 @@ namespace daw::basically::check::detail {
 		}
 		types.push_back( getter.checked_result_type );
 		for( auto *f : ci.setters ) {
-			if( f->params.size( ) != types.size( ) ) {
+			if( f->params.size( ) != types.size( ) or
+			    f->pack_index != getter.pack_index ) {
 				continue;
 			}
 			bool matches = true;

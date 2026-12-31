@@ -190,6 +190,14 @@ namespace std.__from_chars_fp
 		1e5 as Float32, 1e6 as Float32, 1e7 as Float32, 1e8 as Float32, 1e9 as Float32, 1e10 as Float32
 	} as Float32[const 11]
 
+	' What parse_float takes as a number: as std::from_chars does, or only as
+	' JSON spells one, so that JSON need not be read twice
+	class CharsSpelling
+	endclass
+
+	class JsonSpelling
+	endclass
+
 	unsafe function load_u8( from as Handle, index as Int64 ) as UInt8
 		return std.sys.view( UInt8, std.sys.offset( from, index ), 1 )[0]
 	endfunction
@@ -796,7 +804,7 @@ namespace std.__from_chars_fp
 
 	' Generic float parser specialized at compile time for Float64 / Float32
 	' via `T is Float64`, reading directly from a Handle and returning ParseResult
-	unsafe function parse_float( of T )( raw as Handle, size as Int64, start as Int64, value as T mutable ) as std.numeric.ParseResult where T is Float64 or T is Float32
+	unsafe function parse_float( of T, S )( raw as Handle, size as Int64, start as Int64, value as T mutable, _ as S ) as std.numeric.ParseResult where T is Float64 or T is Float32
 		if start >= size then
 			return std.numeric.ParseResult( 0, 1 )
 		endif
@@ -819,7 +827,12 @@ namespace std.__from_chars_fp
 		if d0 <= 9u then
 			sig = d0
 			at += 1
-			if at < size then
+			var more = at < size
+			' In JSON no digit follows a leading 0
+			when S is std.__from_chars_fp.JsonSpelling then
+				more = more and d0 <> 0u
+			endwhen
+			if more then
 				var d1 = std.__from_chars_fp.load_u8( raw, at ).sub_wrapped( 48 as UInt8 ) as UInt64
 				if d1 <= 9u then
 					sig = sig.mul_wrapped( 10u ).add_wrapped( d1 )
@@ -858,6 +871,11 @@ namespace std.__from_chars_fp
 		endif
 		var digit_count = at - start_digits
 		var exp_adj = 0
+		when S is std.__from_chars_fp.JsonSpelling then
+			if digit_count = 0 then
+				return std.numeric.ParseResult( 0, 1 )
+			endif
+		endwhen
 
 		' Fractional part: 8-digit SWAR, 4-digit SWAR, then scalar tail
 		if at < size and std.__from_chars_fp.load_u8( raw, at ) = ( 46 as UInt8 ) then
@@ -888,6 +906,11 @@ namespace std.__from_chars_fp
 			wend
 			exp_adj = frac_start - at
 			digit_count -= exp_adj
+			when S is std.__from_chars_fp.JsonSpelling then
+				if exp_adj = 0 then
+					return std.numeric.ParseResult( 0, 1 )
+				endif
+			endwhen
 		endif
 
 		if digit_count = 0 then
@@ -936,7 +959,11 @@ namespace std.__from_chars_fp
 						exp_val = exp_acc
 					endif
 				else
-					at = saved
+					when S is std.__from_chars_fp.JsonSpelling then
+						return std.numeric.ParseResult( 0, 1 )
+					else
+						at = saved
+					endwhen
 				endif
 			endif
 		endif

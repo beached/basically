@@ -11,7 +11,7 @@ endfunction
 
 function Main( args as String[] ) as Int32
 	std.io.println( "Hello World" )
-	for i = 1 to args.size( ) - 1
+	for i = 1 to args.size( )
 		var path = args[i]
 		std.io.println( Length( path ) )
 	next

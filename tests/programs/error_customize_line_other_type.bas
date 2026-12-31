@@ -11,7 +11,7 @@ class Other
 endclass
 
 customize H( of Foo )
-	var x
+	member x
 endcustomize
 
 function peek( M as Type const, value )

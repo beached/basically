@@ -178,67 +178,175 @@ namespace daw::basically::check::detail {
 			}
 		}
 	}
+	/// A class's object functions copy and destroy its members, so their classes
+	/// have to be made too.  A generic class that is only named, such as the
+	/// element of an array member, is not yet
+	void checker::ensure_member_classes( class_info const &ci ) {
+		for( auto const *m : ci.members ) {
+			if( not m->checked_type ) {
+				continue;
+			}
+			if( auto *member = class_of( prog.types.innermost( m->checked_type ) );
+			    member ) {
+				auto const st = member_states.find( member );
+				if( st == member_states.end( ) or
+				    st->second == CheckState::NotStarted ) {
+					ensure_members( *member );
+				}
+			}
+		}
+	}
 	/// What code generation needs of the program so far, so that what has
 	/// been checked can run: every class complete, and the analyses of the
 	/// functions checked.  They run again, on the whole program, at the end
-	void checker::prepare_evaluation( ) {
-		// Nothing to do when no function or class has been checked since
-		auto const state = preparation_state( );
-		if( state == prepared_for ) {
-			// Only an evaluation's own list of these is gone
-			find_incomplete( );
-			return;
+	std::vector<evaluation>
+	checker::run_evaluation( std::vector<ASTNode const *> const &expressions ) {
+		while( true ) {
+			prepare_evaluation( expressions );
+			prog.analysed = &analysed;
+			prog.unanalysed = nullptr;
+			auto results = options->evaluate( prog, expressions );
+			prog.analysed = nullptr;
+			prog.incomplete.clear( );
+			if( not prog.unanalysed ) {
+				return results;
+			}
+			// Each time round has one more, so this ends
+			daw_fail_if( not implicitly_called.insert( prog.unanalysed ).second,
+			             "Unexpected unanalysed function" );
 		}
-		auto *saved = std::exchange( ctx, nullptr );
-		auto complete = [&]( TypePtr t ) {
-			return not prog.incomplete.contains( t );
+	}
+	std::set<ASTNodeStatementFunctionUser const *> checker::reachable_functions(
+	  std::vector<ASTNode const *> const &expressions ) {
+		auto result = std::set<ASTNodeStatementFunctionUser const *>( );
+		auto pending = std::vector<ASTNodeStatementFunctionUser const *>( );
+		auto unused = type_set( );
+		auto walk = throw_walk( );
+		walk.slot = &unused;
+		walk.callees = &pending;
+		auto look = [&]( ASTNode const *n ) {
+			throws_of( n, unused, walk );
 		};
-		// Checking functions can make more copies of generic classes, which
-		// need the same, and each newly checked one has a signature whose
-		// classes need their members
-		auto const counts = [&] {
-			return std::pair{ prog.classes.size( ), prog.functions.size( ) };
-		};
-		for( auto known = std::pair<std::size_t, std::size_t>{ };
-		     known != counts( ); ) {
-			known = counts( );
-			ensure_signature_members( );
-			find_incomplete( );
-			for( auto &[t, ci] : prog.classes ) {
-				if( complete( t ) ) {
-					ensure_members( ci );
+		for( auto const *e : expressions ) {
+			look( e );
+		}
+		// What runs without a call that is written
+		for( auto const *f : implicitly_called ) {
+			add_calls( f, unused, walk );
+		}
+		for( auto const &[t, ci] : prog.classes ) {
+			add_calls( ci.copy_constructor, unused, walk );
+			add_calls( ci.destructor, unused, walk );
+			for( auto const *m : ci.members ) {
+				look( m->rhs.get( ) );
+			}
+		}
+		while( not pending.empty( ) ) {
+			auto const *f = pending.back( );
+			pending.pop_back( );
+			if( not result.insert( f ).second ) {
+				continue;
+			}
+			look( f->body.get( ) );
+			for( auto const &contract : f->contracts ) {
+				look( contract.condition.get( ) );
+			}
+			for( auto const &p : f->params ) {
+				look( p->default_value.get( ) );
+				add_calls( static_cast<ASTNodeStatementFunctionUser const *>(
+				             p->callback_adapter ),
+				           unused,
+				           walk );
+			}
+			add_calls(
+			  dynamic_cast<ASTNodeStatementFunctionUser const *>( f->foreign_free ),
+			  unused,
+			  walk );
+			if( f->owner and f->owner->invariant_fn ) {
+				add_calls( f->owner->invariant_fn.get( ), unused, walk );
+			}
+			if( f->intrinsic == "task_take" ) {
+				for( auto const &[t, adapter] : task_adapters ) {
+					add_calls( adapter, unused, walk );
 				}
 			}
-			find_string_functions( );
-			for( auto &[t, ci] : prog.classes ) {
-				for( auto *f : class_functions( ci ) ) {
-					if( complete( t ) and not ci.decl->generic and
-					    not f->is_generic( ) ) {
-						ensure_checked( *f );
+		}
+		return result;
+	}
+	void checker::prepare_evaluation(
+	  std::vector<ASTNode const *> const &expressions ) {
+		auto *saved = std::exchange( ctx, nullptr );
+		// Nothing to do when no function or class has been checked since
+		if( preparation_state( ) == prepared_for ) {
+			// Only an evaluation's own list of these is gone
+			find_incomplete( );
+		} else {
+			analysed.clear( );
+			auto complete = [&]( TypePtr t ) {
+				return not prog.incomplete.contains( t );
+			};
+			// Checking functions can make more copies of generic classes, which
+			// need the same, and each newly checked one has a signature whose
+			// classes need their members
+			auto const counts = [&] {
+				return std::pair{ prog.classes.size( ), prog.functions.size( ) };
+			};
+			for( auto known = std::pair<std::size_t, std::size_t>{ };
+			     known != counts( ); ) {
+				known = counts( );
+				ensure_signature_members( );
+				find_incomplete( );
+				for( auto &[t, ci] : prog.classes ) {
+					if( complete( t ) ) {
+						ensure_members( ci );
+						ensure_member_classes( ci );
+					}
+				}
+				find_string_functions( );
+				for( auto &[t, ci] : prog.classes ) {
+					for( auto *f : class_functions( ci ) ) {
+						if( complete( t ) and not ci.decl->generic and
+						    not f->is_generic( ) ) {
+							ensure_checked( *f );
+						}
 					}
 				}
 			}
-		}
-		// Checking functions can also have worked out something else, which
-		// ends with none
-		find_incomplete( );
-		for( auto &[t, ci] : prog.classes ) {
-			if( complete( t ) ) {
-				(void)compute_needs_destroy( ci );
+			// Checking functions can also have worked out something else, which
+			// ends with none
+			find_incomplete( );
+			for( auto &[t, ci] : prog.classes ) {
+				if( complete( t ) ) {
+					(void)compute_needs_destroy( ci );
+				}
 			}
-		}
-		for( auto &[t, ci] : prog.classes ) {
-			if( complete( t ) ) {
-				(void)compute_copyable( ci );
+			for( auto &[t, ci] : prog.classes ) {
+				if( complete( t ) ) {
+					(void)compute_copyable( ci );
+				}
 			}
+			check_all_invariants( );
 		}
-		check_all_invariants( );
-		analyse_throws( );
-		analyse_changes( );
-		restrict_lambda_copies( );
-		validate_contracts( );
-		analyse_moves( );
-		mark_all_changed_elements( );
+		auto wanted = reachable_functions( expressions );
+		if( not std::ranges::includes( analysed, wanted ) ) {
+			wanted.insert( analysed.begin( ), analysed.end( ) );
+			auto scope = decltype( prog.functions )( );
+			// In the order they were checked
+			for( auto const *f : prog.functions ) {
+				if( wanted.contains( f ) ) {
+					scope.push_back( f );
+				}
+			}
+			analysis_scope = &scope;
+			analyse_throws( );
+			analyse_changes( );
+			restrict_lambda_copies( );
+			validate_contracts( );
+			analyse_moves( );
+			mark_all_changed_elements( );
+			analysis_scope = nullptr;
+			analysed = std::move( wanted );
+		}
 		ctx = saved;
 		prepared_for = preparation_state( );
 	}
@@ -324,13 +432,41 @@ namespace daw::basically::check::detail {
 		if( constants.empty( ) ) {
 			return;
 		}
-		prepare_evaluation( );
+		auto results = std::vector<evaluation>( constants.size( ) );
+		auto keys = std::vector<std::optional<std::string>>( constants.size( ) );
 		auto expressions = std::vector<ASTNode const *>( );
-		for( auto const &p : constants ) {
+		auto wanted = std::vector<std::size_t>( );
+		for( std::size_t n = 0; n < constants.size( ); ++n ) {
+			auto const &p = constants[n];
+			keys[n] = evaluation_key( *p.c->value );
+			if( keys[n] ) {
+				if( auto const it = evaluated_values.find( { *keys[n], p.t } );
+				    it != evaluated_values.end( ) ) {
+					results[n] = it->second;
+					continue;
+				}
+			}
 			expressions.push_back( p.c->value.get( ) );
+			wanted.push_back( n );
 		}
-		auto const results = options->evaluate( prog, expressions );
-		prog.incomplete.clear( );
+		if( not expressions.empty( ) ) {
+			auto made = run_evaluation( expressions );
+			// One that fails ends the list, and it is the error
+			daw_fail_if( made.empty( ) or
+			               ( made.size( ) != wanted.size( ) and made.back( ).ok ),
+			             "Unexpected missing evaluation" );
+			for( std::size_t i = 0; i < made.size( ); ++i ) {
+				auto const n = wanted[i];
+				if( made[i].ok and keys[n] ) {
+					evaluated_values[{ *keys[n], constants[n].t }] = made[i];
+				}
+				results[n] = std::move( made[i] );
+			}
+			// Those after one that failed were not reached
+			for( std::size_t i = made.size( ); i < wanted.size( ); ++i ) {
+				results[wanted[i]] = made.back( );
+			}
+		}
 		for( std::size_t n = 0; n < constants.size( ); ++n ) {
 			auto const &p = constants[n];
 			// In the CONST's function, at the CONST
@@ -342,7 +478,6 @@ namespace daw::basically::check::detail {
 				ctx = &saved_context;
 			}
 			auto const here = impl::location_scope( p.where.line, p.where.file );
-			daw_fail_if( n >= results.size( ), "Unexpected missing evaluation" );
 			auto const what = std::format( "CONST {}", p.c->name );
 			auto value =
 			  decode_evaluation( results[n], *p.c->value, p.t, what, false );
@@ -365,9 +500,21 @@ namespace daw::basically::check::detail {
 			if( name == "std.refl.value" ) {
 				return name;
 			}
-			auto const *decl =
-			  names.declared.contains( name ) ? nullptr : find_local( name );
-			if( decl and not dynamic_cast<ASTNodeStatementConst const *>( decl ) ) {
+			if( names.declared.contains( name ) ) {
+				continue;
+			}
+			if( auto const *decl = find_local( name ); decl ) {
+				if( not dynamic_cast<ASTNodeStatementConst const *>( decl ) ) {
+					return name;
+				}
+				continue;
+			}
+			// self, and in a member function a member's name alone or a call of
+			// another member function, which are of self
+			auto *sc = ctx ? self_class( ) : nullptr;
+			if( sc and ( is_me( name ) or ( ( find_member( *sc, name ) != nullptr or
+			                                  has_method( *sc, name ) ) and
+			                                sees_member( *sc, name ) ) ) ) {
 				return name;
 			}
 		}
@@ -384,11 +531,82 @@ namespace daw::basically::check::detail {
 		if( not evaluable( e, t, what, may_not ) ) {
 			return std::nullopt;
 		}
-		prepare_evaluation( );
-		auto const results = options->evaluate( prog, { &e } );
-		prog.incomplete.clear( );
+		auto const key = evaluation_key( e );
+		if( key ) {
+			if( auto const it = evaluated_values.find( { *key, t } );
+			    it != evaluated_values.end( ) ) {
+				return decode_evaluation( it->second, e, t, what, may_not );
+			}
+		}
+		auto const results = run_evaluation( { &e } );
 		daw_fail_if( results.empty( ), "Unexpected missing evaluation" );
+		if( key and results.front( ).ok ) {
+			evaluated_values[{ *key, t }] = results.front( );
+		}
 		return decode_evaluation( results.front( ), e, t, what, may_not );
+	}
+	std::optional<std::string>
+	checker::evaluation_key( ASTNodeExpression const &e ) {
+		if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e );
+		    b ) {
+			return evaluation_key( *b->expression );
+		}
+		if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &e ); id ) {
+			auto const *c =
+			  dynamic_cast<ASTNodeStatementConst const *>( id->declaration );
+			// Only a CONST already worked out to a literal
+			if( not c or not dynamic_cast<ASTNodeExpressionValue const *>(
+			               c->value.get( ) ) ) {
+				return std::nullopt;
+			}
+			return evaluation_key( *c->value );
+		}
+		// A floating point number's text does not always say which it is
+		if( dynamic_cast<ASTNodeExpressionValueFloat const *>( &e ) ) {
+			return std::nullopt;
+		}
+		if( auto const *s =
+		      dynamic_cast<ASTNodeExpressionValueString const *>( &e );
+		    s ) {
+			return std::format( "{}{}", s->escaped ? 'e' : 'u', s->to_json( ) );
+		}
+		if( dynamic_cast<ASTNodeExpressionValue const *>( &e ) ) {
+			return e.to_json( );
+		}
+		if( auto const *op =
+		      dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e );
+		    op ) {
+			if( op->target ) {
+				return std::nullopt;
+			}
+			auto const left = op->left ? evaluation_key( *op->left )
+			                           : std::optional<std::string>( "" );
+			auto const right = evaluation_key( *op->right );
+			if( not left or not right ) {
+				return std::nullopt;
+			}
+			return std::format( "({} {} {})", *left, op->identifier, *right );
+		}
+		if( auto const *call =
+		      dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e );
+		    call ) {
+			// A generic function's target is the one made for its types
+			if( not call->target or call->constructs or call->constructed or
+			    call->object_call ) {
+				return std::nullopt;
+			}
+			auto result = std::format(
+			  "{}@{}", call->identifier, static_cast<void const *>( call->target ) );
+			for( auto const &p : call->params ) {
+				auto const key = evaluation_key( *p );
+				if( not key ) {
+					return std::nullopt;
+				}
+				result += std::format( "[{}]{}", key->size( ), *key );
+			}
+			return result;
+		}
+		return std::nullopt;
 	}
 	/// Whether an expression can be worked out while compiling as far as
 	/// can be told without running it.  When not, it is an error, or with

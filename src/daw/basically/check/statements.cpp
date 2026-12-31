@@ -1430,7 +1430,8 @@ namespace daw::basically::check::detail {
 					      r->query == "enumerators" or r->query == "alternatives" or
 					      r->query == "annotations" or r->query == "constructors" or
 					      r->query == "all_constructors" or r->query == "overloads" or
-					      r->query == "parameters" or r->query == "member_lines" ) ) {
+					      r->query == "parameters" or r->query == "member_lines" or
+					      r->query == "block_items" ) ) {
 						// Copies of the body, one per member, replace the loop
 						auto copies = unroll_reflection( *fe, *r );
 						copies->line = item->line;
@@ -1705,7 +1706,7 @@ namespace daw::basically::check::detail {
 				// end.  What stops it is an error now
 				(void)evaluable(
 				  *p->value, t, std::format( "CONST {}", p->name ), false );
-				pending_constants.push_back( pending_constant{
+				add_pending_constant( pending_constant{
 				  p, t, ctx ? ctx->function : nullptr, impl::error_location } );
 				if( is_array( t ) ) {
 					// Its type is a fixed array of its size, which its uses need

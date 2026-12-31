@@ -103,6 +103,83 @@ namespace daw::basically::check::detail {
 		}
 		return name;
 	}
+	bool checker::sees_member( class_info const &ci, std::string_view name ) {
+		bool const hidden = ctx and ctx->function->from_point and
+		                    ctx->function->owner == ci.decl and
+		                    std::find( ci.decl->block_only.begin( ),
+		                               ci.decl->block_only.end( ),
+		                               name ) != ci.decl->block_only.end( );
+		if( not hidden ) {
+			return true;
+		}
+		if( find_global( name ) or
+		    is_function_name( function_alias( std::string( name ) ) ) or
+		    find_type( name, 0 ) ) {
+			return false;
+		}
+		check_default_can_see( ci, name );
+		return true;
+	}
+	/// A local, then what the class has, then what is outside it.  The namespaces
+	/// around the name were applied by the parser
+	checker::found_name checker::lookup( std::string const &name, NameUse use ) {
+		using Kind = found_name::Kind;
+		auto result = found_name{ };
+		auto *ci = current_class( );
+		if( use == NameUse::Call ) {
+			// Locals and CONSTs that are called are looked for as values first
+			if( ci and has_method( *ci, name ) and sees_member( *ci, name ) ) {
+				result.kind = Kind::Method;
+				result.cls = ci;
+			} else if( ci and ci->is_lambda ) {
+				if( auto *sc = self_class( ); sc and has_method( *sc, name ) ) {
+					result.kind = Kind::CapturedMethod;
+					result.cls = sc;
+				}
+			}
+			return result;
+		}
+		if( auto const *decl = find_local( name ); decl ) {
+			result.kind = Kind::Local;
+			result.decl = decl;
+			return result;
+		}
+		if( ci and find_member( *ci, name ) and sees_member( *ci, name ) ) {
+			result.kind = Kind::Member;
+			result.cls = ci;
+			result.decl = find_member( *ci, name );
+			return result;
+		}
+		if( auto const *number = number_named( name ); number ) {
+			result.kind = Kind::Number;
+			result.decl = number;
+			return result;
+		}
+		// In a class, or a CONST or member variable of one, its CONSTs by name
+		result.owner = ci ? constants_of( *ci->decl ) : const_owner;
+		result.decl = find_global( name );
+		if( not result.owner.empty( ) ) {
+			// A library's copy of its point can have a CONST of the program's block
+			bool const own =
+			  ci and instance_constants.contains( result.owner + "." + name );
+			if( not own or sees_member( *ci, name ) ) {
+				if( auto const *c = dynamic_cast<ASTNodeStatementConst const *>(
+				      own ? find_const_of( result.owner, name )
+							    : find_global( result.owner + "." + name ) );
+				    c ) {
+					result.decl = c;
+				}
+			}
+		}
+		if( result.decl ) {
+			result.kind = Kind::Constant;
+		} else if( auto target = function_alias( name );
+		           is_function_name( target ) ) {
+			result.kind = Kind::Function;
+			result.function = std::string( target );
+		}
+		return result;
+	}
 	/// A top level CONST
 	ASTNode const *checker::find_global( std::string_view name ) {
 		declare_early( name );
@@ -1260,11 +1337,16 @@ namespace daw::basically::check::detail {
 		    q == "all_member_functions" or q == "enumerators" or
 		    q == "alternatives" or q == "annotations" or q == "constructors" or
 		    q == "all_constructors" or q == "overloads" or q == "parameters" or
-		    q == "member_lines" ) {
+		    q == "member_lines" or q == "block_items" ) {
 			fail( std::format(
 			  "std.refl.{0} can only be what a FOREACH loops over: foreach x in "
 			  "std.refl.{0}( ... )",
 			  q ) );
+		}
+		if( q == "is_member_line" ) {
+			fail(
+			  "std.refl.is_member_line requires an item from a FOREACH over "
+			  "std.refl.block_items" );
 		}
 		if( q == "is_alternative" or q == "payload" or q == "make_alternative" ) {
 			fail(
@@ -1463,6 +1545,18 @@ namespace daw::basically::check::detail {
 				}
 			}
 			r.value = daw::make_unique<ASTNodeExpressionValueInt64>( count );
+		} else if( q == "member_line_count" ) {
+			auto const t = resolve_type(
+			  dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
+			auto *ci = class_of( t );
+			fail_if(
+			  not ci or is_array( t ) or is_fixed_array( t ),
+			  std::format( "std.refl.{} needs a CLASS, not {}", q, type_name( t ) ) );
+			ensure_members( *ci );
+			resolve_member_lines( *ci );
+			r.value = daw::make_unique<ASTNodeExpressionValueInt64>(
+			  ci->decl ? static_cast<std::int64_t>( ci->decl->member_lines.size( ) )
+				         : std::int64_t{ 0 } );
 		} else if( q == "is_private" ) {
 			fail_if( not r.target.bound or not r.target.var_decl,
 			  "std.refl.is_private needs a member variable from a FOREACH over "
@@ -1561,11 +1655,23 @@ namespace daw::basically::check::detail {
 			}
 		} else if( q == "has_annotation" ) {
 			auto const list = annotations_of( r );
-			auto const ann_type = resolve_type(
-			  dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[1] ) );
+			auto &wanted = dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[1] );
+			// A generic class named without its types stands for every one made
+			// from it
+			auto const generic = wanted.type_args.empty( ) and wanted.rank == 0
+			                       ? generic_classes.find( wanted.identifier )
+			                       : generic_classes.end( );
+			auto const ann_type =
+			  generic == generic_classes.end( ) ? resolve_type( wanted ) : nullptr;
 			bool const found =
 			  std::any_of( list.begin( ), list.end( ), [&]( auto const &a ) {
-				  return a.type == ann_type;
+				  if( ann_type ) {
+					  return a.type == ann_type;
+				  }
+				  auto const *ci = class_of( a.type );
+				  return ci and not is_array( a.type ) and
+					       not is_fixed_array( a.type ) and ci->decl and
+					       ci->decl->generic == generic->second;
 			  } );
 			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( found );
 		} else if( q == "annotation" ) {
@@ -1770,22 +1876,115 @@ namespace daw::basically::check::detail {
 		fail_if( not ci or is_array( t ),
 		         std::format(
 		           "std.refl.{} needs a CLASS, not {}", r.query, type_name( t ) ) );
+		auto const line_item = [&]( ASTNodeStatementVar const &line,
+		                            std::size_t index ) {
+			auto const *type = line.refers_to->checked_type;
+			auto item = ast::reflected_member{ line.identifier->identifier_name,
+			                                   type->identifier,
+			                                   type->rank,
+			                                   type->extents };
+			item.index = index;
+			item.allow_private = true;
+			item.target.owner_class = ci->decl;
+			item.target.var_decl = &line;
+			item.target.bound = true;
+			return item;
+		};
 		if( r.query == "member_lines" ) {
 			ensure_members( *ci );
 			resolve_member_lines( *ci );
 			auto list = std::vector<ast::reflected_member>( );
 			for( auto const &line : ci->decl->member_lines ) {
-				auto const *type = line->refers_to->checked_type;
-				auto item = ast::reflected_member{ line->identifier->identifier_name,
-				                                   type->identifier,
-				                                   type->rank,
-				                                   type->extents };
-				item.index = list.size( );
-				item.allow_private = true;
-				item.target.owner_class = ci->decl;
-				item.target.var_decl = line.get( );
-				item.target.bound = true;
-				list.push_back( std::move( item ) );
+				list.push_back( line_item( *line, list.size( ) ) );
+			}
+			try {
+				return ast::unroll_members(
+				  fe, list, ast::member_loop_kind::variables );
+			} catch( impl::compile_error const &e ) { fail( e.message ); }
+		}
+		if( r.query == "block_items" ) {
+			// With no filter, every kind of item
+			bool want_lines = r.params.size( ) == 1;
+			bool want_functions = r.params.size( ) == 1;
+			auto items_name = ASTNodeExpressionTypeName( "std.refl.Items", 0U );
+			auto const items_type =
+			  r.params.size( ) > 1 ? resolve_type( items_name ) : nullptr;
+			for( std::size_t n = 1; n < r.params.size( ); ++n ) {
+				auto &param = *r.params[n];
+				auto const given = check_expr( param, items_type );
+				fail_if( given != items_type,
+				         std::format( "A std.refl.block_items filter is a "
+				                      "std.refl.Items, not {}",
+				                      type_name( given ) ) );
+				auto const *value =
+				  dynamic_cast<ASTNodeExpressionValueEnum const *>( &param );
+				auto worked_out = std::optional<ASTNodeExpressionPtr>( );
+				if( not value ) {
+					worked_out = evaluate_value(
+					  param, items_type, "A std.refl.block_items filter", false );
+					value = dynamic_cast<ASTNodeExpressionValueEnum const *>(
+					  worked_out->get( ) );
+				}
+				fail_if( not value,
+				         "A std.refl.block_items filter must be worked out while "
+				         "compiling" );
+				// In the order std.refl.Items declares them
+				( value->index == 0 ? want_lines : want_functions ) = true;
+			}
+			ensure_members( *ci );
+			resolve_member_lines( *ci );
+			auto list = std::vector<ast::reflected_member>( );
+			auto const *block = ci->decl ? ci->decl->block : nullptr;
+			if( block ) {
+				bool const inside = ctx and ctx->function->owner == ci->decl;
+				auto const add_line = [&]( std::size_t n ) {
+					auto item = line_item( *ci->decl->member_lines[n], list.size( ) );
+					item.item_kind = ast::member_loop_kind::variables;
+					list.push_back( std::move( item ) );
+				};
+				// A function of the block, with its overloads, where it is first
+				// written.  The point's defaults are not the block's
+				auto const add_function = [&]( std::string const &name ) {
+					if( std::ranges::any_of( list, [&]( auto const &m ) {
+						    return m.item_kind == ast::member_loop_kind::functions and
+								       m.name == name;
+					    } ) ) {
+						return;
+					}
+					auto item = ast::reflected_member{ name };
+					item.index = list.size( );
+					item.item_kind = ast::member_loop_kind::functions;
+					item.target.owner_class = ci->decl;
+					item.target.bound = true;
+					for( auto const *f : ci->methods ) {
+						if( f->name == name and
+						    ( inside or f->access != Access::Private ) ) {
+							item.target.func_decls.push_back( f );
+						}
+					}
+					if( not item.target.func_decls.empty( ) ) {
+						list.push_back( std::move( item ) );
+					}
+				};
+				std::size_t line = 0;
+				for( std::size_t f = 0; f <= block->functions.size( ); ++f ) {
+					while( line < block->member_line_function_at.size( ) and
+					       block->member_line_function_at[line] == f ) {
+						if( want_lines ) {
+							add_line( line );
+						}
+						++line;
+					}
+					if( want_functions and f < block->functions.size( ) ) {
+						auto const &name = block->functions[f]->name;
+						if( not name.empty( ) and
+						    ( std::isalpha( static_cast<unsigned char>( name[0] ) ) or
+						      name[0] == '_' ) and
+						    not name.starts_with( "__" ) ) {
+							add_function( name );
+						}
+					}
+				}
 			}
 			try {
 				return ast::unroll_members(

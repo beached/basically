@@ -271,6 +271,61 @@ namespace daw::basically::compile {
 			state.debug_end_function( );
 		}
 
+		/// Makes the code of every function that roots can reach, with
+		/// generate_body
+		template<typename GenerateBody>
+		void generate_reachable( generate_code_state &state,
+		                         std::vector<std::string> const &roots,
+		                         GenerateBody const &generate_body ) {
+			// The functions whose code is not made yet
+			auto waiting = std::map<llvm::Value const *,
+			                        ast::ASTNodeStatementFunctionUser const *>( );
+			for( auto const &[f, fn] : state.functions ) {
+				waiting.emplace( fn, f );
+			}
+			for( auto const &[f, fn] : state.method_bodies ) {
+				waiting.emplace( fn, f );
+			}
+			auto made = std::set<ast::ASTNodeStatementFunctionUser const *>( );
+			auto seen = std::set<llvm::Value const *>( );
+			auto pending = std::vector<llvm::Value *>( );
+			for( auto const &root : roots ) {
+				pending.push_back( state.module->getFunction( root ) );
+			}
+			while( not pending.empty( ) ) {
+				auto *value = pending.back( );
+				pending.pop_back( );
+				if( not seen.insert( value ).second ) {
+					continue;
+				}
+				if( auto const it = waiting.find( value );
+				    it != waiting.end( ) and made.insert( it->second ).second ) {
+					if( state.prog->analysed and
+					    not state.prog->analysed->contains( it->second ) ) {
+						state.prog->unanalysed = it->second;
+						return;
+					}
+					generate_body( it->second );
+				}
+				if( auto *f = llvm::dyn_cast<llvm::Function>( value ); f ) {
+					for( auto &block : *f ) {
+						for( auto &instruction : block ) {
+							for( auto &operand : instruction.operands( ) ) {
+								if( llvm::isa<llvm::Constant>( operand.get( ) ) ) {
+									pending.push_back( operand.get( ) );
+								}
+							}
+						}
+					}
+				} else if( auto *c = llvm::dyn_cast<llvm::Constant>( value ); c ) {
+					// A table can hold functions
+					for( auto &operand : c->operands( ) ) {
+						pending.push_back( operand.get( ) );
+					}
+				}
+			}
+		}
+
 		/// Removes the functions that main never reaches, such as the parts of the
 		/// prelude the program does not use.  What they use, such as utf8proc, is
 		/// then not needed to run it
@@ -936,33 +991,51 @@ namespace daw::basically::compile {
 			}
 		}
 		state.generate_object_functions( );
-		for( auto const *f : prog.functions ) {
-			if( prog.incomplete.empty( ) ) {
-				(void)f->generate_code( state );
-				continue;
+		auto const generate_body =
+		  [&]( ast::ASTNodeStatementFunctionUser const *f ) {
+			  if( prog.incomplete.empty( ) ) {
+				  (void)f->generate_code( state );
+				  return;
+			  }
+			  // A function that uses a class that is still being checked cannot be
+			  // part of what is worked out now
+			  auto leave_out = [&] {
+				  auto const trap_body = [&]( llvm::Function *fn ) {
+					  fn->deleteBody( );
+					  fn->setLinkage( llvm::Function::InternalLinkage );
+					  state.builder.SetInsertPoint(
+					    llvm::BasicBlock::Create( fn->getContext( ), "entry", fn ) );
+					  state.builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+					  state.builder.CreateUnreachable( );
+				  };
+				  trap_body( state.functions.at( f ) );
+				  if( auto it = state.method_bodies.find( f );
+					    it != state.method_bodies.end( ) ) {
+					  trap_body( it->second );
+				  }
+			  };
+			  try {
+				  (void)f->generate_code( state );
+			  } catch( std::out_of_range const & ) {
+				  leave_out( );
+			  } catch( impl::compile_error const & ) { leave_out( ); }
+		  };
+		auto roots = std::vector<std::string>( );
+		if( state.evaluating ) {
+			// An evaluation runs only what it can reach, and there are many of them,
+			// so a function's code is made when something reachable refers to it
+			for( std::size_t n = 0; n < options.evaluate.size( ); ++n ) {
+				state.generate_evaluation( *options.evaluate[n], n );
+				roots.push_back( std::format( "basically_ctfe_entry_{}", n ) );
 			}
-			// A function that uses a class that is still being checked cannot be
-			// part of what is worked out now
-			auto leave_out = [&] {
-				auto const trap_body = [&]( llvm::Function *fn ) {
-					fn->deleteBody( );
-					fn->setLinkage( llvm::Function::InternalLinkage );
-					state.builder.SetInsertPoint(
-					  llvm::BasicBlock::Create( fn->getContext( ), "entry", fn ) );
-					state.builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
-					state.builder.CreateUnreachable( );
-				};
-				trap_body( state.functions.at( f ) );
-				if( auto it = state.method_bodies.find( f );
-				    it != state.method_bodies.end( ) ) {
-					trap_body( it->second );
-				}
-			};
-			try {
-				(void)f->generate_code( state );
-			} catch( std::out_of_range const & ) {
-				leave_out( );
-			} catch( impl::compile_error const & ) { leave_out( ); }
+			generate_reachable( state, roots, generate_body );
+			if( prog.unanalysed ) {
+				return { };
+			}
+		} else {
+			for( auto const *f : prog.functions ) {
+				generate_body( f );
+			}
 		}
 		// The function of an ASM statement that is not called, such as one in a
 		// branch for another target, is not kept, as its assembly could be
@@ -987,15 +1060,9 @@ namespace daw::basically::compile {
 			}
 		}
 		if( state.evaluating ) {
-			auto roots = std::vector<std::string>( );
-			for( std::size_t n = 0; n < options.evaluate.size( ); ++n ) {
-				state.generate_evaluation( *options.evaluate[n], n );
-				roots.push_back( std::format( "basically_ctfe_entry_{}", n ) );
-			}
 			state.instrument_evaluation( );
 			remove_unused_functions( *state.module, roots );
 		} else if( prog.main or not prog.exported_functions.empty( ) ) {
-			auto roots = std::vector<std::string>( );
 			if( prog.main ) {
 				generate_c_main( state, *prog.main );
 				roots.push_back( "main" );

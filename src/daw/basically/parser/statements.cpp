@@ -67,8 +67,10 @@ namespace daw::basically::parser::detail {
 		auto const name = ident->identifier_name;
 		ast::ASTNodeStatementVarPtr result;
 		if( accept( lex_parts, LexTypes::As ) ) {
+			bool const is_pack = accept_ellipsis( lex_parts );
 			result = daw::make_unique<ast::ASTNodeStatementVar>(
 			  std::move( ident ), parse_type( lex_parts, state ) );
+			result->is_pack = is_pack;
 			result->alignment = parse_alignment( lex_parts, state );
 		} else {
 			expect( lex_parts, LexTypes::Equal, "Expected = or AS in VAR statement" );
@@ -131,6 +133,11 @@ namespace daw::basically::parser::detail {
 		}
 		auto aliased_to = parse_type( lex_parts, state );
 		expect_end_of_statement( lex_parts );
+		// One in a function hides what has the same name in the namespaces around
+		// it.  One at the top level or in a namespace is what they declare
+		if( not can_be_generic ) {
+			state.add_local( std::string( name->identifier ) );
+		}
 		state.alias_names.insert( state.prefix( ) + name->identifier );
 		state.alias_names.insert( name->identifier );
 		auto result = daw::make_unique<ast::ASTNodeStatementAlias>(
@@ -935,6 +942,8 @@ namespace daw::basically::parser::detail {
 			        LexTypes::Var,
 			        "READONLY only applies to VAR declarations: READONLY VAR" );
 			auto result = parse_statement_var( lex_parts, state );
+			daw_fail_if( result->is_pack,
+			             "Only a member of a CLASS can be a pack, AS ...Ts" );
 			result->is_readonly = true;
 			expect_end_of_statement( lex_parts );
 			return result;
@@ -942,6 +951,8 @@ namespace daw::basically::parser::detail {
 		case LexTypes::Var: {
 			lex_parts.remove_prefix( );
 			auto result = parse_statement_var( lex_parts, state );
+			daw_fail_if( result->is_pack,
+			             "Only a member of a CLASS can be a pack, AS ...Ts" );
 			expect_end_of_statement( lex_parts );
 			return result;
 		}

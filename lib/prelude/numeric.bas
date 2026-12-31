@@ -241,19 +241,25 @@ namespace std.numeric
 	endfunction
 
 	unsafe function __ParseNumber( readonly units as Char8[], value as Float64 mutable, start as Int64, base as Int64 = 10 ) as std.numeric.ParseResult
-		return std.__from_chars_fp.parse_float( std.sys.handle_of( units ), units.size( ), start, value )
+		return std.__from_chars_fp.parse_float( std.sys.handle_of( units ), units.size( ), start, value, std.__from_chars_fp.CharsSpelling( ) )
 	endfunction
 
 	unsafe function __ParseNumber( readonly units as Char8[], value as Float32 mutable, start as Int64, base as Int64 = 10 ) as std.numeric.ParseResult
-		return std.__from_chars_fp.parse_float( std.sys.handle_of( units ), units.size( ), start, value )
+		return std.__from_chars_fp.parse_float( std.sys.handle_of( units ), units.size( ), start, value, std.__from_chars_fp.CharsSpelling( ) )
 	endfunction
 
 	unsafe function __ParseNumber( readonly units as Byte[], value as Float64 mutable, start as Int64, base as Int64 = 10 ) as std.numeric.ParseResult
-		return std.__from_chars_fp.parse_float( std.sys.handle_of( units ), units.size( ), start, value )
+		return std.__from_chars_fp.parse_float( std.sys.handle_of( units ), units.size( ), start, value, std.__from_chars_fp.CharsSpelling( ) )
 	endfunction
 
 	unsafe function __ParseNumber( readonly units as Byte[], value as Float32 mutable, start as Int64, base as Int64 = 10 ) as std.numeric.ParseResult
-		return std.__from_chars_fp.parse_float( std.sys.handle_of( units ), units.size( ), start, value )
+		return std.__from_chars_fp.parse_float( std.sys.handle_of( units ), units.size( ), start, value, std.__from_chars_fp.CharsSpelling( ) )
+	endfunction
+
+	' A float spelled as JSON allows, from the start of view.  count is 0 when
+	' there is no such number there
+	unsafe function __FromJsonFloat( of T )( readonly view as View( of Byte[] ), value as T mutable ) as std.numeric.ParseResult where T is Float64 or T is Float32
+		return std.__from_chars_fp.parse_float( view.__Data( ), view.size( ), 0, value, std.__from_chars_fp.JsonSpelling( ) )
 	endfunction
 
 	const __DigitValue = {

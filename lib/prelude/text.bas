@@ -958,6 +958,22 @@ namespace std
 			append_units( other.first_unit( ), count, other.text_state( ) )
 		endfunction
 
+		' Adds bytes that the caller knows are UTF-8, without copying or checking
+		' them first, which std.Sink uses.  A debug build checks them
+		unsafe function __AppendUtf8( readonly bytes as View( of Byte[] ) )
+			var count = bytes.size( )
+			if count > 0 then
+				var units = std.sys.view( Char8, bytes.__Data( ), count )
+				var state = 0 as Int64
+				if std.target.is_debug then
+					state = if_ascii( __CheckUnits( units ) )
+				else
+					state = __TrustedState( units )
+				endif
+				append_units( bytes.__Data( ), count, state )
+			endif
+		endfunction
+
 		unsafe function append( value as Char )
 			var unit = value.__AsciiUnit( )
 			' "\r\n" is one Char

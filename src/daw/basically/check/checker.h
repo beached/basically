@@ -473,6 +473,43 @@ namespace daw::basically::check::detail {
 		void check_customization_functions( );
 		void check_default_can_see( class_info const &ci,
 		                            std::string_view name ) const;
+		/// Whether a name used by itself can mean the member of that name that ci
+		/// has.  A default of a point cannot mean one that only the block has: it
+		/// means what its writer could see, and it is an error when that is nothing
+		[[nodiscard]] bool sees_member( class_info const &ci,
+		                                std::string_view name );
+		/// What a name used by itself means where it is being checked.  This is
+		/// the one place that says in which order it is looked for
+		struct found_name {
+			enum class Kind {
+				/// Not a name of a value.  A call of it goes to overload resolution
+				Nothing,
+				Local,
+				/// A member variable of the class that the function is in
+				Member,
+				/// A member function of it, which is being called
+				Method,
+				/// One of the self that a lambda captured, which is being called
+				CapturedMethod,
+				/// A number given to a class or worked out for a function
+				Number,
+				/// A CONST, of the class or at the top level
+				Constant,
+				/// A FUNCTION used as a value
+				Function
+			};
+			Kind kind = Kind::Nothing;
+			/// Local, Member, Number and Constant
+			ASTNode const *decl = nullptr;
+			/// Member, Method and CapturedMethod
+			class_info *cls = nullptr;
+			/// The class whose CONSTs can be named by themselves, or empty
+			std::string owner{ };
+			/// The FUNCTION that Function names
+			std::string function{ };
+		};
+		enum class NameUse { Value, Call };
+		[[nodiscard]] found_name lookup( std::string const &name, NameUse use );
 		void resolve_member_lines( class_info &ci );
 		/// The CONSTs of the copies of CUSTOMIZABLE CLASSes, by their full names,
 		/// which each copy has its own of
@@ -568,6 +605,11 @@ namespace daw::basically::check::detail {
 		                   std::vector<TypePtr> const &types,
 		                   ASTNodeStatementClass const *alternative = nullptr );
 		/// An error when a generic class's WHERE is FALSE for types
+		std::optional<__int128>
+		pack_index( class_info &ci,
+		            std::vector<ast::ASTNodeExpression *> const &indices );
+		void add_pack_access( ast::ASTNodeStatementClass &copy,
+		                      std::string const &member, std::size_t count );
 		void require_class_where( ASTNodeStatementClass const &generic,
 		                          std::string const &full,
 		                          std::vector<TypePtr> const &types );
@@ -960,15 +1002,22 @@ namespace daw::basically::check::detail {
 			auto const *const saved_any_allowed = any_allowed;
 			auto const saved_owner = const_owner;
 			auto *const saved_expansion = ast::current_expansion;
-			auto const saved_pending = pending_constants.size( );
+			auto const saved_serial = next_constant_serial;
+			// They are in the order added, so those of this attempt are the last
+			auto const added = [&] {
+				return std::find_if( pending_constants.begin( ),
+				                     pending_constants.end( ),
+				                     [&]( pending_constant const &p ) {
+					                     return p.serial >= saved_serial;
+				                     } );
+			};
 			try {
 				check( );
 				// The CONSTs of what was checked are part of whether it is valid
-				auto made = std::vector<pending_constant>(
-				  pending_constants.begin( ) +
-				    static_cast<std::ptrdiff_t>( saved_pending ),
-				  pending_constants.end( ) );
-				pending_constants.resize( saved_pending );
+				auto const first = added( );
+				auto made =
+				  std::vector<pending_constant>( first, pending_constants.end( ) );
+				pending_constants.erase( first, pending_constants.end( ) );
 				evaluate_pending( made );
 				if( attempts == 1 ) {
 					for( auto const n : std::exchange( asked_instances, { } ) ) {
@@ -982,8 +1031,7 @@ namespace daw::basically::check::detail {
 				}
 				invalid_because = error.message;
 			}
-			pending_constants.resize(
-			  std::min( pending_constants.size( ), saved_pending ) );
+			pending_constants.erase( added( ), pending_constants.end( ) );
 			// What was checked during the attempt may refer to what it set aside
 			checked_expressions.clear( );
 			ctx = saved_ctx;
@@ -1675,14 +1723,41 @@ namespace daw::basically::check::detail {
 		/// The classes that cannot be part of an evaluation now, as their members
 		/// are being checked
 		void find_incomplete( );
+		void ensure_member_classes( class_info const &ci );
 		/// What code generation needs of the program so far, so that what has
 		/// been checked can run: every class complete, and the analyses of the
 		/// functions checked.  They run again, on the whole program, at the end
-		void prepare_evaluation( );
+		/// Only the functions that expressions can reach are analysed
+		void prepare_evaluation( std::vector<ASTNode const *> const &expressions );
+		/// Prepares and runs an evaluation.  A function it reaches that was not
+		/// analysed is added to implicitly_called, and it is run again
+		[[nodiscard]] std::vector<evaluation>
+		run_evaluation( std::vector<ASTNode const *> const &expressions );
+		/// The functions that can be run by expressions
+		[[nodiscard]] std::set<ASTNodeStatementFunctionUser const *>
+		reachable_functions( std::vector<ASTNode const *> const &expressions );
+		/// The functions the analyses look at: all of them, or for an evaluation,
+		/// the ones it can reach
+		[[nodiscard]] auto const &analysed_functions( ) const {
+			return analysis_scope ? *analysis_scope : prog.functions;
+		}
+		decltype( program::functions ) const *analysis_scope = nullptr;
+		std::set<ASTNodeStatementFunctionUser const *> analysed{ };
+		/// Functions that code generation calls with no call written, such as
+		/// for String's work, as evaluations have met them
+		std::set<ASTNodeStatementFunctionUser const *> implicitly_called{ };
 		/// What prepare_evaluation depends on: how many functions are checked, how
 		/// many classes there are, and how many have their members
 		[[nodiscard]] std::array<std::size_t, 3> preparation_state( ) const;
 		std::array<std::size_t, 3> prepared_for{ };
+		/// Text that is the same for two checked expressions only when they have
+		/// the same value, or empty when there is none: calls of functions, and
+		/// operators that are built in, on literals
+		[[nodiscard]] static std::optional<std::string>
+		evaluation_key( ASTNodeExpression const &e );
+		/// What evaluations have given, by evaluation_key and type.  Each runs in
+		/// a process of its own, so the same call gives the same value
+		std::map<std::pair<std::string, TypePtr>, evaluation> evaluated_values{ };
 		/// What makes a CONST's value its constant, once worked out: a String's
 		/// literal, or an array's read-only data
 		void finish_constant( ASTNodeStatementConst *p, TypePtr t, bool evaluated );
@@ -1695,8 +1770,16 @@ namespace daw::basically::check::detail {
 			TypePtr t;
 			ASTNodeStatementFunctionUser const *function;
 			impl::source_location where;
+			/// Counts up as they are added, which tells those of an attempt from
+			/// the earlier ones though any can be worked out and removed
+			std::size_t serial = 0;
 		};
 		std::vector<pending_constant> pending_constants{ };
+		std::size_t next_constant_serial = 0;
+		void add_pending_constant( pending_constant p ) {
+			p.serial = next_constant_serial++;
+			pending_constants.push_back( p );
+		}
 		/// The checker running, for value_of
 		inline static checker *active = nullptr;
 		/// A CONST's value, worked out first if it is waiting to be
@@ -2456,6 +2539,8 @@ namespace daw::basically::check::detail {
 			type_set *slot = nullptr;
 			/// The CATCH blocks whose error is thrown again
 			std::set<ASTNode const *> rethrown{ };
+			/// When not null, gets every function that is called
+			std::vector<ASTNodeStatementFunctionUser const *> *callees = nullptr;
 		};
 		/// Adds what a call of f can throw to out, and what it puts in the slot
 		/// it is given to the current slot

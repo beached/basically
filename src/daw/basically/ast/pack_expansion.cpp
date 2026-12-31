@@ -11,6 +11,7 @@
 #include "daw/basically/ast/ast_node.h"
 #include "daw/basically/ast/ast_node_block.h"
 #include "daw/basically/ast/ast_node_expression_function_call.h"
+#include "daw/basically/ast/ast_node_expression_operator_call.h"
 #include "daw/basically/ast/ast_node_expression_operator_builtin_assignment.h"
 #include "daw/basically/ast/ast_node_expression_pack_expand.h"
 #include "daw/basically/ast/ast_node_expression_pack_forward.h"
@@ -28,6 +29,7 @@
 #include "daw/basically/ast/ast_node_statement_loop_for_each.h"
 #include "daw/basically/ast/ast_node_statement_loop_loop_endloop.h"
 #include "daw/basically/ast/ast_node_statement_var.h"
+#include "daw/basically/ast/ast_node_statement_when.h"
 
 #include <cstdint>
 #include <utility>
@@ -328,6 +330,17 @@ namespace daw::basically::ast {
 			// Checking moved the callee and the arguments to it
 			return object_call->clone( );
 		}
+		// std.refl.member( value, f )( args ), for a function f from
+		// std.refl.member_functions, calls that function of value
+		if( auto const *r =
+		      dynamic_cast<ASTNodeExpressionReflection const *>( callee.get( ) );
+		    r and r->query == "member" and r->params.size( ) == 2 ) {
+			if( auto const *f = member_of( r->params[1].get( ) );
+			    f and current_expansion->kind == member_loop_kind::functions ) {
+				return daw::make_unique<ASTNodeExpressionMethodCall>(
+				  clone_node( r->params[0] ), f->name, clone_arguments( params ) );
+			}
+		}
 		return daw::make_unique<ASTNodeExpressionCall>( clone_node( callee ),
 		                                                clone_arguments( params ) );
 	}
@@ -458,6 +471,14 @@ namespace daw::basically::ast {
 		[[nodiscard]] daw::unique_ptr<ASTNode>
 		signature_query( std::string const &query, reflected_member const &m ) {
 			auto const kind = current_expansion->kind;
+			if( query == "is_member_line" ) {
+				if( not m.item_kind ) {
+					impl::do_error(
+					  "std.refl.is_member_line requires an item from a FOREACH over "
+					  "std.refl.block_items" );
+				}
+				return known_flag( m.item_kind == member_loop_kind::variables );
+			}
 			auto const needs = [&]( member_loop_kind wanted, std::string_view what ) {
 				if( kind != wanted ) {
 					impl::do_error(
@@ -519,6 +540,48 @@ namespace daw::basically::ast {
 			return nullptr;
 		}
 	} // namespace
+
+	namespace {
+		/// The answer of a WHEN condition that is std.refl.is_member_line( item )
+		/// or NOT of it, in the copy being made for item
+		[[nodiscard]] std::optional<bool>
+		member_line_condition( ASTNodeExpression const *e ) {
+			if( auto const *b =
+			      dynamic_cast<ASTNodeExpressionBracketed const *>( e ) ) {
+				return member_line_condition( b->expression.get( ) );
+			}
+			if( auto const *op =
+			      dynamic_cast<ASTNodeExpressionOperatorCall const *>( e );
+			    op and not op->left and op->identifier == "NOT" ) {
+				auto const value = member_line_condition( op->right.get( ) );
+				return value ? std::optional<bool>( not *value ) : std::nullopt;
+			}
+			auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( e );
+			if( not r or r->query != "is_member_line" or r->params.size( ) != 1 ) {
+				return std::nullopt;
+			}
+			auto const *item = member_of( r->params[0].get( ) );
+			if( not item or not item->item_kind ) {
+				return std::nullopt;
+			}
+			return item->item_kind == member_loop_kind::variables;
+		}
+	} // namespace
+
+	daw::unique_ptr<ASTNode> ASTNodeStatementWhen::clone( ) const {
+		// The body of a FOREACH over std.refl.block_items is copied for member
+		// lines and for functions, so what is only for the other is not copied
+		if( auto const known = member_line_condition( condition.get( ) ); known ) {
+			auto taken = clone_node( *known ? true_block : false_block );
+			return daw::make_unique<ASTNodeStatementWhen>(
+			  daw::make_unique<ASTNodeExpressionValueBoolean>( true ),
+			  taken ? std::move( taken ) : daw::make_unique<ASTNodeBlock>( ),
+			  ASTNodeBlockPtr( ) );
+		}
+		return daw::make_unique<ASTNodeStatementWhen>( clone_node( condition ),
+		                                               clone_node( true_block ),
+		                                               clone_node( false_block ) );
+	}
 
 	daw::unique_ptr<ASTNode> ASTNodeExpressionReflection::clone( ) const {
 		if( not target.bound and params.size( ) == 1 ) {
@@ -626,7 +689,8 @@ namespace daw::basically::ast {
 			if( current_expansion->kind != member_loop_kind::variables ) {
 				impl::do_error(
 				  "std.refl.member gives a member variable of a FOREACH over "
-				  "std.refl.members or std.refl.all_members" );
+				  "std.refl.members or std.refl.all_members, or a function from "
+				  "std.refl.member_functions that is called" );
 			}
 			auto access = daw::make_unique<ASTNodeExpressionMemberAccess>(
 			  clone_node( params[0] ), m->name );
@@ -737,6 +801,7 @@ namespace daw::basically::ast {
 		auto result = unroll(
 		  x, loop.element, *loop.loop_body, list.size( ), [&]( std::size_t n ) {
 			  x.member = &list[n];
+			  x.kind = list[n].item_kind.value_or( kind );
 		  } );
 		auto *block = dynamic_cast<ASTNodeBlock *>( result.get( ) );
 		(void)result.release( );

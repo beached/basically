@@ -538,6 +538,9 @@ namespace daw::basically::check::detail {
 		if( not f ) {
 			return;
 		}
+		if( walk.callees ) {
+			walk.callees->push_back( f );
+		}
 		if( auto it = prog.throws.find( f ); it != prog.throws.end( ) ) {
 			out.insert( it->second.begin( ), it->second.end( ) );
 			if( auto const slot = prog.slots.find( f ); slot != prog.slots.end( ) ) {
@@ -843,7 +846,7 @@ namespace daw::basically::check::detail {
 		while( changed ) {
 			changed = false;
 			walk.problems.clear( );
-			for( auto const *f : prog.functions ) {
+			for( auto const *f : analysed_functions( ) ) {
 				auto thrown = type_set( );
 				auto slot = type_set( );
 				walk.slot = &slot;
@@ -1031,7 +1034,7 @@ namespace daw::basically::check::detail {
 	/// on owns it, so its callers can move into it; repeat until no more
 	/// parameters become owned
 	void checker::analyse_moves( ) {
-		for( auto const *cf : prog.functions ) {
+		for( auto const *cf : analysed_functions( ) ) {
 			auto &f = const_cast<ASTNodeStatementFunctionUser &>( *cf );
 			for( auto &p : f.params ) {
 				p->is_owned = p->needs_copy;
@@ -1049,7 +1052,7 @@ namespace daw::basically::check::detail {
 			prog.moved_from.clear( );
 			prog.shared_moves.clear( );
 			prog.result_vars.clear( );
-			for( auto const *cf : prog.functions ) {
+			for( auto const *cf : analysed_functions( ) ) {
 				auto &f = const_cast<ASTNodeStatementFunctionUser &>( *cf );
 				if( f.body and f.intrinsic.empty( ) and f.foreign_name.empty( ) ) {
 					owned_more = analyse_function_moves( f ) or owned_more;

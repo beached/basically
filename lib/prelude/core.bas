@@ -89,6 +89,12 @@ namespace std.refl
 	' The compiler implements the reflection queries. alignof uses this helper
 	' when the operand is a dynamic array value.
 	declare function __buffer_alignment intrinsic "array_buffer_alignment" ( values ) as Int64
+
+	' The kinds of item that std.refl.block_items can be asked for
+	enum Items
+		lines
+		functions
+	endenum
 endnamespace
 
 namespace std.target

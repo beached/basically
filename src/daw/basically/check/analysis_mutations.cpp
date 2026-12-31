@@ -754,7 +754,7 @@ namespace daw::basically::check::detail {
 		bool changed = true;
 		while( changed ) {
 			changed = false;
-			for( auto const *f : prog.functions ) {
+			for( auto const *f : analysed_functions( ) ) {
 				changed = find_handles( f->body.get( ), *f ) or changed;
 			}
 		}
@@ -762,7 +762,7 @@ namespace daw::basically::check::detail {
 		while( changed ) {
 			changed = false;
 			capture_changes.clear( );
-			for( auto const *cf : prog.functions ) {
+			for( auto const *cf : analysed_functions( ) ) {
 				auto &f = const_cast<ASTNodeStatementFunctionUser &>( *cf );
 				if( f.owner and not f.changes_memory and
 				    changes( f.body.get( ), &f, f ) ) {
@@ -796,7 +796,7 @@ namespace daw::basically::check::detail {
 			// so repeat until nothing more is found
 			changed = false;
 			capture_changes.clear( );
-			for( auto const *cf : prog.functions ) {
+			for( auto const *cf : analysed_functions( ) ) {
 				auto &f = const_cast<ASTNodeStatementFunctionUser &>( *cf );
 				if( f.owner and not f.mutates_me and changes( f.body.get( ), &f, f ) ) {
 					f.mutates_me = true;
@@ -804,7 +804,7 @@ namespace daw::basically::check::detail {
 				}
 			}
 		}
-		for( auto const *cf : prog.functions ) {
+		for( auto const *cf : analysed_functions( ) ) {
 			auto &f = const_cast<ASTNodeStatementFunctionUser &>( *cf );
 			for( auto &param : f.params ) {
 				// A changed private copy has no corresponding value at the call site.
@@ -1130,7 +1130,7 @@ namespace daw::basically::check::detail {
 	void checker::validate_contracts( ) {
 		std::set<ASTNodeStatementFunctionUser const *> pure_ok{ };
 		std::set<ASTNodeStatementFunctionUser const *> pure_visiting{ };
-		for( auto const *f : prog.functions ) {
+		for( auto const *f : analysed_functions( ) ) {
 			if( f->contracts.empty( ) ) {
 				continue;
 			}

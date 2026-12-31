@@ -409,6 +409,11 @@ namespace std.io
 	class StandardStream
 		private var number as Int32
 
+		' Standard output
+		function StandardStream( )
+			number = 1 as Int32
+		endfunction
+
 		' number is 1 for standard output and 2 for standard error
 		function StandardStream( number as Int32 )
 			if number <> 1 as Int32 and number <> 2 as Int32 then

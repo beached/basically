@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <daw/daw_unique_ptr.h>
 #include <format>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -55,6 +56,9 @@ namespace daw::basically::ast {
 		bool is_mutable = false;
 		bool is_readonly = false;
 		bool has_default = false;
+		/// For an item from std.refl.block_items, what it is: a member line is
+		/// variables, a function is functions.  It replaces the loop's kind
+		std::optional<member_loop_kind> item_kind{ };
 		/// Underlying declaration for annotation queries
 		annotation_target target{ };
 	};

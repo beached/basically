@@ -2134,6 +2134,16 @@ namespace std.time
 		return std.time.parse_iso8601( text.code_units( ), value )
 	endfunction
 
+	' With no pattern, the text is ISO 8601, and all of it is read, as
+	' parse_iso8601 does
+	function parse( readonly units, value mutable ) as std.time.ParseResult where std.refl.is_valid( value.__Decimals( ) ) and std.refl.is_valid( units[0] as UInt8 )
+		return std.time.parse_iso8601( units, value )
+	endfunction
+
+	function parse( readonly text as String, value mutable ) as std.time.ParseResult where std.refl.is_valid( value.__Decimals( ) )
+		return std.time.parse_iso8601( text, value )
+	endfunction
+
 	function seconds( count as Int64 ) as std.time.Duration
 		return std.time.Duration( count * 1000000000 )
 	endfunction

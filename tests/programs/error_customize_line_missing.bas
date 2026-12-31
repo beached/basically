@@ -7,7 +7,7 @@ customizable class H( of T )
 endclass
 
 customize H( of Foo )
-	var z
+	member z
 endcustomize
 
 function Main( ) as Int32
