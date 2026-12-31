@@ -1413,6 +1413,8 @@ namespace daw::basically::check::detail {
 		// through a view: an object must not be given a view of what it owns,
 		// as changing, moving or copying it would leave the view behind
 		auto owned_by = std::map<ASTNode const *, std::set<ASTNode const *>>( );
+		// The variables declared in this function, which end with the call
+		auto local_vars = std::set<ASTNode const *>( );
 
 		std::function<std::set<ASTNode const *>( ASTNodeExpression const * )>
 		  owned_roots =
@@ -1483,9 +1485,15 @@ namespace daw::basically::check::detail {
 			return result;
 		};
 
-		auto check_not_own_view = [&]( ASTNode const *receiver,
-		                               ASTNodeExpression const *given,
-		                               ASTNode const &site ) {
+		// What a view points into has to still be there for as long as the view
+		// is kept.  An object cannot keep a view of what it owns itself, as
+		// changing, moving or copying it would leave the view behind.  What a
+		// parameter or the object owns is only lent for the call, and the caller
+		// does not know to leave it alone, so nothing that outlives the call can
+		// keep a view of it
+		auto check_kept_view = [&]( ASTNode const *receiver,
+		                            ASTNodeExpression const *given,
+		                            ASTNode const &site ) {
 			if( not receiver or not given ) {
 				return;
 			}
@@ -1495,16 +1503,35 @@ namespace daw::basically::check::detail {
 				       dynamic_cast<ASTNodeStatementFunctionUser const *>( n ) !=
 				         nullptr;
 			};
+			auto const *param =
+			  dynamic_cast<ASTNodeStatementFunctionParam const *>( receiver );
+			bool const ends_with_call =
+			  local_vars.contains( receiver ) or ( param and not param->is_mutable );
 			for( auto const *r : owned_roots( given ) ) {
-				if( same_object( r, receiver ) or
-				    ( is_self( r ) and is_self( receiver ) ) ) {
-					auto const here = impl::location_scope( site.line, site.file );
-					auto const name = name_of_root( receiver );
-					auto const who =
-					  is_self( receiver ) ? std::string( "The object" ) : name;
+				bool const own = same_object( r, receiver ) or
+				                 ( is_self( r ) and is_self( receiver ) );
+				bool const lent =
+				  not ends_with_call and
+				  ( is_self( r ) or
+					  dynamic_cast<ASTNodeStatementFunctionParam const *>( r ) or
+					  dynamic_cast<ASTNodeStatementLoopForEach const *>( r ) or
+					  ast::as_payload_binding( r ).source );
+				if( not own and not lent ) {
+					continue;
+				}
+				auto const here = impl::location_scope( site.line, site.file );
+				auto const who = is_self( receiver ) ? std::string( "The object" )
+				                                     : name_of_root( receiver );
+				if( own ) {
 					fail( std::format( "{} cannot hold a view of what it owns itself",
 					                   who ) );
 				}
+				fail( std::format(
+				  "{} cannot keep a view of {}, which is only lent for the call{}",
+				  who,
+				  is_self( r ) ? std::string( "what the object owns" )
+					             : name_of_root( r ),
+				  is_self( r ) ? "" : ".  Take a View to keep one" ) );
 			}
 		};
 
@@ -1554,10 +1581,16 @@ namespace daw::basically::check::detail {
 				auto incoming = std::set<ASTNode const *>( );
 				for( auto const *a : args ) {
 					if( a != skip_expr and is_non_escaping( a->checked_type ) ) {
-						check_not_own_view( receiver, a, call );
+						check_kept_view( receiver, a, call );
 						auto sub = roots_of_view_expr( a );
 						incoming.insert( sub.begin( ), sub.end( ) );
+						owned_by[receiver].merge( owned_roots( a ) );
 					}
+				}
+				// What the object views can be copied into a MUTABLE argument
+				if( skip_expr and object and is_non_escaping( object->checked_type ) ) {
+					auto sub = roots_of_view_expr( object );
+					incoming.insert( sub.begin( ), sub.end( ) );
 				}
 				if( incoming.empty( ) ) {
 					return;
@@ -1576,12 +1609,14 @@ namespace daw::basically::check::detail {
 					}
 				}
 			};
-			// A method of the object may keep what it is given
+			// A method of the object may keep what it is given, when its class can
+			// hold a view
 			if( not object and target and target->owner and
-			    not target->is_constructor and target->mutates_me ) {
+			    not target->is_constructor and target->mutates_me and
+			    is_non_escaping( prog.types.find( target->owner->name, 0 ) ) ) {
 				for( auto const *a : args ) {
 					if( is_non_escaping( a->checked_type ) ) {
-						check_not_own_view( &f, a, call );
+						check_kept_view( &f, a, call );
 					}
 				}
 			}
@@ -1822,6 +1857,7 @@ namespace daw::basically::check::detail {
 					prog.shared_moves.erase( v );
 				}
 				decl_depth[v] = scope_depth;
+				local_vars.insert( v );
 				if( v->checked_type and is_non_escaping( v->checked_type ) ) {
 					auto roots = roots_of_view_expr( v->rhs.get( ) );
 					bool const exclusive = is_mutable_view_type( v->checked_type );
@@ -1866,7 +1902,7 @@ namespace daw::basically::check::detail {
 					auto new_roots = roots_of_view_expr( a->right.get( ) );
 					auto const *vdecl = original_root( *a->left );
 					auto const vname = name_of_root( vdecl );
-					check_not_own_view( vdecl, a->right.get( ), *a );
+					check_kept_view( vdecl, a->right.get( ), *a );
 					check_enclosing( vdecl, vname, new_roots, *a );
 					record_borrow( vdecl, *a, a->right.get( ) );
 					if( vdecl ) {

@@ -935,7 +935,7 @@ next
 
 * It holds a view of the input, and the input cannot change while it is alive. It is made where it is used, or kept in a local variable. Returning it from a function, such as `std.json.elements`, needs [objects that hold views](returned-views-plan.md#objects-that-hold-views)
 * `break` stops parsing
-* `std.as_bytes` makes one from a `String` without copying. A constructor that keeps a view of its argument is [not yet checked](#views-kept-from-a-parameter)
+* `std.as_bytes` makes one from a `String` without copying. A range that keeps a view of its input has to take it as a view, as a parameter's own storage cannot be kept
 
 It needs `foreach` to take a class of your own:
 
@@ -1064,24 +1064,6 @@ With number parameters, these work today: a `const` as an argument, a `customize
 * [Objects that hold views](returned-views-plan.md#objects-that-hold-views), for returning `std.json.Elements` and for any view type of the library's own
 * `foreach` over a class with `has_more` and `pull`, for [ranges](#ranges-over-arrays)
 * A pack of types, for std.is_callable and std.is_callable_as to take any number of arguments (fixed arities suffice initially)
-
-### Views kept from a parameter
-
-A memory safety hole, to close before `std.json` keeps a view of its input. A constructor or method that stores a view of its parameter in a member compiles, and the caller's variable is not held, so the view can be left pointing at freed memory
-
-```basic
-class R
-	var part as View( of Int64[] )
-
-	function keep( a as Int64[] )
-		part = a.view( )       ' accepted: nothing tells the caller that a is viewed
-	endfunction
-endclass
-```
-
-The plan no longer requires generic assignment into private or readonly fields in order to deserialize. Legal memberwise construction, explicit construction mappings and default arguments cover that use case. If a separate memberwise-initialization language facility is desired later, it must preserve construction semantics and should not exist solely for JSON.
-
-The compiler work should be tested independently with stand-in types. Demand-driven offset storage avoids adding heterogeneous uninitialized object slots solely for deserialization.
 
 ## Implementation plan
 

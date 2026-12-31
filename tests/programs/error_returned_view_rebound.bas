@@ -20,14 +20,14 @@ function first_two( readonly a as Int64[] ) as View( of Int64[] )
 	return a.view( 0, 2 )
 endfunction
 
-function g( v as View( of Int64[] ) mutable, readonly x as Int64[] )
-	v = x.view( )
+function g( v as View( of Int64[] ) mutable, x as View( of Int64[] ) )
+	v = x
 endfunction
 
 function f( readonly a as Int64[] ) as View( of Int64[] )
 	var b = Int64[4]
 	var v = a.view( )
-	g( v, b )
+	g( v, b.view( ) )
 	return v
 endfunction
 

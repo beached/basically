@@ -70,6 +70,7 @@ These are rejected, though harmless, and can be allowed later
 * A constant or literal cannot be returned, though it views nothing that ends
 * An operator or property cannot return a view
 * A `readonly` number, or other value passed by value, cannot be viewed. It has to be `mutable`
+* A view of a parameter cannot be kept past the call. A signature could say that it is, as `from` does for a result
 
 ## Error Messages
 

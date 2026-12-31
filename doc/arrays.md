@@ -266,6 +266,8 @@ var v = first_two( values )      ' values cannot be changed while v is used
 * A view borrows until the end of its scope, not its last use. A `scope` block ends one sooner
 * An operator, a property, a lambda and a function used as a value cannot return views
 * An object cannot be given a view of what it owns itself, as changing, moving or copying it would leave the view behind. A view of something else, and less of a view it holds, are fine
+* A parameter's storage, and the object's own, are only lent for a call. Nothing that outlives the call, such as a member or a `mutable` parameter, can keep a view of them, as the caller would not know to leave them alone. A function that keeps a view takes a view, as `keep( a as View( of Int64[] ) )`, and the caller's `keep( values.view( ) )` holds `values`
+* A call that can change an object able to hold views, by a method that changes its object or through a `mutable` parameter, is assumed to keep any view it is also given, even if it only reads it. What the view is of stays locked until the object's scope ends, and a view of a parameter cannot be given to such a call on an object that outlives the call. A method that changes nothing is not assumed to keep anything
 
 ### Fixed Arrays
 * `Type[const size{, size...}]` is an array whose size is part of its type, like C's `int v[4]` or C++'s `std::array`.  Its elements are held in place: in its stack frame, or inside the object that has it.  It has no heap storage
