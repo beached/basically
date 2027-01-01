@@ -155,8 +155,9 @@ namespace daw::basically::check::detail {
 			result.decl = number;
 			return result;
 		}
-		// In a class, or a CONST or member variable of one, its CONSTs by name
-		result.owner = ci ? constants_of( *ci->decl ) : const_owner;
+		// In a class, or a CONST or member variable of one, its CONSTs by name.
+		// A lambda has those of the class it is written in
+		result.owner = ci ? constants_of( *class_around( ) ) : const_owner;
 		result.decl = find_global( name );
 		if( not result.owner.empty( ) ) {
 			// A library's copy of its point can have a CONST of the program's block
@@ -226,6 +227,11 @@ namespace daw::basically::check::detail {
 			result = result->enclosing;
 		}
 		return result;
+	}
+	/// Whether the code being checked is written in c, and so can use what is
+	/// private to it.  A lambda has the access of where it is
+	bool checker::written_in( ASTNodeStatementClass const *c ) const {
+		return ctx and ( ctx->function->owner == c or class_around( ) == c );
 	}
 	/// What an ALIAS in a class stands for, or null when it has none called
 	/// name.  It is worked out when it is first used, as it can use names that
@@ -500,8 +506,8 @@ namespace daw::basically::check::detail {
 			    c ) {
 				fail_if(
 				  c->access == Access::Private and
-				    ( not current_class( ) or
-				      constants_of( *current_class( )->decl ) != owner ),
+				    ( not ctx or not class_around( ) or
+						  constants_of( *class_around( ) ) != owner ),
 				  std::format( "const {} is private to class {}", c->name, c->owner ) );
 				return c;
 			}
@@ -1284,7 +1290,7 @@ namespace daw::basically::check::detail {
 		if( not ci ) {
 			return false;
 		}
-		bool const inside = ctx and ctx->function->owner == ci->decl;
+		bool const inside = written_in( ci->decl );
 		for( auto const *m : ci->members ) {
 			if( m->identifier->identifier_name == name ) {
 				return inside or m->access != Access::Private;
@@ -1531,7 +1537,7 @@ namespace daw::basically::check::detail {
 			                      type_name( t ) ) );
 			ensure_members( *ci );
 			bool const include_private =
-			  q == "all_member_count" or ( ctx and ctx->function->owner == ci->decl );
+			  q == "all_member_count" or written_in( ci->decl );
 			std::int64_t count = 0;
 			for( auto const *m : ci->members ) {
 				if( include_private or m->access != Access::Private ) {
@@ -1925,7 +1931,7 @@ namespace daw::basically::check::detail {
 			auto list = std::vector<ast::reflected_member>( );
 			auto const *block = ci->decl ? ci->decl->block : nullptr;
 			if( block ) {
-				bool const inside = ctx and ctx->function->owner == ci->decl;
+				bool const inside = written_in( ci->decl );
 				auto const add_line = [&]( std::size_t n ) {
 					auto item = line_item( *ci->decl->member_lines[n], list.size( ) );
 					item.item_kind = ast::member_loop_kind::variables;
@@ -1982,7 +1988,7 @@ namespace daw::basically::check::detail {
 		}
 		bool const all =
 		  r.query == "all_members" or r.query == "all_member_functions";
-		bool const inside = all or ( ctx and ctx->function->owner == ci->decl );
+		bool const inside = all or written_in( ci->decl );
 		auto list = std::vector<ast::reflected_member>( );
 		bool const functions =
 		  r.query == "member_functions" or r.query == "all_member_functions";
@@ -2148,8 +2154,8 @@ namespace daw::basically::check::detail {
 			                      r.query,
 			                      type_name( t ) ) );
 			ensure_members( *ci );
-			bool const inside = r.query == "all_constructors" or
-			                    ( ctx and ctx->function->owner == ci->decl );
+			bool const inside =
+			  r.query == "all_constructors" or written_in( ci->decl );
 			for( auto const *f : ci->constructors ) {
 				if( ( inside or f->access != Access::Private ) and
 				    not is_excluded( *f ) ) {

@@ -28,7 +28,9 @@ namespace std.json.maps
 			when Zone is std.time_zone.TimeZone then
 				var start = reader.position( )
 				var result as T
-				var parsed = std.time_zone.parse_rfc9557( reader.read_string( ), result )
+				var parsed = reader.read_text( function( bytes )
+					return std.time_zone.parse_rfc9557( bytes, result )
+				endfunction )
 				if not parsed.ok( ) then
 					reader.seek( start )
 					throw reader.error( std.json.ParseReason.invalid_date, "Expected an RFC 9557 time of a known zone, with the offset that the zone has then" )

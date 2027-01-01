@@ -952,7 +952,7 @@ endfunction
 
 ' A zone's name is parts with / between them.  . and .. are not parts, so a name
 ' cannot lead anywhere else in the zone files
-function __IsZoneName( readonly units as Char8[] ) as Boolean
+function __IsZoneName( readonly units as View( of Byte[] ) ) as Boolean
 	var length = 0
 	var dots = 0
 	for n = 0 to units.size( ) + 1
@@ -982,7 +982,7 @@ function __IsZoneName( readonly units as Char8[] ) as Boolean
 endfunction
 
 ' A tag's key: lower case letters and _, and after the first, digits and - too
-function __IsTagKey( readonly units as Char8[] ) as Boolean
+function __IsTagKey( readonly units as View( of Byte[] ) ) as Boolean
 	for n = 0 to units.size( )
 		var unit = __UnitOf( units, n )
 		var first = ( unit >= 97 and unit <= 122 ) or unit = 95
@@ -994,7 +994,7 @@ function __IsTagKey( readonly units as Char8[] ) as Boolean
 endfunction
 
 ' A tag's value: letters and digits, in parts with - between them
-function __IsTagValue( readonly units as Char8[] ) as Boolean
+function __IsTagValue( readonly units as View( of Byte[] ) ) as Boolean
 	var length = 0
 	for n = 0 to units.size( )
 		var unit = __UnitOf( units, n )
@@ -1014,10 +1014,19 @@ function __IsTagValue( readonly units as Char8[] ) as Boolean
 	return length > 0
 endfunction
 
+' A String of bytes that have been checked to be ASCII
+function __AsciiText( readonly bytes as View( of Byte[] ) ) as String
+	var text = Byte[0]
+	for n = 0 to bytes.size( )
+		text.append( bytes[n] )
+	next
+	return String( text, std.optimization.promise_valid_data )
+endfunction
+
 ' The zone that the suffix names, or "" when it is not one that can be used.
 ' Tags that are not understood are passed over, unless ! says that they cannot
 ' be.  u-ca, the calendar, is understood when it is this one
-function __ReadSuffix( readonly units as Char8[], at as Int64 ) as String
+function __ReadSuffix( readonly units as View( of Byte[] ), at as Int64 ) as String
 	var zone = ""
 	var calendar = ""
 	var calendar_critical = false
@@ -1045,20 +1054,20 @@ function __ReadSuffix( readonly units as Char8[], at as Int64 ) as String
 		endif
 		if equals < 0 then
 			' Only the first can be the zone
-			var name = units.slice( at, finish - at )
+			var name = units.view( at, finish - at )
 			if not is_first or not __IsZoneName( name ) then
 				return ""
 			endif
-			zone = String( name )
+			zone = __AsciiText( name )
 		else
-			var key = units.slice( at, equals - at )
-			var value = units.slice( equals + 1, finish - equals - 1 )
+			var key = units.view( at, equals - at )
+			var value = units.view( equals + 1, finish - equals - 1 )
 			' A key that starts with _ is for experiments, which this is not in
 			if not __IsTagKey( key ) or not __IsTagValue( value ) or __UnitOf( key, 0 ) = 95 then
 				return ""
 			endif
-			var text = String( value )
-			if String( key ) = "u-ca" then
+			var text = __AsciiText( value )
+			if __AsciiText( key ) = "u-ca" then
 				if calendar = "" then
 					calendar = text
 				elseif calendar <> text then
@@ -1409,7 +1418,11 @@ namespace std.time_zone
 	' minute, or be Z or -00:00, which say the time in UTC and nothing of where it
 	' was.  offset( ) and zone( ) of the result are what the text says
 	unsafe function parse_rfc9557( of D )( readonly text as String, value as std.time_zone.BasicZonedTime( of D, std.time_zone.TimeZone ) mutable ) as std.time.ParseResult
-		var bytes = std.as_bytes( text )
+		return std.time_zone.parse_rfc9557( std.as_bytes( text ), value )
+	endfunction
+
+	' The same of the bytes of the text
+	unsafe function parse_rfc9557( of D )( readonly bytes as View( of Byte[] ), value as std.time_zone.BasicZonedTime( of D, std.time_zone.TimeZone ) mutable ) as std.time.ParseResult
 		var suffix = 0
 		while suffix < bytes.size( ) and ( bytes[suffix] as UInt8 ) <> 91u8
 			suffix = suffix + 1
@@ -1418,7 +1431,7 @@ namespace std.time_zone
 		if not __IsRfc3339( head ) then
 			return std.time.ParseResult( )
 		endif
-		var name = __ReadSuffix( text.code_units( ), suffix )
+		var name = __ReadSuffix( bytes, suffix )
 		if name = "" then
 			return std.time.ParseResult( )
 		endif
@@ -1443,7 +1456,7 @@ namespace std.time_zone
 			endif
 		endif
 		value = std.time_zone.BasicZonedTime( of D, std.time_zone.TimeZone )( zone, time )
-		return std.time.ParseResult( true, text.size( ), parsed.offset( ).count( ), name )
+		return std.time.ParseResult( true, bytes.size( ), parsed.offset( ).count( ), name )
 	endfunction
 endnamespace
 

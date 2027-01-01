@@ -43,9 +43,34 @@ Reading is demand driven, as [designed](#demand-driven-object-parsing), with no 
 
 ### Performance
 
-* A million doubles are read at about 690 MB/s for full precision, level with or ahead of JSON Link on the one machine and data shape measured. Object reading has not been measured
+Measured 2027-01-01 with `examples/json/twitter.bas` and `canada.bas` on an i7-1185G7, clang 21, best of 250 runs, against JSON Link's test types built with `-O3 -march=native`.
+
+| Best time     | Basically          | JSON Link                                      |
+|---------------|--------------------|------------------------------------------------|
+| twitter read  | 431 us (1.47 GB/s) | 240-265 us SIMD (2.4-2.65 GB/s), 433 us scalar |
+| twitter write | 137 us             | 41 us                                          |
+| canada read   | 1.76 ms            | 2.26-2.38 ms SIMD, 2.19 ms scalar              |
+| canada write  | 2.33 ms            | 3.03 ms                                        |
+
+canada is faster than JSON Link both ways, and float reading and writing are not places to look. The work is on twitter.
+
+Reading twitter takes about 1900k cycles and 5.5M instructions, against about 1010k and 2.8M for JSON Link. By area, approximately, in thousands of cycles:
+
+| Area                              | Basically | JSON Link |
+|-----------------------------------|-----------|-----------|
+| Building the token index          | 416       | 217       |
+| Finding members, building classes | 670       | 420       |
+| Strings                           | 310       | 160       |
+| Memory allocation                 | 190       | 110       |
+| Dates                             | 150       | 15        |
+| Skipping                          | 115       | 110       |
+
+* Checking UTF-8 over the whole input is about 200k, nearly all of the index difference. No such check was found in JSON Link's parse path. In `__TokenIndex.fill` LLVM also turns one 32-byte vector into a 256-bit integer and rebuilds it byte by byte; loading both halves before the branch made it slower
+* Checking only parsed strings that have non-ASCII bytes, with a second scan of each, was 1810k against 1910k, and 1711k with no check
+* Dates are read from a pattern that is looked at again for every date
+* A string with an escape is read by the byte `Reader` into a growing `Byte[]` and then copied, about 390 allocations for each twitter.json. It costs about 40k more than in JSON Link
+* The token index is never built again for the same text, and classifying and skipping are level with JSON Link
 * Compiling a program that reads mapped classes takes about 2.6 s with an optimized compiler. It was 18 s before the compile-time evaluation work of 2026-12-31. The `-O0` development build is several times slower
-* The reader looks at one byte at a time. There is no structural index
 
 ### What needs to happen
 
@@ -66,13 +91,27 @@ In the order suggested.
 * Member lines that name an accessor
 * The mappings of keys and values for a program's own containers, which needs [`foreach` over your own ranges](#6a-foreach-over-your-own-ranges). A member's `enum_string` does not reach the keys of an object
 
-**3. Speed**
+**3. Speed**, on twitter.json, in this order
 
-* Make `from_json` faster, on canada.json in particular
-* `read_string` copies the text twice, to decode and then to check it. `read_text`, to lend it without copying
-* Compile time: the move and throw analyses still walk what an evaluation reaches, and each new function means generating code again
-* Measured with `examples/json/twitter.bas`, 2027-01-01: reading 1160 us (JSON Link 384, with SIMD 227), writing 141 us (JSON Link 42). Most strings are short and ASCII, so measure that case with every change to how strings are checked
-* SIMD so far: `String` checks UTF-8 by block, the reader checks the whole input once (which measured the same as checking each string), and `from_json` reads from a window of token offsets. It beats `from_json` on twitter.json and is close on canada.json. What was built, measured and left to try is in [SIMD structural indexing](#simd-structural-indexing)
+1. Dates. Done in `std.time`, 2027-01-01, see [dates](#dates). Open: `std.json.date` does not reach the compiled reader, as it keeps its pattern in a variable
+2. Writing: size the output buffer up front, as copying and page faults are about a quarter of the time, then `write_string`
+   * Measured 2027-01-01, µs per twitter write with the heap held by the process and with it returned to the system between writes: today 80 and about 200, 512 KB reserved first 84 and 193, no final copy into a `String` 79 and 143. So sizing the buffer first does not help. Next is a `String` that takes over the buffer instead of copying it
+3. UTF-8: check only parsed strings and keys, as part of the scan of each string. Text outside strings that is not ASCII is already refused or is in a skipped value. Skipped strings are then not checked, which changes [what reading checks](#what-reading-checks). Every path that hands text to the program has to check
+4. Escaped strings: reserve once, copy the runs between escapes and check once
+5. Member names: compare with the known name inline instead of calling `String.__IsText`, about 4-5% of reading
+6. Class building: profile it before changing anything, starting with how the 38 members of `User` are moved
+
+#### Dates
+
+* A pattern that is a constant is turned into a table of steps while compiling, and the compiler unrolls the loop over it. A function for each element of each pattern was a little quicker, 299 cycles a date against 338, but `calendar_parse.bas` took 21 s to compile instead of 6 s (4.7 s before)
+* Names are found by their first three letters as one number, and `resolve` takes an ordinary year, month and day directly
+* Formatting gathers the text in a buffer and makes the `String` once
+* Reading the twitter pattern went from 564 to 338 cycles a date when constant, and 685 to about 490 when not. Formatting it went from about 1800 to 800
+* twitter.json writing went from about 1200k to 1030k cycles (170 to 128 us), and reading about 3% quicker, which is near the noise
+* **For later, a language change:** `std.json.date`'s pattern should be a constant, and a program that needs one known only when it runs writes its own mapping. That needs `String` value parameters, `class Date( of Pattern as String const )` where only `Int64` can be one today, and a result type that can use a `const` parameter, so that `std.json.date( "%F" )` returns `std.json.maps.Date( of pattern )`. A library cannot require a constant today: the version for other arguments is checked even when no call uses it, and `where std.refl.can_evaluate( p )` is false even for a literal
+* `examples/json/twitter.bas` reads and writes Twitter's dates with a mapping of its own, by fixed position. It writes the same text, and took writing from 123 to 81 us and reading from 460 to 435 us
+
+Also open: compile time, as the move and throw analyses still walk what an evaluation reaches, and each new function means generating code again.
 
 **4. Later**
 
@@ -471,20 +510,20 @@ The interface should stay small. A converter or mapping author must not reimplem
 
 Writing has two classes. A mapping is given an `Output`, and JSON written by hand uses a `Writer`:
 
-|         | `std.json.Output`, for mappings                               | `std.json.Writer`, by hand                                  | `std.json.Reader`                                         |
-|---------|---------------------------------------------------------------|-------------------------------------------------------------|-----------------------------------------------------------|
-| Values  | `write_null`, `write_boolean`, `write_number`, `write_string` | the same, and `write_value`                                 | `read_null`, `read_boolean`, `read_number`, `read_string` |
-| Text    | `write`, several pieces as they are                           |                                                             | `read_text` (not built), lends a `std.Char8View`          |
-| Arrays  | `open`, `separate`, `close`                                   | `open_array`, `close_array`                                 | `begin_array`, `has_element`                              |
-| Objects | `first_member`, `member`, `close`                             | `open_object`, `add_key`, `write_key_value`, `close_object` | `begin_object`, `has_member`, `read_key`                  |
-| Other   |                                                               |                                                             | `kind`, `skip`                                            |
+|         | `std.json.Output`, for mappings                               | `std.json.Writer`, by hand                                  | `std.json.Reader`                                                      |
+|---------|---------------------------------------------------------------|-------------------------------------------------------------|------------------------------------------------------------------------|
+| Values  | `write_null`, `write_boolean`, `write_number`, `write_string` | the same, and `write_value`                                 | `read_null`, `read_boolean`, `read_number`, `read_string`, `read_text` |
+| Text    | `write`, several pieces as they are                           |                                                             | `read_text`, lends a `View( of Byte[] )`                               |
+| Arrays  | `open`, `separate`, `close`                                   | `open_array`, `close_array`                                 | `begin_array`, `has_element`                                           |
+| Objects | `first_member`, `member`, `close`                             | `open_object`, `add_key`, `write_key_value`, `close_object` | `begin_object`, `has_member`, `read_key`                               |
+| Other   |                                                               |                                                             | `kind`, `skip`                                                         |
 
 * **Separators:** `Writer` adds commas and newlines itself. A mapping says where they go, with `separate`, `first_member` and `member`, so that a class costs no checks per member.  `has_element` and `has_member` will consume the comma or the closing bracket
 * **One value:** `Writer` refuses a second value at the top. A mapping is trusted to write exactly one
 * **Misuse:** a value in an object without a key, a key outside one, or closing what is not open, throws `std.json.Error`. So does `close_object` after a key with no value, though `finalize` gives that key a `null`
 * **Ending:** a writer closes what is open when it ends. A destructor cannot throw, so a sink that fails then stops the program; `finalize( )` first to catch it. After a value that could not be written, nothing more is written and nothing is closed, so that the text is not taken to be whole
 * A writer can be moved and not copied, as two would close the same JSON
-* **Lent text:** a `std.Char8View` cannot outlive its text, which the compiler checks, and text with escapes is built in a local of the reader, so `read_text( work )` calls `work` with it and returns what `work` gives. A `construct` that takes a view is called inside it
+* **Lent text:** `read_text( work )` calls `work` with a `View( of Byte[] )` of the string and returns what `work` gives. The view cannot outlive the call, which the compiler checks, and text with escapes is built in a local. `work` cannot move the reader. Built 2027-01-01, and used by the parsers of dates, zoned times, bit sets, base64, quoted numbers, enum names and single characters. Variant tags still make a `String`
 * **Object mappings:** the library's parser for classes also uses the saved member locations. They are not part of the public reader
 * Both writing classes are generic over their sink and own it, as Basically has no stored references; `std.json.write` swaps the sink in and out. Text produced by a converter is never silently treated as raw JSON
 

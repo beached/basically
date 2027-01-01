@@ -30,27 +30,42 @@ namespace std.json.maps
 
 		unsafe function parse( of R, C )( T as Type const, reader as R mutable, values as C ) as T
 			var start = reader.position( )
-			var text = reader.read_string( )
-			var units = text.code_units( )
-			foreach unit in units
-				if ( unit as UInt8 ) <> 48u8 and ( unit as UInt8 ) <> 49u8 then
-					reader.seek( start )
-					throw reader.error( std.json.ParseReason.invalid_bits, "Expected a string of 0s and 1s" )
-				endif
-			next
-			when T is std.DynamicBitset then
-				return std.DynamicBitset( text )
-			else
-				var result as T
-				if units.size( ) <> result.size( ) then
-					reader.seek( start )
-					throw reader.error( std.json.ParseReason.wrong_size, "The bits are the wrong number for " + std.refl.typename( T ) )
-				endif
-				for n = 0 to units.size( )
-					result[units.size( ) - 1 - n] = ( units[n] as UInt8 ) = 49u8
+			var result as T
+			var bad_unit = false
+			var bad_size = false
+			reader.read_text( function( units )
+				foreach unit in units
+					if ( unit as UInt8 ) <> 48u8 and ( unit as UInt8 ) <> 49u8 then
+						bad_unit = true
+						return
+					endif
 				next
-				return result
-			endwhen
+				' A std.DynamicBitset has bit 0 first, as its text does, and a
+				' std.Bitset has it last
+				when T is std.DynamicBitset then
+					result = std.DynamicBitset( units.size( ) )
+					for n = 0 to units.size( )
+						result[n] = ( units[n] as UInt8 ) = 49u8
+					next
+				else
+					if units.size( ) <> result.size( ) then
+						bad_size = true
+						return
+					endif
+					for n = 0 to units.size( )
+						result[units.size( ) - 1 - n] = ( units[n] as UInt8 ) = 49u8
+					next
+				endwhen
+			endfunction )
+			if bad_unit then
+				reader.seek( start )
+				throw reader.error( std.json.ParseReason.invalid_bits, "Expected a string of 0s and 1s" )
+			endif
+			if bad_size then
+				reader.seek( start )
+				throw reader.error( std.json.ParseReason.wrong_size, "The bits are the wrong number for " + std.refl.typename( T ) )
+			endif
+			return result
 		endfunction
 	endclass
 

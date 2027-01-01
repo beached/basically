@@ -238,8 +238,7 @@ namespace std.json
 
 	' Whether text in quotes can be a JSON number: nothing is before or after it.
 	' Reading it then checks the rest
-	function __is_quoted_number( readonly text as String ) as Boolean
-		var bytes = std.as_bytes( text )
+	function __is_quoted_number( readonly bytes as View( of Byte[] ) ) as Boolean
 		if bytes.size( ) = 0 then
 			return false
 		endif
@@ -1812,40 +1811,33 @@ namespace std.json.maps
 				return reader.read_number( UInt8 ) as Byte
 			elsewhen T is Char8 then
 				var start = reader.position( )
-				when R is std.json.SimdReader then
-					var got = 0 as Char8
-					var ok = false
-					if reader.__read_plain_string_bytes( function( bytes )
-						if bytes.size( ) = 1 then
-							got = bytes[0] as Char8
-							ok = true
-						endif
-					endfunction ) then
-						if not ok then
-							reader.seek( start )
-							throw reader.error( std.json.ParseReason.wrong_size, "Expected a string of one code unit" )
-						endif
-						return got
+				var got = 0 as Char8
+				var ok = false
+				reader.read_text( function( bytes )
+					if bytes.size( ) = 1 then
+						got = bytes[0] as Char8
+						ok = true
 					endif
-				endwhen
-				return __to_char8( reader, start, reader.read_string( ) )
+				endfunction )
+				if not ok then
+					reader.seek( start )
+					throw reader.error( std.json.ParseReason.wrong_size, "Expected a string of one code unit" )
+				endif
+				return got
 			elsewhen T is CodePoint then
 				var start = reader.position( )
-				when R is std.json.SimdReader then
-					var got as CodePoint
-					var ok = false
-					if reader.__read_plain_string_bytes( function( bytes )
-						if bytes.size( ) = 1 then
-							got = bytes[0] as UInt8 as UInt32 as CodePoint
-							ok = true
-						endif
-					endfunction ) then
-						if ok then
-							return got
-						endif
-						reader.seek( start )
+				var got as CodePoint
+				var ok = false
+				reader.read_text( function( bytes )
+					if bytes.size( ) = 1 then
+						got = bytes[0] as UInt8 as UInt32 as CodePoint
+						ok = true
 					endif
-				endwhen
+				endfunction )
+				if ok then
+					return got
+				endif
+				reader.seek( start )
 				return __to_code_point( reader, start, reader.read_string( ) )
 			elsewhen T is std.Char then
 				var start = reader.position( )
@@ -1912,15 +1904,6 @@ namespace std.json.maps
 		endfunction
 
 		' start is where the string is, for what is wrong with it
-		private function __to_char8( of R )( reader as R mutable, start as Int64, readonly text as String ) as Char8
-			var units = std.as_bytes( text )
-			if units.size( ) <> 1 then
-				reader.seek( start )
-				throw reader.error( std.json.ParseReason.wrong_size, "Expected a string of one code unit" )
-			endif
-			return units[0] as Char8
-		endfunction
-
 		private unsafe function __to_code_point( of R )( reader as R mutable, start as Int64, readonly text as String ) as CodePoint
 			var points = text.code_points( )
 			if points.size( ) <> 1 then
@@ -1941,7 +1924,9 @@ namespace std.json.maps
 		private function __read_base64( of R )( T as Type const, reader as R mutable ) as T
 			var start = reader.position( )
 			var bytes as Byte[]
-			if not std.json.__base64_decode( reader.read_string( ), bytes ) then
+			if not reader.read_text( function( text )
+				return std.json.__base64_decode( text, bytes )
+			endfunction ) then
 				reader.seek( start )
 				throw reader.error( std.json.ParseReason.invalid_base64, "Expected a base64 string" )
 			endif
@@ -2065,11 +2050,10 @@ namespace std.json.maps
 			when text then
 				const unique_names = std.json.__check_enum_names( T )
 				if not either or reader.kind( ) = std.json.Kind.string then
-					when R is std.json.SimdReader then
-						var matched = false
+					var matched = false
 						var ascii_only = true
 						var got as T
-						if reader.__read_plain_string_bytes( function( bytes )
+						reader.read_text( function( bytes )
 							var bsize = bytes.size( )
 							var bfirst = 0u8
 							if bsize > 0 then
@@ -2106,17 +2090,14 @@ namespace std.json.maps
 									endif
 								next
 							endif
-						endfunction ) then
-							if matched then
-								return got
-							endif
-							if ascii_only then
-								reader.seek( start )
-								throw reader.error( std.json.ParseReason.unknown_enumerator, "Not a name in " + std.refl.typename( T ) )
-							endif
-							reader.seek( start )
+						endfunction )
+						if matched then
+							return got
 						endif
-					endwhen
+						reader.seek( start )
+						if ascii_only then
+							throw reader.error( std.json.ParseReason.unknown_enumerator, "Not a name in " + std.refl.typename( T ) )
+						endif
 					var name = reader.read_string( )
 					foreach e in std.refl.enumerators( T )
 						when std.refl.has_annotation( e, std.json.name ) then
@@ -3288,25 +3269,33 @@ namespace std.json.maps
 			if quoted = std.json.__Quoted.never or ( quoted = std.json.__Quoted.maybe and reader.kind( ) <> std.json.Kind.string ) then
 				return reader.read_number( T )
 			endif
-			var text = reader.read_string( )
-			if std.json.__is_quoted_number( text ) then
-				var inner = std.json.Reader( std.as_bytes( text ) )
+			var result as T
+			var failed = false
+			var reason = std.json.ParseReason.invalid_number
+			var message = "Expected a number in quotes"
+			reader.read_text( function( text )
+				if not std.json.__is_quoted_number( text ) then
+					failed = true
+					return
+				endif
+				var inner = std.json.Reader( text )
 				try
-					var result = inner.read_number( T )
+					result = inner.read_number( T )
 					inner.finish( )
-					return result
 				catch( e as std.json.ParseError )
-					reader.seek( start )
 					' Something after the number, as in 01, makes it not one
-					var reason = e.reason
-					if reason = std.json.ParseReason.unexpected_token then
-						reason = std.json.ParseReason.invalid_number
+					failed = true
+					if e.reason <> std.json.ParseReason.unexpected_token then
+						reason = e.reason
 					endif
-					throw reader.error( reason, e.message )
+					message = e.message
 				endtry
+			endfunction )
+			if failed then
+				reader.seek( start )
+				throw reader.error( reason, message )
 			endif
-			reader.seek( start )
-			throw reader.error( std.json.ParseReason.invalid_number, "Expected a number in quotes" )
+			return result
 			endwhen
 		endfunction
 	endclass
@@ -3505,7 +3494,7 @@ namespace std.json.maps
 				' Its number too, where the enum says that reading takes that
 				when std.refl.has_annotation( Key, std.json.__EnumStringOrNumber ) then
 					alias U = std.refl.underlying_type( Key )
-					if std.json.__is_quoted_number( text ) then
+					if std.json.__is_quoted_number( std.as_bytes( text ) ) then
 						var found = Key.try_from( __key_number( U, reader, start, text ) )
 						if found.has_value( ) then
 							return found.value( )
@@ -3522,7 +3511,7 @@ namespace std.json.maps
 		endfunction
 
 		private function __key_number( of R )( T as Type const, reader as R mutable, start as Int64, readonly text as String ) as T
-			if std.json.__is_quoted_number( text ) then
+			if std.json.__is_quoted_number( std.as_bytes( text ) ) then
 				var inner = std.json.Reader( std.as_bytes( text ) )
 				try
 					var result = inner.read_number( T )

@@ -879,6 +879,7 @@ namespace daw::basically::check::detail {
 		/// The class whose code or members are being checked, which for a lambda
 		/// is the class it is in, or null
 		[[nodiscard]] ASTNodeStatementClass const *class_around( ) const;
+		[[nodiscard]] bool written_in( ASTNodeStatementClass const *c ) const;
 		/// What an ALIAS in a class stands for, or null when it has none called
 		/// name.  It is worked out when it is first used, as it can use names that
 		/// are declared after it

@@ -237,3 +237,4 @@ var parsed = std.time_zone.parse_rfc9557( text, again )
   * `Z` and `-00:00` give the time in UTC, and the zone gives the offset
   * Tags after the zone, such as `[u-ca=hebrew]`, are passed over. One marked `!` is not, so the text is not read, unless it is `u-ca` with `iso8601` or `gregory`. A tag whose key starts with `_` is not read
   * An offset in place of the zone, `[+01:00]`, is not read
+* The text can also be given as its bytes, a `View( of Byte[] )`

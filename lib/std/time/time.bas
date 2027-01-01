@@ -555,21 +555,81 @@ class __TimeFields
 	endfunction
 endclass
 
+' The text of a pattern as it is made.  What fits is gathered here, so that the
+' String is made once
+class __ShownText
+	private var units as Byte[const 64]
+	private var used = 0
+	private var result = ""
+
+	function add( unit as Int64 )
+		if used = 64 then
+			flush( )
+		endif
+		units[used] = UInt8.from_wrapped( unit ) as Byte
+		used = used + 1
+	endfunction
+
+	function add_bytes( readonly bytes as View( of Byte[] ) )
+		if bytes.size( ) > 64 - used then
+			flush( )
+			if bytes.size( ) > 64 then
+				result.__AppendUtf8( bytes )
+				return
+			endif
+		endif
+		for n = 0 to bytes.size( )
+			units[used + n] = bytes[n]
+		next
+		used = used + bytes.size( )
+	endfunction
+
+	function add_text( readonly text as String )
+		add_bytes( std.as_bytes( text ) )
+	endfunction
+
+	' A number with at least two digits
+	function add_digits( value as Int64 )
+		if value >= 0 and value < 100 then
+			add( 48 + value / 10 )
+			add( 48 + value % 10 )
+			return
+		endif
+		if value < 10 then
+			add( 48 )
+		endif
+		var text = value as String
+		add_text( text )
+	endfunction
+
+	function finish( ) as String
+		flush( )
+		return result
+	endfunction
+
+	private function flush( )
+		if used > 0 then
+			result.__AppendUtf8( units.view( 0, used ) )
+			used = 0
+		endif
+	endfunction
+endclass
+
 ' A pattern that is known to be one, with each % and its letter replaced
 function __ShowTime( fields as __TimeFields mutable, readonly pattern as String ) as String
-	var units = pattern.code_units( )
-	var result = ""
+	var units = std.as_bytes( pattern )
+	var result = __ShownText( )
 	var at = 0
 	while at < units.size( )
 		var start = at
-		while at < units.size( ) and units[at] <> 37 as Char8
+		while at < units.size( ) and ( units[at] as UInt8 ) <> 37u8
 			at = at + 1
 		wend
 		if at > start then
-			result.append( String( units.slice( start, at - start ) ) )
+			result.add_bytes( units.view( start, at - start ) )
 		endif
 		if at >= units.size( ) then
-			return result
+			return result.finish( )
 		endif
 		at = at + 1
 		var letter = units[at] as UInt8 as Int64
@@ -581,72 +641,76 @@ function __ShowTime( fields as __TimeFields mutable, readonly pattern as String 
 		at = at + 1
 		__AddPart( result, fields, letter, modified )
 	wend
-	return result
+	return result.finish( )
 endfunction
 
 ' Adds what a letter shows.  The usual ones are added without making other text
-function __AddPart( result as String mutable, fields as __TimeFields mutable, letter as Int64, modified as Boolean )
+function __AddPart( result as __ShownText mutable, fields as __TimeFields mutable, letter as Int64, modified as Boolean )
 	switch letter
 	case 100  ' d
-		__AddDigits( result, fields.day )
+		result.add_digits( fields.day )
 	case 109  ' m
-		__AddDigits( result, fields.month )
+		result.add_digits( fields.month )
 	case 70  ' F
-		result.append( __YearText( fields.year ) )
-		result.append( "-" )
-		__AddDigits( result, fields.month )
-		result.append( "-" )
-		__AddDigits( result, fields.day )
+		result.add_text( __YearText( fields.year ) )
+		result.add( 45 )
+		result.add_digits( fields.month )
+		result.add( 45 )
+		result.add_digits( fields.day )
 	case 72  ' H
-		result.append( fields.sign( ) )
-		__AddDigits( result, fields.hours )
+		result.add_text( fields.sign( ) )
+		result.add_digits( fields.hours )
 	case 77  ' M
-		result.append( fields.sign( ) )
-		__AddDigits( result, fields.minutes )
+		result.add_text( fields.sign( ) )
+		result.add_digits( fields.minutes )
 	case 88, 84  ' X T
-		result.append( fields.sign( ) )
-		__AddDigits( result, fields.hours )
-		result.append( ":" )
-		__AddDigits( result, fields.minutes )
-		result.append( ":" )
-		__AddDigits( result, fields.seconds )
+		result.add_text( fields.sign( ) )
+		result.add_digits( fields.hours )
+		result.add( 58 )
+		result.add_digits( fields.minutes )
+		result.add( 58 )
+		result.add_digits( fields.seconds )
 		if letter = 84 then
-			result.append( fields.decimals )
+			result.add_text( fields.decimals )
 		endif
 	case 97  ' a
 		__AddShortName( result, __WeekdayName( fields.weekday ) )
 	case 98, 104  ' b h
 		__AddShortName( result, __MonthName( fields.month ) )
 	case 89  ' Y
-		if fields.year >= 1000 then
-			result.append( fields.year as String )
+		if fields.year >= 1000 and fields.year <= 9999 then
+			result.add_digits( fields.year / 100 )
+			result.add_digits( fields.year % 100 )
+		elseif fields.year >= 1000 then
+			var text = fields.year as String
+			result.add_text( text )
 		else
-			result.append( __YearText( fields.year ) )
+			result.add_text( __YearText( fields.year ) )
 		endif
 	case 83  ' S
-		result.append( fields.sign( ) )
-		__AddDigits( result, fields.seconds )
-		result.append( fields.decimals )
+		result.add_text( fields.sign( ) )
+		result.add_digits( fields.seconds )
+		result.add_text( fields.decimals )
 	case 122  ' z
 		var minutes = std.math.abs( fields.offset ) / 60
 		if fields.offset < 0 then
-			result.append( "-" )
+			result.add( 45 )
 		else
-			result.append( "+" )
+			result.add( 43 )
 		endif
-		__AddDigits( result, minutes / 60 )
+		result.add_digits( minutes / 60 )
 		if modified then
-			result.append( ":" )
+			result.add( 58 )
 		endif
-		__AddDigits( result, minutes % 60 )
+		result.add_digits( minutes % 60 )
 	default
-		result.append( __ShowPart( fields, letter, modified ) )
+		result.add_text( __ShowPart( fields, letter, modified ) )
 	endswitch
 endfunction
 
 ' Adds the first three letters of a name, which are ASCII
-function __AddShortName( result as String mutable, readonly name as String )
-	result.__AppendUtf8( std.as_bytes( name ).view( 0, 3 ) )
+function __AddShortName( result as __ShownText mutable, readonly name as String )
+	result.add_bytes( std.as_bytes( name ).view( 0, 3 ) )
 endfunction
 
 ' Whether each % of a pattern is followed by a letter that letters has.  It is
@@ -686,14 +750,6 @@ function __HasByte( readonly bytes as View( of Byte[] ), unit as UInt8 ) as Bool
 		endif
 	next
 	return false
-endfunction
-
-' Adds a number with at least two digits
-function __AddDigits( result as String mutable, value as Int64 )
-	if value < 10 then
-		result.append( "0" )
-	endif
-	result.append( value as String )
 endfunction
 
 function __ShowPart( fields as __TimeFields mutable, letter as Int64, modified as Boolean ) as String
@@ -897,6 +953,19 @@ class __ParsedTime
 		if hour <> __not_read and afternoon <> __not_read and ( hour >= 12 ) <> ( afternoon = 1 ) then
 			return false
 		endif
+		' Most dates are a year, month and day, which are the date when there is
+		' such a day
+		if year >= -32767 and year <= 32767 and month >= 1 and month <= 12 and day >= 1 and day_of_year = __not_read and sunday_week = __not_read and monday_week = __not_read and iso_week = __not_read and days = __not_read then
+			if day > __DaysInMonth( year, month ) then
+				return false
+			endif
+			days = __DaysFromCivil( year, month, day )
+			if weekday <> __not_read and weekday <> __WeekdayOf( days ) then
+				return false
+			endif
+			weekday = __WeekdayOf( days )
+			return true
+		endif
 		if year <> __not_read then
 			var first = __DaysFromCivil( year, 1, 1 )
 			if month <> __not_read and day <> __not_read then
@@ -1057,6 +1126,70 @@ function __NextIs( readonly units, at as Int64, readonly name as String, count a
 	return true
 endfunction
 
+' The next three units as one number, in lower case when they are letters, to
+' find a name by.  -1 when there are not three
+function __NameKey( readonly units, at as Int64 ) as Int64
+	if at + 3 > units.size( ) then
+		return -1
+	endif
+	return ( ( units[at] as UInt8 as Int64 ) | 32 ) * 65536 + ( ( units[at + 1] as UInt8 as Int64 ) | 32 ) * 256 + ( ( units[at + 2] as UInt8 as Int64 ) | 32 )
+endfunction
+
+' The weekday, from 0 for Sunday, whose name starts with the letters of key.
+' -1 when none does
+function __WeekdayOfKey( key as Int64 ) as Int64
+	switch key
+	case &H73756E  ' sun
+		return 0
+	case &H6D6F6E  ' mon
+		return 1
+	case &H747565  ' tue
+		return 2
+	case &H776564  ' wed
+		return 3
+	case &H746875  ' thu
+		return 4
+	case &H667269  ' fri
+		return 5
+	case &H736174  ' sat
+		return 6
+	default
+		return -1
+	endswitch
+endfunction
+
+' The same of a month, from 1
+function __MonthOfKey( key as Int64 ) as Int64
+	switch key
+	case &H6A616E  ' jan
+		return 1
+	case &H666562  ' feb
+		return 2
+	case &H6D6172  ' mar
+		return 3
+	case &H617072  ' apr
+		return 4
+	case &H6D6179  ' may
+		return 5
+	case &H6A756E  ' jun
+		return 6
+	case &H6A756C  ' jul
+		return 7
+	case &H617567  ' aug
+		return 8
+	case &H736570  ' sep
+		return 9
+	case &H6F6374  ' oct
+		return 10
+	case &H6E6F76  ' nov
+		return 11
+	case &H646563  ' dec
+		return 12
+	default
+		return -1
+	endswitch
+endfunction
+
 ' Reads a name, or its first three letters
 function __ReadName( readonly units, at as Int64 mutable, readonly name as String ) as Boolean
 	if not __NextIs( units, at, name, 3 ) then
@@ -1148,6 +1281,64 @@ function __ReadTime( readonly units, at as Int64 mutable, readonly pattern as St
 	return true
 endfunction
 
+' What a pattern says as a table of numbers, one for each space, unit that has
+' to be there or % letter, in order.  A unit is itself and space is 256.  A
+' letter is 512, with it in the next 8 bits, then 1 when it was modified and then
+' its width and 1, or 0 for none
+function __StepsOf( readonly pattern as String ) as Int64[]
+	var letters = std.as_bytes( pattern )
+	var steps as Int64[]
+	var at = 0
+	while at < letters.size( )
+		var letter = letters[at] as UInt8 as Int64
+		at = at + 1
+		if __IsSpace( letter ) then
+			steps.append( 256 )
+		elseif letter <> 37 then
+			steps.append( letter )
+		else
+			var width = -1
+			while at < letters.size( ) and ( letters[at] as UInt8 ) >= 48u8 and ( letters[at] as UInt8 ) <= 57u8
+				if width < 0 then
+					width = 0
+				endif
+				width = width * 10 + ( ( letters[at] as UInt8 ) - 48u8 ) as Int64
+				at = at + 1
+			wend
+			letter = letters[at] as UInt8 as Int64
+			var modified = 0
+			if letter = 69 or letter = 79 then
+				modified = 1
+				at = at + 1
+				letter = letters[at] as UInt8 as Int64
+			endif
+			at = at + 1
+			steps.append( 512 + letter * 1024 + modified * 262144 + ( width + 1 ) * 524288 )
+		endif
+	wend
+	return steps
+endfunction
+
+' __ReadTime for a pattern known while compiling, of its steps.  The compiler
+' unrolls it, and each step is then its own code
+function __ReadSteps( readonly units, at as Int64 mutable, readonly steps, decimals as Int64, parsed as __ParsedTime mutable ) as Boolean
+	foreach item in steps
+		if item = 256 then
+			while __IsSpace( __UnitOf( units, at ) )
+				at = at + 1
+			wend
+		elseif item < 256 then
+			if __UnitOf( units, at ) <> item then
+				return false
+			endif
+			at = at + 1
+		elseif not std.optimization.inline( __ReadLetter( units, at, item / 1024 % 256, item / 524288 - 1, item / 262144 % 2 = 1, decimals, parsed ) ) then
+			return false
+		endif
+	next
+	return true
+endfunction
+
 ' width, or what it is when a pattern has none
 function __WidthOr( width as Int64, usual as Int64 ) as Int64
 	if width < 0 then
@@ -1160,19 +1351,11 @@ function __ReadLetter( readonly units, at as Int64 mutable, letter as Int64, wid
 	var two = __WidthOr( width, 2 )
 	switch letter
 	case 97, 65  ' a A
-		for n = 0 to 7
-			if __ReadName( units, at, __WeekdayName( n ) ) then
-				return __SetPart( parsed.weekday, n )
-			endif
-		next
-		return false
+		var n = __WeekdayOfKey( __NameKey( units, at ) )
+		return n >= 0 and __ReadName( units, at, __WeekdayName( n ) ) and __SetPart( parsed.weekday, n )
 	case 98, 66, 104  ' b B h
-		for n = 1 to 13
-			if __ReadName( units, at, __MonthName( n ) ) then
-				return __SetPart( parsed.month, n )
-			endif
-		next
-		return false
+		var n = __MonthOfKey( __NameKey( units, at ) )
+		return n >= 0 and __ReadName( units, at, __MonthName( n ) ) and __SetPart( parsed.month, n )
 	case 99  ' c
 		return __ReadTime( units, at, "%a %b %e %T %Y", decimals, parsed )
 	case 67  ' C
@@ -2181,7 +2364,14 @@ namespace std.time
 		endif
 		var at = start
 		var parsed = __ParsedTime( )
-		if not __ReadTime( units, at, pattern, value.__Decimals( ), parsed ) then
+		var good = false
+		if std.refl.can_evaluate( pattern ) then
+			const steps = __StepsOf( pattern )
+			good = std.optimization.inline( __ReadSteps( units, at, steps, value.__Decimals( ), parsed ) )
+		else
+			good = __ReadTime( units, at, pattern, value.__Decimals( ), parsed )
+		endif
+		if not good then
 			return std.time.ParseResult( )
 		endif
 		' Only UTC with its leap seconds has a second 60

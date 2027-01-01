@@ -99,21 +99,9 @@ namespace std.json.maps
 		function parse( of R, C )( T as Type const, reader as R mutable, values as C ) as T
 			var start = reader.position( )
 			var result as T
-			var good = false
-			when R is std.json.SimdReader then
-				if reader.__read_plain_string_bytes( function( bytes )
-					good = __parse_bytes( T, bytes, result )
-				endfunction ) then
-					if not good then
-						reader.seek( start )
-						throw reader.error( std.json.ParseReason.invalid_date, "Not a " + std.refl.typename( T ) + " as it is written here" )
-					endif
-					return result
-				endif
-			endwhen
-			var text = reader.read_string( )
-			var bytes = std.as_bytes( text )
-			good = __parse_bytes( T, bytes, result )
+			var good = reader.read_text( function( bytes )
+				return __parse_bytes( T, bytes, result )
+			endfunction )
 			if not good then
 				reader.seek( start )
 				throw reader.error( std.json.ParseReason.invalid_date, "Not a " + std.refl.typename( T ) + " as it is written here" )

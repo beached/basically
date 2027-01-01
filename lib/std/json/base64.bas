@@ -59,8 +59,7 @@ namespace std.json
 
 	' Whether text is base64, and then its bytes.  Only the one spelling of some
 	' bytes is taken: the bits that the padding leaves over are 0
-	function __base64_decode( readonly text as String, bytes as Byte[] mutable ) as Boolean
-		var units = std.as_bytes( text )
+	function __base64_decode( readonly units as View( of Byte[] ), bytes as Byte[] mutable ) as Boolean
 		var count = units.size( )
 		if count % 4 <> 0 then
 			return false

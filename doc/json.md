@@ -609,7 +609,7 @@ endfunction
 ## Reading by Hand
 
 `std.json.Reader` walks a document without a type for it. `kind( )` says what
-is next, `read_string`, `read_boolean`, `read_number( T )` and `read_null` take
+is next, `read_string` or `read_text`, `read_boolean`, `read_number( T )` and `read_null` take
 it, `skip( )` passes over it, and `finish( )` checks that nothing follows
 
 ```basic
@@ -637,3 +637,19 @@ endfunction
 ```
 
 Arrays and objects can be up to `Reader.max_depth` deep.
+
+`read_text( work )` is `read_string` without the `String`. It calls `work` with
+the text as a `View( of Byte[] )`, with any escapes decoded, and gives what
+`work` gives. The view cannot be kept, and `work` cannot move the reader, so
+report what is wrong after the call
+
+```basic
+var start = reader.position( )
+var good = reader.read_text( function( bytes )
+	return bytes.size( ) = 3
+endfunction )
+if not good then
+	reader.seek( start )
+	throw reader.error( std.json.ParseReason.wrong_size, "Expected three bytes" )
+endif
+```

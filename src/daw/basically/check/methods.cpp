@@ -153,7 +153,7 @@ namespace daw::basically::check::detail {
 			ensure_signed( *dst );
 			for( auto *f : dst->constructors ) {
 				if( f->is_implicit and
-				    ( f->access != Access::Private or current_class( ) == dst ) and
+				    ( f->access != Access::Private or written_in( dst->decl ) ) and
 				    converts_from( *f, from, false, false ) ) {
 					return true;
 				}
@@ -163,7 +163,7 @@ namespace daw::basically::check::detail {
 			ensure_signed( *src );
 			for( auto *f : src->conversions ) {
 				if( f->is_implicit and f->checked_result_type == to and
-				    ( f->access != Access::Private or current_class( ) == src ) ) {
+				    ( f->access != Access::Private or written_in( src->decl ) ) ) {
 					return true;
 				}
 			}

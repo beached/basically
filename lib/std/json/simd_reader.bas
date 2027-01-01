@@ -399,10 +399,27 @@ namespace std.json
 			return result
 		endfunction
 
-		' If the next token is a plain unescaped string, advances past it, calls
-		' work with a view of its raw bytes, and returns true.  Otherwise leaves
-		' reading where it is and returns false
-		unsafe function __read_plain_string_bytes( work ) as Boolean
+		' The text of a string, as Reader.read_text lends it
+		unsafe function read_text( work )
+			var text = Byte[0]
+			var first = 0
+			var count = 0
+			if not __plain_string( first, count ) then
+				values.seek( at )
+				values.__read_text_parts( text, first, count )
+				' What follows a string is the next token, whatever it is
+				at = index.advance( 1 )
+			endif
+			var bytes = input.view( first, count )
+			if not text.is_empty( ) then
+				bytes = text.view( 0, text.size( ) )
+			endif
+			return work( bytes )
+		endfunction
+
+		' When reading is at a string with no escapes, moves past it and says
+		' where its bytes are in the input
+		private unsafe function __plain_string( start as Int64 mutable, length as Int64 mutable ) as Boolean
 			var size = input.size( )
 			if at < size and ( input[at] as UInt8 ) = std.json.__ascii.quote then
 				var first = at + 1
@@ -428,9 +445,9 @@ namespace std.json
 					wend
 				endif
 				if pos < size and ( input[pos] as UInt8 ) = std.json.__ascii.quote then
-					var count = pos - first
+					start = first
+					length = pos - first
 					at = index.advance( 1 )
-					work( input.view( first, count ) )
 					return true
 				endif
 			endif

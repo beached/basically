@@ -32,7 +32,7 @@ e.g
 `my_obj.x = 5`
 * To refer to current class members use `self`.  `self` follows the parameter rules: a function that does not change any members sees `self` as read-only
 * Inside a class's functions, a member's name on its own is that member of `self`, unless a variable or parameter has the same name.  A member function's name on its own calls it on `self`
-* Members are `public` by default.  `private` before a member variable or function makes it accessible only to the class's own functions.  `public` can be stated explicitly.  The modifier applies only to the declaration it precedes
+* Members are `public` by default.  `private` before a member variable or function makes it accessible only to the class's own functions, and to the lambdas written in them.  `public` can be stated explicitly. The modifier applies only to the declaration it precedes
   e.g. `private var x = Int32()`, `public function size() as Int64`
 * `private cache var` declares a cache: a member that remembers what can be worked out again from the others, such as a count.  Changing a cache does not change its object, so a function that only changes caches can be called on a read-only object, and a read-only parameter it is called on is not copied.  A cache must be `private`.  It is copied with its object, and (like other `private` members) is left out of reflection-based formatting outside the class
 * `readonly var` (or `public readonly var` / `private readonly var`) declares a read-only member variable.  It can be initialized by its initializer and mutated on `self` inside the class's constructors, and cannot be mutated afterwards.  A member variable cannot be both `cache` and `readonly`

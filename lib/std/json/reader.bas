@@ -270,11 +270,43 @@ namespace std.json
 
 		' The text of a string, with its escapes decoded
 		function read_string( ) as String
+			var text = Byte[0]
+			var first = 0
+			var count = 0
+			__read_text_parts( text, first, count )
+			var result = ""
+			if text.is_empty( ) then
+				' With no escapes, it is what is in the input
+				result.__SetValidView( input.view( first, count ) )
+			else
+				result = String( text, std.optimization.promise_valid_data )
+			endif
+			return result
+		endfunction
+
+		' The text of a string, lent to work as a View( of Byte[] ), and gives
+		' what work gives.  No String is made: with no escapes, the bytes are
+		' those of the input, and with them they are only there during the call,
+		' so the view cannot be kept
+		function read_text( work )
+			var text = Byte[0]
+			var first = 0
+			var count = 0
+			__read_text_parts( text, first, count )
+			var bytes = input.view( first, count )
+			if not text.is_empty( ) then
+				bytes = text.view( 0, text.size( ) )
+			endif
+			return work( bytes )
+		endfunction
+
+		' Reads a string.  With escapes, text is what it decodes to, and without
+		' them text is left empty and first and count say where it is in the input
+		function __read_text_parts( text as Byte[] mutable, first as Int64 mutable, count as Int64 mutable )
 			if next_unit( ) <> std.json.__ascii.quote then
 				throw error( std.json.ParseReason.unexpected_token, "Expected a string" )
 			endif
 			pos = pos + 1
-			var text = Byte[0]
 			var start = pos
 			while true
 				pos = std.json.__next_special( input, pos )
@@ -290,16 +322,13 @@ namespace std.json
 			wend
 			' What is between the quotes and escapes is whole code points, and so is
 			' what an escape gives, so it is all UTF-8
-			var result = ""
 			if text.is_empty( ) then
-				' With no escapes, it is what is in the input
-				result.__SetValidView( input.view( start, pos - start ) )
+				first = start
+				count = pos - start
 			else
 				__AppendBytes( text, input.view( start, pos - start ) )
-				result = String( text, std.optimization.promise_valid_data )
 			endif
 			pos = pos + 1
-			return result
 		endfunction
 
 		' The [ of an array, whose elements has_element then asks for

@@ -43,29 +43,37 @@ namespace std.json.maps
 			if quoted = std.json.__Quoted.never or ( quoted = std.json.__Quoted.maybe and reader.kind( ) <> std.json.Kind.string ) then
 				return __read( T, reader, start )
 			endif
-			var text = reader.read_string( )
-			if std.json.__is_quoted_number( text ) then
-				var inner = std.json.Reader( std.as_bytes( text ) )
+			var result as T
+			var failed = false
+			var reason = std.json.ParseReason.invalid_number
+			var message = "Expected an integer in quotes"
+			reader.read_text( function( text )
+				if not std.json.__is_quoted_number( text ) then
+					failed = true
+					return
+				endif
+				var inner = std.json.Reader( text )
 				try
-					var result = __read( T, inner, 0 )
+					result = __read( T, inner, 0 )
 					inner.finish( )
-					return result
 				catch( e as std.json.ParseError )
-					reader.seek( start )
 					' Something after the number, as in 01, makes it not one
-					var reason = e.reason
-					if reason = std.json.ParseReason.unexpected_token then
-						reason = std.json.ParseReason.invalid_number
+					failed = true
+					if e.reason <> std.json.ParseReason.unexpected_token then
+						reason = e.reason
 					endif
-					throw reader.error( reason, e.message )
+					message = e.message
 				endtry
+			endfunction )
+			if failed then
+				reader.seek( start )
+				throw reader.error( reason, message )
 			endif
-			reader.seek( start )
-			throw reader.error( std.json.ParseReason.invalid_number, "Expected an integer in quotes" )
+			return result
 		endfunction
 
 		' The integer that reader is at, which starts at start
-		private unsafe function __read( of R )( T as Type const, reader as R mutable, start as Int64 ) as T
+		unsafe function __read( of R )( T as Type const, reader as R mutable, start as Int64 ) as T
 			return reader.read_integer_text( function( text )
 				var result as T
 				var parsed = result.from_chars( text )

@@ -905,8 +905,7 @@ namespace daw::basically::check::detail {
 	}
 	void checker::check_access( Access access, class_info const &ci,
 	                            std::string const &what ) {
-		fail_if( access == Access::Private and
-		           not( ctx and ctx->function->owner == ci.decl ),
+		fail_if( access == Access::Private and not written_in( ci.decl ),
 		         std::format( "{} is private to class {}", what, ci.decl->name ) );
 	}
 	/// Works out the types of a class's member variables, checking their
