@@ -68,11 +68,11 @@ In the order suggested.
 
 **3. Speed**
 
-* Make `from_json_simd` faster than `from_json`
+* Make `from_json` faster, on canada.json in particular
 * `read_string` copies the text twice, to decode and then to check it. `read_text`, to lend it without copying
 * Compile time: the move and throw analyses still walk what an evaluation reaches, and each new function means generating code again
 * Measured with `examples/json/twitter.bas`, 2027-01-01: reading 1160 us (JSON Link 384, with SIMD 227), writing 141 us (JSON Link 42). Most strings are short and ASCII, so measure that case with every change to how strings are checked
-* SIMD so far: `String` checks UTF-8 by block, the reader checks the whole input once (which measured the same as checking each string), and `from_json_simd` reads with a window of token offsets. It does not yet beat `from_json` on typed reading. What was built, measured and left to try is in [SIMD structural indexing](#simd-structural-indexing)
+* SIMD so far: `String` checks UTF-8 by block, the reader checks the whole input once (which measured the same as checking each string), and `from_json` reads from a window of token offsets. It beats `from_json` on twitter.json and is close on canada.json. What was built, measured and left to try is in [SIMD structural indexing](#simd-structural-indexing)
 
 **4. Later**
 
@@ -1011,54 +1011,57 @@ With N mapped input members, this uses O(N) object-specific temporary location s
 
 ### SIMD structural indexing
 
-The structure follows JSON Link's `from_json_simd`, with Basically's own parts. Built 2027-01-01.
+The structure follows JSON Link's `from_json_simd`, with Basically's own parts. Built 2027-01-01. Work on speed goes here.
 
-**Use.** `std.json.from_json_simd( T, source )` gives what `from_json` does. The reader is one generic class:
+**Use.** `std.json.from_json` reads with it, in all its forms. `std.json.Reader`, which looks at each byte, is still there for reading by hand, and the tests compare the two.
 
-* `std.json.BasicReader( of Index )` holds the reading functions
-* `std.json.Reader` is it with `__NoIndex`, which looks at each byte
-* `std.json.SimdReader` is it with `__TokenIndex`, from `lib/std/json/index.bas`
-* The choice is made with `when Index is std.json.__NoIndex`, so the byte reader pays nothing for the index
+**The parts.**
 
-`from_json_simd` has no forms taking an alternative mapping or mappings at the call yet.
+* `std.json.SimdReader`, in `lib/std/json/simd_reader.bas`, has the same functions as `std.json.Reader`, so the mappings work with either
+* It moves from entry to entry of the index. The grammar is checked on the entries, so space is never looked at, and a value ends where the entry after it says
+* The expected member is matched as `"name"` and `:` straight from two entries: the colon says how long the name is, and the name is compared by words. Nothing is searched for. Anything else goes to `read_key`
+* It holds a `Reader`, which converts a string, number or literal once reading is at it
+* `std.json.__TokenIndex`, in `lib/std/json/index.bas`, is the index
 
 **The window.**
 
-* A fixed `UInt32[const 1088]` inside the reader, so nothing is allocated and the size does not depend on the text. At most 1024 entries are kept, and `flatten_bits` may write 64 past what it counts
-* Filled 64 bytes at a time, only as reading reaches it. The whole text is never indexed first
-* When it is full, all but the last 256 entries are dropped, so that going back a short way costs nothing
+* A fixed `UInt32[const 1088]` inside the reader, so nothing is allocated and the size does not depend on the text
+* Filled 64 bytes at a time, and only between values: `ensure` is called by `has_element`, `has_member` and each step of a skip, so reading an entry never checks for a refill. Where the text ends, sentinel entries give its size
+* When it is refilled, the last 256 entries that were read are kept, so that going back a short way costs nothing
 * An entry is the offset of a `{}[],:`, of the quote that opens a string, or of the first byte of a number or literal
-* Whether a byte is escaped or in a string, and whether a number goes on, carries from block to block
-* Going back past the window, or ahead past what is indexed, starts the index again at that place. **It may only start at a token**, never inside a string. `next_after( input, token )` is how to move on from one. Starting inside a string was a bug found by `tests/programs/json_simd_read.bas`: text with no space in it was refused, while text with space passed by chance
+* Going back past the window starts the index again at that place. **It may only start at a token**, never inside a string. Starting inside a string was a bug found by `tests/programs/json_simd_read.bas`
 
-**Skipping** goes from token to token and keeps a bit for each open array or object. It checks the brackets, commas, colons and names, and only the first byte of a string, number or literal, which [what reading checks](#what-reading-checks) allows. A control character or bad escape in a skipped string is found by `from_json` and not by `from_json_simd`, and the two can give different errors for text that both refuse. UTF-8 is checked over the whole input by both.
+**Skipping** keeps a bit for each open array or object. It checks the brackets, commas, colons and names, and only the first byte of a string, number or literal, which [what reading checks](#what-reading-checks) allows. A control character or bad escape in a skipped string is found by `from_json` and not by `from_json_simd`, and the two can give different errors for text that both refuse. UTF-8 is checked over the whole input by both. JSON Link counts brackets by default
 
-**Where it differs from JSON Link.**
-
-* The index is used to skip values and to pass over space. Strings, numbers and names of members that are read are still scanned by the reader, byte by byte or 16 at a time
-* There is no `keep` for the entries of a class that will be gone back to. Going back past the window indexes again from the value
-* Skipping checks the grammar. JSON Link counts brackets by default
+**Choosing by CPU**, later: `std.target.has( "avx2" )` inside a function already chooses when compiling, as `find` does, so the scanner needs nothing new for it.
 
 **Measured**, best times on a busy machine, so take differences under 10% as noise:
 
-|                              | `from_json` | `from_json_simd` |
-|------------------------------|-------------|------------------|
-| twitter.json                 | 1160 us     | 1160 us          |
-| canada.json                  | 2980 us     | 3270 us          |
-| skipping all of twitter.json | 490 us      | 395 us           |
+|              | byte `Reader` | `SimdReader` |
+|--------------|---------------|--------------|
+| twitter.json | 990 us        | 935 us       |
+| canada.json  | 2800 us       | 2950 us      |
 
-Skipping is quicker, but reading into classes is no quicker on twitter and slower on canada, which is nearly all numbers that have to be converted whatever finds them. Keep both readers.
+**Using where the index says things end.**
 
-Window sizes, measured while skipping only matched brackets: 256, 1024 and 4096 entries, where 1024 was best. Inlining `find` into the reader did not help.
+* A fixed array of a few numbers, such as `Float64[const 2]`, is checked to be `[`, numbers, commas and `]` from its entries before anything is converted, and then needs no `has_element`. It took canada.json from about 3490 to 3030 us
+* An `Int64` or `UInt64` of up to 16 digits with the next entry right after it is converted from the 16 bytes that end there, as JSON Link's `try_whole_integer` does. 100,000 integers went from 1.74 to 1.32 ms
+* The float parser converts the digits left over after its groups of 8 in one step, masking off what is not a digit. A small gain on canada.json, 2 to 4%. It is in the prelude, so every float parse has it
 
-A profile of `from_json_simd` on twitter, before skipping checked the grammar, had the index (`find`, `classify`, `fill` and `skip`) at about 22%, matching names (`match_key` and comparing `String`s) at 19% and `read_string` at 7%.
+**Also learned.**
+
+* Twitter gains from matching names on the entries. Canada has little space, so the index is work `from_json` does not do: finding its tokens took 447 us in a prototype
+* `match_key` comparing names by words made the byte reader about 7% and the index reader about 5% quicker on twitter
+* `std.optimization.likely` and `unlikely` on the comma, bracket and quote tests made no measurable difference
+* Knowing where a string ends does not save its scan, as it is still looked at for escapes and control characters, and that finds the quote
+* `flatten_bits_dense` was no quicker than `flatten_bits`. Window sizes of 256, 1024 and 4096 entries were measured early on, and 1024 was best
 
 **To try, in order**, measuring after each:
 
-1. Use the next entry as the end of a string or number, so the reader does not look for it again
-2. Match names by words, and check a class's names for quotes and backslashes when compiling (also helps `from_json`)
-3. Measure the window sizes again
-4. `keep`, if a profile shows classes indexing again
+1. The same bounded conversion for the smaller integer types, and for fixed arrays to use it
+2. A `keep` for the entries of a class that will be gone back to, as JSON Link has, if a profile shows classes indexing again
+3. Step over an expected member whose value is one entry, without returning to the mapping in between
+4. Measure the window sizes again
 
 ### Visiting the elements of an array
 

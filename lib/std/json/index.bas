@@ -1,14 +1,10 @@
-' PROVIDES: std.json.__TokenIndex, std.json.__NoIndex
+' PROVIDES: std.json.__TokenIndex
 ' Where the tokens of JSON text are, found 64 bytes at a time as in simdjson:
 ' the {}[],: outside of strings, the quote that opens a string and the first
 ' byte of a number or literal.  Only a window of them is kept, which is filled as
 ' reading goes, as in JSON Link's from_json_simd, so its size does not depend on
 ' the text's
 namespace std.json
-	' A reader without an index looks at each byte
-	class __NoIndex
-	endclass
-
 	class __TokenIndex
 		' The most entries kept, with room for what one block can write past it
 		const capacity = 1024
@@ -16,8 +12,8 @@ namespace std.json
 		const behind = 256
 		private var window as UInt32[const 1088]
 		private var count = 0
-		' The entry that was found last
-		private var last = 0
+		' The entry that reading is at
+		private var current = 0
 		' The bytes from first up to indexed have their tokens in window
 		private var first = 0
 		private var indexed = 0
@@ -27,37 +23,52 @@ namespace std.json
 		private var in_string = 0u64
 		private var in_scalar = 0u64
 
-		' Where the first token at or after from is, or the size when there is
-		' none.  from is not inside a string, unless it was found before
-		function find( readonly input as View( of Byte[] ), from as Int64 ) as Int64
-			if from < first or from > indexed then
-				restart( from )
-			endif
-			while last > 0 and ( window[last - 1] as Int64 ) >= from
-				last = last - 1
-			wend
-			while true
-				while last < count
-					if ( window[last] as Int64 ) >= from then
-						return window[last] as Int64
-					endif
-					last = last + 1
-				wend
-				if indexed >= input.size( ) then
-					return input.size( )
-				endif
+		' The entries ensure has ready from current on: a comma, name, colon and
+		' value, and what bounds them
+		const headroom = 8
+
+		' Called between values, so that reading an entry never checks for it.
+		' Where the text ends, the entries after the last are all its size
+		function ensure( readonly input as View( of Byte[] ) )
+			if std.optimization.unlikely( count - current < headroom and indexed < input.size( ) ) then
 				fill( input )
-			wend
+			endif
 		endfunction
 
-		' Where the token after the one at token is.  Indexing may only start at
-		' a token, not in the middle of one
-		function next_after( readonly input as View( of Byte[] ), token as Int64 ) as Int64
-			if token < first or token >= indexed then
-				restart( token )
+		' Where the token ahead entries on starts, or the size when the text has
+		' no such token.  ahead is less than headroom
+		function peek( ahead as Int64 ) as Int64
+			return window[current + ahead] as Int64
+		endfunction
+
+		' Moves over entries, and gives the token then at
+		function advance( entries as Int64 ) as Int64
+			current = current + entries
+			return window[current] as Int64
+		endfunction
+
+		' Goes to the token that starts at from.  Indexing may only start at a
+		' token, not in the middle of one
+		function seek( readonly input as View( of Byte[] ), from as Int64 ) as Int64
+			if from < first or from >= indexed then
+				count = 0
+				current = 0
+				first = from
+				indexed = from
+				escaped = 0u64
+				in_string = 0u64
+				in_scalar = 0u64
 				fill( input )
+			else
+				while current > 0 and ( current >= count or ( window[current] as Int64 ) > from )
+					current = current - 1
+				wend
+				while current < count and ( window[current] as Int64 ) < from
+					current = current + 1
+				wend
 			endif
-			return find( input, token + 1 )
+			ensure( input )
+			return peek( 0 )
 		endfunction
 
 		' Whether what is indexed ends inside a string
@@ -65,25 +76,16 @@ namespace std.json
 			return in_string <> 0u64
 		endfunction
 
-		private function restart( from as Int64 )
-			count = 0
-			last = 0
-			first = from
-			indexed = from
-			escaped = 0u64
-			in_string = 0u64
-			in_scalar = 0u64
-		endfunction
-
-		' Indexes more, dropping the oldest entries when there is no room
+		' Indexes until the window is full or the text ends, dropping the oldest
+		' entries to make room
 		private cold function fill( readonly input as View( of Byte[] ) )
-			if count > behind then
-				var drop = count - behind
-				for n = 0 to behind
+			var drop = current - behind
+			if drop > 0 then
+				for n = 0 to count - drop
 					window[n] = window[n + drop]
 				next
-				count = behind
-				last = std.math.max( last - drop, 0 )
+				count = count - drop
+				current = current - drop
 				first = window[0] as Int64
 			endif
 			while indexed < input.size( ) and count + 64 <= capacity
@@ -103,6 +105,11 @@ namespace std.json
 				count = count + std.simd.flatten_bits( bits, indexed as UInt32, window.mutable_view( ), count )
 				indexed = indexed + size
 			wend
+			if indexed >= input.size( ) then
+				for n = 0 to headroom
+					window[count + n] = input.size( ) as UInt32
+				next
+			endif
 		endfunction
 
 		' The bits of 64 bytes that start a token

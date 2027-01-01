@@ -881,22 +881,31 @@ namespace std.__from_chars_fp
 		if at < size and std.__from_chars_fp.load_u8( raw, at ) = ( 46 as UInt8 ) then
 			at += 1
 			var frac_start = at
+			var ended = false
 			while at + 8 <= size
 				var chunk = std.__from_chars_fp.load_u64( raw, at )
-				if not std.__from_chars_fp.is_eight_digits( chunk ) then
+				var values = chunk.sub_wrapped( &H3030303030303030u )
+				var non_digits = ( chunk.add_wrapped( &H4646464646464646u ) | values ) & &H8080808080808080u
+				if non_digits <> 0u then
+					' The digits before the first that is not one, moved to the
+					' end of the word so that zeros lead them
+					var n = ( non_digits.count_trailing_zeros( ) >> 3 ) as Int64
+					sig = sig.mul_wrapped( std.numeric.__IntPow10[n] ).add_wrapped( std.numeric.__ParseEightDigitValues( values.shl_wrapped( 56 - 8 * n ) << 8 ) )
+					at += n
+					ended = true
 					break
 				endif
-				sig = sig.mul_wrapped( 100000000u ).add_wrapped( std.__from_chars_fp.parse_eight_digits( chunk ) )
+				sig = sig.mul_wrapped( 100000000u ).add_wrapped( std.numeric.__ParseEightDigitValues( values ) )
 				at += 8
 			wend
-			if at + 4 <= size then
+			if not ended and at + 4 <= size then
 				var chunk4 = std.__from_chars_fp.load_u32( raw, at )
 				if std.__from_chars_fp.is_four_digits( chunk4 ) then
 					sig = sig.mul_wrapped( 10000u ).add_wrapped( std.__from_chars_fp.parse_four_digits( chunk4 ) )
 					at += 4
 				endif
 			endif
-			while at < size
+			while not ended and at < size
 				var d = std.__from_chars_fp.load_u8( raw, at ).sub_wrapped( 48 as UInt8 ) as UInt64
 				if d > 9u then
 					break

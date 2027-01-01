@@ -1,5 +1,5 @@
 ' PROVIDES: std.json.Mapping, std.json.to_json, std.json.write, std.json.auto
-' PROVIDES: std.json.from_json, std.json.from_json_simd
+' PROVIDES: std.json.from_json
 ' PROVIDES: std.json.name, std.json.use, std.json.ignored, std.json.write_null
 ' PROVIDES: std.json.reflect, std.json.reflect_all, std.json.default_value
 ' PROVIDES: std.json.enum_string, std.json.enum_string_or_number, std.json.as_value, std.json.map
@@ -536,18 +536,6 @@ namespace std.json
 	' String, Byte[] or std.io.MappedFile is a source
 	function from_json( T as Type const, readonly source ) as T
 		return std.Source( of std.refl.typeof( source ) )( ).read( source, function( bytes )
-			var reader = std.json.Reader( bytes )
-			var result = std.json.auto.parse( T, reader )
-			reader.finish( )
-			return result
-		endfunction )
-	endfunction
-
-	' The same as from_json( T, source ) with a SimdReader, which is quicker for
-	' text that has much space or much that T does not use.  Of a string, number or
-	' literal that is not used only the first byte is checked
-	function from_json_simd( T as Type const, readonly source ) as T
-		return std.Source( of std.refl.typeof( source ) )( ).read( source, function( bytes )
 			var reader = std.json.SimdReader( bytes )
 			var result = std.json.auto.parse( T, reader )
 			reader.finish( )
@@ -559,7 +547,7 @@ namespace std.json
 	function from_json( T as Type const, readonly source, M as Type const ) as T
 		const checked = std.json.__check_alternative( T, M )
 		return std.Source( of std.refl.typeof( source ) )( ).read( source, function( bytes )
-			var reader = std.json.Reader( bytes )
+			var reader = std.json.SimdReader( bytes )
 			var result = std.json.maps.__Auto( of std.json.__NoAlternative, std.json.__AsDeclared, std.json.__NoMapping, M )( ).parse( T, reader )
 			reader.finish( )
 			return result
@@ -570,7 +558,7 @@ namespace std.json
 	function from_json( T as Type const, readonly source, readonly first, ...rest ) as T
 		var mapping = std.json.__mapped( T, first, ...rest )
 		return std.Source( of std.refl.typeof( source ) )( ).read( source, function( bytes )
-			var reader = std.json.Reader( bytes )
+			var reader = std.json.SimdReader( bytes )
 			var result = mapping.parse( T, reader )
 			reader.finish( )
 			return result
@@ -1847,6 +1835,12 @@ namespace std.json.maps
 				return __sized( T, reader )
 			elsewhen std.refl.is_fixed_array( T ) then
 				var result as T
+				alias Element = std.refl.elementtype( T )
+				when R is std.json.SimdReader and ( __is_integer( Element ) or __is_float( Element ) ) then
+					if reader.__read_numbers( result ) then
+						return result
+					endif
+				endwhen
 				reader.begin_array( )
 				for n = 0 to result.size( )
 					if not reader.has_element( ) then
@@ -2433,9 +2427,12 @@ namespace std.json.maps
 							else
 								const expected_key = line.name
 							endwhen
-							if reader.match_key( expected_key ) then
-								return line.index
-							endif
+							const plain = std.json.__is_plain_key( expected_key )
+							when plain then
+								if reader.__match_plain_key( expected_key ) then
+									return line.index
+								endif
+							endwhen
 						endif
 					endwhen
 				next
@@ -2461,9 +2458,12 @@ namespace std.json.maps
 							else
 								const expected_key = m.name
 							endwhen
-							if reader.match_key( expected_key ) then
-								return m.index
-							endif
+							const plain = std.json.__is_plain_key( expected_key )
+							when plain then
+								if reader.__match_plain_key( expected_key ) then
+									return m.index
+								endif
+							endwhen
 						endif
 					endwhen
 				next

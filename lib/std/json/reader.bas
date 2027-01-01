@@ -1,4 +1,4 @@
-' PROVIDES: std.json.Reader, std.json.SimdReader, std.json.BasicReader
+' PROVIDES: std.json.Reader
 ' PROVIDES: std.json.ParseError, std.json.ParseReason
 ' Reading JSON from bytes that are all in memory
 namespace std.json
@@ -68,17 +68,19 @@ namespace std.json
 		return n
 	endfunction
 
-	' What skipping with an index expects of the next token
-	enum __Expects
-		value
-		first_value
-		name
-		first_name
-		comma_or_close
-	endenum
+	' Whether a key can be in JSON text as it is, with no escapes
+	function __is_plain_key( readonly name as String ) as Boolean
+		var bytes = std.as_bytes( name )
+		for n = 0 to bytes.size( )
+			var unit = bytes[n] as UInt8
+			if unit < std.json.__ascii.space or unit = std.json.__ascii.quote or unit = std.json.__ascii.backslash then
+				return false
+			endif
+		next
+		return true
+	endfunction
 
-	class BasicReader( of Index )
-		private var index as Index
+	class Reader
 		private var input as View( of Byte[] )
 		private var pos = 0
 		' An array or object was just begun, so no , comes before what is in it
@@ -90,7 +92,12 @@ namespace std.json
 		' its own type from using up the stack
 		const max_depth = 512
 
-		function BasicReader( bytes as View( of Byte[] ) )
+		' A reader of no text, for a class that holds one and gives it its text
+		' when it is made
+		function Reader( )
+		endfunction
+
+		function Reader( bytes as View( of Byte[] ) )
 			input = bytes
 			' All of it is checked here, at once, so that no string has to be.
 			' Outside a string there is only ASCII in JSON
@@ -314,21 +321,28 @@ namespace std.json
 		' Takes the key and its : when the key is name, spelled with no escapes.
 		' Otherwise it takes nothing, and read_key says what the key is
 		function match_key( readonly name as String ) as Boolean
+			' These can only be in a key as escapes
+			if not std.json.__is_plain_key( name ) then
+				return false
+			endif
+			return __match_plain_key( name )
+		endfunction
+
+		' match_key for a name that is known to have no quote, \ or control
+		' character, as a member's is checked to when compiling.  The name is
+		' compared by words, which for a constant one is a few comparisons
+		unsafe function __match_plain_key( readonly name as String ) as Boolean
 			if next_unit( ) <> std.json.__ascii.quote then
 				return false
 			endif
-			var bytes = std.as_bytes( name )
-			var end = pos + 1 + bytes.size( )
+			var size = std.as_bytes( name ).size( )
+			var end = pos + 1 + size
 			if end >= input.size( ) or ( input[end] as UInt8 ) <> std.json.__ascii.quote then
 				return false
 			endif
-			for n = 0 to bytes.size( )
-				var unit = bytes[n] as UInt8
-				' These can only be in a key as escapes
-				if unit < std.json.__ascii.space or unit = std.json.__ascii.quote or unit = std.json.__ascii.backslash or ( input[pos + 1 + n] as UInt8 ) <> unit then
-					return false
-				endif
-			next
+			if not name.__IsText( input.view( pos + 1, size ).__Data( ), size ) then
+				return false
+			endif
 			pos = end + 1
 			colon( )
 			return true
@@ -347,98 +361,6 @@ namespace std.json
 
 		' Passes over the next value, of any kind, checking all of it
 		function skip( )
-			when Index is std.json.__NoIndex then
-				skip_checked( )
-			else
-				skip_by_index( )
-			endwhen
-		endfunction
-
-		' Goes from token to token.  The brackets, commas, colons and names are
-		' checked, and of each other value only its first byte
-		private function skip_by_index( )
-			' A bit for each array and object that is open, set for an object
-			var objects as UInt64[const 8]
-			var open = 0
-			var in_object = false
-			var expects = std.json.__Expects.value
-			var unit = next_unit( )
-			while true
-				var is_close = unit = std.json.__ascii.close_bracket or unit = std.json.__ascii.close_brace
-				var closes = is_close and in_object = ( unit = std.json.__ascii.close_brace )
-				var completed = false
-				switch expects
-					case std.json.__Expects.name, std.json.__Expects.first_name
-						if closes and expects = std.json.__Expects.first_name then
-							open = open - 1
-							completed = true
-						else
-							if unit <> std.json.__ascii.quote then
-								throw error( std.json.ParseReason.unexpected_token, "Expected a string" )
-							endif
-							pos = index.next_after( input, pos )
-							if current( ) <> std.json.__ascii.colon then
-								throw error( std.json.ParseReason.unexpected_token, "Expected :" )
-							endif
-							expects = std.json.__Expects.value
-						endif
-					case std.json.__Expects.value, std.json.__Expects.first_value
-						if closes and expects = std.json.__Expects.first_value then
-							open = open - 1
-							completed = true
-						elseif unit = std.json.__ascii.open_bracket or unit = std.json.__ascii.open_brace then
-							if depth + open = max_depth then
-								throw error( std.json.ParseReason.too_deep, "Arrays and objects are too deep" )
-							endif
-							in_object = unit = std.json.__ascii.open_brace
-							var bit = 1u64 << ( open % 64 )
-							if in_object then
-								objects[open / 64] = objects[open / 64] | bit
-								expects = std.json.__Expects.first_name
-							else
-								objects[open / 64] = objects[open / 64] & ( !bit )
-								expects = std.json.__Expects.first_value
-							endif
-							open = open + 1
-						elseif unit = std.json.__ascii.quote or unit = std.json.__ascii.minus or is_digit( unit ) or unit = std.json.__ascii.lower_t or unit = std.json.__ascii.lower_f or unit = std.json.__ascii.lower_n then
-							completed = true
-						else
-							throw error( std.json.ParseReason.unexpected_token, "Expected a value" )
-						endif
-					case std.json.__Expects.comma_or_close
-						if unit = std.json.__ascii.comma then
-							if in_object then
-								expects = std.json.__Expects.name
-							else
-								expects = std.json.__Expects.value
-							endif
-						elseif closes then
-							open = open - 1
-							completed = true
-						else
-							throw error( std.json.ParseReason.unexpected_token, "Expected , or the end" )
-						endif
-				endswitch
-				pos = index.next_after( input, pos )
-				if completed then
-					if open = 0 then
-						' Only a string that the text ends in has nothing after it
-						if pos >= input.size( ) and index.is_in_string( ) then
-							throw error( std.json.ParseReason.unexpected_end, "The text ends early" )
-						endif
-						return
-					endif
-					in_object = ( ( objects[( open - 1 ) / 64] >> ( ( open - 1 ) % 64 ) ) & 1u64 ) <> 0u64
-					expects = std.json.__Expects.comma_or_close
-				endif
-				if pos >= input.size( ) then
-					throw error( std.json.ParseReason.unexpected_end, "The text ends early" )
-				endif
-				unit = input[pos] as UInt8
-			wend
-		endfunction
-
-		private function skip_checked( )
 			' The [ or { of each array and object that skip is inside
 			var open = Byte[0]
 			while true
@@ -581,25 +503,19 @@ namespace std.json
 			return std.json.ParseError( reason, offset, message )
 		endfunction
 
-		private function skip_space( )
-			when Index is std.json.__NoIndex then
-				while pos < input.size( )
-					var unit = input[pos] as UInt8
-					if unit <> std.json.__ascii.space and unit <> std.json.__ascii.line_feed and unit <> std.json.__ascii.carriage_return and unit <> std.json.__ascii.tab then
-						return
-					endif
-					pos = pos + 1
-				wend
-			else
-				' The next token is what follows the space
-				if pos < input.size( ) and is_space( input[pos] as UInt8 ) then
-					pos = index.find( input, pos )
-				endif
-			endwhen
+		' Where reading has got to, without going on to the next value
+		function __at( ) as Int64
+			return pos
 		endfunction
 
-		private function is_space( unit as UInt8 ) as Boolean
-			return unit = std.json.__ascii.space or unit = std.json.__ascii.line_feed or unit = std.json.__ascii.carriage_return or unit = std.json.__ascii.tab
+		private function skip_space( )
+			while pos < input.size( )
+				var unit = input[pos] as UInt8
+				if unit <> std.json.__ascii.space and unit <> std.json.__ascii.line_feed and unit <> std.json.__ascii.carriage_return and unit <> std.json.__ascii.tab then
+					return
+				endif
+				pos = pos + 1
+			wend
 		endfunction
 
 		' The byte at pos, which there has to be
@@ -738,12 +654,4 @@ namespace std.json
 			endif
 		endfunction
 	endclass
-
-	' Reads by looking at each byte
-	alias Reader = std.json.BasicReader( of std.json.__NoIndex )
-
-	' Reads with an index of where the tokens are, which passes over space and
-	' skipped values quickly.  Of a skipped string, number or literal only its
-	' first byte is checked
-	alias SimdReader = std.json.BasicReader( of std.json.__TokenIndex )
 endnamespace

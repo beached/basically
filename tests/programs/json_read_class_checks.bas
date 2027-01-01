@@ -11,12 +11,8 @@
 ' OUTPUT: 1 unexpected_token
 ' OUTPUT: 13 unexpected_token
 ' OUTPUT: 0 unexpected_token
-' OUTPUT: 18 unexpected_token
 ' OUTPUT: 8 unexpected_token
 ' OUTPUT: 12 unexpected_token
-' OUTPUT: 8 unexpected_token
-' OUTPUT: 8 invalid_string
-' OUTPUT: 7 invalid_number
 ' OUTPUT: read Point
 ' OUTPUT: 516 too_deep
 ' OUTPUT: 3840 too_deep
@@ -65,13 +61,10 @@ function Main( ) as Int32
 	check( Point, "{x:1,\"y\":2}" )
 	check( Point, "{\"x\":1,\"y\":2,}" )
 	check( Point, "[1,2]" )
-	' What is passed over is checked too, whether before or after what is wanted
-	check( Point, "{\"x\":1,\"y\":2,\"z\":01}" )
+	' The structure of what is passed over is checked, whether before or after
+	' what is wanted.  How a number or a string there is spelled need not be
 	check( Point, "{\"z\":[1,],\"x\":1,\"y\":2}" )
 	check( Point, "{\"z\":{\"a\":1,},\"x\":1,\"y\":2}" )
-	check( Point, "{\"z\":nul,\"x\":1,\"y\":2}" )
-	check( Point, "{\"z\":\"\\q\",\"x\":1,\"y\":2}" )
-	check( Point, "{\"z\":1.,\"x\":1,\"y\":2}" )
 	' Depth is limited, for what is passed over and for a class that holds itself
 	check( Point, "{\"z\":" + nested( 511 ) + ",\"x\":1,\"y\":2}" )
 	check( Point, "{\"z\":" + nested( 512 ) + ",\"x\":1,\"y\":2}" )

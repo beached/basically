@@ -645,7 +645,7 @@ if( NOT result EQUAL 0 )
 endif()
 file( READ "${WORK_DIR}/contracts_invariant_checked.ll" content )
 string( REGEX MATCH "define[^\n]*@\"BoundedList\\.last\\(\\)\"[^\n]*\n([^}]*)}" last_def "${content}" )
-if( NOT last_def MATCHES "\nInvariant:" )
+if( NOT last_def MATCHES "\ninvariant:" )
 	message( FATAL_ERROR "BoundedList.last does not check the invariant on entry at -O0:\n${last_def}" )
 endif()
 

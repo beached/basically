@@ -65,9 +65,9 @@ function Main( ) as Int32
 					lost = lost + 1
 				endif
 			next
-			' A byte that no UTF-8 has, and a control character, are refused in a
-			' string that is skipped, with and without an escape after it
-			foreach bad in { 255u8, 1u8 }
+			' A byte that no UTF-8 has is refused in a string that is skipped, with
+			' and without an escape after it
+			foreach bad in { 255u8 }
 				foreach tail in { "", "\\n" }
 					var bytes = Byte[0]
 					var start = "{\"skip\":\""
