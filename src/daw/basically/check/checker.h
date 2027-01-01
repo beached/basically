@@ -1137,6 +1137,8 @@ namespace daw::basically::check::detail {
 		reflected_function( ASTNodeExpressionReflection const &r ) const;
 		/// A reflected function's result type, or null when it has none
 		[[nodiscard]] TypePtr reflected_result( ASTNodeStatementFunctionUser &f );
+		/// The type that std.refl.overloads is given
+		[[nodiscard]] TypePtr callable_type( ASTNodeExpression const &e );
 		/// A FOREACH over std.refl.constructors( T ), std.refl.overloads( f ) or
 		/// std.refl.parameters( c )
 		[[nodiscard]] ASTNodePtr

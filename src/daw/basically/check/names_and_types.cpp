@@ -2095,6 +2095,24 @@ namespace daw::basically::check::detail {
 		}
 		return f.checked_result_type;
 	}
+	/// The type that std.refl.overloads is given, as its name or as
+	/// std.refl.typeof( x )
+	TypePtr checker::callable_type( ASTNodeExpression const &e ) {
+		constexpr auto needs =
+		  "std.refl.overloads needs the name of a function, a callable type, such "
+		  "as std.refl.typeof( f ), or an item from std.refl.member_functions";
+		if( auto const *r = ast::dyn_cast<ASTNodeExpressionReflection>( &e ); r ) {
+			fail_if( r->query != "typeof", needs );
+			return computed_type( const_cast<ASTNodeExpressionReflection &>( *r ),
+			                      0 );
+		}
+		auto const *id = ast::dyn_cast<ASTNodeIdentifier>( &e );
+		fail_if( not id, needs );
+		auto name = ASTNodeExpressionTypeName( id->identifier_name, 0 );
+		name.line = e.line;
+		name.file = e.file;
+		return resolve_type( name );
+	}
 	/// A FOREACH over std.refl.constructors( T ), std.refl.overloads( f ) or
 	/// std.refl.parameters( c )
 	ASTNodePtr checker::unroll_functions( ASTNodeStatementLoopForEach const &fe,
@@ -2138,23 +2156,47 @@ namespace daw::basically::check::detail {
 					}
 				}
 			} else {
-				auto const *id = ast::dyn_cast<ASTNodeIdentifier>( r.params[0].get( ) );
-				fail_if(
-				  not id,
-				  "std.refl.overloads needs the name of a function, or an item from "
-				  "std.refl.member_functions" );
-				auto const name = function_alias( id->identifier_name );
-				for( auto const &c : callables ) {
-					if( c.name == name and not c.is_operator and
-					    not is_hidden( *c.function ) and
-					    not is_instance( *c.function ) and
-					    not is_excluded( *c.function ) ) {
-						add_function( c.function, c.name, nullptr );
+				auto const add_named = [&]( std::string const &name ) {
+					for( auto const &c : callables ) {
+						if( c.name == name and not c.is_operator and
+						    not is_hidden( *c.function ) and
+						    not is_instance( *c.function ) and
+						    not is_excluded( *c.function ) ) {
+							add_function( c.function, c.name, nullptr );
+						}
 					}
+				};
+				auto const *id = ast::dyn_cast<ASTNodeIdentifier>( r.params[0].get( ) );
+				auto const name =
+				  id ? function_alias( id->identifier_name ) : std::string( );
+				if( id ) {
+					add_named( name );
 				}
-				fail_if(
-				  list.empty( ),
-				  std::format( "std.refl.overloads: there is no function {}", name ) );
+				if( list.empty( ) ) {
+					// Otherwise it is a callable type, whose operator () they are
+					auto const t = callable_type( *r.params[0] );
+					auto *ci = class_of( t );
+					// A function's name used as a value calls whichever has the name
+					for( auto const &[function, type] : function_objects ) {
+						if( type == t ) {
+							add_named( function );
+						}
+					}
+					if( list.empty( ) and ci ) {
+						ensure_members( *ci );
+						bool const inside = written_in( ci->decl );
+						for( auto const *f : class_functions( *ci ) ) {
+							if( f->name == "()" and
+							    ( inside or f->access != Access::Private ) and
+							    not is_excluded( *f ) ) {
+								add_function( f, f->name, ci->decl );
+							}
+						}
+					}
+					fail_if( list.empty( ),
+					         std::format( "std.refl.overloads: {} has no operator ()",
+					                      type_name( t ) ) );
+				}
 			}
 		} else {
 			auto const t = resolve_type(
