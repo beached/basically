@@ -27,7 +27,7 @@
 ' OUTPUT: 1 invalid_number
 ' OUTPUT: 1 unexpected_token
 ' OUTPUT: 1 unexpected_token
-' OUTPUT: 0 invalid_string
+' OUTPUT: 1 invalid_string
 ' OUTPUT: Expected a digit, at byte 2
 ' What is not JSON, or not the type asked for, throws a std.json.ParseError
 import std.json

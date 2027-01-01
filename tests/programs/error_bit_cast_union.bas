@@ -1,4 +1,4 @@
-' EXPECT: error Either is LAYOUT UNION
+' EXPECT: error Either is layout union
 class Either layout union
 	var a as Int64
 	var b as Float64

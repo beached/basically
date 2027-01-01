@@ -1,4 +1,4 @@
-' EXPECT: error a constructor that takes no arguments cannot have a WHERE
+' EXPECT: error a constructor that takes no arguments cannot have a where
 class C
 	function C( ) where true
 	endfunction

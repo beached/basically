@@ -1,4 +1,4 @@
-' EXPECT: error CACHE only applies to member variables: PRIVATE CACHE VAR
+' EXPECT: error cache only applies to member variables: private cache var
 class Numbers
 	private cache function Total( ) as Int64
 		return 0

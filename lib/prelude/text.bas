@@ -106,9 +106,9 @@ endclass
 ' The index of the first of size units, at or after start, that wanted is for,
 ' or -1
 unsafe function __FindUnit( from as Handle, size as Int64, wanted, start as Int64 ) as Int64
-	Pre( size >= 0 )
-	Pre( start >= 0, "start {} out of range for size {}", start, size )
-	Post( Result = -1 or ( Result >= start and Result < size ) )
+	pre( size >= 0 )
+	pre( start >= 0, "start {} out of range for size {}", start, size )
+	post( Result = -1 or ( Result >= start and Result < size ) )
 	var i = start
 	if size < 16 then
 		while i < size
@@ -148,9 +148,9 @@ endfunction
 ' The index of the first place, at or after start, where size units have the
 ' count units of text, or -1
 unsafe function __FindText( from as Handle, size as Int64, text as Handle, count as Int64, start as Int64 ) as Int64
-	Pre( size >= 0 and count >= 0 )
-	Pre( start >= 0, "start {} out of range for size {}", start, size )
-	Post( Result = -1 or ( Result >= start and Result <= size - count ) )
+	pre( size >= 0 and count >= 0 )
+	pre( start >= 0, "start {} out of range for size {}", start, size )
+	post( Result = -1 or ( Result >= start and Result <= size - count ) )
 	if start > size or count > size - start then
 		return -1
 	endif
@@ -239,7 +239,7 @@ namespace std
 
 		' The string must hold exactly one Char
 		function Char( readonly text as String )
-			Pre( text.size( ) = 1, "text is not exactly one Char" )
+			pre( text.size( ) = 1, "text is not exactly one Char" )
 			var points = text.code_points( )
 			first = points[0]
 			points.remove( 0 )
@@ -369,10 +369,131 @@ function __CountChars( readonly units as Char8[] ) as Int64
 	return count
 endfunction
 
+' Whether the units are all ASCII, without "\r", which is what most text is.
+' It looks at them in a few loads that overlap, and at short text, which most
+' is, without a loop
+unsafe function __IsPlainAscii( readonly units as Char8[] ) as Boolean
+	var count = units.size( )
+	if count >= 16 then
+		if count > 32 then
+			var i = 0
+			while i < count - 32
+				if not __IsPlainBlock( std.simd.UInt8x32( units, i ) ) then
+					return false
+				endif
+				i = i + 32
+			wend
+			return __IsPlainBlock( std.simd.UInt8x32( units, count - 32 ) )
+		endif
+		readonly var first = std.simd.UInt8x16( units, 0 )
+		readonly var last = std.simd.UInt8x16( units, count - 16 )
+		return not std.simd.any( ( first > std.simd.UInt8x16( 127u8 ) ) or ( first = std.simd.UInt8x16( 13u8 ) ) or ( last > std.simd.UInt8x16( 127u8 ) ) or ( last = std.simd.UInt8x16( 13u8 ) ) )
+	endif
+	var from = std.sys.handle_of( units )
+	if count >= 8 then
+		return __IsPlainWord( std.sys.view( UInt64, from, 1 )[0] ) and __IsPlainWord( std.sys.view( UInt64, std.sys.offset( from, count - 8 ), 1 )[0] )
+	elseif count >= 4 then
+		readonly var low = std.sys.view( UInt32, from, 1 )[0] as UInt64
+		readonly var high = std.sys.view( UInt32, std.sys.offset( from, count - 4 ), 1 )[0] as UInt64
+		return __IsPlainWord( low | ( high << 32 ) )
+	endif
+	for n = 0 to count
+		var unit = units[n] as UInt8
+		if unit > 127u8 or unit = 13u8 then
+			return false
+		endif
+	next
+	return true
+endfunction
+
+function __IsPlainBlock( block as std.simd.UInt8x32 ) as Boolean
+	return not std.simd.any( ( block > std.simd.UInt8x32( 127u8 ) ) or ( block = std.simd.UInt8x32( 13u8 ) ) )
+endfunction
+
+' Whether the 8 units of a word are ASCII without "\r"
+function __IsPlainWord( word as UInt64 ) as Boolean
+	' 0 where a unit is "\r", which the subtraction borrows into the top bit of
+	readonly var other = word ^ &H0D0D0D0D0D0D0D0Du64
+	readonly var returns = other.sub_wrapped( &H0101010101010101u64 ) & ( !other )
+	return ( ( word | returns ) & &H8080808080808080u64 ) = 0u64
+endfunction
+
 ' What a String's text_state is for the units: 0 when they are all ASCII, without
 ' "\r\n", so that each is a Char, and otherwise 3.  -1 when they are not valid
 ' UTF-8
 function __UnitsState( readonly units as Char8[] ) as Int64
+	if __IsPlainAscii( units ) then
+		return 0
+	endif
+	' Checking by block needs instructions that look up 16 bytes at once to be
+	' quicker, and a few units are quicker one at a time anyway
+	if std.target.has( "ssse3" ) or std.target.arch = "aarch64" then
+		if units.size( ) >= 16 then
+			return __UnitsStateByBlock( units )
+		endif
+	endif
+	return __UnitsStateByChar( units )
+endfunction
+
+' What is wrong with the UTF-8 of a block, which before came before: a lane
+' that is not 0 for each mistake.  This is the check of Keiser and Lemire,
+' "Validating UTF-8 In Less Than One Instruction Per Byte".  Each table gives the
+' mistakes that 4 bits of a pair of units allow, and a mistake is one that all
+' three allow
+function __Utf8Errors( before as std.simd.UInt8x32, block as std.simd.UInt8x32 ) as std.simd.UInt8x32
+	' The units 1, 2 and 3 before each of the block
+	readonly var back1 = std.simd.shuffle( before, block, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62 )
+	readonly var back2 = std.simd.shuffle( before, block, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61 )
+	readonly var back3 = std.simd.shuffle( before, block, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60 )
+	' The high and low half of the first of a pair, and the high half of the second
+	readonly var first_high = std.simd.UInt8x16( &H02u8, &H02u8, &H02u8, &H02u8, &H02u8, &H02u8, &H02u8, &H02u8, &H80u8, &H80u8, &H80u8, &H80u8, &H21u8, &H01u8, &H15u8, &H49u8 )
+	readonly var first_low = std.simd.UInt8x16( &HE7u8, &HA3u8, &H83u8, &H83u8, &H8Bu8, &HCBu8, &HCBu8, &HCBu8, &HCBu8, &HCBu8, &HCBu8, &HCBu8, &HCBu8, &HDBu8, &HCBu8, &HCBu8 )
+	readonly var second_high = std.simd.UInt8x16( &H01u8, &H01u8, &H01u8, &H01u8, &H01u8, &H01u8, &H01u8, &H01u8, &HE6u8, &HAEu8, &HBAu8, &HBAu8, &H01u8, &H01u8, &H01u8, &H01u8 )
+	readonly var pairs = std.simd.lookup16( first_high, back1 >> std.simd.UInt8x32( 4u8 ) ) & std.simd.lookup16( first_low, back1 & std.simd.UInt8x32( 15u8 ) ) & std.simd.lookup16( second_high, block >> std.simd.UInt8x32( 4u8 ) )
+	' 128 where a unit has to be the third or fourth of a code point, which is
+	' where pairs has two continuations
+	readonly var later = ( back2.sub_saturated( 96u8 ) | back3.sub_saturated( 112u8 ) ) & std.simd.UInt8x32( 128u8 )
+	return later ^ pairs
+endfunction
+
+function __UnitsStateByBlock( readonly units as Char8[] ) as Int64
+	var state = 0
+	var offset = 0
+	' Zeros come before the first block, which end no code point
+	var before = std.simd.UInt8x32( 0u8 )
+	var errors = std.simd.UInt8x32( 0u8 )
+	' Not 0 when the last block ends part way through a code point
+	var incomplete = std.simd.UInt8x32( 0u8 )
+	var after_return = 0u64
+	readonly var last_may_be = std.simd.UInt8x32( 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 239u8, 223u8, 191u8 )
+	while offset < units.size( )
+		' What is past the end is zeros, which end no code point
+		readonly var block = std.simd.load_partial( std.simd.UInt8x32, units, offset, std.math.min( 32, units.size( ) - offset ) )
+		if std.simd.is_zero( block & std.simd.UInt8x32( 128u8 ) ) then
+			errors = errors | incomplete
+			incomplete = std.simd.UInt8x32( 0u8 )
+		else
+			state = 3
+			errors = errors | __Utf8Errors( before, block )
+			incomplete = block.sub_saturated( last_may_be )
+		endif
+		' "\r\n" is one Char
+		readonly var returns = std.simd.bits( block = std.simd.UInt8x32( 13u8 ) )
+		if ( ( ( returns << 1 ) | after_return ) & std.simd.bits( block = std.simd.UInt8x32( 10u8 ) ) ) <> 0u64 then
+			state = 3
+		endif
+		after_return = ( returns >> 31 ) & 1u64
+		before = block
+		offset += 32
+	wend
+	if not std.simd.is_zero( errors | incomplete ) then
+		return -1
+	endif
+	return state
+endfunction
+
+' __UnitsState one Char at a time, for a CPU where checking by block is slow
+function __UnitsStateByChar( readonly units as Char8[] ) as Int64
 	var state = 0
 	var offset = 0
 	var previous = 0u8
@@ -412,6 +533,11 @@ function __UnitsState( readonly units as Char8[] ) as Int64
 	return state
 endfunction
 
+' Whether bytes that are lent are valid UTF-8, without making a String of them
+unsafe function __IsValidUtf8( readonly bytes as View( of Byte[] ) ) as Boolean
+	return __UnitsState( std.sys.view( Char8, bytes.__Data( ), bytes.size( ) ) ) >= 0
+endfunction
+
 ' Whether the units are all ASCII, without "\r\n", so that each is a Char.  Units
 ' that are not valid UTF-8 are a precondition violation
 function __CheckUnits( readonly units as Char8[] ) as Boolean
@@ -425,6 +551,9 @@ endfunction
 ' __UnitsState for units that are promised to be valid UTF-8, so that only
 ' whether they are ASCII without "\r\n" has to be found, which is 0 or 3
 function __TrustedState( readonly units as Char8[] ) as Int64
+	if __IsPlainAscii( units ) then
+		return 0
+	endif
 	var offset = 0
 	var previous = 0u8
 	while offset < units.size( )
@@ -479,7 +608,7 @@ endfunction
 
 ' Writes all of the units to a file, which is 1 for standard output, and for
 ' __WriteAllLine then a new line.  One write can take only some of them, such as
-' to a pipe, so they write until it is all gone.  FALSE when a write fails.
+' to a pipe, so they write until it is all gone.  false when a write fails.
 ' Every print ends in one of these two
 declare function __WriteAll intrinsic "write_units" ( file as Int32, units as Char8[] ) as Boolean
 declare function __WriteAllLine intrinsic "write_line" ( file as Int32, units as Char8[] ) as Boolean
@@ -688,6 +817,13 @@ namespace std
 			return true
 		endfunction
 
+		' Takes the text of bytes that are lent, such as a piece of what is being
+		' read, which the caller has checked to be UTF-8
+		unsafe function __SetValidView( readonly bytes as View( of Byte[] ) )
+			var units = std.sys.view( Char8, bytes.__Data( ), bytes.size( ) )
+			set_units( units, __TrustedState( units ) )
+		endfunction
+
 		' For a new String.  Every UInt64 has at most 20 digits, which fit in it
 		private unsafe function set_decimal( magnitude as UInt64, sign as Int64 )
 			' The digits come out last first, so they are counted before
@@ -869,7 +1005,7 @@ namespace std
 
 		' std.numeric.from_chars for a String, where start and the count are in Chars
 		unsafe function __FromChars( value mutable, start as Int64, base as Int64 = 10 ) as std.numeric.ParseResult
-			Pre( start >= 0 and start <= size( ), "start {} out of range for size {}", start, size( ) )
+			pre( start >= 0 and start <= size( ), "start {} out of range for size {}", start, size( ) )
 			if text_state( ) = 0 then
 				return std.numeric.__FromUnits( std.sys.view( Char8, first_unit( ), unit_count( ) ), value, start, base )
 			endif
@@ -890,7 +1026,7 @@ namespace std
 		' ASCII, it is given the units from start up to the first Char that is more
 		' than one
 		unsafe function __FromCharsHook( value mutable, start as Int64, readonly ...args ) as std.numeric.ParseResult
-			Pre( start >= 0 and start <= size( ), "start {} out of range for size {}", start, size( ) )
+			pre( start >= 0 and start <= size( ), "start {} out of range for size {}", start, size( ) )
 			if text_state( ) = 0 then
 				return value.from_chars( std.sys.view( Char8, first_unit( ), unit_count( ) ), start, ...args )
 			endif
@@ -1115,7 +1251,7 @@ namespace std
 			std.sys.store( std.sys.offset( std.sys.handle_of( store.bytes ), 23 ), last as UInt8 )
 		endfunction
 
-		' Writes the text and a new line to a file, without copying it.  Gives FALSE
+		' Writes the text and a new line to a file, without copying it.  Gives false
 		' when it fails
 		unsafe function __WriteLine( file as Int32 ) as Boolean
 			return __WriteAllLine( file, std.sys.view( Char8, first_unit( ), unit_count( ) ) )
@@ -1126,7 +1262,7 @@ namespace std
 			return __WriteAll( file, std.sys.view( Char8, first_unit( ), unit_count( ) ) )
 		endfunction
 
-		' Writes the units to a C FILE *.  Gives FALSE when it fails
+		' Writes the units to a C FILE *.  Gives false when it fails
 		unsafe function __WriteTo( file as Handle ) as Boolean
 			var count = unit_count( ) as UInt64
 			return count = 0 or __FWriteUnits( std.sys.view( Char8, first_unit( ), unit_count( ) ), 1, count, file ) = count
@@ -1294,22 +1430,22 @@ namespace std
 		endfunction
 
 		operator []( index as Int64 ) as Byte
-			Pre( index >= 0 and index < __count, "CStringView index out of range" )
+			pre( index >= 0 and index < __count, "CStringView index out of range" )
 			return __ViewAt( self, index )
 		endoperator
 
 		function front( ) as Byte
-			Pre( __count > 0, "CStringView is empty" )
+			pre( __count > 0, "CStringView is empty" )
 			return self[0]
 		endfunction
 
 		function back( ) as Byte
-			Pre( __count > 0, "CStringView is empty" )
+			pre( __count > 0, "CStringView is empty" )
 			return self[__count - 1]
 		endfunction
 
 		unsafe function remove_prefix( n as Int64 )
-			Pre( n >= 0, "CStringView remove_prefix count is negative" )
+			pre( n >= 0, "CStringView remove_prefix count is negative" )
 			if is_null( ) then
 				return
 			endif
@@ -1319,7 +1455,7 @@ namespace std
 		endfunction
 
 		unsafe function pop_front( ) as Byte
-			Pre( __count > 0, "CStringView is empty" )
+			pre( __count > 0, "CStringView is empty" )
 			var b = self[0]
 			__target = std.sys.offset( __target, 1 )
 			__count = __count - 1
@@ -1408,7 +1544,7 @@ namespace std
 		endfunction
 
 		unsafe function CString( readonly v as CStringView )
-			Pre( not v.is_null( ), "CString cannot be constructed from a null CStringView" )
+			pre( not v.is_null( ), "CString cannot be constructed from a null CStringView" )
 			var count = v.size( )
 			if count > 0 then
 				bytes.resize( count + 1 )
@@ -1439,17 +1575,17 @@ namespace std
 		endfunction
 
 		operator []( index as Int64 ) as Byte
-			Pre( index >= 0 and index < size( ), "CString index out of range" )
+			pre( index >= 0 and index < size( ), "CString index out of range" )
 			return bytes[index]
 		endoperator
 
 		function front( ) as Byte
-			Pre( size( ) > 0, "CString is empty" )
+			pre( size( ) > 0, "CString is empty" )
 			return bytes[0]
 		endfunction
 
 		function back( ) as Byte
-			Pre( size( ) > 0, "CString is empty" )
+			pre( size( ) > 0, "CString is empty" )
 			return bytes[size( ) - 1]
 		endfunction
 

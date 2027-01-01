@@ -1,4 +1,4 @@
-' EXPECT: error An IMPORT has to be before everything else
+' EXPECT: error An import has to be before everything else
 const a = 1
 import maths
 

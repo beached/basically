@@ -189,7 +189,7 @@ endnamespace
 
 ' Not the one that the WHERE of pick.Doubler names
 function is_whole( _ as Type const ) as Boolean
-	return False
+	return false
 endfunction
 
 customize pick.Doubler( of Int64 )
@@ -198,7 +198,7 @@ customize pick.Doubler( of Int64 )
 	endfunction
 
 	' A WHERE that the block adds
-	function same( v as Int64 ) as Int64 where is_whole( Int64 ) or True
+	function same( v as Int64 ) as Int64 where is_whole( Int64 ) or true
 		return v
 	endfunction
 endcustomize

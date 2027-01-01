@@ -1,4 +1,4 @@
-' EXPECT: error DECLARE FUNCTION gettimeofday: the parameter time is a TimeVal, which cannot be passed to a LIB function.  CLASS TimeVal needs LAYOUT C to have the memory of a C struct
+' EXPECT: error declare function gettimeofday: the parameter time is a TimeVal, which cannot be passed to a lib function.  class TimeVal needs layout c to have the memory of a C struct
 class TimeVal
 	var seconds = 0
 	var microseconds = 0

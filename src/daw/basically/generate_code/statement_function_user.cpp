@@ -186,8 +186,8 @@ namespace daw::basically::ast {
 			           ( last != entry and llvm::pred_empty( last ) ) ) {
 				b.CreateUnreachable( );
 			} else {
-				impl::do_error( "FUNCTION " + name +
-				                " can reach its end without a RETURN" );
+				impl::do_error( "function " + name +
+				                " can reach its end without a return" );
 			}
 		}
 		state.restore_contract_old( saved_old );

@@ -1,4 +1,4 @@
-' EXPECT: error READONLY VAR p cannot be mutated
+' EXPECT: error readonly var p cannot be mutated
 class Point
 	var x = 0
 	function move( dx as Int64 )

@@ -1,4 +1,4 @@
-' EXPECT: error An Any can only be thrown again with THROW, tested with IS, or be the value of a SWITCH whose CASEs are types
+' EXPECT: error An Any can only be thrown again with throw, tested with is, or be the value of a switch whose CASEs are types
 function Main( args as String[] ) as Int32
 	try
 		throw 1

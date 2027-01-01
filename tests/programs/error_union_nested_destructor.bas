@@ -1,4 +1,4 @@
-' EXPECT: error the member variable wrapper is a Wrapper.  The member variables of a LAYOUT UNION
+' EXPECT: error the member variable wrapper is a Wrapper.  The member variables of a layout union
 ' The destructor of what Wrapper holds would run on whatever the union holds
 class Inner layout c
 	var x as Int64

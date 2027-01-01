@@ -1,5 +1,5 @@
 ' PROVIDES: std.json.Mapping, std.json.to_json, std.json.write, std.json.auto
-' PROVIDES: std.json.from_json
+' PROVIDES: std.json.from_json, std.json.from_json_simd
 ' PROVIDES: std.json.name, std.json.use, std.json.ignored, std.json.write_null
 ' PROVIDES: std.json.reflect, std.json.reflect_all, std.json.default_value
 ' PROVIDES: std.json.enum_string, std.json.enum_string_or_number, std.json.as_value, std.json.map
@@ -76,7 +76,7 @@ namespace std.json
 
 		' With a number of digits
 		operator ()( digits as Int64 ) as std.json.__Format
-			Pre( digits >= 0 and digits <= 1000, "the digits of a number are from 0 to 1000" )
+			pre( digits >= 0 and digits <= 1000, "the digits of a number are from 0 to 1000" )
 			return std.json.__Format( format, digits )
 		endoperator
 	endclass
@@ -103,11 +103,11 @@ namespace std.json
 			foreach a in std.refl.annotations( m )
 				alias A = std.refl.typeof( a )
 				when std.json.__is_number_option( A ) then
-					return True
+					return true
 				endwhen
 			next
 		next
-		return False
+		return false
 	endfunction
 
 	function __any_item_option( M as Type const ) as Boolean
@@ -115,11 +115,11 @@ namespace std.json
 			foreach a in std.refl.annotations( item )
 				alias A = std.refl.typeof( a )
 				when std.json.__is_number_option( A ) then
-					return True
+					return true
 				endwhen
 			next
 		next
-		return False
+		return false
 	endfunction
 
 	function __member_has_option( T as Type const, name as String ) as Boolean
@@ -128,12 +128,12 @@ namespace std.json
 				foreach a in std.refl.annotations( m )
 					alias A = std.refl.typeof( a )
 					when std.json.__is_number_option( A ) then
-						return True
+						return true
 					endwhen
 				next
 			endif
 		next
-		return False
+		return false
 	endfunction
 
 	function __item_has_option( M as Type const, name as String ) as Boolean
@@ -142,12 +142,12 @@ namespace std.json
 				foreach a in std.refl.annotations( item )
 					alias A = std.refl.typeof( a )
 					when std.json.__is_number_option( A ) then
-						return True
+						return true
 					endwhen
 				next
 			endif
 		next
-		return False
+		return false
 	endfunction
 
 	function __add_option( number as std.json.maps.Number mutable, option )
@@ -214,25 +214,25 @@ namespace std.json
 		if for_floats > 0 and not std.json.__reaches( V, std.json.maps.__Floats ) then
 			std.compile_error( "std.json: a member of " + std.refl.typename( T ) + " has an option for floats, and its " + std.refl.typename( V ) + " holds none" )
 		endif
-		return True
+		return true
 	endfunction
 
 	' Whether an annotation of T's block, for a type with a value mapping, can
 	' be given number options, as std.BigInt's can
 	function __takes_number_options( T as Type const ) as Boolean
 		when __is_integer( T ) or __is_float( T ) then
-			return True
+			return true
 		elsewhen std.refl.is_customized( std.json.Mapping( of T ) ) then
 			alias M = std.json.Mapping( of T )
 			foreach a in std.refl.annotations( M )
 				alias A = std.refl.typeof( a )
 				when std.refl.has_member( A, "with_number_options" ) then
-					return True
+					return true
 				endwhen
 			next
-			return False
+			return false
 		else
-			return False
+			return false
 		endwhen
 	endfunction
 
@@ -241,7 +241,7 @@ namespace std.json
 	function __is_quoted_number( readonly text as String ) as Boolean
 		var bytes = std.as_bytes( text )
 		if bytes.size( ) = 0 then
-			return False
+			return false
 		endif
 		var first = bytes[0] as UInt8
 		var last = bytes[bytes.size( ) - 1] as UInt8
@@ -352,9 +352,9 @@ namespace std.json
 	const number_or_quoted = std.json.__Quoting( std.json.__Quoted.maybe )
 	' NaN and the infinities as the strings "NaN", "Infinity" and "-Infinity".
 	' "Inf" and "-Inf" are read too
-	const allow_nan = std.json.__AllowNonFinite( True, False )
-	const allow_infinity = std.json.__AllowNonFinite( False, True )
-	const allow_non_finite = std.json.__AllowNonFinite( True, True )
+	const allow_nan = std.json.__AllowNonFinite( true, false )
+	const allow_infinity = std.json.__AllowNonFinite( false, true )
+	const allow_non_finite = std.json.__AllowNonFinite( true, true )
 	' A float with an exponent, or without one, and with a number of digits after
 	' the point, as std.json.decimal( 2 )
 	const scientific = std.json.__Format( std.json.__FloatFormat.scientific )
@@ -382,12 +382,12 @@ namespace std.json
 
 	' Whether the write of the mapping A takes only where to write and the value
 	function __writes_alone( A as Type const ) as Boolean
-		var alone = False
+		var alone = false
 		foreach f in std.refl.member_functions( A )
 			if f.name = "write" then
 				foreach o in std.refl.overloads( f )
 					when std.refl.parameter_count( o ) = 2 then
-						alone = True
+						alone = true
 					endwhen
 				next
 			endif
@@ -398,7 +398,7 @@ namespace std.json
 	' Whether every mapping of the list L is for something in a T
 	function __check_call_reaches( T as Type const, L as Type const ) as Boolean
 		when L is std.json.__NoMapping then
-			return True
+			return true
 		else
 			var list as L
 			alias H = std.refl.typeof( list.head )
@@ -543,6 +543,18 @@ namespace std.json
 		endfunction )
 	endfunction
 
+	' The same as from_json( T, source ) with a SimdReader, which is quicker for
+	' text that has much space or much that T does not use.  Of a string, number or
+	' literal that is not used only the first byte is checked
+	function from_json_simd( T as Type const, readonly source ) as T
+		return std.Source( of std.refl.typeof( source ) )( ).read( source, function( bytes )
+			var reader = std.json.SimdReader( bytes )
+			var result = std.json.auto.parse( T, reader )
+			reader.finish( )
+			return result
+		endfunction )
+	endfunction
+
 	' The same, with the alternative mapping M wherever its type appears
 	function from_json( T as Type const, readonly source, M as Type const ) as T
 		const checked = std.json.__check_alternative( T, M )
@@ -639,7 +651,7 @@ namespace std.json
 				endif
 			next
 		endwhen
-		return False
+		return false
 	endfunction
 
 	' The item of constructor argument number n, or -1 when there are only n
@@ -659,26 +671,26 @@ namespace std.json
 	' Whether T( ...members ) takes what the lines name: every member, in order
 	function __lines_are_members( T as Type const, M as Type const ) as Boolean
 		if std.refl.member_line_count( M ) <> std.refl.all_member_count( T ) then
-			return False
+			return false
 		endif
 		foreach line in std.refl.member_lines( M )
 			foreach m in std.refl.all_members( T )
 				if m.index = line.index and m.name <> line.name then
-					return False
+					return false
 				endif
 			next
 		next
-		return True
+		return true
 	endfunction
 
 	' An ignored member that nothing gives the constructor
 	function __ignored_without_default( T as Type const, M as Type const ) as Boolean
 		for index = 0 to std.json.__item_count( T, M )
 			if not std.json.__is_argument( T, M, index ) then
-				return True
+				return true
 			endif
 		next
-		return False
+		return false
 	endfunction
 
 	' A default_value as the type of its member.  One that does not fit is a
@@ -701,18 +713,18 @@ namespace std.json
 	' Converts a default while compiling, when it is used to make a CONST
 	function __check_default( V as Type const, readonly value ) as Boolean
 		_ = std.json.__as_default( V, value )
-		return True
+		return true
 	endfunction
 
 	' Whether a value of T can hold one of Target.  seen has the names of the
 	' types already looked in, as a class can hold itself
 	function __holds( T as Type const, Target as Type const, seen as String[] mutable ) as Boolean
 		when T is Target then
-			return True
+			return true
 		elsewhen std.refl.is_customized( std.json.Mapping( of T ) ) then
 			return std.json.__holds_items( T, std.json.Mapping( of T ), Target, seen )
 		elsewhen T is String or T is Boolean or __is_integer( T ) or __is_float( T ) then
-			return False
+			return false
 		elsewhen std.json.__is_view( T ) then
 			alias E = std.refl.typeof( std.refl.value( T )[0] )
 			return std.json.__holds( E, Target, seen )
@@ -726,7 +738,7 @@ namespace std.json
 		elsewhen std.refl.is_variant( T ) then
 			foreach name in seen
 				if name = std.refl.typename( T ) then
-					return False
+					return false
 				endif
 			next
 			seen.append( std.refl.typename( T ) )
@@ -734,13 +746,13 @@ namespace std.json
 				when std.refl.has_payload( alt ) then
 					alias P = std.refl.typeof( alt )
 					if std.json.__holds( P, Target, seen ) then
-						return True
+						return true
 					endif
 				endwhen
 			next
-			return False
+			return false
 		else
-			return False
+			return false
 		endwhen
 	endfunction
 
@@ -748,7 +760,7 @@ namespace std.json
 	function __holds_items( T as Type const, M as Type const, Target as Type const, seen as String[] mutable ) as Boolean
 		foreach name in seen
 			if name = std.refl.typename( T ) then
-				return False
+				return false
 			endif
 		next
 		seen.append( std.refl.typename( T ) )
@@ -758,7 +770,7 @@ namespace std.json
 				return std.json.__holds( Item, Target, seen )
 			else
 				' The block does not say what the mapping holds
-				return True
+				return true
 			endwhen
 		endwhen
 		when std.json.__includes_members( T, M ) then
@@ -766,7 +778,7 @@ namespace std.json
 				when not std.refl.has_annotation( m, std.json.__Ignored ) and ( std.refl.has_annotation( T, std.json.__ReflectAll ) or not std.refl.is_private( m ) ) then
 					alias V = std.refl.typeof( m )
 					if std.json.__holds( V, Target, seen ) then
-						return True
+						return true
 					endif
 				endwhen
 			next
@@ -776,17 +788,17 @@ namespace std.json
 				when std.refl.is_member_line( item ) then
 					alias L = std.refl.typeof( item )
 					if std.json.__holds( L, Target, seen ) then
-						return True
+						return true
 					endif
 				elsewhen item.name <> "construct" then
 					alias R = std.refl.typeof( std.refl.member( std.refl.value( M ), item )( std.refl.value( T ) ) )
 					if std.json.__holds( R, Target, seen ) then
-						return True
+						return true
 					endif
 				endwhen
 			endwhen
 		next
-		return False
+		return false
 	endfunction
 
 	' What is written before the first member, or nothing for a single value
@@ -805,35 +817,35 @@ namespace std.json
 		if not std.json.__holds( T, Target, seen ) then
 			std.compile_error( "std.json: an alternative mapping for " + std.refl.typename( Target ) + " is used where " + std.refl.typename( T ) + " is, which cannot hold one" )
 		endif
-		return True
+		return true
 	endfunction
 
 	' Whether a value of T is an enum, or holds them as array elements or as the values of a map or a
 	' nullable value, which is as far as a member's enum_string reaches
 	function __has_enum( T as Type const ) as Boolean
 		when std.refl.is_enum( T ) then
-			return True
+			return true
 		elsewhen std.refl.is_instantiation_of( T, std.Tuple ) and not std.refl.is_customized( std.json.Mapping( of T ) ) then
 			foreach m in std.refl.all_members( T )
 				alias V = std.refl.typeof( m )
 				if std.json.__has_enum( V ) then
-					return True
+					return true
 				endif
 			next
-			return False
+			return false
 		elsewhen std.refl.is_customized( std.json.Mapping( of T ) ) then
 			alias M = std.json.Mapping( of T )
 			when std.json.__mapping_count( M ) = 0 then
-				return False
+				return false
 			elsewhen std.json.__has_values( M ) then
 				alias Item = M.Values
 				return std.json.__has_enum( Item )
 			else
 				' The block does not say what the mapping holds
-				return True
+				return true
 			endwhen
 		elsewhen T is String then
-			return False
+			return false
 		elsewhen std.json.__is_view( T ) then
 			alias E = std.refl.typeof( std.refl.value( T )[0] )
 			return std.json.__has_enum( E )
@@ -843,7 +855,7 @@ namespace std.json
 		elsewhen std.refl.is_valid( std.refl.rank( T ) ) then
 			return std.json.__has_enum( std.refl.elementtype( T ) )
 		else
-			return False
+			return false
 		endwhen
 	endfunction
 
@@ -856,7 +868,7 @@ namespace std.json
 		if not std.json.__has_enum( V ) then
 			std.compile_error( "std.json: a member of " + std.refl.typename( T ) + " has enum_string, and its " + std.refl.typename( V ) + " holds no enum" )
 		endif
-		return True
+		return true
 	endfunction
 
 	' Each enumerator of E has to have another text
@@ -876,7 +888,7 @@ namespace std.json
 				endif
 			next
 		next
-		return True
+		return true
 	endfunction
 
 	' Whether an annotation is a value mapping, which writes and reads a whole
@@ -933,7 +945,7 @@ namespace std.json
 		foreach item in std.refl.block_items( M )
 			std.compile_error( "std.json: a value mapping writes the whole of " + std.refl.typename( T ) + ", so " + item.name + " would not be used; make it private" )
 		next
-		return True
+		return true
 	endfunction
 
 	' The value mappings of one member, as a list that std.json.__NoMapping ends.
@@ -953,7 +965,7 @@ namespace std.json
 	' Whether the list L has a mapping of type A
 	function __is_listed( L as Type const, A as Type const ) as Boolean
 		when L is std.json.__NoMapping then
-			return False
+			return false
 		else
 			var list as L
 			alias H = std.refl.typeof( list.head )
@@ -982,7 +994,7 @@ namespace std.json
 		when std.json.__applying( T, L ) > 1 then
 			std.compile_error( "std.json: two annotations of a member are both for its " + std.refl.typename( T ) )
 		endwhen
-		return True
+		return true
 	endfunction
 
 	' The one of the list that is for a T
@@ -1010,7 +1022,7 @@ namespace std.json
 	function __is_next_member( T as Type const, name as String const, L as Type const, A as Type const ) as Boolean
 		when std.refl.can_evaluate( name ) then
 			when not std.json.__is_value_mapping( A ) or std.json.__is_listed( L, A ) then
-				return False
+				return false
 			else
 				foreach m in std.refl.all_members( T )
 					when m.name = name then
@@ -1018,16 +1030,16 @@ namespace std.json
 							alias B = std.refl.typeof( b )
 							when std.json.__is_value_mapping( B ) and not std.json.__is_listed( L, B ) then
 								if std.refl.typename( B ) < std.refl.typename( A ) then
-									return False
+									return false
 								endif
 							endwhen
 						next
 					endwhen
 				next
-				return True
+				return true
 			endwhen
 		else
-			return False
+			return false
 		endwhen
 	endfunction
 
@@ -1038,14 +1050,14 @@ namespace std.json
 					foreach b in std.refl.annotations( m )
 						alias B = std.refl.typeof( b )
 						when std.json.__is_value_mapping( B ) and not std.json.__is_listed( L, B ) then
-							return True
+							return true
 						endwhen
 					next
 				endwhen
 			next
-			return False
+			return false
 		else
-			return False
+			return false
 		endwhen
 	endfunction
 
@@ -1085,7 +1097,7 @@ namespace std.json
 	function __is_next_item( M as Type const, name as String const, L as Type const, A as Type const ) as Boolean
 		when std.refl.can_evaluate( name ) then
 			when not std.json.__is_value_mapping( A ) or std.json.__is_listed( L, A ) then
-				return False
+				return false
 			else
 				foreach m in std.refl.block_items( M )
 					when m.name = name then
@@ -1093,16 +1105,16 @@ namespace std.json
 							alias B = std.refl.typeof( b )
 							when std.json.__is_value_mapping( B ) and not std.json.__is_listed( L, B ) then
 								if std.refl.typename( B ) < std.refl.typename( A ) then
-									return False
+									return false
 								endif
 							endwhen
 						next
 					endwhen
 				next
-				return True
+				return true
 			endwhen
 		else
-			return False
+			return false
 		endwhen
 	endfunction
 
@@ -1113,14 +1125,14 @@ namespace std.json
 					foreach b in std.refl.annotations( m )
 						alias B = std.refl.typeof( b )
 						when std.json.__is_value_mapping( B ) and not std.json.__is_listed( L, B ) then
-							return True
+							return true
 						endwhen
 					next
 				endwhen
 			next
-			return False
+			return false
 		else
-			return False
+			return false
 		endwhen
 	endfunction
 
@@ -1161,7 +1173,7 @@ namespace std.json
 	' member's own type
 	function __applies( T as Type const, C as Type const ) as Boolean
 		when C is std.json.__NoMapping then
-			return False
+			return false
 		elsewhen std.refl.is_instantiation_of( C, std.json.__Mappings ) then
 			var list as C
 			alias H = std.refl.typeof( list.head )
@@ -1171,32 +1183,32 @@ namespace std.json
 			var mapping as C
 			return mapping.takes( T )
 		else
-			return True
+			return true
 		endwhen
 	endfunction
 
 	' Whether there is anything in a T that the value mapping C is for
 	function __reaches( T as Type const, C as Type const ) as Boolean
 		when std.json.__applies( T, C ) then
-			return True
+			return true
 		elsewhen std.refl.is_instantiation_of( T, std.Tuple ) and not std.refl.is_customized( std.json.Mapping( of T ) ) then
 			foreach m in std.refl.all_members( T )
 				alias V = std.refl.typeof( m )
 				if std.json.__reaches( V, C ) then
-					return True
+					return true
 				endif
 			next
-			return False
+			return false
 		elsewhen std.refl.is_customized( std.json.Mapping( of T ) ) then
 			alias M = std.json.Mapping( of T )
 			when std.json.__mapping_count( M ) <> 0 and std.json.__has_values( M ) then
 				alias Item = M.Values
 				return std.json.__reaches( Item, C )
 			else
-				return False
+				return false
 			endwhen
 		elsewhen T is String then
-			return False
+			return false
 		elsewhen std.json.__is_view( T ) then
 			alias E = std.refl.typeof( std.refl.value( T )[0] )
 			return std.json.__reaches( E, C )
@@ -1206,7 +1218,7 @@ namespace std.json
 		elsewhen std.refl.is_valid( std.refl.rank( T ) ) then
 			return std.json.__reaches( std.refl.elementtype( T ), C )
 		else
-			return False
+			return false
 		endwhen
 	endfunction
 
@@ -1223,10 +1235,10 @@ namespace std.json
 				alias E = std.refl.elementtype( T )
 				return E is Byte
 			else
-				return False
+				return false
 			endwhen
 		else
-			return False
+			return false
 		endwhen
 	endfunction
 
@@ -1234,11 +1246,11 @@ namespace std.json
 	' with two members and no others
 	function __is_pair( T as Type const ) as Boolean
 		when std.refl.is_instantiation_of( T, std.Entry ) then
-			return True
+			return true
 		elsewhen std.refl.is_class( T ) then
 			return std.refl.all_member_count( T ) = 2 and ( std.refl.is_instantiation_of( T, std.Tuple ) or std.refl.member_count( T ) = 2 )
 		else
-			return False
+			return false
 		endwhen
 	endfunction
 
@@ -1246,15 +1258,15 @@ namespace std.json
 	' or an array of pairs that can grow
 	function __is_associative( T as Type const ) as Boolean
 		when std.refl.is_instantiation_of( T, std.HashMap ) then
-			return True
+			return true
 		elsewhen std.refl.is_valid( std.refl.rank( T ) ) then
 			when std.refl.rank( T ) = 1 and not std.refl.is_fixed_array( T ) then
 				return std.json.__is_pair( std.refl.elementtype( T ) )
 			else
-				return False
+				return false
 			endwhen
 		else
-			return False
+			return false
 		endwhen
 	endfunction
 
@@ -1263,7 +1275,7 @@ namespace std.json
 		if not std.json.__reaches( V, C ) then
 			std.compile_error( "std.json: a member of " + std.refl.typename( T ) + " has the mapping " + std.refl.typename( C ) + ", which takes nothing in its " + std.refl.typename( V ) )
 		endif
-		return True
+		return true
 	endfunction
 
 	' Whether the member of T with this name has a use( of )
@@ -1273,12 +1285,12 @@ namespace std.json
 				foreach a in std.refl.annotations( m )
 					alias A = std.refl.typeof( a )
 					when std.refl.is_instantiation_of( A, std.json.use ) then
-						return True
+						return true
 					endwhen
 				next
 			endif
 		next
-		return False
+		return false
 	endfunction
 
 	' Whether any member of T, or line or function of the block M, picks a value
@@ -1289,11 +1301,11 @@ namespace std.json
 			foreach a in std.refl.annotations( m )
 				alias A = std.refl.typeof( a )
 				when std.json.__is_value_mapping( A ) then
-					return True
+					return true
 				endwhen
 			next
 		next
-		return False
+		return false
 	endfunction
 
 	function __any_item_mapping( M as Type const ) as Boolean
@@ -1301,11 +1313,11 @@ namespace std.json
 			foreach a in std.refl.annotations( item )
 				alias A = std.refl.typeof( a )
 				when std.json.__is_value_mapping( A ) then
-					return True
+					return true
 				endwhen
 			next
 		next
-		return False
+		return false
 	endfunction
 
 	' Whether the member of T with this name picks a value mapping
@@ -1315,12 +1327,12 @@ namespace std.json
 				foreach a in std.refl.annotations( m )
 					alias A = std.refl.typeof( a )
 					when std.json.__is_value_mapping( A ) then
-						return True
+						return true
 					endwhen
 				next
 			endif
 		next
-		return False
+		return false
 	endfunction
 
 	' The same for a line or function of the block M
@@ -1330,12 +1342,12 @@ namespace std.json
 				foreach a in std.refl.annotations( item )
 					alias A = std.refl.typeof( a )
 					when std.json.__is_value_mapping( A ) then
-						return True
+						return true
 					endwhen
 				next
 			endif
 		next
-		return False
+		return false
 	endfunction
 
 	' Whether T is written as one value, as its annotation or the block M's says
@@ -1421,7 +1433,7 @@ namespace std.json
 		if count <> 1 then
 			std.compile_error( "std.json: " + std.refl.typename( T ) + " is as_value, which needs exactly one member or function to write, and it has " + ( count as String ) )
 		endif
-		return True
+		return true
 	endfunction
 
 	' Stops the compile for a std.json annotation on the whole of S, where it
@@ -1436,7 +1448,7 @@ namespace std.json
 				std.compile_error( "std.json: " + std.refl.typename( S ) + " has an annotation that goes on a member" )
 			endwhen
 		next
-		return True
+		return true
 	endfunction
 
 	' A public field of a block is not in the JSON, and is most likely meant to
@@ -1446,13 +1458,13 @@ namespace std.json
 			when not std.refl.is_private( m ) then
 				foreach own in std.refl.all_members( T )
 					if own.name = m.name then
-						std.compile_error( "std.json: VAR " + m.name + " declares a new field on the block for " + std.refl.typename( T ) + ", and leaves the member " + m.name + " alone, so its annotations do nothing; to name the member, write MEMBER " + m.name )
+						std.compile_error( "std.json: var " + m.name + " declares a new field on the block for " + std.refl.typename( T ) + ", and leaves the member " + m.name + " alone, so its annotations do nothing; to name the member, write member " + m.name )
 					endif
 				next
 				std.compile_error( "std.json: the block for " + std.refl.typename( T ) + " has the public field " + m.name + ", which is not in the JSON; make it private" )
 			endwhen
 		next
-		return True
+		return true
 	endfunction
 
 	' Stops the compile for what would be silently wrong in the mapping of T, as
@@ -1660,7 +1672,7 @@ namespace std.json
 				endif
 			next
 		next
-		return True
+		return true
 	endfunction
 
 	' Whether an array takes more than one index
@@ -1668,7 +1680,7 @@ namespace std.json
 		when std.refl.is_valid( std.refl.rank( T ) ) then
 			return std.refl.rank( T ) > 1
 		else
-			return False
+			return false
 		endwhen
 	endfunction
 
@@ -1701,7 +1713,7 @@ namespace std.json
 		' 1 past where each starts, or 0 until it is found
 		var at as Int64[const N + 1]
 		' The } has been read
-		var done = False
+		var done = false
 		' Where the object begins
 		var start = 0
 	endclass
@@ -2090,7 +2102,7 @@ namespace std.json.maps
 					' The value is here, and there is no object to look through
 					const item = std.json.__value_item( T, M )
 					state.at[item] = state.start + 1
-					state.done = True
+					state.done = true
 				else
 					reader.begin_object( )
 				endwhen
@@ -2371,20 +2383,20 @@ namespace std.json.maps
 		private function __find_member( of R, S )( T as Type const, M as Type const, reader as R mutable, state as S mutable, wanted as Int64 ) as Int64
 			while not state.done
 				if not reader.has_member( ) then
-					state.done = True
+					state.done = true
 					break
 				endif
 				var start = reader.position( )
 				var index = __member_index( T, M, reader, wanted )
 				when std.refl.has_annotation( T, std.json.__Strict ) or std.refl.has_annotation( M, std.json.__Strict ) then
-					var is_tag = False
+					var is_tag = false
 					if index < 0 then
 						reader.seek( start )
 						var other = reader.read_key( )
 						const tags = std.json.__tags( T, M )
 						foreach tag in tags
 							if tag = other then
-								is_tag = True
+								is_tag = true
 							endif
 						next
 					endif
@@ -2509,10 +2521,10 @@ namespace std.json.maps
 				__write_sized( out, value )
 			elsewhen std.refl.is_valid( std.refl.rank( T ) ) then
 				out.open( "[" )
-				var first = True
+				var first = true
 				foreach v in value
 					out.separate( first )
-					first = False
+					first = false
 					write( out, v )
 				next
 				out.close( "]" )
@@ -2555,10 +2567,10 @@ namespace std.json.maps
 				__write_base64( out, value )
 			else
 				out.open( "[" )
-				var first = True
+				var first = true
 				for n = 0 to value.size( )
 					out.separate( first )
-					first = False
+					first = false
 					write( out, value[n] )
 				next
 				out.close( "]" )
@@ -2572,10 +2584,10 @@ namespace std.json.maps
 		' A std.Tuple is an array of its elements, in order
 		private function __write_tuple( of O )( out as O mutable, readonly value )
 			out.open( "[" )
-			var first = True
+			var first = true
 			foreach m in std.refl.all_members( std.refl.typeof( value ) )
 				out.separate( first )
-				first = False
+				first = false
 				write( out, std.refl.member( value, m ) )
 			next
 			out.close( "]" )
@@ -2654,7 +2666,7 @@ namespace std.json.maps
 			endwhen
 			const checked = std.json.__check_mapping( T, std.json.__NoBlock )
 			const bare = std.json.__is_as_value( T, std.json.__NoBlock )
-			var first = True
+			var first = true
 			__members( std.json.__NoBlock, out, first, value )
 			when not bare then
 				__end( out, first )
@@ -2699,16 +2711,16 @@ namespace std.json.maps
 									const tag_key = std.json.__escaped( a.tag )
 									const tag_head = "{\"" + tag_key + "\":"
 									const tag_rest = ",\"" + tag_key + "\":"
-									__member( out, first, tag_head, tag_rest, std.json.__tag_of( std.refl.member( value, m ) ), True, std.json.auto )
+									__member( out, first, tag_head, tag_rest, std.json.__tag_of( std.refl.member( value, m ) ), true, std.json.auto )
 								endwhen
 							next
 							__member( out, first, head, rest, std.refl.member( value, m ), std.refl.has_annotation( m, std.json.__WriteNull ), mapped )
 						else
-							var used = False
+							var used = false
 							foreach a in std.refl.annotations( m )
 								alias A = std.refl.typeof( a )
 								when std.refl.is_instantiation_of( A, std.json.use ) then
-									used = True
+									used = true
 									__member( out, first, head, rest, std.refl.member( value, m ), std.refl.has_annotation( m, std.json.__WriteNull ), std.json.maps.__Auto( of A.Alternative, std.json.__AsDeclared, std.json.__NoMapping, Call )( ) )
 								endwhen
 							next
@@ -2752,16 +2764,16 @@ namespace std.json.maps
 									const tag_key = std.json.__escaped( a.tag )
 									const tag_head = "{\"" + tag_key + "\":"
 									const tag_rest = ",\"" + tag_key + "\":"
-									__member( out, first, tag_head, tag_rest, std.json.__tag_of( std.refl.member( value, m ) ), True, std.json.auto )
+									__member( out, first, tag_head, tag_rest, std.json.__tag_of( std.refl.member( value, m ) ), true, std.json.auto )
 								endwhen
 							next
 							__member( out, first, head, rest, std.refl.member( value, m ), std.refl.has_annotation( m, std.json.__WriteNull ), mapped )
 						else
-							var used = False
+							var used = false
 							foreach a in std.refl.annotations( m )
 								alias A = std.refl.typeof( a )
 								when std.refl.is_instantiation_of( A, std.json.use ) then
-									used = True
+									used = true
 									__member( out, first, head, rest, std.refl.member( value, m ), std.refl.has_annotation( m, std.json.__WriteNull ), std.json.maps.__Auto( of A.Alternative, std.json.__AsDeclared, std.json.__NoMapping, Call )( ) )
 								endwhen
 							next
@@ -2806,7 +2818,7 @@ namespace std.json.maps
 			alias T = std.refl.typeof( value )
 			const checked = std.json.__check_mapping( T, M )
 			const bare = std.json.__is_as_value( T, M )
-			var first = True
+			var first = true
 			when std.json.__includes_members( T, M ) then
 				__members( M, out, first, value )
 			endwhen
@@ -2846,9 +2858,9 @@ namespace std.json.maps
 								const tag_head = "{\"" + tag_key + "\":"
 								const tag_rest = ",\"" + tag_key + "\":"
 								when std.refl.is_member_line( item ) then
-									__member( out, first, tag_head, tag_rest, std.json.__tag_of( std.refl.member( value, item ) ), True, std.json.auto )
+									__member( out, first, tag_head, tag_rest, std.json.__tag_of( std.refl.member( value, item ) ), true, std.json.auto )
 								else
-									__member( out, first, tag_head, tag_rest, std.json.__tag_of( std.refl.member( block, item )( value ) ), True, std.json.auto )
+									__member( out, first, tag_head, tag_rest, std.json.__tag_of( std.refl.member( block, item )( value ) ), true, std.json.auto )
 								endwhen
 							endwhen
 						next
@@ -2858,11 +2870,11 @@ namespace std.json.maps
 							__member( out, first, head, rest, std.refl.member( block, item )( value ), std.refl.has_annotation( item, std.json.__WriteNull ), mapped )
 						endwhen
 					else
-						var used = False
+						var used = false
 						foreach a in std.refl.annotations( item )
 							alias A = std.refl.typeof( a )
 							when std.refl.is_instantiation_of( A, std.json.use ) then
-								used = True
+								used = true
 								' A member line names a member, and a function makes its value
 								when std.refl.is_member_line( item ) then
 									__member( out, first, head, rest, std.refl.member( value, item ), std.refl.has_annotation( item, std.json.__WriteNull ), std.json.maps.__Auto( of A.Alternative, std.json.__AsDeclared, std.json.__NoMapping, Call )( ) )
@@ -2905,7 +2917,7 @@ namespace std.json.maps
 			endwhen
 			if first then
 				out.first_member( head )
-				first = False
+				first = false
 			else
 				out.member( rest )
 			endif
@@ -3151,10 +3163,10 @@ namespace std.json.maps
 		endfunction
 
 		function write( of O, C )( out as O mutable, readonly value, values as C )
-			var first = True
+			var first = true
 			foreach pair in value
 				out.begin_key( first )
-				first = False
+				first = false
 				foreach m in std.refl.all_members( std.refl.typeof( pair ) )
 					when m.index = 0 then
 						__write_key( out, std.refl.member( pair, m ) )
@@ -3329,10 +3341,10 @@ namespace std.json.maps
 
 		function write( of O, C )( out as O mutable, readonly value, values as C )
 			out.open( "[" )
-			var first = True
+			var first = true
 			foreach element in value
 				out.separate( first )
-				first = False
+				first = false
 				values.write( out, element )
 			next
 			out.close( "]" )
@@ -3377,10 +3389,10 @@ namespace std.json.maps
 
 		function write( of O, C )( out as O mutable, readonly value, values as C )
 			out.open( "[" )
-			var first = True
+			var first = true
 			foreach pair in value
 				out.separate( first )
-				first = False
+				first = false
 				foreach m in std.refl.all_members( std.refl.typeof( pair ) )
 					out.begin_key( m.index = 0 )
 					when m.index = 0 then
@@ -3451,10 +3463,10 @@ namespace std.json.maps
 
 		function write( of O, C )( out as O mutable, readonly value, values as C )
 			out.open( "[" )
-			var first = True
+			var first = true
 			foreach pair in value
 				out.separate( first )
-				first = False
+				first = false
 				out.open( "[" )
 				foreach m in std.refl.all_members( std.refl.typeof( pair ) )
 					out.separate( m.index = 0 )

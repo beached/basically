@@ -1,4 +1,4 @@
-' EXPECT: error ENUM Kind: the number of a has to be an integer constant
+' EXPECT: error enum Kind: the number of a has to be an integer constant
 
 enum Kind
 	a = 1.5

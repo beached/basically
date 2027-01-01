@@ -1,4 +1,4 @@
-' EXPECT: error needs std.task.__SendsResult( F ), which is FALSE
+' EXPECT: error needs std.task.__SendsResult( F ), which is false
 import std.task
 
 class Shared

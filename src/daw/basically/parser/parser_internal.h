@@ -238,32 +238,18 @@ namespace daw::basically::parser::detail {
 	// ****************************************************************
 	// Token helpers
 	// ****************************************************************
-	constexpr char to_upper_ascii( char c ) {
-		if( c >= 'a' and c <= 'z' ) {
-			return static_cast<char>( c - ( 'a' - 'A' ) );
-		}
-		return c;
-	}
-	[[nodiscard]] constexpr std::string to_upper_ascii( daw::string_view s ) {
-		auto result = std::string( s.data( ), s.size( ) );
-		for( auto &c : result ) {
-			c = to_upper_ascii( c );
-		}
-		return result;
-	}
-	/// An identifier token matching a contextual keyword, such as LENGTH in a
-	/// DECLARE, ignoring case
+	/// An identifier token matching a contextual keyword, such as length in a
+	/// declare
 	[[nodiscard]] constexpr bool is_word( LexValue const &v,
-	                                      daw::string_view upper_word ) {
-		return v.type == LexTypes::Identifier and
-		       to_upper_ascii( v.part ) == upper_word;
+	                                      daw::string_view word ) {
+		return v.type == LexTypes::Identifier and v.part == word;
 	}
 	/// Whether a WHEN starts here.  when is only a keyword on a line that ends
 	/// with THEN, so it can also be a name
 	[[nodiscard]] constexpr bool
 	is_when_start( lexer_range const &lex_parts,
-	               daw::string_view upper_word = "WHEN" ) {
-		if( lex_parts.empty( ) or not is_word( lex_parts[0], upper_word ) ) {
+	                                            daw::string_view word = "when" ) {
+		if( lex_parts.empty( ) or not is_word( lex_parts[0], word ) ) {
 			return false;
 		}
 		auto depth = 0;
@@ -350,16 +336,6 @@ namespace daw::basically::parser::detail {
 		}
 		return true;
 	}
-	/// The logical operators are keywords, so they are case insensitive
-	[[nodiscard]] constexpr std::string
-	canonical_operator_name( daw::string_view name ) {
-		auto upper = to_upper_ascii( name );
-		if( upper == "AND" or upper == "OR" or upper == "XOR" or upper == "NOT" or
-		    upper == "AND_NSS" or upper == "OR_NSS" ) {
-			return upper;
-		}
-		return std::string( name.data( ), name.size( ) );
-	}
 	/// Splits the front token in two after its first `length` characters.
 	/// The slot before the front token has already been consumed and is
 	/// reused
@@ -432,8 +408,7 @@ namespace daw::basically::parser::detail {
 			  operator_type::Infix,
 			  is_additive ? 4U : 3U );
 		}
-		if( auto op = state.find_op( canonical_operator_name( tok.part ), type );
-		    op ) {
+		if( auto op = state.find_op( tok.part, type ); op ) {
 			return op;
 		}
 		auto p = daw::string_view( tok.part );

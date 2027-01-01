@@ -84,7 +84,7 @@ namespace daw::basically::ast {
 				    bc ) {
 					if( auto const *op =
 					      ast::dyn_cast<ASTNodeExpressionOperatorCall>( bc );
-					    op and not op->left and op->identifier == "NOT" ) {
+					    op and not op->left and op->identifier == "not" ) {
 						if( auto const *dc = find_dispatch_call( op->right.get( ) ); dc ) {
 							state.emit_dispatch_loop( *dc, nullptr, true );
 							return nullptr;

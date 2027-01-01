@@ -1,4 +1,4 @@
-' EXPECT: error CLASS Counter: OPERATOR AS Int64 cannot change self
+' EXPECT: error class Counter: operator as Int64 cannot change self
 class Counter
 	var n = Int64( 0 )
 

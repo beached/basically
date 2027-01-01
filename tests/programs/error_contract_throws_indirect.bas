@@ -10,7 +10,7 @@ endfunction
 
 class Box
 	private var n = 0
-	Invariant( Check( ) )
+	invariant( Check( ) )
 endclass
 
 function Main( )

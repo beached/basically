@@ -1,4 +1,4 @@
-' EXPECT: error FOREACH over CLASS Bag needs FUNCTION size( ) AS Int64 and OPERATOR []( index AS Int64 )
+' EXPECT: error foreach over class Bag needs function size( ) as Int64 and operator []( index as Int64 )
 class Bag
 	operator []( index as Int64 ) as Int64
 		return index

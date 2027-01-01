@@ -1,4 +1,4 @@
-' EXPECT: error resize() adds default constructed elements, and CLASS Point has no constructor that takes no arguments
+' EXPECT: error resize() adds default constructed elements, and class Point has no constructor that takes no arguments
 class Point
 	var x = Int64( 0 )
 

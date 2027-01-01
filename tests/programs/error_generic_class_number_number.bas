@@ -1,4 +1,4 @@
-' EXPECT: error In FUNCTION Main: CLASS Fixed takes a type there, not a number
+' EXPECT: error In function Main: class Fixed takes a type there, not a number
 class Fixed( of T, N as Int64 const )
 	var items as T[const N]
 endclass

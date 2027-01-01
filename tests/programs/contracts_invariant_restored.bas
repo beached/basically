@@ -4,7 +4,7 @@
 ' A FINALLY can restore the Invariant, however the method is left
 class Counter
 	private var n = 0
-	Invariant( n >= 0, "bad counter {}", n )
+	invariant( n >= 0, "bad counter {}", n )
 
 	function by_return( )
 		try

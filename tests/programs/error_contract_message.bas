@@ -1,6 +1,6 @@
-' EXPECT: error Pre and Post message must be a string literal
+' EXPECT: error pre and post message must be a string literal
 function Bad( n as Int32 ) as Int32
-	Pre( n > 0, n )
+	pre( n > 0, n )
 	return n
 endfunction
 

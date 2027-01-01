@@ -1,4 +1,4 @@
-' EXPECT: error CONST P.b is PRIVATE to CLASS P
+' EXPECT: error const P.b is private to class P
 class P
 	const a = 1
 	private const b = 2

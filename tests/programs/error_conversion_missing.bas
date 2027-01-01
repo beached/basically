@@ -1,4 +1,4 @@
-' EXPECT: error There is no conversion from Point to Int64.  Declare OPERATOR AS Int64 in CLASS Point
+' EXPECT: error There is no conversion from Point to Int64.  Declare operator as Int64 in class Point
 class Point
 	var x = Int64( 0 )
 endclass

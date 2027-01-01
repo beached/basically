@@ -563,7 +563,7 @@ namespace daw::basically::compile {
 	  ast::ASTNodeStatementFunctionUser const &f,
 	  std::vector<llvm::Value *> const &arguments ) {
 		auto const &name = f.intrinsic;
-		auto const describe = std::format( "INTRINSIC \"{}\" of {}", name, f.name );
+		auto const describe = std::format( "intrinsic \"{}\" of {}", name, f.name );
 		auto const id = llvm::Intrinsic::lookupIntrinsicID( name );
 		if( id == llvm::Intrinsic::not_intrinsic ) {
 			impl::do_error( describe + " is not one of LLVM's intrinsics" );

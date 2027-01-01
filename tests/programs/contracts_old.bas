@@ -8,30 +8,30 @@ class PushBuffer
 	endfunction
 
 	function push( value as Int32 )
-		Post( size( ) = old( size( ) ) + 1 )
+		post( size( ) = old( size( ) ) + 1 )
 		items.append( value )
 	endfunction
 
 	operator []( index as Int64 ) as Int32
-		Pre( index >= 0 and index < size( ), "pushbuf index {} out of range for size {}", index, size( ) )
+		pre( index >= 0 and index < size( ), "pushbuf index {} out of range for size {}", index, size( ) )
 		return items[index]
 	endoperator
 endclass
 
 function Bump( x as Int64 mutable )
-	Post( x = old( x ) + 1 )
+	post( x = old( x ) + 1 )
 	x = x + 1
 endfunction
 
 function DoubleByValue( x as Int64 ) as Int64
-	Post( Result = old( x ) * 2 )
+	post( Result = old( x ) * 2 )
 	x = x * 2
 	return x
 endfunction
 
 function AppendTag( s as String mutable, suffix as String )
-	Pre( suffix <> "" )
-	Post( s <> old( s ) )
+	pre( suffix <> "" )
+	post( s <> old( s ) )
 	s = s + suffix
 endfunction
 
@@ -42,7 +42,7 @@ function PushAndRead( v as Int32 ) as Int32
 endfunction
 
 function ResizeAndRead( n as Int64 ) as Int64
-	Pre( n >= 8 )
+	pre( n >= 8 )
 	var bytes as Byte[]
 	bytes.resize( n )
 	std.write_as( 12345i64, bytes, 0 )

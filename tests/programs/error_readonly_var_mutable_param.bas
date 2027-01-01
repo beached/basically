@@ -1,4 +1,4 @@
-' EXPECT: error READONLY VAR x cannot be mutated
+' EXPECT: error readonly var x cannot be mutated
 function Bump( n as Int64 mutable )
 	n = n + 1
 endfunction

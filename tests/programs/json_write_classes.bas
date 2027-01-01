@@ -23,7 +23,7 @@ class Shape
 	@std.json.ignored var scratch = 7
 	var note as Optional( of String )
 	@std.json.write_null var parent as Optional( of Point )
-	var filled = True
+	var filled = true
 	var scale = 1.5
 	var grid as Int64[const 2]
 endclass

@@ -78,7 +78,7 @@ namespace daw::basically::ast {
 					clauses += ",";
 				}
 				clauses += std::format( R"({{"{}":{}}})",
-				                        c.post ? "Post" : "Pre",
+				                        c.post ? "post" : "pre",
 				                        ast::to_json( c.condition ) );
 			}
 			clauses += "]";

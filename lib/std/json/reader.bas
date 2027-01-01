@@ -1,4 +1,5 @@
-' PROVIDES: std.json.Reader, std.json.ParseError, std.json.ParseReason
+' PROVIDES: std.json.Reader, std.json.SimdReader, std.json.BasicReader
+' PROVIDES: std.json.ParseError, std.json.ParseReason
 ' Reading JSON from bytes that are all in memory
 namespace std.json
 	' Why text could not be read
@@ -45,11 +46,43 @@ namespace std.json
 
 	' Reads one value after another from a view of bytes, which it keeps.  Every
 	' read checks what it takes, so what is accepted is JSON
-	class Reader
+	' Where the next quote, \ or control character is at or after from, which are
+	' what a JSON string cannot hold as they are, or the size when there is none
+	function __next_special( readonly bytes as View( of Byte[] ), from as Int64 ) as Int64
+		var n = from
+		' 16 at a time while there is none.  32 and " and \
+		while n + 16 <= bytes.size( )
+			readonly var block = std.simd.UInt8x16( bytes, n )
+			if std.simd.any( ( block < std.simd.UInt8x16( 32u8 ) ) or ( block = std.simd.UInt8x16( 34u8 ) ) or ( block = std.simd.UInt8x16( 92u8 ) ) ) then
+				break
+			endif
+			n = n + 16
+		wend
+		while n < bytes.size( )
+			var unit = bytes[n] as UInt8
+			if unit < 32u8 or unit = 34u8 or unit = 92u8 then
+				return n
+			endif
+			n = n + 1
+		wend
+		return n
+	endfunction
+
+	' What skipping with an index expects of the next token
+	enum __Expects
+		value
+		first_value
+		name
+		first_name
+		comma_or_close
+	endenum
+
+	class BasicReader( of Index )
+		private var index as Index
 		private var input as View( of Byte[] )
 		private var pos = 0
 		' An array or object was just begun, so no , comes before what is in it
-		private var opened = False
+		private var opened = false
 		' How many arrays and objects are open
 		private var depth = 0
 
@@ -57,8 +90,33 @@ namespace std.json
 		' its own type from using up the stack
 		const max_depth = 512
 
-		function Reader( bytes as View( of Byte[] ) )
+		function BasicReader( bytes as View( of Byte[] ) )
 			input = bytes
+			' All of it is checked here, at once, so that no string has to be.
+			' Outside a string there is only ASCII in JSON
+			if not __IsValidUtf8( bytes ) then
+				refuse_utf8( )
+			endif
+		endfunction
+
+		' Throws at the first code point that is not UTF-8
+		private cold function refuse_utf8( )
+			while pos < input.size( )
+				var lead = input[pos] as UInt8
+				var length = 1
+				if lead >= 240u8 then
+					length = 4
+				elseif lead >= 224u8 then
+					length = 3
+				elseif lead >= 192u8 then
+					length = 2
+				endif
+				if pos + length > input.size( ) or not __IsValidUtf8( input.view( pos, length ) ) then
+					break
+				endif
+				pos = pos + length
+			wend
+			throw error( std.json.ParseReason.invalid_string, "The text is not valid UTF-8" )
 		endfunction
 
 		' The kind of the next value, which is not read
@@ -88,10 +146,10 @@ namespace std.json
 		function read_boolean( ) as Boolean
 			if next_unit( ) = std.json.__ascii.lower_t then
 				literal( "true" )
-				return True
+				return true
 			endif
 			literal( "false" )
-			return False
+			return false
 		endfunction
 
 		' A number as an integer or a float type.  An integer has no fraction or
@@ -195,31 +253,33 @@ namespace std.json
 			if next_unit( ) <> std.json.__ascii.quote then
 				throw error( std.json.ParseReason.unexpected_token, "Expected a string" )
 			endif
-			var first = pos
 			pos = pos + 1
 			var text = Byte[0]
 			var start = pos
-			while True
+			while true
+				pos = std.json.__next_special( input, pos )
 				var unit = current( )
 				if unit = std.json.__ascii.quote then
 					break
 				elseif unit < std.json.__ascii.space then
 					throw error( std.json.ParseReason.invalid_string, "A control character has to be escaped" )
-				elseif unit = std.json.__ascii.backslash then
-					__AppendBytes( text, input.view( start, pos - start ) )
-					escape( text )
-					start = pos
-				else
-					pos = pos + 1
 				endif
+				__AppendBytes( text, input.view( start, pos - start ) )
+				append_code( text, escape( ) )
+				start = pos
 			wend
-			__AppendBytes( text, input.view( start, pos - start ) )
-			pos = pos + 1
-			var result = std.try_decode_utf8( text )
-			if not result.has_value( ) then
-				throw error_at( first, std.json.ParseReason.invalid_string, "The string is not valid UTF-8" )
+			' What is between the quotes and escapes is whole code points, and so is
+			' what an escape gives, so it is all UTF-8
+			var result = ""
+			if text.is_empty( ) then
+				' With no escapes, it is what is in the input
+				result.__SetValidView( input.view( start, pos - start ) )
+			else
+				__AppendBytes( text, input.view( start, pos - start ) )
+				result = String( text, std.optimization.promise_valid_data )
 			endif
-			return result.value( )
+			pos = pos + 1
+			return result
 		endfunction
 
 		' The [ of an array, whose elements has_element then asks for
@@ -255,23 +315,23 @@ namespace std.json
 		' Otherwise it takes nothing, and read_key says what the key is
 		function match_key( readonly name as String ) as Boolean
 			if next_unit( ) <> std.json.__ascii.quote then
-				return False
+				return false
 			endif
 			var bytes = std.as_bytes( name )
 			var end = pos + 1 + bytes.size( )
 			if end >= input.size( ) or ( input[end] as UInt8 ) <> std.json.__ascii.quote then
-				return False
+				return false
 			endif
 			for n = 0 to bytes.size( )
 				var unit = bytes[n] as UInt8
 				' These can only be in a key as escapes
 				if unit < std.json.__ascii.space or unit = std.json.__ascii.quote or unit = std.json.__ascii.backslash or ( input[pos + 1 + n] as UInt8 ) <> unit then
-					return False
+					return false
 				endif
 			next
 			pos = end + 1
 			colon( )
-			return True
+			return true
 		endfunction
 
 		' Where the next value starts, to go back to with seek
@@ -287,9 +347,101 @@ namespace std.json
 
 		' Passes over the next value, of any kind, checking all of it
 		function skip( )
+			when Index is std.json.__NoIndex then
+				skip_checked( )
+			else
+				skip_by_index( )
+			endwhen
+		endfunction
+
+		' Goes from token to token.  The brackets, commas, colons and names are
+		' checked, and of each other value only its first byte
+		private function skip_by_index( )
+			' A bit for each array and object that is open, set for an object
+			var objects as UInt64[const 8]
+			var open = 0
+			var in_object = false
+			var expects = std.json.__Expects.value
+			var unit = next_unit( )
+			while true
+				var is_close = unit = std.json.__ascii.close_bracket or unit = std.json.__ascii.close_brace
+				var closes = is_close and in_object = ( unit = std.json.__ascii.close_brace )
+				var completed = false
+				switch expects
+					case std.json.__Expects.name, std.json.__Expects.first_name
+						if closes and expects = std.json.__Expects.first_name then
+							open = open - 1
+							completed = true
+						else
+							if unit <> std.json.__ascii.quote then
+								throw error( std.json.ParseReason.unexpected_token, "Expected a string" )
+							endif
+							pos = index.next_after( input, pos )
+							if current( ) <> std.json.__ascii.colon then
+								throw error( std.json.ParseReason.unexpected_token, "Expected :" )
+							endif
+							expects = std.json.__Expects.value
+						endif
+					case std.json.__Expects.value, std.json.__Expects.first_value
+						if closes and expects = std.json.__Expects.first_value then
+							open = open - 1
+							completed = true
+						elseif unit = std.json.__ascii.open_bracket or unit = std.json.__ascii.open_brace then
+							if depth + open = max_depth then
+								throw error( std.json.ParseReason.too_deep, "Arrays and objects are too deep" )
+							endif
+							in_object = unit = std.json.__ascii.open_brace
+							var bit = 1u64 << ( open % 64 )
+							if in_object then
+								objects[open / 64] = objects[open / 64] | bit
+								expects = std.json.__Expects.first_name
+							else
+								objects[open / 64] = objects[open / 64] & ( !bit )
+								expects = std.json.__Expects.first_value
+							endif
+							open = open + 1
+						elseif unit = std.json.__ascii.quote or unit = std.json.__ascii.minus or is_digit( unit ) or unit = std.json.__ascii.lower_t or unit = std.json.__ascii.lower_f or unit = std.json.__ascii.lower_n then
+							completed = true
+						else
+							throw error( std.json.ParseReason.unexpected_token, "Expected a value" )
+						endif
+					case std.json.__Expects.comma_or_close
+						if unit = std.json.__ascii.comma then
+							if in_object then
+								expects = std.json.__Expects.name
+							else
+								expects = std.json.__Expects.value
+							endif
+						elseif closes then
+							open = open - 1
+							completed = true
+						else
+							throw error( std.json.ParseReason.unexpected_token, "Expected , or the end" )
+						endif
+				endswitch
+				pos = index.next_after( input, pos )
+				if completed then
+					if open = 0 then
+						' Only a string that the text ends in has nothing after it
+						if pos >= input.size( ) and index.is_in_string( ) then
+							throw error( std.json.ParseReason.unexpected_end, "The text ends early" )
+						endif
+						return
+					endif
+					in_object = ( ( objects[( open - 1 ) / 64] >> ( ( open - 1 ) % 64 ) ) & 1u64 ) <> 0u64
+					expects = std.json.__Expects.comma_or_close
+				endif
+				if pos >= input.size( ) then
+					throw error( std.json.ParseReason.unexpected_end, "The text ends early" )
+				endif
+				unit = input[pos] as UInt8
+			wend
+		endfunction
+
+		private function skip_checked( )
 			' The [ or { of each array and object that skip is inside
 			var open = Byte[0]
-			while True
+			while true
 				var unit = next_unit( )
 				if unit = std.json.__ascii.open_bracket then
 					begin_array( )
@@ -308,7 +460,7 @@ namespace std.json
 					skip_scalar( unit )
 				endif
 				' A value is complete, so go on to what follows it
-				var more = False
+				var more = false
 				while not more and not open.is_empty( )
 					if ( open[open.size( ) - 1] as UInt8 ) = std.json.__ascii.open_bracket then
 						more = has_element( )
@@ -359,23 +511,19 @@ namespace std.json
 			endif
 		endfunction
 
-		' A string with escapes or bytes above ASCII is decoded to check it
+		' Checks a string as read_string does, without making its text
 		private function skip_string( )
-			var first = pos
 			pos = pos + 1
-			while True
+			while true
+				pos = std.json.__next_special( input, pos )
 				var unit = current( )
 				if unit = std.json.__ascii.quote then
 					pos = pos + 1
 					return
 				elseif unit < std.json.__ascii.space then
 					throw error( std.json.ParseReason.invalid_string, "A control character has to be escaped" )
-				elseif unit = std.json.__ascii.backslash or unit >= 128 then
-					pos = first
-					_ = read_string( )
-					return
 				endif
-				pos = pos + 1
+				_ = escape( )
 			wend
 		endfunction
 
@@ -395,17 +543,17 @@ namespace std.json
 			endif
 			depth = depth + 1
 			pos = pos + 1
-			opened = True
+			opened = true
 		endfunction
 
 		private function has_more( bracket as UInt8, readonly message as String ) as Boolean
 			var unit = next_unit( )
 			var first = opened
-			opened = False
+			opened = false
 			if unit = bracket then
 				pos = pos + 1
 				depth = depth - 1
-				return False
+				return false
 			endif
 			if not first then
 				if unit <> std.json.__ascii.comma then
@@ -413,7 +561,7 @@ namespace std.json
 				endif
 				pos = pos + 1
 			endif
-			return True
+			return true
 		endfunction
 
 		' Checks that nothing but space follows
@@ -434,13 +582,24 @@ namespace std.json
 		endfunction
 
 		private function skip_space( )
-			while pos < input.size( )
-				var unit = input[pos] as UInt8
-				if unit <> std.json.__ascii.space and unit <> std.json.__ascii.line_feed and unit <> std.json.__ascii.carriage_return and unit <> std.json.__ascii.tab then
-					return
+			when Index is std.json.__NoIndex then
+				while pos < input.size( )
+					var unit = input[pos] as UInt8
+					if unit <> std.json.__ascii.space and unit <> std.json.__ascii.line_feed and unit <> std.json.__ascii.carriage_return and unit <> std.json.__ascii.tab then
+						return
+					endif
+					pos = pos + 1
+				wend
+			else
+				' The next token is what follows the space
+				if pos < input.size( ) and is_space( input[pos] as UInt8 ) then
+					pos = index.find( input, pos )
 				endif
-				pos = pos + 1
-			wend
+			endwhen
+		endfunction
+
+		private function is_space( unit as UInt8 ) as Boolean
+			return unit = std.json.__ascii.space or unit = std.json.__ascii.line_feed or unit = std.json.__ascii.carriage_return or unit = std.json.__ascii.tab
 		endfunction
 
 		' The byte at pos, which there has to be
@@ -494,23 +653,23 @@ namespace std.json
 			next
 		endfunction
 
-		' An escape, from its \, as UTF-8 at the end of text
-		private function escape( text as Byte[] mutable )
+		' The code point of an escape, from its \
+		private function escape( ) as Int64
 			pos = pos + 1
 			var unit = current( )
 			pos = pos + 1
 			if unit = std.json.__ascii.quote or unit = std.json.__ascii.backslash or unit = std.json.__ascii.slash then
-				text.append( unit as Byte )
+				return unit as Int64
 			elseif unit = std.json.__ascii.lower_b then
-				text.append( std.json.__ascii.backspace as Byte )
+				return std.json.__ascii.backspace as Int64
 			elseif unit = std.json.__ascii.lower_f then
-				text.append( std.json.__ascii.form_feed as Byte )
+				return std.json.__ascii.form_feed as Int64
 			elseif unit = std.json.__ascii.lower_n then
-				text.append( std.json.__ascii.line_feed as Byte )
+				return std.json.__ascii.line_feed as Int64
 			elseif unit = std.json.__ascii.lower_r then
-				text.append( std.json.__ascii.carriage_return as Byte )
+				return std.json.__ascii.carriage_return as Int64
 			elseif unit = std.json.__ascii.lower_t then
-				text.append( std.json.__ascii.tab as Byte )
+				return std.json.__ascii.tab as Int64
 			elseif unit = std.json.__ascii.lower_u then
 				var code = hex4( )
 				' Above U+FFFF is written as a pair of surrogates: U+D800 to U+DBFF,
@@ -531,10 +690,9 @@ namespace std.json
 				elseif code >= 56320 and code < 57344 then
 					throw error( std.json.ParseReason.invalid_string, "A surrogate is without its pair" )
 				endif
-				append_code( text, code )
-			else
-				throw error( std.json.ParseReason.invalid_string, "Not an escape" )
+				return code
 			endif
+			throw error( std.json.ParseReason.invalid_string, "Not an escape" )
 		endfunction
 
 		private function hex4( ) as Int64
@@ -580,4 +738,12 @@ namespace std.json
 			endif
 		endfunction
 	endclass
+
+	' Reads by looking at each byte
+	alias Reader = std.json.BasicReader( of std.json.__NoIndex )
+
+	' Reads with an index of where the tokens are, which passes over space and
+	' skipped values quickly.  Of a skipped string, number or literal only its
+	' first byte is checked
+	alias SimdReader = std.json.BasicReader( of std.json.__TokenIndex )
 endnamespace

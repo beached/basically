@@ -366,7 +366,7 @@ namespace daw::basically::check::detail {
 			fail_if(
 			  not constant_text( *p->value ),
 			  std::format(
-			    "CONST {} needs text the compiler can work out: literals, other "
+			    "const {} needs text the compiler can work out: literals, other "
 			    "String CONSTs, and + of them",
 			    p->name ) );
 			auto text = daw::make_unique<ASTNodeExpressionValueString>(
@@ -385,7 +385,7 @@ namespace daw::basically::check::detail {
 			// Strings or objects, which are not read-only data: the array is
 			// made where it is used
 			fail_if( is_fixed_array( t ),
-			         std::format( "CONST {} cannot be a fixed array of {} yet",
+			         std::format( "const {} cannot be a fixed array of {} yet",
 			                      p->name,
 			                      type_name( prog.types.element_of( t ) ) ) );
 		} else if( is_array( t ) or is_fixed_array( t ) ) {
@@ -472,7 +472,7 @@ namespace daw::basically::check::detail {
 				ctx = &saved_context;
 			}
 			auto const here = impl::location_scope( p.where.line, p.where.file );
-			auto const what = std::format( "CONST {}", p.c->name );
+			auto const what = std::format( "const {}", p.c->name );
 			auto value =
 			  decode_evaluation( results[n], *p.c->value, p.t, what, false );
 			p.c->value = std::move( *value );
@@ -893,7 +893,7 @@ namespace daw::basically::check::detail {
 			}
 			if( ci.decl->layout == ClassLayout::Union ) {
 				return std::format(
-				  "CLASS {} is LAYOUT UNION, which cannot be a constant",
+				  "class {} is layout union, which cannot be a constant",
 				  type_name( t ) );
 			}
 			if( ci.decl->generic ) {
@@ -901,7 +901,7 @@ namespace daw::basically::check::detail {
 				ensure_members_for_construction( ci );
 			}
 			if( ci.destructor or ci.copy_constructor ) {
-				return std::format( "CLASS {} has a destructor or copy constructor",
+				return std::format( "class {} has a destructor or copy constructor",
 				                    type_name( t ) );
 			}
 			for( auto const *m : ci.members ) {
@@ -1045,7 +1045,7 @@ namespace daw::basically::check::detail {
 		case TypeKind::Array:
 		case TypeKind::FixedArray: {
 			fail_if( t->rank > 1 or t->extents.size( ) > 1,
-			         "A CONST worked out while compiling cannot be a "
+			         "A const worked out while compiling cannot be a "
 			         "multidimensional array yet" );
 			token( '[' );
 			auto count = std::uint64_t{ };
@@ -1067,11 +1067,11 @@ namespace daw::basically::check::detail {
 					auto const tag =
 					  decode_constant( data, at, prog.types.get( "UInt64" ), where );
 					auto const index = constant_value( *tag );
-					daw_fail_if( not index, "Unexpected tag of a VARIANT" );
+					daw_fail_if( not index, "Unexpected tag of a variant" );
 					auto const n =
 					  static_cast<std::size_t>( std::get<__int128>( *index ) );
 					daw_fail_if( n >= ci.alternatives.size( ),
-					             "Unexpected tag of a VARIANT" );
+					             "Unexpected tag of a variant" );
 					auto const *alt = ci.alternatives[n];
 					auto payload = daw::vector<ASTNodeExpressionPtr>( );
 					if( not alt->is_unit_alternative ) {
@@ -1130,7 +1130,7 @@ namespace daw::basically::check::detail {
 		case TypeKind::Vector:
 			break;
 		}
-		fail( std::format( "A CONST worked out while compiling cannot be a {} yet",
+		fail( std::format( "A const worked out while compiling cannot be a {} yet",
 		                   type_name( t ) ) );
 	}
 	/// CONST name = {...}: a fixed array, Type[const n], whose elements are
@@ -1152,8 +1152,8 @@ namespace daw::basically::check::detail {
 		auto *a = ast::dyn_cast<ASTNodeExpressionArrayLiteral>( literal );
 		fail_if(
 		  not a,
-		  std::format( "CONST {} needs an array literal, such as {{ 1, 2, 3 }}",
-		               c.name ) );
+		  std::format( "const {} needs an array literal, such as {{ 1, 2, 3 }}",
+			             c.name ) );
 		auto const element = prog.types.element_of( t );
 		bool const plain = plain_element( element );
 		auto const leaves = a->leaves( );
@@ -1164,7 +1164,7 @@ namespace daw::basically::check::detail {
 			                                return constant_element( *e );
 		                                } ),
 		  std::format(
-		    "CONST {} needs elements the compiler can work out: numbers, Booleans, "
+		    "const {} needs elements the compiler can work out: numbers, Booleans, "
 		    "Char8s or Bytes, as literals or CONSTs",
 		    c.name ) );
 		// Its size can never change, so the size is part of its type
@@ -1174,7 +1174,7 @@ namespace daw::basically::check::detail {
 			sizes.push_back( static_cast<std::int64_t>( a->elements.size( ) ) );
 		}
 		fail_if( sizes.size( ) > 1 and leaves.empty( ),
-		         std::format( "CONST {} needs at least one element", c.name ) );
+		         std::format( "const {} needs at least one element", c.name ) );
 		auto const fixed = is_fixed_array( t )
 		                     ? t
 		                     : prog.types.get_fixed( element->identifier, sizes );
@@ -1320,16 +1320,16 @@ namespace daw::basically::check::detail {
 			return copy_vec( evaluate_annotations( ci->decl,
 			                                       ci->decl->annotations,
 			                                       ci->decl,
-			                                       "CLASS " + ci->decl->name ) );
+			                                       "class " + ci->decl->name ) );
 		}
 		if( is_enum( t ) ) {
 			return copy_vec( evaluate_annotations( t->enum_decl,
 			                                       t->enum_decl->annotations,
 			                                       nullptr,
-			                                       "ENUM " + t->enum_decl->name ) );
+			                                       "enum " + t->enum_decl->name ) );
 		}
 		fail( std::format(
-		  "std.refl.{} needs a CLASS, ENUM, or reflected member/enumerator, not {}",
+		  "std.refl.{} needs a class, enum, or reflected member/enumerator, not {}",
 		  r.query,
 		  type_name( t ) ) );
 	}
@@ -1341,7 +1341,7 @@ namespace daw::basically::check::detail {
 			}
 			if( not ci.decl->annotations.empty( ) ) {
 				(void)evaluate_annotations(
-				  ci.decl, ci.decl->annotations, ci.decl, "CLASS " + ci.decl->name );
+				  ci.decl, ci.decl->annotations, ci.decl, "class " + ci.decl->name );
 			}
 			for( auto const &line : ci.decl->member_lines ) {
 				if( line->refers_to and not line->annotations.empty( ) ) {
@@ -1381,7 +1381,7 @@ namespace daw::basically::check::detail {
 		for( auto const *e : declared_enums ) {
 			if( not e->annotations.empty( ) ) {
 				(void)evaluate_annotations(
-				  e, e->annotations, nullptr, "ENUM " + e->name );
+				  e, e->annotations, nullptr, "enum " + e->name );
 			}
 			for( auto const &v : e->values ) {
 				if( not v.annotations.empty( ) ) {

@@ -1,4 +1,4 @@
-' EXPECT: error CLASS Node contains itself
+' EXPECT: error class Node contains itself
 class Node
 	var next_one as Optional( of Node )
 endclass

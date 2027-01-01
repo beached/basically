@@ -1,4 +1,4 @@
-' EXPECT: error Each value of an ENUM is on its own line
+' EXPECT: error Each value of an enum is on its own line
 
 enum Kind
 	a, b

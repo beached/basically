@@ -1,4 +1,4 @@
-' EXPECT: error ENUM Kind: it is held as an integer of up to 64 bits, such as UInt8 or Int32, not Float32
+' EXPECT: error enum Kind: it is held as an integer of up to 64 bits, such as UInt8 or Int32, not Float32
 
 enum Kind as Float32
 	a

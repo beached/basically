@@ -1,4 +1,4 @@
-' EXPECT: error CLASS Map: Key is declared twice
+' EXPECT: error class Map: Key is declared twice
 class Map
 	alias Key = Int64
 	var Key = 1

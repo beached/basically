@@ -1,4 +1,4 @@
-' EXPECT: error READONLY parameter values cannot be mutated
+' EXPECT: error readonly parameter values cannot be mutated
 function F( readonly values )
 	values.append( 2 )
 endfunction

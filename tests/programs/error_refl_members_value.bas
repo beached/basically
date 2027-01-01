@@ -1,4 +1,4 @@
-' EXPECT: error std.refl.members can only be what a FOREACH loops over
+' EXPECT: error std.refl.members can only be what a foreach loops over
 class Point
 	var x = 1.5
 endclass

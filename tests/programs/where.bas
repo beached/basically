@@ -9,7 +9,7 @@
 ' OUTPUT: long, short
 ' OUTPUT: here, 4 where
 ' OUTPUT: from number, from text
-' WHERE: a function can only be chosen when its condition is TRUE for the
+' WHERE: a function can only be chosen when its condition is true for the
 ' types of the call.  Of two that match as well, one with a WHERE is chosen
 alias refl = std.refl
 
@@ -58,7 +58,7 @@ function Kind( T as Type const ) as String where IsInteger( T ) and not( T is In
 	return "integer"
 endfunction
 
-function Kind( T as Type const ) as String WHERE T is Int64
+function Kind( T as Type const ) as String where T is Int64
 	return "exactly Int64"
 endfunction
 

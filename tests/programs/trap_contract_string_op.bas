@@ -1,7 +1,7 @@
 ' EXPECT: trap
 ' MESSAGE: name cannot be empty
 function Greet( name as String ) as String
-	Pre( name <> "", "name cannot be empty" )
+	pre( name <> "", "name cannot be empty" )
 	return "hi " + name
 endfunction
 

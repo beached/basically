@@ -1,4 +1,4 @@
-' EXPECT: error ENUM Kind: the number of one of its values uses the ENUM
+' EXPECT: error enum Kind: the number of one of its values uses the enum
 
 enum Kind
 	a

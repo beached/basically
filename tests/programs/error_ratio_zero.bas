@@ -1,4 +1,4 @@
-' EXPECT: error CLASS std.Ratio needs Den > 0, which is FALSE for Num = 1, Den = 0
+' EXPECT: error class std.Ratio needs Den > 0, which is false for Num = 1, Den = 0
 import std.time
 
 function Main( args as String[] ) as Int32

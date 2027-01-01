@@ -17,7 +17,7 @@
 ' OUTPUT: name
 ' OUTPUT: origin 3 4
 ' OUTPUT: null 'constant'
-Variant Json
+variant Json
 	Null
 	Flag as Boolean
 	Number as Float64

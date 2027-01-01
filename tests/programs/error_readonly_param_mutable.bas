@@ -1,4 +1,4 @@
-' EXPECT: error A READONLY parameter cannot be MUTABLE
+' EXPECT: error A readonly parameter cannot be mutable
 function F( readonly values as Int64[] mutable )
 endfunction
 

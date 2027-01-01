@@ -12,9 +12,9 @@ function Main( ) as Int32
 		x = x - 1
 	wend
 	var result = x
-	FOR n = 0 TO 9
+	for n = 0 to 9
 		result = foo( 2, 3 ) * result
-	NEXT
+	next
 	var n = 0
 	while n < 9
 		result = foo( 2, 3 ) * result

@@ -1,4 +1,4 @@
-' EXPECT: error WHERE needs a Boolean, not Int64
+' EXPECT: error where needs a Boolean, not Int64
 function F( x ) as Int64 where 5
 	return 1
 endfunction

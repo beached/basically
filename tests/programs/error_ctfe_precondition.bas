@@ -1,4 +1,4 @@
-' EXPECT: error CONST x cannot be worked out while compiling: it reached a precondition violation (index.range) in Pick at line 5
+' EXPECT: error const x cannot be worked out while compiling: it reached a precondition violation (index.range) in Pick at line 5
 ' A precondition violation while compiling is a compile error
 function Pick( n as Int64 ) as Int64
 	var values = { 1, 2 }

@@ -3,7 +3,7 @@ function Main( args as String[] ) as Int32
 	var acc = args.size( ) - 10
 	var d = std.make_dispatch_table(
 		macro( )
-			Pre( acc >= 0 )
+			pre( acc >= 0 )
 			acc = acc + 1
 		endmacro
 	)

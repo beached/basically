@@ -1,4 +1,4 @@
-' EXPECT: error CLASS std.Bitset needs std.is_unsigned_integer( T ), which is FALSE for T = Int8
+' EXPECT: error class std.Bitset needs std.is_unsigned_integer( T ), which is false for T = Int8
 import std.bitset
 
 function Main( args as String[] ) as Int32

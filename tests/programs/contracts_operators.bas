@@ -12,28 +12,28 @@ class Ring
 	endfunction
 
 	operator []( index as Int64 ) as BoxedInt
-		Pre( index >= 0 and index < items.size( ), "ring index {} out of range for size {}", index, items.size( ) )
+		pre( index >= 0 and index < items.size( ), "ring index {} out of range for size {}", index, items.size( ) )
 		return items[index]
 	endoperator
 
 	operator []=( index as Int64, item as BoxedInt )
-		Pre( index >= 0 and index < items.size( ), "ring index {} out of range for size {}", index, items.size( ) )
+		pre( index >= 0 and index < items.size( ), "ring index {} out of range for size {}", index, items.size( ) )
 		items[index] = item
 	endoperator
 
 	operator ()( index as Int64 ) as Int32
-		Pre( index >= 0 and index < items.size( ) )
+		pre( index >= 0 and index < items.size( ) )
 		return items[index].value
 	endoperator
 
 	operator as Int64
-		Post( Result >= 0 )
+		post( Result >= 0 )
 		return items.size( )
 	endoperator
 endclass
 
 operator SAFEDIV( lhs as Int32, rhs as Int32 ) as Int32
-	Pre( rhs <> 0, "divide by zero" )
+	pre( rhs <> 0, "divide by zero" )
 	return lhs / rhs
 endoperator
 

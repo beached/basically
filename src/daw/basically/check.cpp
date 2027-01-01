@@ -45,7 +45,7 @@ namespace daw::basically::check::detail {
 			}
 		}
 		prog.string_type = find_type( "std.String", 0 );
-		fail_if( not prog.string_type, "The prelude has no CLASS String" );
+		fail_if( not prog.string_type, "The prelude has no class String" );
 		for( auto &item : root.body ) {
 			if( auto *c = ast::dyn_cast<ASTNodeStatementConst>( item.get( ) ); c ) {
 				top_constants.push_back( c );
@@ -113,7 +113,7 @@ namespace daw::basically::check::detail {
 				                      options->files->file( f.function->file ).unit ==
 				                        unit;
 			               } ),
-			  std::format( "ALIAS {}: {} is already a FUNCTION", name, name ) );
+			  std::format( "alias {}: {} is already a function", name, name ) );
 		}
 		for( auto const &[alias, target] : globals.function_aliases ) {
 			check_function_alias( alias, target );
@@ -233,7 +233,7 @@ namespace daw::basically::check::detail {
 		for( auto const &[t, ci] : prog.classes ) {
 			for( auto const *f : ci.conversions ) {
 				fail_if( f->mutates_me,
-				         std::format( "CLASS {}: OPERATOR AS {} cannot change self",
+				         std::format( "class {}: operator as {} cannot change self",
 				                      ci.decl->name,
 				                      type_name( f->checked_result_type ) ) );
 			}
@@ -279,20 +279,20 @@ namespace daw::basically::check::detail {
 			for( auto const &param : f->params ) {
 				fail_if(
 				  param->is_mutable,
-				  std::format( "CLASS {}: the parameters of OPERATOR [] cannot be "
-				               "MUTABLE",
-				               name ) );
+				  std::format( "class {}: the parameters of operator [] cannot be "
+					             "mutable",
+					             name ) );
 			}
 		}
 		for( auto const *f : ci.setters ) {
 			fail_if( static_cast<bool>( f->result_type ),
-			         std::format( "CLASS {}: OPERATOR []= has no result", name ) );
+			         std::format( "class {}: operator []= has no result", name ) );
 			for( auto const &param : f->params ) {
 				fail_if(
 				  param->is_mutable,
-				  std::format( "CLASS {}: the parameters of OPERATOR []= cannot be "
-				               "MUTABLE",
-				               name ) );
+				  std::format( "class {}: the parameters of operator []= cannot be "
+					             "mutable",
+					             name ) );
 			}
 		}
 	}
@@ -304,13 +304,13 @@ namespace daw::basically::check::detail {
 			auto const to = ci.conversions[n]->checked_result_type;
 			fail_if(
 			  to == ci.type,
-			  std::format( "CLASS {}: OPERATOR AS {} is not needed, as a value "
-			               "converts to its own type",
+			  std::format( "class {}: operator as {} is not needed, as a value "
+				             "converts to its own type",
 			               name,
 			               name ) );
 			for( std::size_t m = 0; m < n; ++m ) {
 				fail_if( ci.conversions[m]->checked_result_type == to,
-				         std::format( "CLASS {} has more than one OPERATOR AS {}",
+				         std::format( "class {} has more than one operator as {}",
 				                      name,
 				                      type_name( to ) ) );
 			}

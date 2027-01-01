@@ -28,12 +28,12 @@ namespace std
 		' The elements in order, such as (1, a)
 		operator as String
 			var text = "("
-			var first = True
+			var first = true
 			foreach item in items
 				if not first then
 					text.append( ", " )
 				endif
-				first = False
+				first = false
 				text.append( std.format( "{}", item ) )
 			next
 			text.append( ")" )

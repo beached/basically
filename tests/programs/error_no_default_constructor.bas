@@ -1,4 +1,4 @@
-' EXPECT: error VAR p needs a value, as CLASS Pair has no constructor that takes no arguments
+' EXPECT: error var p needs a value, as class Pair has no constructor that takes no arguments
 class Pair
 	var a = Int32( 0 )
 

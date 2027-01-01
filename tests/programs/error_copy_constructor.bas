@@ -1,4 +1,4 @@
-' EXPECT: error CLASS Counted: only a class that cannot otherwise be copied, as it holds a Handle, has a copy constructor
+' EXPECT: error class Counted: only a class that cannot otherwise be copied, as it holds a Handle, has a copy constructor
 class Counted
 	var copies = Int32( 0 )
 

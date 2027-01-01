@@ -1,4 +1,4 @@
-' EXPECT: error A member variable cannot be both CACHE and READONLY
+' EXPECT: error A member variable cannot be both cache and readonly
 class Bad
 	private cache readonly var x = 0
 endclass

@@ -1,4 +1,4 @@
-' EXPECT: error f cannot name s in FROM, as it is a plain parameter
+' EXPECT: error f cannot name s in from, as it is a plain parameter
 import std.char8_view
 
 function f( s as String ) as std.Char8View from s

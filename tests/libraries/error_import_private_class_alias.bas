@@ -1,4 +1,4 @@
-' EXPECT: error ALIAS Secret is PRIVATE to CLASS shapes.Tile
+' EXPECT: error alias Secret is private to class shapes.Tile
 import shapes
 
 function Main( args as String[] ) as Int32

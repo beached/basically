@@ -78,8 +78,8 @@ unsafe function Main( ) as Int32
 	k.clear( )
 	k.append( 1 )
 	std.io.println( "{}| {}", Show( k ), Show( Fresh( ) ) )
-	var flags = { TRUE, FALSE } as Boolean[]
-	flags[1] = TRUE
+	var flags = { true, false } as Boolean[]
+	flags[1] = true
 	var floats = { 1.5, 2.5 }
 	floats.insert( 0, 0.5 )
 	std.io.dumpln( " ", flags[1], floats[0], Show( Fresh( ) ) )

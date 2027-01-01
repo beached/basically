@@ -1,9 +1,9 @@
 ' EXPECT: exit 0
 ' FLAGS: -fno-inline
 function MatrixAt( grid as Int32[,], r as Int64, c as Int64 ) as Int32
-	Pre( grid.rank( ) = 2 and not grid.is_empty( ) )
-	Pre( r >= 0 and r < grid.size( 0 ), "row {} out of range for size {}", r, grid.size( 0 ) )
-	Pre( c >= 0 and c < grid.size( 1 ), "col {} out of range for size {}", c, grid.size( 1 ) )
+	pre( grid.rank( ) = 2 and not grid.is_empty( ) )
+	pre( r >= 0 and r < grid.size( 0 ), "row {} out of range for size {}", r, grid.size( 0 ) )
+	pre( c >= 0 and c < grid.size( 1 ), "col {} out of range for size {}", c, grid.size( 1 ) )
 	return grid[r, c]
 endfunction
 

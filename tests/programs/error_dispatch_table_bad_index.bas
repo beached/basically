@@ -1,4 +1,4 @@
-' EXPECT: error Dispatch table index must be an integer or contiguous ENUM
+' EXPECT: error Dispatch table index must be an integer or contiguous enum
 function Main( ) as Int32
 	var x = 0
 	var d = std.make_dispatch_table(

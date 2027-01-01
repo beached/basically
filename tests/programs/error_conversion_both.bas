@@ -1,4 +1,4 @@
-' EXPECT: error For the conversion from Celsius to Kelvin, CLASS Celsius has OPERATOR AS Kelvin and CLASS Kelvin has a constructor taking a Celsius.  Declare it once
+' EXPECT: error For the conversion from Celsius to Kelvin, class Celsius has operator as Kelvin and class Kelvin has a constructor taking a Celsius.  Declare it once
 class Kelvin
 	var degrees = 0.0
 

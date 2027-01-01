@@ -1,4 +1,4 @@
-' EXPECT: error Unknown INTRINSIC "frobnicate" of Frob
+' EXPECT: error Unknown intrinsic "frobnicate" of Frob
 ' FLAGS: --allow-reserved
 declare function Frob intrinsic "frobnicate" ( a as Int32 ) as Int32
 

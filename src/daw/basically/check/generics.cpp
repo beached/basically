@@ -364,7 +364,7 @@ namespace daw::basically::check::detail {
 		}
 		if( auto const *op = ast::dyn_cast<ASTNodeExpressionOperatorCall>( &e );
 		    op and op->left and
-		    is_one_of( op->identifier, { "AND", "AND_NSS" } ) ) {
+		    is_one_of( op->identifier, { "and", "and_nss" } ) ) {
 			if( constant_condition( *op->left ) == false ) {
 				return false_part( *op->left );
 			}
@@ -416,8 +416,8 @@ namespace daw::basically::check::detail {
 		if( not constraints_in_progress.insert( key ).second ) {
 			constraint_cycle = true;
 			fail(
-			  std::format( "The WHERE of {} depends on itself: working it out needs "
-			               "to know whether {} "
+			  std::format( "The where of {} depends on itself: working it out needs "
+				             "to know whether {} "
 			               "can be called with the same types",
 			               function_label( f ),
 			               function_label( f ) ) );
@@ -466,13 +466,13 @@ namespace daw::basically::check::detail {
 		auto const boolean = prog.types.get( "Boolean" );
 		auto const t = check_expr( *condition, boolean );
 		fail_if( t != boolean,
-		         std::format( "WHERE needs a Boolean, not {}", type_name( t ) ) );
+		         std::format( "where needs a Boolean, not {}", type_name( t ) ) );
 		auto met = constant_condition( e );
 		if( not met ) {
 			// Not decided by types alone, so it is run
-			auto const value = evaluate_value( e, boolean, "The WHERE", false );
+			auto const value = evaluate_value( e, boolean, "The where", false );
 			met = constant_condition( **value );
-			daw_fail_if( not met, "Unexpected value of a WHERE" );
+			daw_fail_if( not met, "Unexpected value of a where" );
 		}
 		auto why = std::string( );
 		if( not *met ) {
@@ -488,8 +488,8 @@ namespace daw::basically::check::detail {
 					                      type_name( p->checked_type ) );
 				}
 			}
-			why = std::format( "needs {}, which is FALSE{}{}",
-			                   text.empty( ) ? "its WHERE to be TRUE" : text,
+			why = std::format( "needs {}, which is false{}{}",
+			                   text.empty( ) ? "its where to be true" : text,
 			                   types.empty( ) ? "" : " for ",
 			                   types );
 			if( auto const error = error_behind( e ); not error.empty( ) ) {
@@ -625,7 +625,7 @@ namespace daw::basically::check::detail {
 			}
 			fail_if( param.is_mutable,
 			         std::format(
-			           "The MUTABLE parameter {} of {} cannot have a default value",
+			           "The mutable parameter {} of {} cannot have a default value",
 			           param.name,
 			           f.name ) );
 			auto const t = default_type( f, n );
@@ -730,7 +730,7 @@ namespace daw::basically::check::detail {
 			}
 		}
 		fail( std::format(
-		  "ALIAS {}: there is no type or function {}", alias, target ) );
+		  "alias {}: there is no type or function {}", alias, target ) );
 	}
 	ASTNodeStatementFunctionUser *
 	checker::resolve_call( std::string const &called, bool want_operator,
@@ -760,7 +760,7 @@ namespace daw::basically::check::detail {
 				candidates.push_back( c );
 			}
 		}
-		auto const kind = want_operator ? "OPERATOR" : "FUNCTION";
+		auto const kind = want_operator ? "operator" : "function";
 		auto const count = args.size( ) + type_args.size( );
 		if( candidates.empty( ) ) {
 			explain_type_arguments( name, named, count, type_args );
@@ -896,7 +896,7 @@ namespace daw::basically::check::detail {
 					}
 					continue;
 				}
-				if( kind == "FUNCTION" and chosen and score == best_score and
+				if( kind == "function" and chosen and score == best_score and
 				    in_prelude_file( *c ) != in_prelude_file( *chosen ) ) {
 					// The program's own function is chosen over one of the prelude's
 					if( not in_prelude_file( *c ) ) {
@@ -928,13 +928,13 @@ namespace daw::basically::check::detail {
 				// a variable of exactly the parameter's type
 				auto const *root = lvalue_root( *args[n] );
 				fail_if( not root or constant_root( *args[n] ),
-				         std::format( "Argument {} of {} is passed to the MUTABLE "
+				         std::format( "Argument {} of {} is passed to the mutable "
 				                      "parameter {}, so it must be a variable",
 				                      n + 1,
 				                      name,
 				                      param->name ) );
 				fail_if( param->type and arg_types[n] != param->checked_type,
-				         std::format( "Argument {} of {} is passed to the MUTABLE "
+				         std::format( "Argument {} of {} is passed to the mutable "
 				                      "parameter {}, so it must be a {}, not a {}",
 				                      n + 1,
 				                      name,
@@ -962,8 +962,8 @@ namespace daw::basically::check::detail {
 				  m != n and chosen->params[m]->is_mutable and
 				    lvalue_root( *args[m] ) == root and not through_index( *args[m] ),
 				  std::format( "Argument {} of {} is an element of an array that "
-				               "argument {} also passes to a MUTABLE parameter, "
-				               "which could change the array's size",
+					             "argument {} also passes to a mutable parameter, "
+					             "which could change the array's size",
 				               n + 1,
 				               name,
 				               m + 1 ) );
@@ -972,13 +972,13 @@ namespace daw::basically::check::detail {
 		fail_if(
 		  not chosen->foreign_name.empty( ) and
 		    not( ctx and ctx->function->is_unsafe ),
-		  std::format( "{} is a LIB function.  Calling it is an unsafe operation, "
-		               "so it can only be done in an UNSAFE FUNCTION",
-		               name ) );
+		  std::format( "{} is a lib function.  Calling it is an unsafe operation, "
+			             "so it can only be done in an unsafe function",
+			             name ) );
 		fail_if( chosen->intrinsic == "asm" and
 		           not( ctx and ctx->function->is_unsafe ),
-		         "ASM is an unsafe operation, so it can only be used in an UNSAFE "
-		         "FUNCTION" );
+		         "asm is an unsafe operation, so it can only be used in an unsafe "
+		         "function" );
 		// A system call, or an address, can reach any memory
 		fail_if(
 		  ( is_one_of( chosen->intrinsic, { "syscall", "array_address" } ) or
@@ -1006,7 +1006,7 @@ namespace daw::basically::check::detail {
 		    not( ctx and ctx->function->is_unsafe ),
 		  std::format(
 		    "Calling {} is an unsafe operation, so it can only be done in an "
-		    "UNSAFE FUNCTION",
+		    "unsafe function",
 		    name ) );
 		if( chosen->is_generic( ) ) {
 			return instantiate( *chosen, with_default_types( *chosen, arg_types ) );

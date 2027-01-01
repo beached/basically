@@ -169,10 +169,10 @@ endfunction()
 function_ir( Moved moved_ir )
 function_ir( Kept kept_ir )
 if( moved_ir MATCHES "llvm.invariant.start" )
-	message( FATAL_ERROR "A READONLY VAR that is moved from is marked invariant:\n${moved_ir}" )
+	message( FATAL_ERROR "A readonly var that is moved from is marked invariant:\n${moved_ir}" )
 endif()
 if( NOT kept_ir MATCHES "llvm.invariant.start" )
-	message( FATAL_ERROR "A READONLY VAR that is not moved from is not marked invariant:\n${kept_ir}" )
+	message( FATAL_ERROR "A readonly var that is not moved from is not marked invariant:\n${kept_ir}" )
 endif()
 
 # An empty object is in the function's name but is not passed: no parameter
@@ -264,11 +264,11 @@ file( WRITE "${WORK_DIR}/asm_syntax.bas" "unsafe function Main( args as String[]
 execute_process( COMMAND "${COMPILER}" -S -O2 --target=x86_64-linux-gnu -fasm=intel -o asm_syntax.s asm_syntax.bas
                  WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
 if( NOT result EQUAL 0 )
-	message( FATAL_ERROR "-fasm=intel failed with an ASM statement:\n${errors}" )
+	message( FATAL_ERROR "-fasm=intel failed with an asm statement:\n${errors}" )
 endif()
 file( READ "${WORK_DIR}/asm_syntax.s" content )
 if( NOT content MATCHES "mov[ \t]+e[a-z]+, 42" )
-	message( FATAL_ERROR "An ASM statement was not written in Intel syntax:\n${content}" )
+	message( FATAL_ERROR "An asm statement was not written in Intel syntax:\n${content}" )
 endif()
 foreach( bad "-fasm=masm;-fasm is att or intel, not masm"
              "-fasm=intel;--target=aarch64-linux-gnu;-fasm=intel is only for x86" )
@@ -470,10 +470,10 @@ foreach( level IN ITEMS 0 2 )
 	if( NOT result EQUAL 0 )
 		message( FATAL_ERROR "Could not compile contracts_guard.bas" )
 	endif()
-	expect_in( contracts.ll "Post( Result <> 0 ) failed in Checked" )
+	expect_in( contracts.ll "post( Result <> 0 ) failed in Checked" )
 	file( READ "${WORK_DIR}/contracts.ll" content )
 	if( level EQUAL 0 )
-		expect_in( contracts.ll "Pre( d <> 0 ) failed in Checked" )
+		expect_in( contracts.ll "pre( d <> 0 ) failed in Checked" )
 		expect_in( contracts.ll "contract.unreachable:" )
 		if( content MATCHES "llvm.assume" )
 			message( FATAL_ERROR "Contracts should lower to conditional unreachable" )
@@ -587,7 +587,7 @@ foreach( level IN ITEMS 0 2 )
 		message( FATAL_ERROR "BinaryContains definition missing in contracts_functions.ll" )
 	endif()
 	if( binary_def MATCHES "IsSorted" )
-		message( FATAL_ERROR "Tier-2 Pre(IsSorted) was unexpectedly emitted inside BinaryContains" )
+		message( FATAL_ERROR "Tier-2 pre(IsSorted) was unexpectedly emitted inside BinaryContains" )
 	endif()
 	if( level EQUAL 0 )
 		expect_in( contracts_functions.ll "array must be sorted" )
@@ -646,7 +646,7 @@ endif()
 file( READ "${WORK_DIR}/contracts_invariant_checked.ll" content )
 string( REGEX MATCH "define[^\n]*@\"BoundedList\\.last\\(\\)\"[^\n]*\n([^}]*)}" last_def "${content}" )
 if( NOT last_def MATCHES "\nInvariant:" )
-	message( FATAL_ERROR "BoundedList.last does not check the Invariant on entry at -O0:\n${last_def}" )
+	message( FATAL_ERROR "BoundedList.last does not check the invariant on entry at -O0:\n${last_def}" )
 endif()
 
 # --check-std-post / --no-check-std-post controls callee-side Post checks in
@@ -669,7 +669,7 @@ if( NOT result EQUAL 0 )
 	message( FATAL_ERROR "Could not compile contracts_string.bas at -O2 --check-std-post" )
 endif()
 file( READ "${WORK_DIR}/std_post_checked.ll" content )
-expect_in( std_post_checked.ll "Post( Result = -1 or ( Result >= start and Result < size ) ) failed in __FindUnit" )
+expect_in( std_post_checked.ll "post( Result = -1 or ( Result >= start and Result < size ) ) failed in __FindUnit" )
 
 execute_process( COMMAND "${COMPILER}" --emit-llvm -O0 --no-check-std-post -o std_post_disabled.ll
                          "${CMAKE_CURRENT_LIST_DIR}/programs/contracts_string.bas"
@@ -795,7 +795,7 @@ endmacro
 function Main( args as String[] ) as Int32
 	return recurse( args.size( ) as Int32 )
 endfunction
-]=] "Recursive MACRO" )
+]=] "Recursive macro" )
 
 expect_error( macro_cycle.bas [=[
 macro first( x as Int32 ) as Int32
@@ -809,18 +809,18 @@ endmacro
 function Main( args as String[] ) as Int32
 	return first( args.size( ) as Int32 )
 endfunction
-]=] "Recursive MACRO" )
-expect_error( macro_end.bas "macro one( ) as Int32\n\treturn 1\nendfunction\n" "Expected ENDMACRO" )
-expect_error( function_end.bas "function one( ) as Int32\n\treturn 1\nendmacro\n" "Expected ENDFUNCTION" )
+]=] "Recursive macro" )
+expect_error( macro_end.bas "macro one( ) as Int32\n\treturn 1\nendfunction\n" "Expected endmacro" )
+expect_error( function_end.bas "function one( ) as Int32\n\treturn 1\nendmacro\n" "Expected endfunction" )
 
 expect_error( undeclared.bas
               "function Main( args as String[] ) as Int32\n\tvar total = 0\n\treturn count\nendfunction\n"
-              "undeclared.bas:3: error: In FUNCTION Main: count is not declared\n 3 | \treturn count\n" )
+							"undeclared.bas:3: error: In function Main: count is not declared\n 3 | \treturn count\n" )
 expect_error( parse_error.bas
               "function Main( args as String[] ) as Int32\n\tvar x = 1 +\n\treturn 0\nendfunction\n"
               "parse_error.bas:2:13: error: Unexpected token in expression\n 2 | \tvar x = 1 +\n   | \t           ^\n" )
 expect_error( unended.bas
-              "function Main( args as String[] ) as Int32\n\tif TRUE then\n\t\treturn 0\nendfunction\n"
+							"function Main( args as String[] ) as Int32\n\tif true then\n\t\treturn 0\nendfunction\n"
               "unended.bas:4:1: error: endfunction does not end the block that starts on line 2, which needs else, elseif or endif first" )
 expect_error( open_block.bas
               "function Main( args as String[] ) as Int32\n\tloop\n\t\treturn 0\n"

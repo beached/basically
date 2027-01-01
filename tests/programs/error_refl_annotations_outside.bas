@@ -1,4 +1,4 @@
-' EXPECT: error std.refl.annotations can only be what a FOREACH loops over
+' EXPECT: error std.refl.annotations can only be what a foreach loops over
 class Foo
 	var x = 1
 endclass

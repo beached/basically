@@ -775,7 +775,7 @@ namespace daw::basically::compile {
 				  auto why = llvm::StringRef( reason ).rtrim( " \n!." );
 				  llvm::errs( )
 				    << "basically: error: LLVM cannot generate code: " << why
-				    << ".  If an INTRINSIC needs a CPU feature, std.target.has "
+				    << ".  If an intrinsic needs a CPU feature, std.target.has "
 				       "tells whether the CPU "
 				       "being compiled for has it\n";
 				  std::exit( 1 );

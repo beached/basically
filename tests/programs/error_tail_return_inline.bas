@@ -1,4 +1,4 @@
-' EXPECT: error TAIL_RETURN cannot be combined with std.optimization.inline
+' EXPECT: error tail_return cannot be combined with std.optimization.inline
 function callee( x as Int64 ) as Int64
 	return x
 endfunction

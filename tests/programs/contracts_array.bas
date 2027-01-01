@@ -1,15 +1,15 @@
 ' EXPECT: exit 0
 function Keep( xs as Int32[] ) as Int32[]
-	Pre( xs.size( ) > 0 )
-	Pre( xs[0] > 0 )
-	Post( Result.size( ) = xs.size( ) )
+	pre( xs.size( ) > 0 )
+	pre( xs[0] > 0 )
+	post( Result.size( ) = xs.size( ) )
 	return xs
 endfunction
 
 function Change( xs as Int32[] ) as Int32
-	Pre( xs.size( ) > 0 )
-	Pre( xs[0] = 5 )
-	Post( xs[0] = 6 )
+	pre( xs.size( ) > 0 )
+	pre( xs[0] = 5 )
+	post( xs[0] = 6 )
 	xs[0] = 6
 	return xs[0]
 endfunction

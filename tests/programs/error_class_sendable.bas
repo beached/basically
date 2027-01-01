@@ -1,4 +1,4 @@
-' EXPECT: error Write UNSAFE SENDABLE
+' EXPECT: error Write unsafe sendable
 ' The marking is a promise
 class A sendable
 endclass

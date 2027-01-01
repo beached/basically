@@ -1,4 +1,4 @@
-' EXPECT: error C cannot pass a std.String to the CFUNCTION f
+' EXPECT: error C cannot pass a std.String to the cfunction f
 declare function g lib "basically_test_abi" ( f as cfunction( s as String ) )
 
 unsafe function Main( args as String[] ) as Int32

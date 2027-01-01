@@ -1,4 +1,4 @@
-' EXPECT: error ENUM __LoadOrder has no value release
+' EXPECT: error enum __LoadOrder has no value release
 ' FLAGS: --allow-reserved
 unsafe function Main( ) as Int32
 	var value = 0

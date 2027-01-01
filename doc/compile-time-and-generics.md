@@ -67,7 +67,7 @@ function Main( args as String[] ) as Int32
 endfunction
 ```
 * `const` parameters must have a type, and cannot be `mutable` or a pack.  Member functions, constructors and `operator ()` can have them too.  Other operators always use the shared version
-* `std.refl.evaluate( expression )` works out an expression's value while compiling, where it is used; it is an error when it cannot be.  `std.refl.can_evaluate( expression )` is `TRUE` when it can: it uses no variables, and does nothing that cannot be done while compiling.  A precondition violation or `std.compile_error` in it is still a compile error
+* `std.refl.evaluate( expression )` works out an expression's value while compiling, where it is used; it is an error when it cannot be.  `std.refl.can_evaluate( expression )` is `true` when it can: it uses no variables, and does nothing that cannot be done while compiling. A precondition violation or `std.compile_error` in it is still a compile error
 * This is how `std.format`, `std.io.print` and `std.io.println`, and a `File`'s `print` and `println`, check a constant format: the prelude parses it while compiling, checks it against the arguments' types, and the program uses the parsed format without parsing it again
 
 ### When
@@ -96,7 +96,7 @@ endfunction
 * The other branches have to parse, but their names and types are not checked
 * It can be in a function, a lambda or a `class`.  It cannot be at the top level or in a `namespace` yet, or in a `variant` or `enum`
 * In a generic function or class it is decided for each set of types and numbers it is made for
-* In a `class` it can hold `var`s, `function`s and `operator`s, but not yet `const`s, `alias`es or an `Invariant`.  Members keep their places among the others, which matters for `layout c`
+* In a `class` it can hold `var`s, `function`s and `operator`s, but not yet `const`s, `alias`es or an `invariant`. Members keep their places among the others, which matters for `layout c`
 * A condition in a class cannot need the class's own members, such as with `std.refl.sizeof`
 * A class that is not generic and is used by a signature or a `const` before functions can be run cannot call one in its conditions
 * Statements after a `return`, `break` or `continue` that a `when` put there are checked, and then left out
@@ -577,4 +577,4 @@ next
 
 A library can also ask `std.refl.is_customized( Describe( of T ) )` whether there is a block, which an alternative does not count towards, and `std.refl.customized_type( M )` which type an alternative is for
 
-`Pre`, `Post`, `Invariant`, `when`, constructors and destructors cannot be used in a point or block
+`pre`, `post`, `invariant`, `when`, constructors and destructors cannot be used in a point or block

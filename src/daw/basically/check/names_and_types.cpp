@@ -252,7 +252,7 @@ namespace daw::basically::check::detail {
 			auto const &from = user ? constants_of( *user ) : const_owner;
 			fail_if( from != constants_of( c ),
 			         std::format(
-			           "ALIAS {} is PRIVATE to CLASS {}", name, constants_of( c ) ) );
+			           "alias {} is private to class {}", name, constants_of( c ) ) );
 		}
 		auto const key = std::pair( &c, &alias );
 		if( auto const it = class_aliases.find( key );
@@ -279,7 +279,7 @@ namespace daw::basically::check::detail {
 			}
 		};
 		fail_if( not aliases_in_progress.insert( key ).second,
-		         std::format( "ALIAS {} of CLASS {} stands for itself",
+		         std::format( "alias {} of class {} stands for itself",
 		                      name,
 		                      constants_of( c ) ) );
 		auto const saved = state_scope{
@@ -333,7 +333,7 @@ namespace daw::basically::check::detail {
 			                      [&]( auto const &a ) {
 				                      return a->identifier->identifier == name;
 			                      } ),
-			         std::format( "A CONST of the generic CLASS {} is the same for "
+			         std::format( "A const of the generic class {} is the same for "
 			                      "all of its types, so it "
 			                      "cannot use {}",
 			                      const_owner,
@@ -486,7 +486,7 @@ namespace daw::basically::check::detail {
 			return integer_limit( t, last == "Max" );
 		}
 		fail_if( is_enum( t ) and find_const_of( t->identifier, last ),
-		         std::format( "{0} is another name for ENUM {1}, whose values are "
+		         std::format( "{0} is another name for enum {1}, whose values are "
 		                      "only named with its own: use "
 		                      "{1}.{2}",
 		                      owner_name,
@@ -502,11 +502,11 @@ namespace daw::basically::check::detail {
 				  c->access == Access::Private and
 				    ( not current_class( ) or
 				      constants_of( *current_class( )->decl ) != owner ),
-				  std::format( "CONST {} is PRIVATE to CLASS {}", c->name, c->owner ) );
+				  std::format( "const {} is private to class {}", c->name, c->owner ) );
 				return c;
 			}
 		}
-		fail( std::format( "{} has no number, CONST or ALIAS called {}",
+		fail( std::format( "{} has no number, const or alias called {}",
 		                   type_name( t ),
 		                   name.substr( dot + 1 ) ) );
 	}
@@ -583,7 +583,7 @@ namespace daw::basically::check::detail {
 			auto const &params = it->second->type_params;
 			fail_if( std::find( params.begin( ), params.end( ), name ) !=
 			           params.end( ),
-			         std::format( "A CONST of the generic CLASS {} is the same for "
+			         std::format( "A const of the generic class {} is the same for "
 			                      "all of its types, so it "
 			                      "cannot use {}",
 			                      const_owner,
@@ -602,10 +602,10 @@ namespace daw::basically::check::detail {
 			  params ) );
 		};
 		if( auto it = generic_classes.find( name ); it != generic_classes.end( ) ) {
-			needs_types( "CLASS", it->second->type_params );
+			needs_types( "class", it->second->type_params );
 		}
 		if( auto it = generic_aliases.find( name ); it != generic_aliases.end( ) ) {
-			needs_types( "ALIAS", it->second->type_params );
+			needs_types( "alias", it->second->type_params );
 		}
 		return nullptr;
 	}
@@ -656,8 +656,8 @@ namespace daw::basically::check::detail {
 		}
 		fail_if(
 		  is_any( result ) and ( result->rank > 0 or not allow_any ),
-		  "Any can only be the type of a CATCH variable: CATCH( e AS Any ), or "
-		  "CATCH( e )" );
+		  "Any can only be the type of a catch variable: catch( e as Any ), or "
+		  "catch( e )" );
 		return result;
 	}
 	/// Type.Name, without the array dimensions after it
@@ -666,7 +666,7 @@ namespace daw::basically::check::detail {
 		auto const result = type_member( t, name.identifier );
 		fail_if( not result,
 		         std::format(
-		           "{} has no ALIAS called {}", type_name( t ), name.identifier ) );
+		           "{} has no alias called {}", type_name( t ), name.identifier ) );
 		fail_if(
 		  result->number,
 		  std::format( "{} is a number, not a type", name.display_name( ) ) );
@@ -745,8 +745,8 @@ namespace daw::basically::check::detail {
 			                     found->second->type_params[n] ) ) {
 				types.push_back(
 				  number_argument( a,
-				                   std::format( "{} of CLASS {}",
-				                                found->second->type_params[n],
+					                 std::format( "{} of class {}",
+					                              found->second->type_params[n],
 				                                name.identifier ) ) );
 				continue;
 			}
@@ -755,9 +755,9 @@ namespace daw::basically::check::detail {
 				        ? unknown_name(
 				            std::string_view( name.identifier ),
 				            std::format(
-				              "{} is not a generic CLASS, so it takes no ( of ... )",
+				              "{} is not a generic class, so it takes no ( of ... )",
 				              name.identifier ) )
-								: std::format( "CLASS {} takes a type there, not a number",
+								: std::format( "class {} takes a type there, not a number",
 								               name.identifier ) );
 			}
 			types.push_back( resolve_type( a ) );
@@ -793,8 +793,8 @@ namespace daw::basically::check::detail {
 		fail_if( generic_aliases.contains( name ) or
 		           generic_classes.contains( name ) or
 		           find_type( name, 0 ) != nullptr,
-		         std::format( "ALIAS {}: {} is already a type", name, name ) );
-		check_type_names( std::format( "ALIAS {}", name ), a.type_params );
+		         std::format( "alias {}: {} is already a type", name, name ) );
+		check_type_names( std::format( "alias {}", name ), a.type_params );
 		generic_aliases.emplace( name, &a );
 	}
 	void checker::check_alias_order(
@@ -827,19 +827,19 @@ namespace daw::basically::check::detail {
 				if( other.file != a->file ) {
 					auto const &path = options->files->file( other.file ).path;
 					fail(
-					  std::format( "ALIAS {}: {} is an ALIAS in {}.  An ALIAS can only "
-					               "name one from its own file, "
+					  std::format( "alias {}: {} is an alias in {}.  An alias can only "
+						             "name one from its own file, "
 					               "or from an imported library",
 					               name,
 					               used,
 					               path.substr( path.find_last_of( '/' ) + 1U ) ) );
 				}
 				fail_if( &other == a,
-				         std::format( "ALIAS {} stands for itself", name ) );
+				         std::format( "alias {} stands for itself", name ) );
 				fail_if(
 				  other.line > a->line,
-				  std::format( "ALIAS {}: {} is an ALIAS declared after it, on line {}",
-				               name,
+				  std::format( "alias {}: {} is an alias declared after it, on line {}",
+					             name,
 				               used,
 				               other.line ) );
 			};
@@ -879,7 +879,7 @@ namespace daw::basically::check::detail {
 	                                     ASTNodeExpressionTypeName &name ) {
 		auto const &alias_name = a.identifier->identifier;
 		fail_if( name.type_args.size( ) != a.type_params.size( ),
-		         std::format( "ALIAS {} takes {} type{}, not {}",
+		         std::format( "alias {} takes {} type{}, not {}",
 		                      alias_name,
 		                      a.type_params.size( ),
 		                      a.type_params.size( ) == 1 ? "" : "s",
@@ -892,10 +892,10 @@ namespace daw::basically::check::detail {
 			auto t = TypePtr( );
 			if( is_number_param( a.number_params, param ) ) {
 				t = number_argument(
-				  arg, std::format( "{} of ALIAS {}", param, alias_name ) );
+				  arg, std::format( "{} of alias {}", param, alias_name ) );
 			} else {
 				fail_if( static_cast<bool>( arg.value ),
-				         std::format( "ALIAS {} takes a type there, not a number",
+				         std::format( "alias {} takes a type there, not a number",
 				                      alias_name ) );
 				t = resolve_type( arg );
 			}
@@ -909,10 +909,10 @@ namespace daw::basically::check::detail {
 		}
 		auto const here = impl::location_scope( a.line, a.file );
 		fail_if( generic_aliases_in_progress.contains( key ),
-		         std::format( "ALIAS {} stands for itself", alias_name ) );
+		         std::format( "alias {} stands for itself", alias_name ) );
 		fail_if(
 		  generic_aliases_in_progress.size( ) >= 16U,
-		  std::format( "ALIAS {} uses itself with ever more types", alias_name ) );
+		  std::format( "alias {} uses itself with ever more types", alias_name ) );
 		struct state_scope {
 			checker &self;
 			alias_key const &which;
@@ -1039,7 +1039,7 @@ namespace daw::basically::check::detail {
 		    "more sizes, e.g. Int32[const 3, 4]",
 		    type_name( element ) ) );
 		fail_if( is_any( element ),
-		         "Any can only be the type of a CATCH variable" );
+		         "Any can only be the type of a catch variable" );
 		auto extents = name.extents;
 		if( extents.empty( ) ) {
 			auto const int64 = prog.types.get( "Int64" );
@@ -1050,7 +1050,7 @@ namespace daw::basically::check::detail {
 				fail_if( not size,
 				         "The size of a fixed array must be a constant the compiler "
 				         "can work out: "
-				         "an integer literal, a CONST, or +, -, *, / and % of them" );
+				         "an integer literal, a const, or +, -, *, / and % of them" );
 				fail_if(
 				  *size < 1,
 				  std::format( "The size of a fixed array must be at least 1, not {}",
@@ -1206,15 +1206,15 @@ namespace daw::basically::check::detail {
 			bool const is_point = ci and ci->decl and ci->decl->generic and
 			                      ci->decl->generic->is_customizable;
 			fail_if( not is_point or ci->decl->type_bindings.front( ).second->number,
-			         std::format( "std.refl.customized_type needs a CUSTOMIZABLE "
-			                      "CLASS of a type, not {}",
+			         std::format( "std.refl.customized_type needs a customizable "
+			                      "class of a type, not {}",
 			                      type_name( t ) ) );
 			result = ci->decl->type_bindings.front( ).second;
 		} else if( r.query == "underlying_type" ) {
 			auto const t = resolve_type(
 			  dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
 			fail_if( not is_enum( t ) or is_array( t ) or is_fixed_array( t ),
-			         std::format( "std.refl.underlying_type needs an ENUM, not {}",
+			         std::format( "std.refl.underlying_type needs an enum, not {}",
 			                      type_name( t ) ) );
 			result = prog.types.get( t->enum_decl->underlying );
 		} else {
@@ -1225,7 +1225,7 @@ namespace daw::basically::check::detail {
 			                      type_name( t ) ) );
 			result = prog.types.element_of( t );
 		}
-		fail_if( is_any( result ), "Any can only be the type of a CATCH variable" );
+		fail_if( is_any( result ), "Any can only be the type of a catch variable" );
 		if( rank > 0 ) {
 			result = prog.types.get( result->display_name( ), rank );
 		}
@@ -1330,25 +1330,25 @@ namespace daw::basically::check::detail {
 		    q == "all_constructors" or q == "overloads" or q == "parameters" or
 		    q == "member_lines" or q == "block_items" ) {
 			fail( std::format(
-			  "std.refl.{0} can only be what a FOREACH loops over: foreach x in "
+			  "std.refl.{0} can only be what a foreach loops over: foreach x in "
 			  "std.refl.{0}( ... )",
 			  q ) );
 		}
 		if( q == "is_member_line" ) {
 			fail(
-			  "std.refl.is_member_line requires an item from a FOREACH over "
+			  "std.refl.is_member_line requires an item from a foreach over "
 			  "std.refl.block_items" );
 		}
 		if( q == "is_alternative" or q == "payload" or q == "make_alternative" ) {
 			fail(
-			  std::format( "std.refl.{} requires an alternative from a FOREACH over "
-			               "std.refl.alternatives",
+			  std::format( "std.refl.{} requires an alternative from a foreach over "
+				             "std.refl.alternatives",
 			               q ) );
 		}
 		if( q == "parameter_count" or q == "is_mutable" or q == "has_default" or
 		    q == "has_type" ) {
 			fail( std::format(
-			  "std.refl.{} requires {} from a FOREACH over std.refl.{}",
+			  "std.refl.{} requires {} from a foreach over std.refl.{}",
 			  q,
 			  q == "parameter_count" ? "a function" : "a parameter",
 			  q == "parameter_count" ? "constructors or std.refl.overloads"
@@ -1356,7 +1356,7 @@ namespace daw::basically::check::detail {
 		}
 		if( q == "member" ) {
 			fail(
-			  "std.refl.member( value, m ) needs m to be the variable of a FOREACH "
+			  "std.refl.member( value, m ) needs m to be the variable of a foreach "
 			  "over "
 			  "std.refl.members" );
 		}
@@ -1439,7 +1439,7 @@ namespace daw::basically::check::detail {
 			auto const *b =
 			  ast::dyn_cast<ASTNodeExpressionValueBoolean>( r.params[0].get( ) );
 			fail_if( not b,
-			         "std.refl.has_payload requires an alternative from a FOREACH "
+			         "std.refl.has_payload requires an alternative from a foreach "
 			         "over std.refl.alternatives" );
 			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>( b->value );
 		} else if( q == "is_class" ) {
@@ -1488,8 +1488,8 @@ namespace daw::basically::check::detail {
 			fail_if(
 			  not ci or is_array( t ) or is_fixed_array( t ) or not ci->decl or
 			    ci->decl->layout != ast::ClassLayout::Variant,
-			  std::format( "std.refl.alternative_count needs a VARIANT, not {}",
-			               type_name( t ) ) );
+			  std::format( "std.refl.alternative_count needs a variant, not {}",
+				             type_name( t ) ) );
 			ensure_members( *ci );
 			r.value = daw::make_unique<ASTNodeExpressionValueInt64>(
 			  static_cast<std::int64_t>( ci->alternatives.size( ) ) );
@@ -1507,8 +1507,8 @@ namespace daw::basically::check::detail {
 			auto const found = generic_classes.find( gname );
 			fail_if(
 			  found == generic_classes.end( ),
-			  std::format( "std.refl.is_instantiation_of: {} is not a generic CLASS",
-			               gname ) );
+			  std::format( "std.refl.is_instantiation_of: {} is not a generic class",
+				             gname ) );
 			auto *ci = class_of( t );
 			bool const match = ci != nullptr and not is_array( t ) and
 			                   not is_fixed_array( t ) and ci->decl != nullptr and
@@ -1520,9 +1520,9 @@ namespace daw::basically::check::detail {
 			auto *ci = class_of( t );
 			fail_if(
 			  not ci or is_array( t ) or is_fixed_array( t ),
-			  std::format( "std.refl.{} needs a CLASS, not {}", q, type_name( t ) ) );
+			  std::format( "std.refl.{} needs a class, not {}", q, type_name( t ) ) );
 			fail_if( ci->decl and ci->decl->layout == ast::ClassLayout::Variant,
-			         std::format( "std.refl.{} needs a CLASS, not VARIANT {}; use "
+			         std::format( "std.refl.{} needs a class, not variant {}; use "
 			                      "std.refl.alternative_count",
 			                      q,
 			                      type_name( t ) ) );
@@ -1542,7 +1542,7 @@ namespace daw::basically::check::detail {
 			auto *ci = class_of( t );
 			fail_if(
 			  not ci or is_array( t ) or is_fixed_array( t ),
-			  std::format( "std.refl.{} needs a CLASS, not {}", q, type_name( t ) ) );
+			  std::format( "std.refl.{} needs a class, not {}", q, type_name( t ) ) );
 			ensure_members( *ci );
 			resolve_member_lines( *ci );
 			r.value = daw::make_unique<ASTNodeExpressionValueInt64>(
@@ -1550,7 +1550,7 @@ namespace daw::basically::check::detail {
 				         : std::int64_t{ 0 } );
 		} else if( q == "is_private" ) {
 			fail_if( not r.target.bound or not r.target.var_decl,
-			  "std.refl.is_private needs a member variable from a FOREACH over "
+			  "std.refl.is_private needs a member variable from a foreach over "
 			  "std.refl.members or std.refl.all_members" );
 			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>(
 			  r.target.var_decl->access == Access::Private );
@@ -1802,7 +1802,7 @@ namespace daw::basically::check::detail {
 			auto const t = resolve_type(
 			  dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
 			fail_if( not is_enum( t ) or is_array( t ),
-			         std::format( "std.refl.enumerators needs an ENUM, not {}",
+			         std::format( "std.refl.enumerators needs an enum, not {}",
 			                      type_name( t ) ) );
 			number_enum( *t->enum_decl );
 			auto list = std::vector<ast::reflected_member>( );
@@ -1827,7 +1827,7 @@ namespace daw::basically::check::detail {
 			auto *ci = class_of( t );
 			fail_if( not ci or is_array( t ) or is_fixed_array( t ) or not ci->decl or
 			           ci->decl->layout != ast::ClassLayout::Variant,
-			         std::format( "std.refl.alternatives needs a VARIANT, not {}",
+			         std::format( "std.refl.alternatives needs a variant, not {}",
 			                      type_name( t ) ) );
 			ensure_members( *ci );
 			auto list = std::vector<ast::reflected_member>( );
@@ -1858,7 +1858,7 @@ namespace daw::basically::check::detail {
 		auto *ci = class_of( t );
 		fail_if( not ci or is_array( t ),
 		         std::format(
-		           "std.refl.{} needs a CLASS, not {}", r.query, type_name( t ) ) );
+		           "std.refl.{} needs a class, not {}", r.query, type_name( t ) ) );
 		auto const line_item = [&]( ASTNodeStatementVar const &line,
 		                            std::size_t index ) {
 			auto const *type = line.refers_to->checked_type;
@@ -1983,7 +1983,7 @@ namespace daw::basically::check::detail {
 		  not functions and ci->decl and
 		    ci->decl->layout == ast::ClassLayout::Variant,
 		  std::format(
-		    "std.refl.{} needs a CLASS, not VARIANT {}; use std.refl.alternatives",
+		    "std.refl.{} needs a class, not variant {}; use std.refl.alternatives",
 		    r.query,
 		    type_name( t ) ) );
 		if( not functions ) {
@@ -2043,7 +2043,7 @@ namespace daw::basically::check::detail {
 	ASTNodeStatementFunctionUser &
 	checker::reflected_function( ASTNodeExpressionReflection const &r ) const {
 		fail_if( not r.target.bound or r.target.func_decls.size( ) != 1,
-		         std::format( "std.refl.{} requires a function from a FOREACH over "
+		         std::format( "std.refl.{} requires a function from a foreach over "
 		                      "std.refl.constructors or "
 		                      "std.refl.overloads",
 		                      r.query ) );
@@ -2059,12 +2059,12 @@ namespace daw::basically::check::detail {
 			fail_if(
 			  f.is_generic( ),
 			  std::format(
-			    "The result type of the generic FUNCTION {} depends on the call",
+			    "The result type of the generic function {} depends on the call",
 			    function_label( f ) ) );
 			// One without AS takes it from what it returns
 			fail_if( states[&f] == CheckState::InProgress,
 			         std::format( "The result type of {} is asked for while checking "
-			                      "it; give it one with AS",
+			                      "it; give it one with as",
 			                      function_label( f ) ) );
 			ensure_checked( f );
 		}
@@ -2115,7 +2115,7 @@ namespace daw::basically::check::detail {
 				auto const *id = ast::dyn_cast<ASTNodeIdentifier>( r.params[0].get( ) );
 				fail_if(
 				  not id,
-				  "std.refl.overloads needs the name of a FUNCTION, or an item from "
+				  "std.refl.overloads needs the name of a function, or an item from "
 				  "std.refl.member_functions" );
 				auto const name = function_alias( id->identifier_name );
 				for( auto const &c : callables ) {
@@ -2128,14 +2128,14 @@ namespace daw::basically::check::detail {
 				}
 				fail_if(
 				  list.empty( ),
-				  std::format( "std.refl.overloads: there is no FUNCTION {}", name ) );
+				  std::format( "std.refl.overloads: there is no function {}", name ) );
 			}
 		} else {
 			auto const t = resolve_type(
 			  dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
 			auto *ci = class_of( t );
 			fail_if( not ci or is_array( t ) or is_fixed_array( t ),
-			         std::format( "std.refl.{} needs a CLASS, not {}",
+			         std::format( "std.refl.{} needs a class, not {}",
 			                      r.query,
 			                      type_name( t ) ) );
 			ensure_members( *ci );
@@ -2202,7 +2202,7 @@ namespace daw::basically::check::detail {
 		fail_if( not from, std::format( "{} needs a value", what ) );
 		fail_if( not implicitly_convertible( from, to ),
 		         std::format( "{} needs {} but has {}.  Only widening "
-		                      "conversions are implicit; use AS",
+		                      "conversions are implicit; use as",
 		                      what,
 		                      type_name( to ),
 		                      type_name( from ) ) );

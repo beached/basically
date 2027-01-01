@@ -1,6 +1,6 @@
 ' EXPECT: error old( ) cannot read Result
 function Bad( x as Int64 ) as Int64
-	Post( Result = old( Result ) )
+	post( Result = old( Result ) )
 	return x
 endfunction
 

@@ -265,16 +265,16 @@ namespace daw::basically::ast {
 				auto const &v = identifier_name;
 				if( x->kind == member_loop_kind::functions ) {
 					impl::do_error(
-					  std::format( "{0} stands for each member function of a FOREACH "
-					               "over std.refl.member_functions, "
+					  std::format( "{0} stands for each member function of a foreach "
+						             "over std.refl.member_functions, "
 					               "so it can only be used as {0}.name or in "
 					               "std.refl.annotations/has_annotation/annotation",
 					               v ) );
 				}
 				if( x->kind == member_loop_kind::signatures ) {
 					impl::do_error(
-					  std::format( "{0} stands for each function of a FOREACH over "
-					               "std.refl.constructors or "
+					  std::format( "{0} stands for each function of a foreach over "
+						             "std.refl.constructors or "
 					               "std.refl.overloads, so it can only be used as "
 					               "{0}.name, {0}.index or in a std.refl query "
 					               "about a function, such as std.refl.parameters( {0} )",
@@ -282,8 +282,8 @@ namespace daw::basically::ast {
 				}
 				if( x->kind == member_loop_kind::parameters ) {
 					impl::do_error(
-					  std::format( "{0} stands for each parameter of a FOREACH over "
-					               "std.refl.parameters, so it can only be "
+					  std::format( "{0} stands for each parameter of a foreach over "
+						             "std.refl.parameters, so it can only be "
 					               "used as {0}.name, {0}.index or in a std.refl query "
 					               "about a parameter, such as "
 					               "std.refl.typeof( {0} )",
@@ -291,14 +291,14 @@ namespace daw::basically::ast {
 				}
 				if( x->kind == member_loop_kind::enumerators ) {
 					impl::do_error(
-					  std::format( "{0} stands for each enumerator of a FOREACH over "
-					               "std.refl.enumerators, "
+					  std::format( "{0} stands for each enumerator of a foreach over "
+						             "std.refl.enumerators, "
 					               "so it can only be used as {0}.name, {0}.value or in "
 					               "std.refl.annotations/has_annotation/annotation",
 					               v ) );
 				}
 				impl::do_error( std::format(
-				  "{0} stands for each member variable of a FOREACH over "
+				  "{0} stands for each member variable of a foreach over "
 				  "std.refl.members, "
 				  "so it can only be used as {0}.name, std.refl.member( value, {0} ), "
 				  "std.refl.typeof( {0} ), std.refl.typename( {0} ), or in "
@@ -315,8 +315,8 @@ namespace daw::basically::ast {
 			}
 			if( identifier_name == x->pack ) {
 				impl::do_error(
-				  std::format( "The pack {} can only be used by FOREACH, size( ) and "
-				               "passing it on as ...{}",
+				  std::format( "The pack {} can only be used by foreach, size( ) and "
+					             "passing it on as ...{}",
 				               x->pack,
 				               x->pack ) );
 			}
@@ -409,28 +409,28 @@ namespace daw::basically::ast {
 			if( member != "name" ) {
 				if( current_expansion->kind == member_loop_kind::enumerators ) {
 					impl::do_error( std::format(
-					  "An enumerator that a FOREACH over std.refl.enumerators "
+					  "An enumerator that a foreach over std.refl.enumerators "
 					  "stands for has only .name, .value and .index, not .{}",
 					  member ) );
 				}
 				if( current_expansion->kind == member_loop_kind::alternatives ) {
 					impl::do_error( std::format(
-					  "An alternative that a FOREACH over std.refl.alternatives "
+					  "An alternative that a foreach over std.refl.alternatives "
 					  "stands for has only .name and .index, not .{}",
 					  member ) );
 				}
 				if( current_expansion->kind == member_loop_kind::signatures or
 				    current_expansion->kind == member_loop_kind::parameters ) {
 					impl::do_error( std::format(
-					  "A {} that a FOREACH stands for has only .name and .index, not .{}",
+					  "A {} that a foreach stands for has only .name and .index, not .{}",
 					  current_expansion->kind == member_loop_kind::signatures
 					    ? "function"
 					    : "parameter",
 					  member ) );
 				}
 				impl::do_error(
-				  std::format( "A member that a FOREACH over std.refl.members or "
-				               "std.refl.member_functions stands for has only .name "
+				  std::format( "A member that a foreach over std.refl.members or "
+					             "std.refl.member_functions stands for has only .name "
 				               "and .index, not .{}",
 				               member ) );
 			}
@@ -474,7 +474,7 @@ namespace daw::basically::ast {
 			if( query == "is_member_line" ) {
 				if( not m.item_kind ) {
 					impl::do_error(
-					  "std.refl.is_member_line requires an item from a FOREACH over "
+					  "std.refl.is_member_line requires an item from a foreach over "
 					  "std.refl.block_items" );
 				}
 				return known_flag( m.item_kind == member_loop_kind::variables );
@@ -487,19 +487,19 @@ namespace daw::basically::ast {
 			};
 			auto const need_function = [&] {
 				needs( member_loop_kind::signatures,
-				       "a function from a FOREACH over std.refl.constructors or "
+				       "a function from a foreach over std.refl.constructors or "
 				       "std.refl.overloads" );
 			};
 			auto const need_parameter = [&] {
 				needs( member_loop_kind::parameters,
-				       "a parameter from a FOREACH over std.refl.parameters" );
+				       "a parameter from a foreach over std.refl.parameters" );
 			};
 			// These give a type or a list, so they keep the function they are about
 			if( query == "parameters" or query == "result_type" or
 			    query == "has_result" or query == "overloads" ) {
 				if( query == "overloads" ) {
 					needs( member_loop_kind::functions,
-					       "an item from a FOREACH over std.refl.member_functions" );
+					       "an item from a foreach over std.refl.member_functions" );
 				} else {
 					need_function( );
 				}
@@ -552,7 +552,7 @@ namespace daw::basically::ast {
 			}
 			if( auto const *op =
 			      dynamic_cast<ASTNodeExpressionOperatorCall const *>( e );
-			    op and not op->left and op->identifier == "NOT" ) {
+			    op and not op->left and op->identifier == "not" ) {
 				auto const value = member_line_condition( op->right.get( ) );
 				return value ? std::optional<bool>( not *value ) : std::nullopt;
 			}
@@ -624,7 +624,7 @@ namespace daw::basically::ast {
 			if( auto const *alt = member_of( params[0].get( ) ); alt ) {
 				if( current_expansion->kind != member_loop_kind::alternatives ) {
 					impl::do_error(
-					  "std.refl.has_payload requires an alternative from a FOREACH over "
+					  "std.refl.has_payload requires an alternative from a foreach over "
 					  "std.refl.alternatives" );
 				}
 				auto args = daw::vector<ASTNodeExpressionPtr>( );
@@ -638,7 +638,7 @@ namespace daw::basically::ast {
 			if( auto const *alt = member_of( params[1].get( ) ); alt ) {
 				if( current_expansion->kind != member_loop_kind::alternatives ) {
 					impl::do_error(
-					  "std.refl.is_alternative requires an alternative from a FOREACH "
+					  "std.refl.is_alternative requires an alternative from a foreach "
 					  "over std.refl.alternatives" );
 				}
 				auto is_node = daw::make_unique<ASTNodeExpressionIsType>(
@@ -653,7 +653,7 @@ namespace daw::basically::ast {
 			if( auto const *alt = member_of( params[1].get( ) ); alt ) {
 				if( current_expansion->kind != member_loop_kind::alternatives ) {
 					impl::do_error(
-					  "std.refl.payload requires an alternative from a FOREACH over "
+					  "std.refl.payload requires an alternative from a foreach over "
 					  "std.refl.alternatives" );
 				}
 				auto access = daw::make_unique<ASTNodeExpressionMemberAccess>(
@@ -668,7 +668,7 @@ namespace daw::basically::ast {
 			if( auto const *alt = member_of( params[1].get( ) ); alt ) {
 				if( current_expansion->kind != member_loop_kind::alternatives ) {
 					impl::do_error(
-					  "std.refl.make_alternative requires an alternative from a FOREACH "
+					  "std.refl.make_alternative requires an alternative from a foreach "
 					  "over std.refl.alternatives" );
 				}
 				auto call_args = daw::vector<ASTNodeExpressionPtr>( );
@@ -688,7 +688,7 @@ namespace daw::basically::ast {
 		if( m and query == "member" ) {
 			if( current_expansion->kind != member_loop_kind::variables ) {
 				impl::do_error(
-				  "std.refl.member gives a member variable of a FOREACH over "
+				  "std.refl.member gives a member variable of a foreach over "
 				  "std.refl.members or std.refl.all_members, or a function from "
 				  "std.refl.member_functions that is called" );
 			}

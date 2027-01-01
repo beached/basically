@@ -1,4 +1,4 @@
-' EXPECT: error To name a member of the type, write MEMBER and its name
+' EXPECT: error To name a member of the type, write member and its name
 class Foo
 	var x = 1
 endclass

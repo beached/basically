@@ -1,4 +1,4 @@
-' EXPECT: error is not a generic CLASS
+' EXPECT: error is not a generic class
 class One
 	var x = 1
 endclass

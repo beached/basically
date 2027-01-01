@@ -698,11 +698,11 @@ namespace daw::basically::compile {
 			for( auto *user : fn.users( ) ) {
 				auto *call = llvm::dyn_cast<llvm::CallBase>( user );
 				if( not call or call->getCalledFunction( ) != &fn ) {
-					impl::do_error( "A MACRO must be called directly: " +
+					impl::do_error( "A macro must be called directly: " +
 					                fn.getName( ).str( ) );
 				}
 				if( call->getFunction( ) == &fn ) {
-					impl::do_error( "Recursive MACRO: " + fn.getName( ).str( ) );
+					impl::do_error( "Recursive macro: " + fn.getName( ).str( ) );
 				}
 			}
 			while( not fn.use_empty( ) ) {
@@ -710,7 +710,7 @@ namespace daw::basically::compile {
 				auto info = llvm::InlineFunctionInfo( );
 				auto result = llvm::InlineFunction( *call, info );
 				if( not result.isSuccess( ) ) {
-					impl::do_error( "Cannot expand MACRO " + fn.getName( ).str( ) + ": " +
+					impl::do_error( "Cannot expand macro " + fn.getName( ).str( ) + ": " +
 					                result.getFailureReason( ) );
 				}
 			}
@@ -1099,6 +1099,7 @@ namespace daw::basically::compile {
 				    f->intrinsic.starts_with( "atomic_" ) or
 				    f->intrinsic == "target_has" or
 				    f->intrinsic == "compile_read_file" or f->intrinsic == "assert" or
+				    f->intrinsic == "likely" or f->intrinsic == "unlikely" or
 				    f->intrinsic == "ensure" ) {
 					if( auto it = state.functions.find( f );
 					    it != state.functions.end( ) and it->second->use_empty( ) ) {

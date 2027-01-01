@@ -1,4 +1,4 @@
-' EXPECT: error a.h is PRIVATE to namespace a
+' EXPECT: error a.h is private to namespace a
 namespace a
 	private function h( )
 	endfunction

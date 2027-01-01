@@ -1,4 +1,4 @@
-' EXPECT: error There is no FUNCTION Foo taking 0 arguments
+' EXPECT: error There is no function Foo taking 0 arguments
 function Foo( a as Int32 ) as Int32
 	return a
 endfunction

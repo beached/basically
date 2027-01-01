@@ -131,7 +131,7 @@ function Main( _ as String[] ) as Int32
 	var word = "gen"
 	var five = Int64[5]
 	five[4] = 44
-	std.io.dumpln( " ", last( five.view( ) )[0], bytes_of( word ).size( ), either( a, five, True ).size( ) - 2 )
-	std.io.dumpln( " ", at_compile_time, count( short ), either( a, five, False ).size( ) - 1 )
+	std.io.dumpln( " ", last( five.view( ) )[0], bytes_of( word ).size( ), either( a, five, true ).size( ) - 2 )
+	std.io.dumpln( " ", at_compile_time, count( short ), either( a, five, false ).size( ) - 1 )
 	return 0
 endfunction

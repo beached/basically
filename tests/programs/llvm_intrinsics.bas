@@ -49,7 +49,7 @@ unsafe function Others( ) as String
 endfunction
 
 unsafe function More( ) as String
-	return LeadingZeros( 1, FALSE ) as String + " " + CopySign( -2.0, 1.0 ) as String
+	return LeadingZeros( 1, false ) as String + " " + CopySign( -2.0, 1.0 ) as String
 endfunction
 
 function Main( ) as Int32

@@ -1,4 +1,4 @@
-' EXPECT: error f names s twice in FROM
+' EXPECT: error f names s twice in from
 import std.char8_view
 
 function f( readonly s as String ) as std.Char8View from s, s

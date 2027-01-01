@@ -1,4 +1,4 @@
-' EXPECT: error CLASS Wrapped: its copy constructor must be UNSAFE, as it copies what a Handle refers to
+' EXPECT: error class Wrapped: its copy constructor must be unsafe, as it copies what a Handle refers to
 class Wrapped
 	private var file as Handle
 

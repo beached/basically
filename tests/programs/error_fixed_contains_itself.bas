@@ -1,4 +1,4 @@
-' EXPECT: error CLASS Node contains itself
+' EXPECT: error class Node contains itself
 class Node
 	var kids as Node[const 2]
 endclass

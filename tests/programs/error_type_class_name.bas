@@ -1,4 +1,4 @@
-' EXPECT: error CLASS Type: Type is what a parameter that is a type is declared as
+' EXPECT: error class Type: Type is what a parameter that is a type is declared as
 class Type
 	var x = 1
 endclass

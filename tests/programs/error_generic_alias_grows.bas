@@ -1,4 +1,4 @@
-' EXPECT: error ALIAS X uses itself with ever more types
+' EXPECT: error alias X uses itself with ever more types
 alias X( of T ) = X( of T[] )
 
 function Main( ) as Int32

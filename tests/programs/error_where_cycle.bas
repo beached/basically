@@ -1,4 +1,4 @@
-' EXPECT: error The WHERE of F depends on itself
+' EXPECT: error The where of F depends on itself
 function F( x ) as Int64 where std.refl.is_valid( F( x ) )
 	return 1
 endfunction

@@ -1,4 +1,4 @@
-' EXPECT: error needs std.task.__TakesNothingOrToken( F ), which is FALSE
+' EXPECT: error needs std.task.__TakesNothingOrToken( F ), which is false
 import std.task
 
 function Main( args as String[] ) as Int32

@@ -1,5 +1,5 @@
 ' EXPECT: trap
-' MESSAGE: Invariant( count >= 0 ) failed in Counter: count is -1
+' MESSAGE: invariant( count >= 0 ) failed in Counter: count is -1
 ' The copy would keep the broken value after self is repaired
 class Counter
 	private var count = 0
@@ -15,7 +15,7 @@ class Counter
 		return count
 	endfunction
 
-	Invariant( count >= 0, "count is {}", count )
+	invariant( count >= 0, "count is {}", count )
 endclass
 
 function Main( ) as Int32

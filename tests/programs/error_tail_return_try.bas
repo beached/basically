@@ -1,4 +1,4 @@
-' EXPECT: error TAIL_RETURN cannot be used inside a TRY block
+' EXPECT: error tail_return cannot be used inside a try block
 function callee( x as Int64 ) as Int64
 	return x
 endfunction

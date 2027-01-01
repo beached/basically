@@ -1,4 +1,4 @@
-' EXPECT: error CONST Square.secret is PRIVATE to CLASS Square
+' EXPECT: error const Square.secret is private to class Square
 ' A private constant is private through a type parameter too
 class Square
 	private const secret = 1

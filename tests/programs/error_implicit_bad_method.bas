@@ -1,4 +1,4 @@
-' EXPECT: error IMPLICIT only applies to a constructor or OPERATOR AS
+' EXPECT: error implicit only applies to a constructor or operator as
 
 class Bad
 	implicit function foo( ) as Int64

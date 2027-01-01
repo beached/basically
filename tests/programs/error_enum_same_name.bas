@@ -1,4 +1,4 @@
-' EXPECT: error ENUM Kind: a is declared twice
+' EXPECT: error enum Kind: a is declared twice
 
 enum Kind
 	a

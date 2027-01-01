@@ -23,6 +23,7 @@ nothing to keep in step by hand.
 - [Your Own Mappings](#your-own-mappings)
 - [Mappings at the Call](#mappings-at-the-call)
 - [Writing by Hand](#writing-by-hand)
+- [Reading With an Index](#reading-with-an-index)
 - [Reading by Hand](#reading-by-hand)
 
 ---
@@ -593,6 +594,10 @@ function Main( ) as Int32
 	return 0
 endfunction
 ```
+
+## Reading With an Index
+
+`std.json.from_json_simd( T, source )` gives what `from_json` does, using an index of where the parts of the text are. It helps where much of the text is space or is not used by `T`, and is slower for text that is mostly numbers, so measure before choosing it. Of a string, number or literal that is not used, it checks only the first byte.
 
 ## Reading by Hand
 

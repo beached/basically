@@ -1,4 +1,4 @@
-' EXPECT: error CLASS P has no CONST c
+' EXPECT: error class P has no const c
 class P
 	const a = 1
 	private const b = 2

@@ -1,4 +1,4 @@
-' EXPECT: error find_any( ) needs an OPERATOR = for Res
+' EXPECT: error find_any( ) needs an operator = for Res
 class Res
 	private var h as Handle
 endclass

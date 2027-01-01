@@ -1,4 +1,4 @@
-' EXPECT: error A View or a value that holds one cannot be returned from a function: f could view s or u; say which with FROM
+' EXPECT: error A View or a value that holds one cannot be returned from a function: f could view s or u; say which with from
 import std.char8_view
 
 function f( readonly s as String, readonly u as String ) as std.Char8View

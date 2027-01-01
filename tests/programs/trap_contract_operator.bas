@@ -8,7 +8,7 @@ class Ring
 	endfunction
 
 	operator []( index as Int64 ) as Int32
-		Pre( index >= 0 and index < items.size( ), "ring index {} out of range for size {}", index, items.size( ) )
+		pre( index >= 0 and index < items.size( ), "ring index {} out of range for size {}", index, items.size( ) )
 		return items[index]
 	endoperator
 endclass

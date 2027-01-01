@@ -1,4 +1,4 @@
-' EXPECT: error TAIL_RETURN needs a call of a Basically function or method
+' EXPECT: error tail_return needs a call of a Basically function or method
 function f( x as Int64 ) as Int64
 	tail_return x + 1
 endfunction

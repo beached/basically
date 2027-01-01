@@ -1,4 +1,4 @@
-' EXPECT: error std.refl.is_copyable( F ), which is FALSE
+' EXPECT: error std.refl.is_copyable( F ), which is false
 import std.task
 
 ' Each task has its own copy of work

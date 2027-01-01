@@ -1,4 +1,4 @@
-' EXPECT: error ALIAS C: C is already a type
+' EXPECT: error alias C: C is already a type
 class C
 	var a as Int64
 endclass

@@ -1,4 +1,4 @@
-' EXPECT: error No FUNCTION matches the arguments of F.  One FUNCTION needs x is Int32, which is FALSE for x as Boolean
+' EXPECT: error No function matches the arguments of F.  One function needs x is Int32, which is false for x as Boolean
 function F( x ) as Int64 where x is Int32
 	return 1
 endfunction

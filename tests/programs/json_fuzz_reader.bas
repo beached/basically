@@ -40,14 +40,14 @@ endfunction
 
 function same( readonly a as Byte[], readonly b as Byte[] ) as Boolean
 	if a.size( ) <> b.size( ) then
-		return False
+		return false
 	endif
 	for n = 0 to a.size( )
 		if unit_at( a, n ) <> unit_at( b, n ) then
-			return False
+			return false
 		endif
 	next
-	return True
+	return true
 endfunction
 
 ' Text that shows every byte
@@ -71,8 +71,9 @@ class Bad
 	var offset as Int64
 endclass
 
-' Whether bytes are UTF-8, from the table in RFC 3629
-function is_utf8( readonly bytes as Byte[] ) as Boolean
+' Where the first code point is that is not UTF-8, from the table in RFC 3629,
+' or -1
+function first_bad( readonly bytes as Byte[] ) as Int64
 	var n = 0
 	while n < bytes.size( )
 		var lead = unit_at( bytes, n )
@@ -98,22 +99,34 @@ function is_utf8( readonly bytes as Byte[] ) as Boolean
 				high = 143
 			endif
 		else
-			return False
+			return n
 		endif
 		if n + more >= bytes.size( ) then
-			return False
+			return n
 		endif
 		for m = 1 to more + 1
 			var unit = unit_at( bytes, n + m )
 			if unit < low or unit > high then
-				return False
+				return n
 			endif
 			low = 128
 			high = 191
 		next
 		n = n + more + 1
 	wend
-	return True
+	return -1
+endfunction
+
+function is_utf8( readonly bytes as Byte[] ) as Boolean
+	return first_bad( bytes ) < 0
+endfunction
+
+' The reader checks the whole input before it reads any of it
+function check_utf8( readonly input as Byte[] )
+	var at = first_bad( input )
+	if at >= 0 then
+		throw Bad( std.json.ParseReason.invalid_string, at )
+	endif
 endfunction
 
 ' Reads a whole value, and writes what it holds to held.  With numbers, a
@@ -338,7 +351,7 @@ class Simple
 				add( held, close )
 				return
 			endif
-			while True
+			while true
 				if object then
 					space( )
 					if need( ) <> code( "\"" ) then
@@ -384,7 +397,7 @@ endclass
 ' ---- The two readers on one input
 
 class Outcome
-	var ok = False
+	var ok = false
 	var reason as std.json.ParseReason
 	var offset = 0
 	var held as Byte[]
@@ -402,13 +415,14 @@ function simple_read( readonly input as Byte[], numbers as Boolean ) as Outcome
 	var simple = Simple( input, numbers )
 	var result as Outcome
 	try
+		check_utf8( input )
 		simple.value( 0 )
 		simple.space( )
 		result.offset = simple.pos
 		if simple.pos < input.size( ) then
 			simple.fail( std.json.ParseReason.unexpected_token )
 		endif
-		result.ok = True
+		result.ok = true
 		result.held = simple.held
 	catch( bad as Bad )
 		result.reason = bad.reason
@@ -418,13 +432,13 @@ function simple_read( readonly input as Byte[], numbers as Boolean ) as Outcome
 endfunction
 
 function skip_read( readonly input as Byte[] ) as Outcome
-	var reader = std.json.Reader( input.view( ) )
 	var result as Outcome
 	try
+		var reader = std.json.Reader( input.view( ) )
 		reader.skip( )
 		result.offset = reader.position( )
 		reader.finish( )
-		result.ok = True
+		result.ok = true
 	catch( e as std.json.ParseError )
 		result.reason = e.reason
 		result.offset = e.offset
@@ -487,14 +501,14 @@ function walk_string( held as Byte[] mutable, readonly text as String )
 endfunction
 
 function walk_read( readonly input as Byte[], random as Random mutable ) as Outcome
-	var reader = std.json.Reader( input.view( ) )
 	var result as Outcome
 	var held = Byte[0]
 	try
+		var reader = std.json.Reader( input.view( ) )
 		walk( reader, held, random )
 		result.offset = reader.position( )
 		reader.finish( )
-		result.ok = True
+		result.ok = true
 		result.held = held
 	catch( e as std.json.ParseError )
 		result.reason = e.reason
@@ -518,15 +532,16 @@ function is_over( readonly digits as Byte[], readonly limit as String ) as Boole
 			return a > b
 		endif
 	next
-	return False
+	return false
 endfunction
 
 ' most and least are the digits of the biggest number of a type, and of the
 ' smallest without its -, which is empty for an unsigned type
 function simple_integer( readonly input as Byte[], readonly most as String, readonly least as String ) as Outcome
-	var simple = Simple( input, False )
+	var simple = Simple( input, false )
 	var result as Outcome
 	try
+		check_utf8( input )
 		simple.space( )
 		var start = simple.pos
 		var unit = simple.need( )
@@ -567,7 +582,7 @@ function simple_integer( readonly input as Byte[], readonly most as String, read
 		for n = first to simple.pos
 			digits.append( input[n] )
 		next
-		var over = False
+		var over = false
 		if negative then
 			over = is_over( digits, least )
 		else
@@ -581,7 +596,7 @@ function simple_integer( readonly input as Byte[], readonly most as String, read
 		if simple.pos < input.size( ) then
 			simple.fail( std.json.ParseReason.unexpected_token )
 		endif
-		result.ok = True
+		result.ok = true
 		if negative and ( digits.size( ) > 1 or unit_at( digits, 0 ) <> code( "0" ) ) then
 			add_text( result.held, "-" )
 		endif
@@ -596,13 +611,13 @@ function simple_integer( readonly input as Byte[], readonly most as String, read
 endfunction
 
 function integer_read( T as Type const, readonly input as Byte[] ) as Outcome
-	var reader = std.json.Reader( input.view( ) )
 	var result as Outcome
 	try
+		var reader = std.json.Reader( input.view( ) )
 		var number = reader.read_number( T )
 		result.offset = reader.position( )
 		reader.finish( )
-		result.ok = True
+		result.ok = true
 		add_text( result.held, $"{number}" )
 	catch( e as std.json.ParseError )
 		result.reason = e.reason
@@ -632,7 +647,7 @@ endfunction
 
 function agree( readonly a as Outcome, readonly b as Outcome ) as Boolean
 	if a.ok <> b.ok or a.offset <> b.offset then
-		return False
+		return false
 	endif
 	if a.ok then
 		return true
@@ -643,7 +658,7 @@ endfunction
 ' Gives the number of differences, and shows them
 function compare( readonly input as Byte[], random as Random mutable ) as Int64
 	var found = 0
-	var expected = simple_read( input, False )
+	var expected = simple_read( input, false )
 	var skipped = skip_read( input )
 	' skip gives nothing of what it passes over
 	expected.held = Byte[0]
@@ -651,7 +666,7 @@ function compare( readonly input as Byte[], random as Random mutable ) as Int64
 		std.io.println( "skip of {}: expected {}, got {}", printable( input ), expected as String, skipped as String )
 		found = found + 1
 	endif
-	var full = simple_read( input, True )
+	var full = simple_read( input, true )
 	var walked = walk_read( input, random )
 	if not agree( full, walked ) or not same( full.held, walked.held ) then
 		std.io.println( "read of {}: expected {}, got {}", printable( input ), full as String, walked as String )

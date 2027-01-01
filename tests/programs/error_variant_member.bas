@@ -1,4 +1,4 @@
-' EXPECT: error A payload is reached with SWITCH or IS
+' EXPECT: error A payload is reached with switch or is
 variant V
 	Text as String
 	Number as Int64

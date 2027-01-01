@@ -1,4 +1,4 @@
-' EXPECT: error TAIL_RETURN requires exact return type match
+' EXPECT: error tail_return requires exact return type match
 function callee( ) as Int32
 	return 1
 endfunction

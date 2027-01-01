@@ -1,4 +1,4 @@
-' EXPECT: error READONLY FOREACH element v cannot be mutated
+' EXPECT: error readonly foreach element v cannot be mutated
 class Box
 	var n = 0
 	function bump( )

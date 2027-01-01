@@ -1,4 +1,4 @@
-' EXPECT: error A VARIANT is made by naming an alternative
+' EXPECT: error A variant is made by naming an alternative
 variant V
 	Text as String
 	Number as Int64

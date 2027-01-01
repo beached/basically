@@ -1,4 +1,4 @@
-' EXPECT: error @annotations are for CUSTOMIZE blocks, not a CUSTOMIZABLE CLASS
+' EXPECT: error @annotations are for customize blocks, not a customizable class
 class Tag
 endclass
 

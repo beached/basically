@@ -1,4 +1,4 @@
-' EXPECT: error std.refl.members needs a CLASS, not Int64
+' EXPECT: error std.refl.members needs a class, not Int64
 class Point
 	var x = 1.5
 endclass

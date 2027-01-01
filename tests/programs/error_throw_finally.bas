@@ -1,4 +1,4 @@
-' EXPECT: error A FINALLY can throw Int64, but it cannot throw, as it also runs while an error leaves.  Catch it inside
+' EXPECT: error A finally can throw Int64, but it cannot throw, as it also runs while an error leaves.  Catch it inside
 function Main( args as String[] ) as Int32
 	try
 		return 0

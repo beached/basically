@@ -1,4 +1,4 @@
-' EXPECT: error In FUNCTION F with T = Int64
+' EXPECT: error In function F with T = Int64
 function F( of T )( a as T ) as T
 	return a.Nope( )
 endfunction

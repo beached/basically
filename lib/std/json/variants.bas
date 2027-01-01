@@ -80,9 +80,9 @@ namespace std.json
 						endwhen
 					next
 					when std.refl.has_annotation( item, std.json.__EnumString ) then
-						return std.json.__enum_kinds( True, False )
+						return std.json.__enum_kinds( true, false )
 					elsewhen std.refl.has_annotation( item, std.json.__EnumStringOrNumber ) then
-						return std.json.__enum_kinds( True, True )
+						return std.json.__enum_kinds( true, true )
 					else
 						return std.json.__kinds( V )
 					endwhen
@@ -99,9 +99,9 @@ namespace std.json
 						endwhen
 					next
 					when std.refl.has_annotation( line, std.json.__EnumString ) then
-						return std.json.__enum_kinds( True, False )
+						return std.json.__enum_kinds( true, false )
 					elsewhen std.refl.has_annotation( line, std.json.__EnumStringOrNumber ) then
-						return std.json.__enum_kinds( True, True )
+						return std.json.__enum_kinds( true, true )
 					else
 						return std.json.__kinds( L )
 					endwhen
@@ -118,9 +118,9 @@ namespace std.json
 						endwhen
 					next
 					when std.refl.has_annotation( m, std.json.__EnumString ) then
-						return std.json.__enum_kinds( True, False )
+						return std.json.__enum_kinds( true, false )
 					elsewhen std.refl.has_annotation( m, std.json.__EnumStringOrNumber ) then
-						return std.json.__enum_kinds( True, True )
+						return std.json.__enum_kinds( true, true )
 					else
 						return std.json.__kinds( F )
 					endwhen
@@ -157,7 +157,7 @@ namespace std.json
 				endif
 			next
 		next
-		return True
+		return true
 	endfunction
 
 	' The kind of a value has to be enough to say which alternative it is
@@ -182,7 +182,7 @@ namespace std.json
 				names.append( alt.name )
 			next
 		next
-		return True
+		return true
 	endfunction
 
 	' Whether a class written from its members or its block has this key
@@ -191,16 +191,16 @@ namespace std.json
 			when not std.refl.has_annotation( m, std.json.__Ignored ) then
 				when std.refl.has_annotation( m, std.json.name ) then
 					if std.refl.annotation( m, std.json.name ).value = key then
-						return True
+						return true
 					endif
 				else
 					if m.name = key then
-						return True
+						return true
 					endif
 				endwhen
 			endwhen
 		next
-		return False
+		return false
 	endfunction
 
 	' Each payload has to be an object that a tag can be put into
@@ -219,7 +219,7 @@ namespace std.json
 				endwhen
 			endwhen
 		next
-		return True
+		return true
 	endfunction
 
 	' No payload of the intrusive variant in a T, which may be nullable or an
@@ -242,21 +242,21 @@ namespace std.json
 		elsewhen std.refl.is_valid( std.refl.rank( T ) ) then
 			return std.json.__check_tag_key( std.refl.elementtype( T ), tag )
 		endwhen
-		return True
+		return true
 	endfunction
 
 	' The string at the key tag of the object that reading is at.  All of the
 	' object is taken
 	function __find_tag( of R )( reader as R mutable, readonly tag as String ) as String
 		var start = reader.position( )
-		var found = False
+		var found = false
 		var name = ""
 		reader.begin_object( )
 		while reader.has_member( )
 			var key = reader.read_key( )
 			if not found and key = tag then
 				name = reader.read_string( )
-				found = True
+				found = true
 			else
 				reader.skip( )
 			endif
@@ -350,7 +350,7 @@ namespace std.json.maps
 						const name = alt.name
 					endwhen
 					out.open( "{" )
-					out.next_key( True, tag )
+					out.next_key( true, tag )
 					out.write_string( name )
 					when std.refl.has_payload( alt ) then
 						' The payload's object is this one
@@ -426,10 +426,10 @@ namespace std.json.maps
 						const name = alt.name
 					endwhen
 					out.open( "{" )
-					out.next_key( True, tag )
+					out.next_key( true, tag )
 					out.write_string( name )
 					when std.refl.has_payload( alt ) then
-						out.next_key( False, key )
+						out.next_key( false, key )
 						values.write( out, std.refl.payload( value, alt ) )
 					endwhen
 					out.close( "}" )

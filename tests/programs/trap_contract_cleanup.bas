@@ -1,5 +1,5 @@
 ' EXPECT: trap
-' MESSAGE: Post( false ) failed in Fail
+' MESSAGE: post( false ) failed in Fail
 class Guard
 	function ~Guard( )
 		precondition_violation( "destroyed before Post" )
@@ -7,7 +7,7 @@ class Guard
 endclass
 
 function Fail( )
-	Post( false )
+	post( false )
 	var g = Guard( )
 	_ = g
 endfunction

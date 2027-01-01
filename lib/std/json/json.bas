@@ -57,11 +57,11 @@ namespace std.json
 		var out as Out
 		private var depth = 0
 		' Nothing has been written since the last open, so it closes on its line
-		private var opened = False
+		private var opened = false
 		' The next { is not written, as its object is the one already open
-		private var joining = False
+		private var joining = false
 		' That has happened, and what comes next needs a , before it
-		private var joined = False
+		private var joined = false
 
 		function BasicOutput( )
 		endfunction
@@ -80,22 +80,22 @@ namespace std.json
 		' The [ or { that begins an array or object
 		function open( readonly bracket as String )
 			if joining then
-				joining = False
-				joined = True
+				joining = false
+				joined = true
 				return
 			endif
 			write( bracket )
 			depth = depth + 1
-			opened = True
+			opened = true
 		endfunction
 
 		' What goes before each element of an array
 		function separate( first as Boolean )
 			if not first or joined then
 				write( "," )
-				joined = False
+				joined = false
 			endif
-			opened = False
+			opened = false
 			new_line( )
 		endfunction
 
@@ -104,7 +104,7 @@ namespace std.json
 		function first_member( readonly prefix as String )
 			when Style.newline = "" then
 				if joining then
-					joining = False
+					joining = false
 					write( "," )
 					write_key( prefix )
 					return
@@ -112,10 +112,10 @@ namespace std.json
 				write( prefix )
 				space( )
 				depth = depth + 1
-				opened = False
+				opened = false
 			else
 				open( "{" )
-				separate( True )
+				separate( true )
 				write_key( prefix )
 			endwhen
 		endfunction
@@ -126,7 +126,7 @@ namespace std.json
 				write( prefix )
 				space( )
 			else
-				separate( False )
+				separate( false )
 				write_key( prefix )
 			endwhen
 		endfunction
@@ -166,16 +166,16 @@ namespace std.json
 		' The object that is written next is the one that is open, so that its
 		' members come after those already there
 		function join( )
-			joining = True
+			joining = true
 		endfunction
 
 		function close( readonly bracket as String )
-			joined = False
+			joined = false
 			depth = depth - 1
 			if not opened then
 				new_line( )
 			endif
-			opened = False
+			opened = false
 			write( bracket )
 		endfunction
 
@@ -247,14 +247,13 @@ namespace std.json
 			write( "\"" )
 			var bytes = std.as_bytes( value )
 			var start = 0
-			for n = 0 to bytes.size( )
-				var unit = bytes[n] as UInt8
-				if unit < std.json.__ascii.space or unit = std.json.__ascii.quote or unit = std.json.__ascii.backslash then
-					put( bytes.view( start, n - start ) )
-					escape( unit )
-					start = n + 1
-				endif
-			next
+			var n = std.json.__next_special( bytes, 0 )
+			while n < bytes.size( )
+				put( bytes.view( start, n - start ) )
+				escape( bytes[n] as UInt8 )
+				start = n + 1
+				n = std.json.__next_special( bytes, start )
+			wend
 			put( bytes.view( start, bytes.size( ) - start ) )
 			write( "\"" )
 		endfunction
@@ -306,9 +305,9 @@ namespace std.json
 		' Which of those open are objects
 		private var objects as Boolean[]
 		' A key has been written, and not yet its value
-		private var keyed = False
+		private var keyed = false
 		' A value is being written, and stays so if writing it throws
-		private var writing = False
+		private var writing = false
 		' Refers to nothing.  A class with a Handle can be moved but not copied,
 		' and a copy of a writer would close its JSON a second time
 		private var only_one as Handle
@@ -316,7 +315,7 @@ namespace std.json
 		function BasicWriter( sink as Out )
 			output = std.json.BasicOutput( of Out, Style )( sink )
 			counts.append( 0 )
-			objects.append( False )
+			objects.append( false )
 		endfunction
 
 		unsafe function ~BasicWriter( )
@@ -352,16 +351,16 @@ namespace std.json
 			if counts.size( ) > 0 then
 				counts[0] = 0
 			endif
-			keyed = False
-			writing = False
+			keyed = false
+			writing = false
 		endfunction
 
 		function open_array( )
 			before_value( )
 			output.open( "[" )
 			counts.append( 0 )
-			objects.append( False )
-			writing = False
+			objects.append( false )
+			writing = false
 		endfunction
 
 		function close_array( )
@@ -377,8 +376,8 @@ namespace std.json
 			before_value( )
 			output.open( "{" )
 			counts.append( 0 )
-			objects.append( True )
-			writing = False
+			objects.append( true )
+			writing = false
 		endfunction
 
 		function close_object( )
@@ -402,7 +401,7 @@ namespace std.json
 			var last = counts.size( ) - 1
 			output.next_key( counts[last] = 0, name )
 			counts[last] = counts[last] + 1
-			keyed = True
+			keyed = true
 		endfunction
 
 		function write_key_value( readonly name as String, readonly value )
@@ -418,25 +417,25 @@ namespace std.json
 		function write_null( )
 			before_value( )
 			output.write_null( )
-			writing = False
+			writing = false
 		endfunction
 
 		function write_boolean( value as Boolean )
 			before_value( )
 			output.write_boolean( value )
-			writing = False
+			writing = false
 		endfunction
 
 		function write_number( readonly value )
 			before_value( )
 			output.write_number( value )
-			writing = False
+			writing = false
 		endfunction
 
 		function write_string( readonly value as String )
 			before_value( )
 			output.write_string( value )
-			writing = False
+			writing = false
 		endfunction
 
 		' An enum as the text of its enumerator, whether or not the enum has
@@ -460,7 +459,7 @@ namespace std.json
 		function write_value( readonly value )
 			before_value( )
 			std.json.auto.write( output, value )
-			writing = False
+			writing = false
 		endfunction
 
 		' The next value, with mappings and options, as a member's annotations.
@@ -469,7 +468,7 @@ namespace std.json
 			alias T = std.refl.typeof( value )
 			before_value( )
 			std.json.__mapped( T, first, ...rest ).write( output, value )
-			writing = False
+			writing = false
 		endfunction
 
 		' Each of values as an element of the array that is open
@@ -507,7 +506,7 @@ namespace std.json
 			check_whole( )
 			var last = counts.size( ) - 1
 			if keyed then
-				keyed = False
+				keyed = false
 			elseif in_object( ) then
 				throw std.json.Error( "A value in an object needs a key" )
 			elseif last > 0 then
@@ -518,7 +517,7 @@ namespace std.json
 			else
 				counts[last] = 1
 			endif
-			writing = True
+			writing = true
 		endfunction
 	endclass
 	alias Output( of Out ) = std.json.BasicOutput( of Out, std.json.Minified )
@@ -586,10 +585,10 @@ namespace std.json.maps
 
 		function write( of O )( out as O mutable, readonly values )
 			out.open( "[" )
-			var first = True
+			var first = true
 			foreach v in values
 				out.separate( first )
-				first = False
+				first = false
 				element.write( out, v )
 			next
 			out.close( "]" )

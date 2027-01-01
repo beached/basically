@@ -1,4 +1,4 @@
-' EXPECT: error FUNCTION F has two types called T
+' EXPECT: error function F has two types called T
 function F( of T, T )( a as T ) as Int32
 	return 1
 endfunction

@@ -199,7 +199,7 @@ namespace daw::basically::ast {
 		  ast::is_system( f.file ) and
 		  ( f.name == "__Malloc" or f.name == "__Realloc" or f.name == "__Free" );
 		if( state.evaluating and not for_text ) {
-			auto const why = std::format( "it calls the LIB function {} from \"{}\"",
+			auto const why = std::format( "it calls the lib function {} from \"{}\"",
 			                              f.foreign_name,
 			                              f.foreign_library );
 			state.stop_evaluation( why, true, true );
@@ -259,7 +259,7 @@ namespace daw::basically::ast {
 		    : nullptr;
 		auto unsupported_target = [&]( std::string_view what ) {
 			impl::do_error( std::format(
-			  "DECLARE FUNCTION {}: {} by value is not supported for {} "
+			  "declare function {}: {} by value is not supported for {} "
 			  "yet",
 			  f.name,
 			  what,
@@ -312,7 +312,7 @@ namespace daw::basically::ast {
 				auto const &adapter = *user;
 				if( state.can_throw( *user ) ) {
 					impl::do_error( std::format(
-					  "DECLARE FUNCTION {}: the {} given for the CFUNCTION {} can "
+					  "declare function {}: the {} given for the cfunction {} can "
 					  "throw, and an error cannot pass through C.  Catch its errors "
 					  "in the callable",
 					  f.name,
@@ -648,7 +648,7 @@ namespace daw::basically::ast {
 
 		auto unsupported_target = [&]( std::string_view what ) {
 			impl::do_error( std::format(
-			  "EXPORT FUNCTION {}: {} by value is not supported for {} yet",
+			  "export function {}: {} by value is not supported for {} yet",
 			  f.name,
 			  what,
 			  triple.str( ) ) );

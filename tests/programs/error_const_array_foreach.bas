@@ -1,4 +1,4 @@
-' EXPECT: error The elements of CONST primes cannot be changed
+' EXPECT: error The elements of const primes cannot be changed
 const primes = { 2, 3, 5 }
 
 function Main( args as String[] ) as Int32

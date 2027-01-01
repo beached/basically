@@ -1,4 +1,4 @@
-' EXPECT: error ENUM Kind needs at least one value
+' EXPECT: error enum Kind needs at least one value
 
 enum Kind
 endenum

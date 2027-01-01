@@ -1,4 +1,4 @@
-' EXPECT: error There is no FUNCTION Write taking 3 arguments
+' EXPECT: error There is no function Write taking 3 arguments
 ' A LENGTH parameter is filled in, so a caller cannot pass it
 declare function Write lib "c" alias "write" ( fd as Int32, text as std.CString length count, count as UInt64 ) as Int64
 

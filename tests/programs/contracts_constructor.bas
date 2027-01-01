@@ -10,8 +10,8 @@ class FixedBuffer
 	private var items as Int32[]
 
 	function FixedBuffer( n as Int64 )
-		Pre( n >= 0, "negative size" )
-		Post( size( ) = n )
+		pre( n >= 0, "negative size" )
+		post( size( ) = n )
 		items = Int32[n]
 	endfunction
 
@@ -20,18 +20,18 @@ class FixedBuffer
 	endfunction
 
 	operator []( index as Int64 ) as Int32
-		Pre( InBounds( index, size( ) ), "fixed index {} out of range for size {}", index, size( ) )
+		pre( InBounds( index, size( ) ), "fixed index {} out of range for size {}", index, size( ) )
 		return items[index]
 	endoperator
 
 	operator []=( index as Int64, value as Int32 )
-		Pre( InBounds( index, size( ) ), "fixed index {} out of range for size {}", index, size( ) )
+		pre( InBounds( index, size( ) ), "fixed index {} out of range for size {}", index, size( ) )
 		items[index] = value
 	endoperator
 endclass
 
 function SumBuffer( n as Int64 ) as Int32
-	Pre( n >= 0 )
+	pre( n >= 0 )
 	var b = FixedBuffer( n )
 	for i = 0 to n
 		b[i] = ( i + 1 ) as Int32

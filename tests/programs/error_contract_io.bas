@@ -5,7 +5,7 @@ function Loud( x as Int64 ) as Boolean
 endfunction
 
 function CheckIt( x as Int64 ) as Int64
-	Pre( Loud( x ) )
+	pre( Loud( x ) )
 	return x
 endfunction
 

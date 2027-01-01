@@ -28,7 +28,7 @@ namespace daw::basically::parser::detail {
 			             "A ...pack is the last name in ( of ... )" );
 			bool const is_pack = accept_ellipsis( lex_parts );
 			daw_fail_if( is_pack and not pack,
-			             "Only a CLASS can have a pack of types, ( of ...Ts )" );
+			             "Only a class can have a pack of types, ( of ...Ts )" );
 			result.emplace_back(
 			  expect_identifier( lex_parts, "Expected a name for a type after of" ) );
 			state.add_local( result.back( ) );
@@ -43,7 +43,7 @@ namespace daw::basically::parser::detail {
 				  lex_parts,
 				  state,
 				  expect_identifier( lex_parts,
-					                   "Expected Int64 after AS in ( of ... )" ) );
+					                   "Expected Int64 after as in ( of ... )" ) );
 				skip_newlines( lex_parts );
 				daw_fail_if( type != "Int64" or
 				               not accept( lex_parts, LexTypes::Const ),
@@ -118,16 +118,16 @@ namespace daw::basically::parser::detail {
 				skip_newlines( lex_parts );
 			}
 			if( accept( lex_parts, LexTypes::Mutable ) ) {
-				daw_fail_if( is_readonly, "A READONLY parameter cannot be MUTABLE" );
+				daw_fail_if( is_readonly, "A readonly parameter cannot be mutable" );
 				param->is_mutable = true;
 				skip_newlines( lex_parts );
 			}
-			if( is_word( lex_parts[0], "BYVALUE" ) ) {
+			if( is_word( lex_parts[0], "byvalue" ) ) {
 				daw_fail_if( not allow_by_value,
-				             "BYVALUE is only allowed on EXPORT FUNCTION or DECLARE "
-				             "FUNCTION LIB parameters" );
+				             "byvalue is only allowed on export function or declare "
+				             "function lib parameters" );
 				daw_fail_if( param->is_mutable,
-				             "A BYVALUE parameter cannot be MUTABLE" );
+				             "A byvalue parameter cannot be mutable" );
 				lex_parts.remove_prefix( );
 				param->by_value = true;
 				skip_newlines( lex_parts );
@@ -145,15 +145,15 @@ namespace daw::basically::parser::detail {
 			daw_fail_if( param->is_type and
 			               ( param->is_mutable or is_pack or not param->is_const ),
 			             "The parameter " + param->name +
-			               " is a type, so it must be CONST: " + param->name +
+			               " is a type, so it must be const: " + param->name +
 			               " as Type const" );
 			daw_fail_if( param->is_type and lex_parts[0].type == LexTypes::Equal,
 			             "The Type parameter " + param->name +
 			               " cannot have a default value" );
 			daw_fail_if( param->is_const and
 			               ( param->is_mutable or is_pack or not param->type ),
-			             "The CONST parameter " + param->name +
-			               " needs a type, and cannot be MUTABLE or a pack" );
+			             "The const parameter " + param->name +
+			               " needs a type, and cannot be mutable or a pack" );
 			if( accept( lex_parts, LexTypes::Equal ) ) {
 				skip_newlines( lex_parts );
 				// In |x = 1| the | ends the parameters, so a bitwise or is bracketed
@@ -165,7 +165,7 @@ namespace daw::basically::parser::detail {
 				skip_newlines( lex_parts );
 			}
 			daw_fail_if( is_pack and param->is_mutable,
-			             "The pack " + param->name + " cannot be MUTABLE" );
+			             "The pack " + param->name + " cannot be mutable" );
 			daw_fail_if(
 			  is_pack and param->default_value,
 			  "The pack " + param->name +
@@ -191,8 +191,7 @@ namespace daw::basically::parser::detail {
 		}
 	}
 	[[nodiscard]] bool is_macro_keyword( LexValue const &token ) {
-		return token.type == LexTypes::Function and
-		       to_upper_ascii( token.part ) == "MACRO";
+		return token.type == LexTypes::Function and token.part == "macro";
 	}
 	[[nodiscard]] std::string tokens_text( lexer_range const &before,
 	                                       lexer_range const &after ) {
@@ -230,13 +229,13 @@ namespace daw::basically::parser::detail {
 	                      ast::ASTNodeStatementFunctionUser &func ) {
 		while( true ) {
 			skip_newlines( lex_parts );
-			bool const post = is_word( lex_parts[0], "POST" );
-			if( ( not post and not is_word( lex_parts[0], "PRE" ) ) or
+			bool const post = is_word( lex_parts[0], "post" );
+			if( ( not post and not is_word( lex_parts[0], "pre" ) ) or
 			    lex_parts[1].type != LexTypes::LeftBracket ) {
 				break;
 			}
 			daw_fail_if( state.in_point or state.in_block,
-			             "Pre and Post in a CUSTOMIZABLE CLASS or a CUSTOMIZE block "
+			             "pre and post in a customizable class or a customize block "
 			             "are not supported yet" );
 			auto const line = lex_parts[0].line;
 			lex_parts.remove_prefix( 2 );
@@ -287,9 +286,9 @@ namespace daw::basically::parser::detail {
 		func.body = parse_body<LexTypes::EndFunction>( lex_parts, state );
 		state.bracket_depth = bracket_depth;
 		func.end_line = lex_parts[0].line;
-		auto const end = is_macro ? "ENDMACRO" : "ENDFUNCTION";
-		daw_fail_if( to_upper_ascii( lex_parts[0].part ) != end,
-		             is_macro ? "Expected ENDMACRO" : "Expected ENDFUNCTION" );
+		auto const end = is_macro ? "endmacro" : "endfunction";
+		daw_fail_if( lex_parts[0].part != end,
+		             is_macro ? "Expected endmacro" : "Expected endfunction" );
 		lex_parts.remove_prefix( );
 	}
 	/// The body of a lambda written on one line
@@ -333,7 +332,7 @@ namespace daw::basically::parser::detail {
 		bool const is_short = is_bar( lex_parts[0] );
 		bool const is_macro = is_macro_keyword( lex_parts[0] );
 		if( not is_short ) {
-			expect( lex_parts, LexTypes::Function, "Expected FUNCTION" );
+			expect( lex_parts, LexTypes::Function, "Expected function" );
 		}
 		auto func = daw::make_unique<ast::ASTNodeStatementFunctionUser>( "()" );
 		locate( func, line, state );
@@ -344,7 +343,7 @@ namespace daw::basically::parser::detail {
 			daw_fail_if(
 			  lex_parts[0].type == LexTypes::EndOfLine,
 			  "The expression of a |x| lambda is on the same line.  A longer one is "
-			  "FUNCTION( x ) ... ENDFUNCTION" );
+			  "function( x ) ... endfunction" );
 			parse_lambda_expression( lex_parts, state, *func );
 		} else {
 			if( accept( lex_parts, LexTypes::As ) ) {
@@ -367,7 +366,7 @@ namespace daw::basically::parser::detail {
 	/// there, so it can be a name elsewhere
 	void parse_where( lexer_range &lex_parts, parser_state &state,
 	                  ast::ASTNodeExpressionPtr &where ) {
-		if( not is_word( lex_parts[0], "WHERE" ) ) {
+		if( not is_word( lex_parts[0], "where" ) ) {
 			return;
 		}
 		auto const line = lex_parts[0].line;
@@ -379,13 +378,13 @@ namespace daw::basically::parser::detail {
 	/// only a keyword there, so it can be a name elsewhere
 	void parse_view_from( lexer_range &lex_parts,
 	                      std::vector<std::string> &view_from ) {
-		if( not is_word( lex_parts[0], "FROM" ) ) {
+		if( not is_word( lex_parts[0], "from" ) ) {
 			return;
 		}
 		lex_parts.remove_prefix( );
 		do {
 			view_from.push_back( expect_identifier(
-			  lex_parts, "Expected a parameter or member name after FROM" ) );
+			  lex_parts, "Expected a parameter or member name after from" ) );
 		} while( accept( lex_parts, LexTypes::Comma ) );
 	}
 	/// Whether what follows a FUNCTION's or MACRO's declaration in a CUSTOMIZABLE
@@ -428,7 +427,7 @@ namespace daw::basically::parser::detail {
 		func->is_exported = is_exported;
 		if( is_exported and accept( lex_parts, LexTypes::Alias ) ) {
 			func->export_name =
-			  expect_string( lex_parts, "Expected C symbol name after ALIAS" );
+			  expect_string( lex_parts, "Expected C symbol name after alias" );
 		}
 		func->type_params =
 		  parse_type_names( lex_parts, state, func->number_params );
@@ -440,7 +439,7 @@ namespace daw::basically::parser::detail {
 		parse_where( lex_parts, state, func->where );
 		expect( lex_parts,
 		        LexTypes::EndOfLine,
-		        "Expected end of line after FUNCTION declaration" );
+		        "Expected end of line after function declaration" );
 		if( state.in_point and not has_body( lex_parts ) ) {
 			func->is_required = true;
 			func->body = daw::make_unique<ast::ASTNodeBlock>( );
@@ -477,14 +476,14 @@ namespace daw::basically::parser::detail {
 		}
 		if( accept( lex_parts, LexTypes::As ) ) {
 			// A conversion, OPERATOR AS Type
-			return "AS";
+			return "as";
 		}
 		daw_fail_if( lex_parts[0].type == LexTypes::InterpolatedString or
 		               ( lex_parts[0].type == LexTypes::Identifier and
 		                 lex_parts[0].part.find( '$' ) != std::string::npos ),
-		             "An OPERATOR cannot have a $ in its name, as $ starts an "
+		             "An operator cannot have a $ in its name, as $ starts an "
 		             "interpolated string, $\"...\"" );
-		return canonical_operator_name(
+		return std::string(
 		  expect_identifier( lex_parts, "Expected operator name" ) );
 	}
 	/// name( params ) {PRECEDENCE N} {AS Type} ... ENDOPERATOR.  OPERATOR has
@@ -500,24 +499,24 @@ namespace daw::basically::parser::detail {
 		auto func = daw::make_unique<ast::ASTNodeStatementFunctionUser>( name );
 		locate( func, line, state );
 		func->is_unsafe = is_unsafe;
-		if( name == "AS" ) {
+		if( name == "as" ) {
 			// OPERATOR AS Type ... ENDOPERATOR converts self to Type
 			daw_fail_if(
 			  not in_class,
-			  "OPERATOR AS is declared in a CLASS, and converts it to another "
-			  "type.  Conversions to a CLASS are its constructors" );
+			  "operator as is declared in a class, and converts it to another "
+			  "type.  Conversions to a class are its constructors" );
 			daw_fail_if(
 			  lex_parts[0].type == LexTypes::LeftBracket,
-			  "OPERATOR AS takes no parameters: OPERATOR AS Type converts self to "
-			  "Type.  Conversions to a CLASS are its constructors" );
+			  "operator as takes no parameters: operator as Type converts self to "
+			  "Type.  Conversions to a class are its constructors" );
 			func->set_result_type( parse_type( lex_parts, state ) );
 			expect( lex_parts,
 			        LexTypes::EndOfLine,
-			        "Expected end of line after OPERATOR AS Type" );
+			        "Expected end of line after operator as Type" );
 			parse_contracts( lex_parts, state, *func );
 			func->body = parse_body<LexTypes::EndOperator>( lex_parts, state );
 			func->end_line = lex_parts[0].line;
-			expect( lex_parts, LexTypes::EndOperator, "Expected ENDOPERATOR" );
+			expect( lex_parts, LexTypes::EndOperator, "Expected endoperator" );
 			expect_end_of_statement( lex_parts );
 			return daw::make_unique<ast::ASTNodeStatementOperator>( std::move( func ),
 			                                                        max_precedence );
@@ -530,11 +529,11 @@ namespace daw::basically::parser::detail {
 		bool const is_call = name == "()";
 		if( is_call ) {
 			daw_fail_if( not in_class,
-			             "OPERATOR () is declared in a CLASS, so that its objects "
+			             "operator () is declared in a class, so that its objects "
 			             "can be called" );
 		} else if( is_index ) {
 			daw_fail_if( not in_class,
-			             "The index operators [] and []= are declared in a CLASS" );
+			             "The index operators [] and []= are declared in a class" );
 			daw_fail_if( name == "[]" and param_count < 1,
 			             "The [] operator needs at least one index parameter" );
 			daw_fail_if( name == "[]=" and param_count < 2,
@@ -542,8 +541,8 @@ namespace daw::basically::parser::detail {
 		} else {
 			daw_fail_if(
 			  in_class,
-			  "Only the index operators [] and []=, OPERATOR () and OPERATOR AS "
-			  "are declared in a CLASS; other operators are "
+			  "Only the index operators [] and []=, operator () and operator as "
+			  "are declared in a class; other operators are "
 			  "declared at the top level" );
 			daw_fail_if( param_count < 1 or param_count > 2,
 			             "Operators are either prefix unary or infix binary.  "
@@ -556,10 +555,10 @@ namespace daw::basically::parser::detail {
 				daw_fail_if( is_index or is_call,
 				             "Index and call operators do not have a precedence" );
 				daw_fail_if( lex_parts[0].type != LexTypes::Integer,
-				             "Expected a number after PRECEDENCE" );
+				             "Expected a number after precedence" );
 				auto digits = daw::string_view( lex_parts[0].part );
 				daw_fail_if( split_numeric_suffix( digits ) != NumericSuffix::None,
-				             "The number after PRECEDENCE cannot have a suffix" );
+				             "The number after precedence cannot have a suffix" );
 				return daw::parser::parse_unsigned_int<unsigned>(
 				  daw::string_view( lex_parts.pop_front( ).part ) );
 			}
@@ -587,14 +586,14 @@ namespace daw::basically::parser::detail {
 		}
 		parse_where( lex_parts, state, func->where );
 		daw_fail_if( func->where and is_index,
-		             "OPERATOR [] and OPERATOR []= cannot have a WHERE" );
+		             "operator [] and operator []= cannot have a where" );
 		expect( lex_parts,
 		        LexTypes::EndOfLine,
-		        "Expected end of line after OPERATOR declaration" );
+		        "Expected end of line after operator declaration" );
 		parse_contracts( lex_parts, state, *func );
 		func->body = parse_body<LexTypes::EndOperator>( lex_parts, state );
 		func->end_line = lex_parts[0].line;
-		expect( lex_parts, LexTypes::EndOperator, "Expected ENDOPERATOR" );
+		expect( lex_parts, LexTypes::EndOperator, "Expected endoperator" );
 		expect_end_of_statement( lex_parts );
 		return daw::make_unique<ast::ASTNodeStatementOperator>( std::move( func ),
 		                                                        precedence );
@@ -627,14 +626,14 @@ namespace daw::basically::parser::detail {
 	[[nodiscard]] ast::ASTNodeStatementEnumPtr
 	parse_statement_enum( lexer_range &lex_parts, parser_state &state ) {
 		auto const enum_name = std::string(
-		  expect_identifier( lex_parts, "Expected a name after ENUM" ) );
+		  expect_identifier( lex_parts, "Expected a name after enum" ) );
 		auto result = daw::make_unique<ast::ASTNodeStatementEnum>( enum_name );
 		if( accept( lex_parts, LexTypes::As ) ) {
 			result->underlying = std::string( expect_identifier(
 			  lex_parts,
-			  "Expected an integer type after AS in an ENUM, e.g. as UInt8" ) );
+			  "Expected an integer type after as in an enum, e.g. as UInt8" ) );
 		}
-		expect( lex_parts, LexTypes::EndOfLine, "Expected end of line after ENUM" );
+		expect( lex_parts, LexTypes::EndOfLine, "Expected end of line after enum" );
 		while( not accept( lex_parts, LexTypes::EndEnum ) ) {
 			if( accept( lex_parts, LexTypes::EndOfLine ) ) {
 				continue;
@@ -644,13 +643,13 @@ namespace daw::basically::parser::detail {
 			  not annotations.empty( ) and
 			    ( lex_parts[0].type == LexTypes::EndEnum or
 			      lex_parts[0].type == LexTypes::EndOfFile ),
-			  "An @annotation in an ENUM must be followed by an enum value" );
+			  "An @annotation in an enum must be followed by an enum value" );
 			auto value = ast::enumerator{ };
 			value.line = lex_parts[0].line;
 			value.annotations = std::move( annotations );
 			daw_fail_if( lex_parts[0].type != LexTypes::Identifier,
 			             std::format( "Expected endenum, or the name of a value of "
-			                          "ENUM {}, which cannot be a keyword",
+			                          "enum {}, which cannot be a keyword",
 			                          enum_name ) );
 			value.name = std::string( lex_parts.pop_front( ).part );
 			if( accept( lex_parts, LexTypes::Equal ) ) {
@@ -659,12 +658,12 @@ namespace daw::basically::parser::detail {
 			expect(
 			  lex_parts,
 			  LexTypes::EndOfLine,
-			  "Each value of an ENUM is on its own line: name, or name = number" );
+			  "Each value of an enum is on its own line: name, or name = number" );
 			result->values.push_back( std::move( value ) );
 		}
 		expect_end_of_statement( lex_parts );
 		daw_fail_if( result->values.empty( ),
-		             std::format( "ENUM {} needs at least one value", enum_name ) );
+		             std::format( "enum {} needs at least one value", enum_name ) );
 		return result;
 	}
 	/// Nothing else in a class can have the name of one of its ALIASes
@@ -681,14 +680,14 @@ namespace daw::basically::parser::detail {
 				}
 			};
 			fail_if( name == c.name or name == "self" or name == "Type",
-			         std::format( "CLASS {}: an ALIAS in it cannot be called {}",
+			         std::format( "class {}: an alias in it cannot be called {}",
 			                      c.name,
 			                      name ) );
 			fail_if(
 			  std::find( c.type_params.begin( ), c.type_params.end( ), name ) !=
 			    c.type_params.end( ),
-			  std::format( "CLASS {}: {} is already the name of one of its types",
-			               c.name,
+			  std::format( "class {}: {} is already the name of one of its types",
+				             c.name,
 			               name ) );
 			bool const declared =
 			  std::any_of( c.aliases.begin( ),
@@ -712,7 +711,7 @@ namespace daw::basically::parser::detail {
 				    return k->name == name;
 			    } );
 			fail_if( declared,
-			         std::format( "CLASS {}: {} is declared twice", c.name, name ) );
+			         std::format( "class {}: {} is declared twice", c.name, name ) );
 		}
 	}
 	/// VARIANT name ... ENDVARIANT.  VARIANT has been consumed
@@ -731,17 +730,17 @@ namespace daw::basically::parser::detail {
 		auto type_params = parse_type_names( lex_parts, state, number_params );
 		daw_fail_if( type_params.empty( ) and
 		               lex_parts[0].type == LexTypes::LeftBracket,
-		             "Expected of and a name for a type after ( in a VARIANT "
-		             "declaration, e.g. VARIANT " +
+		             "Expected of and a name for a type after ( in a variant "
+		             "declaration, e.g. variant " +
 		               std::string( name ) + "( of T )" );
 		auto alignment = parse_alignment( lex_parts, state );
 		auto where = ast::ASTNodeExpressionPtr( );
 		parse_where( lex_parts, state, where );
 		daw_fail_if( where and type_params.empty( ),
-		             "Only a generic VARIANT can have a WHERE, as it is about the "
+		             "Only a generic variant can have a where, as it is about the "
 		             "variant's types" );
 		expect(
-		  lex_parts, LexTypes::EndOfLine, "Expected end of line after VARIANT" );
+		  lex_parts, LexTypes::EndOfLine, "Expected end of line after variant" );
 		auto result = daw::make_unique<ast::ASTNodeStatementClass>( name );
 		result->type_params = std::move( type_params );
 		result->number_params = std::move( number_params );
@@ -754,12 +753,12 @@ namespace daw::basically::parser::detail {
 			}
 			daw_fail_if(
 			  lex_parts[0].type == LexTypes::EndOfFile,
-			  "This VARIANT is not ended: the file ends before its endvariant" );
+			  "This variant is not ended: the file ends before its endvariant" );
 			auto annotations = parse_annotations( lex_parts, state );
 			daw_fail_if( not annotations.empty( ) and
 			               ( lex_parts[0].type == LexTypes::EndVariant or
 			                 lex_parts[0].type == LexTypes::EndOfFile ),
-			             "An @annotation in a VARIANT must be followed by an "
+			             "An @annotation in a variant must be followed by an "
 			             "alternative or member declaration" );
 			state.statement_line = lex_parts[0].line;
 			auto access = ast::Access::Default;
@@ -773,11 +772,11 @@ namespace daw::basically::parser::detail {
 					annotations.push_back( std::move( a ) );
 				}
 			}
-			bool const is_noinline = is_word( lex_parts[0], "NOINLINE" );
+			bool const is_noinline = is_word( lex_parts[0], "noinline" );
 			if( is_noinline ) {
 				lex_parts.remove_prefix( );
 			}
-			bool const is_implicit = is_word( lex_parts[0], "IMPLICIT" );
+			bool const is_implicit = is_word( lex_parts[0], "implicit" );
 			if( is_implicit ) {
 				lex_parts.remove_prefix( );
 			}
@@ -801,14 +800,14 @@ namespace daw::basically::parser::detail {
 				    user_fn ) {
 					user_fn->annotations = std::move( annotations );
 				}
-				daw_fail_if( is_implicit and op->m_func->name != "AS",
-				             "IMPLICIT on an OPERATOR is only for OPERATOR AS" );
+				daw_fail_if( is_implicit and op->m_func->name != "as",
+				             "implicit on an operator is only for operator as" );
 				result->append_operator( std::move( op ) );
 			} else if( lex_parts[0].type == LexTypes::Const or
 			           lex_parts[0].type == LexTypes::Alias ) {
 				daw_fail_if( not annotations.empty( ),
-				             "@annotations are not supported on CONST or ALIAS" );
-				daw_fail_if( is_unsafe, "UNSAFE only applies to functions" );
+				             "@annotations are not supported on const or alias" );
+				daw_fail_if( is_unsafe, "unsafe only applies to functions" );
 				auto const line = lex_parts[0].line;
 				if( lex_parts.pop_front( ).type == LexTypes::Const ) {
 					auto constant = parse_statement_const( lex_parts, state );
@@ -825,7 +824,7 @@ namespace daw::basically::parser::detail {
 				daw_fail_if(
 				  is_unsafe or is_noinline or is_implicit or
 				    access != ast::Access::Default,
-				  "A VARIANT alternative cannot have access or function modifiers" );
+				  "A variant alternative cannot have access or function modifiers" );
 				auto const line = lex_parts[0].line;
 				auto alt_name =
 				  expect_identifier( lex_parts, "Expected alternative name" );
@@ -845,12 +844,12 @@ namespace daw::basically::parser::detail {
 				result->append_variable( std::move( var ) );
 			} else {
 				impl::do_error(
-				  "Expected an alternative (Name or Name AS Type), FUNCTION, OPERATOR, "
-				  "CONST, ALIAS or ENDVARIANT" );
+				  "Expected an alternative (Name or Name as Type), function, operator, "
+				  "const, alias or endvariant" );
 			}
 		}
 		daw_fail_if( result->variables.empty( ),
-		             std::format( "VARIANT {} needs at least one alternative",
+		             std::format( "variant {} needs at least one alternative",
 		                          result->name ) );
 		check_class_aliases( *result );
 		expect_end_of_statement( lex_parts );
@@ -863,7 +862,7 @@ namespace daw::basically::parser::detail {
 	static ast::ASTNodeStatementConstPtr
 	parse_point_const( lexer_range &lex_parts, parser_state &state ) {
 		auto name =
-		  expect_identifier( lex_parts, "Expected identifier after CONST" );
+		  expect_identifier( lex_parts, "Expected identifier after const" );
 		auto type = ast::ASTNodeExpressionTypeNamePtr( );
 		if( accept( lex_parts, LexTypes::As ) ) {
 			type = parse_type( lex_parts, state );
@@ -873,11 +872,11 @@ namespace daw::basically::parser::detail {
 			value = parse_expression<LexTypes::EndOfLine, LexTypes::EndOfFile>(
 			  lex_parts, state );
 		} else {
-			daw_fail_if( not state.in_point, "Expected = in CONST statement" );
+			daw_fail_if( not state.in_point, "Expected = in const statement" );
 			daw_fail_if(
 			  not type,
-			  std::format( "CONST {0} needs a type or a value: CONST {0} as Int64",
-			               std::string( name ) ) );
+			  std::format( "const {0} needs a type or a value: const {0} as Int64",
+				             std::string( name ) ) );
 		}
 		expect_end_of_statement( lex_parts );
 		state.add_local( std::string( name ) );
@@ -894,7 +893,7 @@ namespace daw::basically::parser::detail {
 		daw_fail_if(
 		  not annotations.empty( ) and ( lex_parts[0].type == LexTypes::EndClass or
 		                                 lex_parts[0].type == LexTypes::EndOfFile ),
-		  "An @annotation in a CLASS must be followed by a member declaration" );
+		  "An @annotation in a class must be followed by a member declaration" );
 		state.statement_line = lex_parts[0].line;
 		auto access = ast::Access::Default;
 		if( accept( lex_parts, LexTypes::Private ) ) {
@@ -909,57 +908,57 @@ namespace daw::basically::parser::detail {
 		}
 		daw_fail_if(
 		  state.in_point and not annotations.empty( ),
-		  "@annotations are for CUSTOMIZE blocks, not a CUSTOMIZABLE CLASS" );
+		  "@annotations are for customize blocks, not a customizable class" );
 		bool is_cache = accept( lex_parts, LexTypes::Cache );
 		bool const is_readonly = accept( lex_parts, LexTypes::ReadOnly );
 		if( not is_cache ) {
 			is_cache = accept( lex_parts, LexTypes::Cache );
 		}
 		daw_fail_if( is_cache and is_readonly,
-		             "A member variable cannot be both CACHE and READONLY" );
+		             "A member variable cannot be both cache and readonly" );
 		// A prelude function that is rarely called
 		bool const is_cold =
 		  ( ast::is_system( state.file ) or state.allow_reserved ) and
-		  is_word( lex_parts[0], "COLD" );
+		  is_word( lex_parts[0], "cold" );
 		if( is_cold ) {
 			lex_parts.remove_prefix( );
 		}
-		bool const is_noinline = is_word( lex_parts[0], "NOINLINE" );
+		bool const is_noinline = is_word( lex_parts[0], "noinline" );
 		if( is_noinline ) {
 			lex_parts.remove_prefix( );
 		}
-		bool const is_implicit = is_word( lex_parts[0], "IMPLICIT" );
+		bool const is_implicit = is_word( lex_parts[0], "implicit" );
 		if( is_implicit ) {
 			lex_parts.remove_prefix( );
 		}
 		bool const is_unsafe = accept( lex_parts, LexTypes::Unsafe );
 		daw_fail_if( is_noinline and lex_parts[0].type != LexTypes::Function and
 		               lex_parts[0].type != LexTypes::Operator,
-		             "NOINLINE is only for a FUNCTION or an OPERATOR with a body" );
+		             "noinline is only for a function or an operator with a body" );
 		daw_fail_if( is_noinline and is_macro_keyword( lex_parts[0] ),
-		             "A MACRO cannot be NOINLINE, as it is always expanded" );
+		             "A macro cannot be noinline, as it is always expanded" );
 		daw_fail_if( is_implicit and lex_parts[0].type != LexTypes::Function and
 		               lex_parts[0].type != LexTypes::Operator,
-		             "IMPLICIT is only for a constructor or OPERATOR AS" );
+		             "implicit is only for a constructor or operator as" );
 		daw_fail_if( is_implicit and is_macro_keyword( lex_parts[0] ),
-		             "A MACRO cannot be IMPLICIT" );
+		             "A macro cannot be implicit" );
 		daw_fail_if( lex_parts[0].type == LexTypes::Let,
-		             "LET is reserved.  Use VAR to declare a variable" );
+		             "let is reserved.  Use var to declare a variable" );
 		daw_fail_if( is_cache and lex_parts[0].type != LexTypes::Var,
-		             "CACHE only applies to member variables: PRIVATE CACHE VAR" );
+		             "cache only applies to member variables: private cache var" );
 		daw_fail_if( is_readonly and lex_parts[0].type != LexTypes::Var,
-		             "READONLY only applies to VAR declarations: READONLY VAR" );
+		             "readonly only applies to var declarations: readonly var" );
 		// member is only a word here: a line that names a member of the type a
 		// block is for.  It declares nothing
-		if( is_word( lex_parts[0], "MEMBER" ) and
+		if( is_word( lex_parts[0], "member" ) and
 		    lex_parts[1].type == LexTypes::Identifier and
 		    ( lex_parts[2].type == LexTypes::EndOfLine or
 		      lex_parts[2].type == LexTypes::EndOfFile ) ) {
 			daw_fail_if( not state.in_block,
-			             "A MEMBER line is only for a CUSTOMIZE block" );
+			             "A member line is only for a customize block" );
 			daw_fail_if( access != ast::Access::Default or is_cache or is_readonly or
 			               is_unsafe,
-			             "A MEMBER line takes only @annotations" );
+			             "A member line takes only @annotations" );
 			auto const line = lex_parts[0].line;
 			lex_parts.remove_prefix( );
 			auto ident =
@@ -974,16 +973,16 @@ namespace daw::basically::parser::detail {
 			return;
 		}
 		if( accept( lex_parts, LexTypes::Var ) ) {
-			daw_fail_if( is_unsafe, "UNSAFE only applies to functions" );
+			daw_fail_if( is_unsafe, "unsafe only applies to functions" );
 			daw_fail_if( is_cache and access != ast::Access::Private,
-			             "A CACHE VAR must be PRIVATE: PRIVATE CACHE VAR" );
+			             "A cache var must be private: private cache var" );
 			auto const line = lex_parts[0].line;
 			daw_fail_if( state.in_block and
 			               lex_parts[0].type == LexTypes::Identifier and
 			               ( lex_parts[1].type == LexTypes::EndOfLine or
 			                 lex_parts[1].type == LexTypes::EndOfFile ),
-			             "VAR declares a new field, which needs a type or a value. "
-			             "To name a member of the type, write MEMBER and its name" );
+			             "var declares a new field, which needs a type or a value. "
+			             "To name a member of the type, write member and its name" );
 			auto var = parse_statement_var( lex_parts, state );
 			locate( var, line, state );
 			var->access = access;
@@ -1001,7 +1000,7 @@ namespace daw::basically::parser::detail {
 			func->is_implicit = is_implicit;
 			func->annotations = std::move( annotations );
 			if( func->name.starts_with( '~' ) ) {
-				daw_fail_if( is_implicit, "A destructor cannot be IMPLICIT" );
+				daw_fail_if( is_implicit, "A destructor cannot be implicit" );
 				daw_fail_if( daw::string_view( func->name ).substr( 1 ) != name,
 				             "A destructor must be named after its class" );
 				daw_fail_if( not func->params.empty( ),
@@ -1019,13 +1018,13 @@ namespace daw::basically::parser::detail {
 			    user_fn ) {
 				user_fn->annotations = std::move( annotations );
 			}
-			daw_fail_if( is_implicit and op->m_func->name != "AS",
-			             "IMPLICIT on an OPERATOR is only for OPERATOR AS" );
+			daw_fail_if( is_implicit and op->m_func->name != "as",
+			             "implicit on an operator is only for operator as" );
 			result.append_operator( std::move( op ) );
 		} else if( lex_parts[0].type == LexTypes::Const ) {
 			daw_fail_if( not annotations.empty( ),
-			             "@annotations are not supported on CONST" );
-			daw_fail_if( is_unsafe, "UNSAFE only applies to functions" );
+			             "@annotations are not supported on const" );
+			daw_fail_if( is_unsafe, "unsafe only applies to functions" );
 			auto const line = lex_parts[0].line;
 			lex_parts.remove_prefix( );
 			auto constant = state.in_point or state.in_block
@@ -1036,8 +1035,8 @@ namespace daw::basically::parser::detail {
 			result.constants.push_back( std::move( constant ) );
 		} else if( lex_parts[0].type == LexTypes::Alias ) {
 			daw_fail_if( not annotations.empty( ),
-			             "@annotations are not supported on ALIAS" );
-			daw_fail_if( is_unsafe, "UNSAFE only applies to functions" );
+			             "@annotations are not supported on alias" );
+			daw_fail_if( is_unsafe, "unsafe only applies to functions" );
 			auto const line = lex_parts[0].line;
 			lex_parts.remove_prefix( );
 			auto alias = ast::ASTNodeStatementAliasPtr( );
@@ -1057,16 +1056,16 @@ namespace daw::basically::parser::detail {
 			locate( alias, line, state );
 			alias->access = access;
 			result.aliases.push_back( std::move( alias ) );
-		} else if( is_word( lex_parts[0], "INVARIANT" ) and
+		} else if( is_word( lex_parts[0], "invariant" ) and
 		           lex_parts[1].type == LexTypes::LeftBracket ) {
 			daw_fail_if( state.in_point or state.in_block,
-			             "An Invariant in a CUSTOMIZABLE CLASS or a CUSTOMIZE block "
+			             "An invariant in a customizable class or a customize block "
 			             "is not supported yet" );
 			daw_fail_if( not annotations.empty( ),
-			             "@annotations are not supported on INVARIANT" );
+			             "@annotations are not supported on invariant" );
 			daw_fail_if(
 			  access != ast::Access::Default or is_cache or is_unsafe or is_cold,
-			  "Invariant does not take access, CACHE, COLD or UNSAFE modifiers" );
+			  "invariant does not take access, cache, cold or unsafe modifiers" );
 			auto const line = lex_parts[0].line;
 			lex_parts.remove_prefix( 2 );
 			ast::ASTNodeExpressionPtr condition{ };
@@ -1114,8 +1113,8 @@ namespace daw::basically::parser::detail {
 			                                            std::move( cond_text ) } );
 		} else {
 			impl::do_error(
-			  "Only VAR, CONST, ALIAS, FUNCTION, OPERATOR and INVARIANT are allowed "
-			  "in a CLASS" );
+			  "Only var, const, alias, function, operator and invariant are allowed "
+			  "in a class" );
 		}
 	}
 	void parse_class_member_or_when( lexer_range &lex_parts, parser_state &state,
@@ -1133,30 +1132,30 @@ namespace daw::basically::parser::detail {
 		when.function_at = result.functions.size( );
 		when.operator_at = result.operators.size( );
 		when.condition = parse_expression<LexTypes::Then>( lex_parts, state );
-		expect( lex_parts, LexTypes::Then, "Expected THEN in WHEN statement" );
-		expect( lex_parts, LexTypes::EndOfLine, "Expected end of line after THEN" );
+		expect( lex_parts, LexTypes::Then, "Expected then in when statement" );
+		expect( lex_parts, LexTypes::EndOfLine, "Expected end of line after then" );
 		auto branch = [&]( ) {
 			auto part = daw::make_unique<ast::ASTNodeStatementClass>( name );
 			part->layout = result.layout;
 			while( lex_parts[0].type != LexTypes::Else and
-			       not is_word( lex_parts[0], "ENDWHEN" ) and
-			       not is_when_start( lex_parts, "ELSEWHEN" ) ) {
+			       not is_word( lex_parts[0], "endwhen" ) and
+			       not is_when_start( lex_parts, "elsewhen" ) ) {
 				if( accept( lex_parts, LexTypes::EndOfLine ) ) {
 					continue;
 				}
 				daw_fail_if( lex_parts[0].type == LexTypes::EndOfFile or
 				               lex_parts[0].type == LexTypes::EndClass,
-				             "Expected ENDWHEN" );
+				             "Expected endwhen" );
 				parse_class_member_or_when( lex_parts, state, name, *part );
 				daw_fail_if( not part->constants.empty( ) or
 				               not part->aliases.empty( ) or part->invariant_fn,
-				             "A WHEN in a CLASS can only have VARs, FUNCTIONs and "
+				             "A when in a class can only have VARs, FUNCTIONs and "
 				             "OPERATORs so far" );
 			}
 			return part;
 		};
 		when.true_part = branch( );
-		if( is_word( lex_parts[0], "ELSEWHEN" ) ) {
+		if( is_word( lex_parts[0], "elsewhen" ) ) {
 			auto const nested_line = lex_parts[0].line;
 			lex_parts.remove_prefix( );
 			when.false_part = daw::make_unique<ast::ASTNodeStatementClass>( name );
@@ -1166,10 +1165,10 @@ namespace daw::basically::parser::detail {
 		} else {
 			if( accept( lex_parts, LexTypes::Else ) ) {
 				expect(
-				  lex_parts, LexTypes::EndOfLine, "Expected end of line after ELSE" );
+				  lex_parts, LexTypes::EndOfLine, "Expected end of line after else" );
 				when.false_part = branch( );
 			}
-			daw_fail_if( not is_word( lex_parts[0], "ENDWHEN" ), "Expected ENDWHEN" );
+			daw_fail_if( not is_word( lex_parts[0], "endwhen" ), "Expected endwhen" );
 			lex_parts.remove_prefix( );
 			expect_end_of_statement( lex_parts );
 		}
@@ -1199,40 +1198,40 @@ namespace daw::basically::parser::detail {
 		auto type_params =
 		  parse_type_names( lex_parts, state, number_params, &pack_type );
 		daw_fail_if( not pack_type.empty( ) and is_customizable,
-		             "A CUSTOMIZABLE CLASS cannot have a pack of types" );
+		             "A customizable class cannot have a pack of types" );
 		daw_fail_if( type_params.empty( ) and
 		               lex_parts[0].type == LexTypes::LeftBracket,
-		             "Expected of and a name for a type after ( in a CLASS "
-		             "declaration, e.g. CLASS " +
+		             "Expected of and a name for a type after ( in a class "
+		             "declaration, e.g. class " +
 		               std::string( name ) + "( of T )" );
 		auto layout = ast::ClassLayout::Compiler;
-		if( is_word( lex_parts[0], "LAYOUT" ) ) {
+		if( is_word( lex_parts[0], "layout" ) ) {
 			lex_parts.remove_prefix( );
-			bool const is_union = is_word( lex_parts[0], "UNION" );
-			daw_fail_if( not is_union and not is_word( lex_parts[0], "C" ),
-			             "Expected c or union after LAYOUT" );
+			bool const is_union = is_word( lex_parts[0], "union" );
+			daw_fail_if( not is_union and not is_word( lex_parts[0], "c" ),
+			             "Expected c or union after layout" );
 			lex_parts.remove_prefix( );
 			layout = is_union ? ast::ClassLayout::Union : ast::ClassLayout::C;
 		}
 		bool is_sendable = false;
 		if( accept( lex_parts, LexTypes::Unsafe ) ) {
-			daw_fail_if( not is_word( lex_parts[0], "SENDABLE" ),
-			             "Expected SENDABLE after UNSAFE" );
+			daw_fail_if( not is_word( lex_parts[0], "sendable" ),
+			             "Expected sendable after unsafe" );
 			lex_parts.remove_prefix( );
 			is_sendable = true;
 		}
-		daw_fail_if( is_word( lex_parts[0], "SENDABLE" ),
-		             "Write UNSAFE SENDABLE, as the compiler cannot check that "
+		daw_fail_if( is_word( lex_parts[0], "sendable" ),
+		             "Write unsafe sendable, as the compiler cannot check that "
 		             "several threads can use what "
 		             "the class's Handles refer to" );
 		auto alignment = parse_alignment( lex_parts, state );
 		auto where = ast::ASTNodeExpressionPtr( );
 		parse_where( lex_parts, state, where );
 		daw_fail_if( where and type_params.empty( ),
-		             "Only a generic CLASS can have a WHERE, as it is about the "
+		             "Only a generic class can have a where, as it is about the "
 		             "class's types" );
 		expect(
-		  lex_parts, LexTypes::EndOfLine, "Expected end of line after CLASS" );
+		  lex_parts, LexTypes::EndOfLine, "Expected end of line after class" );
 		auto result = daw::make_unique<ast::ASTNodeStatementClass>( name );
 		result->type_params = std::move( type_params );
 		result->pack_type = std::move( pack_type );
@@ -1245,7 +1244,7 @@ namespace daw::basically::parser::detail {
 		daw_fail_if(
 		  is_customizable and result->type_params.empty( ),
 		  std::format(
-		    "A CUSTOMIZABLE CLASS is for types: CUSTOMIZABLE CLASS {}( of T )",
+		    "A customizable class is for types: customizable class {}( of T )",
 		    result->name ) );
 		while( not accept( lex_parts, LexTypes::EndClass ) ) {
 			if( accept( lex_parts, LexTypes::EndOfLine ) ) {
@@ -1253,7 +1252,7 @@ namespace daw::basically::parser::detail {
 			}
 			daw_fail_if(
 			  lex_parts[0].type == LexTypes::EndOfFile,
-			  "This CLASS is not ended: the file ends before its endclass" );
+			  "This class is not ended: the file ends before its endclass" );
 			parse_class_member_or_when( lex_parts, state, name, *result );
 		}
 		expect_end_of_statement( lex_parts );
@@ -1272,24 +1271,24 @@ namespace daw::basically::parser::detail {
 		auto type_params = parse_type_names( lex_parts, state, number_params );
 		auto target = parse_type( lex_parts, state );
 		daw_fail_if( target->type_args.empty( ) or target->rank != 0,
-		             "Expected a customization point and its types: CUSTOMIZE "
+		             "Expected a customization point and its types: customize "
 		             "Point( of Type )" );
 		auto alternative = std::string( );
 		if( accept( lex_parts, LexTypes::As ) ) {
 			alternative = std::string(
-			  expect_identifier( lex_parts, "Expected a name after AS" ) );
+			  expect_identifier( lex_parts, "Expected a name after as" ) );
 		}
 		daw_fail_if(
 		  not type_params.empty( ) and not alternative.empty( ),
-		  "A generic CUSTOMIZE, customize( of T ), cannot have AS Name yet" );
+		  "A generic customize, customize( of T ), cannot have as Name yet" );
 		auto where = ast::ASTNodeExpressionPtr( );
 		parse_where( lex_parts, state, where );
 		daw_fail_if(
 		  where and type_params.empty( ),
-		  "Only a generic CUSTOMIZE, customize( of T ), can have a WHERE" );
+		  "Only a generic customize, customize( of T ), can have a where" );
 		expect( lex_parts,
 		        LexTypes::EndOfLine,
-		        "Expected end of line after CUSTOMIZE Point( of Type ) {AS Name}" );
+		        "Expected end of line after customize Point( of Type ) {as Name}" );
 		auto result = daw::make_unique<ast::ASTNodeStatementClass>( name );
 		result->customizes = std::move( target );
 		result->type_params = std::move( type_params );
@@ -1297,13 +1296,13 @@ namespace daw::basically::parser::detail {
 		result->where = std::move( where );
 		state.enter_class( name );
 		state.in_block = true;
-		while( not is_word( lex_parts[0], "ENDCUSTOMIZE" ) ) {
+		while( not is_word( lex_parts[0], "endcustomize" ) ) {
 			if( accept( lex_parts, LexTypes::EndOfLine ) ) {
 				continue;
 			}
 			daw_fail_if(
 			  lex_parts[0].type == LexTypes::EndOfFile,
-			  "This CUSTOMIZE is not ended: the file ends before its endcustomize" );
+			  "This customize is not ended: the file ends before its endcustomize" );
 			parse_class_member_or_when( lex_parts, state, name, *result );
 		}
 		lex_parts.remove_prefix( );
@@ -1320,33 +1319,33 @@ namespace daw::basically::parser::detail {
 	/// DECLARE FUNCTION ...  DECLARE has been consumed
 	[[nodiscard]] ast::ASTNodeStatementDeclarePtr
 	parse_statement_declare( lexer_range &lex_parts, parser_state &state ) {
-		daw_fail_if( is_macro_keyword( lex_parts[0] ), "A MACRO needs a body" );
-		expect( lex_parts, LexTypes::Function, "Expected FUNCTION after DECLARE" );
+		daw_fail_if( is_macro_keyword( lex_parts[0] ), "A macro needs a body" );
+		expect( lex_parts, LexTypes::Function, "Expected function after declare" );
 		auto name = expect_identifier( lex_parts, "Expected function name" );
 		auto result = [&] {
 			if( accept( lex_parts, LexTypes::Lib ) ) {
 				auto decl = daw::make_unique<ast::ASTNodeStatementDeclare>(
 				  name,
 				  ast::DeclareSource::Lib,
-				  expect_string( lex_parts, "Expected library name after LIB" ) );
+				  expect_string( lex_parts, "Expected library name after lib" ) );
 				if( accept( lex_parts, LexTypes::Alias ) ) {
 					decl->c_name =
-					  expect_string( lex_parts, "Expected C function name after ALIAS" );
+					  expect_string( lex_parts, "Expected C function name after alias" );
 				}
 				return decl;
 			}
 			expect( lex_parts,
 			        LexTypes::Intrinsic,
-			        "Expected LIB or INTRINSIC in DECLARE" );
+			        "Expected lib or intrinsic in declare" );
 			auto intrinsic =
-			  expect_string( lex_parts, "Expected intrinsic name after INTRINSIC" );
+			  expect_string( lex_parts, "Expected intrinsic name after intrinsic" );
 			// A program can declare LLVM's intrinsics; the compiler's own are the
 			// prelude's
 			daw_fail_if(
 			  not ast::is_system( state.file ) and not state.allow_reserved and
 			    not std::string_view( intrinsic ).starts_with( "llvm." ),
 			  std::format(
-			    "INTRINSIC \"{}\" is not an LLVM intrinsic, whose names start with "
+			    "intrinsic \"{}\" is not an LLVM intrinsic, whose names start with "
 			    "llvm.; the compiler's own intrinsics are for the prelude",
 			    intrinsic ) );
 			return daw::make_unique<ast::ASTNodeStatementDeclare>(
@@ -1369,7 +1368,7 @@ namespace daw::basically::parser::detail {
 					if( accept( lex_parts, LexTypes::As ) ) {
 						skip_newlines( lex_parts );
 						if( lex_parts.size( ) > 1 and
-						    is_word( lex_parts[0], "CFUNCTION" ) and
+						    is_word( lex_parts[0], "cfunction" ) and
 						    lex_parts[1].type == LexTypes::LeftBracket ) {
 							// A C function pointer: its parameters and result
 							auto const line = lex_parts[0].line;
@@ -1393,7 +1392,7 @@ namespace daw::basically::parser::detail {
 					} else {
 						daw_fail_if(
 						  result->source != ast::DeclareSource::Intrinsic,
-						  "A parameter of a DECLAREd LIB function needs a type" );
+						  "A parameter of a DECLAREd lib function needs a type" );
 					}
 					while( true ) {
 						if( accept( lex_parts, LexTypes::Mutable ) ) {
@@ -1403,19 +1402,19 @@ namespace daw::basically::parser::detail {
 						           accept( lex_parts, LexTypes::Const ) ) {
 							param->is_type = true;
 							state.type_names.insert( param->name );
-						} else if( is_word( lex_parts[0], "BYVALUE" ) ) {
+						} else if( is_word( lex_parts[0], "byvalue" ) ) {
 							lex_parts.remove_prefix( );
 							param->by_value = true;
-						} else if( is_word( lex_parts[0], "LENGTH" ) ) {
+						} else if( is_word( lex_parts[0], "length" ) ) {
 							lex_parts.remove_prefix( );
 							skip_newlines( lex_parts );
 							param->length_param = expect_identifier(
-							  lex_parts, "Expected parameter name after LENGTH" );
-						} else if( is_word( lex_parts[0], "CAPACITY" ) ) {
+							  lex_parts, "Expected parameter name after length" );
+						} else if( is_word( lex_parts[0], "capacity" ) ) {
 							lex_parts.remove_prefix( );
 							skip_newlines( lex_parts );
 							param->capacity_param = expect_identifier(
-							  lex_parts, "Expected parameter name after CAPACITY" );
+							  lex_parts, "Expected parameter name after capacity" );
 						} else {
 							break;
 						}
@@ -1441,19 +1440,19 @@ namespace daw::basically::parser::detail {
 		}
 		if( accept( lex_parts, LexTypes::As ) ) {
 			result->result_type = parse_type( lex_parts, state );
-			if( is_word( lex_parts[0], "LENGTH" ) ) {
+			if( is_word( lex_parts[0], "length" ) ) {
 				daw_fail_if( result->source != ast::DeclareSource::Lib,
-				             "LENGTH only applies to LIB functions" );
+				             "length only applies to lib functions" );
 				lex_parts.remove_prefix( );
 				result->result_length = expect_identifier(
-				  lex_parts, "Expected parameter name after LENGTH" );
+				  lex_parts, "Expected parameter name after length" );
 			}
-			if( is_word( lex_parts[0], "FREE" ) ) {
+			if( is_word( lex_parts[0], "free" ) ) {
 				daw_fail_if( result->source != ast::DeclareSource::Lib,
-				             "FREE only applies to LIB functions" );
+				             "free only applies to lib functions" );
 				lex_parts.remove_prefix( );
 				result->free_function =
-				  expect_identifier( lex_parts, "Expected function name after FREE" );
+				  expect_identifier( lex_parts, "Expected function name after free" );
 				result->free_function = state.in_namespace( result->free_function );
 			}
 		}
@@ -1485,8 +1484,8 @@ namespace daw::basically::parser::detail {
 			} else if( at_start and type != LexTypes::Private and
 			           type != LexTypes::Public and type != LexTypes::Unsafe and
 			           type != LexTypes::Cache and type != LexTypes::ReadOnly and
-			           not is_word( lex_parts[n], "COLD" ) and
-			           not is_word( lex_parts[n], "NOINLINE" ) ) {
+			           not is_word( lex_parts[n], "cold" ) and
+			           not is_word( lex_parts[n], "noinline" ) ) {
 				if( type == LexTypes::Alias and
 				    lex_parts[n + 1].type == LexTypes::Identifier ) {
 					result.push_back( lex_parts[n + 1].part );

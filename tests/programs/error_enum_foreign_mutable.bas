@@ -1,4 +1,4 @@
-' EXPECT: error the parameter k is a Kind, which cannot be passed to a LIB function, which could give it a number
+' EXPECT: error the parameter k is a Kind, which cannot be passed to a lib function, which could give it a number
 
 enum Kind
 	a

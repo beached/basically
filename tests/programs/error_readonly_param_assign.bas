@@ -1,4 +1,4 @@
-' EXPECT: error READONLY parameter values cannot be mutated
+' EXPECT: error readonly parameter values cannot be mutated
 function F( readonly values as Int64[] )
 	values[0] = 2
 endfunction

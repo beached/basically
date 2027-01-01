@@ -63,14 +63,16 @@ In the order suggested.
 * The options of `string` and `boolean`
 * The `converted` adapter and `raw`, which are left for now
 * Arrays, strings, numbers and nullable types as value mapping objects. Only `std.json.map` is one; the rest are built into the type dispatch
-* Member lines that name an accessor, and `write_null` on a whole class
+* Member lines that name an accessor
 * The mappings of keys and values for a program's own containers, which needs [`foreach` over your own ranges](#6a-foreach-over-your-own-ranges). A member's `enum_string` does not reach the keys of an object
 
 **3. Speed**
 
-* The SIMD structural index behind the same `Reader` functions, with tests across block boundaries
+* Make `from_json_simd` faster than `from_json`
 * `read_string` copies the text twice, to decode and then to check it. `read_text`, to lend it without copying
 * Compile time: the move and throw analyses still walk what an evaluation reaches, and each new function means generating code again
+* Measured with `examples/json/twitter.bas`, 2027-01-01: reading 1160 us (JSON Link 384, with SIMD 227), writing 141 us (JSON Link 42). Most strings are short and ASCII, so measure that case with every change to how strings are checked
+* SIMD so far: `String` checks UTF-8 by block, the reader checks the whole input once (which measured the same as checking each string), and `from_json_simd` reads with a window of token offsets. It does not yet beat `from_json` on typed reading. What was built, measured and left to try is in [SIMD structural indexing](#simd-structural-indexing)
 
 **4. Later**
 
@@ -394,10 +396,10 @@ A mapping is given one object, a writer or a reader, and nothing else:
 class Array( of E )
 	function write( of O )( out as O mutable, readonly values )
 		out.open( "[" )
-		var first = True
+		var first = true
 		foreach v in values
 			out.separate( first )
-			first = False
+			first = false
 			element.write( out, v )
 		next
 		out.close( "]" )
@@ -753,7 +755,7 @@ The default writer emits valid JSON. Bare NaN and Infinity are not JSON numbers;
 | `enum_string`           | enum, member         | the enumerator's name, not its number                       |
 | `enum_string_or_number` | enum, member         | writes the name; reads either                               |
 | `name( "key" )`         | enumerator           | the text for it                                             |
-| `write_null`            | member, class        | an empty nullable member is written as `null`, not left out |
+| `write_null`            | member               | an empty nullable member is written as `null`, not left out |
 | `path( "a.b" )`         | member               | the value is in a nested object that has no class           |
 
 A date or another text form can be expressed as a [single value](#a-type-that-is-a-single-value), chosen for a member with `use`, or as a reusable conversion mapping object. The common case does not require a separate converter class or annotation.
@@ -1009,18 +1011,54 @@ With N mapped input members, this uses O(N) object-specific temporary location s
 
 ### SIMD structural indexing
 
-SIMD is the main path, as in the `from_json_simd` of JSON Link's `v3`. The reader asks for the next structural position, and positions are found a chunk of the input at a time:
+The structure follows JSON Link's `from_json_simd`, with Basically's own parts. Built 2027-01-01.
 
-* A chunk is a few blocks of 64 bytes (JSON Link uses 16, and 64 on AArch64). Its positions go into a fixed buffer that the reader owns, so nothing is allocated
-* The positions are the structural characters, the opening quote of each string and the first byte of each number or literal
-* Whether a byte is in a string, and whether it is escaped, carries from block to block and chunk to chunk.  `std.simd.prefix_xor`, `std.simd.bits` and `std.math.count_trailing_zeros` are what Basically has for this
-* The reader can go back to a cached member and then resume forward discovery. Cached locations are byte offsets
-* The whole document is never indexed first
-* Loads are range checked, with partial loads at the end. What the checks cost in the walk is to be measured, as is whether indexing can run at compile time
+**Use.** `std.json.from_json_simd( T, source )` gives what `from_json` does. The reader is one generic class:
 
-The type directed reader, mapping, location table and construction sit on this. A scalar backend is added only if measurements or compile time parsing need one
+* `std.json.BasicReader( of Index )` holds the reading functions
+* `std.json.Reader` is it with `__NoIndex`, which looks at each byte
+* `std.json.SimdReader` is it with `__TokenIndex`, from `lib/std/json/index.bas`
+* The choice is made with `when Index is std.json.__NoIndex`, so the byte reader pays nothing for the index
 
-Skipping a value is one walk of the positions. Counting only the depth of brackets is fastest, and is JSON Link's default. Checking the bracket kinds, names, colons, commas, numbers and literals as well is its strict mode. The checked default above asks for the strict one
+`from_json_simd` has no forms taking an alternative mapping or mappings at the call yet.
+
+**The window.**
+
+* A fixed `UInt32[const 1088]` inside the reader, so nothing is allocated and the size does not depend on the text. At most 1024 entries are kept, and `flatten_bits` may write 64 past what it counts
+* Filled 64 bytes at a time, only as reading reaches it. The whole text is never indexed first
+* When it is full, all but the last 256 entries are dropped, so that going back a short way costs nothing
+* An entry is the offset of a `{}[],:`, of the quote that opens a string, or of the first byte of a number or literal
+* Whether a byte is escaped or in a string, and whether a number goes on, carries from block to block
+* Going back past the window, or ahead past what is indexed, starts the index again at that place. **It may only start at a token**, never inside a string. `next_after( input, token )` is how to move on from one. Starting inside a string was a bug found by `tests/programs/json_simd_read.bas`: text with no space in it was refused, while text with space passed by chance
+
+**Skipping** goes from token to token and keeps a bit for each open array or object. It checks the brackets, commas, colons and names, and only the first byte of a string, number or literal, which [what reading checks](#what-reading-checks) allows. A control character or bad escape in a skipped string is found by `from_json` and not by `from_json_simd`, and the two can give different errors for text that both refuse. UTF-8 is checked over the whole input by both.
+
+**Where it differs from JSON Link.**
+
+* The index is used to skip values and to pass over space. Strings, numbers and names of members that are read are still scanned by the reader, byte by byte or 16 at a time
+* There is no `keep` for the entries of a class that will be gone back to. Going back past the window indexes again from the value
+* Skipping checks the grammar. JSON Link counts brackets by default
+
+**Measured**, best times on a busy machine, so take differences under 10% as noise:
+
+|                              | `from_json` | `from_json_simd` |
+|------------------------------|-------------|------------------|
+| twitter.json                 | 1160 us     | 1160 us          |
+| canada.json                  | 2980 us     | 3270 us          |
+| skipping all of twitter.json | 490 us      | 395 us           |
+
+Skipping is quicker, but reading into classes is no quicker on twitter and slower on canada, which is nearly all numbers that have to be converted whatever finds them. Keep both readers.
+
+Window sizes, measured while skipping only matched brackets: 256, 1024 and 4096 entries, where 1024 was best. Inlining `find` into the reader did not help.
+
+A profile of `from_json_simd` on twitter, before skipping checked the grammar, had the index (`find`, `classify`, `fill` and `skip`) at about 22%, matching names (`match_key` and comparing `String`s) at 19% and `read_string` at 7%.
+
+**To try, in order**, measuring after each:
+
+1. Use the next entry as the end of a string or number, so the reader does not look for it again
+2. Match names by words, and check a class's names for quotes and backslashes when compiling (also helps `from_json`)
+3. Measure the window sizes again
+4. `keep`, if a profile shows classes indexing again
 
 ### Visiting the elements of an array
 
@@ -1162,7 +1200,7 @@ Not built, and not needed by `std.json`: the [byte representation point](#views-
 A general language task, which `std.json` does not need, as [its options are values](#options-of-a-mapping). Number parameters, `( of N as Int64 const )`, are what it extends.
 
 ```basic
-class C( of Q as Quoted const = Quoted.never, Upper as Boolean const = False )
+class C( of Q as Quoted const = Quoted.never, Upper as Boolean const = false )
 ```
 
 * The types of value parameters are `Int64`, `Boolean` and any `enum`
@@ -1170,7 +1208,7 @@ class C( of Q as Quoted const = Quoted.never, Upper as Boolean const = False )
 * A parameter can have a default. Those with defaults come last
 * A class whose parameters all have defaults can be named without `( of ... )`
 * `customize` blocks can pick an exact value, as they can for numbers, and generic blocks can take the parameter
-* Error messages name the values, such as `C( of Quoted.always, False )`
+* Error messages name the values, such as `C( of Quoted.always, false )`
 * Types as defaults and named arguments are not part of this
 
 With number parameters, these work today: a `const` as an argument, a `customize` block for an exact value, and a value read from an annotation into a `const` and passed as an argument.

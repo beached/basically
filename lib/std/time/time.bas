@@ -613,9 +613,79 @@ function __AddPart( result as String mutable, fields as __TimeFields mutable, le
 		if letter = 84 then
 			result.append( fields.decimals )
 		endif
+	case 97  ' a
+		__AddShortName( result, __WeekdayName( fields.weekday ) )
+	case 98, 104  ' b h
+		__AddShortName( result, __MonthName( fields.month ) )
+	case 89  ' Y
+		if fields.year >= 1000 then
+			result.append( fields.year as String )
+		else
+			result.append( __YearText( fields.year ) )
+		endif
+	case 83  ' S
+		result.append( fields.sign( ) )
+		__AddDigits( result, fields.seconds )
+		result.append( fields.decimals )
+	case 122  ' z
+		var minutes = std.math.abs( fields.offset ) / 60
+		if fields.offset < 0 then
+			result.append( "-" )
+		else
+			result.append( "+" )
+		endif
+		__AddDigits( result, minutes / 60 )
+		if modified then
+			result.append( ":" )
+		endif
+		__AddDigits( result, minutes % 60 )
 	default
 		result.append( __ShowPart( fields, letter, modified ) )
 	endswitch
+endfunction
+
+' Adds the first three letters of a name, which are ASCII
+function __AddShortName( result as String mutable, readonly name as String )
+	result.__AppendUtf8( std.as_bytes( name ).view( 0, 3 ) )
+endfunction
+
+' Whether each % of a pattern is followed by a letter that letters has.  It is
+' what most patterns are, and is found without making anything.  False leaves it
+' to std.__PatternProblem to say whether the pattern is one, such as with %Ey
+function __IsPlainPattern( readonly pattern as String, readonly letters as String ) as Boolean
+	readonly var every = "aAbBcCdDeFgGhHIjmMnpqQrRStTuUVwWxXyYzZ%"
+	var known = std.as_bytes( every )
+	var shown = std.as_bytes( letters )
+	var units = std.as_bytes( pattern )
+	var at = 0
+	while at < units.size( )
+		if ( units[at] as UInt8 ) <> 37u8 then
+			at = at + 1
+			continue
+		endif
+		if at + 1 >= units.size( ) then
+			return false
+		endif
+		var letter = units[at + 1] as UInt8
+		if not __HasByte( known, letter ) then
+			return false
+		endif
+		' n, t and % show themselves
+		if letters <> "*" and letter <> 110u8 and letter <> 116u8 and letter <> 37u8 and not __HasByte( shown, letter ) then
+			return false
+		endif
+		at = at + 2
+	wend
+	return true
+endfunction
+
+function __HasByte( readonly bytes as View( of Byte[] ), unit as UInt8 ) as Boolean
+	for n = 0 to bytes.size( )
+		if ( bytes[n] as UInt8 ) = unit then
+			return true
+		endif
+	next
+	return false
 endfunction
 
 ' Adds a number with at least two digits
@@ -739,9 +809,11 @@ endfunction
 
 ' Checks a pattern, then shows fields with it
 function __FormatTime( fields as __TimeFields mutable, readonly letters as String, readonly pattern as String ) as String
-	var problem = std.__PatternProblem( pattern, letters, false )
-	if problem <> "" then
-		precondition_violation( problem )
+	if not __IsPlainPattern( pattern, letters ) then
+		var problem = std.__PatternProblem( pattern, letters, false )
+		if problem <> "" then
+			precondition_violation( problem )
+		endif
 	endif
 	return __ShowTime( fields, pattern )
 endfunction

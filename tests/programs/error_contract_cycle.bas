@@ -1,11 +1,11 @@
 ' EXPECT: error cannot recursively invoke
 function First( x as Int64 ) as Boolean
-	Pre( Second( x ) )
+	pre( Second( x ) )
 	return x > 0
 endfunction
 
 function Second( x as Int64 ) as Boolean
-	Pre( First( x ) )
+	pre( First( x ) )
 	return x > 0
 endfunction
 

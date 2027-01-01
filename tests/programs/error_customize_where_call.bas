@@ -1,4 +1,4 @@
-' EXPECT: error twice needs is_whole( U ), which is FALSE for U = std.String
+' EXPECT: error twice needs is_whole( U ), which is false for U = std.String
 function is_whole( T as Type const ) as Boolean
 	return T is Int32 or T is Int64
 endfunction

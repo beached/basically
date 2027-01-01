@@ -1,4 +1,4 @@
-' EXPECT: error ALIAS Key is PRIVATE to CLASS Map
+' EXPECT: error alias Key is private to class Map
 class Map
 	private alias Key = Int64
 	var k as Key

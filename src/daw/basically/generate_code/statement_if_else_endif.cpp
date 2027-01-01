@@ -15,7 +15,7 @@ namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *ast::ASTNodeStatementWhen::generate_code(
 	  compile::generate_code_state & ) const {
 		// Checking puts the branch taken in its place
-		impl::do_error( "Unexpected WHEN" );
+		impl::do_error( "Unexpected when" );
 	}
 
 	[[nodiscard]] llvm::Value *ast::ASTNodeStatementIfElseEndIf::generate_code(

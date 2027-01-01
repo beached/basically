@@ -1,4 +1,4 @@
-' EXPECT: error UNSAFE FUNCTION
+' EXPECT: error unsafe function
 
 function Main( ) as Int32
 	var a = UInt32[4]

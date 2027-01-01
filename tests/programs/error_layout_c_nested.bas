@@ -1,4 +1,4 @@
-' EXPECT: error In CLASS Line: the member variable start is a Point, which C does not have.  CLASS Line is LAYOUT C
+' EXPECT: error In class Line: the member variable start is a Point, which C does not have.  class Line is layout c
 ' A class inside a LAYOUT C class needs LAYOUT C too
 class Point
 	var x = 0

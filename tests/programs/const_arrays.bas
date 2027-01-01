@@ -10,7 +10,7 @@
 const primes = { 2, 3, 5, 7, 11 }
 const small = { 1, 2, 3 } as Int32[]
 const grid = { 1, 2, 3, 4, 5, 6 } as UInt8[const 2, 3]
-const flags = { TRUE, FALSE, TRUE }
+const flags = { true, false, true }
 const three = primes[1]
 
 class Table

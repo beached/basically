@@ -1,4 +1,4 @@
-' EXPECT: error The destructor of CLASS Closer can throw std.ErrorType, but a destructor cannot throw, as it runs while an error leaves.  Catch it inside
+' EXPECT: error The destructor of class Closer can throw std.ErrorType, but a destructor cannot throw, as it runs while an error leaves.  Catch it inside
 class Closer
 	function ~Closer( )
 		throw std.ErrorType( "close failed" )

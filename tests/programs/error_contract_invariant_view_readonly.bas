@@ -1,4 +1,4 @@
-' EXPECT: error READONLY VAR b cannot be mutated
+' EXPECT: error readonly var b cannot be mutated
 class Box
 	private var values = { 0, 0 } as Int64[]
 

@@ -5,7 +5,7 @@ function MayFail( ) as Boolean
 endfunction
 
 function F( )
-	Post( MayFail( ) )
+	post( MayFail( ) )
 endfunction
 
 function Main( )

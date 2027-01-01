@@ -1,4 +1,4 @@
-' EXPECT: error non-copyable class (Holder) and cannot be passed BYVALUE
+' EXPECT: error non-copyable class (Holder) and cannot be passed byvalue
 class Holder layout c
 	private var raw as Handle
 endclass

@@ -1,4 +1,4 @@
-' EXPECT: error In FUNCTION Bad( of Int32 ).~Bad
+' EXPECT: error In function Bad( of Int32 ).~Bad
 class Bad( of T )
 	var x as T
 

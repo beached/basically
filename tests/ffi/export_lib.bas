@@ -123,7 +123,7 @@ namespace math
 	endfunction
 
 	export function checked_div( a as Int32, b as Int32 ) as Int32
-		Pre( b <> 0, "divisor must be non-zero" )
+		pre( b <> 0, "divisor must be non-zero" )
 		return a / b
 	endfunction
 
@@ -135,8 +135,8 @@ namespace math
 	endfunction
 
 	export function cstr_first_byte( s as std.CStringView ) as Byte
-		Pre( not s.is_null( ), "s must not be null" )
-		Pre( not s.is_empty( ), "s must not be empty" )
+		pre( not s.is_null( ), "s must not be null" )
+		pre( not s.is_empty( ), "s must not be empty" )
 		return s[0]
 	endfunction
 

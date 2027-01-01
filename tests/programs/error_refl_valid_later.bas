@@ -1,4 +1,4 @@
-' EXPECT: error In FUNCTION Doubled: No OPERATOR matches the arguments of +
+' EXPECT: error In function Doubled: No operator matches the arguments of +
 ' After std.refl.is_valid finds Doubled( p ) does not check, calling it reports
 ' the error
 class Plain

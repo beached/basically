@@ -13,7 +13,7 @@ class Counter
 		return count
 	endfunction
 
-	Invariant( count >= 0, "count is {}", count )
+	invariant( count >= 0, "count is {}", count )
 endclass
 
 function Main( ) as Int32

@@ -386,7 +386,7 @@ namespace daw::basically::compile {
 				                        llvm::ConstantInt::get( variant_tag_type( ci ),
 				                                                *m->variant_index ) ),
 				  "variant.payload",
-				  "std.refl.payload: the VARIANT holds another alternative" );
+				  "std.refl.payload: the variant holds another alternative" );
 				return member_address( object, m->declaration );
 			}
 			if( m->variant_index ) {
@@ -435,7 +435,7 @@ namespace daw::basically::compile {
 			auto const t = ix->target->checked_type;
 			if( check::lane_kind( t ) == check::TypeKind::Boolean ) {
 				impl::do_error(
-				  "A lane of a mask cannot be changed or passed as MUTABLE; use "
+				  "A lane of a mask cannot be changed or passed as mutable; use "
 				  "std.simd.select to make another" );
 			}
 			auto *vector = address_of( *ix->target );
@@ -1204,10 +1204,7 @@ namespace daw::basically::compile {
 			x = b->expression.get( );
 		}
 		auto const *id = ast::dyn_cast<ast::ASTNodeIdentifier>( x );
-		// Like a keyword, its case does not matter
-		if( in_contract or not id or
-		    not llvm::StringRef( id->identifier_name )
-		          .equals_insensitive( "self" ) or
+		if( in_contract or not id or id->identifier_name != "self" or
 		    not check::is_class( x->checked_type ) ) {
 			return;
 		}

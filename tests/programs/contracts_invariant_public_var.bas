@@ -3,7 +3,7 @@
 class Box
 	var label = 0
 	private var n = 0
-	Invariant( n >= 0 )
+	invariant( n >= 0 )
 
 	function value( ) as Int64
 		return n

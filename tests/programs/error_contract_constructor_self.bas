@@ -1,9 +1,9 @@
-' EXPECT: error A constructor's Pre cannot read self or its members
+' EXPECT: error A constructor's pre cannot read self or its members
 class Bad
 	var n = Int32( 0 )
 
 	function Bad( x as Int32 )
-		Pre( n >= 0 )
+		pre( n >= 0 )
 		n = x
 	endfunction
 endclass

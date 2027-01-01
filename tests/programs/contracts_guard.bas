@@ -1,8 +1,8 @@
 ' EXPECT: exit 0
 ' FLAGS: -fno-inline
 function Checked( d as Int32 ) as Int32
-	Pre( d <> 0 )
-	Post( Result <> 0 )
+	pre( d <> 0 )
+	post( Result <> 0 )
 	if d = 0 then
 		return 0
 	endif

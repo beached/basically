@@ -1,4 +1,4 @@
-' EXPECT: error a constructor in a CUSTOMIZE block is not supported yet
+' EXPECT: error a constructor in a customize block is not supported yet
 customizable class H( of T )
 endclass
 

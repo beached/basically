@@ -1,4 +1,4 @@
-' EXPECT: error needs the class's members, which depend on the WHEN
+' EXPECT: error needs the class's members, which depend on the when
 class Node
 	when std.refl.sizeof( Node ) > 4 then
 		var value as Int64

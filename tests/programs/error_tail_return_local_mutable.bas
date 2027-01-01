@@ -1,4 +1,4 @@
-' EXPECT: error TAIL_RETURN cannot pass a local variable to mutable parameter
+' EXPECT: error tail_return cannot pass a local variable to mutable parameter
 function callee( x as Int64 mutable ) as Int64
 	x += 1
 	return x

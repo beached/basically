@@ -1,4 +1,4 @@
-' EXPECT: error CONST x cannot be worked out while compiling: it throws an error
+' EXPECT: error const x cannot be worked out while compiling: it throws an error
 class Bad
 endclass
 

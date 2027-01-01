@@ -1,4 +1,4 @@
-' EXPECT: error In CLASS Wrapped: the member variable file is a Handle, which is unsafe, so it must be PRIVATE
+' EXPECT: error In class Wrapped: the member variable file is a Handle, which is unsafe, so it must be private
 class Wrapped
 	var file as Handle
 endclass

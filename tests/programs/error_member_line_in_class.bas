@@ -1,4 +1,4 @@
-' EXPECT: error A MEMBER line is only for a CUSTOMIZE block
+' EXPECT: error A member line is only for a customize block
 class Foo
 	member x
 endclass

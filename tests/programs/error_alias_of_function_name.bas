@@ -1,4 +1,4 @@
-' EXPECT: error ALIAS twice: twice is already a FUNCTION
+' EXPECT: error alias twice: twice is already a function
 function twice( x as Int64 ) as Int64
 	return x * 2
 endfunction

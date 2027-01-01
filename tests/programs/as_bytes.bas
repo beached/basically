@@ -33,7 +33,7 @@ function Main( _ as String[] ) as Int32
 	var number = 67305985 as UInt32
 	show( std.as_bytes( number ) )
 
-	var yes = True
+	var yes = true
 	show( std.as_bytes( yes ) )
 
 	var real = 1.5
@@ -47,8 +47,8 @@ function Main( _ as String[] ) as Int32
 	std.io.dumpln( " ", all.size( ), all[0] as UInt8, all[4] as UInt8 )
 
 	var flags = Boolean[3]
-	flags[0] = True
-	flags[2] = True
+	flags[0] = true
+	flags[2] = true
 	show( std.as_bytes( flags ) )
 
 	var points = CodePoint[2]

@@ -1,4 +1,4 @@
-' EXPECT: error std.task.__TakesValue( F, T ), which is FALSE
+' EXPECT: error std.task.__TakesValue( F, T ), which is false
 import std.task
 
 ' Work after a task takes its result

@@ -822,11 +822,11 @@ namespace daw::basically::check::detail {
 		}
 		fail_if( not callee->foreign_name.empty( ) and
 		           not is_allowed_contract_foreign( *callee ),
-		         std::format( "Pre and Post cannot call foreign LIB function '{}'",
+		         std::format( "pre and post cannot call foreign lib function '{}'",
 		                      callee->name ) );
 		fail_if( is_disallowed_contract_intrinsic( *callee ),
 		         std::format(
-		           "Pre and Post cannot call '{}' because it performs I/O, system, "
+		           "pre and post cannot call '{}' because it performs I/O, system, "
 		           "assembly or task operations",
 		           callee->name ) );
 		pure_visiting.insert( callee );
@@ -858,16 +858,16 @@ namespace daw::basically::check::detail {
 			}
 			fail_if(
 			  prog.throws.contains( callee ),
-			  std::format( "Pre and Post cannot call '{}' because it can throw",
-			               callee->name ) );
+			  std::format( "pre and post cannot call '{}' because it can throw",
+				             callee->name ) );
 			fail_if( is_method_on_existing and callee->mutates_me,
 			         std::format(
-			           "Pre and Post cannot call '{}' because it mutates its object",
+			           "pre and post cannot call '{}' because it mutates its object",
 			           callee->name ) );
 			for( auto const &p : callee->params ) {
 				fail_if( p->is_mutable,
-				         std::format( "Pre and Post cannot call '{}' because it takes "
-				                      "a MUTABLE parameter",
+				         std::format( "pre and post cannot call '{}' because it takes "
+				                      "a mutable parameter",
 				                      callee->name ) );
 			}
 			verify_contract_callee( callee, pure_ok, pure_visiting );
@@ -879,7 +879,7 @@ namespace daw::basically::check::detail {
 			}
 		};
 		if( ast::dyn_cast<ASTNodeExpressionOperatorBuiltinAssignment>( e ) ) {
-			fail( "Pre and Post cannot mutate variables or parameters" );
+			fail( "pre and post cannot mutate variables or parameters" );
 		}
 		if( auto const *b = ast::dyn_cast<ASTNodeExpressionBracketed>( e ); b ) {
 			validate_contract_expr( b->expression.get( ), pure_ok, pure_visiting );
@@ -932,7 +932,7 @@ namespace daw::basically::check::detail {
 				validate_contract_expr( index.get( ), pure_ok, pure_visiting );
 			}
 			fail_if( ix->setter != nullptr and ix->assigned,
-			         "Pre and Post cannot mutate variables or parameters" );
+			         "pre and post cannot mutate variables or parameters" );
 			if( ix->getter ) {
 				check_call( ix->getter, true, ix->indices.size( ) );
 			}
@@ -945,7 +945,7 @@ namespace daw::basically::check::detail {
 			}
 			fail_if( m->array_method != ArrayMethod::None and
 			           changes_array( m->array_method ),
-			         "Pre and Post cannot mutate variables or parameters" );
+			         "pre and post cannot mutate variables or parameters" );
 			validate_contract_expr( m->object.get( ), pure_ok, pure_visiting );
 			for( auto const &arg : m->params ) {
 				validate_contract_expr( arg.get( ), pure_ok, pure_visiting );
@@ -995,7 +995,7 @@ namespace daw::basically::check::detail {
 			if( auto const *lc = lambda_class_of( l->checked_type ); lc ) {
 				for( auto const &cap : lc->captures ) {
 					fail_if( cap.changed,
-					         "Pre and Post cannot mutate variables or parameters" );
+					         "pre and post cannot mutate variables or parameters" );
 				}
 				for( auto const *fn : class_functions( *lc ) ) {
 					verify_contract_callee( fn, pure_ok, pure_visiting );
@@ -1014,8 +1014,8 @@ namespace daw::basically::check::detail {
 			}
 			fail_if(
 			  callee == root,
-			  std::format( "Pre and Post of '{}' cannot recursively invoke '{}'",
-			               root->name,
+			  std::format( "pre and post of '{}' cannot recursively invoke '{}'",
+				             root->name,
 			               root->name ) );
 			if( visited.insert( callee ).second ) {
 				if( auto const it = states.find( callee );
@@ -1063,7 +1063,7 @@ namespace daw::basically::check::detail {
 					fail_if( v->access != Access::Private and
 					           used->second.contains( v.get( ) ),
 					         std::format(
-					           "CLASS {}: Invariant requires member VAR {} to be PRIVATE",
+					           "class {}: invariant requires member var {} to be private",
 					           ci.decl->name,
 					           v->identifier->identifier_name ) );
 				}

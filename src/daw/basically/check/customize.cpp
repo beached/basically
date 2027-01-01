@@ -183,12 +183,12 @@ namespace daw::basically::check::detail {
 		auto const found = generic_classes.find( target.identifier );
 		fail_if( found == generic_classes.end( ) or
 		           not found->second->is_customizable,
-		         std::format( "CUSTOMIZE {}: {} is not a CUSTOMIZABLE CLASS",
+		         std::format( "customize {}: {} is not a customizable class",
 		                      target.identifier,
 		                      target.identifier ) );
 		auto const &point = *found->second;
 		fail_if( target.type_args.size( ) != point.type_params.size( ),
-		         std::format( "CUSTOMIZE {}: it takes {} type{}, not {}",
+		         std::format( "customize {}: it takes {} type{}, not {}",
 		                      point.name,
 		                      point.type_params.size( ),
 		                      point.type_params.size( ) == 1 ? "" : "s",
@@ -202,7 +202,7 @@ namespace daw::basically::check::detail {
 			}
 			for( auto const &name : block.node->type_params ) {
 				fail_if( not used.contains( name ),
-				         std::format( "CUSTOMIZE {}: {} is in ( of ... ) but not in "
+				         std::format( "customize {}: {} is in ( of ... ) but not in "
 				                      "the types that it is for",
 				                      point.name,
 				                      name ) );
@@ -285,8 +285,8 @@ namespace daw::basically::check::detail {
 		}
 		if( generic.size( ) > 1U ) {
 			fail(
-			  std::format( "{} is matched by two generic CUSTOMIZE blocks, at {} and "
-			               "at {}.  Customize it on its own",
+			  std::format( "{} is matched by two generic customize blocks, at {} and "
+				             "at {}.  Customize it on its own",
 			               shown( ),
 			               line_name( generic[0]->line, generic[0]->file ),
 			               line_name( generic[1]->line, generic[1]->file ) ) );
@@ -318,7 +318,7 @@ namespace daw::basically::check::detail {
 		}
 		fail_if( not pattern.extent_exprs.empty( ) or pattern.computed or
 		           pattern.outer or pattern.is_signature,
-		         std::format( "A generic CUSTOMIZE cannot match {} yet",
+		         std::format( "A generic customize cannot match {} yet",
 		                      pattern.display_name( ) ) );
 		if( pattern.element ) {
 			check_type_pattern( block, *pattern.element, used );
@@ -328,7 +328,7 @@ namespace daw::basically::check::detail {
 			if( not generic_classes.contains( pattern.identifier ) ) {
 				fail( unknown_name(
 				  std::string_view( pattern.identifier ),
-				  std::format( "{} is not a generic CLASS, so it takes no ( of ... )",
+				  std::format( "{} is not a generic class, so it takes no ( of ... )",
 					             pattern.identifier ) ) );
 			}
 			for( auto const &a : pattern.type_args ) {
@@ -360,7 +360,7 @@ namespace daw::basically::check::detail {
 			auto const wanted =
 			  pattern.value
 			    ? number_argument( *copy,
-			                       std::format( "A number in CUSTOMIZE {}",
+			                       std::format( "A number in customize {}",
 			                                    block.customizes->identifier ) )
 			    : resolve_type( *copy );
 			ctx = saved;
@@ -460,11 +460,11 @@ namespace daw::basically::check::detail {
 				fail_at( *block, what + " is missing" );
 			}
 			fail( std::format(
-			  "{} has no CUSTOMIZE block, which it needs for {}", full, what ) );
+			  "{} has no customize block, which it needs for {}", full, what ) );
 		};
 		fail_if( not point.whens.empty( ) or
 		           ( block and not block->whens.empty( ) ),
-		         std::format( "{}: WHEN in a CUSTOMIZABLE CLASS or CUSTOMIZE block "
+		         std::format( "{}: when in a customizable class or customize block "
 		                      "is not supported yet",
 		                      label ) );
 		// The point's members are cloned with its names that the block uses for
@@ -497,7 +497,7 @@ namespace daw::basically::check::detail {
 			for( auto const &f : block->functions ) {
 				if( f->name.starts_with( '~' ) ) {
 					fail_at( *f,
-					         "a destructor in a CUSTOMIZE block is not supported yet" );
+					         "a destructor in a customize block is not supported yet" );
 				}
 				// One named as the point is, with or without its namespace, or as the
 				// alternative is, is meant to construct
@@ -507,7 +507,7 @@ namespace daw::basically::check::detail {
 				      f->name == point.name.substr( dot + 1 ) ) or
 				    ( block->is_alternative and f->name == block->name ) ) {
 					fail_at( *f,
-					         "a constructor in a CUSTOMIZE block is not supported yet" );
+					         "a constructor in a customize block is not supported yet" );
 				}
 				same_kind( f->name, "a function", *f );
 			}
@@ -526,7 +526,7 @@ namespace daw::basically::check::detail {
 				fail_at( node,
 				         std::format( "{} is {} in {}",
 				                      name,
-				                      is_private( in_point ) ? "PRIVATE" : "public",
+				                      is_private( in_point ) ? "private" : "public",
 				                      point.name ) );
 			}
 		};
@@ -554,14 +554,14 @@ namespace daw::basically::check::detail {
 			same_access( name, v->access, replacement->access, *replacement );
 			if( v->is_readonly != replacement->is_readonly ) {
 				fail_at( *replacement,
-				         std::format( "{} is {}READONLY in {}",
+				         std::format( "{} is {}readonly in {}",
 				                      name,
 				                      v->is_readonly ? "" : "not ",
 				                      point.name ) );
 			}
 			if( v->is_cache != replacement->is_cache ) {
 				fail_at( *replacement,
-				         std::format( "{} is {}a CACHE VAR in {}",
+				         std::format( "{} is {}a cache var in {}",
 				                      name,
 				                      v->is_cache ? "" : "not ",
 				                      point.name ) );
@@ -582,7 +582,7 @@ namespace daw::basically::check::detail {
 		for( auto const &f : point.functions ) {
 			fail_if( f->name == point.name or f->name.starts_with( '~' ),
 			         std::format( "{}: constructors and destructors in a "
-			                      "CUSTOMIZABLE CLASS are not supported yet",
+			                      "customizable class are not supported yet",
 			                      label ) );
 			auto const &in_point = user_function( *f );
 			ASTNodeStatementFunctionPtr const *replacement = nullptr;
@@ -628,7 +628,7 @@ namespace daw::basically::check::detail {
 					fail_at(
 					  *b,
 					  std::format(
-					    "{} has a WHERE in {}, which applies to it here.  Leave it out",
+					    "{} has a where in {}, which applies to it here.  Leave it out",
 					    f->name,
 					    point.name ) );
 				}
@@ -644,7 +644,7 @@ namespace daw::basically::check::detail {
 					if( was != now and
 					    std::ranges::find( names.used, was ) != names.used.end( ) ) {
 						fail_at( *b,
-						         std::format( "{}: the WHERE it has in {} names {}, so "
+						         std::format( "{}: the where it has in {} names {}, so "
 						                      "call it that here, not {}",
 						                      f->name,
 						                      point.name,
@@ -781,7 +781,7 @@ namespace daw::basically::check::detail {
 					fail_at(
 					  *line,
 					         std::format(
-					           "{} is {} in {}, so MEMBER {} cannot name a member here",
+					           "{} is {} in {}, so member {} cannot name a member here",
 					           name,
 					               kind,
 					               point.name,
@@ -795,7 +795,7 @@ namespace daw::basically::check::detail {
 			}
 			if( block->invariant_fn and point.invariant_fn ) {
 				fail_at( *block,
-				         std::format( "{} already has an Invariant", point.name ) );
+				         std::format( "{} already has an invariant", point.name ) );
 			}
 		}
 	}
@@ -820,10 +820,10 @@ namespace daw::basically::check::detail {
 			};
 			shadow.owner = &c;
 			if( f.is_unsafe != shadow.is_unsafe ) {
-				differs( "only one of them is UNSAFE" );
+				differs( "only one of them is unsafe" );
 			}
 			if( f.is_macro != shadow.is_macro ) {
-				differs( "only one of them is a MACRO" );
+				differs( "only one of them is a macro" );
 			}
 			// A generic function's types are only known where it is used, so
 			// those are compared as they are written
@@ -850,10 +850,10 @@ namespace daw::basically::check::detail {
 				auto const &b = *shadow.params[n];
 				auto const which = std::format( "parameter {} ({})", n + 1, a.name );
 				if( a.is_mutable != b.is_mutable or a.by_value != b.by_value ) {
-					differs( which + " is MUTABLE in only one of them" );
+					differs( which + " is mutable in only one of them" );
 				}
 				if( a.is_readonly != b.is_readonly ) {
-					differs( which + " is READONLY in only one of them" );
+					differs( which + " is readonly in only one of them" );
 				}
 				bool const same =
 				  a.is_type == b.is_type and
@@ -933,7 +933,7 @@ namespace daw::basically::check::detail {
 			  not target or not target->decl or
 			    target->decl->layout == ClassLayout::Variant,
 			  std::format(
-			    "{}: MEMBER {} names a member, so the first type has to be a CLASS",
+			    "{}: member {} names a member, so the first type has to be a class",
 			    label,
 			    var_name( *line ) ) );
 			ensure_members( *target );
@@ -956,7 +956,7 @@ namespace daw::basically::check::detail {
 		auto const here =
 		  impl::location_scope( block.node->line, block.node->file );
 		fail_if( not block.resolved,
-		         std::format( "CUSTOMIZE {}: the types it is for use it",
+		         std::format( "customize {}: the types it is for use it",
 		                      block.node->customizes->identifier ) );
 		return instantiate_class( block.node->customizes->identifier,
 		                          block.types,
@@ -1011,7 +1011,7 @@ namespace daw::basically::check::detail {
 		auto &c = *entry.constant;
 		auto const here = impl::location_scope( c.line, c.file );
 		fail_if( entry.checking,
-		         std::format( "CONST {} stands for itself", c.name ) );
+		         std::format( "const {} stands for itself", c.name ) );
 		entry.checking = true;
 		auto *saved_ctx = std::exchange( ctx, nullptr );
 		auto saved_owner = std::exchange( const_owner, c.owner );
@@ -1034,7 +1034,7 @@ namespace daw::basically::check::detail {
 			if( c.type ) {
 				auto const declared = resolve_type( *c.type );
 				fail_if( declared != expected,
-				         std::format( "In {}: CONST {} is {} in {}, not {}",
+				         std::format( "In {}: const {} is {} in {}, not {}",
 				                      c.owner,
 				                      c.name.substr( c.owner.size( ) + 1U ),
 				                      type_name( expected ),

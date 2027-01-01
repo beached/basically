@@ -1,4 +1,4 @@
-' EXPECT: error FUNCTION std.Optional( of R ).value needs std.refl.is_copyable( T )
+' EXPECT: error function std.Optional( of R ).value needs std.refl.is_copyable( T )
 class R
 	private var h as Handle
 endclass

@@ -1,12 +1,12 @@
 ' EXPECT: exit 0
 ' FLAGS: -fno-inline
 function CharAt( s as String, index as Int64 ) as Char
-	Pre( index >= 0 and index < s.size( ), "char {} out of range for size {}", index, s.size( ) )
+	pre( index >= 0 and index < s.size( ), "char {} out of range for size {}", index, s.size( ) )
 	return s[index]
 endfunction
 
 function OptionalChar( flag as Boolean, s as String, index as Int64 ) as Int64
-	Pre( not flag or ( index >= 0 and index < s.size( ) ) )
+	pre( not flag or ( index >= 0 and index < s.size( ) ) )
 	if flag then
 		return s[index].code_units( ).size( )
 	endif
@@ -14,8 +14,8 @@ function OptionalChar( flag as Boolean, s as String, index as Int64 ) as Int64
 endfunction
 
 function NonEmpty( s as String ) as String
-	Pre( s.size( ) > 0 )
-	Post( Result.size( ) > 0 )
+	pre( s.size( ) > 0 )
+	post( Result.size( ) > 0 )
 	return s
 endfunction
 

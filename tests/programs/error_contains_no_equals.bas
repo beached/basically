@@ -1,4 +1,4 @@
-' EXPECT: error contains( ) needs an OPERATOR = for Res
+' EXPECT: error contains( ) needs an operator = for Res
 ' Res cannot be compared
 class Res
 	private var h as Handle

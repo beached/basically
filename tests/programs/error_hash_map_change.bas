@@ -1,4 +1,4 @@
-' EXPECT: error In FUNCTION Main: The lambda at line 7 changes m while update uses it
+' EXPECT: error In function Main: The lambda at line 7 changes m while update uses it
 import std.hash_map
 
 function Main( args as String[] ) as Int32

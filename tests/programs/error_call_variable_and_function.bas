@@ -1,4 +1,4 @@
-' EXPECT: error f is both a variable and a FUNCTION
+' EXPECT: error f is both a variable and a function
 class A
 	operator ()( ) as Int64
 		return 1

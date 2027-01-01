@@ -1,4 +1,4 @@
-' EXPECT: error must immediately follow VAR
+' EXPECT: error must immediately follow var
 function Main( args as String[] ) as Int32
 	var a = Int64[3]
 	a[0] = 1

@@ -1,4 +1,4 @@
-' EXPECT: error Pre and Post cannot call 'bump' because it mutates its object
+' EXPECT: error pre and post cannot call 'bump' because it mutates its object
 class Counter
 	var n = Int32( 0 )
 
@@ -8,7 +8,7 @@ class Counter
 	endfunction
 
 	function check( ) as Int32
-		Pre( bump( ) > 0 )
+		pre( bump( ) > 0 )
 		return n
 	endfunction
 endclass

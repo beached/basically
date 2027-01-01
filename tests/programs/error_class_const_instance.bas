@@ -1,4 +1,4 @@
-' EXPECT: error a is a CONST of CLASS P, not of each object; use P.a
+' EXPECT: error a is a const of class P, not of each object; use P.a
 class P
 	const a = 1
 	private const b = 2

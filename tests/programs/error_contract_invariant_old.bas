@@ -1,7 +1,7 @@
-' EXPECT: error old( ) can only be used in Post
+' EXPECT: error old( ) can only be used in post
 class Bad
 	private var x = 0
-	Invariant( x = old( x ) )
+	invariant( x = old( x ) )
 endclass
 
 function Main( args as String[] ) as Int32

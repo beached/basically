@@ -33,11 +33,11 @@ namespace std.json.maps
 		' an array, a map or a nullable value
 		function takes( T as Type const ) as Boolean
 			when T is std.calendar.YearMonthDay or T is std.calendar.YearMonth or T is std.calendar.MonthDay or T is std.calendar.Weekday then
-				return True
+				return true
 			elsewhen std.refl.has_member( T, "time_since_epoch" ) then
 				return std.refl.is_customized( std.json.Mapping( of T ) )
 			else
-				return False
+				return false
 			endwhen
 		endfunction
 
@@ -98,7 +98,7 @@ namespace std.json.maps
 			var start = reader.position( )
 			var text = reader.read_string( )
 			var result as T
-			var good = False
+			var good = false
 			if pattern <> "" then
 				good = __read_as( text, pattern, result )
 			else

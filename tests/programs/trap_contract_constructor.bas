@@ -4,7 +4,7 @@ class FixedBuffer
 	private var items as Int32[]
 
 	function FixedBuffer( n as Int64 )
-		Pre( n >= 0, "negative size" )
+		pre( n >= 0, "negative size" )
 		items = Int32[n]
 	endfunction
 endclass

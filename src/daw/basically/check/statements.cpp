@@ -13,16 +13,16 @@ namespace daw::basically::check::detail {
 	// Statements
 	// ************************************************************
 	void checker::check_return( ASTNodeStatementReturn &r ) {
-		fail_if( not ctx, "RETURN outside of a function" );
+		fail_if( not ctx, "return outside of a function" );
 		auto &f = *ctx->function;
 		fail_if( r.expression and ( f.is_constructor or f.is_destructor ),
-		         "A constructor or destructor cannot RETURN a value" );
+		         "A constructor or destructor cannot return a value" );
 		if( not r.expression ) {
 			fail_if( static_cast<bool>( f.result_type ),
-			         std::format( "RETURN needs a {} value",
+			         std::format( "return needs a {} value",
 			                      type_name( f.checked_result_type ) ) );
 			fail_if( f.checked_result_type != nullptr,
-			         "Some RETURN statements give a value and others do not" );
+			         "Some return statements give a value and others do not" );
 			ctx->saw_return_without_value = true;
 			return;
 		}
@@ -35,7 +35,7 @@ namespace daw::basically::check::detail {
 					return;
 				}
 				fail_if( r_t != f.checked_result_type,
-				         std::format( "TAIL_RETURN requires exact return type match: "
+				         std::format( "tail_return requires exact return type match: "
 				                      "caller returns {} but callee returns {}",
 				                      type_name( f.checked_result_type ),
 				                      type_name( r_t ) ) );
@@ -45,24 +45,24 @@ namespace daw::basically::check::detail {
 			      r.expression, f.checked_result_type, false ) ) {
 				r_t = r.expression->checked_type;
 			}
-			require_convertible( r_t, f.checked_result_type, "RETURN" );
+			require_convertible( r_t, f.checked_result_type, "return" );
 			return;
 		}
 		if( r.is_tail_return ) {
 			auto t = check_expr( *r.expression, f.checked_result_type );
 			if( not t ) {
 				fail_if( f.checked_result_type != nullptr,
-				         "Some RETURN statements give a value and others do not" );
+				         "Some return statements give a value and others do not" );
 				r.gives_nothing = true;
 				ctx->saw_return_without_value = true;
 				return;
 			}
 			fail_if( ctx->saw_return_without_value,
-			         "Some RETURN statements give a value and others do not" );
+			         "Some return statements give a value and others do not" );
 			if( not f.owner and f.name == "Main" ) {
 				auto const int32 = prog.types.get( "Int32" );
 				fail_if( t != int32,
-				         std::format( "TAIL_RETURN requires exact return type match: "
+				         std::format( "tail_return requires exact return type match: "
 				                      "Main returns Int32 but callee returns {}",
 				                      type_name( t ) ) );
 				f.checked_result_type = int32;
@@ -74,14 +74,14 @@ namespace daw::basically::check::detail {
 			}
 			fail_if(
 			  t != f.checked_result_type,
-			  std::format( "Without a result type, every RETURN must give the same "
-			               "type: {} and {}",
+			  std::format( "Without a result type, every return must give the same "
+				             "type: {} and {}",
 			               type_name( f.checked_result_type ),
 			               type_name( t ) ) );
 			return;
 		}
 		fail_if( ctx->saw_return_without_value,
-		         "Some RETURN statements give a value and others do not" );
+		         "Some return statements give a value and others do not" );
 		if( not f.owner and f.name == "Main" ) {
 			auto const int32 = prog.types.get( "Int32" );
 			auto t = check_expr( *r.expression, int32 );
@@ -92,12 +92,12 @@ namespace daw::basically::check::detail {
 				    not ast::dyn_cast<ASTNodeExpressionMethodCall>(
 				      r.expression.get( ) ) and
 				    not ast::dyn_cast<ASTNodeExpressionCall>( r.expression.get( ) ),
-				         "RETURN needs a value" );
+				  "return needs a value" );
 				r.gives_nothing = true;
 				ctx->saw_return_without_value = true;
 				return;
 			}
-			require_convertible( t, int32, "RETURN in Main" );
+			require_convertible( t, int32, "return in Main" );
 			f.checked_result_type = int32;
 			return;
 		}
@@ -112,7 +112,7 @@ namespace daw::basically::check::detail {
 				    not ast::dyn_cast<ASTNodeExpressionMethodCall>(
 				      r.expression.get( ) ) and
 				    not ast::dyn_cast<ASTNodeExpressionCall>( r.expression.get( ) ),
-				         "RETURN needs a value" );
+				  "return needs a value" );
 				r.gives_nothing = true;
 				ctx->saw_return_without_value = true;
 				return;
@@ -123,8 +123,8 @@ namespace daw::basically::check::detail {
 		auto t = check_expr( *r.expression, f.checked_result_type );
 		fail_if(
 		  t != f.checked_result_type,
-		  std::format( "Without a result type, every RETURN must give the same "
-		               "type: {} and {}",
+		  std::format( "Without a result type, every return must give the same "
+			             "type: {} and {}",
 		               type_name( f.checked_result_type ),
 		               type_name( t ) ) );
 	}
@@ -470,7 +470,7 @@ namespace daw::basically::check::detail {
 			return std::nullopt;
 		}
 		if( not op->left ) {
-			if( op->identifier != "NOT" ) {
+			if( op->identifier != "not" ) {
 				return std::nullopt;
 			}
 			auto const r = constant_condition( *op->right );
@@ -479,19 +479,19 @@ namespace daw::basically::check::detail {
 		auto const l = constant_condition( *op->left );
 		auto const r = constant_condition( *op->right );
 		auto const &name = op->identifier;
-		if( name == "AND" or name == "AND_NSS" ) {
+		if( name == "and" or name == "and_nss" ) {
 			if( l == false or r == false ) {
 				return false;
 			}
 			return l and r ? std::optional<bool>( true ) : std::nullopt;
 		}
-		if( name == "OR" or name == "OR_NSS" ) {
+		if( name == "or" or name == "or_nss" ) {
 			if( l == true or r == true ) {
 				return true;
 			}
 			return l and r ? std::optional<bool>( false ) : std::nullopt;
 		}
-		if( name == "XOR" and l and r ) {
+		if( name == "xor" and l and r ) {
 			return *l != *r;
 		}
 		return std::nullopt;
@@ -580,15 +580,15 @@ namespace daw::basically::check::detail {
 	}
 	/// A CASE value in a SWITCH on types
 	TypePtr checker::case_type( ASTNodeSwitchCaseValue &v ) {
-		fail_if( static_cast<bool>( v.last ), "A CASE of types cannot be a range" );
+		fail_if( static_cast<bool>( v.last ), "A case of types cannot be a range" );
 		if( auto *name = ast::dyn_cast<ASTNodeExpressionTypeName>( v.first.get( ) );
 		    name ) {
 			return resolve_type( *name );
 		}
 		auto const *id = ast::dyn_cast<ASTNodeIdentifier>( v.first.get( ) );
 		auto const t = id ? find_type( id->identifier_name, 0 ) : nullptr;
-		fail_if( not t, "A CASE in a SWITCH on types needs a type" );
-		fail_if( is_any( t ), "A CASE cannot be Any; use DEFAULT" );
+		fail_if( not t, "A case in a switch on types needs a type" );
+		fail_if( is_any( t ), "A case cannot be Any; use default" );
 		return t;
 	}
 	/// SWITCH TYPEOF( expression ): the CASE for its type is chosen now, and
@@ -604,7 +604,7 @@ namespace daw::basically::check::detail {
 				auto const ct = case_type( *v );
 				fail_if(
 				  not seen.insert( ct ).second,
-				  std::format( "{} is in more than one CASE", type_name( ct ) ) );
+				  std::format( "{} is in more than one case", type_name( ct ) ) );
 				if( ct == t ) {
 					sw.chosen = n;
 				}
@@ -625,14 +625,14 @@ namespace daw::basically::check::detail {
 		sw.any_variable = any_variable( *sw.expression );
 		auto const *id = ast::dyn_cast<ASTNodeIdentifier>( sw.expression.get( ) );
 		fail_if( not sw.any_variable or not id,
-		         "Unexpected Any that is not a CATCH variable" );
+		         "Unexpected Any that is not a catch variable" );
 		auto seen = std::set<TypePtr>( );
 		for( auto &c : sw.cases ) {
 			for( auto &v : c->values ) {
 				v->type = case_type( *v );
 				fail_if(
 				  not seen.insert( v->type ).second,
-				  std::format( "{} is in more than one CASE", type_name( v->type ) ) );
+				  std::format( "{} is in more than one case", type_name( v->type ) ) );
 				// The type is all that is needed
 				v->first = nullptr;
 			}
@@ -656,7 +656,7 @@ namespace daw::basically::check::detail {
 	                          ASTNodeExpression *right, TypePtr t ) {
 		auto *f = resolve_call( name, true, { left, right }, nullptr );
 		fail_if( f->checked_result_type != prog.types.get( "Boolean" ),
-		         std::format( "SWITCH on a {} needs OPERATOR {} to give a Boolean",
+		         std::format( "switch on a {} needs operator {} to give a Boolean",
 		                      type_name( t ),
 		                      name ) );
 		return f;
@@ -669,7 +669,7 @@ namespace daw::basically::check::detail {
 		auto seen = std::vector<bool>( decl.values.size( ), false );
 		bool all_constant = true;
 		auto number_of = [&]( ASTNodeExpression &e ) -> std::optional<__int128> {
-			require_convertible( check_expr( e, t ), t, "A CASE value" );
+			require_convertible( check_expr( e, t ), t, "A case value" );
 			auto const c = constant_value( e );
 			all_constant = all_constant and c.has_value( );
 			return c ? std::optional<__int128>( std::get<__int128>( *c ) )
@@ -685,7 +685,7 @@ namespace daw::basically::check::detail {
 						continue;
 					}
 					fail_if( seen[n],
-					         std::format( "{}.{} is in more than one CASE",
+					         std::format( "{}.{} is in more than one case",
 					                      decl.name,
 					                      decl.values[n].name ) );
 					seen[n] = true;
@@ -707,7 +707,7 @@ namespace daw::basically::check::detail {
 			}
 			fail_if( not missing.empty( ),
 			         std::format(
-			           "SWITCH on ENUM {} has no CASE for {}.  Add {}, or a DEFAULT",
+			           "switch on enum {} has no case for {}.  Add {}, or a default",
 			           decl.name,
 			           missing,
 			           std::count( seen.begin( ), seen.end( ), false ) == 1
@@ -781,18 +781,18 @@ namespace daw::basically::check::detail {
 				of_name( id->identifier_name );
 			}
 			fail_if( owner_type != ci.type or alt_name.empty( ),
-			         std::format( "A CASE of SWITCH on VARIANT {} must name an "
+			         std::format( "A case of switch on variant {} must name an "
 			                      "alternative like {}.Name",
 			                      ci.decl->name,
 			                      ci.decl->name ) );
 			auto const idx = find_alternative( ci, alt_name );
 			fail_if( not idx,
-			         std::format( "VARIANT {} has no alternative {}",
+			         std::format( "variant {} has no alternative {}",
 			                      ci.decl->name,
 			                      alt_name ) );
 			fail_if( seen[*idx],
 			         std::format(
-			           "{}.{} is in more than one CASE", ci.decl->name, alt_name ) );
+			           "{}.{} is in more than one case", ci.decl->name, alt_name ) );
 			seen[*idx] = true;
 			if( arguments ) {
 				auto const *id = arguments->size( ) == 1U
@@ -801,7 +801,7 @@ namespace daw::basically::check::detail {
 				fail_if(
 				  not id or not binding.empty( ),
 				  std::format(
-				    "CASE {}.{}( ... ) takes only the name to bind its payload to",
+				    "case {}.{}( ... ) takes only the name to bind its payload to",
 				    ci.decl->name,
 				    alt_name ) );
 				binding = id->identifier_name;
@@ -813,7 +813,7 @@ namespace daw::basically::check::detail {
 			std::size_t idx = 0;
 			for( auto &v : c->values ) {
 				fail_if( static_cast<bool>( v->last ),
-				         "A CASE on a VARIANT cannot use a TO range" );
+				         "A case on a variant cannot use a to range" );
 				idx = resolve_alt( *v->first, binding );
 				v->variant_index = idx;
 				// Only the index is needed from here on
@@ -829,7 +829,7 @@ namespace daw::basically::check::detail {
 				continue;
 			}
 			fail_if( c->values.size( ) != 1U,
-			         "A CASE with a payload binding can only match one alternative" );
+			         "A case with a payload binding can only match one alternative" );
 			auto const *alt = ci.alternatives[idx];
 			fail_if( alt->is_unit_alternative,
 			         std::format( "{}.{} has no payload to bind to {}",
@@ -838,12 +838,12 @@ namespace daw::basically::check::detail {
 			                      binding ) );
 			if( c->binding_mutable ) {
 				fail_if( constant_root( *sw.expression ),
-				         "A CONST cannot be assigned to" );
+				         "A const cannot be assigned to" );
 				fail_if( not lvalue_root( *sw.expression ),
-				         "A MUTABLE binding in SWITCH requires switching on a mutable "
+				         "A mutable binding in switch requires switching on a mutable "
 				         "variable" );
 				fail_if( through_class_element( *sw.expression ),
-				         "A MUTABLE binding cannot be of an element of a class, which "
+				         "A mutable binding cannot be of an element of a class, which "
 				         "is a copy" );
 			}
 			sw.keeps_copy = sw.keeps_copy or through_class_element( *sw.expression );
@@ -872,7 +872,7 @@ namespace daw::basically::check::detail {
 			fail_if(
 			  not missing.empty( ),
 			  std::format(
-			    "SWITCH on VARIANT {} has no CASE for {}.  Add {}, or a DEFAULT",
+			    "switch on variant {} has no case for {}.  Add {}, or a default",
 			    ci.decl->name,
 			    missing,
 			    std::count( seen.begin( ), seen.end( ), false ) == 1 ? "it"
@@ -887,7 +887,7 @@ namespace daw::basically::check::detail {
 		}
 		any_allowed = sw.expression.get( );
 		auto t = check_expr( *sw.expression, nullptr );
-		fail_if( not t, "SWITCH needs a value" );
+		fail_if( not t, "switch needs a value" );
 		if( is_any( t ) ) {
 			check_switch_any( sw );
 			return;
@@ -906,12 +906,12 @@ namespace daw::basically::check::detail {
 			for( auto &c : sw.cases ) {
 				for( auto &v : c->values ) {
 					fail_if( not check_expr( *v->first, t ),
-					         "A CASE value needs a value" );
+					         "A case value needs a value" );
 					v->equals =
 					  switch_operator( "=", sw.expression.get( ), v->first.get( ), t );
 					if( v->last ) {
 						fail_if( not check_expr( *v->last, t ),
-						         "A CASE value needs a value" );
+						         "A case value needs a value" );
 						v->at_least =
 						  switch_operator( "<=", v->first.get( ), sw.expression.get( ), t );
 						v->at_most =
@@ -929,11 +929,11 @@ namespace daw::basically::check::detail {
 		bool all_constant = is_integer( t );
 		for( auto &c : sw.cases ) {
 			for( auto &v : c->values ) {
-				require_convertible( check_expr( *v->first, t ), t, "A CASE value" );
+				require_convertible( check_expr( *v->first, t ), t, "A case value" );
 				all_constant = all_constant and is_constant_integer( *v->first );
 				if( v->last ) {
-					fail_if( not is_numeric( t ), "A CASE range needs numbers" );
-					require_convertible( check_expr( *v->last, t ), t, "A CASE value" );
+					fail_if( not is_numeric( t ), "A case range needs numbers" );
+					require_convertible( check_expr( *v->last, t ), t, "A case value" );
 					all_constant = all_constant and is_constant_integer( *v->last );
 				}
 			}
@@ -989,7 +989,7 @@ namespace daw::basically::check::detail {
 						return f;
 					}
 				}
-				fail( std::format( "CLASS {} has no {}", name, wanted ) );
+				fail( std::format( "class {} has no {}", name, wanted ) );
 			};
 			fe.size_function = method( "__foreach_size" );
 			fe.has_function = method( "__foreach_has" );
@@ -998,8 +998,8 @@ namespace daw::basically::check::detail {
 			return;
 		}
 		auto const needs = std::format(
-		  "FOREACH over CLASS {} needs FUNCTION size( ) AS "
-		  "Int64 and OPERATOR []( index AS Int64 )",
+		  "foreach over class {} needs function size( ) as "
+		  "Int64 and operator []( index as Int64 )",
 		  name );
 		fail_if( not has_method( ci, "size" ), needs );
 		fe.size_function = resolve_method( ci, "size", { } );
@@ -1021,14 +1021,14 @@ namespace daw::basically::check::detail {
 		}
 		fail_if( not getter, needs );
 		check_access(
-		  getter->access, ci, std::format( "OPERATOR [] of {}", name ) );
+		  getter->access, ci, std::format( "operator [] of {}", name ) );
 		if( getter->is_generic( ) ) {
 			getter = instantiate( *getter, { int64 } );
 		} else {
 			ensure_checked( *getter );
 		}
 		fail_if( not getter->checked_result_type,
-		         std::format( "OPERATOR [] of CLASS {} needs a result", name ) );
+		         std::format( "operator [] of class {} needs a result", name ) );
 		fe.getter = getter;
 		fe.element_type = getter->checked_result_type;
 		fe.setter = find_setter( ci, *getter );
@@ -1046,19 +1046,19 @@ namespace daw::basically::check::detail {
 				if( apply_implicit_conversion( v.rhs, t, false ) ) {
 					r = v.rhs->checked_type;
 				}
-				require_convertible( r, t, std::format( "VAR {}", name ) );
+				require_convertible( r, t, std::format( "var {}", name ) );
 			} else {
-				fail_if( not r, std::format( "VAR {} needs a value", name ) );
+				fail_if( not r, std::format( "var {} needs a value", name ) );
 				t = r;
 			}
 		}
-		fail_if( not t, std::format( "VAR {} needs a type or a value", name ) );
+		fail_if( not t, std::format( "var {} needs a type or a value", name ) );
 		if( auto *ci = class_of( prog.types.in_place( t ) ); ci ) {
 			ensure_members( *ci );
 			fail_if(
 			  not v.rhs and not ci->has_default_constructor,
-			  std::format( "VAR {} needs a value, as CLASS {} has no constructor "
-			               "that takes no arguments",
+			  std::format( "var {} needs a value, as class {} has no constructor "
+				             "that takes no arguments",
 			               name,
 			               ci->decl->name ) );
 			ensure_lifetime( *ci, not v.rhs );
@@ -1131,7 +1131,7 @@ namespace daw::basically::check::detail {
 		auto seen = std::set<TypePtr>( );
 		bool catches_all = false;
 		for( auto &c : t.catches ) {
-			fail_if( catches_all, "A CATCH that catches anything must be the last" );
+			fail_if( catches_all, "A catch that catches anything must be the last" );
 			auto ct = TypePtr( nullptr );
 			if( c->type ) {
 				allow_any = true;
@@ -1141,7 +1141,7 @@ namespace daw::basically::check::detail {
 			if( ct and not is_any( ct ) ) {
 				fail_if(
 				  not seen.insert( ct ).second,
-				  std::format( "There are two CATCH blocks for {}", type_name( ct ) ) );
+				  std::format( "There are two catch blocks for {}", type_name( ct ) ) );
 				c->checked_type = ct;
 				c->variable_type = ct;
 			} else {
@@ -1170,7 +1170,7 @@ namespace daw::basically::check::detail {
 			}
 			fail_if(
 			  leaves( t.finally_body.get( ), false ),
-			  "A FINALLY cannot RETURN, or BREAK or CONTINUE out of it, as it also "
+			  "A finally cannot return, or break or continue out of it, as it also "
 			  "runs while an error leaves" );
 			// THROW without a value in a FINALLY has no error to throw
 			auto saved = std::exchange( ctx->catches, { } );
@@ -1181,13 +1181,13 @@ namespace daw::basically::check::detail {
 	void checker::check_throw( ASTNodeStatementThrow &t ) {
 		if( not t.value ) {
 			fail_if( ctx->catches.empty( ),
-			         "THROW without a value is only allowed inside a CATCH" );
+			         "throw without a value is only allowed inside a catch" );
 			t.rethrows = ctx->catches.back( );
 			return;
 		}
 		any_allowed = t.value.get( );
 		auto const thrown = check_expr( *t.value, nullptr );
-		fail_if( not thrown, "THROW needs a value" );
+		fail_if( not thrown, "throw needs a value" );
 		fail_if( holds_captures( thrown ),
 		         "A lambda that captures variables cannot be thrown, as it refers "
 		         "to them" );
@@ -1195,7 +1195,7 @@ namespace daw::basically::check::detail {
 			// The original error, with its type, as THROW without a value in
 			// its CATCH
 			t.rethrows = ast::dyn_cast<ASTNodeCatch>( any_variable( *t.value ) );
-			fail_if( not t.rethrows, "Unexpected Any that is not a CATCH variable" );
+			fail_if( not t.rethrows, "Unexpected Any that is not a catch variable" );
 			return;
 		}
 		auto &types = prog.thrown_types;
@@ -1214,11 +1214,11 @@ namespace daw::basically::check::detail {
 		  var ? ast::dyn_cast<ASTNodeExpressionIndex>( var->rhs.get( ) ) : nullptr;
 		fail_if( not create or not create->created_element or not id or
 		           id->declaration != var,
-		         "std.optimization.will_write_promise must immediately follow VAR "
+		         "std.optimization.will_write_promise must immediately follow var "
 		         "of the same array made with T[count]" );
 		fail_if(
 		  var->is_readonly,
-		  "std.optimization.will_write_promise cannot be used on a READONLY VAR" );
+		  "std.optimization.will_write_promise cannot be used on a readonly var" );
 		for( auto n : { 1U, 2U } ) {
 			auto const *arg = call.params[n].get( );
 			auto const *method = ast::dyn_cast<ASTNodeExpressionMethodCall>( arg );
@@ -1440,7 +1440,7 @@ namespace daw::basically::check::detail {
 			}
 			auto c = check_expr( *p->condition, boolean );
 			fail_if( c != boolean,
-			         std::format( "An IF condition must be a Boolean, "
+			         std::format( "An if condition must be a Boolean, "
 			                      "not {}{}",
 			                      type_name( c ),
 			                      is_mask( c ) ? ".  std.simd.any and std.simd.all "
@@ -1455,12 +1455,12 @@ namespace daw::basically::check::detail {
 			    is and is->variant_index and not is->binding_name.empty( ) ) {
 				if( is->binding_mutable ) {
 					fail_if( constant_root( *is->expression ),
-					         "A CONST cannot be assigned to" );
+					         "A const cannot be assigned to" );
 					fail_if(
 					  not lvalue_root( *is->expression ),
-					  "A MUTABLE binding in IS requires testing a mutable variable" );
+					  "A mutable binding in is requires testing a mutable variable" );
 					fail_if( through_class_element( *is->expression ),
-					         "A MUTABLE binding cannot be of an element of a class, "
+					         "A mutable binding cannot be of an element of a class, "
 					         "which is a copy" );
 				}
 				p->keeps_copy = through_class_element( *is->expression );
@@ -1483,7 +1483,7 @@ namespace daw::basically::check::detail {
 				// IF e IS T, where e is an Any: e has type T in the true branch
 				auto const *id =
 				  ast::dyn_cast<ASTNodeIdentifier>( is->expression.get( ) );
-				fail_if( not id, "Unexpected Any that is not a CATCH variable" );
+				fail_if( not id, "Unexpected Any that is not a catch variable" );
 				p->any_variable = is->any_variable;
 				p->narrowed = is->tested;
 				require_unsafe_for( p->narrowed );
@@ -1532,8 +1532,8 @@ namespace daw::basically::check::detail {
 			} else {
 				fail_if( not t or not is_array( t ),
 				         std::format(
-				           "FOREACH needs an array, or a CLASS with FUNCTION size( ) "
-				           "AS Int64 and OPERATOR []( index AS Int64 ), not a {}",
+				           "foreach needs an array, or a class with function size( ) "
+				           "as Int64 and operator []( index as Int64 ), not a {}",
 				           type_name( t ) ) );
 				// Every element, with the last index changing fastest
 				p->element_type = prog.types.element_of( t );
@@ -1584,7 +1584,7 @@ namespace daw::basically::check::detail {
 			fail_if( not ctx and ( generic_aliases.contains( name ) or
 			                       generic_classes.contains( name ) or
 			                       find_type( name, 0 ) != nullptr ),
-			         std::format( "ALIAS {}: {} is already a type", name, name ) );
+			         std::format( "alias {}: {} is already a type", name, name ) );
 			auto const *named =
 			  ast::dyn_cast<ASTNodeExpressionTypeName>( p->aliased_to.get( ) );
 			if( named and named->rank == 0 and not named->element and
@@ -1616,9 +1616,9 @@ namespace daw::basically::check::detail {
 			auto const declared = p->type ? resolve_type( *p->type ) : nullptr;
 			auto t = check_expr( *p->value, declared );
 			const_owner = std::move( saved_owner );
-			fail_if( not t, std::format( "CONST {} needs a value", p->name ) );
+			fail_if( not t, std::format( "const {} needs a value", p->name ) );
 			if( declared and t != declared ) {
-				require_convertible( t, declared, std::format( "CONST {}", p->name ) );
+				require_convertible( t, declared, std::format( "const {}", p->name ) );
 				(void)apply_implicit_conversion( p->value, declared, false );
 				t = declared;
 			}
@@ -1653,7 +1653,7 @@ namespace daw::basically::check::detail {
 				// Worked out when its value is needed, or with the others at the
 				// end.  What stops it is an error now
 				(void)evaluable(
-				  *p->value, t, std::format( "CONST {}", p->name ), false );
+				  *p->value, t, std::format( "const {}", p->name ), false );
 				add_pending_constant( pending_constant{
 				  p, t, ctx ? ctx->function : nullptr, impl::error_location } );
 				if( is_array( t ) ) {
@@ -1698,9 +1698,9 @@ namespace daw::basically::check::detail {
 			return;
 		}
 		auto &m = *mains.front( );
-		fail_if( static_cast<bool>( m.where ), "Main cannot have a WHERE" );
+		fail_if( static_cast<bool>( m.where ), "Main cannot have a where" );
 		fail_if( m.is_macro,
-		         "Main cannot be a MACRO, as it is where the program starts" );
+		         "Main cannot be a macro, as it is where the program starts" );
 		auto const string_arr = prog.types.get( "std.String", 1 );
 		auto const cstring_arr = find_type( "std.CString", 1 );
 		auto const int32 = prog.types.get( "Int32" );
@@ -1716,7 +1716,7 @@ namespace daw::basically::check::detail {
 		  ( m.checked_result_type and
 		    implicitly_convertible( m.checked_result_type, int32 ) );
 		fail_if( not params_ok or not result_ok,
-		         "Main must be FUNCTION Main( ) or FUNCTION Main( args AS String[] "
+		         "Main must be function Main( ) or function Main( args as String[] "
 		         "/ std.CString[] ), "
 		         "returning nothing or a type implicitly convertible to Int32" );
 		if( takes_cstrings ) {
@@ -1730,7 +1730,7 @@ namespace daw::basically::check::detail {
 		auto unsupported = [&]( bool condition, std::string_view what ) {
 			fail_if( condition,
 			         std::format(
-			           "DECLARE FUNCTION {}: {} not supported yet", d.name, what ) );
+			           "declare function {}: {} not supported yet", d.name, what ) );
 		};
 		auto is_named = []( auto const &type, std::string_view name ) {
 			return type and type->identifier == name;
@@ -1739,19 +1739,19 @@ namespace daw::basically::check::detail {
 		fail_if(
 		  c_string_result and not d.result_length.empty( ),
 		         std::format(
-		           "DECLARE FUNCTION {}: a std.CString result ends at its 0, so it "
-		           "has no LENGTH",
-		               d.name ) );
+		           "declare function {}: a std.CString result ends at its 0, so it "
+		           "has no length",
+		           d.name ) );
 		fail_if(
 		  d.result_type and d.result_type->rank > 0 and d.result_length.empty( ),
-		  std::format( "DECLARE FUNCTION {}: an array result needs LENGTH and the "
-		               "parameter that has its number of elements",
+		  std::format( "declare function {}: an array result needs length and the "
+			             "parameter that has its number of elements",
 		               d.name ) );
 		fail_if( ( not d.result_type or d.result_type->rank == 0 ) and
 		           not c_string_result and
 		           ( not d.result_length.empty( ) or not d.free_function.empty( ) ),
 		         std::format(
-		           "DECLARE FUNCTION {}: LENGTH and FREE only apply to an array "
+		           "declare function {}: length and free only apply to an array "
 		           "or std.CString result",
 		           d.name ) );
 		auto check_type = [&]( auto const &type ) {
@@ -1765,26 +1765,26 @@ namespace daw::basically::check::detail {
 			             "arrays of std.CString are" );
 			fail_if( c_string and p->is_mutable and p->capacity_param.empty( ),
 			         std::format(
-			    "DECLARE FUNCTION {}: the MUTABLE std.CString {} needs CAPACITY "
+			    "declare function {}: the mutable std.CString {} needs capacity "
 			    "and the parameter with the number of units C can write",
 			           d.name,
 			           p->name ) );
 			fail_if(
 			  not p->capacity_param.empty( ) and not( c_string and p->is_mutable ),
-			  std::format( "DECLARE FUNCTION {}: CAPACITY only applies to a MUTABLE "
+			  std::format( "declare function {}: capacity only applies to a mutable "
 				             "std.CString, not {}",
 				             d.name,
 			               p->name ) );
 			fail_if( not p->length_param.empty( ) and c_string and p->is_mutable,
 			         std::format(
-			    "DECLARE FUNCTION {}: the MUTABLE std.CString {} has a CAPACITY, "
-			    "not a LENGTH",
-			           d.name,
+			    "declare function {}: the mutable std.CString {} has a capacity, "
+			    "not a length",
+			    d.name,
 			           p->name ) );
 			fail_if( not p->length_param.empty( ) and not c_string and
 			           ( not p->type or p->type->rank == 0 ),
 			         std::format(
-			    "DECLARE FUNCTION {}: LENGTH applies to an array or std.CString, "
+			    "declare function {}: length applies to an array or std.CString, "
 			    "not {}",
 			           d.name,
 			           p->name ) );
@@ -1809,7 +1809,7 @@ namespace daw::basically::check::detail {
 			if( not p->length_param.empty( ) ) {
 				fail_if( lengths.contains( p->length_param ),
 				         std::format(
-				           "DECLARE FUNCTION {}: {} is the LENGTH of two parameters",
+				           "declare function {}: {} is the length of two parameters",
 				           d.name,
 				           p->length_param ) );
 				lengths[p->length_param] = p->name;
@@ -1823,9 +1823,9 @@ namespace daw::basically::check::detail {
 			if( auto it = lengths.find( p->name ); it != lengths.end( ) ) {
 				fail_if(
 				  p->is_mutable,
-				  std::format( "DECLARE FUNCTION {}: the LENGTH parameter {} cannot be "
-				               "MUTABLE",
-				               d.name,
+				  std::format( "declare function {}: the length parameter {} cannot be "
+					             "mutable",
+					             d.name,
 				               p->name ) );
 				extra.lengths.push_back(
 				  { position, p->name, it->second, clone_node( p->type ) } );
@@ -1843,7 +1843,7 @@ namespace daw::basically::check::detail {
 				fail_if(
 				  not is_lib or p->is_mutable or p->by_value or p->default_value,
 				  std::format(
-				    "DECLARE FUNCTION {}: CFUNCTION is a read-only parameter of a LIB "
+				    "declare function {}: cfunction is a read-only parameter of a lib "
 				    "function with no default value, not {}",
 				    d.name,
 				    p->name ) );
@@ -1854,8 +1854,8 @@ namespace daw::basically::check::detail {
 			fail_if( p->by_value and ( not is_lib or p->is_mutable or not p->type or
 			                           p->type->rank > 0 ),
 			         std::format(
-			           "DECLARE FUNCTION {}: BYVALUE applies to a read-only class "
-			           "parameter of a LIB function, not {}",
+			           "declare function {}: byvalue applies to a read-only class "
+			           "parameter of a lib function, not {}",
 			           d.name,
 			           p->name ) );
 			if( is_lib and param->type->identifier == "std.CString" ) {
@@ -1867,7 +1867,7 @@ namespace daw::basically::check::detail {
 		}
 		fail_if( not lengths.empty( ),
 		         std::format(
-		           "DECLARE FUNCTION {}: there is no parameter {} to be the LENGTH "
+		           "declare function {}: there is no parameter {} to be the length "
 		           "of {}",
 		           d.name,
 		           lengths.empty( ) ? "" : lengths.begin( )->first,

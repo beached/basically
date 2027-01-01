@@ -63,7 +63,7 @@ namespace std.json
 		var units = std.as_bytes( text )
 		var count = units.size( )
 		if count % 4 <> 0 then
-			return False
+			return false
 		endif
 		var padding = 0
 		while padding < 2 and padding < count
@@ -81,7 +81,7 @@ namespace std.json
 				if n + i < count - padding then
 					value = __base64_value( ( units[n + i] as UInt8 ) as Int64 )
 					if value < 0 then
-						return False
+						return false
 					endif
 				endif
 				group = group * 64 + value
@@ -92,11 +92,11 @@ namespace std.json
 					bytes[at] = ( ( group / shift % 256 ) as UInt8 ) as Byte
 					at = at + 1
 				elseif group / shift % 256 <> 0 then
-					return False
+					return false
 				endif
 				shift = shift / 256
 			next
 		next
-		return True
+		return true
 	endfunction
 endnamespace

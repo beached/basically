@@ -1,4 +1,4 @@
-' EXPECT: error A CONST cannot be assigned to
+' EXPECT: error A const cannot be assigned to
 variant V
 	Text as String
 	Number as Int64

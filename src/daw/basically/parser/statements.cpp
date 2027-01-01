@@ -60,9 +60,9 @@ namespace daw::basically::parser::detail {
 	parse_statement_var( lexer_range &lex_parts, parser_state &state ) {
 		auto const token = lex_parts[0];
 		auto ident = daw::make_unique<ast::ASTNodeIdentifier>(
-		  expect_identifier( lex_parts, "Expected identifier after VAR" ) );
+		  expect_identifier( lex_parts, "Expected identifier after var" ) );
 		daw_fail_if( ident->identifier_name == "_",
-		             "VAR cannot declare _.  Write _ = value to ignore a value" );
+		             "var cannot declare _.  Write _ = value to ignore a value" );
 		// From the next statement on, but its own value can use what it hides
 		auto const name = ident->identifier_name;
 		ast::ASTNodeStatementVarPtr result;
@@ -73,7 +73,7 @@ namespace daw::basically::parser::detail {
 			result->is_pack = is_pack;
 			result->alignment = parse_alignment( lex_parts, state );
 		} else {
-			expect( lex_parts, LexTypes::Equal, "Expected = or AS in VAR statement" );
+			expect( lex_parts, LexTypes::Equal, "Expected = or as in var statement" );
 			result = daw::make_unique<ast::ASTNodeStatementVar>(
 			  std::move( ident ),
 			  parse_expression<LexTypes::EndOfLine, LexTypes::EndOfFile>( lex_parts,
@@ -87,9 +87,9 @@ namespace daw::basically::parser::detail {
 	[[nodiscard]] ast::ASTNodeStatementConstPtr
 	parse_statement_const( lexer_range &lex_parts, parser_state &state ) {
 		auto name =
-		  expect_identifier( lex_parts, "Expected identifier after CONST" );
+		  expect_identifier( lex_parts, "Expected identifier after const" );
 		auto alignment = parse_alignment( lex_parts, state );
-		expect( lex_parts, LexTypes::Equal, "Expected = in CONST statement" );
+		expect( lex_parts, LexTypes::Equal, "Expected = in const statement" );
 		auto value = parse_expression<LexTypes::EndOfLine, LexTypes::EndOfFile>(
 		  lex_parts, state );
 		expect_end_of_statement( lex_parts );
@@ -105,14 +105,14 @@ namespace daw::basically::parser::detail {
 	parse_statement_alias( lexer_range &lex_parts, parser_state &state,
 	                       bool can_be_generic ) {
 		auto name = daw::make_unique<ast::ASTNodeExpressionTypeName>(
-		  expect_identifier( lex_parts, "Expected identifier after ALIAS" ) );
+		  expect_identifier( lex_parts, "Expected identifier after alias" ) );
 		auto number_params = std::vector<std::string>( );
 		auto type_params = parse_type_names( lex_parts, state, number_params );
 		daw_fail_if( not type_params.empty( ) and not can_be_generic,
-		             std::format( "ALIAS {}: only one at the top level or in a "
-		                          "NAMESPACE can have ( of ... )",
+		             std::format( "alias {}: only one at the top level or in a "
+		                          "namespace can have ( of ... )",
 		                          name->identifier ) );
-		expect( lex_parts, LexTypes::Equal, "Expected = in ALIAS statement" );
+		expect( lex_parts, LexTypes::Equal, "Expected = in alias statement" );
 		// Each name in ( of ... ) has to be used, or it could never be worked out
 		// from a type made with the ALIAS
 		for( auto const &param : type_params ) {
@@ -127,8 +127,8 @@ namespace daw::basically::parser::detail {
 			}
 			daw_fail_if(
 			  not used,
-			  std::format( "ALIAS {}: {} is not used in what it stands for",
-			               name->identifier,
+			  std::format( "alias {}: {} is not used in what it stands for",
+				             name->identifier,
 			               param ) );
 		}
 		auto aliased_to = parse_type( lex_parts, state );
@@ -151,8 +151,8 @@ namespace daw::basically::parser::detail {
 	[[nodiscard]] ast::ASTNodePtr parse_statement_if( lexer_range &lex_parts,
 	                                                  parser_state &state ) {
 		auto condition = parse_expression<LexTypes::Then>( lex_parts, state );
-		expect( lex_parts, LexTypes::Then, "Expected THEN in IF statement" );
-		expect( lex_parts, LexTypes::EndOfLine, "Expected end of line after THEN" );
+		expect( lex_parts, LexTypes::Then, "Expected then in if statement" );
+		expect( lex_parts, LexTypes::EndOfLine, "Expected end of line after then" );
 		auto block_true =
 		  parse_block<LexTypes::Else, LexTypes::ElseIf, LexTypes::EndIf>( lex_parts,
 		                                                                  state );
@@ -166,11 +166,11 @@ namespace daw::basically::parser::detail {
 			// The nested IF consumes the ENDIF
 			block_false->append( parse_statement_if( lex_parts, state ) );
 		} else {
-			expect( lex_parts, LexTypes::Else, "Expected ELSE" );
+			expect( lex_parts, LexTypes::Else, "Expected else" );
 			expect(
-			  lex_parts, LexTypes::EndOfLine, "Expected end of line after ELSE" );
+			  lex_parts, LexTypes::EndOfLine, "Expected end of line after else" );
 			block_false = parse_block<LexTypes::EndIf>( lex_parts, state );
-			expect( lex_parts, LexTypes::EndIf, "Expected ENDIF" );
+			expect( lex_parts, LexTypes::EndIf, "Expected endif" );
 			expect_end_of_statement( lex_parts );
 		}
 		return daw::make_unique<ast::ASTNodeStatementIfElseEndIf>(
@@ -187,8 +187,8 @@ namespace daw::basically::parser::detail {
 		// So that a word that ends another block says that endwhen is missing
 		state.open_blocks.emplace_back( "endwhen", start );
 		while( lex_parts[0].type != LexTypes::Else and
-		       not is_word( lex_parts[0], "ENDWHEN" ) and
-		       not is_when_start( lex_parts, "ELSEWHEN" ) ) {
+		       not is_word( lex_parts[0], "endwhen" ) and
+		       not is_when_start( lex_parts, "elsewhen" ) ) {
 			if( lex_parts[0].type == LexTypes::EndOfFile ) {
 				auto error = impl::compile_error(
 				  "This block is not ended: the file ends before its endwhen",
@@ -214,11 +214,11 @@ namespace daw::basically::parser::detail {
 	                                                    parser_state &state ) {
 		auto const start = state.statement_line;
 		auto condition = parse_expression<LexTypes::Then>( lex_parts, state );
-		expect( lex_parts, LexTypes::Then, "Expected THEN in WHEN statement" );
-		expect( lex_parts, LexTypes::EndOfLine, "Expected end of line after THEN" );
+		expect( lex_parts, LexTypes::Then, "Expected then in when statement" );
+		expect( lex_parts, LexTypes::EndOfLine, "Expected end of line after then" );
 		auto block_true = parse_when_branch( lex_parts, state, start );
 		auto block_false = ast::ASTNodeBlockPtr( );
-		if( is_word( lex_parts[0], "ELSEWHEN" ) ) {
+		if( is_word( lex_parts[0], "elsewhen" ) ) {
 			auto const line = lex_parts[0].line;
 			lex_parts.remove_prefix( );
 			state.statement_line = line;
@@ -231,10 +231,10 @@ namespace daw::basically::parser::detail {
 		} else {
 			if( accept( lex_parts, LexTypes::Else ) ) {
 				expect(
-				  lex_parts, LexTypes::EndOfLine, "Expected end of line after ELSE" );
+				  lex_parts, LexTypes::EndOfLine, "Expected end of line after else" );
 				block_false = parse_when_branch( lex_parts, state, start );
 			}
-			daw_fail_if( not is_word( lex_parts[0], "ENDWHEN" ), "Expected ENDWHEN" );
+			daw_fail_if( not is_word( lex_parts[0], "endwhen" ), "Expected endwhen" );
 			lex_parts.remove_prefix( );
 			expect_end_of_statement( lex_parts );
 		}
@@ -302,17 +302,17 @@ namespace daw::basically::parser::detail {
 
 		bool const counter_is_readonly = accept( lex_parts, LexTypes::ReadOnly );
 		auto counter_text = std::string(
-		  expect_identifier( lex_parts, "Expected counter name after FOR" ) );
+		  expect_identifier( lex_parts, "Expected counter name after for" ) );
 		if( counter_text == "_" ) {
 			// The loop itself uses its counter, under a name nothing else can
 			counter_text = state.ignored_name( );
 		}
 		auto const counter_name =
 		  daw::string_view( counter_text.data( ), counter_text.size( ) );
-		expect( lex_parts, LexTypes::Equal, "Expected = after FOR loop counter" );
+		expect( lex_parts, LexTypes::Equal, "Expected = after for loop counter" );
 		auto first_expr = parse_expression<LexTypes::To>( lex_parts, state );
 		state.add_local( std::string( counter_name ) );
-		expect( lex_parts, LexTypes::To, "Expected TO in FOR loop" );
+		expect( lex_parts, LexTypes::To, "Expected to in for loop" );
 		bool const last_is_const = accept( lex_parts, LexTypes::Const );
 		// Without CONST, last and step are each used twice.  The second use is
 		// parsed again from the same tokens, up to and including the token that
@@ -338,7 +338,7 @@ namespace daw::basically::parser::detail {
 		}( );
 		expect( lex_parts,
 		        LexTypes::EndOfLine,
-		        "Expected end of line at end of FOR statement" );
+		        "Expected end of line at end of for statement" );
 
 		auto scope = daw::make_unique<ast::ASTNodeBlock>( );
 		auto counter = [&] {
@@ -400,7 +400,7 @@ namespace daw::basically::parser::detail {
 		};
 
 		auto loop_body = parse_loop_body<LexTypes::Next>( lex_parts, state );
-		expect( lex_parts, LexTypes::Next, "Expected NEXT at end of FOR loop" );
+		expect( lex_parts, LexTypes::Next, "Expected next at end of for loop" );
 		expect_end_of_statement( lex_parts );
 
 		auto step_body = daw::make_unique<ast::ASTNodeBlock>( );
@@ -438,16 +438,16 @@ namespace daw::basically::parser::detail {
 		bool const is_readonly = accept( lex_parts, LexTypes::ReadOnly );
 		auto const token = lex_parts[0];
 		auto const element = std::string(
-		  expect_identifier( lex_parts, "Expected element name after FOREACH" ) );
-		expect( lex_parts, LexTypes::In, "Expected IN in FOREACH loop" );
+		  expect_identifier( lex_parts, "Expected element name after foreach" ) );
+		expect( lex_parts, LexTypes::In, "Expected in in foreach loop" );
 		auto group = parse_expression<LexTypes::EndOfLine>( lex_parts, state );
 		state.add_local( element );
 		note_local( state, element, token, lex_parts, false );
 		expect( lex_parts,
 		        LexTypes::EndOfLine,
-		        "Expected end of line at end of FOREACH statement" );
+		        "Expected end of line at end of foreach statement" );
 		auto loop_body = parse_loop_body<LexTypes::Next>( lex_parts, state );
-		expect( lex_parts, LexTypes::Next, "Expected NEXT at end of FOREACH loop" );
+		expect( lex_parts, LexTypes::Next, "Expected next at end of foreach loop" );
 		expect_end_of_statement( lex_parts );
 		auto result = daw::make_unique<ast::ASTNodeStatementLoopForEach>(
 		  element, std::move( group ), std::move( loop_body ) );
@@ -462,13 +462,13 @@ namespace daw::basically::parser::detail {
 		auto condition = parse_expression<LexTypes::EndOfLine>( lex_parts, state );
 		expect( lex_parts,
 		        LexTypes::EndOfLine,
-		        "Expected end of line after WHILE condition" );
+		        "Expected end of line after while condition" );
 		auto loop_body = daw::make_unique<ast::ASTNodeBlock>( );
 		loop_body->append(
 		  make_break_if( negate_expression( std::move( condition ), state ) ) );
 		loop_body = parse_loop_body<LexTypes::WEnd>(
 		  lex_parts, state, std::move( loop_body ) );
-		expect( lex_parts, LexTypes::WEnd, "Expected WEND at end of WHILE loop" );
+		expect( lex_parts, LexTypes::WEnd, "Expected wend at end of while loop" );
 		expect_end_of_statement( lex_parts );
 		return daw::make_unique<ast::ASTNodeStatementLoopLoopEndLoop>(
 		  std::move( loop_body ) );
@@ -480,10 +480,10 @@ namespace daw::basically::parser::detail {
 	                                   parser_state &state ) {
 		expect( lex_parts,
 		        LexTypes::EndOfLine,
-		        "Unexpected text after REPEAT statement" );
+		        "Unexpected text after repeat statement" );
 		auto loop_body = parse_loop_body<LexTypes::Until>( lex_parts, state );
 		expect(
-		  lex_parts, LexTypes::Until, "Expected UNTIL at end of REPEAT loop" );
+		  lex_parts, LexTypes::Until, "Expected until at end of repeat loop" );
 		auto exit_condition =
 		  parse_expression<LexTypes::EndOfLine, LexTypes::EndOfFile>( lex_parts,
 		                                                              state );
@@ -496,9 +496,9 @@ namespace daw::basically::parser::detail {
 	[[nodiscard]] ast::ASTNodePtr parse_statement_loop( lexer_range &lex_parts,
 	                                                    parser_state &state ) {
 		expect(
-		  lex_parts, LexTypes::EndOfLine, "Unexpected text after LOOP statement" );
+		  lex_parts, LexTypes::EndOfLine, "Unexpected text after loop statement" );
 		auto loop_body = parse_loop_body<LexTypes::EndLoop>( lex_parts, state );
-		expect( lex_parts, LexTypes::EndLoop, "Expected ENDLOOP at end of LOOP" );
+		expect( lex_parts, LexTypes::EndLoop, "Expected endloop at end of loop" );
 		expect_end_of_statement( lex_parts );
 		return daw::make_unique<ast::ASTNodeStatementLoopLoopEndLoop>(
 		  std::move( loop_body ) );
@@ -527,7 +527,7 @@ namespace daw::basically::parser::detail {
 		}( );
 		expect( lex_parts,
 		        LexTypes::EndOfLine,
-		        "Expected end of line after SWITCH expression" );
+		        "Expected end of line after switch expression" );
 		while( not accept( lex_parts, LexTypes::EndSwitch ) ) {
 			if( accept( lex_parts, LexTypes::EndOfLine ) ) {
 				continue;
@@ -575,7 +575,7 @@ namespace daw::basically::parser::detail {
 						binding_mutable = true;
 						expect( lex_parts,
 						        LexTypes::RightBracket,
-						        "Expected ) after binding in CASE" );
+						        "Expected ) after binding in case" );
 					} else {
 						first = parse_expression<LexTypes::Comma,
 						                         LexTypes::To,
@@ -596,13 +596,13 @@ namespace daw::basically::parser::detail {
 				}
 				expect( lex_parts,
 				        LexTypes::EndOfLine,
-				        "Expected end of line after CASE values" );
+				        "Expected end of line after case values" );
 				auto body =
 				  parse_block<LexTypes::Case, LexTypes::Default, LexTypes::EndSwitch>(
 				    lex_parts, state );
 				daw_fail_if( body->body.empty( ),
-				             "An empty CASE is not allowed.  There is no fallthrough; "
-				             "list the values together in one CASE" );
+				             "An empty case is not allowed.  There is no fallthrough; "
+				             "list the values together in one case" );
 				auto sw_case = daw::make_unique<ast::ASTNodeSwitchCase>(
 				  std::move( values ), std::move( body ) );
 				sw_case->binding_name = std::move( binding_name );
@@ -612,16 +612,16 @@ namespace daw::basically::parser::detail {
 			}
 			if( accept( lex_parts, LexTypes::Default ) ) {
 				daw_fail_if( static_cast<bool>( result->default_body ),
-				             "A SWITCH can only have one DEFAULT" );
+				             "A switch can only have one default" );
 				expect( lex_parts,
 				        LexTypes::EndOfLine,
-				        "Expected end of line after DEFAULT" );
+				        "Expected end of line after default" );
 				result->default_body =
 				  parse_block<LexTypes::Case, LexTypes::Default, LexTypes::EndSwitch>(
 				    lex_parts, state );
 				continue;
 			}
-			impl::do_error( "Expected CASE, DEFAULT or ENDSWITCH" );
+			impl::do_error( "Expected case, default or endswitch" );
 		}
 		expect_end_of_statement( lex_parts );
 		return result;
@@ -629,7 +629,7 @@ namespace daw::basically::parser::detail {
 	/// TRY ... CATCH ... FINALLY ... ENDTRY.  TRY has been consumed
 	[[nodiscard]] ast::ASTNodePtr parse_statement_try( lexer_range &lex_parts,
 	                                                   parser_state &state ) {
-		expect( lex_parts, LexTypes::EndOfLine, "Expected end of line after TRY" );
+		expect( lex_parts, LexTypes::EndOfLine, "Expected end of line after try" );
 		auto result = daw::make_unique<ast::ASTNodeStatementTry>(
 		  parse_block<LexTypes::Catch, LexTypes::Finally, LexTypes::EndTry>(
 		    lex_parts, state ) );
@@ -640,17 +640,17 @@ namespace daw::basically::parser::detail {
 			if( accept( lex_parts, LexTypes::LeftBracket ) ) {
 				auto const token = lex_parts[0];
 				c->variable =
-				  expect_identifier( lex_parts, "Expected error variable in CATCH" );
+				  expect_identifier( lex_parts, "Expected error variable in catch" );
 				state.add_local( std::string( c->variable ) );
 				note_local(
 				  state, std::string( c->variable ), token, lex_parts, false );
 				if( accept( lex_parts, LexTypes::As ) ) {
 					c->type = parse_type( lex_parts, state );
 				}
-				expect( lex_parts, LexTypes::RightBracket, "Expected ) in CATCH" );
+				expect( lex_parts, LexTypes::RightBracket, "Expected ) in catch" );
 			}
 			expect(
-			  lex_parts, LexTypes::EndOfLine, "Expected end of line after CATCH" );
+			  lex_parts, LexTypes::EndOfLine, "Expected end of line after catch" );
 			++state.catch_depth;
 			c->body =
 			  parse_block<LexTypes::Catch, LexTypes::Finally, LexTypes::EndTry>(
@@ -660,12 +660,12 @@ namespace daw::basically::parser::detail {
 		}
 		if( accept( lex_parts, LexTypes::Finally ) ) {
 			expect(
-			  lex_parts, LexTypes::EndOfLine, "Expected end of line after FINALLY" );
+			  lex_parts, LexTypes::EndOfLine, "Expected end of line after finally" );
 			result->finally_body = parse_block<LexTypes::EndTry>( lex_parts, state );
 		}
 		daw_fail_if( result->catches.empty( ) and not result->finally_body,
-		             "A TRY needs a CATCH or a FINALLY" );
-		expect( lex_parts, LexTypes::EndTry, "Expected ENDTRY" );
+		             "A try needs a catch or a finally" );
+		expect( lex_parts, LexTypes::EndTry, "Expected endtry" );
 		expect_end_of_statement( lex_parts );
 		return result;
 	}
@@ -675,7 +675,7 @@ namespace daw::basically::parser::detail {
 		if( lex_parts[0].type == LexTypes::EndOfLine or
 		    lex_parts[0].type == LexTypes::EndOfFile ) {
 			daw_fail_if( state.catch_depth == 0,
-			             "THROW without a value is only allowed inside a CATCH" );
+			             "throw without a value is only allowed inside a catch" );
 			expect_end_of_statement( lex_parts );
 			return daw::make_unique<ast::ASTNodeStatementThrow>( nullptr );
 		}
@@ -702,7 +702,7 @@ namespace daw::basically::parser::detail {
 	parse_statement_tail_return( lexer_range &lex_parts, parser_state &state ) {
 		daw_fail_if( lex_parts[0].type == LexTypes::EndOfLine or
 		               lex_parts[0].type == LexTypes::EndOfFile,
-		             "TAIL_RETURN needs a call expression" );
+		             "tail_return needs a call expression" );
 		auto value = parse_expression<LexTypes::EndOfLine, LexTypes::EndOfFile>(
 		  lex_parts, state );
 		expect_end_of_statement( lex_parts );
@@ -753,7 +753,7 @@ namespace daw::basically::parser::detail {
 		lex_parts.remove_prefix( );
 		auto const raw = is_raw_string( lex_parts[0] );
 		auto const text =
-		  expect_string( lex_parts, "Expected the assembly after ASM" );
+		  expect_string( lex_parts, "Expected the assembly after asm" );
 		auto const name = std::format( "__asm.{}", state.asm_count++ );
 		auto declare = daw::make_unique<ast::ASTNodeStatementDeclare>(
 		  name, ast::DeclareSource::Intrinsic, "asm" );
@@ -773,7 +773,7 @@ namespace daw::basically::parser::detail {
 					continue;
 				default:
 					impl::do_error( std::format(
-					  "ASM text knows the escapes \\n, \\t, \\\" and \\\\, not "
+					  "asm text knows the escapes \\n, \\t, \\\" and \\\\, not "
 					  "\\{}",
 					  text[n] ) );
 				}
@@ -787,20 +787,20 @@ namespace daw::basically::parser::detail {
 		bool seen_inputs = false;
 		while( not lex_parts.empty( ) and
 		       lex_parts[0].type == LexTypes::Identifier ) {
-			if( is_word( lex_parts[0], "OUTPUTS" ) ) {
+			if( is_word( lex_parts[0], "outputs" ) ) {
 				daw_fail_if( not outputs.empty( ) or seen_inputs or
 				               not clobbers.empty( ),
-				             "OUTPUTS comes first in an ASM statement, once" );
+				             "outputs comes first in an asm statement, once" );
 				lex_parts.remove_prefix( );
-				expect( lex_parts, LexTypes::LeftBracket, "Expected ( after OUTPUTS" );
+				expect( lex_parts, LexTypes::LeftBracket, "Expected ( after outputs" );
 				while( true ) {
 					auto const variable = expect_identifier(
-					  lex_parts, "Expected the variable of an ASM output" );
+					  lex_parts, "Expected the variable of an asm output" );
 					expect( lex_parts,
 					        LexTypes::Equal,
-					        "Expected = after the variable of an ASM output" );
+					        "Expected = after the variable of an asm output" );
 					outputs.push_back( expect_string(
-					  lex_parts, "Expected the constraint of an ASM output" ) );
+					  lex_parts, "Expected the constraint of an asm output" ) );
 					auto param = daw::make_unique<ast::ASTNodeDeclareParam>(
 					  std::format( "out{}", outputs.size( ) ) );
 					param->is_mutable = true;
@@ -812,21 +812,21 @@ namespace daw::basically::parser::detail {
 					}
 					expect( lex_parts,
 					        LexTypes::RightBracket,
-					        "Expected , or ) after an ASM output" );
+					        "Expected , or ) after an asm output" );
 					break;
 				}
-			} else if( is_word( lex_parts[0], "INPUTS" ) ) {
+			} else if( is_word( lex_parts[0], "inputs" ) ) {
 				daw_fail_if( seen_inputs or not clobbers.empty( ),
-				             "INPUTS comes after OUTPUTS in an ASM statement, once" );
+				             "inputs comes after outputs in an asm statement, once" );
 				seen_inputs = true;
 				lex_parts.remove_prefix( );
-				expect( lex_parts, LexTypes::LeftBracket, "Expected ( after INPUTS" );
+				expect( lex_parts, LexTypes::LeftBracket, "Expected ( after inputs" );
 				while( true ) {
 					inputs.push_back( expect_string(
-					  lex_parts, "Expected the constraint of an ASM input" ) );
+					  lex_parts, "Expected the constraint of an asm input" ) );
 					expect( lex_parts,
 					        LexTypes::Equal,
-					        "Expected = after the constraint of an ASM input" );
+					        "Expected = after the constraint of an asm input" );
 					call->params.push_back(
 					  parse_expression<LexTypes::Comma, LexTypes::RightBracket>(
 					    lex_parts, state ) );
@@ -837,23 +837,23 @@ namespace daw::basically::parser::detail {
 					}
 					expect( lex_parts,
 					        LexTypes::RightBracket,
-					        "Expected , or ) after an ASM input" );
+					        "Expected , or ) after an asm input" );
 					break;
 				}
-			} else if( is_word( lex_parts[0], "CLOBBERS" ) ) {
+			} else if( is_word( lex_parts[0], "clobbers" ) ) {
 				daw_fail_if( not clobbers.empty( ),
-				             "CLOBBERS comes last in an ASM statement, once" );
+				             "clobbers comes last in an asm statement, once" );
 				lex_parts.remove_prefix( );
-				expect( lex_parts, LexTypes::LeftBracket, "Expected ( after CLOBBERS" );
+				expect( lex_parts, LexTypes::LeftBracket, "Expected ( after clobbers" );
 				while( true ) {
 					clobbers.push_back(
-					  expect_string( lex_parts, "Expected a name in CLOBBERS" ) );
+					  expect_string( lex_parts, "Expected a name in clobbers" ) );
 					if( accept( lex_parts, LexTypes::Comma ) ) {
 						continue;
 					}
 					expect( lex_parts,
 					        LexTypes::RightBracket,
-					        "Expected , or ) after a CLOBBERS name" );
+					        "Expected , or ) after a clobbers name" );
 					break;
 				}
 			} else {
@@ -885,18 +885,18 @@ namespace daw::basically::parser::detail {
 	[[nodiscard]] ast::ASTNodePtr parse_statement( lexer_range &lex_parts,
 	                                               parser_state &state ) {
 		if( lex_parts.size( ) > 1 and lex_parts[0].type == LexTypes::Identifier and
-		    is_word( lex_parts[0], "ASM" ) and
+		    is_word( lex_parts[0], "asm" ) and
 		    lex_parts[1].type == LexTypes::String ) {
 			return parse_statement_asm( lex_parts, state );
 		}
 		if( lex_parts.size( ) > 1 and lex_parts[0].type == LexTypes::Identifier and
-		    is_word( lex_parts[0], "SCOPE" ) and
+		    is_word( lex_parts[0], "scope" ) and
 		    ( lex_parts[1].type == LexTypes::EndOfLine or
 		      lex_parts[1].type == LexTypes::EndOfFile ) ) {
 			lex_parts.remove_prefix( );
 			expect_end_of_statement( lex_parts );
 			auto block = parse_block<LexTypes::EndScope>( lex_parts, state );
-			expect( lex_parts, LexTypes::EndScope, "Expected ENDSCOPE" );
+			expect( lex_parts, LexTypes::EndScope, "Expected endscope" );
 			expect_end_of_statement( lex_parts );
 			return block;
 		}
@@ -904,24 +904,24 @@ namespace daw::basically::parser::detail {
 			lex_parts.remove_prefix( );
 			return parse_statement_when( lex_parts, state );
 		}
-		daw_fail_if( is_when_start( lex_parts, "ELSEWHEN" ),
-		             "ELSEWHEN without a WHEN" );
-		daw_fail_if( is_word( lex_parts[0], "ENDWHEN" ) and
+		daw_fail_if( is_when_start( lex_parts, "elsewhen" ),
+		             "elsewhen without a when" );
+		daw_fail_if( is_word( lex_parts[0], "endwhen" ) and
 		               ( lex_parts[1].type == LexTypes::EndOfLine or
 		                 lex_parts[1].type == LexTypes::EndOfFile ),
-		             "ENDWHEN without a WHEN" );
+		             "endwhen without a when" );
 		switch( lex_parts[0].type ) {
 		case LexTypes::Alias:
 			lex_parts.remove_prefix( );
 			return parse_statement_alias( lex_parts, state );
 		case LexTypes::Break:
 			lex_parts.remove_prefix( );
-			daw_fail_if( state.loop_depth == 0, "BREAK found outside a loop" );
+			daw_fail_if( state.loop_depth == 0, "break found outside a loop" );
 			expect_end_of_statement( lex_parts );
 			return daw::make_unique<ast::ASTNodeStatementBreak>( );
 		case LexTypes::Continue:
 			lex_parts.remove_prefix( );
-			daw_fail_if( state.loop_depth == 0, "CONTINUE found outside a loop" );
+			daw_fail_if( state.loop_depth == 0, "continue found outside a loop" );
 			expect_end_of_statement( lex_parts );
 			return daw::make_unique<ast::ASTNodeStatementContinue>( );
 		case LexTypes::Const:
@@ -940,10 +940,10 @@ namespace daw::basically::parser::detail {
 			lex_parts.remove_prefix( );
 			expect( lex_parts,
 			        LexTypes::Var,
-			        "READONLY only applies to VAR declarations: READONLY VAR" );
+			        "readonly only applies to var declarations: readonly var" );
 			auto result = parse_statement_var( lex_parts, state );
 			daw_fail_if( result->is_pack,
-			             "Only a member of a CLASS can be a pack, AS ...Ts" );
+			             "Only a member of a class can be a pack, as ...Ts" );
 			result->is_readonly = true;
 			expect_end_of_statement( lex_parts );
 			return result;
@@ -952,12 +952,12 @@ namespace daw::basically::parser::detail {
 			lex_parts.remove_prefix( );
 			auto result = parse_statement_var( lex_parts, state );
 			daw_fail_if( result->is_pack,
-			             "Only a member of a CLASS can be a pack, AS ...Ts" );
+			             "Only a member of a class can be a pack, as ...Ts" );
 			expect_end_of_statement( lex_parts );
 			return result;
 		}
 		case LexTypes::Let:
-			impl::do_error( "LET is reserved.  Use VAR to declare a variable" );
+			impl::do_error( "let is reserved.  Use var to declare a variable" );
 		case LexTypes::Loop:
 			lex_parts.remove_prefix( );
 			return parse_statement_loop( lex_parts, state );
@@ -993,7 +993,7 @@ namespace daw::basically::parser::detail {
 		case LexTypes::Enum:
 		case LexTypes::Unsafe:
 			impl::do_error(
-			  "Declarations are only allowed at the top level, or in a CLASS" );
+			  "Declarations are only allowed at the top level, or in a class" );
 		case LexTypes::Else:
 		case LexTypes::ElseIf:
 		case LexTypes::EndClass:

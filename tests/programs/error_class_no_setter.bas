@@ -1,4 +1,4 @@
-' EXPECT: error CLASS Points has no OPERATOR []= taking 1 index and a value, so its elements cannot be assigned
+' EXPECT: error class Points has no operator []= taking 1 index and a value, so its elements cannot be assigned
 class Points
 	var items = Int64[2]
 

@@ -1,7 +1,7 @@
-' EXPECT: error a LAYOUT C class cannot have an Invariant
+' EXPECT: error a layout c class cannot have an invariant
 class Pos layout c
 	private var x = 0i32
-	Invariant( x >= 0 )
+	invariant( x >= 0 )
 endclass
 
 function Main( )

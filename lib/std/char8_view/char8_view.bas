@@ -37,17 +37,17 @@ namespace std
 		endfunction
 
 		operator []( index as Int64 ) as Char8
-			Pre( index >= 0 and index < __count, "Char8View index out of range" )
+			pre( index >= 0 and index < __count, "Char8View index out of range" )
 			return __ViewAt( self, index )
 		endoperator
 
 		function front( ) as Char8
-			Pre( __count > 0, "Char8View is empty" )
+			pre( __count > 0, "Char8View is empty" )
 			return self[0]
 		endfunction
 
 		function back( ) as Char8
-			Pre( __count > 0, "Char8View is empty" )
+			pre( __count > 0, "Char8View is empty" )
 			return self[__count - 1]
 		endfunction
 
@@ -56,7 +56,7 @@ namespace std
 		endfunction
 
 		unsafe function substr( pos as Int64 = 0 ) as std.Char8View
-			Pre( pos >= 0 and pos <= __count, "Char8View substr pos {} out of range for size {}", pos, __count )
+			pre( pos >= 0 and pos <= __count, "Char8View substr pos {} out of range for size {}", pos, __count )
 			var remaining = __count - pos
 			if remaining = 0 then
 				return std.Char8View( )
@@ -65,8 +65,8 @@ namespace std
 		endfunction
 
 		unsafe function substr( pos as Int64, count as Int64 ) as std.Char8View
-			Pre( pos >= 0 and pos <= __count, "Char8View substr pos {} out of range for size {}", pos, __count )
-			Pre( count >= 0, "Char8View substr count is negative" )
+			pre( pos >= 0 and pos <= __count, "Char8View substr pos {} out of range for size {}", pos, __count )
+			pre( count >= 0, "Char8View substr count is negative" )
 			var n = std.math.min( count, __count - pos )
 			if n = 0 then
 				return std.Char8View( )
@@ -75,7 +75,7 @@ namespace std
 		endfunction
 
 		function remove_prefix( n as Int64 = 1 )
-			Pre( n >= 0, "Char8View remove_prefix count is negative" )
+			pre( n >= 0, "Char8View remove_prefix count is negative" )
 			if n >= __count then
 				__count = 0
 			elseif n > 0 then
@@ -84,7 +84,7 @@ namespace std
 		endfunction
 
 		function remove_suffix( n as Int64 = 1 )
-			Pre( n >= 0, "Char8View remove_suffix count is negative" )
+			pre( n >= 0, "Char8View remove_suffix count is negative" )
 			if n >= __count then
 				__count = 0
 			else
@@ -93,7 +93,7 @@ namespace std
 		endfunction
 
 		function resize( new_size as Int64 )
-			Pre( new_size >= 0, "Char8View resize count is negative" )
+			pre( new_size >= 0, "Char8View resize count is negative" )
 			if new_size < __count then
 				__count = new_size
 			endif
@@ -104,7 +104,7 @@ namespace std
 		' --------------------------------------------------------------------
 
 		unsafe function find( c as Char8, pos as Int64 = 0 ) as Optional( of Int64 )
-			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
+			pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			if pos >= __count then
 				return Optional( of Int64 )( )
 			endif
@@ -112,7 +112,7 @@ namespace std
 		endfunction
 
 		unsafe function find( readonly v as std.Char8View, pos as Int64 = 0 ) as Optional( of Int64 )
-			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
+			pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			if pos > __count or v.__count > __count - pos then
 				return Optional( of Int64 )( )
 			endif
@@ -123,7 +123,7 @@ namespace std
 		endfunction
 
 		unsafe function find( readonly text as String, pos as Int64 = 0 ) as Optional( of Int64 )
-			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
+			pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			return find( std.Char8View( text.__FirstUnit( ), text.__UnitCount( ) ), pos )
 		endfunction
 
@@ -176,12 +176,12 @@ namespace std
 		endfunction
 
 		unsafe function find_first_of( c as Char8, pos as Int64 = 0 ) as Optional( of Int64 )
-			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
+			pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			return find( c, pos )
 		endfunction
 
 		unsafe function find_first_of( readonly v as std.Char8View, pos as Int64 = 0 ) as Optional( of Int64 )
-			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
+			pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			if pos >= __count or v.__count = 0 then
 				return Optional( of Int64 )( )
 			endif
@@ -189,12 +189,12 @@ namespace std
 		endfunction
 
 		unsafe function find_first_of( readonly text as String, pos as Int64 = 0 ) as Optional( of Int64 )
-			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
+			pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			return find_first_of( std.Char8View( text.__FirstUnit( ), text.__UnitCount( ) ), pos )
 		endfunction
 
 		function find_first_of_if( of F )( pred as F, pos as Int64 = 0 ) as Optional( of Int64 ) where __tests( F, Char8 )
-			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
+			pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			for i = pos to __count
 				if pred( self[i] ) then
 					return Optional( of Int64 )( i )
@@ -204,7 +204,7 @@ namespace std
 		endfunction
 
 		unsafe function find_first_not_of( c as Char8, pos as Int64 = 0 ) as Optional( of Int64 )
-			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
+			pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			var target = c as UInt8
 			for i = pos to __count
 				if __UnitAt( __target, i ) <> target then
@@ -215,7 +215,7 @@ namespace std
 		endfunction
 
 		unsafe function find_first_not_of( readonly v as std.Char8View, pos as Int64 = 0 ) as Optional( of Int64 )
-			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
+			pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			if pos >= __count then
 				return Optional( of Int64 )( )
 			endif
@@ -231,12 +231,12 @@ namespace std
 		endfunction
 
 		unsafe function find_first_not_of( readonly text as String, pos as Int64 = 0 ) as Optional( of Int64 )
-			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
+			pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			return find_first_not_of( std.Char8View( text.__FirstUnit( ), text.__UnitCount( ) ), pos )
 		endfunction
 
 		function find_first_not_of_if( of F )( pred as F, pos as Int64 = 0 ) as Optional( of Int64 ) where __tests( F, Char8 )
-			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
+			pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			for i = pos to __count
 				if not pred( self[i] ) then
 					return Optional( of Int64 )( i )
@@ -404,22 +404,22 @@ namespace std
 		endfunction
 
 		function all_of( c as Char8, pos as Int64 = 0 ) as Boolean
-			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
+			pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			return not find_first_not_of( c, pos ).has_value( )
 		endfunction
 
 		function all_of( readonly v as std.Char8View, pos as Int64 = 0 ) as Boolean
-			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
+			pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			return not find_first_not_of( v, pos ).has_value( )
 		endfunction
 
 		function all_of( readonly text as String, pos as Int64 = 0 ) as Boolean
-			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
+			pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			return not find_first_not_of( text, pos ).has_value( )
 		endfunction
 
 		function all_of_if( of F )( readonly pred as F, pos as Int64 = 0 ) as Boolean where __tests( F, Char8 )
-			Pre( pos >= 0, "start {} out of range for size {}", pos, __count )
+			pre( pos >= 0, "start {} out of range for size {}", pos, __count )
 			return not find_first_not_of_if( pred, pos ).has_value( )
 		endfunction
 
@@ -428,14 +428,14 @@ namespace std
 		' --------------------------------------------------------------------
 
 		function pop_front( ) as Char8
-			Pre( __count > 0, "Char8View is empty" )
+			pre( __count > 0, "Char8View is empty" )
 			var value = self[0]
 			__ViewAdvance( self, 1 )
 			return value
 		endfunction
 
 		function pop_front( count as Int64 ) as std.Char8View
-			Pre( count >= 0, "Char8View pop_front count is negative" )
+			pre( count >= 0, "Char8View pop_front count is negative" )
 			var n = std.math.min( count, __count )
 			var result = substr( 0, n )
 			remove_prefix( n )
@@ -443,14 +443,14 @@ namespace std
 		endfunction
 
 		function pop_back( ) as Char8
-			Pre( __count > 0, "Char8View is empty" )
+			pre( __count > 0, "Char8View is empty" )
 			var value = self[__count - 1]
 			__count = __count - 1
 			return value
 		endfunction
 
 		function pop_back( count as Int64 ) as std.Char8View
-			Pre( count >= 0, "Char8View pop_back count is negative" )
+			pre( count >= 0, "Char8View pop_back count is negative" )
 			var n = std.math.min( count, __count )
 			var result = substr( __count - n, n )
 			__count = __count - n
@@ -1112,7 +1112,7 @@ namespace std.numeric
 	endfunction
 
 	unsafe function from_chars( readonly view as std.Char8View, value mutable, start as Int64 = 0 ) as std.numeric.ParseResult where not std.numeric.__ParsesItself( std.refl.typeof( value ), Char8[] )
-		Pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
+		pre( start >= 0 and start <= view.size( ), "start {} out of range for size {}", start, view.size( ) )
 		if view.is_empty( ) then
 			return std.numeric.__FromUnits( Char8[0], value, 0 )
 		endif

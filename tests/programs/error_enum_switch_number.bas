@@ -1,4 +1,4 @@
-' EXPECT: error A CASE value needs Kind but has Int64
+' EXPECT: error A case value needs Kind but has Int64
 
 enum Kind as UInt8
 	a

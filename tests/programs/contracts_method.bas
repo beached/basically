@@ -3,14 +3,14 @@ class Counter
 	var n = 0i32
 
 	function Add( x as Int32 )
-		Pre( self.n >= 0 )
-		Post( n >= x )
+		pre( self.n >= 0 )
+		post( n >= x )
 		n = n + x
 	endfunction
 endclass
 
 function MayThrow( n as Int32 ) as Int32
-	Post( Result > 0 )
+	post( Result > 0 )
 	if n = 0 then
 		throw n
 	endif
@@ -18,7 +18,7 @@ function MayThrow( n as Int32 ) as Int32
 endfunction
 
 function Reset( x as Int32 mutable ) as Int32
-	Post( x = 1 )
+	post( x = 1 )
 	try
 		x = 1
 		return x

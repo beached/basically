@@ -1,4 +1,4 @@
-' EXPECT: error must be a MACRO lambda
+' EXPECT: error must be a macro lambda
 function Main( ) as Int32
 	var d = std.make_dispatch_table(
 		function( ) as Int64

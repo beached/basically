@@ -1,4 +1,4 @@
-' EXPECT: error the WHERE it has in H names U, so call it that here, not V
+' EXPECT: error the where it has in H names U, so call it that here, not V
 function is_whole( T as Type const ) as Boolean
 	return T is Int32 or T is Int64
 endfunction

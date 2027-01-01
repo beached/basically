@@ -1,4 +1,4 @@
-' EXPECT: error Expected c or union after LAYOUT
+' EXPECT: error Expected c or union after layout
 class Point layout packed
 	var x = 0
 endclass

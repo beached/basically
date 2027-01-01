@@ -1,4 +1,4 @@
-' EXPECT: error A payload binding in IS has to be the whole IF condition
+' EXPECT: error A payload binding in is has to be the whole if condition
 variant V
 	Text as String
 	Number as Int64

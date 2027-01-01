@@ -1,7 +1,7 @@
 ' EXPECT: trap
 ' MESSAGE: index 5 out of range for size 3
 function At( xs as Int32[], index as Int64 ) as Int32
-	Pre( index >= 0 and index < xs.size( ), "index {} out of range for size {}", index, xs.size( ) )
+	pre( index >= 0 and index < xs.size( ), "index {} out of range for size {}", index, xs.size( ) )
 	return xs[index]
 endfunction
 

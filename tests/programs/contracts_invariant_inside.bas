@@ -3,7 +3,7 @@
 ' method makes on its own object
 class Box
 	private var n = 0
-	Invariant( n >= 0, "bad value {}", n )
+	invariant( n >= 0, "bad value {}", n )
 
 	function update( )
 		n = -1

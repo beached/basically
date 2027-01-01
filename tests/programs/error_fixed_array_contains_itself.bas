@@ -1,4 +1,4 @@
-' EXPECT: error CLASS Bad contains itself
+' EXPECT: error class Bad contains itself
 ' A fixed array is in place at any depth, other arrays are on the heap
 class Ring
 	var a as Ring[const 2][]

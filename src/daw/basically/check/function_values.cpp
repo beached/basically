@@ -228,7 +228,7 @@ namespace daw::basically::check::detail {
 			// conversion's
 			// What was being checked when it came is gone
 			ctx = saved_ctx;
-			auto const prefix = "In FUNCTION " + adapter_name + ": ";
+			auto const prefix = "In function " + adapter_name + ": ";
 			auto const at_adapter = error.message.find( prefix );
 			if( at_adapter == std::string::npos ) {
 				throw;
@@ -358,7 +358,7 @@ namespace daw::basically::check::detail {
 				  impl::location_scope( target.where.line, target.where.file );
 				for( auto const *f : source.methods ) {
 					fail_if( f->name == "()" and f->mutates_me,
-					         std::format( "A {0} cannot hold a {1}, as OPERATOR () of "
+					         std::format( "A {0} cannot hold a {1}, as operator () of "
 					                      "{1} changes it, and calling a "
 					                      "std.Function does not change it",
 					                      type_name( t ),

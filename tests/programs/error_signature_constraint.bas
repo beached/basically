@@ -1,4 +1,4 @@
-' EXPECT: error In FUNCTION Main: FUNCTION Zero needs T.Element, which Point does not have
+' EXPECT: error In function Main: function Zero needs T.Element, which Point does not have
 class Point
 	var x = 1
 endclass

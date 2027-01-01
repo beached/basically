@@ -1,4 +1,4 @@
-' EXPECT: error There are two CATCH blocks for Int64
+' EXPECT: error There are two catch blocks for Int64
 function Main( args as String[] ) as Int32
 	try
 		throw 1

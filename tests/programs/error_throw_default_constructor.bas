@@ -1,4 +1,4 @@
-' EXPECT: error The default constructor of CLASS Widget can throw std.String, but it is not supported yet, as arrays and member variables make objects with it
+' EXPECT: error The default constructor of class Widget can throw std.String, but it is not supported yet, as arrays and member variables make objects with it
 class Widget
 	function Widget( )
 		throw "no"

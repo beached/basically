@@ -15,7 +15,7 @@ function Main( ) as Int32
 	w.write_value( grid, std.json.array( std.json.array( std.json.signed ) ) )
 	w.write_value( maybe, std.json.array( std.json.nullable( std.json.signed ) ) )
 	w.write_value( "a\"b\\c\n\t héllo", std.json.string )
-	w.write_value( True, std.json.boolean )
+	w.write_value( true, std.json.boolean )
 	w.write_number( 1.5 )
 	w.write_number( 1.0e30 )
 	w.write_null( )

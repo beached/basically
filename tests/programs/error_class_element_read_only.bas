@@ -1,4 +1,4 @@
-' EXPECT: error An element of CLASS Points is changed, but it has no OPERATOR []= taking the same indices and a Point
+' EXPECT: error An element of class Points is changed, but it has no operator []= taking the same indices and a Point
 class Point
 	var x = Int64( 0 )
 endclass

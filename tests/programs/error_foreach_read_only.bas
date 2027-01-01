@@ -1,4 +1,4 @@
-' EXPECT: error The FOREACH element v is read-only, as CLASS Range has no OPERATOR []=( index AS Int64, value AS Int64 )
+' EXPECT: error The foreach element v is read-only, as class Range has no operator []=( index as Int64, value as Int64 )
 class Range
 	function size( ) as Int64
 		return 3

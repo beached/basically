@@ -1,4 +1,4 @@
-' EXPECT: error ENUM Kind: a and c are the same number.  For another name, use CONST c = Kind.a
+' EXPECT: error enum Kind: a and c are the same number.  For another name, use const c = Kind.a
 
 enum Kind
 	a = 1

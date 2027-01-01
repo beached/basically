@@ -3,10 +3,10 @@
 class BoundedList
 	private var items as Int32[]
 	private var count = 0
-	Invariant( count >= 0 and count <= items.size( ), "count {} exceeds {}", count, items.size( ) )
+	invariant( count >= 0 and count <= items.size( ), "count {} exceeds {}", count, items.size( ) )
 
 	function BoundedList( capacity as Int64 )
-		Pre( capacity >= 0 )
+		pre( capacity >= 0 )
 		items = Int32[capacity]
 		count = 0
 	endfunction
@@ -35,7 +35,7 @@ class BoundedList
 	endfunction
 
 	function last( ) as Int32
-		Pre( count > 0, "empty list" )
+		pre( count > 0, "empty list" )
 		return items[count - 1]
 	endfunction
 endclass
@@ -43,7 +43,7 @@ endclass
 class Pair( of T )
 	private var a as T
 	private var b as T
-	Invariant( a <= b )
+	invariant( a <= b )
 
 	function Pair( x as T, y as T )
 		if x <= y then
@@ -66,7 +66,7 @@ endclass
 
 class DefaultValid
 	private var n = 1
-	Invariant( n > 0 )
+	invariant( n > 0 )
 
 	function get( ) as Int64
 		return n

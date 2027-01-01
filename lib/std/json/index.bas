@@ -1,0 +1,151 @@
+' PROVIDES: std.json.__TokenIndex, std.json.__NoIndex
+' Where the tokens of JSON text are, found 64 bytes at a time as in simdjson:
+' the {}[],: outside of strings, the quote that opens a string and the first
+' byte of a number or literal.  Only a window of them is kept, which is filled as
+' reading goes, as in JSON Link's from_json_simd, so its size does not depend on
+' the text's
+namespace std.json
+	' A reader without an index looks at each byte
+	class __NoIndex
+	endclass
+
+	class __TokenIndex
+		' The most entries kept, with room for what one block can write past it
+		const capacity = 1024
+		' Entries kept behind where reading is, for going back to a value
+		const behind = 256
+		private var window as UInt32[const 1088]
+		private var count = 0
+		' The entry that was found last
+		private var last = 0
+		' The bytes from first up to indexed have their tokens in window
+		private var first = 0
+		private var indexed = 0
+		' What is carried from one block to the next: whether the first byte is
+		' escaped, all ones inside a string, and whether a number or literal goes on
+		private var escaped = 0u64
+		private var in_string = 0u64
+		private var in_scalar = 0u64
+
+		' Where the first token at or after from is, or the size when there is
+		' none.  from is not inside a string, unless it was found before
+		function find( readonly input as View( of Byte[] ), from as Int64 ) as Int64
+			if from < first or from > indexed then
+				restart( from )
+			endif
+			while last > 0 and ( window[last - 1] as Int64 ) >= from
+				last = last - 1
+			wend
+			while true
+				while last < count
+					if ( window[last] as Int64 ) >= from then
+						return window[last] as Int64
+					endif
+					last = last + 1
+				wend
+				if indexed >= input.size( ) then
+					return input.size( )
+				endif
+				fill( input )
+			wend
+		endfunction
+
+		' Where the token after the one at token is.  Indexing may only start at
+		' a token, not in the middle of one
+		function next_after( readonly input as View( of Byte[] ), token as Int64 ) as Int64
+			if token < first or token >= indexed then
+				restart( token )
+				fill( input )
+			endif
+			return find( input, token + 1 )
+		endfunction
+
+		' Whether what is indexed ends inside a string
+		function is_in_string( ) as Boolean
+			return in_string <> 0u64
+		endfunction
+
+		private function restart( from as Int64 )
+			count = 0
+			last = 0
+			first = from
+			indexed = from
+			escaped = 0u64
+			in_string = 0u64
+			in_scalar = 0u64
+		endfunction
+
+		' Indexes more, dropping the oldest entries when there is no room
+		private cold function fill( readonly input as View( of Byte[] ) )
+			if count > behind then
+				var drop = count - behind
+				for n = 0 to behind
+					window[n] = window[n + drop]
+				next
+				count = behind
+				last = std.math.max( last - drop, 0 )
+				first = window[0] as Int64
+			endif
+			while indexed < input.size( ) and count + 64 <= capacity
+				var size = std.math.min( 64, input.size( ) - indexed )
+				var bits = 0u64
+				if size = 64 then
+					bits = classify( std.simd.UInt8x32( input, indexed ), std.simd.UInt8x32( input, indexed + 32 ) )
+				else
+					' The zeros that fill the block out are left out of what it gives
+					var a = std.simd.load_partial( std.simd.UInt8x32, input, indexed, std.math.min( 32, size ) )
+					var b = std.simd.UInt8x32( 0u8 )
+					if size > 32 then
+						b = std.simd.load_partial( std.simd.UInt8x32, input, indexed + 32, size - 32 )
+					endif
+					bits = classify( a, b ) & ( ( 1u64 << size ) - 1u64 )
+				endif
+				count = count + std.simd.flatten_bits( bits, indexed as UInt32, window.mutable_view( ), count )
+				indexed = indexed + size
+			wend
+		endfunction
+
+		' The bits of 64 bytes that start a token
+		private function classify( a as std.simd.UInt8x32, b as std.simd.UInt8x32 ) as UInt64
+			readonly var backslash_byte = std.simd.UInt8x32( 92u8 )
+			var backslash = std.simd.pack_bits( a = backslash_byte, b = backslash_byte )
+			var escaped_bits = escaped
+			if backslash = 0u64 then
+				escaped = 0u64
+			else
+				' A \ escapes what follows it when it ends an odd number of them
+				readonly var even = &H5555555555555555u64
+				backslash = backslash & ( !escaped )
+				readonly var follows = ( backslash << 1 ) | escaped
+				readonly var odd_starts = backslash & ( !even ) & ( !follows )
+				readonly var sum = odd_starts.add_overflowing( backslash )
+				escaped = 0u64
+				if sum.overflowed then
+					escaped = 1u64
+				endif
+				escaped_bits = ( even ^ ( sum.value << 1 ) ) & follows
+			endif
+
+			readonly var quote_byte = std.simd.UInt8x32( 34u8 )
+			readonly var quote = std.simd.pack_bits( a = quote_byte, b = quote_byte ) & ( !escaped_bits )
+			readonly var string_bits = std.simd.prefix_xor( quote ) ^ in_string
+			in_string = 0u64
+			if ( string_bits >> 63 ) <> 0u64 then
+				in_string = !0u64
+			endif
+
+			' Each table has the byte that its low 4 bits find, if that is one of
+			' the class.  ops finds [ and ] as { and }, which they are less 32
+			readonly var white_table = std.simd.UInt8x16( 32u8, 100u8, 100u8, 100u8, 17u8, 100u8, 113u8, 2u8, 100u8, 9u8, 10u8, 112u8, 100u8, 13u8, 100u8, 100u8 )
+			readonly var op_table = std.simd.UInt8x16( 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 58u8, 123u8, 44u8, 125u8, 0u8, 0u8 )
+			readonly var space = std.simd.UInt8x32( 32u8 )
+			readonly var white = std.simd.pack_bits( std.simd.lookup16( white_table, a ) = a, std.simd.lookup16( white_table, b ) = b )
+			readonly var op = std.simd.pack_bits( std.simd.lookup16( op_table, a ) = ( a | space ), std.simd.lookup16( op_table, b ) = ( b | space ) )
+			readonly var scalar = !( op | white )
+			readonly var plain = scalar & ( !quote )
+			readonly var follows_scalar = ( plain << 1 ) | in_scalar
+			in_scalar = plain >> 63
+			return ( op | ( scalar & ( !follows_scalar ) ) ) & ( !( string_bits ^ quote ) )
+		endfunction
+	endclass
+endnamespace

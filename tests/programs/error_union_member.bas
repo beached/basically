@@ -1,4 +1,4 @@
-' EXPECT: error is a std.String.  The member variables of a LAYOUT UNION
+' EXPECT: error is a std.String.  The member variables of a layout union
 class U layout union
 	var a as String
 endclass

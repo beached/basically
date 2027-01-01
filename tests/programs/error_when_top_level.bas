@@ -1,4 +1,4 @@
-' EXPECT: error WHEN is only supported in a FUNCTION or a CLASS so far
+' EXPECT: error when is only supported in a function or a class so far
 when true then
 	const a = 1
 endwhen

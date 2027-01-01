@@ -1,4 +1,4 @@
-' EXPECT: error FUNCTION Largest needs IsOrdered( T ), which is FALSE for T = Point.  In FUNCTION IsOrdered with T = Point:
+' EXPECT: error function Largest needs IsOrdered( T ), which is false for T = Point.  In function IsOrdered with T = Point:
 class Point
 	var x = 1
 endclass

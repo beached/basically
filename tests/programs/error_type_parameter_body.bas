@@ -1,4 +1,4 @@
-' EXPECT: error In FUNCTION Doubled with T = Boolean
+' EXPECT: error In function Doubled with T = Boolean
 function Doubled( T as Type const, value as T ) as T
 	return value + value
 endfunction

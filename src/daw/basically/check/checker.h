@@ -2630,7 +2630,7 @@ namespace daw::basically::check::detail {
 					fail(
 					  "A statement that changes an element of a variable cannot also "
 					  "pass that "
-					  "variable as MUTABLE, as that could move the element.  Do that in "
+					  "variable as mutable, as that could move the element.  Do that in "
 					  "a "
 					  "statement before" );
 				}
@@ -2733,10 +2733,10 @@ namespace daw::basically::check::detail {
 								    not prev.is_self ) {
 									continue;
 								}
-								fail( prev.is_self ? "Cannot pass an object as MUTABLE to a "
+								fail( prev.is_self ? "Cannot pass an object as mutable to a "
 								                     "member function that also changes it"
 								                   : "The same variable cannot be passed as "
-								                     "MUTABLE more than once in a call" );
+								                     "mutable more than once in a call" );
 							}
 						}
 						mutated.push_back( { r, &*args[n], false, is_index } );

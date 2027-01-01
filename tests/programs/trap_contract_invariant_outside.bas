@@ -2,7 +2,7 @@
 ' MESSAGE: bad value -3
 class Box
 	private var n = 0
-	Invariant( n >= 0, "bad value {}", n )
+	invariant( n >= 0, "bad value {}", n )
 
 	function update( )
 		n = -1

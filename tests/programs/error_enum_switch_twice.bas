@@ -1,4 +1,4 @@
-' EXPECT: error Kind.b is in more than one CASE
+' EXPECT: error Kind.b is in more than one case
 
 enum Kind as UInt8
 	a

@@ -188,7 +188,7 @@ namespace daw::basically::compile {
 				    known and not known->isZero( ) ) {
 					continue;
 				}
-				auto const name = post ? "Post" : "Pre";
+				auto const name = post ? "post" : "pre";
 				auto *fn = builder.GetInsertBlock( )->getParent( );
 				auto *stop = llvm::BasicBlock::Create( ctx, name, fn );
 				auto *cont =
@@ -493,14 +493,14 @@ namespace daw::basically::compile {
 					return;
 				}
 				auto *fn = builder.GetInsertBlock( )->getParent( );
-				auto *stop = llvm::BasicBlock::Create( ctx, "Invariant", fn );
-				auto *cont = llvm::BasicBlock::Create( ctx, "Invariant.ok", fn );
+				auto *stop = llvm::BasicBlock::Create( ctx, "invariant", fn );
+				auto *cont = llvm::BasicBlock::Create( ctx, "invariant.ok", fn );
 				builder.CreateCondBr( condition, cont, stop );
 				builder.SetInsertPoint( stop );
 				bool const place_has_owner = is_caller and ast::is_system( cls.file );
 				if( evaluating ) {
 					auto const header =
-					  contract_header( "Invariant", c.condition_text, cls.name, false );
+					  contract_header( "invariant", c.condition_text, cls.name, false );
 					if( c.message and c.message_args.empty( ) ) {
 						forbidden(
 						  std::format( "it reached a precondition violation: {}: {}",
@@ -515,7 +515,7 @@ namespace daw::basically::compile {
 				} else {
 					auto *at = place( place_has_owner ? &inv : nullptr );
 					auto const header = contract_header(
-					  "Invariant", c.condition_text, cls.name, place_has_owner );
+					  "invariant", c.condition_text, cls.name, place_has_owner );
 					if( not c.message_args.empty( ) ) {
 						auto numbers = std::vector<llvm::Value *>( );
 						numbers.reserve( c.message_args.size( ) );

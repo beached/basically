@@ -5,7 +5,7 @@ function Number( ) as Int64
 endfunction
 
 function F( x as Int64 )
-	Pre( x > 0, "bad {}", Number( ) )
+	pre( x > 0, "bad {}", Number( ) )
 endfunction
 
 function Main( )

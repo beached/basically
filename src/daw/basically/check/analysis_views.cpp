@@ -45,7 +45,7 @@ namespace daw::basically::check::detail {
 				         is_direct_self( m->object.get( ) ) ) ) {
 					auto const *owner = prog.member_of.at( m->declaration );
 					fail( std::format(
-					  "READONLY member {}.{} cannot be mutated outside its constructor",
+					  "readonly member {}.{} cannot be mutated outside its constructor",
 					  owner->decl->name,
 					  m->member ) );
 				}
@@ -74,12 +74,12 @@ namespace daw::basically::check::detail {
 					if( not is_own_ctor( v ) ) {
 						auto const *owner = prog.member_of.at( v );
 						fail( std::format(
-						  "READONLY member {}.{} cannot be mutated outside its constructor",
+						  "readonly member {}.{} cannot be mutated outside its constructor",
 						  owner->decl->name,
 						  v->identifier->identifier_name ) );
 					}
 				} else {
-					fail( std::format( "READONLY VAR {} cannot be mutated",
+					fail( std::format( "readonly var {} cannot be mutated",
 					                   v->identifier->identifier_name ) );
 				}
 				return;
@@ -90,17 +90,17 @@ namespace daw::basically::check::detail {
 				fail_if(
 				  prog.main and not prog.main->params.empty( ) and
 				    p == prog.main->params[0].get( ),
-				  std::format( "Main's parameter {} is READONLY and cannot be mutated",
-				               p->name ) );
+				  std::format( "Main's parameter {} is readonly and cannot be mutated",
+					             p->name ) );
 				fail_if(
 				  p->is_readonly,
-				  std::format( "READONLY parameter {} cannot be mutated", p->name ) );
+				  std::format( "readonly parameter {} cannot be mutated", p->name ) );
 			}
 			if( auto const *fe =
 			      ast::dyn_cast<ASTNodeStatementLoopForEach>( id->declaration );
 			    fe ) {
 				if( fe->is_readonly ) {
-					fail( std::format( "READONLY FOREACH element {} cannot be mutated",
+					fail( std::format( "readonly foreach element {} cannot be mutated",
 					                   fe->element ) );
 				}
 				if( fe->group_is_variable ) {
@@ -138,13 +138,13 @@ namespace daw::basically::check::detail {
 				auto const &ci = class_of( ix->target->checked_type->class_decl );
 				fail_if(
 				  not ix->setter,
-				  std::format( "An element of CLASS {} is changed, but it has no "
-				               "OPERATOR []= taking the same indices and a {}",
-				               ci.decl->name,
+				  std::format( "An element of class {} is changed, but it has no "
+					             "operator []= taking the same indices and a {}",
+					             ci.decl->name,
 				               type_name( ix->checked_type ) ) );
 				check_access( ix->setter->access,
 				              ci,
-				              std::format( "OPERATOR []= of {}", ci.decl->name ) );
+				              std::format( "operator []= of {}", ci.decl->name ) );
 				prog.changed_elements.insert( ix );
 			} else if( not ix->getter and not ix->assigned ) {
 				prog.changed_elements.insert( ix );
@@ -166,24 +166,24 @@ namespace daw::basically::check::detail {
 			if( fe->getter ) {
 				auto const &ci = class_of( fe->group->checked_type->class_decl );
 				fail_if( fe->has_function,
-				         std::format( "The FOREACH element {} is read-only, as it is a "
-				                      "copy of what CLASS {} has",
+				         std::format( "The foreach element {} is read-only, as it is a "
+				                      "copy of what class {} has",
 				                      fe->element,
 				                      ci.decl->name ) );
 				fail_if( not fe->setter,
 				         std::format(
-				           "The FOREACH element {} is read-only, as CLASS {} has no "
-				           "OPERATOR []=( index AS Int64, value AS {} )",
+				           "The foreach element {} is read-only, as class {} has no "
+				           "operator []=( index as Int64, value as {} )",
 				           fe->element,
 				           ci.decl->name,
 				           type_name( fe->element_type ) ) );
 				check_access( fe->setter->access,
 				              ci,
-				              std::format( "OPERATOR []= of {}", ci.decl->name ) );
+				              std::format( "operator []= of {}", ci.decl->name ) );
 			}
 			auto const here = impl::location_scope( id->line, id->file );
 			fail_if( view_call( fe->group.get( ) ),
-			         std::format( "The FOREACH element {} is part of what "
+			         std::format( "The foreach element {} is part of what "
 			                      "std.sys.view refers to, which can only be read",
 			                      fe->element ) );
 			prog.changed_elements.insert( id );
@@ -631,7 +631,7 @@ namespace daw::basically::check::detail {
 			for( auto const *m : ci.members ) {
 				if( m->checked_type and is_non_escaping( m->checked_type ) ) {
 					auto const here = impl::location_scope( m->line, m->file );
-					fail( "A VARIANT cannot hold a View or a non-escaping value" );
+					fail( "A variant cannot hold a View or a non-escaping value" );
 				}
 			}
 		}
@@ -764,7 +764,7 @@ namespace daw::basically::check::detail {
 			fail_if(
 			  not f.view_from.empty( ) and
 			    not( result and is_non_escaping( result ) ),
-			  std::format( "{} has FROM, but its result is not a view", f.name ) );
+			  std::format( "{} has from, but its result is not a view", f.name ) );
 			return;
 		}
 		if( f.is_constructor or ast::is_system( f.file ) ) {
@@ -775,10 +775,10 @@ namespace daw::basically::check::detail {
 		  "from a function" );
 		// An operator or property is not called where its result is seen as one
 		// of a function, so what it views would not be locked
-		fail_if( f.is_implicit or f.name == "AS" or
+		fail_if( f.is_implicit or f.name == "as" or
 		           not( std::isalpha( static_cast<unsigned char>( f.name[0] ) ) or
 		                f.name[0] == '_' ),
-		         std::format( "{}: an OPERATOR cannot return one yet", refused ) );
+		         std::format( "{}: an operator cannot return one yet", refused ) );
 		auto const param_named =
 		  [&]( std::string_view name ) -> ASTNodeStatementFunctionParam * {
 			for( auto const &p : f.params ) {
@@ -799,19 +799,19 @@ namespace daw::basically::check::detail {
 			auto seen = std::set<std::string>( );
 			for( auto const &name : f.view_from ) {
 				fail_if( not seen.insert( name ).second,
-				         std::format( "{} names {} twice in FROM", f.name, name ) );
+				         std::format( "{} names {} twice in from", f.name, name ) );
 				if( auto *p = param_named( name ); p ) {
 					fail_if( not( p->is_mutable or p->is_readonly or
 					              is_view( p->checked_type ) ),
-					         std::format( "{} cannot name {} in FROM, as it is a plain "
+					         std::format( "{} cannot name {} in from, as it is a plain "
 					                      "parameter, which may be a copy of its own.  "
-					                      "Make it READONLY or MUTABLE",
+					                      "Make it readonly or mutable",
 					                      f.name,
 					                      name ) );
 					// What is passed by value would leave a view of a copy
 					fail_if( not( p->is_mutable or is_object( p->checked_type ) ),
 					         std::format( "{} cannot view {}, as a {} is passed by "
-					                      "value.  Make it MUTABLE",
+					                      "value.  Make it mutable",
 					                      f.name,
 					                      name,
 					                      type_name( p->checked_type ) ) );
@@ -819,7 +819,7 @@ namespace daw::basically::check::detail {
 					continue;
 				}
 				fail_if( not has_member( name ),
-				         std::format( "{} has FROM {}, which is not one of its "
+				         std::format( "{} has from {}, which is not one of its "
 				                      "parameters or members",
 				                      f.name,
 				                      name ) );
@@ -844,11 +844,11 @@ namespace daw::basically::check::detail {
 			}
 			fail_if( sources.empty( ),
 			         std::format( "{}: {} has no parameter it can view.  Make one "
-			                      "READONLY or MUTABLE, or a view",
+			                      "readonly or mutable, or a view",
 			                      refused,
 			                      f.name ) );
 			if( sources.size( ) > 1 ) {
-				fail( std::format( "{}: {} could view {} or {}; say which with FROM",
+				fail( std::format( "{}: {} could view {} or {}; say which with from",
 				                   refused,
 				                   f.name,
 				                   sources[0]->name,
@@ -861,7 +861,7 @@ namespace daw::basically::check::detail {
 				auto const t = p->checked_type;
 				fail_if( not( p->is_mutable or is_mutable_view_type( t ) ),
 				         std::format( "{} returns a mutable view, so it cannot view "
-				                      "{}, which is not MUTABLE",
+				                      "{}, which is not mutable",
 				                      f.name,
 				                      p->name ) );
 			}
@@ -1670,7 +1670,7 @@ namespace daw::basically::check::detail {
 					    ( param and e->checked_type != param->checked_type ) ) {
 						fail(
 						  std::format( "The result of {} views {}, so what is "
-							             "given for it has to be stored in a VAR of "
+							             "given for it has to be stored in a var of "
 							             "its type first",
 							             target->name,
 							             name ) );
@@ -2197,7 +2197,7 @@ namespace daw::basically::check::detail {
 			if( f.views_object ) {
 				return std::nullopt;
 			}
-			return std::string( "it views the object, which FROM does not name" );
+			return std::string( "it views the object, which from does not name" );
 		};
 		auto const viewed_param =
 		  [&]( ASTNodeStatementFunctionParam const &p ) -> problem {
@@ -2206,7 +2206,7 @@ namespace daw::basically::check::detail {
 			}
 			return std::format(
 			  "it views {}, which the signature does not say; name "
-			  "it with FROM",
+			  "it with from",
 			  p.name );
 		};
 		auto const own_param = [&]( ASTNode const *decl ) {

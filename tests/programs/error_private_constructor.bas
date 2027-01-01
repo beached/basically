@@ -1,4 +1,4 @@
-' EXPECT: error This constructor of Token is PRIVATE to CLASS Token
+' EXPECT: error This constructor of Token is private to class Token
 class Token
 	var id = Int64( 0 )
 

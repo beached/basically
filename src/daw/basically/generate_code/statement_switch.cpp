@@ -29,7 +29,7 @@ namespace daw::basically::ast {
 			// Constant expressions fold as they are built, so no code is emitted
 			auto *c =
 			  llvm::dyn_cast<llvm::ConstantInt>( state.generate_as( value, t ) );
-			daw_fail_if( not c, "Expected a constant CASE value" );
+			daw_fail_if( not c, "Expected a constant case value" );
 			return c;
 		}
 
@@ -56,7 +56,7 @@ namespace daw::basically::ast {
 			  std::string( "In " ) +
 			    ( state.current_function ? state.current_function->name
 			                             : std::string( "?" ) ) +
-			    ": a CASE range's first value is larger than its last, so it "
+			    ": a case range's first value is larger than its last, so it "
 			    "matches nothing" );
 		}
 
@@ -100,8 +100,8 @@ namespace daw::basically::ast {
 			auto add = [&]( llvm::APInt const &v, llvm::BasicBlock *dest ) {
 				for( auto const &s : seen ) {
 					daw_fail_if( s == v,
-					             "A CASE value is listed more than once in a "
-					             "SWITCH: " +
+					             "A case value is listed more than once in a "
+					             "switch: " +
 					               llvm::toString( v, 10, is_signed ) );
 				}
 				seen.push_back( v );

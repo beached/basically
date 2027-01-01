@@ -1,4 +1,4 @@
-' EXPECT: error which is FALSE for T = P
+' EXPECT: error which is false for T = P
 function Main( args as String[] ) as Int32
 	var s = Sorted( of P )( )
 	return 0

@@ -2,6 +2,6 @@
 declare function LeadingZeros intrinsic "llvm.ctlz" ( value as UInt32, zero_is_poison as Boolean ) as UInt32
 
 unsafe function Main( args as String[] ) as Int32
-	var flag = FALSE
+	var flag = false
 	return LeadingZeros( 1, flag ) as Int32
 endfunction

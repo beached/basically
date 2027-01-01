@@ -1,4 +1,4 @@
-' EXPECT: error CONST x cannot be worked out while compiling: it throws an error that nothing catches
+' EXPECT: error const x cannot be worked out while compiling: it throws an error that nothing catches
 function Fails( ) as Int64
 	throw 5
 endfunction

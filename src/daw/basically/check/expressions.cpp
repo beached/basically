@@ -40,7 +40,7 @@ namespace daw::basically::check::detail {
 		auto const &name = op.identifier;
 		auto const boolean = prog.types.get( "Boolean" );
 		if( op.left ) {
-			if( is_one_of( name, { "AND", "OR", "XOR", "AND_NSS", "OR_NSS" } ) ) {
+			if( is_one_of( name, { "and", "or", "xor", "and_nss", "or_nss" } ) ) {
 				auto l = check_expr( *op.left, boolean );
 				if( is_mask( l ) ) {
 					// Lane by lane, and both operands always run
@@ -54,10 +54,10 @@ namespace daw::basically::check::detail {
 					return l;
 				}
 				auto const left_known = known_from_types( *op.left );
-				bool const is_and = name == "AND" or name == "AND_NSS";
-				bool const is_or = name == "OR" or name == "OR_NSS";
-				if( left_known and ( ( name == "AND" and not *left_known ) or
-				                     ( name == "OR" and *left_known ) ) ) {
+				bool const is_and = name == "and" or name == "and_nss";
+				bool const is_or = name == "or" or name == "or_nss";
+				if( left_known and ( ( name == "and" and not *left_known ) or
+				                     ( name == "or" and *left_known ) ) ) {
 					// Short circuiting never reaches the right operand, so it is
 					// not checked: x IS Float64 AND x < 0.5 is valid for any x
 					op.static_value = *left_known;
@@ -101,12 +101,12 @@ namespace daw::basically::check::detail {
 					auto const describe =
 					  std::format( "{} {} {}", type_name( l ), name, type_name( r ) );
 					fail_if( not comparison,
-					         std::format( "{} has no arithmetic: {}.  Convert it with AS",
+					         std::format( "{} has no arithmetic: {}.  Convert it with as",
 					                      type_name( is_text_unit( l ) ? l : r ),
 					                      describe ) );
 					fail_if(
 					  l != r,
-					  std::format( "Cannot compare {}.  Convert with AS", describe ) );
+					  std::format( "Cannot compare {}.  Convert with as", describe ) );
 					return boolean;
 				}
 				if( ( is_enum( l ) and not class_of( r ) ) or
@@ -117,12 +117,12 @@ namespace daw::basically::check::detail {
 					fail_if(
 					  not comparison,
 					  std::format(
-					    "{} is an ENUM, which has no arithmetic: {}.  Convert it with AS",
+					    "{} is an enum, which has no arithmetic: {}.  Convert it with as",
 					    type_name( is_enum( l ) ? l : r ),
 					    describe ) );
 					fail_if(
 					  l != r,
-					  std::format( "Cannot compare {}.  Convert with AS", describe ) );
+					  std::format( "Cannot compare {}.  Convert with as", describe ) );
 					return boolean;
 				}
 				bool const builtin_types = ( is_numeric( l ) or is_boolean( l ) ) and
@@ -143,7 +143,7 @@ namespace daw::basically::check::detail {
 					fail_if( not common,
 					         std::format( "Cannot combine {}.  There are no implicit "
 					                      "sign changes or conversions between "
-					                      "integers and floating point; use AS",
+					                      "integers and floating point; use as",
 					                      describe ) );
 					if( comparison ) {
 						fail_if( is_boolean( common ) and name != "=" and name != "<>",
@@ -174,14 +174,14 @@ namespace daw::basically::check::detail {
 			}
 			return op.target->checked_result_type;
 		}
-		if( name == "NOT" ) {
+		if( name == "not" ) {
 			auto r = check_expr( *op.right, boolean );
 			if( is_mask( r ) ) {
 				return r;
 			}
 			fail_if(
 			  r != boolean,
-			  std::format( "NOT needs a Boolean operand, not {}", type_name( r ) ) );
+			  std::format( "not needs a Boolean operand, not {}", type_name( r ) ) );
 			if( auto const k = known_from_types( *op.right ); k ) {
 				op.static_value = not *k;
 			}
@@ -261,15 +261,15 @@ namespace daw::basically::check::detail {
 	                             TypePtr hint ) {
 		fail_if(
 		  early_constant and not signatures_ready,
-		  std::format( "CONST {} is used by an ALIAS or a signature, so its value "
-		               "cannot call anything",
+		  std::format( "const {} is used by an alias or a signature, so its value "
+			             "cannot call anything",
 		               early_constant ? early_constant->name : std::string( ) ) );
 		if( call.object_call ) {
 			return check_expr( *call.object_call, hint );
 		}
 		if( in_contract_clause and not call.constructed and
 		    is_old( call.identifier ) ) {
-			fail_if( not in_contract_post, "old( ) can only be used in Post" );
+			fail_if( not in_contract_post, "old( ) can only be used in post" );
 			fail_if( in_contract_old, "old( ) cannot be nested" );
 			fail_if( call.params.size( ) != 1U, "old( ) takes one expression" );
 			bool const prev_old = std::exchange( in_contract_old, true );
@@ -284,7 +284,7 @@ namespace daw::basically::check::detail {
 			auto *vci = vt ? class_of( vt ) : nullptr;
 			fail_if(
 			  not vci or not vci->decl or vci->decl->layout != ClassLayout::Variant,
-			  std::format( "Expected a VARIANT type, not {}", type_name( vt ) ) );
+			  std::format( "Expected a variant type, not {}", type_name( vt ) ) );
 			if( not call.variant_owner.empty( ) and
 			    call.variant_owner != vt->identifier ) {
 				auto const owner_t = find_type( call.variant_owner, 0 );
@@ -374,8 +374,8 @@ namespace daw::basically::check::detail {
 			        function_alias( call.constructed->identifier ) ) or
 			      ( current_class( ) and
 			        has_method( *current_class( ), call.constructed->identifier ) ) ),
-			  std::format( "The types of FUNCTION {} are worked out from its "
-			               "arguments, so they are not given: "
+			  std::format( "The types of function {} are worked out from its "
+				             "arguments, so they are not given: "
 			               "{}( ... )",
 			               call.constructed->identifier,
 			               call.constructed->identifier ) );
@@ -424,15 +424,15 @@ namespace daw::basically::check::detail {
 			    ci and has_call_operator( *ci ) ) {
 				fail_if(
 				  is_function_name( call.identifier ),
-				  std::format( "{} is both a variable and a FUNCTION; rename one",
-				               call.identifier ) );
+				  std::format( "{} is both a variable and a function; rename one",
+					             call.identifier ) );
 				call.object_call = object_call( std::move( id ), call.params, call );
 				return check_expr( *call.object_call, hint );
 			}
 			fail_if( not is_function_name( call.identifier ) and t,
 			         std::format( "{} has type {}, which cannot be called: it is not "
-			                      "a FUNCTION, and not a "
-			                      "CLASS with OPERATOR ()",
+			                      "a function, and not a "
+			                      "class with operator ()",
 			                      call.identifier,
 			                      type_name( t ) ) );
 		}
@@ -550,7 +550,7 @@ namespace daw::basically::check::detail {
 						} else {
 							fail_if( not is_lasting( call.params[0].get( ) ),
 							         std::format( "Cannot make a {} of a temporary value; "
-							                      "store it in a VAR first",
+							                      "store it in a var first",
 							                      ci->decl->name ) );
 							if( is_mut_req ) {
 								auto const *root = lvalue_root( *call.params[0] );
@@ -558,7 +558,7 @@ namespace daw::basically::check::detail {
 								  not root or
 								           ast::dyn_cast<ASTNodeStatementConst>( root ) or
 								           constant_root( *call.params[0] ),
-								  "Cannot make a MutableBitView of a CONST value" );
+								         "Cannot make a MutableBitView of a const value" );
 								if( auto const *param =
 								      ast::dyn_cast<ASTNodeStatementFunctionParam>( root );
 								    param and not param->is_mutable ) {
@@ -576,7 +576,7 @@ namespace daw::basically::check::detail {
 									if( auto const *vd =
 									      ast::dyn_cast<ASTNodeStatementVar>( id->declaration );
 									    vd and vd->is_cache ) {
-										fail( std::format( "Cannot make a {} of a CACHE VAR",
+										fail( std::format( "Cannot make a {} of a cache var",
 										                   ci->decl->name ) );
 									}
 									break;
@@ -585,7 +585,7 @@ namespace daw::basically::check::detail {
 								      ast::dyn_cast<ASTNodeExpressionMemberAccess>( cur );
 								    ma ) {
 									if( ma->declaration and ma->declaration->is_cache ) {
-										fail( std::format( "Cannot make a {} of a CACHE VAR",
+										fail( std::format( "Cannot make a {} of a cache var",
 										                   ci->decl->name ) );
 									}
 									cur = strip_brackets( ma->object.get( ) );
@@ -642,7 +642,7 @@ namespace daw::basically::check::detail {
 			           ci ) {
 				ensure_members_for_construction( *ci );
 				fail_if( not ci->has_default_constructor,
-				         std::format( "{}() makes its elements, and CLASS {} has no "
+				         std::format( "{}() makes its elements, and class {} has no "
 				                      "constructor that takes no "
 				                      "arguments",
 				                      type_name( t ),
@@ -1092,12 +1092,12 @@ namespace daw::basically::check::detail {
 		         std::format(
 		           "Cannot combine {}.  A number combines with each lane of a "
 		           "vector its type widens to, and vectors combine with their own "
-		           "type; use AS",
+		           "type; use as",
 		           describe ) );
 		if( is_mask( common ) ) {
 			fail_if(
 			  not comparison or ( name != "=" and name != "<>" ),
-			  "Masks combine with AND, OR, XOR and NOT, and compare with = and <>: " +
+			  "Masks combine with and, or, xor and not, and compare with = and <>: " +
 			    describe );
 			return common;
 		}
@@ -1190,9 +1190,9 @@ namespace daw::basically::check::detail {
 		         std::format( "{} can only be used inside a function", fn_name ) );
 		fail_if( with_default ? call.params.size( ) < 2U : call.params.empty( ),
 		         with_default
-		           ? "std.make_dispatch_table_with_default needs a default MACRO "
-		             "handler and at least one positional MACRO handler"
-		           : "std.make_dispatch_table needs at least one MACRO handler" );
+		           ? "std.make_dispatch_table_with_default needs a default macro "
+		             "handler and at least one positional macro handler"
+							 : "std.make_dispatch_table needs at least one macro handler" );
 		auto handler_types = std::vector<TypePtr>( );
 		handler_types.reserve( call.params.size( ) );
 		for( std::size_t i = 0; i < call.params.size( ); ++i ) {
@@ -1200,7 +1200,7 @@ namespace daw::basically::check::detail {
 			auto const *hci = t ? class_of( t ) : nullptr;
 			fail_if( not hci or not hci->is_lambda or hci->methods.empty( ) or
 			           not hci->methods.front( )->is_macro,
-			         std::format( "{} handler {} must be a MACRO lambda, not {}",
+			         std::format( "{} handler {} must be a macro lambda, not {}",
 			                      fn_name,
 			                      i,
 			                      t ? type_name( t ) : std::string( "void" ) ) );
@@ -1566,14 +1566,14 @@ namespace daw::basically::check::detail {
 			}
 		}
 		fail_if( candidates.empty( ),
-		         std::format( "CLASS {} has no OPERATOR [] taking {} index{}",
+		         std::format( "class {} has no operator [] taking {} index{}",
 		                      ci.decl->name,
 		                      args.size( ),
 		                      args.size( ) == 1 ? "" : "es" ) );
 		auto *target = resolve_among(
-		  ci.decl->name + ".[]", "OPERATOR", candidates, args, nullptr );
+		  ci.decl->name + ".[]", "operator", candidates, args, nullptr );
 		check_access(
-		  target->access, ci, std::format( "OPERATOR [] of {}", ci.decl->name ) );
+		  target->access, ci, std::format( "operator [] of {}", ci.decl->name ) );
 		return target;
 	}
 	/// The OPERATOR []= that writes back what getter gives: the one that
@@ -1650,8 +1650,8 @@ namespace daw::basically::check::detail {
 					ensure_members_for_construction( *ci );
 					fail_if(
 					  not ci->has_default_constructor,
-					  std::format( "{}[] needs constructor arguments, as CLASS {} has "
-					               "no constructor that takes no arguments",
+					  std::format( "{}[] needs constructor arguments, as class {} has "
+						             "no constructor that takes no arguments",
 					               ci->decl->name,
 					               ci->decl->name ) );
 					ensure_lifetime( *ci, true );
@@ -1667,13 +1667,13 @@ namespace daw::basically::check::detail {
 			}
 		}
 		fail_if( static_cast<bool>( ix.alignment ),
-		         "ALIGN can only follow a dynamic array creation" );
+		         "align can only follow a dynamic array creation" );
 		auto t = check_expr( *ix.target, nullptr );
 		if( auto *ci = t ? class_of( t ) : nullptr; ci ) {
 			ix.getter = resolve_getter( *ci, ix );
 			auto element = ix.getter->checked_result_type;
 			fail_if( not element,
-			         std::format( "OPERATOR [] of CLASS {} needs a result",
+			         std::format( "operator [] of class {} needs a result",
 			                      ci->decl->name ) );
 			ix.setter = find_setter( *ci, *ix.getter );
 			return element;
@@ -1721,8 +1721,8 @@ namespace daw::basically::check::detail {
 		fail_if(
 		  not t or not is_array( t ),
 		  std::format( "A {} cannot be indexed, as it is not an array and has no "
-		               "OPERATOR []",
-		               type_name( t ) ) );
+			             "operator []",
+			             type_name( t ) ) );
 		fail_if( ix.indices.size( ) != t->rank,
 		         std::format( "A {} takes {} index{}",
 		                      type_name( t ),
@@ -1744,7 +1744,7 @@ namespace daw::basically::check::detail {
 	TypePtr checker::check_array_call( ASTNodeExpressionCall &c ) {
 		auto *ix = ast::dyn_cast<ASTNodeExpressionIndex>( c.callee.get( ) );
 		fail_if( not ix,
-		         "Only a FUNCTION, a type or an array creation can be called" );
+		         "Only a function, a type or an array creation can be called" );
 		auto t = check_index( *ix, true );
 		ix->checked_type = t;
 		fail_if( not ix->created_element, "An array element cannot be called" );
@@ -1795,7 +1795,7 @@ namespace daw::basically::check::detail {
 		TypePtr const element_hint =
 		  hint and is_array( hint ) ? prog.types.element_of( hint ) : nullptr;
 		fail_if( a.elements.empty( ) and not element_hint,
-		         "An empty array literal needs a type, e.g. {} AS Int32[]" );
+		         "An empty array literal needs a type, e.g. {} as Int32[]" );
 		TypePtr common = element_hint;
 		bool first = element_hint == nullptr;
 		auto merge = [&]( TypePtr t ) {

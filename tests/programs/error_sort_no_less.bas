@@ -1,4 +1,4 @@
-' EXPECT: error sort( ) needs an OPERATOR < for Res
+' EXPECT: error sort( ) needs an operator < for Res
 ' Res has no order
 class Res
 	private var h as Handle

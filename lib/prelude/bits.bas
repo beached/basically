@@ -68,7 +68,7 @@ function __Found( index as Int64 ) as Optional( of Int64 )
 endfunction
 
 unsafe function __array_find( readonly values, readonly value, start as Int64 = 0 ) as Optional( of Int64 ) where __can_find( std.refl.typeof( value ) )
-	Pre( start >= 0, "start {} out of range for size {}", start, values.size( ) )
+	pre( start >= 0, "start {} out of range for size {}", start, values.size( ) )
 	if __is_unit( std.refl.elementtype( std.refl.typeof( values ) ) ) then
 		return __Found( __FindUnit( std.sys.handle_of( values ), values.size( ), __IsUnit( value as UInt8 ), start ) )
 	else
@@ -82,7 +82,7 @@ unsafe function __array_find( readonly values, readonly value, start as Int64 = 
 endfunction
 
 unsafe function __array_find_text( readonly values, readonly text as String, start as Int64 = 0 ) as Optional( of Int64 )
-	Pre( start >= 0, "start {} out of range for size {}", start, values.size( ) )
+	pre( start >= 0, "start {} out of range for size {}", start, values.size( ) )
 	return __Found( __FindText( std.sys.handle_of( values ), values.size( ), text.__FirstUnit( ), text.__UnitCount( ), start ) )
 endfunction
 
@@ -91,7 +91,7 @@ unsafe function __array_contains_text( readonly values, readonly text as String 
 endfunction
 
 unsafe function __array_find_any( readonly values, readonly wanted, start as Int64 = 0 ) as Optional( of Int64 ) where __can_find( std.refl.elementtype( std.refl.typeof( values ) ) )
-	Pre( start >= 0, "start {} out of range for size {}", start, values.size( ) )
+	pre( start >= 0, "start {} out of range for size {}", start, values.size( ) )
 	if __is_unit( std.refl.elementtype( std.refl.typeof( values ) ) ) then
 		return __Found( __FindUnit( std.sys.handle_of( values ), values.size( ), __IsAnyUnit( std.sys.handle_of( wanted ), wanted.size( ) ), start ) )
 	else
@@ -107,7 +107,7 @@ unsafe function __array_find_any( readonly values, readonly wanted, start as Int
 endfunction
 
 unsafe function __array_find_any_text( readonly values, readonly wanted as String, start as Int64 = 0 ) as Optional( of Int64 )
-	Pre( start >= 0, "start {} out of range for size {}", start, values.size( ) )
+	pre( start >= 0, "start {} out of range for size {}", start, values.size( ) )
 	var from = wanted.__FirstUnit( )
 	var count = wanted.__UnitCount( )
 	' Part of another character would be found otherwise
@@ -120,7 +120,7 @@ unsafe function __array_find_any_text( readonly values, readonly wanted as Strin
 endfunction
 
 unsafe function __array_matches_at( readonly values, index as Int64, readonly other ) as Boolean where __can_find( std.refl.elementtype( std.refl.typeof( values ) ) )
-	Pre( index >= 0 and index <= values.size( ), "index {} out of range for size {}", index, values.size( ) )
+	pre( index >= 0 and index <= values.size( ), "index {} out of range for size {}", index, values.size( ) )
 	if other.size( ) > values.size( ) - index then
 		return false
 	endif
@@ -137,13 +137,13 @@ unsafe function __array_matches_at( readonly values, index as Int64, readonly ot
 endfunction
 
 unsafe function __array_matches_at_text( readonly values, index as Int64, readonly text as String ) as Boolean
-	Pre( index >= 0 and index <= values.size( ), "index {} out of range for size {}", index, values.size( ) )
+	pre( index >= 0 and index <= values.size( ), "index {} out of range for size {}", index, values.size( ) )
 	var count = text.__UnitCount( )
 	return count <= values.size( ) - index and __SameUnits( std.sys.offset( std.sys.handle_of( values ), index ), text.__FirstUnit( ), count )
 endfunction
 
 function __array_find_if( of F )( readonly values, test as F, start as Int64 = 0 ) as Optional( of Int64 ) where __tests( F, std.refl.elementtype( std.refl.typeof( values ) ) )
-	Pre( start >= 0, "start {} out of range for size {}", start, values.size( ) )
+	pre( start >= 0, "start {} out of range for size {}", start, values.size( ) )
 	for i = start to const values.size( )
 		if test( values[i] ) then
 			return std.some( i )
@@ -269,7 +269,7 @@ function __array_sort_by( of F )( values mutable, before as F ) where __orders( 
 		for i = 0 to size
 			items[i] = values[i]
 		next
-		items = __merge_sorted( items, before, TRUE )
+		items = __merge_sorted( items, before, true )
 		for i = 0 to size
 			values[i] = items[i]
 		next
@@ -279,7 +279,7 @@ function __array_sort_by( of F )( values mutable, before as F ) where __orders( 
 		for i = 0 to size
 			order[i] = i
 		next
-		order = __merge_sorted( order, function( a as Int64, b as Int64 ) before( values[a], values[b] ), FALSE )
+		order = __merge_sorted( order, function( a as Int64, b as Int64 ) before( values[a], values[b] ), false )
 		for start = 0 to size
 			' Follows the elements that take each other's places
 			var at = start
@@ -410,7 +410,7 @@ endfunction
 namespace std
 	' An Optional that has the value
 	function some( of T )( readonly value as T ) as Optional( of T )
-		Post( Result.has_value( ) )
+		post( Result.has_value( ) )
 		return Optional( of T )( value )
 	endfunction
 
@@ -484,7 +484,7 @@ namespace std.simd
 	' output[start..], returning the number of set bits.  output must have at
 	' least 64 entries from start on (entries past count have unspecified values)
 	unsafe function flatten_bits( bits as UInt64, base as UInt32, output as MutableView( of UInt32[] ), start as Int64 = 0 ) as Int64
-		Pre( start >= 0 and output.size( ) - start >= 64, "flatten_bits needs room for 64 entries from start {}", start )
+		pre( start >= 0 and output.size( ) - start >= 64, "flatten_bits needs room for 64 entries from start {}", start )
 		var count = bits.count_ones( )
 		if std.target.arch = "x86_64" and std.target.has( "avx512vbmi2" ) then
 			var lanes = std.simd.UInt8x64( 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63 )
@@ -543,7 +543,7 @@ namespace std.simd
 	' Variant of flatten_bits for blocks with many events: writes the first 12
 	' entries unconditionally on AArch64 before looping in groups of 4
 	unsafe function flatten_bits_dense( bits as UInt64, base as UInt32, output as MutableView( of UInt32[] ), start as Int64 = 0 ) as Int64
-		Pre( start >= 0 and output.size( ) - start >= 64, "flatten_bits_dense needs room for 64 entries from start {}", start )
+		pre( start >= 0 and output.size( ) - start >= 64, "flatten_bits_dense needs room for 64 entries from start {}", start )
 		if std.target.arch = "aarch64" then
 			var count = bits.count_ones( )
 			var rev = bits.reverse_bits( )
@@ -576,7 +576,7 @@ namespace std.simd
 	' Writes each set bit position n (0..63) of bits into output[start..] as UInt8,
 	' returning the number of set bits
 	function flatten_mask( bits as UInt64, output as MutableView( of UInt8[] ), start as Int64 = 0 ) as Int64
-		Pre( start >= 0 and output.size( ) - start >= bits.count_ones( ), "flatten_mask needs room for {} entries from start {}", bits.count_ones( ), start )
+		pre( start >= 0 and output.size( ) - start >= bits.count_ones( ), "flatten_mask needs room for {} entries from start {}", bits.count_ones( ), start )
 		var b = bits
 		var count = 0
 		while b <> 0u

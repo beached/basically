@@ -1,4 +1,4 @@
-' EXPECT: error The pack args can only be used by FOREACH, size( ) and passing it on as ...args
+' EXPECT: error The pack args can only be used by foreach, size( ) and passing it on as ...args
 function Inner( ...args ) as Int64
 	return args.size( )
 endfunction

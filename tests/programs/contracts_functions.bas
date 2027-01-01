@@ -12,7 +12,7 @@ function IsSorted( xs as Int64[] ) as Boolean
 endfunction
 
 function BinaryContains( xs as Int64[], target as Int64 ) as Boolean
-	Pre( IsSorted( xs ), "array must be sorted" )
+	pre( IsSorted( xs ), "array must be sorted" )
 	var lo = 0
 	var hi = xs.size( )
 	while lo < hi
@@ -29,23 +29,23 @@ function BinaryContains( xs as Int64[], target as Int64 ) as Boolean
 endfunction
 
 function Greet( name as String ) as String
-	Pre( name <> "", "name cannot be empty" )
-	Post( Result <> "" )
+	pre( name <> "", "name cannot be empty" )
+	post( Result <> "" )
 	return "hi " + name
 endfunction
 
 function StartsWithA( s as String ) as Boolean
-	Pre( s.size( ) > 0 and s[0] = Char( "a" ) )
+	pre( s.size( ) > 0 and s[0] = Char( "a" ) )
 	return true
 endfunction
 
 function MustHave( map as std.HashMap( of String, Int64 ), key as String ) as Int64
-	Pre( map.contains( key ), "missing key" )
+	pre( map.contains( key ), "missing key" )
 	return map.value_or( key, -1 )
 endfunction
 
 function AllEven( xs as Int64[], i as Int64 ) as Boolean
-	Pre( i >= 0 )
+	pre( i >= 0 )
 	if i >= xs.size( ) then
 		return true
 	endif
@@ -56,7 +56,7 @@ function AllEven( xs as Int64[], i as Int64 ) as Boolean
 endfunction
 
 function SumEvens( xs as Int64[] ) as Int64
-	Pre( AllEven( xs, 0 ) )
+	pre( AllEven( xs, 0 ) )
 	var total = 0
 	for i = 0 to xs.size( )
 		total = total + xs[i]
@@ -65,12 +65,12 @@ function SumEvens( xs as Int64[] ) as Int64
 endfunction
 
 function CheckedPositive( n as Int64 ) as Boolean
-	Pre( n >= -100 )
+	pre( n >= -100 )
 	return n > 0
 endfunction
 
 function UsePositive( n as Int64 ) as Int64
-	Pre( CheckedPositive( n ) )
+	pre( CheckedPositive( n ) )
 	return n * 2
 endfunction
 

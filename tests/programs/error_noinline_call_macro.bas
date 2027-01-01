@@ -1,4 +1,4 @@
-' EXPECT: error std.optimization.noinline cannot call a MACRO
+' EXPECT: error std.optimization.noinline cannot call a macro
 macro one( ) as Int64
 	return 1
 endmacro

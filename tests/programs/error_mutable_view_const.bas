@@ -1,4 +1,4 @@
-' EXPECT: error Cannot make a MutableView of a CONST value
+' EXPECT: error Cannot make a MutableView of a const value
 const k = { 1, 2, 3 } as Int64[]
 
 function Main( ) as Int32

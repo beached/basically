@@ -12,7 +12,7 @@
 
 /''/ function /' inline '/ Add( a as Int64, /' param '/ b as Int64 ) as Int64
 	' /' not a block comment
-	REM /' also not a block comment
+	rem /' also not a block comment
 	return a +/' touching operator '/b
 endfunction
 

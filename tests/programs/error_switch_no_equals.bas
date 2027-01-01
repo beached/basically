@@ -1,4 +1,4 @@
-' EXPECT: error No OPERATOR matches the arguments of =
+' EXPECT: error No operator matches the arguments of =
 ' A SWITCH on a class compares with its OPERATOR =, which this one does not have
 class Point
 	var x = 0

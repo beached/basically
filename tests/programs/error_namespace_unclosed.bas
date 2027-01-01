@@ -1,4 +1,4 @@
-' EXPECT: error Expected ENDNAMESPACE
+' EXPECT: error Expected endnamespace
 namespace geometry
 	const Sides = 4
 

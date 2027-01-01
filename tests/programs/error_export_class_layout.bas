@@ -1,4 +1,4 @@
-' EXPECT: error EXPORT CLASS Point must have LAYOUT C or LAYOUT UNION
+' EXPECT: error export class Point must have layout c or layout union
 export class Point
 	var x as Int32
 	var y as Int32

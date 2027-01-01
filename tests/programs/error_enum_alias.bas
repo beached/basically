@@ -1,4 +1,4 @@
-' EXPECT: error K is another name for ENUM Kind, whose values are only named with its own: use Kind.a
+' EXPECT: error K is another name for enum Kind, whose values are only named with its own: use Kind.a
 
 enum Kind
 	a

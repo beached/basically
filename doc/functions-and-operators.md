@@ -23,7 +23,7 @@
 * A statement that changes an element of a variable, or part of one, cannot also pass that variable as `mutable`, as that could move the element, e.g. `values[0] = Grow( values )`, `values[0] += values.pop( )` or `items[0].Set( Grow( items ) )`.  This covers arrays and classes with `operator []`, calls nested anywhere in the statement and lambdas that change what they captured.  Make the value in a statement before: `var value = Grow( values )`.  Reading the variable is allowed, e.g. `values[i] = values[i - 1] + values.size( )`
 * `noinline function` keeps a function from being inlined into its callers, at every `-O` level.  It applies to functions, methods, constructors, destructors and `operator`s, after `private` or `public` and before `unsafe`: `private noinline unsafe function f( )`.  It cannot be used on a `macro`, which is always expanded, or on a `declare function`, which has no body
 * `std.optimization.noinline( f( x ) )` keeps one call from being inlined, and `std.optimization.inline( f( x ) )` forces one call to be inlined, giving its result.  Both are built into the compiler, not functions, and take one call of a function, method, constructor or lambda.  Calls within their arguments are not affected, and `std.optimization.inline` cannot call a `noinline` function.  An `alias opt = std.optimization` shortens them
-* `tail_return f( x )` guarantees a tail call (LLVM `musttail`) at every `-O` level, including `-O0`, so deep tail recursion and dispatch loops do not grow the stack even in debug builds.  It works for both value-returning and void functions or methods: caller and callee must have the exact same return type and throwing behavior, and the caller cannot have a `Post` contract, an enclosing `try` block, live locals with destructors, or pass a local variable to a `mutable` parameter.  `tail_return` cannot be combined with `std.optimization.inline` or call a `macro`.  `tail_return` is a keyword, so it cannot be a name
+* `tail_return f( x )` guarantees a tail call (LLVM `musttail`) at every `-O` level, including `-O0`, so deep tail recursion and dispatch loops do not grow the stack even in debug builds. It works for both value-returning and void functions or methods: caller and callee must have the exact same return type and throwing behavior, and the caller cannot have a `post` contract, an enclosing `try` block, live locals with destructors, or pass a local variable to a `mutable` parameter.  `tail_return` cannot be combined with `std.optimization.inline` or call a `macro`.  `tail_return` is a keyword, so it cannot be a name
 * Neither makes a call happen: the optimizer can still remove a call whose result is not used, or work out one whose arguments are constants
 * `macro square( x as Int32 ) as Int32` … `endmacro` expands the checked body at every call, even with `-O0` or `-fno-inline`.  Methods can also use `macro`.  Normal parameter rules apply, including `mutable`.  Arguments are evaluated once, and what is declared inside is private to the macro and is cleaned up when it ends, as with a function.  Put `private`, `public` and `unsafe` before `macro`.  A cycle of calls through only macros cannot be expanded.  `Main` cannot be a macro.  `macro` and `endmacro` are keywords, so they cannot be names
 * The library's functions and methods have snake_case names, e.g. `std.io.read_text`.  Its types have PascalCase names, e.g. `Optional`, `std.io.File` and `std.numeric.ParseResult`.  `Main` starts with a capital too
@@ -115,30 +115,31 @@ endfunction
 ```
 
 ### Contracts
-A named function, method, constructor or operator can start with one or more `Pre` and `Post` conditions. A constructor's `Pre` runs before `self` is initialized and can only read its parameters and constants; its `Post` can read `self` and its members. A destructor cannot have a `Pre` or a `Post`.
+
+A named function, method, constructor or operator can start with one or more `pre` and `post` conditions. A constructor's `pre` runs before `self` is initialized and can only read its parameters and constants; its `post` can read `self` and its members. A destructor cannot have a `pre` or a `post`.
 
 ```basic
 function First( values as Int32[] ) as Int32
-    Pre( values.size( ) > 0 )
-    Post( Result = values[0] )
+    pre( values.size( ) > 0 )
+    post( Result = values[0] )
     return values[0]
 endfunction
 ```
 
 Each kind of condition is checked by one side and assumed by the other:
 
-| Condition | Checked by | Assumed by |
-|---|---|---|
-| `Pre` | the caller, before the call | the function |
-| `Post` | the function, when it returns normally | the caller |
-| `Invariant` | the class, when it gives an object back to code outside it | the code outside the class |
+| Condition   | Checked by                                                 | Assumed by                 |
+|-------------|------------------------------------------------------------|----------------------------|
+| `pre`       | the caller, before the call                                | the function               |
+| `post`      | the function, when it returns normally                     | the caller                 |
+| `invariant` | the class, when it gives an object back to code outside it | the code outside the class |
 
-* The caller checks each `Pre` in order after evaluating and converting the arguments. The function can assume these conditions on entry.
-* On a successful return the function checks each `Post` in order, after computing `Result` and before destroying locals and parameters. A function without a result also checks its postconditions when it reaches `endfunction`. `Post` is checked only when the function exits normally: throwing out of the function skips these checks. For prelude and `std` functions, callee-side `Post` checks run by default at `-O0` and are assumed-only at `-O1` and higher (overridable with `--check-std-post` / `--no-check-std-post`).
-* A `Post` condition or message argument can use `old( expr )` to refer to a copyable value captured at function entry (before the body runs). `old( )` cannot be nested, cannot appear in `Pre` or `Invariant`, and cannot read `Result`.
-* A `class` (other than `layout c` and `layout union`) can declare one or more `Invariant( condition [, message [, args...]] )` clauses, see [Class Invariants](#class-invariants)
-* Parameters in a `Post` have their final values, including changes to private copies. A pending `finally` can still change those values during cleanup. The caller only assumes conditions that remain valid after cleanup.
-* A false condition is a precondition violation, including in optimized code and during constant evaluation. A clause can end with a string literal message, and up to three signed integer arguments (up to 64 bits) for `{}` placeholders in it, e.g. `Pre( index >= 0 and index < values.size( ), "index {} out of range for size {}", index, values.size( ) )`.
+* The caller checks each `pre` in order after evaluating and converting the arguments. The function can assume these conditions on entry.
+* On a successful return the function checks each `post` in order, after computing `Result` and before destroying locals and parameters. A function without a result also checks its postconditions when it reaches `endfunction`. `post` is checked only when the function exits normally: throwing out of the function skips these checks. For prelude and `std` functions, callee-side `post` checks run by default at `-O0` and are assumed-only at `-O1` and higher (overridable with `--check-std-post` / `--no-check-std-post`).
+* A `post` condition or message argument can use `old( expr )` to refer to a copyable value captured at function entry (before the body runs). `old( )` cannot be nested, cannot appear in `pre` or `invariant`, and cannot read `Result`.
+* A `class` (other than `layout c` and `layout union`) can declare one or more `invariant( condition [, message [, args...]] )` clauses, see [Class Invariants](#class-invariants)
+* Parameters in a `post` have their final values, including changes to private copies. A pending `finally` can still change those values during cleanup. The caller only assumes conditions that remain valid after cleanup.
+* A false condition is a precondition violation, including in optimized code and during constant evaluation. A clause can end with a string literal message, and up to three signed integer arguments (up to 64 bits) for `{}` placeholders in it, e.g. `pre( index >= 0 and index < values.size( ), "index {} out of range for size {}", index, values.size( ) )`.
 * Conditions and message arguments must be read-only, non-throwing expressions. They can call any read-only, non-throwing function, method, constructor or overloaded operator that does not mutate parameters or objects, perform I/O, system calls, inline assembly, task operations, or foreign `lib` calls (other than `String`'s internal allocator), and does not recursively invoke the same function's contract. Simple read-only expressions (built-in operations, numeric conversions, constants, parameters, fields, array indexing and queries, `String.size( )`, single-return read-only getters, and scalar `old( )` values) are also assumed by the optimizer on the other side of the call; general pure calls and object `old( )` captures run only on the check side.
 
 #### Class Invariants
@@ -149,7 +150,7 @@ class Range
     private var low = 0
     private var high = 0
 
-    Invariant( low <= high, "low {} is above high {}", low, high )
+    invariant( low <= high, "low {} is above high {}", low, high )
 
     function move_to( value as Int64 )
         set_low( value )            ' can be false here: low is above high
@@ -368,7 +369,7 @@ endfunction
 * A callable is made into a `std.Function` where one is wanted: a variable, parameter or result of that type, an array's element, or `Handler( callable )`
 * It owns what it holds.  A lambda takes its variables with it, as when a function keeps one, and copying a `std.Function` copies what it holds
 * One made with nothing, such as `var f as Handler`, is empty.  `has_value( )` is `false`, and calling it stops the program
-* Calling one checks the `Pre` of what it holds, and a failure says where the `std.Function` was called
+* Calling one checks the `pre` of what it holds, and a failure says where the `std.Function` was called
 * What calling one can change or throw is what any callable made into its signature can, so the rules for lambdas still apply: one that changes an array cannot be called through while the array is in use
 * It cannot hold a lambda that cannot be copied, or an object whose `operator ()` changes it.  It cannot be a constant, or be sent to a task
 

@@ -1,4 +1,4 @@
-' EXPECT: error T is already the name of one of the CLASS's types
+' EXPECT: error T is already the name of one of the class's types
 class S( of T )
 	var x as T
 

@@ -48,7 +48,7 @@ endfunction
 
 function Main( ) as Int32
 	round( std.HashMap( of Int8, String ), "{\"-5\":\"x\"}", -5 as Int8 )
-	round( std.HashMap( of Boolean, Int64 ), "{\"true\":1}", True )
+	round( std.HashMap( of Boolean, Int64 ), "{\"true\":1}", true )
 	round( std.HashMap( of Plain, Int64 ), "{\"b\":10}", Plain.b )
 	round( std.HashMap( of Color, Int64 ), "{\"dark red\":10}", Color.red )
 	check( std.HashMap( of Int64, Int64 ), "{\"01\":1}" )

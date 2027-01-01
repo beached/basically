@@ -1,4 +1,4 @@
-' EXPECT: error same needs is_whole( std.String ), which is FALSE
+' EXPECT: error same needs is_whole( std.String ), which is false
 function is_whole( T as Type const ) as Boolean
 	return T is Int32 or T is Int64
 endfunction

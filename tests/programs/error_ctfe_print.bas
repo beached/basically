@@ -1,4 +1,4 @@
-' EXPECT: error CONST x cannot be worked out while compiling: it writes to standard output or error, reached from Show
+' EXPECT: error const x cannot be worked out while compiling: it writes to standard output or error, reached from Show
 ' Printing cannot be done while compiling
 function Show( ) as Int64
 	std.io.println( "hi" )

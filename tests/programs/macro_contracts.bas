@@ -4,8 +4,8 @@
 ' OUTPUT: 7
 
 macro SafeSquare( x as Int64 ) as Int64
-	Pre( x >= 0, "x must be non-negative" )
-	Post( Result >= 0 )
+	pre( x >= 0, "x must be non-negative" )
+	post( Result >= 0 )
 	return x * x
 endmacro
 
@@ -16,8 +16,8 @@ function Main( ) as Int32
 	' Macro lambda with Pre/Post (including captured variable)
 	var limit = 100
 	var add_checked = macro( a as Int64, b as Int64 ) as Int64
-		Pre( a >= 0 and b >= 0 )
-		Post( Result <= limit )
+		pre( a >= 0 and b >= 0 )
+		post( Result <= limit )
 		return a + b
 	endmacro
 	std.io.println( "{}", add_checked( 7, 8 ) )
@@ -27,21 +27,21 @@ function Main( ) as Int32
 	var acc = 0
 	var d = std.make_dispatch_table(
 		macro( ) as Boolean
-			Pre( pc >= 0 )
-			Post( acc >= 0 )
+			pre( pc >= 0 )
+			post( acc >= 0 )
 			acc = acc + 3
 			pc = pc + 1
 			return true
 		endmacro,
 		macro( ) as Boolean
-			Pre( pc >= 0 )
-			Post( acc >= 0 )
+			pre( pc >= 0 )
+			post( acc >= 0 )
 			acc = acc + 4
 			pc = pc + 1
 			return true
 		endmacro,
 		macro( ) as Boolean
-			Pre( acc >= 0 )
+			pre( acc >= 0 )
 			return false
 		endmacro
 	)

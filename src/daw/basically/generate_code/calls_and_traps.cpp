@@ -54,6 +54,14 @@ namespace daw::basically::compile {
 			// are constants
 			return llvm_intrinsic( f, arguments );
 		}
+		if( f.intrinsic == "likely" or f.intrinsic == "unlikely" ) {
+			// Where it is used, as the hint has to be beside the branch when LLVM
+			// reads it, which is before it inlines anything
+			return builder.CreateIntrinsic(
+			  llvm::Intrinsic::expect,
+			  { builder.getInt1Ty( ) },
+			  { arguments.at( 0 ), builder.getInt1( f.intrinsic == "likely" ) } );
+		}
 		if( std::string_view( f.intrinsic ).starts_with( "atomic_" ) ) {
 			// Where it is used, so that its memory order is a constant
 			return atomic_intrinsic( f, arguments );
@@ -488,6 +496,7 @@ namespace daw::basically::compile {
 		       f.foreign_name.empty( ) and
 		       not std::string_view( f.intrinsic ).starts_with( "llvm." ) and
 		       not std::string_view( f.intrinsic ).starts_with( "atomic_" ) and
+		       f.intrinsic != "likely" and f.intrinsic != "unlikely" and
 		       not called_directly.contains( &f );
 	}
 
@@ -912,7 +921,7 @@ namespace daw::basically::compile {
 	std::string generate_code_state::mangled_name(
 	  ast::ASTNodeStatementFunctionUser const &f ) {
 		auto result = ( f.owner ? f.owner->name + "." : std::string( ) ) + f.name;
-		if( f.name == "AS" ) {
+		if( f.name == "as" ) {
 			// Conversions differ only by the type they convert to
 			result += ' ' + f.checked_result_type->display_name( );
 		}

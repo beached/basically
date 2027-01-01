@@ -8,13 +8,13 @@ import std.json
 
 class Members
 	function write( of O )( out as O mutable, readonly value )
-		var first = True
+		var first = true
 		foreach m in std.refl.members( std.refl.typeof( value ) )
 			const head = "{\"" + m.name + "\":"
 			const rest = ",\"" + m.name + "\":"
 			if first then
 				out.first_member( head )
-				first = False
+				first = false
 			else
 				out.member( rest )
 			endif

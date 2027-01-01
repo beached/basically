@@ -1,4 +1,4 @@
-' EXPECT: error CLASS Point has no OPERATOR [] taking 1 index
+' EXPECT: error class Point has no operator [] taking 1 index
 class Point
 	var x = Int64( 0 )
 endclass

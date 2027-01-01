@@ -1,4 +1,4 @@
-' EXPECT: error f has FROM q, which is not one of its parameters or members
+' EXPECT: error f has from q, which is not one of its parameters or members
 import std.char8_view
 
 function f( readonly s as String ) as std.Char8View from q

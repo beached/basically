@@ -1,7 +1,7 @@
-' EXPECT: error Pre and Post in a CUSTOMIZABLE CLASS or a CUSTOMIZE block are not supported yet
+' EXPECT: error pre and post in a customizable class or a customize block are not supported yet
 customizable class H( of T )
 	function f( at as Int64 ) as Int64
-		Pre( at >= 0 )
+		pre( at >= 0 )
 		return at
 	endfunction
 endclass

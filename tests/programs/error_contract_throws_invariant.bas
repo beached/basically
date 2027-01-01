@@ -6,7 +6,7 @@ endfunction
 
 class Box
 	private var n = 0
-	Invariant( MayFail( ) )
+	invariant( MayFail( ) )
 endclass
 
 function Main( )

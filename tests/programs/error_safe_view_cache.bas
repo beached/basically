@@ -1,4 +1,4 @@
-' EXPECT: error Cannot make a View of a CACHE VAR
+' EXPECT: error Cannot make a View of a cache var
 class Cached
 	private cache var items as Int64[]
 

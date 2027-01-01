@@ -1,4 +1,4 @@
-' EXPECT: error VAR x declares a new field on the block for A, and leaves the member x alone
+' EXPECT: error var x declares a new field on the block for A, and leaves the member x alone
 import std.json
 
 class A

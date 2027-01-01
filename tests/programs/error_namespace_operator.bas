@@ -1,4 +1,4 @@
-' EXPECT: error An OPERATOR must be global or in a CLASS, not in a namespace
+' EXPECT: error An operator must be global or in a class, not in a namespace
 namespace money
 	class Cents
 		var value = 0

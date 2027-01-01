@@ -1,4 +1,4 @@
-' EXPECT: error std.refl.member( value, m ) needs m to be the variable of a FOREACH over std.refl.members
+' EXPECT: error std.refl.member( value, m ) needs m to be the variable of a foreach over std.refl.members
 class Point
 	var x = 1.5
 endclass

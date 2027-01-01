@@ -26,7 +26,7 @@ function Main( ) as Int32
 	endif
 	var i = 0i32
 	var calls = 0i32
-	' The IS decides this is FALSE, but Count( ) still runs first
+	' The IS decides this is false, but Count( ) still runs first
 	if Count( calls ) and i is Float64 then
 		return 3
 	endif

@@ -1,4 +1,4 @@
-' EXPECT: error The parameter T is a type, so it must be CONST: T as Type const
+' EXPECT: error The parameter T is a type, so it must be const: T as Type const
 function Zero( T as Type ) as T
 	return T( )
 endfunction

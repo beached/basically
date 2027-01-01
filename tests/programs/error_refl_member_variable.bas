@@ -1,4 +1,4 @@
-' EXPECT: error In FUNCTION Main: m stands for each member variable of a FOREACH over std.refl.members
+' EXPECT: error In function Main: m stands for each member variable of a foreach over std.refl.members
 class Point
 	var x = 1.5
 endclass

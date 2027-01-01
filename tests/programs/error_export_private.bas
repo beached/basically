@@ -1,4 +1,4 @@
-' EXPECT: error EXPORT and PRIVATE cannot be used together
+' EXPECT: error export and private cannot be used together
 private export function hidden( ) as Int32
 	return 0
 endfunction

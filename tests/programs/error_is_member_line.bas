@@ -1,4 +1,4 @@
-' EXPECT: error std.refl.is_member_line requires an item from a FOREACH over std.refl.block_items
+' EXPECT: error std.refl.is_member_line requires an item from a foreach over std.refl.block_items
 class Point
 	var x = 1.5
 endclass

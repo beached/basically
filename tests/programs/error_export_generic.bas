@@ -1,4 +1,4 @@
-' EXPECT: error EXPORT FUNCTION id cannot be generic
+' EXPECT: error export function id cannot be generic
 export function id( of T )( x as T ) as T
 	return x
 endfunction

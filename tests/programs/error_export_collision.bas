@@ -1,4 +1,4 @@
-' EXPECT: error both export the C symbol "math_add".  Give one of them a different C name with ALIAS "..."
+' EXPECT: error both export the C symbol "math_add".  Give one of them a different C name with alias "..."
 namespace math
 	export function add( a as Int32, b as Int32 ) as Int32
 		return a + b

@@ -1,4 +1,4 @@
-' EXPECT: error CONST x cannot be worked out while compiling: it calls the LIB function abs from "c", reached from Absolute
+' EXPECT: error const x cannot be worked out while compiling: it calls the lib function abs from "c", reached from Absolute
 ' LIB functions cannot run while compiling
 declare function abs lib "c" ( value as Int32 ) as Int32
 

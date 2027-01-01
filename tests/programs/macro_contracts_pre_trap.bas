@@ -1,6 +1,6 @@
 ' EXPECT: trap
 macro RequirePositive( x as Int64 ) as Int64
-	Pre( x > 0 )
+	pre( x > 0 )
 	return x
 endmacro
 

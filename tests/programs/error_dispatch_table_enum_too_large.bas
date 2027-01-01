@@ -1,4 +1,4 @@
-' EXPECT: error ENUM Three has 3 values, but dispatch table only has 2 handlers
+' EXPECT: error enum Three has 3 values, but dispatch table only has 2 handlers
 enum Three
 	A = 0
 	B = 1

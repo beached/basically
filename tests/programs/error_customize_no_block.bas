@@ -1,4 +1,4 @@
-' EXPECT: error H( of Int64 ) has no CUSTOMIZE block, which it needs for the function hash
+' EXPECT: error H( of Int64 ) has no customize block, which it needs for the function hash
 customizable class H( of T )
 	function hash( value as T ) as UInt64
 endclass

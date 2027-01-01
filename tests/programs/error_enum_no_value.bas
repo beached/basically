@@ -1,4 +1,4 @@
-' EXPECT: error ENUM Kind has no value d
+' EXPECT: error enum Kind has no value d
 
 enum Kind as UInt8
 	a

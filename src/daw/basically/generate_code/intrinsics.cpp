@@ -1111,7 +1111,7 @@ namespace daw::basically::ast {
 			if( auto error = llvm::InlineAsm::verify( type, f.asm_constraints );
 			    error ) {
 				impl::do_error( std::format(
-				  "An ASM statement's constraints \"{}\" are not valid: {}",
+				  "An asm statement's constraints \"{}\" are not valid: {}",
 				  f.asm_constraints,
 				  llvm::toString( std::move( error ) ) ) );
 			}
@@ -1636,6 +1636,31 @@ namespace daw::basically::ast {
 		if( name == "handle_offset" ) {
 			b.CreateRet(
 			  b.CreateGEP( b.getInt8Ty( ), func.getArg( 0 ), func.getArg( 1 ) ) );
+			return;
+		}
+		if( name == "likely" or name == "unlikely" ) {
+			// A call is replaced where it is made.  This is for the function as a
+			// value
+			b.CreateRet( func.getArg( 0 ) );
+			return;
+		}
+		if( name == "do_not_optimize" ) {
+			// An empty piece of assembly that is given where the value is, so that
+			// the value has to be made, and may be read and changed
+			auto const t = f.params[0]->checked_type;
+			llvm::Value *address = nullptr;
+			if( check::is_object( t ) ) {
+				address = state.storage.at( f.params[0].get( ) );
+			} else {
+				auto *value = static_cast<llvm::Value *>( func.getArg( 0 ) );
+				address = b.CreateAlloca( value->getType( ) );
+				b.CreateStore( value, address );
+			}
+			auto *type = llvm::FunctionType::get(
+			  b.getVoidTy( ), { address->getType( ) }, false );
+			b.CreateCall( llvm::InlineAsm::get( type, "", "r,~{memory}", true ),
+			              { address } );
+			b.CreateRetVoid( );
 			return;
 		}
 		if( name == "is_null" ) {

@@ -1,4 +1,4 @@
-' EXPECT: error Int64 is in more than one CASE
+' EXPECT: error Int64 is in more than one case
 function Main( args as String[] ) as Int32
 	try
 		throw 1

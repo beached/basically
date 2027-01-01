@@ -1,7 +1,7 @@
 ' EXPECT: trap
-' MESSAGE: Pre( n > 0 ) failed in Positive
+' MESSAGE: pre( n > 0 ) failed in Positive
 function Positive( n as Int32 ) as Int32
-	Pre( n > 0 )
+	pre( n > 0 )
 	return n
 endfunction
 

@@ -1,7 +1,7 @@
 ' EXPECT: trap
-' MESSAGE: Post( Result > 0 ) failed in Positive
+' MESSAGE: post( Result > 0 ) failed in Positive
 function Positive( n as Int32 ) as Int32
-	Post( Result > 0 )
+	post( Result > 0 )
 	return n
 endfunction
 

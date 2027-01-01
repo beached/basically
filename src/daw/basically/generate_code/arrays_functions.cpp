@@ -226,7 +226,7 @@ namespace daw::basically::compile {
 	llvm::GlobalVariable *
 	generate_code_state::constant_array( ast::ASTNodeStatementConst const &c ) {
 		auto *g = constant_object( c );
-		daw_fail_if( not g, "Expected a constant element of an array CONST" );
+		daw_fail_if( not g, "Expected a constant element of an array const" );
 		return g;
 	}
 

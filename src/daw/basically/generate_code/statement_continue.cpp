@@ -12,7 +12,7 @@
 namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *ast::ASTNodeStatementContinue::generate_code(
 	  compile::generate_code_state &state ) const {
-		daw_fail_if( state.loops.empty( ), "CONTINUE outside of a loop" );
+		daw_fail_if( state.loops.empty( ), "continue outside of a loop" );
 		// The loop's step block, so that a FOR loop still steps its counter
 		state.emit_cleanups( state.loops.back( ).scope_depth );
 		state.builder.CreateBr( state.loops.back( ).continue_to );

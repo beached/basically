@@ -1,4 +1,4 @@
-' EXPECT: error CLASS R is used with more than 1000 different sets of numbers
+' EXPECT: error class R is used with more than 1000 different sets of numbers
 class R( of N as Int64 const )
 	var after as R( of N + 1 )[]
 endclass

@@ -1,4 +1,4 @@
-' EXPECT: error CONST x cannot be worked out while compiling: it did not finish within 1 second, the limit --const-eval-limit sets
+' EXPECT: error const x cannot be worked out while compiling: it did not finish within 1 second, the limit --const-eval-limit sets
 ' FLAGS: --const-eval-limit=1
 function Forever( ) as Int64
 	loop

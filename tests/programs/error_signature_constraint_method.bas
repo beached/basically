@@ -1,4 +1,4 @@
-' EXPECT: error FUNCTION first needs T.Element, which Point does not have
+' EXPECT: error function first needs T.Element, which Point does not have
 class Point
 	var x = 1
 endclass

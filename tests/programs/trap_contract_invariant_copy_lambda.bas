@@ -1,5 +1,5 @@
 ' EXPECT: trap
-' MESSAGE: Invariant( count >= 0 ) failed in Counter: count is -1
+' MESSAGE: invariant( count >= 0 ) failed in Counter: count is -1
 ' In a lambda too, self is checked before it is given to something
 class Counter
 	private var count = 0
@@ -17,7 +17,7 @@ class Counter
 		return count
 	endfunction
 
-	Invariant( count >= 0, "count is {}", count )
+	invariant( count >= 0, "count is {}", count )
 endclass
 
 function peek( c as Counter )

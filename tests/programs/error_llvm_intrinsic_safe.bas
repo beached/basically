@@ -1,4 +1,4 @@
-' EXPECT: error Calling PopCount is an unsafe operation, so it can only be done in an UNSAFE FUNCTION
+' EXPECT: error Calling PopCount is an unsafe operation, so it can only be done in an unsafe function
 declare function PopCount intrinsic "llvm.ctpop" ( value as UInt64 ) as UInt64
 
 function Main( args as String[] ) as Int32

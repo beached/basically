@@ -1,4 +1,4 @@
-' EXPECT: error A P cannot be called, as CLASS P has no OPERATOR ()
+' EXPECT: error A P cannot be called, as class P has no operator ()
 class P
 	var a = 1
 endclass

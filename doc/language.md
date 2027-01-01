@@ -21,7 +21,7 @@
 ## A new take on BASIC
 
 * Each statement is a single line, unless the line ends in a `\`, with optional whitespace after.  Newlines are also allowed within `(...)`, `[...]` and `{...}`
-* Keywords are case insensitive, and are written in lower case, e.g. `function`, `if` and `endif`.  So are the word operators `and`, `or`, `xor`, `not`, `and_nss`, and `or_nss`, and `self`
+* Keywords are case sensitive and lower case, e.g. `function`, `if` and `endif`, so `If` and `IF` are ordinary names. So are the word operators `and`, `or`, `xor`, `not`, `and_nss`, and `or_nss`, and `self`, and the comment word `rem`
 * Identifiers are case sensitive: `count`, `Count` and `COUNT` are three different names.  This includes the names of types, functions, variables and user defined operators such as `CONCAT`
 * Identifiers can have the letters, digits and combining marks of any script, and `_`, but cannot start with a digit or a mark, e.g. `café`, `имя` or `面積`.  This is C++'s rule, Unicode's `XID_Start` and `XID_Continue`
   * Symbols, emoji, spaces and invisible characters, such as a zero width joiner, are errors
@@ -90,7 +90,7 @@ private var n as Int64    ' a private class member
 * A variable, member or array element made without a value is the first one listed
 * `E.try_from( n )` converts any integer `n` to an `Optional( of E )`, holding the matching enumerator value if `n` equals one of `E`'s values, or nothing otherwise (never traps).  It also works on an `alias` of `E` and on a `Type const` parameter in a generic function
 * A `switch` on an `enum` without a `default` has to have a `case` for every value, or it is a compile error that lists those that are missing.  Adding a value then shows every `switch` to change.  When each `case` returns, nothing is needed after `endswitch`
-* A LIB function can take an `enum`, or an array of one, that is not `mutable`, and can return one.  What it returns is checked, as `as` is.  Where C could write any number, in a `mutable` parameter or a `layout c` class, use the integer type and convert it
+* A `lib` function can take an `enum`, or an array of one, that is not `mutable`, and can return one. What it returns is checked, as `as` is. Where C could write any number, in a `mutable` parameter or a `layout c` class, use the integer type and convert it
 
 ```basic
 enum TokenKind as UInt8
@@ -228,7 +228,8 @@ endfunction
 ```
 
 ## Comments
-* `'` or `REM` (case-insensitive, as a word) starts a comment that runs to the end of the line, whether at the start of a line or after code
+
+* `'` or `rem` (as a word) starts a comment that runs to the end of the line, whether at the start of a line or after code
 * `/'` ... `'/` is a block comment (as in FreeBASIC) that can span multiple lines, appear inline, and be nested: `/' outer /' inner '/ outer '/`
 
 ## Value and Lifetime Model

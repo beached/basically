@@ -1,4 +1,4 @@
-' EXPECT: error SWITCH on ENUM Kind has no CASE for Kind.b, Kind.c.  Add them, or a DEFAULT
+' EXPECT: error switch on enum Kind has no case for Kind.b, Kind.c.  Add them, or a default
 
 enum Kind as UInt8
 	a

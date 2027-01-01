@@ -1,4 +1,4 @@
-' EXPECT: error A destructor cannot have a WHERE
+' EXPECT: error A destructor cannot have a where
 class C
 	function ~C( ) where true
 	endfunction

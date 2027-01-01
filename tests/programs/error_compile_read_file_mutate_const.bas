@@ -1,4 +1,4 @@
-' EXPECT: error CONST
+' EXPECT: error const
 const data = std.compile.read_file( Byte[], "embed_data/hello.txt" )
 
 function Main( ) as Int32

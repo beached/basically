@@ -1,4 +1,4 @@
-' EXPECT: error declared NOINLINE
+' EXPECT: error declared noinline
 
 noinline function Never( x as Int64 ) as Int64
 	return x + 1

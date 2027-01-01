@@ -1,4 +1,4 @@
-' EXPECT: error The member variable Secret.value is PRIVATE to CLASS Secret
+' EXPECT: error The member variable Secret.value is private to class Secret
 class Secret
 	private var value = Int32( 1 )
 endclass

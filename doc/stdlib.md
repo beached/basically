@@ -17,7 +17,8 @@
   - [Big Integers](#big-integers)
   - [Numbers from Text](#numbers-from-text)
   - [Numbers to Text and Decimal](#numbers-to-text-and-decimal)
-  - [Files](#files)
+  - [Benchmarks](#benchmarks)
+- [Files](#files)
   - [Sinks, Sources and Nullable Types](#sinks-sources-and-nullable-types)
 
 ---
@@ -107,7 +108,7 @@ std.io.println( $"{{braces}} and {{{count}}}" )      ' {braces} and {4}
   ```
 * The spec is checked when compiling.  An empty `{}`, or a `}` on its own, is a compile error
 * `std.io.println( $"..." )` prints the result as it is, so a `{` in one of the values is not read as a format
-* `$` directly before a `"` always starts an interpolated string, so an `OPERATOR` cannot have a `$` in its name
+* `$` directly before a `"` always starts an interpolated string, so an `operator` cannot have a `$` in its name
 * There is no raw form of an interpolated string
 
 See [examples/interpolated_strings.bas](../examples/interpolated_strings.bas) for a whole program.
@@ -469,6 +470,76 @@ var bytes = std.BigInt( -129 ).to_bytes_le( )    ' 7f ff
 var n = std.BigInt( )
 n.from_bytes_le( bytes )                         ' -129
 ```
+
+### Benchmarks
+
+`import std.benchmark` gives `std.benchmark.run( work, runs, ...args )`, which times calls of `work( ...args )`. It gives a `std.time.Duration[]` with the [time](time.md) of each of `runs` calls, in the order they were made, and prints nothing, so a program can report them as it needs to
+
+```basic
+import std.benchmark
+
+function Sum( count as Int64 ) as Int64
+	var sum = 0
+	for n = 0 to count
+		sum = sum + n
+		std.optimization.do_not_optimize( sum )
+	next
+	return sum
+endfunction
+
+function Main( ) as Int32
+	var times = std.benchmark.run( Sum, 250, 1000 )    ' Sum( 1000 )
+	times.sort( )
+
+	var total = 0
+	foreach time in times
+		total = total + time.nanoseconds( )
+	next
+	std.io.println( "least  {}", times[0] )
+	std.io.println( "median {}", times[times.size( ) / 2] )
+	std.io.println( "mean   {}ns", total / times.size( ) )
+	std.io.println( "most   {}", times[times.size( ) - 1] )
+	return 0
+endfunction
+```
+
+* `work` is a function, a lambda or anything else that can be called with `args`. Use a lambda to keep what it makes, or to change a variable of yours:
+
+```basic
+import std.benchmark
+
+function Main( ) as Int32
+	var text = ""
+	var times = std.benchmark.run( function( )
+		text = std.format( "{} and {}", 1, 2 )
+	endfunction, 100 )
+	std.io.println( "{} runs, the last made {}", times.size( ), text )
+	return 0
+endfunction
+```
+
+* `work` is first called `runs` times without being timed, to warm up the caches, so it is called `2 * runs` times in all.  `runs` has to be given, and with 0 nothing is called
+* `args` are worked out once, before the first call.  `work` is not given your variables: one that it has as a `mutable` parameter is a copy, made anew for each call. So each run starts with the same values, such as an unsorted array for a sort, and the time includes making the copy
+* `work` does not have to give a result. One that it does give, the optimizer has to make
+* Each time includes reading the clock, about 10ns. For work that is near that or shorter, have `work` do it many times in a loop, and divide
+* The least and the median change less from one program run to the next than the mean and the most, which one interruption can raise
+* Build with `-O3` to measure
+
+`std.optimization.do_not_optimize( value )`, which needs no import, is for work inside `work` that the optimizer could remove or do while compiling. The optimizer has to make `value`, and takes it to be read there. An array, `String` or object is also taken to be changed, but a number is not, so a number that is a constant can still be worked with while compiling. It makes no instructions of its own
+
+[examples/json](../examples/json) has `benchmark.run( title, bytes, work )`, which prints the times and throughput as JSON Link's benchmarks do
+
+### Branch Hints
+
+`std.optimization.likely( condition )` and `std.optimization.unlikely( condition )` give `condition` unchanged, and tell the optimizer which way it usually goes. They need no import, and are what Clang's `__builtin_expect` is
+
+```basic
+if std.optimization.unlikely( at >= size ) then
+	throw Ended( )
+endif
+```
+
+Use them where a profile points, and measure each one: a wrong hint makes code slower. For a whole path that is rarely taken, such as reporting an error or filling a buffer again, declaring a function `cold function` also keeps its code out of the way. The branch that a `throw` makes is already taken to be unlikely
 
 ### Files
 Files are written in the prelude on C's `FILE *`, in the namespace `std.io`, e.g. `std.io.read_text( path )`, or `io.read_text( path )` after `alias io = std.io`.  A file is a `std.io.File` object, which closes it when it ends.  It holds a `Handle`, so it can be moved, e.g. returned or passed `mutable`, but not copied

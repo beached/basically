@@ -1,4 +1,4 @@
-' EXPECT: error is matched by two generic CUSTOMIZE blocks
+' EXPECT: error is matched by two generic customize blocks
 class Box( of T )
 	var value as T
 endclass

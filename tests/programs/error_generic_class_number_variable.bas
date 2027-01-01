@@ -1,4 +1,4 @@
-' EXPECT: error In FUNCTION Main: N of CLASS Fixed is worked out while compiling, so it cannot use n, which is a variable
+' EXPECT: error In function Main: N of class Fixed is worked out while compiling, so it cannot use n, which is a variable
 class Fixed( of T, N as Int64 const )
 	var items as T[const N]
 endclass

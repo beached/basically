@@ -1,4 +1,4 @@
-' EXPECT: error Pre and Post cannot call 'MayFail' because it can throw
+' EXPECT: error pre and post cannot call 'MayFail' because it can throw
 function MayFail( x as Int64 ) as Boolean
 	if x < 0 then
 		throw "negative"
@@ -7,7 +7,7 @@ function MayFail( x as Int64 ) as Boolean
 endfunction
 
 function CheckIt( x as Int64 ) as Int64
-	Pre( MayFail( x ) )
+	pre( MayFail( x ) )
 	return x
 endfunction
 

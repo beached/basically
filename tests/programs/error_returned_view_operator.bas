@@ -1,4 +1,4 @@
-' EXPECT: error an OPERATOR cannot return one yet
+' EXPECT: error an operator cannot return one yet
 class Samples
 	var values as Int64[]
 

@@ -376,7 +376,7 @@ namespace daw::basically::compile {
 		builder.SetInsertPoint( handler );
 		trap_if( builder.getTrue( ),
 		         "constant.threw",
-		         std::format( "CONST {} threw an error", c.name ) );
+		         std::format( "const {} threw an error", c.name ) );
 		builder.CreateUnreachable( );
 		builder.restoreIP( saved );
 	}

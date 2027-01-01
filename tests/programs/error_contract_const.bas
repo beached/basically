@@ -1,6 +1,6 @@
-' EXPECT: error it reached a precondition violation: Pre( n > 0 ) failed in Positive
+' EXPECT: error it reached a precondition violation: pre( n > 0 ) failed in Positive
 function Positive( n as Int32 ) as Int32
-	Pre( n > 0 )
+	pre( n > 0 )
 	return n
 endfunction
 

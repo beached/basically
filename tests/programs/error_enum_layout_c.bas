@@ -1,4 +1,4 @@
-' EXPECT: error In CLASS C: the member variable k is a Kind
+' EXPECT: error In class C: the member variable k is a Kind
 
 enum Kind
 	a

@@ -1,4 +1,4 @@
-' EXPECT: error The FOREACH element n is read-only, as CLASS Shelf has no OPERATOR []=( index AS Int64, value AS Numbers )
+' EXPECT: error The foreach element n is read-only, as class Shelf has no operator []=( index as Int64, value as Numbers )
 ' Changing a member that is not a CACHE VAR changes the object, so a read-only
 ' element cannot call the function
 class Numbers

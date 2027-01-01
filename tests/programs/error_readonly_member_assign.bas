@@ -1,4 +1,4 @@
-' EXPECT: error READONLY member Item.id cannot be mutated outside its constructor
+' EXPECT: error readonly member Item.id cannot be mutated outside its constructor
 class Item
 	readonly var id = 0
 	function Item( v as Int64 )

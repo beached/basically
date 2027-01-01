@@ -1,4 +1,4 @@
-' EXPECT: error TAIL_RETURN needs a call of a Basically function or method
+' EXPECT: error tail_return needs a call of a Basically function or method
 function Run( op as Int64 ) as Int64
 	var d = std.make_dispatch_table(
 		macro( ) as Int64

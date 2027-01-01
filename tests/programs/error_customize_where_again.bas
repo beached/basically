@@ -1,4 +1,4 @@
-' EXPECT: error twice has a WHERE in H, which applies to it here.  Leave it out
+' EXPECT: error twice has a where in H, which applies to it here.  Leave it out
 function is_whole( T as Type const ) as Boolean
 	return T is Int32 or T is Int64
 endfunction

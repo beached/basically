@@ -1,6 +1,6 @@
-' EXPECT: error old( ) can only be used in Post
+' EXPECT: error old( ) can only be used in post
 function Bad( x as Int64 ) as Int64
-	Pre( old( x ) >= 0 )
+	pre( old( x ) >= 0 )
 	return x
 endfunction
 

@@ -9,7 +9,7 @@ class MoveOnly
 endclass
 
 function Bad( m as MoveOnly mutable )
-	Post( old( m ).id = m.id )
+	post( old( m ).id = m.id )
 endfunction
 
 unsafe function Main( args as String[] ) as Int32

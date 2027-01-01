@@ -1,4 +1,4 @@
-' EXPECT: error has no CASE for V.Text, V.Number
+' EXPECT: error has no case for V.Text, V.Number
 variant V
 	Text as String
 	Number as Int64

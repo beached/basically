@@ -664,8 +664,8 @@ namespace daw::basically::check::detail {
 			throws_of( t->finally_body.get( ), from_finally, walk );
 			if( not from_finally.empty( ) ) {
 				walk.problems.push_back(
-				  std::format( "A FINALLY can throw {}, but it cannot throw, as it "
-				               "also runs while an error "
+				  std::format( "A finally can throw {}, but it cannot throw, as it "
+					             "also runs while an error "
 				               "leaves.  Catch it inside",
 				               type_name( *from_finally.begin( ) ) ) );
 			}
@@ -865,15 +865,15 @@ namespace daw::basically::check::detail {
 			auto const &name = ci.decl->name;
 			cannot_throw(
 			  ci.destructor,
-			  "The destructor of CLASS " + name,
+			  "The destructor of class " + name,
 			  "a destructor cannot throw, as it runs while an error leaves" );
 			cannot_throw(
 			  ci.copy_constructor,
-			  "The copy constructor of CLASS " + name,
+			  "The copy constructor of class " + name,
 			  "objects are copied in places that do not look for errors" );
 			cannot_throw(
 			  ci.default_constructor,
-			  "The default constructor of CLASS " + name,
+			  "The default constructor of class " + name,
 			  "it is not supported yet, as arrays and member variables make objects "
 			  "with it" );
 			for( auto const *m : ci.members ) {
@@ -883,7 +883,7 @@ namespace daw::basically::check::detail {
 				throws_of( m->rhs.get( ), thrown, walk );
 				fail_if( not thrown.empty( ),
 				         std::format(
-				           "In CLASS {}: the value of the member variable {} can throw "
+				           "In class {}: the value of the member variable {} can throw "
 				           "{}, which is not supported yet",
 				           name,
 				           m->identifier->identifier_name,
@@ -897,8 +897,8 @@ namespace daw::basically::check::detail {
 				auto const here =
 				  impl::location_scope( site.where.line, site.where.file );
 				fail(
-				  std::format( "TAIL_RETURN requires caller ({}) and callee ({}) "
-				               "to both throw or neither throw",
+				  std::format( "tail_return requires caller ({}) and callee ({}) "
+					             "to both throw or neither throw",
 				               site.caller->name,
 				               site.callee->name ) );
 			}
@@ -1044,7 +1044,7 @@ namespace daw::basically::check::detail {
 			}
 		}
 		fail_if( not prog.string_from_argument,
-		         "The prelude needs FUNCTION __DecodeLossy( units AS Char8[] ) AS "
+		         "The prelude needs function __DecodeLossy( units as Char8[] ) as "
 		         "String" );
 	}
 	/// An OPERATOR has no namespace, so a library's has to be for a type of
@@ -1073,7 +1073,7 @@ namespace daw::basically::check::detail {
 		  } );
 		auto const here = impl::location_scope( f.line, f.file );
 		fail_if( not own,
-		         std::format( "OPERATOR {} in library {} needs a parameter of one "
+		         std::format( "operator {} in library {} needs a parameter of one "
 		                      "of the library's own types",
 		                      f.name,
 		                      library ) );

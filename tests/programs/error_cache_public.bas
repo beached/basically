@@ -1,4 +1,4 @@
-' EXPECT: error A CACHE VAR must be PRIVATE: PRIVATE CACHE VAR
+' EXPECT: error A cache var must be private: private cache var
 class Numbers
 	cache var total = Int64( 0 )
 endclass

@@ -1,4 +1,4 @@
-' EXPECT: error Pre and Post cannot call foreign LIB function 'CAbs'
+' EXPECT: error pre and post cannot call foreign lib function 'CAbs'
 declare function CAbs lib "c" alias "abs" ( x as Int32 ) as Int32
 
 unsafe function WrapAbs( x as Int32 ) as Int32
@@ -6,7 +6,7 @@ unsafe function WrapAbs( x as Int32 ) as Int32
 endfunction
 
 unsafe function CheckIt( x as Int32 ) as Int32
-	Pre( WrapAbs( x ) >= 0 )
+	pre( WrapAbs( x ) >= 0 )
 	return x
 endfunction
 

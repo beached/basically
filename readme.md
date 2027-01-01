@@ -30,7 +30,8 @@ See [Compiling and Installing](doc/compiling.md) for all compiler flags, debugge
 ## Why Basically?
 
 ### Familiar and approachable (especially if you know BASIC)
-* **Reads like BASIC** — Line-oriented statements, case-insensitive keywords (`if`/`then`/`endif`, `for`/`to`/`next`, `while`/`wend`, `function`/`endfunction`), and `' ` or `rem` comments, with no line numbers, `GOTO`, or global variables.
+
+* **Reads like BASIC** — Line-oriented statements, lower case keywords (`if`/`then`/`endif`, `for`/`to`/`next`, `while`/`wend`, `function`/`endfunction`), and `' ` or `rem` comments, with no line numbers, `GOTO`, or global variables.
 * **Simple to start, batteries included** — Type inference with `var`, UTF-8 `String`s, dynamic arrays, `HashMap`/`HashSet`, `Optional`, `std.time`/`std.calendar`/`std.time_zone`, compile-time checked `std.format` and `$"..."` string interpolation, and file/memory-mapped I/O out of the box.
 * **Grows with you** — Write straightforward scripts and tools using just `var`, functions, and arrays, and reach for generics, concurrency, SIMD, or C FFI only when you need them.
 
@@ -44,7 +45,7 @@ See [Compiling and Installing](doc/compiling.md) for all compiler flags, debugge
 
 ### Everyday BASIC, Modernized
 
-Clean, readable code with value classes, `foreach`, `Pre` contracts, and compile-time checked formatting—no header files or manual memory management:
+Clean, readable code with value classes, `foreach`, `pre` contracts, and compile-time checked formatting—no header files or manual memory management:
 
 ```basic
 class Item
@@ -52,7 +53,7 @@ class Item
 	var price as Float64
 
 	function Item( name as String, price as Float64 )
-		Pre( price >= 0.0 )
+		pre( price >= 0.0 )
 		self.name = name
 		self.price = price
 	endfunction

@@ -1,4 +1,4 @@
-' EXPECT: error A CASE value is listed more than once in a SWITCH: 3
+' EXPECT: error A case value is listed more than once in a switch: 3
 function Main( args as String[] ) as Int32
 	var n = Int32( 3 )
 	switch n

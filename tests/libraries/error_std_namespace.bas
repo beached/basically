@@ -1,4 +1,4 @@
-' EXPECT: error NAMESPACE std is the standard library's, so nothing else can add names to it
+' EXPECT: error namespace std is the standard library's, so nothing else can add names to it
 namespace std.io
 	function shout( )
 	endfunction

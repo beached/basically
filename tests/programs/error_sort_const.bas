@@ -1,4 +1,4 @@
-' EXPECT: error sort( ) changes the array, and a CONST cannot be changed
+' EXPECT: error sort( ) changes the array, and a const cannot be changed
 ' A CONST stays as it is
 class Res
 	private var h as Handle

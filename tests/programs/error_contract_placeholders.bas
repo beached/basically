@@ -1,6 +1,6 @@
-' EXPECT: error Pre and Post message has 2 placeholders for 1 arguments
+' EXPECT: error pre and post message has 2 placeholders for 1 arguments
 function Bad( n as Int32 ) as Int32
-	Pre( n > 0, "bad {} and {}", n )
+	pre( n > 0, "bad {} and {}", n )
 	return n
 endfunction
 

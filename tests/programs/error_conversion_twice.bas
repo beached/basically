@@ -1,4 +1,4 @@
-' EXPECT: error CLASS Point has more than one OPERATOR AS Int64
+' EXPECT: error class Point has more than one operator as Int64
 class Point
 	var x = Int64( 0 )
 

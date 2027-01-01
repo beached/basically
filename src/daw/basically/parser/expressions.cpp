@@ -166,7 +166,7 @@ namespace daw::basically::parser::detail {
 				end = first.find( '.', end + 1 );
 				auto const name = first.substr( 0, end );
 				daw_fail_if( state.is_private_here( name ),
-				             std::format( "{} is PRIVATE to namespace {}",
+				             std::format( "{} is private to namespace {}",
 				                          name,
 				                          name.substr( 0, name.rfind( '.' ) ) ) );
 			}
@@ -486,7 +486,7 @@ namespace daw::basically::parser::detail {
 		       lex_parts[n].type == LexTypes::EndOfLine ) {
 			++n;
 		}
-		if( n >= lex_parts.size( ) or not is_word( lex_parts[n], "OF" ) ) {
+		if( n >= lex_parts.size( ) or not is_word( lex_parts[n], "of" ) ) {
 			return false;
 		}
 		++n;
@@ -516,7 +516,7 @@ namespace daw::basically::parser::detail {
 		}
 		auto const next = lex_parts[n + 1].type;
 		if( next == LexTypes::LeftBracket ) {
-			return not is_word( lex_parts[n + 2], "OF" ) and
+			return not is_word( lex_parts[n + 2], "of" ) and
 			       lex_parts[n].part != "typeof" and
 			       lex_parts[n].part != "elementtype" and
 			       lex_parts[n].part != "underlying_type" and
@@ -802,8 +802,8 @@ namespace daw::basically::parser::detail {
 			return parse_lambda( lex_parts, state, false );
 		case LexTypes::Unsafe:
 			daw_fail_if( lex_parts[1].type != LexTypes::Function,
-			             "Unexpected token in expression: UNSAFE in an expression "
-			             "comes before FUNCTION" );
+			             "Unexpected token in expression: unsafe in an expression "
+			             "comes before function" );
 			lex_parts.remove_prefix( );
 			return parse_lambda( lex_parts, state, true );
 		case LexTypes::LeftBracket: {
@@ -1055,7 +1055,7 @@ namespace daw::basically::parser::detail {
 	}
 	[[nodiscard]] ast::ASTNodeExpressionPtr
 	parse_alignment( lexer_range &lex_parts, parser_state &state ) {
-		if( not is_word( lex_parts[0], "ALIGN" ) or
+		if( not is_word( lex_parts[0], "align" ) or
 		    lex_parts[1].type != LexTypes::LeftBracket ) {
 			return nullptr;
 		}
@@ -1277,7 +1277,7 @@ namespace daw::basically::parser::detail {
 					skip_newlines( lex_parts );
 					expect( lex_parts,
 					        LexTypes::RightBracket,
-					        "Expected ) after binding in IS" );
+					        "Expected ) after binding in is" );
 				}
 				lhs = std::move( is_node );
 				continue;
@@ -1321,8 +1321,8 @@ namespace daw::basically::parser::detail {
 	}
 	[[nodiscard]] ast::ASTNodeExpressionPtr
 	negate_expression( ast::ASTNodeExpressionPtr expr, parser_state &state ) {
-		auto op = state.find_op( "NOT", operator_type::Prefix );
-		daw_fail_if( not op, "NOT is not defined" );
+		auto op = state.find_op( "not", operator_type::Prefix );
+		daw_fail_if( not op, "not is not defined" );
 		return daw::make_unique<ast::ASTNodeExpressionOperatorCall>(
 		  op->name,
 		  op->precedence,

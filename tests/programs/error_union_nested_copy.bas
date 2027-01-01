@@ -1,4 +1,4 @@
-' EXPECT: error the member variable wrappers is a Wrapper[const 2].  The member variables of a LAYOUT UNION
+' EXPECT: error the member variable wrappers is a Wrapper[const 2].  The member variables of a layout union
 class Inner layout c
 	private var h as Handle
 

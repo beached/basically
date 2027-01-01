@@ -1,7 +1,7 @@
-' EXPECT: error Invariant requires member VAR n to be PRIVATE
+' EXPECT: error invariant requires member var n to be private
 class Box
 	var n = 0
-	Invariant( valid( ) )
+	invariant( valid( ) )
 
 	private function valid( ) as Boolean
 		return n >= 0

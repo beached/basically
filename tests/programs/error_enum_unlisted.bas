@@ -1,4 +1,4 @@
-' EXPECT: error 4 is not the number of a value of ENUM Kind
+' EXPECT: error 4 is not the number of a value of enum Kind
 
 enum Kind as UInt8
 	a
