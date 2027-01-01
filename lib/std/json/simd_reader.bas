@@ -556,8 +556,9 @@ namespace std.json
 		endfunction
 
 		' Tries to consume the next member of the open object in one step when
-		' its key is name (known plain) with : right after its closing quote:
-		' handles , (when not first) + "name" + : and leaves at on the value.
+		' its key is name (known plain) with only space between its closing quote
+		' and the : handles , (when not first) + "name" + : and leaves at on the
+		' value.
 		' Returns false without changing reader state if anything differs
 		unsafe function __step_plain_member( readonly name as String, name_len as Int64 ) as Boolean
 			index.ensure( input )
@@ -576,10 +577,17 @@ namespace std.json
 				key_at = index.peek( 1 )
 			endif
 			var colon_at = index.peek( skip + 1 )
-			if colon_at - key_at <> name_len + 2 or colon_at >= size then
+			if colon_at >= size then
 				return false
 			endif
-			if std.__from_chars_fp.load_u8( raw, colon_at ) <> std.json.__ascii.colon or std.__from_chars_fp.load_u8( raw, key_at ) <> std.json.__ascii.quote or std.__from_chars_fp.load_u8( raw, colon_at - 1 ) <> std.json.__ascii.quote then
+			var quote_at = key_at + name_len + 1
+			if std.optimization.unlikely( colon_at <> quote_at + 1 ) then
+				' Sooner is a shorter key.  Later may be space before the colon
+				if colon_at <= quote_at or not __is_space_until( quote_at + 1, colon_at ) then
+					return false
+				endif
+			endif
+			if std.__from_chars_fp.load_u8( raw, colon_at ) <> std.json.__ascii.colon or std.__from_chars_fp.load_u8( raw, key_at ) <> std.json.__ascii.quote or std.__from_chars_fp.load_u8( raw, quote_at ) <> std.json.__ascii.quote then
 				return false
 			endif
 			if not std.optimization.inline( name.__IsText( std.sys.offset( raw, key_at + 1 ), name_len ) ) then
@@ -591,15 +599,21 @@ namespace std.json
 		endfunction
 
 		' The name and the colon are the next two entries, and the colon says
-		' where the name ends, so nothing is searched for.  A name with space
-		' before its colon is left to read_key
+		' where the name ends, so nothing is searched for
 		unsafe function __match_plain_key( readonly name as String ) as Boolean
 			var size = std.as_bytes( name ).size( )
 			var after = index.peek( 1 )
-			if after - at <> size + 2 or after >= input.size( ) then
+			if after >= input.size( ) then
 				return false
 			endif
-			if ( input[after] as UInt8 ) <> std.json.__ascii.colon or ( input[at] as UInt8 ) <> std.json.__ascii.quote or ( input[after - 1] as UInt8 ) <> std.json.__ascii.quote then
+			var quote_at = at + size + 1
+			if std.optimization.unlikely( after <> quote_at + 1 ) then
+				' Sooner is a shorter key.  Later may be space before the colon
+				if after <= quote_at or not __is_space_until( quote_at + 1, after ) then
+					return false
+				endif
+			endif
+			if ( input[after] as UInt8 ) <> std.json.__ascii.colon or ( input[at] as UInt8 ) <> std.json.__ascii.quote or ( input[quote_at] as UInt8 ) <> std.json.__ascii.quote then
 				return false
 			endif
 			if not std.optimization.inline( name.__IsText( input.view( at + 1, size ).__Data( ), size ) ) then
@@ -616,11 +630,34 @@ namespace std.json
 			if at >= input.size( ) or after >= input.size( ) or after < at + 2 then
 				return false
 			endif
-			if ( input[after] as UInt8 ) <> std.json.__ascii.colon or ( input[at] as UInt8 ) <> std.json.__ascii.quote or ( input[after - 1] as UInt8 ) <> std.json.__ascii.quote then
+			if ( input[after] as UInt8 ) <> std.json.__ascii.colon or ( input[at] as UInt8 ) <> std.json.__ascii.quote then
 				return false
 			endif
+			' The closing quote is before the colon, with at most space between
+			var last = after - 1
+			if std.optimization.unlikely( ( input[last] as UInt8 ) <> std.json.__ascii.quote ) then
+				while last > at and std.json.__is_space( input[last] as UInt8 )
+					last = last - 1
+				wend
+				if last = at or ( input[last] as UInt8 ) <> std.json.__ascii.quote then
+					return false
+				endif
+			endif
 			key_start = at + 1
-			key_size = after - at - 2
+			key_size = last - at - 1
+			return true
+		endfunction
+
+		' Whether the bytes from start up to stop are all space.  stop is no more
+		' than the size
+		private function __is_space_until( start as Int64, stop as Int64 ) as Boolean
+			var pos = start
+			while pos < stop
+				if not std.json.__is_space( input[pos] as UInt8 ) then
+					return false
+				endif
+				pos = pos + 1
+			wend
 			return true
 		endfunction
 
