@@ -93,10 +93,6 @@ namespace daw::basically::compile {
 		bool error_value = false;
 		/// object is the heap block of a large error, which is only freed
 		bool free_block = false;
-		/// For a READONLY VAR local: the token from llvm.invariant.start.p0,
-		/// ended by llvm.invariant.end.p0 before destruction or scope exit
-		llvm::Value *invariant_token = nullptr;
-		std::uint64_t invariant_size = 0;
 	};
 
 	/// Where an error goes in the innermost TRY: its CATCH blocks, once the
@@ -466,8 +462,6 @@ namespace daw::basically::compile {
 		[[nodiscard]] bool has_copy_constructor( check::TypePtr t ) const;
 		/// Whether t is a fixed array or has a fixed array member
 		[[nodiscard]] bool has_fixed_array( check::TypePtr t ) const;
-		/// Whether t, or any class inside it, has a PRIVATE CACHE VAR member
-		[[nodiscard]] bool has_cache_member( check::TypePtr t ) const;
 		/// Whether t can carry LLVM's transitive readonly parameter attribute:
 		/// no CACHE VAR, no Handle, no MutableView, and no lambda captures
 		[[nodiscard]] bool is_deeply_readonly_type( check::TypePtr t ) const;
@@ -842,9 +836,6 @@ namespace daw::basically::compile {
 		/// Adds an object to destroy at the end of the current scope
 		void add_cleanup( llvm::Value *object, check::TypePtr t,
 		                  ast::ASTNode const *decl );
-		void add_readonly_cleanup( llvm::Value *object, check::TypePtr t,
-		                           ast::ASTNode const *decl, llvm::Value *token,
-		                           std::uint64_t bytes );
 		/// Destroys the temporaries made since mark
 		void flush_temporaries( std::size_t mark );
 

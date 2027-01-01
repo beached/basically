@@ -1,5 +1,7 @@
-' A READONLY VAR that is moved into another variable shares its storage with it,
-' which can change it, so LLVM must not be told that it is invariant
+' EXPECT: exit 0
+' OUTPUT: 42 3
+' A readonly var that is moved into another variable shares its storage with it,
+' which can change it
 class Point
 	var x = 1
 	var y = 2

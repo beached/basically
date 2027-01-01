@@ -616,23 +616,6 @@ namespace daw::basically::compile {
 		}
 	}
 
-	void generate_code_state::add_readonly_cleanup( llvm::Value *object,
-	                                                check::TypePtr t,
-	                                                ast::ASTNode const *decl,
-	                                                llvm::Value *token,
-	                                                std::uint64_t bytes ) {
-		auto c = cleanup{ object, needs_destroy( t ) ? t : nullptr, decl };
-		c.invariant_token = token;
-		c.invariant_size = bytes;
-		if( c.type ) {
-			if( auto it = drop_flags.find( decl );
-			    decl and it != drop_flags.end( ) ) {
-				c.flag = it->second;
-			}
-		}
-		scopes.back( ).push_back( std::move( c ) );
-	}
-
 	void generate_code_state::flush_temporaries( std::size_t mark ) {
 		if( not block_terminated( ) ) {
 			// Most recent first: an element is written back before the object it

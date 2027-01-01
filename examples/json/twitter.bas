@@ -249,9 +249,9 @@ function Main( args as String[] ) as Int32
 		std.io.println( "usage: {} twitter.json", args[0] )
 		return 1
 	endif
-	var file = std.io.MappedFile( args[1] )
+	readonly var file = std.io.MappedFile( args[1] )
 
-	var bytes = file.size( )
+	readonly var bytes = file.size( )
 
 	var result as Twitter
 	benchmark.run( "twitter from_json", bytes, function( )
@@ -263,7 +263,7 @@ function Main( args as String[] ) as Int32
 		text = std.json.to_json( result )
 	endfunction )
 
-	var again = std.json.from_json( Twitter, text )
+	readonly var again = std.json.from_json( Twitter, text )
 	std.io.println( "round trip: {}", std.json.to_json( again ) = text )
 	return 0
 endfunction

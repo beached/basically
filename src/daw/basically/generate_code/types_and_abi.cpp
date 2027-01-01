@@ -298,31 +298,6 @@ namespace daw::basically::compile {
 		                    } );
 	}
 
-	bool generate_code_state::has_cache_member( check::TypePtr t ) const {
-		auto seen = std::set<check::TypePtr>( );
-		auto check = [&]( auto &self, check::TypePtr cur ) -> bool {
-			if( not cur or not check::is_object( cur ) ) {
-				return false;
-			}
-			if( check::is_array( cur ) or check::is_fixed_array( cur ) ) {
-				return self( self, element_of( cur ) );
-			}
-			if( not seen.insert( cur ).second ) {
-				return false;
-			}
-			auto const it = prog->classes.find( cur );
-			if( it == prog->classes.end( ) ) {
-				return false;
-			}
-			return std::any_of( it->second.members.begin( ),
-			                    it->second.members.end( ),
-			                    [&]( auto const *m ) {
-				                    return m->is_cache or self( self, m->checked_type );
-			                    } );
-		};
-		return check( check, t );
-	}
-
 	bool generate_code_state::is_deeply_readonly_type( check::TypePtr t ) const {
 		auto seen = std::set<check::TypePtr>( );
 		auto check = [&]( auto &self, check::TypePtr cur ) -> bool {
