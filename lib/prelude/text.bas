@@ -1394,7 +1394,7 @@ namespace std
 		' Whether the text is count units, which are all ASCII
 		unsafe function __IsText( units as Handle, count as Int64 ) as Boolean
 			if is_normal( ) then
-				return unit_count( ) = count and __SameUnits( first_unit( ), units, count )
+				return unit_count( ) = count and std.optimization.inline( __SameUnits( first_unit( ), units, count ) )
 			endif
 			' A few characters that are not ASCII are the same as ones that are
 			return __CompareUnits( normalized( ), std.sys.view( Char8, units, count ) ) = 0

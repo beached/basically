@@ -2570,7 +2570,7 @@ namespace std.json.maps
 									const name_len = std.json.__ascii.__byte_len( name )
 									when name_len > 0 then
 										const name_first = std.json.__ascii.__unit( name )
-										if key_size = name_len and key_first = name_first and reader.__raw_key_is( key_start, name_len, name ) then
+										if key_size = name_len and key_first = name_first and std.optimization.inline( reader.__raw_key_is( key_start, name_len, name ) ) then
 											reader.__consume_raw_key( )
 											return line.index
 										endif
@@ -2642,7 +2642,7 @@ namespace std.json.maps
 									const name_len = std.json.__ascii.__byte_len( name )
 									when name_len > 0 then
 										const name_first = std.json.__ascii.__unit( name )
-										if key_size = name_len and key_first = name_first and reader.__raw_key_is( key_start, name_len, name ) then
+										if key_size = name_len and key_first = name_first and std.optimization.inline( reader.__raw_key_is( key_start, name_len, name ) ) then
 											reader.__consume_raw_key( )
 											return m.index
 										endif

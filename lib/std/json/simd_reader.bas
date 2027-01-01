@@ -582,7 +582,7 @@ namespace std.json
 			if std.__from_chars_fp.load_u8( raw, colon_at ) <> std.json.__ascii.colon or std.__from_chars_fp.load_u8( raw, key_at ) <> std.json.__ascii.quote or std.__from_chars_fp.load_u8( raw, colon_at - 1 ) <> std.json.__ascii.quote then
 				return false
 			endif
-			if not name.__IsText( std.sys.offset( raw, key_at + 1 ), name_len ) then
+			if not std.optimization.inline( name.__IsText( std.sys.offset( raw, key_at + 1 ), name_len ) ) then
 				return false
 			endif
 			opened = false
@@ -602,7 +602,7 @@ namespace std.json
 			if ( input[after] as UInt8 ) <> std.json.__ascii.colon or ( input[at] as UInt8 ) <> std.json.__ascii.quote or ( input[after - 1] as UInt8 ) <> std.json.__ascii.quote then
 				return false
 			endif
-			if not name.__IsText( input.view( at + 1, size ).__Data( ), size ) then
+			if not std.optimization.inline( name.__IsText( input.view( at + 1, size ).__Data( ), size ) ) then
 				return false
 			endif
 			at = index.advance( 2 )
@@ -631,7 +631,7 @@ namespace std.json
 
 		' Whether the raw key bytes at [start, start + size) equal name
 		unsafe function __raw_key_is( key_start as Int64, key_size as Int64, readonly name as String ) as Boolean
-			return name.__IsText( std.sys.offset( input.__Data( ), key_start ), key_size )
+			return std.optimization.inline( name.__IsText( std.sys.offset( input.__Data( ), key_start ), key_size ) )
 		endfunction
 
 		' Advances past a raw key and its :
