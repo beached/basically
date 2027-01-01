@@ -2,7 +2,7 @@
 
 [← Back to README](../readme.md)
 
-Status: proposed 2027-01-01.  [Step](#steps) 1 is built: `__WaitForDescriptors`, `__ReadDescriptor`, `__WriteDescriptor` and `__OpenPipe` in `lib/std/task_runtime`, and files are opened close-on-exec. Step 2 is built: `std.process` has `Command`, `ExitStatus`, `Child` and `start`. Step 3 is built: `PipeReader`, `PipeWriter`, `open_pipe`, `Stdio.pipe` and `run`. Tested on Linux only; that macOS's `fopen` takes `e` is not checked.
+Status: proposed 2027-01-01.  [Step](#steps) 1 is built: `__WaitForDescriptors`, `__ReadDescriptor`, `__WriteDescriptor` and `__OpenPipe` in `lib/std/task_runtime`, and files are opened close-on-exec. Step 2 is built: `std.process` has `Command`, `ExitStatus`, `Child` and `start`. Step 3 is built: `PipeReader`, `PipeWriter`, `open_pipe`, `Stdio.pipe` and `run`. Step 4 is built: `Pipeline`, `RunningPipeline` and `PipelineResult`. Tested on Linux only; that macOS's `fopen` takes `e` is not checked.
 
 ## Goal
 
@@ -157,7 +157,8 @@ var result = std.process.run( std.process.Pipeline( { list, find } ) )
 * `run` and `start` take a `Pipeline` as they take a `Command`. The first command's input and the last one's output are the pipeline's
 * It succeeds when every command does, except that `check( )`, `checked( )` and `success( )` do not count a stage before the last that `SIGPIPE` ended, as a consumer can stop before its producer is done (`yes | head -1`). The result still has the status of each, in pipeline order
 * An empty pipeline is invalid. Interior input/output redirections that conflict with the connections are rejected rather than silently overridden. Standard error is collected separately for each stage by default; an explicit merge follows that stage's output. The pipeline's `capture_limit` covers all captured streams, and those of its commands are not used
-* Starting a pipeline gives a move-only running pipeline owner (working name `RunningPipeline`), distinct from the copyable description. It owns every stage and exposes the first input and final output. Waiting and cancellation use the same rules as a child
+* `run` and `wait` give a `std.process.PipelineResult`: `statuses` and `errors` with one for each command, `output`, `success( )`, `output_text( )`, `errors_text( stage )`, `check( )` and `checked( )`. The `ExitError` from `check( )` has the `stage`
+* Starting a pipeline gives a move-only `std.process.RunningPipeline`, distinct from the copyable description. It owns every stage and exposes the first input and final output. Waiting and cancellation use the same rules as a child
 * If starting one stage fails, close the unused pipe ends, end and reap any stages already started, and report the launch error. The parent closes every unused end immediately so that it cannot prevent EOF
 * It is a library class and not an operator.  `a | b` could be added later
 
