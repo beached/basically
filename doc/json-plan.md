@@ -101,6 +101,7 @@ In the order suggested.
 4. Escaped strings: reserve once, copy the runs between escapes and check once
    * Done 2027-01-01 for string values: `SimdReader` bounds the text by the next token and decodes straight into the `String`, one allocation, 387 fewer on a twitter read and about 3% fewer cycles. `read_text`, keys and the byte-at-a-time `Reader` still build a `Byte[]`
 5. Member names: compare with the known name inline instead of calling `String.__IsText`, about 4-5% of reading
+   * Done 2027-01-01: `String.__IsText` is inlined where member names are compared, so a constant name folds to a few word comparisons. 4.8% fewer cycles on a twitter read, best time about 409 µs to 375. Class building is what is left
 6. Class building: profile it before changing anything, starting with how the 38 members of `User` are moved
 
 #### Dates
