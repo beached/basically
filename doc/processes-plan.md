@@ -2,7 +2,7 @@
 
 [← Back to README](../readme.md)
 
-Status: proposed 2027-01-01.  [Step](#steps) 1 is built: `__WaitForDescriptors`, `__ReadDescriptor`, `__WriteDescriptor` and `__OpenPipe` in `lib/std/task_runtime`, and files are opened close-on-exec. Step 2 is built: `std.process` has `Command`, `ExitStatus`, `Child` and `start`. Step 3 is built: `PipeReader`, `PipeWriter`, `open_pipe`, `Stdio.pipe` and `run`. Step 4 is built: `Pipeline`, `RunningPipeline` and `PipelineResult`. Tested on Linux only; that macOS's `fopen` takes `e` is not checked.
+Status: proposed 2027-01-01.  [Step](#steps) 1 is built: `__WaitForDescriptors`, `__ReadDescriptor`, `__WriteDescriptor` and `__OpenPipe` in `lib/std/task_runtime`, and files are opened close-on-exec. Step 2 is built: `std.process` has `Command`, `ExitStatus`, `Child` and `start`. Step 3 is built: `PipeReader`, `PipeWriter`, `open_pipe`, `Stdio.pipe` and `run`. Step 4 is built: `Pipeline`, `RunningPipeline` and `PipelineResult`. Step 5 is built: passed pipes. Tested on Linux only; that macOS's `fopen` takes `e` is not checked.
 
 ## Goal
 
@@ -133,6 +133,7 @@ endfunction
 `std.process.PipeReader` and `std.process.PipeWriter` are the two ends.  `std.process.open_pipe( reader, writer )` makes one without a process, as `std.channel.open` does.
 
 * They have the functions of a `std.io.File`: `read_line`, `at_end`, `read_text`, `read_bytes`, `write`, `write_line`, `write_bytes`, `print`, `println`, `close`, so code that takes either is generic in the usual way
+* `std.process.adopt_reader( fd )` and `adopt_writer( fd )` are `unsafe` and take over a descriptor from elsewhere, such as a C library or a shell's `3<file`. It is closed by the reader or writer, made non-blocking (which holds for every copy of it) and not inherited. This is the one place a raw descriptor number is given. On Windows it would be a `Handle`
 * A `PipeWriter` is a `std.Sink`. A `PipeReader` is not yet a `std.Source`: `read` is given a `readonly` source, and reading a pipe changes it
 * Each has one owner and can be moved to a task
 * Writes are not buffered by the library, so there is no `flush` to forget when the other side is waiting
@@ -303,6 +304,7 @@ A child that is a Basically program takes its ends with `std.process.inherited_r
 * Numbers, rather than names, also work with other programs that are told a descriptor, such as `gpg --status-fd`
 * An inherited end can be taken once, and is then close-on-exec, so ordinary subsequently spawned programs do not inherit it. Inherited ends that have not yet been claimed must not leak into subsequent Basically-spawned programs. A number that is not a pipe open in that direction throws a `ProcessError`
 * `run` does not take such a command, as nothing would be at the other end
+* A number is from 3 to 1023. The commands of a pipeline can have them too, and `RunningPipeline` gives the ends with `take_writer( stage, n )` and `take_reader( stage, n )`
 
 ## Typed Messages
 

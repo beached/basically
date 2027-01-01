@@ -9,6 +9,9 @@ import std.time
 ' The descriptor that the reaper of detached processes reads, plus one, or 0
 declare function __ProcessReaperWord intrinsic "global_slot" ( ) as Handle
 
+' Held while an inherited pipe end is claimed
+declare function __InheritedLock intrinsic "global_slot" ( ) as Handle
+
 namespace std.platform.posix
 	' A posix_spawn_file_actions_t and a posix_spawnattr_t are passed as memory
 	' of 512 bytes, which is more than either takes
@@ -18,6 +21,7 @@ namespace std.platform.posix
 	declare function posix_spawn_file_actions_adddup2 lib "c" ( actions as Handle, from as Int32, into as Int32 ) as Int32
 	declare function posix_spawn_file_actions_addopen lib "c" ( actions as Handle, fd as Int32, path as std.CString, flags as Int32, mode as UInt32 ) as Int32
 	declare function posix_spawn_file_actions_addchdir_np lib "c" ( actions as Handle, path as std.CString ) as Int32
+	declare function posix_spawn_file_actions_addclose lib "c" ( actions as Handle, fd as Int32 ) as Int32
 	' glibc 2.34
 	declare function posix_spawn_file_actions_addclosefrom_np lib "c" ( actions as Handle, from as Int32 ) as Int32
 	' macOS
@@ -217,8 +221,9 @@ namespace std.process
 		function PipeReader( )
 		endfunction
 
-		' Takes a descriptor that does not block
-		unsafe function PipeReader( fd as Int32 )
+		' Takes a descriptor that does not block, for std.process.__Reader
+		unsafe function __Open( fd as Int32 )
+			close( )
 			handle = __AddressHandle( ( fd as Int64 ) + 1 )
 		endfunction
 
@@ -433,8 +438,9 @@ namespace std.process
 		function PipeWriter( )
 		endfunction
 
-		' Takes a descriptor that does not block
-		unsafe function PipeWriter( fd as Int32 )
+		' Takes a descriptor that does not block, for std.process.__Writer
+		unsafe function __Open( fd as Int32 )
+			close( )
 			handle = __AddressHandle( ( fd as Int64 ) + 1 )
 		endfunction
 
@@ -544,23 +550,88 @@ namespace std.process
 		endfunction
 	endclass
 
-	' The descriptor, or one like it above the standard streams, so that making
+	unsafe function __Reader( fd as Int32 ) as std.process.PipeReader
+		var reader = std.process.PipeReader( )
+		reader.__Open( fd )
+		return reader
+	endfunction
+
+	unsafe function __Writer( fd as Int32 ) as std.process.PipeWriter
+		var writer = std.process.PipeWriter( )
+		writer.__Open( fd )
+		return writer
+	endfunction
+
+	' Makes a descriptor from elsewhere ready to be read or written here.  Throws,
+	' and leaves it as it was, when it is not open that way
+	unsafe function __Adopt( fd as Int32, writes as Boolean )
+		when std.target.os = "windows" then
+			throw std.process.ProcessError( "Descriptors are not supported on Windows" )
+		else
+			var what = "Descriptor " + fd as String + " is not open for "
+			' The access mode that will not do: O_RDONLY is 0 and O_WRONLY is 1
+			var wrong = 1 as Int32
+			if writes then
+				what = what + "writing"
+				wrong = 0 as Int32
+			else
+				what = what + "reading"
+			endif
+			' F_GETFL
+			var mode = std.platform.posix.fcntl( fd, 3 as Int32, 0 as Int32 )
+			if mode < 0 as Int32 then
+				var code = __Errno( )
+				throw std.process.ProcessError( what + ": " + std.platform.posix.error_text( code ), code )
+			endif
+			if ( mode & ( 3 as Int32 ) ) = wrong then
+				throw std.process.ProcessError( what )
+			endif
+			' F_SETFD with FD_CLOEXEC
+			if not std.platform.posix.set_descriptor_option( fd, 2 as Int32, 1 as Int32 ) or not __SetNonblocking( fd ) then
+				var code = __Errno( )
+				throw std.process.ProcessError( what + ": " + std.platform.posix.error_text( code ), code )
+			endif
+			when std.target.os = "macos" then
+				if writes then
+					' F_SETNOSIGPIPE
+					_ = std.platform.posix.set_descriptor_option( fd, 73 as Int32, 1 as Int32 )
+				endif
+			endwhen
+		endwhen
+	endfunction
+
+	' Takes over a descriptor that was opened elsewhere, such as by a C library,
+	' to read it.  It is closed when the reader is, so nothing else may close it.
+	' It is made to not block, which also holds for every other copy of it, even
+	' one of another program, and to not go to the programs that this one starts
+	unsafe function adopt_reader( fd as Int32 ) as std.process.PipeReader
+		std.process.__Adopt( fd, false )
+		return std.process.__Reader( fd )
+	endfunction
+
+	' The same, to write it
+	unsafe function adopt_writer( fd as Int32 ) as std.process.PipeWriter
+		std.process.__Adopt( fd, true )
+		return std.process.__Writer( fd )
+	endfunction
+
+	' The descriptor, or one like it that is at least lowest, so that making
 	' those of a child does not write over it
-	unsafe function __AboveStreams( fd as Int32 ) as Int32
+	unsafe function __Above( fd as Int32, lowest as Int32 ) as Int32
 		when std.target.os = "windows" then
 			return fd
 		else
-			if fd > 2 as Int32 then
+			if fd >= lowest then
 				return fd
 			endif
 			var made = -1 as Int32
 			' F_DUPFD_CLOEXEC
 			when std.target.os = "macos" and std.target.arch = "aarch64" then
-				made = std.platform.posix.fcntl_apple_arm( fd, 67 as Int32, 0, 0, 0, 0, 0, 0, 3 )
+				made = std.platform.posix.fcntl_apple_arm( fd, 67 as Int32, 0, 0, 0, 0, 0, 0, lowest as Int64 )
 			elsewhen std.target.os = "macos" then
-				made = std.platform.posix.fcntl( fd, 67 as Int32, 3 as Int32 )
+				made = std.platform.posix.fcntl( fd, 67 as Int32, lowest )
 			else
-				made = std.platform.posix.fcntl( fd, 1030 as Int32, 3 as Int32 )
+				made = std.platform.posix.fcntl( fd, 1030 as Int32, lowest )
 			endwhen
 			var code = __Errno( )
 			_ = std.platform.posix.close( fd )
@@ -579,8 +650,8 @@ namespace std.process
 		if code <> 0 as Int32 then
 			throw std.process.ProcessError( "Cannot make a pipe: " + std.platform.posix.error_text( code ), code )
 		endif
-		reader = std.process.__AboveStreams( reader )
-		writer = std.process.__AboveStreams( writer )
+		reader = std.process.__Above( reader, 3 as Int32 )
+		writer = std.process.__Above( writer, 3 as Int32 )
 		var ours_reads = to_child = -1 or to_child = 1
 		var ours_writes = to_child = -1 or to_child = 0
 		if ( ours_reads and not __SetNonblocking( reader ) ) or ( ours_writes and not __SetNonblocking( writer ) ) then
@@ -600,8 +671,78 @@ namespace std.process
 		var from = 0 as Int32
 		var into = 0 as Int32
 		std.process.__MakePipe( from, into, -1 )
-		reader = std.process.PipeReader( from )
-		writer = std.process.PipeWriter( into )
+		reader = std.process.__Reader( from )
+		writer = std.process.__Writer( into )
+	endfunction
+
+	' Takes an end that the program that started this one passed to it.  One
+	' that it got this way is not closed by exec, which claiming sets, so that
+	' the programs this one starts do not get it, and it is not taken twice.
+	' Nothing this library opens can be taken.  writes says which end it is
+	unsafe function __Claim( number as Int64, writes as Boolean )
+		when std.target.os = "windows" then
+			throw std.process.ProcessError( "Inherited pipes are not supported on Windows yet" )
+		else
+			var what = "Descriptor " + number as String + " is not a pipe that was passed to this program for "
+			if writes then
+				what = what + "writing"
+			else
+				what = what + "reading"
+			endif
+			if number < 3 or number > 1023 then
+				throw std.process.ProcessError( what )
+			endif
+			var fd = number as Int32
+			var lock = __InheritedLock( )
+			var expected = 0
+			while not __AtomicCompareExchangeAt( lock, expected, 1, __MemoryOrder.acq_rel, __LoadOrder.acquire )
+				expected = 0
+			wend
+			' F_GETFD and F_GETFL
+			var closes = std.platform.posix.fcntl( fd, 1 as Int32, 0 as Int32 )
+			var mode = std.platform.posix.fcntl( fd, 3 as Int32, 0 as Int32 )
+			var wanted = 0 as Int32
+			if writes then
+				wanted = 1 as Int32
+			endif
+			var passed = closes = 0 as Int32 and mode >= 0 as Int32 and ( mode & ( 3 as Int32 ) ) = wanted
+			if passed then
+				when std.target.os = "macos" then
+					' ESPIPE from lseek
+					passed = std.platform.posix.lseek( fd, 0, 1 as Int32 ) < 0 and __Errno( ) = 29 as Int32
+				else
+					' F_GETPIPE_SZ, which only a pipe has
+					passed = std.platform.posix.fcntl( fd, 1032 as Int32, 0 as Int32 ) > 0 as Int32
+				endwhen
+			endif
+			if passed then
+				' F_SETFD with FD_CLOEXEC
+				passed = std.platform.posix.set_descriptor_option( fd, 2 as Int32, 1 as Int32 ) and __SetNonblocking( fd )
+				when std.target.os = "macos" then
+					if writes then
+						' F_SETNOSIGPIPE
+						_ = std.platform.posix.set_descriptor_option( fd, 73 as Int32, 1 as Int32 )
+					endif
+				endwhen
+			endif
+			__AtomicStoreAt( lock, 0, __StoreOrder.release )
+			if not passed then
+				throw std.process.ProcessError( what )
+			endif
+		endwhen
+	endfunction
+
+	' The end of a pipe that the program that started this one made with
+	' pipe_to_child( number ).  It can be taken once
+	unsafe function inherited_reader( number as Int64 ) as std.process.PipeReader
+		std.process.__Claim( number, false )
+		return std.process.__Reader( number as Int32 )
+	endfunction
+
+	' The same, for pipe_from_child( number )
+	unsafe function inherited_writer( number as Int64 ) as std.process.PipeWriter
+		std.process.__Claim( number, true )
+		return std.process.__Writer( number as Int32 )
 	endfunction
 
 	' What a standard stream of a child is
@@ -635,6 +776,9 @@ namespace std.process
 		private var values as String[]
 		private var removes as Boolean[]
 		private var cleared = false
+		' The descriptors of the other pipes, and which of them the child reads
+		private var numbers as Int64[]
+		private var to_child as Boolean[]
 
 		function Command( )
 		endfunction
@@ -666,6 +810,28 @@ namespace std.process
 			values = String[0]
 			removes = Boolean[0]
 			cleared = true
+		endfunction
+
+		' A pipe that the child reads as descriptor number, from 3 to 1023.
+		' start makes it, and the Child gives the end that writes
+		function pipe_to_child( number as Int64 )
+			numbers.append( number )
+			to_child.append( true )
+		endfunction
+
+		' The same, that the child writes
+		function pipe_from_child( number as Int64 )
+			numbers.append( number )
+			to_child.append( false )
+		endfunction
+
+		' For std.process.start
+		function __PipeNumbers( ) as Int64[]
+			return numbers
+		endfunction
+
+		function __ToChild( ) as Boolean[]
+			return to_child
 		endfunction
 
 		function input_from_file( readonly path as String )
@@ -787,6 +953,10 @@ namespace std.process
 		private var input as std.process.PipeWriter
 		private var output as std.process.PipeReader
 		private var errors as std.process.PipeReader
+		' The other pipes: one of writers and readers is open for each number
+		private var numbers as Int64[]
+		private var writers as std.process.PipeWriter[]
+		private var readers as std.process.PipeReader[]
 
 		' No process
 		function Child( )
@@ -801,9 +971,12 @@ namespace std.process
 		' waits a short time, then ends it
 		unsafe function ~Child( )
 			' Closed first, as a process can be waiting on one
-			input.close( )
+			close_writers( )
 			output.close( )
 			errors.close( )
+			for n = 0 to readers.size( )
+				readers[n].close( )
+			next
 			if not is_null( process ) and not ended then
 				when std.target.os <> "windows" then
 					var pid = std.sys.address( process ) as Int32
@@ -847,14 +1020,64 @@ namespace std.process
 		' For std.process.start: takes the descriptors, each -1 when there is none
 		unsafe function __SetPipes( input_fd as Int32, output_fd as Int32, errors_fd as Int32 )
 			if input_fd >= 0 as Int32 then
-				input = std.process.PipeWriter( input_fd )
+				input = std.process.__Writer( input_fd )
 			endif
 			if output_fd >= 0 as Int32 then
-				output = std.process.PipeReader( output_fd )
+				output = std.process.__Reader( output_fd )
 			endif
 			if errors_fd >= 0 as Int32 then
-				errors = std.process.PipeReader( errors_fd )
+				errors = std.process.__Reader( errors_fd )
 			endif
+		endfunction
+
+		unsafe function __AddPipe( number as Int64, writer as Int32, reader as Int32 )
+			numbers.append( number )
+			var held_writer = std.process.PipeWriter( )
+			var held_reader = std.process.PipeReader( )
+			if writer >= 0 as Int32 then
+				held_writer = std.process.__Writer( writer )
+			endif
+			if reader >= 0 as Int32 then
+				held_reader = std.process.__Reader( reader )
+			endif
+			writers.append( held_writer )
+			readers.append( held_reader )
+		endfunction
+
+		' The end of pipe_to_child( number ), which is given once
+		unsafe function take_writer( number as Int64 ) as std.process.PipeWriter
+			var at = -1
+			for n = 0 to numbers.size( )
+				if numbers[n] = number and writers[n].is_open( ) then
+					at = n
+				endif
+			next
+			if at < 0 then
+				precondition_violation( "there is no pipe to the child to take with that number" )
+			endif
+			return take( writers[at] )
+		endfunction
+
+		' The end of pipe_from_child( number ), which is given once
+		unsafe function take_reader( number as Int64 ) as std.process.PipeReader
+			var at = -1
+			for n = 0 to numbers.size( )
+				if numbers[n] = number and readers[n].is_open( ) then
+					at = n
+				endif
+			next
+			if at < 0 then
+				precondition_violation( "there is no pipe from the child to take with that number" )
+			endif
+			return take( readers[at] )
+		endfunction
+
+		' What was not taken, so that the child comes to the end of it
+		private unsafe function close_writers( )
+			input.close( )
+			for n = 0 to writers.size( )
+				writers[n].close( )
+			next
 		endfunction
 
 		' The end of a pipe setting, which is given once
@@ -980,21 +1203,21 @@ namespace std.process
 
 		' For std.process.run, whose token may be none
 		unsafe function __Wait( token as Handle ) as std.process.ExitStatus
-			input.close( )
+			close_writers( )
 			_ = wait_until( token, __Never )
 			return status
 		endfunction
 
 		' Waits for it to end.  Asking again gives the same
 		unsafe function wait( ) as std.process.ExitStatus
-			input.close( )
+			close_writers( )
 			_ = wait_until( __AddressHandle( 0 ), __Never )
 			return status
 		endfunction
 
 		' Cancelling stops the wait, not the process
 		unsafe function wait( readonly token as std.task.Token ) as std.process.ExitStatus
-			input.close( )
+			close_writers( )
 			_ = wait_until( token.__State( ), __Never )
 			return status
 		endfunction
@@ -1276,6 +1499,9 @@ namespace std.process
 		' Each plus one, or 0
 		private var ours as Int32[const 3]
 		private var child as Int32[const 3]
+		' The same of the other pipes
+		private var passed_ours as Int32[]
+		private var passed_child as Int32[]
 
 		function __SpawnPipes( )
 		endfunction
@@ -1289,6 +1515,14 @@ namespace std.process
 					if child[n] > 0 as Int32 then
 						_ = std.platform.posix.close( child[n] - ( 1 as Int32 ) )
 					endif
+				next
+				foreach held in passed_ours
+					if held > 0 as Int32 then
+						_ = std.platform.posix.close( held - ( 1 as Int32 ) )
+					endif
+				next
+				foreach held in passed_child
+					_ = std.platform.posix.close( held - ( 1 as Int32 ) )
 				next
 			endwhen
 		endfunction
@@ -1315,6 +1549,34 @@ namespace std.process
 			std.process.__MakePipe( reader, writer, 1 )
 			ours[stream] = reader + ( 1 as Int32 )
 			child[stream] = writer + ( 1 as Int32 )
+		endfunction
+
+		' A pipe for the child, whose end is at least lowest
+		unsafe function pass( to_child as Boolean, lowest as Int32 )
+			var reader = 0 as Int32
+			var writer = 0 as Int32
+			var theirs = 0
+			if not to_child then
+				theirs = 1
+			endif
+			std.process.__MakePipe( reader, writer, theirs )
+			if to_child then
+				passed_ours.append( writer + ( 1 as Int32 ) )
+				passed_child.append( std.process.__Above( reader, lowest ) + ( 1 as Int32 ) )
+			else
+				passed_ours.append( reader + ( 1 as Int32 ) )
+				passed_child.append( std.process.__Above( writer, lowest ) + ( 1 as Int32 ) )
+			endif
+		endfunction
+
+		function passed_theirs( n as Int64 ) as Int32
+			return passed_child[n] - ( 1 as Int32 )
+		endfunction
+
+		function take_passed( n as Int64 ) as Int32
+			var fd = passed_ours[n] - ( 1 as Int32 )
+			passed_ours[n] = 0 as Int32
+			return fd
 		endfunction
 
 		' The child's end, or -1
@@ -1396,6 +1658,32 @@ namespace std.process
 			std.process.__AddStream( actions, 1 as Int32, output, command.__OutputPath( ), command.__Appends( 1 ), output_end )
 			std.process.__AddStream( actions, 2 as Int32, command.errors, command.__ErrorsPath( ), command.__Appends( 2 ), pipes.theirs( 2 ) )
 
+			' The other pipes.  Their ends here are above all of the numbers, so
+			' putting one at its number does not write over another
+			var numbers = command.__PipeNumbers( )
+			var to_child = command.__ToChild( )
+			var highest = 2
+			for n = 0 to numbers.size( )
+				if numbers[n] < 3 or numbers[n] > 1023 then
+					throw std.process.ProcessError( "The number of a passed pipe is from 3 to 1023, not " + numbers[n] as String )
+				endif
+				for earlier = 0 to n
+					if numbers[earlier] = numbers[n] then
+						throw std.process.ProcessError( "Two pipes are passed as " + numbers[n] as String )
+					endif
+				next
+				if numbers[n] > highest then
+					highest = numbers[n]
+				endif
+			next
+			for n = 0 to numbers.size( )
+				pipes.pass( to_child[n], highest as Int32 + ( 1 as Int32 ) )
+				var result = std.platform.posix.posix_spawn_file_actions_adddup2( actions, pipes.passed_theirs( n ), numbers[n] as Int32 )
+				if result <> 0 as Int32 then
+					throw std.process.ProcessError( "Cannot pass a pipe: " + std.platform.posix.error_text( result ), result )
+				endif
+			next
+
 			' After the redirections, whose relative paths are from this program's
 			' directory
 			if command.directory.size( ) > 0 then
@@ -1418,7 +1706,13 @@ namespace std.process
 				' POSIX_SPAWN_CLOEXEC_DEFAULT
 				flags = flags | 16384 as Int16
 			else
-				_ = std.platform.posix.posix_spawn_file_actions_addclosefrom_np( actions, 3 as Int32 )
+				' What is between the passed pipes, and then all above them
+				for fd = 3 to highest + 1
+					if not numbers.contains( fd ) then
+						_ = std.platform.posix.posix_spawn_file_actions_addclose( actions, fd as Int32 )
+					endif
+				next
+				_ = std.platform.posix.posix_spawn_file_actions_addclosefrom_np( actions, highest as Int32 + ( 1 as Int32 ) )
 			endwhen
 			_ = std.platform.posix.posix_spawnattr_setflags( attributes, flags )
 
@@ -1474,6 +1768,13 @@ namespace std.process
 			endif
 			var child = std.process.Child( pid, __ProcessDescriptor( pid ) )
 			child.__SetPipes( pipes.take_ours( 0 ), pipes.take_ours( 1 ), pipes.take_ours( 2 ) )
+			for n = 0 to numbers.size( )
+				if to_child[n] then
+					child.__AddPipe( numbers[n], pipes.take_passed( n ), -1 as Int32 )
+				else
+					child.__AddPipe( numbers[n], -1 as Int32, pipes.take_passed( n ) )
+				endif
+			next
 			return child
 		endwhen
 	endfunction
@@ -1653,6 +1954,9 @@ namespace std.process
 				throw std.task.CancelledError( )
 			endif
 			var settings = command
+			if command.__PipeNumbers( ).size( ) > 0 then
+				throw std.process.ProcessError( "run has nothing for the other end of a passed pipe: use start" )
+			endif
 			if has_input and ( command.__InputPath( ).size( ) > 0 or ( command.input <> std.process.Stdio.automatic and command.input <> std.process.Stdio.pipe ) ) then
 				throw std.process.ProcessError( "The input is given in two ways" )
 			endif
@@ -1823,8 +2127,8 @@ namespace std.process
 					var from = 0 as Int32
 					var into = 0 as Int32
 					std.process.__MakePipe( from, into, 2 )
-					reader = std.process.PipeReader( from )
-					writer = std.process.PipeWriter( into )
+					reader = std.process.__Reader( from )
+					writer = std.process.__Writer( into )
 				endif
 				var from = -1 as Int32
 				if previous.is_open( ) then
@@ -1869,6 +2173,15 @@ namespace std.process
 
 		unsafe function take_errors( stage as Int64 ) as std.process.PipeReader
 			return children[stage].take_errors( )
+		endfunction
+
+		' The ends of the other pipes of a command
+		unsafe function take_writer( stage as Int64, number as Int64 ) as std.process.PipeWriter
+			return children[stage].take_writer( number )
+		endfunction
+
+		unsafe function take_reader( stage as Int64, number as Int64 ) as std.process.PipeReader
+			return children[stage].take_reader( number )
 		endfunction
 
 		private function ended( ) as std.process.PipelineResult
@@ -2007,6 +2320,12 @@ namespace std.process
 			for n = 0 to count
 				if settings.commands[n].errors = std.process.Stdio.automatic and settings.commands[n].__ErrorsPath( ).size( ) = 0 then
 					settings.commands[n].errors = std.process.Stdio.pipe
+				endif
+			next
+
+			for n = 0 to count
+				if settings.commands[n].__PipeNumbers( ).size( ) > 0 then
+					throw std.process.ProcessError( "run has nothing for the other end of a passed pipe: use start" )
 				endif
 			next
 
